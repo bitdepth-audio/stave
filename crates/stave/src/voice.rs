@@ -1,4 +1,4 @@
-//! Notes into a [`VoiceRack`](stave_dsp::VoiceRack)'s events, and
+//! Notes into a [`VoiceRack`]'s events, and
 //! [`play`]: an instrument's whole host-event bridge, the sustain pedal
 //! included.
 

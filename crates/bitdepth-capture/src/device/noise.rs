@@ -1,7 +1,7 @@
 //! **Noise bursts** — white and pink, at stepped levels: how the device
 //! responds to dense broadband material from near-silence to full scale.
 //!
-//! Each burst is [`BURST_SECONDS`](super::layout::BURST_SECONDS) long
+//! Each burst is [`BURST_SECONDS`] long
 //! with 5 ms raised-cosine edges, normalised so its *peak* is the step's
 //! level (the noise's crest factor is about 11 dB, so the 0 dB burst is
 //! near −11 dB RMS and never exceeds full scale). Pink is Paul Kellet's

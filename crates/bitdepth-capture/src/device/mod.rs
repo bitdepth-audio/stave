@@ -44,7 +44,7 @@
 //! and −20 to −1 dB (bass); the repository holds no DI recordings that
 //! could ship.
 //!
-//! ## Analysis ([`analyze`])
+//! ## Analysis ([`analyze()`])
 //!
 //! * **Latency** from the start blip; the end blip must agree within
 //!   `Plan::max_drift_frames` (default 1 frame over 196 s, about 0.1

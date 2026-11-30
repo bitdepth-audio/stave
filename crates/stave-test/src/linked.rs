@@ -70,7 +70,7 @@ impl Linked {
 
 /// The plugin crate `$krate` (linked into the test) opened as VST3 and
 /// as CLAP, through its own entry points: a `Vec` of
-/// [`Linked`](crate::linked::Linked).
+/// [`Linked`].
 #[macro_export]
 macro_rules! linked_formats {
     ($krate:path) => {{

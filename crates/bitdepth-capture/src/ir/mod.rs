@@ -7,7 +7,7 @@
 //! let result = ir::analyze(&plan, &recorded)?; // recorded: one Vec per return channel
 //! ```
 //!
-//! The pipeline ([`analyze`]):
+//! The pipeline ([`analyze()`]):
 //!
 //! 1. **Deconvolve** each return channel once against one sweep by
 //!    regularised spectral division (exact for the sweep actually sent;

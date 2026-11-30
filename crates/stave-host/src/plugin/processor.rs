@@ -1,5 +1,5 @@
 //! `Vst3Processor` — a split VST3's real-time half. Each block's
-//! [`ParamChange`](crate::realtime::ParamChange)s become
+//! [`ParamChange`]s become
 //! `IParameterChanges` queues with their sample offsets and notes an
 //! `IEventList`, both handed to the same `process()` call. Expression
 //! (control changes, pitch bend, channel pressure) joins the parameter

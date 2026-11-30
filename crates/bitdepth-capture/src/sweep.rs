@@ -7,7 +7,7 @@
 //! `x(t) = sin(2π·f₁·T/ln(f₂/f₁)·(e^{t·ln(f₂/f₁)/T} − 1))`
 //!
 //! Its useful property: harmonic distortion of order `m` lands, after
-//! deconvolution, [`harmonic_offset`] seconds *before* the linear
+//! deconvolution, [`Sweep::harmonic_offset`] seconds *before* the linear
 //! impulse response, so the two separate by time windowing.
 
 use core::f64::consts::TAU;

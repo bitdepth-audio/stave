@@ -112,7 +112,7 @@ pub struct PowerSupply {
     diode_volts: f64,
     stats: NewtonStats,
     /// What depends on the configuration and the rate alone, derived by
-    /// [`derive`](Self::derive) when either changes rather than every
+    /// [`Derived::of`] when either changes rather than every
     /// sample (the same expressions, so the same bits).
     derived: Derived,
 }

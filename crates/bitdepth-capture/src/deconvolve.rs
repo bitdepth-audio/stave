@@ -16,7 +16,7 @@
 //!   `high`, 0 above (a sweep's top edge holds little energy and its
 //!   harmonics land above it), a smooth skirt so the band-limited pulse
 //!   rings for only a few frames before its peak. At the bottom it is
-//!   the causal [`low_cut`](crate::low_cut) (zero-phase there would ring
+//!   the causal [`low_cut`] (zero-phase there would ring
 //!   for tens of milliseconds before the onset), with a zero-phase
 //!   raised cosine from `low/8` to `low/4`, where the low cut is already
 //!   12–24 dB down, so bins nearly empty of excitation never amplify
