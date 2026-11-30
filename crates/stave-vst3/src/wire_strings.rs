@@ -50,14 +50,22 @@ pub(crate) fn write_utf16_name(dst: &mut [u16], src: &str) {
 }
 
 pub(crate) fn write_subcategories<P: Erased>(dst: &mut [c_char]) {
-    // Concatenate feature strings into "Cat1|Cat2|...". Bounded by dst len.
+    write_subcategory_list(P::INFO.features, dst);
+}
+
+/// "Cat1|Cat2|...", each category once (Instrument and Synthesizer both
+/// name "Instrument|Synth"; hosts list a repeated one twice). Bounded by
+/// `dst`'s length.
+fn write_subcategory_list(features: &[Feature], dst: &mut [c_char]) {
+    let mut seen: Vec<&[u8]> = Vec::new();
+    let segments = features.iter().flat_map(|f| vst3_subcategory_bytes(*f).split(|&b| b == b'|')).filter(|s| !s.is_empty());
     let mut pos = 0;
     let mut first = true;
-    for f in P::INFO.features {
-        let bytes = vst3_subcategory_bytes(*f);
-        if bytes.is_empty() {
+    for bytes in segments {
+        if seen.contains(&bytes) {
             continue;
         }
+        seen.push(bytes);
         if !first {
             if pos + 1 >= dst.len() {
                 break;
@@ -111,4 +119,23 @@ pub(crate) fn plugin_is_instrument<P: Erased>() -> bool {
         }
     }
     false
+}
+
+#[cfg(test)]
+mod subcategory_tests {
+    use super::*;
+
+    fn list(features: &[Feature]) -> String {
+        let mut dst = [0 as c_char; 128];
+        write_subcategory_list(features, &mut dst);
+        // SAFETY: write_subcategory_list always terminates within `dst`.
+        unsafe { CStr::from_ptr(dst.as_ptr()) }.to_string_lossy().into_owned()
+    }
+
+    #[test]
+    fn each_category_once() {
+        assert_eq!(list(&[Feature::Instrument, Feature::Synthesizer, Feature::Stereo]), "Instrument|Synth|Stereo");
+        assert_eq!(list(&[Feature::Delay, Feature::Reverb]), "Fx|Delay|Reverb");
+        assert_eq!(list(&[]), "");
+    }
 }
