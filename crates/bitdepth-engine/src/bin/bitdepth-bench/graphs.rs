@@ -1,0 +1,105 @@
+//! The benchmark graph matrix.
+
+use bitdepth_engine::{GraphDesc, NodeId};
+
+use crate::fan::FanNode;
+use crate::spin::SpinNode;
+
+/// One graph shape of the matrix.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shape {
+    /// `n` independent tracks (two 5 µs nodes each) into a 10 µs master.
+    Wide(usize),
+    /// One chain of 20 nodes at 30 µs.
+    Deep,
+    /// One 600 µs synth plus 63 tracks at 20 µs into a master.
+    Skewed,
+    /// 32 tracks (2 × 5 µs) sending to master and to one of 4 buses (20 µs).
+    Bus,
+    /// One node fanning out 8 pool tasks of 60 µs, into a 10 µs master.
+    Fan,
+    /// 4 such fanning nodes in parallel: busy workers fanning out at once.
+    FanWide,
+}
+
+impl Shape {
+    pub const ALL: [Shape; 8] = [Shape::Wide(64), Shape::Wide(128), Shape::Wide(256), Shape::Deep, Shape::Skewed, Shape::Bus, Shape::Fan, Shape::FanWide];
+
+    pub fn name(self) -> String {
+        match self {
+            Shape::Wide(n) => format!("wide{n}"),
+            Shape::Deep => "deep".into(),
+            Shape::Skewed => "skewed".into(),
+            Shape::Bus => "bus".into(),
+            Shape::Fan => "fan".into(),
+            Shape::FanWide => "fanwide".into(),
+        }
+    }
+
+    /// Build the graph. Node 1 is the master and the output.
+    pub fn build(self) -> GraphDesc {
+        let mut g = GraphDesc::new();
+        let master = NodeId(1);
+        let mut next = 10u64;
+        let mut id = || {
+            next += 1;
+            NodeId(next)
+        };
+        let mut track = |g: &mut GraphDesc, first_us: u64, second_us: Option<u64>| -> NodeId {
+            let a = id();
+            g.add(a, 0, 2, SpinNode::us(first_us));
+            let Some(us) = second_us else { return a };
+            let b = id();
+            g.add(b, 2, 2, SpinNode::us(us)).connect(a, b);
+            b
+        };
+        match self {
+            Shape::Wide(n) => {
+                for _ in 0..n {
+                    let t = track(&mut g, 5, Some(5));
+                    g.connect(t, master);
+                }
+                g.add(master, 2, 2, SpinNode::us(10));
+            }
+            Shape::Deep => {
+                let mut prev = track(&mut g, 30, None);
+                for _ in 0..18 {
+                    let t = NodeId(prev.0 + 1000);
+                    g.add(t, 2, 2, SpinNode::us(30)).connect(prev, t);
+                    prev = t;
+                }
+                g.add(master, 2, 2, SpinNode::us(30)).connect(prev, master);
+            }
+            Shape::Skewed => {
+                let synth = track(&mut g, 600, None);
+                g.connect(synth, master);
+                for _ in 0..63 {
+                    let t = track(&mut g, 20, None);
+                    g.connect(t, master);
+                }
+                g.add(master, 2, 2, SpinNode::us(10));
+            }
+            Shape::Bus => {
+                let buses: Vec<NodeId> = (0..4).map(|k| NodeId(2 + k)).collect();
+                for &b in &buses {
+                    g.add(b, 2, 2, SpinNode::us(20)).connect(b, master);
+                }
+                for t in 0..32 {
+                    let tr = track(&mut g, 5, Some(5));
+                    g.connect(tr, master).connect(tr, buses[t % 4]);
+                }
+                g.add(master, 2, 2, SpinNode::us(10));
+            }
+            Shape::Fan | Shape::FanWide => {
+                let n = if self == Shape::Fan { 1 } else { 4 };
+                for _ in 0..n {
+                    let f = id();
+                    g.add(f, 0, 2, FanNode::new(8, 60)).connect(f, master);
+                }
+                g.add(master, 2, 2, SpinNode::us(10));
+            }
+        }
+        g.set_output(master);
+        g
+    }
+}

@@ -1,0 +1,20 @@
+[package]
+name = "bitdepth-capture-cli"
+version.workspace = true
+edition.workspace = true
+license = "GPL-3.0-or-later"
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "bitdepth-capture on the command line: write capture signals, analyze recordings made in any DAW"
+publish = false
+
+[[bin]]
+name = "bitdepth-capture"
+path = "src/main.rs"
+
+[dependencies]
+bitdepth-capture = { path = "../../crates/bitdepth-capture" }
+
+[lints]
+workspace = true

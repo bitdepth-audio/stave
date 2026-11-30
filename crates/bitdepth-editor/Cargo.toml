@@ -1,0 +1,30 @@
+[package]
+name = "bitdepth-editor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Embed hosted plugins' own editors (VST3, CLAP) in an app window (macOS)"
+publish = false
+
+[dependencies]
+stave-vst3-sys.workspace = true
+# The CLAP ABI stave-host's clack is written against (`clap.gui`).
+clap-sys = "0.5"
+# eframe 0.27's window handle: the parent NSView.
+raw-window-handle = "0.6"
+
+[dev-dependencies]
+# Opens the real plugins the window test embeds.
+stave-host.workspace = true
+
+[lints]
+workspace = true
+
+# AppKit is main-thread only and libtest runs tests on spawned threads,
+# so the real-plugin test is its own harness (run with `-- --ignored`).
+[[test]]
+name = "real_plugin"
+harness = false

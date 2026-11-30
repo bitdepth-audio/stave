@@ -1,0 +1,94 @@
+//! The read-thread → main-thread message channel: an SPSC ring plus a
+//! count of messages dropped because it was full.
+
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+
+use bitdepth_engine::ring::{ring, Consumer, Producer};
+
+use crate::message::Message;
+
+/// Messages the ring holds; at 60 Hz draining that is ~245k messages/s
+/// before anything drops, far above a DIN cable's ~1k/s.
+const CAPACITY: usize = 4096;
+
+/// The producing half, owned by the CoreMIDI read callback.
+pub(crate) struct Sink {
+    ring: Producer<Message>,
+    dropped: Arc<AtomicU64>,
+}
+
+/// The consuming half of [`crate::Input`]'s channel.
+pub struct Receiver {
+    ring: Consumer<Message>,
+    dropped: Arc<AtomicU64>,
+}
+
+/// A connected sink and receiver.
+pub(crate) fn channel() -> (Sink, Receiver) {
+    let (p, c) = ring(CAPACITY);
+    let dropped = Arc::new(AtomicU64::new(0));
+    (
+        Sink {
+            ring: p,
+            dropped: dropped.clone(),
+        },
+        Receiver { ring: c, dropped },
+    )
+}
+
+impl Sink {
+    /// Pushes `m`, counting it as dropped if the ring is full. Wait-free.
+    pub(crate) fn push(&mut self, m: Message) {
+        if self.ring.push(m).is_err() {
+            self.dropped.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    /// The shared dropped-message counter, for losses outside `push`.
+    pub(crate) fn dropped_counter(&self) -> Arc<AtomicU64> {
+        self.dropped.clone()
+    }
+}
+
+impl Receiver {
+    /// Calls `f` with every message received since the last drain, oldest
+    /// first. Meant for the main thread, once per UI frame.
+    pub fn drain(&mut self, mut f: impl FnMut(Message)) {
+        while let Some(m) = self.ring.pop() {
+            f(m);
+        }
+    }
+
+    /// Messages lost so far because the ring was full (the receiver was
+    /// not drained for a long time) or the read callback was re-entered.
+    pub fn dropped(&self) -> u64 {
+        self.dropped.load(Ordering::Relaxed)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::message::Kind;
+
+    #[test]
+    fn drains_in_order_and_counts_overflow() {
+        let (mut s, mut r) = channel();
+        let m = |t| Message {
+            source: 1,
+            time: t,
+            kind: Kind::Other {
+                status: 0xF6,
+                data: [0; 2],
+            },
+        };
+        for t in 0..CAPACITY as u64 + 3 {
+            s.push(m(t));
+        }
+        let mut times = Vec::new();
+        r.drain(|m| times.push(m.time));
+        assert_eq!(times, (0..CAPACITY as u64).collect::<Vec<_>>());
+        assert_eq!(r.dropped(), 3);
+    }
+}

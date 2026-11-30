@@ -1,0 +1,53 @@
+//! Bitdepth real-time audio engine.
+//!
+//! The engine is split the way the low-latency report recommends:
+//!
+//! - **Model**: [`GraphDesc`] — nodes with stable [`NodeId`]s, channel
+//!   counts, a live flag and a [`Processor`], plus edges.
+//! - **Compiler**: [`compile`] — runs off the audio thread and turns a
+//!   description into an immutable [`Schedule`]: topological order, track
+//!   clusters, buffer assignment with reuse, inserted sums and PDC delays,
+//!   live/ahead tags.
+//! - **Executor**: [`AudioEngine::process`], called from the device
+//!   callback. It adopts new schedules with one swap at a block boundary
+//!   and runs clusters serially or on a dependency-counted worker pool.
+//!
+//! [`Engine::new`] returns the two halves: an [`EngineHandle`] for the UI
+//! side and an [`AudioEngine`] for the device side. They talk over
+//! preallocated SPSC rings; retired schedules are freed on a collector
+//! thread, so the audio path never allocates, frees or locks.
+//!
+//! [`automation`] carries per-parameter automation lanes from the UI to
+//! processors, evaluated per sample against the [`Transport`].
+//!
+//! With the `coreaudio` feature (default), [`AudioEngine`] implements
+//! `bitdepth_coreaudio::DriverEngine`, so a `bitdepth_coreaudio::Driver`
+//! runs it on the device and carries it across device switches, losses
+//! and rate changes.
+
+#[cfg(feature = "coreaudio")]
+mod coreaudio;
+pub mod automation;
+pub mod engine;
+pub mod event;
+pub mod exec;
+pub mod graph;
+pub mod processor;
+pub mod processors;
+pub mod ring;
+pub mod schedule;
+pub mod simd;
+pub mod stats;
+pub mod task_pool;
+pub mod transport;
+
+pub use engine::{AudioEngine, Engine, EngineConfig, EngineHandle, ExecMode, SubmitError, TransportCommand};
+pub use event::{Event, EventKind};
+pub use exec::{ThreadHooks, WaitStrategy};
+pub use graph::{compile, CompileEnv, CompileError, CompileReport, Compiled, Edge, GraphDesc, Layout, NodeDesc, NodeId};
+pub use processor::{ProcessContext, Processor};
+pub use processors::{ClipPlayer, Delay, DiskWriter, Gain, MeterTap, RecordStats, RecordTap, Silence, Sum, TakeFile};
+pub use schedule::Schedule;
+pub use stats::{PeakMeter, UtilHistogram, UtilStats};
+pub use task_pool::{InlinePool, TaskPool};
+pub use transport::Transport;
