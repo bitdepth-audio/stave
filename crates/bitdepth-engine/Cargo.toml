@@ -3,6 +3,7 @@ name = "bitdepth-engine"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
+rust-version.workspace = true
 publish = false
 description = "Bitdepth DAW real-time audio engine: graph compiler, executor, PDC"
 

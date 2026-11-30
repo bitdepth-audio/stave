@@ -3,6 +3,7 @@ name = "bitdepth-daw"
 version = "0.0.1"
 edition = "2021"
 license = "GPL-3.0-or-later"
+rust-version.workspace = true
 description = "Bitdepth DAW: an audio engine with a CLI and MCP front door (proto)."
 publish = false
 

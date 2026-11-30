@@ -3,6 +3,7 @@ name = "bitdepth-coreaudio"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
+rust-version.workspace = true
 publish = false
 description = "Bitdepth DAW CoreAudio HAL layer: IOProc, aggregate devices, workgroups, realtime threads"
 
