@@ -56,6 +56,11 @@ pub fn param_sweep(ctx: &mut Ctx) -> Result<Outcome, CheckError> {
     for c in &params {
         for v in c.sweep_values(config.points) {
             d.instance().set_param(&c.name, v)?;
+            // A move reaches the output `latency` frames late: until then
+            // the output is still the previous setting, and a steady level
+            // change would read as growth. Measure the setting itself.
+            let late = u64::from(d.instance().latency());
+            d.skip(late, signal.as_ref(), &notes);
             let n = d.frames_for(config.hold_seconds) / config.windows as u64;
             let windows: Vec<Meter> = (0..config.windows)
                 .map(|_| {
@@ -147,6 +152,46 @@ mod tests {
         assert_eq!(runaway.status, Status::Fail);
         let empty = outcome_with(param_sweep, part(1), || Box::new(Feedback::new(1)));
         assert_eq!(empty.status, Status::NotApplicable);
+    }
+
+    /// A gain behind a reported delay (an STFT's frame, a lookahead).
+    struct LatentGain {
+        gain: Gain,
+        delay: Delay,
+    }
+
+    impl crate::instance::Instance for LatentGain {
+        fn layout(&self) -> crate::instance::Layout {
+            self.gain.layout()
+        }
+        fn latency(&self) -> u32 {
+            self.delay.latency()
+        }
+        fn process(&mut self, i: &[&[f32]], o: &mut [&mut [f32]], e: &[stave_core::Event]) {
+            let mut mid: Vec<Vec<f32>> = o.iter().map(|c| vec![0.0; c.len()]).collect();
+            let mut refs: Vec<&mut [f32]> = mid.iter_mut().map(|c| c.as_mut_slice()).collect();
+            self.gain.process(i, &mut refs, e);
+            let ins: Vec<&[f32]> = mid.iter().map(|c| c.as_slice()).collect();
+            self.delay.process(&ins, o, e);
+        }
+        fn params(&self) -> Vec<crate::param::Param> {
+            self.gain.params()
+        }
+        fn set_param(&mut self, name: &str, value: f64) -> Result<(), crate::param::ParamError> {
+            self.gain.set_param(name, value)
+        }
+    }
+
+    /// A steady setting arriving `latency` late is still steady: the
+    /// sweep measures after the move has reached the output.
+    #[test]
+    fn a_latent_level_change_is_not_runaway() {
+        // 40 ms of latency, a third of the hold: 0 → 1000× would read
+        // as +60 dB of growth if measured from the move.
+        let v = outcome(param_sweep, || {
+            Box::new(LatentGain { gain: Gain::with_max(1, 1, 1000.0), delay: Delay::new(1, 1920) })
+        });
+        assert_eq!(v.status, Status::Pass, "{}", v.details);
     }
 
     #[test]

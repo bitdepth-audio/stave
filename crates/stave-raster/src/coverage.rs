@@ -23,6 +23,12 @@ pub struct Mask {
     pub cov: Vec<f32>,
     acc: Vec<f32>,
     stride: usize,
+    /// Each row's touched cells, `[first, last]` (empty while first >
+    /// last): left of the first no edge has wound anything, and past the
+    /// last every edge has crossed (a closed outline winds back to zero),
+    /// so only the span between holds coverage. A long thin stroke's
+    /// bounding box is mostly empty rows' ends: work stays on the span.
+    spans: Vec<(usize, usize)>,
 }
 
 impl Mask {
@@ -41,7 +47,7 @@ impl Mask {
         }
         let (w, h) = ((x1 - x0) as usize, (y1 - y0) as usize);
         let stride = w + 3;
-        Some(Self { x0, y0, w, h, cov: Vec::new(), acc: vec![0.0; stride * h], stride })
+        Some(Self { x0, y0, w, h, cov: Vec::new(), acc: vec![0.0; stride * h], stride, spans: vec![(usize::MAX, 0); h] })
     }
 
     /// Deposit one closed polygon (the last point joins the first).
@@ -96,6 +102,9 @@ impl Mask {
         let base = row * self.stride;
         let (l, r) = if xa < xb { (xa, xb) } else { (xb, xa) };
         let li = l.floor() as usize;
+        let span = &mut self.spans[row];
+        span.0 = span.0.min(li);
+        span.1 = span.1.max(r.floor() as usize + 1);
         if r - l < 1e-9 {
             let xm = (l - li as f64) as f32;
             self.acc[base + li] += d * (1.0 - xm);
@@ -135,7 +144,8 @@ impl Mask {
         self.cov = vec![0.0; self.w * self.h];
         for row in 0..self.h {
             let mut s = 0.0f32;
-            for x in 0..self.w {
+            let (first, last) = self.span(row);
+            for x in first..last {
                 s += self.acc[row * self.stride + x];
                 let w = s.abs();
                 self.cov[row * self.w + x] = match rule {
@@ -152,6 +162,19 @@ impl Mask {
                     }
                 };
             }
+        }
+    }
+}
+
+impl Mask {
+    /// The columns of `row` that may hold coverage, `first..last` (empty
+    /// for a row no edge crossed).
+    pub fn span(&self, row: usize) -> (usize, usize) {
+        let (first, last) = self.spans[row];
+        if first > last {
+            (0, 0)
+        } else {
+            (first.min(self.w), (last + 1).min(self.w))
         }
     }
 }

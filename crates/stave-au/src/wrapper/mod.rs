@@ -28,6 +28,7 @@ mod formats;
 mod params;
 mod process;
 mod properties;
+mod schedule;
 mod state;
 mod view;
 
@@ -49,6 +50,7 @@ use crate::AuExport;
 
 use formats::{Io, Props};
 use process::Notes;
+use schedule::Schedule;
 
 /// The panic boundary for `extern "C"` entries that run no plugin code
 /// on an instance (the factory, Open, Close): `call()`, or `failed()` if
@@ -102,6 +104,8 @@ pub(crate) struct Instance<P: AuExport> {
     io: Mutex<Io>,
     /// Notes `MusicDeviceMIDIEvent` queued for the next block.
     notes: Mutex<Notes>,
+    /// Parameter events `ScheduleParameters` queued for the next block.
+    schedule: Mutex<Schedule>,
     diagnostics: Diagnostics,
     guard: PanicGuard,
 }
@@ -220,6 +224,7 @@ fn create<P: AuExport>() -> *mut sys::AudioComponentPlugInInterface {
         props: Mutex::new(Props::new::<P>()),
         io: Mutex::new(Io::new::<P>()),
         notes: Mutex::new(Notes::default()),
+        schedule: Mutex::new(Schedule::default()),
         diagnostics,
         guard: PanicGuard::default(),
     });

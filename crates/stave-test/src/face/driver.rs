@@ -6,7 +6,7 @@ use stave::controller::{GestureSink, PluginController};
 use stave::params::{AnyParam, IndexedParams, ParamId, Params};
 use stave::{Controller, Plugin, Preset, Telemetry};
 use stave_telemetry::{Tap, TapId};
-use stave_face::{Act, Cursor, Face, Gesture, Grab, Key, Layer, Mods, PartId, Runtime, Trace, Visibility};
+use stave_face::{Act, Cursor, Damage, Face, Gesture, Grab, Key, Layer, Mods, PartId, Runtime, Trace, Visibility};
 use stave_raster::{BoxText, Canvas};
 use stave_ui::layout::Rect;
 use stave_ui::scene::{pt, Op, Pt};
@@ -200,10 +200,22 @@ impl FaceDriver {
         Self::new(face, Arc::new(IndexedParams::new(params)), presets)
     }
 
+    /// The face of `P` over `params`, reading the taps of `telemetry` (a
+    /// [`PluginHarness`](crate::PluginHarness)'s: the face sees what the
+    /// running plugin publishes).
+    pub fn with_telemetry<P: Plugin>(params: &Arc<P::Params>, telemetry: Arc<Telemetry>) -> Self {
+        let face = P::face(params).unwrap_or_else(|| panic!("{} declares no face", P::INFO.name));
+        let presets = P::presets(params);
+        Self::over(face, Arc::new(IndexedParams::new(params.clone())), presets, telemetry)
+    }
+
     /// Any face, over a parameter table and its presets.
     pub fn new(face: Face, table: Arc<dyn Params>, presets: Vec<Preset>) -> Self {
+        Self::over(face, table, presets, Telemetry::new())
+    }
+
+    fn over(face: Face, table: Arc<dyn Params>, presets: Vec<Preset>, telemetry: Arc<Telemetry>) -> Self {
         let log = Log::default();
-        let telemetry = Telemetry::new();
         let controller = PluginController::new(table.clone(), telemetry.clone(), presets.into(), Box::new(log.clone()));
         FaceDriver {
             runtime: Runtime::new(face, &BoxText),
@@ -544,6 +556,18 @@ impl FaceDriver {
         let mut canvas = Canvas::new(0, 0);
         self.runtime.render(&self.controller, scale, self.time, &mut canvas, &mut BoxText);
         canvas
+    }
+
+    /// What a view would invalidate now (see [`Runtime::damage`]).
+    pub fn damage(&self) -> Damage {
+        self.runtime.damage(&self.controller, self.time)
+    }
+
+    /// Bring `canvas` up to date as a view's draw pass does (see
+    /// [`Runtime::update`]): only what changed since the last update into
+    /// it is painted.
+    pub fn update(&mut self, scale: f64, canvas: &mut Canvas) -> Damage {
+        self.runtime.update(&self.controller, scale, self.time, canvas, &mut BoxText)
     }
 
     /// The face's runtime and controller (for checks the driver does not

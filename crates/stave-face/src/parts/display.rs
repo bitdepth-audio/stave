@@ -29,8 +29,20 @@ pub struct Display {
     /// The parameters (in the order the draw fn reads them,
     /// [`Frame::bound`]) and taps the picture reads.
     pub reads: Reads,
-    /// Repaint every frame (the picture moves with time alone).
-    pub animated: bool,
+    /// When the picture moves with time alone (repainted every frame).
+    pub animated: Animation,
+}
+
+/// When a [`Display`]'s picture moves with time alone.
+#[derive(Clone, Copy, Debug)]
+pub enum Animation {
+    /// Never: it changes only with what it reads.
+    Still,
+    /// Always (a clock, a spinning record).
+    Always,
+    /// While this holds of the frame (a scene that moves with the sound
+    /// rests when it is silent, so an idle editor paints nothing).
+    While(fn(&Frame<'_>) -> bool),
 }
 
 const LIP: f64 = 5.0;
@@ -43,7 +55,7 @@ impl Display {
             h,
             draw,
             reads: Reads::NONE,
-            animated: false,
+            animated: Animation::Still,
         }
     }
     /// The taps the picture reads.
@@ -57,8 +69,16 @@ impl Display {
         self.reads.params = b.to_vec();
         self
     }
+    /// The picture moves with time alone, always.
     pub fn animated(mut self) -> Self {
-        self.animated = true;
+        self.animated = Animation::Always;
+        self
+    }
+    /// The picture moves with time alone while `moving` holds of the
+    /// frame (it reads the display's taps and parameters): still frames
+    /// cost nothing.
+    pub fn animated_while(mut self, moving: fn(&Frame<'_>) -> bool) -> Self {
+        self.animated = Animation::While(moving);
         self
     }
     pub fn node(self) -> FaceNode {
@@ -97,8 +117,12 @@ impl Part for Display {
         self.reads.clone()
     }
 
-    fn animating(&self, _f: &Frame<'_>) -> bool {
-        self.animated
+    fn animating(&self, f: &Frame<'_>) -> bool {
+        match self.animated {
+            Animation::Still => false,
+            Animation::Always => true,
+            Animation::While(moving) => moving(f),
+        }
     }
 }
 

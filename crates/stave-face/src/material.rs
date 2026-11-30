@@ -577,9 +577,38 @@ pub fn tolex(base: Rgb, x: f64, y: f64, n: V3) -> Rgb {
     plastic(albedo, n, 0.22, 0.42)
 }
 
-/// Grille cloth: a basket weave of threads in `base`, with the odd
-/// lighter fleck (salt-and-pepper).
-pub fn grille(base: Rgb, x: f64, y: f64) -> Rgb {
+/// Grille material at (x, y): cloth or perforated metal in `base`.
+pub fn grille(cloth: crate::parts::Cloth, base: Rgb, x: f64, y: f64) -> Rgb {
+    match cloth {
+        crate::parts::Cloth::Salt => weave(base, x, y, true),
+        crate::parts::Cloth::Weave => weave(base, x, y, false),
+        crate::parts::Cloth::Mesh => mesh(base, x, y),
+    }
+}
+
+/// Perforated metal: round holes on a fine hex pitch, the sheet faintly
+/// brushed and its hole edges catching light from above.
+fn mesh(base: Rgb, x: f64, y: f64) -> Rgb {
+    const PITCH: f64 = 4.2;
+    const HOLE: f64 = 1.45;
+    let row = (y / (PITCH * 0.866)).floor();
+    let off = if (row as i64).rem_euclid(2) == 1 { PITCH / 2.0 } else { 0.0 };
+    let cx = ((x - off) / PITCH).round() * PITCH + off;
+    let cy = (row + 0.5) * PITCH * 0.866;
+    let (dx, dy) = (x - cx, y - cy);
+    let d = (dx * dx + dy * dy).sqrt();
+    let sheet = mul(base, 1.0 + 0.05 * vnoise(x * 0.5, y * 8.0, 0.3, 63));
+    if d < HOLE {
+        // Into the hole: dark, its lower lip catching the light.
+        let lip = smoothstep(HOLE - 0.6, HOLE, d) * (0.5 + 0.5 * (dy / HOLE).max(0.0));
+        return mul(sheet, 0.12 + 0.5 * lip);
+    }
+    sheet
+}
+
+/// Grille cloth: a basket weave of threads in `base`, with (`fleck`) the
+/// odd lighter thread (salt-and-pepper).
+fn weave(base: Rgb, x: f64, y: f64, fleck: bool) -> Rgb {
     const PITCH: f64 = 1.6;
     let (cx, cy) = ((x / PITCH).floor(), (y / PITCH).floor());
     let (fx, fy) = (x / PITCH - cx, y / PITCH - cy);
@@ -591,7 +620,7 @@ pub fn grille(base: Rgb, x: f64, y: f64) -> Rgb {
     let thread = (core::f64::consts::PI * across).sin().powf(0.5) * (0.85 + 0.15 * (core::f64::consts::PI * along).sin());
     // Sparse light threads woven in (salt-and-pepper), and a slow
     // variation in the dye.
-    let fleck = smoothstep(0.955, 0.985, hash2(cx as i64, cy as i64, 61)) * 0.6;
+    let fleck = if fleck { smoothstep(0.955, 0.985, hash2(cx as i64, cy as i64, 61)) * 0.6 } else { 0.0 };
     let dye = 0.92 + 0.12 * vnoise(x, y, 0.04, 62);
     let tone = mix(mul(base, dye), [0.62, 0.58, 0.52], fleck);
     mul(tone, 0.55 + 0.55 * thread)

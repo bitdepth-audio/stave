@@ -18,6 +18,7 @@ use super::com::param_changes::ParamChanges;
 use super::com::stream::StreamHandle;
 use super::com::{Com, Initialized};
 use super::controller::{Controller, Ownership};
+use super::core::Vst3Core;
 use super::factory::{choose_audio_module, Factory};
 use super::loaded::{ControllerKind, HostStats, Io, LoadedPlugin, PluginInfo};
 use super::module::{EntryPoints, Module};
@@ -193,14 +194,17 @@ fn build(
         chunk_events: Vec::with_capacity(super::com::event_list::CAPACITY),
         stats: HostStats::default(),
         telemetry,
-        active: false,
-        processing: false,
-        _connection: connection,
-        controller,
-        processor,
-        component,
-        _factory: factory,
-        _module: module,
+        core: Vst3Core {
+            active: false,
+            processing: false,
+            _connection: connection,
+            controller,
+            handler: None,
+            processor,
+            component,
+            _factory: factory,
+            _module: module,
+        },
     };
     trace.step("activate", || plugin.activate(), |_| String::new())?;
     plugin.info.load = trace;

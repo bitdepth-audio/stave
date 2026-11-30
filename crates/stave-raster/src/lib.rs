@@ -112,19 +112,34 @@ pub fn render(scene: &Scene, scale: f64, canvas: &mut Canvas, text: &mut dyn Tex
     // Each open clip: a layer the ops inside it draw into, and the clip's
     // coverage (None: the clip is off the canvas, so nothing shows).
     let mut clips: Vec<(Canvas, Option<Mask>)> = Vec::new();
-    for op in &scene.ops {
+    // A clip holding only fills and strokes (no text, image or clip of
+    // its own) draws straight onto what is under it, its coverage
+    // multiplying theirs: no layer to clear and composite.
+    let mut direct: Option<Option<Mask>> = None;
+    for (index, op) in scene.ops.iter().enumerate() {
         match op {
             Op::Clip { path } => {
                 let polys: Vec<Vec<Pt>> = path::flatten(path, scale).into_iter().map(|p| p.pts).collect();
-                clips.push((Canvas::new(canvas.w, canvas.h), mask(&polys, canvas.w, canvas.h)));
+                let coverage = mask(&polys, canvas.w, canvas.h);
+                if direct.is_none() && only_shapes_until_unclip(&scene.ops[index + 1..]) {
+                    direct = Some(coverage);
+                } else {
+                    clips.push((clip_layer(canvas.w, canvas.h, coverage.as_ref()), coverage));
+                }
             }
+            Op::Unclip if direct.is_some() => direct = None,
             Op::Unclip => unclip(canvas, &mut clips),
             op => {
                 let target = match clips.last_mut() {
                     Some((layer, _)) => layer,
                     None => &mut *canvas,
                 };
-                draw(op, scale, target, text);
+                match &direct {
+                    None => draw(op, scale, target, text, None),
+                    Some(Some(coverage)) => draw(op, scale, target, text, Some(coverage)),
+                    // The clip is off the canvas: nothing inside shows.
+                    Some(None) => {}
+                }
             }
         }
     }
@@ -133,16 +148,40 @@ pub fn render(scene: &Scene, scale: f64, canvas: &mut Canvas, text: &mut dyn Tex
     }
 }
 
+/// Whether the ops up to the next `Unclip` (or the scene's end) are all
+/// fills and strokes.
+fn only_shapes_until_unclip(ops: &[Op]) -> bool {
+    for op in ops {
+        match op {
+            Op::Unclip => return true,
+            Op::Fill { .. } | Op::Stroke { .. } => {}
+            Op::Text { .. } | Op::Image { .. } | Op::Clip { .. } => return false,
+        }
+    }
+    true
+}
+
+/// A clip's coverage at canvas pixel (`x`, `y`): 0 outside its bounds.
+#[inline]
+fn clip_at(clip: &Mask, x: usize, y: usize) -> f32 {
+    let (cx, cy) = (x.wrapping_sub(clip.x0 as usize), y.wrapping_sub(clip.y0 as usize));
+    if cx < clip.w && cy < clip.h {
+        clip.cov[cy * clip.w + cx].clamp(0.0, 1.0)
+    } else {
+        0.0
+    }
+}
+
 /// One drawing op (not a clip) into `canvas`.
-fn draw(op: &Op, scale: f64, canvas: &mut Canvas, text: &mut dyn TextPainter) {
+fn draw(op: &Op, scale: f64, canvas: &mut Canvas, text: &mut dyn TextPainter, clip: Option<&Mask>) {
     match op {
         Op::Fill { path, brush, rule } => {
             let polys: Vec<Vec<Pt>> = path::flatten(path, scale).into_iter().map(|p| p.pts).collect();
-            fill(canvas, &polys, brush, scale, *rule);
+            fill(canvas, &polys, brush, scale, *rule, clip);
         }
         Op::Stroke { path, stroke } => {
             let polys = stroke::stroke(&path::flatten(path, scale), stroke.width * scale, stroke.cap);
-            fill(canvas, &polys, &Brush::Solid(stroke.color), scale, FillRule::NonZero);
+            fill(canvas, &polys, &Brush::Solid(stroke.color), scale, FillRule::NonZero, clip);
         }
         Op::Text { at, text: s, size, color, font } => {
             text.text(canvas, Pt { x: at.x * scale, y: at.y * scale }, s, size * scale, *color, font);
@@ -162,18 +201,48 @@ fn mask(polys: &[Vec<Pt>], w: usize, h: usize) -> Option<Mask> {
     Some(mask)
 }
 
+std::thread_local! {
+    /// Clip layers kept for the next clip on this thread: a layer is
+    /// canvas-sized, and allocating (and zeroing) one per clip per frame
+    /// cost more than drawing what the clip holds.
+    static LAYERS: core::cell::RefCell<Vec<Canvas>> = const { core::cell::RefCell::new(Vec::new()) };
+}
+
+/// A `w × h` layer for a clip, clear where `coverage` reaches (the only
+/// pixels its unclip reads): reused from [`LAYERS`] when one fits.
+fn clip_layer(w: usize, h: usize, coverage: Option<&Mask>) -> Canvas {
+    let reused = LAYERS.with(|layers| {
+        let mut layers = layers.borrow_mut();
+        let found = layers.iter().position(|l| l.w == w && l.h == h);
+        found.map(|i| layers.swap_remove(i))
+    });
+    let Some(mut layer) = reused else {
+        return Canvas::new(w, h);
+    };
+    if let Some(m) = coverage {
+        let (x0, y0) = (m.x0 as usize, m.y0 as usize);
+        for row in y0..y0 + m.h {
+            layer.px[(row * w + x0) * 4..(row * w + x0 + m.w) * 4].fill(0);
+        }
+    }
+    layer
+}
+
 /// Close the innermost clip: its layer goes down onto what is under it
 /// (the next clip's layer, or the canvas) through the clip's coverage.
 fn unclip(canvas: &mut Canvas, clips: &mut Vec<(Canvas, Option<Mask>)>) {
     let Some((layer, mask)) = clips.pop() else { return };
-    let Some(mask) = mask else { return };
+    let Some(mask) = mask else {
+        LAYERS.with(|layers| layers.borrow_mut().push(layer));
+        return;
+    };
     let under = match clips.last_mut() {
         Some((l, _)) => l,
         None => canvas,
     };
     let (cw, x0, y0) = (under.w, mask.x0 as usize, mask.y0 as usize);
     for my in 0..mask.h {
-        for mx in 0..mask.w {
+        for mx in { let (first, last) = mask.span(my); first..last } {
             let cov = mask.cov[my * mask.w + mx].clamp(0.0, 1.0);
             let i = ((y0 + my) * cw + x0 + mx) * 4;
             let src = &layer.px[i..i + 4];
@@ -184,6 +253,7 @@ fn unclip(canvas: &mut Canvas, clips: &mut Vec<(Canvas, Option<Mask>)>) {
             over(&mut under.px[i..i + 4], r, g, b, a);
         }
     }
+    LAYERS.with(|layers| layers.borrow_mut().push(layer));
 }
 
 #[inline]
@@ -235,7 +305,7 @@ fn gradient_at(stops: &[(f64, Color)], t: f64) -> Color {
 }
 
 /// Fill polygons (device px) with a brush (gradient ends in points).
-fn fill(canvas: &mut Canvas, polys: &[Vec<Pt>], brush: &Brush, scale: f64, rule: FillRule) {
+fn fill(canvas: &mut Canvas, polys: &[Vec<Pt>], brush: &Brush, scale: f64, rule: FillRule, clip: Option<&Mask>) {
     let Some(b) = coverage::bounds(polys) else { return };
     let Some(mut mask) = Mask::new(b, canvas.w, canvas.h) else { return };
     for p in polys {
@@ -247,8 +317,11 @@ fn fill(canvas: &mut Canvas, polys: &[Vec<Pt>], brush: &Brush, scale: f64, rule:
         Brush::Solid(c) => {
             let (r, g, bl, a) = (to8(c.r), to8(c.g), to8(c.b), c.a.clamp(0.0, 1.0));
             for my in 0..mask.h {
-                for mx in 0..mask.w {
-                    let cov = mask.cov[my * mask.w + mx];
+                for mx in { let (first, last) = mask.span(my); first..last } {
+                    let mut cov = mask.cov[my * mask.w + mx];
+                    if let Some(clip) = clip {
+                        cov *= clip_at(clip, x0 + mx, y0 + my);
+                    }
                     if cov <= 0.0 {
                         continue;
                     }
@@ -263,8 +336,11 @@ fn fill(canvas: &mut Canvas, polys: &[Vec<Pt>], brush: &Brush, scale: f64, rule:
             let inv = 1.0 / (radius * scale).max(1e-12);
             let lut = gradient_lut(stops);
             for my in 0..mask.h {
-                for mx in 0..mask.w {
-                    let cov = mask.cov[my * mask.w + mx];
+                for mx in { let (first, last) = mask.span(my); first..last } {
+                    let mut cov = mask.cov[my * mask.w + mx];
+                    if let Some(clip) = clip {
+                        cov *= clip_at(clip, x0 + mx, y0 + my);
+                    }
                     if cov <= 0.0 {
                         continue;
                     }
@@ -282,8 +358,11 @@ fn fill(canvas: &mut Canvas, polys: &[Vec<Pt>], brush: &Brush, scale: f64, rule:
             let len2 = (dx * dx + dy * dy).max(1e-12);
             let lut = gradient_lut(stops);
             for my in 0..mask.h {
-                for mx in 0..mask.w {
-                    let cov = mask.cov[my * mask.w + mx];
+                for mx in { let (first, last) = mask.span(my); first..last } {
+                    let mut cov = mask.cov[my * mask.w + mx];
+                    if let Some(clip) = clip {
+                        cov *= clip_at(clip, x0 + mx, y0 + my);
+                    }
                     if cov <= 0.0 {
                         continue;
                     }
@@ -307,9 +386,14 @@ fn draw_image(canvas: &mut Canvas, img: &Image, x: f64, y: f64, w: f64, h: f64) 
         return;
     }
     let (cw, ch) = (canvas.w as i64, canvas.h as i64);
+    // An image drawn at its own pixel size (a bake, a sprite rendered at
+    // the device scale) lands on the pixel grid: a fractional origin is
+    // rounded, not resampled — a half-pixel bilinear shift would only
+    // blur it, at the cost of four reads and a float blend a pixel.
+    let one_to_one = (w - iw as f64).abs() < 1e-6 && (h - ih as f64).abs() < 1e-6;
+    let (x, y) = if one_to_one { (x.round(), y.round()) } else { (x, y) };
     let (x0, y0) = ((x.floor() as i64).max(0), (y.floor() as i64).max(0));
     let (x1, y1) = (((x + w).ceil() as i64).min(cw), ((y + h).ceil() as i64).min(ch));
-    let one_to_one = (w - iw as f64).abs() < 1e-6 && (h - ih as f64).abs() < 1e-6 && x.fract() == 0.0 && y.fract() == 0.0;
     if one_to_one {
         // The common case (a face's bake, a sprite at its own size),
         // row by row: runs of opaque pixels are one bulk copy, the rest

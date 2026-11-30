@@ -249,7 +249,9 @@ pub(crate) unsafe extern "C" fn note_ports_get<P: ClapExport>(
                 // The wrapper reads CLAP note events (on, off, choke);
                 // hosts translate MIDI into them.
                 info.id = 0;
-                info.supported_dialects = sys::CLAP_NOTE_DIALECT_CLAP;
+                // MIDI too: control changes, pitch bend and pressure
+                // arrive as MIDI (`CLAP_EVENT_MIDI`).
+                info.supported_dialects = sys::CLAP_NOTE_DIALECT_CLAP | sys::CLAP_NOTE_DIALECT_MIDI;
                 info.preferred_dialect = sys::CLAP_NOTE_DIALECT_CLAP;
                 write_c_str(&mut info.name, "notes");
                 Ok(())

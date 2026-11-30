@@ -1,0 +1,69 @@
+//! The audio half of a split plugin.
+
+use crate::instance::{Layout, Tail};
+
+use super::Block;
+
+/// A plugin's real-time half: it processes blocks and answers what the
+/// engine's graph needs to schedule it, and nothing else.
+///
+/// `Send`, so an engine may run it on any worker thread, one at a time
+/// (VST3's processing thread and CLAP's audio-thread role are both
+/// "whichever thread calls `process`"). Every method is real-time safe:
+/// no allocation, no locks, no main-thread calls.
+///
+/// Drop it on the main thread (send it back from the audio thread):
+/// when it is the last half alive, dropping it tears the plugin down.
+pub trait Processor: Send {
+    /// The fixed shape it was set up with.
+    fn layout(&self) -> Layout;
+
+    /// Processing latency in frames, as last reported to the main thread
+    /// ([`Controller::poll`](super::Controller::poll) refreshes it).
+    fn latency(&self) -> u32;
+
+    fn tail(&self) -> Tail;
+
+    /// One block of `n ≤ layout().max_block` frames: `inputs` holds
+    /// `layout().inputs` channels and `outputs` `layout().outputs`, each
+    /// `n` long (a shorter channel shortens the block; output past it is
+    /// silenced). `cx` carries the block's notes and parameter changes
+    /// at their frames, and is valid for this call only.
+    fn process(&mut self, inputs: &[&[f32]], outputs: &mut [&mut [f32]], cx: &Block<'_>);
+}
+
+impl<P: Processor + ?Sized> Processor for Box<P> {
+    fn layout(&self) -> Layout {
+        (**self).layout()
+    }
+    fn latency(&self) -> u32 {
+        (**self).latency()
+    }
+    fn tail(&self) -> Tail {
+        (**self).tail()
+    }
+    fn process(&mut self, inputs: &[&[f32]], outputs: &mut [&mut [f32]], cx: &Block<'_>) {
+        (**self).process(inputs, outputs, cx)
+    }
+}
+
+/// The frames a block may run: the shortest channel the processor reads
+/// or writes (the first `n_in` inputs and `n_out` outputs), capped at
+/// `max_block`; output past it is silenced. 0 when there are none.
+pub(crate) fn block_length(
+    inputs: &[&[f32]],
+    outputs: &mut [&mut [f32]],
+    n_in: usize,
+    n_out: usize,
+    max_block: usize,
+) -> usize {
+    let ins = inputs.iter().take(n_in).map(|c| c.len());
+    let outs = outputs.iter().take(n_out).map(|c| c.len());
+    let n = ins.chain(outs).min().unwrap_or(0).min(max_block);
+    for out in outputs.iter_mut() {
+        if let Some(rest) = out.get_mut(n..) {
+            rest.fill(0.0);
+        }
+    }
+    n
+}

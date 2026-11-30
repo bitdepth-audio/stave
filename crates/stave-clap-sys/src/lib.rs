@@ -185,6 +185,15 @@ pub struct ClapEventNote {
     pub velocity: f64,
 }
 
+/// A MIDI 1.0 message (`CLAP_EVENT_MIDI`): status and two data bytes.
+#[repr(C)]
+#[derive(Copy, Clone)]
+pub struct ClapEventMidi {
+    pub header: ClapEventHeader,
+    pub port_index: u16,
+    pub data: [u8; 3],
+}
+
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct ClapEventParamValue {
@@ -683,6 +692,7 @@ const _: () = {
         ClapProcess => 64, 8;
         ClapEventHeader => 16, 4;
         ClapEventNote => 40, 8;
+        ClapEventMidi => 24, 4;
         ClapEventParamValue => 56, 8;
         ClapEventTransport => 104, 8;
         ClapInputEvents => 24, 8;

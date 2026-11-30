@@ -260,6 +260,8 @@ pub(super) enum CoreEvent<'a> {
     /// `amount` where `value` is.
     Param(ParamChangeKind, &'a sys::ClapEventParamValue),
     Note(NoteKind, &'a sys::ClapEventNote),
+    /// A MIDI 1.0 message: notes, control changes, pitch bend, pressure.
+    Midi(&'a sys::ClapEventMidi),
 }
 
 pub(super) struct InputEvents<'a> {
@@ -314,6 +316,8 @@ impl<'a> InputEvents<'a> {
                 sys::CLAP_EVENT_NOTE_ON => Some(note(NoteKind::On)),
                 sys::CLAP_EVENT_NOTE_OFF => Some(note(NoteKind::Off)),
                 sys::CLAP_EVENT_NOTE_CHOKE => Some(note(NoteKind::Choke)),
+                // SAFETY: a core MIDI event.
+                sys::CLAP_EVENT_MIDI => Some(CoreEvent::Midi(unsafe { &*event.cast::<sys::ClapEventMidi>() })),
                 _ => None,
             }
         })

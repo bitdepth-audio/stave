@@ -433,7 +433,15 @@ impl Shockley {
     pub fn current_and_conductance(&self, volts: f64) -> (f64, f64) {
         if self.breakdown.is_none() {
             let knee = self.knee_volts();
-            let em1 = (volts / knee).exp_m1();
+            let x = volts / knee;
+            if x < -40.0 {
+                // Deep reverse bias: expm1 is exactly −1 below −38 (its
+                // fdlibm early-out), so this is the same pair, bit for
+                // bit, without the exponential — a rectifier spends most
+                // of each mains cycle here.
+                return (-self.saturation_amps, 0.0);
+            }
+            let em1 = x.exp_m1();
             return (
                 self.saturation_amps * em1,
                 self.saturation_amps / knee * (em1 + 1.0),

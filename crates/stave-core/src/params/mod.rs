@@ -34,5 +34,9 @@ impl ParamId {
     /// The program-change parameter wrappers add for a plugin's factory
     /// presets (VST3 `kIsProgramChange`). Reserved: no table may use it.
     pub const PROGRAM: ParamId = ParamId(0x7FFF_FFFF);
+    /// The first of the ids the wrappers own, up to [`PROGRAM`](Self::PROGRAM):
+    /// their own parameters (VST3's MIDI-mapped expression). Reserved: no
+    /// table may use one. Under the top bit, which VST3 leaves to hosts.
+    pub const WRAPPER_FIRST: ParamId = ParamId(0x7FFF_FF00);
 }
 pub use control::{Deferred, Ramp, Smoother, Step, StepChanges, Stepped, Steps};

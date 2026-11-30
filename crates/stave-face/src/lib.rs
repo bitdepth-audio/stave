@@ -27,6 +27,7 @@
 #![forbid(unsafe_code)]
 
 pub mod material;
+pub mod menu;
 pub mod part;
 pub mod photo;
 pub mod parts;
@@ -36,14 +37,14 @@ pub mod theme;
 pub mod trace;
 
 pub use part::{
-    leaf, measured, on_page, on_step, pages, step_of, step_value, Area, Bind, BindParam, FaceNode, Focus, Frame, Gesture, Grab, Part,
+    leaf, measured, on_page, on_step, pages, step_of, step_value, Area, Bind, BindParam, FaceNode, Focus, Frame, Gesture, Grab, Labels, MenuList, Part,
     PartId, Reads,
 };
 pub use stave_core::telemetry::TapId;
 pub use stave_core::Controller;
 pub use stave_ui::Kind;
 pub use parts::*;
-pub use runtime::{Cursor, Face, Key, Layer, Mods, Runtime, Visibility};
+pub use runtime::{Cursor, Damage, Face, Key, Layer, Mods, Runtime, Visibility};
 pub use trace::{Act, Trace, TraceError};
 pub use theme::{CapStyle, Coat, Coverings, Finish, Hardware, Palette, Theme, Typography};
 

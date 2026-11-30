@@ -24,8 +24,9 @@ use std::time::Instant;
 use std::boxed::Box;
 
 use stave_core::Controller;
-use stave_face::{Act, Cursor, Face, Key, Mods, Runtime};
+use stave_face::{Act, Cursor, Damage, Face, Key, Mods, Runtime};
 use stave_raster::Canvas;
+use stave_ui::layout::Rect;
 use stave_ui::scene::{pt, Pt};
 
 use crate::cf::{CGPoint, CGRect, CGSize, CfRef};
@@ -372,12 +373,20 @@ extern "C" fn tick(_timer: *mut c_void, info: *mut c_void) {
             return;
         };
         let scale = view.backing_scale();
-        let dirty = view.with_ui(|shared, ui| {
+        let damage = view.with_ui(|shared, ui| {
             ui.snapshot_when_settled(&*shared.controller, scale);
-            ui.runtime.needs_paint(&*shared.controller, ui.time())
+            ui.runtime.damage(&*shared.controller, ui.time())
         });
-        if dirty == Some(true) {
-            view.redraw();
+        // Only what changed is invalidated: an animated screen redraws
+        // its own patch, and a still face nothing.
+        match damage {
+            Some(Damage::Full) => view.redraw(),
+            Some(Damage::Parts(patches)) => {
+                for patch in patches {
+                    view.redraw_rect(patch);
+                }
+            }
+            Some(Damage::None) | None => {}
         }
     });
 }
@@ -480,6 +489,25 @@ impl View {
 
     fn redraw(self) {
         self.send::<_, ()>(sel!(c"setNeedsDisplay:"), (true,));
+    }
+
+    /// Invalidate `patch` (face points, y down) alone.
+    fn redraw_rect(self, patch: Rect) {
+        self.send::<_, ()>(sel!(c"setNeedsDisplayInRect:"), (self.to_view(patch),));
+    }
+
+    /// A face rect (y down) in the view's coordinates (y up).
+    fn to_view(self, r: Rect) -> CGRect {
+        let bounds: CGRect = self.send(sel!(c"bounds"), ());
+        CGRect::new(r.x, bounds.size.height - (r.y + r.h), r.w, r.h)
+    }
+
+    /// Whether the view rect `inner` lies within `outer`.
+    fn covers(outer: CGRect, inner: CGRect) -> bool {
+        inner.origin.x >= outer.origin.x
+            && inner.origin.y >= outer.origin.y
+            && inner.origin.x + inner.size.width <= outer.origin.x + outer.size.width
+            && inner.origin.y + inner.size.height <= outer.origin.y + outer.size.height
     }
 
     fn window(self) -> Option<Obj> {
@@ -635,7 +663,7 @@ extern "C" fn yes_for_event(_this: Obj, _cmd: Sel, _event: Option<Obj>) -> ObjcB
     YES
 }
 
-extern "C" fn draw_rect(this: Obj, _cmd: Sel, _dirty: CGRect) {
+extern "C" fn draw_rect(this: Obj, _cmd: Sel, dirty: CGRect) {
     guard((), || {
         // SAFETY: as in `method`.
         let view = unsafe { View::new(this) };
@@ -651,14 +679,35 @@ extern "C" fn draw_rect(this: Obj, _cmd: Sel, _dirty: CGRect) {
             return;
         }
         let scale = view.backing_scale();
-        view.with_ui(|shared, ui| {
+        let painted = view.with_ui(|shared, ui| {
             let t = ui.time();
             let (w, h) = ui.runtime.size();
             let mut text = crate::offscreen::CoreText::new(scale);
-            ui.runtime.render(&*shared.controller, scale, t, &mut ui.canvas, &mut text);
+            // The canvas keeps the whole picture; only what changed is
+            // painted into it, and only the invalid rect is blitted.
+            let damage = ui.runtime.update(&*shared.controller, scale, t, &mut ui.canvas, &mut text);
             // SAFETY: the current drawing pass's live context.
-            unsafe { crate::offscreen::draw_canvas(ctx, &ui.canvas, w, h) };
+            unsafe { crate::offscreen::draw_canvas_part(ctx, &ui.canvas, w, h, dirty) };
+            damage
         });
+        // Whatever was painted past the invalid rect (it changed after the
+        // tick) is shown on the next pass.
+        match painted {
+            Some(Damage::Full) => {
+                let bounds: CGRect = view.send(sel!(c"bounds"), ());
+                if !View::covers(dirty, bounds) {
+                    view.redraw();
+                }
+            }
+            Some(Damage::Parts(patches)) => {
+                for patch in patches {
+                    if !View::covers(dirty, view.to_view(patch)) {
+                        view.redraw_rect(patch);
+                    }
+                }
+            }
+            Some(Damage::None) | None => {}
+        }
     });
 }
 

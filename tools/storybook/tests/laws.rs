@@ -84,6 +84,7 @@ fn the_controls_story_covers_every_gesture_kind() {
                 Gesture::Nudge { .. } => "nudge",
                 Gesture::Preset { .. } => "preset",
                 Gesture::Page { .. } => "page",
+                Gesture::Menu { .. } => "menu",
             });
         }
     }

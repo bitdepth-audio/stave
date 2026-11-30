@@ -34,6 +34,7 @@ mod metrics;
 mod panic_guard;
 #[cfg(kani)]
 mod proofs;
+pub mod rest;
 pub mod state;
 mod taps;
 
@@ -43,6 +44,7 @@ pub use ftz::ScopedFtz;
 pub use gesture::{GestureEvent, GestureQueue};
 pub use metrics::peaks;
 pub use panic_guard::PanicGuard;
+pub use rest::{fingerprint, inputs_silent, Rest};
 pub use taps::WrapperTaps;
 
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -128,6 +130,8 @@ pub struct ProcessorState<P: Erased> {
     prepared: bool,
     /// Framework-owned click-free bypass.
     pub bypass: BypassGate,
+    /// Whether the plugin may skip a silent block.
+    pub rest: Rest,
     /// Scratch channels, `scratch_frames` samples each, back to back:
     /// staged in-place inputs and stand-ins for null host channels.
     /// Sized at prepare; the audio thread never resizes it.
@@ -158,6 +162,7 @@ pub struct BlockIo<'a> {
 pub struct BlockBorrows<'a, P> {
     pub plugin: &'a mut P,
     pub bypass: &'a mut BypassGate,
+    pub rest: &'a mut Rest,
     pub io: BlockIo<'a>,
 }
 
@@ -185,6 +190,7 @@ impl<P: Erased> ProcessorState<P> {
             plugin,
             prepared: false,
             bypass: BypassGate::new(),
+            rest: Rest::new(),
             scratch: Box::default(),
             scratch_frames: 0,
             ptrs: Box::default(),
@@ -215,6 +221,7 @@ impl<P: Erased> ProcessorState<P> {
         let latency = self.plugin.latency();
         self.bypass
             .prepare(in_channels, latency as usize, max_frames, env.sample_rate);
+        self.rest.prepare(env.sample_rate);
         self.prepared = true;
         latency
     }
@@ -317,6 +324,7 @@ impl<P: Erased> ProcessorState<P> {
         Some(BlockBorrows {
             plugin: &mut self.plugin,
             bypass: &mut self.bypass,
+            rest: &mut self.rest,
             io: BlockIo {
                 input: resolve(input_at, input),
                 output: resolve(output_at, output),
@@ -587,6 +595,14 @@ impl BypassGate {
                                                                // Preserve engaged/fade state across re-prepare: a bypassed
                                                                // plugin must stay bypassed through a rate change.
         self.fade_pos = if self.engaged { self.fade_len } else { 0 };
+    }
+
+    /// Fully bypassed with no fade in motion: the output is the dry path
+    /// alone, so the wrapper skips the plugin (a device switched off in
+    /// the host, which maps its on/off to the bypass param, costs
+    /// nothing). The plugin resumes from the state it was left in.
+    pub fn settled(&self, bypassed: bool) -> bool {
+        bypassed && self.ring_len > 0 && self.fade_pos >= self.fade_len
     }
 
     /// Audio thread, BEFORE the plugin runs: capture this block's dry

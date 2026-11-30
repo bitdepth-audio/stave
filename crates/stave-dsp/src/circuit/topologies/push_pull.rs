@@ -776,10 +776,8 @@ impl Stage for PushPull {
         let bias = self.live_bias();
         let scale = self.out_scale * self.supply_scale;
         let drive = self.grid_drive;
-        let pos = self.adaa_pos.tick(&self.half.framed(bias, drive, scale), u);
-        let neg = self
-            .adaa_neg
-            .tick(&self.half.framed(bias, -drive, scale), u);
+        let pos = self.adaa_pos.tick_curve(&self.half, bias, drive, scale, u);
+        let neg = self.adaa_neg.tick_curve(&self.half, bias, -drive, scale, u);
         let y = pos - (1.0 + self.imbalance) * neg;
         let x = u * drive;
         let plate = self.plate_amps.f_at(bias + x) + self.plate_amps.f_at(bias - x);

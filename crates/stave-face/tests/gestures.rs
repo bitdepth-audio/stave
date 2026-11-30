@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use stave_core::params::{AnyParam, BoolParam, EnumParam, FloatParam, ParamId, Params, Range};
 use stave_core::{param_enum, Controller, GestureSink, PluginController, Telemetry};
 use stave_face::prelude::*;
-use stave_face::{step_of, Mods, Runtime};
+use stave_face::{step_of, Key, Mods, Runtime};
 use stave_ui::scene::{pt, Pt};
 
 param_enum! {
@@ -175,4 +175,39 @@ fn hover_sets_the_cursor_and_misses_change_nothing() {
     assert_eq!(rt.cursor(), stave_face::Cursor::Arrow);
     assert!(!rt.pointer_down(&t.controller, pt(-50.0, -50.0), Mods::default(), 1));
     assert!(t.log.take().is_empty());
+}
+
+/// A stepper's readout opens a dropdown. While it is open the menu owns
+/// the list keys (Up/Down audition the neighbouring row, Home/End the
+/// ends); closed, the focused readout steps from the keyboard as any
+/// stepped control does.
+#[test]
+fn a_stepper_menu_owns_the_list_keys_only_while_open() {
+    let face = Face::new(Theme::graphite(), row(vec![Stepper::new(TOGGLE).node()]));
+    let mut rt = Runtime::new(face, &stave_raster::BoxText);
+    let r = rt.rects()[0];
+    let win = pt(r.x + r.w / 2.0, r.y + r.h - 4.0 - 12.0);
+    let (_, t, _, _, _) = rig();
+    let key = |rt: &mut Runtime, k| rt.key(&t.controller, k, Mods::default());
+    let step = || step_of(t.normalized(TOGGLE), 3);
+
+    rt.pointer_down(&t.controller, win, Mods::default(), 1);
+    rt.pointer_up(&t.controller);
+    assert!(!rt.menu_rows(&t.controller).is_empty(), "the readout opens the list");
+    assert!(key(&mut rt, Key::End));
+    assert_eq!(step(), 2, "End chooses the last row");
+    assert!(key(&mut rt, Key::Up));
+    assert_eq!(step(), 1, "Up chooses the row above");
+    assert!(key(&mut rt, Key::Home));
+    assert_eq!(step(), 0);
+    assert!(!rt.menu_rows(&t.controller).is_empty(), "auditioning keeps the list open");
+
+    assert!(key(&mut rt, Key::Escape));
+    assert!(rt.menu_rows(&t.controller).is_empty(), "Escape closes the list, keeping focus");
+    assert!(key(&mut rt, Key::Up));
+    assert_eq!(step(), 1, "closed, Up steps forward like any stepped control");
+    assert!(key(&mut rt, Key::End));
+    assert_eq!(step(), 2);
+    assert!(key(&mut rt, Key::Down));
+    assert_eq!(step(), 1);
 }

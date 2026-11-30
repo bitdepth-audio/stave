@@ -441,13 +441,13 @@ impl Sim {
                 self.check_result("setupProcessing", r, expect.result_ok)?;
             }
             HostCall::SetActive(on) => {
-                let c = &self.plugin().component;
+                let c = &self.plugin().core.component;
                 // SAFETY: the component's own method on the live object.
                 let r = unsafe { (c.vtbl().set_active)(c.as_ptr(), u8::from(on)) };
                 self.check_result("setActive", r, expect.result_ok)?;
             }
             HostCall::SetProcessing(on) => {
-                let p = &self.plugin().processor;
+                let p = &self.plugin().core.processor;
                 // SAFETY: the processor's own method on the live object.
                 let r = unsafe { (p.vtbl().set_processing)(p.as_ptr(), u8::from(on)) };
                 self.check_result("setProcessing", r, expect.result_ok)?;
@@ -494,7 +494,7 @@ impl Sim {
             HostCall::SaveDuringProcess { frames } => {
                 // The main thread saves while the audio thread runs a
                 // block: a host saving a project during playback.
-                let c = &self.plugin().component;
+                let c = &self.plugin().core.component;
                 let (com, get_state) = (SendPtr(c.as_ptr()), c.vtbl().get_state);
                 let plugin = self.plugin.take().expect("main thread holds the plugin");
                 let stream = StreamHandle::new(Vec::new());
@@ -519,7 +519,7 @@ impl Sim {
 
 
     fn setup(&mut self, sample_rate: f64, max_block: usize) -> i32 {
-        let p = &self.plugin().processor;
+        let p = &self.plugin().core.processor;
         let mut setup = ProcessSetup {
             process_mode: PROCESS_MODE_REALTIME,
             symbolic_sample_size: SAMPLE_SIZE_32,
@@ -534,7 +534,7 @@ impl Sim {
         let Some(&id) = self.params.get(index) else {
             return Ok(());
         };
-        let Some(c) = self.plugin().controller.as_ref() else {
+        let Some(c) = self.plugin().core.controller.as_ref() else {
             return Ok(());
         };
         let com = c.com();
@@ -766,7 +766,7 @@ fn process(
         output_events: std::ptr::null_mut(),
         process_context: p.transport.next_block(frames),
     };
-    let proc = &p.processor;
+    let proc = &p.core.processor;
     // SAFETY: every pointer in `data` is live for the call; channels are
     // ROOM >= frames samples (or null, which the format allows).
     let result = unsafe { (proc.vtbl().process)(proc.as_ptr(), &mut data) };

@@ -293,8 +293,13 @@ impl Part for Trace {
         Reads::taps(&[self.tap])
     }
 
-    fn animating(&self, _f: &Frame<'_>) -> bool {
-        true
+    /// Scrolling moves the picture until the screen is one flat line at
+    /// the tap's value; from there it shows nothing new (a change of the
+    /// tap repaints it, and it scrolls again).
+    fn animating(&self, f: &Frame<'_>) -> bool {
+        let now = f.tap(self.tap).to_bits();
+        let history = self.history.lock().unwrap_or_else(|e| e.into_inner());
+        history.values.len() < (self.w / 2.0) as usize || history.values.iter().any(|v| v.to_bits() != now)
     }
 }
 

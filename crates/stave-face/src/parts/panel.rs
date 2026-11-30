@@ -42,6 +42,30 @@ pub struct Grille {
     pub side: Side,
     pub height: f64,
     pub badge: Option<&'static str>,
+    pub cloth: Cloth,
+    pub logo: Logo,
+}
+
+/// The grille's material.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Default)]
+pub enum Cloth {
+    /// Salt-and-pepper basketweave: light threads flecked through.
+    #[default]
+    Salt,
+    /// A plain, even basketweave in the grille colour.
+    Weave,
+    /// Perforated metal: a fine hex of round holes (modern heads).
+    Mesh,
+}
+
+/// How the badge text is set on the grille.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Default)]
+pub enum Logo {
+    /// Black serif letters on a chrome plate.
+    #[default]
+    Plate,
+    /// Wide-set metal letters straight on the grille, over a short rule.
+    Letters,
 }
 
 /// The enclosure, wrapping the whole face: the hardware form, the desk
@@ -102,13 +126,29 @@ impl Panel {
     }
     /// A grille band on an amp head (or the cabinet's grille).
     pub fn grille(mut self, side: Side, height: f64, badge: Option<&'static str>) -> Self {
-        let g = Grille { side, height, badge };
+        let g = Grille { side, height, badge, cloth: Cloth::default(), logo: Logo::default() };
         match self.form {
             Form::AmpHead { .. } => self.form = Form::AmpHead { grille: Some(g) },
             Form::Cabinet { .. } => self.form = Form::Cabinet { grille: g },
             _ => {}
         }
         self
+    }
+    /// The grille's cloth (after `grille`).
+    pub fn cloth(mut self, cloth: Cloth) -> Self {
+        self.edit_grille(|g| g.cloth = cloth);
+        self
+    }
+    /// Set the badge as metal letters on the grille (after `grille`).
+    pub fn letters(mut self) -> Self {
+        self.edit_grille(|g| g.logo = Logo::Letters);
+        self
+    }
+    fn edit_grille(&mut self, f: impl FnOnce(&mut Grille)) {
+        match &mut self.form {
+            Form::AmpHead { grille: Some(g) } | Form::Cabinet { grille: g } => f(g),
+            _ => {}
+        }
     }
     pub fn cabinet() -> Self {
         Panel {
@@ -117,6 +157,8 @@ impl Panel {
                     side: Side::Top,
                     height: 260.0,
                     badge: None,
+                    cloth: Cloth::default(),
+                    logo: Logo::default(),
                 },
             },
             margin: 22.0,
@@ -322,7 +364,8 @@ impl PanelPart {
                 let dg = g.sd(x, y);
                 if dg < 1.0 {
                     let inner = 1.0 - 0.45 * (1.0 - smoothstep(0.0, 9.0, -g.shifted(2.0, 3.0).sd(x, y)));
-                    c = mix(c, mul(material::grille(cloth, x, y), inner), cov(dg, scale));
+                    let gc = grille.map_or(Cloth::Salt, |g| g.cloth);
+                    c = mix(c, mul(material::grille(gc, cloth, x, y), inner), cov(dg, scale));
                 }
                 if let Some((pc, a)) = material::piping(pipe, g.sd(x, y) - 3.0, 2.2, grad(&g, x, y), scale) {
                     c = mix(c, pc, a);
@@ -353,37 +396,67 @@ impl PanelPart {
             let (ix, iy) = (if sx > 0.0 { cx0 } else { cx0 - size }, if sy > 0.0 { cy0 } else { cy0 - size });
             cx.image(ix, iy, size, size, img);
         }
-        // The logo badge on the grille.
-        if let (Some(g), Some(text)) = (grille_rect, grille.and_then(|g| g.badge)) {
-            let ty = &th.typography;
-            let size = (g.hh * 0.55).clamp(14.0, 40.0);
-            let w = text.chars().count() as f64 * size * 0.62 + size * 1.2;
-            let h = size * 1.5;
-            let (bx0, by0) = (g.cx - w / 2.0, g.cy - h / 2.0);
-            let plate = RRect::new(0.0, 0.0, w, h, h * 0.3);
-            let metal = th.coverings.badge;
-            let img = material::bake_rgba(w, h, scale, |x, y| {
-                let d = plate.sd(x, y);
-                if d > 0.5 {
-                    return ([0.0; 3], 0.0);
+        // The logo on the grille.
+        if let (Some(g), Some(gr)) = (grille_rect, grille) {
+            if let Some(text) = gr.badge {
+                match gr.logo {
+                    Logo::Plate => badge_plate(cx, &g, text),
+                    Logo::Letters => badge_letters(cx, &g, text),
                 }
-                let n = plate.bevel(x, y, 3.0);
-                (crate::photo::chrome(n, metal), cov(d, scale))
-            });
-            cx.image(bx0, by0, w, h, img);
-            let mut font = ty.title;
-            font.family = stave_ui::scene::Family::Serif;
-            font.weight = 800;
-            font.tracking = 0.04;
-            cx.scene.text_in(
-                stave_ui::scene::pt(g.cx, g.cy + size * 0.34),
-                text,
-                size,
-                stave_ui::style::Color::rgba(0.08, 0.07, 0.07, 0.92),
-                font,
-            );
+            }
         }
     }
+}
+
+/// Black serif letters on a chrome plate.
+fn badge_plate(cx: &mut Bake<'_>, g: &RRect, text: &str) {
+    let (th, scale) = (cx.theme, cx.scale);
+    let ty = &th.typography;
+    let size = (g.hh * 0.55).clamp(14.0, 40.0);
+    let w = text.chars().count() as f64 * size * 0.62 + size * 1.2;
+    let h = size * 1.5;
+    let (bx0, by0) = (g.cx - w / 2.0, g.cy - h / 2.0);
+    let plate = RRect::new(0.0, 0.0, w, h, h * 0.3);
+    let metal = th.coverings.badge;
+    let img = material::bake_rgba(w, h, scale, |x, y| {
+        let d = plate.sd(x, y);
+        if d > 0.5 {
+            return ([0.0; 3], 0.0);
+        }
+        let n = plate.bevel(x, y, 3.0);
+        (crate::photo::chrome(n, metal), cov(d, scale))
+    });
+    cx.image(bx0, by0, w, h, img);
+    let mut font = ty.title;
+    font.family = stave_ui::scene::Family::Serif;
+    font.weight = 800;
+    font.tracking = 0.04;
+    cx.scene.text_in(stave_ui::scene::pt(g.cx, g.cy + size * 0.34), text, size, stave_ui::style::Color::rgba(0.08, 0.07, 0.07, 0.92), font);
+}
+
+/// Wide-set metal letters straight on the grille over a short accent
+/// rule: a cast-metal logotype, lit from above with a shadow under it.
+fn badge_letters(cx: &mut Bake<'_>, g: &RRect, text: &str) {
+    use stave_ui::scene::{pt, Family};
+    use stave_ui::style::Color;
+    let th = cx.theme;
+    let size = (g.hh * 0.62).clamp(16.0, 46.0);
+    let mut font = th.typography.title;
+    font.family = Family::Sans;
+    font.weight = 400;
+    font.tracking = 0.42;
+    let base = pt(g.cx, g.cy + size * 0.30);
+    let m = th.coverings.badge;
+    let metal = |k: f64, a: f64| Color::rgba((m[0] * k).min(1.0), (m[1] * k).min(1.0), (m[2] * k).min(1.0), a);
+    // Shadow, a dark rim below, then the face.
+    cx.scene.text_in(pt(base.x + 1.2, base.y + 2.0), text, size, Color::rgba(0.0, 0.0, 0.0, 0.7), font);
+    cx.scene.text_in(pt(base.x, base.y + 0.8), text, size, metal(0.45, 1.0), font);
+    cx.scene.text_in(base, text, size, metal(1.0, 1.0), font);
+    // The rule under the letters, in the accent.
+    let rule_w = size * 1.6;
+    let y = base.y + size * 0.42;
+    let accent = th.palette.accent;
+    cx.scene.solid(stave_ui::scene::Path::rect(pt(g.cx - rule_w / 2.0, y), rule_w, 1.6), accent);
 }
 
 /// The outward direction of a rounded rectangle's edge near (x, y).

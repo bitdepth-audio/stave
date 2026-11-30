@@ -342,7 +342,7 @@ impl Instance for Synth {
         let mut cursor = EventCursor::new(events);
         for i in 0..n {
             for e in cursor.due(i) {
-                let EventKind::Note(note) = e.kind;
+                let EventKind::Note(note) = e.kind else { continue };
                 match note.kind {
                     NoteKind::On => self.held.push(note.key),
                     NoteKind::Off | NoteKind::Choke => self.held.retain(|&k| k != note.key),

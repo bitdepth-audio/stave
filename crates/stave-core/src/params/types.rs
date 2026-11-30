@@ -598,9 +598,11 @@ pub trait Params: Send + Sync {
         let n = self.count();
         for i in 0..n {
             let a = self.by_index(i).ok_or(ParamTableError::Hole { index: i })?;
-            // The top bit is reserved for the framework; ids there
-            // are refused so the range stays free.
-            if a.meta().id.0 >= 0x8000_0000 || a.meta().id == ParamId::PROGRAM {
+            // The top bit is reserved for the framework, and the ids
+            // just under it for the wrappers' own params (the program
+            // change, VST3's MIDI-mapped expression); ids there are
+            // refused so the ranges stay free.
+            if a.meta().id.0 >= ParamId::WRAPPER_FIRST.0 {
                 return Err(ParamTableError::ReservedId {
                     id: a.meta().id,
                     name: a.meta().name,
@@ -736,8 +738,9 @@ pub enum ParamTableError {
     Hole {
         index: usize,
     },
-    /// Ids with the top bit set are the VIEW-key namespace;
-    /// [`ParamId::PROGRAM`] is the wrappers' preset selector.
+    /// Ids with the top bit set are the VIEW-key namespace; from
+    /// [`ParamId::WRAPPER_FIRST`] up to [`ParamId::PROGRAM`] (the preset
+    /// selector) are the wrappers' own params.
     ReservedId {
         id: ParamId,
         name: &'static str,

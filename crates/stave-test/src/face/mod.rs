@@ -27,7 +27,8 @@ mod driver;
 pub mod laws;
 
 pub use driver::{bracketed, by, dx, dy, Aim, Edit, FaceDriver, Offset, ParamRef, PartName, Shown, Toward};
-pub use stave_face::{Cursor, Key, Mods, PartId, Visibility};
+pub use stave_face::{Cursor, Damage, Key, Mods, PartId, Visibility};
+pub use stave_raster::Canvas;
 pub use stave_ui::scene::{pt, Pt};
 
 use std::sync::Arc;
@@ -92,7 +93,10 @@ pub fn binds_resolve<P: Plugin>(project: &str) {
                 // clamped to its last step.
                 assert!(step < n.max(3), "{project}: `{}` choice {step} out of range", bind.name);
             }
-            Gesture::Preset { .. } | Gesture::Page { .. } => {}
+            Gesture::Menu { list: stave_face::MenuList::Steps(bind) | stave_face::MenuList::Named(bind, _), .. } => {
+                assert!(lookup(bind.id).step_count() >= 2, "{project}: `{}` needs a stepped param", bind.name);
+            }
+            Gesture::Preset { .. } | Gesture::Page { .. } | Gesture::Menu { .. } => {}
         }
     }
 }

@@ -170,6 +170,30 @@ fn gesture(ui: &mut FaceDriver, part: Option<PartId>, grab: &Grab, here: &str) {
             ui.click(c);
             assert_eq!(ui.page(key), page, "{here}: a page button shows its page");
         }
+        Gesture::Menu { list, .. } => {
+            // A click drops the list down; clicking its last row chooses it.
+            ui.click(c);
+            let rows = ui.runtime().menu_rows(ui.controller());
+            let Some(last) = rows.last().copied() else {
+                // A named list may be empty (no files in its folder yet).
+                assert!(
+                    matches!(list, stave_face::MenuList::Named(..))
+                        || matches!(list, stave_face::MenuList::Presets) && ui.controller().presets().is_empty(),
+                    "{here}: a dropdown opens with its choices"
+                );
+                return;
+            };
+            ui.click(pt(last.x + last.w / 2.0, last.y + last.h / 2.0));
+            let n = rows.len();
+            match list {
+                stave_face::MenuList::Presets => assert_eq!(ui.controller().preset(), Some(n - 1), "{here}: choosing a preset row applies it"),
+                stave_face::MenuList::Steps(bind) | stave_face::MenuList::Named(bind, _) => {
+                    let steps = ui.controller().steps(bind.id).max(1);
+                    assert_eq!(step_of(ui.normalized(bind.id), steps) as usize, n - 1, "{here}: choosing an option row sets it");
+                }
+            }
+            assert!(ui.runtime().menu_rows(ui.controller()).is_empty(), "{here}: choosing closes the dropdown");
+        }
     }
 }
 

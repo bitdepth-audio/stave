@@ -215,6 +215,7 @@ pub const IID_IPLUG_FRAME: Tuid = make_tuid(0x367FAF01, 0xAFA94693, 0x8D4DA2A0, 
 /// Linux only (pluginterfaces/gui/iplugview.h): the host's run loop.
 pub const IID_IRUN_LOOP: Tuid = make_tuid(0x18C35366, 0x97764F1A, 0x9C5B8385, 0x7A871389);
 pub const IID_IEVENT_HANDLER: Tuid = make_tuid(0x561E65C9, 0x13A0496F, 0x813A2C35, 0x654D7983);
+pub const IID_IMIDI_MAPPING: Tuid = make_tuid(0xDF0FF9F7, 0x49B74669, 0xB63AB732, 0x7ADBF5E5);
 pub const IID_ITIMER_HANDLER: Tuid = make_tuid(0x10BDD94F, 0x41424774, 0x821FAD8F, 0xECA72CA9);
 
 #[repr(C)]
@@ -305,6 +306,25 @@ pub struct IPlugViewVtbl {
     pub can_resize: unsafe extern "C" fn(this: *mut FUnknown) -> Tresult,
     pub check_size_constraint:
         unsafe extern "C" fn(this: *mut FUnknown, rect: *mut ViewRect) -> Tresult,
+}
+
+/// `IPlugFrame`: the host's side of an embedded view. A view asks it for a
+/// new size (`resizeView`); the host resizes its container and answers
+/// with the view's `onSize`.
+#[repr(C)]
+pub struct IPlugFrameVtbl {
+    pub query_interface: unsafe extern "C" fn(
+        this: *mut FUnknown,
+        iid: *const Tuid,
+        obj: *mut *mut c_void,
+    ) -> Tresult,
+    pub add_ref: unsafe extern "C" fn(this: *mut FUnknown) -> u32,
+    pub release: unsafe extern "C" fn(this: *mut FUnknown) -> u32,
+    pub resize_view: unsafe extern "C" fn(
+        this: *mut FUnknown,
+        view: *mut FUnknown,
+        new_size: *mut ViewRect,
+    ) -> Tresult,
 }
 
 // ===========================================================================
@@ -970,6 +990,25 @@ pub struct IConnectionPointVtbl {
     pub connect: unsafe extern "C" fn(this: *mut FUnknown, other: *mut FUnknown) -> Tresult,
     pub disconnect: unsafe extern "C" fn(this: *mut FUnknown, other: *mut FUnknown) -> Tresult,
     pub notify: unsafe extern "C" fn(this: *mut FUnknown, message: *mut FUnknown) -> Tresult,
+}
+
+/// `IMidiMapping` (ivsteditcontroller.h): which parameter a MIDI
+/// controller drives. `midi_controller_number` is a `ControllerNumbers`
+/// entry: 0..=127 for control changes, `kAfterTouch` (128) and
+/// `kPitchBend` (129).
+#[repr(C)]
+pub struct IMidiMappingVtbl {
+    pub query_interface:
+        unsafe extern "C" fn(this: *mut FUnknown, iid: *const Tuid, obj: *mut *mut c_void) -> Tresult,
+    pub add_ref: unsafe extern "C" fn(this: *mut FUnknown) -> u32,
+    pub release: unsafe extern "C" fn(this: *mut FUnknown) -> u32,
+    pub get_midi_controller_assignment: unsafe extern "C" fn(
+        this: *mut FUnknown,
+        bus_index: i32,
+        channel: i16,
+        midi_controller_number: i16,
+        id: *mut ParamId,
+    ) -> Tresult,
 }
 
 // The C++ layouts, measured from the VST3 SDK headers (sizeof/alignof on

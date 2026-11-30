@@ -3,6 +3,7 @@
 //! and hands to the plugin (context, streams, parameter queues,
 //! events, connection points).
 
+pub(crate) mod component_handler;
 pub(crate) mod connection;
 pub(crate) mod event_list;
 pub(crate) mod host_app;

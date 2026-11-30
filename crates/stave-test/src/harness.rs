@@ -486,7 +486,7 @@ mod tests {
         fn process(&mut self, block: &mut Block<'_>) {
             let events = block.events();
             for e in events {
-                let EventKind::Note(n) = e.kind;
+                let EventKind::Note(n) = e.kind else { continue };
                 if n.kind == NoteKind::On {
                     block.output().channel_mut(0)[e.frame] = 1.0;
                 }

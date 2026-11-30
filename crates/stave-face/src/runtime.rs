@@ -16,6 +16,7 @@ use stave_ui::scene::{Pt, Scene};
 use stave_ui::{Fonts, Kind, Layout};
 
 use crate::material::Shadows;
+use crate::menu::Menu;
 use crate::part::{
     sprite_key, step_of, step_value, Bake, Bind, FaceNode, Focus, Frame, Gesture, Grab, Part, PartId, Reads,
     Sprites, STEP_KEY,
@@ -48,7 +49,9 @@ pub struct Mods {
 /// A key a face responds to while one of its controls has keyboard
 /// focus (the last control pressed). Arrows nudge like the wheel, Home
 /// and End go to the ends of the range, Escape cancels a drag (restoring
-/// the value it started from) or lets go of the focus.
+/// the value it started from) or lets go of the focus. While a dropdown
+/// is open it owns Up, Down, Home and End (choosing rows) and Escape
+/// closes it; closed, a focused dropdown's control steps as any does.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Key {
     Up,
@@ -121,8 +124,7 @@ pub struct Runtime {
     face: Face,
     size: (f64, f64),
     items: Vec<Item>,
-    /// Every parameter and tap any part reads, deduplicated once.
-    watch_params: Vec<ParamId>,
+    /// Every tap any part reads, deduplicated once.
     watch_taps: Vec<TapId>,
     /// The stepped params some part's visibility follows (`on_step`).
     step_keys: Vec<u32>,
@@ -132,8 +134,26 @@ pub struct Runtime {
     hover: Option<Target>,
     /// Keyboard focus: the control last pressed.
     focus: Option<Target>,
+    /// What the whole picture depends on beyond its parts (the pointer,
+    /// pages, preset, menu), as bits at the last render.
     memo: Vec<u64>,
+    /// Each part's own dependencies at the last render, as bits: its
+    /// reads, its focus, and the time while it animates. Part `i`'s are
+    /// `item_memo[item_slots[i].0..][..item_slots[i].1]`.
+    item_memo: Vec<u64>,
+    item_slots: Vec<(usize, usize)>,
+    /// Whether each part painted anything live when last painted: a part
+    /// whose picture is all in the static layer (a panel, a plate) never
+    /// needs repainting when a patch over it is restored.
+    live: Vec<bool>,
+    /// The scale and pixel size of the canvas the last
+    /// [`update`](Self::update) painted whole, if no `render` (into any
+    /// canvas) came since: the next `update` may then paint only what
+    /// changed.
+    presented: Option<(u64, usize, usize)>,
     pages: HashMap<u32, u32>,
+    /// The open dropdown, if any.
+    menu: Option<Menu>,
 }
 
 fn flatten(node: &FaceNode, layout: &Layout, when: &[(u32, u16)], out: &mut Vec<Item>) {
@@ -181,14 +201,18 @@ impl Runtime {
         let layout = stave_ui::solve(&face.root, size, &measure);
         let mut items = Vec::new();
         flatten(&face.root, &layout, &[], &mut items);
-        let mut watch_params: Vec<ParamId> = items.iter().flat_map(|it| it.reads.params.iter().map(|b| b.id)).collect();
-        watch_params.sort_unstable_by_key(|id| id.0);
-        watch_params.dedup();
         let mut watch_taps: Vec<TapId> = Vec::new();
         for id in items.iter().flat_map(|it| it.reads.taps.iter().copied()) {
             if !watch_taps.contains(&id) {
                 watch_taps.push(id);
             }
+        }
+        let mut item_slots = Vec::with_capacity(items.len());
+        let mut slot_start = 0;
+        for it in &items {
+            let len = it.reads.params.len() + it.reads.taps.len() + ITEM_STATE_SLOTS;
+            item_slots.push((slot_start, len));
+            slot_start += len;
         }
         let mut step_keys: Vec<u32> = items.iter().flat_map(|it| &it.when).map(|&(k, _)| k).filter(|&k| k >= STEP_KEY).collect();
         step_keys.sort_unstable();
@@ -197,7 +221,6 @@ impl Runtime {
             face,
             size,
             items,
-            watch_params,
             watch_taps,
             step_keys,
             baked: None,
@@ -206,7 +229,12 @@ impl Runtime {
             hover: None,
             focus: None,
             memo: Vec::new(),
+            item_memo: Vec::new(),
+            live: vec![true; item_slots.len()],
+            item_slots,
+            presented: None,
             pages: HashMap::new(),
+            menu: None,
         }
     }
 
@@ -430,6 +458,12 @@ impl Runtime {
         })
     }
 
+    /// The open dropdown's rows, top to bottom (empty when none is open):
+    /// for drivers and tests to aim at.
+    pub fn menu_rows(&self, controller: &dyn Controller) -> Vec<Rect> {
+        self.menu.as_ref().map_or_else(Vec::new, |m| m.rows(controller, &self.face.theme, self.size))
+    }
+
     /// The page shown for page set `key`.
     pub fn page(&self, key: u32) -> u32 {
         self.pages.get(&key).copied().unwrap_or(0)
@@ -481,41 +515,144 @@ impl Runtime {
         canvas
     }
 
-    /// Paint the whole face at `scale` px/pt into `out`.
-    pub fn render(&mut self, controller: &dyn Controller, scale: f64, time: f64, out: &mut Canvas, text: &mut dyn TextPainter) {
+    fn ensure_baked(&mut self, controller: &dyn Controller, scale: f64, text: &mut dyn TextPainter) {
         let key = scale.to_bits() ^ self.page_key(controller).rotate_left(17);
         if self.baked.as_ref().is_none_or(|(k, _)| *k != key) {
             let c = self.bake(controller, scale, text);
             self.baked = Some((key, c));
         }
+    }
+
+    /// Paint the whole face at `scale` px/pt into `out`.
+    pub fn render(&mut self, controller: &dyn Controller, scale: f64, time: f64, out: &mut Canvas, text: &mut dyn TextPainter) {
+        self.ensure_baked(controller, scale, text);
         let base = &self.baked.as_ref().expect("baked above").1;
         out.copy_from(base);
         let mut scene = Scene::new();
         for i in self.paint_order(controller) {
+            let before = scene.ops.len();
             self.items[i].part.paint(self.items[i].rect, &self.frame(i, controller, scale, time), &mut scene);
+            self.live[i] = scene.ops.len() > before;
+        }
+        if let Some(m) = &self.menu {
+            m.paint(controller, &self.face.theme, self.size, &mut scene);
         }
         stave_raster::render(&scene, scale, out, text);
-        self.memo = self.observe(controller, time);
+        self.memo = self.observe(controller);
+        self.item_memo = self.observe_items(controller, time);
+        // Only a canvas `update` keeps is known to hold this picture.
+        self.presented = None;
     }
 
-    /// Everything the picture depends on, as bits: compared each frame
-    /// to decide whether to repaint. Allocates one vector, sorts nothing.
-    fn observe(&self, controller: &dyn Controller, time: f64) -> Vec<u64> {
-        let mut v: Vec<u64> = Vec::with_capacity(self.watch_params.len() + self.watch_taps.len() + 5);
-        v.extend(self.watch_params.iter().map(|&id| controller.normalized(id).to_bits()));
-        v.extend(self.watch_taps.iter().map(|&id| controller.tap(id).to_bits()));
-        v.push(self.hover.as_ref().map_or(u64::MAX, |t| (t.item as u64) << 32 | gesture_key(&t.gesture)));
-        v.push(self.page_key(controller));
-        v.push(controller.preset().map_or(u64::MAX, |p| p as u64));
-        v.push(self.drag.as_ref().map_or(u64::MAX, |d| d.target.item as u64));
-        v.push(self.focus.as_ref().map_or(u64::MAX, |t| t.item as u64));
-        let animating = self
-            .items
-            .iter()
-            .enumerate()
-            .any(|(i, it)| it.part.animating(&self.frame(i, controller, 1.0, time)));
-        if animating {
-            v.push(time.to_bits());
+    /// Bring `out` up to date at `scale` px/pt, where `out` holds what the
+    /// last [`render`](Self::render) or `update` into it left: only the
+    /// parts whose picture changed are painted again, over their patch of
+    /// the static layer (a moving screen costs its own pixels, not the
+    /// window's), and nothing at all when nothing changed. Anything that
+    /// is not one part's (the pointer, a page, a menu, the preset, the
+    /// scale, a canvas of another size) paints the whole face. Returns
+    /// what it painted, in points.
+    pub fn update(&mut self, controller: &dyn Controller, scale: f64, time: f64, out: &mut Canvas, text: &mut dyn TextPainter) -> Damage {
+        let fresh = self.baked.as_ref().is_some_and(|(k, _)| *k == scale.to_bits() ^ self.page_key(controller).rotate_left(17))
+            && self.presented == Some((scale.to_bits(), out.w(), out.h()));
+        let damage = if fresh { self.damage(controller, time) } else { Damage::Full };
+        match &damage {
+            Damage::None => {}
+            Damage::Full => {
+                self.render(controller, scale, time, out, text);
+                self.presented = Some((scale.to_bits(), out.w(), out.h()));
+            }
+            Damage::Parts(regions) => {
+                let base = &self.baked.as_ref().expect("fresh: baked").1;
+                for region in regions {
+                    restore(out, base, *region, scale);
+                }
+                let mut scene = Scene::new();
+                for i in self.paint_order(controller) {
+                    let it = &self.items[i];
+                    if regions.iter().any(|region| intersects(*region, it.rect)) {
+                        let before = scene.ops.len();
+                        it.part.paint(it.rect, &self.frame(i, controller, scale, time), &mut scene);
+                        self.live[i] = scene.ops.len() > before;
+                    }
+                }
+                stave_raster::render(&scene, scale, out, text);
+                self.item_memo = self.observe_items(controller, time);
+            }
+        }
+        damage
+    }
+
+    /// What has changed since the last render: nothing, some parts (the
+    /// patches an [`update`](Self::update) would repaint, in points), or
+    /// the whole face. A view invalidates what this returns.
+    pub fn damage(&self, controller: &dyn Controller, time: f64) -> Damage {
+        if self.baked.is_none() || self.menu.is_some() || self.observe(controller) != self.memo {
+            return Damage::Full;
+        }
+        let items = self.observe_items(controller, time);
+        if items.len() != self.item_memo.len() {
+            return Damage::Full;
+        }
+        // The changed parts' patches, then every shown part a patch
+        // touches joins it (its own patch is restored and it repaints
+        // whole), until no patch touches a part left out.
+        let hovered = self.hover.as_ref().map(|t| t.item);
+        let patch = |i: usize| {
+            let margin = if Some(i) == hovered { HOVER_MARGIN } else { PAINT_MARGIN };
+            grow(self.items[i].rect, margin)
+        };
+        let mut regions: Vec<Rect> = Vec::new();
+        let mut joined = vec![false; self.items.len()];
+        for (i, &(start, len)) in self.item_slots.iter().enumerate() {
+            if items[start..start + len] != self.item_memo[start..start + len] {
+                joined[i] = true;
+                regions.push(patch(i));
+            }
+        }
+        if regions.is_empty() {
+            return Damage::None;
+        }
+        loop {
+            let mut grew = false;
+            for i in 0..self.items.len() {
+                if !joined[i] && self.live[i] && self.shown(i, controller) && regions.iter().any(|r| intersects(*r, patch(i))) {
+                    joined[i] = true;
+                    regions.push(patch(i));
+                    grew = true;
+                }
+            }
+            grew |= merge_overlapping(&mut regions);
+            if !grew {
+                break;
+            }
+        }
+        let face = Rect { x: 0.0, y: 0.0, w: self.size.0, h: self.size.1 };
+        Damage::Parts(regions.into_iter().filter_map(|r| clip_to(r, face)).collect())
+    }
+
+    /// What the whole picture depends on beyond any one part, as bits.
+    fn observe(&self, controller: &dyn Controller) -> Vec<u64> {
+        vec![
+            self.hover.as_ref().map_or(u64::MAX, |t| (t.item as u64) << 32 | gesture_key(&t.gesture)),
+            self.page_key(controller),
+            controller.preset().map_or(u64::MAX, |p| p as u64),
+            self.drag.as_ref().map_or(u64::MAX, |d| d.target.item as u64),
+            self.focus.as_ref().map_or(u64::MAX, |t| t.item as u64),
+            self.menu.as_ref().map_or(u64::MAX, |m| m.hover.map_or(u64::MAX - 1, |h| h as u64)),
+        ]
+    }
+
+    /// Every part's own dependencies, as bits, in `item_slots` order.
+    fn observe_items(&self, controller: &dyn Controller, time: f64) -> Vec<u64> {
+        let mut v: Vec<u64> = Vec::with_capacity(self.item_slots.last().map_or(0, |&(start, len)| start + len));
+        for (i, it) in self.items.iter().enumerate() {
+            v.extend(it.reads.params.iter().map(|b| controller.normalized(b.id).to_bits()));
+            v.extend(it.reads.taps.iter().map(|&id| controller.tap(id).to_bits()));
+            let focus = self.focus(i);
+            v.push(u64::from(focus.hover) | u64::from(focus.active) << 1);
+            let animating = self.shown(i, controller) && it.part.animating(&self.frame(i, controller, 1.0, time));
+            v.push(if animating { time.to_bits() } else { u64::MAX });
         }
         v
     }
@@ -523,7 +660,7 @@ impl Runtime {
     /// True when something the face shows has changed since the last
     /// `render` (a value, a tap, the pointer, or an animation).
     pub fn needs_paint(&self, controller: &dyn Controller, time: f64) -> bool {
-        self.baked.is_none() || self.observe(controller, time) != self.memo
+        !matches!(self.damage(controller, time), Damage::None)
     }
 
     /// The topmost grab under `p`: later parts, and a part's later
@@ -549,6 +686,12 @@ impl Runtime {
     /// The pointer moved with no button down. Returns true if the hover
     /// target changed.
     pub fn pointer_move(&mut self, controller: &dyn Controller, p: Pt) -> bool {
+        if let Some(m) = self.menu.as_mut() {
+            let h = m.hit(controller, &self.face.theme, self.size, p);
+            let changed = h != m.hover;
+            m.hover = h;
+            return changed;
+        }
         let h = self.hit(controller, p);
         let changed = h != self.hover;
         self.hover = h;
@@ -566,6 +709,9 @@ impl Runtime {
         if self.drag.is_some() {
             return Cursor::Grabbing;
         }
+        if let Some(m) = &self.menu {
+            return if m.hover.is_some() { Cursor::Point } else { Cursor::Arrow };
+        }
         match self.hover.as_ref().map(|t| &t.gesture) {
             Some(Gesture::Rotary { .. } | Gesture::Stepped { .. } | Gesture::Pad { .. }) => Cursor::Grab,
             Some(_) => Cursor::Point,
@@ -575,6 +721,13 @@ impl Runtime {
 
     /// Button down at `p`; `clicks` is the click count (2 = double).
     pub fn pointer_down(&mut self, controller: &dyn Controller, p: Pt, mods: Mods, clicks: u32) -> bool {
+        // An open menu takes the click: a row chooses, anywhere else closes it.
+        if let Some(m) = self.menu.take() {
+            if let Some(i) = m.hit(controller, &self.face.theme, self.size, p) {
+                m.choose(controller, i);
+            }
+            return true;
+        }
         let Some(target) = self.hit(controller, p) else {
             self.focus = None;
             return false;
@@ -638,6 +791,9 @@ impl Runtime {
             }
             Gesture::Page { key, page } => {
                 self.pages.insert(key, page);
+            }
+            Gesture::Menu { list, anchor } => {
+                self.menu = Some(Menu::new(list, anchor));
             }
             Gesture::Pad { x, y, area } => {
                 controller.begin(x.id);
@@ -752,6 +908,32 @@ impl Runtime {
     /// A key press. Returns true if the face used it (a key it does not
     /// use belongs to the host).
     pub fn key(&mut self, controller: &dyn Controller, key: Key, mods: Mods) -> bool {
+        if key == Key::Escape && self.menu.take().is_some() {
+            return true;
+        }
+        if let Some(m) = self.menu.as_mut() {
+            // An open menu owns the list keys: Up and Down choose the
+            // neighbouring row at once (audition presets from the
+            // keyboard), Home and End the first and last; the menu stays
+            // open. Any other key steps the focused control as usual.
+            let n = m.labels(controller).len() as i64;
+            let row = match key {
+                Key::Up | Key::Down => {
+                    let at = m.hover.or(m.current(controller)).map_or(0, |i| i as i64 + if key == Key::Up { -1 } else { 1 });
+                    Some(at.rem_euclid(n.max(1)))
+                }
+                Key::Home => Some(0),
+                Key::End => Some(n - 1),
+                _ => None,
+            };
+            if let Some(i) = row {
+                if n > 0 {
+                    m.hover = Some(i as usize);
+                    m.choose(controller, i as usize);
+                }
+                return true;
+            }
+        }
         if key == Key::Escape {
             if let Some(d) = self.drag.take() {
                 // Cancel: back to where the drag started, still bracketed.
@@ -793,16 +975,36 @@ impl Runtime {
                 };
                 (bind, to.clamp(0.0, 1.0))
             }
-            Gesture::Stepped { bind, .. } | Gesture::Choose { bind, .. } | Gesture::Nudge { bind, .. } => {
+            Gesture::Stepped { bind, .. }
+            | Gesture::Choose { bind, .. }
+            | Gesture::Nudge { bind, .. }
+            | Gesture::Menu { list: crate::part::MenuList::Steps(bind) | crate::part::MenuList::Named(bind, _), .. } => {
                 let n = controller.steps(bind.id).max(2);
+                let last = last_step(&focus.gesture, n);
                 let s = i64::from(step_of(controller.normalized(bind.id), n));
                 let s = match key {
                     Key::Home => 0,
-                    Key::End => i64::from(n) - 1,
+                    Key::End => last,
                     _ if up => s + 1,
                     _ => s - 1,
                 };
-                (bind, step_value(s.clamp(0, i64::from(n) - 1) as u32, n))
+                (bind, step_value(s.clamp(0, last) as u32, n))
+            }
+            Gesture::Menu { list: crate::part::MenuList::Presets, .. } => {
+                // A closed preset menu steps the presets, as its wheel does.
+                let n = controller.presets().len() as i64;
+                if n == 0 {
+                    return false;
+                }
+                let at = controller.preset().map_or(if up { -1 } else { 0 }, |p| p as i64);
+                let to = match key {
+                    Key::Home => 0,
+                    Key::End => n - 1,
+                    _ if up => (at + 1).rem_euclid(n),
+                    _ => (at - 1).rem_euclid(n),
+                };
+                controller.apply_preset(to as usize);
+                return true;
             }
             _ => return false,
         };
@@ -829,16 +1031,119 @@ impl Runtime {
                 controller.set(bind.id, Normalized::new(v));
                 controller.end(bind.id);
             }
-            Gesture::Stepped { bind, .. } => {
+            Gesture::Stepped { bind, .. }
+            | Gesture::Menu { list: crate::part::MenuList::Steps(bind) | crate::part::MenuList::Named(bind, _), .. } => {
                 let n = controller.steps(bind.id).max(2);
+                let last = last_step(&target.gesture, n);
                 let s = i64::from(step_of(controller.normalized(bind.id), n)) + if dy > 0.0 { 1 } else { -1 };
-                let s = s.clamp(0, i64::from(n) - 1) as u32;
+                let s = s.clamp(0, last) as u32;
                 controller.begin(bind.id);
                 controller.set(bind.id, Normalized::new(step_value(s, n)));
                 controller.end(bind.id);
             }
+            Gesture::Menu { list: crate::part::MenuList::Presets, .. } => {
+                let n = controller.presets().len() as i64;
+                if n > 0 {
+                    let delta = if dy > 0.0 { -1 } else { 1 };
+                    let at = controller.preset().map_or(if delta > 0 { -1 } else { 0 }, |p| p as i64);
+                    controller.apply_preset((at + delta).rem_euclid(n) as usize);
+                }
+            }
             _ => {}
         }
+    }
+}
+
+/// What a frame must repaint (see [`Runtime::damage`]).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Damage {
+    /// Nothing changed.
+    None,
+    /// These patches of the face, in points (disjoint).
+    Parts(Vec<Rect>),
+    /// The whole face.
+    Full,
+}
+
+/// The state slots of each part's memo after its reads: focus, then the
+/// time while it animates.
+const ITEM_STATE_SLOTS: usize = 2;
+/// How far past its rect a part may paint (antialiasing, a glow's
+/// stroke), in points: a patch restores this much around a part.
+const PAINT_MARGIN: f64 = 2.0;
+/// The part under the pointer may print its value wider than itself.
+const HOVER_MARGIN: f64 = 24.0;
+
+/// The last step a stepping gesture over `n` steps reaches: a named list
+/// steps only over the names it has.
+fn last_step(g: &Gesture, n: u32) -> i64 {
+    match g {
+        Gesture::Menu { list: crate::part::MenuList::Named(_, labels), .. } => {
+            ((labels.0)().len().max(1) as i64 - 1).min(i64::from(n) - 1)
+        }
+        _ => i64::from(n) - 1,
+    }
+}
+
+fn grow(r: Rect, by: f64) -> Rect {
+    Rect { x: r.x - by, y: r.y - by, w: r.w + 2.0 * by, h: r.h + 2.0 * by }
+}
+
+fn intersects(a: Rect, b: Rect) -> bool {
+    a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+}
+
+fn union(a: Rect, b: Rect) -> Rect {
+    let (x, y) = (a.x.min(b.x), a.y.min(b.y));
+    Rect { x, y, w: (a.x + a.w).max(b.x + b.w) - x, h: (a.y + a.h).max(b.y + b.h) - y }
+}
+
+fn clip_to(r: Rect, to: Rect) -> Option<Rect> {
+    let (x0, y0) = (r.x.max(to.x), r.y.max(to.y));
+    let (x1, y1) = ((r.x + r.w).min(to.x + to.w), (r.y + r.h).min(to.y + to.h));
+    (x1 > x0 && y1 > y0).then_some(Rect { x: x0, y: y0, w: x1 - x0, h: y1 - y0 })
+}
+
+/// Merge every pair of overlapping rects into their bounds, until they
+/// are disjoint. True if any merged.
+fn merge_overlapping(rects: &mut Vec<Rect>) -> bool {
+    let mut merged = false;
+    let mut i = 0;
+    while i < rects.len() {
+        let mut j = i + 1;
+        let mut grew = false;
+        while j < rects.len() {
+            if intersects(rects[i], rects[j]) {
+                rects[i] = union(rects[i], rects.swap_remove(j));
+                grew = true;
+            } else {
+                j += 1;
+            }
+        }
+        if grew {
+            merged = true;
+        } else {
+            i += 1;
+        }
+    }
+    merged
+}
+
+/// Copy `region` (points, at `scale` px/pt, rounded out to whole pixels)
+/// of `base` into `out` (the same size).
+fn restore(out: &mut Canvas, base: &Canvas, region: Rect, scale: f64) {
+    let (w, h) = (base.w(), base.h());
+    let x0 = ((region.x * scale).floor().max(0.0) as usize).min(w);
+    let y0 = ((region.y * scale).floor().max(0.0) as usize).min(h);
+    let x1 = (((region.x + region.w) * scale).ceil().max(0.0) as usize).min(w);
+    let y1 = (((region.y + region.h) * scale).ceil().max(0.0) as usize).min(h);
+    if x1 <= x0 || out.w() != w || out.h() != h {
+        return;
+    }
+    let (from, to) = (base.pixels(), out.pixels_mut());
+    for row in y0..y1 {
+        let span = (row * w + x0) * 4..(row * w + x1) * 4;
+        to[span.clone()].copy_from_slice(&from[span]);
     }
 }
 
@@ -854,6 +1159,11 @@ fn gesture_key(g: &Gesture) -> u64 {
         Gesture::Nudge { bind, delta } => (7, u64::from(bind.id.0), delta as u64),
         Gesture::Preset { delta } => (8, delta as u64, 0),
         Gesture::Page { key, page } => (9, u64::from(key), u64::from(page)),
+        Gesture::Menu { list, .. } => (10, match list {
+            crate::part::MenuList::Presets => 0,
+            crate::part::MenuList::Steps(bind) => u64::from(bind.id.0) + 1,
+            crate::part::MenuList::Named(bind, _) => u64::from(bind.id.0) + 1,
+        }, 0),
     };
     (kind << 28) ^ (a << 8) ^ b.rotate_left(40)
 }

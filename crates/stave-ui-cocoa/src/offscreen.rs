@@ -136,3 +136,51 @@ pub(crate) unsafe fn draw_canvas(ctx: *mut c_void, canvas: &Canvas, w: f64, h: f
         CGContextDrawImage(ctx, CGRect::new(0.0, 0.0, w, h), image.as_ptr());
     }
 }
+
+/// Draw the part of `canvas` (a `w × h`-point face) under `dirty` (view
+/// coordinates, y up) into `ctx`: a sub-image over the canvas's own
+/// pixels, rounded out to whole pixels, so a small invalid rect costs
+/// its own pixels, not the window's.
+///
+/// # Safety
+/// `ctx` is the live CGContext of the current drawing pass.
+pub(crate) unsafe fn draw_canvas_part(ctx: *mut c_void, canvas: &Canvas, w: f64, h: f64, dirty: CGRect) {
+    let (cw, ch) = (canvas.w(), canvas.h());
+    if cw == 0 || ch == 0 || w <= 0.0 || h <= 0.0 || canvas.pixels().len() < cw * ch * 4 {
+        return;
+    }
+    let (sx, sy) = (cw as f64 / w, ch as f64 / h);
+    // Face rows run down from the top; the view's y runs up.
+    let x0 = ((dirty.origin.x * sx).floor().max(0.0) as usize).min(cw);
+    let x1 = (((dirty.origin.x + dirty.size.width) * sx).ceil().max(0.0) as usize).min(cw);
+    let top = h - (dirty.origin.y + dirty.size.height);
+    let y0 = ((top * sy).floor().max(0.0) as usize).min(ch);
+    let y1 = (((top + dirty.size.height) * sy).ceil().max(0.0) as usize).min(ch);
+    if x1 <= x0 || y1 <= y0 {
+        return;
+    }
+    if (x0, y0, x1, y1) == (0, 0, cw, ch) {
+        // SAFETY: this function's contract.
+        return unsafe { draw_canvas(ctx, canvas, w, h) };
+    }
+    let start = (y0 * cw + x0) * 4;
+    let length = (y1 - y0 - 1) * cw * 4 + (x1 - x0) * 4;
+    let pixels = &canvas.pixels()[start..start + length];
+    // SAFETY: the provider borrows the sub-rect's rows of the canvas's
+    // pixels (in bounds by the clamps above), and the image made from it
+    // is drawn and released before this returns; `ctx` is live.
+    unsafe {
+        let Some(provider) = CfRef::from_create(CGDataProviderCreateWithData(core::ptr::null_mut(), pixels.as_ptr(), pixels.len(), None)) else {
+            return;
+        };
+        let Some(cs) = CfRef::from_create(CGColorSpaceCreateWithName(kCGColorSpaceSRGB)) else {
+            return;
+        };
+        let image = CGImageCreate(x1 - x0, y1 - y0, 8, 32, cw * 4, cs.as_ptr(), RGBA_PREMULTIPLIED, provider.as_ptr(), core::ptr::null(), false, 0);
+        let Some(image) = CfRef::from_create(image) else {
+            return;
+        };
+        let at = CGRect::new(x0 as f64 / sx, h - y1 as f64 / sy, (x1 - x0) as f64 / sx, (y1 - y0) as f64 / sy);
+        CGContextDrawImage(ctx, at, image.as_ptr());
+    }
+}

@@ -13,7 +13,7 @@ use stave_ui::scene::{pt, Path, Pt, Scene, Stroke, TextAlign};
 use stave_ui::Fonts;
 
 use crate::material::{self, Occluder};
-use crate::part::{measured, step_of, Area, Bake, Bind, FaceNode, Frame, Gesture, Grab, Part, PartId, Reads};
+use crate::part::{measured, step_of, Area, Bake, Bind, FaceNode, Frame, Gesture, Grab, MenuList, Part, PartId, Reads};
 use crate::parts::display::{bake_window, glass_over};
 use crate::parts::switch::lamp;
 use crate::theme::{CapStyle, Theme};
@@ -176,7 +176,8 @@ impl Part for Selector {
 // ---------------------------------------------------------------- stepper
 
 /// A glass readout of a stepped parameter's option, with ◀ ▶ either
-/// side: for long lists (algorithms, modes, routing targets).
+/// side: for long lists (algorithms, modes, routing targets). Clicking
+/// the readout drops down every option.
 #[derive(Copy, Clone, Debug)]
 pub struct Stepper {
     pub bind: Bind,
@@ -234,6 +235,13 @@ fn arrows(th: &Theme, s: &mut Scene, left: Rect, right: Rect, hot: bool) {
     s.solid(Path::new().move_to(pt(rx + 3.5, ry)).line_to(pt(rx - 3.0, ry - 4.5)).line_to(pt(rx - 3.0, ry + 4.5)).close(), c);
 }
 
+/// The dropdown caret at the window's right edge.
+fn caret(th: &Theme, s: &mut Scene, win: Rect, hot: bool) {
+    let c = if hot { th.palette.accent } else { th.palette.ink_soft };
+    let (x, y) = (win.x + win.w - 11.0, win.y + win.h / 2.0);
+    s.solid(Path::new().move_to(pt(x - 3.5, y - 1.8)).line_to(pt(x + 3.5, y - 1.8)).line_to(pt(x, y + 2.4)).close(), c);
+}
+
 fn readout_text(th: &Theme, s: &mut Scene, win: Rect, text: &str) {
     let ty = &th.typography;
     s.text_in(
@@ -262,6 +270,7 @@ impl Part for Stepper {
         let (win, left, right) = readout(r);
         readout_text(f.theme, s, win, &f.controller.value_text(self.bind.id));
         glass_over(f, s, win, 5.0);
+        caret(f.theme, s, win, f.focus.hover);
         arrows(f.theme, s, left, right, f.focus.hover || f.focus.active);
     }
 
@@ -270,7 +279,7 @@ impl Part for Stepper {
         out.extend([
             Grab {
                 area: Area::Rect(win),
-                gesture: Gesture::Stepped { bind: self.bind, pitch: 18.0 },
+                gesture: Gesture::Menu { list: MenuList::Steps(self.bind), anchor: win },
             },
             Grab {
                 area: Area::Rect(left),
@@ -290,7 +299,8 @@ impl Part for Stepper {
 
 // ---------------------------------------------------------------- presets
 
-/// The factory-preset readout: the current preset's name with ◀ ▶.
+/// The factory-preset readout: the current preset's name with ◀ ▶;
+/// clicking the name drops down every preset.
 #[derive(Copy, Clone, Debug)]
 pub struct Presets {
     pub width: f64,
@@ -331,13 +341,14 @@ impl Part for Presets {
         };
         readout_text(f.theme, s, win, &text.to_uppercase());
         glass_over(f, s, win, 5.0);
+        caret(f.theme, s, win, f.focus.hover);
         arrows(f.theme, s, left, right, f.focus.hover || f.focus.active);
     }
 
     fn grabs(&self, r: Rect, _f: &Frame<'_>, out: &mut Vec<Grab>) {
         let (win, left, right) = readout(r);
         out.extend([
-            Grab { area: Area::Rect(win), gesture: Gesture::Preset { delta: 1 } },
+            Grab { area: Area::Rect(win), gesture: Gesture::Menu { list: MenuList::Presets, anchor: win } },
             Grab { area: Area::Rect(left), gesture: Gesture::Preset { delta: -1 } },
             Grab { area: Area::Rect(right), gesture: Gesture::Preset { delta: 1 } },
         ]);

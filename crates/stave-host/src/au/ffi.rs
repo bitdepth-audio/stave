@@ -111,3 +111,21 @@ pub fn unit_label(unit: u32, custom: &str) -> String {
     }
     .to_string()
 }
+
+// Host-side AudioToolbox calls `stave-au-sys` does not declare (the
+// plugin side never makes them).
+#[link(name = "AudioToolbox", kind = "framework")]
+extern "C" {
+    pub fn AudioUnitAddPropertyListener(
+        unit: AudioUnit,
+        id: AudioUnitPropertyID,
+        proc_: AudioUnitPropertyListenerProc,
+        refcon: *mut core::ffi::c_void,
+    ) -> OSStatus;
+    pub fn AudioUnitRemovePropertyListenerWithUserData(
+        unit: AudioUnit,
+        id: AudioUnitPropertyID,
+        proc_: AudioUnitPropertyListenerProc,
+        refcon: *mut core::ffi::c_void,
+    ) -> OSStatus;
+}

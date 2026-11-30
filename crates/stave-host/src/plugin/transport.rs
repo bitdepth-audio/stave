@@ -5,6 +5,8 @@
 
 use stave_vst3_sys::ProcessContext;
 
+use crate::realtime::TransportInfo;
+
 // ProcessContext::state bits (VST3 ivstprocesscontext.h).
 const PLAYING: u32 = 1 << 1;
 const PROJECT_TIME_MUSIC_VALID: u32 = 1 << 9;
@@ -70,6 +72,29 @@ impl Transport {
             ..self.ctx
         };
         self.frame += frames as i64;
+        &mut self.ctx
+    }
+
+    /// The context for a block at the engine's song position `t`.
+    pub fn at(&mut self, t: &TransportInfo) -> *mut ProcessContext {
+        let playing = if t.playing { PLAYING } else { 0 };
+        self.ctx = ProcessContext {
+            state: playing
+                | PROJECT_TIME_MUSIC_VALID
+                | BAR_POSITION_VALID
+                | TEMPO_VALID
+                | TIME_SIG_VALID
+                | CONT_TIME_VALID,
+            sample_rate: self.sample_rate,
+            project_time_samples: t.position_frames,
+            continuous_time_samples: t.position_frames,
+            project_time_music: t.position_beats,
+            bar_position_music: t.bar_start_beats,
+            tempo: t.tempo_bpm,
+            time_sig_numerator: i32::from(t.time_sig.0),
+            time_sig_denominator: i32::from(t.time_sig.1),
+            ..self.ctx
+        };
         &mut self.ctx
     }
 }

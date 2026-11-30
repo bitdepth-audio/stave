@@ -50,12 +50,16 @@ pub struct Knob {
     pub bind: Bind,
     pub size: KnobSize,
     pub scale: Scale,
+    /// Engrave 0–10 numerals outside the scale (a boutique amp's dial).
+    pub numbers: bool,
     /// The legend; the parameter's name when None.
     pub label: Option<&'static str>,
 }
 
 /// Where the scale ring sits outside the cap.
 const RING: f64 = 7.0;
+/// Extra reach for engraved numerals outside the ring.
+const NUMERALS: f64 = 11.0;
 /// The widest value a knob shows while touched, for its width: a sign,
 /// three digits, a point, a digit and a unit.
 const WIDEST_VALUE: &str = "-000.0 dB";
@@ -72,6 +76,7 @@ impl Knob {
             bind,
             size: KnobSize::Medium,
             scale: Scale::Ticks,
+            numbers: false,
             label: None,
         }
     }
@@ -92,6 +97,11 @@ impl Knob {
         self.scale = Scale::Centered;
         self
     }
+    /// Engrave 0–10 numerals around the scale.
+    pub fn numbered(mut self) -> Self {
+        self.numbers = true;
+        self
+    }
     pub fn label(mut self, l: &'static str) -> Self {
         self.label = Some(l);
         self
@@ -101,7 +111,7 @@ impl Knob {
     }
     /// The cap, its scale ring and the clearance around them.
     fn reach(&self, th: &Theme) -> f64 {
-        self.size.radius() + RING + th.space(0) + 1.0
+        self.size.radius() + RING + th.space(0) + 1.0 + if self.numbers { NUMERALS } else { 0.0 }
     }
     fn centre(&self, r: Rect, th: &Theme) -> Pt {
         pt(r.x + r.w / 2.0, r.y + self.reach(th))
@@ -154,6 +164,15 @@ impl Part for Knob {
                 let major = k == 0 || k == 10 || (k == 5 && self.scale == Scale::Centered);
                 let dot = if major { 1.5 } else { 0.95 };
                 cx.scene.solid(Path::circle(pt(c.x + a.cos() * ring, c.y + a.sin() * ring), dot), th.palette.ink_soft);
+                if self.numbers {
+                    // Numerals sit a step outside the dots, upright.
+                    let ty = &th.typography;
+                    let size = ty.caption_size * 0.92;
+                    let at = ring + NUMERALS * 0.78 + 2.5;
+                    let mut font = ty.caption;
+                    font.tracking = 0.0;
+                    cx.scene.text_in(pt(c.x + a.cos() * at, c.y + a.sin() * at + size * 0.36), k.to_string(), size, th.palette.ink_soft, font);
+                }
             }
         }
     }
