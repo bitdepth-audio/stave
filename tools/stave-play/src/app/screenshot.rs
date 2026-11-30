@@ -90,7 +90,7 @@ impl HostApp {
                         .as_ref()
                         .and_then(|s| s.editor())
                         .and_then(|e| e.screen_rect())
-                        .map(Target::Rect),
+                        .map(|r| Target::Rect([r.x, r.y, r.w, r.h])),
                 };
                 match capture(target, &path) {
                     Ok(()) => println!("screenshot: {}", path.display()),
@@ -135,15 +135,6 @@ fn capture(target: Option<Target>, path: &std::path::Path) -> Result<(), Capture
         .success()
         .then_some(())
         .ok_or(CaptureError::Exited(status))
-}
-
-/// The window's root NSView (macOS) — the parent for plugin editors.
-pub(super) fn root_ns_view(cc: &eframe::CreationContext<'_>) -> *mut std::ffi::c_void {
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    match cc.window_handle().map(|h| h.as_raw()) {
-        Ok(RawWindowHandle::AppKit(h)) => h.ns_view.as_ptr(),
-        _ => std::ptr::null_mut(),
-    }
 }
 
 /// The NSWindow number of the view's window (what `screencapture -l`

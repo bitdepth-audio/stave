@@ -1,0 +1,322 @@
+//! The running audio side of the studio: the device and its engine, the
+//! clips loaded for playback, the meters, the playhead, and the take being
+//! recorded. The studio describes the session; the rig turns it into an
+//! engine graph and moves the transport.
+
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+use std::sync::atomic::Ordering::Relaxed;
+use std::sync::Arc;
+
+use bitdepth_engine::automation::LaneWriter;
+use bitdepth_engine::{ring, DiskWriter, EngineHandle, Event, EventKind, NodeId, PeakMeter, RecordStats, RecordTap, TakeFile, TransportCommand};
+
+use crate::device::{Device, DeviceStatus};
+use crate::prefs::{DeviceChoice, IoSetup};
+use crate::processors::ScanReport;
+use crate::graph::{self, input_channels, Build};
+use crate::processors::{Fader, Metronome};
+use crate::automation::Param;
+use crate::media::Library;
+use crate::session::{Kind, Track};
+
+/// A take in progress: the files being written and their taps.
+struct Take {
+    number: u32,
+    writer: DiskWriter,
+    files: Vec<(u32, String)>,
+    taps: HashMap<u32, RecordTap>,
+    stats: Arc<RecordStats>,
+}
+
+pub struct Rig {
+    device: Device,
+    handle: EngineHandle,
+    running: HashSet<NodeId>,
+    meters: HashMap<NodeId, Arc<PeakMeter>>,
+    lanes: HashMap<(NodeId, u8), LaneWriter>,
+    /// A connection scan in progress.
+    scan: Option<Arc<ScanReport>>,
+    take: Option<Take>,
+    takes: u32,
+    /// A hardware capture: its processor until it joins the graph, then
+    /// its result (the recording comes back through it).
+    probe: Option<crate::processors::Probe>,
+    capture: Option<crate::processors::ProbeResult>,
+}
+
+impl Rig {
+    pub fn open(choice: &DeviceChoice) -> Result<Rig, String> {
+        let (device, handle) = Device::open(choice)?;
+        Ok(Rig {
+            device,
+            handle,
+            running: HashSet::new(),
+            meters: HashMap::new(),
+            lanes: HashMap::new(),
+            scan: None,
+            take: None,
+            takes: 0,
+            probe: None,
+            capture: None,
+        })
+    }
+
+    /// The engine's block size and rate, which plugins open at.
+    pub fn block(&self) -> (f64, usize) {
+        (self.device.status.sample_rate, self.device.status.buffer_frames as usize)
+    }
+
+    pub fn status(&self) -> &DeviceStatus {
+        &self.device.status
+    }
+
+    /// Move to other devices, keeping the engine, its graph and every processor.
+    pub fn switch(&mut self, choice: &DeviceChoice) -> Result<(), String> {
+        self.device.switch(choice)
+    }
+
+    /// Follow unplugs, default-device and rate changes; true when the
+    /// running device changed.
+    pub fn poll(&mut self) -> bool {
+        self.device.poll()
+    }
+
+    pub fn overloads(&self) -> u64 {
+        self.device.overloads()
+    }
+
+    /// Recompile the graph for `tracks`; running processors are kept.
+    /// With `taps`, it is an offline render's graph (see `export`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn rebuild(&mut self, tracks: &[Track], main_db: f32, t: &crate::session::Transport, media: &Library, io: &IoSetup, plugins: &mut HashMap<u32, Box<dyn bitdepth_engine::Processor>>, taps: Option<&mut crate::export::Taps>) -> Result<(), String> {
+        let st = &self.device.status;
+        // The reported round trip (input + output latency), for inserts with no measured one.
+        let round_trip = ((st.latency_ms.0 + st.latency_ms.1) / 1000.0 * st.sample_rate).round() as u32;
+        let desc = Build {
+            tracks,
+            main_db,
+            input_channels: st.input_channels,
+            output_channels: st.output_channels,
+            io,
+            round_trip,
+            scan: self.scan.clone(),
+            probing: self.capture.is_some(),
+            probe: self.probe.take(),
+            plugins,
+            sample_rate: st.sample_rate,
+            metronome: (t.metronome, t.num, t.den),
+            media,
+            tempo: t.tempo,
+            take: self.take.as_mut().map(|t| (t.number, &mut t.taps)),
+            running: &self.running,
+            meters: &mut self.meters,
+            lanes: &mut self.lanes,
+            taps,
+        }
+        .graph();
+        let ids: HashSet<NodeId> = desc.nodes.iter().map(|n| n.id).collect();
+        self.handle.submit(desc).map_err(|e| format!("could not update the engine: {e:?}"))?;
+        self.meters.retain(|id, _| ids.contains(id));
+        self.lanes.retain(|(id, _), _| ids.contains(id));
+        self.running = ids;
+        self.publish(tracks);
+        Ok(())
+    }
+
+    /// Hand every track's envelopes to the engine (each replaces its lane
+    /// whole, lock-free; an envelope that does not play deactivates it).
+    pub fn publish(&mut self, tracks: &[Track]) {
+        let returns: Vec<u32> = tracks.iter().filter(|t| t.is_return()).map(|t| t.id).collect();
+        for t in tracks {
+            let mut slots = vec![((graph::fader(t.id), 0), Param::Volume), ((graph::fader(t.id), 1), Param::Pan)];
+            slots.extend(returns.iter().map(|r| ((graph::send(t.id, *r), 0), Param::Send(*r))));
+            for (key, param) in slots {
+                let Some(w) = self.lanes.get_mut(&key) else { continue };
+                match t.envelope(param) {
+                    Some(e) => {
+                        // Envelopes are tidied and capped on every edit, so publish cannot refuse them.
+                        let _ = w.publish(&e.engine_points());
+                        w.set_active(e.plays());
+                    }
+                    None => w.set_active(false),
+                }
+            }
+        }
+    }
+
+    /// Take the engine from the device for an offline render (the device
+    /// plays silence meanwhile).
+    pub fn lend(&mut self) -> Result<Box<bitdepth_engine::AudioEngine>, String> {
+        self.device.lend()
+    }
+
+    /// Give the engine back to the device.
+    pub fn restore(&mut self, engine: Box<bitdepth_engine::AudioEngine>) {
+        self.device.restore(engine);
+    }
+
+    /// How many frames node `id`'s output lags the timeline (its PDC latency).
+    pub fn arrival(&self, id: NodeId) -> u32 {
+        self.handle.layout().arrival(id).unwrap_or(0)
+    }
+
+    pub fn play(&mut self) {
+        self.handle.transport(TransportCommand::Play);
+    }
+
+    /// Stop and return to `at` seconds.
+    pub fn stop(&mut self, at: f64) {
+        self.handle.transport(TransportCommand::Stop);
+        self.locate(at);
+    }
+
+    /// Loop between two song times (seconds), or not at all.
+    pub fn set_loop(&mut self, region: Option<(f64, f64)>) {
+        let rate = self.device.status.sample_rate;
+        let at = |s: f64| (s.max(0.0) * rate).round() as u64;
+        self.handle.transport(TransportCommand::Loop(region.map(|(a, b)| (at(a), at(b)))));
+    }
+
+    /// Move the playhead to `at` seconds (playing or not).
+    pub fn locate(&mut self, at: f64) {
+        let sample = (at.max(0.0) * self.device.status.sample_rate).round() as u64;
+        self.handle.transport(TransportCommand::Locate(sample));
+    }
+
+    /// Switch the metronome and set its meter.
+    pub fn set_metronome(&mut self, on: bool, per_bar: u32, note: u32) {
+        for (index, value) in [(Metronome::ON, if on { 1.0 } else { 0.0 }), (Metronome::PER_BAR, f64::from(per_bar)), (Metronome::NOTE, f64::from(note))] {
+            self.handle.send_event(graph::METRONOME, Event { frame: 0, kind: EventKind::Param { index, value } });
+        }
+    }
+
+    pub fn set_tempo(&mut self, bpm: f64) {
+        self.handle.transport(TransportCommand::Tempo(bpm));
+    }
+
+    /// Set a fader node's manual gain, pan and gate — a track fader, a
+    /// send or Main (lands sample-accurately in the next block).
+    pub fn set_fader(&mut self, id: NodeId, level: f32, pan: f32, gate: f32) {
+        for (index, value) in [(Fader::GAIN, level), (Fader::PAN, pan), (Fader::GATE, gate)] {
+            self.handle.send_event(id, Event { frame: 0, kind: EventKind::Param { index, value: f64::from(value) } });
+        }
+    }
+
+    /// Play a controller note on plugin insert `uid` (its instrument), now.
+    pub fn play_note(&mut self, uid: u32, on: bool, key: u8, velocity: f32) {
+        let kind = if on { EventKind::NoteOn { channel: 0, key, velocity } } else { EventKind::NoteOff { channel: 0, key, velocity } };
+        self.handle.send_event(crate::graph::plugin(uid), Event { frame: 0, kind });
+    }
+
+    /// Move a controller (control change, pitch bend, aftertouch) on
+    /// plugin insert `uid` (its instrument), now.
+    pub fn play_expr(&mut self, uid: u32, kind: crate::session::ExprKind, value: f32) {
+        self.handle.send_event(crate::graph::plugin(uid), Event { frame: 0, kind: kind.event(value) });
+    }
+
+    /// Playhead, seconds.
+    pub fn position(&self) -> f64 {
+        self.handle.position() as f64 / self.device.status.sample_rate.max(1.0)
+    }
+
+    /// Peak since the last read, linear.
+    fn peak(&self, id: NodeId) -> f32 {
+        self.meters.get(&id).map_or(0.0, |m| m.take())
+    }
+    pub fn track_peak(&self, track: u32) -> f32 {
+        self.peak(graph::meter(track))
+    }
+    pub fn main_peak(&self) -> f32 {
+        self.peak(graph::MAIN_METER)
+    }
+    pub fn input_peak(&self) -> f32 {
+        self.peak(graph::INPUT_METER)
+    }
+
+    /// Start a take on every armed audio track: open its files in `dir` and
+    /// make its taps (they join the graph on the next rebuild). Returns the
+    /// tracks being recorded.
+    pub fn begin_take(&mut self, dir: &Path, tracks: &[Track], io: &IoSetup) -> Result<Vec<u32>, String> {
+        let armed: Vec<&Track> = tracks.iter().filter(|t| t.arm && t.kind == Kind::Audio).collect();
+        if armed.is_empty() {
+            return Err("arm a track first (its red dot button)".into());
+        }
+        if self.device.status.input_channels == 0 {
+            return Err("no input device: pick one in Audio settings (⌘,)".into());
+        }
+        self.takes += 1;
+        let rate = self.device.status.sample_rate;
+        let stats = Arc::new(RecordStats::default());
+        let (mut files, mut taps, mut takes) = (Vec::new(), HashMap::new(), Vec::new());
+        for t in armed {
+            // A printed take is the chain's stereo output; a dry one, the input's channels.
+            let width = if t.print { 2 } else { input_channels(t, io, self.device.status.input_channels).len().max(1) };
+            let clip = (0..).map(|n| format!("take-{:03}-{n}.wav", t.id)).find(|c| !dir.join(c).exists()).unwrap();
+            let (tx, rx) = ring::ring::<f32>(rate as usize * 2 * width);
+            files.push(TakeFile { path: dir.join(&clip), channels: width as u16, ring: rx });
+            taps.insert(t.id, RecordTap::new(tx, stats.clone()));
+            takes.push((t.id, clip));
+        }
+        let writer = DiskWriter::start(files, rate as u32).map_err(|e| format!("could not start recording: {e}"))?;
+        let ids = takes.iter().map(|(id, _)| *id).collect();
+        self.take = Some(Take { number: self.takes, writer, files: takes, taps, stats });
+        Ok(ids)
+    }
+
+    /// Finish the take: returns (track, clip file) for each recorded track
+    /// and the samples dropped (0 unless the disk fell behind).
+    pub fn end_take(&mut self) -> Result<(Vec<(u32, String)>, u64), String> {
+        let Some(take) = self.take.take() else { return Ok((Vec::new(), 0)) };
+        let dropped = take.stats.dropped.load(Relaxed);
+        take.writer.finish()?;
+        Ok((take.files, dropped))
+    }
+
+    /// Start a connection scan of these output pairs (it joins the graph
+    /// on the next rebuild).
+    pub fn begin_scan(&mut self, pairs: Vec<[usize; 2]>) -> Arc<ScanReport> {
+        let r = ScanReport::new(self.device.status.input_channels, pairs);
+        self.scan = Some(r.clone());
+        r
+    }
+
+    /// Play `signal` out of device outputs `outs` and record inputs `ins`
+    /// (it joins the graph on the next rebuild).
+    pub fn begin_probe(&mut self, signal: Arc<[f32]>, outs: Vec<usize>, ins: Vec<usize>) -> Arc<crate::processors::ProbeStatus> {
+        let tail = (crate::processors::TAIL_S * self.device.status.sample_rate) as usize;
+        let (p, r) = crate::processors::Probe::new(signal, outs, ins, tail);
+        let status = r.status.clone();
+        self.probe = Some(p);
+        self.capture = Some(r);
+        status
+    }
+
+    /// The capture's recording, once it is finished (it then leaves the
+    /// graph on the next rebuild).
+    pub fn take_probe(&mut self) -> Option<Vec<Vec<f32>>> {
+        let rec = self.capture.as_mut()?.take()?;
+        self.capture = None;
+        Some(rec)
+    }
+
+    /// Give up a capture in progress.
+    pub fn cancel_probe(&mut self) {
+        self.probe = None;
+        self.capture = None;
+    }
+
+    /// The scan, if one is running or finished but not yet cleared.
+    pub fn scan(&self) -> Option<&Arc<ScanReport>> {
+        self.scan.as_ref()
+    }
+
+    /// Drop the scan (it leaves the graph on the next rebuild).
+    pub fn end_scan(&mut self) {
+        self.scan = None;
+    }
+
+    pub fn recording(&self) -> bool {
+        self.take.is_some()
+    }
+}

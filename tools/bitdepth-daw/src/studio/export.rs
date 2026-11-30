@@ -1,0 +1,378 @@
+//! Export, bounce in place and freeze from the studio's side.
+//!
+//! A render takes the rig out of the studio for its length (so nothing
+//! else reaches the engine: edits still save, and the graph catches up
+//! when the rig comes back), borrows the engine from the device, and
+//! renders on its own thread. When it is done the rig returns, the live
+//! graph is submitted, and only then does the engine go back to the
+//! device, so the render's taps never run in real time.
+//!
+//! * Export writes Main and/or a dry stem per track (see `export`).
+//! * Bounce in place renders a track after its plugins, before its fader,
+//!   over its clips (plus the tail), and replaces its clips with that
+//!   render and drops its plugins; a MIDI track's render goes to a new
+//!   audio track and the original is muted. One undo step.
+//! * Freeze renders the same and plays it instead of the chain: the
+//!   plugins stay loaded but parked (no CPU), and the track's clips and
+//!   plugins are locked until it is unfrozen.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use super::{Shared, Studio};
+use crate::export::{self, Job, Mixdown, Options, Outcome, Plan, Point, Taps};
+use crate::media;
+use crate::session::{Clip, Kind, Track};
+
+/// The studio's busy word while a render has the engine.
+pub const RENDERING: &str = "rendering";
+/// The longest tail rendered after a song or a bounced track, seconds.
+const TAIL_S: f64 = 10.0;
+/// Why editing a frozen track is refused.
+pub const FROZEN: &str = "the track is frozen: unfreeze it to edit";
+
+/// What the render thread is handed: the rig and its engine, the taps
+/// in the render graph and how far each lags the timeline, the rate.
+struct Lent {
+    rig: crate::rig::Rig,
+    engine: Box<bitdepth_engine::AudioEngine>,
+    taps: Taps,
+    latency: Vec<u32>,
+    rate: f64,
+}
+
+/// What a render's recordings become.
+enum Then {
+    Export { options: Options, folder: PathBuf, project: String, stems: Vec<String> },
+    Bounce { track: u32, start: f64 },
+    Freeze { track: u32 },
+}
+
+impl Studio {
+    /// Whether track `id` is frozen (its clips and plugins locked).
+    pub(super) fn frozen(&self, id: u32) -> bool {
+        self.tracks.iter().any(|t| t.id == id && t.frozen.is_some())
+    }
+
+    /// Start rendering `points` from `from` seconds per `plan`; the result
+    /// goes to `then` on the render thread.
+    fn begin_render(&mut self, st: &Shared, what: &'static str, points: Vec<Point>, from: f64, plan: Plan, then: Then) -> Result<Arc<Job>, String> {
+        // Playback stops for a render; a take, a capture or another render does not.
+        if !self.busy.is_empty() && self.busy != "playing" {
+            return Err(format!("already {}", self.busy));
+        }
+        if self.scan.as_ref().is_some_and(|r| r.running) {
+            return Err("wait for the connection scan to finish".into());
+        }
+        if self.plugins_stale {
+            return Err("plugins are still loading: try again in a moment".into());
+        }
+        // The thread first: if it cannot start, nothing has been taken.
+        let (tx, rx) = std::sync::mpsc::channel::<Lent>();
+        let job = Job::new(what);
+        let (shared, j, dir) = (st.clone(), job.clone(), self.dir.clone());
+        std::thread::Builder::new()
+            .name("bitdepth-render".into())
+            .spawn(move || {
+                let Ok(Lent { rig, mut engine, taps, latency, rate }) = rx.recv() else { return };
+                let recs = export::render::run(&mut engine, &taps.made, &latency, plan, &j);
+                crate::studio::lock(&shared).resume(rig, engine);
+                let r = recs.and_then(|recs| finish(&shared, &dir, then, &taps, recs, rate));
+                if let Err(e) = &r {
+                    if e != "cancelled" {
+                        crate::studio::lock(&shared).error = Some(format!("{what} failed: {e}"));
+                    }
+                }
+                j.finish(r);
+            })
+            .map_err(|e| format!("could not start the render: {e}"))?;
+        if self.busy == "playing" {
+            self.halt();
+        }
+        let io = self.io();
+        let mut rig = self.rig.take().ok_or("no audio device: pick one in Audio settings (⌘,)")?;
+        let rate = rig.status().sample_rate;
+        let engine = match rig.lend() {
+            Ok(e) => e,
+            Err(e) => {
+                self.rig = Some(rig);
+                return Err(e);
+            }
+        };
+        let mut taps = Taps::new(points, (plan.frames + plan.tail) as usize + 8192);
+        if let Err(e) = rig.rebuild(&self.tracks, self.main_db, &self.transport, &self.media, &io, &mut HashMap::new(), Some(&mut taps)) {
+            rig.restore(engine);
+            self.rig = Some(rig);
+            return Err(e);
+        }
+        rig.set_loop(None);
+        rig.stop(from);
+        rig.play();
+        let latency: Vec<u32> = taps.made.iter().map(|t| rig.arrival(t.node)).collect();
+        self.job = Some(job.clone());
+        self.busy = RENDERING;
+        self.error = None;
+        if let Err(std::sync::mpsc::SendError(back)) = tx.send(Lent { rig, engine, taps, latency, rate }) {
+            self.resume(back.rig, back.engine);
+            return Err("the render thread stopped before it began".into());
+        }
+        Ok(job)
+    }
+
+    /// Take the rig back after a render: the live graph first, then the
+    /// engine returns to the device.
+    fn resume(&mut self, rig: crate::rig::Rig, engine: Box<bitdepth_engine::AudioEngine>) {
+        self.rig = Some(rig);
+        self.busy = "";
+        self.sync_transport();
+        self.rebuild();
+        self.push_faders();
+        let start = self.transport.seconds(self.transport.start);
+        if let Some(rig) = self.rig.as_mut() {
+            rig.stop(start);
+            rig.restore(engine);
+        }
+    }
+
+    /// Write `rec` (stereo) as a new float WAV named `<stem>-<n>.wav` in the project.
+    fn add_render(&mut self, dir: &Path, stem: &str, rec: &[Vec<f32>; 2]) -> Result<String, String> {
+        let file = (1..).map(|n| format!("{stem}-{n}.wav")).find(|f| !dir.join(f).exists()).unwrap_or_default();
+        let rate = self.rig.as_ref().map_or(48_000.0, |r| r.status().sample_rate);
+        export::write_wav(&dir.join(&file), rec, rate as u32, export::Format::Float32)?;
+        let m = media::load(dir, &file)?;
+        Arc::make_mut(&mut self.media).insert(file.clone(), m);
+        Ok(file)
+    }
+
+    /// Replace track `id`'s clips with the render in `file` (starting at
+    /// `start` beats) and drop its plugins; a MIDI track's render goes to a
+    /// new audio track below it instead and the original is muted.
+    pub(super) fn apply_bounce(&mut self, id: u32, file: String, start: f64) -> Result<(), String> {
+        let ti = self.tracks.iter().position(|t| t.id == id).ok_or("the track is gone")?;
+        let length = self.media.get(&file).map_or(0.0, |m| m.seconds);
+        self.checkpoint("Bounce track", None);
+        self.next_clip += 1;
+        let t = &self.tracks[ti];
+        let clip = Clip { id: self.next_clip, name: format!("{} (bounced)", t.name), file, start, offset: 0.0, length, fade_in: 0.0, fade_out: 0.0, notes: Vec::new(), expression: Vec::new() };
+        if t.kind == Kind::Midi {
+            let mut b = Track::new(self.next, Kind::Audio, format!("{} (bounced)", t.name));
+            self.next += 1;
+            (b.volume_db, b.pan, b.sends, b.output) = (t.volume_db, t.pan, t.sends.clone(), t.output.clone());
+            b.clips = vec![clip];
+            self.tracks[ti].mute = true;
+            self.selected = Some(b.id);
+            self.tracks.insert(ti + 1, b);
+        } else {
+            let t = &mut self.tracks[ti];
+            let uids: Vec<u32> = t.inserts.drain(..).map(|i| i.uid).collect();
+            t.automation.retain(|e| !matches!(e.param, crate::automation::Param::Plugin { insert, .. } if uids.contains(&insert)));
+            t.lanes.retain(|p| !matches!(p, crate::automation::Param::Plugin { insert, .. } if uids.contains(insert)));
+            t.clips = vec![clip];
+            t.frozen = None;
+        }
+        self.save();
+        self.rebuild();
+        self.push_faders();
+        Ok(())
+    }
+
+    /// Freeze track `id` with the render in `file`, or unfreeze it (`None`).
+    pub(super) fn apply_freeze(&mut self, id: u32, file: Option<String>) -> Result<(), String> {
+        let ti = self.tracks.iter().position(|t| t.id == id).ok_or("the track is gone")?;
+        self.checkpoint(if file.is_some() { "Freeze track" } else { "Unfreeze track" }, None);
+        self.tracks[ti].frozen = file;
+        self.save();
+        self.rebuild();
+        self.push_faders();
+        Ok(())
+    }
+
+    /// Render track `id` after its plugins, over its clips plus the tail.
+    fn render_track(&mut self, st: &Shared, id: u32, what: &'static str, then: impl FnOnce(f64) -> Then) -> Result<Arc<Job>, String> {
+        let t = self.tracks.iter().find(|t| t.id == id).ok_or("no such track")?;
+        if t.is_return() {
+            return Err("a return has no clips to render".into());
+        }
+        if t.kind == Kind::Midi && t.inserts.is_empty() {
+            return Err("the MIDI track has no instrument".into());
+        }
+        let (a, b) = export::track_span(t, self.transport.tempo).ok_or("the track has no clips")?;
+        let rate = self.rig.as_ref().ok_or("no audio device: pick one in Audio settings (⌘,)")?.status().sample_rate;
+        let plan = Plan { frames: ((b - a) * rate).round() as u64, tail: (TAIL_S * rate) as u64 };
+        let start = a * self.transport.tempo / 60.0;
+        self.begin_render(st, what, vec![Point::Chain(id)], a, plan, then(start))
+    }
+}
+
+/// The studio, if `dir` is still the open project.
+fn same_project<'a>(st: &'a Shared, dir: &Path) -> Result<std::sync::MutexGuard<'a, Studio>, String> {
+    let s = crate::studio::lock(st);
+    if s.dir == dir { Ok(s) } else { Err("another project was opened during the render".into()) }
+}
+
+/// Turn a render's recordings into files (and session changes).
+fn finish(st: &Shared, dir: &Path, then: Then, taps: &Taps, recs: Vec<[Vec<f32>; 2]>, rate: f64) -> Result<Outcome, String> {
+    let mut by_point: Vec<(Point, [Vec<f32>; 2])> = taps.made.iter().map(|t| t.point).zip(recs).collect();
+    let mut take = |p: Point| by_point.iter().position(|(q, _)| *q == p).map(|i| by_point.swap_remove(i).1);
+    match then {
+        Then::Export { options, folder, project, stems } => {
+            let main = take(Point::Main).ok_or("the mixdown was not rendered")?;
+            let order: Vec<u32> = taps.made.iter().filter_map(|t| if let Point::Stem(id) = t.point { Some(id) } else { None }).collect();
+            let stems = order.into_iter().zip(stems).filter_map(|(id, name)| Some((name, take(Point::Stem(id))?))).collect();
+            export::deliver(Mixdown { main, stems }, &options, &folder, &project, rate)
+        }
+        Then::Bounce { track, start } => {
+            let rec = take(Point::Chain(track)).ok_or("the track was not rendered")?;
+            let mut s = same_project(st, dir)?;
+            let file = s.add_render(dir, &format!("bounce-{track}"), &rec)?;
+            s.apply_bounce(track, file.clone(), start)?;
+            Ok(Outcome { files: vec![dir.join(file)], loudness: None })
+        }
+        Then::Freeze { track } => {
+            let rec = take(Point::Chain(track)).ok_or("the track was not rendered")?;
+            let mut s = same_project(st, dir)?;
+            let file = s.add_render(dir, &format!("freeze-{track}"), &rec)?;
+            s.apply_freeze(track, Some(file.clone()))?;
+            Ok(Outcome { files: vec![dir.join(file)], loudness: None })
+        }
+    }
+}
+
+/// Export the session per `options` (in the background).
+pub fn export(st: &Shared, options: Options) -> Result<Arc<Job>, String> {
+    let mut s = crate::studio::lock(st);
+    let rate = s.rig.as_ref().ok_or("no audio device: pick one in Audio settings (⌘,)")?.status().sample_rate;
+    let (a, b) = export::range_seconds(options.range, &s.transport, &s.tracks)?;
+    let tail = if options.range == export::Range::Song { (TAIL_S * rate) as u64 } else { 0 };
+    let plan = Plan { frames: ((b - a) * rate).round() as u64, tail };
+    let mut points = vec![Point::Main];
+    let mut stems = Vec::new();
+    if options.stems {
+        for t in &s.tracks {
+            points.push(Point::Stem(t.id));
+            stems.push(t.name.clone());
+        }
+    }
+    let folder = options.folder.clone().unwrap_or_else(|| s.dir.join("Exports"));
+    let project = s.dir.file_name().map_or("Bitdepth".into(), |n| n.to_string_lossy().into_owned());
+    s.begin_render(st, "Export", points, a, plan, Then::Export { options, folder, project, stems })
+}
+
+/// Bounce track `id` in place (in the background).
+pub fn bounce(st: &Shared, id: u32) -> Result<Arc<Job>, String> {
+    crate::studio::lock(st).render_track(st, id, "Bounce", |start| Then::Bounce { track: id, start })
+}
+
+/// Freeze track `id` (in the background), or unfreeze it (at once: `None`).
+pub fn freeze(st: &Shared, id: u32, on: bool) -> Result<Option<Arc<Job>>, String> {
+    let mut s = crate::studio::lock(st);
+    let frozen = s.frozen(id);
+    match (on, frozen) {
+        (true, true) | (false, false) => Ok(None),
+        (false, true) => s.apply_freeze(id, None).map(|()| None),
+        (true, false) => s.render_track(st, id, "Freeze", |_| Then::Freeze { track: id }).map(Some),
+    }
+}
+
+/// The last render started (running or finished).
+pub fn job(st: &Shared) -> Option<Arc<Job>> {
+    crate::studio::lock(st).job.clone()
+}
+
+/// Stop the running render (nothing is written).
+pub fn cancel_render(st: &Shared) {
+    if let Some(j) = job(st) {
+        j.cancel();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+
+    use super::*;
+    use crate::automation::{Envelope, Param};
+    use crate::session::Insert;
+
+    fn studio(name: &str) -> (Studio, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("bitdepth-bounce-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut s = Studio::empty(dir.clone());
+        s.next = 10;
+        s.next_clip = 5;
+        (s, dir)
+    }
+
+    fn clip(id: u32, start: f64) -> Clip {
+        Clip { id, name: format!("c{id}"), file: String::new(), start, offset: 0.0, length: 1.0, fade_in: 0.0, fade_out: 0.0, notes: Vec::new(), expression: Vec::new() }
+    }
+
+    /// Half a second of a 0.5 DC "render" (at 48 kHz, with no device).
+    fn render() -> [Vec<f32>; 2] {
+        [vec![0.5; 24_000], vec![0.5; 24_000]]
+    }
+
+    #[test]
+    fn bounce_in_place_replaces_clips_and_plugins_and_undo_restores_them() {
+        let (mut s, dir) = studio("audio");
+        let mut t = Track::new(1, Kind::Audio, "Gtr".into());
+        t.clips = vec![clip(1, 2.0), clip(2, 6.0)];
+        t.inserts = vec![Insert { uid: 7, plugin: "x".into(), name: "Amp".into(), vendor: String::new(), bypass: false, state: vec![1, 2] }];
+        t.automation = vec![Envelope::new(Param::Plugin { insert: 7, index: 0 }), Envelope::new(Param::Volume)];
+        s.tracks = vec![t];
+        let before = s.tracks[0].clone();
+        let file = s.add_render(&dir, "bounce-1", &render()).unwrap();
+        s.apply_bounce(1, file.clone(), 2.0).unwrap();
+        let t = &s.tracks[0];
+        assert_eq!(t.clips.len(), 1);
+        assert_eq!((t.clips[0].file.as_str(), t.clips[0].start, t.clips[0].length), (file.as_str(), 2.0, 0.5));
+        assert!(t.inserts.is_empty(), "the plugins are printed into the clip");
+        assert_eq!(t.automation.iter().map(|e| e.param).collect::<Vec<_>>(), vec![Param::Volume], "the plugin's automation goes with it");
+        assert_eq!(s.history.can_undo(), Some("Bounce track"));
+        let st: Shared = Arc::new(Mutex::new(s));
+        assert_eq!(crate::studio::undo(&st), Some("Bounce track"), "one undo step");
+        let s = crate::studio::lock(&st);
+        assert_eq!(s.tracks[0].clips, before.clips);
+        assert_eq!(s.tracks[0].inserts, before.inserts);
+        assert_eq!(s.tracks[0].automation.len(), 2);
+        drop(s);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn bouncing_a_midi_track_makes_an_audio_track_and_mutes_the_original() {
+        let (mut s, dir) = studio("midi");
+        let mut t = Track::new(1, Kind::Midi, "Keys".into());
+        t.clips = vec![clip(1, 0.0)];
+        t.inserts = vec![Insert { uid: 7, plugin: "x".into(), name: "Synth".into(), vendor: String::new(), bypass: false, state: Vec::new() }];
+        t.volume_db = -3.0;
+        s.tracks = vec![t, Track::new(2, Kind::Return, "A".into())];
+        let file = s.add_render(&dir, "bounce-1", &render()).unwrap();
+        s.apply_bounce(1, file, 0.0).unwrap();
+        let names: Vec<(&str, Kind, bool)> = s.tracks.iter().map(|t| (t.name.as_str(), t.kind, t.mute)).collect();
+        assert_eq!(names, vec![("Keys", Kind::Midi, true), ("Keys (bounced)", Kind::Audio, false), ("A", Kind::Return, false)]);
+        assert_eq!(s.tracks[0].inserts.len(), 1, "the original keeps its instrument");
+        assert_eq!(s.tracks[1].volume_db, -3.0, "the render is pre-fader, so the fader comes along");
+        let st: Shared = Arc::new(Mutex::new(s));
+        crate::studio::undo(&st);
+        assert_eq!(crate::studio::lock(&st).tracks.len(), 2);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_frozen_track_locks_its_plugins_until_unfrozen() {
+        let (mut s, dir) = studio("freeze");
+        let mut t = Track::new(1, Kind::Audio, "Gtr".into());
+        t.clips = vec![clip(1, 0.0)];
+        s.tracks = vec![t];
+        let file = s.add_render(&dir, "freeze-1", &render()).unwrap();
+        s.apply_freeze(1, Some(file)).unwrap();
+        let st: Shared = Arc::new(Mutex::new(s));
+        assert_eq!(crate::studio::add_insert(&st, 1, "anything"), Err(FROZEN.to_string()));
+        assert_eq!(freeze(&st, 1, false).map(|j| j.is_none()), Ok(true), "unfreezing needs no render");
+        assert!(crate::studio::lock(&st).tracks[0].frozen.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

@@ -1,0 +1,363 @@
+//! The native studio window (eframe/egui, as stave-play): a transport
+//! bar (see `topbar.rs`; I/O lives in the ⌘, settings window) over
+//! the arrangement (a header and a waveform lane per track). It drives
+//! the engine in `studio.rs` directly; the local API keeps running for
+//! the CLI and agents.
+
+use eframe::egui::{self, Color32, Stroke};
+
+use crate::keys::{Command, Keymap};
+use crate::session::Kind;
+use crate::studio::{self, Meters, Shared, Snapshot};
+use crate::theme::*;
+use crate::arrange::{self, Arrange};
+use crate::capture_window::CaptureWindow;
+use crate::dock::Dock;
+use crate::piano::PianoRoll;
+use crate::mixer::{self, Mixer};
+use crate::settings::Settings;
+use crate::topbar::{self, TopBar};
+use crate::browser::Browser;
+use crate::projects::dialogs::ProjectUi;
+
+
+pub struct Studio {
+    st: Shared,
+    api: String,
+    mixer: Mixer,
+    arrange: Arrange,
+    meter: f32,
+    flash: Option<String>,
+    /// The studio's error as last seen.
+    studio_error: Option<String>,
+    keys: Keymap,
+    bar: TopBar,
+    settings: Settings,
+    dock: Dock,
+    capture: CaptureWindow,
+    /// ⌘Q was pressed: close the window (next frame, with the context at hand).
+    quit: bool,
+    piano: PianoRoll,
+    /// Controllers (every MIDI source, hot-plugged); `None` if CoreMIDI refused.
+    midi: Option<(bitdepth_midi::Input, bitdepth_midi::Receiver)>,
+    projects: ProjectUi,
+    browser: Browser,
+    export: crate::export::Dialog,
+    about: crate::about::About,
+    updates: crate::update::Updates,
+    /// "Send crash report?" for the last run, if it crashed.
+    crash: crate::crash::Offer,
+}
+
+impl Studio {
+    fn new(cc: &eframe::CreationContext<'_>, st: Shared, api: String, crashed: Option<std::path::PathBuf>) -> Self {
+        let mut v = egui::Visuals::dark();
+        v.panel_fill = PANEL;
+        v.window_fill = PANEL;
+        v.extreme_bg_color = GROUND;
+        v.widgets.inactive.bg_fill = RAISE;
+        v.widgets.inactive.weak_bg_fill = RAISE;
+        v.widgets.inactive.bg_stroke = Stroke::new(1.0, LINE);
+        v.widgets.hovered.weak_bg_fill = Color32::from_rgb(30, 39, 57);
+        v.widgets.hovered.bg_stroke = Stroke::new(1.0, Color32::from_rgb(58, 71, 99));
+        v.selection.bg_fill = Color32::from_rgb(40, 70, 80);
+        v.override_text_color = Some(FG);
+        cc.egui_ctx.set_visuals(v);
+        Studio { st, api, mixer: Mixer::default(), arrange: Arrange::default(), meter: -60.0, flash: None, studio_error: None, keys: Keymap::defaults(), bar: TopBar::default(), settings: Settings::default(), dock: Dock::default(), piano: PianoRoll::default(), quit: false, capture: CaptureWindow::default(), midi: bitdepth_midi::Input::open().ok(), projects: ProjectUi::default(), browser: Browser::default(), export: crate::export::Dialog::default(), about: crate::about::About::default(), updates: crate::update::Updates::new(), crash: crate::crash::Offer::new(crashed) }
+    }
+
+    /// Hand controller notes to the studio, each with its age.
+    fn drain_midi(&mut self) {
+        let Some((_, rx)) = self.midi.as_mut() else { return };
+        let now = bitdepth_midi::host_now();
+        let mut msgs = Vec::new();
+        rx.drain(|m| {
+            let age = bitdepth_midi::host_to_nanos(now.saturating_sub(m.time)) as f64 / 1e9;
+            if let Some(msg) = studio::Msg::from_midi(m.kind) {
+                msgs.push(studio::MidiIn { msg, age });
+            }
+        });
+        studio::midi_in(&self.st, &msgs);
+    }
+
+    fn act(&mut self, r: Result<(), String>) {
+        if let Err(e) = r {
+            self.flash = Some(e);
+        }
+    }
+
+    fn run(&mut self, c: Command, s: &Snapshot) {
+        crate::crash::breadcrumb(c.title());
+        let r = match c {
+            Command::NewAudioTrack => { studio::new_track(&self.st, Kind::Audio); Ok(()) }
+            Command::NewMidiTrack => { studio::new_track(&self.st, Kind::Midi); Ok(()) }
+            Command::NewReturnTrack => { studio::new_track(&self.st, Kind::Return); Ok(()) }
+            Command::PlayStop => if s.busy.is_empty() { studio::start_play(&self.st) } else {
+                studio::stop(&self.st);
+                Ok(())
+            },
+            Command::Record => if s.busy == "recording" {
+                studio::stop(&self.st);
+                Ok(())
+            } else {
+                studio::start_record(&self.st)
+            },
+            Command::DeleteTrack => {
+                match s.selected {
+                    Some(id) if !s.rec_tracks.contains(&id) => studio::delete(&self.st, id),
+                    _ => {}
+                }
+                Ok(())
+            }
+            Command::ToggleMixer => {
+                self.mixer.show_mix = !self.mixer.show_mix;
+                Ok(())
+            }
+            Command::DrawMode => {
+                self.bar.draw = !self.bar.draw;
+                Ok(())
+            }
+            Command::AutomationArm => {
+                studio::set_auto_arm(&self.st, !s.auto_arm);
+                Ok(())
+            }
+            Command::ReenableAutomation => {
+                studio::reenable_all(&self.st);
+                Ok(())
+            }
+            Command::Undo => {
+                studio::undo(&self.st);
+                Ok(())
+            }
+            Command::Redo => {
+                studio::redo(&self.st);
+                Ok(())
+            }
+            Command::Split => {
+                self.arrange.split(&self.st, s);
+                Ok(())
+            }
+            Command::Duplicate => {
+                self.arrange.duplicate(&self.st);
+                Ok(())
+            }
+            Command::Copy => {
+                self.arrange.copy(&self.st, s);
+                Ok(())
+            }
+            Command::Paste => {
+                self.arrange.paste(&self.st, s);
+                Ok(())
+            }
+            Command::DeleteSelection => {
+                if !self.piano.delete_selection(&self.st, s) {
+                    self.arrange.delete(&self.st, s);
+                }
+                Ok(())
+            }
+            Command::Settings => {
+                self.settings.toggle();
+                Ok(())
+            }
+            Command::Crossfade => studio::crossfade(&self.st, &self.arrange.clips.selected),
+            // Through the window's close, so unsaved work is asked about and the quit is clean.
+            Command::Quit => {
+                self.quit = true;
+                Ok(())
+            }
+            Command::CaptureHardware => {
+                self.capture.toggle();
+                Ok(())
+            }
+            Command::NewProject | Command::OpenProject | Command::SaveProject | Command::SaveProjectAs | Command::SaveAsTemplate => self.projects.run(c, s, &self.st),
+            Command::ToggleBrowser => {
+                self.browser.open = !self.browser.open;
+                Ok(())
+            }
+            Command::Export => {
+                self.export.toggle();
+                Ok(())
+            }
+            Command::About => {
+                self.about.open = !self.about.open;
+                Ok(())
+            }
+            Command::CheckForUpdates => {
+                self.updates.check_now();
+                Ok(())
+            }
+            Command::BounceTrack => s.selected.ok_or_else(|| "select a track to bounce".to_string()).and_then(|id| studio::bounce(&self.st, id).map(|_| ())),
+            Command::FreezeTrack => match s.tracks.iter().find(|t| Some(t.id) == s.selected) {
+                Some(t) => studio::freeze(&self.st, t.id, t.frozen.is_none()).map(|_| ()),
+                None => Err("select a track to freeze".into()),
+            },
+        };
+        self.flash = None;
+        self.act(r);
+    }
+
+
+}
+
+impl eframe::App for Studio {
+    fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        studio::poll(&self.st);
+        self.drain_midi();
+        if std::mem::take(&mut self.quit) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+        if let Some(p) = studio::just_blocked(&self.st) {
+            let name = std::path::Path::new(&p).file_stem().map_or(p.clone(), |n| n.to_string_lossy().into_owned());
+            self.flash = Some(format!("{name} crashed Bitdepth while loading, so safe mode turned it off (click it in the Inserts to try again)"));
+        }
+        let s = studio::snapshot(&self.st);
+        let m: Meters = studio::meters(&self.st);
+        let db = if m.input > 0.0 { 20.0 * m.input.log10() } else { -120.0 };
+        self.meter = db.max(self.meter - 1.5);
+        // The studio's standing error shows until it clears (then its flash goes too).
+        if s.error != self.studio_error {
+            if s.error.is_some() || self.flash == self.studio_error {
+                self.flash.clone_from(&s.error);
+            }
+            self.studio_error.clone_from(&s.error);
+        }
+        // Keyboard commands from the keymap (plain keys wait while a name is being typed).
+        let typing = ctx.wants_keyboard_input();
+        for c in ctx.input(|i| self.keys.pressed(i, typing)) {
+            self.run(c, &s);
+        }
+        let mut fired = Vec::new();
+        egui::TopBottomPanel::top("bar").exact_height(topbar::HEIGHT).frame(egui::Frame::none().fill(PANEL).inner_margin(egui::Margin::symmetric(8.0, 0.0)).stroke(Stroke::new(1.0, LINE))).show(ctx, |ui| {
+            fired = self.bar.show(ui, &s, &self.st);
+        });
+        for c in fired {
+            self.run(c, &s);
+        }
+        if let Some(e) = ctx.data_mut(|d| d.remove_temp::<String>(egui::Id::new("topbar.error"))) {
+            self.flash = Some(e);
+        }
+        if let Some(e) = self.projects.show(ctx, &s, &self.st) {
+            self.flash = Some(e);
+        }
+        crate::crash::note_plugins(&s.tracks);
+        self.updates.tick();
+        self.about.show(ctx);
+        if let Some(e) = self.updates.show(ctx) {
+            self.flash = Some(e);
+        }
+        if let Some(e) = self.crash.show(ctx) {
+            self.flash = Some(e);
+        }
+        // The browser runs down the left, beside the arrangement and the mixer.
+        if let Some(e) = self.browser.poll(&s) {
+            self.flash = Some(e);
+        }
+        if self.browser.open {
+            if let Some(e) = self.browser.show(ctx, &s, &self.st) {
+                self.flash = Some(e);
+            }
+        }
+        if self.settings.open {
+            if let Some(e) = self.settings.show(ctx, &s, &self.st, &self.api, &self.updates) {
+                self.flash = Some(e);
+            }
+        }
+        if self.capture.open {
+            if let Some(e) = self.capture.show(ctx, &s, &self.st) {
+                self.flash = Some(e);
+            }
+        }
+        if let Some(e) = self.export.show(ctx, &s, &self.st, &self.arrange.clips.selected) {
+            self.flash = Some(e);
+        }
+        if let Some(e) = self.mixer.error.take() {
+            self.flash = Some(e);
+        }
+        let cx = mixer::Ctx { io: &s.io, output: &s.device.output, rec_db: self.meter, meters: &m, flash: self.flash.as_deref() };
+        // Drag the mixer's top edge to resize it (only the bar shows when every section is closed).
+        let returns = s.tracks.iter().filter(|t| t.is_return()).count();
+        let longest = s.tracks.iter().map(|t| t.inserts.len()).max().unwrap_or(0);
+        if let Some(uid) = self.mixer.expand.take() {
+            self.dock.expanded = Some(uid);
+        }
+        // An expanded plugin sets the panel to its full size (within the window).
+        let expanded_h = self.dock.expanded_height().filter(|_| self.mixer.show_devices).map(|h| (h + mixer::BAR_H).min(ctx.screen_rect().height() - 140.0));
+        let panel = egui::TopBottomPanel::bottom(if self.mixer.show_clip || self.mixer.show_devices { "detail" } else { "mixer" }).frame(egui::Frame::none().fill(PANEL).stroke(Stroke::new(1.0, LINE)));
+        let panel = if let Some(h) = expanded_h {
+            panel.exact_height(h)
+        } else if self.mixer.open() {
+            let max = (ctx.screen_rect().height() - 160.0).max(self.mixer.min_height(returns, longest));
+            panel.resizable(true).min_height(self.mixer.min_height(returns, longest)).max_height(max).default_height(self.mixer.natural_height(returns, longest).min(ctx.screen_rect().height() * if self.mixer.show_clip || self.mixer.show_devices { 0.48 } else { 0.42 }))
+        } else {
+            panel.exact_height(mixer::BAR_H)
+        };
+        // The device dock takes the panel's body when Devices is on; its
+        // native faces hide under egui overlays.
+        let covered = self.settings.open || self.mixer.picking() || self.projects.asking();
+        let docked = panel
+            .show(ctx, |ui| {
+                self.mixer.show(ui, &s, &self.st, &cx);
+                let full = ui.max_rect();
+                let body = egui::Rect::from_min_max(egui::pos2(full.left(), full.top() + mixer::BAR_H), full.max);
+                if self.mixer.show_clip {
+                    self.piano.show(ui, body, &s, &self.st);
+                }
+                // The detail views paint rather than allocate; claim the whole
+                // panel so it keeps its height instead of shrinking to its minimum.
+                ui.expand_to_include_rect(full);
+                let area = self.mixer.show_devices.then_some((ui, body));
+                self.dock.show(area, frame, &s, &self.st, &mut self.mixer.focus, covered)
+            })
+            .inner;
+        if let Some(e) = docked {
+            self.flash = Some(e);
+        }
+        let acx = arrange::Ctx { rec_db: self.meter, input_peak: m.input, draw_mode: self.bar.draw, follow: self.bar.follow, keys: &self.keys };
+        let added = egui::CentralPanel::default().frame(egui::Frame::none().fill(GROUND)).show(ctx, |ui| self.arrange.show(ui, &s, &self.st, &acx)).inner;
+        if let Some(c) = added {
+            self.run(c, &s);
+        }
+        // Files dropped from Finder or dragged from the browser.
+        if let Some(e) = crate::browser::drop::handle(ctx, &self.st, &s, &self.arrange, &mut self.browser) {
+            self.flash = Some(e);
+        }
+        // A model just played (dragged, double-clicked, Play it) opens in the dock.
+        if let Some(uid) = self.browser.open_device.take().or(self.capture.open_device.take()) {
+            self.mixer.focus = Some(uid);
+            self.mixer.show_devices = true;
+            self.mixer.show_clip = false;
+        }
+        // A MIDI clip double-clicked in the arrangement opens in the piano roll.
+        if let Some(id) = self.arrange.clips.open.take() {
+            self.piano.open(id);
+            self.mixer.show_clip = true;
+            self.mixer.show_devices = false;
+        }
+        // Controls not moved this frame end their automation touch.
+        studio::end_frame(&self.st);
+        ctx.request_repaint_after(std::time::Duration::from_millis(30));
+    }
+
+    /// A clean quit (no recovery offered next launch).
+    fn on_exit(&mut self) {
+        studio::shutdown(&self.st);
+        self.updates.finish();
+    }
+}
+
+pub fn run(st: Shared, api: String, crashed: Option<std::path::PathBuf>) -> Result<(), String> {
+    let viewport = egui::ViewportBuilder::default().with_title("Bloom").with_inner_size([1200.0, 720.0]).with_min_inner_size([820.0, 480.0]);
+    // No default macOS menu: its Quit would end the process at once, past
+    // the unsaved-work question and the clean shutdown. ⌘Q is a command here.
+    let menu: eframe::EventLoopBuilderHook = Box::new(|b| {
+        #[cfg(target_os = "macos")]
+        {
+            use winit::platform::macos::EventLoopBuilderExtMacOS;
+            b.with_default_menu(false);
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = b;
+    });
+    let options = eframe::NativeOptions { viewport, follow_system_theme: false, event_loop_builder: Some(menu), ..Default::default() };
+    eframe::run_native("Bloom", options, Box::new(move |cc| Box::new(Studio::new(cc, st, api, crashed)))).map_err(|e| e.to_string())
+}

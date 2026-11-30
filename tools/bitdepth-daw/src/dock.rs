@@ -1,0 +1,238 @@
+//! The device dock, as in LUNA or Ableton: the focused track's plugin
+//! chain left to right, each plugin's own face embedded in the window
+//! (not floating), under a slim header with its power light, name,
+//! preset menu and remove. The dock scrolls sideways; a face partly out
+//! of view is clipped to it.
+//!
+//! Faces are native views over the window, so they hide while anything
+//! egui draws on top is open (a menu, the plugin picker, Settings).
+//! Main thread only: an editor must close before its plugin's control
+//! drops (the plugin host keeps a removed control a while, and the dock
+//! closes the editor on the next frame).
+
+use std::collections::{HashMap, HashSet};
+use std::ffi::c_void;
+
+use bitdepth_editor::{Editor, Rect as At};
+use bitdepth_plugins::EditorOwner;
+use eframe::egui::{self, pos2, Align2, FontId, Rect, Sense, Stroke, Vec2};
+
+use crate::session::Insert;
+use crate::studio::{self, Shared, Snapshot};
+use crate::theme::*;
+
+const HEAD: f32 = 26.0;
+const GAP: f32 = 8.0;
+/// The bottom panel's body height for the dock, by default and at least.
+pub const DEFAULT_H: f32 = 340.0;
+pub const MIN_H: f32 = 160.0;
+/// A plugin without a face of its own gets a box this wide.
+const BLANK_W: f32 = 220.0;
+
+#[derive(Default)]
+pub struct Dock {
+    editors: HashMap<u32, Editor>,
+    /// Plugins whose editor would not open (not retried).
+    faceless: HashSet<u32>,
+    /// The one plugin shown alone at its full size, if one is expanded.
+    pub expanded: Option<u32>,
+}
+
+impl Dock {
+    /// The bottom panel's height that shows the expanded plugin at its
+    /// full size (header and margins included), if one is expanded.
+    pub fn expanded_height(&self) -> Option<f32> {
+        let uid = self.expanded?;
+        let (_, h) = self.editors.get(&uid).map(Editor::size)?;
+        Some(h as f32 + HEAD + 2.0 * GAP)
+    }
+
+    /// Show the dock in `ui`'s `area` (the bottom panel's body), or with
+    /// `None` only hide the faces. `covered`: something egui draws is
+    /// over the faces this frame.
+    pub fn show(&mut self, ui: Option<(&mut egui::Ui, Rect)>, frame: &eframe::Frame, s: &Snapshot, st: &Shared, focus: &mut Option<u32>, covered: bool) -> Option<String> {
+        // Close editors whose plugin left the session.
+        let live: HashSet<u32> = s.tracks.iter().flat_map(|t| t.inserts.iter().map(|i| i.uid)).collect();
+        self.editors.retain(|uid, _| live.contains(uid));
+        self.faceless.retain(|uid| live.contains(uid));
+        let track = focus.and_then(|u| s.tracks.iter().find(|t| t.inserts.iter().any(|i| i.uid == u))).or_else(|| s.tracks.iter().find(|t| Some(t.id) == s.selected));
+        let mut shown = HashSet::new();
+        let mut error = None;
+        if let Some((ui, area)) = ui {
+            let window_h = f64::from(ui.ctx().screen_rect().height());
+            // A dock preset menu hides only its own face (it drops over that
+            // one); any other egui popup could reach any face, so all hide.
+            let ours = track.is_some_and(|t| t.inserts.iter().any(|i| ui.ctx().memory(|m| m.is_popup_open(preset_popup(i.uid)))));
+            let visible = !covered && (ours || !ui.ctx().memory(|m| m.any_popup_open()));
+            let mut ui = ui.child_ui(area.shrink(GAP), egui::Layout::left_to_right(egui::Align::Min));
+            let ui = &mut ui;
+            ui.set_clip_rect(area);
+            match track {
+                None => {
+                    ui.centered_and_justified(|ui| ui.label(egui::RichText::new("Select a track to see its plugins").color(DIM)));
+                }
+                Some(t) if t.inserts.is_empty() => {
+                    ui.centered_and_justified(|ui| ui.label(egui::RichText::new(format!("{}: no plugins — add one with + in the mixer's Inserts", t.name)).color(DIM)));
+                }
+                Some(t) => {
+                    let body_h = (ui.available_height() - HEAD).max(40.0);
+                    // Expanded: that plugin alone (if it is still on this track).
+                    let one = self.expanded.filter(|u| t.inserts.iter().any(|i| i.uid == *u));
+                    self.expanded = one;
+                    egui::ScrollArea::horizontal().auto_shrink([false, false]).show(ui, |ui| {
+                        let clip = ui.clip_rect();
+                        ui.horizontal_top(|ui| {
+                            ui.spacing_mut().item_spacing.x = GAP;
+                            for ins in t.inserts.iter().filter(|i| one.is_none_or(|u| u == i.uid)) {
+                                shown.insert(ins.uid);
+                                if let Err(e) = self.device(ui, frame, s, st, ins, focus, body_h, clip, window_h, visible) {
+                                    error = Some(e);
+                                }
+                            }
+                        });
+                    });
+                }
+            }
+        }
+        // Faces not drawn this frame hide (they stay open for a quick return).
+        for (uid, e) in &self.editors {
+            if !shown.contains(uid) {
+                e.place(At::new(0.0, 0.0, 1.0, 1.0), None, 1.0, false);
+            }
+        }
+        error
+    }
+
+    /// One plugin: header, then its face fitted to the dock's height.
+    #[allow(clippy::too_many_arguments)]
+    fn device(&mut self, ui: &mut egui::Ui, frame: &eframe::Frame, s: &Snapshot, st: &Shared, ins: &Insert, focus: &mut Option<u32>, body_h: f32, clip: Rect, window_h: f64, visible: bool) -> Result<(), String> {
+        let opened = self.editor(frame, st, ins.uid);
+        let (nw, nh) = self.editors.get(&ins.uid).map_or((f64::from(BLANK_W), f64::from(body_h)), Editor::size);
+        let scale = (f64::from(body_h) / nh).min(1.0);
+        let (w, h) = ((nw * scale) as f32, (nh * scale) as f32);
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(w.max(BLANK_W), HEAD + body_h), Sense::hover());
+        let p = ui.painter().clone();
+        let focused = *focus == Some(ins.uid);
+        p.rect_filled(rect, 4.0, PANEL);
+        p.rect_stroke(rect, 4.0, Stroke::new(1.0, if focused { AMBER.gamma_multiply(0.6) } else { LINE }));
+        let head = Rect::from_min_size(rect.min, Vec2::new(rect.width(), HEAD));
+        // Power light.
+        let power = Rect::from_center_size(pos2(head.left() + 12.0, head.center().y), Vec2::splat(14.0));
+        if ui.interact(power, ui.id().with(("dock-power", ins.uid)), Sense::click()).on_hover_text(if ins.bypass { "Turn on" } else { "Bypass" }).clicked() {
+            studio::toggle_bypass(st, ins.uid);
+        }
+        p.circle_filled(power.center(), 4.0, if ins.bypass { LINE } else { AMBER });
+        // Name (click to focus).
+        let name = Rect::from_min_max(pos2(power.right() + 4.0, head.top()), pos2(head.right() - 180.0, head.bottom()));
+        if ui.interact(name, ui.id().with(("dock-name", ins.uid)), Sense::click()).clicked() {
+            *focus = Some(ins.uid);
+        }
+        p.with_clip_rect(name).text(name.left_center(), Align2::LEFT_CENTER, &ins.name, FontId::proportional(12.0), if ins.bypass { DIM } else { FG });
+        // Presets.
+        let presets = s.plugins.get(&ins.uid).map(|l| l.presets.clone()).unwrap_or_default();
+        if !presets.is_empty() {
+            let r = Rect::from_min_size(pos2(head.right() - 146.0, head.top() + 3.0), Vec2::new(120.0, HEAD - 6.0));
+            let mut c = ui.child_ui(r, egui::Layout::left_to_right(egui::Align::Center));
+            c.style_mut().override_font_id = Some(FontId::proportional(11.0));
+            let id = preset_popup(ins.uid);
+            let button = c.add_sized(r.size(), egui::Button::new(egui::RichText::new("Presets  ▾").size(11.0)));
+            if button.clicked() {
+                c.memory_mut(|m| m.toggle_popup(id));
+            }
+            egui::popup_below_widget(&c, id, &button, |ui| {
+                ui.set_min_width(r.width());
+                for (i, name) in presets.iter().enumerate() {
+                    if ui.selectable_label(false, name).clicked() {
+                        studio::apply_plugin_preset(st, ins.uid, i);
+                    }
+                }
+            });
+        }
+        // Expand: this plugin alone at its full size (and back).
+        let ex = Rect::from_center_size(pos2(head.right() - 162.0, head.center().y), Vec2::splat(18.0));
+        let is_expanded = self.expanded == Some(ins.uid);
+        let er = ui.interact(ex, ui.id().with(("dock-expand", ins.uid)), Sense::click()).on_hover_text(if is_expanded { "Back to all plugins" } else { "Expand: full size" });
+        let ink = if er.hovered() || is_expanded { FG } else { DIM };
+        let (c, k) = (ex.center(), 4.5);
+        for (sx, sy) in [(-1.0, -1.0), (1.0, 1.0)] {
+            // Two corner brackets pointing out (expand) or in (collapse).
+            let o = c + Vec2::new(sx * k, sy * k);
+            let d = if is_expanded { -2.5 } else { 2.5 } * if sx > 0.0 { -1.0 } else { 1.0 };
+            p.line_segment([o, o + Vec2::new(d, 0.0)], Stroke::new(1.3, ink));
+            p.line_segment([o, o + Vec2::new(0.0, d)], Stroke::new(1.3, ink));
+        }
+        if er.clicked() {
+            self.expanded = if is_expanded { None } else { Some(ins.uid) };
+        }
+        // Remove.
+        let x = Rect::from_center_size(pos2(head.right() - 12.0, head.center().y), Vec2::splat(14.0));
+        let xr = ui.interact(x, ui.id().with(("dock-del", ins.uid)), Sense::click()).on_hover_text("Remove");
+        let (c, k, ink) = (x.center(), 3.5, if xr.hovered() { RED } else { DIM });
+        p.line_segment([c + Vec2::new(-k, -k), c + Vec2::new(k, k)], Stroke::new(1.3, ink));
+        p.line_segment([c + Vec2::new(-k, k), c + Vec2::new(k, -k)], Stroke::new(1.3, ink));
+        if xr.clicked() {
+            studio::remove_insert(st, ins.uid);
+        }
+        // The face.
+        let body = Rect::from_min_size(pos2(rect.left(), head.bottom()), Vec2::new(rect.width(), body_h));
+        let visible = visible && !ui.ctx().memory(|m| m.is_popup_open(preset_popup(ins.uid)));
+        match self.editors.get(&ins.uid) {
+            Some(e) => {
+                let at = Rect::from_min_size(pos2(body.center().x - w / 2.0, body.top()), Vec2::new(w, h));
+                let bound = clip.intersect(body);
+                e.place(
+                    At::new(at.left().into(), at.top().into(), at.width().into(), at.height().into()),
+                    Some(At::new(bound.left().into(), bound.top().into(), bound.width().into(), bound.height().into())),
+                    window_h,
+                    visible,
+                );
+            }
+            None => {
+                let n = s.plugins.get(&ins.uid).map_or(0, |l| l.params.len());
+                p.text(body.center(), Align2::CENTER_CENTER, format!("No editor\n{n} parameters — automate them in the track's lanes"), FontId::proportional(11.0), DIM);
+            }
+        }
+        opened
+    }
+
+    /// Open insert `uid`'s editor if it is not open (once; a plugin
+    /// whose editor will not open is not asked again).
+    fn editor(&mut self, frame: &eframe::Frame, st: &Shared, uid: u32) -> Result<(), String> {
+        if self.editors.contains_key(&uid) || self.faceless.contains(&uid) {
+            return Ok(());
+        }
+        let Some(parent) = bitdepth_editor::parent_view(frame) else { return Ok(()) };
+        let Some(owner) = studio::editor_owner(st, uid) else {
+            self.faceless.insert(uid);
+            return Ok(());
+        };
+        match open(owner, parent) {
+            Ok(e) => {
+                self.editors.insert(uid, e);
+                Ok(())
+            }
+            Err(e) => {
+                self.faceless.insert(uid);
+                Err(format!("could not open the plugin's editor: {e}"))
+            }
+        }
+    }
+}
+
+/// Insert `uid`'s preset menu (its own id, so the dock can tell it is open).
+fn preset_popup(uid: u32) -> egui::Id {
+    egui::Id::new(("dock-preset-popup", uid))
+}
+
+fn open(owner: EditorOwner, parent: *mut c_void) -> Result<Editor, bitdepth_editor::EditorError> {
+    // SAFETY: main thread; the owner comes from a loaded insert's control,
+    // which the plugin host keeps alive past this editor (the dock closes
+    // an editor the frame its insert leaves the session, the host drops a
+    // removed control seconds later).
+    unsafe {
+        match owner {
+            EditorOwner::Vst3(o) => Editor::open_vst3(o, parent),
+            EditorOwner::Clap(p) => Editor::open_clap(p, parent),
+        }
+    }
+}

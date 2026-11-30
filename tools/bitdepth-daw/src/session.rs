@@ -1,0 +1,556 @@
+//! The saved session: tracks (with their clips, mixer settings and
+//! automation), musical time and the project file.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use crate::automation::{self, Envelope, Param};
+
+pub const SESSION: &str = "session.json";
+
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    Audio,
+    Midi,
+    /// A return (aux) track: fed by the other tracks' sends.
+    Return,
+}
+
+/// Input monitoring: In always hears the input, Auto hears it while the
+/// track is armed and recording, Off never does.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Monitor {
+    In,
+    #[default]
+    Auto,
+    Off,
+}
+
+/// Fader gain: dB → linear, with −70 dB and below silent.
+pub fn gain(db: f32) -> f32 {
+    if db <= -70.0 { 0.0 } else { 10f32.powf(db / 20.0) }
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Track {
+    pub id: u32,
+    pub kind: Kind,
+    pub name: String,
+    /// Audio clips (audio tracks), sorted by start; they never overlap.
+    #[serde(default)]
+    pub clips: Vec<Clip>,
+    #[serde(default)]
+    pub mute: bool,
+    /// Record-armed: the next take lands here.
+    #[serde(default)]
+    pub arm: bool,
+    /// Fader, dB (−70 and below is silence).
+    #[serde(default)]
+    pub volume_db: f32,
+    /// Balance, −1 (left) … +1 (right).
+    #[serde(default)]
+    pub pan: f32,
+    #[serde(default)]
+    pub solo: bool,
+    #[serde(default)]
+    pub monitor: Monitor,
+    /// The input port it records and monitors (`None` = the first one).
+    #[serde(default)]
+    pub input: Option<String>,
+    /// The output port it plays to (`None` = Main).
+    #[serde(default)]
+    pub output: Option<String>,
+    /// Outboard gear in the track's path, after its plugins and before its fader.
+    #[serde(default)]
+    pub insert: Option<HwInsert>,
+    /// The track's colour (an index into the palette); `None` uses its kind's.
+    #[serde(default)]
+    pub color: Option<u8>,
+    /// The plugin chain, in order, between the track's source and its fader.
+    #[serde(default)]
+    pub inserts: Vec<Insert>,
+    /// Record through the plugin chain (print it), not the dry input.
+    #[serde(default)]
+    pub print: bool,
+    /// Send level to each return track, dB, by return id (absent = off).
+    #[serde(default)]
+    pub sends: BTreeMap<u32, f32>,
+    /// Return tracks: sends feeding it tap the source track before its
+    /// fader (pre) instead of after it (post).
+    #[serde(default)]
+    pub pre: bool,
+    /// Automation envelopes, one per automated parameter.
+    #[serde(default)]
+    pub automation: Vec<Envelope>,
+    /// The automation lanes shown under the track, in order.
+    #[serde(default)]
+    pub lanes: Vec<Param>,
+    /// Whether those lanes are unfolded.
+    #[serde(default)]
+    pub show_lanes: bool,
+    /// Frozen: the track plays this render of its clips through its
+    /// plugins (a file in the project) instead of running them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frozen: Option<String>,
+}
+
+/// A plugin on a track: which one (the catalog's id, as text), what it is
+/// called, its saved state, and whether it is bypassed (still loaded,
+/// out of the signal path).
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+pub struct Insert {
+    /// Unique in the session; automation and the engine name it by this.
+    pub uid: u32,
+    pub plugin: String,
+    pub name: String,
+    #[serde(default)]
+    pub vendor: String,
+    #[serde(default)]
+    pub bypass: bool,
+    /// The plugin's own state, as it saved it.
+    #[serde(default)]
+    pub state: Vec<u8>,
+}
+
+/// Outboard gear patched into a track (an Eventide on a return, say):
+/// the track's audio goes out of port `send` and comes back on port
+/// `ret`, delayed by the round trip, which the engine compensates.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+pub struct HwInsert {
+    pub send: String,
+    pub ret: String,
+    /// Measured round trip, frames (0 = the device's reported latency).
+    #[serde(default)]
+    pub latency: u32,
+}
+
+/// A clip on a track, starting at beat `start` of the song. An audio clip
+/// is a stretch of its file: from `offset` seconds into it, `length`
+/// seconds long, with linear fades in and out (seconds) — it keeps its
+/// sound when the tempo changes. A MIDI clip (no file) is musical: its
+/// `offset`, `length` and fades are beats, so a tempo change keeps it and
+/// its notes on the grid. [`Clip::span`] and [`Clip::skip`] give either
+/// in beats; [`Clip::units`] turns beats into the clip's own unit.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+pub struct Clip {
+    pub id: u32,
+    pub name: String,
+    /// The audio file, relative to the project folder (empty: a MIDI clip).
+    pub file: String,
+    pub start: f64,
+    /// Into the source: seconds (audio) or beats (MIDI).
+    #[serde(default)]
+    pub offset: f64,
+    /// Seconds (audio) or beats (MIDI).
+    pub length: f64,
+    #[serde(default)]
+    pub fade_in: f64,
+    #[serde(default)]
+    pub fade_out: f64,
+    /// A MIDI clip's notes (an audio clip has none and a file instead).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<Note>,
+    /// A MIDI clip's recorded expression (sustain pedal, mod wheel, pitch
+    /// bend, aftertouch), sorted by beat, on the notes' timeline.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub expression: Vec<Expr>,
+}
+
+/// A note in a MIDI clip, in beats from the start of the clip's source
+/// (a clip trimmed at its start skips in by its `offset`).
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
+pub struct Note {
+    pub beat: f64,
+    pub len: f64,
+    pub key: u8,
+    pub velocity: f32,
+}
+
+/// A controller move in a MIDI clip, in beats from the start of the
+/// clip's source (as [`Note`]): from `beat` on, `kind` holds `value`.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
+pub struct Expr {
+    pub beat: f64,
+    pub kind: ExprKind,
+    /// 0..=1 for a control change and pressure; −1..=1 for pitch bend.
+    pub value: f32,
+}
+
+/// What an [`Expr`] moves.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[serde(rename_all = "snake_case")]
+pub enum ExprKind {
+    /// MIDI control change `n` (CC64 is the sustain pedal, CC1 the mod wheel).
+    Cc(u8),
+    PitchBend,
+    /// Channel pressure (aftertouch).
+    Pressure,
+}
+
+impl ExprKind {
+    pub const SUSTAIN: Self = Self::Cc(bitdepth_engine::event::cc::SUSTAIN);
+    pub const MOD_WHEEL: Self = Self::Cc(bitdepth_engine::event::cc::MOD_WHEEL);
+
+    /// Whether a take records it: the sustain pedal, mod wheel, pitch bend
+    /// and aftertouch (other controllers play live only).
+    pub fn recorded(self) -> bool {
+        matches!(self, Self::SUSTAIN | Self::MOD_WHEEL | Self::PitchBend | Self::Pressure)
+    }
+
+    /// The engine event that sets it to `value`, on channel 0 (where the
+    /// DAW plays every note).
+    pub fn event(self, value: f32) -> bitdepth_engine::EventKind {
+        use bitdepth_engine::EventKind;
+        match self {
+            Self::Cc(cc) => EventKind::Cc { channel: 0, cc, value: value.clamp(0.0, 1.0) },
+            Self::PitchBend => EventKind::PitchBend { channel: 0, value: value.clamp(-1.0, 1.0) },
+            Self::Pressure => EventKind::Pressure { channel: 0, value: value.clamp(0.0, 1.0) },
+        }
+    }
+}
+
+impl Clip {
+    /// A MIDI clip (notes, no file): its times are beats.
+    pub fn is_midi(&self) -> bool {
+        self.file.is_empty()
+    }
+
+    /// Beats in one unit of its `offset`, `length` and fades at `tempo`:
+    /// 1 for a MIDI clip, a second's worth for an audio clip.
+    fn beats_per_unit(&self, tempo: f64) -> f64 {
+        if self.is_midi() { 1.0 } else { tempo / 60.0 }
+    }
+
+    /// Its length in beats at `tempo`.
+    pub fn span(&self, tempo: f64) -> f64 {
+        self.length * self.beats_per_unit(tempo)
+    }
+
+    /// How far into its source it starts, in beats at `tempo`.
+    pub fn skip(&self, tempo: f64) -> f64 {
+        self.offset * self.beats_per_unit(tempo)
+    }
+
+    /// `beats` in its own unit (beats for MIDI, seconds for audio) at `tempo`.
+    pub fn units(&self, beats: f64, tempo: f64) -> f64 {
+        beats / self.beats_per_unit(tempo)
+    }
+
+    /// The beat it ends on at `tempo`.
+    pub fn end(&self, tempo: f64) -> f64 {
+        self.start + self.span(tempo)
+    }
+
+    /// Where the sustain pedal is down, in source beats: `[from, to)`
+    /// spans, one still down at the last move running to `until`.
+    pub fn sustained(&self, until: f64) -> Vec<(f64, f64)> {
+        let mut spans = Vec::new();
+        let mut down: Option<f64> = None;
+        for x in self.expression.iter().filter(|x| x.kind == ExprKind::SUSTAIN) {
+            match (down, x.value >= 0.5) {
+                (None, true) => down = Some(x.beat),
+                (Some(from), false) => {
+                    spans.push((from, x.beat));
+                    down = None;
+                }
+                _ => {}
+            }
+        }
+        if let Some(from) = down.filter(|from| *from < until) {
+            spans.push((from, until));
+        }
+        spans
+    }
+}
+
+#[cfg(test)]
+mod expression_tests {
+    use super::*;
+
+    #[test]
+    fn sustained_spans_follow_the_pedal() {
+        let x = |beat, value| Expr { beat, kind: ExprKind::SUSTAIN, value };
+        let mut c = Clip { id: 1, name: String::new(), file: String::new(), start: 0.0, offset: 0.0, length: 1.0, fade_in: 0.0, fade_out: 0.0, notes: Vec::new(), expression: Vec::new() };
+        c.expression = vec![x(1.0, 1.0), x(1.5, 0.8), x(2.0, 0.0), Expr { beat: 2.5, kind: ExprKind::MOD_WHEEL, value: 1.0 }, x(3.0, 1.0)];
+        assert_eq!(c.sustained(4.0), [(1.0, 2.0), (3.0, 4.0)]);
+        assert_eq!(c.sustained(2.5), [(1.0, 2.0)], "a press past the end shows nothing");
+    }
+}
+
+impl Track {
+    /// A new track with default mixer settings.
+    pub fn new(id: u32, kind: Kind, name: String) -> Self {
+        Track {
+            id,
+            kind,
+            name,
+            clips: Vec::new(),
+            mute: false,
+            arm: false,
+            volume_db: 0.0,
+            pan: 0.0,
+            solo: false,
+            monitor: Monitor::Auto,
+            input: None,
+            output: None,
+            insert: None,
+            color: None,
+            inserts: Vec::new(),
+            print: false,
+            sends: BTreeMap::new(),
+            pre: false,
+            automation: Vec::new(),
+            lanes: Vec::new(),
+            show_lanes: false,
+            frozen: None,
+        }
+    }
+
+    pub fn is_return(&self) -> bool {
+        self.kind == Kind::Return
+    }
+
+    pub fn envelope(&self, param: Param) -> Option<&Envelope> {
+        self.automation.iter().find(|e| e.param == param)
+    }
+
+    /// `param`'s envelope, made empty if it has none yet.
+    pub fn envelope_mut(&mut self, param: Param) -> &mut Envelope {
+        match self.automation.iter().position(|e| e.param == param) {
+            Some(i) => &mut self.automation[i],
+            None => {
+                self.automation.push(Envelope::new(param));
+                self.automation.last_mut().unwrap()
+            }
+        }
+    }
+
+    /// The parameter's manual value, normalised 0…1.
+    pub fn manual(&self, param: Param) -> f32 {
+        match param {
+            Param::Volume => automation::volume_norm(self.volume_db),
+            Param::Pan => automation::pan_norm(self.pan),
+            Param::Send(r) => automation::send_norm(self.send_db(r)),
+            // A plugin keeps its own value; the lane shows its default middle until it is read.
+            Param::Plugin { .. } => 0.5,
+        }
+    }
+
+    /// The parameter's value now: its envelope at `beat` if that plays,
+    /// else the manual value.
+    pub fn value(&self, param: Param, beat: f64) -> f32 {
+        self.envelope(param).filter(|e| e.plays()).and_then(|e| e.value_at(beat)).unwrap_or_else(|| self.manual(param))
+    }
+
+    /// Set the parameter's manual value from 0…1.
+    pub fn set_manual(&mut self, param: Param, norm: f32) {
+        match param {
+            Param::Volume => self.volume_db = automation::volume_db(norm),
+            Param::Pan => self.pan = automation::pan_value(norm),
+            Param::Send(r) => {
+                self.sends.insert(r, automation::send_db(norm));
+            }
+            // A plugin parameter's manual value lives in the plugin (its state).
+            Param::Plugin { .. } => {}
+        }
+    }
+
+    /// The send level to `ret`, dB (−70 = off).
+    pub fn send_db(&self, ret: u32) -> f32 {
+        self.sends.get(&ret).copied().unwrap_or(-70.0)
+    }
+}
+
+/// The letter of each return track, in order: A, B, C …
+pub fn return_letters(tracks: &[Track]) -> Vec<(u32, char)> {
+    tracks.iter().filter(|t| t.is_return()).enumerate().map(|(i, t)| (t.id, (b'A' + (i as u8 % 26)) as char)).collect()
+}
+
+/// Musical time: tempo (quarter notes per minute), meter, the editing
+/// grid (1 = one bar, else a note value: 4 = quarter notes, 16 =
+/// sixteenths), the metronome, the loop region and the start marker
+/// (beats; play starts there and stop returns there).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Transport {
+    pub tempo: f64,
+    pub num: u32,
+    pub den: u32,
+    pub grid: u32,
+    pub metronome: bool,
+    #[serde(rename = "loop")]
+    pub looping: bool,
+    pub loop_start: f64,
+    pub loop_len: f64,
+    pub start: f64,
+}
+
+impl Default for Transport {
+    fn default() -> Self {
+        Transport { tempo: 120.0, num: 4, den: 4, grid: 4, metronome: false, looping: false, loop_start: 0.0, loop_len: 16.0, start: 0.0 }
+    }
+}
+
+impl Transport {
+    /// Seconds in one bar.
+    pub fn bar_seconds(&self) -> f64 {
+        60.0 / self.tempo * f64::from(self.num) * 4.0 / f64::from(self.den)
+    }
+    /// Seconds between grid lines.
+    pub fn grid_seconds(&self) -> f64 {
+        if self.grid == 1 { self.bar_seconds() } else { 60.0 / self.tempo * 4.0 / f64::from(self.grid) }
+    }
+    /// Seconds of `beats`.
+    pub fn seconds(&self, beats: f64) -> f64 {
+        beats * 60.0 / self.tempo
+    }
+    /// "bar. beat. sixteenth" (1-based), as Ableton's arrangement position.
+    pub fn position(&self, seconds: f64) -> (u32, u32, u32) {
+        let beat_s = 60.0 / self.tempo * 4.0 / f64::from(self.den);
+        let beats = (seconds / beat_s).max(0.0);
+        let bar = (beats / f64::from(self.num)) as u32;
+        let beat = beats as u32 % self.num;
+        // Sixteenths within the beat: four in a quarter, two in an eighth.
+        let six = (beats.fract() * 16.0 / f64::from(self.den)) as u32;
+        (bar + 1, beat + 1, six + 1)
+    }
+    pub fn check(&self) -> Result<(), String> {
+        if !(20.0..=999.0).contains(&self.tempo) {
+            return Err(format!("tempo must be 20–999 BPM, not {}", self.tempo));
+        }
+        if !(1..=32).contains(&self.num) || ![1, 2, 4, 8, 16, 32].contains(&self.den) {
+            return Err(format!("no {}/{} meter", self.num, self.den));
+        }
+        if !(self.loop_start >= 0.0 && self.loop_len > 0.0 && self.start >= 0.0) {
+            return Err("the loop needs a length and the markers must be at or after the start".into());
+        }
+        if ![1, 2, 4, 8, 16, 32].contains(&self.grid) {
+            return Err(format!("grid is 1 (bar) or a note value 2, 4, 8, 16, 32, not {}", self.grid));
+        }
+        Ok(())
+    }
+}
+
+/// The project file's format. 1 (and files without a version): MIDI
+/// clips' offset, length and fades in seconds. 2: in beats.
+pub const FORMAT: u32 = 2;
+
+/// The project file (`session.json`).
+#[derive(Serialize, Deserialize)]
+pub struct SessionFile {
+    /// The file's [`FORMAT`]; older files are migrated as they load.
+    #[serde(default = "legacy_format")]
+    pub format: u32,
+    pub next: u32,
+    /// The next clip id.
+    #[serde(default)]
+    pub next_clip: u32,
+    #[serde(default)]
+    pub transport: Transport,
+    #[serde(default)]
+    pub main_db: f32,
+    pub tracks: Vec<Track>,
+}
+
+fn legacy_format() -> u32 {
+    1
+}
+
+impl Default for SessionFile {
+    fn default() -> Self {
+        SessionFile { format: FORMAT, next: 0, next_clip: 0, transport: Transport::default(), main_db: 0.0, tracks: Vec::new() }
+    }
+}
+
+impl SessionFile {
+    /// A project file from its JSON, migrated to the current [`FORMAT`].
+    pub fn parse(bytes: &[u8]) -> Result<Self, String> {
+        let mut file: SessionFile = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+        if file.format > FORMAT {
+            return Err(format!("the project was saved by a newer Bloom (format {}; this one reads up to {FORMAT})", file.format));
+        }
+        file.migrate();
+        Ok(file)
+    }
+
+    /// Bring an older file up to [`FORMAT`]: format 1 kept MIDI clips in
+    /// seconds, which the file's own tempo turns into beats exactly.
+    fn migrate(&mut self) {
+        if self.format < 2 {
+            let per_second = self.transport.tempo / 60.0;
+            for c in self.tracks.iter_mut().flat_map(|t| t.clips.iter_mut()).filter(|c| c.is_midi()) {
+                c.offset *= per_second;
+                c.length *= per_second;
+                c.fade_in *= per_second;
+                c.fade_out *= per_second;
+            }
+        }
+        self.format = FORMAT;
+    }
+}
+
+#[cfg(test)]
+mod format_tests {
+    use super::*;
+
+    #[test]
+    fn a_format_1_project_keeps_its_midi_clips_on_their_beats_and_audio_in_seconds() {
+        // At 90 BPM a 2 s MIDI clip spans 3 beats, skipping in 1 s = 1.5 beats.
+        let old = br#"{"next": 3, "next_clip": 2, "transport": {"tempo": 90.0},
+            "tracks": [
+              {"id": 1, "kind": "midi", "name": "Keys", "clips": [{"id": 1, "name": "Keys 1", "file": "", "start": 4.0, "offset": 1.0, "length": 2.0,
+                "notes": [{"beat": 2.0, "len": 1.0, "key": 60, "velocity": 0.8}]}]},
+              {"id": 2, "kind": "audio", "name": "Gtr", "clips": [{"id": 2, "name": "Take 1", "file": "Take 1.wav", "start": 0.0, "offset": 0.5, "length": 2.0, "fade_in": 0.1}]}
+            ]}"#;
+        let f = SessionFile::parse(old).unwrap();
+        assert_eq!(f.format, FORMAT);
+        let midi = &f.tracks[0].clips[0];
+        assert_eq!((midi.start, midi.offset, midi.length), (4.0, 1.5, 3.0));
+        assert_eq!(midi.end(90.0), 7.0, "where it ended at the file's tempo");
+        assert_eq!(midi.notes[0].beat, 2.0, "notes were beats already");
+        let audio = &f.tracks[1].clips[0];
+        assert_eq!((audio.offset, audio.length, audio.fade_in), (0.5, 2.0, 0.1), "audio stays in seconds");
+    }
+
+    #[test]
+    fn a_current_project_loads_unchanged_and_a_newer_one_is_refused() {
+        let mut f = SessionFile { next: 2, ..Default::default() };
+        let mut t = Track::new(1, Kind::Midi, "Keys".into());
+        t.clips.push(Clip { id: 1, name: String::new(), file: String::new(), start: 0.0, offset: 1.0, length: 4.0, fade_in: 0.0, fade_out: 0.0, notes: Vec::new(), expression: Vec::new() });
+        f.tracks.push(t);
+        let json = serde_json::to_vec(&f).unwrap();
+        let back = SessionFile::parse(&json).unwrap();
+        assert_eq!((back.format, back.tracks[0].clips[0].offset, back.tracks[0].clips[0].length), (FORMAT, 1.0, 4.0));
+        let newer = String::from_utf8(json).unwrap().replace(&format!("\"format\":{FORMAT}"), "\"format\":99");
+        assert!(SessionFile::parse(newer.as_bytes()).err().unwrap().contains("newer Bloom"));
+    }
+
+    #[test]
+    fn the_position_counts_sixteenths_within_the_meters_beat() {
+        // 120 BPM: a quarter is 0.5 s, a sixteenth 0.125 s.
+        let four = Transport::default();
+        assert_eq!(four.position(0.0), (1, 1, 1));
+        assert_eq!(four.position(2.0 + 0.375), (2, 1, 4), "the last sixteenth of bar 2's first beat");
+        // 6/8: a beat is an eighth (0.25 s), holding two sixteenths.
+        let six_eight = Transport { num: 6, den: 8, ..Transport::default() };
+        assert_eq!(six_eight.position(0.125), (1, 1, 2));
+        assert_eq!(six_eight.position(0.25), (1, 2, 1));
+        assert_eq!(six_eight.position(1.5), (2, 1, 1), "a 6/8 bar is 1.5 s");
+        assert!((0..400).map(|i| six_eight.position(f64::from(i) * 0.01).2).all(|s| s <= 2));
+    }
+
+    #[test]
+    fn a_tempo_change_keeps_midi_clips_on_the_grid_and_audio_in_time() {
+        let midi = Clip { id: 1, name: String::new(), file: String::new(), start: 4.0, offset: 1.0, length: 4.0, fade_in: 0.0, fade_out: 0.0, notes: Vec::new(), expression: Vec::new() };
+        let audio = Clip { file: "a.wav".into(), length: 2.0, ..midi.clone() };
+        for tempo in [60.0, 97.0, 180.0] {
+            assert_eq!((midi.end(tempo), midi.skip(tempo)), (8.0, 1.0), "{tempo} BPM");
+            assert!((audio.end(tempo) - (4.0 + 2.0 * tempo / 60.0)).abs() < 1e-12);
+            assert!((audio.units(audio.span(tempo), tempo) - 2.0).abs() < 1e-12);
+        }
+    }
+}
+

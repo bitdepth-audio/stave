@@ -1,0 +1,205 @@
+//! A track or return strip: I/O (where it records from, monitoring,
+//! where it goes), Sends (one knob per return; returns also choose
+//! pre/post fader for the sends feeding them) and the mix section
+//! (level, pan, activator, solo, arm, meter with fader).
+
+use eframe::egui::{self, pos2, Align, Align2, FontId, Layout, Rect, Sense, Stroke, Vec2};
+
+use super::controls::*;
+use super::{Ctx, Mixer, Sections, SENDS_PER_ROW, SEND_HEAD, SEND_ROW};
+use crate::automation::{self, Param};
+use crate::session::{return_letters, HwInsert, Kind, Monitor, Track};
+use crate::studio::{self, Shared, Snapshot};
+use crate::theme::*;
+
+impl Mixer {
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn strip(&mut self, ui: &mut egui::Ui, rect: Rect, sec: Sections, number: usize, t: &Track, returns: &[&Track], s: &Snapshot, st: &Shared, cx: &Ctx) {
+        let selected = s.selected == Some(t.id);
+        if ui.interact(rect, ui.id().with("bg"), Sense::click()).clicked() {
+            studio::select(st, t.id);
+        }
+        ui.painter().rect_filled(rect, 0.0, if selected { RAISE } else { PANEL });
+        let col = track_color(t);
+        ui.painter().rect_filled(Rect::from_min_size(rect.min, Vec2::new(rect.width(), 2.0)), 0.0, if selected { col } else { col.gamma_multiply(0.4) });
+        let letters = return_letters(&s.tracks);
+        let letter = letters.iter().find(|(id, _)| *id == t.id).map(|l| l.1);
+
+        if let Some(io) = sec.io {
+            self.io(ui, io, t, st, cx);
+        }
+        if let Some(area) = sec.inserts {
+            self.inserts(ui, area, t, st);
+        }
+        if let Some(area) = sec.sends {
+            self.sends(ui, area, t, returns, &letters, s.beat, st);
+        }
+        if let Some(mix) = sec.mix {
+            self.mix(ui, mix, t, number, letter, s, st, cx);
+        }
+        ui.painter().line_segment([rect.right_top(), rect.right_bottom()], Stroke::new(1.0, GROUND));
+    }
+
+    fn io(&mut self, ui: &mut egui::Ui, io: Rect, t: &Track, st: &Shared, cx: &Ctx) {
+        let id = t.id;
+        let mut c = ui.child_ui(io.shrink2(Vec2::new(6.0, 6.0)), Layout::top_down(Align::Min));
+        c.spacing_mut().item_spacing.y = 2.0;
+        let w = io.width() - 12.0;
+        let inputs: Vec<&str> = cx.io.inputs.iter().map(|p| p.name.as_str()).collect();
+        let outputs: Vec<&str> = cx.io.outputs.iter().map(|p| p.name.as_str()).collect();
+        match t.kind {
+            Kind::Audio => {
+                heading(&mut c, "Audio From");
+                let current = t.input.clone().or_else(|| inputs.first().map(|s| s.to_string())).unwrap_or_default();
+                if let Some(p) = port_combo(&mut c, "from", w, &current, &inputs, None) {
+                    studio::edit_track(st, id, |t| t.input = p);
+                }
+                heading(&mut c, "Monitor");
+                c.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                    for (m, label, tip) in [
+                        (Monitor::In, "In", "Always hear the input"),
+                        (Monitor::Auto, "Auto", "Hear the input while armed and recording"),
+                        (Monitor::Off, "Off", "Never hear the input"),
+                    ] {
+                        if toggle(ui, label, t.monitor == m).on_hover_text(tip).clicked() {
+                            studio::edit_track(st, id, |t| t.monitor = m);
+                        }
+                    }
+                });
+            }
+            Kind::Midi => {
+                heading(&mut c, "MIDI From");
+                fixed_combo(&mut c, "from", w, "All Ins");
+            }
+            Kind::Return => {
+                // Outboard gear on the return: out of one port, back on another.
+                let ins = t.insert.clone();
+                heading(&mut c, "FX Send");
+                let send = ins.as_ref().map_or("None".to_string(), |i| i.send.clone());
+                if let Some(p) = port_combo(&mut c, "fx-send", w, &send, &outputs, Some("None")) {
+                    let ret = ins.as_ref().map(|i| i.ret.clone()).or_else(|| inputs.first().map(|s| s.to_string())).unwrap_or_default();
+                    studio::set_insert(st, id, p.map(|send| HwInsert { send, ret, latency: ins.as_ref().map_or(0, |i| i.latency) }));
+                }
+                if let Some(i) = &ins {
+                    heading(&mut c, "FX Return");
+                    if let Some(Some(ret)) = port_combo(&mut c, "fx-return", w, &i.ret, &inputs, None) {
+                        studio::set_insert(st, id, Some(HwInsert { ret, ..i.clone() }));
+                    }
+                }
+            }
+        }
+        heading(&mut c, "Audio To");
+        let current = t.output.clone().unwrap_or_else(|| "Main".to_string());
+        if let Some(p) = port_combo(&mut c, "to", w, &current, &outputs, Some("Main")) {
+            studio::edit_track(st, id, |t| t.output = p);
+        }
+        ui.painter().line_segment([io.left_bottom(), io.right_bottom()], Stroke::new(1.0, LINE));
+    }
+
+    /// One knob per return this track can feed (a return feeds only the
+    /// returns after it); a return also gets its Pre/Post switch.
+    #[allow(clippy::too_many_arguments)]
+    fn sends(&mut self, ui: &mut egui::Ui, area: Rect, t: &Track, returns: &[&Track], letters: &[(u32, char)], beat: f64, st: &Shared) {
+        let id = t.id;
+        let p = ui.painter().clone();
+        p.text(area.left_top() + Vec2::new(6.0, 5.0), Align2::LEFT_TOP, "Sends", FontId::proportional(SMALL), DIM);
+        if t.is_return() {
+            // Pre/Post share the heading's row, on the right.
+            let r = Rect::from_min_max(pos2(area.right() - 68.0, area.top() + 2.0), pos2(area.right() - 4.0, area.top() + 18.0));
+            let mut c = ui.child_ui(r, Layout::right_to_left(Align::Center));
+            c.spacing_mut().item_spacing.x = 2.0;
+            for (pre, label, tip) in [(false, "Post", "Sends into this return tap their tracks after the fader"), (true, "Pre", "Sends into this return tap their tracks before the fader")] {
+                if toggle(&mut c, label, t.pre == pre).on_hover_text(tip).clicked() {
+                    studio::edit_track(st, id, |t| t.pre = pre);
+                }
+            }
+        }
+        // One knob per later return, side by side, each over its return's letter.
+        let own = returns.iter().position(|r| r.id == id);
+        let cell = (area.width() - 8.0) / SENDS_PER_ROW as f32;
+        for (row, ret) in returns.iter().enumerate() {
+            if own.is_some_and(|o| row <= o) {
+                continue;
+            }
+            let (line, col) = (row / SENDS_PER_ROW, row % SENDS_PER_ROW);
+            let cx_ = area.left() + 4.0 + (col as f32 + 0.5) * cell;
+            let top = area.top() + SEND_HEAD + line as f32 * SEND_ROW;
+            let letter = letters.iter().find(|l| l.0 == ret.id).map_or('?', |l| l.1);
+            let knob_r = Rect::from_center_size(pos2(cx_, top + 11.0), Vec2::splat(20.0));
+            let param = Param::Send(ret.id);
+            let mut pos = t.value(param, beat);
+            let db = automation::send_db(pos);
+            let tip = format!("Send to {letter} ({}): {} — drag; double-click for off", ret.name, db_text(db));
+            if knob(ui, knob_r, &mut pos, Range::Unipolar, 0.0, &tip) {
+                studio::set_param(st, id, param, pos);
+            }
+            Auto::of(t, param).paint(&p, knob_r.right_top());
+            p.text(pos2(cx_, knob_r.bottom() + 6.0), Align2::CENTER_CENTER, letter.to_string(), FontId::proportional(10.5), if db > -70.0 { ROSE } else { ROSE.gamma_multiply(0.55) });
+        }
+        p.line_segment([area.left_bottom(), area.right_bottom()], Stroke::new(1.0, LINE));
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn mix(&mut self, ui: &mut egui::Ui, mix: Rect, t: &Track, number: usize, letter: Option<char>, s: &Snapshot, st: &Shared, cx: &Ctx) {
+        let id = t.id;
+        // The engine's post-fader peak; tracks being recorded also show their input.
+        let peak = cx.meters.tracks.iter().find(|(tid, _)| *tid == id).map_or(0.0, |m| m.1);
+        let mut level = self.meter(id, peak);
+        if s.rec_tracks.contains(&id) {
+            level = level.max(cx.rec_db);
+        }
+        let inner = mix.shrink2(Vec2::new(6.0, 8.0));
+        let left = Rect::from_min_size(inner.min, Vec2::new(48.0, inner.height()));
+        let right = Rect::from_min_max(pos2(left.right() + 4.0, inner.top()), inner.max);
+
+        let beat = s.beat;
+        let shown_db = automation::volume_db(t.value(Param::Volume, beat));
+        let mut vol = shown_db;
+        let db_r = Rect::from_min_size(left.min, Vec2::new(48.0, 18.0));
+        if db_box(ui, db_r, &mut vol) {
+            studio::set_param(st, id, Param::Volume, automation::volume_norm(vol));
+        }
+        let mut pan = automation::pan_value(t.value(Param::Pan, beat));
+        let knob_r = Rect::from_center_size(pos2(left.center().x, db_r.bottom() + 19.0), Vec2::splat(28.0));
+        let tip = format!("Pan {} (drag; double-click to centre)", pan_label(pan));
+        if knob(ui, knob_r, &mut pan, Range::Bipolar, 0.0, &tip) {
+            studio::set_param(st, id, Param::Pan, automation::pan_norm(pan));
+        }
+        Auto::of(t, Param::Pan).paint(ui.painter(), knob_r.right_top());
+        // Bottom up: solo and arm side by side, the activator above them,
+        // never higher than just under the pan knob.
+        let row_y = left.bottom() - 8.0;
+        let num_h = (row_y - 10.0 - 4.0 - (knob_r.bottom() + 4.0)).clamp(16.0, 26.0);
+        let num = Rect::from_min_max(pos2(left.left() + 2.0, row_y - 10.0 - 4.0 - num_h), pos2(left.right() - 2.0, row_y - 10.0 - 4.0));
+        let on = !t.mute;
+        let r = ui.interact(num, ui.id().with("act"), Sense::click()).on_hover_text("Track on/off");
+        ui.painter().rect_filled(num, 2.0, if on { LIT } else { RAISE });
+        ui.painter().rect_stroke(num, 2.0, Stroke::new(1.0, LINE));
+        let label = letter.map_or(number.to_string(), |l| l.to_string());
+        ui.painter().text(num.center(), Align2::CENTER_CENTER, label, FontId::proportional(13.0), if on { GROUND } else { DIM });
+        if r.clicked() {
+            studio::toggle_mute(st, id);
+        }
+        let half = (left.width() - 6.0) / 2.0;
+        let solo = Rect::from_min_size(pos2(left.left() + 2.0, row_y - 10.0), Vec2::new(if t.kind != Kind::Return { half } else { left.width() - 4.0 }, 18.0));
+        if square(ui, solo, "solo", t.solo, BLUE, "Solo (in place: sends to returns stay audible)", |p, r, ink| {
+            p.text(r.center(), Align2::CENTER_CENTER, "S", FontId::proportional(11.0), ink);
+        }) {
+            studio::edit_track(st, id, |t| t.solo = !t.solo);
+        }
+        if t.kind != Kind::Return {
+            let arm = Rect::from_min_size(pos2(solo.right() + 2.0, solo.top()), Vec2::new(half, 18.0));
+            if square(ui, arm, "arm", t.arm, RED, "Record arm", |p, r, ink| {
+                p.circle_filled(r.center(), 3.5, ink);
+            }) {
+                studio::toggle_arm(st, id);
+            }
+        }
+        let mut vol = shown_db;
+        if fader(ui, right, level, &mut vol, false) {
+            studio::set_param(st, id, Param::Volume, automation::volume_norm(vol));
+        }
+        Auto::of(t, Param::Volume).paint(ui.painter(), db_r.right_top() + Vec2::new(-3.0, 3.0));
+    }
+}

@@ -236,7 +236,7 @@ impl HostApp {
             keyboard: Keyboard::new(),
             views: Views::default(),
             last_frame: Instant::now(),
-            ns_view: screenshot::root_ns_view(cc),
+            ns_view: bitdepth_editor::parent_view(cc).unwrap_or(std::ptr::null_mut()),
             editor_rect: egui::Rect::NOTHING,
             screenshot: launch
                 .screenshot

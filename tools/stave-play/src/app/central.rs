@@ -1,5 +1,6 @@
 //! The editor area: whichever view is active.
 
+use bitdepth_editor::{fit_centered, Rect};
 use eframe::egui::{self, RichText};
 
 use super::HostApp;
@@ -24,20 +25,18 @@ impl HostApp {
                 // (placed after the panels lay out — see `place_editor`).
                 let rect = ui.available_rect_before_wrap();
                 self.editor_rect = rect;
-                match self.session.as_ref().and_then(|s| s.editor()) {
-                    Some(ed)
-                        if rect.width() < ed.width as f32 || rect.height() < ed.height as f32 =>
-                    {
+                match self.session.as_ref().and_then(|s| s.editor()).map(|ed| ed.size()) {
+                    Some((w, h)) if rect.width() < w as f32 || rect.height() < h as f32 => {
                         let need = egui::vec2(
-                            (ed.width as f32 - rect.width()).max(0.0),
-                            (ed.height as f32 - rect.height()).max(0.0),
+                            (w as f32 - rect.width()).max(0.0),
+                            (h as f32 - rect.height()).max(0.0),
                         );
                         ui.vertical_centered(|ui| {
                             ui.add_space(rect.height() * 0.3);
                             ui.label(
                                 RichText::new(format!(
                                     "The editor needs {} × {}: the window is {} × {} short.",
-                                    ed.width as i32, ed.height as i32, need.x as i32, need.y as i32
+                                    w as i32, h as i32, need.x as i32, need.y as i32
                                 ))
                                 .weak(),
                             );
@@ -105,8 +104,8 @@ impl HostApp {
         }
     }
 
-    /// Float the native editor over the Plugin view's rect (hidden on
-    /// every other view).
+    /// Float the native editor over the Plugin view's rect, centred and
+    /// scaled down to fit (hidden on every other view).
     pub(super) fn place_editor(&self, ctx: &egui::Context) {
         let Some(ed) = self.session.as_ref().and_then(|s| s.editor()) else {
             return;
@@ -114,14 +113,8 @@ impl HostApp {
         let r = self.editor_rect;
         // A native view floats above egui: hide it while the palette
         // (drawn over the editor area) is open.
-        let hidden = self.project.active_view != ViewId::Plugin || r == egui::Rect::NOTHING || self.palette.open;
-        ed.place(
-            f64::from(r.left()),
-            f64::from(r.top()),
-            f64::from(r.width()),
-            f64::from(r.height()),
-            f64::from(ctx.screen_rect().height()),
-            hidden,
-        );
+        let visible = self.project.active_view == ViewId::Plugin && r != egui::Rect::NOTHING && !self.palette.open;
+        let area = Rect::new(r.left().into(), r.top().into(), r.width().into(), r.height().into());
+        ed.place(fit_centered(area, ed.size()), None, ctx.screen_rect().height().into(), visible);
     }
 }

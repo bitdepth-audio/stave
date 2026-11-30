@@ -1,0 +1,31 @@
+[package]
+name = "bitdepth-daw"
+version = "0.0.1"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Bitdepth DAW: an audio engine with a CLI and MCP front door (proto)."
+publish = false
+
+[[bin]]
+name = "bitdepth"
+path = "src/main.rs"
+
+[dependencies]
+eframe = { version = "0.27", default-features = false, features = ["default_fonts", "wgpu"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+libc = "0.2"
+stave-host = { path = "../../crates/stave-host" }
+bitdepth-engine = { path = "../../crates/bitdepth-engine" }
+bitdepth-plugins = { path = "../../crates/bitdepth-plugins" }
+bitdepth-editor = { path = "../../crates/bitdepth-editor" }
+bitdepth-midi = { path = "../../crates/bitdepth-midi" }
+bitdepth-capture = { path = "../../crates/bitdepth-capture" }
+# The event loop, to leave out its default macOS menu (so ⌘Q reaches the app).
+winit = "0.29"
+bitdepth-coreaudio = { path = "../../crates/bitdepth-coreaudio" }
+bitdepth-update = { path = "../../crates/bitdepth-update" }
+# Audio import: decoding WAV, AIFF, FLAC, MP3 and M4A/AAC.
+symphonia = { version = "0.5", default-features = false, features = ["wav", "aiff", "flac", "mp3", "aac", "isomp4", "pcm"] }
+# The native macOS open and save panels.
+rfd = "0.14"

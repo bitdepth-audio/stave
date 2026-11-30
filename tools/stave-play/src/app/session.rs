@@ -16,8 +16,9 @@ use stave_host::opened::{OpenError, Opened};
 use stave_host::stages::CatalogHandle;
 use stave_host::plugin::{ControllerHandle, LoadedPlugin};
 
+use bitdepth_editor::Editor;
+
 use crate::audio::{self, AudioError, AudioStream, Shared};
-use crate::editor_view::EditorView;
 
 #[derive(Debug, thiserror::Error)]
 pub enum SessionError {
@@ -30,6 +31,8 @@ pub enum SessionError {
     #[cfg(target_os = "macos")]
     #[error("{0}: an Audio Unit plays in Listen (Voicing) and --characterise, not live")]
     OfflineOnly(String),
+    #[error("{0}: a CLAP plugin plays in Listen (Voicing) and --characterise, not live")]
+    ClapOffline(String),
 }
 
 enum ParamSource {
@@ -38,7 +41,7 @@ enum ParamSource {
 }
 
 pub struct Session {
-    editor: Option<EditorView>,
+    editor: Option<Editor>,
     params: ParamSource,
     /// Owned by the plugin inside `stream`; valid while `stream` lives.
     telemetry: *const Telemetry,
@@ -62,6 +65,7 @@ impl Session {
         let name = loaded.name();
         match loaded {
             Opened::Plugin(plugin) => Self::start_plugin(*plugin, name, shared, ns_view),
+            Opened::Clap(_) => Err(SessionError::ClapOffline(name)),
             #[cfg(target_os = "macos")]
             Opened::AudioUnit(_) => Err(SessionError::OfflineOnly(name)),
             Opened::Stage(stage) => {
@@ -104,11 +108,15 @@ impl Session {
         let editor_owner = plugin.editor_owner_raw();
         let stream = audio::start(plugin, shared)?;
         // SAFETY: the controller lives inside `stream`, which outlives
-        // the editor (field order).
-        let editor = unsafe { EditorView::attach(editor_owner, ns_view) };
-        if editor.is_none() {
-            log.info("plugin has no editor view (or attach failed)");
-        }
+        // the editor (field order); `ns_view` is the window's live root
+        // view; this is the main thread (the UI's).
+        let editor = match unsafe { Editor::open_vst3(editor_owner, ns_view) } {
+            Ok(editor) => Some(editor),
+            Err(e) => {
+                log.info(format!("no plugin editor: {e}"));
+                None
+            }
+        };
         Ok(Self {
             editor,
             params,
@@ -126,7 +134,7 @@ impl Session {
         unsafe { self.telemetry.as_ref() }
     }
 
-    pub fn editor(&self) -> Option<&EditorView> {
+    pub fn editor(&self) -> Option<&Editor> {
         self.editor.as_ref()
     }
 
@@ -169,11 +177,6 @@ impl Session {
 
 impl Drop for Session {
     fn drop(&mut self) {
-        if let Some(ed) = self.editor.take() {
-            // SAFETY: the instance it binds is still alive (stream not
-            // yet dropped — it is the next field).
-            unsafe { ed.detach() };
-        }
         self.telemetry = std::ptr::null();
     }
 }

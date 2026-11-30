@@ -1,0 +1,217 @@
+//! Offline renders of small sessions through the real graph builder and
+//! engine (no device): exact samples, delay compensation, MIDI timing
+//! and frozen playback.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Arc;
+
+use bitdepth_engine::{Engine, EngineConfig, EventKind, ProcessContext, Processor, TransportCommand};
+
+use super::render::{run, Plan};
+use super::{Job, Point, Taps};
+use crate::graph::Build;
+use crate::media::{Library, Media};
+use crate::prefs::IoSetup;
+use crate::processors::{Sequenced, Timed};
+use crate::session::{gain, Clip, Insert, Kind, Track};
+
+const SR: f64 = 48_000.0;
+/// At 120 BPM a beat is 24 000 frames.
+const TEMPO: f64 = 120.0;
+
+/// Delays its input by `latency` frames and reports it.
+struct Latent {
+    line: Vec<[f32; 2]>,
+    at: usize,
+    calls: Arc<AtomicU32>,
+}
+
+impl Latent {
+    fn new(latency: usize) -> (Latent, Arc<AtomicU32>) {
+        let calls = Arc::new(AtomicU32::new(0));
+        (Latent { line: vec![[0.0; 2]; latency], at: 0, calls: calls.clone() }, calls)
+    }
+}
+
+impl Processor for Latent {
+    fn prepare(&mut self, _: f64, _: usize) {}
+    fn tail(&self) -> Option<u32> {
+        None
+    }
+    fn latency(&self) -> u32 {
+        self.line.len() as u32
+    }
+    fn process(&mut self, cx: &mut ProcessContext) {
+        self.calls.fetch_add(1, Ordering::Relaxed);
+        for i in 0..cx.frames {
+            let input = [cx.inputs[0][i], cx.inputs[1 % cx.inputs.len()][i]];
+            let out = std::mem::replace(&mut self.line[self.at], input);
+            self.at = (self.at + 1) % self.line.len();
+            for (c, o) in cx.outputs.iter_mut().enumerate().take(2) {
+                o[i] = out[c];
+            }
+        }
+    }
+}
+
+/// A test instrument: a full-scale click on the frame of every note-on.
+struct Clicker;
+
+impl Processor for Clicker {
+    fn prepare(&mut self, _: f64, _: usize) {}
+    fn tail(&self) -> Option<u32> {
+        None
+    }
+    fn process(&mut self, cx: &mut ProcessContext) {
+        for o in cx.outputs.iter_mut() {
+            o[..cx.frames].fill(0.0);
+        }
+        for e in cx.events {
+            if let EventKind::NoteOn { .. } = e.kind {
+                for o in cx.outputs.iter_mut() {
+                    o[e.frame as usize] = 1.0;
+                }
+            }
+        }
+    }
+}
+
+fn media(data: Vec<f32>) -> Arc<Media> {
+    let seconds = data.len() as f64 / SR;
+    Arc::new(Media { data: Arc::from(vec![data]), peaks: Vec::new(), rate: SR as u32, seconds })
+}
+
+/// An audio track playing file `file` (`frames` long) from beat `start`.
+fn audio(id: u32, file: &str, frames: usize, start: f64) -> Track {
+    let mut t = Track::new(id, Kind::Audio, format!("T{id}"));
+    t.clips = vec![Clip { id, name: String::new(), file: file.into(), start, offset: 0.0, length: frames as f64 / SR, fade_in: 0.0, fade_out: 0.0, notes: Vec::new(), expression: Vec::new() }];
+    t
+}
+
+fn insert(uid: u32) -> Insert {
+    Insert { uid, plugin: String::new(), name: String::new(), vendor: String::new(), bypass: false, state: Vec::new() }
+}
+
+/// An impulse `len` frames long at frame `at`.
+fn impulse(len: usize, at: usize) -> Vec<f32> {
+    let mut v = vec![0.0; len];
+    v[at] = 1.0;
+    v
+}
+
+/// Render `points` of `tracks` from frame 0 per `plan`, at block size 128.
+fn render(tracks: &[Track], media: &Library, mut plugins: HashMap<u32, Box<dyn Processor>>, points: Vec<Point>, plan: Plan) -> Vec<[Vec<f32>; 2]> {
+    let (mut h, mut engine) = Engine::new(EngineConfig::new(SR, 128));
+    let io = IoSetup { inputs: Vec::new(), outputs: Vec::new(), main: vec![0, 1] };
+    let mut taps = Taps::new(points, (plan.frames + plan.tail) as usize);
+    let (running, mut meters, mut lanes) = (HashSet::new(), HashMap::new(), HashMap::new());
+    let desc = Build {
+        tracks,
+        main_db: 0.0,
+        input_channels: 0,
+        output_channels: 2,
+        io: &io,
+        round_trip: 0,
+        scan: None,
+        probing: false,
+        probe: None,
+        plugins: &mut plugins,
+        sample_rate: SR,
+        metronome: (true, 4, 4),
+        media,
+        tempo: TEMPO,
+        take: None,
+        running: &running,
+        meters: &mut meters,
+        lanes: &mut lanes,
+        taps: Some(&mut taps),
+    }
+    .graph();
+    h.submit(desc).unwrap();
+    let latency: Vec<u32> = taps.made.iter().map(|t| h.layout().arrival(t.node).unwrap()).collect();
+    for c in [TransportCommand::Loop(None), TransportCommand::Locate(0), TransportCommand::Play] {
+        h.transport(c);
+    }
+    run(&mut engine, &taps.made, &latency, plan, &Job::new("test")).unwrap()
+}
+
+#[test]
+fn a_tone_through_a_fader_at_minus_6_renders_exactly() {
+    let tone: Vec<f32> = (0..1000).map(|i| (i as f32 * 0.05).sin() * 0.8).collect();
+    let mut lib = Library::new();
+    lib.insert("tone.wav".into(), media(tone.clone()));
+    let mut t = audio(1, "tone.wav", 1000, 0.0);
+    t.volume_db = -6.0;
+    let out = render(&[t], &lib, HashMap::new(), vec![Point::Main], Plan { frames: 2000, tail: 0 });
+    let g = gain(-6.0);
+    assert_eq!(out[0][0].len(), 2000, "the range, exactly (no tail asked for)");
+    for side in &out[0] {
+        for (i, &x) in side.iter().enumerate() {
+            let want = tone.get(i).map_or(0.0, |s| s * g);
+            assert_eq!(x, want, "frame {i}");
+        }
+    }
+}
+
+#[test]
+fn delay_compensation_lines_every_tap_up_with_the_timeline() {
+    // Track 1 runs through a 300-frame latent plugin, track 2 dry; both click at frame 100.
+    let mut lib = Library::new();
+    lib.insert("click.wav".into(), media(impulse(400, 100)));
+    let mut wet = audio(1, "click.wav", 400, 0.0);
+    wet.inserts = vec![insert(50)];
+    let dry = audio(2, "click.wav", 400, 0.0);
+    let (latent, _) = Latent::new(300);
+    let plugins: HashMap<u32, Box<dyn Processor>> = HashMap::from([(50, Box::new(latent) as Box<dyn Processor>)]);
+    let points = vec![Point::Main, Point::Stem(1), Point::Stem(2), Point::Chain(1)];
+    let out = render(&[wet, dry], &lib, plugins, points, Plan { frames: 1000, tail: 0 });
+    let peak_at = |side: &[f32]| side.iter().enumerate().filter(|(_, x)| x.abs() > 1e-6).map(|(i, x)| (i, *x)).collect::<Vec<_>>();
+    assert_eq!(peak_at(&out[0][0]), vec![(100, 2.0)], "the mixdown: both clicks land together at frame 100");
+    for (k, tap) in out.iter().enumerate().skip(1) {
+        assert_eq!(peak_at(&tap[0]), vec![(100, 1.0)], "tap {k} aligned to the timeline");
+    }
+}
+
+#[test]
+fn a_midi_track_plays_its_notes_on_their_frames() {
+    let (seq, mut notes) = Sequenced::new(Box::new(Clicker));
+    notes.publish(vec![Timed { on: 480, off: 960, key: 60, velocity: 1.0 }, Timed { on: 30_000, off: 31_000, key: 64, velocity: 0.5 }], vec![]);
+    let mut t = Track::new(1, Kind::Midi, "Keys".into());
+    t.inserts = vec![insert(60)];
+    let plugins: HashMap<u32, Box<dyn Processor>> = HashMap::from([(60, Box::new(seq) as Box<dyn Processor>)]);
+    let out = render(&[t], &Library::new(), plugins, vec![Point::Main], Plan { frames: 40_000, tail: 0 });
+    let clicks: Vec<usize> = out[0][0].iter().enumerate().filter(|(_, x)| **x != 0.0).map(|(i, _)| i).collect();
+    assert_eq!(clicks, vec![480, 30_000]);
+}
+
+#[test]
+fn a_frozen_track_plays_its_freeze_with_its_plugins_parked() {
+    let mut lib = Library::new();
+    lib.insert("clip.wav".into(), media(vec![0.25; 500]));
+    lib.insert("freeze.wav".into(), media(impulse(600, 10)));
+    // The clip starts at beat 1 (24 000 frames): the freeze plays from there.
+    let mut t = audio(1, "clip.wav", 500, 1.0);
+    t.inserts = vec![insert(70)];
+    t.frozen = Some("freeze.wav".into());
+    let (latent, calls) = Latent::new(64);
+    let plugins: HashMap<u32, Box<dyn Processor>> = HashMap::from([(70, Box::new(latent) as Box<dyn Processor>)]);
+    let out = render(&[t], &lib, plugins, vec![Point::Main], Plan { frames: 25_000, tail: 0 });
+    let hits: Vec<(usize, f32)> = out[0][0].iter().enumerate().filter(|(_, x)| **x != 0.0).map(|(i, x)| (i, *x)).collect();
+    assert_eq!(hits, vec![(24_010, 1.0)], "the freeze, not the clip through the chain");
+    assert_eq!(calls.load(Ordering::Relaxed), 0, "the parked plugin never ran");
+}
+
+#[test]
+fn a_song_tail_runs_until_silence() {
+    // A 300-frame plugin delay pushes the click past the range end: the tail keeps it.
+    let mut lib = Library::new();
+    lib.insert("click.wav".into(), media(impulse(100, 50)));
+    let mut t = audio(1, "click.wav", 100, 0.0);
+    t.inserts = vec![insert(80)];
+    let (latent, _) = Latent::new(300);
+    let plugins: HashMap<u32, Box<dyn Processor>> = HashMap::from([(80, Box::new(latent) as Box<dyn Processor>)]);
+    let out = render(&[t], &lib, plugins, vec![Point::Chain(1)], Plan { frames: 100, tail: 48_000 });
+    assert_eq!(out[0][0].len(), 100, "compensated, the click is inside the range; the silent tail is dropped");
+    assert_eq!(out[0][0][50], 1.0);
+}
