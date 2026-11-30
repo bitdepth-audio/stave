@@ -4,6 +4,7 @@
 use bitdepth_plugins::{scan, Format, PluginId};
 
 #[test]
+#[ignore = "needs the Bitdepth plugins installed in ~/Library/Audio/Plug-Ins (run with --run-ignored all)"]
 fn finds_installed_bitdepth_plugins_first() {
     let started = std::time::Instant::now();
     let all = scan();

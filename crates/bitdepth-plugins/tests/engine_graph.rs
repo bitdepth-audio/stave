@@ -42,6 +42,7 @@ fn peak(a: &mut AudioEngine, blocks: usize) -> f32 {
 }
 
 #[test]
+#[ignore = "needs the Bitdepth plugins installed in ~/Library/Audio/Plug-Ins (run with --run-ignored all)"]
 fn anvil_processes_audio_in_an_engine_graph() {
     for channels in [2, 1] {
         let (mut h, mut a) = Engine::new(EngineConfig::new(RATE, BLOCK));
@@ -52,6 +53,7 @@ fn anvil_processes_audio_in_an_engine_graph() {
 }
 
 #[test]
+#[ignore = "needs the Bitdepth plugins installed in ~/Library/Audio/Plug-Ins (run with --run-ignored all)"]
 fn plugin_latency_reaches_the_compile_report() {
     let (mut h, _a) = Engine::new(EngineConfig::new(RATE, BLOCK));
     let dry = h.submit(graph(None, 2)).expect("compiles").output_latency;

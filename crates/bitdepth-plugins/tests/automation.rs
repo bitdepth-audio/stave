@@ -25,6 +25,7 @@ fn playing(block: usize) -> Transport {
 }
 
 #[test]
+#[ignore = "needs the Bitdepth plugins installed in ~/Library/Audio/Plug-Ins (run with --run-ignored all)"]
 fn a_lane_moves_the_parameter_while_playing() {
     let (mut plain, _) = anvil();
     let (mut p, mut c, _w, output) = automated();
@@ -43,6 +44,7 @@ fn a_lane_moves_the_parameter_while_playing() {
 }
 
 #[test]
+#[ignore = "needs the Bitdepth plugins installed in ~/Library/Audio/Plug-Ins (run with --run-ignored all)"]
 fn a_live_lane_overrides_param_events_and_sets() {
     let (mut a, _, _wa, output) = automated();
     let (mut b, mut cb, _wb, _) = automated();
@@ -54,6 +56,7 @@ fn a_live_lane_overrides_param_events_and_sets() {
 }
 
 #[test]
+#[ignore = "needs the Bitdepth plugins installed in ~/Library/Audio/Plug-Ins (run with --run-ignored all)"]
 fn an_inactive_lane_leaves_the_parameter_manual() {
     let (mut a, _, w, output) = automated();
     let (mut plain, _) = anvil();

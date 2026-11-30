@@ -6,6 +6,7 @@ use bitdepth_engine::Transport;
 use common::{anvil, block, param};
 
 #[test]
+#[ignore = "needs the Bitdepth plugins installed in ~/Library/Audio/Plug-Ins (run with --run-ignored all)"]
 fn state_round_trips() {
     let (mut p, mut c) = anvil();
     let gain = param(&c, &["gain · gain"]);
@@ -23,6 +24,7 @@ fn state_round_trips() {
 }
 
 #[test]
+#[ignore = "needs the Bitdepth plugins installed in ~/Library/Audio/Plug-Ins (run with --run-ignored all)"]
 fn presets_are_listed_and_applied() {
     let (_p, mut c) = anvil();
     let presets = c.presets().to_vec();

@@ -16,6 +16,7 @@ use common::{anvil, block, param, BLOCK, RATE};
 static ALLOCATOR: AllocDisabler = AllocDisabler;
 
 #[test]
+#[ignore = "needs the Bitdepth plugins installed in ~/Library/Audio/Plug-Ins (run with --run-ignored all)"]
 fn process_does_not_allocate() {
     let (mut p, mut c) = anvil();
     let output = param(&c, &["output · output"]);

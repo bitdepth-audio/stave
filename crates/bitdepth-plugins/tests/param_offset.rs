@@ -7,6 +7,7 @@ use bitdepth_engine::{Event, EventKind, Transport};
 use common::{anvil, block, first_difference, param};
 
 #[test]
+#[ignore = "needs the Bitdepth plugins installed in ~/Library/Audio/Plug-Ins (run with --run-ignored all)"]
 fn a_param_event_lands_on_its_frame() {
     let (mut plain, _) = anvil();
     let (mut changed, c) = anvil();
@@ -24,6 +25,7 @@ fn a_param_event_lands_on_its_frame() {
 }
 
 #[test]
+#[ignore = "needs the Bitdepth plugins installed in ~/Library/Audio/Plug-Ins (run with --run-ignored all)"]
 fn a_control_set_lands_at_the_next_block() {
     let (mut plain, _) = anvil();
     let (mut changed, mut c) = anvil();
