@@ -25,7 +25,8 @@ is `bitdepth`; the app is `Bloom.app`.
   outboard gear as a hardware insert. Bloom measures the round trip and
   compensates for it with the rest of the plugin delay compensation.
 - **Recording and editing:** audio and MIDI tracks, returns with pre- and
-  post-fader sends, clips with fades and crossfades, a piano roll,
+  post-fader sends, clips with fades and crossfades, per-clip Transpose
+  and Detune (pitch without a tempo change), a piano roll,
   automation lanes, bounce in place, freeze, and offline export.
 - **Low-latency engine:** a real-time graph on CoreAudio that does not
   allocate on the audio thread, with parallel workers and device hot-plug

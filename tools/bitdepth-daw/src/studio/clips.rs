@@ -4,7 +4,7 @@
 //! in Ableton. Every operation is one undo step.
 
 use super::{Shared, Studio};
-use crate::session::{Clip, Kind};
+use crate::session::{Clip, Kind, DETUNE, TRANSPOSE};
 
 /// Shortest clip, in its own unit (seconds for audio, beats for MIDI).
 const MIN_LEN: f64 = 0.01;
@@ -163,6 +163,28 @@ pub fn set_fades(st: &Shared, id: u32, fade_in: f64, fade_out: f64) {
     s.clips_changed();
 }
 
+/// Set audio clip `id`'s pitch: `transpose` semitones and `detune` cents
+/// (clamped to their ranges); its length and timing stay. A drag of
+/// either is one undo step. The clip is silent until its pitched audio
+/// is rendered (see `media::pitch`). Refused for a MIDI clip.
+pub fn set_pitch(st: &Shared, id: u32, transpose: i32, detune: i32) -> Result<(), String> {
+    let mut s = crate::studio::lock(st);
+    let (ti, ci) = s.find_clip(id).ok_or("no such clip (or its track is frozen)")?;
+    if s.tracks[ti].clips[ci].is_midi() {
+        return Err("only audio clips have a pitch: transpose MIDI notes in the piano roll".into());
+    }
+    let (t, d) = (transpose.clamp(*TRANSPOSE.start(), *TRANSPOSE.end()), detune.clamp(*DETUNE.start(), *DETUNE.end()));
+    let c = &s.tracks[ti].clips[ci];
+    if (c.transpose, c.detune) == (t, d) {
+        return Ok(());
+    }
+    s.checkpoint("Pitch clip", Some(super::history::key(("clip pitch", id))));
+    let c = &mut s.tracks[ti].clips[ci];
+    (c.transpose, c.detune) = (t, d);
+    s.clips_changed();
+    Ok(())
+}
+
 /// Split each of `ids` that spans beat `at` into two clips there.
 pub fn split(st: &Shared, ids: &[u32], at: f64) {
     let mut s = crate::studio::lock(st);
@@ -261,7 +283,7 @@ mod tests {
     use crate::session::{Track, Transport};
 
     fn clip(id: u32, start: f64, length: f64) -> Clip {
-        Clip { id, name: String::new(), file: "f.wav".into(), start, offset: 0.0, length, fade_in: 0.0, fade_out: 0.0, notes: Default::default(), expression: Vec::new() }
+        Clip { id, name: String::new(), file: "f.wav".into(), start, offset: 0.0, length, fade_in: 0.0, fade_out: 0.0, notes: Default::default(), expression: Vec::new(), transpose: 0, detune: 0 }
     }
 
     fn studio(clips: Vec<Clip>) -> Studio {
@@ -291,6 +313,31 @@ mod tests {
         let mut s = studio(vec![clip(1, 0.0, 4.0), clip(2, 5.0, 2.0), clip(3, 8.0, 4.0)]);
         s.place(0, clip(4, 3.0, 7.0));
         assert_eq!(spans(&s), vec![(0.0, 0.0, 3.0), (3.0, 0.0, 7.0), (10.0, 2.0, 2.0)]);
+    }
+
+    #[test]
+    fn a_pitched_clip_plays_its_render_once_ready_and_the_render_goes_when_unpitched() {
+        let mut s = studio(vec![clip(1, 0.0, 0.25)]);
+        let tone: Vec<f32> = (0..12_000).map(|t| (t as f32 * 0.0576).sin() * 0.5).collect();
+        std::sync::Arc::make_mut(&mut s.media).insert("f.wav".into(), crate::media::from_channels(vec![tone], 48_000));
+        let st: Shared = std::sync::Arc::new(std::sync::Mutex::new(s));
+        set_pitch(&st, 1, 2, 30).unwrap();
+        let key = crate::media::pitch::key("f.wav", 230).into_owned();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while !crate::studio::lock(&st).media.contains_key(&key) && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            crate::studio::poll(&st);
+        }
+        {
+            let s = crate::studio::lock(&st);
+            let m = s.media.get(&key).expect("rendered");
+            assert_eq!(m.data[0].len(), 12_000, "same length");
+            assert_eq!(s.tracks[0].clips[0].source(), key.as_str());
+        }
+        set_pitch(&st, 1, 0, 0).unwrap();
+        let s = crate::studio::lock(&st);
+        assert!(!s.media.contains_key(&key), "a render no clip plays is let go");
+        assert!(s.media.contains_key("f.wav"));
     }
 
     #[test]

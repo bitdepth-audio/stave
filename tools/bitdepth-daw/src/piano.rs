@@ -74,9 +74,13 @@ impl PianoRoll {
     pub fn show(&mut self, ui: &mut egui::Ui, area: Rect, s: &Snapshot, st: &Shared) {
         let found = self.clip.and_then(|id| s.tracks.iter().find_map(|t| t.clips.iter().find(|c| c.id == id).map(|c| (t, c))));
         let Some((track, clip)) = found else {
-            ui.painter().text(area.center(), Align2::CENTER_CENTER, "Double-click a MIDI clip to edit its notes", FontId::proportional(12.0), DIM);
+            ui.painter().text(area.center(), Align2::CENTER_CENTER, "Double-click a clip: a MIDI clip's notes, an audio clip's pitch", FontId::proportional(12.0), DIM);
             return;
         };
+        if !clip.is_midi() {
+            crate::audio_clip::show(ui, area, track, clip, s, st);
+            return;
+        }
         let tempo = s.transport.tempo;
         let (skip, span) = (clip.skip(tempo), clip.span(tempo));
         let bar = f64::from(s.transport.num) * 4.0 / f64::from(s.transport.den);
@@ -328,7 +332,7 @@ mod delete_tests {
         let n = |beat| Note { beat, len: 1.0, key: 60, velocity: 0.8 };
         assert_eq!(without(&[n(0.0), n(1.0), n(2.0)], &[0, 2]), vec![n(1.0)]);
         let mut track = crate::session::Track::new(1, crate::session::Kind::Midi, "Keys".into());
-        track.clips.push(Clip { id: 5, name: String::new(), file: String::new(), start: 0.0, offset: 0.0, length: 4.0, fade_in: 0.0, fade_out: 0.0, notes: vec![n(0.0), n(1.0)].into(), expression: Vec::new() });
+        track.clips.push(Clip { id: 5, name: String::new(), file: String::new(), start: 0.0, offset: 0.0, length: 4.0, fade_in: 0.0, fade_out: 0.0, notes: vec![n(0.0), n(1.0)].into(), expression: Vec::new(), transpose: 0, detune: 0 });
         let st = studio::test_shared(vec![track]);
         let mut roll = PianoRoll::default();
         roll.open(5);

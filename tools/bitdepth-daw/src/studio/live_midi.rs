@@ -101,6 +101,8 @@ impl Studio {
                 fade_out: 0.0,
                 notes: super::midi::tidy(take.notes.remove(&track).unwrap_or_default()).into(),
                 expression: super::midi::tidy_expression(take.expression.remove(&track).unwrap_or_default()),
+                transpose: 0,
+                detune: 0,
             };
             self.place(ti, clip);
         }

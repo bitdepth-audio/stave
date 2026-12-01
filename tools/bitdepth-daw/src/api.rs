@@ -527,32 +527,7 @@ fn handle(st: &Shared, mut conn: TcpStream) {
                 }
                 "/api/undo" => undo(st).map(|_| ()).ok_or_else(|| "nothing to undo".to_string()),
                 "/api/redo" => redo(st).map(|_| ()).ok_or_else(|| "nothing to redo".to_string()),
-                "/api/clip" => {
-                    // clip=ID&op=move&track=ID&start=BEATS | op=trim&start=&offset=&length= | op=fade&in=&out=
-                    // | op=split&at=BEATS | op=duplicate | op=delete
-                    let id: u32 = query(q, "clip").and_then(|v| v.parse().ok()).unwrap_or(u32::MAX);
-                    let bad = ["start", "offset", "length", "in", "out", "at"].into_iter().find_map(|k| number::<f64>(q, k).err());
-                    let f = |k: &str| number::<f64>(q, k).ok().flatten();
-                    if let Some(e) = bad { Err(e) } else { match query(q, "op").as_deref() {
-                        Some("move") => match (query(q, "track").and_then(|v| v.parse().ok()), f("start")) {
-                            (Some(track), Some(start)) => { move_clip(st, id, track, start); Ok(()) }
-                            _ => Err("move needs track and start".into()),
-                        },
-                        Some("trim") => match (f("start"), f("offset"), f("length")) {
-                            (Some(a), Some(o), Some(l)) => { trim_clip(st, id, a, o, l); Ok(()) }
-                            _ => Err("trim needs start, offset and length".into()),
-                        },
-                        Some("fade") => { set_fades(st, id, f("in").unwrap_or(0.0), f("out").unwrap_or(0.0)); Ok(()) }
-                        Some("split") => match f("at") {
-                            Some(at) => { split(st, &[id], at); Ok(()) }
-                            None => Err("split needs at".into()),
-                        },
-                        Some("duplicate") => { duplicate(st, &[id]); Ok(()) }
-                        Some("crossfade") => crossfade(st, &[id]),
-                        Some("delete") => { delete_clips(st, &[id]); Ok(()) }
-                        _ => Err("op must be move, trim, fade, split, duplicate, crossfade or delete".into()),
-                    } }
-                }
+                "/api/clip" => clip(st, q),
                 "/api/reenable" => {
                     reenable_all(st);
                     Ok(())
@@ -590,6 +565,46 @@ fn handle(st: &Shared, mut conn: TcpStream) {
     let _ = write!(conn, "HTTP/1.1 {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{}", res.0, res.1, res.2.len(), res.2);
 }
 
+/// `/api/clip`: clip=ID&op=move&track=ID&start=BEATS | op=trim&start=&offset=&length=
+/// | op=fade&in=&out= | op=split&at=BEATS | op=duplicate | op=crossfade | op=delete
+/// | op=pitch&transpose=SEMITONES&detune=CENTS (one not given stays as it is).
+fn clip(st: &Shared, q: &str) -> Result<(), String> {
+    let id: u32 = query(q, "clip").and_then(|v| v.parse().ok()).unwrap_or(u32::MAX);
+    if let Some(e) = ["start", "offset", "length", "in", "out", "at"].into_iter().find_map(|k| number::<f64>(q, k).err()) {
+        return Err(e);
+    }
+    let f = |k: &str| number::<f64>(q, k).ok().flatten();
+    match query(q, "op").as_deref() {
+        Some("move") => match (query(q, "track").and_then(|v| v.parse().ok()), f("start")) {
+            (Some(track), Some(start)) => { move_clip(st, id, track, start); Ok(()) }
+            _ => Err("move needs track and start".into()),
+        },
+        Some("trim") => match (f("start"), f("offset"), f("length")) {
+            (Some(a), Some(o), Some(l)) => { trim_clip(st, id, a, o, l); Ok(()) }
+            _ => Err("trim needs start, offset and length".into()),
+        },
+        Some("fade") => { set_fades(st, id, f("in").unwrap_or(0.0), f("out").unwrap_or(0.0)); Ok(()) }
+        Some("split") => match f("at") {
+            Some(at) => { split(st, &[id], at); Ok(()) }
+            None => Err("split needs at".into()),
+        },
+        Some("duplicate") => { duplicate(st, &[id]); Ok(()) }
+        Some("crossfade") => crossfade(st, &[id]),
+        Some("delete") => { delete_clips(st, &[id]); Ok(()) }
+        Some("pitch") => {
+            let whole = |k: &str| query(q, k).map(|v| v.trim().parse::<i32>().map_err(|_| format!("{k} must be a whole number, not `{v}`"))).transpose();
+            let (transpose, detune) = (whole("transpose")?, whole("detune")?);
+            if transpose.is_none() && detune.is_none() {
+                return Err("pitch needs transpose (semitones, -48 to 48) and/or detune (cents, -50 to 50)".into());
+            }
+            let s = snapshot(st);
+            let c = s.tracks.iter().flat_map(|t| t.clips.iter()).find(|c| c.id == id).ok_or("no such clip")?;
+            set_pitch(st, id, transpose.unwrap_or(c.transpose), detune.unwrap_or(c.detune))
+        }
+        _ => Err("op must be move, trim, fade, split, duplicate, crossfade, delete or pitch".into()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -613,6 +628,34 @@ mod tests {
         assert!(limiter_query("ceiling=nan").is_err());
         assert!(limiter_query("limiter=maybe").is_err());
         assert_eq!(limiter_query("volume=-3"), Ok((None, None)));
+    }
+
+    #[test]
+    fn the_clip_pitch_op_sets_transpose_and_detune() {
+        use crate::session::{Clip, Track};
+        let audio = Clip { id: 1, name: "Vox".into(), file: "vox.wav".into(), start: 0.0, offset: 0.0, length: 1.0, fade_in: 0.0, fade_out: 0.0, notes: Default::default(), expression: Vec::new(), transpose: 0, detune: 0 };
+        let mut t = Track::new(1, Kind::Audio, "Vox".into());
+        t.clips.push(audio.clone());
+        let mut keys = Track::new(2, Kind::Midi, "Keys".into());
+        keys.clips.push(Clip { id: 2, file: String::new(), ..audio });
+        let st = crate::studio::test_shared(vec![t, keys]);
+        let pitch = |st: &Shared| { let s = snapshot(st); let c = &s.tracks[0].clips[0]; (c.transpose, c.detune) };
+        clip(&st, "clip=1&op=pitch&transpose=3&detune=-12").unwrap();
+        assert_eq!(pitch(&st), (3, -12));
+        clip(&st, "clip=1&op=pitch&detune=7").unwrap();
+        assert_eq!(pitch(&st), (3, 7), "transpose stays when only detune is given");
+        clip(&st, "clip=1&op=pitch&transpose=-60&detune=99").unwrap();
+        assert_eq!(pitch(&st), (-48, 50), "clamped to the ranges");
+        assert!(clip(&st, "clip=1&op=pitch").is_err());
+        assert!(clip(&st, "clip=1&op=pitch&transpose=1.5").is_err());
+        assert!(clip(&st, "clip=2&op=pitch&transpose=2").unwrap_err().contains("audio"), "a MIDI clip has no pitch");
+        assert!(clip(&st, "clip=9&op=pitch&transpose=2").is_err());
+        clip(&st, "clip=1&op=pitch&transpose=0&detune=0").unwrap();
+        assert_eq!(pitch(&st), (0, 0));
+        // One gesture: the edits just made are one undo step.
+        undo(&st);
+        assert_eq!(pitch(&st), (0, 0));
+        assert!(snapshot(&st).can_undo.is_none(), "every pitch edit above was one step");
     }
 
     #[test]

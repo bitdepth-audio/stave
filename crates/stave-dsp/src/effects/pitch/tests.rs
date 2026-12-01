@@ -331,3 +331,62 @@ fn psola_keeps_the_formant() {
         assert!(moved.abs() < 0.05, "{shift}: the formant moved {moved}");
     }
 }
+
+#[test]
+fn offline_shift_lands_on_pitch_and_keeps_length() {
+    let fs = 48_000.0f64;
+    let len = 48_000;
+    let sine: Vec<f32> = (0..len).map(|t| 0.5 * (TAU * 440.0 * t as f64 / fs).sin() as f32).collect();
+    let mut worst = 0.0f64;
+    for (shift, want) in [(12.0f32, 880.0f64), (-12.0, 220.0), (0.07, 440.0 * (0.07f64 / 12.0).exp2()), (48.0, 7_040.0), (-48.0, 27.5)] {
+        let y = pitch_shift(&sine, fs as f32, semitones(shift), Reconstruction::Prusa);
+        assert_eq!(y.len(), sine.len(), "{shift:+} st keeps the length");
+        // The middle, clear of the edges.
+        let got = frequency(&y[len / 4..3 * len / 4], fs, want);
+        let off = cents(got, want).abs();
+        println!("{shift:+} st: {got:.3} Hz against {want:.3} Hz ({off:.4} cents)");
+        assert!(off < 2.0, "{shift:+} st: {got:.3} Hz against {want:.3} Hz ({off:.3} cents)");
+        if shift.abs() <= 12.0 {
+            worst = worst.max(off);
+        }
+        let rms = (y[len / 4..3 * len / 4].iter().map(|v| f64::from(*v).powi(2)).sum::<f64>() / (len / 2) as f64).sqrt();
+        assert!((rms / (0.5 / 2f64.sqrt()) - 1.0).abs() < 0.1, "{shift:+} st keeps the level: rms {rms:.4}");
+    }
+    println!("offline pitch_shift worst error within ±12 st: {worst:.4} cents");
+}
+
+#[test]
+fn offline_shift_keeps_timing() {
+    // A 10 ms tone burst at 250 ms lands at 250 ms after any shift.
+    let fs = 48_000.0f64;
+    let len = 24_000;
+    let at = 12_000usize;
+    let burst = 480usize;
+    let x: Vec<f32> = (0..len)
+        .map(|t| {
+            if (at..at + burst).contains(&t) {
+                let k = (t - at) as f64 / burst as f64;
+                ((0.5 - 0.5 * (TAU * k).cos()) * (TAU * 1_000.0 * t as f64 / fs).sin()) as f32
+            } else {
+                0.0
+            }
+        })
+        .collect();
+    let centre = |y: &[f32]| {
+        let e: f64 = y.iter().map(|v| f64::from(*v).powi(2)).sum();
+        y.iter().enumerate().map(|(i, v)| i as f64 * f64::from(*v).powi(2)).sum::<f64>() / e
+    };
+    let want = centre(&x);
+    for shift in [12.0f32, -12.0, 5.0, -7.0] {
+        let y = pitch_shift(&x, fs as f32, semitones(shift), Reconstruction::Prusa);
+        let ms = (centre(&y) - want) / fs * 1_000.0;
+        println!("{shift:+} st: burst centre moved {ms:+.3} ms");
+        assert!(ms.abs() < 1.0, "{shift:+} st moved the burst {ms:.3} ms");
+    }
+}
+
+#[test]
+fn offline_zero_shift_is_the_input() {
+    let x: Vec<f32> = (0..1_000).map(|t| (t as f32 * 0.37).sin()).collect();
+    assert_eq!(pitch_shift(&x, 48_000.0, semitones(0.0), Reconstruction::Prusa), x);
+}

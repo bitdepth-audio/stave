@@ -84,7 +84,7 @@ struct Anchor {
 /// # Valid ranges
 ///
 /// Shifts within the `range` given at construction (`±12` semitones by
-/// default, up to `±36`); the latency is fixed by it,
+/// default, up to `±48`); the latency is fixed by it,
 /// `N/2 + ⌈(N/2 + 8)/α_min⌉ + N/2 + 2` samples (4 114 at 48 kHz for ±12).
 /// Monophonic voice keeps its formants better through [`Psola`](super::Psola).
 ///
@@ -140,12 +140,15 @@ impl PhaseVocoder {
     /// 48 kHz).
     pub const WINDOW: Seconds = ms(40.0);
 
+    /// The widest range, semitones either way (four octaves).
+    pub const MAX_RANGE: f64 = 48.0;
+
     /// A shifter over `range` semitones either way (it sets the
     /// latency), unshifted until [`set_shift`](Self::set_shift).
     ///
     /// # Panics
     ///
-    /// If `range` is outside `0..=36` semitones.
+    /// If `range` is outside `0..=48` semitones.
     pub fn new(reconstruction: Reconstruction, range: Semitones) -> Self {
         Self::with_window(reconstruction, range, Self::WINDOW)
     }
@@ -155,7 +158,7 @@ impl PhaseVocoder {
     /// smears transients more, for more latency.
     pub fn with_window(reconstruction: Reconstruction, range: Semitones, window: Seconds) -> Self {
         let range = f64::from(range.get());
-        assert!((0.0..=36.0).contains(&range), "PhaseVocoder range {range} outside 0..=36 semitones");
+        assert!((0.0..=Self::MAX_RANGE).contains(&range), "PhaseVocoder range {range} outside 0..=48 semitones");
         let mut s = Self {
             reconstruction,
             range,

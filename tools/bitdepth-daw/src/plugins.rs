@@ -369,7 +369,7 @@ mod tests {
     fn track(expression: Vec<Expr>) -> Track {
         let mut t = Track::new(1, Kind::Midi, "Keys".into());
         let note = Note { beat: 0.0, len: 0.25, key: 60, velocity: 0.9 };
-        t.clips = vec![Clip { id: 1, name: String::new(), file: String::new(), start: 0.0, offset: 0.0, length: 8.0, fade_in: 0.0, fade_out: 0.0, notes: vec![note].into(), expression }].into();
+        t.clips = vec![Clip { id: 1, name: String::new(), file: String::new(), start: 0.0, offset: 0.0, length: 8.0, fade_in: 0.0, fade_out: 0.0, notes: vec![note].into(), expression, transpose: 0, detune: 0 }].into();
         t
     }
 

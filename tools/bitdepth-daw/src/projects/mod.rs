@@ -139,7 +139,7 @@ mod tests {
         std::fs::create_dir_all(a.join("Samples/Imported")).unwrap();
         std::fs::write(a.join("Samples/Imported/kick.wav"), b"RIFF").unwrap();
         let mut t = Track::new(1, Kind::Audio, "Drums".into());
-        t.clips.push(Clip { id: 1, name: "kick".into(), file: "Samples/Imported/kick.wav".into(), start: 4.0, offset: 0.0, length: 1.0, fade_in: 0.0, fade_out: 0.0, notes: Default::default(), expression: Vec::new() });
+        t.clips.push(Clip { id: 1, name: "kick".into(), file: "Samples/Imported/kick.wav".into(), start: 4.0, offset: 0.0, length: 1.0, fade_in: 0.0, fade_out: 0.0, notes: Default::default(), expression: Vec::new(), transpose: 0, detune: 0 });
         let file = SessionFile { next: 2, next_clip: 1, tracks: vec![t], ..Default::default() };
         write(&a, &file).unwrap();
         let back = read(&a).unwrap();

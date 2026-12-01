@@ -22,7 +22,7 @@ fn session() -> Shared {
             let t = s.tracks.iter_mut().find(|t| t.id == id).unwrap();
             for c in 0..8u32 {
                 let notes = (0..64).map(|n| Note { beat: f64::from(n) * 0.25, len: 0.25, key: 48 + (n % 24) as u8, velocity: 0.8 }).collect::<Vec<_>>().into();
-                t.clips.push(Clip { id: id * 100 + c, name: String::new(), file: String::new(), start: f64::from(c) * 16.0, offset: 0.0, length: 16.0, fade_in: 0.0, fade_out: 0.0, notes, expression: Vec::new() });
+                t.clips.push(Clip { id: id * 100 + c, name: String::new(), file: String::new(), start: f64::from(c) * 16.0, offset: 0.0, length: 16.0, fade_in: 0.0, fade_out: 0.0, notes, expression: Vec::new(), transpose: 0, detune: 0 });
             }
         }
     }

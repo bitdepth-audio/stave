@@ -4,7 +4,7 @@
 //! The panel's top edge drags to resize it; the mix section (faders)
 //! takes whatever height the I/O and Sends sections leave.
 
-mod controls;
+pub(crate) mod controls;
 mod channel;
 mod effects;
 #[cfg(test)]
@@ -186,7 +186,7 @@ impl Mixer {
         ui.painter().line_segment([bar.left_bottom(), bar.right_bottom()], Stroke::new(1.0, LINE));
         let mut r = ui.child_ui(bar.shrink2(Vec2::new(8.0, 2.0)), Layout::right_to_left(Align::Center));
         for (detail, name, tip) in [
-            (Detail::Clip, "Clip", "The open MIDI clip’s notes"),
+            (Detail::Clip, "Clip", "The open clip: a MIDI clip’s notes, an audio clip’s pitch"),
             (Detail::Devices, "Devices", "Open the plugins’ own editors"),
             (Detail::Effects, "Effects", "Edit the selected track’s signal chain and scenes"),
         ] {

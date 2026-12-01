@@ -56,7 +56,7 @@ pub fn add_midi_clip(st: &Shared, track: u32, start: f64, beats: f64, notes: Vec
     let id = s.next_clip;
     let n = s.tracks[ti].clips.len() + 1;
     let name = format!("{} {n}", s.tracks[ti].name);
-    let clip = Clip { id, name, file: String::new(), start: start.max(0.0), offset: 0.0, length: beats, fade_in: 0.0, fade_out: 0.0, notes: tidy(notes).into(), expression: Vec::new() };
+    let clip = Clip { id, name, file: String::new(), start: start.max(0.0), offset: 0.0, length: beats, fade_in: 0.0, fade_out: 0.0, notes: tidy(notes).into(), expression: Vec::new(), transpose: 0, detune: 0 };
     s.place(ti, clip);
     s.notes_changed();
     Ok(id)

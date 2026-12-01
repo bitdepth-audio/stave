@@ -214,14 +214,15 @@ impl Build<'_> {
         }
     }
 
-    /// `t`'s clips in samples (clips whose file is not loaded are skipped).
+    /// `t`'s clips in samples (clips whose file is not loaded, or whose
+    /// pitched render is not ready yet, are skipped: silent).
     fn regions(&self, t: &Track) -> Vec<Region> {
         let sr = self.sample_rate;
         let at = |s: f64| (s.max(0.0) * sr).round() as u64;
         t.clips
             .iter()
             .filter_map(|c| {
-                let m = self.media.get(&c.file)?;
+                let m = self.media.get(c.source().as_ref())?;
                 Some(Region { data: m.data.clone(), start: at(c.start * 60.0 / self.tempo), offset: at(c.offset), len: at(c.length), fade_in: at(c.fade_in), fade_out: at(c.fade_out) })
             })
             .collect()
