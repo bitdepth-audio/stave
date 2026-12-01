@@ -10,6 +10,9 @@
 mod about;
 mod api;
 mod app;
+mod channel_strip;
+#[cfg(test)]
+mod channel_strip_test;
 mod arrange;
 mod automation;
 mod capture_window;
@@ -125,6 +128,7 @@ fn run() -> Result<(), String> {
             if no_audio {
                 device::use_no_audio();
             }
+            let listener = api::listen(port)?;
             crash::install();
             // The Bitdepth plugins inside the app, installed (or updated) for this user.
             match bundled_plugins::install() {
@@ -135,12 +139,12 @@ fn run() -> Result<(), String> {
             // Before loading marks this run running: did the last one crash?
             let crashed = crash::last_crash(&crash::dir(), crash::crashed_since(), &crash::native_reports());
             let st = studio::load(buffer, project)?;
-            let api = api::serve(&st, port)?;
+            let api = api::serve(&st, listener)?;
             println!("Bloom engine API at {api}");
             if headless {
                 loop {
                     studio::poll(&st);
-                    std::thread::sleep(std::time::Duration::from_millis(100));
+                    plugins::service_run_loop(std::time::Duration::from_millis(100));
                 }
             }
             app::run(st, api, crashed)

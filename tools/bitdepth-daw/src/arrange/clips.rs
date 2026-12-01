@@ -15,7 +15,9 @@
 use eframe::egui::{self, pos2, Align2, Color32, CursorIcon, FontId, Rect, Sense, Shape, Stroke, Vec2};
 
 use super::view::View;
-use crate::media::Library;
+use crate::media::{Library, waveform::{Peaks, WaveWorker}};
+use crate::session::SharedVec;
+use std::{collections::HashMap, ops::Range};
 use crate::session::{Clip, Kind, Track};
 use crate::studio::{self, Copied, Shared, Snapshot};
 use crate::theme::*;
@@ -46,6 +48,20 @@ pub struct ClipEdit {
     pub open: Option<u32>,
     drag: Option<Drag>,
     clipboard: Vec<Copied>,
+    waveforms: WaveWorker,
+    notes: HashMap<u32, Preview>,
+}
+
+struct Preview {
+    notes: SharedVec<crate::session::Note>,
+    offset: f64,
+    length: f64,
+    body: Rect,
+    visible: Rect,
+    tempo: f64,
+    color: Color32,
+    mesh: egui::Mesh,
+    frame: u64,
 }
 
 /// Where a clip sits in a lane.
@@ -95,34 +111,86 @@ fn dragged(c: &Clip, part: Part, dx: f32, view: &View, tempo: f64, free: bool) -
     n
 }
 
+/// Draw at most one peak bar per visible physical pixel. Taking the maximum
+/// within each group preserves short transients when a whole song is fitted.
+fn paint_waveform(p: &egui::Painter, body: Rect, clip: &Clip, index: &Peaks, range: Range<usize>, ink: Color32) {
+    let peaks = &index.base()[range.clone()];
+    let visible = body.intersect(p.clip_rect());
+    if !visible.is_positive() || peaks.is_empty() {
+        return;
+    }
+    let step = body.width() / peaks.len() as f32;
+    let first = (((visible.left() - body.left()) / step).floor() as usize).min(peaks.len());
+    let end = (((visible.right() - body.left()) / step).ceil() as usize).min(peaks.len());
+    let pixel = 1.0 / p.ctx().pixels_per_point();
+    let group = ((pixel / step).ceil() as usize).max(1);
+
+    // Normalize to the same peak as we pan across a clip, with at most 24 dB of gain.
+    let top = index.max(range.clone());
+    let gain = if top > 0.0 { (0.9 / top).min(16.0) } else { 1.0 };
+    let seconds_per_peak = (clip.length / peaks.len() as f64) as f32;
+    let length = clip.length as f32;
+    let fade_in = clip.fade_in.max(1e-9) as f32;
+    let fade_out = clip.fade_out.max(1e-9) as f32;
+    let has_fades = clip.fade_in > 0.0 || clip.fade_out > 0.0;
+    let mid = body.center().y;
+    for (i, samples) in peaks[first..end].chunks(group).enumerate() {
+        let start = first + i * group;
+        let faded = has_fades && ((start as f32 + 0.5) * seconds_per_peak < fade_in ||
+            (start as f32 + samples.len() as f32 - 0.5) * seconds_per_peak > length - fade_out);
+        let max = if faded {
+            samples.iter().enumerate().map(|(j, v)| {
+                let t = (start as f32 + j as f32 + 0.5) * seconds_per_peak;
+                let fade = (t / fade_in).min((length - t) / fade_out).clamp(0.0, 1.0);
+                v * fade
+            }).fold(0.0, f32::max)
+        } else {
+            index.max(range.start + start..range.start + start + samples.len())
+        };
+        let h = (max * gain * body.height() * 0.5).max(0.5);
+        let width = samples.len() as f32 * step;
+        let x = body.left() + start as f32 * step + width * 0.5;
+        p.line_segment([pos2(x, mid - h), pos2(x, mid + h)], Stroke::new(width.max(pixel), ink));
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
-fn paint_clip(p: &egui::Painter, r: Rect, c: &Clip, media: &Library, view: &View, col: Color32, selected: bool, ghost: bool) {
+fn paint_clip(p: &egui::Painter, r: Rect, c: &Clip, media: &Library, view: &View, col: Color32, selected: bool, ghost: bool, cache: Option<&mut HashMap<u32, Preview>>) {
     let p = p.with_clip_rect(p.clip_rect().intersect(Rect::from_x_y_ranges(view.left..=view.left + view.width, r.y_range())));
+    if !r.intersect(p.clip_rect()).is_positive() {
+        return;
+    }
     let alpha = if ghost { 0.5 } else { 1.0 };
     p.rect_filled(r, 3.0, col.gamma_multiply(0.16 * alpha));
     let name = Rect::from_min_size(r.min, Vec2::new(r.width(), NAME_H));
     p.rect_filled(name, egui::Rounding { nw: 3.0, ne: 3.0, sw: 0.0, se: 0.0 }, col.gamma_multiply(if selected { 0.9 } else { 0.45 } * alpha));
     // The name stays inside its clip.
     p.with_clip_rect(p.clip_rect().intersect(name.shrink2(Vec2::new(2.0, 0.0)))).text(name.left_center() + Vec2::new(5.0, 0.0), Align2::LEFT_CENTER, &c.name, FontId::proportional(10.5), if selected { GROUND } else { FG });
-    if let Some(m) = media.get(&c.file) {
-        let peaks = m.peaks_between(c.offset, c.length);
+    if let Some((m, peaks)) = media.get(&c.file).and_then(|m| m.peaks.get().map(|w| (m, w))) {
+        let range = m.peak_range(c.offset, c.length, peaks.base().len());
         let body = Rect::from_min_max(pos2(r.left(), name.bottom() + 2.0), r.max - Vec2::new(0.0, 2.0));
-        let (mid, half) = (body.center().y, body.height() / 2.0);
-        let top = peaks.iter().fold(0.0f32, |a, v| a.max(*v));
-        // Each clip is drawn scaled to its own peak (up to 24 dB), so quiet takes still read.
-        let gain = if top > 0.0 { (0.9 / top).min(16.0) } else { 1.0 };
-        let w = r.width() / peaks.len().max(1) as f32;
-        let px_per_s = view.width / view.span as f32;
-        for (i, v) in peaks.iter().enumerate() {
-            let x = r.left() + (i as f32 + 0.5) * w;
-            let k = (x - r.left()) / px_per_s;
-            let fade = (k / c.fade_in.max(1e-9) as f32).min((r.right() - x) / px_per_s / c.fade_out.max(1e-9) as f32).min(1.0);
-            let h = (v * gain).min(1.0) * half * fade;
-            p.line_segment([pos2(x, mid - h.max(0.5)), pos2(x, mid + h.max(0.5))], Stroke::new(w.max(1.0), col.gamma_multiply(alpha)));
-        }
+        paint_waveform(&p, body, c, peaks, range, col.gamma_multiply(alpha));
     }
     if c.file.is_empty() {
-        paint_notes(&p, Rect::from_min_max(pos2(r.left(), name.bottom() + 2.0), r.max - Vec2::new(0.0, 2.0)), c, view, col.gamma_multiply(alpha));
+        let body = Rect::from_min_max(pos2(r.left(), name.bottom() + 2.0), r.max - Vec2::new(0.0, 2.0));
+        let visible = body.intersect(p.clip_rect());
+        let color = col.gamma_multiply(alpha);
+        if visible.is_positive() && !c.notes.is_empty() {
+            let mesh = if let Some(cache) = cache {
+                let build = || Preview { notes: c.notes.clone(), offset: c.offset, length: c.length, body, visible, tempo: view.tempo, color,
+                    mesh: note_mesh(body, visible, c, view, color), frame: p.ctx().frame_nr() };
+                let entry = cache.entry(c.id).or_insert_with(build);
+                if !entry.notes.same_version(&c.notes) || entry.offset != c.offset || entry.length != c.length || entry.body != body || entry.visible != visible ||
+                    entry.tempo != view.tempo || entry.color != color {
+                    *entry = build();
+                }
+                entry.frame = p.ctx().frame_nr();
+                entry.mesh.clone()
+            } else {
+                note_mesh(body, visible, c, view, color)
+            };
+            p.add(Shape::mesh(mesh));
+        }
         p.rect_stroke(r, 3.0, Stroke::new(if selected { 1.5 } else { 1.0 }, if selected { FG } else { col.gamma_multiply(0.6 * alpha) }));
         return;
     }
@@ -144,10 +212,12 @@ fn paint_clip(p: &egui::Painter, r: Rect, c: &Clip, media: &Library, view: &View
 }
 
 /// A MIDI clip's notes, as a small piano roll fitted to their key range.
-fn paint_notes(p: &egui::Painter, body: Rect, c: &Clip, view: &View, col: Color32) {
+fn note_mesh(body: Rect, visible: Rect, c: &Clip, view: &View, col: Color32) -> egui::Mesh {
+    let mut mesh = egui::Mesh::default();
     let (skip, span) = (c.skip(view.tempo), c.span(view.tempo));
-    let shown: Vec<_> = c.notes.iter().filter(|n| n.beat + n.len > skip && n.beat < skip + span).collect();
-    let (Some(lo), Some(hi)) = (shown.iter().map(|n| n.key).min(), shown.iter().map(|n| n.key).max()) else { return };
+    let shown = c.notes.iter().filter(|n| n.beat + n.len > skip && n.beat < skip + span);
+    let Some((lo, hi)) = shown.clone().map(|n| (n.key, n.key))
+        .reduce(|(lo, hi), (k, _)| (lo.min(k), hi.max(k))) else { return mesh };
     // At least an octave tall, so a few notes do not fill the clip.
     let (lo, hi) = (lo.min(hi.saturating_sub(11)), hi.max(lo.saturating_add(11)));
     let rows = f32::from(hi - lo + 1);
@@ -158,11 +228,23 @@ fn paint_notes(p: &egui::Painter, body: Rect, c: &Clip, view: &View, col: Color3
         let b = view.x_of_beat(c.start + (n.beat + n.len - skip).min(span));
         let y = top + f32::from(hi - n.key) * h;
         let r = Rect::from_min_max(pos2(a, y), pos2(b.max(a + 1.5), y + (h - 0.5).max(1.0)));
-        p.rect_filled(r, 0.5, col.gamma_multiply(0.45 + 0.55 * n.velocity));
+        let rect = r.intersect(visible);
+        if rect.is_positive() {
+            mesh.add_colored_rect(rect, col.gamma_multiply(0.45 + 0.55 * n.velocity));
+        }
     }
+    mesh
 }
 
 impl ClipEdit {
+    pub fn dragging_track(&self, t: &Track) -> bool {
+        self.drag.as_ref().is_some_and(|d| t.clips.iter().any(|c| c.id == d.clip.id))
+    }
+
+    pub fn finish_frame(&mut self, ctx: &egui::Context) {
+        self.waveforms.update(ctx);
+        self.notes.retain(|_, entry| entry.frame == ctx.frame_nr());
+    }
     /// Draw and edit `t`'s clips in `lane`; returns true if it was clicked
     /// or dragged (the arrangement then drops any breakpoint selection).
     /// `rows`: every audio and MIDI track's clip lane (last frame's), for drops.
@@ -189,6 +271,11 @@ impl ClipEdit {
         }
         for c in &t.clips {
             let r = rect_of(c, lane, view, tempo);
+            // Warm the next quarter viewport in playback direction after visible waveforms.
+            let visible = r.right() >= view.left && r.left() <= view.left + view.width;
+            if (visible || (r.left() > view.left + view.width && r.left() < view.left + view.width * 1.25)) && !c.file.is_empty() {
+                if let Some(media) = s.media.get(&c.file) { self.waveforms.want(media, visible); }
+            }
             if r.right() < view.left || r.left() > view.left + view.width {
                 continue;
             }
@@ -226,7 +313,7 @@ impl ClipEdit {
                     self.drag = Some(Drag { part: part_at(r, c, p, view), clip: c.clone(), from: p });
                 }
             }
-            paint_clip(ui.painter(), r, c, &s.media, view, col, self.selected.contains(&c.id), false);
+            paint_clip(ui.painter(), r, c, &s.media, view, col, self.selected.contains(&c.id), false, Some(&mut self.notes));
             if resp.drag_stopped() {
                 self.release(ui, view, s, st, rows);
             }
@@ -246,7 +333,7 @@ impl ClipEdit {
         if let Some((_, lane)) = row.or(home) {
             let r = rect_of(&n, *lane, view, tempo);
             let painter = ui.painter().clone();
-            paint_clip(&painter, r, &n, &s.media, view, AMBER, true, true);
+            paint_clip(&painter, r, &n, &s.media, view, AMBER, true, true, None);
             painter.add(Shape::dashed_line(&[r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()], Stroke::new(1.0, AMBER), 4.0, 3.0));
         }
     }
@@ -296,5 +383,92 @@ impl ClipEdit {
         if let Some(track) = s.selected {
             self.selected = studio::paste(st, &self.clipboard, track, s.transport.start);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::session::Transport;
+
+    fn short_take() -> Clip {
+        Clip { id: 1, name: "Pick".into(), file: "pick.wav".into(), start: 0.0, offset: 0.0, length: 0.01,
+               fade_in: 0.0, fade_out: 0.0, notes: Default::default(), expression: Vec::new() }
+    }
+
+    #[test]
+    fn fit_to_a_long_session_paints_a_subpixel_audio_clip() {
+        let ctx = egui::Context::default();
+        let transport = Transport::default();
+        let view = View::new(30.0, 850.0, 0.0, 2200.0, &transport);
+        let clip = short_take();
+        let lane = Rect::from_min_size(pos2(view.left, 20.0), Vec2::new(view.width, 40.0));
+        let r = rect_of(&clip, lane, &view, transport.tempo);
+        assert!(r.width() < 1.0);
+        let frame = ctx.run(Default::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                paint_clip(ui.painter(), r, &clip, &Library::new(), &view, AMBER, false, false, None);
+            });
+        });
+        assert!(!frame.shapes.is_empty());
+    }
+
+    #[test]
+    fn same_count_note_edit_invalidates_visible_preview() {
+        use crate::session::Note;
+        let ctx = egui::Context::default();
+        let view = View::new(0.0, 400.0, 0.0, 4.0, &Transport::default());
+        // A MIDI clip's length is in beats: two, so the note at beat 1 shows.
+        let mut clip = Clip { file: String::new(), length: 2.0, ..short_take() };
+        clip.notes.push(Note { beat: 1.0, len: 0.5, key: 60, velocity: 0.9 });
+        let area = Rect::from_min_size(pos2(30.0, 20.0), Vec2::new(110.0, 54.0));
+        let mut cache = HashMap::new();
+        let mut render = |clip: &Clip| {
+            let _ = ctx.run(Default::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    paint_clip(ui.painter(), area, clip, &Library::new(), &view, AMBER, false, false, Some(&mut cache));
+                });
+            });
+            cache[&clip.id].mesh.vertices[0].color
+        };
+        let loud = render(&clip);
+        assert_eq!(loud, render(&clip));
+        clip.notes[0].velocity = 0.2;
+        assert_ne!(loud, render(&clip));
+    }
+
+    #[test]
+    fn waveform_work_is_limited_to_visible_pixels_and_keeps_an_isolated_peak() {
+        let ctx = egui::Context::default();
+        let body = Rect::from_min_size(pos2(0.0, 10.0), Vec2::new(100.0, 40.0));
+        let viewport = Rect::from_x_y_ranges(20.0..=30.0, body.y_range());
+        let mut peaks = vec![0.0; 100_000];
+        peaks[25_713] = 1.0;
+        let peaks = Peaks::new(peaks);
+        let frame = ctx.run(Default::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                let p = ui.painter().with_clip_rect(viewport);
+                paint_waveform(&p, body, &short_take(), &peaks, 0..peaks.base().len(), AMBER);
+                paint_waveform(&p, body.translate(Vec2::new(0.0, 100.0)), &short_take(), &peaks, 0..peaks.base().len(), AMBER);
+            });
+        });
+        let bars: Vec<_> = frame.shapes.iter().filter_map(|item| match item.shape {
+            Shape::LineSegment { points, .. } => Some(points),
+            _ => None,
+        }).collect();
+        assert!(!bars.is_empty() && bars.len() <= 11);
+        assert!(bars.iter().all(|p| viewport.x_range().contains(p[0].x)));
+        assert!(bars.iter().any(|p| p[1].y - p[0].y > 30.0));
+    }
+
+    #[test]
+    fn dragging_a_tiny_take_keeps_trim_and_fade_bounds_ordered() {
+        let c = short_take();
+        let view = View::new(0.0, 100.0, 0.0, 10.0, &Transport::default());
+        let trim = dragged(&c, Part::Left, 50.0, &view, 30.0, true);
+        assert_eq!(trim, c);
+        let overlapping_fades = Clip { fade_out: 0.5, ..c };
+        let changed = dragged(&overlapping_fades, Part::FadeIn, 2.0, &view, 120.0, true);
+        assert_eq!(changed.fade_in, 0.0);
     }
 }

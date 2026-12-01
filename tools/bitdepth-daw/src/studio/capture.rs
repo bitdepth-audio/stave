@@ -85,11 +85,13 @@ impl Studio {
                 self.capture_state = CaptureState { error: Some(format!("could not start the analysis: {e}")), ..CaptureState::default() };
             }
             self.busy = "";
+            self.notify();
             self.rebuild();
             return;
         }
         let Some(done) = run.analysis.as_ref().and_then(|rx| rx.try_recv().ok()) else { return };
         self.capture = None;
+        self.notify();
         match done {
             Ok((dir, summary)) => {
                 self.capture_state = CaptureState { saved: Some(dir.display().to_string()), summary: Some(summary), ..CaptureState::default() };
@@ -166,6 +168,7 @@ pub fn start_capture(st: &Shared, kind: CaptureKind, out: &str, input: &str, lev
     s.capture = Some(Run { kind, name, sample_rate: sr, level_db, status, analysis: None });
     s.capture_state = CaptureState::default();
     s.busy = "capturing";
+    s.notify();
     s.rebuild();
     Ok(())
 }
@@ -178,6 +181,7 @@ pub fn cancel_capture(st: &Shared) {
             rig.cancel_probe();
         }
         s.busy = "";
+        s.notify();
         s.rebuild();
     }
 }

@@ -30,6 +30,8 @@ struct Take {
 }
 
 pub struct Rig {
+    pub master: crate::channel_strip::Master,
+    pub tuner: Option<(u32,Arc<crate::channel_strip::PitchFeed>)>,
     device: Device,
     handle: EngineHandle,
     running: HashSet<NodeId>,
@@ -48,10 +50,21 @@ pub struct Rig {
 impl Rig {
     pub fn open(choice: &DeviceChoice) -> Result<Rig, String> {
         let (device, handle) = Device::open(choice)?;
-        Ok(Rig {
+        Ok(Self::new(device, handle))
+    }
+
+    #[cfg(test)]
+    pub fn without_stream() -> Result<Rig, String> {
+        let (device, handle) = Device::without_stream()?;
+        Ok(Self::new(device, handle))
+    }
+
+    fn new(device: Device, handle: EngineHandle) -> Rig {
+        Rig {
             device,
             handle,
             running: HashSet::new(),
+            master: Default::default(), tuner: None,
             meters: HashMap::new(),
             lanes: HashMap::new(),
             scan: None,
@@ -59,7 +72,7 @@ impl Rig {
             takes: 0,
             probe: None,
             capture: None,
-        })
+        }
     }
 
     /// The engine's block size and rate, which plugins open at.
@@ -84,6 +97,12 @@ impl Rig {
 
     pub fn overloads(&self) -> u64 {
         self.device.overloads()
+    }
+
+    pub fn set_tuner(&mut self,target:Option<u32>) {
+        if self.tuner.as_ref().map(|(id,_)|*id)!=target {
+            self.tuner=target.map(|id|(id,Arc::new(crate::channel_strip::PitchFeed::new())));
+        }
     }
 
     /// Recompile the graph for `tracks`; running processors are kept.
@@ -114,7 +133,7 @@ impl Rig {
             lanes: &mut self.lanes,
             taps,
         }
-        .graph();
+        .graph_with_strip(self.master, self.tuner.clone());
         let ids: HashSet<NodeId> = desc.nodes.iter().map(|n| n.id).collect();
         self.handle.submit(desc).map_err(|e| format!("could not update the engine: {e:?}"))?;
         self.meters.retain(|id, _| ids.contains(id));
@@ -204,15 +223,15 @@ impl Rig {
     }
 
     /// Play a controller note on plugin insert `uid` (its instrument), now.
-    pub fn play_note(&mut self, uid: u32, on: bool, key: u8, velocity: f32) {
+    pub fn play_note(&mut self, node: NodeId, on: bool, key: u8, velocity: f32) {
         let kind = if on { EventKind::NoteOn { channel: 0, key, velocity } } else { EventKind::NoteOff { channel: 0, key, velocity } };
-        self.handle.send_event(crate::graph::plugin(uid), Event { frame: 0, kind });
+        self.handle.send_event(node, Event { frame: 0, kind });
     }
 
     /// Move a controller (control change, pitch bend, aftertouch) on
-    /// plugin insert `uid` (its instrument), now.
-    pub fn play_expr(&mut self, uid: u32, kind: crate::session::ExprKind, value: f32) {
-        self.handle.send_event(crate::graph::plugin(uid), Event { frame: 0, kind: kind.event(value) });
+    /// the instrument at `node`, now.
+    pub fn play_expr(&mut self, node: NodeId, kind: crate::session::ExprKind, value: f32) {
+        self.handle.send_event(node, Event { frame: 0, kind: kind.event(value) });
     }
 
     /// Playhead, seconds.
@@ -238,12 +257,19 @@ impl Rig {
     /// make its taps (they join the graph on the next rebuild). Returns the
     /// tracks being recorded.
     pub fn begin_take(&mut self, dir: &Path, tracks: &[Track], io: &IoSetup) -> Result<Vec<u32>, String> {
-        let armed: Vec<&Track> = tracks.iter().filter(|t| t.arm && t.kind == Kind::Audio).collect();
+        let armed: Vec<&Track> = tracks.iter().filter(|t| t.arm && t.kind == Kind::Audio && t.frozen.is_none() && t.parked_plugin_input.is_none()).collect();
         if armed.is_empty() {
             return Err("arm a track first (its red dot button)".into());
         }
-        if self.device.status.input_channels == 0 {
+        if self.device.status.input_channels == 0 && armed.iter().any(|t| t.plugin_input.is_none()) {
             return Err("no input device: pick one in Audio settings (⌘,)".into());
+        }
+        for input in armed.iter().filter_map(|t| t.plugin_input) {
+            let available = tracks.iter().find(|t| t.id == input.track && t.frozen.is_none())
+                .and_then(Track::split_instrument)
+                .is_some_and(|ins| ins.uid == input.insert && input.bus < ins.stereo_outputs && !ins.bypass &&
+                    self.running.contains(&graph::plugin(ins.uid)));
+            if !available { return Err("A selected instrument output is unavailable for recording".into()); }
         }
         self.takes += 1;
         let rate = self.device.status.sample_rate;
@@ -251,7 +277,7 @@ impl Rig {
         let (mut files, mut taps, mut takes) = (Vec::new(), HashMap::new(), Vec::new());
         for t in armed {
             // A printed take is the chain's stereo output; a dry one, the input's channels.
-            let width = if t.print { 2 } else { input_channels(t, io, self.device.status.input_channels).len().max(1) };
+            let width = if t.print || t.plugin_input.is_some() { 2 } else { input_channels(t, io, self.device.status.input_channels).len().max(1) };
             let clip = (0..).map(|n| format!("take-{:03}-{n}.wav", t.id)).find(|c| !dir.join(c).exists()).unwrap();
             let (tx, rx) = ring::ring::<f32>(rate as usize * 2 * width);
             files.push(TakeFile { path: dir.join(&clip), channels: width as u16, ring: rx });

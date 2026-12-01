@@ -16,6 +16,7 @@ use crate::theme::*;
 /// What a header asked for (applied after the rows are drawn).
 pub enum Act {
     Select(u32),
+    Effects(u32),
     Mute(u32),
     Solo(u32),
     Arm(u32),
@@ -139,12 +140,22 @@ pub fn track(ui: &mut egui::Ui, head: Rect, t: &Track, letter: Option<char>, sel
     // What feeds it, small and dim, if the row is tall enough.
     if head.height() >= 40.0 {
         let feed = match t.kind {
+            _ if t.parked_plugin_input.is_some() => "Output parked".to_owned(),
             _ if t.frozen.is_some() => "Frozen".to_string(),
-            Kind::Audio => t.input.clone().map_or("In: default".to_string(), |i| format!("In: {i}")),
+            Kind::Audio => match t.plugin_input {
+                Some(route) => format!("Plugin out {}", crate::mixer::plugin_outputs::pair(route.bus)),
+                None => t.input.as_deref().map_or_else(|| "In: default".to_string(), |i| format!("In: {i}")),
+            },
             Kind::Midi => t.inserts.first().map_or("No instrument".to_string(), |i| i.name.clone()),
             Kind::Return => format!("Return {}", letter.unwrap_or('?')),
         };
-        let at = Rect::from_min_max(pos2(fold.right() + 2.0, row + 10.0), pos2(head.right() - 8.0, row + 24.0));
+        let fx = Rect::from_min_size(pos2(head.right() - 35.0, row + 10.0), Vec2::new(27.0, 16.0));
+        if square_button(ui, fx, ("effects", t.id), false, TEAL, "Open this track’s effects", |p, r, _| {
+            p.text(r.center(), Align2::CENTER_CENTER, "FX", FontId::proportional(10.5), if t.inserts.is_empty() { DIM } else { TEAL });
+        }) {
+            acts.push(Act::Effects(t.id));
+        }
+        let at = Rect::from_min_max(pos2(fold.right() + 2.0, row + 10.0), pos2(fx.left() - 4.0, row + 24.0));
         p.with_clip_rect(at).text(at.left_center(), Align2::LEFT_CENTER, feed, FontId::proportional(10.5), DIM);
     }
 }

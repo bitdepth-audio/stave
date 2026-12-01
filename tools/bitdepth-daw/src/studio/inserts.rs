@@ -65,6 +65,9 @@ pub fn add_insert(st: &Shared, track: u32, id: &str) -> Result<u32, String> {
     if s.frozen(track) {
         return Err(super::FROZEN.into());
     }
+    if s.tracks[ti].split_instrument().is_some() {
+        return Err("Add effects to the receiving audio tracks while the instrument has separate outputs".into());
+    }
     s.push_insert(ti, id, Vec::new(), "Add plugin")
 }
 
@@ -80,7 +83,7 @@ impl Studio {
         self.checkpoint(label, None);
         let uid = self.next;
         self.next += 1;
-        self.tracks[ti].inserts.push(Insert { uid, plugin: id.to_string(), name, vendor, bypass: false, state });
+        self.tracks[ti].inserts.push(Insert { uid, stereo_outputs: 1, plugin: id.to_string(), name, vendor, bypass: false, state: state.into(), values: Default::default() });
         self.inserts_changed();
         Ok(uid)
     }
@@ -92,11 +95,14 @@ pub fn remove_insert(st: &Shared, uid: u32) {
     if !s.tracks.iter().any(|t| t.frozen.is_none() && t.inserts.iter().any(|i| i.uid == uid)) {
         return;
     }
+    if s.busy == "recording" && s.tracks.iter().any(|t| t.plugin_input.is_some_and(|p| p.insert == uid)) { return; }
     s.checkpoint("Remove plugin", None);
     for t in &mut s.tracks {
-        t.inserts.retain(|i| i.uid != uid);
-        t.automation.retain(|e| !matches!(e.param, crate::automation::Param::Plugin { insert, .. } if insert == uid));
-        t.lanes.retain(|p| !matches!(p, crate::automation::Param::Plugin { insert, .. } if *insert == uid));
+        if t.plugin_input.is_some_and(|p| p.insert == uid) || t.parked_plugin_input.is_some_and(|p| p.input.insert == uid) { t.disconnect_plugin_input(); }
+        if t.inserts.iter().any(|i| i.uid == uid) { t.inserts.retain(|i| i.uid != uid); }
+        let belongs = |p| matches!(p, crate::automation::Param::Plugin { insert, .. } if insert == uid);
+        if t.automation.iter().any(|e| belongs(e.param)) { t.automation.retain(|e| !belongs(e.param)); }
+        if t.lanes.iter().copied().any(belongs) { t.lanes.retain(|p| !belongs(*p)); }
     }
     s.inserts_changed();
 }
@@ -104,13 +110,12 @@ pub fn remove_insert(st: &Shared, uid: u32) {
 /// Bypass insert `uid` (it stays loaded) or bring it back.
 pub fn toggle_bypass(st: &Shared, uid: u32) {
     let mut s = crate::studio::lock(st);
-    if !s.tracks.iter().any(|t| t.frozen.is_none() && t.inserts.iter().any(|i| i.uid == uid)) {
-        return;
-    }
+    let target = s.tracks.iter().enumerate().filter(|(_, t)| t.frozen.is_none())
+        .find_map(|(ti, t)| t.inserts.iter().position(|i| i.uid == uid).map(|ii| (ti, ii)));
+    let Some((ti, ii)) = target else { return };
     s.checkpoint("Bypass plugin", None);
-    for i in s.tracks.iter_mut().flat_map(|t| t.inserts.iter_mut()).filter(|i| i.uid == uid) {
-        i.bypass = !i.bypass;
-    }
+    let insert = &mut s.tracks[ti].inserts[ii];
+    insert.bypass = !insert.bypass;
     s.inserts_changed();
 }
 
@@ -144,6 +149,7 @@ pub fn apply_plugin_preset(st: &Shared, uid: u32, index: usize) {
     let mut s = crate::studio::lock(st);
     s.presets.push((uid, index));
     s.apply_presets();
+    if !s.presets.is_empty() { s.notify(); }
 }
 
 impl Studio {
@@ -160,4 +166,125 @@ impl Studio {
         }
         self.save();
     }
+}
+
+/// One host-visible parameter of the selected insert. Its control position
+/// stays normalized; its readout uses the plugin's own taper and units.
+#[derive(Debug, serde::Serialize)]
+pub struct InsertParameter {
+    pub index: u32,
+    pub name: String,
+    pub value: f64,
+    pub display: String,
+    pub default: f64,
+    /// Number of intervals between discrete positions, or zero for continuous.
+    pub steps: u32,
+    pub read_only: bool,
+}
+
+#[cfg(test)]
+pub fn insert_parameters(st: &Shared, track: u32, uid: u32) -> Result<Vec<InsertParameter>, String> {
+    let indices = {
+        let mut studio = crate::studio::lock(st);
+        let host = studio.plugins.get().ok_or("Plugin host is on the DAW window thread")?;
+        host.loaded.get(&uid).ok_or("The plugin is not loaded")?.labels.visible_params.clone()
+    };
+    parameter_rows(st, track, uid, &indices)
+}
+
+/// Query the controls on screen. A large instrument can expose thousands of
+/// parameters; formatting calls go into plugin code and run on the UI thread.
+pub fn parameter_rows(st: &Shared, track: u32, uid: u32, indices: &[u32]) -> Result<Vec<InsertParameter>, String> {
+    let mut s = crate::studio::lock(st);
+    if !s.tracks.iter().any(|t| t.id == track && t.inserts.iter().any(|i| i.uid == uid)) {
+        return Err("This insert is no longer on the selected track".into());
+    }
+    let host = s.plugins.get().ok_or("Open the effects editor on the DAW window")?;
+    let control = &mut host.loaded.get_mut(&uid).ok_or("The plugin is not loaded")?.control;
+    let mut rows = Vec::with_capacity(indices.len());
+    for &index in indices {
+        let i = index as usize;
+        let info = control.params().get(i).ok_or("No such parameter")?;
+        if info.flags.hidden {
+            continue;
+        }
+        let steps = info.step_count.saturating_sub(1);
+        let (name, unit, read_only) = (info.name.clone(), info.unit.trim().to_owned(), info.read_only);
+        let default = control.default_value(index).filter(|v| v.is_finite()).unwrap_or(0.0);
+        let value = control.value(index).filter(|v| v.is_finite()).unwrap_or(default);
+        let mut display = control.display(index, value).filter(|s| !s.trim().is_empty()).unwrap_or_else(|| {
+            let info = &control.params()[i];
+            let step = (value * f64::from(steps)).round() as usize;
+            if let Some(label) = info.step_names.get(step).filter(|s| !s.is_empty()) {
+                return label.clone();
+            }
+            let plain = control.plain_value(index, value).unwrap_or(value);
+            format!("{plain:.4}").trim_end_matches('0').trim_end_matches('.').to_owned()
+        });
+        if !unit.is_empty() && !display.trim_end().to_lowercase().ends_with(&unit.to_lowercase()) {
+            display.push(' ');
+            display.push_str(&unit);
+        }
+        rows.push(InsertParameter { index, name, value, display, default, steps, read_only });
+    }
+    Ok(rows)
+}
+
+/// Move a real control. The rack and the plugin editor share the component,
+/// and the audio thread receives the value at its next block boundary.
+pub fn set_insert_parameter(st: &Shared, track: u32, uid: u32, index: u32, value: f64) -> Result<(), String> {
+    use crate::automation::Param;
+
+    let mut s = crate::studio::lock(st);
+    let ti = s.track_index(track).ok_or("No such track")?;
+    let ii = s.tracks[ti].inserts.iter().position(|i| i.uid == uid).ok_or("This insert is no longer on the selected track")?;
+    if s.frozen(track) {
+        return Err(super::FROZEN.into());
+    }
+    if s.busy == super::RENDERING {
+        return Err("Wait for the render to finish before editing its effects".into());
+    }
+    if !value.is_finite() {
+        return Err("Parameter value must be finite".into());
+    }
+    let param = Param::Plugin { insert: uid, index };
+    let key = super::history::key((track, param));
+    let armed = s.auto_arm && matches!(s.busy, "playing" | "recording");
+    let s = &mut *s;
+    let plugin = s.plugins.get().ok_or("Open the effects editor on the DAW window")?.loaded.get_mut(&uid).ok_or("The plugin is not loaded")?;
+    let control = &mut plugin.control;
+    let info = control.params().get(index as usize).ok_or("No such parameter")?;
+    if info.read_only {
+        return Err("The plugin reports this parameter as read-only".into());
+    }
+    if !control.can_queue_edits(1) {
+        return Err("The plugin's parameter queue is full".into());
+    }
+    let record = armed && !info.flags.non_automatable && (index as usize) < plugin.lanes.len();
+    let id = info.id.0;
+    let intervals = f64::from(info.step_count.saturating_sub(1));
+    let mut value = value.clamp(0.0, 1.0);
+    if intervals > 0.0 {
+        value = (value * intervals).round() / intervals;
+    }
+    let before = control.value(index).ok_or("The plugin could not read the parameter")?;
+    // Include the actual starting value in the first undo step even when
+    // the component does not implement saving state.
+    s.tracks[ti].inserts[ii].values.insert(id, before);
+    if record {
+        s.write(track, param, value as f32);
+    } else {
+        s.checkpoint("Change effect parameter", Some(key));
+        if let Some(e) = s.tracks[ti].automation.iter_mut().find(|e| e.param == param && e.plays()) {
+            e.enabled = false;
+            s.publish();
+        }
+    }
+    let control = &mut s.plugins.get().expect("owner thread checked").loaded.get_mut(&uid).expect("loaded insert checked").control;
+    if !control.set_value(index, value) {
+        return Err("The plugin refused the parameter change".into());
+    }
+    s.tracks[ti].inserts[ii].values.insert(id, value);
+    s.save();
+    Ok(())
 }

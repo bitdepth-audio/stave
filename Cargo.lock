@@ -449,6 +449,7 @@ dependencies = [
  "rfd",
  "serde",
  "serde_json",
+ "stave-dsp",
  "stave-host",
  "symphonia",
  "winit",

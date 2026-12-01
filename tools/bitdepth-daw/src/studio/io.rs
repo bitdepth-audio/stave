@@ -118,6 +118,7 @@ impl Studio {
         rig.begin_scan(pairs);
         self.rebuild();
         self.poll_scan();
+        self.notify();
         Ok(())
     }
 
@@ -196,6 +197,7 @@ pub fn set_io(st: &Shared, io: IoSetup) -> Result<(), String> {
     let device = s.rig.as_ref().map(|r| r.status().output.clone()).ok_or("no audio device")?;
     s.prefs.io.insert(device, io);
     s.prefs.save()?;
+    s.notify();
     s.rebuild();
     Ok(())
 }

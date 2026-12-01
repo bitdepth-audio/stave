@@ -64,3 +64,15 @@ fn an_inactive_lane_leaves_the_parameter_manual() {
     let event = [Event::new(0, EventKind::Param { index: output, value: 0.25 })];
     assert_eq!(block(&mut a, 0, &event, playing(0)), block(&mut plain, 0, &event, playing(0)));
 }
+
+#[test]
+fn old_automation_echo_does_not_rewind_a_new_manual_edit() {
+    let (mut p, mut c, w, output) = automated();
+    block(&mut p, 0, &[], playing(0));
+    // The lane's last block has an echo waiting for the next UI poll.
+    w.set_active(false);
+    assert!(c.set_value(output, 0.8));
+    block(&mut p, 1, &[], playing(1));
+    c.poll();
+    assert!((c.value(output).unwrap() - 0.8).abs() < 1e-6);
+}

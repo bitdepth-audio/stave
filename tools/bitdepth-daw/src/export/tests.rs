@@ -79,18 +79,18 @@ impl Processor for Clicker {
 
 fn media(data: Vec<f32>) -> Arc<Media> {
     let seconds = data.len() as f64 / SR;
-    Arc::new(Media { data: Arc::from(vec![data]), peaks: Vec::new(), rate: SR as u32, seconds })
+    Arc::new(Media { data: Arc::from(vec![data]), peaks: Default::default(), rate: SR as u32, seconds })
 }
 
 /// An audio track playing file `file` (`frames` long) from beat `start`.
 fn audio(id: u32, file: &str, frames: usize, start: f64) -> Track {
     let mut t = Track::new(id, Kind::Audio, format!("T{id}"));
-    t.clips = vec![Clip { id, name: String::new(), file: file.into(), start, offset: 0.0, length: frames as f64 / SR, fade_in: 0.0, fade_out: 0.0, notes: Vec::new(), expression: Vec::new() }];
+    t.clips = vec![Clip { id, name: String::new(), file: file.into(), start, offset: 0.0, length: frames as f64 / SR, fade_in: 0.0, fade_out: 0.0, notes: Default::default(), expression: Vec::new() }].into();
     t
 }
 
 fn insert(uid: u32) -> Insert {
-    Insert { uid, plugin: String::new(), name: String::new(), vendor: String::new(), bypass: false, state: Vec::new() }
+    Insert { uid, stereo_outputs: 1, plugin: String::new(), name: String::new(), vendor: String::new(), bypass: false, state: Default::default(), values: Default::default() }
 }
 
 /// An impulse `len` frames long at frame `at`.
@@ -214,4 +214,49 @@ fn a_song_tail_runs_until_silence() {
     let out = render(&[t], &lib, plugins, vec![Point::Chain(1)], Plan { frames: 100, tail: 48_000 });
     assert_eq!(out[0][0].len(), 100, "compensated, the click is inside the range; the silent tail is dropped");
     assert_eq!(out[0][0][50], 1.0);
+}
+
+/// Distinct left/right signals on each bus; every crossed wire is measurable.
+struct PairMarkers;
+
+impl Processor for PairMarkers {
+    fn prepare(&mut self, _: f64, _: usize) {}
+    fn tail(&self) -> Option<u32> { None }
+    fn process(&mut self, cx: &mut ProcessContext) {
+        assert_eq!(cx.outputs.len(), 12);
+        for (channel, out) in cx.outputs.iter_mut().enumerate() {
+            out[..cx.frames].fill((channel + 1) as f32 / 64.0);
+        }
+    }
+}
+
+#[test]
+fn separate_instrument_pairs_reach_only_their_receivers_in_the_playback_and_export_graph() {
+    let mut kit = Track::new(1, Kind::Midi, "Kit".into());
+    kit.inserts.push(Insert { stereo_outputs: 6, ..insert(2) });
+    let mut tracks: Vec<_> = (0..6u8).map(|bus| {
+        let mut t = Track::new(10 + u32::from(bus), Kind::Audio, format!("Bus {bus}"));
+        t.plugin_input = Some(crate::session::PluginInput { track: kit.id, insert: 2, bus });
+        t
+    }).collect();
+    // Receivers may precede their source; their faders and return sends stay independent.
+    tracks.push(kit);
+    let get = |tracks: &[Track], points| render(tracks, &Library::new(),
+        HashMap::from([(2, Box::new(PairMarkers) as Box<dyn Processor>)]), points, Plan { frames: 64, tail: 0 });
+    let out = get(&tracks, [Point::Main].into_iter().chain(tracks.iter().map(|t| Point::Stem(t.id))).collect());
+    for c in 0..2usize {
+        let mut total = 0.0;
+        for bus in 0..6 {
+            let expected = (bus * 2 + c + 1) as f32 / 64.0;
+            assert!(out[1 + bus][c].iter().all(|&v| (expected - v).abs() < 1e-6));
+            total += expected;
+        }
+        assert!(out[0][c].iter().all(|&v| (total - v).abs() < 1e-6));
+        assert!(out[7][c].iter().all(|&v| v == 0.0));
+    }
+    tracks[4].solo = true;
+    assert_eq!(get(&tracks, vec![Point::Main])[0][0][30], 9.0 / 64.0);
+    tracks[4].solo = false;
+    tracks[6].mute = true;
+    assert_eq!(get(&tracks, vec![Point::Main])[0][0][30], 0.0);
 }

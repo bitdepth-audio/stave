@@ -58,7 +58,7 @@ impl Studio {
 
     /// Write `norm` at the playhead into `param`'s envelope, replacing what
     /// was there since this touch began.
-    fn write(&mut self, track: u32, param: Param, norm: f32) {
+    pub(super) fn write(&mut self, track: u32, param: Param, norm: f32) {
         let beat = self.beat();
         let i = match self.touches.iter().position(|w| w.track == track && w.param == param) {
             Some(i) => i,
@@ -86,6 +86,7 @@ impl Studio {
             e.tidy();
         }
         self.publish();
+        self.notify();
     }
 
     /// Release a touch: glide back to the envelope as it was, and save.
@@ -164,6 +165,7 @@ pub fn reenable_all(st: &Shared) {
     let mut s = crate::studio::lock(st);
     s.checkpoint("Re-enable automation", None);
     for t in &mut s.tracks {
+        if t.automation.iter().all(|e| e.enabled) { continue; }
         for e in &mut t.automation {
             e.enabled = true;
         }
@@ -173,7 +175,8 @@ pub fn reenable_all(st: &Shared) {
 }
 
 pub fn set_auto_arm(st: &Shared, on: bool) {
-    crate::studio::lock(st).auto_arm = on;
+    let mut s = crate::studio::lock(st);
+    if s.auto_arm != on { s.auto_arm = on; s.notify(); }
 }
 
 /// Fold or unfold a track's automation lanes (the first unfold shows Volume).

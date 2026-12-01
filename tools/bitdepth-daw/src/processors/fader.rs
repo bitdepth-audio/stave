@@ -109,6 +109,25 @@ impl Processor for Fader {
         // change made while idle (one block's wake-up) is whole when sound starts.
         let silent = cx.inputs.iter().all(|x| x[..n].iter().all(|v| *v == 0.0));
         let coef = if silent { 1.0 } else { self.coef };
+        if n > 0 && gains.is_none() && pans.is_none() && cx.events.is_empty() {
+            let target = balance(self.gain * self.gate, self.pan);
+            for (c, out) in cx.outputs.iter_mut().enumerate().take(2) {
+                let input = &cx.inputs[c.min(cx.inputs.len() - 1)][..n];
+                let now = &mut self.now[c];
+                // Floating-point smoothing can settle a few ulps short of its
+                // target. Only use a constant gain if the next step is identical.
+                let next = *now + (target[c] - *now) * coef;
+                if next.to_bits() == now.to_bits() {
+                    bitdepth_engine::simd::gain(&mut out[..n], input, *now);
+                } else {
+                    for (dst, src) in out[..n].iter_mut().zip(input) {
+                        *now += (target[c] - *now) * coef;
+                        *dst = *src * *now;
+                    }
+                }
+            }
+            return;
+        }
         let mut ev = cx.events.iter().peekable();
         for i in 0..n {
             while let Some(e) = ev.next_if(|e| e.frame as usize <= i) {
@@ -161,5 +180,22 @@ mod tests {
         f.prepare(48_000.0, 64);
         let first = block(&mut f, 1.0, &[Event::new(0, EventKind::Param { index: Fader::GAIN, value: 0.5 })]);
         assert!(first > 0.99, "glides from 1, got {first}");
+    }
+
+    #[test]
+    fn manual_blocks_match_the_sample_accurate_path_through_a_glide_and_silence() {
+        let mut manual = Fader::new(1.0, -0.25, 1.0, Law::Volume);
+        let mut reference = Fader::new(1.0, -0.25, 1.0, Law::Volume);
+        for f in [&mut manual, &mut reference] {
+            f.prepare(44_100.0, 64);
+            block(f, 1.0, &[Event::new(17, EventKind::Param { index: Fader::GAIN, value: 0.35 })]);
+        }
+        // An ignored event exercises the general, sample-by-sample path.
+        let ignored = [Event::new(31, EventKind::Param { index: 99, value: 0.0 })];
+        for i in 0..160 {
+            let input = if i == 150 { 0.0 } else { -0.71 };
+            assert_eq!(block(&mut manual, input, &[]).to_bits(), block(&mut reference, input, &ignored).to_bits());
+            assert_eq!(manual.now.map(f32::to_bits), reference.now.map(f32::to_bits));
+        }
     }
 }

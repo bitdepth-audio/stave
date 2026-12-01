@@ -1,12 +1,12 @@
 //! A strip's Inserts section, as on a LUNA or Ableton channel: one slot
 //! per plugin (its power light bypasses it, its name opens it in the
-//! device dock, × removes it), "+" to add one from a picker that lists
+//! effects editor, × removes it), "+" to add one from a picker that lists
 //! Bitdepth's plugins first, and Print to record through the chain.
 
 use eframe::egui::{self, pos2, Align2, FontId, Rect, RichText, Sense, Stroke, Vec2};
 
 use super::controls::{toggle, SMALL};
-use super::Mixer;
+use super::{Detail, Mixer};
 use crate::session::{Kind, Track};
 use crate::studio::{self, Installed, Shared};
 use crate::theme::*;
@@ -18,11 +18,11 @@ pub const HEAD: f32 = 22.0;
 /// search text, and the installed plugins (read when it opens).
 pub struct Picker {
     track: u32,
-    /// Opened this frame: the click that opened it must not also close it.
-    fresh: bool,
     at: egui::Pos2,
     search: String,
     list: Vec<Installed>,
+    /// Opened this frame: the click that opened it must not also close it.
+    opening: bool,
 }
 
 impl Mixer {
@@ -51,7 +51,7 @@ impl Mixer {
                 studio::toggle_bypass(st, ins.uid);
             }
             let name_r = Rect::from_min_max(pos2(power.right() + 2.0, row.top()), pos2(row.right() - 14.0, row.bottom()));
-            let nr = ui.interact(name_r, ui.id().with(("ins", ins.uid)), Sense::click()).on_hover_text(format!("{} — {} (open in the device dock)", ins.name, ins.vendor));
+            let nr = ui.interact(name_r, ui.id().with(("ins", ins.uid)), Sense::click()).on_hover_text(format!("{} — {} (open Effects)", ins.name, ins.vendor));
             let blocked = self.blocked.contains(&ins.plugin);
             let ink = if blocked { RED.gamma_multiply(0.7) } else if ins.bypass { DIM } else { FG };
             let label = if blocked { format!("{} (off)", ins.name) } else { ins.name.clone() };
@@ -63,11 +63,12 @@ impl Mixer {
                 }
             } else if nr.double_clicked() {
                 self.focus = Some(ins.uid);
-                self.show_devices = true;
+                self.detail = super::Detail::Devices;
                 self.expand = Some(ins.uid);
             } else if nr.clicked() {
                 self.focus = Some(ins.uid);
-                self.show_devices = true;
+                studio::select(st, t.id);
+                self.detail = Detail::Effects;
             }
             if hover {
                 let x = Rect::from_center_size(pos2(row.right() - 7.0, row.center().y), Vec2::splat(12.0));
@@ -87,13 +88,17 @@ impl Mixer {
         p.rect_stroke(add, 3.0, Stroke::new(1.0, if ar.hovered() { DIM } else { LINE }));
         p.text(add.center(), Align2::CENTER_CENTER, "+", FontId::proportional(13.0), if ar.hovered() { FG } else { DIM });
         if ar.clicked() {
-            self.picker = Some(Picker { track: t.id, fresh: true, at: add.left_bottom(), search: String::new(), list: studio::installed(st) });
+            self.pick_insert(st, t.id, add.left_bottom());
         }
         p.line_segment([area.left_bottom(), area.right_bottom()], Stroke::new(1.0, LINE));
     }
 
+    pub(super) fn pick_insert(&mut self, st: &Shared, track: u32, at: egui::Pos2) {
+        self.picker = Some(Picker { track, at, search: String::new(), list: studio::installed(st), opening: true });
+    }
+
     /// The open picker, over everything.
-    pub(super) fn picker(&mut self, ctx: &egui::Context, st: &Shared) {
+    pub fn picker(&mut self, ctx: &egui::Context, st: &Shared) {
         let Some(pk) = self.picker.as_mut() else { return };
         let mut chosen = None;
         let mut close = false;
@@ -130,8 +135,7 @@ impl Mixer {
             });
         });
         // A click outside closes it (not the click that just opened it).
-        if std::mem::take(&mut pk.fresh) {
-        } else if area.response.clicked_elsewhere() {
+        if !std::mem::take(&mut pk.opening) && area.response.clicked_elsewhere() {
             close = true;
         }
         if let Some(id) = chosen {
@@ -140,7 +144,8 @@ impl Mixer {
             match studio::add_insert(st, track, &id) {
                 Ok(uid) => {
                     self.focus = Some(uid);
-                    self.show_devices = true;
+                    studio::select(st, track);
+                    self.detail = Detail::Effects;
                 }
                 Err(e) => self.error = Some(e),
             }

@@ -4,7 +4,7 @@
 //! - [`Input::open`]: one CoreMIDI client and input port connected to all
 //!   sources, following hot-plug so a newly plugged keyboard connects
 //!   without a reopen. Messages arrive through a lock-free ring.
-//! - [`Receiver::drain`]: called on the main thread once per UI frame.
+//! - [`Receiver::drain`]: drains controller events, optionally waking a dedicated consumer.
 //! - [`host_to_nanos`], [`host_now`]: place a [`Message::time`] (host
 //!   ticks, `mach_absolute_time`) on the DAW's clock.
 //! - [`VirtualSource`]: a CoreMIDI source this process publishes, for

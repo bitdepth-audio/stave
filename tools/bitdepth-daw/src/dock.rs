@@ -32,6 +32,8 @@ const BLANK_W: f32 = 220.0;
 #[derive(Default)]
 pub struct Dock {
     editors: HashMap<u32, Editor>,
+    // Insert IDs are local to a project. A newly opened host instance gets new labels.
+    owners: crate::plugins::AllLabels,
     /// Plugins whose editor would not open (not retried).
     faceless: HashSet<u32>,
     /// The one plugin shown alone at its full size, if one is expanded.
@@ -51,11 +53,16 @@ impl Dock {
     /// `None` only hide the faces. `covered`: something egui draws is
     /// over the faces this frame.
     pub fn show(&mut self, ui: Option<(&mut egui::Ui, Rect)>, frame: &eframe::Frame, s: &Snapshot, st: &Shared, focus: &mut Option<u32>, covered: bool) -> Option<String> {
-        // Close editors whose plugin left the session.
-        let live: HashSet<u32> = s.tracks.iter().flat_map(|t| t.inserts.iter().map(|i| i.uid)).collect();
-        self.editors.retain(|uid, _| live.contains(uid));
-        self.faceless.retain(|uid| live.contains(uid));
-        let track = focus.and_then(|u| s.tracks.iter().find(|t| t.inserts.iter().any(|i| i.uid == u))).or_else(|| s.tracks.iter().find(|t| Some(t.id) == s.selected));
+        // Drop native views of retired instances, even when the next project reuses their IDs.
+        self.owners.retain(|uid, owner| {
+            let same = s.plugins.get(uid).is_some_and(|current| std::sync::Arc::ptr_eq(owner, current));
+            if !same {
+                self.editors.remove(uid);
+                self.faceless.remove(uid);
+            }
+            same
+        });
+        let track = s.tracks.iter().find(|t| Some(t.id) == s.selected);
         let mut shown = HashSet::new();
         let mut error = None;
         if let Some((ui, area)) = ui {
@@ -106,7 +113,12 @@ impl Dock {
     /// One plugin: header, then its face fitted to the dock's height.
     #[allow(clippy::too_many_arguments)]
     fn device(&mut self, ui: &mut egui::Ui, frame: &eframe::Frame, s: &Snapshot, st: &Shared, ins: &Insert, focus: &mut Option<u32>, body_h: f32, clip: Rect, window_h: f64, visible: bool) -> Result<(), String> {
-        let opened = self.editor(frame, st, ins.uid);
+        let opened = if let Some(owner) = s.plugins.get(&ins.uid) {
+            self.owners.entry(ins.uid).or_insert_with(|| owner.clone());
+            self.editor(frame, st, ins.uid)
+        } else {
+            Ok(())
+        };
         let (nw, nh) = self.editors.get(&ins.uid).map_or((f64::from(BLANK_W), f64::from(body_h)), Editor::size);
         let scale = (f64::from(body_h) / nh).min(1.0);
         let (w, h) = ((nw * scale) as f32, (nh * scale) as f32);

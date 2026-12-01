@@ -1,11 +1,14 @@
 //! `InsertControl`: a hosted plugin's main-thread half.
 
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use bitdepth_engine::ring::{Consumer, Producer};
 use stave_host::instance::Layout;
 use stave_host::realtime::{Controller, EditorOwner, Notices, ParamInfo};
+
+use super::{Delivery, Set};
 
 /// The main-thread side of an insert: parameters, state, presets,
 /// notifications and the editor handle. Not `Send`: plugin formats pin
@@ -18,8 +21,12 @@ use stave_host::realtime::{Controller, EditorOwner, Notices, ParamInfo};
 pub struct InsertControl {
     controller: Controller,
     layout: Layout,
-    sets: Producer<(u32, f64)>,
-    echo: Consumer<(u32, f64)>,
+    stereo_outputs: Vec<String>,
+    sets: Producer<Set>,
+    ticket: u64,
+    latest: BTreeMap<u32, Set>,
+    delivery: Arc<Delivery>,
+    echo: Consumer<(u32, f64, u64)>,
     stale: Arc<AtomicBool>,
 }
 
@@ -27,11 +34,13 @@ impl InsertControl {
     pub(super) fn new(
         controller: Controller,
         layout: Layout,
-        sets: Producer<(u32, f64)>,
-        echo: Consumer<(u32, f64)>,
+        stereo_outputs: Vec<String>,
+        sets: Producer<Set>,
+        echo: Consumer<(u32, f64, u64)>,
+        delivery: Arc<Delivery>,
         stale: Arc<AtomicBool>,
     ) -> Self {
-        Self { controller, layout, sets, echo, stale }
+        Self { controller, layout, stereo_outputs, sets, echo, stale, delivery, ticket: 0, latest: BTreeMap::new() }
     }
 
     /// The plugin's own name.
@@ -42,6 +51,23 @@ impl InsertControl {
     /// Driven by notes, with no audio input.
     pub fn is_instrument(&self) -> bool {
         self.layout.is_instrument()
+    }
+
+    /// Real, contiguous stereo output buses advertised by a VST3, including
+    /// buses not activated for this instance. Other formats return no buses.
+    pub fn stereo_output_buses(&self) -> &[String] {
+        &self.stereo_outputs
+    }
+
+    /// Reconfigure this instrument without replacing its kit, controller or processor.
+    ///
+    /// # Safety
+    /// The DAW must own the engine outside its callback during this entire call.
+    pub unsafe fn reconfigure_stereo_outputs(&mut self, count: usize) -> Result<(), String> {
+        // SAFETY: the same suspension contract applies to the native controller.
+        unsafe { self.controller.reconfigure_stereo_outputs(count) }?;
+        self.layout.outputs = 2 * count;
+        Ok(())
     }
 
     /// The plugin's own input and output channel counts (the insert
@@ -73,10 +99,38 @@ impl InsertControl {
         self.controller.display(index, normalized)
     }
 
-    /// The parameter's normalized value now, read from the plugin.
+    /// The plugin's plain value at this normalized position, including its taper.
+    pub fn plain_value(&mut self, index: u32, normalized: f64) -> Option<f64> {
+        self.controller.to_plain(index, normalized)
+    }
+
+    /// A submitted edit is authoritative until the audio block has consumed it.
+    /// CLAP and AU commonly expose only the processor's last completed value.
     pub fn value(&mut self, index: u32) -> Option<f64> {
+        if let Some(set) = self.latest.get(&index) {
+            if set.ticket > self.delivery.processed.load(Ordering::Acquire) {
+                return Some(set.value);
+            }
+        }
         let plain = self.controller.value(index)?;
         self.controller.to_normalized(index, plain)
+    }
+
+    /// Edits the next component state blob may not contain yet, ordered by
+    /// submission. A pending program selection supersedes prior manual values.
+    pub fn pending_values(&self) -> Vec<(u32, f64, bool)> {
+        let processed = self.delivery.processed.load(Ordering::Acquire);
+        let mut sets: Vec<_> = self.latest.values().filter(|s| s.ticket > processed).collect();
+        sets.sort_unstable_by_key(|s| s.ticket);
+        sets.into_iter().filter_map(|s| {
+            let info = self.controller.param(s.index)?;
+            Some((info.id.0, s.value, info.program))
+        }).collect()
+    }
+
+    /// Whether the edits fit in the processor queue.
+    pub fn can_queue_edits(&self, count: usize) -> bool {
+        count <= self.sets.remaining()
     }
 
     /// Set the parameter to `normalized`: queued for the processor's next
@@ -84,13 +138,16 @@ impl InsertControl {
     /// the plugin's controller, so its editor follows. False for a
     /// missing or read-only parameter, or a full queue.
     pub fn set_value(&mut self, index: u32, normalized: f64) -> bool {
-        if self.controller.param(index).is_none_or(|p| p.read_only) {
+        if !normalized.is_finite() || self.controller.param(index).is_none_or(|p| p.read_only) {
             return false;
         }
         let normalized = normalized.clamp(0.0, 1.0);
-        if self.sets.push((index, normalized)).is_err() {
+        let set = Set { ticket: self.ticket + 1, index, value: normalized };
+        if self.sets.push(set).is_err() {
             return false;
         }
+        self.ticket = set.ticket;
+        self.latest.insert(index, set);
         self.controller.sync(index, normalized);
         true
     }
@@ -102,7 +159,11 @@ impl InsertControl {
 
     /// Restore state from [`InsertControl::save_state`].
     pub fn load_state(&mut self, bytes: &[u8]) -> Result<(), String> {
-        self.controller.load_state(bytes).map_err(|e| e.to_string())
+        self.controller.load_state(bytes).map_err(|e| e.to_string())?;
+        self.delivery.discarded.store(self.ticket, Ordering::Release);
+        self.latest.clear();
+        while self.echo.pop().is_some() {}
+        Ok(())
     }
 
     /// The plugin's factory presets: the names of its program-change
@@ -118,7 +179,7 @@ impl InsertControl {
         if index >= info.step_names.len() {
             return false;
         }
-        let normalized = index as f64 / f64::from(info.step_count.max(1));
+        let normalized = index as f64 / f64::from(info.step_count.saturating_sub(1).max(1));
         self.set_value(param, normalized)
     }
 
@@ -134,14 +195,22 @@ impl InsertControl {
     /// the plugin flagged since the last call. On `latency_changed`,
     /// resubmit the graph with this insert so delay compensation follows.
     pub fn poll(&mut self) -> Notices {
-        let sets = &mut self.sets;
+        let (sets, ticket, pending) = (&mut self.sets, &mut self.ticket, &mut self.latest);
         self.controller.drain_edits(|index, value| {
             // A full queue drops the edit; the editor shows the value
             // the plugin's controller holds, so the next edit resyncs.
-            let _ = sets.push((index, value));
+            let set = Set { ticket: *ticket + 1, index, value };
+            if sets.push(set).is_ok() {
+                *ticket = set.ticket;
+                pending.insert(index, set);
+            }
         });
-        while let Some((index, value)) = self.echo.pop() {
-            self.controller.sync(index, value);
+        while let Some((index, value, after_ticket)) = self.echo.pop() {
+            // An automation echo already in flight when the user touched a
+            // control must not rewind that newer controller value.
+            if self.latest.get(&index).is_none_or(|s| s.ticket <= after_ticket) {
+                self.controller.sync(index, value);
+            }
         }
         self.controller.poll()
     }

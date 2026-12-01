@@ -1,0 +1,252 @@
+//! Native channel EQ and stereo-linked dynamics. Neutral strips have no graph node.
+use bitdepth_engine::{ProcessContext, Processor};
+use serde::{Deserialize, Serialize};
+use stave_dsp::effects::{
+    dynamics::{Compressor, GainComputer, Topology},
+    eq::{Band, MinimumPhase},
+};
+use stave_dsp::{
+    units::{db, hz, ms},
+    Stage,
+};
+use std::sync::{
+    atomic::{AtomicU32, AtomicUsize, Ordering},
+    Arc,
+};
+
+pub const BANDS: [f32; 6] = [80., 250., 630., 1600., 4000., 10000.];
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Settings {
+    pub eq: bool,
+    pub bands: [f32; 6],
+    pub comp: bool,
+    pub threshold: f32,
+    pub ratio: f32,
+    pub attack_ms: f32,
+    pub release_ms: f32,
+}
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            eq: false,
+            bands: [0.; 6],
+            comp: false,
+            threshold: -18.,
+            ratio: 3.,
+            attack_ms: 10.,
+            release_ms: 100.,
+        }
+    }
+}
+impl Settings {
+    pub fn neutral(&self) -> bool {
+        *self == Self::default()
+    }
+    pub fn active(&self) -> bool {
+        (self.eq && self.bands.iter().any(|v| *v != 0.)) || (self.comp && self.ratio > 1.)
+    }
+    pub fn key(&self) -> [u64; 12] {
+        let mut key = [0; 12];
+        for (i, v) in self.bands.iter().enumerate() {
+            key[i] = u64::from(v.to_bits());
+        }
+        key[6] = u64::from(self.eq);
+        key[7] = u64::from(self.comp);
+        for (i, v) in [self.threshold, self.ratio, self.attack_ms, self.release_ms]
+            .iter()
+            .enumerate()
+        {
+            key[8 + i] = u64::from(v.to_bits());
+        }
+        key
+    }
+}
+pub struct Strip {
+    eq: Option<[MinimumPhase; 2]>,
+    compressor: Option<Compressor>,
+}
+impl Strip {
+    pub fn new(s: Settings) -> Self {
+        let bands: Vec<_> = BANDS
+            .iter()
+            .zip(s.bands)
+            .filter(|(_, v)| s.eq && *v != 0.)
+            .map(|(&f, v)| Band::Bell {
+                frequency: hz(f),
+                q: 1.0,
+                gain: db(v.clamp(-12., 12.)),
+            })
+            .collect();
+        let eq = (!bands.is_empty()).then(|| std::array::from_fn(|_| MinimumPhase::new(&bands)));
+        let compressor = (s.comp && s.ratio > 1.).then(|| {
+            let mut c = Compressor::new(
+                GainComputer {
+                    threshold_db: s.threshold.clamp(-60., 0.),
+                    ratio: s.ratio.clamp(1., 20.),
+                    knee_db: 3.,
+                },
+                Topology::FeedForward,
+            );
+            c.set_attack(ms(f64::from(s.attack_ms.clamp(0.5, 100.))));
+            c.set_release(ms(f64::from(s.release_ms.clamp(10., 1000.))));
+            c
+        });
+        Self { eq, compressor }
+    }
+}
+impl Processor for Strip {
+    fn tail(&self) -> Option<u32> {
+        None
+    }
+    fn prepare(&mut self, rate: f64, _: usize) {
+        if let Some(eq) = &mut self.eq {
+            for band in eq {
+                band.prepare(rate as f32)
+            }
+        }
+        if let Some(c) = &mut self.compressor {
+            c.prepare(rate as f32)
+        }
+    }
+    fn process(&mut self, cx: &mut ProcessContext) {
+        for i in 0..cx.frames {
+            let mut l = cx.inputs[0][i];
+            let mut r = cx.inputs[1][i];
+            if let Some(eq) = &mut self.eq {
+                l = eq[0].tick(l);
+                r = eq[1].tick(r);
+            }
+            if let Some(c) = &mut self.compressor {
+                let gain = c.tick_keyed(1., l.abs().max(r.abs()));
+                l *= gain;
+                r *= gain;
+            }
+            cx.outputs[0][i] = l;
+            cx.outputs[1][i] = r;
+        }
+    }
+}
+
+// Only the displayed channel gets a tap. The audio thread publishes one 4:1
+// decimated stream; note analysis runs on the GUI side, at most ten times/s.
+const WINDOW: usize = 1024;
+pub struct PitchFeed {
+    samples: [AtomicU32; WINDOW * 2],
+    head: AtomicUsize,
+}
+impl PitchFeed {
+    pub fn new() -> Self {
+        Self {
+            samples: std::array::from_fn(|_| AtomicU32::new(0)),
+            head: AtomicUsize::new(0),
+        }
+    }
+    pub fn read(&self, rate: f64) -> Option<f64> {
+        let end = self.head.load(Ordering::Acquire);
+        if end < WINDOW {
+            return None;
+        }
+        let block = std::array::from_fn(|i| {
+            f32::from_bits(self.samples[(end - WINDOW + i) % (WINDOW * 2)].load(Ordering::Relaxed))
+        });
+        if self.head.load(Ordering::Acquire).wrapping_sub(end) >= WINDOW {
+            return None;
+        }
+        pitch(&block, rate / 4.)
+    }
+}
+pub struct PitchTap {
+    channels: [usize; 2],
+    feed: Arc<PitchFeed>,
+    count: usize,
+    sum: [f32; 2],
+    head: usize,
+}
+impl PitchTap {
+    pub fn new(feed: Arc<PitchFeed>, channels: [usize; 2]) -> Self {
+        Self {
+            head: feed.head.load(Ordering::Acquire),
+            channels,
+            feed,
+            count: 0,
+            sum: [0.; 2],
+        }
+    }
+}
+impl Processor for PitchTap {
+    fn prepare(&mut self, _: f64, _: usize) {}
+    fn tail(&self) -> Option<u32> {
+        None
+    }
+    fn process(&mut self, cx: &mut ProcessContext) {
+        for i in 0..cx.frames {
+            for (ch, sum) in self.sum.iter_mut().enumerate() {
+                *sum += cx.inputs[self.channels[ch]][i];
+            }
+            self.count += 1;
+            if self.count == 4 {
+                let [l, r] = self.sum;
+                let mono = if l.abs() >= r.abs() { l } else { r };
+                self.feed.samples[self.head % (WINDOW * 2)]
+                    .store((0.25 * mono).to_bits(), Ordering::Relaxed);
+                self.head = self.head.wrapping_add(1);
+                self.count = 0;
+                self.sum = [0.; 2];
+            }
+        }
+        self.feed.head.store(self.head, Ordering::Release);
+    }
+}
+fn pitch(x: &[f32; WINDOW], rate: f64) -> Option<f64> {
+    let min = (rate / 1300.).floor().max(2.) as usize;
+    let max = ((rate / 45.).ceil() as usize).min(WINDOW / 2 - 1);
+    let n = WINDOW - max;
+    let mean = x.iter().sum::<f32>() / WINDOW as f32;
+    let power = x.iter().map(|v| (v - mean) * (v - mean)).sum::<f32>() / WINDOW as f32;
+    if power < 1e-7 || min + 2 >= max {
+        return None;
+    }
+    let mut diff = [1.; WINDOW / 2];
+    let mut total = 0.;
+    for lag in 1..=max {
+        let mut sum = 0.;
+        for i in 0..n {
+            let d = x[i] - x[i + lag];
+            sum += d * d;
+        }
+        total += sum;
+        diff[lag] = if total > 0. {
+            sum * lag as f32 / total
+        } else {
+            1.
+        };
+        if lag >= min + 2
+            && diff[lag - 1] < 0.12
+            && diff[lag - 1] <= diff[lag - 2]
+            && diff[lag - 1] < diff[lag]
+        {
+            let (a, b, c) = (diff[lag - 2], diff[lag - 1], diff[lag]);
+            let denom = a - 2. * b + c;
+            let offset = if denom > 1e-12 {
+                (0.5 * (a - c) / denom).clamp(-0.5, 0.5)
+            } else {
+                0.
+            };
+            return Some(rate / ((lag - 1) as f64 + f64::from(offset)));
+        }
+    }
+    None
+}
+
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Master {
+    pub strip: Settings,
+    pub pan: f32,
+}
+impl Master {
+    pub fn neutral(&self) -> bool {
+        *self == Self::default()
+    }
+}

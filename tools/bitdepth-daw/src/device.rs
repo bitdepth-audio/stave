@@ -81,6 +81,21 @@ fn config(choice: &DeviceChoice) -> Result<StreamConfig, String> {
 }
 
 impl Device {
+    /// Drive the normal playback engine a block at a time, without opening a hardware stream.
+    #[cfg(test)]
+    pub fn without_stream() -> Result<(Device, EngineHandle), String> {
+        let (handle, engine) = Engine::new(EngineConfig::new(48_000.0, 128));
+        let driver = Driver::new(engine).map_err(|e| e.to_string())?;
+        let status = DeviceStatus {
+            sample_rate: 48_000.0,
+            buffer_frames: 128,
+            output_channels: 2,
+            output_names: vec!["Left".into(), "Right".into()],
+            ..Default::default()
+        };
+        Ok((Device { backend: Backend::Hardware(Box::new(driver)), status }, handle))
+    }
+
     /// An engine on `choice`'s devices.
     pub fn open(choice: &DeviceChoice) -> Result<(Device, EngineHandle), String> {
         let workers = std::thread::available_parallelism().map_or(1, |n| n.get()).clamp(1, 4);

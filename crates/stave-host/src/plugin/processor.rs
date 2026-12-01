@@ -8,7 +8,7 @@
 //! buffer is reserved at split time; a change or note past capacity is
 //! counted in [`HostStats`], never allocated for.
 
-use std::sync::Arc;
+use std::sync::{atomic::{AtomicUsize, Ordering}, Arc};
 
 use stave_vst3_sys::{
     AudioBusBuffers, IAudioProcessorVtbl, ProcessContext, ProcessData, PROCESS_MODE_REALTIME,
@@ -30,6 +30,8 @@ pub struct Vst3Processor {
     pub(super) core: Arc<Vst3Core>,
     pub(super) layout: Layout,
     pub(super) io: Io,
+    /// Enabled L/R pairs on a reconfigurable instrument, or zero after failed recovery.
+    pub(super) stereo_buses: Option<Arc<AtomicUsize>>,
     pub(super) events: Box<EventList>,
     pub(super) changes: Box<ParamChanges>,
     /// The free-running context used when a block brings no transport.
@@ -91,7 +93,11 @@ impl Vst3Processor {
 
 impl Processor for Vst3Processor {
     fn layout(&self) -> Layout {
-        self.layout
+        let mut layout = self.layout;
+        if let Some(buses) = &self.stereo_buses {
+            layout.outputs = 2 * buses.load(Ordering::Acquire);
+        }
+        layout
     }
 
     fn latency(&self) -> u32 {
@@ -103,7 +109,7 @@ impl Processor for Vst3Processor {
     }
 
     fn process(&mut self, inputs: &[&[f32]], outputs: &mut [&mut [f32]], cx: &Block<'_>) {
-        let l = self.layout;
+        let l = self.layout();
         let n = block_length(inputs, outputs, l.inputs, l.outputs, l.max_block);
         if n == 0 {
             return;
@@ -165,24 +171,20 @@ pub(super) unsafe fn call_process(
         silence_flags: 0,
         channel_buffers_32: io.in_ptrs.as_mut_ptr(),
     };
-    let mut out_bus = AudioBusBuffers {
-        num_channels: layout.outputs as i32,
-        silence_flags: 0,
-        channel_buffers_32: io.out_ptrs.as_mut_ptr(),
-    };
+    let bus_count = io.bind_output_buses(layout.outputs);
     let mut data = ProcessData {
         process_mode: PROCESS_MODE_REALTIME,
         symbolic_sample_size: SAMPLE_SIZE_32,
         num_samples: frames as i32,
         num_inputs: i32::from(layout.inputs > 0),
-        num_outputs: i32::from(layout.outputs > 0),
+        num_outputs: bus_count as i32,
         inputs: if layout.inputs > 0 {
             &mut in_bus
         } else {
             std::ptr::null_mut()
         },
-        outputs: if layout.outputs > 0 {
-            &mut out_bus
+        outputs: if bus_count > 0 {
+            io.out_buses.as_mut_ptr()
         } else {
             std::ptr::null_mut()
         },

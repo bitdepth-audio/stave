@@ -7,6 +7,8 @@
 //! A [`LoadedPlugin`](super::LoadedPlugin) owns one; a split plugin's two
 //! halves share one (`Arc`), and whichever half drops last tears it down.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use stave_vst3_sys::{IAudioProcessorVtbl, IComponentVtbl, K_OUT_OF_MEMORY, K_RESULT_OK};
 
 use crate::instance::{StateError, Tail};
@@ -20,8 +22,8 @@ use super::factory::Factory;
 use super::module::Module;
 
 pub(crate) struct Vst3Core {
-    pub active: bool,
-    pub processing: bool,
+    pub active: AtomicBool,
+    pub processing: AtomicBool,
     // ---- dropped in declaration order (= teardown order).
     pub _connection: Option<Connection>,
     pub controller: Option<Controller>,
@@ -46,6 +48,35 @@ unsafe impl Send for Vst3Core {}
 unsafe impl Sync for Vst3Core {}
 
 impl Vst3Core {
+    /// These lifecycle changes run on the control thread with processing suspended.
+    pub fn set_active(&self, active: bool) -> Result<(), super::HostError> {
+        if self.active.load(Ordering::Relaxed) == active {
+            return Ok(());
+        }
+        let c = &self.component;
+        // SAFETY: live component, called from its control thread.
+        let result = unsafe { (c.vtbl().set_active)(c.as_ptr(), u8::from(active)) };
+        if result != K_RESULT_OK {
+            return Err(super::HostError::call("setActive")(result));
+        }
+        self.active.store(active, Ordering::Relaxed);
+        Ok(())
+    }
+
+    pub fn set_processing(&self, processing: bool) -> Result<(), super::HostError> {
+        if self.processing.load(Ordering::Relaxed) == processing {
+            return Ok(());
+        }
+        let p = &self.processor;
+        // SAFETY: live processor with no process call in flight.
+        let result = unsafe { (p.vtbl().set_processing)(p.as_ptr(), u8::from(processing)) };
+        if result != K_RESULT_OK && result != stave_vst3_sys::K_NOT_IMPLEMENTED {
+            return Err(super::HostError::call("setProcessing")(result));
+        }
+        self.processing.store(processing, Ordering::Relaxed);
+        Ok(())
+    }
+
     /// The object that creates the plugin's editor view: the controller
     /// (the separate one for split plugins), else the single-object
     /// component. Borrowed: valid while this core lives.
@@ -129,10 +160,10 @@ impl Drop for Vst3Core {
         }
         // SAFETY: live objects; the flags record what succeeded.
         unsafe {
-            if self.processing {
+            if *self.processing.get_mut() {
                 (self.processor.vtbl().set_processing)(self.processor.as_ptr(), 0);
             }
-            if self.active {
+            if *self.active.get_mut() {
                 (self.component.vtbl().set_active)(self.component.as_ptr(), 0);
             }
         }

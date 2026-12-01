@@ -46,7 +46,7 @@ struct Lent {
 enum Then {
     Export { options: Options, folder: PathBuf, project: String, stems: Vec<String> },
     Bounce { track: u32, start: f64 },
-    Freeze { track: u32 },
+    Freeze { track: u32, start: f64 },
 }
 
 impl Studio {
@@ -85,6 +85,7 @@ impl Studio {
                     }
                 }
                 j.finish(r);
+                super::lock(&shared).notify();
             })
             .map_err(|e| format!("could not start the render: {e}"))?;
         if self.busy == "playing" {
@@ -112,6 +113,7 @@ impl Studio {
         let latency: Vec<u32> = taps.made.iter().map(|t| rig.arrival(t.node)).collect();
         self.job = Some(job.clone());
         self.busy = RENDERING;
+        self.notify();
         self.error = None;
         if let Err(std::sync::mpsc::SendError(back)) = tx.send(Lent { rig, engine, taps, latency, rate }) {
             self.resume(back.rig, back.engine);
@@ -125,6 +127,7 @@ impl Studio {
     fn resume(&mut self, rig: crate::rig::Rig, engine: Box<bitdepth_engine::AudioEngine>) {
         self.rig = Some(rig);
         self.busy = "";
+        self.notify();
         self.sync_transport();
         self.rebuild();
         self.push_faders();
@@ -154,12 +157,12 @@ impl Studio {
         self.checkpoint("Bounce track", None);
         self.next_clip += 1;
         let t = &self.tracks[ti];
-        let clip = Clip { id: self.next_clip, name: format!("{} (bounced)", t.name), file, start, offset: 0.0, length, fade_in: 0.0, fade_out: 0.0, notes: Vec::new(), expression: Vec::new() };
+        let clip = Clip { id: self.next_clip, name: format!("{} (bounced)", t.name), file, start, offset: 0.0, length, fade_in: 0.0, fade_out: 0.0, notes: Default::default(), expression: Vec::new() };
         if t.kind == Kind::Midi {
             let mut b = Track::new(self.next, Kind::Audio, format!("{} (bounced)", t.name));
             self.next += 1;
             (b.volume_db, b.pan, b.sends, b.output) = (t.volume_db, t.pan, t.sends.clone(), t.output.clone());
-            b.clips = vec![clip];
+            b.clips = vec![clip].into();
             self.tracks[ti].mute = true;
             self.selected = Some(b.id);
             self.tracks.insert(ti + 1, b);
@@ -168,8 +171,10 @@ impl Studio {
             let uids: Vec<u32> = t.inserts.drain(..).map(|i| i.uid).collect();
             t.automation.retain(|e| !matches!(e.param, crate::automation::Param::Plugin { insert, .. } if uids.contains(&insert)));
             t.lanes.retain(|p| !matches!(p, crate::automation::Param::Plugin { insert, .. } if uids.contains(insert)));
-            t.clips = vec![clip];
+            t.clips = vec![clip].into();
             t.frozen = None;
+            t.frozen_start = None;
+            if t.plugin_input.is_some() { t.disconnect_plugin_input(); }
         }
         self.save();
         self.rebuild();
@@ -178,9 +183,10 @@ impl Studio {
     }
 
     /// Freeze track `id` with the render in `file`, or unfreeze it (`None`).
-    pub(super) fn apply_freeze(&mut self, id: u32, file: Option<String>) -> Result<(), String> {
+    pub(super) fn apply_freeze(&mut self, id: u32, file: Option<String>, start: Option<f64>) -> Result<(), String> {
         let ti = self.tracks.iter().position(|t| t.id == id).ok_or("the track is gone")?;
         self.checkpoint(if file.is_some() { "Freeze track" } else { "Unfreeze track" }, None);
+        self.tracks[ti].frozen_start = start;
         self.tracks[ti].frozen = file;
         self.save();
         self.rebuild();
@@ -197,7 +203,16 @@ impl Studio {
         if t.kind == Kind::Midi && t.inserts.is_empty() {
             return Err("the MIDI track has no instrument".into());
         }
-        let (a, b) = export::track_span(t, self.transport.tempo).ok_or("the track has no clips")?;
+        if t.parked_plugin_input.is_some() { return Err("Reconnect this instrument output before rendering the channel".into()); }
+        if t.split_instrument().is_some() {
+            return Err("Freeze or bounce the receiving audio tracks to keep the instrument's outputs separate".into());
+        }
+        let playing = if t.hears_plugin_input(false) {
+            let input = t.plugin_input.unwrap();
+            self.tracks.iter().find(|s| s.id == input.track && s.split_instrument()
+                .is_some_and(|i| i.uid == input.insert && input.bus < i.stereo_outputs)).ok_or("The instrument source is unavailable")?
+        } else { t };
+        let (a, b) = export::track_span(playing, self.transport.tempo).ok_or("the track has no clips to render")?;
         let rate = self.rig.as_ref().ok_or("no audio device: pick one in Audio settings (⌘,)")?.status().sample_rate;
         let plan = Plan { frames: ((b - a) * rate).round() as u64, tail: (TAIL_S * rate) as u64 };
         let start = a * self.transport.tempo / 60.0;
@@ -206,7 +221,7 @@ impl Studio {
 }
 
 /// The studio, if `dir` is still the open project.
-fn same_project<'a>(st: &'a Shared, dir: &Path) -> Result<std::sync::MutexGuard<'a, Studio>, String> {
+fn same_project<'a>(st: &'a Shared, dir: &Path) -> Result<super::StudioGuard<'a>, String> {
     let s = crate::studio::lock(st);
     if s.dir == dir { Ok(s) } else { Err("another project was opened during the render".into()) }
 }
@@ -229,11 +244,11 @@ fn finish(st: &Shared, dir: &Path, then: Then, taps: &Taps, recs: Vec<[Vec<f32>;
             s.apply_bounce(track, file.clone(), start)?;
             Ok(Outcome { files: vec![dir.join(file)], loudness: None })
         }
-        Then::Freeze { track } => {
+        Then::Freeze { track, start } => {
             let rec = take(Point::Chain(track)).ok_or("the track was not rendered")?;
             let mut s = same_project(st, dir)?;
             let file = s.add_render(dir, &format!("freeze-{track}"), &rec)?;
-            s.apply_freeze(track, Some(file.clone()))?;
+            s.apply_freeze(track, Some(file.clone()), Some(start))?;
             Ok(Outcome { files: vec![dir.join(file)], loudness: None })
         }
     }
@@ -270,8 +285,8 @@ pub fn freeze(st: &Shared, id: u32, on: bool) -> Result<Option<Arc<Job>>, String
     let frozen = s.frozen(id);
     match (on, frozen) {
         (true, true) | (false, false) => Ok(None),
-        (false, true) => s.apply_freeze(id, None).map(|()| None),
-        (true, false) => s.render_track(st, id, "Freeze", |_| Then::Freeze { track: id }).map(Some),
+        (false, true) => s.apply_freeze(id, None, None).map(|()| None),
+        (true, false) => s.render_track(st, id, "Freeze", |start| Then::Freeze { track: id, start }).map(Some),
     }
 }
 
@@ -306,7 +321,7 @@ mod tests {
     }
 
     fn clip(id: u32, start: f64) -> Clip {
-        Clip { id, name: format!("c{id}"), file: String::new(), start, offset: 0.0, length: 1.0, fade_in: 0.0, fade_out: 0.0, notes: Vec::new(), expression: Vec::new() }
+        Clip { id, name: format!("c{id}"), file: String::new(), start, offset: 0.0, length: 1.0, fade_in: 0.0, fade_out: 0.0, notes: Default::default(), expression: Vec::new() }
     }
 
     /// Half a second of a 0.5 DC "render" (at 48 kHz, with no device).
@@ -318,10 +333,10 @@ mod tests {
     fn bounce_in_place_replaces_clips_and_plugins_and_undo_restores_them() {
         let (mut s, dir) = studio("audio");
         let mut t = Track::new(1, Kind::Audio, "Gtr".into());
-        t.clips = vec![clip(1, 2.0), clip(2, 6.0)];
-        t.inserts = vec![Insert { uid: 7, plugin: "x".into(), name: "Amp".into(), vendor: String::new(), bypass: false, state: vec![1, 2] }];
+        t.clips = vec![clip(1, 2.0), clip(2, 6.0)].into();
+        t.inserts = vec![Insert { uid: 7, stereo_outputs: 1, plugin: "x".into(), name: "Amp".into(), vendor: String::new(), bypass: false, state: vec![1, 2].into(), values: Default::default() }];
         t.automation = vec![Envelope::new(Param::Plugin { insert: 7, index: 0 }), Envelope::new(Param::Volume)];
-        s.tracks = vec![t];
+        s.tracks = vec![t].into();
         let before = s.tracks[0].clone();
         let file = s.add_render(&dir, "bounce-1", &render()).unwrap();
         s.apply_bounce(1, file.clone(), 2.0).unwrap();
@@ -345,10 +360,10 @@ mod tests {
     fn bouncing_a_midi_track_makes_an_audio_track_and_mutes_the_original() {
         let (mut s, dir) = studio("midi");
         let mut t = Track::new(1, Kind::Midi, "Keys".into());
-        t.clips = vec![clip(1, 0.0)];
-        t.inserts = vec![Insert { uid: 7, plugin: "x".into(), name: "Synth".into(), vendor: String::new(), bypass: false, state: Vec::new() }];
+        t.clips = vec![clip(1, 0.0)].into();
+        t.inserts = vec![Insert { uid: 7, stereo_outputs: 1, plugin: "x".into(), name: "Synth".into(), vendor: String::new(), bypass: false, state: Default::default(), values: Default::default() }];
         t.volume_db = -3.0;
-        s.tracks = vec![t, Track::new(2, Kind::Return, "A".into())];
+        s.tracks = vec![t, Track::new(2, Kind::Return, "A".into())].into();
         let file = s.add_render(&dir, "bounce-1", &render()).unwrap();
         s.apply_bounce(1, file, 0.0).unwrap();
         let names: Vec<(&str, Kind, bool)> = s.tracks.iter().map(|t| (t.name.as_str(), t.kind, t.mute)).collect();
@@ -365,10 +380,10 @@ mod tests {
     fn a_frozen_track_locks_its_plugins_until_unfrozen() {
         let (mut s, dir) = studio("freeze");
         let mut t = Track::new(1, Kind::Audio, "Gtr".into());
-        t.clips = vec![clip(1, 0.0)];
-        s.tracks = vec![t];
+        t.clips = vec![clip(1, 0.0)].into();
+        s.tracks = vec![t].into();
         let file = s.add_render(&dir, "freeze-1", &render()).unwrap();
-        s.apply_freeze(1, Some(file)).unwrap();
+        s.apply_freeze(1, Some(file), Some(0.0)).unwrap();
         let st: Shared = Arc::new(Mutex::new(s));
         assert_eq!(crate::studio::add_insert(&st, 1, "anything"), Err(FROZEN.to_string()));
         assert_eq!(freeze(&st, 1, false).map(|j| j.is_none()), Ok(true), "unfreezing needs no render");

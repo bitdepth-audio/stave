@@ -21,6 +21,23 @@ use bitdepth_plugins::{EditorOwner, Insert as Loaded, InsertControl, PluginInfo}
 use crate::processors::{NotesWriter, Sequenced, Timed, TimedExpr};
 use crate::session::{ExprKind, Insert, Kind, Track};
 
+/// Keep asynchronous plugin loaders moving when the studio runs without a window.
+pub fn service_run_loop(period: Duration) {
+    let start = Instant::now();
+    #[cfg(target_os = "macos")]
+    {
+        #[link(name = "CoreFoundation", kind = "framework")]
+        unsafe extern "C" {
+            static kCFRunLoopDefaultMode: *const std::ffi::c_void;
+            fn CFRunLoopRunInMode(mode: *const std::ffi::c_void, seconds: f64, return_after_source: u8) -> i32;
+        }
+        // SAFETY: the CLI owner thread services its own run loop using CoreFoundation's static mode.
+        unsafe { CFRunLoopRunInMode(kCFRunLoopDefaultMode, period.as_secs_f64(), 0); }
+    }
+    // A run loop without sources may return immediately.
+    thread::sleep(period.saturating_sub(start.elapsed()));
+}
+
 /// Plugin parameters a lane can automate (each one costs a lane).
 pub const AUTOMATABLE: usize = 256;
 /// How long a removed plugin's control outlives its processor's retirement.
@@ -51,7 +68,10 @@ impl<T> MainThread<T> {
 /// automatable ones) and its presets.
 #[derive(Debug, Default)]
 pub struct Labels {
+    pub output_buses: Vec<String>,
     pub params: Vec<String>,
+    /// Parameter indices that the plugin exposes in a generic editor.
+    pub visible_params: Vec<u32>,
     pub presets: Vec<String>,
 }
 
@@ -60,6 +80,7 @@ pub type AllLabels = HashMap<u32, Arc<Labels>>;
 
 /// One loaded insert: its control, its parameters' lane writers, its labels.
 pub struct Plugin {
+    pub stereo_outputs: u8,
     pub control: InsertControl,
     pub lanes: Vec<LaneWriter>,
     pub labels: Arc<Labels>,
@@ -67,8 +88,98 @@ pub struct Plugin {
     pub notes: Option<NotesWriter>,
 }
 
+impl Plugin {
+    /// Snapshot a hosted component and refresh manual values, including edits
+    /// still queued for a silent processor. An unreadable blob stays intact.
+    pub fn capture(&mut self, ins: &mut Insert) -> bool {
+        let pending = self.control.pending_values();
+        let saved = self.control.save_state().ok();
+        if !ins.values.is_empty() {
+            for index in 0..self.control.params().len() {
+                let id = self.control.params()[index].id.0;
+                if let Some(slot) = ins.values.get_mut(&id) {
+                    if let Some(value) = self.control.value(index as u32).filter(|v| v.is_finite()) {
+                        *slot = value;
+                    }
+                }
+            }
+        }
+        for (id, value, program) in pending {
+            if program {
+                ins.values.clear();
+            }
+            ins.values.insert(id, value);
+        }
+        if let Some(bytes) = saved {
+            if bytes.as_slice() != ins.state.as_slice() {
+                ins.state = bytes.into();
+            }
+            true
+        } else {
+            false
+        }
+    }
+
+    /// The UI thread is the sole producer. Reserving room for this snapshot
+    /// before the first change keeps a busy queue from partially applying it.
+    pub fn check_restore(&self, ins: &Insert) -> Result<(), String> {
+        let mut count = 0;
+        for info in self.control.params().iter().filter(|p| !p.read_only) {
+            if let Some(value) = ins.values.get(&info.id.0) {
+                if !value.is_finite() {
+                    return Err("the saved parameter value is not finite".into());
+                }
+                count += 1;
+            }
+        }
+        if !self.control.can_queue_edits(count) {
+            return Err("the plugin's parameter queue is full; try again".into());
+        }
+        Ok(())
+    }
+
+    /// The same restore path serves newly opened inserts, scenes and undo.
+    pub fn restore(&mut self, ins: &Insert) -> Result<(), String> {
+        self.check_restore(ins)?;
+        if !ins.state.is_empty() {
+            self.control.load_state(&ins.state)?;
+        }
+        self.apply_values(ins)
+    }
+
+    pub fn restore_values(&mut self, ins: &Insert) -> Result<(), String> {
+        self.check_restore(ins)?;
+        self.apply_values(ins)
+    }
+
+    fn apply_values(&mut self, ins: &Insert) -> Result<(), String> {
+        // Program selection can reset other parameters. Apply it first, then
+        // overlay any individual edits using the current plugin's own IDs.
+        let mut changed_program = false;
+        for program in [true, false] {
+            for index in 0..self.control.params().len() {
+                let info = &self.control.params()[index];
+                if info.read_only || info.program != program {
+                    continue;
+                }
+                if let Some(&value) = ins.values.get(&info.id.0) {
+                    if !changed_program && self.control.value(index as u32).is_some_and(|v| (v - value).abs() < 1e-9) {
+                        continue;
+                    }
+                    changed_program |= program;
+                    if !self.control.set_value(index as u32, value) {
+                        return Err("could not restore the plugin's parameter values".into());
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 pub struct PluginHost {
     pub loaded: HashMap<u32, Plugin>,
+    labels: Arc<AllLabels>,
     /// Removed plugins, kept until their processors are surely retired.
     lingering: Vec<(Instant, Plugin)>,
     /// Plugins that crashed the app while loading (not loaded again).
@@ -81,7 +192,7 @@ pub struct PluginHost {
 
 impl PluginHost {
     pub fn new() -> Self {
-        PluginHost { loaded: HashMap::new(), lingering: Vec::new(), blocked: crate::safe_mode::Blocklist::load(), failed: HashMap::new() }
+        PluginHost { loaded: HashMap::new(), labels: Arc::default(), lingering: Vec::new(), blocked: crate::safe_mode::Blocklist::load(), failed: HashMap::new() }
     }
 
     /// Open every insert the session has that is not loaded (restoring its
@@ -93,6 +204,7 @@ impl PluginHost {
         let keep: Vec<u32> = want.iter().map(|i| i.uid).collect();
         for uid in self.loaded.keys().copied().filter(|u| !keep.contains(u)).collect::<Vec<_>>() {
             if let Some(p) = self.loaded.remove(&uid) {
+                Arc::make_mut(&mut self.labels).remove(&uid);
                 self.lingering.push((Instant::now(), p));
             }
         }
@@ -103,16 +215,10 @@ impl PluginHost {
             if self.loaded.contains_key(&ins.uid) || self.failed.contains_key(&ins.uid) || self.blocked.blocked(&ins.plugin) {
                 continue;
             }
-            match crate::safe_mode::guarded(&ins.plugin, || Self::open(ins, catalog, sample_rate, max_block)) {
-                Ok((processor, mut plugin)) => {
-                    let processor: Box<dyn Processor> = if instruments.contains(&ins.uid) {
-                        let (seq, notes) = Sequenced::new(Box::new(processor));
-                        plugin.notes = Some(notes);
-                        Box::new(seq)
-                    } else {
-                        Box::new(processor)
-                    };
-                    self.loaded.insert(ins.uid, plugin);
+            let instrument = instruments.contains(&ins.uid);
+            match Self::prepare(ins, catalog, sample_rate, max_block, instrument) {
+                Ok((processor, plugin)) => {
+                    self.replace(ins.uid, plugin);
                     fresh.insert(ins.uid, processor);
                 }
                 Err(e) => {
@@ -124,12 +230,32 @@ impl PluginHost {
         fresh
     }
 
+    pub fn prepare(ins: &Insert, catalog: &[PluginInfo], rate: f64, block: usize, instrument: bool) -> Result<(Box<dyn Processor>, Plugin), String> {
+        let (processor, mut plugin) = crate::safe_mode::guarded(&ins.plugin, || Self::open(ins, catalog, rate, block))?;
+        let processor: Box<dyn Processor> = if instrument {
+            let (seq, notes) = Sequenced::new(Box::new(processor));
+            plugin.notes = Some(notes);
+            Box::new(seq)
+        } else {
+            Box::new(processor)
+        };
+        Ok((processor, plugin))
+    }
+
+    pub fn replace(&mut self, uid: u32, plugin: Plugin) {
+        Arc::make_mut(&mut self.labels).insert(uid, plugin.labels.clone());
+        if let Some(old) = self.loaded.insert(uid, plugin) {
+            self.lingering.push((Instant::now(), old));
+        }
+    }
+
     fn open(ins: &Insert, catalog: &[PluginInfo], sample_rate: f64, max_block: usize) -> Result<(bitdepth_plugins::InsertProcessor, Plugin), String> {
         let info = catalog.iter().find(|p| p.id.to_string() == ins.plugin).ok_or("not installed on this Mac")?;
-        let (mut processor, mut control) = Loaded::open(info, sample_rate, max_block)?;
-        if !ins.state.is_empty() {
-            control.load_state(&ins.state)?;
-        }
+        let (mut processor, control) = if ins.stereo_outputs > 1 {
+            Loaded::open_stereo_outputs(info, sample_rate, max_block, usize::from(ins.stereo_outputs))?
+        } else {
+            Loaded::open(info, sample_rate, max_block)?
+        };
         // A lane per parameter, so any of them can be automated later.
         let n = control.params().len().min(AUTOMATABLE);
         let mut lanes = Vec::with_capacity(n);
@@ -138,8 +264,15 @@ impl PluginHost {
             processor.automate(i as u32, r)?;
             lanes.push(w);
         }
-        let labels = Arc::new(Labels { params: control.params().iter().take(n).map(|p| p.name.clone()).collect(), presets: control.presets().to_vec() });
-        Ok((processor, Plugin { control, lanes, labels, notes: None }))
+        let labels = Arc::new(Labels {
+            output_buses: control.stereo_output_buses().to_vec(),
+            params: control.params().iter().take(n).map(|p| p.name.clone()).collect(),
+            visible_params: control.params().iter().enumerate().filter(|(_, p)| !p.flags.hidden).map(|(i, _)| i as u32).collect(),
+            presets: control.presets().to_vec(),
+        });
+        let mut plugin = Plugin { stereo_outputs: ins.stereo_outputs, control, lanes, labels, notes: None };
+        plugin.restore(ins)?;
+        Ok((processor, plugin))
     }
 
     /// Hand each MIDI track's notes and expression to its instrument (see
@@ -153,18 +286,13 @@ impl PluginHost {
     }
 
     /// Every loaded insert's labels.
-    pub fn labels(&self) -> AllLabels {
-        self.loaded.iter().map(|(uid, p)| (*uid, p.labels.clone())).collect()
+    pub fn labels(&self) -> Arc<AllLabels> {
+        self.labels.clone()
     }
 
     /// What insert `uid`'s own editor opens from.
     pub fn editor_owner(&self, uid: u32) -> Option<EditorOwner> {
         self.loaded.get(&uid)?.control.editor_owner()
-    }
-
-    /// Each insert's current state, by uid (for saving).
-    pub fn states(&mut self) -> HashMap<u32, Vec<u8>> {
-        self.loaded.iter_mut().filter_map(|(uid, p)| p.control.save_state().ok().map(|s| (*uid, s))).collect()
     }
 
     /// Hand each plugin parameter's envelope to its lane (a lane with no
@@ -241,7 +369,7 @@ mod tests {
     fn track(expression: Vec<Expr>) -> Track {
         let mut t = Track::new(1, Kind::Midi, "Keys".into());
         let note = Note { beat: 0.0, len: 0.25, key: 60, velocity: 0.9 };
-        t.clips = vec![Clip { id: 1, name: String::new(), file: String::new(), start: 0.0, offset: 0.0, length: 8.0, fade_in: 0.0, fade_out: 0.0, notes: vec![note], expression }];
+        t.clips = vec![Clip { id: 1, name: String::new(), file: String::new(), start: 0.0, offset: 0.0, length: 8.0, fade_in: 0.0, fade_out: 0.0, notes: vec![note].into(), expression }].into();
         t
     }
 

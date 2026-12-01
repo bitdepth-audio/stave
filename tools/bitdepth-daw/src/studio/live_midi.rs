@@ -5,9 +5,8 @@
 //! aftertouch are written into a take that becomes a clip at the start
 //! marker when the transport stops.
 //!
-//! Messages are drained on the main thread a frame or so after they
-//! arrive; each is placed by its own timestamp (its age when drained),
-//! so recorded timing is as tight as the engine's block, not the UI's.
+//! Controller delivery runs independently of paint. Timestamp each recorded
+//! note against the playhead after the studio lock has been acquired.
 
 use std::collections::{HashMap, HashSet};
 
@@ -62,13 +61,13 @@ pub struct MidiTake {
 
 impl Studio {
     /// The MIDI tracks a controller plays now, with their instrument's uid.
-    fn midi_targets(&self) -> Vec<(u32, u32)> {
+    fn midi_targets(&self) -> Vec<(u32, bitdepth_engine::NodeId)> {
         let playable = |t: &&crate::session::Track| t.kind == Kind::Midi && !t.inserts.is_empty();
-        let armed: Vec<(u32, u32)> = self.tracks.iter().filter(playable).filter(|t| t.arm).map(|t| (t.id, t.inserts[0].uid)).collect();
+        let armed: Vec<(u32, bitdepth_engine::NodeId)> = self.tracks.iter().filter(playable).filter(|t| t.arm).map(|t| (t.id, crate::graph::plugin(t.inserts[0].uid))).collect();
         if !armed.is_empty() {
             return armed;
         }
-        self.tracks.iter().filter(playable).filter(|t| Some(t.id) == self.selected).map(|t| (t.id, t.inserts[0].uid)).collect()
+        self.tracks.iter().filter(playable).filter(|t| Some(t.id) == self.selected).map(|t| (t.id, crate::graph::plugin(t.inserts[0].uid))).collect()
     }
 
     /// Start a MIDI take (with the transport, when recording starts).
@@ -100,7 +99,7 @@ impl Studio {
                 length: beats,
                 fade_in: 0.0,
                 fade_out: 0.0,
-                notes: super::midi::tidy(take.notes.remove(&track).unwrap_or_default()),
+                notes: super::midi::tidy(take.notes.remove(&track).unwrap_or_default()).into(),
                 expression: super::midi::tidy_expression(take.expression.remove(&track).unwrap_or_default()),
             };
             self.place(ti, clip);
@@ -188,7 +187,7 @@ mod tests {
         s.end_midi_take(8.0);
         let clip = s.tracks.iter().find(|t| t.id == track).and_then(|t| t.clips.last()).expect("a clip");
         assert_eq!(clip.start, 4.0);
-        assert_eq!(clip.notes, [Note { beat: 1.0, len: 0.5, key: 60, velocity: 0.8 }]);
+        assert_eq!(*clip.notes, [Note { beat: 1.0, len: 0.5, key: 60, velocity: 0.8 }]);
         assert_eq!(
             clip.expression,
             [

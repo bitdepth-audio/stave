@@ -32,3 +32,19 @@ fn presets_are_listed_and_applied() {
     assert!(c.apply_preset(1));
     assert!(!c.apply_preset(presets.len()));
 }
+
+#[test]
+fn restoring_state_supersedes_an_edit_still_waiting_for_audio() {
+    let (mut processor, mut control) = anvil();
+    let gain = param(&control, &["gain · gain"]);
+    let initial = control.value(gain).unwrap();
+    let state = control.save_state().unwrap();
+    let edited = if initial > 0.5 { 0.17 } else { 0.83 };
+
+    assert!(control.set_value(gain, edited));
+    assert_eq!(control.value(gain), Some(edited), "an immediate save sees the requested value");
+    control.load_state(&state).unwrap();
+    block(&mut processor, 0, &[], Transport::default());
+    control.poll();
+    assert!((control.value(gain).unwrap() - initial).abs() < 1e-6);
+}

@@ -38,6 +38,8 @@ pub enum Op {
     SaveTemplate(String),
     /// Take (true) or throw away (false) a crashed run's unsaved work.
     Recover(bool),
+    RoutingHistory { dir: PathBuf, back: bool, label: &'static str },
+    InstrumentOutputs { dir: PathBuf, track: u32, uid: u32, split: bool },
 }
 
 /// The studio's project bookkeeping.
@@ -47,7 +49,7 @@ pub struct Project {
     pub dirty: bool,
     journal: recovery::Journal,
     /// Each plugin's state as last read, by insert uid (a change is unsaved work).
-    seen: HashMap<u32, Vec<u8>>,
+    seen: HashMap<u32, crate::session::SharedVec<u8>>,
     /// A crashed run's unsaved work, waiting for an answer.
     offer: Option<SessionFile>,
     queue: Vec<(Op, mpsc::Sender<Result<(), String>>)>,
@@ -68,19 +70,32 @@ impl Studio {
     /// The session as a project file, with each plugin's current state.
     fn file(&mut self) -> SessionFile {
         self.capture_plugins();
-        SessionFile { format: crate::session::FORMAT, next: self.next, next_clip: self.next_clip, transport: self.transport.clone(), main_db: self.main_db, tracks: self.tracks.clone() }
+        self.file_model()
+    }
+
+    fn file_model(&self) -> SessionFile {
+        SessionFile { format: crate::session::FORMAT, next: self.next, next_clip: self.next_clip, transport: self.transport.clone(), main_db: self.main_db, main_strip: self.main_strip, tracks: self.tracks.to_vec() }
     }
 
     /// Read each plugin's state into its insert (main thread only);
     /// true when one changed since it was last read.
-    fn capture_plugins(&mut self) -> bool {
+    pub(super) fn capture_plugins(&mut self) -> bool {
         let Some(host) = self.plugins.get() else { return false };
-        let states = host.states();
         let mut changed = false;
-        for ins in self.tracks.iter_mut().flat_map(|t| t.inserts.iter_mut()) {
-            if let Some(s) = states.get(&ins.uid) {
-                changed |= self.project.seen.insert(ins.uid, s.clone()).is_some_and(|prev| prev != *s);
-                ins.state.clone_from(s);
+        for ti in 0..self.tracks.len() {
+            for ii in 0..self.tracks[ti].inserts.len() {
+                let current = &self.tracks[ti].inserts[ii];
+                let Some(plugin) = host.loaded.get_mut(&current.uid) else { continue };
+                let mut captured = current.clone();
+                if plugin.capture(&mut captured) {
+                    let previous = self.project.seen.insert(current.uid, captured.state.clone());
+                    changed |= previous.is_some_and(|state| !state.same_version(&captured.state) && state != captured.state);
+                }
+                let values_changed = current.values != captured.values;
+                changed |= values_changed;
+                if !current.state.same_version(&captured.state) || values_changed {
+                    self.tracks[ti].inserts[ii] = captured;
+                }
             }
         }
         changed
@@ -91,9 +106,12 @@ impl Studio {
         self.next = file.next.max(1);
         self.next_clip = file.next_clip;
         self.selected = file.tracks.first().map(|t| t.id);
-        self.tracks = file.tracks;
+        self.tracks = file.tracks.into();
+        self.notify();
         self.transport = file.transport;
         self.main_db = file.main_db;
+        self.main_strip = file.main_strip;
+        self.strip_view = None;
     }
 
     /// Replace the open project with `file` in `dir`. The old session
@@ -137,6 +155,7 @@ impl Studio {
     pub(super) fn save_project(&mut self) -> Result<(), String> {
         let f = self.file();
         projects::write(&self.dir, &f)?;
+        if self.project.dirty { self.notify(); }
         self.project.dirty = false;
         self.project.journal.written();
         Ok(())
@@ -156,6 +175,7 @@ impl Studio {
         projects::write(&dest, &f)?;
         recovery::clear(&self.dir);
         self.dir = dest;
+        self.notify();
         self.project.dirty = false;
         self.project.journal.written();
         self.remember();
@@ -218,6 +238,16 @@ impl Studio {
 
     fn run(&mut self, op: Op) -> Result<(), String> {
         match op {
+            Op::RoutingHistory { dir, back, label } => {
+                if dir != self.dir || self.next_history_label(back) != Some(label) {
+                    return Err("The project or its edit history changed before undo".into());
+                }
+                self.step(back).map(|_| ()).ok_or_else(|| self.error.clone().unwrap_or_else(|| "Could not restore output layout".into()))
+            }
+            Op::InstrumentOutputs { dir, track, uid, split } => {
+                if dir != self.dir { return Err("The project changed before output setup".into()); }
+                self.configure_instrument(track, uid, split)
+            }
             Op::New(t, dir) => self.new_project(&projects::root(), dir, &projects::templates(), &t),
             Op::Open(dir) => self.open_project(dir),
             Op::Save => self.save_project(),
@@ -242,9 +272,10 @@ impl Studio {
         }
         if self.capture_plugins() {
             self.project.dirty = true;
+            self.notify();
         }
         if self.project.dirty {
-            let f = self.file();
+            let f = self.file_model();
             if let Err(e) = recovery::write(&self.dir, &f) {
                 self.error = Some(format!("could not write the recovery journal: {e}"));
             }
@@ -315,6 +346,7 @@ pub fn request(st: &Shared, op: Op) -> Result<(), String> {
         }
         let (tx, rx) = mpsc::channel();
         s.project.queue.push((op, tx));
+        s.notify();
         rx
     };
     rx.recv_timeout(WAIT).map_err(|_| "the window did not get to the request".to_string())?
@@ -331,13 +363,17 @@ pub fn library(st: &Shared) -> (Vec<PathBuf>, f32) {
 
 pub fn set_library(st: &Shared, roots: Vec<PathBuf>) -> Result<(), String> {
     let mut s = crate::studio::lock(st);
+    if s.prefs.library_roots == roots { return Ok(()); }
     s.prefs.library_roots = roots;
+    s.notify();
     s.prefs.save()
 }
 
 pub fn set_preview_level(st: &Shared, db: f32) -> Result<(), String> {
     let mut s = crate::studio::lock(st);
+    if s.prefs.preview_db == db { return Ok(()); }
     s.prefs.preview_db = db;
+    s.notify();
     s.prefs.save()
 }
 
@@ -379,7 +415,7 @@ pub fn import(st: &Shared, source: &Path, track: Option<u32>, beat: f64) -> Resu
     };
     s.checkpoint("Import audio", None);
     s.next_clip += 1;
-    let clip = Clip { id: s.next_clip, name: a.name, file: a.file.clone(), start: beat.max(0.0), offset: 0.0, length: a.media.seconds, fade_in: 0.0, fade_out: 0.0, notes: Vec::new(), expression: Vec::new() };
+    let clip = Clip { id: s.next_clip, name: a.name, file: a.file.clone(), start: beat.max(0.0), offset: 0.0, length: a.media.seconds, fade_in: 0.0, fade_out: 0.0, notes: Default::default(), expression: Vec::new() };
     let id = clip.id;
     Arc::make_mut(&mut s.media).insert(a.file, a.media);
     s.place(ti, clip);
@@ -397,9 +433,109 @@ mod tests {
 
     fn studio(dir: PathBuf) -> Studio {
         let mut s = Studio::empty(dir);
-        s.tracks = vec![Track::new(1, Kind::Audio, "Gtr".into()), Track::new(2, Kind::Return, "Return".into())];
+        s.tracks = vec![Track::new(1, Kind::Audio, "Gtr".into()), Track::new(2, Kind::Return, "Return".into())].into();
         s.next = 3;
         s
+    }
+
+    #[test]
+    fn snapshots_share_idle_tracks_and_isolate_edits_undo_and_same_folder_reopen() {
+        use crate::automation::{Bp, Param};
+        use crate::session::Note;
+        use crate::studio::{add_midi_clip, edit_track, lock, poll, redo, select, set_envelope, set_notes, set_param, snapshot, undo};
+
+        let dir = projects::scratch("snapshot-versions");
+        let mut s = studio(dir.clone());
+        s.tracks[0].kind = Kind::Midi;
+        let st = Arc::new(Mutex::new(s));
+        let note = |key| Note { key, beat: 0.0, len: 0.5, velocity: 0.8 };
+        let first = add_midi_clip(&st, 1, 0.0, 4.0, vec![note(60)]).unwrap();
+        add_midi_clip(&st, 1, 4.0, 4.0, vec![note(65)]).unwrap();
+        let initial = snapshot(&st);
+        poll(&st);
+        select(&st, 2);
+        let idle = snapshot(&st);
+        assert!(initial.tracks.same_version(&idle.tracks));
+        assert!(Arc::ptr_eq(&initial.plugins, &idle.plugins));
+        assert_eq!(idle.selected, Some(2));
+
+        edit_track(&st, 1, |track| track.volume_db = -6.0);
+        let mixer = snapshot(&st);
+        assert!(!initial.tracks.same_version(&mixer.tracks));
+        assert!(initial.tracks[1].same_version(&mixer.tracks[1]));
+        assert!(initial.tracks[0].clips.same_version(&mixer.tracks[0].clips));
+        assert_eq!(initial.tracks[0].volume_db, 0.0);
+        set_notes(&st, first, vec![note(61)], None).unwrap();
+        let edited = snapshot(&st);
+        assert!(!mixer.tracks[0].clips.same_version(&edited.tracks[0].clips));
+        assert!(mixer.tracks[0].clips[1].notes.same_version(&edited.tracks[0].clips[1].notes));
+        assert_eq!(mixer.tracks[0].clips[0].notes[0].key, 60);
+        assert_eq!(edited.tracks[0].clips[0].notes[0].key, 61);
+        assert_eq!(undo(&st), Some("Edit notes"));
+        assert!(snapshot(&st).tracks.same_version(&mixer.tracks));
+        assert_eq!(redo(&st), Some("Edit notes"));
+        assert!(snapshot(&st).tracks.same_version(&edited.tracks));
+
+        set_envelope(&st, 1, Param::Pan, vec![Bp { beat: 0.0, value: 0.2, curve: 0.0 }], None);
+        assert!(!snapshot(&st).overridden);
+        set_param(&st, 1, Param::Pan, 0.7);
+        let overridden = snapshot(&st);
+        assert!(overridden.overridden);
+        lock(&st).save_project().unwrap();
+        let mut file = projects::read(&dir).unwrap();
+        file.tracks[0].clips[0].notes[0].key = 67;
+        projects::write(&dir, &file).unwrap();
+        lock(&st).open_project(dir.clone()).unwrap();
+        let reopened = snapshot(&st);
+        assert_eq!(overridden.tracks.len(), reopened.tracks.len());
+        assert_eq!(overridden.folder, reopened.folder);
+        assert!(!overridden.tracks.same_version(&reopened.tracks));
+        assert_eq!(overridden.tracks[0].clips[0].notes[0].key, 61);
+        assert_eq!(reopened.tracks[0].clips[0].notes[0].key, 67);
+        assert!(reopened.overridden);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn gui_wakes_after_unlock_for_edits_events_and_queued_requests_but_not_idle_reads() {
+        use crate::studio::{lock, on_change, poll, select, snapshot, start_play, stop};
+        let dir = projects::scratch("studio-wake");
+        let st = Arc::new(Mutex::new(studio(dir.clone())));
+        let (sent, seen) = mpsc::channel();
+        let weak = Arc::downgrade(&st);
+        on_change(&st, move || {
+            let shared = weak.upgrade().unwrap();
+            assert!(shared.try_lock().is_ok(), "wake callbacks can safely access the studio");
+            sent.send(()).unwrap();
+        });
+        let woke = || seen.recv_timeout(Duration::from_secs(2)).expect("event woke the GUI");
+        snapshot(&st);
+        poll(&st);
+        assert!(seen.try_recv().is_err());
+        select(&st, 1);
+        woke();
+        select(&st, 1);
+        assert!(seen.try_recv().is_err());
+        lock(&st).attach(crate::rig::Rig::without_stream().unwrap());
+        woke();
+        start_play(&st).unwrap();
+        woke();
+        stop(&st);
+        woke();
+        stop(&st);
+        assert!(seen.try_recv().is_err());
+        crate::studio::toggle_mute(&st, 1);
+        woke();
+        let other = st.clone();
+        let saved = std::thread::spawn(move || request(&other, Op::Save));
+        woke();
+        poll(&st);
+        saved.join().unwrap().unwrap();
+        woke();
+        snapshot(&st);
+        poll(&st);
+        assert!(seen.try_recv().is_err());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -409,7 +545,7 @@ mod tests {
         std::fs::create_dir_all(&a).unwrap();
         wav::write(&a.join("Take 1.wav"), &wav::Audio { sample_rate: 48_000, channels: vec![vec![0.1; 4800]] }).unwrap();
         let mut s = studio(a.clone());
-        s.tracks[0].clips.push(Clip { id: 1, name: "Take 1".into(), file: "Take 1.wav".into(), start: 2.0, offset: 0.0, length: 0.1, fade_in: 0.0, fade_out: 0.0, notes: Vec::new(), expression: Vec::new() });
+        s.tracks[0].clips.push(Clip { id: 1, name: "Take 1".into(), file: "Take 1.wav".into(), start: 2.0, offset: 0.0, length: 0.1, fade_in: 0.0, fade_out: 0.0, notes: Default::default(), expression: Vec::new() });
         s.next_clip = 1;
         s.transport.tempo = 97.0;
         s.save();

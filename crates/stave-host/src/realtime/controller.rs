@@ -58,6 +58,14 @@ pub trait ControlPort {
     /// [`ParamChange`]s and records them as automation.
     fn edits(&mut self, _f: &mut dyn FnMut(u32, f64)) {}
 
+    /// Change native bus activation while the caller owns the stopped audio engine.
+    ///
+    /// # Safety
+    /// No process call may be running, or start until this returns.
+    unsafe fn reconfigure_stereo_outputs(&mut self, _count: usize) -> Result<(), String> {
+        Err("This plugin does not support changing stereo buses in place".into())
+    }
+
     /// The object the plugin's own editor is created from; `None` for a
     /// format without one (stages, Audio Units here).
     fn editor_owner(&self) -> Option<EditorOwner> {
@@ -155,6 +163,15 @@ impl Controller {
     /// See [`ControlPort::edits`].
     pub fn drain_edits(&mut self, mut f: impl FnMut(u32, f64)) {
         self.port.edits(&mut f);
+    }
+
+    /// Reconfigure this instance's stereo buses on the main thread.
+    ///
+    /// # Safety
+    /// Keep the processor suspended for the entire call.
+    pub unsafe fn reconfigure_stereo_outputs(&mut self, count: usize) -> Result<(), String> {
+        // SAFETY: forwarded caller contract.
+        unsafe { self.port.reconfigure_stereo_outputs(count) }
     }
 
     /// See [`ControlPort::editor_owner`]: borrowed, valid while this

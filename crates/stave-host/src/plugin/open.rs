@@ -6,9 +6,9 @@
 use std::path::{Path, PathBuf};
 
 use stave_vst3_sys::{
-    BusInfo, IComponentVtbl, IEditControllerVtbl, ProcessSetup, Tuid, BUS_DIR_INPUT,
-    BUS_DIR_OUTPUT, IID_IAUDIO_PROCESSOR, IID_ICOMPONENT, IID_IEDIT_CONTROLLER, K_RESULT_OK,
-    MEDIA_TYPE_AUDIO, MEDIA_TYPE_EVENT, PROCESS_MODE_REALTIME, SAMPLE_SIZE_32,
+    IComponentVtbl, IEditControllerVtbl, ProcessSetup, Tuid,
+    IID_IAUDIO_PROCESSOR, IID_ICOMPONENT, IID_IEDIT_CONTROLLER, K_RESULT_OK,
+    PROCESS_MODE_REALTIME, SAMPLE_SIZE_32,
 };
 
 use super::com::connection::Connection;
@@ -31,13 +31,22 @@ use crate::instance::Layout;
 impl LoadedPlugin {
     /// Load a `.vst3` bundle from disk.
     pub fn open(bundle: &Path, config: HostConfig) -> Result<Self, HostError> {
+        Self::open_outputs(bundle, config, None)
+    }
+
+    /// Open the first `buses` VST3 audio outputs as independent stereo pairs.
+    pub fn open_stereo_outputs(bundle: &Path, config: HostConfig, buses: usize) -> Result<Self, HostError> {
+        Self::open_outputs(bundle, config, Some(buses))
+    }
+
+    fn open_outputs(bundle: &Path, config: HostConfig, buses: Option<usize>) -> Result<Self, HostError> {
         let mut trace = LoadTrace::new();
         let module = trace.step(
             "module",
             || Module::load(bundle),
             |_| bundle.display().to_string(),
         )?;
-        build(module, Some(bundle.to_path_buf()), config, trace)
+        build(module, Some(bundle.to_path_buf()), config, buses, trace)
     }
 
     /// Host statically linked entry points (tests, embedders).
@@ -48,7 +57,7 @@ impl LoadedPlugin {
             || Module::from_entry_points(entry),
             |_| "static entry points".into(),
         )?;
-        build(module, None, config, trace)
+        build(module, None, config, None, trace)
     }
 }
 
@@ -56,6 +65,7 @@ fn build(
     module: Module,
     bundle: Option<PathBuf>,
     config: HostConfig,
+    output_count: Option<usize>,
     mut trace: LoadTrace,
 ) -> Result<LoadedPlugin, HostError> {
     let factory = trace.step(
@@ -125,7 +135,8 @@ fn build(
         Some(_) => ControllerKind::SingleObject,
     };
 
-    let (inputs, outputs, event_inputs) = activate_buses(&component);
+    let buses = super::buses::activate(&component, &processor, output_count)?;
+    let (inputs, outputs, event_inputs) = (buses.inputs, buses.output_channels, buses.event_inputs);
     trace.note(
         "buses",
         true,
@@ -176,7 +187,7 @@ fn build(
         max_block: config.max_block.get(),
     };
     let mut plugin = LoadedPlugin {
-        io: Io::new(&layout),
+        io: Io::new(&layout, buses.active_outputs),
         layout,
         info: PluginInfo {
             bundle,
@@ -185,6 +196,7 @@ fn build(
             controller: controller_kind,
             connected: connection.is_some(),
             event_inputs,
+            stereo_output_buses: buses.stereo_outputs,
             stave_telemetry: !telemetry.is_null(),
             load: LoadTrace::default(),
         },
@@ -195,8 +207,8 @@ fn build(
         stats: HostStats::default(),
         telemetry,
         core: Vst3Core {
-            active: false,
-            processing: false,
+            active: false.into(),
+            processing: false.into(),
             _connection: connection,
             controller,
             handler: None,
@@ -288,44 +300,4 @@ fn setup(
         K_RESULT_OK => Ok(()),
         r => Err(HostError::call("setupProcessing")(r)),
     }
-}
-
-/// Activate the MAIN audio buses and the first event input; every
-/// auxiliary bus (sidechains) is explicitly deactivated — the host only
-/// ever supplies buffers for the main pair. Returns (in ch, out ch,
-/// has event input).
-fn activate_buses(component: &Initialized<IComponentVtbl>) -> (usize, usize, bool) {
-    // Each call below: the component's own methods, called on
-    // the live component `Initialized` holds.
-    let vt = component.vtbl();
-    let obj = component.as_ptr();
-    let count = |media, dir| {
-        // SAFETY: see above.
-        unsafe { (vt.get_bus_count)(obj, media, dir) }.max(0)
-    };
-    let set_all = |media, dir, main_on: bool| {
-        for i in 0..count(media, dir) {
-            // SAFETY: see above.
-            unsafe { (vt.activate_bus)(obj, media, dir, i, u8::from(i == 0 && main_on)) };
-        }
-    };
-    let channels = |dir| {
-        if count(MEDIA_TYPE_AUDIO, dir) == 0 {
-            return 0;
-        }
-        // SAFETY: all-zero is a valid `BusInfo` (integers, a UTF-16 array).
-        let mut bus = unsafe { std::mem::zeroed::<BusInfo>() };
-        // SAFETY: see above.
-        let r = unsafe { (vt.get_bus_info)(obj, MEDIA_TYPE_AUDIO, dir, 0, &mut bus) };
-        if r == K_RESULT_OK {
-            bus.channel_count.max(0) as usize
-        } else {
-            0
-        }
-    };
-    let (ins, outs) = (channels(BUS_DIR_INPUT), channels(BUS_DIR_OUTPUT));
-    set_all(MEDIA_TYPE_AUDIO, BUS_DIR_INPUT, true);
-    set_all(MEDIA_TYPE_AUDIO, BUS_DIR_OUTPUT, true);
-    set_all(MEDIA_TYPE_EVENT, BUS_DIR_INPUT, true);
-    (ins, outs, count(MEDIA_TYPE_EVENT, BUS_DIR_INPUT) > 0)
 }

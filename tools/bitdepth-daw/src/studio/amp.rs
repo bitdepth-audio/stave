@@ -198,7 +198,7 @@ mod tests {
             let s = lock(&st);
             let ins = &s.tracks[0].inserts[0];
             assert_eq!((ins.uid, ins.name.as_str(), ins.plugin.as_str()), (first.uid, "Replica", "/P/BitdepthReplica.vst3"));
-            assert_eq!(ins.state, replica::chunk(&Load { model: Some(&model), ir: None }), "it opens with the model");
+            assert_eq!(*ins.state, replica::chunk(&Load { model: Some(&model), ir: None }), "it opens with the model");
             assert_eq!(s.history.can_undo(), Some("Add amp model"));
         }
         // A second model on the same track loads into the same Replica

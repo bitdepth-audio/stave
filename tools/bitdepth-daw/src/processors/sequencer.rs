@@ -41,6 +41,8 @@ pub struct TimedExpr {
 struct Part {
     notes: Box<[Timed]>,
     expression: Box<[TimedExpr]>,
+    /// Longest note, frames: how far back a note-off can come from.
+    longest: u64,
 }
 
 /// The main thread's end: publish a track's notes and expression.
@@ -57,7 +59,9 @@ impl NotesWriter {
         notes.sort_by_key(|n| n.on);
         expression.retain(|x| x.kind.is_expression());
         expression.sort_by_key(|x| x.at);
-        let part = Part { notes: notes.into_boxed_slice(), expression: expression.into_boxed_slice() };
+        // Measured here, not on the audio thread.
+        let longest = notes.iter().map(|n| n.off - n.on).max().unwrap_or(0);
+        let part = Part { notes: notes.into_boxed_slice(), expression: expression.into_boxed_slice(), longest };
         // A full ring means the audio side has not caught up; the newest wins next time.
         let _ = self.tx.push(part);
     }
@@ -79,8 +83,6 @@ const SLOTS: usize = 130;
 pub struct Sequenced {
     inner: Box<dyn Processor>,
     part: Part,
-    /// Longest note, frames: how far back a note-off can come from.
-    longest: u64,
     /// Where the next block starts if playback runs on; `None` when stopped.
     expected: Option<u64>,
     rx: Consumer<Part>,
@@ -92,8 +94,8 @@ impl Sequenced {
     pub fn new(inner: Box<dyn Processor>) -> (Self, NotesWriter) {
         let (tx, rx) = ring(4);
         let (back_tx, back_rx) = ring(8);
-        let part = Part { notes: Box::new([]), expression: Box::new([]) };
-        let s = Sequenced { inner, part, longest: 0, expected: None, rx, back: back_tx, events: Vec::with_capacity(EVENTS) };
+        let part = Part { notes: Box::new([]), expression: Box::new([]), longest: 0 };
+        let s = Sequenced { inner, part, expected: None, rx, back: back_tx, events: Vec::with_capacity(EVENTS) };
         (s, NotesWriter { tx, back: back_rx })
     }
 
@@ -122,7 +124,7 @@ impl Sequenced {
                 self.events.push(Event::new((x.at - pos) as u32, x.kind));
             }
         }
-        let from = self.part.notes.partition_point(|n| n.on + self.longest < pos);
+        let from = self.part.notes.partition_point(|n| n.on + self.part.longest < pos);
         for n in self.part.notes[from..].iter().take_while(|n| n.on < end) {
             if n.on >= pos && room(&self.events) {
                 self.events.push(Event::new((n.on - pos) as u32, EventKind::NoteOn { channel: 0, key: n.key, velocity: n.velocity }));
@@ -166,7 +168,6 @@ impl Processor for Sequenced {
 
     fn process(&mut self, cx: &mut ProcessContext) {
         while let Some(fresh) = self.rx.pop() {
-            self.longest = fresh.notes.iter().map(|n| n.off - n.on).max().unwrap_or(0);
             let old = std::mem::replace(&mut self.part, fresh);
             // The back ring is sized past the forward one, so this never fails in practice.
             let _ = self.back.push(old);

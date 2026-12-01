@@ -71,7 +71,7 @@ impl Studio {
         kept.retain(|c| c.length >= MIN_LEN);
         kept.push(clip);
         kept.sort_by(|x, y| x.start.total_cmp(&y.start));
-        self.tracks[ti].clips = kept;
+        self.tracks[ti].clips = kept.into();
     }
 
     fn take_clip(&mut self, id: u32) -> Option<(usize, Clip)> {
@@ -107,6 +107,10 @@ pub fn trim_clip(st: &Shared, id: u32, start: f64, offset: f64, length: f64) {
     let mut s = crate::studio::lock(st);
     let Some((ti, ci)) = s.find_clip(id) else { return };
     let file_len = s.media.get(&s.tracks[ti].clips[ci].file).map_or(f64::MAX, |m| m.seconds);
+    // Some older sessions contain sources shorter than an editable clip.
+    if file_len < MIN_LEN {
+        return;
+    }
     s.checkpoint("Trim clip", None);
     let (_, mut c) = s.take_clip(id).expect("found above");
     c.offset = offset.clamp(0.0, (file_len - MIN_LEN).max(0.0));
@@ -228,15 +232,15 @@ mod tests {
     use crate::session::{Track, Transport};
 
     fn clip(id: u32, start: f64, length: f64) -> Clip {
-        Clip { id, name: String::new(), file: "f.wav".into(), start, offset: 0.0, length, fade_in: 0.0, fade_out: 0.0, notes: Vec::new(), expression: Vec::new() }
+        Clip { id, name: String::new(), file: "f.wav".into(), start, offset: 0.0, length, fade_in: 0.0, fade_out: 0.0, notes: Default::default(), expression: Vec::new() }
     }
 
     fn studio(clips: Vec<Clip>) -> Studio {
         let mut t = Track::new(1, Kind::Audio, String::new());
-        t.clips = clips;
+        t.clips = clips.into();
         let mut s = Studio::empty(std::env::temp_dir());
         s.transport = Transport { tempo: 60.0, ..Transport::default() };
-        s.tracks = vec![t];
+        s.tracks = vec![t].into();
         s.next_clip = 100;
         s
     }
@@ -263,7 +267,7 @@ mod tests {
     #[test]
     fn trimming_a_clip_of_a_file_shorter_than_the_shortest_clip_does_not_panic() {
         let mut s = studio(vec![clip(1, 0.0, 0.004)]);
-        let m = crate::media::Media { data: vec![vec![0.0; 200]].into(), peaks: Vec::new(), rate: 48_000, seconds: 0.004 };
+        let m = crate::media::Media { data: vec![vec![0.0; 200]].into(), peaks: Default::default(), rate: 48_000, seconds: 0.004 };
         std::sync::Arc::make_mut(&mut s.media).insert("f.wav".into(), std::sync::Arc::new(m));
         let st: Shared = std::sync::Arc::new(std::sync::Mutex::new(s));
         trim_clip(&st, 1, 0.0, 0.0, 1.0);

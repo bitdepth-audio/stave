@@ -5,8 +5,13 @@
 //! takes whatever height the I/O and Sends sections leave.
 
 mod controls;
+mod channel;
+mod effects;
+#[cfg(test)]
+mod effects_test;
 mod inserts;
 mod main_strip;
+pub(crate) mod plugin_outputs;
 mod strip;
 
 use std::collections::HashMap;
@@ -18,6 +23,7 @@ use crate::theme::*;
 use controls::toggle;
 
 pub const BAR_H: f32 = 22.0;
+const STRIP_HEADER_H: f32 = 21.0;
 const IO_H: f32 = 150.0;
 /// The sends section: a heading plus one knob row per return.
 /// A row of send knobs (knob over its return's letter), and how many fit.
@@ -29,16 +35,22 @@ const MIX_MIN: f32 = 132.0;
 const MIX_DEFAULT: f32 = 214.0;
 const STRIP_W: f32 = 112.0;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Detail {
+    Mixer,
+    Effects,
+    Devices,
+    Clip,
+}
+
 pub struct Mixer {
+    channel: channel::ChannelWindow,
     pub show_io: bool,
     pub show_inserts: bool,
     pub show_sends: bool,
     pub show_mix: bool,
-    /// Show the device dock (the focused track's plugins) over the mixer.
-    pub show_devices: bool,
-    /// Show the piano roll (the open MIDI clip) over the mixer.
-    pub show_clip: bool,
-    /// The insert the device dock shows.
+    pub detail: Detail,
+    /// The selected insert within the current track.
     pub focus: Option<u32>,
     /// An insert asked for at full size (taken by the dock).
     pub expand: Option<u32>,
@@ -48,18 +60,18 @@ pub struct Mixer {
     /// Plugins safe mode keeps off (from the last snapshot).
     blocked: Vec<String>,
     /// Displayed meter levels (dB, falling), by track; Main under `u32::MAX`.
-    meters: HashMap<u32, f32>,
+    meters: HashMap<u32, (f32, f64)>,
 }
 
 impl Default for Mixer {
     fn default() -> Self {
         Mixer {
+            channel: Default::default(),
             show_io: false,
             show_inserts: true,
             show_sends: true,
             show_mix: true,
-            show_devices: false,
-            show_clip: false,
+            detail: Detail::Mixer,
             focus: None,
             expand: None,
             picker: None,
@@ -92,6 +104,7 @@ struct Sections {
 }
 
 impl Mixer {
+    pub fn channel_window(&mut self,ctx:&egui::Context,s:&Snapshot,st:&Shared){self.channel.show(ctx,s,st);}
     /// Whether any section is open (otherwise only the bar shows).
     /// The plugin picker is open (it draws over the device dock).
     pub fn picking(&self) -> bool {
@@ -99,7 +112,7 @@ impl Mixer {
     }
 
     pub fn open(&self) -> bool {
-        self.show_clip || self.show_devices || self.show_io || self.show_inserts || self.show_sends || self.show_mix
+        self.detail != Detail::Mixer || self.show_io || self.show_inserts || self.show_sends || self.show_mix
     }
 
     /// The Sends section's height for `returns` returns.
@@ -115,7 +128,7 @@ impl Mixer {
     /// The height that fits every open section, for a first layout.
     pub fn natural_height(&self, returns: usize, longest: usize) -> f32 {
         // The detail views (clip, devices) keep their own height: about half the window by default.
-        if self.show_devices || self.show_clip {
+        if self.detail != Detail::Mixer {
             return BAR_H + crate::dock::DEFAULT_H + 60.0;
         }
         BAR_H + self.fixed_height(returns, longest) + if self.show_mix { MIX_DEFAULT } else { 0.0 }
@@ -123,22 +136,24 @@ impl Mixer {
 
     /// The smallest useful height.
     pub fn min_height(&self, returns: usize, longest: usize) -> f32 {
-        if self.show_devices || self.show_clip {
+        if self.detail != Detail::Mixer {
             return BAR_H + crate::dock::MIN_H;
         }
         BAR_H + self.fixed_height(returns, longest) + if self.show_mix { MIX_MIN } else { 0.0 }
     }
 
     fn fixed_height(&self, returns: usize, longest: usize) -> f32 {
-        (if self.show_io { IO_H } else { 0.0 })
+        (if self.open() { STRIP_HEADER_H } else { 0.0 })
+            + (if self.show_io { IO_H } else { 0.0 })
             + (if self.show_inserts { Self::inserts_h(longest) } else { 0.0 })
             + if self.show_sends { Self::sends_h(returns) } else { 0.0 }
     }
 
     fn sections(&self, rect: Rect, returns: usize, longest: usize) -> Sections {
         let band = |top: f32, h: f32| Rect::from_min_max(pos2(rect.left(), top), pos2(rect.right(), (top + h).min(rect.bottom())));
-        let io = self.show_io.then(|| band(rect.top(), IO_H));
-        let top = io.map_or(rect.top(), |r| r.bottom());
+        let top = (rect.top() + STRIP_HEADER_H).min(rect.bottom());
+        let io = self.show_io.then(|| band(top, IO_H));
+        let top = io.map_or(top, |r| r.bottom());
         let inserts = self.show_inserts.then(|| band(top, Self::inserts_h(longest)));
         let top = inserts.map_or(top, |r| r.bottom());
         let sends = self.show_sends.then(|| band(top, Self::sends_h(returns)));
@@ -147,12 +162,18 @@ impl Mixer {
         Sections { io, inserts, sends, mix }
     }
 
-    /// Peak-hold meter: the new level, or the last one falling 1.2 dB a frame.
-    fn meter(&mut self, key: u32, peak: f32) -> f32 {
+    pub fn has_visible_meter_tail(&self, now: f64) -> bool {
+        self.detail == Detail::Mixer && self.show_mix
+            && self.meters.values().any(|(db, drawn)| *drawn == now && *db > -70.0)
+    }
+
+    /// Decay in real time, including when a strip scrolls back into view.
+    fn meter(&mut self, key: u32, peak: f32, now: f64) -> f32 {
         let db = if peak > 0.0 { 20.0 * peak.log10() } else { -120.0 };
-        let m = self.meters.entry(key).or_insert(-120.0);
-        *m = db.max(*m - 1.2);
-        *m
+        let (last, at) = self.meters.entry(key).or_insert((-120.0, now));
+        *last = db.max(*last - 40.0 * (now - *at).max(0.0) as f32);
+        *at = now;
+        *last
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, s: &Snapshot, st: &Shared, cx: &Ctx) {
@@ -163,23 +184,23 @@ impl Mixer {
         let full = ui.max_rect();
         let bar = Rect::from_min_size(full.min, Vec2::new(full.width(), BAR_H));
         ui.painter().line_segment([bar.left_bottom(), bar.right_bottom()], Stroke::new(1.0, LINE));
-        let mut b = ui.child_ui(bar.shrink2(Vec2::new(8.0, 2.0)), Layout::left_to_right(Align::Center));
-        if let Some(e) = cx.flash {
-            b.label(RichText::new(e).color(RED));
-        }
         let mut r = ui.child_ui(bar.shrink2(Vec2::new(8.0, 2.0)), Layout::right_to_left(Align::Center));
-        // Devices and Clip swap the body for the device dock or the piano
-        // roll; a mixer section brings the strips back.
-        if toggle(&mut r, "Clip", self.show_clip).on_hover_text("The open MIDI clip's notes (double-click a MIDI clip)").clicked() {
-            self.show_clip = !self.show_clip;
-            self.show_devices = false;
+        for (detail, name, tip) in [
+            (Detail::Clip, "Clip", "The open MIDI clip’s notes"),
+            (Detail::Devices, "Devices", "Open the plugins’ own editors"),
+            (Detail::Effects, "Effects", "Edit the selected track’s signal chain and scenes"),
+        ] {
+            if toggle(&mut r, name, self.detail == detail).on_hover_text(tip).clicked() {
+                self.detail = if self.detail == detail { Detail::Mixer } else { detail };
+            }
         }
-        if toggle(&mut r, "Devices", self.show_devices).on_hover_text("The track's plugins, docked (their own faces)").clicked() {
-            self.show_devices = !self.show_devices;
-            self.show_clip = false;
+        if r.button("Strip").on_hover_text("EQ, compression, tuner and pan for the selected channel").clicked() {
+            if let Some(t)=s.tracks.iter().find(|t|Some(t.id)==s.selected && t.split_instrument().is_none()){
+                crate::studio::show_strip(st,Some(t.id));
+            }else{crate::studio::show_strip(st,Some(u32::MAX));}
         }
         r.add_space(6.0);
-        let devices = self.show_devices || self.show_clip;
+        let devices = self.detail != Detail::Mixer;
         let mut back = false;
         for (label, tip, flag) in [
             ("Mixer", "Faders (⌘⌥M)", &mut self.show_mix),
@@ -196,9 +217,15 @@ impl Mixer {
                 }
             }
         }
+        if let Some(e) = cx.flash {
+            let free = r.available_rect_before_wrap();
+            if free.width() > 24.0 {
+                let mut b = ui.child_ui(free, Layout::left_to_right(Align::Center));
+                b.add(egui::Label::new(RichText::new(e).color(RED)).truncate(true)).on_hover_text(e);
+            }
+        }
         if back {
-            self.show_devices = false;
-            self.show_clip = false;
+            self.detail = Detail::Mixer;
         }
         if devices || !self.open() {
             return;
@@ -227,7 +254,9 @@ impl Mixer {
                 let rect = Rect::from_min_size(pos2(x, row.top()), Vec2::new(STRIP_W, row.height()));
                 let at = |r: Option<Rect>| r.map(|r| r.translate(Vec2::new(x - body.left(), 0.0)));
                 let sections = Sections { io: at(layout.io), inserts: at(layout.inserts), sends: at(layout.sends), mix: at(layout.mix) };
-                ui.push_id(t.id, |ui| self.strip(ui, rect, sections, number, t, &returns, s, st, cx));
+                if ui.is_rect_visible(rect) || ui.input(|i| i.pointer.any_down()) {
+                    ui.push_id(t.id, |ui| self.strip(ui, rect, sections, number, t, &returns, s, st, cx));
+                }
                 x += STRIP_W + 1.0;
             }
         });
@@ -235,6 +264,5 @@ impl Mixer {
         let at = |r: Option<Rect>| r.map(|r| r.translate(Vec2::new(main_rect.left() - body.left(), 0.0)));
         let sections = Sections { io: at(layout.io), inserts: at(layout.inserts), sends: at(layout.sends), mix: at(layout.mix) };
         self.main_strip(ui, main_rect, sections, s, st, cx);
-        self.picker(ui.ctx(), st);
     }
 }

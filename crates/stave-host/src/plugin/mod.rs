@@ -22,6 +22,7 @@
 //! ```
 
 mod bundle;
+mod buses;
 mod com;
 mod control;
 mod controller;

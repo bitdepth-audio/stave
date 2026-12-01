@@ -5,7 +5,7 @@
 //! runs.
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{atomic::{AtomicUsize, Ordering}, Arc};
 
 use stave_vst3_sys::{IEditControllerVtbl, K_RESULT_OK};
 
@@ -21,6 +21,8 @@ pub(super) struct Vst3Port {
     pub ids: Arc<[u32]>,
     pub index_of: HashMap<u32, u32>,
     pub reported: Arc<Reported>,
+    pub stereo_buses: Option<Arc<AtomicUsize>>,
+    pub capacity: usize,
 }
 
 impl Vst3Port {
@@ -119,6 +121,37 @@ impl ControlPort for Vst3Port {
                 f(index, value);
             }
         }
+    }
+
+    unsafe fn reconfigure_stereo_outputs(&mut self, count: usize) -> Result<(), String> {
+        let active = self.stereo_buses.as_ref().ok_or("This instance does not have switchable stereo outputs")?;
+        if !(1..=self.capacity).contains(&count) {
+            return Err(format!("Choose 1 to {} stereo outputs", self.capacity));
+        }
+        let previous = active.load(Ordering::Acquire);
+        if previous == count {
+            return Ok(());
+        }
+        // The caller holds the stopped engine. No process call can overlap
+        // the component's deactivation and reactivation.
+        let configure = |buses| -> Result<(), super::HostError> {
+            self.core.set_processing(false)?;
+            self.core.set_active(false)?;
+            super::buses::activate(&self.core.component, &self.core.processor, Some(buses))?;
+            self.core.set_active(true)?;
+            self.core.set_processing(true)
+        };
+        if let Err(error) = configure(count) {
+            if previous > 0 {
+                if let Err(rollback) = configure(previous) {
+                    active.store(0, Ordering::Release);
+                    return Err(format!("{error}. Could not reactivate the previous outputs: {rollback}"));
+                }
+            }
+            return Err(error.to_string());
+        }
+        active.store(count, Ordering::Release);
+        Ok(())
     }
 
     fn editor_owner(&self) -> Option<EditorOwner> {

@@ -74,9 +74,9 @@ mod tests {
         let mut s = Studio::empty(std::env::temp_dir());
         let mut t = Track::new(1, Kind::Audio, String::new());
         // At 120 bpm a beat is 0.5 s: `a` covers beats 0..4, `b` 4..8.
-        let clip = |id, start, offset| Clip { id, name: String::new(), file: "f.wav".into(), start, offset, length: 2.0, fade_in: 0.0, fade_out: 0.0, notes: Vec::new(), expression: Vec::new() };
-        t.clips = vec![clip(1, 0.0, 0.0), clip(2, 4.0, 1.0)];
-        s.tracks = vec![t];
+        let clip = |id, start, offset| Clip { id, name: String::new(), file: "f.wav".into(), start, offset, length: 2.0, fade_in: 0.0, fade_out: 0.0, notes: Default::default(), expression: Vec::new() };
+        t.clips = vec![clip(1, 0.0, 0.0), clip(2, 4.0, 1.0)].into();
+        s.tracks = vec![t].into();
         assert!(s.crossfade(1, 0.02));
         let (a, b) = (&s.tracks[0].clips[0], &s.tracks[0].clips[1]);
         assert!((a.length - 2.01).abs() < 1e-9 && (a.fade_out - 0.02).abs() < 1e-9);
@@ -88,9 +88,9 @@ mod tests {
         let mut s = Studio::empty(std::env::temp_dir());
         let mut t = Track::new(1, Kind::Audio, String::new());
         // `a` is all fade-in already; the crossfade's fade-out must not push the two past its length.
-        let clip = |id, start, offset, fade_in, fade_out| Clip { id, name: String::new(), file: "f.wav".into(), start, offset, length: 2.0, fade_in, fade_out, notes: Vec::new(), expression: Vec::new() };
-        t.clips = vec![clip(1, 0.0, 0.0, 2.0, 0.0), clip(2, 4.0, 1.0, 0.0, 2.0)];
-        s.tracks = vec![t];
+        let clip = |id, start, offset, fade_in, fade_out| Clip { id, name: String::new(), file: "f.wav".into(), start, offset, length: 2.0, fade_in, fade_out, notes: Default::default(), expression: Vec::new() };
+        t.clips = vec![clip(1, 0.0, 0.0, 2.0, 0.0), clip(2, 4.0, 1.0, 0.0, 2.0)].into();
+        s.tracks = vec![t].into();
         assert!(s.crossfade(1, 0.02));
         for c in &s.tracks[0].clips {
             assert!(c.fade_in + c.fade_out <= c.length + 1e-12, "clip {}: {} + {} > {}", c.id, c.fade_in, c.fade_out, c.length);

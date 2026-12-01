@@ -73,7 +73,7 @@ mod tests {
     fn replica_is_found_by_name_vst3_first() {
         let catalog = [info("/P/BitdepthReplica.clap", "BitdepthReplica", Format::Clap), info("/P/BitdepthReplica.vst3", "BitdepthReplica", Format::Vst3), info("/P/BitdepthTolex.vst3", "BitdepthTolex", Format::Vst3)];
         assert_eq!(plugin_id(&catalog).as_deref(), Some("/P/BitdepthReplica.vst3"));
-        let ins = |plugin: &str| Insert { uid: 1, plugin: plugin.into(), name: String::new(), vendor: String::new(), bypass: false, state: Vec::new() };
+        let ins = |plugin: &str| Insert { uid: 1, plugin: plugin.into(), name: String::new(), vendor: String::new(), bypass: false, state: Default::default(), stereo_outputs: 1, values: Default::default() };
         assert!(is_replica(&ins("/P/BitdepthReplica.clap"), &catalog));
         assert!(!is_replica(&ins("/P/BitdepthTolex.vst3"), &catalog));
         assert_eq!(plugin_id(&catalog[2..]), None);

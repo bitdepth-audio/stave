@@ -22,16 +22,24 @@ impl Mixer {
         ui.painter().rect_filled(rect, 0.0, if selected { RAISE } else { PANEL });
         let col = track_color(t);
         ui.painter().rect_filled(Rect::from_min_size(rect.min, Vec2::new(rect.width(), 2.0)), 0.0, if selected { col } else { col.gamma_multiply(0.4) });
+        let name_rect = Rect::from_min_size(rect.min + Vec2::new(5.0, 2.0), Vec2::new(rect.width() - 10.0, super::STRIP_HEADER_H - 2.0));
+        let header = ui.painter().with_clip_rect(ui.clip_rect().intersect(name_rect));
+        header.text(name_rect.left_center(), Align2::LEFT_CENTER, &t.name, FontId::proportional(11.5), FG);
+        let name = ui.interact(name_rect, ui.id().with("strip-name"), Sense::click()).on_hover_text(&t.name);
+        if name.double_clicked() && t.split_instrument().is_none() { studio::select(st,t.id); studio::show_strip(st,Some(t.id)); }
+        else if name.clicked() {
+            studio::select(st, t.id);
+        }
         let letters = return_letters(&s.tracks);
         let letter = letters.iter().find(|(id, _)| *id == t.id).map(|l| l.1);
 
         if let Some(io) = sec.io {
-            self.io(ui, io, t, st, cx);
+            self.io(ui, io, t, st, s, cx);
         }
         if let Some(area) = sec.inserts {
             self.inserts(ui, area, t, st);
         }
-        if let Some(area) = sec.sends {
+        if let Some(area) = sec.sends.filter(|_| t.split_instrument().is_none()) {
             self.sends(ui, area, t, returns, &letters, s.beat, st);
         }
         if let Some(mix) = sec.mix {
@@ -40,7 +48,7 @@ impl Mixer {
         ui.painter().line_segment([rect.right_top(), rect.right_bottom()], Stroke::new(1.0, GROUND));
     }
 
-    fn io(&mut self, ui: &mut egui::Ui, io: Rect, t: &Track, st: &Shared, cx: &Ctx) {
+    fn io(&mut self, ui: &mut egui::Ui, io: Rect, t: &Track, st: &Shared, s: &Snapshot, cx: &Ctx) {
         let id = t.id;
         let mut c = ui.child_ui(io.shrink2(Vec2::new(6.0, 6.0)), Layout::top_down(Align::Min));
         c.spacing_mut().item_spacing.y = 2.0;
@@ -50,16 +58,17 @@ impl Mixer {
         match t.kind {
             Kind::Audio => {
                 heading(&mut c, "Audio From");
-                let current = t.input.clone().or_else(|| inputs.first().map(|s| s.to_string())).unwrap_or_default();
-                if let Some(p) = port_combo(&mut c, "from", w, &current, &inputs, None) {
-                    studio::edit_track(st, id, |t| t.input = p);
-                }
+                self.audio_from(&mut c, w, t, s, st);
                 heading(&mut c, "Monitor");
                 c.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;
                     for (m, label, tip) in [
                         (Monitor::In, "In", "Always hear the input"),
-                        (Monitor::Auto, "Auto", "Hear the input while armed and recording"),
+                        (Monitor::Auto, "Auto", if t.plugin_input.is_some() {
+                            "Hear the instrument on an empty track or while recording. Play existing clips otherwise."
+                        } else {
+                            "Hear the input while armed and recording"
+                        }),
                         (Monitor::Off, "Off", "Never hear the input"),
                     ] {
                         if toggle(ui, label, t.monitor == m).on_hover_text(tip).clicked() {
@@ -71,6 +80,7 @@ impl Mixer {
             Kind::Midi => {
                 heading(&mut c, "MIDI From");
                 fixed_combo(&mut c, "from", w, "All Ins");
+                self.instrument_outputs(&mut c, t, s, st, w);
             }
             Kind::Return => {
                 // Outboard gear on the return: out of one port, back on another.
@@ -90,6 +100,10 @@ impl Mixer {
             }
         }
         heading(&mut c, "Audio To");
+        if t.split_instrument().is_some() {
+            super::plugin_outputs::split_destination(&mut c);
+            return;
+        }
         let current = t.output.clone().unwrap_or_else(|| "Main".to_string());
         if let Some(p) = port_combo(&mut c, "to", w, &current, &outputs, Some("Main")) {
             studio::edit_track(st, id, |t| t.output = p);
@@ -145,8 +159,8 @@ impl Mixer {
         let id = t.id;
         // The engine's post-fader peak; tracks being recorded also show their input.
         let peak = cx.meters.tracks.iter().find(|(tid, _)| *tid == id).map_or(0.0, |m| m.1);
-        let mut level = self.meter(id, peak);
-        if s.rec_tracks.contains(&id) {
+        let mut level = self.meter(id, peak, ui.input(|i| i.time));
+        if t.plugin_input.is_none() && s.rec_tracks.contains(&id) {
             level = level.max(cx.rec_db);
         }
         let inner = mix.shrink2(Vec2::new(6.0, 8.0));
@@ -155,18 +169,24 @@ impl Mixer {
 
         let beat = s.beat;
         let shown_db = automation::volume_db(t.value(Param::Volume, beat));
+        let split = t.split_instrument();
         let mut vol = shown_db;
         let db_r = Rect::from_min_size(left.min, Vec2::new(48.0, 18.0));
-        if db_box(ui, db_r, &mut vol) {
-            studio::set_param(st, id, Param::Volume, automation::volume_norm(vol));
-        }
-        let mut pan = automation::pan_value(t.value(Param::Pan, beat));
         let knob_r = Rect::from_center_size(pos2(left.center().x, db_r.bottom() + 19.0), Vec2::splat(28.0));
-        let tip = format!("Pan {} (drag; double-click to centre)", pan_label(pan));
-        if knob(ui, knob_r, &mut pan, Range::Bipolar, 0.0, &tip) {
-            studio::set_param(st, id, Param::Pan, automation::pan_norm(pan));
+        if let Some(ins) = split {
+            ui.painter().text(inner.center_top() + Vec2::new(0.0, 7.0), Align2::CENTER_TOP,
+                format!("{} stereo outs", ins.stereo_outputs), FontId::proportional(SMALL), TEAL);
+        } else {
+            if db_box(ui, db_r, &mut vol) {
+                studio::set_param(st, id, Param::Volume, automation::volume_norm(vol));
+            }
+            let mut pan = automation::pan_value(t.value(Param::Pan, beat));
+            let tip = format!("Pan {} (drag; double-click to centre)", pan_label(pan));
+            if knob(ui, knob_r, &mut pan, Range::Bipolar, 0.0, &tip) {
+                studio::set_param(st, id, Param::Pan, automation::pan_norm(pan));
+            }
+            Auto::of(t, Param::Pan).paint(ui.painter(), knob_r.right_top());
         }
-        Auto::of(t, Param::Pan).paint(ui.painter(), knob_r.right_top());
         // Bottom up: solo and arm side by side, the activator above them,
         // never higher than just under the pan knob.
         let row_y = left.bottom() - 8.0;
@@ -196,6 +216,7 @@ impl Mixer {
                 studio::toggle_arm(st, id);
             }
         }
+        if split.is_some() { return; }
         let mut vol = shown_db;
         if fader(ui, right, level, &mut vol, false) {
             studio::set_param(st, id, Param::Volume, automation::volume_norm(vol));

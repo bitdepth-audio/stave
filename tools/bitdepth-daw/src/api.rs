@@ -5,12 +5,16 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 
 use crate::automation::{Bp, Param};
-use crate::session::{Kind, Monitor};
+use crate::session::{Kind, Monitor, PluginInput};
 use crate::studio::*;
 
-/// Serve the API on `port` in the background; returns its address.
-pub fn serve(st: &Shared, port: u16) -> Result<String, String> {
-    let listener = TcpListener::bind(("127.0.0.1", port)).map_err(|e| format!("could not listen on 127.0.0.1:{port}: {e}"))?;
+/// Claim the studio's port before touching its most recent project or opening an audio device.
+pub fn listen(port: u16) -> Result<TcpListener, String> {
+    TcpListener::bind(("127.0.0.1", port)).map_err(|e| format!("could not listen on 127.0.0.1:{port}: {e}"))
+}
+
+/// Serve the API in the background on the listener reserved at launch; returns its address.
+pub fn serve(st: &Shared, listener: TcpListener) -> Result<String, String> {
     let addr = format!("http://127.0.0.1:{}", listener.local_addr().map_err(|e| e.to_string())?.port());
     let api = st.clone();
     std::thread::spawn(move || {
@@ -91,6 +95,94 @@ fn decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+fn required_id(q: &str, field: &str) -> Result<u32, String> {
+    query(q, field).and_then(|v| v.parse().ok()).ok_or_else(|| format!("{field} requires an integer ID"))
+}
+
+/// Compact routing response for controllers. Plugin state blobs and MIDI notes stay in the session.
+fn plugin_outputs(st: &Shared) -> serde_json::Value {
+    let s = lock(st);
+    let sources: Vec<_> = s.tracks().iter().filter(|t| t.kind == Kind::Midi)
+        .filter_map(|t| t.inserts.first().map(|i| serde_json::json!({
+            "track": t.id, "name": t.name, "insert": i.uid, "plugin": i.name, "stereo_outputs": i.stereo_outputs,
+        }))).collect();
+    let inputs: Vec<_> = s.tracks().iter().filter_map(|t| t.plugin_input.map(|input| serde_json::json!({
+        "track": t.id, "name": t.name, "plugin_input": input,
+    }))).collect();
+    serde_json::json!({ "sources": sources, "inputs": inputs })
+}
+
+fn configure_outputs(st: &Shared, q: &str) -> Result<serde_json::Value, String> {
+    let source = required_id(q, "track")?;
+    let insert = required_id(q, "insert")?;
+    match query(q, "mode").as_deref() {
+        Some("six-drums") => {
+            let tracks = setup_drum_outputs(st, source, insert)?;
+            Ok(serde_json::json!({ "source": source, "insert": insert, "tracks": tracks }))
+        }
+        Some("stereo") => {
+            restore_stereo_output(st, source, insert)?;
+            Ok(serde_json::json!({ "source": source, "insert": insert, "stereo_outputs": 1 }))
+        }
+        _ => Err("mode must be six-drums or stereo".into()),
+    }
+}
+
+fn configure_input(st: &Shared, q: &str) -> Result<serde_json::Value, String> {
+    let target = required_id(q, "track")?;
+    let input = match query(q, "source").as_deref() {
+        Some("none") => None,
+        _ => Some(PluginInput {
+            track: required_id(q, "source")?,
+            insert: required_id(q, "insert")?,
+            bus: query(q, "bus").and_then(|v| v.parse().ok()).ok_or("bus requires a zero-based stereo pair index")?,
+        }),
+    };
+    set_plugin_input(st, target, input)?;
+    Ok(serde_json::json!({ "track": target, "plugin_input": input }))
+}
+
+fn mixer(st: &Shared, q: &str) -> Result<(), String> {
+    let id: u32 = query(q, "track").and_then(|v| v.parse().ok()).unwrap_or(u32::MAX);
+    let send = query(q, "send").map(|v| {
+        // send=RETURN_ID:dB, e.g. send=4:-12
+        let (r, db) = v.split_once(':').ok_or("send=RETURN_ID:dB")?;
+        Ok::<_, String>((r.parse::<u32>().map_err(|_| "send=RETURN_ID:dB")?, finite::<f32>(db).ok_or("the send level needs a number")?))
+    });
+    let (vol, pan, send) = (number::<f32>(q, "volume")?, number::<f32>(q, "pan")?, send.transpose()?);
+    if query(q, "track").as_deref() == Some("main") {
+        if let Some(v) = vol { set_main_volume(st, v); }
+        return Ok(());
+    }
+    let solo = query(q, "solo").map(|v| v == "on" || v == "true");
+    let monitor = match query(q, "monitor").as_deref() {
+        Some("in") => Some(Monitor::In),
+        Some("auto") => Some(Monitor::Auto),
+        Some("off") => Some(Monitor::Off),
+        _ => None,
+    };
+    let pre = query(q, "pre").map(|v| v == "on" || v == "true");
+    // Port names; an empty output means Main.
+    let input = query(q, "input");
+    let output = query(q, "output");
+    if let Some(port) = input {
+        set_hardware_input(st, id, Some(port).filter(|v| !v.is_empty()))?;
+        if vol.is_none() && pan.is_none() && solo.is_none() && monitor.is_none() && output.is_none() && pre.is_none() && send.is_none() {
+            return Ok(());
+        }
+    }
+    edit_track(st, id, |t| {
+        if let Some(v) = vol { t.volume_db = v; }
+        if let Some(v) = pan { t.pan = v; }
+        if let Some(v) = solo { t.solo = v; }
+        if let Some(v) = monitor { t.monitor = v; }
+        if let Some(v) = output { t.output = Some(v).filter(|s| !s.is_empty()); }
+        if let Some(v) = pre { t.pre = v; }
+        if let Some((r, db)) = send { t.sends.insert(r, db); }
+    });
+    Ok(())
+}
+
 fn handle(st: &Shared, mut conn: TcpStream) {
     let Ok(read) = conn.try_clone() else { return };
     let mut reader = BufReader::new(read);
@@ -118,7 +210,20 @@ fn handle(st: &Shared, mut conn: TcpStream) {
     let (path, q) = target.split_once('?').unwrap_or((target, ""));
     let ok = |body: String| ("200 OK", "application/json", body);
     let res: (&str, &str, String) = match (method, path) {
-        ("GET", "/") => ("200 OK", "text/plain", "Bloom engine API: GET /api/state, /api/devices, /api/plugins, /api/meters; POST /api/record, /api/stop, /api/play, /api/track?kind=audio|midi|return, /api/mixer?track=ID|main&volume=dB&pan=-1..1&solo=on|off&monitor=in|auto|off&input=PORT&output=PORT|(empty=Main)&send=RETURN:dB&pre=on|off, /api/automation?track=ID&param=volume|pan|send:RETURN|plugin:UID:INDEX&points=beat:value[:curve],…, /api/clip?clip=ID&op=move|trim|fade|split|duplicate|crossfade|delete&…, /api/io (JSON body: ports), /api/scan, /api/insert?track=ID&send=PORT&return=PORT[&latency=FRAMES], /api/plugin?track=ID&add=PLUGIN_ID | uid=ID&op=remove|bypass|preset&index=N | uid=ID&op=param&index=N&value=0..1 | track=ID&print=on|off, /api/midi?track=ID&start=BEATS&beats=BEATS&notes=beat:len:key[:vel],… | clip=ID&notes=…, /api/capture?kind=ir|device&out=PORT&in=PORT&level=dBFS&name=… (GET for status; op=cancel), /api/undo, /api/redo, /api/reenable, /api/automation-arm?on=on|off, /api/transport?bpm=&num=&den=&grid=&metronome=on|off&loop=on|off&loop_start=BEATS&loop_len=BEATS, /api/start?beat=BEATS, /api/select|arm|mute|delete|rename?track=ID[&name=], /api/input|output?name=, /api/buffer?frames=N, /api/project/new?template=NAME[&dir=PATH], /api/project/open?dir=PATH, /api/project/save, /api/project/save-as?dir=PATH, /api/project/template?name=NAME, /api/project/recover?on=yes|no, /api/import?track=ID|new&file=PATH&beat=BEATS (→ {clip}), /api/export?range=song|loop|A:B&main=on|off&stems=on|off&format=24|32f&normalize=none|-1[&folder=PATH] (waits; → {files, loudness}), /api/bounce?track=ID, /api/freeze?track=ID&on=on|off, /api/cancel (stops a render), /api/nam?track=ID|new&model=PATH[&ir=PATH][&stack=on] (Replica plays a .nam/.replica.json; → {track, uid, added}); GET /api/models (amp models with metadata, IRs, folders), GET /api/plugin?uid=ID (parameters: index, id, name, unit, value 0..1, display; presets)\n".into()),
+        ("GET", "/") => ("200 OK", "text/plain", "Bloom engine API: GET /api/state, /api/plugin-outputs, /api/devices, /api/plugins, /api/meters; POST /api/plugin-outputs?track=SOURCE&insert=UID&mode=six-drums|stereo, /api/plugin-input?track=TARGET&source=SOURCE&insert=UID&bus=ZERO_BASED (source=none disconnects), /api/tuner, /api/record, /api/stop, /api/play, /api/track?kind=audio|midi|return, /api/mixer?track=ID|main&volume=dB&pan=-1..1&solo=on|off&monitor=in|auto|off&input=PORT&output=PORT|(empty=Main)&send=RETURN:dB&pre=on|off, /api/automation?track=ID&param=volume|pan|send:RETURN|plugin:UID:INDEX&points=beat:value[:curve],…, /api/clip?clip=ID&op=move|trim|fade|split|duplicate|crossfade|delete&…, /api/io (JSON body: ports), /api/scan, /api/insert?track=ID&send=PORT&return=PORT[&latency=FRAMES], /api/plugin?track=ID&add=PLUGIN_ID | uid=ID&op=remove|bypass|preset&index=N | uid=ID&op=param&index=N&value=0..1 | track=ID&print=on|off, /api/midi?track=ID&start=BEATS&beats=BEATS&notes=beat:len:key[:vel],… | clip=ID&notes=…, /api/capture?kind=ir|device&out=PORT&in=PORT&level=dBFS&name=… (GET for status; op=cancel), /api/undo, /api/redo, /api/reenable, /api/automation-arm?on=on|off, /api/transport?bpm=&num=&den=&grid=&metronome=on|off&loop=on|off&loop_start=BEATS&loop_len=BEATS, /api/start?beat=BEATS, /api/select|arm|mute|delete|rename?track=ID[&name=], /api/input|output?name=, /api/buffer?frames=N, /api/project/new?template=NAME[&dir=PATH], /api/project/open?dir=PATH, /api/project/save, /api/project/save-as?dir=PATH, /api/project/template?name=NAME, /api/project/recover?on=yes|no, /api/import?track=ID|new&file=PATH&beat=BEATS (→ {clip}), /api/export?range=song|loop|A:B&main=on|off&stems=on|off&format=24|32f&normalize=none|-1[&folder=PATH] (waits; → {files, loudness}), /api/bounce?track=ID, /api/freeze?track=ID&on=on|off, /api/cancel (stops a render), /api/nam?track=ID|new&model=PATH[&ir=PATH][&stack=on] (Replica plays a .nam/.replica.json; → {track, uid, added}); GET /api/models (amp models with metadata, IRs, folders), GET /api/plugin?uid=ID (parameters: index, id, name, unit, value 0..1, display; presets)\n".into()),
+        ("GET", "/api/channel-strip") => ok(r#"{"tuner":true}"#.into()),
+        ("POST", "/api/tuner") => match selected_tuner(st) {
+            Ok(id) => ok(serde_json::json!({"open":true,"track":id}).to_string()),
+            Err(e) => ("409 Conflict", "text/plain", e),
+        },
+        ("GET", "/api/plugin-outputs") => ok(plugin_outputs(st).to_string()),
+        ("POST", "/api/plugin-outputs" | "/api/plugin-input") => {
+            let result = if path == "/api/plugin-outputs" { configure_outputs(st, q) } else { configure_input(st, q) };
+            match result {
+                Ok(routes) => ok(routes.to_string()),
+                Err(e) => ("409 Conflict", "application/json", serde_json::json!({ "error": e }).to_string()),
+            }
+        }
         ("GET", "/api/state") => ok(state_json(st)),
         ("POST", "/api/import") => {
             // track=ID|new&file=PATH&beat=BEATS; answers with the new clip's id.
@@ -223,45 +328,7 @@ fn handle(st: &Shared, mut conn: TcpStream) {
                         (Err(e), ..) | (_, Err(e), ..) | (_, _, Err(e), ..) | (_, _, _, Err(e), ..) | (.., Err(e), _) | (.., Err(e)) => Err(e),
                     }
                 }
-                "/api/mixer" => {
-                    let id: u32 = query(q, "track").and_then(|v| v.parse().ok()).unwrap_or(u32::MAX);
-                    let send = query(q, "send").map(|v| {
-                        // send=RETURN_ID:dB, e.g. send=4:-12
-                        let (r, db) = v.split_once(':').ok_or("send=RETURN_ID:dB")?;
-                        Ok::<_, String>((r.parse::<u32>().map_err(|_| "send=RETURN_ID:dB")?, finite::<f32>(db).ok_or("the send level needs a number")?))
-                    });
-                    match (number::<f32>(q, "volume"), number::<f32>(q, "pan"), send.transpose()) {
-                    (Err(e), ..) | (_, Err(e), _) | (.., Err(e)) => Err(e),
-                    _ if query(q, "track").as_deref() == Some("main") => {
-                        if let Ok(Some(v)) = number::<f32>(q, "volume") { set_main_volume(st, v); }
-                        Ok(())
-                    }
-                    (Ok(vol), Ok(pan), Ok(send)) => {
-                        let solo = query(q, "solo").map(|v| v == "on" || v == "true");
-                        let monitor = match query(q, "monitor").as_deref() {
-                            Some("in") => Some(Monitor::In),
-                            Some("auto") => Some(Monitor::Auto),
-                            Some("off") => Some(Monitor::Off),
-                            _ => None,
-                        };
-                        let pre = query(q, "pre").map(|v| v == "on" || v == "true");
-                        // Port names; an empty output means Main.
-                        let input = query(q, "input");
-                        let output = query(q, "output");
-                        edit_track(st, id, |t| {
-                            if let Some(v) = vol { t.volume_db = v; }
-                            if let Some(v) = pan { t.pan = v; }
-                            if let Some(v) = solo { t.solo = v; }
-                            if let Some(v) = monitor { t.monitor = v; }
-                            if let Some(v) = input { t.input = Some(v); }
-                            if let Some(v) = output { t.output = Some(v).filter(|s| !s.is_empty()); }
-                            if let Some(v) = pre { t.pre = v; }
-                            if let Some((r, db)) = send { t.sends.insert(r, db); }
-                        });
-                        Ok(())
-                    }
-                    }
-                }
+                "/api/mixer" => mixer(st, q),
                 "/api/io" => serde_json::from_slice::<crate::prefs::IoSetup>(&body).map_err(|e| format!("the I/O setup JSON: {e}")).and_then(|io| set_io(st, io)),
                 "/api/scan" => start_scan(st),
                 "/api/insert" => {
@@ -465,5 +532,41 @@ mod tests {
         assert_eq!(decode("a%20b+c"), "a b c");
         assert!(decode("%a\u{e9}x").ends_with("a\u{e9}x"), "no panic, the character kept");
         assert_eq!(decode("%"), "%");
+    }
+}
+
+#[cfg(test)]
+mod routing_tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "requires the installed Superior Drummer 3 VST3"]
+    fn routing_endpoints_set_and_query_six_discrete_inputs() {
+        let dir = crate::projects::scratch("api-instrument-routing");
+        let st = crate::studio::effects_test::open_studio(&dir);
+        let track = new_track(&st, Kind::Midi);
+        let catalog = installed(&st);
+        let drum = catalog.iter().find(|p| p.name == "Superior Drummer 3" && p.format == "VST3").unwrap();
+        let uid = add_insert(&st, track, &drum.id).unwrap();
+        let source = format!("track={track}&insert={uid}");
+        let result = configure_outputs(&st, &format!("{source}&mode=six-drums")).unwrap();
+        let ids = result["tracks"].as_array().unwrap();
+        assert_eq!(ids.len(), 6);
+        let hat = ids[2].as_u64().unwrap();
+        let tom = ids[5].as_u64().unwrap();
+        let assign = |bus| format!("track={hat}&source={track}&insert={uid}&bus={bus}");
+        assert!(configure_input(&st, &assign(5)).is_err());
+        assert!(configure_input(&st, &assign(6)).is_err());
+        mixer(&st, &format!("track={tom}&input=")).unwrap();
+        configure_input(&st, &assign(5)).unwrap();
+        let routes = plugin_outputs(&st);
+        assert_eq!(routes["sources"][0]["stereo_outputs"], 6);
+        assert_eq!(routes["inputs"].as_array().unwrap().len(), 5);
+        let r = routes["inputs"].as_array().unwrap().iter().find(|r| r["track"] == hat).unwrap();
+        assert_eq!(r["plugin_input"]["bus"], 5);
+        configure_outputs(&st, &format!("{source}&mode=stereo")).unwrap();
+        assert_eq!(plugin_outputs(&st)["inputs"], serde_json::json!([]));
+        drop(st);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -11,9 +11,20 @@ publish = false
 name = "bitdepth"
 path = "src/main.rs"
 
+# The sampler's asynchronous loader needs Cocoa's process main run loop.
+[features]
+sd3-native-tests = []
+
+[[test]]
+name = "sd3_native"
+path = "src/sd3_native_tests.rs"
+harness = false
+required-features = ["sd3-native-tests"]
+
 [dependencies]
+stave-dsp = { path = "../../crates/stave-dsp" }
 eframe = { version = "0.27", default-features = false, features = ["default_fonts", "wgpu"] }
-serde = { version = "1", features = ["derive"] }
+serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 libc = "0.2"
 stave-host = { path = "../../crates/stave-host" }

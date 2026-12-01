@@ -10,7 +10,7 @@
 
 use eframe::egui::{self, pos2, Align2, CursorIcon, FontId, Key, Rect, Sense, Stroke, Vec2};
 
-use crate::session::{Clip, Note};
+use crate::session::{SharedVec, Clip, Note};
 use crate::studio::{self, Shared, Snapshot};
 use crate::theme::*;
 
@@ -47,7 +47,7 @@ pub struct PianoRoll {
     /// The key at the top edge (scrolls).
     top: Option<f32>,
     /// Notes being edited (a working copy while dragging), and which are selected.
-    work: Option<Vec<Note>>,
+    work: Option<SharedVec<Note>>,
     selected: Vec<usize>,
     drag: Option<Drag>,
 }
@@ -81,7 +81,7 @@ impl PianoRoll {
         let (skip, span) = (clip.skip(tempo), clip.span(tempo));
         let bar = f64::from(s.transport.num) * 4.0 / f64::from(s.transport.den);
         let step = if s.transport.grid == 1 { bar } else { 4.0 / f64::from(s.transport.grid) };
-        let notes: Vec<Note> = self.work.clone().unwrap_or_else(|| clip.notes.clone());
+        let notes = self.work.clone().unwrap_or_else(|| clip.notes.clone());
         let p = ui.painter().clone();
 
         // Header: what is open.
@@ -218,13 +218,13 @@ impl PianoRoll {
         }
         if resp.drag_stopped() {
             if let Some(work) = self.work.take() {
-                self.commit(st, clip, work);
+                self.commit(st, clip, work.into_vec());
             }
             self.drag = None;
         }
         if resp.double_clicked() {
             if let Some(i) = resp.interact_pointer_pos().and_then(hit) {
-                let mut next = notes.clone();
+                let mut next = notes.to_vec();
                 next.remove(i);
                 self.selected.clear();
                 self.commit(st, clip, next);
@@ -235,7 +235,7 @@ impl PianoRoll {
                     Some(i) => self.selected = vec![i],
                     None => {
                         let beat = (beat_at(pt.x) / step).floor() * step;
-                        let mut next = notes.clone();
+                        let mut next = notes.to_vec();
                         next.push(Note { beat, len: step, key: key_at(pt.y), velocity: 0.8 });
                         self.selected.clear();
                         self.commit(st, clip, next);
@@ -250,14 +250,14 @@ impl PianoRoll {
     /// The velocity lane: a stem per note, its height the velocity; drag
     /// one up or down (applied on release).
     #[allow(clippy::too_many_arguments)]
-    fn velocities(&mut self, ui: &mut egui::Ui, lane: Rect, st: &Shared, clip: &Clip, notes: &[Note], x_of: &dyn Fn(f64) -> f32, col: egui::Color32) {
+    fn velocities(&mut self, ui: &mut egui::Ui, lane: Rect, st: &Shared, clip: &Clip, notes: &SharedVec<Note>, x_of: &dyn Fn(f64) -> f32, col: egui::Color32) {
         let p = ui.painter().with_clip_rect(lane.expand2(Vec2::new(KEYS_W, 0.0)));
         p.rect_filled(lane, 0.0, PANEL);
         p.line_segment([lane.left_top() - Vec2::new(KEYS_W, 0.0), lane.right_top()], Stroke::new(1.0, LINE));
         p.text(pos2(lane.left() - KEYS_W + 6.0, lane.top() + 4.0), Align2::LEFT_TOP, "Velocity", FontId::proportional(9.5), DIM);
         let inner = lane.shrink2(Vec2::new(0.0, 6.0));
         let y_of = |v: f32| inner.bottom() - v * inner.height();
-        let shown: Vec<Note> = self.work.clone().unwrap_or_else(|| notes.to_vec());
+        let shown = self.work.clone().unwrap_or_else(|| notes.clone());
         for (i, n) in shown.iter().enumerate() {
             let x = x_of(n.beat) + 1.5;
             let ink = if self.selected.contains(&i) { FG } else { col };
@@ -279,7 +279,7 @@ impl PianoRoll {
         }
         if resp.drag_stopped() {
             if let Some(work) = self.work.take() {
-                self.commit(st, clip, work);
+                self.commit(st, clip, work.into_vec());
             }
         }
     }
@@ -328,7 +328,7 @@ mod delete_tests {
         let n = |beat| Note { beat, len: 1.0, key: 60, velocity: 0.8 };
         assert_eq!(without(&[n(0.0), n(1.0), n(2.0)], &[0, 2]), vec![n(1.0)]);
         let mut track = crate::session::Track::new(1, crate::session::Kind::Midi, "Keys".into());
-        track.clips.push(Clip { id: 5, name: String::new(), file: String::new(), start: 0.0, offset: 0.0, length: 4.0, fade_in: 0.0, fade_out: 0.0, notes: vec![n(0.0), n(1.0)], expression: Vec::new() });
+        track.clips.push(Clip { id: 5, name: String::new(), file: String::new(), start: 0.0, offset: 0.0, length: 4.0, fade_in: 0.0, fade_out: 0.0, notes: vec![n(0.0), n(1.0)].into(), expression: Vec::new() });
         let st = studio::test_shared(vec![track]);
         let mut roll = PianoRoll::default();
         roll.open(5);
@@ -336,6 +336,6 @@ mod delete_tests {
         roll.selected = vec![1];
         assert!(roll.delete_selection(&st, &studio::snapshot(&st)), "notes selected: Delete is theirs");
         let s = studio::snapshot(&st);
-        assert_eq!(s.tracks[0].clips[0].notes, vec![n(0.0)], "only the selected note went; the clip stays");
+        assert_eq!(*s.tracks[0].clips[0].notes, vec![n(0.0)], "only the selected note went; the clip stays");
     }
 }

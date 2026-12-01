@@ -2,7 +2,7 @@
 //! processor for the audio thread, the controller for the main thread.
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{atomic::AtomicUsize, Arc};
 
 use super::com::component_handler::ComponentHandler;
 use super::control::Vst3Port;
@@ -37,9 +37,15 @@ impl LoadedPlugin {
             .map(|(i, &id)| (id, i as u32))
             .collect();
         let reported = Arc::new(Reported::new(self.core.latency(), self.core.tail()));
+        // Reserve host buffers once. Only active buses enter each process
+        // call, so a normal stereo project leaves auxiliary DSP buses off.
+        let capacity = self.info.stereo_output_buses.len().min(16);
+        let resizable = self.layout.is_instrument() && self.info.event_inputs && capacity > 1
+            && self.io.out_buses.len() <= capacity;
+        let stereo_buses = resizable.then(|| Arc::new(AtomicUsize::new(self.io.out_buses.len())));
         let LoadedPlugin {
             layout,
-            io,
+            mut io,
             events,
             changes,
             transport,
@@ -56,11 +62,15 @@ impl LoadedPlugin {
         }
         // SAFETY: the live edit controller and component, on the main thread.
         let midi = core.controller.as_ref().map_or_else(MidiMap::empty, |c| unsafe { MidiMap::query(c.com(), core.component.com()) });
+        if resizable && io.out_buses.len() < capacity {
+            io = super::loaded::Io::new(&crate::instance::Layout { outputs: 2 * capacity, ..layout }, capacity);
+        }
         let core = Arc::new(core);
         let processor = Vst3Processor {
             core: Arc::clone(&core),
             layout,
             io,
+            stereo_buses: stereo_buses.clone(),
             events,
             changes,
             transport,
@@ -74,6 +84,8 @@ impl LoadedPlugin {
             ids,
             index_of,
             reported,
+            stereo_buses,
+            capacity,
         };
         (processor, Controller::new(name, params, Box::new(port)))
     }

@@ -35,6 +35,7 @@ pub struct Arrange {
     was_recording: bool,
     edit: LaneEdit,
     pub clips: ClipEdit,
+    pub open_effects: bool,
     /// Audio tracks' clip lanes as last drawn (where a dragged clip can land).
     rows: Vec<(u32, Rect)>,
     /// The song time at the left edge, and the seconds shown (None = fit
@@ -122,7 +123,8 @@ impl Arrange {
                 let letter = letters.iter().find(|l| l.0 == t.id).map(|l| l.1);
                 header::track(ui, head, t, letter, s.selected == Some(t.id), &mut self.names, st, &mut acts);
                 ui.painter().line_segment([row.left_bottom(), row.right_bottom()], Stroke::new(1.0, LINE));
-                if s.rec_tracks.contains(&t.id) {
+                // The shared device meter describes hardware inputs. Plugin inputs have their own mixer meters.
+                if t.plugin_input.is_none() && s.rec_tracks.contains(&t.id) {
                     // Input meter down the header's right edge while recording.
                     let m = Rect::from_min_max(egui::pos2(head.right() - 7.0, head.top() + 8.0), egui::pos2(head.right() - 3.0, head.bottom() - 8.0));
                     ui.painter().rect_filled(m, 1.0, GROUND);
@@ -134,7 +136,7 @@ impl Arrange {
                 }
                 if t.kind != crate::session::Kind::Return {
                     rows.push((t.id, lane));
-                    if self.clips.lane(ui, lane, &view, t, s, st, &self.rows) {
+                    if (ui.is_rect_visible(row) || self.clips.dragging_track(t)) && self.clips.lane(ui, lane, &view, t, s, st, &self.rows) {
                         self.edit.blur();
                     }
                 }
@@ -169,6 +171,10 @@ impl Arrange {
             for a in acts {
                 match a {
                     Act::Select(id) => studio::select(st, id),
+                    Act::Effects(id) => {
+                        studio::select(st, id);
+                        self.open_effects = true;
+                    }
                     Act::Mute(id) => studio::toggle_mute(st, id),
                     Act::Solo(id) => studio::edit_track(st, id, |t| t.solo = !t.solo),
                     Act::Arm(id) => studio::toggle_arm(st, id),
@@ -179,6 +185,7 @@ impl Arrange {
                 }
             }
         });
+        self.clips.finish_frame(ui.ctx());
         fired
     }
 

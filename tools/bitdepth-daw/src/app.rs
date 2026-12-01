@@ -4,6 +4,8 @@
 //! the engine in `studio.rs` directly; the local API keeps running for
 //! the CLI and agents.
 
+mod midi;
+
 use eframe::egui::{self, Color32, Stroke};
 
 use crate::keys::{Command, Keymap};
@@ -14,7 +16,7 @@ use crate::arrange::{self, Arrange};
 use crate::capture_window::CaptureWindow;
 use crate::dock::Dock;
 use crate::piano::PianoRoll;
-use crate::mixer::{self, Mixer};
+use crate::mixer::{self, Detail, Mixer};
 use crate::settings::Settings;
 use crate::topbar::{self, TopBar};
 use crate::browser::Browser;
@@ -39,7 +41,7 @@ pub struct Studio {
     quit: bool,
     piano: PianoRoll,
     /// Controllers (every MIDI source, hot-plugged); `None` if CoreMIDI refused.
-    midi: Option<(bitdepth_midi::Input, bitdepth_midi::Receiver)>,
+    _midi: Option<midi::MidiInput>,
     projects: ProjectUi,
     browser: Browser,
     export: crate::export::Dialog,
@@ -63,21 +65,10 @@ impl Studio {
         v.selection.bg_fill = Color32::from_rgb(40, 70, 80);
         v.override_text_color = Some(FG);
         cc.egui_ctx.set_visuals(v);
-        Studio { st, api, mixer: Mixer::default(), arrange: Arrange::default(), meter: -60.0, flash: None, studio_error: None, keys: Keymap::defaults(), bar: TopBar::default(), settings: Settings::default(), dock: Dock::default(), piano: PianoRoll::default(), quit: false, capture: CaptureWindow::default(), midi: bitdepth_midi::Input::open().ok(), projects: ProjectUi::default(), browser: Browser::default(), export: crate::export::Dialog::default(), about: crate::about::About::default(), updates: crate::update::Updates::new(), crash: crate::crash::Offer::new(crashed) }
-    }
-
-    /// Hand controller notes to the studio, each with its age.
-    fn drain_midi(&mut self) {
-        let Some((_, rx)) = self.midi.as_mut() else { return };
-        let now = bitdepth_midi::host_now();
-        let mut msgs = Vec::new();
-        rx.drain(|m| {
-            let age = bitdepth_midi::host_to_nanos(now.saturating_sub(m.time)) as f64 / 1e9;
-            if let Some(msg) = studio::Msg::from_midi(m.kind) {
-                msgs.push(studio::MidiIn { msg, age });
-            }
-        });
-        studio::midi_in(&self.st, &msgs);
+        let repaint = cc.egui_ctx.clone();
+        studio::on_change(&st, move || repaint.request_repaint());
+        let midi = midi::MidiInput::open(st.clone(), cc.egui_ctx.clone());
+        Studio { st, api, mixer: Mixer::default(), arrange: Arrange::default(), meter: -60.0, flash: None, studio_error: None, keys: Keymap::defaults(), bar: TopBar::default(), settings: Settings::default(), dock: Dock::default(), piano: PianoRoll::default(), quit: false, capture: CaptureWindow::default(), _midi: midi, projects: ProjectUi::default(), browser: Browser::default(), export: crate::export::Dialog::default(), about: crate::about::About::default(), updates: crate::update::Updates::new(), crash: crate::crash::Offer::new(crashed) }
     }
 
     fn act(&mut self, r: Result<(), String>) {
@@ -202,7 +193,6 @@ impl Studio {
 impl eframe::App for Studio {
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         studio::poll(&self.st);
-        self.drain_midi();
         if std::mem::take(&mut self.quit) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
@@ -213,7 +203,8 @@ impl eframe::App for Studio {
         let s = studio::snapshot(&self.st);
         let m: Meters = studio::meters(&self.st);
         let db = if m.input > 0.0 { 20.0 * m.input.log10() } else { -120.0 };
-        self.meter = db.max(self.meter - 1.5);
+        let elapsed = ctx.input(|i| i.unstable_dt).clamp(0.0, 0.5);
+        self.meter = db.max(self.meter - 50.0 * elapsed);
         // The studio's standing error shows until it clears (then its flash goes too).
         if s.error != self.studio_error {
             if s.error.is_some() || self.flash == self.studio_error {
@@ -281,13 +272,13 @@ impl eframe::App for Studio {
             self.dock.expanded = Some(uid);
         }
         // An expanded plugin sets the panel to its full size (within the window).
-        let expanded_h = self.dock.expanded_height().filter(|_| self.mixer.show_devices).map(|h| (h + mixer::BAR_H).min(ctx.screen_rect().height() - 140.0));
-        let panel = egui::TopBottomPanel::bottom(if self.mixer.show_clip || self.mixer.show_devices { "detail" } else { "mixer" }).frame(egui::Frame::none().fill(PANEL).stroke(Stroke::new(1.0, LINE)));
+        let expanded_h = self.dock.expanded_height().filter(|_| self.mixer.detail == Detail::Devices).map(|h| (h + mixer::BAR_H).min(ctx.screen_rect().height() - 140.0));
+        let panel = egui::TopBottomPanel::bottom(if self.mixer.detail != Detail::Mixer { "detail" } else { "mixer" }).frame(egui::Frame::none().fill(PANEL).stroke(Stroke::new(1.0, LINE)));
         let panel = if let Some(h) = expanded_h {
             panel.exact_height(h)
         } else if self.mixer.open() {
             let max = (ctx.screen_rect().height() - 160.0).max(self.mixer.min_height(returns, longest));
-            panel.resizable(true).min_height(self.mixer.min_height(returns, longest)).max_height(max).default_height(self.mixer.natural_height(returns, longest).min(ctx.screen_rect().height() * if self.mixer.show_clip || self.mixer.show_devices { 0.48 } else { 0.42 }))
+            panel.resizable(true).min_height(self.mixer.min_height(returns, longest)).max_height(max).default_height(self.mixer.natural_height(returns, longest).min(ctx.screen_rect().height() * if self.mixer.detail != Detail::Mixer { 0.48 } else { 0.42 }))
         } else {
             panel.exact_height(mixer::BAR_H)
         };
@@ -299,13 +290,16 @@ impl eframe::App for Studio {
                 self.mixer.show(ui, &s, &self.st, &cx);
                 let full = ui.max_rect();
                 let body = egui::Rect::from_min_max(egui::pos2(full.left(), full.top() + mixer::BAR_H), full.max);
-                if self.mixer.show_clip {
-                    self.piano.show(ui, body, &s, &self.st);
+                match self.mixer.detail {
+                    Detail::Clip => self.piano.show(ui, body, &s, &self.st),
+                    Detail::Effects => self.mixer.effects(ui, body, &s, &self.st),
+                    _ => {}
                 }
+                self.mixer.picker(ui.ctx(), &self.st);
                 // The detail views paint rather than allocate; claim the whole
                 // panel so it keeps its height instead of shrinking to its minimum.
                 ui.expand_to_include_rect(full);
-                let area = self.mixer.show_devices.then_some((ui, body));
+                let area = (self.mixer.detail == Detail::Devices).then_some((ui, body));
                 self.dock.show(area, frame, &s, &self.st, &mut self.mixer.focus, covered)
             })
             .inner;
@@ -317,6 +311,9 @@ impl eframe::App for Studio {
         if let Some(c) = added {
             self.run(c, &s);
         }
+        if std::mem::take(&mut self.arrange.open_effects) {
+            self.mixer.detail = Detail::Effects;
+        }
         // Files dropped from Finder or dragged from the browser.
         if let Some(e) = crate::browser::drop::handle(ctx, &self.st, &s, &self.arrange, &mut self.browser) {
             self.flash = Some(e);
@@ -324,18 +321,23 @@ impl eframe::App for Studio {
         // A model just played (dragged, double-clicked, Play it) opens in the dock.
         if let Some(uid) = self.browser.open_device.take().or(self.capture.open_device.take()) {
             self.mixer.focus = Some(uid);
-            self.mixer.show_devices = true;
-            self.mixer.show_clip = false;
+            self.mixer.detail = Detail::Devices;
         }
         // A MIDI clip double-clicked in the arrangement opens in the piano roll.
         if let Some(id) = self.arrange.clips.open.take() {
             self.piano.open(id);
-            self.mixer.show_clip = true;
-            self.mixer.show_devices = false;
+            self.mixer.detail = Detail::Clip;
         }
+        self.mixer.channel_window(ctx, &s, &self.st);
         // Controls not moved this frame end their automation touch.
         studio::end_frame(&self.st);
-        ctx.request_repaint_after(std::time::Duration::from_millis(30));
+        let active = !s.busy.is_empty() || matches!(self.mixer.detail, Detail::Devices | Detail::Effects)
+            || self.capture.open || self.settings.open || self.mixer.has_visible_meter_tail(ctx.input(|i| i.time))
+            || m.main > 0.00003
+            || m.tracks.iter().any(|(_, peak)| *peak > 0.00003)
+            || s.tracks.iter().any(|t| t.kind == Kind::Audio && t.plugin_input.is_none()
+                && t.monitor == crate::session::Monitor::In && t.frozen.is_none());
+        ctx.request_repaint_after(std::time::Duration::from_millis(if active { 30 } else { 200 }));
     }
 
     /// A clean quit (no recovery offered next launch).

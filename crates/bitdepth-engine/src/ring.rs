@@ -75,10 +75,16 @@ impl<T: Send> Producer<T> {
         Ok(())
     }
 
+    /// Slots the sole producer can fill without waiting for the consumer.
+    pub fn remaining(&self) -> usize {
+        let i = &*self.inner;
+        let occupied = i.head.load(Ordering::Relaxed).wrapping_sub(i.tail.load(Ordering::Acquire));
+        i.slots.len() - occupied
+    }
+
     /// Whether a push would fail right now.
     pub fn is_full(&self) -> bool {
-        let i = &*self.inner;
-        i.head.load(Ordering::Relaxed).wrapping_sub(i.tail.load(Ordering::Acquire)) > i.mask
+        self.remaining() == 0
     }
 }
 
@@ -113,12 +119,15 @@ mod tests {
     #[test]
     fn fifo_and_full() {
         let (mut p, mut c) = ring::<u32>(4);
+        assert_eq!(p.remaining(), 4);
         for i in 0..4 {
             p.push(i).unwrap();
         }
         assert!(p.is_full());
+        assert_eq!(p.remaining(), 0);
         assert_eq!(p.push(9), Err(9));
         assert_eq!(c.pop(), Some(0));
+        assert_eq!(p.remaining(), 1);
         p.push(4).unwrap();
         assert_eq!((1..5).map(|_| c.pop().unwrap()).collect::<Vec<_>>(), vec![1, 2, 3, 4]);
         assert!(c.pop().is_none());

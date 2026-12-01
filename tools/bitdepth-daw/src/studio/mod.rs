@@ -21,6 +21,12 @@ mod plugin_view;
 mod project;
 #[cfg(test)]
 mod tempo_cost;
+#[cfg(test)]
+pub(crate) mod effects_test;
+#[cfg(all(test, target_os = "macos", feature = "sd3-native-tests"))]
+pub(crate) mod sd3_test;
+mod scenes;
+mod routing;
 
 pub use amp::{has_replica, model_folders, model_listing, play_amp, set_model_folders, AmpTarget};
 pub use automation::*;
@@ -35,6 +41,8 @@ pub use io::*;
 pub use live_midi::{midi_in, MidiIn, Msg};
 pub use midi::*;
 pub use plugin_view::{plugin_view, set_plugin_param};
+pub use routing::{restore_stereo_output, set_hardware_input, set_plugin_input, setup_drum_outputs};
+pub use scenes::{recall_scene, store_scene};
 pub use project::{import, library, request, set_library, set_preview_level, shutdown, Op};
 
 use std::path::PathBuf;
@@ -49,7 +57,7 @@ use crate::prefs::{IoSetup, Prefs};
 use crate::graph::{self, Solo};
 use crate::rig::Rig;
 use crate::media::{self, Library};
-use crate::session::{gain, Clip, Kind, Track, Transport};
+use crate::session::{gain, Clip, Kind, Track, Tracks, Transport};
 
 pub struct Studio {
     dir: PathBuf,
@@ -59,10 +67,17 @@ pub struct Studio {
     /// The audio files the clips play.
     media: Arc<Library>,
     history: history::History,
-    tracks: Vec<Track>,
+    /// The GUI event-loop wake is dispatched after the current edit unlocks.
+    on_change: Option<Arc<dyn Fn() + Send + Sync>>,
+    wake_pending: bool,
+    tracks: Tracks,
+    /// Cached until an edit, undo or project load changes the arrangement.
+    overridden: Option<(Tracks, bool)>,
     transport: Transport,
     main_db: f32,
+    main_strip: crate::channel_strip::Master,
     selected: Option<u32>,
+    strip_view: Option<u32>,
     /// "recording", "playing", "rendering" or "".
     busy: &'static str,
     rec_tracks: Vec<u32>,
@@ -109,8 +124,39 @@ pub type Shared = Arc<Mutex<Studio>>;
 /// API request, a render) must not take the window and every later
 /// request down with it, so a poisoned lock is taken as it stands: the
 /// session is still the user's work, and the journal can still save it.
-pub fn lock(st: &Shared) -> std::sync::MutexGuard<'_, Studio> {
-    st.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+pub fn lock(st: &Shared) -> StudioGuard<'_> {
+    StudioGuard(Some(st.lock().unwrap_or_else(std::sync::PoisonError::into_inner)))
+}
+
+/// Coalesce changes within one operation and never call GUI code under the
+/// studio mutex. The audio callback owns its own engine and uses no StudioGuard.
+pub struct StudioGuard<'a>(Option<std::sync::MutexGuard<'a, Studio>>);
+
+impl std::ops::Deref for StudioGuard<'_> {
+    type Target = Studio;
+    fn deref(&self) -> &Studio { self.0.as_deref().unwrap() }
+}
+
+impl std::ops::DerefMut for StudioGuard<'_> {
+    fn deref_mut(&mut self) -> &mut Studio { self.0.as_deref_mut().unwrap() }
+}
+
+impl Drop for StudioGuard<'_> {
+    fn drop(&mut self) {
+        let mut studio = self.0.take().unwrap();
+        if std::mem::take(&mut studio.wake_pending) {
+            let wake = studio.on_change.clone();
+            drop(studio);
+            if let Some(wake) = wake { wake(); }
+        }
+    }
+}
+
+/// Register the native window's wake callback. API-only studios need no hook.
+pub fn on_change(st: &Shared, wake: impl Fn() + Send + Sync + 'static) {
+    let mut s = lock(st);
+    s.on_change = Some(Arc::new(wake));
+    s.wake_pending = false;
 }
 
 /// What the window draws each frame.
@@ -120,9 +166,11 @@ pub struct Snapshot {
     pub device: DeviceStatus,
     pub overloads: u64,
     pub folder: String,
-    pub tracks: Vec<Track>,
+    pub tracks: Tracks,
     pub transport: Transport,
     pub main_db: f32,
+    pub main_strip: crate::channel_strip::Master,
+    pub strip_view: Option<u32>,
     pub selected: Option<u32>,
     pub rec_tracks: Vec<u32>,
     pub auto_arm: bool,
@@ -140,7 +188,7 @@ pub struct Snapshot {
     pub scan: Option<ScanSummary>,
     pub error: Option<String>,
     /// Loaded plugins' parameter names and presets (main thread only).
-    pub plugins: crate::plugins::AllLabels,
+    pub plugins: Arc<crate::plugins::AllLabels>,
     /// Plugins safe mode keeps unloaded (they crashed the app loading).
     pub blocked: Vec<String>,
     /// Changed since the project was last saved.
@@ -159,6 +207,19 @@ pub struct Meters {
 }
 
 impl Studio {
+    fn automation_overridden(&mut self) -> bool {
+        if let Some((tracks, value)) = &self.overridden {
+            if tracks.same_version(&self.tracks) { return *value; }
+        }
+        let value = self.tracks.iter().any(|t| t.automation.iter().any(|e| !e.enabled && !e.points.is_empty()));
+        self.overridden = Some((self.tracks.clone(), value));
+        value
+    }
+
+    pub fn tracks(&self) -> &[Track] {
+        &self.tracks
+    }
+
     /// A studio with an empty session in `dir` and no device.
     fn empty(dir: PathBuf) -> Studio {
         Studio {
@@ -167,9 +228,14 @@ impl Studio {
             next_clip: 0,
             media: Arc::new(Library::new()),
             history: history::History::default(),
-            tracks: Vec::new(),
+            on_change: None,
+            wake_pending: false,
+            tracks: Tracks::default(),
+            overridden: None,
             transport: Transport::default(),
             main_db: 0.0,
+            main_strip: Default::default(),
+            strip_view: None,
             selected: None,
             busy: "",
             rec_tracks: Vec::new(),
@@ -198,6 +264,11 @@ impl Studio {
     /// journal catches up on the next poll (see `project.rs`).
     fn save(&mut self) {
         self.project.changed();
+        self.notify();
+    }
+
+    fn notify(&mut self) {
+        self.wake_pending = self.on_change.is_some();
     }
 
     fn rig(&mut self) -> Result<&mut Rig, String> {
@@ -206,6 +277,7 @@ impl Studio {
 
     /// Recompile the engine graph from the session.
     fn rebuild(&mut self) {
+        self.restore_insert_states();
         let io = self.io();
         // Open and close plugins to match the session; off the main thread
         // that waits for the next poll there.
@@ -227,6 +299,8 @@ impl Studio {
         }
         let (tracks, main_db, transport, media) = (&self.tracks, self.main_db, &self.transport, &self.media);
         if let Some(rig) = self.rig.as_mut() {
+            rig.master = self.main_strip;
+            rig.set_tuner(self.strip_view);
             if let Err(e) = rig.rebuild(tracks, main_db, transport, media, &io, &mut fresh, None) {
                 self.error = Some(e);
             }
@@ -239,22 +313,26 @@ impl Studio {
         let solo = Solo::of(&self.tracks);
         let returns: Vec<u32> = self.tracks.iter().filter(|t| t.is_return()).map(|t| t.id).collect();
         let Some(rig) = self.rig.as_mut() else { return };
-        for t in self.tracks.iter().filter(|t| t.kind != Kind::Midi) {
+        for t in &self.tracks {
             rig.set_fader(graph::fader(t.id), gain(t.volume_db), t.pan, solo.fader_gate(t));
             for &r in returns.iter().filter(|r| **r != t.id) {
                 rig.set_fader(graph::send(t.id, r), gain(t.send_db(r)), 0.0, solo.send_gate(t));
             }
         }
-        rig.set_fader(graph::MAIN, gain(self.main_db), 0.0, 1.0);
+        rig.set_fader(graph::MAIN, gain(self.main_db), self.main_strip.pan, 1.0);
     }
 
     /// Load every clip's (and freeze's) file not loaded yet.
     fn load_media(&mut self) {
-        let missing: Vec<String> = self.tracks.iter().flat_map(|t| t.clips.iter().map(|c| c.file.clone()).chain(t.frozen.clone())).filter(|f| !f.is_empty() && !self.media.contains_key(f)).collect();
+        // Clip repetitions and splits often share an audio file. Decode each distinct file once.
+        let missing: std::collections::BTreeSet<_> = self.tracks.iter()
+            .flat_map(|t| t.clips.iter().map(|c| &c.file).chain(t.frozen.iter()))
+            .filter(|f| !f.is_empty() && !self.media.contains_key(*f))
+            .collect();
         for f in missing {
-            match media::load(&self.dir, &f) {
+            match media::load(&self.dir, f) {
                 Ok(m) => {
-                    Arc::make_mut(&mut self.media).insert(f, m);
+                    Arc::make_mut(&mut self.media).insert(f.clone(), m);
                 }
                 Err(e) => self.error = Some(format!("could not read a clip's audio: {e}")),
             }
@@ -301,6 +379,7 @@ impl Studio {
 
     /// Start playing the session on a newly opened rig.
     fn attach(&mut self, rig: Rig) {
+        self.notify();
         self.rig = Some(rig);
         self.error = self.launch_problem.take();
         self.load_media();
@@ -371,7 +450,10 @@ impl Studio {
             self.save();
             self.rebuild();
         }
-        self.busy = "";
+        if !self.busy.is_empty() {
+            self.busy = "";
+            self.notify();
+        }
     }
 
     /// A recorded file becomes a clip at the start marker on track `id`.
@@ -386,7 +468,7 @@ impl Studio {
         };
         self.next_clip += 1;
         let n = self.tracks[ti].clips.len() + 1;
-        let clip = Clip { id: self.next_clip, name: format!("Take {n}"), file: file.clone(), start: self.transport.start, offset: 0.0, length: m.seconds, fade_in: 0.0, fade_out: 0.0, notes: Vec::new(), expression: Vec::new() };
+        let clip = Clip { id: self.next_clip, name: format!("Take {n}"), file: file.clone(), start: self.transport.start, offset: 0.0, length: m.seconds, fade_in: 0.0, fade_out: 0.0, notes: Default::default(), expression: Vec::new() };
         Arc::make_mut(&mut self.media).insert(file, m);
         self.place(ti, clip);
     }
@@ -419,6 +501,7 @@ pub fn poll(st: &Shared) {
             s.error = Some(p);
         }
         s.rebuild();
+        s.notify();
     }
 }
 
@@ -431,7 +514,7 @@ fn loop_region(t: &Transport) -> Option<(f64, f64)> {
 #[cfg(test)]
 pub fn test_shared(tracks: Vec<Track>) -> Shared {
     let mut s = Studio::empty(std::env::temp_dir().join(format!("bitdepth-test-{}", std::process::id())));
-    s.tracks = tracks;
+    s.tracks = tracks.into();
     Arc::new(Mutex::new(s))
 }
 
@@ -452,6 +535,7 @@ pub fn snapshot(st: &Shared) -> Snapshot {
         tracks: s.tracks.clone(),
         transport: s.transport.clone(),
         main_db: s.main_db,
+        main_strip: s.main_strip, strip_view: s.strip_view,
         selected: s.selected,
         rec_tracks: s.rec_tracks.clone(),
         media: s.media.clone(),
@@ -459,7 +543,7 @@ pub fn snapshot(st: &Shared) -> Snapshot {
         can_redo: s.history.can_redo(),
         auto_arm: s.auto_arm,
         beat: s.beat(),
-        overridden: s.tracks.iter().any(|t| t.automation.iter().any(|e| !e.enabled && !e.points.is_empty())),
+        overridden: s.automation_overridden(),
         io: s.io(),
         scan: s.scan.clone(),
         error: s.error.clone(),
@@ -494,6 +578,7 @@ pub fn start_play(st: &Shared) -> Result<(), String> {
     rig.locate(start);
     rig.play();
     s.busy = "playing";
+    s.notify();
     s.error = None;
     Ok(())
 }
@@ -527,6 +612,7 @@ pub fn start_record(st: &Shared) -> Result<(), String> {
     rig.locate(start);
     rig.play();
     s.busy = "recording";
+    s.notify();
     s.error = None;
     Ok(())
 }
@@ -539,6 +625,7 @@ fn set_device(st: &Shared, f: impl FnOnce(&mut crate::prefs::DeviceChoice)) -> R
         s.error = Some(e);
     }
     s.open_device();
+    s.notify();
     match &s.error {
         Some(e) => Err(e.clone()),
         None => Ok(()),
@@ -560,8 +647,14 @@ pub fn new_track(st: &Shared, kind: Kind) -> u32 {
 
 pub fn select(st: &Shared, id: u32) {
     let mut s = lock(st);
-    if s.tracks.iter().any(|t| t.id == id) {
+    if s.selected != Some(id) && s.tracks.iter().any(|t| t.id == id) {
         s.selected = Some(id);
+        if s.strip_view.is_some() && s.strip_view != Some(id) {
+            let has_audio = s.tracks.iter().any(|t| t.id == id && t.split_instrument().is_none());
+            s.strip_view = has_audio.then_some(id);
+            s.rebuild();
+        }
+        s.notify();
     }
 }
 
@@ -618,6 +711,7 @@ pub fn edit_track(st: &Shared, id: u32, f: impl FnOnce(&mut Track)) {
     let Some(t) = s.tracks.iter_mut().find(|t| t.id == id) else { return };
     let before = (t.arm, t.monitor, t.input.clone(), t.pre);
     f(t);
+    if t.parked_plugin_input.is_some() { t.arm = false; t.monitor = crate::session::Monitor::Off; }
     t.volume_db = t.volume_db.clamp(-70.0, 6.0);
     t.pan = t.pan.clamp(-1.0, 1.0);
     for v in t.sends.values_mut() {
@@ -652,12 +746,15 @@ pub fn rename(st: &Shared, id: u32, name: &str) {
 pub fn delete(st: &Shared, id: u32) {
     let mut s = lock(st);
     let Some(i) = s.tracks.iter().position(|t| t.id == id) else { return };
+    if s.busy == "recording" && s.tracks.iter().any(|t| t.plugin_input.is_some_and(|p| p.track == id)) { return; }
     s.checkpoint("Delete track", None);
     s.tracks.remove(i);
     for t in &mut s.tracks {
-        t.sends.remove(&id);
-        t.automation.retain(|e| e.param != crate::automation::Param::Send(id));
-        t.lanes.retain(|p| *p != crate::automation::Param::Send(id));
+        if t.plugin_input.is_some_and(|p| p.track == id) || t.parked_plugin_input.is_some_and(|p| p.input.track == id) { t.disconnect_plugin_input(); }
+        let send = crate::automation::Param::Send(id);
+        if t.sends.contains_key(&id) { t.sends.remove(&id); }
+        if t.envelope(send).is_some() { t.automation.retain(|e| e.param != send); }
+        if t.lanes.contains(&send) { t.lanes.retain(|p| *p != send); }
     }
     if s.selected == Some(id) {
         s.selected = s.tracks.get(i).or(s.tracks.last()).map(|t| t.id);
@@ -719,11 +816,51 @@ fn open_in_background(st: Shared, choice: crate::prefs::DeviceChoice) -> Result<
             }
             match rig {
                 Ok(rig) => return s.attach(rig),
-                Err(e) => s.error = Some(format!("could not open the audio device, retrying: {e} (allow Bitdepth in System Settings → Privacy & Security → Microphone)")),
+                Err(e) => {
+                    let message = format!("could not open the audio device, retrying: {e} (allow Bitdepth in System Settings → Privacy & Security → Microphone)");
+                    if s.error.as_ref() != Some(&message) {
+                        s.error = Some(message);
+                        s.notify();
+                    }
+                }
             }
             drop(s);
             std::thread::sleep(Duration::from_secs(3));
         })
         .map(|_| ())
         .map_err(|e| e.to_string())
+}
+
+pub fn show_strip(st: &Shared, target: Option<u32>) {
+    let mut s=lock(st);
+    if s.strip_view!=target {s.strip_view=target;s.rebuild();s.notify();}
+}
+pub fn selected_tuner(st: &Shared) -> Result<u32, String> {
+    let mut s = lock(st);
+    let target = s.strip_view.or(s.selected).unwrap_or(u32::MAX);
+    if target != u32::MAX {
+        let t = s.tracks.iter().find(|t| t.id == target).ok_or("Select a channel to tune")?;
+        if t.split_instrument().is_some() || t.parked_plugin_input.is_some() {
+            return Err("Select a connected stereo return to tune its signal".into());
+        }
+    }
+    if s.strip_view != Some(target) {
+        s.strip_view = Some(target);
+        s.rebuild();
+        s.notify();
+    }
+    Ok(target)
+}
+
+pub fn strip_pitch(st:&Shared)->Option<(f64, std::sync::Arc<crate::channel_strip::PitchFeed>)>{
+    let s=lock(st);let r=s.rig.as_ref()?; let (_,feed)=r.tuner.as_ref()?;
+    Some((r.status().sample_rate,feed.clone()))
+}
+pub fn set_strip(st:&Shared, id:u32, settings:crate::channel_strip::Settings){
+    let mut s=lock(st);s.checkpoint("Channel strip",None);
+    if id==u32::MAX {s.main_strip.strip=settings;}else if let Some(t)=s.tracks.iter_mut().find(|t|t.id==id){t.strip=settings;}else{return}
+    s.save();s.rebuild();
+}
+pub fn set_master_pan(st:&Shared, pan:f32){
+    let mut s=lock(st);s.checkpoint("Main balance",None);s.main_strip.pan=pan.clamp(-1.,1.);s.save();s.push_faders();
 }

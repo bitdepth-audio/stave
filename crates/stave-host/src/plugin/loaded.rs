@@ -5,7 +5,6 @@
 use std::path::PathBuf;
 
 use stave_telemetry::Telemetry;
-use stave_vst3_sys::K_RESULT_OK;
 
 use super::com::event_list::EventList;
 use super::com::param_changes::ParamChanges;
@@ -40,6 +39,8 @@ pub struct PluginInfo {
     /// Component and controller wired via IConnectionPoint.
     pub connected: bool,
     pub event_inputs: bool,
+    /// Contiguous advertised L/R output pairs, in native bus order.
+    pub stereo_output_buses: Vec<String>,
     /// A stave plugin: its telemetry is readable.
     pub stave_telemetry: bool,
     pub load: LoadTrace,
@@ -69,17 +70,41 @@ pub(super) struct Io {
     pub spare_outputs: Vec<Vec<f32>>,
     pub in_ptrs: Vec<*mut f32>,
     pub out_ptrs: Vec<*mut f32>,
+    /// Native descriptors for activated buses, backed by contiguous parts of out_ptrs.
+    pub out_buses: Vec<stave_vst3_sys::AudioBusBuffers>,
+    output_width: usize,
 }
 
 impl Io {
-    pub fn new(layout: &Layout) -> Self {
+    pub fn new(layout: &Layout, bus_count: usize) -> Self {
         Self {
             inputs: vec![vec![0.0; layout.max_block]; layout.inputs],
             spare_outputs: vec![vec![0.0; layout.max_block]; layout.outputs],
             in_ptrs: vec![std::ptr::null_mut(); layout.inputs],
             out_ptrs: vec![std::ptr::null_mut(); layout.outputs],
+            output_width: layout.outputs.checked_div(bus_count).unwrap_or(0),
+            out_buses: (0..bus_count).map(|_| stave_vst3_sys::AudioBusBuffers {
+                num_channels: 0, silence_flags: 0, channel_buffers_32: std::ptr::null_mut(),
+            }).collect(),
         }
     }
+
+    /// Rebind the native descriptors to this block's flat channel pointers.
+    /// All output buses have equal width: the normal primary bus, or L/R pairs.
+    pub fn bind_output_buses(&mut self, outputs: usize) -> usize {
+        let count = outputs.checked_div(self.output_width).unwrap_or(0);
+        if count == 0 {
+            return 0;
+        }
+        let width = self.output_width;
+        for (bus, channels) in self.out_buses[..count].iter_mut().zip(self.out_ptrs[..outputs].chunks_exact_mut(width)) {
+            bus.num_channels = width as i32;
+            bus.silence_flags = 0;
+            bus.channel_buffers_32 = channels.as_mut_ptr();
+        }
+        count
+    }
+
 }
 
 pub struct LoadedPlugin {
@@ -139,23 +164,8 @@ impl LoadedPlugin {
     }
 
     pub(super) fn activate(&mut self) -> Result<(), super::HostError> {
-        use super::HostError;
-        let c = &self.core.component;
-        // SAFETY: the object's own method, called on the live object `Com` holds.
-        let r = unsafe { (c.vtbl().set_active)(c.as_ptr(), 1) };
-        (r == K_RESULT_OK)
-            .then_some(())
-            .ok_or_else(|| HostError::call("setActive")(r))?;
-        self.core.active = true;
-        let p = &self.core.processor;
-        // SAFETY: the object's own method, called on the live object `Com` holds.
-        let r = unsafe { (p.vtbl().set_processing)(p.as_ptr(), 1) };
-        // Some plugins return kNotImplemented: processing is implied.
-        if r != K_RESULT_OK && r != stave_vst3_sys::K_NOT_IMPLEMENTED {
-            return Err(HostError::call("setProcessing")(r));
-        }
-        self.core.processing = true;
-        Ok(())
+        self.core.set_active(true)?;
+        self.core.set_processing(true)
     }
 
     /// One plugin call over ≤ max_block frames whose pointers are set.
@@ -279,5 +289,38 @@ impl Instance for LoadedPlugin {
 
     fn messages(&self, from: u64) -> Vec<PluginMessage> {
         self.telemetry().map(|t| t.messages(from)).unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod output_tests {
+    use super::*;
+
+    #[test]
+    fn each_native_stereo_descriptor_writes_only_its_pair() {
+        let layout = Layout { inputs: 0, outputs: 12, sample_rate: 48_000.0, max_block: 8 };
+        let mut io = Io::new(&layout, 6);
+        let mut guard = [[-1.0f32; 10]; 12];
+        for (ptr, channel) in io.out_ptrs.iter_mut().zip(&mut guard) {
+            *ptr = channel[1..9].as_mut_ptr();
+        }
+        assert_eq!(io.bind_output_buses(12), 6);
+        for (index, bus) in io.out_buses.iter_mut().enumerate() {
+            assert_eq!(bus.num_channels, 2);
+            assert_eq!(bus.silence_flags, 0);
+            for channel in 0..2 {
+                // SAFETY: Io has bound two pointers to distinct eight-frame
+                // slices of guard, as it does with each plugin process call.
+                let data = unsafe { std::slice::from_raw_parts_mut(*bus.channel_buffers_32.add(channel), 8) };
+                data.fill((2 * index + channel) as f32);
+            }
+            bus.silence_flags = 3;
+        }
+        for (index, samples) in guard.iter().enumerate() {
+            assert_eq!(samples[1..9], [index as f32; 8]);
+            assert_eq!((samples[0], samples[9]), (-1.0, -1.0));
+        }
+        assert_eq!(io.bind_output_buses(12), 6);
+        assert!(io.out_buses.iter().all(|b| b.silence_flags == 0));
     }
 }

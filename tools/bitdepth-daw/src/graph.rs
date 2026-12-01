@@ -25,7 +25,7 @@ use crate::automation::MAX_POINTS;
 use crate::prefs::IoSetup;
 use crate::processors::{Fader, Law, Metronome, Pick, Place, Playlist, Region, ScanReport, Scanner};
 use crate::media::Library;
-use crate::session::{gain, Kind, Monitor, Track};
+use crate::session::{gain, Kind, Monitor, PluginInput, Track};
 
 pub const INPUT: NodeId = NodeId(1);
 pub const INPUT_METER: NodeId = NodeId(3);
@@ -67,6 +67,10 @@ fn place(track: u32, role: u32, channels: &[usize]) -> NodeId {
 /// A plugin insert, by its uid (unique in the session).
 pub fn plugin(uid: u32) -> NodeId {
     NodeId(0x9000_0000_0000_0000 | u64::from(uid))
+}
+
+fn pair_node(input: PluginInput) -> NodeId {
+    NodeId(0xb000_0000_0000_0000 | (u64::from(input.bus) << 32) | u64::from(input.insert))
 }
 
 /// The return of a track's hardware insert.
@@ -148,24 +152,33 @@ pub fn monitoring(t: &Track, recording: bool) -> bool {
 /// (and so its returns) audible; soloing a return keeps every send into
 /// it feeding it.
 #[derive(Clone, Copy)]
-pub struct Solo {
+pub struct Solo<'a> {
+    all: &'a [Track],
     tracks: bool,
     returns: bool,
 }
 
-impl Solo {
-    pub fn of(tracks: &[Track]) -> Solo {
-        Solo { tracks: tracks.iter().any(|t| t.solo && !t.is_return()), returns: tracks.iter().any(|t| t.solo && t.is_return()) }
+impl<'a> Solo<'a> {
+    pub fn of(tracks: &'a [Track]) -> Self {
+        Solo { all: tracks, tracks: tracks.iter().any(|t| t.solo && !t.is_return() && t.parked_plugin_input.is_none()), returns: tracks.iter().any(|t| t.solo && t.is_return()) }
+    }
+
+    fn switches(self, t: &Track) -> (bool, bool) {
+        if t.parked_plugin_input.is_some() { return (true, false); }
+        let source = t.plugin_input.and_then(|input| self.all.iter().find(|s| s.id == input.track && s.split_instrument().is_some_and(|i| i.uid == input.insert)));
+        (t.mute || source.is_some_and(|s| s.mute), t.solo || source.is_some_and(|s| s.solo))
     }
 
     /// Whether `t`'s own output reaches Main.
     fn main(self, t: &Track) -> bool {
-        !t.mute && (t.solo || if t.is_return() { !self.returns } else { !(self.tracks || self.returns) })
+        let (mute, solo) = self.switches(t);
+        !mute && (solo || if t.is_return() { !self.returns } else { !(self.tracks || self.returns) })
     }
 
     /// Whether `t`'s sends feed the returns.
     fn sends(self, t: &Track) -> bool {
-        !t.mute && (t.solo || !self.tracks)
+        let (mute, solo) = self.switches(t);
+        !mute && (solo || !self.tracks)
     }
 
     /// `t`'s fader gate: 1 if mute and solo let it reach Main.
@@ -245,7 +258,23 @@ impl Build<'_> {
         });
     }
 
-    pub fn graph(mut self) -> GraphDesc {
+    #[cfg(test)]
+    pub fn graph(self)->GraphDesc { self.graph_with_strip(Default::default(),None) }
+    fn strip(&mut self,g:&mut GraphDesc,track:u32,s:crate::channel_strip::Settings,from:NodeId)->NodeId {
+        if !s.active(){return from}
+        let id=keyed(track,0x0c,&s.key());
+        self.put(g,id,2,2,|_|Box::new(crate::channel_strip::Strip::new(s)));
+        g.connect(from,id);id
+    }
+    fn pitch_tap(&mut self, g: &mut GraphDesc, track: u32, feed: &Arc<crate::channel_strip::PitchFeed>, from: NodeId, width: usize, channels: [usize; 2]) {
+        let parts = [Arc::as_ptr(feed) as usize as u64, width as u64, channels[0] as u64, channels[1] as u64];
+        let id = keyed(track, 0x0d, &parts);
+        self.put(g, id, width, 1, |_| Box::new(crate::channel_strip::PitchTap::new(feed.clone(), channels)));
+        g.connect(from, id).set_live(id, true);
+    }
+    pub fn graph_with_strip(mut self,master:crate::channel_strip::Master,mut tuner:Option<(u32,Arc<crate::channel_strip::PitchFeed>)>)->GraphDesc {
+        if self.taps.is_some(){tuner=None;}
+
         let mut g = GraphDesc::new();
         let n_in = self.input_channels.max(1);
         let n_out = self.output_channels.max(2);
@@ -256,7 +285,7 @@ impl Build<'_> {
         self.put(&mut g, OUTPUT, n_out, n_out, |_| Box::new(Gain::new(1.0)));
         g.set_output(OUTPUT);
         let main = gain(self.main_db);
-        self.put(&mut g, MAIN, 2, 2, |_| Box::new(Fader::new(main, 0.0, 1.0, Law::Volume)));
+        self.put(&mut g, MAIN, 2, 2, |_| Box::new(Fader::new(main, master.pan, 1.0, Law::Volume)));
         self.meter(&mut g, MAIN_METER, 2);
         let main_out = self.io.main.clone();
         let mp = place(0, 0x06, &main_out);
@@ -266,8 +295,21 @@ impl Build<'_> {
         let rendering = self.taps.is_some();
         let (on, per_bar, note) = self.metronome;
         self.put(&mut g, METRONOME, 0, 2, |_| Box::new(Metronome::new(on, per_bar, note)));
+        let main_tuner = tuner.as_ref().filter(|(id, _)| *id == u32::MAX);
+        let main_input = if master.strip.active() || main_tuner.is_some() {
+            let mix = node(0, 11);
+            self.put(&mut g, mix, 2, 2, |_| Box::new(Gain::new(1.0)));
+            let processed = self.strip(&mut g, 0, master.strip, mix);
+            g.connect(processed, MAIN);
+            if let Some((_, feed)) = main_tuner {
+                self.pitch_tap(&mut g, u32::MAX, feed, mix, 2, [0, 1]);
+            }
+            mix
+        } else {
+            MAIN
+        };
         if !rendering {
-            g.connect(METRONOME, MAIN);
+            g.connect(METRONOME, main_input);
         }
         if let Some(report) = self.scan.clone() {
             self.put(&mut g, SCANNER, n_in, n_out, |_| Box::new(Scanner::new(report)));
@@ -288,6 +330,33 @@ impl Build<'_> {
             }
         }
 
+        // One sequenced instrument drives all its buses. Build its channel selectors
+        // before the tracks so a receiver may sit above or below the MIDI track.
+        let mut pairs = HashSet::new();
+        for source in self.tracks {
+            let Some(ins) = source.split_instrument() else { continue };
+            let id = plugin(ins.uid);
+            let width = usize::from(ins.stereo_outputs) * 2;
+            if self.running.contains(&id) {
+                g.keep(id, 2, width);
+            } else if let Some(p) = self.plugins.remove(&ins.uid) {
+                g.add_boxed(id, 2, width, Some(p));
+            } else {
+                continue;
+            }
+            let active = !ins.bypass && source.frozen.is_none();
+            if !active { g.park(id); }
+            // Do not connect a stereo copy to the MIDI source's fader or sends.
+            for bus in 0..ins.stereo_outputs {
+                let input = PluginInput { track: source.id, insert: ins.uid, bus };
+                let selector = pair_node(input);
+                let left = usize::from(bus) * 2;
+                self.put(&mut g, selector, width, 2, |_| Box::new(Pick::new(vec![left, left + 1])));
+                // A bypass during a take leaves each tap recording stereo silence.
+                if active { g.connect(id, selector); }
+                pairs.insert(input);
+            }
+        }
         let solo = Solo::of(self.tracks);
         let returns: Vec<(u32, bool)> = self.tracks.iter().filter(|t| t.is_return()).map(|t| (t.id, t.pre)).collect();
         for t in self.tracks {
@@ -298,6 +367,10 @@ impl Build<'_> {
             self.meter(&mut g, m, 2);
             g.connect(f, m);
             self.tap(&mut g, crate::export::Point::Stem(t.id), m);
+            if t.split_instrument().is_some() {
+                // The MIDI track has no audio strip output while its buses feed receivers.
+                continue;
+            }
             // A frozen track plays its freeze file; its plugins stay loaded, parked.
             let frozen = crate::export::frozen_region(t, self.media, self.sample_rate, self.tempo);
             // Out to Main, or to its own output port.
@@ -309,13 +382,14 @@ impl Build<'_> {
                     g.connect(m, id).connect(id, OUTPUT);
                 }
                 None => {
-                    g.connect(m, MAIN);
+                    g.connect(m, main_input);
                 }
             }
             // The plugin chain: junction → each insert in turn (a bypassed one
             // stays loaded, out of the path) → `last`.
             let mut last = j;
-            for ins in &t.inserts {
+            let mut clean = j;
+            for (index, ins) in t.inserts.iter().enumerate() {
                 let id = plugin(ins.uid);
                 let present = if self.running.contains(&id) {
                     g.keep(id, 2, 2);
@@ -326,13 +400,17 @@ impl Build<'_> {
                 } else {
                     false
                 };
-                if present && frozen.is_some() {
+                if present && (frozen.is_some() || t.parked_plugin_input.is_some()) {
                     g.park(id);
                 } else if present && !ins.bypass {
                     g.connect(last, id);
                     last = id;
+                    if index == 0 && t.kind == Kind::Midi {
+                        clean = id;
+                    }
                 }
             }
+            if t.parked_plugin_input.is_some() { continue; }
             // A take printed through the chain is tapped at its end.
             let take = self.take.as_ref().map(|(n, _)| *n).filter(|_| t.arm && !t.is_return());
             if let (Some(n), true) = (take, t.print) {
@@ -345,8 +423,22 @@ impl Build<'_> {
                 let id = playlist(t.id, std::slice::from_ref(&r));
                 self.put(&mut g, id, 0, 2, |_| Box::new(Playlist::new(vec![r])));
                 last = id;
+                clean = id;
             }
             self.tap(&mut g, crate::export::Point::Chain(t.id), last);
+            if let Some((_, feed)) = tuner.as_ref().filter(|(id, _)| *id == t.id) {
+                if t.tunes_device_input() {
+                    // This branch only observes the assigned port. It never enables monitoring.
+                    let ports = input_channels(t, self.io, self.input_channels);
+                    if let Some(&left) = ports.first() {
+                        let right = ports.get(1).copied().unwrap_or(left);
+                        self.pitch_tap(&mut g, t.id, feed, INPUT, n_in, [left, right]);
+                    }
+                } else {
+                    self.pitch_tap(&mut g, t.id, feed, clean, 2, [0, 1]);
+                }
+            }
+            last=self.strip(&mut g,t.id,t.strip,last);
             // Through outboard gear (out of one port, back on another) or straight to the fader.
             let insert = t.insert.as_ref().and_then(|i| Some((self.io.output(&i.send)?.channels.clone(), self.io.input(&i.ret)?.channels.clone(), i.latency)));
             match insert {
@@ -378,8 +470,24 @@ impl Build<'_> {
             }
             // The live input: heard when monitoring, and fed through the
             // chain when the take is printed.
-            let listen = !rendering && (monitoring(t, self.take.is_some()) || (take.is_some() && t.print));
-            if listen || take.is_some() {
+            let listen = if t.plugin_input.is_some() {
+                t.hears_plugin_input(self.take.is_some()) || (take.is_some() && t.print)
+            } else {
+                !rendering && (monitoring(t, self.take.is_some()) || (take.is_some() && t.print))
+            };
+            if let Some(input) = t.plugin_input {
+                // Even an unavailable virtual source stays isolated from physical inputs.
+                if pairs.contains(&input) {
+                    let mut from = pair_node(input);
+                    if let Some(n) = take.filter(|_| !t.print) {
+                        if let Some(id) = self.record_tap(&mut g, t.id, n, 2) {
+                            g.connect(from, id);
+                            from = id;
+                        }
+                    }
+                    if listen { g.connect(from, j); }
+                }
+            } else if listen || take.is_some() {
                 let picked = input_channels(t, self.io, self.input_channels);
                 let width = picked.len().max(1);
                 let p = pick(t.id, &picked);
@@ -435,3 +543,7 @@ mod tests {
         assert_eq!(s.fader_gate(&tracks[2]), 0.0);
     }
 }
+
+#[cfg(test)]
+#[path = "metronome_playback_test.rs"]
+mod metronome_playback_test;

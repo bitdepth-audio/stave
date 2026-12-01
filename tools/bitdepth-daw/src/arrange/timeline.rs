@@ -77,6 +77,7 @@ pub fn ruler(ui: &mut egui::Ui, ruler: Rect, view: &View, s: &Snapshot, st: &Sha
     let t = &s.transport;
     let bar_s = t.bar_seconds();
     let bar_px = (bar_s / view.span) as f32 * view.width;
+    if !bar_px.is_finite() || bar_px <= 0.0 { return; }
     let mut every = 1u64;
     while bar_px * every as f32 <= 28.0 {
         every *= 2;

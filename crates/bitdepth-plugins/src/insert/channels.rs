@@ -11,13 +11,14 @@ pub const MAX_CHANNELS: usize = 32;
 pub struct Channels {
     ins: Vec<Vec<f32>>,
     outs: Vec<Vec<f32>>,
+    discrete_outputs: bool,
 }
 
 impl Channels {
     /// Buffers for a plugin with `inputs` and `outputs` channels and
     /// blocks of up to `max_block` frames.
-    pub fn new(inputs: usize, outputs: usize, max_block: usize) -> Self {
-        Self { ins: vec![vec![0.0; max_block]; inputs], outs: vec![vec![0.0; max_block]; outputs] }
+    pub fn new(inputs: usize, outputs: usize, max_block: usize, discrete_outputs: bool) -> Self {
+        Self { ins: vec![vec![0.0; max_block]; inputs], outs: vec![vec![0.0; max_block]; outputs], discrete_outputs }
     }
 
     /// Fold `track[..][start..end]` into the plugin's inputs, call `run`
@@ -29,10 +30,27 @@ impl Channels {
         out: &mut [&mut [f32]],
         start: usize,
         end: usize,
+        plugin_outs: usize,
         run: impl FnOnce(&[&[f32]], &mut [&mut [f32]]),
     ) {
         let n = end - start;
-        let (plugin_ins, plugin_outs) = (self.ins.len(), self.outs.len());
+        let plugin_ins = self.ins.len();
+        let discrete = self.discrete_outputs && plugin_outs > 2;
+        if discrete && plugin_ins == 0 && out.len() == plugin_outs {
+            // The normal multi-output instrument writes directly into the
+            // graph's distinct channel buffers. No mixing or scratch copies.
+            let mut channels = out.iter_mut();
+            let mut direct: [&mut [f32]; MAX_CHANNELS] = std::array::from_fn(|_| {
+                channels.next().map_or(&mut [][..], |channel| {
+                    let dst = &mut channel[start..end];
+                    dst.fill(0.0);
+                    dst
+                })
+            });
+            run(&[], &mut direct[..plugin_outs]);
+            return;
+        }
+        let active_outs = &mut self.outs[..plugin_outs];
         for (c, buf) in self.ins.iter_mut().enumerate() {
             fold(&mut buf[..n], c, plugin_ins, track.len(), |j| &track[j][start..end]);
         }
@@ -40,13 +58,29 @@ impl Channels {
         for (r, b) in in_refs.iter_mut().zip(&self.ins) {
             *r = &b[..n];
         }
-        let mut bufs = self.outs.iter_mut();
+        if discrete {
+            for channel in active_outs.iter_mut() {
+                channel[..n].fill(0.0);
+            }
+        }
+        let mut bufs = active_outs.iter_mut();
         let mut out_refs: [&mut [f32]; MAX_CHANNELS] =
             std::array::from_fn(|_| bufs.next().map_or(&mut [][..], |b| &mut b[..n]));
         run(&in_refs[..plugin_ins], &mut out_refs[..plugin_outs]);
+        if discrete {
+            // Never mix an unconnected drum bus into the main pair.
+            for (c, dst) in out.iter_mut().enumerate() {
+                if let Some(channel) = active_outs.get(c) {
+                    dst[start..end].copy_from_slice(&channel[..n]);
+                } else {
+                    dst[start..end].fill(0.0);
+                }
+            }
+            return;
+        }
         let track_outs = out.len();
         for (c, dst) in out.iter_mut().enumerate() {
-            fold(&mut dst[start..end], c, track_outs, plugin_outs, |j| &self.outs[j][..n]);
+            fold(&mut dst[start..end], c, track_outs, plugin_outs, |j| &active_outs[j][..n]);
         }
     }
 }
@@ -86,21 +120,37 @@ mod tests {
     }
 
     #[test]
+    fn six_stereo_pairs_stay_discrete_even_if_only_main_is_connected() {
+        let mut ch = Channels::new(0, 12, 4, true);
+        let mut data = [[0.0; 4]; 12];
+        let mut outputs: Vec<&mut [f32]> = data.iter_mut().map(|c| &mut c[..]).collect();
+        ch.run(&[], &mut outputs, 0, 4, 12, mark);
+        for (c, out) in outputs.iter().enumerate() {
+            assert_eq!(**out, [c as f32; 4]);
+        }
+        ch.run(&[], &mut outputs[..2], 0, 4, 12, mark);
+        assert_eq!(*outputs[0], [0.0; 4]);
+        assert_eq!(*outputs[1], [1.0; 4]);
+        ch.run(&[], &mut outputs, 0, 4, 12, |_, _| {});
+        assert!(outputs.iter().all(|out| **out == [0.0; 4]));
+    }
+
+    #[test]
     fn mono_plugin_on_a_stereo_track() {
-        let mut ch = Channels::new(1, 1, 8);
+        let mut ch = Channels::new(1, 1, 8, false);
         let (l, r) = ([1.0f32; 8], [3.0f32; 8]);
         let (mut a, mut b) = ([0.0f32; 8], [0.0f32; 8]);
-        ch.run(&[&l, &r], &mut [&mut a, &mut b], 2, 6, mark);
+        ch.run(&[&l, &r], &mut [&mut a, &mut b], 2, 6, 1, mark);
         assert_eq!(a, [0.0, 0.0, 2.0, 2.0, 2.0, 2.0, 0.0, 0.0]);
         assert_eq!(b, a);
     }
 
     #[test]
     fn stereo_plugin_on_a_mono_track() {
-        let mut ch = Channels::new(2, 2, 4);
+        let mut ch = Channels::new(2, 2, 4, false);
         let x = [1.0f32; 4];
         let mut y = [0.0f32; 4];
-        ch.run(&[&x], &mut [&mut y], 0, 4, mark);
+        ch.run(&[&x], &mut [&mut y], 0, 4, 2, mark);
         // Outputs 1.0 and 2.0, averaged.
         assert_eq!(y, [1.5; 4]);
     }

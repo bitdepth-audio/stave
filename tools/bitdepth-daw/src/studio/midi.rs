@@ -56,7 +56,7 @@ pub fn add_midi_clip(st: &Shared, track: u32, start: f64, beats: f64, notes: Vec
     let id = s.next_clip;
     let n = s.tracks[ti].clips.len() + 1;
     let name = format!("{} {n}", s.tracks[ti].name);
-    let clip = Clip { id, name, file: String::new(), start: start.max(0.0), offset: 0.0, length: beats, fade_in: 0.0, fade_out: 0.0, notes: tidy(notes), expression: Vec::new() };
+    let clip = Clip { id, name, file: String::new(), start: start.max(0.0), offset: 0.0, length: beats, fade_in: 0.0, fade_out: 0.0, notes: tidy(notes).into(), expression: Vec::new() };
     s.place(ti, clip);
     s.notes_changed();
     Ok(id)
@@ -78,7 +78,7 @@ pub fn set_notes(st: &Shared, clip: u32, notes: Vec<Note>, gesture: Option<u64>)
         return Err(super::FROZEN.into());
     }
     s.checkpoint("Edit notes", gesture);
-    s.tracks[ti].clips[ci].notes = tidy(notes);
+    s.tracks[ti].clips[ci].notes = tidy(notes).into();
     s.notes_changed();
     Ok(())
 }
@@ -97,7 +97,7 @@ mod tests {
 
     fn keys() -> Shared {
         let mut s = Studio::empty(std::env::temp_dir().join(format!("bitdepth-midi-tempo-{}", std::process::id())));
-        s.tracks = vec![crate::session::Track::new(1, Kind::Midi, "Keys".into())];
+        s.tracks = vec![crate::session::Track::new(1, Kind::Midi, "Keys".into())].into();
         std::sync::Arc::new(std::sync::Mutex::new(s))
     }
 

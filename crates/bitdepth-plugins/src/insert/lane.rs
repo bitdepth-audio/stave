@@ -31,6 +31,11 @@ impl ParamLane {
         Self { index, automated: Automated::new(lane), last: None, hold: 0, live: false }
     }
 
+    /// The value currently driving the control, if the lane is active.
+    pub fn current(&self) -> Option<f64> {
+        self.last
+    }
+
     /// Size the render buffer. Allocates: call off the audio thread.
     pub fn prepare(&mut self, max_block: usize) {
         self.automated.prepare(max_block);

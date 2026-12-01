@@ -2,12 +2,22 @@
 //! automation), musical time and the project file.
 
 use std::collections::BTreeMap;
+use std::ops::{Deref, DerefMut};
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
 use crate::automation::{self, Envelope, Param};
 
 pub const SESSION: &str = "session.json";
+pub const SCENE_NAMES: [&str; 3] = ["Close", "Wide", "Wash"];
+
+/// Shared so UI snapshots and undo steps can retain large plugin states cheaply.
+pub type FxScenes = [Option<Arc<Vec<Insert>>>; SCENE_NAMES.len()];
+
+fn no_scenes(scenes: &FxScenes) -> bool {
+    scenes.iter().all(Option::is_none)
+}
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "lowercase")]
@@ -34,14 +44,82 @@ pub fn gain(db: f32) -> f32 {
     if db <= -70.0 { 0.0 } else { 10f32.powf(db / 20.0) }
 }
 
+/// An immutable view of a session vector. Writers detach on first mutation;
+/// readers and undo steps share the same allocation until the edit happens.
+#[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
+#[serde(transparent)]
+pub struct SharedVec<T>(Arc<Vec<T>>);
+
+impl<T> SharedVec<T> {
+    pub fn same_version(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl<T> Default for SharedVec<T> {
+    fn default() -> Self { Vec::new().into() }
+}
+
+impl<T> From<Vec<T>> for SharedVec<T> {
+    fn from(items: Vec<T>) -> Self { Self(Arc::new(items)) }
+}
+
+impl<T> Deref for SharedVec<T> {
+    type Target = Vec<T>;
+    fn deref(&self) -> &Vec<T> { &self.0 }
+}
+
+impl<T: Clone> DerefMut for SharedVec<T> {
+    fn deref_mut(&mut self) -> &mut Vec<T> { Arc::make_mut(&mut self.0) }
+}
+
+impl<'a, T> IntoIterator for &'a SharedVec<T> {
+    type Item = &'a T;
+    type IntoIter = std::slice::Iter<'a, T>;
+    fn into_iter(self) -> Self::IntoIter { self.iter() }
+}
+
+impl<'a, T: Clone> IntoIterator for &'a mut SharedVec<T> {
+    type Item = &'a mut T;
+    type IntoIter = std::slice::IterMut<'a, T>;
+    fn into_iter(self) -> Self::IntoIter { self.iter_mut() }
+}
+
+impl<T: Clone> SharedVec<T> {
+    pub fn into_vec(self) -> Vec<T> { Arc::unwrap_or_clone(self.0) }
+}
+
+impl<T: Clone> IntoIterator for SharedVec<T> {
+    type Item = T;
+    type IntoIter = std::vec::IntoIter<T>;
+    fn into_iter(self) -> Self::IntoIter { self.into_vec().into_iter() }
+}
+
+pub type Tracks = SharedVec<Track>;
+
+/// Per-track sharing keeps edits to one track independent of the size of the
+/// rest of the project. A fader edit also shares this track's clip collection.
 #[derive(Serialize, Deserialize, Clone)]
-pub struct Track {
+#[serde(transparent)]
+pub struct Track(Arc<TrackData>);
+
+impl Deref for Track {
+    type Target = TrackData;
+    fn deref(&self) -> &TrackData { &self.0 }
+}
+
+impl DerefMut for Track {
+    fn deref_mut(&mut self) -> &mut TrackData { Arc::make_mut(&mut self.0) }
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct TrackData {
     pub id: u32,
     pub kind: Kind,
     pub name: String,
     /// Audio clips (audio tracks), sorted by start; they never overlap.
     #[serde(default)]
-    pub clips: Vec<Clip>,
+    pub clips: SharedVec<Clip>,
     #[serde(default)]
     pub mute: bool,
     /// Record-armed: the next take lands here.
@@ -53,6 +131,8 @@ pub struct Track {
     /// Balance, −1 (left) … +1 (right).
     #[serde(default)]
     pub pan: f32,
+    #[serde(default, skip_serializing_if="crate::channel_strip::Settings::neutral")]
+    pub strip: crate::channel_strip::Settings,
     #[serde(default)]
     pub solo: bool,
     #[serde(default)]
@@ -60,6 +140,13 @@ pub struct Track {
     /// The input port it records and monitors (`None` = the first one).
     #[serde(default)]
     pub input: Option<String>,
+    /// An instrument's stereo output pair as this audio track's input.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plugin_input: Option<PluginInput>,
+    /// Detached by Restore stereo. Re-enabling the instrument reconnects this
+    /// same mixer strip. Selecting a different input releases the association.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parked_plugin_input: Option<ParkedPluginInput>,
     /// The output port it plays to (`None` = Main).
     #[serde(default)]
     pub output: Option<String>,
@@ -72,6 +159,12 @@ pub struct Track {
     /// The plugin chain, in order, between the track's source and its fader.
     #[serde(default)]
     pub inserts: Vec<Insert>,
+    /// User-stored snapshots of this track's plugin chain in signal order.
+    #[serde(default, skip_serializing_if = "no_scenes")]
+    pub fx_scenes: FxScenes,
+    /// Most recently stored or recalled slot. Later parameter edits are independent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_scene: Option<usize>,
     /// Record through the plugin chain (print it), not the dry input.
     #[serde(default)]
     pub print: bool,
@@ -95,6 +188,9 @@ pub struct Track {
     /// plugins (a file in the project) instead of running them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frozen: Option<String>,
+    /// Start beat of the frozen audio; older freezes follow their original clips.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frozen_start: Option<f64>,
 }
 
 /// A plugin on a track: which one (the catalog's id, as text), what it is
@@ -105,6 +201,9 @@ pub struct Insert {
     /// Unique in the session; automation and the engine name it by this.
     pub uid: u32,
     pub plugin: String,
+    /// One preserves normal stereo hosting. More than one exposes discrete VST3 buses.
+    #[serde(default = "one_bus", skip_serializing_if = "is_one_bus")]
+    pub stereo_outputs: u8,
     pub name: String,
     #[serde(default)]
     pub vendor: String,
@@ -112,7 +211,28 @@ pub struct Insert {
     pub bypass: bool,
     /// The plugin's own state, as it saved it.
     #[serde(default)]
-    pub state: Vec<u8>,
+    pub state: SharedVec<u8>,
+    /// Normalized manual edits by the format's stable parameter ID. A component's
+    /// state can lag a queued edit or be unavailable for a stateless plugin.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub values: BTreeMap<u32, f64>,
+}
+
+fn one_bus() -> u8 { 1 }
+fn is_one_bus(n: &u8) -> bool { *n == 1 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct PluginInput {
+    pub track: u32,
+    pub insert: u32,
+    /// Zero-based stereo bus.
+    pub bus: u8,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ParkedPluginInput {
+    pub input: PluginInput,
+    pub monitor: Monitor,
 }
 
 /// Outboard gear patched into a track (an Eventide on a return, say):
@@ -152,7 +272,7 @@ pub struct Clip {
     pub fade_out: f64,
     /// A MIDI clip's notes (an audio clip has none and a file instead).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub notes: Vec<Note>,
+    pub notes: SharedVec<Note>,
     /// A MIDI clip's recorded expression (sustain pedal, mod wheel, pitch
     /// bend, aftertouch), sorted by beat, on the notes' timeline.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -273,7 +393,7 @@ mod expression_tests {
     #[test]
     fn sustained_spans_follow_the_pedal() {
         let x = |beat, value| Expr { beat, kind: ExprKind::SUSTAIN, value };
-        let mut c = Clip { id: 1, name: String::new(), file: String::new(), start: 0.0, offset: 0.0, length: 1.0, fade_in: 0.0, fade_out: 0.0, notes: Vec::new(), expression: Vec::new() };
+        let mut c = Clip { id: 1, name: String::new(), file: String::new(), start: 0.0, offset: 0.0, length: 1.0, fade_in: 0.0, fade_out: 0.0, notes: Default::default(), expression: Vec::new() };
         c.expression = vec![x(1.0, 1.0), x(1.5, 0.8), x(2.0, 0.0), Expr { beat: 2.5, kind: ExprKind::MOD_WHEEL, value: 1.0 }, x(3.0, 1.0)];
         assert_eq!(c.sustained(4.0), [(1.0, 2.0), (3.0, 4.0)]);
         assert_eq!(c.sustained(2.5), [(1.0, 2.0)], "a press past the end shows nothing");
@@ -281,24 +401,33 @@ mod expression_tests {
 }
 
 impl Track {
+    /// Whether `other` is this very version (shares its storage, unchanged).
+    #[cfg(test)]
+    pub fn same_version(&self, other: &Self) -> bool { Arc::ptr_eq(&self.0, &other.0) }
+
     /// A new track with default mixer settings.
     pub fn new(id: u32, kind: Kind, name: String) -> Self {
-        Track {
+        Self(Arc::new(TrackData {
             id,
             kind,
             name,
-            clips: Vec::new(),
+            clips: Default::default(),
             mute: false,
             arm: false,
             volume_db: 0.0,
             pan: 0.0,
+            strip: Default::default(),
             solo: false,
             monitor: Monitor::Auto,
             input: None,
+            plugin_input: None,
+            parked_plugin_input: None,
             output: None,
             insert: None,
             color: None,
             inserts: Vec::new(),
+            fx_scenes: Default::default(),
+            last_scene: None,
             print: false,
             sends: BTreeMap::new(),
             pre: false,
@@ -306,7 +435,37 @@ impl Track {
             lanes: Vec::new(),
             show_lanes: false,
             frozen: None,
-        }
+            frozen_start: None,
+        }))
+    }
+
+    /// Input strips tune the assigned port even with monitoring off. A playback
+    /// track with clips tunes its pre-insert playlist unless it hosts a guitar amp.
+    pub fn tunes_device_input(&self) -> bool {
+        self.kind == Kind::Audio && self.plugin_input.is_none() && (
+            (self.clips.is_empty() && self.frozen.is_none())
+            || self.inserts.iter().any(|i| i.vendor == "Bitdepth Audio"
+                && (i.name.eq_ignore_ascii_case("Anvil") || i.name.eq_ignore_ascii_case("Halo")))
+        )
+    }
+
+    pub fn split_instrument(&self) -> Option<&Insert> {
+        self.inserts.first().filter(|i| self.kind == Kind::Midi && i.stereo_outputs > 1)
+    }
+
+    /// A routed audio track without clips monitors its instrument by default.
+    /// After printing a take, Auto replays the clip until the track records again.
+    pub fn hears_plugin_input(&self, recording: bool) -> bool {
+        self.plugin_input.is_some() && self.frozen.is_none() &&
+            (self.monitor == Monitor::In || (self.monitor == Monitor::Auto && (self.clips.is_empty() || (recording && self.arm))))
+    }
+
+    pub fn disconnect_plugin_input(&mut self) {
+        self.plugin_input = None;
+        self.parked_plugin_input = None;
+        self.input = None;
+        self.monitor = Monitor::Off;
+        self.arm = false;
     }
 
     pub fn is_return(&self) -> bool {
@@ -452,6 +611,8 @@ pub struct SessionFile {
     pub transport: Transport,
     #[serde(default)]
     pub main_db: f32,
+    #[serde(default, skip_serializing_if="crate::channel_strip::Master::neutral")]
+    pub main_strip: crate::channel_strip::Master,
     pub tracks: Vec<Track>,
 }
 
@@ -461,7 +622,7 @@ fn legacy_format() -> u32 {
 
 impl Default for SessionFile {
     fn default() -> Self {
-        SessionFile { format: FORMAT, next: 0, next_clip: 0, transport: Transport::default(), main_db: 0.0, tracks: Vec::new() }
+        SessionFile { format: FORMAT, next: 0, next_clip: 0, transport: Transport::default(), main_db: 0.0, main_strip: Default::default(), tracks: Vec::new() }
     }
 }
 
@@ -519,7 +680,7 @@ mod format_tests {
     fn a_current_project_loads_unchanged_and_a_newer_one_is_refused() {
         let mut f = SessionFile { next: 2, ..Default::default() };
         let mut t = Track::new(1, Kind::Midi, "Keys".into());
-        t.clips.push(Clip { id: 1, name: String::new(), file: String::new(), start: 0.0, offset: 1.0, length: 4.0, fade_in: 0.0, fade_out: 0.0, notes: Vec::new(), expression: Vec::new() });
+        t.clips.push(Clip { id: 1, name: String::new(), file: String::new(), start: 0.0, offset: 1.0, length: 4.0, fade_in: 0.0, fade_out: 0.0, notes: Default::default(), expression: Vec::new() });
         f.tracks.push(t);
         let json = serde_json::to_vec(&f).unwrap();
         let back = SessionFile::parse(&json).unwrap();
@@ -544,7 +705,7 @@ mod format_tests {
 
     #[test]
     fn a_tempo_change_keeps_midi_clips_on_the_grid_and_audio_in_time() {
-        let midi = Clip { id: 1, name: String::new(), file: String::new(), start: 4.0, offset: 1.0, length: 4.0, fade_in: 0.0, fade_out: 0.0, notes: Vec::new(), expression: Vec::new() };
+        let midi = Clip { id: 1, name: String::new(), file: String::new(), start: 4.0, offset: 1.0, length: 4.0, fade_in: 0.0, fade_out: 0.0, notes: Default::default(), expression: Vec::new() };
         let audio = Clip { file: "a.wav".into(), length: 2.0, ..midi.clone() };
         for tempo in [60.0, 97.0, 180.0] {
             assert_eq!((midi.end(tempo), midi.skip(tempo)), (8.0, 1.0), "{tempo} BPM");

@@ -8,6 +8,7 @@ use bitdepth_engine::{EventKind, ProcessContext, Processor};
 /// Click length and level.
 const DECAY_S: f64 = 0.03;
 const LEVEL: f32 = 0.35;
+const SILENCE: f32 = 0.000_001;
 
 pub struct Metronome {
     on: bool,
@@ -43,7 +44,8 @@ impl Processor for Metronome {
     }
 
     fn tail(&self) -> Option<u32> {
-        Some((DECAY_S * self.sample_rate * 4.0) as u32)
+        // This generator has no input to wake it on the next beat or transport start.
+        if self.on || self.amp > SILENCE { None } else { Some(0) }
     }
 
     fn process(&mut self, cx: &mut ProcessContext) {
@@ -58,11 +60,18 @@ impl Processor for Metronome {
             }
         }
         let t = cx.transport;
-        let (beat0, step) = (t.beat(self.sample_rate), t.beats_per_frame(self.sample_rate));
         let ticking = self.on && t.playing;
         if !ticking {
             self.last = None;
+            if self.amp <= SILENCE {
+                self.amp = 0.0;
+                for out in cx.outputs.iter_mut() {
+                    out[..cx.frames].fill(0.0);
+                }
+                return;
+            }
         }
+        let (beat0, step) = (t.beat(self.sample_rate), t.beats_per_frame(self.sample_rate));
         let tau = std::f32::consts::TAU / self.sample_rate as f32;
         for i in 0..cx.frames {
             if ticking {

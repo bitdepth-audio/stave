@@ -2,7 +2,8 @@
 //! count of messages dropped because it was full.
 
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
+use std::thread::Thread;
 
 use bitdepth_engine::ring::{ring, Consumer, Producer};
 
@@ -16,32 +17,38 @@ const CAPACITY: usize = 4096;
 pub(crate) struct Sink {
     ring: Producer<Message>,
     dropped: Arc<AtomicU64>,
+    wake: Arc<OnceLock<Thread>>,
 }
 
 /// The consuming half of [`crate::Input`]'s channel.
 pub struct Receiver {
     ring: Consumer<Message>,
     dropped: Arc<AtomicU64>,
+    wake: Arc<OnceLock<Thread>>,
 }
 
 /// A connected sink and receiver.
 pub(crate) fn channel() -> (Sink, Receiver) {
     let (p, c) = ring(CAPACITY);
     let dropped = Arc::new(AtomicU64::new(0));
+    let wake = Arc::new(OnceLock::new());
     (
         Sink {
             ring: p,
             dropped: dropped.clone(),
+            wake: wake.clone(),
         },
-        Receiver { ring: c, dropped },
+        Receiver { ring: c, dropped, wake },
     )
 }
 
 impl Sink {
-    /// Pushes `m`, counting it as dropped if the ring is full. Wait-free.
+    /// Publish first, then signal an optional sleeping consumer.
     pub(crate) fn push(&mut self, m: Message) {
         if self.ring.push(m).is_err() {
             self.dropped.fetch_add(1, Ordering::Relaxed);
+        } else if let Some(thread) = self.wake.get() {
+            thread.unpark();
         }
     }
 
@@ -52,6 +59,12 @@ impl Sink {
 }
 
 impl Receiver {
+    /// Register the consumer before its first drain. An unpark token survives
+    /// the race between draining the ring and going to sleep.
+    pub fn wake_on_input(&self, thread: Thread) {
+        let _ = self.wake.set(thread);
+    }
+
     /// Calls `f` with every message received since the last drain, oldest
     /// first. Meant for the main thread, once per UI frame.
     pub fn drain(&mut self, mut f: impl FnMut(Message)) {
@@ -71,6 +84,24 @@ impl Receiver {
 mod tests {
     use super::*;
     use crate::message::Kind;
+
+    #[test]
+    fn input_wakes_the_registered_consumer() {
+        use std::{sync::mpsc, thread, time::Duration};
+        let (mut sink, mut rx) = channel();
+        let (ready, registered) = mpsc::channel();
+        let (done, received) = mpsc::channel();
+        let consumer = thread::spawn(move || {
+            rx.wake_on_input(thread::current());
+            ready.send(()).unwrap();
+            thread::park_timeout(Duration::from_secs(3));
+            rx.drain(|m| done.send(m.time).unwrap());
+        });
+        registered.recv().unwrap();
+        sink.push(Message { source: 1, time: 42, kind: Kind::Other { status: 0xf6, data: [0; 2] } });
+        assert_eq!(received.recv_timeout(Duration::from_secs(2)).unwrap(), 42);
+        consumer.join().unwrap();
+    }
 
     #[test]
     fn drains_in_order_and_counts_overflow() {

@@ -15,7 +15,7 @@ use super::lane::{ParamLane, MIN_SPACING};
 use super::notes::{HeldNotes, MAX_RELEASES, MAX_RESETS};
 use super::pool::PoolBridge;
 use super::timeline::Timeline;
-use super::{transport, SET_CAPACITY};
+use super::{transport, Delivery, Set, SET_CAPACITY};
 
 /// Engine events one block may carry for this insert.
 const EVENT_CAPACITY: usize = 1024;
@@ -44,8 +44,9 @@ pub struct InsertProcessor {
     layout: Layout,
     params: usize,
     lanes: Vec<ParamLane>,
-    sets: Consumer<(u32, f64)>,
-    echo: Producer<(u32, f64)>,
+    sets: Consumer<Set>,
+    delivery: Arc<Delivery>,
+    echo: Producer<(u32, f64, u64)>,
     changes: Timeline<ParamChange>,
     notes: Timeline<Event>,
     expression: Timeline<Expression>,
@@ -62,18 +63,22 @@ impl InsertProcessor {
     pub(super) fn new(
         plugin: Box<dyn host::Processor>,
         params: usize,
-        sets: Consumer<(u32, f64)>,
-        echo: Producer<(u32, f64)>,
+        output_capacity: usize,
+        discrete_outputs: bool,
+        sets: Consumer<Set>,
+        echo: Producer<(u32, f64, u64)>,
+        delivery: Arc<Delivery>,
         stale: Arc<AtomicBool>,
     ) -> Self {
         let layout = plugin.layout();
         Self {
-            channels: Channels::new(layout.inputs, layout.outputs, layout.max_block),
+            channels: Channels::new(layout.inputs, output_capacity, layout.max_block, discrete_outputs),
             plugin,
             layout,
             params,
             lanes: Vec::new(),
             sets,
+            delivery,
             echo,
             changes: Timeline::new(),
             notes: Timeline::new(),
@@ -105,7 +110,7 @@ impl InsertProcessor {
             lane.prepare(max_block);
         }
         let per_lane = max_block / MIN_SPACING + 1;
-        self.changes.reserve(SET_CAPACITY + EVENT_CAPACITY + self.lanes.len() * per_lane);
+        self.changes.reserve(SET_CAPACITY.max(self.params).next_power_of_two() + EVENT_CAPACITY + self.lanes.len() * per_lane);
         self.notes.reserve(EVENT_CAPACITY + MAX_RELEASES);
         self.expression.reserve(EVENT_CAPACITY + MAX_RESETS);
     }
@@ -115,22 +120,34 @@ impl InsertProcessor {
         self.lanes.iter().any(|l| l.live && l.index == index)
     }
 
-    /// Gather the block's changes, notes and expression.
-    fn gather(&mut self, cx: &ProcessContext) {
+    /// Gather the block's changes, notes and expression; returns the
+    /// ticket of the last parameter set taken.
+    fn gather(&mut self, cx: &ProcessContext) -> Option<u64> {
         self.changes.clear();
         self.notes.clear();
         self.expression.clear();
         let rate = self.layout.sample_rate;
+        let previous = self.delivery.processed.load(Ordering::Relaxed);
         for lane in &mut self.lanes {
             let echo = &mut self.echo;
             lane.render(&cx.transport, rate, cx.frames, &mut self.changes, |i, v| {
                 // A full ring only delays the controller's view; drop it.
-                let _ = echo.push((i, v));
+                let _ = echo.push((i, v, previous));
             });
         }
-        while let Some((index, value)) = self.sets.pop() {
-            if !self.automated(index) {
-                self.changes.push(ParamChange::new(0, index, value));
+        let mut last = None;
+        while let Some(set) = self.sets.pop() {
+            last = Some(set.ticket);
+            if set.ticket <= self.delivery.discarded.load(Ordering::Acquire) {
+                continue;
+            }
+            let automated = self.lanes.iter().find(|lane| lane.index == set.index && lane.live);
+            if let Some(value) = automated.and_then(ParamLane::current) {
+                // The new touch was overridden in this very block. Even a
+                // held lane with no movement needs to tell the controller.
+                let _ = self.echo.push((set.index, value, set.ticket));
+            } else {
+                self.changes.push(ParamChange::new(0, set.index, set.value));
             }
         }
         for e in cx.events {
@@ -145,6 +162,7 @@ impl InsertProcessor {
                 }
             }
         }
+        last
     }
 }
 
@@ -165,6 +183,10 @@ impl Processor for InsertProcessor {
     /// The plugin's tail; an instrument always runs (held notes sound
     /// with no new events and no input).
     fn tail(&self) -> Option<u32> {
+        // Let a parameter reach the DSP while stopped or fed by silence.
+        if !self.sets.is_empty() {
+            return None;
+        }
         match self.plugin.tail() {
             _ if self.layout.is_instrument() => None,
             Tail::Infinite => None,
@@ -179,7 +201,7 @@ impl Processor for InsertProcessor {
             }
             return;
         }
-        self.gather(cx);
+        let last = self.gather(cx);
         let pool = PoolBridge(cx.pool);
         let mut start = 0;
         while start < cx.frames {
@@ -190,8 +212,12 @@ impl Processor for InsertProcessor {
                 .with_pool(&pool)
                 .with_transport(&info);
             let plugin = &mut self.plugin;
-            self.channels.run(cx.inputs, cx.outputs, start, end, |ins, outs| plugin.process(ins, outs, &ctx));
+            let outputs = plugin.layout().outputs;
+            self.channels.run(cx.inputs, cx.outputs, start, end, outputs, |ins, outs| plugin.process(ins, outs, &ctx));
             start = end;
+        }
+        if let Some(ticket) = last {
+            self.delivery.processed.store(ticket, Ordering::Release);
         }
     }
 }
