@@ -348,7 +348,13 @@ impl eframe::App for Studio {
 }
 
 pub fn run(st: Shared, api: String, crashed: Option<std::path::PathBuf>) -> Result<(), String> {
-    let viewport = egui::ViewportBuilder::default().with_title("Bloom").with_inner_size([1200.0, 720.0]).with_min_inner_size([820.0, 480.0]);
+    let mut viewport = egui::ViewportBuilder::default().with_title("Bloom").with_inner_size([1200.0, 720.0]).with_min_inner_size([820.0, 480.0]);
+    // Bloom's own icon in the Dock: without one, eframe sets egui's "e"
+    // over the bundle's. Rendered by scripts/ship/art.swift (`art icon … 512`).
+    match eframe::icon_data::from_png_bytes(include_bytes!("../assets/bloom-icon.png")) {
+        Ok(icon) => viewport = viewport.with_icon(icon),
+        Err(e) => eprintln!("the app icon did not decode: {e}"),
+    }
     // No default macOS menu: its Quit would end the process at once, past
     // the unsaved-work question and the clean shutdown. ⌘Q is a command here.
     let menu: eframe::EventLoopBuilderHook = Box::new(|b| {
