@@ -236,6 +236,7 @@ impl Processor for PairMarkers {
 }
 
 #[test]
+#[allow(clippy::needless_range_loop)] // c is a channel, checked across all six buses
 fn separate_instrument_pairs_reach_only_their_receivers_in_the_playback_and_export_graph() {
     let mut kit = Track::new(1, Kind::Midi, "Kit".into());
     kit.inserts.push(Insert { stereo_outputs: 6, ..insert(2) });

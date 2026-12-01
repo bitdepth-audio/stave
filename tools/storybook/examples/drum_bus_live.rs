@@ -1,6 +1,7 @@
 //! Interactive design prototype: real Stave parameters/gestures, simulated signal, no DSP.
 //! cargo run --offline -p stave-storybook --example drum_bus_live -- --screenshot
 //! cargo run --offline -p stave-storybook --example drum_bus_live
+#![allow(clippy::too_many_arguments)] // drawing helpers take a widget's full geometry and state
 use stave_core::params::{AnyParam, BoolParam, FloatParam, ParamId, Params, Range, Unit};
 use stave_core::{Controller, Normalized};
 use stave_face::{

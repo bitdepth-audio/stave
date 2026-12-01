@@ -2,6 +2,7 @@
 //! UI prototype only: interactive Stave parameters with deterministic simulated displays.
 //! cargo run --offline -p stave-storybook --example drum_bus_light -- --screenshot
 //! cargo run --offline -p stave-storybook --example drum_bus_light
+#![allow(clippy::too_many_arguments)] // drawing helpers take a widget's full geometry and state
 use stave_core::params::{
     AnyParam, BoolParam, EnumParam, FloatParam, ParamId, Params, Range, Unit,
 };

@@ -117,7 +117,8 @@ impl Insert {
         let (echo_tx, echo_rx) = ring(ECHO_CAPACITY);
         let stale = Arc::new(AtomicBool::new(false));
         let capacity = if layout.is_instrument() { (2 * stereo_outputs.len()).max(layout.outputs) } else { layout.outputs };
-        let processor = InsertProcessor::new(plugin, controller.params().len(), capacity, buses.is_some() || capacity > layout.outputs, set_rx, echo_tx, Arc::clone(&delivery), Arc::clone(&stale));
+        let links = processor::Links { sets: set_rx, echo: echo_tx, delivery: Arc::clone(&delivery), stale: Arc::clone(&stale) };
+        let processor = InsertProcessor::new(plugin, controller.params().len(), capacity, buses.is_some() || capacity > layout.outputs, links);
         let control = InsertControl::new(controller, layout, stereo_outputs, set_tx, echo_rx, delivery, stale);
         Ok((processor, control))
     }

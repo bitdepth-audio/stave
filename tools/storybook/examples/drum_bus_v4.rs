@@ -1,5 +1,6 @@
 //! Drum bus visual study. Illustrative data; no DSP or interactions are wired.
 //! cargo run --offline -p stave-storybook --example drum_bus_v4
+#![allow(clippy::too_many_arguments)] // drawing helpers take a widget's full geometry and state
 use stave_ui::{
     scene::{pt, Brush, Family, Font, Path, Scene, Stroke, TextAlign},
     style::Color,

@@ -1,4 +1,5 @@
 //! Visual proposal only. Render: cargo run -p stave-storybook --example drum_bus
+#![allow(clippy::too_many_arguments)] // drawing helpers take a widget's full geometry and state
 use stave_ui::{
     scene::{pt, Family, Font, Path, Scene, Stroke, TextAlign},
     style::Color,

@@ -113,7 +113,7 @@ impl Mixer {
     ) {
         let Some(ins) = track.inserts.first() else { return };
         let multi = track.split_instrument().is_some();
-        if !multi && !s.plugins.get(&ins.uid).is_some_and(|l| l.output_buses.len() >= 6) {
+        if !multi && s.plugins.get(&ins.uid).is_none_or(|l| l.output_buses.len() < 6) {
             return;
         }
         heading(ui, "Instrument outs");

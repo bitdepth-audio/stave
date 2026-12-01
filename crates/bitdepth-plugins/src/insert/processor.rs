@@ -59,17 +59,25 @@ pub struct InsertProcessor {
     stale: Arc<AtomicBool>,
 }
 
+/// What an insert's processor shares with its control: the parameter
+/// sets it receives, the values it echoes back, MIDI delivery, and the
+/// stale-rate flag.
+pub(super) struct Links {
+    pub sets: Consumer<Set>,
+    pub echo: Producer<(u32, f64, u64)>,
+    pub delivery: Arc<Delivery>,
+    pub stale: Arc<AtomicBool>,
+}
+
 impl InsertProcessor {
     pub(super) fn new(
         plugin: Box<dyn host::Processor>,
         params: usize,
         output_capacity: usize,
         discrete_outputs: bool,
-        sets: Consumer<Set>,
-        echo: Producer<(u32, f64, u64)>,
-        delivery: Arc<Delivery>,
-        stale: Arc<AtomicBool>,
+        links: Links,
     ) -> Self {
+        let Links { sets, echo, delivery, stale } = links;
         let layout = plugin.layout();
         Self {
             channels: Channels::new(layout.inputs, output_capacity, layout.max_block, discrete_outputs),

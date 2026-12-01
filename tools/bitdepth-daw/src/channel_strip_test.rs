@@ -156,7 +156,7 @@ fn clean_sources(block:usize){
 
     // A hard-right master balance removes the only signal (left) from Main's
     // outputs. Its pre-strip tuner must still detect that signal.
-    let mut a=tracks(default)[0].clone();a.pan=-1.;
+    let mut a=tracks(default)[0].clone();a.pan = -1.0;
     let (out,pitch,_)=render(block,&[a],Master{pan:1.,strip:default,..Master::default()},Some(u32::MAX),110.,&mut HashMap::new());
     assert_eq!(out,[0.,0.]);assert!((pitch.unwrap()-110.).abs()<1.);
 }
