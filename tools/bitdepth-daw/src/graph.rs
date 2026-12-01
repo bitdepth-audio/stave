@@ -142,10 +142,10 @@ pub struct Build<'a> {
 }
 
 /// Whether a track hears its input now: always with In; with Auto while
-/// it is armed and recording (so an armed laptop mic never feeds the
-/// speakers while idle).
-pub fn monitoring(t: &Track, recording: bool) -> bool {
-    t.kind == Kind::Audio && (t.monitor == Monitor::In || (t.monitor == Monitor::Auto && t.arm && recording))
+/// it is armed (to play along and record), its clips otherwise (to listen
+/// back and comp), as Live and Logic do.
+pub fn monitoring(t: &Track) -> bool {
+    t.kind == Kind::Audio && (t.monitor == Monitor::In || (t.monitor == Monitor::Auto && t.arm))
 }
 
 /// Who is soloed, for solo-in-place: soloing a track keeps its sends
@@ -485,7 +485,7 @@ impl Build<'_> {
             let listen = if t.plugin_input.is_some() {
                 t.hears_plugin_input(self.take.is_some()) || (take.is_some() && t.print)
             } else {
-                !rendering && (monitoring(t, self.take.is_some()) || (take.is_some() && t.print))
+                !rendering && (monitoring(t) || (take.is_some() && t.print))
             };
             if let Some(input) = t.plugin_input {
                 // Even an unavailable virtual source stays isolated from physical inputs.

@@ -67,7 +67,7 @@ impl Mixer {
                         (Monitor::Auto, "Auto", if t.plugin_input.is_some() {
                             "Hear the instrument on an empty track or while recording. Play existing clips otherwise."
                         } else {
-                            "Hear the input while armed and recording"
+                            "Hear the input while armed; play the clips otherwise"
                         }),
                         (Monitor::Off, "Off", "Never hear the input"),
                     ] {
