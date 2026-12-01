@@ -38,7 +38,7 @@ pub use crossfade::crossfade;
 pub use train::{start_training, Training};
 pub use inserts::*;
 pub use io::*;
-pub use live_midi::{midi_in, MidiIn, Msg};
+pub use live_midi::{knobs, midi_in, set_knob, MidiIn, Msg};
 pub use midi::*;
 pub use plugin_view::{plugin_view, set_plugin_param};
 pub use routing::{restore_stereo_output, set_hardware_input, set_plugin_input, setup_drum_outputs};
@@ -75,6 +75,8 @@ pub struct Studio {
     overridden: Option<(Tracks, bool)>,
     transport: Transport,
     main_db: f32,
+    /// Controller knobs mapped to plugin parameters (saved with the session).
+    knobs: Vec<crate::session::Knob>,
     main_strip: crate::channel_strip::Master,
     selected: Option<u32>,
     strip_view: Option<u32>,
@@ -235,6 +237,7 @@ impl Studio {
             transport: Transport::default(),
             main_db: 0.0,
             main_strip: Default::default(),
+            knobs: Vec::new(),
             strip_view: None,
             selected: None,
             busy: "",

@@ -58,7 +58,7 @@ pub(super) struct Views {
     /// Plugins to read at the next poll, with the newest ticket asked.
     wanted: HashMap<u32, u64>,
     /// Parameter changes asked for: (uid, index, normalized).
-    sets: Vec<(u32, u32, f64)>,
+    pub(super) sets: Vec<(u32, u32, f64)>,
     ticket: u64,
 }
 
@@ -85,7 +85,7 @@ pub(crate) fn read(uid: u32, control: &mut bitdepth_plugins::InsertControl) -> P
         let index = i as u32;
         let value = control.value(index).unwrap_or(0.0);
         if p.program && !presets.is_empty() {
-            preset = Some(((value * f64::from(p.step_count.max(1))).round() as usize).min(presets.len() - 1));
+            preset = Some(((value * f64::from(p.step_count.saturating_sub(1).max(1))).round() as usize).min(presets.len() - 1));
         }
         let display = control.display(index, value).filter(|d| !d.is_empty());
         params.push(ParamView { index, id: p.id.0, name: p.name.clone(), unit: p.unit.clone(), value, display, steps: p.step_count, read_only: p.read_only, automatable: i < crate::plugins::AUTOMATABLE });
@@ -94,7 +94,7 @@ pub(crate) fn read(uid: u32, control: &mut bitdepth_plugins::InsertControl) -> P
 }
 
 impl Studio {
-    fn has_insert(&self, uid: u32) -> bool {
+    pub(super) fn has_insert(&self, uid: u32) -> bool {
         self.tracks.iter().any(|t| t.inserts.iter().any(|i| i.uid == uid))
     }
 

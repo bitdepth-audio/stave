@@ -108,12 +108,24 @@ impl Studio {
 
     /// Play `msgs` on the controller's targets and, while recording, add
     /// them to the take; `beat_now` is the song position as they drain.
-    fn midi_in(&mut self, msgs: &[MidiIn], beat_now: f64) {
+    /// Play, record and route controller messages; true if a mapped knob turned.
+    fn midi_in(&mut self, msgs: &[MidiIn], beat_now: f64) -> bool {
         let targets = self.midi_targets();
         let tempo = self.transport.tempo;
         let recording = self.busy == "recording";
         let armed: Vec<u32> = self.tracks.iter().filter(|t| t.kind == Kind::Midi && t.arm).map(|t| t.id).collect();
+        let mut turned = false;
         for m in msgs {
+            if let Msg::Expr { kind: ExprKind::Cc(cc), value } = m.msg {
+                let mapped: Vec<_> = self.knobs.iter().filter(|k| k.cc == cc).copied().collect();
+                if !mapped.is_empty() {
+                    for k in mapped {
+                        self.views.sets.push((k.uid, k.index, f64::from(value).clamp(0.0, 1.0)));
+                    }
+                    turned = true;
+                    continue;
+                }
+            }
             if let Some(rig) = self.rig.as_mut() {
                 for &(_, uid) in &targets {
                     match m.msg {
@@ -141,6 +153,7 @@ impl Studio {
                 }
             }
         }
+        turned
     }
 }
 
@@ -151,11 +164,50 @@ pub fn midi_in(st: &Shared, msgs: &[MidiIn]) {
     }
     let mut s = crate::studio::lock(st);
     let beat_now = s.beat();
-    s.midi_in(msgs, beat_now);
+    if s.midi_in(msgs, beat_now) {
+        s.serve_plugin_views();
+    }
+}
+
+/// Map control change `cc` to parameter `index` of insert `uid`, or (with
+/// no `uid`) clear what `cc` drives. One knob may drive several parameters.
+pub fn set_knob(st: &Shared, cc: u8, target: Option<(u32, u32)>) -> Result<(), String> {
+    let mut s = crate::studio::lock(st);
+    match target {
+        Some((uid, index)) => {
+            if !s.has_insert(uid) {
+                return Err(format!("no plugin {uid}"));
+            }
+            let k = crate::session::Knob { cc, uid, index };
+            if !s.knobs.contains(&k) {
+                s.knobs.push(k);
+            }
+        }
+        None => s.knobs.retain(|k| k.cc != cc),
+    }
+    s.save();
+    Ok(())
+}
+
+/// The knob map, for the API.
+pub fn knobs(st: &Shared) -> Vec<crate::session::Knob> {
+    crate::studio::lock(st).knobs.clone()
 }
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_mapped_knob_sets_its_parameter_and_is_not_played() {
+        let mut s = crate::studio::Studio::empty(std::env::temp_dir());
+        s.knobs.push(crate::session::Knob { cc: 13, uid: 7, index: 2 });
+        let turned = s.midi_in(&[MidiIn { msg: Msg::Expr { kind: ExprKind::Cc(13), value: 0.5 }, age: 0.0 }], 0.0);
+        assert!(turned);
+        assert_eq!(s.views.sets, vec![(7, 2, 0.5)]);
+        let other = s.midi_in(&[MidiIn { msg: Msg::Expr { kind: ExprKind::Cc(14), value: 0.5 }, age: 0.0 }], 0.0);
+        assert!(!other, "an unmapped knob is played as before");
+    }
+
     use super::*;
 
     #[test]

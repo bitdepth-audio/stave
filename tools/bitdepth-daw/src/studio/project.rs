@@ -74,7 +74,7 @@ impl Studio {
     }
 
     fn file_model(&self) -> SessionFile {
-        SessionFile { format: crate::session::FORMAT, next: self.next, next_clip: self.next_clip, transport: self.transport.clone(), main_db: self.main_db, main_strip: self.main_strip, tracks: self.tracks.to_vec() }
+        SessionFile { format: crate::session::FORMAT, next: self.next, next_clip: self.next_clip, transport: self.transport.clone(), main_db: self.main_db, main_strip: self.main_strip, tracks: self.tracks.to_vec(), knobs: self.knobs.clone() }
     }
 
     /// Read each plugin's state into its insert (main thread only);
@@ -111,6 +111,7 @@ impl Studio {
         self.transport = file.transport;
         self.main_db = file.main_db;
         self.main_strip = file.main_strip;
+        self.knobs = file.knobs;
         self.strip_view = None;
     }
 

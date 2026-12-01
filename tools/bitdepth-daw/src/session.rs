@@ -610,6 +610,18 @@ pub struct SessionFile {
     #[serde(default, skip_serializing_if="crate::channel_strip::Master::neutral")]
     pub main_strip: crate::channel_strip::Master,
     pub tracks: Vec<Track>,
+    /// Controller knobs mapped to plugin parameters.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub knobs: Vec<Knob>,
+}
+
+/// A controller knob mapped to a plugin parameter: control change `cc`
+/// (any channel) sets parameter `index` of insert `uid` (0..127 → 0..1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Knob {
+    pub cc: u8,
+    pub uid: u32,
+    pub index: u32,
 }
 
 fn legacy_format() -> u32 {
@@ -618,7 +630,7 @@ fn legacy_format() -> u32 {
 
 impl Default for SessionFile {
     fn default() -> Self {
-        SessionFile { format: FORMAT, next: 0, next_clip: 0, transport: Transport::default(), main_db: 0.0, main_strip: Default::default(), tracks: Vec::new() }
+        SessionFile { format: FORMAT, next: 0, next_clip: 0, transport: Transport::default(), main_db: 0.0, main_strip: Default::default(), tracks: Vec::new(), knobs: Vec::new() }
     }
 }
 

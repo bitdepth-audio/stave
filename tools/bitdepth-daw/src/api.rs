@@ -302,6 +302,20 @@ fn handle(st: &Shared, mut conn: TcpStream) {
                 Err(e) => ("409 Conflict", "application/json", serde_json::json!({ "error": e }).to_string()),
             }
         }
+        ("GET", "/api/knobs") => ok(serde_json::to_string(&crate::studio::knobs(st)).unwrap_or_default()),
+        ("POST", "/api/knob") => {
+            // cc=N&uid=U&index=I maps a controller knob to a plugin parameter; cc=N alone clears it.
+            let num = |k: &str| query(q, k).and_then(|v| v.parse::<u32>().ok());
+            let r = match (num("cc").filter(|c| *c < 128), num("uid"), num("index")) {
+                (Some(cc), Some(uid), Some(index)) => crate::studio::set_knob(st, cc as u8, Some((uid, index))),
+                (Some(cc), None, _) => crate::studio::set_knob(st, cc as u8, None),
+                _ => Err("knob needs cc=0..127 and uid=U&index=I (or cc alone to clear)".into()),
+            };
+            match r {
+                Ok(()) => ok(serde_json::to_string(&crate::studio::knobs(st)).unwrap_or_default()),
+                Err(e) => ("409 Conflict", "application/json", serde_json::json!({ "error": e }).to_string()),
+            }
+        }
         ("GET", "/api/meters") => {
             // Peaks (linear) since the last read; reading resets them (as the window's meters do).
             let m = meters(st);
