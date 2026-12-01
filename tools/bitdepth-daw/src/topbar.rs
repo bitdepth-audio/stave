@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{self, pos2, Align, FontId, Layout, Painter, Rect, RichText, Sense, Shape, Stroke, Vec2};
 
-use crate::keys::Command;
+use crate::keys::{Command, Keymap};
 use crate::studio::{self, Shared, Snapshot};
 use crate::theme::*;
 
@@ -32,7 +32,7 @@ impl Default for TopBar {
 
 impl TopBar {
     /// Draw the bar; returns the commands its buttons fired.
-    pub fn show(&mut self, ui: &mut egui::Ui, s: &Snapshot, st: &Shared) -> Vec<Command> {
+    pub fn show(&mut self, ui: &mut egui::Ui, s: &Snapshot, st: &Shared, keys: &Keymap) -> Vec<Command> {
         let mut fired = Vec::new();
         let mut err = None;
         {
@@ -120,7 +120,7 @@ impl TopBar {
             right.memory_mut(|m| m.toggle_popup(menu));
         }
         let anchor = right.interact(right.min_rect(), menu.with("anchor"), Sense::hover());
-        fired.extend(crate::projects::menu::show(&right, menu, &anchor, s));
+        fired.extend(crate::projects::menu::show(&right, menu, &anchor, s, keys));
         right.add_space(6.0);
         let khz = s.device.sample_rate / 1000.0;
         right.label(RichText::new(if khz.fract() == 0.0 { format!("{khz:.0} kHz") } else { format!("{khz:.1} kHz") }).color(DIM));

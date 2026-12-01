@@ -1,14 +1,21 @@
 //! Keyboard commands. The keymap is data — a list of ("cmd+shift+t",
-//! Command) pairs parsed into bindings — so a user keymap file can replace
-//! or extend `DEFAULTS` later without touching the window code.
+//! Command) pairs parsed into bindings. `DEFAULTS` is the keymap unless
+//! this Mac's settings folder holds `keymap.json` (the same pairs, as
+//! `{"bindings": [{"keys": "cmd+t", "command": "NewAudioTrack"}, …]}`),
+//! which replaces it whole; Bloom › Reveal Key Commands File writes the
+//! defaults there to start from. It is read at launch (and when settings
+//! are imported or reset).
 //!
 //! `cmd` is ⌘ on macOS and Ctrl elsewhere (egui's `command` modifier).
 //! A binding matches only its exact modifiers, so ⌘T and ⌘⇧T never
 //! shadow each other.
 
-use eframe::egui::{Event, InputState, Key, Modifiers};
+use std::path::{Path, PathBuf};
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+use eframe::egui::{Event, InputState, Key, Modifiers};
+use serde::{Deserialize, Serialize};
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Command {
     NewAudioTrack,
     NewMidiTrack,
@@ -42,6 +49,23 @@ pub enum Command {
     FreezeTrack,
     About,
     CheckForUpdates,
+    ToggleLoop,
+    ToggleMetronome,
+    ImportAudio,
+    RevertProject,
+    RevealProject,
+    RevealBackups,
+    ClearRecent,
+    RescanPlugins,
+    RevealPlugins,
+    ExportSettings,
+    ImportSettings,
+    ResetSettings,
+    RevealSettings,
+    RevealKeyCommands,
+    Help,
+    ReportProblem,
+    RevealCrashReports,
 }
 
 impl Command {
@@ -79,9 +103,40 @@ impl Command {
             Command::FreezeTrack => "Freeze / unfreeze selected track",
             Command::About => "About Bloom",
             Command::CheckForUpdates => "Check for updates…",
+            Command::ToggleLoop => "Loop on / off",
+            Command::ToggleMetronome => "Metronome on / off",
+            Command::ImportAudio => "Import audio…",
+            Command::RevertProject => "Revert to saved…",
+            Command::RevealProject => "Reveal the project in Finder",
+            Command::RevealBackups => "Open the backup folder",
+            Command::ClearRecent => "Clear Open Recent",
+            Command::RescanPlugins => "Rescan plug-ins",
+            Command::RevealPlugins => "Show the plug-in folder",
+            Command::ExportSettings => "Export settings…",
+            Command::ImportSettings => "Import settings…",
+            Command::ResetSettings => "Reset settings…",
+            Command::RevealSettings => "Reveal the settings folder",
+            Command::RevealKeyCommands => "Reveal the key commands file",
+            Command::Help => "Bloom help",
+            Command::ReportProblem => "Report a problem",
+            Command::RevealCrashReports => "Reveal crash reports",
         }
     }
 }
+
+/// Every command, in declaration order.
+pub const ALL: &[Command] = &[
+    Command::NewAudioTrack, Command::NewMidiTrack, Command::NewReturnTrack, Command::PlayStop, Command::Record,
+    Command::DeleteTrack, Command::Settings, Command::CaptureHardware, Command::Crossfade, Command::Quit,
+    Command::DrawMode, Command::AutomationArm, Command::ReenableAutomation, Command::Undo, Command::Redo,
+    Command::Split, Command::Duplicate, Command::Copy, Command::Paste, Command::DeleteSelection,
+    Command::ToggleMixer, Command::NewProject, Command::OpenProject, Command::SaveProject, Command::SaveProjectAs,
+    Command::SaveAsTemplate, Command::ToggleBrowser, Command::Export, Command::BounceTrack, Command::FreezeTrack,
+    Command::About, Command::CheckForUpdates, Command::ToggleLoop, Command::ToggleMetronome, Command::ImportAudio,
+    Command::RevertProject, Command::RevealProject, Command::RevealBackups, Command::ClearRecent, Command::RescanPlugins,
+    Command::RevealPlugins, Command::ExportSettings, Command::ImportSettings, Command::ResetSettings, Command::RevealSettings,
+    Command::RevealKeyCommands, Command::Help, Command::ReportProblem, Command::RevealCrashReports,
+];
 
 pub const DEFAULTS: &[(&str, Command)] = &[
     ("cmd+t", Command::NewAudioTrack),
@@ -176,13 +231,100 @@ impl Binding {
     }
 }
 
+#[derive(Debug)]
 pub struct Keymap {
     pub bindings: Vec<Binding>,
+}
+
+/// One line of `keymap.json`: a chord and the command it runs.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct KeyEntry {
+    pub keys: String,
+    pub command: Command,
+}
+
+/// `keymap.json` as written.
+#[derive(Serialize, Deserialize)]
+struct KeyFile {
+    bindings: Vec<KeyEntry>,
+}
+
+/// This Mac's keymap file (it may not exist: then the defaults are the keymap).
+pub fn path() -> PathBuf {
+    crate::projects::support().join("keymap.json")
+}
+
+/// The default keymap as file entries.
+pub fn default_entries() -> Vec<KeyEntry> {
+    DEFAULTS.iter().map(|(k, c)| KeyEntry { keys: (*k).to_string(), command: *c }).collect()
+}
+
+/// Parse and check a keymap file's bytes: every chord must parse and none may be bound twice.
+pub fn parse_file(bytes: &[u8]) -> Result<Vec<KeyEntry>, String> {
+    let file: KeyFile = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+    Keymap::from_entries(&file.bindings)?;
+    Ok(file.bindings)
+}
+
+/// The keymap file's bytes for `entries`.
+pub fn file_bytes(entries: &[KeyEntry]) -> Result<Vec<u8>, String> {
+    serde_json::to_vec_pretty(&KeyFile { bindings: entries.to_vec() }).map_err(|e| e.to_string())
+}
+
+/// The entries in the keymap file at `path`: `None` when there is none, an
+/// error when it is there but cannot be used.
+pub fn read_file(path: &Path) -> Result<Option<Vec<KeyEntry>>, String> {
+    match std::fs::read(path) {
+        Ok(b) => parse_file(&b).map(Some).map_err(|e| format!("{}: {e}", path.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("could not read {}: {e}", path.display())),
+    }
 }
 
 impl Keymap {
     pub fn defaults() -> Self {
         Keymap { bindings: DEFAULTS.iter().map(|(c, k)| Binding::parse(c, *k).expect("default keymap parses")).collect() }
+    }
+
+    /// A keymap from file entries; a chord that does not parse, or one bound twice, is refused.
+    pub fn from_entries(entries: &[KeyEntry]) -> Result<Self, String> {
+        let mut bindings: Vec<Binding> = Vec::with_capacity(entries.len());
+        for e in entries {
+            let b = Binding::parse(&e.keys, e.command)?;
+            if let Some(other) = bindings.iter().find(|o| (o.key, o.cmd, o.shift, o.alt) == (b.key, b.cmd, b.shift, b.alt)) {
+                return Err(format!("`{}` is bound to both {:?} and {:?}", e.keys, other.command, b.command));
+            }
+            bindings.push(b);
+        }
+        Ok(Keymap { bindings })
+    }
+
+    /// This Mac's keymap: its file's, else the defaults.
+    pub fn load() -> (Keymap, Option<String>) {
+        Self::load_from(&path())
+    }
+
+    /// The keymap in the file at `path`, else the defaults. A file that
+    /// cannot be used must not keep Bloom from starting: it is set aside
+    /// (`keymap.json.unreadable`), the defaults are used, and why is returned.
+    pub fn load_from(path: &Path) -> (Keymap, Option<String>) {
+        match read_file(path) {
+            Ok(Some(entries)) => match Keymap::from_entries(&entries) {
+                Ok(k) => (k, None),
+                Err(e) => (Keymap::defaults(), Some(e)),
+            },
+            Ok(None) => (Keymap::defaults(), None),
+            Err(e) => {
+                let aside = path.with_extension("json.unreadable");
+                let _ = std::fs::rename(path, &aside);
+                (Keymap::defaults(), Some(format!("your key commands could not be read ({e}), so the defaults are in use; the old file is {}", aside.display())))
+            }
+        }
+    }
+
+    /// The first binding for `command`, if it has one.
+    pub fn binding(&self, command: Command) -> Option<&Binding> {
+        self.bindings.iter().find(|b| b.command == command)
     }
 
     pub fn label(&self, command: Command) -> String {
@@ -218,6 +360,50 @@ mod tests {
         assert_eq!(hit(cmd), Some(Command::NewAudioTrack));
         assert_eq!(hit(cmd_shift), Some(Command::NewMidiTrack));
         assert_eq!(hit(Modifiers::default()), None);
+    }
+
+    #[test]
+    fn the_keymap_file_round_trips_and_refuses_clashes() {
+        let entries = default_entries();
+        let back = parse_file(&file_bytes(&entries).unwrap()).unwrap();
+        assert_eq!(back, entries);
+        let km = Keymap::from_entries(&back).unwrap();
+        assert_eq!(km.label(Command::Settings), Keymap::defaults().label(Command::Settings));
+        let clash = vec![KeyEntry { keys: "cmd+t".into(), command: Command::NewAudioTrack }, KeyEntry { keys: "CMD+T".into(), command: Command::Record }];
+        assert!(Keymap::from_entries(&clash).unwrap_err().contains("bound to both"));
+        assert!(parse_file(br#"{"bindings":[{"keys":"cmd+t","command":"NoSuchCommand"}]}"#).is_err());
+        assert!(parse_file(br#"{"bindings":[{"keys":"cmd+nope","command":"Record"}]}"#).is_err());
+        assert!(parse_file(b"not json").is_err());
+    }
+
+    #[test]
+    fn a_rebound_command_changes_its_binding_and_a_bad_file_is_set_aside() {
+        let dir = crate::projects::scratch("keymap-file");
+        let file = dir.join("keymap.json");
+        let mut entries = default_entries();
+        entries.retain(|e| e.command != Command::Export);
+        entries.push(KeyEntry { keys: "cmd+alt+e".into(), command: Command::Export });
+        std::fs::write(&file, file_bytes(&entries).unwrap()).unwrap();
+        let (km, problem) = Keymap::load_from(&file);
+        assert!(problem.is_none());
+        assert_eq!(km.binding(Command::Export).map(|b| (b.key, b.cmd, b.alt, b.shift)), Some((Key::E, true, true, false)));
+        std::fs::write(&file, b"{").unwrap();
+        let (km, problem) = Keymap::load_from(&file);
+        assert!(problem.unwrap().contains("could not be read"));
+        assert_eq!(km.bindings.len(), DEFAULTS.len());
+        assert!(!file.exists() && file.with_extension("json.unreadable").exists());
+        assert!(Keymap::load_from(&dir.join("missing.json")).1.is_none());
+    }
+
+    #[test]
+    fn every_command_is_listed_once() {
+        for (i, c) in ALL.iter().enumerate() {
+            assert!(!ALL[..i].contains(c), "{c:?} twice");
+            assert!(!c.title().is_empty());
+        }
+        for (_, c) in DEFAULTS {
+            assert!(ALL.contains(c));
+        }
     }
 
     #[test]

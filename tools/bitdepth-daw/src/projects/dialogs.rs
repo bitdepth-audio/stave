@@ -1,8 +1,9 @@
 //! The project commands' side of the window: the New dialog (pick a
 //! template), the native Open and Save As panels, Save as Template's
 //! name field, "Save changes?" before unsaved work would be lost (New,
-//! Open, quitting), "Recover unsaved work?" after a crash, and the window
-//! title.
+//! Open, quitting), "Revert to saved?", "Recover unsaved work?" after a
+//! crash, and the window title; and showing the project and its backups
+//! in Finder.
 
 use std::path::PathBuf;
 
@@ -28,6 +29,8 @@ pub struct ProjectUi {
     choosing: Option<Vec<String>>,
     /// Save as Template's name while it is being typed.
     naming: Option<String>,
+    /// "Revert to saved?" is up.
+    reverting: bool,
     /// The user agreed to quit: let the window close.
     quitting: bool,
     title: String,
@@ -36,7 +39,7 @@ pub struct ProjectUi {
 impl ProjectUi {
     /// A project dialog is up (plugin windows stay under it).
     pub fn asking(&self) -> bool {
-        self.asking.is_some() || self.choosing.is_some() || self.naming.is_some()
+        self.asking.is_some() || self.choosing.is_some() || self.naming.is_some() || self.reverting
     }
 
     /// Run a project command.
@@ -59,6 +62,29 @@ impl ProjectUi {
             Command::SaveAsTemplate => {
                 self.naming = Some(name);
                 Ok(())
+            }
+            Command::RevertProject => {
+                if !s.dirty {
+                    Err("there are no unsaved changes to revert".into())
+                } else if !std::path::Path::new(&s.folder).join(crate::session::SESSION).is_file() {
+                    Err("this project has not been saved yet".into())
+                } else {
+                    self.reverting = true;
+                    Ok(())
+                }
+            }
+            Command::RevealProject => {
+                let dir = std::path::Path::new(&s.folder);
+                let file = dir.join(crate::session::SESSION);
+                crate::finder::reveal(if file.is_file() { &file } else { dir })
+            }
+            Command::RevealBackups => {
+                let dir = std::path::Path::new(&s.folder).join(super::backup::FOLDER);
+                if dir.is_dir() {
+                    crate::finder::open_folder(&dir)
+                } else {
+                    Err(format!("“{name}” has no backups yet (one is kept each time it is saved)"))
+                }
             }
             _ => Ok(()),
         }
@@ -155,6 +181,22 @@ impl ProjectUi {
             if keep {
                 self.naming = Some(name);
             }
+        }
+        if self.reverting {
+            modal(ctx, "Revert to Saved", |ui| {
+                ui.label(format!("Go back to “{}” as it was last saved?", super::name(std::path::Path::new(&s.folder))));
+                ui.label(RichText::new("The changes made since are lost.").color(DIM));
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if ui.button("Revert").clicked() {
+                        self.reverting = false;
+                        result = studio::request(st, Op::Open(PathBuf::from(&s.folder)));
+                    }
+                    if ui.button("Cancel").clicked() {
+                        self.reverting = false;
+                    }
+                });
+            });
         }
         if let Some(t) = self.asking.clone() {
             modal(ctx, "Unsaved changes", |ui| {

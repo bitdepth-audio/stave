@@ -107,12 +107,68 @@ fn path() -> PathBuf {
     crate::projects::support().join("prefs.json")
 }
 
+/// The buffer sizes a saved setting may ask for, in frames.
+pub const BUFFER_RANGE: std::ops::RangeInclusive<u32> = 16..=8192;
+/// Channels on a device a port may name.
+const MAX_CHANNELS: usize = 1024;
+
 impl Prefs {
+    /// Settings as on a Mac that has none yet.
+    pub fn fresh() -> Prefs {
+        Prefs { preview_db: preview_db(), ..Prefs::default() }
+    }
+
+    /// Whether these settings can be used: refused before they replace this Mac's.
+    pub fn check(&self) -> Result<(), String> {
+        let frames = self.device.buffer_frames;
+        if !BUFFER_RANGE.contains(&frames) {
+            return Err(format!("a buffer of {frames} samples is outside {}–{}", BUFFER_RANGE.start(), BUFFER_RANGE.end()));
+        }
+        if !self.preview_db.is_finite() || !(-120.0..=24.0).contains(&self.preview_db) {
+            return Err(format!("the preview level {} dB is out of range", self.preview_db));
+        }
+        for (device, io) in &self.io {
+            for (what, ports) in [("input", &io.inputs), ("output", &io.outputs)] {
+                for (i, p) in ports.iter().enumerate() {
+                    if p.name.trim().is_empty() {
+                        return Err(format!("{device}: an {what} port has no name"));
+                    }
+                    if ports[..i].iter().any(|q| q.name == p.name) {
+                        return Err(format!("{device}: two {what} ports are named “{}”", p.name));
+                    }
+                    if p.channels.is_empty() || p.channels.len() > 2 || p.channels.iter().any(|c| *c >= MAX_CHANNELS) {
+                        return Err(format!("{device}: {what} port “{}” needs one or two channels", p.name));
+                    }
+                }
+            }
+            if io.main.iter().any(|c| *c >= MAX_CHANNELS) {
+                return Err(format!("{device}: Main names a channel the device cannot have"));
+            }
+        }
+        if let Some(p) = self.library_roots.iter().chain(&self.model_folders).find(|p| !p.is_absolute()) {
+            return Err(format!("the folder {} is not a full path", p.display()));
+        }
+        Ok(())
+    }
+
+    /// Take `other`'s settings, keeping this Mac's Open Recent list and
+    /// where these settings are saved.
+    pub fn take_settings(&mut self, other: Prefs) {
+        let recent = std::mem::take(&mut self.recent);
+        let file = self.file.take();
+        *self = Prefs { recent, file, ..other };
+    }
+
+    /// These settings without this Mac's history (Open Recent), to move to another.
+    pub fn portable(&self) -> Prefs {
+        Prefs { recent: Vec::new(), file: None, ..self.clone() }
+    }
+
     /// This Mac's settings (defaults if there are none yet). Unreadable
     /// settings must not keep Bitdepth from starting: they are set aside
     /// (`prefs.json.unreadable`), the defaults are used, and why is returned.
     pub fn load() -> (Prefs, Option<String>) {
-        let fresh = || Prefs { preview_db: preview_db(), ..Prefs::default() };
+        let fresh = Prefs::fresh;
         let (mut prefs, problem) = match std::fs::read(path()) {
             Ok(b) => match serde_json::from_slice(&b) {
                 Ok(p) => (p, None),
@@ -149,5 +205,35 @@ mod tests {
         let io = IoSetup::from_channels(&names(&["MIC 1", "MIC 2", "LINE 3"]), &names(&["MON L", "MON R"]));
         assert_eq!(io.inputs, vec![Port { name: "MIC 1 + MIC 2".into(), channels: vec![0, 1] }, Port { name: "LINE 3".into(), channels: vec![2] }]);
         assert_eq!(io.main, vec![0, 1]);
+    }
+
+    #[test]
+    fn settings_are_checked_and_taken_without_this_macs_history() {
+        let mut p = Prefs::fresh();
+        assert!(p.check().is_ok());
+        p.device.buffer_frames = 3;
+        assert!(p.check().is_err());
+        p.device.buffer_frames = 128;
+        p.preview_db = f32::NAN;
+        assert!(p.check().is_err());
+        p.preview_db = -12.0;
+        let port = |n: &str, ch: Vec<usize>| Port { name: n.into(), channels: ch };
+        p.io.insert("Dev".into(), IoSetup { inputs: vec![port("A", vec![0]), port("A", vec![1])], ..Default::default() });
+        assert!(p.check().unwrap_err().contains("two input ports"));
+        p.io.insert("Dev".into(), IoSetup { inputs: vec![port("A", vec![0, 1, 2])], ..Default::default() });
+        assert!(p.check().is_err());
+        p.io.clear();
+        p.library_roots = vec![PathBuf::from("relative/samples")];
+        assert!(p.check().is_err());
+        p.library_roots = vec![PathBuf::from("/Volumes/Samples")];
+        p.recent = vec![PathBuf::from("/elsewhere/Song")];
+        assert!(p.check().is_ok());
+        assert!(p.portable().recent.is_empty());
+
+        let mut mine = Prefs { recent: vec![PathBuf::from("/Music/Mine")], ..Prefs::fresh() };
+        mine.take_settings(p.clone());
+        assert_eq!(mine.recent, vec![PathBuf::from("/Music/Mine")]);
+        assert_eq!(mine.device.buffer_frames, 128);
+        assert_eq!(mine.library_roots, p.library_roots);
     }
 }

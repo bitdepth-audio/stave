@@ -89,6 +89,13 @@ impl Browser {
         self.imports.push(rx);
     }
 
+    /// Read the library folders, preview level and plugins again (settings
+    /// were imported or reset, or the plug-ins rescanned).
+    pub fn reload(&mut self) {
+        self.roots = None;
+        self.plugins = None;
+    }
+
     /// Once a frame, open or not: finished imports, the preview. Returns an error to show.
     pub fn poll(&mut self, s: &Snapshot) -> Option<String> {
         let mut err = None;

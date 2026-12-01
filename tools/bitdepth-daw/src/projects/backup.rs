@@ -44,7 +44,7 @@ pub fn list(project: &Path) -> Vec<PathBuf> {
 }
 
 /// The local time now as "2026-11-29 142233.120".
-fn stamp() -> String {
+pub(crate) fn stamp() -> String {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
     let secs = now.as_secs() as libc::time_t;
     // SAFETY: localtime_r fills the tm it is given from a valid time_t; zeroed is a valid tm.

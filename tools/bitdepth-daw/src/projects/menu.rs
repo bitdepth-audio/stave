@@ -19,11 +19,10 @@ const VIEW: &[Command] = &[Command::ToggleBrowser, Command::Settings, Command::C
 const APP: &[Command] = &[Command::CheckForUpdates, Command::About, Command::Quit];
 
 /// Draw the menu under `anchor` while it is open; returns what was picked.
-pub fn show(ui: &egui::Ui, id: egui::Id, anchor: &egui::Response, s: &Snapshot) -> Vec<Command> {
+pub fn show(ui: &egui::Ui, id: egui::Id, anchor: &egui::Response, s: &Snapshot, keys: &Keymap) -> Vec<Command> {
     let mut fired = Vec::new();
     egui::popup::popup_below_widget(ui, id, anchor, |ui| {
         ui.set_min_width(250.0);
-        let keys = Keymap::defaults();
         let mut item = |ui: &mut egui::Ui, c: Command| {
             let text = format!("{:<26}{}", c.title(), keys.label(c));
             if ui.add(egui::Button::new(text).frame(false)).clicked() {
