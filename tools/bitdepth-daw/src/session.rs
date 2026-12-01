@@ -277,6 +277,23 @@ pub struct Clip {
     /// bend, aftertouch), sorted by beat, on the notes' timeline.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub expression: Vec<Expr>,
+    /// An audio clip's pitch, as Ableton's clip Transpose: semitones,
+    /// within [`TRANSPOSE`]. Its length and timing stay; 0 plays the
+    /// file untouched.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub transpose: i32,
+    /// Fine pitch, cents within [`DETUNE`], on top of `transpose`.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub detune: i32,
+}
+
+/// A clip's transpose range, semitones.
+pub const TRANSPOSE: std::ops::RangeInclusive<i32> = -48..=48;
+/// A clip's detune range, cents.
+pub const DETUNE: std::ops::RangeInclusive<i32> = -50..=50;
+
+fn is_zero(v: &i32) -> bool {
+    *v == 0
 }
 
 /// A note in a MIDI clip, in beats from the start of the clip's source
@@ -333,6 +350,18 @@ impl ExprKind {
 }
 
 impl Clip {
+    /// Its pitch change in cents (transpose and detune together); 0 for
+    /// a MIDI clip, which has no audio to move.
+    pub fn pitch_cents(&self) -> i32 {
+        if self.is_midi() { 0 } else { self.transpose * 100 + self.detune }
+    }
+
+    /// The media library entry it plays: its file, or that file pitched
+    /// (see [`crate::media::pitch`]).
+    pub fn source(&self) -> std::borrow::Cow<'_, str> {
+        crate::media::pitch::key(&self.file, self.pitch_cents())
+    }
+
     /// A MIDI clip (notes, no file): its times are beats.
     pub fn is_midi(&self) -> bool {
         self.file.is_empty()
@@ -393,7 +422,7 @@ mod expression_tests {
     #[test]
     fn sustained_spans_follow_the_pedal() {
         let x = |beat, value| Expr { beat, kind: ExprKind::SUSTAIN, value };
-        let mut c = Clip { id: 1, name: String::new(), file: String::new(), start: 0.0, offset: 0.0, length: 1.0, fade_in: 0.0, fade_out: 0.0, notes: Default::default(), expression: Vec::new() };
+        let mut c = Clip { id: 1, name: String::new(), file: String::new(), start: 0.0, offset: 0.0, length: 1.0, fade_in: 0.0, fade_out: 0.0, notes: Default::default(), expression: Vec::new(), transpose: 0, detune: 0 };
         c.expression = vec![x(1.0, 1.0), x(1.5, 0.8), x(2.0, 0.0), Expr { beat: 2.5, kind: ExprKind::MOD_WHEEL, value: 1.0 }, x(3.0, 1.0)];
         assert_eq!(c.sustained(4.0), [(1.0, 2.0), (3.0, 4.0)]);
         assert_eq!(c.sustained(2.5), [(1.0, 2.0)], "a press past the end shows nothing");
@@ -673,10 +702,32 @@ mod format_tests {
     }
 
     #[test]
+    fn a_clips_pitch_round_trips_and_older_sessions_load_unpitched() {
+        let mut f = SessionFile { next: 2, ..Default::default() };
+        let mut t = Track::new(1, Kind::Audio, "Vox".into());
+        t.clips.push(Clip { id: 1, name: "Take 1".into(), file: "Take 1.wav".into(), start: 0.0, offset: 0.0, length: 2.0, fade_in: 0.0, fade_out: 0.0, notes: Default::default(), expression: Vec::new(), transpose: -5, detune: 12 });
+        let unpitched = Clip { id: 2, transpose: 0, detune: 0, ..t.clips[0].clone() };
+        t.clips.push(unpitched);
+        f.tracks.push(t);
+        let json = String::from_utf8(serde_json::to_vec(&f).unwrap()).unwrap();
+        assert_eq!(json.matches("\"transpose\"").count(), 1, "an unpitched clip writes no pitch: {json}");
+        let back = SessionFile::parse(json.as_bytes()).unwrap();
+        let c = &back.tracks[0].clips;
+        assert_eq!((c[0].transpose, c[0].detune, c[0].pitch_cents()), (-5, 12, -488));
+        assert_eq!((c[1].transpose, c[1].detune), (0, 0));
+        assert_eq!(c[1].source(), "Take 1.wav", "unpitched plays its file");
+        // A session written before clips had a pitch.
+        let old = json.replace(",\"transpose\":-5", "").replace(",\"detune\":12", "");
+        assert!(!old.contains("transpose"));
+        let back = SessionFile::parse(old.as_bytes()).unwrap();
+        assert_eq!((back.tracks[0].clips[0].transpose, back.tracks[0].clips[0].detune), (0, 0));
+    }
+
+    #[test]
     fn a_current_project_loads_unchanged_and_a_newer_one_is_refused() {
         let mut f = SessionFile { next: 2, ..Default::default() };
         let mut t = Track::new(1, Kind::Midi, "Keys".into());
-        t.clips.push(Clip { id: 1, name: String::new(), file: String::new(), start: 0.0, offset: 1.0, length: 4.0, fade_in: 0.0, fade_out: 0.0, notes: Default::default(), expression: Vec::new() });
+        t.clips.push(Clip { id: 1, name: String::new(), file: String::new(), start: 0.0, offset: 1.0, length: 4.0, fade_in: 0.0, fade_out: 0.0, notes: Default::default(), expression: Vec::new(), transpose: 0, detune: 0 });
         f.tracks.push(t);
         let json = serde_json::to_vec(&f).unwrap();
         let back = SessionFile::parse(&json).unwrap();
@@ -701,7 +752,7 @@ mod format_tests {
 
     #[test]
     fn a_tempo_change_keeps_midi_clips_on_the_grid_and_audio_in_time() {
-        let midi = Clip { id: 1, name: String::new(), file: String::new(), start: 4.0, offset: 1.0, length: 4.0, fade_in: 0.0, fade_out: 0.0, notes: Default::default(), expression: Vec::new() };
+        let midi = Clip { id: 1, name: String::new(), file: String::new(), start: 4.0, offset: 1.0, length: 4.0, fade_in: 0.0, fade_out: 0.0, notes: Default::default(), expression: Vec::new(), transpose: 0, detune: 0 };
         let audio = Clip { file: "a.wav".into(), length: 2.0, ..midi.clone() };
         for tempo in [60.0, 97.0, 180.0] {
             assert_eq!((midi.end(tempo), midi.skip(tempo)), (8.0, 1.0), "{tempo} BPM");

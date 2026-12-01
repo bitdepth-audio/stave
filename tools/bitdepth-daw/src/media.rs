@@ -2,6 +2,7 @@
 //! clip players (the samples) and by the window (the waveform peaks).
 //! Several clips can play from one file (a split clip, a duplicate).
 
+pub mod pitch;
 pub mod waveform;
 use waveform::Peaks;
 use std::collections::HashMap;

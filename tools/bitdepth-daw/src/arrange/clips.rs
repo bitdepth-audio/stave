@@ -9,6 +9,8 @@
 //!   several selected clips moves them all by the same beats and tracks.
 //! * Drag a clip's left or right edge to trim it; drag the small handles
 //!   at its top corners to fade in and out.
+//! * Double-click a clip to open it below: a MIDI clip's notes, an audio
+//!   clip's Transpose and Detune (a transposed clip wears a "+3 st" badge).
 //! * ⌘E splits the selection at the start marker, ⌘D duplicates it,
 //!   ⌘C / ⌘V copy and paste (onto the selected track at the start
 //!   marker), Delete removes it.
@@ -47,7 +49,8 @@ struct Drag {
 #[derive(Default)]
 pub struct ClipEdit {
     pub selected: Vec<u32>,
-    /// A MIDI clip double-clicked this frame (the piano roll opens it).
+    /// A clip double-clicked this frame (the clip view opens it: a MIDI
+    /// clip's notes, an audio clip's pitch).
     pub open: Option<u32>,
     drag: Option<Drag>,
     /// A box selection in progress: where it began, and whether it adds.
@@ -199,6 +202,18 @@ fn paint_clip(p: &egui::Painter, r: Rect, c: &Clip, media: &Library, view: &View
         p.rect_stroke(r, 3.0, Stroke::new(if selected { 1.5 } else { 1.0 }, if selected { FG } else { col.gamma_multiply(0.6 * alpha) }));
         return;
     }
+    // Its pitch, as a badge at the name's right end (dim while rendering).
+    if let Some(label) = crate::audio_clip::pitch_label(c) {
+        let ready = media.contains_key(c.source().as_ref()) || !media.contains_key(&c.file);
+        let text = if ready { label } else { format!("{label} …") };
+        let font = FontId::monospace(9.5);
+        let w = p.layout_no_wrap(text.clone(), font.clone(), FG).size().x + 8.0;
+        if w + 24.0 < name.width() {
+            let badge = Rect::from_min_max(pos2(name.right() - w - 3.0, name.top() + 2.0), pos2(name.right() - 3.0, name.bottom() - 2.0));
+            p.rect_filled(badge, 2.0, GROUND.gamma_multiply(0.75 * alpha));
+            p.text(badge.center(), Align2::CENTER_CENTER, text, font, if ready { AMBER } else { DIM });
+        }
+    }
     // Fade curves and their handles.
     let px_per_s = view.width / view.span as f32;
     let (fin, fout) = (r.left() + c.fade_in as f32 * px_per_s, r.right() - c.fade_out as f32 * px_per_s);
@@ -296,7 +311,8 @@ impl ClipEdit {
                     ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
                 }
             }
-            if resp.double_clicked() && t.kind == Kind::Midi {
+            // Double-click opens the clip view: notes, or an audio clip's pitch.
+            if resp.double_clicked() {
                 self.open = Some(c.id);
             }
             if resp.clicked() || resp.drag_started() {
@@ -476,7 +492,7 @@ mod tests {
 
     fn short_take() -> Clip {
         Clip { id: 1, name: "Pick".into(), file: "pick.wav".into(), start: 0.0, offset: 0.0, length: 0.01,
-               fade_in: 0.0, fade_out: 0.0, notes: Default::default(), expression: Vec::new() }
+               fade_in: 0.0, fade_out: 0.0, notes: Default::default(), expression: Vec::new(), transpose: 0, detune: 0 }
     }
 
     #[test]

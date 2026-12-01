@@ -441,7 +441,7 @@ pub fn import(st: &Shared, source: &Path, track: Option<u32>, beat: f64) -> Resu
     };
     s.checkpoint("Import audio", None);
     s.next_clip += 1;
-    let clip = Clip { id: s.next_clip, name: a.name, file: a.file.clone(), start: beat.max(0.0), offset: 0.0, length: a.media.seconds, fade_in: 0.0, fade_out: 0.0, notes: Default::default(), expression: Vec::new() };
+    let clip = Clip { id: s.next_clip, name: a.name, file: a.file.clone(), start: beat.max(0.0), offset: 0.0, length: a.media.seconds, fade_in: 0.0, fade_out: 0.0, notes: Default::default(), expression: Vec::new(), transpose: 0, detune: 0 };
     let id = clip.id;
     Arc::make_mut(&mut s.media).insert(a.file, a.media);
     s.place(ti, clip);
@@ -571,7 +571,7 @@ mod tests {
         std::fs::create_dir_all(&a).unwrap();
         wav::write(&a.join("Take 1.wav"), &wav::Audio { sample_rate: 48_000, channels: vec![vec![0.1; 4800]] }).unwrap();
         let mut s = studio(a.clone());
-        s.tracks[0].clips.push(Clip { id: 1, name: "Take 1".into(), file: "Take 1.wav".into(), start: 2.0, offset: 0.0, length: 0.1, fade_in: 0.0, fade_out: 0.0, notes: Default::default(), expression: Vec::new() });
+        s.tracks[0].clips.push(Clip { id: 1, name: "Take 1".into(), file: "Take 1.wav".into(), start: 2.0, offset: 0.0, length: 0.1, fade_in: 0.0, fade_out: 0.0, notes: Default::default(), expression: Vec::new(), transpose: 0, detune: 0 });
         s.next_clip = 1;
         s.transport.tempo = 97.0;
         s.save();

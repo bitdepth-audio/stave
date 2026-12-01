@@ -10,6 +10,7 @@
 mod about;
 mod api;
 mod app;
+mod audio_clip;
 mod channel_strip;
 #[cfg(test)]
 mod channel_strip_test;

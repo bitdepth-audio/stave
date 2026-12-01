@@ -64,8 +64,10 @@ pub struct Studio {
     next: u32,
     /// The last clip id handed out.
     next_clip: u32,
-    /// The audio files the clips play.
+    /// The audio files the clips play (and pitched clips' renders).
     media: Arc<Library>,
+    /// Renders pitched clips' audio off the audio and main threads.
+    pitch: media::pitch::Renderer,
     history: history::History,
     /// The GUI event-loop wake is dispatched after the current edit unlocks.
     on_change: Option<Arc<dyn Fn() + Send + Sync>>,
@@ -227,6 +229,7 @@ impl Studio {
             next: 1,
             next_clip: 0,
             media: Arc::new(Library::new()),
+            pitch: Default::default(),
             history: history::History::default(),
             on_change: None,
             wake_pending: false,
@@ -277,6 +280,7 @@ impl Studio {
 
     /// Recompile the engine graph from the session.
     fn rebuild(&mut self) {
+        self.request_pitch();
         self.restore_insert_states();
         let io = self.io();
         // Open and close plugins to match the session; off the main thread
@@ -336,6 +340,50 @@ impl Studio {
                 }
                 Err(e) => self.error = Some(format!("could not read a clip's audio: {e}")),
             }
+        }
+    }
+
+    /// Ask the pitch worker for every pitched clip's render not made yet
+    /// (exactly those: a superseded one is not rendered), and let go of
+    /// renders no clip plays any more.
+    fn request_pitch(&mut self) {
+        let mut playing = std::collections::BTreeSet::new();
+        let mut jobs: Vec<media::pitch::Job> = Vec::new();
+        for c in self.tracks.iter().flat_map(|t| t.clips.iter()).filter(|c| c.pitch_cents() != 0) {
+            let key = c.source().into_owned();
+            if !self.media.contains_key(&key) && !jobs.iter().any(|j| j.key == key) {
+                if let Some(source) = self.media.get(&c.file) {
+                    jobs.push(media::pitch::Job { key: key.clone(), source: source.clone(), cents: c.pitch_cents() });
+                }
+            }
+            playing.insert(key);
+        }
+        if self.media.keys().any(|k| media::pitch::is_pitched(k) && !playing.contains(k)) {
+            Arc::make_mut(&mut self.media).retain(|k, _| !media::pitch::is_pitched(k) || playing.contains(k));
+        }
+        self.pitch.want(jobs, self.on_change.clone());
+    }
+
+    /// Put finished pitch renders in the library and play them, if their
+    /// clips still want them (and their file was not reloaded meanwhile).
+    fn take_pitched(&mut self) {
+        let done = self.pitch.take();
+        if done.is_empty() {
+            return;
+        }
+        let mut placed = false;
+        for d in done {
+            let file = d.key.split('\0').next().unwrap_or_default();
+            let current = self.media.get(file).is_some_and(|m| Arc::ptr_eq(m, &d.source));
+            let wanted = self.tracks.iter().flat_map(|t| t.clips.iter()).any(|c| c.pitch_cents() != 0 && c.source() == d.key.as_str());
+            if current && wanted {
+                Arc::make_mut(&mut self.media).insert(d.key, d.media);
+                placed = true;
+            }
+        }
+        if placed {
+            self.rebuild();
+            self.notify();
         }
     }
 
@@ -479,7 +527,7 @@ impl Studio {
         };
         self.next_clip += 1;
         let n = self.tracks[ti].clips.len() + 1;
-        let clip = Clip { id: self.next_clip, name: format!("Take {n}"), file: file.clone(), start: self.transport.start, offset: 0.0, length: m.seconds, fade_in: 0.0, fade_out: 0.0, notes: Default::default(), expression: Vec::new() };
+        let clip = Clip { id: self.next_clip, name: format!("Take {n}"), file: file.clone(), start: self.transport.start, offset: 0.0, length: m.seconds, fade_in: 0.0, fade_out: 0.0, notes: Default::default(), expression: Vec::new(), transpose: 0, detune: 0 };
         Arc::make_mut(&mut self.media).insert(file, m);
         self.place(ti, clip);
     }
@@ -500,6 +548,7 @@ pub fn poll(st: &Shared) {
     s.serve_plugin_views();
     s.poll_capture();
     s.tick_project();
+    s.take_pitched();
     if s.scan.as_ref().is_some_and(|r| r.running) {
         s.poll_scan();
     }

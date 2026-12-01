@@ -68,6 +68,10 @@ impl Studio {
         if self.plugins_stale {
             return Err("plugins are still loading: try again in a moment".into());
         }
+        // A pitched clip still rendering would be missing from the render.
+        if self.tracks.iter().flat_map(|t| t.clips.iter()).any(|c| c.pitch_cents() != 0 && self.media.contains_key(&c.file) && !self.media.contains_key(c.source().as_ref())) {
+            return Err("pitched clips are still rendering: try again in a moment".into());
+        }
         // The thread first: if it cannot start, nothing has been taken.
         let (tx, rx) = std::sync::mpsc::channel::<Lent>();
         let job = Job::new(what);
@@ -157,7 +161,7 @@ impl Studio {
         self.checkpoint("Bounce track", None);
         self.next_clip += 1;
         let t = &self.tracks[ti];
-        let clip = Clip { id: self.next_clip, name: format!("{} (bounced)", t.name), file, start, offset: 0.0, length, fade_in: 0.0, fade_out: 0.0, notes: Default::default(), expression: Vec::new() };
+        let clip = Clip { id: self.next_clip, name: format!("{} (bounced)", t.name), file, start, offset: 0.0, length, fade_in: 0.0, fade_out: 0.0, notes: Default::default(), expression: Vec::new(), transpose: 0, detune: 0 };
         if t.kind == Kind::Midi {
             let mut b = Track::new(self.next, Kind::Audio, format!("{} (bounced)", t.name));
             self.next += 1;
@@ -321,7 +325,7 @@ mod tests {
     }
 
     fn clip(id: u32, start: f64) -> Clip {
-        Clip { id, name: format!("c{id}"), file: String::new(), start, offset: 0.0, length: 1.0, fade_in: 0.0, fade_out: 0.0, notes: Default::default(), expression: Vec::new() }
+        Clip { id, name: format!("c{id}"), file: String::new(), start, offset: 0.0, length: 1.0, fade_in: 0.0, fade_out: 0.0, notes: Default::default(), expression: Vec::new(), transpose: 0, detune: 0 }
     }
 
     /// Half a second of a 0.5 DC "render" (at 48 kHz, with no device).

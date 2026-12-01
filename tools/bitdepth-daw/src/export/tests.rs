@@ -85,7 +85,7 @@ fn media(data: Vec<f32>) -> Arc<Media> {
 /// An audio track playing file `file` (`frames` long) from beat `start`.
 fn audio(id: u32, file: &str, frames: usize, start: f64) -> Track {
     let mut t = Track::new(id, Kind::Audio, format!("T{id}"));
-    t.clips = vec![Clip { id, name: String::new(), file: file.into(), start, offset: 0.0, length: frames as f64 / SR, fade_in: 0.0, fade_out: 0.0, notes: Default::default(), expression: Vec::new() }].into();
+    t.clips = vec![Clip { id, name: String::new(), file: file.into(), start, offset: 0.0, length: frames as f64 / SR, fade_in: 0.0, fade_out: 0.0, notes: Default::default(), expression: Vec::new(), transpose: 0, detune: 0 }].into();
     t
 }
 
