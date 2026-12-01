@@ -21,6 +21,8 @@ use crate::session::Insert;
 use crate::studio::{self, Shared, Snapshot};
 use crate::theme::*;
 
+/// Height kept clear under the faces for the horizontal scrollbar, px.
+const SCROLL_STRIP: f32 = 14.0;
 const HEAD: f32 = 26.0;
 const GAP: f32 = 8.0;
 /// The bottom panel's body height for the dock, by default and at least.
@@ -82,12 +84,23 @@ impl Dock {
                     ui.centered_and_justified(|ui| ui.label(egui::RichText::new(format!("{}: no plugins — add one with + in the mixer's Inserts", t.name)).color(DIM)));
                 }
                 Some(t) => {
-                    let body_h = (ui.available_height() - HEAD).max(40.0);
+                    // The bottom strip stays clear of the plugins' native views
+                    // (they take every scroll over them): the scrollbar lives there.
+                    let body_h = (ui.available_height() - HEAD - SCROLL_STRIP).max(40.0);
                     // Expanded: that plugin alone (if it is still on this track).
                     let one = self.expanded.filter(|u| t.inserts.iter().any(|i| i.uid == *u));
                     self.expanded = one;
-                    egui::ScrollArea::horizontal().auto_shrink([false, false]).show(ui, |ui| {
+                    egui::ScrollArea::horizontal()
+                        .auto_shrink([false, false])
+                        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
+                        .show(ui, |ui| {
                         let clip = ui.clip_rect();
+                        // A mouse wheel turns the row (the faces only scroll by
+                        // their headers and the strip under them).
+                        let wheel = ui.input(|i| if i.pointer.hover_pos().is_some_and(|p| clip.contains(p)) { i.raw_scroll_delta } else { Vec2::ZERO });
+                        if wheel.x.abs() < 0.5 && wheel.y.abs() > 0.0 {
+                            ui.scroll_with_delta(Vec2::new(wheel.y, 0.0));
+                        }
                         ui.horizontal_top(|ui| {
                             ui.spacing_mut().item_spacing.x = GAP;
                             for ins in t.inserts.iter().filter(|i| one.is_none_or(|u| u == i.uid)) {
