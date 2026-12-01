@@ -663,6 +663,49 @@ pub fn set_buffer(st: &Shared, frames: u32) -> Result<(), String> {
     set_device(st, |c| c.buffer_frames = frames)
 }
 
+/// Duplicate track `id` just below it, one undo step: its clips, plugins
+/// (with their state), automation, sends and routing, under new ids;
+/// the copy is selected. Returns the new track's id.
+pub fn duplicate_track(st: &Shared, id: u32) -> Result<u32, String> {
+    let mut s = lock(st);
+    let at = s.tracks.iter().position(|t| t.id == id).ok_or("no such track")?;
+    s.checkpoint("Duplicate track", None);
+    let mut t = s.tracks[at].clone();
+    t.id = s.next;
+    s.next += 1;
+    t.name = format!("{} copy", t.name);
+    t.arm = false;
+    t.solo = false;
+    let mut uids = std::collections::HashMap::new();
+    for ins in &mut t.inserts {
+        let uid = s.next;
+        s.next += 1;
+        uids.insert(ins.uid, uid);
+        ins.uid = uid;
+    }
+    let remap = |p: &mut crate::automation::Param| {
+        if let crate::automation::Param::Plugin { insert, .. } = p {
+            if let Some(u) = uids.get(insert) { *insert = *u; }
+        }
+    };
+    for e in &mut t.automation { remap(&mut e.param); }
+    for p in &mut t.lanes { remap(p); }
+    let mut clips: Vec<crate::session::Clip> = t.clips.iter().cloned().collect();
+    for c in &mut clips {
+        s.next_clip += 1;
+        c.id = s.next_clip;
+    }
+    t.clips = clips.into();
+    let new = t.id;
+    s.tracks.insert(at + 1, t);
+    s.selected = Some(new);
+    s.save();
+    s.rebuild();
+    s.push_faders();
+    s.notify();
+    Ok(new)
+}
+
 pub fn new_track(st: &Shared, kind: Kind) -> u32 {
     lock(st).add(kind)
 }

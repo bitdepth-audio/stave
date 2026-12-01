@@ -16,10 +16,22 @@ pub struct View {
     pub grid: f64,
 }
 
+/// The adaptive grid (grid setting 0): the finest note value whose lines
+/// stay at least `MIN_PX` apart at this zoom, from one bar down to 1/64.
+const MIN_PX: f64 = 12.0;
+pub fn adaptive_grid(bar: f64, px_per_beat: f64) -> f64 {
+    let steps = [0.0625, 0.125, 0.25, 0.5, 1.0, 2.0];
+    steps.iter().copied().filter(|g| *g <= bar).find(|g| g * px_per_beat >= MIN_PX).unwrap_or(bar)
+}
+
 impl View {
     pub fn new(left: f32, width: f32, start: f64, span: f64, t: &Transport) -> View {
         let bar = f64::from(t.num) * 4.0 / f64::from(t.den);
-        let grid = if t.grid == 1 { bar } else { 4.0 / f64::from(t.grid) };
+        let grid = match t.grid {
+            0 => adaptive_grid(bar, f64::from(width) / (span * t.tempo / 60.0).max(1e-9)),
+            1 => bar,
+            g => 4.0 / f64::from(g),
+        };
         View { left, width, start, span, tempo: t.tempo, grid }
     }
 
@@ -59,6 +71,16 @@ impl View {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_adaptive_grid_follows_the_zoom() {
+        let bar = 4.0;
+        assert_eq!(adaptive_grid(bar, 400.0), 0.0625, "zoomed far in: 1/64");
+        assert_eq!(adaptive_grid(bar, 50.0), 0.25, "1/16 at 12.5 px");
+        assert_eq!(adaptive_grid(bar, 13.0), 1.0, "quarters");
+        assert_eq!(adaptive_grid(bar, 1.0), bar, "zoomed out: bars");
+        assert_eq!(adaptive_grid(3.0, 5.0), 3.0, "a 6/8 bar is the coarsest step");
+    }
 
     #[test]
     fn drag_distances_keep_their_sign() {

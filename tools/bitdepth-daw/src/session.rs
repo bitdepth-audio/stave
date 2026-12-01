@@ -558,10 +558,6 @@ impl Transport {
     pub fn bar_seconds(&self) -> f64 {
         60.0 / self.tempo * f64::from(self.num) * 4.0 / f64::from(self.den)
     }
-    /// Seconds between grid lines.
-    pub fn grid_seconds(&self) -> f64 {
-        if self.grid == 1 { self.bar_seconds() } else { 60.0 / self.tempo * 4.0 / f64::from(self.grid) }
-    }
     /// Seconds of `beats`.
     pub fn seconds(&self, beats: f64) -> f64 {
         beats * 60.0 / self.tempo

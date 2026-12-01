@@ -68,6 +68,10 @@ pub fn track(ui: &mut egui::Ui, head: Rect, t: &Track, letter: Option<char>, sel
                 }
             }
         });
+        if ui.button("Duplicate track").clicked() {
+            let _ = studio::duplicate_track(st, t.id);
+            ui.close_menu();
+        }
         if t.is_return() {
             return;
         }

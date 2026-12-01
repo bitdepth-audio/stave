@@ -46,7 +46,7 @@ pub fn draw_grid(p: &egui::Painter, area: Rect, view: &View, s: &Snapshot) {
         let (a, b) = (view.x_of_beat(t.loop_start), view.x_of_beat(t.loop_start + t.loop_len));
         p.rect_filled(Rect::from_x_y_ranges(a.max(area.left())..=b.min(area.right()), area.y_range()), 0.0, AMBER.gamma_multiply(0.04));
     }
-    let (bar_s, grid_s) = (t.bar_seconds(), t.grid_seconds());
+    let (bar_s, grid_s) = (t.bar_seconds(), view.grid * 60.0 / t.tempo);
     let px = |sec: f64| (sec / view.span) as f32 * view.width;
     let step = if px(grid_s) >= 6.0 { grid_s } else { bar_s };
     if px(step) >= 4.0 {

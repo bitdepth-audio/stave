@@ -80,7 +80,7 @@ impl PianoRoll {
         let tempo = s.transport.tempo;
         let (skip, span) = (clip.skip(tempo), clip.span(tempo));
         let bar = f64::from(s.transport.num) * 4.0 / f64::from(s.transport.den);
-        let step = if s.transport.grid == 1 { bar } else { 4.0 / f64::from(s.transport.grid) };
+        let step = match s.transport.grid { 0 => 0.25, 1 => bar, g => 4.0 / f64::from(g) };
         let notes = self.work.clone().unwrap_or_else(|| clip.notes.clone());
         let p = ui.painter().clone();
 
