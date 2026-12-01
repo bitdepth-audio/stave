@@ -42,6 +42,13 @@ symphonia = { version = "0.5", default-features = false, features = ["wav", "aif
 # The native macOS open and save panels.
 rfd = "0.14"
 
+# The menu bar (menubar/mac.rs): AppKit's NSMenu, through the objc2
+# crates eframe's clipboard already builds.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSCell", "NSEvent", "NSMenu", "NSMenuItem", "NSResponder", "NSWindow"] }
+
 [dev-dependencies]
 # Writing test WAVs in every sample format.
 hound = "3"

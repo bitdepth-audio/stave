@@ -4,6 +4,7 @@
 //! the engine in `studio.rs` directly; the local API keeps running for
 //! the CLI and agents.
 
+mod admin;
 mod midi;
 
 use eframe::egui::{self, Color32, Stroke};
@@ -53,6 +54,8 @@ pub struct Studio {
     crash: crate::crash::Offer,
     /// The chat window (⌘K).
     chat: crate::chat::Chat,
+    /// Settings management, plug-in rescans and the like (the menu bar's).
+    admin: admin::Admin,
 }
 
 impl Studio {
@@ -72,7 +75,9 @@ impl Studio {
         let repaint = cc.egui_ctx.clone();
         studio::on_change(&st, move || repaint.request_repaint());
         let midi = midi::MidiInput::open(st.clone(), cc.egui_ctx.clone());
-        Studio { st, api, mixer: Mixer::default(), arrange: Arrange::default(), meter: -60.0, flash: None, studio_error: None, keys: Keymap::defaults(), bar: TopBar::default(), settings: Settings::default(), dock: Dock::default(), piano: PianoRoll::default(), quit: false, capture: CaptureWindow::default(), develop: Default::default(), _midi: midi, projects: ProjectUi::default(), browser: Browser::default(), export: crate::export::Dialog::default(), about: crate::about::About::default(), updates: crate::update::Updates::new(), crash: crate::crash::Offer::new(crashed), st, api, chat: crate::chat::Chat::default() }
+        let (keys, keys_problem) = Keymap::load();
+        crate::menubar::install(&cc.egui_ctx, &keys);
+        Studio { st, api, mixer: Mixer::default(), arrange: Arrange::default(), meter: -60.0, flash: keys_problem, studio_error: None, keys, bar: TopBar::default(), settings: Settings::default(), dock: Dock::default(), piano: PianoRoll::default(), quit: false, capture: CaptureWindow::default(), _midi: midi, projects: ProjectUi::default(), browser: Browser::default(), export: crate::export::Dialog::default(), about: crate::about::About::default(), updates: crate::update::Updates::new(), crash: crate::crash::Offer::new(crashed), admin: admin::Admin::default(), chat: crate::chat::Chat::default(), st, api, develop: Default::default() }
     }
 
     fn act(&mut self, r: Result<(), String>) {
@@ -83,6 +88,11 @@ impl Studio {
 
     fn run(&mut self, c: Command, s: &Snapshot) {
         crate::crash::breadcrumb(c.title());
+        if admin::handles(c) {
+            let held = admin::Held { keys: &mut self.keys, browser: &mut self.browser };
+            self.flash = self.admin.run(c, s, &self.st, held).unwrap_or_else(Some);
+            return;
+        }
         let r = match c {
             Command::NewAudioTrack => { studio::new_track(&self.st, Kind::Audio); Ok(()) }
             Command::NewMidiTrack => { studio::new_track(&self.st, Kind::Midi); Ok(()) }
@@ -168,7 +178,16 @@ impl Studio {
                 self.develop.toggle();
                 Ok(())
             }
-            Command::NewProject | Command::OpenProject | Command::SaveProject | Command::SaveProjectAs | Command::SaveAsTemplate => self.projects.run(c, s, &self.st),
+            Command::NewProject | Command::OpenProject | Command::SaveProject | Command::SaveProjectAs | Command::SaveAsTemplate | Command::RevertProject | Command::RevealProject | Command::RevealBackups => self.projects.run(c, s, &self.st),
+            Command::ClearRecent => studio::clear_recent(&self.st),
+            Command::ToggleLoop => studio::set_transport(&self.st, |t| t.looping = !t.looping),
+            Command::ToggleMetronome => studio::set_transport(&self.st, |t| t.metronome = !t.metronome),
+            Command::ImportAudio => {
+                self.import_audio(s);
+                Ok(())
+            }
+            // Run above, by `admin`.
+            Command::ExportSettings | Command::ImportSettings | Command::ResetSettings | Command::RevealSettings | Command::RevealKeyCommands | Command::RescanPlugins | Command::RevealPlugins | Command::Help | Command::ReportProblem | Command::RevealCrashReports => Ok(()),
             Command::ToggleBrowser => {
                 self.browser.open = !self.browser.open;
                 Ok(())
@@ -197,6 +216,38 @@ impl Studio {
         };
         self.flash = None;
         self.act(r);
+    }
+
+    /// File › Import Audio: the files picked go onto the selected audio
+    /// track at the start marker (the first; the rest, or all when no
+    /// audio track is selected, onto new tracks), as a drop from Finder does.
+    fn import_audio(&mut self, s: &Snapshot) {
+        let Some(files) = rfd::FileDialog::new().set_title("Import Audio").add_filter("Audio", crate::projects::decode::EXTENSIONS).pick_files() else { return };
+        let mut track = s.selected.filter(|id| s.tracks.iter().any(|t| t.id == *id && t.kind == Kind::Audio));
+        for f in files {
+            self.browser.import(&self.st, f, track.take(), s.transport.start);
+        }
+    }
+
+    /// What the menu bar shows that follows the studio and the window.
+    fn menu_state(&self, s: &Snapshot) -> crate::menubar::State {
+        let selected = s.tracks.iter().find(|t| Some(t.id) == s.selected);
+        crate::menubar::State {
+            undo: s.can_undo,
+            redo: s.can_redo,
+            playing: s.busy == "playing",
+            recording: s.busy == "recording",
+            looping: s.transport.looping,
+            metronome: s.transport.metronome,
+            mixer: self.mixer.show_mix,
+            browser: self.browser.open,
+            draw: self.bar.draw,
+            auto_arm: s.auto_arm,
+            track: selected.is_some(),
+            frozen: selected.is_some_and(|t| t.frozen.is_some()),
+            dirty: s.dirty,
+            recent: s.recent.iter().filter(|d| d.display().to_string() != s.folder).cloned().collect(),
+        }
     }
 
 
@@ -237,9 +288,16 @@ impl eframe::App for Studio {
         for c in ctx.input(|i| self.keys.pressed(i, typing)) {
             self.run(c, &s);
         }
+        // The menu bar's picks, through the same commands.
+        for a in crate::menubar::take() {
+            match a {
+                crate::menubar::Action::Run(c) => self.run(c, &s),
+                crate::menubar::Action::OpenRecent(dir) => ctx.data_mut(|d| d.insert_temp(egui::Id::new(crate::projects::menu::OPEN_RECENT), dir)),
+            }
+        }
         let mut fired = Vec::new();
         egui::TopBottomPanel::top("bar").exact_height(topbar::HEIGHT).frame(egui::Frame::none().fill(PANEL).inner_margin(egui::Margin::symmetric(8.0, 0.0)).stroke(Stroke::new(1.0, LINE))).show(ctx, |ui| {
-            fired = self.bar.show(ui, &s, &self.st);
+            fired = self.bar.show(ui, &s, &self.st, &self.keys);
         });
         for c in fired {
             self.run(c, &s);
@@ -249,6 +307,12 @@ impl eframe::App for Studio {
         }
         if let Some(e) = self.projects.show(ctx, &s, &self.st) {
             self.flash = Some(e);
+        }
+        if let Some(n) = self.admin.poll(&self.st, &mut self.browser) {
+            self.flash = Some(n);
+        }
+        if let Some(n) = self.admin.show(ctx, &s, &self.st, admin::Held { keys: &mut self.keys, browser: &mut self.browser }) {
+            self.flash = Some(n);
         }
         crate::crash::note_plugins(&s.tracks);
         self.updates.tick();
@@ -312,7 +376,7 @@ impl eframe::App for Studio {
         };
         // The device dock takes the panel's body when Devices is on; its
         // native faces hide under egui overlays.
-        let covered = self.settings.open || self.develop.open || self.mixer.picking() || self.projects.asking() || self.chat.covers();
+        let covered = self.settings.open || self.mixer.picking() || self.projects.asking() || self.chat.covers() || self.admin.asking() || self.develop.open;
         let docked = panel
             .show(ctx, |ui| {
                 self.mixer.show(ui, &s, &self.st, &cx);
@@ -360,6 +424,7 @@ impl eframe::App for Studio {
             self.mixer.detail = Detail::Clip;
         }
         self.mixer.channel_window(ctx, &s, &self.st);
+        crate::menubar::publish(self.menu_state(&s));
         // Controls not moved this frame end their automation touch.
         studio::end_frame(&self.st);
         // Stopped, an open Devices/Effects view only follows edits made in a

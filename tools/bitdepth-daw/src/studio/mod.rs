@@ -743,6 +743,49 @@ fn set_device(st: &Shared, f: impl FnOnce(&mut crate::prefs::DeviceChoice)) -> R
         None => Ok(()),
     }
 }
+/// This Mac's settings as they stand.
+pub fn settings(st: &Shared) -> Prefs {
+    lock(st).prefs.clone()
+}
+
+/// Make `new` this Mac's settings (keeping Open Recent) and save them: the
+/// device reopens if its choice changed, else the graph follows the ports.
+/// `new` must have passed `Prefs::check`. Refused, with nothing changed,
+/// while the transport runs: a recording must not be cut by a settings change.
+pub fn replace_settings(st: &Shared, new: Prefs) -> Result<(), String> {
+    let mut s = lock(st);
+    if !s.busy.is_empty() {
+        return Err(format!("stop first: Bloom is {}", s.busy));
+    }
+    let device_changed = s.prefs.device != new.device;
+    s.prefs.take_settings(new);
+    s.prefs.save()?;
+    s.error = None;
+    if device_changed {
+        s.open_device();
+    } else {
+        s.rebuild();
+    }
+    s.notify();
+    s.error.clone().map_or(Ok(()), Err)
+}
+
+/// Empty Open Recent (the open project stays first, so it still reopens at launch).
+pub fn clear_recent(st: &Shared) -> Result<(), String> {
+    let mut s = lock(st);
+    let dir = s.dir.clone();
+    s.prefs.recent.retain(|d| *d == dir);
+    s.notify();
+    s.prefs.save()
+}
+
+/// Use a fresh scan of the installed plugins (loaded inserts keep playing).
+pub fn set_catalog(st: &Shared, catalog: Vec<bitdepth_plugins::PluginInfo>) {
+    let mut s = lock(st);
+    s.catalog = Arc::new(catalog);
+    s.notify();
+}
+
 pub fn set_input(st: &Shared, name: Option<String>) -> Result<(), String> {
     set_device(st, |c| c.input = name)
 }
