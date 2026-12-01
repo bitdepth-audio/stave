@@ -127,6 +127,7 @@ fn render_main(tracks: &[Track], media: &Library, mut plugins: HashMap<u32, Box<
         media,
         tempo: TEMPO,
         take: None,
+        playback: false,
         running: &running,
         meters: &mut meters,
         lanes: &mut lanes,

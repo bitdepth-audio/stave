@@ -52,6 +52,7 @@ pub(crate) fn verify(rate: f64, block: usize, pair: usize) {
         media: &Default::default(),
         tempo: 92.0,
         take: None,
+        playback: false,
         running: &HashSet::new(),
         meters: &mut HashMap::new(),
         lanes: &mut HashMap::new(),

@@ -129,6 +129,9 @@ pub struct Build<'a> {
     pub tempo: f64,
     /// The running take: its number and the taps not yet in the engine.
     pub take: Option<(u32, &'a mut HashMap<u32, RecordTap>)>,
+    /// The transport is playing back (not recording): armed Auto tracks
+    /// play their clips instead of the input, so takes can be heard and comped.
+    pub playback: bool,
     /// Nodes already running in the engine (kept, not replaced).
     pub running: &'a HashSet<NodeId>,
     /// Meters by node, filled for new meter nodes.
@@ -142,10 +145,11 @@ pub struct Build<'a> {
 }
 
 /// Whether a track hears its input now: always with In; with Auto while
-/// it is armed (to play along and record), its clips otherwise (to listen
-/// back and comp), as Live and Logic do.
-pub fn monitoring(t: &Track) -> bool {
-    t.kind == Kind::Audio && (t.monitor == Monitor::In || (t.monitor == Monitor::Auto && t.arm))
+/// it is armed, except during playback, when it plays its clips (Auto
+/// Input, as in Pro Tools and Studio One: hear yourself when stopped and
+/// while recording, hear your takes when you play them back).
+pub fn monitoring(t: &Track, playback: bool) -> bool {
+    t.kind == Kind::Audio && (t.monitor == Monitor::In || (t.monitor == Monitor::Auto && t.arm && !playback))
 }
 
 /// Who is soloed, for solo-in-place: soloing a track keeps its sends
@@ -485,7 +489,7 @@ impl Build<'_> {
             let listen = if t.plugin_input.is_some() {
                 t.hears_plugin_input(self.take.is_some()) || (take.is_some() && t.print)
             } else {
-                !rendering && (monitoring(t) || (take.is_some() && t.print))
+                !rendering && (monitoring(t, self.playback) || (take.is_some() && t.print))
             };
             if let Some(input) = t.plugin_input {
                 // Even an unavailable virtual source stays isolated from physical inputs.

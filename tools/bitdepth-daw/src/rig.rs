@@ -41,6 +41,8 @@ pub struct Rig {
     scan: Option<Arc<ScanReport>>,
     take: Option<Take>,
     takes: u32,
+    /// The transport is running (set by play, cleared by stop).
+    playing: bool,
     /// A hardware capture: its processor until it joins the graph, then
     /// its result (the recording comes back through it).
     probe: Option<crate::processors::Probe>,
@@ -70,6 +72,7 @@ impl Rig {
             scan: None,
             take: None,
             takes: 0,
+            playing: false,
             probe: None,
             capture: None,
         }
@@ -127,6 +130,7 @@ impl Rig {
             metronome: (t.metronome, t.num, t.den),
             media,
             tempo: t.tempo,
+            playback: self.playing && self.take.is_none(),
             take: self.take.as_mut().map(|t| (t.number, &mut t.taps)),
             running: &self.running,
             meters: &mut self.meters,
@@ -181,11 +185,13 @@ impl Rig {
     }
 
     pub fn play(&mut self) {
+        self.playing = true;
         self.handle.transport(TransportCommand::Play);
     }
 
     /// Stop and return to `at` seconds.
     pub fn stop(&mut self, at: f64) {
+        self.playing = false;
         self.handle.transport(TransportCommand::Stop);
         self.locate(at);
     }

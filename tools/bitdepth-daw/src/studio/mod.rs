@@ -419,6 +419,12 @@ impl Studio {
 
     /// Stop the transport; a running take is finished and each recorded
     /// track gets a new clip where recording began (on top of what was there).
+    /// Whether an armed audio track on Auto monitoring exists (its input
+    /// and its clips trade places as playback starts and stops).
+    fn auto_input_armed(&self) -> bool {
+        self.tracks.iter().any(|t| t.arm && t.kind == Kind::Audio && t.monitor == crate::session::Monitor::Auto)
+    }
+
     fn halt(&mut self) {
         if self.midi_take.is_some() {
             let stop = self.beat();
@@ -430,6 +436,11 @@ impl Studio {
         let start = self.transport.seconds(self.transport.start);
         let Some(rig) = self.rig.as_mut() else { return };
         rig.stop(start);
+        // Stopped after playback: armed Auto tracks hear their input again.
+        if !rig.recording() && self.busy == "playing" && self.auto_input_armed() {
+            self.rebuild();
+        }
+        let Some(rig) = self.rig.as_mut() else { return };
         if rig.recording() {
             // Let the stop reach the audio thread before the files close.
             let period = rig.status().buffer_frames as f64 / rig.status().sample_rate.max(1.0);
@@ -577,6 +588,10 @@ pub fn start_play(st: &Shared) -> Result<(), String> {
     let rig = s.rig()?;
     rig.locate(start);
     rig.play();
+    // Armed Auto tracks switch from their input to their takes for playback.
+    if s.auto_input_armed() {
+        s.rebuild();
+    }
     s.busy = "playing";
     s.notify();
     s.error = None;

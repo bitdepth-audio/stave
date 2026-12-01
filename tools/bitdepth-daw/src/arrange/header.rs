@@ -155,7 +155,26 @@ pub fn track(ui: &mut egui::Ui, head: Rect, t: &Track, letter: Option<char>, sel
         }) {
             acts.push(Act::Effects(t.id));
         }
-        let at = Rect::from_min_max(pos2(fold.right() + 2.0, row + 10.0), pos2(fx.left() - 4.0, row + 24.0));
+        // Monitoring, beside FX on audio tracks: click to cycle In, Auto, Off.
+        let mut left = fx.left();
+        if t.kind == Kind::Audio && t.parked_plugin_input.is_none() {
+            use crate::session::Monitor;
+            let mon = Rect::from_min_size(pos2(fx.left() - 41.0, row + 10.0), Vec2::new(38.0, 16.0));
+            let (label, tip, next) = match t.monitor {
+                Monitor::In => ("IN", "Monitor: In. Always hear the input. Click for Auto.", Monitor::Auto),
+                Monitor::Auto => ("AUTO", "Monitor: Auto. Hear the input when armed (stopped or recording); hear your takes on playback. Click for Off.", Monitor::Off),
+                Monitor::Off => ("OFF", "Monitor: Off. Never hear the input. Click for In.", Monitor::In),
+            };
+            let on = t.monitor != Monitor::Off;
+            if square_button(ui, mon, ("monitor", t.id), false, TEAL, tip, |p, r, _| {
+                p.text(r.center(), Align2::CENTER_CENTER, label, FontId::proportional(9.5), if on { TEAL } else { DIM });
+            }) {
+                let id = t.id;
+                studio::edit_track(st, id, move |t| t.monitor = next);
+            }
+            left = mon.left();
+        }
+        let at = Rect::from_min_max(pos2(fold.right() + 2.0, row + 10.0), pos2(left - 4.0, row + 24.0));
         p.with_clip_rect(at).text(at.left_center(), Align2::LEFT_CENTER, feed, FontId::proportional(10.5), DIM);
     }
 }

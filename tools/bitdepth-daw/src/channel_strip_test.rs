@@ -67,6 +67,7 @@ fn render(
         media: &media,
         tempo: 120.,
         take: None,
+        playback: false,
         running: &HashSet::new(),
         meters: &mut HashMap::new(),
         lanes: &mut HashMap::new(),
