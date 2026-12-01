@@ -582,8 +582,8 @@ impl Transport {
         if !(self.loop_start >= 0.0 && self.loop_len > 0.0 && self.start >= 0.0) {
             return Err("the loop needs a length and the markers must be at or after the start".into());
         }
-        if ![1, 2, 4, 8, 16, 32].contains(&self.grid) {
-            return Err(format!("grid is 1 (bar) or a note value 2, 4, 8, 16, 32, not {}", self.grid));
+        if ![0, 1, 2, 4, 8, 16, 32].contains(&self.grid) {
+            return Err(format!("grid is 0 (adaptive), 1 (bar) or a note value 2, 4, 8, 16, 32, not {}", self.grid));
         }
         Ok(())
     }
@@ -697,6 +697,13 @@ mod format_tests {
         assert_eq!(six_eight.position(0.25), (1, 2, 1));
         assert_eq!(six_eight.position(1.5), (2, 1, 1), "a 6/8 bar is 1.5 s");
         assert!((0..400).map(|i| six_eight.position(f64::from(i) * 0.01).2).all(|s| s <= 2));
+    }
+
+    #[test]
+    fn the_adaptive_grid_is_a_valid_transport() {
+        let t = Transport { grid: 0, ..Transport::default() };
+        assert!(t.check().is_ok());
+        assert!(Transport { grid: 3, ..Transport::default() }.check().is_err());
     }
 
     #[test]
