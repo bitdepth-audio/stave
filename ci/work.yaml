@@ -1,0 +1,142 @@
+# An agent carrying a bitdepth-audio.work thread through landing: the `work` queue
+# of the bitdepth-audio project (a ctrl pipeline read from this file as it is
+# on main). A post tagged `work` on bitdepth-audio.work queues an entry; to start
+# one for work already posted:
+#
+#   ctrl queue add bitdepth-audio/work main
+#
+# ctrl assigns the entry the most urgent unowned thread (CTRL_WORK_THREAD).
+# The agent works in a checkout of main, commits on a branch and names it
+# (`branch=<name>`, and `land=yes` when it should land, in the file
+# CTRL_OUTPUT names); AGENTS.md ("Taking work") is its brief. Then `publish`
+# pushes the branch, `checks` must pass on it, and only then is the commit
+# queued for the landing gate (ci/land.yaml), which stays the authority.
+# Modelled on cmdctrl-run/ctrl ci/work.yaml.
+then:
+  - queue: "ctrl:queue/bitdepth-audio/land"
+    rev: "$(steps.publish.outputs.commit)"
+    ifOutputPresent: "$(steps.work.outputs.land)"
+  # Instrument work lives in stave-plugins: the agent names its branch there
+  # as `plugins_branch` (and `plugins_land=yes`) and it lands through that
+  # repository's own gate.
+  - queue: "ctrl:queue/bitdepth-audio/land-stave-plugins"
+    rev: "$(steps.publish-plugins.outputs.commit)"
+    ifOutputPresent: "$(steps.work.outputs.plugins_land)"
+instances:
+  worker:
+    kind: container
+    image: {image: "ctrl:image/session", channel: stable}
+    # Linux, as the gate: everything but the macOS-only hosting and audio
+    # device paths builds and tests here (ci/land.yaml says what is not).
+    resources:
+      requests: {cpuMillis: 1000, memoryBytes: 4294967296, diskBytes: 34359738368}
+      limits: {cpuMillis: none, memoryBytes: 4294967296, diskBytes: 34359738368, processes: 10000}
+    priority: batch
+    isolation: {idmap: isolated, nesting: false, privileged: false}
+    caches: none
+steps:
+  checkout:
+    instance: worker
+    run:
+      workdir: /src/stave
+      program: {program: command, argv: [git, log, "-1", --oneline]}
+      source: {repository: bitdepth-audio/stave, rev: main, path: /src/stave}
+  checkout-plugins:
+    instance: worker
+    needs: [checkout]
+    # A plain clone, not a `source`: a pipeline pins every source to the
+    # entry's revision, which is a stave commit. stave-plugins is public.
+    run:
+      workdir: /src/stave
+      program: {program: command, argv: [git, clone, --quiet, "https://github.com/bitdepth-audio/stave-plugins.git", /src/stave-plugins]}
+  work:
+    instance: worker
+    needs: [checkout, checkout-plugins]
+    run:
+      agent: "ctrl:agent/claude-code"
+      scopes: [message.create, queue.enqueue, read, run.create, page.create]
+      workdir: /src/stave
+      env:
+        CARGO_HOME: /src/stave/target/cargo-home
+        CARGO_TARGET_DIR: /src/stave/target
+        # pinned: Cargo and libtest see the host CPU set; the worker's 4 GiB does not.
+        CARGO_BUILD_JOBS: "2"
+        CARGO_PROFILE_DEV_DEBUG: "0"
+        RUST_TEST_THREADS: "1"
+        NEXTEST_TEST_THREADS: "1"
+      program:
+        program: harness
+        harness: claude-code
+        mode: headless
+        provider: anthropic
+        auth: {mode: gateway-key}
+        task: >-
+          Carry the bitdepth-audio.work thread named in CTRL_WORK_THREAD to landing,
+          following AGENTS.md "Taking work"; read its history first. Pause
+          only for what the owner alone can supply. Done means landed on
+          main with evidence on the thread. Use CTRL_OUTPUT to publish and
+          to ask for landing (branch/land for stave, plugins_branch/plugins_land
+          for stave-plugins at /src/stave-plugins).
+      limits: {durationSecs: 14400}
+  publish:
+    instance: worker
+    needs: [work]
+    skipIfOutputMissing: true
+    run:
+      program:
+        program: publish
+        repository: bitdepth-audio/stave
+        path: /src/stave
+        branch: "$(steps.work.outputs.branch)"
+  publish-plugins:
+    instance: worker
+    needs: [work]
+    skipIfOutputMissing: true
+    run:
+      program:
+        program: publish
+        repository: bitdepth-audio/stave-plugins
+        path: /src/stave-plugins
+        branch: "$(steps.work.outputs.plugins_branch)"
+  # The gate's cheap checks on the agent's commit before a gate run is
+  # spent: format, lint of the whole workspace, and the tests of the
+  # packages the branch changes.
+  checks:
+    instance: worker
+    needs: [checkout, work, publish]
+    skipIfOutputMissing: true
+    run:
+      workdir: /src/stave
+      env:
+        CTRL_BRANCH: "$(steps.work.outputs.branch)"
+        CI_TOOLS: /src/stave/target/ci-tools
+        CARGO_HOME: /src/stave/target/cargo-home
+        CARGO_TARGET_DIR: /src/stave/target
+        CARGO_BUILD_JOBS: "2"
+        CARGO_PROFILE_DEV_DEBUG: "0"
+        RUST_TEST_THREADS: "1"
+      program:
+        program: command
+        argv:
+          - sh
+          - -eu
+          - -c
+          - |
+            git switch --force --detach "$CTRL_BRANCH"
+            git clean -fd
+            base=$(git merge-base HEAD refs/remotes/origin/main)
+            printf 'checks-revision=%s\n' "$(git rev-parse HEAD)" >> "$CTRL_OUTPUT"
+            bash ci/tools.sh install alsa
+            cargo fmt --all --check
+            cargo clippy --workspace --all-targets --no-deps --locked -- -D warnings
+            packages=
+            for manifest in $(git diff --name-only "$base" HEAD | xargs -n1 dirname 2>/dev/null | sort -u); do
+              dir=$manifest
+              while [ "$dir" != "." ] && [ ! -f "$dir/Cargo.toml" ]; do dir=$(dirname "$dir"); done
+              [ -f "$dir/Cargo.toml" ] || continue
+              name=$(sed -n 's/^name = "\(.*\)"/\1/p' "$dir/Cargo.toml" | head -n 1)
+              [ -n "$name" ] && packages="$packages -p $name"
+            done
+            if [ -n "$packages" ]; then
+              cargo test --locked $packages
+            fi
