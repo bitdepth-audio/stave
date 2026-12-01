@@ -1,5 +1,5 @@
-//! The Main strip, pinned at the right: the output device, the main
-//! level and its meter.
+//! The Main strip, pinned at the right: the output device, the safety
+//! limiter, the main level and its meter.
 
 use eframe::egui::{self, pos2, Align, Align2, FontId, Layout, Rect, Stroke, Vec2};
 
@@ -22,6 +22,7 @@ impl Mixer {
             ui.painter().line_segment([io.left_bottom(), io.right_bottom()], Stroke::new(1.0, LINE));
         }
         if let Some(ins) = sec.inserts {
+            self.limiter(ui, ins, s, st);
             ui.painter().line_segment([ins.left_bottom(), ins.right_bottom()], Stroke::new(1.0, LINE));
         }
         if let Some(sends) = sec.sends {
@@ -45,4 +46,35 @@ impl Mixer {
             }
         }
     }
+
+    /// The main limiter: Limit on/off and the gain it is taking off now
+    /// (held at its deepest, falling back 20 dB/s).
+    fn limiter(&mut self, ui: &mut egui::Ui, area: Rect, s: &Snapshot, st: &Shared) {
+        let m = s.main_strip;
+        let now = ui.input(|i| i.time);
+        let taken = crate::channel_strip::take_main_reduction();
+        let (shown, at) = self.meters.entry(GR_KEY).or_insert((0.0, now));
+        *shown = taken.max(*shown - 20.0 * (now - *at).max(0.0) as f32);
+        *at = now;
+        let shown = if m.limiter { *shown } else { 0.0 };
+        let mut c = ui.child_ui(area.shrink2(Vec2::new(6.0, 6.0)), Layout::top_down(Align::Min));
+        c.spacing_mut().item_spacing.y = 2.0;
+        heading(&mut c, "Limiter");
+        c.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            let tip = format!("Safety limiter on the main output: nothing leaves above {:.1} dB true peak", m.ceiling_db);
+            if toggle(ui, "Limit", m.limiter).on_hover_text(tip).clicked() {
+                studio::set_main_limiter(st, Some(!m.limiter), None);
+            }
+            let text = if !m.limiter { "off".to_string() } else if shown >= 0.05 { format!("−{shown:.1} dB") } else { "0.0 dB".to_string() };
+            ui.label(egui::RichText::new(text).size(SMALL).color(if shown >= 0.05 { AMBER } else { DIM }))
+                .on_hover_text("Gain the limiter is taking off");
+        });
+        if m.limiter && shown > 0.0 {
+            ui.ctx().request_repaint();
+        }
+    }
 }
+
+/// The main limiter's displayed reduction in the mixer's meter map.
+const GR_KEY: u32 = u32::MAX - 1;

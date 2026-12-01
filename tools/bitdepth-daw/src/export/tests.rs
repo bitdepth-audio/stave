@@ -101,7 +101,12 @@ fn impulse(len: usize, at: usize) -> Vec<f32> {
 }
 
 /// Render `points` of `tracks` from frame 0 per `plan`, at block size 128.
-fn render(tracks: &[Track], media: &Library, mut plugins: HashMap<u32, Box<dyn Processor>>, points: Vec<Point>, plan: Plan) -> Vec<[Vec<f32>; 2]> {
+fn render(tracks: &[Track], media: &Library, plugins: HashMap<u32, Box<dyn Processor>>, points: Vec<Point>, plan: Plan) -> Vec<[Vec<f32>; 2]> {
+    render_main(tracks, media, plugins, points, plan, crate::channel_strip::Master { limiter: false, ..Default::default() })
+}
+
+/// [`render`] with the main bus set up as `master`.
+fn render_main(tracks: &[Track], media: &Library, mut plugins: HashMap<u32, Box<dyn Processor>>, points: Vec<Point>, plan: Plan, master: crate::channel_strip::Master) -> Vec<[Vec<f32>; 2]> {
     let (mut h, mut engine) = Engine::new(EngineConfig::new(SR, 128));
     let io = IoSetup { inputs: Vec::new(), outputs: Vec::new(), main: vec![0, 1] };
     let mut taps = Taps::new(points, (plan.frames + plan.tail) as usize);
@@ -127,7 +132,7 @@ fn render(tracks: &[Track], media: &Library, mut plugins: HashMap<u32, Box<dyn P
         lanes: &mut lanes,
         taps: Some(&mut taps),
     }
-    .graph();
+    .graph_with_strip(master, None);
     h.submit(desc).unwrap();
     let latency: Vec<u32> = taps.made.iter().map(|t| h.layout().arrival(t.node).unwrap()).collect();
     for c in [TransportCommand::Loop(None), TransportCommand::Locate(0), TransportCommand::Play] {
@@ -259,4 +264,43 @@ fn separate_instrument_pairs_reach_only_their_receivers_in_the_playback_and_expo
     tracks[4].solo = false;
     tracks[6].mute = true;
     assert_eq!(get(&tracks, vec![Point::Main])[0][0][30], 0.0);
+}
+
+#[test]
+fn the_main_limiter_holds_a_hot_mix_under_its_ceiling_in_true_peak() {
+    // +12 dB over full scale: a 997 Hz tone plus a near-Nyquist one whose
+    // peaks fall between samples, on both tracks (summed further).
+    let hot: Vec<f32> = (0..24_000).map(|i| {
+        let t = i as f32 / SR as f32;
+        2.6 * (std::f32::consts::TAU * 997.0 * t).sin() + 1.4 * (std::f32::consts::TAU * 21_000.0 * t + 0.3).sin()
+    }).collect();
+    let mut lib = Library::new();
+    lib.insert("hot.wav".into(), media(hot));
+    let tracks = [audio(1, "hot.wav", 24_000, 0.0), audio(2, "hot.wav", 24_000, 0.0)];
+    let on = crate::channel_strip::Master::default();
+    assert!(on.limiter && on.ceiling_db == -1.0, "on at -1 dBTP by default");
+    let out = render_main(&tracks, &lib, HashMap::new(), vec![Point::Main], Plan { frames: 24_000, tail: 0 }, on);
+    let channels = [out[0][0].clone(), out[0][1].clone()];
+    let tp = crate::export::loudness::true_peak(&channels);
+    assert!(tp <= -1.0 + 0.02, "true peak {tp:.3} dBTP over the -1 dBTP ceiling");
+    assert!(tp > -3.0, "the limiter holds the level near the ceiling, not far under ({tp:.2})");
+    let lower = render_main(&tracks, &lib, HashMap::new(), vec![Point::Main], Plan { frames: 24_000, tail: 0 },
+        crate::channel_strip::Master { ceiling_db: -6.0, ..on });
+    let tp6 = crate::export::loudness::true_peak(&[lower[0][0].clone(), lower[0][1].clone()]);
+    assert!(tp6 <= -6.0 + 0.02 && tp6 > -8.0, "a -6 dBTP ceiling: {tp6:.3}");
+}
+
+#[test]
+fn the_main_limiter_is_delay_compensated_and_transparent_below_its_ceiling() {
+    // A click well under the ceiling lands on its own frame at its own level:
+    // the limiter's lookahead is counted by the graph's delay compensation.
+    let mut lib = Library::new();
+    let mut click = impulse(400, 100);
+    click[100] = 0.5;
+    lib.insert("click.wav".into(), media(click));
+    let out = render_main(&[audio(1, "click.wav", 400, 0.0)], &lib, HashMap::new(), vec![Point::Main], Plan { frames: 1000, tail: 0 }, Default::default());
+    let hits: Vec<(usize, f32)> = out[0][0].iter().enumerate().filter(|(_, x)| x.abs() > 1e-6).map(|(i, x)| (i, *x)).collect();
+    assert_eq!(hits.len(), 1, "{hits:?}");
+    assert_eq!(hits[0].0, 100);
+    assert!((hits[0].1 - 0.5).abs() < 1e-5, "{hits:?}");
 }

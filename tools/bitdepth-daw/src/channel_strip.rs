@@ -239,14 +239,95 @@ fn pitch(x: &[f32; WINDOW], rate: f64) -> Option<f64> {
     None
 }
 
-#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Master {
     pub strip: Settings,
     pub pan: f32,
+    /// The main bus's safety limiter: on unless the project turned it off
+    /// (projects saved before it existed open with it on).
+    pub limiter: bool,
+    /// Its ceiling, dB true peak.
+    pub ceiling_db: f32,
+}
+impl Default for Master {
+    fn default() -> Self {
+        Self { strip: Settings::default(), pan: 0., limiter: true, ceiling_db: CEILING_DB }
+    }
 }
 impl Master {
     pub fn neutral(&self) -> bool {
         *self == Self::default()
+    }
+}
+
+/// The main limiter's default ceiling, dBTP.
+pub const CEILING_DB: f32 = -1.0;
+/// The ceilings the main limiter accepts, dBTP.
+pub const CEILING_RANGE: std::ops::RangeInclusive<f32> = -12.0..=0.0;
+
+/// The live main limiter's deepest gain reduction since the meter last
+/// read it, dB (≥ 0) as f32 bits. Offline renders do not write it.
+pub static MAIN_REDUCTION: AtomicU32 = AtomicU32::new(0);
+
+/// Take the main limiter's deepest reduction since the last call, dB (≥ 0).
+pub fn take_main_reduction() -> f32 {
+    f32::from_bits(MAIN_REDUCTION.swap(0, Ordering::Relaxed))
+}
+
+/// The main bus's true-peak brickwall limiter, stereo-linked: each side
+/// runs its own look-ahead limiter and both take the smaller gain, so the
+/// image holds and neither side can pass the ceiling (each side's own gain
+/// already keeps it under; the shared one is never larger). Lookahead is
+/// the true-peak minimum (64-sample ramp): ~2.2 ms latency at 44.1 kHz,
+/// which the graph's delay compensation counts like any plugin's.
+pub struct MainLimiter {
+    sides: [stave_dsp::effects::dynamics::Limiter; 2],
+    publish: bool,
+}
+impl MainLimiter {
+    /// `publish`: report gain reduction to [`MAIN_REDUCTION`] (the live graph).
+    pub fn new(ceiling_db: f32, publish: bool) -> Self {
+        use stave_dsp::effects::dynamics::{Limiter, Peaks};
+        let ceiling = ceiling_db.clamp(*CEILING_RANGE.start(), *CEILING_RANGE.end());
+        let side = || {
+            let mut l = Limiter::new(Peaks::True, db(ceiling));
+            l.set_lookahead(ms(1.0));
+            l.set_release(ms(100.0));
+            l
+        };
+        Self { sides: [side(), side()], publish }
+    }
+}
+impl Processor for MainLimiter {
+    fn prepare(&mut self, rate: f64, _: usize) {
+        for s in &mut self.sides {
+            s.prepare(rate as f32);
+        }
+    }
+    fn latency(&self) -> u32 {
+        self.sides[0].latency()
+    }
+    fn tail(&self) -> Option<u32> {
+        Some(self.sides[0].latency())
+    }
+    fn process(&mut self, cx: &mut ProcessContext) {
+        let mut least = 1.0f32;
+        for i in 0..cx.frames {
+            let [a, b] = &mut self.sides;
+            let l = a.tick(cx.inputs[0][i]);
+            let r = b.tick(cx.inputs[1][i]);
+            let (ga, gb) = (a.gain(), b.gain());
+            let g = ga.min(gb);
+            least = least.min(g);
+            cx.outputs[0][i] = if ga > 0. { l * (g / ga).min(1.) } else { 0. };
+            cx.outputs[1][i] = if gb > 0. { r * (g / gb).min(1.) } else { 0. };
+        }
+        if self.publish && least < 1.0 {
+            let reduction = -20. * least.max(1e-6).log10();
+            let _ = MAIN_REDUCTION.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |old| {
+                (reduction > f32::from_bits(old)).then_some(reduction.to_bits())
+            });
+        }
     }
 }

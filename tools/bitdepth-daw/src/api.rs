@@ -46,6 +46,8 @@ fn state_json(st: &Shared) -> String {
         "redo": s.can_redo,
         "transport": s.transport,
         "main_db": s.main_db,
+        "main_limiter": { "on": s.main_strip.limiter, "ceiling_db": s.main_strip.ceiling_db },
+        "main_strip": s.main_strip.strip,
         "recording_tracks": s.rec_tracks,
         "tracks": s.tracks,
         "error": s.error,
@@ -151,7 +153,10 @@ fn mixer(st: &Shared, q: &str) -> Result<(), String> {
     });
     let (vol, pan, send) = (number::<f32>(q, "volume")?, number::<f32>(q, "pan")?, send.transpose()?);
     if query(q, "track").as_deref() == Some("main") {
+        let (on, ceiling) = limiter_query(q)?;
         if let Some(v) = vol { set_main_volume(st, v); }
+        if let Some(v) = pan { set_master_pan(st, v); }
+        set_main_limiter(st, on, ceiling);
         return Ok(());
     }
     let solo = query(q, "solo").map(|v| v == "on" || v == "true");
@@ -183,6 +188,60 @@ fn mixer(st: &Shared, q: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// `limiter=on|off` and `ceiling=dB` (clamped to the accepted range) for the main bus.
+fn limiter_query(q: &str) -> Result<(Option<bool>, Option<f32>), String> {
+    let on = match query(q, "limiter").as_deref() {
+        None => None,
+        Some("on" | "true") => Some(true),
+        Some("off" | "false") => Some(false),
+        Some(v) => return Err(format!("limiter is on or off, not `{v}`")),
+    };
+    let range = crate::channel_strip::CEILING_RANGE;
+    let ceiling = number::<f32>(q, "ceiling")?.map(|c| c.clamp(*range.start(), *range.end()));
+    Ok((on, ceiling))
+}
+
+/// A channel strip with the query's fields applied (each optional; values
+/// clamped to what the strip accepts).
+fn strip_query(mut s: crate::channel_strip::Settings, q: &str) -> Result<crate::channel_strip::Settings, String> {
+    let switch = |key: &str| match query(q, key).as_deref() {
+        None => Ok(None),
+        Some("on" | "true") => Ok(Some(true)),
+        Some("off" | "false") => Ok(Some(false)),
+        Some(v) => Err(format!("{key} is on or off, not `{v}`")),
+    };
+    if let Some(v) = switch("eq")? { s.eq = v; }
+    if let Some(v) = switch("comp")? { s.comp = v; }
+    if let Some(list) = query(q, "bands") {
+        let bands: Vec<f32> = list.split(',').map(|v| finite::<f32>(v.trim())).collect::<Option<_>>()
+            .ok_or_else(|| format!("bands needs six numbers (dB), not `{list}`"))?;
+        let bands: [f32; 6] = bands.try_into().map_err(|_| format!("bands needs six numbers (dB at 80, 250, 630, 1600, 4000, 10000 Hz), not `{list}`"))?;
+        s.bands = bands.map(|b| b.clamp(-12., 12.));
+    }
+    if let Some(v) = number::<f32>(q, "threshold")? { s.threshold = v.clamp(-60., 0.); }
+    if let Some(v) = number::<f32>(q, "ratio")? { s.ratio = v.clamp(1., 20.); }
+    if let Some(v) = number::<f32>(q, "attack")? { s.attack_ms = v.clamp(0.5, 100.); }
+    if let Some(v) = number::<f32>(q, "release")? { s.release_ms = v.clamp(10., 1000.); }
+    Ok(s)
+}
+
+/// POST /api/channel-strip: set a track's (or main's) EQ and compressor.
+fn channel_strip(st: &Shared, q: &str) -> Result<crate::channel_strip::Settings, String> {
+    let snap = snapshot(st);
+    let (id, current) = match query(q, "track").as_deref() {
+        Some("main") => (u32::MAX, snap.main_strip.strip),
+        Some(v) => {
+            let id: u32 = v.parse().map_err(|_| format!("track needs a track id or main, not `{v}`"))?;
+            let t = snap.tracks.iter().find(|t| t.id == id).ok_or_else(|| format!("no track {id}"))?;
+            (id, t.strip)
+        }
+        None => return Err("channel-strip needs track=ID|main".into()),
+    };
+    let next = strip_query(current, q)?;
+    if next != current { set_strip(st, id, next); }
+    Ok(next)
+}
+
 fn handle(st: &Shared, mut conn: TcpStream) {
     let Ok(read) = conn.try_clone() else { return };
     let mut reader = BufReader::new(read);
@@ -210,8 +269,12 @@ fn handle(st: &Shared, mut conn: TcpStream) {
     let (path, q) = target.split_once('?').unwrap_or((target, ""));
     let ok = |body: String| ("200 OK", "application/json", body);
     let res: (&str, &str, String) = match (method, path) {
-        ("GET", "/") => ("200 OK", "text/plain", "Bloom engine API: GET /api/state, /api/plugin-outputs, /api/devices, /api/plugins, /api/meters; POST /api/plugin-outputs?track=SOURCE&insert=UID&mode=six-drums|stereo, /api/plugin-input?track=TARGET&source=SOURCE&insert=UID&bus=ZERO_BASED (source=none disconnects), /api/tuner, /api/record, /api/stop, /api/play, /api/track?kind=audio|midi|return, /api/mixer?track=ID|main&volume=dB&pan=-1..1&solo=on|off&monitor=in|auto|off&input=PORT&output=PORT|(empty=Main)&send=RETURN:dB&pre=on|off, /api/automation?track=ID&param=volume|pan|send:RETURN|plugin:UID:INDEX&points=beat:value[:curve],…, /api/clip?clip=ID&op=move|trim|fade|split|duplicate|crossfade|delete&…, /api/io (JSON body: ports), /api/scan, /api/insert?track=ID&send=PORT&return=PORT[&latency=FRAMES], /api/plugin?track=ID&add=PLUGIN_ID | uid=ID&op=remove|bypass|preset&index=N | uid=ID&op=param&index=N&value=0..1 | track=ID&print=on|off, /api/midi?track=ID&start=BEATS&beats=BEATS&notes=beat:len:key[:vel],… | clip=ID&notes=…, /api/capture?kind=ir|device&out=PORT&in=PORT&level=dBFS&name=… (GET for status; op=cancel), /api/undo, /api/redo, /api/reenable, /api/automation-arm?on=on|off, /api/transport?bpm=&num=&den=&grid=&metronome=on|off&loop=on|off&loop_start=BEATS&loop_len=BEATS, /api/start?beat=BEATS, /api/select|arm|mute|delete|rename?track=ID[&name=], /api/input|output?name=, /api/buffer?frames=N, /api/project/new?template=NAME[&dir=PATH], /api/project/open?dir=PATH, /api/project/save, /api/project/save-as?dir=PATH, /api/project/template?name=NAME, /api/project/recover?on=yes|no, /api/import?track=ID|new&file=PATH&beat=BEATS (→ {clip}), /api/export?range=song|loop|A:B&main=on|off&stems=on|off&format=24|32f&normalize=none|-1[&folder=PATH] (waits; → {files, loudness}), /api/bounce?track=ID, /api/freeze?track=ID&on=on|off, /api/cancel (stops a render), /api/nam?track=ID|new&model=PATH[&ir=PATH][&stack=on] (Replica plays a .nam/.replica.json; → {track, uid, added}); GET /api/models (amp models with metadata, IRs, folders), GET /api/plugin?uid=ID (parameters: index, id, name, unit, value 0..1, display; presets)\n".into()),
+        ("GET", "/") => ("200 OK", "text/plain", "Bloom engine API: GET /api/state, /api/plugin-outputs, /api/devices, /api/plugins, /api/meters; POST /api/plugin-outputs?track=SOURCE&insert=UID&mode=six-drums|stereo, /api/plugin-input?track=TARGET&source=SOURCE&insert=UID&bus=ZERO_BASED (source=none disconnects), /api/tuner, /api/record, /api/stop, /api/play, /api/track?kind=audio|midi|return, /api/mixer?track=ID|main&volume=dB&pan=-1..1&solo=on|off&monitor=in|auto|off&input=PORT&output=PORT|(empty=Main)&send=RETURN:dB&pre=on|off (main also: limiter=on|off&ceiling=dBTP, -12..0), /api/channel-strip?track=ID|main&eq=on|off&bands=dB×6 (80,250,630,1600,4000,10000 Hz)&comp=on|off&threshold=dB&ratio=&attack=ms&release=ms (→ the strip), /api/automation?track=ID&param=volume|pan|send:RETURN|plugin:UID:INDEX&points=beat:value[:curve],…, /api/clip?clip=ID&op=move|trim|fade|split|duplicate|crossfade|delete&…, /api/io (JSON body: ports), /api/scan, /api/insert?track=ID&send=PORT&return=PORT[&latency=FRAMES], /api/plugin?track=ID&add=PLUGIN_ID | uid=ID&op=remove|bypass|preset&index=N | uid=ID&op=param&index=N&value=0..1 | track=ID&print=on|off, /api/midi?track=ID&start=BEATS&beats=BEATS&notes=beat:len:key[:vel],… | clip=ID&notes=…, /api/capture?kind=ir|device&out=PORT&in=PORT&level=dBFS&name=… (GET for status; op=cancel), /api/undo, /api/redo, /api/reenable, /api/automation-arm?on=on|off, /api/transport?bpm=&num=&den=&grid=&metronome=on|off&loop=on|off&loop_start=BEATS&loop_len=BEATS, /api/start?beat=BEATS, /api/select|arm|mute|delete|rename?track=ID[&name=], /api/input|output?name=, /api/buffer?frames=N, /api/project/new?template=NAME[&dir=PATH], /api/project/open?dir=PATH, /api/project/save, /api/project/save-as?dir=PATH, /api/project/template?name=NAME, /api/project/recover?on=yes|no, /api/import?track=ID|new&file=PATH&beat=BEATS (→ {clip}), /api/export?range=song|loop|A:B&main=on|off&stems=on|off&format=24|32f&normalize=none|-1[&folder=PATH] (waits; → {files, loudness}), /api/bounce?track=ID, /api/freeze?track=ID&on=on|off, /api/cancel (stops a render), /api/nam?track=ID|new&model=PATH[&ir=PATH][&stack=on] (Replica plays a .nam/.replica.json; → {track, uid, added}); GET /api/models (amp models with metadata, IRs, folders), GET /api/plugin?uid=ID (parameters: index, id, name, unit, value 0..1, display; presets)\n".into()),
         ("GET", "/api/channel-strip") => ok(r#"{"tuner":true}"#.into()),
+        ("POST", "/api/channel-strip") => match channel_strip(st, q) {
+            Ok(s) => ok(serde_json::to_string(&s).unwrap_or_default()),
+            Err(e) => ("409 Conflict", "application/json", serde_json::json!({ "error": e }).to_string()),
+        },
         ("POST", "/api/tuner") => match selected_tuner(st) {
             Ok(id) => ok(serde_json::json!({"open":true,"track":id}).to_string()),
             Err(e) => ("409 Conflict", "text/plain", e),
@@ -525,6 +588,34 @@ mod tests {
             assert!(number::<f64>(&format!("beat={bad}"), "beat").is_err(), "{bad}");
         }
         assert_eq!(finite::<f64>("1e3"), Some(1000.0));
+    }
+
+    #[test]
+    fn the_main_limiter_query_is_on_off_and_a_clamped_finite_ceiling() {
+        assert_eq!(limiter_query("track=main&limiter=off"), Ok((Some(false), None)));
+        assert_eq!(limiter_query("limiter=on&ceiling=-0.3"), Ok((Some(true), Some(-0.3))));
+        assert_eq!(limiter_query("ceiling=-40"), Ok((None, Some(-12.0))), "clamped to the range");
+        assert_eq!(limiter_query("ceiling=6"), Ok((None, Some(0.0))));
+        assert!(limiter_query("ceiling=nan").is_err());
+        assert!(limiter_query("limiter=maybe").is_err());
+        assert_eq!(limiter_query("volume=-3"), Ok((None, None)));
+    }
+
+    #[test]
+    fn the_channel_strip_query_edits_only_what_it_names_within_range() {
+        let base = crate::channel_strip::Settings::default();
+        let s = strip_query(base, "comp=on&threshold=-20&ratio=4&attack=25&release=80").unwrap();
+        assert!(s.comp && !s.eq);
+        assert_eq!((s.threshold, s.ratio, s.attack_ms, s.release_ms), (-20.0, 4.0, 25.0, 80.0));
+        assert_eq!(s.bands, base.bands, "bands untouched");
+        let s = strip_query(s, "eq=on&bands=2,-2.5,-1.5,0,2,40").unwrap();
+        assert_eq!(s.bands, [2.0, -2.5, -1.5, 0.0, 2.0, 12.0], "each band clamped to ±12 dB");
+        assert!(s.comp, "earlier fields kept");
+        let s = strip_query(s, "ratio=100&threshold=5&attack=0&release=99999").unwrap();
+        assert_eq!((s.ratio, s.threshold, s.attack_ms, s.release_ms), (20.0, 0.0, 0.5, 1000.0));
+        for bad in ["bands=1,2,3", "bands=1,2,3,4,5,nan", "comp=sometimes", "ratio=inf"] {
+            assert!(strip_query(base, bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

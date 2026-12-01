@@ -861,6 +861,15 @@ pub fn set_strip(st:&Shared, id:u32, settings:crate::channel_strip::Settings){
     if id==u32::MAX {s.main_strip.strip=settings;}else if let Some(t)=s.tracks.iter_mut().find(|t|t.id==id){t.strip=settings;}else{return}
     s.save();s.rebuild();
 }
+/// The main limiter: on/off and its ceiling (dBTP, clamped to the accepted range).
+pub fn set_main_limiter(st:&Shared, on:Option<bool>, ceiling_db:Option<f32>){
+    let mut s=lock(st);
+    let mut m=s.main_strip;
+    if let Some(v)=on {m.limiter=v;}
+    if let Some(c)=ceiling_db.filter(|c|c.is_finite()) {m.ceiling_db=c.clamp(*crate::channel_strip::CEILING_RANGE.start(),*crate::channel_strip::CEILING_RANGE.end());}
+    if m==s.main_strip {return}
+    s.checkpoint("Main limiter",None);s.main_strip=m;s.save();s.rebuild();
+}
 pub fn set_master_pan(st:&Shared, pan:f32){
     let mut s=lock(st);s.checkpoint("Main balance",None);s.main_strip.pan=pan.clamp(-1.,1.);s.save();s.push_faders();
 }

@@ -157,7 +157,7 @@ fn clean_sources(block:usize){
     // A hard-right master balance removes the only signal (left) from Main's
     // outputs. Its pre-strip tuner must still detect that signal.
     let mut a=tracks(default)[0].clone();a.pan=-1.;
-    let (out,pitch,_)=render(block,&[a],Master{pan:1.,strip:default},Some(u32::MAX),110.,&mut HashMap::new());
+    let (out,pitch,_)=render(block,&[a],Master{pan:1.,strip:default,..Master::default()},Some(u32::MAX),110.,&mut HashMap::new());
     assert_eq!(out,[0.,0.]);assert!((pitch.unwrap()-110.).abs()<1.);
 }
 pub(crate) fn verify() {
@@ -192,6 +192,7 @@ pub(crate) fn verify() {
             Master {
                 strip: comp,
                 pan: 0.,
+                ..Master::default()
             },
             None,
         );
@@ -217,6 +218,9 @@ pub(crate) fn verify() {
         serde_json::from_str(r#"{"next":4,"tracks":[{"id":1,"name":"old","kind":"audio"}]}"#)
             .unwrap();
     assert!(old.main_strip.neutral() && old.tracks[0].strip.neutral());
+    assert!(old.main_strip.limiter && old.main_strip.ceiling_db == -1.0, "a project from before the limiter opens with it on");
+    let off: SessionFile = serde_json::from_str(r#"{"next":1,"main_strip":{"limiter":false,"ceiling_db":-3.0},"tracks":[]}"#).unwrap();
+    assert!(!off.main_strip.limiter && off.main_strip.ceiling_db == -3.0, "a project that turned it off keeps it off");
     old.main_strip.pan = 0.25;
     old.tracks[0].strip.comp = true;
     old.tracks[0].strip.threshold = -31.;

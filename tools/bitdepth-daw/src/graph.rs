@@ -259,7 +259,8 @@ impl Build<'_> {
     }
 
     #[cfg(test)]
-    pub fn graph(self)->GraphDesc { self.graph_with_strip(Default::default(),None) }
+    /// A bare main bus (no safety limiter), so tests see the graph's exact samples.
+    pub fn graph(self)->GraphDesc { self.graph_with_strip(crate::channel_strip::Master{limiter:false,..Default::default()},None) }
     fn strip(&mut self,g:&mut GraphDesc,track:u32,s:crate::channel_strip::Settings,from:NodeId)->NodeId {
         if !s.active(){return from}
         let id=keyed(track,0x0c,&s.key());
@@ -290,9 +291,20 @@ impl Build<'_> {
         let main_out = self.io.main.clone();
         let mp = place(0, 0x06, &main_out);
         self.put(&mut g, mp, 2, n_out, |_| Box::new(Place::new(main_out)));
-        g.connect(MAIN, MAIN_METER).connect(MAIN_METER, mp).connect(mp, OUTPUT);
-        self.tap(&mut g, crate::export::Point::Main, MAIN_METER);
         let rendering = self.taps.is_some();
+        // The safety limiter sits after the main fader, before the meter, the
+        // device and the export tap, so all three see what it lets through.
+        let limited = if master.limiter {
+            let id = keyed(0, 0x0e, &[u64::from(master.ceiling_db.to_bits()), u64::from(rendering)]);
+            let ceiling = master.ceiling_db;
+            self.put(&mut g, id, 2, 2, |_| Box::new(crate::channel_strip::MainLimiter::new(ceiling, !rendering)));
+            g.connect(MAIN, id);
+            id
+        } else {
+            MAIN
+        };
+        g.connect(limited, MAIN_METER).connect(MAIN_METER, mp).connect(mp, OUTPUT);
+        self.tap(&mut g, crate::export::Point::Main, MAIN_METER);
         let (on, per_bar, note) = self.metronome;
         self.put(&mut g, METRONOME, 0, 2, |_| Box::new(Metronome::new(on, per_bar, note)));
         let main_tuner = tuner.as_ref().filter(|(id, _)| *id == u32::MAX);
