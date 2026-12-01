@@ -4,7 +4,8 @@
 
 use bitdepth_engine::{GraphDesc, NodeId};
 
-use super::capture::{Capture, Recording};
+use super::capture::Capture;
+use super::spool::Recording;
 
 /// A point in the session graph.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,8 +28,6 @@ pub struct Tap {
 /// The taps one render wants, and the ones the graph has made.
 pub struct Taps {
     want: Vec<Point>,
-    /// Frames each capture reserves up front.
-    frames: usize,
     pub made: Vec<Tap>,
 }
 
@@ -38,9 +37,9 @@ fn node(index: usize) -> NodeId {
 }
 
 impl Taps {
-    /// Taps at `want`, each with room for `frames` frames.
-    pub fn new(want: Vec<Point>, frames: usize) -> Taps {
-        Taps { want, frames, made: Vec::new() }
+    /// Taps at `want`.
+    pub fn new(want: Vec<Point>) -> Taps {
+        Taps { want, made: Vec::new() }
     }
 
     /// Record the stereo output of `from` if `point` is wanted.
@@ -49,7 +48,7 @@ impl Taps {
             return;
         }
         let id = node(self.made.len());
-        let (capture, rec) = Capture::new(self.frames);
+        let (capture, rec) = Capture::new();
         g.add(id, 2, 0, capture).connect(from, id);
         self.made.push(Tap { point, node: id, rec });
     }

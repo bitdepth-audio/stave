@@ -11,12 +11,11 @@
 use bitdepth_engine::AudioEngine;
 
 use super::job::Job;
+use super::spool::{Spool, Take};
 use super::taps::Tap;
 
 /// Frames per `process` call.
 const CHUNK: usize = 4096;
-/// Below this (−90 dBFS) a tail counts as silent.
-const QUIET: f32 = 3.2e-5;
 /// A tail ends after this long silent, seconds.
 const HOLD: f64 = 0.2;
 
@@ -29,10 +28,14 @@ pub struct Plan {
     pub tail: u64,
 }
 
+fn spool(t: &Tap) -> std::sync::MutexGuard<'_, Spool> {
+    t.rec.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// Render `plan` into `taps` (each lagging by `latency[i]`); the engine's
 /// transport is already playing from the range start. Returns each tap's
-/// stereo recording, aligned and of one common length.
-pub fn run(engine: &mut AudioEngine, taps: &[Tap], latency: &[u32], plan: Plan, job: &Job) -> Result<Vec<[Vec<f32>; 2]>, String> {
+/// stereo recording, aligned and of one common length, on disk.
+pub fn run(engine: &mut AudioEngine, taps: &[Tap], latency: &[u32], plan: Plan, job: &Job) -> Result<Vec<Take>, String> {
     let lag = latency.iter().copied().max().unwrap_or(0) as u64;
     let need = plan.frames + lag;
     let cap = need + plan.tail;
@@ -52,11 +55,7 @@ pub fn run(engine: &mut AudioEngine, taps: &[Tap], latency: &[u32], plan: Plan, 
         }
         // In the tail: stop once every tap has been silent for `hold`.
         let start = from.max(need);
-        let loud = taps.iter().zip(latency).any(|(t, &l)| {
-            let rec = t.rec.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            let (a, b) = ((start - lag + u64::from(l)) as usize, (rendered - lag + u64::from(l)) as usize);
-            rec.iter().any(|side| side.get(a..b.min(side.len())).is_some_and(|s| s.iter().any(|x| x.abs() > QUIET)))
-        });
+        let loud = taps.iter().zip(latency).any(|(t, &l)| spool(t).loud_end() > start - lag + u64::from(l));
         quiet = if loud { 0 } else { quiet + (rendered - start) };
         if quiet >= hold {
             break;
@@ -64,27 +63,12 @@ pub fn run(engine: &mut AudioEngine, taps: &[Tap], latency: &[u32], plan: Plan, 
     }
     // Every tap holds at least `rendered - lag` aligned frames; the file
     // ends where the last tap's tail falls silent.
-    let have = (rendered - lag) as usize;
-    let mut len = (plan.frames as usize).min(have);
-    let mut out = Vec::with_capacity(taps.len());
-    for (t, &l) in taps.iter().zip(latency) {
-        let mut rec = t.rec.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let sides: [Vec<f32>; 2] = std::array::from_fn(|c| {
-            let mut side = std::mem::take(&mut rec[c]);
-            side.drain(..(l as usize).min(side.len()));
-            side.truncate(have);
-            side
-        });
-        if plan.tail > 0 {
-            let last = sides.iter().filter_map(|s| s.iter().rposition(|x| x.abs() > QUIET)).max().map_or(0, |i| i + 1);
-            len = len.max(last.min(have));
-        }
-        out.push(sides);
-    }
-    for sides in &mut out {
-        for s in sides.iter_mut() {
-            s.truncate(len);
+    let have = rendered - lag;
+    let mut len = plan.frames.min(have);
+    if plan.tail > 0 {
+        for (t, &l) in taps.iter().zip(latency) {
+            len = len.max(spool(t).loud_end().saturating_sub(u64::from(l)).min(have));
         }
     }
-    Ok(out)
+    taps.iter().zip(latency).map(|(t, &l)| spool(t).finish(u64::from(l), len)).collect()
 }

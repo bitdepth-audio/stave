@@ -15,10 +15,116 @@ pub struct Loudness {
     pub true_peak: f64,
 }
 
+/// Both measures, fed a chunk at a time, so a long mix is measured in
+/// constant memory (one f64 per 100 ms of audio).
+pub struct Meter {
+    hop: usize,
+    /// K-weighting per channel.
+    weight: Vec<(Biquad, Biquad)>,
+    /// True-peak interpolator state per channel.
+    peaks: Vec<Peak>,
+    phases: [[f64; TAPS]; OVER],
+    /// Energy of each 100 ms hop so far, summed over channels.
+    energy: Vec<f64>,
+    frames: usize,
+    peak: f64,
+}
+
+impl Meter {
+    pub fn new(channels: usize, fs: f64) -> Meter {
+        Meter {
+            hop: ((fs * 0.1).round() as usize).max(1),
+            weight: (0..channels).map(|_| (shelf(fs), highpass(fs))).collect(),
+            peaks: (0..channels).map(|_| Peak::default()).collect(),
+            phases: phases(),
+            energy: Vec::new(),
+            frames: 0,
+            peak: 0.0,
+        }
+    }
+
+    /// Add the next frames: one slice per channel, equal lengths.
+    pub fn add(&mut self, channels: &[&[f32]]) {
+        let n = channels.iter().map(|c| c.len()).min().unwrap_or(0);
+        self.energy.resize((self.frames + n) / self.hop + 1, 0.0);
+        for ((ch, (pre, rlb)), tp) in channels.iter().zip(&mut self.weight).zip(&mut self.peaks) {
+            for (i, &x) in ch[..n].iter().enumerate() {
+                self.energy[(self.frames + i) / self.hop] += rlb.tick(pre.tick(f64::from(x))).powi(2);
+                tp.push(f64::from(x), &self.phases, &mut self.peak);
+            }
+        }
+        self.frames += n;
+    }
+
+    pub fn finish(mut self) -> Loudness {
+        for tp in &mut self.peaks {
+            tp.flush(&self.phases, &mut self.peak);
+        }
+        let true_peak = if self.peak > 0.0 { 20.0 * self.peak.log10() } else { f64::NEG_INFINITY };
+        Loudness { integrated: self.integrated(), true_peak }
+    }
+
+    fn integrated(&self) -> f64 {
+        let (n, hop) = (self.frames, self.hop);
+        if n < hop * 4 {
+            return f64::NEG_INFINITY;
+        }
+        // A partial last hop is left out; a block is four hops.
+        let energy = &self.energy[..n / hop];
+        let per_block = (hop * 4) as f64;
+        let blocks: Vec<f64> = energy.windows(4).map(|w| w.iter().sum::<f64>() / per_block).collect();
+        let mean = |gate: f64| {
+            let kept: Vec<f64> = blocks.iter().copied().filter(|&z| lufs(z) > gate).collect();
+            (!kept.is_empty()).then(|| kept.iter().sum::<f64>() / kept.len() as f64)
+        };
+        let Some(absolute) = mean(-70.0) else { return f64::NEG_INFINITY };
+        let relative = lufs(absolute) - 10.0;
+        mean(relative.max(-70.0)).map_or(f64::NEG_INFINITY, lufs)
+    }
+}
+
+/// One channel of the true-peak interpolator: the last `TAPS` samples,
+/// newest last. Output for sample `i` needs samples up to `i + TAPS/2`,
+/// so it trails the input by `TAPS/2`; samples outside the signal are 0.
+#[derive(Default)]
+struct Peak {
+    win: [f64; TAPS],
+    pushed: u64,
+}
+
+impl Peak {
+    fn push(&mut self, x: f64, h: &[[f64; TAPS]; OVER], peak: &mut f64) {
+        *peak = peak.max(x.abs());
+        self.step(x, h, peak);
+    }
+
+    fn step(&mut self, x: f64, h: &[[f64; TAPS]; OVER], peak: &mut f64) {
+        self.win.copy_within(1.., 0);
+        self.win[TAPS - 1] = x;
+        if self.pushed >= (TAPS / 2) as u64 {
+            for p in h {
+                let acc: f64 = p.iter().enumerate().map(|(k, c)| c * self.win[TAPS - 1 - k]).sum();
+                *peak = peak.max(acc.abs());
+            }
+        }
+        self.pushed += 1;
+    }
+
+    /// The last `TAPS/2` outputs, with silence after the signal.
+    fn flush(&mut self, h: &[[f64; TAPS]; OVER], peak: &mut f64) {
+        for _ in 0..TAPS / 2 {
+            self.step(0.0, h, peak);
+        }
+    }
+}
+
+#[cfg(test)]
 impl Loudness {
     /// Measure `channels` (equal lengths) at `sample_rate`.
     pub fn measure(channels: &[Vec<f32>], sample_rate: f64) -> Loudness {
-        Loudness { integrated: integrated(channels, sample_rate), true_peak: true_peak(channels) }
+        let mut m = Meter::new(channels.len(), sample_rate);
+        m.add(&channels.iter().map(Vec::as_slice).collect::<Vec<_>>());
+        m.finish()
     }
 }
 
@@ -68,30 +174,9 @@ fn lufs(mean_square: f64) -> f64 {
 }
 
 /// Integrated loudness, LUFS.
+#[cfg(test)]
 pub fn integrated(channels: &[Vec<f32>], fs: f64) -> f64 {
-    let n = channels.iter().map(Vec::len).min().unwrap_or(0);
-    let hop = (fs * 0.1).round() as usize;
-    if hop == 0 || n < hop * 4 {
-        return f64::NEG_INFINITY;
-    }
-    // Energy of each 100 ms hop, summed over channels; a block is four hops.
-    let hops = n / hop;
-    let mut energy = vec![0.0f64; hops];
-    for ch in channels {
-        let (mut pre, mut rlb) = (shelf(fs), highpass(fs));
-        for (h, e) in energy.iter_mut().enumerate() {
-            *e += ch[h * hop..(h + 1) * hop].iter().map(|&x| rlb.tick(pre.tick(f64::from(x))).powi(2)).sum::<f64>();
-        }
-    }
-    let per_block = (hop * 4) as f64;
-    let blocks: Vec<f64> = energy.windows(4).map(|w| w.iter().sum::<f64>() / per_block).collect();
-    let mean = |gate: f64| {
-        let kept: Vec<f64> = blocks.iter().copied().filter(|&z| lufs(z) > gate).collect();
-        (!kept.is_empty()).then(|| kept.iter().sum::<f64>() / kept.len() as f64)
-    };
-    let Some(absolute) = mean(-70.0) else { return f64::NEG_INFINITY };
-    let relative = lufs(absolute) - 10.0;
-    mean(relative.max(-70.0)).map_or(f64::NEG_INFINITY, lufs)
+    Loudness::measure(channels, fs).integrated
 }
 
 /// Oversampling factor for true peak.
@@ -120,26 +205,9 @@ fn phases() -> [[f64; TAPS]; OVER] {
 }
 
 /// True peak, dBTP: the largest magnitude of the 4× oversampled signal.
+#[cfg(test)]
 pub fn true_peak(channels: &[Vec<f32>]) -> f64 {
-    let h = phases();
-    let mut peak = 0.0f64;
-    for x in channels {
-        for (i, &s) in x.iter().enumerate() {
-            peak = peak.max(f64::from(s).abs());
-            for p in &h {
-                // Taps reach TAPS/2 samples either side of position i.
-                let mut acc = 0.0;
-                for (k, c) in p.iter().enumerate() {
-                    let j = i as isize + (TAPS / 2) as isize - k as isize;
-                    if let Some(v) = usize::try_from(j).ok().and_then(|j| x.get(j)) {
-                        acc += c * f64::from(*v);
-                    }
-                }
-                peak = peak.max(acc.abs());
-            }
-        }
-    }
-    if peak > 0.0 { 20.0 * peak.log10() } else { f64::NEG_INFINITY }
+    Loudness::measure(channels, 48_000.0).true_peak
 }
 
 #[cfg(test)]
@@ -181,6 +249,25 @@ mod tests {
         assert!((integrated(&case3, FS) + 23.0).abs() < 0.1, "relative gate");
         let case4 = stereo(&[(-72.0, 10.0), (-36.0, 10.0), (-23.0, 60.0), (-36.0, 10.0), (-72.0, 10.0)]);
         assert!((integrated(&case4, FS) + 23.0).abs() < 0.1, "absolute and relative gates");
+    }
+
+    #[test]
+    fn measuring_in_chunks_matches_one_pass() {
+        let mix = stereo(&[(-30.0, 3.0), (-12.0, 4.0), (-40.0, 2.0)]);
+        let whole = Loudness::measure(&mix, FS);
+        let mut m = Meter::new(2, FS);
+        let mut at = 0;
+        for n in [1, 7, 4_799, 4_800, 63_997].iter().cycle() {
+            let end = (at + n).min(mix[0].len());
+            m.add(&[&mix[0][at..end], &mix[1][at..end]]);
+            at = end;
+            if at == mix[0].len() {
+                break;
+            }
+        }
+        let chunked = m.finish();
+        assert!((chunked.integrated - whole.integrated).abs() < 1e-9, "{chunked:?} vs {whole:?}");
+        assert_eq!(chunked.true_peak, whole.true_peak);
     }
 
     #[test]

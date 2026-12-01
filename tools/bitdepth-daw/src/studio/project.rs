@@ -378,10 +378,36 @@ pub fn set_preview_level(st: &Shared, db: f32) -> Result<(), String> {
 }
 
 /// A clean quit: no recovery offered next launch.
-pub fn shutdown(st: &Shared) {
-    let s = crate::studio::lock(st);
-    recovery::clear(&s.dir);
-    recovery::unmark(&recovery::marker());
+/// Get ready for the process to end (main thread). `asked`: the user
+/// has answered the unsaved-work question (the window closed), so nothing
+/// is offered back next launch; otherwise (macOS quit Bloom from outside:
+/// Dock, logout, restart) unsaved work is journalled now and offered back.
+///
+/// Any take is finished, and the audio device closes (getting its rate
+/// back), but the engine and every plugin are left alive: the process
+/// then ends without running destructors (see `quit`), since plugin
+/// libraries crash in theirs (UAD's SDK, on every quit) and nothing
+/// Bloom keeps needs one.
+pub fn close(st: &Shared, asked: bool) {
+    let mut s = crate::studio::lock(st);
+    s.halt();
+    let dirty = s.capture_plugins() || s.project.dirty;
+    if asked || !dirty {
+        recovery::clear(&s.dir);
+        recovery::unmark(&recovery::marker());
+    } else {
+        let f = s.file_model();
+        if let Err(e) = recovery::write(&s.dir, &f) {
+            eprintln!("could not write the recovery journal: {e}");
+        }
+    }
+    // A render has the engine on its own thread: the process just ends.
+    if let Some(mut rig) = s.rig.take() {
+        if let Ok(engine) = rig.lend() {
+            std::mem::forget(engine);
+        }
+        drop(rig);
+    }
 }
 
 /// Import `source` as a clip at `beat` on audio track `track`, or on a

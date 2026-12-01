@@ -342,12 +342,14 @@ impl eframe::App for Studio {
 
     /// A clean quit (no recovery offered next launch).
     fn on_exit(&mut self) {
-        studio::shutdown(&self.st);
+        studio::close(&self.st, true);
         self.updates.finish();
+        crate::quit::now();
     }
 }
 
 pub fn run(st: Shared, api: String, crashed: Option<std::path::PathBuf>) -> Result<(), String> {
+    crate::quit::on_terminate(&st);
     let mut viewport = egui::ViewportBuilder::default().with_title("Bloom").with_inner_size([1200.0, 720.0]).with_min_inner_size([820.0, 480.0]);
     // Bloom's own icon in the Dock: without one, eframe sets egui's "e"
     // over the bundle's. Rendered by scripts/ship/art.swift (`art icon … 512`).

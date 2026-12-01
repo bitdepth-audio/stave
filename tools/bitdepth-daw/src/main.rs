@@ -33,6 +33,7 @@ mod plugins;
 mod prefs;
 mod processors;
 mod projects;
+mod quit;
 mod rig;
 mod safe_mode;
 mod session;
@@ -130,6 +131,8 @@ fn run() -> Result<(), String> {
             }
             let listener = api::listen(port)?;
             crash::install();
+            // Render spools a crashed run left in the temp folder.
+            export::sweep();
             // The Bitdepth plugins inside the app, installed (or updated) for this user.
             match bundled_plugins::install() {
                 Ok(0) => {}

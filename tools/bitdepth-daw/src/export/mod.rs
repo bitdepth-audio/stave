@@ -25,6 +25,7 @@ mod loudness;
 mod options;
 pub mod render;
 mod span;
+mod spool;
 mod taps;
 mod wav;
 
@@ -38,4 +39,5 @@ pub use options::{Normalize, Options, Range};
 pub use render::Plan;
 pub use span::{frozen_region, range_seconds, track_span};
 pub use taps::{Point, Taps};
-pub use wav::{write as write_wav, Format};
+pub use spool::{sweep, Take};
+pub use wav::Format;

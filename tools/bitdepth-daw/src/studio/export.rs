@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use super::{Shared, Studio};
-use crate::export::{self, Job, Mixdown, Options, Outcome, Plan, Point, Taps};
+use crate::export::{self, Job, Mixdown, Options, Outcome, Plan, Point, Take, Taps};
 use crate::media;
 use crate::session::{Clip, Kind, Track};
 
@@ -101,7 +101,7 @@ impl Studio {
                 return Err(e);
             }
         };
-        let mut taps = Taps::new(points, (plan.frames + plan.tail) as usize + 8192);
+        let mut taps = Taps::new(points);
         if let Err(e) = rig.rebuild(&self.tracks, self.main_db, &self.transport, &self.media, &io, &mut HashMap::new(), Some(&mut taps)) {
             rig.restore(engine);
             self.rig = Some(rig);
@@ -139,10 +139,10 @@ impl Studio {
     }
 
     /// Write `rec` (stereo) as a new float WAV named `<stem>-<n>.wav` in the project.
-    fn add_render(&mut self, dir: &Path, stem: &str, rec: &[Vec<f32>; 2]) -> Result<String, String> {
+    fn add_render(&mut self, dir: &Path, stem: &str, rec: &Take) -> Result<String, String> {
         let file = (1..).map(|n| format!("{stem}-{n}.wav")).find(|f| !dir.join(f).exists()).unwrap_or_default();
         let rate = self.rig.as_ref().map_or(48_000.0, |r| r.status().sample_rate);
-        export::write_wav(&dir.join(&file), rec, rate as u32, export::Format::Float32)?;
+        rec.write_wav(&dir.join(&file), rate as u32, export::Format::Float32, 1.0)?;
         let m = media::load(dir, &file)?;
         Arc::make_mut(&mut self.media).insert(file.clone(), m);
         Ok(file)
@@ -227,8 +227,8 @@ fn same_project<'a>(st: &'a Shared, dir: &Path) -> Result<super::StudioGuard<'a>
 }
 
 /// Turn a render's recordings into files (and session changes).
-fn finish(st: &Shared, dir: &Path, then: Then, taps: &Taps, recs: Vec<[Vec<f32>; 2]>, rate: f64) -> Result<Outcome, String> {
-    let mut by_point: Vec<(Point, [Vec<f32>; 2])> = taps.made.iter().map(|t| t.point).zip(recs).collect();
+fn finish(st: &Shared, dir: &Path, then: Then, taps: &Taps, recs: Vec<Take>, rate: f64) -> Result<Outcome, String> {
+    let mut by_point: Vec<(Point, Take)> = taps.made.iter().map(|t| t.point).zip(recs).collect();
     let mut take = |p: Point| by_point.iter().position(|(q, _)| *q == p).map(|i| by_point.swap_remove(i).1);
     match then {
         Then::Export { options, folder, project, stems } => {
@@ -325,8 +325,8 @@ mod tests {
     }
 
     /// Half a second of a 0.5 DC "render" (at 48 kHz, with no device).
-    fn render() -> [Vec<f32>; 2] {
-        [vec![0.5; 24_000], vec![0.5; 24_000]]
+    fn render() -> Take {
+        Take::from_samples(&[vec![0.5; 24_000], vec![0.5; 24_000]])
     }
 
     #[test]

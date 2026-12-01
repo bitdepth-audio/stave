@@ -109,7 +109,7 @@ fn render(tracks: &[Track], media: &Library, plugins: HashMap<u32, Box<dyn Proce
 fn render_main(tracks: &[Track], media: &Library, mut plugins: HashMap<u32, Box<dyn Processor>>, points: Vec<Point>, plan: Plan, master: crate::channel_strip::Master) -> Vec<[Vec<f32>; 2]> {
     let (mut h, mut engine) = Engine::new(EngineConfig::new(SR, 128));
     let io = IoSetup { inputs: Vec::new(), outputs: Vec::new(), main: vec![0, 1] };
-    let mut taps = Taps::new(points, (plan.frames + plan.tail) as usize);
+    let mut taps = Taps::new(points);
     let (running, mut meters, mut lanes) = (HashSet::new(), HashMap::new(), HashMap::new());
     let desc = Build {
         tracks,
@@ -138,7 +138,7 @@ fn render_main(tracks: &[Track], media: &Library, mut plugins: HashMap<u32, Box<
     for c in [TransportCommand::Loop(None), TransportCommand::Locate(0), TransportCommand::Play] {
         h.transport(c);
     }
-    run(&mut engine, &taps.made, &latency, plan, &Job::new("test")).unwrap()
+    run(&mut engine, &taps.made, &latency, plan, &Job::new("test")).unwrap().iter().map(crate::export::Take::load).collect()
 }
 
 #[test]

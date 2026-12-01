@@ -22,44 +22,65 @@ impl Format {
     }
 }
 
-/// Write `channels` (equal lengths) to `path` at `rate`.
-pub fn write(path: &Path, channels: &[Vec<f32>], rate: u32, format: Format) -> Result<(), String> {
-    let fail = |e: std::io::Error| format!("could not write {}: {e}", path.display());
-    let ch = channels.len().max(1) as u16;
-    let frames = channels.iter().map(Vec::len).min().unwrap_or(0);
-    let align = ch * format.bytes();
-    let data = u32::try_from(frames as u64 * u64::from(align)).ok().filter(|d| *d < u32::MAX - 64).ok_or_else(|| format!("{}: too long for a WAV file (4 GB)", path.display()))?;
-    let mut w = BufWriter::new(File::create(path).map_err(fail)?);
-    let tag: u16 = match format {
-        Format::Pcm24 => 1,
-        Format::Float32 => 3,
-    };
-    let mut head = Vec::with_capacity(44);
-    head.extend_from_slice(b"RIFF");
-    head.extend_from_slice(&(36 + data).to_le_bytes());
-    head.extend_from_slice(b"WAVEfmt ");
-    head.extend_from_slice(&16u32.to_le_bytes());
-    head.extend_from_slice(&tag.to_le_bytes());
-    head.extend_from_slice(&ch.to_le_bytes());
-    head.extend_from_slice(&rate.to_le_bytes());
-    head.extend_from_slice(&(rate * u32::from(align)).to_le_bytes());
-    head.extend_from_slice(&align.to_le_bytes());
-    head.extend_from_slice(&(format.bytes() * 8).to_le_bytes());
-    head.extend_from_slice(b"data");
-    head.extend_from_slice(&data.to_le_bytes());
-    w.write_all(&head).map_err(fail)?;
-    for i in 0..frames {
-        for c in channels {
-            match format {
-                Format::Pcm24 => {
-                    let v = (f64::from(c[i]).clamp(-1.0, 1.0) * 8_388_607.0).round() as i32;
-                    w.write_all(&v.to_le_bytes()[..3]).map_err(fail)?;
+/// A WAV being written a chunk at a time, its length known up front.
+pub struct Writer {
+    path: std::path::PathBuf,
+    w: BufWriter<File>,
+    format: Format,
+    bytes: Vec<u8>,
+}
+
+impl Writer {
+    /// Start `path`: `channels` channels of `frames` frames at `rate`.
+    pub fn create(path: &Path, channels: u16, frames: u64, rate: u32, format: Format) -> Result<Writer, String> {
+        let fail = |e: std::io::Error| format!("could not write {}: {e}", path.display());
+        let ch = channels.max(1);
+        let align = ch * format.bytes();
+        let data = u32::try_from(frames * u64::from(align)).ok().filter(|d| *d < u32::MAX - 64).ok_or_else(|| format!("{}: too long for a WAV file (4 GB)", path.display()))?;
+        let mut w = BufWriter::with_capacity(1 << 20, File::create(path).map_err(fail)?);
+        let tag: u16 = match format {
+            Format::Pcm24 => 1,
+            Format::Float32 => 3,
+        };
+        let mut head = Vec::with_capacity(44);
+        head.extend_from_slice(b"RIFF");
+        head.extend_from_slice(&(36 + data).to_le_bytes());
+        head.extend_from_slice(b"WAVEfmt ");
+        head.extend_from_slice(&16u32.to_le_bytes());
+        head.extend_from_slice(&tag.to_le_bytes());
+        head.extend_from_slice(&ch.to_le_bytes());
+        head.extend_from_slice(&rate.to_le_bytes());
+        head.extend_from_slice(&(rate * u32::from(align)).to_le_bytes());
+        head.extend_from_slice(&align.to_le_bytes());
+        head.extend_from_slice(&(format.bytes() * 8).to_le_bytes());
+        head.extend_from_slice(b"data");
+        head.extend_from_slice(&data.to_le_bytes());
+        w.write_all(&head).map_err(fail)?;
+        Ok(Writer { path: path.to_path_buf(), w, format, bytes: Vec::new() })
+    }
+
+    /// Append `channels` (equal lengths, one slice per channel), scaled by `gain`.
+    pub fn put(&mut self, channels: &[&[f32]], gain: f32) -> Result<(), String> {
+        let frames = channels.iter().map(|c| c.len()).min().unwrap_or(0);
+        self.bytes.clear();
+        for i in 0..frames {
+            for c in channels {
+                let x = c[i] * gain;
+                match self.format {
+                    Format::Pcm24 => {
+                        let v = (f64::from(x).clamp(-1.0, 1.0) * 8_388_607.0).round() as i32;
+                        self.bytes.extend_from_slice(&v.to_le_bytes()[..3]);
+                    }
+                    Format::Float32 => self.bytes.extend_from_slice(&x.to_le_bytes()),
                 }
-                Format::Float32 => w.write_all(&c[i].to_le_bytes()).map_err(fail)?,
             }
         }
+        self.w.write_all(&self.bytes).map_err(|e| format!("could not write {}: {e}", self.path.display()))
     }
-    w.flush().map_err(fail)
+
+    pub fn finish(mut self) -> Result<(), String> {
+        self.w.flush().map_err(|e| format!("could not write {}: {e}", self.path.display()))
+    }
 }
 
 #[cfg(test)]
@@ -73,7 +94,10 @@ mod tests {
         let chans = vec![vec![0.0, 0.5, -0.25, 1.5], vec![-1.0, 0.125, 0.0, -2.0]];
         for (format, tol) in [(Format::Float32, 0.0), (Format::Pcm24, 1.0 / 8_388_607.0)] {
             let p = dir.join(format!("{format:?}.wav"));
-            write(&p, &chans, 48_000, format).unwrap();
+            let mut w = Writer::create(&p, 2, 4, 48_000, format).unwrap();
+            w.put(&[&chans[0][..2], &chans[1][..2]], 1.0).unwrap();
+            w.put(&[&chans[0][2..], &chans[1][2..]], 1.0).unwrap();
+            w.finish().unwrap();
             let a = stave_host::wav::read(&p).unwrap();
             assert_eq!(a.sample_rate, 48_000);
             for (got, want) in a.channels.iter().zip(&chans) {

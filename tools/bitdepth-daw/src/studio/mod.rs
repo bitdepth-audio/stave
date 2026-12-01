@@ -43,7 +43,7 @@ pub use midi::*;
 pub use plugin_view::{plugin_view, set_plugin_param};
 pub use routing::{restore_stereo_output, set_hardware_input, set_plugin_input, setup_drum_outputs};
 pub use scenes::{recall_scene, store_scene};
-pub use project::{import, library, request, set_library, set_preview_level, shutdown, Op};
+pub use project::{import, library, request, set_library, set_preview_level, close, Op};
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
