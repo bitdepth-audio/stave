@@ -586,6 +586,13 @@ pub fn start_play(st: &Shared) -> Result<(), String> {
 /// Record the input onto every armed audio track while the session plays.
 pub fn start_record(st: &Shared) -> Result<(), String> {
     let mut s = lock(st);
+    // Punch in: record pressed while playing records from the playhead
+    // (the take lands where it was pressed, as the start marker moves there).
+    if s.busy == "playing" {
+        let here = s.beat();
+        s.halt();
+        s.transport.start = here;
+    }
     if !s.busy.is_empty() {
         return Err(format!("already {}", s.busy));
     }

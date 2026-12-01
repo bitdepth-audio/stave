@@ -2,8 +2,11 @@
 //!
 //! * Click a clip to select it (Shift adds) and set the start marker
 //!   there; click empty lane space to set the start marker.
+//! * Drag across empty lane space to box-select every clip the box
+//!   touches, across tracks (Shift adds to the selection).
 //! * Drag a clip to move it on the grid (Alt: off the grid), also onto
-//!   another audio track; a ghost shows where it lands.
+//!   another audio track; a ghost shows where it lands. Dragging one of
+//!   several selected clips moves them all by the same beats and tracks.
 //! * Drag a clip's left or right edge to trim it; drag the small handles
 //!   at its top corners to fade in and out.
 //! * ⌘E splits the selection at the start marker, ⌘D duplicates it,
@@ -47,6 +50,8 @@ pub struct ClipEdit {
     /// A MIDI clip double-clicked this frame (the piano roll opens it).
     pub open: Option<u32>,
     drag: Option<Drag>,
+    /// A box selection in progress: where it began, and whether it adds.
+    marquee: Option<(egui::Pos2, bool)>,
     clipboard: Vec<Copied>,
     waveforms: WaveWorker,
     notes: HashMap<u32, Preview>,
@@ -254,7 +259,13 @@ impl ClipEdit {
         let col = track_color(t);
         let mut used = false;
         // Empty space: set the start marker (and select the track).
-        let bg = ui.interact(lane, ui.id().with(("clip-lane", t.id)), Sense::click());
+        let bg = ui.interact(lane, ui.id().with(("clip-lane", t.id)), Sense::click_and_drag());
+        if bg.drag_started() {
+            if let Some(p) = ui.input(|i| i.pointer.press_origin()).or(bg.interact_pointer_pos()) {
+                self.marquee = Some((p, ui.input(|i| i.modifiers.shift)));
+                used = true;
+            }
+        }
         // Double-click empty space on a MIDI lane: a new one-bar clip there, on the bar.
         if let Some(p) = bg.interact_pointer_pos().filter(|_| bg.double_clicked() && t.kind == Kind::Midi) {
             let bar = f64::from(s.transport.num) * 4.0 / f64::from(s.transport.den);
@@ -321,21 +332,89 @@ impl ClipEdit {
         used
     }
 
-    /// The drag preview, over everything (the ghost may be on another
-    /// track); `rows` are the audio and MIDI tracks' clip lanes.
-    pub fn overlay(&self, ui: &egui::Ui, view: &View, s: &Snapshot, rows: &[(u32, Rect)]) {
+    /// The drag preview and the box selection, over everything (the
+    /// ghost may be on another track); `rows` are the audio and MIDI
+    /// tracks' clip lanes.
+    pub fn overlay(&mut self, ui: &egui::Ui, view: &View, s: &Snapshot, rows: &[(u32, Rect)]) {
+        self.marquee(ui, view, s, rows);
         let (Some(d), Some(p)) = (&self.drag, ui.ctx().pointer_latest_pos()) else { return };
         let free = ui.input(|i| i.modifiers.alt);
         let tempo = s.transport.tempo;
         let n = dragged(&d.clip, d.part, p.x - d.from.x, view, tempo, free);
+        let painter = ui.painter().clone();
+        let ghost = |c: &Clip, lane: Rect| {
+            let r = rect_of(c, lane, view, tempo);
+            paint_clip(&painter, r, c, &s.media, view, AMBER, true, true, None);
+            painter.add(Shape::dashed_line(&[r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()], Stroke::new(1.0, AMBER), 4.0, 3.0));
+        };
+        if let Some(moves) = self.group(d, &n, p, s, rows) {
+            for (_, track, start, c) in moves {
+                if let Some((_, lane)) = rows.iter().find(|(id, _)| *id == track) {
+                    ghost(&Clip { start, ..c }, *lane);
+                }
+            }
+            return;
+        }
         let row = if d.part == Part::Body { rows.iter().find(|(_, r)| r.y_range().contains(p.y)) } else { None };
         let home = rows.iter().find(|(id, _)| s.tracks.iter().any(|t| t.id == *id && t.clips.iter().any(|c| c.id == d.clip.id)));
         if let Some((_, lane)) = row.or(home) {
-            let r = rect_of(&n, *lane, view, tempo);
-            let painter = ui.painter().clone();
-            paint_clip(&painter, r, &n, &s.media, view, AMBER, true, true, None);
-            painter.add(Shape::dashed_line(&[r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()], Stroke::new(1.0, AMBER), 4.0, 3.0));
+            ghost(&n, *lane);
         }
+    }
+
+    /// Draw the box selection while it is dragged; on release, select the
+    /// clips it touches.
+    fn marquee(&mut self, ui: &egui::Ui, view: &View, s: &Snapshot, rows: &[(u32, Rect)]) {
+        let Some((from, add)) = self.marquee else { return };
+        let Some(p) = ui.ctx().pointer_latest_pos() else { return };
+        let area = Rect::from_two_pos(from, p);
+        let painter = ui.painter();
+        painter.rect_filled(area, 0.0, AMBER.gamma_multiply(0.08));
+        painter.rect_stroke(area, 0.0, Stroke::new(1.0, AMBER.gamma_multiply(0.8)));
+        if ui.input(|i| i.pointer.primary_down()) {
+            return;
+        }
+        self.marquee = None;
+        let tempo = s.transport.tempo;
+        let hit: Vec<u32> = rows.iter().filter(|(_, lane)| lane.y_range().intersects(area.y_range()))
+            .filter_map(|(id, lane)| s.tracks.iter().find(|t| t.id == *id).map(|t| (t, *lane)))
+            .flat_map(|(t, lane)| t.clips.iter().filter(move |c| rect_of(c, lane, view, tempo).intersects(area)).map(|c| c.id))
+            .collect();
+        if !add {
+            self.selected.clear();
+        }
+        for id in hit {
+            if !self.selected.contains(&id) {
+                self.selected.push(id);
+            }
+        }
+    }
+
+    /// Where every selected clip lands when the drag `d` (now `n`, pointer
+    /// at `p`) moves a group: the same beats and the same number of rows.
+    /// None when the drag moves a single clip.
+    fn group(&self, d: &Drag, n: &Clip, p: egui::Pos2, s: &Snapshot, rows: &[(u32, Rect)]) -> Option<Vec<(u32, u32, f64, Clip)>> {
+        if d.part != Part::Body || self.selected.len() < 2 || !self.selected.contains(&d.clip.id) {
+            return None;
+        }
+        let row_of = |id: u32| s.tracks.iter().find(|t| t.clips.iter().any(|c| c.id == id)).and_then(|t| rows.iter().position(|(r, _)| *r == t.id));
+        let home = row_of(d.clip.id)?;
+        let to = rows.iter().position(|(_, r)| r.y_range().contains(p.y)).unwrap_or(home);
+        let shift = to as isize - home as isize;
+        let clips: Vec<(&Track, &Clip)> = s.tracks.iter().flat_map(|t| t.clips.iter().filter(|c| self.selected.contains(&c.id)).map(move |c| (t, c))).collect();
+        // Keep the group's shape at the session start: no clip before beat 0.
+        let earliest = clips.iter().map(|(_, c)| c.start).fold(f64::MAX, f64::min);
+        let delta = (n.start - d.clip.start).max(-earliest);
+        Some(clips.into_iter().map(|(t, c)| {
+            let track = row_of(c.id)
+                .map(|r| r as isize + shift)
+                .and_then(|r| usize::try_from(r).ok())
+                .and_then(|r| rows.get(r))
+                .map(|(id, _)| *id)
+                .filter(|id| s.tracks.iter().any(|x| x.id == *id && x.kind == t.kind && x.frozen.is_none()))
+                .unwrap_or(t.id);
+            (c.id, track, c.start + delta, c.clone())
+        }).collect())
     }
 
     /// Apply the drag that just ended.
@@ -345,6 +424,10 @@ impl ClipEdit {
         let tempo = s.transport.tempo;
         let n = dragged(&d.clip, d.part, p.x - d.from.x, view, tempo, free);
         if n == d.clip {
+            return;
+        }
+        if let Some(moves) = self.group(&d, &n, p, s, rows) {
+            studio::move_clips(st, &moves.into_iter().map(|(id, track, start, _)| (id, track, start)).collect::<Vec<_>>());
             return;
         }
         match d.part {

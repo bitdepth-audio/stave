@@ -101,6 +101,35 @@ pub fn move_clip(st: &Shared, id: u32, to: u32, start: f64) {
     s.clips_changed();
 }
 
+/// Move several clips at once, one undo step: each `(clip, track, start)`.
+/// All are lifted out before any is placed, so clips of the group never
+/// trim each other on the way; a clip whose target track is missing, of
+/// another kind or frozen stays on its own track.
+pub fn move_clips(st: &Shared, moves: &[(u32, u32, f64)]) {
+    let mut s = crate::studio::lock(st);
+    if moves.is_empty() {
+        return;
+    }
+    s.checkpoint("Move clips", None);
+    let mut lifted = Vec::new();
+    for &(id, to, start) in moves {
+        let Some((from, _)) = s.find_clip(id) else { continue };
+        let kind = s.tracks[from].kind;
+        let home = s.tracks[from].id;
+        let target = if s.tracks.iter().any(|t| t.id == to && t.kind == kind && t.frozen.is_none()) { to } else { home };
+        if let Some((_, mut c)) = s.take_clip(id) {
+            c.start = start.max(0.0);
+            lifted.push((target, c));
+        }
+    }
+    for (to, c) in lifted {
+        if let Some(ti) = s.tracks.iter().position(|t| t.id == to) {
+            s.place(ti, c);
+        }
+    }
+    s.clips_changed();
+}
+
 /// Trim clip `id`: its new start (beats), offset into its source and
 /// length (seconds for audio, kept within its file; beats for MIDI).
 pub fn trim_clip(st: &Shared, id: u32, start: f64, offset: f64, length: f64) {
