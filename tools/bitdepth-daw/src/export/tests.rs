@@ -149,7 +149,7 @@ fn a_tone_through_a_fader_at_minus_6_renders_exactly() {
     lib.insert("tone.wav".into(), media(tone.clone()));
     let mut t = audio(1, "tone.wav", 1000, 0.0);
     t.volume_db = -6.0;
-    let out = render(&[t], &lib, HashMap::new(), vec![Point::Main], Plan { frames: 2000, tail: 0 });
+    let out = render(&[t], &lib, HashMap::new(), vec![Point::Main], Plan { frames: 2000, tail: 0, block: 4096 });
     let g = gain(-6.0);
     assert_eq!(out[0][0].len(), 2000, "the range, exactly (no tail asked for)");
     for side in &out[0] {
@@ -171,7 +171,7 @@ fn delay_compensation_lines_every_tap_up_with_the_timeline() {
     let (latent, _) = Latent::new(300);
     let plugins: HashMap<u32, Box<dyn Processor>> = HashMap::from([(50, Box::new(latent) as Box<dyn Processor>)]);
     let points = vec![Point::Main, Point::Stem(1), Point::Stem(2), Point::Chain(1)];
-    let out = render(&[wet, dry], &lib, plugins, points, Plan { frames: 1000, tail: 0 });
+    let out = render(&[wet, dry], &lib, plugins, points, Plan { frames: 1000, tail: 0, block: 4096 });
     let peak_at = |side: &[f32]| side.iter().enumerate().filter(|(_, x)| x.abs() > 1e-6).map(|(i, x)| (i, *x)).collect::<Vec<_>>();
     assert_eq!(peak_at(&out[0][0]), vec![(100, 2.0)], "the mixdown: both clicks land together at frame 100");
     for (k, tap) in out.iter().enumerate().skip(1) {
@@ -186,7 +186,7 @@ fn a_midi_track_plays_its_notes_on_their_frames() {
     let mut t = Track::new(1, Kind::Midi, "Keys".into());
     t.inserts = vec![insert(60)];
     let plugins: HashMap<u32, Box<dyn Processor>> = HashMap::from([(60, Box::new(seq) as Box<dyn Processor>)]);
-    let out = render(&[t], &Library::new(), plugins, vec![Point::Main], Plan { frames: 40_000, tail: 0 });
+    let out = render(&[t], &Library::new(), plugins, vec![Point::Main], Plan { frames: 40_000, tail: 0, block: 4096 });
     let clicks: Vec<usize> = out[0][0].iter().enumerate().filter(|(_, x)| **x != 0.0).map(|(i, _)| i).collect();
     assert_eq!(clicks, vec![480, 30_000]);
 }
@@ -202,7 +202,7 @@ fn a_frozen_track_plays_its_freeze_with_its_plugins_parked() {
     t.frozen = Some("freeze.wav".into());
     let (latent, calls) = Latent::new(64);
     let plugins: HashMap<u32, Box<dyn Processor>> = HashMap::from([(70, Box::new(latent) as Box<dyn Processor>)]);
-    let out = render(&[t], &lib, plugins, vec![Point::Main], Plan { frames: 25_000, tail: 0 });
+    let out = render(&[t], &lib, plugins, vec![Point::Main], Plan { frames: 25_000, tail: 0, block: 4096 });
     let hits: Vec<(usize, f32)> = out[0][0].iter().enumerate().filter(|(_, x)| **x != 0.0).map(|(i, x)| (i, *x)).collect();
     assert_eq!(hits, vec![(24_010, 1.0)], "the freeze, not the clip through the chain");
     assert_eq!(calls.load(Ordering::Relaxed), 0, "the parked plugin never ran");
@@ -217,7 +217,7 @@ fn a_song_tail_runs_until_silence() {
     t.inserts = vec![insert(80)];
     let (latent, _) = Latent::new(300);
     let plugins: HashMap<u32, Box<dyn Processor>> = HashMap::from([(80, Box::new(latent) as Box<dyn Processor>)]);
-    let out = render(&[t], &lib, plugins, vec![Point::Chain(1)], Plan { frames: 100, tail: 48_000 });
+    let out = render(&[t], &lib, plugins, vec![Point::Chain(1)], Plan { frames: 100, tail: 48_000, block: 4096 });
     assert_eq!(out[0][0].len(), 100, "compensated, the click is inside the range; the silent tail is dropped");
     assert_eq!(out[0][0][50], 1.0);
 }
@@ -249,7 +249,7 @@ fn separate_instrument_pairs_reach_only_their_receivers_in_the_playback_and_expo
     // Receivers may precede their source; their faders and return sends stay independent.
     tracks.push(kit);
     let get = |tracks: &[Track], points| render(tracks, &Library::new(),
-        HashMap::from([(2, Box::new(PairMarkers) as Box<dyn Processor>)]), points, Plan { frames: 64, tail: 0 });
+        HashMap::from([(2, Box::new(PairMarkers) as Box<dyn Processor>)]), points, Plan { frames: 64, tail: 0, block: 4096 });
     let out = get(&tracks, [Point::Main].into_iter().chain(tracks.iter().map(|t| Point::Stem(t.id))).collect());
     for c in 0..2usize {
         let mut total = 0.0;
@@ -281,12 +281,12 @@ fn the_main_limiter_holds_a_hot_mix_under_its_ceiling_in_true_peak() {
     let tracks = [audio(1, "hot.wav", 24_000, 0.0), audio(2, "hot.wav", 24_000, 0.0)];
     let on = crate::channel_strip::Master::default();
     assert!(on.limiter && on.ceiling_db == -1.0, "on at -1 dBTP by default");
-    let out = render_main(&tracks, &lib, HashMap::new(), vec![Point::Main], Plan { frames: 24_000, tail: 0 }, on);
+    let out = render_main(&tracks, &lib, HashMap::new(), vec![Point::Main], Plan { frames: 24_000, tail: 0, block: 4096 }, on);
     let channels = [out[0][0].clone(), out[0][1].clone()];
     let tp = crate::export::loudness::true_peak(&channels);
     assert!(tp <= -1.0 + 0.02, "true peak {tp:.3} dBTP over the -1 dBTP ceiling");
     assert!(tp > -3.0, "the limiter holds the level near the ceiling, not far under ({tp:.2})");
-    let lower = render_main(&tracks, &lib, HashMap::new(), vec![Point::Main], Plan { frames: 24_000, tail: 0 },
+    let lower = render_main(&tracks, &lib, HashMap::new(), vec![Point::Main], Plan { frames: 24_000, tail: 0, block: 4096 },
         crate::channel_strip::Master { ceiling_db: -6.0, ..on });
     let tp6 = crate::export::loudness::true_peak(&[lower[0][0].clone(), lower[0][1].clone()]);
     assert!(tp6 <= -6.0 + 0.02 && tp6 > -8.0, "a -6 dBTP ceiling: {tp6:.3}");
@@ -300,7 +300,7 @@ fn the_main_limiter_is_delay_compensated_and_transparent_below_its_ceiling() {
     let mut click = impulse(400, 100);
     click[100] = 0.5;
     lib.insert("click.wav".into(), media(click));
-    let out = render_main(&[audio(1, "click.wav", 400, 0.0)], &lib, HashMap::new(), vec![Point::Main], Plan { frames: 1000, tail: 0 }, Default::default());
+    let out = render_main(&[audio(1, "click.wav", 400, 0.0)], &lib, HashMap::new(), vec![Point::Main], Plan { frames: 1000, tail: 0, block: 4096 }, Default::default());
     let hits: Vec<(usize, f32)> = out[0][0].iter().enumerate().filter(|(_, x)| x.abs() > 1e-6).map(|(i, x)| (i, *x)).collect();
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(hits[0].0, 100);

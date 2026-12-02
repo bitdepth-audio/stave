@@ -2,8 +2,9 @@
 //! than real time, until the range (and its tail) is in every tap, then
 //! line each tap up with the timeline.
 //!
-//! The engine runs at its live block size (`process` splits each chunk
-//! into blocks), so nothing is re-prepared and every plugin keeps its
+//! The engine and its plug-ins are prepared for blocks up to at least
+//! `bitdepth_engine::RENDER_BLOCK` frames, so a render runs large blocks
+//! (`Plan::block`) with nothing re-prepared and every plugin keeping its
 //! state. A tap's recording starts at the range start but lags it by the
 //! latency of the paths into it (PDC); that many leading frames are
 //! dropped, so frame 0 of every file is the range start.
@@ -14,8 +15,6 @@ use super::job::Job;
 use super::spool::{Spool, Take};
 use super::taps::Tap;
 
-/// Frames per `process` call.
-const CHUNK: usize = 4096;
 /// A tail ends after this long silent, seconds.
 const HOLD: f64 = 0.2;
 
@@ -26,6 +25,9 @@ pub struct Plan {
     pub frames: u64,
     /// Longest tail after it, rendered until silence (0 = none).
     pub tail: u64,
+    /// Frames per engine block (at most the engine's prepared maximum,
+    /// `bitdepth_engine::RENDER_BLOCK` or the device buffer if larger).
+    pub block: usize,
 }
 
 fn spool(t: &Tap) -> std::sync::MutexGuard<'_, Spool> {
@@ -45,7 +47,7 @@ pub fn run(engine: &mut AudioEngine, taps: &[Tap], latency: &[u32], plan: Plan, 
         if job.cancelled() {
             return Err("cancelled".into());
         }
-        let n = (cap - rendered).min(CHUNK as u64);
+        let n = (cap - rendered).min(plan.block.max(1) as u64);
         engine.process(&[], &mut [], n as usize);
         let from = rendered;
         rendered += n;
