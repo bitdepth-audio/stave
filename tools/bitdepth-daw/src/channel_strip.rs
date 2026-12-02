@@ -130,7 +130,13 @@ impl Processor for Strip {
 
 // Only the displayed channel gets a tap. The audio thread publishes one 4:1
 // decimated stream; note analysis runs on the GUI side, at most ten times/s.
-const WINDOW: usize = 1024;
+// The window holds at least two periods of the lowest note at 96 kHz
+// (2048 samples of the decimated stream: 0.19 s at 44.1 kHz).
+const WINDOW: usize = 2048;
+/// The lowest note the tuner reads: below a 5-string bass's low B (30.9 Hz)
+/// and drop-A (27.5 Hz). The highest: well above a guitar's 24th fret.
+const LOWEST_HZ: f64 = 26.;
+const HIGHEST_HZ: f64 = 1300.;
 pub struct PitchFeed {
     samples: [AtomicU32; WINDOW * 2],
     head: AtomicUsize,
@@ -199,8 +205,8 @@ impl Processor for PitchTap {
     }
 }
 fn pitch(x: &[f32; WINDOW], rate: f64) -> Option<f64> {
-    let min = (rate / 1300.).floor().max(2.) as usize;
-    let max = ((rate / 45.).ceil() as usize).min(WINDOW / 2 - 1);
+    let min = (rate / HIGHEST_HZ).floor().max(2.) as usize;
+    let max = ((rate / LOWEST_HZ).ceil() as usize).min(WINDOW / 2 - 1);
     let n = WINDOW - max;
     let mean = x.iter().sum::<f32>() / WINDOW as f32;
     let power = x.iter().map(|v| (v - mean) * (v - mean)).sum::<f32>() / WINDOW as f32;
@@ -328,6 +334,33 @@ impl Processor for MainLimiter {
             let _ = MAIN_REDUCTION.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |old| {
                 (reduction > f32::from_bits(old)).then_some(reduction.to_bits())
             });
+        }
+    }
+}
+
+#[cfg(test)]
+mod bass_tests {
+    use super::*;
+
+    /// A plucked bass note: the fundamental with strong 2nd and 3rd harmonics, decaying.
+    fn bass(hz: f64, rate: f64) -> [f32; WINDOW] {
+        std::array::from_fn(|i| {
+            let t = i as f64 / rate;
+            let w = std::f64::consts::TAU * hz * t;
+            (0.3 * (w.sin() + 0.8 * (2. * w).sin() + 0.5 * (3. * w).sin()) * (-t * 1.5).exp()) as f32
+        })
+    }
+
+    #[test]
+    fn the_tuner_reads_bass_low_strings() {
+        // The analysis runs on the 4:1 decimated stream.
+        for session in [44_100., 48_000., 96_000.] {
+            let rate = session / 4.;
+            for hz in [27.5, 30.87, 41.2, 55., 73.42, 98.] {
+                let got = pitch(&bass(hz, rate), rate).unwrap_or(0.);
+                let cents = 1200. * (got / hz).log2();
+                assert!(cents.abs() < 5., "{hz} Hz at {session}: read {got:.2} Hz ({cents:+.1} cents)");
+            }
         }
     }
 }
