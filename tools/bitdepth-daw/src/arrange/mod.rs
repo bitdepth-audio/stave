@@ -128,7 +128,11 @@ impl Arrange {
                 let head = Rect::from_min_size(row.min, Vec2::new(HEAD_W, LANE_H));
                 let lane = Rect::from_min_max(egui::pos2(row.min.x + HEAD_W, row.min.y), row.max);
                 let letter = letters.iter().find(|l| l.0 == t.id).map(|l| l.1);
-                header::track(ui, head, t, letter, s.selected == Some(t.id), &mut self.names, st, &mut acts);
+                // Off-screen rows only take their space: with ~100 tracks,
+                // building every header's widgets was most of a frame.
+                if ui.is_rect_visible(row) {
+                    header::track(ui, head, t, letter, s.selected == Some(t.id), &mut self.names, st, &mut acts);
+                }
                 ui.painter().line_segment([row.left_bottom(), row.right_bottom()], Stroke::new(1.0, LINE));
                 // The shared device meter describes hardware inputs. Plugin inputs have their own mixer meters.
                 if t.plugin_input.is_none() && s.rec_tracks.contains(&t.id) {
@@ -153,7 +157,9 @@ impl Arrange {
                         let (row, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), AUTO_H), Sense::hover());
                         let head = Rect::from_min_size(row.min, Vec2::new(HEAD_W, AUTO_H));
                         let area = Rect::from_min_max(egui::pos2(row.min.x + HEAD_W, row.min.y), row.max);
-                        header::lane(ui, head, t, i, param, &choices, &letters, &s.plugins, s.beat, &mut acts);
+                        if ui.is_rect_visible(row) {
+                            header::lane(ui, head, t, i, param, &choices, &letters, &s.plugins, s.beat, &mut acts);
+                        }
                         if self.edit.show(ui, area, &view, t, param, cx.draw_mode, st) {
                             self.clips.selected.clear();
                         }
