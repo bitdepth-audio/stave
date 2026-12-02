@@ -306,10 +306,14 @@ fn handle(st: &Shared, mut conn: TcpStream) {
         ("POST", "/api/knob") => {
             // cc=N&uid=U&index=I maps a controller knob to a plugin parameter; cc=N alone clears it.
             let num = |k: &str| query(q, k).and_then(|v| v.parse::<u32>().ok());
-            let r = match (num("cc").filter(|c| *c < 128), num("uid"), num("index")) {
-                (Some(cc), Some(uid), Some(index)) => crate::studio::set_knob(st, cc as u8, Some((uid, index))),
-                (Some(cc), None, _) => crate::studio::set_knob(st, cc as u8, None),
-                _ => Err("knob needs cc=0..127 and uid=U&index=I (or cc alone to clear)".into()),
+            // track=ID maps a group fader (the track's volume); lo=&hi= (0..1) limit the travel.
+            let frac = |k: &str, d: f32| number::<f32>(q, k).ok().flatten().map_or(d, |v| v.clamp(0.0, 1.0));
+            let (lo, hi) = ((frac("lo", 0.0) * 1000.0).round() as u16, (frac("hi", 1.0) * 1000.0).round() as u16);
+            let r = match (num("cc").filter(|c| *c < 128), num("uid"), num("index"), num("track")) {
+                (Some(cc), _, _, Some(track)) => crate::studio::set_knob_ranged(st, cc as u8, Some(crate::session::Knob { cc: cc as u8, uid: track, index: 0, fader: true, lo, hi })),
+                (Some(cc), Some(uid), Some(index), None) => crate::studio::set_knob_ranged(st, cc as u8, Some(crate::session::Knob { cc: cc as u8, uid, index, fader: false, lo, hi })),
+                (Some(cc), None, _, None) => crate::studio::set_knob(st, cc as u8, None),
+                _ => Err("knob needs cc=0..127 and uid=U&index=I or track=ID (lo/hi optional), or cc alone to clear".into()),
             };
             match r {
                 Ok(()) => ok(serde_json::to_string(&crate::studio::knobs(st)).unwrap_or_default()),

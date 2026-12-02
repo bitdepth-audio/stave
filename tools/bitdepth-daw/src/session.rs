@@ -645,12 +645,36 @@ pub struct SessionFile {
 }
 
 /// A controller knob mapped to a plugin parameter: control change `cc`
-/// (any channel) sets parameter `index` of insert `uid` (0..127 → 0..1).
+/// (any channel) sets parameter `index` of insert `uid` (0..127 → 0..1),
+/// or, with `fader`, the volume fader of track `uid` (a group fader).
+/// The knob's travel covers `lo..hi` of the target (per mille of its range).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Knob {
     pub cc: u8,
     pub uid: u32,
     pub index: u32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fader: bool,
+    #[serde(default, skip_serializing_if = "is_low")]
+    pub lo: u16,
+    #[serde(default = "full", skip_serializing_if = "is_full")]
+    pub hi: u16,
+}
+impl Knob {
+    /// The target value (0..1) for a controller value (0..1).
+    pub fn value(&self, v: f32) -> f32 {
+        let (lo, hi) = (f32::from(self.lo.min(1000)) / 1000.0, f32::from(self.hi.min(1000)) / 1000.0);
+        (lo + v.clamp(0.0, 1.0) * (hi - lo)).clamp(0.0, 1.0)
+    }
+}
+fn is_low(v: &u16) -> bool {
+    *v == 0
+}
+fn full() -> u16 {
+    1000
+}
+fn is_full(v: &u16) -> bool {
+    *v == 1000
 }
 
 fn legacy_format() -> u32 {

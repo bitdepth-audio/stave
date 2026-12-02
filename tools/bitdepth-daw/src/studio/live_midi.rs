@@ -121,8 +121,21 @@ impl Studio {
             if let Msg::Expr { kind: ExprKind::Cc(cc), value } = m.msg {
                 let mapped: Vec<_> = self.knobs.iter().filter(|k| k.cc == cc).copied().collect();
                 if !mapped.is_empty() {
+                    let mut faders = false;
                     for k in mapped {
-                        self.views.sets.push((k.uid, k.index, f64::from(value).clamp(0.0, 1.0)));
+                        if k.fader {
+                            // A group fader: the track's own volume (no undo step per tick).
+                            if let Some(t) = self.tracks.iter_mut().find(|t| t.id == k.uid) {
+                                t.volume_db = crate::automation::volume_db(k.value(value));
+                                faders = true;
+                            }
+                        } else {
+                            self.views.sets.push((k.uid, k.index, f64::from(k.value(value))));
+                        }
+                    }
+                    if faders {
+                        self.push_faders();
+                        self.save();
                     }
                     turned = true;
                     continue;
@@ -174,16 +187,21 @@ pub fn midi_in(st: &Shared, msgs: &[MidiIn]) {
 /// Map control change `cc` to parameter `index` of insert `uid`, or (with
 /// no `uid`) clear what `cc` drives. One knob may drive several parameters.
 pub fn set_knob(st: &Shared, cc: u8, target: Option<(u32, u32)>) -> Result<(), String> {
+    set_knob_ranged(st, cc, target.map(|(uid, index)| crate::session::Knob { cc, uid, index, fader: false, lo: 0, hi: 1000 }))
+}
+
+/// Map `cc` as `knob` describes (a plugin parameter or a track's fader, over
+/// part of its range), or clear what `cc` drives.
+pub fn set_knob_ranged(st: &Shared, cc: u8, knob: Option<crate::session::Knob>) -> Result<(), String> {
     let mut s = crate::studio::lock(st);
-    match target {
-        Some((uid, index)) => {
-            if !s.has_insert(uid) {
-                return Err(format!("no plugin {uid}"));
+    match knob {
+        Some(k) => {
+            let exists = if k.fader { s.tracks.iter().any(|t| t.id == k.uid) } else { s.has_insert(k.uid) };
+            if !exists {
+                return Err(format!("no {} {}", if k.fader { "track" } else { "plugin" }, k.uid));
             }
-            let k = crate::session::Knob { cc, uid, index };
-            if !s.knobs.contains(&k) {
-                s.knobs.push(k);
-            }
+            s.knobs.retain(|o| !(o.cc == k.cc && o.uid == k.uid && o.index == k.index && o.fader == k.fader));
+            s.knobs.push(k);
         }
         None => s.knobs.retain(|k| k.cc != cc),
     }
@@ -202,12 +220,29 @@ mod tests {
     #[test]
     fn a_mapped_knob_sets_its_parameter_and_is_not_played() {
         let mut s = crate::studio::Studio::empty(std::env::temp_dir());
-        s.knobs.push(crate::session::Knob { cc: 13, uid: 7, index: 2 });
+        s.knobs.push(crate::session::Knob { cc: 13, uid: 7, index: 2, fader: false, lo: 0, hi: 1000 });
         let turned = s.midi_in(&[MidiIn { msg: Msg::Expr { kind: ExprKind::Cc(13), value: 0.5 }, age: 0.0 }], 0.0);
         assert!(turned);
         assert_eq!(s.views.sets, vec![(7, 2, 0.5)]);
         let other = s.midi_in(&[MidiIn { msg: Msg::Expr { kind: ExprKind::Cc(14), value: 0.5 }, age: 0.0 }], 0.0);
         assert!(!other, "an unmapped knob is played as before");
+    }
+
+    #[test]
+    fn a_group_fader_moves_its_track_over_its_range_and_a_ranged_knob_scales() {
+        let mut s = crate::studio::Studio::empty(std::env::temp_dir());
+        let id = s.add(crate::session::Kind::Return);
+        // lo 0 (silence) .. hi 0.909 (0 dB): a fader that tops out at unity.
+        s.knobs.push(crate::session::Knob { cc: 77, uid: id, index: 0, fader: true, lo: 0, hi: 909 });
+        s.knobs.push(crate::session::Knob { cc: 49, uid: 7, index: 1, fader: false, lo: 200, hi: 600 });
+        let cc = |n: u8, v: f32| MidiIn { msg: Msg::Expr { kind: ExprKind::Cc(n), value: v }, age: 0.0 };
+        assert!(s.midi_in(&[cc(77, 1.0)], 0.0));
+        let db = s.tracks.iter().find(|t| t.id == id).unwrap().volume_db;
+        assert!(db.abs() < 0.1, "top of the fader is 0 dB, got {db}");
+        s.midi_in(&[cc(77, 0.0)], 0.0);
+        assert!(s.tracks.iter().find(|t| t.id == id).unwrap().volume_db <= -60.0, "bottom is silence");
+        s.midi_in(&[cc(49, 0.5)], 0.0);
+        assert!((s.views.sets.last().unwrap().2 - 0.4).abs() < 1e-6, "halfway through 0.2..0.6 is 0.4");
     }
 
     use super::*;

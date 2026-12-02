@@ -38,7 +38,7 @@ pub use crossfade::crossfade;
 pub use train::{start_training, Training};
 pub use inserts::*;
 pub use io::*;
-pub use live_midi::{knobs, midi_in, set_knob, MidiIn, Msg};
+pub use live_midi::{knobs, midi_in, set_knob, set_knob_ranged, MidiIn, Msg};
 pub use midi::*;
 pub use plugin_view::{plugin_view, set_plugin_param};
 pub use routing::{restore_stereo_output, set_hardware_input, set_plugin_input, setup_drum_outputs};
