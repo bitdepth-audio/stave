@@ -82,6 +82,8 @@ pub struct Studio {
     wake_pending: bool,
     /// Fader updates the full command ring held back; `poll` retries.
     faders_pending: bool,
+    /// Envelopes edited off the main thread wait for it to reach the plugins' lanes.
+    lanes_stale: bool,
     tracks: Tracks,
     /// Cached until an edit, undo or project load changes the arrangement.
     overridden: Option<(Tracks, bool)>,
@@ -255,6 +257,7 @@ impl Studio {
             on_change: None,
             wake_pending: false,
             faders_pending: false,
+            lanes_stale: false,
             tracks: Tracks::default(),
             overridden: None,
             transport: Transport::default(),
@@ -325,6 +328,9 @@ impl Studio {
             _ => self.plugins_stale = true,
         }
         if let (Some(host), Some((rate, _))) = (self.plugins.get(), block) {
+            // Freshly loaded plugins start with empty lanes: hand them their
+            // envelopes (as they get their notes).
+            host.publish(&self.tracks);
             host.publish_notes(&self.tracks, self.transport.tempo, rate);
         }
         let (tracks, main_db, transport, media) = (&self.tracks, self.main_db, &self.transport, &self.media);
@@ -592,6 +598,9 @@ pub fn poll(st: &Shared) {
     // editor edits to the audio, and follow latency changes.
     if s.faders_pending {
         s.push_faders();
+    }
+    if s.lanes_stale {
+        s.publish();
     }
     let relatency = s.plugins.get().is_some_and(PluginHost::poll);
     if s.plugins_stale || relatency {

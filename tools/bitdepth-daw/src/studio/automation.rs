@@ -51,8 +51,16 @@ impl Studio {
         if let Some(rig) = self.rig.as_mut() {
             rig.publish(tracks);
         }
-        if let Some(host) = self.plugins.get() {
-            host.publish(tracks);
+        match self.plugins.get() {
+            Some(host) => {
+                host.publish(tracks);
+                self.lanes_stale = false;
+            }
+            // The plugins live on the main thread: an edit from the API or
+            // MIDI thread could not reach their lanes, and they stayed empty
+            // (plugin automation never played). The main thread's poll
+            // publishes them.
+            None => self.lanes_stale = true,
         }
     }
 
