@@ -24,6 +24,7 @@ mod crash;
 mod develop;
 mod device;
 mod dock;
+mod fonts;
 mod export;
 mod finder;
 mod graph;
