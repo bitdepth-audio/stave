@@ -105,6 +105,8 @@ fn playlist(track: u32, regions: &[Region]) -> NodeId {
 
 /// Everything a rebuild reads.
 pub struct Build<'a> {
+    /// Inserts left out of the path (low-latency monitoring), as if bypassed.
+    pub skip: &'a HashSet<u32>,
     pub tracks: &'a [Track],
     pub main_db: f32,
     pub input_channels: usize,
@@ -424,7 +426,7 @@ impl Build<'_> {
                 };
                 if present && (frozen.is_some() || t.parked_plugin_input.is_some()) {
                     g.park(id);
-                } else if present && !ins.bypass {
+                } else if present && !ins.bypass && !self.skip.contains(&ins.uid) {
                     g.connect(last, id);
                     last = id;
                     if index == 0 && t.kind == Kind::Midi {

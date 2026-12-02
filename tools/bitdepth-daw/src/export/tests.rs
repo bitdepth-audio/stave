@@ -112,6 +112,7 @@ fn render_main(tracks: &[Track], media: &Library, mut plugins: HashMap<u32, Box<
     let mut taps = Taps::new(points);
     let (running, mut meters, mut lanes) = (HashSet::new(), HashMap::new(), HashMap::new());
     let desc = Build {
+        skip: &std::collections::HashSet::new(),
         tracks,
         main_db: 0.0,
         input_channels: 0,

@@ -376,6 +376,11 @@ fn handle(st: &Shared, mut conn: TcpStream) {
             let r = match p {
                 "/api/input" => set_input(st, query(q, "name").filter(|s| !s.is_empty())),
                 "/api/output" => set_output(st, query(q, "name").filter(|s| !s.is_empty())),
+                "/api/low-latency" => match query(q, "on").as_deref() {
+                    Some("on" | "true") => crate::studio::set_low_latency(st, true),
+                    Some("off" | "false") => crate::studio::set_low_latency(st, false),
+                    _ => Err("low-latency needs on=on|off".into()),
+                },
                 "/api/buffer" => match query(q, "frames").and_then(|v| v.parse().ok()) {
                     Some(n) => set_buffer(st, n),
                     None => Err("frames needs a number".into()),

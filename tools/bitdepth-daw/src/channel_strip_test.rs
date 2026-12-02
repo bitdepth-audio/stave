@@ -52,6 +52,7 @@ fn render(
         media.insert("fixture.wav".into(), crate::media::from_channels(vec![sine],44100));
     }
     let graph = Build {
+        skip: &std::collections::HashSet::new(),
         tracks,
         main_db: 0.,
         input_channels: 2,

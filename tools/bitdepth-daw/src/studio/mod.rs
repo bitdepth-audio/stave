@@ -325,6 +325,7 @@ impl Studio {
         if let Some(rig) = self.rig.as_mut() {
             rig.master = self.main_strip;
             rig.set_tuner(self.strip_view);
+            rig.low_latency = self.prefs.low_latency_monitoring;
             if let Err(e) = rig.rebuild(tracks, main_db, transport, media, &io, &mut fresh, None) {
                 self.error = Some(e);
             }
@@ -1023,4 +1024,13 @@ pub fn set_main_limiter(st:&Shared, on:Option<bool>, ceiling_db:Option<f32>){
 }
 pub fn set_master_pan(st:&Shared, pan:f32){
     let mut s=lock(st);s.checkpoint("Main balance",None);s.main_strip.pan=pan.clamp(-1.,1.);s.save();s.push_faders();
+}
+
+/// Low-latency monitoring on or off (a preference; the graph follows at once).
+pub fn set_low_latency(st: &Shared, on: bool) -> Result<(), String> {
+    let mut s = lock(st);
+    s.prefs.low_latency_monitoring = on;
+    s.prefs.save()?;
+    s.rebuild();
+    Ok(())
 }

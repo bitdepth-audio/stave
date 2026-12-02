@@ -37,6 +37,7 @@ pub(crate) fn verify(rate: f64, block: usize, pair: usize) {
         main: vec![pair, pair + 1],
     };
     let desc = Build {
+        skip: &std::collections::HashSet::new(),
         tracks: &[],
         main_db: -3.0,
         input_channels: 2,

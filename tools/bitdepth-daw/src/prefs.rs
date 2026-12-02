@@ -89,6 +89,10 @@ pub struct Prefs {
     /// ones (captures, ~/Documents/NAM, ~/Music/NAM, ~/Downloads).
     #[serde(default)]
     pub model_folders: Vec<PathBuf>,
+    /// Low-latency monitoring: while a track monitors its live input,
+    /// plugins with large latency leave its path (see `rig::LOW_LATENCY_LIMIT`).
+    #[serde(default = "on")]
+    pub low_latency_monitoring: bool,
     /// The browser's preview level, dB (before Main's fader).
     #[serde(default = "preview_db")]
     pub preview_db: f32,
@@ -99,6 +103,10 @@ pub struct Prefs {
     /// test's) are never saved over this Mac's.
     #[serde(skip)]
     file: Option<PathBuf>,
+}
+
+fn on() -> bool {
+    true
 }
 
 /// Previews start quiet: someone may be nearby.

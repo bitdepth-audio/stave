@@ -41,7 +41,16 @@ struct Take {
     stats: Arc<RecordStats>,
 }
 
+/// Plugins reporting more latency than this (frames) leave the path of live
+/// monitoring while low-latency monitoring is on (lookahead EQs, linear-phase
+/// splitters); small latencies (oversampling, a few ms) stay.
+pub const LOW_LATENCY_LIMIT: u32 = 256;
+
 pub struct Rig {
+    /// Low-latency monitoring: while a track monitors its live input, plugins
+    /// with more than [`LOW_LATENCY_LIMIT`] of latency on that track and on
+    /// every return leave the path (they come back when monitoring stops).
+    pub low_latency: bool,
     pub master: crate::channel_strip::Master,
     pub tuner: Option<(u32,Arc<crate::channel_strip::PitchFeed>)>,
     device: Device,
@@ -77,6 +86,7 @@ impl Rig {
 
     fn new(device: Device, handle: EngineHandle) -> Rig {
         Rig {
+            low_latency: true,
             device,
             handle,
             running: HashSet::new(),
@@ -122,6 +132,14 @@ impl Rig {
         }
     }
 
+    /// The inserts low-latency monitoring leaves out: those over
+    /// [`LOW_LATENCY_LIMIT`] on tracks monitoring their live input and on
+    /// every return (the input reaches the mix through them), and only while
+    /// some track monitors.
+    fn latent_in_monitoring(&self, tracks: &[Track], playback: bool) -> HashSet<u32> {
+        latent_in_monitoring(tracks, playback, |uid| self.plugin_latency(uid))
+    }
+
     /// Recompile the graph for `tracks`; running processors are kept.
     /// With `taps`, it is an offline render's graph (see `export`).
     #[allow(clippy::too_many_arguments)]
@@ -129,7 +147,10 @@ impl Rig {
         let st = &self.device.status;
         // The reported round trip (input + output latency), for inserts with no measured one.
         let round_trip = ((st.latency_ms.0 + st.latency_ms.1) / 1000.0 * st.sample_rate).round() as u32;
+        let playback = self.playing && self.take.is_none();
+        let skip = if self.low_latency && taps.is_none() { self.latent_in_monitoring(tracks, playback) } else { HashSet::new() };
         let desc = Build {
+            skip: &skip,
             tracks,
             main_db,
             input_channels: st.input_channels,
@@ -144,7 +165,7 @@ impl Rig {
             metronome: (t.metronome, t.num, t.den),
             media,
             tempo: t.tempo,
-            playback: self.playing && self.take.is_none(),
+            playback,
             take: self.take.as_mut().map(|t| (t.number, &mut t.taps)),
             running: &self.running,
             meters: &mut self.meters,
@@ -383,5 +404,47 @@ impl Rig {
 
     pub fn recording(&self) -> bool {
         self.take.is_some()
+    }
+}
+
+/// See [`Rig::latent_in_monitoring`]; `latency` gives an insert's reported latency.
+fn latent_in_monitoring(tracks: &[Track], playback: bool, latency: impl Fn(u32) -> Option<u32>) -> HashSet<u32> {
+    let live = |t: &Track| t.kind == crate::session::Kind::Audio && t.frozen.is_none() && t.plugin_input.is_none() && graph::monitoring(t, playback);
+    if !tracks.iter().any(live) {
+        return HashSet::new();
+    }
+    tracks.iter()
+        .filter(|t| live(t) || t.is_return())
+        .flat_map(|t| &t.inserts)
+        .filter(|i| latency(i.uid).is_some_and(|l| l > LOW_LATENCY_LIMIT))
+        .map(|i| i.uid)
+        .collect()
+}
+
+#[cfg(test)]
+mod low_latency_tests {
+    use super::*;
+    use crate::session::{Kind, Monitor};
+
+    fn insert(uid: u32) -> crate::session::Insert {
+        serde_json::from_value(serde_json::json!({"uid": uid, "plugin": "x", "name": "x", "vendor": "", "bypass": false})).unwrap()
+    }
+    fn track(id: u32, kind: Kind, uids: &[u32]) -> Track {
+        let mut t: Track = serde_json::from_value(serde_json::json!({"id": id, "name": "t", "kind": kind})).unwrap();
+        t.inserts = uids.iter().map(|&u| insert(u)).collect();
+        t
+    }
+
+    #[test]
+    fn latent_plugins_leave_live_paths_and_returns_only_while_monitoring() {
+        let lat = |uid: u32| Some(match uid { 1 | 11 => 2047, 2 => 93, 3 => 1023, _ => 0 });
+        let mut vocal = track(10, Kind::Audio, &[1, 2]);
+        let other = track(20, Kind::Audio, &[11]);
+        let bus = track(30, Kind::Return, &[3]);
+        assert!(latent_in_monitoring(&[vocal.clone(), other.clone(), bus.clone()], false, lat).is_empty(), "no one monitors: nothing leaves");
+        vocal.arm = true;
+        vocal.monitor = Monitor::In;
+        let skip = latent_in_monitoring(&[vocal, other, bus], false, lat);
+        assert_eq!(skip, HashSet::from([1, 3]), "the monitored track's 2047 and the return's 1023 leave; 93 stays; the other track is untouched");
     }
 }
