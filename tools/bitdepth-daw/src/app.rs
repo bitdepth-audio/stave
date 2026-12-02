@@ -345,13 +345,16 @@ impl eframe::App for Studio {
         self.mixer.channel_window(ctx, &s, &self.st);
         // Controls not moved this frame end their automation touch.
         studio::end_frame(&self.st);
-        let active = !s.busy.is_empty() || matches!(self.mixer.detail, Detail::Devices | Detail::Effects)
+        // Stopped, an open Devices/Effects view only follows edits made in a
+        // plugin's own window: 10 fps is plenty (input repaints at once).
+        let watching = s.busy.is_empty() && matches!(self.mixer.detail, Detail::Devices | Detail::Effects);
+        let active = !s.busy.is_empty()
             || self.capture.open || self.settings.open || self.mixer.has_visible_meter_tail(ctx.input(|i| i.time))
             || m.main > 0.00003
             || m.tracks.iter().any(|(_, peak)| *peak > 0.00003)
             || s.tracks.iter().any(|t| t.kind == Kind::Audio && t.plugin_input.is_none()
                 && t.monitor == crate::session::Monitor::In && t.frozen.is_none());
-        ctx.request_repaint_after(std::time::Duration::from_millis(if active { 30 } else { 200 }));
+        ctx.request_repaint_after(std::time::Duration::from_millis(if active { 30 } else if watching { 100 } else { 200 }));
     }
 
     /// A clean quit (no recovery offered next launch).
