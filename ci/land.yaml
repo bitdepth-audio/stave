@@ -28,7 +28,8 @@ instances:
       # ceiling above that is never placed.
       requests: {cpuMillis: 8000, memoryBytes: 8589934592, diskBytes: 42949672960}
       limits: {cpuMillis: 8000, memoryBytes: 15032385536, diskBytes: 42949672960, processes: 20000}
-    priority: batch
+    # pinned: a landing gate; equal-class gates wait their turn instead of preempting each other (ctrl m-fe42542f)
+    priority: gate
     isolation: {idmap: isolated, nesting: false, privileged: false}
 steps:
   checkout:
