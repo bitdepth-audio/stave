@@ -106,14 +106,26 @@ impl Mixer {
         const HEIGHT: f32 = 420.0;
         let screen = ctx.screen_rect();
         let y = if pk.at.y + HEIGHT <= screen.bottom() { pk.at.y } else { (pk.at.y - HEIGHT - 22.0).max(screen.top() + 8.0) };
-        let x = pk.at.x.min(screen.right() - 268.0).max(screen.left() + 8.0);
+        let x = pk.at.x.min(screen.right() - 348.0).max(screen.left() + 8.0);
         let area = egui::Area::new(egui::Id::new("plugin-picker")).order(egui::Order::Foreground).fixed_pos(egui::pos2(x, y)).show(ctx, |ui| {
             egui::Frame::popup(ui.style()).fill(PANEL).show(ui, |ui| {
-                ui.set_width(260.0);
-                let search = ui.add(egui::TextEdit::singleline(&mut pk.search).hint_text("Search plugins").desired_width(248.0));
+                ui.set_width(340.0);
+                let search = ui.add(egui::TextEdit::singleline(&mut pk.search).hint_text("Search plugins, or a kind: reverb, delay, amp…").desired_width(328.0));
                 search.request_focus();
                 let q = pk.search.to_lowercase();
-                let hits: Vec<&Installed> = pk.list.iter().filter(|p| q.is_empty() || p.name.to_lowercase().contains(&q) || p.vendor.to_lowercase().contains(&q)).collect();
+                let about = |p: &Installed| -> (String, String) {
+                    match p.bitdepth.then(|| crate::plugin_blurbs::blurb(&p.name)).flatten() {
+                        Some((kind, line)) => (kind.to_string(), line.to_string()),
+                        None => {
+                            let kind = if p.instrument { "Instrument" } else { "Effect" };
+                            (kind.to_string(), format!("{} · {}", if p.vendor.is_empty() { "Unknown maker" } else { &p.vendor }, p.format))
+                        }
+                    }
+                };
+                let hits: Vec<&Installed> = pk.list.iter().filter(|p| {
+                    let (kind, line) = about(p);
+                    q.is_empty() || [&p.name, &p.vendor, &kind, &line].iter().any(|t| t.to_lowercase().contains(&q))
+                }).collect();
                 egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
                     let mut heading = None;
                     for p in hits {
@@ -123,8 +135,14 @@ impl Mixer {
                             ui.add_space(4.0);
                             ui.label(RichText::new(group).size(SMALL).strong().color(if p.bitdepth { AMBER } else { DIM }));
                         }
-                        let label = if p.bitdepth { RichText::new(&p.name).color(FG) } else { RichText::new(format!("{}  ·  {} {}", p.name, p.vendor, p.format)).color(FG) };
-                        if ui.selectable_label(false, label).clicked() {
+                        // Name and kind on the first line, what it is under it.
+                        let (kind, line) = about(p);
+                        let mut job = egui::text::LayoutJob::default();
+                        job.append(&p.name, 0.0, egui::TextFormat { font_id: egui::FontId::proportional(13.0), color: FG, ..Default::default() });
+                        job.append(&format!("   {kind}"), 0.0, egui::TextFormat { font_id: egui::FontId::proportional(SMALL), color: if p.bitdepth { TEAL } else { DIM }, ..Default::default() });
+                        job.append(&format!("\n{line}"), 0.0, egui::TextFormat { font_id: egui::FontId::proportional(SMALL), color: DIM, ..Default::default() });
+                        job.wrap.max_width = 324.0;
+                        if ui.add(egui::SelectableLabel::new(false, job)).on_hover_text(&line).clicked() {
                             chosen = Some(p.id.clone());
                         }
                     }

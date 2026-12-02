@@ -30,6 +30,7 @@ mod mixer;
 mod models;
 mod offline;
 mod piano;
+mod plugin_blurbs;
 mod plugins;
 mod prefs;
 mod processors;
