@@ -50,7 +50,8 @@ struct Lent {
 enum Then {
     Export { options: Options, folder: PathBuf, project: String, stems: Vec<String> },
     Bounce { track: u32, start: f64 },
-    Freeze { track: u32, start: f64 },
+    /// Freeze `tracks`, all rendered in one pass from `start` beats.
+    Freeze { tracks: Vec<u32>, start: f64 },
 }
 
 impl Studio {
@@ -160,17 +161,6 @@ impl Studio {
         Ok(file)
     }
 
-    /// Write `rec` as a new sparse float WAV `<stem>-<n>.wav` in the
-    /// project: only what is heard, with where each part plays.
-    fn add_sparse_render(&mut self, dir: &Path, stem: &str, rec: &Take) -> Result<String, String> {
-        let file = (1..).map(|n| format!("{stem}-{n}.wav")).find(|f| !dir.join(f).exists()).unwrap_or_default();
-        let rate = self.rig.as_ref().map_or(48_000.0, |r| r.status().sample_rate);
-        rec.write_sparse_wav(&dir.join(&file), rate as u32)?;
-        let m = media::load(dir, &file)?;
-        Arc::make_mut(&mut self.media).insert(file.clone(), m);
-        Ok(file)
-    }
-
     /// Replace track `id`'s clips with the render in `file` (starting at
     /// `start` beats) and drop its plugins; a MIDI track's render goes to a
     /// new audio track below it instead and the original is muted.
@@ -219,6 +209,30 @@ impl Studio {
 
     /// Render track `id` after its plugins, over its clips plus the tail.
     fn render_track(&mut self, st: &Shared, id: u32, what: &'static str, then: impl FnOnce(f64) -> Then) -> Result<Arc<Job>, String> {
+        self.render_tracks(st, &[id], what, then)
+    }
+
+    /// Render `ids` after their plugins in one pass, over all their clips
+    /// plus the tail: the engine runs their chains side by side.
+    fn render_tracks(&mut self, st: &Shared, ids: &[u32], what: &'static str, then: impl FnOnce(f64) -> Then) -> Result<Arc<Job>, String> {
+        let mut heard = Vec::new();
+        let mut span: Option<(f64, f64)> = None;
+        for &id in ids {
+            let (t, playing) = self.renderable(id)?;
+            let (a, b) = export::track_span(playing, self.transport.tempo).ok_or("the track has no clips to render")?;
+            span = Some(span.map_or((a, b), |(x, y)| (x.min(a), y.max(b))));
+            heard.extend([t, playing]);
+        }
+        let (a, b) = span.ok_or("no track to render")?;
+        let rate = self.rig.as_ref().ok_or("no audio device: pick one in Audio settings (⌘,)")?.status().sample_rate;
+        let plan = Plan { frames: ((b - a) * rate).round() as u64, tail: (TAIL_S * rate) as u64, block: render_block(heard) };
+        let start = a * self.transport.tempo / 60.0;
+        self.begin_render(st, what, ids.iter().map(|&id| Point::Chain(id)).collect(), a, plan, then(start))
+    }
+
+    /// Track `id` and the track whose clips it plays (itself, or the
+    /// instrument feeding it), if it can be rendered after its plugins.
+    fn renderable(&self, id: u32) -> Result<(&Track, &Track), String> {
         let t = self.tracks.iter().find(|t| t.id == id).ok_or("no such track")?;
         if t.is_return() {
             return Err("a return has no clips to render".into());
@@ -235,11 +249,7 @@ impl Studio {
             self.tracks.iter().find(|s| s.id == input.track && s.split_instrument()
                 .is_some_and(|i| i.uid == input.insert && input.bus < i.stereo_outputs)).ok_or("The instrument source is unavailable")?
         } else { t };
-        let (a, b) = export::track_span(playing, self.transport.tempo).ok_or("the track has no clips to render")?;
-        let rate = self.rig.as_ref().ok_or("no audio device: pick one in Audio settings (⌘,)")?.status().sample_rate;
-        let plan = Plan { frames: ((b - a) * rate).round() as u64, tail: (TAIL_S * rate) as u64, block: render_block([t, playing]) };
-        let start = a * self.transport.tempo / 60.0;
-        self.begin_render(st, what, vec![Point::Chain(id)], a, plan, then(start))
+        Ok((t, playing))
     }
 }
 
@@ -275,12 +285,20 @@ fn finish(st: &Shared, dir: &Path, then: Then, taps: &Taps, recs: Vec<Take>, rat
             s.apply_bounce(track, file.clone(), start)?;
             Ok(Outcome { files: vec![dir.join(file)], loudness: None })
         }
-        Then::Freeze { track, start } => {
-            let rec = take(Point::Chain(track)).ok_or("the track was not rendered")?;
-            let mut s = same_project(st, dir)?;
-            let file = s.add_sparse_render(dir, &format!("freeze-{track}"), &rec)?;
-            s.apply_freeze(track, Some(file.clone()), Some(start))?;
-            Ok(Outcome { files: vec![dir.join(file)], loudness: None })
+        Then::Freeze { tracks, start } => {
+            let mut files = Vec::new();
+            for track in tracks {
+                let rec = take(Point::Chain(track)).ok_or("the track was not rendered")?;
+                // Written without the studio held: a long freeze file takes a while.
+                let file = (1..).map(|n| format!("freeze-{track}-{n}.wav")).find(|f| !dir.join(f).exists()).unwrap_or_default();
+                rec.write_sparse_wav(&dir.join(&file), rate as u32)?;
+                let m = media::load(dir, &file)?;
+                let mut s = same_project(st, dir)?;
+                Arc::make_mut(&mut s.media).insert(file.clone(), m);
+                s.apply_freeze(track, Some(file.clone()), Some(start))?;
+                files.push(dir.join(file));
+            }
+            Ok(Outcome { files, loudness: None })
         }
     }
 }
@@ -312,13 +330,25 @@ pub fn bounce(st: &Shared, id: u32) -> Result<Arc<Job>, String> {
 
 /// Freeze track `id` (in the background), or unfreeze it (at once: `None`).
 pub fn freeze(st: &Shared, id: u32, on: bool) -> Result<Option<Arc<Job>>, String> {
+    freeze_many(st, &[id], on)
+}
+
+/// Freeze tracks `ids` in one render (their chains run side by side, so
+/// several freeze in about the time the longest takes), or unfreeze them
+/// (at once: `None`). Tracks already as asked are left alone.
+pub fn freeze_many(st: &Shared, ids: &[u32], on: bool) -> Result<Option<Arc<Job>>, String> {
     let mut s = crate::studio::lock(st);
-    let frozen = s.frozen(id);
-    match (on, frozen) {
-        (true, true) | (false, false) => Ok(None),
-        (false, true) => s.apply_freeze(id, None, None).map(|()| None),
-        (true, false) => s.render_track(st, id, "Freeze", |start| Then::Freeze { track: id, start }).map(Some),
+    let todo: Vec<u32> = ids.iter().copied().filter(|&id| s.frozen(id) != on).collect();
+    if todo.is_empty() {
+        return Ok(None);
     }
+    if !on {
+        for id in todo {
+            s.apply_freeze(id, None, None)?;
+        }
+        return Ok(None);
+    }
+    s.render_tracks(st, &todo, "Freeze", |start| Then::Freeze { tracks: todo.clone(), start }).map(Some)
 }
 
 /// The last render started (running or finished).
