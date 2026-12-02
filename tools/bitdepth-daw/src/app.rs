@@ -77,7 +77,7 @@ impl Studio {
         let midi = midi::MidiInput::open(st.clone(), cc.egui_ctx.clone());
         let (keys, keys_problem) = Keymap::load();
         crate::menubar::install(&cc.egui_ctx, &keys);
-        Studio { st, api, mixer: Mixer::default(), arrange: Arrange::default(), meter: -60.0, flash: keys_problem, studio_error: None, keys, bar: TopBar::default(), settings: Settings::default(), dock: Dock::default(), piano: PianoRoll::default(), quit: false, capture: CaptureWindow::default(), _midi: midi, projects: ProjectUi::default(), browser: Browser::default(), export: crate::export::Dialog::default(), about: crate::about::About::default(), updates: crate::update::Updates::new(), crash: crate::crash::Offer::new(crashed), admin: admin::Admin::default(), chat: crate::chat::Chat::default(), st, api, develop: Default::default() }
+        Studio { st, api, mixer: Mixer::default(), arrange: Arrange::default(), meter: -60.0, flash: keys_problem, studio_error: None, keys, bar: TopBar::default(), settings: Settings::default(), dock: Dock::default(), piano: PianoRoll::default(), quit: false, capture: CaptureWindow::default(), _midi: midi, projects: ProjectUi::default(), browser: Browser::default(), export: crate::export::Dialog::default(), about: crate::about::About::default(), updates: crate::update::Updates::new(), crash: crate::crash::Offer::new(crashed), admin: admin::Admin::default(), chat: crate::chat::Chat::default(), develop: Default::default() }
     }
 
     fn act(&mut self, r: Result<(), String>) {

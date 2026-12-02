@@ -202,6 +202,7 @@ pub fn tree() -> Vec<Menu> {
                 Run(C::ToggleMixer, "Mixer"),
                 Run(C::ToggleBrowser, "Browser"),
                 Run(C::Chat, "Chat"),
+                Run(C::Develop, "Develop plugins…"),
                 Run(C::DrawMode, "Draw Mode"),
                 Sep,
                 Run(C::CaptureHardware, "Capture Hardware…"),

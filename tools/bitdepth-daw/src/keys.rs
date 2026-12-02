@@ -131,6 +131,7 @@ impl Command {
 /// Every command, in declaration order.
 pub const ALL: &[Command] = &[
     Command::Chat,
+    Command::Develop,
     Command::NewAudioTrack, Command::NewMidiTrack, Command::NewReturnTrack, Command::PlayStop, Command::Record,
     Command::DeleteTrack, Command::Settings, Command::CaptureHardware, Command::Crossfade, Command::Quit,
     Command::DrawMode, Command::AutomationArm, Command::ReenableAutomation, Command::Undo, Command::Redo,
