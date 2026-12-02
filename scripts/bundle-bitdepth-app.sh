@@ -33,7 +33,13 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </dict>
 </plist>
 PLIST
-codesign --sign - --force --deep --timestamp=none "$APP"
+# Sign with the machine's Developer ID when one is configured
+# (STAVE_SIGN_IDENTITY in the local configuration): macOS keeps the
+# microphone permission across rebuilds only for a stable signature; an
+# ad-hoc one asks again after every build.
+source "$(dirname "$0")/lib/config.sh"
+stave_config_load "$(cd "$(dirname "$0")/.." && pwd)"
+codesign --sign "${STAVE_SIGN_IDENTITY:--}" --force --deep --timestamp=none "$APP"
 codesign --verify --deep "$APP"
 echo "$APP"
 if [[ "${1:-}" == "--open" ]]; then open "$APP"; fi
