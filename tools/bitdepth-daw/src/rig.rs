@@ -47,6 +47,8 @@ struct Take {
 pub const LOW_LATENCY_LIMIT: u32 = 256;
 
 pub struct Rig {
+    /// What each fader and send node was last set to (see `set_fader`).
+    faders: HashMap<NodeId, (f32, f32, f32)>,
     /// Low-latency monitoring: while a track monitors its live input, plugins
     /// with more than [`LOW_LATENCY_LIMIT`] of latency on that track and on
     /// every return leave the path (they come back when monitoring stops).
@@ -86,6 +88,7 @@ impl Rig {
 
     fn new(device: Device, handle: EngineHandle) -> Rig {
         Rig {
+            faders: HashMap::new(),
             low_latency: true,
             device,
             handle,
@@ -277,10 +280,23 @@ impl Rig {
 
     /// Set a fader node's manual gain, pan and gate — a track fader, a
     /// send or Main (lands sample-accurately in the next block).
-    pub fn set_fader(&mut self, id: NodeId, level: f32, pan: f32, gate: f32) {
-        for (index, value) in [(Fader::GAIN, level), (Fader::PAN, pan), (Fader::GATE, gate)] {
-            self.handle.send_event(id, Event { frame: 0, kind: EventKind::Param { index, value: f64::from(value) } });
+    /// Set fader (or send) `id`. Sends nothing when these are the values
+    /// it last took; false when the command ring is full (try again):
+    /// re-sending every fader and send of a 113-track session (~6000
+    /// events) overflowed the 4096-slot ring, and the faders late in the
+    /// list (a return muted at load, then unmuted) never got their update.
+    pub fn set_fader(&mut self, id: NodeId, level: f32, pan: f32, gate: f32) -> bool {
+        if self.faders.get(&id) == Some(&(level, pan, gate)) {
+            return true;
         }
+        self.faders.remove(&id);
+        for (index, value) in [(Fader::GAIN, level), (Fader::PAN, pan), (Fader::GATE, gate)] {
+            if !self.handle.send_event(id, Event { frame: 0, kind: EventKind::Param { index, value: f64::from(value) } }) {
+                return false;
+            }
+        }
+        self.faders.insert(id, (level, pan, gate));
+        true
     }
 
     /// Play a controller note on plugin insert `uid` (its instrument), now.
@@ -458,5 +474,25 @@ mod low_latency_tests {
         vocal.monitor = Monitor::In;
         let skip = latent_in_monitoring(&[vocal, other, bus], false, lat);
         assert_eq!(skip, HashSet::from([1, 3]), "the monitored track's 2047 and the return's 1023 leave; 93 stays; the other track is untouched");
+    }
+}
+
+#[cfg(test)]
+mod fader_tests {
+    use super::*;
+
+    #[test]
+    fn unchanged_faders_send_nothing_and_a_full_ring_reports_instead_of_dropping() {
+        let mut rig = Rig::without_stream().unwrap();
+        // Nothing drains the ring here: fill it with distinct faders.
+        let mut set = 0u32;
+        while rig.set_fader(graph::fader(set), 1.0, 0.0, 1.0) {
+            set += 1;
+            assert!(set < 100_000, "the ring never filled");
+        }
+        assert!(set > 0);
+        assert!(rig.set_fader(graph::fader(0), 1.0, 0.0, 1.0), "an unchanged fader needs no room");
+        assert!(!rig.set_fader(graph::fader(0), 1.0, 0.0, 0.0), "a changed one reports the full ring (to retry), not a silent drop");
+        assert!(!rig.set_fader(graph::fader(0), 1.0, 0.0, 0.0), "and is not remembered as sent");
     }
 }

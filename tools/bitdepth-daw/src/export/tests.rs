@@ -307,3 +307,19 @@ fn the_main_limiter_is_delay_compensated_and_transparent_below_its_ceiling() {
     assert_eq!(hits[0].0, 100);
     assert!((hits[0].1 - 0.5).abs() < 1e-5, "{hits:?}");
 }
+
+#[test]
+fn a_return_sends_into_a_later_return() {
+    let tone: Vec<f32> = (0..1000).map(|i| (i as f32 * 0.05).sin() * 0.8).collect();
+    let mut lib = Library::new();
+    lib.insert("tone.wav".into(), media(tone));
+    let mut t = audio(1, "tone.wav", 1000, 0.0);
+    t.sends.insert(2, 0.0);
+    let mut a = Track::new(2, Kind::Return, "A".into());
+    a.sends.insert(3, 0.0);
+    let b = Track::new(3, Kind::Return, "B".into());
+    let out = render(&[t, a, b], &lib, HashMap::new(), vec![Point::Stem(2), Point::Stem(3)], Plan { frames: 1000, tail: 0, block: 4096 });
+    let peak = |s: &[Vec<f32>; 2]| s.iter().flatten().fold(0.0f32, |m, x| m.max(x.abs()));
+    assert!(peak(&out[0]) > 0.1, "return A hears the track: {}", peak(&out[0]));
+    assert!(peak(&out[1]) > 0.1, "return B hears return A's send: {}", peak(&out[1]));
+}

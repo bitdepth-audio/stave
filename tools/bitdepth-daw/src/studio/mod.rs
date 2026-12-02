@@ -80,6 +80,8 @@ pub struct Studio {
     /// The GUI event-loop wake is dispatched after the current edit unlocks.
     on_change: Option<Arc<dyn Fn() + Send + Sync>>,
     wake_pending: bool,
+    /// Fader updates the full command ring held back; `poll` retries.
+    faders_pending: bool,
     tracks: Tracks,
     /// Cached until an edit, undo or project load changes the arrangement.
     overridden: Option<(Tracks, bool)>,
@@ -252,6 +254,7 @@ impl Studio {
             history: history::History::default(),
             on_change: None,
             wake_pending: false,
+            faders_pending: false,
             tracks: Tracks::default(),
             overridden: None,
             transport: Transport::default(),
@@ -342,21 +345,34 @@ impl Studio {
         let solo = Solo::of(&self.tracks);
         let Some(rig) = self.rig.as_mut() else { return };
         for t in self.tracks.iter().filter(|t| ids.contains(&t.id)) {
-            rig.set_fader(graph::fader(t.id), gain(t.volume_db), t.pan, solo.fader_gate(t));
+            if !rig.set_fader(graph::fader(t.id), gain(t.volume_db), t.pan, solo.fader_gate(t)) {
+                self.faders_pending = true;
+                return;
+            }
         }
     }
 
+    /// Bring every fader and send to the session's values (only those that
+    /// changed reach the engine). If the command ring fills, the rest wait
+    /// for the next poll.
     fn push_faders(&mut self) {
+        self.faders_pending = false;
         let solo = Solo::of(&self.tracks);
         let returns: Vec<u32> = self.tracks.iter().filter(|t| t.is_return()).map(|t| t.id).collect();
         let Some(rig) = self.rig.as_mut() else { return };
         for t in &self.tracks {
-            rig.set_fader(graph::fader(t.id), gain(t.volume_db), t.pan, solo.fader_gate(t));
-            for &r in returns.iter().filter(|r| **r != t.id) {
-                rig.set_fader(graph::send(t.id, r), gain(t.send_db(r)), 0.0, solo.send_gate(t));
+            // Sends exist only into the returns after this track.
+            let own = returns.iter().position(|r| *r == t.id);
+            let ok = rig.set_fader(graph::fader(t.id), gain(t.volume_db), t.pan, solo.fader_gate(t))
+                && returns.iter().skip(own.map_or(0, |i| i + 1)).all(|&r| rig.set_fader(graph::send(t.id, r), gain(t.send_db(r)), 0.0, solo.send_gate(t)));
+            if !ok {
+                self.faders_pending = true;
+                return;
             }
         }
-        rig.set_fader(graph::MAIN, gain(self.main_db), self.main_strip.pan, 1.0);
+        if !rig.set_fader(graph::MAIN, gain(self.main_db), self.main_strip.pan, 1.0) {
+            self.faders_pending = true;
+        }
     }
 
     /// Load every clip's (and freeze's) file not loaded yet.
@@ -574,6 +590,9 @@ pub fn poll(st: &Shared) {
     let mut s = lock(st);
     // Plugins: catch up on inserts asked for off the main thread, pass
     // editor edits to the audio, and follow latency changes.
+    if s.faders_pending {
+        s.push_faders();
+    }
     let relatency = s.plugins.get().is_some_and(PluginHost::poll);
     if s.plugins_stale || relatency {
         s.rebuild();
