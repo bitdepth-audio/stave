@@ -530,6 +530,13 @@ impl Build<'_> {
                 g.connect(id, j);
             }
         }
+        // A render runs only what its taps hear (a freeze: the one track).
+        if let Some(t) = self.taps.as_deref() {
+            let sinks: Vec<NodeId> = t.made.iter().map(|t| t.node).collect();
+            if !sinks.is_empty() {
+                g.park_unheard(&sinks);
+            }
+        }
         g
     }
 }
