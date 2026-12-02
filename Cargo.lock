@@ -445,6 +445,7 @@ dependencies = [
  "bitdepth-plugins",
  "bitdepth-update",
  "eframe",
+ "hound",
  "libc",
  "rfd",
  "serde",

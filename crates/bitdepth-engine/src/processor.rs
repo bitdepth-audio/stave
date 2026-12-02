@@ -36,6 +36,19 @@ pub trait Processor: Send {
     /// `None` means infinite: the node always runs (sources, generators).
     fn tail(&self) -> Option<u32>;
 
+    /// Whether the node may sleep once its output has stayed silent for a
+    /// while with silent input and no events, even though its tail is
+    /// unknown or infinite (an instrument, a plug-in that reports an
+    /// infinite tail): it then makes sound only from its input and events.
+    /// Anything that sounds from the transport by itself (a clip player, a
+    /// sequencer while playing) must answer false, the default. A sleeping
+    /// node wakes on input, an event, or the transport starting, stopping
+    /// or moving.
+    fn may_sleep(&self, transport: &Transport) -> bool {
+        let _ = transport;
+        false
+    }
+
     /// Render one block.
     fn process(&mut self, cx: &mut ProcessContext);
 }

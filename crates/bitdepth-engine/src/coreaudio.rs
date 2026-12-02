@@ -12,10 +12,11 @@ use crate::{AudioEngine, ThreadHooks};
 const MAX_DEVICE_CHANNELS: usize = 64;
 
 impl DriverEngine for AudioEngine {
-    /// Reconfigure to the stream's rate and buffer size, then move every
+    /// Reconfigure to the stream's rate and buffer size (blocks prepared
+    /// up to at least `RENDER_BLOCK`, for renders), then move every
     /// worker into the stream's workgroup with its realtime policy.
     fn attach(&mut self, stream: &Stream) {
-        self.reconfigure(stream.sample_rate(), stream.buffer_frames() as usize);
+        self.reconfigure(stream.sample_rate(), (stream.buffer_frames() as usize).max(crate::RENDER_BLOCK));
         self.rehook(ThreadHooks { on_worker_start: Arc::new(stream.worker_setup()) });
     }
 

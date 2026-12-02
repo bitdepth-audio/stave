@@ -12,9 +12,52 @@ use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 
 use super::wav;
+use crate::media::Span;
 
 /// Below this (−90 dBFS) a sample counts as silent.
 pub const QUIET: f32 = 3.2e-5;
+/// A sparse take leaves out stretches where no sample is above this
+/// (2^-24, −144 dBFS: below a 24-bit file's last bit).
+pub const HUSH: f32 = 1.0 / 16_777_216.0;
+/// The shortest stretch a sparse take leaves out, frames (a shorter one
+/// is kept, so a span is not cut up between notes).
+pub const GAP: u64 = 1 << 16;
+/// Frames a sparse take looks at at once.
+const SPAN_BLOCK: usize = 1024;
+
+/// The spans of a take `frames` long whose `SPAN_BLOCK`-frame blocks are
+/// `loud` or not: every loud block kept, quiet runs shorter than `gap`
+/// blocks kept too.
+fn spans_of(loud: &[bool], frames: u64, gap: usize) -> Vec<Span> {
+    let mut spans: Vec<Span> = Vec::new();
+    let mut i = 0;
+    while i < loud.len() {
+        if !loud[i] {
+            i += 1;
+            continue;
+        }
+        let a = i;
+        // Extend across loud blocks and quiet runs shorter than `gap`.
+        let mut b = i + 1;
+        loop {
+            while b < loud.len() && loud[b] {
+                b += 1;
+            }
+            let q = (b..loud.len()).find(|&k| loud[k]).unwrap_or(loud.len());
+            if q < loud.len() && q - b < gap {
+                b = q;
+            } else {
+                break;
+            }
+        }
+        let (at, end) = ((a * SPAN_BLOCK) as u64, ((b * SPAN_BLOCK) as u64).min(frames));
+        let offset = spans.last().map_or(0, |s| s.offset + s.len);
+        spans.push(Span { at, offset, len: end - at });
+        i = b;
+    }
+    spans
+}
+
 /// Frames per read-back chunk (512 KiB of stereo f32).
 const CHUNK: usize = 1 << 16;
 /// Bytes per stereo frame.
@@ -173,6 +216,50 @@ impl Take {
         w.finish()
     }
 
+    /// Write the take to `path` as a float WAV keeping only what is heard:
+    /// stretches of at least [`GAP`] frames where no sample exceeds
+    /// [`HUSH`] are left out, and a [`SPANS`](crate::media::file::SPANS)
+    /// chunk says where each kept stretch plays (frames from the take's
+    /// start). Returns the spans.
+    pub fn write_sparse_wav(&self, path: &Path, rate: u32) -> Result<Vec<Span>, String> {
+        // Which blocks are heard.
+        let mut loud = Vec::new();
+        let mut fill = 0usize;
+        self.read(|l, r| {
+            for (a, b) in l.iter().zip(r) {
+                if fill % SPAN_BLOCK == 0 {
+                    loud.push(false);
+                }
+                if a.abs() > HUSH || b.abs() > HUSH {
+                    *loud.last_mut().unwrap_or(&mut false) = true;
+                }
+                fill += 1;
+            }
+            Ok(())
+        })?;
+        let spans = spans_of(&loud, self.frames, (GAP / SPAN_BLOCK as u64) as usize);
+        let kept: u64 = spans.iter().map(|s| s.len).sum();
+        let mut w = wav::Writer::create(path, 2, kept, rate, wav::Format::Float32)?;
+        let (mut at, mut next) = (0u64, 0usize);
+        self.read(|l, r| {
+            let (a, b) = (at, at + l.len() as u64);
+            while next < spans.len() && spans[next].at < b {
+                let s = spans[next];
+                let (x, y) = (s.at.max(a), (s.at + s.len).min(b));
+                w.put(&[&l[(x - a) as usize..(y - a) as usize], &r[(x - a) as usize..(y - a) as usize]], 1.0)?;
+                if s.at + s.len > b {
+                    break;
+                }
+                next += 1;
+            }
+            at = b;
+            Ok(())
+        })?;
+        let body: Vec<u8> = spans.iter().flat_map(|s| [s.at, s.offset, s.len]).flat_map(u64::to_le_bytes).collect();
+        w.finish_with(crate::media::file::SPANS, &body)?;
+        Ok(spans)
+    }
+
     /// A take of `sides` (tests only).
     #[cfg(test)]
     pub fn from_samples(sides: &[Vec<f32>; 2]) -> Take {
@@ -200,5 +287,47 @@ impl Drop for Take {
         if let Some(p) = &self.path {
             let _ = std::fs::remove_file(p);
         }
+    }
+}
+
+#[cfg(test)]
+mod sparse_tests {
+    use super::*;
+
+    /// A sparse take keeps every heard sample where it played, leaves out
+    /// long silences (and keeps short ones), and reads back through the
+    /// media file layer.
+    #[test]
+    fn a_sparse_take_keeps_what_is_heard_where_it_was() {
+        let n = 10 * GAP as usize;
+        let mut l = vec![0.0f32; n];
+        // Two notes a short gap apart, then a long silence, then a tail.
+        l[1000..3000].fill(0.5);
+        l[5000..6000].fill(-0.25);
+        l[8 * GAP as usize..8 * GAP as usize + 10].fill(1.0e-3);
+        let r: Vec<f32> = l.iter().map(|x| x * 0.5).collect();
+        let take = Take::from_samples(&[l.clone(), r.clone()]);
+        let dir = std::env::temp_dir().join(format!("bitdepth-sparse-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("f.wav");
+        let spans = take.write_sparse_wav(&p, 48_000).unwrap();
+        assert_eq!(spans.len(), 2, "{spans:?}");
+        assert_eq!((spans[0].at, spans[0].offset), (0, 0));
+        assert_eq!(spans[1].offset, spans[0].len);
+        let layout = crate::media::file::Layout::open(&p).unwrap();
+        assert_eq!(layout.spans.as_deref(), Some(&spans[..]));
+        let kept = layout.read_all().unwrap();
+        assert_eq!(kept[0].len() as u64, spans.iter().map(|s| s.len).sum::<u64>());
+        // Every frame of the take is either kept in place or silent.
+        let mut back = [vec![0.0f32; n], vec![0.0f32; n]];
+        for s in &spans {
+            for c in 0..2 {
+                back[c][s.at as usize..(s.at + s.len) as usize].copy_from_slice(&kept[c][s.offset as usize..(s.offset + s.len) as usize]);
+            }
+        }
+        assert_eq!(back[0], l);
+        assert_eq!(back[1], r);
+        assert!(kept[0].len() < n / 2, "the silence is left out");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

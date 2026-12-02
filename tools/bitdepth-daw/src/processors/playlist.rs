@@ -1,17 +1,22 @@
 //! A track's clips as one engine node: each region plays its stretch of a
 //! file at its place in the song, sample-exact, with linear fades. Output
 //! is stereo (mono files play on both sides). Regions never overlap; the
-//! studio keeps them that way.
+//! studio keeps them that way. Files stream from disk: the playlist's
+//! [`Feed`] tells the streamer where it is, and a block reads only chunks
+//! already loaded (see [`crate::media::stream`]).
 
 use std::sync::Arc;
 
 use bitdepth_engine::{ProcessContext, Processor};
 
-/// One clip in samples: plays `data` from `offset` for `len` frames
+use crate::media::stream::Feed;
+use crate::media::Audio;
+
+/// One clip in samples: plays `audio` from `offset` for `len` frames
 /// starting at song frame `start`.
 #[derive(Clone)]
 pub struct Region {
-    pub data: Arc<[Vec<f32>]>,
+    pub audio: Arc<Audio>,
     pub start: u64,
     pub offset: u64,
     pub len: u64,
@@ -40,13 +45,15 @@ impl Region {
 
 pub struct Playlist {
     regions: Vec<Region>,
+    feed: Arc<Feed>,
 }
 
 impl Playlist {
     /// `regions` in any order.
     pub fn new(mut regions: Vec<Region>) -> Self {
         regions.sort_by_key(|r| r.start);
-        Playlist { regions }
+        let feed = Feed::new(regions.iter().map(|r| (r.audio.clone(), r.start, r.offset, r.len)).collect());
+        Playlist { regions, feed }
     }
 }
 
@@ -63,24 +70,25 @@ impl Processor for Playlist {
             out[..n].fill(0.0);
         }
         let t = cx.transport;
-        if !t.playing {
-            return;
-        }
-        let (pos, end) = (t.position, t.position + n as u64);
-        let first = self.regions.partition_point(|r| r.end() <= pos);
-        for r in self.regions[first..].iter().take_while(|r| r.start < end) {
-            let (a, b) = (r.start.max(pos), r.end().min(end));
-            for (c, out) in cx.outputs.iter_mut().enumerate() {
-                let Some(src) = r.data.get(c % r.data.len().max(1)) else { continue };
-                for song in a..b {
-                    let k = song - r.start;
-                    let i = (r.offset + k) as usize;
-                    if let Some(x) = src.get(i) {
-                        out[(song - pos) as usize] += x * r.fade(k);
+        // Stopped, the streamer still keeps the start position loaded.
+        self.feed.enter(t.position, t.loop_region.map(|l| l.0));
+        if t.playing {
+            let (pos, end) = (t.position, t.position + n as u64);
+            let first = self.regions.partition_point(|r| r.end() <= pos);
+            for r in self.regions[first..].iter().take_while(|r| r.start < end) {
+                let (a, b) = (r.start.max(pos), r.end().min(end));
+                let channels = r.audio.channels();
+                for (c, out) in cx.outputs.iter_mut().enumerate() {
+                    if channels == 0 {
+                        continue;
                     }
+                    let k0 = a - r.start;
+                    let out = &mut out[(a - pos) as usize..(b - pos) as usize];
+                    r.audio.mix_into(c % channels, r.offset + k0, out, |i| r.fade(k0 + i as u64));
                 }
             }
         }
+        self.feed.leave();
     }
 }
 
@@ -100,16 +108,16 @@ mod tests {
 
     #[test]
     fn regions_play_their_stretch_at_their_place() {
-        let data: Arc<[Vec<f32>]> = Arc::from(vec![(0..100).map(|i| i as f32).collect::<Vec<_>>()]);
-        let mut p = Playlist::new(vec![Region { data, start: 10, offset: 20, len: 5, fade_in: 0, fade_out: 0 }]);
+        let audio = Audio::resident(vec![(0..100).map(|i| i as f32).collect::<Vec<_>>()]);
+        let mut p = Playlist::new(vec![Region { audio, start: 10, offset: 20, len: 5, fade_in: 0, fade_out: 0 }]);
         let out = run(&mut p, 8, 10);
         assert_eq!(out, vec![0.0, 0.0, 20.0, 21.0, 22.0, 23.0, 24.0, 0.0, 0.0, 0.0]);
     }
 
     #[test]
     fn fades_ramp_in_and_out() {
-        let data: Arc<[Vec<f32>]> = Arc::from(vec![vec![1.0; 10]]);
-        let mut p = Playlist::new(vec![Region { data, start: 0, offset: 0, len: 10, fade_in: 4, fade_out: 2 }]);
+        let audio = Audio::resident(vec![vec![1.0; 10]]);
+        let mut p = Playlist::new(vec![Region { audio, start: 0, offset: 0, len: 10, fade_in: 4, fade_out: 2 }]);
         let out = run(&mut p, 0, 10);
         assert_eq!(out, vec![0.0, 0.25, 0.5, 0.75, 1.0, 1.0, 1.0, 1.0, 1.0, 0.5]);
     }

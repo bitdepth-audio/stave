@@ -36,7 +36,8 @@ pub fn import(project: &Path, source: &Path, rate: u32) -> Result<Imported, Stri
         let is_wav = source.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("wav"));
         if is_wav && decoded.rate == rate {
             let file = inside.to_string_lossy().into_owned();
-            return Ok(Imported { file, name, media: media::from_channels(decoded.channels, rate) });
+            let media = media::load(project, &file)?;
+            return Ok(Imported { file, name, media });
         }
     }
     let channels: Vec<Vec<f32>> = decoded.channels.iter().map(|c| resample::resample(c, decoded.rate, rate)).collect();
@@ -48,7 +49,9 @@ pub fn import(project: &Path, source: &Path, rate: u32) -> Result<Imported, Stri
     wav::write(&tmp, &audio).map_err(|e| format!("{e}"))?;
     std::fs::rename(&tmp, &dest).map_err(|e| format!("could not write {}: {e}", dest.display()))?;
     let file = dest.strip_prefix(project).unwrap_or(&dest).to_string_lossy().into_owned();
-    Ok(Imported { file, name, media: media::from_channels(audio.channels, rate) })
+    // Played from the file just written, streamed like any other.
+    let media = media::load(project, &file)?;
+    Ok(Imported { file, name, media })
 }
 
 /// `<dir>/<name>.wav`, or `<name> 2.wav`, `<name> 3.wav` … if taken.
@@ -75,7 +78,7 @@ mod tests {
         assert_eq!(a.file, "Samples/Imported/Kick.wav");
         assert_eq!(a.name, "Kick");
         assert_eq!(a.media.rate, 48_000);
-        assert_eq!(a.media.data[0].len(), 48_000);
+        assert_eq!(a.media.audio.frames() as usize, 48_000);
         assert!((a.media.seconds - 1.0).abs() < 1e-9);
         let written = wav::read(&project.join(&a.file)).unwrap();
         assert_eq!((written.sample_rate, written.channels[0].len()), (48_000, 48_000));

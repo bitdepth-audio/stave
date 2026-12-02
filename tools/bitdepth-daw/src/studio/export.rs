@@ -29,6 +29,10 @@ use crate::session::{Clip, Kind, Track};
 pub const RENDERING: &str = "rendering";
 /// The longest tail rendered after a song or a bounced track, seconds.
 const TAIL_S: f64 = 10.0;
+/// Frames per render block when a UAD-2 plug-in is heard: their DSP runs on
+/// the interface, and renders through them slow down with larger blocks
+/// (measured on an Apollo: 64 fastest; 32 +13%, 128 +17%, 1024 +50%).
+const UAD_BLOCK: usize = 64;
 /// Why editing a frozen track is refused.
 pub const FROZEN: &str = "the track is frozen: unfreeze it to edit";
 
@@ -46,7 +50,8 @@ struct Lent {
 enum Then {
     Export { options: Options, folder: PathBuf, project: String, stems: Vec<String> },
     Bounce { track: u32, start: f64 },
-    Freeze { track: u32, start: f64 },
+    /// Freeze `tracks`, all rendered in one pass from `start` beats.
+    Freeze { tracks: Vec<u32>, start: f64 },
 }
 
 impl Studio {
@@ -80,7 +85,11 @@ impl Studio {
             .name("bitdepth-render".into())
             .spawn(move || {
                 let Ok(Lent { rig, mut engine, taps, latency, rate }) = rx.recv() else { return };
+                // The engine is ours, not the device's: a clip chunk not
+                // streamed in yet is read on the spot.
+                media::stream::set_offline(true);
                 let recs = export::render::run(&mut engine, &taps.made, &latency, plan, &j);
+                media::stream::set_offline(false);
                 crate::studio::lock(&shared).resume(rig, engine);
                 let r = recs.and_then(|recs| finish(&shared, &dir, then, &taps, recs, rate));
                 if let Err(e) = &r {
@@ -200,6 +209,30 @@ impl Studio {
 
     /// Render track `id` after its plugins, over its clips plus the tail.
     fn render_track(&mut self, st: &Shared, id: u32, what: &'static str, then: impl FnOnce(f64) -> Then) -> Result<Arc<Job>, String> {
+        self.render_tracks(st, &[id], what, then)
+    }
+
+    /// Render `ids` after their plugins in one pass, over all their clips
+    /// plus the tail: the engine runs their chains side by side.
+    fn render_tracks(&mut self, st: &Shared, ids: &[u32], what: &'static str, then: impl FnOnce(f64) -> Then) -> Result<Arc<Job>, String> {
+        let mut heard = Vec::new();
+        let mut span: Option<(f64, f64)> = None;
+        for &id in ids {
+            let (t, playing) = self.renderable(id)?;
+            let (a, b) = export::track_span(playing, self.transport.tempo).ok_or("the track has no clips to render")?;
+            span = Some(span.map_or((a, b), |(x, y)| (x.min(a), y.max(b))));
+            heard.extend([t, playing]);
+        }
+        let (a, b) = span.ok_or("no track to render")?;
+        let rate = self.rig.as_ref().ok_or("no audio device: pick one in Audio settings (⌘,)")?.status().sample_rate;
+        let plan = Plan { frames: ((b - a) * rate).round() as u64, tail: (TAIL_S * rate) as u64, block: render_block(heard) };
+        let start = a * self.transport.tempo / 60.0;
+        self.begin_render(st, what, ids.iter().map(|&id| Point::Chain(id)).collect(), a, plan, then(start))
+    }
+
+    /// Track `id` and the track whose clips it plays (itself, or the
+    /// instrument feeding it), if it can be rendered after its plugins.
+    fn renderable(&self, id: u32) -> Result<(&Track, &Track), String> {
         let t = self.tracks.iter().find(|t| t.id == id).ok_or("no such track")?;
         if t.is_return() {
             return Err("a return has no clips to render".into());
@@ -216,12 +249,16 @@ impl Studio {
             self.tracks.iter().find(|s| s.id == input.track && s.split_instrument()
                 .is_some_and(|i| i.uid == input.insert && input.bus < i.stereo_outputs)).ok_or("The instrument source is unavailable")?
         } else { t };
-        let (a, b) = export::track_span(playing, self.transport.tempo).ok_or("the track has no clips to render")?;
-        let rate = self.rig.as_ref().ok_or("no audio device: pick one in Audio settings (⌘,)")?.status().sample_rate;
-        let plan = Plan { frames: ((b - a) * rate).round() as u64, tail: (TAIL_S * rate) as u64 };
-        let start = a * self.transport.tempo / 60.0;
-        self.begin_render(st, what, vec![Point::Chain(id)], a, plan, then(start))
+        Ok((t, playing))
     }
+}
+
+/// Frames per block for a render that hears `tracks`: the engine's large
+/// render block, or `UAD_BLOCK` if any of them plays through an active
+/// UAD-2 plug-in.
+fn render_block<'a>(tracks: impl IntoIterator<Item = &'a Track>) -> usize {
+    let uad = |t: &Track| t.inserts.iter().any(|i| !i.bypass && (i.vendor.contains("Universal Audio") || i.plugin.contains("/Universal Audio/") || i.name.starts_with("UAD ")));
+    if tracks.into_iter().any(uad) { UAD_BLOCK } else { bitdepth_engine::RENDER_BLOCK }
 }
 
 /// The studio, if `dir` is still the open project.
@@ -248,12 +285,20 @@ fn finish(st: &Shared, dir: &Path, then: Then, taps: &Taps, recs: Vec<Take>, rat
             s.apply_bounce(track, file.clone(), start)?;
             Ok(Outcome { files: vec![dir.join(file)], loudness: None })
         }
-        Then::Freeze { track, start } => {
-            let rec = take(Point::Chain(track)).ok_or("the track was not rendered")?;
-            let mut s = same_project(st, dir)?;
-            let file = s.add_render(dir, &format!("freeze-{track}"), &rec)?;
-            s.apply_freeze(track, Some(file.clone()), Some(start))?;
-            Ok(Outcome { files: vec![dir.join(file)], loudness: None })
+        Then::Freeze { tracks, start } => {
+            let mut files = Vec::new();
+            for track in tracks {
+                let rec = take(Point::Chain(track)).ok_or("the track was not rendered")?;
+                // Written without the studio held: a long freeze file takes a while.
+                let file = (1..).map(|n| format!("freeze-{track}-{n}.wav")).find(|f| !dir.join(f).exists()).unwrap_or_default();
+                rec.write_sparse_wav(&dir.join(&file), rate as u32)?;
+                let m = media::load(dir, &file)?;
+                let mut s = same_project(st, dir)?;
+                Arc::make_mut(&mut s.media).insert(file.clone(), m);
+                s.apply_freeze(track, Some(file.clone()), Some(start))?;
+                files.push(dir.join(file));
+            }
+            Ok(Outcome { files, loudness: None })
         }
     }
 }
@@ -264,7 +309,7 @@ pub fn export(st: &Shared, options: Options) -> Result<Arc<Job>, String> {
     let rate = s.rig.as_ref().ok_or("no audio device: pick one in Audio settings (⌘,)")?.status().sample_rate;
     let (a, b) = export::range_seconds(options.range, &s.transport, &s.tracks)?;
     let tail = if options.range == export::Range::Song { (TAIL_S * rate) as u64 } else { 0 };
-    let plan = Plan { frames: ((b - a) * rate).round() as u64, tail };
+    let plan = Plan { frames: ((b - a) * rate).round() as u64, tail, block: render_block(s.tracks.iter().filter(|t| !t.mute)) };
     let mut points = vec![Point::Main];
     let mut stems = Vec::new();
     if options.stems {
@@ -285,13 +330,25 @@ pub fn bounce(st: &Shared, id: u32) -> Result<Arc<Job>, String> {
 
 /// Freeze track `id` (in the background), or unfreeze it (at once: `None`).
 pub fn freeze(st: &Shared, id: u32, on: bool) -> Result<Option<Arc<Job>>, String> {
+    freeze_many(st, &[id], on)
+}
+
+/// Freeze tracks `ids` in one render (their chains run side by side, so
+/// several freeze in about the time the longest takes), or unfreeze them
+/// (at once: `None`). Tracks already as asked are left alone.
+pub fn freeze_many(st: &Shared, ids: &[u32], on: bool) -> Result<Option<Arc<Job>>, String> {
     let mut s = crate::studio::lock(st);
-    let frozen = s.frozen(id);
-    match (on, frozen) {
-        (true, true) | (false, false) => Ok(None),
-        (false, true) => s.apply_freeze(id, None, None).map(|()| None),
-        (true, false) => s.render_track(st, id, "Freeze", |start| Then::Freeze { track: id, start }).map(Some),
+    let todo: Vec<u32> = ids.iter().copied().filter(|&id| s.frozen(id) != on).collect();
+    if todo.is_empty() {
+        return Ok(None);
     }
+    if !on {
+        for id in todo {
+            s.apply_freeze(id, None, None)?;
+        }
+        return Ok(None);
+    }
+    s.render_tracks(st, &todo, "Freeze", |start| Then::Freeze { tracks: todo.clone(), start }).map(Some)
 }
 
 /// The last render started (running or finished).
@@ -313,6 +370,18 @@ mod tests {
     use super::*;
     use crate::automation::{Envelope, Param};
     use crate::session::Insert;
+
+    #[test]
+    fn renders_through_an_active_uad_plugin_use_small_blocks() {
+        let insert = |vendor: &str, bypass: bool| Insert { uid: 1, stereo_outputs: 1, plugin: "x".into(), name: "Comp".into(), vendor: vendor.into(), bypass, state: Default::default(), values: Default::default() };
+        let mut t = Track::new(1, Kind::Audio, String::new());
+        t.inserts = vec![insert("Bitdepth Audio", false)];
+        assert_eq!(render_block([&t]), bitdepth_engine::RENDER_BLOCK);
+        t.inserts.push(insert("Universal Audio", true));
+        assert_eq!(render_block([&t]), bitdepth_engine::RENDER_BLOCK, "a bypassed one does not count");
+        t.inserts[1].bypass = false;
+        assert_eq!(render_block([&t]), UAD_BLOCK);
+    }
 
     fn studio(name: &str) -> (Studio, PathBuf) {
         let dir = std::env::temp_dir().join(format!("bitdepth-bounce-{name}-{}", std::process::id()));
