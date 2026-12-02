@@ -43,6 +43,7 @@ pub enum Command {
     About,
     CheckForUpdates,
     Develop,
+    Chat,
 }
 
 impl Command {
@@ -81,6 +82,7 @@ impl Command {
             Command::About => "About Bloom",
             Command::CheckForUpdates => "Check for updates…",
             Command::Develop => "Develop plugins…",
+            Command::Chat => "Chat",
         }
     }
 }
@@ -94,6 +96,7 @@ pub const DEFAULTS: &[(&str, Command)] = &[
     ("cmd+backspace", Command::DeleteTrack),
     ("cmd+comma", Command::Settings),
     ("cmd+shift+k", Command::CaptureHardware),
+    ("cmd+k", Command::Chat),
     ("cmd+alt+f", Command::Crossfade),
     ("b", Command::DrawMode),
     ("cmd+z", Command::Undo),
@@ -156,6 +159,13 @@ impl Binding {
         !self.cmd && !self.alt
     }
 
+    /// Plain keys, and the chords a text field answers itself (⌘Z, ⌘⇧Z,
+    /// ⌘A/C/V/X, ⌘⌫): these wait while one has focus, so typing in a
+    /// name or the chat never undoes, pastes clips or deletes a track.
+    pub fn yields_to_text(&self) -> bool {
+        self.plain() || (self.cmd && !self.alt && matches!(self.key, Key::Z | Key::A | Key::C | Key::V | Key::X | Key::Backspace))
+    }
+
     /// "⌘⇧T" on macOS, "Ctrl+Shift+T" elsewhere.
     pub fn label(&self) -> String {
         let key = match self.key {
@@ -198,7 +208,7 @@ impl Keymap {
         for e in &input.events {
             if let Event::Key { key, pressed: true, repeat: false, modifiers, .. } = e {
                 if let Some(b) = self.bindings.iter().find(|b| b.matches(*key, *modifiers)) {
-                    if !(typing && b.plain()) {
+                    if !(typing && b.yields_to_text()) {
                         out.push(b.command);
                     }
                 }
@@ -221,6 +231,34 @@ mod tests {
         assert_eq!(hit(cmd), Some(Command::NewAudioTrack));
         assert_eq!(hit(cmd_shift), Some(Command::NewMidiTrack));
         assert_eq!(hit(Modifiers::default()), None);
+    }
+
+    fn press(key: Key, modifiers: Modifiers) -> InputState {
+        let mut i = InputState::default();
+        i.events.push(Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers });
+        i
+    }
+
+    #[test]
+    fn cmd_k_toggles_the_chat_even_while_typing_in_it() {
+        let km = Keymap::defaults();
+        let cmd = Modifiers { command: true, mac_cmd: true, ..Default::default() };
+        assert_eq!(km.pressed(&press(Key::K, cmd), false), vec![Command::Chat]);
+        assert_eq!(km.pressed(&press(Key::K, cmd), true), vec![Command::Chat]);
+        assert_eq!(km.pressed(&press(Key::K, Modifiers { shift: true, ..cmd }), false), vec![Command::CaptureHardware]);
+        assert_eq!(km.label(Command::Chat), if cfg!(target_os = "macos") { "⌘K" } else { "Ctrl+K" });
+    }
+
+    #[test]
+    fn typing_keeps_plain_keys_and_editing_chords_from_the_session() {
+        let km = Keymap::defaults();
+        let cmd = Modifiers { command: true, mac_cmd: true, ..Default::default() };
+        for (key, m) in [(Key::Space, Modifiers::NONE), (Key::R, Modifiers::NONE), (Key::B, Modifiers::NONE), (Key::Backspace, Modifiers::NONE), (Key::Z, cmd), (Key::V, cmd), (Key::Backspace, cmd)] {
+            assert_eq!(km.pressed(&press(key, m), true), vec![], "{key:?} {m:?} while typing");
+            assert_eq!(km.pressed(&press(key, m), false).len(), 1, "{key:?} {m:?} otherwise");
+        }
+        // Other chords still work from a text field.
+        assert_eq!(km.pressed(&press(Key::S, cmd), true), vec![Command::SaveProject]);
     }
 
     #[test]

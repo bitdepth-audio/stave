@@ -99,6 +99,9 @@ pub struct Prefs {
     /// Plugin development (the Develop window).
     #[serde(default)]
     pub develop: crate::develop::settings::DevelopSettings,
+    /// The chat window's providers and size (API keys are in the Keychain).
+    #[serde(default)]
+    pub chat: crate::chat::providers::ChatPrefs,
     /// Where these settings were loaded from; settings that were not (a
     /// test's) are never saved over this Mac's.
     #[serde(skip)]
@@ -160,5 +163,18 @@ mod tests {
         let io = IoSetup::from_channels(&names(&["MIC 1", "MIC 2", "LINE 3"]), &names(&["MON L", "MON R"]));
         assert_eq!(io.inputs, vec![Port { name: "MIC 1 + MIC 2".into(), channels: vec![0, 1] }, Port { name: "LINE 3".into(), channels: vec![2] }]);
         assert_eq!(io.main, vec![0, 1]);
+    }
+
+    #[test]
+    fn settings_from_before_the_chat_get_its_defaults_and_round_trip() {
+        let old: Prefs = serde_json::from_str(r#"{"device":{"input":null,"output":null,"buffer_frames":128},"preview_db":-20.0}"#).unwrap();
+        assert_eq!(old.chat, crate::chat::providers::ChatPrefs::default());
+        assert_eq!(old.chat.providers[0].name, "Claude Code");
+        let mut p = old.clone();
+        p.chat.selected = "elsewhere".into();
+        p.chat.size = [600.0, 700.0];
+        let back: Prefs = serde_json::from_slice(&serde_json::to_vec(&p).unwrap()).unwrap();
+        assert_eq!(back.chat, p.chat);
+        assert_eq!(back.device.buffer_frames, 128);
     }
 }

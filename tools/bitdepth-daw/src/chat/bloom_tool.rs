@@ -1,0 +1,140 @@
+//! What lets a model work the session: Bloom's local HTTP API (api.rs).
+//! The API providers get it as one tool, `bloom` {method, path, query};
+//! Claude Code reaches it with curl. Both are told what it is in the
+//! system prompt, with the API's own help (GET / on it), read at send time.
+
+use serde_json::{json, Value};
+
+use super::curl;
+
+pub const NAME: &str = "bloom";
+
+const DESCRIPTION: &str = "Call Bloom's local HTTP API to read or change the open session (tracks, mixer, transport, plugins, clips, MIDI, automation, export). GET reads, POST changes. Returns the response body (JSON, or an error message).";
+
+/// The most of a response the model is shown (the whole state of a big
+/// session would crowd out the conversation).
+const MAX_RESULT: usize = 24_000;
+
+fn schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "method": { "type": "string", "enum": ["GET", "POST"] },
+            "path": { "type": "string", "description": "The endpoint, e.g. /api/state or /api/mixer" },
+            "query": { "type": "string", "description": "The query string without `?`, e.g. track=2&volume=-6" },
+            "body": { "type": "string", "description": "A JSON body, only for POST /api/io" }
+        },
+        "required": ["method", "path"]
+    })
+}
+
+/// The tool as the Anthropic Messages API takes it.
+pub fn anthropic_tool() -> Value {
+    json!({ "name": NAME, "description": DESCRIPTION, "input_schema": schema() })
+}
+
+/// The tool as an OpenAI-compatible chat/completions API takes it.
+pub fn openai_tool() -> Value {
+    json!({ "type": "function", "function": { "name": NAME, "description": DESCRIPTION, "parameters": schema() } })
+}
+
+/// The API's own help text (GET /), or why it could not be read.
+pub fn help(api: &str) -> String {
+    match curl::call("GET", &format!("{api}/"), None) {
+        Ok(t) => t.trim().to_string(),
+        Err(e) => format!("(the API's help could not be read: {e})"),
+    }
+}
+
+/// How the model reaches the API.
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub enum Via {
+    /// Claude Code: its Bash tool, with curl.
+    Curl,
+    /// The `bloom` tool.
+    Tool,
+}
+
+pub fn system_prompt(api: &str, help: &str, via: Via) -> String {
+    let how = match via {
+        Via::Curl => format!("Use curl through your Bash tool, e.g. `curl -s {api}/api/state` to read the session and `curl -s -X POST '{api}/api/transport?bpm=120'` to change it. Quote URLs (they contain & and ?). Your working directory is the open project's folder."),
+        Via::Tool => "Use the `bloom` tool: method GET or POST, a path like /api/state, and a query string like track=2&volume=-6.".to_string(),
+    };
+    format!(
+        "You are running inside Bloom, the Bitdepth DAW on this Mac, as its built-in assistant: the user is typing to you in Bloom's chat window (⌘K) while they work, and may be recording or playing live.\n\n\
+         You can see and control the open session through Bloom's local HTTP API at {api}. {how} Read /api/state before changing things so you use real track ids. Do not change the audio device or buffer size, start recording, or delete anything unless asked. Keep answers short and concrete; say what you changed.\n\n\
+         The API, as it describes itself:\n{help}"
+    )
+}
+
+/// `query` safe for a URL: spaces and other stray characters
+/// percent-encoded; `=`, `&`, `%` and the API's own punctuation kept.
+pub fn encode_query(q: &str) -> String {
+    let mut out = String::new();
+    for b in q.bytes() {
+        if b.is_ascii_alphanumeric() || b"-_.~=&%:,+*/!$'()@;|".contains(&b) {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+/// The request a tool call asks for: (method, URL, body).
+fn request(api: &str, input: &Value) -> Result<(String, String, Option<String>), String> {
+    let s = |k: &str| input.get(k).and_then(Value::as_str).unwrap_or("").trim().to_string();
+    let method = s("method").to_uppercase();
+    let method = if method.is_empty() { "GET".to_string() } else { method };
+    if method != "GET" && method != "POST" {
+        return Err(format!("method must be GET or POST, not `{method}`"));
+    }
+    let path = s("path");
+    let (path, inline) = path.split_once('?').map_or((path.clone(), String::new()), |(p, q)| (p.to_string(), q.to_string()));
+    if !path.starts_with('/') || path.contains("..") || path.contains(char::is_whitespace) {
+        return Err(format!("path must be an API path like /api/state, not `{path}`"));
+    }
+    let query = [inline, s("query").trim_start_matches('?').to_string()].into_iter().filter(|q| !q.is_empty()).collect::<Vec<_>>().join("&");
+    let url = if query.is_empty() { format!("{api}{path}") } else { format!("{api}{path}?{}", encode_query(&query)) };
+    let body = Some(s("body")).filter(|b| !b.is_empty());
+    Ok((method, url, body))
+}
+
+/// Run a `bloom` tool call: (what to show the model, whether it failed).
+pub fn call(api: &str, input: &Value) -> (String, bool) {
+    let r = request(api, input).and_then(|(m, url, body)| curl::call(&m, &url, body.as_deref()));
+    match r {
+        Ok(body) if body.chars().count() > MAX_RESULT => (format!("{}… (cut at {MAX_RESULT} characters)", body.chars().take(MAX_RESULT).collect::<String>()), false),
+        Ok(body) if body.trim().is_empty() => ("(empty response)".into(), false),
+        Ok(body) => {
+            let failed = serde_json::from_str::<Value>(&body).ok().is_some_and(|v| v.get("error").is_some());
+            (body, failed)
+        }
+        Err(e) => (e, true),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tool_calls_become_requests_to_the_local_api() {
+        let api = "http://127.0.0.1:7350";
+        let (m, url, body) = request(api, &json!({"method": "post", "path": "/api/rename", "query": "track=2&name=Lead Vox"})).unwrap();
+        assert_eq!((m.as_str(), url.as_str(), body), ("POST", "http://127.0.0.1:7350/api/rename?track=2&name=Lead%20Vox", None));
+        let (_, url, _) = request(api, &json!({"method": "GET", "path": "/api/plugin?uid=4"})).unwrap();
+        assert_eq!(url, "http://127.0.0.1:7350/api/plugin?uid=4");
+        assert!(request(api, &json!({"method": "DELETE", "path": "/api/state"})).is_err());
+        assert!(request(api, &json!({"method": "GET", "path": "http://evil/"})).is_err());
+        assert!(request(api, &json!({"method": "GET", "path": "/../etc"})).is_err());
+    }
+
+    #[test]
+    fn the_prompt_names_bloom_the_api_and_its_help() {
+        let p = system_prompt("http://127.0.0.1:7350", "Bloom engine API: GET /api/state", Via::Curl);
+        assert!(p.contains("inside Bloom") && p.contains("http://127.0.0.1:7350/api/state") && p.ends_with("Bloom engine API: GET /api/state"));
+        assert_eq!(anthropic_tool()["name"], "bloom");
+        assert_eq!(openai_tool()["function"]["name"], "bloom");
+    }
+}

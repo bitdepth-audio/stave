@@ -7,6 +7,7 @@
 
 mod amp;
 mod automation;
+mod chat;
 mod clips;
 mod export;
 mod capture;
@@ -35,6 +36,7 @@ pub mod perf;
 
 pub use amp::{has_replica, model_folders, model_listing, play_amp, set_model_folders, AmpTarget};
 pub use automation::*;
+pub use chat::{chat_prefs, set_chat_prefs};
 pub use clips::*;
 pub use export::{bounce, cancel_render, export, freeze, freeze_many, job, FROZEN, RENDERING};
 pub use history::{key as gesture, redo, undo};

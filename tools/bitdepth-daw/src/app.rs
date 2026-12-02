@@ -51,6 +51,8 @@ pub struct Studio {
     updates: crate::update::Updates,
     /// "Send crash report?" for the last run, if it crashed.
     crash: crate::crash::Offer,
+    /// The chat window (⌘K).
+    chat: crate::chat::Chat,
 }
 
 impl Studio {
@@ -70,7 +72,7 @@ impl Studio {
         let repaint = cc.egui_ctx.clone();
         studio::on_change(&st, move || repaint.request_repaint());
         let midi = midi::MidiInput::open(st.clone(), cc.egui_ctx.clone());
-        Studio { st, api, mixer: Mixer::default(), arrange: Arrange::default(), meter: -60.0, flash: None, studio_error: None, keys: Keymap::defaults(), bar: TopBar::default(), settings: Settings::default(), dock: Dock::default(), piano: PianoRoll::default(), quit: false, capture: CaptureWindow::default(), develop: Default::default(), _midi: midi, projects: ProjectUi::default(), browser: Browser::default(), export: crate::export::Dialog::default(), about: crate::about::About::default(), updates: crate::update::Updates::new(), crash: crate::crash::Offer::new(crashed) }
+        Studio { st, api, mixer: Mixer::default(), arrange: Arrange::default(), meter: -60.0, flash: None, studio_error: None, keys: Keymap::defaults(), bar: TopBar::default(), settings: Settings::default(), dock: Dock::default(), piano: PianoRoll::default(), quit: false, capture: CaptureWindow::default(), develop: Default::default(), _midi: midi, projects: ProjectUi::default(), browser: Browser::default(), export: crate::export::Dialog::default(), about: crate::about::About::default(), updates: crate::update::Updates::new(), crash: crate::crash::Offer::new(crashed), st, api, chat: crate::chat::Chat::default() }
     }
 
     fn act(&mut self, r: Result<(), String>) {
@@ -179,6 +181,10 @@ impl Studio {
                 self.about.open = !self.about.open;
                 Ok(())
             }
+            Command::Chat => {
+                self.chat.toggle();
+                Ok(())
+            }
             Command::CheckForUpdates => {
                 self.updates.check_now();
                 Ok(())
@@ -247,6 +253,9 @@ impl eframe::App for Studio {
         crate::crash::note_plugins(&s.tracks);
         self.updates.tick();
         self.about.show(ctx);
+        if let Some(e) = self.chat.show(ctx, &self.st, &s.folder, &self.api) {
+            self.flash = Some(e);
+        }
         if let Some(e) = self.updates.show(ctx) {
             self.flash = Some(e);
         }
@@ -303,7 +312,7 @@ impl eframe::App for Studio {
         };
         // The device dock takes the panel's body when Devices is on; its
         // native faces hide under egui overlays.
-        let covered = self.settings.open || self.develop.open || self.mixer.picking() || self.projects.asking();
+        let covered = self.settings.open || self.develop.open || self.mixer.picking() || self.projects.asking() || self.chat.covers();
         let docked = panel
             .show(ctx, |ui| {
                 self.mixer.show(ui, &s, &self.st, &cx);

@@ -12,6 +12,7 @@ mod api;
 mod app;
 mod audio_clip;
 mod channel_strip;
+mod chat;
 #[cfg(test)]
 mod channel_strip_test;
 mod arrange;
