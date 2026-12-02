@@ -311,6 +311,9 @@ impl eframe::App for Studio {
         if let Some(c) = added {
             self.run(c, &s);
         }
+        if std::mem::take(&mut self.arrange.stop_following) {
+            self.bar.follow = false;
+        }
         if std::mem::take(&mut self.arrange.open_effects) {
             self.mixer.detail = Detail::Effects;
         }

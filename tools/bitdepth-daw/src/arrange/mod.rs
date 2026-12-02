@@ -42,6 +42,10 @@ pub struct Arrange {
     /// the song, at least 16 bars).
     start: f64,
     zoom: Option<f64>,
+    /// Set when someone scrolls the arrangement by hand while it is
+    /// following the playhead: the window turns Follow off (as Ableton
+    /// does), so the view stays where they put it.
+    pub stop_following: bool,
     /// Where a drop lands, as last drawn: the time axis over the track
     /// area, and every track's row (header and lane).
     drop: Option<(View, Rect)>,
@@ -94,10 +98,13 @@ impl Arrange {
                 self.zoom = Some((span / f64::from(zoom)).clamp(1.0, 3600.0));
             } else if dx != 0.0 {
                 self.start = (self.start - f64::from(dx) / f64::from(lanes_x.span()) * span).max(0.0);
+                if cx.follow && !s.busy.is_empty() {
+                    self.stop_following = true;
+                }
             }
         }
         // Follow: page along so the playhead stays on screen.
-        if cx.follow && !s.busy.is_empty() && (s.position >= self.start + span || s.position < self.start) {
+        if cx.follow && !self.stop_following && !s.busy.is_empty() && (s.position >= self.start + span || s.position < self.start) {
             self.start = (s.position - span * 0.02).max(0.0);
         }
         let view = View::new(lanes_x.min, lanes_x.span(), self.start, span, &s.transport);
