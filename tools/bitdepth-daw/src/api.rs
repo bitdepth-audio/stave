@@ -329,6 +329,7 @@ fn handle(st: &Shared, mut conn: TcpStream) {
             ok(serde_json::json!({ "main": m.main, "input": m.input, "tracks": tracks }).to_string())
         }
         ("GET", "/api/capture") => ok(serde_json::to_string(&capture_state(st)).unwrap_or_default()),
+        ("GET", "/api/frames") => ok(serde_json::json!({ "frames": crate::app::FRAMES.load(std::sync::atomic::Ordering::Relaxed) }).to_string()),
         ("GET", "/api/plugins") => ok(serde_json::to_string(&installed(st)).unwrap_or_default()),
         // uid=ID: an insert's parameters (index, id, name, unit, normalized
         // value, display text) and presets, read on the main thread.

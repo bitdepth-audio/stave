@@ -196,8 +196,13 @@ impl Studio {
 
 }
 
+/// Frames the window has drawn since launch (GET /api/frames): the GUI's
+/// frame rate, which sets most of its idle CPU.
+pub static FRAMES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 impl eframe::App for Studio {
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         studio::poll(&self.st);
         if std::mem::take(&mut self.quit) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
