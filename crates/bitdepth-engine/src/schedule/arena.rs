@@ -9,6 +9,11 @@ pub(crate) struct Arena {
     len: usize,
     stride: usize,
     silent: Box<[UnsafeCell<bool>]>,
+    /// Per buffer: how many leading samples are known to be zero because
+    /// [`Arena::clear`] wrote them and nothing has had a writable view since.
+    /// Lets `clear` skip re-zeroing a buffer that is already zero (an idle
+    /// node's outputs, block after block).
+    zeroed: Box<[UnsafeCell<u32>]>,
 }
 
 // SAFETY: the arena owns its allocation; concurrent access to distinct
@@ -26,7 +31,8 @@ impl Arena {
         let len = boxed.len();
         let data = Box::into_raw(boxed).cast::<f32>();
         let silent = (0..buffers).map(|_| UnsafeCell::new(true)).collect();
-        Self { data, len, stride, silent }
+        let zeroed = (0..buffers).map(|_| UnsafeCell::new(stride as u32)).collect();
+        Self { data, len, stride, silent, zeroed }
     }
 
     /// Number of buffers.
@@ -65,7 +71,40 @@ impl Arena {
     #[allow(clippy::mut_from_ref)] // exclusivity is the caller's contract (see Safety)
     pub(crate) unsafe fn write(&self, b: u32, frames: usize) -> &mut [f32] {
         // SAFETY: forwarded from the caller's contract.
-        unsafe { std::slice::from_raw_parts_mut(self.ptr(b), frames) }
+        unsafe { std::slice::from_raw_parts_mut(self.write_ptr(b), frames) }
+    }
+
+    /// Pointer to buffer `b` for writing: forgets that it is known zero.
+    /// Every writable view of a buffer is made through here.
+    ///
+    /// # Safety
+    /// `b < buffers()` and the caller has exclusive access to `b`.
+    #[inline]
+    pub(crate) unsafe fn write_ptr(&self, b: u32) -> *mut f32 {
+        // SAFETY: forwarded.
+        unsafe {
+            *self.zeroed[b as usize].get() = 0;
+            self.ptr(b)
+        }
+    }
+
+    /// Zero the first `frames` samples of buffer `b` and mark it silent,
+    /// skipping the write when they are already known zero.
+    ///
+    /// # Safety
+    /// `b < buffers()`, `frames <= stride`, and the caller has exclusive
+    /// access to `b`.
+    #[inline]
+    pub(crate) unsafe fn clear(&self, b: u32, frames: usize) {
+        // SAFETY: forwarded.
+        unsafe {
+            let known = self.zeroed[b as usize].get();
+            if (*known as usize) < frames {
+                std::slice::from_raw_parts_mut(self.ptr(b), frames).fill(0.0);
+                *known = frames as u32;
+            }
+            self.set_silent(b, true);
+        }
     }
 
     /// Whether buffer `b` holds only zeros.
@@ -93,5 +132,35 @@ impl Drop for Arena {
     fn drop(&mut self) {
         // SAFETY: data/len came from Box::into_raw of a Box<[f32]> of len.
         drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(self.data, self.len)) });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Arena;
+
+    #[test]
+    fn clear_skips_only_buffers_nothing_has_written_since() {
+        let a = Arena::new(2, 8);
+        // SAFETY: single-threaded test, b < 2, frames <= 8.
+        unsafe {
+            a.write(0, 8).fill(1.0);
+            a.clear(0, 8);
+            assert!(a.read(0, 8).iter().all(|&x| x == 0.0) && a.is_silent(0));
+            // Known zero: a raw poke behind the arena's back is NOT re-zeroed —
+            // which is why every writable view goes through write/write_ptr.
+            *a.ptr(0) = 5.0;
+            a.clear(0, 8);
+            assert_eq!(a.read(0, 1)[0], 5.0, "skipped: already known zero");
+            // A writable view forgets it, so the next clear zeroes again.
+            let _ = a.write_ptr(0);
+            a.clear(0, 8);
+            assert_eq!(a.read(0, 1)[0], 0.0);
+            // A longer block than was cleared is zeroed again.
+            a.write(1, 8).fill(2.0);
+            a.clear(1, 4);
+            a.clear(1, 8);
+            assert!(a.read(1, 8).iter().all(|&x| x == 0.0));
+        }
     }
 }

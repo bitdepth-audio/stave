@@ -40,10 +40,7 @@ unsafe fn all_silent(s: &Schedule, bufs: &[u32]) -> bool {
 unsafe fn zero(s: &Schedule, bufs: &[u32], frames: usize) {
     for &b in bufs {
         // SAFETY: caller contract.
-        unsafe {
-            s.arena.write(b, frames).fill(0.0);
-            s.arena.set_silent(b, true);
-        }
+        unsafe { s.arena.clear(b, frames) };
     }
 }
 
@@ -71,25 +68,27 @@ unsafe fn mix(s: &Schedule, dst: BufList, srcs: BufList, frames: usize) {
     for (c, &db) in s.list(dst).iter().enumerate() {
         // SAFETY: dst buffers belong to this cluster; sources are finished.
         unsafe {
-            let d = s.arena.write(db, frames);
-            let mut silent = true;
+            let mut d: Option<&mut [f32]> = None;
             for &l in sources {
                 let src = s.list(l);
                 let sb = src[c % src.len()];
                 if s.arena.is_silent(sb) {
                     continue;
                 }
-                if silent {
-                    d.copy_from_slice(s.arena.read(sb, frames));
-                    silent = false;
-                } else {
-                    simd::add(d, s.arena.read(sb, frames));
+                match d.as_deref_mut() {
+                    None => d = Some({
+                        let w = s.arena.write(db, frames);
+                        w.copy_from_slice(s.arena.read(sb, frames));
+                        w
+                    }),
+                    Some(w) => simd::add(w, s.arena.read(sb, frames)),
                 }
             }
-            if silent {
-                d.fill(0.0);
+            if d.is_some() {
+                s.arena.set_silent(db, false);
+            } else {
+                s.arena.clear(db, frames);
             }
-            s.arena.set_silent(db, silent);
         }
     }
 }

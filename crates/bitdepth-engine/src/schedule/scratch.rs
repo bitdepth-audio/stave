@@ -40,7 +40,7 @@ impl Scratch {
         }
         for (slot, &b) in self.outs.iter_mut().zip(outs) {
             // SAFETY: as above, with exclusive access to `b`.
-            *slot = unsafe { std::slice::from_raw_parts_mut(arena.ptr(b), frames) };
+            *slot = unsafe { std::slice::from_raw_parts_mut(arena.write_ptr(b), frames) };
         }
         let (ni, no) = (ins.len().min(self.ins.len()), outs.len().min(self.outs.len()));
         let outs_ptr = self.outs.as_mut_ptr().cast::<&'a mut [f32]>();
