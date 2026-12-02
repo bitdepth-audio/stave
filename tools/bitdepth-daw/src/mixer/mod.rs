@@ -173,7 +173,9 @@ impl Mixer {
 
     pub fn has_visible_meter_tail(&self, now: f64) -> bool {
         self.detail == Detail::Mixer && self.show_mix
-            && self.meters.values().any(|(db, drawn)| *drawn == now && *db > -70.0)
+            // The limiter's gain reduction shares the map but rests at 0 dB
+            // (it repaints itself while reducing): only levels count here.
+            && self.meters.iter().any(|(key, (db, drawn))| *key != main_strip::GR_KEY && *drawn == now && *db > -70.0)
     }
 
     /// Decay in real time, including when a strip scrolls back into view.

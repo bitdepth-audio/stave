@@ -77,4 +77,4 @@ impl Mixer {
 }
 
 /// The main limiter's displayed reduction in the mixer's meter map.
-const GR_KEY: u32 = u32::MAX - 1;
+pub(super) const GR_KEY: u32 = u32::MAX - 1;
