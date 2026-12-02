@@ -322,6 +322,15 @@ fn handle(st: &Shared, mut conn: TcpStream) {
             let tracks: serde_json::Map<String, serde_json::Value> = m.tracks.iter().map(|(id, p)| (id.to_string(), serde_json::json!(p))).collect();
             ok(serde_json::json!({ "main": m.main, "input": m.input, "tracks": tracks }).to_string())
         }
+        // The engine's per-block load since the last POST /api/perf (which resets it).
+        ("GET", "/api/perf") => match crate::studio::perf::load(st) {
+            Some(v) => ok(v.to_string()),
+            None => ("409 Conflict", "application/json", serde_json::json!({ "error": "no audio device" }).to_string()),
+        },
+        ("POST", "/api/perf") => {
+            crate::studio::perf::reset(st);
+            ok("{}".into())
+        }
         ("GET", "/api/capture") => ok(serde_json::to_string(&capture_state(st)).unwrap_or_default()),
         ("GET", "/api/plugins") => ok(serde_json::to_string(&installed(st)).unwrap_or_default()),
         // uid=ID: an insert's parameters (index, id, name, unit, normalized

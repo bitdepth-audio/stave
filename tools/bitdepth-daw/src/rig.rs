@@ -102,6 +102,16 @@ impl Rig {
         self.device.overloads()
     }
 
+    /// The engine's per-block load (callback time / block period) since the last reset.
+    pub fn load(&self) -> bitdepth_engine::UtilStats {
+        self.handle.stats()
+    }
+
+    /// Start the load statistics afresh.
+    pub fn reset_load(&self) {
+        self.handle.reset_stats();
+    }
+
     pub fn set_tuner(&mut self,target:Option<u32>) {
         if self.tuner.as_ref().map(|(id,_)|*id)!=target {
             self.tuner=target.map(|id|(id,Arc::new(crate::channel_strip::PitchFeed::new())));
