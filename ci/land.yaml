@@ -1,4 +1,4 @@
-# Landing stave-dsp/stave: what a commit must pass on Linux, then main
+# Landing bitdepth-audio/stave: what a commit must pass on Linux, then main
 # fast-forwarded to it. A ctrl pipeline (the `land` queue of the
 # bitdepth-audio project, read from this file as it is on main):
 #
@@ -35,7 +35,7 @@ steps:
     instance: stave-gate-1
     run:
       program: {program: command, argv: [git, -C, /src/stave, log, "-1", --oneline]}
-      source: {repository: stave-dsp/stave, rev: main, path: /src/stave}
+      source: {repository: bitdepth-audio/stave, rev: main, path: /src/stave}
   # The image's toolchain is rust-toolchain.toml's (1.96.0); the rest is pinned in ci/tools.sh.
   tools:
     instance: stave-gate-1
@@ -245,7 +245,7 @@ steps:
     run:
       program:
         program: land
-        repository: stave-dsp/stave
+        repository: bitdepth-audio/stave
         path: /src/stave
         # Set by --rev.
         commit: "0000000000000000000000000000000000000000"
