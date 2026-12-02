@@ -23,6 +23,9 @@ use crate::theme::*;
 
 /// Height kept clear under the faces for the horizontal scrollbar, px.
 const SCROLL_STRIP: f32 = 14.0;
+/// The chain navigator under the row: a chip per plugin (click to jump) that
+/// also takes the wheel and trackpad, which the plugins' native views swallow.
+const NAV_H: f32 = 24.0;
 const HEAD: f32 = 26.0;
 const GAP: f32 = 8.0;
 /// The bottom panel's body height for the dock, by default and at least.
@@ -40,6 +43,10 @@ pub struct Dock {
     faceless: HashSet<u32>,
     /// The one plugin shown alone at its full size, if one is expanded.
     pub expanded: Option<u32>,
+    /// Each shown plugin's left edge in the row (px from its start), for the navigator.
+    offsets: Vec<(u32, f32)>,
+    /// A row position the navigator asked for (applied on the next frame).
+    jump: Option<f32>,
 }
 
 impl Dock {
@@ -86,14 +93,21 @@ impl Dock {
                 Some(t) => {
                     // The bottom strip stays clear of the plugins' native views
                     // (they take every scroll over them): the scrollbar lives there.
-                    let body_h = (ui.available_height() - HEAD - SCROLL_STRIP).max(40.0);
+                    let body_h = (ui.available_height() - HEAD - SCROLL_STRIP - NAV_H).max(40.0);
                     // Expanded: that plugin alone (if it is still on this track).
                     let one = self.expanded.filter(|u| t.inserts.iter().any(|i| i.uid == *u));
                     self.expanded = one;
-                    egui::ScrollArea::horizontal()
+                    let row_h = HEAD + body_h + SCROLL_STRIP;
+                    let mut area = egui::ScrollArea::horizontal()
+                        .id_source("dock-row")
+                        .max_height(row_h)
                         .auto_shrink([false, false])
-                        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
-                        .show(ui, |ui| {
+                        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible);
+                    if let Some(x) = self.jump.take() {
+                        area = area.horizontal_scroll_offset(x.max(0.0));
+                    }
+                    let mut offsets = Vec::new();
+                    let out = area.show(ui, |ui| {
                         let clip = ui.clip_rect();
                         // A mouse wheel turns the row (the faces only scroll by
                         // their headers and the strip under them).
@@ -103,7 +117,9 @@ impl Dock {
                         }
                         ui.horizontal_top(|ui| {
                             ui.spacing_mut().item_spacing.x = GAP;
+                            let origin = ui.min_rect().left();
                             for ins in t.inserts.iter().filter(|i| one.is_none_or(|u| u == i.uid)) {
+                                offsets.push((ins.uid, ui.cursor().left() - origin));
                                 shown.insert(ins.uid);
                                 if let Err(e) = self.device(ui, frame, s, st, ins, focus, body_h, clip, window_h, visible) {
                                     error = Some(e);
@@ -111,6 +127,10 @@ impl Dock {
                             }
                         });
                     });
+                    self.offsets = offsets;
+                    let (scroll, view_w) = (out.state.offset.x, out.inner_rect.width());
+                    let end = (out.content_size.x - view_w).max(0.0);
+                    self.navigator(ui, t, scroll, view_w, end, focus);
                 }
             }
         }
@@ -121,6 +141,60 @@ impl Dock {
             }
         }
         error
+    }
+
+    /// The chain navigator: ‹ ›, then a chip per plugin. Plugins in view are lit;
+    /// a click scrolls to one (and focuses it); the wheel or a trackpad swipe
+    /// over the strip scrolls the row.
+    fn navigator(&mut self, ui: &mut egui::Ui, t: &crate::session::Track, scroll: f32, view_w: f32, end: f32, focus: &mut Option<u32>) {
+        let (strip, hover) = ui.allocate_exact_size(Vec2::new(ui.available_width(), NAV_H), Sense::hover());
+        let p = ui.painter().clone();
+        p.rect_filled(strip, 3.0, PANEL);
+        if hover.hovered() {
+            let d = ui.input(|i| i.raw_scroll_delta);
+            let dx = if d.x.abs() > d.y.abs() { -d.x } else { -d.y };
+            if dx != 0.0 {
+                self.jump = Some((scroll + dx).clamp(0.0, end));
+            }
+        }
+        let mut x = strip.left() + 4.0;
+        let step = |dir: f32, label: &str, x: &mut f32, ui: &mut egui::Ui, me: &mut Self| {
+            let r = Rect::from_min_size(pos2(*x, strip.top() + 3.0), Vec2::new(20.0, NAV_H - 6.0));
+            let resp = ui.interact(r, ui.id().with(("dock-nav", label)), Sense::click()).on_hover_text(if dir < 0.0 { "Previous plugins" } else { "Next plugins" });
+            p.text(r.center(), Align2::CENTER_CENTER, label, FontId::proportional(14.0), if resp.hovered() { FG } else { DIM });
+            if resp.clicked() {
+                me.jump = Some((scroll + dir * view_w * 0.8).clamp(0.0, end));
+            }
+            *x = r.right() + 4.0;
+        };
+        step(-1.0, "‹", &mut x, ui, self);
+        let offsets = self.offsets.clone();
+        let next_x = |uid: u32| offsets.iter().position(|(u, _)| *u == uid).and_then(|k| offsets.get(k + 1)).map(|(_, o)| *o);
+        for ins in &t.inserts {
+            let Some(&(_, at)) = offsets.iter().find(|(u, _)| *u == ins.uid) else { continue };
+            let right = next_x(ins.uid).unwrap_or(at + BLANK_W);
+            let in_view = right > scroll + 1.0 && at < scroll + view_w - 1.0;
+            let galley = ui.painter().layout_no_wrap(ins.name.clone(), FontId::proportional(11.0), FG);
+            let w = galley.size().x + 16.0;
+            if x + w > strip.right() - 28.0 {
+                p.text(pos2(x, strip.center().y), Align2::LEFT_CENTER, "…", FontId::proportional(12.0), DIM);
+                break;
+            }
+            let r = Rect::from_min_size(pos2(x, strip.top() + 3.0), Vec2::new(w, NAV_H - 6.0));
+            let resp = ui.interact(r, ui.id().with(("dock-chip", ins.uid)), Sense::click()).on_hover_text(format!("Show {}", ins.name));
+            let focused = *focus == Some(ins.uid);
+            p.rect_filled(r, 3.0, if in_view { RAISE } else { PANEL });
+            p.rect_stroke(r, 3.0, Stroke::new(1.0, if focused { AMBER.gamma_multiply(0.7) } else if in_view { LINE } else { PANEL }));
+            let ink = if ins.bypass { DIM } else if in_view || resp.hovered() { FG } else { DIM };
+            p.text(r.center(), Align2::CENTER_CENTER, &ins.name, FontId::proportional(11.0), ink);
+            if resp.clicked() {
+                self.jump = Some(at.min(end));
+                *focus = Some(ins.uid);
+            }
+            x = r.right() + 4.0;
+        }
+        let mut rx = strip.right() - 24.0;
+        step(1.0, "›", &mut rx, ui, self);
     }
 
     /// One plugin: header, then its face fitted to the dock's height.

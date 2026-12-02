@@ -59,6 +59,8 @@ pub struct Mixer {
     pub error: Option<String>,
     /// Plugins safe mode keeps off (from the last snapshot).
     blocked: Vec<String>,
+    /// The Effects view's parameter filter (empty: grouped sections).
+    pub param_filter: String,
     /// Displayed meter levels (dB, falling), by track; Main under `u32::MAX`.
     meters: HashMap<u32, (f32, f64)>,
 }
@@ -77,6 +79,7 @@ impl Default for Mixer {
             picker: None,
             error: None,
             blocked: Vec::new(),
+            param_filter: String::new(),
             meters: HashMap::new(),
         }
     }

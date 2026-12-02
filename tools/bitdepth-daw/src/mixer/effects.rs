@@ -41,6 +41,12 @@ impl Mixer {
             });
 
             ScrollArea::horizontal().id_source("chain").auto_shrink([false, true]).show(ui, |ui| {
+                // A mouse wheel turns the chain row (trackpads already scroll it sideways).
+                let clip = ui.clip_rect();
+                let wheel = ui.input(|i| if i.pointer.hover_pos().is_some_and(|p| clip.contains(p)) { i.raw_scroll_delta } else { Vec2::ZERO });
+                if wheel.x.abs() < 0.5 && wheel.y.abs() > 0.0 {
+                    ui.scroll_with_delta(Vec2::new(wheel.y, 0.0));
+                }
                 ui.horizontal(|ui| {
                     let source = match track.kind {
                         Kind::Audio if track.parked_plugin_input.is_some() => "Output parked",
@@ -154,42 +160,71 @@ impl Mixer {
                 return;
             }
             ui.push_id(ins.uid, |ui| {
+                // Find, then the plugin's own sections ("Section · name"), each folding.
+                ui.horizontal(|ui| {
+                    ui.add(egui::TextEdit::singleline(&mut self.param_filter).hint_text("Find a parameter").desired_width(220.0));
+                    if !self.param_filter.is_empty() && ui.small_button("✕").on_hover_text("Clear").clicked() {
+                        self.param_filter.clear();
+                    }
+                    ui.label(RichText::new(format!("{} parameters", labels.visible_params.len())).small().color(DIM));
+                });
+                let groups = sections(&labels.params, &labels.visible_params);
                 let columns = (ui.available_width() / 180.0).floor().clamp(1.0, 6.0) as usize;
-                let indices = &labels.visible_params;
-                ScrollArea::vertical().id_source("parameters").auto_shrink([false, false]).show_rows(
-                    ui,
-                    62.0,
-                    indices.len().div_ceil(columns),
-                    |ui, rows| {
-                        let visible = &indices[rows.start * columns..(rows.end * columns).min(indices.len())];
-                        match studio::parameter_rows(st, track.id, ins.uid, visible) {
-                            Ok(params) => {
+                let filter = self.param_filter.trim().to_lowercase();
+                let mut changed: Option<(u32, f64)> = None;
+                let mut problem = None;
+                ScrollArea::vertical().id_source("parameters").auto_shrink([false, false]).show(ui, |ui| {
+                    let mut grid = |ui: &mut egui::Ui, items: &[(u32, String)]| {
+                        let indices: Vec<u32> = items.iter().map(|(i, _)| *i).collect();
+                        match studio::parameter_rows(st, track.id, ins.uid, &indices) {
+                            Ok(mut params) => {
+                                for p in &mut params {
+                                    if let Some((_, short)) = items.iter().find(|(i, _)| *i == p.index) {
+                                        p.name.clone_from(short);
+                                    }
+                                }
                                 for row in params.chunks(columns) {
-                                    // Keep interaction IDs stable while scrolling or changing the panel width.
-                                    let row_id = ui.id().with(("row", row[0].index));
-                                    ui.push_id(row_id, |ui| {
+                                    ui.push_id(("row", row[0].index), |ui| {
                                         ui.columns(columns, |cells| {
                                             for (cell, p) in cells.iter_mut().zip(row) {
                                                 cell.set_min_height(62.0);
-                                                let next = cell.push_id(p.index, |ui| parameter(ui, p, editable)).inner;
-                                                if let Some(v) = next {
-                                                    if let Err(e) =
-                                                        studio::set_insert_parameter(st, track.id, ins.uid, p.index, v)
-                                                    {
-                                                        self.error = Some(e);
-                                                    }
+                                                if let Some(v) = cell.push_id(p.index, |ui| parameter(ui, p, editable)).inner {
+                                                    changed = Some((p.index, v));
                                                 }
                                             }
                                         })
                                     });
                                 }
                             }
-                            Err(e) => {
-                                ui.label(RichText::new(e).color(DIM));
-                            }
+                            Err(e) => problem = Some(e),
                         }
-                    },
-                );
+                    };
+                    if !filter.is_empty() {
+                        let hits: Vec<(u32, String)> = groups.iter().flat_map(|(g, items)| items.iter().filter(|(_, n)| n.to_lowercase().contains(&filter) || g.to_lowercase().contains(&filter)).map(move |(i, n)| (*i, if g.is_empty() { n.clone() } else { format!("{g} · {n}") }))).collect();
+                        if hits.is_empty() {
+                            ui.label(RichText::new("No parameter matches.").color(DIM));
+                        } else {
+                            grid(ui, &hits);
+                        }
+                        return;
+                    }
+                    let few = groups.len() <= 3;
+                    for (k, (group, items)) in groups.iter().enumerate() {
+                        let title = if group.is_empty() { "Parameters".to_string() } else { group.clone() };
+                        egui::CollapsingHeader::new(RichText::new(format!("{title}  ·  {}", items.len())).strong())
+                            .id_source(("section", ins.uid, group))
+                            .default_open(few || k == 0)
+                            .show(ui, |ui| grid(ui, items));
+                    }
+                });
+                if let Some(e) = problem {
+                    ui.label(RichText::new(e).color(DIM));
+                }
+                if let Some((index, v)) = changed {
+                    if let Err(e) = studio::set_insert_parameter(st, track.id, ins.uid, index, v) {
+                        self.error = Some(e);
+                    }
+                }
             });
         });
     }
@@ -276,5 +311,37 @@ fn parameter(ui: &mut egui::Ui, p: &InsertParameter, editable: bool) -> Option<f
         Some(p.default)
     } else {
         response.changed().then_some(value)
+    }
+}
+
+/// The visible parameters in the plugin's own sections, in its order. Names of
+/// the form "Section · name" group under "Section" (shown as "name"); others
+/// fall in an untitled first section.
+fn sections(names: &[String], visible: &[u32]) -> Vec<(String, Vec<(u32, String)>)> {
+    let mut out: Vec<(String, Vec<(u32, String)>)> = Vec::new();
+    for &i in visible {
+        let full = names.get(i as usize).cloned().unwrap_or_else(|| format!("Parameter {i}"));
+        let (group, short) = match full.split_once(" · ") {
+            Some((g, n)) => (g.trim().to_string(), n.trim().to_string()),
+            None => (String::new(), full.clone()),
+        };
+        match out.iter_mut().find(|(g, _)| *g == group) {
+            Some((_, items)) => items.push((i, short)),
+            None => out.push((group, vec![(i, short)])),
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod section_tests {
+    #[test]
+    fn parameters_group_by_their_section_in_order() {
+        let names: Vec<String> = ["Output · output", "Output · bypass", "Bands · b1 freq", "drive", "Bands · b1 gain"].iter().map(|s| s.to_string()).collect();
+        let g = super::sections(&names, &[0, 2, 3, 4]);
+        let titles: Vec<&str> = g.iter().map(|(t, _)| t.as_str()).collect();
+        assert_eq!(titles, ["Output", "Bands", ""]);
+        assert_eq!(g[1].1, vec![(2, "b1 freq".to_string()), (4, "b1 gain".to_string())]);
+        assert_eq!(g[2].1, vec![(3, "drive".to_string())]);
     }
 }
