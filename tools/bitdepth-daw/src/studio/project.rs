@@ -652,7 +652,7 @@ mod tests {
         let c = &s.tracks[0].clips[0];
         assert_eq!((c.id, c.start, c.name.as_str()), (id, 8.0, "loop"));
         assert!((c.length - 1.0).abs() < 1e-9, "a second at 44.1 kHz is a second at 48 kHz");
-        assert_eq!(s.media[&c.file].data[0].len(), 48_000);
+        assert_eq!(s.media[&c.file].audio.frames() as usize, 48_000);
         assert!(s.project.dirty);
         drop(s);
         // No track: a new audio track named after the file.

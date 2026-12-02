@@ -12,13 +12,17 @@ pub struct Peaks {
 
 impl Peaks {
     fn build(media: &Media, cancel: &AtomicBool) -> Option<Self> {
-        let frames = media.data.first().map_or(0, Vec::len);
+        let frames = media.audio.frames() as usize;
         let mut peaks = Vec::with_capacity(frames.div_ceil(HOP));
+        // A piece at a time from the file: the samples are not in memory.
+        let mut piece = vec![vec![0.0f32; HOP * 256]; media.audio.channels()];
         for base in (0..frames).step_by(HOP * 256) {
             if cancel.load(Ordering::Relaxed) { return None; }
+            let mut outs: Vec<&mut [f32]> = piece.iter_mut().map(|c| c.as_mut_slice()).collect();
+            media.audio.read(base as u64, &mut outs).ok()?;
             for from in (base..(base + HOP * 256).min(frames)).step_by(HOP) {
                 let to = (from + HOP).min(frames);
-                let peak = media.data.iter().flat_map(|ch| &ch[from..to])
+                let peak = piece.iter().flat_map(|ch| &ch[from - base..to - base])
                     .copied().map(f32::abs).fold(0.0, f32::max);
                 peaks.push(peak);
             }

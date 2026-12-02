@@ -79,7 +79,7 @@ impl Processor for Clicker {
 
 fn media(data: Vec<f32>) -> Arc<Media> {
     let seconds = data.len() as f64 / SR;
-    Arc::new(Media { data: Arc::from(vec![data]), peaks: Default::default(), rate: SR as u32, seconds })
+    Arc::new(Media { audio: crate::media::Audio::resident(vec![data]), spans: None, peaks: Default::default(), rate: SR as u32, seconds })
 }
 
 /// An audio track playing file `file` (`frames` long) from beat `start`.

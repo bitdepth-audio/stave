@@ -81,6 +81,22 @@ impl Writer {
     pub fn finish(mut self) -> Result<(), String> {
         self.w.flush().map_err(|e| format!("could not write {}: {e}", self.path.display()))
     }
+
+    /// Finish with one more RIFF chunk `id` holding `body` after the samples.
+    pub fn finish_with(mut self, id: &[u8; 4], body: &[u8]) -> Result<(), String> {
+        use std::io::{Seek, SeekFrom};
+        let fail = |e: std::io::Error| format!("could not write {}: {e}", self.path.display());
+        let len = u32::try_from(body.len()).map_err(|_| format!("{}: chunk too large", self.path.display()))?;
+        self.w.write_all(id).and_then(|()| self.w.write_all(&len.to_le_bytes())).and_then(|()| self.w.write_all(body)).map_err(fail)?;
+        if len & 1 == 1 {
+            self.w.write_all(&[0]).map_err(fail)?;
+        }
+        self.w.flush().map_err(fail)?;
+        let f = self.w.get_mut();
+        let end = f.seek(SeekFrom::End(0)).map_err(fail)?;
+        let riff = u32::try_from(end - 8).map_err(|_| format!("{}: too long for a WAV file (4 GB)", self.path.display()))?;
+        f.seek(SeekFrom::Start(4)).and_then(|_| f.write_all(&riff.to_le_bytes())).map_err(fail)
+    }
 }
 
 #[cfg(test)]

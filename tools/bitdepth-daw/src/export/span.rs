@@ -34,12 +34,18 @@ pub fn range_seconds(range: Range, t: &Transport, tracks: &[Track]) -> Result<(f
     if b > a { Ok((a, b)) } else { Err("nothing to export: the range is empty".into()) }
 }
 
-/// A frozen track's audio as a region, if it is frozen and the file is loaded.
-pub fn frozen_region(t: &Track, media: &Library, sample_rate: f64, tempo: f64) -> Option<Region> {
+/// A frozen track's audio as regions, if it is frozen and the file is
+/// open: the whole file from the freeze's start, or, for a freeze that
+/// keeps only what is heard, one region a span.
+pub fn frozen_region(t: &Track, media: &Library, sample_rate: f64, tempo: f64) -> Option<Vec<Region>> {
     let m = media.get(t.frozen.as_deref()?)?;
     let start = t.frozen_start.map(|beat| beat * 60.0 / tempo).or_else(|| track_span(t, tempo).map(|r| r.0))?;
-    let len = m.data.first().map_or(0, Vec::len) as u64;
-    Some(Region { data: m.data.clone(), start: (start * sample_rate).round() as u64, offset: 0, len, fade_in: 0, fade_out: 0 })
+    let start = (start * sample_rate).round() as u64;
+    let region = |at: u64, offset: u64, len: u64| Region { audio: m.audio.clone(), start: start + at, offset, len, fade_in: 0, fade_out: 0 };
+    Some(match &m.spans {
+        Some(spans) => spans.iter().map(|s| region(s.at, s.offset, s.len)).collect(),
+        None => vec![region(0, 0, m.audio.frames())],
+    })
 }
 
 #[cfg(test)]

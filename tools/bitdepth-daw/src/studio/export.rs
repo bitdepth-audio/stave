@@ -84,7 +84,11 @@ impl Studio {
             .name("bitdepth-render".into())
             .spawn(move || {
                 let Ok(Lent { rig, mut engine, taps, latency, rate }) = rx.recv() else { return };
+                // The engine is ours, not the device's: a clip chunk not
+                // streamed in yet is read on the spot.
+                media::stream::set_offline(true);
                 let recs = export::render::run(&mut engine, &taps.made, &latency, plan, &j);
+                media::stream::set_offline(false);
                 crate::studio::lock(&shared).resume(rig, engine);
                 let r = recs.and_then(|recs| finish(&shared, &dir, then, &taps, recs, rate));
                 if let Err(e) = &r {
@@ -151,6 +155,17 @@ impl Studio {
         let file = (1..).map(|n| format!("{stem}-{n}.wav")).find(|f| !dir.join(f).exists()).unwrap_or_default();
         let rate = self.rig.as_ref().map_or(48_000.0, |r| r.status().sample_rate);
         rec.write_wav(&dir.join(&file), rate as u32, export::Format::Float32, 1.0)?;
+        let m = media::load(dir, &file)?;
+        Arc::make_mut(&mut self.media).insert(file.clone(), m);
+        Ok(file)
+    }
+
+    /// Write `rec` as a new sparse float WAV `<stem>-<n>.wav` in the
+    /// project: only what is heard, with where each part plays.
+    fn add_sparse_render(&mut self, dir: &Path, stem: &str, rec: &Take) -> Result<String, String> {
+        let file = (1..).map(|n| format!("{stem}-{n}.wav")).find(|f| !dir.join(f).exists()).unwrap_or_default();
+        let rate = self.rig.as_ref().map_or(48_000.0, |r| r.status().sample_rate);
+        rec.write_sparse_wav(&dir.join(&file), rate as u32)?;
         let m = media::load(dir, &file)?;
         Arc::make_mut(&mut self.media).insert(file.clone(), m);
         Ok(file)
@@ -263,7 +278,7 @@ fn finish(st: &Shared, dir: &Path, then: Then, taps: &Taps, recs: Vec<Take>, rat
         Then::Freeze { track, start } => {
             let rec = take(Point::Chain(track)).ok_or("the track was not rendered")?;
             let mut s = same_project(st, dir)?;
-            let file = s.add_render(dir, &format!("freeze-{track}"), &rec)?;
+            let file = s.add_sparse_render(dir, &format!("freeze-{track}"), &rec)?;
             s.apply_freeze(track, Some(file.clone()), Some(start))?;
             Ok(Outcome { files: vec![dir.join(file)], loudness: None })
         }

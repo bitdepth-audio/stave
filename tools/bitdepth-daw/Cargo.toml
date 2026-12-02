@@ -41,3 +41,7 @@ bitdepth-update = { path = "../../crates/bitdepth-update" }
 symphonia = { version = "0.5", default-features = false, features = ["wav", "aiff", "flac", "mp3", "aac", "isomp4", "pcm"] }
 # The native macOS open and save panels.
 rfd = "0.14"
+
+[dev-dependencies]
+# Writing test WAVs in every sample format.
+hound = "3"

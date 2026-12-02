@@ -96,7 +96,7 @@ fn tap(track: u32, take: u32) -> NodeId {
 fn playlist(track: u32, regions: &[Region]) -> NodeId {
     let mut h = 0xcbf2_9ce4_8422_2325u64;
     for r in regions {
-        for v in [r.start, r.offset, r.len, r.fade_in, r.fade_out, Arc::as_ptr(&r.data) as *const f32 as u64] {
+        for v in [r.start, r.offset, r.len, r.fade_in, r.fade_out, Arc::as_ptr(&r.audio) as *const u8 as u64] {
             h = (h ^ v).wrapping_mul(0x0100_0000_01b3);
         }
     }
@@ -225,7 +225,7 @@ impl Build<'_> {
             .iter()
             .filter_map(|c| {
                 let m = self.media.get(c.source().as_ref())?;
-                Some(Region { data: m.data.clone(), start: at(c.start * 60.0 / self.tempo), offset: at(c.offset), len: at(c.length), fade_in: at(c.fade_in), fade_out: at(c.fade_out) })
+                Some(Region { audio: m.audio.clone(), start: at(c.start * 60.0 / self.tempo), offset: at(c.offset), len: at(c.length), fade_in: at(c.fade_in), fade_out: at(c.fade_out) })
             })
             .collect()
     }
@@ -439,8 +439,8 @@ impl Build<'_> {
                 }
             }
             if let Some(r) = frozen.clone() {
-                let id = playlist(t.id, std::slice::from_ref(&r));
-                self.put(&mut g, id, 0, 2, |_| Box::new(Playlist::new(vec![r])));
+                let id = playlist(t.id, &r);
+                self.put(&mut g, id, 0, 2, |_| Box::new(Playlist::new(r)));
                 last = id;
                 clean = id;
             }

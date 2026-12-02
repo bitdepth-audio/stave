@@ -331,7 +331,7 @@ mod tests {
         {
             let s = crate::studio::lock(&st);
             let m = s.media.get(&key).expect("rendered");
-            assert_eq!(m.data[0].len(), 12_000, "same length");
+            assert_eq!(m.audio.frames() as usize, 12_000, "same length");
             assert_eq!(s.tracks[0].clips[0].source(), key.as_str());
         }
         set_pitch(&st, 1, 0, 0).unwrap();
@@ -343,7 +343,7 @@ mod tests {
     #[test]
     fn trimming_a_clip_of_a_file_shorter_than_the_shortest_clip_does_not_panic() {
         let mut s = studio(vec![clip(1, 0.0, 0.004)]);
-        let m = crate::media::Media { data: vec![vec![0.0; 200]].into(), peaks: Default::default(), rate: 48_000, seconds: 0.004 };
+        let m = crate::media::Media { audio: crate::media::Audio::resident(vec![vec![0.0; 200]]), spans: None, peaks: Default::default(), rate: 48_000, seconds: 0.004 };
         std::sync::Arc::make_mut(&mut s.media).insert("f.wav".into(), std::sync::Arc::new(m));
         let st: Shared = std::sync::Arc::new(std::sync::Mutex::new(s));
         trim_clip(&st, 1, 0.0, 0.0, 1.0);

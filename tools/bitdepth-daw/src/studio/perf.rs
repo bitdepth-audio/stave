@@ -14,6 +14,8 @@ pub fn load(st: &Shared) -> Option<serde_json::Value> {
         "blocks": u.blocks, "mean": u.mean, "p99": u.p99, "p999": u.p999, "max": u.max,
         "late_blocks": u.xruns, "overloads": r.overloads(),
         "buffer_frames": d.buffer_frames, "sample_rate": d.sample_rate,
+        "stream_misses": crate::media::stream::misses(),
+        "stream_resident_mb": crate::media::stream::resident_bytes() as f64 / 1_048_576.0,
     }))
 }
 

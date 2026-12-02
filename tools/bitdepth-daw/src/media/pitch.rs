@@ -35,12 +35,14 @@ pub fn is_pitched(key: &str) -> bool {
 pub fn render(m: &Media, cents: i32) -> Arc<Media> {
     let shift = semitones(cents as f32 / 100.0);
     let rate = m.rate as f32;
+    // The source whole, for the render only (a file that cannot be read renders silent).
+    let source = m.audio.to_channels().unwrap_or_else(|_| vec![vec![0.0; m.audio.frames() as usize]; m.audio.channels()]);
     let channels: Vec<Vec<f32>> = std::thread::scope(|scope| {
-        let jobs: Vec<_> = m.data.iter().map(|ch| scope.spawn(move || {
+        let jobs: Vec<_> = source.iter().map(|ch| scope.spawn(move || {
             background_priority();
             pitch_shift(ch, rate, shift, Reconstruction::Prusa)
         })).collect();
-        jobs.into_iter().zip(m.data.iter()).map(|(j, ch)| j.join().unwrap_or_else(|_| vec![0.0; ch.len()])).collect()
+        jobs.into_iter().zip(source.iter()).map(|(j, ch)| j.join().unwrap_or_else(|_| vec![0.0; ch.len()])).collect()
     });
     from_channels(channels, m.rate)
 }
@@ -181,10 +183,10 @@ mod tests {
         let up = render(&m, 1200);
         let took = started.elapsed().as_secs_f64();
         println!("rendered 1 s of stereo +12 st in {took:.3} s ({:.0}x real time)", 1.0 / took);
-        assert_eq!(up.data.len(), 2);
-        assert_eq!(up.data[0].len(), m.data[0].len(), "same length to the sample");
+        assert_eq!(up.audio.channels(), 2);
+        assert_eq!(up.audio.frames() as usize, m.audio.frames() as usize, "same length to the sample");
         assert!((up.seconds - m.seconds).abs() < 0.001);
-        let got = frequency(&up.data[1], 48_000);
+        let got = frequency(&up.audio.to_channels().unwrap()[1], 48_000);
         let off = 1200.0 * (got / 880.0).log2();
         assert!(off.abs() < 3.0, "{got:.2} Hz ({off:.2} cents from 880)");
     }
@@ -219,7 +221,7 @@ mod tests {
         assert_eq!(done.len(), 1);
         assert_eq!(done[0].key, "s.wav\0+700c");
         assert!(Arc::ptr_eq(&done[0].source, &m));
-        assert_eq!(done[0].media.data[0].len(), m.data[0].len());
+        assert_eq!(done[0].media.audio.frames() as usize, m.audio.frames() as usize);
         assert_eq!(woke.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
 }
