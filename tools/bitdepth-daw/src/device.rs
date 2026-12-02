@@ -102,7 +102,7 @@ impl Device {
         let exec = if workers > 1 { ExecMode::Parallel { workers, wait: WaitStrategy::Park } } else { ExecMode::Serial };
         if no_audio() {
             let frames = crate::offline::FRAMES;
-            let (handle, engine) = Engine::new(EngineConfig::new(crate::offline::RATE, frames as usize).with_exec(exec));
+            let (handle, engine) = Engine::new(EngineConfig::new(crate::offline::RATE, (frames as usize).max(bitdepth_engine::RENDER_BLOCK)).with_exec(exec));
             let device = Device { backend: Backend::Offline(Offline::start(engine)?), status: crate::offline::status() };
             return Ok((device, handle));
         }

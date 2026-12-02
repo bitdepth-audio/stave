@@ -82,6 +82,31 @@ impl GraphDesc {
         self
     }
 
+    /// Park every node that `sinks` do not hear (none of its output reaches
+    /// one of them through the edges): a render that records only some
+    /// points then runs only what feeds them. Returns how many were parked.
+    pub fn park_unheard(&mut self, sinks: &[NodeId]) -> usize {
+        let mut into: std::collections::HashMap<NodeId, Vec<NodeId>> = std::collections::HashMap::new();
+        for e in &self.edges {
+            into.entry(e.to).or_default().push(e.from);
+        }
+        let mut heard: std::collections::HashSet<NodeId> = sinks.iter().copied().collect();
+        let mut stack: Vec<NodeId> = sinks.to_vec();
+        while let Some(n) = stack.pop() {
+            for &u in into.get(&n).map_or(&[][..], Vec::as_slice) {
+                if heard.insert(u) {
+                    stack.push(u);
+                }
+            }
+        }
+        let mut parked = 0;
+        for n in self.nodes.iter_mut().filter(|n| !heard.contains(&n.id) && !n.parked) {
+            n.parked = true;
+            parked += 1;
+        }
+        parked
+    }
+
     /// Connect `from` → `to`.
     pub fn connect(&mut self, from: NodeId, to: NodeId) -> &mut Self {
         self.edges.push(Edge { from, to });
@@ -98,5 +123,23 @@ impl GraphDesc {
     pub fn set_output(&mut self, id: NodeId) -> &mut Self {
         self.output = Some(id);
         self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn park_unheard_keeps_only_what_feeds_the_sinks() {
+        let mut g = GraphDesc::new();
+        for i in 1..=5 {
+            g.keep(NodeId(i), 1, 1);
+        }
+        // 1 -> 2 -> 3 (sink); 4 -> 5 (unheard); 2 -> 5
+        g.connect(NodeId(1), NodeId(2)).connect(NodeId(2), NodeId(3)).connect(NodeId(4), NodeId(5)).connect(NodeId(2), NodeId(5));
+        assert_eq!(g.park_unheard(&[NodeId(3)]), 2);
+        let parked: Vec<u64> = g.nodes.iter().filter(|n| n.parked).map(|n| n.id.0).collect();
+        assert_eq!(parked, vec![4, 5]);
     }
 }

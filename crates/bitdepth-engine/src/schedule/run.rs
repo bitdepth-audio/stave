@@ -119,6 +119,12 @@ unsafe fn delay(s: &Schedule, slot: u32, src: BufList, dst: BufList, frames: usi
     unsafe { settle(s, dst, frames) };
 }
 
+/// Output below this peak (-120 dBFS) counts as silence for sleeping.
+const INAUDIBLE: f32 = 1e-6;
+/// Frames of quiet input and inaudible output before a node that may sleep
+/// does (about three seconds at 44.1 kHz).
+const SLEEP_AFTER: u32 = 1 << 17;
+
 /// # Safety
 /// As `run_cluster`; `slot` is a node of this cluster.
 unsafe fn node(s: &Schedule, slot: u32, ins: BufList, outs: BufList, info: BlockInfo, scratch: &mut Scratch, pool: &dyn TaskPool) {
@@ -130,10 +136,18 @@ unsafe fn node(s: &Schedule, slot: u32, ins: BufList, outs: BufList, info: Block
     let due = ns.events.partition_point(|e| (e.frame as usize) < frames);
     // SAFETY: caller contract.
     let quiet = unsafe { all_silent(s, ins) } && due == 0;
+    // The transport starting, stopping or moving wakes a sleeping node.
+    let t = info.transport;
+    let moved = (t.playing, t.position) != ns.seen;
+    ns.seen = (t.playing, t.position + if t.playing { frames as u64 } else { 0 });
+    if moved || !quiet {
+        ns.hushed = 0;
+    }
     let idle = match &ns.processor {
         None => true,
         Some(_) if ns.parked => true,
-        Some(p) => quiet && p.tail().is_some_and(|t| u64::from(ns.quiet) >= u64::from(t) + u64::from(ns.latency)),
+        Some(p) => quiet && (p.tail().is_some_and(|t| u64::from(ns.quiet) >= u64::from(t) + u64::from(ns.latency))
+            || (ns.hushed >= SLEEP_AFTER && p.may_sleep(&t))),
     };
     ns.quiet = if quiet { ns.quiet.saturating_add(frames as u32) } else { 0 };
     let processor = match ns.processor.as_mut() {
@@ -156,5 +170,6 @@ unsafe fn node(s: &Schedule, slot: u32, ins: BufList, outs: BufList, info: Block
     // SAFETY: caller contract.
     let peak = unsafe { settle(s, outs, frames) };
     ns.meter.record(peak);
+    ns.hushed = if quiet && peak < INAUDIBLE { ns.hushed.saturating_add(frames as u32) } else { 0 };
     ns.take_events(due, frames);
 }

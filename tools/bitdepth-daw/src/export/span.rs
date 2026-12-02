@@ -15,9 +15,13 @@ pub fn track_span(t: &Track, tempo: f64) -> Option<(f64, f64)> {
     Some((start * 60.0 / tempo, end * 60.0 / tempo))
 }
 
-/// The song's end: the last clip end on any track, seconds.
+/// The song's end: the last clip end on a track that is heard, seconds.
+/// Muted tracks (a reference track, say) and, when any track is soloed,
+/// the tracks that are not, never lengthen it: their clips would only add
+/// silence to the end of the render.
 pub fn song_end(tracks: &[Track], tempo: f64) -> f64 {
-    tracks.iter().filter_map(|t| track_span(t, tempo)).map(|s| s.1).fold(0.0, f64::max)
+    let soloing = tracks.iter().any(|t| t.solo);
+    tracks.iter().filter(|t| !t.mute && (!soloing || t.solo)).filter_map(|t| track_span(t, tempo)).map(|s| s.1).fold(0.0, f64::max)
 }
 
 /// `range` in seconds.
@@ -36,4 +40,29 @@ pub fn frozen_region(t: &Track, media: &Library, sample_rate: f64, tempo: f64) -
     let start = t.frozen_start.map(|beat| beat * 60.0 / tempo).or_else(|| track_span(t, tempo).map(|r| r.0))?;
     let len = m.data.first().map_or(0, Vec::len) as u64;
     Some(Region { data: m.data.clone(), start: (start * sample_rate).round() as u64, offset: 0, len, fade_in: 0, fade_out: 0 })
+}
+
+#[cfg(test)]
+mod song_end_tests {
+    use super::*;
+    use crate::session::{Clip, Kind};
+
+    fn track(id: u32, end_beats: f64) -> Track {
+        let mut t = Track::new(id, Kind::Audio, String::new());
+        t.clips.push(Clip { id, name: String::new(), file: "a.wav".into(), start: 0.0, offset: 0.0, length: end_beats * 0.5, fade_in: 0.0, fade_out: 0.0, notes: Default::default(), expression: Vec::new(), transpose: 0, detune: 0 });
+        t
+    }
+
+    #[test]
+    fn muted_and_unsoloed_tracks_do_not_lengthen_the_song() {
+        // At 120 BPM a beat is 0.5 s; lengths above are seconds.
+        let (a, mut reference) = (track(1, 20.0), track(2, 600.0));
+        assert_eq!(song_end(&[a.clone(), reference.clone()], 120.0), 300.0);
+        reference.mute = true;
+        assert_eq!(song_end(&[a.clone(), reference.clone()], 120.0), 10.0);
+        reference.mute = false;
+        let mut solo = a.clone();
+        solo.solo = true;
+        assert_eq!(song_end(&[solo, reference], 120.0), 10.0);
+    }
 }

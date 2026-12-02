@@ -166,6 +166,12 @@ impl Processor for Sequenced {
         self.inner.tail()
     }
 
+    /// Stopped, the notes come only as live events; playing, the sequencer
+    /// makes them from the timeline, so it never sleeps.
+    fn may_sleep(&self, transport: &bitdepth_engine::Transport) -> bool {
+        !transport.playing && self.inner.may_sleep(transport)
+    }
+
     fn process(&mut self, cx: &mut ProcessContext) {
         while let Some(fresh) = self.rx.pop() {
             let old = std::mem::replace(&mut self.part, fresh);

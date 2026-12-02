@@ -41,6 +41,13 @@ pub mod stats;
 pub mod task_pool;
 pub mod transport;
 
+
+/// The block size renders run at, frames. Engines and plug-ins are
+/// prepared for at least this, whatever the device's buffer, so an offline
+/// render (which calls `process` with large chunks) runs few large blocks
+/// instead of many device-sized ones, without re-preparing anything.
+/// Measured on a 61-track session: renders stop getting faster above 512.
+pub const RENDER_BLOCK: usize = 1024;
 pub use engine::{AudioEngine, Engine, EngineConfig, EngineHandle, ExecMode, SubmitError, TransportCommand};
 pub use event::{Event, EventKind};
 pub use exec::{ThreadHooks, WaitStrategy};

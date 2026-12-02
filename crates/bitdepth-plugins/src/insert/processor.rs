@@ -202,6 +202,13 @@ impl Processor for InsertProcessor {
         }
     }
 
+    /// An effect or instrument sounds only from its input and events, so it
+    /// may sleep once inaudible, unless a parameter change is still on its
+    /// way to the plug-in.
+    fn may_sleep(&self, _transport: &bitdepth_engine::Transport) -> bool {
+        self.sets.is_empty()
+    }
+
     fn process(&mut self, cx: &mut ProcessContext) {
         if self.stale.load(Ordering::Relaxed) {
             for out in cx.outputs.iter_mut() {

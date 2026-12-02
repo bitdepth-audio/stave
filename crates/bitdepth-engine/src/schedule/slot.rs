@@ -19,6 +19,12 @@ pub(crate) struct NodeSlot {
     pub latency: u32,
     /// Never run (see `NodeDesc::parked`).
     pub parked: bool,
+    /// Consecutive frames it ran with quiet input and inaudible output
+    /// (see `Processor::may_sleep`).
+    pub hushed: u32,
+    /// The transport this node last saw: playing, and where the next block
+    /// would start if nothing moved it.
+    pub seen: (bool, u64),
     pub meter: Arc<PeakMeter>,
 }
 

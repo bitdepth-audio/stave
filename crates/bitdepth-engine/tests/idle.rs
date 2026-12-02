@@ -100,3 +100,66 @@ fn clip_follows_transport_and_meters_peak() {
     assert_eq!(h.take_peak(NodeId(2)), Some(0.0), "take resets");
     assert!(h.stats().blocks >= 5);
 }
+
+/// An instrument-like node: infinite tail, counts its calls, silent unless
+/// `loud`, and opts into sleeping when `sleepy`.
+struct Hush {
+    calls: Arc<AtomicU32>,
+    loud: bool,
+    sleepy: bool,
+}
+
+impl Processor for Hush {
+    fn prepare(&mut self, _: f64, _: usize) {}
+    fn tail(&self) -> Option<u32> {
+        None
+    }
+    fn may_sleep(&self, _: &bitdepth_engine::Transport) -> bool {
+        self.sleepy
+    }
+    fn process(&mut self, cx: &mut ProcessContext) {
+        self.calls.fetch_add(1, Ordering::Relaxed);
+        let v = if self.loud { 0.5 } else { 0.0 };
+        for o in cx.outputs.iter_mut() {
+            o[..cx.frames].fill(v);
+        }
+    }
+}
+
+/// Blocks of 1024 frames until well past the sleep threshold (2^17 frames).
+const BLOCKS: usize = 200;
+
+fn hush(loud: bool, sleepy: bool) -> (bitdepth_engine::EngineHandle, bitdepth_engine::AudioEngine, Arc<AtomicU32>) {
+    let (mut h, a) = Engine::new(EngineConfig::new(48_000.0, 1024));
+    let calls = Arc::new(AtomicU32::new(0));
+    let mut g = GraphDesc::new();
+    g.add(NodeId(1), 0, 1, Hush { calls: calls.clone(), loud, sleepy }).set_output(NodeId(1));
+    h.submit(g).unwrap();
+    (h, a, calls)
+}
+
+#[test]
+fn an_inaudible_node_that_may_sleep_sleeps_and_wakes_on_events_and_transport() {
+    let (mut h, mut a, calls) = hush(false, true);
+    render(&mut a, BLOCKS, 1024, 1);
+    let awake = calls.load(Ordering::Relaxed);
+    assert!(awake < 140, "asleep after about 2^17 frames of silence: {awake} calls");
+    render(&mut a, 20, 1024, 1);
+    assert_eq!(calls.load(Ordering::Relaxed), awake, "stays asleep");
+    h.send_event(NodeId(1), Event::new(0, EventKind::NoteOn { channel: 0, key: 60, velocity: 1.0 }));
+    render(&mut a, 1, 1024, 1);
+    assert_eq!(calls.load(Ordering::Relaxed), awake + 1, "a note wakes it");
+    let before = calls.load(Ordering::Relaxed);
+    h.transport(TransportCommand::Play);
+    render(&mut a, 3, 1024, 1);
+    assert!(calls.load(Ordering::Relaxed) >= before + 3, "the transport starting wakes it and keeps it awake");
+}
+
+#[test]
+fn nodes_that_sound_or_do_not_opt_in_never_sleep() {
+    for (loud, sleepy) in [(true, true), (false, false)] {
+        let (_h, mut a, calls) = hush(loud, sleepy);
+        render(&mut a, BLOCKS, 1024, 1);
+        assert_eq!(calls.load(Ordering::Relaxed) as usize, BLOCKS, "loud {loud}, may sleep {sleepy}: runs every block");
+    }
+}

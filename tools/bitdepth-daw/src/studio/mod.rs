@@ -27,6 +27,7 @@ pub(crate) mod effects_test;
 pub(crate) mod sd3_test;
 mod scenes;
 mod routing;
+pub mod perf;
 
 pub use amp::{has_replica, model_folders, model_listing, play_amp, set_model_folders, AmpTarget};
 pub use automation::*;

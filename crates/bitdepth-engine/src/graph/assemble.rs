@@ -101,6 +101,8 @@ pub(crate) fn assemble(p: Parts) -> Compiled {
                 processor: n.processor,
                 events: Vec::with_capacity(env.events_per_node),
                 quiet: 0,
+                hushed: 0,
+                seen: (false, 0),
                 latency: latency[i],
                 parked: n.parked,
                 meter,
