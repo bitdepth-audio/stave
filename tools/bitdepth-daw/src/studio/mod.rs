@@ -497,10 +497,10 @@ impl Studio {
             let period = rig.status().buffer_frames as f64 / rig.status().sample_rate.max(1.0);
             std::thread::sleep(Duration::from_secs_f64(period * 4.0));
             match rig.end_take() {
-                Ok((files, dropped)) => {
+                Ok(crate::rig::Finished { files, late, dropped }) => {
                     self.checkpoint("Record", None);
                     for (id, file) in files {
-                        self.add_take(id, file);
+                        self.add_take(id, file, late);
                     }
                     if dropped > 0 {
                         self.error = Some(format!("{dropped} samples were lost: the disk fell behind"));
@@ -518,8 +518,10 @@ impl Studio {
         }
     }
 
-    /// A recorded file becomes a clip at the start marker on track `id`.
-    fn add_take(&mut self, id: u32, file: String) {
+    /// A recorded file becomes a clip at the start marker on track `id`,
+    /// skipping the first `late` seconds: the audio lines up with what was
+    /// played against.
+    fn add_take(&mut self, id: u32, file: String, late: f64) {
         let Some(ti) = self.tracks.iter().position(|t| t.id == id) else { return };
         let m = match media::load(&self.dir, &file) {
             Ok(m) => m,
@@ -530,7 +532,7 @@ impl Studio {
         };
         self.next_clip += 1;
         let n = self.tracks[ti].clips.len() + 1;
-        let clip = Clip { id: self.next_clip, name: format!("Take {n}"), file: file.clone(), start: self.transport.start, offset: 0.0, length: m.seconds, fade_in: 0.0, fade_out: 0.0, notes: Default::default(), expression: Vec::new(), transpose: 0, detune: 0 };
+        let clip = Clip { id: self.next_clip, name: format!("Take {n}"), file: file.clone(), start: self.transport.start, offset: late.clamp(0.0, m.seconds), length: (m.seconds - late).max(0.0), fade_in: 0.0, fade_out: 0.0, notes: Default::default(), expression: Vec::new(), transpose: 0, detune: 0 };
         Arc::make_mut(&mut self.media).insert(file, m);
         self.place(ti, clip);
     }

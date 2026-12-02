@@ -21,8 +21,20 @@ use crate::media::Library;
 use crate::session::{Kind, Track};
 
 /// A take in progress: the files being written and their taps.
+/// A finished take: (track, clip file) per recorded track, how late its audio
+/// is (seconds), and the samples dropped (0 unless the disk fell behind).
+pub struct Finished {
+    pub files: Vec<(u32, String)>,
+    pub late: f64,
+    pub dropped: u64,
+}
+
 struct Take {
     number: u32,
+    /// How late the take's audio is against the timeline (seconds): what the
+    /// player heard was the playback path's delay plus the output latency
+    /// late, and their playing took the input latency to arrive.
+    late: f64,
     writer: DiskWriter,
     files: Vec<(u32, String)>,
     taps: HashMap<u32, RecordTap>,
@@ -41,6 +53,8 @@ pub struct Rig {
     scan: Option<Arc<ScanReport>>,
     take: Option<Take>,
     takes: u32,
+    /// The playback path's delay at the output (samples), from the last graph.
+    output_latency: u32,
     /// The transport is running (set by play, cleared by stop).
     playing: bool,
     /// A hardware capture: its processor until it joins the graph, then
@@ -71,7 +85,7 @@ impl Rig {
             lanes: HashMap::new(),
             scan: None,
             take: None,
-            takes: 0,
+            takes: 0, output_latency: 0,
             playing: false,
             probe: None,
             capture: None,
@@ -139,7 +153,8 @@ impl Rig {
         }
         .graph_with_strip(self.master, self.tuner.clone());
         let ids: HashSet<NodeId> = desc.nodes.iter().map(|n| n.id).collect();
-        self.handle.submit(desc).map_err(|e| format!("could not update the engine: {e:?}"))?;
+        let report = self.handle.submit(desc).map_err(|e| format!("could not update the engine: {e:?}"))?;
+        self.output_latency = report.output_latency;
         self.meters.retain(|id, _| ids.contains(id));
         self.lanes.retain(|(id, _), _| ids.contains(id));
         self.running = ids;
@@ -292,17 +307,28 @@ impl Rig {
         }
         let writer = DiskWriter::start(files, rate as u32).map_err(|e| format!("could not start recording: {e}"))?;
         let ids = takes.iter().map(|(id, _)| *id).collect();
-        self.take = Some(Take { number: self.takes, writer, files: takes, taps, stats });
+        self.take = Some(Take { number: self.takes, late: self.record_latency(), writer, files: takes, taps, stats });
         Ok(ids)
     }
 
-    /// Finish the take: returns (track, clip file) for each recorded track
-    /// and the samples dropped (0 unless the disk fell behind).
-    pub fn end_take(&mut self) -> Result<(Vec<(u32, String)>, u64), String> {
-        let Some(take) = self.take.take() else { return Ok((Vec::new(), 0)) };
+    /// How late recorded audio lands against the timeline, seconds: the
+    /// device's input and output latency plus the playback path's delay
+    /// (monitored inputs skip that delay, so the player heard the song this
+    /// late and their playing took the input latency to come back).
+    pub fn record_latency(&self) -> f64 {
+        let st = &self.device.status;
+        let rate = st.sample_rate.max(1.0);
+        (st.latency_ms.0 + st.latency_ms.1) / 1000.0 + f64::from(self.output_latency) / rate
+    }
+
+    /// Finish the take: returns (track, clip file) for each recorded track,
+    /// how late its audio is (seconds; the clip skips that much), and the
+    /// samples dropped (0 unless the disk fell behind).
+    pub fn end_take(&mut self) -> Result<Finished, String> {
+        let Some(take) = self.take.take() else { return Ok(Finished { files: Vec::new(), late: 0.0, dropped: 0 }) };
         let dropped = take.stats.dropped.load(Relaxed);
         take.writer.finish()?;
-        Ok((take.files, dropped))
+        Ok(Finished { files: take.files, late: take.late, dropped })
     }
 
     /// Start a connection scan of these output pairs (it joins the graph
