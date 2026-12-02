@@ -178,6 +178,16 @@ pub fn track(ui: &mut egui::Ui, head: Rect, t: &Track, letter: Option<char>, sel
             }
             left = mon.left();
         }
+        // Pan, beside the buttons: drag to pan, double-click to centre.
+        if t.split_instrument().is_none() {
+            let pan_r = Rect::from_center_size(pos2(left - 13.0, row + 18.0), Vec2::splat(18.0));
+            let mut pan = t.pan;
+            let tip = format!("Pan {} (drag; double-click to centre)", crate::mixer::controls::pan_label(pan));
+            if crate::mixer::controls::knob(ui, pan_r, &mut pan, crate::mixer::controls::Range::Bipolar, 0.0, &tip) {
+                studio::set_param(st, t.id, Param::Pan, crate::automation::pan_norm(pan));
+            }
+            left = pan_r.left() - 2.0;
+        }
         let at = Rect::from_min_max(pos2(fold.right() + 2.0, row + 10.0), pos2(left - 4.0, row + 24.0));
         p.with_clip_rect(at).text(at.left_center(), Align2::LEFT_CENTER, feed, FontId::proportional(10.5), DIM);
     }
