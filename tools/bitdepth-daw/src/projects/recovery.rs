@@ -6,6 +6,8 @@
 //! offered back ("Recover unsaved work?").
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use crate::session::{SessionFile, SESSION};
@@ -46,8 +48,69 @@ impl Journal {
 }
 
 pub fn write(project: &Path, file: &SessionFile) -> Result<(), String> {
+    let _order = order();
+    GENERATION.fetch_add(1, SeqCst);
+    store(project, file)
+}
+
+fn store(project: &Path, file: &SessionFile) -> Result<(), String> {
     let bytes = serde_json::to_vec(file).map_err(|e| e.to_string())?;
     super::atomic::write(&project.join(FILE), &bytes)
+}
+
+/// Writes and clears of the journal, one at a time.
+static ORDER: Mutex<()> = Mutex::new(());
+/// Bumped by every synchronous write and clear: a background write
+/// snapshotted before one of them is older than the file and is dropped.
+static GENERATION: AtomicU64 = AtomicU64::new(0);
+/// A background write is in flight.
+static WRITING: AtomicBool = AtomicBool::new(false);
+/// The last background write's failure, for the window to show.
+static FAILED: Mutex<Option<String>> = Mutex::new(None);
+
+fn order() -> std::sync::MutexGuard<'static, ()> {
+    ORDER.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Write `file` as `project`'s journal on a background thread: encoding
+/// and the durable flush took ~150 ms on a 113-track session, a stall of
+/// the window (and of MIDI control) every journal interval when done on
+/// it. False when a write is still in flight (try again later). A save,
+/// clear or synchronous write after this call wins over it.
+pub fn write_in_background(project: PathBuf, file: SessionFile) -> bool {
+    if WRITING.swap(true, SeqCst) {
+        return false;
+    }
+    let generation = GENERATION.load(SeqCst);
+    let spawned = std::thread::Builder::new().name("bitdepth-journal".into()).spawn(move || {
+        {
+            let _order = order();
+            if GENERATION.load(SeqCst) == generation {
+                if let Err(e) = store(&project, &file) {
+                    *FAILED.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(e);
+                }
+            }
+        }
+        WRITING.store(false, SeqCst);
+    });
+    if spawned.is_err() {
+        WRITING.store(false, SeqCst);
+        return false;
+    }
+    true
+}
+
+/// The last background write's failure, once.
+pub fn take_failure() -> Option<String> {
+    FAILED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take()
+}
+
+/// Wait for a background write in flight to finish.
+#[cfg(test)]
+pub fn settle() {
+    while WRITING.load(SeqCst) {
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
 }
 
 /// The project's journal, if it holds work newer than the saved file.
@@ -63,6 +126,8 @@ pub fn pending(project: &Path) -> Option<SessionFile> {
 }
 
 pub fn clear(project: &Path) {
+    let _order = order();
+    GENERATION.fetch_add(1, SeqCst);
     let _ = std::fs::remove_file(project.join(FILE));
 }
 
@@ -89,6 +154,35 @@ pub fn unmark(marker: &Path) {
 
 #[cfg(test)]
 mod tests {
+
+    fn start(dir: &std::path::Path) {
+        let file = || {
+            let mut f = SessionFile::default();
+            f.transport.tempo = 131.0;
+            f
+        };
+        while !super::write_in_background(dir.to_path_buf(), file()) {
+            super::settle();
+        }
+    }
+
+    #[test]
+    fn background_journal_writes_land_unless_a_later_clear_or_write_won() {
+        let dir = crate::projects::scratch("journal-bg");
+        start(&dir);
+        super::settle();
+        assert!(dir.join(super::FILE).exists(), "the background write lands");
+
+        // A clear between the snapshot and the write: the write is dropped.
+        super::clear(&dir);
+        let held = super::order();
+        start(&dir);
+        super::GENERATION.fetch_add(1, super::SeqCst); // what a clear/save does
+        drop(held);
+        super::settle();
+        assert!(!dir.join(super::FILE).exists(), "an older snapshot never lands after a clear");
+    }
+
     use super::*;
 
     #[test]

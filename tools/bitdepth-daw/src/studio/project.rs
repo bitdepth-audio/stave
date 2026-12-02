@@ -275,11 +275,11 @@ impl Studio {
             self.project.dirty = true;
             self.notify();
         }
-        if self.project.dirty {
-            let f = self.file_model();
-            if let Err(e) = recovery::write(&self.dir, &f) {
-                self.error = Some(format!("could not write the recovery journal: {e}"));
-            }
+        if let Some(e) = recovery::take_failure() {
+            self.error = Some(format!("could not write the recovery journal: {e}"));
+        }
+        if self.project.dirty && !recovery::write_in_background(self.dir.clone(), self.file_model()) {
+            return; // the last one is still writing: next frame
         }
         self.project.journal.written();
     }
@@ -624,6 +624,7 @@ mod tests {
         s.save();
         s.project.journal = recovery::Journal::default();
         s.tick_project();
+        recovery::settle();
         let journal = recovery::pending(&dir).expect("the change is journalled");
         assert_eq!(journal.transport.tempo, 133.0);
 
