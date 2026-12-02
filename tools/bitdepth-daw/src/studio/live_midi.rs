@@ -121,20 +121,23 @@ impl Studio {
             if let Msg::Expr { kind: ExprKind::Cc(cc), value } = m.msg {
                 let mapped: Vec<_> = self.knobs.iter().filter(|k| k.cc == cc).copied().collect();
                 if !mapped.is_empty() {
-                    let mut faders = false;
+                    let mut moved = Vec::new();
                     for k in mapped {
                         if k.fader {
                             // A group fader: the track's own volume (no undo step per tick).
                             if let Some(t) = self.tracks.iter_mut().find(|t| t.id == k.uid) {
                                 t.volume_db = crate::automation::volume_db(k.value(value));
-                                faders = true;
+                                moved.push(k.uid);
                             }
                         } else {
                             self.views.sets.push((k.uid, k.index, f64::from(k.value(value))));
                         }
                     }
-                    if faders {
-                        self.push_faders();
+                    if !moved.is_empty() {
+                        // Only the moved faders reach the engine (a controller sends a
+                        // stream of these; refreshing every fader and send per message
+                        // was thousands of engine events a second).
+                        self.push_track_faders(&moved);
                         self.save();
                     }
                     turned = true;

@@ -316,6 +316,15 @@ impl Studio {
 
     /// Send every fader and send its manual level and gate (solo changes
     /// all of them).
+    /// Push just these tracks' faders to the engine.
+    fn push_track_faders(&mut self, ids: &[u32]) {
+        let solo = Solo::of(&self.tracks);
+        let Some(rig) = self.rig.as_mut() else { return };
+        for t in self.tracks.iter().filter(|t| ids.contains(&t.id)) {
+            rig.set_fader(graph::fader(t.id), gain(t.volume_db), t.pan, solo.fader_gate(t));
+        }
+    }
+
     fn push_faders(&mut self) {
         let solo = Solo::of(&self.tracks);
         let returns: Vec<u32> = self.tracks.iter().filter(|t| t.is_return()).map(|t| t.id).collect();
