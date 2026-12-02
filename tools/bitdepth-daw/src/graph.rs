@@ -356,10 +356,11 @@ impl Build<'_> {
             let Some(ins) = source.split_instrument() else { continue };
             let id = plugin(ins.uid);
             let width = usize::from(ins.stereo_outputs) * 2;
-            if self.running.contains(&id) {
-                g.keep(id, 2, width);
-            } else if let Some(p) = self.plugins.remove(&ins.uid) {
+            // A plugin just (re)opened replaces the running one, as below.
+            if let Some(p) = self.plugins.remove(&ins.uid) {
                 g.add_boxed(id, 2, width, Some(p));
+            } else if self.running.contains(&id) {
+                g.keep(id, 2, width);
             } else {
                 continue;
             }
@@ -410,11 +411,13 @@ impl Build<'_> {
             let mut clean = j;
             for (index, ins) in t.inserts.iter().enumerate() {
                 let id = plugin(ins.uid);
-                let present = if self.running.contains(&id) {
-                    g.keep(id, 2, 2);
-                    true
-                } else if let Some(p) = self.plugins.remove(&ins.uid) {
+                // A plugin just (re)opened replaces the running one (a reload
+                // in place: same node, new processor); else the running one stays.
+                let present = if let Some(p) = self.plugins.remove(&ins.uid) {
                     g.add_boxed(id, 2, 2, Some(p));
+                    true
+                } else if self.running.contains(&id) {
+                    g.keep(id, 2, 2);
                     true
                 } else {
                     false

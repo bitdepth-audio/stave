@@ -37,6 +37,8 @@ pub struct Studio {
     settings: Settings,
     dock: Dock,
     capture: CaptureWindow,
+    /// Plugin development: builds, reloads, checks (☰ → Develop plugins…).
+    develop: crate::develop::window::DevelopWindow,
     /// ⌘Q was pressed: close the window (next frame, with the context at hand).
     quit: bool,
     piano: PianoRoll,
@@ -68,7 +70,7 @@ impl Studio {
         let repaint = cc.egui_ctx.clone();
         studio::on_change(&st, move || repaint.request_repaint());
         let midi = midi::MidiInput::open(st.clone(), cc.egui_ctx.clone());
-        Studio { st, api, mixer: Mixer::default(), arrange: Arrange::default(), meter: -60.0, flash: None, studio_error: None, keys: Keymap::defaults(), bar: TopBar::default(), settings: Settings::default(), dock: Dock::default(), piano: PianoRoll::default(), quit: false, capture: CaptureWindow::default(), _midi: midi, projects: ProjectUi::default(), browser: Browser::default(), export: crate::export::Dialog::default(), about: crate::about::About::default(), updates: crate::update::Updates::new(), crash: crate::crash::Offer::new(crashed) }
+        Studio { st, api, mixer: Mixer::default(), arrange: Arrange::default(), meter: -60.0, flash: None, studio_error: None, keys: Keymap::defaults(), bar: TopBar::default(), settings: Settings::default(), dock: Dock::default(), piano: PianoRoll::default(), quit: false, capture: CaptureWindow::default(), develop: Default::default(), _midi: midi, projects: ProjectUi::default(), browser: Browser::default(), export: crate::export::Dialog::default(), about: crate::about::About::default(), updates: crate::update::Updates::new(), crash: crate::crash::Offer::new(crashed) }
     }
 
     fn act(&mut self, r: Result<(), String>) {
@@ -158,6 +160,10 @@ impl Studio {
             }
             Command::CaptureHardware => {
                 self.capture.toggle();
+                Ok(())
+            }
+            Command::Develop => {
+                self.develop.toggle();
                 Ok(())
             }
             Command::NewProject | Command::OpenProject | Command::SaveProject | Command::SaveProjectAs | Command::SaveAsTemplate => self.projects.run(c, s, &self.st),
@@ -258,6 +264,11 @@ impl eframe::App for Studio {
                 self.flash = Some(e);
             }
         }
+        if self.develop.open {
+            if let Some(e) = self.develop.show(ctx, &s, &self.st) {
+                self.flash = Some(e);
+            }
+        }
         if let Some(e) = self.export.show(ctx, &s, &self.st, &self.arrange.clips.selected) {
             self.flash = Some(e);
         }
@@ -284,7 +295,7 @@ impl eframe::App for Studio {
         };
         // The device dock takes the panel's body when Devices is on; its
         // native faces hide under egui overlays.
-        let covered = self.settings.open || self.mixer.picking() || self.projects.asking();
+        let covered = self.settings.open || self.develop.open || self.mixer.picking() || self.projects.asking();
         let docked = panel
             .show(ctx, |ui| {
                 self.mixer.show(ui, &s, &self.st, &cx);

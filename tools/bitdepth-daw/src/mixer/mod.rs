@@ -59,6 +59,10 @@ pub struct Mixer {
     pub error: Option<String>,
     /// Plugins safe mode keeps off (from the last snapshot).
     blocked: Vec<String>,
+    /// Each loaded insert's reported latency, frames, and the rate to
+    /// read it in milliseconds (from the last snapshot).
+    latency: HashMap<u32, u32>,
+    rate: f64,
     /// Displayed meter levels (dB, falling), by track; Main under `u32::MAX`.
     meters: HashMap<u32, (f32, f64)>,
 }
@@ -77,6 +81,8 @@ impl Default for Mixer {
             picker: None,
             error: None,
             blocked: Vec::new(),
+            latency: HashMap::new(),
+            rate: 48_000.0,
             meters: HashMap::new(),
         }
     }
@@ -178,6 +184,8 @@ impl Mixer {
 
     pub fn show(&mut self, ui: &mut egui::Ui, s: &Snapshot, st: &Shared, cx: &Ctx) {
         self.blocked.clone_from(&s.blocked);
+        self.latency.clone_from(&s.latency);
+        self.rate = s.device.sample_rate;
         ui.style_mut().override_font_id = Some(FontId::proportional(11.5));
         ui.style_mut().spacing.interact_size.y = 18.0;
         ui.style_mut().spacing.button_padding = Vec2::new(4.0, 1.0);

@@ -42,6 +42,7 @@ pub enum Command {
     FreezeTrack,
     About,
     CheckForUpdates,
+    Develop,
 }
 
 impl Command {
@@ -79,6 +80,7 @@ impl Command {
             Command::FreezeTrack => "Freeze / unfreeze selected track",
             Command::About => "About Bloom",
             Command::CheckForUpdates => "Check for updates…",
+            Command::Develop => "Develop plugins…",
         }
     }
 }
@@ -112,6 +114,7 @@ pub const DEFAULTS: &[(&str, Command)] = &[
     ("cmd+b", Command::BounceTrack),
     ("cmd+shift+f", Command::FreezeTrack),
     ("cmd+q", Command::Quit),
+    ("cmd+alt+d", Command::Develop),
 ];
 
 #[derive(Copy, Clone, Debug, PartialEq)]

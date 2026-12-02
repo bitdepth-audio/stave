@@ -11,6 +11,10 @@ mod clips;
 mod export;
 mod capture;
 mod crossfade;
+mod develop;
+mod reload;
+#[cfg(test)]
+mod reload_test;
 mod train;
 mod history;
 mod inserts;
@@ -35,6 +39,7 @@ pub use export::{bounce, cancel_render, export, freeze, job, FROZEN, RENDERING};
 pub use history::{key as gesture, redo, undo};
 pub use capture::{cancel_capture, capture_state, start_capture, CaptureKind, CaptureState};
 pub use crossfade::crossfade;
+pub use develop::*;
 pub use train::{start_training, Training};
 pub use inserts::*;
 pub use io::*;
@@ -120,6 +125,13 @@ pub struct Studio {
     /// Why launching could not open what it meant to (an unreadable
     /// project or settings file), shown once the device is open.
     launch_problem: Option<String>,
+    /// Plugin development: builds, checks, and the builds loaded in place
+    /// of installed plugins (by plugin id).
+    develop: crate::develop::desk::Desk,
+    builds: HashMap<String, PathBuf>,
+    /// Inserts to reload at the next main-thread poll, each from a bundle
+    /// (a development build) or from its installed plugin.
+    reloads: Vec<(u32, Option<PathBuf>)>,
 }
 
 pub type Shared = Arc<Mutex<Studio>>;
@@ -195,6 +207,8 @@ pub struct Snapshot {
     pub plugins: Arc<crate::plugins::AllLabels>,
     /// Plugins safe mode keeps unloaded (they crashed the app loading).
     pub blocked: Vec<String>,
+    /// Each loaded insert's reported latency, frames, by uid.
+    pub latency: HashMap<u32, u32>,
     /// Changed since the project was last saved.
     pub dirty: bool,
     /// A crashed run left unsaved work to recover.
@@ -263,6 +277,9 @@ impl Studio {
             error: None,
             project: project::Project::default(),
             launch_problem: None,
+            develop: Default::default(),
+            builds: HashMap::new(),
+            reloads: Vec::new(),
         }
     }
 
@@ -549,6 +566,7 @@ pub fn poll(st: &Shared) {
     s.apply_presets();
     s.apply_plugin_states();
     s.serve_plugin_views();
+    s.poll_develop();
     s.poll_capture();
     s.tick_project();
     s.take_pitched();
@@ -585,6 +603,10 @@ pub fn snapshot(st: &Shared) -> Snapshot {
     let mut s = lock(st);
     let plugins = s.plugins.get().map(|h| h.labels()).unwrap_or_default();
     let blocked = s.plugins.get().map(|h| h.blocked.plugins.clone()).unwrap_or_default();
+    let latency = match &s.rig {
+        Some(r) => s.tracks.iter().flat_map(|t| &t.inserts).filter_map(|i| Some((i.uid, r.plugin_latency(i.uid)?))).collect(),
+        None => HashMap::new(),
+    };
     let (position, device, overloads) = match &s.rig {
         Some(r) => (r.position(), r.status().clone(), r.overloads()),
         None => (0.0, DeviceStatus::default(), 0),
@@ -612,6 +634,7 @@ pub fn snapshot(st: &Shared) -> Snapshot {
         error: s.error.clone(),
         plugins,
         blocked,
+        latency,
         dirty: s.project.dirty,
         recovery: s.project.recovery_offered(),
         recent: s.prefs.recent.clone(),

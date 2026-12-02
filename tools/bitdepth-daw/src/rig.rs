@@ -179,6 +179,13 @@ impl Rig {
         self.device.restore(engine);
     }
 
+    /// Insert `uid`'s own reported latency, frames, while its plugin is
+    /// in the engine (a bypassed insert still reports it; an unloaded one
+    /// does not).
+    pub fn plugin_latency(&self, uid: u32) -> Option<u32> {
+        self.handle.layout().latency(graph::plugin(uid))
+    }
+
     /// How many frames node `id`'s output lags the timeline (its PDC latency).
     pub fn arrival(&self, id: NodeId) -> u32 {
         self.handle.layout().arrival(id).unwrap_or(0)

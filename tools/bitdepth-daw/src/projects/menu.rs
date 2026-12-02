@@ -1,5 +1,5 @@
 //! The top bar's ☰ menu: the project commands, Open Recent, the browser, Capture Hardware,
-//! Audio settings, Check for Updates and About. A recent project picked here reaches the project
+//! Develop plugins, Audio settings, Check for Updates and About. A recent project picked here reaches the project
 //! dialogs through egui's temporary data (`OPEN_RECENT`), since a menu
 //! item can only fire plain commands.
 
@@ -15,7 +15,7 @@ use crate::theme::*;
 pub const OPEN_RECENT: &str = "projects.open-recent";
 
 const ITEMS: &[Command] = &[Command::NewProject, Command::OpenProject, Command::SaveProject, Command::SaveProjectAs, Command::SaveAsTemplate, Command::Export];
-const VIEW: &[Command] = &[Command::ToggleBrowser, Command::Settings, Command::CaptureHardware];
+const VIEW: &[Command] = &[Command::ToggleBrowser, Command::Settings, Command::CaptureHardware, Command::Develop];
 const APP: &[Command] = &[Command::CheckForUpdates, Command::About, Command::Quit];
 
 /// Draw the menu under `anchor` while it is open; returns what was picked.
