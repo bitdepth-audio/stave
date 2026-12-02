@@ -624,7 +624,7 @@ mod tests {
         s.save();
         s.project.journal = recovery::Journal::default();
         s.tick_project();
-        recovery::settle();
+        recovery::settle(&dir);
         let journal = recovery::pending(&dir).expect("the change is journalled");
         assert_eq!(journal.transport.tempo, 133.0);
 
