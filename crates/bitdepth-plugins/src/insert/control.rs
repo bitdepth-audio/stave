@@ -59,6 +59,16 @@ impl InsertControl {
         &self.stereo_outputs
     }
 
+    /// See `stave_host`'s `ControlPort::reactivate`.
+    ///
+    /// # Safety
+    /// The DAW must own the engine outside its callback during this entire
+    /// call (or the processor is not in the engine yet).
+    pub unsafe fn reactivate(&mut self) -> Result<(), String> {
+        // SAFETY: the same suspension contract applies to the native controller.
+        unsafe { self.controller.reactivate() }
+    }
+
     /// Reconfigure this instrument without replacing its kit, controller or processor.
     ///
     /// # Safety

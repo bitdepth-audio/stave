@@ -127,6 +127,19 @@ impl ControlPort for Vst3Port {
         }
     }
 
+    unsafe fn reactivate(&mut self) -> Result<(), String> {
+        let cycle = || -> Result<(), super::HostError> {
+            self.core.set_processing(false)?;
+            self.core.set_active(false)?;
+            self.core.set_active(true)?;
+            self.core.set_processing(true)
+        };
+        cycle().map_err(|e| e.to_string())?;
+        // What it reports now is what it fixed at this activation.
+        self.reported.set_latency(self.core.latency());
+        Ok(())
+    }
+
     unsafe fn reconfigure_stereo_outputs(&mut self, count: usize) -> Result<(), String> {
         let active = self.stereo_buses.as_ref().ok_or("This instance does not have switchable stereo outputs")?;
         if !(1..=self.capacity).contains(&count) {

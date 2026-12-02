@@ -296,6 +296,11 @@ impl PluginHost {
         });
         let mut plugin = Plugin { stereo_outputs: ins.stereo_outputs, control, lanes, labels, notes: None };
         plugin.restore(ins)?;
+        // The plugin was activated before its state arrived; activate it again
+        // so what it fixes at activation follows the restored state (Delta's
+        // engine mode: its latency stayed PRECISE's 1023 in FAST).
+        // SAFETY: the processor was just opened and is not in the engine yet.
+        unsafe { plugin.control.reactivate() }?;
         Ok((processor, plugin))
     }
 

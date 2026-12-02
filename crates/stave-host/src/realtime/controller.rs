@@ -66,6 +66,16 @@ pub trait ControlPort {
         Err("This plugin does not support changing stereo buses in place".into())
     }
 
+    /// Deactivate and reactivate the plugin, so what it fixes at activation
+    /// (an engine mode, and with it its latency) follows the state restored
+    /// since. A no-op where the format has no activation to redo.
+    ///
+    /// # Safety
+    /// No process call may be running, or start until this returns.
+    unsafe fn reactivate(&mut self) -> Result<(), String> {
+        Ok(())
+    }
+
     /// The object the plugin's own editor is created from; `None` for a
     /// format without one (stages, Audio Units here).
     fn editor_owner(&self) -> Option<EditorOwner> {
@@ -172,6 +182,15 @@ impl Controller {
     pub unsafe fn reconfigure_stereo_outputs(&mut self, count: usize) -> Result<(), String> {
         // SAFETY: forwarded caller contract.
         unsafe { self.port.reconfigure_stereo_outputs(count) }
+    }
+
+    /// See [`ControlPort::reactivate`].
+    ///
+    /// # Safety
+    /// Keep the processor suspended for the entire call.
+    pub unsafe fn reactivate(&mut self) -> Result<(), String> {
+        // SAFETY: forwarded caller contract.
+        unsafe { self.port.reactivate() }
     }
 
     /// See [`ControlPort::editor_owner`]: borrowed, valid while this
