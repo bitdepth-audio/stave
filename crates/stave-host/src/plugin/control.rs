@@ -102,7 +102,11 @@ impl ControlPort for Vst3Port {
             self.core.handler.as_ref().map_or((false, false), |h| {
                 (h.take_latency_changed(), h.take_params_changed())
             });
-        let latency_changed = self.reported.set_latency(self.core.latency()) || latency_flag;
+        // The flag only says "re-read": a change is a different value. Some
+        // plugins raise it on every (re)activation, and a host that rebuilds
+        // on the bare flag re-activates them again: a rebuild loop.
+        let _ = latency_flag;
+        let latency_changed = self.reported.set_latency(self.core.latency());
         let tail_changed = self.reported.set_tail(self.core.tail());
         Notices {
             latency_changed,
