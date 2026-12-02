@@ -259,6 +259,8 @@ impl Rig {
     /// Move the playhead to `at` seconds (playing or not).
     pub fn locate(&mut self, at: f64) {
         let sample = (at.max(0.0) * self.device.status.sample_rate).round() as u64;
+        // Streamed clips load at the new place first (a few ms when cached).
+        crate::media::stream::cue(sample, std::time::Duration::from_millis(300));
         self.handle.transport(TransportCommand::Locate(sample));
     }
 

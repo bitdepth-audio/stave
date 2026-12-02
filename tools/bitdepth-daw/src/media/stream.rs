@@ -264,6 +264,31 @@ static MISSES: AtomicU64 = AtomicU64::new(0);
 static RESIDENT: AtomicU64 = AtomicU64::new(0);
 /// Whether an offline render has the engine (a miss reads on the spot).
 static OFFLINE: AtomicBool = AtomicBool::new(false);
+/// A position the playhead is about to jump to (song frame + 1; 0: none):
+/// the streamer loads every feed's chunks there before the jump.
+static CUE: AtomicU64 = AtomicU64::new(0);
+/// Bumped per cue; the streamer stores the generation it has served.
+static CUE_GEN: AtomicU64 = AtomicU64::new(0);
+static CUE_SERVED: AtomicU64 = AtomicU64::new(0);
+
+/// Load what every playlist will read from song frame `position` before
+/// the playhead moves there, waiting at most `timeout`. Without this the
+/// first blocks after a jump play their streamed clips as silence. True
+/// when the chunks were ready in time.
+pub fn cue(position: u64, timeout: Duration) -> bool {
+    let Some(s) = STREAMER.get() else { return true };
+    CUE.store(position + 1, SeqCst);
+    let gen = CUE_GEN.fetch_add(1, SeqCst) + 1;
+    s.wake();
+    let until = Instant::now() + timeout;
+    while CUE_SERVED.load(Acquire) < gen {
+        if Instant::now() >= until {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    true
+}
 
 /// Reads by an audio thread that found their chunk not loaded (it played
 /// silence), since the process started.
@@ -295,10 +320,11 @@ impl Streamer {
     }
 }
 
+static STREAMER: OnceLock<Streamer> = OnceLock::new();
+
 fn streamer() -> &'static Streamer {
-    static S: OnceLock<Streamer> = OnceLock::new();
     let mut started = false;
-    let s = S.get_or_init(|| {
+    let s = STREAMER.get_or_init(|| {
         started = true;
         Streamer { files: Mutex::new(Vec::new()), feeds: Mutex::new(Vec::new()), wake: (Mutex::new(false), std::sync::Condvar::new()) }
     });
@@ -320,6 +346,8 @@ fn run(s: &'static Streamer) {
             *g = false;
         }
         let now = t0.elapsed().as_millis() as u64 + 1;
+        let gen = CUE_GEN.load(SeqCst);
+        let cue = CUE.load(SeqCst).checked_sub(1);
         let feeds: Vec<Arc<Feed>> = {
             let mut l = s.feeds.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             l.retain(|w| w.strong_count() > 0);
@@ -331,6 +359,9 @@ fn run(s: &'static Streamer) {
         for f in &feeds {
             let pos = f.position.load(Relaxed);
             let mut windows = vec![(pos, 0u64)];
+            if let Some(c) = cue {
+                windows.push((c, 0));
+            }
             if let Some(ls) = f.loop_start.load(Relaxed).checked_sub(1) {
                 windows.push((ls, 0));
             }
@@ -365,6 +396,13 @@ fn run(s: &'static Streamer) {
             }
         }
         drop(keep);
+        // Served: the chunks at the cue `gen` named are loaded (or failed to
+        // load). `gen` was read before `CUE`, and `cue` stores `CUE` before
+        // bumping the generation, so this pass saw that cue or a later one.
+        // The cue stays set (its window stays loaded) until the next one.
+        if cue.is_some() {
+            CUE_SERVED.fetch_max(gen, Release);
+        }
         // Take out the chunks no one has wanted for a while.
         let files: Vec<Arc<Audio>> = {
             let mut l = s.files.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
