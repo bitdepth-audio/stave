@@ -163,3 +163,33 @@ fn nodes_that_sound_or_do_not_opt_in_never_sleep() {
         assert_eq!(calls.load(Ordering::Relaxed) as usize, BLOCKS, "loud {loud}, may sleep {sleepy}: runs every block");
     }
 }
+
+/// Silence into a loud effect (noise from nothing) that does not opt in to sleeping.
+fn noisy_effect() -> (bitdepth_engine::EngineHandle, bitdepth_engine::AudioEngine, Arc<AtomicU32>) {
+    let (mut h, a) = Engine::new(EngineConfig::new(48_000.0, 1024));
+    let calls = Arc::new(AtomicU32::new(0));
+    let mut g = GraphDesc::new();
+    g.add(NodeId(1), 0, 1, Silence)
+        .add(NodeId(2), 1, 1, Hush { calls: calls.clone(), loud: true, sleepy: false })
+        .connect(NodeId(1), NodeId(2))
+        .set_output(NodeId(2));
+    h.submit(g).unwrap();
+    (h, a, calls)
+}
+
+#[test]
+fn stopped_effects_fed_silence_sleep_even_when_audible_and_wake_on_play() {
+    let (mut h, mut a, calls) = noisy_effect();
+    // 2^19 frames = 512 blocks of 1024.
+    render(&mut a, 500, 1024, 1);
+    assert_eq!(calls.load(Ordering::Relaxed), 500, "audible and stopped: runs until the stopped-sleep limit");
+    render(&mut a, 100, 1024, 1);
+    let asleep = calls.load(Ordering::Relaxed);
+    assert!(asleep <= 514, "asleep past ~2^19 frames of silent input while stopped: {asleep} calls");
+    let out = render(&mut a, 5, 1024, 1);
+    assert_eq!(calls.load(Ordering::Relaxed), asleep, "stays asleep");
+    assert!(out[0].iter().all(|&x| x == 0.0), "a sleeping node outputs silence");
+    h.transport(TransportCommand::Play);
+    render(&mut a, 600, 1024, 1);
+    assert_eq!(calls.load(Ordering::Relaxed), asleep + 600, "playing: wakes and never sleeps on this rule");
+}

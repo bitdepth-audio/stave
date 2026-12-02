@@ -123,6 +123,15 @@ const INAUDIBLE: f32 = 1e-6;
 /// Frames of quiet input and inaudible output before a node that may sleep
 /// does (about three seconds at 44.1 kHz).
 const SLEEP_AFTER: u32 = 1 << 17;
+/// Frames of silent input, with the transport stopped, after which an
+/// effect sleeps even though it is still audible (about 11 seconds at
+/// 48 kHz: past any musical tail). Without this an effect that makes sound
+/// from silence (tape noise, self-oscillating feedback) and everything
+/// after it ran forever while stopped: on the DIVISI session the 2BUS FX
+/// return's noise kept Smear and Worldline busy and the window's meters
+/// live, ~80% CPU with nothing playing. Live input is never silent, and
+/// play wakes every node.
+const STOPPED_SLEEP_AFTER: u32 = 1 << 19;
 
 /// # Safety
 /// As `run_cluster`; `slot` is a node of this cluster.
@@ -146,7 +155,9 @@ unsafe fn node(s: &Schedule, slot: u32, ins: BufList, outs: BufList, info: Block
         None => true,
         Some(_) if ns.parked => true,
         Some(p) => quiet && (p.tail().is_some_and(|t| u64::from(ns.quiet) >= u64::from(t) + u64::from(ns.latency))
-            || (ns.hushed >= SLEEP_AFTER && p.may_sleep(&t))),
+            || (ns.hushed >= SLEEP_AFTER && p.may_sleep(&t))
+            // Effects only: a source (no inputs) may run stopped on purpose.
+            || (!t.playing && !ins.is_empty() && ns.quiet >= STOPPED_SLEEP_AFTER)),
     };
     ns.quiet = if quiet { ns.quiet.saturating_add(frames as u32) } else { 0 };
     let processor = match ns.processor.as_mut() {
