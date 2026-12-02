@@ -70,8 +70,11 @@ impl Mixer {
             ui.label(egui::RichText::new(text).size(SMALL).color(if shown >= 0.05 { AMBER } else { DIM }))
                 .on_hover_text("Gain the limiter is taking off");
         });
+        // Keep the reading moving while the limiter works, at the window's
+        // active rate: an immediate repaint here drew every frame the
+        // display allowed (61 fps vs 32) through any loud passage.
         if m.limiter && shown > 0.0 {
-            ui.ctx().request_repaint();
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(30));
         }
     }
 }
