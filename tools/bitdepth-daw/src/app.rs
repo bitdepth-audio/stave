@@ -199,6 +199,9 @@ impl Studio {
 /// Frames the window has drawn since launch (GET /api/frames): the GUI's
 /// frame rate, which sets most of its idle CPU.
 pub static FRAMES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// Why the last frame asked for the full frame rate (bits in [`AWAKE_NAMES`] order).
+pub static AWAKE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+pub const AWAKE_NAMES: [&str; 7] = ["busy", "capture", "settings", "meter tail", "main signal", "track signal", "monitoring"];
 
 impl eframe::App for Studio {
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
@@ -353,12 +356,19 @@ impl eframe::App for Studio {
         // Stopped, an open Devices/Effects view only follows edits made in a
         // plugin's own window: 10 fps is plenty (input repaints at once).
         let watching = s.busy.is_empty() && matches!(self.mixer.detail, Detail::Devices | Detail::Effects);
-        let active = !s.busy.is_empty()
-            || self.capture.open || self.settings.open || self.mixer.has_visible_meter_tail(ctx.input(|i| i.time))
-            || m.main > 0.00003
-            || m.tracks.iter().any(|(_, peak)| *peak > 0.00003)
-            || s.tracks.iter().any(|t| t.kind == Kind::Audio && t.plugin_input.is_none()
-                && t.monitor == crate::session::Monitor::In && t.frozen.is_none());
+        let reasons = [
+            ("busy", !s.busy.is_empty()),
+            ("capture", self.capture.open),
+            ("settings", self.settings.open),
+            ("meter tail", self.mixer.has_visible_meter_tail(ctx.input(|i| i.time))),
+            ("main signal", m.main > 0.00003),
+            ("track signal", m.tracks.iter().any(|(_, peak)| *peak > 0.00003)),
+            ("monitoring", s.tracks.iter().any(|t| t.kind == Kind::Audio && t.plugin_input.is_none()
+                && t.monitor == crate::session::Monitor::In && t.frozen.is_none())),
+        ];
+        let awake = reasons.iter().enumerate().fold(0u32, |b, (i, (_, on))| b | (u32::from(*on) << i));
+        AWAKE.store(awake, std::sync::atomic::Ordering::Relaxed);
+        let active = awake != 0;
         ctx.request_repaint_after(std::time::Duration::from_millis(if active { 30 } else if watching { 100 } else { 200 }));
     }
 
