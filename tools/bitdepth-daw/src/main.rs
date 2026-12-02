@@ -20,6 +20,7 @@ mod capture_window;
 mod browser;
 mod bundled_plugins;
 mod crash;
+mod develop;
 mod device;
 mod dock;
 mod export;

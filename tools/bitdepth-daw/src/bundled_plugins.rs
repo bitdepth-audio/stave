@@ -2,8 +2,9 @@
 //! (`Contents/Resources/Plugins/{VST3,CLAP}`), installed for the user at
 //! launch so Bloom and their other DAWs find them. A plugin is copied
 //! when it is missing or differs from the one in the app (by its bundle
-//! version), so an updated Bloom updates its plugins too. Outside an app
-//! bundle (a development build) there is nothing to install.
+//! version), so an updated Bloom updates its plugins too. A plugin a
+//! development build replaced (Develop's Rebuild & reload) is left alone.
+//! Outside an app bundle (a development build) there is nothing to install.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -28,6 +29,7 @@ pub fn install() -> Result<usize, String> {
     let Some(src) = bundled() else { return Ok(0) };
     let home = PathBuf::from(std::env::var_os("HOME").ok_or("no home folder")?);
     let mut copied = 0;
+    let developed = crate::develop::install::developed();
     for kind in ["VST3", "CLAP"] {
         let Ok(entries) = std::fs::read_dir(src.join(kind)) else { continue };
         let dest_dir = home.join("Library/Audio/Plug-Ins").join(kind);
@@ -35,6 +37,9 @@ pub fn install() -> Result<usize, String> {
         for entry in entries.flatten() {
             let from = entry.path();
             let to = dest_dir.join(entry.file_name());
+            if developed.iter().any(|d| *d == entry.file_name().to_string_lossy()) {
+                continue;
+            }
             if to.exists() && version(&to) == version(&from) && version(&from).is_some() {
                 continue;
             }

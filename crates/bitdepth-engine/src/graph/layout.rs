@@ -52,6 +52,12 @@ impl Layout {
         self.nodes.get(&id).map(|r| r.arrival)
     }
 
+    /// Node `id`'s own reported latency, samples (not counting the paths
+    /// into it), if the last schedule has it. Follows reconfigures.
+    pub fn latency(&self, id: NodeId) -> Option<u32> {
+        self.nodes.get(&id).map(|r| r.latency)
+    }
+
     /// The peak meter of node `id`, if the last schedule has it.
     pub fn meter(&self, id: NodeId) -> Option<&Arc<PeakMeter>> {
         self.nodes.get(&id).map(|r| &r.meter)

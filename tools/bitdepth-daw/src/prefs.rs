@@ -92,6 +92,9 @@ pub struct Prefs {
     /// The browser's preview level, dB (before Main's fader).
     #[serde(default = "preview_db")]
     pub preview_db: f32,
+    /// Plugin development (the Develop window).
+    #[serde(default)]
+    pub develop: crate::develop::settings::DevelopSettings,
     /// Where these settings were loaded from; settings that were not (a
     /// test's) are never saved over this Mac's.
     #[serde(skip)]

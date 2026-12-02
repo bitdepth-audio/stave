@@ -1,7 +1,8 @@
 //! A strip's Inserts section, as on a LUNA or Ableton channel: one slot
 //! per plugin (its power light bypasses it, its name opens it in the
-//! effects editor, × removes it), "+" to add one from a picker that lists
-//! Bitdepth's plugins first, and Print to record through the chain.
+//! effects editor, × removes it, and its latency shows at the right when
+//! it reports any), "+" to add one from a picker that lists Bitdepth's
+//! plugins first, and Print to record through the chain.
 
 use eframe::egui::{self, pos2, Align2, FontId, Rect, RichText, Sense, Stroke, Vec2};
 
@@ -50,8 +51,16 @@ impl Mixer {
             if pr.clicked() {
                 studio::toggle_bypass(st, ins.uid);
             }
-            let name_r = Rect::from_min_max(pos2(power.right() + 2.0, row.top()), pos2(row.right() - 14.0, row.bottom()));
+            // Its reported latency (what delay compensation adds), when it has any.
+            let latency = self.latency.get(&ins.uid).copied().filter(|l| *l > 0);
+            let lat_w = if latency.is_some() { 30.0 } else { 0.0 };
+            let name_r = Rect::from_min_max(pos2(power.right() + 2.0, row.top()), pos2(row.right() - 14.0 - lat_w, row.bottom()));
             let nr = ui.interact(name_r, ui.id().with(("ins", ins.uid)), Sense::click()).on_hover_text(format!("{} — {} (open Effects)", ins.name, ins.vendor));
+            if let Some(frames) = latency {
+                let lat_r = Rect::from_min_max(pos2(name_r.right(), row.top()), pos2(row.right() - 14.0, row.bottom()));
+                ui.interact(lat_r, ui.id().with(("lat", ins.uid)), Sense::hover()).on_hover_text(latency_text(frames, self.rate));
+                p.text(lat_r.right_center(), Align2::RIGHT_CENTER, short_frames(frames), FontId::monospace(9.0), if frames >= 1024 { AMBER } else { DIM });
+            }
             let blocked = self.blocked.contains(&ins.plugin);
             let ink = if blocked { RED.gamma_multiply(0.7) } else if ins.bypass { DIM } else { FG };
             let label = if blocked { format!("{} (off)", ins.name) } else { ins.name.clone() };
@@ -170,5 +179,27 @@ impl Mixer {
         } else if close {
             self.picker = None;
         }
+    }
+}
+
+/// Frames, short enough for an insert row: "64", "2047", "12k".
+fn short_frames(frames: u32) -> String {
+    if frames < 10_000 { frames.to_string() } else { format!("{}k", frames / 1000) }
+}
+
+/// The hover text for an insert's latency: frames and milliseconds.
+pub fn latency_text(frames: u32, rate: f64) -> String {
+    format!("Latency: {frames} samples ({:.1} ms), compensated", f64::from(frames) / rate.max(1.0) * 1000.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn latency_reads_in_samples_and_milliseconds() {
+        assert_eq!(short_frames(2047), "2047");
+        assert_eq!(short_frames(48_000), "48k");
+        assert_eq!(latency_text(2047, 48_000.0), "Latency: 2047 samples (42.6 ms), compensated");
     }
 }

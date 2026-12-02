@@ -10,6 +10,7 @@
 //! (an API request) is picked up by the next `poll` on the main thread.
 
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread::{self, ThreadId};
 use std::time::{Duration, Instant};
@@ -188,11 +189,29 @@ pub struct PluginHost {
     /// with the plugin they named: reported once, not retried on every
     /// rebuild, until the insert goes (or another project opens).
     failed: HashMap<u32, String>,
+    /// Development builds: plugins (by id) opened from another bundle
+    /// than the installed one (see develop/install.rs).
+    builds: HashMap<String, PathBuf>,
 }
 
 impl PluginHost {
     pub fn new() -> Self {
-        PluginHost { loaded: HashMap::new(), labels: Arc::default(), lingering: Vec::new(), blocked: crate::safe_mode::Blocklist::load(), failed: HashMap::new() }
+        PluginHost { loaded: HashMap::new(), labels: Arc::default(), lingering: Vec::new(), blocked: crate::safe_mode::Blocklist::load(), failed: HashMap::new(), builds: HashMap::new() }
+    }
+
+    /// Open `plugin` from `bundle` from now on (a development build).
+    pub fn load_from(&mut self, plugin: &str, bundle: PathBuf) {
+        self.builds.insert(plugin.to_string(), bundle);
+    }
+
+    /// Close insert `uid`'s plugin so the next sync opens it again (from
+    /// its session state); a failure to open it before is forgotten.
+    pub fn unload(&mut self, uid: u32) {
+        self.failed.remove(&uid);
+        if let Some(p) = self.loaded.remove(&uid) {
+            Arc::make_mut(&mut self.labels).remove(&uid);
+            self.lingering.push((Instant::now(), p));
+        }
     }
 
     /// Open every insert the session has that is not loaded (restoring its
@@ -216,7 +235,8 @@ impl PluginHost {
                 continue;
             }
             let instrument = instruments.contains(&ins.uid);
-            match Self::prepare(ins, catalog, sample_rate, max_block, instrument) {
+            let from = self.builds.get(&ins.plugin).map(PathBuf::as_path);
+            match Self::prepare(ins, catalog, from, sample_rate, max_block, instrument) {
                 Ok((processor, plugin)) => {
                     self.replace(ins.uid, plugin);
                     fresh.insert(ins.uid, processor);
@@ -230,8 +250,10 @@ impl PluginHost {
         fresh
     }
 
-    pub fn prepare(ins: &Insert, catalog: &[PluginInfo], rate: f64, block: usize, instrument: bool) -> Result<(Box<dyn Processor>, Plugin), String> {
-        let (processor, mut plugin) = crate::safe_mode::guarded(&ins.plugin, || Self::open(ins, catalog, rate, block))?;
+    /// Open `ins` (from bundle `from` instead of the installed one, if given)
+    /// under safe mode's guard.
+    pub fn prepare(ins: &Insert, catalog: &[PluginInfo], from: Option<&Path>, rate: f64, block: usize, instrument: bool) -> Result<(Box<dyn Processor>, Plugin), String> {
+        let (processor, mut plugin) = crate::safe_mode::guarded(&ins.plugin, || Self::open(ins, catalog, from, rate, block))?;
         let processor: Box<dyn Processor> = if instrument {
             let (seq, notes) = Sequenced::new(Box::new(processor));
             plugin.notes = Some(notes);
@@ -249,8 +271,10 @@ impl PluginHost {
         }
     }
 
-    fn open(ins: &Insert, catalog: &[PluginInfo], sample_rate: f64, max_block: usize) -> Result<(bitdepth_plugins::InsertProcessor, Plugin), String> {
-        let info = catalog.iter().find(|p| p.id.to_string() == ins.plugin).ok_or("not installed on this Mac")?;
+    fn open(ins: &Insert, catalog: &[PluginInfo], from: Option<&Path>, sample_rate: f64, max_block: usize) -> Result<(bitdepth_plugins::InsertProcessor, Plugin), String> {
+        let installed = catalog.iter().find(|p| p.id.to_string() == ins.plugin).ok_or("not installed on this Mac")?;
+        let build = from.map(|b| PluginInfo { id: bitdepth_plugins::PluginId::Bundle(b.to_path_buf()), ..installed.clone() });
+        let info = build.as_ref().unwrap_or(installed);
         let (mut processor, control) = if ins.stereo_outputs > 1 {
             Loaded::open_stereo_outputs(info, sample_rate, max_block, usize::from(ins.stereo_outputs))?
         } else {
