@@ -13,9 +13,13 @@ pub(crate) struct Pdc {
 
 impl Pdc {
     /// Compensation the edge `from → to` needs: how far `from` runs ahead
-    /// of the slowest input of `to`.
+    /// of the slowest input of `to`. A live edge (an armed or monitored
+    /// input) is never held back: reduced latency when monitoring.
     pub(crate) fn compensation(&self, from: usize, to: usize) -> u32 {
-        self.at_input[to] - self.at_output[from]
+        if self.live[from] {
+            return 0;
+        }
+        self.at_input[to].saturating_sub(self.at_output[from])
     }
 }
 
@@ -24,10 +28,43 @@ pub(crate) fn propagate(order: &[usize], preds: &[Vec<usize>], own: &[u32], live
     let n = preds.len();
     let mut p = Pdc { at_input: vec![0; n], at_output: vec![0; n], live: live.to_vec() };
     for &v in order {
-        let inp = preds[v].iter().map(|&u| p.at_output[u]).max().unwrap_or(0);
+        // Inputs align to the slowest non-live input; live inputs arrive as
+        // early as they can (only a node fed by nothing but live inputs
+        // takes their latency).
+        let quiet = preds[v].iter().filter(|&&u| !p.live[u]).map(|&u| p.at_output[u]).max();
+        let inp = quiet.or_else(|| preds[v].iter().map(|&u| p.at_output[u]).max()).unwrap_or(0);
         p.at_input[v] = inp;
         p.at_output[v] = inp.saturating_add(own[v]);
         p.live[v] |= preds[v].iter().any(|&u| p.live[u]);
     }
     p
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A live input (0) and a 64-sample plugin chain (1 -> 2) meet at 3.
+    #[test]
+    fn a_live_input_is_not_held_back_by_slower_chains() {
+        let preds = vec![vec![], vec![], vec![1], vec![0, 2]];
+        let own = vec![0, 0, 64, 0];
+        let order = vec![0, 1, 2, 3];
+        let quiet = propagate(&order, &preds, &own, &[false, false, false, false]);
+        assert_eq!(quiet.compensation(0, 3), 64, "without monitoring, the input waits for the chain");
+        let live = propagate(&order, &preds, &own, &[true, false, false, false]);
+        assert_eq!(live.compensation(0, 3), 0, "a monitored input is heard at once");
+        assert_eq!(live.compensation(2, 3), 0, "the chain is the slowest non-live input");
+        assert_eq!(live.at_input[3], 64);
+    }
+
+    #[test]
+    fn quiet_inputs_still_line_up_with_each_other() {
+        // 0 (no latency) and 1 -> 2 (32) feed 3; 4 is live and also feeds 3.
+        let preds = vec![vec![], vec![], vec![1], vec![0, 2, 4], vec![]];
+        let own = vec![0, 0, 32, 0, 0];
+        let p = propagate(&[0, 1, 2, 4, 3], &preds, &own, &[false, false, false, false, true]);
+        assert_eq!(p.compensation(0, 3), 32);
+        assert_eq!(p.compensation(4, 3), 0);
+    }
 }

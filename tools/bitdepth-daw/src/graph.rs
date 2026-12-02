@@ -149,7 +149,9 @@ pub struct Build<'a> {
 /// Input, as in Pro Tools and Studio One: hear yourself when stopped and
 /// while recording, hear your takes when you play them back).
 pub fn monitoring(t: &Track, playback: bool) -> bool {
-    t.kind == Kind::Audio && (t.monitor == Monitor::In || (t.monitor == Monitor::Auto && t.arm && !playback))
+    // An armed track with nothing recorded yet keeps its input on playback
+    // too, so you can play along before the first take.
+    t.kind == Kind::Audio && (t.monitor == Monitor::In || (t.monitor == Monitor::Auto && t.arm && (!playback || t.clips.is_empty())))
 }
 
 /// Who is soloed, for solo-in-place: soloing a track keeps its sends
