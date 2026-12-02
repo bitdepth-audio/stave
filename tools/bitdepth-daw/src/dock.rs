@@ -29,7 +29,7 @@ const GAP: f32 = 8.0;
 pub const DEFAULT_H: f32 = 340.0;
 pub const MIN_H: f32 = 160.0;
 /// A plugin without a face of its own gets a box this wide.
-const BLANK_W: f32 = 220.0;
+const BLANK_W: f32 = 280.0;
 
 #[derive(Default)]
 pub struct Dock {
@@ -148,9 +148,14 @@ impl Dock {
         }
         p.circle_filled(power.center(), 4.0, if ins.bypass { LINE } else { AMBER });
         // Name (click to focus).
-        let name = Rect::from_min_max(pos2(power.right() + 4.0, head.top()), pos2(head.right() - 180.0, head.bottom()));
-        if ui.interact(name, ui.id().with(("dock-name", ins.uid)), Sense::click()).clicked() {
+        let name = Rect::from_min_max(pos2(power.right() + 4.0, head.top()), pos2(head.right() - 220.0, head.bottom()));
+        let named = ui.interact(name, ui.id().with(("dock-name", ins.uid)), Sense::click()).on_hover_text("Click to focus; double-click to expand");
+        if named.clicked() {
             *focus = Some(ins.uid);
+        }
+        let is_expanded = self.expanded == Some(ins.uid);
+        if named.double_clicked() {
+            self.expanded = if is_expanded { None } else { Some(ins.uid) };
         }
         p.with_clip_rect(name).text(name.left_center(), Align2::LEFT_CENTER, &ins.name, FontId::proportional(12.0), if ins.bypass { DIM } else { FG });
         // Presets.
@@ -173,12 +178,14 @@ impl Dock {
                 }
             });
         }
-        // Expand: this plugin alone at its full size (and back).
-        let ex = Rect::from_center_size(pos2(head.right() - 162.0, head.center().y), Vec2::splat(18.0));
-        let is_expanded = self.expanded == Some(ins.uid);
-        let er = ui.interact(ex, ui.id().with(("dock-expand", ins.uid)), Sense::click()).on_hover_text(if is_expanded { "Back to all plugins" } else { "Expand: full size" });
+        // Expand: this plugin alone at its full size, as tall as the window
+        // allows (and back). A labelled button, so it is easy to find.
+        let ex = Rect::from_min_size(pos2(head.right() - 214.0, head.top() + 3.0), Vec2::new(62.0, HEAD - 6.0));
+        let er = ui.interact(ex, ui.id().with(("dock-expand", ins.uid)), Sense::click()).on_hover_text(if is_expanded { "Back to all plugins" } else { "Show this plugin alone at full size" });
         let ink = if er.hovered() || is_expanded { FG } else { DIM };
-        let (c, k) = (ex.center(), 4.5);
+        p.rect_filled(ex, 3.0, if is_expanded { AMBER.gamma_multiply(0.25) } else if er.hovered() { LINE } else { PANEL });
+        p.rect_stroke(ex, 3.0, Stroke::new(1.0, if is_expanded { AMBER.gamma_multiply(0.7) } else { LINE }));
+        let (c, k) = (pos2(ex.left() + 11.0, ex.center().y), 3.5);
         for (sx, sy) in [(-1.0, -1.0), (1.0, 1.0)] {
             // Two corner brackets pointing out (expand) or in (collapse).
             let o = c + Vec2::new(sx * k, sy * k);
@@ -186,6 +193,7 @@ impl Dock {
             p.line_segment([o, o + Vec2::new(d, 0.0)], Stroke::new(1.3, ink));
             p.line_segment([o, o + Vec2::new(0.0, d)], Stroke::new(1.3, ink));
         }
+        p.text(pos2(ex.left() + 21.0, ex.center().y), Align2::LEFT_CENTER, if is_expanded { "Shrink" } else { "Expand" }, FontId::proportional(11.0), ink);
         if er.clicked() {
             self.expanded = if is_expanded { None } else { Some(ins.uid) };
         }

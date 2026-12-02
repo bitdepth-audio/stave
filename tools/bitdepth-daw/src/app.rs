@@ -272,7 +272,7 @@ impl eframe::App for Studio {
             self.dock.expanded = Some(uid);
         }
         // An expanded plugin sets the panel to its full size (within the window).
-        let expanded_h = self.dock.expanded_height().filter(|_| self.mixer.detail == Detail::Devices).map(|h| (h + mixer::BAR_H).min(ctx.screen_rect().height() - 140.0));
+        let expanded_h = self.dock.expanded_height().filter(|_| self.mixer.detail == Detail::Devices).map(|h| (h + mixer::BAR_H).min(ctx.screen_rect().height() - topbar::HEIGHT - 24.0));
         let panel = egui::TopBottomPanel::bottom(if self.mixer.detail != Detail::Mixer { "detail" } else { "mixer" }).frame(egui::Frame::none().fill(PANEL).stroke(Stroke::new(1.0, LINE)));
         let panel = if let Some(h) = expanded_h {
             panel.exact_height(h)
