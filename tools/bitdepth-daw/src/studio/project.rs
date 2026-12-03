@@ -161,6 +161,7 @@ impl Studio {
         self.touches.clear();
         self.presets.clear();
         self.error = None;
+        self.take_notice = None;
         self.project = Project::default();
         self.load_media();
         self.sync_transport();
@@ -267,6 +268,7 @@ impl Studio {
         }
         let file = projects::read(&dir)?;
         self.swap(dir, file);
+        self.adopt_interrupted_take();
         Ok(())
     }
 
@@ -278,6 +280,8 @@ impl Studio {
             }
             _ => recovery::clear(&self.dir),
         }
+        // Whichever session was chosen, a take the crash interrupted joins it.
+        self.adopt_interrupted_take();
     }
 
     fn run(&mut self, op: Op) -> Result<(), String> {
@@ -345,6 +349,11 @@ impl Studio {
             self.project.offer = recovery::pending(&self.dir);
         } else {
             recovery::clear(&self.dir);
+        }
+        // A take the last run was writing when it died goes on the timeline
+        // (once the offer above is answered, onto the session chosen).
+        if self.project.offer.is_none() {
+            self.adopt_interrupted_take();
         }
         self.remember();
     }
