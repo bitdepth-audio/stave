@@ -36,8 +36,9 @@
 //! slot's identity. Each slot keeps a [`NoteExpressions`]: one smoother
 //! per [`NoteExpressionKind`], reset at its note on. An expressive voice
 //! (`Voice::EXPRESSIVE`) reads it every frame through
-//! [`Voice::tick_expressive`]; a rack of plain voices never calls it, and
-//! runs exactly as it did before expression existed.
+//! [`Voice::tick_expressive`] once its note has any expression; until
+//! then, and always in a rack of plain voices, the rack calls
+//! [`Voice::tick`] in the loop it ran before expression existed.
 
 use crate::units::{seconds, Seconds};
 
@@ -63,7 +64,10 @@ pub trait Voice {
     const EXPRESSIVE: bool = false;
 
     /// One frame with the note's smoothed expression, already advanced
-    /// for this frame. Called instead of `tick` when `EXPRESSIVE`.
+    /// for this frame. Called instead of `tick` when `EXPRESSIVE`, once
+    /// an event has touched the note's expression: until then the rack
+    /// calls `tick`, which must play what `tick_expressive` would with
+    /// every kind at rest and untouched.
     fn tick_expressive(&mut self, _expression: &NoteExpressions) -> (f32, f32) {
         self.tick()
     }
@@ -184,6 +188,12 @@ impl NoteExpressions {
     /// The value `kind` is gliding to.
     pub fn target(&self, kind: NoteExpressionKind) -> f32 {
         self.target[kind.index()]
+    }
+
+    /// Whether any event has moved any kind since the note began.
+    #[inline]
+    pub fn any_touched(&self) -> bool {
+        self.touched != 0
     }
 
     /// Whether any event has moved `kind` since the note began.
@@ -340,15 +350,22 @@ pub struct VoiceRack<V: Voice, const MAX: usize> {
     /// its own in `pending_expression` while the old one fades.
     expression: [NoteExpressions; MAX],
     pending_expression: [NoteExpressions; MAX],
-    /// The slot has ticked since its note began (until then an
-    /// expression value snaps: it is where the note starts).
-    started: [bool; MAX],
+    /// The frame each slot's note began on: until the rack has ticked
+    /// past it, an expression value snaps (it is where the note starts).
+    on_frame: [u64; MAX],
+    /// Frames ticked (an expressive rack's clock for `on_frame`).
+    frame: u64,
+    /// Slots whose note any expression has touched: only those run
+    /// [`Voice::tick_expressive`]. With none, the rack runs the plain
+    /// loop, exactly as for a voice that is not expressive.
+    touched: u64,
     smoothing_time: Seconds,
     smoothing: f32,
 }
 
 impl<V: Voice, const MAX: usize> VoiceRack<V, MAX> {
     pub fn new(steal: Steal, make: impl FnMut(usize) -> V) -> Self {
+        const { assert!(MAX <= 64, "a VoiceRack holds at most 64 voices") };
         Self {
             voices: core::array::from_fn(make),
             tags: [EMPTY_TAG; MAX],
@@ -359,7 +376,9 @@ impl<V: Voice, const MAX: usize> VoiceRack<V, MAX> {
             pending: [None; MAX],
             expression: [NoteExpressions::new(); MAX],
             pending_expression: [NoteExpressions::new(); MAX],
-            started: [false; MAX],
+            on_frame: [0; MAX],
+            frame: 0,
+            touched: 0,
             smoothing_time: EXPRESSION_SMOOTHING,
             smoothing: 1.0,
         }
@@ -391,7 +410,9 @@ impl<V: Voice, const MAX: usize> VoiceRack<V, MAX> {
         self.pending = [None; MAX];
         self.expression = [NoteExpressions::new(); MAX];
         self.pending_expression = [NoteExpressions::new(); MAX];
-        self.started = [false; MAX];
+        self.on_frame = [0; MAX];
+        self.frame = 0;
+        self.touched = 0;
     }
 
     /// Block-rate access to every voice (retuning envelopes, shapes —
@@ -439,7 +460,8 @@ impl<V: Voice, const MAX: usize> VoiceRack<V, MAX> {
                     self.fades[slot] = 0;
                     self.pending[slot] = None;
                     self.expression[slot] = NoteExpressions::new();
-                    self.started[slot] = false;
+                    self.touched &= !(1 << slot);
+                    self.on_frame[slot] = self.frame;
                     self.voices[slot].note_on(hz, velocity);
                 }
             }
@@ -477,7 +499,11 @@ impl<V: Voice, const MAX: usize> VoiceRack<V, MAX> {
                     if self.tags[i].age != 0 && Self::hit(self.tags[i], id, key, channel) {
                         match self.pending[i] {
                             Some(_) => self.pending_expression[i].set(kind, value, true),
-                            None => self.expression[i].set(kind, value, !self.started[i]),
+                            None => {
+                                let snap = self.on_frame[i] == self.frame;
+                                self.expression[i].set(kind, value, snap);
+                                self.touched |= 1 << i;
+                            }
                         }
                     }
                 }
@@ -508,12 +534,28 @@ impl<V: Voice, const MAX: usize> VoiceRack<V, MAX> {
     /// non-steal path is untouched (superposition stays bit-exact).
     #[inline]
     pub fn tick(&mut self) -> (f32, f32) {
+        if !V::EXPRESSIVE {
+            return self.tick_with(false);
+        }
+        // Untouched notes play the plain path: the per-slot check runs
+        // only while some note has expression.
+        let out = if self.touched == 0 {
+            self.tick_with(false)
+        } else {
+            self.tick_with(true)
+        };
+        self.frame += 1;
+        out
+    }
+
+    #[inline(always)]
+    fn tick_with(&mut self, expressive: bool) -> (f32, f32) {
         let (mut l, mut r) = (0.0f32, 0.0f32);
         for i in 0..MAX {
             if self.fades[i] > 0 {
                 self.fades[i] -= 1;
                 let g = self.fades[i] as f32 / self.fade_len as f32;
-                let (vl, vr) = self.tick_slot(i);
+                let (vl, vr) = self.tick_slot(i, expressive);
                 l += vl * g;
                 r += vr * g;
                 if self.fades[i] == 0 {
@@ -524,11 +566,18 @@ impl<V: Voice, const MAX: usize> VoiceRack<V, MAX> {
                             v.note_off();
                         }
                         self.expression[i] = self.pending_expression[i];
-                        self.started[i] = false;
+                        if self.expression[i].any_touched() {
+                            self.touched |= 1 << i;
+                        } else {
+                            self.touched &= !(1 << i);
+                        }
+                        // The note begins with the next frame (this one
+                        // has ticked the fade).
+                        self.on_frame[i] = self.frame + 1;
                     }
                 }
             } else if self.voices[i].active() {
-                let (vl, vr) = self.tick_slot(i);
+                let (vl, vr) = self.tick_slot(i, expressive);
                 l += vl;
                 r += vr;
             }
@@ -536,10 +585,9 @@ impl<V: Voice, const MAX: usize> VoiceRack<V, MAX> {
         (l, r)
     }
 
-    #[inline]
-    fn tick_slot(&mut self, i: usize) -> (f32, f32) {
-        if V::EXPRESSIVE {
-            self.started[i] = true;
+    #[inline(always)]
+    fn tick_slot(&mut self, i: usize, expressive: bool) -> (f32, f32) {
+        if expressive && self.touched & (1 << i) != 0 {
             self.expression[i].advance(self.smoothing);
             self.voices[i].tick_expressive(&self.expression[i])
         } else {

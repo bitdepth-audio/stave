@@ -452,7 +452,8 @@ impl Voice for ExpressiveSine {
         1.0
     }
     fn tick(&mut self) -> (f32, f32) {
-        unreachable!("an expressive voice is ticked with its expression")
+        // Untouched expression: what `tick_expressive` plays at rest.
+        self.tick_expressive(&NoteExpressions::new())
     }
     fn tick_expressive(&mut self, x: &NoteExpressions) -> (f32, f32) {
         use NoteExpressionKind::{Pitch, Pressure};
