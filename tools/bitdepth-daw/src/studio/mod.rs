@@ -51,7 +51,7 @@ use notice::{Domain, Level};
 pub use amp::{has_replica, model_folders, model_listing, play_amp, set_model_folders, AmpTarget};
 pub use automation::*;
 pub use capture::{cancel_capture, capture_state, start_capture, CaptureKind, CaptureState};
-pub use chat::{chat_prefs, set_chat_prefs};
+pub use chat::{ask_chat, chat_prefs, set_chat_prefs, set_chat_running, take_chat_message};
 pub use clips::*;
 pub use crossfade::crossfade;
 pub use develop::*;
@@ -174,6 +174,8 @@ pub struct Studio {
     /// The ARA documents as of the last main-thread poll, as JSON (the
     /// API reads it from its own thread).
     ara_status: String,
+    /// A message for the chat window from the API (see chat/inbox.rs).
+    chat_inbox: crate::chat::inbox::Inbox,
     /// What the edits since the last [`test_trace`] did.
     #[cfg(test)]
     trace: Trace,
@@ -409,6 +411,7 @@ impl Studio {
             reloads: Vec::new(),
             uncarried: HashMap::new(),
             ara_status: "[]".into(),
+            chat_inbox: Default::default(),
             #[cfg(test)]
             trace: Trace::default(),
         }
