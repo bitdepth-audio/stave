@@ -153,6 +153,12 @@ impl HeldNotes {
         true
     }
 
+    /// Whether no key is down and no pedal holds a note (a plugin's
+    /// note dialect may change without stranding a note).
+    pub fn idle(&self) -> bool {
+        self.keys.iter().all(|k| *k == 0) && self.sustain == 0
+    }
+
     fn set(&mut self, channel: u8, key: u8, down: bool) {
         let (Some(keys), true) = (self.keys.get_mut(usize::from(channel)), key < 128) else {
             return;

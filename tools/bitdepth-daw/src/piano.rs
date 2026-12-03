@@ -154,10 +154,10 @@ impl PianoRoll {
                     if self.selected.is_empty() || self.selected.contains(&i) {
                         Note {
                             beat: ((n.beat / step).round() * step).max(0.0),
-                            ..*n
+                            ..n.clone()
                         }
                     } else {
-                        *n
+                        n.clone()
                     }
                 })
                 .collect();
@@ -332,7 +332,7 @@ impl PianoRoll {
                         index: i,
                         grab,
                         from: o,
-                        start: notes[i],
+                        start: notes[i].clone(),
                     });
                     self.selected = vec![i];
                     self.work = Some(notes.clone());
@@ -381,6 +381,7 @@ impl PianoRoll {
                             len: step,
                             key: key_at(pt.y),
                             velocity: 0.8,
+                            ..Default::default()
                         });
                         self.selected.clear();
                         self.commit(st, clip, next);
@@ -513,7 +514,7 @@ fn without(notes: &[Note], selected: &[usize]) -> Vec<Note> {
         .iter()
         .enumerate()
         .filter(|(i, _)| !selected.contains(i))
-        .map(|(_, n)| *n)
+        .map(|(_, n)| n.clone())
         .collect()
 }
 
@@ -528,6 +529,7 @@ mod delete_tests {
             len: 1.0,
             key: 60,
             velocity: 0.8,
+            ..Default::default()
         };
         assert_eq!(without(&[n(0.0), n(1.0), n(2.0)], &[0, 2]), vec![n(1.0)]);
         let mut track = crate::session::Track::new(1, crate::session::Kind::Midi, "Keys".into());

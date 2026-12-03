@@ -92,6 +92,10 @@ impl Processor for AuProcessor {
         }
     }
 
+    fn uncarried_note_expression(&self) -> u64 {
+        self.midi.uncarried
+    }
+
     fn process(&mut self, inputs: &[&[f32]], outputs: &mut [&mut [f32]], cx: &Block<'_>) {
         let l = self.layout;
         let n = block_length(inputs, outputs, l.inputs, l.outputs, l.max_block);

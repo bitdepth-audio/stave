@@ -838,6 +838,7 @@ mod tests {
             len: 0.5,
             key: 60,
             velocity: 0.9,
+            ..Default::default()
         });
         let area = Rect::from_min_size(pos2(30.0, 20.0), Vec2::new(110.0, 54.0));
         let mut cache = HashMap::new();

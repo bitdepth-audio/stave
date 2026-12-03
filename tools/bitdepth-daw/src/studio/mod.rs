@@ -141,6 +141,9 @@ pub struct Studio {
     /// Inserts to reload at the next main-thread poll, each from a bundle
     /// (a development build) or from its installed plugin.
     reloads: Vec<(u32, Option<PathBuf>)>,
+    /// Per-note expression each insert's plugin could not be sent, by
+    /// uid (from the last poll; see [`PluginHost::uncarried`]).
+    uncarried: HashMap<u32, u64>,
 }
 
 pub type Shared = Arc<Mutex<Studio>>;
@@ -226,6 +229,9 @@ pub struct Snapshot {
     pub blocked: Vec<String>,
     /// Each loaded insert's reported latency, frames, by uid.
     pub latency: HashMap<u32, u32>,
+    /// Per-note expression an insert's plugin could not be sent (it
+    /// takes no per-note input and no MIDI), by uid: shown on the insert.
+    pub uncarried: HashMap<u32, u64>,
     /// Changed since the project was last saved.
     pub dirty: bool,
     /// A crashed run left unsaved work to recover.
@@ -305,6 +311,7 @@ impl Studio {
             develop: Default::default(),
             builds: HashMap::new(),
             reloads: Vec::new(),
+            uncarried: HashMap::new(),
         }
     }
 
@@ -699,6 +706,9 @@ pub fn poll(st: &Shared) {
         s.publish();
     }
     let relatency = s.plugins.get().is_some_and(PluginHost::poll);
+    if let Some(lost) = s.plugins.get().map(|h| h.uncarried()) {
+        s.uncarried = lost;
+    }
     if s.plugins_stale || relatency {
         s.rebuild();
     }
@@ -790,6 +800,7 @@ pub fn snapshot(st: &Shared) -> Snapshot {
         plugins,
         blocked,
         latency,
+        uncarried: s.uncarried.clone(),
         dirty: s.project.dirty,
         recovery: s.project.recovery_offered(),
         recent: s.prefs.recent.clone(),
