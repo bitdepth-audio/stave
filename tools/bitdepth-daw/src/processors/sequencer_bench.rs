@@ -1,7 +1,7 @@
 //! The sequencer's audio-thread cost on a session without per-note
 //! expression, idle (stopped) and playing: ten MIDI tracks of eight
 //! 4-bar clips of sixteenths (as `studio/tempo_cost.rs`), each through
-//! its own sequencer, 60 s at 64-frame blocks, in this thread's CPU
+//! its own sequencer, 600 s at 64-frame blocks, in this thread's CPU
 //! time. Ten runs each; mean ± sd. Run on a quiet machine with
 //! `cargo test --release -p bitdepth-daw sequencer_cost -- --ignored --nocapture`.
 
@@ -73,7 +73,12 @@ fn run(playing: bool) -> f64 {
         .collect();
     let pool = bitdepth_engine::InlinePool;
     let mut out = [vec![0.0f32; BLOCK], vec![0.0f32; BLOCK]];
-    let blocks = (60.0 * RATE) as usize / BLOCK;
+    // SEQUENCER_BENCH_SECONDS lengthens a run, for a profiler to sample.
+    let seconds: f64 = std::env::var("SEQUENCER_BENCH_SECONDS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(600.0);
+    let blocks = (seconds * RATE) as usize / BLOCK;
     let start = cpu();
     for b in 0..blocks {
         for s in &mut seqs {
@@ -108,7 +113,7 @@ fn sequencer_cost() {
         let sd =
             (runs.iter().map(|r| (r - mean).powi(2)).sum::<f64>() / (runs.len() - 1) as f64).sqrt();
         println!(
-            "sequencer_cost {}: {mean:.3} ± {sd:.3} ms CPU per 60 s (10 tracks, 64-frame blocks)",
+            "sequencer_cost {}: {mean:.3} ± {sd:.3} ms CPU per 600 s (10 tracks, 64-frame blocks)",
             if playing { "playing" } else { "idle" }
         );
     }

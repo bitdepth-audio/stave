@@ -70,9 +70,23 @@ pub struct TimedExpr {
     pub kind: EventKind,
 }
 
+/// A note as the audio thread searches the part: its times, key and
+/// velocity (24 bytes, as before notes had ids: the binary search over
+/// a part's notes touches no more memory than it did).
+#[derive(Clone, Copy)]
+struct Hot {
+    on: u64,
+    off: u64,
+    key: u8,
+    velocity: f32,
+}
+
 /// What one publish hands the audio thread.
 struct Part {
-    notes: Box<[Timed]>,
+    notes: Box<[Hot]>,
+    /// Each note's tuning and id, by the same index as `notes` (read
+    /// only when the note starts or ends).
+    detail: Box<[(f32, i32)]>,
     expression: Box<[TimedExpr]>,
     note_expression: Box<[TimedNoteExpr]>,
     /// Longest note, frames: how far back a note-off can come from.
@@ -86,6 +100,7 @@ impl Part {
     fn empty() -> Self {
         Part {
             notes: Box::new([]),
+            detail: Box::new([]),
             expression: Box::new([]),
             note_expression: Box::new([]),
             longest: 0,
@@ -135,7 +150,16 @@ impl NotesWriter {
         // Measured here, not on the audio thread.
         let longest = notes.iter().map(|n| n.off - n.on).max().unwrap_or(0);
         let mut part = Part {
-            notes: notes.into_boxed_slice(),
+            notes: notes
+                .iter()
+                .map(|n| Hot {
+                    on: n.on,
+                    off: n.off,
+                    key: n.key,
+                    velocity: n.velocity,
+                })
+                .collect(),
+            detail: notes.iter().map(|n| (n.tuning, n.id)).collect(),
             expression: expression.into_boxed_slice(),
             note_expression: note_expression.into_boxed_slice(),
             longest,
@@ -263,7 +287,11 @@ impl Sequenced {
             push(Event::new((x.at - pos) as u32, x.kind));
         }
         let from = part.notes.partition_point(|n| n.on + part.longest < pos);
-        for n in part.notes[from..].iter().take_while(|n| n.on < end) {
+        for (n, &(tuning, id)) in part.notes[from..]
+            .iter()
+            .zip(&part.detail[from..])
+            .take_while(|(n, _)| n.on < end)
+        {
             if n.on >= pos {
                 push(Event::new(
                     (n.on - pos) as u32,
@@ -271,8 +299,8 @@ impl Sequenced {
                         channel: 0,
                         key: n.key,
                         velocity: n.velocity,
-                        tuning: n.tuning,
-                        id: n.id,
+                        tuning,
+                        id,
                     },
                 ));
             }
@@ -283,7 +311,7 @@ impl Sequenced {
                         channel: 0,
                         key: n.key,
                         velocity: 0.0,
-                        id: n.id,
+                        id,
                     },
                 ));
             }
@@ -672,6 +700,13 @@ mod tests {
             None
         }
         fn process(&mut self, _: &mut ProcessContext) {}
+    }
+
+    #[test]
+    fn the_searched_notes_stay_24_bytes() {
+        // The per-block binary search walks these; ids and tuning live
+        // apart so a part without expression costs what it did.
+        assert_eq!(std::mem::size_of::<Hot>(), 24);
     }
 
     #[test]
