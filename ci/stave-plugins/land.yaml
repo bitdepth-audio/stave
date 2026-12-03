@@ -1,4 +1,4 @@
-# Landing stave-dsp/stave-plugins: what its commit must pass on Linux, then
+# Landing bitdepth-audio/stave-plugins: what its commit must pass on Linux, then
 # its main fast-forwarded to it. The `land-stave-plugins` queue of the
 # bitdepth-audio project, whose queue files are read from its home
 # repository (this one) only: so this file lives here, and its one `source`
@@ -32,7 +32,7 @@ steps:
     instance: stave-plugins-gate-1
     run:
       program: {program: command, argv: [git, -C, /src/stave-plugins, log, "-1", --oneline]}
-      source: {repository: stave-dsp/stave-plugins, rev: main, path: /src/stave-plugins}
+      source: {repository: bitdepth-audio/stave-plugins, rev: main, path: /src/stave-plugins}
   tools:
     instance: stave-plugins-gate-1
     needs: [checkout]
@@ -82,7 +82,7 @@ steps:
     run:
       program:
         program: land
-        repository: stave-dsp/stave-plugins
+        repository: bitdepth-audio/stave-plugins
         path: /src/stave-plugins
         # Set by --rev.
         commit: "0000000000000000000000000000000000000000"

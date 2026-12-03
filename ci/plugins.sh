@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ci.yml's `plugins` job for ci/land.yaml: do the plugins in
-# stave-dsp/stave-plugins still build and lint against this checkout?
+# bitdepth-audio/stave-plugins still build and lint against this checkout?
 # The stave-plugins branch is scripts/plugins-ref.sh's choice from the
 # commit's message (a `plugins-branch:` line) and the release being
 # prepared, else main; a landing has no pull request, so the rule that
@@ -17,7 +17,7 @@ choice="$(scripts/plugins-ref.sh --text "$work/change.txt")"
 echo "$choice"
 ref="$(sed -n 's/^PLUGINS_REF=//p' <<<"$choice")"
 
-git clone -q --depth 1 --branch "$ref" https://github.com/stave-dsp/stave-plugins.git "$work/stave-plugins"
+git clone -q --depth 1 --branch "$ref" https://github.com/bitdepth-audio/stave-plugins.git "$work/stave-plugins"
 cd "$work/stave-plugins"
 echo "stave-plugins $(git rev-parse HEAD) ($ref)"
 scripts/link-framework.sh "$ROOT"
