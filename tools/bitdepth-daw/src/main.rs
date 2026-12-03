@@ -39,6 +39,7 @@ mod models;
 mod note_expr;
 mod offline;
 mod piano;
+mod piano_expr;
 mod plugin_blurbs;
 mod plugins;
 mod prefs;
