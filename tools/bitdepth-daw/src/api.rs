@@ -359,7 +359,7 @@ fn handle(st: &Shared, mut conn: TcpStream) {
     let (path, q) = target.split_once('?').unwrap_or((target, ""));
     let ok = |body: String| ("200 OK", "application/json", body);
     let res: (&str, &str, String) = match (method, path) {
-        ("GET", "/") => ("200 OK", "text/plain", "Bloom engine API: GET /api/state, /api/plugin-outputs, /api/devices, /api/plugins, /api/meters; POST /api/plugin-outputs?track=SOURCE&insert=UID&mode=six-drums|stereo, /api/plugin-input?track=TARGET&source=SOURCE&insert=UID&bus=ZERO_BASED (source=none disconnects), /api/tuner, /api/record, /api/stop, /api/play, /api/track?kind=audio|midi|return, /api/mixer?track=ID|main&volume=dB&pan=-1..1&solo=on|off&monitor=in|auto|off&input=PORT&output=PORT|(empty=Main)&send=RETURN:dB&pre=on|off (main also: limiter=on|off&ceiling=dBTP, -12..0), /api/channel-strip?track=ID|main&eq=on|off&bands=dB×6 (80,250,630,1600,4000,10000 Hz)&comp=on|off&threshold=dB&ratio=&attack=ms&release=ms (→ the strip), /api/automation?track=ID&param=volume|pan|send:RETURN|plugin:UID:INDEX&points=beat:value[:curve],…, /api/clip?clip=ID&op=move|trim|fade|split|duplicate|crossfade|delete&…, /api/io (JSON body: ports), /api/scan, /api/insert?track=ID&send=PORT&return=PORT[&latency=FRAMES], /api/plugin?track=ID&add=PLUGIN_ID | uid=ID&op=remove|bypass|preset&index=N | uid=ID&op=param&index=N&value=0..1 | track=ID&print=on|off, /api/midi?track=ID&start=BEATS&beats=BEATS&notes=beat:len:key[:vel],… | clip=ID&notes=…, /api/capture?kind=ir|device&out=PORT&in=PORT&level=dBFS&name=… (GET for status; op=cancel), /api/undo, /api/redo, /api/reenable, /api/automation-arm?on=on|off, /api/transport?bpm=&num=&den=&grid=&metronome=on|off&loop=on|off&loop_start=BEATS&loop_len=BEATS, /api/start?beat=BEATS, /api/select|arm|mute|delete|rename?track=ID[&name=], /api/input|output?name=, /api/buffer?frames=N, /api/project/new?template=NAME[&dir=PATH], /api/project/open?dir=PATH, /api/project/save, /api/project/save-as?dir=PATH, /api/project/template?name=NAME, /api/project/recover?on=yes|no, /api/import?track=ID|new&file=PATH&beat=BEATS (→ {clip}), /api/export?range=song|loop|A:B&main=on|off&stems=on|off&format=24|32f&normalize=none|-1[&folder=PATH] (waits; → {files, loudness}), /api/bounce?track=ID, /api/freeze?track=ID[,ID…]&on=on|off (several freeze in one pass), /api/cancel (stops a render), /api/nam?track=ID|new&model=PATH[&ir=PATH][&stack=on] (Replica plays a .nam/.replica.json; → {track, uid, added}); GET /api/models (amp models with metadata, IRs, folders), GET /api/plugin?uid=ID (parameters: index, id, name, unit, value 0..1, display; presets); plugin development: GET /api/develop, /api/develop/job?id=N[&from=LINE]; POST /api/develop/build|validate|bench|reload?uid=ID, /api/develop/tools, /api/develop/cancel?id=N, /api/develop/settings?plugins=PATH&framework=PATH&builds=auto|host|local (state's plugin_latency: each insert's latency, frames)\n".into()),
+        ("GET", "/") => ("200 OK", "text/plain", "Bloom engine API: GET /api/state, /api/plugin-outputs, /api/devices, /api/plugins, /api/meters; POST /api/plugin-outputs?track=SOURCE&insert=UID&mode=six-drums|stereo, /api/plugin-input?track=TARGET&source=SOURCE&insert=UID&bus=ZERO_BASED (source=none disconnects), /api/tuner, /api/record, /api/stop, /api/play, /api/track?kind=audio|midi|return, /api/mixer?track=ID|main&volume=dB&pan=-1..1&solo=on|off&monitor=in|auto|off&input=PORT&output=PORT|(empty=Main)&send=RETURN:dB&pre=on|off (main also: limiter=on|off&ceiling=dBTP, -12..0), /api/channel-strip?track=ID|main&eq=on|off&bands=dB×6 (80,250,630,1600,4000,10000 Hz)&comp=on|off&threshold=dB&ratio=&attack=ms&release=ms (→ the strip), /api/automation?track=ID&param=volume|pan|send:RETURN|plugin:UID:INDEX&points=beat:value[:curve],…, /api/clip?clip=ID&op=move|trim|fade|split|duplicate|crossfade|delete&…, /api/io (JSON body: ports), /api/scan, /api/insert?track=ID&send=PORT&return=PORT[&latency=FRAMES], /api/plugin?track=ID&add=PLUGIN_ID | uid=ID&op=remove|bypass|preset&index=N | uid=ID&op=param&index=N&value=0..1 | track=ID&print=on|off, /api/midi?track=ID&start=BEATS&beats=BEATS&notes=beat:len:key[:vel[:tuning]],… | clip=ID&notes=…, /api/note-expression?clip=ID&note=INDEX&lane=pitch|timbre|pressure&points=beat:value,… (GET: the note's curves), /api/capture?kind=ir|device&out=PORT&in=PORT&level=dBFS&name=… (GET for status; op=cancel), /api/undo, /api/redo, /api/reenable, /api/automation-arm?on=on|off, /api/transport?bpm=&num=&den=&grid=&metronome=on|off&loop=on|off&loop_start=BEATS&loop_len=BEATS, /api/start?beat=BEATS, /api/select|arm|mute|delete|rename?track=ID[&name=], /api/input|output?name=, /api/buffer?frames=N, /api/project/new?template=NAME[&dir=PATH], /api/project/open?dir=PATH, /api/project/save, /api/project/save-as?dir=PATH, /api/project/template?name=NAME, /api/project/recover?on=yes|no, /api/import?track=ID|new&file=PATH&beat=BEATS (→ {clip}), /api/export?range=song|loop|A:B&main=on|off&stems=on|off&format=24|32f&normalize=none|-1[&folder=PATH] (waits; → {files, loudness}), /api/bounce?track=ID, /api/freeze?track=ID[,ID…]&on=on|off (several freeze in one pass), /api/cancel (stops a render), /api/nam?track=ID|new&model=PATH[&ir=PATH][&stack=on] (Replica plays a .nam/.replica.json; → {track, uid, added}); GET /api/models (amp models with metadata, IRs, folders), GET /api/plugin?uid=ID (parameters: index, id, name, unit, value 0..1, display; presets); plugin development: GET /api/develop, /api/develop/job?id=N[&from=LINE]; POST /api/develop/build|validate|bench|reload?uid=ID, /api/develop/tools, /api/develop/cancel?id=N, /api/develop/settings?plugins=PATH&framework=PATH&builds=auto|host|local (state's plugin_latency: each insert's latency, frames)\n".into()),
         ("GET", "/api/channel-strip") => ok(r#"{"tuner":true}"#.into()),
         ("POST", "/api/channel-strip") => match channel_strip(st, q) {
             Ok(s) => ok(serde_json::to_string(&s).unwrap_or_default()),
@@ -467,6 +467,15 @@ fn handle(st: &Shared, mut conn: TcpStream) {
             )
             .to_string()),
             Err(e) => ("500 Error", "text/plain", e.to_string()),
+        },
+        // Per-note expression (api_notes.rs): read or replace one note's curve.
+        ("GET", "/api/note-expression") => match crate::api_notes::target(&|k| query(q, k)).and_then(|(c, n)| crate::api_notes::get(st, c, n)) {
+            Ok(v) => ok(v.to_string()),
+            Err(e) => ("409 Conflict", "application/json", serde_json::json!({ "error": e }).to_string()),
+        },
+        ("POST", "/api/note-expression") => match crate::api_notes::post(st, &|k| query(q, k)) {
+            Ok(v) => ok(v.to_string()),
+            Err(e) => ("409 Conflict", "application/json", serde_json::json!({ "error": e }).to_string()),
         },
         ("POST", "/api/export") => match crate::export::Options::parse(&|k| query(q, k)).and_then(|o| export(st, o)).and_then(|j| j.wait()) {
             Ok(o) => ok(crate::export::outcome_json(&o).to_string()),
@@ -576,20 +585,8 @@ fn handle(st: &Shared, mut conn: TcpStream) {
                 }
                 "/api/midi" => {
                     // track=ID&start=BEATS&beats=BEATS[&notes=…] makes a clip; clip=ID&notes=… replaces its notes.
-                    // notes=beat:len:key[:velocity 0..1],…  (beats from the clip's start)
-                    let notes: Result<Vec<crate::session::Note>, String> = query(q, "notes")
-                        .unwrap_or_default()
-                        .split(',')
-                        .filter(|x| !x.is_empty())
-                        .map(|x| {
-                            let v: Vec<&str> = x.split(':').collect();
-                            let f = |i: usize| v.get(i).and_then(|s| finite::<f64>(s));
-                            match (f(0), f(1), v.get(2).and_then(|s| s.parse::<u8>().ok())) {
-                                (Some(beat), Some(len), Some(key)) => Ok(crate::session::Note { beat, len, key, velocity: f(3).unwrap_or(0.8) as f32, ..Default::default() }),
-                                _ => Err(format!("bad note {x:?}: beat:len:key[:velocity]")),
-                            }
-                        })
-                        .collect();
+                    // notes=beat:len:key[:velocity 0..1[:tuning semitones]],…  (beats from the clip's start)
+                    let notes = crate::api_notes::parse_notes(&query(q, "notes").unwrap_or_default());
                     let span = number::<f64>(q, "start").and_then(|a| Ok((a.unwrap_or(0.0), number::<f64>(q, "beats")?.unwrap_or(4.0))));
                     notes.and_then(|notes| match (query(q, "clip").and_then(|v| v.parse::<u32>().ok()), query(q, "track").and_then(|v| v.parse::<u32>().ok())) {
                         (Some(clip), _) => set_notes(st, clip, notes, None),

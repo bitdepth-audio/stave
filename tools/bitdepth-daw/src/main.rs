@@ -11,6 +11,7 @@ mod about;
 #[cfg(test)]
 mod alloc_guard;
 mod api;
+mod api_notes;
 mod app;
 mod arrange;
 mod audio_clip;

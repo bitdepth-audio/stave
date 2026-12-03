@@ -115,6 +115,55 @@ pub fn set_notes(
     Ok(())
 }
 
+/// The `index`th note of MIDI clip `clip` (in the clip's order).
+pub fn note(st: &Shared, clip: u32, index: usize) -> Result<Note, String> {
+    let s = crate::studio::lock(st);
+    let c = s
+        .tracks
+        .iter()
+        .flat_map(|t| t.clips.iter())
+        .find(|c| c.id == clip)
+        .ok_or("no such clip")?;
+    c.notes.get(index).cloned().ok_or_else(|| {
+        format!(
+            "clip {clip} has {} notes; there is no note {index}",
+            c.notes.len()
+        )
+    })
+}
+
+/// Replace the `kind` curve of note `index` in MIDI clip `clip` with
+/// `points` (`[beat from the note's start, value]`; none clears it); one
+/// undo step.
+pub fn set_note_expression(
+    st: &Shared,
+    clip: u32,
+    index: usize,
+    kind: crate::note_expr::NoteExprKind,
+    points: Vec<[f32; 2]>,
+) -> Result<(), String> {
+    let mut notes = crate::studio::lock(st)
+        .tracks
+        .iter()
+        .flat_map(|t| t.clips.iter())
+        .find(|c| c.id == clip)
+        .ok_or("no such clip")?
+        .notes
+        .to_vec();
+    let n = notes
+        .get_mut(index)
+        .ok_or_else(|| format!("clip {clip} has no note {index}"))?;
+    if points.len() > crate::note_expr::MAX_POINTS {
+        return Err(format!(
+            "{} points: a curve holds at most {}",
+            points.len(),
+            crate::note_expr::MAX_POINTS
+        ));
+    }
+    crate::note_expr::set_curve(&mut n.expression, kind, points);
+    set_notes(st, clip, notes, None)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
