@@ -1,30 +1,39 @@
 # Cut a release
 
 A framework release is a git tag that plugin suites pin. Nothing is
-published to crates.io; `scripts/release.sh` turns a clean `main` into a
-tagged, gate-checked version in one command.
+published to crates.io. `main` is protected (changes land only through
+the merge queue), so `scripts/release.sh` cuts a release in two steps:
+a pull request with the version bump, then the tag on the commit it
+merged as.
 
 ## The script
 
 ```sh
-scripts/release.sh 0.3.0
+scripts/release.sh prepare 0.6.0   # the version bump, as a pull request
+scripts/release.sh tag 0.6.0       # once it has merged
 ```
 
-It refuses to start unless the version is `MAJOR.MINOR.PATCH`, the
-current branch is `main`, the working tree is clean, and the tag
-`v<version>` does not exist yet. Then, in order, it:
+Both refuse to start unless the version is `MAJOR.MINOR.PATCH`, the
+working tree is clean and the tag `v<version>` does not exist yet.
+
+`prepare`, from a checkout of `origin/main`'s newest commit with the
+release notes `releases/v<version>.md` written:
 
 1. sets `version` in the workspace `Cargo.toml`'s `[workspace.package]`
-   (every crate inherits it) and refreshes `Cargo.lock` with
-   `cargo update --workspace`;
+   (every crate inherits it), refreshes `Cargo.lock` with
+   `cargo update --workspace`, and drops `(unreleased)` from the notes'
+   title;
 2. runs `scripts/semver-checks.sh` against the newest `v*` tag, so the
-   new version number must allow the API change since the last release;
-3. runs every gate CI runs, whatever changed (`scripts/affected.sh
-   --full --no-cache`): the tree rules, clippy, every test, the
-   doctests, rustdoc with private items, the MSRV check (its toolchain
-   installed first) and the docs site; then `scripts/check-local-leaks.sh`;
-4. commits `Release v<version>`, makes an annotated tag `v<version>`,
-   and pushes `main` and the tag to every configured remote.
+   new version number must allow the API change since the last release,
+   and `scripts/check-local-leaks.sh`;
+3. commits `Release v<version>` on the branch `prepare/v<version>`,
+   pushes it and opens the pull request. Its CI runs every gate, and
+   the merge queue lands it like any other change.
+
+`tag`, once that pull request has merged: checks that `origin/main`'s
+workspace version is `<version>`, makes the annotated tag `v<version>`
+on `origin/main`, pushes the tag to every configured remote and
+publishes the GitHub release from the notes.
 
 ## Semver checks
 
@@ -49,7 +58,7 @@ Plugin suites move to the new framework deliberately. In
 scripts/bump-framework.sh v0.3.0
 ```
 
-The release script prints this line when it finishes.
+`scripts/release.sh tag` prints this line when it finishes.
 
 ## Plugins during an API break
 
