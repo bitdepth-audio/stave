@@ -357,16 +357,6 @@ impl Rig {
         true
     }
 
-    /// Play a controller note on plugin insert `uid` (its instrument), now.
-    pub fn play_note(&mut self, node: NodeId, on: bool, key: u8, velocity: f32) {
-        let kind = if on {
-            EventKind::note_on(0, key, velocity)
-        } else {
-            EventKind::note_off(0, key, velocity)
-        };
-        self.handle.send_event(node, Event { frame: 0, kind });
-    }
-
     /// Move a controller (control change, pitch bend, aftertouch) on
     /// the instrument at `node`, now.
     pub fn play_expr(&mut self, node: NodeId, kind: crate::session::ExprKind, value: f32) {
@@ -377,6 +367,18 @@ impl Rig {
                 kind: kind.event(value),
             },
         );
+    }
+
+    /// Send `kind` to the instrument at `node`, now: a live note with
+    /// its id and tuning, or one note's own expression.
+    pub fn play_now(&mut self, node: NodeId, kind: EventKind) {
+        self.handle.send_event(node, Event { frame: 0, kind });
+    }
+
+    /// The engine's clock: each device cycle's song frame and host time,
+    /// where timestamped controller messages are placed.
+    pub fn clock(&self) -> Arc<bitdepth_engine::clock::Clock> {
+        self.handle.clock()
     }
 
     /// Playhead, seconds.

@@ -87,7 +87,11 @@ impl Receiver {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::message::Kind;
+    use stave_core::{EventKind, NoteEvent};
+
+    fn any() -> EventKind {
+        EventKind::Note(NoteEvent::on(60, 1.0))
+    }
 
     #[test]
     fn input_wakes_the_registered_consumer() {
@@ -105,10 +109,7 @@ mod tests {
         sink.push(Message {
             source: 1,
             time: 42,
-            kind: Kind::Other {
-                status: 0xf6,
-                data: [0; 2],
-            },
+            event: any(),
         });
         assert_eq!(received.recv_timeout(Duration::from_secs(2)).unwrap(), 42);
         consumer.join().unwrap();
@@ -120,10 +121,7 @@ mod tests {
         let m = |t| Message {
             source: 1,
             time: t,
-            kind: Kind::Other {
-                status: 0xF6,
-                data: [0; 2],
-            },
+            event: any(),
         };
         for t in 0..CAPACITY as u64 + 3 {
             s.push(m(t));

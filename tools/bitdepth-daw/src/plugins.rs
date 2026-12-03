@@ -391,8 +391,16 @@ impl PluginHost {
     }
 
     /// Hand each MIDI track's notes and expression to its instrument (see
-    /// [`timed`]).
-    pub fn publish_notes(&mut self, tracks: &[Track], tempo: f64, sample_rate: f64) {
+    /// [`timed`]). An instrument goes MPE (if it takes only MIDI 1.0)
+    /// when its part has per-note expression or, with `live_mpe`, when a
+    /// connected controller plays MPE.
+    pub fn publish_notes(
+        &mut self,
+        tracks: &[Track],
+        tempo: f64,
+        sample_rate: f64,
+        live_mpe: bool,
+    ) {
         for t in tracks.iter().filter(|t| t.kind == Kind::Midi) {
             let Some((ins, p)) = t
                 .inserts
@@ -409,7 +417,8 @@ impl PluginHost {
             // part keeps every note on channel 1, as a GM synth expects.
             let expressive = notes.iter().any(|n| n.id != bitdepth_engine::event::NO_ID);
             w.publish(notes, expression, moves);
-            p.control.set_mpe(expressive.then_some(ins.mpe_bend));
+            p.control
+                .set_mpe((expressive || live_mpe).then_some(ins.mpe_bend));
         }
     }
 
