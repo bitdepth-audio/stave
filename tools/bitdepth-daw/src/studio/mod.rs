@@ -531,11 +531,16 @@ impl Studio {
             self.halt();
         }
         if let Some(rig) = self.rig.as_mut() {
-            if let Err(e) = rig.switch(&self.prefs.device) {
-                self.error = Some(format!("could not switch audio devices: {e}"));
+            if rig.engine() == self.prefs.device.engine {
+                if let Err(e) = rig.switch(&self.prefs.device) {
+                    self.error = Some(format!("could not switch audio devices: {e}"));
+                }
+                self.rebuild();
+                return;
             }
-            self.rebuild();
-            return;
+            // A new threading needs a new engine: close this one (its stream
+            // stops) and open the devices again the way launch does.
+            self.rig = None;
         }
         match Rig::open(&self.prefs.device) {
             Ok(rig) => self.attach(rig),
@@ -946,6 +951,10 @@ pub fn set_output(st: &Shared, name: Option<String>) -> Result<(), String> {
 }
 pub fn set_buffer(st: &Shared, frames: u32) -> Result<(), String> {
     set_device(st, |c| c.buffer_frames = frames)
+}
+/// Thread the engine as `engine` asks (rebuilds it on the same devices).
+pub fn set_engine(st: &Shared, engine: crate::prefs::EngineChoice) -> Result<(), String> {
+    set_device(st, |c| c.engine = engine)
 }
 
 /// Duplicate track `id` just below it, one undo step: its clips, plugins
