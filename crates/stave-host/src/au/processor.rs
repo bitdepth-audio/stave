@@ -18,7 +18,7 @@
 use std::sync::Arc;
 
 use crate::instance::{Layout, Tail};
-use crate::realtime::{block_length, Block, ParamChange, ParamInfo, Processor, Reported};
+use crate::realtime::{block_length, Block, MidiOut, ParamChange, ParamInfo, Processor, Reported};
 
 use super::ffi::*;
 use super::pull::{send_midi, Puller};
@@ -39,6 +39,8 @@ pub struct AuProcessor {
     /// Every param, by index: its AU id and range (for normalized → plain).
     pub(super) params: Arc<[ParamInfo]>,
     pub(super) reported: Arc<Reported>,
+    /// Notes as MIDI 1.0, or MPE once the engine asks.
+    pub(super) midi: MidiOut,
 }
 
 // SAFETY: its raw pointers are its own buffers (the feed the pull
@@ -79,6 +81,10 @@ impl Processor for AuProcessor {
         self.reported.tail()
     }
 
+    fn set_mpe(&mut self, mpe: Option<stave_core::mpe::EncoderConfig>) {
+        self.midi = MidiOut::new(mpe);
+    }
+
     fn process(&mut self, inputs: &[&[f32]], outputs: &mut [&mut [f32]], cx: &Block<'_>) {
         let l = self.layout;
         let n = block_length(inputs, outputs, l.inputs, l.outputs, l.max_block);
@@ -100,6 +106,7 @@ impl Processor for AuProcessor {
             if self.takes_notes {
                 send_midi(
                     self.unit.0,
+                    &mut self.midi,
                     cx.events,
                     cx.expression,
                     start,

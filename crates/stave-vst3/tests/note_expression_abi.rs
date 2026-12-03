@@ -72,10 +72,12 @@ unsafe extern "C" fn list_ref(_: *mut IEventList) -> u32 {
     1
 }
 unsafe extern "C" fn list_count(this: *mut IEventList) -> i32 {
-    unsafe { (&(*(this as *mut Events)).events).len() as i32 }
+    let list = unsafe { &*(this as *const Events) };
+    list.events.len() as i32
 }
 unsafe extern "C" fn list_get(this: *mut IEventList, index: i32, event: *mut Event3) -> Tresult {
-    match unsafe { (&(*(this as *mut Events)).events).get(index as usize) } {
+    let list = unsafe { &*(this as *const Events) };
+    match list.events.get(index as usize) {
         Some(e) => {
             unsafe { *event = *e };
             K_RESULT_OK
@@ -125,7 +127,7 @@ unsafe fn create() -> *mut FUnknown {
     obj as *mut FUnknown
 }
 
-unsafe fn query<V>(object: *mut FUnknown, iid: &Tuid) -> *mut FUnknown {
+unsafe fn query(object: *mut FUnknown, iid: &Tuid) -> *mut FUnknown {
     let qi = unsafe { (*(*(object as *mut RawObj<IComponentVtbl>)).vtbl).query_interface };
     let mut out: *mut c_void = ptr::null_mut();
     assert_eq!(unsafe { qi(object, iid, &mut out) }, K_RESULT_OK);
@@ -140,8 +142,7 @@ unsafe fn vtbl<V>(object: *mut FUnknown) -> &'static V {
 fn the_controller_declares_the_plugins_kinds_and_maps_physical_controls() {
     unsafe {
         let component = create();
-        let ne =
-            query::<INoteExpressionControllerVtbl>(component, &IID_INOTE_EXPRESSION_CONTROLLER);
+        let ne = query(component, &IID_INOTE_EXPRESSION_CONTROLLER);
         let v = vtbl::<INoteExpressionControllerVtbl>(ne);
         assert_eq!((v.get_note_expression_count)(ne, 0, 0), 2);
         assert_eq!((v.get_note_expression_count)(ne, 1, 0), 0, "one event bus");
@@ -207,10 +208,7 @@ fn the_controller_declares_the_plugins_kinds_and_maps_physical_controls() {
             "brightness is not declared"
         );
 
-        let pui = query::<INoteExpressionPhysicalUiMappingVtbl>(
-            component,
-            &IID_INOTE_EXPRESSION_PHYSICAL_UI_MAPPING,
-        );
+        let pui = query(component, &IID_INOTE_EXPRESSION_PHYSICAL_UI_MAPPING);
         let mut map = [PUI_X_MOVEMENT, PUI_Y_MOVEMENT, PUI_PRESSURE].map(|p| PhysicalUiMap {
             physical_ui_type_id: p,
             note_expression_type_id: 7,
@@ -245,7 +243,7 @@ fn the_controller_declares_the_plugins_kinds_and_maps_physical_controls() {
 fn the_processor_reads_values_poly_pressure_and_tuning() {
     unsafe {
         let component = create();
-        let processor = query::<IAudioProcessorVtbl>(component, &IID_IAUDIO_PROCESSOR);
+        let processor = query(component, &IID_IAUDIO_PROCESSOR);
         let pv = vtbl::<IAudioProcessorVtbl>(processor);
         let mut setup = ProcessSetup {
             process_mode: 0,

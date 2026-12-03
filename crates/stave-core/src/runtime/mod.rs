@@ -44,7 +44,7 @@ pub use erased::{tail_wire, Erased};
 pub use ftz::ScopedFtz;
 pub use gesture::{GestureEvent, GestureQueue};
 pub use metrics::peaks;
-pub use notes::EventWriter;
+pub use notes::{EventWriter, MidiQueue};
 pub use panic_guard::PanicGuard;
 pub use rest::{fingerprint, inputs_silent, Rest};
 pub use taps::WrapperTaps;

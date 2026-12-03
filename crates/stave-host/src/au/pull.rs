@@ -5,7 +5,9 @@
 
 use std::ptr;
 
-use stave_core::{Event, EventKind, NoteKind};
+use stave_core::Event;
+
+use crate::realtime::MidiOut;
 
 use super::ffi::*;
 use super::Feed;
@@ -76,11 +78,11 @@ impl Puller<'_> {
 /// The notes and expression in frames `start..start + frames` of a block
 /// (and, for the block's `last` slice, any later ones, clamped to its
 /// last frame) to an instrument or music effect, each at its offset from
-/// `start`, in frame order (expression before a note on the same frame).
-/// MIDI 1.0: note on and off (a choke is an off), control change, pitch
-/// bend and channel pressure.
+/// `start`, in frame order (expression before a note on the same frame),
+/// as MIDI 1.0 through `out` (notes on their own channels, or MPE).
 pub(super) fn send_midi(
     unit: AudioUnit,
+    out: &mut MidiOut,
     events: &[Event],
     expression: &[Expression],
     start: usize,
@@ -94,6 +96,20 @@ pub(super) fn send_midi(
         .iter()
         .filter(|x| due(x.frame as usize))
         .peekable();
+    let send = |frame: usize| {
+        move |[status, d1, d2]: [u8; 3]| {
+            // SAFETY: a live, initialised unit; plain MIDI bytes.
+            unsafe {
+                MusicDeviceMIDIEvent(
+                    unit,
+                    u32::from(status),
+                    u32::from(d1),
+                    u32::from(d2),
+                    offset(frame),
+                )
+            };
+        }
+    };
     loop {
         let take_expr = match (exprs.peek(), notes.peek()) {
             (Some(x), Some(e)) => x.frame as usize <= e.frame,
@@ -101,46 +117,12 @@ pub(super) fn send_midi(
             (None, Some(_)) => false,
             (None, None) => break,
         };
-        let (bytes, frame) = if take_expr {
+        if take_expr {
             let Some(x) = exprs.next() else { break };
-            (Some(x.midi()), x.frame as usize)
+            send(x.frame as usize)(x.midi());
         } else {
             let Some(e) = notes.next() else { break };
-            (note_bytes(e), e.frame)
-        };
-        let Some([status, d1, d2]) = bytes else {
-            continue;
-        };
-        // SAFETY: a live, initialised unit; plain MIDI bytes.
-        unsafe {
-            MusicDeviceMIDIEvent(
-                unit,
-                u32::from(status),
-                u32::from(d1),
-                u32::from(d2),
-                offset(frame),
-            )
-        };
-    }
-}
-
-/// A note or expression as MIDI 1.0 bytes; `None` for a key outside
-/// 0..=127.
-fn note_bytes(e: &Event) -> Option<[u8; 3]> {
-    let n = match e.kind {
-        EventKind::Note(n) => n,
-        EventKind::Expression(x) => return Some(x.to_midi()),
-        // Per-note expression has no plain MIDI 1.0 carrier.
-        _ => return None,
-    };
-    let (status, velocity) = match n.kind {
-        NoteKind::On => (0x90, (n.velocity * 127.0).round().clamp(1.0, 127.0) as u8),
-        NoteKind::Off | NoteKind::Choke => {
-            (0x80, (n.velocity * 127.0).round().clamp(0.0, 127.0) as u8)
+            out.event(e, &mut send(e.frame));
         }
-    };
-    if !(0..128).contains(&n.key) {
-        return None;
     }
-    Some([status | n.channel.clamp(0, 15) as u8, n.key as u8, velocity])
 }

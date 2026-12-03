@@ -78,6 +78,107 @@ impl<'a> EventWriter<'a> {
     }
 }
 
+/// MIDI that arrives between blocks (an Audio Unit's
+/// `MusicDeviceMIDIEvent`), decoded and queued for the next one: a fixed
+/// array of `N` events, the decoder, and the counts of what was left
+/// out. Never allocates after it is made.
+pub struct MidiQueue<const N: usize> {
+    events: [Event; N],
+    len: usize,
+    decoder: Box<Decoder>,
+    /// No room left.
+    pub dropped: u32,
+    /// A note expression the plugin does not declare.
+    pub undeclared: u32,
+    /// MIDI the decoder had no place for.
+    pub unplayable: u32,
+}
+
+impl<const N: usize> Default for MidiQueue<N> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<const N: usize> MidiQueue<N> {
+    pub fn new() -> Self {
+        let none = Event::note(
+            0,
+            crate::event::NoteEvent {
+                kind: crate::event::NoteKind::Choke,
+                ..crate::event::NoteEvent::on(-1, 0.0)
+            },
+        );
+        Self {
+            events: [none; N],
+            len: 0,
+            decoder: Box::new(Decoder::new()),
+            dropped: 0,
+            undeclared: 0,
+            unplayable: 0,
+        }
+    }
+
+    /// One MIDI 1.0 message at `frame`, for a plugin playing `declared`.
+    pub fn midi1(&mut self, frame: usize, bytes: [u8; 3], declared: &'static [NoteExpressionKind]) {
+        self.write(declared, |out, decoder| out.midi1(decoder, frame, bytes));
+    }
+
+    /// The UMP packets in `words` at `frame`.
+    pub fn ump(&mut self, frame: usize, words: &[u32], declared: &'static [NoteExpressionKind]) {
+        self.write(declared, |out, decoder| out.ump(decoder, frame, words));
+    }
+
+    fn write(
+        &mut self,
+        declared: &'static [NoteExpressionKind],
+        f: impl FnOnce(&mut EventWriter<'_>, &mut Decoder),
+    ) {
+        let mut out = EventWriter::new(&mut self.events[self.len..], declared);
+        f(&mut out, &mut self.decoder);
+        self.len += out.len();
+        self.dropped = self.dropped.saturating_add(out.dropped);
+        self.undeclared = self.undeclared.saturating_add(out.undeclared);
+        self.unplayable = self.unplayable.saturating_add(out.unplayable);
+    }
+
+    /// The queued events into `dst`, each held inside a block of
+    /// `frames`, ordered by frame (stable, in place); returns how many.
+    /// The queue is empty after.
+    pub fn take(&mut self, dst: &mut [Event], frames: usize) -> usize {
+        let n = self.len.min(dst.len());
+        self.dropped = self.dropped.saturating_add((self.len - n) as u32);
+        for (d, e) in dst.iter_mut().zip(&self.events[..n]) {
+            *d = Event {
+                frame: e.frame.min(frames.saturating_sub(1)),
+                ..*e
+            };
+        }
+        self.len = 0;
+        // In place and stable (the standard sort may allocate).
+        for i in 1..n {
+            let mut j = i;
+            while j > 0 && dst[j - 1].frame > dst[j].frame {
+                dst.swap(j - 1, j);
+                j -= 1;
+            }
+        }
+        n
+    }
+
+    /// Forget every queued event and every note the decoder tracks (a
+    /// reset).
+    pub fn reset(&mut self) {
+        self.len = 0;
+        self.decoder.reset();
+    }
+
+    /// The decoder (its zones, for tests and telemetry).
+    pub fn decoder(&self) -> &Decoder {
+        &self.decoder
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -109,5 +210,44 @@ mod tests {
             (2, 1, 1, 1)
         );
         assert_eq!(dst[1].as_note().map(|n| n.key), Some(60));
+    }
+
+    #[test]
+    fn a_queue_decodes_mpe_and_hands_it_over_in_frame_order() {
+        let mut q = MidiQueue::<16>::new();
+        let pitch: &'static [NoteExpressionKind] = &[NoteExpressionKind::Pitch];
+        for (frame, bytes) in [
+            (9, [0xB0, 101, 0]),
+            (9, [0xB0, 100, 6]),
+            (9, [0xB0, 6, 15]),
+            (7, [0x92, 62, 100]),
+            (8, [0xE2, 0x7F, 0x7F]),
+            (8, [0xD2, 90, 0]),
+        ] {
+            q.midi1(frame, bytes, pitch);
+        }
+        assert_eq!(q.undeclared, 1, "pressure is not declared");
+        let mut dst = [Event::note(0, NoteEvent::on(0, 0.0)); 16];
+        let n = q.take(&mut dst, 8);
+        let frames: Vec<usize> = dst[..n].iter().map(|e| e.frame).collect();
+        assert!(
+            frames.windows(2).all(|w| w[0] <= w[1]) && frames.iter().all(|&f| f < 8),
+            "{frames:?}"
+        );
+        let pitch: Vec<f32> = dst[..n]
+            .iter()
+            .filter_map(|e| match e.kind {
+                EventKind::NoteExpression(x) => Some(x.value),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(pitch, [48.0]);
+        assert_eq!(q.take(&mut dst, 8), 0, "taken once");
+        q.reset();
+        assert_eq!(
+            q.decoder().members(crate::mpe::Zone::Lower),
+            0,
+            "a reset forgets the zone"
+        );
     }
 }

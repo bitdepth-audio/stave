@@ -44,11 +44,16 @@ pub struct ClapStats {
     pub dropped_events: u64,
     /// `process` calls the plugin failed (their output is silence).
     pub failed_blocks: u64,
+    /// Per-note expression a MIDI-only plugin could not be sent.
+    pub uncarried_note_expression: u64,
 }
 
 impl ClapProcessor {
     pub fn stats(&self) -> ClapStats {
-        self.stats
+        ClapStats {
+            uncarried_note_expression: self.events.uncarried(),
+            ..self.stats
+        }
     }
 
     /// The plugin's tail, re-read (an audio-thread call) when it said it
@@ -193,6 +198,10 @@ impl Processor for ClapProcessor {
 
     fn tail(&self) -> Tail {
         self.reported.tail()
+    }
+
+    fn set_mpe(&mut self, mpe: Option<stave_core::mpe::EncoderConfig>) {
+        self.events.set_mpe(mpe);
     }
 
     fn process(&mut self, inputs: &[&[f32]], outputs: &mut [&mut [f32]], cx: &Block<'_>) {

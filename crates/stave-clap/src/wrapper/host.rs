@@ -337,10 +337,12 @@ impl<'a> InputEvents<'a> {
                 sys::CLAP_EVENT_MIDI => Some(CoreEvent::Midi(unsafe {
                     &*event.cast::<sys::ClapEventMidi>()
                 })),
-                // SAFETY: a core note expression event.
-                sys::CLAP_EVENT_NOTE_EXPRESSION => Some(CoreEvent::NoteExpression(unsafe {
-                    &*event.cast::<sys::ClapEventNoteExpression>()
-                })),
+                sys::CLAP_EVENT_NOTE_EXPRESSION => {
+                    // SAFETY: a core note expression event.
+                    Some(CoreEvent::NoteExpression(unsafe {
+                        &*event.cast::<sys::ClapEventNoteExpression>()
+                    }))
+                }
                 // SAFETY: a core MIDI 2.0 event.
                 sys::CLAP_EVENT_MIDI2 => Some(CoreEvent::Midi2(unsafe {
                     &*event.cast::<sys::ClapEventMidi2>()
