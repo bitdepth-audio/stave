@@ -66,6 +66,7 @@ fn an_inactive_lane_leaves_the_parameter_manual() {
 }
 
 #[test]
+#[ignore = "needs the Bitdepth plugins installed in ~/Library/Audio/Plug-Ins (run with --run-ignored all)"]
 fn old_automation_echo_does_not_rewind_a_new_manual_edit() {
     let (mut p, mut c, w, output) = automated();
     block(&mut p, 0, &[], playing(0));

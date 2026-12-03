@@ -12,6 +12,10 @@
 //! still reach the window as key presses (the menus show them but do not
 //! take them), so a text field keeps its keys and nothing runs twice; the
 //! AppKit-only items (Hide, Minimize, Full Screen…) answer their own.
+//!
+//! The model is portable and tested everywhere; only `mac.rs` reads most of
+//! it, so elsewhere it is unused.
+#![cfg_attr(not(target_os = "macos"), allow(dead_code))]
 
 #[cfg(target_os = "macos")]
 mod mac;

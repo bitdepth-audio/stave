@@ -17,7 +17,6 @@
 //! delete does not disturb).
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 /// Numbered copies kept per plugin.
 const KEEP: usize = 3;
@@ -96,8 +95,28 @@ fn fresh_copy(from: &Path, to: &Path) -> Result<(), String> {
     if to.exists() {
         std::fs::remove_dir_all(to).map_err(|e| format!("could not remove {}: {e}", to.display()))?;
     }
-    let ok = Command::new("/usr/bin/ditto").arg(from).arg(to).status().map_err(|e| e.to_string())?.success();
+    #[cfg(target_os = "macos")]
+    let ok = std::process::Command::new("/usr/bin/ditto").arg(from).arg(to).status().map_err(|e| e.to_string())?.success();
+    // Elsewhere there is no signature to keep: a plain recursive copy.
+    #[cfg(not(target_os = "macos"))]
+    let ok = copy_tree(from, to).is_ok();
     if ok { Ok(()) } else { Err(format!("could not copy {} to {}", from.display(), to.display())) }
+}
+
+/// Copy the directory `from` to `to`, recursively.
+#[cfg(not(target_os = "macos"))]
+fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let target = to.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_tree(&entry.path(), &target)?;
+        } else {
+            std::fs::copy(entry.path(), target)?;
+        }
+    }
+    Ok(())
 }
 
 /// `stem`'s numbered copies in `dir`, oldest first.

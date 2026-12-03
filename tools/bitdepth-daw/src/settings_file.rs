@@ -140,7 +140,7 @@ mod tests {
         p.device.buffer_frames = 256;
         p.device.output = Some("UAD Apollo".into());
         p.library_roots = vec![PathBuf::from("/Volumes/Samples")];
-        p.recent = vec![PathBuf::from("/Users/me/Music/Bitdepth/Song")];
+        p.recent = vec![std::env::temp_dir().join("Bitdepth/Song")];
         p
     }
 

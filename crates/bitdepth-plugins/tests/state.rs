@@ -34,6 +34,7 @@ fn presets_are_listed_and_applied() {
 }
 
 #[test]
+#[ignore = "needs the Bitdepth plugins installed in ~/Library/Audio/Plug-Ins (run with --run-ignored all)"]
 fn restoring_state_supersedes_an_edit_still_waiting_for_audio() {
     let (mut processor, mut control) = anvil();
     let gain = param(&control, &["gain · gain"]);

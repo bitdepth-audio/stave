@@ -118,7 +118,8 @@ impl Job {
     }
 }
 
-#[cfg(test)]
+// Unix: the test runs /bin/sleep.
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 

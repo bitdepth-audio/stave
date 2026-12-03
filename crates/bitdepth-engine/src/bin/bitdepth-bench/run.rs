@@ -21,6 +21,7 @@ pub struct Row {
 }
 
 /// Process CPU time so far (getrusage, all threads).
+#[cfg(unix)]
 fn cpu_time() -> Duration {
     // SAFETY: getrusage writes into the zeroed struct we own.
     let ru = unsafe {
@@ -30,6 +31,12 @@ fn cpu_time() -> Duration {
     };
     let tv = |t: libc::timeval| Duration::new(t.tv_sec as u64, t.tv_usec as u32 * 1000);
     tv(ru.ru_utime) + tv(ru.ru_stime)
+}
+
+/// No `getrusage` here: CPU time reads zero.
+#[cfg(not(unix))]
+fn cpu_time() -> Duration {
+    Duration::ZERO
 }
 
 /// Run `shape` at `frames` under `exec` for `seconds`, sleeping until

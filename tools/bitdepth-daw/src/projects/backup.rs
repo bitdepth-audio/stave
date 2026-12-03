@@ -44,6 +44,7 @@ pub fn list(project: &Path) -> Vec<PathBuf> {
 }
 
 /// The local time now as "2026-11-29 142233.120".
+#[cfg(unix)]
 pub(crate) fn stamp() -> String {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
     let secs = now.as_secs() as libc::time_t;
@@ -54,6 +55,16 @@ pub(crate) fn stamp() -> String {
         tm
     };
     format!("{:04}-{:02}-{:02} {:02}{:02}{:02}.{:03}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec, now.subsec_millis())
+}
+
+/// The time now as "2026-11-29 142233.120", in UTC: there is no
+/// `localtime_r` here.
+#[cfg(not(unix))]
+pub(crate) fn stamp() -> String {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    // "2026-11-29 14:22:33 UTC"
+    let utc = crate::crash::utc(now.as_secs());
+    format!("{} {}{}{}.{:03}", &utc[..10], &utc[11..13], &utc[14..16], &utc[17..19], now.subsec_millis())
 }
 
 #[cfg(test)]

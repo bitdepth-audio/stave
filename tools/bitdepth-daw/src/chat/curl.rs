@@ -4,14 +4,17 @@
 //! the request body as a private (0600) temp file, removed afterwards.
 
 use std::io::{BufRead, BufReader, Read, Write};
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::job::Stop;
 
+#[cfg(unix)]
 const CURL: &str = "/usr/bin/curl";
+/// Windows 10 and later ship it on PATH.
+#[cfg(windows)]
+const CURL: &str = "curl.exe";
 
 /// A value in a curl config file: quoted, with `\` and `"` escaped.
 pub fn config_quote(s: &str) -> String {
@@ -31,7 +34,12 @@ impl BodyFile {
         static N: AtomicU64 = AtomicU64::new(0);
         let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);
         let path = std::env::temp_dir().join(format!("bloom-chat-{}-{}-{nanos}.json", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
-        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path).map_err(|e| format!("could not write the request: {e}"))?;
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        // Windows' temp folder is the user's own already.
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        let mut f = options.open(&path).map_err(|e| format!("could not write the request: {e}"))?;
         let file = BodyFile(path);
         f.write_all(body).map_err(|e| format!("could not write the request: {e}"))?;
         Ok(file)
@@ -142,8 +150,11 @@ mod tests {
     fn the_body_file_is_private_and_removed() {
         let f = BodyFile::new(b"{}").unwrap();
         let p = f.0.clone();
-        let mode = std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&p).unwrap().permissions());
-        assert_eq!(mode & 0o777, 0o600);
+        #[cfg(unix)]
+        {
+            let mode = std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&p).unwrap().permissions());
+            assert_eq!(mode & 0o777, 0o600);
+        }
         drop(f);
         assert!(!p.exists());
     }

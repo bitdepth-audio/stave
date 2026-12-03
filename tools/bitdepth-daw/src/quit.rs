@@ -9,10 +9,9 @@
 //! past the window's close and `on_exit`. Its will-terminate notification
 //! is the last word Bloom gets, so that is where it closes and ends.
 
-use std::ffi::{c_char, c_void};
 use std::sync::OnceLock;
 
-use crate::studio::{self, Shared};
+use crate::studio::Shared;
 
 static STUDIO: OnceLock<Shared> = OnceLock::new();
 
@@ -27,23 +26,18 @@ pub fn now() -> ! {
 
 /// Close `st` and end the process when AppKit is about to terminate.
 pub fn on_terminate(st: &Shared) {
-    if STUDIO.set(st.clone()).is_err() {
-        return;
+    if STUDIO.set(st.clone()).is_ok() {
+        #[cfg(target_os = "macos")]
+        mac::observe();
     }
-    #[cfg(target_os = "macos")]
-    mac::observe();
-}
-
-extern "C" fn terminating(_center: *const c_void, _observer: *mut c_void, _name: *const c_void, _object: *const c_void, _info: *const c_void) {
-    if let Some(st) = STUDIO.get() {
-        studio::close(st, false);
-    }
-    now();
 }
 
 #[cfg(target_os = "macos")]
 mod mac {
-    use super::*;
+    use std::ffi::{c_char, c_void};
+
+    use super::{now, STUDIO};
+    use crate::studio;
 
     type Callback = extern "C" fn(*const c_void, *mut c_void, *const c_void, *const c_void, *const c_void);
 
@@ -58,6 +52,13 @@ mod mac {
     /// `CFNotificationSuspensionBehaviorDeliverImmediately`.
     const IMMEDIATELY: isize = 4;
     static OBSERVER: u8 = 0;
+
+    extern "C" fn terminating(_center: *const c_void, _observer: *mut c_void, _name: *const c_void, _object: *const c_void, _info: *const c_void) {
+        if let Some(st) = STUDIO.get() {
+            studio::close(st, false);
+        }
+        now();
+    }
 
     pub fn observe() {
         // SAFETY: plain CoreFoundation calls with valid arguments; the name

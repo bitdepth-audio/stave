@@ -129,6 +129,7 @@ impl Command {
 }
 
 /// Every command, in declaration order.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))] // the macOS menu bar's
 pub const ALL: &[Command] = &[
     Command::Chat,
     Command::Develop,
@@ -338,6 +339,7 @@ impl Keymap {
     }
 
     /// The first binding for `command`, if it has one.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))] // the macOS menu bar's
     pub fn binding(&self, command: Command) -> Option<&Binding> {
         self.bindings.iter().find(|b| b.command == command)
     }

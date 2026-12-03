@@ -163,7 +163,7 @@ impl Audio {
         }
     }
 
-    /// On a playlist's block (inside [`Reader::enter`]): add frames
+    /// On a playlist's block (inside [`Feed::enter`]): add frames
     /// `from..from + out.len()` of channel `c`, each times `gain(i)` (i
     /// counting from 0), into `out`. Returns false if some of it was not
     /// loaded (that part plays as silence).

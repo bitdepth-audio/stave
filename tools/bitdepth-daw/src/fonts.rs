@@ -1,7 +1,7 @@
 //! Fallback glyphs for egui's built-in fonts, which lack arrows (→) and
 //! other symbols Bloom's text uses: they drew as empty boxes.
 
-use eframe::egui::{Context, FontData, FontDefinitions, FontFamily};
+use eframe::egui::Context;
 
 /// macOS's symbols font (under 1 MB), present on every Mac.
 #[cfg(target_os = "macos")]
@@ -12,6 +12,7 @@ const SYMBOLS: &str = "/System/Library/Fonts/Apple Symbols.ttf";
 pub fn install(ctx: &Context) {
     #[cfg(target_os = "macos")]
     {
+        use eframe::egui::{FontData, FontDefinitions, FontFamily};
         let Ok(bytes) = std::fs::read(SYMBOLS) else { return };
         let mut fonts = FontDefinitions::default();
         fonts.font_data.insert("symbols".into(), FontData::from_owned(bytes));

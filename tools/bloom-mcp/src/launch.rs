@@ -3,7 +3,6 @@
 //! folder, a scratch project, no audio device), waiting until its API
 //! answers, and stopping it — only ever the one this process started.
 
-use std::os::fd::AsFd;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicI32, Ordering};
@@ -97,7 +96,7 @@ pub fn start(launch: &Launch, port: u16, ready: impl Fn() -> bool) -> Result<Sta
     let profile = launch.profile.clone().unwrap_or_else(default_profile);
     let scratch = scratch_dir();
     // Bloom's output must not reach stdout: that is the MCP channel.
-    let log = || std::io::stderr().as_fd().try_clone_to_owned().map(Stdio::from).unwrap_or_else(|_| Stdio::null());
+    let log = || stderr_copy().map(Stdio::from).unwrap_or_else(|_| Stdio::null());
     let mut child = Command::new(&binary)
         .args(args(port, &profile, &scratch, launch.audio))
         .stdin(Stdio::null())
@@ -124,25 +123,42 @@ pub fn start(launch: &Launch, port: u16, ready: impl Fn() -> bool) -> Result<Sta
     }
 }
 
-/// Stop a Bloom this process started and wait for it.
+/// This process's stderr, for a child to write to.
+#[cfg(unix)]
+fn stderr_copy() -> std::io::Result<std::os::fd::OwnedFd> {
+    std::os::fd::AsFd::as_fd(&std::io::stderr()).try_clone_to_owned()
+}
+
+#[cfg(windows)]
+fn stderr_copy() -> std::io::Result<std::os::windows::io::OwnedHandle> {
+    std::os::windows::io::AsHandle::as_handle(&std::io::stderr()).try_clone_to_owned()
+}
+
+/// Stop a Bloom this process started and wait for it: asked first
+/// (SIGTERM), killed if it has not ended within 5 s. Windows has no
+/// asking, so there it is killed at once.
 pub fn stop(child: &mut Child) {
-    // SAFETY: kill(2) with a pid we spawned and still own (not yet waited on).
-    unsafe {
-        libc::kill(child.id() as libc::pid_t, libc::SIGTERM);
-    }
-    let began = Instant::now();
-    while began.elapsed() < Duration::from_secs(5) {
-        if let Ok(Some(_)) = child.try_wait() {
-            CHILD.store(0, Ordering::SeqCst);
-            return;
+    #[cfg(unix)]
+    {
+        // SAFETY: kill(2) with a pid we spawned and still own (not yet waited on).
+        unsafe {
+            libc::kill(child.id() as libc::pid_t, libc::SIGTERM);
         }
-        std::thread::sleep(Duration::from_millis(50));
+        let began = Instant::now();
+        while began.elapsed() < Duration::from_secs(5) {
+            if let Ok(Some(_)) = child.try_wait() {
+                CHILD.store(0, Ordering::SeqCst);
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
     let _ = child.kill();
     let _ = child.wait();
     CHILD.store(0, Ordering::SeqCst);
 }
 
+#[cfg(unix)]
 extern "C" fn on_signal(sig: libc::c_int) {
     let pid = CHILD.load(Ordering::SeqCst);
     // SAFETY: kill(2) and _exit(2) are async-signal-safe; pid is a child we started.
@@ -155,7 +171,9 @@ extern "C" fn on_signal(sig: libc::c_int) {
 }
 
 /// On SIGTERM, SIGINT or SIGHUP (the client closing the server), stop
-/// the Bloom this process started before exiting.
+/// the Bloom this process started before exiting. Unix only: elsewhere
+/// the started Bloom outlives a server that is killed.
+#[cfg(unix)]
 pub fn stop_on_signals() {
     for sig in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
         // SAFETY: installing a handler that only calls async-signal-safe functions.
@@ -164,6 +182,9 @@ pub fn stop_on_signals() {
         }
     }
 }
+
+#[cfg(not(unix))]
+pub fn stop_on_signals() {}
 
 #[cfg(test)]
 mod tests {

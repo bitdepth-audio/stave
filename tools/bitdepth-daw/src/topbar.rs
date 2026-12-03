@@ -262,6 +262,7 @@ impl Cpu {
     }
 }
 
+#[cfg(unix)]
 fn cpu_seconds() -> f64 {
     // SAFETY: getrusage fills the struct it is given; zeroed is a valid rusage.
     let u = unsafe {
@@ -271,4 +272,10 @@ fn cpu_seconds() -> f64 {
     };
     let tv = |t: libc::timeval| t.tv_sec as f64 + t.tv_usec as f64 / 1e6;
     tv(u.ru_utime) + tv(u.ru_stime)
+}
+
+/// No `getrusage` here: the meter reads zero.
+#[cfg(not(unix))]
+fn cpu_seconds() -> f64 {
+    0.0
 }

@@ -96,6 +96,9 @@ impl SharedHandler<'_> for HostShared {
     /// The engine processes continuously; nothing to wake.
     fn request_process(&self) {}
 
+    /// Flagged; the control's next poll (main thread) calls the plugin's
+    /// `on_main_thread` (clack's own doc here links a path rustdoc cannot
+    /// resolve from this crate).
     fn request_callback(&self) {
         Flags::raise(&self.flags.callback);
     }

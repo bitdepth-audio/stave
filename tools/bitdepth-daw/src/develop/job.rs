@@ -148,10 +148,11 @@ impl Job {
 
     /// Run `cmd` now, its output into the log (a step runs this).
     pub fn command(&self, cmd: &Run) -> Result<(), String> {
-        use std::os::unix::process::CommandExt;
         self.log(format!("$ {}", cmd.line()));
         let mut c = Command::new(&cmd.program);
-        c.args(&cmd.args).current_dir(&cmd.dir).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).process_group(0);
+        c.args(&cmd.args).current_dir(&cmd.dir).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        #[cfg(unix)]
+        std::os::unix::process::CommandExt::process_group(&mut c, 0);
         c.env("PATH", tool_path());
         for (k, v) in &cmd.env {
             c.env(k, v);
@@ -166,8 +167,7 @@ impl Job {
             st.cancel
         };
         if cancelled {
-            // SAFETY: signals the child's own process group (made with process_group(0)).
-            unsafe { libc::kill(-group, libc::SIGTERM) };
+            terminate(group);
         }
         let out = child.stdout.take().expect("piped");
         let err = child.stderr.take().expect("piped");
@@ -232,8 +232,7 @@ impl Job {
         let mut st = self.state();
         st.cancel = true;
         if let Some(g) = st.group {
-            // SAFETY: signals the child's own process group (made with process_group(0)).
-            unsafe { libc::kill(-g, libc::SIGTERM) };
+            terminate(g);
         }
     }
 
@@ -303,8 +302,22 @@ fn plain(line: &str) -> String {
     out
 }
 
+/// Stop the command `group` leads and everything it started.
+#[cfg(unix)]
+fn terminate(group: i32) {
+    // SAFETY: signals the child's own process group (made with process_group(0)).
+    unsafe { libc::kill(-group, libc::SIGTERM) };
+}
+
+/// Stop the command `group` (its pid) and its process tree.
+#[cfg(windows)]
+fn terminate(group: i32) {
+    let _ = Command::new("taskkill").args(["/T", "/F", "/PID", &group.to_string()]).stdout(Stdio::null()).stderr(Stdio::null()).status();
+}
+
 /// PATH for tools: an app started from the Finder gets a bare one, without
 /// cargo or Homebrew.
+#[cfg(unix)]
 fn tool_path() -> String {
     let home = std::env::var("HOME").unwrap_or_default();
     let mut parts: Vec<String> = vec![format!("{home}/.cargo/bin"), "/opt/homebrew/bin".into(), "/usr/local/bin".into()];
@@ -315,10 +328,17 @@ fn tool_path() -> String {
     parts.join(":")
 }
 
+/// PATH for tools: the user's own.
+#[cfg(windows)]
+fn tool_path() -> String {
+    std::env::var("PATH").unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     fn wait(job: &Job) {
         let t = Instant::now();
         while job.running() && t.elapsed() < Duration::from_secs(20) {
@@ -327,6 +347,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)] // its steps run sh, as Bloom's builds run Unix tools
     fn steps_run_in_order_and_stream_their_output() {
         let dir = std::env::temp_dir();
         let steps = vec![
@@ -353,6 +374,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)] // its steps run sh, as Bloom's builds run Unix tools
     fn a_failing_step_ends_the_job() {
         let steps = vec![Step::Run(Run::new("sh", &["-c", "exit 3"], std::env::temp_dir())), Step::Do(Box::new(|_: &Job| panic!("not reached")))];
         let job = Job::start(2, Kind::Build, "test".into(), None, steps);
@@ -361,6 +383,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)] // its steps run sh, as Bloom's builds run Unix tools
     fn cancel_stops_the_command_and_what_it_started() {
         let steps = vec![Step::Run(Run::new("sh", &["-c", "sleep 30 & wait"], std::env::temp_dir()))];
         let job = Job::start(3, Kind::Bench, "test".into(), None, steps);

@@ -94,6 +94,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)] // its steps run sleep
     fn one_job_of_a_kind_per_insert_at_a_time() {
         let mut d = Desk::default();
         let wait = || vec![Step::Run(super::super::job::Run::new("sleep", &["5"], std::env::temp_dir()))];

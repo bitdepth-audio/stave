@@ -130,8 +130,8 @@ mod tests {
     fn a_linked_checkout_is_seen() {
         let pinned = "[workspace.dependencies]\nstave = { git = \"https://github.com/stave-dsp/stave\", tag = \"v0.5.0\" }\n";
         assert_eq!(linked_to(pinned), None);
-        let linked = format!("{pinned}\n[patch.\"https://github.com/stave-dsp/stave\"]\nstave = {{ path = \"/Users/me/stave/crates/stave\" }}\n");
-        assert_eq!(linked_to(&linked).as_deref(), Some("/Users/me/stave/crates/stave"));
+        let linked = format!("{pinned}\n[patch.\"https://github.com/stave-dsp/stave\"]\nstave = {{ path = \"../stave/crates/stave\" }}\n");
+        assert_eq!(linked_to(&linked).as_deref(), Some("../stave/crates/stave"));
     }
 
     #[test]
@@ -141,7 +141,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("Cargo.toml"), "[package]\nname = \"stave-contour-vst3\"\n").unwrap();
         let c = Checkout::new(root.clone());
-        let found = c.crate_for("/Users/me/Library/Audio/Plug-Ins/VST3/BitdepthContour.vst3").map(|c| c.krate);
+        let found = c.crate_for("Library/Audio/Plug-Ins/VST3/BitdepthContour.vst3").map(|c| c.krate);
         assert_eq!(found.as_deref(), Some("stave-contour-vst3"));
         assert_eq!(c.crate_for("/x/BitdepthContour~4.vst3").map(|c| c.bundle).as_deref(), Some("BitdepthContour"));
         assert_eq!(c.crate_for("/x/FabFilter Pro-Q 3.vst3"), None);

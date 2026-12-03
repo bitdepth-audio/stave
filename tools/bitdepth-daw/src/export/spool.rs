@@ -79,11 +79,24 @@ pub fn sweep() {
     for e in dir.flatten() {
         let name = e.file_name();
         let pid = name.to_str().and_then(|n| n.split('-').next()).and_then(|p| p.parse::<u32>().ok());
-        let alive = |pid: u32| pid == me || unsafe { libc::kill(pid as libc::pid_t, 0) == 0 };
+        let alive = |pid: u32| pid == me || running(pid);
         if pid.is_none_or(|p| !alive(p)) {
             let _ = std::fs::remove_file(e.path());
         }
     }
+}
+
+/// Whether process `pid` is running.
+#[cfg(unix)]
+fn running(pid: u32) -> bool {
+    // SAFETY: signal 0 only checks that the process exists.
+    unsafe { libc::kill(pid as libc::pid_t, 0) == 0 }
+}
+
+/// Without a cheap check, every other process's spool is kept.
+#[cfg(not(unix))]
+fn running(_pid: u32) -> bool {
+    true
 }
 
 /// One tap's growing recording.
