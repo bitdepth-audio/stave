@@ -36,6 +36,7 @@
 //! param_change.rs  ParamChange: index + frame + normalized value
 //! param_info.rs    ParamInfo: one param's fixed facts, by index
 //! expression.rs    Expression: CC, pitch bend, pressure at a frame
+//! midi_out.rs      MidiOut: notes as MIDI 1.0, or MPE, for MIDI-only plugins
 //! task_pool.rs     TaskPool: the engine's workers, lent to a plugin
 //! transport.rs     TransportInfo: the song position a block starts at
 //! block.rs         Block: everything one process call carries
@@ -52,6 +53,7 @@ mod block;
 mod controller;
 mod editor_owner;
 mod expression;
+mod midi_out;
 mod notices;
 mod param_change;
 mod param_info;
@@ -66,6 +68,7 @@ pub use editor_owner::EditorOwner;
 pub use expression::{
     Expression, ExpressionKind, VST3_AFTER_TOUCH, VST3_CONTROLLERS, VST3_PITCH_BEND,
 };
+pub use midi_out::{note_bytes, MidiOut};
 pub use notices::Notices;
 pub use param_change::ParamChange;
 pub use param_info::ParamInfo;

@@ -599,6 +599,7 @@ mod tests {
             beat: 0.0,
             len: 0.5,
             velocity: 0.8,
+            ..Default::default()
         };
         let first = add_midi_clip(&st, 1, 0.0, 4.0, vec![note(60)]).unwrap();
         add_midi_clip(&st, 1, 4.0, 4.0, vec![note(65)]).unwrap();

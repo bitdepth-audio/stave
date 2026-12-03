@@ -28,6 +28,7 @@ impl DriverEngine for AudioEngine {
     /// One `process` call over the cycle's device channels.
     fn render(&mut self, io: &mut IoContext) {
         let frames = io.frames();
+        let host = io.output_time().host_time;
         let (ins, mut outs) = io.split();
         let mut in_refs: [&[f32]; MAX_DEVICE_CHANNELS] = [&[]; MAX_DEVICE_CHANNELS];
         let n_in = ins.channels().min(MAX_DEVICE_CHANNELS);
@@ -40,6 +41,6 @@ impl DriverEngine for AudioEngine {
         for (r, ch) in out_refs.iter_mut().zip(outs.each_mut()) {
             *r = ch;
         }
-        self.process(&in_refs[..n_in], &mut out_refs[..n_out], frames);
+        self.process_at(&in_refs[..n_in], &mut out_refs[..n_out], frames, host);
     }
 }

@@ -252,6 +252,14 @@ unsafe fn create_instance<P: Vst3Export>(iid: FidString, obj: *mut *mut c_void) 
             vtbl: ptr::null(),
             parent: ptr::null_mut(),
         },
+        note_expression: NoteExpressionObj {
+            vtbl: ptr::null(),
+            parent: ptr::null_mut(),
+        },
+        physical_ui: PhysicalUiObj {
+            vtbl: ptr::null(),
+            parent: ptr::null_mut(),
+        },
         pcr: PcrObj {
             vtbl: ptr::null(),
             parent: ptr::null_mut(),
@@ -297,6 +305,10 @@ unsafe fn create_instance<P: Vst3Export>(iid: FidString, obj: *mut *mut c_void) 
         (*inst).controller.parent = inst;
         (*inst).midi_mapping.vtbl = midi_mapping_vtbl::<P>();
         (*inst).midi_mapping.parent = inst;
+        (*inst).note_expression.vtbl = note_expression_vtbl::<P>();
+        (*inst).note_expression.parent = inst;
+        (*inst).physical_ui.vtbl = physical_ui_vtbl::<P>();
+        (*inst).physical_ui.parent = inst;
         (*inst).pcr.vtbl = ptr::addr_of!((*inst).pcr_vtbl);
         (*inst).pcr.parent = inst;
         (*inst).unit_info.vtbl = ptr::addr_of!((*inst).unit_info_vtbl);

@@ -37,6 +37,10 @@ pub struct AudioEngine {
     pub(super) notes_off: bool,
     /// The transport position after the last callback, for the handle.
     pub(super) position: Arc<AtomicU64>,
+    /// Each device cycle's song frame and host time (see [`Self::process_at`]).
+    pub(super) clock: Arc<crate::clock::Clock>,
+    /// The host time the next `process` call's first sample plays at.
+    anchor_host: Option<u64>,
     pub(super) compile_env: Arc<SharedEnv>,
     stats: Arc<UtilHistogram>,
     collector: Option<Collector>,
@@ -75,6 +79,8 @@ impl AudioEngine {
             transport: Transport::default(),
             notes_off: false,
             position,
+            clock: Arc::default(),
+            anchor_host: None,
             compile_env,
             stats,
             collector: Some(Collector::spawn(retired)),
@@ -91,6 +97,13 @@ impl AudioEngine {
     pub fn process(&mut self, inputs: &[&[f32]], outputs: &mut [&mut [f32]], frames: usize) {
         let start = Instant::now();
         self.intake(frames.min(self.max_block));
+        if let Some(host) = self.anchor_host.take() {
+            self.clock.publish(crate::clock::Anchor {
+                frame: self.transport.position,
+                host,
+                playing: self.transport.playing,
+            });
+        }
         let mut offset = 0;
         while offset < frames {
             let n = self.next_block((frames - offset).min(self.max_block));
@@ -102,6 +115,20 @@ impl AudioEngine {
             let period = frames as f64 / self.sample_rate;
             self.stats.record(start.elapsed().as_secs_f64() / period);
         }
+    }
+
+    /// [`process`](Self::process) for a device cycle whose first sample
+    /// plays at host time `host`: also publishes the cycle's anchor to
+    /// the handle's [`clock`](crate::EngineHandle::clock).
+    pub fn process_at(
+        &mut self,
+        inputs: &[&[f32]],
+        outputs: &mut [&mut [f32]],
+        frames: usize,
+        host: u64,
+    ) {
+        self.anchor_host = Some(host);
+        self.process(inputs, outputs, frames);
     }
 
     /// Whether every engine thread — each pool worker (current start hook
