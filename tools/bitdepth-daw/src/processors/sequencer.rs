@@ -150,21 +150,13 @@ impl Sequenced {
             if n.on >= pos && room(&self.events) {
                 self.events.push(Event::new(
                     (n.on - pos) as u32,
-                    EventKind::NoteOn {
-                        channel: 0,
-                        key: n.key,
-                        velocity: n.velocity,
-                    },
+                    EventKind::note_on(0, n.key, n.velocity),
                 ));
             }
             if n.off >= pos && n.off < end && room(&self.events) {
                 self.events.push(Event::new(
                     (n.off - pos) as u32,
-                    EventKind::NoteOff {
-                        channel: 0,
-                        key: n.key,
-                        velocity: 0.0,
-                    },
+                    EventKind::note_off(0, n.key, 0.0),
                 ));
             }
         }
@@ -359,40 +351,16 @@ mod tests {
             got,
             vec![
                 (0, Event::new(40, sustain(1.0))),
-                (
-                    0,
-                    Event::new(
-                        40,
-                        EventKind::NoteOn {
-                            channel: 0,
-                            key: 60,
-                            velocity: 1.0
-                        }
-                    )
-                ),
+                (0, Event::new(40, EventKind::note_on(0, 60, 1.0))),
                 (1, Event::new(22, bend)),
-                (
-                    1,
-                    Event::new(
-                        72,
-                        EventKind::NoteOff {
-                            channel: 0,
-                            key: 60,
-                            velocity: 0.0
-                        }
-                    )
-                ),
+                (1, Event::new(72, EventKind::note_off(0, 60, 0.0))),
                 (2, Event::new(44, sustain(0.0))),
             ]
         );
         // A jump back to 160 (a locate or loop wrap): the pedal and bend
         // set before it are sent again at its first frame, latest first.
         let chased = run(&mut s, &seen, &[160]);
-        let off = EventKind::NoteOff {
-            channel: 0,
-            key: 60,
-            velocity: 0.0,
-        };
+        let off = EventKind::note_off(0, 60, 0.0);
         assert_eq!(
             chased,
             vec![
