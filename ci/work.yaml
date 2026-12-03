@@ -128,7 +128,7 @@ steps:
             printf 'checks-revision=%s\n' "$(git rev-parse HEAD)" >> "$CTRL_OUTPUT"
             bash ci/tools.sh install alsa
             cargo fmt --all --check
-            cargo clippy --workspace --all-targets --no-deps --locked -- -D warnings
+            bash ci/tools.sh run cargo clippy --workspace --all-targets --no-deps --locked -- -D warnings
             packages=
             for manifest in $(git diff --name-only "$base" HEAD | xargs -n1 dirname 2>/dev/null | sort -u); do
               dir=$manifest
@@ -138,5 +138,5 @@ steps:
               [ -n "$name" ] && packages="$packages -p $name"
             done
             if [ -n "$packages" ]; then
-              cargo test --locked $packages
+              bash ci/tools.sh run cargo test --locked $packages
             fi
