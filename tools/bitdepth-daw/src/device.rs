@@ -177,6 +177,7 @@ impl Device {
                     output_names: names.iter().find(|d| d.id == cfg.output).map(|d| d.output_names.clone()).unwrap_or_default(),
                     latency_ms: (lat.input.map_or(0.0, |d| d.millis(rate)), lat.output.millis(rate)),
                     problem,
+                    exec: String::new(),
                 }
             }
             _ => DeviceStatus { problem, ..DeviceStatus::default() },
