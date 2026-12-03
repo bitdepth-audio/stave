@@ -226,41 +226,46 @@ impl Sequenced {
         )
     }
 
-    /// Push `e` if there is room; count it otherwise.
-    fn push(&mut self, e: Event) {
-        if self.events.len() < self.events.capacity() {
-            self.events.push(e);
-        } else {
-            self.dropped.fetch_add(1, Ordering::Relaxed);
-        }
-    }
-
     /// The notes and expression in `[pos, end)` as events, after the
     /// engine's own (and, on a start or jump, the chased expression).
     fn gather(&mut self, delivered: &[Event], t: Transport, frames: usize) {
         self.events.clear();
+        let Self {
+            part,
+            events,
+            dropped,
+            since,
+            expected,
+            ..
+        } = self;
+        let mut push = |e: Event| {
+            if events.len() < events.capacity() {
+                events.push(e);
+            } else {
+                dropped.fetch_add(1, Ordering::Relaxed);
+            }
+        };
         for e in delivered {
-            self.push(*e);
+            push(*e);
         }
         if !t.playing {
-            self.expected = None;
+            *expected = None;
             return;
         }
         let (pos, end) = (t.position, t.position + frames as u64);
-        if self.expected != Some(pos) {
-            self.chase(pos);
-            self.since = pos;
+        if *expected != Some(pos) {
+            chase(part, pos, &mut push);
+            *since = pos;
         }
-        self.expected = Some(end);
-        let part = std::mem::replace(&mut self.part, Part::empty());
+        *expected = Some(end);
         let first = part.expression.partition_point(|x| x.at < pos);
         for x in part.expression[first..].iter().take_while(|x| x.at < end) {
-            self.push(Event::new((x.at - pos) as u32, x.kind));
+            push(Event::new((x.at - pos) as u32, x.kind));
         }
         let from = part.notes.partition_point(|n| n.on + part.longest < pos);
         for n in part.notes[from..].iter().take_while(|n| n.on < end) {
             if n.on >= pos {
-                self.push(Event::new(
+                push(Event::new(
                     (n.on - pos) as u32,
                     EventKind::NoteOn {
                         channel: 0,
@@ -272,7 +277,7 @@ impl Sequenced {
                 ));
             }
             if n.off >= pos && n.off < end {
-                self.push(Event::new(
+                push(Event::new(
                     (n.off - pos) as u32,
                     EventKind::NoteOff {
                         channel: 0,
@@ -284,42 +289,42 @@ impl Sequenced {
             }
         }
         // After the notes: at one frame a note-on comes before its moves.
-        let first = part.note_expression.partition_point(|x| x.at < pos);
-        let since = self.since;
-        for x in part.note_expression[first..]
-            .iter()
-            .take_while(|x| x.at < end)
-            .filter(|x| x.on >= since)
-        {
-            self.push(Event::new(
-                (x.at - pos) as u32,
-                EventKind::NoteExpr {
-                    id: x.id,
-                    channel: 0,
-                    key: x.key,
-                    kind: x.kind,
-                    value: x.value,
-                },
-            ));
+        if !part.note_expression.is_empty() {
+            let first = part.note_expression.partition_point(|x| x.at < pos);
+            let since = *since;
+            for x in part.note_expression[first..]
+                .iter()
+                .take_while(|x| x.at < end)
+                .filter(|x| x.on >= since)
+            {
+                push(Event::new(
+                    (x.at - pos) as u32,
+                    EventKind::NoteExpr {
+                        id: x.id,
+                        channel: 0,
+                        key: x.key,
+                        kind: x.kind,
+                        value: x.value,
+                    },
+                ));
+            }
         }
-        self.part = part;
         // Stable: at one frame, the engine's all-notes-off stays first,
         // expression before notes, a note-off before a later note-on of
         // the same key, and a note-on before its moves.
-        sort_by_frame(&mut self.events);
+        sort_by_frame(events);
     }
+}
 
-    /// Each controller's last value before `pos`, at frame 0.
-    fn chase(&mut self, pos: u64) {
-        let mut seen = [false; SLOTS];
-        let before = self.part.expression.partition_point(|x| x.at < pos);
-        for i in (0..before).rev() {
-            let kind = self.part.expression[i].kind;
-            let Some(s) = slot(&kind) else { continue };
-            if !seen[s] {
-                seen[s] = true;
-                self.push(Event::new(0, kind));
-            }
+/// Each controller's last value before `pos`, at frame 0.
+fn chase(part: &Part, pos: u64, push: &mut impl FnMut(Event)) {
+    let mut seen = [false; SLOTS];
+    let before = part.expression.partition_point(|x| x.at < pos);
+    for x in part.expression[..before].iter().rev() {
+        let Some(s) = slot(&x.kind) else { continue };
+        if !seen[s] {
+            seen[s] = true;
+            push(Event::new(0, x.kind));
         }
     }
 }

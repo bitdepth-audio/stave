@@ -105,8 +105,8 @@ fn sequencer_cost() {
     for playing in [false, true] {
         let runs: Vec<f64> = (0..10).map(|_| run(playing) * 1e3).collect();
         let mean = runs.iter().sum::<f64>() / runs.len() as f64;
-        let sd = (runs.iter().map(|r| (r - mean).powi(2)).sum::<f64>() / (runs.len() - 1) as f64)
-            .sqrt();
+        let sd =
+            (runs.iter().map(|r| (r - mean).powi(2)).sum::<f64>() / (runs.len() - 1) as f64).sqrt();
         println!(
             "sequencer_cost {}: {mean:.3} ± {sd:.3} ms CPU per 60 s (10 tracks, 64-frame blocks)",
             if playing { "playing" } else { "idle" }
