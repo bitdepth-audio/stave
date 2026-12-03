@@ -65,9 +65,11 @@ impl Bundle {
             return Err("this is not a Bloom settings file".into());
         }
         match head.version {
-            Some(v) if v > VERSION => return Err(format!(
+            Some(v) if v > VERSION => {
+                return Err(format!(
                 "these settings come from a newer Bloom (format {v}); update Bloom to import them"
-            )),
+            ))
+            }
             Some(_) => {}
             None => return Err("this settings file has no version".into()),
         }
@@ -163,7 +165,8 @@ mod tests {
         let mut p = Prefs::fresh();
         p.device.buffer_frames = 256;
         p.device.output = Some("UAD Apollo".into());
-        p.library_roots = vec![PathBuf::from("/Volumes/Samples")];
+        // Absolute on every OS (a Windows path needs its drive).
+        p.library_roots = vec![std::env::temp_dir().join("Samples")];
         p.recent = vec![std::env::temp_dir().join("Bitdepth/Song")];
         p
     }

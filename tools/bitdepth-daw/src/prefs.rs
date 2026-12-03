@@ -338,7 +338,8 @@ mod tests {
         p.io.clear();
         p.library_roots = vec![PathBuf::from("relative/samples")];
         assert!(p.check().is_err());
-        p.library_roots = vec![PathBuf::from("/Volumes/Samples")];
+        // Absolute on every OS (a Windows path needs its drive).
+        p.library_roots = vec![std::env::temp_dir().join("Samples")];
         p.recent = vec![PathBuf::from("/elsewhere/Song")];
         assert!(p.check().is_ok());
         assert!(p.portable().recent.is_empty());

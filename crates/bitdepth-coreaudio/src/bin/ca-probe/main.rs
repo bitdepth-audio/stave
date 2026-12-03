@@ -2,7 +2,6 @@
 //! a quiet sine, and reports callback timing, overloads, latency and
 //! workgroup membership. Output-only sine by default, so no feedback.
 
-#[cfg(target_os = "macos")]
 mod args;
 #[cfg(target_os = "macos")]
 mod probe;
@@ -13,23 +12,31 @@ mod stats;
 #[cfg(target_os = "macos")]
 mod workers;
 
-#[cfg(target_os = "macos")]
 fn main() {
     let args = match args::parse(std::env::args().skip(1)) {
-        Ok(a) => a,
+        Ok(Some(a)) => a,
+        Ok(None) => {
+            println!("{}", args::USAGE);
+            return;
+        }
         Err(msg) => {
             eprintln!("{msg}");
             std::process::exit(2);
         }
     };
-    if let Err(e) = probe::run(&args) {
+    probe(&args);
+}
+
+#[cfg(target_os = "macos")]
+fn probe(args: &args::Args) {
+    if let Err(e) = probe::run(args) {
         eprintln!("ca-probe: {e}");
         std::process::exit(1);
     }
 }
 
 #[cfg(not(target_os = "macos"))]
-fn main() {
+fn probe(_: &args::Args) {
     eprintln!("ca-probe: CoreAudio is only available on macOS");
     std::process::exit(1);
 }

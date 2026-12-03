@@ -222,7 +222,8 @@ mod tests {
             bundle: "BitdepthContour".into(),
         };
         let run = on_host(&c, Path::new("/s"), &krate);
-        assert_eq!(run.program, "/s/scripts/offload.sh");
+        // A path, so compared as one: Windows joins with `\`.
+        assert_eq!(Path::new(&run.program), Path::new("/s/scripts/offload.sh"));
         assert_eq!(run.args[..3], ["macos", "--", "bash"]);
         assert!(run.args[4].contains("make_bundle \"$1\" release build vst3"));
         assert_eq!(run.args[6], "stave-contour-vst3");

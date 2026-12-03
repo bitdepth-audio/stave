@@ -464,8 +464,28 @@ fn cpu_seconds() -> f64 {
     tv(u.ru_utime) + tv(u.ru_stime)
 }
 
-/// No `getrusage` here: the meter reads zero.
-#[cfg(not(unix))]
+#[cfg(windows)]
 fn cpu_seconds() -> f64 {
-    0.0
+    use windows_sys::Win32::Foundation::FILETIME;
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
+    let zero = FILETIME {
+        dwLowDateTime: 0,
+        dwHighDateTime: 0,
+    };
+    let [mut created, mut exited, mut kernel, mut user] = [zero; 4];
+    // SAFETY: the current-process pseudo handle needs no closing; each
+    // pointer is to a FILETIME we own.
+    unsafe {
+        GetProcessTimes(
+            GetCurrentProcess(),
+            &mut created,
+            &mut exited,
+            &mut kernel,
+            &mut user,
+        );
+    }
+    // FILETIMEs count 100 ns ticks.
+    let ticks =
+        |t: FILETIME| (u64::from(t.dwHighDateTime) << 32 | u64::from(t.dwLowDateTime)) as f64;
+    (ticks(kernel) + ticks(user)) / 1e7
 }

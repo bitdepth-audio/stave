@@ -22,6 +22,10 @@ fn take(args: &mut Vec<String>, flag: &str) -> Result<Option<String>, String> {
 
 fn run() -> Result<(), String> {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|a| a == "--help" || a == "-h") {
+        println!("{USAGE}");
+        return Ok(());
+    }
     if args.first().map(String::as_str) != Some("add") {
         return Err(USAGE.into());
     }

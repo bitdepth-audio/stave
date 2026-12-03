@@ -2,3 +2,7 @@
 # the tests and by scripts/ngspice-simulate.py: LF on every checkout.
 crates/stave-test/spice/*.plan text eol=lf
 crates/stave-test/spice/*.table text eol=lf
+# bloom-mcp's tools/list snapshot is compared byte for byte with the
+# listing the server builds: LF on every checkout, so it is one file on
+# every OS.
+tools/bloom-mcp/tests/snapshots/*.json text eol=lf

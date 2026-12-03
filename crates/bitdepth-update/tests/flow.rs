@@ -185,7 +185,7 @@ fn an_app_changed_after_signing_is_refused() {
     let app = support::app(&dir, ID, "0.2.0");
     assert!(trust::codesign(&app).is_ok());
     std::fs::write(
-        app.join("Contents/MacOS/Bitdepth"),
+        app.join("Contents/MacOS/Bloom"),
         "#!/bin/sh\necho changed\n",
     )
     .unwrap();

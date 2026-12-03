@@ -1,5 +1,7 @@
 //! Command-line flags.
 
+// Read only by the probe, which is macOS-only; parsing is tested everywhere.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub struct Args {
     pub frames: u32,
     pub rate: f64,
@@ -14,7 +16,8 @@ pub const USAGE: &str = "usage: ca-probe [--frames N=64] [--rate HZ=48000] [--se
 Plays a -30 dBFS sine on the default output (input is opened but only \
 monitored with --thru).";
 
-pub fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
+/// The flags, or `None` for `--help`.
+pub fn parse(mut it: impl Iterator<Item = String>) -> Result<Option<Args>, String> {
     let mut a = Args {
         frames: 64,
         rate: 48000.0,
@@ -32,14 +35,14 @@ pub fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
             "--workers" => a.workers = num(&value("--workers")?)?,
             "--thru" => a.thru = true,
             "--output-only" => a.output_only = true,
-            "-h" | "--help" => return Err(USAGE.into()),
+            "-h" | "--help" => return Ok(None),
             other => return Err(format!("unknown flag {other}\n{USAGE}")),
         }
     }
     if a.thru && a.output_only {
         return Err("--thru needs input; drop --output-only".into());
     }
-    Ok(a)
+    Ok(Some(a))
 }
 
 fn num<T: std::str::FromStr>(s: &str) -> Result<T, String> {
@@ -51,7 +54,7 @@ mod tests {
     use super::*;
 
     fn p(s: &str) -> Result<Args, String> {
-        parse(s.split_whitespace().map(String::from))
+        parse(s.split_whitespace().map(String::from)).map(|a| a.expect("not --help"))
     }
 
     #[test]
@@ -69,5 +72,10 @@ mod tests {
         assert!(p("--frames").is_err());
         assert!(p("--bogus").is_err());
         assert!(p("--thru --output-only").is_err());
+        assert!(
+            parse(["--frames", "128", "--help"].map(String::from).into_iter())
+                .unwrap()
+                .is_none()
+        );
     }
 }

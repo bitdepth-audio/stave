@@ -105,10 +105,25 @@ fn running(pid: u32) -> bool {
     unsafe { libc::kill(pid as libc::pid_t, 0) == 0 }
 }
 
-/// Without a cheap check, every other process's spool is kept.
-#[cfg(not(unix))]
-fn running(_pid: u32) -> bool {
-    true
+/// Whether process `pid` is running.
+#[cfg(windows)]
+fn running(pid: u32) -> bool {
+    use windows_sys::Win32::Foundation::{CloseHandle, STILL_ACTIVE};
+    use windows_sys::Win32::System::Threading::{
+        GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    // SAFETY: OpenProcess only queries; a handle it returns is closed below.
+    let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+    if process.is_null() {
+        // No such process; or one we may not look at (another user's), which is not a Bloom of ours.
+        return false;
+    }
+    let mut code = 0u32;
+    // SAFETY: `process` is open with query rights; `code` is ours to write.
+    let asked = unsafe { GetExitCodeProcess(process, &mut code) };
+    // SAFETY: `process` was opened above and is closed once.
+    unsafe { CloseHandle(process) };
+    asked != 0 && code == STILL_ACTIVE as u32
 }
 
 /// One tap's growing recording.

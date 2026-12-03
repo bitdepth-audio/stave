@@ -15,6 +15,10 @@ libc = { workspace = true }
 # `AudioEngine` as a `bitdepth_coreaudio::DriverEngine` (feature `coreaudio`).
 bitdepth-coreaudio = { path = "../bitdepth-coreaudio", optional = true }
 
+# Process CPU time (GetProcessTimes) for the bench binary on Windows.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading"] }
+
 [features]
 default = ["coreaudio"]
 # Run the engine on CoreAudio through `bitdepth_coreaudio::Driver`.

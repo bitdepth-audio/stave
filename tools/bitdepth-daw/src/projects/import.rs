@@ -45,7 +45,7 @@ pub fn import(project: &Path, source: &Path, rate: u32) -> Result<Imported, Stri
             .and_then(|e| e.to_str())
             .is_some_and(|e| e.eq_ignore_ascii_case("wav"));
         if is_wav && decoded.rate == rate {
-            let file = inside.to_string_lossy().into_owned();
+            let file = session_path(inside);
             let media = media::load(project, &file)?;
             return Ok(Imported { file, name, media });
         }
@@ -65,14 +65,17 @@ pub fn import(project: &Path, source: &Path, rate: u32) -> Result<Imported, Stri
     };
     wav::write(&tmp, &audio).map_err(|e| format!("{e}"))?;
     std::fs::rename(&tmp, &dest).map_err(|e| format!("could not write {}: {e}", dest.display()))?;
-    let file = dest
-        .strip_prefix(project)
-        .unwrap_or(&dest)
-        .to_string_lossy()
-        .into_owned();
+    let file = session_path(dest.strip_prefix(project).unwrap_or(&dest));
     // Played from the file just written, streamed like any other.
     let media = media::load(project, &file)?;
     Ok(Imported { file, name, media })
+}
+
+/// A path inside the project as the session stores it: `/` between its
+/// parts on every OS, so a session file opens anywhere.
+fn session_path(inside: &Path) -> String {
+    let parts: Vec<_> = inside.iter().map(|p| p.to_string_lossy()).collect();
+    parts.join("/")
 }
 
 /// `<dir>/<name>.wav`, or `<name> 2.wav`, `<name> 3.wav` … if taken.

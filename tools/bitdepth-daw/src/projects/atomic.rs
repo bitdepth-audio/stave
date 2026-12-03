@@ -1,8 +1,9 @@
 //! Atomic file writes: the bytes go to a temporary file beside the
 //! target, reach the disk (`F_FULLFSYNC` on macOS, which flushes the
 //! drive's own cache too), and are renamed over the target; the folder is
-//! synced so the rename itself survives a power cut. A reader sees the
-//! old file or the new one, never a torn mix.
+//! synced (on Windows, the rename is written through) so the rename itself
+//! survives a power cut. A reader sees the old file or the new one, never
+//! a torn mix.
 
 use std::fs::File;
 use std::io::Write;
@@ -24,13 +25,45 @@ pub fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
         let mut f = File::create(&tmp)?;
         f.write_all(bytes)?;
         flush(&f)?;
-        std::fs::rename(&tmp, path)?;
-        flush(&File::open(dir)?)
+        drop(f);
+        replace(&tmp, path, dir)
     })();
     if written.is_err() {
         let _ = std::fs::remove_file(&tmp);
     }
     written.map_err(fail)
+}
+
+/// Rename `from` over `to` and push the rename to the disk.
+#[cfg(unix)]
+fn replace(from: &Path, to: &Path, dir: &Path) -> std::io::Result<()> {
+    std::fs::rename(from, to)?;
+    flush(&File::open(dir)?)
+}
+
+/// Rename `from` over `to` and push the rename to the disk. Windows
+/// cannot open a folder as a file to sync it; `MOVEFILE_WRITE_THROUGH`
+/// returns only once the rename is on the disk instead.
+#[cfg(windows)]
+fn replace(from: &Path, to: &Path, _dir: &Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{
+        MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
+    };
+    let wide = |p: &Path| -> Vec<u16> { p.as_os_str().encode_wide().chain([0]).collect() };
+    let (from, to) = (wide(from), wide(to));
+    // SAFETY: both are NUL-terminated wide strings that outlive the call.
+    let moved = unsafe {
+        MoveFileExW(
+            from.as_ptr(),
+            to.as_ptr(),
+            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+        )
+    };
+    if moved == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 /// Push a file's data (or a folder's entries) all the way to the disk.

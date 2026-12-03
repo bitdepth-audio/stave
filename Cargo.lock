@@ -456,6 +456,7 @@ dependencies = [
  "stave-dsp",
  "stave-host",
  "symphonia",
+ "windows-sys 0.61.2",
  "winit",
 ]
 
@@ -478,6 +479,7 @@ dependencies = [
  "crossbeam-queue",
  "crossbeam-utils",
  "libc",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
