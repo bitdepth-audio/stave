@@ -99,7 +99,8 @@ fn element<P: AuExport>(
     element: sys::AudioUnitElement,
 ) -> Result<(), OSStatus> {
     let count = match scope {
-        sys::kAudioUnitScope_Global | sys::kAudioUnitScope_Output => 1,
+        sys::kAudioUnitScope_Global => 1,
+        sys::kAudioUnitScope_Output => formats::output_elements::<P>(),
         sys::kAudioUnitScope_Input => formats::input_elements::<P>(),
         _ => return Err(sys::kAudioUnitErr_InvalidScope),
     };
@@ -293,14 +294,15 @@ fn get<P: AuExport>(
         kAudioUnitProperty_StreamFormat => {
             let props = lock(&inst.props);
             let channels = if scope == kAudioUnitScope_Output {
-                props.output
+                props.outputs[elem as usize]
             } else {
                 props.inputs[elem as usize]
             };
             out.put(formats::canonical(props.sample_rate, channels))
         }
         kAudioUnitProperty_ElementCount => out.put(match scope {
-            kAudioUnitScope_Global | kAudioUnitScope_Output => 1u32,
+            kAudioUnitScope_Global => 1u32,
+            kAudioUnitScope_Output => formats::output_elements::<P>() as u32,
             kAudioUnitScope_Input => formats::input_elements::<P>() as u32,
             _ => 0,
         }),
@@ -541,7 +543,7 @@ fn set_format<P: AuExport>(
     {
         let mut props = lock(&inst.props);
         let current = if scope == sys::kAudioUnitScope_Output {
-            props.output
+            props.outputs[elem as usize]
         } else {
             props.inputs[elem as usize]
         };
@@ -550,7 +552,7 @@ fn set_format<P: AuExport>(
                 return sys::kAudioUnitErr_PropertyNotWritable;
             }
             match scope {
-                sys::kAudioUnitScope_Output => props.output = f.mChannelsPerFrame,
+                sys::kAudioUnitScope_Output => props.outputs[elem as usize] = f.mChannelsPerFrame,
                 _ => props.inputs[elem as usize] = f.mChannelsPerFrame,
             }
         }

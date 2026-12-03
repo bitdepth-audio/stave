@@ -219,24 +219,52 @@ impl<'a> Process<'a> {
         Some(channels(bus))
     }
 
-    /// Zero the main output and flag it silent: what a disabled instance
+    /// Aux output bus `bus` (1 and up: after the main output)'s channel
+    /// pointers, marked not silent; `None` when the host gave no such bus
+    /// or no buffers for it (an inactive bus).
+    pub(crate) fn aux_output(&self, bus: usize) -> Option<&'a [*mut f32]> {
+        if bus == 0 || bus >= self.0.num_outputs.max(0) as usize || self.0.outputs.is_null() {
+            return None;
+        }
+        // SAFETY: `outputs` holds `num_outputs` buses, and the plugin
+        // owns their silence flags for the call.
+        let buffers = unsafe { &mut *self.0.outputs.add(bus) };
+        buffers.silence_flags = 0;
+        let buffers: &'a AudioBusBuffers = buffers;
+        channels(buffers)
+    }
+
+    /// Every output bus the host passed: what silencing walks.
+    fn output_buses(&self) -> &'a mut [AudioBusBuffers] {
+        if self.0.outputs.is_null() {
+            return &mut [];
+        }
+        // SAFETY: `outputs` holds `num_outputs` buses, and the plugin
+        // owns them for the call; callers hold the slice only briefly,
+        // never beside another borrow of a bus.
+        unsafe {
+            core::slice::from_raw_parts_mut(self.0.outputs, self.0.num_outputs.max(0) as usize)
+        }
+    }
+
+    /// Zero every output bus and flag it silent: what a disabled instance
     /// plays.
     pub(crate) fn silence_output(&self) {
         let frames = self.0.num_samples.max(0) as usize;
-        if let Some(Some(channels)) = self.output() {
-            for &channel in channels.iter().filter(|c| !c.is_null()) {
+        for bus in self.output_buses() {
+            for &channel in channels(bus).unwrap_or(&[]).iter().filter(|c| !c.is_null()) {
                 // SAFETY: an output channel is writable for `num_samples`
                 // (SDK).
                 unsafe { core::slice::from_raw_parts_mut(channel, frames) }.fill(0.0);
             }
-            self.mark_output_silent();
         }
+        self.mark_output_silent();
     }
 
-    /// Every output channel silent (the SDK's hint to skip them).
+    /// Every channel of every output bus silent (the SDK's hint to skip
+    /// them).
     pub(crate) fn mark_output_silent(&self) {
-        // SAFETY: as in `output`; only reached after it returned buffers.
-        if let Some(bus) = unsafe { self.0.outputs.as_mut() } {
+        for bus in self.output_buses() {
             bus.silence_flags = (1u64 << bus.num_channels.clamp(0, 63) as u64).wrapping_sub(1);
         }
     }

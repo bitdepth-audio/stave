@@ -1,6 +1,6 @@
 //! CLAP audio-ports extension: ports are DERIVED from the
-//! plugin's declared `Layout` — main + aux inputs in declaration
-//! order, names from the `Aux` declarations. audio-ports-config
+//! plugin's declared `Layout` — main + aux inputs and main + aux
+//! outputs in declaration order, names from the `Aux` declarations. audio-ports-config
 //! (the declared SET) joins here with negotiation.
 
 use core::ffi::c_char;
@@ -34,9 +34,10 @@ pub(crate) unsafe extern "C" fn audio_ports_count<P: ClapExport>(
             if is_input {
                 // Main (if any) + declared aux ports, in declaration order.
                 let main = if ports.input_channels() > 0 { 1 } else { 0 };
-                main + ports.aux.len() as u32
+                main + ports.aux_in.len() as u32
             } else if ports.output_channels() > 0 {
-                1
+                // Main + declared aux outputs, in declaration order.
+                1 + ports.aux_out.len() as u32
             } else {
                 0
             }
@@ -85,16 +86,21 @@ fn port_info(
         } else {
             // Aux ports follow the main input, declaration order.
             let aux = ports
-                .aux
+                .aux_in
                 .get((index - main) as usize)
                 .ok_or(CallError::IndexOutOfRange(index.into()))?;
             (aux.channels, 0, aux.name)
         }
-    } else {
-        if index != 0 || ports.output_channels() == 0 {
-            return Err(CallError::IndexOutOfRange(index.into()));
-        }
+    } else if index == 0 && ports.output_channels() > 0 {
         (ports.output, sys::CLAP_AUDIO_PORT_IS_MAIN, "main")
+    } else {
+        // Aux outputs follow the main output, declaration order.
+        let aux = index
+            .checked_sub(1)
+            .filter(|_| ports.output_channels() > 0)
+            .and_then(|a| ports.aux_out.get(a as usize))
+            .ok_or(CallError::IndexOutOfRange(index.into()))?;
+        (aux.channels, 0, aux.name)
     };
 
     out.id = index;
@@ -161,30 +167,38 @@ fn config_info<P: ClapExport>(
         .ok_or(CallError::IndexOutOfRange(index.into()))?;
     cfg.id = index;
     let main_ins = if member.input_channels() > 0 { 1 } else { 0 };
-    cfg.input_port_count = main_ins + member.aux.len() as u32;
-    cfg.output_port_count = if member.output_channels() > 0 { 1 } else { 0 };
+    cfg.input_port_count = main_ins + member.aux_in.len() as u32;
+    cfg.output_port_count = if member.output_channels() > 0 {
+        1 + member.aux_out.len() as u32
+    } else {
+        0
+    };
     cfg.has_main_input = member.input_channels() > 0;
     cfg.main_input_channel_count = member.input_channels() as u32;
     cfg.main_input_port_type = member.input.map_or(core::ptr::null(), port_type_for);
     cfg.has_main_output = member.output_channels() > 0;
     cfg.main_output_channel_count = member.output_channels() as u32;
     cfg.main_output_port_type = port_type_for(member.output);
-    // Name: main arrangement + aux summary, e.g. "stereo + sidechain".
-    let name: &str = if member.aux.is_empty() {
-        if member.input_channels() == 1 {
-            "mono"
-        } else {
-            "stereo"
-        }
-    } else {
-        if member.input_channels() == 1 {
-            "mono + sidechain"
-        } else {
-            "stereo + sidechain"
-        }
-    };
-    write_c_str(&mut cfg.name, name);
+    write_c_str(&mut cfg.name, &config_name(member));
     Ok(())
+}
+
+/// A configuration's name: the main arrangement and an aux summary,
+/// e.g. "stereo + sidechain", "stereo + 16 outs".
+fn config_name(member: &Layout) -> String {
+    let mut name = String::from(match member.input_channels() {
+        1 => "mono",
+        _ => "stereo",
+    });
+    if !member.aux_in.is_empty() {
+        name.push_str(" + sidechain");
+    }
+    match member.aux_out.len() {
+        0 => {}
+        1 => name.push_str(" + 1 out"),
+        n => name.push_str(&format!(" + {n} outs")),
+    }
+    name
 }
 
 pub(crate) unsafe extern "C" fn config_select<P: ClapExport>(
@@ -312,6 +326,38 @@ mod tests {
 
     /// An instrument (no audio in) or a declared note effect gets a note
     /// port, so CLAP hosts send it notes; an effect does not.
+    /// Aux outputs are ports after the main output, named as declared,
+    /// counted in their configuration, and nothing past them answers.
+    #[test]
+    fn aux_outputs_are_ports_after_the_main_output() {
+        use stave_core::{Aux, Channels};
+        const PADS: Layout = Layout {
+            aux_out: &[
+                Aux {
+                    name: "Kick",
+                    channels: Channels::Stereo,
+                },
+                Aux {
+                    name: "Snare",
+                    channels: Channels::Mono,
+                },
+            ],
+            ..Layout::INSTRUMENT
+        };
+        // SAFETY: zeroed is a valid port info (integers, a char array and
+        // a null port type).
+        let mut info: crate::sys::ClapAudioPortInfo = unsafe { core::mem::zeroed() };
+        super::port_info(PADS, 0, false, &mut info).unwrap();
+        assert_eq!(info.flags, crate::sys::CLAP_AUDIO_PORT_IS_MAIN);
+        super::port_info(PADS, 2, false, &mut info).unwrap();
+        assert_eq!((info.id, info.flags, info.channel_count), (2, 0, 1));
+        // SAFETY: `write_c_str` nul-terminates the name.
+        let name = unsafe { core::ffi::CStr::from_ptr(info.name.as_ptr()) };
+        assert_eq!(name, c"Snare");
+        assert!(super::port_info(PADS, 3, false, &mut info).is_err());
+        assert_eq!(super::config_name(&PADS), "stereo + 2 outs");
+    }
+
     #[test]
     fn instruments_and_note_effects_take_notes() {
         assert!(super::takes_notes::<Synth>());

@@ -34,7 +34,7 @@ impl Erased for TwoConfig {
 
     const LAYOUTS: &'static [Layout] = &[
         Layout {
-            aux: &[Aux {
+            aux_in: &[Aux {
                 name: "sidechain",
                 channels: Channels::Stereo,
             }],
@@ -44,7 +44,8 @@ impl Erased for TwoConfig {
         Layout {
             input: Some(Channels::Surround51),
             output: Channels::Surround51,
-            aux: &[],
+            aux_in: &[],
+            aux_out: &[],
         },
     ];
 

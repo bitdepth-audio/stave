@@ -169,9 +169,11 @@ impl Channels {
     }
 }
 
-/// An auxiliary input bus (a sidechain): named, with its channels. Aux
-/// buses are always optional to connect — a plugin must work with every
-/// aux silent or absent.
+/// An auxiliary bus beside the main one: named, with its channels. Aux
+/// buses are always optional to connect. An aux input (a sidechain) may
+/// be silent or absent, and a plugin must work either way; an aux output
+/// (a drum pad's own mixer channel) may go nowhere, and what the plugin
+/// writes to it is then dropped.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct Aux {
     pub name: &'static str,
@@ -185,13 +187,33 @@ pub struct Aux {
 /// layout, so there is no "is this combination supported" predicate for
 /// hosts to probe. `Plugin::LAYOUTS` lists the supported set in
 /// preference order; the host picks one.
+///
+/// An instrument with two extra stereo outputs, one per pad, beside its
+/// main mix:
+///
+/// ```
+/// use stave_core::{Aux, Channels, Layout};
+///
+/// const PADS: Layout = Layout {
+///     aux_out: &[
+///         Aux { name: "Kick", channels: Channels::Stereo },
+///         Aux { name: "Snare", channels: Channels::Stereo },
+///     ],
+///     ..Layout::INSTRUMENT
+/// };
+/// assert_eq!(PADS.aux_out.len(), 2);
+/// ```
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct Layout {
     /// The main input; `None` for an instrument.
     pub input: Option<Channels>,
     pub output: Channels,
     /// Sidechains and other secondary inputs, in order.
-    pub aux: &'static [Aux],
+    pub aux_in: &'static [Aux],
+    /// Secondary outputs, in order after the main output: a drum rack's
+    /// per-pad outs, a multi-output instrument's stems. At most 32
+    /// (`runtime::MAX_AUX_OUT_PORTS`, checked at compile time).
+    pub aux_out: &'static [Aux],
 }
 
 impl Layout {
@@ -199,19 +221,22 @@ impl Layout {
     pub const STEREO: Layout = Layout {
         input: Some(Channels::Stereo),
         output: Channels::Stereo,
-        aux: &[],
+        aux_in: &[],
+        aux_out: &[],
     };
     /// Mono in, mono out.
     pub const MONO: Layout = Layout {
         input: Some(Channels::Mono),
         output: Channels::Mono,
-        aux: &[],
+        aux_in: &[],
+        aux_out: &[],
     };
     /// No audio in, stereo out.
     pub const INSTRUMENT: Layout = Layout {
         input: None,
         output: Channels::Stereo,
-        aux: &[],
+        aux_in: &[],
+        aux_out: &[],
     };
 
     /// Main input channels (0 for an instrument).

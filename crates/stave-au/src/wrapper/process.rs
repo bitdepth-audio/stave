@@ -12,7 +12,7 @@ use core::ptr;
 
 use stave_core::diagnostics::ProcessFault;
 use stave_core::event::NoteKind;
-use stave_core::runtime::MAX_AUX_PORTS;
+use stave_core::runtime::{MAX_AUX_OUT_PORTS, MAX_AUX_PORTS};
 use stave_core::{
     Block, Event, EventKind, InputBuffer, NoteEvent, OutputBuffer, ParamChange, Transport,
 };
@@ -116,6 +116,9 @@ pub(crate) unsafe extern "C" fn reset<P: AuExport>(
             }
             if let Ok(mut schedule) = inst.schedule.lock() {
                 schedule.clear();
+            }
+            if let Ok(mut io) = inst.io.lock() {
+                io.held = None;
             }
             match inst.plugin.claim_for_block() {
                 Some(mut proc) => proc.plugin.reset(),
@@ -238,7 +241,7 @@ pub(crate) unsafe extern "C" fn process<P: AuExport>(
     if data.is_null() || time.is_null() {
         return sys::kAudio_ParamError;
     }
-    if bus != 0 {
+    if bus as usize >= formats::output_elements::<P>() {
         return sys::kAudioUnitErr_InvalidElement;
     }
     let status = inst.guard.run_realtime(
@@ -249,18 +252,25 @@ pub(crate) unsafe extern "C" fn process<P: AuExport>(
             sys::noErr
         },
         // SAFETY: as above.
-        || unsafe { process_block(inst, flags, time, frames as usize, data) },
+        || unsafe { process_block(inst, flags, time, bus as usize, frames as usize, data) },
     );
     inst.last_error.store(status, Ordering::Relaxed);
     status
 }
 
+/// One pull of output element `bus`. With the main output alone, the
+/// plugin writes the host's buffers. With aux outputs, a host pulls
+/// every element in turn for one time stamp: the first pull runs the
+/// block into the unit's own buffers, and each pull copies its element
+/// out.
+///
 /// # Safety
 /// As [`process()`].
 unsafe fn process_block<P: AuExport>(
     inst: &Instance<P>,
     flags: *mut u32,
     time: *const sys::AudioTimeStamp,
+    bus: usize,
     frames: usize,
     data: *mut sys::AudioBufferList,
 ) -> OSStatus {
@@ -283,7 +293,7 @@ unsafe fn process_block<P: AuExport>(
             (*data).mNumberBuffers as usize,
         )
     };
-    if host_buffers.len() != io.output_channels as usize {
+    if io.outputs.get(bus).copied() != Some(host_buffers.len() as u32) {
         return sys::kAudio_ParamError;
     }
     let base_flags = if flags.is_null() {
@@ -296,14 +306,114 @@ unsafe fn process_block<P: AuExport>(
         let mut f = base_flags | phase;
         for &(proc_, refcon) in &io.notifies {
             // SAFETY: a notification the host registered, called with this
-            // call's own time stamp and buffer list.
-            unsafe { proc_(refcon, &mut f, time, 0, frames as u32, data) };
+            // call's own time stamp, element and buffer list.
+            unsafe { proc_(refcon, &mut f, time, bus as u32, frames as u32, data) };
         }
     };
     notify(&io, sys::kAudioUnitRenderAction_PreRender);
 
-    // Pull every input element from its source, into our buffers or the
-    // provider's own.
+    let stride = io.frames;
+    let muted = if io.outputs.len() == 1 {
+        // Output: the host's buffers, or ours where it passed none.
+        let mut outputs = [ptr::null_mut::<f32>(); MAX_CHANNELS];
+        for (c, b) in host_buffers.iter_mut().enumerate().take(MAX_CHANNELS) {
+            if b.mData.is_null() {
+                b.mData = io.output[0][c * stride..].as_mut_ptr().cast();
+            }
+            b.mDataByteSize = (frames * 4) as u32;
+            outputs[c] = b.mData.cast();
+        }
+        let outputs = &outputs[..host_buffers.len().min(MAX_CHANNELS)];
+        // SAFETY: the contract; `outputs` are writable for `frames`.
+        match unsafe { pull_and_run(inst, &mut io, time, frames, outputs, &[]) } {
+            Ok(muted) => muted,
+            Err(status) => return status,
+        }
+    } else {
+        // SAFETY: the contract.
+        let stamp = unsafe {
+            ((*time).mFlags & sys::kAudioTimeStampSampleTimeValid != 0)
+                .then_some((*time).mSampleTime)
+        };
+        // A new time stamp runs the block; without one, a pull of the
+        // main output does (and the aux pulls after it serve that block).
+        let held = io.held.filter(|&(at, _)| match stamp {
+            Some(now) => at == Some(now),
+            None => bus != 0,
+        });
+        let muted = match held {
+            Some((_, muted)) => muted,
+            None => {
+                // Every element's channels in the unit's own buffers.
+                let mut lists = [[ptr::null_mut::<f32>(); MAX_CHANNELS]; 1 + MAX_AUX_OUT_PORTS];
+                let elements = io.outputs.len().min(1 + MAX_AUX_OUT_PORTS);
+                for (e, list) in lists.iter_mut().enumerate().take(elements) {
+                    let channels = (io.outputs[e] as usize).min(MAX_CHANNELS);
+                    let base = io.output[e].as_mut_ptr();
+                    for (c, p) in list.iter_mut().enumerate().take(channels) {
+                        // SAFETY: element `e`'s buffer holds `channels`
+                        // channels of `stride` samples.
+                        *p = unsafe { base.add(c * stride) };
+                    }
+                }
+                let width = |e: usize| (io.outputs[e] as usize).min(MAX_CHANNELS);
+                let mut aux_out: [&[*mut f32]; MAX_AUX_OUT_PORTS] = [&[]; MAX_AUX_OUT_PORTS];
+                for (a, list) in aux_out.iter_mut().enumerate().take(elements - 1) {
+                    *list = &lists[1 + a][..width(1 + a)];
+                }
+                let main = &lists[0][..width(0)];
+                let aux_out = &aux_out[..elements - 1];
+                // SAFETY: the contract; the lists are the unit's own
+                // buffers, `stride >= frames` samples each.
+                let muted =
+                    match unsafe { pull_and_run(inst, &mut io, time, frames, main, aux_out) } {
+                        Ok(muted) => muted,
+                        Err(status) => return status,
+                    };
+                io.held = Some((stamp, muted));
+                muted
+            }
+        };
+        // This element, out of the unit's buffers.
+        let ours = io.output[bus].as_mut_ptr();
+        for (c, b) in host_buffers.iter_mut().enumerate().take(MAX_CHANNELS) {
+            // SAFETY: element `bus`'s buffer holds a channel `c` of
+            // `stride` samples.
+            let src = unsafe { ours.add(c * stride) };
+            if b.mData.is_null() {
+                b.mData = src.cast();
+            } else {
+                // SAFETY: the host's buffer is writable for `frames`, and
+                // ours is our own allocation (no overlap).
+                unsafe { ptr::copy_nonoverlapping(src, b.mData.cast::<f32>(), frames) };
+            }
+            b.mDataByteSize = (frames * 4) as u32;
+        }
+        muted
+    };
+    if muted && !flags.is_null() {
+        // SAFETY: non-null, this call's.
+        unsafe { *flags |= sys::kAudioUnitRenderAction_OutputIsSilence };
+    }
+    notify(&io, sys::kAudioUnitRenderAction_PostRender);
+    sys::noErr
+}
+
+/// Pull every input element from its source, into our buffers or the
+/// provider's own, then run one block into `output` and `aux_out`;
+/// returns whether a pause muted it, or the status of a pull that
+/// failed.
+///
+/// # Safety
+/// As [`process()`]; `output` and `aux_out` are writable for `frames`.
+unsafe fn pull_and_run<P: AuExport>(
+    inst: &Instance<P>,
+    io: &mut formats::Io,
+    time: *const sys::AudioTimeStamp,
+    frames: usize,
+    output: &[*mut f32],
+    aux_out: &[&[*mut f32]],
+) -> Result<bool, OSStatus> {
     let main = usize::from(formats::has_main_input::<P>());
     let stride = io.frames;
     let mut inputs = [[ptr::null_mut::<f32>(); MAX_CHANNELS]; 1 + MAX_AUX_PORTS];
@@ -347,22 +457,12 @@ unsafe fn process_block<P: AuExport>(
             },
         };
         if status != sys::noErr {
-            return status;
+            return Err(status);
         }
         for (dst, b) in inputs[e].iter_mut().zip(&list.buffers).take(channels) {
             *dst = b.mData.cast();
         }
     }
-    // Output: the host's buffers, or ours where it passed none.
-    let mut outputs = [ptr::null_mut::<f32>(); MAX_CHANNELS];
-    for (c, b) in host_buffers.iter_mut().enumerate().take(MAX_CHANNELS) {
-        if b.mData.is_null() {
-            b.mData = io.output[c * stride..].as_mut_ptr().cast();
-        }
-        b.mDataByteSize = (frames * 4) as u32;
-        outputs[c] = b.mData.cast();
-    }
-    let outputs = &outputs[..host_buffers.len().min(MAX_CHANNELS)];
     let main_in: &[*mut f32] = if main == 1 {
         &inputs[0][..io.inputs[0] as usize]
     } else {
@@ -384,13 +484,13 @@ unsafe fn process_block<P: AuExport>(
         changes: &changes[..changed],
         transport,
     };
-    let muted = run(inst, main_in, outputs, &aux[..aux_count], frames, timeline);
-    if muted && !flags.is_null() {
-        // SAFETY: non-null, this call's.
-        unsafe { *flags |= sys::kAudioUnitRenderAction_OutputIsSilence };
-    }
-    notify(&io, sys::kAudioUnitRenderAction_PostRender);
-    sys::noErr
+    let buses = Buses {
+        input: main_in,
+        output,
+        aux_in: &aux[..aux_count],
+        aux_out,
+    };
+    Ok(run(inst, buses, frames, timeline))
 }
 
 /// The queued notes due in this block into `dst`, ordered by frame;
@@ -490,16 +590,29 @@ struct Timeline<'a> {
     transport: Option<Transport>,
 }
 
+/// A block's channel lists: the main input and output, the sidechains
+/// and the aux outputs.
+struct Buses<'a> {
+    input: &'a [*mut f32],
+    output: &'a [*mut f32],
+    aux_in: &'a [&'a [*mut f32]],
+    aux_out: &'a [&'a [*mut f32]],
+}
+
 /// One block through the plugin; returns whether the output is muted
 /// (a breakpoint's pause).
 fn run<P: AuExport>(
     inst: &Instance<P>,
-    input: &[*mut f32],
-    output: &[*mut f32],
-    aux: &[&[*mut f32]],
+    buses: Buses<'_>,
     frames: usize,
     timeline: Timeline<'_>,
 ) -> bool {
+    let Buses {
+        input,
+        output,
+        aux_in: aux,
+        aux_out,
+    } = buses;
     let Timeline {
         events,
         changes,
@@ -508,16 +621,23 @@ fn run<P: AuExport>(
     let _ftz = stave_core::runtime::ScopedFtz::engage();
     let Some(mut proc) = inst.plugin.claim_for_block() else {
         // SAFETY: the output channels are writable for `frames`.
-        unsafe { stave_core::runtime::zero_tail(output, 0, frames) };
+        unsafe {
+            stave_core::runtime::zero_tail(output, 0, frames);
+            stave_core::runtime::silence_buses(aux_out, frames);
+        }
         inst.fault(ProcessFault::ConcurrentProcess, 1);
         return false;
     };
     // SAFETY: every pointer is valid for `frames` (the host's, ours, or
     // the input provider's for this call).
-    let Some(borrows) = (unsafe { proc.split_for_block(input, output, aux, frames) }) else {
+    let Some(borrows) = (unsafe { proc.split_for_block(input, output, aux, aux_out, frames) })
+    else {
         inst.fault(ProcessFault::Unprepared, 1);
         // SAFETY: as above.
-        unsafe { stave_core::runtime::zero_tail(output, 0, frames) };
+        unsafe {
+            stave_core::runtime::zero_tail(output, 0, frames);
+            stave_core::runtime::silence_buses(aux_out, frames);
+        }
         return false;
     };
     let (plugin, gate, rest, io) = (borrows.plugin, borrows.bypass, borrows.rest, borrows.io);
@@ -542,7 +662,11 @@ fn run<P: AuExport>(
     // face), so a moved table stirs it as events and scheduled changes do.
     // SAFETY: `split_for_block` lists are valid for `run` frames.
     let silent = unsafe {
-        stave_core::runtime::inputs_silent(io.input, &io.aux[..aux.len().min(MAX_AUX_PORTS)], run)
+        stave_core::runtime::inputs_silent(
+            io.input,
+            &io.aux_in[..aux.len().min(MAX_AUX_PORTS)],
+            run,
+        )
     };
     let stirred = !events.is_empty()
         || !changes.is_empty()
@@ -557,12 +681,20 @@ fn run<P: AuExport>(
         )
     };
     let mut aux_bufs = [const { InputBuffer::empty() }; MAX_AUX_PORTS];
-    for (a, &ptrs) in aux_bufs.iter_mut().zip(&io.aux).take(aux.len()) {
+    for (a, &ptrs) in aux_bufs.iter_mut().zip(&io.aux_in).take(aux.len()) {
         // SAFETY: as above.
         *a = unsafe { InputBuffer::from_raw(ptrs, run) };
     }
+    let n_aux_out = aux_out.len().min(MAX_AUX_OUT_PORTS);
+    let mut aux_out_bufs = [const { OutputBuffer::empty() }; MAX_AUX_OUT_PORTS];
+    for (a, &ptrs) in aux_out_bufs.iter_mut().zip(&io.aux_out).take(n_aux_out) {
+        // SAFETY: as above; aux outputs never alias each other or the
+        // main output.
+        *a = unsafe { OutputBuffer::from_raw(ptrs, run) };
+    }
     let mut block = Block::new(inst.shared.sample_rate(), run, input_buf, output_buf)
-        .with_aux(&aux_bufs[..aux.len()])
+        .with_aux_in(&aux_bufs[..aux.len()])
+        .with_aux_out(&mut aux_out_bufs[..n_aux_out])
         .with_transport(transport)
         .with_params(stave_core::ParamBlock::new(changes))
         .with_events(events);
@@ -580,7 +712,7 @@ fn run<P: AuExport>(
         started.elapsed().as_secs_f64() / (frames as f64 / f64::from(inst.shared.sample_rate()));
     if gated {
         // SAFETY: the output channels are writable for `run`.
-        unsafe { gate.mix(bypassed, output, run) };
+        unsafe { gate.mix(bypassed, output, aux_out, run) };
     }
     // SAFETY: the output channels are writable for `frames`.
     unsafe { stave_core::runtime::zero_tail(output, run, frames) };
@@ -601,7 +733,7 @@ fn run<P: AuExport>(
     publish_capture(&inst.telemetry, output, frames, block_id);
     // SAFETY: the output channels are writable for `frames`; the
     // plugin's borrows of them ended with `process`.
-    unsafe { stave_core::runtime::mute_if_paused(&inst.telemetry, output, frames) }
+    unsafe { stave_core::runtime::mute_if_paused(&inst.telemetry, output, aux_out, frames) }
 }
 
 /// The block's output as the telemetry's capture (for a face's scope),
