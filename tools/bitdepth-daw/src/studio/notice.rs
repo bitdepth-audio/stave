@@ -89,6 +89,11 @@ impl Notices {
             .map(|n| n.text.as_str())
     }
 
+    /// `domain`'s notice, whatever its level.
+    pub fn get(&self, domain: Domain) -> Option<&Notice> {
+        self.list.iter().find(|n| n.domain == domain)
+    }
+
     pub fn all(&self) -> &[Notice] {
         &self.list
     }

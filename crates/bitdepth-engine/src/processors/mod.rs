@@ -9,4 +9,7 @@ mod record;
 pub use delay::Delay;
 pub use gain::Gain;
 pub use meter::MeterTap;
-pub use record::{DiskWriter, RecordStats, RecordTap, TakeFile};
+pub use record::{
+    repair_take, DiskWriter, RecordStats, RecordTap, SpaceGuard, TakeEnd, TakeFile, TakeOpen,
+    TakeOptions, TakeSink, TakeStop,
+};

@@ -59,7 +59,10 @@ pub use graph::{
     NodeId,
 };
 pub use processor::{ProcessContext, Processor};
-pub use processors::{Delay, DiskWriter, Gain, MeterTap, RecordStats, RecordTap, TakeFile};
+pub use processors::{
+    repair_take, Delay, DiskWriter, Gain, MeterTap, RecordStats, RecordTap, SpaceGuard, TakeEnd,
+    TakeFile, TakeOpen, TakeOptions, TakeSink, TakeStop,
+};
 pub use schedule::Schedule;
 pub use stats::{PeakMeter, UtilHistogram, UtilStats};
 pub use task_pool::{InlinePool, TaskPool};
