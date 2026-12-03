@@ -13,6 +13,9 @@ pub use clip::ClipPlayer;
 pub use delay::Delay;
 pub use gain::Gain;
 pub use meter::MeterTap;
-pub use record::{DiskWriter, RecordStats, RecordTap, TakeFile};
+pub use record::{
+    repair_take, DiskWriter, RecordStats, RecordTap, SpaceGuard, TakeEnd, TakeFile, TakeOpen,
+    TakeOptions, TakeSink, TakeStop,
+};
 pub use silence::Silence;
 pub use sum::Sum;

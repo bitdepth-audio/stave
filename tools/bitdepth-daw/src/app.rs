@@ -409,6 +409,26 @@ impl eframe::App for Studio {
         for c in fired {
             self.run(c, &s);
         }
+        // A take that stopped on its own (or was recovered after a crash)
+        // says so here until it is dismissed: the status line's messages
+        // come and go with every command.
+        if let Some(notice) = &s.take_notice {
+            egui::TopBottomPanel::top("take notice")
+                .frame(
+                    egui::Frame::none()
+                        .fill(PANEL)
+                        .inner_margin(egui::Margin::symmetric(8.0, 6.0))
+                        .stroke(Stroke::new(1.0, RED)),
+                )
+                .show(ctx, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.button("Dismiss").clicked() {
+                            studio::dismiss_take_notice(&self.st);
+                        }
+                        ui.colored_label(RED, notice);
+                    });
+                });
+        }
         if let Some(e) = ctx.data_mut(|d| d.remove_temp::<String>(egui::Id::new("topbar.error"))) {
             self.flash = Some(e);
         }

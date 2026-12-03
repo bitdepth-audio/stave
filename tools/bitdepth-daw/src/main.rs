@@ -41,6 +41,7 @@ mod prefs;
 mod processors;
 mod projects;
 mod quit;
+mod recording;
 mod rig;
 mod safe_mode;
 mod session;

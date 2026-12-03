@@ -30,6 +30,9 @@ mod routing;
 mod scenes;
 #[cfg(all(test, target_os = "macos", feature = "sd3-native-tests"))]
 pub(crate) mod sd3_test;
+mod takes;
+#[cfg(test)]
+mod takes_test;
 #[cfg(test)]
 mod tempo_cost;
 mod train;
@@ -53,6 +56,7 @@ pub use routing::{
     restore_stereo_output, set_hardware_input, set_plugin_input, setup_drum_outputs,
 };
 pub use scenes::{recall_scene, store_scene};
+pub use takes::dismiss_take_notice;
 pub use train::{start_training, Training};
 
 use std::path::PathBuf;
@@ -67,7 +71,7 @@ use crate::media::{self, Library};
 use crate::plugins::{MainThread, PluginHost};
 use crate::prefs::{IoSetup, Prefs};
 use crate::rig::Rig;
-use crate::session::{gain, Clip, Kind, Track, Tracks, Transport};
+use crate::session::{gain, Kind, Track, Tracks, Transport};
 
 pub struct Studio {
     dir: PathBuf,
@@ -129,6 +133,10 @@ pub struct Studio {
     /// The last render (export, bounce or freeze), running or finished.
     job: Option<Arc<crate::export::Job>>,
     error: Option<String>,
+    /// What became of a take that did not end by Stop (the disk filled, a
+    /// crash interrupted it): shown until dismissed or the next recording,
+    /// whatever else `error` says meanwhile.
+    take_notice: Option<String>,
     /// Unsaved changes, the recovery journal, project work for the main thread.
     project: project::Project,
     /// Why launching could not open what it meant to (an unreadable
@@ -220,6 +228,8 @@ pub struct Snapshot {
     pub io: IoSetup,
     pub scan: Option<ScanSummary>,
     pub error: Option<String>,
+    /// What became of a take that did not end by Stop (see `takes.rs`).
+    pub take_notice: Option<String>,
     /// Loaded plugins' parameter names and presets (main thread only).
     pub plugins: Arc<crate::plugins::AllLabels>,
     /// Plugins safe mode keeps unloaded (they crashed the app loading).
@@ -300,6 +310,7 @@ impl Studio {
             rig: None,
             job: None,
             error: None,
+            take_notice: None,
             project: project::Project::default(),
             launch_problem: None,
             develop: Default::default(),
@@ -621,68 +632,12 @@ impl Studio {
         }
         let Some(rig) = self.rig.as_mut() else { return };
         if rig.recording() {
-            // Let the stop reach the audio thread before the files close.
-            let period = rig.status().buffer_frames as f64 / rig.status().sample_rate.max(1.0);
-            std::thread::sleep(Duration::from_secs_f64(period * 4.0));
-            match rig.end_take() {
-                Ok(crate::rig::Finished {
-                    files,
-                    late,
-                    dropped,
-                }) => {
-                    self.checkpoint("Record", None);
-                    for (id, file) in files {
-                        self.add_take(id, file, late);
-                    }
-                    if dropped > 0 {
-                        self.error =
-                            Some(format!("{dropped} samples were lost: the disk fell behind"));
-                    }
-                }
-                Err(e) => self.error = Some(e),
-            }
-            self.rec_tracks.clear();
-            self.save();
-            self.rebuild();
+            self.finish_take();
         }
         if !self.busy.is_empty() {
             self.busy = "";
             self.notify();
         }
-    }
-
-    /// A recorded file becomes a clip at the start marker on track `id`,
-    /// skipping the first `late` seconds: the audio lines up with what was
-    /// played against.
-    fn add_take(&mut self, id: u32, file: String, late: f64) {
-        let Some(ti) = self.tracks.iter().position(|t| t.id == id) else {
-            return;
-        };
-        let m = match media::load(&self.dir, &file) {
-            Ok(m) => m,
-            Err(e) => {
-                self.error = Some(e);
-                return;
-            }
-        };
-        self.next_clip += 1;
-        let n = self.tracks[ti].clips.len() + 1;
-        let clip = Clip {
-            id: self.next_clip,
-            name: format!("Take {n}"),
-            file: file.clone(),
-            start: self.transport.start,
-            offset: late.clamp(0.0, m.seconds),
-            length: (m.seconds - late).max(0.0),
-            fade_in: 0.0,
-            fade_out: 0.0,
-            notes: Default::default(),
-            expression: Vec::new(),
-            transpose: 0,
-            detune: 0,
-        };
-        Arc::make_mut(&mut self.media).insert(file, m);
-        self.place(ti, clip);
     }
 }
 
@@ -711,6 +666,11 @@ pub fn poll(st: &Shared) {
     s.take_pitched();
     if s.scan.as_ref().is_some_and(|r| r.running) {
         s.poll_scan();
+    }
+    // A take that stopped on its own is ended by its own thread (see
+    // `takes.rs`); this catches it if that thread could not start.
+    if s.rig.as_ref().is_some_and(Rig::take_stopped) {
+        s.halt();
     }
     let changed = s.rig.as_mut().is_some_and(Rig::poll);
     if changed {
@@ -787,6 +747,7 @@ pub fn snapshot(st: &Shared) -> Snapshot {
         io: s.io(),
         scan: s.scan.clone(),
         error: s.error.clone(),
+        take_notice: s.take_notice.clone(),
         plugins,
         blocked,
         latency,
@@ -864,8 +825,7 @@ pub fn start_record(st: &Shared) -> Result<(), String> {
         return Err("arm a track first (its red dot button)".into());
     }
     if audio {
-        let ids = s.rig()?.begin_take(&dir, &tracks, &io)?;
-        s.rec_tracks = ids;
+        s.begin_take(st, &dir, &tracks, &io)?;
     }
     if midi {
         s.begin_midi_take();
@@ -878,6 +838,7 @@ pub fn start_record(st: &Shared) -> Result<(), String> {
     s.busy = "recording";
     s.notify();
     s.error = None;
+    s.take_notice = None;
     Ok(())
 }
 

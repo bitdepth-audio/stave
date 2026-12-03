@@ -11,7 +11,7 @@ use std::sync::Arc;
 use bitdepth_engine::automation::LaneWriter;
 use bitdepth_engine::{
     ring, DiskWriter, EngineHandle, Event, EventKind, NodeId, PeakMeter, RecordStats, RecordTap,
-    TakeFile, TransportCommand,
+    SpaceGuard, TakeFile, TakeOptions, TakeSink, TakeStop, TransportCommand,
 };
 
 use crate::automation::Param;
@@ -21,17 +21,45 @@ use crate::media::Library;
 use crate::prefs::{DeviceChoice, IoSetup};
 use crate::processors::ScanReport;
 use crate::processors::{Fader, Metronome};
+use crate::recording::space::{self, Budget};
 use crate::session::{Kind, Track};
 
-/// A take in progress: the files being written and their taps.
 /// A finished take: (track, clip file) per recorded track, how late its audio
 /// is (seconds), and the samples dropped (0 unless the disk fell behind).
 pub struct Finished {
     pub files: Vec<(u32, String)>,
     pub late: f64,
     pub dropped: u64,
+    /// Why the take stopped on its own (a failed write, a nearly full
+    /// disk), if it did: its files hold what was written until then.
+    pub stopped: Option<TakeStop>,
+    /// Files whose header could not be finished at the end, and why (each
+    /// still reads as far as its last checkpoint).
+    pub unfinished: Vec<String>,
 }
 
+/// Reads the bytes free on the disk holding a folder (`None`: it would not say).
+pub type FreeSpace = Arc<dyn Fn(&Path) -> Option<u64> + Send + Sync>;
+/// Opens a take file.
+pub type OpenTake = Arc<dyn Fn(&Path) -> std::io::Result<Box<dyn TakeSink>> + Send + Sync>;
+
+/// What a take needs of the machine (tests put their own in).
+pub struct TakeEnv {
+    pub free: FreeSpace,
+    /// `None`: a plain file.
+    pub open: Option<OpenTake>,
+}
+
+impl Default for TakeEnv {
+    fn default() -> Self {
+        TakeEnv {
+            free: Arc::new(space::free),
+            open: None,
+        }
+    }
+}
+
+/// A take in progress: the files being written and their taps.
 struct Take {
     number: u32,
     /// How late the take's audio is against the timeline (seconds): what the
@@ -67,6 +95,7 @@ pub struct Rig {
     scan: Option<Arc<ScanReport>>,
     take: Option<Take>,
     takes: u32,
+    pub take_env: TakeEnv,
     /// The playback path's delay at the output (samples), from the last graph.
     output_latency: u32,
     /// The transport is running (set by play, cleared by stop).
@@ -103,6 +132,7 @@ impl Rig {
             scan: None,
             take: None,
             takes: 0,
+            take_env: TakeEnv::default(),
             output_latency: 0,
             playing: false,
             probe: None,
@@ -409,11 +439,21 @@ impl Rig {
     /// Start a take on every armed audio track: open its files in `dir` and
     /// make its taps (they join the graph on the next rebuild). Returns the
     /// tracks being recorded.
+    ///
+    /// The take is refused when the disk has no room for a useful one (see
+    /// `recording/space.rs`). Once running it stops on its own when a write
+    /// fails or free space falls under the floor: [`take_stopped`] turns
+    /// true and `on_stop` is called, on the disk thread (it must not end
+    /// the take itself: [`end_take`] waits for that thread).
+    ///
+    /// [`take_stopped`]: Self::take_stopped
+    /// [`end_take`]: Self::end_take
     pub fn begin_take(
         &mut self,
         dir: &Path,
         tracks: &[Track],
         io: &IoSetup,
+        on_stop: Box<dyn FnOnce() + Send>,
     ) -> Result<Vec<u32>, String> {
         let armed: Vec<&Track> = tracks
             .iter()
@@ -446,19 +486,24 @@ impl Rig {
                 return Err("A selected instrument output is unavailable for recording".into());
             }
         }
-        self.takes += 1;
         let rate = self.device.status.sample_rate;
-        let stats = Arc::new(RecordStats::default());
-        let (mut files, mut taps, mut takes) = (Vec::new(), HashMap::new(), Vec::new());
-        for t in armed {
-            // A printed take is the chain's stereo output; a dry one, the input's channels.
-            let width = if t.print || t.plugin_input.is_some() {
+        // A printed take is the chain's stereo output; a dry one, the input's channels.
+        let width = |t: &Track| {
+            if t.print || t.plugin_input.is_some() {
                 2
             } else {
                 input_channels(t, io, self.device.status.input_channels)
                     .len()
                     .max(1)
-            };
+            }
+        };
+        let budget = Budget::of(rate as u32, armed.iter().map(|t| width(t)).sum());
+        budget.check_start((self.take_env.free)(dir), armed.len())?;
+        self.takes += 1;
+        let stats = Arc::new(RecordStats::default());
+        let (mut files, mut taps, mut takes) = (Vec::new(), HashMap::new(), Vec::new());
+        for t in armed {
+            let width = width(t);
             let clip = (0..)
                 .map(|n| format!("take-{:03}-{n}.wav", t.id))
                 .find(|c| !dir.join(c).exists())
@@ -472,8 +517,25 @@ impl Rig {
             taps.insert(t.id, RecordTap::new(tx, stats.clone()));
             takes.push((t.id, clip));
         }
-        let writer = DiskWriter::start(files, rate as u32)
-            .map_err(|e| format!("could not start recording: {e}"))?;
+        let (free, folder) = (self.take_env.free.clone(), dir.to_path_buf());
+        let options =
+            TakeOptions {
+                open: self.take_env.open.clone().map(|open| {
+                    Box::new(move |path: &Path| open(path)) as bitdepth_engine::TakeOpen
+                }),
+                space: Some(SpaceGuard {
+                    free: Box::new(move || free(&folder)),
+                    floor: budget.floor(),
+                }),
+                on_stop: Some(on_stop),
+            };
+        let writer = DiskWriter::start_with(files, rate as u32, options).map_err(|e| {
+            // Files made before the one that failed hold nothing: they go.
+            for (_, clip) in &takes {
+                let _ = std::fs::remove_file(dir.join(clip));
+            }
+            format!("could not start recording: {e}")
+        })?;
         let ids = takes.iter().map(|(id, _)| *id).collect();
         self.take = Some(Take {
             number: self.takes,
@@ -505,15 +567,39 @@ impl Rig {
                 files: Vec::new(),
                 late: 0.0,
                 dropped: 0,
+                stopped: None,
+                unfinished: Vec::new(),
             });
         };
         let dropped = take.stats.dropped.load(Relaxed);
-        take.writer.finish()?;
+        let end = take.writer.finish()?;
         Ok(Finished {
             files: take.files,
             late: take.late,
             dropped,
+            stopped: end.stopped,
+            unfinished: end
+                .unfinished
+                .iter()
+                .map(|(path, e)| format!("{}: {e}", path.display()))
+                .collect(),
         })
+    }
+
+    /// The running take's (track, clip file) pairs and how late its audio is.
+    pub fn take_files(&self) -> Option<(&[(u32, String)], f64)> {
+        self.take.as_ref().map(|t| (&t.files[..], t.late))
+    }
+
+    /// The running take stopped on its own: nothing more is being written.
+    pub fn take_stopped(&self) -> bool {
+        self.take.as_ref().is_some_and(|t| t.writer.stopped())
+    }
+
+    /// Report `n` hardware inputs, so a test records without a device.
+    #[cfg(test)]
+    pub fn pretend_inputs(&mut self, n: usize) {
+        self.device.status.input_channels = n;
     }
 
     /// Start a connection scan of these output pairs (it joins the graph

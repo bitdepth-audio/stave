@@ -205,7 +205,14 @@ fn run() -> Result<(), String> {
     let dropped = stats.dropped.load(Ordering::Relaxed) - dropped0;
 
     drop(driver.into_engine());
-    let files = writer.finish()?;
+    let end = writer.finish()?;
+    if let Some(why) = &end.stopped {
+        return Err(format!("the take stopped on its own: {why:?}"));
+    }
+    if let Some((path, e)) = end.unfinished.first() {
+        return Err(format!("could not finish {}: {e}", path.display()));
+    }
+    let files = end.files;
 
     let expected = (wall * rate) as u64;
     let frames: Vec<u64> = files.iter().map(|f| f.1).collect();

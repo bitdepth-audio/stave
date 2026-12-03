@@ -1,14 +1,27 @@
 //! Recording to disk: a tap that copies a track's input into a lock-free ring
 //! (counting anything it had to drop), and the disk thread that drains
 //! every armed track's ring into its own 32-bit float WAV.
+//!
+//! A take that cannot go on stops at once and says so: a failed write, free
+//! space under the caller's floor, or a file at the WAV size limit ends the
+//! take on the disk thread, which raises [`DiskWriter::stopped`] and calls
+//! the caller's `on_stop` (the audio thread is never involved: its taps keep
+//! pushing into rings nobody drains, and count the samples as dropped). Every
+//! file is then closed with a header for exactly the whole frames it holds.
+//!
+//! A take file is readable at any moment: its header is rewritten every
+//! [`CHECKPOINT`] for the frames written so far and the file is flushed to
+//! the disk every [`SYNC`], so a crash or a kill leaves a valid WAV at most a
+//! checkpoint short. [`repair_take`] then sets the header from the file's
+//! real length, so even that last stretch is kept.
 
 use std::fs::File;
-use std::io::{BufWriter, Seek, SeekFrom, Write};
-use std::path::PathBuf;
+use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::Arc;
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::ring::{Consumer, Producer};
 use crate::{ProcessContext, Processor};
@@ -73,66 +86,350 @@ pub struct TakeFile {
 /// Each written file with its length in frames.
 pub type Written = Vec<(PathBuf, u64)>;
 
+/// How often a running take's headers are brought up to date.
+pub const CHECKPOINT: Duration = Duration::from_secs(1);
+/// How often a running take's files are flushed to the disk itself (on
+/// macOS a full flush of the drive's cache, too slow to do every second).
+pub const SYNC: Duration = Duration::from_secs(10);
+/// The header's length, bytes.
+const HEADER: u64 = 44;
+/// The most sample bytes a take file may hold: a WAV's sizes are 32-bit, and
+/// the margin is more than the disk thread writes in one pass (a full ring,
+/// two seconds of audio).
+const MAX_DATA: u64 = u32::MAX as u64 - 36 - (64 << 20);
+
+/// Where a take's samples go: a file, or a test's stand-in for a disk that fails.
+pub trait TakeSink: Write + Seek + Send {
+    /// Cut the file to `len` bytes.
+    fn set_len(&mut self, len: u64) -> io::Result<()>;
+    /// Push what was written to the disk.
+    fn sync(&mut self) -> io::Result<()>;
+}
+
+impl TakeSink for File {
+    fn set_len(&mut self, len: u64) -> io::Result<()> {
+        File::set_len(self, len)
+    }
+    fn sync(&mut self) -> io::Result<()> {
+        self.sync_data()
+    }
+}
+
+/// Opens a take file's sink.
+pub type TakeOpen = Box<dyn FnMut(&Path) -> io::Result<Box<dyn TakeSink>>>;
+
+/// The free space a running take must keep.
+pub struct SpaceGuard {
+    /// Bytes free where the take is written; `None` when it cannot be read
+    /// (the take carries on: a failed write still stops it).
+    pub free: Box<dyn FnMut() -> Option<u64> + Send>,
+    /// The take stops when less than this is free.
+    pub floor: u64,
+}
+
+/// How a take is written (the default: plain files, no space guard).
+#[derive(Default)]
+pub struct TakeOptions {
+    /// Opens each file; `None` creates it on disk.
+    pub open: Option<TakeOpen>,
+    /// Checked at every header checkpoint (once a second).
+    pub space: Option<SpaceGuard>,
+    /// Called once, on the disk thread, when the take stops on its own (see
+    /// [`TakeStop`]). It must not call [`DiskWriter::finish`] itself (that
+    /// waits for this thread): hand the news to another thread.
+    pub on_stop: Option<Box<dyn FnOnce() + Send>>,
+}
+
+/// Why a take stopped on its own.
+#[derive(Debug)]
+pub enum TakeStop {
+    /// Writing `path` failed.
+    Write { path: PathBuf, error: io::Error },
+    /// Free space fell under the floor: `free` bytes were left.
+    LowSpace { free: u64 },
+    /// `path` reached the size limit of a WAV file.
+    TooLong { path: PathBuf },
+}
+
+impl TakeStop {
+    /// The disk (or the user's quota on it) has no room left.
+    pub fn disk_full(&self) -> bool {
+        match self {
+            TakeStop::Write { error, .. } => matches!(
+                error.kind(),
+                io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded
+            ),
+            TakeStop::LowSpace { .. } | TakeStop::TooLong { .. } => false,
+        }
+    }
+}
+
+/// How a take ended.
+#[derive(Debug)]
+pub struct TakeEnd {
+    /// Every file closed with a valid header, with its length in frames.
+    pub files: Written,
+    /// Files whose header could not be finished, and why ([`repair_take`]
+    /// can still bring them back once the disk allows).
+    pub unfinished: Vec<(PathBuf, io::Error)>,
+    /// Why the take stopped before it was asked to, if it did.
+    pub stopped: Option<TakeStop>,
+}
+
+/// One open file of a running take.
+struct OpenFile {
+    path: PathBuf,
+    channels: u16,
+    ring: Consumer<f32>,
+    sink: Box<dyn TakeSink>,
+    /// Sample bytes written (the sink's position is `HEADER` + this).
+    bytes: u64,
+}
+
+impl OpenFile {
+    fn block(&self) -> u64 {
+        4 * u64::from(self.channels.max(1))
+    }
+
+    /// Whole frames written.
+    fn frames(&self) -> u64 {
+        self.bytes / self.block()
+    }
+
+    /// Write `chunk` after what is there, counting every byte that lands
+    /// (a full disk takes part of a write before it refuses the rest).
+    fn append(&mut self, mut chunk: &[u8]) -> io::Result<()> {
+        while !chunk.is_empty() {
+            match self.sink.write(chunk) {
+                Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+                Ok(n) => {
+                    self.bytes += n as u64;
+                    chunk = &chunk[n..];
+                }
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(())
+    }
+
+    /// Rewrite the header for the whole frames written and come back to the end.
+    fn checkpoint(&mut self, rate: u32) -> io::Result<()> {
+        let frames = self.frames();
+        self.sink.seek(SeekFrom::Start(0))?;
+        self.sink.write_all(&header(rate, self.channels, frames))?;
+        self.sink.seek(SeekFrom::Start(HEADER + self.bytes))?;
+        Ok(())
+    }
+
+    /// Close the file as a valid WAV of the whole frames written: a torn
+    /// last frame is cut off, the header says what is there, and it all
+    /// reaches the disk.
+    fn close(&mut self, rate: u32) -> io::Result<u64> {
+        let frames = self.frames();
+        let whole = frames * self.block();
+        if whole != self.bytes {
+            self.sink.set_len(HEADER + whole)?;
+            self.bytes = whole;
+        }
+        self.checkpoint(rate)?;
+        self.sink.flush()?;
+        self.sink.sync()?;
+        Ok(frames)
+    }
+}
+
 /// The disk thread of one take.
 pub struct DiskWriter {
     stop: Arc<AtomicBool>,
-    thread: Option<JoinHandle<std::io::Result<Written>>>,
+    stopped: Arc<AtomicBool>,
+    thread: Option<JoinHandle<TakeEnd>>,
 }
 
 impl DiskWriter {
-    pub fn start(files: Vec<TakeFile>, sample_rate: u32) -> std::io::Result<Self> {
+    pub fn start(files: Vec<TakeFile>, sample_rate: u32) -> io::Result<Self> {
+        Self::start_with(files, sample_rate, TakeOptions::default())
+    }
+
+    /// Open every file (each gets a valid, empty WAV header before this
+    /// returns, so a file that cannot be made refuses the take here) and
+    /// start the disk thread.
+    pub fn start_with(
+        files: Vec<TakeFile>,
+        sample_rate: u32,
+        options: TakeOptions,
+    ) -> io::Result<Self> {
+        let TakeOptions {
+            open,
+            mut space,
+            on_stop,
+        } = options;
+        let mut open = open.unwrap_or_else(|| {
+            Box::new(|path: &Path| Ok(Box::new(File::create(path)?) as Box<dyn TakeSink>))
+        });
+        let mut files: Vec<OpenFile> = files
+            .into_iter()
+            .map(|f| {
+                let mut sink = open(&f.path)?;
+                sink.write_all(&header(sample_rate, f.channels, 0))?;
+                Ok(OpenFile {
+                    path: f.path,
+                    channels: f.channels,
+                    ring: f.ring,
+                    sink,
+                    bytes: 0,
+                })
+            })
+            .collect::<io::Result<_>>()?;
         let stop = Arc::new(AtomicBool::new(false));
-        let flag = stop.clone();
+        let stopped = Arc::new(AtomicBool::new(false));
+        let (asked, gave_up) = (stop.clone(), stopped.clone());
         let thread = std::thread::Builder::new()
             .name("bitdepth-disk".into())
-            .spawn(move || -> std::io::Result<Written> {
-                let mut open = Vec::with_capacity(files.len());
-                for f in files {
-                    let mut w = BufWriter::with_capacity(1 << 16, File::create(&f.path)?);
-                    w.write_all(&header(sample_rate, f.channels, 0))?;
-                    open.push((f, w, 0u64));
-                }
-                let mut chunk: Vec<u8> = Vec::with_capacity(1 << 16);
-                loop {
-                    let last = flag.load(Relaxed);
-                    for (f, w, samples) in open.iter_mut() {
-                        chunk.clear();
-                        while let Some(x) = f.ring.pop() {
-                            chunk.extend_from_slice(&x.to_le_bytes());
-                        }
-                        *samples += (chunk.len() / 4) as u64;
-                        w.write_all(&chunk)?;
+            .spawn(move || {
+                let why = write_take(&mut files, sample_rate, space.as_mut(), &asked);
+                if why.is_some() {
+                    gave_up.store(true, Relaxed);
+                    if let Some(tell) = on_stop {
+                        tell();
                     }
-                    if last {
-                        break;
+                }
+                let mut end = TakeEnd {
+                    files: Vec::with_capacity(files.len()),
+                    unfinished: Vec::new(),
+                    stopped: why,
+                };
+                for mut f in files {
+                    match f.close(sample_rate) {
+                        Ok(frames) => end.files.push((f.path, frames)),
+                        Err(e) => end.unfinished.push((f.path, e)),
                     }
-                    std::thread::sleep(Duration::from_millis(5));
                 }
-                let mut written = Vec::with_capacity(open.len());
-                for (f, w, samples) in open {
-                    let frames = samples / u64::from(f.channels.max(1));
-                    let mut file = w.into_inner().map_err(|e| e.into_error())?;
-                    file.seek(SeekFrom::Start(0))?;
-                    file.write_all(&header(sample_rate, f.channels, frames))?;
-                    written.push((f.path, frames));
-                }
-                Ok(written)
+                end
             })?;
         Ok(DiskWriter {
             stop,
+            stopped,
             thread: Some(thread),
         })
     }
 
-    /// Drain what is left, finish every file's header and return each
-    /// file with its length in frames.
-    pub fn finish(mut self) -> Result<Written, String> {
+    /// The take stopped on its own (a failed write, low space, a full
+    /// file): nothing more is being written, and [`finish`](Self::finish)
+    /// says why.
+    pub fn stopped(&self) -> bool {
+        self.stopped.load(Relaxed)
+    }
+
+    /// Drain what is left, finish every file's header and say how the
+    /// take ended.
+    pub fn finish(mut self) -> Result<TakeEnd, String> {
         self.stop.store(true, Relaxed);
         match self.thread.take().map(JoinHandle::join) {
-            Some(Ok(r)) => r.map_err(|e| format!("could not write the take: {e}")),
+            Some(Ok(end)) => Ok(end),
             _ => Err("the disk writer stopped unexpectedly".into()),
         }
     }
+}
+
+impl Drop for DiskWriter {
+    fn drop(&mut self) {
+        // A take let go without `finish` still ends: its files are closed.
+        self.stop.store(true, Relaxed);
+    }
+}
+
+/// Drain every ring into its file until asked to stop (then once more, for
+/// what is left). Returns why the take could not go on, if it could not.
+fn write_take(
+    files: &mut [OpenFile],
+    rate: u32,
+    mut space: Option<&mut SpaceGuard>,
+    stop: &AtomicBool,
+) -> Option<TakeStop> {
+    let mut chunk: Vec<u8> = Vec::with_capacity(1 << 16);
+    let (mut checkpointed, mut synced) = (Instant::now(), Instant::now());
+    loop {
+        let last = stop.load(Relaxed);
+        for f in files.iter_mut() {
+            chunk.clear();
+            while let Some(x) = f.ring.pop() {
+                chunk.extend_from_slice(&x.to_le_bytes());
+            }
+            if let Err(error) = f.append(&chunk) {
+                return Some(TakeStop::Write {
+                    path: f.path.clone(),
+                    error,
+                });
+            }
+            if f.bytes >= MAX_DATA {
+                return Some(TakeStop::TooLong {
+                    path: f.path.clone(),
+                });
+            }
+        }
+        if last {
+            return None;
+        }
+        if checkpointed.elapsed() >= CHECKPOINT {
+            checkpointed = Instant::now();
+            let sync = synced.elapsed() >= SYNC;
+            for f in files.iter_mut() {
+                let kept = f
+                    .checkpoint(rate)
+                    .and_then(|()| if sync { f.sink.sync() } else { Ok(()) });
+                if let Err(error) = kept {
+                    return Some(TakeStop::Write {
+                        path: f.path.clone(),
+                        error,
+                    });
+                }
+            }
+            if sync {
+                synced = Instant::now();
+            }
+            if let Some(guard) = space.as_deref_mut() {
+                if let Some(free) = (guard.free)().filter(|free| *free < guard.floor) {
+                    return Some(TakeStop::LowSpace { free });
+                }
+            }
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Make a take file a crash or a kill left behind a valid WAV again: its
+/// header is set from the file's real length (cut to whole frames). Returns
+/// its length in frames. Only a file this module wrote is touched.
+pub fn repair_take(path: &Path) -> io::Result<u64> {
+    let not_a_take = || io::Error::new(io::ErrorKind::InvalidData, "not a Bitdepth take file");
+    let mut file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(path)?;
+    let len = file.metadata()?.len();
+    let mut head = [0u8; HEADER as usize];
+    file.read_exact(&mut head).map_err(|_| not_a_take())?;
+    let channels = u16::from_le_bytes([head[22], head[23]]);
+    let rate = u32::from_le_bytes([head[24], head[25], head[26], head[27]]);
+    // A header as `header` writes it, whatever its two sizes say.
+    let ours = channels != 0
+        && rate.checked_mul(4 * u32::from(channels)).is_some()
+        && head[..4] == *b"RIFF"
+        && head[8..40] == header(rate, channels, 0)[8..40];
+    if !ours {
+        return Err(not_a_take());
+    }
+    let block = 4 * u64::from(channels);
+    let frames = (len - HEADER).min(MAX_DATA) / block;
+    let fixed = header(rate, channels, frames);
+    if fixed != head || len != HEADER + frames * block {
+        file.set_len(HEADER + frames * block)?;
+        file.seek(SeekFrom::Start(0))?;
+        file.write_all(&fixed)?;
+        file.sync_data()?;
+    }
+    Ok(frames)
 }
 
 /// An IEEE-float WAV header for `frames` frames of `channels` channels.
