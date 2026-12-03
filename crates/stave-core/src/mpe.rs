@@ -1,7 +1,8 @@
 //! MIDI in, the note model out, and back: [`Decoder`] turns MIDI 1.0
 //! and MIDI 2.0 channel voice messages (MPE included) into stave
 //! [`Event`]s with note ids and per-note expression; [`Encoder`] turns
-//! events back into MPE for a plugin that only speaks MIDI 1.0.
+//! events back into MPE for a plugin that only speaks MIDI 1.0, and
+//! [`Midi2Encoder`] into MIDI 2.0 for one that takes it.
 //!
 //! Both are fixed-size state machines: no allocation, no locks, safe on
 //! the audio thread.
@@ -48,6 +49,9 @@
 use crate::event::{Event, EventKind, ExpressionEvent, ExpressionKind, NoteEvent, NoteKind};
 use crate::note_expression::{NoteExpressionEvent, NoteExpressionKind, NoteRef};
 use crate::ump::{self, ChannelVoice, Message};
+
+mod midi2;
+pub use midi2::Midi2Encoder;
 
 /// The member channels' bend range until RPN 0 says otherwise.
 pub const MEMBER_BEND_DEFAULT: f32 = 48.0;

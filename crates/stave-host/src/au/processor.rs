@@ -12,8 +12,10 @@
 //! most `MIN_SLICE - 1` frames early), which bounds a block to
 //! `max_block / MIN_SLICE + 1` pulls. Notes and expression (control
 //! changes, pitch bend, channel pressure) go through
-//! `MusicDeviceMIDIEvent` at their offset within their slice. Nothing is
-//! allocated.
+//! `MusicDeviceMIDIEvent` at their offset within their slice, or, to a
+//! unit that asks for MIDI 2.0 (`AudioUnitMIDIProtocol`), through
+//! `MusicDeviceMIDIEventList` as MIDI 2.0, per-note expression included.
+//! Nothing is allocated.
 
 use std::sync::Arc;
 
@@ -39,7 +41,10 @@ pub struct AuProcessor {
     /// Every param, by index: its AU id and range (for normalized → plain).
     pub(super) params: Arc<[ParamInfo]>,
     pub(super) reported: Arc<Reported>,
-    /// Notes as MIDI 1.0, or MPE once the engine asks.
+    /// The unit asked for MIDI 2.0: notes and per-note expression go
+    /// as MIDI 2.0, whatever [`Processor::set_mpe`] asks.
+    pub(super) midi2: bool,
+    /// Notes as MIDI 1.0, MPE once the engine asks, or MIDI 2.0.
     pub(super) midi: MidiOut,
 }
 
@@ -82,7 +87,9 @@ impl Processor for AuProcessor {
     }
 
     fn set_mpe(&mut self, mpe: Option<stave_core::mpe::EncoderConfig>) {
-        self.midi = MidiOut::new(mpe);
+        if !self.midi2 {
+            self.midi = MidiOut::new(mpe);
+        }
     }
 
     fn process(&mut self, inputs: &[&[f32]], outputs: &mut [&mut [f32]], cx: &Block<'_>) {

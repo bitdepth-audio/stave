@@ -1,16 +1,21 @@
-//! A block's notes as MIDI 1.0, for a plugin that takes nothing else
-//! (an Audio Unit, a CLAP plugin whose note port speaks only MIDI). Per
+//! A block's notes as MIDI, for a plugin that takes nothing else (an
+//! Audio Unit, a CLAP plugin whose note port speaks only MIDI). Per
 //! instance: plain notes on their own channels, or, once the engine
 //! asks ([`Processor::set_mpe`](super::Processor::set_mpe)), MPE through
 //! stave-core's [`Encoder`], each note on its own member channel with its
-//! pitch, timbre and pressure. Fixed size; nothing allocates.
+//! pitch, timbre and pressure; or, for a plugin that asks for MIDI 2.0
+//! (an Audio Unit's `AudioUnitMIDIProtocol`), MIDI 2.0 through
+//! [`Midi2Encoder`], per-note expression on each note's own channel and
+//! key. Fixed size; nothing allocates.
 
-use stave_core::mpe::{Encoder, EncoderConfig};
-use stave_core::{Event, EventKind, NoteKind};
+use stave_core::mpe::{Encoder, EncoderConfig, Midi2Encoder};
+use stave_core::{ump, Event, EventKind, NoteKind};
 
 /// Notes and per-note expression as MIDI 1.0 bytes.
 pub struct MidiOut {
     encoder: Option<Encoder>,
+    /// MIDI 2.0 instead (then `encoder` is `None`).
+    midi2: Option<Midi2Encoder>,
     /// The zone setup is still to be sent (before the next event).
     unstarted: bool,
     /// Per-note expression with no MIDI 1.0 carrier: any, without MPE;
@@ -30,7 +35,18 @@ impl MidiOut {
     pub fn new(mpe: Option<EncoderConfig>) -> Self {
         Self {
             encoder: mpe.map(Encoder::new),
+            midi2: None,
             unstarted: mpe.is_some(),
+            uncarried: 0,
+        }
+    }
+
+    /// MIDI 2.0 (send with [`event_ump`](Self::event_ump)).
+    pub fn midi2() -> Self {
+        Self {
+            encoder: None,
+            midi2: Some(Midi2Encoder::new()),
+            unstarted: false,
             uncarried: 0,
         }
     }
@@ -38,6 +54,28 @@ impl MidiOut {
     /// Whether per-note expression goes out as MPE.
     pub fn is_mpe(&self) -> bool {
         self.encoder.is_some()
+    }
+
+    /// Whether events go out as MIDI 2.0 Universal MIDI Packets.
+    pub fn is_midi2(&self) -> bool {
+        self.midi2.is_some()
+    }
+
+    /// `event` as Universal MIDI Packets, each through `send` in order:
+    /// MIDI 2.0 when [`is_midi2`](Self::is_midi2), otherwise what
+    /// [`event`](Self::event) sends, as MIDI 1.0 packets.
+    pub fn event_ump(&mut self, event: &Event, send: &mut impl FnMut(&[u32])) {
+        let Some(encoder) = &mut self.midi2 else {
+            return self.event(event, &mut |[status, d1, d2]| {
+                midi1_ump(status, d1, d2, send)
+            });
+        };
+        encoder.encode(event, &mut |m| {
+            let words = m.to_words();
+            send(&words[..ump::packet_words(words[0])]);
+        });
+        let c = encoder.take_counts();
+        self.uncarried += u64::from(c.uncarried + c.clamped + c.untracked);
     }
 
     /// `event` as MIDI 1.0 messages, through `send` in order (with MPE,
@@ -64,6 +102,12 @@ impl MidiOut {
             },
         }
     }
+}
+
+/// A MIDI 1.0 message as one MIDI 1.0 Universal MIDI Packet (type 2,
+/// group 0).
+pub fn midi1_ump(status: u8, d1: u8, d2: u8, send: &mut impl FnMut(&[u32])) {
+    send(&[0x2000_0000 | u32::from(status) << 16 | u32::from(d1) << 8 | u32::from(d2)]);
 }
 
 /// A note as MIDI 1.0 bytes (a choke is an off); `None` for a key

@@ -65,6 +65,55 @@ pub(crate) unsafe extern "C" fn midi_event<P: AuExport>(
     sys::noErr
 }
 
+/// `MusicDeviceMIDIEventList`: Universal MIDI Packets (MIDI 1.0 in
+/// packets, or MIDI 2.0), each packet at `offset` plus its timestamp,
+/// through the same decoder as [`midi_event`].
+///
+/// # Safety
+/// AudioToolbox's contract: `this` came from `factory`; `list` is null or
+/// a live `MIDIEventList` of `numPackets` packets.
+pub(crate) unsafe extern "C" fn midi_event_list<P: AuExport>(
+    this: *mut c_void,
+    offset: u32,
+    list: *const sys::MIDIEventList,
+) -> OSStatus {
+    // SAFETY: this function's contract.
+    let inst = unsafe { Instance::<P>::from_this(this) };
+    if list.is_null() {
+        return sys::kAudio_ParamError;
+    }
+    let Ok(mut notes) = inst.notes.try_lock() else {
+        inst.fault(ProcessFault::EventsDropped, 1);
+        return sys::noErr;
+    };
+    // SAFETY: the contract: a live list; packets are read through raw
+    // pointers (the struct is packed and variable-length), each one's
+    // words at a 4-byte-aligned offset inside it.
+    unsafe {
+        let count = ptr::addr_of!((*list).numPackets).read_unaligned();
+        let mut packet = ptr::addr_of!((*list).packet).cast::<sys::MIDIEventPacket>();
+        for _ in 0..count {
+            let time = ptr::addr_of!((*packet).timeStamp).read_unaligned();
+            let words = ptr::addr_of!((*packet).wordCount).read_unaligned() as usize;
+            if words > 64 {
+                // Not a packet CoreMIDI makes: the rest of the list
+                // cannot be found.
+                inst.fault(ProcessFault::UnplayableMidi, 1);
+                return sys::kAudio_ParamError;
+            }
+            let first = ptr::addr_of!((*packet).words).cast::<u32>();
+            let frame = (u64::from(offset) + time).min(u32::MAX as u64) as usize;
+            notes.ump(
+                frame,
+                core::slice::from_raw_parts(first, words),
+                P::NOTE_EXPRESSIONS,
+            );
+            packet = first.add(words).cast();
+        }
+    }
+    sys::noErr
+}
+
 /// System exclusive is not a note: accepted and ignored.
 ///
 /// # Safety

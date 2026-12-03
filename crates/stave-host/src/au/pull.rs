@@ -79,7 +79,8 @@ impl Puller<'_> {
 /// (and, for the block's `last` slice, any later ones, clamped to its
 /// last frame) to an instrument or music effect, each at its offset from
 /// `start`, in frame order (expression before a note on the same frame),
-/// as MIDI 1.0 through `out` (notes on their own channels, or MPE).
+/// as MIDI 1.0 through `out` (notes on their own channels, or MPE), or
+/// as MIDI 2.0 when `out` says so.
 pub(super) fn send_midi(
     unit: AudioUnit,
     out: &mut MidiOut,
@@ -110,6 +111,24 @@ pub(super) fn send_midi(
             };
         }
     };
+    let send_ump = |frame: usize| {
+        move |words: &[u32]| {
+            let mut w = [0u32; 64];
+            w[..words.len()].copy_from_slice(words);
+            let list = MIDIEventList {
+                protocol: kMIDIProtocol_2_0,
+                numPackets: 1,
+                packet: [MIDIEventPacket {
+                    timeStamp: 0,
+                    wordCount: words.len() as u32,
+                    words: w,
+                }],
+            };
+            // SAFETY: a live, initialised unit; a one-packet list.
+            unsafe { MusicDeviceMIDIEventList(unit, offset(frame), &list) };
+        }
+    };
+    let midi2 = out.is_midi2();
     loop {
         let take_expr = match (exprs.peek(), notes.peek()) {
             (Some(x), Some(e)) => x.frame as usize <= e.frame,
@@ -119,10 +138,23 @@ pub(super) fn send_midi(
         };
         if take_expr {
             let Some(x) = exprs.next() else { break };
-            send(x.frame as usize)(x.midi());
+            let frame = x.frame as usize;
+            if midi2 {
+                let [status, d1, d2] = x.midi();
+                if let Ok(m) = stave_core::ump::from_midi1(status, d1, d2) {
+                    let words = m.to_words();
+                    send_ump(frame)(&words[..stave_core::ump::packet_words(words[0])]);
+                }
+            } else {
+                send(frame)(x.midi());
+            }
         } else {
             let Some(e) = notes.next() else { break };
-            out.event(e, &mut send(e.frame));
+            if midi2 {
+                out.event_ump(e, &mut send_ump(e.frame));
+            } else {
+                out.event(e, &mut send(e.frame));
+            }
         }
     }
 }
