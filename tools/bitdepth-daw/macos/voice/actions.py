@@ -1,6 +1,15 @@
-"""Bitdepth Voice's local command interpreter. A fresh DAW response supplies every level and track ID."""
+"""Bitdepth Voice's command interpreter. A handful of phrases run at once
+through a local grammar (a fresh DAW response supplies every level and
+track ID); anything else goes to Bloom's chat (POST /api/chat), which shows
+the request and its reply in the chat window.
+
+    actions.py --push-to-talk PHRASE   # held hotkey: everything is meant for Bloom
+    actions.py --hands-free PHRASE     # always listening: the chat only hears
+                                       # phrases that start with "Bloom" or "Bitdepth"
+"""
 import datetime
 import json
+import os
 import re
 import subprocess
 import sys
@@ -9,13 +18,19 @@ import unicodedata
 import uuid
 from pathlib import Path
 from urllib.parse import urlencode
+from urllib.error import HTTPError, URLError
 from urllib.request import ProxyHandler, Request, build_opener
 
 TUNER = 'audio.bitdepth.local-guitar-tuner'
 http = build_opener(ProxyHandler({}))
+API = os.environ.get('BITDEPTH_API', 'http://127.0.0.1:7350')
+WAKE = re.compile(r'^\W*(?:(?:hey|okay|ok)\W+)?(?:bit\W*depth|bloom)\b\W*', re.I)
+
+class Unknown(ValueError):
+    """The grammar matched but named something the session lacks: the chat may know better."""
 
 def api(action='state', **args):
-    url = 'http://127.0.0.1:7350/api/' + action
+    url = API + '/api/' + action
     if args:
         url += '?' + urlencode(args)
     method = 'GET' if action == 'state' else 'POST'
@@ -47,7 +62,12 @@ def number(value):
     raise ValueError('Unrecognized level')
 
 def parse(text):
-    s=clean(text)
+    try:
+        return grammar(clean(text))
+    except ValueError:  # a level the grammar cannot read
+        return None
+
+def grammar(s):
     if re.fullmatch(r'(?:pull up|show|open|bring up)(?: the| my)?(?: guitar)? tuner',s):return ('tuner',)
     if re.fullmatch(r'(?:do |make |export |give me )?(?:a )?quick mix\s?down',s):return ('export',)
     m=re.fullmatch(r'(?:switch|change|go)(?: (?:over )?to)?(?: the)? (anvil|halo)(?: amp)?',s)
@@ -67,7 +87,7 @@ def track(state,name):
     if len(rows)>1:
         returns=[t for t in rows if t.get('plugin_input')]
         if len(returns)==1:rows=returns
-    if len(rows)!=1:raise ValueError('Track unidentified: '+name)
+    if len(rows)!=1:raise Unknown('Track unidentified: '+name)
     return rows[0]
 
 def near(a,b): return abs(float(a)-b)<0.001
@@ -76,7 +96,7 @@ def execute(cmd,call=api):
     if cmd[0]=='tuner':
         # A channel-strip capable DAW advertises the tuner endpoint here.
         try:
-            with http.open('http://127.0.0.1:7350/api/channel-strip',timeout=0.5) as r:
+            with http.open(API+'/api/channel-strip',timeout=0.5) as r:
                 capable=json.load(r).get('tuner',False)
         except Exception:
             capable=False
@@ -135,10 +155,43 @@ def execute(cmd,call=api):
     actual=next(x for x in result['tracks'] if x['id']==tid)['volume_db']
     return f"{t['name']} fader {actual:g} dB"
 
+def chat(text):
+    """Hand `text` to Bloom's chat window; the reply streams in there."""
+    req=Request(API+'/api/chat?'+urlencode({'text':text}),method='POST')
+    try:
+        with http.open(req,timeout=4) as r:
+            json.load(r)
+    except HTTPError as e:
+        try: why=json.load(e).get('error') or e.reason
+        except Exception: why=e.reason
+        raise ValueError('Chat: '+str(why))
+    except URLError:
+        raise ValueError('Bloom is not running')
+    return 'Asked Bloom: '+text
+
+def handle(phrase,push_to_talk,call=api,ask=chat):
+    """What to do with one recognized phrase; returns the line to show ('' for nothing)."""
+    woken=WAKE.sub('',phrase) if WAKE.match(phrase) else None
+    request=(woken if woken is not None else phrase).strip(' .,')
+    cmd=parse(request)
+    if cmd:
+        try:
+            return execute(cmd,call)
+        except Unknown:
+            pass
+    if not request:
+        return ''
+    if push_to_talk or woken is not None:
+        return ask(request)
+    return ''  # hands-free and not addressed to Bloom: music, singing, talk
+
 if __name__=='__main__':
     start=time.monotonic()
+    args=sys.argv[1:]
+    push=args[0]!='--hands-free' if args and args[0].startswith('--') else True
+    phrase=args[-1] if args else ''
     try:
-        cmd=parse(sys.argv[1]); result=execute(cmd) if cmd else ''
+        result=handle(phrase,push)
         if result:print(f'{result}  ·  {round(1000*(time.monotonic()-start))} ms')
     except Exception as ex:
         print('Command unavailable · '+str(ex))

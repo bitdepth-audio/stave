@@ -36,7 +36,7 @@ pub mod perf;
 
 pub use amp::{has_replica, model_folders, model_listing, play_amp, set_model_folders, AmpTarget};
 pub use automation::*;
-pub use chat::{chat_prefs, set_chat_prefs};
+pub use chat::{ask_chat, chat_prefs, set_chat_prefs, set_chat_running, take_chat_message};
 pub use clips::*;
 pub use export::{bounce, cancel_render, export, freeze, freeze_many, job, FROZEN, RENDERING};
 pub use history::{key as gesture, redo, undo};
@@ -139,6 +139,8 @@ pub struct Studio {
     /// Inserts to reload at the next main-thread poll, each from a bundle
     /// (a development build) or from its installed plugin.
     reloads: Vec<(u32, Option<PathBuf>)>,
+    /// A message for the chat window from the API (see chat/inbox.rs).
+    chat_inbox: crate::chat::inbox::Inbox,
 }
 
 pub type Shared = Arc<Mutex<Studio>>;
@@ -289,6 +291,7 @@ impl Studio {
             develop: Default::default(),
             builds: HashMap::new(),
             reloads: Vec::new(),
+            chat_inbox: Default::default(),
         }
     }
 
