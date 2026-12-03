@@ -42,4 +42,30 @@ level=actions.track(s,'vocal')['volume_db'];run('vocals down two');assert action
 a=run('Quick mixdown');b=run('Give me a quick mix down')
 assert a!=b and all(kw['main']=='on' and kw['stems']=='off' for action,kw in calls if action=='export')
 assert actions.parse('I was thinking about the tuner') is None
-print('PASS: tuner aliases, repeated switch, independent Vocal, amp index 11 (-15 → -18 → -15 dB), relative track fader, unique Main-only mixes.')
+# Anything the grammar cannot run goes to Bloom's chat.
+asked=[]
+def ask(text):asked.append(text);return 'Asked Bloom: '+text
+def said(text,push=True):
+ n=len(calls);out=actions.handle(text,push,call,ask);return out,calls[n:]
+out,made=said('Set the tempo to 96.')
+assert asked[-1]=='Set the tempo to 96' and not [c for c in made if c[0]!='state'],'unknown track: chat, nothing changed'
+out,made=said('turn the reverb up a little')
+assert asked[-1]=='turn the reverb up a little' and not made,'unreadable level: chat'
+out,made=said('Select the bass and mute it')
+assert asked[-1]=='Select the bass and mute it'
+out,made=said('Make the chorus brighter')
+assert asked[-1]=='Make the chorus brighter' and out=='Asked Bloom: Make the chorus brighter'
+n=len(asked);out,_=said('vocals down two')
+assert len(asked)==n and out.startswith('Vocal fader'),'the grammar still runs instantly'
+# Hands-free: only phrases addressed to Bloom reach the chat.
+n=len(asked)
+for heard in ['oh baby baby turn it up','I was thinking about the tuner','']:
+ assert said(heard,push=False)[0]=='' and len(asked)==n,heard
+said('Hey Bloom, double the snare on track three',push=False)
+assert asked[-1]=='double the snare on track three'
+said('Bitdepth: add a reverb return',push=False)
+assert asked[-1]=='add a reverb return'
+out,_=said('bloom vocals down two',push=False)
+assert out.startswith('Vocal fader') and asked[-1]=='add a reverb return','wake word + grammar runs locally'
+assert actions.parse('set the reverb to half') is None
+print('PASS: tuner aliases, repeated switch, independent Vocal, amp index 11 (-15 → -18 → -15 dB), relative track fader, unique Main-only mixes; chat fallback for unknown tracks/levels/phrases, hands-free wake word.')

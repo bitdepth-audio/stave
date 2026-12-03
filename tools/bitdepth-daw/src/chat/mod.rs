@@ -4,11 +4,15 @@
 //! OpenRouter) are added in the providers panel (the gear). Every model
 //! works Bloom through its local HTTP API (api.rs). Replies run on a
 //! worker thread (job.rs) and stream into the transcript; Stop kills them.
+//! A message can also arrive from outside (POST /api/chat, Bitdepth
+//! Voice): it opens the window and is sent as if typed (inbox.rs).
 
 pub mod anthropic;
 pub mod bloom_tool;
 pub mod claude_code;
 pub mod curl;
+pub mod endpoint;
+pub mod inbox;
 pub mod job;
 pub mod keychain;
 pub mod openai;
@@ -47,6 +51,9 @@ pub struct Chat {
     save_at: Option<Instant>,
     /// Where the window was last frame (Esc over it closes it).
     rect: Option<egui::Rect>,
+    /// Whether a reply was running when the studio was last told (the API
+    /// refuses a message while one is).
+    told_running: bool,
 }
 
 fn input_id() -> egui::Id {
@@ -79,6 +86,9 @@ impl Chat {
     ) -> Option<String> {
         self.drain();
         let mut prefs = self.prefs.take().unwrap_or_else(|| studio::chat_prefs(st));
+        if let Some(text) = studio::take_chat_message(st) {
+            self.arrived(ctx, &prefs, folder, api, text);
+        }
         if self.open {
             self.window(ctx, &mut prefs, folder, api);
         }
@@ -97,7 +107,32 @@ impl Chat {
             }
         }
         self.prefs = Some(prefs);
+        if self.told_running != self.running() {
+            self.told_running = self.running();
+            studio::set_chat_running(st, self.told_running);
+        }
         err
+    }
+
+    /// A message from the API: shown and sent as if typed, leaving what is
+    /// typed in the input as it is.
+    fn arrived(
+        &mut self,
+        ctx: &egui::Context,
+        prefs: &ChatPrefs,
+        folder: &str,
+        api: &str,
+        text: String,
+    ) {
+        self.open = true;
+        if self.running() {
+            // Typed and sent in the frame before the API was told.
+            self.items.push(Item::Error(format!(
+                "Not sent (a reply is running): {text}"
+            )));
+            return;
+        }
+        self.send_text(ctx, prefs, folder, api, text);
     }
 
     /// Take in what the worker sent since last frame.
@@ -340,15 +375,30 @@ impl Chat {
         self.focus = true;
     }
 
+    /// Send what is typed in the input.
     fn send(&mut self, ctx: &egui::Context, prefs: &ChatPrefs, folder: &str, api: &str) {
         let text = self.input.trim().to_string();
         if text.is_empty() || self.running() {
             return;
         }
+        if self.send_text(ctx, prefs, folder, api, text) {
+            self.input.clear();
+        }
+    }
+
+    /// Send `text` as the user's next message; false when there is no provider.
+    fn send_text(
+        &mut self,
+        ctx: &egui::Context,
+        prefs: &ChatPrefs,
+        folder: &str,
+        api: &str,
+        text: String,
+    ) -> bool {
         let Some(p) = prefs.current().cloned() else {
             self.items
                 .push(Item::Error("No provider: add one with the gear.".into()));
-            return;
+            return false;
         };
         if self.thread_provider.as_ref() != Some(&p.id) {
             if self.thread_provider.is_some() {
@@ -360,7 +410,6 @@ impl Chat {
             self.thread = Thread::default();
             self.thread_provider = Some(p.id.clone());
         }
-        self.input.clear();
         self.items.push(Item::User(text.clone()));
         let req = Request {
             text,
@@ -406,5 +455,6 @@ impl Chat {
             }
         }));
         self.focus = true;
+        true
     }
 }
