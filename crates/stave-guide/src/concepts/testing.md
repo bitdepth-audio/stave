@@ -72,7 +72,8 @@ plugin's [`LAYOUTS`](stave::Plugin::LAYOUTS) and starting values, which
 are restored before `prepare` so nothing glides in.
 
 It supplies everything a host does: input, sidechain
-([`aux_mut`](stave_test::PluginHarness::aux_mut)) and output buffers, a
+([`aux_mut`](stave_test::PluginHarness::aux_mut)), output and aux output
+([`aux_outputs`](stave_test::PluginHarness::aux_outputs)) buffers, a
 transport, note events, and sample-accurate parameter changes through
 [`process_with`](stave_test::PluginHarness::process_with) and
 [`change`](stave_test::change). Short and empty blocks go through

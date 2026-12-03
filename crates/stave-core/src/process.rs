@@ -74,15 +74,19 @@ pub struct Block<'a> {
     transport: Option<Transport>,
     input: InputBuffer<'a>,
     output: OutputBuffer<'a>,
-    aux: &'a [InputBuffer<'a>],
+    aux_in: &'a [InputBuffer<'a>],
+    /// Lent by [`with_aux_out`](Self::with_aux_out) as `&mut` (so the
+    /// block alone reaches them) and kept shared, so `Block` stays
+    /// covariant; written only through views made under `&mut self`.
+    aux_out: &'a [OutputBuffer<'a>],
     params: ParamBlock<'a>,
     events: &'a [Event],
 }
 
 impl<'a> Block<'a> {
-    /// A block of `frames` frames at `sample_rate` Hz: no aux inputs, no
-    /// transport, no events, no parameter changes until the `with_`
-    /// methods add them.
+    /// A block of `frames` frames at `sample_rate` Hz: no aux inputs or
+    /// outputs, no transport, no events, no parameter changes until the
+    /// `with_` methods add them.
     pub fn new(
         sample_rate: f32,
         frames: usize,
@@ -95,16 +99,26 @@ impl<'a> Block<'a> {
             transport: None,
             input,
             output,
-            aux: &[],
+            aux_in: &[],
+            aux_out: &[],
             params: ParamBlock::empty(),
             events: &[],
         }
     }
 
-    /// Aux (sidechain) inputs, one per aux bus of the served layout, in
-    /// order; an unconnected bus is [`InputBuffer::empty`].
-    pub fn with_aux(mut self, aux: &'a [InputBuffer<'a>]) -> Self {
-        self.aux = aux;
+    /// Aux (sidechain) inputs, one per aux input bus of the served
+    /// layout, in order; an unconnected bus is [`InputBuffer::empty`].
+    pub fn with_aux_in(mut self, aux: &'a [InputBuffer<'a>]) -> Self {
+        self.aux_in = aux;
+        self
+    }
+
+    /// Aux outputs, one per aux output bus of the served layout, in
+    /// order, each zeroed for the block (so a bus the plugin never writes
+    /// is silence); an unconnected bus is [`OutputBuffer::empty`]. None
+    /// aliases the main output or another.
+    pub fn with_aux_out<'b: 'a>(mut self, aux: &'a mut [OutputBuffer<'b>]) -> Self {
+        self.aux_out = aux;
         self
     }
 
@@ -168,19 +182,56 @@ impl<'a> Block<'a> {
     }
 
     /// Aux input `i` of the served layout; `None` past the declared aux
-    /// buses (an unconnected one has no channels). It borrows the host's
+    /// inputs (an unconnected one has no channels). It borrows the host's
     /// buffers, not the block, so it stays readable inside
     /// [`lanes`](Self::lanes)`().run`:
     ///
     /// ```ignore
-    /// let sidechain = block.aux(0).filter(|aux| aux.channel_count() > 0);
+    /// let sidechain = block.aux_in(0).filter(|aux| aux.channel_count() > 0);
     /// block.lanes::<2>().run(|frame| {
     ///     let key = sidechain.map_or(0.0, |aux| aux.channel(0)[frame.index()]);
     ///     // …
     /// });
     /// ```
-    pub fn aux(&self, i: usize) -> Option<&'a InputBuffer<'a>> {
-        self.aux.get(i)
+    pub fn aux_in(&self, i: usize) -> Option<&'a InputBuffer<'a>> {
+        self.aux_in.get(i)
+    }
+
+    /// Aux output `i` of the served layout, zeroed at the start of the
+    /// block; `None` past the declared aux outputs (an unconnected one
+    /// has no channels). Per frame, inside [`lanes`](Self::lanes)`().run`,
+    /// write it with [`LaneFrame::write_aux`](crate::LaneFrame::write_aux).
+    pub fn aux_out(&mut self, i: usize) -> Option<OutputBuffer<'_>> {
+        // SAFETY: `&mut self` is the only way to the aux outputs
+        // (`with_aux_out` took them by `&mut`), and the view borrows it.
+        self.aux_out.get(i).map(|bus| unsafe { bus.view() })
+    }
+
+    /// The main output and every aux output at once, in order: write a
+    /// voice into its own bus and the main mix in one pass.
+    ///
+    /// ```ignore
+    /// let (main, pads) = block.outputs();
+    /// for (pad, mut bus) in self.pads.iter_mut().zip(pads) {
+    ///     pad.add_into(main, &mut bus);
+    /// }
+    /// ```
+    pub fn outputs(
+        &mut self,
+    ) -> (
+        &mut OutputBuffer<'a>,
+        impl ExactSizeIterator<Item = OutputBuffer<'_>> + '_,
+    ) {
+        let aux_out: &[OutputBuffer<'_>] = self.aux_out;
+        // SAFETY: as in `aux_out`; each bus is lent once, and none aliases
+        // the main output (`with_aux_out`'s contract).
+        let buses = aux_out.iter().map(|bus| unsafe { bus.view() });
+        (&mut self.output, buses)
+    }
+
+    /// The aux outputs, for the framework's lane walk.
+    pub(crate) fn aux_out_buffers(&self) -> &[OutputBuffer<'a>] {
+        self.aux_out
     }
 }
 

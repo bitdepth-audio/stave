@@ -140,7 +140,7 @@ fn split_for_block_hands_the_plugin_sound_buffers() {
     state.prepared = true;
     // SAFETY: every non-null pointer is a host channel of HOST >= frames
     // samples, and the outputs are distinct channels (assumed above).
-    let Some(borrows) = (unsafe { state.split_for_block(input, output, &[], frames) }) else {
+    let Some(borrows) = (unsafe { state.split_for_block(input, output, &[], &[], frames) }) else {
         panic!("a prepared state always splits");
     };
     let io = borrows.io;
@@ -215,5 +215,5 @@ fn an_unprepared_state_never_splits() {
         state.release();
     }
     // SAFETY: host channels of HOST >= frames samples.
-    assert!(unsafe { state.split_for_block(&[], &output[..n_out], &[], frames) }.is_none());
+    assert!(unsafe { state.split_for_block(&[], &output[..n_out], &[], &[], frames) }.is_none());
 }

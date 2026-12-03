@@ -66,3 +66,78 @@ fn swap_point_engage_never_allocates() {
         }
     });
 }
+
+/// Sixteen stereo pads, each a sine on its own aux output and in the main
+/// mix: a drum rack's shape. The harness's aux output lists live on the
+/// stack, so the process loop stays allocation free at the widest.
+mod pads {
+    use stave::prelude::*;
+
+    const fn pad(name: &'static str) -> Aux {
+        Aux {
+            name,
+            channels: Channels::Stereo,
+        }
+    }
+
+    pub struct Pads {
+        phase: f32,
+    }
+
+    impl Plugin for Pads {
+        const INFO: Info = Info {
+            id: "com.stave.test.no-alloc-pads",
+            name: "Pads",
+            vendor: "stave tests",
+            ..Info::INSTRUMENT
+        };
+        const LAYOUTS: &'static [Layout] = &[Layout {
+            aux_out: &[
+                pad("1"),
+                pad("2"),
+                pad("3"),
+                pad("4"),
+                pad("5"),
+                pad("6"),
+                pad("7"),
+                pad("8"),
+                pad("9"),
+                pad("10"),
+                pad("11"),
+                pad("12"),
+                pad("13"),
+                pad("14"),
+                pad("15"),
+                pad("16"),
+            ],
+            ..Layout::INSTRUMENT
+        }];
+        type Params = NoParams;
+        fn new(_: &Arc<NoParams>, _: &Telemetry) -> Self {
+            Pads { phase: 0.0 }
+        }
+        fn process(&mut self, block: &mut Block<'_>) {
+            let phase = &mut self.phase;
+            block.lanes::<2>().run(|frame| {
+                *phase = (*phase + 0.01) % core::f32::consts::TAU;
+                let mut mix = 0.0;
+                for bus in 0..16 {
+                    let y = (*phase * (bus + 1) as f32).sin() / 16.0;
+                    frame.write_aux(bus, 0, y);
+                    frame.write_aux(bus, 1, y);
+                    mix += y;
+                }
+                frame.write(0, mix);
+                frame.write(1, mix);
+            });
+        }
+    }
+}
+
+#[test]
+fn a_plugin_writing_sixteen_aux_outputs_never_allocates() {
+    stave_test::no_alloc::check_no_alloc::<pads::Pads>(
+        "pads",
+        &stave_test::no_alloc::NoAllocConfig::default(),
+    );
+}

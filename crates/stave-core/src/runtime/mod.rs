@@ -52,6 +52,8 @@ use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::boxed::Box;
 use std::vec::Vec;
 
+use crate::info::Layout;
+
 /// Cross-thread instance state. Every field is an atomic: interface
 /// objects read and write through `&self` from any thread the host picks.
 #[derive(Debug)]
@@ -115,6 +117,26 @@ impl SharedState {
 /// served as absent).
 pub const MAX_AUX_PORTS: usize = 4;
 
+/// Most aux output ports a layout declares (a drum rack's pads, with
+/// room to spare): a block's lists live on the stack, so processing
+/// never allocates. [`checked_layouts`] refuses more at compile time.
+pub const MAX_AUX_OUT_PORTS: usize = 32;
+
+/// `layouts`, checked at compile time when evaluated in a `const`: no
+/// layout declares more than [`MAX_AUX_OUT_PORTS`] aux outputs.
+/// `stave::export!`'s shell evaluates it for every exported plugin.
+pub const fn checked_layouts(layouts: &'static [Layout]) -> &'static [Layout] {
+    let mut i = 0;
+    while i < layouts.len() {
+        assert!(
+            layouts[i].aux_out.len() <= MAX_AUX_OUT_PORTS,
+            "a layout declares more aux outputs than MAX_AUX_OUT_PORTS"
+        );
+        i += 1;
+    }
+    layouts
+}
+
 /// The processor-side half of an instance: the plugin itself plus the
 /// preallocated buffers the wrapper needs on the audio thread.
 ///
@@ -142,12 +164,13 @@ pub struct ProcessorState<P: Erased> {
 
 /// One block's channel pointer lists, ready for
 /// [`InputBuffer::from_raw`](crate::InputBuffer::from_raw) and
-/// [`OutputBuffer::from_raw`](crate::OutputBuffer::from_raw): no nulls, and
-/// staged inputs never alias the outputs.
+/// [`OutputBuffer::from_raw`](crate::OutputBuffer::from_raw): no nulls,
+/// staged inputs never alias an output, and every aux output is zeroed.
 pub struct BlockIo<'a> {
     pub input: &'a [*mut f32],
     pub output: &'a [*mut f32],
-    pub aux: [&'a [*mut f32]; MAX_AUX_PORTS],
+    pub aux_in: [&'a [*mut f32]; MAX_AUX_PORTS],
+    pub aux_out: [&'a [*mut f32]; MAX_AUX_OUT_PORTS],
     /// The frames the plugin may run: the host's count, or the prepared
     /// scratch length when the block needed scratch and was longer.
     pub frames: usize,
@@ -165,18 +188,21 @@ pub struct BlockBorrows<'a, P> {
 }
 
 /// Scratch channels for the widest declared configuration: main in +
-/// main out + every aux input.
+/// main out + every aux input and output.
 fn declared_channels<P: Erased>() -> usize {
+    let channels = |aux: &[crate::info::Aux], most: usize| {
+        aux.iter()
+            .take(most)
+            .map(|a| a.channels.count())
+            .sum::<usize>()
+    };
     P::LAYOUTS
         .iter()
         .map(|c| {
             c.input_channels()
                 + c.output_channels()
-                + c.aux
-                    .iter()
-                    .take(MAX_AUX_PORTS)
-                    .map(|a| a.channels.count())
-                    .sum::<usize>()
+                + channels(c.aux_in, MAX_AUX_PORTS)
+                + channels(c.aux_out, MAX_AUX_OUT_PORTS)
         })
         .max()
         .unwrap_or(0)
@@ -239,8 +265,10 @@ impl<P: Erased> ProcessorState<P> {
     /// plugin, the bypass gate, and the block's channel lists — the
     /// host's own when they can be used as-is, otherwise lists through
     /// preallocated scratch: inputs (main and aux) staged when they
-    /// alias the outputs (in-place hosts), zeroed stand-ins for null
-    /// channels.
+    /// alias an output, main or aux (in-place hosts), zeroed stand-ins
+    /// for null channels. Every aux output channel the host passed is
+    /// zeroed for all `frames` (after staging), so a bus the plugin does
+    /// not write is silence.
     ///
     /// Never allocates. A block that needs scratch beyond what was
     /// prepared (more frames, or more channels than declared) is cut to
@@ -252,34 +280,41 @@ impl<P: Erased> ProcessorState<P> {
     /// [`ProcessFault::Unprepared`](crate::diagnostics::ProcessFault::Unprepared).
     ///
     /// # Safety
-    /// Each non-null pointer in `input`, `output` and `aux` is valid for
-    /// `frames` f32 reads (inputs) or writes (outputs) for `'a`, and no
-    /// two output channels overlap.
+    /// Each non-null pointer in `input`, `output`, `aux_in` and `aux_out`
+    /// is valid for `frames` f32 reads (inputs) or writes (outputs) for
+    /// `'a`, and no two output channels (main or aux) overlap.
     pub unsafe fn split_for_block<'a>(
         &'a mut self,
         input: &'a [*mut f32],
         output: &'a [*mut f32],
-        aux: &[&'a [*mut f32]],
+        aux_in: &[&'a [*mut f32]],
+        aux_out: &[&'a [*mut f32]],
         frames: usize,
     ) -> Option<BlockBorrows<'a, P>> {
         if !self.prepared {
             return None;
         }
-        let stage = ranges_alias(input, output, frames);
-        let aux = &aux[..aux.len().min(MAX_AUX_PORTS)];
-        // An aux bus is read while the outputs are written (inside
-        // `Block::lanes`), so one a host aliases to an output is staged
-        // like an aliased main input.
+        let aux_in = &aux_in[..aux_in.len().min(MAX_AUX_PORTS)];
+        let aux_out = &aux_out[..aux_out.len().min(MAX_AUX_OUT_PORTS)];
+        // Inputs are read while the outputs are written (inside
+        // `Block::lanes`), so one a host aliases to any output, main or
+        // aux, is staged.
+        let aliases_an_output = |list: &[*mut f32]| {
+            ranges_alias(list, output, frames)
+                || aux_out.iter().any(|out| ranges_alias(list, out, frames))
+        };
+        let stage = aliases_an_output(input);
         let mut aux_stage = [false; MAX_AUX_PORTS];
-        for (st, &list) in aux_stage.iter_mut().zip(aux) {
-            *st = ranges_alias(list, output, frames);
+        for (st, &list) in aux_stage.iter_mut().zip(aux_in) {
+            *st = aliases_an_output(list);
         }
         let has_null = |ptrs: &[*mut f32]| ptrs.iter().any(|p| p.is_null());
         let needs_scratch = stage
             || aux_stage.iter().any(|&st| st)
             || has_null(input)
             || has_null(output)
-            || aux.iter().any(|a| has_null(a));
+            || aux_in.iter().any(|a| has_null(a))
+            || aux_out.iter().any(|a| has_null(a));
         let mut truncated = false;
         let run = if needs_scratch && frames > self.scratch_frames {
             truncated = true;
@@ -303,21 +338,37 @@ impl<P: Erased> ProcessorState<P> {
         let input_at = unsafe { cursor.list(input, stage, false) };
         // SAFETY: as above; non-null outputs are writable too.
         let output_at = unsafe { cursor.list(output, false, true) };
-        let mut aux_at = [ListAt::Host; MAX_AUX_PORTS];
-        for ((at, &list), &st) in aux_at.iter_mut().zip(aux).zip(&aux_stage) {
+        let mut aux_in_at = [ListAt::Host; MAX_AUX_PORTS];
+        for ((at, &list), &st) in aux_in_at.iter_mut().zip(aux_in).zip(&aux_stage) {
             // SAFETY: as for the inputs.
             *at = unsafe { cursor.list(list, st, false) };
         }
+        let mut aux_out_at = [ListAt::Host; MAX_AUX_OUT_PORTS];
+        for (at, &list) in aux_out_at.iter_mut().zip(aux_out) {
+            // SAFETY: as for the outputs.
+            *at = unsafe { cursor.list(list, false, true) };
+        }
         let truncated = cursor.truncated;
+        // Every input is staged by now, so zeroing the host's aux outputs
+        // (whole, past a truncated run too) cannot touch what the plugin
+        // reads; their scratch stand-ins are zeroed already.
+        for &list in aux_out {
+            // SAFETY: non-null aux outputs are writable for `frames`.
+            unsafe { zero_tail(list, 0, frames) };
+        }
 
         let ptrs: &'a [*mut f32] = &self.ptrs;
         let resolve = |at: ListAt, host: &'a [*mut f32]| match at {
             ListAt::Host => host,
             ListAt::Scratch(from, to) => &ptrs[from..to],
         };
-        let mut aux_lists: [&'a [*mut f32]; MAX_AUX_PORTS] = [&[]; MAX_AUX_PORTS];
-        for (i, &list) in aux.iter().enumerate() {
-            aux_lists[i] = resolve(aux_at[i], list);
+        let mut aux_in_lists: [&'a [*mut f32]; MAX_AUX_PORTS] = [&[]; MAX_AUX_PORTS];
+        for (i, &list) in aux_in.iter().enumerate() {
+            aux_in_lists[i] = resolve(aux_in_at[i], list);
+        }
+        let mut aux_out_lists: [&'a [*mut f32]; MAX_AUX_OUT_PORTS] = [&[]; MAX_AUX_OUT_PORTS];
+        for (i, &list) in aux_out.iter().enumerate() {
+            aux_out_lists[i] = resolve(aux_out_at[i], list);
         }
         Some(BlockBorrows {
             plugin: &mut self.plugin,
@@ -326,7 +377,8 @@ impl<P: Erased> ProcessorState<P> {
             io: BlockIo {
                 input: resolve(input_at, input),
                 output: resolve(output_at, output),
-                aux: aux_lists,
+                aux_in: aux_in_lists,
+                aux_out: aux_out_lists,
                 frames: run,
                 truncated,
             },
@@ -417,6 +469,19 @@ pub unsafe fn zero_tail(outputs: &[*mut f32], from: usize, frames: usize) {
     }
 }
 
+/// Zero every channel of every bus in `buses` for `frames`: the aux
+/// outputs of a block the plugin does not run (unprepared, or the
+/// processor held elsewhere).
+///
+/// # Safety
+/// Each non-null pointer in each bus is writable for `frames`.
+pub unsafe fn silence_buses(buses: &[&[*mut f32]], frames: usize) {
+    for &bus in buses {
+        // SAFETY: the contract.
+        unsafe { zero_tail(bus, 0, frames) };
+    }
+}
+
 /// What every activation does to the plugin: prepare it for `env`, then
 /// reset it, so a fresh start never rings in stale state. The wrappers
 /// (through [`ProcessorState::prepare`]) and the test harness call this
@@ -427,26 +492,30 @@ pub fn prepare_and_reset<P: Erased>(plugin: &mut P, env: &crate::Environment) {
 }
 
 /// Honour a breakpoint's pause: when `telemetry` is paused, zero
-/// `outputs` for `frames` so the next stage hears silence, and return
-/// true (the wrapper then flags the output silent in its own format).
+/// `outputs` and every aux output bus in `aux_out` for `frames` so the
+/// next stage hears silence, and return true (the wrapper then flags the output silent in its own format).
 /// The plugin already ran, so its state advanced and stays observable;
 /// every wrapper calls this after writing the capture, so the inspector
 /// sees what the plugin really produced. One function, so no format
 /// can skip it.
 ///
 /// # Safety
-/// Each non-null pointer in `outputs` is writable for `frames`, and no
-/// borrow of those channels is live.
+/// Each non-null pointer in `outputs` and `aux_out` is writable for
+/// `frames`, and no borrow of those channels is live.
 pub unsafe fn mute_if_paused(
     telemetry: &stave_telemetry::Telemetry,
     outputs: &[*mut f32],
+    aux_out: &[&[*mut f32]],
     frames: usize,
 ) -> bool {
     if !telemetry.is_paused() {
         return false;
     }
     // SAFETY: the contract, from frame 0.
-    unsafe { zero_tail(outputs, 0, frames) };
+    unsafe {
+        zero_tail(outputs, 0, frames);
+        silence_buses(aux_out, frames);
+    }
     true
 }
 
@@ -634,11 +703,19 @@ impl BypassGate {
 
     /// Audio thread, AFTER the plugin runs: crossfade the plugin's
     /// output with the latency-delayed dry signal according to the
-    /// bypass state. Fully-active blocks cost one branch.
+    /// bypass state. The aux output buses in `aux_out` have no dry path:
+    /// they fade to silence. Fully-active blocks cost one branch.
     ///
     /// # Safety
-    /// Each non-null pointer in `outputs` must be writable for `frames`.
-    pub unsafe fn mix(&mut self, bypassed: bool, outputs: &[*mut f32], frames: usize) {
+    /// Each non-null pointer in `outputs` and `aux_out` must be writable
+    /// for `frames`.
+    pub unsafe fn mix(
+        &mut self,
+        bypassed: bool,
+        outputs: &[*mut f32],
+        aux_out: &[&[*mut f32]],
+        frames: usize,
+    ) {
         self.engaged = bypassed;
         // ring_len == 0 means unprepared — dry.is_empty() does NOT:
         // a GENERATOR (0-input instrument) has no dry channels, and
@@ -684,6 +761,12 @@ impl BypassGate {
                 unsafe {
                     let wet = *dst.add(f);
                     *dst.add(f) = wet * wet_g + dry_s * dry_g;
+                }
+            }
+            for &dst in aux_out.iter().flat_map(|bus| bus.iter()) {
+                if !dst.is_null() {
+                    // SAFETY: caller contract.
+                    unsafe { *dst.add(f) *= wet_g };
                 }
             }
         }
@@ -844,7 +927,7 @@ mod tests {
     impl Erased for SideFx {
         const INFO: Info = NullPlugin::INFO;
         const LAYOUTS: &'static [Layout] = &[Layout {
-            aux: &[crate::info::Aux {
+            aux_in: &[crate::info::Aux {
                 name: "side",
                 channels: crate::info::Channels::Stereo,
             }],
@@ -875,20 +958,20 @@ mod tests {
         let outs = [out.as_mut_ptr()];
         assert!(
             // SAFETY: `out` holds the 4 frames.
-            unsafe { state.split_for_block(&[], &outs, &[], 4) }.is_none(),
+            unsafe { state.split_for_block(&[], &outs, &[], &[], 4) }.is_none(),
             "unprepared"
         );
         state.prepare(&crate::Environment::new(48_000.0, 8), 2);
         assert!(state.is_prepared());
         assert!(
             // SAFETY: as above.
-            unsafe { state.split_for_block(&[], &outs, &[], 4) }.is_some(),
+            unsafe { state.split_for_block(&[], &outs, &[], &[], 4) }.is_some(),
             "prepared"
         );
         state.release();
         assert!(
             // SAFETY: as above.
-            unsafe { state.split_for_block(&[], &outs, &[], 4) }.is_none(),
+            unsafe { state.split_for_block(&[], &outs, &[], &[], 4) }.is_none(),
             "released"
         );
     }
@@ -905,7 +988,7 @@ mod tests {
         let ins = [shared, core::ptr::null_mut()];
         let outs = [shared, out_r.as_mut_ptr()];
         // SAFETY: `buf` and `out_r` hold the 4 frames.
-        let block = unsafe { state.split_for_block(&ins, &outs, &[], 4) }.expect("prepared");
+        let block = unsafe { state.split_for_block(&ins, &outs, &[], &[], 4) }.expect("prepared");
         let io = block.io;
         assert!(!io.truncated);
         assert_eq!(io.input.len(), 2);
@@ -930,16 +1013,17 @@ mod tests {
         let outs = [l.as_mut_ptr(), r.as_mut_ptr()];
         let side = [r.as_mut_ptr(), key.as_mut_ptr()];
         // SAFETY: every array holds the 4 frames.
-        let block = unsafe { state.split_for_block(&[], &outs, &[&side], 4) }.expect("prepared");
+        let block =
+            unsafe { state.split_for_block(&[], &outs, &[&side], &[], 4) }.expect("prepared");
         let io = block.io;
         assert!(!io.truncated);
         assert_eq!(io.output, &outs, "outputs pass through");
         assert!(
-            !ranges_alias(io.aux[0], &outs, 4),
+            !ranges_alias(io.aux_in[0], &outs, 4),
             "the aux no longer aliases an output"
         );
-        assert_eq!(channel(io.aux[0][0], 4), &[2.0; 4]);
-        assert_eq!(channel(io.aux[0][1], 4), &[3.0; 4]);
+        assert_eq!(channel(io.aux_in[0][0], 4), &[2.0; 4]);
+        assert_eq!(channel(io.aux_in[0][1], 4), &[3.0; 4]);
     }
 
     /// Null channels in any list become zeroed scratch, each its own
@@ -955,7 +1039,8 @@ mod tests {
         let outs = [null, null];
         let side = [null, b.as_mut_ptr()];
         // SAFETY: `a` and `b` hold the 8 frames.
-        let block = unsafe { state.split_for_block(&ins, &outs, &[&side], 8) }.expect("prepared");
+        let block =
+            unsafe { state.split_for_block(&ins, &outs, &[&side], &[], 8) }.expect("prepared");
         let io = block.io;
         assert!(!io.truncated);
         assert_eq!(io.input[0], ins[0], "a real channel is not copied");
@@ -964,8 +1049,8 @@ mod tests {
         assert_eq!(channel(io.output[1], 8), &[0.0; 8]);
         assert_ne!(io.output[0], io.output[1]);
         assert!(!ranges_alias(&io.output[..1], &io.output[1..], 8));
-        assert_eq!(channel(io.aux[0][0], 8), &[0.0; 8]);
-        assert_eq!(io.aux[0][1], side[1]);
+        assert_eq!(channel(io.aux_in[0][0], 8), &[0.0; 8]);
+        assert_eq!(io.aux_in[0][1], side[1]);
     }
 
     /// A block longer than the prepared scratch, or wider than declared,
@@ -981,7 +1066,7 @@ mod tests {
         // Too long: in place (needs staging) with 16 > 4 frames.
         let ins = [buf.as_mut_ptr()];
         // SAFETY: `buf` holds 16 frames.
-        let block = unsafe { state.split_for_block(&ins, &ins, &[], 16) }.expect("prepared");
+        let block = unsafe { state.split_for_block(&ins, &ins, &[], &[], 16) }.expect("prepared");
         assert!(block.io.truncated);
         assert_eq!(block.io.frames, 4);
         assert_eq!(channel(block.io.input[0], 4), &[5.0; 4]);
@@ -992,7 +1077,7 @@ mod tests {
         let mut outs = [null; 9];
         outs[8] = tail.as_mut_ptr();
         // SAFETY: `tail` holds 4 frames.
-        let block = unsafe { state.split_for_block(&[], &outs, &[], 4) }.expect("prepared");
+        let block = unsafe { state.split_for_block(&[], &outs, &[], &[], 4) }.expect("prepared");
         assert!(block.io.truncated);
         assert_eq!(block.io.output.len(), 6);
         assert_eq!(tail, [0.0; 4]);
@@ -1001,12 +1086,93 @@ mod tests {
         let mut out = [0.0f32; 16];
         let outs = [out.as_mut_ptr()];
         // SAFETY: `buf`, `out` hold 16 frames and do not overlap.
-        let block = unsafe { state.split_for_block(&ins, &outs, &[], 16) }.expect("prepared");
+        let block = unsafe { state.split_for_block(&ins, &outs, &[], &[], 16) }.expect("prepared");
         assert!(!block.io.truncated);
         assert_eq!(block.io.frames, 16);
 
         assert_eq!(state.scratch.as_ptr(), scratch, "scratch never reallocated");
         assert_eq!(state.ptrs.len(), slots);
+    }
+
+    /// A stereo instrument with two stereo aux outputs: 2 out + 4 aux
+    /// out = 6 scratch channels.
+    struct Pads;
+    impl Erased for Pads {
+        const INFO: Info = NullPlugin::INFO;
+        const LAYOUTS: &'static [Layout] = checked_layouts(&[Layout {
+            aux_out: &[
+                crate::info::Aux {
+                    name: "pad 1",
+                    channels: crate::info::Channels::Stereo,
+                },
+                crate::info::Aux {
+                    name: "pad 2",
+                    channels: crate::info::Channels::Stereo,
+                },
+            ],
+            ..Layout::INSTRUMENT
+        }]);
+        fn new(_telemetry: &Telemetry) -> Self {
+            Pads
+        }
+        fn params(&self) -> Arc<dyn Params> {
+            Arc::new(crate::params::NoParams)
+        }
+        fn process(&mut self, _block: &mut Block<'_>) {}
+    }
+
+    /// Aux outputs arrive zeroed (the host's own channels, whole, and
+    /// scratch for its nulls), and an input a host aliases onto one is
+    /// staged before the zeroing, so the plugin still reads it.
+    #[test]
+    fn aux_outputs_arrive_zeroed_and_never_alias_an_input() {
+        assert_eq!(declared_channels::<Pads>(), 6);
+        let mut state = ProcessorState::new(Pads);
+        state.prepare(&crate::Environment::new(48_000.0, 8), 0);
+        let (mut l, mut r) = ([1.0f32; 8], [1.0f32; 8]);
+        let (mut a, mut b) = ([4.0f32; 8], [5.0f32; 8]);
+        let null = core::ptr::null_mut();
+        let outs = [l.as_mut_ptr(), r.as_mut_ptr()];
+        let pad1 = [a.as_mut_ptr(), b.as_mut_ptr()];
+        let pad2 = [null, null];
+        // An instrument with a (host-invented) input onto pad 1's left.
+        let ins = [a.as_mut_ptr()];
+        // SAFETY: every array holds the 8 frames.
+        let block = unsafe { state.split_for_block(&ins, &outs, &[], &[&pad1, &pad2], 8) }
+            .expect("prepared");
+        let io = block.io;
+        assert!(!io.truncated);
+        assert_eq!(
+            channel(io.input[0], 8),
+            &[4.0; 8],
+            "staged before the zeroing"
+        );
+        assert!(!ranges_alias(io.input, &pad1, 8));
+        assert_eq!(io.aux_out[0], &pad1, "real channels pass through");
+        assert_eq!(channel(io.aux_out[0][0], 8), &[0.0; 8]);
+        assert_eq!(channel(io.aux_out[0][1], 8), &[0.0; 8]);
+        assert_eq!(channel(io.aux_out[1][0], 8), &[0.0; 8]);
+        assert_ne!(io.aux_out[1][0], io.aux_out[1][1]);
+        assert!(io.aux_out[2].is_empty(), "no third bus");
+        assert_eq!(io.output, &outs);
+    }
+
+    /// Bypassed, aux outputs (no dry path) fade to silence with the main
+    /// output's fade, and stay silent.
+    #[test]
+    fn bypass_fades_aux_outputs_to_silence() {
+        let mut gate = BypassGate::new();
+        gate.prepare(0, 0, 64, 1_000.0); // a 10-frame fade
+        let mut main = [1.0f32; 64];
+        let mut pad = [1.0f32; 64];
+        let outs = [main.as_mut_ptr()];
+        let pads = [pad.as_mut_ptr()];
+        // SAFETY: both hold 64 frames.
+        unsafe { gate.mix(true, &outs, &[&pads], 64) };
+        assert!(pad[0] > 0.0 && pad[0] < 1.0, "fading, not cut");
+        assert!(pad[..10].windows(2).all(|w| w[1] <= w[0]));
+        assert!(pad[10..].iter().all(|&y| y == 0.0));
+        assert_eq!(main, pad, "the same fade as the main output");
     }
 
     #[test]

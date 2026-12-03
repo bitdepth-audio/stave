@@ -196,9 +196,7 @@ fn process_block<P: Vst3Export>(inst: &Instance<P>, process: &Process<'_>) -> Tr
     // owns) and the plugin never runs.
     if max_frames == 0 {
         inst.diagnostics.faults.record(ProcessFault::Unprepared, 1);
-        // SAFETY: the host's output channels are writable for `frames`.
-        unsafe { stave_core::runtime::zero_tail(output_ptrs, 0, frames) };
-        process.mark_output_silent();
+        process.silence_output();
         return K_RESULT_OK;
     }
     if frames > max_frames {
@@ -226,8 +224,7 @@ fn process_block<P: Vst3Export>(inst: &Instance<P>, process: &Process<'_>) -> Tr
             ProcessFault::Unprepared
         };
         inst.diagnostics.faults.record(fault, 1);
-        // SAFETY: the host's output channels are writable for `frames`.
-        unsafe { stave_core::runtime::zero_tail(output_ptrs, 0, frames) };
+        process.silence_output();
         return K_RESULT_OK;
     };
 
@@ -235,12 +232,24 @@ fn process_block<P: Vst3Export>(inst: &Instance<P>, process: &Process<'_>) -> Tr
     // order. An inactive/absent bus (hosts routinely leave sidechains
     // unconnected) becomes a zero-channel buffer — the `Aux` contract.
     const MAX_AUX: usize = stave_core::runtime::MAX_AUX_PORTS;
-    let n_aux = ports.aux.len().min(MAX_AUX);
+    let n_aux = ports.aux_in.len().min(MAX_AUX);
     let main_ins = usize::from(ports.input_channels() > 0);
     let mut aux_ptrs: [&[*mut f32]; MAX_AUX] = [&[]; MAX_AUX];
     for (a, ptrs) in aux_ptrs.iter_mut().enumerate().take(n_aux) {
         *ptrs = process.input(main_ins + a).unwrap_or(&[]);
     }
+    // Aux outputs follow the main output, declaration order, each cut
+    // to its declared channels. An inactive bus (most hosts leave a drum
+    // rack's pad outs off until routed) is a zero-channel buffer: what
+    // the plugin writes there is dropped.
+    const MAX_AUX_OUT: usize = stave_core::runtime::MAX_AUX_OUT_PORTS;
+    let n_aux_out = ports.aux_out.len().min(MAX_AUX_OUT);
+    let mut aux_out_ptrs: [&[*mut f32]; MAX_AUX_OUT] = [&[]; MAX_AUX_OUT];
+    for ((a, ptrs), declared) in aux_out_ptrs.iter_mut().enumerate().zip(ports.aux_out) {
+        let list = process.aux_output(1 + a).unwrap_or(&[]);
+        *ptrs = &list[..list.len().min(declared.channels.count())];
+    }
+    let aux_out_ptrs = &aux_out_ptrs[..n_aux_out];
 
     // Channel lists the buffers can take. In-place hosts (Live, notably)
     // pass input and output pointing at the same memory — which would
@@ -248,13 +257,18 @@ fn process_block<P: Vst3Export>(inst: &Instance<P>, process: &Process<'_>) -> Tr
     // are staged through preallocated scratch; null channels read zeroed
     // scratch. Zero-copy otherwise.
     // SAFETY: the host's channel pointers are valid for `frames` (SDK).
-    let Some(borrows) =
-        (unsafe { proc.split_for_block(input_ptrs, output_ptrs, &aux_ptrs[..n_aux], frames) })
-    else {
+    let Some(borrows) = (unsafe {
+        proc.split_for_block(
+            input_ptrs,
+            output_ptrs,
+            &aux_ptrs[..n_aux],
+            aux_out_ptrs,
+            frames,
+        )
+    }) else {
         // Not prepared (no setActive): the plugin never runs unprepared.
         inst.diagnostics.faults.record(ProcessFault::Unprepared, 1);
-        // SAFETY: the host's output channels are writable for `frames`.
-        unsafe { stave_core::runtime::zero_tail(output_ptrs, 0, frames) };
+        process.silence_output();
         return K_RESULT_OK;
     };
     let (plugin, gate, rest, io) = (borrows.plugin, borrows.bypass, borrows.rest, borrows.io);
@@ -279,7 +293,7 @@ fn process_block<P: Vst3Export>(inst: &Instance<P>, process: &Process<'_>) -> Tr
     // (the dry path is the output), or resting — a silent effect whose
     // output has died away (`stave_core::runtime::Rest`).
     // SAFETY: `split_for_block` lists are valid for `run` frames.
-    let silent = unsafe { stave_core::runtime::inputs_silent(io.input, &io.aux[..n_aux], run) };
+    let silent = unsafe { stave_core::runtime::inputs_silent(io.input, &io.aux_in[..n_aux], run) };
     // A param written outside the block (a face, a preset, a state
     // load) stirs it as a change in the block does; checked only while
     // the input is silent, the one case it could rest.
@@ -297,14 +311,21 @@ fn process_block<P: Vst3Export>(inst: &Instance<P>, process: &Process<'_>) -> Tr
         )
     };
     let mut aux_bufs = [const { InputBuffer::empty() }; MAX_AUX];
-    for (aux, &ptrs) in aux_bufs.iter_mut().zip(&io.aux).take(n_aux) {
+    for (aux, &ptrs) in aux_bufs.iter_mut().zip(&io.aux_in).take(n_aux) {
         // SAFETY: as above.
         *aux = unsafe { InputBuffer::from_raw(ptrs, run) };
+    }
+    let mut aux_out_bufs = [const { OutputBuffer::empty() }; MAX_AUX_OUT];
+    for (aux, &ptrs) in aux_out_bufs.iter_mut().zip(&io.aux_out).take(n_aux_out) {
+        // SAFETY: as above; aux outputs never alias each other or the
+        // main output.
+        *aux = unsafe { OutputBuffer::from_raw(ptrs, run) };
     }
     let input_ptrs = io.input;
 
     let mut block = Block::new(inst.shared.sample_rate(), run, input, output)
-        .with_aux(&aux_bufs[..n_aux])
+        .with_aux_in(&aux_bufs[..n_aux])
+        .with_aux_out(&mut aux_out_bufs[..n_aux_out])
         .with_transport(process.context().map(translate_transport))
         .with_params(stave_core::ParamBlock::with_dropped(
             &param_buf[..param_count],
@@ -334,7 +355,7 @@ fn process_block<P: Vst3Export>(inst: &Instance<P>, process: &Process<'_>) -> Tr
     // dry. One branch when fully active.
     if bypass.is_some() {
         // SAFETY: the output channels are writable for `run` (SDK).
-        unsafe { gate.mix(bypassed, output_ptrs, run) };
+        unsafe { gate.mix(bypassed, output_ptrs, aux_out_ptrs, run) };
     }
     // SAFETY: the host's output channels are writable for `frames` (SDK).
     unsafe { stave_core::runtime::zero_tail(output_ptrs, run, frames) };
@@ -379,8 +400,9 @@ fn process_block<P: Vst3Export>(inst: &Instance<P>, process: &Process<'_>) -> Tr
         }
         // SAFETY: writable for `frames` (SDK); the plugin's borrows of
         // it ended with `process`.
-        let muted =
-            unsafe { stave_core::runtime::mute_if_paused(&inst.telemetry, output_ptrs, frames) };
+        let muted = unsafe {
+            stave_core::runtime::mute_if_paused(&inst.telemetry, output_ptrs, aux_out_ptrs, frames)
+        };
         if muted || (skip && !bypassed) {
             process.mark_output_silent();
         }
