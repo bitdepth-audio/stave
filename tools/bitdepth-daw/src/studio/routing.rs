@@ -180,8 +180,9 @@ impl Studio {
         );
         self.tracks = planned;
         self.next = next;
+        let live_mpe = self.live_mpe();
         let host = self.plugins.get().unwrap();
-        host.publish_notes(&self.tracks, self.transport.tempo, block.0);
+        host.publish_notes(&self.tracks, self.transport.tempo, block.0, live_mpe);
         self.push_faders();
         self.publish();
         self.save();

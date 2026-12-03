@@ -3,7 +3,9 @@
 //!
 //! Each note plucks a Karplus–Strong string (`KarplusStrong`, in tune to
 //! 0.1 cent and decaying as set: see its rustdoc) tuned by the note's key.
-//! A note-off damps the string; eight voices, the quietest stolen.
+//! A note-off damps the string; eight voices, the quietest stolen. Each
+//! string follows its note's own pitch expression (MPE, MIDI 2.0, CLAP
+//! or VST3 per-note tuning), so one string of a chord can bend alone.
 
 use stave::dsp::primitives::resonators::KarplusStrong;
 use stave::dsp::{hz_of_key, Steal, Voice, VoiceRack};
@@ -46,6 +48,9 @@ struct Plucked {
     /// A follower of the output, for stealing and for `active`.
     level: f32,
     fall: f32,
+    /// The note's pitch, and the per-note bend the string is tuned to.
+    hz: f32,
+    bent: f32,
 }
 
 impl Plucked {
@@ -55,6 +60,8 @@ impl Plucked {
             decay: (seconds(2.5), seconds(0.9)),
             level: 0.0,
             fall: 0.999,
+            hz: 220.0,
+            bent: 0.0,
         }
     }
 }
@@ -72,6 +79,7 @@ impl Voice for Plucked {
     fn note_on(&mut self, frequency: f32, velocity: f32) {
         self.string.reset();
         self.string.set_pitch(hz(frequency));
+        (self.hz, self.bent) = (frequency, 0.0);
         self.string.set_decay(self.decay.0, self.decay.1);
         self.string.pluck(0.6 * velocity);
         self.level = velocity;
@@ -92,6 +100,18 @@ impl Voice for Plucked {
         let y = self.string.tick(0.0);
         self.level = (self.level * self.fall).max(y.abs());
         (y, y)
+    }
+
+    const EXPRESSIVE: bool = true;
+
+    /// Retune only while the bend moves (the rack's smoother lands it).
+    fn tick_expressive(&mut self, expression: &NoteExpressions) -> (f32, f32) {
+        let bend = expression.get(NoteExpressionKind::Pitch);
+        if bend != self.bent {
+            self.bent = bend;
+            self.string.set_pitch(hz(self.hz * (bend / 12.0).exp2()));
+        }
+        self.tick()
     }
 }
 
@@ -114,6 +134,7 @@ impl Plugin for Pluck {
     /// Eight strings at most, each a delay line and a one-pole: well
     /// under 100 ns a sample on any build host.
     const CPU_BUDGET: Budget = Budget::per_channel(400.0);
+    const NOTE_EXPRESSIONS: &'static [NoteExpressionKind] = &[NoteExpressionKind::Pitch];
     type Params = PluckParams;
 
     fn new(params: &Arc<PluckParams>, _telemetry: &Telemetry) -> Self {
@@ -148,8 +169,13 @@ impl Plugin for Pluck {
         let channels = out.channel_count();
         for f in 0..frames {
             for e in due.due(f) {
-                let EventKind::Note(n) = e.kind else { continue };
-                self.voices.dispatch(n.voice_event(hz_of_key));
+                match e.kind {
+                    EventKind::Note(n) => self.voices.dispatch(n.voice_event(hz_of_key)),
+                    EventKind::NoteExpression(x) => {
+                        self.voices.dispatch(stave::expression_event(&x))
+                    }
+                    _ => {}
+                }
             }
             let (l, r) = self.voices.tick();
             let gain: Gain = output.next_as();

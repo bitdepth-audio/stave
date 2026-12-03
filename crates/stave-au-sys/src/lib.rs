@@ -104,6 +104,7 @@ pub const kAudioUnitScheduleParametersSelect: i16 = 0x0011;
 pub const kAudioUnitRemovePropertyListenerWithUserDataSelect: i16 = 0x0012;
 pub const kMusicDeviceMIDIEventSelect: i16 = 0x0101;
 pub const kMusicDeviceSysExSelect: i16 = 0x0102;
+pub const kMusicDeviceMIDIEventListSelect: i16 = 0x0107;
 
 // ===========================================================================
 // Errors (AUComponent.h, MacErrors.h)
@@ -167,6 +168,8 @@ pub const kAudioUnitProperty_OfflineRender: AudioUnitPropertyID = 37;
 pub const kAudioUnitProperty_ParameterValueFromString: AudioUnitPropertyID = 38;
 pub const kAudioUnitProperty_ShouldAllocateBuffer: AudioUnitPropertyID = 51;
 pub const kAudioUnitProperty_SupportsMPE: AudioUnitPropertyID = 58;
+pub const kAudioUnitProperty_AudioUnitMIDIProtocol: AudioUnitPropertyID = 64;
+pub const kAudioUnitProperty_HostMIDIProtocol: AudioUnitPropertyID = 65;
 pub const kAudioUnitProperty_CocoaUI: AudioUnitPropertyID = 4013;
 pub const kMusicDeviceProperty_InstrumentCount: AudioUnitPropertyID = 1000;
 
@@ -266,6 +269,33 @@ pub type AURenderCallback = unsafe extern "C" fn(
 pub struct AURenderCallbackStruct {
     pub inputProc: Option<AURenderCallback>,
     pub inputProcRefCon: *mut c_void,
+}
+
+/// `MIDIProtocolID` (CoreMIDI's MIDIServices.h).
+pub type MIDIProtocolID = i32;
+pub const kMIDIProtocol_1_0: MIDIProtocolID = 1;
+pub const kMIDIProtocol_2_0: MIDIProtocolID = 2;
+
+/// CoreMIDI's `MIDIEventPacket` (`#pragma pack(4)`): one timestamp and
+/// `wordCount` words of Universal MIDI Packets. Variable length: the
+/// next packet starts right after `words[wordCount]`, so it is only
+/// ever read through a pointer.
+#[repr(C, packed(4))]
+#[derive(Copy, Clone)]
+pub struct MIDIEventPacket {
+    pub timeStamp: u64,
+    pub wordCount: u32,
+    pub words: [u32; 64],
+}
+
+/// CoreMIDI's `MIDIEventList` (`#pragma pack(4)`): `numPackets`
+/// variable-length packets after its header.
+#[repr(C, packed(4))]
+#[derive(Copy, Clone)]
+pub struct MIDIEventList {
+    pub protocol: MIDIProtocolID,
+    pub numPackets: u32,
+    pub packet: [MIDIEventPacket; 1],
 }
 
 #[repr(C)]
@@ -591,6 +621,11 @@ extern "C" {
         data2: u32,
         offset: u32,
     ) -> OSStatus;
+    pub fn MusicDeviceMIDIEventList(
+        unit: AudioUnit,
+        offset: u32,
+        list: *const MIDIEventList,
+    ) -> OSStatus;
     pub fn AUEventListenerNotify(
         listener: *mut c_void,
         object: *mut c_void,
@@ -721,7 +756,12 @@ const _: () = {
         AudioUnitParameter => 24, 8;
         AudioUnitProperty => 24, 8;
         AudioUnitEvent => 32, 8;
+        MIDIEventPacket => 268, 4;
+        MIDIEventList => 276, 4;
     }
+    assert!(offset_of!(MIDIEventPacket, wordCount) == 8);
+    assert!(offset_of!(MIDIEventPacket, words) == 12);
+    assert!(offset_of!(MIDIEventList, packet) == 8);
     assert!(offset_of!(AudioBufferList, mBuffers) == 8);
     assert!(offset_of!(AudioUnitEvent, mArgument) == 8);
     assert!(offset_of!(AudioUnitParameterEvent, eventValues) == 16);

@@ -27,6 +27,7 @@ fn session() -> Shared {
                         len: 0.25,
                         key: 48 + (n % 24) as u8,
                         velocity: 0.8,
+                        ..Default::default()
                     })
                     .collect::<Vec<_>>()
                     .into();

@@ -28,6 +28,8 @@ serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 libc = "0.2"
 stave-host = { path = "../../crates/stave-host" }
+# Live input's decoded events (bitdepth-midi hands them over).
+stave-core = { path = "../../crates/stave-core" }
 bitdepth-engine = { path = "../../crates/bitdepth-engine" }
 bitdepth-plugins = { path = "../../crates/bitdepth-plugins" }
 bitdepth-editor = { path = "../../crates/bitdepth-editor" }

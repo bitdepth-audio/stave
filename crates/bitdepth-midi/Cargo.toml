@@ -12,6 +12,14 @@ description = "Bitdepth DAW live MIDI input: CoreMIDI sources, hot-plug, lock-fr
 [dependencies]
 # Only the SPSC ring; the CoreAudio driver feature is not needed here.
 bitdepth-engine = { path = "../bitdepth-engine", default-features = false }
+# The one UMP parser and MPE decoder (stave_core::ump, stave_core::mpe).
+stave-core = { path = "../stave-core" }
+
+# The timing measurement (examples/jitter.rs): the engine on a silent
+# CoreAudio stream for its clock.
+[dev-dependencies]
+bitdepth-engine = { path = "../bitdepth-engine" }
+bitdepth-coreaudio = { path = "../bitdepth-coreaudio" }
 
 [lints]
 workspace = true

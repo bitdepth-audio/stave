@@ -208,6 +208,11 @@ fn info<P: AuExport>(
         kMusicDeviceProperty_InstrumentCount if !Instance::<P>::is_effect() => {
             (global(scope).map(|_| size_of::<u32>())?, false)
         }
+        kAudioUnitProperty_SupportsMPE | kAudioUnitProperty_AudioUnitMIDIProtocol
+            if Instance::<P>::expressive() =>
+        {
+            (global(scope).map(|_| size_of::<u32>())?, false)
+        }
         INSTANCE_PROPERTY => (global(scope).map(|_| 2 * ptr)?, false),
         _ => return Err(kAudioUnitErr_InvalidProperty),
     })
@@ -355,6 +360,8 @@ fn get<P: AuExport>(
             None => kAudioUnitErr_InvalidProperty,
         },
         kMusicDeviceProperty_InstrumentCount => out.put(0u32),
+        kAudioUnitProperty_SupportsMPE => out.put(1u32),
+        kAudioUnitProperty_AudioUnitMIDIProtocol => out.put(kMIDIProtocol_2_0),
         INSTANCE_PROPERTY => out.put([
             core::ptr::from_ref(&ANCHOR) as usize,
             core::ptr::from_ref(inst) as usize,
