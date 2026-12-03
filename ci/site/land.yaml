@@ -1,4 +1,4 @@
-# Landing stave-dsp/stave-dsp.github.io (the site): what its commit must
+# Landing bitdepth-audio/bitdepth-audio.github.io (the site): what its commit must
 # pass, then its main fast-forwarded to it. The `land-site` queue of the
 # bitdepth-audio project, whose queue files are read from its home
 # repository (this one) only: so this file lives here, and its one `source`
@@ -26,7 +26,7 @@ steps:
     instance: stave-site-gate-1
     run:
       program: {program: command, argv: [git, -C, /src/site, log, "-1", --oneline]}
-      source: {repository: stave-dsp/stave-dsp.github.io, rev: main, path: /src/site}
+      source: {repository: bitdepth-audio/bitdepth-audio.github.io, rev: main, path: /src/site}
   hero:
     instance: stave-site-gate-1
     needs: [checkout]
@@ -37,7 +37,7 @@ steps:
     run:
       program:
         program: land
-        repository: stave-dsp/stave-dsp.github.io
+        repository: bitdepth-audio/bitdepth-audio.github.io
         path: /src/site
         # Set by --rev.
         commit: "0000000000000000000000000000000000000000"
