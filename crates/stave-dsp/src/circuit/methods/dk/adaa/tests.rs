@@ -58,7 +58,10 @@ wrdata out v(out)
         // y = |H|·sin(wi + φ): re = |H|cos φ·n/2, im = |H|sin φ·n/2.
         let (re, im) = (2.0 * re / n as f64, 2.0 * im / n as f64);
         let h = dk.frequency_response(bin as f64 * 10.0).unwrap();
-        assert!((re - h.re).abs() < 1e-9 && (im - h.im).abs() < 1e-9, "bin {bin}: ({re}, {im}) vs {h:?}");
+        assert!(
+            (re - h.re).abs() < 1e-9 && (im - h.im).abs() < 1e-9,
+            "bin {bin}: ({re}, {im}) vs {h:?}"
+        );
     }
 }
 

@@ -55,15 +55,27 @@ fn kernels(name: &str, rate: f64, levels: &[f64]) -> (Plan, KernelSet) {
 /// The tone `id`'s fundamental (Hz) and H2, H3 (dBc) in `table`.
 fn tone(plan: &Plan, table: &Table, id: &str) -> (f64, [Option<f64>; 2]) {
     let run = plan.run(id).unwrap_or_else(|| panic!("no run {id}"));
-    let Kind::Tone { bin, .. } = run.kind else { panic!("{id} is not a tone") };
-    let m = table.runs.get(id).unwrap_or_else(|| panic!("{id} not in the table"));
+    let Kind::Tone { bin, .. } = run.kind else {
+        panic!("{id} is not a tone")
+    };
+    let m = table
+        .runs
+        .get(id)
+        .unwrap_or_else(|| panic!("{id} not in the table"));
     let h = Harmonics::of(&m.periods[0], bin, HARMONICS);
     (run.period().hz(bin), [h.dbc(2), h.dbc(3)])
 }
 
 /// The worst |kernels − reference| over H2, H3 of each tone, dB, the
 /// kernels from the sweep at `level` dB re knee; prints the comparison.
-fn compare(what: &str, plan: &Plan, set: &KernelSet, level: f64, reference: &Table, tones: &[&str]) -> f64 {
+fn compare(
+    what: &str,
+    plan: &Plan,
+    set: &KernelSet,
+    level: f64,
+    reference: &Table,
+    tones: &[&str],
+) -> f64 {
     let k = set.at(level).unwrap();
     let v = set.volterra.as_ref();
     let amplitude = k.amplitude();
@@ -95,14 +107,37 @@ fn agree(name: &str, own_db: f64, ngspice_db: f64) {
     println!("{name}:");
     let (plan, set) = kernels(name, 48_000.0, &[-20.0, 0.0]);
     let own = Target::fingerprint(name).load().unwrap();
-    let e_own = compare("48 kHz model", &plan, &set, -20.0, &own, &["tone/1k/-20"])
-        .max(compare("48 kHz model", &plan, &set, 0.0, &own, &["tone/1k/+0"]));
+    let e_own = compare("48 kHz model", &plan, &set, -20.0, &own, &["tone/1k/-20"]).max(compare(
+        "48 kHz model",
+        &plan,
+        &set,
+        0.0,
+        &own,
+        &["tone/1k/+0"],
+    ));
     let (plan, set) = kernels(name, 192_000.0, &[-20.0, -3.0]);
     let spice = Target::ngspice(name).load().unwrap();
-    let e_spice = compare("4x vs ngspice", &plan, &set, -20.0, &spice, &["tone/100/-20", "tone/330/-20", "tone/1k/-20", "tone/3k/-20"])
-        .max(compare("4x vs ngspice", &plan, &set, -3.0, &spice, &["tone/100/-3", "tone/330/-3", "tone/1k/-3", "tone/3k/-3"]));
+    let e_spice = compare(
+        "4x vs ngspice",
+        &plan,
+        &set,
+        -20.0,
+        &spice,
+        &["tone/100/-20", "tone/330/-20", "tone/1k/-20", "tone/3k/-20"],
+    )
+    .max(compare(
+        "4x vs ngspice",
+        &plan,
+        &set,
+        -3.0,
+        &spice,
+        &["tone/100/-3", "tone/330/-3", "tone/1k/-3", "tone/3k/-3"],
+    ));
     println!("  worst: {e_own:.3} dB against its own table (budget {own_db}), {e_spice:.3} dB against ngspice (budget {ngspice_db})");
-    assert!(e_own <= own_db && e_spice <= ngspice_db, "{name}: kernels and tones disagree");
+    assert!(
+        e_own <= own_db && e_spice <= ngspice_db,
+        "{name}: kernels and tones disagree"
+    );
 }
 
 #[test]

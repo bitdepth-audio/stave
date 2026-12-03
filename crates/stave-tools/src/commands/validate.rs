@@ -12,13 +12,19 @@ pub const VALIDATE: CommandInfo = CommandInfo {
     id: "validate",
     title: "Validate a plugin",
     summary: "Run the validation suite; fails on any failing check",
-    description: "Run every check of the validation suite, each on a fresh instance: output sanity, \
+    description:
+        "Run every check of the validation suite, each on a fresh instance: output sanity, \
                   sweeps of every param, glides, noise, channels, the solver, tails, the deadline, \
                   state round trips and bypass. Fails (exit 1) when any check fails or the plugin \
                   reports misbehaving. Progress names each check as it finishes.",
     inputs: &[TARGET, RATE, BLOCK, SET, PRESET],
     outputs: &[
-        Field::flag("checks", Kind::Json, "Each check: name, status, duration_ms, details, plugin_messages").required(),
+        Field::flag(
+            "checks",
+            Kind::Json,
+            "Each check: name, status, duration_ms, details, plugin_messages",
+        )
+        .required(),
         Field::flag("failures", Kind::Integer, "How many checks failed").required(),
     ],
     long_running: true,
@@ -33,13 +39,22 @@ pub fn validate(input: &Input, cx: &mut Context<'_>) -> Result<Outcome, CommandE
     for (i, check) in suite.checks.iter().enumerate() {
         cx.checkpoint()?;
         let r = suite.run_check(&mut fresh, check);
-        cx.progress((i + 1) as f64, Some(total), format!("{:<18} {:?} ({:.0} ms)", r.check, r.status, r.duration_ms));
+        cx.progress(
+            (i + 1) as f64,
+            Some(total),
+            format!("{:<18} {:?} ({:.0} ms)", r.check, r.status, r.duration_ms),
+        );
         results.push(r);
     }
     let report = SuiteReport::from_results(results);
     let mut text = String::new();
     for r in &report.checks {
-        text.push_str(&format!("{:<18} {:<14} {:>7.0} ms\n", r.check, format!("{:?}", r.status), r.duration_ms));
+        text.push_str(&format!(
+            "{:<18} {:<14} {:>7.0} ms\n",
+            r.check,
+            format!("{:?}", r.status),
+            r.duration_ms
+        ));
         if r.status == CheckStatus::Fail {
             text.push_str(&format!("    {}\n", r.details));
         }
@@ -84,7 +99,9 @@ pub fn response(input: &Input, cx: &mut Context<'_>) -> Result<Outcome, CommandE
             .split(',')
             .map(|v| v.trim().parse::<f64>().ok().filter(|l| *l <= 0.0))
             .collect::<Option<Vec<f64>>>()
-            .ok_or_else(|| CommandError::Usage(format!("levels: '{l}' is not dBFS levels at or below 0")))?;
+            .ok_or_else(|| {
+                CommandError::Usage(format!("levels: '{l}' is not dBFS levels at or below 0"))
+            })?;
     }
     let (target, config) = factory(input, cx.workspace)?;
     let total = cfg.levels_db.len() as f64;

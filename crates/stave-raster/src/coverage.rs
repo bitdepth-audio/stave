@@ -23,6 +23,12 @@ pub struct Mask {
     pub cov: Vec<f32>,
     acc: Vec<f32>,
     stride: usize,
+    /// Each row's touched cells, `[first, last]` (empty while first >
+    /// last): left of the first no edge has wound anything, and past the
+    /// last every edge has crossed (a closed outline winds back to zero),
+    /// so only the span between holds coverage. A long thin stroke's
+    /// bounding box is mostly empty rows' ends: work stays on the span.
+    spans: Vec<(usize, usize)>,
 }
 
 impl Mask {
@@ -41,7 +47,16 @@ impl Mask {
         }
         let (w, h) = ((x1 - x0) as usize, (y1 - y0) as usize);
         let stride = w + 3;
-        Some(Self { x0, y0, w, h, cov: Vec::new(), acc: vec![0.0; stride * h], stride })
+        Some(Self {
+            x0,
+            y0,
+            w,
+            h,
+            cov: Vec::new(),
+            acc: vec![0.0; stride * h],
+            stride,
+            spans: vec![(usize::MAX, 0); h],
+        })
     }
 
     /// Deposit one closed polygon (the last point joins the first).
@@ -51,13 +66,22 @@ impl Mask {
         }
         for i in 0..pts.len() {
             let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
-            self.line(a.x - self.x0 as f64, a.y - self.y0 as f64, b.x - self.x0 as f64, b.y - self.y0 as f64);
+            self.line(
+                a.x - self.x0 as f64,
+                a.y - self.y0 as f64,
+                b.x - self.x0 as f64,
+                b.y - self.y0 as f64,
+            );
         }
     }
 
     /// One edge, in mask-local pixels.
     fn line(&mut self, ax: f64, ay: f64, bx: f64, by: f64) {
-        let (dir, (x0, y0), (x1, y1)) = if ay < by { (1.0f32, (ax, ay), (bx, by)) } else { (-1.0, (bx, by), (ax, ay)) };
+        let (dir, (x0, y0), (x1, y1)) = if ay < by {
+            (1.0f32, (ax, ay), (bx, by))
+        } else {
+            (-1.0, (bx, by), (ax, ay))
+        };
         let h = self.h as f64;
         if y1 <= 0.0 || y0 >= h || (y1 - y0) < 1e-12 {
             return;
@@ -96,6 +120,9 @@ impl Mask {
         let base = row * self.stride;
         let (l, r) = if xa < xb { (xa, xb) } else { (xb, xa) };
         let li = l.floor() as usize;
+        let span = &mut self.spans[row];
+        span.0 = span.0.min(li);
+        span.1 = span.1.max(r.floor() as usize + 1);
         if r - l < 1e-9 {
             let xm = (l - li as f64) as f32;
             self.acc[base + li] += d * (1.0 - xm);
@@ -135,7 +162,8 @@ impl Mask {
         self.cov = vec![0.0; self.w * self.h];
         for row in 0..self.h {
             let mut s = 0.0f32;
-            for x in 0..self.w {
+            let (first, last) = self.span(row);
+            for x in first..last {
                 s += self.acc[row * self.stride + x];
                 let w = s.abs();
                 self.cov[row * self.w + x] = match rule {
@@ -152,6 +180,19 @@ impl Mask {
                     }
                 };
             }
+        }
+    }
+}
+
+impl Mask {
+    /// The columns of `row` that may hold coverage, `first..last` (empty
+    /// for a row no edge crossed).
+    pub fn span(&self, row: usize) -> (usize, usize) {
+        let (first, last) = self.spans[row];
+        if first > last {
+            (0, 0)
+        } else {
+            (first.min(self.w), (last + 1).min(self.w))
         }
     }
 }
@@ -188,8 +229,16 @@ mod tests {
         let m = mask_of(&[sq], 8, 8);
         for y in 0..8 {
             for x in 0..8 {
-                let want = if (2..6).contains(&x) && (2..6).contains(&y) { 1.0 } else { 0.0 };
-                assert!((m.cov[y * 8 + x] - want).abs() < 1e-5, "({x},{y}) = {}", m.cov[y * 8 + x]);
+                let want = if (2..6).contains(&x) && (2..6).contains(&y) {
+                    1.0
+                } else {
+                    0.0
+                };
+                assert!(
+                    (m.cov[y * 8 + x] - want).abs() < 1e-5,
+                    "({x},{y}) = {}",
+                    m.cov[y * 8 + x]
+                );
             }
         }
     }
@@ -210,14 +259,20 @@ mod tests {
         let m = mask_of(&[tri], 4, 4);
         let total: f32 = m.cov.iter().sum();
         assert!((total - 8.0).abs() < 1e-4, "area {total}");
-        assert!((m.cov[0 * 4 + 3] - 0.5).abs() < 1e-5, "a pixel cut corner-to-corner is half covered");
+        assert!(
+            (m.cov[0 * 4 + 3] - 0.5).abs() < 1e-5,
+            "a pixel cut corner-to-corner is half covered"
+        );
     }
 
     #[test]
     fn same_direction_overlap_unions_and_reversed_cuts_a_hole() {
         let a = vec![pt(0.0, 0.0), pt(4.0, 0.0), pt(4.0, 4.0), pt(0.0, 4.0)];
         let m = mask_of(&[a.clone(), a.clone()], 4, 4);
-        assert!(m.cov.iter().all(|c| (*c - 1.0).abs() < 1e-5), "overlap clamps to full");
+        assert!(
+            m.cov.iter().all(|c| (*c - 1.0).abs() < 1e-5),
+            "overlap clamps to full"
+        );
         let hole: Vec<Pt> = vec![pt(1.0, 1.0), pt(1.0, 3.0), pt(3.0, 3.0), pt(3.0, 1.0)];
         let m = mask_of(&[a, hole], 4, 4);
         assert!(m.cov[1 * 4 + 1] < 1e-5 && (m.cov[0] - 1.0).abs() < 1e-5);
@@ -243,8 +298,12 @@ mod fill_rule {
     fn star_centre(rule: FillRule) -> f32 {
         let pts: Vec<Pt> = (0..5)
             .map(|k| {
-                let a = -std::f64::consts::FRAC_PI_2 + f64::from(k * 2) * std::f64::consts::TAU / 5.0;
-                Pt { x: 20.0 + 18.0 * a.cos(), y: 20.0 + 18.0 * a.sin() }
+                let a =
+                    -std::f64::consts::FRAC_PI_2 + f64::from(k * 2) * std::f64::consts::TAU / 5.0;
+                Pt {
+                    x: 20.0 + 18.0 * a.cos(),
+                    y: 20.0 + 18.0 * a.sin(),
+                }
             })
             .collect();
         let mut mask = Mask::new(bounds(std::slice::from_ref(&pts)).unwrap(), 40, 40).unwrap();
@@ -269,7 +328,21 @@ mod infinite_extent {
 
     #[test]
     fn a_shape_reaching_infinity_still_covers_the_canvas() {
-        let pts = [Pt { x: 0.0, y: 0.0 }, Pt { x: f64::INFINITY, y: 0.0 }, Pt { x: f64::INFINITY, y: f64::INFINITY }, Pt { x: 0.0, y: f64::INFINITY }];
+        let pts = [
+            Pt { x: 0.0, y: 0.0 },
+            Pt {
+                x: f64::INFINITY,
+                y: 0.0,
+            },
+            Pt {
+                x: f64::INFINITY,
+                y: f64::INFINITY,
+            },
+            Pt {
+                x: 0.0,
+                y: f64::INFINITY,
+            },
+        ];
         let mut mask = Mask::new(bounds(&[pts.to_vec()]).unwrap(), 4, 4).expect("on the canvas");
         assert_eq!((mask.w, mask.h), (4, 4));
         mask.polygon(&pts);
@@ -287,7 +360,17 @@ mod infinite_extent {
 mod exhaustive {
     use super::*;
 
-    const COORDS: [f64; 9] = [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -2.5, -0.25, 0.0, 1.0, 1.75, 4.5];
+    const COORDS: [f64; 9] = [
+        f64::NAN,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        -2.5,
+        -0.25,
+        0.0,
+        1.0,
+        1.75,
+        4.5,
+    ];
 
     #[test]
     #[cfg_attr(miri, ignore = "safe code: the native run covers it")]
@@ -297,8 +380,14 @@ mod exhaustive {
                 for &ay in &COORDS {
                     for &bx in &COORDS {
                         for &by in &COORDS {
-                            let pts = [Pt { x: ax, y: ay }, Pt { x: bx, y: by }, Pt { x: ax, y: by }];
-                            let Some(mut mask) = Mask::new(bounds(&[pts.to_vec()]).unwrap(), cw, ch) else {
+                            let pts = [
+                                Pt { x: ax, y: ay },
+                                Pt { x: bx, y: by },
+                                Pt { x: ax, y: by },
+                            ];
+                            let Some(mut mask) =
+                                Mask::new(bounds(&[pts.to_vec()]).unwrap(), cw, ch)
+                            else {
                                 continue;
                             };
                             mask.polygon(&pts);

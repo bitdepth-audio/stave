@@ -169,7 +169,14 @@ impl Lu {
                 break;
             }
             let start = k / LANES * LANES;
-            let (later, multipliers) = (Later { k, start, stride: s }, &multipliers[start..]);
+            let (later, multipliers) = (
+                Later {
+                    k,
+                    start,
+                    stride: s,
+                },
+                &multipliers[start..],
+            );
             match s - start {
                 // One vector: a call costs more than the update (the 2×2
                 // blocks an op-amp pedal splits into).
@@ -352,7 +359,10 @@ impl Phasor {
     }
 
     pub(crate) fn mul(self, o: Self) -> Self {
-        Self::new(self.re * o.re - self.im * o.im, self.re * o.im + self.im * o.re)
+        Self::new(
+            self.re * o.re - self.im * o.im,
+            self.re * o.im + self.im * o.re,
+        )
     }
 
     pub(crate) fn div(self, o: Self) -> Self {
@@ -433,7 +443,9 @@ mod tests {
     fn the_column_major_lu_is_the_row_major_lu() {
         let mut lcg: u64 = 0x2545_f491_4f6c_dd1d;
         let mut next = move || {
-            lcg = lcg.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            lcg = lcg
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
             (lcg >> 11) as f64 / (1u64 << 53) as f64 * 2.0 - 1.0
         };
         for n in 1..=53 {
@@ -453,7 +465,11 @@ mod tests {
             assert_eq!(factored.pivots, pivots, "n = {n}");
             for r in 0..n {
                 for c in 0..n {
-                    assert_eq!(factored.a[c * stride + r], row_major[r * n + c], "n = {n}, ({r}, {c})");
+                    assert_eq!(
+                        factored.a[c * stride + r],
+                        row_major[r * n + c],
+                        "n = {n}, ({r}, {c})"
+                    );
                 }
             }
             // The back substitution sums in another order: the same
@@ -468,7 +484,9 @@ mod tests {
             }
         }
         let mut singular = Lu::new(2);
-        singular.columns_mut().copy_from_slice(&[1.0, 2.0, 0.0, 0.0, 2.0, 4.0, 0.0, 0.0]);
+        singular
+            .columns_mut()
+            .copy_from_slice(&[1.0, 2.0, 0.0, 0.0, 2.0, 4.0, 0.0, 0.0]);
         assert!(!singular.factor());
     }
 

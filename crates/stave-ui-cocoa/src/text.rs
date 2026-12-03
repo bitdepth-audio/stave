@@ -11,7 +11,7 @@ use stave_ui::scene::{Family, Font, TextAlign};
 use stave_ui::style::Color;
 
 use crate::cf::CfRef;
-use crate::objc::{class, send, sel, Obj};
+use crate::objc::{class, sel, send, Obj};
 
 /// The most fonts kept at once; more (a face animating its type size)
 /// empties the cache rather than growing it.
@@ -32,7 +32,12 @@ struct CGAffineTransform {
 extern "C" {
     fn CTLineCreateWithAttributedString(s: *const c_void) -> *const c_void;
     fn CTLineDraw(line: *const c_void, ctx: *mut c_void);
-    fn CTLineGetTypographicBounds(line: *const c_void, ascent: *mut f64, descent: *mut f64, leading: *mut f64) -> f64;
+    fn CTLineGetTypographicBounds(
+        line: *const c_void,
+        ascent: *mut f64,
+        descent: *mut f64,
+        leading: *mut f64,
+    ) -> f64;
     static kCTFontAttributeName: *const c_void;
     static kCTForegroundColorAttributeName: *const c_void;
     static kCTKernAttributeName: *const c_void;
@@ -51,7 +56,13 @@ extern "C" {
 #[link(name = "CoreFoundation", kind = "framework")]
 #[link(name = "CoreGraphics", kind = "framework")]
 extern "C" {
-    fn CFStringCreateWithBytes(alloc: *const c_void, bytes: *const u8, len: isize, encoding: u32, external: bool) -> *const c_void;
+    fn CFStringCreateWithBytes(
+        alloc: *const c_void,
+        bytes: *const u8,
+        len: isize,
+        encoding: u32,
+        external: bool,
+    ) -> *const c_void;
     fn CFDictionaryCreate(
         alloc: *const c_void,
         keys: *const *const c_void,
@@ -60,8 +71,13 @@ extern "C" {
         key_cb: *const c_void,
         value_cb: *const c_void,
     ) -> *const c_void;
-    fn CFAttributedStringCreate(alloc: *const c_void, s: *const c_void, attributes: *const c_void) -> *const c_void;
-    fn CFNumberCreate(alloc: *const c_void, the_type: isize, value: *const c_void) -> *const c_void;
+    fn CFAttributedStringCreate(
+        alloc: *const c_void,
+        s: *const c_void,
+        attributes: *const c_void,
+    ) -> *const c_void;
+    fn CFNumberCreate(alloc: *const c_void, the_type: isize, value: *const c_void)
+        -> *const c_void;
     fn CFRetain(v: *const c_void) -> *const c_void;
     fn CGColorCreateGenericRGB(r: f64, g: f64, b: f64, a: f64) -> *const c_void;
     fn CGContextSetTextMatrix(ctx: *mut c_void, t: CGAffineTransform);
@@ -139,7 +155,11 @@ fn ns_font(font: &Font, size: f64) -> Option<Obj> {
         let system: Option<Obj> = send(ns_font, sel!(c"systemFontOfSize:weight:"), (size, weight));
         match font.family {
             Family::Sans => system,
-            Family::Mono => send(ns_font, sel!(c"monospacedSystemFontOfSize:weight:"), (size, weight)),
+            Family::Mono => send(
+                ns_font,
+                sel!(c"monospacedSystemFontOfSize:weight:"),
+                (size, weight),
+            ),
             Family::Rounded | Family::Serif => {
                 let base = system?;
                 let design = if font.family == Family::Rounded {
@@ -149,13 +169,16 @@ fn ns_font(font: &Font, size: f64) -> Option<Obj> {
                 };
                 let desc: Option<Obj> = send(base, sel!(c"fontDescriptor"), ());
                 let designed: Option<Obj> = match (desc, design) {
-                    (Some(d), Some(design)) => send(d, sel!(c"fontDescriptorWithDesign:"), (design,)),
+                    (Some(d), Some(design)) => {
+                        send(d, sel!(c"fontDescriptorWithDesign:"), (design,))
+                    }
                     _ => None,
                 };
                 let Some(designed) = designed else {
                     return Some(base);
                 };
-                let made: Option<Obj> = send(ns_font, sel!(c"fontWithDescriptor:size:"), (designed, size));
+                let made: Option<Obj> =
+                    send(ns_font, sel!(c"fontWithDescriptor:size:"), (designed, size));
                 made.or(Some(base))
             }
         }
@@ -177,11 +200,30 @@ fn line(text: &str, size: f64, color: &Color, font: &Font) -> Option<Line> {
     // values and callbacks of a three-entry CF-type dictionary); each
     // result is owned by the `CfRef` it goes into (null fails the line).
     unsafe {
-        let string = CfRef::from_create(CFStringCreateWithBytes(core::ptr::null(), text.as_ptr(), text.len() as isize, UTF8, false))?;
-        let kern_num = CfRef::from_create(CFNumberCreate(core::ptr::null(), CF_NUMBER_FLOAT64, (&kern as *const f64).cast()))?;
-        let cg_color = CfRef::from_create(CGColorCreateGenericRGB(color.r, color.g, color.b, color.a))?;
-        let keys = [kCTFontAttributeName, kCTForegroundColorAttributeName, kCTKernAttributeName];
-        let values = [font_ref.as_ptr().cast_const(), cg_color.as_ptr().cast_const(), kern_num.as_ptr().cast_const()];
+        let string = CfRef::from_create(CFStringCreateWithBytes(
+            core::ptr::null(),
+            text.as_ptr(),
+            text.len() as isize,
+            UTF8,
+            false,
+        ))?;
+        let kern_num = CfRef::from_create(CFNumberCreate(
+            core::ptr::null(),
+            CF_NUMBER_FLOAT64,
+            (&kern as *const f64).cast(),
+        ))?;
+        let cg_color =
+            CfRef::from_create(CGColorCreateGenericRGB(color.r, color.g, color.b, color.a))?;
+        let keys = [
+            kCTFontAttributeName,
+            kCTForegroundColorAttributeName,
+            kCTKernAttributeName,
+        ];
+        let values = [
+            font_ref.as_ptr().cast_const(),
+            cg_color.as_ptr().cast_const(),
+            kern_num.as_ptr().cast_const(),
+        ];
         let attrs = CfRef::from_create(CFDictionaryCreate(
             core::ptr::null(),
             keys.as_ptr(),
@@ -190,9 +232,18 @@ fn line(text: &str, size: f64, color: &Color, font: &Font) -> Option<Line> {
             &kCFTypeDictionaryKeyCallBacks as *const c_void,
             &kCFTypeDictionaryValueCallBacks as *const c_void,
         ))?;
-        let styled = CfRef::from_create(CFAttributedStringCreate(core::ptr::null(), string.as_ptr(), attrs.as_ptr()))?;
+        let styled = CfRef::from_create(CFAttributedStringCreate(
+            core::ptr::null(),
+            string.as_ptr(),
+            attrs.as_ptr(),
+        ))?;
         let line = CfRef::from_create(CTLineCreateWithAttributedString(styled.as_ptr()))?;
-        let mut width = CTLineGetTypographicBounds(line.as_ptr(), core::ptr::null_mut(), core::ptr::null_mut(), core::ptr::null_mut());
+        let mut width = CTLineGetTypographicBounds(
+            line.as_ptr(),
+            core::ptr::null_mut(),
+            core::ptr::null_mut(),
+            core::ptr::null_mut(),
+        );
         // Tracking adds space after the last letter too; it is not ink.
         if !text.is_empty() {
             width -= kern;
@@ -221,7 +272,15 @@ impl stave_ui::Fonts for SystemFonts {
 ///
 /// # Safety
 /// `ctx` is a live CGContext.
-pub(crate) unsafe fn draw(ctx: *mut c_void, x: f64, y: f64, text: &str, size: f64, color: &Color, font: &Font) {
+pub(crate) unsafe fn draw(
+    ctx: *mut c_void,
+    x: f64,
+    y: f64,
+    text: &str,
+    size: f64,
+    color: &Color,
+    font: &Font,
+) {
     let Some(Line { line, width }) = line(text, size, color, font) else {
         return;
     };
@@ -233,7 +292,17 @@ pub(crate) unsafe fn draw(ctx: *mut c_void, x: f64, y: f64, text: &str, size: f6
     // SAFETY: `ctx` is live (this function's contract); `line` is a live
     // CTLine.
     unsafe {
-        CGContextSetTextMatrix(ctx, CGAffineTransform { a: 1.0, b: 0.0, c: 0.0, d: 1.0, tx: 0.0, ty: 0.0 });
+        CGContextSetTextMatrix(
+            ctx,
+            CGAffineTransform {
+                a: 1.0,
+                b: 0.0,
+                c: 0.0,
+                d: 1.0,
+                tx: 0.0,
+                ty: 0.0,
+            },
+        );
         CGContextSetTextPosition(ctx, x0, y);
         CTLineDraw(line.as_ptr(), ctx);
     }

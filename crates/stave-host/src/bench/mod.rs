@@ -13,9 +13,9 @@ pub mod text;
 
 use std::time::Instant;
 
+use crate::drive::Driver;
 use crate::instance::Instance;
 use crate::note::{Note, NoteSchedule};
-use crate::drive::Driver;
 use stave_measure::loudness;
 
 pub use report::BenchReport;

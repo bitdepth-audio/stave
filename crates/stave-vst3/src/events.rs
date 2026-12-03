@@ -7,21 +7,44 @@ use stave_core::params::Params;
 use stave_core::{Event as StaveEvent, EventKind, NoteEvent, ParamChange, ParamChangeKind};
 
 use crate::host::{EventList, ParamChanges};
+use crate::midi::MidiParams;
 use crate::sys::*;
 
 /// Every input param queue into `dst`, the block's timeline that
 /// processor-owned controls run sample-accurately; the LAST point
 /// becomes the table's target. Normalized on the wire (VST3), plain in
-/// the store. Returns (written into `dst`, dropped for want of room).
+/// the store. An instrument's MIDI-controller params (`midi`) are not
+/// the table's: their points become expression events in `expression`,
+/// at their frames. Returns (written into `dst`, written into
+/// `expression`, dropped for want of room).
 pub(crate) fn drain_param_changes(
     changes: &ParamChanges<'_>,
     table: &dyn Params,
     dst: &mut [ParamChange],
-) -> (usize, u32) {
+    midi: &MidiParams,
+    expression: &mut [StaveEvent],
+) -> (usize, usize, u32) {
     let mut written = 0;
+    let mut expressed = 0;
     let mut dropped = 0u32;
     for queue in changes.queues() {
         let id = queue.id();
+        if midi.owns(id) {
+            for (offset, value) in queue.points() {
+                let Some(event) = midi.event(id, value) else {
+                    continue;
+                };
+                match expression.get_mut(expressed) {
+                    Some(slot) => {
+                        *slot = StaveEvent::expression(offset.max(0) as usize, event);
+                        expressed += 1;
+                    }
+                    None => dropped = dropped.saturating_add(1),
+                }
+                midi.set(id, value);
+            }
+            continue;
+        }
         let Some(p) = table.by_id(stave_core::ParamId(id)) else {
             continue;
         };
@@ -46,7 +69,20 @@ pub(crate) fn drain_param_changes(
             p.set_value(plain);
         }
     }
-    (written, dropped)
+    (written, expressed, dropped)
+}
+
+/// `events` ordered by frame, in place and stable (expression drained
+/// first stays ahead of a note on its frame); the standard sort may
+/// allocate.
+pub(crate) fn sort_events(events: &mut [StaveEvent]) {
+    for i in 1..events.len() {
+        let mut j = i;
+        while j > 0 && events[j - 1].frame > events[j].frame {
+            events.swap(j - 1, j);
+            j -= 1;
+        }
+    }
 }
 
 /// Note events into `dst`; returns (written, dropped for want of room).

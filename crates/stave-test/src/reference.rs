@@ -209,7 +209,8 @@ impl Reference {
     /// file (0 is the abscissa, 1 the default): a deck that writes several
     /// vectors, such as an AC analysis's `vm(out) vp(out)`.
     pub fn column(mut self, column: usize) -> Self {
-        let text = std::fs::read_to_string(&self.path).unwrap_or_else(|e| panic!("{}: {e}", self.path.display()));
+        let text = std::fs::read_to_string(&self.path)
+            .unwrap_or_else(|e| panic!("{}: {e}", self.path.display()));
         self.waveform.value = text
             .lines()
             .filter(|l| !l.trim().is_empty())
@@ -217,7 +218,9 @@ impl Reference {
                 l.split_whitespace()
                     .nth(column)
                     .and_then(|x| x.parse().ok())
-                    .unwrap_or_else(|| panic!("{}: no column {column} in {l:?}", self.path.display()))
+                    .unwrap_or_else(|| {
+                        panic!("{}: no column {column} in {l:?}", self.path.display())
+                    })
             })
             .collect();
         self.name = format!("{} (column {column})", self.name);
@@ -754,12 +757,18 @@ impl Case {
             return Err("a single point".into());
         }
         let step = (t[t.len() - 1] - t[0]) / (t.len() - 1) as f64;
-        if step.is_nan() || step <= 0.0 || t.windows(2).any(|w| ((w[1] - w[0]) / step - 1.0).abs() > 1e-3) {
+        if step.is_nan()
+            || step <= 0.0
+            || t.windows(2)
+                .any(|w| ((w[1] - w[0]) / step - 1.0).abs() > 1e-3)
+        {
             return Err("the reference is not uniformly sampled".into());
         }
         let rate = 1.0 / step;
         if rate < 32_000.0 {
-            return Err(format!("sampled at {rate:.0} Hz, under the ear model's 32 kHz"));
+            return Err(format!(
+                "sampled at {rate:.0} Hz, under the ear model's 32 kHz"
+            ));
         }
         let mean = reference.iter().sum::<f64>() / reference.len() as f64;
         let r: Vec<f64> = reference.iter().map(|v| v - mean).collect();
@@ -768,7 +777,13 @@ impl Case {
         if peak.is_nan() || peak <= 0.0 || m.iter().any(|v| !v.is_finite()) {
             return Err("a silent reference or a non-finite model".into());
         }
-        Ok(null::between(&r, &m, rate, Playback::full_scale(peak), 1e-3))
+        Ok(null::between(
+            &r,
+            &m,
+            rate,
+            Playback::full_scale(peak),
+            1e-3,
+        ))
     }
 }
 

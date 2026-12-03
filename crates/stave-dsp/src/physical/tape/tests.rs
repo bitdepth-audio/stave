@@ -16,7 +16,11 @@ fn record(machine: Machine, amplitude: f64) -> (f64, f64, f64) {
     let mut rec = Oversampled::linear(Recording::new(machine), 15);
     rec.prepare(48_000.0);
     let y: Vec<f64> = (0..48 * 300)
-        .map(|n| f64::from(rec.tick((amplitude * (std::f64::consts::TAU * n as f64 / 48.0).sin()) as f32)))
+        .map(|n| {
+            f64::from(
+                rec.tick((amplitude * (std::f64::consts::TAU * n as f64 / 48.0).sin()) as f32),
+            )
+        })
         .skip(48 * 200)
         .collect();
     let h1 = harmonic(&y, 1);
@@ -37,9 +41,18 @@ fn bias_linearises_the_dead_zone() {
     let quiet = 10f64.powf(-12.0 / 20.0);
     let (g_off, _, h3_off) = record(with_bias(0.0), quiet);
     let (g_on, h2, h3_on) = record(Machine::TC260, quiet);
-    assert!(h3_off > h3_on + 30.0, "dead zone {h3_off} vs biased {h3_on} dBc");
-    assert!(g_on > 3.0 * g_off, "bias raises the sensitivity: {g_on} vs {g_off}");
-    assert!(h2 < -100.0, "a symmetric loop makes no even harmonics: {h2}");
+    assert!(
+        h3_off > h3_on + 30.0,
+        "dead zone {h3_off} vs biased {h3_on} dBc"
+    );
+    assert!(
+        g_on > 3.0 * g_off,
+        "bias raises the sensitivity: {g_on} vs {g_off}"
+    );
+    assert!(
+        h2 < -100.0,
+        "a symmetric loop makes no even harmonics: {h2}"
+    );
     // The playback gain makes -20 dBFS unity.
     let (g, _, _) = record(Machine::TC260, 0.1);
     assert!((20.0 * g.log10()).abs() < 0.05, "{g}");
@@ -71,12 +84,20 @@ fn distortion_rises_with_level() {
 #[test]
 fn playback_is_realtime_and_tracks_speed() {
     let head = Machine::TC260.play;
-    let mut p = Playback::new(head, Formulation::FERRIC.thickness, Machine::ips(7.5), Phase::Linear);
+    let mut p = Playback::new(
+        head,
+        Formulation::FERRIC.thickness,
+        Machine::ips(7.5),
+        Phase::Linear,
+    );
     p.prepare(48_000.0);
     let n = p.taps().count();
     let slow = p.loss(10e3).abs();
     p.set_speed(Machine::ips(15.0));
     assert_eq!(p.taps().count(), n);
-    assert!(p.loss(10e3).abs() > slow, "faster tape loses less at 10 kHz");
+    assert!(
+        p.loss(10e3).abs() > slow,
+        "faster tape loses less at 10 kHz"
+    );
     assert_eq!(p.latency(), (n as u32 - 1) / 2);
 }

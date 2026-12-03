@@ -32,7 +32,10 @@ fn weights_sum_to_one() {
         assert!((Linear.interpolate(&ones[..2], frac) - 1.0).abs() < 1e-6);
         let mut thiran = Thiran::default();
         let settled = (0..64).fold(0.0, |_, _| thiran.interpolate(&ones[..3], frac));
-        assert!((settled - 1.0).abs() < 1e-6, "Thiran DC at {frac}: {settled}");
+        assert!(
+            (settled - 1.0).abs() < 1e-6,
+            "Thiran DC at {frac}: {settled}"
+        );
     }
 }
 
@@ -53,7 +56,13 @@ fn every_f32_fraction_sums_to_one() {
         let s5 = Lagrange5.interpolate(&[1.0; 6], frac);
         worst3 = worst3.max((s3 - 1.0).abs());
         worst5 = worst5.max((s5 - 1.0).abs());
-        assert!(Lagrange3::weights(frac).iter().chain(&Lagrange5::weights(frac)).all(|w| w.abs() <= 1.0), "{frac}");
+        assert!(
+            Lagrange3::weights(frac)
+                .iter()
+                .chain(&Lagrange5::weights(frac))
+                .all(|w| w.abs() <= 1.0),
+            "{frac}"
+        );
     }
     println!("worst |sum − 1|: Lagrange3 {worst3:e}, Lagrange5 {worst5:e}");
     assert!(worst3 <= 2.0 * f32::EPSILON && worst5 <= 3.0 * f32::EPSILON);
@@ -99,12 +108,32 @@ fn sine_errors_stay_inside_their_budgets() {
     #[allow(clippy::type_complexity)]
     let cases: [(&str, fn(f64) -> (f64, f64), [(f64, f64); 2]); 7] = [
         ("Linear", worst::<Linear>, [(0.45, 0.001), (3.05, 0.012)]),
-        ("Lagrange3", worst::<Lagrange3>, [(0.035, 0.0001), (1.1, 0.005)]),
-        ("Lagrange5", worst::<Lagrange5>, [(0.003, 0.00001), (0.45, 0.002)]),
+        (
+            "Lagrange3",
+            worst::<Lagrange3>,
+            [(0.035, 0.0001), (1.1, 0.005)],
+        ),
+        (
+            "Lagrange5",
+            worst::<Lagrange5>,
+            [(0.003, 0.00001), (0.45, 0.002)],
+        ),
         ("Thiran", worst::<Thiran>, [(0.001, 0.0025), (0.001, 0.03)]),
-        ("Sinc<8>", worst::<Sinc<8>>, [(0.006, 0.00003), (0.001, 0.0001)]),
-        ("Sinc<16>", worst::<Sinc<16>>, [(0.0015, 0.00005), (0.0035, 0.00005)]),
-        ("Sinc<32>", worst::<Sinc<32>>, [(0.005, 0.00001), (0.0005, 0.00002)]),
+        (
+            "Sinc<8>",
+            worst::<Sinc<8>>,
+            [(0.006, 0.00003), (0.001, 0.0001)],
+        ),
+        (
+            "Sinc<16>",
+            worst::<Sinc<16>>,
+            [(0.0015, 0.00005), (0.0035, 0.00005)],
+        ),
+        (
+            "Sinc<32>",
+            worst::<Sinc<32>>,
+            [(0.005, 0.00001), (0.0005, 0.00002)],
+        ),
     ];
     let mut over = Vec::new();
     for (name, measure, budgets) in cases {
@@ -124,7 +153,11 @@ fn sine_errors_stay_inside_their_budgets() {
 /// Higher order is better in the treble: the budgets above are ordered.
 #[test]
 fn higher_order_reads_closer() {
-    let (l1, l3, l5) = (worst::<Linear>(0.25), worst::<Lagrange3>(0.25), worst::<Lagrange5>(0.25));
+    let (l1, l3, l5) = (
+        worst::<Linear>(0.25),
+        worst::<Lagrange3>(0.25),
+        worst::<Lagrange5>(0.25),
+    );
     assert!(l1.0 > l3.0 && l3.0 > l5.0, "{l1:?} {l3:?} {l5:?}");
     let (s8, s16) = (worst::<Sinc<8>>(0.25), worst::<Sinc<16>>(0.25));
     assert!(s8.0 < l5.0 && s16.0 < l5.0, "{s8:?} {s16:?}");
@@ -153,7 +186,11 @@ fn modulated_stays_finite<I: Interpolator>(name: &str) {
             };
             // A NaN delay arrives the way a modulation computes one (the
             // arithmetic skips the constructor's debug-build NaN check).
-            let delay = if ms.is_nan() { crate::units::ms(10.0) * f64::NAN } else { crate::units::ms(f64::from(ms)) };
+            let delay = if ms.is_nan() {
+                crate::units::ms(10.0) * f64::NAN
+            } else {
+                crate::units::ms(f64::from(ms))
+            };
             d.set_delay(delay);
             let x = if n % 64 < 32 { 1.0 } else { noise() };
             let y = d.tick(x);

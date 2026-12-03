@@ -48,7 +48,10 @@ impl Oversampler2x {
             let q = 1.0 / (2.0 * theta.cos());
             for bq in [&mut self.up[k], &mut self.down[k]] {
                 bq.prepare(inner_rate);
-                bq.set(FilterSpec::Lowpass { frequency: Hz::new(cutoff), q });
+                bq.set(FilterSpec::Lowpass {
+                    frequency: Hz::new(cutoff),
+                    q,
+                });
             }
         }
     }

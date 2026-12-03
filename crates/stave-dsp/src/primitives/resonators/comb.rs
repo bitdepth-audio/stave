@@ -117,7 +117,8 @@ impl<I: Interpolator> Comb<I> {
 impl<I: Interpolator> Stage for Comb<I> {
     fn prepare(&mut self, sample_rate: f32) {
         self.sample_rate = sample_rate;
-        self.line.allocate(capacity(self.lowest, sample_rate, I::OLDER));
+        self.line
+            .allocate(capacity(self.lowest, sample_rate, I::OLDER));
         self.update();
         self.reset();
     }

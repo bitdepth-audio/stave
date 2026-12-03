@@ -49,8 +49,14 @@ fn rotors_ramp_in_the_published_times() {
     let sheet = Datasheet::load("hammond_122h_rotors");
     for (key, rotor) in [("horn", Rotor::HORN_122H), ("drum", Rotor::DRUM_122H)] {
         let rpm = |x| value(&sheet, &[("speed", 1.0), (key, 1.0)], x) / 60.0;
-        assert!((f64::from(rotor.slow.get()) - rpm(0.0)).abs() < 1e-6, "{key} slow");
-        assert!((f64::from(rotor.fast.get()) - rpm(1.0)).abs() < 1e-6, "{key} fast");
+        assert!(
+            (f64::from(rotor.slow.get()) - rpm(0.0)).abs() < 1e-6,
+            "{key} slow"
+        );
+        assert!(
+            (f64::from(rotor.fast.get()) - rpm(1.0)).abs() < 1e-6,
+            "{key} fast"
+        );
         let rise = value(&sheet, &[("rise", 1.0), (key, 1.0)], 0.0);
         let fall = value(&sheet, &[("fall", 1.0), (key, 1.0)], 0.0);
         for rate in [44_100.0, 48_000.0, 96_000.0, 192_000.0] {
@@ -58,8 +64,15 @@ fn rotors_ramp_in_the_published_times() {
             let down = ramp(rotor, Speed::Tremolo, Speed::Chorale, rate);
             let stop = ramp(rotor, Speed::Tremolo, Speed::Stop, rate);
             // The exact exponential step: within a sample's share of the ramp.
-            for (got, want, what) in [(up, rise, "rise"), (down, fall, "fall"), (stop, fall, "stop")] {
-                assert!((got / want - 1.0).abs() < 2e-4, "{key} {what} at {rate}: {got} s vs {want} s");
+            for (got, want, what) in [
+                (up, rise, "rise"),
+                (down, fall, "fall"),
+                (stop, fall, "stop"),
+            ] {
+                assert!(
+                    (got / want - 1.0).abs() < 2e-4,
+                    "{key} {what} at {rate}: {got} s vs {want} s"
+                );
             }
         }
         eprintln!("{key}: rise {rise} s, fall {fall} s held at 44.1–192 kHz");
@@ -91,7 +104,10 @@ fn the_output_turns_at_the_published_speed() {
             (i as f64 - 1.0 + a / (a - b)) / rate
         })
         .collect();
-    let freq: Vec<(f64, f64)> = ups.windows(11).map(|w| (0.5 * (w[0] + w[10]), 10.0 / (w[10] - w[0]))).collect();
+    let freq: Vec<(f64, f64)> = ups
+        .windows(11)
+        .map(|w| (0.5 * (w[0] + w[10]), 10.0 / (w[10] - w[0])))
+        .collect();
     // Once a revolution the swing rises through its mean: the crossings,
     // with hysteresis (armed only from the swing's lower half).
     let mean = freq.iter().map(|p| p.1).sum::<f64>() / freq.len() as f64;

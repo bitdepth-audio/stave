@@ -15,7 +15,12 @@ use stave_test::corpus::Corpus;
 fn corpus(role: &str) -> Option<(Vec<f32>, f32, String)> {
     let skip = |why: &dyn std::fmt::Display| println!("{role}: {why}");
     let c = Corpus::open().map_err(|s| skip(&s)).ok()?;
-    let item = c.role(role).map_err(|s| skip(&s)).ok()?.into_iter().next()?;
+    let item = c
+        .role(role)
+        .map_err(|s| skip(&s))
+        .ok()?
+        .into_iter()
+        .next()?;
     let m = c.load(&item).unwrap_or_else(|e| panic!("{role}: {e}"));
     Some((m.mono(), m.rate as f32, m.describe()))
 }
@@ -31,7 +36,9 @@ fn rms(x: &[f64]) -> f64 {
 /// the line alone.
 #[test]
 fn guitar_through_the_bucket_brigade() {
-    let Some((input, rate, name)) = corpus("guitar_amped") else { return };
+    let Some((input, rate, name)) = corpus("guitar_amped") else {
+        return;
+    };
     let input = &input[..input.len().min(rate as usize * 4)];
     let run = |compander: bool| -> Vec<f64> {
         let mut bbd = BucketBrigade::new(Chip::MN3007);
@@ -50,9 +57,17 @@ fn guitar_through_the_bucket_brigade() {
     let lags = (delay as usize).saturating_sub(48)..delay as usize + 48;
     let correlation: Vec<f64> = lags
         .clone()
-        .map(|l| input.iter().zip(&plain[l..]).map(|(&x, &y)| f64::from(x) * y).sum())
+        .map(|l| {
+            input
+                .iter()
+                .zip(&plain[l..])
+                .map(|(&x, &y)| f64::from(x) * y)
+                .sum()
+        })
         .collect();
-    let best = (0..correlation.len()).max_by(|&a, &b| correlation[a].total_cmp(&correlation[b])).unwrap();
+    let best = (0..correlation.len())
+        .max_by(|&a, &b| correlation[a].total_cmp(&correlation[b]))
+        .unwrap();
     let lag = lags.start + best;
     let error_ms = (lag as f64 - delay) / f64::from(rate) * 1e3;
     let level = 20.0 * (rms(&companded) / rms(&plain)).log10();
@@ -65,7 +80,9 @@ fn guitar_through_the_bucket_brigade() {
 /// spring's first arrival, a tail that rings on past the hit, finite.
 #[test]
 fn snare_through_the_spring_tank() {
-    let Some((input, rate, name)) = corpus("transients") else { return };
+    let Some((input, rate, name)) = corpus("transients") else {
+        return;
+    };
     let mut tank = Tank::default();
     tank.prepare(rate);
     let len = input.len() + rate as usize * 2;

@@ -61,7 +61,17 @@ pub fn reserve() -> Option<File> {
         let process = GetCurrentProcess();
         let mut ours = std::ptr::null_mut();
         let out = GetStdHandle(STD_OUTPUT_HANDLE);
-        if out.is_null() || DuplicateHandle(process, out, process, &mut ours, 0, 0, DUPLICATE_SAME_ACCESS) == 0 {
+        if out.is_null()
+            || DuplicateHandle(
+                process,
+                out,
+                process,
+                &mut ours,
+                0,
+                0,
+                DUPLICATE_SAME_ACCESS,
+            ) == 0
+        {
             return None;
         }
         SetStdHandle(STD_OUTPUT_HANDLE, GetStdHandle(STD_ERROR_HANDLE));

@@ -21,7 +21,9 @@ use stave_face::Runtime;
 use stave_ui_x11::pixels::Format;
 use stave_ui_x11::FaceView;
 use x11rb::connection::Connection;
-use x11rb::protocol::xproto::{ConnectionExt as _, CreateWindowAux, ImageFormat, Window, WindowClass};
+use x11rb::protocol::xproto::{
+    ConnectionExt as _, CreateWindowAux, ImageFormat, Window, WindowClass,
+};
 use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
@@ -56,11 +58,23 @@ fn table() -> Arc<Table> {
 
 /// A knob at the top, a footswitch below it.
 fn face(t: &Table) -> Face {
-    Face::new(Theme::graphite(), column(vec![Knob::new(t.knob.bind()).node(), Footswitch::new(t.foot.bind()).node()]).gap(24.0))
+    Face::new(
+        Theme::graphite(),
+        column(vec![
+            Knob::new(t.knob.bind()).node(),
+            Footswitch::new(t.foot.bind()).node(),
+        ])
+        .gap(24.0),
+    )
 }
 
 fn controller(t: &Arc<Table>) -> PluginController {
-    PluginController::new(t.clone(), Telemetry::new(), Vec::new().into(), Box::new(Nowhere))
+    PluginController::new(
+        t.clone(),
+        Telemetry::new(),
+        Vec::new().into(),
+        Box::new(Nowhere),
+    )
 }
 
 static POINTER: Mutex<()> = Mutex::new(());
@@ -90,7 +104,10 @@ struct Rig {
 impl Rig {
     fn new(scale: f64) -> Option<Rig> {
         if std::env::var_os("DISPLAY").is_none() {
-            assert!(std::env::var_os("STAVE_REQUIRE_DISPLAY").is_none(), "STAVE_REQUIRE_DISPLAY is set but DISPLAY is not");
+            assert!(
+                std::env::var_os("STAVE_REQUIRE_DISPLAY").is_none(),
+                "STAVE_REQUIRE_DISPLAY is set but DISPLAY is not"
+            );
             eprintln!("no DISPLAY: the X11 window tests pass vacuously");
             return None;
         }
@@ -117,7 +134,9 @@ impl Rig {
         let rt = Runtime::new(face(&t), &stave_font::FontText);
         let probe = controller(&t);
         let at = |id| {
-            let c = rt.grabs(&probe, PartId::Param(ParamId(id)))[0].area.centre();
+            let c = rt.grabs(&probe, PartId::Param(ParamId(id)))[0]
+                .area
+                .centre();
             (c.x, c.y)
         };
         let (knob, foot) = (at(1), at(2));
@@ -142,9 +161,23 @@ impl Rig {
         conn.map_window(parent).unwrap();
         conn.sync().unwrap();
         view.attach(parent).expect("the view attaches");
-        let at = conn.translate_coordinates(parent, root, 0, 0).unwrap().reply().unwrap();
+        let at = conn
+            .translate_coordinates(parent, root, 0, 0)
+            .unwrap()
+            .reply()
+            .unwrap();
         let origin = (at.dst_x, at.dst_y);
-        let mut rig = Rig { _lock: lock, conn, root, parent, view, scale, origin, knob, foot };
+        let mut rig = Rig {
+            _lock: lock,
+            conn,
+            root,
+            parent,
+            view,
+            scale,
+            origin,
+            knob,
+            foot,
+        };
         // Mapped and painted (the first Expose arrives).
         rig.settle();
         Some(rig)
@@ -162,8 +195,13 @@ impl Rig {
     }
 
     fn fake(&self, kind: u8, detail: u8, (x, y): (f64, f64)) {
-        let (x, y) = ((x * self.scale).round() as i16 + self.origin.0, (y * self.scale).round() as i16 + self.origin.1);
-        self.conn.xtest_fake_input(kind, detail, x11rb::CURRENT_TIME, self.root, x, y, 0).unwrap();
+        let (x, y) = (
+            (x * self.scale).round() as i16 + self.origin.0,
+            (y * self.scale).round() as i16 + self.origin.1,
+        );
+        self.conn
+            .xtest_fake_input(kind, detail, x11rb::CURRENT_TIME, self.root, x, y, 0)
+            .unwrap();
     }
 
     fn move_to(&mut self, p: (f64, f64)) {
@@ -192,9 +230,18 @@ impl Rig {
     fn keycode(&self, keysym: u32) -> u8 {
         let setup = self.conn.setup();
         let (min, max) = (setup.min_keycode, setup.max_keycode);
-        let map = self.conn.get_keyboard_mapping(min, max - min + 1).unwrap().reply().unwrap();
+        let map = self
+            .conn
+            .get_keyboard_mapping(min, max - min + 1)
+            .unwrap()
+            .reply()
+            .unwrap();
         let per = usize::from(map.keysyms_per_keycode);
-        let i = map.keysyms.iter().position(|&k| k == keysym).expect("the keysym is mapped");
+        let i = map
+            .keysyms
+            .iter()
+            .position(|&k| k == keysym)
+            .expect("the keysym is mapped");
         min + (i / per) as u8
     }
 
@@ -233,7 +280,11 @@ fn dragging_up_raises_the_knob() {
     let Some(mut r) = Rig::new(1.0) else { return };
     let (x, y) = r.knob;
     r.drag(r.knob, (x, y - 55.0));
-    assert!((r.value(1) - 0.75).abs() < 1e-9, "55 pt up of 220 travel from 0.5: {}", r.value(1));
+    assert!(
+        (r.value(1) - 0.75).abs() < 1e-9,
+        "55 pt up of 220 travel from 0.5: {}",
+        r.value(1)
+    );
 }
 
 #[test]
@@ -243,7 +294,11 @@ fn shift_is_fine_and_alt_resets() {
     r.key(KEY_PRESS, SHIFT_L);
     r.drag(r.knob, (x, y - 55.0));
     r.key(KEY_RELEASE, SHIFT_L);
-    assert!((r.value(1) - 0.525).abs() < 1e-9, "Shift is ten times finer: {}", r.value(1));
+    assert!(
+        (r.value(1) - 0.525).abs() < 1e-9,
+        "Shift is ten times finer: {}",
+        r.value(1)
+    );
     r.key(KEY_PRESS, ALT_L);
     r.click(r.knob);
     r.key(KEY_RELEASE, ALT_L);
@@ -272,23 +327,46 @@ fn a_wheel_notch_up_nudges_the_knob_up() {
         r.button(BUTTON_PRESS, 4, r.knob);
         r.button(BUTTON_RELEASE, 4, r.knob);
     }
-    assert!((r.value(1) - 0.53).abs() < 1e-9, "three notches up (button 4): {}", r.value(1));
+    assert!(
+        (r.value(1) - 0.53).abs() < 1e-9,
+        "three notches up (button 4): {}",
+        r.value(1)
+    );
     r.button(BUTTON_PRESS, 5, r.foot);
     r.button(BUTTON_RELEASE, 5, r.foot);
-    assert!((r.value(1) - 0.53).abs() < 1e-9, "the wheel over another part leaves the knob");
+    assert!(
+        (r.value(1) - 0.53).abs() < 1e-9,
+        "the wheel over another part leaves the knob"
+    );
 }
 
 #[test]
 fn at_scale_two_the_window_is_twice_the_size_and_points_map() {
     let Some(mut r) = Rig::new(2.0) else { return };
     let (w, h) = r.view.size();
-    let g = r.conn.get_geometry(r.view.window().unwrap()).unwrap().reply().unwrap();
-    assert_eq!((u32::from(g.width), u32::from(g.height)), ((w * 2.0).round() as u32, (h * 2.0).round() as u32));
+    let g = r
+        .conn
+        .get_geometry(r.view.window().unwrap())
+        .unwrap()
+        .reply()
+        .unwrap();
+    assert_eq!(
+        (u32::from(g.width), u32::from(g.height)),
+        ((w * 2.0).round() as u32, (h * 2.0).round() as u32)
+    );
     r.click(r.foot);
-    assert_eq!(r.value(2), 1.0, "a click at twice the coordinates is the footswitch");
+    assert_eq!(
+        r.value(2),
+        1.0,
+        "a click at twice the coordinates is the footswitch"
+    );
     let (x, y) = r.knob;
     r.drag(r.knob, (x, y - 55.0));
-    assert!((r.value(1) - 0.75).abs() < 1e-9, "travel is in points, not pixels: {}", r.value(1));
+    assert!(
+        (r.value(1) - 0.75).abs() < 1e-9,
+        "travel is in points, not pixels: {}",
+        r.value(1)
+    );
 }
 
 #[test]
@@ -297,11 +375,19 @@ fn the_window_shows_the_face() {
     r.click(r.foot);
     let window = r.view.window().unwrap();
     let (w, h) = r.view.host_size();
-    let image = r.conn.get_image(ImageFormat::Z_PIXMAP, window, 0, 0, w as u16, h as u16, !0).unwrap().reply().unwrap();
+    let image = r
+        .conn
+        .get_image(ImageFormat::Z_PIXMAP, window, 0, 0, w as u16, h as u16, !0)
+        .unwrap()
+        .reply()
+        .unwrap();
     // The face as the view last painted it.
     let (cw, ch, pixels) = r.view.painted();
     assert_eq!((cw, ch), (w as usize, h as usize));
-    assert!(pixels.chunks_exact(4).any(|p| p[3] > 0), "the face painted something");
+    assert!(
+        pixels.chunks_exact(4).any(|p| p[3] > 0),
+        "the face painted something"
+    );
     let setup = r.conn.setup();
     let format = Format::of(setup, &setup.roots[0]).expect("a TrueColor screen");
     let mut differ = 0;
@@ -311,5 +397,8 @@ fn the_window_shows_the_face() {
             differ += 1;
         }
     }
-    assert_eq!(differ, 0, "every pixel of the window is the face's ({w}×{h})");
+    assert_eq!(
+        differ, 0,
+        "every pixel of the window is the face's ({w}×{h})"
+    );
 }

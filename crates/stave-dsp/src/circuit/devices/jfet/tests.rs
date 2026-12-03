@@ -45,8 +45,14 @@ fn every_part_s_partials_match_finite_differences() {
 #[test]
 fn a_p_channel_is_its_n_twin_mirrored() {
     for part in PARTS {
-        let n = ShichmanHodges { polarity: Polarity::N, ..part };
-        let p = ShichmanHodges { polarity: Polarity::P, ..part };
+        let n = ShichmanHodges {
+            polarity: Polarity::N,
+            ..part
+        };
+        let p = ShichmanHodges {
+            polarity: Polarity::P,
+            ..part
+        };
         for (vgs, vgd) in points(&n) {
             let (a, b) = (n.currents(vgs, vgd), p.currents(-vgs, -vgd));
             assert_eq!(a.drain, -b.drain);

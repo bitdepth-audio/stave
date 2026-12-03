@@ -82,7 +82,15 @@ impl ThieleSmall {
     /// resonance `fs` (Hz), `qms`, `qes`, `vas` (m³), `re` (Ω), `le` (H)
     /// and `sd` (m²), by Small's relations — `Cms = Vas/(ρc²Sd²)`,
     /// `Mms = 1/(ωs²Cms)`, `Rms = ωs·Mms/Qms`, `Bl = √(ωs·Mms·Re/Qes)`.
-    pub fn from_small_signal(fs: f64, qms: f64, qes: f64, vas: f64, re: f64, le: f64, sd: f64) -> Self {
+    pub fn from_small_signal(
+        fs: f64,
+        qms: f64,
+        qes: f64,
+        vas: f64,
+        re: f64,
+        le: f64,
+        sd: f64,
+    ) -> Self {
         let ws = TAU * fs;
         let cms = vas / (AIR_DENSITY * SPEED_OF_SOUND * SPEED_OF_SOUND * sd * sd);
         let mms = 1.0 / (ws * ws * cms);
@@ -152,7 +160,10 @@ impl ThieleSmall {
         let w = TAU * hz;
         let mut z = Complex::new(self.re, w * self.le);
         if self.l2 > 0.0 {
-            z = z + div(Complex::new(0.0, w * self.l2 * self.r2), Complex::new(self.r2, w * self.l2));
+            z = z + div(
+                Complex::new(0.0, w * self.l2 * self.r2),
+                Complex::new(self.r2, w * self.l2),
+            );
         }
         z
     }
@@ -172,7 +183,10 @@ impl ThieleSmall {
     /// `source_ohms`, m/s/V: `Bl / ((Rg + Ze)·Zm + Bl²)`.
     pub fn velocity(&self, hz: f64, source_ohms: f64) -> Complex<f64> {
         let ze = self.electrical(hz) + Complex::new(source_ohms, 0.0);
-        div(Complex::new(self.bl, 0.0), ze * self.mechanical(hz) + Complex::new(self.bl * self.bl, 0.0))
+        div(
+            Complex::new(self.bl, 0.0),
+            ze * self.mechanical(hz) + Complex::new(self.bl * self.bl, 0.0),
+        )
     }
 
     /// The cone's acceleration per volt, `jω·v`, m/s²/V.
@@ -203,7 +217,10 @@ impl ThieleSmall {
 /// `a / b`.
 pub(crate) fn div(a: Complex<f64>, b: Complex<f64>) -> Complex<f64> {
     let d = b.norm_sqr();
-    Complex::new((a.re * b.re + a.im * b.im) / d, (a.im * b.re - a.re * b.im) / d)
+    Complex::new(
+        (a.re * b.re + a.im * b.im) / d,
+        (a.im * b.re - a.re * b.im) / d,
+    )
 }
 
 /// The most coefficients a [`Polynomial`] holds (order 8, as Klippel's
@@ -220,7 +237,10 @@ pub struct Polynomial {
 
 impl Polynomial {
     /// The constant 1: no variation.
-    pub const ONE: Self = Self { c: [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], n: 1 };
+    pub const ONE: Self = Self {
+        c: [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        n: 1,
+    };
 
     /// `Σ c[k]·xᵏ`, lowest order first.
     ///
@@ -232,7 +252,10 @@ impl Polynomial {
             !c.is_empty() && c.len() <= MAX_COEFFICIENTS,
             "Polynomial takes 1..={MAX_COEFFICIENTS} coefficients"
         );
-        let mut out = Self { c: [0.0; MAX_COEFFICIENTS], n: c.len() };
+        let mut out = Self {
+            c: [0.0; MAX_COEFFICIENTS],
+            n: c.len(),
+        };
         out.c[..c.len()].copy_from_slice(c);
         out
     }
@@ -288,7 +311,12 @@ pub struct LargeSignal {
 
 impl LargeSignal {
     /// No nonlinearity: the Thiele–Small model alone.
-    pub const LINEAR: Self = Self { bl: Polynomial::ONE, kms: Polynomial::ONE, le: Polynomial::ONE, range: f64::INFINITY };
+    pub const LINEAR: Self = Self {
+        bl: Polynomial::ONE,
+        kms: Polynomial::ONE,
+        le: Polynomial::ONE,
+        range: f64::INFINITY,
+    };
 
     /// Symmetric quadratic curves from Klippel's displacement limits
     /// ("Assessment of Voice-Coil Peak Displacement Xmax", JAES 51(5),

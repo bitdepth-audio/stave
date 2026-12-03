@@ -11,7 +11,11 @@ use stave_host::instance::Instance;
 use stave_host::param::find;
 
 fn tilt() -> AuInstance {
-    au_common::open(b"aufx", "stave tests: Tilt", stave_tilt_vst3::StaveAUFactory)
+    au_common::open(
+        b"aufx",
+        "stave tests: Tilt",
+        stave_tilt_vst3::StaveAUFactory,
+    )
 }
 
 #[test]
@@ -19,7 +23,10 @@ fn opens_with_its_params() {
     let t = tilt();
     let l = t.layout();
     assert!(!l.is_instrument());
-    assert!((1..=2).contains(&l.outputs) && l.inputs == l.outputs, "{l:?}");
+    assert!(
+        (1..=2).contains(&l.outputs) && l.inputs == l.outputs,
+        "{l:?}"
+    );
     let params = t.params();
     let tilt = find(&params, "tilt").expect("tilt param");
     assert_eq!((tilt.min, tilt.max, tilt.default), (-6.0, 6.0, 0.0));
@@ -62,7 +69,9 @@ fn state_round_trips_through_class_info() {
 /// the Objective-C runtime knows.
 #[test]
 fn offers_its_face_as_a_cocoa_view() {
-    let (bundle, class) = tilt().cocoa_view().expect("Tilt has a face, so a Cocoa view");
+    let (bundle, class) = tilt()
+        .cocoa_view()
+        .expect("Tilt has a face, so a Cocoa view");
     assert!(std::path::Path::new(&bundle).exists(), "{bundle}");
     assert!(class.starts_with("StaveViewFactory_"), "{class}");
 }

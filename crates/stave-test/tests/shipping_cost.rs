@@ -47,22 +47,33 @@ fn noise(len: usize, dc: f64, amplitude: f64) -> Vec<f32> {
 #[ignore = "R12/P4 report: run on demand, on the reference machine"]
 fn shipping_cost_report() {
     let only = std::env::var("STAVE_SHIPPING_ONLY").ok();
-    println!("| circuit | shipping | ns per host sample | real-time load at 48 kHz |\n|---|---|---|---|");
+    println!(
+        "| circuit | shipping | ns per host sample | real-time load at 48 kHz |\n|---|---|---|---|"
+    );
     // With `STAVE_SHIPPING_CONFIGS`, each named circuit in each of those.
     let cases: Vec<(&str, Shipping)> = match circuits::configs_from_env() {
         Some(list) => CIRCUITS
             .iter()
-            .filter(|c| only.as_deref().is_some_and(|o| o.split(',').any(|x| x == c.name)))
+            .filter(|c| {
+                only.as_deref()
+                    .is_some_and(|o| o.split(',').any(|x| x == c.name))
+            })
             .flat_map(|c| list.iter().map(move |&s| (c.name, s)))
             .collect(),
         None => SHIPPING
             .iter()
-            .filter(|(n, _)| only.as_deref().is_none_or(|o| o.split(',').any(|x| x == *n)))
+            .filter(|(n, _)| {
+                only.as_deref()
+                    .is_none_or(|o| o.split(',').any(|x| x == *n))
+            })
             .copied()
             .collect(),
     };
     for (name, s) in cases {
-        let circuit = CIRCUITS.iter().find(|c| c.name == name).expect("a shipping circuit is characterised");
+        let circuit = CIRCUITS
+            .iter()
+            .find(|c| c.name == name)
+            .expect("a shipping circuit is characterised");
         let input = (circuit.input)();
         let amplitude = if circuit.supply { 0.005 } else { 0.3 };
         let c = shipped_circuit(&circuits::netlist(name), &input, HOST, s);

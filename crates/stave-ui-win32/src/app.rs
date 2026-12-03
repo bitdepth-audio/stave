@@ -17,7 +17,12 @@ unsafe extern "system" fn frame_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM)
 
 /// The outer size of a top-level window whose client area is `(w, h)`.
 fn outer(w: u32, h: u32) -> (i32, i32) {
-    let mut r = RECT { left: 0, top: 0, right: w as i32, bottom: h as i32 };
+    let mut r = RECT {
+        left: 0,
+        top: 0,
+        right: w as i32,
+        bottom: h as i32,
+    };
     // SAFETY: `r` is ours; plain arithmetic on the style's frame.
     unsafe { AdjustWindowRectEx(&mut r, WS_OVERLAPPEDWINDOW, 0, 0) };
     (r.right - r.left, r.bottom - r.top)
@@ -72,10 +77,26 @@ pub fn run_app(title: &str, mut view: FaceView) -> ! {
     // The view took the frame's DPI: size the frame to it.
     let mut size = view.host_size();
     let (ow, oh) = outer(size.0, size.1);
-    let mut msg = MSG { hwnd: core::ptr::null_mut(), message: 0, wParam: 0, lParam: 0, time: 0, pt: POINT::default(), lPrivate: 0 };
+    let mut msg = MSG {
+        hwnd: core::ptr::null_mut(),
+        message: 0,
+        wParam: 0,
+        lParam: 0,
+        time: 0,
+        pt: POINT::default(),
+        lPrivate: 0,
+    };
     // SAFETY: the live frame; `msg` is ours for the loop.
     unsafe {
-        SetWindowPos(frame, core::ptr::null_mut(), 0, 0, ow, oh, SWP_NOMOVE | SWP_NOZORDER);
+        SetWindowPos(
+            frame,
+            core::ptr::null_mut(),
+            0,
+            0,
+            ow,
+            oh,
+            SWP_NOMOVE | SWP_NOZORDER,
+        );
         ShowWindow(frame, SW_SHOW);
         while GetMessageW(&mut msg, core::ptr::null_mut(), 0, 0) > 0 {
             TranslateMessage(&msg);
@@ -84,7 +105,15 @@ pub fn run_app(title: &str, mut view: FaceView) -> ! {
             if view.host_size() != size {
                 size = view.host_size();
                 let (ow, oh) = outer(size.0, size.1);
-                SetWindowPos(frame, core::ptr::null_mut(), 0, 0, ow, oh, SWP_NOMOVE | SWP_NOZORDER);
+                SetWindowPos(
+                    frame,
+                    core::ptr::null_mut(),
+                    0,
+                    0,
+                    ow,
+                    oh,
+                    SWP_NOMOVE | SWP_NOZORDER,
+                );
             }
         }
     }

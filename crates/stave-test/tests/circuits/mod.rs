@@ -45,7 +45,11 @@ const fn circuit(name: &'static str, input: fn() -> Input) -> Circuit {
     }
 }
 
-const fn classic(name: &'static str, topology: fn() -> Netlist, catalogue: &'static str) -> Circuit {
+const fn classic(
+    name: &'static str,
+    topology: fn() -> Netlist,
+    catalogue: &'static str,
+) -> Circuit {
     Circuit {
         name,
         input: || Input::new("vin", 0.0),
@@ -114,7 +118,11 @@ pub static CIRCUITS: [Circuit; 33] = [
         topologies::big_muff_rams_head,
         "stave_dsp::circuit::topologies::big_muff::big_muff_rams_head",
     ),
-    classic("proco_rat", topologies::proco_rat, "stave_dsp::circuit::topologies::proco_rat::proco_rat"),
+    classic(
+        "proco_rat",
+        topologies::proco_rat,
+        "stave_dsp::circuit::topologies::proco_rat::proco_rat",
+    ),
     classic(
         "marshall_jcm800_2203",
         topologies::marshall_jcm800_2203,
@@ -132,7 +140,11 @@ pub static CIRCUITS: [Circuit; 33] = [
         || topologies::mxr_phase90(3.4),
         "stave_dsp::circuit::topologies::mxr_phase90::mxr_phase90",
     ),
-    classic("boss_ds1", topologies::boss_ds1, "stave_dsp::circuit::topologies::boss_ds1::boss_ds1"),
+    classic(
+        "boss_ds1",
+        topologies::boss_ds1,
+        "stave_dsp::circuit::topologies::boss_ds1::boss_ds1",
+    ),
     // Gain and treble at noon.
     classic(
         "klon_centaur",
@@ -186,7 +198,10 @@ pub fn model(name: &str, tier: Tier) -> Characterise {
 pub fn oversample(case: &str, tier: Tier) -> u32 {
     match (case.split('/').next().unwrap(), tier) {
         ("proco_rat" | "boss_ds1" | "mxr_distortion_plus", _) => 32,
-        ("tube_screamer_ts808" | "big_muff_rams_head" | "marshall_jcm800_2203" | "mxr_phase90", _) => 16,
+        (
+            "tube_screamer_ts808" | "big_muff_rams_head" | "marshall_jcm800_2203" | "mxr_phase90",
+            _,
+        ) => 16,
         ("klon_centaur" | "moog_ladder_feedback", _) => 8,
         ("tube_screamer", Tier::T0) => 8,
         ("opamp_clipper" | "tube_screamer", _) => 16,
@@ -299,7 +314,9 @@ pub fn configs_from_env() -> Option<Vec<Shipping>> {
             .map(|c| {
                 let c = c.trim();
                 let (m, adaa) = c.strip_suffix('a').map_or((c, false), |m| (m, true));
-                let m: u32 = m.parse().unwrap_or_else(|_| panic!("STAVE_SHIPPING_CONFIGS: {c}"));
+                let m: u32 = m
+                    .parse()
+                    .unwrap_or_else(|_| panic!("STAVE_SHIPPING_CONFIGS: {c}"));
                 let s = Shipping::oversampled(m);
                 if adaa {
                     s.antialiased()
@@ -314,7 +331,10 @@ pub fn configs_from_env() -> Option<Vec<Shipping>> {
 /// The netlist `name` runs on: its deck, or a classic's catalogued
 /// topology.
 pub fn netlist(name: &str) -> Netlist {
-    find(name).classic.map_or_else(|| stave_test::characterise::deck(name), |(topology, _)| topology())
+    find(name).classic.map_or_else(
+        || stave_test::characterise::deck(name),
+        |(topology, _)| topology(),
+    )
 }
 
 /// `case`'s shipping configuration (a hand topology's is its circuit's,
@@ -324,7 +344,10 @@ pub fn shipping(case: &str) -> Shipping {
     let mut parts = case.split('/');
     let first = parts.next().unwrap();
     let circuit = first.strip_suffix("_static").unwrap_or(first);
-    let s = SHIPPING.iter().find(|(n, _)| *n == circuit).map_or(Shipping::PLAIN, |s| s.1);
+    let s = SHIPPING
+        .iter()
+        .find(|(n, _)| *n == circuit)
+        .map_or(Shipping::PLAIN, |s| s.1);
     if parts.next() == Some("hand") {
         // The hand push-pull's own floor reads ANMR −7.6 dB on T1's
         // −40 dB tone at 4× (≤ −10 from 8×): it keeps 8× where its circuit
@@ -334,7 +357,11 @@ pub fn shipping(case: &str) -> Shipping {
         }
         // A hand topology has no stateful ADAA here: it takes the factor
         // its circuit's ADAA stands in for.
-        Shipping::oversampled(if s.adaa { 2 * s.oversample } else { s.oversample })
+        Shipping::oversampled(if s.adaa {
+            2 * s.oversample
+        } else {
+            s.oversample
+        })
     } else {
         s
     }
@@ -343,7 +370,9 @@ pub fn shipping(case: &str) -> Shipping {
 /// Each case's budgets at `tier` (cases are `<circuit>` for
 /// `Circuit<Dk>` and `<circuit>/<topology>` for a hand topology).
 pub fn budgets(case: &str, tier: Tier, c: Characterise) -> Characterise {
-    let mut c = c.oversampled(oversample(case, tier)).shipped(shipping(case));
+    let mut c = c
+        .oversampled(oversample(case, tier))
+        .shipped(shipping(case));
     for &(check, rates, first, second) in budgets::table(case, tier) {
         let b = if second.is_nan() {
             Budget::db(first)
@@ -387,7 +416,11 @@ pub fn par_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec
             });
         }
     });
-    out.into_inner().unwrap().into_iter().map(Option::unwrap).collect()
+    out.into_inner()
+        .unwrap()
+        .into_iter()
+        .map(Option::unwrap)
+        .collect()
 }
 
 /// `Circuit<Dk>` on `name`'s deck as it ships at the host rate `host`:
@@ -399,7 +432,8 @@ pub fn shipped_circuit(
     host: f64,
     s: Shipping,
 ) -> stave_dsp::circuit::Circuit<stave_dsp::circuit::methods::dk::Dk> {
-    let mut c = stave_test::characterise::model::circuit(deck, input, host * f64::from(s.oversample));
+    let mut c =
+        stave_test::characterise::model::circuit(deck, input, host * f64::from(s.oversample));
     if s.prewarp.is_some() {
         c.set_prewarp(s.prewarp);
     }
@@ -443,7 +477,8 @@ pub fn piano_anmr(name: &str, host: f64, s: Shipping, offset: f64) -> (f64, f64)
     use stave_measure::aliasing::{anmr, SteppedTone};
     use stave_test::characterise::Plan;
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("spice");
-    let plan = Plan::parse(&std::fs::read_to_string(dir.join(format!("{name}.plan"))).unwrap()).unwrap();
+    let plan =
+        Plan::parse(&std::fs::read_to_string(dir.join(format!("{name}.plan"))).unwrap()).unwrap();
     // A classic runs as its catalogued topology.
     let deck = netlist(name);
     let sweep = SteppedTone {
@@ -464,15 +499,22 @@ pub fn piano_anmr(name: &str, host: f64, s: Shipping, offset: f64) -> (f64, f64)
             let total = (sweep.warmup_windows + 1) * n;
             let mut out = Vec::with_capacity(n);
             for i in 0..total {
-                let x = sweep.amplitude * (std::f64::consts::TAU * (bin * (i % n)) as f64 / n as f64).sin();
+                let x = sweep.amplitude
+                    * (std::f64::consts::TAU * (bin * (i % n)) as f64 / n as f64).sin();
                 let y = if i == 0 { c.output() } else { c.tick_f64(x) };
                 if i >= total - n {
                     out.push(y);
                 }
             }
-            (anmr(&decimate(&out, m), bin, host), bin as f64 * host / sweep.window as f64)
+            (
+                anmr(&decimate(&out, m), bin, host),
+                bin as f64 * host / sweep.window as f64,
+            )
         })
-        .fold((f64::NEG_INFINITY, 0.0), |a, b| if b.0 > a.0 { b } else { a })
+        .fold(
+            (f64::NEG_INFINITY, 0.0),
+            |a, b| if b.0 > a.0 { b } else { a },
+        )
 }
 
 /// `spice/triode_stage_cathode.cir`'s cathode: the tabulated `Triode`'s
@@ -528,13 +570,18 @@ pub fn hand(case: &str, tier: Tier) {
     let catalogue = match case {
         "diode_clipper/hand" => "stave_dsp::circuit::topologies::diode_clipper::DiodeClipper",
         "opamp_clipper/hand" => "stave_dsp::circuit::topologies::opamp_clipper::OpAmpClipper",
-        "common_cathode/hand" | "common_cathode_grid_current/hand" => "stave_dsp::circuit::topologies::common_cathode::CommonCathode",
+        "common_cathode/hand" | "common_cathode_grid_current/hand" => {
+            "stave_dsp::circuit::topologies::common_cathode::CommonCathode"
+        }
         "power_supply/hand" => "stave_dsp::circuit::topologies::power_supply::PowerSupply",
         "triode_stage_cathode/hand" => "stave_dsp::circuit::topologies::triode_stage::Triode",
         "push_pull_cathode/hand" => "stave_dsp::circuit::topologies::push_pull::PushPull",
         other => panic!("no hand topology {other}"),
     };
-    let base = Characterise::ngspice(circuit).named(case).tier(tier).catalogue(catalogue);
+    let base = Characterise::ngspice(circuit)
+        .named(case)
+        .tier(tier)
+        .catalogue(catalogue);
     let c = match case {
         "diode_clipper/hand" => base
             .stage(|rate| {
@@ -584,9 +631,13 @@ pub fn hand(case: &str, tier: Tier) {
         "triode_stage_cathode/hand" => {
             let make = |rate: f64| {
                 let mut t = Triode::new();
-                t.set_level_policy(LevelPolicy::Physical { reference_drive: 1.0 });
+                t.set_level_policy(LevelPolicy::Physical {
+                    reference_drive: 1.0,
+                });
                 t.set_grid_drive(1.0);
-                t.set_bias(Bias::Cathode { bypass_farads: TRIODE_CATHODE_FARADS });
+                t.set_bias(Bias::Cathode {
+                    bypass_farads: TRIODE_CATHODE_FARADS,
+                });
                 t.prepare(rate as f32);
                 t
             };
@@ -610,7 +661,9 @@ pub fn hand(case: &str, tier: Tier) {
         "push_pull_cathode/hand" => {
             let make = |rate: f64| {
                 let mut p = PushPull::new();
-                p.set_bias(Bias::Cathode { bypass_farads: PUSH_PULL_CATHODE_FARADS });
+                p.set_bias(Bias::Cathode {
+                    bypass_farads: PUSH_PULL_CATHODE_FARADS,
+                });
                 p.prepare(rate as f32);
                 p
             };

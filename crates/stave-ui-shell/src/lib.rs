@@ -45,7 +45,14 @@ impl Session {
     pub fn new(face: Face) -> Self {
         let runtime = Runtime::new(face, &FontText);
         let trace = trace_file(runtime.size());
-        Session { runtime, trace, snapshot_taken: false, canvas: Canvas::new(0, 0), opened: Instant::now(), on_key: None }
+        Session {
+            runtime,
+            trace,
+            snapshot_taken: false,
+            canvas: Canvas::new(0, 0),
+            opened: Instant::now(),
+            on_key: None,
+        }
     }
 
     /// Seconds since the face was shown (the clock animations read).
@@ -92,7 +99,13 @@ impl Session {
     /// A key: the focused control takes the keys it uses; a stand-alone
     /// window's handler, the rest. `None`: the key belongs to the host.
     /// `Some(true)`: the face was replaced (its size may differ).
-    pub fn key(&mut self, controller: &dyn Controller, key: Option<Key>, code: u16, mods: Mods) -> Option<bool> {
+    pub fn key(
+        &mut self,
+        controller: &dyn Controller,
+        key: Option<Key>,
+        code: u16,
+        mods: Mods,
+    ) -> Option<bool> {
         if let Some(key) = key {
             if self.act(controller, Act::Key { key, mods }) {
                 return Some(false);
@@ -119,7 +132,8 @@ impl Session {
     /// Paint the face at `scale` px/pt; the canvas it painted.
     pub fn paint(&mut self, controller: &dyn Controller, scale: f64) -> &Canvas {
         let t = self.time();
-        self.runtime.render(controller, scale, t, &mut self.canvas, &mut FontText);
+        self.runtime
+            .render(controller, scale, t, &mut self.canvas, &mut FontText);
         &self.canvas
     }
 
@@ -132,7 +146,8 @@ impl Session {
     pub fn snapshot(&mut self, controller: &dyn Controller, scale: f64) -> Vec<u8> {
         let mut canvas = Canvas::new(0, 0);
         let t = self.time();
-        self.runtime.render(controller, scale, t, &mut canvas, &mut FontText);
+        self.runtime
+            .render(controller, scale, t, &mut canvas, &mut FontText);
         stave_raster::png::encode(&canvas)
     }
 
@@ -156,7 +171,11 @@ impl Session {
 fn trace_file(size: (f64, f64)) -> Option<std::fs::File> {
     use std::io::Write;
     let path = std::env::var_os("STAVE_FACE_TRACE")?;
-    let mut file = std::fs::OpenOptions::new().create(true).append(true).open(path).ok()?;
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .ok()?;
     let _ = writeln!(file, "# face {}×{} pt", size.0, size.1);
     Some(file)
 }
@@ -178,7 +197,12 @@ impl Shell {
     pub fn new(face: Face, controller: Box<dyn Controller>) -> Self {
         let session = Session::new(face);
         let size = Cell::new(session.size());
-        Shell { controller, session: RefCell::new(session), broken: Cell::new(false), size }
+        Shell {
+            controller,
+            session: RefCell::new(session),
+            broken: Cell::new(false),
+            size,
+        }
     }
 
     /// The face's size in points.
@@ -203,7 +227,9 @@ impl Shell {
             return None;
         }
         let mut session = self.session.try_borrow_mut().ok()?;
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(&*self.controller, &mut session)));
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            f(&*self.controller, &mut session)
+        }));
         self.broken.set(result.is_err());
         self.size.set(session.size());
         result.ok()
@@ -246,7 +272,13 @@ impl Clicks {
     /// The click count of a press at `at` at time `now`.
     pub fn press_at(&mut self, now: Instant, at: Pt) -> u32 {
         let n = match self.last {
-            Some((t, p, n)) if now.duration_since(t) <= Self::INTERVAL && (p.x - at.x).abs() <= Self::SLOP && (p.y - at.y).abs() <= Self::SLOP => n + 1,
+            Some((t, p, n))
+                if now.duration_since(t) <= Self::INTERVAL
+                    && (p.x - at.x).abs() <= Self::SLOP
+                    && (p.y - at.y).abs() <= Self::SLOP =>
+            {
+                n + 1
+            }
             _ => 1,
         };
         self.last = Some((now, at, n));
@@ -265,8 +297,19 @@ mod tests {
         let p = Pt { x: 10.0, y: 10.0 };
         assert_eq!(c.press_at(t, p), 1);
         assert_eq!(c.press_at(t + Duration::from_millis(200), p), 2);
-        assert_eq!(c.press_at(t + Duration::from_millis(300), Pt { x: 12.0, y: 9.0 }), 3);
-        assert_eq!(c.press_at(t + Duration::from_millis(400), Pt { x: 30.0, y: 9.0 }), 1, "moved away");
-        assert_eq!(c.press_at(t + Duration::from_millis(1000), Pt { x: 30.0, y: 9.0 }), 1, "too slow");
+        assert_eq!(
+            c.press_at(t + Duration::from_millis(300), Pt { x: 12.0, y: 9.0 }),
+            3
+        );
+        assert_eq!(
+            c.press_at(t + Duration::from_millis(400), Pt { x: 30.0, y: 9.0 }),
+            1,
+            "moved away"
+        );
+        assert_eq!(
+            c.press_at(t + Duration::from_millis(1000), Pt { x: 30.0, y: 9.0 }),
+            1,
+            "too slow"
+        );
     }
 }

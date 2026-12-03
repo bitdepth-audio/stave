@@ -117,7 +117,11 @@ impl ParallelHammerstein {
     /// peak: a power series says nothing past the level it was fitted
     /// at, and its highest power runs away there).
     pub fn with_limit(mut self, limit: f64) -> Self {
-        self.limit = if limit.is_nan() { f64::INFINITY } else { limit.abs() };
+        self.limit = if limit.is_nan() {
+            f64::INFINITY
+        } else {
+            limit.abs()
+        };
         self
     }
 
@@ -177,7 +181,9 @@ impl Stage for ParallelHammerstein {
     fn prepare(&mut self, sample_rate: f32) {
         self.rates.prepare(sample_rate);
         let (fitted, rate) = (f64::from(self.rates.fitted), f64::from(sample_rate));
-        self.running.iter_mut().for_each(|r| r.prepare(fitted, rate));
+        self.running
+            .iter_mut()
+            .for_each(|r| r.prepare(fitted, rate));
     }
 
     fn reset(&mut self) {

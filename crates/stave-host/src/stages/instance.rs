@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use crate::adapt::{StageInstance, StageInstanceConfig};
 use crate::config::HostConfig;
-use crate::instance::{Instance, Layout, TapReading, Tail};
+use crate::instance::{Instance, Layout, Tail, TapReading};
 use crate::param::{Param, ParamError};
 use stave_core::params::{AnyParam, Params};
 use stave_core::Event;
@@ -17,15 +17,15 @@ use super::{BoxedStage, StageParams, StageSpec};
 
 /// The params shared between whoever writes them and the instance that
 /// applies them; `edits` counts writes so the instance knows when.
-struct Shared {
-    stage: &'static StageSpec,
-    params: StageParams,
-    edits: AtomicU64,
+pub(super) struct Shared {
+    pub(super) stage: &'static StageSpec,
+    pub(super) params: StageParams,
+    pub(super) edits: AtomicU64,
 }
 
 /// Writes a running stage's params from any thread.
 #[derive(Clone)]
-pub struct CatalogHandle(Arc<Shared>);
+pub struct CatalogHandle(pub(super) Arc<Shared>);
 
 impl CatalogHandle {
     /// Set `name` to `value`, in its own units. A value outside the
@@ -131,6 +131,11 @@ impl CatalogInstance {
         CatalogHandle(Arc::clone(&self.shared))
     }
 
+    /// The shared params, the edit count applied so far, and the stages.
+    pub(super) fn into_parts(self) -> (Arc<Shared>, u64, StageInstance<BoxedStage>) {
+        (self.shared, self.applied_edits, self.inner)
+    }
+
     fn apply_edits(&mut self) {
         let edits = self.shared.edits.load(Ordering::Acquire);
         if edits == self.applied_edits {
@@ -196,4 +201,3 @@ impl Instance for CatalogInstance {
         Ok(())
     }
 }
-

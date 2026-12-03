@@ -49,7 +49,11 @@ pub struct Cabinet<I: Interpolator = Lagrange3> {
 impl<I: Interpolator> Cabinet<I> {
     /// A horn and a drum split at `corner`. Allocates.
     pub fn new(horn: Radiator<I>, drum: Radiator<I>, corner: Hz) -> Self {
-        Self { crossover: Crossover::linkwitz_riley(Order::Lr4, &[corner]), horn, drum }
+        Self {
+            crossover: Crossover::linkwitz_riley(Order::Lr4, &[corner]),
+            horn,
+            drum,
+        }
     }
 
     /// A Hammond 122H (and 147-type) cabinet at its factory settings,
@@ -57,7 +61,10 @@ impl<I: Interpolator> Cabinet<I> {
     pub fn leslie_122h() -> Self {
         let mut horn = Radiator::new(Rotor::HORN_122H, Directivity::HORN_122H);
         let mut drum = Radiator::new(Rotor::DRUM_122H, Directivity::DRUM_122H);
-        let (h, d) = (horn.set_walls(&[Wall::BACK_122H]), drum.set_walls(&[Wall::BACK_122H]));
+        let (h, d) = (
+            horn.set_walls(&[Wall::BACK_122H]),
+            drum.set_walls(&[Wall::BACK_122H]),
+        );
         debug_assert!(h && d, "the 122H's back wall fits the default room");
         Self::new(horn, drum, Hz::new(800.0))
     }
@@ -121,6 +128,8 @@ impl<I: Interpolator> Stage for Cabinet<I> {
     }
 
     fn tail(&self) -> Tail {
-        self.crossover.tail().then(self.horn.tail().max(self.drum.tail()))
+        self.crossover
+            .tail()
+            .then(self.horn.tail().max(self.drum.tail()))
     }
 }

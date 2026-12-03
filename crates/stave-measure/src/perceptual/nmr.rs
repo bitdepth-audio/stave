@@ -147,20 +147,29 @@ impl Nmr {
 
     fn ear(&self, rate: f64) -> Ear {
         let a = self.weighting == Weighting::A;
-        Ear::new(rate, self.playback.full_scale, self.playback.db_spl, move |hz| {
-            if a {
-                a_weighting(hz)
-            } else {
-                1.0
-            }
-        })
+        Ear::new(
+            rate,
+            self.playback.full_scale,
+            self.playback.db_spl,
+            move |hz| {
+                if a {
+                    a_weighting(hz)
+                } else {
+                    1.0
+                }
+            },
+        )
     }
 
     /// BS.1387's NMR of `test` against `reference` (time-aligned, the
     /// same length, at `rate`): the noise is the difference of their
     /// magnitudes in each bin.
     pub fn between(&self, reference: &[f64], test: &[f64], rate: f64) -> NmrReport {
-        assert_eq!(reference.len(), test.len(), "the reference and test differ in length");
+        assert_eq!(
+            reference.len(),
+            test.len(),
+            "the reference and test differ in length"
+        );
         let ear = self.ear(rate);
         self.measure(&ear, reference, |i| {
             let (a, b) = (ear.spectrum(reference, i), ear.spectrum(test, i));
@@ -172,7 +181,11 @@ impl Nmr {
     /// The NMR of a given `noise` under the mask `masker` sets (the same
     /// length, at `rate`).
     pub fn of_noise(&self, masker: &[f64], noise: &[f64], rate: f64) -> NmrReport {
-        assert_eq!(masker.len(), noise.len(), "the masker and noise differ in length");
+        assert_eq!(
+            masker.len(),
+            noise.len(),
+            "the masker and noise differ in length"
+        );
         let ear = self.ear(rate);
         self.measure(&ear, masker, |i| {
             let n = ear.spectrum(noise, i).iter().map(|x| x * x).collect();
@@ -193,13 +206,21 @@ impl Nmr {
         mut frame: impl FnMut(usize) -> (Vec<f64>, Vec<f64>),
     ) -> NmrReport {
         let count = ear.frames(reference.len());
-        assert!(count > 0, "a signal shorter than one frame ({} samples)", ear.frame);
+        assert!(
+            count > 0,
+            "a signal shorter than one frame ({} samples)",
+            ear.frame
+        );
         let (first, last) = boundary(reference, self.playback.full_scale, ear, count);
         let nb = ear.bands.len();
         let offset: Vec<f64> = (0..nb)
             .map(|k| {
                 let k = k as f64;
-                let m = if k <= 12.0 / super::ear::DZ { 3.0 } else { 0.25 * k * super::ear::DZ };
+                let m = if k <= 12.0 / super::ear::DZ {
+                    3.0
+                } else {
+                    0.25 * k * super::ear::DZ
+                };
                 10f64.powf(-m / 10.0)
             })
             .collect();
@@ -275,7 +296,10 @@ fn boundary(x: &[f64], full_scale: f64, ear: &Ear, count: usize) -> (usize, usiz
     let end = (0..n).rev().find(|&i| loud(i)).unwrap_or(start) + 4;
     let hop = ear.hop();
     // The first frame containing `start`, the last containing `end`.
-    let first = start.saturating_sub(ear.frame - 1).div_ceil(hop).min(count - 1);
+    let first = start
+        .saturating_sub(ear.frame - 1)
+        .div_ceil(hop)
+        .min(count - 1);
     let last = (end / hop).min(count - 1);
     (first, last.max(first))
 }
@@ -289,7 +313,9 @@ mod tests {
     const LEN: usize = 24_000; // half a second: 22 frames
 
     fn tone(hz: f64, amplitude: f64) -> Vec<f64> {
-        (0..LEN).map(|i| amplitude * (TAU * hz * i as f64 / RATE).sin()).collect()
+        (0..LEN)
+            .map(|i| amplitude * (TAU * hz * i as f64 / RATE).sin())
+            .collect()
     }
 
     /// Deterministic white noise, RMS `rms`.
@@ -332,7 +358,12 @@ mod tests {
         let masker = tone(1_000.0, 0.5);
         let quiet = nmr().of_noise(&masker, &noise(1e-4, 7), RATE);
         let loud = nmr().of_noise(&masker, &noise(1e-4 * 10f64.sqrt(), 7), RATE);
-        assert!((loud.total_db - quiet.total_db - 10.0).abs() < 0.01, "{} {}", quiet.total_db, loud.total_db);
+        assert!(
+            (loud.total_db - quiet.total_db - 10.0).abs() < 0.01,
+            "{} {}",
+            quiet.total_db,
+            loud.total_db
+        );
         assert!((loud.max_db - quiet.max_db - 10.0).abs() < 0.01);
         assert_eq!(quiet.frames, ear_frames(LEN));
         assert_eq!(quiet.bands.len(), 109);
@@ -349,9 +380,25 @@ mod tests {
     fn white_noise_is_masked_near_the_tone() {
         let masker = tone(1_000.0, 0.5);
         let r = nmr().of_noise(&masker, &noise(3e-4, 3), RATE);
-        let at = |hz: f64| r.bands.iter().min_by(|a, b| (a.hz - hz).abs().total_cmp(&(b.hz - hz).abs())).unwrap().mean_db;
-        assert!(at(1_000.0) < at(250.0) - 20.0, "{} vs {}", at(1_000.0), at(250.0));
-        assert!(at(1_000.0) < at(8_000.0) - 20.0, "{} vs {}", at(1_000.0), at(8_000.0));
+        let at = |hz: f64| {
+            r.bands
+                .iter()
+                .min_by(|a, b| (a.hz - hz).abs().total_cmp(&(b.hz - hz).abs()))
+                .unwrap()
+                .mean_db
+        };
+        assert!(
+            at(1_000.0) < at(250.0) - 20.0,
+            "{} vs {}",
+            at(1_000.0),
+            at(250.0)
+        );
+        assert!(
+            at(1_000.0) < at(8_000.0) - 20.0,
+            "{} vs {}",
+            at(1_000.0),
+            at(8_000.0)
+        );
         assert!((r.max_hz - 1_000.0).abs() > 1_000.0, "{}", r.max_hz);
     }
 
@@ -368,10 +415,17 @@ mod tests {
         let narrow = |c: f64| band_noise(c * 0.97, c * 1.03, 1e-3);
         let probe_nmr = |amplitude: f64, c: f64| {
             let r = nmr().of_noise(&tone(1_000.0, amplitude), &narrow(c), RATE);
-            r.bands.iter().min_by(|a, b| (a.hz - c).abs().total_cmp(&(b.hz - c).abs())).unwrap().mean_db
+            r.bands
+                .iter()
+                .min_by(|a, b| (a.hz - c).abs().total_cmp(&(b.hz - c).abs()))
+                .unwrap()
+                .mean_db
         };
         let (below, above) = (probe_nmr(0.1, lo), probe_nmr(0.1, hi));
-        assert!(above < below - 3.0, "above {above:.1} dB vs below {below:.1} dB");
+        assert!(
+            above < below - 3.0,
+            "above {above:.1} dB vs below {below:.1} dB"
+        );
         let (below_loud, above_loud) = (probe_nmr(1.0, lo), probe_nmr(1.0, hi));
         assert!(above_loud < above - 22.0, "{above:.1} → {above_loud:.1}");
         // Below, the masker's own spread is unchanged in slope, and its
@@ -391,11 +445,23 @@ mod tests {
         let same = nmr().between(&a, &a, RATE);
         assert!(same.total_db < -100.0 && same.max_db < -100.0, "{same:?}");
         assert_eq!(same.disturbed, 0.0);
-        let g = |db: f64| a.iter().map(|x| x * 10f64.powf(db / 20.0)).collect::<Vec<_>>();
+        let g = |db: f64| {
+            a.iter()
+                .map(|x| x * 10f64.powf(db / 20.0))
+                .collect::<Vec<_>>()
+        };
         let small = nmr().between(&a, &g(0.1), RATE);
         let big = nmr().between(&a, &g(10.0), RATE);
-        assert!(small.disturbed == 0.0 && small.max_db < 0.0, "{}", small.max_db);
-        assert!(big.disturbed == 1.0 && big.max_db > DISTURBED_DB, "{}", big.max_db);
+        assert!(
+            small.disturbed == 0.0 && small.max_db < 0.0,
+            "{}",
+            small.max_db
+        );
+        assert!(
+            big.disturbed == 1.0 && big.max_db > DISTURBED_DB,
+            "{}",
+            big.max_db
+        );
     }
 
     /// Silence before and after the reference is outside the data
@@ -413,7 +479,12 @@ mod tests {
         pn.extend(vec![0.0; 8 * 1024]);
         let padded = nmr().of_noise(&pa, &pn, RATE);
         assert!(padded.frames < ear_frames(pa.len()), "{}", padded.frames);
-        assert!((padded.total_db - plain.total_db).abs() < 1.5, "{} vs {}", padded.total_db, plain.total_db);
+        assert!(
+            (padded.total_db - plain.total_db).abs() < 1.5,
+            "{} vs {}",
+            padded.total_db,
+            plain.total_db
+        );
     }
 
     /// A-weighting lowers the NMR of low-frequency noise far more than
@@ -424,8 +495,14 @@ mod tests {
         let low = band_noise(60.0, 120.0, 1e-3);
         let mid = band_noise(2_500.0, 3_500.0, 1e-3);
         let drop = |n: &[f64]| {
-            nmr().of_noise(&masker, n, RATE).total_db - Nmr::anmr(Playback::default(), &masker, n, RATE).total_db
+            nmr().of_noise(&masker, n, RATE).total_db
+                - Nmr::anmr(Playback::default(), &masker, n, RATE).total_db
         };
-        assert!(drop(&low) > 15.0 && drop(&mid).abs() < 2.0, "{} {}", drop(&low), drop(&mid));
+        assert!(
+            drop(&low) > 15.0 && drop(&mid).abs() < 2.0,
+            "{} {}",
+            drop(&low),
+            drop(&mid)
+        );
     }
 }

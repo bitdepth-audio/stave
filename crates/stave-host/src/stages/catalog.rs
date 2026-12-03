@@ -1,20 +1,18 @@
 //! The catalog: every stave-dsp stage a host can open by name, with its
 //! settings and how they build and reconfigure the stage. Static data.
 
+use stave_core::params::{AnyParam, EnumParam, FloatParam, ParamEnum, ParamId, Range, Unit};
+use stave_dsp::circuit::devices::triode::koren::Koren;
 use stave_dsp::{
     AudioAdapter, AudioAdapterConfig, Biquad, CommonCathode, CommonCathodeConfig, Coupler,
     DiodeClipper, DiodeClipperConfig, FilterSpec, Hysteresis, JilesAtherton, NewtonStats,
     NonlinearRc, OpAmpClipper, OpAmpClipperConfig, PairSolver, RcClipperConfig, Shockley, Slew,
     Stage, Transformer, TransformerConfig, Tube,
 };
-use stave_dsp::circuit::devices::triode::koren::Koren;
-use stave_core::params::{AnyParam, EnumParam, FloatParam, ParamEnum, ParamId, Range, Unit};
 use stave_measure::{AUDIBLE_MAX_HZ, AUDIBLE_MIN_HZ};
 
 use super::{BoxedStage, Configurable, StageParams, StageSpec};
 use stave_dsp::units::{Db, Hz};
-
-
 
 /// A stage plus how its settings apply to it.
 struct CatalogStage<S> {
@@ -175,7 +173,11 @@ pub(super) fn choice<T: ParamEnum>(id: u32, name: &'static str) -> Box<dyn AnyPa
 }
 
 /// A choice among `T`'s options, starting at option `index`.
-pub(super) fn choice_at<T: ParamEnum>(id: u32, name: &'static str, index: u32) -> Box<dyn AnyParam> {
+pub(super) fn choice_at<T: ParamEnum>(
+    id: u32,
+    name: &'static str,
+    index: u32,
+) -> Box<dyn AnyParam> {
     Box::new(EnumParam::new(ParamId(id), name, T::from_index(index)))
 }
 
@@ -235,19 +237,39 @@ pub const CATALOG: &[StageSpec] = &[
     },
     StageSpec {
         name: "coupler",
-        params: || {
-            StageParams::new(vec![
-                float(0, "hz", 0.1, 500.0, 20.0, Unit::Hz),
-            ])
+        params: || StageParams::new(vec![float(0, "hz", 0.1, 500.0, 20.0, Unit::Hz)]),
+        build: |v| {
+            stage(Coupler::new(Hz::new(v.f32("hz"))), |c, v| {
+                c.set_frequency(Hz::new(v.f32("hz")))
+            })
         },
-        build: |v| stage(Coupler::new(Hz::new(v.f32("hz"))), |c, v| c.set_frequency(Hz::new(v.f32("hz")))),
     },
     StageSpec {
         name: "slew",
         params: || {
             StageParams::new(vec![
-                float(0, "rise", 0.01, 100.0, 2.0, Unit::Custom { label: "/ms", decimals: 2 }),
-                float(1, "fall", 0.01, 100.0, 2.0, Unit::Custom { label: "/ms", decimals: 2 }),
+                float(
+                    0,
+                    "rise",
+                    0.01,
+                    100.0,
+                    2.0,
+                    Unit::Custom {
+                        label: "/ms",
+                        decimals: 2,
+                    },
+                ),
+                float(
+                    1,
+                    "fall",
+                    0.01,
+                    100.0,
+                    2.0,
+                    Unit::Custom {
+                        label: "/ms",
+                        decimals: 2,
+                    },
+                ),
             ])
         },
         build: |v| {
@@ -288,8 +310,28 @@ pub const CATALOG: &[StageSpec] = &[
         params: || {
             StageParams::new(vec![
                 choice::<Solver>(0, "solver"),
-                float(1, "input", 0.1, 100.0, 2.2, Unit::Custom { label: "kΩ", decimals: 2 }),
-                float(2, "capacitor", 0.1, 1_000.0, 10.0, Unit::Custom { label: "nF", decimals: 2 }),
+                float(
+                    1,
+                    "input",
+                    0.1,
+                    100.0,
+                    2.2,
+                    Unit::Custom {
+                        label: "kΩ",
+                        decimals: 2,
+                    },
+                ),
+                float(
+                    2,
+                    "capacitor",
+                    0.1,
+                    1_000.0,
+                    10.0,
+                    Unit::Custom {
+                        label: "nF",
+                        decimals: 2,
+                    },
+                ),
             ])
         },
         build: |v| {
@@ -303,9 +345,17 @@ pub const CATALOG: &[StageSpec] = &[
     StageSpec {
         name: "circuit/opamp_clipper",
         params: || {
-            StageParams::new(vec![
-                float(0, "drive", 0.0, 500.0, 0.0, Unit::Custom { label: "kΩ", decimals: 2 }),
-            ])
+            StageParams::new(vec![float(
+                0,
+                "drive",
+                0.0,
+                500.0,
+                0.0,
+                Unit::Custom {
+                    label: "kΩ",
+                    decimals: 2,
+                },
+            )])
         },
         build: |v| {
             stage_with_solver(
@@ -318,9 +368,17 @@ pub const CATALOG: &[StageSpec] = &[
     StageSpec {
         name: "circuit/transformer",
         params: || {
-            StageParams::new(vec![
-                float(0, "source", 0.01, 10.0, 1.0, Unit::Custom { label: "kΩ", decimals: 2 }),
-            ])
+            StageParams::new(vec![float(
+                0,
+                "source",
+                0.01,
+                10.0,
+                1.0,
+                Unit::Custom {
+                    label: "kΩ",
+                    decimals: 2,
+                },
+            )])
         },
         build: |v| {
             stage_with_solver(
@@ -335,13 +393,83 @@ pub const CATALOG: &[StageSpec] = &[
         params: || {
             StageParams::new(vec![
                 choice::<TubeChoice>(0, "tube"),
-                float(1, "source", 0.0, 220.0, 1.0, Unit::Custom { label: "kΩ", decimals: 2 }),
-                float(2, "full_scale_in", 0.01, 20.0, 1.0, Unit::Custom { label: "V/FS", decimals: 2 }),
-                float(3, "full_scale_out", 10.0, 300.0, 100.0, Unit::Custom { label: "V/FS", decimals: 2 }),
-                float(4, "supply", 100.0, 450.0, 300.0, Unit::Custom { label: "V", decimals: 2 }),
-                float(5, "plate_load", 10.0, 470.0, 100.0, Unit::Custom { label: "kΩ", decimals: 2 }),
-                float(6, "cathode", 0.1, 10.0, 1.5, Unit::Custom { label: "kΩ", decimals: 2 }),
-                float(7, "cathode_cap", 0.1, 100.0, 22.0, Unit::Custom { label: "µF", decimals: 2 }),
+                float(
+                    1,
+                    "source",
+                    0.0,
+                    220.0,
+                    1.0,
+                    Unit::Custom {
+                        label: "kΩ",
+                        decimals: 2,
+                    },
+                ),
+                float(
+                    2,
+                    "full_scale_in",
+                    0.01,
+                    20.0,
+                    1.0,
+                    Unit::Custom {
+                        label: "V/FS",
+                        decimals: 2,
+                    },
+                ),
+                float(
+                    3,
+                    "full_scale_out",
+                    10.0,
+                    300.0,
+                    100.0,
+                    Unit::Custom {
+                        label: "V/FS",
+                        decimals: 2,
+                    },
+                ),
+                float(
+                    4,
+                    "supply",
+                    100.0,
+                    450.0,
+                    300.0,
+                    Unit::Custom {
+                        label: "V",
+                        decimals: 2,
+                    },
+                ),
+                float(
+                    5,
+                    "plate_load",
+                    10.0,
+                    470.0,
+                    100.0,
+                    Unit::Custom {
+                        label: "kΩ",
+                        decimals: 2,
+                    },
+                ),
+                float(
+                    6,
+                    "cathode",
+                    0.1,
+                    10.0,
+                    1.5,
+                    Unit::Custom {
+                        label: "kΩ",
+                        decimals: 2,
+                    },
+                ),
+                float(
+                    7,
+                    "cathode_cap",
+                    0.1,
+                    100.0,
+                    22.0,
+                    Unit::Custom {
+                        label: "µF",
+                        decimals: 2,
+                    },
+                ),
             ])
         },
         build: |v| {

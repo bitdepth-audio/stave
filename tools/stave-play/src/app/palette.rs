@@ -52,19 +52,31 @@ impl Palette {
     /// commands come first (marked), then the rest in order.
     pub fn rows<'a>(&self, items: &'a [CommandInfo]) -> Vec<(&'a CommandInfo, bool)> {
         if !self.query.trim().is_empty() {
-            return filter(&self.query, items).into_iter().map(|c| (c, false)).collect();
+            return filter(&self.query, items)
+                .into_iter()
+                .map(|c| (c, false))
+                .collect();
         }
         let recent = self
             .recent
             .iter()
             .filter_map(|r| items.iter().find(|c| &c.invocation == r))
             .map(|c| (c, true));
-        let rest = items.iter().filter(|c| !self.recent.contains(&c.invocation)).map(|c| (c, false));
+        let rest = items
+            .iter()
+            .filter(|c| !self.recent.contains(&c.invocation))
+            .map(|c| (c, false));
         recent.chain(rest).collect()
     }
 
     /// Draw the palette (when open) and return the command picked.
-    pub fn ui(&mut self, ctx: &egui::Context, items: &[CommandInfo], keymap: &Keymap, t: &Tokens) -> Option<Invocation> {
+    pub fn ui(
+        &mut self,
+        ctx: &egui::Context,
+        items: &[CommandInfo],
+        keymap: &Keymap,
+        t: &Tokens,
+    ) -> Option<Invocation> {
         if !self.open {
             return None;
         }
@@ -92,7 +104,9 @@ impl Palette {
             }
             self.selected = self.selected.min(rows.len() - 1);
         }
-        let mut picked = enter.then(|| rows.get(self.selected).map(|(c, _)| c.invocation.clone())).flatten();
+        let mut picked = enter
+            .then(|| rows.get(self.selected).map(|(c, _)| c.invocation.clone()))
+            .flatten();
 
         let screen = ctx.screen_rect();
         let width = WIDTH.min(screen.width() - 32.0);
@@ -100,46 +114,52 @@ impl Palette {
             .order(egui::Order::Foreground)
             .anchor(Align2::CENTER_TOP, egui::vec2(0.0, 56.0))
             .show(ctx, |ui| {
-                egui::Frame::popup(ui.style()).inner_margin(egui::Margin::same(8.0)).show(ui, |ui| {
-                    ui.set_width(width);
-                    let edit = egui::TextEdit::singleline(&mut self.query)
-                        .hint_text("Type a command (fuzzy: \"tp\" finds Toggle panel)")
-                        .desired_width(f32::INFINITY)
-                        .margin(egui::vec2(8.0, 6.0));
-                    let response = ui.add(edit);
-                    if self.focus_pending {
-                        response.request_focus();
-                        self.focus_pending = false;
-                    }
-                    if response.changed() {
-                        self.selected = 0;
-                    }
-                    ui.add_space(4.0);
-                    if rows.is_empty() {
-                        ui.label(RichText::new("No matching commands").color(t.ink_soft));
-                        return;
-                    }
-                    // Keep the selection in the window of rows shown.
-                    let start = self.selected.saturating_sub(ROWS - 1);
-                    for (n, (c, recent)) in rows.iter().enumerate().skip(start).take(ROWS) {
-                        let selected = n == self.selected;
-                        let hint = keymap.hint(ctx, &c.invocation);
-                        let row = row(ui, c, *recent, hint.as_deref(), selected, t);
-                        if row.clicked() {
-                            picked = Some(c.invocation.clone());
+                egui::Frame::popup(ui.style())
+                    .inner_margin(egui::Margin::same(8.0))
+                    .show(ui, |ui| {
+                        ui.set_width(width);
+                        let edit = egui::TextEdit::singleline(&mut self.query)
+                            .hint_text("Type a command (fuzzy: \"tp\" finds Toggle panel)")
+                            .desired_width(f32::INFINITY)
+                            .margin(egui::vec2(8.0, 6.0));
+                        let response = ui.add(edit);
+                        if self.focus_pending {
+                            response.request_focus();
+                            self.focus_pending = false;
                         }
-                        if row.hovered() && ui.input(|i| i.pointer.delta() != egui::Vec2::ZERO) {
-                            self.selected = n;
+                        if response.changed() {
+                            self.selected = 0;
                         }
-                    }
-                    if rows.len() > ROWS {
-                        ui.label(
-                            RichText::new(format!("{} more: keep typing to narrow", rows.len() - ROWS.min(rows.len())))
+                        ui.add_space(4.0);
+                        if rows.is_empty() {
+                            ui.label(RichText::new("No matching commands").color(t.ink_soft));
+                            return;
+                        }
+                        // Keep the selection in the window of rows shown.
+                        let start = self.selected.saturating_sub(ROWS - 1);
+                        for (n, (c, recent)) in rows.iter().enumerate().skip(start).take(ROWS) {
+                            let selected = n == self.selected;
+                            let hint = keymap.hint(ctx, &c.invocation);
+                            let row = row(ui, c, *recent, hint.as_deref(), selected, t);
+                            if row.clicked() {
+                                picked = Some(c.invocation.clone());
+                            }
+                            if row.hovered() && ui.input(|i| i.pointer.delta() != egui::Vec2::ZERO)
+                            {
+                                self.selected = n;
+                            }
+                        }
+                        if rows.len() > ROWS {
+                            ui.label(
+                                RichText::new(format!(
+                                    "{} more: keep typing to narrow",
+                                    rows.len() - ROWS.min(rows.len())
+                                ))
                                 .small()
                                 .color(t.ink_soft),
-                        );
-                    }
-                });
+                            );
+                        }
+                    });
             });
         if area.response.clicked_elsewhere() && picked.is_none() {
             self.close();
@@ -152,26 +172,57 @@ impl Palette {
     }
 }
 
-fn row(ui: &mut egui::Ui, c: &CommandInfo, recent: bool, hint: Option<&str>, selected: bool, t: &Tokens) -> egui::Response {
+fn row(
+    ui: &mut egui::Ui,
+    c: &CommandInfo,
+    recent: bool,
+    hint: Option<&str>,
+    selected: bool,
+    t: &Tokens,
+) -> egui::Response {
     let height = 26.0;
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), height), egui::Sense::click());
+    let (rect, response) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), height),
+        egui::Sense::click(),
+    );
     if selected {
-        ui.painter().rect_filled(rect, 4.0, t.accent.gamma_multiply(0.22));
+        ui.painter()
+            .rect_filled(rect, 4.0, t.accent.gamma_multiply(0.22));
     }
     let left = rect.left_center() + egui::vec2(8.0, 0.0);
     let font = egui::TextStyle::Body.resolve(ui.style());
-    let galley_cat = ui.painter().layout_no_wrap(format!("{}: ", c.category), font.clone(), t.ink_soft);
+    let galley_cat =
+        ui.painter()
+            .layout_no_wrap(format!("{}: ", c.category), font.clone(), t.ink_soft);
     let cat_w = galley_cat.size().x;
-    ui.painter().galley(left - egui::vec2(0.0, galley_cat.size().y / 2.0), galley_cat, t.ink_soft);
-    ui.painter().text(left + egui::vec2(cat_w, 0.0), Align2::LEFT_CENTER, &c.title, font, t.ink);
+    ui.painter().galley(
+        left - egui::vec2(0.0, galley_cat.size().y / 2.0),
+        galley_cat,
+        t.ink_soft,
+    );
+    ui.painter().text(
+        left + egui::vec2(cat_w, 0.0),
+        Align2::LEFT_CENTER,
+        &c.title,
+        font,
+        t.ink,
+    );
     let mut right = rect.right_center() - egui::vec2(8.0, 0.0);
     let small = egui::TextStyle::Small.resolve(ui.style());
     if let Some(h) = hint {
-        let r = ui.painter().text(right, Align2::RIGHT_CENTER, h, small.clone(), t.ink_soft);
+        let r = ui
+            .painter()
+            .text(right, Align2::RIGHT_CENTER, h, small.clone(), t.ink_soft);
         right.x = r.left() - 12.0;
     }
     if recent {
-        ui.painter().text(right, Align2::RIGHT_CENTER, "recently used", small, t.ink_soft);
+        ui.painter().text(
+            right,
+            Align2::RIGHT_CENTER,
+            "recently used",
+            small,
+            t.ink_soft,
+        );
     }
     response
 }
@@ -185,19 +236,32 @@ mod tests {
         vec![
             CommandInfo::new("Layout", "Toggle library", Invocation::new(id::LIBRARY)),
             CommandInfo::new("Layout", "Toggle panel", Invocation::new(id::PANEL)),
-            CommandInfo::new("View", "Measure: Spectrum", Invocation::with(id::VIEW, "Spectrum")),
+            CommandInfo::new(
+                "View",
+                "Measure: Spectrum",
+                Invocation::with(id::VIEW, "Spectrum"),
+            ),
         ]
     }
 
     fn key(k: Key) -> egui::Event {
-        egui::Event::Key { key: k, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE }
+        egui::Event::Key {
+            key: k,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        }
     }
 
     /// One frame of the palette with `events`; what it picked.
     fn frame(ctx: &egui::Context, p: &mut Palette, events: Vec<egui::Event>) -> Option<Invocation> {
         let input = egui::RawInput {
             events,
-            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 800.0))),
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1200.0, 800.0),
+            )),
             ..Default::default()
         };
         let (items, keymap, t) = (items(), Keymap::default(), Tokens::dark());
@@ -212,9 +276,15 @@ mod tests {
         let mut p = Palette::default();
         p.show();
         assert_eq!(frame(&ctx, &mut p, vec![]), None, "opens, takes focus");
-        assert_eq!(frame(&ctx, &mut p, vec![egui::Event::Text("spec".into())]), None);
+        assert_eq!(
+            frame(&ctx, &mut p, vec![egui::Event::Text("spec".into())]),
+            None
+        );
         assert_eq!(p.query, "spec");
-        assert_eq!(frame(&ctx, &mut p, vec![key(Key::Enter)]), Some(Invocation::with(id::VIEW, "Spectrum")));
+        assert_eq!(
+            frame(&ctx, &mut p, vec![key(Key::Enter)]),
+            Some(Invocation::with(id::VIEW, "Spectrum"))
+        );
         assert!(!p.open, "running a command closes the palette");
     }
 

@@ -48,7 +48,11 @@ impl core::ops::Add for V3 {
 pub type Rgb = [f64; 3];
 
 pub fn mix(a: Rgb, b: Rgb, t: f64) -> Rgb {
-    [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
+    [
+        a[0] + (b[0] - a[0]) * t,
+        a[1] + (b[1] - a[1]) * t,
+        a[2] + (b[2] - a[2]) * t,
+    ]
 }
 
 pub fn mul(a: Rgb, k: f64) -> Rgb {
@@ -76,8 +80,16 @@ pub fn hex(h: u32) -> Rgb {
 /// off instead of clipping (photographs never clip hard).
 pub fn to_byte(c: f64) -> u8 {
     let c = c.max(0.0);
-    let c = if c > 0.8 { 0.8 + 0.2 * (1.0 - (-(c - 0.8) / 0.2).exp()) } else { c };
-    let s = if c <= 0.003_130_8 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
+    let c = if c > 0.8 {
+        0.8 + 0.2 * (1.0 - (-(c - 0.8) / 0.2).exp())
+    } else {
+        c
+    };
+    let s = if c <= 0.003_130_8 {
+        c * 12.92
+    } else {
+        1.055 * c.powf(1.0 / 2.4) - 0.055
+    };
     (s.clamp(0.0, 1.0) * 255.0 + 0.5) as u8
 }
 
@@ -116,7 +128,11 @@ pub fn plastic_terms(n: V3, spec: f64, rough: f64) -> (f64, f64) {
 /// ceiling, a dark floor, a hard-ish horizon. `r` = reflection dir.
 pub fn env(r: V3) -> Rgb {
     let up = (-r.y * 0.8 + r.z * 0.6).clamp(-1.0, 1.0);
-    let base = if up > 0.0 { 0.22 + 0.55 * up.powf(0.7) } else { 0.05 + 0.17 * (1.0 + up).powf(3.0) };
+    let base = if up > 0.0 {
+        0.22 + 0.55 * up.powf(0.7)
+    } else {
+        0.05 + 0.17 * (1.0 + up).powf(3.0)
+    };
     let k = key();
     let d = v3(r.x - k.x, r.y - k.y, r.z - k.z);
     let soft = 2.6 * (-(d.dot(d)) * 5.0).exp();
@@ -137,7 +153,9 @@ pub fn chrome(n: V3, tint: Rgb) -> Rgb {
 
 /// Integer hash → [0, 1).
 pub fn hash2(x: i64, y: i64, seed: u32) -> f64 {
-    let mut h = (x as u32).wrapping_mul(0x8DA6_B343) ^ (y as u32).wrapping_mul(0xD816_3841) ^ seed.wrapping_mul(0xCB1A_B31F);
+    let mut h = (x as u32).wrapping_mul(0x8DA6_B343)
+        ^ (y as u32).wrapping_mul(0xD816_3841)
+        ^ seed.wrapping_mul(0xCB1A_B31F);
     h ^= h >> 13;
     h = h.wrapping_mul(0x5bd1_e995);
     h ^= h >> 15;
@@ -207,7 +225,11 @@ pub fn bake(w: f64, h: f64, scale: f64, f: impl Fn(f64, f64) -> Rgb) -> Image {
             px.extend_from_slice(&[to_byte(c[0]), to_byte(c[1]), to_byte(c[2]), 255]);
         }
     }
-    Image { px_w: pw as u32, px_h: ph as u32, rgba: Arc::from(px) }
+    Image {
+        px_w: pw as u32,
+        px_h: ph as u32,
+        rgba: Arc::from(px),
+    }
 }
 
 /// Sprite bake: `f(dx, dy)` relative to the sprite centre → (linear
@@ -217,7 +239,10 @@ pub fn bake_sprite(size: (f64, f64), scale: f64, f: impl Fn(f64, f64) -> (Rgb, f
     let mut px = Vec::with_capacity(pw * ph * 4);
     for j in 0..ph {
         for i in 0..pw {
-            let (x, y) = ((i as f64 + 0.5) / scale - size.0 / 2.0, (j as f64 + 0.5) / scale - size.1 / 2.0);
+            let (x, y) = (
+                (i as f64 + 0.5) / scale - size.0 / 2.0,
+                (j as f64 + 0.5) / scale - size.1 / 2.0,
+            );
             let (c, a) = f(x, y);
             let a = a.clamp(0.0, 1.0);
             // Premultiply in display space: encode the colour, scale by alpha.
@@ -225,7 +250,11 @@ pub fn bake_sprite(size: (f64, f64), scale: f64, f: impl Fn(f64, f64) -> (Rgb, f
             px.extend_from_slice(&[enc(c[0]), enc(c[1]), enc(c[2]), (a * 255.0 + 0.5) as u8]);
         }
     }
-    Image { px_w: pw as u32, px_h: ph as u32, rgba: Arc::from(px) }
+    Image {
+        px_w: pw as u32,
+        px_h: ph as u32,
+        rgba: Arc::from(px),
+    }
 }
 
 #[cfg(test)]

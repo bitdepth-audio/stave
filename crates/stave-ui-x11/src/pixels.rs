@@ -17,7 +17,11 @@ impl Format {
     /// with 8-bit channels and 32 bits per pixel (every X server in use).
     pub fn of(setup: &Setup, screen: &Screen) -> Option<Self> {
         let depth = screen.root_depth;
-        let bpp = setup.pixmap_formats.iter().find(|f| f.depth == depth)?.bits_per_pixel;
+        let bpp = setup
+            .pixmap_formats
+            .iter()
+            .find(|f| f.depth == depth)?
+            .bits_per_pixel;
         let visual = screen
             .allowed_depths
             .iter()
@@ -27,7 +31,11 @@ impl Format {
         if bpp != 32 || visual.class != VisualClass::TRUE_COLOR || visual.bits_per_rgb_value != 8 {
             return None;
         }
-        Self::from_masks(depth, [visual.red_mask, visual.green_mask, visual.blue_mask], setup.image_byte_order == ImageOrder::MSB_FIRST)
+        Self::from_masks(
+            depth,
+            [visual.red_mask, visual.green_mask, visual.blue_mask],
+            setup.image_byte_order == ImageOrder::MSB_FIRST,
+        )
     }
 
     /// From channel masks (each 8 contiguous bits).
@@ -41,14 +49,22 @@ impl Format {
         }
         let colour = masks[0] | masks[1] | masks[2];
         let rest = if depth == 32 { !colour } else { 0 };
-        Some(Format { depth, shifts, rest, big_endian })
+        Some(Format {
+            depth,
+            shifts,
+            rest,
+            big_endian,
+        })
     }
 
     /// One pixel from premultiplied RGBA8 (shown over black: an X window
     /// of depth 24 has no alpha).
     pub fn pixel(&self, rgba: &[u8]) -> u32 {
         let [r, g, b] = self.shifts;
-        (u32::from(rgba[0]) << r) | (u32::from(rgba[1]) << g) | (u32::from(rgba[2]) << b) | self.rest
+        (u32::from(rgba[0]) << r)
+            | (u32::from(rgba[1]) << g)
+            | (u32::from(rgba[2]) << b)
+            | self.rest
     }
 
     /// The canvas's rows `rows` (premultiplied RGBA8, `w` px wide) as
@@ -58,14 +74,22 @@ impl Format {
         out.reserve(rows.len() * w * 4);
         for p in px[rows.start * w * 4..rows.end * w * 4].chunks_exact(4) {
             let v = self.pixel(p);
-            out.extend_from_slice(&if self.big_endian { v.to_be_bytes() } else { v.to_le_bytes() });
+            out.extend_from_slice(&if self.big_endian {
+                v.to_be_bytes()
+            } else {
+                v.to_le_bytes()
+            });
         }
     }
 
     /// Premultiplied RGB of one `ZPixmap` pixel (for tests reading the
     /// window back).
     pub fn rgb(&self, bytes: [u8; 4]) -> [u8; 3] {
-        let v = if self.big_endian { u32::from_be_bytes(bytes) } else { u32::from_le_bytes(bytes) };
+        let v = if self.big_endian {
+            u32::from_be_bytes(bytes)
+        } else {
+            u32::from_le_bytes(bytes)
+        };
         self.shifts.map(|s| (v >> s) as u8)
     }
 }

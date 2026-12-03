@@ -85,7 +85,9 @@ impl Table {
             let w: Vec<&str> = line.split_whitespace().collect();
             match w[0] {
                 "op" => t.op.push((w[1].to_string(), num(w.get(2))?)),
-                "ac" => t.ac.push((num(w.get(1))?, Complex::new(num(w.get(2))?, num(w.get(3))?))),
+                "ac" => {
+                    t.ac.push((num(w.get(1))?, Complex::new(num(w.get(2))?, num(w.get(3))?)))
+                }
                 "run" => {
                     let m = t.runs.entry(w[1].to_string()).or_default();
                     m.steady = num(w.get(3))?;
@@ -166,13 +168,26 @@ impl Table {
             }
         };
         if self.op.len() != other.op.len() || self.ac.len() != other.ac.len() {
-            return (f64::INFINITY, "the operating point or response differ in points".into());
+            return (
+                f64::INFINITY,
+                "the operating point or response differ in points".into(),
+            );
         }
-        let op_scale = self.op.iter().fold(0.0, |m: f64, (_, v)| m.max(v.abs())).max(1e-300);
+        let op_scale = self
+            .op
+            .iter()
+            .fold(0.0, |m: f64, (_, v)| m.max(v.abs()))
+            .max(1e-300);
         for ((n, a), (_, b)) in self.op.iter().zip(&other.op) {
-            offer((a - b).abs() / op_scale, &|| format!("op {n}: {a:e} vs {b:e}"));
+            offer((a - b).abs() / op_scale, &|| {
+                format!("op {n}: {a:e} vs {b:e}")
+            });
         }
-        let ac_scale = self.ac.iter().fold(0.0, |m: f64, (_, c)| m.max(c.norm())).max(1e-300);
+        let ac_scale = self
+            .ac
+            .iter()
+            .fold(0.0, |m: f64, (_, c)| m.max(c.norm()))
+            .max(1e-300);
         for ((hz, a), (_, b)) in self.ac.iter().zip(&other.ac) {
             offer((*a - *b).norm() / ac_scale, &|| format!("ac {hz} Hz"));
         }
@@ -191,7 +206,9 @@ impl Table {
                     return (f64::INFINITY, format!("run {id} period {j}: bins differ"));
                 }
                 for ((k, ca), (_, cb)) in pa.bins.iter().zip(&pb.bins) {
-                    offer((*ca - *cb).norm() / scale, &|| format!("run {id} period {j} bin {k}"));
+                    offer((*ca - *cb).norm() / scale, &|| {
+                        format!("run {id} period {j} bin {k}")
+                    });
                 }
             }
         }
@@ -264,9 +281,15 @@ impl Target {
             return Err("skipped: STAVE_CAPTURES is not set (captures live outside git)".into());
         };
         match std::fs::read_to_string(&path) {
-            Ok(text) if matches!(self, Target::Fingerprint { .. }) => super::fingerprint::Fingerprint::parse(&text)
-                .and_then(|f| f.shipping().cloned().ok_or_else(|| "no shipping table".to_string()))
-                .map_err(|e| format!("{}: {e}", path.display())),
+            Ok(text) if matches!(self, Target::Fingerprint { .. }) => {
+                super::fingerprint::Fingerprint::parse(&text)
+                    .and_then(|f| {
+                        f.shipping()
+                            .cloned()
+                            .ok_or_else(|| "no shipping table".to_string())
+                    })
+                    .map_err(|e| format!("{}: {e}", path.display()))
+            }
             Ok(text) => Table::parse(&text).map_err(|e| format!("{}: {e}", path.display())),
             Err(e) if matches!(self, Target::Capture { .. }) => {
                 Err(format!("skipped: {}: {e}", path.display()))

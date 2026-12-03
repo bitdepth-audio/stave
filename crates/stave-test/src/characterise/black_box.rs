@@ -24,8 +24,8 @@ use stave_host::instance::{Instance, Tail};
 use stave_measure::perceptual::rnonlin::rnonlin;
 use stave_measure::perceptual::tiled;
 use stave_measure::suite::analysis::{gain, phasor, waveform, Harmonics, Spectrum};
-use stave_measure::suite::levels::{Criterion, Knee};
 use stave_measure::suite::db;
+use stave_measure::suite::levels::{Criterion, Knee};
 
 use super::fingerprint::{stage_plan, STAGE_SETTLE_SECONDS};
 use super::model::{delayed_knee, Model, Ticker};
@@ -43,7 +43,10 @@ pub const KNEE_FLOOR_DB: f64 = -100.0;
 /// [`REST_SECONDS`] of silence, then takes one sample at a time, processes
 /// whole blocks of `block` frames (mono in to every input, the first
 /// output out) and answers `block − 1 + latency` samples late.
-pub fn maker(instance: Rc<RefCell<Box<dyn Instance + Send>>>, block: usize) -> impl Fn(f64) -> (Ticker, usize) {
+pub fn maker(
+    instance: Rc<RefCell<Box<dyn Instance + Send>>>,
+    block: usize,
+) -> impl Fn(f64) -> (Ticker, usize) {
     move |rate| {
         let (layout, latency) = {
             let i = instance.borrow();
@@ -107,14 +110,29 @@ pub struct BlackBox {
 
 /// Characterise `instance` (opened at `rate` with `max_block ≥ block`):
 /// its knee at 1 kHz, the plan's `tier` at that knee, its CPU cost.
-pub fn characterise(instance: Box<dyn Instance + Send>, rate: f64, block: usize, tier: Tier) -> BlackBox {
+pub fn characterise(
+    instance: Box<dyn Instance + Send>,
+    rate: f64,
+    block: usize,
+    tier: Tier,
+) -> BlackBox {
     let (latency, tail) = (instance.latency(), instance.tail());
     let shared = Rc::new(RefCell::new(instance));
     let make = maker(shared.clone(), block);
     let knee = delayed_knee(&make, rate, STAGE_SETTLE_SECONDS);
     let plan = stage_plan("black box", knee, STAGE_SETTLE_SECONDS);
-    let model = Model::Delayed { make: Box::new(make) };
-    let (table, _) = model.measure(&plan, &stave_dsp::circuit::netlist::Netlist::new(), tier, rate, false, super::Shipping::PLAIN, &[]);
+    let model = Model::Delayed {
+        make: Box::new(make),
+    };
+    let (table, _) = model.measure(
+        &plan,
+        &stave_dsp::circuit::netlist::Netlist::new(),
+        tier,
+        rate,
+        false,
+        super::Shipping::PLAIN,
+        &[],
+    );
     let ns_per_sample = cost(&mut **shared.borrow_mut(), &plan, rate, block);
     let inert = inert(&plan, &table);
     BlackBox {
@@ -134,7 +152,9 @@ pub fn characterise(instance: Box<dyn Instance + Send>, rate: f64, block: usize,
 /// `process`'s wall time per sample over two seconds of the knee-level
 /// multisine (after a quarter second's warm-up).
 pub fn cost(instance: &mut dyn Instance, plan: &Plan, rate: f64, block: usize) -> f64 {
-    let Some(run) = plan.run("multisine/+0/r1") else { return f64::NAN };
+    let Some(run) = plan.run("multisine/+0/r1") else {
+        return f64::NAN;
+    };
     let layout = instance.layout();
     let block = block.clamp(1, layout.max_block.max(1));
     let mut ins = vec![vec![0.0f32; block]; layout.inputs.max(1)];
@@ -173,7 +193,9 @@ fn inert(plan: &Plan, table: &Table) -> Option<Inert> {
     // By magnitude: a pass-through that reports a latency it does not
     // have still reads as one, phase-shifted by the false compensation.
     let unity = table.ac.iter().all(|(_, g)| (g.norm() - 1.0).abs() < 1e-4);
-    let clean = tones(plan, table, 1_000.0).last().is_none_or(|t| t.harmonics.iter().all(|h| *h < -120.0));
+    let clean = tones(plan, table, 1_000.0)
+        .last()
+        .is_none_or(|t| t.harmonics.iter().all(|h| *h < -120.0));
     (unity && clean).then_some(Inert::Identity)
 }
 
@@ -220,13 +242,17 @@ pub fn tones(plan: &Plan, table: &Table, hz: f64) -> Vec<ToneReading> {
         .iter()
         .filter(|r| r.id.starts_with(&format!("tone/{tag}/")))
         .filter_map(|run| {
-            let Kind::Tone { bin, offset_db } = run.kind else { return None };
+            let Kind::Tone { bin, offset_db } = run.kind else {
+                return None;
+            };
             let m = table.runs.get(&run.id)?;
             let h = Harmonics::of(&m.periods[0], bin, HARMONICS);
             Some(ToneReading {
                 offset_db,
                 gain_db: db(gain(&run.excitation.tones[0], h.fundamental()).norm()),
-                harmonics: (2..=HARMONICS).map(|k| h.dbc(k).unwrap_or(-200.0).max(-200.0)).collect(),
+                harmonics: (2..=HARMONICS)
+                    .map(|k| h.dbc(k).unwrap_or(-200.0).max(-200.0))
+                    .collect(),
                 thd: h.thd(),
                 thdn: m.thdn,
                 floor_dbc: m.floor.map(db),
@@ -243,21 +269,37 @@ pub fn tones(plan: &Plan, table: &Table, hz: f64) -> Vec<ToneReading> {
 pub fn rnonlins(plan: &Plan, table: &Table, rate: f64) -> Vec<(f64, f64)> {
     let mut out = Vec::new();
     for run in plan.runs.iter().filter(|r| r.id.ends_with("/r1")) {
-        let Kind::Multisine { offset_db, .. } = run.kind else { continue };
-        let Some(m) = table.runs.get(&run.id) else { continue };
+        let Kind::Multisine { offset_db, .. } = run.kind else {
+            continue;
+        };
+        let Some(m) = table.runs.get(&run.id) else {
+            continue;
+        };
         let n = run.period().samples(rate);
         let below = |s: Spectrum| Spectrum {
-            bins: s.bins.into_iter().filter(|(k, _)| 2 * (*k as usize) < n).collect(),
+            bins: s
+                .bins
+                .into_iter()
+                .filter(|(k, _)| 2 * (*k as usize) < n)
+                .collect(),
         };
         let input = below(Spectrum {
-            bins: run.excitation.tones.iter().map(|t| (t.bin, phasor(t))).collect(),
+            bins: run
+                .excitation
+                .tones
+                .iter()
+                .map(|t| (t.bin, phasor(t)))
+                .collect(),
         });
         let x = waveform(&input, run.period(), rate);
         let y = waveform(&m.periods[0], run.period(), rate);
         let mean = y.iter().sum::<f64>() / y.len() as f64;
         let y: Vec<f64> = y.iter().map(|v| v - mean).collect();
         let len = (0.2 * rate) as usize;
-        out.push((offset_db, rnonlin(&tiled(&x, len), &tiled(&y, len), rate).value));
+        out.push((
+            offset_db,
+            rnonlin(&tiled(&x, len), &tiled(&y, len), rate).value,
+        ));
     }
     out.sort_by(|a, b| a.0.total_cmp(&b.0));
     out
@@ -316,9 +358,16 @@ pub fn side_by_side(contenders: &[(String, &BlackBox)]) -> String {
         if db(b.knee.amplitude) <= KNEE_FLOOR_DB + 0.05 {
             // The search's first, quietest step was already past the
             // criterion: a gate, modelled noise or a latch, not a knee.
-            format!("≤ {KNEE_FLOOR_DB:+.0} (past {} at the quietest level: a gate, noise or a latch?)", criterion(b.knee.criterion))
+            format!(
+                "≤ {KNEE_FLOOR_DB:+.0} (past {} at the quietest level: a gate, noise or a latch?)",
+                criterion(b.knee.criterion)
+            )
         } else {
-            format!("{:+.1} ({})", db(b.knee.amplitude), criterion(b.knee.criterion))
+            format!(
+                "{:+.1} ({})",
+                db(b.knee.amplitude),
+                criterion(b.knee.criterion)
+            )
         }
     });
     row("latency (samples)", &|b| b.latency.to_string());
@@ -326,41 +375,83 @@ pub fn side_by_side(contenders: &[(String, &BlackBox)]) -> String {
         Tail::Samples(n) => format!("{n} samples"),
         Tail::Infinite => "infinite".into(),
     });
-    row("CPU (ns/sample)", &|b| format!("{:.0} (block {})", b.ns_per_sample, b.block));
-    row("CPU (% of one core in real time)", &|b| format!("{:.2}", b.ns_per_sample * b.rate / 1e7));
-    row("small-signal gain @ 1 kHz (dB, −40 re knee)", &|b| cell(response_db(&b.table, 1_000.0), 2));
+    row("CPU (ns/sample)", &|b| {
+        format!("{:.0} (block {})", b.ns_per_sample, b.block)
+    });
+    row("CPU (% of one core in real time)", &|b| {
+        format!("{:.2}", b.ns_per_sample * b.rate / 1e7)
+    });
+    row("small-signal gain @ 1 kHz (dB, −40 re knee)", &|b| {
+        cell(response_db(&b.table, 1_000.0), 2)
+    });
     for hz in [50.0, 100.0, 300.0, 3_000.0, 6_000.0, 10_000.0, 16_000.0] {
         row(&format!("response @ {hz} Hz re 1 kHz (dB)"), &|b| {
-            cell(response_db(&b.table, hz).zip(response_db(&b.table, 1_000.0)).map(|(a, r)| a - r), 2)
+            cell(
+                response_db(&b.table, hz)
+                    .zip(response_db(&b.table, 1_000.0))
+                    .map(|(a, r)| a - r),
+                2,
+            )
         });
     }
     let offsets: Vec<f64> = contenders
         .first()
-        .map(|(_, b)| tones(&b.plan, &b.table, 1_000.0).iter().map(|t| t.offset_db).collect())
+        .map(|(_, b)| {
+            tones(&b.plan, &b.table, 1_000.0)
+                .iter()
+                .map(|t| t.offset_db)
+                .collect()
+        })
         .unwrap_or_default();
     for o in &offsets {
-        let at = |b: &BlackBox| tones(&b.plan, &b.table, 1_000.0).into_iter().find(|t| t.offset_db == *o);
+        let at = |b: &BlackBox| {
+            tones(&b.plan, &b.table, 1_000.0)
+                .into_iter()
+                .find(|t| t.offset_db == *o)
+        };
         let small = |b: &BlackBox| tones(&b.plan, &b.table, 1_000.0).first().map(|t| t.gain_db);
         row(&format!("1 kHz {o:+} dB re knee: compression (dB)"), &|b| {
-            cell(at(b).map(|t| t.gain_db).zip(small(b)).map(|(g, s)| g - s), 2)
+            cell(
+                at(b).map(|t| t.gain_db).zip(small(b)).map(|(g, s)| g - s),
+                2,
+            )
         });
         row(&format!("1 kHz {o:+}: H2 / H3 / H5 (dBc)"), &|b| {
-            at(b).map_or("—".into(), |t| format!("{:.1} / {:.1} / {:.1}", t.harmonics[0], t.harmonics[1], t.harmonics[3]))
+            at(b).map_or("—".into(), |t| {
+                format!(
+                    "{:.1} / {:.1} / {:.1}",
+                    t.harmonics[0], t.harmonics[1], t.harmonics[3]
+                )
+            })
         });
         row(&format!("1 kHz {o:+}: THD (%) / even−odd (dB)"), &|b| {
-            at(b).map_or("—".into(), |t| format!("{:.3} / {:+.1}", 100.0 * t.thd, t.even_over_odd_db()))
+            at(b).map_or("—".into(), |t| {
+                format!("{:.3} / {:+.1}", 100.0 * t.thd, t.even_over_odd_db())
+            })
         });
-        row(&format!("1 kHz {o:+}: alias floor (dBc) / ANMR (dB)"), &|b| {
-            at(b).map_or("—".into(), |t| format!("{} / {}", cell(t.floor_dbc, 1), cell(t.anmr, 1)))
-        });
+        row(
+            &format!("1 kHz {o:+}: alias floor (dBc) / ANMR (dB)"),
+            &|b| {
+                at(b).map_or("—".into(), |t| {
+                    format!("{} / {}", cell(t.floor_dbc, 1), cell(t.anmr, 1))
+                })
+            },
+        );
     }
     for o in [12.0, 20.0] {
-        row(&format!("worst ANMR over tones at {o:+} dB re knee (dB)"), &|b| {
-            worst_anmr(&b.plan, &b.table, o).map_or("—".into(), |(a, at)| format!("{a:.1} ({at})"))
-        });
+        row(
+            &format!("worst ANMR over tones at {o:+} dB re knee (dB)"),
+            &|b| {
+                worst_anmr(&b.plan, &b.table, o)
+                    .map_or("—".into(), |(a, at)| format!("{a:.1} ({at})"))
+            },
+        );
     }
     row("Rnonlin by multisine level (dB re knee: value)", &|b| {
-        let r: Vec<String> = rnonlins(&b.plan, &b.table, b.rate).iter().map(|(o, v)| format!("{o:+}: {v:.3}")).collect();
+        let r: Vec<String> = rnonlins(&b.plan, &b.table, b.rate)
+            .iter()
+            .map(|(o, v)| format!("{o:+}: {v:.3}"))
+            .collect();
         r.join(", ")
     });
     s
@@ -392,10 +483,19 @@ mod tests {
         fn latency(&self) -> u32 {
             self.latency as u32
         }
-        fn process(&mut self, inputs: &[&[f32]], outputs: &mut [&mut [f32]], _: &[stave_core::Event]) {
+        fn process(
+            &mut self,
+            inputs: &[&[f32]],
+            outputs: &mut [&mut [f32]],
+            _: &[stave_core::Event],
+        ) {
             for (x, y) in inputs[0].iter().zip(outputs[0].iter_mut()) {
                 self.line.push_back((self.drive * x).tanh());
-                *y = if self.line.len() > self.latency { self.line.pop_front().unwrap() } else { 0.0 };
+                *y = if self.line.len() > self.latency {
+                    self.line.pop_front().unwrap()
+                } else {
+                    0.0
+                };
             }
         }
     }
@@ -417,17 +517,30 @@ mod tests {
         let b = characterise(shaper(2.0, 37, 64), 48_000.0, 64, Tier::T0);
         assert_eq!(a.knee, b.knee);
         assert_eq!((a.latency, b.latency), (0, 37));
-        let (ta, tb) = (tones(&a.plan, &a.table, 1_000.0), tones(&b.plan, &b.table, 1_000.0));
+        let (ta, tb) = (
+            tones(&a.plan, &a.table, 1_000.0),
+            tones(&b.plan, &b.table, 1_000.0),
+        );
         assert_eq!(ta.len(), 3);
         for (x, y) in ta.iter().zip(&tb) {
             assert!((x.gain_db - y.gain_db).abs() < 1e-4, "{x:?} {y:?}");
-            assert!((x.harmonics[1] - y.harmonics[1]).abs() < 1e-3, "{x:?} {y:?}");
+            assert!(
+                (x.harmonics[1] - y.harmonics[1]).abs() < 1e-3,
+                "{x:?} {y:?}"
+            );
         }
         for ((f, g), (_, h)) in a.table.ac.iter().zip(&b.table.ac) {
-            assert!(Complex::new(g.re - h.re, g.im - h.im).norm() < 1e-4, "{f} Hz: {g:?} vs {h:?}");
+            assert!(
+                Complex::new(g.re - h.re, g.im - h.im).norm() < 1e-4,
+                "{f} Hz: {g:?} vs {h:?}"
+            );
         }
         assert!(a.inert.is_none());
-        assert!(tb[2].harmonics[1] > -40.0, "tanh at +12 dB re knee is hot: {:?}", tb[2]);
+        assert!(
+            tb[2].harmonics[1] > -40.0,
+            "tanh at +12 dB re knee is hot: {:?}",
+            tb[2]
+        );
         assert!(tb[2].even_over_odd_db() < -60.0, "tanh is odd: {:?}", tb[2]);
     }
 

@@ -67,7 +67,10 @@ fn magnitude(p: crate::circuit::methods::dk::Phasor) -> f64 {
 /// against `a·sin(ωk + φ)`, eqs. 36–38.
 #[test]
 fn matches_the_papers_sine_through_the_juno_60_filters() {
-    let chip = Chip { stages: 256, ..Chip::MN3007 };
+    let chip = Chip {
+        stages: 256,
+        ..Chip::MN3007
+    };
     let mut line = HoltersParker::new(chip, Filter::JUNO_60_INPUT, Filter::JUNO_60_OUTPUT);
     let rate = 44_100.0;
     line.prepare(rate as f32);
@@ -103,14 +106,20 @@ fn delay_follows_the_clock() {
         let out = run(&mut line, f0, rate, 9_600, 48_000);
         let (_, measured) = tone(&out, f0, rate);
         // The window starts at sample 9 600, a whole number of cycles.
-        let filters = phase(line.input_filter().response(f0)) + phase(line.output_filter().response(f0));
+        let filters =
+            phase(line.input_filter().response(f0)) + phase(line.output_filter().response(f0));
         let expected_s = Chip::MN3007.delay(hz(clock as f32)).get();
         let delay_phase = wrap(measured - filters);
         // Unwrap against the expected delay.
         let turns = ((-TAU * f0 * expected_s - delay_phase) / TAU).round();
         let got_s = -(delay_phase + turns * TAU) / (TAU * f0);
         let error = (got_s - expected_s) / expected_s;
-        println!("clock {clock} Hz: delay {:.4} ms, expected {:.4} ms ({:+.3} %)", got_s * 1e3, expected_s * 1e3, 100.0 * error);
+        println!(
+            "clock {clock} Hz: delay {:.4} ms, expected {:.4} ms ({:+.3} %)",
+            got_s * 1e3,
+            expected_s * 1e3,
+            100.0 * error
+        );
         assert!(error.abs() < 1e-4, "{clock} Hz: {error}");
     }
 }
@@ -119,11 +128,21 @@ fn delay_follows_the_clock() {
 /// 96 kHz, at two clocks.
 #[test]
 fn response_is_the_filters_and_the_hold() {
-    for (rate, clock) in [(48_000.0, 40_000.0), (48_000.0, 100_000.0), (96_000.0, 40_000.0)] {
+    for (rate, clock) in [
+        (48_000.0, 40_000.0),
+        (48_000.0, 100_000.0),
+        (96_000.0, 40_000.0),
+    ] {
         let mut worst: f64 = 0.0;
         for f0 in [100.0, 500.0, 1_000.0, 2_000.0, 4_000.0, 6_000.0, 8_000.0] {
             let mut line = sallen_key_line(Chip::MN3007, rate as f32, clock as f32);
-            let out = run(&mut line, f0, rate, (0.06 * rate) as usize, (0.1 * rate) as usize);
+            let out = run(
+                &mut line,
+                f0,
+                rate,
+                (0.06 * rate) as usize,
+                (0.1 * rate) as usize,
+            );
             let (got, _) = tone(&out, f0, rate);
             let want = magnitude(line.input_filter().response(f0))
                 * magnitude(line.output_filter().response(f0))
@@ -171,7 +190,10 @@ fn aliases_and_images_follow_the_clock() {
     let out = run(&mut line, 25_000.0, rate, 9_600, 96_000);
     let (moved, _) = tone(&out, 20_000.0, rate);
     let (stale, _) = tone(&out, 15_000.0, rate);
-    assert!(moved > 100.0 * stale, "{moved} at 20 kHz, {stale} at 15 kHz");
+    assert!(
+        moved > 100.0 * stale,
+        "{moved} at 20 kHz, {stale} at 15 kHz"
+    );
 }
 
 /// Idle noise: the chip's quoted S/N on the pin, held for a clock period
@@ -181,8 +203,11 @@ fn noise_floor_is_the_datasheet_s_n() {
     let (rate, clock) = (48_000.0, 40_000.0);
     let mut line = sallen_key_line(Chip::MN3007, rate as f32, clock as f32);
     line.set_noise(Chip::MN3007.noise_volts());
-    let out: Vec<f64> = (0..(4.0 * rate) as usize).map(|_| line.tick_f64(0.0)).collect();
-    let measured = (out[4_800..].iter().map(|x| x * x).sum::<f64>() / (out.len() - 4_800) as f64).sqrt();
+    let out: Vec<f64> = (0..(4.0 * rate) as usize)
+        .map(|_| line.tick_f64(0.0))
+        .collect();
+    let measured =
+        (out[4_800..].iter().map(|x| x * x).sum::<f64>() / (out.len() - 4_800) as f64).sqrt();
     let fout = line.output_filter();
     let (mut integral, df) = (0.0, 5.0);
     let mut f = 0.5 * df;
@@ -211,11 +236,17 @@ fn feedthrough_is_the_clock_through_the_output_filter() {
     let (rate, clock) = (192_000.0, 40_000.0);
     let mut line = sallen_key_line(Chip::MN3007, rate as f32, clock as f32);
     line.set_feedthrough(0.1);
-    let out: Vec<f64> = (0..(0.5 * rate) as usize).map(|_| line.tick_f64(0.0)).collect();
+    let out: Vec<f64> = (0..(0.5 * rate) as usize)
+        .map(|_| line.tick_f64(0.0))
+        .collect();
     let (got, _) = tone(&out[19_200..], clock, rate);
     let want = 4.0 / PI * 0.1 * magnitude(line.output_filter().response(clock));
     let error = 20.0 * (got / want).log10();
-    println!("feedthrough at the clock: {:.1} dBV, predicted {:.1} dBV", 20.0 * got.log10(), 20.0 * want.log10());
+    println!(
+        "feedthrough at the clock: {:.1} dBV, predicted {:.1} dBV",
+        20.0 * got.log10(),
+        20.0 * want.log10()
+    );
     assert!(error.abs() < 0.1, "{error} dB");
 }
 
@@ -227,7 +258,14 @@ fn feedthrough_is_the_clock_through_the_output_filter() {
 #[test]
 fn a_clock_step_glides() {
     let rate = 44_100.0;
-    let mut line = sallen_key_line(Chip { stages: 256, ..Chip::MN3007 }, rate as f32, 50_000.0);
+    let mut line = sallen_key_line(
+        Chip {
+            stages: 256,
+            ..Chip::MN3007
+        },
+        rate as f32,
+        50_000.0,
+    );
     let f0 = 1_000.0;
     let step = (0.010 * rate) as usize;
     // The glide ends when the last 50 kHz bucket leaves: 256/(2·25k).
@@ -260,7 +298,15 @@ fn stays_finite_and_rings_out() {
         for clock in [5_000.0, 10_000.0, 100_000.0, 1e6] {
             let mut line = sallen_key_line(Chip::MN3205, rate, clock);
             for n in 0..20_000 {
-                let x = if n < 5_000 { if n % 7 < 3 { 2.0 } else { -2.0 } } else { 0.0 };
+                let x = if n < 5_000 {
+                    if n % 7 < 3 {
+                        2.0
+                    } else {
+                        -2.0
+                    }
+                } else {
+                    0.0
+                };
                 assert!(line.tick(x).is_finite());
             }
             assert!(line.tail().to_samples().is_some());
@@ -292,11 +338,14 @@ fn compander_tracks_through_the_line() {
         bbd.set_clock(hz(40_000.0));
         let amp = unity * 10f64.powf(level / 20.0) * 2f64.sqrt();
         let n = (0.6 * rate) as usize;
-        let out: Vec<f64> =
-            (0..n).map(|k| bbd.tick_f64(amp * (TAU * f0 * k as f64 / rate).cos())).collect();
+        let out: Vec<f64> = (0..n)
+            .map(|k| bbd.tick_f64(amp * (TAU * f0 * k as f64 / rate).cos()))
+            .collect();
         let (got, _) = tone(&out[n - (0.2 * rate) as usize..], f0, rate);
         let line = Filter::sallen_key(&INPUT_FILTER).unwrap().response(f0);
-        let line = magnitude(line) * magnitude(Filter::sallen_key(&OUTPUT_FILTER).unwrap().response(f0)) * sinc(f0 / 40_000.0);
+        let line = magnitude(line)
+            * magnitude(Filter::sallen_key(&OUTPUT_FILTER).unwrap().response(f0))
+            * sinc(f0 / 40_000.0);
         let error = 20.0 * (got / (amp * line * line)).log10();
         println!("compander at {level} dB: {error:+.3} dB re the line's gain squared");
         assert!(error.abs() < 0.05, "{level} dB: {error}");
@@ -316,6 +365,10 @@ fn compander_lowers_the_line_noise() {
         (out[48_000..].iter().map(|x| x * x).sum::<f64>() / 48_000.0).sqrt()
     };
     let (with, without) = (idle(true), idle(false));
-    println!("idle noise: {:.1} dBV without the compander, {:.1} dBV with", 20.0 * without.log10(), 20.0 * with.log10());
+    println!(
+        "idle noise: {:.1} dBV without the compander, {:.1} dBV with",
+        20.0 * without.log10(),
+        20.0 * with.log10()
+    );
     assert!(with < without * 1e-3, "{with} vs {without}");
 }

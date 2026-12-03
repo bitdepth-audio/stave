@@ -142,7 +142,11 @@ fn up_windows(p: usize, h: usize, n: usize) -> (core::ops::Range<usize>, core::o
 /// `q..q + n`: the even line's `n` samples from `q − h` (the centre
 /// tap), the odd line's `2h − 1 + n` from `q − 2h` (the side taps).
 #[inline(always)]
-fn down_windows(q: usize, h: usize, n: usize) -> (core::ops::Range<usize>, core::ops::Range<usize>) {
+fn down_windows(
+    q: usize,
+    h: usize,
+    n: usize,
+) -> (core::ops::Range<usize>, core::ops::Range<usize>) {
     (q - h..q - h + n, q - 2 * h..q + n - 1)
 }
 
@@ -399,7 +403,9 @@ impl HalfbandDown {
             let n = out.len();
             self.room(n);
             let q0 = self.even.end;
-            let lines = self.even.buf[q0..q0 + n].iter_mut().zip(&mut self.odd.buf[q0..q0 + n]);
+            let lines = self.even.buf[q0..q0 + n]
+                .iter_mut()
+                .zip(&mut self.odd.buf[q0..q0 + n]);
             for ((e, o), pair) in lines.zip(up.chunks_exact(2)) {
                 *e = pair[0];
                 *o = pair[1];
@@ -759,7 +765,9 @@ mod proofs {
         let at = end + i;
         for (centre, sides) in [up_windows(at, h, width), down_windows(at, h, width)] {
             assert!(centre.start <= centre.end && centre.end <= LINE && centre.len() == width);
-            assert!(sides.start <= sides.end && sides.end <= LINE && sides.len() == 2 * h - 1 + width);
+            assert!(
+                sides.start <= sides.end && sides.end <= LINE && sides.len() == 2 * h - 1 + width
+            );
         }
         // side_taps: w[h + j..][..N] and w[h − 1 − j..][..N] for j < h.
         let j: usize = kani::any_where(|j: &usize| *j < h);

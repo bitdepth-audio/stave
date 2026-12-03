@@ -65,9 +65,9 @@ mod tests;
 
 pub use capstan::{Capstan, Drift, Motor, Splices, Stop};
 pub use flutter::{Flutter, Transport};
-pub use spacing::{Condition, Dropout, Spacing};
 pub use playback::{Phase, Playback};
 pub use recording::{Recording, BIAS_SAMPLES};
+pub use spacing::{Condition, Dropout, Spacing};
 
 use crate::circuit::devices::magnetic::JilesAtherton;
 use crate::kernel::node::{Stage, Tail};
@@ -271,7 +271,12 @@ impl Chowdhury {
             machine,
             record: Oversampled::linear(recording, 1),
             flutter: Flutter::new(Transport::AKAI_4000D),
-            playback: Playback::new(machine.play, machine.formulation.thickness, machine.speed, Phase::Linear),
+            playback: Playback::new(
+                machine.play,
+                machine.formulation.thickness,
+                machine.speed,
+                Phase::Linear,
+            ),
             capstan: None,
             spacing: None,
             rate: 0.0,

@@ -6,12 +6,19 @@ use stave_measure::spectrum::fft;
 use stave_measure::tail::t60_s;
 
 fn impulse_response(stage: &mut impl Stage, len: usize) -> Vec<f32> {
-    (0..len).map(|n| stage.tick(if n == 0 { 1.0 } else { 0.0 })).collect()
+    (0..len)
+        .map(|n| stage.tick(if n == 0 { 1.0 } else { 0.0 }))
+        .collect()
 }
 
 /// The response's DFT (length a power of two, zero-padded).
 fn spectrum(h: &[f32], n: usize) -> (Vec<f64>, Vec<f64>) {
-    let mut re: Vec<f64> = h.iter().map(|&x| f64::from(x)).chain(core::iter::repeat(0.0)).take(n).collect();
+    let mut re: Vec<f64> = h
+        .iter()
+        .map(|&x| f64::from(x))
+        .chain(core::iter::repeat(0.0))
+        .take(n)
+        .collect();
     let mut im = vec![0.0; n];
     fft(&mut re, &mut im);
     (re, im)
@@ -19,7 +26,12 @@ fn spectrum(h: &[f32], n: usize) -> (Vec<f64>, Vec<f64>) {
 
 #[test]
 fn chirp_group_delay_is_the_published_dispersion() {
-    for (sections, stretch, a) in [(100, 6, 0.6f32), (50, 6, 0.6), (200, 1, -0.6), (100, 2, -0.6)] {
+    for (sections, stretch, a) in [
+        (100, 6, 0.6f32),
+        (50, 6, 0.6),
+        (200, 1, -0.6),
+        (100, 2, -0.6),
+    ] {
         let mut chirp = Chirp::new(sections, stretch, a);
         let n = 1 << 16;
         let h = impulse_response(&mut chirp, n);
@@ -45,7 +57,9 @@ fn chirp_is_allpass() {
     let mut chirp = Chirp::new(100, 6, 0.6);
     let n = 1 << 16;
     let (re, im) = spectrum(&impulse_response(&mut chirp, n), n);
-    let worst = (0..n / 2).map(|b| (10.0 * (re[b] * re[b] + im[b] * im[b]).log10()).abs()).fold(0.0, f64::max);
+    let worst = (0..n / 2)
+        .map(|b| (10.0 * (re[b] * re[b] + im[b] * im[b]).log10()).abs())
+        .fold(0.0, f64::max);
     assert!(worst < 1e-4, "{worst} dB");
 }
 
@@ -91,11 +105,14 @@ fn ridge(h: &[f32], hz: f64, rate: f64, sigma: f64, range: core::ops::Range<usiz
 /// Group delay of the spring's output lowpass at `hz`, in samples.
 fn lowpass_delay(spring: &Spring, hz: f64, rate: f64) -> f64 {
     let phase = |f: f64| {
-        spring.lowpass.iter().map(|b| {
-            let (re, im) = b.response_at(Hz::new(f as f32));
-            f64::from(im).atan2(f64::from(re))
-        })
-        .sum::<f64>()
+        spring
+            .lowpass
+            .iter()
+            .map(|b| {
+                let (re, im) = b.response_at(Hz::new(f as f32));
+                f64::from(im).atan2(f64::from(re))
+            })
+            .sum::<f64>()
     };
     let df = 1.0;
     let d = (phase(hz + df) - phase(hz - df) + PI).rem_euclid(TAU) - PI;
@@ -139,7 +156,10 @@ fn transient_boings_as_rising_chirps() {
         first_ridge.push(got1);
     }
     // The delay rises with frequency (the chirp's direction).
-    assert!(first_ridge.windows(2).all(|w| w[1] > w[0]), "{first_ridge:?}");
+    assert!(
+        first_ridge.windows(2).all(|w| w[1] > w[0]),
+        "{first_ridge:?}"
+    );
     assert!(worst < 0.1, "worst ridge error {worst} ms");
 }
 
@@ -178,7 +198,10 @@ fn decay_is_the_t60() {
             .collect();
         let measured = t60_s(&envelope, rate / 16.0).unwrap();
         let error = (measured - t60) / t60;
-        println!("T60 {t60} s at {f:.0} Hz: measured {measured:.3} s ({:+.2} %)", 100.0 * error);
+        println!(
+            "T60 {t60} s at {f:.0} Hz: measured {measured:.3} s ({:+.2} %)",
+            100.0 * error
+        );
         assert!(error.abs() < 0.02, "{t60} s: {measured}");
     }
 }
@@ -192,9 +215,17 @@ fn lossless_spring_stays_bounded() {
         assert_eq!(spring.reflection(), 1.0);
         let mut rng = crate::primitives::random::Xorshift32::new(7);
         let mut peak: f32 = 0.0;
-        let n = if rate > 50_000.0 { rate as usize * 2 } else { rate as usize * 4 };
+        let n = if rate > 50_000.0 {
+            rate as usize * 2
+        } else {
+            rate as usize * 4
+        };
         for i in 0..n {
-            let x = if i < rate as usize { rng.next_bipolar() } else { 0.0 };
+            let x = if i < rate as usize {
+                rng.next_bipolar()
+            } else {
+                0.0
+            };
             let y = spring.tick(x);
             assert!(y.is_finite());
             peak = peak.max(y.abs());
@@ -222,7 +253,12 @@ fn every_spring_arrives_in_a_tank() {
         let hi = (first + 0.004 * rate) as usize;
         let got = ridge(&h, f, rate, 96.0, lo.max(previous)..hi);
         let error = (got - first) / rate * 1e3;
-        println!("spring at {:.1} ms: arrival {:.2} ms, design {:.2} ms", l / rate * 1e3, got / rate * 1e3, first / rate * 1e3);
+        println!(
+            "spring at {:.1} ms: arrival {:.2} ms, design {:.2} ms",
+            l / rate * 1e3,
+            got / rate * 1e3,
+            first / rate * 1e3
+        );
         assert!(error.abs() < 0.2, "{error} ms");
         previous = hi;
     }
@@ -240,7 +276,9 @@ fn transducers_band_limit_the_tank() {
     let band = |f: f64, width: f64| {
         let c = (f / rate * n as f64) as usize;
         let w = ((width / rate * n as f64) as usize).max(2);
-        let e: f64 = (c - w / 2..c + w / 2).map(|b| re[b] * re[b] + im[b] * im[b]).sum();
+        let e: f64 = (c - w / 2..c + w / 2)
+            .map(|b| re[b] * re[b] + im[b] * im[b])
+            .sum();
         10.0 * (e / w as f64).log10()
     };
     let mid = (band(1_000.0, 200.0) + band(2_000.0, 200.0) + band(3_000.0, 200.0)) / 3.0;
@@ -255,8 +293,16 @@ fn the_transition_is_the_one_set_at_every_rate() {
     for rate in [44_100.0f32, 48_000.0, 96_000.0, 192_000.0] {
         spring.prepare(rate);
         let k = f64::from(rate) / 8_600.0;
-        assert!((spring.low_chirp().stretch() - k).abs() < 1e-9, "{rate}: k {}", spring.low_chirp().stretch());
-        assert!((spring.transition().get() - 4_300.0).abs() < 0.01, "{rate}: {:?}", spring.transition());
+        assert!(
+            (spring.low_chirp().stretch() - k).abs() < 1e-9,
+            "{rate}: k {}",
+            spring.low_chirp().stretch()
+        );
+        assert!(
+            (spring.transition().get() - 4_300.0).abs() < 0.01,
+            "{rate}: {:?}",
+            spring.transition()
+        );
     }
 }
 
@@ -266,7 +312,9 @@ fn fractional_stretch_is_allpass() {
         let mut chirp = Chirp::stretched(50, k, a);
         let n = 1 << 16;
         let (re, im) = spectrum(&impulse_response(&mut chirp, n), n);
-        let worst = (0..n / 2).map(|b| (10.0 * (re[b] * re[b] + im[b] * im[b]).log10()).abs()).fold(0.0, f64::max);
+        let worst = (0..n / 2)
+            .map(|b| (10.0 * (re[b] * re[b] + im[b] * im[b]).log10()).abs())
+            .fold(0.0, f64::max);
         assert!(worst < 1e-3, "k {k}, a {a}: {worst} dB");
     }
 }
@@ -291,7 +339,10 @@ fn fractional_stretch_follows_the_design_delay() {
             let design = chirp.group_delay((b as f64 + 0.5) / n as f64);
             worst = worst.max((measured - design).abs() / peak);
         }
-        println!("k {k}, a {a}: worst group-delay error {:.3} % of the {peak:.0}-sample peak", 100.0 * worst);
+        println!(
+            "k {k}, a {a}: worst group-delay error {:.3} % of the {peak:.0}-sample peak",
+            100.0 * worst
+        );
         assert!(worst < 0.025, "k {k}, a {a}: {worst}");
     }
 }

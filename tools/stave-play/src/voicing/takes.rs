@@ -60,7 +60,9 @@ pub enum Job {
     },
     Dry,
     /// Audio already at the session rate (a recording or blessed take).
-    Audio { channels: Vec<Vec<f32>> },
+    Audio {
+        channels: Vec<Vec<f32>>,
+    },
 }
 
 /// Stereo audio, equal-length channels.
@@ -69,9 +71,13 @@ pub type Stereo = [Vec<f32>; 2];
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TakeKind {
-    Candidate { index: usize },
+    Candidate {
+        index: usize,
+    },
     /// The BS.1534 low anchor, made from the take at `from`.
-    Anchor { from: usize },
+    Anchor {
+        from: usize,
+    },
 }
 
 /// One candidate's output over the material.
@@ -188,7 +194,8 @@ fn open_job(
                 ));
             }
             if let Some(preset) = &c.preset {
-                apply_preset(instance.as_mut(), preset).map_err(|e| candidate_err(c, e.to_string()))?;
+                apply_preset(instance.as_mut(), preset)
+                    .map_err(|e| candidate_err(c, e.to_string()))?;
             }
             for s in &c.settings {
                 instance
@@ -208,7 +215,8 @@ fn open_job(
             Ok(Job::Instance { instance, resolved })
         }
         Source::Recording { path } => {
-            let m = Material::file(path, material.sample_rate).map_err(|e| candidate_err(c, e.to_string()))?;
+            let m = Material::file(path, material.sample_rate)
+                .map_err(|e| candidate_err(c, e.to_string()))?;
             Ok(Job::Audio {
                 channels: fit_length(m.channels, material.frames()),
             })
@@ -321,7 +329,10 @@ pub fn prepare(plan: Plan, jobs: Vec<Job>, progress: &AtomicU32) -> Result<Prepa
                 warnings: Vec::new(),
                 sha256: String::new(),
             },
-            Job::Instance { mut instance, resolved } => {
+            Job::Instance {
+                mut instance,
+                resolved,
+            } => {
                 let base = done;
                 let report = |f: f64| {
                     let p = (base as f64 + f) / work as f64;
@@ -496,7 +507,11 @@ pub fn measure_offset(input: &[Vec<f32>], take: &[f32]) -> Option<(i64, f64)> {
         if ed <= 0.0 || et <= 0.0 {
             continue;
         }
-        let dot: f64 = d.iter().zip(t).map(|(a, b)| f64::from(*a) * f64::from(*b)).sum();
+        let dot: f64 = d
+            .iter()
+            .zip(t)
+            .map(|(a, b)| f64::from(*a) * f64::from(*b))
+            .sum();
         let r = dot / (ed * et).sqrt();
         if r.abs() > best_r.abs() {
             (best, best_r) = (lag, r);

@@ -41,7 +41,9 @@ pub(super) unsafe extern "C" fn ap_setup_processing<P: Vst3Export>(
             let Ok(max_frames) = u32::try_from(s.max_samples_per_block) else {
                 return inst.answer(
                     "setupProcessing",
-                    Err(CallError::IndexOutOfRange(i64::from(s.max_samples_per_block))),
+                    Err(CallError::IndexOutOfRange(i64::from(
+                        s.max_samples_per_block,
+                    ))),
                 );
             };
             inst.shared.set_sample_rate(s.sample_rate as f32);
@@ -124,13 +126,30 @@ fn process_block<P: Vst3Export>(inst: &Instance<P>, process: &Process<'_>) -> Tr
     }; 256];
     let mut param_count = 0;
     let mut params_dropped = 0;
+    // Notes, and an instrument's MIDI-mapped expression, in frame order.
+    let mut events_buf: [StaveEvent; 256] = [StaveEvent {
+        frame: 0,
+        kind: EventKind::Note(stave_core::NoteEvent {
+            kind: stave_core::NoteKind::Choke,
+            key: -1,
+            channel: -1,
+            velocity: 0.0,
+            note_id: -1,
+        }),
+    }; 256];
+    let mut expression_count = 0;
 
     // Host automation drain happens before any buffer checks: hosts
     // legitimately call process with NO buffers purely to flush
     // parameter changes (validator: "Parameters Flush").
     if let Some(changes) = process.param_changes() {
-        (param_count, params_dropped) =
-            events::drain_param_changes(&changes, inst.params.as_ref(), &mut param_buf);
+        (param_count, expression_count, params_dropped) = events::drain_param_changes(
+            &changes,
+            inst.params.as_ref(),
+            &mut param_buf,
+            &inst.midi,
+            &mut events_buf,
+        );
         // In place: the standard stable sort may allocate.
         stave_core::runtime::sort_param_changes(&mut param_buf[..param_count]);
         inst.diagnostics
@@ -148,19 +167,10 @@ fn process_block<P: Vst3Export>(inst: &Instance<P>, process: &Process<'_>) -> Tr
         return K_INTERNAL_ERROR;
     };
 
-    // Translate input events (note on/off only for v0).
-    let mut events_buf: [StaveEvent; 256] = [StaveEvent {
-        frame: 0,
-        kind: EventKind::Note(stave_core::NoteEvent {
-            kind: stave_core::NoteKind::Choke,
-            key: -1,
-            channel: -1,
-            velocity: 0.0,
-            note_id: -1,
-        }),
-    }; 256];
-    let event_count = if let Some(events) = process.events() {
-        let (written, dropped) = events::translate_input_events(&events, &mut events_buf);
+    // Notes after the expression, then both in frame order.
+    let note_count = if let Some(events) = process.events() {
+        let (written, dropped) =
+            events::translate_input_events(&events, &mut events_buf[expression_count..]);
         inst.diagnostics
             .faults
             .record(ProcessFault::EventsDropped, dropped);
@@ -168,6 +178,10 @@ fn process_block<P: Vst3Export>(inst: &Instance<P>, process: &Process<'_>) -> Tr
     } else {
         0
     };
+    let event_count = expression_count + note_count;
+    if expression_count > 0 {
+        events::sort_events(&mut events_buf[..event_count]);
+    }
 
     // Robustness guards: zero-length blocks are a silent
     // success; blocks beyond the declared max_frames are refused —
@@ -243,7 +257,7 @@ fn process_block<P: Vst3Export>(inst: &Instance<P>, process: &Process<'_>) -> Tr
         unsafe { stave_core::runtime::zero_tail(output_ptrs, 0, frames) };
         return K_RESULT_OK;
     };
-    let (plugin, gate, io) = (borrows.plugin, borrows.bypass, borrows.io);
+    let (plugin, gate, rest, io) = (borrows.plugin, borrows.bypass, borrows.rest, borrows.io);
     if io.truncated {
         inst.diagnostics
             .faults
@@ -260,6 +274,19 @@ fn process_block<P: Vst3Export>(inst: &Instance<P>, process: &Process<'_>) -> Tr
         // SAFETY: `split_for_block` lists are valid for `run` frames.
         unsafe { gate.feed(io.input, run) };
     }
+
+    // Skip the plugin when its output cannot be heard: fully bypassed
+    // (the dry path is the output), or resting — a silent effect whose
+    // output has died away (`stave_core::runtime::Rest`).
+    // SAFETY: `split_for_block` lists are valid for `run` frames.
+    let silent = unsafe { stave_core::runtime::inputs_silent(io.input, &io.aux[..n_aux], run) };
+    // A param written outside the block (a face, a preset, a state
+    // load) stirs it as a change in the block does; checked only while
+    // the input is silent, the one case it could rest.
+    let stirred = param_count > 0
+        || event_count > 0
+        || (silent && rest.params_moved(stave_core::runtime::fingerprint(inst.params.as_ref())));
+    let skip = rest.skip(silent, stirred, plugin.tail()) | gate.settled(bypassed);
 
     // SAFETY: `split_for_block` lists have no nulls, are valid for `run`
     // frames, and staging removed any input/output aliasing.
@@ -279,7 +306,10 @@ fn process_block<P: Vst3Export>(inst: &Instance<P>, process: &Process<'_>) -> Tr
     let mut block = Block::new(inst.shared.sample_rate(), run, input, output)
         .with_aux(&aux_bufs[..n_aux])
         .with_transport(process.context().map(translate_transport))
-        .with_params(stave_core::ParamBlock::with_dropped(&param_buf[..param_count], params_dropped))
+        .with_params(stave_core::ParamBlock::with_dropped(
+            &param_buf[..param_count],
+            params_dropped,
+        ))
         .with_events(&events_buf[..event_count]);
 
     // Generic I/O level metering (read-only) for the editor's frame
@@ -292,7 +322,12 @@ fn process_block<P: Vst3Export>(inst: &Instance<P>, process: &Process<'_>) -> Tr
     // Time strictly the plugin's own work (Instant is a wait-free
     // syscall pair — no alloc, no lock; audio-thread safe).
     let t_process = std::time::Instant::now();
-    plugin.process(&mut block);
+    if skip {
+        // SAFETY: the output lists are writable for `run` frames.
+        unsafe { stave_core::runtime::zero_tail(io.output, 0, run) };
+    } else {
+        plugin.process(&mut block);
+    }
     let cpu_frac =
         t_process.elapsed().as_secs_f64() / (frames as f64 / f64::from(inst.shared.sample_rate()));
     // Framework bypass: crossfade plugin output with latency-matched
@@ -306,6 +341,15 @@ fn process_block<P: Vst3Export>(inst: &Instance<P>, process: &Process<'_>) -> Tr
 
     // SAFETY: valid for `frames` (SDK).
     let output_peaks = unsafe { stave_core::runtime::peaks(output_ptrs, frames) };
+    if !skip {
+        rest.ran(
+            silent,
+            run,
+            output_peaks[0],
+            plugin.tail(),
+            inst.shared.latency(),
+        );
+    }
     inst.taps.publish_peaks(input_peaks, output_peaks);
     inst.taps.cpu.set(cpu_frac);
 
@@ -320,7 +364,9 @@ fn process_block<P: Vst3Export>(inst: &Instance<P>, process: &Process<'_>) -> Tr
         // the plugin owns the capture and writes its own pairs (a
         // shaper's input against its output, for a transfer scope).
         let plugin_owns_capture = inst.telemetry.plugin_owns_capture();
-        let chans = output_ptrs.len().min(stave_core::telemetry::CAPTURE_CHANNELS);
+        let chans = output_ptrs
+            .len()
+            .min(stave_core::telemetry::CAPTURE_CHANNELS);
         if chans > 0 && !plugin_owns_capture {
             let mut tap_buf: [&[f32]; stave_core::telemetry::CAPTURE_CHANNELS] = [&[], &[]];
             for (tap, &ptr) in tap_buf.iter_mut().zip(output_ptrs).take(chans) {
@@ -333,7 +379,9 @@ fn process_block<P: Vst3Export>(inst: &Instance<P>, process: &Process<'_>) -> Tr
         }
         // SAFETY: writable for `frames` (SDK); the plugin's borrows of
         // it ended with `process`.
-        if unsafe { stave_core::runtime::mute_if_paused(&inst.telemetry, output_ptrs, frames) } {
+        let muted =
+            unsafe { stave_core::runtime::mute_if_paused(&inst.telemetry, output_ptrs, frames) };
+        if muted || (skip && !bypassed) {
             process.mark_output_silent();
         }
     }

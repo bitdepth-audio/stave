@@ -9,7 +9,9 @@ use std::path::PathBuf;
 use std::process::{Command as Process, ExitCode};
 
 use serde_json::json;
-use stave_tools::{Artefact, CommandError, CommandInfo, Context, Field, Input, Kind, Outcome, Registry};
+use stave_tools::{
+    Artefact, CommandError, CommandInfo, Context, Field, Input, Kind, Outcome, Registry,
+};
 
 const STAVE_PLAY: &str = "stave-play";
 
@@ -26,27 +28,38 @@ fn stave_play() -> PathBuf {
 /// `stave play ARGS`: the GUI, with the terminal.
 pub fn play(args: &[String]) -> Result<ExitCode, String> {
     let exe = stave_play();
-    let status = Process::new(&exe)
-        .args(args)
-        .status()
-        .map_err(|e| format!("{}: {e} (build it: cargo build -p stave-play)", exe.display()))?;
-    Ok(ExitCode::from(status.code().map_or(3, |c| c.clamp(0, 255) as u8)))
+    let status = Process::new(&exe).args(args).status().map_err(|e| {
+        format!(
+            "{}: {e} (build it: cargo build -p stave-play)",
+            exe.display()
+        )
+    })?;
+    Ok(ExitCode::from(
+        status.code().map_or(3, |c| c.clamp(0, 255) as u8),
+    ))
 }
 
 /// Run stave-play headless: its exit status and its stdout.
 fn run(args: &[String], cx: &mut Context<'_>) -> Result<(i32, String), CommandError> {
     let exe = stave_play();
     cx.progress(0.0, None, format!("{STAVE_PLAY} {}", args.join(" ")));
-    let out = Process::new(&exe)
-        .args(args)
-        .output()
-        .map_err(|e| CommandError::Failed(format!("{}: {e} (build it: cargo build -p stave-play)", exe.display())))?;
+    let out = Process::new(&exe).args(args).output().map_err(|e| {
+        CommandError::Failed(format!(
+            "{}: {e} (build it: cargo build -p stave-play)",
+            exe.display()
+        ))
+    })?;
     let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
     let code = out.status.code().unwrap_or(3);
     if code >= 2 {
         let stderr = String::from_utf8_lossy(&out.stderr);
-        let why = stderr.lines().find(|l| l.starts_with("stave-play:")).unwrap_or(stderr.trim());
-        return Err(CommandError::Failed(why.trim_start_matches("stave-play: ").to_string()));
+        let why = stderr
+            .lines()
+            .find(|l| l.starts_with("stave-play:"))
+            .unwrap_or(stderr.trim());
+        return Err(CommandError::Failed(
+            why.trim_start_matches("stave-play: ").to_string(),
+        ));
     }
     Ok((code, stdout))
 }
@@ -96,16 +109,41 @@ pub const NULL: CommandInfo = CommandInfo {
 };
 
 fn null(input: &Input, cx: &mut Context<'_>) -> Result<Outcome, CommandError> {
-    let mut args = vec!["--null".into(), input.str("candidate")?.into(), input.str("reference")?.into()];
-    push(&mut args, "--material", input.opt_str("material").map(String::from));
+    let mut args = vec![
+        "--null".into(),
+        input.str("candidate")?.into(),
+        input.str("reference")?.into(),
+    ];
+    push(
+        &mut args,
+        "--material",
+        input.opt_str("material").map(String::from),
+    );
     push(&mut args, "--trim", number(input, "trim"));
-    push(&mut args, "--residual", input.opt_str("residual").map(String::from));
+    push(
+        &mut args,
+        "--residual",
+        input.opt_str("residual").map(String::from),
+    );
     push(&mut args, "--sample-rate", number(input, "rate"));
-    push(&mut args, "--block-size", input.integer("block").map(|n| n.to_string()));
+    push(
+        &mut args,
+        "--block-size",
+        input.integer("block").map(|n| n.to_string()),
+    );
     let (code, stdout) = run(&args, cx)?;
     let report = stdout.lines().next().unwrap_or_default().to_string();
-    let verdict = report.split(':').next().unwrap_or_default().trim().to_string();
-    let mut o = Outcome::ok(json!({ "inaudible": code == 0, "verdict": verdict, "report": report }), stdout)?.failed_if(code != 0);
+    let verdict = report
+        .split(':')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    let mut o = Outcome::ok(
+        json!({ "inaudible": code == 0, "verdict": verdict, "report": report }),
+        stdout,
+    )?
+    .failed_if(code != 0);
     if let Some(p) = input.path("residual") {
         o = o.with(Artefact::new(p, "audio/wav", "residual"));
     }
@@ -136,7 +174,11 @@ fn verify(input: &Input, cx: &mut Context<'_>) -> Result<Outcome, CommandError> 
     push(&mut args, "--tolerance-db", number(input, "tolerance_db"));
     let (code, stdout) = run(&args, cx)?;
     let lines: Vec<&str> = stdout.lines().collect();
-    Ok(Outcome::ok(json!({ "changed": code != 0, "lines": lines }), stdout.clone())?.failed_if(code != 0))
+    Ok(Outcome::ok(
+        json!({ "changed": code != 0, "lines": lines }),
+        stdout.clone(),
+    )?
+    .failed_if(code != 0))
 }
 
 pub const MATERIALS: CommandInfo = CommandInfo {
@@ -156,7 +198,11 @@ pub const MATERIALS: CommandInfo = CommandInfo {
 
 fn materials(input: &Input, cx: &mut Context<'_>) -> Result<Outcome, CommandError> {
     let mut args = vec!["--list-material".to_string()];
-    push(&mut args, "--export-material", input.opt_str("export").map(String::from));
+    push(
+        &mut args,
+        "--export-material",
+        input.opt_str("export").map(String::from),
+    );
     push(&mut args, "--sample-rate", number(input, "rate"));
     let (_, stdout) = run(&args, cx)?;
     let lines: Vec<&str> = stdout.lines().collect();
@@ -182,9 +228,19 @@ pub const SCREENSHOT: CommandInfo = CommandInfo {
 };
 
 fn screenshot(input: &Input, cx: &mut Context<'_>) -> Result<Outcome, CommandError> {
-    let out = input.path("out").ok_or_else(|| CommandError::Usage("screenshot: --out is required".into()))?;
-    let mut args = vec![input.str("target")?.to_string(), "--screenshot".into(), out.display().to_string()];
-    push(&mut args, "--note", input.integer("note").map(|n| n.to_string()));
+    let out = input
+        .path("out")
+        .ok_or_else(|| CommandError::Usage("screenshot: --out is required".into()))?;
+    let mut args = vec![
+        input.str("target")?.to_string(),
+        "--screenshot".into(),
+        out.display().to_string(),
+    ];
+    push(
+        &mut args,
+        "--note",
+        input.integer("note").map(|n| n.to_string()),
+    );
     if input.flag("editor_only") {
         args.push("--editor-only".into());
     }
@@ -193,9 +249,15 @@ fn screenshot(input: &Input, cx: &mut Context<'_>) -> Result<Outcome, CommandErr
     }
     run(&args, cx)?;
     if !out.is_file() {
-        return Err(CommandError::Failed(format!("stave-play wrote no {}", out.display())));
+        return Err(CommandError::Failed(format!(
+            "stave-play wrote no {}",
+            out.display()
+        )));
     }
-    Ok(Outcome::ok(json!({ "out": out }), format!("wrote {}", out.display()))?.with(Artefact::new(out, "image/png", "screenshot")))
+    Ok(
+        Outcome::ok(json!({ "out": out }), format!("wrote {}", out.display()))?
+            .with(Artefact::new(out, "image/png", "screenshot")),
+    )
 }
 
 pub fn register(r: &mut Registry) {
@@ -213,12 +275,15 @@ mod tests {
     fn the_voicing_commands_parse_like_any_other() {
         let mut r = Registry::new();
         register(&mut r);
-        let line: Vec<String> = "null stage:clipper/diode wav:take.wav --material role:vocal#2 --trim -3"
-            .split_whitespace()
-            .map(String::from)
-            .collect();
+        let line: Vec<String> =
+            "null stage:clipper/diode wav:take.wav --material role:vocal#2 --trim -3"
+                .split_whitespace()
+                .map(String::from)
+                .collect();
         let (_, req) = stave_tools::cli::parse(&r, &line).unwrap();
-        let stave_tools::cli::Request::Run { id, input } = req else { panic!() };
+        let stave_tools::cli::Request::Run { id, input } = req else {
+            panic!()
+        };
         assert_eq!(id, "null");
         assert_eq!(input["reference"], "wav:take.wav");
         assert_eq!(input["trim"], "-3");

@@ -9,9 +9,9 @@
 //!     spec's Hz at both rates. A stale-coefficient bug would leave the
 //!     normalized cutoff fixed and the Hz cutoff would double.
 
+use stave_dsp::units::Hz;
 use stave_dsp::{Biquad, FilterSpec, Stage};
 use stave_measure::tone_window::ToneWindow;
-use stave_dsp::units::Hz;
 
 const N: usize = 8192;
 const CUT_HZ: f32 = 1_000.0;

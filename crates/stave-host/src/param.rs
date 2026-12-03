@@ -82,7 +82,7 @@ impl Param {
 
     /// The title after its group prefix ("Delay · dry" → "dry").
     pub fn leaf(&self) -> &str {
-        self.name.rsplit('·').next().map_or(&self.name, str::trim)
+        leaf(&self.name)
     }
 
     /// Whether a host may record it as automation.
@@ -117,11 +117,25 @@ impl Param {
 /// Titles are group-prefixed, and an exact-only match once fell through
 /// to a silent no-op (a 32-config sweep measured 32 identical results).
 pub fn find<'a>(params: &'a [Param], name: &str) -> Option<&'a Param> {
+    position(params, name, |p| &p.name).map(|i| &params[i])
+}
+
+/// Where `find`'s rules put `name` among `items` titled by `title`.
+pub fn position<T>(items: &[T], name: &str, title: impl Fn(&T) -> &str) -> Option<usize> {
     let name = name.trim();
-    params
+    items
         .iter()
-        .find(|p| p.name.eq_ignore_ascii_case(name))
-        .or_else(|| params.iter().find(|p| p.leaf().eq_ignore_ascii_case(name)))
+        .position(|p| title(p).eq_ignore_ascii_case(name))
+        .or_else(|| {
+            items
+                .iter()
+                .position(|p| leaf(title(p)).eq_ignore_ascii_case(name))
+        })
+}
+
+/// A title after its group prefix ("Delay · dry" → "dry").
+pub fn leaf(title: &str) -> &str {
+    title.rsplit('·').next().map_or(title, str::trim)
 }
 
 /// Why a param write failed.
@@ -173,7 +187,10 @@ mod tests {
 
     #[test]
     fn exact_title_beats_leaf() {
-        let ps = [test_param("Delay · mix", 0.0, 1.0), test_param("mix", 0.0, 1.0)];
+        let ps = [
+            test_param("Delay · mix", 0.0, 1.0),
+            test_param("mix", 0.0, 1.0),
+        ];
         assert_eq!(find(&ps, "MIX").unwrap().name, "mix");
         assert_eq!(find(&ps, "delay · mix").unwrap().name, "Delay · mix");
     }

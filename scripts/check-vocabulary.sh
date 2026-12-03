@@ -81,13 +81,22 @@ term() {
   fi
 }
 
+# Bloom, the DAW (GPL, tools/bitdepth-daw/README.md), is a product on
+# the framework, not part of it: it speaks a DAW's words to its users and
+# agents (a mix is rendered, its engine runs processors), so the
+# framework's glossary does not govern it.
+BLOOM=(':!tools/bitdepth-daw/' ':!tools/bloom-mcp/' ':!tools/bitdepth-capture-cli/' ':!crates/bitdepth-capture/'
+  ':!crates/bitdepth-coreaudio/' ':!crates/bitdepth-editor/' ':!crates/bitdepth-engine/' ':!crates/bitdepth-midi/'
+  ':!crates/bitdepth-plugins/' ':!crates/bitdepth-update/' ':!scripts/ship/' ':!scripts/bitdepth-smoke.sh'
+  ':!scripts/bitdepth-stress.sh' ':!scripts/bundle-bitdepth-app.sh' ':!docs/')
+
 # Retired names: gone from the API, and from every word about it. The
 # first cell of each row of the glossary's "Retired names" table.
 retired=$(table "Retired names" | awk -F'|' '{gsub(/[` ]/, "", $2); print $2}' | grep -v '^$')
 [[ -n "$retired" ]] || { echo "vocabulary: no Retired names table in $GLOSSARY" >&2; exit 1; }
 RETIRED="\\b($(paste -sd'|' - <<<"$retired"))\\b"
 report "a retired name (the glossary names its replacement)" \
-  "$RETIRED" -- ":!$LEDGER" ":!$GLOSSARY" ':!scripts/check-vocabulary.sh' ':!*.lock'
+  "$RETIRED" -- ":!$LEDGER" ":!$GLOSSARY" ':!scripts/check-vocabulary.sh' ':!*.lock' "${BLOOM[@]}"
 
 # The editor contract is the Controller; Host means the DAW (the format
 # wrappers' handle on it, stave-host's hosting), never a face's side.
@@ -105,7 +114,7 @@ PIXELS=(':!crates/stave-raster/' ':!crates/stave-face/' ':!crates/stave-ui/' ':!
   ':!scripts/plot_silk_atlas.py' ':!fuzz/fuzz_targets/raster.rs' ":!$LEDGER" ":!$GLOSSARY" ':!scripts/check-vocabulary.sh' ':!*.lock')
 term render
 report "\"render\" means pixels; audio is processed (process, run)" \
-  -i '(?<!")\brender(s|ed|ing)?\b(?!")' -- . "${PIXELS[@]}"
+  -i '(?<!")\brender(s|ed|ing)?\b(?!")' -- . "${PIXELS[@]}" "${BLOOM[@]}"
 # (diagnostics report what a host did, in the host ABI's words.)
 documented activate deactivate activation
 report "the lifecycle is prepare / reset / process (activate is the wrappers')" \

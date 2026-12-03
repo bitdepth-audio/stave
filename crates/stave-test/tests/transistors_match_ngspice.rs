@@ -104,7 +104,10 @@ fn bjt_family_pnp_matches_ngspice() {
     };
     assert_eq!(bjt.polarity, card.polarity);
     for (read, published) in fields(bjt).into_iter().zip(fields(&card)) {
-        assert!((read - published).abs() <= 1e-6 * published.abs(), "{read} vs {published}");
+        assert!(
+            (read - published).abs() <= 1e-6 * published.abs(),
+            "{read} vs {published}"
+        );
     }
     case("bjt_family_pnp", 1, Metric::NormalizedRms, 5e-7).assert();
 }

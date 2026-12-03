@@ -5,7 +5,9 @@ use std::cell::Cell;
 use std::sync::Arc;
 use std::time::Instant;
 
-use stave_core::params::{AnyParam, BoolParam, EnumParam, FloatParam, ParamId, Params, Range, Unit};
+use stave_core::params::{
+    AnyParam, BoolParam, EnumParam, FloatParam, ParamId, Params, Range, Unit,
+};
 use stave_core::{param_enum, Controller, Normalized};
 use stave_face::TapId;
 
@@ -45,7 +47,11 @@ pub struct StoryParams {
 
 impl Default for StoryParams {
     fn default() -> Self {
-        let percent = |id, name, v| FloatParam::new(ParamId(id), name, Range::linear(0.0, 1.0)).default(v).unit(Unit::Percent);
+        let percent = |id, name, v| {
+            FloatParam::new(ParamId(id), name, Range::linear(0.0, 1.0))
+                .default(v)
+                .unit(Unit::Percent)
+        };
         let db = |id, name| {
             FloatParam::new(ParamId(id), name, Range::linear(-24.0, 24.0)).unit(Unit::Db)
         };
@@ -53,8 +59,12 @@ impl Default for StoryParams {
             drive: percent(1, "DRIVE", 0.62),
             tone: db(2, "TONE"),
             mix: percent(3, "MIX", 0.4),
-            time: FloatParam::new(ParamId(4), "TIME", Range::log(10.0, 2000.0)).default(180.0).unit(Unit::Ms),
-            rate: FloatParam::new(ParamId(5), "RATE", Range::log(0.05, 20.0)).default(0.4).unit(Unit::Hz),
+            time: FloatParam::new(ParamId(4), "TIME", Range::log(10.0, 2000.0))
+                .default(180.0)
+                .unit(Unit::Ms),
+            rate: FloatParam::new(ParamId(5), "RATE", Range::log(0.05, 20.0))
+                .default(0.4)
+                .unit(Unit::Hz),
             depth: percent(6, "DEPTH", 0.7),
             shape: EnumParam::new(ParamId(7), "SHAPE", Shape(1)),
             sync: EnumParam::new(ParamId(8), "SYNC", Sync(0)),
@@ -120,7 +130,9 @@ impl StoryController {
     }
 
     pub fn time(&self) -> f64 {
-        self.frozen.get().unwrap_or_else(|| self.opened.elapsed().as_secs_f64())
+        self.frozen
+            .get()
+            .unwrap_or_else(|| self.opened.elapsed().as_secs_f64())
     }
 }
 

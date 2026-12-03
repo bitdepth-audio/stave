@@ -91,8 +91,14 @@ fn pass(what: &str, error: f64, budget: f64) {
 fn known_gap(what: &str, error: f64, budget: f64, recorded: f64) {
     let (e, b) = (100.0 * error.exp_m1(), 100.0 * budget.exp_m1());
     report(what, e, b, "known gap");
-    assert!(error > budget, "{what}: {e:.1}% now passes {b:.1}%: promote it to a pass");
-    assert!(error <= recorded * 1.01, "{what}: {e:.1}% is worse than recorded");
+    assert!(
+        error > budget,
+        "{what}: {e:.1}% now passes {b:.1}%: promote it to a pass"
+    );
+    assert!(
+        error <= recorded * 1.01,
+        "{what}: {e:.1}% is worse than recorded"
+    );
 }
 
 #[test]
@@ -101,8 +107,16 @@ fn vtl5c3_matches_its_transfer_curves() {
     // light history at 0 and 1). Curves 3 and 4 are +50 and -20 C: no
     // temperature is modelled.
     for (label, adaptation) in [("adapt=1", 0.0), ("adapt=2", 1.0)] {
-        let (e, b) = transfer("vtl5c3_resistance", label, settle(Najnudel::VTL5C3, adaptation));
-        pass(&format!("VTL5C3 | resistance vs LED current [{label}]"), e, b);
+        let (e, b) = transfer(
+            "vtl5c3_resistance",
+            label,
+            settle(Najnudel::VTL5C3, adaptation),
+        );
+        pass(
+            &format!("VTL5C3 | resistance vs LED current [{label}]"),
+            e,
+            b,
+        );
     }
 }
 
@@ -114,7 +128,12 @@ fn nsl32_matches_its_transfer_curve() {
     // reads 123), 40 ohm maximum at 20 mA.
     let at = settle(Najnudel::NSL32, 0.0);
     let typical = (at(1e-3) / 140.0).ln().abs();
-    known_gap("NSL-32 | 140 ohm typical at 1 mA (table; the curve reads 123)", typical, LOG_TOLERANCE.ln_1p(), 0.14);
+    known_gap(
+        "NSL-32 | 140 ohm typical at 1 mA (table; the curve reads 123)",
+        typical,
+        LOG_TOLERANCE.ln_1p(),
+        0.14,
+    );
     assert!(at(20e-3) <= 40.0, "40 ohm maximum at 20 mA: {}", at(20e-3));
 }
 
@@ -129,7 +148,12 @@ fn vtl5c3_led_matches_its_input_characteristic() {
         .zip(curve.values())
         .map(|(&v, &i)| (Najnudel::VTL5C3.led_volts(i) - v).abs())
         .fold(0.0, f64::max);
-    println!("E7 | VTL5C3 | LED forward voltage | {:.1} mV | budget {:.1} mV | {}", worst * 1e3, budget * 1e3, if worst <= budget { "pass" } else { "FAILED" });
+    println!(
+        "E7 | VTL5C3 | LED forward voltage | {:.1} mV | budget {:.1} mV | {}",
+        worst * 1e3,
+        budget * 1e3,
+        if worst <= budget { "pass" } else { "FAILED" }
+    );
     assert!(worst <= budget);
 }
 
@@ -154,7 +178,11 @@ fn points(table: &str, label: &str) -> Vec<(f64, f64)> {
         .find(|c| c.label == label)
         .unwrap_or_else(|| panic!("{table}: no curve {label}"))
         .reference;
-    r.abscissa().iter().copied().zip(r.values().iter().copied()).collect()
+    r.abscissa()
+        .iter()
+        .copied()
+        .zip(r.values().iter().copied())
+        .collect()
 }
 
 /// The model's turn-on: dark (and `adaptation`), then `amps`, until 63%
@@ -190,10 +218,30 @@ fn vtl5c3_matches_its_response_times() {
         let final_ohms = on.last().expect("points").1;
         let sheet_on = crossing(&on, final_ohms / 0.63);
         let sheet_off = crossing(&points("vtl5c3_turn_off", &label), 1e5);
-        let on_err = (model_turn_on(Najnudel::VTL5C3, amps) / sheet_on).ln().abs();
-        let off_err = (model_turn_off(Najnudel::VTL5C3, amps, 1e5) / sheet_off).ln().abs();
-        pass(&format!("VTL5C3 | turn-on to 63% at {} mA ({:.2} ms read)", amps * 1e3, sheet_on * 1e3), on_err, budget);
-        pass(&format!("VTL5C3 | turn-off to 100 kohm from {} mA ({:.1} ms read)", amps * 1e3, sheet_off * 1e3), off_err, budget);
+        let on_err = (model_turn_on(Najnudel::VTL5C3, amps) / sheet_on)
+            .ln()
+            .abs();
+        let off_err = (model_turn_off(Najnudel::VTL5C3, amps, 1e5) / sheet_off)
+            .ln()
+            .abs();
+        pass(
+            &format!(
+                "VTL5C3 | turn-on to 63% at {} mA ({:.2} ms read)",
+                amps * 1e3,
+                sheet_on * 1e3
+            ),
+            on_err,
+            budget,
+        );
+        pass(
+            &format!(
+                "VTL5C3 | turn-off to 100 kohm from {} mA ({:.1} ms read)",
+                amps * 1e3,
+                sheet_off * 1e3
+            ),
+            off_err,
+            budget,
+        );
     }
     // The electrical table: turn-off to 100 kohm 35 ms maximum.
     let slowest = model_turn_off(Najnudel::VTL5C3, 0.04, 1e5);
@@ -204,7 +252,9 @@ fn vtl5c3_matches_its_response_times() {
             let pts = points(table, &format!("led={amps}"));
             let mut v = Vactrol::new(Najnudel::VTL5C3);
             v.prepare(RATE as f32);
-            let drive = if on { amps } else {
+            let drive = if on {
+                amps
+            } else {
                 v.settle(amps);
                 0.0
             };
@@ -217,7 +267,10 @@ fn vtl5c3_matches_its_response_times() {
                 }
                 worst = worst.max((v.ohms() / r).ln().abs());
             }
-            println!("E7 | VTL5C3 | {table} [{amps} A] whole curve | worst {:.0}% | reported", 100.0 * worst.exp_m1());
+            println!(
+                "E7 | VTL5C3 | {table} [{amps} A] whole curve | worst {:.0}% | reported",
+                100.0 * worst.exp_m1()
+            );
         }
     }
 }
@@ -225,12 +278,23 @@ fn vtl5c3_matches_its_response_times() {
 #[test]
 fn nsl32_matches_its_response_times() {
     let budget = TIME_TOLERANCE.ln_1p();
-    let off = (model_turn_off(Najnudel::NSL32, 0.016, 1e5) / 5e-3).ln().abs();
+    let off = (model_turn_off(Najnudel::NSL32, 0.016, 1e5) / 5e-3)
+        .ln()
+        .abs();
     let on = (model_turn_on(Najnudel::NSL32, 0.020) / 5e-3).ln().abs();
-    pass("NSL-32 | decay from 16 mA to 100 kohm (5 ms printed)", off, budget);
+    pass(
+        "NSL-32 | decay from 16 mA to 100 kohm (5 ms printed)",
+        off,
+        budget,
+    );
     // No CdS cell turns off as fast as it turns on; the sheet prints 5 ms
     // for both, the fit holds the release (scripts/vactrol-fit.py).
-    known_gap("NSL-32 | rise to 63% (5 ms printed, at an unstated current)", on, budget, 2.0);
+    known_gap(
+        "NSL-32 | rise to 63% (5 ms printed, at an unstated current)",
+        on,
+        budget,
+        2.0,
+    );
 }
 
 #[test]
@@ -254,7 +318,10 @@ fn opto_compressor_netlists_solve_as_the_closed_forms() {
     for volts in [1.6, 2.0, 3.0] {
         let amps = (0..48_000).map(|_| side.tick_f64(volts)).last().unwrap() / led.series_ohms;
         let closed = LedDriver::new(led, 5.0).amps(volts);
-        assert!((amps / closed - 1.0).abs() < 1e-6, "{volts} V: {amps} vs {closed}");
+        assert!(
+            (amps / closed - 1.0).abs() < 1e-6,
+            "{volts} V: {amps} vs {closed}"
+        );
     }
     assert_eq!(side.stats().capped, 0);
 }
@@ -285,7 +352,10 @@ fn fig9(burst: f64) -> (f64, f64) {
     }
     let seconds = |halves: usize| halves as f64 * half as f64 / rate;
     let reduced = gain_db[off - 1];
-    let attack = (on..off).find(|&h| gain_db[h] <= 0.63 * reduced).unwrap_or(off) - on;
+    let attack = (on..off)
+        .find(|&h| gain_db[h] <= 0.63 * reduced)
+        .unwrap_or(off)
+        - on;
     let release = (off..halves).find(|&h| gain_db[h] > -1.0).unwrap_or(halves) - off;
     println!(
         "E7 | opto compressor | {burst} V burst: {reduced:.1} dB of gain reduction at its end, attack {:.1} ms, release {:.1} ms | reported",

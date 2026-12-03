@@ -1,0 +1,40 @@
+[package]
+name = "bitdepth-engine"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+rust-version.workspace = true
+publish = false
+description = "Bitdepth DAW real-time audio engine: graph compiler, executor, PDC"
+
+[dependencies]
+crossbeam-queue = "0.3"
+crossbeam-utils = "0.8"
+# Process CPU time (getrusage) for the bench binary only.
+libc = { workspace = true }
+# `AudioEngine` as a `bitdepth_coreaudio::DriverEngine` (feature `coreaudio`).
+bitdepth-coreaudio = { path = "../bitdepth-coreaudio", optional = true }
+
+# Process CPU time (GetProcessTimes) for the bench binary on Windows.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading"] }
+
+[features]
+default = ["coreaudio"]
+# Run the engine on CoreAudio through `bitdepth_coreaudio::Driver`.
+coreaudio = ["dep:bitdepth-coreaudio"]
+
+[dev-dependencies]
+assert_no_alloc = "1.1"
+
+[[bin]]
+name = "bitdepth-bench"
+path = "src/bin/bitdepth-bench/main.rs"
+
+[[example]]
+name = "stress"
+path = "examples/stress/main.rs"
+required-features = ["coreaudio"]
+
+[lints]
+workspace = true

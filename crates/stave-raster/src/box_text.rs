@@ -60,7 +60,15 @@ impl Fonts for BoxText {
 }
 
 impl TextPainter for BoxText {
-    fn text(&mut self, canvas: &mut Canvas, at: Pt, text: &str, size: f64, color: Color, font: &Font) {
+    fn text(
+        &mut self,
+        canvas: &mut Canvas,
+        at: Pt,
+        text: &str,
+        size: f64,
+        color: Color,
+        font: &Font,
+    ) {
         let (x0, top, _, h) = Self::bounds(at, text, size, font);
         let step = Self::step(size, font);
         let a = color.a.clamp(0.0, 1.0);
@@ -87,7 +95,13 @@ fn fill_box(canvas: &mut Canvas, x: f64, y: f64, w: f64, h: f64, c: [f32; 3], a:
             let k = (cx * cy).clamp(0.0, 1.0) as f32;
             if k > 0.0 {
                 let i = (py * canvas.w + px) * 4;
-                crate::over(&mut canvas.px[i..i + 4], c[0] * k, c[1] * k, c[2] * k, a * k);
+                crate::over(
+                    &mut canvas.px[i..i + 4],
+                    c[0] * k,
+                    c[1] * k,
+                    c[2] * k,
+                    a * k,
+                );
             }
         }
     }
@@ -102,17 +116,33 @@ mod tests {
         let font = Font::DEFAULT;
         let (x, y, w, h) = BoxText::bounds(Pt { x: 50.0, y: 20.0 }, "ab", 10.0, &font);
         assert_eq!((x + w / 2.0, y + h), (50.0, 20.0));
-        assert!((w - (6.0 + 4.5)).abs() < 1e-12, "two glyphs: one advance and one box");
+        assert!(
+            (w - (6.0 + 4.5)).abs() < 1e-12,
+            "two glyphs: one advance and one box"
+        );
         let tracked = Font::DEFAULT.tracking(0.1);
         let w = BoxText::width("ab", 10.0, &tracked);
-        assert!((w - (6.0 + 1.0 + 4.5)).abs() < 1e-12, "tracking is in em: 0.1 of 10 pt between letters");
+        assert!(
+            (w - (6.0 + 1.0 + 4.5)).abs() < 1e-12,
+            "tracking is in em: 0.1 of 10 pt between letters"
+        );
     }
 
     #[test]
     fn glyphs_paint_where_they_are_measured() {
         let mut c = Canvas::new(40, 20);
-        let font = Font { align: TextAlign::Left, ..Font::DEFAULT };
-        BoxText.text(&mut c, Pt { x: 2.0, y: 15.0 }, "I I", 10.0, Color::rgba(1.0, 1.0, 1.0, 1.0), &font);
+        let font = Font {
+            align: TextAlign::Left,
+            ..Font::DEFAULT
+        };
+        BoxText.text(
+            &mut c,
+            Pt { x: 2.0, y: 15.0 },
+            "I I",
+            10.0,
+            Color::rgba(1.0, 1.0, 1.0, 1.0),
+            &font,
+        );
         let a = |x: usize, y: usize| c.px[(y * 40 + x) * 4 + 3];
         assert_eq!(a(4, 12), 255, "inside the first glyph");
         assert_eq!(a(10, 12), 0, "the space paints nothing");

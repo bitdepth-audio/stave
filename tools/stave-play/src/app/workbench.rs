@@ -17,44 +17,97 @@ impl CommandSource for HostApp {
     fn commands(&self) -> Vec<CommandInfo> {
         let mut out = vec![];
         for m in Mode::ALL {
-            out.push(CommandInfo::new("Go to", format!("{} — {}", m.label(), m.about()), Invocation::with(id::MODE, m.label())));
+            out.push(CommandInfo::new(
+                "Go to",
+                format!("{} — {}", m.label(), m.about()),
+                Invocation::with(id::MODE, m.label()),
+            ));
         }
         for m in Mode::ALL.into_iter().filter(|m| m.views().len() > 1) {
             for v in m.views() {
-                out.push(CommandInfo::new(m.label(), v.label(), Invocation::with(id::VIEW, v.label())));
+                out.push(CommandInfo::new(
+                    m.label(),
+                    v.label(),
+                    Invocation::with(id::VIEW, v.label()),
+                ));
             }
         }
         let l = &self.layout;
-        let toggle = |open: bool, what: &str| format!("{} {what}", if open { "Hide" } else { "Show" });
+        let toggle =
+            |open: bool, what: &str| format!("{} {what}", if open { "Hide" } else { "Show" });
         out.extend([
-            CommandInfo::new("Layout", toggle(l.library, "library (plugins, projects)"), Invocation::new(id::LIBRARY)),
-            CommandInfo::new("Layout", toggle(l.inspector, "parameters inspector"), Invocation::new(id::INSPECTOR)),
-            CommandInfo::new("Layout", toggle(l.panel, "keyboard panel"), Invocation::new(id::PANEL)),
             CommandInfo::new(
                 "Layout",
-                if l.focus { "Leave focus mode" } else { "Focus mode (editor only)" },
+                toggle(l.library, "library (plugins, projects)"),
+                Invocation::new(id::LIBRARY),
+            ),
+            CommandInfo::new(
+                "Layout",
+                toggle(l.inspector, "parameters inspector"),
+                Invocation::new(id::INSPECTOR),
+            ),
+            CommandInfo::new(
+                "Layout",
+                toggle(l.panel, "keyboard panel"),
+                Invocation::new(id::PANEL),
+            ),
+            CommandInfo::new(
+                "Layout",
+                if l.focus {
+                    "Leave focus mode"
+                } else {
+                    "Focus mode (editor only)"
+                },
                 Invocation::new(id::FOCUS),
             ),
             CommandInfo::new("Input", "Show the keyboard", Invocation::new(id::KEYBOARD)),
-            CommandInfo::new("Input", "Show the sample pads", Invocation::new(id::SAMPLES)),
+            CommandInfo::new(
+                "Input",
+                "Show the sample pads",
+                Invocation::new(id::SAMPLES),
+            ),
             CommandInfo::new("Layout", "Show command output", Invocation::new(id::OUTPUT)),
-            CommandInfo::new("Layout", toggle(l.queue, "listening queue"), Invocation::new(id::QUEUE)),
-            CommandInfo::new("Listen", "Next audition from the queue", Invocation::new(id::NEXT_AUDITION)),
+            CommandInfo::new(
+                "Layout",
+                toggle(l.queue, "listening queue"),
+                Invocation::new(id::QUEUE),
+            ),
+            CommandInfo::new(
+                "Listen",
+                "Next audition from the queue",
+                Invocation::new(id::NEXT_AUDITION),
+            ),
             CommandInfo::new("Input", "Octave up", Invocation::new(id::OCTAVE_UP)),
             CommandInfo::new("Input", "Octave down", Invocation::new(id::OCTAVE_DOWN)),
         ]);
         for t in ThemeChoice::ALL {
-            out.push(CommandInfo::new("Theme", t.label(), Invocation::with(id::THEME, t.id())));
+            out.push(CommandInfo::new(
+                "Theme",
+                t.label(),
+                Invocation::with(id::THEME, t.id()),
+            ));
         }
         for r in RATES {
-            out.push(CommandInfo::new("Audio", format!("Sample rate {} Hz", r.hz()), Invocation::with(id::SAMPLE_RATE, r.hz().to_string())));
+            out.push(CommandInfo::new(
+                "Audio",
+                format!("Sample rate {} Hz", r.hz()),
+                Invocation::with(id::SAMPLE_RATE, r.hz().to_string()),
+            ));
         }
         for b in BLOCKS {
-            out.push(CommandInfo::new("Audio", format!("Block size {b}"), Invocation::with(id::BLOCK, b.to_string())));
+            out.push(CommandInfo::new(
+                "Audio",
+                format!("Block size {b}"),
+                Invocation::with(id::BLOCK, b.to_string()),
+            ));
         }
         out.extend([
             CommandInfo::new("Plugin", "Reload", Invocation::new(id::PLUGIN_RELOAD)),
-            CommandInfo::new("Plugin", "Browse for a .vst3…", Invocation::new(id::PLUGIN_BROWSE)),
+            CommandInfo::new(
+                "Plugin",
+                "Browse for a .vst3…",
+                Invocation::new(id::PLUGIN_BROWSE),
+            ),
         ]);
         for p in self.plugin_list() {
             out.push(CommandInfo::new(
@@ -68,7 +121,11 @@ impl CommandSource for HostApp {
             CommandInfo::new("Project", "Save", Invocation::new(id::PROJECT_SAVE)),
         ]);
         for (p, path) in &self.projects {
-            out.push(CommandInfo::new("Open project", p.name.clone(), Invocation::with(id::PROJECT_OPEN, path.display().to_string())));
+            out.push(CommandInfo::new(
+                "Open project",
+                p.name.clone(),
+                Invocation::with(id::PROJECT_OPEN, path.display().to_string()),
+            ));
         }
         out.extend(self.tools.commands(self.tool_target().as_ref()));
         out
@@ -129,7 +186,10 @@ impl HostApp {
                 self.set_octave(self.project.octave + step);
             }
             id::SAMPLE_RATE => {
-                let rate = arg.parse::<f64>().ok().and_then(|hz| SampleRate::new(hz).ok());
+                let rate = arg
+                    .parse::<f64>()
+                    .ok()
+                    .and_then(|hz| SampleRate::new(hz).ok());
                 if let Some(r) = rate.filter(|r| *r != self.project.sample_rate) {
                     self.project.sample_rate = r;
                     self.mark_dirty();
@@ -137,7 +197,10 @@ impl HostApp {
                 }
             }
             id::BLOCK => {
-                let block = arg.parse::<usize>().ok().and_then(std::num::NonZeroUsize::new);
+                let block = arg
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(std::num::NonZeroUsize::new);
                 if let Some(b) = block.filter(|b| *b != self.project.block_size) {
                     self.project.block_size = b;
                     self.mark_dirty();
@@ -152,7 +215,10 @@ impl HostApp {
             id::PROJECT_OPEN => self.open_project(PathBuf::from(arg)),
             tool if tool.starts_with(tools::PREFIX) => {
                 let target = self.tool_target();
-                match self.tools.start(&tool[tools::PREFIX.len()..], target.as_ref()) {
+                match self
+                    .tools
+                    .start(&tool[tools::PREFIX.len()..], target.as_ref())
+                {
                     Ok(()) => self.run(&Invocation::new(id::OUTPUT)),
                     Err(e) => self.fail(e),
                 }
@@ -189,7 +255,12 @@ impl HostApp {
 
     /// Every plugin the library knows (scanned once, refreshed on demand).
     pub(super) fn plugin_list(&self) -> &[PathBuf] {
-        self.plugins.get_or_init(|| library::scan_vst3(&library::vst3_dirs()).into_iter().chain(library::stages()).collect())
+        self.plugins.get_or_init(|| {
+            library::scan_vst3(&library::vst3_dirs())
+                .into_iter()
+                .chain(library::stages())
+                .collect()
+        })
     }
 
     /// The loaded plugin as a registry command's target, as currently

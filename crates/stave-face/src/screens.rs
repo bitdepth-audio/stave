@@ -23,11 +23,21 @@ pub fn grid(f: &Frame<'_>, r: Rect, s: &mut Scene, cols: u32, rows: u32) {
     let c = alpha(f.theme.palette.phosphor, 0.08);
     for i in 1..cols {
         let x = r.x + r.w * f64::from(i) / f64::from(cols);
-        s.stroke(Path::new().move_to(pt(x, r.y + 3.0)).line_to(pt(x, r.y + r.h - 3.0)), Stroke::new(c, 1.0));
+        s.stroke(
+            Path::new()
+                .move_to(pt(x, r.y + 3.0))
+                .line_to(pt(x, r.y + r.h - 3.0)),
+            Stroke::new(c, 1.0),
+        );
     }
     for i in 1..rows {
         let y = r.y + r.h * f64::from(i) / f64::from(rows);
-        s.stroke(Path::new().move_to(pt(r.x + 3.0, y)).line_to(pt(r.x + r.w - 3.0, y)), Stroke::new(c, 1.0));
+        s.stroke(
+            Path::new()
+                .move_to(pt(r.x + 3.0, y))
+                .line_to(pt(r.x + r.w - 3.0, y)),
+            Stroke::new(c, 1.0),
+        );
     }
 }
 
@@ -54,7 +64,10 @@ pub fn scope(f: &Frame<'_>, r: Rect, s: &mut Scene, channel: usize) {
         .step_by(step)
         .map(|i| {
             let x = r.x + 4.0 + (r.w - 8.0) * i as f64 / (n - 1) as f64;
-            pt(x, r.y + r.h / 2.0 - f64::from(buf[i]).clamp(-1.0, 1.0) * (r.h / 2.0 - 6.0))
+            pt(
+                x,
+                r.y + r.h / 2.0 - f64::from(buf[i]).clamp(-1.0, 1.0) * (r.h / 2.0 - 6.0),
+            )
         })
         .collect();
     glow_line(f, s, &pts);
@@ -66,7 +79,13 @@ pub fn spectrum(f: &Frame<'_>, r: Rect, s: &mut Scene, channel: usize, sample_ra
     grid(f, r, s, 10, 6);
     let mut buf = std::vec![0f32; 2048];
     let n = f.controller.capture(channel, &mut buf).min(2048);
-    let size = if n >= 2048 { 2048 } else if n >= 1024 { 1024 } else { return };
+    let size = if n >= 2048 {
+        2048
+    } else if n >= 1024 {
+        1024
+    } else {
+        return;
+    };
     let windowed: Vec<f32> = buf[..size]
         .iter()
         .enumerate()
@@ -89,14 +108,20 @@ pub fn spectrum(f: &Frame<'_>, r: Rect, s: &mut Scene, channel: usize, sample_ra
             let k = ((fr / sample_rate * size as f64) as usize).clamp(1, size / 2 - 1);
             let db = mags[k].max(mags[(k + 1).min(size / 2 - 1)]);
             let t = ((db + 90.0) / 90.0).clamp(0.0, 1.0);
-            pt(r.x + r.w * i as f64 / (bins - 1) as f64, r.y + r.h - 3.0 - t * (r.h - 8.0))
+            pt(
+                r.x + r.w * i as f64 / (bins - 1) as f64,
+                r.y + r.h - 3.0 - t * (r.h - 8.0),
+            )
         })
         .collect();
     let mut fill = Path::new().move_to(pt(r.x, r.y + r.h));
     for p in &pts {
         fill = fill.line_to(*p);
     }
-    s.solid(fill.line_to(pt(r.x + r.w, r.y + r.h)).close(), alpha(f.theme.palette.phosphor, 0.12));
+    s.solid(
+        fill.line_to(pt(r.x + r.w, r.y + r.h)).close(),
+        alpha(f.theme.palette.phosphor, 0.12),
+    );
     glow_line(f, s, &pts);
 }
 
@@ -105,7 +130,12 @@ pub fn spectrum(f: &Frame<'_>, r: Rect, s: &mut Scene, channel: usize, sample_ra
 pub fn curve(f: &Frame<'_>, r: Rect, s: &mut Scene) {
     grid(f, r, s, 4, 4);
     let faint = alpha(f.theme.palette.phosphor, 0.2);
-    s.stroke(Path::new().move_to(pt(r.x, r.y + r.h)).line_to(pt(r.x + r.w, r.y)), Stroke::new(faint, 1.0));
+    s.stroke(
+        Path::new()
+            .move_to(pt(r.x, r.y + r.h))
+            .line_to(pt(r.x + r.w, r.y)),
+        Stroke::new(faint, 1.0),
+    );
     let ys = f.controller.curve();
     if ys.len() < 2 {
         return;
@@ -116,7 +146,10 @@ pub fn curve(f: &Frame<'_>, r: Rect, s: &mut Scene) {
         .enumerate()
         .map(|(i, &y)| {
             let x = r.x + r.w * i as f64 / (n - 1) as f64;
-            pt(x, r.y + r.h / 2.0 - f64::from(y).clamp(-1.2, 1.2) / 1.2 * (r.h / 2.0 - 4.0))
+            pt(
+                x,
+                r.y + r.h / 2.0 - f64::from(y).clamp(-1.2, 1.2) / 1.2 * (r.h / 2.0 - 4.0),
+            )
         })
         .collect();
     glow_line(f, s, &pts);
@@ -124,7 +157,15 @@ pub fn curve(f: &Frame<'_>, r: Rect, s: &mut Scene) {
 
 /// An ADSR envelope: attack, decay and release as fractions of the
 /// screen's width (0–1 each), sustain as a level (0–1).
-pub fn envelope(f: &Frame<'_>, r: Rect, s: &mut Scene, attack: f64, decay: f64, sustain: f64, release: f64) {
+pub fn envelope(
+    f: &Frame<'_>,
+    r: Rect,
+    s: &mut Scene,
+    attack: f64,
+    decay: f64,
+    sustain: f64,
+    release: f64,
+) {
     grid(f, r, s, 8, 4);
     let (x0, y0, w, h) = (r.x + 6.0, r.y + r.h - 6.0, r.w - 12.0, r.h - 12.0);
     let seg = w / 3.6;
@@ -134,7 +175,13 @@ pub fn envelope(f: &Frame<'_>, r: Rect, s: &mut Scene, attack: f64, decay: f64, 
     let rel = hold + release.clamp(0.0, 1.0) * seg;
     let top = y0 - h;
     let sus = y0 - sustain.clamp(0.0, 1.0) * h;
-    let pts = [pt(x0, y0), pt(a, top), pt(d, sus), pt(hold, sus), pt(rel, y0)];
+    let pts = [
+        pt(x0, y0),
+        pt(a, top),
+        pt(d, sus),
+        pt(hold, sus),
+        pt(rel, y0),
+    ];
     let mut fill = Path::new().move_to(pts[0]);
     for p in &pts[1..] {
         fill = fill.line_to(*p);

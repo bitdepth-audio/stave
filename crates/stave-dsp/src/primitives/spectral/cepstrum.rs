@@ -90,7 +90,9 @@ fn polarity(h: &[f64]) -> f64 {
     let lead = if dc.abs() > 1e-6 * total {
         dc
     } else {
-        h.iter().copied().fold(0.0, |a: f64, v| if v.abs() > a.abs() { v } else { a })
+        h.iter()
+            .copied()
+            .fold(0.0, |a: f64, v| if v.abs() > a.abs() { v } else { a })
     };
     if lead < 0.0 {
         -1.0
@@ -109,9 +111,15 @@ mod tests {
         // the same magnitude, |1 − 2e^{−iω}|² = 5 − 4cos ω, are ±(2 − z⁻¹),
         // and the one with the same DC polarity (−1) is −2 + z⁻¹.
         let m = minimum_phase(&[1.0, -2.0]);
-        assert!((m[0] + 2.0).abs() < 1e-9 && (m[1] - 1.0).abs() < 1e-9, "{m:?}");
+        assert!(
+            (m[0] + 2.0).abs() < 1e-9 && (m[1] - 1.0).abs() < 1e-9,
+            "{m:?}"
+        );
         let m = minimum_phase(&[-1.0, 2.0]);
-        assert!((m[0] - 2.0).abs() < 1e-9 && (m[1] + 1.0).abs() < 1e-9, "{m:?}");
+        assert!(
+            (m[0] - 2.0).abs() < 1e-9 && (m[1] + 1.0).abs() < 1e-9,
+            "{m:?}"
+        );
     }
 
     #[test]

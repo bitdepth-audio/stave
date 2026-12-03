@@ -36,11 +36,19 @@ pub struct Sweep {
 ///
 /// # Valid ranges
 /// Any grid the model builds at.
-pub fn sweep<D: Design>(design: &D, axes: &[(&str, Vec<f64>)], quantities: &[Quantity], bench: &Bench) -> Result<Sweep, Error> {
+pub fn sweep<D: Design>(
+    design: &D,
+    axes: &[(&str, Vec<f64>)],
+    quantities: &[Quantity],
+    bench: &Bench,
+) -> Result<Sweep, Error> {
     if axes.is_empty() || axes.iter().any(|(_, v)| v.is_empty()) {
         return Err(Error::Empty("grid axis values"));
     }
-    let index: Vec<usize> = axes.iter().map(|(n, _)| index_of(design, n)).collect::<Result<_, _>>()?;
+    let index: Vec<usize> = axes
+        .iter()
+        .map(|(n, _)| index_of(design, n))
+        .collect::<Result<_, _>>()?;
     let base = nominal(design);
     let total: usize = axes.iter().map(|(_, v)| v.len()).product();
     let mut grid = Vec::with_capacity(total);
@@ -82,7 +90,10 @@ pub struct Sensitivity {
 impl Sensitivity {
     /// The slope of `quantity` (its index) in `parameter`, per %.
     pub fn per_percent(&self, parameter: &str, quantity: usize) -> Option<f64> {
-        let p = self.parameters.iter().position(|n| n.eq_ignore_ascii_case(parameter))?;
+        let p = self
+            .parameters
+            .iter()
+            .position(|n| n.eq_ignore_ascii_case(parameter))?;
         self.slopes.get(p)?.get(quantity).copied()
     }
 
@@ -129,7 +140,11 @@ impl Sensitivity {
 ///
 /// # Valid ranges
 /// Parameters with nonzero nominal values; quantities smooth across ±`step`.
-pub fn sensitivity<D: Design>(design: &D, quantities: &[Quantity], bench: &Bench) -> Result<Sensitivity, Error> {
+pub fn sensitivity<D: Design>(
+    design: &D,
+    quantities: &[Quantity],
+    bench: &Bench,
+) -> Result<Sensitivity, Error> {
     let base = nominal(design);
     let h = bench.step;
     let mut points = vec![base.clone()];

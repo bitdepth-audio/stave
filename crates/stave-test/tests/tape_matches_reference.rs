@@ -10,14 +10,14 @@
 //! `akai4000d_flutter`), each with its method and uncertainty. A miss is
 //! a **known gap**: asserted still a miss and no worse than recorded.
 
-use stave_dsp::physical::tape::{
-    Capstan, Chowdhury, Condition, Drift, Flutter, Formulation, Machine, Motor, Phase, Playback,
-    PlayHead, Recording, Spacing, Stop, Transport,
-};
-use stave_dsp::Oversampled;
 use stave_dsp::circuit::devices::magnetic::{JilesAtherton, JilesAthertonCore};
 use stave_dsp::circuit::methods::newton::NewtonSettings;
+use stave_dsp::physical::tape::{
+    Capstan, Chowdhury, Condition, Drift, Flutter, Formulation, Machine, Motor, Phase, PlayHead,
+    Playback, Recording, Spacing, Stop, Transport,
+};
 use stave_dsp::primitives::spectral::{Complex, Fft};
+use stave_dsp::Oversampled;
 use stave_dsp::Stage;
 use stave_measure::aliasing::SteppedTone;
 use stave_test::reference::Datasheet;
@@ -33,7 +33,9 @@ fn fir_db(taps: &[f64], hz: f64, rate: f64) -> f64 {
     let (re, im) = taps
         .iter()
         .enumerate()
-        .fold((0.0, 0.0), |(re, im), (j, h)| (re + h * (w * j as f64).cos(), im + h * (w * j as f64).sin()));
+        .fold((0.0, 0.0), |(re, im), (j, h)| {
+            (re + h * (w * j as f64).cos(), im + h * (w * j as f64).sin())
+        });
     10.0 * (re * re + im * im).max(1e-300).log10()
 }
 
@@ -55,7 +57,10 @@ fn loss_filter_matches_the_gap_loss_formula_at_every_speed() {
                         continue;
                     }
                     let e = (fir_db(&taps, hz, rate) - formula).abs();
-                    assert!(e <= LOSS_DB, "{rate} Hz, {ips} ips, {phase:?}: {e:.3} dB at {hz:.0} Hz");
+                    assert!(
+                        e <= LOSS_DB,
+                        "{rate} Hz, {ips} ips, {phase:?}: {e:.3} dB at {hz:.0} Hz"
+                    );
                     worst = worst.max(e);
                 }
             }
@@ -75,7 +80,12 @@ fn loss_filter_matches_chowdhury_fig_3() {
     // removing the mean offset, and the offset is reported.
     let sheet = Datasheet::load("chowdhury2019_fig3_loss");
     let curve = &sheet.curves()[0].reference;
-    let mut p = Playback::new(Machine::TC260.play, Formulation::FERRIC.thickness, Machine::ips(15.0), Phase::Linear);
+    let mut p = Playback::new(
+        Machine::TC260.play,
+        Formulation::FERRIC.thickness,
+        Machine::ips(15.0),
+        Phase::Linear,
+    );
     p.prepare(48_000.0);
     let taps: Vec<f64> = p.taps().collect();
     let pairs: Vec<(f64, f64)> = curve
@@ -86,10 +96,16 @@ fn loss_filter_matches_chowdhury_fig_3() {
         .map(|(&hz, &db)| (db, fir_db(&taps, hz, 48_000.0)))
         .collect();
     let offset = pairs.iter().map(|(fig, ours)| fig - ours).sum::<f64>() / pairs.len() as f64;
-    let worst = pairs.iter().map(|(fig, ours)| (fig - ours - offset).abs()).fold(0.0, f64::max);
+    let worst = pairs
+        .iter()
+        .map(|(fig, ours)| (fig - ours - offset).abs())
+        .fold(0.0, f64::max);
     let budget = sheet.uncertainty_y().at(0.0) + 0.3;
     println!("E8 | playback loss vs Chowdhury Fig. 3 | shape {worst:.2} dB (offset {offset:.2} dB) | budget {budget:.2} dB | pass");
-    assert!(worst <= budget && (0.8..1.6).contains(&offset), "{worst} {offset}");
+    assert!(
+        worst <= budget && (0.8..1.6).contains(&offset),
+        "{worst} {offset}"
+    );
 }
 
 /// A settled loop of `model` under `peak` A/m, normalised: the descending
@@ -110,7 +126,10 @@ fn loop_shape(model: JilesAtherton, peak: f64, at: &[f64]) -> Vec<f64> {
     let mp = last[0].1;
     at.iter()
         .map(|&x| {
-            let w = last.windows(2).find(|w| (w[0].0 - x) * (w[1].0 - x) <= 0.0).expect("on the branch");
+            let w = last
+                .windows(2)
+                .find(|w| (w[0].0 - x) * (w[1].0 - x) <= 0.0)
+                .expect("on the branch");
             let f = (x - w[0].0) / (w[1].0 - w[0].0);
             (w[0].1 + f * (w[1].1 - w[0].1)) / mp
         })
@@ -137,10 +156,17 @@ fn hysteresis_loop_against_chowdhury_fig_2() {
         ("Jiles & Atherton 1986 steel", steel, 0.27),
     ] {
         let ours = loop_shape(model, 2_000.0, curve.abscissa());
-        let worst = ours.iter().zip(curve.values()).map(|(a, b)| (a - b).abs()).fold(0.0, f64::max);
+        let worst = ours
+            .iter()
+            .zip(curve.values())
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0, f64::max);
         println!("E8 | Fig. 2 loop shape, {name} at 2 kA/m | worst {:.3} of peak | budget {budget:.3} | known gap", worst);
         assert!(worst > budget, "{name}: {worst} now passes: promote");
-        assert!(worst <= recorded, "{name}: {worst} worse than recorded {recorded}");
+        assert!(
+            worst <= recorded,
+            "{name}: {worst} worse than recorded {recorded}"
+        );
     }
 }
 
@@ -157,7 +183,9 @@ fn tone(rate: f64, dbfs: f64, bias: f64) -> (f64, f64) {
     let total = (rate * 0.3) as usize;
     let start = total - (period * 100.0).round() as usize;
     let y: Vec<f64> = (0..total)
-        .map(|n| f64::from(deck.tick((a * (std::f64::consts::TAU * n as f64 / period).sin()) as f32)))
+        .map(|n| {
+            f64::from(deck.tick((a * (std::f64::consts::TAU * n as f64 / period).sin()) as f32))
+        })
         .collect();
     let y = &y[start..];
     let h = |k: f64| {
@@ -184,7 +212,10 @@ fn harmonics_against_bias() {
         rows.push((g, h3));
     }
     assert!(rows[0].1 > rows[3].1 + 30.0, "the dead zone: {rows:?}");
-    assert!(rows[1].0 > rows[3].0 && rows[3].0 > rows[4].0, "sensitivity falls past its peak: {rows:?}");
+    assert!(
+        rows[1].0 > rows[3].0 && rows[3].0 > rows[4].0,
+        "sensitivity falls past its peak: {rows:?}"
+    );
 }
 
 #[test]
@@ -214,7 +245,11 @@ fn aliasing_at_the_host_rate() {
                 move |x: f32| record.tick(x)
             });
             let worst = report.worst_audible();
-            let verdict = if held { "pass" } else { "reported (bias beats)" };
+            let verdict = if held {
+                "pass"
+            } else {
+                "reported (bias beats)"
+            };
             println!(
                 "E8 | record side at 48 kHz, peak {amplitude}, {low}-{high} Hz | worst audible inharmonic {:.1} dB at {:.0} Hz (worst bin {:.0} Hz) | budget {budget} dB | {verdict}",
                 worst.audible_db, worst.hz, worst.worst_hz
@@ -262,7 +297,9 @@ fn flutter_matches_the_measured_spectrum() {
     }
     let got_rms = (x.iter().map(|v| v * v).sum::<f64>() / x.len() as f64).sqrt();
     // Welch: Hann, half overlap, power per bin.
-    let hann: Vec<f64> = (0..segment).map(|i| 0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / segment as f64).cos()).collect();
+    let hann: Vec<f64> = (0..segment)
+        .map(|i| 0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / segment as f64).cos())
+        .collect();
     let bins = segment / 2;
     let mut power = vec![0.0; bins];
     let mut count = 0;
@@ -283,22 +320,39 @@ fn flutter_matches_the_measured_spectrum() {
     // Band powers, ours against the table's, each relative
     // to its own total over the table's range (the table's 0 dB is the
     // figure's own).
-    let table: Vec<(f64, f64)> = spectrum.abscissa().iter().copied().zip(spectrum.values().iter().copied()).collect();
+    let table: Vec<(f64, f64)> = spectrum
+        .abscissa()
+        .iter()
+        .copied()
+        .zip(spectrum.values().iter().copied())
+        .collect();
     let bin_hz = 100.0 / segment as f64;
     let band = |lo: f64, hi: f64| -> (f64, f64) {
-        let ours: f64 = (0..bins).filter(|&k| (lo..hi).contains(&(k as f64 * bin_hz))).map(|k| power[k] / count as f64).sum();
-        let theirs: f64 = table.iter().filter(|(hz, _)| (lo..hi).contains(hz)).map(|(_, db)| 10f64.powf(db / 10.0)).sum();
+        let ours: f64 = (0..bins)
+            .filter(|&k| (lo..hi).contains(&(k as f64 * bin_hz)))
+            .map(|k| power[k] / count as f64)
+            .sum();
+        let theirs: f64 = table
+            .iter()
+            .filter(|(hz, _)| (lo..hi).contains(hz))
+            .map(|(_, db)| 10f64.powf(db / 10.0))
+            .sum();
         (ours, theirs)
     };
     // Octave bands from the table's first bin: a strong line's leakage
     // (Hann) and its phase walk spread it across a third-octave's edge.
     let mut edges: Vec<f64> = (0..7).map(|i| 0.58 * 2f64.powi(i)).collect();
     edges.push(50.0);
-    let bands: Vec<(f64, f64, f64)> = edges.windows(2).map(|w| {
-        let (o, t) = band(w[0], w[1]);
-        (w[0], o, t)
-    }).collect();
-    let (ours_total, theirs_total): (f64, f64) = bands.iter().fold((0.0, 0.0), |(a, b), (_, o, t)| (a + o, b + t));
+    let bands: Vec<(f64, f64, f64)> = edges
+        .windows(2)
+        .map(|w| {
+            let (o, t) = band(w[0], w[1]);
+            (w[0], o, t)
+        })
+        .collect();
+    let (ours_total, theirs_total): (f64, f64) = bands
+        .iter()
+        .fold((0.0, 0.0), |(a, b), (_, o, t)| (a + o, b + t));
     let mut worst: f64 = 0.0;
     for (lo, o, t) in &bands {
         let e = 10.0 * ((o / ours_total) / (t / theirs_total)).log10();
@@ -307,7 +361,12 @@ fn flutter_matches_the_measured_spectrum() {
     }
     let rms_err = got_rms / rms - 1.0;
     println!("E8 | flutter spectrum, octave bands | worst {worst:.2} dB | budget 1.5 dB | pass");
-    println!("E8 | flutter rms {:.4} ms against {:.4} ms | {:+.1}% | budget 5% | pass", got_rms * 1e3, rms * 1e3, 100.0 * rms_err);
+    println!(
+        "E8 | flutter rms {:.4} ms against {:.4} ms | {:+.1}% | budget 5% | pass",
+        got_rms * 1e3,
+        rms * 1e3,
+        100.0 * rms_err
+    );
     assert!(worst <= 1.5, "{worst}");
     assert!(rms_err.abs() <= 0.05, "{got_rms} vs {rms}");
 }
@@ -330,7 +389,12 @@ fn transport_off_is_bit_identical() {
     recording.set_bias_samples(14);
     let mut record = Oversampled::linear(recording, 15);
     let mut flutter = Flutter::new(Transport::AKAI_4000D);
-    let mut play = Playback::new(machine.play, machine.formulation.thickness, machine.speed, Phase::Linear);
+    let mut play = Playback::new(
+        machine.play,
+        machine.formulation.thickness,
+        machine.speed,
+        Phase::Linear,
+    );
     record.prepare(48_000.0);
     flutter.prepare(48_000.0);
     play.prepare(48_000.0);
@@ -345,7 +409,8 @@ fn transport_off_is_bit_identical() {
         let x = 0.5 * (std::f32::consts::TAU * 997.0 * n as f32 / 48e3).sin();
         let today = play.tick(flutter.tick(record.tick(x)));
         let (a, b) = (plain.tick(x), off.tick(x));
-        differ += usize::from(a.to_bits() != today.to_bits()) + usize::from(b.to_bits() != today.to_bits());
+        differ += usize::from(a.to_bits() != today.to_bits())
+            + usize::from(b.to_bits() != today.to_bits());
     }
     println!("H5 | everything off against E8's chain, 24 000 samples | {differ} differing | budget 0 (bit-identical) | pass");
     assert_eq!(differ, 0);
@@ -366,7 +431,11 @@ fn spacing_loss_matches_eq_13() {
                 if extra * 1e-6 / speed > 1e-4 {
                     continue; // beyond 100 µs of travel: the valid range
                 }
-                let held = Condition { wear: 1.0, wear_um: extra, ..Condition::NONE };
+                let held = Condition {
+                    wear: 1.0,
+                    wear_um: extra,
+                    ..Condition::NONE
+                };
                 let mut s = Spacing::new(held, 1);
                 s.set_speed(speed);
                 s.prepare(rate as f32);
@@ -375,7 +444,15 @@ fn spacing_loss_matches_eq_13() {
                     .collect();
                 assert_eq!(s.clamps(), 0);
                 let near = Playback::new(head, thickness, speed, Phase::Linear);
-                let far = Playback::new(PlayHead { spacing: head.spacing + extra * 1e-6, ..head }, thickness, speed, Phase::Linear);
+                let far = Playback::new(
+                    PlayHead {
+                        spacing: head.spacing + extra * 1e-6,
+                        ..head
+                    },
+                    thickness,
+                    speed,
+                    Phase::Linear,
+                );
                 let mut case: f64 = 0.0;
                 let mut hz = 20.0;
                 while hz <= 20_000.0 {
@@ -389,7 +466,10 @@ fn spacing_loss_matches_eq_13() {
                     hz *= 2f64.powf(1.0 / 24.0);
                 }
                 worst = worst.max(case);
-                assert!(case <= LOSS_DB, "{ips} ips, {rate} Hz, {extra} µm: {case} dB");
+                assert!(
+                    case <= LOSS_DB,
+                    "{ips} ips, {rate} Hz, {extra} µm: {case} dB"
+                );
             }
         }
     }
@@ -399,7 +479,11 @@ fn spacing_loss_matches_eq_13() {
     // 54.6·d/λ dB: a 20 mm joint (105 ms), its middle 5 ms read.
     let speed = Machine::ips(7.5);
     for depth in [1.0, 3.0, 8.0] {
-        let joint = Condition { joint_um: depth, joint_mm: 20.0, ..Condition::NONE };
+        let joint = Condition {
+            joint_um: depth,
+            joint_mm: 20.0,
+            ..Condition::NONE
+        };
         let mut s = Spacing::new(joint, 1);
         s.set_speed(speed);
         s.prepare(48_000.0);
@@ -416,10 +500,13 @@ fn spacing_loss_matches_eq_13() {
         // The joint's middle in the output: begun at 2d, delayed d.
         let middle = 3 * d + length / 2;
         let window = &y[middle - 120..middle + 120];
-        let (re, im) = window.iter().enumerate().fold((0.0, 0.0), |(re, im), (i, v)| {
-            let w = std::f64::consts::TAU * 10_000.0 * i as f64 / 48_000.0;
-            (re + v * w.cos(), im + v * w.sin())
-        });
+        let (re, im) = window
+            .iter()
+            .enumerate()
+            .fold((0.0, 0.0), |(re, im), (i, v)| {
+                let w = std::f64::consts::TAU * 10_000.0 * i as f64 / 48_000.0;
+                (re + v * w.cos(), im + v * w.sin())
+            });
         let got = 20.0 * (2.0 * (re * re + im * im).sqrt() / 240.0).log10();
         let want = -54.6 * depth * 1e-6 / (speed / 10_000.0);
         println!("H5 | joint of {depth} µm at 10 kHz, 7.5 ips | {got:.2} dB against 54.6·d/λ = {want:.2} dB | budget 0.5 dB | pass");
@@ -461,17 +548,32 @@ fn dropouts_have_their_process_statistics() {
     let tail = depths.iter().filter(|&&d| d > 3.0).count() as f64 / n;
     let (log_mean, log_var) = moments(&logs);
     let p = (-2f64).exp();
-    println!("H5 | dropouts: {n} in {seconds} s against {expect} | z {rate_z:+.2} | budget 3 | pass");
+    println!(
+        "H5 | dropouts: {n} in {seconds} s against {expect} | z {rate_z:+.2} | budget 3 | pass"
+    );
     println!("H5 | gaps: mean {gap_mean:.5} s against 0.1, CV {gap_cv:.4} against 1 | budget 2 % / 5 % | pass");
     println!("H5 | depth: mean {depth_mean:.4} µm against 1.5, P(> 2·mean) {tail:.4} against {p:.4} | budget 3 SE | pass");
     println!("H5 | duration: ln mean {log_mean:.4} against {:.4}, spread {:.4} against 0.5 | budget 3 SE / 3 % | pass", (4e-3f64).ln(), log_var.sqrt());
     assert!(rate_z.abs() < 3.0, "{rate_z}");
     assert!((gap_mean / 0.1 - 1.0).abs() < 0.02, "{gap_mean}");
     assert!((gap_cv - 1.0).abs() < 0.05, "{gap_cv}");
-    assert!((depth_mean - 1.5).abs() < 3.0 * 1.5 / n.sqrt(), "{depth_mean}");
-    assert!((tail - p).abs() < 3.0 * (p * (1.0 - p) / n).sqrt(), "{tail}");
-    assert!((log_mean - (4e-3f64).ln()).abs() < 3.0 * 0.5 / n.sqrt(), "{log_mean}");
-    assert!((log_var.sqrt() / 0.5 - 1.0).abs() < 0.03, "{}", log_var.sqrt());
+    assert!(
+        (depth_mean - 1.5).abs() < 3.0 * 1.5 / n.sqrt(),
+        "{depth_mean}"
+    );
+    assert!(
+        (tail - p).abs() < 3.0 * (p * (1.0 - p) / n).sqrt(),
+        "{tail}"
+    );
+    assert!(
+        (log_mean - (4e-3f64).ln()).abs() < 3.0 * 0.5 / n.sqrt(),
+        "{log_mean}"
+    );
+    assert!(
+        (log_var.sqrt() / 0.5 - 1.0).abs() < 0.03,
+        "{}",
+        log_var.sqrt()
+    );
 }
 
 #[test]
@@ -479,11 +581,20 @@ fn capstan_drift_has_its_process_statistics() {
     // σ = 0.2 %, τ = 50 ms, the loop's τs = 200 ms, at 1 kHz for 2²²
     // samples: about 20 000 of the loop's time constants.
     let (sigma, tau, servo, rate) = (2e-3, 0.05, 0.2, 1_000.0);
-    let mut c = Capstan::new(21).with_drift(Drift { rms: sigma, tau_s: tau }).with_servo(stave_dsp::units::seconds(servo));
+    let mut c = Capstan::new(21)
+        .with_drift(Drift {
+            rms: sigma,
+            tau_s: tau,
+        })
+        .with_servo(stave_dsp::units::seconds(servo));
     c.prepare(rate as f32);
     let base = f64::from(c.latency()) / rate;
     let n = 1 << 22;
-    let (mut eps, mut delivered, mut lag) = (Vec::with_capacity(n), Vec::with_capacity(n), Vec::with_capacity(n));
+    let (mut eps, mut delivered, mut lag) = (
+        Vec::with_capacity(n),
+        Vec::with_capacity(n),
+        Vec::with_capacity(n),
+    );
     for _ in 0..n {
         c.tick(0.0);
         eps.push(c.speed_error());
@@ -499,14 +610,27 @@ fn capstan_drift_has_its_process_statistics() {
     let e = var / (sigma * sigma) - 1.0;
     let ed = var_delivered / want_delivered - 1.0;
     let el = var_lag / want_lag - 1.0;
-    println!("H5 | drift: speed error variance {:+.2} % of σ² | budget 4 % | pass", 100.0 * e);
-    println!("H5 | drift: delivered speed variance {:+.2} % of σ²·τs/(τ + τs) | budget 6 % | pass", 100.0 * ed);
-    println!("H5 | drift: lag variance {:+.2} % of σ²·τ·τs²/(τ + τs) | budget 6 % | pass", 100.0 * el);
+    println!(
+        "H5 | drift: speed error variance {:+.2} % of σ² | budget 4 % | pass",
+        100.0 * e
+    );
+    println!(
+        "H5 | drift: delivered speed variance {:+.2} % of σ²·τs/(τ + τs) | budget 6 % | pass",
+        100.0 * ed
+    );
+    println!(
+        "H5 | drift: lag variance {:+.2} % of σ²·τ·τs²/(τ + τs) | budget 6 % | pass",
+        100.0 * el
+    );
     assert!(e.abs() < 0.04, "{var}");
     assert!(ed.abs() < 0.06, "{var_delivered} vs {want_delivered}");
     assert!(el.abs() < 0.06, "{var_lag} vs {want_lag}");
     for lag_samples in [25usize, 50, 100] {
-        let r = eps[..n - lag_samples].iter().zip(&eps[lag_samples..]).map(|(a, b)| a * b).sum::<f64>()
+        let r = eps[..n - lag_samples]
+            .iter()
+            .zip(&eps[lag_samples..])
+            .map(|(a, b)| a * b)
+            .sum::<f64>()
             / (n - lag_samples) as f64
             / var;
         let want = (-(lag_samples as f64) / (tau * rate)).exp();
@@ -588,7 +712,10 @@ fn capstan_ramps_follow_their_time_constants() {
     }
     let settled = (c.lag() * rate - d).abs();
     println!("H5 | spin-up from rest (τ = {} s): pitch against the speed over {periods} periods, worst {:.3} % | budget 0.5 % | pass", motor.start_s, 100.0 * worst);
-    println!("H5 | spin-up: lag {settled:.2e} samples off its base after {:.0} τ | budget 0.01 | pass", 8.0 / motor.start_s);
+    println!(
+        "H5 | spin-up: lag {settled:.2e} samples off its base after {:.0} τ | budget 0.01 | pass",
+        8.0 / motor.start_s
+    );
     assert!(worst < 5e-3, "{worst}");
     assert!(settled < 0.01, "{settled}");
     assert_eq!(c.clamps(), 0);

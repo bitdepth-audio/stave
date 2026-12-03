@@ -9,8 +9,8 @@ use crate::sync::zeroed_array;
 
 use crate::breakpoint::BreakpointSlot;
 use crate::capture::CaptureFrame;
-use crate::slot::TapSlot;
 use crate::events::{Event, Events};
+use crate::slot::TapSlot;
 use crate::{Messages, ABI_VERSION, CURVE_POINTS, MAX_BREAKPOINTS, MAX_TAPS};
 
 const PLUGIN_CAPTURE: u8 = 1;
@@ -73,7 +73,9 @@ impl Telemetry {
     pub fn shared(&self) -> Arc<Telemetry> {
         // Every `Telemetry` is built by `new`, inside its `Arc`, and
         // `&self` proves that `Arc` is alive.
-        self.me.upgrade().expect("a Telemetry lives in the Arc `new` made")
+        self.me
+            .upgrade()
+            .expect("a Telemetry lives in the Arc `new` made")
     }
 
     /// The layout version this block was built with ([`ABI_VERSION`]).

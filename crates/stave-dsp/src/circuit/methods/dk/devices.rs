@@ -7,13 +7,13 @@
 //! capacitor in the network (the module docs of [`super`] derive the
 //! split).
 
+use crate::circuit::devices::bjt::{Bjt, GummelPoon};
 use crate::circuit::devices::diode::Junction;
+use crate::circuit::devices::jfet::{self, Jfet};
+use crate::circuit::devices::mosfet::{self, Mosfet};
 use crate::circuit::devices::opamp::Prepared;
 use crate::circuit::devices::ota::{BipolarPair, Ota};
 use crate::circuit::devices::pentode::{koren::Koren as PentodeKoren, Pentode};
-use crate::circuit::devices::bjt::{Bjt, GummelPoon};
-use crate::circuit::devices::jfet::{self, Jfet};
-use crate::circuit::devices::mosfet::{self, Mosfet};
 use crate::circuit::devices::triode::{Triode, Tube};
 use crate::circuit::netlist::expr::{Dual, Tape, MAX_CONTROLS};
 
@@ -48,7 +48,10 @@ pub(crate) enum Device {
     Jfet(jfet::ShichmanHodges),
     /// Controls (gate–source, drain–source[, bulk–source]); output the
     /// drain current. `bulk` is false with the bulk tied to the source.
-    Mosfet { mosfet: mosfet::ShichmanHodges, bulk: bool },
+    Mosfet {
+        mosfet: mosfet::ShichmanHodges,
+        bulk: bool,
+    },
     /// Controls as the tape numbers them; one output.
     Expression { tape: Tape, stack: Vec<Dual> },
 }
@@ -142,7 +145,10 @@ impl Nonlinear {
                 }
             }
             Device::Triode(t) => {
-                let (vgk, vpk) = (sign_read(&self.controls, v, 0), sign_read(&self.controls, v, 1));
+                let (vgk, vpk) = (
+                    sign_read(&self.controls, v, 0),
+                    sign_read(&self.controls, v, 1),
+                );
                 let c = t.currents(vgk, vpk);
                 let ((gg, sg), (gp, sp)) = (self.controls[0], self.controls[1]);
                 q[o] = c.plate;
@@ -158,7 +164,8 @@ impl Nonlinear {
                     sign_read(&self.controls, v, 2),
                 );
                 let c = t.currents(vg, vs, vp);
-                let ((gg, sg), (gs, ss), (gp, sp)) = (self.controls[0], self.controls[1], self.controls[2]);
+                let ((gg, sg), (gs, ss), (gp, sp)) =
+                    (self.controls[0], self.controls[1], self.controls[2]);
                 q[o] = c.plate;
                 q[o + 1] = c.screen;
                 jq[o * nv + gg] += c.plate_per_grid_volt * sg;
@@ -168,7 +175,10 @@ impl Nonlinear {
                 jq[(o + 1) * nv + gs] += c.screen_per_screen_volt * ss;
             }
             Device::OpAmp(a) => {
-                let (vd, vn) = (sign_read(&self.controls, v, 0), sign_read(&self.controls, v, 1));
+                let (vd, vn) = (
+                    sign_read(&self.controls, v, 0),
+                    sign_read(&self.controls, v, 1),
+                );
                 let c = a.current(vd, vn);
                 let ((gd, sd), (gn, sn)) = (self.controls[0], self.controls[1]);
                 q[o] = c.amps;
@@ -176,7 +186,10 @@ impl Nonlinear {
                 jq[o * nv + gn] += c.per_node_volt * sn;
             }
             Device::Ota(a) => {
-                let (vd, vb) = (sign_read(&self.controls, v, 0), sign_read(&self.controls, v, 1));
+                let (vd, vb) = (
+                    sign_read(&self.controls, v, 0),
+                    sign_read(&self.controls, v, 1),
+                );
                 let c = a.currents(vd, vb);
                 let ((gd, sd), (gb, sb)) = (self.controls[0], self.controls[1]);
                 q[o] = c.output;
@@ -186,7 +199,10 @@ impl Nonlinear {
                 jq[(o + 1) * nv + gb] += (c.bias_per_bias_volt - SHUNT) * sb;
             }
             Device::Bjt(t) => {
-                let (vbe, vbc) = (sign_read(&self.controls, v, 0), sign_read(&self.controls, v, 1));
+                let (vbe, vbc) = (
+                    sign_read(&self.controls, v, 0),
+                    sign_read(&self.controls, v, 1),
+                );
                 let c = if self.charges.is_empty() {
                     t.currents(vbe, vbc)
                 } else {
@@ -224,12 +240,19 @@ impl Nonlinear {
                 jq[(o + 1) * nv + gc] += (c.base_per_vbc - SHUNT) * sc;
             }
             Device::Jfet(t) => {
-                let (vgs, vgd) = (sign_read(&self.controls, v, 0), sign_read(&self.controls, v, 1));
+                let (vgs, vgd) = (
+                    sign_read(&self.controls, v, 0),
+                    sign_read(&self.controls, v, 1),
+                );
                 let c = t.currents(vgs, vgd);
                 if !self.charges.is_empty() {
                     let [gs, gd] = t.gate_charges(vgs, vgd);
                     for ch in &self.charges {
-                        let ((charge, cap), local) = if ch.slot == Slot::GateSource { (gs, 0) } else { (gd, 1) };
+                        let ((charge, cap), local) = if ch.slot == Slot::GateSource {
+                            (gs, 0)
+                        } else {
+                            (gd, 1)
+                        };
                         store(ch, charge, &[(local, cap)], jq);
                     }
                 }
@@ -242,8 +265,15 @@ impl Nonlinear {
                 jq[(o + 1) * nv + gd] += (c.gate_per_vgd - SHUNT) * sd;
             }
             Device::Mosfet { mosfet, bulk } => {
-                let (vgs, vds) = (sign_read(&self.controls, v, 0), sign_read(&self.controls, v, 1));
-                let vbs = if *bulk { sign_read(&self.controls, v, 2) } else { 0.0 };
+                let (vgs, vds) = (
+                    sign_read(&self.controls, v, 0),
+                    sign_read(&self.controls, v, 1),
+                );
+                let vbs = if *bulk {
+                    sign_read(&self.controls, v, 2)
+                } else {
+                    0.0
+                };
                 let c = mosfet.currents(vgs, vds, vbs);
                 for ch in &self.charges {
                     // Each bulk junction across its own control.
@@ -303,7 +333,10 @@ impl Nonlinear {
     pub fn limit(&self, new: &mut [f64], old: &[f64]) {
         let pair = |limit: &dyn Fn([f64; 2], [f64; 2]) -> [f64; 2], new: &mut [f64]| {
             let ((a, sa), (b, sb)) = (self.controls[0], self.controls[1]);
-            let l = limit([sa * new[a], sb * new[b]], [self.local(old, 0), self.local(old, 1)]);
+            let l = limit(
+                [sa * new[a], sb * new[b]],
+                [self.local(old, 0), self.local(old, 1)],
+            );
             new[a] = sa * l[0];
             new[b] = sb * l[1];
         };

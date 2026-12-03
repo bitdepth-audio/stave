@@ -1,7 +1,9 @@
 use super::*;
 
 fn input(n: usize) -> Vec<f32> {
-    (0..n).map(|i| ((i * 37) % 101) as f32 / 50.0 - 1.0).collect()
+    (0..n)
+        .map(|i| ((i * 37) % 101) as f32 / 50.0 - 1.0)
+        .collect()
 }
 
 #[test]
@@ -31,7 +33,14 @@ fn at_speed_it_is_a_pure_delay_of_its_latency() {
 
 #[test]
 fn a_seed_replays() {
-    let make = || Capstan::new(9).with_drift(Drift::LOOSE).with_splices(Splices { per_minute: 600.0, ..Splices::EDITED });
+    let make = || {
+        Capstan::new(9)
+            .with_drift(Drift::LOOSE)
+            .with_splices(Splices {
+                per_minute: 600.0,
+                ..Splices::EDITED
+            })
+    };
     let (mut a, mut b) = (make(), make());
     let x = input(48_000);
     let ya: Vec<f32> = x.iter().map(|&v| a.tick(v)).collect();
@@ -63,9 +72,18 @@ fn stopping_falls_silent_and_starting_comes_back_in_time() {
     assert!(y[40_000..60_000].iter().all(|&v| v == 0.0));
     // 25 spin-up time constants later the lag is back on its base.
     let settled = 60_000 + 25 * 2_400;
-    assert!((c.lag() * 8_000.0 - d as f64).abs() < 0.05, "{} vs {d}", c.lag() * 8_000.0);
+    assert!(
+        (c.lag() * 8_000.0 - d as f64).abs() < 0.05,
+        "{} vs {d}",
+        c.lag() * 8_000.0
+    );
     for n in settled..x.len() {
-        assert!((y[n] - x[n - d]).abs() < 2e-3, "{n}: {} vs {}", y[n], x[n - d]);
+        assert!(
+            (y[n] - x[n - d]).abs() < 2e-3,
+            "{n}: {} vs {}",
+            y[n],
+            x[n - d]
+        );
     }
 }
 

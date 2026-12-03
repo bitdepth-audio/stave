@@ -5,9 +5,9 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use stave::prelude::*;
+use stave_host::drive::Driver;
 use stave_host::instance::Instance;
 use stave_host::note::NoteSchedule;
-use stave_host::drive::Driver;
 use stave_measure::signal::Impulse;
 use stave_test::{checks, PluginHarness};
 
@@ -18,7 +18,9 @@ struct Level {
 
 impl Default for Level {
     fn default() -> Self {
-        Level { level: FloatParam::new(ParamId(1), "Level", Range::linear(0.0, 2.0)).default(1.0) }
+        Level {
+            level: FloatParam::new(ParamId(1), "Level", Range::linear(0.0, 2.0)).default(1.0),
+        }
     }
 }
 
@@ -32,13 +34,20 @@ impl Plugin for HighRateNan {
     const INFO: Info = info_const("com.stave.test.high-rate-nan");
     type Params = Level;
     fn new(p: &Arc<Level>, _: &Telemetry) -> Self {
-        HighRateNan { p: p.clone(), rate: 48_000.0 }
+        HighRateNan {
+            p: p.clone(),
+            rate: 48_000.0,
+        }
     }
     fn prepare(&mut self, env: &Environment) {
         self.rate = env.sample_rate;
     }
     fn process(&mut self, block: &mut Block<'_>) {
-        let g = if self.rate > 200_000.0 { f32::NAN } else { self.p.level.value() };
+        let g = if self.rate > 200_000.0 {
+            f32::NAN
+        } else {
+            self.p.level.value()
+        };
         let (input, output) = block.io();
         for (x, y) in input.channels().zip(output.channels_mut()) {
             for (x, y) in x.iter().zip(y) {
@@ -49,7 +58,12 @@ impl Plugin for HighRateNan {
 }
 
 const fn info_const(id: &'static str) -> Info {
-    Info { id, name: "broken", vendor: "stave tests", ..Info::EFFECT }
+    Info {
+        id,
+        name: "broken",
+        vendor: "stave tests",
+        ..Info::EFFECT
+    }
 }
 
 /// Every instance made after the first sounds louder: hidden global state.
@@ -63,7 +77,9 @@ impl Plugin for Global {
     const INFO: Info = info_const("com.stave.test.global");
     type Params = Level;
     fn new(_: &Arc<Level>, _: &Telemetry) -> Self {
-        Global { gain: 1.0 + MADE.fetch_add(1, Ordering::Relaxed) as f32 }
+        Global {
+            gain: 1.0 + MADE.fetch_add(1, Ordering::Relaxed) as f32,
+        }
     }
     fn process(&mut self, block: &mut Block<'_>) {
         let g = self.gain;
@@ -128,8 +144,17 @@ fn sound_plugins_pass() {
 
 #[test]
 fn the_harness_is_an_instance_the_host_driver_drives() {
-    let mut h = PluginHarness::<HighRateNan>::builder().block_size(64).set("level", 0.5).build();
-    assert_eq!(Instance::params(&h).iter().find(|c| c.name == "Level").map(|c| c.value), Some(0.5));
+    let mut h = PluginHarness::<HighRateNan>::builder()
+        .block_size(64)
+        .set("level", 0.5)
+        .build();
+    assert_eq!(
+        Instance::params(&h)
+            .iter()
+            .find(|c| c.name == "Level")
+            .map(|c| c.value),
+        Some(0.5)
+    );
     let mut d = Driver::new(&mut h);
     let cap = d.capture(200, &Impulse { frame: 130 }, &NoteSchedule::default());
     assert_eq!(cap.channel(0)[130], 0.5);

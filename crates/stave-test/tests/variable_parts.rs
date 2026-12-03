@@ -144,7 +144,11 @@ where
     let mut circuit = Circuit::<M>::new(&screamer()).unwrap();
     stave_dsp::Stage::prepare(&mut circuit, rate as f32);
     let drive = circuit.knob("rd");
-    for (name, position) in [("tube_screamer_drive_10", 0.1), ("tube_screamer_drive_90", 0.9), ("tube_screamer_drive_50", 0.5)] {
+    for (name, position) in [
+        ("tube_screamer_drive_10", 0.1),
+        ("tube_screamer_drive_90", 0.9),
+        ("tube_screamer_drive_50", 0.5),
+    ] {
         circuit.turn(drive, position);
         circuit.settle_now();
         stave_dsp::Stage::reset(&mut circuit);
@@ -243,7 +247,10 @@ fn a_pot_sweep_under_a_tone_does_not_click() {
     }
     for (block, threshold) in [(64, -100.0), (512, -70.0)] {
         for (label, spray) in [
-            ("dk", sweep_spray::<Dk> as fn(Smoothing, usize) -> (f64, f64)),
+            (
+                "dk",
+                sweep_spray::<Dk> as fn(Smoothing, usize) -> (f64, f64),
+            ),
             ("wdf", sweep_spray::<Wdf>),
         ] {
             let (stepped, stepped_worst) = spray(Smoothing::NONE, block);
@@ -253,7 +260,10 @@ fn a_pot_sweep_under_a_tone_does_not_click() {
                  default smoothing {smooth:.1} dB (worst bin {smooth_worst:.1})"
             );
             assert!(smooth < threshold, "{label} {block}: {smooth} dB");
-            assert!(stepped > smooth + 20.0, "{label} {block}: the measure sees steps ({stepped} vs {smooth})");
+            assert!(
+                stepped > smooth + 20.0,
+                "{label} {block}: the measure sees steps ({stepped} vs {smooth})"
+            );
         }
     }
 }

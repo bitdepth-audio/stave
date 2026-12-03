@@ -139,12 +139,27 @@ impl Default for Smoothing {
 /// How a part's value becomes its branches' values.
 #[derive(Copy, Clone, Debug, PartialEq)]
 enum Law {
-    Pot { taper: Taper, track: f64, end: f64, tracking: Tracking },
-    Rheostat { taper: Taper, track: f64, end: f64, tracking: Tracking },
+    Pot {
+        taper: Taper,
+        track: f64,
+        end: f64,
+        tracking: Tracking,
+    },
+    Rheostat {
+        taper: Taper,
+        track: f64,
+        end: f64,
+        tracking: Tracking,
+    },
     Resistor,
     Capacitor,
     /// Its value is how closed it is, 0 to 1, in log-resistance.
-    Switch { on: f64, off: f64, ramp: f64, bounce: Option<Bounce> },
+    Switch {
+        on: f64,
+        off: f64,
+        ramp: f64,
+        bounce: Option<Bounce>,
+    },
 }
 
 /// A scratchy wiper's running state.
@@ -176,7 +191,9 @@ impl Contact {
         let Some(t) = self.since else {
             return false;
         };
-        self.edges[..self.count].chunks(2).any(|pair| t >= pair[0] && t < pair[1])
+        self.edges[..self.count]
+            .chunks(2)
+            .any(|pair| t >= pair[0] && t < pair[1])
     }
 }
 
@@ -279,7 +296,10 @@ impl Variables {
                     let (a, b) = (ohms_of(netlist, &legs[0]), ohms_of(netlist, &legs[1]));
                     let track = a + b - 2.0 * end_ohms;
                     if !(track > 0.0 && track.is_finite() && a >= *end_ohms && b >= *end_ohms) {
-                        return Err(refuse(name, "each leg holds at least its end resistance, and the track is positive"));
+                        return Err(refuse(
+                            name,
+                            "each leg holds at least its end resistance, and the track is positive",
+                        ));
                     }
                     v.branches.extend([resistor(&legs[0]), resistor(&legs[1])]);
                     let law = Law::Pot {
@@ -345,7 +365,8 @@ impl Variables {
                 }
             };
             let scratch = match variable {
-                Variable::Pot { wiper: Some(w), .. } | Variable::Rheostat { wiper: Some(w), .. } => Some(Scratch {
+                Variable::Pot { wiper: Some(w), .. }
+                | Variable::Rheostat { wiper: Some(w), .. } => Some(Scratch {
                     wiper: *w,
                     rng: SplitMix64::new(w.seed),
                     alpha: 1.0,
@@ -392,13 +413,18 @@ impl Variables {
         // Two one-poles of half the time each: a staircase of block-rate
         // automation leaves a ripple falling at 12 dB/octave, not 6.
         let samples = 0.5 * self.smoothing.time.get() * f64::from(sample_rate);
-        self.alpha = if samples > 0.0 { 1.0 - (-1.0 / samples).exp() } else { 1.0 };
+        self.alpha = if samples > 0.0 {
+            1.0 - (-1.0 / samples).exp()
+        } else {
+            1.0
+        };
         self.sample_rate = f64::from(sample_rate);
         for part in &mut self.parts {
             if let Some(s) = part.scratch.as_mut() {
                 // A one-pole at the crackle's corner, and the gain that
                 // brings its output back to unit rms: variance a/(2 − a).
-                let a = 1.0 - (-std::f64::consts::TAU * s.wiper.corner_hz / f64::from(sample_rate)).exp();
+                let a = 1.0
+                    - (-std::f64::consts::TAU * s.wiper.corner_hz / f64::from(sample_rate)).exp();
                 s.alpha = a.clamp(1e-9, 1.0);
                 s.norm = ((2.0 - s.alpha) / s.alpha).sqrt();
                 s.rng = SplitMix64::new(s.wiper.seed);
@@ -418,7 +444,12 @@ impl Variables {
     }
 
     /// The part called `name`, if its law is one `accepts` takes.
-    fn find(&self, name: &str, what: &str, accepts: fn(&Law) -> bool) -> Result<usize, NetlistError> {
+    fn find(
+        &self,
+        name: &str,
+        what: &str,
+        accepts: fn(&Law) -> bool,
+    ) -> Result<usize, NetlistError> {
         let name = name.to_ascii_lowercase();
         let i = self
             .parts
@@ -433,8 +464,10 @@ impl Variables {
     }
 
     pub fn find_pot(&self, name: &str) -> Result<Pot, NetlistError> {
-        self.find(name, "pot or rheostat", |l| matches!(l, Law::Pot { .. } | Law::Rheostat { .. }))
-            .map(Pot)
+        self.find(name, "pot or rheostat", |l| {
+            matches!(l, Law::Pot { .. } | Law::Rheostat { .. })
+        })
+        .map(Pot)
     }
 
     pub fn find_resistor(&self, name: &str) -> Result<VariableResistor, NetlistError> {
@@ -448,7 +481,8 @@ impl Variables {
     }
 
     pub fn find_switch(&self, name: &str) -> Result<Switch, NetlistError> {
-        self.find(name, "switch", |l| matches!(l, Law::Switch { .. })).map(Switch)
+        self.find(name, "switch", |l| matches!(l, Law::Switch { .. }))
+            .map(Switch)
     }
 
     /// Aim part `i` at `value` (a position is clamped to 0–1; ohms and
@@ -471,7 +505,10 @@ impl Variables {
         if value.is_nan() || value == part.target {
             return;
         }
-        if let Law::Switch { bounce: Some(b), .. } = part.law {
+        if let Law::Switch {
+            bounce: Some(b), ..
+        } = part.law
+        {
             if value == 1.0 {
                 let c = &mut part.contact;
                 c.count = b.edges(self.sample_rate, c.closings, &mut c.edges);
@@ -543,14 +580,26 @@ impl Variables {
     /// One sample of a switch: its ramp toward the target, its chatter;
     /// true while either lasts.
     fn throw(part: &mut Part, ramp: f64, sample_rate: f64) -> bool {
-        let step = if ramp > 0.0 { 1.0 / (ramp * sample_rate) } else { 1.0 };
+        let step = if ramp > 0.0 {
+            1.0 / (ramp * sample_rate)
+        } else {
+            1.0
+        };
         let gap = part.target - part.current;
-        part.current = if gap.abs() <= step { part.target } else { part.current + step * gap.signum() };
+        part.current = if gap.abs() <= step {
+            part.target
+        } else {
+            part.current + step * gap.signum()
+        };
         part.middle = part.current;
         let c = &mut part.contact;
         if let Some(t) = c.since {
             let end = c.edges[..c.count].last().copied().unwrap_or(0);
-            c.since = if t + 1 > end || part.target == 0.0 { None } else { Some(t + 1) };
+            c.since = if t + 1 > end || part.target == 0.0 {
+                None
+            } else {
+                Some(t + 1)
+            };
         }
         part.current != part.target || c.since.is_some()
     }
@@ -599,7 +648,9 @@ impl Variables {
             let x = part.current;
             let at = part.first;
             let jitter = part.scratch.as_ref().map_or(0.0, |s| s.jitter);
-            let fraction = |taper: Taper, tracking: Tracking| (tracking.fraction(taper.fraction(x)) + jitter).clamp(0.0, 1.0);
+            let fraction = |taper: Taper, tracking: Tracking| {
+                (tracking.fraction(taper.fraction(x)) + jitter).clamp(0.0, 1.0)
+            };
             match part.law {
                 Law::Pot {
                     taper,

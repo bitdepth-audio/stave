@@ -216,7 +216,10 @@ impl ProgramDependent {
         let fast_ms = fast.to_ms() as f32;
         let slow_ms = slow.to_ms() as f32;
         let memory_ms = memory.to_ms() as f32;
-        debug_assert!(fast_ms <= slow_ms, "fast release {fast_ms} > slow {slow_ms}");
+        debug_assert!(
+            fast_ms <= slow_ms,
+            "fast release {fast_ms} > slow {slow_ms}"
+        );
         let mut d = Self {
             attack_ms,
             fast_ms,
@@ -233,8 +236,14 @@ impl ProgramDependent {
     }
 
     fn update(&mut self) {
-        self.attack = tau_coeff(Seconds::new(f64::from(self.attack_ms / 1000.0)), self.sample_rate);
-        self.memory = tau_coeff(Seconds::new(f64::from(self.memory_ms / 1000.0)), self.sample_rate);
+        self.attack = tau_coeff(
+            Seconds::new(f64::from(self.attack_ms / 1000.0)),
+            self.sample_rate,
+        );
+        self.memory = tau_coeff(
+            Seconds::new(f64::from(self.memory_ms / 1000.0)),
+            self.sample_rate,
+        );
     }
 }
 
@@ -267,7 +276,10 @@ impl Stage for ProgramDependent {
         self.envelope
     }
     fn tail(&self) -> Tail {
-        Tail::from_time_constant(Seconds::new(f64::from(self.slow_ms.max(self.memory_ms)) / 1000.0), self.sample_rate)
+        Tail::from_time_constant(
+            Seconds::new(f64::from(self.slow_ms.max(self.memory_ms)) / 1000.0),
+            self.sample_rate,
+        )
     }
 }
 

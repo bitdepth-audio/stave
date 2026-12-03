@@ -27,32 +27,38 @@
 #![forbid(unsafe_code)]
 
 pub mod material;
+pub mod menu;
 pub mod part;
-pub mod photo;
 pub mod parts;
+pub mod photo;
 pub mod runtime;
 pub mod screens;
 pub mod theme;
 pub mod trace;
 
 pub use part::{
-    leaf, measured, on_page, on_step, pages, step_of, step_value, Area, Bind, BindParam, FaceNode, Focus, Frame, Gesture, Grab, Part,
-    PartId, Reads,
+    leaf, measured, on_page, on_step, pages, step_of, step_value, Area, Bind, BindParam, FaceNode,
+    Focus, Frame, Gesture, Grab, Labels, MenuList, Part, PartId, Reads,
 };
+pub use parts::*;
+pub use runtime::{Cursor, Damage, Face, Key, Layer, Mods, Runtime, Visibility};
 pub use stave_core::telemetry::TapId;
 pub use stave_core::Controller;
 pub use stave_ui::Kind;
-pub use parts::*;
-pub use runtime::{Cursor, Face, Key, Layer, Mods, Runtime, Visibility};
-pub use trace::{Act, Trace, TraceError};
 pub use theme::{CapStyle, Coat, Coverings, Finish, Hardware, Palette, Theme, Typography};
+pub use trace::{Act, Trace, TraceError};
 
 /// Everything a face definition needs in one import.
 pub mod prelude {
     pub use crate::parts::*;
-    pub use crate::{on_page, on_step, pages, screens, Bind, BindParam, Face, FaceNode, Frame, PartId, Reads, TapId, Theme};
+    pub use crate::{
+        on_page, on_step, pages, screens, Bind, BindParam, Face, FaceNode, Frame, PartId, Reads,
+        TapId, Theme,
+    };
     pub use stave_ui::layout::Rect;
-    pub use stave_ui::scene::{pt, Brush, Cap, Family, Font, Op, Path, Pt, Scene, Stroke, TextAlign};
+    pub use stave_ui::scene::{
+        pt, Brush, Cap, Family, Font, Op, Path, Pt, Scene, Stroke, TextAlign,
+    };
     pub use stave_ui::style::Color;
     pub use stave_ui::{column, row, spacer, stack, Align, Dim, Justify};
 }

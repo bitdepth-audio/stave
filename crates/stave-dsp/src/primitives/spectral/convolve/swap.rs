@@ -268,7 +268,9 @@ impl<W: Worker> Convolver<W> {
 
     /// `true` while a swap is staged or fading.
     pub fn is_swapping(&self) -> bool {
-        self.head_swap.fade != 0 || self.head_swap.waiting || self.segments.iter().any(|s| s.swap.state != State::Idle)
+        self.head_swap.fade != 0
+            || self.head_swap.waiting
+            || self.segments.iter().any(|s| s.swap.state != State::Idle)
     }
 
     /// Replaces the (mono) response with `taps`, zero-padded to the

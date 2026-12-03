@@ -8,7 +8,12 @@
 //! module.rs      entry points; bundleEntry/Exit; dlopen/dlclose
 //! factory.rs     classes; picking the audio module
 //! open.rs        the load sequence (traced, guard per step)
-//! loaded.rs      the live instance: process, state, teardown
+//! core.rs        the COM objects, torn down in spec order
+//! loaded.rs      the live instance: process, state
+//! split.rs       LoadedPlugin → Vst3Processor + Controller
+//! processor.rs   the real-time half: params as IParameterChanges
+//! midi_map.rs    IMidiMapping cached: CC/bend/pressure → param id
+//! control.rs     the main-thread half: edit controller, state, restarts
 //! controller.rs  parameters: inventory, writes, edits to the processor
 //! telemetry.rs   a stave plugin's telemetry: taps, messages
 //! transport.rs   the ProcessContext plugins see
@@ -17,14 +22,20 @@
 //! ```
 
 mod bundle;
+mod buses;
 mod com;
+mod control;
 mod controller;
+mod core;
 mod error;
 mod factory;
 mod loaded;
+mod midi_map;
 mod module;
 mod open;
+mod processor;
 pub mod sim;
+mod split;
 mod telemetry;
 mod trace;
 mod transport;
@@ -35,5 +46,6 @@ pub use error::HostError;
 pub use factory::{ClassInfo, AUDIO_MODULE_CLASS};
 pub use loaded::{ControllerKind, HostStats, LoadedPlugin, PluginInfo};
 pub use module::EntryPoints;
+pub use processor::Vst3Processor;
 pub use trace::{LoadTrace, TraceStep};
 pub use transport::TransportConfig;

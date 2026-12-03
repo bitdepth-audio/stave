@@ -37,7 +37,13 @@ impl Geometry {
 
 /// A horn spinning steadily at `speed`, heard at `mic`, prepared at
 /// `rate`; and the geometry it should realise.
-fn steady(rotor: Rotor, directivity: Directivity, speed: Speed, mic: Mic, rate: f64) -> (Radiator, Geometry) {
+fn steady(
+    rotor: Rotor,
+    directivity: Directivity,
+    speed: Speed,
+    mic: Mic,
+    rate: f64,
+) -> (Radiator, Geometry) {
     let mut r = Radiator::new(rotor, directivity);
     r.set_speed(speed);
     r.settle();
@@ -48,7 +54,11 @@ fn steady(rotor: Rotor, directivity: Directivity, speed: Speed, mic: Mic, rate: 
     let w = sign * TAU * r.rate();
     // The rotor turns before each sample is written: sample n leaves at
     // the angle of (n + 1) periods.
-    let g = Geometry { radius: rotor.radius, mic: mic.position(), theta: Box::new(move |t| w * (t + 1.0 / rate)) };
+    let g = Geometry {
+        radius: rotor.radius,
+        mic: mic.position(),
+        theta: Box::new(move |t| w * (t + 1.0 / rate)),
+    };
     (r, g)
 }
 
@@ -69,9 +79,17 @@ fn doppler_is_the_moving_source_shift() {
     let f = 4_000.0;
     let mic = Mic::at(60.0, 1.0);
     for rate in [48_000.0, 96_000.0, 192_000.0] {
-        let (mut r, g) = steady(Rotor::HORN_122H, Directivity::OMNI, Speed::Tremolo, mic, rate);
+        let (mut r, g) = steady(
+            Rotor::HORN_122H,
+            Directivity::OMNI,
+            Speed::Tremolo,
+            mic,
+            rate,
+        );
         let n = (0.3 * rate) as usize;
-        let y: Vec<f32> = (0..n).map(|i| r.tick((TAU * f * i as f64 / rate).sin() as f32)).collect();
+        let y: Vec<f32> = (0..n)
+            .map(|i| r.tick((TAU * f * i as f64 / rate).sin() as f32))
+            .collect();
         let measured = crossings(&y, rate, (0.01 * rate) as usize);
         // Each input zero crossing k/(2f) arrives after its path.
         let mut worst: f64 = 0.0;
@@ -82,21 +100,32 @@ fn doppler_is_the_moving_source_shift() {
             let arrive = te_k + g.heard_from(te_k).0 / SPEED_OF_SOUND;
             worst = worst.max((arrive - t).abs());
         }
-        assert!(worst < 0.5e-6, "{rate} Hz: a crossing {:.3} µs off", worst * 1e6);
+        assert!(
+            worst < 0.5e-6,
+            "{rate} Hz: a crossing {:.3} µs off",
+            worst * 1e6
+        );
         // The shift's swing: the received frequency over ten periods
         // (crossing jitter averages out) at its peak, against the
         // near-field geometry over the same span, and Smith et al.'s
         // far-field rω/c.
         let span = 10.0 / f;
-        let peak_measured = measured.windows(21).map(|w| 10.0 / (w[20] - w[0]) / f - 1.0).fold(0.0, f64::max);
+        let peak_measured = measured
+            .windows(21)
+            .map(|w| 10.0 / (w[20] - w[0]) / f - 1.0)
+            .fold(0.0, f64::max);
         let peak_geometry = (0..20_000)
             .map(|i| {
                 let t = 0.05 + i as f64 * 1e-5;
                 (g.emission(t + span) - g.emission(t)) / span - 1.0
             })
             .fold(0.0, f64::max);
-        let far = Rotor::HORN_122H.radius * TAU * f64::from(Rotor::HORN_122H.fast.get()) / SPEED_OF_SOUND;
-        assert!((peak_measured / peak_geometry - 1.0).abs() < 0.01, "{peak_measured} vs {peak_geometry}");
+        let far =
+            Rotor::HORN_122H.radius * TAU * f64::from(Rotor::HORN_122H.fast.get()) / SPEED_OF_SOUND;
+        assert!(
+            (peak_measured / peak_geometry - 1.0).abs() < 0.01,
+            "{peak_measured} vs {peak_geometry}"
+        );
         eprintln!(
             "{rate} Hz: crossings within {:.3} µs; peak shift {:.4} % (geometry {:.4} %, far field rω/c {:.4} %)",
             worst * 1e6,
@@ -131,8 +160,16 @@ fn amplitude_follows_the_directivity() {
     let rate = 48_000.0;
     let mic = Mic::at(0.0, 1.0);
     for (rotor, directivity, tones) in [
-        (Rotor::HORN_122H, Directivity::HORN_122H, &[500.0, 2_000.0, 4_000.0, 8_000.0][..]),
-        (Rotor::DRUM_122H, Directivity::DRUM_122H, &[100.0, 200.0, 400.0][..]),
+        (
+            Rotor::HORN_122H,
+            Directivity::HORN_122H,
+            &[500.0, 2_000.0, 4_000.0, 8_000.0][..],
+        ),
+        (
+            Rotor::DRUM_122H,
+            Directivity::DRUM_122H,
+            &[100.0, 200.0, 400.0][..],
+        ),
     ] {
         for &f in tones {
             // Lagrange3's droop at a moving fraction is 0.23 dB at
@@ -142,9 +179,12 @@ fn amplitude_follows_the_directivity() {
             let (mut r, g) = steady(rotor, directivity, Speed::Chorale, mic, rate);
             // One and a half turns at chorale.
             let n = (1.5 / f64::from(rotor.slow.get()) * rate) as usize;
-            let y: Vec<f32> = (0..n).map(|i| r.tick((TAU * f * i as f64 / rate).sin() as f32)).collect();
+            let y: Vec<f32> = (0..n)
+                .map(|i| r.tick((TAU * f * i as f64 / rate).sin() as f32))
+                .collect();
             let half = (rate / f) as usize;
-            let (mut worst, mut lo, mut hi, mut plo, mut phi) = (0.0f64, f64::MAX, 0.0f64, f64::MAX, 0.0f64);
+            let (mut worst, mut lo, mut hi, mut plo, mut phi) =
+                (0.0f64, f64::MAX, 0.0f64, f64::MAX, 0.0f64);
             for at in ((0.05 * rate) as usize..n - half).step_by(half) {
                 let got = amplitude(&y, &g, f, rate, at, half);
                 let te = g.emission(at as f64 / rate);
@@ -153,7 +193,10 @@ fn amplitude_follows_the_directivity() {
                 worst = worst.max((20.0 * (got / want).log10()).abs());
                 (lo, hi, plo, phi) = (lo.min(got), hi.max(got), plo.min(want), phi.max(want));
             }
-            assert!(worst < 0.05, "{f} Hz: envelope {worst:.3} dB from the model");
+            assert!(
+                worst < 0.05,
+                "{f} Hz: envelope {worst:.3} dB from the model"
+            );
             eprintln!(
                 "{f} Hz: AM depth {:.2} dB (model {:.2} dB), worst {worst:.4} dB",
                 20.0 * (hi / lo).log10(),
@@ -185,7 +228,12 @@ fn walls_add_their_image() {
         let at = dist / SPEED_OF_SOUND * rate;
         let w = &y[at as usize - 1..at as usize + 3];
         let sum: f64 = w.iter().map(|&v| f64::from(v)).sum();
-        let centroid: f64 = w.iter().enumerate().map(|(k, &v)| (at.floor() - 1.0 + k as f64) * f64::from(v)).sum::<f64>() / sum;
+        let centroid: f64 = w
+            .iter()
+            .enumerate()
+            .map(|(k, &v)| (at.floor() - 1.0 + k as f64) * f64::from(v))
+            .sum::<f64>()
+            / sum;
         assert!((sum - level).abs() < 1e-5, "level {sum} vs {level}");
         assert!((centroid - at).abs() < 0.02, "arrival {centroid} vs {at}");
     }
@@ -197,14 +245,24 @@ fn cabinet_bands_reach_their_rotors() {
     // number of samples away: the cabinet is its crossover's allpass sum,
     // delayed and attenuated by the path.
     let rate = 48_000.0f64;
-    let rotor = Rotor { radius: 0.15, ..Rotor::HORN_122H };
+    let rotor = Rotor {
+        radius: 0.15,
+        ..Rotor::HORN_122H
+    };
     let still = |r: Rotor| {
         let mut x = Radiator::new(r, Directivity::OMNI);
         x.set_speed(Speed::Stop);
         x.settle();
         x
     };
-    let mut cab: Cabinet = Cabinet::new(still(rotor), still(Rotor { clockwise: true, ..rotor }), crate::units::hz(800.0));
+    let mut cab: Cabinet = Cabinet::new(
+        still(rotor),
+        still(Rotor {
+            clockwise: true,
+            ..rotor
+        }),
+        crate::units::hz(800.0),
+    );
     cab.prepare(rate as f32);
     let k = 120.0;
     let mic = Mic::at(0.0, 0.15 + k * SPEED_OF_SOUND / rate);
@@ -215,7 +273,9 @@ fn cabinet_bands_reach_their_rotors() {
         &[crate::units::hz(800.0)],
     );
     reference.prepare(rate as f32);
-    let input: Vec<f32> = (0..4_000).map(|i| (((i * 7919) % 211) as f32 / 105.0 - 1.0) * 0.5).collect();
+    let input: Vec<f32> = (0..4_000)
+        .map(|i| (((i * 7919) % 211) as f32 / 105.0 - 1.0) * 0.5)
+        .collect();
     let want: Vec<f32> = input.iter().map(|&x| reference.tick(x)).collect();
     let got: Vec<f32> = input.iter().map(|&x| cab.tick(x)).collect();
     let level = mic.distance / (k * SPEED_OF_SOUND / rate);

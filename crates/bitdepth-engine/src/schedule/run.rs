@@ -1,0 +1,232 @@
+//! Running one cluster: mix, delay and node steps, with idle-skip.
+
+use super::{BlockInfo, BufList, Schedule, Scratch, Step};
+use crate::{simd, ProcessContext, TaskPool};
+
+/// Run every step of cluster `c` for the current block. Processors get
+/// `pool` to fan work out to.
+///
+/// # Safety
+/// The caller has the exclusive right to run `c` this block: every
+/// predecessor cluster has finished and its writes are visible (Acquire),
+/// no other thread runs `c`, and worker 0 wrote `s.block` before
+/// publishing the block.
+pub(crate) unsafe fn run_cluster(
+    s: &Schedule,
+    c: usize,
+    scratch: &mut Scratch,
+    pool: &dyn TaskPool,
+) {
+    // SAFETY: written by worker 0 before the block was published.
+    let info = unsafe { *s.block.ptr() };
+    let (a, b) = s.clusters[c].steps;
+    for step in &s.steps[a as usize..b as usize] {
+        // SAFETY: steps of `c` touch only buffers and slots the compiler
+        // assigned to `c` or to its finished predecessors (caller contract).
+        unsafe {
+            match *step {
+                Step::Mix { dst, srcs } => mix(s, dst, srcs, info.frames),
+                Step::Delay { slot, src, dst } => delay(s, slot, src, dst, info.frames, scratch),
+                Step::Node { slot, ins, outs } => node(s, slot, ins, outs, info, scratch, pool),
+            }
+        }
+    }
+}
+
+/// # Safety
+/// As `run_cluster`.
+unsafe fn all_silent(s: &Schedule, bufs: &[u32]) -> bool {
+    // SAFETY: caller contract — these buffers are finished inputs.
+    bufs.iter().all(|&b| unsafe { s.arena.is_silent(b) })
+}
+
+/// # Safety
+/// As `run_cluster`; `bufs` are owned by the running cluster.
+unsafe fn zero(s: &Schedule, bufs: &[u32], frames: usize) {
+    for &b in bufs {
+        // SAFETY: caller contract.
+        unsafe { s.arena.clear(b, frames) };
+    }
+}
+
+/// Mark each buffer's silence from its peak; returns the largest peak.
+///
+/// # Safety
+/// As `zero`.
+unsafe fn settle(s: &Schedule, bufs: &[u32], frames: usize) -> f32 {
+    let mut peak = 0.0f32;
+    for &b in bufs {
+        // SAFETY: caller contract.
+        unsafe {
+            let p = simd::peak(s.arena.read(b, frames));
+            s.arena.set_silent(b, p == 0.0);
+            peak = peak.max(p);
+        }
+    }
+    peak
+}
+
+/// # Safety
+/// As `run_cluster`.
+unsafe fn mix(s: &Schedule, dst: BufList, srcs: BufList, frames: usize) {
+    let sources = &s.mix_srcs[srcs.start as usize..(srcs.start + srcs.len) as usize];
+    for (c, &db) in s.list(dst).iter().enumerate() {
+        // SAFETY: dst buffers belong to this cluster; sources are finished.
+        unsafe {
+            let mut d: Option<&mut [f32]> = None;
+            for &l in sources {
+                let src = s.list(l);
+                let sb = src[c % src.len()];
+                if s.arena.is_silent(sb) {
+                    continue;
+                }
+                match d.as_deref_mut() {
+                    None => {
+                        d = Some({
+                            let w = s.arena.write(db, frames);
+                            w.copy_from_slice(s.arena.read(sb, frames));
+                            w
+                        })
+                    }
+                    Some(w) => simd::add(w, s.arena.read(sb, frames)),
+                }
+            }
+            if d.is_some() {
+                s.arena.set_silent(db, false);
+            } else {
+                s.arena.clear(db, frames);
+            }
+        }
+    }
+}
+
+/// # Safety
+/// As `run_cluster`; `slot` is a delay of this cluster.
+unsafe fn delay(
+    s: &Schedule,
+    slot: u32,
+    src: BufList,
+    dst: BufList,
+    frames: usize,
+    scratch: &mut Scratch,
+) {
+    // SAFETY: the delay slot belongs to this cluster.
+    let ds = unsafe { &mut *s.delays[slot as usize].ptr() };
+    let (src, dst) = (s.list(src), s.list(dst));
+    // SAFETY: caller contract.
+    let in_silent = unsafe { all_silent(s, src) };
+    let drained = in_silent && ds.quiet >= ds.amount;
+    ds.quiet = if in_silent {
+        ds.quiet.saturating_add(frames as u32)
+    } else {
+        0
+    };
+    let Some(line) = ds.delay.as_mut().filter(|_| !drained) else {
+        // SAFETY: caller contract.
+        unsafe { zero(s, dst, frames) };
+        return;
+    };
+    {
+        // SAFETY: src and dst are distinct (compiler) and owned as stated.
+        let (ins, outs) = unsafe { scratch.bind(&s.arena, src, dst, frames) };
+        line.run(ins, outs, frames);
+    }
+    scratch.unbind(src.len(), dst.len());
+    // SAFETY: caller contract.
+    unsafe { settle(s, dst, frames) };
+}
+
+/// Output below this peak (-120 dBFS) counts as silence for sleeping.
+const INAUDIBLE: f32 = 1e-6;
+/// Frames of quiet input and inaudible output before a node that may sleep
+/// does (about three seconds at 44.1 kHz).
+const SLEEP_AFTER: u32 = 1 << 17;
+/// Frames of silent input, with the transport stopped, after which an
+/// effect sleeps even though it is still audible (about 11 seconds at
+/// 48 kHz: past any musical tail). Without this an effect that makes sound
+/// from silence (tape noise, self-oscillating feedback) and everything
+/// after it ran forever while stopped: on the DIVISI session the 2BUS FX
+/// return's noise kept Smear and Worldline busy and the window's meters
+/// live, ~80% CPU with nothing playing. Live input is never silent, and
+/// play wakes every node.
+const STOPPED_SLEEP_AFTER: u32 = 1 << 19;
+
+/// # Safety
+/// As `run_cluster`; `slot` is a node of this cluster.
+unsafe fn node(
+    s: &Schedule,
+    slot: u32,
+    ins: BufList,
+    outs: BufList,
+    info: BlockInfo,
+    scratch: &mut Scratch,
+    pool: &dyn TaskPool,
+) {
+    let frames = info.frames;
+    // SAFETY: the node slot belongs to this cluster.
+    let ns = unsafe { &mut *s.slots[slot as usize].ptr() };
+    let (ins, outs) = (s.list(ins), s.list(outs));
+    // Events past this block (a block cut at a loop wrap) wait for the next.
+    let due = ns.events.partition_point(|e| (e.frame as usize) < frames);
+    // SAFETY: caller contract.
+    let quiet = unsafe { all_silent(s, ins) } && due == 0;
+    // The transport starting, stopping or moving wakes a sleeping node.
+    let t = info.transport;
+    let moved = (t.playing, t.position) != ns.seen;
+    ns.seen = (
+        t.playing,
+        t.position + if t.playing { frames as u64 } else { 0 },
+    );
+    if moved || !quiet {
+        ns.hushed = 0;
+    }
+    let idle = match &ns.processor {
+        None => true,
+        Some(_) if ns.parked => true,
+        Some(p) => {
+            quiet
+                && (p.tail().is_some_and(|t| u64::from(ns.quiet) >= u64::from(t) + u64::from(ns.latency))
+            || (ns.hushed >= SLEEP_AFTER && p.may_sleep(&t))
+            // Effects only: a source (no inputs) may run stopped on purpose.
+            || (!t.playing && !ins.is_empty() && ns.quiet >= STOPPED_SLEEP_AFTER))
+        }
+    };
+    ns.quiet = if quiet {
+        ns.quiet.saturating_add(frames as u32)
+    } else {
+        0
+    };
+    let processor = match ns.processor.as_mut() {
+        Some(p) if !idle => p,
+        _ => {
+            // SAFETY: caller contract.
+            unsafe { zero(s, outs, frames) };
+            ns.take_events(due, frames);
+            return;
+        }
+    };
+    {
+        // SAFETY: ins/outs are distinct buffers (outputs are acquired while
+        // inputs are still held) and owned as the caller contract states.
+        let (inputs, outputs) = unsafe { scratch.bind(&s.arena, ins, outs, frames) };
+        let mut cx = ProcessContext {
+            inputs,
+            outputs,
+            frames,
+            events: &ns.events[..due],
+            transport: info.transport,
+            pool,
+        };
+        processor.process(&mut cx);
+    }
+    scratch.unbind(ins.len(), outs.len());
+    // SAFETY: caller contract.
+    let peak = unsafe { settle(s, outs, frames) };
+    ns.meter.record(peak);
+    ns.hushed = if quiet && peak < INAUDIBLE {
+        ns.hushed.saturating_add(frames as u32)
+    } else {
+        0
+    };
+    ns.take_events(due, frames);
+}

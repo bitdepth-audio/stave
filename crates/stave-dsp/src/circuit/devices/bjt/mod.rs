@@ -13,10 +13,10 @@
 pub mod ebers_moll;
 pub mod gummel_poon;
 
+pub use super::capacitance::Depletion;
 pub use super::Polarity;
 pub use ebers_moll::EbersMoll;
 pub use gummel_poon::{ForwardTransit, GummelPoon, Substrate};
-pub use super::capacitance::Depletion;
 
 /// The currents into a BJT's collector and base (the emitter's is minus
 /// their sum) and their partial derivatives, at the intrinsic

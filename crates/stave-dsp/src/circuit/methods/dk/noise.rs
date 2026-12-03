@@ -93,7 +93,10 @@ pub(crate) enum Site {
     /// A junction: a current, `2q·|I|`, `I` the device's output
     /// `q[output]` plus the method's conditioning shunt across its
     /// control `v[control.0]·control.1`.
-    Shot { output: usize, control: (usize, f64) },
+    Shot {
+        output: usize,
+        control: (usize, f64),
+    },
 }
 
 /// A place noise enters: its kind and its `Bu` column (rows, signs).
@@ -141,7 +144,14 @@ impl NoiseState {
 
     /// Source `j`'s next value.
     #[inline]
-    pub fn draw(&mut self, j: usize, sites: &[NoiseSite], values: &[f64], q: &[f64], v: &[f64]) -> f64 {
+    pub fn draw(
+        &mut self,
+        j: usize,
+        sites: &[NoiseSite],
+        values: &[f64],
+        q: &[f64],
+        v: &[f64],
+    ) -> f64 {
         let sigma = match sites[self.active[j]].site {
             Site::Thermal { .. } => self.scale[j],
             Site::Branch { branch } => (self.thermal_per_ohm * values[branch].max(0.0)).sqrt(),
@@ -194,7 +204,8 @@ impl Dk {
         for (j, &s) in active.iter().enumerate() {
             self.inputs.push(Input::Noise(j));
             self.input_ac.push(0.0);
-            self.source_names.push(format!("noise {}", self.noise_sites[s].element));
+            self.source_names
+                .push(format!("noise {}", self.noise_sites[s].element));
             self.held.push(None);
         }
         let (nx, nv, nq) = (self.x.len(), self.controls.len(), self.nq);

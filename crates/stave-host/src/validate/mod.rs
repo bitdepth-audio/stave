@@ -5,10 +5,10 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Instant;
 
-use crate::param::ParamError;
 use crate::instance::{Instance, PluginMessage, StateError};
-use crate::opened::OpenError;
 use crate::note::{Note, NoteSchedule};
+use crate::opened::OpenError;
+use crate::param::ParamError;
 use stave_core::diagnostics::Severity;
 use stave_measure::signal::{Noise, Signal, Silence};
 

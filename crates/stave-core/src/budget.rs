@@ -45,7 +45,9 @@ impl Budget {
     pub const REALTIME_NS: f64 = 1e9 / Self::SAMPLE_RATE;
 
     /// No budget: the perf check measures and reports, and never fails.
-    pub const UNDECLARED: Budget = Budget { ns_per_sample: None };
+    pub const UNDECLARED: Budget = Budget {
+        ns_per_sample: None,
+    };
 
     /// At most `ns_per_sample` nanoseconds of CPU a sample a channel at
     /// 48 kHz. Positive and finite, or a compile error in a `const`.
@@ -54,13 +56,18 @@ impl Budget {
             ns_per_sample.is_finite() && ns_per_sample > 0.0,
             "a budget is a positive, finite ns a sample"
         );
-        Budget { ns_per_sample: Some(ns_per_sample) }
+        Budget {
+            ns_per_sample: Some(ns_per_sample),
+        }
     }
 
     /// At most `share` of one core's real time a channel at 48 kHz (1 is
     /// the whole core). In (0, 1], or a compile error in a `const`.
     pub const fn share_per_channel(share: f64) -> Budget {
-        assert!(share > 0.0 && share <= 1.0, "a share of real time is in (0, 1]");
+        assert!(
+            share > 0.0 && share <= 1.0,
+            "a share of real time is in (0, 1]"
+        );
         Budget::per_channel(share * Self::REALTIME_NS)
     }
 

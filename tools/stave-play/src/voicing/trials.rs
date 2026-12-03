@@ -5,7 +5,9 @@
 use std::time::Instant;
 
 use serde::Serialize;
-use stave_measure::listening::{passes_screening, Abx, AbxVerdict, RatingSummary, ALPHA, ASSUMED_HIT_RATE};
+use stave_measure::listening::{
+    passes_screening, Abx, AbxVerdict, RatingSummary, ALPHA, ASSUMED_HIT_RATE,
+};
 
 use super::rng::Rng;
 
@@ -177,7 +179,9 @@ pub enum Stimulus {
 impl Stimulus {
     pub fn take(&self) -> usize {
         match *self {
-            Self::Candidate { take, .. } | Self::HiddenReference { take } | Self::Anchor { take } => take,
+            Self::Candidate { take, .. }
+            | Self::HiddenReference { take }
+            | Self::Anchor { take } => take,
         }
     }
 }
@@ -320,11 +324,7 @@ mod tests {
         assert!((a - 0.5).abs() < 0.025, "{a}");
         // No long runs that would give the sequence away: the longest
         // streak of 4000 fair flips is ~12.
-        let longest = xs
-            .chunk_by(|a, b| a == b)
-            .map(<[bool]>::len)
-            .max()
-            .unwrap();
+        let longest = xs.chunk_by(|a, b| a == b).map(<[bool]>::len).max().unwrap();
         assert!(longest < 20, "{longest}");
         // Same seed, same sequence.
         let mut again = AbxRun::new((0, 1), 50, 7);
@@ -334,7 +334,10 @@ mod tests {
             again.confirm();
         }
         // Answering "X is A" every time scores exactly the A draws.
-        assert_eq!(run.score().correct as usize, xs.iter().filter(|&&x| x).count());
+        assert_eq!(
+            run.score().correct as usize,
+            xs.iter().filter(|&&x| x).count()
+        );
     }
 
     #[test]
@@ -354,12 +357,17 @@ mod tests {
         run.answer(true);
         assert!(!run.confirm());
         assert_eq!(run.trials.len(), 2);
-        assert!(matches!(run.stats().verdict, AbxVerdict::Inconclusive { .. }));
+        assert!(matches!(
+            run.stats().verdict,
+            AbxVerdict::Inconclusive { .. }
+        ));
     }
 
     #[test]
     fn rating_orders_are_uniform_permutations() {
-        let stimuli: Vec<Stimulus> = (0..4).map(|i| Stimulus::Candidate { index: i, take: i }).collect();
+        let stimuli: Vec<Stimulus> = (0..4)
+            .map(|i| Stimulus::Candidate { index: i, take: i })
+            .collect();
         let mut run = RatingRun::new(stimuli, None, 4_000, 99);
         let mut first = [0usize; 4];
         while !run.finished() {
@@ -371,7 +379,10 @@ mod tests {
         }
         // Chi-square, 3 degrees of freedom: below 16.3 at p = 0.001.
         let expected = 1_000.0;
-        let chi: f64 = first.iter().map(|&o| (o as f64 - expected).powi(2) / expected).sum();
+        let chi: f64 = first
+            .iter()
+            .map(|&o| (o as f64 - expected).powi(2) / expected)
+            .sum();
         assert!(chi < 16.3, "{first:?} chi² = {chi}");
     }
 

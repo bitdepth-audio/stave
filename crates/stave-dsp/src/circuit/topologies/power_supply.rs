@@ -11,10 +11,14 @@
 //! `Vr = A + Rth·Id`, so the only nonlinear unknown is the rectifier's
 //! voltage, solved by Newton with SPICE's junction limiting.
 
-use crate::circuit::devices::diode::Shockley;
-use crate::circuit::methods::newton::{NewtonSettings, NewtonStats};
+use crate::circuit::devices::diode::{Junction, Shockley};
+use crate::circuit::methods::newton::{NewtonSettings, NewtonStats, Solved};
 use crate::kernel::node::{Stage, Tail};
 use crate::units::Seconds;
+
+/// Below this many junction knees (`N·Vt`) of reverse bias the rectifier's
+/// current is exactly its saturation current (expm1 is −1 below −38).
+const REVERSE_KNEES: f64 = 41.0;
 
 /// Between the reservoir and the filter capacitor.
 #[derive(Copy, Clone, Debug, PartialEq)]
@@ -107,6 +111,56 @@ pub struct PowerSupply {
     choke_volts: f64,
     diode_volts: f64,
     stats: NewtonStats,
+    /// What depends on the configuration and the rate alone, derived by
+    /// [`Derived::of`] when either changes rather than every
+    /// sample (the same expressions, so the same bits).
+    derived: Derived,
+}
+
+/// The per-rate constants of [`PowerSupply::tick_f64`].
+#[derive(Clone, Copy)]
+struct Derived {
+    /// The capacitors' trapezoidal conductances.
+    g1: f64,
+    g2: f64,
+    /// The series branch's conductance and (choke only) its `k`, `d`.
+    gl: f64,
+    choke_k: f64,
+    choke_d: f64,
+    det: f64,
+    per_amp: f64,
+    series: f64,
+    /// The rectifier's junction, whose step limit needs its critical
+    /// voltage (a logarithm) at every Newton iterate otherwise.
+    junction: Junction,
+}
+
+impl Derived {
+    fn of(c: &PowerSupplyConfig, t: f64) -> Self {
+        let g1 = 2.0 * c.reservoir_farads / t;
+        let g2 = 2.0 * c.filter_farads / t;
+        let (gl, choke_k, choke_d) = match c.filter {
+            SupplyFilter::Resistor { ohms } => (1.0 / ohms, 0.0, 1.0),
+            SupplyFilter::Choke { henries, ohms } => {
+                let k = t / (2.0 * henries);
+                let d = 1.0 + k * ohms;
+                (k / d, k, d)
+            }
+        };
+        let det = (g1 + gl) * (g2 + gl) - gl * gl;
+        let per_amp = (g2 + gl) / det;
+        Self {
+            g1,
+            g2,
+            gl,
+            choke_k,
+            choke_d,
+            det,
+            per_amp,
+            series: c.rectifier_ohms + per_amp,
+            junction: c.rectifier.junction(),
+        }
+    }
 }
 
 impl PowerSupply {
@@ -124,11 +178,13 @@ impl PowerSupply {
             choke_volts: 0.0,
             diode_volts: 0.0,
             stats: NewtonStats::default(),
+            derived: Derived::of(&config, 1.0 / 48_000.0),
         }
     }
 
     pub fn configure(&mut self, config: &PowerSupplyConfig) {
         self.config = *config;
+        self.derived = Derived::of(&self.config, self.step_seconds);
     }
 
     pub fn stats(&self) -> NewtonStats {
@@ -161,43 +217,59 @@ impl PowerSupply {
     pub fn tick_f64(&mut self, load_amps: f64) -> f64 {
         let c = &self.config;
         let t = self.step_seconds;
+        let Derived {
+            g1,
+            g2,
+            gl,
+            choke_k,
+            choke_d,
+            det,
+            per_amp,
+            series,
+            junction,
+        } = self.derived;
         self.phase = (self.phase + c.mains_hz * t).fract();
         let source = c.secondary_peak_volts * (core::f64::consts::TAU * self.phase).sin().abs();
 
         // Trapezoidal companions: i = G·v − H for each capacitor.
-        let g1 = 2.0 * c.reservoir_farads / t;
         let h1 = g1 * self.reservoir_volts + self.reservoir_amps;
-        let g2 = 2.0 * c.filter_farads / t;
         let h2 = g2 * self.filter_volts + self.filter_amps;
         // The series branch: i = Gl·(vr − vb) + Jl.
-        let (gl, jl) = match c.filter {
-            SupplyFilter::Resistor { ohms } => (1.0 / ohms, 0.0),
-            SupplyFilter::Choke { henries, ohms } => {
-                let k = t / (2.0 * henries);
-                let d = 1.0 + k * ohms;
-                (k / d, (self.choke_amps + k * self.choke_volts) / d)
-            }
+        let jl = match c.filter {
+            SupplyFilter::Resistor { .. } => 0.0,
+            SupplyFilter::Choke { .. } => (self.choke_amps + choke_k * self.choke_volts) / choke_d,
         };
         // Reservoir and filter KCL with rectifier current `id` injected:
         //   (g1 + gl)·vr − gl·vb = id + h1 − jl
         //   −gl·vr + (g2 + gl)·vb = jl + h2 − load
-        let det = (g1 + gl) * (g2 + gl) - gl * gl;
         let filter_rhs = jl + h2 - load_amps;
-        let vr_at = |id: f64| ((id + h1 - jl) * (g2 + gl) + gl * filter_rhs) / det;
-        let (base, per_amp) = (vr_at(0.0), (g2 + gl) / det);
+        let base = ((0.0 + h1 - jl) * (g2 + gl) + gl * filter_rhs) / det;
 
         // The rectifier: source − vd − (R + Rth)·Id(vd) − base = 0.
         let diode = c.rectifier;
-        let series = c.rectifier_ohms + per_amp;
         let residual = |vd: f64| {
             let (id, gd) = diode.current_and_conductance(vd);
             (source - vd - series * id - base, -1.0 - series * gd)
         };
-        let solved = c
-            .newton
-            .solve_scalar(self.diode_volts, residual, |new, old| {
-                diode.limit_step(new, old)
-            });
+        // Deep reverse bias (the rectifier is off for most of each mains
+        // cycle): the junction passes exactly −Is there (expm1 ≡ −1 in
+        // f64), so the residual is linear and its root is closed form —
+        // what Newton converges to, to rounding, after two or more
+        // iterations (the last ones line-searching at the rounding floor).
+        let reverse_root = source - base + series * diode.saturation_amps;
+        let solved = if reverse_root < -REVERSE_KNEES * diode.knee_volts() {
+            Solved {
+                value: reverse_root,
+                iterations: 0,
+                converged: true,
+                final_step: 0.0,
+            }
+        } else {
+            c.newton
+                .solve_scalar(self.diode_volts, residual, |new, old| {
+                    junction.limit_step(new, old)
+                })
+        };
         self.stats.record_solve(&solved);
         self.diode_volts = solved.value;
         // KCL at the converged point (residual = 0).
@@ -222,6 +294,7 @@ impl Stage for PowerSupply {
     fn prepare(&mut self, sample_rate: f32) {
         self.sample_rate = sample_rate;
         self.step_seconds = 1.0 / f64::from(sample_rate);
+        self.derived = Derived::of(&self.config, self.step_seconds);
         self.reset();
     }
 

@@ -142,7 +142,7 @@ fn process_block<P: ClapExport>(
         unsafe { stave_core::runtime::zero_tail(output_ptrs, 0, frames) };
         return sys::CLAP_PROCESS_ERROR;
     };
-    let (plugin, gate, io) = (borrows.plugin, borrows.bypass, borrows.io);
+    let (plugin, gate, rest, io) = (borrows.plugin, borrows.bypass, borrows.rest, borrows.io);
     if io.truncated {
         inst.fault(ProcessFault::BlockTruncated, 1);
     }
@@ -155,6 +155,19 @@ fn process_block<P: ClapExport>(
         // SAFETY: `split_for_block` lists are valid for `run` frames.
         unsafe { gate.feed(io.input, run) };
     }
+
+    // Skip the plugin when its output cannot be heard: fully bypassed
+    // (the dry path is the output), or resting — a silent effect whose
+    // output has died away (`stave_core::runtime::Rest`).
+    // SAFETY: `split_for_block` lists are valid for `run` frames.
+    let silent = unsafe { stave_core::runtime::inputs_silent(io.input, &io.aux[..n_aux], run) };
+    // A param written outside the block (a face, a preset, a state
+    // load) stirs it as a change in the block does; checked only while
+    // the input is silent, the one case it could rest.
+    let stirred = param_count > 0
+        || event_count > 0
+        || (silent && rest.params_moved(stave_core::runtime::fingerprint(inst.params.as_ref())));
+    let skip = rest.skip(silent, stirred, plugin.tail()) | gate.settled(bypassed);
 
     // SAFETY: `split_for_block` lists have no nulls, are valid for `run`
     // frames, and staging removed any input/output aliasing.
@@ -182,7 +195,10 @@ fn process_block<P: ClapExport>(
     let mut block = Block::new(inst.shared.sample_rate(), run, input, output)
         .with_aux(&aux_bufs[..n_aux])
         .with_transport(transport)
-        .with_params(stave_core::ParamBlock::with_dropped(&param_buf[..param_count], params_dropped))
+        .with_params(stave_core::ParamBlock::with_dropped(
+            &param_buf[..param_count],
+            params_dropped,
+        ))
         .with_events(&events_buf[..event_count]);
 
     // The editor's rails: input peaks before the plugin, output after.
@@ -191,17 +207,32 @@ fn process_block<P: ClapExport>(
     let block_id = inst.telemetry.tick_block();
     // The plugin's own work, timed (Instant: no alloc, no lock).
     let started = std::time::Instant::now();
-    plugin.process(&mut block);
-    let cpu = started.elapsed().as_secs_f64() / (frames as f64 / f64::from(inst.shared.sample_rate()));
+    if skip {
+        // SAFETY: the output lists are writable for `run` frames.
+        unsafe { stave_core::runtime::zero_tail(io.output, 0, run) };
+    } else {
+        plugin.process(&mut block);
+    }
+    let cpu =
+        started.elapsed().as_secs_f64() / (frames as f64 / f64::from(inst.shared.sample_rate()));
     if bypass.is_some() {
         // SAFETY: the output channels are writable for `run` (clap.h).
         unsafe { gate.mix(bypassed, output_ptrs, run) };
     }
     // SAFETY: the host's output channels are writable for `frames`.
     unsafe { stave_core::runtime::zero_tail(output_ptrs, run, frames) };
-    drop(proc);
     // SAFETY: the host's output channels are valid for `frames`.
     let output_peaks = unsafe { stave_core::runtime::peaks(output_ptrs, frames) };
+    if !skip {
+        rest.ran(
+            silent,
+            run,
+            output_peaks[0],
+            plugin.tail(),
+            inst.shared.latency(),
+        );
+    }
+    drop(proc);
     inst.taps.publish_peaks(input_peaks, output_peaks);
     inst.taps.cpu.set(cpu);
     // Capture first, so the inspector sees what the plugin produced;
@@ -210,8 +241,9 @@ fn process_block<P: ClapExport>(
     publish_capture(&inst.telemetry, output_ptrs, frames, block_id);
     // SAFETY: the host's output channels are writable for `frames`
     // (clap.h); the plugin's borrows of them ended with `process`.
-    let muted = unsafe { stave_core::runtime::mute_if_paused(&inst.telemetry, output_ptrs, frames) };
-    process.mark_output_constant(muted);
+    let muted =
+        unsafe { stave_core::runtime::mute_if_paused(&inst.telemetry, output_ptrs, frames) };
+    process.mark_output_constant(muted || (skip && !bypassed));
     // Outbound: pending GUI gestures go to the host this block.
     emit_gestures(&inst.gestures, process.out_events());
     sys::CLAP_PROCESS_CONTINUE
@@ -224,7 +256,8 @@ fn publish_capture(telemetry: &Telemetry, output: &[*mut f32], frames: usize, bl
         return;
     }
     let chans = output.len().min(stave_core::telemetry::CAPTURE_CHANNELS);
-    let mut capture: [&[f32]; stave_core::telemetry::CAPTURE_CHANNELS] = [&[]; stave_core::telemetry::CAPTURE_CHANNELS];
+    let mut capture: [&[f32]; stave_core::telemetry::CAPTURE_CHANNELS] =
+        [&[]; stave_core::telemetry::CAPTURE_CHANNELS];
     for (c, &ptr) in capture.iter_mut().zip(output).take(chans) {
         if !ptr.is_null() {
             // SAFETY: the host's output channels are valid for `frames`
@@ -237,28 +270,39 @@ fn publish_capture(telemetry: &Telemetry, output: &[*mut f32], frames: usize, bl
     }
 }
 
-/// Note events into `dst`; returns (written, dropped for want of room).
+/// Note and expression events into `dst` (CLAP notes, and MIDI 1.0
+/// notes, control changes, pitch bend and channel pressure), in the
+/// host's order; returns (written, dropped for want of room).
 pub(super) fn translate_input_events(events: &InputEvents<'_>, dst: &mut [Event]) -> (usize, u32) {
     let mut written = 0;
     let mut dropped = 0u32;
     for event in events.iter() {
-        let CoreEvent::Note(kind, note) = event else {
-            continue;
+        let event = match event {
+            CoreEvent::Note(kind, note) => Event {
+                frame: note.header.time as usize,
+                kind: EventKind::Note(NoteEvent {
+                    kind,
+                    key: note.key,
+                    channel: note.channel,
+                    velocity: note.velocity,
+                    note_id: note.note_id,
+                }),
+            },
+            CoreEvent::Midi(midi) => {
+                let [status, data1, data2] = midi.data;
+                let Some(event) = Event::from_midi(midi.header.time as usize, status, data1, data2)
+                else {
+                    continue;
+                };
+                event
+            }
+            CoreEvent::Param(..) => continue,
         };
         let Some(slot) = dst.get_mut(written) else {
             dropped = dropped.saturating_add(1);
             continue;
         };
-        *slot = Event {
-            frame: note.header.time as usize,
-            kind: EventKind::Note(NoteEvent {
-                kind,
-                key: note.key,
-                channel: note.channel,
-                velocity: note.velocity,
-                note_id: note.note_id,
-            }),
-        };
+        *slot = event;
         written += 1;
     }
     (written, dropped)

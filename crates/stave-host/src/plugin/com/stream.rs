@@ -12,9 +12,8 @@ use std::ptr::{self, NonNull};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use stave_vst3_sys::{
-    FUnknown, IBStream, IBStreamVtbl, Tresult, Tuid, IID_FUNKNOWN, IID_IBSTREAM,
-    K_INTERNAL_ERROR, K_INVALID_ARGUMENT, K_NO_INTERFACE, K_OUT_OF_MEMORY, K_RESULT_OK, SEEK_CUR,
-    SEEK_END, SEEK_SET,
+    FUnknown, IBStream, IBStreamVtbl, Tresult, Tuid, IID_FUNKNOWN, IID_IBSTREAM, K_INTERNAL_ERROR,
+    K_INVALID_ARGUMENT, K_NO_INTERFACE, K_OUT_OF_MEMORY, K_RESULT_OK, SEEK_CUR, SEEK_END, SEEK_SET,
 };
 
 use super::host_entry;
@@ -141,7 +140,8 @@ unsafe extern "C" fn release(this: *mut IBStream) -> u32 {
         let refs = &unsafe { stream(this) }.refs;
         // An over-release (refs already 0) is the plugin's bug; refuse it
         // rather than wrap the count or free twice.
-        let Ok(before) = refs.fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_sub(1))
+        let Ok(before) =
+            refs.fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_sub(1))
         else {
             return 0;
         };
@@ -371,7 +371,10 @@ mod tests {
         let (v, p) = vt(&h);
         let mut n = -1;
         unsafe {
-            assert_eq!((v.seek)(p, i64::MAX, SEEK_SET, ptr::null_mut()), K_RESULT_OK);
+            assert_eq!(
+                (v.seek)(p, i64::MAX, SEEK_SET, ptr::null_mut()),
+                K_RESULT_OK
+            );
             let r = (v.write)(p, b"x".as_ptr() as *mut c_void, 1, &mut n);
             assert_eq!(r, K_OUT_OF_MEMORY);
         }

@@ -82,9 +82,9 @@ impl Window {
         let sums: Vec<f64> = (0..hop)
             .map(|n| (n..size).step_by(hop).map(|i| w[i] * w[i]).sum())
             .collect();
-        let (lo, hi) = sums
-            .iter()
-            .fold((f64::INFINITY, 0.0f64), |(lo, hi), &s| (lo.min(s), hi.max(s)));
+        let (lo, hi) = sums.iter().fold((f64::INFINITY, 0.0f64), |(lo, hi), &s| {
+            (lo.min(s), hi.max(s))
+        });
         (hi > 0.0 && hi - lo <= 1e-9 * hi).then_some(0.5 * (hi + lo))
     }
 }

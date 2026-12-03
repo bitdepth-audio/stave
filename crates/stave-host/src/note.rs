@@ -43,15 +43,13 @@ impl NoteSchedule {
         Self::sorted(events)
     }
 
-    /// Events at their frames from the schedule's start.
+    /// The notes of `events` at their frames from the schedule's start
+    /// (a schedule is notes; expression is not scheduled here).
     pub fn of_events(events: &[Event]) -> Self {
         Self::sorted(
             events
                 .iter()
-                .map(|e| {
-                    let stave_core::EventKind::Note(n) = e.kind;
-                    (e.frame as u64, n)
-                })
+                .filter_map(|e| e.as_note().map(|n| (e.frame as u64, *n)))
                 .collect(),
         )
     }
@@ -139,7 +137,13 @@ mod tests {
     fn events_keep_their_frames_from_the_start() {
         let on = Event::note(70, NoteEvent::on(60, 1.0));
         let s = NoteSchedule::of_events(&[on, Event::note(3, NoteEvent::off(61, 0.0))]);
-        assert_eq!(slice(&s, 0, 64), vec![Event::note(3, NoteEvent::off(61, 0.0))]);
-        assert_eq!(slice(&s, 64, 64), vec![Event::note(6, NoteEvent::on(60, 1.0))]);
+        assert_eq!(
+            slice(&s, 0, 64),
+            vec![Event::note(3, NoteEvent::off(61, 0.0))]
+        );
+        assert_eq!(
+            slice(&s, 64, 64),
+            vec![Event::note(6, NoteEvent::on(60, 1.0))]
+        );
     }
 }

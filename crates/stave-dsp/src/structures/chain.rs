@@ -431,15 +431,26 @@ mod contract_tests {
 
     #[test]
     fn tail_and_latency_forward_through_every_slot() {
-        let lp = |hz| StageKind::Filter(Biquad::new(FilterSpec::Lowpass { frequency: Hz::new(hz), q: 0.7 }));
+        let lp = |hz| {
+            StageKind::Filter(Biquad::new(FilterSpec::Lowpass {
+                frequency: Hz::new(hz),
+                q: 0.7,
+            }))
+        };
         let mut ch = Chain::<3>::new();
         ch.push(lp(100.0)).unwrap();
         ch.push(StageKind::Curve(CurveStage::from_fn(-1.0, 1.0, 0.0, |x| x)))
             .unwrap();
         ch.push(lp(50.0)).unwrap();
         ch.prepare(48_000.0);
-        let mut a = Biquad::new(FilterSpec::Lowpass { frequency: Hz::new(100.0), q: 0.7 });
-        let mut b = Biquad::new(FilterSpec::Lowpass { frequency: Hz::new(50.0), q: 0.7 });
+        let mut a = Biquad::new(FilterSpec::Lowpass {
+            frequency: Hz::new(100.0),
+            q: 0.7,
+        });
+        let mut b = Biquad::new(FilterSpec::Lowpass {
+            frequency: Hz::new(50.0),
+            q: 0.7,
+        });
         a.prepare(48_000.0);
         b.prepare(48_000.0);
         assert_eq!(ch.tail(), a.tail().then(b.tail()), "serial tails sum");
@@ -627,8 +638,8 @@ mod stage_kind_tests {
     use super::*;
     use crate::behavioral::curve::Frame;
     use crate::behavioral::shapes;
-    use crate::RcClipperConfig;
     use crate::units::{Db, Hz};
+    use crate::RcClipperConfig;
 
     #[test]
     fn curve_stage_matches_source_and_commits_frames() {

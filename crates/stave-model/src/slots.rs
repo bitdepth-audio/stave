@@ -136,14 +136,24 @@ mod tests {
     #[test]
     fn indices_are_handed_out_once_and_the_count_holds_its_capacity() {
         for capacity in 1..=3 {
-            check(&Slots { registrants: 2, capacity }, 100_000).expect("the reservation");
+            check(
+                &Slots {
+                    registrants: 2,
+                    capacity,
+                },
+                100_000,
+            )
+            .expect("the reservation");
         }
     }
 
     /// Not a law: concurrent registration of one name can take two slots.
     #[test]
     fn concurrent_registration_of_one_name_can_take_two_slots() {
-        let model = Slots { registrants: 2, capacity: 3 };
+        let model = Slots {
+            registrants: 2,
+            capacity: 3,
+        };
         let mut seen = false;
         let mut frontier = model.init();
         let mut actions = Vec::new();

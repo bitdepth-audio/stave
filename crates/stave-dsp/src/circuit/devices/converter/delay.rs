@@ -89,7 +89,12 @@ impl Delay {
     /// (truncated toward −∞, within ±2).
     pub fn set_feedback(&mut self, gain: f64) {
         let fraction = self.coefficient_bits - 2;
-        let coefficient = Fixed::new(self.coefficient_bits, fraction, Overflow::Saturate, crate::primitives::quantise::Rounding::Truncate);
+        let coefficient = Fixed::new(
+            self.coefficient_bits,
+            fraction,
+            Overflow::Saturate,
+            crate::primitives::quantise::Rounding::Truncate,
+        );
         self.coefficient = coefficient.code(gain);
     }
 
@@ -110,7 +115,9 @@ impl Delay {
         let size = self.memory.len();
         let read = (self.write + size - self.length) % size;
         let delayed = self.memory[read];
-        let fed = self.word.mul(delayed, self.coefficient, self.coefficient_bits - 2);
+        let fed = self
+            .word
+            .mul(delayed, self.coefficient, self.coefficient_bits - 2);
         self.memory[self.write] = self.word.add(input, fed);
         self.write = (self.write + 1) % size;
         delayed

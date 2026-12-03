@@ -358,9 +358,11 @@ mod tests {
 
     fn table() -> T2 {
         T2(
-            FloatParam::new(ParamId(10), "drive", Range::linear(-12.0, 36.0)).default(0.0)
+            FloatParam::new(ParamId(10), "drive", Range::linear(-12.0, 36.0))
+                .default(0.0)
                 .smooth(Smooth::Off),
-            FloatParam::new(ParamId(11), "cutoff", Range::log(20.0, 20_000.0)).default(1200.0)
+            FloatParam::new(ParamId(11), "cutoff", Range::log(20.0, 20_000.0))
+                .default(1200.0)
                 .smooth(Smooth::Off),
         )
     }
@@ -431,7 +433,8 @@ mod tests {
             }
         }
         let v2 = V2(
-            FloatParam::new(ParamId(20), "drive", Range::linear(-12.0, 36.0)).default(0.0)
+            FloatParam::new(ParamId(20), "drive", Range::linear(-12.0, 36.0))
+                .default(0.0)
                 .smooth(Smooth::Off),
         );
         let m = Migrations::default()

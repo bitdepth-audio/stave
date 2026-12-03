@@ -28,8 +28,10 @@ fn tone_stack(end_ohms: f64) -> Netlist {
     n.add_variable(Variable::pot("mid", ["rm2", "rm1"], Taper::AUDIO).with_end_ohms(end_ohms))
         .unwrap();
     // The deck's RB sits on a 1 M track.
-    n.add_variable(Variable::rheostat("rb", 1e6 - 2.0 * end_ohms, Taper::Linear).with_end_ohms(end_ohms))
-        .unwrap();
+    n.add_variable(
+        Variable::rheostat("rb", 1e6 - 2.0 * end_ohms, Taper::Linear).with_end_ohms(end_ohms),
+    )
+    .unwrap();
     n.add_variable(Variable::capacitor("c3")).unwrap();
     n
 }
@@ -78,13 +80,18 @@ fn at_values(netlist: &Netlist, variables: &Variables) -> Netlist {
 }
 
 /// The largest difference relative to each matrix's largest entry.
-fn worst<'a>(a: impl IntoIterator<Item = &'a [f64]>, b: impl IntoIterator<Item = &'a [f64]>) -> f64 {
+fn worst<'a>(
+    a: impl IntoIterator<Item = &'a [f64]>,
+    b: impl IntoIterator<Item = &'a [f64]>,
+) -> f64 {
     a.into_iter()
         .zip(b)
         .map(|(a, b)| {
             assert_eq!(a.len(), b.len());
             let scale = b.iter().fold(1e-300f64, |m, x| m.max(x.abs()));
-            a.iter().zip(b).fold(0.0f64, |m, (x, y)| m.max((x - y).abs() / scale))
+            a.iter()
+                .zip(b)
+                .fold(0.0f64, |m, (x, y)| m.max((x - y).abs() / scale))
         })
         .fold(0.0, f64::max)
 }
@@ -94,10 +101,18 @@ fn tapers_hit_their_midpoints_and_invert() {
     assert!((Taper::AUDIO.fraction(0.5) - 0.1).abs() < 1e-15);
     assert!((Taper::REVERSE_AUDIO.fraction(0.5) - 0.9).abs() < 1e-15);
     assert_eq!(Taper::Linear.fraction(0.3), 0.3);
-    for taper in [Taper::Linear, Taper::AUDIO, Taper::REVERSE_AUDIO, Taper::Exponential { midpoint: 0.5 }] {
+    for taper in [
+        Taper::Linear,
+        Taper::AUDIO,
+        Taper::REVERSE_AUDIO,
+        Taper::Exponential { midpoint: 0.5 },
+    ] {
         assert_eq!((taper.fraction(0.0), taper.fraction(1.0)), (0.0, 1.0));
         for x in [0.0, 0.1, 0.37, 0.5, 0.9, 1.0] {
-            assert!((taper.position(taper.fraction(x)) - x).abs() < 1e-12, "{taper:?} at {x}");
+            assert!(
+                (taper.position(taper.fraction(x)) - x).abs() < 1e-12,
+                "{taper:?} at {x}"
+            );
         }
     }
 }
@@ -246,13 +261,19 @@ D1 d 0 DI
 wrdata out v(d)
 .endc";
     let mut n = Netlist::parse_spice(text).unwrap();
-    n.add_variable(Variable::pot("bias", ["rb", "ra"], Taper::Linear)).unwrap();
+    n.add_variable(Variable::pot("bias", ["rb", "ra"], Taper::Linear))
+        .unwrap();
     let mut dk = Dk::new(&n).unwrap();
     let bias = dk.pot("bias").unwrap();
     dk.set_position(bias, 0.1);
     dk.prepare(48_000.0);
     let fresh = Dk::new(&at_values(&n, &dk.varying.variables)).unwrap();
-    assert!((dk.output() - fresh.output()).abs() < 1e-12, "{} vs {}", dk.output(), fresh.output());
+    assert!(
+        (dk.output() - fresh.output()).abs() < 1e-12,
+        "{} vs {}",
+        dk.output(),
+        fresh.output()
+    );
     assert!(dk.output() < 0.5, "the diode nearly off: {}", dk.output());
 }
 
@@ -277,7 +298,10 @@ fn a_glide_refreshes_at_most_once_per_interval() {
         assert!(samples < 48_000, "the glide arrives");
     }
     assert_eq!(dk.varying.variables.current(treble.0), 1.0);
-    assert!(refreshes <= samples.div_ceil(16) + 1, "{refreshes} refreshes in {samples} samples");
+    assert!(
+        refreshes <= samples.div_ceil(16) + 1,
+        "{refreshes} refreshes in {samples} samples"
+    );
     println!("a full-range glide: {samples} samples, {refreshes} refreshes");
 }
 

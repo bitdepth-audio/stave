@@ -1,0 +1,1511 @@
+[
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Bloom status"
+    },
+    "description": "Check the connection to Bloom (the Bitdepth DAW) and what it has open: the project folder, the audio device, whether it is playing or rendering, and any message it is showing. If no Bloom is running, this starts one headless (no window, no audio output) with a scratch project. Call this first.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {},
+      "required": [],
+      "type": "object"
+    },
+    "name": "bloom_status",
+    "title": "Bloom status"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Get project state"
+    },
+    "description": "The project as compact JSON: tempo, time signature, loop, every track (id, name, kind audio/midi/return, volume dB, pan, mute, solo, sends, plugins with their uids, clips with id, start/end in beats and bar.beat position). Ids from here are what the other tools take. Set include_notes to list every MIDI note (beat from the clip start, length, note name with C3 = MIDI 60).",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "include_notes": {
+          "description": "List every note of every MIDI clip (default false: only counts).",
+          "type": "boolean"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "name": "get_state",
+    "title": "Get project state"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Describe arrangement"
+    },
+    "description": "A plain-text description of the arrangement for reasoning about the song: tempo and length, a one-character-per-bar timeline of every track, each track's mixer, plugins, sends and automation, and each clip's position with its notes grouped by beat (chords read as one line).",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {},
+      "required": [],
+      "type": "object"
+    },
+    "name": "describe_arrangement",
+    "title": "Describe arrangement"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "New project"
+    },
+    "description": "Start a new project, replacing the open one (save it first if it matters: unsaved changes are discarded). Without dir it is made as ~/Music/Bitdepth/Untitled N. The Default template starts with two return tracks (A and B).",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "dir": {
+          "description": "Folder for the new project: absolute path to a folder that does not exist yet or is empty.",
+          "type": "string"
+        },
+        "template": {
+          "description": "Template name (default \"Default\"); saved templates live in ~/Music/Bitdepth/Templates.",
+          "type": "string"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "name": "new_project",
+    "title": "New project"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Open project"
+    },
+    "description": "Open an existing Bloom project folder (one holding session.json), replacing the open project (unsaved changes are discarded).",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "dir": {
+          "description": "Absolute path of the project folder.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "dir"
+      ],
+      "type": "object"
+    },
+    "name": "open_project",
+    "title": "Open project"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Save project"
+    },
+    "description": "Save the project. With dir, save a copy there (Save As: the folder must be new or empty; the audio is copied) and keep working in it.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "dir": {
+          "description": "Save As into this absolute folder path instead of saving in place.",
+          "type": "string"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "name": "save_project",
+    "title": "Save project"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Undo"
+    },
+    "description": "Undo the last edit (Bloom's undo history: tracks, clips, notes, mixer, plugins, tempo).",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {},
+      "required": [],
+      "type": "object"
+    },
+    "name": "undo",
+    "title": "Undo"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Redo"
+    },
+    "description": "Redo the last edit undone with undo (any new edit clears what can be redone).",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {},
+      "required": [],
+      "type": "object"
+    },
+    "name": "redo",
+    "title": "Redo"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Add track"
+    },
+    "description": "Add a track and return its id. kind: midi (notes played by an instrument plugin: add one with add_plugin), audio (audio clips: import_audio), or return (an aux bus the other tracks send to with set_mixer sends; put reverbs and delays here).",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "description": "Track kind.",
+          "enum": [
+            "midi",
+            "audio",
+            "return"
+          ],
+          "type": "string"
+        },
+        "name": {
+          "description": "Track name (default: \"MIDI 2\", \"Audio 1\", …).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
+    "name": "add_track",
+    "title": "Add track"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Delete track"
+    },
+    "description": "Delete a track with its clips, plugins and automation (undoable with undo).",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "track": {
+          "description": "The track to delete. (a track id, or its exact name)",
+          "type": [
+            "integer",
+            "string"
+          ]
+        }
+      },
+      "required": [
+        "track"
+      ],
+      "type": "object"
+    },
+    "name": "delete_track",
+    "title": "Delete track"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Set mixer"
+    },
+    "description": "Set a track's fader (volume_db, -70 = silent … +6), pan (-1 left … 1 right), mute, solo and send levels to return tracks; only the fields given change. track \"main\" sets the main output fader (volume_db only).",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "mute": {
+          "description": "Mute the track.",
+          "type": "boolean"
+        },
+        "pan": {
+          "description": "Pan: -1 hard left, 0 centre, 1 hard right.",
+          "maximum": 1.0,
+          "minimum": -1.0,
+          "type": "number"
+        },
+        "sends": {
+          "description": "Send levels into return tracks: each {return, db}; db -70 (or null) turns the send off.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "db": {
+                "description": "Send level in dB (0 = unity).",
+                "maximum": 6,
+                "minimum": -70,
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "return": {
+                "description": "The return track (id or name).",
+                "type": [
+                  "integer",
+                  "string"
+                ]
+              }
+            },
+            "required": [
+              "return"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "solo": {
+          "description": "Solo the track.",
+          "type": "boolean"
+        },
+        "track": {
+          "description": "The track, or \"main\" for the main output. (a track id, or its exact name)",
+          "type": [
+            "integer",
+            "string"
+          ]
+        },
+        "volume_db": {
+          "description": "Fader level in dB: 0 is unity, +6 the top; -70 and below is silence.",
+          "maximum": 6,
+          "type": "number"
+        }
+      },
+      "required": [
+        "track"
+      ],
+      "type": "object"
+    },
+    "name": "set_mixer",
+    "title": "Set mixer"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Automate parameter"
+    },
+    "description": "Draw an automation envelope over the song: a parameter's value at each point (beats from the song start), with straight (curve 0) or bent segments between points. Replaces the parameter's existing envelope; an empty points list clears it. param volume takes dB (-70…6), pan -1…1, send dB (with return), plugin 0…1 of the plugin's parameter (with plugin uid and plugin_param, the parameter's name or index from get_plugin).",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "param": {
+          "description": "What to automate.",
+          "enum": [
+            "volume",
+            "pan",
+            "send",
+            "plugin"
+          ],
+          "type": "string"
+        },
+        "plugin": {
+          "description": "For param plugin: the plugin's uid (from get_state).",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "plugin_param": {
+          "description": "For param plugin: the parameter's name (exact, or a unique part, case-insensitive) or 0-based index, from get_plugin.",
+          "type": [
+            "string",
+            "integer"
+          ]
+        },
+        "points": {
+          "description": "Breakpoints, in any order.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "beat": {
+                "description": "Beats from the song start.",
+                "minimum": 0,
+                "type": "number"
+              },
+              "curve": {
+                "description": "Bend of the segment to the next point: 0 straight, -1…1 curved.",
+                "maximum": 1,
+                "minimum": -1,
+                "type": "number"
+              },
+              "value": {
+                "description": "In the param's units: dB for volume and send, -1…1 for pan, 0…1 for plugin.",
+                "type": "number"
+              }
+            },
+            "required": [
+              "beat",
+              "value"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "return": {
+          "description": "For param send: the return track (id or name).",
+          "type": [
+            "integer",
+            "string"
+          ]
+        },
+        "track": {
+          "description": "The track (optional for param plugin: the plugin's track). (a track id, or its exact name)",
+          "type": [
+            "integer",
+            "string"
+          ]
+        }
+      },
+      "required": [
+        "param",
+        "points"
+      ],
+      "type": "object"
+    },
+    "name": "automate",
+    "title": "Automate parameter"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Get routing"
+    },
+    "description": "The audio interface's input and output ports (by name, with their channels), the channels Main plays on, and each track's input (what it records and monitors; null = the first input), output (null = Main), monitoring (in, auto, off) and record arm.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {},
+      "required": [],
+      "type": "object"
+    },
+    "name": "get_routing",
+    "title": "Get routing"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Set track routing"
+    },
+    "description": "Route a track: input is the input port it records and monitors (a port name from get_routing); output is the output port it plays to, or \"main\" for the main mix; monitor is in (always hear the input), auto (hear it while armed and recording) or off. Return tracks have no input.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "input": {
+          "description": "An input port name (from get_routing).",
+          "type": "string"
+        },
+        "monitor": {
+          "description": "Input monitoring.",
+          "enum": [
+            "in",
+            "auto",
+            "off"
+          ],
+          "type": "string"
+        },
+        "output": {
+          "description": "An output port name, or \"main\".",
+          "type": "string"
+        },
+        "track": {
+          "description": "The track. (a track id, or its exact name)",
+          "type": [
+            "integer",
+            "string"
+          ]
+        }
+      },
+      "required": [
+        "track"
+      ],
+      "type": "object"
+    },
+    "name": "set_routing",
+    "title": "Set track routing"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Arm track"
+    },
+    "description": "Record-arm an audio or MIDI track (the next recording lands on it) or disarm it.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "armed": {
+          "description": "true to arm, false to disarm.",
+          "type": "boolean"
+        },
+        "track": {
+          "description": "The audio or MIDI track. (a track id, or its exact name)",
+          "type": [
+            "integer",
+            "string"
+          ]
+        }
+      },
+      "required": [
+        "track",
+        "armed"
+      ],
+      "type": "object"
+    },
+    "name": "arm_track",
+    "title": "Arm track"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Record"
+    },
+    "description": "Start recording on every armed track from the start marker (see locate): audio tracks record their input, MIDI tracks the notes played on a connected controller. Call stop to finish the take. Needs an armed track, and an audio device for audio tracks.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {},
+      "required": [],
+      "type": "object"
+    },
+    "name": "record",
+    "title": "Record"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List plugins"
+    },
+    "description": "The plugins installed on this Mac that Bloom can load: Bitdepth's own first (by short name, like \"Anvil\"), then every AU, VST3 and CLAP. Each has an id, name, vendor, format, and whether it is an instrument (plays a MIDI track's notes) or an effect. Filter with query (matches name or vendor) and kind.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "bitdepth_only": {
+          "description": "Only Bitdepth's own plugins.",
+          "type": "boolean"
+        },
+        "kind": {
+          "description": "Only instruments or only effects (default any).",
+          "enum": [
+            "instrument",
+            "effect",
+            "any"
+          ],
+          "type": "string"
+        },
+        "query": {
+          "description": "Only plugins whose name or vendor contains this (case-insensitive).",
+          "type": "string"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "name": "list_plugins",
+    "title": "List plugins"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Add plugin"
+    },
+    "description": "Put a plugin at the end of a track's chain and return its uid. plugin is a name (\"Anvil\", \"DLSMusicDevice\", \"AUReverb\" — matched exactly, then as a unique part of a name) or an id from list_plugins (like \"au:aumu/dls /appl\", also accepted URL-escaped as \"au:aumu/dls%20/appl\", for Apple's built-in General MIDI synth). On a MIDI track the first plugin is the instrument that plays its notes; effects go after it. Mac-built-in instruments that always exist: DLSMusicDevice (General MIDI) and AUSampler.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "format": {
+          "description": "Prefer this format when the plugin comes in several.",
+          "enum": [
+            "VST3",
+            "AU",
+            "CLAP"
+          ],
+          "type": "string"
+        },
+        "plugin": {
+          "description": "Plugin name or id.",
+          "type": "string"
+        },
+        "track": {
+          "description": "The track. (a track id, or its exact name)",
+          "type": [
+            "integer",
+            "string"
+          ]
+        }
+      },
+      "required": [
+        "track",
+        "plugin"
+      ],
+      "type": "object"
+    },
+    "name": "add_plugin",
+    "title": "Add plugin"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Remove plugin"
+    },
+    "description": "Take a plugin out of its track (with its automation).",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "plugin": {
+          "description": "The plugin's uid (from add_plugin or get_state).",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "plugin"
+      ],
+      "type": "object"
+    },
+    "name": "remove_plugin",
+    "title": "Remove plugin"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Bypass plugin"
+    },
+    "description": "Bypass a plugin (it stays loaded but out of the signal path) or bring it back.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "bypassed": {
+          "description": "true to bypass, false to bring it back.",
+          "type": "boolean"
+        },
+        "plugin": {
+          "description": "The plugin's uid.",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "plugin",
+        "bypassed"
+      ],
+      "type": "object"
+    },
+    "name": "bypass_plugin",
+    "title": "Bypass plugin"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Set preset"
+    },
+    "description": "Load one of a plugin's factory presets, by name (exact, or a unique part of it, case-insensitive) or by its 0-based index in the plugin's list (get_plugin lists them). A plugin without factory presets is an error.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "plugin": {
+          "description": "The plugin's uid.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "preset": {
+          "description": "The preset's name or 0-based index.",
+          "type": [
+            "string",
+            "integer"
+          ]
+        }
+      },
+      "required": [
+        "plugin",
+        "preset"
+      ],
+      "type": "object"
+    },
+    "name": "set_preset",
+    "title": "Set preset"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Get plugin parameters"
+    },
+    "description": "A plugin's parameters and factory presets: each parameter's index, name, unit, current value (normalized 0-1) and the plugin's own display text for it (like \"-6.0 dB\"), plus the preset names and which one is loaded. Filter parameters with query. Names and indexes from here are what set_param, set_preset and automate take.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "plugin": {
+          "description": "The plugin's uid (from add_plugin or get_state).",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "query": {
+          "description": "Only parameters whose name contains this (case-insensitive).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "plugin"
+      ],
+      "type": "object"
+    },
+    "name": "get_plugin",
+    "title": "Get plugin parameters"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Set plugin parameter"
+    },
+    "description": "Set one of a plugin's parameters to a normalized value 0-1 (0 = its minimum, 1 = its maximum; get_plugin shows the current value and its display text). param is the parameter's name (exact, or a unique part of it, case-insensitive) or its index. Returns the value and display text the plugin reports after the change. An automation envelope on the parameter overrides this while it plays.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "param": {
+          "description": "The parameter's name or index (from get_plugin).",
+          "type": [
+            "string",
+            "integer"
+          ]
+        },
+        "plugin": {
+          "description": "The plugin's uid.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "value": {
+          "description": "Normalized value, 0-1.",
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "plugin",
+        "param",
+        "value"
+      ],
+      "type": "object"
+    },
+    "name": "set_param",
+    "title": "Set plugin parameter"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List amp models"
+    },
+    "description": "The amp, pedal and full-rig models Bloom finds (Neural Amp Modeler .nam files and Replica captures) in its model folders, each with its path, name, architecture, gear type/make/model and who captured it, plus the folders read and the cabinet impulse responses (IRs) from Bloom's captures. Filter with query (matches name, gear or path).",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "query": {
+          "description": "Only models whose name, gear or path contains this (case-insensitive).",
+          "type": "string"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "name": "list_models",
+    "title": "List amp models"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Play amp model"
+    },
+    "description": "Play an amp model (a .nam or .replica.json file) and/or a cabinet IR (a .wav) through Bitdepth Replica on a track. track is a track id or name, or \"new\" for a new audio track. model is a file path or the name of a model from list_models. A track that already has Replica loads into its last one unless stack is true (then a new Replica goes after it). Returns the track, the Replica plugin's uid and whether one was added.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "ir": {
+          "description": "A cabinet impulse response .wav path.",
+          "type": "string"
+        },
+        "model": {
+          "description": "The model: a .nam/.replica.json path, or a model name from list_models.",
+          "type": "string"
+        },
+        "stack": {
+          "description": "Add another Replica after the track's last one instead of reloading it.",
+          "type": "boolean"
+        },
+        "track": {
+          "description": "The track (id or exact name), or \"new\" for a new audio track (the default).",
+          "type": [
+            "integer",
+            "string"
+          ]
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "name": "play_amp",
+    "title": "Play amp model"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Add MIDI clip"
+    },
+    "description": "Make a MIDI clip on a MIDI track and return its id. It starts at start_beat (song beats) and lasts length_beats; notes are placed from the clip's start. A clip over existing clips on the track replaces the overlapped parts. The track needs an instrument plugin (add_plugin) to make sound. Example, a C major chord for one 4/4 bar: notes [{beat:0,length:4,note:\"C3\"},{beat:0,length:4,note:\"E3\"},{beat:0,length:4,note:\"G3\"}].",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "length_beats": {
+          "description": "The clip's length in beats (4/4: 4 per bar).",
+          "exclusiveMinimum": 0,
+          "type": "number"
+        },
+        "notes": {
+          "description": "The notes. Each is {beat, length, note or key, velocity}: beat is from the clip's start (0 = the clip's first beat), length in beats (quarter notes), note a name like \"C3\", \"F#2\" or \"Bb4\" where C3 = MIDI 60 = middle C (Bloom's and Ableton's convention) — or key, the MIDI number 0-127 — and velocity 0-1 (or MIDI 1-127; default 0.8). A chord is several notes on the same beat.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "beat": {
+                "description": "Start, in beats from the clip's start.",
+                "minimum": 0,
+                "type": "number"
+              },
+              "key": {
+                "description": "MIDI key number (60 = C3 = middle C). Use this or note.",
+                "maximum": 127,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "length": {
+                "description": "Length in beats (1 = a quarter note, 0.5 = an eighth).",
+                "exclusiveMinimum": 0,
+                "type": "number"
+              },
+              "note": {
+                "description": "Note name, C3 = MIDI 60 (middle C). Use this or key.",
+                "type": "string"
+              },
+              "velocity": {
+                "description": "0-1, or MIDI 1-127. Default 0.8.",
+                "maximum": 127,
+                "minimum": 0,
+                "type": "number"
+              }
+            },
+            "required": [
+              "beat",
+              "length"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "start_beat": {
+          "description": "Where the clip starts. In beats (quarter notes) from the song start: beat 0 is bar 1; in 4/4, bar N starts at beat 4*(N-1).",
+          "minimum": 0,
+          "type": "number"
+        },
+        "track": {
+          "description": "The MIDI track. (a track id, or its exact name)",
+          "type": [
+            "integer",
+            "string"
+          ]
+        }
+      },
+      "required": [
+        "track",
+        "start_beat",
+        "length_beats"
+      ],
+      "type": "object"
+    },
+    "name": "add_midi_clip",
+    "title": "Add MIDI clip"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Set notes"
+    },
+    "description": "Replace every note in a MIDI clip (an empty list clears it). Beats are from the clip's start.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "clip": {
+          "description": "The clip's id (from get_state, or returned when the clip was made).",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "notes": {
+          "description": "The notes. Each is {beat, length, note or key, velocity}: beat is from the clip's start (0 = the clip's first beat), length in beats (quarter notes), note a name like \"C3\", \"F#2\" or \"Bb4\" where C3 = MIDI 60 = middle C (Bloom's and Ableton's convention) — or key, the MIDI number 0-127 — and velocity 0-1 (or MIDI 1-127; default 0.8). A chord is several notes on the same beat.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "beat": {
+                "description": "Start, in beats from the clip's start.",
+                "minimum": 0,
+                "type": "number"
+              },
+              "key": {
+                "description": "MIDI key number (60 = C3 = middle C). Use this or note.",
+                "maximum": 127,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "length": {
+                "description": "Length in beats (1 = a quarter note, 0.5 = an eighth).",
+                "exclusiveMinimum": 0,
+                "type": "number"
+              },
+              "note": {
+                "description": "Note name, C3 = MIDI 60 (middle C). Use this or key.",
+                "type": "string"
+              },
+              "velocity": {
+                "description": "0-1, or MIDI 1-127. Default 0.8.",
+                "maximum": 127,
+                "minimum": 0,
+                "type": "number"
+              }
+            },
+            "required": [
+              "beat",
+              "length"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "clip",
+        "notes"
+      ],
+      "type": "object"
+    },
+    "name": "set_notes",
+    "title": "Set notes"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Import audio"
+    },
+    "description": "Import an audio file (WAV, AIFF, FLAC, MP3, M4A/AAC) as a clip at start_beat, on an audio track or on a new one named after the file. The audio is converted and copied into the project. Returns the clip id and its track.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "file": {
+          "description": "Absolute path of the audio file.",
+          "type": "string"
+        },
+        "start_beat": {
+          "description": "Where the clip starts (default 0). In beats (quarter notes) from the song start: beat 0 is bar 1; in 4/4, bar N starts at beat 4*(N-1).",
+          "minimum": 0,
+          "type": "number"
+        },
+        "track": {
+          "description": "The audio track, or \"new\" (default) for a new track. (a track id, or its exact name)",
+          "type": [
+            "integer",
+            "string"
+          ]
+        }
+      },
+      "required": [
+        "file"
+      ],
+      "type": "object"
+    },
+    "name": "import_audio",
+    "title": "Import audio"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Move clip"
+    },
+    "description": "Move a clip to start_beat and/or onto another track of the same kind (audio to audio, MIDI to MIDI). Parts of clips it lands on are replaced.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "clip": {
+          "description": "The clip's id (from get_state, or returned when the clip was made).",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "start_beat": {
+          "description": "The new start (default: where it is). In beats (quarter notes) from the song start: beat 0 is bar 1; in 4/4, bar N starts at beat 4*(N-1).",
+          "minimum": 0,
+          "type": "number"
+        },
+        "track": {
+          "description": "The track to move it to (default: its own). (a track id, or its exact name)",
+          "type": [
+            "integer",
+            "string"
+          ]
+        }
+      },
+      "required": [
+        "clip"
+      ],
+      "type": "object"
+    },
+    "name": "move_clip",
+    "title": "Move clip"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Split clip"
+    },
+    "description": "Split a clip in two at a song beat inside it; returns the two clips' ids (left keeps the original id).",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "beat": {
+          "description": "Where to split (must be inside the clip). In beats (quarter notes) from the song start: beat 0 is bar 1; in 4/4, bar N starts at beat 4*(N-1).",
+          "minimum": 0,
+          "type": "number"
+        },
+        "clip": {
+          "description": "The clip's id (from get_state, or returned when the clip was made).",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "clip",
+        "beat"
+      ],
+      "type": "object"
+    },
+    "name": "split_clip",
+    "title": "Split clip"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Duplicate clip"
+    },
+    "description": "Copy a clip (notes or audio) and return the copy's id. The copy goes right after the original unless start_beat says where; repeat to loop a part, e.g. a 4-bar clip duplicated 3 times fills 16 bars.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "clip": {
+          "description": "The clip's id (from get_state, or returned when the clip was made).",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "start_beat": {
+          "description": "Where the copy starts (default: right after the original). In beats (quarter notes) from the song start: beat 0 is bar 1; in 4/4, bar N starts at beat 4*(N-1).",
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "clip"
+      ],
+      "type": "object"
+    },
+    "name": "duplicate_clip",
+    "title": "Duplicate clip"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Delete clip"
+    },
+    "description": "Delete a clip from its track (undoable with undo); other clips stay where they are.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "clip": {
+          "description": "The clip's id (from get_state, or returned when the clip was made).",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "clip"
+      ],
+      "type": "object"
+    },
+    "name": "delete_clip",
+    "title": "Delete clip"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Trim clip"
+    },
+    "description": "Move a clip's start and/or end edge (song beats) without moving what it plays: trimming the start in skips into the clip's audio or notes, pulling it out reveals more (back to the source's start). An audio clip cannot reach past the end of its file. Returns the clip's new span.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "clip": {
+          "description": "The clip's id (from get_state, or returned when the clip was made).",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "end_beat": {
+          "description": "The new end edge (default: where it is). In beats (quarter notes) from the song start: beat 0 is bar 1; in 4/4, bar N starts at beat 4*(N-1).",
+          "minimum": 0,
+          "type": "number"
+        },
+        "start_beat": {
+          "description": "The new start edge (default: where it is). In beats (quarter notes) from the song start: beat 0 is bar 1; in 4/4, bar N starts at beat 4*(N-1).",
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "clip"
+      ],
+      "type": "object"
+    },
+    "name": "trim_clip",
+    "title": "Trim clip"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Set clip fades"
+    },
+    "description": "Set an audio clip's fade-in and fade-out lengths in seconds (linear; 0 removes one). Together they are at most the clip's length. MIDI clips have no fades.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "clip": {
+          "description": "The clip's id (from get_state, or returned when the clip was made).",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "fade_in_seconds": {
+          "description": "Fade-in length, seconds (default: unchanged).",
+          "minimum": 0,
+          "type": "number"
+        },
+        "fade_out_seconds": {
+          "description": "Fade-out length, seconds (default: unchanged).",
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "clip"
+      ],
+      "type": "object"
+    },
+    "name": "set_fades",
+    "title": "Set clip fades"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Crossfade clips"
+    },
+    "description": "Crossfade an audio clip into the clip that starts where it ends on the same track: both reach across the cut and fade over a short overlap (about 20 ms, less where a clip has no audio to spare), so the join is seamless. Give the earlier clip.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "clip": {
+          "description": "The clip's id (from get_state, or returned when the clip was made).",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "clip"
+      ],
+      "type": "object"
+    },
+    "name": "crossfade_clips",
+    "title": "Crossfade clips"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Set tempo"
+    },
+    "description": "Set the song tempo in BPM (quarter notes per minute, 20-999). MIDI clips and their notes stay on their beats when the tempo changes; audio clips keep their length in seconds (so they span more or fewer beats).",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "bpm": {
+          "description": "Tempo, BPM.",
+          "maximum": 999.0,
+          "minimum": 20.0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "bpm"
+      ],
+      "type": "object"
+    },
+    "name": "set_tempo",
+    "title": "Set tempo"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Set time signature"
+    },
+    "description": "Set the meter, e.g. 4/4, 3/4, 6/8. Beats in every tool stay quarter notes; a bar is numerator × 4 / denominator of them (6/8: 3 beats per bar).",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "denominator": {
+          "description": "The note value of a beat (the bottom number).",
+          "enum": [
+            1,
+            2,
+            4,
+            8,
+            16,
+            32
+          ],
+          "type": "integer"
+        },
+        "numerator": {
+          "description": "Beats per bar (the top number).",
+          "maximum": 32,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "numerator",
+        "denominator"
+      ],
+      "type": "object"
+    },
+    "name": "set_time_signature",
+    "title": "Set time signature"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Set loop"
+    },
+    "description": "Turn the loop on or off and/or set its region; render range \"loop\" renders exactly this region.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "description": "Loop playback on or off.",
+          "type": "boolean"
+        },
+        "length_beats": {
+          "description": "The loop's length in beats (4/4: 4 per bar).",
+          "exclusiveMinimum": 0,
+          "type": "number"
+        },
+        "start_beat": {
+          "description": "Where the loop starts. In beats (quarter notes) from the song start: beat 0 is bar 1; in 4/4, bar N starts at beat 4*(N-1).",
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "name": "set_loop",
+    "title": "Set loop"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Play"
+    },
+    "description": "Start playback from the start marker (or from from_beat). A headless Bloom started by this server has no audio output, so this only moves the playhead; render is how to hear the result as a file. Attached to the Bloom app, this plays out loud.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "from_beat": {
+          "description": "Move the start marker here first. In beats (quarter notes) from the song start: beat 0 is bar 1; in 4/4, bar N starts at beat 4*(N-1).",
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "name": "play",
+    "title": "Play"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Stop"
+    },
+    "description": "Stop playback (or recording) and return to the start marker.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {},
+      "required": [],
+      "type": "object"
+    },
+    "name": "stop",
+    "title": "Stop"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Locate"
+    },
+    "description": "Move the start marker (where play starts) to a beat; while playing, jump there.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "beat": {
+          "description": "The beat to move to. In beats (quarter notes) from the song start: beat 0 is bar 1; in 4/4, bar N starts at beat 4*(N-1).",
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "beat"
+      ],
+      "type": "object"
+    },
+    "name": "locate",
+    "title": "Locate"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Render (export)"
+    },
+    "description": "Render the song offline (faster than real time, nothing is played aloud) to WAV files and return their paths and the mixdown's loudness (integrated LUFS and true peak dBTP). range song = from the start to the end of the last clip plus the reverb tail; loop = the loop region; beats = start_beat to end_beat. stems also writes each track's post-fader output. Files go to the project's Exports folder unless folder is given. Main's fader applies to the mixdown.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "end_beat": {
+          "description": "For range beats: the end. In beats (quarter notes) from the song start: beat 0 is bar 1; in 4/4, bar N starts at beat 4*(N-1).",
+          "minimum": 0,
+          "type": "number"
+        },
+        "folder": {
+          "description": "Absolute folder for the files (default: the project's Exports folder).",
+          "type": "string"
+        },
+        "format": {
+          "description": "24 = 24-bit PCM WAV (default), 32f = 32-bit float WAV.",
+          "enum": [
+            "24",
+            "32f"
+          ],
+          "type": "string"
+        },
+        "mixdown": {
+          "description": "Write the stereo mixdown (default true).",
+          "type": "boolean"
+        },
+        "normalize": {
+          "description": "Raise or lower everything so the mixdown peaks at -1 dBTP (default false).",
+          "type": "boolean"
+        },
+        "range": {
+          "description": "What to render (default song).",
+          "enum": [
+            "song",
+            "loop",
+            "beats"
+          ],
+          "type": "string"
+        },
+        "start_beat": {
+          "description": "For range beats: the start. In beats (quarter notes) from the song start: beat 0 is bar 1; in 4/4, bar N starts at beat 4*(N-1).",
+          "minimum": 0,
+          "type": "number"
+        },
+        "stems": {
+          "description": "Write one file per track too (default false).",
+          "type": "boolean"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "name": "render",
+    "title": "Render (export)"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Bounce track"
+    },
+    "description": "Render a track through its plugins into audio and put it in place (one undo step): an audio track's clips are replaced by the render and its plugins removed; a MIDI track's render goes onto a new audio track and the MIDI track is muted. Returns the tracks afterwards.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "track": {
+          "description": "The track to bounce. (a track id, or its exact name)",
+          "type": [
+            "integer",
+            "string"
+          ]
+        }
+      },
+      "required": [
+        "track"
+      ],
+      "type": "object"
+    },
+    "name": "bounce_track",
+    "title": "Bounce track"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Freeze track"
+    },
+    "description": "Freeze a track (render it and play the render instead of running its plugins, saving CPU; its clips and plugins are locked) or unfreeze it.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "frozen": {
+          "description": "true to freeze (default), false to unfreeze.",
+          "type": "boolean"
+        },
+        "track": {
+          "description": "The track. (a track id, or its exact name)",
+          "type": [
+            "integer",
+            "string"
+          ]
+        }
+      },
+      "required": [
+        "track"
+      ],
+      "type": "object"
+    },
+    "name": "freeze_track",
+    "title": "Freeze track"
+  }
+]

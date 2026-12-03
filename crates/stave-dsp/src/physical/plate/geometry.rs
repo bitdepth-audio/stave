@@ -19,9 +19,17 @@ pub struct Material {
 
 impl Material {
     /// Plain carbon steel, handbook values: 7850 kg/m³, 200 GPa, 0.3.
-    pub const STEEL: Self = Self { density: 7_850.0, young: 2.0e11, poisson: 0.3 };
+    pub const STEEL: Self = Self {
+        density: 7_850.0,
+        young: 2.0e11,
+        poisson: 0.3,
+    };
     /// Aluminium, handbook values: 2700 kg/m³, 69 GPa, 0.33.
-    pub const ALUMINIUM: Self = Self { density: 2_700.0, young: 6.9e10, poisson: 0.33 };
+    pub const ALUMINIUM: Self = Self {
+        density: 2_700.0,
+        young: 6.9e10,
+        poisson: 0.33,
+    };
 }
 
 /// A thin rectangular plate: its sides, thickness, in-plane tension and
@@ -61,7 +69,11 @@ impl Geometry {
         height: 1.1,
         thickness: 1e-3,
         tension: 0.01,
-        material: Material { density: 2_430.0, young: 6.7e10, poisson: 0.25 },
+        material: Material {
+            density: 2_430.0,
+            young: 6.7e10,
+            poisson: 0.25,
+        },
     };
 
     /// Mass per unit area `ρh`, kg/m².
@@ -157,7 +169,10 @@ impl Loss {
     /// and `t1` at `f1` Hz.
     const fn ducceschi(t0: f64, t1: f64, f1: f64) -> Self {
         let w1 = 2.0 * core::f64::consts::PI * f1;
-        Self { eta0: LN_1000 / t0, eta1: LN_1000 / (w1 * w1) * (t0 - t1) / (t0 * t1) }
+        Self {
+            eta0: LN_1000 / t0,
+            eta1: LN_1000 / (w1 * w1) * (t0 - t1) / (t0 * t1),
+        }
     }
 
     /// The loss through two points: T60 `t60_a` at `at_a` and `t60_b` at
@@ -179,7 +194,8 @@ impl Loss {
     /// The loss with these coefficients: `η0` (1/s) and `η1` (s).
     /// `None` unless both are finite and non-negative.
     pub fn from_coefficients(eta0: f64, eta1: f64) -> Option<Self> {
-        (eta0.is_finite() && eta1.is_finite() && eta0 >= 0.0 && eta1 >= 0.0).then_some(Self { eta0, eta1 })
+        (eta0.is_finite() && eta1.is_finite() && eta0 >= 0.0 && eta1 >= 0.0)
+            .then_some(Self { eta0, eta1 })
     }
 
     /// An EMT 140 with its damper set for `t60_at_500` at 500 Hz. The
@@ -191,7 +207,10 @@ impl Loss {
     /// damper would have to add energy.
     pub fn emt140(t60_at_500: Seconds) -> Option<Self> {
         let w = 2.0 * core::f64::consts::PI * 500.0;
-        Self::from_coefficients(LN_1000 / t60_at_500.get() - EMT140_ETA1 * w * w, EMT140_ETA1)
+        Self::from_coefficients(
+            LN_1000 / t60_at_500.get() - EMT140_ETA1 * w * w,
+            EMT140_ETA1,
+        )
     }
 
     /// `(η0, η1)`.

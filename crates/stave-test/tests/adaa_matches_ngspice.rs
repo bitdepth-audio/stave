@@ -181,7 +181,12 @@ fn without_charge(netlist: &Netlist) -> Netlist {
 /// `netlist` at `oversample` × 48 kHz, plain or under ADAA, read at the
 /// reference's instants (an ADAA run midpoint-aligned as in
 /// [`transient`]), and the circuit after it.
-fn run(name: &str, netlist: &Netlist, oversample: u32, antialiasing: Antialiasing) -> (Vec<f64>, Circuit<Dk>) {
+fn run(
+    name: &str,
+    netlist: &Netlist,
+    oversample: u32,
+    antialiasing: Antialiasing,
+) -> (Vec<f64>, Circuit<Dk>) {
     let reference = Reference::ngspice(name);
     let rate = 48_000.0 * f64::from(oversample);
     let mut circuit = Circuit::<Dk>::new(netlist).unwrap();
@@ -212,7 +217,11 @@ fn run(name: &str, netlist: &Netlist, oversample: u32, antialiasing: Antialiasin
 
 /// The normalised RMS of `model − reference`, as [`Metric::NormalizedRms`].
 fn normalized_rms(model: &[f64], reference: &[f64]) -> f64 {
-    let error: f64 = model.iter().zip(reference).map(|(m, r)| (m - r) * (m - r)).sum();
+    let error: f64 = model
+        .iter()
+        .zip(reference)
+        .map(|(m, r)| (m - r) * (m - r))
+        .sum();
     let power: f64 = reference.iter().map(|r| r * r).sum();
     (error / power).sqrt()
 }
@@ -260,26 +269,43 @@ fn charged_junction_with_adaa_matches_ngspice() {
             .assert()
     };
     let mut errors = Vec::new();
-    for (oversample, plain_budget, adaa_budget) in [(4, 5e-3, 7.5e-2), (16, 5.2e-4, 1.3e-3), (32, 7.5e-6, 3.2e-4)] {
+    for (oversample, plain_budget, adaa_budget) in [
+        (4, 5e-3, 7.5e-2),
+        (16, 5.2e-4, 1.3e-3),
+        (32, 7.5e-6, 3.2e-4),
+    ] {
         let (plain, circuit) = run(name, &netlist, oversample, Antialiasing::None);
-        assert_eq!(circuit.health().newton.capped, 0, "{name} hit its iteration cap");
+        assert_eq!(
+            circuit.health().newton.capped,
+            0,
+            "{name} hit its iteration cap"
+        );
         let plain = compare(&format!("{oversample}x"), &plain, plain_budget);
         let (adaa, circuit) = run(name, &netlist, oversample, Antialiasing::Adaa);
         assert_eq!(circuit.adaa_mean(), Some(Mean::Quadrature { nodes: 3 }));
-        assert_eq!(circuit.health().newton.capped, 0, "{name} hit its iteration cap under ADAA");
+        assert_eq!(
+            circuit.health().newton.capped,
+            0,
+            "{name} hit its iteration cap under ADAA"
+        );
         let adaa = compare(&format!("{oversample}x ADAA"), &adaa, adaa_budget);
         // ADAA's own error: the memoryless pair, against its exact solve.
         let (own, _) = run(name, &bare, oversample, Antialiasing::Adaa);
         let (exact, _) = run(name, &bare, oversample, Antialiasing::None);
         let own = normalized_rms(&own, &exact);
-        println!("  {oversample}x: plain {plain:.3e}, ADAA {adaa:.3e}, ADAA's own (no charge) {own:.3e}");
+        println!(
+            "  {oversample}x: plain {plain:.3e}, ADAA {adaa:.3e}, ADAA's own (no charge) {own:.3e}"
+        );
         assert!(
             adaa < 1.6 * own,
             "{oversample}x: the charge adds error under ADAA ({adaa:.3e} vs {own:.3e} without it)"
         );
         errors.push(adaa);
     }
-    assert!(errors[1] / errors[2] > 3.0, "ADAA does not converge as h²: {errors:?}");
+    assert!(
+        errors[1] / errors[2] > 3.0,
+        "ADAA does not converge as h²: {errors:?}"
+    );
     let (uncharged, _) = run(name, &bare, 16, Antialiasing::Adaa);
     let uncharged = Case::ngspice(name)
         .named(format!("{name}/dk 16x ADAA, no charge"))
@@ -287,6 +313,8 @@ fn charged_junction_with_adaa_matches_ngspice() {
         .compare(&uncharged)
         .assert();
     println!("  16x ADAA without the charge: {uncharged:.3e}");
-    assert!(uncharged > 3.0 * 1.3e-3, "the charge moves the waveform only {uncharged:e}");
+    assert!(
+        uncharged > 3.0 * 1.3e-3,
+        "the charge moves the waveform only {uncharged:e}"
+    );
 }
-

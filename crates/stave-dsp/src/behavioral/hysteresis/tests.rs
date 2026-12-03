@@ -14,7 +14,13 @@ fn loop_width(depth: f32, period: usize, cycles: usize) -> f64 {
     for i in 0..period * cycles {
         let t = (i % period) as f32 / period as f32;
         // 0 → 1 → −1 → 0 over one period.
-        let x = if t < 0.25 { 4.0 * t } else if t < 0.75 { 2.0 - 4.0 * t } else { 4.0 * t - 4.0 };
+        let x = if t < 0.25 {
+            4.0 * t
+        } else if t < 0.75 {
+            2.0 - 4.0 * t
+        } else {
+            4.0 * t - 4.0
+        };
         let out = f64::from(h.tick(x));
         // The blocker's inverse, (1 − r·z⁻¹)/(1 − z⁻¹).
         pre += out - r * last;
@@ -43,7 +49,10 @@ fn the_loop_opens_with_depth_and_follows_the_path_not_the_speed() {
     let shallow = loop_width(0.1, 960, 6);
     let deep = loop_width(0.9, 960, 6);
     assert!(shallow > 0.0, "no loop at depth 0.1: {shallow}");
-    assert!(deep > 1.5 * shallow, "depth 0.9 opened {deep}, depth 0.1 {shallow}");
+    assert!(
+        deep > 1.5 * shallow,
+        "depth 0.9 opened {deep}, depth 0.1 {shallow}"
+    );
     let slow = loop_width(0.9, 1_920, 6);
     assert!(
         (slow - deep).abs() < 0.02 * deep,

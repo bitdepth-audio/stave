@@ -286,7 +286,8 @@ fn incomplete_beta(x: f64, a: f64, b: f64) -> f64 {
     if x >= 1.0 {
         return 1.0;
     }
-    let front = (ln_gamma(a + b) - ln_gamma(a) - ln_gamma(b) + a * x.ln() + b * (1.0 - x).ln()).exp();
+    let front =
+        (ln_gamma(a + b) - ln_gamma(a) - ln_gamma(b) + a * x.ln() + b * (1.0 - x).ln()).exp();
     if x < (a + 1.0) / (a + b + 2.0) {
         front * beta_fraction(x, a, b) / a
     } else {
@@ -458,18 +459,48 @@ mod tests {
         assert!(close(Abx::power(16, ALPHA, 0.8), 0.7982, 1e-4));
         assert!(close(Abx::power(16, ALPHA, 0.9), 0.9830, 1e-4));
         assert!(close(Abx::power(40, ALPHA, 0.7), 0.8074, 1e-4));
-        assert!(close(Abx::power(DEFAULT_ABX_TRIALS, ALPHA, ASSUMED_HIT_RATE), 0.81, 0.01));
+        assert!(close(
+            Abx::power(DEFAULT_ABX_TRIALS, ALPHA, ASSUMED_HIT_RATE),
+            0.81,
+            0.01
+        ));
         // The default is the first trial count past 80 % … nearly: power
         // is not monotone in n (the critical score steps), so ask.
         let n = Abx::trials_for_power(0.7, ALPHA, 0.8).unwrap();
-        assert!(n <= DEFAULT_ABX_TRIALS && Abx::power(n, ALPHA, 0.7) >= 0.8, "{n}");
+        assert!(
+            n <= DEFAULT_ABX_TRIALS && Abx::power(n, ALPHA, 0.7) >= 0.8,
+            "{n}"
+        );
     }
 
     #[test]
     fn p_values_are_exact_binomial_tails() {
-        assert!(close(Abx { trials: 16, correct: 12 }.p_value(), 0.038_406_372, 1e-9));
-        assert!(close(Abx { trials: 10, correct: 9 }.p_value(), 11.0 / 1024.0, 1e-12));
-        assert_eq!(Abx { trials: 10, correct: 0 }.p_value(), 1.0);
+        assert!(close(
+            Abx {
+                trials: 16,
+                correct: 12
+            }
+            .p_value(),
+            0.038_406_372,
+            1e-9
+        ));
+        assert!(close(
+            Abx {
+                trials: 10,
+                correct: 9
+            }
+            .p_value(),
+            11.0 / 1024.0,
+            1e-12
+        ));
+        assert_eq!(
+            Abx {
+                trials: 10,
+                correct: 0
+            }
+            .p_value(),
+            1.0
+        );
         assert!(close(binomial_tail(20, 10, 0.5), 0.588_098_526, 1e-8));
     }
 
@@ -477,23 +508,49 @@ mod tests {
     fn verdicts_never_claim_inaudibility() {
         let planned = DEFAULT_ABX_TRIALS;
         assert!(matches!(
-            Abx { trials: 10, correct: 5 }.verdict(planned),
+            Abx {
+                trials: 10,
+                correct: 5
+            }
+            .verdict(planned),
             AbxVerdict::Incomplete { done: 10, .. }
         ));
         assert!(matches!(
-            Abx { trials: 40, correct: 30 }.verdict(planned),
+            Abx {
+                trials: 40,
+                correct: 30
+            }
+            .verdict(planned),
             AbxVerdict::Detected { .. }
         ));
         assert!(matches!(
-            Abx { trials: 40, correct: 21 }.verdict(planned),
+            Abx {
+                trials: 40,
+                correct: 21
+            }
+            .verdict(planned),
             AbxVerdict::NotDetected { .. }
         ));
         // A short planned run: not significant, and too weak to say more.
-        let short = Abx { trials: 16, correct: 10 }.verdict(16);
+        let short = Abx {
+            trials: 16,
+            correct: 10,
+        }
+        .verdict(16);
         assert!(matches!(short, AbxVerdict::Inconclusive { .. }));
-        for v in [short, Abx { trials: 40, correct: 21 }.verdict(planned)] {
+        for v in [
+            short,
+            Abx {
+                trials: 40,
+                correct: 21,
+            }
+            .verdict(planned),
+        ] {
             let text = v.describe().to_lowercase();
-            assert!(!text.contains("inaudible") || text.contains("not evidence"), "{text}");
+            assert!(
+                !text.contains("inaudible") || text.contains("not evidence"),
+                "{text}"
+            );
         }
     }
 
@@ -505,17 +562,29 @@ mod tests {
         assert!(close(abx_proportion_correct(2.0), 0.746_820, 1e-5));
         assert!(close(abx_proportion_correct(3.0), 0.876_457, 1e-5));
         for d in [0.3, 1.0, 2.5, 4.0] {
-            assert!(close(abx_d_prime(abx_proportion_correct(d)), d, 1e-5), "{d}");
+            assert!(
+                close(abx_d_prime(abx_proportion_correct(d)), d, 1e-5),
+                "{d}"
+            );
         }
         assert_eq!(abx_d_prime(0.4), 0.0);
         // Perfect runs stay finite.
-        let perfect = Abx { trials: 40, correct: 40 }.d_prime();
+        let perfect = Abx {
+            trials: 40,
+            correct: 40,
+        }
+        .d_prime();
         assert!(perfect.is_finite() && perfect > 4.0, "{perfect}");
     }
 
     #[test]
     fn normal_cdf_matches_tables() {
-        for (x, p) in [(0.0, 0.5), (1.0, 0.841_344_7), (1.959_964, 0.975), (-2.0, 0.022_750_1)] {
+        for (x, p) in [
+            (0.0, 0.5),
+            (1.0, 0.841_344_7),
+            (1.959_964, 0.975),
+            (-2.0, 0.022_750_1),
+        ] {
             assert!(close(normal_cdf(x), p, 2e-7), "{x}");
         }
     }
@@ -523,17 +592,38 @@ mod tests {
     #[test]
     fn t_quantiles_match_the_table() {
         // Two-sided 95 % critical values.
-        for (df, t) in [(1.0, 12.706), (2.0, 4.303), (5.0, 2.571), (10.0, 2.228), (30.0, 2.042)] {
+        for (df, t) in [
+            (1.0, 12.706),
+            (2.0, 4.303),
+            (5.0, 2.571),
+            (10.0, 2.228),
+            (30.0, 2.042),
+        ] {
             assert!(close(student_t_quantile(0.975, df), t, 1e-3), "df = {df}");
         }
     }
 
     #[test]
     fn hit_rate_interval_brackets_the_proportion() {
-        let (lo, hi) = Abx { trials: 40, correct: 26 }.hit_rate_interval();
+        let (lo, hi) = Abx {
+            trials: 40,
+            correct: 26,
+        }
+        .hit_rate_interval();
         // Clopper–Pearson for 26/40: 0.483–0.794.
-        assert!(close(lo, 0.4832, 1e-3) && close(hi, 0.7937, 1e-3), "{lo} {hi}");
-        assert_eq!(Abx { trials: 5, correct: 5 }.hit_rate_interval().1, 1.0);
+        assert!(
+            close(lo, 0.4832, 1e-3) && close(hi, 0.7937, 1e-3),
+            "{lo} {hi}"
+        );
+        assert_eq!(
+            Abx {
+                trials: 5,
+                correct: 5
+            }
+            .hit_rate_interval()
+            .1,
+            1.0
+        );
     }
 
     #[test]
@@ -551,13 +641,30 @@ mod tests {
     fn screening_follows_bs1534() {
         assert!(passes_screening(&[100.0; 10]));
         // One low item in ten: 10 % ≤ 15 %.
-        assert!(passes_screening(&[100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 85.0]));
+        assert!(passes_screening(&[
+            100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 85.0
+        ]));
         assert!(!passes_screening(&[100.0, 80.0, 100.0, 70.0]));
     }
 
     #[test]
     fn pooling_sums_runs() {
-        let p = Abx::pool(&[Abx { trials: 16, correct: 12 }, Abx { trials: 24, correct: 14 }]);
-        assert_eq!(p, Abx { trials: 40, correct: 26 });
+        let p = Abx::pool(&[
+            Abx {
+                trials: 16,
+                correct: 12,
+            },
+            Abx {
+                trials: 24,
+                correct: 14,
+            },
+        ]);
+        assert_eq!(
+            p,
+            Abx {
+                trials: 40,
+                correct: 26
+            }
+        );
     }
 }

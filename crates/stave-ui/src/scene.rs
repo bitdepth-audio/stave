@@ -223,7 +223,9 @@ pub enum Op {
     /// From here to the matching [`Op::Unclip`], every op draws only
     /// inside `path` (filled nonzero, anti-aliased), and inside any clip
     /// already set: clips nest. A clip left open ends with the scene.
-    Clip { path: Path },
+    Clip {
+        path: Path,
+    },
     /// End the innermost [`Op::Clip`] (nothing when none is open).
     Unclip,
 }
@@ -343,7 +345,14 @@ impl Scene {
         self.text_in(at, text, size, color, Font::DEFAULT);
     }
     /// One line of text, set in `font`.
-    pub fn text_in(&mut self, at: Pt, text: impl Into<String>, size: f64, color: Color, font: Font) {
+    pub fn text_in(
+        &mut self,
+        at: Pt,
+        text: impl Into<String>,
+        size: f64,
+        color: Color,
+        font: Font,
+    ) {
         self.ops.push(Op::Text {
             at,
             text: text.into(),

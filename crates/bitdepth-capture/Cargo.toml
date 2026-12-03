@@ -1,0 +1,19 @@
+[package]
+name = "bitdepth-capture"
+version.workspace = true
+edition.workspace = true
+license = "GPL-3.0-or-later"
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Capturing physical hardware: impulse responses (exponential sweeps) and device captures (training signal, alignment, quality), plus the capture-folder dataset format"
+publish = false
+
+[dependencies]
+stave-dsp.workspace = true
+hound = "3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[lints]
+workspace = true

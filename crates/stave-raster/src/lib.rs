@@ -28,10 +28,10 @@ use std::vec::Vec;
 use stave_ui::scene::{Brush, FillRule, Font, Image, Op, Pt, Scene};
 use stave_ui::style::Color;
 
-pub mod png;
 mod box_text;
 mod coverage;
 mod path;
+pub mod png;
 mod stroke;
 
 use coverage::Mask;
@@ -50,7 +50,11 @@ pub struct Canvas {
 
 impl Canvas {
     pub fn new(w: usize, h: usize) -> Self {
-        Self { w, h, px: vec![0; w * h * 4] }
+        Self {
+            w,
+            h,
+            px: vec![0; w * h * 4],
+        }
     }
 
     /// Width in pixels.
@@ -97,7 +101,15 @@ impl Canvas {
 /// place in the paint order.
 pub trait TextPainter {
     /// One line at `at` (px, baseline anchor), `size` in px.
-    fn text(&mut self, canvas: &mut Canvas, at: Pt, text: &str, size: f64, color: Color, font: &Font);
+    fn text(
+        &mut self,
+        canvas: &mut Canvas,
+        at: Pt,
+        text: &str,
+        size: f64,
+        color: Color,
+        font: &Font,
+    );
 }
 
 /// No text (headless tests of everything else; [`BoxText`] paints
@@ -112,19 +124,37 @@ pub fn render(scene: &Scene, scale: f64, canvas: &mut Canvas, text: &mut dyn Tex
     // Each open clip: a layer the ops inside it draw into, and the clip's
     // coverage (None: the clip is off the canvas, so nothing shows).
     let mut clips: Vec<(Canvas, Option<Mask>)> = Vec::new();
-    for op in &scene.ops {
+    // A clip holding only fills and strokes (no text, image or clip of
+    // its own) draws straight onto what is under it, its coverage
+    // multiplying theirs: no layer to clear and composite.
+    let mut direct: Option<Option<Mask>> = None;
+    for (index, op) in scene.ops.iter().enumerate() {
         match op {
             Op::Clip { path } => {
-                let polys: Vec<Vec<Pt>> = path::flatten(path, scale).into_iter().map(|p| p.pts).collect();
-                clips.push((Canvas::new(canvas.w, canvas.h), mask(&polys, canvas.w, canvas.h)));
+                let polys: Vec<Vec<Pt>> = path::flatten(path, scale)
+                    .into_iter()
+                    .map(|p| p.pts)
+                    .collect();
+                let coverage = mask(&polys, canvas.w, canvas.h);
+                if direct.is_none() && only_shapes_until_unclip(&scene.ops[index + 1..]) {
+                    direct = Some(coverage);
+                } else {
+                    clips.push((clip_layer(canvas.w, canvas.h, coverage.as_ref()), coverage));
+                }
             }
+            Op::Unclip if direct.is_some() => direct = None,
             Op::Unclip => unclip(canvas, &mut clips),
             op => {
                 let target = match clips.last_mut() {
                     Some((layer, _)) => layer,
                     None => &mut *canvas,
                 };
-                draw(op, scale, target, text);
+                match &direct {
+                    None => draw(op, scale, target, text, None),
+                    Some(Some(coverage)) => draw(op, scale, target, text, Some(coverage)),
+                    // The clip is off the canvas: nothing inside shows.
+                    Some(None) => {}
+                }
             }
         }
     }
@@ -133,21 +163,85 @@ pub fn render(scene: &Scene, scale: f64, canvas: &mut Canvas, text: &mut dyn Tex
     }
 }
 
+/// Whether the ops up to the next `Unclip` (or the scene's end) are all
+/// fills and strokes.
+fn only_shapes_until_unclip(ops: &[Op]) -> bool {
+    for op in ops {
+        match op {
+            Op::Unclip => return true,
+            Op::Fill { .. } | Op::Stroke { .. } => {}
+            Op::Text { .. } | Op::Image { .. } | Op::Clip { .. } => return false,
+        }
+    }
+    true
+}
+
+/// A clip's coverage at canvas pixel (`x`, `y`): 0 outside its bounds.
+#[inline]
+fn clip_at(clip: &Mask, x: usize, y: usize) -> f32 {
+    let (cx, cy) = (
+        x.wrapping_sub(clip.x0 as usize),
+        y.wrapping_sub(clip.y0 as usize),
+    );
+    if cx < clip.w && cy < clip.h {
+        clip.cov[cy * clip.w + cx].clamp(0.0, 1.0)
+    } else {
+        0.0
+    }
+}
+
 /// One drawing op (not a clip) into `canvas`.
-fn draw(op: &Op, scale: f64, canvas: &mut Canvas, text: &mut dyn TextPainter) {
+fn draw(op: &Op, scale: f64, canvas: &mut Canvas, text: &mut dyn TextPainter, clip: Option<&Mask>) {
     match op {
         Op::Fill { path, brush, rule } => {
-            let polys: Vec<Vec<Pt>> = path::flatten(path, scale).into_iter().map(|p| p.pts).collect();
-            fill(canvas, &polys, brush, scale, *rule);
+            let polys: Vec<Vec<Pt>> = path::flatten(path, scale)
+                .into_iter()
+                .map(|p| p.pts)
+                .collect();
+            fill(canvas, &polys, brush, scale, *rule, clip);
         }
         Op::Stroke { path, stroke } => {
-            let polys = stroke::stroke(&path::flatten(path, scale), stroke.width * scale, stroke.cap);
-            fill(canvas, &polys, &Brush::Solid(stroke.color), scale, FillRule::NonZero);
+            let polys = stroke::stroke(
+                &path::flatten(path, scale),
+                stroke.width * scale,
+                stroke.cap,
+            );
+            fill(
+                canvas,
+                &polys,
+                &Brush::Solid(stroke.color),
+                scale,
+                FillRule::NonZero,
+                clip,
+            );
         }
-        Op::Text { at, text: s, size, color, font } => {
-            text.text(canvas, Pt { x: at.x * scale, y: at.y * scale }, s, size * scale, *color, font);
+        Op::Text {
+            at,
+            text: s,
+            size,
+            color,
+            font,
+        } => {
+            text.text(
+                canvas,
+                Pt {
+                    x: at.x * scale,
+                    y: at.y * scale,
+                },
+                s,
+                size * scale,
+                *color,
+                font,
+            );
         }
-        Op::Image { at, w, h, image } => draw_image(canvas, image, at.x * scale, at.y * scale, w * scale, h * scale),
+        Op::Image { at, w, h, image } => draw_image(
+            canvas,
+            image,
+            at.x * scale,
+            at.y * scale,
+            w * scale,
+            h * scale,
+        ),
         Op::Clip { .. } | Op::Unclip => {}
     }
 }
@@ -162,18 +256,53 @@ fn mask(polys: &[Vec<Pt>], w: usize, h: usize) -> Option<Mask> {
     Some(mask)
 }
 
+std::thread_local! {
+    /// Clip layers kept for the next clip on this thread: a layer is
+    /// canvas-sized, and allocating (and zeroing) one per clip per frame
+    /// cost more than drawing what the clip holds.
+    static LAYERS: core::cell::RefCell<Vec<Canvas>> = const { core::cell::RefCell::new(Vec::new()) };
+}
+
+/// A `w × h` layer for a clip, clear where `coverage` reaches (the only
+/// pixels its unclip reads): reused from [`LAYERS`] when one fits.
+fn clip_layer(w: usize, h: usize, coverage: Option<&Mask>) -> Canvas {
+    let reused = LAYERS.with(|layers| {
+        let mut layers = layers.borrow_mut();
+        let found = layers.iter().position(|l| l.w == w && l.h == h);
+        found.map(|i| layers.swap_remove(i))
+    });
+    let Some(mut layer) = reused else {
+        return Canvas::new(w, h);
+    };
+    if let Some(m) = coverage {
+        let (x0, y0) = (m.x0 as usize, m.y0 as usize);
+        for row in y0..y0 + m.h {
+            layer.px[(row * w + x0) * 4..(row * w + x0 + m.w) * 4].fill(0);
+        }
+    }
+    layer
+}
+
 /// Close the innermost clip: its layer goes down onto what is under it
 /// (the next clip's layer, or the canvas) through the clip's coverage.
 fn unclip(canvas: &mut Canvas, clips: &mut Vec<(Canvas, Option<Mask>)>) {
-    let Some((layer, mask)) = clips.pop() else { return };
-    let Some(mask) = mask else { return };
+    let Some((layer, mask)) = clips.pop() else {
+        return;
+    };
+    let Some(mask) = mask else {
+        LAYERS.with(|layers| layers.borrow_mut().push(layer));
+        return;
+    };
     let under = match clips.last_mut() {
         Some((l, _)) => l,
         None => canvas,
     };
     let (cw, x0, y0) = (under.w, mask.x0 as usize, mask.y0 as usize);
     for my in 0..mask.h {
-        for mx in 0..mask.w {
+        for mx in {
+            let (first, last) = mask.span(my);
+            first..last
+        } {
             let cov = mask.cov[my * mask.w + mx].clamp(0.0, 1.0);
             let i = ((y0 + my) * cw + x0 + mx) * 4;
             let src = &layer.px[i..i + 4];
@@ -184,6 +313,7 @@ fn unclip(canvas: &mut Canvas, clips: &mut Vec<(Canvas, Option<Mask>)>) {
             over(&mut under.px[i..i + 4], r, g, b, a);
         }
     }
+    LAYERS.with(|layers| layers.borrow_mut().push(layer));
 }
 
 #[inline]
@@ -211,7 +341,12 @@ fn gradient_lut(stops: &[(f64, Color)]) -> [[f32; 4]; 256] {
     core::array::from_fn(|i| {
         let c = gradient_at(stops, i as f64 / 255.0);
         let a = c.a.clamp(0.0, 1.0) as f32;
-        [to8(c.r) as f32 * a, to8(c.g) as f32 * a, to8(c.b) as f32 * a, 255.0 * a]
+        [
+            to8(c.r) as f32 * a,
+            to8(c.g) as f32 * a,
+            to8(c.b) as f32 * a,
+            255.0 * a,
+        ]
     })
 }
 
@@ -228,16 +363,32 @@ fn gradient_at(stops: &[(f64, Color)], t: f64) -> Color {
         let ((t0, c0), (t1, c1)) = (w[0], w[1]);
         if t <= t1 {
             let u = if t1 > t0 { (t - t0) / (t1 - t0) } else { 0.0 };
-            return Color::rgba(c0.r + (c1.r - c0.r) * u, c0.g + (c1.g - c0.g) * u, c0.b + (c1.b - c0.b) * u, c0.a + (c1.a - c0.a) * u);
+            return Color::rgba(
+                c0.r + (c1.r - c0.r) * u,
+                c0.g + (c1.g - c0.g) * u,
+                c0.b + (c1.b - c0.b) * u,
+                c0.a + (c1.a - c0.a) * u,
+            );
         }
     }
     stops[stops.len() - 1].1
 }
 
 /// Fill polygons (device px) with a brush (gradient ends in points).
-fn fill(canvas: &mut Canvas, polys: &[Vec<Pt>], brush: &Brush, scale: f64, rule: FillRule) {
-    let Some(b) = coverage::bounds(polys) else { return };
-    let Some(mut mask) = Mask::new(b, canvas.w, canvas.h) else { return };
+fn fill(
+    canvas: &mut Canvas,
+    polys: &[Vec<Pt>],
+    brush: &Brush,
+    scale: f64,
+    rule: FillRule,
+    clip: Option<&Mask>,
+) {
+    let Some(b) = coverage::bounds(polys) else {
+        return;
+    };
+    let Some(mut mask) = Mask::new(b, canvas.w, canvas.h) else {
+        return;
+    };
     for p in polys {
         mask.polygon(p);
     }
@@ -247,24 +398,46 @@ fn fill(canvas: &mut Canvas, polys: &[Vec<Pt>], brush: &Brush, scale: f64, rule:
         Brush::Solid(c) => {
             let (r, g, bl, a) = (to8(c.r), to8(c.g), to8(c.b), c.a.clamp(0.0, 1.0));
             for my in 0..mask.h {
-                for mx in 0..mask.w {
-                    let cov = mask.cov[my * mask.w + mx];
+                for mx in {
+                    let (first, last) = mask.span(my);
+                    first..last
+                } {
+                    let mut cov = mask.cov[my * mask.w + mx];
+                    if let Some(clip) = clip {
+                        cov *= clip_at(clip, x0 + mx, y0 + my);
+                    }
                     if cov <= 0.0 {
                         continue;
                     }
                     let k = a as f32 * cov;
                     let i = ((y0 + my) * cw + x0 + mx) * 4;
-                    over(&mut canvas.px[i..i + 4], r as f32 * k, g as f32 * k, bl as f32 * k, 255.0 * k);
+                    over(
+                        &mut canvas.px[i..i + 4],
+                        r as f32 * k,
+                        g as f32 * k,
+                        bl as f32 * k,
+                        255.0 * k,
+                    );
                 }
             }
         }
-        Brush::Radial { centre, radius, stops } => {
+        Brush::Radial {
+            centre,
+            radius,
+            stops,
+        } => {
             let (cx, cy) = (centre.x * scale, centre.y * scale);
             let inv = 1.0 / (radius * scale).max(1e-12);
             let lut = gradient_lut(stops);
             for my in 0..mask.h {
-                for mx in 0..mask.w {
-                    let cov = mask.cov[my * mask.w + mx];
+                for mx in {
+                    let (first, last) = mask.span(my);
+                    first..last
+                } {
+                    let mut cov = mask.cov[my * mask.w + mx];
+                    if let Some(clip) = clip {
+                        cov *= clip_at(clip, x0 + mx, y0 + my);
+                    }
                     if cov <= 0.0 {
                         continue;
                     }
@@ -282,8 +455,14 @@ fn fill(canvas: &mut Canvas, polys: &[Vec<Pt>], brush: &Brush, scale: f64, rule:
             let len2 = (dx * dx + dy * dy).max(1e-12);
             let lut = gradient_lut(stops);
             for my in 0..mask.h {
-                for mx in 0..mask.w {
-                    let cov = mask.cov[my * mask.w + mx];
+                for mx in {
+                    let (first, last) = mask.span(my);
+                    first..last
+                } {
+                    let mut cov = mask.cov[my * mask.w + mx];
+                    if let Some(clip) = clip {
+                        cov *= clip_at(clip, x0 + mx, y0 + my);
+                    }
                     if cov <= 0.0 {
                         continue;
                     }
@@ -307,9 +486,21 @@ fn draw_image(canvas: &mut Canvas, img: &Image, x: f64, y: f64, w: f64, h: f64) 
         return;
     }
     let (cw, ch) = (canvas.w as i64, canvas.h as i64);
+    // An image drawn at its own pixel size (a bake, a sprite rendered at
+    // the device scale) lands on the pixel grid: a fractional origin is
+    // rounded, not resampled — a half-pixel bilinear shift would only
+    // blur it, at the cost of four reads and a float blend a pixel.
+    let one_to_one = (w - iw as f64).abs() < 1e-6 && (h - ih as f64).abs() < 1e-6;
+    let (x, y) = if one_to_one {
+        (x.round(), y.round())
+    } else {
+        (x, y)
+    };
     let (x0, y0) = ((x.floor() as i64).max(0), (y.floor() as i64).max(0));
-    let (x1, y1) = (((x + w).ceil() as i64).min(cw), ((y + h).ceil() as i64).min(ch));
-    let one_to_one = (w - iw as f64).abs() < 1e-6 && (h - ih as f64).abs() < 1e-6 && x.fract() == 0.0 && y.fract() == 0.0;
+    let (x1, y1) = (
+        ((x + w).ceil() as i64).min(cw),
+        ((y + h).ceil() as i64).min(ch),
+    );
     if one_to_one {
         // The common case (a face's bake, a sprite at its own size),
         // row by row: runs of opaque pixels are one bulk copy, the rest
@@ -341,7 +532,8 @@ fn draw_image(canvas: &mut Canvas, img: &Image, x: f64, y: f64, w: f64, h: f64) 
                     if a != 0 {
                         let k = 255 - u32::from(a);
                         for c in 0..4 {
-                            let v = u32::from(src[i * 4 + c]) + (u32::from(dst[i * 4 + c]) * k + 127) / 255;
+                            let v = u32::from(src[i * 4 + c])
+                                + (u32::from(dst[i * 4 + c]) * k + 127) / 255;
                             dst[i * 4 + c] = v.min(255) as u8;
                         }
                     }
@@ -383,7 +575,10 @@ fn bilinear(img: &Image, u: f64, v: f64) -> [f32; 4] {
     let (iw, ih) = (img.px_w as usize, img.px_h as usize);
     let (u0, v0) = (u.floor().max(0.0) as usize, v.floor().max(0.0) as usize);
     let (u1, v1) = ((u0 + 1).min(iw - 1), (v0 + 1).min(ih - 1));
-    let (fu, fv) = ((u - u.floor()).clamp(0.0, 1.0) as f32, (v - v.floor()).clamp(0.0, 1.0) as f32);
+    let (fu, fv) = (
+        (u - u.floor()).clamp(0.0, 1.0) as f32,
+        (v - v.floor()).clamp(0.0, 1.0) as f32,
+    );
     let at = |xx: usize, yy: usize, c: usize| img.rgba[(yy * iw + xx) * 4 + c] as f32;
     core::array::from_fn(|c| {
         let top = at(u0, v0, c) + (at(u1, v0, c) - at(u0, v0, c)) * fu;
@@ -428,7 +623,10 @@ mod tests {
     #[test]
     fn a_solid_square_paints_its_pixels_and_only_them() {
         let mut sc = Scene::new();
-        sc.solid(Path::rect(pt(1.0, 1.0), 2.0, 2.0), Color::rgba(1.0, 0.0, 0.0, 1.0));
+        sc.solid(
+            Path::rect(pt(1.0, 1.0), 2.0, 2.0),
+            Color::rgba(1.0, 0.0, 0.0, 1.0),
+        );
         let mut c = Canvas::new(8, 8);
         render(&sc, 2.0, &mut c, &mut NoText);
         let px = |x: usize, y: usize| &c.px[(y * 8 + x) * 4..(y * 8 + x) * 4 + 4];
@@ -440,8 +638,14 @@ mod tests {
     #[test]
     fn half_alpha_composites_source_over() {
         let mut sc = Scene::new();
-        sc.solid(Path::rect(pt(0.0, 0.0), 4.0, 4.0), Color::rgba(0.0, 0.0, 1.0, 1.0));
-        sc.solid(Path::rect(pt(0.0, 0.0), 4.0, 4.0), Color::rgba(1.0, 0.0, 0.0, 0.5));
+        sc.solid(
+            Path::rect(pt(0.0, 0.0), 4.0, 4.0),
+            Color::rgba(0.0, 0.0, 1.0, 1.0),
+        );
+        sc.solid(
+            Path::rect(pt(0.0, 0.0), 4.0, 4.0),
+            Color::rgba(1.0, 0.0, 0.0, 0.5),
+        );
         let mut c = Canvas::new(4, 4);
         render(&sc, 1.0, &mut c, &mut NoText);
         assert_eq!(&c.px[0..4], &[128, 0, 128, 255]);
@@ -450,7 +654,10 @@ mod tests {
     #[test]
     fn a_round_stroke_has_round_ends() {
         let mut sc = Scene::new();
-        sc.stroke(Path::new().move_to(pt(4.0, 8.0)).line_to(pt(12.0, 8.0)), Stroke::round(Color::rgba(1.0, 1.0, 1.0, 1.0), 4.0));
+        sc.stroke(
+            Path::new().move_to(pt(4.0, 8.0)).line_to(pt(12.0, 8.0)),
+            Stroke::round(Color::rgba(1.0, 1.0, 1.0, 1.0), 4.0),
+        );
         let mut c = Canvas::new(16, 16);
         render(&sc, 1.0, &mut c, &mut NoText);
         let a = |x: usize, y: usize| c.px[(y * 16 + x) * 4 + 3];
@@ -462,9 +669,18 @@ mod tests {
     #[test]
     fn an_image_drawn_one_to_one_is_copied() {
         let rgba: Vec<u8> = (0..16).flat_map(|i| [i as u8 * 10, 0, 0, 255]).collect();
-        let img = Image { px_w: 4, px_h: 4, rgba: std::sync::Arc::from(rgba.clone()) };
+        let img = Image {
+            px_w: 4,
+            px_h: 4,
+            rgba: std::sync::Arc::from(rgba.clone()),
+        };
         let mut sc = Scene::new();
-        sc.ops.push(Op::Image { at: pt(0.0, 0.0), w: 2.0, h: 2.0, image: img });
+        sc.ops.push(Op::Image {
+            at: pt(0.0, 0.0),
+            w: 2.0,
+            h: 2.0,
+            image: img,
+        });
         let mut c = Canvas::new(4, 4);
         render(&sc, 2.0, &mut c, &mut NoText);
         assert_eq!(c.px, rgba);
@@ -473,14 +689,30 @@ mod tests {
     #[test]
     fn a_radial_gradient_runs_outward_from_its_centre() {
         let mut sc = Scene::new();
-        let stops = vec![(0.0, Color::rgba(1.0, 1.0, 1.0, 1.0)), (1.0, Color::rgba(0.0, 0.0, 0.0, 1.0))];
-        sc.fill(Path::rect(pt(0.0, 0.0), 21.0, 21.0), Brush::Radial { centre: pt(10.5, 10.5), radius: 10.0, stops });
+        let stops = vec![
+            (0.0, Color::rgba(1.0, 1.0, 1.0, 1.0)),
+            (1.0, Color::rgba(0.0, 0.0, 0.0, 1.0)),
+        ];
+        sc.fill(
+            Path::rect(pt(0.0, 0.0), 21.0, 21.0),
+            Brush::Radial {
+                centre: pt(10.5, 10.5),
+                radius: 10.0,
+                stops,
+            },
+        );
         let mut c = Canvas::new(21, 21);
         render(&sc, 1.0, &mut c, &mut NoText);
         let red = |x: usize, y: usize| c.px[(y * 21 + x) * 4];
         assert!(red(10, 10) > 245, "white at the centre");
-        assert!(red(0, 10) < 15 && red(10, 0) < 15 && red(0, 0) < 15, "black at (and past) the radius");
-        assert!((red(15, 10) as i32 - 128).abs() < 16, "half way at half the radius");
+        assert!(
+            red(0, 10) < 15 && red(10, 0) < 15 && red(0, 0) < 15,
+            "black at (and past) the radius"
+        );
+        assert!(
+            (red(15, 10) as i32 - 128).abs() < 16,
+            "half way at half the radius"
+        );
         assert_eq!(red(15, 10), red(10, 15), "the same in every direction");
     }
 
@@ -488,13 +720,19 @@ mod tests {
     fn a_clip_keeps_what_it_holds_inside_its_path() {
         let white = Color::rgba(1.0, 1.0, 1.0, 1.0);
         let mut sc = Scene::new();
-        sc.clipped(Path::rect(pt(2.0, 2.0), 4.0, 4.0), |s| s.solid(Path::rect(pt(0.0, 0.0), 8.0, 8.0), white));
+        sc.clipped(Path::rect(pt(2.0, 2.0), 4.0, 4.0), |s| {
+            s.solid(Path::rect(pt(0.0, 0.0), 8.0, 8.0), white)
+        });
         sc.solid(Path::rect(pt(7.0, 7.0), 1.0, 1.0), white);
         let mut c = Canvas::new(8, 8);
         render(&sc, 1.0, &mut c, &mut NoText);
         let a = |x: usize, y: usize| c.px[(y * 8 + x) * 4 + 3];
         assert_eq!((a(3, 3), a(5, 5)), (255, 255), "inside the clip");
-        assert_eq!((a(1, 3), a(6, 3), a(3, 1), a(3, 6)), (0, 0, 0, 0), "outside it");
+        assert_eq!(
+            (a(1, 3), a(6, 3), a(3, 1), a(3, 6)),
+            (0, 0, 0, 0),
+            "outside it"
+        );
         assert_eq!(a(7, 7), 255, "after the clip, everywhere again");
     }
 
@@ -508,15 +746,30 @@ mod tests {
         let mut c = Canvas::new(8, 8);
         render(&sc, 1.0, &mut c, &mut NoText);
         let row: Vec<u8> = (0..8).map(|x| c.px[(4 * 8 + x) * 4 + 3]).collect();
-        assert_eq!(row, [0, 0, 255, 255, 255, 255, 0, 0], "only the intersection");
+        assert_eq!(
+            row,
+            [0, 0, 255, 255, 255, 255, 0, 0],
+            "only the intersection"
+        );
     }
 
     #[test]
     fn a_clip_is_anti_aliased_and_clips_images_too() {
         let rgba: Vec<u8> = [255u8, 255, 255, 255].repeat(16);
-        let img = Image { px_w: 4, px_h: 4, rgba: std::sync::Arc::from(rgba) };
+        let img = Image {
+            px_w: 4,
+            px_h: 4,
+            rgba: std::sync::Arc::from(rgba),
+        };
         let mut sc = Scene::new();
-        sc.clipped(Path::rect(pt(0.0, 0.0), 1.5, 4.0), |s| s.ops.push(Op::Image { at: pt(0.0, 0.0), w: 4.0, h: 4.0, image: img }));
+        sc.clipped(Path::rect(pt(0.0, 0.0), 1.5, 4.0), |s| {
+            s.ops.push(Op::Image {
+                at: pt(0.0, 0.0),
+                w: 4.0,
+                h: 4.0,
+                image: img,
+            })
+        });
         let mut c = Canvas::new(4, 4);
         render(&sc, 1.0, &mut c, &mut NoText);
         let a = |x: usize| c.px[(2 * 4 + x) * 4 + 3];
@@ -529,10 +782,21 @@ mod tests {
         // One white texel in three, drawn at a third of its size: every
         // pixel is a third white. (Sampling at pixel centres would land
         // on the same black texel every time.)
-        let rgba: Vec<u8> = (0..12).flat_map(|i| if i % 3 == 0 { [255; 4] } else { [0, 0, 0, 255] }).collect();
-        let img = Image { px_w: 12, px_h: 1, rgba: std::sync::Arc::from(rgba) };
+        let rgba: Vec<u8> = (0..12)
+            .flat_map(|i| if i % 3 == 0 { [255; 4] } else { [0, 0, 0, 255] })
+            .collect();
+        let img = Image {
+            px_w: 12,
+            px_h: 1,
+            rgba: std::sync::Arc::from(rgba),
+        };
         let mut sc = Scene::new();
-        sc.ops.push(Op::Image { at: pt(0.0, 0.0), w: 4.0, h: 1.0, image: img });
+        sc.ops.push(Op::Image {
+            at: pt(0.0, 0.0),
+            w: 4.0,
+            h: 1.0,
+            image: img,
+        });
         let mut c = Canvas::new(4, 1);
         render(&sc, 1.0, &mut c, &mut NoText);
         for p in c.px.chunks_exact(4) {
@@ -545,7 +809,14 @@ mod tests {
         let mut sc = Scene::new();
         sc.fill(
             Path::rect(pt(0.0, 0.0), 10.0, 1.0),
-            Brush::Linear { from: pt(0.0, 0.0), to: pt(10.0, 0.0), stops: vec![(0.0, Color::rgba(0.0, 0.0, 0.0, 1.0)), (1.0, Color::rgba(1.0, 1.0, 1.0, 1.0))] },
+            Brush::Linear {
+                from: pt(0.0, 0.0),
+                to: pt(10.0, 0.0),
+                stops: vec![
+                    (0.0, Color::rgba(0.0, 0.0, 0.0, 1.0)),
+                    (1.0, Color::rgba(1.0, 1.0, 1.0, 1.0)),
+                ],
+            },
         );
         let mut c = Canvas::new(10, 1);
         render(&sc, 1.0, &mut c, &mut NoText);

@@ -30,15 +30,27 @@ pub(crate) fn derive(input: TokenStream, core: proc_macro2::TokenStream) -> Toke
         .into()
 }
 
-fn expand(ast: DeriveInput, core: proc_macro2::TokenStream) -> Result<proc_macro2::TokenStream, syn::Error> {
+fn expand(
+    ast: DeriveInput,
+    core: proc_macro2::TokenStream,
+) -> Result<proc_macro2::TokenStream, syn::Error> {
     let Data::Struct(data) = &ast.data else {
-        return Err(syn::Error::new(ast.ident.span(), "#[derive(Taps)] requires a struct"));
+        return Err(syn::Error::new(
+            ast.ident.span(),
+            "#[derive(Taps)] requires a struct",
+        ));
     };
     let Fields::Named(fields) = &data.fields else {
-        return Err(syn::Error::new(ast.ident.span(), "#[derive(Taps)] requires named fields"));
+        return Err(syn::Error::new(
+            ast.ident.span(),
+            "#[derive(Taps)] requires named fields",
+        ));
     };
     if !ast.generics.params.is_empty() {
-        return Err(syn::Error::new(ast.generics.span(), "#[derive(Taps)] takes no generics"));
+        return Err(syn::Error::new(
+            ast.generics.span(),
+            "#[derive(Taps)] takes no generics",
+        ));
     }
 
     let t = quote! { #core::telemetry };

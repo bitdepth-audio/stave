@@ -96,7 +96,11 @@ impl Yin {
             let d = (ea + e - 2.0 * f64::from(self.r[tau]) * scale).max(0.0);
             self.d[tau] = d as f32;
             sum += d;
-            self.dn[tau] = if sum > 0.0 { (d * tau as f64 / sum) as f32 } else { 1.0 };
+            self.dn[tau] = if sum > 0.0 {
+                (d * tau as f64 / sum) as f32
+            } else {
+                1.0
+            };
         }
         // The first dip under the threshold, walked down to its floor;
         // else the global minimum, if periodic enough.
@@ -124,7 +128,11 @@ impl Yin {
             f64::from(self.d[tau + 1]),
         );
         let den = l - 2.0 * c + r;
-        let shift = if den > 0.0 { (0.5 * (l - r) / den).clamp(-0.5, 0.5) } else { 0.0 };
+        let shift = if den > 0.0 {
+            (0.5 * (l - r) / den).clamp(-0.5, 0.5)
+        } else {
+            0.0
+        };
         Some(tau as f64 + shift)
     }
 }

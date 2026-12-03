@@ -34,7 +34,12 @@ use crate::circuit::methods::dk::matrix::solve_columns;
 /// `minus`, node 0 the datum) with conductances `g`, and `op_amps`
 /// (`(plus, minus, output)`) absorbed as nullors. Unknowns: `nodes − 1`
 /// node voltages, then one output current per op-amp.
-fn nodal(nodes: usize, ports: &[(usize, usize)], g: &[f64], op_amps: &[(usize, usize, usize)]) -> (usize, Vec<f64>) {
+fn nodal(
+    nodes: usize,
+    ports: &[(usize, usize)],
+    g: &[f64],
+    op_amps: &[(usize, usize, usize)],
+) -> (usize, Vec<f64>) {
     let n = nodes - 1 + op_amps.len();
     let mut x = vec![0.0; n * n];
     let mut add = |r: usize, c: usize, v: f64| {
@@ -260,7 +265,10 @@ impl OnePort for RType {
             c.prepare(sample_rate);
         }
         let adapted = self.adapt();
-        debug_assert!(adapted, "an R-type adaptor that adapted at build cannot fail at a new rate");
+        debug_assert!(
+            adapted,
+            "an R-type adaptor that adapted at build cannot fail at a new rate"
+        );
     }
 }
 

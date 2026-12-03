@@ -39,7 +39,11 @@ impl Erased for Fixture {
         au: None,
     };
     fn new(_telemetry: &Telemetry) -> Self {
-        Fixture { params: Arc::new(OneKnob { drive: FloatParam::new(ParamId(1), "drive", Range::linear(0.0, 1.0)) }) }
+        Fixture {
+            params: Arc::new(OneKnob {
+                drive: FloatParam::new(ParamId(1), "drive", Range::linear(0.0, 1.0)),
+            }),
+        }
     }
     fn params(&self) -> Arc<dyn Params> {
         self.params.clone()
@@ -50,7 +54,10 @@ impl Erased for Fixture {
 impl stave_clap::wrapper::ClapExport for Fixture {
     fn face(&self) -> Option<stave_clap::stave_face::Face> {
         use stave_clap::stave_face::prelude::*;
-        Some(Face::new(Theme::graphite(), Knob::new(self.params.drive.bind()).node()))
+        Some(Face::new(
+            Theme::graphite(),
+            Knob::new(self.params.drive.bind()).node(),
+        ))
     }
 }
 
@@ -60,7 +67,8 @@ stave_clap::export_clap!(Fixture);
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 unsafe fn create(host: *const ClapHost) -> *const ClapPlugin {
     let get_factory = clap_entry.get_factory.expect("get_factory");
-    let factory = unsafe { get_factory(CLAP_PLUGIN_FACTORY_ID.as_ptr()) } as *const ClapPluginFactory;
+    let factory =
+        unsafe { get_factory(CLAP_PLUGIN_FACTORY_ID.as_ptr()) } as *const ClapPluginFactory;
     let create = unsafe { (*factory).create_plugin.expect("create_plugin") };
     let plugin = unsafe { create(factory, host, c"com.stave.test.gui-window".as_ptr()) };
     assert!(!plugin.is_null());
@@ -111,8 +119,10 @@ mod x11 {
         true
     }
 
-    static HOST_TIMER: ClapHostTimerSupport =
-        ClapHostTimerSupport { register_timer: Some(register_timer), unregister_timer: Some(unregister_timer) };
+    static HOST_TIMER: ClapHostTimerSupport = ClapHostTimerSupport {
+        register_timer: Some(register_timer),
+        unregister_timer: Some(unregister_timer),
+    };
     static HOST_FD: ClapHostPosixFdSupport = ClapHostPosixFdSupport {
         register_fd: Some(register_fd),
         modify_fd: Some(modify_fd),
@@ -134,7 +144,11 @@ mod x11 {
     // SAFETY (test): the host is read only; its strings are 'static.
     unsafe impl Sync for Host {}
     static HOST: Host = Host(ClapHost {
-        clap_version: ClapVersion { major: CLAP_VERSION_MAJOR, minor: CLAP_VERSION_MINOR, revision: CLAP_VERSION_REVISION },
+        clap_version: ClapVersion {
+            major: CLAP_VERSION_MAJOR,
+            minor: CLAP_VERSION_MINOR,
+            revision: CLAP_VERSION_REVISION,
+        },
         host_data: std::ptr::null_mut(),
         name: c"stave test host".as_ptr(),
         vendor: c"stave".as_ptr(),
@@ -148,7 +162,10 @@ mod x11 {
 
     fn display() -> Option<(x11rb::rust_connection::RustConnection, u32)> {
         if std::env::var_os("DISPLAY").is_none() {
-            assert!(std::env::var_os("STAVE_REQUIRE_DISPLAY").is_none(), "STAVE_REQUIRE_DISPLAY is set but DISPLAY is not");
+            assert!(
+                std::env::var_os("STAVE_REQUIRE_DISPLAY").is_none(),
+                "STAVE_REQUIRE_DISPLAY is set but DISPLAY is not"
+            );
             eprintln!("no DISPLAY: the X11 gui test passes vacuously");
             return None;
         }
@@ -190,27 +207,54 @@ mod x11 {
     }
 
     fn children(conn: &x11rb::rust_connection::RustConnection, parent: u32) -> usize {
-        conn.query_tree(parent).unwrap().reply().unwrap().children.len()
+        conn.query_tree(parent)
+            .unwrap()
+            .reply()
+            .unwrap()
+            .children
+            .len()
     }
 
     #[test]
     fn an_x11_gui_joins_the_hosts_run_loop_and_leaves_it() {
-        let Some((conn, parent)) = display() else { return };
+        let Some((conn, parent)) = display() else {
+            return;
+        };
         unsafe {
             let plugin = create(&HOST.0);
             let gui = gui(plugin);
             let get_ext = (*plugin).get_extension.unwrap();
-            let on_timer = &*get_ext(plugin, CLAP_EXT_TIMER_SUPPORT.as_ptr()).cast::<ClapPluginTimerSupport>();
-            let on_fd = &*get_ext(plugin, CLAP_EXT_POSIX_FD_SUPPORT.as_ptr()).cast::<ClapPluginPosixFdSupport>();
-            assert!((gui.create.unwrap())(plugin, CLAP_WINDOW_API_X11.as_ptr(), false));
-            let window = ClapWindow { api: CLAP_WINDOW_API_X11.as_ptr(), handle: ClapWindowHandle { x11: parent.into() } };
-            assert!((gui.set_parent.unwrap())(plugin, &window), "attached to a real X11 parent");
+            let on_timer =
+                &*get_ext(plugin, CLAP_EXT_TIMER_SUPPORT.as_ptr()).cast::<ClapPluginTimerSupport>();
+            let on_fd = &*get_ext(plugin, CLAP_EXT_POSIX_FD_SUPPORT.as_ptr())
+                .cast::<ClapPluginPosixFdSupport>();
+            assert!((gui.create.unwrap())(
+                plugin,
+                CLAP_WINDOW_API_X11.as_ptr(),
+                false
+            ));
+            let window = ClapWindow {
+                api: CLAP_WINDOW_API_X11.as_ptr(),
+                handle: ClapWindowHandle { x11: parent.into() },
+            };
+            assert!(
+                (gui.set_parent.unwrap())(plugin, &window),
+                "attached to a real X11 parent"
+            );
             let timers = TIMERS.lock().unwrap().clone();
             let fds = FDS.lock().unwrap().clone();
             assert_eq!(timers.len(), 1, "one repaint timer");
-            assert!(timers[0].1 > 0 && timers[0].1 <= 20, "about 60 Hz: {} ms", timers[0].1);
+            assert!(
+                timers[0].1 > 0 && timers[0].1 <= 20,
+                "about 60 Hz: {} ms",
+                timers[0].1
+            );
             assert_eq!(fds.len(), 1, "the display connection's descriptor");
-            assert_eq!(children(&conn, parent), 1, "the face's window is the parent's child");
+            assert_eq!(
+                children(&conn, parent),
+                1,
+                "the face's window is the parent's child"
+            );
             // The host's loop calls back: the view pumps (maps, paints).
             for _ in 0..5 {
                 (on_timer.on_timer.unwrap())(plugin, timers[0].0);
@@ -221,10 +265,20 @@ mod x11 {
             let (mut w, mut h) = (0u32, 0u32);
             assert!((gui.get_size.unwrap())(plugin, &mut w, &mut h));
             let g = conn.get_geometry(child).unwrap().reply().unwrap();
-            assert_eq!((u32::from(g.width), u32::from(g.height)), (w, h), "the window is the size the host was told");
+            assert_eq!(
+                (u32::from(g.width), u32::from(g.height)),
+                (w, h),
+                "the window is the size the host was told"
+            );
             (gui.destroy.unwrap())(plugin);
-            assert!(TIMERS.lock().unwrap().is_empty(), "the timer is unregistered");
-            assert!(FDS.lock().unwrap().is_empty(), "the descriptor is unregistered");
+            assert!(
+                TIMERS.lock().unwrap().is_empty(),
+                "the timer is unregistered"
+            );
+            assert!(
+                FDS.lock().unwrap().is_empty(),
+                "the descriptor is unregistered"
+            );
             conn.sync().unwrap();
             assert_eq!(children(&conn, parent), 0, "the face's window is gone");
             ((*plugin).destroy.unwrap())(plugin);
@@ -235,13 +289,25 @@ mod x11 {
 
     #[test]
     fn without_a_host_timer_an_x11_gui_refuses_the_parent() {
-        let Some((conn, parent)) = display() else { return };
+        let Some((conn, parent)) = display() else {
+            return;
+        };
         unsafe {
             let plugin = create(std::ptr::null());
             let gui = gui(plugin);
-            assert!((gui.create.unwrap())(plugin, CLAP_WINDOW_API_X11.as_ptr(), false));
-            let window = ClapWindow { api: CLAP_WINDOW_API_X11.as_ptr(), handle: ClapWindowHandle { x11: parent.into() } };
-            assert!(!(gui.set_parent.unwrap())(plugin, &window), "no run loop to join");
+            assert!((gui.create.unwrap())(
+                plugin,
+                CLAP_WINDOW_API_X11.as_ptr(),
+                false
+            ));
+            let window = ClapWindow {
+                api: CLAP_WINDOW_API_X11.as_ptr(),
+                handle: ClapWindowHandle { x11: parent.into() },
+            };
+            assert!(
+                !(gui.set_parent.unwrap())(plugin, &window),
+                "no run loop to join"
+            );
             (gui.destroy.unwrap())(plugin);
             ((*plugin).destroy.unwrap())(plugin);
         }
@@ -282,8 +348,15 @@ mod win32 {
             assert!(!parent.is_null());
             let plugin = create(std::ptr::null());
             let gui = gui(plugin);
-            assert!((gui.create.unwrap())(plugin, CLAP_WINDOW_API_WIN32.as_ptr(), false));
-            let window = ClapWindow { api: CLAP_WINDOW_API_WIN32.as_ptr(), handle: ClapWindowHandle { win32: parent } };
+            assert!((gui.create.unwrap())(
+                plugin,
+                CLAP_WINDOW_API_WIN32.as_ptr(),
+                false
+            ));
+            let window = ClapWindow {
+                api: CLAP_WINDOW_API_WIN32.as_ptr(),
+                handle: ClapWindowHandle { win32: parent },
+            };
             assert!((gui.set_parent.unwrap())(plugin, &window));
             let child = GetWindow(parent, GW_CHILD);
             assert!(!child.is_null(), "the face's window is the parent's child");
@@ -291,9 +364,16 @@ mod win32 {
             assert!((gui.get_size.unwrap())(plugin, &mut w, &mut h));
             let mut r = RECT::default();
             GetClientRect(child, &mut r);
-            assert_eq!((r.right as u32, r.bottom as u32), (w, h), "the window is the size the host was told");
+            assert_eq!(
+                (r.right as u32, r.bottom as u32),
+                (w, h),
+                "the window is the size the host was told"
+            );
             (gui.destroy.unwrap())(plugin);
-            assert!(GetWindow(parent, GW_CHILD).is_null(), "the face's window is gone");
+            assert!(
+                GetWindow(parent, GW_CHILD).is_null(),
+                "the face's window is gone"
+            );
             ((*plugin).destroy.unwrap())(plugin);
             DestroyWindow(parent);
         }

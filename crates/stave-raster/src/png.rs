@@ -52,7 +52,8 @@ pub fn encode(canvas: &Canvas) -> Vec<u8> {
             if a == 0 || a == 255 {
                 raw.extend_from_slice(px);
             } else {
-                let un = |c: u8| ((u32::from(c) * 255 + u32::from(a) / 2) / u32::from(a)).min(255) as u8;
+                let un =
+                    |c: u8| ((u32::from(c) * 255 + u32::from(a) / 2) / u32::from(a)).min(255) as u8;
                 raw.extend_from_slice(&[un(px[0]), un(px[1]), un(px[2]), a]);
             }
         }
@@ -94,7 +95,10 @@ mod tests {
         let mut c = Canvas::new(3, 2);
         c.px.iter_mut().for_each(|b| *b = 255);
         let png = encode(&c);
-        assert_eq!(&png[..8], &[0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1A, b'\n']);
+        assert_eq!(
+            &png[..8],
+            &[0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1A, b'\n']
+        );
         assert_eq!(&png[16..24], &[0, 0, 0, 3, 0, 0, 0, 2]);
     }
 }

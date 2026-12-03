@@ -4,8 +4,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::param::{find, test_param, Param, ParamError};
 use crate::instance::{Instance, Layout, StateError, Tail};
+use crate::param::{find, test_param, Param, ParamError};
 use stave_core::{Event, EventCursor, EventKind, NoteKind, ParamId};
 
 pub const RATE: f64 = 48_000.0;
@@ -107,11 +107,7 @@ impl Gain {
             (program.id, program.program) = (ParamId(3), true);
             s.params.push(program);
         }
-        let program = s
-            .params
-            .iter_mut()
-            .find(|c| c.program)
-            .unwrap();
+        let program = s.params.iter_mut().find(|c| c.program).unwrap();
         program.step_names.push(name.into());
         program.step_count = program.step_names.len() as u32;
         program.max = f64::from(program.step_count - 1);
@@ -342,7 +338,9 @@ impl Instance for Synth {
         let mut cursor = EventCursor::new(events);
         for i in 0..n {
             for e in cursor.due(i) {
-                let EventKind::Note(note) = e.kind;
+                let EventKind::Note(note) = e.kind else {
+                    continue;
+                };
                 match note.kind {
                     NoteKind::On => self.held.push(note.key),
                     NoteKind::Off | NoteKind::Choke => self.held.retain(|&k| k != note.key),

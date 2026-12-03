@@ -44,7 +44,10 @@ fn capture(dir: &Path, name: &str, f: impl Fn(&[f32]) -> Vec<f32>) -> String {
 /// A session of two candidates, the second the reference, nulled.
 fn session(a: &str, b: &str) -> (Prepared, NullTest) {
     let m = Material::builtin(MATERIAL, RATE).unwrap();
-    let candidates: Vec<Candidate> = [a, b].iter().map(|s| Candidate::parse(s).unwrap().0).collect();
+    let candidates: Vec<Candidate> = [a, b]
+        .iter()
+        .map(|s| Candidate::parse(s).unwrap().0)
+        .collect();
     let jobs = takes::open_jobs(&candidates, &m, 0.0, config()).unwrap();
     let plan = takes::Plan {
         material: m,
@@ -62,7 +65,9 @@ fn session(a: &str, b: &str) -> (Prepared, NullTest) {
 }
 
 fn tone(len: usize, hz: f64, amplitude: f64) -> Vec<f32> {
-    (0..len).map(|i| (amplitude * (std::f64::consts::TAU * hz * i as f64 / RATE).sin()) as f32).collect()
+    (0..len)
+        .map(|i| (amplitude * (std::f64::consts::TAU * hz * i as f64 / RATE).sin()) as f32)
+        .collect()
 }
 
 fn rms(x: &[f32]) -> f64 {
@@ -102,19 +107,39 @@ fn an_added_tone_is_heard_and_is_the_residual() {
     let level = rms(&m.channels[0]);
     let with = |db: f64| {
         let a = level * 10f64.powf(db / 20.0) * std::f64::consts::SQRT_2;
-        move |c: &[f32]| -> Vec<f32> { c.iter().zip(tone(c.len(), 1_000.0, a)).map(|(x, t)| x + t).collect() }
+        move |c: &[f32]| -> Vec<f32> {
+            c.iter()
+                .zip(tone(c.len(), 1_000.0, a))
+                .map(|(x, t)| x + t)
+                .collect()
+        }
     };
     let loud = capture(&dir, "loud", with(-20.0));
     let (p, n) = session("dry", &loud);
-    assert!(!n.inaudible && n.verdict() == "AUDIBLE", "{}", n.describe(RATE));
+    assert!(
+        !n.inaudible && n.verdict() == "AUDIBLE",
+        "{}",
+        n.describe(RATE)
+    );
     assert!((n.nmr_max_hz - 1_000.0).abs() < 250.0, "{n:?}");
-    assert!((n.residual_db + 20.0).abs() < 0.5, "the residual is the tone, 20 dB down: {n:?}");
+    assert!(
+        (n.residual_db + 20.0).abs() < 0.5,
+        "the residual is the tone, 20 dB down: {n:?}"
+    );
     // The residual played back is the tone, as heard (the reference's
     // matching gain), away from the ends.
     let gb = takes::db_to_gain(p.matching.gain_db[1]);
-    let t = tone(n.residual[0].len(), 1_000.0, level * 0.1 * std::f64::consts::SQRT_2);
+    let t = tone(
+        n.residual[0].len(),
+        1_000.0,
+        level * 0.1 * std::f64::consts::SQRT_2,
+    );
     let (lo, hi) = (4_800, n.residual[0].len() - 4_800);
-    let dot: f64 = n.residual[0][lo..hi].iter().zip(&t[lo..hi]).map(|(r, t)| f64::from(*r) * f64::from(*t)).sum();
+    let dot: f64 = n.residual[0][lo..hi]
+        .iter()
+        .zip(&t[lo..hi])
+        .map(|(r, t)| f64::from(*r) * f64::from(*t))
+        .sum();
     let r = dot / (rms(&n.residual[0][lo..hi]) * rms(&t[lo..hi]) * (hi - lo) as f64);
     assert!(r > 0.99, "residual correlates {r} with the tone");
     assert!((rms(&n.residual[0][lo..hi]) / (gb * rms(&t[lo..hi])) - 1.0).abs() < 0.02);

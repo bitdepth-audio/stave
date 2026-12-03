@@ -225,7 +225,10 @@ impl ShichmanHodges {
 
     /// Which gate junctions store charge: (gate–source, gate–drain).
     pub fn stored_charges(&self) -> [bool; 2] {
-        [!self.gate_source_capacitance.is_none(), !self.gate_drain_capacitance.is_none()]
+        [
+            !self.gate_source_capacitance.is_none(),
+            !self.gate_drain_capacitance.is_none(),
+        ]
     }
 
     /// `[(q, C); 2]`: the gate–source and gate–drain junctions' charges

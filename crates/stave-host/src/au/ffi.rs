@@ -41,14 +41,24 @@ pub unsafe fn string(s: CFStringRef) -> String {
         if CFStringGetCString(s, buf.as_mut_ptr(), n, kCFStringEncodingUTF8) == 0 {
             return String::new();
         }
-        std::ffi::CStr::from_ptr(buf.as_ptr()).to_string_lossy().into_owned()
+        std::ffi::CStr::from_ptr(buf.as_ptr())
+            .to_string_lossy()
+            .into_owned()
     }
 }
 
 /// `s` as a CFString the caller releases.
 pub fn cf_string(s: &str) -> CFStringRef {
     // SAFETY: `s` is valid UTF-8 of the length passed; CF copies it.
-    unsafe { CFStringCreateWithBytes(core::ptr::null(), s.as_ptr(), s.len() as CFIndex, kCFStringEncodingUTF8, 0) }
+    unsafe {
+        CFStringCreateWithBytes(
+            core::ptr::null(),
+            s.as_ptr(),
+            s.len() as CFIndex,
+            kCFStringEncodingUTF8,
+            0,
+        )
+    }
 }
 
 /// A property list as bytes (binary plist), or `None`.
@@ -62,13 +72,23 @@ pub unsafe fn plist_bytes(list: CFPropertyListRef) -> Option<Vec<u8>> {
     // SAFETY: the caller's contract; the data is ours to release, its
     // bytes valid for its length while it lives.
     unsafe {
-        let data = CFPropertyListCreateData(core::ptr::null(), list, kCFPropertyListBinaryFormat_v1_0, 0, core::ptr::null_mut());
+        let data = CFPropertyListCreateData(
+            core::ptr::null(),
+            list,
+            kCFPropertyListBinaryFormat_v1_0,
+            0,
+            core::ptr::null_mut(),
+        );
         if data.is_null() {
             return None;
         }
         let n = CFDataGetLength(data).max(0) as usize;
         let p = CFDataGetBytePtr(data);
-        let out = if n == 0 || p.is_null() { Vec::new() } else { std::slice::from_raw_parts(p, n).to_vec() };
+        let out = if n == 0 || p.is_null() {
+            Vec::new()
+        } else {
+            std::slice::from_raw_parts(p, n).to_vec()
+        };
         CFRelease(data);
         Some(out)
     }
@@ -83,7 +103,13 @@ pub fn plist_from(bytes: &[u8]) -> CFPropertyListRef {
         if data.is_null() {
             return core::ptr::null();
         }
-        let list = CFPropertyListCreateWithData(core::ptr::null(), data, 0, core::ptr::null_mut(), core::ptr::null_mut());
+        let list = CFPropertyListCreateWithData(
+            core::ptr::null(),
+            data,
+            0,
+            core::ptr::null_mut(),
+            core::ptr::null_mut(),
+        );
         CFRelease(data);
         list
     }
@@ -110,4 +136,22 @@ pub fn unit_label(unit: u32, custom: &str) -> String {
         _ => "",
     }
     .to_string()
+}
+
+// Host-side AudioToolbox calls `stave-au-sys` does not declare (the
+// plugin side never makes them).
+#[link(name = "AudioToolbox", kind = "framework")]
+extern "C" {
+    pub fn AudioUnitAddPropertyListener(
+        unit: AudioUnit,
+        id: AudioUnitPropertyID,
+        proc_: AudioUnitPropertyListenerProc,
+        refcon: *mut core::ffi::c_void,
+    ) -> OSStatus;
+    pub fn AudioUnitRemovePropertyListenerWithUserData(
+        unit: AudioUnit,
+        id: AudioUnitPropertyID,
+        proc_: AudioUnitPropertyListenerProc,
+        refcon: *mut core::ffi::c_void,
+    ) -> OSStatus;
 }

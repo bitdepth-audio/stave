@@ -85,7 +85,11 @@ mod tests {
         let plain = one_pole(rc, step, step, 16e3);
         let warped = one_pole(rc, step, design_step(step, Some(16e3)), 16e3);
         let db = |x: f64| 20.0 * x.log10();
-        assert!((db(plain) - db(analog(16e3))).abs() > 3.5, "plain: {}", db(plain) - db(analog(16e3)));
+        assert!(
+            (db(plain) - db(analog(16e3))).abs() > 3.5,
+            "plain: {}",
+            db(plain) - db(analog(16e3))
+        );
         assert!((db(warped) - db(analog(16e3))).abs() < 1e-9);
         // And the error moved down the band.
         let low = one_pole(rc, step, design_step(step, Some(16e3)), 7.2e3);

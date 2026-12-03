@@ -70,7 +70,9 @@ impl Telemetry {
     /// Every registered breakpoint, in registration order.
     pub fn breakpoints(&self) -> impl Iterator<Item = Breakpoint<'_>> {
         let used = self.breakpoints_used.load(Ordering::Acquire) as usize;
-        self.breakpoints[..used.min(MAX_BREAKPOINTS)].iter().map(Breakpoint)
+        self.breakpoints[..used.min(MAX_BREAKPOINTS)]
+            .iter()
+            .map(Breakpoint)
     }
 
     /// Zero every breakpoint's hit count (tools).

@@ -99,10 +99,7 @@ fn bus_info<P: Vst3Export>(
                 write_utf16_name(&mut info.name, "Input");
             } else {
                 // Aux buses follow the main input, declaration order.
-                let aux = ports
-                    .aux
-                    .get((index - main) as usize)
-                    .ok_or(out_of_range)?;
+                let aux = ports.aux.get((index - main) as usize).ok_or(out_of_range)?;
                 info.bus_type = BUS_TYPE_AUX;
                 info.channel_count = aux.channels.count() as i32;
                 write_utf16_name(&mut info.name, aux.name);
@@ -247,10 +244,7 @@ fn bus_arrangement(
         if index < main {
             speaker_arr(ports.input.expect("main == 1"))
         } else {
-            let aux = ports
-                .aux
-                .get((index - main) as usize)
-                .ok_or(out_of_range)?;
+            let aux = ports.aux.get((index - main) as usize).ok_or(out_of_range)?;
             speaker_arr(aux.channels)
         }
     } else {

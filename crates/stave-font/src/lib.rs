@@ -67,7 +67,11 @@ impl FontText {
             TextAlign::Center => at.x - width / 2.0,
             TextAlign::Right => at.x - width,
         };
-        let mut pen = Pen { path: Path::new(), x, y: at.y };
+        let mut pen = Pen {
+            path: Path::new(),
+            x,
+            y: at.y,
+        };
         for ch in text.chars() {
             let gid = map.map(ch).unwrap_or_default();
             if let Some(glyph) = outlines.get(gid) {
@@ -91,7 +95,10 @@ struct Pen {
 
 impl Pen {
     fn at(&self, x: f32, y: f32) -> Pt {
-        Pt { x: self.x + f64::from(x), y: self.y - f64::from(y) }
+        Pt {
+            x: self.x + f64::from(x),
+            y: self.y - f64::from(y),
+        }
     }
 }
 
@@ -126,11 +133,25 @@ impl stave_ui::Fonts for FontText {
 }
 
 impl TextPainter for FontText {
-    fn text(&mut self, canvas: &mut Canvas, at: Pt, text: &str, size: f64, color: Color, font: &Font) {
+    fn text(
+        &mut self,
+        canvas: &mut Canvas,
+        at: Pt,
+        text: &str,
+        size: f64,
+        color: Color,
+        font: &Font,
+    ) {
         if text.is_empty() || size.is_nan() || size <= 0.0 {
             return;
         }
-        let scene = Scene { ops: vec![Op::Fill { path: Self::outline(at, text, size, font), brush: Brush::Solid(color), rule: FillRule::NonZero }] };
+        let scene = Scene {
+            ops: vec![Op::Fill {
+                path: Self::outline(at, text, size, font),
+                brush: Brush::Solid(color),
+                rule: FillRule::NonZero,
+            }],
+        };
         stave_raster::render(&scene, 1.0, canvas, &mut stave_raster::NoText);
     }
 }
@@ -147,16 +168,26 @@ mod tests {
     fn every_family_parses_and_sets_ascii() {
         for family in [Family::Sans, Family::Mono, Family::Rounded, Family::Serif] {
             let font = Font::new(family, 600);
-            assert!(FontText::width("Gain 12 dB", 14.0, &font) > 40.0, "{family:?}");
+            assert!(
+                FontText::width("Gain 12 dB", 14.0, &font) > 40.0,
+                "{family:?}"
+            );
         }
     }
 
     #[test]
     fn text_lands_where_it_is_aligned() {
         let white = Color::rgba(1.0, 1.0, 1.0, 1.0);
-        for (align, inside) in [(TextAlign::Left, 50..100), (TextAlign::Right, 0..50), (TextAlign::Center, 25..75)] {
+        for (align, inside) in [
+            (TextAlign::Left, 50..100),
+            (TextAlign::Right, 0..50),
+            (TextAlign::Center, 25..75),
+        ] {
             let mut c = Canvas::new(100, 30);
-            let font = Font { align, ..Font::DEFAULT };
+            let font = Font {
+                align,
+                ..Font::DEFAULT
+            };
             FontText.text(&mut c, Pt { x: 50.0, y: 20.0 }, "MMM", 12.0, white, &font);
             assert!(ink(&c) > 0);
             for y in 0..30 {
@@ -175,7 +206,14 @@ mod tests {
         let white = Color::rgba(1.0, 1.0, 1.0, 1.0);
         let at = |size: f64| {
             let mut c = Canvas::new(400, 100);
-            FontText.text(&mut c, Pt { x: 200.0, y: 80.0 }, "Tilt", size, white, &Font::DEFAULT);
+            FontText.text(
+                &mut c,
+                Pt { x: 200.0, y: 80.0 },
+                "Tilt",
+                size,
+                white,
+                &Font::DEFAULT,
+            );
             ink(&c) as f64
         };
         let r = at(40.0) / at(20.0);
@@ -187,7 +225,14 @@ mod tests {
         let white = Color::rgba(1.0, 1.0, 1.0, 1.0);
         let draw = || {
             let mut c = Canvas::new(120, 30);
-            FontText.text(&mut c, Pt { x: 60.0, y: 20.0 }, "Output −6.0 dB", 11.0, white, &Font::DEFAULT);
+            FontText.text(
+                &mut c,
+                Pt { x: 60.0, y: 20.0 },
+                "Output −6.0 dB",
+                11.0,
+                white,
+                &Font::DEFAULT,
+            );
             c.pixels().to_vec()
         };
         assert_eq!(draw(), draw());

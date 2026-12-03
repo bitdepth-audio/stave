@@ -13,8 +13,8 @@
 
 use crate::kernel::node::{Stage, Tail};
 use crate::primitives::time::interpolators::{Interpolator, Linear, MAX_TAPS};
-use crate::units::Seconds;
 use crate::units::ms;
+use crate::units::Seconds;
 
 /// A circular buffer of past samples, read at whole or fractional
 /// delays through its interpolator `I`.
@@ -511,7 +511,12 @@ mod delay_stage_properties {
         let x: Vec<f32> = (0..200).map(|i| (i as f32 * 0.37).sin()).collect();
         let y: Vec<f32> = x.iter().map(|&v| d.tick(v)).collect();
         for n in 12..200 {
-            assert!((y[n] - x[n - 12]).abs() < 1e-5, "{n}: {} vs {}", y[n], x[n - 12]);
+            assert!(
+                (y[n] - x[n - 12]).abs() < 1e-5,
+                "{n}: {} vs {}",
+                y[n],
+                x[n - 12]
+            );
         }
     }
 

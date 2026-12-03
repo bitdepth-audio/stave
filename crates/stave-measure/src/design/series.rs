@@ -17,7 +17,8 @@ pub enum Series {
 /// 8th, 4th and 2nd of it). Several values differ from `10^(i/24)`
 /// rounded, so it is a table.
 const E24: [f64; 24] = [
-    1.0, 1.1, 1.2, 1.3, 1.5, 1.6, 1.8, 2.0, 2.2, 2.4, 2.7, 3.0, 3.3, 3.6, 3.9, 4.3, 4.7, 5.1, 5.6, 6.2, 6.8, 7.5, 8.2, 9.1,
+    1.0, 1.1, 1.2, 1.3, 1.5, 1.6, 1.8, 2.0, 2.2, 2.4, 2.7, 3.0, 3.3, 3.6, 3.9, 4.3, 4.7, 5.1, 5.6,
+    6.2, 6.8, 7.5, 8.2, 9.1,
 ];
 
 impl Series {
@@ -75,8 +76,17 @@ impl Series {
         let d = self.decade();
         // Rounding of the mantissa: a preferred value read back exactly.
         let eps = 1e-9;
-        let below = d.iter().rev().find(|&&x| x <= mantissa * (1.0 + eps)).copied().unwrap_or(1.0);
-        let above = d.iter().find(|&&x| x >= mantissa * (1.0 - eps)).copied().unwrap_or(10.0);
+        let below = d
+            .iter()
+            .rev()
+            .find(|&&x| x <= mantissa * (1.0 + eps))
+            .copied()
+            .unwrap_or(1.0);
+        let above = d
+            .iter()
+            .find(|&&x| x >= mantissa * (1.0 - eps))
+            .copied()
+            .unwrap_or(10.0);
         (below * scale, above * scale)
     }
 
@@ -97,7 +107,10 @@ mod tests {
 
     #[test]
     fn decades() {
-        assert_eq!(Series::E12.decade(), [1.0, 1.2, 1.5, 1.8, 2.2, 2.7, 3.3, 3.9, 4.7, 5.6, 6.8, 8.2]);
+        assert_eq!(
+            Series::E12.decade(),
+            [1.0, 1.2, 1.5, 1.8, 2.2, 2.7, 3.3, 3.9, 4.7, 5.6, 6.8, 8.2]
+        );
         assert_eq!(Series::E6.decade(), [1.0, 1.5, 2.2, 3.3, 4.7, 6.8]);
         assert_eq!(Series::E3.decade(), [1.0, 2.2, 4.7]);
         let e96 = Series::E96.decade();

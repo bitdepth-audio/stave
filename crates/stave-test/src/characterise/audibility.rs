@@ -19,9 +19,9 @@
 //! A table holds only the plan's measured lines, so the residual is the
 //! one those lines carry: aliasing onto other bins is C10's (the ANMR).
 
+use stave_measure::perceptual::nmr::NmrReport;
 use stave_measure::perceptual::null::{self, Alignment, Line, BAND_HZ};
 use stave_measure::perceptual::{tiled, Playback, PLAYBACK_DB_SPL};
-use stave_measure::perceptual::nmr::NmrReport;
 
 use super::plan::{Kind, Plan, Run, Tier};
 use super::table::Table;
@@ -53,17 +53,33 @@ pub struct Audibility {
 impl Audibility {
     /// `model` against `reference` over `plan`'s `tier`, heard at
     /// `playback`; `None` when no run applies (a supply).
-    pub fn of(plan: &Plan, tier: Tier, reference: &Table, model: &Table, playback: Playback) -> Option<Self> {
+    pub fn of(
+        plan: &Plan,
+        tier: Tier,
+        reference: &Table,
+        model: &Table,
+        playback: Playback,
+    ) -> Option<Self> {
         let n = |run: &Run| run.period().samples(ANALYSIS_RATE);
         let runs: Vec<(&Run, Vec<Line>)> = plan
             .runs(tier)
-            .filter(|run| matches!(run.kind, Kind::Tone { .. } | Kind::Multisine { .. } | Kind::TwoTone { .. }))
+            .filter(|run| {
+                matches!(
+                    run.kind,
+                    Kind::Tone { .. } | Kind::Multisine { .. } | Kind::TwoTone { .. }
+                )
+            })
             .filter_map(|run| {
-                let (r, m) = (&reference.runs.get(&run.id)?.periods[0], &model.runs.get(&run.id)?.periods[0]);
+                let (r, m) = (
+                    &reference.runs.get(&run.id)?.periods[0],
+                    &model.runs.get(&run.id)?.periods[0],
+                );
                 let lines: Vec<Line> = m
                     .bins
                     .iter()
-                    .filter(|(k, _)| *k > 0 && 2 * (*k as usize) < n(run) && run.period().hz(*k) <= BAND_HZ)
+                    .filter(|(k, _)| {
+                        *k > 0 && 2 * (*k as usize) < n(run) && run.period().hz(*k) <= BAND_HZ
+                    })
                     .filter_map(|&(k, cm)| Some((run.period().hz(k), r.get(k)?, cm)))
                     .collect();
                 (!lines.is_empty()).then_some((run, lines))
@@ -79,10 +95,19 @@ impl Audibility {
             .into_iter()
             .map(|(run, lines)| {
                 let r = null::periodic(lines.iter().map(|l| (l.0, l.1)), n(run), ANALYSIS_RATE);
-                let a = null::periodic(lines.iter().map(|l| (l.0, l.2 * alignment.factor(l.0))), n(run), ANALYSIS_RATE);
+                let a = null::periodic(
+                    lines.iter().map(|l| (l.0, l.2 * alignment.factor(l.0))),
+                    n(run),
+                    ANALYSIS_RATE,
+                );
                 RunNull {
                     run: run.id.clone(),
-                    nmr: null::residual_nmr(&tiled(&r, len), &tiled(&a, len), ANALYSIS_RATE, playback),
+                    nmr: null::residual_nmr(
+                        &tiled(&r, len),
+                        &tiled(&a, len),
+                        ANALYSIS_RATE,
+                        playback,
+                    ),
                 }
             })
             .collect();
@@ -98,7 +123,10 @@ impl Audibility {
         self.runs
             .iter()
             .map(|r| (r.nmr.total_db, r.run.as_str()))
-            .fold((f64::NEG_INFINITY, ""), |a, b| if b.0 > a.0 { b } else { a })
+            .fold(
+                (f64::NEG_INFINITY, ""),
+                |a, b| if b.0 > a.0 { b } else { a },
+            )
     }
 
     /// The worst band over the runs: its NMR, its run and its centre.
@@ -106,7 +134,10 @@ impl Audibility {
         self.runs
             .iter()
             .map(|r| (r.nmr.max_db, r.run.as_str(), r.nmr.max_hz))
-            .fold((f64::NEG_INFINITY, "", 0.0), |a, b| if b.0 > a.0 { b } else { a })
+            .fold(
+                (f64::NEG_INFINITY, "", 0.0),
+                |a, b| if b.0 > a.0 { b } else { a },
+            )
     }
 
     /// Every run within the inaudible budget (total and worst band at
@@ -136,7 +167,11 @@ pub fn playback(plan: &Plan, table: &Table, rate: f64) -> Playback {
     for run in plan.runs(Tier::T0) {
         if let Some(m) = table.runs.get(&run.id) {
             let n = run.period().samples(rate);
-            let lines = m.periods[0].bins.iter().filter(|(k, _)| 2 * (*k as usize) < n).map(|&(k, c)| (run.period().hz(k), c));
+            let lines = m.periods[0]
+                .bins
+                .iter()
+                .filter(|(k, _)| 2 * (*k as usize) < n)
+                .map(|&(k, c)| (run.period().hz(k), c));
             let x = null::periodic(lines, n, rate);
             let mean = x.iter().sum::<f64>() / x.len() as f64;
             full_scale = full_scale.max(x.iter().fold(0.0f64, |p, v| p.max((v - mean).abs())));

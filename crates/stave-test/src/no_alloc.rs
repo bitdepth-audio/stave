@@ -6,7 +6,7 @@
 
 use assert_no_alloc::assert_no_alloc;
 use stave::params::AnyParam;
-use stave::{Event, EventKind, NoteEvent, NoteKind, Plugin};
+use stave::{Event, EventKind, ExpressionEvent, ExpressionKind, NoteEvent, NoteKind, Plugin};
 use stave_measure::signal::{Noise, Signal, Sine};
 
 use crate::PluginHarness;
@@ -27,7 +27,9 @@ pub struct NoAllocConfig {
     /// Instruments run under a NOTE STORM: each block a new note on and
     /// the note from `storm_release_after` blocks ago off, cycling keys
     /// past any sane voice pool, or the steal path never runs under the
-    /// guard.
+    /// guard. The player's controllers move with it: the sustain pedal
+    /// down and up every few blocks (holding, then releasing, a pile of
+    /// notes), and the bend, mod wheel and pressure on their own sines.
     pub storm_release_after: usize,
     pub velocity: f64,
 }
@@ -73,15 +75,35 @@ pub fn check_no_alloc<P: Plugin>(name: &str, config: &NoAllocConfig) {
             note_id: b as i32,
         }),
     };
+    let expression = |b: usize| {
+        let wave = |k: f64| (b as f64 * 0.21 + k).sin();
+        [
+            ExpressionKind::Cc {
+                cc: 64,
+                value: if b / 5 % 2 == 0 { 1.0 } else { 0.0 },
+            },
+            ExpressionKind::PitchBend(wave(0.0)),
+            ExpressionKind::Cc {
+                cc: 1,
+                value: 0.5 + 0.5 * wave(1.0),
+            },
+            ExpressionKind::Pressure(0.5 + 0.5 * wave(2.0)),
+        ]
+        .map(|kind| Event::expression(0, ExpressionEvent::new(kind)))
+    };
     // Built outside the guard, replayed inside.
     let storm: Vec<Vec<Event>> = (0..total)
-        .map(
-            |b| match (is_instrument, b.checked_sub(config.storm_release_after)) {
-                (false, _) => vec![],
-                (true, None) => vec![note(NoteKind::On, b)],
-                (true, Some(old)) => vec![note(NoteKind::On, b), note(NoteKind::Off, old)],
-            },
-        )
+        .map(|b| {
+            if !is_instrument {
+                return vec![];
+            }
+            let mut events = expression(b).to_vec();
+            events.push(note(NoteKind::On, b));
+            if let Some(old) = b.checked_sub(config.storm_release_after) {
+                events.push(note(NoteKind::Off, old));
+            }
+            events
+        })
         .collect();
     let tone = Sine {
         frequency_hz: config.tone_hz,
@@ -93,7 +115,9 @@ pub fn check_no_alloc<P: Plugin>(name: &str, config: &NoAllocConfig) {
         .collect();
 
     let table = h.table();
-    let params: Vec<&dyn AnyParam> = (0..table.count()).filter_map(|i| table.by_index(i)).collect();
+    let params: Vec<&dyn AnyParam> = (0..table.count())
+        .filter_map(|i| table.by_index(i))
+        .collect();
     let run_block = |h: &mut PluginHarness<P>, b: usize| {
         for ch in h.inputs_mut() {
             ch.copy_from_slice(&input[b * block..(b + 1) * block]);

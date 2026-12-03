@@ -1,0 +1,21 @@
+[package]
+name = "bitdepth-coreaudio"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+rust-version.workspace = true
+publish = false
+description = "Bitdepth DAW CoreAudio HAL layer: IOProc, aggregate devices, workgroups, realtime threads"
+
+# Hand-written FFI (src/mac/ffi) instead of coreaudio-sys: the surface is
+# ~25 functions, and bindgen would add a libclang build dependency.
+[dependencies]
+# The lock-free queue HAL notification threads post device events into.
+crossbeam-queue = "0.3"
+
+[[bin]]
+name = "ca-probe"
+path = "src/bin/ca-probe/main.rs"
+
+[lints]
+workspace = true

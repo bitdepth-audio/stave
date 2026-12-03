@@ -43,7 +43,8 @@ impl DemoParams {
             drive: FloatParam::new(ParamId(10), "drive", Range::linear(-12.0, 36.0))
                 .unit(Unit::Db)
                 .smooth(Smooth::ms(15.0)),
-            cutoff: FloatParam::new(ParamId(11), "cutoff", Range::log(20.0, 20_000.0)).default(1200.0)
+            cutoff: FloatParam::new(ParamId(11), "cutoff", Range::log(20.0, 20_000.0))
+                .default(1200.0)
                 .unit(Unit::Hz),
             voice: EnumParam::new(ParamId(12), "voice", Voice::Flat),
             power: BoolParam::new(ParamId(13), "power", true),

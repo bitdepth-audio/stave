@@ -29,7 +29,10 @@ impl C64 {
     }
     #[inline]
     pub fn mul(self, o: C64) -> C64 {
-        C64::new(self.re * o.re - self.im * o.im, self.re * o.im + self.im * o.re)
+        C64::new(
+            self.re * o.re - self.im * o.im,
+            self.re * o.im + self.im * o.re,
+        )
     }
     #[inline]
     pub fn scale(self, k: f64) -> C64 {
@@ -37,7 +40,10 @@ impl C64 {
     }
     pub fn div(self, o: C64) -> C64 {
         let d = o.re * o.re + o.im * o.im;
-        C64::new((self.re * o.re + self.im * o.im) / d, (self.im * o.re - self.re * o.im) / d)
+        C64::new(
+            (self.re * o.re + self.im * o.im) / d,
+            (self.im * o.re - self.re * o.im) / d,
+        )
     }
     /// `e^self`.
     #[inline]
@@ -205,6 +211,9 @@ impl Filter {
 
     /// The slowest pole's decay rate (the smallest `|Re p|`), in 1/s.
     pub(super) fn slowest_decay(&self) -> f64 {
-        self.poles[..self.len].iter().map(|p| -p.re).fold(f64::INFINITY, f64::min)
+        self.poles[..self.len]
+            .iter()
+            .map(|p| -p.re)
+            .fold(f64::INFINITY, f64::min)
     }
 }

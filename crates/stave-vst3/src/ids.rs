@@ -23,7 +23,12 @@ pub const fn derive_cid(id: &str, role: &str) -> Tuid {
         }
         p += 1;
     }
-    let w = [(h >> 96) as u32, (h >> 64) as u32, (h >> 32) as u32, h as u32];
+    let w = [
+        (h >> 96) as u32,
+        (h >> 64) as u32,
+        (h >> 32) as u32,
+        h as u32,
+    ];
     // Version 8 (bits 48–51) and the RFC variant (bits 64–65).
     let w1 = (w[1] & 0xFFFF_0FFF) | 0x0000_8000;
     let w2 = (w[2] & 0x3FFF_FFFF) | 0x8000_0000;

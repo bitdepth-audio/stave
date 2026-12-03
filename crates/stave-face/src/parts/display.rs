@@ -29,8 +29,20 @@ pub struct Display {
     /// The parameters (in the order the draw fn reads them,
     /// [`Frame::bound`]) and taps the picture reads.
     pub reads: Reads,
-    /// Repaint every frame (the picture moves with time alone).
-    pub animated: bool,
+    /// When the picture moves with time alone (repainted every frame).
+    pub animated: Animation,
+}
+
+/// When a [`Display`]'s picture moves with time alone.
+#[derive(Clone, Copy, Debug)]
+pub enum Animation {
+    /// Never: it changes only with what it reads.
+    Still,
+    /// Always (a clock, a spinning record).
+    Always,
+    /// While this holds of the frame (a scene that moves with the sound
+    /// rests when it is silent, so an idle editor paints nothing).
+    While(fn(&Frame<'_>) -> bool),
 }
 
 const LIP: f64 = 5.0;
@@ -43,7 +55,7 @@ impl Display {
             h,
             draw,
             reads: Reads::NONE,
-            animated: false,
+            animated: Animation::Still,
         }
     }
     /// The taps the picture reads.
@@ -57,8 +69,16 @@ impl Display {
         self.reads.params = b.to_vec();
         self
     }
+    /// The picture moves with time alone, always.
     pub fn animated(mut self) -> Self {
-        self.animated = true;
+        self.animated = Animation::Always;
+        self
+    }
+    /// The picture moves with time alone while `moving` holds of the
+    /// frame (it reads the display's taps and parameters): still frames
+    /// cost nothing.
+    pub fn animated_while(mut self, moving: fn(&Frame<'_>) -> bool) -> Self {
+        self.animated = Animation::While(moving);
         self
     }
     pub fn node(self) -> FaceNode {
@@ -97,8 +117,12 @@ impl Part for Display {
         self.reads.clone()
     }
 
-    fn animating(&self, _f: &Frame<'_>) -> bool {
-        self.animated
+    fn animating(&self, f: &Frame<'_>) -> bool {
+        match self.animated {
+            Animation::Still => false,
+            Animation::Always => true,
+            Animation::While(moving) => moving(f),
+        }
     }
 }
 
@@ -117,17 +141,25 @@ pub fn bake_window(cx: &mut Bake<'_>, screen: Rect, radius: f64, lip: f64) {
         material::bezel(lx + r.x, ly + r.y, &win, lip, scale).unwrap_or(([0.0; 3], 0.0))
     });
     cx.image(r.x, r.y, r.w, r.h, img);
-    cx.scene.solid(rrect_path(screen, radius), cx.theme.palette.screen);
+    cx.scene
+        .solid(rrect_path(screen, radius), cx.theme.palette.screen);
 }
 
 /// Lay the glass over a screen (after its live content).
 pub fn glass_over(f: &Frame<'_>, s: &mut Scene, screen: Rect, radius: f64) {
-    let key = sprite_key(("glass", screen.w.to_bits(), screen.h.to_bits(), radius.to_bits()));
+    let key = sprite_key((
+        "glass",
+        screen.w.to_bits(),
+        screen.h.to_bits(),
+        radius.to_bits(),
+    ));
     let scale = f.scale;
     let (w, h) = (screen.w, screen.h);
     let img = f.sprites.get(key, scale, || {
         let win = RRect::new(0.0, 0.0, w, h, radius);
-        material::bake_rgba(w, h, scale, |x, y| material::glass(x, y, &win, scale).unwrap_or(([0.0; 3], 0.0)))
+        material::bake_rgba(w, h, scale, |x, y| {
+            material::glass(x, y, &win, scale).unwrap_or(([0.0; 3], 0.0))
+        })
     });
     s.ops.push(stave_ui::scene::Op::Image {
         at: stave_ui::scene::pt(screen.x, screen.y),

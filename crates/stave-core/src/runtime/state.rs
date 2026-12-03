@@ -2,10 +2,10 @@
 //! from the shared table, the plugin's extra state through the processor
 //! claim.
 
+use super::Erased;
 use super::PluginCell;
 use crate::diagnostics::{CallError, Diagnostics};
 use crate::params::Params;
-use super::Erased;
 use crate::state::{self, StateStore};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;

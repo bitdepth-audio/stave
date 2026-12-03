@@ -39,7 +39,8 @@ fn run(param: &FloatParam) -> Vec<f64> {
 #[test]
 fn default_smoothing_meets_the_limit_and_off_is_worse() {
     let smoothed = FloatParam::new(ParamId(1), "gain", Range::linear(0.0, 1.0)).default(0.25); // Smooth::DEFAULT
-    let unsmoothed = FloatParam::new(ParamId(2), "gain", Range::linear(0.0, 1.0)).default(0.25)
+    let unsmoothed = FloatParam::new(ParamId(2), "gain", Range::linear(0.0, 1.0))
+        .default(0.25)
         .smooth(Smooth::Off);
 
     let r_smooth = zipper_report(

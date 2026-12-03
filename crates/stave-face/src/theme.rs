@@ -371,7 +371,14 @@ impl Theme {
 
     /// Every built-in theme (the storybook pages through these).
     pub fn all() -> [Theme; 6] {
-        [Self::graphite(), Self::cream(), Self::hammertone(), Self::oxblood(), Self::verdigris(), Self::indigo()]
+        [
+            Self::graphite(),
+            Self::cream(),
+            Self::hammertone(),
+            Self::oxblood(),
+            Self::verdigris(),
+            Self::indigo(),
+        ]
     }
 }
 

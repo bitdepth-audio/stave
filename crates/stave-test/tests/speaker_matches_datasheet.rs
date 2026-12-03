@@ -17,16 +17,36 @@ use stave_dsp::Stage;
 use stave_test::reference::Datasheet;
 
 const DRIVERS: [(&str, ThieleSmall, ThieleSmall); 4] = [
-    ("jensen_c12n", ThieleSmall::JENSEN_C12N, ThieleSmall::JENSEN_C12N_LR2),
-    ("jensen_p12n", ThieleSmall::JENSEN_P12N, ThieleSmall::JENSEN_P12N_LR2),
-    ("jensen_c12k", ThieleSmall::JENSEN_C12K, ThieleSmall::JENSEN_C12K_LR2),
-    ("jensen_p10r", ThieleSmall::JENSEN_P10R, ThieleSmall::JENSEN_P10R_LR2),
+    (
+        "jensen_c12n",
+        ThieleSmall::JENSEN_C12N,
+        ThieleSmall::JENSEN_C12N_LR2,
+    ),
+    (
+        "jensen_p12n",
+        ThieleSmall::JENSEN_P12N,
+        ThieleSmall::JENSEN_P12N_LR2,
+    ),
+    (
+        "jensen_c12k",
+        ThieleSmall::JENSEN_C12K,
+        ThieleSmall::JENSEN_C12K_LR2,
+    ),
+    (
+        "jensen_p10r",
+        ThieleSmall::JENSEN_P10R,
+        ThieleSmall::JENSEN_P10R_LR2,
+    ),
 ];
 
 /// The 8 Ω version's printed value of `key`.
 fn printed(sheet: &Datasheet, key: &str) -> f64 {
     let r = &sheet.curve(&[(key, 1.0)]).reference;
-    let i = r.abscissa().iter().position(|&x| x == 8.0).expect("an 8-ohm column");
+    let i = r
+        .abscissa()
+        .iter()
+        .position(|&x| x == 8.0)
+        .expect("an 8-ohm column");
     r.values()[i]
 }
 
@@ -34,7 +54,11 @@ fn printed(sheet: &Datasheet, key: &str) -> f64 {
 fn curve(name: &str) -> Vec<(f64, f64)> {
     let sheet = Datasheet::load(name);
     let r = &sheet.curve(&[("nominal", 8.0)]).reference;
-    r.abscissa().iter().copied().zip(r.values().iter().copied()).collect()
+    r.abscissa()
+        .iter()
+        .copied()
+        .zip(r.values().iter().copied())
+        .collect()
 }
 
 /// Hold `error` to `budget`, or — a known gap — to `recorded`.
@@ -46,7 +70,10 @@ fn hold(what: &str, error: f64, budget: f64, recorded: Option<f64>) {
         }
         Some(gap) => {
             eprintln!("  {what}: {error:.4} — known gap (budget {budget}, recorded {gap})");
-            assert!(error > budget, "{what}: {error} now within {budget}: promote it");
+            assert!(
+                error > budget,
+                "{what}: {error} now within {budget}: promote it"
+            );
             assert!(error <= gap, "{what}: {error} worse than recorded {gap}");
         }
     }
@@ -66,19 +93,45 @@ fn the_printed_tables_close_on_themselves() {
             ("cms", 1e-6, part.cms),
             ("sd", 1e-4, part.sd),
         ] {
-            assert!((value / (printed(&sheet, key) * unit) - 1.0).abs() < 1e-12, "{name} {key}");
+            assert!(
+                (value / (printed(&sheet, key) * unit) - 1.0).abs() < 1e-12,
+                "{name} {key}"
+            );
         }
-        assert!((part.qms() / printed(&sheet, "qms") - 1.0).abs() < 1e-6, "{name} qms");
+        assert!(
+            (part.qms() / printed(&sheet, "qms") - 1.0).abs() < 1e-6,
+            "{name} qms"
+        );
         // Small's relations against the sheet's own derived values:
         // 2 % (printing to three figures, ρ = 1.204 kg/m³).
         let rel = |a: f64, b: f64| (a / b - 1.0).abs();
-        hold("fs = 1/2π√(Mms·Cms)", rel(part.resonance(), printed(&sheet, "fs")), 0.02, None);
-        hold("Qes = ωs·Mms·Re/Bl²", rel(part.qes(), printed(&sheet, "qes")), 0.02, None);
+        hold(
+            "fs = 1/2π√(Mms·Cms)",
+            rel(part.resonance(), printed(&sheet, "fs")),
+            0.02,
+            None,
+        );
+        hold(
+            "Qes = ωs·Mms·Re/Bl²",
+            rel(part.qes(), printed(&sheet, "qes")),
+            0.02,
+            None,
+        );
         hold("Qts", rel(part.qts(), printed(&sheet, "qts")), 0.02, None);
-        hold("Vas = ρc²·Cms·Sd²", rel(part.vas(), printed(&sheet, "vas") * 1e-3), 0.02, None);
+        hold(
+            "Vas = ρc²·Cms·Sd²",
+            rel(part.vas(), printed(&sheet, "vas") * 1e-3),
+            0.02,
+            None,
+        );
         // The sheets' η₀ runs 21–24 % above Small's from their own
         // table, and their sensitivity ~1 dB above the piston's.
-        hold("η₀ (Small 1972)", rel(part.efficiency() * 100.0, printed(&sheet, "eta0")), 0.02, Some(0.25));
+        hold(
+            "η₀ (Small 1972)",
+            rel(part.efficiency() * 100.0, printed(&sheet, "eta0")),
+            0.02,
+            Some(0.25),
+        );
         hold(
             "1 W / 1 m sensitivity (dB)",
             (part.sensitivity() - printed(&sheet, "sensitivity")).abs(),
@@ -90,14 +143,21 @@ fn the_printed_tables_close_on_themselves() {
 
 /// `(worst, rms)` relative |Z| error of `part` against the curve, over
 /// the points `keep` selects.
-fn impedance_error(part: &ThieleSmall, curve: &[(f64, f64)], keep: impl Fn(f64) -> bool) -> (f64, f64) {
+fn impedance_error(
+    part: &ThieleSmall,
+    curve: &[(f64, f64)],
+    keep: impl Fn(f64) -> bool,
+) -> (f64, f64) {
     let errors: Vec<f64> = curve
         .iter()
         .filter(|(f, _)| keep(*f))
         .map(|&(f, z)| (part.impedance(f).norm() / z - 1.0).abs())
         .collect();
     let worst = errors.iter().fold(0.0f64, |m, &e| m.max(e));
-    (worst, (errors.iter().map(|e| e * e).sum::<f64>() / errors.len() as f64).sqrt())
+    (
+        worst,
+        (errors.iter().map(|e| e * e).sum::<f64>() / errors.len() as f64).sqrt(),
+    )
 }
 
 #[test]
@@ -106,7 +166,12 @@ fn impedance_follows_the_published_curve() {
     // resonance and Re are not the measured unit's, and a guitar
     // speaker's coil is semi-inductive. Recorded worst errors below and
     // above 1 kHz, and for the LR-2 fit over the whole curve.
-    let recorded = [(0.36, 1.33, Some(0.142)), (0.27, 1.47, Some(0.119)), (0.57, 1.06, Some(0.143)), (0.40, 0.92, None)];
+    let recorded = [
+        (0.36, 1.33, Some(0.142)),
+        (0.27, 1.47, Some(0.119)),
+        (0.57, 1.06, Some(0.143)),
+        (0.40, 0.92, None),
+    ];
     for ((name, part, fitted), (low, high, fit)) in DRIVERS.into_iter().zip(recorded) {
         let z = curve(&format!("{name}_impedance"));
         eprintln!("{name} (8 Ω) |Z| against the published curve:");
@@ -164,7 +229,11 @@ fn the_running_driver_shows_the_published_impedance() {
     d.prepare(rate as f32);
     eprintln!("{name} (8 Ω, LR-2 fit) running at 48 kHz:");
     let mut worst = 0.0f64;
-    for &(hz, published) in z.iter().filter(|(f, _)| (40.0..=1_000.0).contains(f)).step_by(4) {
+    for &(hz, published) in z
+        .iter()
+        .filter(|(f, _)| (40.0..=1_000.0).contains(f))
+        .step_by(4)
+    {
         d.reset();
         // A whole number of cycles after 0.4 s of settling.
         let window = ((0.2 * hz).ceil() * rate / hz).round() as usize;

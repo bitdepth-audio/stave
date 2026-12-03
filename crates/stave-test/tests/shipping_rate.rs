@@ -34,7 +34,9 @@ mod circuits;
 
 use circuits::{oversample, shipping, CIRCUITS};
 use stave_test::characterise::model::circuit;
-use stave_test::characterise::{deck, Characterisation, Characterise, Check, Plan, Rates, Shipping, Tier};
+use stave_test::characterise::{
+    deck, Characterisation, Characterise, Check, Plan, Rates, Shipping, Tier,
+};
 
 /// The ways `name` could ship: before (1×, the plain trapezoidal rule)
 /// and its default (`circuits::SHIPPING`); with `STAVE_SHIPPING_ALL=1`
@@ -69,7 +71,11 @@ fn at(c: &Characterisation, check: Check, host: f64, m: u32) -> (f64, f64, Strin
         .iter()
         .find(|r| r.check == check && r.class == Rates::Shipping && r.rate == rate)
         .map_or((f64::NAN, f64::NAN, String::new()), |r| {
-            (r.measurement.first.error, r.measurement.second.error, r.measurement.first.at.clone())
+            (
+                r.measurement.first.error,
+                r.measurement.second.error,
+                r.measurement.first.at.clone(),
+            )
         })
 }
 
@@ -110,7 +116,10 @@ fn shipping_rate_report() {
     );
     let cases: Vec<_> = CIRCUITS
         .iter()
-        .filter(|c| only.as_deref().is_none_or(|o| o.split(',').any(|n| n == c.name)))
+        .filter(|c| {
+            only.as_deref()
+                .is_none_or(|o| o.split(',').any(|n| n == c.name))
+        })
         .flat_map(|c| configurations(c.name).into_iter().map(move |s| (c, s)))
         .collect();
     let rows = circuits::par_map(&cases, |&(c, config)| {
@@ -121,14 +130,22 @@ fn shipping_rate_report() {
             None => (midpoint(c.name).tier(Tier::T1), 1),
         };
         let result = characterise.oversampled(oversample(c.name, Tier::T1)).run();
-        let mark = if config.is_some() && config == shipped { " (default)" } else { "" };
+        let mark = if config.is_some() && config == shipped {
+            " (default)"
+        } else {
+            ""
+        };
         let mut out = String::new();
         for host in hosts {
             let (r, rd, _) = at(&result, Check::Response, host, m);
             let (h, _, worst) = at(&result, Check::Harmonics, host, m);
             let (t, _, _) = at(&result, Check::ThdN, host, m);
             let (a, _, _) = at(&result, Check::Aliasing, host, m);
-            let degrees = if config.is_some() { format!("{rd:.3}") } else { "—".into() };
+            let degrees = if config.is_some() {
+                format!("{rd:.3}")
+            } else {
+                "—".into()
+            };
             out.push_str(&format!(
                 "| {} | {label}{mark} | {:.1} kHz | {r:.3} / {degrees} | {h:.3} | {t:.3} | {a:.1} | {worst} |\n",
                 c.name,
@@ -151,21 +168,26 @@ fn shipping_rate_report() {
 fn anmr_report() {
     use circuits::piano_anmr;
     let only = std::env::var("STAVE_SHIPPING_ONLY").ok();
-    let configs = circuits::configs_from_env().unwrap_or_else(|| vec![
-        Shipping::PLAIN,
-        Shipping::oversampled(2),
-        Shipping::oversampled(4),
-        Shipping::oversampled(8),
-        Shipping::PLAIN.antialiased(),
-        Shipping::oversampled(2).antialiased(),
-        Shipping::oversampled(4).antialiased(),
-        Shipping::oversampled(8).antialiased(),
-        Shipping::oversampled(16),
-    ]);
+    let configs = circuits::configs_from_env().unwrap_or_else(|| {
+        vec![
+            Shipping::PLAIN,
+            Shipping::oversampled(2),
+            Shipping::oversampled(4),
+            Shipping::oversampled(8),
+            Shipping::PLAIN.antialiased(),
+            Shipping::oversampled(2).antialiased(),
+            Shipping::oversampled(4).antialiased(),
+            Shipping::oversampled(8).antialiased(),
+            Shipping::oversampled(16),
+        ]
+    });
     let cases: Vec<_> = CIRCUITS
         .iter()
         .filter(|c| !c.supply)
-        .filter(|c| only.as_deref().is_none_or(|o| o.split(',').any(|n| n == c.name)))
+        .filter(|c| {
+            only.as_deref()
+                .is_none_or(|o| o.split(',').any(|n| n == c.name))
+        })
         .flat_map(|c| configs.iter().map(move |&s| (c, s)))
         .collect();
     let rows: Vec<String> = circuits::par_map(&cases, |&(c, s)| {

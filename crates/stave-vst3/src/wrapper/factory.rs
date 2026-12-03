@@ -215,7 +215,9 @@ unsafe fn create_instance<P: Vst3Export>(iid: FidString, obj: *mut *mut c_void) 
 
     let plugin_obj = P::new(&telemetry);
     let diagnostics = Diagnostics::new(&P::INFO);
-    diagnostics.log.add(Box::new(TelemetrySink(telemetry.clone())));
+    diagnostics
+        .log
+        .add(Box::new(TelemetrySink(telemetry.clone())));
     diagnostics.watch(&telemetry);
     let (params, face) = (plugin_obj.params(), plugin_obj.face());
     if let Err(e) = params.validate() {
@@ -246,6 +248,10 @@ unsafe fn create_instance<P: Vst3Export>(iid: FidString, obj: *mut *mut c_void) 
             vtbl: ptr::null(),
             parent: ptr::null_mut(),
         },
+        midi_mapping: MidiMappingObj {
+            vtbl: ptr::null(),
+            parent: ptr::null_mut(),
+        },
         pcr: PcrObj {
             vtbl: ptr::null(),
             parent: ptr::null_mut(),
@@ -267,6 +273,7 @@ unsafe fn create_instance<P: Vst3Export>(iid: FidString, obj: *mut *mut c_void) 
         units: crate::units::Units::new(params.as_ref()),
         params,
         programs,
+        midi: crate::midi::MidiParams::new(crate::wire_strings::plugin_is_instrument::<P>()),
         face,
         state_store: std::sync::Mutex::new(StateStore::default()),
         diagnostics,
@@ -288,6 +295,8 @@ unsafe fn create_instance<P: Vst3Export>(iid: FidString, obj: *mut *mut c_void) 
         (*inst).processor.parent = inst;
         (*inst).controller.vtbl = controller_vtbl::<P>();
         (*inst).controller.parent = inst;
+        (*inst).midi_mapping.vtbl = midi_mapping_vtbl::<P>();
+        (*inst).midi_mapping.parent = inst;
         (*inst).pcr.vtbl = ptr::addr_of!((*inst).pcr_vtbl);
         (*inst).pcr.parent = inst;
         (*inst).unit_info.vtbl = ptr::addr_of!((*inst).unit_info_vtbl);

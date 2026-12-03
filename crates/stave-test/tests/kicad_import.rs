@@ -36,7 +36,8 @@ fn directives(deck: &str) -> String {
             continue;
         }
         control |= t.starts_with(".control");
-        keep = control || (t.starts_with('.') && !t.starts_with(".model") && !t.starts_with(".param"));
+        keep =
+            control || (t.starts_with('.') && !t.starts_with(".model") && !t.starts_with(".param"));
         control &= !t.starts_with(".endc");
         if keep {
             out.push_str(line);
@@ -115,7 +116,9 @@ fn run(netlist: &Netlist) -> Vec<f64> {
     let stop = netlist.tran.unwrap().stop_seconds;
     let mut circuit = Circuit::<Dk>::new(netlist).unwrap();
     circuit.prepare(rate as f32);
-    (0..(stop * rate) as usize).map(|_| circuit.step(0.0)).collect()
+    (0..(stop * rate) as usize)
+        .map(|_| circuit.step(0.0))
+        .collect()
 }
 
 /// The worst difference between two runs, as a fraction of the first's
@@ -124,7 +127,10 @@ fn difference(a: &[f64], b: &[f64]) -> f64 {
     assert_eq!(a.len(), b.len());
     let peak = a.iter().fold(0.0f64, |m, x| m.max(x.abs()));
     assert!(peak > 0.01, "the deck makes a signal: {peak}");
-    a.iter().zip(b).fold(0.0f64, |m, (x, y)| m.max((x - y).abs())) / peak
+    a.iter()
+        .zip(b)
+        .fold(0.0f64, |m, (x, y)| m.max((x - y).abs()))
+        / peak
 }
 
 /// The KiCad netlist reads to the deck's circuit: the same elements on
@@ -137,14 +143,24 @@ fn assert_round_trip(name: &str) -> (Vec<f64>, Vec<f64>) {
     assert_eq!(by_name(&kicad), by_name(&deck), "{name}: the same circuit");
     assert_eq!(kicad.tran, deck.tran);
     assert_eq!(kicad.temperature_celsius, deck.temperature_celsius);
-    let probe = |n: &Netlist| n.probe.map(|p| (n.name(p.plus).to_string(), n.name(p.minus).to_string()));
+    let probe = |n: &Netlist| {
+        n.probe
+            .map(|p| (n.name(p.plus).to_string(), n.name(p.minus).to_string()))
+    };
     assert_eq!(probe(&kicad), probe(&deck));
     let order: Vec<String> = kicad.elements().iter().map(|e| e.name.clone()).collect();
     let same_order = Netlist::parse_spice(&reordered(&deck_text, &order)).unwrap();
-    assert_eq!(kicad.elements(), same_order.elements(), "{name}: numbered alike");
+    assert_eq!(
+        kicad.elements(),
+        same_order.elements(),
+        "{name}: numbered alike"
+    );
     let (a, b) = (run(&same_order), run(&kicad));
     let worst = difference(&a, &b);
-    println!("{name}: {} samples, worst difference {worst:.3e} of peak (budget 1e-12)", a.len());
+    println!(
+        "{name}: {} samples, worst difference {worst:.3e} of peak (budget 1e-12)",
+        a.len()
+    );
     assert!(worst <= 1e-12, "{name}: {worst:.3e} of peak (budget 1e-12)");
     assert_eq!(a, b, "{name}: bit for bit");
     (run(&deck), b)
@@ -164,6 +180,8 @@ fn fuzz_face_round_trips() {
     // not by the import: reported, held to 1e-10 of peak.
     let (deck, kicad) = assert_round_trip("fuzz_face");
     let renumbered = difference(&deck, &kicad);
-    println!("fuzz_face: renumbered against the deck's order {renumbered:.3e} of peak (budget 1e-10)");
+    println!(
+        "fuzz_face: renumbered against the deck's order {renumbered:.3e} of peak (budget 1e-10)"
+    );
     assert!(renumbered <= 1e-10, "{renumbered:.3e}");
 }

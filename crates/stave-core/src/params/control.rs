@@ -3,7 +3,9 @@
 //! (bool, enum) at its exact frames. Parameters hold the shared target
 //! (hosts, faces, state); these hold the per-plugin running state.
 
-use super::{AnyParam, BoolParam, EnumParam, FloatParam, ParamEnum, ParamId, Quantity, Range, Smooth, Unit};
+use super::{
+    AnyParam, BoolParam, EnumParam, FloatParam, ParamEnum, ParamId, Quantity, Range, Smooth, Unit,
+};
 use crate::environment::Environment;
 use crate::process::{Block, ParamBlock, ParamChange, ParamChangeKind};
 
@@ -93,7 +95,11 @@ impl Smoother {
 
     /// [`ramp`](Self::ramp) over a bare change list (tests, tools).
     pub fn ramp_over<'s>(&'s mut self, changes: ParamBlock<'s>, param: &FloatParam) -> Ramp<'s> {
-        debug_assert_eq!(param.id(), self.id, "a smoother read against another parameter");
+        debug_assert_eq!(
+            param.id(),
+            self.id,
+            "a smoother read against another parameter"
+        );
         // The restore protocol (see `FloatParam::restore`): count,
         // value, count. A count that moved, or an odd (in-progress) count,
         // means the value read belongs to a restore — snap to it.
@@ -287,7 +293,11 @@ impl<T: ParamEnum> Stepped for EnumParam<T> {
         EnumParam::value(self)
     }
     fn decode(&self, plain: f64) -> T {
-        T::from_index(if plain.is_nan() { 0 } else { plain.round().max(0.0) as u32 })
+        T::from_index(if plain.is_nan() {
+            0
+        } else {
+            plain.round().max(0.0) as u32
+        })
     }
 }
 
@@ -457,11 +467,7 @@ mod tests {
         }
         drop(block);
         assert!((a.current() - 0.5).abs() < 1e-12);
-        assert_eq!(
-            b.current(),
-            0.0,
-            "another plugin has independent history"
-        );
+        assert_eq!(b.current(), 0.0, "another plugin has independent history");
     }
 
     /// Prepare at `rate` and take the first (snapping) ramp.
@@ -742,7 +748,9 @@ mod tests {
         ];
         let hold = BoolParam::new(ParamId(9), "Hold", false);
         let mut steps = Steps::new(&hold);
-        let changes: Vec<_> = steps.changes_over(ParamBlock::new(&points), &hold).collect();
+        let changes: Vec<_> = steps
+            .changes_over(ParamBlock::new(&points), &hold)
+            .collect();
         assert_eq!(
             changes,
             [

@@ -17,7 +17,11 @@ pub fn links(out: &Path, pages: &[Page]) -> Result<()> {
         let html = fs::read_to_string(out.join(&p.path))?;
         let dir = p.path.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
         for url in urls(&html) {
-            if url.contains("://") || url.starts_with("mailto:") || url.starts_with("data:") || url.starts_with('/') {
+            if url.contains("://")
+                || url.starts_with("mailto:")
+                || url.starts_with("data:")
+                || url.starts_with('/')
+            {
                 continue;
             }
             checked += 1;
@@ -25,9 +29,17 @@ pub fn links(out: &Path, pages: &[Page]) -> Result<()> {
                 Some((a, b)) => (a, Some(b)),
                 None => (url.as_str(), None),
             };
-            let mut target = if path.is_empty() { p.path.clone() } else { normalise(&format!("{dir}/{path}")) };
+            let mut target = if path.is_empty() {
+                p.path.clone()
+            } else {
+                normalise(&format!("{dir}/{path}"))
+            };
             if target.is_empty() || path.ends_with('/') || out.join(&target).is_dir() {
-                target = if target.is_empty() { "index.html".into() } else { format!("{target}/index.html") };
+                target = if target.is_empty() {
+                    "index.html".into()
+                } else {
+                    format!("{target}/index.html")
+                };
             }
             let file = out.join(&target);
             if !file.is_file() {
@@ -38,7 +50,9 @@ pub fn links(out: &Path, pages: &[Page]) -> Result<()> {
                 if !target.ends_with(".html") {
                     continue;
                 }
-                let text = cache.entry(target.clone()).or_insert_with(|| fs::read_to_string(&file).unwrap_or_default());
+                let text = cache
+                    .entry(target.clone())
+                    .or_insert_with(|| fs::read_to_string(&file).unwrap_or_default());
                 if !text.contains(&format!("id=\"{f}\"")) {
                     broken.push(format!("{}: {url} (no #{f} on {target})", p.path));
                 }
@@ -56,7 +70,10 @@ pub fn links(out: &Path, pages: &[Page]) -> Result<()> {
                 let html = fs::read_to_string(&path)?;
                 for url in urls(&html) {
                     if crate::rustdoc::unresolved(&url) {
-                        broken.push(format!("{}: rustdoc left `{url}` unresolved", path.strip_prefix(out).unwrap_or(&path).display()));
+                        broken.push(format!(
+                            "{}: rustdoc left `{url}` unresolved",
+                            path.strip_prefix(out).unwrap_or(&path).display()
+                        ));
                     }
                 }
             }
@@ -66,7 +83,9 @@ pub fn links(out: &Path, pages: &[Page]) -> Result<()> {
         return Err(format!("{} broken links:\n  {}", broken.len(), broken.join("\n  ")).into());
     }
     if checked < 100 {
-        return Err(format!("only {checked} links checked; the checker is not reading the pages").into());
+        return Err(
+            format!("only {checked} links checked; the checker is not reading the pages").into(),
+        );
     }
     Ok(())
 }

@@ -75,7 +75,11 @@ impl Section {
             }
             Band::HighShelf { .. } => {
                 let k = self.k0;
-                (self.g0 * a.sqrt(), k, [a * a, k * (1.0 - a) * a, 1.0 - a * a])
+                (
+                    self.g0 * a.sqrt(),
+                    k,
+                    [a * a, k * (1.0 - a) * a, 1.0 - a * a],
+                )
             }
             Band::LowCut { .. } => (self.g0, self.k0, [1.0, -self.k0, -1.0]),
             Band::HighCut { .. } => (self.g0, self.k0, [0.0, 0.0, 1.0]),

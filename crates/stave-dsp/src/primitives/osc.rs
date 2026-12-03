@@ -359,10 +359,10 @@ impl Osc {
         let mut done = 0.0;
         // The waveform's edges up to `limit`, from phase `t` at `done`.
         let run = |t: &mut f64,
-                       done: &mut f64,
-                       limit: f64,
-                       out: &mut [Edge; MAX_EDGES],
-                       n: &mut usize| {
+                   done: &mut f64,
+                   limit: f64,
+                   out: &mut [Edge; MAX_EDGES],
+                   n: &mut usize| {
             for _ in 0..MAX_EDGES {
                 let Some(&(e, dv, ds)) = natural[..count].iter().find(|&&(e, _, _)| e > *t) else {
                     break;

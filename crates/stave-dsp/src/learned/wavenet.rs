@@ -365,8 +365,12 @@ impl LayerArray {
         settle: bool,
     ) {
         let st = self.strides;
-        self.rechannel
-            .run_frames::<F>(|f, _| &input.0[f * input.1..], &mut self.residual, st.residual, true);
+        self.rechannel.run_frames::<F>(
+            |f, _| &input.0[f * input.1..],
+            &mut self.residual,
+            st.residual,
+            true,
+        );
         let width = self.head_history.width();
         for f in 0..F {
             let head = &mut self.head[f * st.head..(f + 1) * st.head];
@@ -432,9 +436,14 @@ impl Layer {
         }
         let (taps, d) = (self.conv.taps, self.conv.dilation);
         let history = &self.history;
-        self.conv
-            .run_frames::<F>(|f, k| history.ago((taps - 1 - k) * d + (F - 1 - f)), z, st.z, true);
-        self.mixer.run_frames::<F>(|f, _| &condition[f..], z, st.z, false);
+        self.conv.run_frames::<F>(
+            |f, k| history.ago((taps - 1 - k) * d + (F - 1 - f)),
+            z,
+            st.z,
+            true,
+        );
+        self.mixer
+            .run_frames::<F>(|f, _| &condition[f..], z, st.z, false);
         let b = self.bottleneck;
         for f in 0..F {
             let z = &z[f * st.z..(f + 1) * st.z];

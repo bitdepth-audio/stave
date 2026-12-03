@@ -18,8 +18,8 @@ use crate::kernel::control::Source;
 use crate::kernel::node::{Stage, Tail};
 use crate::primitives::filters::biquad::{Biquad, FilterSpec};
 use crate::primitives::filters::one_pole::tau_coeff;
-use crate::units::Hz;
 use crate::units::seconds;
+use crate::units::Hz;
 
 #[derive(Clone)]
 pub struct SubOctave {
@@ -59,7 +59,10 @@ impl Default for SubOctave {
 impl SubOctave {
     pub fn new() -> Self {
         let mut s = Self {
-            det_hp: Biquad::new(FilterSpec::Highpass { frequency: Hz::new(35.0), q: 0.707 }),
+            det_hp: Biquad::new(FilterSpec::Highpass {
+                frequency: Hz::new(35.0),
+                q: 0.707,
+            }),
             det_lp: Biquad::new(FilterSpec::Lowpass {
                 frequency: Hz::new(900.0),
                 q: 0.707,

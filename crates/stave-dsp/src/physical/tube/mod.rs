@@ -78,7 +78,10 @@ impl Bore {
             Shape::Cylinder => (n - 0.5) * core::f64::consts::PI / l,
             Shape::Cone { .. } => {
                 let g = |k: f64| (k * l).sin() + k * x0 * (k * l).cos();
-                let (mut lo, mut hi) = ((n - 0.5) * core::f64::consts::PI / l, n * core::f64::consts::PI / l);
+                let (mut lo, mut hi) = (
+                    (n - 0.5) * core::f64::consts::PI / l,
+                    n * core::f64::consts::PI / l,
+                );
                 let glo = g(lo);
                 for _ in 0..80 {
                     let mid = 0.5 * (lo + hi);
@@ -100,7 +103,9 @@ impl Bore {
     fn wall_loss(&self, hz: f64) -> f64 {
         let mean = match self.shape {
             Shape::Cylinder => self.radius,
-            Shape::Cone { apex } => self.radius * (apex.max(0.0) + 0.5 * self.length) / (apex.max(0.0) + self.length),
+            Shape::Cone { apex } => {
+                self.radius * (apex.max(0.0) + 0.5 * self.length) / (apex.max(0.0) + self.length)
+            }
         };
         3e-5 * hz.max(0.0).sqrt() / mean.max(1e-4)
     }
@@ -345,7 +350,9 @@ impl<I: Interpolator> Waveguide<I> {
             let target1 = bore.round_trip_loss(f1) / polar(frac, w1).0;
             let mut p = 0.0;
             if wt > 1.5 * w1 {
-                let rho = bore.round_trip_loss(wt * fs / core::f64::consts::TAU) / polar(frac, wt).0 / target1;
+                let rho = bore.round_trip_loss(wt * fs / core::f64::consts::TAU)
+                    / polar(frac, wt).0
+                    / target1;
                 if rho < 1.0 {
                     let r2 = rho * rho;
                     let beta = (w1.cos() - r2 * wt.cos()) / (r2 - 1.0);
@@ -420,7 +427,11 @@ impl<I: Interpolator> Stage for Waveguide<I> {
         let u = if u.is_finite() { u } else { 0.0 } + f64::from(x);
         let f = alpha * g + h * u + self.junction_state;
         let s = -g - h * u + alpha * f;
-        self.junction_state = if s.abs() < 1e-30 || !s.is_finite() { 0.0 } else { s };
+        self.junction_state = if s.abs() < 1e-30 || !s.is_finite() {
+            0.0
+        } else {
+            s
+        };
         let p = f + g;
         self.line.write(denormal::finite_or_zero(f as f32));
         self.line.advance();
@@ -433,11 +444,14 @@ impl<I: Interpolator> Stage for Waveguide<I> {
     /// The bore's ring with the valve shut: the open end's loss per
     /// round trip, to −120 dB.
     fn tail(&self) -> Tail {
-        let g = f64::from(self.bell[0] / (1.0 - self.bell[1]).max(1e-6)).abs().min(0.999_99);
+        let g = f64::from(self.bell[0] / (1.0 - self.bell[1]).max(1e-6))
+            .abs()
+            .min(0.999_99);
         if g <= 0.0 {
             return Tail::samples(self.delay.ceil() as u32 + 1);
         }
-        Tail::from_pole(g.powf(1.0 / f64::from(self.delay.max(1.0)))).plus(self.delay.ceil() as u32 + 1)
+        Tail::from_pole(g.powf(1.0 / f64::from(self.delay.max(1.0))))
+            .plus(self.delay.ceil() as u32 + 1)
     }
 }
 

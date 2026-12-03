@@ -38,7 +38,10 @@ fn a_tap_publishes_latest_min_max_and_hits() {
     );
     t.reset_taps();
     let r = &t.taps()[0];
-    assert_eq!((r.hits, r.min, r.max), (0, f64::INFINITY, f64::NEG_INFINITY));
+    assert_eq!(
+        (r.hits, r.min, r.max),
+        (0, f64::INFINITY, f64::NEG_INFINITY)
+    );
 }
 
 #[test]
@@ -80,7 +83,11 @@ fn a_full_block_detaches_further_taps() {
 fn probes_and_taps_share_one_namespace() {
     let t = Telemetry::new();
     probe!(t, "spin", 0.75);
-    assert_eq!(t.value(SPIN), Some(0.75), "a reader finds a probe by its TapId");
+    assert_eq!(
+        t.value(SPIN),
+        Some(0.75),
+        "a reader finds a probe by its TapId"
+    );
     let tap = Tap::register(&t, SPIN);
     tap.set(0.5);
     assert_eq!(used(&t), 1);

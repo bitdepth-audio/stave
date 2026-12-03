@@ -3,8 +3,8 @@
 
 use super::super::fft::{Complex, Fft};
 use super::super::impulse_response::ImpulseResponse;
-use super::{fdl_slot, swap};
 use super::schedule::Span;
+use super::{fdl_slot, swap};
 
 /// One input → output path's partitions within a [`Segment`].
 #[derive(Clone, Debug)]

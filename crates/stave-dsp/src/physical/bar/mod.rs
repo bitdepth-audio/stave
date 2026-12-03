@@ -48,7 +48,11 @@ impl Beam {
     /// The beam of `material` and `thickness` cut to the length whose
     /// first mode, held by `boundary`, rings at `fundamental`.
     pub fn tuned(material: Material, thickness: f64, boundary: Boundary, fundamental: Hz) -> Self {
-        let mut beam = Self { length: 1.0, thickness, material };
+        let mut beam = Self {
+            length: 1.0,
+            thickness,
+            material,
+        };
         let lambda = roots(boundary, 1)[0];
         let w = core::f64::consts::TAU * f64::from(fundamental.get());
         beam.length = lambda * (beam.stiffness() / w).sqrt();
@@ -298,9 +302,21 @@ impl Bar {
                 break;
             }
             let sigma = self.loss.sigma(natural);
-            self.modes.push(Mode { n: i as u32 + 1, lambda, natural, sigma });
+            self.modes.push(Mode {
+                n: i as u32 + 1,
+                lambda,
+                natural,
+                sigma,
+            });
         }
-        self.rings = vec![Ring { natural: 0.0, sigma: 0.0, amplitude: 0.0 }; self.modes.len()];
+        self.rings = vec![
+            Ring {
+                natural: 0.0,
+                sigma: 0.0,
+                amplitude: 0.0
+            };
+            self.modes.len()
+        ];
         self.body.allocate(self.modes.len());
         self.update();
     }
@@ -310,8 +326,13 @@ impl Bar {
         // ρA L with unit width: the modal mass of an orthonormal shape.
         let mass = m.density * self.beam.thickness * self.beam.length;
         for (mode, ring) in self.modes.iter().zip(self.rings.iter_mut()) {
-            let shapes = shape(self.boundary, mode.lambda, self.drive) * shape(self.boundary, mode.lambda, self.pickup);
-            *ring = Ring { natural: mode.natural, sigma: mode.sigma, amplitude: shapes / mass };
+            let shapes = shape(self.boundary, mode.lambda, self.drive)
+                * shape(self.boundary, mode.lambda, self.pickup);
+            *ring = Ring {
+                natural: mode.natural,
+                sigma: mode.sigma,
+                amplitude: shapes / mass,
+            };
         }
         self.body.set(&self.rings, self.output, self.sample_rate);
     }

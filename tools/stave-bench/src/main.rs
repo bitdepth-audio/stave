@@ -45,14 +45,25 @@ fn translate(args: &[String]) -> Vec<String> {
 /// Drop the options the chosen command does not take (the old binary
 /// ignored them), saying which.
 fn keep_known(registry: &stave_tools::Registry, args: Vec<String>) -> Vec<String> {
-    let Some(info) = registry.get(&args[0]).map(|c| *c.info()) else { return args };
+    let Some(info) = registry.get(&args[0]).map(|c| *c.info()) else {
+        return args;
+    };
     let mut out = vec![args[0].clone()];
     let mut it = args.into_iter().skip(1);
     while let Some(a) = it.next() {
-        let takes = |a: &str| a == "--json" || a == "--help" || a == "-h" || info.inputs.iter().any(|f| f.flag_name() == a);
+        let takes = |a: &str| {
+            a == "--json"
+                || a == "--help"
+                || a == "-h"
+                || info.inputs.iter().any(|f| f.flag_name() == a)
+        };
         if a.starts_with("--") && !takes(&a) {
             let value = it.next();
-            eprintln!("stave-bench: {a} {} ignored (stave {} does not take it)", value.unwrap_or_default(), info.id);
+            eprintln!(
+                "stave-bench: {a} {} ignored (stave {} does not take it)",
+                value.unwrap_or_default(),
+                info.id
+            );
             continue;
         }
         out.push(a);
@@ -76,12 +87,20 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     let new = keep_known(&registry, translate(&args));
-    eprintln!("stave-bench is deprecated: running `stave {}`", new.join(" "));
+    eprintln!(
+        "stave-bench is deprecated: running `stave {}`",
+        new.join(" ")
+    );
     let Some(mut out) = stave_tools::stdout::reserve() else {
         eprintln!("stave-bench: could not reserve stdout");
         return ExitCode::FAILURE;
     };
-    ExitCode::from(stave_tools::cli::run(&registry, &new, &mut out, &mut std::io::stderr()))
+    ExitCode::from(stave_tools::cli::run(
+        &registry,
+        &new,
+        &mut out,
+        &mut std::io::stderr(),
+    ))
 }
 
 #[cfg(test)]
@@ -95,11 +114,24 @@ mod tests {
 
     #[test]
     fn old_modes_become_commands() {
-        assert_eq!(t("X.vst3 --seconds 1 --json"), "bench X.vst3 --seconds 1 --json");
+        assert_eq!(
+            t("X.vst3 --seconds 1 --json"),
+            "bench X.vst3 --seconds 1 --json"
+        );
         assert_eq!(t("X.vst3 --describe"), "describe X.vst3 --json");
         assert_eq!(t("X.vst3 --list"), "describe X.vst3");
-        assert_eq!(t("X.vst3 --validate --rate 44100"), "validate X.vst3 --rate 44100 --json");
-        assert_eq!(t("X --response --response-levels -6,0"), "response X --levels -6,0");
-        assert_eq!(t("X --validate --seconds 3"), "validate X --json", "an option the mode ignored is dropped");
+        assert_eq!(
+            t("X.vst3 --validate --rate 44100"),
+            "validate X.vst3 --rate 44100 --json"
+        );
+        assert_eq!(
+            t("X --response --response-levels -6,0"),
+            "response X --levels -6,0"
+        );
+        assert_eq!(
+            t("X --validate --seconds 3"),
+            "validate X --json",
+            "an option the mode ignored is dropped"
+        );
     }
 }

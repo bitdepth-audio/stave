@@ -9,7 +9,7 @@
 //!
 //! Voltages are grid and anode (plate) to cathode; currents in amps.
 
-use super::{TriodeCurrents, Triode};
+use super::{Triode, TriodeCurrents};
 
 /// One tube's Dempwolf–Zölzer model parameters.
 ///

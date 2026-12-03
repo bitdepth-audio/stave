@@ -32,7 +32,14 @@ pub struct Auditions {
 
 impl Auditions {
     pub fn new(path: PathBuf) -> Self {
-        Self { path, queue: Queue::default(), read_at: None, current: None, recorded: None, error: None }
+        Self {
+            path,
+            queue: Queue::default(),
+            read_at: None,
+            current: None,
+            recorded: None,
+            error: None,
+        }
     }
 
     /// Re-read the file when it is due.
@@ -57,8 +64,14 @@ impl Auditions {
     /// Write `answer` and `notes` for the current audition, unless that
     /// is what was last written. Whether it wrote.
     pub fn record(&mut self, answer: Answer, notes: &str) -> Result<bool, String> {
-        let Some(id) = self.current.clone() else { return Ok(false) };
-        if self.recorded.as_ref().is_some_and(|(a, n)| *a == answer && n == notes) {
+        let Some(id) = self.current.clone() else {
+            return Ok(false);
+        };
+        if self
+            .recorded
+            .as_ref()
+            .is_some_and(|(a, n)| *a == answer && n == notes)
+        {
             return Ok(false);
         }
         let q = listen::update(&self.path, |q| {
@@ -123,7 +136,12 @@ impl HostApp {
         if self.auditions.current.is_none() {
             return;
         }
-        let Some((answer, notes)) = self.voicing.answers().pop().and_then(|(w, n)| answer_of(w).map(|a| (a, n))) else {
+        let Some((answer, notes)) = self
+            .voicing
+            .answers()
+            .pop()
+            .and_then(|(w, n)| answer_of(w).map(|a| (a, n)))
+        else {
             return;
         };
         let changed_answer = self.auditions.recorded.as_ref().map(|(a, _)| *a) != Some(answer);
@@ -145,8 +163,21 @@ impl HostApp {
         let t = self.tokens;
         self.auditions.refresh();
         let pending: Vec<Item> = self.auditions.queue.pending().cloned().collect();
-        let answered: Vec<Item> = self.auditions.queue.items.iter().filter(|i| !i.pending()).rev().cloned().collect();
-        ui.label(RichText::new(format!("LISTENING QUEUE · {}", pending.len())).small().strong().color(t.ink_soft));
+        let answered: Vec<Item> = self
+            .auditions
+            .queue
+            .items
+            .iter()
+            .filter(|i| !i.pending())
+            .rev()
+            .cloned()
+            .collect();
+        ui.label(
+            RichText::new(format!("LISTENING QUEUE · {}", pending.len()))
+                .small()
+                .strong()
+                .color(t.ink_soft),
+        );
         if let Some(e) = &self.auditions.error {
             ui.label(RichText::new(e).small().color(t.bad));
         }
@@ -194,8 +225,15 @@ impl HostApp {
     pub(super) fn draw_audition_banner(&mut self, ui: &mut egui::Ui) {
         self.sync_audition(false);
         let t = self.tokens;
-        let Some(item) = self.auditions.current_item().cloned() else { return };
-        let waiting = self.auditions.queue.pending().filter(|i| i.id != item.id).count();
+        let Some(item) = self.auditions.current_item().cloned() else {
+            return;
+        };
+        let waiting = self
+            .auditions
+            .queue
+            .pending()
+            .filter(|i| i.id != item.id)
+            .count();
         let mut next = false;
         egui::Frame::none()
             .fill(t.accent.gamma_multiply(0.12))
@@ -234,7 +272,12 @@ impl HostApp {
     /// The oldest audition waiting that isn't the current one.
     fn next_other_audition(&mut self) {
         let current = self.auditions.current.clone();
-        let item = self.auditions.queue.pending().find(|i| Some(&i.id) != current.as_ref()).cloned();
+        let item = self
+            .auditions
+            .queue
+            .pending()
+            .find(|i| Some(&i.id) != current.as_ref())
+            .cloned();
         if let Some(item) = item {
             self.load_audition(&item);
         }
@@ -256,10 +299,17 @@ mod tests {
 
     #[test]
     fn answering_marks_done_and_offers_the_next() {
-        let path = std::env::temp_dir().join(format!("stave-play-queue-{}", std::process::id())).join("q.json");
+        let path = std::env::temp_dir()
+            .join(format!("stave-play-queue-{}", std::process::id()))
+            .join("q.json");
         listen::update(&path, |q| {
             for n in ["first", "second"] {
-                q.add(NewItem { title: Some(n.into()), candidates: vec!["dry".into()], listen_for: "x".into(), ..NewItem::default() });
+                q.add(NewItem {
+                    title: Some(n.into()),
+                    candidates: vec!["dry".into()],
+                    listen_for: "x".into(),
+                    ..NewItem::default()
+                });
             }
         })
         .unwrap();
@@ -267,13 +317,19 @@ mod tests {
         a.refresh();
         a.current = Some("L1".into());
         assert!(a.record(Answer::A, "brighter").unwrap());
-        assert!(!a.record(Answer::A, "brighter").unwrap(), "unchanged: not rewritten");
+        assert!(
+            !a.record(Answer::A, "brighter").unwrap(),
+            "unchanged: not rewritten"
+        );
         let next = a.queue.next().cloned().unwrap();
         assert_eq!(next.id, "L2");
         assert_eq!(answer_of("tie"), Some(Answer::Tie));
         assert_eq!(answer_of("other"), None);
         let q = Queue::load(&path).unwrap();
-        assert_eq!((q.items[0].answer, q.items[0].notes.as_str()), (Some(Answer::A), "brighter"));
+        assert_eq!(
+            (q.items[0].answer, q.items[0].notes.as_str()),
+            (Some(Answer::A), "brighter")
+        );
         let launch = launch_for(&next, PathBuf::from("/v"));
         assert!(launch.wants_voicing());
         assert_eq!(launch.dir, Some(PathBuf::from("/v")));

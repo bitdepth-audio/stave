@@ -71,7 +71,8 @@ pub const FRAMES: usize = LEN / HOP + 1;
 /// Band edges in Hz: DC to 22 Hz, octaves (centred on 31.25 Hz … 8 kHz),
 /// then to Nyquist.
 pub const EDGES: [f64; 12] = [
-    0.0, 22.097, 44.194, 88.388, 176.777, 353.553, 707.107, 1_414.214, 2_828.427, 5_656.854, 11_313.708, 24_000.0,
+    0.0, 22.097, 44.194, 88.388, 176.777, 353.553, 707.107, 1_414.214, 2_828.427, 5_656.854,
+    11_313.708, 24_000.0,
 ];
 /// Bands per frame.
 pub const BANDS: usize = EDGES.len() - 1;
@@ -139,7 +140,11 @@ pub fn stimulus() -> Vec<f32> {
         let s = i as f64 / f64::from(RATE);
         let phase = core::f64::consts::TAU * f0 * t / k * ((s / t * k).exp() - 1.0);
         let edge = i.min(n - 1 - i);
-        let g = if edge < fade { 0.5 - 0.5 * (core::f64::consts::PI * edge as f64 / fade as f64).cos() } else { 1.0 };
+        let g = if edge < fade {
+            0.5 - 0.5 * (core::f64::consts::PI * edge as f64 / fade as f64).cos()
+        } else {
+            1.0
+        };
         x[start + i] = amplitude * g * phase.sin();
     }
     x.into_iter().map(|v| v as f32).collect()
@@ -176,13 +181,23 @@ impl Digest {
     /// The digest of `output` (`LEN` samples). Panics on a non-finite
     /// sample, naming it: a stage that blows up is never pinned.
     pub fn of(case: &str, model: &str, output: &[f32]) -> Self {
-        assert_eq!(output.len(), LEN, "golden `{case}`: {} samples, not {LEN}", output.len());
+        assert_eq!(
+            output.len(),
+            LEN,
+            "golden `{case}`: {} samples, not {LEN}",
+            output.len()
+        );
         if let Some(n) = output.iter().position(|v| !v.is_finite()) {
-            panic!("golden `{case}`: sample {n} ({:.4} s) is {}", n as f64 / f64::from(RATE), output[n]);
+            panic!(
+                "golden `{case}`: sample {n} ({:.4} s) is {}",
+                n as f64 / f64::from(RATE),
+                output[n]
+            );
         }
         let fft = Fft::<f64>::new(FRAME);
-        let window: Vec<f64> =
-            (0..FRAME).map(|n| 0.5 - 0.5 * (core::f64::consts::TAU * n as f64 / FRAME as f64).cos()).collect();
+        let window: Vec<f64> = (0..FRAME)
+            .map(|n| 0.5 - 0.5 * (core::f64::consts::TAU * n as f64 / FRAME as f64).cos())
+            .collect();
         let energy: f64 = window.iter().map(|w| w * w).sum();
         let bin_hz = f64::from(RATE) / FRAME as f64;
         let band_of: Vec<usize> = (0..=FRAME / 2)
@@ -197,7 +212,9 @@ impl Digest {
             .map(|f| {
                 for (n, v) in frame.iter_mut().enumerate() {
                     let at = (f * HOP + n).checked_sub(HOP);
-                    let x = at.and_then(|i| output.get(i)).map_or(0.0, |&s| f64::from(s));
+                    let x = at
+                        .and_then(|i| output.get(i))
+                        .map_or(0.0, |&s| f64::from(s));
                     *v = x * window[n];
                 }
                 fft.forward_real(&frame, &mut spectrum);
@@ -210,8 +227,14 @@ impl Digest {
                 power.map(|p| round3(db_power(p / (energy * FRAME as f64))))
             })
             .collect();
-        let ms = output.iter().map(|&v| f64::from(v) * f64::from(v)).sum::<f64>() / LEN as f64;
-        let peak = output.iter().fold(0.0f64, |m, &v| m.max(f64::from(v).abs()));
+        let ms = output
+            .iter()
+            .map(|&v| f64::from(v) * f64::from(v))
+            .sum::<f64>()
+            / LEN as f64;
+        let peak = output
+            .iter()
+            .fold(0.0f64, |m, &v| m.max(f64::from(v).abs()));
         Self {
             case: case.into(),
             model: model.into(),
@@ -247,7 +270,8 @@ impl Digest {
             .and_then(|l| l.strip_prefix(HEADER))
             .ok_or_else(|| format!("the first line is not `{HEADER}<case>`"))?
             .to_string();
-        let (mut model, mut rms, mut peak, mut stimulus, mut ended) = (None, None, None, false, false);
+        let (mut model, mut rms, mut peak, mut stimulus, mut ended) =
+            (None, None, None, false, false);
         let mut bands = Vec::new();
         for line in lines {
             if line.starts_with('#') || line.is_empty() {
@@ -268,13 +292,19 @@ impl Digest {
                 "peak" => peak = Some(number(rest)?),
                 "frame" => {
                     let mut it = rest.split(' ');
-                    let f: usize = it.next().and_then(|v| v.parse().ok()).ok_or_else(|| format!("`{line}`: no frame index"))?;
+                    let f: usize = it
+                        .next()
+                        .and_then(|v| v.parse().ok())
+                        .ok_or_else(|| format!("`{line}`: no frame index"))?;
                     if f != bands.len() {
                         return Err(format!("`{line}`: frame {f} out of order"));
                     }
                     let mut row = [0.0; BANDS];
                     for (b, cell) in row.iter_mut().enumerate() {
-                        *cell = number(it.next().ok_or_else(|| format!("`{line}`: band {b} missing"))?)?;
+                        *cell = number(
+                            it.next()
+                                .ok_or_else(|| format!("`{line}`: band {b} missing"))?,
+                        )?;
                     }
                     if it.next().is_some() {
                         return Err(format!("`{line}`: more than {BANDS} bands"));
@@ -286,7 +316,10 @@ impl Digest {
             }
         }
         if !ended || !stimulus || bands.len() != FRAMES {
-            return Err(format!("incomplete: {} of {FRAMES} frames, stimulus line {stimulus}, end {ended}", bands.len()));
+            return Err(format!(
+                "incomplete: {} of {FRAMES} frames, stimulus line {stimulus}, end {ended}",
+                bands.len()
+            ));
         }
         Ok(Self {
             case,
@@ -311,27 +344,43 @@ impl Digest {
 
     /// The loudest band of the digest, dB.
     fn loudest(&self) -> f64 {
-        self.bands.iter().flatten().fold(SILENT_DB, |m, &v| m.max(v))
+        self.bands
+            .iter()
+            .flatten()
+            .fold(SILENT_DB, |m, &v| m.max(v))
     }
 
     /// The largest move of any compared value against its tolerance:
     /// `(|Δ| dB, tolerance dB)` of the cell nearest to failing (the
     /// cross-platform check reads it).
     pub fn closest(&self, now: &Self) -> (f64, f64) {
-        self.moves(now).into_iter().map(|m| (m.delta.abs(), m.tolerance)).fold((0.0, RELATIVE_DB), |a, b| {
-            if b.0 - b.1 > a.0 - a.1 {
-                b
-            } else {
-                a
-            }
-        })
+        self.moves(now)
+            .into_iter()
+            .map(|m| (m.delta.abs(), m.tolerance))
+            .fold((0.0, RELATIVE_DB), |a, b| {
+                if b.0 - b.1 > a.0 - a.1 {
+                    b
+                } else {
+                    a
+                }
+            })
     }
 
     fn moves(&self, now: &Self) -> Vec<Move> {
         let floor = self.loudest() - FLOOR_DB;
         let mut out = Vec::new();
-        for (what, a, b) in [("RMS", self.rms_db, now.rms_db), ("peak", self.peak_db, now.peak_db)] {
-            out.push(Move { frame: None, band: what.into(), was: a, now: b, delta: b - a, tolerance: RELATIVE_DB + 1e-3 });
+        for (what, a, b) in [
+            ("RMS", self.rms_db, now.rms_db),
+            ("peak", self.peak_db, now.peak_db),
+        ] {
+            out.push(Move {
+                frame: None,
+                band: what.into(),
+                was: a,
+                now: b,
+                delta: b - a,
+                tolerance: RELATIVE_DB + 1e-3,
+            });
         }
         for (f, (old, new)) in self.bands.iter().zip(&now.bands).enumerate() {
             for b in 0..BANDS {
@@ -345,7 +394,14 @@ impl Digest {
                 // 1e-3: the written values' rounding.
                 let tolerance = RELATIVE_DB + absolute + 1e-3;
                 let band = format!("{:.0}–{:.0} Hz", EDGES[b], EDGES[b + 1]);
-                out.push(Move { frame: Some(f), band, was: a, now: c, delta: c2 - a2, tolerance });
+                out.push(Move {
+                    frame: Some(f),
+                    band,
+                    was: a,
+                    now: c,
+                    delta: c2 - a2,
+                    tolerance,
+                });
             }
         }
         out
@@ -355,15 +411,28 @@ impl Digest {
     /// beyond its tolerance, largest overshoot first, as lines for a
     /// failure message.
     pub fn diff(&self, now: &Self) -> Vec<String> {
-        let mut moved: Vec<Move> = self.moves(now).into_iter().filter(|m| m.delta.abs() > m.tolerance).collect();
-        moved.sort_by(|a, b| (b.delta.abs() - b.tolerance).total_cmp(&(a.delta.abs() - a.tolerance)));
+        let mut moved: Vec<Move> = self
+            .moves(now)
+            .into_iter()
+            .filter(|m| m.delta.abs() > m.tolerance)
+            .collect();
+        moved.sort_by(|a, b| {
+            (b.delta.abs() - b.tolerance).total_cmp(&(a.delta.abs() - a.tolerance))
+        });
         let total = moved.len();
         let mut lines: Vec<String> = moved.iter().take(16).map(Move::line).collect();
         if total > 16 {
-            lines.push(format!("… and {} more of {} compared values", total - 16, FRAMES * BANDS + 2));
+            lines.push(format!(
+                "… and {} more of {} compared values",
+                total - 16,
+                FRAMES * BANDS + 2
+            ));
         }
         if self.model != now.model {
-            lines.push(format!("(the model line changed too: `{}` → `{}`)", self.model, now.model));
+            lines.push(format!(
+                "(the model line changed too: `{}` → `{}`)",
+                self.model, now.model
+            ));
         }
         lines
     }
@@ -385,7 +454,12 @@ impl Move {
             Some(f) => {
                 let centre = (f * HOP) as f64 / f64::from(RATE);
                 let half = HOP as f64 / f64::from(RATE);
-                format!("{:.3}–{:.3} s, {}", (centre - half).max(0.0), centre + half, self.band)
+                format!(
+                    "{:.3}–{:.3} s, {}",
+                    (centre - half).max(0.0),
+                    centre + half,
+                    self.band
+                )
             }
             None => self.band.clone(),
         };
@@ -410,7 +484,10 @@ pub fn pin(case: &str, model: &str, mut tick: impl FnMut(f32) -> f32) {
     let committed = match Digest::committed(case) {
         Some(Ok(c)) => c,
         Some(Err(e)) => panic!("golden `{case}`: {e}"),
-        None => panic!("golden `{case}`: none committed at {} (write it with STAVE_BLESS=1)", path(case).display()),
+        None => panic!(
+            "golden `{case}`: none committed at {} (write it with STAVE_BLESS=1)",
+            path(case).display()
+        ),
     };
     let moved = committed.diff(&now);
     if let Ok(dir) = std::env::var("STAVE_GOLDEN_REPORT") {
@@ -457,7 +534,12 @@ mod tests {
         let d = digest_of(1.0);
         assert!((d.peak_db - -1.249).abs() < 0.05, "peak {}", d.peak_db);
         // The loud noise burst: −6 dB RMS spread over the bands.
-        let loud = 10.0 * d.bands[18].iter().map(|v| 10f64.powf(v / 10.0)).sum::<f64>().log10();
+        let loud = 10.0
+            * d.bands[18]
+                .iter()
+                .map(|v| 10f64.powf(v / 10.0))
+                .sum::<f64>()
+                .log10();
         assert!((loud - -6.0).abs() < 0.5, "loud burst {loud}");
     }
 
@@ -468,6 +550,12 @@ mod tests {
         let moved = d.diff(&digest_of(1.01));
         assert!(!moved.is_empty());
         // 1 % is +0.086 dB everywhere (the written values' rounding aside).
-        assert!(moved.iter().filter(|l| !l.starts_with('…')).all(|l| l.contains("(+0.08")), "{moved:?}");
+        assert!(
+            moved
+                .iter()
+                .filter(|l| !l.starts_with('…'))
+                .all(|l| l.contains("(+0.08")),
+            "{moved:?}"
+        );
     }
 }

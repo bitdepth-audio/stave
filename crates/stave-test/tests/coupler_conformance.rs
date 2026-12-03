@@ -8,8 +8,8 @@
 //! −172.7 dBFS — the f32 recursion recirculates rounding error through
 //! a pole 1.6e-4 from unity and parks 69 dB of DC above the f64 floor.
 
-use stave_dsp::{Coupler, Stage};
 use stave_dsp::units::hz;
+use stave_dsp::{Coupler, Stage};
 
 const FS4X: f32 = 192_000.0;
 

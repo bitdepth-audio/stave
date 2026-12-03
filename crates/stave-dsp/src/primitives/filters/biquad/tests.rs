@@ -46,8 +46,21 @@ fn lowpass_and_peak_match_the_cookbook() {
         [1.0 + alpha / a, -2.0 * cw, 1.0 - alpha / a],
     );
     let specs = [
-        (FilterSpec::Lowpass { frequency: Hz::new(f0 as f32), q: q as f32 }, lp),
-        (FilterSpec::Peak { frequency: Hz::new(f0 as f32), gain: Db::new(db as f32), q: q as f32 }, peak),
+        (
+            FilterSpec::Lowpass {
+                frequency: Hz::new(f0 as f32),
+                q: q as f32,
+            },
+            lp,
+        ),
+        (
+            FilterSpec::Peak {
+                frequency: Hz::new(f0 as f32),
+                gain: Db::new(db as f32),
+                q: q as f32,
+            },
+            peak,
+        ),
     ];
     for (spec, (b, a)) in specs {
         for hz in [50.0, 300.0, 1_000.0, 1_200.0, 2_500.0, 7_000.0, 16_000.0] {

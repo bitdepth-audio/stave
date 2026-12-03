@@ -94,6 +94,9 @@ pub struct Curve {
     x_min: f64,
     x_max: f64,
     inv_step: f64,
+    /// `1 / inv_step`: the Hermite cells' step, kept rather than divided
+    /// out at every lookup (the same expression, so the same bits).
+    cell_step: f64,
 }
 
 impl Clone for Curve {
@@ -108,6 +111,7 @@ impl Clone for Curve {
             x_min: self.x_min,
             x_max: self.x_max,
             inv_step: self.inv_step,
+            cell_step: self.cell_step,
         }
     }
 }
@@ -145,6 +149,7 @@ impl Curve {
             x_min: -1.0,
             x_max: 1.0,
             inv_step: (CURVE_N - 1) as f64 / 2.0,
+            cell_step: 1.0 / ((CURVE_N - 1) as f64 / 2.0),
         }
     }
 
@@ -164,6 +169,7 @@ impl Curve {
         self.x_max = x_max;
         let step = (x_max - x_min) / ((CURVE_N - 1) as f64);
         self.inv_step = 1.0 / step;
+        self.cell_step = 1.0 / self.inv_step;
         let t = Arc::make_mut(&mut self.t);
         for k in 0..CURVE_N {
             t.f[k] = source(x_min + k as f64 * step);
@@ -189,6 +195,7 @@ impl Curve {
         self.x_max = x_max;
         let step = (x_max - x_min) / ((CURVE_N - 1) as f64);
         self.inv_step = 1.0 / step;
+        self.cell_step = 1.0 / self.inv_step;
         let t = Arc::make_mut(&mut self.t);
         for k in 0..CURVE_N {
             (t.f[k], t.d[k]) = source(x_min + k as f64 * step);
@@ -275,6 +282,7 @@ impl Curve {
         let hermite = first.hermite;
         let step = (self.x_max - self.x_min) / ((CURVE_N - 1) as f64);
         self.inv_step = 1.0 / step;
+        self.cell_step = 1.0 / self.inv_step;
         for k in 0..CURVE_N {
             let (mut acc, mut slope) = (0.0, 0.0);
             for &(c, w) in parts {
@@ -377,7 +385,7 @@ impl Curve {
             self.t.f[CURVE_N - 1]
         } else if self.hermite {
             let (i, s) = self.hermite_cell(x);
-            let a = cell(&self.t.f, &self.t.d, i, 1.0 / self.inv_step);
+            let a = cell(&self.t.f, &self.t.d, i, self.cell_step);
             a[0] + s * (a[1] + s * (a[2] + s * a[3]))
         } else {
             interp(&self.t.f, self.t_of(x))
@@ -400,7 +408,7 @@ impl Curve {
             (self.t.f[CURVE_N - 1], 0.0)
         } else if self.hermite {
             let (i, s) = self.hermite_cell(x);
-            let a = cell(&self.t.f, &self.t.d, i, 1.0 / self.inv_step);
+            let a = cell(&self.t.f, &self.t.d, i, self.cell_step);
             (
                 a[0] + s * (a[1] + s * (a[2] + s * a[3])),
                 (a[1] + s * (2.0 * a[2] + s * 3.0 * a[3])) * self.inv_step,
@@ -422,7 +430,7 @@ impl Curve {
             self.t.g1[CURVE_N - 1] + self.t.f[CURVE_N - 1] * (x - self.x_max)
         } else if self.hermite {
             let (i, s) = self.hermite_cell(x);
-            let h = 1.0 / self.inv_step;
+            let h = self.cell_step;
             let a = cell(&self.t.f, &self.t.d, i, h);
             self.t.g1[i] + h * s * (a[0] + s * (a[1] / 2.0 + s * (a[2] / 3.0 + s * a[3] / 4.0)))
         } else {
@@ -443,11 +451,14 @@ impl Curve {
                 + 0.5 * self.t.f[CURVE_N - 1] * d * d
         } else if self.hermite {
             let (i, s) = self.hermite_cell(x);
-            let h = 1.0 / self.inv_step;
+            let h = self.cell_step;
             let a = cell(&self.t.f, &self.t.d, i, h);
             self.t.g2[i]
                 + h * self.t.g1[i] * s
-                + h * h * s * s * (a[0] / 2.0 + s * (a[1] / 6.0 + s * (a[2] / 12.0 + s * a[3] / 20.0)))
+                + h * h
+                    * s
+                    * s
+                    * (a[0] / 2.0 + s * (a[1] / 6.0 + s * (a[2] / 12.0 + s * a[3] / 20.0)))
         } else {
             interp(&self.t.g2, self.t_of(x))
         }
@@ -478,7 +489,12 @@ impl Curve {
 fn cell(f: &[f64; CURVE_N], d: &[f64; CURVE_N], i: usize, h: f64) -> [f64; 4] {
     let (f0, f1) = (f[i], f[i + 1]);
     let (d0, d1) = (d[i] * h, d[i + 1] * h);
-    [f0, d0, 3.0 * (f1 - f0) - 2.0 * d0 - d1, 2.0 * (f0 - f1) + d0 + d1]
+    [
+        f0,
+        d0,
+        3.0 * (f1 - f0) - 2.0 * d0 - d1,
+        2.0 * (f0 - f1) + d0 + d1,
+    ]
 }
 
 /// Catmull-Rom (cubic) interpolation at fractional index `t` (in range).
@@ -680,7 +696,10 @@ mod tests {
             worst = worst.max((c.f_at(x) - x.tanh()).abs());
             let (f, slope) = c.f_and_slope_at(x);
             assert_eq!(f, c.f_at(x));
-            assert!((slope - (1.0 - x.tanh().powi(2))).abs() < 1e-6, "slope at {x}");
+            assert!(
+                (slope - (1.0 - x.tanh().powi(2))).abs() < 1e-6,
+                "slope at {x}"
+            );
         }
         assert!(worst < 1e-9, "interp error {worst:.2e}");
         for &x in &[-6.0f64, -2.5, -0.3, 0.0, 0.4, 1.7, 5.0] {

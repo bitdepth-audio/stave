@@ -52,7 +52,9 @@ impl Erased for TestEcho {
     }
 
     fn process(&mut self, block: &mut Block<'_>) {
-        let chans = block.output().channel_count()
+        let chans = block
+            .output()
+            .channel_count()
             .min(2)
             .min(block.input().channel_count());
         for f in 0..block.frames() {

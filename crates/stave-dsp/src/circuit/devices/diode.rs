@@ -433,7 +433,15 @@ impl Shockley {
     pub fn current_and_conductance(&self, volts: f64) -> (f64, f64) {
         if self.breakdown.is_none() {
             let knee = self.knee_volts();
-            let em1 = (volts / knee).exp_m1();
+            let x = volts / knee;
+            if x < -40.0 {
+                // Deep reverse bias: expm1 is exactly −1 below −38 (its
+                // fdlibm early-out), so this is the same pair, bit for
+                // bit, without the exponential — a rectifier spends most
+                // of each mains cycle here.
+                return (-self.saturation_amps, 0.0);
+            }
+            let em1 = x.exp_m1();
             return (
                 self.saturation_amps * em1,
                 self.saturation_amps / knee * (em1 + 1.0),
@@ -518,7 +526,10 @@ impl Junction {
     #[inline]
     pub fn charge(&self, volts: f64, current: f64, conductance: f64) -> (f64, f64) {
         let (q, c) = self.capacitance.charge(volts);
-        (q + self.transit_seconds * current, c + self.transit_seconds * conductance)
+        (
+            q + self.transit_seconds * current,
+            c + self.transit_seconds * conductance,
+        )
     }
 
     /// `(current, conductance)` at `volts`: one exponential. With
@@ -743,7 +754,10 @@ mod tests {
                     / n as f64;
                 let scale = integral.abs().max(1e-12);
                 let mean = j.mean_current(a, b);
-                assert!((mean - integral).abs() < 1e-6 * scale, "{d:?} {a}..{b}: {mean} vs {integral}");
+                assert!(
+                    (mean - integral).abs() < 1e-6 * scale,
+                    "{d:?} {a}..{b}: {mean} vs {integral}"
+                );
                 assert!((j.mean_current(b, a) - mean).abs() <= 1e-12 * scale);
                 let secant = j.secant(a, b);
                 let exact = if (b - a).abs() < 1e-9 {
@@ -751,15 +765,20 @@ mod tests {
                 } else {
                     (j.current_and_conductance(b).0 - j.current_and_conductance(a).0) / (b - a)
                 };
-                assert!((secant - exact).abs() < 1e-6 * exact.abs().max(1e-12), "{a}..{b}");
+                assert!(
+                    (secant - exact).abs() < 1e-6 * exact.abs().max(1e-12),
+                    "{a}..{b}"
+                );
             }
         }
         let pair = Shockley::N4148;
         let n = 100_000;
         let (a, b) = (-0.3, 0.8);
         let h = (b - a) / n as f64;
-        let integral: f64 =
-            (0..n).map(|k| pair.pair_current(a + (k as f64 + 0.5) * h)).sum::<f64>() / n as f64;
+        let integral: f64 = (0..n)
+            .map(|k| pair.pair_current(a + (k as f64 + 0.5) * h))
+            .sum::<f64>()
+            / n as f64;
         assert!((pair.pair_mean_current(a, b) - integral).abs() < 1e-6 * integral.abs());
     }
 

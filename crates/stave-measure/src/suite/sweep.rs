@@ -109,7 +109,12 @@ fn convolve(a: &[f64], b: &[f64]) -> Vec<f64> {
     // The product, conjugated: a forward FFT of the conjugate is the
     // inverse transform's conjugate, times n.
     let (mut pr, mut pi): (Vec<f64>, Vec<f64>) = (0..n)
-        .map(|k| (ar[k] * br[k] - ai[k] * bi[k], -(ar[k] * bi[k] + ai[k] * br[k])))
+        .map(|k| {
+            (
+                ar[k] * br[k] - ai[k] * bi[k],
+                -(ar[k] * bi[k] + ai[k] * br[k]),
+            )
+        })
         .unzip();
     fft(&mut pr, &mut pi);
     pr.truncate(len);
@@ -130,10 +135,11 @@ mod tests {
         let x = sweep.samples(rate);
         let wire = sweep.impulse_responses(&x, rate);
         let main = x.len() - 1;
-        let (at, peak) = wire
-            .iter()
-            .enumerate()
-            .fold((0, 0.0), |b, (i, &v)| if v.abs() > b.1 { (i, v.abs()) } else { b });
+        let (at, peak) =
+            wire.iter().enumerate().fold(
+                (0, 0.0),
+                |b, (i, &v)| if v.abs() > b.1 { (i, v.abs()) } else { b },
+            );
         assert_eq!(at, main);
         assert!((peak - 1.0).abs() < 1e-12);
 
@@ -142,6 +148,10 @@ mod tests {
         let second = main - (sweep.harmonic_advance(2) * rate).round() as usize;
         let energy = |c: usize| (c - 64..c + 64).map(|i| ir[i] * ir[i]).sum::<f64>();
         let elsewhere = energy(second - 2_000);
-        assert!(energy(second) > 100.0 * elsewhere, "{} vs {elsewhere}", energy(second));
+        assert!(
+            energy(second) > 100.0 * elsewhere,
+            "{} vs {elsewhere}",
+            energy(second)
+        );
     }
 }

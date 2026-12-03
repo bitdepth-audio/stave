@@ -118,7 +118,11 @@ impl Candidate {
         if let Some(p) = &self.preset {
             parts.push(format!("[{p}]"));
         }
-        parts.extend(self.settings.iter().map(|s| format!("{}={}", s.name, trim_number(s.value))));
+        parts.extend(
+            self.settings
+                .iter()
+                .map(|s| format!("{}={}", s.name, trim_number(s.value))),
+        );
         parts.join(" ")
     }
 
@@ -142,7 +146,10 @@ impl Candidate {
     /// `ref`.
     pub fn parse(spec: &str) -> Result<(Self, bool), SpecError> {
         let mut pieces = spec.split(';').map(str::trim);
-        let head = pieces.next().filter(|h| !h.is_empty()).ok_or(SpecError::Empty)?;
+        let head = pieces
+            .next()
+            .filter(|h| !h.is_empty())
+            .ok_or(SpecError::Empty)?;
         let mut c = if head.eq_ignore_ascii_case("dry") || head.eq_ignore_ascii_case("bypass") {
             Self::dry()
         } else if let Some(p) = head.strip_prefix("wav:") {
@@ -204,7 +211,12 @@ fn stage_option(head: &str, name: &str, label: &str) -> Option<f64> {
     let param = (0..params.count())
         .filter_map(|i| params.by_index(i))
         .find(|p| p.meta().name == name)?;
-    let key = |s: &str| -> String { s.chars().filter(char::is_ascii_alphanumeric).map(|c| c.to_ascii_lowercase()).collect() };
+    let key = |s: &str| -> String {
+        s.chars()
+            .filter(char::is_ascii_alphanumeric)
+            .map(|c| c.to_ascii_lowercase())
+            .collect()
+    };
     let want = key(label);
     if want.is_empty() {
         return None;
@@ -215,7 +227,9 @@ fn stage_option(head: &str, name: &str, label: &str) -> Option<f64> {
     if let Some((i, _)) = options.iter().find(|(_, n)| *n == want) {
         return Some(f64::from(*i));
     }
-    let mut near = options.iter().filter(|(_, n)| !n.is_empty() && (n.contains(&want) || want.contains(n.as_str())));
+    let mut near = options
+        .iter()
+        .filter(|(_, n)| !n.is_empty() && (n.contains(&want) || want.contains(n.as_str())));
     match (near.next(), near.next()) {
         (Some((i, _)), None) => Some(f64::from(*i)),
         _ => None,
@@ -223,8 +237,10 @@ fn stage_option(head: &str, name: &str, label: &str) -> Option<f64> {
 }
 
 fn stem(p: &Path) -> String {
-    p.file_stem()
-        .map_or_else(|| p.display().to_string(), |s| s.to_string_lossy().into_owned())
+    p.file_stem().map_or_else(
+        || p.display().to_string(),
+        |s| s.to_string_lossy().into_owned(),
+    )
 }
 
 /// `0.5`, `3`, `-12.25`: no trailing zeros.
@@ -253,13 +269,28 @@ mod tests {
 
     #[test]
     fn parses_every_kind() {
-        let (c, r) = Candidate::parse("stage:clipper/diode;drive=0.6;mix = 1;label=hot;ref").unwrap();
+        let (c, r) =
+            Candidate::parse("stage:clipper/diode;drive=0.6;mix = 1;label=hot;ref").unwrap();
         assert!(r);
         assert_eq!(c.label, "hot");
-        assert_eq!(c.source, Source::Plugin { path: "stage:clipper/diode".into() });
+        assert_eq!(
+            c.source,
+            Source::Plugin {
+                path: "stage:clipper/diode".into()
+            }
+        );
         assert_eq!(
             c.settings,
-            [Setting { name: "drive".into(), value: 0.6 }, Setting { name: "mix".into(), value: 1.0 }]
+            [
+                Setting {
+                    name: "drive".into(),
+                    value: 0.6
+                },
+                Setting {
+                    name: "mix".into(),
+                    value: 1.0
+                }
+            ]
         );
         let (c, r) = Candidate::parse("dry").unwrap();
         assert_eq!((c.source, r), (Source::Dry, false));
@@ -267,9 +298,19 @@ mod tests {
         assert_eq!(c.preset.as_deref(), Some("Bright"));
         assert_eq!(c.label, "A [Bright]");
         let (c, _) = Candidate::parse("wav:/x/cap.wav").unwrap();
-        assert_eq!(c.source, Source::Recording { path: "/x/cap.wav".into() });
+        assert_eq!(
+            c.source,
+            Source::Recording {
+                path: "/x/cap.wav".into()
+            }
+        );
         let (c, _) = Candidate::parse("blessed:/b/r.json").unwrap();
-        assert_eq!(c.source, Source::Blessed { record: "/b/r.json".into() });
+        assert_eq!(
+            c.source,
+            Source::Blessed {
+                record: "/b/r.json".into()
+            }
+        );
     }
 
     #[test]
@@ -281,9 +322,18 @@ mod tests {
     #[test]
     fn rejects_garbage() {
         assert_eq!(Candidate::parse(""), Err(SpecError::Empty));
-        assert_eq!(Candidate::parse("x.vst3;drive"), Err(SpecError::Piece("drive".into())));
-        assert!(matches!(Candidate::parse("x.vst3;drive=hot"), Err(SpecError::Number { .. })));
-        assert_eq!(Candidate::parse("dry;drive=1"), Err(SpecError::NotAPlugin("dry")));
+        assert_eq!(
+            Candidate::parse("x.vst3;drive"),
+            Err(SpecError::Piece("drive".into()))
+        );
+        assert!(matches!(
+            Candidate::parse("x.vst3;drive=hot"),
+            Err(SpecError::Number { .. })
+        ));
+        assert_eq!(
+            Candidate::parse("dry;drive=1"),
+            Err(SpecError::NotAPlugin("dry"))
+        );
     }
 
     #[test]
@@ -294,7 +344,10 @@ mod tests {
         assert_eq!(value("stage:circuit/ts808;oversample=8X"), 3.0);
         assert_eq!(value("stage:circuit/ts808;opamp=JRC4558"), 0.0);
         assert_eq!(value("stage:circuit/ts808;opamp=JRC4558_TABLE"), 1.0);
-        assert_eq!(value("stage:circuit/common_cathode;tube=ECC83_PHILIPS"), 8.0);
+        assert_eq!(
+            value("stage:circuit/common_cathode;tube=ECC83_PHILIPS"),
+            8.0
+        );
         assert_eq!(value("stage:circuit/common_cathode;tube=T12AX7"), 0.0);
         assert_eq!(value("stage:circuit/phase90;mode=frozen"), 1.0);
         // An unknown label, a float setting, an ambiguous label, a plugin.
@@ -304,7 +357,10 @@ mod tests {
             "stage:circuit/common_cathode;tube=12a",
             "x.vst3;oversample=4x",
         ] {
-            assert!(matches!(Candidate::parse(spec), Err(SpecError::Number { .. })), "{spec}");
+            assert!(
+                matches!(Candidate::parse(spec), Err(SpecError::Number { .. })),
+                "{spec}"
+            );
         }
     }
 

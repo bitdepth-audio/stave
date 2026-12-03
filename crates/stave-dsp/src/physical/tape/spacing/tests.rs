@@ -1,7 +1,9 @@
 use super::*;
 
 fn input(n: usize) -> Vec<f32> {
-    (0..n).map(|i| ((i * 37) % 101) as f32 / 50.0 - 1.0).collect()
+    (0..n)
+        .map(|i| ((i * 37) % 101) as f32 / 50.0 - 1.0)
+        .collect()
 }
 
 #[test]
@@ -49,8 +51,15 @@ fn the_taps_are_the_law_at_dc_and_symmetric() {
         assert!((taps[k] - taps[2 * half - k]).abs() < 1e-15);
     }
     // At Nyquist the law is e^(−πc).
-    let nyquist: f64 = taps.iter().enumerate().map(|(j, h)| if j % 2 == 0 { *h } else { -*h }).sum();
-    assert!((nyquist.abs().ln() + std::f64::consts::PI * 1.5).abs() < 0.03, "{nyquist}");
+    let nyquist: f64 = taps
+        .iter()
+        .enumerate()
+        .map(|(j, h)| if j % 2 == 0 { *h } else { -*h })
+        .sum();
+    assert!(
+        (nyquist.abs().ln() + std::f64::consts::PI * 1.5).abs() < 0.03,
+        "{nyquist}"
+    );
 }
 
 #[test]

@@ -44,7 +44,10 @@ pub struct Dispersion {
 
 impl Dispersion {
     /// None: a flexible string, harmonic.
-    pub const NONE: Self = Self { sections: 0, coefficient: 0.0 };
+    pub const NONE: Self = Self {
+        sections: 0,
+        coefficient: 0.0,
+    };
 
     /// Rauhala & Välimäki's closed form (DAFx-06, eqs. 3–8 with their
     /// table 2): the Thiran delay `D` per section from the key index of
@@ -63,7 +66,10 @@ impl Dispersion {
         let kd = (k1 * ln_b * ln_b + k2 * ln_b + k3).exp();
         let cd = ((m1 * ln_m + m2) * ln_b + m3 * ln_m + m4).exp();
         let d = (cd - key * kd).exp().max(1.0);
-        Self { sections: sections.min(MAX_SECTIONS), coefficient: (1.0 - d) / (1.0 + d) }
+        Self {
+            sections: sections.min(MAX_SECTIONS),
+            coefficient: (1.0 - d) / (1.0 + d),
+        }
     }
 
     /// The coefficient that puts partials 2…`partials` nearest (least
@@ -97,7 +103,8 @@ impl Dispersion {
             let mut sum = 0.0;
             for k in 2..=partials {
                 let w = wk(k as f64);
-                let err = w * line + loss_lag(w) + m * allpass_lag(a, w) - core::f64::consts::TAU * k as f64;
+                let err = w * line + loss_lag(w) + m * allpass_lag(a, w)
+                    - core::f64::consts::TAU * k as f64;
                 let group = line + loss_group(w) + m * allpass_group(a, w);
                 let cents = 1200.0 * (1.0 - err / (group * w)).max(1e-9).log2();
                 sum += cents * cents;
@@ -124,7 +131,10 @@ impl Dispersion {
                 f2 = cost(x2);
             }
         }
-        Self { sections, coefficient: 0.5 * (lo + hi) }
+        Self {
+            sections,
+            coefficient: 0.5 * (lo + hi),
+        }
     }
 
     /// The filter's phase lag at `w`.

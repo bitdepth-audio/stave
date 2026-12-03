@@ -29,7 +29,10 @@ fn error_powers_match_theory() {
         let mut q = Quantiser::new(12).with_dither(dither, 9);
         let (_, mean, power) = error_power(&mut q, &x);
         assert!(mean.abs() < 0.01, "{dither:?}: mean {mean} Δ");
-        assert!((power / expect - 1.0).abs() < 0.01, "{dither:?}: {power} Δ² against {expect}");
+        assert!(
+            (power / expect - 1.0).abs() < 0.01,
+            "{dither:?}: {power} Δ² against {expect}"
+        );
     }
     // 16-bit TPDF: Δ/2 rms is −96.33 dB re full scale.
     let mut q = Quantiser::new(16).with_dither(Dither::Triangular, 2);
@@ -55,7 +58,10 @@ fn full_scale_sines_reach_the_textbook_snr() {
         }
         let snr = 10.0 * (signal / noise).log10();
         let expect = 6.02 * f64::from(bits) + 1.76;
-        assert!((snr - expect).abs() < 0.3, "{bits} bits: {snr:.2} dB against {expect:.2}");
+        assert!(
+            (snr - expect).abs() < 0.3,
+            "{bits} bits: {snr:.2} dB against {expect:.2}"
+        );
     }
 }
 
@@ -73,12 +79,18 @@ fn tpdf_error_moments_do_not_depend_on_the_signal() {
         let mut q = Quantiser::new(12).with_dither(Dither::Triangular, 40 + i);
         let (_, mean, power) = error_power(&mut q, &x);
         assert!(mean.abs() < 0.006, "offset {i}/16: mean {mean} Δ");
-        assert!((power / 0.25 - 1.0).abs() < 0.015, "offset {i}/16: {power} Δ²");
+        assert!(
+            (power / 0.25 - 1.0).abs() < 0.015,
+            "offset {i}/16: {power} Δ²"
+        );
         let mut q = Quantiser::new(12).with_dither(Dither::Rectangular, 40 + i);
         let (_, _, power) = error_power(&mut q, &x);
         rpdf_range = (rpdf_range.0.min(power), rpdf_range.1.max(power));
     }
-    assert!(rpdf_range.0 < 0.1 && rpdf_range.1 > 0.2, "RPDF modulates: {rpdf_range:?}");
+    assert!(
+        rpdf_range.0 < 0.1 && rpdf_range.1 > 0.2,
+        "RPDF modulates: {rpdf_range:?}"
+    );
 }
 
 /// Mean PSD over bins `lo..hi`.
@@ -106,7 +118,9 @@ fn shaped_error_spectra_follow_the_noise_transfer_function() {
             let hi = lo + 32;
             let measured = band(&psd, lo, hi);
             let expect = (lo..hi)
-                .map(|k| white * shaping.power_gain(std::f64::consts::TAU * k as f64 / segment as f64))
+                .map(|k| {
+                    white * shaping.power_gain(std::f64::consts::TAU * k as f64 / segment as f64)
+                })
                 .sum::<f64>()
                 / 32.0;
             worst = worst.max((10.0 * (measured / expect).log10()).abs());
@@ -170,9 +184,13 @@ fn saturation_and_truncation_follow_the_word() {
     assert_eq!(t.code(-0.01 * step), -1);
     assert_eq!(q.code(0.5 * step), 1);
     assert_eq!(q.code(0.49 * step), 0);
-    assert!(Quantiser::new(12).with_shaping(Shaping(&[0.0; 17])).is_err());
+    assert!(Quantiser::new(12)
+        .with_shaping(Shaping(&[0.0; 17]))
+        .is_err());
     // Overload never destabilises the shaper.
-    let mut s = Quantiser::new(8).with_shaping(Shaping::SECOND_ORDER).unwrap();
+    let mut s = Quantiser::new(8)
+        .with_shaping(Shaping::SECOND_ORDER)
+        .unwrap();
     for i in 0..10_000 {
         let y = s.quantise(if i % 1000 < 500 { 5.0 } else { -5.0 });
         assert!(y.abs() <= 1.0);

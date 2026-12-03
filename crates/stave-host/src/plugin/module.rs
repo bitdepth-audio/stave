@@ -82,12 +82,20 @@ impl Module {
             #[cfg(target_os = "macos")]
             let (bundle_entry, bundle_exit, enter) = {
                 let e = library.require(c"bundleEntry")?;
-                (e, library.require(c"bundleExit")?, Enter::With(e, bundle.cf_ref()))
+                (
+                    e,
+                    library.require(c"bundleExit")?,
+                    Enter::With(e, bundle.cf_ref()),
+                )
             };
             #[cfg(all(unix, not(target_os = "macos")))]
             let (bundle_entry, bundle_exit, enter) = {
                 let e = library.require(c"ModuleEntry")?;
-                (e, library.require(c"ModuleExit")?, Enter::With(e, library.handle()))
+                (
+                    e,
+                    library.require(c"ModuleExit")?,
+                    Enter::With(e, library.handle()),
+                )
             };
             #[cfg(windows)]
             let (bundle_entry, bundle_exit, enter) = {
@@ -95,7 +103,11 @@ impl Module {
                 let init: Option<unsafe extern "C" fn() -> bool> = library.symbol(c"InitDll");
                 let exit: Option<unsafe extern "C" fn() -> bool> = library.symbol(c"ExitDll");
                 let enter = init.map_or(Enter::Nothing, Enter::Plain);
-                (no_entry as unsafe extern "C" fn(*mut c_void) -> bool, exit.unwrap_or(no_exit), enter)
+                (
+                    no_entry as unsafe extern "C" fn(*mut c_void) -> bool,
+                    exit.unwrap_or(no_exit),
+                    enter,
+                )
             };
             let entry = EntryPoints {
                 bundle_entry,
@@ -222,7 +234,10 @@ impl Library {
         use std::os::windows::ffi::OsStrExt;
         let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
         if wide[..wide.len() - 1].contains(&0) {
-            return Err(HostError::DlopenFailed(format!("path has a NUL: {}", path.display())));
+            return Err(HostError::DlopenFailed(format!(
+                "path has a NUL: {}",
+                path.display()
+            )));
         }
         // SAFETY: a nul-terminated UTF-16 path.
         let handle = unsafe { LoadLibraryW(wide.as_ptr()) };
@@ -280,7 +295,11 @@ mod tests {
     fn dlopen_flags_are_now_and_local_never_noload() {
         assert_eq!(DLOPEN_FLAGS & libc::RTLD_NOW, libc::RTLD_NOW);
         assert_eq!(DLOPEN_FLAGS & libc::RTLD_LOCAL, libc::RTLD_LOCAL);
-        assert_eq!(DLOPEN_FLAGS & libc::RTLD_NOLOAD, 0, "NOLOAD would refuse every fresh load");
+        assert_eq!(
+            DLOPEN_FLAGS & libc::RTLD_NOLOAD,
+            0,
+            "NOLOAD would refuse every fresh load"
+        );
         assert_eq!(DLOPEN_FLAGS & libc::RTLD_GLOBAL, 0);
     }
 

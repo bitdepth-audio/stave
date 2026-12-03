@@ -271,7 +271,9 @@ impl Stage for Formants {
         y as f32
     }
     fn tail(&self) -> Tail {
-        self.sections.iter().fold(Tail::None, |t, s| t.then(s.tail()))
+        self.sections
+            .iter()
+            .fold(Tail::None, |t, s| t.then(s.tail()))
     }
 }
 

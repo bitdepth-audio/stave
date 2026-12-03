@@ -107,7 +107,9 @@ pub fn mode_has_panel(mode: Mode) -> bool {
 
 pub fn path() -> PathBuf {
     let projects = crate::project::projects_dir();
-    projects.parent().map_or_else(|| PathBuf::from("layout.json"), |d| d.join("layout.json"))
+    projects
+        .parent()
+        .map_or_else(|| PathBuf::from("layout.json"), |d| d.join("layout.json"))
 }
 
 #[cfg(test)]
@@ -120,14 +122,30 @@ mod tests {
         let r = l.regions(Mode::Listen);
         assert!(r.activity && !r.inspector && !r.panel && !r.library && r.queue);
         let r = l.regions(Mode::Play);
-        assert!(r.inspector && r.panel && !r.library && !r.queue, "library opens on demand");
+        assert!(
+            r.inspector && r.panel && !r.library && !r.queue,
+            "library opens on demand"
+        );
     }
 
     #[test]
     fn focus_mode_leaves_only_the_editor() {
-        let l = Layout { focus: true, library: true, ..Layout::default() };
+        let l = Layout {
+            focus: true,
+            library: true,
+            ..Layout::default()
+        };
         let r = l.regions(Mode::Measure);
-        assert_eq!(r, Regions { activity: false, library: false, inspector: false, panel: false, queue: false });
+        assert_eq!(
+            r,
+            Regions {
+                activity: false,
+                library: false,
+                inspector: false,
+                panel: false,
+                queue: false
+            }
+        );
     }
 
     #[test]
@@ -145,13 +163,24 @@ mod tests {
     fn round_trips_and_old_files_get_defaults() {
         let dir = std::env::temp_dir().join(format!("stave-play-layout-{}", std::process::id()));
         let path = dir.join("layout.json");
-        let mut l = Layout { library: true, theme: ThemeChoice::Light, focus: true, ..Layout::default() };
+        let mut l = Layout {
+            library: true,
+            theme: ThemeChoice::Light,
+            focus: true,
+            ..Layout::default()
+        };
         l.last_view.insert(Mode::Measure, ViewId::Phase);
         l.save(&path).unwrap();
         let back = Layout::load(&path).unwrap();
         assert_eq!(back, Layout { focus: false, ..l }, "focus is per session");
         std::fs::write(&path, r#"{"panel":false}"#).unwrap();
-        assert_eq!(Layout::load(&path).unwrap(), Layout { panel: false, ..Layout::default() });
+        assert_eq!(
+            Layout::load(&path).unwrap(),
+            Layout {
+                panel: false,
+                ..Layout::default()
+            }
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

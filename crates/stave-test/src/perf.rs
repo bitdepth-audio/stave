@@ -153,12 +153,17 @@ impl PerfReport {
     /// The rows over the budget (none when it is undeclared).
     pub fn over_budget(&self) -> impl Iterator<Item = &PerfRow> {
         let limit = self.budget.ns_per_sample();
-        self.rows.iter().filter(move |r| limit.is_some_and(|b| r.ns_per_sample_per_channel > b))
+        self.rows
+            .iter()
+            .filter(move |r| limit.is_some_and(|b| r.ns_per_sample_per_channel > b))
     }
 
     /// The costliest row.
     pub fn worst(&self) -> Option<&PerfRow> {
-        self.rows.iter().max_by(|a, b| a.ns_per_sample_per_channel.total_cmp(&b.ns_per_sample_per_channel))
+        self.rows.iter().max_by(|a, b| {
+            a.ns_per_sample_per_channel
+                .total_cmp(&b.ns_per_sample_per_channel)
+        })
     }
 
     /// The failure message for the rows over budget; `None` when within
@@ -203,15 +208,24 @@ fn hotspot(r: &PerfRow, channels: usize) -> String {
         return "no stage cost taps — wrap each stage's block in `CostTaps::measure` (DSP.md P5) to have it named here".into();
     };
     let frame = r.ns_per_frame.max(f64::MIN_POSITIVE);
-    let rest: Vec<String> =
-        r.stages.iter().skip(1).take(3).map(|s| format!("{} {:.0}", s.name, s.ns_per_sample)).collect();
+    let rest: Vec<String> = r
+        .stages
+        .iter()
+        .skip(1)
+        .take(3)
+        .map(|s| format!("{} {:.0}", s.name, s.ns_per_sample))
+        .collect();
     format!(
         "{} {:.0} ns a sample ({:.0}% of the frame's {:.0} ns over {channels} channel(s)){}",
         top.name,
         top.ns_per_sample,
         top.ns_per_sample / frame * 100.0,
         frame,
-        if rest.is_empty() { String::new() } else { format!("; then {}", rest.join(", ")) }
+        if rest.is_empty() {
+            String::new()
+        } else {
+            format!("; then {}", rest.join(", "))
+        }
     )
 }
 
@@ -230,15 +244,33 @@ impl Feed {
         let notes = |kind: NoteKind| {
             config.chord.iter().enumerate().map(move |(i, &key)| Event {
                 frame: 0,
-                kind: EventKind::Note(NoteEvent { kind, key, channel: 0, velocity: config.velocity, note_id: i as i32 }),
+                kind: EventKind::Note(NoteEvent {
+                    kind,
+                    key,
+                    channel: 0,
+                    velocity: config.velocity,
+                    note_id: i as i32,
+                }),
             })
         };
         let chord: Vec<Event> = notes(NoteKind::On).collect();
         let retrigger = notes(NoteKind::Off).chain(notes(NoteKind::On)).collect();
-        let retrigger_blocks = (config.retrigger_seconds * config.sample_rate) as usize / config.block_size;
-        let longest = config.seconds_per_repeat.max(config.scan_seconds).max(config.stage_seconds);
-        let input = config.input.samples(0, (longest * config.sample_rate) as usize + 2 * config.block_size);
-        Feed { input, chord, retrigger, retrigger_blocks }
+        let retrigger_blocks =
+            (config.retrigger_seconds * config.sample_rate) as usize / config.block_size;
+        let longest = config
+            .seconds_per_repeat
+            .max(config.scan_seconds)
+            .max(config.stage_seconds);
+        let input = config.input.samples(
+            0,
+            (longest * config.sample_rate) as usize + 2 * config.block_size,
+        );
+        Feed {
+            input,
+            chord,
+            retrigger,
+            retrigger_blocks,
+        }
     }
 }
 
@@ -254,11 +286,19 @@ struct Run<'f, P: Plugin> {
 
 impl<'f, P: Plugin> Run<'f, P> {
     fn new(set: &[(String, f64)], config: &PerfConfig, feed: &'f Feed) -> Self {
-        let mut b = PluginHarness::<P>::builder().sample_rate(config.sample_rate).block_size(config.block_size);
+        let mut b = PluginHarness::<P>::builder()
+            .sample_rate(config.sample_rate)
+            .block_size(config.block_size);
         for (name, value) in set {
             b = b.set(name, *value);
         }
-        Run { h: b.build(), feed, block: config.block_size, at: 0, played: 0 }
+        Run {
+            h: b.build(),
+            feed,
+            block: config.block_size,
+            at: 0,
+            played: 0,
+        }
     }
 
     fn blocks(&mut self, n: usize) {
@@ -303,7 +343,9 @@ impl<'f, P: Plugin> Run<'f, P> {
             telemetry.reset_taps();
             self.blocks(1);
             for t in telemetry.taps() {
-                let Some(name) = t.name.strip_suffix("_ns_per_sample") else { continue };
+                let Some(name) = t.name.strip_suffix("_ns_per_sample") else {
+                    continue;
+                };
                 if t.hits == 0 {
                     continue;
                 }
@@ -316,8 +358,13 @@ impl<'f, P: Plugin> Run<'f, P> {
                 }
             }
         }
-        let mut stages: Vec<StageCost> =
-            sums.into_iter().map(|(name, sum, n)| StageCost { name, ns_per_sample: sum / n as f64 }).collect();
+        let mut stages: Vec<StageCost> = sums
+            .into_iter()
+            .map(|(name, sum, n)| StageCost {
+                name,
+                ns_per_sample: sum / n as f64,
+            })
+            .collect();
         stages.sort_by(|a, b| b.ns_per_sample.total_cmp(&a.ns_per_sample));
         stages
     }
@@ -348,7 +395,8 @@ pub fn worst_knobs<P: Plugin>(config: &PerfConfig, start: &[(String, f64)]) -> V
     let scan = |set: &[(String, f64)]| {
         let mut run = Run::<P>::new(set, config, &feed);
         run.blocks(config.scan_warmup_blocks);
-        run.timed(blocks_for(config.scan_seconds, config), &mut None).0
+        run.timed(blocks_for(config.scan_seconds, config), &mut None)
+            .0
     };
     let table = PluginHarness::<P>::new(config.sample_rate, config.block_size).table();
     let mut state = start.to_vec();
@@ -363,12 +411,17 @@ pub fn worst_knobs<P: Plugin>(config: &PerfConfig, start: &[(String, f64)]) -> V
         let current = at.map_or(p.default_normalized(), |k| p.normalize(state[k].1));
         let steps = p.step_count();
         let candidates: Vec<f64> = if steps > 0 && steps <= 16 {
-            (0..=steps).map(|s| f64::from(s) / f64::from(steps)).collect()
+            (0..=steps)
+                .map(|s| f64::from(s) / f64::from(steps))
+                .collect()
         } else {
             vec![0.0, 0.5, 1.0]
         };
         let mut best: Option<(f64, f64)> = None;
-        for n in candidates.into_iter().filter(|n| (n - current).abs() > 1e-9) {
+        for n in candidates
+            .into_iter()
+            .filter(|n| (n - current).abs() > 1e-9)
+        {
             let value = p.denormalize(n);
             let mut trial = state.clone();
             match at {
@@ -393,7 +446,11 @@ pub fn worst_knobs<P: Plugin>(config: &PerfConfig, start: &[(String, f64)]) -> V
 
 /// Measure every case, and the worst parameter state, and PRINT the
 /// report: never fails. `None` in a debug build, which skips.
-pub fn perf_report<P: Plugin>(project: &str, cases: &[PerfCase], config: &PerfConfig) -> Option<PerfReport> {
+pub fn perf_report<P: Plugin>(
+    project: &str,
+    cases: &[PerfCase],
+    config: &PerfConfig,
+) -> Option<PerfReport> {
     if cfg!(debug_assertions) {
         eprintln!("{project}: perf check SKIPPED (debug build — run under `cargo test --release`)");
         return None;
@@ -411,19 +468,38 @@ pub fn measure<P: Plugin>(project: &str, cases: &[PerfCase], config: &PerfConfig
     let mut counter = Instructions::open();
     let states: Vec<(String, Vec<(String, f64)>)> = cases
         .iter()
-        .map(|c| (c.name.to_string(), c.set.iter().map(|(n, v)| (n.to_string(), *v)).collect()))
+        .map(|c| {
+            (
+                c.name.to_string(),
+                c.set.iter().map(|(n, v)| (n.to_string(), *v)).collect(),
+            )
+        })
         .collect();
-    let mut rows: Vec<PerfRow> =
-        states.into_iter().map(|(name, set)| measure_state::<P>(name, set, channels, config, &feed, &mut counter)).collect();
+    let mut rows: Vec<PerfRow> = states
+        .into_iter()
+        .map(|(name, set)| measure_state::<P>(name, set, channels, config, &feed, &mut counter))
+        .collect();
     if config.worst_case {
         let start = rows
             .iter()
             .max_by(|a, b| a.ns_per_frame.total_cmp(&b.ns_per_frame))
             .map_or_else(Vec::new, |r| r.set.clone());
         let worst = worst_knobs::<P>(config, &start);
-        rows.push(measure_state::<P>(WORST_KNOBS.to_string(), worst, channels, config, &feed, &mut counter));
+        rows.push(measure_state::<P>(
+            WORST_KNOBS.to_string(),
+            worst,
+            channels,
+            config,
+            &feed,
+            &mut counter,
+        ));
     }
-    PerfReport { project: project.to_string(), budget, channels, rows }
+    PerfReport {
+        project: project.to_string(),
+        budget,
+        channels,
+        rows,
+    }
 }
 
 /// One state measured in full: warm-up, the timed runs, the stage taps.
@@ -482,7 +558,11 @@ fn print(r: &PerfReport, config: &PerfConfig, counted: bool) {
         "case",
         "ns/frame",
         "ns/smp/ch",
-        if limit.is_some() { "budget" } else { "realtime" },
+        if limit.is_some() {
+            "budget"
+        } else {
+            "realtime"
+        },
         "instr/smp/ch",
         "spread"
     );
@@ -491,8 +571,9 @@ fn print(r: &PerfReport, config: &PerfConfig, counted: bool) {
             Some(b) => row.ns_per_sample_per_channel / b,
             None => row.ns_per_sample_per_channel / Budget::REALTIME_NS,
         };
-        let instructions =
-            row.instructions_per_sample_per_channel.map_or_else(|| "—".to_string(), |n| format!("{n:.0}"));
+        let instructions = row
+            .instructions_per_sample_per_channel
+            .map_or_else(|| "—".to_string(), |n| format!("{n:.0}"));
         eprintln!(
             "  {:<24} {:>10.1} {:>11.1} {:>8.1}% {:>11} {:>6.0}%{}",
             row.name,
@@ -501,13 +582,27 @@ fn print(r: &PerfReport, config: &PerfConfig, counted: bool) {
             share * 100.0,
             instructions,
             row.spread_percent,
-            if limit.is_some_and(|b| row.ns_per_sample_per_channel > b) { "  OVER" } else { "" }
+            if limit.is_some_and(|b| row.ns_per_sample_per_channel > b) {
+                "  OVER"
+            } else {
+                ""
+            }
         );
         if row.name == WORST_KNOBS {
-            eprintln!("    {}", if row.set.is_empty() { "the defaults: no parameter cost more alone".into() } else { values(&row.set).trim_start().to_string() });
+            eprintln!(
+                "    {}",
+                if row.set.is_empty() {
+                    "the defaults: no parameter cost more alone".into()
+                } else {
+                    values(&row.set).trim_start().to_string()
+                }
+            );
         }
         if let Some(top) = row.stages.first() {
-            eprintln!("    hotspot: {} {:.0} ns a sample", top.name, top.ns_per_sample);
+            eprintln!(
+                "    hotspot: {} {:.0} ns a sample",
+                top.name, top.ns_per_sample
+            );
         }
     }
     if !counted {

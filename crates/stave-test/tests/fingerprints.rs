@@ -18,7 +18,9 @@ use stave_dsp::primitives::filters::ladder::{Huovilainen, Stinchcombe};
 use stave_dsp::primitives::filters::sallen_key::SallenKey;
 use stave_dsp::units::{db, hz};
 use stave_dsp::{CurveStage, Oversampled2x, SmoothSat, Stage, Triode};
-use stave_test::characterise::fingerprint::{blessing, path, pin_stage, pin_stage_from, pin_stage_with, stage_plan, Fingerprint};
+use stave_test::characterise::fingerprint::{
+    blessing, path, pin_stage, pin_stage_from, pin_stage_with, stage_plan, Fingerprint,
+};
 use stave_test::characterise::kernels::KernelPlan;
 use stave_test::characterise::model::Ticker;
 use stave_test::characterise::{Plan, Table};
@@ -180,14 +182,28 @@ fn fingerprints_are_current() {
                 scope.spawn(move || {
                     let fp = Fingerprint::parse(&std::fs::read_to_string(file).unwrap())
                         .unwrap_or_else(|e| panic!("{}: {e}", file.display()));
-                    assert_eq!(path(&fp.case), *file, "{}: names case {}", file.display(), fp.case);
+                    assert_eq!(
+                        path(&fp.case),
+                        *file,
+                        "{}: names case {}",
+                        file.display(),
+                        fp.case
+                    );
                     let (plan, reference) = if fp.reference == "none" {
                         let knee = fp.knee.expect("a black box records its knee");
-                        (stage_plan(&fp.case, knee, fp.settle.expect("and its settling")), None)
+                        (
+                            stage_plan(&fp.case, knee, fp.settle.expect("and its settling")),
+                            None,
+                        )
                     } else {
                         let circuit = fp.case.split('/').next().unwrap();
-                        let read = |ext: &str| std::fs::read_to_string(spice.join(format!("{circuit}.{ext}"))).unwrap();
-                        (Plan::parse(&read("plan")).unwrap(), Some(Table::parse(&read("table")).unwrap()))
+                        let read = |ext: &str| {
+                            std::fs::read_to_string(spice.join(format!("{circuit}.{ext}"))).unwrap()
+                        };
+                        (
+                            Plan::parse(&read("plan")).unwrap(),
+                            Some(Table::parse(&read("table")).unwrap()),
+                        )
                     };
                     if blessing() {
                         // Re-derive the metrics and plots from the committed
@@ -259,7 +275,10 @@ fn gru() {
         "Gru from the torch-exported gru.json fixture, knee searched from -60 dBFS",
         Some("stave_dsp::learned::Gru"),
         |rate| {
-            let mut net = stave_dsp::learned::Gru::parse(include_str!("../../stave-dsp/tests/reference/nam/gru.json")).unwrap();
+            let mut net = stave_dsp::learned::Gru::parse(include_str!(
+                "../../stave-dsp/tests/reference/nam/gru.json"
+            ))
+            .unwrap();
             net.prepare(rate as f32);
             ticker(net)
         },
@@ -273,7 +292,11 @@ fn section(hz: f64) -> stave_dsp::learned::block::Section {
     let alpha = w.sin() / 1.4;
     let a0 = 1.0 + alpha;
     stave_dsp::learned::block::Section {
-        b: [(1.0 - w.cos()) / 2.0 / a0, (1.0 - w.cos()) / a0, (1.0 - w.cos()) / 2.0 / a0],
+        b: [
+            (1.0 - w.cos()) / 2.0 / a0,
+            (1.0 - w.cos()) / a0,
+            (1.0 - w.cos()) / 2.0 / a0,
+        ],
         a: [-2.0 * w.cos() / a0, (1.0 - alpha) / a0],
     }
 }
@@ -309,7 +332,9 @@ fn parallel_hammerstein() {
         "Block::ParallelHammerstein, order 5, two lowpass sections a branch at 2–6 kHz",
         Some("stave_dsp::learned::block::ParallelHammerstein"),
         |rate| {
-            let branches = (0..5).map(|m| Linear::Rational(vec![section(2_000.0 + 1_000.0 * f64::from(m)); 2])).collect();
+            let branches = (0..5)
+                .map(|m| Linear::Rational(vec![section(2_000.0 + 1_000.0 * f64::from(m)); 2]))
+                .collect();
             let mut block = Block::from(ParallelHammerstein::new(48_000.0, branches));
             block.prepare(rate as f32);
             ticker(block)
@@ -344,7 +369,10 @@ fn driver_large_signal() {
         "Driver, Jensen C12N (LR-2 coil), Klippel curves from limits 1.0/1.2/6 mm, 20 V a unit",
         Some("stave_dsp::physical::speaker::Driver"),
         |rate| {
-            let mut d = Driver::new(ThieleSmall::JENSEN_C12N_LR2, LargeSignal::from_limits(1.0e-3, 1.2e-3, 6e-3));
+            let mut d = Driver::new(
+                ThieleSmall::JENSEN_C12N_LR2,
+                LargeSignal::from_limits(1.0e-3, 1.2e-3, 6e-3),
+            );
             d.set_volts(20.0);
             d.prepare(rate as f32);
             ticker(d)

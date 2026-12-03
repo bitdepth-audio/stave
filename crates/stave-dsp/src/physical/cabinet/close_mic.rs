@@ -29,7 +29,11 @@ pub struct Placement {
 impl Placement {
     /// A cardioid 2.5 cm from the cone on its axis: the guitar-cabinet
     /// close microphone.
-    pub const CLOSE: Self = Self { distance: 0.025, offset: 0.0, pattern: Pattern::CARDIOID };
+    pub const CLOSE: Self = Self {
+        distance: 0.025,
+        offset: 0.0,
+        pattern: Pattern::CARDIOID,
+    };
 }
 
 /// The cone's breakup, approximated: second-order peaks and dips
@@ -46,7 +50,11 @@ pub struct Breakup {
 
 impl Breakup {
     /// A piston: no breakup.
-    pub const NONE: Self = Self { modes: [(0.0, 0.0, 0.0); MAX_MODES], count: 0, rolloff: 0.0 };
+    pub const NONE: Self = Self {
+        modes: [(0.0, 0.0, 0.0); MAX_MODES],
+        count: 0,
+        rolloff: 0.0,
+    };
 
     /// A 12-inch paper guitar cone, voiced from the shape of Jensen's
     /// published responses (`crates/stave-test/datasheet/jensen_*_spl.txt`:
@@ -74,7 +82,10 @@ impl Breakup {
     ///
     /// With more than [`MAX_MODES`] modes.
     pub fn new(modes: &[(f32, f32, f32)], rolloff: f32) -> Self {
-        assert!(modes.len() <= MAX_MODES, "Breakup takes up to {MAX_MODES} modes");
+        assert!(
+            modes.len() <= MAX_MODES,
+            "Breakup takes up to {MAX_MODES} modes"
+        );
         let mut b = Self::NONE;
         b.modes[..modes.len()].copy_from_slice(modes);
         b.count = modes.len();
@@ -262,7 +273,10 @@ impl CloseMic {
             let sin = (p.offset / (p.offset * p.offset + r * r).sqrt()).max(1e-9);
             let hz = PISTON_MINUS_3_DB * SPEED_OF_SOUND / (core::f64::consts::TAU * a * sin);
             (hz < nyquist).then(|| {
-                let mut b = Biquad::new(FilterSpec::Lowpass { frequency: Hz::new(hz as f32), q: core::f32::consts::FRAC_1_SQRT_2 });
+                let mut b = Biquad::new(FilterSpec::Lowpass {
+                    frequency: Hz::new(hz as f32),
+                    q: core::f32::consts::FRAC_1_SQRT_2,
+                });
                 b.prepare(fs as f32);
                 b
             })
@@ -272,7 +286,11 @@ impl CloseMic {
         for (k, b) in self.modes.iter_mut().enumerate() {
             match self.breakup.modes().get(k) {
                 Some(&(hz, q, db)) if f64::from(hz) < nyquist => {
-                    b.set(FilterSpec::Peak { frequency: Hz::new(hz), gain: Db::new(db), q });
+                    b.set(FilterSpec::Peak {
+                        frequency: Hz::new(hz),
+                        gain: Db::new(db),
+                        q,
+                    });
                     b.prepare(fs as f32);
                 }
                 _ => *b = Biquad::passthrough(),
@@ -280,7 +298,10 @@ impl CloseMic {
         }
         let roll = self.breakup.rolloff;
         self.rolloff = (roll > 0.0 && f64::from(roll) < nyquist).then(|| {
-            let mut b = Biquad::new(FilterSpec::Lowpass { frequency: Hz::new(roll), q: core::f32::consts::FRAC_1_SQRT_2 });
+            let mut b = Biquad::new(FilterSpec::Lowpass {
+                frequency: Hz::new(roll),
+                q: core::f32::consts::FRAC_1_SQRT_2,
+            });
             b.prepare(fs as f32);
             b
         });
@@ -293,7 +314,8 @@ impl Stage for CloseMic {
         self.driver.prepare(sample_rate);
         let a = self.driver.parameters().radius();
         let longest = (MAX_DISTANCE * MAX_DISTANCE + a * a).sqrt() / SPEED_OF_SOUND * self.rate;
-        self.line.allocate(longest.ceil() as usize + Read::NEWER + Read::OLDER + 2);
+        self.line
+            .allocate(longest.ceil() as usize + Read::NEWER + Read::OLDER + 2);
         if self.placement.distance < self.closest() {
             self.placement.distance = self.closest();
             self.refused += 1;
@@ -323,7 +345,8 @@ impl Stage for CloseMic {
         let near = self.line.interpolated(self.near);
         let far = self.line.interpolated(self.far);
         self.line.advance();
-        let mut y = ((f64::from(near) - f64::from(self.weight) * f64::from(far)) * self.scale()) as f32;
+        let mut y =
+            ((f64::from(near) - f64::from(self.weight) * f64::from(far)) * self.scale()) as f32;
         if let Some(b) = &mut self.off_axis {
             y = b.tick(y);
         }
@@ -337,6 +360,8 @@ impl Stage for CloseMic {
     }
 
     fn tail(&self) -> Tail {
-        self.driver.tail().then(Tail::Samples(self.far.ceil() as u32 + Read::OLDER as u32))
+        self.driver
+            .tail()
+            .then(Tail::Samples(self.far.ceil() as u32 + Read::OLDER as u32))
     }
 }

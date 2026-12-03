@@ -96,7 +96,9 @@ impl NoteQueue {
         if head == self.tail.load(Ordering::Acquire) {
             return None;
         }
-        let [a, b, c, _] = self.slots[head % self.slots.len()].load(Ordering::Relaxed).to_le_bytes();
+        let [a, b, c, _] = self.slots[head % self.slots.len()]
+            .load(Ordering::Relaxed)
+            .to_le_bytes();
         self.head.store(head.wrapping_add(1), Ordering::Release);
         Some([a, b, c])
     }
@@ -146,7 +148,9 @@ impl<P: Standalone> Session<P> {
         taps.publish_peaks(floor, floor);
         let plugin = P::new(&telemetry);
         let params = plugin.params();
-        params.validate().map_err(|e| format!("param table invalid: {e}"))?;
+        params
+            .validate()
+            .map_err(|e| format!("param table invalid: {e}"))?;
         let (face, presets) = (plugin.face(), plugin.presets());
         let diagnostics = Diagnostics::new(&P::INFO);
         diagnostics.watch(&telemetry);
@@ -176,12 +180,21 @@ impl<P: Standalone> Session<P> {
     fn block(&self, input: &[*mut f32], output: &[*mut f32], frames: usize) {
         let mut events = [Event::note(
             0,
-            NoteEvent { kind: NoteKind::Choke, key: -1, channel: -1, velocity: 0.0, note_id: -1 },
+            NoteEvent {
+                kind: NoteKind::Choke,
+                key: -1,
+                channel: -1,
+                velocity: 0.0,
+                note_id: -1,
+            },
         ); NOTE_SLOTS];
         let mut count = 0;
         while let Some(message) = self.notes.pop() {
             if let Some(note) = note_of(message) {
-                events[count] = Event { frame: 0, kind: EventKind::Note(note) };
+                events[count] = Event {
+                    frame: 0,
+                    kind: EventKind::Note(note),
+                };
                 count += 1;
                 if count == events.len() {
                     break;
@@ -216,14 +229,21 @@ impl<P: Standalone> Session<P> {
         }
         // SAFETY: `split_for_block` lists have no nulls, are valid for
         // `run` frames, and never alias.
-        let (inputs, outputs) = unsafe { (InputBuffer::from_raw(io.input, run), OutputBuffer::from_raw(io.output, run)) };
-        let mut block = Block::new(self.shared.sample_rate(), run, inputs, outputs).with_events(&events[..count]);
+        let (inputs, outputs) = unsafe {
+            (
+                InputBuffer::from_raw(io.input, run),
+                OutputBuffer::from_raw(io.output, run),
+            )
+        };
+        let mut block = Block::new(self.shared.sample_rate(), run, inputs, outputs)
+            .with_events(&events[..count]);
         // SAFETY: as above.
         let input_peaks = unsafe { runtime::peaks(io.input, run) };
         let block_id = self.telemetry.tick_block();
         let started = std::time::Instant::now();
         plugin.process(&mut block);
-        let cpu = started.elapsed().as_secs_f64() / (frames as f64 / f64::from(self.shared.sample_rate()));
+        let cpu = started.elapsed().as_secs_f64()
+            / (frames as f64 / f64::from(self.shared.sample_rate()));
         if bypass.is_some() {
             // SAFETY: the output channels are writable for `run`.
             unsafe { gate.mix(bypassed, output, run) };
@@ -278,23 +298,44 @@ impl<P: Standalone> Instance for Session<P> {
 
     fn takes_notes(&self) -> bool {
         use stave_core::Feature as F;
-        P::INFO.features.iter().any(|f| matches!(f, F::Instrument | F::Synthesizer | F::Sampler | F::Drum | F::NoteEffect))
-            || self.layout.input.is_none()
+        P::INFO.features.iter().any(|f| {
+            matches!(
+                f,
+                F::Instrument | F::Synthesizer | F::Sampler | F::Drum | F::NoteEffect
+            )
+        }) || self.layout.input.is_none()
     }
 
     fn prepare(&self, sample_rate: f32, max_frames: usize) {
-        let Some(mut proc) = self.plugin.claim_with_retry(runtime::state::STATE_CLAIM_WAIT) else {
-            self.diagnostics.report("prepare", &CallError::ProcessorBusy);
+        let Some(mut proc) = self
+            .plugin
+            .claim_with_retry(runtime::state::STATE_CLAIM_WAIT)
+        else {
+            self.diagnostics
+                .report("prepare", &CallError::ProcessorBusy);
             return;
         };
         self.shared.set_sample_rate(sample_rate);
         self.shared.set_max_frames(max_frames as u32);
         let env = Environment::new(sample_rate, max_frames).with_layout(self.layout);
-        let in_channels = P::LAYOUTS.iter().map(|l| l.input_channels()).max().unwrap_or(0);
-        let latency = self.guard.run(&self.diagnostics, "prepare", || 0, || proc.prepare(&env, in_channels));
+        let in_channels = P::LAYOUTS
+            .iter()
+            .map(|l| l.input_channels())
+            .max()
+            .unwrap_or(0);
+        let latency = self.guard.run(
+            &self.diagnostics,
+            "prepare",
+            || 0,
+            || proc.prepare(&env, in_channels),
+        );
         self.shared.set_latency(latency);
         self.shared.set_activated(true);
-        self.diagnostics.event(stave_core::telemetry::Event::Prepare { sample_rate, max_block: max_frames as u32 });
+        self.diagnostics
+            .event(stave_core::telemetry::Event::Prepare {
+                sample_rate,
+                max_block: max_frames as u32,
+            });
     }
 
     unsafe fn process(&self, input: &[*mut f32], output: &[*mut f32], frames: usize) {
@@ -316,7 +357,12 @@ impl<P: Standalone> Instance for Session<P> {
     }
 
     fn save(&self) -> Vec<u8> {
-        runtime::state::save(&self.plugin, self.params.as_ref(), &self.store, &self.diagnostics)
+        runtime::state::save(
+            &self.plugin,
+            self.params.as_ref(),
+            &self.store,
+            &self.diagnostics,
+        )
     }
 
     fn load(&self, bytes: &[u8]) -> Result<(), CallError> {
@@ -324,7 +370,12 @@ impl<P: Standalone> Instance for Session<P> {
     }
 
     fn controller(&self, sink: Box<dyn GestureSink>) -> PluginController {
-        PluginController::new(self.params.clone(), self.telemetry.clone(), self.presets.clone(), sink)
+        PluginController::new(
+            self.params.clone(),
+            self.telemetry.clone(),
+            self.presets.clone(),
+            sink,
+        )
     }
 
     fn face(&self) -> Option<Face> {
@@ -337,7 +388,11 @@ impl<P: Standalone> Instance for Session<P> {
 
     fn values(&self, out: &mut Vec<f64>) {
         out.clear();
-        out.extend((0..self.params.count()).filter_map(|i| self.params.by_index(i)).map(|p| p.value()));
+        out.extend(
+            (0..self.params.count())
+                .filter_map(|i| self.params.by_index(i))
+                .map(|p| p.value()),
+        );
     }
 }
 
@@ -355,13 +410,31 @@ mod tests {
     }
 
     impl stave_core::runtime::Erased for Half {
-        const INFO: stave_core::Info = stave_core::Info { id: "test.half", name: "Half", vendor: "test", ..stave_core::Info::EFFECT };
+        const INFO: stave_core::Info = stave_core::Info {
+            id: "test.half",
+            name: "Half",
+            vendor: "test",
+            ..stave_core::Info::EFFECT
+        };
         fn new(_telemetry: &Telemetry) -> Self {
-            Half { extra: b"fresh".to_vec() }
+            Half {
+                extra: b"fresh".to_vec(),
+            }
         }
         fn process(&mut self, block: &mut Block<'_>) {
-            let on = |e: &&Event| matches!(e.kind, EventKind::Note(NoteEvent { kind: NoteKind::On, .. }));
-            NOTES.fetch_add(block.events().iter().filter(on).count() as u32, Ordering::Relaxed);
+            let on = |e: &&Event| {
+                matches!(
+                    e.kind,
+                    EventKind::Note(NoteEvent {
+                        kind: NoteKind::On,
+                        ..
+                    })
+                )
+            };
+            NOTES.fetch_add(
+                block.events().iter().filter(on).count() as u32,
+                Ordering::Relaxed,
+            );
             for c in 0..2 {
                 let x: Vec<f32> = block.input().channel(c).to_vec();
                 for (y, x) in block.output().channel_mut(c).iter_mut().zip(x) {
@@ -403,7 +476,13 @@ mod tests {
     fn midi_note_ons_reach_the_next_block_and_other_messages_do_not() {
         let s = Session::<Half>::new().unwrap();
         s.prepare(48_000.0, 64);
-        for m in [[0x90, 60, 100], [0x90, 60, 0], [0x80, 61, 0], [0xB0, 1, 64], [0x91, 62, 1]] {
+        for m in [
+            [0x90, 60, 100],
+            [0x90, 60, 0],
+            [0x80, 61, 0],
+            [0xB0, 1, 64],
+            [0x91, 62, 1],
+        ] {
             s.midi(m);
         }
         run(&s, 8);
@@ -423,11 +502,28 @@ mod tests {
 
     #[test]
     fn note_of_reads_on_off_and_ignores_the_rest() {
-        assert!(matches!(note_of([0x93, 64, 127]), Some(NoteEvent { kind: NoteKind::On, key: 64, channel: 3, .. })));
-        assert!(matches!(note_of([0x90, 64, 0]), Some(NoteEvent { kind: NoteKind::Off, .. })));
+        assert!(matches!(
+            note_of([0x93, 64, 127]),
+            Some(NoteEvent {
+                kind: NoteKind::On,
+                key: 64,
+                channel: 3,
+                ..
+            })
+        ));
+        assert!(matches!(
+            note_of([0x90, 64, 0]),
+            Some(NoteEvent {
+                kind: NoteKind::Off,
+                ..
+            })
+        ));
         assert!(note_of([0xE0, 0, 64]).is_none());
         let q = NoteQueue::new(2);
         assert!(q.push([1, 2, 3]) && q.push([4, 5, 6]) && !q.push([7, 8, 9]));
-        assert_eq!((q.pop(), q.pop(), q.pop()), (Some([1, 2, 3]), Some([4, 5, 6]), None));
+        assert_eq!(
+            (q.pop(), q.pop(), q.pop()),
+            (Some([1, 2, 3]), Some([4, 5, 6]), None)
+        );
     }
 }

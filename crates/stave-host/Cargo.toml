@@ -22,6 +22,22 @@ stave-core.workspace = true
 crossbeam-queue = "0.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# CLAP hosting (src/clap/): clack's host side, pinned to one commit (it
+# is not on crates.io). clap-sys is the ABI clack is written against.
+clack-host = { git = "https://github.com/prokopyl/clack", rev = "3f9b32dc47eeb5a500a9f589e84ee3eb20b44ae6" }
+clack-extensions = { git = "https://github.com/prokopyl/clack", rev = "3f9b32dc47eeb5a500a9f589e84ee3eb20b44ae6", features = [
+    "clack-host",
+    "audio-ports",
+    "latency",
+    "log",
+    "note-ports",
+    "params",
+    "state",
+    "tail",
+    "thread-check",
+    "thread-pool",
+] }
+clap-sys = "0.5"
 
 [dev-dependencies]
 assert_no_alloc = "1"

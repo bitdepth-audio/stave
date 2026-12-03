@@ -115,8 +115,16 @@ impl ViewId {
         let name = name.to_ascii_lowercase();
         ViewId::ALL
             .into_iter()
-            .find(|v| v.label().eq_ignore_ascii_case(&name) || format!("{v:?}").eq_ignore_ascii_case(&name))
-            .or_else(|| Mode::ALL.into_iter().find(|m| m.label().eq_ignore_ascii_case(&name)).map(Mode::first))
+            .find(|v| {
+                v.label().eq_ignore_ascii_case(&name)
+                    || format!("{v:?}").eq_ignore_ascii_case(&name)
+            })
+            .or_else(|| {
+                Mode::ALL
+                    .into_iter()
+                    .find(|m| m.label().eq_ignore_ascii_case(&name))
+                    .map(Mode::first)
+            })
     }
 }
 
@@ -137,7 +145,13 @@ pub enum Mode {
 }
 
 impl Mode {
-    pub const ALL: [Mode; 5] = [Mode::Play, Mode::Listen, Mode::Measure, Mode::Validate, Mode::Debug];
+    pub const ALL: [Mode; 5] = [
+        Mode::Play,
+        Mode::Listen,
+        Mode::Measure,
+        Mode::Validate,
+        Mode::Debug,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -311,7 +325,10 @@ mod tests {
     #[test]
     fn every_view_belongs_to_exactly_the_mode_that_lists_it() {
         for v in ViewId::ALL {
-            let owners: Vec<Mode> = Mode::ALL.into_iter().filter(|m| m.views().contains(&v)).collect();
+            let owners: Vec<Mode> = Mode::ALL
+                .into_iter()
+                .filter(|m| m.views().contains(&v))
+                .collect();
             assert_eq!(owners, [v.mode()], "{v:?}");
         }
     }

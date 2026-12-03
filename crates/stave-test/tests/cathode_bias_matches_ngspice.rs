@@ -49,7 +49,9 @@ fn stimulus(deck: &Netlist) -> impl Fn(f64) -> f64 {
         .elements()
         .iter()
         .filter_map(|e| match &e.kind {
-            ElementKind::VoltageSource { source, .. } if source.signal.is_some() => Some(source.clone()),
+            ElementKind::VoltageSource { source, .. } if source.signal.is_some() => {
+                Some(source.clone())
+            }
             _ => None,
         })
         .collect();
@@ -125,10 +127,18 @@ fn hand_run(name: &str, oversample: u32, mut tick: impl FnMut(f64) -> f64) -> Ve
 /// against the reference's within `tau` (relative).
 fn judge(name: &str, label: &str, run: &[f64], budget: f64, tau: f64) -> Outcome {
     let reference = Reference::ngspice(name);
-    let (tr, tm) = (recovery(reference.values(), reference.abscissa()), recovery(run, reference.abscissa()));
+    let (tr, tm) = (
+        recovery(reference.values(), reference.abscissa()),
+        recovery(run, reference.abscissa()),
+    );
     let e = (tm / tr - 1.0).abs();
     println!("{name}, {label}: 1/e recovery {:.3} ms vs ngspice's {:.3} ms ({e:.2e} relative, budget {tau:e})", tm * 1e3, tr * 1e3);
-    assert!(e <= tau, "{name}, {label}: recovery {:.3} ms vs {:.3} ms, {e:.3e} relative over {tau:e}", tm * 1e3, tr * 1e3);
+    assert!(
+        e <= tau,
+        "{name}, {label}: recovery {:.3} ms vs {:.3} ms, {e:.3e} relative over {tau:e}",
+        tm * 1e3,
+        tr * 1e3
+    );
     Case::ngspice(name)
         .named(format!("{name}, {label}"))
         .budget(Metric::NormalizedRms, budget)
@@ -171,9 +181,13 @@ fn bursts_on_circuit_dk_match_ngspice() {
 fn triode_cathode_bias_matches_ngspice() {
     let name = "triode_stage_cathode_burst";
     let mut t = Triode::new();
-    t.set_level_policy(LevelPolicy::Physical { reference_drive: 1.0 });
+    t.set_level_policy(LevelPolicy::Physical {
+        reference_drive: 1.0,
+    });
     t.set_grid_drive(1.0);
-    t.set_bias(Bias::Cathode { bypass_farads: TRIODE_CATHODE_FARADS });
+    t.set_bias(Bias::Cathode {
+        bypass_farads: TRIODE_CATHODE_FARADS,
+    });
     t.prepare(4.0 * 48_000.0);
     let rest = -t.frame_params().0;
     let run = hand_run(name, 4, |x| {
@@ -193,7 +207,9 @@ fn triode_cathode_bias_matches_ngspice() {
 fn push_pull_cathode_bias_matches_ngspice() {
     let name = "push_pull_cathode_burst";
     let mut p = PushPull::new();
-    p.set_bias(Bias::Cathode { bypass_farads: PUSH_PULL_CATHODE_FARADS });
+    p.set_bias(Bias::Cathode {
+        bypass_farads: PUSH_PULL_CATHODE_FARADS,
+    });
     p.prepare(4.0 * 48_000.0);
     let run = hand_run(name, 4, |x| {
         p.tick(x as f32);

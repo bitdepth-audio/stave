@@ -29,7 +29,8 @@ pub fn convert_rate(x: &[f32], from: f64, to: f64) -> Vec<f32> {
                     (std::f64::consts::PI * u).sin() / (std::f64::consts::PI * u)
                 };
                 let w = u / HALF as f64; // −1 … 1
-                let win = 0.42 + 0.5 * (std::f64::consts::PI * w).cos()
+                let win = 0.42
+                    + 0.5 * (std::f64::consts::PI * w).cos()
                     + 0.08 * (2.0 * std::f64::consts::PI * w).cos();
                 acc += f64::from(x[i as usize]) * sinc * win * cutoff;
             }

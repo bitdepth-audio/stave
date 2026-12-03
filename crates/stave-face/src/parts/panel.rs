@@ -4,8 +4,8 @@ use std::sync::Arc;
 use std::vec;
 use std::vec::Vec;
 
-use stave_ui::layout::Rect;
 use crate::photo::{mix, mul, smoothstep, Rgb};
+use stave_ui::layout::Rect;
 use stave_ui::{Dim, Edges};
 
 use crate::material::{self, cov, RRect};
@@ -42,6 +42,30 @@ pub struct Grille {
     pub side: Side,
     pub height: f64,
     pub badge: Option<&'static str>,
+    pub cloth: Cloth,
+    pub logo: Logo,
+}
+
+/// The grille's material.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Default)]
+pub enum Cloth {
+    /// Salt-and-pepper basketweave: light threads flecked through.
+    #[default]
+    Salt,
+    /// A plain, even basketweave in the grille colour.
+    Weave,
+    /// Perforated metal: a fine hex of round holes (modern heads).
+    Mesh,
+}
+
+/// How the badge text is set on the grille.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Default)]
+pub enum Logo {
+    /// Black serif letters on a chrome plate.
+    #[default]
+    Plate,
+    /// Wide-set metal letters straight on the grille, over a short rule.
+    Letters,
 }
 
 /// The enclosure, wrapping the whole face: the hardware form, the desk
@@ -79,7 +103,10 @@ impl Panel {
     }
     pub fn rack(units: u32) -> Self {
         Panel {
-            form: Form::Rack { units, handles: false },
+            form: Form::Rack {
+                units,
+                handles: false,
+            },
             margin: 18.0,
             pad: 18.0,
             screws: false,
@@ -88,7 +115,10 @@ impl Panel {
     /// Rack handles beside the ears (only on a rack form).
     pub fn handles(mut self) -> Self {
         if let Form::Rack { units, .. } = self.form {
-            self.form = Form::Rack { units, handles: true };
+            self.form = Form::Rack {
+                units,
+                handles: true,
+            };
         }
         self
     }
@@ -102,13 +132,35 @@ impl Panel {
     }
     /// A grille band on an amp head (or the cabinet's grille).
     pub fn grille(mut self, side: Side, height: f64, badge: Option<&'static str>) -> Self {
-        let g = Grille { side, height, badge };
+        let g = Grille {
+            side,
+            height,
+            badge,
+            cloth: Cloth::default(),
+            logo: Logo::default(),
+        };
         match self.form {
             Form::AmpHead { .. } => self.form = Form::AmpHead { grille: Some(g) },
             Form::Cabinet { .. } => self.form = Form::Cabinet { grille: g },
             _ => {}
         }
         self
+    }
+    /// The grille's cloth (after `grille`).
+    pub fn cloth(mut self, cloth: Cloth) -> Self {
+        self.edit_grille(|g| g.cloth = cloth);
+        self
+    }
+    /// Set the badge as metal letters on the grille (after `grille`).
+    pub fn letters(mut self) -> Self {
+        self.edit_grille(|g| g.logo = Logo::Letters);
+        self
+    }
+    fn edit_grille(&mut self, f: impl FnOnce(&mut Grille)) {
+        match &mut self.form {
+            Form::AmpHead { grille: Some(g) } | Form::Cabinet { grille: g } => f(g),
+            _ => {}
+        }
     }
     pub fn cabinet() -> Self {
         Panel {
@@ -117,6 +169,8 @@ impl Panel {
                     side: Side::Top,
                     height: 260.0,
                     badge: None,
+                    cloth: Cloth::default(),
+                    logo: Logo::default(),
                 },
             },
             margin: 22.0,
@@ -131,7 +185,12 @@ impl Panel {
         let m = self.margin;
         match self.form {
             Form::Pedal => Edges::all(m),
-            Form::Rack { .. } => Edges { t: m, r: m + EAR, b: m, l: m + EAR },
+            Form::Rack { .. } => Edges {
+                t: m,
+                r: m + EAR,
+                b: m,
+                l: m + EAR,
+            },
             Form::AmpHead { grille } => {
                 let g = grille.map_or(0.0, |g| g.height + 14.0);
                 let (t, b) = match grille.map(|g| g.side) {
@@ -139,12 +198,26 @@ impl Panel {
                     Some(Side::Bottom) => (0.0, g),
                     None => (0.0, 0.0),
                 };
-                Edges { t: m + TOLEX + t, r: m + TOLEX, b: m + TOLEX + b, l: m + TOLEX }
+                Edges {
+                    t: m + TOLEX + t,
+                    r: m + TOLEX,
+                    b: m + TOLEX + b,
+                    l: m + TOLEX,
+                }
             }
             Form::Cabinet { grille } => {
                 let g = grille.height + 14.0;
-                let (t, b) = if grille.side == Side::Top { (g, 0.0) } else { (0.0, g) };
-                Edges { t: m + TOLEX + t, r: m + TOLEX, b: m + TOLEX + b, l: m + TOLEX }
+                let (t, b) = if grille.side == Side::Top {
+                    (g, 0.0)
+                } else {
+                    (0.0, g)
+                };
+                Edges {
+                    t: m + TOLEX + t,
+                    r: m + TOLEX,
+                    b: m + TOLEX + b,
+                    l: m + TOLEX,
+                }
             }
         }
     }
@@ -155,7 +228,15 @@ impl Panel {
             .height(Dim::Fill(1.0));
         let e = self.plate_insets();
         let p = self.pad;
-        let mut kids = vec![bg, content.margin_edges(Edges { t: e.t + p, r: e.r + p, b: e.b + p, l: e.l + p })];
+        let mut kids = vec![
+            bg,
+            content.margin_edges(Edges {
+                t: e.t + p,
+                r: e.r + p,
+                b: e.b + p,
+                l: e.l + p,
+            }),
+        ];
         if let Form::Rack { units, .. } = self.form {
             // A strut: at least `units` rack units tall.
             kids.push(stave_ui::boxed(vec![]).size(0.0, units as f64 * RACK_U + 2.0 * self.margin));
@@ -188,7 +269,13 @@ impl PanelPart {
     fn bake_pedal(&self, r: Rect, cx: &mut Bake<'_>) {
         let th = cx.theme;
         let m = self.0.margin;
-        let case = RRect::new(r.x + m, r.y + m, r.w - 2.0 * m, r.h - 2.0 * m - WALL, th.finish.radius);
+        let case = RRect::new(
+            r.x + m,
+            r.y + m,
+            r.w - 2.0 * m,
+            r.h - 2.0 * m - WALL,
+            th.finish.radius,
+        );
         let (fw, fh) = cx.face;
         let (surface, finish, desk_c) = (th.finish.surface, th.finish.coat, th.finish.desk);
         let shadows = cx.shadows;
@@ -207,15 +294,23 @@ impl PanelPart {
                 return c;
             }
             let n = case.bevel(x, y, 9.0);
-            let fall = 1.06 - 0.16 * (((x - case.cx) / (2.0 * case.hw)) * 0.4 + ((y - case.cy) / (2.0 * case.hh)) * 0.6);
-            let lit = mul(material::surface(finish, surface, x, y, n), fall * shadows.light(x, y));
+            let fall = 1.06
+                - 0.16
+                    * (((x - case.cx) / (2.0 * case.hw)) * 0.4
+                        + ((y - case.cy) / (2.0 * case.hh)) * 0.6);
+            let lit = mul(
+                material::surface(finish, surface, x, y, n),
+                fall * shadows.light(x, y),
+            );
             mix(c, lit, cov(d, scale))
         });
         cx.image(r.x, r.y, r.w, r.h, img);
         if self.0.screws {
             let inset = 13.0;
             let sr = 5.0;
-            let screw = material::sprite(2.0 * sr + 2.0, scale, |dx, dy| material::screw(dx, dy, sr, scale));
+            let screw = material::sprite(2.0 * sr + 2.0, scale, |dx, dy| {
+                material::screw(dx, dy, sr, scale)
+            });
             let (x0, y0, x1, y1) = (
                 case.cx - case.hw + inset,
                 case.cy - case.hh + inset,
@@ -223,7 +318,13 @@ impl PanelPart {
                 case.cy + case.hh - inset,
             );
             for (sx, sy) in [(x0, y0), (x1, y0), (x0, y1), (x1, y1)] {
-                cx.image(sx - sr - 1.0, sy - sr - 1.0, 2.0 * sr + 2.0, 2.0 * sr + 2.0, screw.clone());
+                cx.image(
+                    sx - sr - 1.0,
+                    sy - sr - 1.0,
+                    2.0 * sr + 2.0,
+                    2.0 * sr + 2.0,
+                    screw.clone(),
+                );
             }
         }
     }
@@ -247,7 +348,10 @@ impl PanelPart {
                 return c;
             }
             let n = plate.bevel(x, y, 3.0);
-            let mut lit = mul(material::surface(finish, surface, x, y, n), shadows.light(x, y));
+            let mut lit = mul(
+                material::surface(finish, surface, x, y, n),
+                shadows.light(x, y),
+            );
             let seam = ((x - seam_l).abs()).min((x - seam_r).abs());
             lit = mul(lit, 1.0 - 0.35 * (1.0 - smoothstep(0.3, 1.1, seam)));
             mix(c, lit, cov(d, scale))
@@ -255,7 +359,9 @@ impl PanelPart {
         cx.image(r.x, r.y, r.w, r.h, img);
         // Mounting slots, one rack unit apart, in each ear.
         let (hl, sr) = (6.0, 3.6);
-        let slot = material::sprite(2.0 * (hl + sr) + 4.0, scale, |dx, dy| material::rack_slot(dx, dy, hl, sr, scale));
+        let slot = material::sprite(2.0 * (hl + sr) + 4.0, scale, |dx, dy| {
+            material::rack_slot(dx, dy, hl, sr, scale)
+        });
         let ss = 2.0 * (hl + sr) + 4.0;
         let top = plate.cy - plate.hh;
         let bottom = plate.cy + plate.hh;
@@ -270,7 +376,10 @@ impl PanelPart {
         } else if let Some(last) = ys.last_mut() {
             *last = (*last).max(bottom - RACK_U * 0.25);
         }
-        for ex in [plate.cx - plate.hw + EAR / 2.0, plate.cx + plate.hw - EAR / 2.0] {
+        for ex in [
+            plate.cx - plate.hw + EAR / 2.0,
+            plate.cx + plate.hw - EAR / 2.0,
+        ] {
             for &sy in &ys {
                 cx.image(ex - ss / 2.0, sy - ss / 2.0, ss, ss, slot.clone());
             }
@@ -280,7 +389,8 @@ impl PanelPart {
             let hw = 14.0;
             let hh = len + 14.0;
             let handle = material::bake_rgba(hw, hh, scale, |x, y| {
-                material::rack_handle(x - hw / 2.0, y - hh / 2.0, len, 4.5, scale).unwrap_or(([0.0; 3], 0.0))
+                material::rack_handle(x - hw / 2.0, y - hh / 2.0, len, 4.5, scale)
+                    .unwrap_or(([0.0; 3], 0.0))
             });
             for hx in [seam_l + 12.0, seam_r - 12.0] {
                 cx.image(hx - hw / 2.0, plate.cy - hh / 2.0, hw, hh, handle.clone());
@@ -303,7 +413,14 @@ impl PanelPart {
             RRect::new(face.cx - face.hw, y, face.hw * 2.0, h, 5.0)
         });
         let (fw, fh) = cx.face;
-        let (surface, finish, desk_c, tolex, pipe, cloth) = (th.finish.surface, th.finish.coat, th.finish.desk, th.coverings.tolex, th.coverings.piping, th.coverings.grille);
+        let (surface, finish, desk_c, tolex, pipe, cloth) = (
+            th.finish.surface,
+            th.finish.coat,
+            th.finish.desk,
+            th.coverings.tolex,
+            th.coverings.piping,
+            th.coverings.grille,
+        );
         let shadows = cx.shadows;
         let scale = cx.scale;
         let img = material::bake(r.w, r.h, scale, |lx, ly| {
@@ -316,15 +433,27 @@ impl PanelPart {
             // The box: tolex wrapped over rounded edges.
             let n = bx.bevel(x, y, 10.0);
             let fall = 1.05 - 0.14 * ((y - bx.cy) / (2.0 * bx.hh));
-            c = mix(c, mul(material::tolex(tolex, x, y, n), fall * shadows.light(x, y)), cov(d, scale));
+            c = mix(
+                c,
+                mul(material::tolex(tolex, x, y, n), fall * shadows.light(x, y)),
+                cov(d, scale),
+            );
             // The grille band, recessed behind its own piping.
             if let Some(g) = grille_rect {
                 let dg = g.sd(x, y);
                 if dg < 1.0 {
-                    let inner = 1.0 - 0.45 * (1.0 - smoothstep(0.0, 9.0, -g.shifted(2.0, 3.0).sd(x, y)));
-                    c = mix(c, mul(material::grille(cloth, x, y), inner), cov(dg, scale));
+                    let inner =
+                        1.0 - 0.45 * (1.0 - smoothstep(0.0, 9.0, -g.shifted(2.0, 3.0).sd(x, y)));
+                    let gc = grille.map_or(Cloth::Salt, |g| g.cloth);
+                    c = mix(
+                        c,
+                        mul(material::grille(gc, cloth, x, y), inner),
+                        cov(dg, scale),
+                    );
                 }
-                if let Some((pc, a)) = material::piping(pipe, g.sd(x, y) - 3.0, 2.2, grad(&g, x, y), scale) {
+                if let Some((pc, a)) =
+                    material::piping(pipe, g.sd(x, y) - 3.0, 2.2, grad(&g, x, y), scale)
+                {
                     c = mix(c, pc, a);
                 }
             }
@@ -332,7 +461,10 @@ impl PanelPart {
             let dp = face.sd(x, y);
             if dp < 1.0 {
                 let pn = face.bevel(x, y, 2.5);
-                let lit = mul(material::surface(finish, surface, x, y, pn), shadows.light(x, y));
+                let lit = mul(
+                    material::surface(finish, surface, x, y, pn),
+                    shadows.light(x, y),
+                );
                 c = mix(c, lit, cov(dp, scale));
             }
             if let Some((pc, a)) = material::piping(pipe, dp - 4.5, 2.2, grad(&face, x, y), scale) {
@@ -347,43 +479,102 @@ impl PanelPart {
             let (cx0, cy0) = (bx.cx - sx * bx.hw, bx.cy - sy * bx.hh);
             let size = cs + 4.0;
             let img = material::bake_rgba(size, size, scale, |x, y| {
-                let (dx, dy) = (if sx > 0.0 { x } else { x - size }, if sy > 0.0 { y } else { y - size });
+                let (dx, dy) = (
+                    if sx > 0.0 { x } else { x - size },
+                    if sy > 0.0 { y } else { y - size },
+                );
                 material::corner(dx, dy, cs, sx, sy, scale).unwrap_or(([0.0; 3], 0.0))
             });
-            let (ix, iy) = (if sx > 0.0 { cx0 } else { cx0 - size }, if sy > 0.0 { cy0 } else { cy0 - size });
+            let (ix, iy) = (
+                if sx > 0.0 { cx0 } else { cx0 - size },
+                if sy > 0.0 { cy0 } else { cy0 - size },
+            );
             cx.image(ix, iy, size, size, img);
         }
-        // The logo badge on the grille.
-        if let (Some(g), Some(text)) = (grille_rect, grille.and_then(|g| g.badge)) {
-            let ty = &th.typography;
-            let size = (g.hh * 0.55).clamp(14.0, 40.0);
-            let w = text.chars().count() as f64 * size * 0.62 + size * 1.2;
-            let h = size * 1.5;
-            let (bx0, by0) = (g.cx - w / 2.0, g.cy - h / 2.0);
-            let plate = RRect::new(0.0, 0.0, w, h, h * 0.3);
-            let metal = th.coverings.badge;
-            let img = material::bake_rgba(w, h, scale, |x, y| {
-                let d = plate.sd(x, y);
-                if d > 0.5 {
-                    return ([0.0; 3], 0.0);
+        // The logo on the grille.
+        if let (Some(g), Some(gr)) = (grille_rect, grille) {
+            if let Some(text) = gr.badge {
+                match gr.logo {
+                    Logo::Plate => badge_plate(cx, &g, text),
+                    Logo::Letters => badge_letters(cx, &g, text),
                 }
-                let n = plate.bevel(x, y, 3.0);
-                (crate::photo::chrome(n, metal), cov(d, scale))
-            });
-            cx.image(bx0, by0, w, h, img);
-            let mut font = ty.title;
-            font.family = stave_ui::scene::Family::Serif;
-            font.weight = 800;
-            font.tracking = 0.04;
-            cx.scene.text_in(
-                stave_ui::scene::pt(g.cx, g.cy + size * 0.34),
-                text,
-                size,
-                stave_ui::style::Color::rgba(0.08, 0.07, 0.07, 0.92),
-                font,
-            );
+            }
         }
     }
+}
+
+/// Black serif letters on a chrome plate.
+fn badge_plate(cx: &mut Bake<'_>, g: &RRect, text: &str) {
+    let (th, scale) = (cx.theme, cx.scale);
+    let ty = &th.typography;
+    let size = (g.hh * 0.55).clamp(14.0, 40.0);
+    let w = text.chars().count() as f64 * size * 0.62 + size * 1.2;
+    let h = size * 1.5;
+    let (bx0, by0) = (g.cx - w / 2.0, g.cy - h / 2.0);
+    let plate = RRect::new(0.0, 0.0, w, h, h * 0.3);
+    let metal = th.coverings.badge;
+    let img = material::bake_rgba(w, h, scale, |x, y| {
+        let d = plate.sd(x, y);
+        if d > 0.5 {
+            return ([0.0; 3], 0.0);
+        }
+        let n = plate.bevel(x, y, 3.0);
+        (crate::photo::chrome(n, metal), cov(d, scale))
+    });
+    cx.image(bx0, by0, w, h, img);
+    let mut font = ty.title;
+    font.family = stave_ui::scene::Family::Serif;
+    font.weight = 800;
+    font.tracking = 0.04;
+    cx.scene.text_in(
+        stave_ui::scene::pt(g.cx, g.cy + size * 0.34),
+        text,
+        size,
+        stave_ui::style::Color::rgba(0.08, 0.07, 0.07, 0.92),
+        font,
+    );
+}
+
+/// Wide-set metal letters straight on the grille over a short accent
+/// rule: a cast-metal logotype, lit from above with a shadow under it.
+fn badge_letters(cx: &mut Bake<'_>, g: &RRect, text: &str) {
+    use stave_ui::scene::{pt, Family};
+    use stave_ui::style::Color;
+    let th = cx.theme;
+    let size = (g.hh * 0.62).clamp(16.0, 46.0);
+    let mut font = th.typography.title;
+    font.family = Family::Sans;
+    font.weight = 400;
+    font.tracking = 0.42;
+    let base = pt(g.cx, g.cy + size * 0.30);
+    let m = th.coverings.badge;
+    let metal = |k: f64, a: f64| {
+        Color::rgba(
+            (m[0] * k).min(1.0),
+            (m[1] * k).min(1.0),
+            (m[2] * k).min(1.0),
+            a,
+        )
+    };
+    // Shadow, a dark rim below, then the face.
+    cx.scene.text_in(
+        pt(base.x + 1.2, base.y + 2.0),
+        text,
+        size,
+        Color::rgba(0.0, 0.0, 0.0, 0.7),
+        font,
+    );
+    cx.scene
+        .text_in(pt(base.x, base.y + 0.8), text, size, metal(0.45, 1.0), font);
+    cx.scene.text_in(base, text, size, metal(1.0, 1.0), font);
+    // The rule under the letters, in the accent.
+    let rule_w = size * 1.6;
+    let y = base.y + size * 0.42;
+    let accent = th.palette.accent;
+    cx.scene.solid(
+        stave_ui::scene::Path::rect(pt(g.cx - rule_w / 2.0, y), rule_w, 1.6),
+        accent,
+    );
 }
 
 /// The outward direction of a rounded rectangle's edge near (x, y).
@@ -407,9 +598,17 @@ impl Plate {
             .height(Dim::Fill(1.0));
         let top = if self.title.is_some() { 30.0 } else { 16.0 };
         // A plate takes its share of the row and centres what it holds.
-        stave_ui::stack(vec![bg, content.margin_edges(Edges { t: top, r: 18.0, b: 14.0, l: 18.0 })])
-            .width(Dim::Fill(1.0))
-            .justify(stave_ui::Justify::Center)
+        stave_ui::stack(vec![
+            bg,
+            content.margin_edges(Edges {
+                t: top,
+                r: 18.0,
+                b: 14.0,
+                l: 18.0,
+            }),
+        ])
+        .width(Dim::Fill(1.0))
+        .justify(stave_ui::Justify::Center)
     }
 }
 
@@ -424,7 +623,9 @@ impl Part for PlatePart {
     /// this is its floor).
     fn size(&self, th: &Theme, fonts: &dyn stave_ui::Fonts) -> (f64, f64) {
         let ty = &th.typography;
-        let w = self.0.title.map_or(0.0, |t| fonts.width(t, ty.caption_size, &ty.caption) + 2.0 * PLATE_TITLE_X);
+        let w = self.0.title.map_or(0.0, |t| {
+            fonts.width(t, ty.caption_size, &ty.caption) + 2.0 * PLATE_TITLE_X
+        });
         (w, 0.0)
     }
 
@@ -445,7 +646,11 @@ impl Part for PlatePart {
             let mut c = mul(floor, inner * shadows.light(x, y));
             // The lip: a thin chamfer catching the light on the far edge.
             let rim = 1.0 - smoothstep(0.0, 1.6, -d);
-            let lit_edge = smoothstep(-0.2, 0.6, ((x - plate.cx) / plate.hw) * 0.4 + ((y - plate.cy) / plate.hh) * 0.6);
+            let lit_edge = smoothstep(
+                -0.2,
+                0.6,
+                ((x - plate.cx) / plate.hw) * 0.4 + ((y - plate.cy) / plate.hh) * 0.6,
+            );
             c = mix(c, mul(base, 0.55 + 0.9 * lit_edge), rim * 0.8);
             (c, cov(d, scale))
         });
@@ -453,8 +658,13 @@ impl Part for PlatePart {
         if let Some(t) = self.0.title {
             let ty = &th.typography;
             let font = ty.caption.align(stave_ui::scene::TextAlign::Left);
-            cx.scene
-                .text_in(stave_ui::scene::pt(r.x + PLATE_TITLE_X, r.y + 19.0), t, ty.caption_size, th.palette.ink_soft, font);
+            cx.scene.text_in(
+                stave_ui::scene::pt(r.x + PLATE_TITLE_X, r.y + 19.0),
+                t,
+                ty.caption_size,
+                th.palette.ink_soft,
+                font,
+            );
         }
     }
 }

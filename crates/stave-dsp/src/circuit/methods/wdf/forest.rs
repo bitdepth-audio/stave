@@ -15,9 +15,16 @@ use crate::circuit::netlist::Node;
 pub(crate) enum Kind {
     Resistor,
     /// `initial_volts` is the element's `IC=`.
-    Capacitor { farads: f64, initial_volts: Option<f64> },
+    Capacitor {
+        farads: f64,
+        initial_volts: Option<f64>,
+    },
     /// `ordinal` numbers it among the netlist's inductors, in order.
-    Inductor { henries: f64, initial_amps: Option<f64>, ordinal: usize },
+    Inductor {
+        henries: f64,
+        initial_amps: Option<f64>,
+        ordinal: usize,
+    },
     /// An ideal voltage source: zero port resistance, adaptable only in
     /// series with something that has some.
     Source,
@@ -170,7 +177,8 @@ impl Forest {
             }
             for j in i + 1..edges.len() {
                 let (a, b) = (edges[i], edges[j]);
-                let same = (a.plus == b.plus && a.minus == b.minus) || (a.plus == b.minus && a.minus == b.plus);
+                let same = (a.plus == b.plus && a.minus == b.minus)
+                    || (a.plus == b.minus && a.minus == b.plus);
                 if same && !self.ideal(&b) {
                     return Some((i, j));
                 }
@@ -197,7 +205,11 @@ impl Forest {
             if self.ideal(&edges[i]) && self.ideal(&edges[j]) {
                 continue;
             }
-            let middle = if edges[i].plus.index() == node { edges[i].plus } else { edges[i].minus };
+            let middle = if edges[i].plus.index() == node {
+                edges[i].plus
+            } else {
+                edges[i].minus
+            };
             return Some((i, j, middle));
         }
         None
@@ -209,7 +221,10 @@ impl Forest {
         self.resize(sample_rate);
         let cells = &self.cells;
         self.up_order = (0..cells.len()).filter(|&i| cells[i].reflective).collect();
-        self.down_order = (0..cells.len()).rev().filter(|&i| cells[i].stateful).collect();
+        self.down_order = (0..cells.len())
+            .rev()
+            .filter(|&i| cells[i].stateful)
+            .collect();
     }
 
     /// Port resistances and parallel shares bottom-up from the leaves'

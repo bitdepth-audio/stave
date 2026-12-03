@@ -5,8 +5,8 @@ use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use stave_measure::signal::{db_to_amp, LogSweep, Noise, Recording, Signal, Silence, Sine};
 use crate::wav::WavError;
+use stave_measure::signal::{db_to_amp, LogSweep, Noise, Recording, Signal, Silence, Sine};
 use stave_measure::{AUDIBLE_MAX_HZ, AUDIBLE_MIN_HZ};
 
 #[derive(Debug, thiserror::Error)]

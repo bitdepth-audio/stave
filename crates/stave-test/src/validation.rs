@@ -29,13 +29,21 @@ pub fn assert_passes(entry: EntryPoints) {
 /// `params` (a per-param check; the others take [`ParamShard::ALL`]) and
 /// panic with its details if it fails.
 pub fn assert_check_passes(entry: EntryPoints, check: &str, params: ParamShard) {
-    let suite = Suite { config: SuiteConfig { params, ..SuiteConfig::default() }, ..Suite::default() };
+    let suite = Suite {
+        config: SuiteConfig {
+            params,
+            ..SuiteConfig::default()
+        },
+        ..Suite::default()
+    };
     let found = suite.checks.iter().find(|c| c.name == check);
     let check = found.unwrap_or_else(|| panic!("stave-host's suite has no check named {check}"));
     assert_no_failures(&[suite.run_check(&mut fresh(entry), check)]);
 }
 
-fn fresh(entry: EntryPoints) -> impl FnMut() -> Result<Box<dyn stave_host::instance::Instance>, OpenError> {
+fn fresh(
+    entry: EntryPoints,
+) -> impl FnMut() -> Result<Box<dyn stave_host::instance::Instance>, OpenError> {
     move || {
         LoadedPlugin::from_entry_points(entry, HostConfig::default())
             .map(|p| Box::new(p) as _)
@@ -48,14 +56,21 @@ fn fresh(entry: EntryPoints) -> impl FnMut() -> Result<Box<dyn stave_host::insta
 /// driven through AudioToolbox, as a DAW drives it. Once per test binary
 /// (the registration is the process's).
 #[cfg(target_os = "macos")]
-pub fn assert_au_passes(codes: [[u8; 4]; 3], name: &str, factory: stave_host::au::AudioComponentFactoryFunction) {
+pub fn assert_au_passes(
+    codes: [[u8; 4]; 3],
+    name: &str,
+    factory: stave_host::au::AudioComponentFactoryFunction,
+) {
     use stave_host::au::{AuInstance, Component};
     static COMPONENT: std::sync::OnceLock<Component> = std::sync::OnceLock::new();
     let component = COMPONENT.get_or_init(|| Component::linked(codes, name, factory));
     let mut fresh = || {
         AuInstance::open_component(component.clone(), HostConfig::default())
             .map(|a| Box::new(a) as Box<dyn stave_host::instance::Instance>)
-            .map_err(|source| OpenError::AudioUnit { query: name.to_string(), source })
+            .map_err(|source| OpenError::AudioUnit {
+                query: name.to_string(),
+                source,
+            })
     };
     let report = Suite::default().run(&mut fresh, |_| {});
     assert_no_failures(&report.checks);

@@ -20,7 +20,7 @@
 //! (|x0−x1|, |x0−x2|, |x1−x2| → 0) fall back to lower-order antiderivative
 //! or direct evaluation to avoid 0/0.
 
-use crate::behavioral::curve::AdaaShape;
+use crate::behavioral::curve::{AdaaShape, Curve};
 
 /// Below this input delta the difference quotient is ill-conditioned and
 /// the evaluator falls back a rank (F1-quotient → midpoint f, etc.).
@@ -40,6 +40,9 @@ pub struct Adaa {
     x1: f64,
     x2: f64,
     order: AdaaOrder,
+    /// [`tick_curve`](Self::tick_curve)'s last first-antiderivative
+    /// lookup: the table coordinate's bits and the value there.
+    g1_lookup: Option<(u64, f64)>,
 }
 
 impl Default for Adaa {
@@ -54,6 +57,7 @@ impl Adaa {
             x1: 0.0,
             x2: 0.0,
             order,
+            g1_lookup: None,
         }
     }
 
@@ -65,9 +69,48 @@ impl Adaa {
         self.order
     }
 
+    /// Clears the history (and the remembered lookup: call it when the
+    /// curve a [`tick_curve`](Self::tick_curve) reads is rebuilt).
     pub fn reset(&mut self) {
         self.x1 = 0.0;
         self.x2 = 0.0;
+        self.g1_lookup = None;
+    }
+
+    /// First order on `curve` seen through a frame (what
+    /// `tick(&curve.framed(offset, in_scale, out_scale), x0)` computes,
+    /// bit for bit), remembering the last antiderivative lookup: when the
+    /// frame holds still from one sample to the next, `x1`'s lookup is
+    /// the one the previous sample made for its `x0`, and is reused
+    /// instead of interpolated again. The curve must not be rebuilt
+    /// between calls without a [`reset`](Self::reset).
+    #[inline]
+    pub fn tick_curve(
+        &mut self,
+        curve: &Curve,
+        offset: f64,
+        in_scale: f64,
+        out_scale: f64,
+        x0: f64,
+    ) -> f64 {
+        debug_assert_eq!(self.order, AdaaOrder::First, "tick_curve is first order");
+        let x1 = self.x1;
+        let y = if (x0 - x1).abs() > EPS {
+            let scale = out_scale / in_scale;
+            let coordinate = offset + in_scale * x0;
+            let g0 = curve.g1_at(coordinate);
+            let previous_coordinate = offset + in_scale * x1;
+            let g1 = match self.g1_lookup {
+                Some((bits, value)) if bits == previous_coordinate.to_bits() => value,
+                _ => curve.g1_at(previous_coordinate),
+            };
+            self.g1_lookup = Some((coordinate.to_bits(), g0));
+            (scale * g0 - scale * g1) / (x0 - x1)
+        } else {
+            out_scale * curve.f_at(offset + in_scale * (0.5 * (x0 + x1)))
+        };
+        self.push(x0);
+        y
     }
 
     /// One anti-aliased sample: `shape` evaluated at `x0` through the

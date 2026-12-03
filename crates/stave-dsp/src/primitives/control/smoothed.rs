@@ -9,8 +9,8 @@
 use crate::kernel::control::Source;
 use crate::kernel::node::{Generator, Stage};
 use crate::primitives::filters::one_pole::tau_coeff;
-use crate::units::Seconds;
 use crate::units::ms;
+use crate::units::Seconds;
 
 /// Default time constant. ~5 ms = no zipper at GUI rate, no audible lag.
 pub const DEFAULT_TIME_MS: f32 = 5.0;

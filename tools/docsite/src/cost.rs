@@ -37,16 +37,29 @@ struct Row {
 }
 
 fn text<'a>(v: &'a Value, key: &str) -> Result<&'a str> {
-    v.get(key).and_then(Value::as_str).filter(|s| !s.is_empty() && *s != "unknown").ok_or_else(|| format!("{DATASHEET}: no \"{key}\" (refresh it with scripts/datasheet.sh)").into())
+    v.get(key)
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty() && *s != "unknown")
+        .ok_or_else(|| {
+            format!("{DATASHEET}: no \"{key}\" (refresh it with scripts/datasheet.sh)").into()
+        })
 }
 
 fn datasheet(cx: &Ctx<'_>) -> Result<(Value, Vec<Row>)> {
-    let json: Value = serde_json::from_str(&fs::read_to_string(cx.repo.join(DATASHEET))?).map_err(|e| format!("{DATASHEET}: {e}"))?;
+    let json: Value = serde_json::from_str(&fs::read_to_string(cx.repo.join(DATASHEET))?)
+        .map_err(|e| format!("{DATASHEET}: {e}"))?;
     let mut rows = Vec::new();
     let mut seen = BTreeSet::new();
-    for s in json.get("stages").and_then(Value::as_array).ok_or(format!("{DATASHEET}: no stages"))? {
+    for s in json
+        .get("stages")
+        .and_then(Value::as_array)
+        .ok_or(format!("{DATASHEET}: no stages"))?
+    {
         let stage = text(s, "stage")?.to_string();
-        let ns = s.get("ns_per_sample").and_then(Value::as_f64).unwrap_or(0.0);
+        let ns = s
+            .get("ns_per_sample")
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0);
         let spread = s.get("spread_pct").and_then(Value::as_f64).unwrap_or(0.0);
         if ns <= 0.0 {
             return Err(format!("{DATASHEET}: {stage} has no time — the data was written by an unmeasured run (scripts/datasheet.sh runs it in release)").into());
@@ -66,15 +79,32 @@ fn datasheet(cx: &Ctx<'_>) -> Result<(Value, Vec<Row>)> {
 /// source: every `id: "…"`).
 fn icount(cx: &Ctx<'_>) -> Result<(String, Vec<(String, f64)>)> {
     let src = fs::read_to_string(cx.repo.join(ICOUNT))?;
-    let env = src.lines().filter_map(|l| l.strip_prefix("# valgrind")).map(|l| format!("valgrind{l}")).next().unwrap_or_default();
+    let env = src
+        .lines()
+        .filter_map(|l| l.strip_prefix("# valgrind"))
+        .map(|l| format!("valgrind{l}"))
+        .next()
+        .unwrap_or_default();
     let mut rows = Vec::new();
-    for line in src.lines().filter(|l| !l.starts_with('#') && !l.trim().is_empty()) {
-        let (id, n) = line.split_once('\t').ok_or_else(|| format!("{ICOUNT}: malformed line {line:?}"))?;
-        let n: f64 = n.trim().parse().map_err(|_| format!("{ICOUNT}: {id}: {n:?} is not a count"))?;
+    for line in src
+        .lines()
+        .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
+    {
+        let (id, n) = line
+            .split_once('\t')
+            .ok_or_else(|| format!("{ICOUNT}: malformed line {line:?}"))?;
+        let n: f64 = n
+            .trim()
+            .parse()
+            .map_err(|_| format!("{ICOUNT}: {id}: {n:?} is not a count"))?;
         rows.push((id.to_string(), n));
     }
     let harness = fs::read_to_string(cx.repo.join(HARNESS))?;
-    let ids: BTreeSet<&str> = harness.lines().filter_map(|l| l.trim().strip_prefix("id: \"")).filter_map(|l| l.split('"').next()).collect();
+    let ids: BTreeSet<&str> = harness
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("id: \""))
+        .filter_map(|l| l.split('"').next())
+        .collect();
     let counted: BTreeSet<&str> = rows.iter().map(|(id, _)| id.as_str()).collect();
     if ids != counted || ids.is_empty() {
         return Err(format!("{ICOUNT} counts {counted:?} but {HARNESS} has {ids:?}: re-bless it (scripts/icount.sh bless)").into());
@@ -85,10 +115,16 @@ fn icount(cx: &Ctx<'_>) -> Result<(String, Vec<(String, f64)>)> {
 pub fn page(cx: &Ctx<'_>) -> Result<Generated> {
     const PATH: &str = "reference/cost/index.html";
     let (json, rows) = datasheet(cx)?;
-    let machine = json.get("machine").ok_or(format!("{DATASHEET}: no machine"))?;
+    let machine = json
+        .get("machine")
+        .ok_or(format!("{DATASHEET}: no machine"))?;
     let (name, cpu) = (text(machine, "name")?, text(machine, "cpu")?);
     let (os, arch) = (text(machine, "os")?, text(machine, "arch")?);
-    let (commit, date, rustc) = (text(&json, "commit")?, text(&json, "date")?, text(&json, "rustc")?);
+    let (commit, date, rustc) = (
+        text(&json, "commit")?,
+        text(&json, "date")?,
+        text(&json, "rustc")?,
+    );
     let samples = json.get("samples").and_then(Value::as_u64).unwrap_or(0);
     let repeats = json.get("repeats").and_then(Value::as_u64).unwrap_or(0);
 
@@ -118,7 +154,11 @@ pub fn page(cx: &Ctx<'_>) -> Result<Generated> {
         esc(name)
     );
     for r in &rows {
-        let noisy = if r.spread > NOISY_PCT { " <span class=\"meta\">noisy</span>" } else { "" };
+        let noisy = if r.spread > NOISY_PCT {
+            " <span class=\"meta\">noisy</span>"
+        } else {
+            ""
+        };
         let _ = write!(
             body,
             "<tr><td>{}</td><td><code>{:.2}</code></td><td><code>{:.0}%</code>{noisy}</td><td><code>{:.3}%</code></td><td><code>{:.0}×</code></td></tr>",
@@ -140,7 +180,11 @@ pub fn page(cx: &Ctx<'_>) -> Result<Generated> {
         esc(&env)
     );
     for (id, n) in &counts {
-        let _ = write!(body, "<tr><td><code>{}</code></td><td><code>{n:.2}</code></td></tr>", esc(id));
+        let _ = write!(
+            body,
+            "<tr><td><code>{}</code></td><td><code>{n:.2}</code></td></tr>",
+            esc(id)
+        );
     }
     body.push_str("</tbody></table>");
 

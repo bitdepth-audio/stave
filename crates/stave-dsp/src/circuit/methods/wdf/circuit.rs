@@ -2,11 +2,11 @@
 //! `Circuit<Wdf>` ([`Wdf`]).
 
 use super::forest::{Edge, Forest, Kind};
+use crate::circuit::methods::adaa::Antialiasing;
 use crate::circuit::methods::dk::devices::Nonlinear;
 use crate::circuit::methods::dk::matrix::{complex_solve, solve_columns, Phasor};
 use crate::circuit::methods::dk::solve::{Prediction, Workspace};
 use crate::circuit::methods::dk::{pin, read, Dk, Health, Input, Pin, Settings};
-use crate::circuit::methods::adaa::Antialiasing;
 use crate::circuit::methods::newton::NewtonStats;
 use crate::circuit::methods::prewarp;
 use crate::circuit::netlist::{ElementKind, Netlist, NetlistError, Node};
@@ -256,7 +256,8 @@ fn terminals(kind: &ElementKind) -> Vec<Node> {
         | K::VoltageSource { a, b, .. }
         | K::CurrentSource { a, b, .. }
         | K::CurrentControlledCurrent { a, b, .. } => vec![*a, *b],
-        K::VoltageControlledVoltage { a, b, control, .. } | K::VoltageControlledCurrent { a, b, control, .. } => {
+        K::VoltageControlledVoltage { a, b, control, .. }
+        | K::VoltageControlledCurrent { a, b, control, .. } => {
             vec![*a, *b, control.0, control.1]
         }
         K::Diode { anode, cathode, .. } => vec![*anode, *cathode],
@@ -266,7 +267,12 @@ fn terminals(kind: &ElementKind) -> Vec<Node> {
             emitter,
             ..
         } => vec![*collector, *base, *emitter],
-        K::Jfet { drain, gate, source, .. } => vec![*drain, *gate, *source],
+        K::Jfet {
+            drain,
+            gate,
+            source,
+            ..
+        } => vec![*drain, *gate, *source],
         K::Mosfet {
             drain,
             gate,
@@ -275,7 +281,10 @@ fn terminals(kind: &ElementKind) -> Vec<Node> {
             ..
         } => vec![*drain, *gate, *source, *bulk],
         K::Triode {
-            plate, grid, cathode, ..
+            plate,
+            grid,
+            cathode,
+            ..
         } => vec![*plate, *grid, *cathode],
         K::Pentode {
             plate,
@@ -285,7 +294,10 @@ fn terminals(kind: &ElementKind) -> Vec<Node> {
             ..
         } => vec![*plate, *screen, *grid, *cathode],
         K::OpAmp {
-            plus, minus, output, ..
+            plus,
+            minus,
+            output,
+            ..
         } => vec![*plus, *minus, *output],
         K::Ota {
             plus,
@@ -333,7 +345,9 @@ impl Wdf {
         let sensed: Vec<String> = elements
             .iter()
             .filter_map(|e| match &e.kind {
-                ElementKind::CurrentControlledCurrent { control, .. } => Some(control.to_ascii_lowercase()),
+                ElementKind::CurrentControlledCurrent { control, .. } => {
+                    Some(control.to_ascii_lowercase())
+                }
                 _ => None,
             })
             .collect();
@@ -444,7 +458,9 @@ impl Wdf {
         let mut coils = Vec::new();
         for (i, cell) in forest.cells.iter().enumerate() {
             match cell.kind {
-                Kind::Capacitor { .. } => capacitors.push((i, pin(cell.terminals.0), pin(cell.terminals.1))),
+                Kind::Capacitor { .. } => {
+                    capacitors.push((i, pin(cell.terminals.0), pin(cell.terminals.1)))
+                }
                 Kind::Inductor { ordinal, .. } => coils.push((i, operating.inductors[ordinal].row)),
                 _ => {}
             }
@@ -519,7 +535,10 @@ impl Wdf {
         };
         wdf.values = vec![0.0; wdf.slots.len()];
         if wdf.operating.dc_v.len() != nv {
-            return Err(unsupported("netlist", "the root's devices differ from the netlist's"));
+            return Err(unsupported(
+                "netlist",
+                "the root's devices differ from the netlist's",
+            ));
         }
         wdf.discretise()?;
         wdf.reset();
@@ -696,14 +715,21 @@ impl Wdf {
             if let Some(l) = &self.linearised {
                 let nv = self.p.len();
                 for (j, z) in self.z[nl..].iter_mut().enumerate() {
-                    *z = l[j * nv..(j + 1) * nv].iter().zip(&self.p).map(|(l, p)| l * p).sum();
+                    *z = l[j * nv..(j + 1) * nv]
+                        .iter()
+                        .zip(&self.p)
+                        .map(|(l, p)| l * p)
+                        .sum();
                 }
             } else if self.root == NonlinearRoot::Scattering {
                 self.scattering_root(nl);
             } else {
                 if self.p.len() != 1 || !self.scalar_root(time) {
                     self.work.solve(
-                        Prediction { p: &self.p, k: &self.k },
+                        Prediction {
+                            p: &self.p,
+                            k: &self.k,
+                        },
                         &mut self.devices,
                         time,
                         &self.settings,
@@ -715,7 +741,11 @@ impl Wdf {
         }
         let z = &self.z;
         let y: f64 = self.probe_row.iter().zip(z).map(|(m, z)| m * z).sum();
-        for (row, &cell) in self.scatter.chunks_exact(cols.max(1)).zip(&self.stateful_cells) {
+        for (row, &cell) in self
+            .scatter
+            .chunks_exact(cols.max(1))
+            .zip(&self.stateful_cells)
+        {
             let b: f64 = row.iter().zip(z).map(|(m, z)| m * z).sum();
             self.forest.cells[cell].alpha = b;
         }
@@ -799,7 +829,11 @@ impl Wdf {
                 }
             }
         };
-        let g: Vec<f64> = self.ports.iter().map(|q| 1.0 / self.forest.cells[q.cell].ohms).collect();
+        let g: Vec<f64> = self
+            .ports
+            .iter()
+            .map(|q| 1.0 / self.forest.cells[q.cell].ohms)
+            .collect();
         for (port, &g) in self.ports.iter().zip(&g) {
             stamp(&mut x, port.plus, port.minus, g);
         }
@@ -851,12 +885,22 @@ impl Wdf {
                 }
             }
         }
-        let m = solve_columns(&x, n, &rhs, cols).ok_or(NetlistError::Singular { analysis: "wave digital" })?;
+        let m = solve_columns(&x, n, &rhs, cols).ok_or(NetlistError::Singular {
+            analysis: "wave digital",
+        })?;
         let across = |a: Pin, b: Pin, c: usize| read_col(&m, cols, a, c) - read_col(&m, cols, b, c);
         let cells = &self.forest.cells;
-        self.reflective = (0..p).filter(|&k| cells[self.ports[k].cell].reflective).collect();
-        self.stateful = (0..p).filter(|&k| cells[self.ports[k].cell].stateful).collect();
-        self.reflective_cells = self.reflective.iter().map(|&k| self.ports[k].cell).collect();
+        self.reflective = (0..p)
+            .filter(|&k| cells[self.ports[k].cell].reflective)
+            .collect();
+        self.stateful = (0..p)
+            .filter(|&k| cells[self.ports[k].cell].stateful)
+            .collect();
+        self.reflective_cells = self
+            .reflective
+            .iter()
+            .map(|&k| self.ports[k].cell)
+            .collect();
         self.stateful_cells = self.stateful.iter().map(|&k| self.ports[k].cell).collect();
         let na = self.reflective.len();
         // Kept columns, as indices into the full `cols`.
@@ -867,15 +911,23 @@ impl Wdf {
             let port = self.ports[i];
             for &c in &kept {
                 let own = if c == i { 1.0 } else { 0.0 };
-                self.scatter.push(2.0 * across(port.plus, port.minus, c) - own);
+                self.scatter
+                    .push(2.0 * across(port.plus, port.minus, c) - own);
             }
         }
-        self.probe_row = kept.iter().map(|&c| across(self.probe.0, self.probe.1, c)).collect();
+        self.probe_row = kept
+            .iter()
+            .map(|&c| across(self.probe.0, self.probe.1, c))
+            .collect();
         let nl = na + nu;
         // The devices' rows: their controls (Newton: `v = p + K·q`), or
         // the waves arriving at each diode port (scattering: `p + K·a`).
         let rows: Vec<(Pin, Pin, f64, Option<usize>)> = match &diode_columns {
-            None => self.controls.iter().map(|&(a, b)| (a, b, 1.0, None)).collect(),
+            None => self
+                .controls
+                .iter()
+                .map(|&(a, b)| (a, b, 1.0, None))
+                .collect(),
             Some(_) => self
                 .scattering
                 .iter()
@@ -898,7 +950,9 @@ impl Wdf {
         self.p = vec![0.0; rows.len()];
         self.z = vec![0.0; width];
         if diode_columns.is_none() {
-            self.adaa.kernel.find_one_port(&self.bq, n, &self.k, &self.devices);
+            self.adaa
+                .kernel
+                .find_one_port(&self.bq, n, &self.k, &self.devices);
         }
         if !self.varying.leaves.is_empty() {
             let outputs: Vec<variable::Row> = self
@@ -916,7 +970,10 @@ impl Wdf {
                     scale: 1.0,
                     own: None,
                 }))
-                .chain(rows.iter().map(|&(a, b, scale, own)| variable::Row { a, b, scale, own }))
+                .chain(
+                    rows.iter()
+                        .map(|&(a, b, scale, own)| variable::Row { a, b, scale, own }),
+                )
                 .collect();
             self.prepare_variables(&x, &m, cols, &kept, &outputs)?;
         }
@@ -934,7 +991,11 @@ impl Wdf {
     fn response_input(&self) -> Option<(usize, f64)> {
         match self.driven {
             Some(k) => Some((k, 1.0)),
-            None => self.slots.iter().position(|s| s.ac != 0.0).map(|k| (k, self.slots[k].ac)),
+            None => self
+                .slots
+                .iter()
+                .position(|s| s.ac != 0.0)
+                .map(|k| (k, self.slots[k].ac)),
         }
     }
 
@@ -944,7 +1005,10 @@ impl Wdf {
     fn linearise(&mut self) {
         if self.root == NonlinearRoot::Scattering {
             let newton = self.set_nonlinear_root(NonlinearRoot::Newton);
-            debug_assert!(newton.is_ok(), "the Newton root takes any netlist the scattering one does");
+            debug_assert!(
+                newton.is_ok(),
+                "the Newton root takes any netlist the scattering one does"
+            );
         }
         let (nv, nq) = (self.p.len(), self.nq);
         if self.uic {
@@ -984,7 +1048,12 @@ impl Wdf {
     /// `y = C·x + D·u`, over the stored waves.
     fn measured_state_space(&self, input: usize) -> (Vec<f64>, Vec<f64>, Vec<f64>, f64) {
         let states: Vec<usize> = (0..self.forest.cells.len())
-            .filter(|&i| matches!(self.forest.cells[i].kind, Kind::Capacitor { .. } | Kind::Inductor { .. }))
+            .filter(|&i| {
+                matches!(
+                    self.forest.cells[i].kind,
+                    Kind::Capacitor { .. } | Kind::Inductor { .. }
+                )
+            })
             .collect();
         let nx = states.len();
         let mut probe = self.clone();
@@ -1001,7 +1070,13 @@ impl Wdf {
             probe.values.iter_mut().for_each(|v| *v = 0.0);
             probe.values[input] = u;
             let y = probe.advance(0.0);
-            (states.iter().map(|&s| probe.forest.cells[s].state).collect(), y)
+            (
+                states
+                    .iter()
+                    .map(|&s| probe.forest.cells[s].state)
+                    .collect(),
+                y,
+            )
         };
         let (mut a, mut c) = (vec![0.0; nx * nx], vec![0.0; nx]);
         for k in 0..nx {
@@ -1027,7 +1102,10 @@ impl Wdf {
     /// frequency the bilinear transform maps there, exact for a linear
     /// circuit.
     pub fn analog_response(&self, hz: f64) -> Option<Phasor> {
-        self.response_at(prewarp::digital_angle(hz, prewarp::design_step(self.step, self.prewarp)))
+        self.response_at(prewarp::digital_angle(
+            hz,
+            prewarp::design_step(self.step, self.prewarp),
+        ))
     }
 
     fn response_at(&self, angle: f64) -> Option<Phasor> {
@@ -1052,10 +1130,9 @@ impl Wdf {
         if !complex_solve(&mut m, nx, &mut x) {
             return None;
         }
-        let cx = c
-            .iter()
-            .zip(&x)
-            .fold(Phasor::default(), |s, (&c, &x)| s.add(Phasor::new(c, 0.0).mul(x)));
+        let cx = c.iter().zip(&x).fold(Phasor::default(), |s, (&c, &x)| {
+            s.add(Phasor::new(c, 0.0).mul(x))
+        });
         let h = outer.mul(Phasor::new(d, 0.0).add(zi.mul(cx)));
         Some(Phasor::new(scale * h.re, scale * h.im))
     }

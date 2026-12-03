@@ -31,7 +31,10 @@ impl Rng {
     }
 }
 
-const NOISE: Noise = Noise { seed: 0x5EED, amplitude: 0.5 };
+const NOISE: Noise = Noise {
+    seed: 0x5EED,
+    amplitude: 0.5,
+};
 
 /// What drives the plugin: noise on every input, and for an instrument a
 /// note on in the first block.
@@ -47,17 +50,34 @@ fn notes<P: Plugin>(h: &PluginHarness<P>, block: usize) -> Vec<Event> {
     if h.input_channels() > 0 || block % 8 != 0 {
         return Vec::new();
     }
-    let kind = if block % 16 == 0 { NoteKind::On } else { NoteKind::Off };
+    let kind = if block % 16 == 0 {
+        NoteKind::On
+    } else {
+        NoteKind::Off
+    };
     vec![Event {
         frame: 0,
-        kind: EventKind::Note(NoteEvent { kind, key: 48 + (block / 16 % 24) as i16, channel: 0, velocity: 0.8, note_id: (block / 16) as i32 }),
+        kind: EventKind::Note(NoteEvent {
+            kind,
+            key: 48 + (block / 16 % 24) as i16,
+            channel: 0,
+            velocity: 0.8,
+            note_id: (block / 16) as i32,
+        }),
     }]
 }
 
 fn assert_finite<P: Plugin>(h: &PluginHarness<P>, frames: usize, what: &str) {
     for (c, ch) in h.outputs().iter().enumerate() {
-        if let Some(i) = ch[..frames].iter().position(|y| !y.is_finite() || y.abs() > 1e3) {
-            panic!("{}: {what}: output channel {c} frame {i} is {}", P::INFO.name, ch[i]);
+        if let Some(i) = ch[..frames]
+            .iter()
+            .position(|y| !y.is_finite() || y.abs() > 1e3)
+        {
+            panic!(
+                "{}: {what}: output channel {c} frame {i} is {}",
+                P::INFO.name,
+                ch[i]
+            );
         }
     }
 }
@@ -67,7 +87,10 @@ fn assert_finite<P: Plugin>(h: &PluginHarness<P>, frames: usize, what: &str) {
 pub fn block_sizes<P: Plugin>() {
     let mut h = PluginHarness::<P>::builder().block_size(1031).build();
     let mut frame = 0u64;
-    for (b, n) in [0usize, 1, 7, 64, 0, 1031, 13, 512, 3, 1000, 1].into_iter().enumerate() {
+    for (b, n) in [0usize, 1, 7, 64, 0, 1031, 13, 512, 3, 1000, 1]
+        .into_iter()
+        .enumerate()
+    {
         feed(&mut h, frame);
         let ev = notes(&h, b * 8);
         h.process_frames(n, &[], &ev);
@@ -125,9 +148,20 @@ pub fn prepare_and_reset_cycles<P: Plugin>() {
     h.prepare(48_000.0, 128);
     h.reset();
     let again = blocks(&mut h);
-    assert!(again.iter().all(|y| y.is_finite()), "{}: non-finite output after prepare/reset cycles", P::INFO.name);
-    let same = first.iter().zip(&again).all(|(a, b)| (a - b).abs() <= 1e-5 * (1.0 + a.abs()));
-    assert!(same, "{}: after prepare + reset the plugin does not sound as it did fresh", P::INFO.name);
+    assert!(
+        again.iter().all(|y| y.is_finite()),
+        "{}: non-finite output after prepare/reset cycles",
+        P::INFO.name
+    );
+    let same = first
+        .iter()
+        .zip(&again)
+        .all(|(a, b)| (a - b).abs() <= 1e-5 * (1.0 + a.abs()));
+    assert!(
+        same,
+        "{}: after prepare + reset the plugin does not sound as it did fresh",
+        P::INFO.name
+    );
 }
 
 /// Every parameter moved at random every block — through the table (a
@@ -137,7 +171,10 @@ pub fn prepare_and_reset_cycles<P: Plugin>() {
 pub fn random_automation<P: Plugin>(seeds: core::ops::Range<u64>) {
     let mut h = PluginHarness::<P>::new(48_000.0, 256);
     let table = h.table();
-    let ids: Vec<ParamId> = (0..table.count()).filter_map(|i| table.by_index(i)).map(|p| p.meta().id).collect();
+    let ids: Vec<ParamId> = (0..table.count())
+        .filter_map(|i| table.by_index(i))
+        .map(|p| p.meta().id)
+        .collect();
     for seed in seeds {
         let mut rng = Rng::new(seed);
         for b in 0..32 {
@@ -147,9 +184,13 @@ pub fn random_automation<P: Plugin>(seeds: core::ops::Range<u64>) {
                 match rng.unit() {
                     u if u < 0.3 => p.set_value(p.denormalize(rng.unit())),
                     u if u < 0.6 => {
-                        let mut at: Vec<usize> = (0..3).map(|_| (rng.unit() * 256.0) as usize).collect();
+                        let mut at: Vec<usize> =
+                            (0..3).map(|_| (rng.unit() * 256.0) as usize).collect();
                         at.sort_unstable();
-                        changes.extend(at.into_iter().map(|f| change(id, f, p.denormalize(rng.unit()))));
+                        changes.extend(
+                            at.into_iter()
+                                .map(|f| change(id, f, p.denormalize(rng.unit()))),
+                        );
                     }
                     _ => {}
                 }
@@ -158,7 +199,11 @@ pub fn random_automation<P: Plugin>(seeds: core::ops::Range<u64>) {
             feed(&mut h, b as u64 * 256);
             let ev = notes(&h, b);
             h.process_with(&changes, &ev);
-            assert_finite(&h, 256, &format!("random automation, seed {seed}, block {b}"));
+            assert_finite(
+                &h,
+                256,
+                &format!("random automation, seed {seed}, block {b}"),
+            );
         }
     }
 }
@@ -174,11 +219,17 @@ pub fn state_round_trip<P: Plugin>() {
     }
     let bytes = a.save();
     let mut b = PluginHarness::<P>::new(48_000.0, 256);
-    b.load(&bytes).unwrap_or_else(|e| panic!("{}: its own state does not load: {e}", P::INFO.name));
+    b.load(&bytes)
+        .unwrap_or_else(|e| panic!("{}: its own state does not load: {e}", P::INFO.name));
     let tb = b.table();
     for p in (0..table.count()).filter_map(|i| table.by_index(i)) {
         let q = tb.by_id(p.meta().id).expect("same table");
-        assert!((p.value() - q.value()).abs() <= 1e-9 * (1.0 + p.value().abs()), "{}: {} does not survive a save and load", P::INFO.name, p.meta().name);
+        assert!(
+            (p.value() - q.value()).abs() <= 1e-9 * (1.0 + p.value().abs()),
+            "{}: {} does not survive a save and load",
+            P::INFO.name,
+            p.meta().name
+        );
     }
     a.reset();
     b.reset();
@@ -188,7 +239,12 @@ pub fn state_round_trip<P: Plugin>() {
         let ev = notes(&a, blk as usize);
         a.process(&ev);
         b.process(&ev);
-        assert_eq!(a.outputs(), b.outputs(), "{}: a loaded state sounds different, block {blk}", P::INFO.name);
+        assert_eq!(
+            a.outputs(),
+            b.outputs(),
+            "{}: a loaded state sounds different, block {blk}",
+            P::INFO.name
+        );
     }
 }
 
@@ -203,6 +259,11 @@ pub fn deterministic<P: Plugin>() {
         let ev = notes(&a, blk as usize);
         a.process(&ev);
         b.process(&ev);
-        assert_eq!(a.outputs(), b.outputs(), "{}: two fresh instances differ at block {blk}", P::INFO.name);
+        assert_eq!(
+            a.outputs(),
+            b.outputs(),
+            "{}: two fresh instances differ at block {blk}",
+            P::INFO.name
+        );
     }
 }

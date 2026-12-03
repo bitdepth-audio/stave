@@ -1,7 +1,7 @@
 use serde_json::json;
 
-use crate::instance::StateError;
 use crate::drive::Driver;
+use crate::instance::StateError;
 use crate::validate::{CheckError, Ctx, Outcome};
 
 /// Params are parked at `nudge` through their range, far from any
@@ -63,10 +63,10 @@ pub fn state_roundtrip(ctx: &mut Ctx) -> Result<Outcome, CheckError> {
 mod tests {
     use super::*;
     use crate::instance::{Instance, Layout};
-    use stave_core::Event;
     use crate::testing::{Delay, Gain};
     use crate::validate::checks::outcome;
     use crate::validate::Status;
+    use stave_core::Event;
 
     #[test]
     fn honest_state_passes_with_params_nudged() {

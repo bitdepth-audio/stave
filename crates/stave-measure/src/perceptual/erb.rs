@@ -64,9 +64,16 @@ impl ErbBands {
         let (lo, hi) = (erb_number(LOW_HZ), erb_number(HIGH_HZ.min(0.45 * rate)));
         let count = (hi - lo).floor() as usize;
         let edges: Vec<(f64, f64)> = (0..count)
-            .map(|j| (erb_number_hz(lo + j as f64), erb_number_hz(lo + j as f64 + 1.0)))
+            .map(|j| {
+                (
+                    erb_number_hz(lo + j as f64),
+                    erb_number_hz(lo + j as f64 + 1.0),
+                )
+            })
             .collect();
-        let centres = (0..count).map(|j| erb_number_hz(lo + j as f64 + 0.5)).collect();
+        let centres = (0..count)
+            .map(|j| erb_number_hz(lo + j as f64 + 0.5))
+            .collect();
         Self { edges, centres }
     }
 
@@ -95,13 +102,17 @@ impl ErbBands {
     pub fn powers_of(&self, x: &[f64], rate: f64) -> Vec<f64> {
         let n = x.len().next_power_of_two().clamp(64, 4096);
         let hop = n / 2;
-        let w: Vec<f64> = (0..n).map(|i| 0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / n as f64).cos()).collect();
+        let w: Vec<f64> = (0..n)
+            .map(|i| 0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / n as f64).cos())
+            .collect();
         let gain: f64 = w.iter().map(|v| v * v).sum();
         let mut acc = vec![0.0; n / 2 + 1];
         let mut frames = 0;
         let mut start = 0;
         loop {
-            let frame: Vec<f64> = (0..n).map(|i| x.get(start + i).copied().unwrap_or(0.0) * w[i]).collect();
+            let frame: Vec<f64> = (0..n)
+                .map(|i| x.get(start + i).copied().unwrap_or(0.0) * w[i])
+                .collect();
             for (a, c) in acc.iter_mut().zip(real_spectrum(&frame, n)) {
                 *a += c.norm_sqr();
             }
@@ -115,7 +126,12 @@ impl ErbBands {
         // |X|² = N·Σw²·a²/4 over its bins, and its power is a²/2.
         let scale = 2.0 / (gain * n as f64 * frames as f64);
         let bin_hz = rate / n as f64;
-        self.powers(acc.iter().enumerate().skip(1).map(|(k, p)| (k as f64 * bin_hz, p * scale)))
+        self.powers(
+            acc.iter()
+                .enumerate()
+                .skip(1)
+                .map(|(k, p)| (k as f64 * bin_hz, p * scale)),
+        )
     }
 }
 
@@ -169,7 +185,11 @@ impl ErbError {
     /// `test` against `reference`, two signals at `rate`.
     pub fn between(reference: &[f64], test: &[f64], rate: f64) -> Self {
         let bands = ErbBands::new(rate);
-        Self::of(&bands, &bands.powers_of(reference, rate), &bands.powers_of(test, rate))
+        Self::of(
+            &bands,
+            &bands.powers_of(reference, rate),
+            &bands.powers_of(test, rate),
+        )
     }
 }
 
@@ -199,7 +219,11 @@ mod tests {
         assert!(b.len() >= 38 && b.len() <= 41, "{}", b.len());
         for (j, &(lo, hi)) in b.edges.iter().enumerate() {
             let w = super::super::erb_hz(b.centres[j]);
-            assert!(((hi - lo) / w - 1.0).abs() < 0.02, "band {j}: {} vs ERB {w}", hi - lo);
+            assert!(
+                ((hi - lo) / w - 1.0).abs() < 0.02,
+                "band {j}: {} vs ERB {w}",
+                hi - lo
+            );
         }
     }
 
@@ -208,7 +232,12 @@ mod tests {
         let x = noise(48_000);
         let louder: Vec<f64> = x.iter().map(|v| v * 10f64.powf(1.0 / 20.0)).collect();
         let e = ErbError::between(&x, &louder, RATE);
-        assert!((e.max_db - 1.0).abs() < 1e-6 && (e.rms_db - 1.0).abs() < 1e-6 && (e.mean_db - 1.0).abs() < 1e-6, "{e:?}");
+        assert!(
+            (e.max_db - 1.0).abs() < 1e-6
+                && (e.rms_db - 1.0).abs() < 1e-6
+                && (e.mean_db - 1.0).abs() < 1e-6,
+            "{e:?}"
+        );
         let mut late = vec![0.0; 48];
         late.extend(&x[..x.len() - 48]);
         let d = ErbError::between(&x, &late, RATE);
@@ -244,9 +273,18 @@ mod tests {
     fn lines_and_signals_agree() {
         let bands = ErbBands::new(RATE);
         let picks = [8usize, 18, 30];
-        let tones: Vec<(f64, f64)> = picks.iter().zip([0.5, 0.25, 0.1]).map(|(&j, a)| (bands.centres[j], a)).collect();
+        let tones: Vec<(f64, f64)> = picks
+            .iter()
+            .zip([0.5, 0.25, 0.1])
+            .map(|(&j, a)| (bands.centres[j], a))
+            .collect();
         let x: Vec<f64> = (0..48_000)
-            .map(|i| tones.iter().map(|(f, a)| a * (TAU * f * i as f64 / RATE).sin()).sum())
+            .map(|i| {
+                tones
+                    .iter()
+                    .map(|(f, a)| a * (TAU * f * i as f64 / RATE).sin())
+                    .sum()
+            })
             .collect();
         let lines = bands.powers(tones.iter().map(|&(f, a)| (f, a * a / 2.0)));
         let welch = bands.powers_of(&x, RATE);

@@ -174,23 +174,26 @@ pub fn compare(
 ) -> Option<Measurement> {
     let mut m = Measurement::default();
     let pairs = || {
-        plan.runs(tier).filter_map(|run| {
-            Some((run, reference.runs.get(&run.id)?, model.runs.get(&run.id)?))
-        })
+        plan.runs(tier)
+            .filter_map(|run| Some((run, reference.runs.get(&run.id)?, model.runs.get(&run.id)?)))
     };
     match check {
         Check::OperatingPoint => {
             for (node, r) in &reference.op {
                 if let Some((_, v)) = model.op.iter().find(|(n, _)| n == node) {
                     m.points += 1;
-                    m.first.offer((v - r).abs(), || format!("node {node}: {r:.9} V vs {v:.9} V"));
+                    m.first.offer((v - r).abs(), || {
+                        format!("node {node}: {r:.9} V vs {v:.9} V")
+                    });
                 }
             }
             for (run, r, md) in pairs() {
                 if let Kind::Load { .. } = run.kind {
                     let (r, v) = (dc(&r.periods[0]), dc(&md.periods[0]));
                     m.points += 1;
-                    m.first.offer((v - r).abs(), || format!("{}: B+ {r:.6} V vs {v:.6} V", run.id));
+                    m.first.offer((v - r).abs(), || {
+                        format!("{}: B+ {r:.6} V vs {v:.6} V", run.id)
+                    });
                 }
             }
         }
@@ -200,7 +203,11 @@ pub fn compare(
                     m.points += 1;
                     let ratio = divide(*v, *r);
                     m.first.offer(db(ratio.norm()).abs(), || {
-                        format!("{hz:.1} Hz: {:.6} dB vs {:.6} dB", db(r.norm()), db(v.norm()))
+                        format!(
+                            "{hz:.1} Hz: {:.6} dB vs {:.6} dB",
+                            db(r.norm()),
+                            db(v.norm())
+                        )
                     });
                     m.second.offer(degrees(ratio.arg()), || {
                         format!(
@@ -216,17 +223,26 @@ pub fn compare(
             let (gr, gm) = (group_delay(&reference.ac), group_delay(&model.ac));
             for ((hz, r), (_, v)) in gr.iter().zip(&gm) {
                 m.points += 1;
-                m.first.offer((v - r).abs(), || format!("{hz:.0} Hz: {r:.4e} s vs {v:.4e} s"));
+                m.first.offer((v - r).abs(), || {
+                    format!("{hz:.0} Hz: {r:.4e} s vs {v:.4e} s")
+                });
             }
         }
         Check::Bla | Check::Detection => {
             let ms = Multisine::odd_odd(MULTISINE_PERIOD, 20.0, 20_000.0, 3.0);
             for (run, r, md) in pairs() {
-                let Kind::Multisine { .. } = run.kind else { continue };
+                let Kind::Multisine { .. } = run.kind else {
+                    continue;
+                };
                 let (rs, ms_) = (&r.periods[0], &md.periods[0]);
                 if check == Check::Bla {
                     // Compared once per level, averaged over its realisations.
-                    let Kind::Multisine { offset_db, seed, .. } = run.kind else { continue };
+                    let Kind::Multisine {
+                        offset_db, seed, ..
+                    } = run.kind
+                    else {
+                        continue;
+                    };
                     if seed != 1 {
                         continue;
                     }
@@ -241,11 +257,17 @@ pub fn compare(
                         .filter(|r| matches!(r.kind, Kind::Multisine { offset_db: o, .. } if o == offset_db))
                         .count();
                     for (k, gm) in &bm {
-                        let Some((_, gr)) = br.iter().find(|(b, _)| b == k) else { continue };
+                        let Some((_, gr)) = br.iter().find(|(b, _)| b == k) else {
+                            continue;
+                        };
                         m.points += 1;
                         let ratio = divide(*gm, *gr);
                         let hz = run.period().hz(*k);
-                        let at = || format!("multisine {offset_db:+} dB ({count} realisations) at {hz:.0} Hz");
+                        let at = || {
+                            format!(
+                                "multisine {offset_db:+} dB ({count} realisations) at {hz:.0} Hz"
+                            )
+                        };
                         m.first.offer(db(ratio.norm()).abs(), at);
                         m.second.offer(degrees(ratio.arg()), at);
                     }
@@ -264,7 +286,9 @@ pub fn compare(
         }
         Check::Compression => {
             for (run, r, md) in pairs() {
-                let Kind::Tone { bin, .. } = run.kind else { continue };
+                let Kind::Tone { bin, .. } = run.kind else {
+                    continue;
+                };
                 let (Some(cr), Some(cm)) = (r.periods[0].get(bin), md.periods[0].get(bin)) else {
                     continue;
                 };
@@ -273,7 +297,12 @@ pub fn compare(
                 let (gr, gm) = (gain(tone, cr), gain(tone, cm));
                 let ratio = divide(gm, gr);
                 m.first.offer(db(ratio.norm()).abs(), || {
-                    format!("{}: {:.6} vs {:.6} dB", run.id, db(gr.norm()), db(gm.norm()))
+                    format!(
+                        "{}: {:.6} vs {:.6} dB",
+                        run.id,
+                        db(gr.norm()),
+                        db(gm.norm())
+                    )
                 });
                 m.second.offer(degrees(ratio.arg()), || {
                     format!(
@@ -297,7 +326,9 @@ pub fn compare(
         }
         Check::ThdN => {
             for (run, r, md) in pairs() {
-                let (Some(tr), Some(tm)) = (r.thdn, md.thdn) else { continue };
+                let (Some(tr), Some(tm)) = (r.thdn, md.thdn) else {
+                    continue;
+                };
                 m.points += 1;
                 m.first.offer((floored_db(tm) - floored_db(tr)).abs(), || {
                     format!("{}: {:.3} vs {:.3} dB", run.id, db(tr), db(tm))
@@ -306,7 +337,9 @@ pub fn compare(
         }
         Check::Intermodulation => {
             for (run, r, md) in pairs() {
-                let Kind::TwoTone { low, high, .. } = run.kind else { continue };
+                let Kind::TwoTone { low, high, .. } = run.kind else {
+                    continue;
+                };
                 let (rs, ms_) = (&r.periods[0], &md.periods[0]);
                 let scale = rs
                     .magnitude(low)
@@ -316,19 +349,29 @@ pub fn compare(
                     if k == 0 || k == low || k == high {
                         continue;
                     }
-                    let (Some(cr), Some(cm)) = (rs.get(k), ms_.get(k)) else { continue };
+                    let (Some(cr), Some(cm)) = (rs.get(k), ms_.get(k)) else {
+                        continue;
+                    };
                     component(&mut m, &run.id, k, cr, cm, scale, cr.arg(), cm.arg());
                 }
             }
         }
         Check::Dynamics => {
             for (run, r, md) in pairs() {
-                let Kind::Burst { probe, .. } = run.kind else { continue };
-                let (rr, rm) = (Recovery::of(&r.periods, probe), Recovery::of(&md.periods, probe));
+                let Kind::Burst { probe, .. } = run.kind else {
+                    continue;
+                };
+                let (rr, rm) = (
+                    Recovery::of(&r.periods, probe),
+                    Recovery::of(&md.periods, probe),
+                );
                 for j in 0..rr.dc.len().min(rm.dc.len()) {
                     m.points += 1;
                     m.first.offer((rm.dc[j] - rr.dc[j]).abs(), || {
-                        format!("{} period {j}: mean {:.6} vs {:.6} V", run.id, rr.dc[j], rm.dc[j])
+                        format!(
+                            "{} period {j}: mean {:.6} vs {:.6} V",
+                            run.id, rr.dc[j], rm.dc[j]
+                        )
                     });
                     let e = (rm.probe_db[j] - rr.probe_db[j]).abs();
                     m.second.offer(e, || {
@@ -342,21 +385,38 @@ pub fn compare(
         }
         Check::Recovery => {
             for (run, r, md) in pairs() {
-                let Kind::Burst { burst, .. } = run.kind else { continue };
-                let Some((base, from)) = burst_periods(run) else { continue };
+                let Kind::Burst { burst, .. } = run.kind else {
+                    continue;
+                };
+                let Some((base, from)) = burst_periods(run) else {
+                    continue;
+                };
                 let (rr, rm) = (Recovery::of(&r.periods, 0), Recovery::of(&md.periods, 0));
                 // Something to recover: a shift above 1e-5 of the burst's
                 // own level at the reference's output (and 1 nV).
-                let level = r.periods.get(from.saturating_sub(1)).and_then(|s| s.magnitude(burst)).unwrap_or(0.0);
+                let level = r
+                    .periods
+                    .get(from.saturating_sub(1))
+                    .and_then(|s| s.magnitude(burst))
+                    .unwrap_or(0.0);
                 let seconds = run.period().seconds();
-                let Some(tr) = rr.time_constant(rr.dc[base], from, seconds, (1e-5 * level).max(1e-9)) else {
+                let Some(tr) =
+                    rr.time_constant(rr.dc[base], from, seconds, (1e-5 * level).max(1e-9))
+                else {
                     continue;
                 };
-                let tm = rm.time_constant(rm.dc[base], from, seconds, 0.0).unwrap_or(0.0);
+                let tm = rm
+                    .time_constant(rm.dc[base], from, seconds, 0.0)
+                    .unwrap_or(0.0);
                 let error = if tr == tm { 0.0 } else { (tm / tr - 1.0).abs() };
                 m.points += 1;
                 m.first.offer(error, || {
-                    format!("{}: 1/e recovery {:.3} vs {:.3} ms", run.id, tr * 1e3, tm * 1e3)
+                    format!(
+                        "{}: 1/e recovery {:.3} vs {:.3} ms",
+                        run.id,
+                        tr * 1e3,
+                        tm * 1e3
+                    )
                 });
             }
         }
@@ -369,7 +429,8 @@ pub fn compare(
             }
         }
         Check::Audibility => {
-            let playback = super::audibility::playback(plan, reference, super::audibility::ANALYSIS_RATE);
+            let playback =
+                super::audibility::playback(plan, reference, super::audibility::ANALYSIS_RATE);
             let a = super::audibility::Audibility::of(plan, tier, reference, model, playback)?;
             let aligned = format!(
                 "aligned {:+.4} dB, {:+.3} µs",
@@ -380,8 +441,15 @@ pub fn compare(
             m.second.error = f64::NEG_INFINITY;
             for r in &a.runs {
                 m.points += 1;
-                m.first.offer(r.nmr.total_db, || format!("{}: total {:.1} dB, {aligned}", r.run, r.nmr.total_db));
-                m.second.offer(r.nmr.max_db, || format!("{}: {:.1} dB at {:.0} Hz", r.run, r.nmr.max_db, r.nmr.max_hz));
+                m.first.offer(r.nmr.total_db, || {
+                    format!("{}: total {:.1} dB, {aligned}", r.run, r.nmr.total_db)
+                });
+                m.second.offer(r.nmr.max_db, || {
+                    format!(
+                        "{}: {:.1} dB at {:.0} Hz",
+                        r.run, r.nmr.max_db, r.nmr.max_hz
+                    )
+                });
             }
         }
         Check::Aliasing => {
@@ -409,11 +477,17 @@ pub fn compare(
 /// A burst run's measured periods: the last before the burst (its
 /// settled bias) and the first after it, from its gated tone.
 fn burst_periods(run: &Run) -> Option<(usize, usize)> {
-    let gate = run.excitation.tones.iter().find(|t| t.gate.off.is_finite())?.gate;
+    let gate = run
+        .excitation
+        .tones
+        .iter()
+        .find(|t| t.gate.off.is_finite())?
+        .gate;
     let p = run.period().seconds();
     let measured = |t: f64| (t / p).round() as i64 - i64::from(run.settle);
     let (on, off) = (measured(gate.on), measured(gate.off));
-    (on >= 1 && off > on && (off as u64) < u64::from(run.measure)).then_some(((on - 1) as usize, off as usize))
+    (on >= 1 && off > on && (off as u64) < u64::from(run.measure))
+        .then_some(((on - 1) as usize, off as usize))
 }
 
 /// The BLA at one level, averaged over its realisations in `table`
@@ -427,14 +501,20 @@ pub fn averaged_bla(
     let mut sum: Vec<(u32, Complex<f64>)> = Vec::new();
     let mut count = 0.0;
     for run in plan.runs(tier) {
-        let Kind::Multisine { offset_db: o, .. } = run.kind else { continue };
+        let Kind::Multisine { offset_db: o, .. } = run.kind else {
+            continue;
+        };
         if o != offset_db {
             continue;
         }
         let measured = table.runs.get(&run.id)?;
         let bla = Bla::of(&run.excitation, &measured.periods[0]);
         if sum.is_empty() {
-            sum = bla.bins.iter().map(|&k| (k, Complex::new(0.0, 0.0))).collect();
+            sum = bla
+                .bins
+                .iter()
+                .map(|&k| (k, Complex::new(0.0, 0.0)))
+                .collect();
         }
         for (k, g) in bla.bins.iter().zip(&bla.response) {
             if let Some(s) = sum.iter_mut().find(|(b, _)| b == k) {
@@ -443,13 +523,20 @@ pub fn averaged_bla(
         }
         count += 1.0;
     }
-    (count > 0.0).then(|| sum.into_iter().map(|(k, s)| (k, s.scale(1.0 / count))).collect())
+    (count > 0.0).then(|| {
+        sum.into_iter()
+            .map(|(k, s)| (k, s.scale(1.0 / count)))
+            .collect()
+    })
 }
 
 /// Group delay between neighbouring response points from 500 Hz to
 /// 4 kHz: `(geometric-mean Hz, seconds)`.
 fn group_delay(ac: &[(f64, Complex<f64>)]) -> Vec<(f64, f64)> {
-    let mut points: Vec<&(f64, Complex<f64>)> = ac.iter().filter(|(hz, _)| (500.0..=4_000.0).contains(hz)).collect();
+    let mut points: Vec<&(f64, Complex<f64>)> = ac
+        .iter()
+        .filter(|(hz, _)| (500.0..=4_000.0).contains(hz))
+        .collect();
     points.sort_by(|a, b| a.0.total_cmp(&b.0));
     points
         .windows(2)
@@ -457,7 +544,10 @@ fn group_delay(ac: &[(f64, Complex<f64>)]) -> Vec<(f64, f64)> {
             let (f0, c0) = w[0];
             let (f1, c1) = w[1];
             let dphi = wrap(divide(*c1, *c0).arg());
-            ((f0 * f1).sqrt(), -dphi / (std::f64::consts::TAU * (f1 - f0)))
+            (
+                (f0 * f1).sqrt(),
+                -dphi / (std::f64::consts::TAU * (f1 - f0)),
+            )
         })
         .collect()
 }
@@ -471,8 +561,12 @@ fn harmonics(m: &mut Measurement, run: &Run, bin: u32, count: u32, r: &Spectrum,
     let Some(fundamental) = hr.get(1) else { return };
     let scale = fundamental.norm();
     for h in 2..=count {
-        let (Some(cr), Some(cm)) = (hr.get(h), hm.get(h)) else { continue };
-        let (Some(pr), Some(pm)) = (hr.shape_phase(h), hm.shape_phase(h)) else { continue };
+        let (Some(cr), Some(cm)) = (hr.get(h), hm.get(h)) else {
+            continue;
+        };
+        let (Some(pr), Some(pm)) = (hr.shape_phase(h), hm.shape_phase(h)) else {
+            continue;
+        };
         component(m, &run.id, h * bin, cr, cm, scale, pr, pm);
     }
 }

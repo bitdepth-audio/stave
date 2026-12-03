@@ -17,11 +17,21 @@ fn scope(f: &Frame<'_>, r: Rect, s: &mut Scene) {
     let grid = Color::rgba(ph.r, ph.g, ph.b, 0.09);
     for i in 1..8 {
         let x = r.x + r.w * f64::from(i) / 8.0;
-        s.stroke(Path::new().move_to(pt(x, r.y + 4.0)).line_to(pt(x, r.y + r.h - 4.0)), Stroke::new(grid, 1.0));
+        s.stroke(
+            Path::new()
+                .move_to(pt(x, r.y + 4.0))
+                .line_to(pt(x, r.y + r.h - 4.0)),
+            Stroke::new(grid, 1.0),
+        );
     }
     for i in 1..4 {
         let y = r.y + r.h * f64::from(i) / 4.0;
-        s.stroke(Path::new().move_to(pt(r.x + 4.0, y)).line_to(pt(r.x + r.w - 4.0, y)), Stroke::new(grid, 1.0));
+        s.stroke(
+            Path::new()
+                .move_to(pt(r.x + 4.0, y))
+                .line_to(pt(r.x + r.w - 4.0, y)),
+            Stroke::new(grid, 1.0),
+        );
     }
     let (shape, depth) = (f.bound(0), f.bound(1));
     let t = f.tap(taps::PHASE);
@@ -39,7 +49,10 @@ fn scope(f: &Frame<'_>, r: Rect, s: &mut Scene) {
             } else {
                 (a * 0.5).sin() * 0.6 + (a * 1.7).sin() * 0.4
             };
-            pt(r.x + 6.0 + u * (r.w - 12.0), r.y + r.h / 2.0 - v * depth * (r.h / 2.0 - 10.0))
+            pt(
+                r.x + 6.0 + u * (r.w - 12.0),
+                r.y + r.h / 2.0 - v * depth * (r.h / 2.0 - 10.0),
+            )
         })
         .collect();
     let glow = Color::rgba(ph.r, ph.g, ph.b, 0.18);
@@ -58,9 +71,18 @@ pub fn showcase(p: &StoryParams, theme: Theme) -> Face {
     .gap(gap)
     .align(Align::Start);
     let tone = Plate::titled("TONE").around(
-        row(vec![Knob::new(p.drive.bind()).large().node(), Knob::new(p.tone.bind()).node(), Knob::new(p.mix.bind()).node()]).gap(gap),
+        row(vec![
+            Knob::new(p.drive.bind()).large().node(),
+            Knob::new(p.tone.bind()).node(),
+            Knob::new(p.mix.bind()).node(),
+        ])
+        .gap(gap),
     );
-    let screen = Display::new(300.0, 120.0, scope).reads(&[p.shape.bind(), p.depth.bind()]).taps(&[taps::PHASE]).animated().node();
+    let screen = Display::new(300.0, 120.0, scope)
+        .reads(&[p.shape.bind(), p.depth.bind()])
+        .taps(&[taps::PHASE])
+        .animated()
+        .node();
     let motion = Plate::titled("MOTION").around(
         row(vec![
             Knob::new(p.rate.bind()).small().node(),
@@ -71,9 +93,18 @@ pub fn showcase(p: &StoryParams, theme: Theme) -> Face {
         .gap(gap)
         .align(Align::Center),
     );
-    let output = Plate::titled("OUTPUT")
-        .around(row(vec![Knob::new(p.width.bind()).small().centered().node(), Knob::new(p.level.bind()).small().centered().node()]).gap(gap));
-    let feet = row(vec![Footswitch::bypass(p.bypass.bind()).node(), spacer(), Footswitch::new(p.hold.bind()).node()]);
+    let output = Plate::titled("OUTPUT").around(
+        row(vec![
+            Knob::new(p.width.bind()).small().centered().node(),
+            Knob::new(p.level.bind()).small().centered().node(),
+        ])
+        .gap(gap),
+    );
+    let feet = row(vec![
+        Footswitch::bypass(p.bypass.bind()).node(),
+        spacer(),
+        Footswitch::new(p.hold.bind()).node(),
+    ]);
     let body = column(vec![
         header,
         row(vec![screen, tone]).gap(gap).align(Align::Center),
@@ -131,15 +162,27 @@ pub fn amp(p: &StoryParams) -> Face {
     ])
     .gap(gap)
     .align(Align::Center);
-    Face::new(theme, Panel::amp_head().grille(Side::Top, 120.0, Some("Stave")).around(controls))
+    Face::new(
+        theme,
+        Panel::amp_head()
+            .grille(Side::Top, 120.0, Some("Stave"))
+            .around(controls),
+    )
 }
 
 /// A 2U rack processor with handles.
 pub fn rack(p: &StoryParams) -> Face {
-    let theme = Theme { name: "rack", ..Theme::graphite() };
+    let theme = Theme {
+        name: "rack",
+        ..Theme::graphite()
+    };
     let gap = theme.space(3);
     let body = row(vec![
-        column(vec![Title::new("STAVE").tagline("rack processor").node(), Presets::default().node()]).gap(8.0),
+        column(vec![
+            Title::new("STAVE").tagline("rack processor").node(),
+            Presets::default().node(),
+        ])
+        .gap(8.0),
         Meter::unit(taps::LEVEL).label("IN").height(110.0).node(),
         Knob::new(p.drive.bind()).large().node(),
         Knob::new(p.tone.bind()).centered().node(),
@@ -186,50 +229,93 @@ pub fn cabinet(p: &StoryParams) -> Face {
     ])
     .gap(gap)
     .align(Align::Center);
-    Face::new(theme, Panel::cabinet().grille(Side::Top, 300.0, Some("Stave")).around(strip))
+    Face::new(
+        theme,
+        Panel::cabinet()
+            .grille(Side::Top, 300.0, Some("Stave"))
+            .around(strip),
+    )
 }
 
 /// The controls the showcase leaves out: a pager over two pages, an x/y
 /// pad, a stepper, a momentary footswitch, and knobs that follow a
 /// toggle's step (`on_step`).
 pub fn controls(p: &StoryParams) -> Face {
-    let theme = Theme { name: "controls", ..Theme::graphite() };
+    let theme = Theme {
+        name: "controls",
+        ..Theme::graphite()
+    };
     let gap = theme.space(3);
-    let header = row(vec![Title::new("STAVE").tagline("every control").node(), spacer(), Pager::new(1, &["MAIN", "MOD"]).node()])
-        .gap(gap)
-        .align(Align::Start);
-    let main = row(vec![Pad::new(p.rate.bind(), p.depth.bind(), 140.0, 120.0).node(), Stepper::new(p.shape.bind()).node()])
-        .gap(gap)
-        .align(Align::Center);
+    let header = row(vec![
+        Title::new("STAVE").tagline("every control").node(),
+        spacer(),
+        Pager::new(1, &["MAIN", "MOD"]).node(),
+    ])
+    .gap(gap)
+    .align(Align::Start);
+    let main = row(vec![
+        Pad::new(p.rate.bind(), p.depth.bind(), 140.0, 120.0).node(),
+        Stepper::new(p.shape.bind()).node(),
+    ])
+    .gap(gap)
+    .align(Align::Center);
     let sync = p.sync.bind();
-    let follow = stack(vec![on_step(Knob::new(p.drive.bind()).node(), sync, 0), on_step(Knob::new(p.mix.bind()).node(), sync, 1)]);
-    let modulation = row(vec![Toggle::new(sync).node(), follow, Footswitch::new(p.hold.bind()).momentary().label("TAP").node()])
-        .gap(gap)
-        .align(Align::Center);
-    let body = column(vec![header, pages(1, vec![main, modulation])]).gap(theme.space(4)).align(Align::Stretch);
+    let follow = stack(vec![
+        on_step(Knob::new(p.drive.bind()).node(), sync, 0),
+        on_step(Knob::new(p.mix.bind()).node(), sync, 1),
+    ]);
+    let modulation = row(vec![
+        Toggle::new(sync).node(),
+        follow,
+        Footswitch::new(p.hold.bind())
+            .momentary()
+            .label("TAP")
+            .node(),
+    ])
+    .gap(gap)
+    .align(Align::Center);
+    let body = column(vec![header, pages(1, vec![main, modulation])])
+        .gap(theme.space(4))
+        .align(Align::Stretch);
     Face::new(theme, Panel::default().around(body))
 }
 
 /// A stepped parameter chosen by tabs, the plate under them following
 /// the tab (`Tabs` with `on_step`): one shape's own knobs at a time.
 pub fn tabs(p: &StoryParams) -> Face {
-    let theme = Theme { name: "tabs", ..Theme::graphite() };
+    let theme = Theme {
+        name: "tabs",
+        ..Theme::graphite()
+    };
     let gap = theme.space(3);
     let shape = p.shape.bind();
-    let plate = |title: &'static str, knobs: Vec<FaceNode>| Plate::titled(title).around(row(knobs).gap(gap).align(Align::End));
+    let plate = |title: &'static str, knobs: Vec<FaceNode>| {
+        Plate::titled(title).around(row(knobs).gap(gap).align(Align::End))
+    };
     let plates = [
         plate("SINE", vec![Knob::new(p.rate.bind()).node()]),
         plate("SQUARE", vec![Knob::new(p.width.bind()).node()]),
         plate("DRIFT", vec![Knob::new(p.depth.bind()).node()]),
     ];
-    let follow = stack(plates.into_iter().zip(0..).map(|(n, i)| on_step(n.width(Dim::Fill(1.0)), shape, i)).collect());
-    let body = column(vec![Tabs::of(&p.shape).node(), follow]).gap(gap).align(Align::Stretch);
+    let follow = stack(
+        plates
+            .into_iter()
+            .zip(0..)
+            .map(|(n, i)| on_step(n.width(Dim::Fill(1.0)), shape, i))
+            .collect(),
+    );
+    let body = column(vec![Tabs::of(&p.shape).node(), follow])
+        .gap(gap)
+        .align(Align::Stretch);
     Face::new(theme, Panel::default().around(body))
 }
 
 /// Every story: the showcase on each theme, then the hardware forms.
 pub fn all(p: &StoryParams) -> Vec<(String, Face)> {
-    let mut v: Vec<(String, Face)> = Theme::all().into_iter().map(|t| (t.name.to_string(), showcase(p, t))).collect();
+    let mut v: Vec<(String, Face)> = Theme::all()
+        .into_iter()
+        .map(|t| (t.name.to_string(), showcase(p, t)))
+        .collect();
     v.push(("amp".into(), amp(p)));
     v.push(("rack".into(), rack(p)));
     v.push(("cabinet".into(), cabinet(p)));

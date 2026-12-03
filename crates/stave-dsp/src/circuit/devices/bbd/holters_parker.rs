@@ -289,7 +289,10 @@ impl HoltersParker {
             let step = pin - self.pin;
             self.pin = pin;
             if step != 0.0 {
-                for (pole, x) in self.out_poles[..self.out_len].iter().zip(self.x_out.iter_mut()) {
+                for (pole, x) in self.out_poles[..self.out_len]
+                    .iter()
+                    .zip(self.x_out.iter_mut())
+                {
                     *x = x.add(pole.gain.mul(pole.p_ts.scale(1.0 - d).exp()).scale(step));
                 }
             }
@@ -303,12 +306,18 @@ impl HoltersParker {
     #[inline]
     pub fn tick_f64(&mut self, x: f64) -> f64 {
         self.edges();
-        for (pole, s) in self.in_poles[..self.in_len].iter().zip(self.x_in.iter_mut()) {
+        for (pole, s) in self.in_poles[..self.in_len]
+            .iter()
+            .zip(self.x_in.iter_mut())
+        {
             let v = pole.p_bar.mul(*s);
             *s = C64::new(denormal::flush64(v.re + x), denormal::flush64(v.im));
         }
         let mut y = self.h0 * self.pin;
-        for (pole, s) in self.out_poles[..self.out_len].iter().zip(self.x_out.iter_mut()) {
+        for (pole, s) in self.out_poles[..self.out_len]
+            .iter()
+            .zip(self.x_out.iter_mut())
+        {
             y += s.re;
             let v = pole.p_bar.mul(*s);
             *s = C64::new(denormal::flush64(v.re), denormal::flush64(v.im));
@@ -346,7 +355,14 @@ impl Stage for HoltersParker {
     fn tail(&self) -> Tail {
         // The longest delay (the slowest clock) and both filters' decay.
         let longest = self.chip.delay(self.chip.clock_min).get() * self.sample_rate;
-        let decay = |f: &Filter| Tail::from_time_constant(Seconds::new(1.0 / f.slowest_decay()), self.sample_rate as f32);
-        decay(&self.input).then(decay(&self.output)).plus(longest.ceil() as u32)
+        let decay = |f: &Filter| {
+            Tail::from_time_constant(
+                Seconds::new(1.0 / f.slowest_decay()),
+                self.sample_rate as f32,
+            )
+        };
+        decay(&self.input)
+            .then(decay(&self.output))
+            .plus(longest.ceil() as u32)
     }
 }

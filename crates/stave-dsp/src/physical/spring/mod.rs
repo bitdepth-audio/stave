@@ -200,7 +200,11 @@ impl Spring {
     /// or below they are not computed (Parker 2011's cheaper spring).
     pub fn set_high_chirps(&mut self, level: Db) {
         self.high = level;
-        self.high_gain = if level.get() <= -120.0 { 0.0 } else { 10f32.powf(level.get() / 20.0) };
+        self.high_gain = if level.get() <= -120.0 {
+            0.0
+        } else {
+            10f32.powf(level.get() / 20.0)
+        };
     }
 
     /// The transition frequency in use, `fs/(2k)`: the one set, unless
@@ -237,7 +241,10 @@ impl Spring {
         let fc = (fs / (2.0 * k)) as f32;
         // A fourth-order Butterworth at f_C (Q of its two sections).
         for (b, q) in self.lowpass.iter_mut().zip([0.541_196_1, 1.306_563]) {
-            *b = Biquad::new(FilterSpec::Lowpass { frequency: Hz::new(fc.min(0.45 * self.sample_rate)), q });
+            *b = Biquad::new(FilterSpec::Lowpass {
+                frequency: Hz::new(fc.min(0.45 * self.sample_rate)),
+                q,
+            });
             b.prepare(self.sample_rate);
         }
         self.set_high_chirps(self.high);

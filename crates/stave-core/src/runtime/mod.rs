@@ -34,6 +34,7 @@ mod metrics;
 mod panic_guard;
 #[cfg(kani)]
 mod proofs;
+pub mod rest;
 pub mod state;
 mod taps;
 
@@ -43,14 +44,13 @@ pub use ftz::ScopedFtz;
 pub use gesture::{GestureEvent, GestureQueue};
 pub use metrics::peaks;
 pub use panic_guard::PanicGuard;
+pub use rest::{fingerprint, inputs_silent, Rest};
 pub use taps::WrapperTaps;
 
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use std::boxed::Box;
 use std::vec::Vec;
-
-
 
 /// Cross-thread instance state. Every field is an atomic: interface
 /// objects read and write through `&self` from any thread the host picks.
@@ -128,6 +128,8 @@ pub struct ProcessorState<P: Erased> {
     prepared: bool,
     /// Framework-owned click-free bypass.
     pub bypass: BypassGate,
+    /// Whether the plugin may skip a silent block.
+    pub rest: Rest,
     /// Scratch channels, `scratch_frames` samples each, back to back:
     /// staged in-place inputs and stand-ins for null host channels.
     /// Sized at prepare; the audio thread never resizes it.
@@ -158,6 +160,7 @@ pub struct BlockIo<'a> {
 pub struct BlockBorrows<'a, P> {
     pub plugin: &'a mut P,
     pub bypass: &'a mut BypassGate,
+    pub rest: &'a mut Rest,
     pub io: BlockIo<'a>,
 }
 
@@ -185,6 +188,7 @@ impl<P: Erased> ProcessorState<P> {
             plugin,
             prepared: false,
             bypass: BypassGate::new(),
+            rest: Rest::new(),
             scratch: Box::default(),
             scratch_frames: 0,
             ptrs: Box::default(),
@@ -215,6 +219,7 @@ impl<P: Erased> ProcessorState<P> {
         let latency = self.plugin.latency();
         self.bypass
             .prepare(in_channels, latency as usize, max_frames, env.sample_rate);
+        self.rest.prepare(env.sample_rate);
         self.prepared = true;
         latency
     }
@@ -317,6 +322,7 @@ impl<P: Erased> ProcessorState<P> {
         Some(BlockBorrows {
             plugin: &mut self.plugin,
             bypass: &mut self.bypass,
+            rest: &mut self.rest,
             io: BlockIo {
                 input: resolve(input_at, input),
                 output: resolve(output_at, output),
@@ -431,7 +437,11 @@ pub fn prepare_and_reset<P: Erased>(plugin: &mut P, env: &crate::Environment) {
 /// # Safety
 /// Each non-null pointer in `outputs` is writable for `frames`, and no
 /// borrow of those channels is live.
-pub unsafe fn mute_if_paused(telemetry: &stave_telemetry::Telemetry, outputs: &[*mut f32], frames: usize) -> bool {
+pub unsafe fn mute_if_paused(
+    telemetry: &stave_telemetry::Telemetry,
+    outputs: &[*mut f32],
+    frames: usize,
+) -> bool {
     if !telemetry.is_paused() {
         return false;
     }
@@ -589,6 +599,14 @@ impl BypassGate {
         self.fade_pos = if self.engaged { self.fade_len } else { 0 };
     }
 
+    /// Fully bypassed with no fade in motion: the output is the dry path
+    /// alone, so the wrapper skips the plugin (a device switched off in
+    /// the host, which maps its on/off to the bypass param, costs
+    /// nothing). The plugin resumes from the state it was left in.
+    pub fn settled(&self, bypassed: bool) -> bool {
+        bypassed && self.ring_len > 0 && self.fade_pos >= self.fade_len
+    }
+
     /// Audio thread, BEFORE the plugin runs: capture this block's dry
     /// input (post-staging, so in-place hosts are already disaliased).
     ///
@@ -708,12 +726,12 @@ pub fn ranges_alias(a: &[*mut f32], b: &[*mut f32], frames: usize) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::params::ParamId;
     use crate::info::{Info, Layout};
+    use crate::params::ParamId;
     use crate::params::Params;
     use crate::process::Block;
-    use std::sync::Arc;
     use stave_telemetry::Telemetry;
+    use std::sync::Arc;
 
     struct NullPlugin;
     impl Erased for NullPlugin {
@@ -855,15 +873,24 @@ mod tests {
         let mut state = ProcessorState::new(SideFx);
         let mut out = [0.0f32; 4];
         let outs = [out.as_mut_ptr()];
-        // SAFETY: `out` holds the 4 frames.
-        assert!(unsafe { state.split_for_block(&[], &outs, &[], 4) }.is_none(), "unprepared");
+        assert!(
+            // SAFETY: `out` holds the 4 frames.
+            unsafe { state.split_for_block(&[], &outs, &[], 4) }.is_none(),
+            "unprepared"
+        );
         state.prepare(&crate::Environment::new(48_000.0, 8), 2);
         assert!(state.is_prepared());
-        // SAFETY: as above.
-        assert!(unsafe { state.split_for_block(&[], &outs, &[], 4) }.is_some(), "prepared");
+        assert!(
+            // SAFETY: as above.
+            unsafe { state.split_for_block(&[], &outs, &[], 4) }.is_some(),
+            "prepared"
+        );
         state.release();
-        // SAFETY: as above.
-        assert!(unsafe { state.split_for_block(&[], &outs, &[], 4) }.is_none(), "released");
+        assert!(
+            // SAFETY: as above.
+            unsafe { state.split_for_block(&[], &outs, &[], 4) }.is_none(),
+            "released"
+        );
     }
 
     #[test]
@@ -907,7 +934,10 @@ mod tests {
         let io = block.io;
         assert!(!io.truncated);
         assert_eq!(io.output, &outs, "outputs pass through");
-        assert!(!ranges_alias(io.aux[0], &outs, 4), "the aux no longer aliases an output");
+        assert!(
+            !ranges_alias(io.aux[0], &outs, 4),
+            "the aux no longer aliases an output"
+        );
         assert_eq!(channel(io.aux[0][0], 4), &[2.0; 4]);
         assert_eq!(channel(io.aux[0][1], 4), &[3.0; 4]);
     }

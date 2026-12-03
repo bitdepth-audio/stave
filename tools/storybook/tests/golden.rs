@@ -12,7 +12,10 @@ use stave_test::face::FaceDriver;
 
 /// The story named `name`, in each of its states, against its goldens.
 fn looks_right(name: &str) {
-    let i = stories::all(&StoryParams::default()).iter().position(|(n, _)| n == name).unwrap_or_else(|| panic!("no story {name}"));
+    let i = stories::all(&StoryParams::default())
+        .iter()
+        .position(|(n, _)| n == name)
+        .unwrap_or_else(|| panic!("no story {name}"));
     let story = || {
         let params = Arc::new(StoryParams::default());
         let face = stories::all(&params).swap_remove(i).1;
@@ -22,7 +25,11 @@ fn looks_right(name: &str) {
     for (k, state) in story().states().into_iter().enumerate() {
         let mut ui = story();
         ui.show(&state);
-        let suffix = if k == 0 { String::new() } else { format!("-state{k}") };
+        let suffix = if k == 0 {
+            String::new()
+        } else {
+            format!("-state{k}")
+        };
         assert_golden!(&format!("story-{file}{suffix}"), &ui.render(0.5));
     }
 }

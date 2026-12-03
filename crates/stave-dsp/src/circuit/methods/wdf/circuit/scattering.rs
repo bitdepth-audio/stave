@@ -109,7 +109,10 @@ impl Wdf {
     /// conditioning conductance, part of its device output there) taken
     /// out and its port conductance put in. Returns each port's Norton
     /// column `(pin, ±g)`.
-    pub(super) fn scattering_matrix(&mut self, x: &mut [f64]) -> Result<Vec<[(Pin, f64); 2]>, NetlistError> {
+    pub(super) fn scattering_matrix(
+        &mut self,
+        x: &mut [f64],
+    ) -> Result<Vec<[(Pin, f64); 2]>, NetlistError> {
         let n = self.n;
         let stamp = |x: &mut [f64], a: Pin, b: Pin, g: f64| {
             for (r, sr) in [(a, 1.0), (b, -1.0)] {
@@ -130,10 +133,16 @@ impl Wdf {
                 rhs[r * cols + j] -= 1.0;
             }
         }
-        let w = solve_columns(x, n, &rhs, cols).ok_or(NetlistError::Singular { analysis: "wave digital" })?;
+        let w = solve_columns(x, n, &rhs, cols).ok_or(NetlistError::Singular {
+            analysis: "wave digital",
+        })?;
         for (j, port) in self.scattering.iter_mut().enumerate() {
             let ohms = read_col(&w, cols, port.plus, j) - read_col(&w, cols, port.minus, j);
-            let ohms = if ohms.is_finite() && ohms > 0.0 { ohms } else { 1.0 / SHUNT };
+            let ohms = if ohms.is_finite() && ohms > 0.0 {
+                ohms
+            } else {
+                1.0 / SHUNT
+            };
             port.ohms = COUPLING * ohms;
         }
         let mut columns = Vec::with_capacity(self.scattering.len());
@@ -188,7 +197,10 @@ impl Wdf {
                     port.volts,
                     |v| {
                         let (i, g) = junction.current_and_conductance(v);
-                        ((1.0 - own) * v + ohms * (1.0 + own) * i - others, (1.0 - own) + ohms * (1.0 + own) * g)
+                        (
+                            (1.0 - own) * v + ohms * (1.0 + own) * i - others,
+                            (1.0 - own) + ohms * (1.0 + own) * g,
+                        )
                     },
                     |new, old| junction.limit_step(new, old),
                 );
@@ -203,7 +215,8 @@ impl Wdf {
             }
             sweeps += 1;
         }
-        self.health.record(sweeps, solved && largest < s.tolerance, largest, largest);
+        self.health
+            .record(sweeps, solved && largest < s.tolerance, largest, largest);
         for (z, port) in self.z[from..].iter_mut().zip(&self.scattering) {
             *z = port.wave;
         }

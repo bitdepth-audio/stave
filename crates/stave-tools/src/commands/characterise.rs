@@ -15,7 +15,9 @@ use stave_host::opened::Opened;
 use stave_test::characterise::black_box::{self, BlackBox};
 use stave_test::characterise::Tier;
 
-use crate::command::{causes, Artefact, CommandError, CommandInfo, Context, Field, Input, Kind, Outcome};
+use crate::command::{
+    causes, Artefact, CommandError, CommandInfo, Context, Field, Input, Kind, Outcome,
+};
 use crate::target::Target;
 
 pub const CHARACTERISE: CommandInfo = CommandInfo {
@@ -46,35 +48,57 @@ pub const CHARACTERISE: CommandInfo = CommandInfo {
 /// `44100,48000` → rates.
 pub fn parse_rates(v: &str) -> Option<Vec<f64>> {
     v.split(',')
-        .map(|r| r.trim().parse::<f64>().ok().filter(|r| SampleRate::new(*r).is_ok()))
+        .map(|r| {
+            r.trim()
+                .parse::<f64>()
+                .ok()
+                .filter(|r| SampleRate::new(*r).is_ok())
+        })
         .collect::<Option<Vec<f64>>>()
         .filter(|r| !r.is_empty())
 }
 
 /// Open a target at `rate` with its preset and settings; its label, the
 /// instance, and the resolved settings as text.
-fn open(spec: &str, rate: f64, block: usize) -> Result<(String, Box<dyn stave_host::instance::Instance + Send>, String), CommandError> {
+fn open(
+    spec: &str,
+    rate: f64,
+    block: usize,
+) -> Result<
+    (
+        String,
+        Box<dyn stave_host::instance::Instance + Send>,
+        String,
+    ),
+    CommandError,
+> {
     let t = Target::parse(spec)?;
     if t.session().is_some() {
-        return Err(CommandError::Usage(format!("{spec}: characterise opens its own instances; name the plugin or stage")));
+        return Err(CommandError::Usage(format!(
+            "{spec}: characterise opens its own instances; name the plugin or stage"
+        )));
     }
     let config = HostConfig {
         sample_rate: SampleRate::new(rate).map_err(|e| CommandError::Usage(e.to_string()))?,
-        max_block: NonZeroUsize::new(block).ok_or_else(|| CommandError::Usage("process_block: at least 1".into()))?,
+        max_block: NonZeroUsize::new(block)
+            .ok_or_else(|| CommandError::Usage("process_block: at least 1".into()))?,
         ..HostConfig::default()
     };
     let mut inst = Opened::open(Path::new(&t.head), config)
         .map_err(|e| CommandError::Failed(format!("{spec}: {}", causes(&e))))?
         .into_send();
-    t.apply(inst.as_mut()).map_err(|e| CommandError::Failed(format!("{spec}: {e}")))?;
+    t.apply(inst.as_mut())
+        .map_err(|e| CommandError::Failed(format!("{spec}: {e}")))?;
     let settings: Vec<String> = inst
         .params()
         .iter()
         .filter(|p| !p.read_only)
-        .map(|p| match p.step_names.get(p.value.round().max(0.0) as usize) {
-            Some(n) if p.step_count > 0 => format!("{}={n}", p.name),
-            _ => format!("{}={}{}", p.name, trim_number(p.value), p.unit),
-        })
+        .map(
+            |p| match p.step_names.get(p.value.round().max(0.0) as usize) {
+                Some(n) if p.step_count > 0 => format!("{}={n}", p.name),
+                _ => format!("{}={}{}", p.name, trim_number(p.value), p.unit),
+            },
+        )
         .collect();
     let label = t.label.clone().unwrap_or_else(|| default_label(&t));
     Ok((label, inst, settings.join(", ")))
@@ -82,7 +106,11 @@ fn open(spec: &str, rate: f64, block: usize) -> Result<(String, Box<dyn stave_ho
 
 /// The head and its settings, briefly ("stage:clipper/diode threshold=0.6").
 fn default_label(t: &Target) -> String {
-    let mut parts = vec![match t.head.strip_prefix("stage:").or_else(|| t.head.strip_prefix("au:")) {
+    let mut parts = vec![match t
+        .head
+        .strip_prefix("stage:")
+        .or_else(|| t.head.strip_prefix("au:"))
+    {
         Some(_) => t.head.clone(),
         None => Path::new(&t.head)
             .file_stem()
@@ -91,7 +119,11 @@ fn default_label(t: &Target) -> String {
     if let Some(p) = &t.preset {
         parts.push(format!("[{p}]"));
     }
-    parts.extend(t.settings.iter().map(|(n, v)| format!("{n}={}", trim_number(*v))));
+    parts.extend(
+        t.settings
+            .iter()
+            .map(|(n, v)| format!("{n}={}", trim_number(*v))),
+    );
     parts.join(" ")
 }
 
@@ -109,10 +141,13 @@ fn trim_number(v: f64) -> String {
 pub fn characterise(input: &Input, cx: &mut Context<'_>) -> Result<Outcome, CommandError> {
     let targets = input.strings("targets");
     if targets.is_empty() {
-        return Err(CommandError::Usage("characterise: name at least one target".into()));
+        return Err(CommandError::Usage(
+            "characterise: name at least one target".into(),
+        ));
     }
     let rates_text = input.str("rates")?;
-    let rates = parse_rates(rates_text).ok_or_else(|| CommandError::Usage(format!("rates: '{rates_text}' is not rates in Hz")))?;
+    let rates = parse_rates(rates_text)
+        .ok_or_else(|| CommandError::Usage(format!("rates: '{rates_text}' is not rates in Hz")))?;
     let tier = match input.str("tier")? {
         "t0" => Tier::T0,
         _ => Tier::T1,
@@ -128,7 +163,11 @@ pub fn characterise(input: &Input, cx: &mut Context<'_>) -> Result<Outcome, Comm
             cx.checkpoint()?;
             cx.progress(step, Some(total), format!("{spec} at {rate} Hz ({tier:?})"));
             let (label, inst, settings) = open(spec, rate, block)?;
-            done.push((label, black_box::characterise(inst, rate, block, tier), settings));
+            done.push((
+                label,
+                black_box::characterise(inst, rate, block, tier),
+                settings,
+            ));
             step += 1.0;
         }
         report.push_str(&format!("### {:.1} kHz ({tier:?})\n\n", rate / 1e3));
@@ -147,7 +186,8 @@ pub fn characterise(input: &Input, cx: &mut Context<'_>) -> Result<Outcome, Comm
         report.clone(),
     )?;
     if let Some(path) = input.path("report") {
-        std::fs::write(&path, &report).map_err(|e| CommandError::Failed(format!("{}: {e}", path.display())))?;
+        std::fs::write(&path, &report)
+            .map_err(|e| CommandError::Failed(format!("{}: {e}", path.display())))?;
         outcome = outcome.with(Artefact::new(path, "text/markdown", "report"));
     }
     Ok(outcome)
@@ -168,6 +208,9 @@ mod tests {
     fn labels_are_brief() {
         let t = Target::parse("/x/Some Amp.vst3;preset=Hot;gain=2.50").unwrap();
         assert_eq!(default_label(&t), "Some Amp [Hot] gain=2.5");
-        assert_eq!(default_label(&Target::parse("stage:coupler").unwrap()), "stage:coupler");
+        assert_eq!(
+            default_label(&Target::parse("stage:coupler").unwrap()),
+            "stage:coupler"
+        );
     }
 }

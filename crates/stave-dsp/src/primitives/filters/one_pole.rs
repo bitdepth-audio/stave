@@ -254,7 +254,10 @@ mod tests {
         let (lp, hp) = (gain(OnePoleMode::Lowpass), gain(OnePoleMode::Highpass));
         assert!((lp + 3.0).abs() < 0.1, "lowpass {lp:.2} dB");
         assert!((hp + 3.6).abs() < 0.1, "highpass {hp:.2} dB");
-        let (mut lp, mut hp) = (OnePole::lowpass(Hz::new(300.0)), OnePole::highpass(Hz::new(300.0)));
+        let (mut lp, mut hp) = (
+            OnePole::lowpass(Hz::new(300.0)),
+            OnePole::highpass(Hz::new(300.0)),
+        );
         lp.prepare(fs);
         hp.prepare(fs);
         for i in 0..1_000 {

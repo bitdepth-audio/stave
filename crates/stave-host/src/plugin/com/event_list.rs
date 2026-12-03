@@ -7,11 +7,11 @@ use std::ptr;
 
 use stave_vst3_sys::{
     Event, EventData, IEventList, IEventListVtbl, NoteOffEvent, NoteOnEvent, Tresult, Tuid,
-    EVENT_NOTE_OFF, EVENT_NOTE_ON, IID_FUNKNOWN, IID_IEVENT_LIST, K_INVALID_ARGUMENT,
-    K_INTERNAL_ERROR, K_NOT_IMPLEMENTED, K_NO_INTERFACE, K_RESULT_OK,
+    EVENT_NOTE_OFF, EVENT_NOTE_ON, IID_FUNKNOWN, IID_IEVENT_LIST, K_INTERNAL_ERROR,
+    K_INVALID_ARGUMENT, K_NOT_IMPLEMENTED, K_NO_INTERFACE, K_RESULT_OK,
 };
 
-use stave_core::{EventKind, NoteKind};
+use stave_core::NoteKind;
 
 use super::host_entry;
 
@@ -32,12 +32,19 @@ impl EventList {
         })
     }
 
-    /// Replace the list with `events`; how many did not fit.
+    /// Replace the list with the notes of `events`; how many did not
+    /// fit. VST3 has no expression event: a controller reaches a plugin
+    /// as a parameter change through its `IMidiMapping` (the processor's
+    /// expression list), so expression among the notes is skipped.
     pub fn set(&mut self, events: &[stave_core::Event]) -> usize {
         self.events.clear();
-        let fit = events.len().min(CAPACITY);
-        self.events.extend(events[..fit].iter().map(to_vst3));
-        events.len() - fit
+        let notes = events
+            .iter()
+            .filter_map(|e| e.as_note().map(|n| (e.frame, n)));
+        let total = notes.clone().count();
+        self.events
+            .extend(notes.take(CAPACITY).map(|(frame, n)| to_vst3(frame, n)));
+        total - self.events.len()
     }
 
     pub fn as_raw(&mut self) -> *mut IEventList {
@@ -45,9 +52,9 @@ impl EventList {
     }
 }
 
-/// A stave event as VST3's (a choke, which VST3 lacks, is an off).
-fn to_vst3(e: &stave_core::Event) -> Event {
-    let EventKind::Note(n) = e.kind;
+/// A stave note at `frame` as VST3's (a choke, which VST3 lacks, is an
+/// off).
+fn to_vst3(frame: usize, n: &stave_core::NoteEvent) -> Event {
     let (r#type, data) = if n.kind == NoteKind::On {
         let note_on = NoteOnEvent {
             channel: n.channel,
@@ -70,7 +77,7 @@ fn to_vst3(e: &stave_core::Event) -> Event {
     };
     Event {
         bus_index: 0,
-        sample_offset: i32::try_from(e.frame).unwrap_or(i32::MAX),
+        sample_offset: i32::try_from(frame).unwrap_or(i32::MAX),
         ppq_position: 0.0,
         flags: 0,
         r#type,

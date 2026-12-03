@@ -99,10 +99,13 @@ pub trait Interpolator: Clone + Default + Debug {
 /// The response of FIR `weights` (newest tap first, the first `newer`
 /// samples newer than the whole delay) at `omega`.
 fn fir_response(weights: &[f32], newer: usize, omega: f64) -> (f64, f64) {
-    weights.iter().enumerate().fold((0.0, 0.0), |(re, im), (j, &w)| {
-        let p = -omega * (j as f64 - newer as f64);
-        (re + f64::from(w) * p.cos(), im + f64::from(w) * p.sin())
-    })
+    weights
+        .iter()
+        .enumerate()
+        .fold((0.0, 0.0), |(re, im), (j, &w)| {
+            let p = -omega * (j as f64 - newer as f64);
+            (re + f64::from(w) * p.cos(), im + f64::from(w) * p.sin())
+        })
 }
 
 /// Straight-line interpolation between the two nearest samples.

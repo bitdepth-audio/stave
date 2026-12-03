@@ -80,14 +80,16 @@ impl Transport {
     }
 
     pub fn seek(&self, frame: u64) {
-        self.seek.store(frame.min(self.frames.saturating_sub(1)), Ordering::Relaxed);
+        self.seek
+            .store(frame.min(self.frames.saturating_sub(1)), Ordering::Relaxed);
     }
 
     /// The loop region, clamped to the material. (A region shorter than
     /// two crossfades keeps fading; the UI keeps regions longer.)
     pub fn set_loop(&self, start: u64, end: u64) {
         let (start, end) = (start.min(end), start.max(end).min(self.frames));
-        self.loop_start.store(start.min(self.frames), Ordering::Relaxed);
+        self.loop_start
+            .store(start.min(self.frames), Ordering::Relaxed);
         self.loop_end.store(end, Ordering::Relaxed);
     }
 
@@ -307,11 +309,16 @@ mod tests {
     }
 
     fn max_step(x: &[f32]) -> f32 {
-        x.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f32::max)
+        x.windows(2)
+            .map(|w| (w[1] - w[0]).abs())
+            .fold(0.0, f32::max)
     }
 
     fn inverted(t: &Stereo) -> Arc<Stereo> {
-        Arc::new([t[0].iter().map(|v| -v).collect(), t[1].iter().map(|v| -v).collect()])
+        Arc::new([
+            t[0].iter().map(|v| -v).collect(),
+            t[1].iter().map(|v| -v).collect(),
+        ])
     }
 
     #[test]
@@ -373,7 +380,10 @@ mod tests {
         let a = tone(1_000.0, 0.5, frames);
         let t = Transport::new(frames);
         let mut p = Player::new(vec![(a.clone(), 0.5)], t.clone(), RATE, 256);
-        assert!(pull(&mut p, 1_000).iter().all(|v| *v == 0.0), "silent until played");
+        assert!(
+            pull(&mut p, 1_000).iter().all(|v| *v == 0.0),
+            "silent until played"
+        );
         t.set_playing(true);
         let out = pull(&mut p, 4_800);
         assert!(out[0].abs() < 0.01, "fades in");
@@ -391,7 +401,12 @@ mod tests {
         let frames = 48_000;
         let a = tone(300.0, 0.5, frames);
         let t = Transport::new(frames);
-        let mut p = Player::new(vec![(a.clone(), 1.0), (a.clone(), 1.0)], t.clone(), RATE, 256);
+        let mut p = Player::new(
+            vec![(a.clone(), 1.0), (a.clone(), 1.0)],
+            t.clone(),
+            RATE,
+            256,
+        );
         t.set_playing(true);
         let mut out = pull(&mut p, 2_000);
         t.select(1);

@@ -138,7 +138,11 @@ fn roots_hold_their_laws() {
     let ohms = 470.0;
     let tree = || ResistiveSource { ohms, volts: 1.0 };
     // An ideal voltage source of 2 V at the root of a 1 V source: 2 V.
-    assert!(close(sample(&mut tree(), &mut VoltageSource { volts: 2.0 }), 2.0, 1e-15));
+    assert!(close(
+        sample(&mut tree(), &mut VoltageSource { volts: 2.0 }),
+        2.0,
+        1e-15
+    ));
     // A short holds 0 V; an open reads the Thévenin 1 V.
     assert!(close(sample(&mut tree(), &mut Short), 0.0, 1e-15));
     assert!(close(sample(&mut tree(), &mut Open), 1.0, 1e-15));

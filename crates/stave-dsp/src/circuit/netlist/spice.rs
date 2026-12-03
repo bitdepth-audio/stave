@@ -214,7 +214,11 @@ enum Model {
     Jfet(jfet::ShichmanHodges),
     /// `beta` holds `KP` until an element's `W/L` scales it, and the
     /// overlaps their per-metre factors until its `W` and `L` do.
-    Mosfet { mosfet: mosfet::ShichmanHodges, lateral_diffusion: f64, bulk: BulkCard },
+    Mosfet {
+        mosfet: mosfet::ShichmanHodges,
+        lateral_diffusion: f64,
+        bulk: BulkCard,
+    },
     /// A card this subset reads but cannot solve, and why: an error only
     /// if an element uses it.
     Unsupported(String),
@@ -271,7 +275,11 @@ fn syntax(line: &Line, message: &str) -> NetlistError {
     }
 }
 
-fn number(line: &Line, token: Option<&Token>, params: &[(String, f64)]) -> Result<f64, NetlistError> {
+fn number(
+    line: &Line,
+    token: Option<&Token>,
+    params: &[(String, f64)],
+) -> Result<f64, NetlistError> {
     match token {
         Some(Token::Word(w)) => value(w).map_err(|m| syntax(line, &m)),
         Some(Token::Braced(text)) => {
@@ -338,7 +346,8 @@ fn temperature(deck: &[Line]) -> Result<Option<f64>, NetlistError> {
     if temp.unwrap_or(27.0) != tnom.unwrap_or(27.0) {
         return Err(NetlistError::Unsupported {
             element: ".options".into(),
-            reason: "temp and tnom differ: temperature scaling of model cards is not modelled".into(),
+            reason: "temp and tnom differ: temperature scaling of model cards is not modelled"
+                .into(),
         });
     }
     Ok(temp)
@@ -402,8 +411,22 @@ impl BulkCard {
 fn inert_at_tnom(key: &str) -> bool {
     matches!(
         key,
-        "xti" | "eg" | "xtb" | "tnom" | "tlev" | "tlevc" | "trs" | "trs1" | "trs2" | "tbv" | "tbv1" | "tbv2"
-            | "vtotc" | "betatce" | "tcv" | "bex"
+        "xti"
+            | "eg"
+            | "xtb"
+            | "tnom"
+            | "tlev"
+            | "tlevc"
+            | "trs"
+            | "trs1"
+            | "trs2"
+            | "tbv"
+            | "tbv1"
+            | "tbv2"
+            | "vtotc"
+            | "betatce"
+            | "tcv"
+            | "bex"
     )
 }
 
@@ -422,8 +445,10 @@ fn parse_model(
     netlist: &mut Netlist,
 ) -> Result<Option<(String, Model)>, NetlistError> {
     let t = &line.tokens;
-    let (Some(name), Some(kind)) = (t.get(1).and_then(Token::word), t.get(2).and_then(Token::word))
-    else {
+    let (Some(name), Some(kind)) = (
+        t.get(1).and_then(Token::word),
+        t.get(2).and_then(Token::word),
+    ) else {
         return Err(syntax(line, "expected .model NAME TYPE(...)"));
     };
     if !matches!(kind, "d" | "npn" | "pnp" | "njf" | "pjf" | "nmos" | "pmos") {
@@ -479,7 +504,11 @@ fn parse_model(
             "level {level}: only level 1 (Gummel–Poon, Shichman–Hodges, the square law)"
         )),
         "npn" | "pnp" => {
-            let polarity = if kind == "npn" { Polarity::N } else { Polarity::P };
+            let polarity = if kind == "npn" {
+                Polarity::N
+            } else {
+                Polarity::P
+            };
             let mut q = GummelPoon {
                 polarity,
                 thermal_volts: thermal,
@@ -512,7 +541,13 @@ fn parse_model(
                     "vtf" => tf.vbc_volts = infinite_at_zero(x),
                     "itf" => tf.high_current_amps = x,
                     "tr" => q.reverse_transit_seconds = x,
-                    "subs" => q.substrate = if x < 0.0 { Substrate::Lateral } else { Substrate::Vertical },
+                    "subs" => {
+                        q.substrate = if x < 0.0 {
+                            Substrate::Lateral
+                        } else {
+                            Substrate::Vertical
+                        }
+                    }
                     "ptf" if x == 0.0 => {}
                     k if inert_at_tnom(k) => {}
                     "level" => {}
@@ -541,7 +576,11 @@ fn parse_model(
         }
         "njf" | "pjf" => {
             let mut j = jfet::ShichmanHodges {
-                polarity: if kind == "njf" { Polarity::N } else { Polarity::P },
+                polarity: if kind == "njf" {
+                    Polarity::N
+                } else {
+                    Polarity::P
+                },
                 thermal_volts: thermal,
                 ..jfet::ShichmanHodges::DEFAULT_N
             };
@@ -578,7 +617,11 @@ fn parse_model(
         }
         _ => {
             let mut m = mosfet::ShichmanHodges {
-                polarity: if kind == "nmos" { Polarity::N } else { Polarity::P },
+                polarity: if kind == "nmos" {
+                    Polarity::N
+                } else {
+                    Polarity::P
+                },
                 ..mosfet::ShichmanHodges::DEFAULT_N
             };
             let given = |k: &str| parameters.iter().any(|(p, _)| p == k);
@@ -671,7 +714,11 @@ fn parse_directive(line: &Line, first: &str, netlist: &mut Netlist) -> Result<()
     Ok(())
 }
 
-fn parse_source(line: &Line, t: &[Token], params: &[(String, f64)]) -> Result<Source, NetlistError> {
+fn parse_source(
+    line: &Line,
+    t: &[Token],
+    params: &[(String, f64)],
+) -> Result<Source, NetlistError> {
     let mut source = Source::default();
     let mut explicit_dc = false;
     let is_number = |t: &Token| match t {
@@ -785,13 +832,19 @@ fn parse_element(
         b'e' => ElementKind::VoltageControlledVoltage {
             a: node(line, t.get(1), netlist)?,
             b: node(line, t.get(2), netlist)?,
-            control: (node(line, t.get(3), netlist)?, node(line, t.get(4), netlist)?),
+            control: (
+                node(line, t.get(3), netlist)?,
+                node(line, t.get(4), netlist)?,
+            ),
             gain: number(line, t.get(5), params)?,
         },
         b'g' => ElementKind::VoltageControlledCurrent {
             a: node(line, t.get(1), netlist)?,
             b: node(line, t.get(2), netlist)?,
-            control: (node(line, t.get(3), netlist)?, node(line, t.get(4), netlist)?),
+            control: (
+                node(line, t.get(3), netlist)?,
+                node(line, t.get(4), netlist)?,
+            ),
             gain: number(line, t.get(5), params)?,
         },
         b'f' => ElementKind::CurrentControlledCurrent {
@@ -805,7 +858,10 @@ fn parse_element(
             gain: number(line, t.get(4), params)?,
         },
         b'd' => {
-            let (anode, cathode) = (node(line, t.get(1), netlist)?, node(line, t.get(2), netlist)?);
+            let (anode, cathode) = (
+                node(line, t.get(1), netlist)?,
+                node(line, t.get(2), netlist)?,
+            );
             let Model::Diode(diode) = model(line, name, t.get(3), models)? else {
                 return Err(wrong_model(line, "a D element", t.get(3)));
             };
@@ -831,7 +887,10 @@ fn parse_element(
         }
         b'm' => parse_mosfet(line, name, models, netlist)?,
         b'b' => {
-            let (a, b) = (node(line, t.get(1), netlist)?, node(line, t.get(2), netlist)?);
+            let (a, b) = (
+                node(line, t.get(1), netlist)?,
+                node(line, t.get(2), netlist)?,
+            );
             let (Some(which), Some(Token::Equals), Some(Token::Braced(text))) =
                 (t.get(3).and_then(Token::word), t.get(4), t.get(5))
             else {
@@ -854,7 +913,9 @@ fn parse_element(
         _ => {
             return Err(syntax(
                 line,
-                &format!("element `{name}`: its type is not in the subset (R C L V I E F G D B Q J M)"),
+                &format!(
+                    "element `{name}`: its type is not in the subset (R C L V I E F G D B Q J M)"
+                ),
             ))
         }
     };
@@ -886,7 +947,10 @@ fn model<'m>(
 
 fn wrong_model(line: &Line, what: &str, token: Option<&Token>) -> NetlistError {
     let name = token.and_then(Token::word).unwrap_or("");
-    syntax(line, &format!("{what} needs a model of its own type, not .model {name}"))
+    syntax(
+        line,
+        &format!("{what} needs a model of its own type, not .model {name}"),
+    )
 }
 
 /// An optional area factor (`… model [area] [OFF]`), 1 when absent.
@@ -922,7 +986,11 @@ fn parse_bjt(
             .and_then(Token::word)
             .is_some_and(|w| models.iter().any(|(n, _)| n == w))
     };
-    let at = if names_a_model(4) || !names_a_model(5) { 4 } else { 5 };
+    let at = if names_a_model(4) || !names_a_model(5) {
+        4
+    } else {
+        5
+    };
     let Model::Bjt(bjt) = model(line, name, t.get(at), models)? else {
         return Err(wrong_model(line, "a Q element", t.get(at)));
     };
@@ -975,7 +1043,10 @@ fn parse_mosfet(
             continue;
         }
         let (Some(key), Some(Token::Equals)) = (rest[i].word(), rest.get(i + 1)) else {
-            return Err(syntax(line, "expected KEY=value after an M element's model"));
+            return Err(syntax(
+                line,
+                "expected KEY=value after an M element's model",
+            ));
         };
         let x = number(line, rest.get(i + 2), &[])?;
         match key {
@@ -1007,11 +1078,21 @@ fn parse_mosfet(
             gate_drain_overlap_farads: mosfet.gate_drain_overlap_farads * width * multiplier,
             gate_bulk_overlap_farads: mosfet.gate_bulk_overlap_farads * effective * multiplier,
             bulk_drain_capacitance: Depletion {
-                zero_bias_farads: BulkCard::farads(bulk.drain, bulk.per_area, drain_area, multiplier),
+                zero_bias_farads: BulkCard::farads(
+                    bulk.drain,
+                    bulk.per_area,
+                    drain_area,
+                    multiplier,
+                ),
                 ..mosfet.bulk_drain_capacitance
             },
             bulk_source_capacitance: Depletion {
-                zero_bias_farads: BulkCard::farads(bulk.source, bulk.per_area, source_area, multiplier),
+                zero_bias_farads: BulkCard::farads(
+                    bulk.source,
+                    bulk.per_area,
+                    source_area,
+                    multiplier,
+                ),
                 ..mosfet.bulk_source_capacitance
             },
             ..*mosfet
@@ -1038,7 +1119,12 @@ fn parse_probe(line: &Line, netlist: &Netlist) -> Result<Probe, NetlistError> {
     // A second node, unless what follows is the next vector (`vm(out)
     // vp(out)`: the probe is the first; ngspice writes the rest as further
     // columns).
-    let next_vector = |t: Option<&Token>| matches!(t.and_then(Token::word), Some("v" | "vm" | "vp" | "vdb"));
-    let minus = if t.len() > 4 && !next_vector(t.get(4)) { find(t.get(4))? } else { Node::GROUND };
+    let next_vector =
+        |t: Option<&Token>| matches!(t.and_then(Token::word), Some("v" | "vm" | "vp" | "vdb"));
+    let minus = if t.len() > 4 && !next_vector(t.get(4)) {
+        find(t.get(4))?
+    } else {
+        Node::GROUND
+    };
     Ok(Probe { plus, minus })
 }

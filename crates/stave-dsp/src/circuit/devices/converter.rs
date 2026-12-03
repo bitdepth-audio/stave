@@ -144,7 +144,10 @@ impl Cascade {
         for k in 0..pairs {
             let angle = (2 * k + 1) as f64 * std::f64::consts::PI / (2 * n) as f64;
             let q = (1.0 / (2.0 * angle.sin())) as f32;
-            let mut b = Biquad::new(FilterSpec::Lowpass { frequency: Hz::new(hz), q });
+            let mut b = Biquad::new(FilterSpec::Lowpass {
+                frequency: Hz::new(hz),
+                q,
+            });
             b.prepare(sample_rate);
             self.sections[k] = b;
         }
@@ -159,12 +162,17 @@ impl Cascade {
 
     #[inline]
     pub fn tick(&mut self, x: f32) -> f32 {
-        self.sections[..self.count].iter_mut().fold(x, |y, s| s.tick(y))
+        self.sections[..self.count]
+            .iter_mut()
+            .fold(x, |y, s| s.tick(y))
     }
 
     /// The cascade's magnitude at `frequency`.
     pub fn magnitude_at(&self, frequency: Hz) -> f32 {
-        self.sections[..self.count].iter().map(|s| s.magnitude_at(frequency)).product()
+        self.sections[..self.count]
+            .iter()
+            .map(|s| s.magnitude_at(frequency))
+            .product()
     }
 }
 

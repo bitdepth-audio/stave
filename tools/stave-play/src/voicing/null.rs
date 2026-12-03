@@ -123,7 +123,10 @@ impl NullTest {
 }
 
 fn mid(x: &Stereo, gain: f64) -> Vec<f64> {
-    x[0].iter().zip(&x[1]).map(|(l, r)| 0.5 * gain * (f64::from(*l) + f64::from(*r))).collect()
+    x[0].iter()
+        .zip(&x[1])
+        .map(|(l, r)| 0.5 * gain * (f64::from(*l) + f64::from(*r)))
+        .collect()
 }
 
 fn scaled(x: &[f32], gain: f64) -> Vec<f64> {
@@ -137,9 +140,17 @@ fn power(x: &[f64]) -> f64 {
 /// Null take `a` against take `b` (both as produced, the same length),
 /// each played at its matching gain; `target_lufs` is the session's
 /// loudness, for the raised residual.
-pub fn between(a: &Stereo, b: &Stereo, gains: (f64, f64), rate: f64, target_lufs: f64) -> Result<Nulled, String> {
+pub fn between(
+    a: &Stereo,
+    b: &Stereo,
+    gains: (f64, f64),
+    rate: f64,
+    target_lufs: f64,
+) -> Result<Nulled, String> {
     if rate < MIN_RATE {
-        return Err(format!("the session runs at {rate:.0} Hz, under the ear model's 32 kHz: no null verdict"));
+        return Err(format!(
+            "the session runs at {rate:.0} Hz, under the ear model's 32 kHz: no null verdict"
+        ));
     }
     let (ga, gb) = gains;
     let playback = Playback::default();
@@ -151,12 +162,23 @@ pub fn between(a: &Stereo, b: &Stereo, gains: (f64, f64), rate: f64, target_lufs
         let reference = scaled(&b[ch], gb);
         let nulled = null::apply(&reference, &scaled(&a[ch], ga), alignment, rate, playback);
         let nmr = &nulled.null.nmr;
-        worst = (worst.0.max(nmr.total_db), worst.1.max(nmr.max_db), if nmr.max_db > worst.1 { nmr.max_hz } else { worst.2 });
+        worst = (
+            worst.0.max(nmr.total_db),
+            worst.1.max(nmr.max_db),
+            if nmr.max_db > worst.1 {
+                nmr.max_hz
+            } else {
+                worst.2
+            },
+        );
         residual_power += power(&nulled.residual);
         reference_power += power(&reference);
         residual[ch] = nulled.residual.iter().map(|v| *v as f32).collect();
     }
-    let residual_db = 10.0 * (residual_power / reference_power.max(f64::MIN_POSITIVE)).max(1e-30).log10();
+    let residual_db = 10.0
+        * (residual_power / reference_power.max(f64::MIN_POSITIVE))
+            .max(1e-30)
+            .log10();
     let raised_gain_db = takes::lufs(&residual, 1.0, rate).map(|l| target_lufs - l);
     Ok(Nulled {
         gain_db: alignment.gain_db(),
@@ -186,21 +208,35 @@ pub struct Nulled {
 
 /// The take index of candidate `index`.
 fn take_of(p: &Prepared, index: usize) -> Option<usize> {
-    p.takes.iter().position(|t| t.kind == TakeKind::Candidate { index })
+    p.takes
+        .iter()
+        .position(|t| t.kind == TakeKind::Candidate { index })
 }
 
 /// Every other candidate nulled against the session's reference (the
 /// `ref` row, else the first candidate).
 pub fn all(p: &Prepared) -> Result<Vec<NullTest>, String> {
     let reference = p.reference.unwrap_or(0);
-    (0..p.candidates.len()).filter(|&i| i != reference).map(|i| pair(p, i, reference)).collect()
+    (0..p.candidates.len())
+        .filter(|&i| i != reference)
+        .map(|i| pair(p, i, reference))
+        .collect()
 }
 
 /// Candidate `a` nulled against candidate `b`.
 pub fn pair(p: &Prepared, a: usize, b: usize) -> Result<NullTest, String> {
-    let (ta, tb) = (take_of(p, a).ok_or("no take for A")?, take_of(p, b).ok_or("no take for B")?);
+    let (ta, tb) = (
+        take_of(p, a).ok_or("no take for A")?,
+        take_of(p, b).ok_or("no take for B")?,
+    );
     let g = |t: usize| takes::db_to_gain(p.matching.gain_db[t]);
-    let n = between(&p.takes[ta].audio, &p.takes[tb].audio, (g(ta), g(tb)), p.sample_rate, p.matching.target_lufs)?;
+    let n = between(
+        &p.takes[ta].audio,
+        &p.takes[tb].audio,
+        (g(ta), g(tb)),
+        p.sample_rate,
+        p.matching.target_lufs,
+    )?;
     Ok(NullTest {
         candidate: a,
         reference: b,
@@ -228,14 +264,21 @@ pub fn player_takes(nulls: &[NullTest]) -> Vec<(Arc<Stereo>, f32)> {
     nulls
         .iter()
         .flat_map(|n| {
-            let peak = n.residual.iter().flatten().fold(0.0f32, |m, v| m.max(v.abs()));
+            let peak = n
+                .residual
+                .iter()
+                .flatten()
+                .fold(0.0f32, |m, v| m.max(v.abs()));
             let ceiling = if peak > 0.0 {
                 takes::PEAK_CEILING_DBFS - 20.0 * f64::from(peak).log10()
             } else {
                 0.0
             };
             let raised = n.raised_gain_db.unwrap_or(0.0).min(ceiling);
-            [(n.residual.clone(), 1.0), (n.residual.clone(), takes::db_to_gain(raised) as f32)]
+            [
+                (n.residual.clone(), 1.0),
+                (n.residual.clone(), takes::db_to_gain(raised) as f32),
+            ]
         })
         .collect()
 }
@@ -257,11 +300,21 @@ pub struct Headless {
 /// against B. Returns the result and the session's rate.
 pub fn headless(h: &Headless, config: HostConfig) -> Result<(NullTest, f64), String> {
     let rate = config.sample_rate.hz();
-    let choice = h.material.as_deref().map_or(MaterialChoice::Builtin(super::BUILTINS[0].name.into()), MaterialChoice::parse);
-    let material = choice.load(rate).map_err(|e| crate::errors::with_causes(&e))?;
-    let parse = |spec: &str| Candidate::parse(spec).map(|c| c.0).map_err(|e| format!("{spec}: {e}"));
+    let choice = h.material.as_deref().map_or(
+        MaterialChoice::Builtin(super::BUILTINS[0].name.into()),
+        MaterialChoice::parse,
+    );
+    let material = choice
+        .load(rate)
+        .map_err(|e| crate::errors::with_causes(&e))?;
+    let parse = |spec: &str| {
+        Candidate::parse(spec)
+            .map(|c| c.0)
+            .map_err(|e| format!("{spec}: {e}"))
+    };
     let candidates = vec![parse(&h.a)?, parse(&h.b)?];
-    let jobs = takes::open_jobs(&candidates, &material, h.trim_db, config).map_err(|e| crate::errors::with_causes(&e))?;
+    let jobs = takes::open_jobs(&candidates, &material, h.trim_db, config)
+        .map_err(|e| crate::errors::with_causes(&e))?;
     let plan = takes::Plan {
         material,
         trim_db: h.trim_db,
@@ -270,7 +323,8 @@ pub fn headless(h: &Headless, config: HostConfig) -> Result<(NullTest, f64), Str
         with_anchor: false,
         block_size: config.max_block.get(),
     };
-    let prepared = takes::prepare(plan, jobs, &AtomicU32::new(0)).map_err(|e| crate::errors::with_causes(&e))?;
+    let prepared = takes::prepare(plan, jobs, &AtomicU32::new(0))
+        .map_err(|e| crate::errors::with_causes(&e))?;
     let n = pair(&prepared, 0, 1)?;
     if let Some(path) = &h.residual {
         let audio = stave_host::wav::Audio {

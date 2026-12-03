@@ -103,7 +103,8 @@ impl DiodeLadder {
     pub fn ideal_pitch(&self) -> Hz {
         Hz::new(
             (core::f64::consts::SQRT_2 * self.tail_amps
-                / (8.0 * core::f64::consts::PI * THERMAL_VOLTS_27C * self.capacitor_farads)) as f32,
+                / (8.0 * core::f64::consts::PI * THERMAL_VOLTS_27C * self.capacitor_farads))
+                as f32,
         )
     }
 

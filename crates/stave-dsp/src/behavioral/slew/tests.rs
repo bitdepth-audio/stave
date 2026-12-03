@@ -15,7 +15,10 @@ fn steps_ramp_at_the_set_rates_and_slow_signals_pass() {
         for n in 1..=up {
             let y = s.tick(1.0);
             let want = n as f32 * per_sample(rise);
-            assert!((y - want).abs() < 1e-4, "{fs} Hz rise, sample {n}: {y} vs {want}");
+            assert!(
+                (y - want).abs() < 1e-4,
+                "{fs} Hz rise, sample {n}: {y} vs {want}"
+            );
         }
         for _ in 0..4 {
             s.tick(1.0);
@@ -25,7 +28,10 @@ fn steps_ramp_at_the_set_rates_and_slow_signals_pass() {
         for n in 1..=down {
             let y = s.tick(0.0);
             let want = 1.0 - n as f32 * per_sample(fall);
-            assert!((y - want).abs() < 1e-4, "{fs} Hz fall, sample {n}: {y} vs {want}");
+            assert!(
+                (y - want).abs() < 1e-4,
+                "{fs} Hz fall, sample {n}: {y} vs {want}"
+            );
         }
 
         // 100 Hz at 0.5: steepest slope 2π·100·0.5 ≈ 314 /s = 0.31 /ms,
@@ -35,7 +41,10 @@ fn steps_ramp_at_the_set_rates_and_slow_signals_pass() {
         for i in 0..fs as usize / 10 {
             let x = 0.5 * (core::f32::consts::TAU * 100.0 * i as f32 / fs).sin();
             let y = s.tick(x);
-            assert!((y - x).abs() < 1e-5, "{fs} Hz: slow sine slewed at {i}: {y} vs {x}");
+            assert!(
+                (y - x).abs() < 1e-5,
+                "{fs} Hz: slow sine slewed at {i}: {y} vs {x}"
+            );
         }
     }
 }

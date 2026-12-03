@@ -194,7 +194,9 @@ mod tests {
         let whites: Vec<Vec<f32>> = (1..=8)
             .map(|seed| decaying(1.2, seed).iter().map(|&v| v as f32).collect())
             .collect();
-        for fc in [62.5, 125.0, 250.0, 500.0, 1_000.0, 2_000.0, 4_000.0, 8_000.0] {
+        for fc in [
+            62.5, 125.0, 250.0, 500.0, 1_000.0, 2_000.0, 4_000.0, 8_000.0,
+        ] {
             let mean = whites
                 .iter()
                 .map(|w| t60_band_s(w, rate, fc).unwrap())

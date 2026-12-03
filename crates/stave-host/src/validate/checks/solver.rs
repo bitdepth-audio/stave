@@ -1,7 +1,7 @@
 use serde_json::json;
 
-use crate::instance::{Instance, TapReading};
 use crate::drive::Driver;
+use crate::instance::{Instance, TapReading};
 use crate::validate::{CheckError, Ctx, Outcome};
 
 /// Every sweepable param is held at each end of its range while the
@@ -67,10 +67,10 @@ fn read(inst: &dyn Instance, name: &str) -> Option<f64> {
 mod tests {
     use super::*;
     use crate::instance::Layout;
-    use stave_core::Event;
     use crate::testing::Gain;
     use crate::validate::checks::outcome;
     use crate::validate::Status;
+    use stave_core::Event;
 
     /// Reports a solver that caps once every `every` solves.
     struct Stalls {

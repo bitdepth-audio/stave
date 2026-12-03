@@ -105,9 +105,9 @@ mod tests {
     use crate::config::HostConfig;
     use crate::testing::Gain;
     use crate::validate::{self, Status};
+    use stave_dsp::units::{Db, Hz};
     use stave_dsp::{Biquad, FilterSpec};
     use stave_measure::tone_window::ToneWindow;
-    use stave_dsp::units::{Db, Hz};
 
     fn peak_filter(channels: usize) -> StageInstance<Biquad> {
         let peak = FilterSpec::Peak {

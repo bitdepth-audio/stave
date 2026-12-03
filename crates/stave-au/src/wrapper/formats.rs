@@ -110,7 +110,11 @@ impl Io {
 
     fn allocate(&mut self, props: &Props, layout: usize) {
         let frames = props.max_frames as usize;
-        self.input = props.inputs.iter().map(|&c| vec![0.0; c as usize * frames]).collect();
+        self.input = props
+            .inputs
+            .iter()
+            .map(|&c| vec![0.0; c as usize * frames])
+            .collect();
         self.output = vec![0.0; props.output as usize * frames];
         self.frames = frames;
         self.inputs = props.inputs.clone();
@@ -126,7 +130,12 @@ pub(crate) fn has_main_input<P: AuExport>() -> bool {
 
 /// The most sidechains any layout declares.
 pub(crate) fn aux_count<P: AuExport>() -> usize {
-    P::LAYOUTS.iter().map(|l| l.aux.len()).max().unwrap_or(0).min(MAX_AUX_PORTS)
+    P::LAYOUTS
+        .iter()
+        .map(|l| l.aux.len())
+        .max()
+        .unwrap_or(0)
+        .min(MAX_AUX_PORTS)
 }
 
 pub(crate) fn input_elements<P: AuExport>() -> usize {
@@ -136,7 +145,11 @@ pub(crate) fn input_elements<P: AuExport>() -> usize {
 /// The widest main input any layout declares (the bypass gate and the
 /// scratch are sized for it).
 pub(crate) fn max_in_channels<P: AuExport>() -> usize {
-    P::LAYOUTS.iter().map(|c| c.input_channels()).max().unwrap_or(0)
+    P::LAYOUTS
+        .iter()
+        .map(|c| c.input_channels())
+        .max()
+        .unwrap_or(0)
 }
 
 /// `kAudioUnitProperty_SupportedNumChannels`: each layout's main
@@ -167,18 +180,28 @@ pub(crate) fn select<P: AuExport>(inputs: &[u32], output: u32) -> Option<usize> 
             .take(MAX_AUX_PORTS)
             .enumerate()
             .all(|(a, x)| inputs.get(main + a).copied() == Some(x.channels.count() as u32));
-        l.input.is_some() == (main == 1) && main_ok && aux_ok && l.output_channels() as u32 == output
+        l.input.is_some() == (main == 1)
+            && main_ok
+            && aux_ok
+            && l.output_channels() as u32 == output
     })
 }
 
 /// Whether `channels` is a count element `element` of `scope` takes in
 /// some layout.
-pub(crate) fn channels_allowed<P: AuExport>(scope: sys::AudioUnitScope, element: u32, channels: u32) -> bool {
+pub(crate) fn channels_allowed<P: AuExport>(
+    scope: sys::AudioUnitScope,
+    element: u32,
+    channels: u32,
+) -> bool {
     let main = usize::from(has_main_input::<P>());
     P::LAYOUTS.iter().any(|l| match scope {
         sys::kAudioUnitScope_Output => l.output_channels() as u32 == channels,
         _ if (element as usize) < main => l.input_channels() as u32 == channels,
-        _ => l.aux.get(element as usize - main).is_some_and(|x| x.channels.count() as u32 == channels),
+        _ => l
+            .aux
+            .get(element as usize - main)
+            .is_some_and(|x| x.channels.count() as u32 == channels),
     })
 }
 
@@ -187,7 +210,9 @@ pub(crate) fn canonical(rate: f64, channels: u32) -> sys::AudioStreamBasicDescri
     sys::AudioStreamBasicDescription {
         mSampleRate: rate,
         mFormatID: sys::kAudioFormatLinearPCM,
-        mFormatFlags: sys::kAudioFormatFlagIsFloat | sys::kAudioFormatFlagIsPacked | sys::kAudioFormatFlagIsNonInterleaved,
+        mFormatFlags: sys::kAudioFormatFlagIsFloat
+            | sys::kAudioFormatFlagIsPacked
+            | sys::kAudioFormatFlagIsNonInterleaved,
         mBytesPerPacket: 4,
         mFramesPerPacket: 1,
         mBytesPerFrame: 4,
@@ -225,14 +250,18 @@ pub(crate) fn prepare<P: AuExport>(inst: &Instance<P>, props: &mut Props) -> OSS
     let rate = props.sample_rate as f32;
     let env = Environment::new(rate, props.max_frames as usize).with_layout(P::LAYOUTS[layout]);
     let latency = proc.prepare(&env, max_in_channels::<P>());
-    inst.diagnostics.event(stave_core::telemetry::Event::Prepare {
-        sample_rate: rate,
-        max_block: props.max_frames,
-    });
+    inst.diagnostics
+        .event(stave_core::telemetry::Event::Prepare {
+            sample_rate: rate,
+            max_block: props.max_frames,
+        });
     inst.shared.set_sample_rate(rate);
     inst.shared.set_max_frames(props.max_frames);
     inst.shared.set_latency(latency);
-    inst.tail.store(stave_core::runtime::tail_wire(proc.plugin.tail()), Ordering::Release);
+    inst.tail.store(
+        stave_core::runtime::tail_wire(proc.plugin.tail()),
+        Ordering::Release,
+    );
     drop(proc);
     lock(&inst.io).allocate(props, layout);
     props.initialized = true;
@@ -257,8 +286,16 @@ pub(crate) unsafe extern "C" fn initialize<P: AuExport>(this: *mut c_void) -> OS
         },
     );
     if status == sys::noErr {
-        inst.changed(sys::kAudioUnitProperty_Latency, sys::kAudioUnitScope_Global, 0);
-        inst.changed(sys::kAudioUnitProperty_TailTime, sys::kAudioUnitScope_Global, 0);
+        inst.changed(
+            sys::kAudioUnitProperty_Latency,
+            sys::kAudioUnitScope_Global,
+            0,
+        );
+        inst.changed(
+            sys::kAudioUnitProperty_TailTime,
+            sys::kAudioUnitScope_Global,
+            0,
+        );
     }
     status
 }
@@ -281,7 +318,8 @@ pub(crate) unsafe extern "C" fn uninitialize<P: AuExport>(this: *mut c_void) -> 
                 Some(mut proc) => proc.release(),
                 None => inst.report("Uninitialize", &CallError::ProcessorBusy),
             }
-            inst.diagnostics.event(stave_core::telemetry::Event::Release);
+            inst.diagnostics
+                .event(stave_core::telemetry::Event::Release);
             inst.shared.set_activated(false);
             props.initialized = false;
             sys::noErr

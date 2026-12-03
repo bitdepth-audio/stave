@@ -12,10 +12,10 @@
 
 use super::cepstrum;
 use super::window::{bessel_i0, Window};
+use crate::units::Db;
 use crate::units::SampleRate;
 use core::f64::consts::PI;
 use core::fmt;
-use crate::units::Db;
 
 /// How an [`ImpulseResponse`]'s paths connect inputs to outputs.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -198,7 +198,7 @@ impl ImpulseResponse {
     /// assert_eq!(ir.layout(), IrLayout::Stereo);
     /// assert_eq!(ir.sample_rate(), Some(SampleRate::new(44_100.0)));
     /// let three: [&[f32]; 3] = [&[0.0]; 3];
-/// assert!(ImpulseResponse::from_channels(&three, SampleRate::new(48_000.0)).is_err());
+    /// assert!(ImpulseResponse::from_channels(&three, SampleRate::new(48_000.0)).is_err());
     /// # Ok::<(), stave_dsp::primitives::spectral::IrError>(())
     /// ```
     ///

@@ -111,7 +111,10 @@ impl LinearCubic {
     /// A law through `points` (rotation, fraction), rotations rising
     /// from 0 to 1, sections straight then cubic in turn.
     pub const fn new(points: &'static [[f64; 2]]) -> Self {
-        Self { points, reversed: false }
+        Self {
+            points,
+            reversed: false,
+        }
     }
 
     /// The mirror image, `1 − f(1 − x)`: an A taper's C.
@@ -136,7 +139,11 @@ impl LinearCubic {
     fn forward(&self, x: f64) -> f64 {
         let p = self.points;
         let last = p.len() - 1;
-        let i = p[..last].iter().rposition(|q| q[0] <= x).unwrap_or(0).min(last - 1);
+        let i = p[..last]
+            .iter()
+            .rposition(|q| q[0] <= x)
+            .unwrap_or(0)
+            .min(last - 1);
         let (a, b) = (p[i], p[i + 1]);
         let h = b[0] - a[0];
         if h <= 0.0 {
@@ -146,10 +153,15 @@ impl LinearCubic {
             return a[1] + (b[1] - a[1]) * (x - a[0]) / h;
         }
         // Cubic Hermite: the neighbours' slopes at each end.
-        let (m0, m1) = (self.slope(i - 1), if i + 1 < last { self.slope(i + 1) } else { 0.0 });
+        let (m0, m1) = (
+            self.slope(i - 1),
+            if i + 1 < last { self.slope(i + 1) } else { 0.0 },
+        );
         let t = (x - a[0]) / h;
         let (t2, t3) = (t * t, t * t * t);
-        (2.0 * t3 - 3.0 * t2 + 1.0) * a[1] + (t3 - 2.0 * t2 + t) * h * m0 + (-2.0 * t3 + 3.0 * t2) * b[1]
+        (2.0 * t3 - 3.0 * t2 + 1.0) * a[1]
+            + (t3 - 2.0 * t2 + t) * h * m0
+            + (-2.0 * t3 + 3.0 * t2) * b[1]
             + (t3 - t2) * h * m1
     }
 

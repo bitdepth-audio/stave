@@ -80,7 +80,10 @@ fn vocoder_shifts_pitch_to_the_cent() {
                     let got = frequency(&y[start..], fs, want);
                     let c = cents(got, want);
                     worst = worst.max(c.abs());
-                    assert!(c.abs() < 1.0, "{reconstruction:?} {rate} {shift} st {f0} Hz: {c} cents");
+                    assert!(
+                        c.abs() < 1.0,
+                        "{reconstruction:?} {rate} {shift} st {f0} Hz: {c} cents"
+                    );
                 }
             }
         }
@@ -97,7 +100,12 @@ fn click_spread_ms(y: &[f32], at: impl Iterator<Item = usize>, half: usize, fs: 
         let e: Vec<f64> = seg.iter().map(|v| f64::from(*v).powi(2)).collect();
         let total: f64 = e.iter().sum();
         let mean = e.iter().enumerate().map(|(k, v)| k as f64 * v).sum::<f64>() / total;
-        let var = e.iter().enumerate().map(|(k, v)| (k as f64 - mean).powi(2) * v).sum::<f64>() / total;
+        let var = e
+            .iter()
+            .enumerate()
+            .map(|(k, v)| (k as f64 - mean).powi(2) * v)
+            .sum::<f64>()
+            / total;
         spreads.push(var.sqrt() * 1e3 / fs);
     }
     spreads.iter().sum::<f64>() / spreads.len() as f64
@@ -120,8 +128,14 @@ fn vocoder_keeps_clicks_sharp() {
                 .collect();
             spread[i] = click_spread_ms(&y, (3..11).map(|k| latency + k * period), period / 2, fs);
         }
-        println!("clicks at {shift} st: RMS spread Prusa {:.3} ms, LarocheDolson {:.3} ms", spread[0], spread[1]);
-        assert!(spread[0] < spread[1], "{shift}: Průša's integration keeps clicks sharper");
+        println!(
+            "clicks at {shift} st: RMS spread Prusa {:.3} ms, LarocheDolson {:.3} ms",
+            spread[0], spread[1]
+        );
+        assert!(
+            spread[0] < spread[1],
+            "{shift}: Průša's integration keeps clicks sharper"
+        );
         assert!(spread[0] < 2.0, "{shift}: {} ms", spread[0]);
     }
 }
@@ -150,10 +164,16 @@ fn vocoder_latency_is_reported() {
                 .collect();
             let seg = &y[at + latency - 2_000..at + latency + 2_000];
             let e: Vec<f64> = seg.iter().map(|v| f64::from(*v).powi(2)).collect();
-            let centroid = e.iter().enumerate().map(|(k, v)| k as f64 * v).sum::<f64>() / e.iter().sum::<f64>();
+            let centroid = e.iter().enumerate().map(|(k, v)| k as f64 * v).sum::<f64>()
+                / e.iter().sum::<f64>();
             let off = centroid - 2_000.0;
-            println!("{reconstruction:?} {shift} st: impulse centroid {off:.2} samples from the latency");
-            assert!(off.abs() * 1e3 / fs < 0.5, "{reconstruction:?} {shift}: {off} samples");
+            println!(
+                "{reconstruction:?} {shift} st: impulse centroid {off:.2} samples from the latency"
+            );
+            assert!(
+                off.abs() * 1e3 / fs < 0.5,
+                "{reconstruction:?} {shift}: {off} samples"
+            );
         }
     }
 }
@@ -170,7 +190,11 @@ fn magnitudes(x: &[f32], size: usize, hop: usize, first: usize, frames: usize) -
             let begin = (n * hop) as i64 - (size / 2) as i64;
             for (k, b) in buf.iter_mut().enumerate() {
                 let i = begin + k as i64;
-                *b = if (0..x.len() as i64).contains(&i) { f64::from(x[i as usize]) * w[k] } else { 0.0 };
+                *b = if (0..x.len() as i64).contains(&i) {
+                    f64::from(x[i as usize]) * w[k]
+                } else {
+                    0.0
+                };
             }
             fft.forward_real(&buf, &mut s);
             s.iter().map(|z| z.norm()).collect()
@@ -199,8 +223,8 @@ fn spectral_convergence(x: &[f32], ratio: f64, reconstruction: Reconstruction, s
 fn stretch_spectral_convergence() {
     let fs = 22_050.0f64;
     let len = 33_075; // 1.5 s
-    // Průša & Holighaus's figure 1: a sinusoid, an exponential chirp
-    // and an impulse.
+                      // Průša & Holighaus's figure 1: a sinusoid, an exponential chirp
+                      // and an impulse.
     let mix: Vec<f32> = (0..len)
         .map(|t| {
             let s = t as f64 / fs;
@@ -209,7 +233,9 @@ fn stretch_spectral_convergence() {
             (0.3 * (TAU * 1_000.0 * s).sin() + 0.3 * chirp + click) as f32
         })
         .collect();
-    let clicks: Vec<f32> = (0..len).map(|t| if t % 2_205 == 0 { 1.0 } else { 0.0 }).collect();
+    let clicks: Vec<f32> = (0..len)
+        .map(|t| if t % 2_205 == 0 { 1.0 } else { 0.0 })
+        .collect();
     // A harmonic tone with vibrato.
     let tone: Vec<f32> = {
         let mut phase = 0.0f64;
@@ -217,7 +243,10 @@ fn stretch_spectral_convergence() {
             .map(|t| {
                 let f = 220.0 * (1.0 + 0.01 * (TAU * 5.0 * t as f64 / fs).sin());
                 phase += TAU * f / fs;
-                (1..12).map(|k| (k as f64 * phase).sin() / k as f64).sum::<f64>() as f32 * 0.3
+                (1..12)
+                    .map(|k| (k as f64 * phase).sin() / k as f64)
+                    .sum::<f64>() as f32
+                    * 0.3
             })
             .collect()
     };
@@ -225,7 +254,9 @@ fn stretch_spectral_convergence() {
         for ratio in [0.75, 1.5, 2.0] {
             let p = spectral_convergence(signal, ratio, Reconstruction::Prusa, 1_024);
             let l = spectral_convergence(signal, ratio, Reconstruction::LarocheDolson, 1_024);
-            println!("spectral convergence {name} ×{ratio}: Prusa {p:.2} dB, LarocheDolson {l:.2} dB");
+            println!(
+                "spectral convergence {name} ×{ratio}: Prusa {p:.2} dB, LarocheDolson {l:.2} dB"
+            );
             // Never worse than identity locking beyond 0.5 dB; on clicks,
             // where identity locking smears, better by a margin.
             if name == "vibrato" {
@@ -249,7 +280,10 @@ fn saw(f0: f64, fs: f64, len: usize) -> Vec<f32> {
     (0..len)
         .map(|t| {
             let p = TAU * f0 * t as f64 / fs;
-            (1..=harmonics).map(|k| (k as f64 * p).sin() / k as f64).sum::<f64>() as f32 * 0.3
+            (1..=harmonics)
+                .map(|k| (k as f64 * p).sin() / k as f64)
+                .sum::<f64>() as f32
+                * 0.3
         })
         .collect()
 }
@@ -285,7 +319,11 @@ fn centroid(x: &[f32], fs: f64, lo: f64, hi: f64) -> f64 {
     let n = x.len().next_power_of_two() / 2;
     let fft = Fft::<f64>::new(n);
     let w = Window::Hann.periodic(n);
-    let buf: Vec<f64> = x[..n].iter().zip(&w).map(|(a, b)| f64::from(*a) * b).collect();
+    let buf: Vec<f64> = x[..n]
+        .iter()
+        .zip(&w)
+        .map(|(a, b)| f64::from(*a) * b)
+        .collect();
     let mut s = vec![Complex::default(); n / 2 + 1];
     fft.forward_real(&buf, &mut s);
     let (mut num, mut den) = (0.0, 0.0);
@@ -317,7 +355,10 @@ fn psola_keeps_the_formant() {
     let x: Vec<f32> = (0..len)
         .map(|t| {
             let p = TAU * f0 * t as f64 / fs;
-            (1..60).map(|k| resonance(k as f64 * f0) * (k as f64 * p).cos()).sum::<f64>() as f32 * 0.02
+            (1..60)
+                .map(|k| resonance(k as f64 * f0) * (k as f64 * p).cos())
+                .sum::<f64>() as f32
+                * 0.02
         })
         .collect();
     let input = centroid(&x[start..], fs, 400.0, 2_500.0);
@@ -327,7 +368,95 @@ fn psola_keeps_the_formant() {
         let y: Vec<f32> = x.iter().map(|&v| psola.tick(v)).collect();
         let out = centroid(&y[start..], fs, 400.0, 2_500.0);
         let moved = out / input - 1.0;
-        println!("Psola {shift} st: formant centroid {input:.0} → {out:.0} Hz ({:+.1} %)", 100.0 * moved);
+        println!(
+            "Psola {shift} st: formant centroid {input:.0} → {out:.0} Hz ({:+.1} %)",
+            100.0 * moved
+        );
         assert!(moved.abs() < 0.05, "{shift}: the formant moved {moved}");
     }
+}
+
+#[test]
+fn offline_shift_lands_on_pitch_and_keeps_length() {
+    let fs = 48_000.0f64;
+    let len = 48_000;
+    let sine: Vec<f32> = (0..len)
+        .map(|t| 0.5 * (TAU * 440.0 * t as f64 / fs).sin() as f32)
+        .collect();
+    let mut worst = 0.0f64;
+    for (shift, want) in [
+        (12.0f32, 880.0f64),
+        (-12.0, 220.0),
+        (0.07, 440.0 * (0.07f64 / 12.0).exp2()),
+        (48.0, 7_040.0),
+        (-48.0, 27.5),
+    ] {
+        let y = pitch_shift(&sine, fs as f32, semitones(shift), Reconstruction::Prusa);
+        assert_eq!(y.len(), sine.len(), "{shift:+} st keeps the length");
+        // The middle, clear of the edges.
+        let got = frequency(&y[len / 4..3 * len / 4], fs, want);
+        let off = cents(got, want).abs();
+        println!("{shift:+} st: {got:.3} Hz against {want:.3} Hz ({off:.4} cents)");
+        assert!(
+            off < 2.0,
+            "{shift:+} st: {got:.3} Hz against {want:.3} Hz ({off:.3} cents)"
+        );
+        if shift.abs() <= 12.0 {
+            worst = worst.max(off);
+        }
+        let rms = (y[len / 4..3 * len / 4]
+            .iter()
+            .map(|v| f64::from(*v).powi(2))
+            .sum::<f64>()
+            / (len / 2) as f64)
+            .sqrt();
+        assert!(
+            (rms / (0.5 / 2f64.sqrt()) - 1.0).abs() < 0.1,
+            "{shift:+} st keeps the level: rms {rms:.4}"
+        );
+    }
+    println!("offline pitch_shift worst error within ±12 st: {worst:.4} cents");
+}
+
+#[test]
+fn offline_shift_keeps_timing() {
+    // A 10 ms tone burst at 250 ms lands at 250 ms after any shift.
+    let fs = 48_000.0f64;
+    let len = 24_000;
+    let at = 12_000usize;
+    let burst = 480usize;
+    let x: Vec<f32> = (0..len)
+        .map(|t| {
+            if (at..at + burst).contains(&t) {
+                let k = (t - at) as f64 / burst as f64;
+                ((0.5 - 0.5 * (TAU * k).cos()) * (TAU * 1_000.0 * t as f64 / fs).sin()) as f32
+            } else {
+                0.0
+            }
+        })
+        .collect();
+    let centre = |y: &[f32]| {
+        let e: f64 = y.iter().map(|v| f64::from(*v).powi(2)).sum();
+        y.iter()
+            .enumerate()
+            .map(|(i, v)| i as f64 * f64::from(*v).powi(2))
+            .sum::<f64>()
+            / e
+    };
+    let want = centre(&x);
+    for shift in [12.0f32, -12.0, 5.0, -7.0] {
+        let y = pitch_shift(&x, fs as f32, semitones(shift), Reconstruction::Prusa);
+        let ms = (centre(&y) - want) / fs * 1_000.0;
+        println!("{shift:+} st: burst centre moved {ms:+.3} ms");
+        assert!(ms.abs() < 1.0, "{shift:+} st moved the burst {ms:.3} ms");
+    }
+}
+
+#[test]
+fn offline_zero_shift_is_the_input() {
+    let x: Vec<f32> = (0..1_000).map(|t| (t as f32 * 0.37).sin()).collect();
+    assert_eq!(
+        pitch_shift(&x, 48_000.0, semitones(0.0), Reconstruction::Prusa),
+        x
+    );
 }

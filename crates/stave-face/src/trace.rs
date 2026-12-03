@@ -27,14 +27,28 @@ pub enum Act {
     /// The pointer moved with no button down.
     Hover(Pt),
     /// Button down; `clicks` is the click count (2 = double).
-    Press { at: Pt, mods: Mods, clicks: u32 },
+    Press {
+        at: Pt,
+        mods: Mods,
+        clicks: u32,
+    },
     /// The pointer moved with the button down.
-    Move { at: Pt, mods: Mods },
+    Move {
+        at: Pt,
+        mods: Mods,
+    },
     /// Button up.
     Release,
     /// The wheel, in lines (positive = up).
-    Wheel { at: Pt, lines: f64, mods: Mods },
-    Key { key: Key, mods: Mods },
+    Wheel {
+        at: Pt,
+        lines: f64,
+        mods: Mods,
+    },
+    Key {
+        key: Key,
+        mods: Mods,
+    },
     /// The pointer left the face.
     Exit,
 }
@@ -122,7 +136,13 @@ impl FromStr for Act {
     type Err = ();
     fn from_str(line: &str) -> Result<Self, ()> {
         let words: Vec<&str> = line.split_whitespace().collect();
-        let num = |i: usize| words.get(i).and_then(|w| w.parse::<f64>().ok()).filter(|v| v.is_finite()).ok_or(());
+        let num = |i: usize| {
+            words
+                .get(i)
+                .and_then(|w| w.parse::<f64>().ok())
+                .filter(|v| v.is_finite())
+                .ok_or(())
+        };
         let at = || Ok::<Pt, ()>(pt(num(1)?, num(2)?));
         let (mut mods, mut clicks) = (Mods::default(), 1);
         let first_flag = match words.first().copied() {
@@ -135,15 +155,28 @@ impl FromStr for Act {
             match *w {
                 "fine" => mods.fine = true,
                 "reset" => mods.reset = true,
-                w => clicks = w.strip_prefix("clicks=").and_then(|n| n.parse().ok()).ok_or(())?,
+                w => {
+                    clicks = w
+                        .strip_prefix("clicks=")
+                        .and_then(|n| n.parse().ok())
+                        .ok_or(())?
+                }
             }
         }
         Ok(match words.first().copied().ok_or(())? {
             "hover" => Act::Hover(at()?),
-            "press" => Act::Press { at: at()?, mods, clicks },
+            "press" => Act::Press {
+                at: at()?,
+                mods,
+                clicks,
+            },
             "move" => Act::Move { at: at()?, mods },
             "release" => Act::Release,
-            "wheel" => Act::Wheel { at: at()?, lines: num(3)?, mods },
+            "wheel" => Act::Wheel {
+                at: at()?,
+                lines: num(3)?,
+                mods,
+            },
             "key" => {
                 let key = match words.get(1).copied().ok_or(())? {
                     "up" => Key::Up,
@@ -173,7 +206,10 @@ impl FromStr for Trace {
             if line.is_empty() {
                 continue;
             }
-            acts.push(line.parse().map_err(|()| TraceError { line: i + 1, text: line.to_string() })?);
+            acts.push(line.parse().map_err(|()| TraceError {
+                line: i + 1,
+                text: line.to_string(),
+            })?);
         }
         Ok(Trace(acts))
     }
@@ -185,14 +221,34 @@ mod tests {
 
     #[test]
     fn a_trace_reads_back_what_it_writes() {
-        let fine = Mods { fine: true, ..Mods::default() };
+        let fine = Mods {
+            fine: true,
+            ..Mods::default()
+        };
         let t = Trace(vec![
             Act::Hover(pt(1.5, 2.0)),
-            Act::Press { at: pt(1.5, 2.0), mods: Mods { reset: true, fine: true }, clicks: 2 },
-            Act::Move { at: pt(1.5, -40.25), mods: fine },
+            Act::Press {
+                at: pt(1.5, 2.0),
+                mods: Mods {
+                    reset: true,
+                    fine: true,
+                },
+                clicks: 2,
+            },
+            Act::Move {
+                at: pt(1.5, -40.25),
+                mods: fine,
+            },
             Act::Release,
-            Act::Wheel { at: pt(3.0, 4.0), lines: -2.5, mods: Mods::default() },
-            Act::Key { key: Key::Escape, mods: fine },
+            Act::Wheel {
+                at: pt(3.0, 4.0),
+                lines: -2.5,
+                mods: Mods::default(),
+            },
+            Act::Key {
+                key: Key::Escape,
+                mods: fine,
+            },
             Act::Exit,
         ]);
         assert_eq!(t.to_string().parse::<Trace>(), Ok(t));
@@ -200,7 +256,9 @@ mod tests {
 
     #[test]
     fn a_bad_line_is_named() {
-        let e = "hover 1 2\n# a comment\npress one 2\n".parse::<Trace>().unwrap_err();
+        let e = "hover 1 2\n# a comment\npress one 2\n"
+            .parse::<Trace>()
+            .unwrap_err();
         assert_eq!(e.line, 3);
     }
 }

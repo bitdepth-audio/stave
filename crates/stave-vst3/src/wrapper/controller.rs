@@ -51,7 +51,7 @@ pub(super) unsafe extern "C" fn ec_get_parameter_count<P: Vst3Export>(this: *mut
     inst.guarded(
         "getParameterCount",
         || 0,
-        || (inst.params.count() + usize::from(inst.programs.exposed())) as i32,
+        || (inst.params.count() + usize::from(inst.programs.exposed()) + inst.midi.count()) as i32,
     )
 }
 
@@ -74,8 +74,15 @@ pub(super) unsafe extern "C" fn ec_get_parameter_info<P: Vst3Export>(
             // UTF-16 arrays).
             *dest = unsafe { mem::zeroed() };
             let table = &inst.params;
+            let program = usize::from(inst.programs.exposed());
             if index as usize == table.count() && inst.programs.exposed() {
                 inst.programs.info(dest);
+                return K_RESULT_OK;
+            }
+            // After the table and the program param: an instrument's
+            // hidden MIDI-controller params.
+            let midi = (index as usize).checked_sub(table.count() + program);
+            if midi.is_some_and(|i| inst.midi.info(i, dest)) {
                 return K_RESULT_OK;
             }
             let Some(p) = usize::try_from(index).ok().and_then(|i| table.by_index(i)) else {
@@ -133,13 +140,14 @@ pub(super) unsafe extern "C" fn ec_get_param_string_by_value<P: Vst3Export>(
                 write_utf16_name(dst, inst.programs.name(value_normalized));
                 return K_RESULT_OK;
             }
+            if let Some(text) = inst.midi.text(id, value_normalized) {
+                write_utf16_name(dst, &text);
+                return K_RESULT_OK;
+            }
             let Some(p) = table.by_id(stave_core::ParamId(id)) else {
                 return inst.answer("getParamStringByValue", Err(CallError::UnknownParamId(id)));
             };
-            write_utf16_name(
-                dst,
-                &p.format(p.denormalize(value_normalized)),
-            );
+            write_utf16_name(dst, &p.format(p.denormalize(value_normalized)));
             K_RESULT_OK
         },
     )
@@ -171,6 +179,10 @@ pub(super) unsafe extern "C" fn ec_get_param_value_by_string<P: Vst3Export>(
             let table = &inst.params;
             let program = id == stave_core::ParamId::PROGRAM.0 && inst.programs.exposed();
             let p = table.by_id(stave_core::ParamId(id));
+            if inst.midi.owns(id) {
+                // A controller's position has no text a host types.
+                return K_RESULT_FALSE;
+            }
             if p.is_none() && !program {
                 return inst.answer(call, Err(CallError::UnknownParamId(id)));
             }
@@ -261,7 +273,7 @@ pub(super) unsafe extern "C" fn ec_get_param_normalized<P: Vst3Export>(
             match table.by_id(stave_core::ParamId(id)) {
                 Some(p) => p.normalized(),
                 None if id == stave_core::ParamId::PROGRAM.0 => inst.programs.normalized(),
-                None => 0.0,
+                None => inst.midi.normalized(id).unwrap_or(0.0),
             }
         },
     )
@@ -288,10 +300,35 @@ pub(super) unsafe extern "C" fn ec_set_param_normalized<P: Vst3Export>(
                     inst.programs.select(value, table.as_ref(), &inst.handler);
                     K_RESULT_OK
                 }
+                None if inst.midi.set(id, value) => K_RESULT_OK,
                 None => inst.answer("setParamNormalized", Err(CallError::UnknownParamId(id))),
             }
         },
     )
+}
+
+/// `IMidiMapping::getMidiControllerAssignment`: the hidden param a MIDI
+/// controller drives (see `crate::midi`), on the one event bus and any
+/// channel. Answers from constants; nothing here can panic.
+pub(super) unsafe extern "C" fn ec_get_midi_controller_assignment<P: Vst3Export>(
+    this: *mut FUnknown,
+    bus_index: i32,
+    channel: i16,
+    midi_controller_number: i16,
+    id: *mut ParamId,
+) -> Tresult {
+    // SAFETY: host contract (see `crate::host`).
+    let (inst, out) = unsafe { (parent_ref::<P>(this), out_param(id, "id")) };
+    let Ok(out) = out else {
+        return K_INVALID_ARGUMENT;
+    };
+    match inst.midi.assignment(midi_controller_number) {
+        Some(param) if bus_index == 0 && (0..16).contains(&channel) => {
+            *out = param;
+            K_RESULT_OK
+        }
+        _ => K_RESULT_FALSE,
+    }
 }
 
 pub(super) unsafe extern "C" fn ec_set_component_handler<P: Vst3Export>(

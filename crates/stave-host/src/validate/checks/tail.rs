@@ -1,8 +1,8 @@
 use serde_json::json;
 
+use crate::drive::Driver;
 use crate::instance::Tail;
 use crate::note::{Note, NoteSchedule};
-use crate::drive::Driver;
 use crate::validate::{CheckError, Ctx, Outcome};
 use stave_measure::level::{mean_square, power_db};
 use stave_measure::signal::Silence;

@@ -3,11 +3,11 @@
 //! oversampled, where per-sample moves are small; a solver that only
 //! converges there is a solver that fails in products.)
 
+use stave_dsp::units::db;
 use stave_dsp::{
     CommonCathode, CommonCathodeConfig, Dempwolf, DiodeClipper, DiodeClipperConfig, OpAmpClipper,
     OpAmpClipperConfig, PairSolver, PowerSupply, PowerSupplyConfig, Shockley, Stage,
 };
-use stave_dsp::units::db;
 
 const RATE: f64 = 48_000.0;
 
@@ -87,7 +87,12 @@ fn push_pull_pentode_feedback_converges_at_the_host_rate() {
         s.tick(hot(n, 1.0) as f32);
     }
     let st = s.stats();
-    report("EL34 push-pull feedback", st.solves, st.iterations, st.capped);
+    report(
+        "EL34 push-pull feedback",
+        st.solves,
+        st.iterations,
+        st.capped,
+    );
 }
 
 #[test]
@@ -130,11 +135,23 @@ mod dk {
     }
 
     fn run(name: &str, text: &str, source: &str, input: impl FnMut(usize) -> f64) {
-        run_netlist(name, &Netlist::parse_spice(text).unwrap(), source, RATE as usize, input);
+        run_netlist(
+            name,
+            &Netlist::parse_spice(text).unwrap(),
+            source,
+            RATE as usize,
+            input,
+        );
     }
 
     /// `frames` samples of `input` into `source`.
-    fn run_netlist(name: &str, netlist: &Netlist, source: &str, frames: usize, mut input: impl FnMut(usize) -> f64) {
+    fn run_netlist(
+        name: &str,
+        netlist: &Netlist,
+        source: &str,
+        frames: usize,
+        mut input: impl FnMut(usize) -> f64,
+    ) {
         let mut c = Circuit::<Dk>::new(netlist).unwrap();
         c.drive(source).unwrap();
         c.prepare(RATE as f32);
@@ -175,28 +192,37 @@ mod dk {
     /// the 4.5 V reference (the diodes and the rails both reached).
     #[test]
     fn tube_screamer_converges_at_the_host_rate() {
-        run("Tube Screamer (JRC4558)", &deck("tube_screamer"), "v1", |n| {
-            4.5 + hot(n, 1.0)
-        });
+        run(
+            "Tube Screamer (JRC4558)",
+            &deck("tube_screamer"),
+            "v1",
+            |n| 4.5 + hot(n, 1.0),
+        );
     }
 
     /// E4: the gain-of-11 stage slewing and clipping on its rails.
     #[test]
     fn opamp_slew_converges_at_the_host_rate() {
-        run("op-amp slew (JRC4558)", &deck("opamp_slew"), "v1", |n| hot(n, 3.0));
+        run("op-amp slew (JRC4558)", &deck("opamp_slew"), "v1", |n| {
+            hot(n, 3.0)
+        });
     }
 
     /// E5: the LM13700 VCA, the signal hot into the tanh's saturation.
     #[test]
     fn ota_vca_converges_at_the_host_rate() {
-        run("OTA VCA (LM13700)", &deck("ota_vca"), "vin", |n| hot(n, 20.0));
+        run("OTA VCA (LM13700)", &deck("ota_vca"), "vin", |n| {
+            hot(n, 20.0)
+        });
     }
 
     /// E3: the EL34 pair, grids swung ±54 V about the class point —
     /// cutoff, crossover and grid conduction every cycle.
     #[test]
     fn push_pull_pentode_converges_at_the_host_rate() {
-        run("EL34 push-pull", &deck("push_pull_pentode"), "vx", |n| hot(n, 36.0));
+        run("EL34 push-pull", &deck("push_pull_pentode"), "vx", |n| {
+            hot(n, 36.0)
+        });
     }
 
     #[test]
@@ -226,12 +252,16 @@ mod dk {
 
     #[test]
     fn jfet_booster_converges_at_the_host_rate() {
-        run("JFET booster", &deck("jfet_booster"), "vin", |n| hot(n, 4.0));
+        run("JFET booster", &deck("jfet_booster"), "vin", |n| {
+            hot(n, 4.0)
+        });
     }
 
     #[test]
     fn mosfet_booster_converges_at_the_host_rate() {
-        run("MOSFET booster", &deck("mosfet_booster"), "vin", |n| hot(n, 8.0));
+        run("MOSFET booster", &deck("mosfet_booster"), "vin", |n| {
+            hot(n, 8.0)
+        });
     }
 
     // The classic circuits (DSP.md R24), their topologies hot at the host
@@ -243,59 +273,105 @@ mod dk {
     #[test]
     fn big_muff_converges_at_the_host_rate() {
         use stave_dsp::circuit::topologies::big_muff_rams_head;
-        run_netlist("Big Muff (Ram's Head)", &big_muff_rams_head(), "vin", CLASSIC_FRAMES, |n| hot(n, 3.0));
+        run_netlist(
+            "Big Muff (Ram's Head)",
+            &big_muff_rams_head(),
+            "vin",
+            CLASSIC_FRAMES,
+            |n| hot(n, 3.0),
+        );
     }
 
     #[test]
     fn tube_screamer_ts808_converges_at_the_host_rate() {
         use stave_dsp::circuit::topologies::tube_screamer_ts808;
-        run_netlist("Tube Screamer TS-808", &tube_screamer_ts808(), "vin", CLASSIC_FRAMES, |n| hot(n, 1.5));
+        run_netlist(
+            "Tube Screamer TS-808",
+            &tube_screamer_ts808(),
+            "vin",
+            CLASSIC_FRAMES,
+            |n| hot(n, 1.5),
+        );
     }
 
     #[test]
     fn proco_rat_converges_at_the_host_rate() {
         use stave_dsp::circuit::topologies::proco_rat;
-        run_netlist("ProCo RAT", &proco_rat(), "vin", CLASSIC_FRAMES, |n| hot(n, 1.5));
+        run_netlist("ProCo RAT", &proco_rat(), "vin", CLASSIC_FRAMES, |n| {
+            hot(n, 1.5)
+        });
     }
 
     #[test]
     fn marshall_jcm800_converges_at_the_host_rate() {
         use stave_dsp::circuit::topologies::marshall_jcm800_2203;
-        run_netlist("JCM800 2203 preamp", &marshall_jcm800_2203(), "vin", CLASSIC_FRAMES, |n| hot(n, 3.0));
+        run_netlist(
+            "JCM800 2203 preamp",
+            &marshall_jcm800_2203(),
+            "vin",
+            CLASSIC_FRAMES,
+            |n| hot(n, 3.0),
+        );
     }
 
     #[test]
     fn moog_ladder_converges_at_the_host_rate() {
         use stave_dsp::circuit::topologies::moog_ladder_904a;
-        run_netlist("Moog ladder (k = 3)", &moog_ladder_904a(3.0), "vin", CLASSIC_FRAMES, |n| hot(n, 0.3));
+        run_netlist(
+            "Moog ladder (k = 3)",
+            &moog_ladder_904a(3.0),
+            "vin",
+            CLASSIC_FRAMES,
+            |n| hot(n, 0.3),
+        );
     }
 
     #[test]
     fn boss_ce2_filters_converge_at_the_host_rate() {
         use stave_dsp::circuit::topologies::boss_ce2_filters;
         // Hot enough to cut the followers off on the negative swing.
-        run_netlist("CE-2 BBD filters", &boss_ce2_filters(), "vin", CLASSIC_FRAMES, |n| hot(n, 5.0));
+        run_netlist(
+            "CE-2 BBD filters",
+            &boss_ce2_filters(),
+            "vin",
+            CLASSIC_FRAMES,
+            |n| hot(n, 5.0),
+        );
     }
 
     #[test]
     fn mxr_phase90_converges_at_the_host_rate() {
         use stave_dsp::circuit::topologies::mxr_phase90;
         for gate in [3.0, 3.4, 4.5] {
-            run_netlist("MXR Phase 90", &mxr_phase90(gate), "vin", CLASSIC_FRAMES, |n| hot(n, 1.5));
+            run_netlist(
+                "MXR Phase 90",
+                &mxr_phase90(gate),
+                "vin",
+                CLASSIC_FRAMES,
+                |n| hot(n, 1.5),
+            );
         }
     }
 
     #[test]
     fn boss_ds1_converges_at_the_host_rate() {
         use stave_dsp::circuit::topologies::boss_ds1;
-        run_netlist("Boss DS-1", &boss_ds1(), "vin", CLASSIC_FRAMES, |n| hot(n, 1.5));
+        run_netlist("Boss DS-1", &boss_ds1(), "vin", CLASSIC_FRAMES, |n| {
+            hot(n, 1.5)
+        });
     }
 
     #[test]
     fn klon_centaur_converges_at_the_host_rate() {
         use stave_dsp::circuit::topologies::klon_centaur;
         for gain in [0.0, 0.5, 1.0] {
-            run_netlist("Klon Centaur", &klon_centaur(gain, 1.0), "vin", CLASSIC_FRAMES, |n| hot(n, 1.5));
+            run_netlist(
+                "Klon Centaur",
+                &klon_centaur(gain, 1.0),
+                "vin",
+                CLASSIC_FRAMES,
+                |n| hot(n, 1.5),
+            );
         }
     }
 
@@ -303,7 +379,13 @@ mod dk {
     fn mxr_distortion_plus_converges_at_the_host_rate() {
         use stave_dsp::circuit::topologies::mxr_distortion_plus;
         for distortion in [0.0, 0.5, 1.0] {
-            run_netlist("MXR Distortion+", &mxr_distortion_plus(distortion, 1.0), "vin", CLASSIC_FRAMES, |n| hot(n, 1.5));
+            run_netlist(
+                "MXR Distortion+",
+                &mxr_distortion_plus(distortion, 1.0),
+                "vin",
+                CLASSIC_FRAMES,
+                |n| hot(n, 1.5),
+            );
         }
     }
 
@@ -319,9 +401,23 @@ mod dk {
         let cases: [(&str, &str, &str, f64, f64, f64); 5] = [
             ("diode clipper", &clipper, "v1", 0.0, 4.0, 2.0),
             ("op-amp clipper", &opamp, "v1", 0.0, 1.0, 10.0),
-            ("common cathode", &deck("common_cathode"), "v1", 0.0, 8.0, 400.0),
+            (
+                "common cathode",
+                &deck("common_cathode"),
+                "v1",
+                0.0,
+                8.0,
+                400.0,
+            ),
             ("fuzz face", &deck("fuzz_face"), "vin", 0.0, 2.0, 20.0),
-            ("Tube Screamer", &deck("tube_screamer"), "v1", 4.5, 1.0, 10.0),
+            (
+                "Tube Screamer",
+                &deck("tube_screamer"),
+                "v1",
+                4.5,
+                1.0,
+                10.0,
+            ),
         ];
         for (name, text, source, offset, volts, bound) in cases {
             for hotter in [1.0, 4.0] {
@@ -331,7 +427,10 @@ mod dk {
                 c.prepare(RATE as f32);
                 for n in 0..RATE as usize {
                     let y = c.tick_f64(offset + hotter * hot(n, volts));
-                    assert!(y.is_finite() && y.abs() < bound, "{name} ×{hotter}: sample {n} = {y}");
+                    assert!(
+                        y.is_finite() && y.abs() < bound,
+                        "{name} ×{hotter}: sample {n} = {y}"
+                    );
                 }
                 let h = c.health();
                 println!(
@@ -342,7 +441,10 @@ mod dk {
                     h.newton.capped,
                     h.continuations
                 );
-                assert_eq!(h.newton.capped, 0, "{name} ×{hotter} (DK, ADAA) hit its iteration cap");
+                assert_eq!(
+                    h.newton.capped, 0,
+                    "{name} ×{hotter} (DK, ADAA) hit its iteration cap"
+                );
             }
         }
         for hotter in [1.0, 4.0] {
@@ -356,7 +458,10 @@ mod dk {
             stave_dsp::Stage::prepare(&mut s, RATE as f32);
             for n in 0..RATE as usize {
                 let y = stave_dsp::Stage::tick(&mut s, (hotter * hot(n, 4.0)) as f32);
-                assert!(y.is_finite() && y.abs() < 2.0, "WDF clipper ×{hotter}: sample {n} = {y}");
+                assert!(
+                    y.is_finite() && y.abs() < 2.0,
+                    "WDF clipper ×{hotter}: sample {n} = {y}"
+                );
             }
             let st = s.stats();
             println!(
@@ -374,21 +479,38 @@ mod dk {
 
     #[test]
     fn fuzz_face_static_converges_at_the_host_rate() {
-        run("fuzz face (static)", &deck("fuzz_face_static"), "vin", |n| hot(n, 2.0));
+        run(
+            "fuzz face (static)",
+            &deck("fuzz_face_static"),
+            "vin",
+            |n| hot(n, 2.0),
+        );
     }
 
     #[test]
     fn ce_stage_miller_converges_at_the_host_rate() {
-        run("CE stage (Miller)", &deck("ce_stage_miller"), "vin", |n| hot(n, 0.5));
+        run("CE stage (Miller)", &deck("ce_stage_miller"), "vin", |n| {
+            hot(n, 0.5)
+        });
     }
 
     #[test]
     fn diode_clipper_hf_converges_at_the_host_rate() {
-        run("diode clipper (no shunt C)", &deck("diode_clipper_hf"), "v1", |n| hot(n, 8.0));
+        run(
+            "diode clipper (no shunt C)",
+            &deck("diode_clipper_hf"),
+            "v1",
+            |n| hot(n, 8.0),
+        );
     }
 
     #[test]
     fn common_cathode_miller_converges_at_the_host_rate() {
-        run("common cathode (Miller)", &deck("common_cathode_miller"), "vin", |n| hot(n, 8.0));
+        run(
+            "common cathode (Miller)",
+            &deck("common_cathode_miller"),
+            "vin",
+            |n| hot(n, 8.0),
+        );
     }
 }

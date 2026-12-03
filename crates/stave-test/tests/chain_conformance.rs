@@ -7,12 +7,12 @@
 //! surface — gain compression that depends on frequency and history is
 //! exactly what tube EQs, amps, and compressors measure like.
 
+use stave_dsp::units::{Db, Hz};
 use stave_dsp::RcClipperConfig;
 use stave_dsp::{
     shapes, Biquad, Chain, CurveStage, FilterSpec, Frame, Hysteresis, NonlinearRc, Stage, StageKind,
 };
 use stave_measure::nonlinear::{GainSurface, HysteresisTest};
-use stave_dsp::units::{Db, Hz};
 
 const FS: f64 = 48_000.0;
 

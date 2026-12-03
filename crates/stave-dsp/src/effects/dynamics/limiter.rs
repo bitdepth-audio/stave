@@ -5,8 +5,8 @@ use crate::kernel::node::{Stage, Tail};
 use crate::primitives::filters::one_pole::tau_coeff;
 use crate::primitives::gain::db_to_amp;
 use crate::primitives::time::delay::DelayLine;
-use crate::units::Seconds;
 use crate::units::Db;
+use crate::units::Seconds;
 
 /// Interpolator taps on each side of a reconstructed point — the
 /// BS.1770-4 annex 2 meter's (and `stave_measure::loudness::TruePeak`'s
@@ -184,7 +184,10 @@ impl Limiter {
 
     fn update(&mut self) {
         self.ceiling = db_to_amp(self.ceiling_db);
-        self.release = tau_coeff(Seconds::new(f64::from(self.release_ms / 1000.0)), self.sample_rate);
+        self.release = tau_coeff(
+            Seconds::new(f64::from(self.release_ms / 1000.0)),
+            self.sample_rate,
+        );
     }
 
     /// Samples between the detector's newest input and the sample it

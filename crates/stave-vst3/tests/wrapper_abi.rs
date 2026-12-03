@@ -37,7 +37,8 @@ struct EchoParams {
 }
 
 fn unit(id: u32, name: &'static str, default: f64) -> FloatParam {
-    FloatParam::new(stave_core::ParamId(id), name, Range::linear(0.0, 1.0)).default(default)
+    FloatParam::new(stave_core::ParamId(id), name, Range::linear(0.0, 1.0))
+        .default(default)
         .group("Main")
         .smooth(Smooth::Off)
 }
@@ -80,7 +81,9 @@ impl Erased for TestEcho {
     fn process(&mut self, block: &mut Block<'_>) {
         let gain = self.params.gain.value();
         let mix = self.params.mix.value();
-        let chans = block.output().channel_count()
+        let chans = block
+            .output()
+            .channel_count()
             .min(2)
             .min(block.input().channel_count());
         for f in 0..block.frames() {
@@ -421,7 +424,10 @@ fn refusals_and_process_faults_are_logged() {
     unsafe {
         let host = create_instance();
         let telemetry = &*stave_telemetry_for(host.component.cast());
-        assert_eq!(telemetry.value(stave_core::runtime::WrapperTaps::IO_IN), Some(-120.0));
+        assert_eq!(
+            telemetry.value(stave_core::runtime::WrapperTaps::IO_IN),
+            Some(-120.0)
+        );
         assert_eq!(telemetry.value(stave_core::runtime::WrapperTaps::CPU), None);
         assert_eq!(
             (host.proc_vtbl().process)(host.processor, ptr::null_mut()),
@@ -432,7 +438,11 @@ fn refusals_and_process_faults_are_logged() {
             K_INVALID_ARGUMENT
         );
         host.setup(48_000.0, 64);
-        let messages: Vec<String> = telemetry.messages().read_from(0).map(|(_, _, text)| text).collect();
+        let messages: Vec<String> = telemetry
+            .messages()
+            .read_from(0)
+            .map(|(_, _, text)| text)
+            .collect();
         host.release();
         assert_eq!(
             messages,

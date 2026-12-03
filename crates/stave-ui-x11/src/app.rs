@@ -5,7 +5,9 @@
 use std::time::Duration;
 
 use x11rb::connection::Connection;
-use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _, CreateWindowAux, EventMask, PropMode, WindowClass};
+use x11rb::protocol::xproto::{
+    AtomEnum, ConnectionExt as _, CreateWindowAux, EventMask, PropMode, WindowClass,
+};
 use x11rb::protocol::Event;
 use x11rb::wrapper::ConnectionExt as _;
 
@@ -32,12 +34,28 @@ pub fn run_app(title: &str, mut view: FaceView) -> ! {
         0,
         WindowClass::INPUT_OUTPUT,
         0,
-        &CreateWindowAux::new().event_mask(EventMask::STRUCTURE_NOTIFY).background_pixel(screen.black_pixel),
+        &CreateWindowAux::new()
+            .event_mask(EventMask::STRUCTURE_NOTIFY)
+            .background_pixel(screen.black_pixel),
     )
     .expect("a top-level window");
-    let _ = conn.change_property8(PropMode::REPLACE, window, AtomEnum::WM_NAME, AtomEnum::STRING, title.as_bytes());
-    let protocols = conn.intern_atom(false, b"WM_PROTOCOLS").ok().and_then(|c| c.reply().ok()).map(|r| r.atom);
-    let delete = conn.intern_atom(false, b"WM_DELETE_WINDOW").ok().and_then(|c| c.reply().ok()).map(|r| r.atom);
+    let _ = conn.change_property8(
+        PropMode::REPLACE,
+        window,
+        AtomEnum::WM_NAME,
+        AtomEnum::STRING,
+        title.as_bytes(),
+    );
+    let protocols = conn
+        .intern_atom(false, b"WM_PROTOCOLS")
+        .ok()
+        .and_then(|c| c.reply().ok())
+        .map(|r| r.atom);
+    let delete = conn
+        .intern_atom(false, b"WM_DELETE_WINDOW")
+        .ok()
+        .and_then(|c| c.reply().ok())
+        .map(|r| r.atom);
     if let (Some(p), Some(d)) = (protocols, delete) {
         let _ = conn.change_property32(PropMode::REPLACE, window, p, AtomEnum::ATOM, &[d]);
     }
@@ -59,7 +77,9 @@ pub fn run_app(title: &str, mut view: FaceView) -> ! {
         // A face that replaced itself (a key) may have changed size.
         if view.host_size() != size {
             size = view.host_size();
-            let aux = x11rb::protocol::xproto::ConfigureWindowAux::new().width(size.0).height(size.1);
+            let aux = x11rb::protocol::xproto::ConfigureWindowAux::new()
+                .width(size.0)
+                .height(size.1);
             let _ = conn.configure_window(window, &aux);
             let _ = conn.flush();
         }

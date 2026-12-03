@@ -3,8 +3,8 @@
 use super::Spring;
 use crate::kernel::node::{Stage, Tail};
 use crate::primitives::filters::one_pole::OnePole;
-use crate::units::{Db, Hz, Seconds};
 use crate::units::hz;
+use crate::units::{Db, Hz, Seconds};
 
 /// The longest list of springs a tank takes.
 pub const MAX_SPRINGS: usize = 4;
@@ -56,7 +56,11 @@ pub struct Tank {
 impl Default for Tank {
     /// The three-spring long tank: transits of 27, 33 and 41 ms.
     fn default() -> Self {
-        Self::new(&[Seconds::new(0.027), Seconds::new(0.033), Seconds::new(0.041)])
+        Self::new(&[
+            Seconds::new(0.027),
+            Seconds::new(0.033),
+            Seconds::new(0.041),
+        ])
     }
 }
 
@@ -67,7 +71,11 @@ impl Tank {
     /// 5 kHz, pickup at 150 Hz. Allocates here and in `prepare`.
     pub fn new(transits: &[Seconds]) -> Self {
         let default = [Seconds::new(0.033)];
-        let transits = if transits.is_empty() { &default[..] } else { transits };
+        let transits = if transits.is_empty() {
+            &default[..]
+        } else {
+            transits
+        };
         let springs: Vec<Spring> = transits
             .iter()
             .take(MAX_SPRINGS)
@@ -95,7 +103,9 @@ impl Tank {
 
     /// Every spring's wide-band chirp level.
     pub fn set_high_chirps(&mut self, level: Db) {
-        self.springs.iter_mut().for_each(|s| s.set_high_chirps(level));
+        self.springs
+            .iter_mut()
+            .for_each(|s| s.set_high_chirps(level));
     }
 
     /// The drive coil's corner, `R/(2πL)`.
@@ -133,6 +143,9 @@ impl Stage for Tank {
     }
 
     fn tail(&self) -> Tail {
-        self.springs.iter().fold(Tail::None, |t, s| t.max(s.tail())).then(self.pickup.tail())
+        self.springs
+            .iter()
+            .fold(Tail::None, |t, s| t.max(s.tail()))
+            .then(self.pickup.tail())
     }
 }

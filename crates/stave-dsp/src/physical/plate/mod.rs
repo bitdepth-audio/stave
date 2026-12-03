@@ -56,7 +56,9 @@ impl Mode {
 
     /// The damped angular frequency `√(Ω² − σ²)` it rings at, rad/s.
     pub fn damped(&self) -> f64 {
-        (self.natural * self.natural - self.sigma * self.sigma).max(0.0).sqrt()
+        (self.natural * self.natural - self.sigma * self.sigma)
+            .max(0.0)
+            .sqrt()
     }
 
     /// Its T60.
@@ -291,7 +293,8 @@ impl Plate {
         while at < input.len() {
             let n = self.lanes.room().min(input.len() - at);
             let end = at + n;
-            self.lanes.run::<true>(&input[at..end], &mut left[at..end], &mut right[at..end]);
+            self.lanes
+                .run::<true>(&input[at..end], &mut left[at..end], &mut right[at..end]);
             at = end;
         }
     }
@@ -315,10 +318,18 @@ impl Plate {
                     self.overdamped += 1;
                     continue;
                 }
-                self.modes.push(Mode { m, n, natural, sigma, drive: 0.0, pickups: [0.0; 2] });
+                self.modes.push(Mode {
+                    m,
+                    n,
+                    natural,
+                    sigma,
+                    drive: 0.0,
+                    pickups: [0.0; 2],
+                });
             }
         }
-        self.modes.sort_by(|a, b| a.natural.total_cmp(&b.natural).then(a.m.cmp(&b.m)));
+        self.modes
+            .sort_by(|a, b| a.natural.total_cmp(&b.natural).then(a.m.cmp(&b.m)));
         let (mx, my) = (mx as usize + 1, my as usize + 1);
         self.sines = Sines {
             x: [vec![0.0; mx], vec![0.0; mx], vec![0.0; mx]],
@@ -445,14 +456,19 @@ impl Stage for Plate {
         while at < block.len() {
             let n = self.lanes.room().min(block.len() - at);
             input[..n].copy_from_slice(&block[at..at + n]);
-            self.lanes.run::<false>(&input[..n], &mut block[at..at + n], &mut unused);
+            self.lanes
+                .run::<false>(&input[..n], &mut block[at..at + n], &mut unused);
             at += n;
         }
     }
 
     /// Two of the slowest mode's T60s (−120 dB).
     fn tail(&self) -> Tail {
-        let slowest = self.modes.iter().map(|m| m.sigma).fold(f64::INFINITY, f64::min);
+        let slowest = self
+            .modes
+            .iter()
+            .map(|m| m.sigma)
+            .fold(f64::INFINITY, f64::min);
         if self.modes.is_empty() {
             Tail::None
         } else {

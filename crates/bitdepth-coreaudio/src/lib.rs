@@ -1,0 +1,62 @@
+//! Bitdepth's CoreAudio HAL layer.
+//!
+//! Opens devices with an IOProc (not an AUHAL), so the engine controls
+//! the buffer size, gets the IO thread's `os_workgroup`, and can join its
+//! own realtime workers to it. Apple Silicon schedules unjoined threads
+//! as unrelated to the audio deadline (WWDC20 10224); cpal exposes none
+//! of this. See `reports/DAW audio engine low latency.md`.
+//!
+//! - [`devices`]: enumerate the HAL's devices.
+//! - [`Stream::open`]: run a callback on one device, or on a private
+//!   aggregate when input and output are different devices.
+//! - [`Stream::workgroup`], [`Workgroup::join`], [`set_realtime_policy`],
+//!   [`Stream::worker_setup`]: realtime worker threads.
+//! - [`DeviceWatcher`], [`Stream::poll_event`]: device-list, default-device,
+//!   device-loss and rate-change notifications as [`DeviceEvent`]s.
+//! - [`Driver`]: an engine handed from stream to stream across device
+//!   switches, losses and rate changes.
+//!
+//! Off macOS the same items exist; [`devices`] is empty and
+//! [`Stream::open`] returns [`Error::Unsupported`].
+
+// Off macOS the pure helpers (parsing, interleaving) still build and
+// test, but nothing calls them.
+#![cfg_attr(not(target_os = "macos"), allow(dead_code))]
+
+mod buffer_list;
+mod config;
+mod device_event;
+mod device_info;
+mod driver;
+mod error;
+pub mod fourcc;
+mod interleave;
+mod io_context;
+mod latency;
+mod planar;
+mod time_constraint;
+
+#[cfg(target_os = "macos")]
+mod mac;
+#[cfg(target_os = "macos")]
+use mac as platform;
+
+#[cfg(not(target_os = "macos"))]
+mod stub;
+#[cfg(not(target_os = "macos"))]
+use stub as platform;
+
+pub use config::StreamConfig;
+pub use device_event::DeviceEvent;
+pub use device_info::{BufferRange, DeviceId, DeviceInfo};
+pub use driver::{Driver, DriverEngine, DriverStatus};
+pub use error::{Error, Result};
+pub use io_context::{Inputs, IoContext, Outputs, Timestamp};
+pub use latency::{DirectionLatency, Latencies};
+pub use platform::{
+    current_worker_status, default_device, device_alive, devices, set_realtime_policy,
+    set_time_constraint, DeviceWatcher, JoinToken, Stream, WorkerStatus, Workgroup,
+};
+#[cfg(target_os = "macos")]
+pub use platform::{host_time_now, host_time_to_nanos};
+pub use time_constraint::{MachPolicy, TimeConstraint};

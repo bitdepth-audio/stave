@@ -67,7 +67,14 @@ struct Excitation {
 }
 
 impl Excitation {
-    const IDLE: Self = Self { shape: Shape::Strike, length: 0, at: 0, level: 0.0, from: 0.0, held: 0.0 };
+    const IDLE: Self = Self {
+        shape: Shape::Strike,
+        length: 0,
+        at: 0,
+        level: 0.0,
+        from: 0.0,
+        held: 0.0,
+    };
 
     #[inline]
     fn next(&mut self, leak: f32) -> f32 {
@@ -87,7 +94,8 @@ impl Excitation {
             Shape::Pluck => {
                 if running {
                     self.at += 1;
-                    self.held = self.from + self.level * 0.5 * (1.0 - (core::f32::consts::PI * phase).cos());
+                    self.held = self.from
+                        + self.level * 0.5 * (1.0 - (core::f32::consts::PI * phase).cos());
                 } else {
                     self.held *= leak;
                 }
@@ -327,7 +335,14 @@ impl<I: Interpolator> Waveguide<I> {
     /// sample).
     pub fn strike(&mut self, velocity: f32, width: Seconds) {
         let length = (width.get() * f64::from(self.sample_rate)).round().max(1.0) as u32;
-        self.excitation = Excitation { shape: Shape::Strike, length, at: 0, level: velocity, from: 0.0, held: self.excitation.held };
+        self.excitation = Excitation {
+            shape: Shape::Strike,
+            length,
+            at: 0,
+            level: velocity,
+            from: 0.0,
+            held: self.excitation.held,
+        };
     }
 
     /// Pluck at the contact: the plectrum lets go over `width` (a
@@ -336,7 +351,14 @@ impl<I: Interpolator> Waveguide<I> {
     pub fn pluck(&mut self, velocity: f32, width: Seconds) {
         let length = (width.get() * f64::from(self.sample_rate)).round().max(1.0) as u32;
         let held = self.excitation.held;
-        self.excitation = Excitation { shape: Shape::Pluck, length, at: 0, level: velocity, from: held, held };
+        self.excitation = Excitation {
+            shape: Shape::Pluck,
+            length,
+            at: 0,
+            level: velocity,
+            from: held,
+            held,
+        };
     }
 
     /// The loop as designed at the prepared rate.
@@ -373,7 +395,9 @@ impl<I: Interpolator> Waveguide<I> {
         let least = I::NEWER as f64 + 1.0;
         let bridge_len = bridge_len.max(least);
         let shortest = least + bridge_len;
-        let partials = (1..=FIT_PARTIALS).take_while(|&k| wk(k as f64) / core::f64::consts::TAU * fs <= FIT_TOP_HZ.min(0.4 * fs)).count();
+        let partials = (1..=FIT_PARTIALS)
+            .take_while(|&k| wk(k as f64) / core::f64::consts::TAU * fs <= FIT_TOP_HZ.min(0.4 * fs))
+            .count();
         // The treble partial: the 8th, or the highest below 0.45·fs.
         let mut kt = TREBLE_PARTIAL;
         while kt > 1.5 && wk(kt) > 0.9 * core::f64::consts::PI {
@@ -395,10 +419,25 @@ impl<I: Interpolator> Waveguide<I> {
             }
         };
         for _ in 0..3 {
-            let disp = Dispersion::fit(w0, b, self.sections, partials, shortest, |w| one_pole_lag(pole, w), |w| one_pole_group(pole, w));
-            lines(&mut d_nut, &mut d_bridge, (one_pole_lag(pole, w1) + disp.lag(w1)) / w1);
+            let disp = Dispersion::fit(
+                w0,
+                b,
+                self.sections,
+                partials,
+                shortest,
+                |w| one_pole_lag(pole, w),
+                |w| one_pole_group(pole, w),
+            );
+            lines(
+                &mut d_nut,
+                &mut d_bridge,
+                (one_pole_lag(pole, w1) + disp.lag(w1)) / w1,
+            );
             // Loss: the T60s through the loop's group delay at each.
-            let line = d_nut.floor() + d_bridge.floor() + polar(d_nut.fract(), w1).1 + polar(d_bridge.fract(), w1).1;
+            let line = d_nut.floor()
+                + d_bridge.floor()
+                + polar(d_nut.fract(), w1).1
+                + polar(d_bridge.fract(), w1).1;
             let group = |w: f64| line + one_pole_group(pole, w) + disp.group(w);
             let target = |w: f64, t60: f64| {
                 let m = polar(d_nut.fract(), w).0 * polar(d_bridge.fract(), w).0;
@@ -422,10 +461,23 @@ impl<I: Interpolator> Waveguide<I> {
             }
             pole = p;
             let gain = (g1 * (1.0 - 2.0 * p * w1.cos() + p * p).sqrt() / (1.0 - p)).min(0.999_99);
-            lines(&mut d_nut, &mut d_bridge, (one_pole_lag(pole, w1) + disp.lag(w1)) / w1);
-            self.tuning = Tuning { nut: d_nut as f32, bridge: d_bridge as f32, pole, gain, dispersion: disp };
+            lines(
+                &mut d_nut,
+                &mut d_bridge,
+                (one_pole_lag(pole, w1) + disp.lag(w1)) / w1,
+            );
+            self.tuning = Tuning {
+                nut: d_nut as f32,
+                bridge: d_bridge as f32,
+                pole,
+                gain,
+                dispersion: disp,
+            };
         }
-        self.loss = [(self.tuning.gain * (1.0 - self.tuning.pole)) as f32, self.tuning.pole as f32];
+        self.loss = [
+            (self.tuning.gain * (1.0 - self.tuning.pole)) as f32,
+            self.tuning.pole as f32,
+        ];
         self.allpass = self.tuning.dispersion.coefficient as f32;
         self.leak = (-1.0 / (20.0 * period)).exp() as f32;
     }
@@ -434,7 +486,9 @@ impl<I: Interpolator> Waveguide<I> {
 impl<I: Interpolator> Stage for Waveguide<I> {
     fn prepare(&mut self, sample_rate: f32) {
         self.sample_rate = sample_rate;
-        let cap = (f64::from(sample_rate) / f64::from(self.lowest.max(1.0))).ceil() as usize + I::OLDER + 4;
+        let cap = (f64::from(sample_rate) / f64::from(self.lowest.max(1.0))).ceil() as usize
+            + I::OLDER
+            + 4;
         self.nut.allocate(cap);
         self.bridge.allocate(cap / 2 + I::OLDER + 4);
         self.update();
@@ -459,7 +513,11 @@ impl<I: Interpolator> Stage for Waveguide<I> {
         let mut v = self.loss[0] * raw + self.loss[1] * self.loss_state;
         self.loss_state = denormal::flush(v);
         let a = self.allpass;
-        for s in self.allpass_state.iter_mut().take(self.tuning.dispersion.sections) {
+        for s in self
+            .allpass_state
+            .iter_mut()
+            .take(self.tuning.dispersion.sections)
+        {
             let y = a * v + *s;
             *s = denormal::flush(v - a * y);
             v = y;
@@ -469,7 +527,13 @@ impl<I: Interpolator> Stage for Waveguide<I> {
         let contact = match self.bow {
             Some(bow) => {
                 let phi = bow.force / (2.0 * self.impedance);
-                bow::contact(&self.friction, phi, bow.velocity, f64::from(incoming), &mut self.sticking) as f32
+                bow::contact(
+                    &self.friction,
+                    phi,
+                    bow.velocity,
+                    f64::from(incoming),
+                    &mut self.sticking,
+                ) as f32
             }
             None => incoming,
         };

@@ -4,6 +4,8 @@ use stave_vst3_sys::{tresult_name, Tresult};
 
 #[derive(Clone, Debug, PartialEq, thiserror::Error)]
 pub enum HostError {
+    #[error("unsupported VST3 output routing: {0}")]
+    OutputRouting(String),
     #[error("a {0}-frame block does not fit VST3's 32-bit block size")]
     BlockTooLarge(usize),
     #[error("dlopen failed: {0}")]

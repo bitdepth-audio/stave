@@ -18,14 +18,15 @@ pub mod cost_taps;
 pub mod diagnostics;
 pub mod environment;
 pub mod event;
+pub mod expression;
 pub mod info;
 pub mod latency;
 pub mod params;
 pub mod preset;
 pub mod process;
-pub mod solver_taps;
 #[doc(hidden)]
 pub mod runtime;
+pub mod solver_taps;
 pub mod state;
 pub mod units;
 pub mod workers;
@@ -36,7 +37,10 @@ pub use buffer::{InputBuffer, OutputBuffer};
 pub use controller::{Controller, GestureSink, PluginController};
 pub use cost_taps::{CostTapIds, CostTaps};
 pub use environment::Environment;
-pub use event::{Event, EventCursor, EventKind, NoteEvent, NoteKind};
+pub use event::{
+    Event, EventCursor, EventKind, ExpressionEvent, ExpressionKind, NoteEvent, NoteKind,
+};
+pub use expression::{Expression, Sustain};
 pub use info::{AuCodes, Aux, Channels, Feature, Info, Layout};
 pub use params::ParamId;
 pub use preset::Preset;
@@ -83,8 +87,8 @@ pub use stave_telemetry::{brk_if, probe};
 /// ```
 pub mod telemetry {
     /// `#[derive(Params)]`: the parameter table of a struct of params.
-pub use stave_macros::Params;
-/// `#[derive(Taps)]`: the telemetry table of a struct of taps.
-pub use stave_macros::Taps;
+    pub use stave_macros::Params;
+    /// `#[derive(Taps)]`: the telemetry table of a struct of taps.
+    pub use stave_macros::Taps;
     pub use stave_telemetry::*;
 }

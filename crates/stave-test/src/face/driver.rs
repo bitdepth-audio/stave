@@ -5,9 +5,11 @@ use std::sync::{Arc, Mutex};
 use stave::controller::{GestureSink, PluginController};
 use stave::params::{AnyParam, IndexedParams, ParamId, Params};
 use stave::{Controller, Plugin, Preset, Telemetry};
-use stave_telemetry::{Tap, TapId};
-use stave_face::{Act, Cursor, Face, Gesture, Grab, Key, Layer, Mods, PartId, Runtime, Trace, Visibility};
+use stave_face::{
+    Act, Cursor, Damage, Face, Gesture, Grab, Key, Layer, Mods, PartId, Runtime, Trace, Visibility,
+};
 use stave_raster::{BoxText, Canvas};
+use stave_telemetry::{Tap, TapId};
 use stave_ui::layout::Rect;
 use stave_ui::scene::{pt, Op, Pt};
 
@@ -75,7 +77,10 @@ impl Aim for PartId {
         if let Some(g) = grabs.first() {
             return g.area.centre();
         }
-        let r = ui.runtime.rect(*self).unwrap_or_else(|| panic!("no part {self:?} on this face; it has {}", ui.part_names()));
+        let r = ui
+            .runtime
+            .rect(*self)
+            .unwrap_or_else(|| panic!("no part {self:?} on this face; it has {}", ui.part_names()));
         pt(r.x + r.w / 2.0, r.y + r.h / 2.0)
     }
 }
@@ -200,11 +205,38 @@ impl FaceDriver {
         Self::new(face, Arc::new(IndexedParams::new(params)), presets)
     }
 
+    /// The face of `P` over `params`, reading the taps of `telemetry` (a
+    /// [`PluginHarness`](crate::PluginHarness)'s: the face sees what the
+    /// running plugin publishes).
+    pub fn with_telemetry<P: Plugin>(params: &Arc<P::Params>, telemetry: Arc<Telemetry>) -> Self {
+        let face = P::face(params).unwrap_or_else(|| panic!("{} declares no face", P::INFO.name));
+        let presets = P::presets(params);
+        Self::over(
+            face,
+            Arc::new(IndexedParams::new(params.clone())),
+            presets,
+            telemetry,
+        )
+    }
+
     /// Any face, over a parameter table and its presets.
     pub fn new(face: Face, table: Arc<dyn Params>, presets: Vec<Preset>) -> Self {
+        Self::over(face, table, presets, Telemetry::new())
+    }
+
+    fn over(
+        face: Face,
+        table: Arc<dyn Params>,
+        presets: Vec<Preset>,
+        telemetry: Arc<Telemetry>,
+    ) -> Self {
         let log = Log::default();
-        let telemetry = Telemetry::new();
-        let controller = PluginController::new(table.clone(), telemetry.clone(), presets.into(), Box::new(log.clone()));
+        let controller = PluginController::new(
+            table.clone(),
+            telemetry.clone(),
+            presets.into(),
+            Box::new(log.clone()),
+        );
         FaceDriver {
             runtime: Runtime::new(face, &BoxText),
             controller,
@@ -223,9 +255,10 @@ impl FaceDriver {
     /// Send one event, recording it in the [`trace`](Self::trace).
     pub fn act(&mut self, act: Act) -> bool {
         match act {
-            Act::Hover(p) | Act::Press { at: p, .. } | Act::Move { at: p, .. } | Act::Wheel { at: p, .. } => {
-                self.pointer = Some(p)
-            }
+            Act::Hover(p)
+            | Act::Press { at: p, .. }
+            | Act::Move { at: p, .. }
+            | Act::Wheel { at: p, .. } => self.pointer = Some(p),
             Act::Exit => self.pointer = None,
             _ => {}
         }
@@ -250,7 +283,10 @@ impl FaceDriver {
     pub fn hover(&mut self, at: impl Aim) -> &mut Self {
         let p = at.point(self);
         if self.pressed {
-            self.act(Act::Move { at: p, mods: Mods::default() });
+            self.act(Act::Move {
+                at: p,
+                mods: Mods::default(),
+            });
         } else {
             self.act(Act::Hover(p));
         }
@@ -274,7 +310,11 @@ impl FaceDriver {
         if self.pointer != Some(p) && !self.pressed {
             self.act(Act::Hover(p));
         }
-        self.act(Act::Press { at: p, mods, clicks });
+        self.act(Act::Press {
+            at: p,
+            mods,
+            clicks,
+        });
         self
     }
 
@@ -332,7 +372,10 @@ impl FaceDriver {
         let b = to.end(self, a);
         for i in 1..=DRAG_STEPS {
             let t = i as f64 / DRAG_STEPS as f64;
-            self.act(Act::Move { at: pt(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t), mods });
+            self.act(Act::Move {
+                at: pt(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t),
+                mods,
+            });
         }
         self
     }
@@ -404,11 +447,16 @@ impl FaceDriver {
 
     /// Every parameter of the table: (name, id), in declaration order.
     pub fn table_params(&self) -> Vec<(&'static str, ParamId)> {
-        (0..self.table.count()).filter_map(|i| self.table.by_index(i)).map(|p| (p.meta().name, p.meta().id)).collect()
+        (0..self.table.count())
+            .filter_map(|i| self.table.by_index(i))
+            .map(|p| (p.meta().name, p.meta().id))
+            .collect()
     }
 
     fn param(&self, id: ParamId) -> &dyn AnyParam {
-        self.table.by_id(id).unwrap_or_else(|| panic!("no parameter {}", id.0))
+        self.table
+            .by_id(id)
+            .unwrap_or_else(|| panic!("no parameter {}", id.0))
     }
 
     /// The part a name names (a node id, a role, or a bound parameter's
@@ -416,7 +464,12 @@ impl FaceDriver {
     pub fn part(&self, name: &str) -> PartId {
         self.runtime
             .find(&self.controller, name)
-            .unwrap_or_else(|| panic!("no part named {name:?} on this face; it has {}", self.part_names()))
+            .unwrap_or_else(|| {
+                panic!(
+                    "no part named {name:?} on this face; it has {}",
+                    self.part_names()
+                )
+            })
     }
 
     fn part_names(&self) -> String {
@@ -427,7 +480,10 @@ impl FaceDriver {
             .filter_map(|(id, _)| id)
             .map(|id| match id {
                 PartId::Name(n) => format!("{n:?}"),
-                PartId::Param(p) => self.table.by_id(p).map_or(format!("param {}", p.0), |p| format!("{:?}", p.meta().name)),
+                PartId::Param(p) => self
+                    .table
+                    .by_id(p)
+                    .map_or(format!("param {}", p.0), |p| format!("{:?}", p.meta().name)),
             })
             .collect();
         names.join(", ")
@@ -441,7 +497,9 @@ impl FaceDriver {
     /// A part's solved rect.
     pub fn rect(&self, part: impl Into<PartName>) -> Rect {
         let id = part.into().resolve(self);
-        self.runtime.rect(id).unwrap_or_else(|| panic!("no part {id:?}"))
+        self.runtime
+            .rect(id)
+            .unwrap_or_else(|| panic!("no part {id:?}"))
     }
 
     /// A part's grabs as it shows now (none while it is hidden).
@@ -523,9 +581,21 @@ impl FaceDriver {
         for (layers, live) in [(baked, false), (self.layers(), true)] {
             for layer in layers {
                 for op in &layer.scene.ops {
-                    if let Op::Text { at, text, size, font, .. } = op {
+                    if let Op::Text {
+                        at,
+                        text,
+                        size,
+                        font,
+                        ..
+                    } = op
+                    {
                         let (x, y, w, h) = BoxText::bounds(*at, text, *size, font);
-                        out.push(Shown { part: layer.id, text: text.clone(), bounds: Rect { x, y, w, h }, live });
+                        out.push(Shown {
+                            part: layer.id,
+                            text: text.clone(),
+                            bounds: Rect { x, y, w, h },
+                            live,
+                        });
                     }
                 }
             }
@@ -542,8 +612,27 @@ impl FaceDriver {
     /// every machine: what golden images compare).
     pub fn render(&mut self, scale: f64) -> Canvas {
         let mut canvas = Canvas::new(0, 0);
-        self.runtime.render(&self.controller, scale, self.time, &mut canvas, &mut BoxText);
+        self.runtime.render(
+            &self.controller,
+            scale,
+            self.time,
+            &mut canvas,
+            &mut BoxText,
+        );
         canvas
+    }
+
+    /// What a view would invalidate now (see [`Runtime::damage`]).
+    pub fn damage(&self) -> Damage {
+        self.runtime.damage(&self.controller, self.time)
+    }
+
+    /// Bring `canvas` up to date as a view's draw pass does (see
+    /// [`Runtime::update`]): only what changed since the last update into
+    /// it is painted.
+    pub fn update(&mut self, scale: f64, canvas: &mut Canvas) -> Damage {
+        self.runtime
+            .update(&self.controller, scale, self.time, canvas, &mut BoxText)
     }
 
     /// The face's runtime and controller (for checks the driver does not
@@ -603,13 +692,19 @@ pub fn bracketed(edits: &[Edit]) -> Result<(), String> {
         match *e {
             Edit::Begin(id) => {
                 if open.contains(&id) {
-                    return Err(format!("edit {i}: begin of param {} while its gesture is open", id.0));
+                    return Err(format!(
+                        "edit {i}: begin of param {} while its gesture is open",
+                        id.0
+                    ));
                 }
                 open.push(id);
             }
             Edit::Perform(id, v) => {
                 if !open.contains(&id) {
-                    return Err(format!("edit {i}: param {} set to {v} outside a begin … end", id.0));
+                    return Err(format!(
+                        "edit {i}: param {} set to {v} outside a begin … end",
+                        id.0
+                    ));
                 }
             }
             Edit::End(id) => {

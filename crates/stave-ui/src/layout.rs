@@ -125,13 +125,20 @@ impl<'m, W> Solver<'m, W> {
     /// A leaf's natural size, measured once per solve.
     fn leaf_size(&mut self, node: &Node<W>, leaf: &W) -> (f64, f64) {
         let m = self.m;
-        *self.leaves.entry(core::ptr::from_ref(node)).or_insert_with(|| m.size(leaf))
+        *self
+            .leaves
+            .entry(core::ptr::from_ref(node))
+            .or_insert_with(|| m.size(leaf))
     }
 
     /// The node's size EXCLUDING margin, given the parent's content box
     /// (memoized [`compute_size`](Self::compute_size)).
     fn outer_size(&mut self, node: &Node<W>, avail: (f64, f64)) -> (f64, f64) {
-        let key = (core::ptr::from_ref(node), avail.0.to_bits(), avail.1.to_bits());
+        let key = (
+            core::ptr::from_ref(node),
+            avail.0.to_bits(),
+            avail.1.to_bits(),
+        );
         if let Some(&s) = self.sizes.get(&key) {
             return s;
         }
@@ -164,18 +171,36 @@ impl<'m, W> Solver<'m, W> {
             Kind::Widget(leaf) => {
                 let auto = matches!(node.style.width, Dim::Auto | Dim::Fill(_))
                     || matches!(node.style.height, Dim::Auto | Dim::Fill(_));
-                let (nw, nh) = if auto { self.leaf_size(node, leaf) } else { (0.0, 0.0) };
-                (dim(node.style.width, avail.0, nw), dim(node.style.height, avail.1, nh))
+                let (nw, nh) = if auto {
+                    self.leaf_size(node, leaf)
+                } else {
+                    (0.0, 0.0)
+                };
+                (
+                    dim(node.style.width, avail.0, nw),
+                    dim(node.style.height, avail.1, nh),
+                )
             }
-            Kind::Spacer => (dim(node.style.width, avail.0, 0.0), dim(node.style.height, avail.1, 0.0)),
+            Kind::Spacer => (
+                dim(node.style.width, avail.0, 0.0),
+                dim(node.style.height, avail.1, 0.0),
+            ),
             Kind::Box => {
                 let content_avail = ((avail.0 - il - ir).max(0.0), (avail.1 - it - ib).max(0.0));
-                let iw = if reads(node.style.width) { self.content_size(node, content_avail).0 + il + ir } else { 0.0 };
+                let iw = if reads(node.style.width) {
+                    self.content_size(node, content_avail).0 + il + ir
+                } else {
+                    0.0
+                };
                 let w = dim(node.style.width, avail.0, iw);
                 // Height flows at the RESOLVED width: a fixed-width box
                 // wraps inside its own width, not the parent's avail.
                 let h_avail = ((w - il - ir).max(0.0), content_avail.1);
-                let ih = if reads(node.style.height) { self.content_size(node, h_avail).1 + it + ib } else { 0.0 };
+                let ih = if reads(node.style.height) {
+                    self.content_size(node, h_avail).1 + it + ib
+                } else {
+                    0.0
+                };
                 let h = dim(node.style.height, avail.1, ih);
                 (w, h)
             }
@@ -214,8 +239,16 @@ impl<'m, W> Solver<'m, W> {
                     let (cw, ch) = self.outer_size(c, avail);
                     // A Fill child counts with its min-content only.
                     let (mw, mh) = self.outer_size(c, (0.0, 0.0));
-                    let cw = if matches!(c.style.width, Dim::Fill(_)) { mw } else { cw };
-                    let ch = if matches!(c.style.height, Dim::Fill(_)) { mh } else { ch };
+                    let cw = if matches!(c.style.width, Dim::Fill(_)) {
+                        mw
+                    } else {
+                        cw
+                    };
+                    let ch = if matches!(c.style.height, Dim::Fill(_)) {
+                        mh
+                    } else {
+                        ch
+                    };
                     w = w.max(cw + c.style.margin.h());
                     h = h.max(ch + c.style.margin.v());
                 }
@@ -287,7 +320,11 @@ impl<'m, W> Solver<'m, W> {
                 // Fill children contribute their min-content as a basis;
                 // the line's slack is shared out on top of it.
                 let (mw, mh) = self.outer_size(c, (0.0, 0.0));
-                let basis = if row { mw + c.style.margin.h() } else { mh + c.style.margin.v() };
+                let basis = if row {
+                    mw + c.style.margin.h()
+                } else {
+                    mh + c.style.margin.v()
+                };
                 cur.main += basis - cmain;
             }
             // A Fill on the cross axis stretches to the line; it never
@@ -296,7 +333,11 @@ impl<'m, W> Solver<'m, W> {
             if matches!(cross_dim, Dim::Fill(_)) {
                 // Counts with its min-content only.
                 let (mw, mh) = self.outer_size(c, (0.0, 0.0));
-                let min = if row { mh + c.style.margin.v() } else { mw + c.style.margin.h() };
+                let min = if row {
+                    mh + c.style.margin.v()
+                } else {
+                    mw + c.style.margin.h()
+                };
                 cur.cross = cur.cross.max(min);
             } else {
                 cur.cross = cur.cross.max(ccross);
@@ -513,7 +554,6 @@ struct Line {
     fill: f64,
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::Solver;
@@ -530,7 +570,9 @@ mod tests {
             let kids = vec![
                 widget(d),
                 spacer(),
-                column(vec![widget(d + 100), widget(d + 200)]).width(Dim::Fill(1.0)).gap(2.0),
+                column(vec![widget(d + 100), widget(d + 200)])
+                    .width(Dim::Fill(1.0))
+                    .gap(2.0),
                 inner,
             ];
             inner = match d % 3 {
@@ -560,7 +602,11 @@ mod tests {
         };
         for depth in [8, 16] {
             let (a, b) = (computed(depth), computed(2 * depth));
-            assert!(b <= 10 * a, "depth {depth}: {a} sizes; depth {}: {b}", 2 * depth);
+            assert!(
+                b <= 10 * a,
+                "depth {depth}: {a} sizes; depth {}: {b}",
+                2 * depth
+            );
         }
     }
 }

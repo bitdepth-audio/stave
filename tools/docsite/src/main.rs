@@ -69,7 +69,12 @@ fn main() -> ExitCode {
         println!("{USAGE}");
         return ExitCode::SUCCESS;
     }
-    let value = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).map(PathBuf::from);
+    let value = |flag: &str| {
+        args.iter()
+            .position(|a| a == flag)
+            .and_then(|i| args.get(i + 1))
+            .map(PathBuf::from)
+    };
     let (Some(doc), Some(out)) = (value("--doc"), value("--out")) else {
         eprintln!("{USAGE}");
         return ExitCode::from(2);
@@ -87,11 +92,23 @@ fn main() -> ExitCode {
 }
 
 fn build(doc: &Path, out: &Path) -> Result<usize> {
-    let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize()?;
-    let commit = String::from_utf8(std::process::Command::new("git").args(["rev-parse", "HEAD"]).current_dir(&repo).output()?.stdout)?;
+    let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()?;
+    let commit = String::from_utf8(
+        std::process::Command::new("git")
+            .args(["rev-parse", "HEAD"])
+            .current_dir(&repo)
+            .output()?
+            .stdout,
+    )?;
     COMMIT.with(|c| *c.borrow_mut() = commit.trim().to_string());
     if !doc.join("stave_guide/index.html").exists() {
-        return Err(format!("{}: no rustdoc output for stave-guide (run scripts/docsite.sh)", doc.display()).into());
+        return Err(format!(
+            "{}: no rustdoc output for stave-guide (run scripts/docsite.sh)",
+            doc.display()
+        )
+        .into());
     }
     if out.exists() {
         fs::remove_dir_all(out)?;
@@ -102,7 +119,12 @@ fn build(doc: &Path, out: &Path) -> Result<usize> {
     copy_dir(doc, &out.join("api"))?;
 
     let ws = meta::workspace(&repo)?;
-    let cx = reference::Ctx { repo: &repo, doc, out, ws: &ws };
+    let cx = reference::Ctx {
+        repo: &repo,
+        doc,
+        out,
+        ws: &ws,
+    };
     let mut pages: Vec<Page> = Vec::new();
 
     // The guide.
@@ -125,9 +147,22 @@ fn build(doc: &Path, out: &Path) -> Result<usize> {
         reference::cli(&cx)?,
         reference::changelog(&cx)?,
     ];
-    let glossary = articles.iter().find(|a| a.module == ["glossary"]).ok_or("the guide has no glossary")?;
-    let mut listed: Vec<(&str, &str, String)> = generated.iter().map(|g| (g.path, g.title, g.description.clone())).collect();
-    listed.insert(0, (glossary.path.as_str(), "Glossary", glossary.description.clone()));
+    let glossary = articles
+        .iter()
+        .find(|a| a.module == ["glossary"])
+        .ok_or("the guide has no glossary")?;
+    let mut listed: Vec<(&str, &str, String)> = generated
+        .iter()
+        .map(|g| (g.path, g.title, g.description.clone()))
+        .collect();
+    listed.insert(
+        0,
+        (
+            glossary.path.as_str(),
+            "Glossary",
+            glossary.description.clone(),
+        ),
+    );
     let ref_sidebar = reference::sidebar(&cx, &listed);
     for g in &generated {
         pages.push(reference::page(g, ref_sidebar.clone()));
@@ -141,7 +176,14 @@ fn build(doc: &Path, out: &Path) -> Result<usize> {
             Section::Start => vec![Group {
                 title: "Start here".into(),
                 path: None,
-                links: articles.iter().filter(|x| x.module.len() <= 1 && x.section == Section::Start).map(|x| Link { title: x.title.clone(), path: x.path.clone() }).collect(),
+                links: articles
+                    .iter()
+                    .filter(|x| x.module.len() <= 1 && x.section == Section::Start)
+                    .map(|x| Link {
+                        title: x.title.clone(),
+                        path: x.path.clone(),
+                    })
+                    .collect(),
             }],
             s => guide::sidebar(&articles, s),
         };
@@ -149,7 +191,12 @@ fn build(doc: &Path, out: &Path) -> Result<usize> {
     }
 
     // Home.
-    let facts = home::Facts { parts, checks: n_checks, themes: stave_face::Theme::all().len(), crates: ws.packages.len() };
+    let facts = home::Facts {
+        parts,
+        checks: n_checks,
+        themes: stave_face::Theme::all().len(),
+        crates: ws.packages.len(),
+    };
     pages.push(home::page(&cx, &articles, &facts)?);
 
     // Write.
@@ -189,7 +236,10 @@ fn not_found(version: &str) -> String {
         wide: true,
     };
     // A 404 is served at any depth: its links are absolute.
-    layout(&p, version).replace("href=\"assets/", "href=\"/stave/assets/").replace("src=\"assets/", "src=\"/stave/assets/").replace("data-root=\"\"", "data-root=\"/stave/\"")
+    layout(&p, version)
+        .replace("href=\"assets/", "href=\"/stave/assets/")
+        .replace("src=\"assets/", "src=\"/stave/assets/")
+        .replace("data-root=\"\"", "data-root=\"/stave/\"")
 }
 
 fn copy_dir(from: &Path, to: &Path) -> Result<()> {

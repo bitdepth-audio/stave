@@ -145,12 +145,24 @@ mod tests {
 
     #[test]
     fn a_borrowed_view_outliving_its_controller_is_a_use_after_free() {
-        let cx = check(&View { refs: ViewRef::Borrowed }, 10_000).expect_err("S7");
+        let cx = check(
+            &View {
+                refs: ViewRef::Borrowed,
+            },
+            10_000,
+        )
+        .expect_err("S7");
         assert_eq!(cx.property, "a view call reached a freed instance", "{cx}");
     }
 
     #[test]
     fn a_counted_view_keeps_its_instance_and_frees_it_last() {
-        check(&View { refs: ViewRef::Counted }, 10_000).expect("the shipping view");
+        check(
+            &View {
+                refs: ViewRef::Counted,
+            },
+            10_000,
+        )
+        .expect("the shipping view");
     }
 }

@@ -1,0 +1,20 @@
+[package]
+name = "bitdepth-plugins"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+rust-version.workspace = true
+publish = false
+description = "Bitdepth DAW plugin bridge: the installed-plugin catalog and hosted plugins as engine inserts"
+
+[dependencies]
+bitdepth-engine = { path = "../bitdepth-engine" }
+stave-host.workspace = true
+stave-core.workspace = true
+serde_json = "1"
+
+[dev-dependencies]
+assert_no_alloc = "1"
+
+[lints]
+workspace = true

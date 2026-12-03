@@ -318,7 +318,8 @@ impl Najnudel {
         if amps <= 0.0 {
             return 0.0;
         }
-        led.emission * led.thermal_volts * (amps / led.saturation_amps).ln_1p() + amps * led.series_ohms
+        led.emission * led.thermal_volts * (amps / led.saturation_amps).ln_1p()
+            + amps * led.series_ohms
     }
 
     /// The generation current the cell sees with `amps` through the LED.

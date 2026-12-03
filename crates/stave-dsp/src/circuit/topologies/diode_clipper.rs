@@ -240,7 +240,10 @@ impl<M: PairMethod> DiodeClipper<M> {
     #[inline(never)]
     fn tick_adaa(&mut self, x: f64) -> f64 {
         let capacitor = self.tree.right.reflected();
-        let (g_source, g_capacitor) = (1.0 / self.tree.left.ohms, 1.0 / self.tree.right.resistance());
+        let (g_source, g_capacitor) = (
+            1.0 / self.tree.left.ohms,
+            1.0 / self.tree.right.resistance(),
+        );
         let share = g_source / (g_source + g_capacitor);
         let wave = share * x + (1.0 - share) * capacitor;
         let ohms = self.tree.resistance();

@@ -32,8 +32,18 @@ fn a_host_session_is_a_checkable_trace() {
     rec.drain(telemetry.events());
     let trace = rec.trace();
     let events = trace.events();
-    assert_eq!(events.first(), Some(&Event::Prepare { sample_rate: 48_000.0, max_block: 256 }), "{trace}");
-    assert!(events.ends_with(&[Event::Restore(true), Event::Restore(false)]), "{trace}");
+    assert_eq!(
+        events.first(),
+        Some(&Event::Prepare {
+            sample_rate: 48_000.0,
+            max_block: 256
+        }),
+        "{trace}"
+    );
+    assert!(
+        events.ends_with(&[Event::Restore(true), Event::Restore(false)]),
+        "{trace}"
+    );
     assert_eq!(check(&trace), vec![], "{trace}");
     assert_eq!(quiescent(&trace), Ok(()));
 }

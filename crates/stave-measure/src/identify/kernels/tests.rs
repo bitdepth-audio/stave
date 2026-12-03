@@ -26,7 +26,11 @@ impl OnePole {
     fn new(high: bool, hz: f64, gain: f64) -> Self {
         let k = (PI * hz / UP).tan();
         let a1 = (k - 1.0) / (k + 1.0);
-        let (b0, b1) = if high { (1.0 / (1.0 + k), -1.0 / (1.0 + k)) } else { (k / (1.0 + k), k / (1.0 + k)) };
+        let (b0, b1) = if high {
+            (1.0 / (1.0 + k), -1.0 / (1.0 + k))
+        } else {
+            (k / (1.0 + k), k / (1.0 + k))
+        };
         Self { b0, b1, a1, gain }
     }
 
@@ -73,8 +77,15 @@ const HIGH: (f64, f64) = (1_000.0, 18_000.0);
 
 /// The worst `|kernel − truth| / peak(truth)` over `band`, and where.
 fn worst(kernel: &Kernel, truth: impl Fn(f64) -> Complex<f64>, band: (f64, f64)) -> (f64, f64) {
-    let inside: Vec<(f64, Complex<f64>)> = kernel.points.iter().copied().filter(|p| (band.0..band.1).contains(&p.0)).collect();
-    let peak = inside.iter().fold(0.0f64, |p, (f, _)| p.max(truth(*f).norm()));
+    let inside: Vec<(f64, Complex<f64>)> = kernel
+        .points
+        .iter()
+        .copied()
+        .filter(|p| (band.0..band.1).contains(&p.0))
+        .collect();
+    let peak = inside
+        .iter()
+        .fold(0.0f64, |p, (f, _)| p.max(truth(*f).norm()));
     inside
         .iter()
         .map(|&(f, v)| ((v - truth(f)).norm() / peak, f))
@@ -96,7 +107,11 @@ fn contribution(kernel: &Kernel, truth: impl Fn(f64) -> Complex<f64>, a: f64, li
 
 #[test]
 fn a_generalised_hammerstein_system_comes_back() {
-    let g = [OnePole::new(false, 6_000.0, 1.0), OnePole::new(true, 250.0, 0.3), OnePole::new(false, 1_500.0, -0.2)];
+    let g = [
+        OnePole::new(false, 6_000.0, 1.0),
+        OnePole::new(true, 250.0, 0.3),
+        OnePole::new(false, 1_500.0, -0.2),
+    ];
     let system = |x: &[f64]| {
         let mut y = vec![0.0; x.len()];
         for (m, f) in g.iter().enumerate() {
@@ -107,11 +122,18 @@ fn a_generalised_hammerstein_system_comes_back() {
         }
         y
     };
-    let levels: Vec<Kernels> = [0.2, 0.4, 0.8].iter().map(|&a| measure(&sweep(a), 3, &system)).collect();
+    let levels: Vec<Kernels> = [0.2, 0.4, 0.8]
+        .iter()
+        .map(|&a| measure(&sweep(a), 3, &system))
+        .collect();
     for k in &levels {
         for (m, f) in g.iter().enumerate() {
             let (e, at) = worst(&k.hammerstein[m], |hz| f.response(hz), BAND);
-            println!("a = {}: G{} off by {e:.2e} of its peak (at {at:.0} Hz)", k.amplitude(), m + 1);
+            println!(
+                "a = {}: G{} off by {e:.2e} of its peak (at {at:.0} Hz)",
+                k.amplitude(),
+                m + 1
+            );
             assert!(e < 5e-3, "G{} at {}", m + 1, k.amplitude());
         }
     }
@@ -122,7 +144,10 @@ fn a_generalised_hammerstein_system_comes_back() {
     }
     // A Hammerstein system's Volterra diagonals are its branch filters.
     let v = Volterra::from_levels(&levels).unwrap();
-    assert_eq!((v.terms.clone(), v.complete.clone()), (vec![2, 1, 1], vec![true, true, true]));
+    assert_eq!(
+        (v.terms.clone(), v.complete.clone()),
+        (vec![2, 1, 1], vec![true, true, true])
+    );
     for (m, f) in g.iter().enumerate() {
         let (e, at) = worst(&v.kernels[m], |hz| f.response(hz), BAND);
         println!("V{} off by {e:.2e} of its peak (at {at:.0} Hz)", m + 1);
@@ -144,7 +169,10 @@ fn a_memoryless_polynomial_has_flat_kernels() {
     let c = [0.0, 1.0, 0.25, -0.15, 0.05, 0.02];
     let curve = |x: f64| (1..c.len()).map(|m| c[m] * x.powi(m as i32)).sum::<f64>();
     let system = |x: &[f64]| x.iter().map(|&v| curve(v)).collect::<Vec<_>>();
-    let levels: Vec<Kernels> = [0.25, 0.5, 1.0].iter().map(|&a| measure(&sweep(a), 5, &system)).collect();
+    let levels: Vec<Kernels> = [0.25, 0.5, 1.0]
+        .iter()
+        .map(|&a| measure(&sweep(a), 5, &system))
+        .collect();
     let flat = |m: usize| move |_: f64| Complex::new(c[m], 0.0);
     for k in &levels {
         for m in 1..=5 {
@@ -161,7 +189,14 @@ fn a_memoryless_polynomial_has_flat_kernels() {
         let truth = |n: usize| {
             let a = k.amplitude();
             let h: Vec<f64> = (1..=5)
-                .map(|q| (q..=5).step_by(2).fold(Complex::new(0.0, 0.0), |s, m| s + coefficient(q, m, a).scale(c[m])).norm())
+                .map(|q| {
+                    (q..=5)
+                        .step_by(2)
+                        .fold(Complex::new(0.0, 0.0), |s, m| {
+                            s + coefficient(q, m, a).scale(c[m])
+                        })
+                        .norm()
+                })
                 .collect();
             20.0 * (h[n - 1] / h[0]).log10()
         };
@@ -189,8 +224,16 @@ fn a_memoryless_polynomial_has_flat_kernels() {
 fn a_wiener_system_has_volterra_diagonals_and_level_dependent_hammerstein_kernels() {
     let l = OnePole::new(false, 2_000.0, 1.0);
     let c = [0.0, 1.0, 0.3, -0.2];
-    let system = |x: &[f64]| l.run(x).into_iter().map(|v| v + c[2] * v * v + c[3] * v * v * v).collect::<Vec<_>>();
-    let levels: Vec<Kernels> = [0.2, 0.4, 0.8].iter().map(|&a| measure(&sweep(a), 3, &system)).collect();
+    let system = |x: &[f64]| {
+        l.run(x)
+            .into_iter()
+            .map(|v| v + c[2] * v * v + c[3] * v * v * v)
+            .collect::<Vec<_>>()
+    };
+    let levels: Vec<Kernels> = [0.2, 0.4, 0.8]
+        .iter()
+        .map(|&a| measure(&sweep(a), 3, &system))
+        .collect();
     let v = Volterra::from_levels(&levels).unwrap();
     for m in 1..=3 {
         let truth = |hz: f64| {
@@ -198,7 +241,10 @@ fn a_wiener_system_has_volterra_diagonals_and_level_dependent_hammerstein_kernel
             (1..m).fold(r, |p, _| p * r).scale(c[m])
         };
         let (e, at) = worst(&v.kernels[m - 1], truth, BAND);
-        println!("V{m} = {}·L(f/{m})^{m}: off by {e:.2e} of its peak (at {at:.0} Hz)", c[m]);
+        println!(
+            "V{m} = {}·L(f/{m})^{m}: off by {e:.2e} of its peak (at {at:.0} Hz)",
+            c[m]
+        );
         assert!(e < 3e-3, "V{m}");
     }
     // H2 has no other order (the cubic is the highest): G2 = V2 at every level.
@@ -206,11 +252,17 @@ fn a_wiener_system_has_volterra_diagonals_and_level_dependent_hammerstein_kernel
     let d1 = level_dependence(&levels, 1, BAND).unwrap();
     println!("G1 level dependence {d1:.2e}, G2 {d2:.2e}");
     assert!(d2 < 3e-3);
-    assert!(d1 > 2e-2, "the Wiener system's G1 should move with level: {d1:.2e}");
+    assert!(
+        d1 > 2e-2,
+        "the Wiener system's G1 should move with level: {d1:.2e}"
+    );
     // The diagonal's weak-signal harmonic level matches the measurement low down.
     let low = &levels[0];
     for n in 2..=3 {
-        let (m, w) = (low.harmonic_dbc(n, 500.0).unwrap(), v.harmonic_dbc(n, 500.0, low.amplitude()).unwrap());
+        let (m, w) = (
+            low.harmonic_dbc(n, 500.0).unwrap(),
+            v.harmonic_dbc(n, 500.0, low.amplitude()).unwrap(),
+        );
         println!("H{n} at 500 Hz, a = 0.2: measured {m:.3} dBc, from the diagonal {w:.3} dBc");
         assert!((m - w).abs() < 0.1);
     }
@@ -222,7 +274,11 @@ fn unsynchronized_or_mismatched_sweeps_are_refused() {
     let x = stimulus(&s, RATE, 0.01, 0.1);
     assert!(Kernels::measure(&s, RATE, &x, 3).is_none());
     let a = measure(&sweep(0.5), 3, &|x| x.to_vec());
-    let b = measure(&Sweep::synchronized(10.0, 0.47 * RATE, 1.0, 0.25), 3, &|x| x.to_vec());
+    let b = measure(
+        &Sweep::synchronized(10.0, 0.47 * RATE, 1.0, 0.25),
+        3,
+        &|x| x.to_vec(),
+    );
     assert!(Volterra::from_levels(&[a.clone(), b]).is_none());
     // Two equal levels cannot part the orders.
     assert!(Volterra::from_levels(&[a.clone(), a.clone()]).is_none());

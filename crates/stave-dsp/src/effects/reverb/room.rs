@@ -2,8 +2,8 @@
 //! reflections and a late field.
 
 use super::{Fdn, Mixing, T60};
-use crate::physical::rotary::SPEED_OF_SOUND;
 use crate::kernel::node::{Stage, Tail};
+use crate::physical::rotary::SPEED_OF_SOUND;
 use crate::primitives::time::delay::DelayLine;
 use crate::primitives::time::interpolators::{Interpolator, Sinc};
 use crate::units::Seconds;
@@ -45,7 +45,11 @@ impl Shoebox {
         core::array::from_fn(|w| {
             let axis = w / 2;
             let mut image = self.source;
-            image[axis] = if w % 2 == 0 { -self.source[axis] } else { 2.0 * self.size[axis] - self.source[axis] };
+            image[axis] = if w % 2 == 0 {
+                -self.source[axis]
+            } else {
+                2.0 * self.size[axis] - self.source[axis]
+            };
             (distance(image, self.mic), self.reflection[w])
         })
     }
@@ -60,7 +64,11 @@ impl Shoebox {
     pub fn t60(&self) -> f64 {
         let [x, y, z] = self.size;
         let areas = [y * z, y * z, x * z, x * z, x * y, x * y];
-        let absorption: f64 = areas.iter().zip(&self.reflection).map(|(s, b)| s * (1.0 - b * b)).sum();
+        let absorption: f64 = areas
+            .iter()
+            .zip(&self.reflection)
+            .map(|(s, b)| s * (1.0 - b * b))
+            .sum();
         0.161 * self.volume() / absorption.max(1e-9)
     }
 
@@ -184,14 +192,17 @@ impl Room {
 impl Stage for Room {
     fn prepare(&mut self, sample_rate: f32) {
         self.rate = sample_rate;
-        self.line.allocate((0.2 * sample_rate) as usize + Read::NEWER + Read::OLDER + 2);
+        self.line
+            .allocate((0.2 * sample_rate) as usize + Read::NEWER + Read::OLDER + 2);
         self.design();
         let t60 = self.shoebox.t60() as f32;
         // The network's lines scaled so their mean is the room's mean
         // free path; the decay held per octave (S3b's compensated form).
         let mean_ms = 50.725;
-        self.late.set_size((self.shoebox.mean_free_path() / SPEED_OF_SOUND * 1000.0 / mean_ms) as f32);
-        self.late.set_t60(T60::uniform(Seconds::new(f64::from(t60))));
+        self.late
+            .set_size((self.shoebox.mean_free_path() / SPEED_OF_SOUND * 1000.0 / mean_ms) as f32);
+        self.late
+            .set_t60(T60::uniform(Seconds::new(f64::from(t60))));
         self.late.prepare(sample_rate);
         // The network's impulse energy, to set Kuttruff's level.
         let n = (f64::from(t60) * 1.5 * f64::from(sample_rate)) as usize;

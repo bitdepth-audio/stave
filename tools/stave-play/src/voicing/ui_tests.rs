@@ -68,7 +68,10 @@ impl Harness {
     fn frame(&mut self, events: Vec<Event>) {
         let input = egui::RawInput {
             events,
-            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1_400.0, 900.0))),
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1_400.0, 900.0),
+            )),
             ..Default::default()
         };
         let mut suspend = || {};
@@ -95,7 +98,11 @@ impl Harness {
     fn until_live(&mut self) {
         let t0 = Instant::now();
         while self.voicing.live.is_none() {
-            assert!(t0.elapsed() < Duration::from_secs(60), "never went live: {:?}", self.voicing.status);
+            assert!(
+                t0.elapsed() < Duration::from_secs(60),
+                "never went live: {:?}",
+                self.voicing.status
+            );
             self.frame(Vec::new());
             std::thread::sleep(Duration::from_millis(10));
         }
@@ -211,9 +218,21 @@ fn a_whole_session_from_the_keyboard() {
         assert_eq!(l.transport.selected(), run.take_at(1).unwrap());
     }
     h.press(Key::R);
-    assert_eq!(h.voicing.live.as_ref().unwrap().transport.selected(), 0, "the open reference");
+    assert_eq!(
+        h.voicing.live.as_ref().unwrap().transport.selected(),
+        0,
+        "the open reference"
+    );
     h.press(Key::Enter);
-    assert!(h.voicing.live.as_ref().unwrap().rating.as_ref().unwrap().finished());
+    assert!(h
+        .voicing
+        .live
+        .as_ref()
+        .unwrap()
+        .rating
+        .as_ref()
+        .unwrap()
+        .finished());
     // Results are drawn without trouble.
     h.frame(Vec::new());
 
@@ -224,11 +243,18 @@ fn a_whole_session_from_the_keyboard() {
     {
         let nulls = l.prepared.nulls.as_ref().unwrap();
         assert_eq!(nulls.len(), 2);
-        assert!(nulls.iter().all(|n| n.reference == 0 && !n.inaudible), "a peak and a clipper are heard against dry");
+        assert!(
+            nulls.iter().all(|n| n.reference == 0 && !n.inaudible),
+            "a peak and a clipper are heard against dry"
+        );
     }
     h.frame(Vec::new());
     h.press(Key::Num2);
-    assert_eq!(h.voicing.live.as_ref().unwrap().transport.selected(), 1, "null test: digits by number");
+    assert_eq!(
+        h.voicing.live.as_ref().unwrap().transport.selected(),
+        1,
+        "null test: digits by number"
+    );
     let l = h.voicing.live.as_mut().unwrap();
     let residual = l.residual_take(1, true);
     assert_eq!(residual, l.prepared.takes.len() + 3);
@@ -236,10 +262,20 @@ fn a_whole_session_from_the_keyboard() {
     h.frame(Vec::new());
 
     // End: the log holds it all.
-    let path = h.voicing.live.as_ref().unwrap().saved.as_ref().unwrap().0.clone();
+    let path = h
+        .voicing
+        .live
+        .as_ref()
+        .unwrap()
+        .saved
+        .as_ref()
+        .unwrap()
+        .0
+        .clone();
     h.voicing.end_session();
     assert!(h.voicing.live.is_none());
-    let json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let json: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
     assert_eq!(json["abx"][0]["stats"]["correct"], 4);
     assert_eq!(json["ratings"][0]["trials"].as_array().unwrap().len(), 1);
     assert_eq!(json["material"]["trim_db"], -3.0);
@@ -286,14 +322,30 @@ fn dry_is_always_there_and_every_source_plays_in_place() {
         assert_eq!(l.title(), "peak 9 vs peak 2");
         assert_eq!(l.buttons(), vec![2, 1, 0]);
         // Three different sounds, not one.
-        let shas: Vec<&str> = (0..3).map(|c| l.prepared.takes[l.take_of(c)].sha256.as_str()).collect();
-        assert!(shas[0] != shas[1] && shas[1] != shas[2] && shas[0] != shas[2], "{shas:?}");
+        let shas: Vec<&str> = (0..3)
+            .map(|c| l.prepared.takes[l.take_of(c)].sha256.as_str())
+            .collect();
+        assert!(
+            shas[0] != shas[1] && shas[1] != shas[2] && shas[0] != shas[2],
+            "{shas:?}"
+        );
         (l.take_of(2), l.take_of(1), l.take_of(0))
     };
     assert_eq!(h.voicing.live.as_ref().unwrap().transport.selected(), dry);
-    for (k, want) in [(Key::Num1, a), (Key::Num2, b), (Key::D, dry), (Key::A, a), (Key::B, b), (Key::Num0, dry)] {
+    for (k, want) in [
+        (Key::Num1, a),
+        (Key::Num2, b),
+        (Key::D, dry),
+        (Key::A, a),
+        (Key::B, b),
+        (Key::Num0, dry),
+    ] {
         h.press(k);
-        assert_eq!(h.voicing.live.as_ref().unwrap().transport.selected(), want, "{k:?}");
+        assert_eq!(
+            h.voicing.live.as_ref().unwrap().transport.selected(),
+            want,
+            "{k:?}"
+        );
     }
 
     // Switching keeps the playhead: drive the real player from the
@@ -307,7 +359,12 @@ fn dry_is_always_there_and_every_source_plays_in_place() {
             .enumerate()
             .map(|(i, t)| (t.audio.clone(), l.prepared.matching.gain(i)))
             .collect();
-        let p = Player::new(takes.clone(), l.transport.clone(), l.prepared.sample_rate, 512);
+        let p = Player::new(
+            takes.clone(),
+            l.transport.clone(),
+            l.prepared.sample_rate,
+            512,
+        );
         (p, l.transport.clone(), takes)
     };
     t.set_playing(true);
@@ -322,7 +379,11 @@ fn dry_is_always_there_and_every_source_plays_in_place() {
         let (audio, gain) = &takes[take];
         for i in 2_048..4_096 {
             let want = audio[0][at - 4_096 + i] * gain;
-            assert!((out[i] - want).abs() < 1e-5, "{k:?} frame {i}: {} vs {want}", out[i]);
+            assert!(
+                (out[i] - want).abs() < 1e-5,
+                "{k:?} frame {i}: {} vs {want}",
+                out[i]
+            );
         }
     }
     std::fs::remove_dir_all(dir).unwrap();
@@ -348,13 +409,21 @@ fn the_blind_test_ends_in_plain_words_and_is_logged() {
         let (x, a_take) = {
             let l = h.voicing.live.as_ref().unwrap();
             let run = l.blind.as_ref().unwrap().run.as_ref().unwrap();
-            assert_eq!(l.transport.selected(), run.take_for(AbxListen::X), "round {round}: the mystery plays");
+            assert_eq!(
+                l.transport.selected(),
+                run.take_for(AbxListen::X),
+                "round {round}: the mystery plays"
+            );
             (run.take_for(AbxListen::X), run.take_for(AbxListen::A))
         };
         // Hear A and B, then answer correctly from the keyboard.
         h.press(Key::Num1);
         h.press(Key::Num2);
-        h.press(if x == a_take { Key::ArrowLeft } else { Key::ArrowRight });
+        h.press(if x == a_take {
+            Key::ArrowLeft
+        } else {
+            Key::ArrowRight
+        });
     }
     h.frame(Vec::new()); // the result is drawn
     let l = h.voicing.live.as_ref().unwrap();
@@ -362,20 +431,35 @@ fn the_blind_test_ends_in_plain_words_and_is_logged() {
     assert!(run.finished());
     let stats = run.stats();
     assert_eq!((stats.correct, stats.trials), (6, 6));
-    let (headline, detail, _) = super::simple::verdict_words(stats.verdict, stats.correct, stats.trials);
+    let (headline, detail, _) =
+        super::simple::verdict_words(stats.verdict, stats.correct, stats.trials);
     assert_eq!(headline, "You could tell them apart.");
-    assert!(detail.starts_with("6 of 6 right: unlikely to be chance"), "{detail}");
+    assert!(
+        detail.starts_with("6 of 6 right: unlikely to be chance"),
+        "{detail}"
+    );
     let (_, detail, _) = super::simple::verdict_words(
-        stave_measure::listening::Abx { trials: 16, correct: 14 }.verdict(16),
+        stave_measure::listening::Abx {
+            trials: 16,
+            correct: 14,
+        }
+        .verdict(16),
         14,
         16,
     );
-    assert!(detail.starts_with("14 of 16 right: very unlikely to be chance"), "{detail}");
+    assert!(
+        detail.starts_with("14 of 16 right: very unlikely to be chance"),
+        "{detail}"
+    );
     assert_eq!(l.history.abx.len(), 1);
     assert_eq!(l.history.abx[0].b, "peak 9");
     assert_eq!(l.history.abx[0].a, "dry");
     let (headline, _, _) = super::simple::verdict_words(
-        stave_measure::listening::Abx { trials: 16, correct: 9 }.verdict(16),
+        stave_measure::listening::Abx {
+            trials: 16,
+            correct: 9,
+        }
+        .verdict(16),
         9,
         16,
     );
@@ -388,7 +472,15 @@ fn which_sounds_better_saves_a_b_tie_and_unclear_apart() {
     let dir = temp("prefer");
     let mut h = Harness::new(variants(&dir));
     h.until_live();
-    let first_material = h.voicing.live.as_ref().unwrap().prepared.material.name.clone();
+    let first_material = h
+        .voicing
+        .live
+        .as_ref()
+        .unwrap()
+        .prepared
+        .material
+        .name
+        .clone();
     let d = dir.clone();
     let l = h.voicing.live.as_mut().unwrap();
     l.pref_notes = "more open".into();
@@ -397,10 +489,23 @@ fn which_sounds_better_saves_a_b_tie_and_unclear_apart() {
     l.prefer(Choice::B, Some(b), &d);
     l.prefer(Choice::Tie, None, &d);
     l.prefer(Choice::Unclear, None, &d);
-    assert_eq!(l.unclear, Some(3), "the reason field edits the unclear answer");
+    assert_eq!(
+        l.unclear,
+        Some(3),
+        "the reason field edits the unclear answer"
+    );
     l.history.preferences[3].notes = "the clip is too quiet".into();
     h.frame(Vec::new()); // the "try another clip" panel is drawn
-    let path = h.voicing.live.as_ref().unwrap().saved.as_ref().unwrap().0.clone();
+    let path = h
+        .voicing
+        .live
+        .as_ref()
+        .unwrap()
+        .saved
+        .as_ref()
+        .unwrap()
+        .0
+        .clone();
 
     // "Try another clip": the same candidates over the next material.
     let next = h.voicing.next_material();
@@ -408,11 +513,18 @@ fn which_sounds_better_saves_a_b_tie_and_unclear_apart() {
     assert!(h.voicing.live.is_none());
     h.until_live();
     assert_eq!(h.voicing.setup.material, next);
-    assert_ne!(h.voicing.live.as_ref().unwrap().prepared.material.name, first_material);
+    assert_ne!(
+        h.voicing.live.as_ref().unwrap().prepared.material.name,
+        first_material
+    );
 
-    let json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let json: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
     let prefs = json["preferences"].as_array().unwrap();
-    let choices: Vec<&str> = prefs.iter().map(|p| p["choice"].as_str().unwrap()).collect();
+    let choices: Vec<&str> = prefs
+        .iter()
+        .map(|p| p["choice"].as_str().unwrap())
+        .collect();
     assert_eq!(choices, ["a", "b", "tie", "unclear"]);
     assert_eq!(prefs[0]["label"], "peak 9");
     assert_eq!(prefs[0]["notes"], "more open");
@@ -421,7 +533,10 @@ fn which_sounds_better_saves_a_b_tie_and_unclear_apart() {
     assert_eq!(prefs[3]["notes"], "the clip is too quiet");
     assert_eq!(prefs[3]["material"], first_material.as_str());
     let summary = std::fs::read_to_string(path.with_extension("txt")).unwrap();
-    assert!(summary.contains("a 1, b 1, other 0, tie 1, unclear 1"), "{summary}");
+    assert!(
+        summary.contains("a 1, b 1, other 0, tie 1, unclear 1"),
+        "{summary}"
+    );
     std::fs::remove_dir_all(dir).unwrap();
 }
 

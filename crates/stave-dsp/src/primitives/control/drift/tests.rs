@@ -24,7 +24,10 @@ fn ornstein_uhlenbeck_has_its_variance_and_correlation() {
                 / (n - lag) as f64
                 / var;
             let expect = (-(lag as f64) / 50.0).exp();
-            assert!((c - expect).abs() < 0.03, "{rate}: lag {lag}: {c} against {expect}");
+            assert!(
+                (c - expect).abs() < 0.03,
+                "{rate}: lag {lag}: {c} against {expect}"
+            );
         }
     }
 }
@@ -49,8 +52,14 @@ fn wiener_spreads_as_the_root_of_time() {
         let var = ends.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / paths as f64;
         let expect_var = diffusion * diffusion * t;
         let standard_error = (expect_var / paths as f64).sqrt();
-        assert!((mean - (1.0 + drift * t)).abs() < 3.0 * standard_error, "{t} s: mean {mean}");
-        assert!((var / expect_var - 1.0).abs() < 0.06, "{t} s: variance {var} against {expect_var}");
+        assert!(
+            (mean - (1.0 + drift * t)).abs() < 3.0 * standard_error,
+            "{t} s: mean {mean}"
+        );
+        assert!(
+            (var / expect_var - 1.0).abs() < 0.06,
+            "{t} s: variance {var} against {expect_var}"
+        );
     }
     // Seeded: one path replays after a reset.
     let mut w = Wiener::new(0.0, 0.1, 0.1, 9);

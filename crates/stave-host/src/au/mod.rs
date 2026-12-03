@@ -27,17 +27,31 @@
 //!
 //! ```text
 //! ffi.rs       the ABI (stave-au-sys) and host helpers
-//! mod.rs       finding components; AuInstance: open, process, params, state
+//! mod.rs       finding components; AuInstance: open, process, params
+//! unit.rs      Unit: the opened instance, its properties and state
+//! pull.rs      one AudioUnitRender call: notes, input feed, output
+//! processor.rs AuProcessor: the real-time half of a split unit
+//! control.rs   AuPort: the main-thread half (values, state, notices)
 //! bundle.rs    a .component bundle registered in-process
 //! ```
 
 mod bundle;
+mod control;
 mod ffi;
+mod processor;
+mod pull;
+mod unit;
 
 use std::ffi::c_void;
 use std::ptr;
+use std::sync::Arc;
 
-use stave_core::{Event, EventKind, NoteKind};
+use stave_core::Event;
+
+pub use control::AuPort;
+pub use processor::{AuProcessor, MIN_SLICE};
+use pull::{send_midi, Puller};
+use unit::Unit;
 
 use crate::config::HostConfig;
 use crate::instance::{Instance, Layout, StateError, Tail};
@@ -69,7 +83,11 @@ impl Component {
         Component {
             manufacturer: manufacturer.to_string(),
             name: name.to_string(),
-            codes: [code(desc.componentType), code(desc.componentSubType), code(desc.componentManufacturer)],
+            codes: [
+                code(desc.componentType),
+                code(desc.componentSubType),
+                code(desc.componentManufacturer),
+            ],
             desc,
             handle: c as usize,
         }
@@ -78,7 +96,12 @@ impl Component {
     /// Register `factory` in this process as the component `desc` names
     /// (`AudioComponentRegister`): a linked plugin, or a bundle's binary,
     /// opened without installing it.
-    pub fn register(desc: AudioComponentDescription, name: &str, version: u32, factory: AudioComponentFactoryFunction) -> Self {
+    pub fn register(
+        desc: AudioComponentDescription,
+        name: &str,
+        version: u32,
+        factory: AudioComponentFactoryFunction,
+    ) -> Self {
         let cf = cf_string(name);
         // SAFETY: a complete description, a CFString we release after the
         // call (AudioToolbox copies it), and a factory function of the
@@ -166,7 +189,11 @@ fn check(call: &'static str, status: OSStatus) -> Result<(), AuError> {
 /// `aumu`), sorted by name.
 pub fn components() -> Vec<Component> {
     let mut out = Vec::new();
-    for kind in [kAudioUnitType_Effect, kAudioUnitType_MusicEffect, kAudioUnitType_MusicDevice] {
+    for kind in [
+        kAudioUnitType_Effect,
+        kAudioUnitType_MusicEffect,
+        kAudioUnitType_MusicDevice,
+    ] {
         let wanted = AudioComponentDescription {
             componentType: kind,
             ..Default::default()
@@ -184,7 +211,9 @@ pub fn components() -> Vec<Component> {
             // SAFETY: `c` is a live component; both out-pointers are
             // valid; the copied name is ours to release.
             let full = unsafe {
-                if AudioComponentGetDescription(c, &mut desc) != 0 || AudioComponentCopyName(c, &mut name) != 0 {
+                if AudioComponentGetDescription(c, &mut desc) != 0
+                    || AudioComponentCopyName(c, &mut name) != 0
+                {
                     continue;
                 }
                 let s = string(name);
@@ -196,7 +225,11 @@ pub fn components() -> Vec<Component> {
             out.push(Component::new(c, desc, &full));
         }
     }
-    out.sort_by(|a, b| a.name.cmp(&b.name).then(a.manufacturer.cmp(&b.manufacturer)));
+    out.sort_by(|a, b| {
+        a.name
+            .cmp(&b.name)
+            .then(a.manufacturer.cmp(&b.manufacturer))
+    });
     out
 }
 
@@ -208,24 +241,36 @@ pub fn find(query: &str) -> Result<Component, AuError> {
 
 fn find_in(all: Vec<Component>, query: &str) -> Result<Component, AuError> {
     let eq = |a: &str, b: &str| a.trim().eq_ignore_ascii_case(b.trim());
-    let mut matches: Vec<&Component> = all.iter().filter(|c| eq(&c.name, query) || eq(&c.full_name(), query)).collect();
+    let mut matches: Vec<&Component> = all
+        .iter()
+        .filter(|c| eq(&c.name, query) || eq(&c.full_name(), query))
+        .collect();
     if matches.is_empty() {
         if let Some((maker, name)) = query.split_once(':') {
             matches = all
                 .iter()
-                .filter(|c| eq(&c.name, name) && (eq(&c.manufacturer, maker) || eq(&c.codes[2], maker)))
+                .filter(|c| {
+                    eq(&c.name, name) && (eq(&c.manufacturer, maker) || eq(&c.codes[2], maker))
+                })
                 .collect();
         }
     }
     match matches.as_slice() {
         [one] => Ok((*one).clone()),
         [] => {
-            let words: Vec<String> = query.to_lowercase().split_whitespace().map(str::to_string).collect();
+            let words: Vec<String> = query
+                .to_lowercase()
+                .split_whitespace()
+                .map(str::to_string)
+                .collect();
             let mut similar: Vec<String> = all
                 .iter()
                 .filter(|c| {
                     let n = c.name.to_lowercase();
-                    words.iter().filter(|w| w.len() > 2).any(|w| n.contains(w.as_str()))
+                    words
+                        .iter()
+                        .filter(|w| w.len() > 2)
+                        .any(|w| n.contains(w.as_str()))
                 })
                 .map(Component::full_name)
                 .collect();
@@ -286,7 +331,12 @@ unsafe extern "C" fn feed(
         };
         let frames = (frames as usize).min(feed.frames);
         for (i, b) in buffers.iter_mut().enumerate() {
-            let Some(src) = feed.channels.len().checked_sub(1).map(|last| &mut feed.channels[i.min(last)]) else {
+            let Some(src) = feed
+                .channels
+                .len()
+                .checked_sub(1)
+                .map(|last| &mut feed.channels[i.min(last)])
+            else {
                 return PARAM_ERROR; // no input channels to feed from
             };
             const F32: usize = std::mem::size_of::<f32>();
@@ -316,7 +366,7 @@ mod feed_tests;
 
 /// An Audio Unit, initialised and processing offline (see the module).
 pub struct AuInstance {
-    unit: AudioUnit,
+    unit: Arc<Unit>,
     component: Component,
     layout: Layout,
     feed: Box<Feed>,
@@ -328,7 +378,8 @@ pub struct AuInstance {
 
 // SAFETY: an AU v2 instance has no thread affinity for processing and
 // parameter calls; `AuInstance` is used by one thread at a time (`&mut`
-// for every call that processes or writes).
+// for every call that processes or writes). Its feed's raw pointers are
+// its own buffers.
 unsafe impl Send for AuInstance {}
 
 impl AuInstance {
@@ -350,7 +401,7 @@ impl AuInstance {
         let rate = config.sample_rate.hz();
         let max_block = config.max_block.get();
         let mut this = Self {
-            unit,
+            unit: Arc::new(Unit(unit)),
             component,
             layout: Layout {
                 inputs: 0,
@@ -373,19 +424,36 @@ impl AuInstance {
         this.feed.channels = vec![vec![0.0; max_block]; channels];
         this.out = vec![vec![0.0; max_block]; channels];
         let frames = max_block as u32;
-        this.set(kAudioUnitProperty_MaximumFramesPerSlice, kAudioUnitScope_Global, &frames, "MaximumFramesPerSlice")?;
+        this.set(
+            kAudioUnitProperty_MaximumFramesPerSlice,
+            kAudioUnitScope_Global,
+            &frames,
+            "MaximumFramesPerSlice",
+        )?;
         let offline: u32 = 1;
         // Offline processing is a hint; a unit that has no such mode is fine.
-        let _ = this.set(kAudioUnitProperty_OfflineRender, kAudioUnitScope_Global, &offline, "OfflineRender");
+        let _ = this.set(
+            kAudioUnitProperty_OfflineRender,
+            kAudioUnitScope_Global,
+            &offline,
+            "OfflineRender",
+        );
         if !instrument {
             let callback = AURenderCallbackStruct {
                 inputProc: Some(feed),
                 inputProcRefCon: (&mut *this.feed as *mut Feed).cast(),
             };
-            this.set(kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, &callback, "SetRenderCallback")?;
+            this.set(
+                kAudioUnitProperty_SetRenderCallback,
+                kAudioUnitScope_Input,
+                &callback,
+                "SetRenderCallback",
+            )?;
         }
         // SAFETY: a live, configured unit.
-        check("AudioUnitInitialize", unsafe { AudioUnitInitialize(this.unit) })?;
+        check("AudioUnitInitialize", unsafe {
+            AudioUnitInitialize(this.unit.0)
+        })?;
         this.infos = this.read_params();
         Ok(this)
     }
@@ -398,7 +466,7 @@ impl AuInstance {
     /// re-opening it.
     pub fn reset(&mut self) {
         // SAFETY: a live unit.
-        unsafe { AudioUnitReset(self.unit, kAudioUnitScope_Global, 0) };
+        unsafe { AudioUnitReset(self.unit.0, kAudioUnitScope_Global, 0) };
     }
 
     /// Mono if the unit takes it, else stereo: the channel count set on
@@ -409,7 +477,9 @@ impl AuInstance {
             let f = AudioStreamBasicDescription {
                 mSampleRate: rate,
                 mFormatID: kAudioFormatLinearPCM,
-                mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked | kAudioFormatFlagIsNonInterleaved,
+                mFormatFlags: kAudioFormatFlagIsFloat
+                    | kAudioFormatFlagIsPacked
+                    | kAudioFormatFlagIsNonInterleaved,
                 mBytesPerPacket: 4,
                 mFramesPerPacket: 1,
                 mBytesPerFrame: 4,
@@ -417,8 +487,23 @@ impl AuInstance {
                 mBitsPerChannel: 32,
                 mReserved: 0,
             };
-            let ok = (instrument || self.set(kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, &f, "StreamFormat").is_ok())
-                && self.set(kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output, &f, "StreamFormat").is_ok();
+            let ok = (instrument
+                || self
+                    .set(
+                        kAudioUnitProperty_StreamFormat,
+                        kAudioUnitScope_Input,
+                        &f,
+                        "StreamFormat",
+                    )
+                    .is_ok())
+                && self
+                    .set(
+                        kAudioUnitProperty_StreamFormat,
+                        kAudioUnitScope_Output,
+                        &f,
+                        "StreamFormat",
+                    )
+                    .is_ok();
             if ok {
                 return Ok(channels as usize);
             }
@@ -430,16 +515,15 @@ impl AuInstance {
         // SAFETY: `value` is a `T` of `size_of::<T>()` bytes, the type
         // the property `id` takes (each call site passes the header's).
         check(call, unsafe {
-            AudioUnitSetProperty(self.unit, id, scope, 0, (value as *const T).cast(), std::mem::size_of::<T>() as u32)
+            AudioUnitSetProperty(
+                self.unit.0,
+                id,
+                scope,
+                0,
+                (value as *const T).cast(),
+                std::mem::size_of::<T>() as u32,
+            )
         })
-    }
-
-    fn get_f64(&self, id: u32) -> Option<f64> {
-        let mut v = 0.0f64;
-        let mut size = std::mem::size_of::<f64>() as u32;
-        // SAFETY: an f64 out-pointer of the stated size.
-        let s = unsafe { AudioUnitGetProperty(self.unit, id, kAudioUnitScope_Global, 0, (&mut v as *mut f64).cast(), &mut size) };
-        (s == 0).then_some(v)
     }
 
     /// Every parameter's static info (global scope).
@@ -447,7 +531,14 @@ impl AuInstance {
         let mut size = 0u32;
         // SAFETY: size query on a live unit.
         let s = unsafe {
-            AudioUnitGetPropertyInfo(self.unit, kAudioUnitProperty_ParameterList, kAudioUnitScope_Global, 0, &mut size, ptr::null_mut())
+            AudioUnitGetPropertyInfo(
+                self.unit.0,
+                kAudioUnitProperty_ParameterList,
+                kAudioUnitScope_Global,
+                0,
+                &mut size,
+                ptr::null_mut(),
+            )
         };
         if s != 0 || size == 0 {
             return Vec::new();
@@ -455,40 +546,70 @@ impl AuInstance {
         let mut ids = vec![0u32; size as usize / 4];
         // SAFETY: `ids` holds `size` bytes.
         let s = unsafe {
-            AudioUnitGetProperty(self.unit, kAudioUnitProperty_ParameterList, kAudioUnitScope_Global, 0, ids.as_mut_ptr().cast(), &mut size)
+            AudioUnitGetProperty(
+                self.unit.0,
+                kAudioUnitProperty_ParameterList,
+                kAudioUnitScope_Global,
+                0,
+                ids.as_mut_ptr().cast(),
+                &mut size,
+            )
         };
         if s != 0 {
             return Vec::new();
         }
         ids.truncate(size as usize / 4);
-        ids.into_iter().filter_map(|id| self.param_info(id).map(|p| (id, p))).collect()
+        ids.into_iter()
+            .filter_map(|id| self.param_info(id).map(|p| (id, p)))
+            .collect()
     }
 
     fn param_info(&self, id: u32) -> Option<Param> {
         // SAFETY: zeroed is a valid AudioUnitParameterInfo (plain data,
         // null CF references).
-        let mut info: AudioUnitParameterInfo = unsafe { std::mem::zeroed::<AudioUnitParameterInfo>() };
+        let mut info: AudioUnitParameterInfo =
+            unsafe { std::mem::zeroed::<AudioUnitParameterInfo>() };
         let mut size = std::mem::size_of::<AudioUnitParameterInfo>() as u32;
         // SAFETY: `info` is the property's type and size; the CF strings
         // it returns are read, then released when the unit says so.
         let (name, custom) = unsafe {
-            if AudioUnitGetProperty(self.unit, kAudioUnitProperty_ParameterInfo, kAudioUnitScope_Global, id, (&mut info as *mut AudioUnitParameterInfo).cast(), &mut size) != 0 {
+            if AudioUnitGetProperty(
+                self.unit.0,
+                kAudioUnitProperty_ParameterInfo,
+                kAudioUnitScope_Global,
+                id,
+                (&mut info as *mut AudioUnitParameterInfo).cast(),
+                &mut size,
+            ) != 0
+            {
                 return None;
             }
-            let name = if info.flags & kAudioUnitParameterFlag_HasCFNameString != 0 && !info.cfNameString.is_null() {
+            let name = if info.flags & kAudioUnitParameterFlag_HasCFNameString != 0
+                && !info.cfNameString.is_null()
+            {
                 let n = string(info.cfNameString);
                 if info.flags & kAudioUnitParameterFlag_CFNameRelease != 0 {
                     CFRelease(info.cfNameString);
                 }
                 n
             } else {
-                std::ffi::CStr::from_ptr(info.name.as_ptr()).to_string_lossy().into_owned()
+                std::ffi::CStr::from_ptr(info.name.as_ptr())
+                    .to_string_lossy()
+                    .into_owned()
             };
-            let custom = if info.unit == kAudioUnitParameterUnit_CustomUnit { string(info.unitName) } else { String::new() };
+            let custom = if info.unit == kAudioUnitParameterUnit_CustomUnit {
+                string(info.unitName)
+            } else {
+                String::new()
+            };
             (name, custom)
         };
         let (min, max) = (f64::from(info.minValue), f64::from(info.maxValue));
-        let step_names = if info.flags & kAudioUnitParameterFlag_ValuesHaveStrings != 0 { self.value_strings(id) } else { Vec::new() };
+        let step_names = if info.flags & kAudioUnitParameterFlag_ValuesHaveStrings != 0 {
+            self.value_strings(id)
+        } else {
+            Vec::new()
+        };
         let step_count = match info.unit {
             u if u == kAudioUnitParameterUnit_Boolean => 2,
             u if u == kAudioUnitParameterUnit_Indexed => (max - min).round().max(0.0) as u32 + 1,
@@ -506,7 +627,15 @@ impl AuInstance {
             normalized: 0.0,
             step_count,
             step_names,
-            flags: ParamFlags::default(),
+            // What the unit says of automation, as the VST3 and CLAP
+            // readers report it: a non-real-time param is one the plugin
+            // declared non-automatable (structure it rebuilds, not a
+            // value it glides), an expert-mode one it hid.
+            flags: ParamFlags {
+                non_automatable: info.flags & kAudioUnitParameterFlag_NonRealTime != 0,
+                hidden: info.flags & kAudioUnitParameterFlag_ExpertMode != 0,
+                ..ParamFlags::default()
+            },
             read_only: info.flags & kAudioUnitParameterFlag_IsWritable == 0,
             program: false,
         })
@@ -517,12 +646,21 @@ impl AuInstance {
         let mut size = std::mem::size_of::<CFArrayRef>() as u32;
         // SAFETY: the property is a CFArrayRef of CFStrings we own.
         unsafe {
-            if AudioUnitGetProperty(self.unit, kAudioUnitProperty_ParameterValueStrings, kAudioUnitScope_Global, id, (&mut array as *mut CFArrayRef).cast(), &mut size) != 0
+            if AudioUnitGetProperty(
+                self.unit.0,
+                kAudioUnitProperty_ParameterValueStrings,
+                kAudioUnitScope_Global,
+                id,
+                (&mut array as *mut CFArrayRef).cast(),
+                &mut size,
+            ) != 0
                 || array.is_null()
             {
                 return Vec::new();
             }
-            let names = (0..CFArrayGetCount(array)).map(|i| string(CFArrayGetValueAtIndex(array, i))).collect();
+            let names = (0..CFArrayGetCount(array))
+                .map(|i| string(CFArrayGetValueAtIndex(array, i)))
+                .collect();
             CFRelease(array);
             names
         }
@@ -534,20 +672,42 @@ impl AuInstance {
     pub fn cocoa_view(&self) -> Option<(String, String)> {
         let mut size = 0u32;
         // SAFETY: a size query on a live unit.
-        let s = unsafe { AudioUnitGetPropertyInfo(self.unit, kAudioUnitProperty_CocoaUI, kAudioUnitScope_Global, 0, &mut size, ptr::null_mut()) };
+        let s = unsafe {
+            AudioUnitGetPropertyInfo(
+                self.unit.0,
+                kAudioUnitProperty_CocoaUI,
+                kAudioUnitScope_Global,
+                0,
+                &mut size,
+                ptr::null_mut(),
+            )
+        };
         if s != 0 || (size as usize) < std::mem::size_of::<AudioUnitCocoaViewInfo>() {
             return None;
         }
-        let mut info = AudioUnitCocoaViewInfo { mCocoaAUViewBundleLocation: ptr::null(), mCocoaAUViewClass: [ptr::null()] };
+        let mut info = AudioUnitCocoaViewInfo {
+            mCocoaAUViewBundleLocation: ptr::null(),
+            mCocoaAUViewClass: [ptr::null()],
+        };
         let mut size = std::mem::size_of::<AudioUnitCocoaViewInfo>() as u32;
         // SAFETY: the property's type and size; the URL and class name it
         // returns are ours to release.
         unsafe {
-            if AudioUnitGetProperty(self.unit, kAudioUnitProperty_CocoaUI, kAudioUnitScope_Global, 0, (&mut info as *mut AudioUnitCocoaViewInfo).cast(), &mut size) != 0 {
+            if AudioUnitGetProperty(
+                self.unit.0,
+                kAudioUnitProperty_CocoaUI,
+                kAudioUnitScope_Global,
+                0,
+                (&mut info as *mut AudioUnitCocoaViewInfo).cast(),
+                &mut size,
+            ) != 0
+            {
                 return None;
             }
             let url = info.mCocoaAUViewBundleLocation;
-            let path = if url.is_null() { String::new() } else {
+            let path = if url.is_null() {
+                String::new()
+            } else {
                 let p = CFURLCopyFileSystemPath(url, 0);
                 let s = string(p);
                 if !p.is_null() {
@@ -564,33 +724,10 @@ impl AuInstance {
         }
     }
 
-    fn value(&self, id: u32) -> f64 {
-        let mut v = 0.0f32;
-        // SAFETY: an f32 out-pointer.
-        unsafe { AudioUnitGetParameter(self.unit, id, kAudioUnitScope_Global, 0, &mut v) };
-        f64::from(v)
-    }
-
-    /// The block's notes to an instrument or music effect, each at its
-    /// frame (MIDI 1.0: note on and off; a choke is an off).
-    fn send_notes(&mut self, events: &[Event], frames: usize) {
-        if !(self.component.is_instrument() || self.component.desc.componentType == kAudioUnitType_MusicEffect) {
-            return;
-        }
-        for e in events {
-            let EventKind::Note(n) = e.kind;
-            let (status, velocity) = match n.kind {
-                NoteKind::On => (0x90, (n.velocity * 127.0).round().clamp(1.0, 127.0) as u32),
-                NoteKind::Off | NoteKind::Choke => (0x80, (n.velocity * 127.0).round().clamp(0.0, 127.0) as u32),
-            };
-            if !(0..128).contains(&n.key) {
-                continue;
-            }
-            let channel = n.channel.clamp(0, 15) as u32;
-            let offset = e.frame.min(frames.saturating_sub(1)) as u32;
-            // SAFETY: a live, initialised unit; plain MIDI bytes.
-            unsafe { MusicDeviceMIDIEvent(self.unit, status | channel, n.key as u32, velocity, offset) };
-        }
+    /// Whether the unit takes notes (an instrument or music effect).
+    fn takes_notes(&self) -> bool {
+        self.component.is_instrument()
+            || self.component.desc.componentType == kAudioUnitType_MusicEffect
     }
 
     /// Open the `.component` bundle at `path`, registered in this
@@ -600,92 +737,52 @@ impl AuInstance {
     }
 }
 
-impl Drop for AuInstance {
-    fn drop(&mut self) {
-        // SAFETY: the unit this instance opened, disposed once; the feed
-        // it calls back into outlives it (dropped after this body).
-        unsafe {
-            AudioUnitUninitialize(self.unit);
-            AudioComponentInstanceDispose(self.unit);
-        }
-    }
-}
-
 impl Instance for AuInstance {
     fn layout(&self) -> Layout {
         self.layout
     }
 
     fn latency(&self) -> u32 {
-        self.get_f64(kAudioUnitProperty_Latency).map_or(0, |s| (s * self.layout.sample_rate).round().max(0.0) as u32)
+        self.unit.latency(self.layout.sample_rate)
     }
 
     fn tail(&self) -> Tail {
-        match self.get_f64(kAudioUnitProperty_TailTime) {
-            Some(s) if (0.0..3600.0).contains(&s) => Tail::Samples((s * self.layout.sample_rate).ceil() as u32),
-            Some(_) => Tail::Infinite,
-            None => Tail::Samples(0),
-        }
+        self.unit.tail(self.layout.sample_rate)
     }
 
     fn process(&mut self, inputs: &[&[f32]], outputs: &mut [&mut [f32]], events: &[Event]) {
-        let n = outputs.first().map_or(0, |o| o.len()).min(self.layout.max_block);
+        let n = outputs
+            .first()
+            .map_or(0, |o| o.len())
+            .min(self.layout.max_block);
         if n == 0 {
             return;
         }
-        for (c, ch) in self.feed.channels.iter_mut().enumerate() {
-            match inputs.get(c).or(inputs.first()) {
-                Some(src) => ch[..n].copy_from_slice(&src[..n]),
-                None => ch[..n].fill(0.0),
-            }
+        if self.takes_notes() {
+            send_midi(self.unit.0, events, &[], 0, n, true);
         }
-        self.feed.frames = n;
-        let mut list = BufferList {
-            mNumberBuffers: self.out.len() as u32,
-            mBuffers: [AuBuffer {
-                mNumberChannels: 1,
-                mDataByteSize: 0,
-                mData: ptr::null_mut(),
-            }; MAX_CHANNELS],
-        };
-        for (b, o) in list.mBuffers.iter_mut().zip(&mut self.out) {
-            // (an instrument's buffer list is the same shape: outputs only)
-            b.mDataByteSize = (n * 4) as u32;
-            b.mData = o.as_mut_ptr().cast();
+        Puller {
+            unit: self.unit.0,
+            feed: &mut self.feed,
+            out: &mut self.out,
+            sample_time: &mut self.sample_time,
         }
-        let time = AudioTimeStamp {
-            mSampleTime: self.sample_time,
-            mFlags: kAudioTimeStampSampleTimeValid,
-            ..Default::default()
-        };
-        let mut flags = 0u32;
-        self.send_notes(events, n);
-        // SAFETY: a live, initialised unit; `list` points at `n` floats
-        // per channel; the feed the callback reads holds `n` frames.
-        let status = unsafe { AudioUnitRender(self.unit, &mut flags, &time, 0, n as u32, list.as_raw()) };
-        self.sample_time += n as f64;
-        for (c, out) in outputs.iter_mut().enumerate() {
-            let b = &list.mBuffers[c.min(self.out.len() - 1)];
-            if status != 0 || b.mData.is_null() {
-                out[..n].fill(0.0);
-            } else {
-                // SAFETY: after a successful call each buffer holds `n`
-                // floats (ours, or the unit's own for this call).
-                let src = unsafe { std::slice::from_raw_parts(b.mData.cast::<f32>(), n) };
-                out[..n].copy_from_slice(src);
-            }
-        }
+        .pull(inputs, outputs, 0, n);
     }
 
     fn params(&self) -> Vec<Param> {
         self.infos
             .iter()
             .map(|(id, p)| {
-                let value = self.value(*id);
+                let value = self.unit.value(*id);
                 let span = p.max - p.min;
                 Param {
                     value,
-                    normalized: if span > 0.0 { ((value - p.min) / span).clamp(0.0, 1.0) } else { 0.0 },
+                    normalized: if span > 0.0 {
+                        ((value - p.min) / span).clamp(0.0, 1.0)
+                    } else {
+                        0.0
+                    },
                     ..p.clone()
                 }
             })
@@ -694,55 +791,17 @@ impl Instance for AuInstance {
 
     /// The unit's `ClassInfo`, as a binary property list.
     fn save_state(&mut self) -> Result<Vec<u8>, StateError> {
-        let mut list: CFPropertyListRef = ptr::null();
-        let mut size = std::mem::size_of::<CFPropertyListRef>() as u32;
-        // SAFETY: the property is a property list we own once returned.
-        let status = unsafe {
-            AudioUnitGetProperty(self.unit, kAudioUnitProperty_ClassInfo, kAudioUnitScope_Global, 0, (&mut list as *mut CFPropertyListRef).cast(), &mut size)
-        };
-        if status != 0 {
-            return Err(StateError::Refused { call: "ClassInfo", result: status });
-        }
-        // SAFETY: the list the unit returned, released once copied.
-        let bytes = unsafe {
-            let bytes = plist_bytes(list);
-            if !list.is_null() {
-                CFRelease(list);
-            }
-            bytes
-        };
-        bytes.ok_or(StateError::Refused { call: "ClassInfo", result: status })
+        self.unit.save_state()
     }
 
     fn load_state(&mut self, bytes: &[u8]) -> Result<(), StateError> {
-        let list = plist_from(bytes);
-        if list.is_null() {
-            return Err(StateError::Unreadable { bytes: bytes.len() });
-        }
-        // SAFETY: the property takes a pointer to the property list,
-        // which the unit reads during the call; released after.
-        let status = unsafe {
-            let s = AudioUnitSetProperty(
-                self.unit,
-                kAudioUnitProperty_ClassInfo,
-                kAudioUnitScope_Global,
-                0,
-                (&list as *const CFPropertyListRef).cast(),
-                std::mem::size_of::<CFPropertyListRef>() as u32,
-            );
-            CFRelease(list);
-            s
-        };
-        if status == 0 {
-            Ok(())
-        } else {
-            Err(StateError::Refused { call: "ClassInfo", result: status })
-        }
+        self.unit.load_state(bytes)
     }
 
     fn set_param(&mut self, name: &str, value: f64) -> Result<(), ParamError> {
         let params = self.params();
-        let p = crate::param::find(&params, name).ok_or_else(|| ParamError::NotFound(name.to_string()))?;
+        let p = crate::param::find(&params, name)
+            .ok_or_else(|| ParamError::NotFound(name.to_string()))?;
         if p.read_only {
             return Err(ParamError::ReadOnly(p.name.clone()));
         }
@@ -754,7 +813,16 @@ impl Instance for AuInstance {
             });
         }
         // SAFETY: a live unit; a parameter id it listed.
-        unsafe { AudioUnitSetParameter(self.unit, p.id.0, kAudioUnitScope_Global, 0, value as f32, 0) };
+        unsafe {
+            AudioUnitSetParameter(
+                self.unit.0,
+                p.id.0,
+                kAudioUnitScope_Global,
+                0,
+                value as f32,
+                0,
+            )
+        };
         Ok(())
     }
 }
@@ -768,7 +836,11 @@ mod tests {
         Component {
             manufacturer: maker.into(),
             name: name.into(),
-            codes: ["aufx".into(), "test".into(), maker.chars().take(4).collect()],
+            codes: [
+                "aufx".into(),
+                "test".into(),
+                maker.chars().take(4).collect(),
+            ],
             desc: AudioComponentDescription::default(),
             handle: 0,
         }
@@ -776,22 +848,44 @@ mod tests {
 
     #[test]
     fn finds_by_name_or_manufacturer_and_name() {
-        let all = || vec![c("Apple", "AUDelay"), c("Acme", "Delay"), c("Other", "Delay"), c("Acme", "Delay SE")];
+        let all = || {
+            vec![
+                c("Apple", "AUDelay"),
+                c("Acme", "Delay"),
+                c("Other", "Delay"),
+                c("Acme", "Delay SE"),
+            ]
+        };
         assert_eq!(find_in(all(), "audelay").unwrap().manufacturer, "Apple");
         assert_eq!(find_in(all(), "Acme:Delay").unwrap().manufacturer, "Acme");
-        assert_eq!(find_in(all(), "Other: Delay").unwrap().manufacturer, "Other");
-        assert!(matches!(find_in(all(), "Delay"), Err(AuError::Ambiguous { matches, .. }) if matches.len() == 2));
-        let Err(AuError::NotFound { similar, .. }) = find_in(all(), "Delays") else { panic!() };
+        assert_eq!(
+            find_in(all(), "Other: Delay").unwrap().manufacturer,
+            "Other"
+        );
+        assert!(
+            matches!(find_in(all(), "Delay"), Err(AuError::Ambiguous { matches, .. }) if matches.len() == 2)
+        );
+        let Err(AuError::NotFound { similar, .. }) = find_in(all(), "Delays") else {
+            panic!()
+        };
         assert!(similar.is_empty());
-        let Err(AuError::NotFound { similar, .. }) = find_in(all(), "big delay") else { panic!() };
+        let Err(AuError::NotFound { similar, .. }) = find_in(all(), "big delay") else {
+            panic!()
+        };
         assert_eq!(similar.len(), 4);
     }
 
     #[test]
     fn paths_name_audio_units() {
         use crate::opened::au_query;
-        assert_eq!(au_query(Path::new("au:Apple:AUDelay")).as_deref(), Some("Apple:AUDelay"));
-        assert_eq!(au_query(Path::new("/x/Some Effect.component")).as_deref(), Some("Some Effect"));
+        assert_eq!(
+            au_query(Path::new("au:Apple:AUDelay")).as_deref(),
+            Some("Apple:AUDelay")
+        );
+        assert_eq!(
+            au_query(Path::new("/x/Some Effect.component")).as_deref(),
+            Some("Some Effect")
+        );
         assert_eq!(au_query(Path::new("/x/A.vst3")), None);
     }
 
@@ -805,7 +899,12 @@ mod tests {
         };
         let mut d = AuInstance::open("Apple:AUDelay", config).unwrap();
         let params = d.params();
-        assert!(params.iter().any(|p| p.name.to_lowercase().contains("delay")), "{params:?}");
+        assert!(
+            params
+                .iter()
+                .any(|p| p.name.to_lowercase().contains("delay")),
+            "{params:?}"
+        );
         let dry = crate::param::find(&params, "dry/wet mix").map(|p| p.name.clone());
         if let Some(n) = dry {
             d.set_param(&n, 100.0).unwrap();

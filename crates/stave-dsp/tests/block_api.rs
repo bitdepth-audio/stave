@@ -5,11 +5,11 @@
 //! sizes, 1..=192) so run/boundary handling is exercised, not just the
 //! nice power-of-two case.
 
+use stave_dsp::units::{Db, Hz};
 use stave_dsp::{
     shapes, Biquad, Chain, CurveStage, FilterSpec, Hysteresis, Oversampled2x, Slew, Stage, StageId,
     StageKind,
 };
-use stave_dsp::units::{Db, Hz};
 
 fn lcg_noise(n: usize, mut state: u32) -> Vec<f32> {
     (0..n)

@@ -1,0 +1,1313 @@
+//! The studio: the session being edited plus the rig playing it. The
+//! window (`app.rs`) and the local API (`api.rs`) both call these
+//! functions; every edit reaches the engine at once — fader moves as
+//! sample-accurate events, routing changes as a graph rebuild that keeps
+//! running processors — and is journalled until the project is saved
+//! (see `project.rs`).
+
+mod amp;
+mod automation;
+mod capture;
+mod chat;
+mod clips;
+mod crossfade;
+mod develop;
+#[cfg(test)]
+pub(crate) mod effects_test;
+mod export;
+mod history;
+mod inserts;
+mod io;
+mod live_midi;
+mod midi;
+pub mod perf;
+mod plugin_view;
+mod project;
+mod reload;
+#[cfg(test)]
+mod reload_test;
+mod routing;
+mod scenes;
+#[cfg(all(test, target_os = "macos", feature = "sd3-native-tests"))]
+pub(crate) mod sd3_test;
+#[cfg(test)]
+mod tempo_cost;
+mod train;
+
+pub use amp::{has_replica, model_folders, model_listing, play_amp, set_model_folders, AmpTarget};
+pub use automation::*;
+pub use capture::{cancel_capture, capture_state, start_capture, CaptureKind, CaptureState};
+pub use chat::{chat_prefs, set_chat_prefs};
+pub use clips::*;
+pub use crossfade::crossfade;
+pub use develop::*;
+pub use export::{bounce, cancel_render, export, freeze, freeze_many, job, FROZEN, RENDERING};
+pub use history::{key as gesture, redo, undo};
+pub use inserts::*;
+pub use io::*;
+pub use live_midi::{knobs, midi_in, set_knob, set_knob_ranged, MidiIn, Msg};
+pub use midi::*;
+pub use plugin_view::{plugin_view, set_plugin_param};
+pub use project::{close, import, library, request, set_library, set_preview_level, Op};
+pub use routing::{
+    restore_stereo_output, set_hardware_input, set_plugin_input, setup_drum_outputs,
+};
+pub use scenes::{recall_scene, store_scene};
+pub use train::{start_training, Training};
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use crate::device::DeviceStatus;
+use std::collections::HashMap;
+
+use crate::graph::{self, Solo};
+use crate::media::{self, Library};
+use crate::plugins::{MainThread, PluginHost};
+use crate::prefs::{IoSetup, Prefs};
+use crate::rig::Rig;
+use crate::session::{gain, Clip, Kind, Track, Tracks, Transport};
+
+pub struct Studio {
+    dir: PathBuf,
+    next: u32,
+    /// The last clip id handed out.
+    next_clip: u32,
+    /// The audio files the clips play (and pitched clips' renders).
+    media: Arc<Library>,
+    /// Renders pitched clips' audio off the audio and main threads.
+    pitch: media::pitch::Renderer,
+    history: history::History,
+    /// The GUI event-loop wake is dispatched after the current edit unlocks.
+    on_change: Option<Arc<dyn Fn() + Send + Sync>>,
+    wake_pending: bool,
+    /// Fader updates the full command ring held back; `poll` retries.
+    faders_pending: bool,
+    /// Envelopes edited off the main thread wait for it to reach the plugins' lanes.
+    lanes_stale: bool,
+    tracks: Tracks,
+    /// Cached until an edit, undo or project load changes the arrangement.
+    overridden: Option<(Tracks, bool)>,
+    transport: Transport,
+    main_db: f32,
+    /// Controller knobs mapped to plugin parameters (saved with the session).
+    knobs: Vec<crate::session::Knob>,
+    main_strip: crate::channel_strip::Master,
+    selected: Option<u32>,
+    strip_view: Option<u32>,
+    /// "recording", "playing", "rendering" or "".
+    busy: &'static str,
+    rec_tracks: Vec<u32>,
+    /// Automation arm: control moves while playing write automation.
+    auto_arm: bool,
+    /// Parameters being written right now (Touch recording).
+    touches: Vec<automation::Touch>,
+    /// This Mac's settings: the device and each device's ports.
+    prefs: Prefs,
+    /// The installed plugins, Bitdepth's first.
+    catalog: Arc<Vec<bitdepth_plugins::PluginInfo>>,
+    /// The loaded inserts (main thread only).
+    plugins: MainThread<PluginHost>,
+    /// Plugins wait for the main thread to open or close.
+    plugins_stale: bool,
+    /// Presets asked for off the main thread: (insert uid, preset).
+    presets: Vec<(u32, usize)>,
+    /// Plugin state chunks asked for off the main thread (a model for a
+    /// Replica, see amp.rs): (insert uid, chunk).
+    plugin_states: Vec<(u32, Vec<u8>)>,
+    /// Plugin readings and parameter changes for the API (main thread work).
+    views: plugin_view::Views,
+    /// Controller notes being recorded.
+    midi_take: Option<live_midi::MidiTake>,
+    /// A hardware capture in progress, and the last one's outcome.
+    capture: Option<capture::Run>,
+    capture_state: CaptureState,
+    /// The last connection scan's findings.
+    scan: Option<ScanSummary>,
+    rig: Option<Rig>,
+    /// The last render (export, bounce or freeze), running or finished.
+    job: Option<Arc<crate::export::Job>>,
+    error: Option<String>,
+    /// Unsaved changes, the recovery journal, project work for the main thread.
+    project: project::Project,
+    /// Why launching could not open what it meant to (an unreadable
+    /// project or settings file), shown once the device is open.
+    launch_problem: Option<String>,
+    /// Plugin development: builds, checks, and the builds loaded in place
+    /// of installed plugins (by plugin id).
+    develop: crate::develop::desk::Desk,
+    builds: HashMap<String, PathBuf>,
+    /// Inserts to reload at the next main-thread poll, each from a bundle
+    /// (a development build) or from its installed plugin.
+    reloads: Vec<(u32, Option<PathBuf>)>,
+}
+
+pub type Shared = Arc<Mutex<Studio>>;
+
+/// Lock the studio. A panic on another thread while it held the lock (an
+/// API request, a render) must not take the window and every later
+/// request down with it, so a poisoned lock is taken as it stands: the
+/// session is still the user's work, and the journal can still save it.
+pub fn lock(st: &Shared) -> StudioGuard<'_> {
+    StudioGuard(Some(
+        st.lock().unwrap_or_else(std::sync::PoisonError::into_inner),
+    ))
+}
+
+/// Coalesce changes within one operation and never call GUI code under the
+/// studio mutex. The audio callback owns its own engine and uses no StudioGuard.
+pub struct StudioGuard<'a>(Option<std::sync::MutexGuard<'a, Studio>>);
+
+impl std::ops::Deref for StudioGuard<'_> {
+    type Target = Studio;
+    fn deref(&self) -> &Studio {
+        self.0.as_deref().unwrap()
+    }
+}
+
+impl std::ops::DerefMut for StudioGuard<'_> {
+    fn deref_mut(&mut self) -> &mut Studio {
+        self.0.as_deref_mut().unwrap()
+    }
+}
+
+impl Drop for StudioGuard<'_> {
+    fn drop(&mut self) {
+        let mut studio = self.0.take().unwrap();
+        if std::mem::take(&mut studio.wake_pending) {
+            let wake = studio.on_change.clone();
+            drop(studio);
+            if let Some(wake) = wake {
+                wake();
+            }
+        }
+    }
+}
+
+/// Register the native window's wake callback. API-only studios need no hook.
+pub fn on_change(st: &Shared, wake: impl Fn() + Send + Sync + 'static) {
+    let mut s = lock(st);
+    s.on_change = Some(Arc::new(wake));
+    s.wake_pending = false;
+}
+
+/// What the window draws each frame.
+pub struct Snapshot {
+    pub busy: &'static str,
+    pub position: f64,
+    pub device: DeviceStatus,
+    pub overloads: u64,
+    pub folder: String,
+    pub tracks: Tracks,
+    pub transport: Transport,
+    pub main_db: f32,
+    pub main_strip: crate::channel_strip::Master,
+    pub strip_view: Option<u32>,
+    pub selected: Option<u32>,
+    pub rec_tracks: Vec<u32>,
+    pub auto_arm: bool,
+    /// The playhead in beats (where automated controls read their value).
+    pub beat: f64,
+    /// Some automation is overridden by a manual change (Re-Enable lights).
+    pub overridden: bool,
+    /// The clips' audio files (shared, for waveforms).
+    pub media: Arc<Library>,
+    /// What undo and redo would do.
+    pub can_undo: Option<&'static str>,
+    pub can_redo: Option<&'static str>,
+    /// The running device's ports.
+    pub io: IoSetup,
+    pub scan: Option<ScanSummary>,
+    pub error: Option<String>,
+    /// Loaded plugins' parameter names and presets (main thread only).
+    pub plugins: Arc<crate::plugins::AllLabels>,
+    /// Plugins safe mode keeps unloaded (they crashed the app loading).
+    pub blocked: Vec<String>,
+    /// Each loaded insert's reported latency, frames, by uid.
+    pub latency: HashMap<u32, u32>,
+    /// Changed since the project was last saved.
+    pub dirty: bool,
+    /// A crashed run left unsaved work to recover.
+    pub recovery: bool,
+    /// Projects opened, newest first (Open Recent).
+    pub recent: Vec<PathBuf>,
+}
+
+/// Peaks since the last read (linear): per track, Main and the input.
+pub struct Meters {
+    pub tracks: Vec<(u32, f32)>,
+    pub main: f32,
+    pub input: f32,
+}
+
+impl Studio {
+    fn automation_overridden(&mut self) -> bool {
+        if let Some((tracks, value)) = &self.overridden {
+            if tracks.same_version(&self.tracks) {
+                return *value;
+            }
+        }
+        let value = self.tracks.iter().any(|t| {
+            t.automation
+                .iter()
+                .any(|e| !e.enabled && !e.points.is_empty())
+        });
+        self.overridden = Some((self.tracks.clone(), value));
+        value
+    }
+
+    pub fn tracks(&self) -> &[Track] {
+        &self.tracks
+    }
+
+    /// A studio with an empty session in `dir` and no device.
+    fn empty(dir: PathBuf) -> Studio {
+        Studio {
+            dir,
+            next: 1,
+            next_clip: 0,
+            media: Arc::new(Library::new()),
+            pitch: Default::default(),
+            history: history::History::default(),
+            on_change: None,
+            wake_pending: false,
+            faders_pending: false,
+            lanes_stale: false,
+            tracks: Tracks::default(),
+            overridden: None,
+            transport: Transport::default(),
+            main_db: 0.0,
+            main_strip: Default::default(),
+            knobs: Vec::new(),
+            strip_view: None,
+            selected: None,
+            busy: "",
+            rec_tracks: Vec::new(),
+            auto_arm: false,
+            touches: Vec::new(),
+            prefs: Prefs::default(),
+            catalog: Arc::new(bitdepth_plugins::scan()),
+            plugins: MainThread::new(PluginHost::new()),
+            plugins_stale: false,
+            presets: Vec::new(),
+            plugin_states: Vec::new(),
+            views: plugin_view::Views::default(),
+            midi_take: None,
+            capture: None,
+            capture_state: CaptureState::default(),
+            scan: None,
+            rig: None,
+            job: None,
+            error: None,
+            project: project::Project::default(),
+            launch_problem: None,
+            develop: Default::default(),
+            builds: HashMap::new(),
+            reloads: Vec::new(),
+        }
+    }
+
+    /// The session changed: it is unsaved until ⌘S, and the recovery
+    /// journal catches up on the next poll (see `project.rs`).
+    fn save(&mut self) {
+        self.project.changed();
+        self.notify();
+    }
+
+    fn notify(&mut self) {
+        self.wake_pending = self.on_change.is_some();
+    }
+
+    fn rig(&mut self) -> Result<&mut Rig, String> {
+        self.rig
+            .as_mut()
+            .ok_or_else(|| "no audio device: pick one in Audio settings (⌘,)".to_string())
+    }
+
+    /// Recompile the engine graph from the session.
+    fn rebuild(&mut self) {
+        self.request_pitch();
+        self.restore_insert_states();
+        let io = self.io();
+        // Open and close plugins to match the session; off the main thread
+        // that waits for the next poll there.
+        let mut fresh = HashMap::new();
+        let block = self.rig.as_ref().map(Rig::block);
+        match (self.plugins.get(), block) {
+            (Some(host), Some((rate, max))) => {
+                let mut errors = Vec::new();
+                fresh = host.sync(&self.tracks, &self.catalog, rate, max, &mut errors);
+                if let Some(e) = errors.pop() {
+                    self.error = Some(format!("could not load a plugin: {e}"));
+                }
+                self.plugins_stale = false;
+            }
+            _ => self.plugins_stale = true,
+        }
+        if let (Some(host), Some((rate, _))) = (self.plugins.get(), block) {
+            // Freshly loaded plugins start with empty lanes: hand them their
+            // envelopes (as they get their notes).
+            host.publish(&self.tracks);
+            host.publish_notes(&self.tracks, self.transport.tempo, rate);
+        }
+        let (tracks, main_db, transport, media) =
+            (&self.tracks, self.main_db, &self.transport, &self.media);
+        if let Some(rig) = self.rig.as_mut() {
+            rig.master = self.main_strip;
+            rig.set_tuner(self.strip_view);
+            rig.low_latency = self.prefs.low_latency_monitoring;
+            if let Err(e) = rig.rebuild(tracks, main_db, transport, media, &io, &mut fresh, None) {
+                self.error = Some(e);
+            }
+        }
+    }
+
+    /// Send every fader and send its manual level and gate (solo changes
+    /// all of them).
+    /// Push just these tracks' faders to the engine.
+    fn push_track_faders(&mut self, ids: &[u32]) {
+        let solo = Solo::of(&self.tracks);
+        let Some(rig) = self.rig.as_mut() else { return };
+        for t in self.tracks.iter().filter(|t| ids.contains(&t.id)) {
+            if !rig.set_fader(
+                graph::fader(t.id),
+                gain(t.volume_db),
+                t.pan,
+                solo.fader_gate(t),
+            ) {
+                self.faders_pending = true;
+                return;
+            }
+        }
+    }
+
+    /// Bring every fader and send to the session's values (only those that
+    /// changed reach the engine). If the command ring fills, the rest wait
+    /// for the next poll.
+    fn push_faders(&mut self) {
+        self.faders_pending = false;
+        let solo = Solo::of(&self.tracks);
+        let returns: Vec<u32> = self
+            .tracks
+            .iter()
+            .filter(|t| t.is_return())
+            .map(|t| t.id)
+            .collect();
+        let Some(rig) = self.rig.as_mut() else { return };
+        for t in &self.tracks {
+            // Sends exist only into the returns after this track.
+            let own = returns.iter().position(|r| *r == t.id);
+            let ok = rig.set_fader(
+                graph::fader(t.id),
+                gain(t.volume_db),
+                t.pan,
+                solo.fader_gate(t),
+            ) && returns.iter().skip(own.map_or(0, |i| i + 1)).all(|&r| {
+                rig.set_fader(
+                    graph::send(t.id, r),
+                    gain(t.send_db(r)),
+                    0.0,
+                    solo.send_gate(t),
+                )
+            });
+            if !ok {
+                self.faders_pending = true;
+                return;
+            }
+        }
+        if !rig.set_fader(graph::MAIN, gain(self.main_db), self.main_strip.pan, 1.0) {
+            self.faders_pending = true;
+        }
+    }
+
+    /// Load every clip's (and freeze's) file not loaded yet.
+    fn load_media(&mut self) {
+        // Clip repetitions and splits often share an audio file. Decode each distinct file once.
+        let missing: std::collections::BTreeSet<_> = self
+            .tracks
+            .iter()
+            .flat_map(|t| t.clips.iter().map(|c| &c.file).chain(t.frozen.iter()))
+            .filter(|f| !f.is_empty() && !self.media.contains_key(*f))
+            .collect();
+        for f in missing {
+            match media::load(&self.dir, f) {
+                Ok(m) => {
+                    Arc::make_mut(&mut self.media).insert(f.clone(), m);
+                }
+                Err(e) => self.error = Some(format!("could not read a clip's audio: {e}")),
+            }
+        }
+    }
+
+    /// Ask the pitch worker for every pitched clip's render not made yet
+    /// (exactly those: a superseded one is not rendered), and let go of
+    /// renders no clip plays any more.
+    fn request_pitch(&mut self) {
+        let mut playing = std::collections::BTreeSet::new();
+        let mut jobs: Vec<media::pitch::Job> = Vec::new();
+        for c in self
+            .tracks
+            .iter()
+            .flat_map(|t| t.clips.iter())
+            .filter(|c| c.pitch_cents() != 0)
+        {
+            let key = c.source().into_owned();
+            if !self.media.contains_key(&key) && !jobs.iter().any(|j| j.key == key) {
+                if let Some(source) = self.media.get(&c.file) {
+                    jobs.push(media::pitch::Job {
+                        key: key.clone(),
+                        source: source.clone(),
+                        cents: c.pitch_cents(),
+                    });
+                }
+            }
+            playing.insert(key);
+        }
+        if self
+            .media
+            .keys()
+            .any(|k| media::pitch::is_pitched(k) && !playing.contains(k))
+        {
+            Arc::make_mut(&mut self.media)
+                .retain(|k, _| !media::pitch::is_pitched(k) || playing.contains(k));
+        }
+        self.pitch.want(jobs, self.on_change.clone());
+    }
+
+    /// Put finished pitch renders in the library and play them, if their
+    /// clips still want them (and their file was not reloaded meanwhile).
+    fn take_pitched(&mut self) {
+        let done = self.pitch.take();
+        if done.is_empty() {
+            return;
+        }
+        let mut placed = false;
+        for d in done {
+            let file = d.key.split('\0').next().unwrap_or_default();
+            let current = self
+                .media
+                .get(file)
+                .is_some_and(|m| Arc::ptr_eq(m, &d.source));
+            let wanted = self
+                .tracks
+                .iter()
+                .flat_map(|t| t.clips.iter())
+                .any(|c| c.pitch_cents() != 0 && c.source() == d.key.as_str());
+            if current && wanted {
+                Arc::make_mut(&mut self.media).insert(d.key, d.media);
+                placed = true;
+            }
+        }
+        if placed {
+            self.rebuild();
+            self.notify();
+        }
+    }
+
+    /// Tell the engine the tempo, metronome and loop.
+    fn sync_transport(&mut self) {
+        let t = self.transport.clone();
+        if let Some(rig) = self.rig.as_mut() {
+            rig.set_tempo(t.tempo);
+            rig.set_metronome(t.metronome, t.num, t.den);
+            rig.set_loop(loop_region(&t));
+        }
+    }
+
+    /// The playhead in beats.
+    fn beat(&self) -> f64 {
+        let seconds = self.rig.as_ref().map_or(0.0, Rig::position);
+        seconds * self.transport.tempo / 60.0
+    }
+
+    /// Use the chosen devices: move the running engine there, or open one.
+    fn open_device(&mut self) {
+        if self.busy == RENDERING {
+            self.error = Some("wait for the render to finish".into());
+            return;
+        }
+        if !self.busy.is_empty() {
+            self.halt();
+        }
+        if let Some(rig) = self.rig.as_mut() {
+            if let Err(e) = rig.switch(&self.prefs.device) {
+                self.error = Some(format!("could not switch audio devices: {e}"));
+            }
+            self.rebuild();
+            return;
+        }
+        match Rig::open(&self.prefs.device) {
+            Ok(rig) => self.attach(rig),
+            Err(e) => self.error = Some(format!("could not open the audio device: {e}")),
+        }
+    }
+
+    /// Start playing the session on a newly opened rig.
+    fn attach(&mut self, rig: Rig) {
+        self.notify();
+        self.rig = Some(rig);
+        self.error = self.launch_problem.take();
+        self.load_media();
+        self.sync_transport();
+        self.rebuild();
+        self.push_faders();
+        if self.prefs.setup_pending {
+            // First run on this rig: find what is plugged in, then set it up (see io.rs).
+            if let Err(e) = self.begin_setup_scan() {
+                self.error = Some(e);
+            }
+        }
+    }
+
+    fn add(&mut self, kind: Kind) -> u32 {
+        self.checkpoint("Add track", None);
+        let id = self.next;
+        self.next += 1;
+        let n = self.tracks.iter().filter(|t| t.kind == kind).count() + 1;
+        let name = match kind {
+            Kind::Audio => format!("Audio {n}"),
+            Kind::Midi => format!("MIDI {n}"),
+            Kind::Return => "Return".to_string(),
+        };
+        // Returns stay after every other track; a new track goes below the
+        // selected one (but above the returns), as in most DAWs.
+        let first_return = self
+            .tracks
+            .iter()
+            .position(Track::is_return)
+            .unwrap_or(self.tracks.len());
+        let at = match kind {
+            Kind::Return => self.tracks.len(),
+            _ => self
+                .selected
+                .and_then(|s| self.tracks.iter().position(|t| t.id == s))
+                .map_or(first_return, |i| (i + 1).min(first_return)),
+        };
+        let mut t = Track::new(id, kind, name);
+        // A new audio track arms itself when nothing else is armed, so Record just works.
+        t.arm = kind != Kind::Return && !self.tracks.iter().any(|t| t.arm);
+        self.tracks.insert(at, t);
+        self.selected = Some(id);
+        self.save();
+        self.rebuild();
+        id
+    }
+
+    /// Stop the transport; a running take is finished and each recorded
+    /// track gets a new clip where recording began (on top of what was there).
+    /// Whether an armed audio track on Auto monitoring exists (its input
+    /// and its clips trade places as playback starts and stops).
+    fn auto_input_armed(&self) -> bool {
+        self.tracks
+            .iter()
+            .any(|t| t.arm && t.kind == Kind::Audio && t.monitor == crate::session::Monitor::Auto)
+    }
+
+    fn halt(&mut self) {
+        if self.midi_take.is_some() {
+            let stop = self.beat();
+            self.checkpoint("Record MIDI", None);
+            self.end_midi_take(stop);
+            self.save();
+            self.rebuild();
+        }
+        let start = self.transport.seconds(self.transport.start);
+        let Some(rig) = self.rig.as_mut() else { return };
+        rig.stop(start);
+        // Stopped after playback: armed Auto tracks hear their input again.
+        if !rig.recording() && self.busy == "playing" && self.auto_input_armed() {
+            self.rebuild();
+        }
+        let Some(rig) = self.rig.as_mut() else { return };
+        if rig.recording() {
+            // Let the stop reach the audio thread before the files close.
+            let period = rig.status().buffer_frames as f64 / rig.status().sample_rate.max(1.0);
+            std::thread::sleep(Duration::from_secs_f64(period * 4.0));
+            match rig.end_take() {
+                Ok(crate::rig::Finished {
+                    files,
+                    late,
+                    dropped,
+                }) => {
+                    self.checkpoint("Record", None);
+                    for (id, file) in files {
+                        self.add_take(id, file, late);
+                    }
+                    if dropped > 0 {
+                        self.error =
+                            Some(format!("{dropped} samples were lost: the disk fell behind"));
+                    }
+                }
+                Err(e) => self.error = Some(e),
+            }
+            self.rec_tracks.clear();
+            self.save();
+            self.rebuild();
+        }
+        if !self.busy.is_empty() {
+            self.busy = "";
+            self.notify();
+        }
+    }
+
+    /// A recorded file becomes a clip at the start marker on track `id`,
+    /// skipping the first `late` seconds: the audio lines up with what was
+    /// played against.
+    fn add_take(&mut self, id: u32, file: String, late: f64) {
+        let Some(ti) = self.tracks.iter().position(|t| t.id == id) else {
+            return;
+        };
+        let m = match media::load(&self.dir, &file) {
+            Ok(m) => m,
+            Err(e) => {
+                self.error = Some(e);
+                return;
+            }
+        };
+        self.next_clip += 1;
+        let n = self.tracks[ti].clips.len() + 1;
+        let clip = Clip {
+            id: self.next_clip,
+            name: format!("Take {n}"),
+            file: file.clone(),
+            start: self.transport.start,
+            offset: late.clamp(0.0, m.seconds),
+            length: (m.seconds - late).max(0.0),
+            fade_in: 0.0,
+            fade_out: 0.0,
+            notes: Default::default(),
+            expression: Vec::new(),
+            transpose: 0,
+            detune: 0,
+        };
+        Arc::make_mut(&mut self.media).insert(file, m);
+        self.place(ti, clip);
+    }
+}
+
+/// Follow device changes (unplugs, new defaults, rate changes). A take in
+/// progress is finished first, since its input may be gone.
+pub fn poll(st: &Shared) {
+    let mut s = lock(st);
+    // Plugins: catch up on inserts asked for off the main thread, pass
+    // editor edits to the audio, and follow latency changes.
+    if s.faders_pending {
+        s.push_faders();
+    }
+    if s.lanes_stale {
+        s.publish();
+    }
+    let relatency = s.plugins.get().is_some_and(PluginHost::poll);
+    if s.plugins_stale || relatency {
+        s.rebuild();
+    }
+    s.apply_presets();
+    s.apply_plugin_states();
+    s.serve_plugin_views();
+    s.poll_develop();
+    s.poll_capture();
+    s.tick_project();
+    s.take_pitched();
+    if s.scan.as_ref().is_some_and(|r| r.running) {
+        s.poll_scan();
+    }
+    let changed = s.rig.as_mut().is_some_and(Rig::poll);
+    if changed {
+        if s.busy == "recording" {
+            s.halt();
+        }
+        if let Some(p) = s.rig.as_ref().and_then(|r| r.status().problem.clone()) {
+            s.error = Some(p);
+        }
+        s.rebuild();
+        s.notify();
+    }
+}
+
+/// The loop region in seconds, when looping is on.
+fn loop_region(t: &Transport) -> Option<(f64, f64)> {
+    t.looping.then(|| {
+        (
+            t.seconds(t.loop_start),
+            t.seconds(t.loop_start + t.loop_len),
+        )
+    })
+}
+
+/// A studio with `tracks` and no device, for tests elsewhere in the crate.
+#[cfg(test)]
+pub fn test_shared(tracks: Vec<Track>) -> Shared {
+    let mut s =
+        Studio::empty(std::env::temp_dir().join(format!("bitdepth-test-{}", std::process::id())));
+    s.tracks = tracks.into();
+    Arc::new(Mutex::new(s))
+}
+
+pub fn snapshot(st: &Shared) -> Snapshot {
+    let mut s = lock(st);
+    let plugins = s.plugins.get().map(|h| h.labels()).unwrap_or_default();
+    let blocked = s
+        .plugins
+        .get()
+        .map(|h| h.blocked.plugins.clone())
+        .unwrap_or_default();
+    let latency = match &s.rig {
+        Some(r) => s
+            .tracks
+            .iter()
+            .flat_map(|t| &t.inserts)
+            .filter_map(|i| Some((i.uid, r.plugin_latency(i.uid)?)))
+            .collect(),
+        None => HashMap::new(),
+    };
+    let (position, device, overloads) = match &s.rig {
+        Some(r) => (r.position(), r.status().clone(), r.overloads()),
+        None => (0.0, DeviceStatus::default(), 0),
+    };
+    Snapshot {
+        busy: s.busy,
+        position,
+        device,
+        overloads,
+        folder: s.dir.display().to_string(),
+        tracks: s.tracks.clone(),
+        transport: s.transport.clone(),
+        main_db: s.main_db,
+        main_strip: s.main_strip,
+        strip_view: s.strip_view,
+        selected: s.selected,
+        rec_tracks: s.rec_tracks.clone(),
+        media: s.media.clone(),
+        can_undo: s.history.can_undo(),
+        can_redo: s.history.can_redo(),
+        auto_arm: s.auto_arm,
+        beat: s.beat(),
+        overridden: s.automation_overridden(),
+        io: s.io(),
+        scan: s.scan.clone(),
+        error: s.error.clone(),
+        plugins,
+        blocked,
+        latency,
+        dirty: s.project.dirty,
+        recovery: s.project.recovery_offered(),
+        recent: s.prefs.recent.clone(),
+    }
+}
+
+/// Read (and reset) every meter.
+pub fn meters(st: &Shared) -> Meters {
+    let s = lock(st);
+    match &s.rig {
+        Some(r) => Meters {
+            tracks: s
+                .tracks
+                .iter()
+                .map(|t| (t.id, r.track_peak(t.id)))
+                .collect(),
+            main: r.main_peak(),
+            input: r.input_peak(),
+        },
+        None => Meters {
+            tracks: Vec::new(),
+            main: 0.0,
+            input: 0.0,
+        },
+    }
+}
+
+pub fn stop(st: &Shared) {
+    lock(st).halt();
+}
+
+pub fn start_play(st: &Shared) -> Result<(), String> {
+    let mut s = lock(st);
+    if !s.busy.is_empty() {
+        return Err(format!("already {}", s.busy));
+    }
+    let start = s.transport.seconds(s.transport.start);
+    let rig = s.rig()?;
+    rig.locate(start);
+    rig.play();
+    // Armed Auto tracks switch from their input to their takes for playback.
+    if s.auto_input_armed() {
+        s.rebuild();
+    }
+    s.busy = "playing";
+    s.notify();
+    s.error = None;
+    Ok(())
+}
+
+/// Record the input onto every armed audio track while the session plays.
+pub fn start_record(st: &Shared) -> Result<(), String> {
+    let mut s = lock(st);
+    // Punch in: record pressed while playing records from the playhead
+    // (the take lands where it was pressed, as the start marker moves there).
+    if s.busy == "playing" {
+        let here = s.beat();
+        s.halt();
+        s.transport.start = here;
+    }
+    if !s.busy.is_empty() {
+        return Err(format!("already {}", s.busy));
+    }
+    if s.tracks.is_empty() {
+        s.add(Kind::Audio);
+    }
+    let (dir, tracks) = (s.dir.clone(), s.tracks.clone());
+    let io = s.io();
+    let audio = tracks.iter().any(|t| t.arm && t.kind == Kind::Audio);
+    let midi = tracks.iter().any(|t| t.arm && t.kind == Kind::Midi);
+    if !audio && !midi {
+        return Err("arm a track first (its red dot button)".into());
+    }
+    if audio {
+        let ids = s.rig()?.begin_take(&dir, &tracks, &io)?;
+        s.rec_tracks = ids;
+    }
+    if midi {
+        s.begin_midi_take();
+    }
+    s.rebuild();
+    let start = s.transport.seconds(s.transport.start);
+    let rig = s.rig()?;
+    rig.locate(start);
+    rig.play();
+    s.busy = "recording";
+    s.notify();
+    s.error = None;
+    Ok(())
+}
+
+fn set_device(st: &Shared, f: impl FnOnce(&mut crate::prefs::DeviceChoice)) -> Result<(), String> {
+    let mut s = lock(st);
+    f(&mut s.prefs.device);
+    s.error = None;
+    if let Err(e) = s.prefs.save() {
+        s.error = Some(e);
+    }
+    s.open_device();
+    s.notify();
+    match &s.error {
+        Some(e) => Err(e.clone()),
+        None => Ok(()),
+    }
+}
+/// This Mac's settings as they stand.
+pub fn settings(st: &Shared) -> Prefs {
+    lock(st).prefs.clone()
+}
+
+/// Make `new` this Mac's settings (keeping Open Recent) and save them: the
+/// device reopens if its choice changed, else the graph follows the ports.
+/// `new` must have passed `Prefs::check`. Refused, with nothing changed,
+/// while the transport runs: a recording must not be cut by a settings change.
+pub fn replace_settings(st: &Shared, new: Prefs) -> Result<(), String> {
+    let mut s = lock(st);
+    if !s.busy.is_empty() {
+        return Err(format!("stop first: Bloom is {}", s.busy));
+    }
+    let device_changed = s.prefs.device != new.device;
+    s.prefs.take_settings(new);
+    s.prefs.save()?;
+    s.error = None;
+    if device_changed {
+        s.open_device();
+    } else {
+        s.rebuild();
+    }
+    s.notify();
+    s.error.clone().map_or(Ok(()), Err)
+}
+
+/// Empty Open Recent (the open project stays first, so it still reopens at launch).
+pub fn clear_recent(st: &Shared) -> Result<(), String> {
+    let mut s = lock(st);
+    let dir = s.dir.clone();
+    s.prefs.recent.retain(|d| *d == dir);
+    s.notify();
+    s.prefs.save()
+}
+
+/// Use a fresh scan of the installed plugins (loaded inserts keep playing).
+pub fn set_catalog(st: &Shared, catalog: Vec<bitdepth_plugins::PluginInfo>) {
+    let mut s = lock(st);
+    s.catalog = Arc::new(catalog);
+    s.notify();
+}
+
+pub fn set_input(st: &Shared, name: Option<String>) -> Result<(), String> {
+    set_device(st, |c| c.input = name)
+}
+pub fn set_output(st: &Shared, name: Option<String>) -> Result<(), String> {
+    set_device(st, |c| c.output = name)
+}
+pub fn set_buffer(st: &Shared, frames: u32) -> Result<(), String> {
+    set_device(st, |c| c.buffer_frames = frames)
+}
+
+/// Duplicate track `id` just below it, one undo step: its clips, plugins
+/// (with their state), automation, sends and routing, under new ids;
+/// the copy is selected. Returns the new track's id.
+pub fn duplicate_track(st: &Shared, id: u32) -> Result<u32, String> {
+    let mut s = lock(st);
+    let at = s
+        .tracks
+        .iter()
+        .position(|t| t.id == id)
+        .ok_or("no such track")?;
+    s.checkpoint("Duplicate track", None);
+    let mut t = s.tracks[at].clone();
+    t.id = s.next;
+    s.next += 1;
+    t.name = format!("{} copy", t.name);
+    t.arm = false;
+    t.solo = false;
+    let mut uids = std::collections::HashMap::new();
+    for ins in &mut t.inserts {
+        let uid = s.next;
+        s.next += 1;
+        uids.insert(ins.uid, uid);
+        ins.uid = uid;
+    }
+    let remap = |p: &mut crate::automation::Param| {
+        if let crate::automation::Param::Plugin { insert, .. } = p {
+            if let Some(u) = uids.get(insert) {
+                *insert = *u;
+            }
+        }
+    };
+    for e in &mut t.automation {
+        remap(&mut e.param);
+    }
+    for p in &mut t.lanes {
+        remap(p);
+    }
+    let mut clips: Vec<crate::session::Clip> = t.clips.iter().cloned().collect();
+    for c in &mut clips {
+        s.next_clip += 1;
+        c.id = s.next_clip;
+    }
+    t.clips = clips.into();
+    let new = t.id;
+    s.tracks.insert(at + 1, t);
+    s.selected = Some(new);
+    s.save();
+    s.rebuild();
+    s.push_faders();
+    s.notify();
+    Ok(new)
+}
+
+pub fn new_track(st: &Shared, kind: Kind) -> u32 {
+    lock(st).add(kind)
+}
+
+pub fn select(st: &Shared, id: u32) {
+    let mut s = lock(st);
+    if s.selected != Some(id) && s.tracks.iter().any(|t| t.id == id) {
+        s.selected = Some(id);
+        if s.strip_view.is_some() && s.strip_view != Some(id) {
+            let has_audio = s
+                .tracks
+                .iter()
+                .any(|t| t.id == id && t.split_instrument().is_none());
+            s.strip_view = has_audio.then_some(id);
+            s.rebuild();
+        }
+        s.notify();
+    }
+}
+
+/// Change the transport; an invalid result is refused and nothing changes.
+pub fn set_transport(st: &Shared, f: impl FnOnce(&mut Transport)) -> Result<(), String> {
+    let mut s = lock(st);
+    let mut t = s.transport.clone();
+    f(&mut t);
+    t.check()?;
+    if t != s.transport {
+        // Dragging the tempo or the loop is one step; the start marker is
+        // where you are, not an edit.
+        if (Transport {
+            start: s.transport.start,
+            ..t.clone()
+        }) != s.transport
+        {
+            s.checkpoint(
+                "Change tempo, meter or loop",
+                Some(history::key("transport")),
+            );
+        }
+        let tempo_changed = t.tempo != s.transport.tempo;
+        if let Some(rig) = s.rig.as_mut() {
+            if tempo_changed {
+                rig.set_tempo(t.tempo);
+            }
+            rig.set_metronome(t.metronome, t.num, t.den);
+            rig.set_loop(loop_region(&t));
+        }
+        s.transport = t;
+        s.save();
+        // Clips sit in beats and notes play in frames: a new tempo re-times
+        // the MIDI notes and the audio clips' song positions.
+        if tempo_changed {
+            s.rebuild();
+        }
+    }
+    Ok(())
+}
+
+/// Set the start marker (beats); while playing, jump there.
+pub fn set_start(st: &Shared, beat: f64) {
+    let mut s = lock(st);
+    s.transport.start = beat.max(0.0);
+    let at = s.transport.seconds(s.transport.start);
+    if let Some(rig) = s.rig.as_mut() {
+        rig.locate(at);
+    }
+    s.save();
+}
+
+/// Change one track (an undo step). Mute and solo go to the faders; arm,
+/// monitoring, input and pre/post changes rebuild the graph.
+pub fn edit_track(st: &Shared, id: u32, f: impl FnOnce(&mut Track)) {
+    let mut s = lock(st);
+    if !s.tracks.iter().any(|t| t.id == id) {
+        return;
+    }
+    s.checkpoint("Edit track", None);
+    let Some(t) = s.tracks.iter_mut().find(|t| t.id == id) else {
+        return;
+    };
+    let before = (t.arm, t.monitor, t.input.clone(), t.pre);
+    f(t);
+    if t.parked_plugin_input.is_some() {
+        t.arm = false;
+        t.monitor = crate::session::Monitor::Off;
+    }
+    t.volume_db = t.volume_db.clamp(-70.0, 6.0);
+    t.pan = t.pan.clamp(-1.0, 1.0);
+    for v in t.sends.values_mut() {
+        *v = v.clamp(-70.0, 6.0);
+    }
+    t.sends.retain(|_, v| *v > -70.0);
+    let routing = before != (t.arm, t.monitor, t.input.clone(), t.pre);
+    s.save();
+    if routing {
+        s.rebuild();
+    }
+    s.push_faders();
+}
+
+pub fn set_main_volume(st: &Shared, db: f32) {
+    let mut s = lock(st);
+    s.checkpoint("Main volume", Some(history::key("main")));
+    s.main_db = db.clamp(-70.0, 6.0);
+    s.save();
+    s.push_faders();
+}
+pub fn toggle_arm(st: &Shared, id: u32) {
+    edit_track(st, id, |t| t.arm = !t.arm);
+}
+pub fn toggle_mute(st: &Shared, id: u32) {
+    edit_track(st, id, |t| t.mute = !t.mute);
+}
+pub fn rename(st: &Shared, id: u32, name: &str) {
+    edit_track(st, id, |t| t.name = name.to_string());
+}
+
+pub fn delete(st: &Shared, id: u32) {
+    let mut s = lock(st);
+    let Some(i) = s.tracks.iter().position(|t| t.id == id) else {
+        return;
+    };
+    if s.busy == "recording"
+        && s.tracks
+            .iter()
+            .any(|t| t.plugin_input.is_some_and(|p| p.track == id))
+    {
+        return;
+    }
+    s.checkpoint("Delete track", None);
+    s.tracks.remove(i);
+    for t in &mut s.tracks {
+        if t.plugin_input.is_some_and(|p| p.track == id)
+            || t.parked_plugin_input.is_some_and(|p| p.input.track == id)
+        {
+            t.disconnect_plugin_input();
+        }
+        let send = crate::automation::Param::Send(id);
+        if t.sends.contains_key(&id) {
+            t.sends.remove(&id);
+        }
+        if t.envelope(send).is_some() {
+            t.automation.retain(|e| e.param != send);
+        }
+        if t.lanes.contains(&send) {
+            t.lanes.retain(|p| *p != send);
+        }
+    }
+    if s.selected == Some(id) {
+        s.selected = s.tracks.get(i).or(s.tracks.last()).map(|t| t.id);
+    }
+    s.save();
+    s.rebuild();
+    s.push_faders();
+}
+
+/// Load this Mac's settings and the last project opened (at first,
+/// `~/Music/Bitdepth/Untitled`) or `project` (`--project`: opened if it
+/// is one, else a new project there), and open the saved audio device
+/// (`buffer_frames` overrides its buffer).
+pub fn load(buffer_frames: Option<u32>, project: Option<PathBuf>) -> Result<Shared, String> {
+    let (prefs, prefs_problem) = Prefs::load();
+    let (dir, file, project_problem) = match project {
+        Some(dir) => (dir.clone(), project::given_project(&dir)?, None),
+        None => project::launch_project(&prefs.recent, &crate::projects::root())?,
+    };
+    let fresh = file.tracks.is_empty() && file.next <= 1;
+    let mut s = Studio::empty(dir);
+    // Shown once the device is open (until then the window says it is waiting for it).
+    s.launch_problem = project_problem.or(prefs_problem);
+    s.adopt(file);
+    s.prefs = prefs;
+    if let Some(frames) = buffer_frames {
+        s.prefs.device.buffer_frames = frames;
+    }
+    if fresh {
+        // A new set starts with two returns, A and B, as in Ableton.
+        s.add(Kind::Return);
+        s.add(Kind::Return);
+        s.selected = None;
+        if let Err(e) = s.save_project() {
+            s.error = Some(e);
+        }
+    }
+    // Opening a set is not an undo step.
+    s.history = history::History::default();
+    s.launch();
+    let choice = s.prefs.device.clone();
+    let st = Arc::new(Mutex::new(s));
+    open_in_background(st.clone(), choice)?;
+    Ok(st)
+}
+
+/// Open the device on its own thread, retrying until it opens: the first
+/// time, macOS holds the open until its microphone prompt is answered
+/// (and fails if it is not), and the window and API stay up meanwhile.
+fn open_in_background(st: Shared, choice: crate::prefs::DeviceChoice) -> Result<(), String> {
+    lock(&st).error = Some(
+        "waiting for the audio device (if macOS asks, allow Bitdepth to use the microphone)".into(),
+    );
+    std::thread::Builder::new()
+        .name("bitdepth-open-device".into())
+        .spawn(move || loop {
+            let rig = Rig::open(&choice);
+            let mut s = lock(&st);
+            if s.rig.is_some() {
+                return;
+            }
+            match rig {
+                Ok(rig) => return s.attach(rig),
+                Err(e) => {
+                    let message = format!("could not open the audio device, retrying: {e} (allow Bitdepth in System Settings → Privacy & Security → Microphone)");
+                    if s.error.as_ref() != Some(&message) {
+                        s.error = Some(message);
+                        s.notify();
+                    }
+                }
+            }
+            drop(s);
+            std::thread::sleep(Duration::from_secs(3));
+        })
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+pub fn show_strip(st: &Shared, target: Option<u32>) {
+    let mut s = lock(st);
+    if s.strip_view != target {
+        s.strip_view = target;
+        s.rebuild();
+        s.notify();
+    }
+}
+pub fn selected_tuner(st: &Shared) -> Result<u32, String> {
+    let mut s = lock(st);
+    let target = s.strip_view.or(s.selected).unwrap_or(u32::MAX);
+    if target != u32::MAX {
+        let t = s
+            .tracks
+            .iter()
+            .find(|t| t.id == target)
+            .ok_or("Select a channel to tune")?;
+        if t.split_instrument().is_some() || t.parked_plugin_input.is_some() {
+            return Err("Select a connected stereo return to tune its signal".into());
+        }
+    }
+    if s.strip_view != Some(target) {
+        s.strip_view = Some(target);
+        s.rebuild();
+        s.notify();
+    }
+    Ok(target)
+}
+
+pub fn strip_pitch(st: &Shared) -> Option<(f64, std::sync::Arc<crate::channel_strip::PitchFeed>)> {
+    let s = lock(st);
+    let r = s.rig.as_ref()?;
+    let (_, feed) = r.tuner.as_ref()?;
+    Some((r.status().sample_rate, feed.clone()))
+}
+pub fn set_strip(st: &Shared, id: u32, settings: crate::channel_strip::Settings) {
+    let mut s = lock(st);
+    s.checkpoint("Channel strip", None);
+    if id == u32::MAX {
+        s.main_strip.strip = settings;
+    } else if let Some(t) = s.tracks.iter_mut().find(|t| t.id == id) {
+        t.strip = settings;
+    } else {
+        return;
+    }
+    s.save();
+    s.rebuild();
+}
+/// The main limiter: on/off and its ceiling (dBTP, clamped to the accepted range).
+pub fn set_main_limiter(st: &Shared, on: Option<bool>, ceiling_db: Option<f32>) {
+    let mut s = lock(st);
+    let mut m = s.main_strip;
+    if let Some(v) = on {
+        m.limiter = v;
+    }
+    if let Some(c) = ceiling_db.filter(|c| c.is_finite()) {
+        m.ceiling_db = c.clamp(
+            *crate::channel_strip::CEILING_RANGE.start(),
+            *crate::channel_strip::CEILING_RANGE.end(),
+        );
+    }
+    if m == s.main_strip {
+        return;
+    }
+    s.checkpoint("Main limiter", None);
+    s.main_strip = m;
+    s.save();
+    s.rebuild();
+}
+pub fn set_master_pan(st: &Shared, pan: f32) {
+    let mut s = lock(st);
+    s.checkpoint("Main balance", None);
+    s.main_strip.pan = pan.clamp(-1., 1.);
+    s.save();
+    s.push_faders();
+}
+
+/// Low-latency monitoring on or off (a preference; the graph follows at once).
+pub fn set_low_latency(st: &Shared, on: bool) -> Result<(), String> {
+    let mut s = lock(st);
+    s.prefs.low_latency_monitoring = on;
+    s.prefs.save()?;
+    s.rebuild();
+    Ok(())
+}

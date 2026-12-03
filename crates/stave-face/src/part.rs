@@ -15,10 +15,10 @@
 //! [`Bind`] (a ParamId and its name) and read taps by [`TapId`], both
 //! through the plugin's [`Controller`]; they never see the plugin.
 
-use std::sync::Arc;
-use std::vec::Vec;
 use core::cell::RefCell;
 use std::collections::HashMap;
+use std::sync::Arc;
+use std::vec::Vec;
 
 use stave_core::params::{AnyParam, ParamId};
 use stave_core::telemetry::TapId;
@@ -130,7 +130,9 @@ pub struct Frame<'a> {
 impl Frame<'_> {
     /// The `i`th declared bind's normalized value (see `binds`).
     pub fn bound(&self, i: usize) -> f64 {
-        self.binds.get(i).map_or(0.0, |b| self.controller.normalized(b.id))
+        self.binds
+            .get(i)
+            .map_or(0.0, |b| self.controller.normalized(b.id))
     }
     /// The `i`th declared bind's parameter: its range, text and steps
     /// (`denormalize` turns a normalized position into its value).
@@ -150,10 +152,20 @@ impl Frame<'_> {
         self.controller.tap(id)
     }
     /// Draw a cached sprite centred on `c`, `size` points square.
-    pub fn sprite(&self, s: &mut Scene, c: Pt, size: f64, key: u64, make: impl FnOnce(f64) -> Image) {
+    pub fn sprite(
+        &self,
+        s: &mut Scene,
+        c: Pt,
+        size: f64,
+        key: u64,
+        make: impl FnOnce(f64) -> Image,
+    ) {
         let img = self.sprites.get(key, self.scale, || make(self.scale));
         s.ops.push(Op::Image {
-            at: Pt { x: c.x - size / 2.0, y: c.y - size / 2.0 },
+            at: Pt {
+                x: c.x - size / 2.0,
+                y: c.y - size / 2.0,
+            },
             w: size,
             h: size,
             image: img,
@@ -238,6 +250,32 @@ pub enum Gesture {
     Preset { delta: i32 },
     /// Show page `page` of the editor-local page set `key`.
     Page { key: u32, page: u32 },
+    /// Open a dropdown of `list` under `anchor` (the control's window).
+    Menu { list: MenuList, anchor: Rect },
+}
+
+/// What a dropdown lists.
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub enum MenuList {
+    /// The factory presets.
+    Presets,
+    /// The options of a stepped parameter.
+    Steps(Bind),
+    /// Steps of a stepped parameter named at run time (the files in a
+    /// folder): row `i` is step `i`, and only as many rows as there are
+    /// names show.
+    Named(Bind, Labels),
+}
+
+/// The names a [`MenuList::Named`] dropdown shows, read each time it
+/// opens: a plain fn, so the list is whatever it returns then.
+#[derive(Copy, Clone, Debug)]
+pub struct Labels(pub fn() -> Vec<std::string::String>);
+
+impl PartialEq for Labels {
+    fn eq(&self, other: &Self) -> bool {
+        core::ptr::fn_addr_eq(self.0, other.0)
+    }
 }
 
 impl Gesture {
@@ -250,7 +288,11 @@ impl Gesture {
             | Gesture::Momentary { bind } => std::vec![*bind],
             Gesture::Pad { x, y, .. } => std::vec![*x, *y],
             Gesture::Nudge { bind, .. } => std::vec![*bind],
-            Gesture::Preset { .. } | Gesture::Page { .. } => Vec::new(),
+            Gesture::Menu {
+                list: MenuList::Steps(bind) | MenuList::Named(bind, _),
+                ..
+            } => std::vec![*bind],
+            Gesture::Preset { .. } | Gesture::Page { .. } | Gesture::Menu { .. } => Vec::new(),
         }
     }
 }
@@ -381,7 +423,14 @@ pub fn pages(key: u32, nodes: Vec<FaceNode>) -> FaceNode {
     let kids = nodes
         .into_iter()
         .enumerate()
-        .map(|(i, n)| on_page(n.width(stave_ui::Dim::Fill(1.0)).height(stave_ui::Dim::Fill(1.0)), key, i as u32))
+        .map(|(i, n)| {
+            on_page(
+                n.width(stave_ui::Dim::Fill(1.0))
+                    .height(stave_ui::Dim::Fill(1.0)),
+                key,
+                i as u32,
+            )
+        })
         .collect();
     stave_ui::stack(kids)
 }

@@ -52,8 +52,8 @@ use crate::circuit::methods::newton::{NewtonSettings, NewtonStats, Solved};
 use crate::circuit::topologies::triode_stage::{grid_at, solve_load_line, Bias, TriodeParams};
 use crate::kernel::node::{Stage, Tail};
 use crate::primitives::filters::one_pole::tau_coeff64;
-use crate::units::Seconds;
 use crate::units::Db;
+use crate::units::Seconds;
 
 /// Grid-volt domain of the tabulated triode halves (absolute): deep
 /// cutoff to well into grid conduction, for any class point and drive.
@@ -224,7 +224,12 @@ impl Half {
                 let p = self.triode();
                 let vp = solve_load_line(&p, vg, seed);
                 let c = p.tube.plate(vg, vp);
-                (vp, -c.per_grid_volt / (1.0 / p.r_plate + c.per_plate_volt), 0.0, 0.0)
+                (
+                    vp,
+                    -c.per_grid_volt / (1.0 / p.r_plate + c.per_plate_volt),
+                    0.0,
+                    0.0,
+                )
             }
             Some(t) => {
                 let vs = t.screen_at(vg);
@@ -253,7 +258,12 @@ impl Half {
                 let c = t.tube.currents(vg, vs, vp);
                 let per_grid = -(c.plate_per_grid_volt + c.plate_per_screen_volt * vs_per_grid)
                     / (1.0 / t.plate_load_ohms() + c.plate_per_plate_volt);
-                (vp, per_grid, s.screen, s.screen_per_grid_volt + s.screen_per_screen_volt * vs_per_grid)
+                (
+                    vp,
+                    per_grid,
+                    s.screen,
+                    s.screen_per_grid_volt + s.screen_per_screen_volt * vs_per_grid,
+                )
             }
         };
         HalfPoint {
@@ -522,7 +532,8 @@ impl PushPull {
     /// supplies are seen from the cathode); a new bypass only moves the
     /// time constant.
     pub fn set_bias(&mut self, bias: Bias) {
-        let rebuild = matches!(bias, Bias::Cathode { .. }) != matches!(self.bias, Bias::Cathode { .. });
+        let rebuild =
+            matches!(bias, Bias::Cathode { .. }) != matches!(self.bias, Bias::Cathode { .. });
         self.bias = bias;
         if rebuild {
             self.rebuild();
@@ -558,9 +569,10 @@ impl PushPull {
     fn update_cathode_coeff(&mut self) {
         self.cathode_coeff = match self.bias {
             Bias::Fixed => 0.0,
-            Bias::Cathode { bypass_farads } => {
-                tau_coeff64(Seconds::new(self.rk * bypass_farads), f64::from(self.sample_rate))
-            }
+            Bias::Cathode { bypass_farads } => tau_coeff64(
+                Seconds::new(self.rk * bypass_farads),
+                f64::from(self.sample_rate),
+            ),
         };
     }
 
@@ -776,10 +788,8 @@ impl Stage for PushPull {
         let bias = self.live_bias();
         let scale = self.out_scale * self.supply_scale;
         let drive = self.grid_drive;
-        let pos = self.adaa_pos.tick(&self.half.framed(bias, drive, scale), u);
-        let neg = self
-            .adaa_neg
-            .tick(&self.half.framed(bias, -drive, scale), u);
+        let pos = self.adaa_pos.tick_curve(&self.half, bias, drive, scale, u);
+        let neg = self.adaa_neg.tick_curve(&self.half, bias, -drive, scale, u);
         let y = pos - (1.0 + self.imbalance) * neg;
         let x = u * drive;
         let plate = self.plate_amps.f_at(bias + x) + self.plate_amps.f_at(bias - x);
@@ -1119,7 +1129,12 @@ mod tests {
     #[test]
     fn the_tables_are_the_solved_halves() {
         let mut pairs: Vec<PushPull> = Vec::new();
-        for bias in [Bias::Fixed, Bias::Cathode { bypass_farads: 2.2e-6 }] {
+        for bias in [
+            Bias::Fixed,
+            Bias::Cathode {
+                bypass_farads: 2.2e-6,
+            },
+        ] {
             let mut pp = PushPull::new();
             pp.set_bias(bias);
             pairs.push(pp);
@@ -1157,11 +1172,19 @@ mod tests {
                     worst = worst.max((slope - numeric).abs() / numeric.abs().max(1e-3));
                 }
             }
-            assert!(worst < 1e-4, "{:?}: slope {worst:.2e}", pp.pentode.map(|t| t.tube.name));
+            assert!(
+                worst < 1e-4,
+                "{:?}: slope {worst:.2e}",
+                pp.pentode.map(|t| t.tube.name)
+            );
         }
         let pp = &pairs[1];
         let (vk, vq) = (-pp.class_point, pp.class_point);
-        let half = Half { grid: pp.p, pentode: None, cathode: vk };
+        let half = Half {
+            grid: pp.p,
+            pentode: None,
+            cathode: vk,
+        };
         let rest = half.point(vq, 200.0);
         let plate_to_ground = rest.plate_volts + vk;
         let vgk = crate::circuit::topologies::triode_stage::grid_at(&pp.p, vq).volts;

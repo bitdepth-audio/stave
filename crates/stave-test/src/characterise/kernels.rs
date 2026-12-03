@@ -33,8 +33,8 @@
 
 use stave_measure::identify::hammerstein::stimulus;
 use stave_measure::identify::kernels::{level_dependence, Kernel, Kernels, Volterra};
-use stave_measure::suite::sweep::Sweep;
 use stave_measure::suite::db;
+use stave_measure::suite::sweep::Sweep;
 
 use super::model::Model;
 use super::plan::Plan;
@@ -76,7 +76,12 @@ impl Default for KernelPlan {
 impl KernelPlan {
     /// The sweep at `level_db` re a knee of `knee` (a sine's peak).
     pub fn sweep(&self, knee: f64, level_db: f64) -> Sweep {
-        Sweep::synchronized(self.low_hz, 0.47 * self.rate, self.seconds, knee * 10f64.powf(level_db / 20.0))
+        Sweep::synchronized(
+            self.low_hz,
+            0.47 * self.rate,
+            self.seconds,
+            knee * 10f64.powf(level_db / 20.0),
+        )
     }
 }
 
@@ -118,7 +123,9 @@ pub struct KernelRecord {
 impl KernelRecord {
     /// The rows of `kind` and `order`, ascending in frequency.
     pub fn kernel(&self, kind: KernelKind, order: usize) -> impl Iterator<Item = &KernelRow> {
-        self.rows.iter().filter(move |r| r.kind == kind && r.order == order)
+        self.rows
+            .iter()
+            .filter(move |r| r.kind == kind && r.order == order)
     }
 
     /// The amplitude a row's kernel was measured at (the knee for a
@@ -133,7 +140,10 @@ impl KernelRecord {
     /// A row as its contribution at its level: `|K|·(a/2)^{m−1}` re the
     /// peak of the same kind's linear kernel, dB.
     pub fn contribution_db(&self, row: &KernelRow) -> f64 {
-        let linear = self.kernel(row.kind, 1).map(|r| r.db).fold(f64::NEG_INFINITY, f64::max);
+        let linear = self
+            .kernel(row.kind, 1)
+            .map(|r| r.db)
+            .fold(f64::NEG_INFINITY, f64::max);
         row.db + db((0.5 * self.amplitude(row.kind)).powi(row.order as i32 - 1)) - linear
     }
 }
@@ -141,7 +151,9 @@ impl KernelRecord {
 /// Third-octave centres (base 2) from 20 Hz to 20 kHz: where a
 /// fingerprint samples each kernel.
 pub fn third_octaves() -> Vec<f64> {
-    (-17..=13).map(|k| 1_000.0 * 2f64.powf(f64::from(k) / 3.0)).collect()
+    (-17..=13)
+        .map(|k| 1_000.0 * 2f64.powf(f64::from(k) / 3.0))
+        .collect()
 }
 
 /// The kernels a characterisation measured: one [`Kernels`] per level and
@@ -171,7 +183,10 @@ pub fn measure(model: &Model, plan: &Plan, kernels: &KernelPlan) -> Option<Kerne
         // The operating point is no kernel: the output about its mean.
         let mean = output.iter().sum::<f64>() / output.len() as f64;
         let output: Vec<f64> = output.iter().map(|v| v - mean).collect();
-        levels.push((level, Kernels::measure(&sweep, kernels.rate, &output, kernels.order)?));
+        levels.push((
+            level,
+            Kernels::measure(&sweep, kernels.rate, &output, kernels.order)?,
+        ));
     }
     let all: Vec<Kernels> = levels.iter().map(|(_, k)| k.clone()).collect();
     Some(KernelSet {
@@ -185,7 +200,10 @@ pub fn measure(model: &Model, plan: &Plan, kernels: &KernelPlan) -> Option<Kerne
 impl KernelSet {
     /// The kernels at `level_db` re knee, if measured.
     pub fn at(&self, level_db: f64) -> Option<&Kernels> {
-        self.levels.iter().find(|(l, _)| *l == level_db).map(|(_, k)| k)
+        self.levels
+            .iter()
+            .find(|(l, _)| *l == level_db)
+            .map(|(_, k)| k)
     }
 
     /// [`level_dependence`] of `Gₘ` across the levels over `band`.
@@ -254,7 +272,17 @@ pub const KERNEL_FLOOR_DB: f64 = -100.0;
 /// failure message.
 pub fn diff(committed: &KernelRecord, now: &KernelRecord) -> Vec<String> {
     let mut moved = Vec::new();
-    let header = |r: &KernelRecord| (r.rate, r.knee, r.low_hz, r.high_hz, r.seconds, r.order, r.rows.len());
+    let header = |r: &KernelRecord| {
+        (
+            r.rate,
+            r.knee,
+            r.low_hz,
+            r.high_hz,
+            r.seconds,
+            r.order,
+            r.rows.len(),
+        )
+    };
     if header(committed) != header(now) {
         moved.push(format!(
             "C12 kernels: measured differently (rate, knee, sweep, order or rows: {:?} → {:?})",
@@ -276,7 +304,9 @@ pub fn diff(committed: &KernelRecord, now: &KernelRecord) -> Vec<String> {
         let (dd, dp) = ((a.db - b.db).abs(), dphase.abs());
         if dd > KERNEL_TOLERANCE.0 || dp > KERNEL_TOLERANCE.1 || dd.is_nan() {
             let what = match a.kind {
-                KernelKind::Hammerstein { level_db } => format!("G{} at {level_db:+} dB re knee", a.order),
+                KernelKind::Hammerstein { level_db } => {
+                    format!("G{} at {level_db:+} dB re knee", a.order)
+                }
                 KernelKind::Volterra => format!("V{}", a.order),
             };
             moved.push(format!(

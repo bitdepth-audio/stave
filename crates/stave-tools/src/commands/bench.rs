@@ -9,10 +9,13 @@ use stave_host::note::Note;
 use stave_host::wav;
 use stave_measure::loudness;
 
-use crate::command::{causes, Artefact, CommandError, CommandInfo, Context, Field, Input, Kind, Outcome};
+use crate::command::{
+    causes, Artefact, CommandError, CommandInfo, Context, Field, Input, Kind, Outcome,
+};
 use crate::target::{hold, Target, BLOCK, PRESET, RATE, SET, TARGET};
 
-const SECONDS: Field = Field::flag("seconds", Kind::Number, "Length of the timed run, seconds").default("3");
+const SECONDS: Field =
+    Field::flag("seconds", Kind::Number, "Length of the timed run, seconds").default("3");
 const SIGNAL: Field = Field::flag(
     "signal",
     Kind::String,
@@ -30,8 +33,12 @@ const MEASURE: Field = Field::flag(
     "Level measures, comma-separated: peak, true-peak, rms, lufs-m, lufs-s, lufs-i",
 )
 .default("peak,true-peak,rms,lufs-i");
-const ANALYSIS_WINDOW: Field =
-    Field::flag("analysis_window", Kind::Integer, "Tone-analysis window, frames (at least 64)").default("32768");
+const ANALYSIS_WINDOW: Field = Field::flag(
+    "analysis_window",
+    Kind::Integer,
+    "Tone-analysis window, frames (at least 64)",
+)
+.default("32768");
 
 pub const BENCH: CommandInfo = CommandInfo {
     id: "bench",
@@ -147,8 +154,14 @@ pub const PROCESS: CommandInfo = CommandInfo {
 pub fn process(input: &Input, cx: &mut Context<'_>) -> Result<Outcome, CommandError> {
     let mut cfg = config(input)?;
     cfg.capture = true;
-    let out = input.path("out").ok_or_else(|| CommandError::Usage("process: out is required".into()))?;
-    cx.progress(0.0, None, format!("processing {}", Target::from_input(input)?.display()));
+    let out = input
+        .path("out")
+        .ok_or_else(|| CommandError::Usage("process: out is required".into()))?;
+    cx.progress(
+        0.0,
+        None,
+        format!("processing {}", Target::from_input(input)?.display()),
+    );
     let mut held = hold(input, cx.workspace)?;
     let run = bench::run(held.instance(), &cfg).map_err(|e| CommandError::from_error(&e))?;
     let channels = run.capture.unwrap_or_default();
@@ -157,11 +170,20 @@ pub fn process(input: &Input, cx: &mut Context<'_>) -> Result<Outcome, CommandEr
     let rate = run.report.sample_rate;
     write_wav(&out, rate, channels)?;
     let levels = &run.report.output.levels;
-    let mut text = format!("wrote {} ({n} ch, {frames} frames at {rate} Hz)\n", out.display());
+    let mut text = format!(
+        "wrote {} ({n} ch, {frames} frames at {rate} Hz)\n",
+        out.display()
+    );
     for r in levels {
         let cell = |v: Option<f64>| v.map_or_else(|| "—".to_string(), |v| format!("{v:.2}"));
         let channels: Vec<String> = r.channels.iter().map(|&v| cell(v)).collect();
-        text.push_str(&format!("  {:<10} {:>8} {}  (channels {})\n", r.measure, cell(r.program), r.unit, channels.join(" ")));
+        text.push_str(&format!(
+            "  {:<10} {:>8} {}  (channels {})\n",
+            r.measure,
+            cell(r.program),
+            r.unit,
+            channels.join(" ")
+        ));
     }
     Ok(Outcome::ok(
         json!({
@@ -175,7 +197,9 @@ pub fn process(input: &Input, cx: &mut Context<'_>) -> Result<Outcome, CommandEr
 
 fn write_wav(path: &Path, hz: f64, channels: Vec<Vec<f32>>) -> Result<(), CommandError> {
     if hz.fract() != 0.0 || hz > f64::from(u32::MAX) {
-        return Err(CommandError::Usage(format!("a WAV header holds whole-number rates; {hz} Hz is not")));
+        return Err(CommandError::Usage(format!(
+            "a WAV header holds whole-number rates; {hz} Hz is not"
+        )));
     }
     let audio = wav::Audio {
         sample_rate: hz as u32,
@@ -186,7 +210,10 @@ fn write_wav(path: &Path, hz: f64, channels: Vec<Vec<f32>>) -> Result<(), Comman
 
 /// `KEY@ON:OFF[:VELOCITY][,…]`, seconds; velocity 0..=1, default MIDI 100.
 pub fn parse_notes(s: &str) -> Result<Vec<Note>, CommandError> {
-    s.split(',').filter(|p| !p.trim().is_empty()).map(parse_note).collect()
+    s.split(',')
+        .filter(|p| !p.trim().is_empty())
+        .map(parse_note)
+        .collect()
 }
 
 fn parse_note(part: &str) -> Result<Note, CommandError> {
@@ -230,7 +257,10 @@ mod tests {
         assert_eq!(n[0].velocity, Note::DEFAULT_VELOCITY);
         assert_eq!((n[1].key, n[1].velocity, n[1].on_s), (64, 0.25, 0.5));
         for bad in ["60@0:1:2", "60@1", "60@2:1", "x@0:1", "60@0:1:0.5:9"] {
-            assert!(matches!(parse_notes(bad), Err(CommandError::Usage(m)) if m.contains("notes")), "{bad}");
+            assert!(
+                matches!(parse_notes(bad), Err(CommandError::Usage(m)) if m.contains("notes")),
+                "{bad}"
+            );
         }
     }
 }

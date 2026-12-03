@@ -170,9 +170,16 @@ mod tests {
         assert!(q.push(GestureEvent::Begin { id }));
         let mut admitted = 0;
         for i in 0..200 {
-            admitted += usize::from(q.push(GestureEvent::Value { id, value: f64::from(i) }));
+            admitted += usize::from(q.push(GestureEvent::Value {
+                id,
+                value: f64::from(i),
+            }));
         }
-        assert_eq!(admitted, GESTURE_CAP - 2, "one slot for the Begin, one kept for the End");
+        assert_eq!(
+            admitted,
+            GESTURE_CAP - 2,
+            "one slot for the Begin, one kept for the End"
+        );
         assert!(q.push(GestureEvent::End { id }));
         assert_eq!(q.dropped() as usize, 200 - admitted);
         let events = drain(&q);
@@ -184,16 +191,28 @@ mod tests {
     fn a_refused_begin_refuses_its_end() {
         let q = GestureQueue::new();
         for i in 0..GESTURE_CAP - 1 {
-            assert!(q.push(GestureEvent::Value { id: ParamId(9), value: i as f64 }));
+            assert!(q.push(GestureEvent::Value {
+                id: ParamId(9),
+                value: i as f64
+            }));
         }
         let id = ParamId(4);
-        assert!(!q.push(GestureEvent::Begin { id }), "no room for Begin and End");
+        assert!(
+            !q.push(GestureEvent::Begin { id }),
+            "no room for Begin and End"
+        );
         drain(&q);
-        assert!(!q.push(GestureEvent::End { id }), "the host never saw it begin");
+        assert!(
+            !q.push(GestureEvent::End { id }),
+            "the host never saw it begin"
+        );
         assert!(q.push(GestureEvent::Begin { id }));
         assert!(!q.push(GestureEvent::Begin { id }), "begun once");
         assert!(q.push(GestureEvent::End { id }));
-        assert_eq!(drain(&q), [GestureEvent::Begin { id }, GestureEvent::End { id }]);
+        assert_eq!(
+            drain(&q),
+            [GestureEvent::Begin { id }, GestureEvent::End { id }]
+        );
     }
 }
 
@@ -244,7 +263,10 @@ mod proofs {
                     None => assert_eq!(n_popped, n_pushed, "empty only when drained"),
                 }
             }
-            let held = q.tail.load(Ordering::Relaxed).wrapping_sub(q.head.load(Ordering::Relaxed));
+            let held = q
+                .tail
+                .load(Ordering::Relaxed)
+                .wrapping_sub(q.head.load(Ordering::Relaxed));
             assert_eq!(held as usize, n_pushed - n_popped);
         }
         assert_eq!(q.dropped(), 0);
@@ -260,15 +282,29 @@ mod proofs {
         let q = GestureQueue::new();
         let start: u32 = u32::MAX - u32::from(kani::any::<u8>());
         q.head.store(start, Ordering::Relaxed);
-        q.tail.store(start.wrapping_add(GESTURE_CAP as u32), Ordering::Relaxed);
+        q.tail
+            .store(start.wrapping_add(GESTURE_CAP as u32), Ordering::Relaxed);
         let slot = start as usize % GESTURE_CAP;
         q.kinds[slot].store(1, Ordering::Relaxed);
         q.ids[slot].store(7, Ordering::Relaxed);
-        assert!(!q.push(GestureEvent::Begin { id: ParamId(kani::any()) }));
+        assert!(!q.push(GestureEvent::Begin {
+            id: ParamId(kani::any())
+        }));
         assert_eq!(q.dropped(), 1);
-        assert!(same(q.pop().unwrap(), GestureEvent::Begin { id: ParamId(7) }));
-        assert!(!q.push(GestureEvent::Begin { id: ParamId(kani::any()) }), "needs room for its End too");
-        assert!(q.push(any_event_but_begin_end()), "a Value fits in the freed slot");
+        assert!(same(
+            q.pop().unwrap(),
+            GestureEvent::Begin { id: ParamId(7) }
+        ));
+        assert!(
+            !q.push(GestureEvent::Begin {
+                id: ParamId(kani::any())
+            }),
+            "needs room for its End too"
+        );
+        assert!(
+            q.push(any_event_but_begin_end()),
+            "a Value fits in the freed slot"
+        );
     }
 
     fn any_event_but_begin_end() -> GestureEvent {

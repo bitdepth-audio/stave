@@ -74,7 +74,9 @@ impl fmt::Display for CallError {
             Self::ExtraStateSkipped => {
                 f.write_str("saved without the plugin's extra state: the audio thread held it")
             }
-            Self::WindowRefused(why) => write!(f, "the face could not open in the host's window: {why}"),
+            Self::WindowRefused(why) => {
+                write!(f, "the face could not open in the host's window: {why}")
+            }
         }
     }
 }

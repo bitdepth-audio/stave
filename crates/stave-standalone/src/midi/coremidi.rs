@@ -10,25 +10,47 @@ use super::{Deliver, Parser};
 
 type CFStringRef = *const c_void;
 type MidiRef = u32;
-type ReadProc = unsafe extern "C" fn(list: *const c_void, port_refcon: *mut c_void, conn_refcon: *mut c_void);
+type ReadProc =
+    unsafe extern "C" fn(list: *const c_void, port_refcon: *mut c_void, conn_refcon: *mut c_void);
 
 const UTF8: u32 = 0x0800_0100;
 
 #[link(name = "CoreMIDI", kind = "framework")]
 extern "C" {
     static kMIDIPropertyDisplayName: CFStringRef;
-    fn MIDIClientCreate(name: CFStringRef, notify: *const c_void, refcon: *mut c_void, out: *mut MidiRef) -> i32;
+    fn MIDIClientCreate(
+        name: CFStringRef,
+        notify: *const c_void,
+        refcon: *mut c_void,
+        out: *mut MidiRef,
+    ) -> i32;
     fn MIDIClientDispose(client: MidiRef) -> i32;
-    fn MIDIInputPortCreate(client: MidiRef, name: CFStringRef, read: ReadProc, refcon: *mut c_void, out: *mut MidiRef) -> i32;
+    fn MIDIInputPortCreate(
+        client: MidiRef,
+        name: CFStringRef,
+        read: ReadProc,
+        refcon: *mut c_void,
+        out: *mut MidiRef,
+    ) -> i32;
     fn MIDIGetNumberOfSources() -> usize;
     fn MIDIGetSource(index: usize) -> MidiRef;
     fn MIDIPortConnectSource(port: MidiRef, source: MidiRef, conn_refcon: *mut c_void) -> i32;
-    fn MIDIObjectGetStringProperty(object: MidiRef, property: CFStringRef, out: *mut CFStringRef) -> i32;
+    fn MIDIObjectGetStringProperty(
+        object: MidiRef,
+        property: CFStringRef,
+        out: *mut CFStringRef,
+    ) -> i32;
 }
 
 #[link(name = "CoreFoundation", kind = "framework")]
 extern "C" {
-    fn CFStringCreateWithBytes(alloc: *const c_void, bytes: *const u8, len: isize, encoding: u32, external: u8) -> CFStringRef;
+    fn CFStringCreateWithBytes(
+        alloc: *const c_void,
+        bytes: *const u8,
+        len: isize,
+        encoding: u32,
+        external: u8,
+    ) -> CFStringRef;
     fn CFStringGetCString(s: CFStringRef, buf: *mut c_char, size: isize, encoding: u32) -> u8;
     fn CFRelease(object: *const c_void);
 }
@@ -39,7 +61,9 @@ struct CfString(CFStringRef);
 impl CfString {
     fn new(s: &str) -> Self {
         // SAFETY: the bytes and length are the str's; the default allocator.
-        CfString(unsafe { CFStringCreateWithBytes(core::ptr::null(), s.as_ptr(), s.len() as isize, UTF8, 0) })
+        CfString(unsafe {
+            CFStringCreateWithBytes(core::ptr::null(), s.as_ptr(), s.len() as isize, UTF8, 0)
+        })
     }
 }
 
@@ -69,7 +93,8 @@ fn name_of(source: MidiRef) -> Option<String> {
         return None;
     }
     // SAFETY: CFStringGetCString wrote a nul-terminated string into `buf`.
-    Some(unsafe { core::ffi::CStr::from_ptr(buf.as_ptr()) }.to_string_lossy().into_owned())
+    let name = unsafe { core::ffi::CStr::from_ptr(buf.as_ptr()) };
+    Some(name.to_string_lossy().into_owned())
 }
 
 fn all_sources() -> Vec<(MidiRef, String)> {
@@ -79,7 +104,12 @@ fn all_sources() -> Vec<(MidiRef, String)> {
         .filter_map(|i| {
             // SAFETY: `i` is below the count just read.
             let source = unsafe { MIDIGetSource(i) };
-            (source != 0).then(|| (source, name_of(source).unwrap_or_else(|| format!("MIDI source {}", i + 1))))
+            (source != 0).then(|| {
+                (
+                    source,
+                    name_of(source).unwrap_or_else(|| format!("MIDI source {}", i + 1)),
+                )
+            })
         })
         .collect()
 }
@@ -128,8 +158,13 @@ unsafe extern "C" fn read(list: *const c_void, port_refcon: *mut c_void, conn_re
         // SAFETY: `port_refcon` is the live Receiver the port was made
         // with (freed only after the client is disposed).
         let receiver = unsafe { &*(port_refcon as *const Receiver) };
-        let mut parsers = receiver.parsers.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let Some(parser) = parsers.get_mut(conn_refcon as usize) else { return };
+        let mut parsers = receiver
+            .parsers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(parser) = parsers.get_mut(conn_refcon as usize) else {
+            return;
+        };
         let base = list.cast::<u8>();
         // SAFETY: CoreMIDI hands a valid packet list for the call; the
         // reads follow its layout (MIDIServices.h, MIDIPacketNext).
@@ -145,19 +180,41 @@ unsafe extern "C" fn read(list: *const c_void, port_refcon: *mut c_void, conn_re
                     }
                 }
                 let next = packet.add(PACKET_DATA + length);
-                packet = if cfg!(target_arch = "aarch64") { next.add(next.align_offset(4)) } else { next };
+                packet = if cfg!(target_arch = "aarch64") {
+                    next.add(next.align_offset(4))
+                } else {
+                    next
+                };
             }
         }
     }));
 }
 
-pub(super) fn open(client_name: &str, wanted: &dyn Fn(&str) -> bool, deliver: Deliver) -> Result<Input, String> {
-    let chosen: Vec<MidiRef> = all_sources().into_iter().filter(|(_, n)| wanted(n)).map(|(s, _)| s).collect();
-    let receiver = Box::into_raw(Box::new(Receiver { deliver, parsers: Mutex::new(vec![Parser::default(); chosen.len()]) }));
+pub(super) fn open(
+    client_name: &str,
+    wanted: &dyn Fn(&str) -> bool,
+    deliver: Deliver,
+) -> Result<Input, String> {
+    let chosen: Vec<MidiRef> = all_sources()
+        .into_iter()
+        .filter(|(_, n)| wanted(n))
+        .map(|(s, _)| s)
+        .collect();
+    let receiver = Box::into_raw(Box::new(Receiver {
+        deliver,
+        parsers: Mutex::new(vec![Parser::default(); chosen.len()]),
+    }));
     let mut client = 0;
     let name = CfString::new(client_name);
     // SAFETY: a CFString name, no notification procedure.
-    let status = unsafe { MIDIClientCreate(name.0, core::ptr::null(), core::ptr::null_mut(), &mut client) };
+    let status = unsafe {
+        MIDIClientCreate(
+            name.0,
+            core::ptr::null(),
+            core::ptr::null_mut(),
+            &mut client,
+        )
+    };
     if status != 0 {
         // SAFETY: never shared: no client exists to call back.
         drop(unsafe { Box::from_raw(receiver) });
@@ -168,7 +225,8 @@ pub(super) fn open(client_name: &str, wanted: &dyn Fn(&str) -> bool, deliver: De
     let port_name = CfString::new("in");
     // SAFETY: our client; `read` has the MIDIReadProc signature and the
     // refcon outlives the client (freed in `Input::drop`).
-    let status = unsafe { MIDIInputPortCreate(client, port_name.0, read, receiver.cast(), &mut port) };
+    let status =
+        unsafe { MIDIInputPortCreate(client, port_name.0, read, receiver.cast(), &mut port) };
     if status != 0 {
         return Err(format!("MIDIInputPortCreate failed ({status})"));
     }

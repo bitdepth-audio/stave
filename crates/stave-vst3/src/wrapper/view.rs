@@ -70,7 +70,6 @@ fn host_size(view: &FaceView) -> (i32, i32) {
     (w as i32, h as i32)
 }
 
-
 /// The view box behind a view interface pointer.
 ///
 /// # Safety
@@ -231,7 +230,8 @@ pub(super) unsafe extern "C" fn sv_attached<P: Vst3Export>(
                 // the view refuses, not panics: a GUI fault never latches
                 // the audio instance.
                 if let Err(error) = unsafe { editor.view.attach(parent) } {
-                    let error = stave_core::diagnostics::CallError::WindowRefused(error.to_string());
+                    let error =
+                        stave_core::diagnostics::CallError::WindowRefused(error.to_string());
                     return inst.answer("IPlugView::attached", Err(error));
                 }
                 K_RESULT_OK
@@ -251,7 +251,8 @@ pub(super) unsafe extern "C" fn sv_attached<P: Vst3Export>(
                     return K_RESULT_OK;
                 }
                 if let Err(error) = editor.view.attach(parent as usize as u32) {
-                    let error = stave_core::diagnostics::CallError::WindowRefused(error.to_string());
+                    let error =
+                        stave_core::diagnostics::CallError::WindowRefused(error.to_string());
                     return inst.answer("IPlugView::attached", Err(error));
                 }
                 // SAFETY: `this` is the live box on the UI thread.
@@ -262,7 +263,9 @@ pub(super) unsafe extern "C" fn sv_attached<P: Vst3Export>(
                 } else {
                     // SAFETY: as above; the shared references are gone.
                     unsafe { &mut *this.cast::<EditorBox<P>>() }.view.detach();
-                    let error = stave_core::diagnostics::CallError::WindowRefused("the frame offers no IRunLoop".into());
+                    let error = stave_core::diagnostics::CallError::WindowRefused(
+                        "the frame offers no IRunLoop".into(),
+                    );
                     inst.answer("IPlugView::attached", Err(error))
                 }
             }
@@ -398,7 +401,8 @@ pub(super) const fn build_view_vtbl<P: Vst3Export>() -> IPlugViewVtbl {
 mod run_loop {
     use super::*;
     use stave_vst3_sys::{
-        IEventHandlerVtbl, IRunLoopVtbl, ITimerHandlerVtbl, IID_IEVENT_HANDLER, IID_IRUN_LOOP, IID_ITIMER_HANDLER,
+        IEventHandlerVtbl, IRunLoopVtbl, ITimerHandlerVtbl, IID_IEVENT_HANDLER, IID_IRUN_LOOP,
+        IID_ITIMER_HANDLER,
     };
 
     /// Repaint and input latency: about 60 Hz.
@@ -424,8 +428,14 @@ mod run_loop {
     impl Link {
         pub(super) fn new<P: Vst3Export>() -> Self {
             Link {
-                events: Handler { vtbl: ptr::null(), owner: ptr::null_mut() },
-                timer: Handler { vtbl: ptr::null(), owner: ptr::null_mut() },
+                events: Handler {
+                    vtbl: ptr::null(),
+                    owner: ptr::null_mut(),
+                },
+                timer: Handler {
+                    vtbl: ptr::null(),
+                    owner: ptr::null_mut(),
+                },
                 events_vtbl: IEventHandlerVtbl {
                     query_interface: handler_qi::<P>,
                     add_ref: handler_add_ref::<P>,
@@ -478,7 +488,11 @@ mod run_loop {
         // SAFETY: `this` is one of a live box's handlers (host contract).
         let link = unsafe { &owner::<P>(this).run_loop };
         let is_events = ptr::eq(this.cast::<Handler>(), &link.events);
-        let offered = if is_events { IID_IEVENT_HANDLER } else { IID_ITIMER_HANDLER };
+        let offered = if is_events {
+            IID_IEVENT_HANDLER
+        } else {
+            IID_ITIMER_HANDLER
+        };
         if requested == IID_FUNKNOWN || requested == offered {
             *obj = this.cast();
             // SAFETY: as above.
@@ -504,9 +518,13 @@ mod run_loop {
     fn pump<P: Vst3Export>(editor: &EditorBox<P>, call: &str) {
         // SAFETY: the box's instance reference keeps it alive.
         let inst = unsafe { &*editor.inst };
-        inst.guarded(call, || (), || {
-            editor.view.pump();
-        });
+        inst.guarded(
+            call,
+            || (),
+            || {
+                editor.view.pump();
+            },
+        );
     }
 
     unsafe extern "C" fn on_fd_is_set<P: Vst3Export>(this: *mut FUnknown, _fd: i32) {

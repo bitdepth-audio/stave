@@ -11,6 +11,8 @@
 //! effects.rs   REFERENCES: plate, rotary, tape, opto, converters, mic, instruments
 //! volts.rs     a netlist in volts, its knobs and in-stage sweeps
 //! instance.rs  CatalogInstance / CatalogHandle: a catalog stage running
+//! processor.rs StageProcessor: the real-time half of a split stage
+//! control.rs   StagePort: the main-thread half (params, state, notices)
 //! ```
 
 /// A choice over a static list of option names.
@@ -37,15 +39,19 @@ macro_rules! options_list {
 
 mod catalog;
 mod classics;
+mod control;
 mod effects;
 mod instance;
 mod pedals;
-mod volts;
+mod processor;
 #[cfg(test)]
 mod tests;
+mod volts;
 
 pub use catalog::{CATALOG, REFERENCES};
+pub use control::StagePort;
 pub use instance::{CatalogHandle, CatalogInstance};
+pub use processor::{StageProcessor, SUB_BLOCK};
 
 use stave_core::params::{AnyParam, Params};
 use stave_dsp::{NewtonStats, Stage};

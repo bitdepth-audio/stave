@@ -25,7 +25,9 @@ impl Params for Table {
         3
     }
     fn by_index(&self, index: usize) -> Option<&dyn AnyParam> {
-        [&self.size as &dyn AnyParam, &self.algo, &self.hold].get(index).copied()
+        [&self.size as &dyn AnyParam, &self.algo, &self.hold]
+            .get(index)
+            .copied()
     }
 }
 
@@ -51,13 +53,26 @@ fn rig() -> (Runtime, Arc<Table>, PluginController) {
             Toggle::new(algo).node(),
             stack(vec![
                 on_step(Knob::new(table.size.bind()).node(), algo, 0),
-                on_step(Footswitch::new(table.hold.bind()).node().id("hold"), algo, 1),
+                on_step(
+                    Footswitch::new(table.hold.bind()).node().id("hold"),
+                    algo,
+                    1,
+                ),
             ]),
             Title::new("ROOM").node(),
         ]),
     );
-    let controller = PluginController::new(table.clone(), Telemetry::new(), Vec::new().into(), Box::new(Nowhere));
-    (Runtime::new(face, &stave_raster::BoxText), table, controller)
+    let controller = PluginController::new(
+        table.clone(),
+        Telemetry::new(),
+        Vec::new().into(),
+        Box::new(Nowhere),
+    );
+    (
+        Runtime::new(face, &stave_raster::BoxText),
+        table,
+        controller,
+    )
 }
 
 #[test]
@@ -65,11 +80,23 @@ fn parts_are_found_by_param_name_role_or_node_id() {
     let (rt, _, c) = rig();
     assert_eq!(rt.find(&c, "size"), Some(PartId::Param(ParamId(1))));
     assert_eq!(rt.find(&c, "Algo"), Some(PartId::Param(ParamId(2))));
-    assert_eq!(rt.find(&c, "hold"), Some(PartId::Name("hold")), "a node id names the part");
-    assert_eq!(rt.find(&c, "title"), Some(PartId::Name("title")), "a role names the part");
+    assert_eq!(
+        rt.find(&c, "hold"),
+        Some(PartId::Name("hold")),
+        "a node id names the part"
+    );
+    assert_eq!(
+        rt.find(&c, "title"),
+        Some(PartId::Name("title")),
+        "a role names the part"
+    );
     assert_eq!(rt.find(&c, "nothing"), None);
-    let title = rt.rect(PartId::Name("title")).expect("the title has a rect");
-    let knob = rt.rect(PartId::Param(ParamId(1))).expect("the knob has a rect");
+    let title = rt
+        .rect(PartId::Name("title"))
+        .expect("the title has a rect");
+    let knob = rt
+        .rect(PartId::Param(ParamId(1)))
+        .expect("the knob has a rect");
     assert!(title.y > knob.y, "laid out in column order");
 }
 
@@ -95,7 +122,13 @@ fn content_follows_its_selectors_step() {
     let algo = rt.grabs(&c, PartId::Param(ParamId(2)));
     let hall = algo
         .iter()
-        .find(|g| g.gesture == Gesture::Choose { bind: table.algo.bind(), step: 1 })
+        .find(|g| {
+            g.gesture
+                == Gesture::Choose {
+                    bind: table.algo.bind(),
+                    step: 1,
+                }
+        })
         .expect("a row per option");
     assert!(rt.pointer_down(&c, hall.area.centre(), Mods::default(), 1));
     rt.pointer_up(&c);
@@ -103,7 +136,9 @@ fn content_follows_its_selectors_step() {
     assert!(rt.grabs(&c, knob).is_empty(), "HALL hides the size knob");
     let switch = rt.grabs(&c, hold);
     assert_eq!(switch.len(), 1, "and shows the hold switch");
-    let (id, _) = rt.grab_at(&c, switch[0].area.centre()).expect("grabbable where it shows");
+    let (id, _) = rt
+        .grab_at(&c, switch[0].area.centre())
+        .expect("grabbable where it shows");
     assert_eq!(id, Some(hold));
 }
 

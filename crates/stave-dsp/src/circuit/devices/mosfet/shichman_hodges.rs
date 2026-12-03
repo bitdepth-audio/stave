@@ -198,7 +198,10 @@ impl ShichmanHodges {
 
     /// Which bulk junctions store charge: (bulk–drain, bulk–source).
     pub fn stored_charges(&self) -> [bool; 2] {
-        [!self.bulk_drain_capacitance.is_none(), !self.bulk_source_capacitance.is_none()]
+        [
+            !self.bulk_drain_capacitance.is_none(),
+            !self.bulk_source_capacitance.is_none(),
+        ]
     }
 
     /// `[(q, C); 2]`: the bulk–drain and bulk–source junctions' charges
@@ -240,7 +243,11 @@ impl ShichmanHodges {
             (betap * half, betap * vgst, lambda * beta * half)
         } else {
             let cpart = vds * (vgst - 0.5 * vds);
-            (betap * cpart, betap * vds, betap * (vgst - vds) + lambda * beta * cpart)
+            (
+                betap * cpart,
+                betap * vds,
+                betap * (vgst - vds) + lambda * beta * cpart,
+            )
         };
         [id, gm, gds, -gm * gamma * dsarg]
     }

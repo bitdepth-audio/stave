@@ -41,7 +41,10 @@ impl Wdf {
         self.antialiasing = antialiasing;
         if antialiasing == Antialiasing::Adaa && self.root == NonlinearRoot::Scattering {
             let newton = self.set_nonlinear_root(NonlinearRoot::Newton);
-            debug_assert!(newton.is_ok(), "the Newton root takes any netlist the scattering one does");
+            debug_assert!(
+                newton.is_ok(),
+                "the Newton root takes any netlist the scattering one does"
+            );
         }
         self.prepare(self.sample_rate);
     }
@@ -142,10 +145,13 @@ impl Wdf {
                     &mut self.health,
                 );
             }
-            let mean = self
-                .adaa
-                .kernel
-                .finish(&self.p, &self.work.v, &self.work.q, &self.devices, interior);
+            let mean = self.adaa.kernel.finish(
+                &self.p,
+                &self.work.v,
+                &self.work.q,
+                &self.devices,
+                interior,
+            );
             self.z[nl..].copy_from_slice(mean);
         }
         // Every wave into the root's backward scan at n − ½.
@@ -160,7 +166,11 @@ impl Wdf {
         }
         let z = &self.z;
         let y: f64 = self.probe_row.iter().zip(z).map(|(m, z)| m * z).sum();
-        for (row, &cell) in self.scatter.chunks_exact(cols.max(1)).zip(&self.stateful_cells) {
+        for (row, &cell) in self
+            .scatter
+            .chunks_exact(cols.max(1))
+            .zip(&self.stateful_cells)
+        {
             let b: f64 = row.iter().zip(z).map(|(m, z)| m * z).sum();
             self.forest.cells[cell].alpha = b;
         }
@@ -175,7 +185,10 @@ impl Wdf {
 /// argument to evaluate the plain response at, and the outer factor.
 pub(super) fn holters(zi: Phasor) -> (Phasor, Phasor) {
     let half = Phasor::new(0.5, 0.0);
-    (half.mul(zi.add(zi.mul(zi))), half.mul(Phasor::new(1.0, 0.0).add(zi)))
+    (
+        half.mul(zi.add(zi.mul(zi))),
+        half.mul(Phasor::new(1.0, 0.0).add(zi)),
+    )
 }
 
 #[cfg(test)]

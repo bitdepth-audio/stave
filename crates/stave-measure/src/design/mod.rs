@@ -99,7 +99,11 @@ pub enum Quantity {
     /// Harmonic `harmonic` (2, 3, …) of a sine at `hz` and `amplitude`,
     /// against the output's fundamental, in dB (dBc): one point of a
     /// harmonic-vs-level curve. Harmonics past the bench's limit read NaN.
-    HarmonicDb { hz: f64, amplitude: f64, harmonic: u32 },
+    HarmonicDb {
+        hz: f64,
+        amplitude: f64,
+        harmonic: u32,
+    },
 }
 
 impl Quantity {
@@ -131,7 +135,11 @@ impl Quantity {
             Self::PhaseDegrees { hz } => format!("phase {}", f(hz)),
             Self::GainDb { hz, amplitude } => format!("gain {} @ {amplitude}", f(hz)),
             Self::ThdDb { hz, amplitude } => format!("THD {} @ {amplitude}", f(hz)),
-            Self::HarmonicDb { hz, amplitude, harmonic } => format!("H{harmonic} {} @ {amplitude}", f(hz)),
+            Self::HarmonicDb {
+                hz,
+                amplitude,
+                harmonic,
+            } => format!("H{harmonic} {} @ {amplitude}", f(hz)),
         }
     }
 
@@ -331,14 +339,23 @@ pub struct Parts {
 /// values and its taper.
 fn rotation(netlist: &Netlist, variable: &Variable) -> Option<f64> {
     match variable {
-        Variable::Pot { legs, taper, end_ohms, .. } => {
+        Variable::Pot {
+            legs,
+            taper,
+            end_ohms,
+            ..
+        } => {
             let (a, b) = (netlist.value(&legs[0])?, netlist.value(&legs[1])?);
             let track = a + b - 2.0 * end_ohms;
             Some(taper.position((a - end_ohms) / track))
         }
-        Variable::Rheostat { element, track_ohms, taper, end_ohms, .. } => {
-            Some(taper.position((netlist.value(element)? - end_ohms) / track_ohms))
-        }
+        Variable::Rheostat {
+            element,
+            track_ohms,
+            taper,
+            end_ohms,
+            ..
+        } => Some(taper.position((netlist.value(element)? - end_ohms) / track_ohms)),
         _ => None,
     }
 }
@@ -346,27 +363,55 @@ fn rotation(netlist: &Netlist, variable: &Variable) -> Option<f64> {
 /// Turn a pot or rheostat in `netlist` to `position`, its track as the
 /// parts left it (`base` is the netlist as read: a rheostat's track
 /// scales with its element).
-fn turn(netlist: &mut Netlist, base: &Netlist, variable: &Variable, position: f64) -> Result<(), Error> {
+fn turn(
+    netlist: &mut Netlist,
+    base: &Netlist,
+    variable: &Variable,
+    position: f64,
+) -> Result<(), Error> {
     let fail = |e: stave_dsp::circuit::netlist::NetlistError| Error::Build(e.to_string());
     let missing = |name: &str| Error::Build(format!("no element {name}"));
     // A leg never reaches zero ohms (the solver wants a resistance).
     let floor = |ohms: f64, track: f64| ohms.max(track * 1e-9);
     match variable {
-        Variable::Pot { legs, taper, end_ohms, .. } => {
+        Variable::Pot {
+            legs,
+            taper,
+            end_ohms,
+            ..
+        } => {
             let a = netlist.value(&legs[0]).ok_or_else(|| missing(&legs[0]))?;
             let b = netlist.value(&legs[1]).ok_or_else(|| missing(&legs[1]))?;
             let track = a + b - 2.0 * end_ohms;
             let f = taper.fraction(position);
-            netlist.set_value(&legs[0], floor(end_ohms + track * f, track)).map_err(fail)?;
-            netlist.set_value(&legs[1], floor(end_ohms + track * (1.0 - f), track)).map_err(fail)
+            netlist
+                .set_value(&legs[0], floor(end_ohms + track * f, track))
+                .map_err(fail)?;
+            netlist
+                .set_value(&legs[1], floor(end_ohms + track * (1.0 - f), track))
+                .map_err(fail)
         }
-        Variable::Rheostat { element, track_ohms, taper, end_ohms, .. } => {
+        Variable::Rheostat {
+            element,
+            track_ohms,
+            taper,
+            end_ohms,
+            ..
+        } => {
             let now = netlist.value(element).ok_or_else(|| missing(element))?;
             let was = base.value(element).ok_or_else(|| missing(element))?;
             let track = track_ohms * now / was;
-            netlist.set_value(element, floor(end_ohms + track * taper.fraction(position), track)).map_err(fail)
+            netlist
+                .set_value(
+                    element,
+                    floor(end_ohms + track * taper.fraction(position), track),
+                )
+                .map_err(fail)
         }
-        _ => Err(Error::Build(format!("{} is not a pot or rheostat", variable.name()))),
+        _ => Err(Error::Build(format!(
+            "{} is not a pot or rheostat",
+            variable.name()
+        ))),
     }
 }
 
@@ -396,11 +441,15 @@ impl Parts {
             .netlist
             .variables()
             .iter()
-            .find(|v| v.name() == name && matches!(v, Variable::Pot { .. } | Variable::Rheostat { .. }))
+            .find(|v| {
+                v.name() == name && matches!(v, Variable::Pot { .. } | Variable::Rheostat { .. })
+            })
             .cloned()
             .ok_or_else(|| Error::UnknownParameter(name.clone()))?;
-        let position = rotation(&self.netlist, &variable).ok_or_else(|| Error::Build(format!("{name}: no value")))?;
-        self.parameters.push(Parameter::new(&format!("{name}.position"), position));
+        let position = rotation(&self.netlist, &variable)
+            .ok_or_else(|| Error::Build(format!("{name}: no value")))?;
+        self.parameters
+            .push(Parameter::new(&format!("{name}.position"), position));
         self.settings.push(variable);
         Ok(self)
     }
@@ -414,13 +463,17 @@ impl Parts {
     /// Only the named parts vary; the rest stay at their values.
     pub fn only(mut self, names: &[&str]) -> Result<Self, Error> {
         let names: Vec<String> = names.iter().map(|n| n.to_ascii_lowercase()).collect();
-        if let Some(n) = names.iter().find(|n| !self.parameters.iter().any(|p| p.name == **n)) {
+        if let Some(n) = names
+            .iter()
+            .find(|n| !self.parameters.iter().any(|p| p.name == **n))
+        {
             return Err(Error::UnknownParameter(n.clone()));
         }
         let keep = |name: &str| names.iter().any(|n| n == name);
         self.parameters.retain(|p| keep(&p.name));
         self.parts.retain(|p| keep(&p.name));
-        self.settings.retain(|v| keep(&format!("{}.position", v.name())));
+        self.settings
+            .retain(|v| keep(&format!("{}.position", v.name())));
         Ok(self)
     }
 }
@@ -433,14 +486,17 @@ impl Design for Parts {
     fn build(&self, values: &[f64]) -> Result<Circuit<Dk>, Error> {
         let mut netlist = self.netlist.clone();
         for (part, &v) in self.parts.iter().zip(values) {
-            part.set(&mut netlist, &self.netlist, v).map_err(|e| Error::Build(e.to_string()))?;
+            part.set(&mut netlist, &self.netlist, v)
+                .map_err(|e| Error::Build(e.to_string()))?;
         }
         for (pot, &position) in self.settings.iter().zip(&values[self.parts.len()..]) {
             turn(&mut netlist, &self.netlist, pot, position)?;
         }
         let mut circuit = Circuit::<Dk>::new(&netlist).map_err(|e| Error::Build(e.to_string()))?;
         if let Some(source) = &self.drive {
-            circuit.drive(source).map_err(|e| Error::Build(e.to_string()))?;
+            circuit
+                .drive(source)
+                .map_err(|e| Error::Build(e.to_string()))?;
         }
         Ok(circuit)
     }
@@ -502,13 +558,19 @@ pub fn measure(subject: &mut dyn Subject, quantities: &[Quantity], bench: &Bench
                     _ => h.phase().to_degrees(),
                 }
             }
-            Quantity::GainDb { hz, amplitude } => db(sine(subject, hz, amplitude, bench).0.magnitude()),
+            Quantity::GainDb { hz, amplitude } => {
+                db(sine(subject, hz, amplitude, bench).0.magnitude())
+            }
             Quantity::ThdDb { hz, amplitude } => {
                 let (h, harmonics) = sine(subject, hz, amplitude, bench);
                 let distortion = harmonics.iter().map(|a| a * a).sum::<f64>().sqrt();
                 db(distortion / (h.magnitude() * amplitude))
             }
-            Quantity::HarmonicDb { hz, amplitude, harmonic } => {
+            Quantity::HarmonicDb {
+                hz,
+                amplitude,
+                harmonic,
+            } => {
                 let (h, harmonics) = sine(subject, hz, amplitude, bench);
                 let k = harmonic as usize;
                 match harmonics.get(k.wrapping_sub(2)) {
@@ -521,7 +583,12 @@ pub fn measure(subject: &mut dyn Subject, quantities: &[Quantity], bench: &Bench
 }
 
 /// Each value-set measured, in parallel, results in input order.
-fn evaluate<D: Design>(design: &D, points: &[Vec<f64>], quantities: &[Quantity], bench: &Bench) -> Result<Vec<Vec<f64>>, Error> {
+fn evaluate<D: Design>(
+    design: &D,
+    points: &[Vec<f64>],
+    quantities: &[Quantity],
+    bench: &Bench,
+) -> Result<Vec<Vec<f64>>, Error> {
     let workers = bench.threads.min(points.len()).max(1);
     let run = |i: usize| -> Result<Vec<f64>, Error> {
         let mut subject = design.build(&points[i])?;
@@ -531,10 +598,18 @@ fn evaluate<D: Design>(design: &D, points: &[Vec<f64>], quantities: &[Quantity],
         let handles: Vec<_> = (0..workers)
             .map(|w| {
                 let run = &run;
-                scope.spawn(move || (w..points.len()).step_by(workers).map(|i| (i, run(i))).collect::<Vec<_>>())
+                scope.spawn(move || {
+                    (w..points.len())
+                        .step_by(workers)
+                        .map(|i| (i, run(i)))
+                        .collect::<Vec<_>>()
+                })
             })
             .collect();
-        handles.into_iter().flat_map(|h| h.join().expect("a study thread panicked")).collect()
+        handles
+            .into_iter()
+            .flat_map(|h| h.join().expect("a study thread panicked"))
+            .collect()
     });
     results.sort_by_key(|(i, _)| *i);
     results.into_iter().map(|(_, r)| r).collect()

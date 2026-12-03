@@ -4,11 +4,9 @@
 
 mod analysis;
 mod app;
-mod characterise;
 mod audio;
+mod characterise;
 mod debug_log;
-#[cfg_attr(not(target_os = "macos"), path = "editor_none.rs")]
-mod editor_view;
 mod errors;
 mod project;
 mod samples;
@@ -112,7 +110,8 @@ fn main() -> std::process::ExitCode {
         }
     };
     let launch = launch.app;
-    if let (Some(path), app::CaptureRegion::Editor) = (&launch.screenshot, launch.screenshot_region) {
+    if let (Some(path), app::CaptureRegion::Editor) = (&launch.screenshot, launch.screenshot_region)
+    {
         // A stave plugin's face writes its own picture there, offscreen,
         // once it has run a second (no screen capture, so no other
         // window can show in it); other editors fall back to the screen.
@@ -162,7 +161,15 @@ fn list_roles() {
     for role in Spec::committed().roles {
         let items = match &corpus {
             Ok(c) => match c.role(&role.name) {
-                Ok(items) => format!("{} items: {}", items.len(), items.iter().map(|i| i.name.as_str()).collect::<Vec<_>>().join(", ")),
+                Ok(items) => format!(
+                    "{} items: {}",
+                    items.len(),
+                    items
+                        .iter()
+                        .map(|i| i.name.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
                 Err(_) => "none in the library".into(),
             },
             Err(_) => String::new(),
@@ -191,14 +198,24 @@ fn verify_blessed(path: &std::path::Path, tolerance_db: f64) -> std::process::Ex
                 };
                 if let Some((total, band)) = v.null_nmr {
                     let verdict = stave_measure::perceptual::null::verdict(total, band);
-                    what.push_str(&format!(" ({verdict}: null NMR {total:.1} dB, worst band {band:.1} dB)"));
+                    what.push_str(&format!(
+                        " ({verdict}: null NMR {total:.1} dB, worst band {band:.1} dB)"
+                    ));
                 }
                 match &v.fingerprint_moved {
                     Some(m) if m.is_empty() => what.push_str(", fingerprint holds"),
-                    Some(m) => what.push_str(&format!(", fingerprint moved in {} characteristics", m.len())),
+                    Some(m) => what.push_str(&format!(
+                        ", fingerprint moved in {} characteristics",
+                        m.len()
+                    )),
                     None => {}
                 }
-                println!("{}  {}  {what}  ({})", if ok { "same   " } else { "CHANGED" }, v.label, v.record.display());
+                println!(
+                    "{}  {}  {what}  ({})",
+                    if ok { "same   " } else { "CHANGED" },
+                    v.label,
+                    v.record.display()
+                );
                 for line in v.fingerprint_moved.iter().flatten() {
                     println!("         {line}");
                 }
@@ -272,7 +289,12 @@ enum ArgError {
 /// `1280x800` → `[1280, 800]` (each side at least 200).
 fn parse_size(s: &str) -> Option<[f32; 2]> {
     let (w, h) = s.split_once(['x', 'X'])?;
-    let side = |v: &str| v.trim().parse::<f32>().ok().filter(|n| *n >= 200.0 && n.is_finite());
+    let side = |v: &str| {
+        v.trim()
+            .parse::<f32>()
+            .ok()
+            .filter(|n| *n >= 200.0 && n.is_finite())
+    };
     Some([side(w)?, side(h)?])
 }
 
@@ -325,7 +347,8 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Cli>, ArgError
             }
             "--theme" => {
                 let v = value("--theme")?;
-                l.theme = Some(app::theme::ThemeChoice::parse(&v).ok_or_else(|| bad("--theme", &v))?);
+                l.theme =
+                    Some(app::theme::ThemeChoice::parse(&v).ok_or_else(|| bad("--theme", &v))?);
             }
             "--ui" => {
                 let v = value("--ui")?;
@@ -386,7 +409,8 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Cli>, ArgError
             }
             "--rates" => {
                 let v = value("--rates")?;
-                characterise.rates = characterise::parse_rates(&v).ok_or_else(|| bad("--rates", &v))?;
+                characterise.rates =
+                    characterise::parse_rates(&v).ok_or_else(|| bad("--rates", &v))?;
             }
             "--tier" => {
                 let v = value("--tier")?;
@@ -398,7 +422,11 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Cli>, ArgError
             }
             "--process-block" => {
                 let v = value("--process-block")?;
-                characterise.block = v.parse().ok().filter(|n| *n > 0).ok_or_else(|| bad("--process-block", &v))?;
+                characterise.block = v
+                    .parse()
+                    .ok()
+                    .filter(|n| *n > 0)
+                    .ok_or_else(|| bad("--process-block", &v))?;
             }
             "--report" => characterise.out = Some(PathBuf::from(value("--report")?)),
             "--null" => {
@@ -411,7 +439,9 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Cli>, ArgError
             }
             "--residual" => residual = Some(PathBuf::from(value("--residual")?)),
             "--list-material" => list_material = true,
-            "--export-material" => export_material = Some(PathBuf::from(value("--export-material")?)),
+            "--export-material" => {
+                export_material = Some(PathBuf::from(value("--export-material")?))
+            }
             s if s.starts_with('-') => return Err(ArgError::UnknownOption(arg)),
             _ if l.plugin.is_none() => l.plugin = Some(PathBuf::from(arg)),
             _ => return Err(ArgError::UnexpectedArgument(arg)),
@@ -474,12 +504,37 @@ mod tests {
         assert_eq!(l.commands, ["tool:bench"]);
         assert_eq!(l.view, Some(project::ViewId::Perf));
         assert_eq!(l.theme, Some(app::theme::ThemeChoice::Light));
-        assert_eq!(l.ui, [app::UiFlag::Library(true), app::UiFlag::Panel(false), app::UiFlag::Palette]);
+        assert_eq!(
+            l.ui,
+            [
+                app::UiFlag::Library(true),
+                app::UiFlag::Panel(false),
+                app::UiFlag::Palette
+            ]
+        );
         assert_eq!(l.window, Some([1024.0, 700.0]));
-        assert!(matches!(p("--view nope"), Err(ArgError::InvalidValue { flag: "--view", .. })));
-        assert!(matches!(p("--ui sidebar"), Err(ArgError::InvalidValue { flag: "--ui", .. })));
-        assert!(matches!(p("--window 10x10"), Err(ArgError::InvalidValue { flag: "--window", .. })));
-        assert!(matches!(p("--theme neon"), Err(ArgError::InvalidValue { flag: "--theme", .. })));
+        assert!(matches!(
+            p("--view nope"),
+            Err(ArgError::InvalidValue { flag: "--view", .. })
+        ));
+        assert!(matches!(
+            p("--ui sidebar"),
+            Err(ArgError::InvalidValue { flag: "--ui", .. })
+        ));
+        assert!(matches!(
+            p("--window 10x10"),
+            Err(ArgError::InvalidValue {
+                flag: "--window",
+                ..
+            })
+        ));
+        assert!(matches!(
+            p("--theme neon"),
+            Err(ArgError::InvalidValue {
+                flag: "--theme",
+                ..
+            })
+        ));
     }
 
     #[test]
@@ -507,13 +562,28 @@ mod tests {
         );
         assert!(p("--help").unwrap().is_none());
         assert_eq!(p("--abx-trials 0").err(), invalid("--abx-trials", "0"));
-        assert_eq!(p("--compare x.vst3;drive").err(), invalid("--compare", "x.vst3;drive"));
+        assert_eq!(
+            p("--compare x.vst3;drive").err(),
+            invalid("--compare", "x.vst3;drive")
+        );
     }
 
     #[test]
     fn parses_voicing_options() {
-        let args = ["--compare", "dry;ref", "--compare", "stage:clipper/diode;drive=0.6", "--material",
-            "drum loop", "--trim", "-6", "--abx-trials", "60", "--voicing-dir", "/tmp/v"];
+        let args = [
+            "--compare",
+            "dry;ref",
+            "--compare",
+            "stage:clipper/diode;drive=0.6",
+            "--material",
+            "drum loop",
+            "--trim",
+            "-6",
+            "--abx-trials",
+            "60",
+            "--voicing-dir",
+            "/tmp/v",
+        ];
         let c = parse(args.into_iter().map(String::from)).unwrap().unwrap();
         let v = &c.app.voicing;
         assert_eq!(v.candidates, ["dry;ref", "stage:clipper/diode;drive=0.6"]);
@@ -521,32 +591,82 @@ mod tests {
         assert_eq!((v.trim_db, v.abx_trials), (Some(-6.0), Some(60)));
         assert_eq!(v.dir, Some(PathBuf::from("/tmp/v")));
         assert!(v.wants_voicing());
-        let c = parse(["--verify-blessed", "b", "--tolerance-db", "-90"].into_iter().map(String::from))
-            .unwrap()
-            .unwrap();
-        assert_eq!((c.verify_blessed, c.tolerance_db), (Some(PathBuf::from("b")), -90.0));
+        let c = parse(
+            ["--verify-blessed", "b", "--tolerance-db", "-90"]
+                .into_iter()
+                .map(String::from),
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            (c.verify_blessed, c.tolerance_db),
+            (Some(PathBuf::from("b")), -90.0)
+        );
     }
 
     #[test]
     fn parses_null_options() {
-        let args = ["--null", "stage:clipper/diode", "wav:take.wav", "--material", "role:vocal#2", "--trim", "-3", "--residual", "r.wav"];
+        let args = [
+            "--null",
+            "stage:clipper/diode",
+            "wav:take.wav",
+            "--material",
+            "role:vocal#2",
+            "--trim",
+            "-3",
+            "--residual",
+            "r.wav",
+        ];
         let c = parse(args.into_iter().map(String::from)).unwrap().unwrap();
         let n = c.null.unwrap();
-        assert_eq!((n.a.as_str(), n.b.as_str()), ("stage:clipper/diode", "wav:take.wav"));
-        assert_eq!((n.material.as_deref(), n.trim_db), (Some("role:vocal#2"), -3.0));
+        assert_eq!(
+            (n.a.as_str(), n.b.as_str()),
+            ("stage:clipper/diode", "wav:take.wav")
+        );
+        assert_eq!(
+            (n.material.as_deref(), n.trim_db),
+            (Some("role:vocal#2"), -3.0)
+        );
         assert_eq!(n.residual, Some(PathBuf::from("r.wav")));
         assert!(!c.app.voicing.wants_voicing(), "headless: no window");
-        assert_eq!(p("--null dry").err(), Some(ArgError::MissingValue("--null")));
-        assert!(matches!(p("--null dry x.vst3;drive"), Err(ArgError::InvalidValue { flag: "--null", .. })));
+        assert_eq!(
+            p("--null dry").err(),
+            Some(ArgError::MissingValue("--null"))
+        );
+        assert!(matches!(
+            p("--null dry x.vst3;drive"),
+            Err(ArgError::InvalidValue { flag: "--null", .. })
+        ));
     }
 
     #[test]
     fn parses_characterise_options() {
-        let args = ["--characterise", "stage:circuit/ts808", "--characterise", "au:Some Effect;Drive=1", "--rates",
-            "48000", "--tier", "t0", "--process-block", "128", "--report", "r.md"];
-        let c = parse(args.into_iter().map(String::from)).unwrap().unwrap().characterise;
-        assert_eq!(c.candidates, ["stage:circuit/ts808", "au:Some Effect;Drive=1"]);
-        assert_eq!((c.rates, c.block, c.tier), (vec![48_000.0], 128, stave_test::characterise::Tier::T0));
+        let args = [
+            "--characterise",
+            "stage:circuit/ts808",
+            "--characterise",
+            "au:Some Effect;Drive=1",
+            "--rates",
+            "48000",
+            "--tier",
+            "t0",
+            "--process-block",
+            "128",
+            "--report",
+            "r.md",
+        ];
+        let c = parse(args.into_iter().map(String::from))
+            .unwrap()
+            .unwrap()
+            .characterise;
+        assert_eq!(
+            c.candidates,
+            ["stage:circuit/ts808", "au:Some Effect;Drive=1"]
+        );
+        assert_eq!(
+            (c.rates, c.block, c.tier),
+            (vec![48_000.0], 128, stave_test::characterise::Tier::T0)
+        );
         assert_eq!(c.out, Some(PathBuf::from("r.md")));
         assert!(parse(["--tier", "t9"].into_iter().map(String::from)).is_err());
     }

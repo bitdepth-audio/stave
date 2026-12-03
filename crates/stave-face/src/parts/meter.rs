@@ -4,8 +4,8 @@
 //! XY [`Pad`].
 
 use std::collections::VecDeque;
-use std::vec::Vec;
 use std::sync::Mutex;
+use std::vec::Vec;
 
 use stave_ui::layout::Rect;
 use stave_ui::scene::{pt, Path, Scene, Stroke};
@@ -118,14 +118,25 @@ impl Meter {
     }
     /// The bar's window, centred across the part.
     fn window(&self, r: Rect) -> Rect {
-        Rect { x: r.x + (r.w - METER_W) / 2.0, y: r.y + 3.0, w: METER_W, h: self.height - 6.0 }
+        Rect {
+            x: r.x + (r.w - METER_W) / 2.0,
+            y: r.y + 3.0,
+            w: METER_W,
+            h: self.height - 6.0,
+        }
     }
     fn level(&self, v: f64) -> f64 {
         match self.reading {
             Reading::Unit => v.clamp(0.0, 1.0),
-            Reading::Reduction => ((v.abs() - self.range.0) / (self.range.1 - self.range.0)).clamp(0.0, 1.0),
+            Reading::Reduction => {
+                ((v.abs() - self.range.0) / (self.range.1 - self.range.0)).clamp(0.0, 1.0)
+            }
             Reading::Db | Reading::Linear => {
-                let db = if self.reading == Reading::Linear { 20.0 * v.abs().max(1e-9).log10() } else { v };
+                let db = if self.reading == Reading::Linear {
+                    20.0 * v.abs().max(1e-9).log10()
+                } else {
+                    v
+                };
                 ((db - self.range.0) / (self.range.1 - self.range.0)).clamp(0.0, 1.0)
             }
         }
@@ -139,7 +150,10 @@ impl Part for Meter {
         match self.label {
             Some(l) => {
                 let lw = fonts.width(l, ty.caption_size, &ty.caption) + th.space(0);
-                (w.max(lw), self.height + th.line(ty.caption_size) + 1.5 * th.space(0))
+                (
+                    w.max(lw),
+                    self.height + th.line(ty.caption_size) + 1.5 * th.space(0),
+                )
             }
             None => (w, self.height),
         }
@@ -150,7 +164,13 @@ impl Part for Meter {
         if let Some(l) = self.label {
             let th = cx.theme;
             let ty = &th.typography;
-            cx.scene.text_in(pt(r.x + r.w / 2.0, r.y + r.h - th.space(0)), l, ty.caption_size, th.palette.ink_soft, ty.caption);
+            cx.scene.text_in(
+                pt(r.x + r.w / 2.0, r.y + r.h - th.space(0)),
+                l,
+                ty.caption_size,
+                th.palette.ink_soft,
+                ty.caption,
+            );
         }
     }
 
@@ -168,9 +188,16 @@ impl Part for Meter {
             };
             // A level runs hot at its top; reduction is never "hot".
             let hot = self.hang == Hang::Bottom && i >= SEGMENTS - 3;
-            let base = if hot { Color::rgba(1.0, 0.32, 0.2, 1.0) } else { th.palette.phosphor };
+            let base = if hot {
+                Color::rgba(1.0, 0.32, 0.2, 1.0)
+            } else {
+                th.palette.phosphor
+            };
             let c = if i < lit { base } else { with_alpha(base, 0.1) };
-            s.solid(Path::rect(pt(win.x + 2.5, y + 0.6), win.w - 5.0, seg_h - 1.2), c);
+            s.solid(
+                Path::rect(pt(win.x + 2.5, y + 0.6), win.w - 5.0, seg_h - 1.2),
+                c,
+            );
         }
         glass_over(f, s, win, 3.0);
     }
@@ -235,7 +262,12 @@ impl Trace {
         leaf(self, w, h)
     }
     fn screen(&self, r: Rect) -> Rect {
-        Rect { x: r.x + 3.0, y: r.y + 3.0, w: self.w, h: self.h }
+        Rect {
+            x: r.x + 3.0,
+            y: r.y + 3.0,
+            w: self.w,
+            h: self.h,
+        }
     }
 }
 
@@ -264,27 +296,50 @@ impl Part for Trace {
             .enumerate()
             .map(|(i, v)| {
                 let t = ((v - lo) / (hi - lo)).clamp(0.0, 1.0);
-                pt(sc.x + sc.w - (h.len() - 1 - i) as f64 * 2.0, sc.y + sc.h - 4.0 - t * (sc.h - 8.0))
+                pt(
+                    sc.x + sc.w - (h.len() - 1 - i) as f64 * 2.0,
+                    sc.y + sc.h - 4.0 - t * (sc.h - 8.0),
+                )
             })
             .collect();
         if self.bipolar {
             let mid = sc.y + sc.h / 2.0;
-            s.stroke(Path::new().move_to(pt(sc.x, mid)).line_to(pt(sc.x + sc.w, mid)), Stroke::new(with_alpha(th.palette.phosphor, 0.35), 1.0));
+            s.stroke(
+                Path::new()
+                    .move_to(pt(sc.x, mid))
+                    .line_to(pt(sc.x + sc.w, mid)),
+                Stroke::new(with_alpha(th.palette.phosphor, 0.35), 1.0),
+            );
             if let (Some(first), Some(last)) = (pts.first(), pts.last()) {
                 let mut area = Path::new().move_to(pt(first.x, mid));
                 for &p in &pts {
                     area = area.line_to(p);
                 }
-                s.solid(area.line_to(pt(last.x, mid)).close(), with_alpha(th.palette.phosphor, 0.16));
+                s.solid(
+                    area.line_to(pt(last.x, mid)).close(),
+                    with_alpha(th.palette.phosphor, 0.16),
+                );
             }
         }
         if pts.len() > 1 {
-            s.stroke(Path::polyline(&pts), Stroke::round(with_alpha(th.palette.phosphor, 0.2), 4.0));
-            s.stroke(Path::polyline(&pts), Stroke::round(th.palette.phosphor, 1.4));
+            s.stroke(
+                Path::polyline(&pts),
+                Stroke::round(with_alpha(th.palette.phosphor, 0.2), 4.0),
+            );
+            s.stroke(
+                Path::polyline(&pts),
+                Stroke::round(th.palette.phosphor, 1.4),
+            );
         }
         if let Some(l) = self.label {
             let ty = &th.typography;
-            s.text_in(pt(sc.x + 8.0, sc.y + 13.0), l, ty.caption_size, with_alpha(th.palette.phosphor, 0.7), ty.caption.align(stave_ui::scene::TextAlign::Left));
+            s.text_in(
+                pt(sc.x + 8.0, sc.y + 13.0),
+                l,
+                ty.caption_size,
+                with_alpha(th.palette.phosphor, 0.7),
+                ty.caption.align(stave_ui::scene::TextAlign::Left),
+            );
         }
         glass_over(f, s, sc, 6.0);
     }
@@ -293,8 +348,14 @@ impl Part for Trace {
         Reads::taps(&[self.tap])
     }
 
-    fn animating(&self, _f: &Frame<'_>) -> bool {
-        true
+    /// Scrolling moves the picture until the screen is one flat line at
+    /// the tap's value; from there it shows nothing new (a change of the
+    /// tap repaints it, and it scrolls again).
+    fn animating(&self, f: &Frame<'_>) -> bool {
+        let now = f.tap(self.tap).to_bits();
+        let history = self.history.lock().unwrap_or_else(|e| e.into_inner());
+        history.values.len() < (self.w / 2.0) as usize
+            || history.values.iter().any(|v| v.to_bits() != now)
     }
 }
 
@@ -318,7 +379,12 @@ impl Pad {
         leaf(self, w, h)
     }
     fn screen(&self, r: Rect) -> Rect {
-        Rect { x: r.x + 3.0, y: r.y + 3.0, w: self.w, h: self.h }
+        Rect {
+            x: r.x + 3.0,
+            y: r.y + 3.0,
+            w: self.w,
+            h: self.h,
+        }
     }
 }
 
@@ -334,13 +400,29 @@ impl Part for Pad {
         let (vx, vy) = (f.value(self.x), f.value(self.y));
         let p = pt(sc.x + vx * sc.w, sc.y + (1.0 - vy) * sc.h);
         let faint = with_alpha(th.palette.phosphor, 0.25);
-        s.stroke(Path::new().move_to(pt(p.x, sc.y)).line_to(pt(p.x, sc.y + sc.h)), Stroke::new(faint, 1.0));
-        s.stroke(Path::new().move_to(pt(sc.x, p.y)).line_to(pt(sc.x + sc.w, p.y)), Stroke::new(faint, 1.0));
+        s.stroke(
+            Path::new()
+                .move_to(pt(p.x, sc.y))
+                .line_to(pt(p.x, sc.y + sc.h)),
+            Stroke::new(faint, 1.0),
+        );
+        s.stroke(
+            Path::new()
+                .move_to(pt(sc.x, p.y))
+                .line_to(pt(sc.x + sc.w, p.y)),
+            Stroke::new(faint, 1.0),
+        );
         s.solid(Path::circle(p, 9.0), with_alpha(th.palette.phosphor, 0.18));
         s.solid(Path::circle(p, 4.5), th.palette.phosphor);
         let ty = &th.typography;
         let text = format_xy(f, self.x, self.y);
-        s.text_in(pt(sc.x + sc.w - 8.0, sc.y + sc.h - 8.0), text, ty.caption_size, with_alpha(th.palette.phosphor, 0.75), ty.value.align(stave_ui::scene::TextAlign::Right));
+        s.text_in(
+            pt(sc.x + sc.w - 8.0, sc.y + sc.h - 8.0),
+            text,
+            ty.caption_size,
+            with_alpha(th.palette.phosphor, 0.75),
+            ty.value.align(stave_ui::scene::TextAlign::Right),
+        );
         glass_over(f, s, sc, 6.0);
     }
 
@@ -348,7 +430,11 @@ impl Part for Pad {
         let sc = self.screen(r);
         out.push(Grab {
             area: Area::Rect(sc),
-            gesture: Gesture::Pad { x: self.x, y: self.y, area: sc },
+            gesture: Gesture::Pad {
+                x: self.x,
+                y: self.y,
+                area: sc,
+            },
         });
     }
 
@@ -358,6 +444,9 @@ impl Part for Pad {
 }
 
 fn format_xy(f: &Frame<'_>, x: Bind, y: Bind) -> std::string::String {
-    std::format!("{}  {}", f.controller.value_text(x.id), f.controller.value_text(y.id))
+    std::format!(
+        "{}  {}",
+        f.controller.value_text(x.id),
+        f.controller.value_text(y.id)
+    )
 }
-

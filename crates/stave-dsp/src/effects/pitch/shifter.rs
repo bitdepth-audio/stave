@@ -84,7 +84,7 @@ struct Anchor {
 /// # Valid ranges
 ///
 /// Shifts within the `range` given at construction (`±12` semitones by
-/// default, up to `±36`); the latency is fixed by it,
+/// default, up to `±48`); the latency is fixed by it,
 /// `N/2 + ⌈(N/2 + 8)/α_min⌉ + N/2 + 2` samples (4 114 at 48 kHz for ±12).
 /// Monophonic voice keeps its formants better through [`Psola`](super::Psola).
 ///
@@ -140,12 +140,15 @@ impl PhaseVocoder {
     /// 48 kHz).
     pub const WINDOW: Seconds = ms(40.0);
 
+    /// The widest range, semitones either way (four octaves).
+    pub const MAX_RANGE: f64 = 48.0;
+
     /// A shifter over `range` semitones either way (it sets the
     /// latency), unshifted until [`set_shift`](Self::set_shift).
     ///
     /// # Panics
     ///
-    /// If `range` is outside `0..=36` semitones.
+    /// If `range` is outside `0..=48` semitones.
     pub fn new(reconstruction: Reconstruction, range: Semitones) -> Self {
         Self::with_window(reconstruction, range, Self::WINDOW)
     }
@@ -155,7 +158,10 @@ impl PhaseVocoder {
     /// smears transients more, for more latency.
     pub fn with_window(reconstruction: Reconstruction, range: Semitones, window: Seconds) -> Self {
         let range = f64::from(range.get());
-        assert!((0.0..=36.0).contains(&range), "PhaseVocoder range {range} outside 0..=36 semitones");
+        assert!(
+            (0.0..=Self::MAX_RANGE).contains(&range),
+            "PhaseVocoder range {range} outside 0..=48 semitones"
+        );
         let mut s = Self {
             reconstruction,
             range,
@@ -209,7 +215,8 @@ impl PhaseVocoder {
         let highest = (self.range / 12.0).exp2();
         self.latency = n / 2 + ((n / 2 + 8) as f64 / lowest).ceil() as usize + n / 2 + 2;
         let fewest_hop = (n as f64 / (4.0 * highest)).round().max(1.0);
-        self.anchors = vec![Anchor::default(); (self.latency as f64 / fewest_hop).ceil() as usize + 8];
+        self.anchors =
+            vec![Anchor::default(); (self.latency as f64 / fewest_hop).ceil() as usize + 8];
         let span = ((self.latency + 3 * n) as f64 * (highest + 1.0)) as usize + 4 * n;
         let ring = span.next_power_of_two();
         self.acc = vec![0.0; ring];
@@ -286,7 +293,11 @@ impl PhaseVocoder {
         let frame = *self.anchor(1);
         let first = self.vocoder.waiting() == self.made;
         let start = frame.start.round() as i64;
-        let hop = if first { n / 4 } else { (start - self.last_start).max(1) as usize };
+        let hop = if first {
+            n / 4
+        } else {
+            (start - self.last_start).max(1) as usize
+        };
         let cutoff = if frame.ratio > 1.0 {
             ((n / 2) as f64 * 0.95 / frame.ratio) as usize
         } else {
@@ -367,7 +378,11 @@ impl Stage for PhaseVocoder {
                     "PhaseVocoder read {r} past the finished {}",
                     self.finished
                 );
-                let (top, frac) = if frac > 0.0 { (i + 8, 1.0 - frac) } else { (i + 7, 0.0) };
+                let (top, frac) = if frac > 0.0 {
+                    (i + 8, 1.0 - frac)
+                } else {
+                    (i + 7, 0.0)
+                };
                 let mask = self.out.len() - 1;
                 let mut taps = [0.0f32; 16];
                 for (k, t) in taps.iter_mut().enumerate() {

@@ -238,20 +238,35 @@ unsafe extern "C" fn ls_qi(_t: *mut IBStream, _i: *const Tuid, _o: *mut *mut c_v
 unsafe extern "C" fn ls_ref(_t: *mut IBStream) -> u32 {
     1
 }
-unsafe extern "C" fn ls_read(_t: *mut IBStream, _b: *mut c_void, n: i32, read: *mut i32) -> Tresult {
+unsafe extern "C" fn ls_read(
+    _t: *mut IBStream,
+    _b: *mut c_void,
+    n: i32,
+    read: *mut i32,
+) -> Tresult {
     // Writes nothing (the buffer is only `n` long) but reports `n + 1`.
     if !read.is_null() {
         unsafe { *read = n + 1 };
     }
     K_RESULT_OK
 }
-unsafe extern "C" fn ls_write(_t: *mut IBStream, _b: *mut c_void, _n: i32, written: *mut i32) -> Tresult {
+unsafe extern "C" fn ls_write(
+    _t: *mut IBStream,
+    _b: *mut c_void,
+    _n: i32,
+    written: *mut i32,
+) -> Tresult {
     if !written.is_null() {
         unsafe { *written = 0 };
     }
     K_RESULT_FALSE
 }
-unsafe extern "C" fn ls_seek(_t: *mut IBStream, _pos: i64, _mode: i32, result: *mut i64) -> Tresult {
+unsafe extern "C" fn ls_seek(
+    _t: *mut IBStream,
+    _pos: i64,
+    _mode: i32,
+    result: *mut i64,
+) -> Tresult {
     if !result.is_null() {
         unsafe { *result = 0 };
     }

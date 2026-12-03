@@ -143,7 +143,9 @@ pub fn outline(body: &str) -> Vec<(u8, String, String)> {
         };
         let Some(close) = rest.find('>') else { break };
         let attrs = &rest[1..close];
-        let Some(id) = attr(attrs, "id") else { continue };
+        let Some(id) = attr(attrs, "id") else {
+            continue;
+        };
         let end = rest.find(&format!("</h{level}>")).unwrap_or(rest.len());
         let inner = &rest[close + 1..end];
         let text = text_of(inner).trim_start_matches('§').trim().to_string();
@@ -195,7 +197,11 @@ pub fn layout(p: &Page, version: &str) -> String {
 </head>
 <body data-root="{r}">
 "#,
-        title = if p.section == Section::Home { "Stave — the Rust audio plugin framework".to_string() } else { format!("{} · Stave", esc(&p.title)) },
+        title = if p.section == Section::Home {
+            "Stave — the Rust audio plugin framework".to_string()
+        } else {
+            format!("{} · Stave", esc(&p.title))
+        },
         desc = esc(&p.description),
     );
     h.push_str(&masthead(&r, p.section, version));
@@ -209,8 +215,17 @@ pub fn layout(p: &Page, version: &str) -> String {
         for g in &p.sidebar {
             match &g.path {
                 Some(path) => {
-                    let cur = if *path == p.path { " aria-current=\"page\"" } else { "" };
-                    let _ = write!(h, "<h4><a href=\"{}\"{cur}>{}</a></h4>", rel(&p.path, path), esc(&g.title));
+                    let cur = if *path == p.path {
+                        " aria-current=\"page\""
+                    } else {
+                        ""
+                    };
+                    let _ = write!(
+                        h,
+                        "<h4><a href=\"{}\"{cur}>{}</a></h4>",
+                        rel(&p.path, path),
+                        esc(&g.title)
+                    );
                 }
                 None => {
                     let _ = write!(h, "<h4>{}</h4>", esc(&g.title));
@@ -218,8 +233,17 @@ pub fn layout(p: &Page, version: &str) -> String {
             }
             h.push_str("<ul>");
             for l in &g.links {
-                let cur = if l.path == p.path { " aria-current=\"page\"" } else { "" };
-                let _ = write!(h, "<li><a href=\"{}\"{cur}>{}</a></li>", rel(&p.path, &l.path), esc(&l.title));
+                let cur = if l.path == p.path {
+                    " aria-current=\"page\""
+                } else {
+                    ""
+                };
+                let _ = write!(
+                    h,
+                    "<li><a href=\"{}\"{cur}>{}</a></li>",
+                    rel(&p.path, &l.path),
+                    esc(&l.title)
+                );
             }
             h.push_str("</ul>");
         }
@@ -235,10 +259,20 @@ pub fn layout(p: &Page, version: &str) -> String {
         if p.prev.is_some() || p.next.is_some() {
             h.push_str("<nav class=\"pager\" aria-label=\"Pages\">");
             if let Some(l) = &p.prev {
-                let _ = write!(h, "<a class=\"prev\" href=\"{}\"><span>Previous</span>{}</a>", rel(&p.path, &l.path), esc(&l.title));
+                let _ = write!(
+                    h,
+                    "<a class=\"prev\" href=\"{}\"><span>Previous</span>{}</a>",
+                    rel(&p.path, &l.path),
+                    esc(&l.title)
+                );
             }
             if let Some(l) = &p.next {
-                let _ = write!(h, "<a class=\"next\" href=\"{}\"><span>Next</span>{}</a>", rel(&p.path, &l.path), esc(&l.title));
+                let _ = write!(
+                    h,
+                    "<a class=\"next\" href=\"{}\"><span>Next</span>{}</a>",
+                    rel(&p.path, &l.path),
+                    esc(&l.title)
+                );
             }
             h.push_str("</nav>");
         }
@@ -249,9 +283,15 @@ pub fn layout(p: &Page, version: &str) -> String {
         // Outline.
         let toc = outline(&p.body);
         if !p.wide && toc.len() > 1 {
-            h.push_str("<aside class=\"outline\" aria-label=\"On this page\"><h4>On this page</h4><ul>");
+            h.push_str(
+                "<aside class=\"outline\" aria-label=\"On this page\"><h4>On this page</h4><ul>",
+            );
             for (level, id, text) in toc {
-                let _ = write!(h, "<li class=\"l{level}\"><a href=\"#{id}\">{}</a></li>", esc(&text));
+                let _ = write!(
+                    h,
+                    "<li class=\"l{level}\"><a href=\"#{id}\">{}</a></li>",
+                    esc(&text)
+                );
             }
             h.push_str("</ul></aside>");
         }
@@ -277,8 +317,16 @@ fn masthead(r: &str, current: Section, version: &str) -> String {
         home = if r.is_empty() { "./" } else { r },
     );
     for &(s, title, path) in Section::Home.nav() {
-        let cur = if s == current { " aria-current=\"true\"" } else { "" };
-        let _ = write!(h, "<a href=\"{r}{}\"{cur}>{title}</a>", path.trim_end_matches("index.html"));
+        let cur = if s == current {
+            " aria-current=\"true\""
+        } else {
+            ""
+        };
+        let _ = write!(
+            h,
+            "<a href=\"{r}{}\"{cur}>{title}</a>",
+            path.trim_end_matches("index.html")
+        );
     }
     let _ = write!(
         h,

@@ -123,7 +123,9 @@ impl Dk {
             self.prepare_variables(s, &m, cols)?;
         }
         self.tail = self.estimate_tail();
-        self.adaa.kernel.find_one_port(&self.bq, self.n, &self.k, &self.devices);
+        self.adaa
+            .kernel
+            .find_one_port(&self.bq, self.n, &self.k, &self.devices);
         self.work.decompose(&self.k, &self.devices);
         Ok(())
     }
@@ -172,7 +174,9 @@ impl Dk {
         };
         let mut converged = {
             self.work.v.iter_mut().for_each(|v| *v = 0.0);
-            self.work.newton(&p0, &k_dc, &mut self.devices, 0.0, &newton).converged
+            self.work
+                .newton(&p0, &k_dc, &mut self.devices, 0.0, &newton)
+                .converged
         };
         let mut p = vec![0.0; nv];
         // Source stepping: every source scaled from 0 to its value, each
@@ -190,7 +194,10 @@ impl Dk {
             for s in 1..=steps {
                 let f = f64::from(s) / f64::from(steps);
                 p.iter_mut().zip(&p0).for_each(|(p, p0)| *p = f * p0);
-                converged = self.work.newton(&p, &k_dc, &mut self.devices, 0.0, &newton).converged;
+                converged = self
+                    .work
+                    .newton(&p, &k_dc, &mut self.devices, 0.0, &newton)
+                    .converged;
                 if !converged {
                     break;
                 }
@@ -243,7 +250,12 @@ impl Dk {
     /// The circuit linearised at its operating point, for input column
     /// `input`: `(A, B, C, D)` with `x' = A·x + B·u`, `y = C·x + D·u`.
     fn linearised(&self, input: usize) -> (Vec<f64>, Vec<f64>, Vec<f64>, f64) {
-        let (nx, nu, nq, nv) = (self.x.len(), self.inputs.len(), self.nq, self.controls.len());
+        let (nx, nu, nq, nv) = (
+            self.x.len(),
+            self.inputs.len(),
+            self.nq,
+            self.controls.len(),
+        );
         let mut work = self.work.clone();
         let mut devices = self.devices.clone();
         if self.uic {

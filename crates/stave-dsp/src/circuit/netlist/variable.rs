@@ -64,9 +64,13 @@ impl Taper {
     pub fn reversed(self) -> Self {
         match self {
             Self::Linear => Self::Linear,
-            Self::Exponential { midpoint } => Self::Exponential { midpoint: 1.0 - midpoint },
+            Self::Exponential { midpoint } => Self::Exponential {
+                midpoint: 1.0 - midpoint,
+            },
             Self::Curve(law) => Self::Curve(law.reversed()),
-            Self::Symmetric { midpoint } => Self::Symmetric { midpoint: 1.0 - midpoint },
+            Self::Symmetric { midpoint } => Self::Symmetric {
+                midpoint: 1.0 - midpoint,
+            },
         }
     }
 
@@ -301,7 +305,9 @@ impl Netlist {
     pub fn add_variable(&mut self, variable: Variable) -> Result<(), NetlistError> {
         let name = variable.name();
         if self.variables.iter().any(|v| v.name() == name) {
-            return Err(NetlistError::Duplicate { name: name.to_string() });
+            return Err(NetlistError::Duplicate {
+                name: name.to_string(),
+            });
         }
         let capacitor = matches!(variable, Variable::Capacitor { .. });
         let elements = variable.elements();
@@ -317,10 +323,19 @@ impl Netlist {
                 .kind;
             match (capacitor, kind) {
                 (false, ElementKind::Resistor { .. }) | (true, ElementKind::Capacitor { .. }) => {}
-                (false, _) => return Err(refuse(element, "a pot, rheostat or variable resistor is a resistor")),
+                (false, _) => {
+                    return Err(refuse(
+                        element,
+                        "a pot, rheostat or variable resistor is a resistor",
+                    ))
+                }
                 (true, _) => return Err(refuse(element, "a variable capacitor is a capacitor")),
             }
-            if self.variables.iter().any(|v| v.elements().contains(element)) {
+            if self
+                .variables
+                .iter()
+                .any(|v| v.elements().contains(element))
+            {
                 return Err(refuse(element, "already part of another variable"));
             }
         }
@@ -334,9 +349,19 @@ impl Netlist {
                 return Err(refuse(name, "a rheostat's track is positive and finite"));
             }
         }
-        if let Variable::Switch { on_ohms, off_ohms, .. } = &variable {
-            if !(on_ohms.is_finite() && off_ohms.is_finite() && *on_ohms > 0.0 && off_ohms > on_ohms) {
-                return Err(refuse(name, "a switch is a positive resistance, open above closed"));
+        if let Variable::Switch {
+            on_ohms, off_ohms, ..
+        } = &variable
+        {
+            if !(on_ohms.is_finite()
+                && off_ohms.is_finite()
+                && *on_ohms > 0.0
+                && off_ohms > on_ohms)
+            {
+                return Err(refuse(
+                    name,
+                    "a switch is a positive resistance, open above closed",
+                ));
             }
         }
         self.variables.push(variable);

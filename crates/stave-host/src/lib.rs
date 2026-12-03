@@ -6,7 +6,9 @@
 //! ```text
 //! plugin/    VST3 hosting → LoadedPlugin
 //! au/        Audio Unit hosting on macOS → AuInstance (offline)
+//! clap/      CLAP hosting (clack) → ClapInstance
 //! instance   the Instance trait: the seam everything measures through
+//! realtime   the engine API: a plugin split into Processor + Controller
 //! adapt      Instance ↔ System, and any stave-dsp Stage as an Instance
 //! param      one parameter model (Param, core's words), lookup by name
 //! stages     stave-dsp stages by name, loadable like plugins
@@ -24,16 +26,18 @@ pub mod adapt;
 #[cfg(target_os = "macos")]
 pub mod au;
 pub mod bench;
+pub mod clap;
 pub mod config;
 pub mod counters;
+pub mod drive;
 pub mod instance;
+pub mod note;
 pub mod opened;
 pub mod param;
-pub mod stages;
-pub mod note;
 pub mod plugin;
-pub mod drive;
+pub mod realtime;
 pub mod response;
+pub mod stages;
 pub mod validate;
 pub mod wav;
 

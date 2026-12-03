@@ -38,8 +38,19 @@ pub(crate) struct Woodbury {
 
 impl Woodbury {
     /// `q` is `k`×`k`, `u` `rows`×`k`, `w` `k`×`cols`, `base` `rows`×`cols`.
-    pub fn new(k: usize, rows: usize, cols: usize, q: Vec<f64>, u: Vec<f64>, w: Vec<f64>, base: Vec<f64>) -> Self {
-        debug_assert_eq!((q.len(), u.len(), w.len(), base.len()), (k * k, rows * k, k * cols, rows * cols));
+    pub fn new(
+        k: usize,
+        rows: usize,
+        cols: usize,
+        q: Vec<f64>,
+        u: Vec<f64>,
+        w: Vec<f64>,
+        base: Vec<f64>,
+    ) -> Self {
+        debug_assert_eq!(
+            (q.len(), u.len(), w.len(), base.len()),
+            (k * k, rows * k, k * cols, rows * cols)
+        );
         Self {
             k,
             rows,

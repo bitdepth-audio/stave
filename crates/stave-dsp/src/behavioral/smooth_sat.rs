@@ -121,7 +121,10 @@ impl SmoothSat {
             hf_db: 4.0,
             pre: Biquad::passthrough(),
             post: Biquad::passthrough(),
-            dc: Biquad::new(FilterSpec::Highpass { frequency: Hz::new(5.0), q: 0.707 }),
+            dc: Biquad::new(FilterSpec::Highpass {
+                frequency: Hz::new(5.0),
+                q: 0.707,
+            }),
         };
         s.rebuild_weights();
         s

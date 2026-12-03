@@ -106,16 +106,16 @@ pub mod route;
 mod voice;
 
 pub use stave_core::{
-    block, budget, buffer, controller, cost_taps, diagnostics, environment, event, info, params, preset,
-    process, solver_taps, state, telemetry, units,
-};
-pub use stave_core::{
-    AuCodes, Aux, Block, Budget, Channels, Controller, CostTapIds, CostTaps, Environment, Event, EventCursor,
-    EventKind, Feature, Info,
-    InputBuffer, LaneFrame, Lanes, Layout, NoteEvent, NoteKind, Normalized, OutputBuffer, ParamId,
-    Peaks, Preset, SolverTapIds, SolverTaps, Tail, Tap, TapId, Telemetry, Transport,
+    block, budget, buffer, controller, cost_taps, diagnostics, environment, event, expression,
+    info, params, preset, process, solver_taps, state, telemetry, units,
 };
 pub use stave_core::{brk_if, cost_tap_ids, param_enum, probe, solver_tap_ids};
+pub use stave_core::{
+    AuCodes, Aux, Block, Budget, Channels, Controller, CostTapIds, CostTaps, Environment, Event,
+    EventCursor, EventKind, Expression, ExpressionEvent, ExpressionKind, Feature, Info,
+    InputBuffer, LaneFrame, Lanes, Layout, Normalized, NoteEvent, NoteKind, OutputBuffer, ParamId,
+    Peaks, Preset, SolverTapIds, SolverTaps, Tail, Tap, TapId, Telemetry, Transport,
+};
 /// `#[derive(Params)]`: the parameter table of a struct of params.
 pub use stave_macros::StaveParams as Params;
 /// `#[derive(Smoothers)]`: a group of [`Smoother`](params::Smoother)s
@@ -155,7 +155,7 @@ pub use stave_macros::StaveParams as Params;
 pub use stave_macros::StaveSmoothers as Smoothers;
 /// `#[derive(Taps)]`: a telemetry table of a struct of taps.
 pub use stave_macros::StaveTaps as Taps;
-pub use voice::ToVoiceEvent;
+pub use voice::{play, ToVoiceEvent};
 
 /// The DSP library: stages, filters, delays, oscillators, circuits.
 pub use stave_dsp as dsp;
@@ -241,18 +241,19 @@ pub mod prelude {
     pub use std::sync::Arc;
 
     pub use crate::{
-        Aux, Block, Budget, Channels, CostTapIds, CostTaps, Environment, Event, EventCursor, EventKind, Face, Feature, Info, Layout,
-        NoteEvent, NoteKind, Params, ParamId, Plugin, Preset, Smoothers, Tail, Tap, TapId, Taps,
+        Aux, Block, Budget, Channels, CostTapIds, CostTaps, Environment, Event, EventCursor,
+        EventKind, Expression, ExpressionEvent, ExpressionKind, Face, Feature, Info, Layout,
+        NoteEvent, NoteKind, ParamId, Params, Plugin, Preset, Smoothers, Tail, Tap, TapId, Taps,
         Telemetry, ToVoiceEvent, Transport,
     };
     /// The table trait (`table.by_name(..)`), beside the derive.
     pub use stave_core::params::Params;
-    pub use stave_core::{cost_tap_ids, param_enum};
     pub use stave_core::params::{
-        AnyParam, BoolParam, EnumParam, FloatParam, ModalWatch, NoParams, ParamEnum, Quantity, Ramp,
-        Range, Smooth, Smoother, Step, Steps, Unit, Watch,
+        AnyParam, BoolParam, EnumParam, FloatParam, ModalWatch, NoParams, ParamEnum, Quantity,
+        Ramp, Range, Smooth, Smoother, Step, Steps, Unit, Watch,
     };
     pub use stave_core::state::Migrations;
+    pub use stave_core::{cost_tap_ids, param_enum};
     /// Quantities as types: every stave-dsp setter takes one, and a
     /// param converts into one with `value_as` (DSP.md U4).
     pub use stave_dsp::units::{db, hz, khz, ms, seconds, Db, Gain, Hz, Ratio, Seconds};

@@ -26,16 +26,16 @@ use std::time::{Duration, Instant};
 
 use stave_dsp::circuit::methods::dk::Dk;
 use stave_dsp::circuit::{topologies, Circuit, Netlist};
-use stave_dsp::physical::tape::{Chowdhury, Machine};
 use stave_dsp::learned::nam;
+use stave_dsp::physical::tape::{Chowdhury, Machine};
 use stave_dsp::primitives::spectral::{Complex, Head};
+use stave_dsp::units::hz;
+use stave_dsp::units::Hz;
 use stave_dsp::{
-    Biquad, Convolver, DiodeClipper, DiodeClipperConfig, FilterSpec, Fft, ImpulseResponse,
+    Biquad, Convolver, DiodeClipper, DiodeClipperConfig, Fft, FilterSpec, ImpulseResponse,
     Oversampled, Oversampled2x, PairSolver, PassiveToneControlPositions, PassiveToneStack,
     PassiveToneStackComponents, Serial, Shockley, Stage, Svf, Triode,
 };
-use stave_dsp::units::Hz;
-use stave_dsp::units::hz;
 
 const RATE: f32 = 48_000.0;
 /// The block most stages run in (a host's typical buffer).
@@ -156,7 +156,11 @@ fn wavenet() -> Process {
 #[inline(never)]
 fn svf_swept(svf: &mut Svf, phase: &mut f32, block: &mut [f32]) {
     for x in block {
-        *phase = if *phase >= 1.0 { 0.0 } else { *phase + 1.0 / 4_096.0 };
+        *phase = if *phase >= 1.0 {
+            0.0
+        } else {
+            *phase + 1.0 / 4_096.0
+        };
         svf.set(Hz::new(200.0 + 4_000.0 * *phase), 0.707);
         *x = svf.tick(*x);
     }
@@ -167,7 +171,12 @@ const STAGES: &[Entry] = &[
         id: "biquad",
         what: "Biquad lowpass, 1 kHz",
         block: BLOCK,
-        build: || stage(Biquad::new(FilterSpec::Lowpass { frequency: Hz::new(1_000.0), q: 0.707 })),
+        build: || {
+            stage(Biquad::new(FilterSpec::Lowpass {
+                frequency: Hz::new(1_000.0),
+                q: 0.707,
+            }))
+        },
     },
     Entry {
         id: "svf",
@@ -291,7 +300,10 @@ const STAGES: &[Entry] = &[
         build: || {
             let ir = ImpulseResponse::mono(&noise(1_024));
             stage(Serial((
-                Biquad::new(FilterSpec::Highpass { frequency: Hz::new(80.0), q: 0.707 }),
+                Biquad::new(FilterSpec::Highpass {
+                    frequency: Hz::new(80.0),
+                    q: 0.707,
+                }),
                 Oversampled2x::front(Serial((Triode::new(), Triode::new()))),
                 tone_stack(),
                 Convolver::uniform(&ir, 256, Head::Partitioned),
@@ -376,7 +388,10 @@ fn main() -> ExitCode {
                 return ExitCode::from(2);
             };
             if samples % entry.block != 0 {
-                eprintln!("stages: {samples} is not a multiple of {id}'s block ({})", entry.block);
+                eprintln!(
+                    "stages: {samples} is not a multiple of {id}'s block ({})",
+                    entry.block
+                );
                 return ExitCode::from(2);
             }
             let mut process = (entry.build)();
@@ -391,8 +406,17 @@ fn main() -> ExitCode {
         }
         // `cargo bench` passes --bench (and maybe a filter after it).
         ["--bench", filter @ ..] => {
-            for e in STAGES.iter().filter(|e| filter.iter().all(|f| f.starts_with('-') || e.id.contains(f))) {
-                println!("  {:<22} {:>8.2} ns/sample  {}", e.id, run_for(e, 0.5, &input), e.what);
+            for e in STAGES.iter().filter(|e| {
+                filter
+                    .iter()
+                    .all(|f| f.starts_with('-') || e.id.contains(f))
+            }) {
+                println!(
+                    "  {:<22} {:>8.2} ns/sample  {}",
+                    e.id,
+                    run_for(e, 0.5, &input),
+                    e.what
+                );
             }
         }
         _ => {

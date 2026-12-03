@@ -148,7 +148,7 @@ impl Plugin for Pluck {
         let channels = out.channel_count();
         for f in 0..frames {
             for e in due.due(f) {
-                let EventKind::Note(n) = e.kind;
+                let EventKind::Note(n) = e.kind else { continue };
                 self.voices.dispatch(n.voice_event(hz_of_key));
             }
             let (l, r) = self.voices.tick();

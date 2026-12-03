@@ -11,9 +11,9 @@
 //! regeneration) is built with the stage, so a param change only picks
 //! another one — no allocation at the block boundary.
 
+use super::volts::Volts;
 use stave_dsp::circuit::netlist::Netlist;
 use stave_dsp::circuit::topologies::{marshall_jcm800_2203, moog_ladder_904a};
-use super::volts::Volts;
 use stave_dsp::primitives::filters::ladder::{Huovilainen, Stinchcombe};
 use stave_dsp::units::{db, hz};
 use stave_dsp::{NewtonStats, Oversampled, Stage, Tail};
@@ -43,7 +43,10 @@ impl<S: Stage + Clone> Variants<S> {
             .into_iter()
             .flat_map(|b| FACTORS.map(|f| Oversampled::linear(b.clone(), f)))
             .collect();
-        Self { variants, selected: 0 }
+        Self {
+            variants,
+            selected: 0,
+        }
     }
 
     pub(super) fn select(&mut self, index: usize) {
@@ -88,11 +91,34 @@ impl<S: Stage + Clone> Stage for Variants<S> {
 /// The factor, and the volts at full scale in and out: `(default,
 /// most)` each, the most being the circuit's documented valid input
 /// range (past it the solver is outside what the topology claims).
-pub(super) fn volts_params(fs_in: (f64, f64), fs_out: (f64, f64)) -> Vec<Box<dyn stave_core::params::AnyParam>> {
+pub(super) fn volts_params(
+    fs_in: (f64, f64),
+    fs_out: (f64, f64),
+) -> Vec<Box<dyn stave_core::params::AnyParam>> {
     vec![
         choice::<Factor>(0, "oversample"),
-        float(1, "full_scale_in", 0.001, fs_in.1, fs_in.0, Unit::Custom { label: "V/FS", decimals: 3 }),
-        float(2, "full_scale_out", 0.001, fs_out.1, fs_out.0, Unit::Custom { label: "V/FS", decimals: 3 }),
+        float(
+            1,
+            "full_scale_in",
+            0.001,
+            fs_in.1,
+            fs_in.0,
+            Unit::Custom {
+                label: "V/FS",
+                decimals: 3,
+            },
+        ),
+        float(
+            2,
+            "full_scale_out",
+            0.001,
+            fs_out.1,
+            fs_out.0,
+            Unit::Custom {
+                label: "V/FS",
+                decimals: 3,
+            },
+        ),
     ]
 }
 
@@ -115,8 +141,6 @@ pub fn netlist_stage(netlist: Netlist, v: &StageParams) -> BoxedStage {
     configure_volts(&mut s, v, 0);
     stage_with_solver(s, |c, v| configure_volts(c, v, 0), volts_stats)
 }
-
-
 
 pub fn jcm800_params() -> StageParams {
     StageParams::new(volts_params((1.0, 5.0), (50.0, 300.0)))
@@ -145,7 +169,10 @@ fn configure_moog(c: &mut Variants<Volts>, v: &StageParams) {
 }
 
 pub fn moog(v: &StageParams) -> BoxedStage {
-    let bases = MOOG_K.iter().map(|&k| Volts::new(&moog_ladder_904a(k), "vin", &[])).collect();
+    let bases = MOOG_K
+        .iter()
+        .map(|&k| Volts::new(&moog_ladder_904a(k), "vin", &[]))
+        .collect();
     let mut s = Variants::new(bases);
     configure_moog(&mut s, v);
     stage_with_solver(s, configure_moog, volts_stats)
@@ -186,14 +213,39 @@ pub fn ladder_params() -> StageParams {
     StageParams::new(vec![
         choice::<LadderModel>(0, "model"),
         choice::<Factor>(1, "oversample"),
-        float(2, "cutoff", 20.0, 20_000.0, 1_000.0, Unit::Custom { label: "Hz", decimals: 1 }),
+        float(
+            2,
+            "cutoff",
+            20.0,
+            20_000.0,
+            1_000.0,
+            Unit::Custom {
+                label: "Hz",
+                decimals: 1,
+            },
+        ),
         float(3, "resonance", 0.0, 1.0, 0.0, Unit::Plain { decimals: 3 }),
-        float(4, "drive", -24.0, 36.0, 0.0, Unit::Custom { label: "dB", decimals: 1 }),
+        float(
+            4,
+            "drive",
+            -24.0,
+            36.0,
+            0.0,
+            Unit::Custom {
+                label: "dB",
+                decimals: 1,
+            },
+        ),
     ])
 }
 
 fn configure_ladder(c: &mut Variants<Ladders>, v: &StageParams) {
-    let (cutoff, res, drive, stinch) = (v.f32("cutoff"), v.f32("resonance"), v.f32("drive"), v.choice("model") == 1);
+    let (cutoff, res, drive, stinch) = (
+        v.f32("cutoff"),
+        v.f32("resonance"),
+        v.f32("drive"),
+        v.choice("model") == 1,
+    );
     c.each(|l| {
         l.huovilainen.set_cutoff(hz(cutoff));
         l.huovilainen.set_resonance(res);

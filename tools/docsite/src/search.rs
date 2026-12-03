@@ -13,7 +13,15 @@ use crate::Result;
 /// One entry: `[title, path, kind, context, text]`.
 fn entry(out: &mut String, title: &str, path: &str, kind: &str, context: &str, text: &str) {
     let text: String = text.chars().take(160).collect();
-    let _ = writeln!(out, "[{},{},{},{},{}],", json(title), json(path), json(kind), json(context), json(&text));
+    let _ = writeln!(
+        out,
+        "[{},{},{},{},{}],",
+        json(title),
+        json(path),
+        json(kind),
+        json(context),
+        json(&text)
+    );
 }
 
 fn json(s: &str) -> String {
@@ -41,9 +49,19 @@ pub fn write(cx: &Ctx<'_>, pages: &[Page]) -> Result<()> {
             let at = p.body.find(&format!("id=\"{id}\"")).unwrap_or(0);
             let after = &p.body[at..];
             let start = after.find('>').map(|i| i + 1).unwrap_or(0);
-            let end = after[start..].find("<h2").map(|i| i + start).unwrap_or(after.len().min(start + 2000));
+            let end = after[start..]
+                .find("<h2")
+                .map(|i| i + start)
+                .unwrap_or(after.len().min(start + 2000));
             let words = text_of(&after[start..end.min(after.len())]);
-            entry(&mut js, &heading, &format!("{}#{id}", p.path), kind, &p.title, &words);
+            entry(
+                &mut js,
+                &heading,
+                &format!("{}#{id}", p.path),
+                kind,
+                &p.title,
+                &words,
+            );
             n += 1;
         }
     }
@@ -53,8 +71,19 @@ pub fn write(cx: &Ctx<'_>, pages: &[Page]) -> Result<()> {
             continue;
         }
         for item in rustdoc::items(cx.doc, lib)? {
-            let context = if item.kind == "crate" { String::new() } else { lib.clone() };
-            entry(&mut js, &item.path, &format!("api/{}", item.href), &item.kind, &context, &item.summary);
+            let context = if item.kind == "crate" {
+                String::new()
+            } else {
+                lib.clone()
+            };
+            entry(
+                &mut js,
+                &item.path,
+                &format!("api/{}", item.href),
+                &item.kind,
+                &context,
+                &item.summary,
+            );
             n += 1;
         }
     }

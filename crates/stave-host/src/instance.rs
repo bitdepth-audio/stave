@@ -5,8 +5,8 @@
 //! pure-Rust test double.
 
 use crate::param::{Param, ParamError};
-use stave_core::Event;
 use stave_core::diagnostics::Severity;
+use stave_core::Event;
 
 /// The fixed shape an instance was set up with.
 #[derive(Copy, Clone, Debug, PartialEq, serde::Serialize)]
@@ -208,10 +208,7 @@ mod tests {
             .with_preset("loud", &[("gain", 2.0)]);
         assert_eq!(presets(&g), ["quiet", "loud"]);
         assert_eq!(apply_preset(&mut g, "LOUD"), Ok(()));
-        assert_eq!(
-            crate::param::find(&g.params(), "gain").unwrap().value,
-            2.0
-        );
+        assert_eq!(crate::param::find(&g.params(), "gain").unwrap().value, 2.0);
     }
 
     #[test]

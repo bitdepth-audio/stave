@@ -13,8 +13,8 @@
 //! band edge, where a linear-phase design pays the full delay at every
 //! frequency.
 
-use core::f64::consts::PI;
 use crate::units::Db;
+use core::f64::consts::PI;
 
 /// The design's coefficients for a stopband of at least `attenuation_db`
 /// and a transition `transition` wide on each side of a quarter of the

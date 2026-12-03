@@ -37,7 +37,10 @@ fn tone_stack() -> Netlist {
 
 /// The Tube Screamer drive deck at 0.5, its drive pot declared.
 fn screamer() -> Netlist {
-    let mut n = Netlist::parse_spice(include_str!("../../../stave-test/spice/tube_screamer_drive_50.cir")).unwrap();
+    let mut n = Netlist::parse_spice(include_str!(
+        "../../../stave-test/spice/tube_screamer_drive_50.cir"
+    ))
+    .unwrap();
     n.add_variable(Variable::rheostat("rd", 500e3, Taper::AUDIO).with_end_ohms(50.0))
         .unwrap();
     n
@@ -119,10 +122,42 @@ pub fn datasheet(sr: f32, input: &[f32]) {
     println!("  knob moves (N6): untouched, a low-rank update every sample, a rebuild every 64");
     let stack = tone_stack();
     let treble_leg = ("rt2", |x: f64| 1e-3 + x * (250e3 - 2e-3));
-    lines::<Dk>("Circuit<Dk> tone stack, treble pot", &stack, "treble", 0.0, treble_leg, sr, input);
-    lines::<Wdf>("Circuit<Wdf> tone stack, treble pot", &stack, "treble", 0.0, treble_leg, sr, input);
+    lines::<Dk>(
+        "Circuit<Dk> tone stack, treble pot",
+        &stack,
+        "treble",
+        0.0,
+        treble_leg,
+        sr,
+        input,
+    );
+    lines::<Wdf>(
+        "Circuit<Wdf> tone stack, treble pot",
+        &stack,
+        "treble",
+        0.0,
+        treble_leg,
+        sr,
+        input,
+    );
     let screamer = screamer();
     let drive_leg = ("rd", |x: f64| 50.0 + 500e3 * Taper::AUDIO.fraction(x));
-    lines::<Dk>("Circuit<Dk> Tube Screamer, drive pot", &screamer, "rd", 4.5, drive_leg, sr, input);
-    lines::<Wdf>("Circuit<Wdf> Tube Screamer, drive pot", &screamer, "rd", 4.5, drive_leg, sr, input);
+    lines::<Dk>(
+        "Circuit<Dk> Tube Screamer, drive pot",
+        &screamer,
+        "rd",
+        4.5,
+        drive_leg,
+        sr,
+        input,
+    );
+    lines::<Wdf>(
+        "Circuit<Wdf> Tube Screamer, drive pot",
+        &screamer,
+        "rd",
+        4.5,
+        drive_leg,
+        sr,
+        input,
+    );
 }

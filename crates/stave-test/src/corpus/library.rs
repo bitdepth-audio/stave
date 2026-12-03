@@ -23,7 +23,10 @@ pub struct Row {
 /// an AppleDouble sidecar.
 pub fn readable(path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path);
-    !name.starts_with("._") && Path::new(name).extension().is_some_and(|x| x.eq_ignore_ascii_case("wav"))
+    !name.starts_with("._")
+        && Path::new(name)
+            .extension()
+            .is_some_and(|x| x.eq_ignore_ascii_case("wav"))
 }
 
 /// The file name of a library-relative path.
@@ -37,7 +40,15 @@ pub fn manifest(root: &Path) -> Option<Vec<Row>> {
     let mut lines = text.lines();
     let header = csv_fields(lines.next()?);
     let col = |name: &str| header.iter().position(|h| h == name);
-    let (p, c, k, f, r, ch, s) = (col("path")?, col("category")?, col("kind")?, col("format")?, col("rate")?, col("channels")?, col("seconds")?);
+    let (p, c, k, f, r, ch, s) = (
+        col("path")?,
+        col("category")?,
+        col("kind")?,
+        col("format")?,
+        col("rate")?,
+        col("channels")?,
+        col("seconds")?,
+    );
     let mut rows: Vec<Row> = lines
         .map(csv_fields)
         .filter(|v| v.len() == header.len() && v[f].eq_ignore_ascii_case("wav") && readable(&v[p]))
@@ -55,7 +66,11 @@ pub fn manifest(root: &Path) -> Option<Vec<Row>> {
 }
 
 /// The manifest rows a selection admits.
-pub fn from_manifest<'a>(rows: &'a [Row], category: &str, f: &Filters) -> impl Iterator<Item = &'a Row> {
+pub fn from_manifest<'a>(
+    rows: &'a [Row],
+    category: &str,
+    f: &Filters,
+) -> impl Iterator<Item = &'a Row> {
     let (category, f) = (category.to_string(), f.clone());
     rows.iter().filter(move |r| {
         glob(&category, &r.category)
@@ -110,7 +125,9 @@ pub fn walk(root: &Path, dir: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut stack = vec![root.join(dir)];
     while let Some(d) = stack.pop() {
-        let Ok(entries) = std::fs::read_dir(&d) else { continue };
+        let Ok(entries) = std::fs::read_dir(&d) else {
+            continue;
+        };
         for e in entries.flatten() {
             let p = e.path();
             if p.is_dir() {
@@ -129,7 +146,10 @@ pub fn walk(root: &Path, dir: &str) -> Vec<String> {
 
 /// A relative path with `/` separators.
 pub fn relative(p: &Path) -> String {
-    p.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/")
+    p.components()
+        .map(|c| c.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 /// The absolute path of a library-relative one.
@@ -159,7 +179,10 @@ mod tests {
 
     #[test]
     fn csv_quoting() {
-        assert_eq!(csv_fields(r#"a,"b, c","d ""e""",,f"#), ["a", "b, c", "d \"e\"", "", "f"]);
+        assert_eq!(
+            csv_fields(r#"a,"b, c","d ""e""",,f"#),
+            ["a", "b, c", "d \"e\"", "", "f"]
+        );
     }
 
     #[test]
@@ -172,7 +195,8 @@ mod tests {
 
     #[test]
     fn a_manifest_is_read_and_filtered() {
-        let dir = std::env::temp_dir().join(format!("stave-corpus-manifest-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("stave-corpus-manifest-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
             dir.join("_manifest.csv"),
@@ -185,8 +209,13 @@ mod tests {
         .unwrap();
         let rows = manifest(&dir).unwrap();
         assert_eq!(rows.len(), 2);
-        let f = Filters { min_seconds: Some(10.0), ..Filters::default() };
-        let picked: Vec<_> = from_manifest(&rows, "S/*", &f).map(|r| r.path.as_str()).collect();
+        let f = Filters {
+            min_seconds: Some(10.0),
+            ..Filters::default()
+        };
+        let picked: Vec<_> = from_manifest(&rows, "S/*", &f)
+            .map(|r| r.path.as_str())
+            .collect();
         assert_eq!(picked, ["S/b/BASS, CLEAN.wav"]);
         std::fs::remove_dir_all(dir).unwrap();
     }

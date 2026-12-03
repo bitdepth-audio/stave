@@ -20,7 +20,16 @@ use stave_test::characterise::{self, model, Plan};
 use stave_test::corpus::c13::NullNmr;
 use stave_test::corpus::{Corpus, Material};
 
-const ROLES: [&str; 8] = ["guitar_di", "bass_di", "bass_clean", "guitar_amped", "drums_loop", "mix_bus", "vocal", "piano"];
+const ROLES: [&str; 8] = [
+    "guitar_di",
+    "bass_di",
+    "bass_clean",
+    "guitar_amped",
+    "drums_loop",
+    "mix_bus",
+    "vocal",
+    "piano",
+];
 const DECK: &str = "diode_clipper";
 /// Samples played: a power of two (the band-limited resampling treats it
 /// as one period), about 2.7 s at 48 kHz.
@@ -60,26 +69,41 @@ fn program_material_through_the_diode_clipper() {
         Ok(c) => c,
         Err(skip) => return println!("{skip}"),
     };
-    let text = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("spice/{DECK}.plan"))).unwrap();
+    let text = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("spice/{DECK}.plan")),
+    )
+    .unwrap();
     let plan = Plan::parse(&text).unwrap();
     let knee = plan.knee.expect("the plan's knee").amplitude;
     let deck = characterise::deck(DECK).without_charge();
     for role in ROLES {
-        let Some(m) = first(&corpus, role) else { continue };
+        let Some(m) = first(&corpus, role) else {
+            continue;
+        };
         let rate = f64::from(m.rate);
         let x = excerpt(&m, 2.0 * knee);
         let mut dk = model::circuit(&deck, &plan.input, rate);
         let mut wdf = model::wdf_circuit(&deck, &plan.input, rate);
         let y_dk: Vec<f64> = x.iter().map(|&v| dk.tick_f64(v)).collect();
         let y_wdf: Vec<f64> = x.iter().map(|&v| wdf.tick_f64(v)).collect();
-        assert!(y_dk.iter().chain(&y_wdf).all(|y| y.is_finite()), "{role}: not finite");
+        assert!(
+            y_dk.iter().chain(&y_wdf).all(|y| y.is_finite()),
+            "{role}: not finite"
+        );
         let methods = NullNmr::of(&y_dk, &y_wdf, rate);
         let mut fine = model::circuit(&deck, &plan.input, 4.0 * rate);
-        let up: Vec<f64> = resample(&x, 4 * LEN).iter().map(|&v| fine.tick_f64(v)).collect();
+        let up: Vec<f64> = resample(&x, 4 * LEN)
+            .iter()
+            .map(|&v| fine.tick_f64(v))
+            .collect();
         let shipping = NullNmr::of(&resample(&up, LEN), &y_dk, rate);
         println!("{role}: {}", m.describe());
         println!("  WDF vs DK at {rate} Hz: {}", methods.describe());
         println!("  FINDING DK at {rate} Hz vs 4x: {}", shipping.describe());
-        assert!(methods.masked(-20.0), "{role}: WDF and DK part on program material: {}", methods.describe());
+        assert!(
+            methods.masked(-20.0),
+            "{role}: WDF and DK part on program material: {}",
+            methods.describe()
+        );
     }
 }

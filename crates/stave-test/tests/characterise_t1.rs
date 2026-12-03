@@ -18,7 +18,9 @@ use stave_test::characterise::model::knee;
 use stave_test::characterise::{deck, Plan, Tier};
 
 fn circuit(name: &str) {
-    budgets(name, Tier::T1, model(name, Tier::T1)).run().assert();
+    budgets(name, Tier::T1, model(name, Tier::T1))
+        .run()
+        .assert();
 }
 
 /// The knees the plans were built at are still the circuits' knees,
@@ -32,14 +34,25 @@ fn knees_are_current() {
 /// [`knees_are_current`] for the classics, or every other circuit.
 fn knees(classics: bool) {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("spice");
-    for c in CIRCUITS.iter().filter(|c| !c.supply && c.classic.is_some() == classics) {
-        let plan = Plan::parse(&std::fs::read_to_string(dir.join(format!("{}.plan", c.name))).unwrap())
-            .unwrap();
+    for c in CIRCUITS
+        .iter()
+        .filter(|c| !c.supply && c.classic.is_some() == classics)
+    {
+        let plan =
+            Plan::parse(&std::fs::read_to_string(dir.join(format!("{}.plan", c.name))).unwrap())
+                .unwrap();
         let committed = plan.knee.unwrap();
         let now = knee(&deck(c.name), &plan.input, plan.settle_seconds);
         let moved = 20.0 * (now.amplitude / committed.amplitude).log10();
-        println!("{}: knee {:.4e} V ({:?}), moved {moved:+.2} dB", c.name, now.amplitude, now.criterion);
-        assert!(moved.abs() <= 0.2, "{}: the knee moved {moved:+.2} dB: re-bless the plan", c.name);
+        println!(
+            "{}: knee {:.4e} V ({:?}), moved {moved:+.2} dB",
+            c.name, now.amplitude, now.criterion
+        );
+        assert!(
+            moved.abs() <= 0.2,
+            "{}: the knee moved {moved:+.2} dB: re-bless the plan",
+            c.name
+        );
     }
 }
 
@@ -174,12 +187,21 @@ fn piano(classics: bool) {
     });
     let mut over = Vec::new();
     for (name, a12, a20, worst) in results {
-        let budget = PIANO.iter().find(|p| p.0 == name).map_or(AUDIBLE_ANMR_DB, |p| p.1);
+        let budget = PIANO
+            .iter()
+            .find(|p| p.0 == name)
+            .map_or(AUDIBLE_ANMR_DB, |p| p.1);
         if worst > budget {
-            over.push(format!("{name}: {a12:.1} / {a20:.1} dB at +12 / +20, budget {budget:.1} dB"));
+            over.push(format!(
+                "{name}: {a12:.1} / {a20:.1} dB at +12 / +20, budget {budget:.1} dB"
+            ));
         }
     }
-    assert!(over.is_empty(), "ANMR over budget:\n  {}", over.join("\n  "));
+    assert!(
+        over.is_empty(),
+        "ANMR over budget:\n  {}",
+        over.join("\n  ")
+    );
 }
 
 /// The circuits above −10 dB at 44.1 kHz as they ship (findings, DSP.md
@@ -192,11 +214,11 @@ fn piano(classics: bool) {
 /// +51.0 dB, the MOSFET booster at +55.7, the CE-2's filters at +47.3.
 /// Measured 2026-11-13.
 const PIANO: &[(&str, f64, f64)] = &[
-    ("ce_stage", 13.0, 10.0), // -11.6 / 10.0 dB at +12 / +20, 8×
-    ("jfet_booster", -3.2, -6.2), // -6.7 / -6.2 dB at +12 / +20, 8×
-    ("mosfet_booster", 17.2, 14.2), // 13.0 / 14.2 dB at +12 / +20, 8×
-    ("ce_stage_static", 13.0, 10.0), // -11.5 / 10.0 dB at +12 / +20, 8×
-    ("jfet_booster_static", -3.2, -6.2), // -6.7 / -6.2 dB at +12 / +20, 8×
+    ("ce_stage", 13.0, 10.0),              // -11.6 / 10.0 dB at +12 / +20, 8×
+    ("jfet_booster", -3.2, -6.2),          // -6.7 / -6.2 dB at +12 / +20, 8×
+    ("mosfet_booster", 17.2, 14.2),        // 13.0 / 14.2 dB at +12 / +20, 8×
+    ("ce_stage_static", 13.0, 10.0),       // -11.5 / 10.0 dB at +12 / +20, 8×
+    ("jfet_booster_static", -3.2, -6.2),   // -6.7 / -6.2 dB at +12 / +20, 8×
     ("mosfet_booster_static", 16.9, 13.9), // 13.0 / 13.9 dB at +12 / +20, 8×
     // The classics (R27) as they ship (R12's sweep: TS-808, Big Muff,
     // RAT, Klon and D+ at 4×, the Moog and DS-1 at 8×, the JCM800 and
@@ -206,7 +228,7 @@ const PIANO: &[(&str, f64, f64)] = &[
     // 32× would bring under at twice a cost already past real time. At 1×
     // they read 21.4 (RAT) to 65.4 dB (Moog).
     ("marshall_jcm800_2203", -6.5, -9.5), // -21.7 / -9.5 dB at +12 / +20, 16×
-    ("boss_ds1", 0.9, -2.1), // -33.7 / -2.1 dB at +12 / +20, 8×
+    ("boss_ds1", 0.9, -2.1),              // -33.7 / -2.1 dB at +12 / +20, 8×
 ];
 
 /// R16 on program material (DSP.md C13, R22's corpus): each circuit's
@@ -256,7 +278,13 @@ fn null_on_program_material() {
                 x[n - 1 - i] *= g;
             }
             let peak = x.iter().fold(0.0f64, |p, v| p.max(v.abs()));
-            (peak > 0.0).then(|| (format!("{role} ({})", item.name), x.iter().map(|v| v / peak).collect(), rate))
+            (peak > 0.0).then(|| {
+                (
+                    format!("{role} ({})", item.name),
+                    x.iter().map(|v| v / peak).collect(),
+                    rate,
+                )
+            })
         })
         .collect();
     if clips.is_empty() {

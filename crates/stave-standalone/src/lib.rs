@@ -89,16 +89,28 @@ pub fn run<P: Standalone>() {
             }
             "--list-devices" => {
                 let d = audio::devices();
-                println!("outputs (default {}):", d.default_output.as_deref().unwrap_or("none"));
+                println!(
+                    "outputs (default {}):",
+                    d.default_output.as_deref().unwrap_or("none")
+                );
                 d.outputs.iter().for_each(|n| println!("  {n}"));
-                println!("inputs (default {}):", d.default_input.as_deref().unwrap_or("none"));
+                println!(
+                    "inputs (default {}):",
+                    d.default_input.as_deref().unwrap_or("none")
+                );
                 d.inputs.iter().for_each(|n| println!("  {n}"));
                 println!("MIDI sources:");
                 midi::sources().iter().for_each(|n| println!("  {n}"));
                 return;
             }
             "--settings-dir" => {
-                println!("{}", store.as_ref().map_or_else(|| "(no settings folder)".into(), |s| s.dir().display().to_string()));
+                println!(
+                    "{}",
+                    store.as_ref().map_or_else(
+                        || "(no settings folder)".into(),
+                        |s| s.dir().display().to_string()
+                    )
+                );
                 return;
             }
             other => eprintln!("{}: ignoring argument {other:?}", P::INFO.name),
@@ -115,7 +127,10 @@ pub fn run<P: Standalone>() {
     let instance: Arc<dyn session::Instance> = session;
     if let Some(bytes) = store.as_ref().and_then(settings::Store::state) {
         if let Err(e) = instance.load(&bytes) {
-            eprintln!("{}: saved state not loaded ({e:?}); starting fresh", P::INFO.name);
+            eprintln!(
+                "{}: saved state not loaded ({e:?}); starting fresh",
+                P::INFO.name
+            );
         }
     }
     if let Some(store) = store.clone() {
@@ -157,21 +172,23 @@ pub fn run<P: Standalone>() {
 /// the audio thread recorded. Comparing values needs no processor claim,
 /// so an idle plugin's audio is never interrupted by a save.
 fn spawn_saver(instance: Arc<dyn session::Instance>, store: settings::Store) {
-    let spawned = std::thread::Builder::new().name("stave-saver".into()).spawn(move || {
-        let (mut last, mut now) = (Vec::new(), Vec::new());
-        instance.values(&mut last);
-        loop {
-            std::thread::sleep(SAVE_EVERY);
-            instance.report_faults();
-            instance.values(&mut now);
-            if now != last {
-                if let Err(e) = store.save_state(&instance.save()) {
-                    eprintln!("state not saved: {e}");
+    let spawned = std::thread::Builder::new()
+        .name("stave-saver".into())
+        .spawn(move || {
+            let (mut last, mut now) = (Vec::new(), Vec::new());
+            instance.values(&mut last);
+            loop {
+                std::thread::sleep(SAVE_EVERY);
+                instance.report_faults();
+                instance.values(&mut now);
+                if now != last {
+                    if let Err(e) = store.save_state(&instance.save()) {
+                        eprintln!("state not saved: {e}");
+                    }
+                    core::mem::swap(&mut last, &mut now);
                 }
-                core::mem::swap(&mut last, &mut now);
             }
-        }
-    });
+        });
     if let Err(e) = spawned {
         eprintln!("no saver thread ({e}): state saves on quit only");
     }

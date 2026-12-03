@@ -18,9 +18,9 @@ use stave_measure::suite::period::{harmonic_bins, tone_bin, Period, SHIPPING_RAT
 use stave_measure::suite::{db, Complex};
 
 use super::compare::averaged_bla;
-use super::Shipping;
 use super::plan::{Input, Kind, Plan, Run, Tier, HARMONICS};
 use super::table::{Measured, Table};
+use super::Shipping;
 
 /// The name of the driven source a plan's input is split into.
 pub const DRIVEN: &str = "char";
@@ -35,7 +35,8 @@ pub fn split(deck: &Netlist, input: &Input) -> (Netlist, String) {
             .element_mut(source)
             .unwrap_or_else(|| panic!("no source {source} to hold"));
         match &mut element.kind {
-            ElementKind::VoltageSource { source, .. } | ElementKind::CurrentSource { source, .. } => {
+            ElementKind::VoltageSource { source, .. }
+            | ElementKind::CurrentSource { source, .. } => {
                 *source = Source::dc(*dc);
             }
             other => panic!("{other:?} is not a source"),
@@ -211,7 +212,12 @@ fn simulate(run: &Run, rate: f64, tick: &mut dyn FnMut(f64) -> f64) -> Vec<Vec<f
 /// [`simulate`] for a ticker whose output is `delay` samples late: the
 /// stimulus runs `delay` samples longer and the first `delay` outputs
 /// are dropped, so sample `i` out answers sample `i` in.
-fn simulate_delayed(run: &Run, rate: f64, tick: &mut dyn FnMut(f64) -> f64, delay: usize) -> Vec<Vec<f64>> {
+fn simulate_delayed(
+    run: &Run,
+    rate: f64,
+    tick: &mut dyn FnMut(f64) -> f64,
+    delay: usize,
+) -> Vec<Vec<f64>> {
     let n = run.period().samples(rate);
     let total = (run.settle + run.measure) as usize * n;
     let keep = (run.settle as usize - 1) * n + delay;
@@ -261,13 +267,11 @@ pub fn measure_decimated(run: &Run, rate: f64, periods: &[Vec<f64>], m: u32) -> 
         (rate, &periods[1])
     };
     let (thdn, floor, anmr) = match run.kind {
-        Kind::Tone { bin, .. } => {
-            (
-                Some(thd_n(last, p, rate, bin)),
-                Some(aliasing(last, p, rate, bin)),
-                (rate <= ANMR_MAX_RATE).then(|| anmr(last, p, rate, bin)),
-            )
-        }
+        Kind::Tone { bin, .. } => (
+            Some(thd_n(last, p, rate, bin)),
+            Some(aliasing(last, p, rate, bin)),
+            (rate <= ANMR_MAX_RATE).then(|| anmr(last, p, rate, bin)),
+        ),
         _ => (None, None, None),
     };
     Measured {
@@ -311,10 +315,30 @@ impl Model {
         let mut health = Health::default();
         match self {
             Model::Circuit(netlist) => {
-                measure_circuit::<Circuit<Dk>>(netlist, plan, tier, rate, oversampled, config, nodes, &mut table, &mut health);
+                measure_circuit::<Circuit<Dk>>(
+                    netlist,
+                    plan,
+                    tier,
+                    rate,
+                    oversampled,
+                    config,
+                    nodes,
+                    &mut table,
+                    &mut health,
+                );
             }
             Model::Wdf(netlist) => {
-                measure_circuit::<Circuit<Wdf>>(netlist, plan, tier, rate, oversampled, config, nodes, &mut table, &mut health);
+                measure_circuit::<Circuit<Wdf>>(
+                    netlist,
+                    plan,
+                    tier,
+                    rate,
+                    oversampled,
+                    config,
+                    nodes,
+                    &mut table,
+                    &mut health,
+                );
             }
             Model::Stage {
                 make,
@@ -328,7 +352,10 @@ impl Model {
                 for run in plan.runs(tier) {
                     let mut tick = make(rate);
                     let periods = simulate(run, rate, &mut *tick);
-                    table.runs.insert(run.id.clone(), measure_decimated(run, rate, &periods, config.oversample));
+                    table.runs.insert(
+                        run.id.clone(),
+                        measure_decimated(run, rate, &periods, config.oversample),
+                    );
                 }
                 black_box_response(plan, tier, &mut table);
             }
@@ -336,7 +363,9 @@ impl Model {
                 for run in plan.runs(tier) {
                     let (mut tick, delay) = make(rate);
                     let periods = simulate_delayed(run, rate, &mut *tick, delay);
-                    table.runs.insert(run.id.clone(), measure_run(run, rate, &periods));
+                    table
+                        .runs
+                        .insert(run.id.clone(), measure_run(run, rate, &periods));
                 }
                 black_box_response(plan, tier, &mut table);
             }
@@ -353,7 +382,12 @@ impl Model {
     /// a delayed one fed its delay further. For stimuli that are not a
     /// plan's runs (C12's sweeps, [`super::kernels`]).
     pub fn respond(&self, plan: &Plan, rate: f64, input: &[f64]) -> Vec<f64> {
-        fn through<S: Solver>(netlist: &Netlist, plan: &Plan, rate: f64, input: &[f64]) -> Vec<f64> {
+        fn through<S: Solver>(
+            netlist: &Netlist,
+            plan: &Plan,
+            rate: f64,
+            input: &[f64],
+        ) -> Vec<f64> {
             let mut c = S::on(netlist, &plan.input, rate);
             input.iter().map(|&x| c.tick(x)).collect()
         }
@@ -487,8 +521,7 @@ pub fn knee(deck: &Netlist, input: &Input, settle: f64) -> Knee {
     let mut wanted = vec![0];
     wanted.extend(harmonic_bins(bin, HARMONICS).iter().map(|&b| b as u32));
     let measure = |amplitude: f64| {
-        let e = Excitation::sine(period, bin, amplitude)
-            .faded_in(0.5 * settle.max(1e-3));
+        let e = Excitation::sine(period, bin, amplitude).faded_in(0.5 * settle.max(1e-3));
         let run = Run {
             id: "knee".into(),
             tier: Tier::T0,
@@ -513,7 +546,10 @@ pub fn knee(deck: &Netlist, input: &Input, settle: f64) -> Knee {
         let periods = simulate(&run, rate, &mut tick);
         let s = bins(&periods[1], period, rate, &wanted);
         let h = Harmonics::of(&s, bin, HARMONICS);
-        (db(gain(&run.excitation.tones[0], h.fundamental()).norm()), h.thd())
+        (
+            db(gain(&run.excitation.tones[0], h.fundamental()).norm()),
+            h.thd(),
+        )
     };
     find_knee(measure, 1e-6, 100.0).rounded()
 }
@@ -538,7 +574,12 @@ pub const KNEE_SEARCH_FROM: f64 = 1e-5;
 /// for a black box whose small-signal reading is its own `f32` floor (a
 /// network whose output sits on a DC offset reads a tiny tone's
 /// harmonics as that offset's rounding: a "knee" at the first level).
-pub fn delayed_knee_from(make: &dyn Fn(f64) -> (Ticker, usize), rate: f64, settle: f64, from: f64) -> Knee {
+pub fn delayed_knee_from(
+    make: &dyn Fn(f64) -> (Ticker, usize),
+    rate: f64,
+    settle: f64,
+    from: f64,
+) -> Knee {
     let period = Period::units(6);
     let bin = tone_bin(period, 1_000.0, HARMONICS, &SHIPPING_RATES).unwrap();
     let settle_periods = (settle / period.seconds()).ceil() as u32 + 1;
@@ -561,7 +602,10 @@ pub fn delayed_knee_from(make: &dyn Fn(f64) -> (Ticker, usize), rate: f64, settl
         let periods = simulate_delayed(&run, rate, &mut *tick, delay);
         let s = bins(&periods[1], period, rate, &wanted);
         let h = Harmonics::of(&s, bin, HARMONICS);
-        (db(gain(&run.excitation.tones[0], h.fundamental()).norm()), h.thd())
+        (
+            db(gain(&run.excitation.tones[0], h.fundamental()).norm()),
+            h.thd(),
+        )
     };
     find_knee(measure, from, 100.0).rounded()
 }

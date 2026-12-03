@@ -26,12 +26,17 @@ pub(crate) fn param<P: AuExport>(
     if scope != sys::kAudioUnitScope_Global {
         return Err(sys::kAudioUnitErr_InvalidScope);
     }
-    inst.params.by_id(ParamId(id)).ok_or(sys::kAudioUnitErr_InvalidParameter)
+    inst.params
+        .by_id(ParamId(id))
+        .ok_or(sys::kAudioUnitErr_InvalidParameter)
 }
 
 /// The global scope's parameter ids, in table order.
 pub(crate) fn list<P: AuExport>(inst: &Instance<P>) -> Vec<u32> {
-    (0..inst.params.count()).filter_map(|i| inst.params.by_index(i)).map(|p| p.meta().id.0).collect()
+    (0..inst.params.count())
+        .filter_map(|i| inst.params.by_index(i))
+        .map(|p| p.meta().id.0)
+        .collect()
 }
 
 /// A stepped param whose positions have names (an enum or a switch).
@@ -114,7 +119,11 @@ fn interned(label: &'static str) -> sys::CFStringRef {
 
 /// The names of a stepped param's positions, or `None`.
 pub(crate) fn value_strings(p: &dyn AnyParam) -> Option<Vec<&'static str>> {
-    indexed(p).then(|| (0..p.step_count()).map(|i| p.step_name(i).unwrap_or("")).collect())
+    indexed(p).then(|| {
+        (0..p.step_count())
+            .map(|i| p.step_name(i).unwrap_or(""))
+            .collect()
+    })
 }
 
 /// # Safety
@@ -166,11 +175,18 @@ pub(crate) unsafe extern "C" fn set_parameter<P: AuExport>(
 /// # Safety
 /// AudioToolbox's contract: `this` came from `factory`; `events` holds
 /// `count` events.
+///
+/// Each event is queued for the next block, which turns it into the
+/// block's timed change points (`schedule.rs`): a ramp is honoured along
+/// its line, an immediate change at its offset. Should the queue be held
+/// (it never is on the audio thread, the one that schedules), the
+/// value goes straight to the table.
 pub(crate) unsafe extern "C" fn schedule_parameters<P: AuExport>(
     this: *mut c_void,
     events: *const sys::AudioUnitParameterEvent,
     count: u32,
 ) -> OSStatus {
+    use super::schedule::Scheduled;
     // SAFETY: this function's contract.
     let inst = unsafe { Instance::<P>::from_this(this) };
     if events.is_null() || count == 0 {
@@ -178,18 +194,35 @@ pub(crate) unsafe extern "C" fn schedule_parameters<P: AuExport>(
     }
     // SAFETY: `events` holds `count` events (the contract).
     let events = unsafe { core::slice::from_raw_parts(events, count as usize) };
+    let mut queue = inst.schedule.try_lock().ok();
     for e in events {
         let Ok(p) = param(inst, e.scope, e.parameter) else {
             continue;
         };
+        let id = p.meta().id;
         // SAFETY: the union member the event type names.
-        let value = unsafe {
+        let event = unsafe {
             match e.eventType {
-                sys::kParameterEvent_Ramped => e.eventValues.ramp.endValue,
-                _ => e.eventValues.immediate.value,
+                sys::kParameterEvent_Ramped => {
+                    let r = e.eventValues.ramp;
+                    Scheduled::ramp(
+                        id,
+                        r.startBufferOffset,
+                        r.durationInFrames,
+                        f64::from(r.startValue),
+                        f64::from(r.endValue),
+                    )
+                }
+                _ => {
+                    let i = e.eventValues.immediate;
+                    Scheduled::immediate(id, i.bufferOffset, f64::from(i.value))
+                }
             }
         };
-        p.set_value(f64::from(value));
+        match queue.as_mut() {
+            Some(q) => q.push(event),
+            None => p.set_value(event.to),
+        }
     }
     sys::noErr
 }
@@ -200,7 +233,9 @@ pub(crate) fn controller_of<P: AuExport>(inst: &Instance<P>) -> PluginController
         inst.params.clone(),
         inst.telemetry.clone(),
         inst.presets.clone(),
-        Box::new(AuGestures { unit: inst.unit.clone() }),
+        Box::new(AuGestures {
+            unit: inst.unit.clone(),
+        }),
     )
 }
 

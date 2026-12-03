@@ -117,7 +117,10 @@ impl Depletion {
             let f3 = 1.0 - fc * (1.0 + m);
             let czf2 = c0 / f2;
             (
-                c0 * f1 + czf2 * (f3 * (volts - corner) + m / (2.0 * vj) * (volts * volts - corner * corner)),
+                c0 * f1
+                    + czf2
+                        * (f3 * (volts - corner)
+                            + m / (2.0 * vj) * (volts * volts - corner * corner)),
                 czf2 * (f3 + m * volts / vj),
             )
         }
@@ -142,7 +145,10 @@ impl Depletion {
             let sarg = (-m * arg.ln()).exp();
             (vj * c0 * (1.0 - arg * sarg) / (1.0 - m), c0 * sarg)
         } else {
-            (volts * c0 * (1.0 + m * volts / (2.0 * vj)), c0 * (1.0 + m * volts / vj))
+            (
+                volts * c0 * (1.0 + m * volts / (2.0 * vj)),
+                c0 * (1.0 + m * volts / vj),
+            )
         }
     }
 }
@@ -187,7 +193,10 @@ mod tests {
                 for f in [Depletion::charge, Depletion::substrate_charge] {
                     let numeric = (f(&law, v + h).0 - f(&law, v - h).0) / (2.0 * h);
                     let (_, c) = f(&law, v);
-                    assert!((numeric - c).abs() <= 1e-6 * c.abs() + 1e-20, "{law:?} at {v}: {numeric} vs {c}");
+                    assert!(
+                        (numeric - c).abs() <= 1e-6 * c.abs() + 1e-20,
+                        "{law:?} at {v}: {numeric} vs {c}"
+                    );
                 }
             }
         }

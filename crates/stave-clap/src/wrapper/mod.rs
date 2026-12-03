@@ -71,7 +71,10 @@ pub struct CText<const N: usize>([u8; N]);
 impl<const N: usize> CText<N> {
     pub const fn new(text: &str) -> Self {
         let bytes = text.as_bytes();
-        assert!(bytes.len() < N, "Info text too long for the CLAP descriptor");
+        assert!(
+            bytes.len() < N,
+            "Info text too long for the CLAP descriptor"
+        );
         let mut out = [0u8; N];
         let mut i = 0;
         while i < bytes.len() {
@@ -142,7 +145,10 @@ impl<const N: usize> FeaturesArray<N> {
     /// `features.len()` entries plus the trailing NULL.
     pub const fn new(features: &[Feature]) -> Self {
         let mut out = [ptr::null::<c_char>(); N];
-        assert!(features.len() < N, "too many features for the CLAP descriptor");
+        assert!(
+            features.len() < N,
+            "too many features for the CLAP descriptor"
+        );
         let mut i = 0;
         while i < features.len() {
             out[i] = features[i].clap_name().as_ptr();
@@ -167,14 +173,14 @@ mod process;
 mod state_ext;
 
 pub use entry::*;
-pub(crate) use gesture::*;
 pub use gesture::controller;
+pub(crate) use gesture::*;
 use gui::*;
 pub(crate) use host::{in_text, out_param};
-use main_thread::MainThreadCell;
 use host::{
     out_text, CoreEvent, Host, InputEvents, InputStream, OutputEvents, OutputStream, Process,
 };
+use main_thread::MainThreadCell;
 use params::*;
 use plugin::*;
 use process::*;

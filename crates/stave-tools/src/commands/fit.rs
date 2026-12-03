@@ -18,15 +18,23 @@ use stave_measure::identify::hammerstein;
 use stave_measure::identify::wiener_hammerstein::{self as wh, Structure};
 use stave_measure::identify::Validation;
 
-use crate::command::{causes, Artefact, CommandError, CommandInfo, Context, Field, Input, Kind, Outcome};
+use crate::command::{
+    causes, Artefact, CommandError, CommandInfo, Context, Field, Input, Kind, Outcome,
+};
 
 const PROGRAM: Field = Field::flag(
     "program",
     Kind::String,
     "Also play ROLE (a reference-corpus role, DSP.md R22, e.g. guitar_di; ROLE#N for item N), held out for validation",
 );
-const PROGRAM_DB: Field = Field::flag("program_db", Kind::Number, "The program material's RMS, dB re --reference").default("0");
-const REFERENCE: Field = Field::flag("reference", Kind::Number, "The input RMS of 0 dB").default("0.05");
+const PROGRAM_DB: Field = Field::flag(
+    "program_db",
+    Kind::Number,
+    "The program material's RMS, dB re --reference",
+)
+.default("0");
+const REFERENCE: Field =
+    Field::flag("reference", Kind::Number, "The input RMS of 0 dB").default("0.05");
 
 pub const STIMULUS: CommandInfo = CommandInfo {
     id: "fit.stimulus",
@@ -124,24 +132,44 @@ fn sidecar(path: &Path) -> PathBuf {
 
 /// The corpus material `--program` names, at the capture's rate, mono,
 /// with 10 ms fades, at an RMS of `--program-db` re the reference.
-fn program(input: &Input, capture: &Capture, cx: &mut Context<'_>) -> Result<Option<Program>, CommandError> {
-    let Some(spec) = input.opt_str("program") else { return Ok(None) };
+fn program(
+    input: &Input,
+    capture: &Capture,
+    cx: &mut Context<'_>,
+) -> Result<Option<Program>, CommandError> {
+    let Some(spec) = input.opt_str("program") else {
+        return Ok(None);
+    };
     let (role, index) = match spec.split_once('#') {
-        Some((r, n)) => (r, n.parse::<usize>().map_err(|_| usage(format!("program {spec}: ROLE or ROLE#N")))?),
+        Some((r, n)) => (
+            r,
+            n.parse::<usize>()
+                .map_err(|_| usage(format!("program {spec}: ROLE or ROLE#N")))?,
+        ),
         None => (spec, 0),
     };
-    let corpus = stave_test::corpus::Corpus::open().map_err(|s| fail(format!("program {spec}: {s}")))?;
+    let corpus =
+        stave_test::corpus::Corpus::open().map_err(|s| fail(format!("program {spec}: {s}")))?;
     if corpus.spec.role(role).is_none() {
         let names: Vec<&str> = corpus.spec.roles.iter().map(|r| r.name.as_str()).collect();
-        return Err(usage(format!("program: no role {role} (roles: {})", names.join(", "))));
+        return Err(usage(format!(
+            "program: no role {role} (roles: {})",
+            names.join(", ")
+        )));
     }
-    let items = corpus.role(role).map_err(|s| fail(format!("program {spec}: {s}")))?;
-    let item = items.get(index).ok_or_else(|| usage(format!("program: role {role} has {} items", items.len())))?;
+    let items = corpus
+        .role(role)
+        .map_err(|s| fail(format!("program {spec}: {s}")))?;
+    let item = items
+        .get(index)
+        .ok_or_else(|| usage(format!("program: role {role} has {} items", items.len())))?;
     let m = corpus.load(item).map_err(fail)?;
     let channels = m.at_rate(capture.rate);
     let n = channels[0].len();
     let k = channels.len() as f64;
-    let mut x: Vec<f64> = (0..n).map(|i| channels.iter().map(|c| f64::from(c[i])).sum::<f64>() / k).collect();
+    let mut x: Vec<f64> = (0..n)
+        .map(|i| channels.iter().map(|c| f64::from(c[i])).sum::<f64>() / k)
+        .collect();
     let fade = ((0.01 * capture.rate) as usize).min(n / 2);
     for i in 0..fade {
         let g = 0.5 - 0.5 * (std::f64::consts::PI * i as f64 / fade as f64).cos();
@@ -152,7 +180,8 @@ fn program(input: &Input, capture: &Capture, cx: &mut Context<'_>) -> Result<Opt
     if rms <= 0.0 {
         return Err(fail(format!("program {spec}: silent")));
     }
-    let gain = capture.reference * 10f64.powf(input.number("program_db").unwrap_or(0.0) / 20.0) / rms;
+    let gain =
+        capture.reference * 10f64.powf(input.number("program_db").unwrap_or(0.0) / 20.0) / rms;
     x.iter_mut().for_each(|v| *v *= gain);
     cx.progress(0.0, None, format!("program material: {}", m.describe()));
     Ok(Some(Program {
@@ -162,18 +191,28 @@ fn program(input: &Input, capture: &Capture, cx: &mut Context<'_>) -> Result<Opt
 }
 
 pub fn stimulus(input: &Input, cx: &mut Context<'_>) -> Result<Outcome, CommandError> {
-    let out = input.path("out").ok_or_else(|| usage("fit.stimulus: out is required"))?;
-    let mut capture = Capture::standard(input.number("rate").unwrap_or(48_000.0), input.number("reference").unwrap_or(0.05));
+    let out = input
+        .path("out")
+        .ok_or_else(|| usage("fit.stimulus: out is required"))?;
+    let mut capture = Capture::standard(
+        input.number("rate").unwrap_or(48_000.0),
+        input.number("reference").unwrap_or(0.05),
+    );
     capture.program = program(input, &capture, cx)?;
     let x = capture.samples();
     let peak = x.iter().fold(0.0f64, |m, v| m.max(v.abs()));
     if peak >= 1.0 {
-        return Err(usage(format!("the stimulus peaks at {peak:.2} (over full scale): lower --reference")));
+        return Err(usage(format!(
+            "the stimulus peaks at {peak:.2} (over full scale): lower --reference"
+        )));
     }
-    wav::write(&out, &wav::Audio {
-        sample_rate: capture.rate as u32,
-        channels: vec![x.iter().map(|&v| v as f32).collect()],
-    })
+    wav::write(
+        &out,
+        &wav::Audio {
+            sample_rate: capture.rate as u32,
+            channels: vec![x.iter().map(|&v| v as f32).collect()],
+        },
+    )
     .map_err(|e| io(&out, causes(&e)))?;
     let side = sidecar(&out);
     std::fs::write(&side, capture.describe()).map_err(|e| io(&side, e))?;
@@ -198,13 +237,25 @@ type Recording = (u32, Vec<f64>, Option<Vec<f64>>);
 
 fn recording(path: &Path) -> Result<Recording, CommandError> {
     let audio = wav::read(path).map_err(|e| io(path, causes(&e)))?;
-    let channel = |i: usize| audio.channels.get(i).map(|c| c.iter().map(|&v| f64::from(v)).collect::<Vec<f64>>());
-    Ok((audio.sample_rate, channel(0).ok_or_else(|| io(path, "no channels"))?, channel(1)))
+    let channel = |i: usize| {
+        audio
+            .channels
+            .get(i)
+            .map(|c| c.iter().map(|&v| f64::from(v)).collect::<Vec<f64>>())
+    };
+    Ok((
+        audio.sample_rate,
+        channel(0).ok_or_else(|| io(path, "no channels"))?,
+        channel(1),
+    ))
 }
 
 /// The measurements and the capture design, from a plugin, a circuit or
 /// a recording.
-fn measure(input: &Input, cx: &mut Context<'_>) -> Result<(Capture, Measurements, String), CommandError> {
+fn measure(
+    input: &Input,
+    cx: &mut Context<'_>,
+) -> Result<(Capture, Measurements, String), CommandError> {
     let reference = input.number("reference").unwrap_or(0.05);
     if let Some(path) = input.opt_str("plugin") {
         let mut capture = Capture::standard(48_000.0, reference);
@@ -213,7 +264,8 @@ fn measure(input: &Input, cx: &mut Context<'_>) -> Result<(Capture, Measurements
             sample_rate: stave_host::config::SampleRate::constant(48_000.0),
             ..stave_host::config::HostConfig::default()
         };
-        let mut opened = stave_host::opened::Opened::open(Path::new(path), config).map_err(|e| fail(causes(&e)))?;
+        let mut opened = stave_host::opened::Opened::open(Path::new(path), config)
+            .map_err(|e| fail(causes(&e)))?;
         let inst = opened.instance();
         let layout = inst.layout();
         if layout.inputs == 0 || layout.outputs == 0 {
@@ -225,25 +277,47 @@ fn measure(input: &Input, cx: &mut Context<'_>) -> Result<(Capture, Measurements
         let block = layout.max_block.max(1);
         let silence = vec![0.0f32; block];
         let mut outs = vec![vec![0.0f32; block]; layout.outputs];
-        let feed: Vec<f32> = x.iter().map(|&v| v as f32).chain(std::iter::repeat_n(0.0, latency)).collect();
-        cx.progress(0.0, None, format!("hosting {path}: {latency} samples of reported latency"));
+        let feed: Vec<f32> = x
+            .iter()
+            .map(|&v| v as f32)
+            .chain(std::iter::repeat_n(0.0, latency))
+            .collect();
+        cx.progress(
+            0.0,
+            None,
+            format!("hosting {path}: {latency} samples of reported latency"),
+        );
         for chunk in feed.chunks(block) {
             let n = chunk.len();
-            let inputs: Vec<&[f32]> = (0..layout.inputs).map(|c| if c == 0 { chunk } else { &silence[..n] }).collect();
+            let inputs: Vec<&[f32]> = (0..layout.inputs)
+                .map(|c| if c == 0 { chunk } else { &silence[..n] })
+                .collect();
             let mut outputs: Vec<&mut [f32]> = outs.iter_mut().map(|o| &mut o[..n]).collect();
             inst.process(&inputs, &mut outputs, &[]);
             recorded.extend(outs[0][..n].iter().map(|&v| f64::from(v)));
         }
-        let m = capture.read(&recorded, latency).map_err(|e| fail(e.to_string()))?;
-        let what = format!("{path} hosted offline at 48 kHz, 0 dB = {:.3} RMS in", capture.reference);
+        let m = capture
+            .read(&recorded, latency)
+            .map_err(|e| fail(e.to_string()))?;
+        let what = format!(
+            "{path} hosted offline at 48 kHz, 0 dB = {:.3} RMS in",
+            capture.reference
+        );
         return Ok((capture, m, what));
     }
     if let Some(name) = input.opt_str("circuit") {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../stave-test/spice");
-        let text = std::fs::read_to_string(dir.join(format!("{name}.plan")))
-            .map_err(|e| usage(format!("no plan for circuit {name} ({e}); the R17 decks are in crates/stave-test/spice")))?;
-        let plan = stave_test::characterise::Plan::parse(&text).map_err(|e| fail(format!("{name}.plan: {e}")))?;
-        let knee = plan.knee.ok_or_else(|| fail("the plan has no knee"))?.amplitude;
+        let text = std::fs::read_to_string(dir.join(format!("{name}.plan"))).map_err(|e| {
+            usage(format!(
+                "no plan for circuit {name} ({e}); the R17 decks are in crates/stave-test/spice"
+            ))
+        })?;
+        let plan = stave_test::characterise::Plan::parse(&text)
+            .map_err(|e| fail(format!("{name}.plan: {e}")))?;
+        let knee = plan
+            .knee
+            .ok_or_else(|| fail("the plan has no knee"))?
+            .amplitude;
         let factor = input.integer("oversample").unwrap_or(4) as usize;
         if !factor.is_power_of_two() {
             return Err(usage("oversample must be a power of two"));
@@ -253,25 +327,44 @@ fn measure(input: &Input, cx: &mut Context<'_>) -> Result<(Capture, Measurements
         let deck = stave_test::characterise::deck(name);
         let plan_input = plan.input.clone();
         let rate = 48_000.0 * factor as f64;
-        cx.progress(0.0, None, format!("measuring {name} at {rate} Hz (0 dB = its knee, {knee:.3e} V peak)"));
+        cx.progress(
+            0.0,
+            None,
+            format!("measuring {name} at {rate} Hz (0 dB = its knee, {knee:.3e} V peak)"),
+        );
         let m = capture.run(factor, move || {
             let mut c = stave_test::characterise::model::circuit(&deck, &plan_input, rate);
             Box::new(move |x| c.tick_f64(x))
         });
-        return Ok((capture, m, format!("Circuit<Dk> on spice/{name}.cir at {factor}x, 0 dB = its knee")));
+        return Ok((
+            capture,
+            m,
+            format!("Circuit<Dk> on spice/{name}.cir at {factor}x, 0 dB = its knee"),
+        ));
     }
-    let stim = input.path("stimulus").ok_or_else(|| usage("fit: --stimulus and --capture, --plugin or --circuit"))?;
-    let rec = input.path("capture").ok_or_else(|| usage("fit: --capture (the recording)"))?;
+    let stim = input
+        .path("stimulus")
+        .ok_or_else(|| usage("fit: --stimulus and --capture, --plugin or --circuit"))?;
+    let rec = input
+        .path("capture")
+        .ok_or_else(|| usage("fit: --capture (the recording)"))?;
     let side = sidecar(&stim);
-    let text = std::fs::read_to_string(&side)
-        .map_err(|e| io(&side, format!("{e} (`stave fit stimulus` writes it beside the stimulus)")))?;
+    let text = std::fs::read_to_string(&side).map_err(|e| {
+        io(
+            &side,
+            format!("{e} (`stave fit stimulus` writes it beside the stimulus)"),
+        )
+    })?;
     let mut capture = Capture::parse(&text).map_err(|e| io(&side, e))?;
     if input.has("program") {
-        return Err(usage("--program goes on `stave fit stimulus` for a recording (the stimulus file holds it)"));
+        return Err(usage(
+            "--program goes on `stave fit stimulus` for a recording (the stimulus file holds it)",
+        ));
     }
     // The program material's samples are the stimulus file's own.
     let layout = capture.layout();
-    if let (Some(p), Some(Segment::Program { start, len })) = (&mut capture.program, layout.last()) {
+    if let (Some(p), Some(Segment::Program { start, len })) = (&mut capture.program, layout.last())
+    {
         let (_, played, _) = recording(&stim)?;
         p.samples = played
             .get(*start..start + len)
@@ -280,7 +373,10 @@ fn measure(input: &Input, cx: &mut Context<'_>) -> Result<(Capture, Measurements
     }
     let (rate, recorded, loopback) = recording(&rec)?;
     if f64::from(rate) != capture.rate {
-        return Err(fail(format!("the recording is at {rate} Hz, the stimulus at {} Hz", capture.rate)));
+        return Err(fail(format!(
+            "the recording is at {rate} Hz, the stimulus at {} Hz",
+            capture.rate
+        )));
     }
     let (latency, how) = match (input.integer("latency"), &loopback) {
         (Some(v), _) => (v as usize, "given"),
@@ -290,13 +386,28 @@ fn measure(input: &Input, cx: &mut Context<'_>) -> Result<(Capture, Measurements
             "from the device's output (its group delay included: record a loopback on channel 2 or pass --latency)",
         ),
     };
-    cx.progress(0.0, None, format!("the recording is {latency} samples late ({how})"));
-    let m = capture.read(&recorded, latency).map_err(|e| fail(e.to_string()))?;
-    Ok((capture, m, format!("the recording {} ({latency} samples of latency)", rec.display())))
+    cx.progress(
+        0.0,
+        None,
+        format!("the recording is {latency} samples late ({how})"),
+    );
+    let m = capture
+        .read(&recorded, latency)
+        .map_err(|e| fail(e.to_string()))?;
+    Ok((
+        capture,
+        m,
+        format!(
+            "the recording {} ({latency} samples of latency)",
+            rec.display()
+        ),
+    ))
 }
 
 pub fn fit(input: &Input, cx: &mut Context<'_>) -> Result<Outcome, CommandError> {
-    let out = input.path("out").ok_or_else(|| usage("fit: --out MODEL.json"))?;
+    let out = input
+        .path("out")
+        .ok_or_else(|| usage("fit: --out MODEL.json"))?;
     let structure = input.str("structure")?.to_string();
     let max_order = input.integer("max_order").unwrap_or(5) as usize;
     let (capture, m, what) = measure(input, cx)?;
@@ -312,15 +423,33 @@ pub fn fit(input: &Input, cx: &mut Context<'_>) -> Result<Outcome, CommandError>
             },
             ..hammerstein::Options::default()
         };
-        let f = hammerstein::fit(&m.sweep, capture.rate, &m.sweep_input, &m.sweep_output, &options)
-            .ok_or_else(|| fail("the sweep did not separate into harmonics (too short for this order?)"))?;
-        lines.push(format!("polynomial Hammerstein, order {}, kernels {} samples", options.order, f.kernel_len));
+        let f = hammerstein::fit(
+            &m.sweep,
+            capture.rate,
+            &m.sweep_input,
+            &m.sweep_output,
+            &options,
+        )
+        .ok_or_else(|| {
+            fail("the sweep did not separate into harmonics (too short for this order?)")
+        })?;
+        lines.push(format!(
+            "polynomial Hammerstein, order {}, kernels {} samples",
+            options.order, f.kernel_len
+        ));
         lines.push(format!("dropped below the floor: {:?}", f.dropped));
         lines.push(format!(
             "branch fits (worst, dB re each kernel's peak): {}",
-            f.branch_error_db.iter().map(|e| format!("{e:.2}")).collect::<Vec<_>>().join(", ")
+            f.branch_error_db
+                .iter()
+                .map(|e| format!("{e:.2}"))
+                .collect::<Vec<_>>()
+                .join(", ")
         ));
-        lines.push(format!("input limit {:.4e} (the sweep's peak)", f.model.limit()));
+        lines.push(format!(
+            "input limit {:.4e} (the sweep's peak)",
+            f.model.limit()
+        ));
         f.model.into()
     } else {
         let options = wh::Options {
@@ -333,7 +462,8 @@ pub fn fit(input: &Input, cx: &mut Context<'_>) -> Result<Outcome, CommandError>
             knots: input.integer("knots").unwrap_or(24) as usize,
             ..wh::Options::default()
         };
-        let f = wh::fit(&m.records, &options).ok_or_else(|| fail("no fit (the best linear approximation would not fit)"))?;
+        let f = wh::fit(&m.records, &options)
+            .ok_or_else(|| fail("no fit (the best linear approximation would not fit)"))?;
         lines.push(format!(
             "{structure}: BLA {} zeros / {} poles (worst {:.2} dB), split {} (best of {}), curve {}monotone",
             f.bla.zeros.len(),
@@ -344,9 +474,14 @@ pub fn fit(input: &Input, cx: &mut Context<'_>) -> Result<Outcome, CommandError>
             if f.monotone { "" } else { "not " }
         ));
         for (rms, e) in &f.error_db {
-            lines.push(format!("  {:+5.1} dB: in-band error {e:.1} dB", 20.0 * (rms / capture.reference).log10()));
+            lines.push(format!(
+                "  {:+5.1} dB: in-band error {e:.1} dB",
+                20.0 * (rms / capture.reference).log10()
+            ));
         }
-        lines.push("BLA shape against level (a Wiener-Hammerstein system's moves only in gain):".into());
+        lines.push(
+            "BLA shape against level (a Wiener-Hammerstein system's moves only in gain):".into(),
+        );
         for s in &f.shapes {
             lines.push(format!(
                 "  {:+5.1} dB: {:.2} dB at {:.0} Hz, {:.1} deg",
@@ -367,7 +502,10 @@ pub fn fit(input: &Input, cx: &mut Context<'_>) -> Result<Outcome, CommandError>
     let mut bursts = Vec::new();
     for (db, span) in capture.burst_spans() {
         let v = Validation::of(&m.bursts_output[span.clone()], &y[span], capture.rate);
-        lines.push(format!("  {db:+5.1} dB: {:.1} dB / {:.2} dB / {:.1} dB", v.error_db, v.erb.max_db, v.nmr.total_db));
+        lines.push(format!(
+            "  {db:+5.1} dB: {:.1} dB / {:.2} dB / {:.1} dB",
+            v.error_db, v.erb.max_db, v.nmr.total_db
+        ));
         bursts.push(json!({ "level_db": db, "error_db": v.error_db, "erb_max_db": v.erb.max_db, "nmr_total_db": v.nmr.total_db }));
     }
     let mut held_program = None;
@@ -380,14 +518,20 @@ pub fn fit(input: &Input, cx: &mut Context<'_>) -> Result<Outcome, CommandError>
             "held-out program material {} (simulation error / ERB worst / NMR total): {:.1} dB / {:.2} dB / {:.1} dB",
             p.name, v.error_db, v.erb.max_db, v.nmr.total_db
         ));
-        held_program = Some(json!({ "name": p.name, "error_db": v.error_db, "erb_max_db": v.erb.max_db, "nmr_total_db": v.nmr.total_db }));
+        held_program = Some(
+            json!({ "name": p.name, "error_db": v.error_db, "erb_max_db": v.erb.max_db, "nmr_total_db": v.nmr.total_db }),
+        );
     }
     let sections = |l: &Linear| match l {
         Linear::Rational(s) => s.len(),
         Linear::Fir(_) => 0,
     };
     if let Block::WienerHammerstein(w) = &block {
-        lines.push(format!("sections: {} before the curve, {} after", sections(w.input()), sections(w.output())));
+        lines.push(format!(
+            "sections: {} before the curve, {} after",
+            sections(w.input()),
+            sections(w.output())
+        ));
     }
     let note = format!("fitted by stave fit to {what}\n{}", lines.join("\n"));
     std::fs::write(&out, block.to_json(&note)).map_err(|e| io(&out, e))?;
@@ -411,7 +555,11 @@ pub fn fit(input: &Input, cx: &mut Context<'_>) -> Result<Outcome, CommandError>
 /// The measured multisines, sweep, bursts and program material back to
 /// back, input and output aligned: a training pair for a network fitted
 /// out of tree.
-fn export_pair(dir: &Path, capture: &Capture, m: &Measurements) -> Result<(PathBuf, PathBuf), CommandError> {
+fn export_pair(
+    dir: &Path,
+    capture: &Capture,
+    m: &Measurements,
+) -> Result<(PathBuf, PathBuf), CommandError> {
     let (mut x, mut y) = (Vec::new(), Vec::new());
     for r in &m.records.records {
         x.extend(r.input.iter().map(|&v| v as f32));
@@ -425,7 +573,21 @@ fn export_pair(dir: &Path, capture: &Capture, m: &Measurements) -> Result<(PathB
     y.extend(m.program_output.iter().map(|&v| v as f32));
     let rate = capture.rate as u32;
     let (xp, yp) = (dir.join("input.wav"), dir.join("output.wav"));
-    wav::write(&xp, &wav::Audio { sample_rate: rate, channels: vec![x] }).map_err(|e| io(&xp, causes(&e)))?;
-    wav::write(&yp, &wav::Audio { sample_rate: rate, channels: vec![y] }).map_err(|e| io(&yp, causes(&e)))?;
+    wav::write(
+        &xp,
+        &wav::Audio {
+            sample_rate: rate,
+            channels: vec![x],
+        },
+    )
+    .map_err(|e| io(&xp, causes(&e)))?;
+    wav::write(
+        &yp,
+        &wav::Audio {
+            sample_rate: rate,
+            channels: vec![y],
+        },
+    )
+    .map_err(|e| io(&yp, causes(&e)))?;
     Ok((xp, yp))
 }

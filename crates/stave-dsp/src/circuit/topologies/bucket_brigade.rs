@@ -17,15 +17,35 @@ use crate::units::{kohm, nf, pf, Hz, Seconds};
 /// on E12 parts, a fourth-order Butterworth-like lowpass at about 8 kHz
 /// (−1.9 dB at 8 kHz, −31 dB at 20 kHz).
 pub const INPUT_FILTER: [SallenKey; 2] = [
-    SallenKey { r1: kohm(10.0), r2: kohm(10.0), c1: nf(2.2), c2: nf(1.8) },
-    SallenKey { r1: kohm(10.0), r2: kohm(10.0), c1: nf(5.6), c2: pf(680.0) },
+    SallenKey {
+        r1: kohm(10.0),
+        r2: kohm(10.0),
+        c1: nf(2.2),
+        c2: nf(1.8),
+    },
+    SallenKey {
+        r1: kohm(10.0),
+        r2: kohm(10.0),
+        c1: nf(5.6),
+        c2: pf(680.0),
+    },
 ];
 
 /// The reconstruction filter: the same circuit about 6.6 kHz (−3 dB at
 /// 7 kHz, −38 dB at 20 kHz), lower to bury the clock's images.
 pub const OUTPUT_FILTER: [SallenKey; 2] = [
-    SallenKey { r1: kohm(10.0), r2: kohm(10.0), c1: nf(2.7), c2: nf(2.2) },
-    SallenKey { r1: kohm(10.0), r2: kohm(10.0), c1: nf(6.8), c2: pf(820.0) },
+    SallenKey {
+        r1: kohm(10.0),
+        r2: kohm(10.0),
+        c1: nf(2.7),
+        c2: nf(2.2),
+    },
+    SallenKey {
+        r1: kohm(10.0),
+        r2: kohm(10.0),
+        c1: nf(6.8),
+        c2: pf(820.0),
+    },
 ];
 
 /// A compandored bucket-brigade delay line: compressor, anti-alias

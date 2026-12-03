@@ -3,7 +3,7 @@
 //! value and its slope in every node voltage the expression reads, so a
 //! Newton solve gets an exact Jacobian from any `I = {…}` or `V = {…}`.
 
-use super::{Node, NetlistError};
+use super::{NetlistError, Node};
 
 /// The most node voltages one expression may read (a triode's plate law
 /// reads two). Slopes are carried inline, so evaluation never allocates.
@@ -95,7 +95,11 @@ pub(crate) struct Scope<'a> {
 impl Expr {
     /// Parse `text` (without its braces). Names are parameters, `time`,
     /// `pi`, functions, or `v(node)` / `v(plus, minus)`.
-    pub(crate) fn parse(text: &str, scope: &mut Scope<'_>, line: usize) -> Result<Self, NetlistError> {
+    pub(crate) fn parse(
+        text: &str,
+        scope: &mut Scope<'_>,
+        line: usize,
+    ) -> Result<Self, NetlistError> {
         let tokens = lex(text).map_err(|message| NetlistError::Syntax { line, message })?;
         let mut parser = Parser {
             tokens,
@@ -467,7 +471,11 @@ impl Parser<'_, '_> {
         let base = self.primary()?;
         if self.eat("^") {
             let exponent = self.unary()?;
-            return Ok(Expr::Binary(Binary::Pow, Box::new(base), Box::new(exponent)));
+            return Ok(Expr::Binary(
+                Binary::Pow,
+                Box::new(base),
+                Box::new(exponent),
+            ));
         }
         Ok(base)
     }
@@ -517,8 +525,8 @@ impl Parser<'_, '_> {
             self.expect(")")?;
             return Ok(Expr::Volts(plus, minus));
         }
-        let (f, arity) =
-            Function::named(name).ok_or_else(|| self.error(&format!("unknown function `{name}`")))?;
+        let (f, arity) = Function::named(name)
+            .ok_or_else(|| self.error(&format!("unknown function `{name}`")))?;
         let mut args = vec![self.ternary()?];
         while self.eat(",") {
             args.push(self.ternary()?);
@@ -654,7 +662,11 @@ impl Tape {
             Expr::Number(x) => self.push(Op::Constant(*x), depth, 1),
             Expr::Time => self.push(Op::Time, depth, 1),
             Expr::Volts(a, b) => {
-                let i = self.controls.iter().position(|c| *c == (*a, *b)).unwrap_or(0);
+                let i = self
+                    .controls
+                    .iter()
+                    .position(|c| *c == (*a, *b))
+                    .unwrap_or(0);
                 self.push(Op::Control(i), depth, 1);
             }
             Expr::Neg(a) => {
@@ -672,7 +684,9 @@ impl Tape {
                 self.push(Op::Binary(*op), depth, -1);
             }
             Expr::Call(Function::Pow, args) if matches!(args[1], Expr::Number(_)) => {
-                let Expr::Number(c) = args[1] else { unreachable!() };
+                let Expr::Number(c) = args[1] else {
+                    unreachable!()
+                };
                 self.emit(&args[0], depth);
                 self.push(Op::PowConstant(c), depth, 0);
             }
@@ -722,7 +736,11 @@ impl Tape {
                 Op::PowConstant(c) => {
                     let a = stack[top - 1];
                     let value = a.value.powf(c);
-                    let derivative = if c == 0.0 { 0.0 } else { c * a.value.powf(c - 1.0) };
+                    let derivative = if c == 0.0 {
+                        0.0
+                    } else {
+                        c * a.value.powf(c - 1.0)
+                    };
                     stack[top - 1] = a.chain(value, derivative);
                 }
                 Op::Binary(op) => {

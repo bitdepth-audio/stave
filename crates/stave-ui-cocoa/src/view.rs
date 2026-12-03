@@ -24,14 +24,15 @@ use std::time::Instant;
 use std::boxed::Box;
 
 use stave_core::Controller;
-use stave_face::{Act, Cursor, Face, Key, Mods, Runtime};
+use stave_face::{Act, Cursor, Damage, Face, Key, Mods, Runtime};
 use stave_raster::Canvas;
+use stave_ui::layout::Rect;
 use stave_ui::scene::{pt, Pt};
 
 use crate::cf::{CGPoint, CGRect, CGSize, CfRef};
 use crate::objc::{
-    class, define_class, guard, ivar_offset, send, sel, Args, ClassRef, MainThread, Obj, ObjcBool, Ret, Retained, Sel,
-    YES,
+    class, define_class, guard, ivar_offset, sel, send, Args, ClassRef, MainThread, Obj, ObjcBool,
+    Ret, Retained, Sel, YES,
 };
 
 /// What a key press does: return a face to show instead (the view, and
@@ -111,9 +112,20 @@ impl Ui {
 }
 
 /// The face drawn offscreen at `scale`, as PNG bytes.
-pub(crate) fn snapshot(runtime: &mut Runtime, controller: &dyn Controller, scale: f64, time: f64) -> Vec<u8> {
+pub(crate) fn snapshot(
+    runtime: &mut Runtime,
+    controller: &dyn Controller,
+    scale: f64,
+    time: f64,
+) -> Vec<u8> {
     let mut canvas = Canvas::new(0, 0);
-    runtime.render(controller, scale, time, &mut canvas, &mut crate::offscreen::CoreText::new(scale));
+    runtime.render(
+        controller,
+        scale,
+        time,
+        &mut canvas,
+        &mut crate::offscreen::CoreText::new(scale),
+    );
     stave_raster::png::encode(&canvas)
 }
 
@@ -122,7 +134,11 @@ pub(crate) fn snapshot(runtime: &mut Runtime, controller: &dyn Controller, scale
 fn trace_file(size: (f64, f64)) -> Option<std::fs::File> {
     use std::io::Write;
     let path = std::env::var_os("STAVE_FACE_TRACE")?;
-    let mut file = std::fs::OpenOptions::new().create(true).append(true).open(path).ok()?;
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .ok()?;
     let _ = writeln!(file, "# face {}×{} pt", size.0, size.1);
     Some(file)
 }
@@ -192,7 +208,11 @@ impl FaceView {
         let main = MainThread::new().ok_or(AttachError::NotMainThread)?;
         guard(Err(AttachError::Panicked), || {
             let size = {
-                let mut ui = self.shared.ui.try_borrow_mut().map_err(|_| AttachError::Busy)?;
+                let mut ui = self
+                    .shared
+                    .ui
+                    .try_borrow_mut()
+                    .map_err(|_| AttachError::Busy)?;
                 ui.opened = Instant::now();
                 ui.runtime.size()
             };
@@ -236,7 +256,9 @@ pub enum AttachError {
 impl core::fmt::Display for AttachError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            AttachError::NotMainThread => f.write_str("a face view is attached on the main thread only"),
+            AttachError::NotMainThread => {
+                f.write_str("a face view is attached on the main thread only")
+            }
             AttachError::Busy => f.write_str("the face view is busy in one of its own callbacks"),
             AttachError::Refused(what) => write!(f, "AppKit refused {what}"),
             AttachError::Panicked => f.write_str("face code panicked while the view was made"),
@@ -304,8 +326,11 @@ impl Mount {
         let view = unsafe {
             let raw: Option<Obj> = send(class.class.0, sel!(c"alloc"), ());
             let raw = raw.ok_or(AttachError::Refused("the face NSView (alloc)"))?;
-            let view: Option<Obj> = send(raw, sel!(c"initWithFrame:"), (CGRect::new(0.0, 0.0, w, h),));
-            Retained::from_owned(view.ok_or(AttachError::Refused("the face NSView (initWithFrame:)"))?)
+            let view: Option<Obj> =
+                send(raw, sel!(c"initWithFrame:"), (CGRect::new(0.0, 0.0, w, h),));
+            Retained::from_owned(
+                view.ok_or(AttachError::Refused("the face NSView (initWithFrame:)"))?,
+            )
         };
         // Everything that can fail comes before the view takes a count of
         // `shared` or joins its parent, so on a refusal dropping what was
@@ -352,7 +377,8 @@ impl Mount {
         unsafe { CFRunLoopTimerInvalidate(self.timer.as_ptr()) };
         // SAFETY: the view is a live instance of the class; the slot holds
         // the reference `new` gave it (or null).
-        let shared = unsafe { core::mem::replace(&mut *face_slot(self.view.get()), core::ptr::null()) };
+        let shared =
+            unsafe { core::mem::replace(&mut *face_slot(self.view.get()), core::ptr::null()) };
         // SAFETY: a live view in its parent, on the main thread.
         unsafe { send::<_, ()>(self.view.get(), sel!(c"removeFromSuperview"), ()) };
         drop(self.view);
@@ -372,12 +398,20 @@ extern "C" fn tick(_timer: *mut c_void, info: *mut c_void) {
             return;
         };
         let scale = view.backing_scale();
-        let dirty = view.with_ui(|shared, ui| {
+        let damage = view.with_ui(|shared, ui| {
             ui.snapshot_when_settled(&*shared.controller, scale);
-            ui.runtime.needs_paint(&*shared.controller, ui.time())
+            ui.runtime.damage(&*shared.controller, ui.time())
         });
-        if dirty == Some(true) {
-            view.redraw();
+        // Only what changed is invalidated: an animated screen redraws
+        // its own patch, and a still face nothing.
+        match damage {
+            Some(Damage::Full) => view.redraw(),
+            Some(Damage::Parts(patches)) => {
+                for patch in patches {
+                    view.redraw_rect(patch);
+                }
+            }
+            Some(Damage::None) | None => {}
         }
     });
 }
@@ -396,9 +430,18 @@ fn face_view_class() -> &'static FaceViewClass {
     CLASS.get_or_init(|| {
         let class = define_class("StaveFaceView", c"NSView", |c| {
             c.ivar(c"face");
-            c.method(sel!(c"acceptsFirstMouse:"), yes_for_event as extern "C" fn(Obj, Sel, Option<Obj>) -> ObjcBool);
-            c.method(sel!(c"acceptsFirstResponder"), yes as extern "C" fn(Obj, Sel) -> ObjcBool);
-            c.method(sel!(c"drawRect:"), draw_rect as extern "C" fn(Obj, Sel, CGRect));
+            c.method(
+                sel!(c"acceptsFirstMouse:"),
+                yes_for_event as extern "C" fn(Obj, Sel, Option<Obj>) -> ObjcBool,
+            );
+            c.method(
+                sel!(c"acceptsFirstResponder"),
+                yes as extern "C" fn(Obj, Sel) -> ObjcBool,
+            );
+            c.method(
+                sel!(c"drawRect:"),
+                draw_rect as extern "C" fn(Obj, Sel, CGRect),
+            );
             type OnEvent = extern "C" fn(Obj, Sel, Option<Obj>);
             c.method(sel!(c"mouseDown:"), mouse_down as OnEvent);
             c.method(sel!(c"mouseDragged:"), mouse_dragged as OnEvent);
@@ -482,6 +525,25 @@ impl View {
         self.send::<_, ()>(sel!(c"setNeedsDisplay:"), (true,));
     }
 
+    /// Invalidate `patch` (face points, y down) alone.
+    fn redraw_rect(self, patch: Rect) {
+        self.send::<_, ()>(sel!(c"setNeedsDisplayInRect:"), (self.to_view(patch),));
+    }
+
+    /// A face rect (y down) in the view's coordinates (y up).
+    fn to_view(self, r: Rect) -> CGRect {
+        let bounds: CGRect = self.send(sel!(c"bounds"), ());
+        CGRect::new(r.x, bounds.size.height - (r.y + r.h), r.w, r.h)
+    }
+
+    /// Whether the view rect `inner` lies within `outer`.
+    fn covers(outer: CGRect, inner: CGRect) -> bool {
+        inner.origin.x >= outer.origin.x
+            && inner.origin.y >= outer.origin.y
+            && inner.origin.x + inner.size.width <= outer.origin.x + outer.size.width
+            && inner.origin.y + inner.size.height <= outer.origin.y + outer.size.height
+    }
+
     fn window(self) -> Option<Obj> {
         self.send(sel!(c"window"), ())
     }
@@ -492,12 +554,19 @@ impl View {
         };
         // SAFETY: the view's live window, on the main thread.
         let s: f64 = unsafe { send(window, sel!(c"backingScaleFactor"), ()) };
-        if s.is_finite() && s >= 1.0 { s } else { 2.0 }
+        if s.is_finite() && s >= 1.0 {
+            s
+        } else {
+            2.0
+        }
     }
 
     /// Where `event` happened, in face coordinates (y down).
     fn point(self, event: Event) -> Pt {
-        let p: CGPoint = self.send(sel!(c"convertPoint:fromView:"), (event.location(), None::<Obj>));
+        let p: CGPoint = self.send(
+            sel!(c"convertPoint:fromView:"),
+            (event.location(), None::<Obj>),
+        );
         // The view is y-up (so the canvas blits upright); faces are y-down.
         let bounds: CGRect = self.send(sel!(c"bounds"), ());
         pt(p.x, bounds.size.height - p.y)
@@ -512,7 +581,10 @@ impl View {
 
     /// Resize the view (and its window's content) to `size` points.
     fn resize(self, (w, h): (f64, f64)) {
-        let size = CGSize { width: w, height: h };
+        let size = CGSize {
+            width: w,
+            height: h,
+        };
         self.send::<_, ()>(sel!(c"setFrameSize:"), (size,));
         if let Some(window) = self.window() {
             // SAFETY: the view's live window, on the main thread.
@@ -563,7 +635,11 @@ impl Event {
         let dy: f64 = self.send(sel!(c"scrollingDeltaY"));
         let precise: bool = self.send(sel!(c"hasPreciseScrollingDeltas"));
         // Trackpads report points; a wheel notch is about ten of them.
-        if precise { dy / 10.0 } else { dy }
+        if precise {
+            dy / 10.0
+        } else {
+            dy
+        }
     }
 }
 
@@ -606,7 +682,8 @@ unsafe fn track_pointer(view: Obj) -> Result<(), AttachError> {
             sel!(c"initWithRect:options:owner:userInfo:"),
             (CGRect::new(0.0, 0.0, 0.0, 0.0), options, view, None::<Obj>),
         );
-        let area = Retained::from_owned(area.ok_or(AttachError::Refused("the tracking area (init)"))?);
+        let area =
+            Retained::from_owned(area.ok_or(AttachError::Refused("the tracking area (init)"))?);
         send::<_, ()>(view, sel!(c"addTrackingArea:"), (area.get(),));
     }
     Ok(())
@@ -635,14 +712,16 @@ extern "C" fn yes_for_event(_this: Obj, _cmd: Sel, _event: Option<Obj>) -> ObjcB
     YES
 }
 
-extern "C" fn draw_rect(this: Obj, _cmd: Sel, _dirty: CGRect) {
+extern "C" fn draw_rect(this: Obj, _cmd: Sel, dirty: CGRect) {
     guard((), || {
         // SAFETY: as in `method`.
         let view = unsafe { View::new(this) };
         // SAFETY: NSGraphicsContext's class property and its `CGContext`,
         // with their real types, during the view's draw on the main thread.
         let ctx: *mut c_void = unsafe {
-            let Some(current) = send::<_, Option<Obj>>(class(c"NSGraphicsContext"), sel!(c"currentContext"), ()) else {
+            let Some(current) =
+                send::<_, Option<Obj>>(class(c"NSGraphicsContext"), sel!(c"currentContext"), ())
+            else {
                 return;
             };
             send(current, sel!(c"CGContext"), ())
@@ -651,14 +730,37 @@ extern "C" fn draw_rect(this: Obj, _cmd: Sel, _dirty: CGRect) {
             return;
         }
         let scale = view.backing_scale();
-        view.with_ui(|shared, ui| {
+        let painted = view.with_ui(|shared, ui| {
             let t = ui.time();
             let (w, h) = ui.runtime.size();
             let mut text = crate::offscreen::CoreText::new(scale);
-            ui.runtime.render(&*shared.controller, scale, t, &mut ui.canvas, &mut text);
+            // The canvas keeps the whole picture; only what changed is
+            // painted into it, and only the invalid rect is blitted.
+            let damage =
+                ui.runtime
+                    .update(&*shared.controller, scale, t, &mut ui.canvas, &mut text);
             // SAFETY: the current drawing pass's live context.
-            unsafe { crate::offscreen::draw_canvas(ctx, &ui.canvas, w, h) };
+            unsafe { crate::offscreen::draw_canvas_part(ctx, &ui.canvas, w, h, dirty) };
+            damage
         });
+        // Whatever was painted past the invalid rect (it changed after the
+        // tick) is shown on the next pass.
+        match painted {
+            Some(Damage::Full) => {
+                let bounds: CGRect = view.send(sel!(c"bounds"), ());
+                if !View::covers(dirty, bounds) {
+                    view.redraw();
+                }
+            }
+            Some(Damage::Parts(patches)) => {
+                for patch in patches {
+                    if !View::covers(dirty, view.to_view(patch)) {
+                        view.redraw_rect(patch);
+                    }
+                }
+            }
+            Some(Damage::None) | None => {}
+        }
     });
 }
 
@@ -667,7 +769,14 @@ extern "C" fn mouse_down(this: Obj, _cmd: Sel, event: Option<Obj>) {
         let (p, mods, clicks) = (view.point(event), event.mods(), event.clicks());
         view.focus();
         view.with_ui(|shared, ui| {
-            ui.act(&*shared.controller, Act::Press { at: p, mods, clicks });
+            ui.act(
+                &*shared.controller,
+                Act::Press {
+                    at: p,
+                    mods,
+                    clicks,
+                },
+            );
             set_cursor(view.1, ui.runtime.cursor());
         });
         view.redraw();
@@ -807,14 +916,26 @@ mod tests {
     /// instance. (libtest runs tests off the main thread.)
     #[test]
     fn attaching_off_the_main_thread_is_refused_not_a_panic() {
-        assert!(MainThread::new().is_none(), "libtest runs this off the main thread");
-        let face = Face::new(stave_face::Theme::graphite(), stave_face::leaf(Blank, 10.0, 10.0));
+        assert!(
+            MainThread::new().is_none(),
+            "libtest runs this off the main thread"
+        );
+        let face = Face::new(
+            stave_face::Theme::graphite(),
+            stave_face::leaf(Blank, 10.0, 10.0),
+        );
         let mut view = FaceView::new(face, Box::new(Inert));
         // Never dereferenced: the thread is checked first.
         let parent = core::ptr::NonNull::<c_void>::dangling().as_ptr();
         // SAFETY: refused before `parent` is used.
-        let attached = std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| unsafe { view.attach(parent) }));
-        assert_eq!(attached.ok(), Some(Err(AttachError::NotMainThread)), "refused, not a panic");
+        let attached = std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| unsafe {
+            view.attach(parent)
+        }));
+        assert_eq!(
+            attached.ok(),
+            Some(Err(AttachError::NotMainThread)),
+            "refused, not a panic"
+        );
         assert!(view.ns_view().is_none(), "nothing is shown");
         // A null parent still shows nothing, on any thread.
         // SAFETY: a null parent is allowed.

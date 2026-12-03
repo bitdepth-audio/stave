@@ -2,14 +2,21 @@ use super::*;
 
 #[test]
 fn linear_cubic_is_c1_and_inverts() {
-    for law in [LinearCubic::ALPHA_05A, LinearCubic::ALPHA_15A, LinearCubic::ALPHA_30A] {
+    for law in [
+        LinearCubic::ALPHA_05A,
+        LinearCubic::ALPHA_15A,
+        LinearCubic::ALPHA_30A,
+    ] {
         let h = 1e-7;
         for &[x, y] in law.points() {
             assert!((law.fraction(x) - y).abs() < 1e-12, "{x}");
             if x > h && x < 1.0 - h {
                 let left = (law.fraction(x) - law.fraction(x - h)) / h;
                 let right = (law.fraction(x + h) - law.fraction(x)) / h;
-                assert!((left - right).abs() < 1e-4 * (1.0 + left.abs()), "slope jumps at {x}: {left} {right}");
+                assert!(
+                    (left - right).abs() < 1e-4 * (1.0 + left.abs()),
+                    "slope jumps at {x}: {left} {right}"
+                );
             }
         }
         // The inverse lands on the fraction asked for (where the paper's

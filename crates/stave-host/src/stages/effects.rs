@@ -31,7 +31,9 @@ use stave_dsp::physical::plate::{Loss, Output, Plate};
 use stave_dsp::physical::rotary::{Cabinet, Speed};
 use stave_dsp::physical::speaker::{Driver, LargeSignal, ThieleSmall};
 use stave_dsp::physical::string::{Bow, Waveguide};
-use stave_dsp::physical::tape::{Capstan, Chowdhury, Condition, Drift, Machine, Motor, Spacing, Splices};
+use stave_dsp::physical::tape::{
+    Capstan, Chowdhury, Condition, Drift, Machine, Motor, Spacing, Splices,
+};
 use stave_dsp::primitives::quantise::{Dither, Quantiser, Shaping};
 use stave_dsp::units::{hz, seconds, Hz};
 use stave_dsp::{Stage, Tail};
@@ -40,7 +42,10 @@ use super::catalog::{choice, choice_at, float, stage};
 use super::{BoxedStage, StageParams};
 
 const PLAIN: Unit = Unit::Plain { decimals: 3 };
-const SECONDS: Unit = Unit::Custom { label: "s", decimals: 2 };
+const SECONDS: Unit = Unit::Custom {
+    label: "s",
+    decimals: 2,
+};
 const DB: Unit = Unit::Db;
 
 fn db_gain(db: f64) -> f32 {
@@ -156,7 +161,8 @@ impl PlateStage {
         if let Some(loss) = Loss::emt140(seconds(v.get("t60"))) {
             self.plate.set_loss(loss);
         }
-        self.plate.set_output([Output::Velocity, Output::Acceleration][v.choice("output").min(1)]);
+        self.plate
+            .set_output([Output::Velocity, Output::Acceleration][v.choice("output").min(1)]);
         self.side = v.choice("pickup");
         self.mix = v.f32("mix");
     }
@@ -201,7 +207,11 @@ pub fn plate_params() -> StageParams {
 pub fn plate(v: &StageParams) -> BoxedStage {
     let mut plate = Plate::emt140(seconds(v.get("t60")));
     plate.set_bandwidth(Hz::new(PLATE_TOP));
-    let mut s = PlateStage { plate, side: 0, mix: 1.0 };
+    let mut s = PlateStage {
+        plate,
+        side: 0,
+        mix: 1.0,
+    };
     s.configure(v);
     stage(s, PlateStage::configure)
 }
@@ -299,14 +309,23 @@ options_list!(
 );
 
 const TAPE_IPS: [f64; 3] = [3.75, 7.5, 15.0];
-const CONDITIONS: [Condition; 4] = [Condition::NONE, Condition::FRESH, Condition::USED, Condition::WORN];
+const CONDITIONS: [Condition; 4] = [
+    Condition::NONE,
+    Condition::FRESH,
+    Condition::USED,
+    Condition::WORN,
+];
 
 /// A TC-260 with transport `t` and condition `c`.
 fn tape_machine(t: usize, c: usize) -> Chowdhury {
     let mut tape = Chowdhury::new(Machine::TC260);
     let seed = 0x7a9e;
     tape = match t {
-        1 => tape.with_capstan(Capstan::new(seed).with_drift(Drift::STEADY).with_motor(Motor::STUDIO)),
+        1 => tape.with_capstan(
+            Capstan::new(seed)
+                .with_drift(Drift::STEADY)
+                .with_motor(Motor::STUDIO),
+        ),
         2 => tape.with_capstan(
             Capstan::new(seed)
                 .with_drift(Drift::LOOSE)
@@ -401,7 +420,9 @@ pub fn tape_params() -> StageParams {
 }
 
 pub fn tape(v: &StageParams) -> BoxedStage {
-    let all = (0..3).flat_map(|t| (0..CONDITIONS.len()).map(move |c| tape_machine(t, c))).collect();
+    let all = (0..3)
+        .flat_map(|t| (0..CONDITIONS.len()).map(move |c| tape_machine(t, c)))
+        .collect();
     let mut s = Tape {
         machines: Pick::new(all),
         drive: 1.0,
@@ -447,7 +468,10 @@ impl Stage for Opto {
 }
 
 pub fn opto_params() -> StageParams {
-    let volts = Unit::Custom { label: "V/FS", decimals: 2 };
+    let volts = Unit::Custom {
+        label: "V/FS",
+        decimals: 2,
+    };
     StageParams::new(vec![
         choice::<OptoCell>(0, "cell"),
         float(1, "full_scale_in", 0.5, 12.0, 6.0, volts),
@@ -457,7 +481,10 @@ pub fn opto_params() -> StageParams {
 
 pub fn opto(v: &StageParams) -> BoxedStage {
     let mut s = Opto {
-        cells: Pick::new(vec![OptoCompressor::new(Najnudel::VTL5C3), OptoCompressor::new(Najnudel::NSL32)]),
+        cells: Pick::new(vec![
+            OptoCompressor::new(Najnudel::VTL5C3),
+            OptoCompressor::new(Najnudel::NSL32),
+        ]),
         full_scale_in: 1.0,
         full_scale_out: 1.0,
     };
@@ -493,7 +520,10 @@ impl Stage for Sampling {
 }
 
 pub fn sampler_params() -> StageParams {
-    StageParams::new(vec![choice::<SamplerChoice>(0, "machine"), float(1, "drive", -24.0, 12.0, 0.0, DB)])
+    StageParams::new(vec![
+        choice::<SamplerChoice>(0, "machine"),
+        float(1, "drive", -24.0, 12.0, 0.0, DB),
+    ])
 }
 
 pub fn sampler(v: &StageParams) -> BoxedStage {
@@ -502,7 +532,11 @@ pub fn sampler(v: &StageParams) -> BoxedStage {
         s.drive = db_gain(v.get("drive"));
     };
     let mut s = Sampling {
-        converters: Pick::new([Sampler::SP1200, Sampler::S900, Sampler::CD].map(Converter::new).to_vec()),
+        converters: Pick::new(
+            [Sampler::SP1200, Sampler::S900, Sampler::CD]
+                .map(Converter::new)
+                .to_vec(),
+        ),
         drive: 1.0,
     };
     configure(&mut s, v);
@@ -512,7 +546,12 @@ pub fn sampler(v: &StageParams) -> BoxedStage {
 // --- Quantiser --------------------------------------------------------------
 
 const BITS: [u32; 7] = [4, 6, 8, 10, 12, 16, 24];
-const DITHERS: [Dither; 4] = [Dither::None, Dither::Rectangular, Dither::Triangular, Dither::HighpassTriangular];
+const DITHERS: [Dither; 4] = [
+    Dither::None,
+    Dither::Rectangular,
+    Dither::Triangular,
+    Dither::HighpassTriangular,
+];
 const SHAPINGS: [Shaping; 3] = [Shaping::NONE, Shaping::FIRST_ORDER, Shaping::SECOND_ORDER];
 
 options_list!(
@@ -550,7 +589,10 @@ pub fn quantiser(v: &StageParams) -> BoxedStage {
         })
         .collect();
     let configure = |q: &mut Pick<Quantiser>, v: &StageParams| {
-        q.select((v.choice("bits") * DITHERS.len() + v.choice("dither")) * SHAPINGS.len() + v.choice("shaping"));
+        q.select(
+            (v.choice("bits") * DITHERS.len() + v.choice("dither")) * SHAPINGS.len()
+                + v.choice("shaping"),
+        );
     };
     let mut s = Pick::new(all);
     configure(&mut s, v);
@@ -611,22 +653,53 @@ impl Stage for Miked {
 }
 
 pub fn close_mic_params() -> StageParams {
-    let cm = Unit::Custom { label: "cm", decimals: 1 };
+    let cm = Unit::Custom {
+        label: "cm",
+        decimals: 1,
+    };
     StageParams::new(vec![
         choice::<Speaker>(0, "speaker"),
         float(1, "distance", 1.0, 50.0, 2.5, cm),
         float(2, "offset", 0.0, 15.0, 0.0, cm),
-        float(3, "volts", 0.1, 40.0, 10.0, Unit::Custom { label: "V/FS", decimals: 1 }),
-        float(4, "source_ohms", 0.0, 64.0, 0.0, Unit::Custom { label: "Ω", decimals: 1 }),
+        float(
+            3,
+            "volts",
+            0.1,
+            40.0,
+            10.0,
+            Unit::Custom {
+                label: "V/FS",
+                decimals: 1,
+            },
+        ),
+        float(
+            4,
+            "source_ohms",
+            0.0,
+            64.0,
+            0.0,
+            Unit::Custom {
+                label: "Ω",
+                decimals: 1,
+            },
+        ),
     ])
 }
 
 pub fn close_mic(v: &StageParams) -> BoxedStage {
     let mics = SPEAKERS
         .iter()
-        .map(|&ts| CloseMic::new(Driver::new(ts, LargeSignal::LINEAR), Placement::CLOSE, Breakup::PAPER_12))
+        .map(|&ts| {
+            CloseMic::new(
+                Driver::new(ts, LargeSignal::LINEAR),
+                Placement::CLOSE,
+                Breakup::PAPER_12,
+            )
+        })
         .collect();
-    let mut s = Miked { mics: Pick::new(mics) };
+    let mut s = Miked {
+        mics: Pick::new(mics),
+    };
     s.configure(v);
     stage(s, Miked::configure)
 }
@@ -653,7 +726,10 @@ impl StringStage {
         s.set_decay(seconds(t60), seconds(v.get("treble_t60").min(t60)));
         s.set_inharmonicity(v.get("inharmonicity"));
         self.excitation = v.choice("excitation");
-        s.set_bow((self.excitation == 2).then_some(Bow { force: 0.6, velocity: 0.2 }));
+        s.set_bow((self.excitation == 2).then_some(Bow {
+            force: 0.6,
+            velocity: 0.2,
+        }));
         self.every.period = v.get("interval");
     }
 }
@@ -690,7 +766,14 @@ pub fn string_params() -> StageParams {
         float(3, "position", 0.02, 0.5, 0.13, PLAIN),
         float(4, "t60", 0.1, 10.0, 3.0, SECONDS),
         float(5, "treble_t60", 0.05, 10.0, 0.6, SECONDS),
-        float(6, "inharmonicity", 0.0, 0.002, 0.0, Unit::Plain { decimals: 5 }),
+        float(
+            6,
+            "inharmonicity",
+            0.0,
+            0.002,
+            0.0,
+            Unit::Plain { decimals: 5 },
+        ),
     ])
 }
 
@@ -712,7 +795,12 @@ struct Drum {
 impl Drum {
     fn configure(&mut self, v: &StageParams) {
         let t60 = v.get("t60");
-        if let Some(loss) = Loss::two_point(hz(110.0), seconds(t60), hz(2_000.0), seconds(v.get("treble_t60").min(t60))) {
+        if let Some(loss) = Loss::two_point(
+            hz(110.0),
+            seconds(t60),
+            hz(2_000.0),
+            seconds(v.get("treble_t60").min(t60)),
+        ) {
             self.head.set_loss(loss);
         }
         self.head.set_drive(Polar::new(v.get("strike_at"), 0.0));
@@ -749,7 +837,8 @@ pub fn drum_params() -> StageParams {
 
 /// An 18 cm tom head tuned to 110 Hz.
 pub fn drum(v: &StageParams) -> BoxedStage {
-    let loss = Loss::two_point(hz(110.0), seconds(1.2), hz(2_000.0), seconds(0.3)).unwrap_or(Loss::DAFX26);
+    let loss =
+        Loss::two_point(hz(110.0), seconds(1.2), hz(2_000.0), seconds(0.3)).unwrap_or(Loss::DAFX26);
     let mut s = Drum {
         head: Membrane::new(Drumhead::tuned(0.18, 0.26, hz(110.0)), loss),
         every: Every::default(),

@@ -1,14 +1,18 @@
 use super::*;
 use crate::kernel::node::Stage;
 use crate::primitives::filters::probe::phasor;
-use crate::primitives::time::interpolators::{Interpolator, Lagrange3, Lagrange5, Linear, Sinc, Thiran};
+use crate::primitives::time::interpolators::{
+    Interpolator, Lagrange3, Lagrange5, Linear, Sinc, Thiran,
+};
 use crate::units::{hz, seconds};
 
 const RATE: f32 = 48_000.0;
 
 /// E1 (41.2 Hz) to E7 (2637 Hz), every fifth semitone.
 fn pitches() -> impl Iterator<Item = f64> {
-    (0..=72).step_by(5).map(|k| 41.203_444 * 2f64.powf(f64::from(k) / 12.0))
+    (0..=72)
+        .step_by(5)
+        .map(|k| 41.203_444 * 2f64.powf(f64::from(k) / 12.0))
 }
 
 /// The impulse response of `stage`, `len` samples.
@@ -102,7 +106,12 @@ fn karplus_strong_is_in_tune() {
 #[cfg_attr(miri, ignore)]
 fn karplus_strong_decays_as_set() {
     let mut worst = 0.0f64;
-    for (f, low, high) in [(250.0, 2.0, 0.5), (110.0, 8.0, 1.0), (500.0, 0.6, 0.2), (250.0, 1.0, 1.0)] {
+    for (f, low, high) in [
+        (250.0, 2.0, 0.5),
+        (110.0, 8.0, 1.0),
+        (500.0, 0.6, 0.2),
+        (250.0, 1.0, 1.0),
+    ] {
         let mut s = KarplusStrong::<Lagrange3>::new(hz(40.0), hz(f as f32));
         s.set_decay(seconds(low), seconds(high));
         let y = impulse(&mut s, (1.2 * low * f64::from(RATE)) as usize);
@@ -143,10 +152,18 @@ fn comb_is_in_tune_and_decays_as_set() {
     c.prepare(RATE);
     let n = RATE as usize * 2;
     let y: Vec<f64> = (0..n)
-        .map(|i| f64::from(c.tick((core::f64::consts::TAU * 240.0 * i as f64 / f64::from(RATE)).sin() as f32)))
+        .map(|i| {
+            f64::from(
+                c.tick((core::f64::consts::TAU * 240.0 * i as f64 / f64::from(RATE)).sin() as f32),
+            )
+        })
         .collect();
     let (a, _) = component(&y, n / 2, n / 2, 240.0);
-    assert!((20.0 * a.log10()).abs() < 0.01, "peak {:.4} dB", 20.0 * a.log10());
+    assert!(
+        (20.0 * a.log10()).abs() < 0.01,
+        "peak {:.4} dB",
+        20.0 * a.log10()
+    );
 }
 
 fn modes() -> Vec<Mode> {
@@ -187,7 +204,10 @@ fn bank_modes_ring_as_set() {
             peak = peak.max((20.0 * (re * re + im * im).sqrt().log10()).abs());
         }
     }
-    eprintln!("Bank: {cents:.5} cents, decay {:.3} %, peak {peak:.4} dB", 100.0 * decay);
+    eprintln!(
+        "Bank: {cents:.5} cents, decay {:.3} %, peak {peak:.4} dB",
+        100.0 * decay
+    );
     assert!(cents < 0.01, "{cents} cents");
     assert!(decay < 0.005, "decay {:.3} % off", 100.0 * decay);
     assert!(peak < 0.01, "peak {peak:.4} dB");
@@ -202,9 +222,20 @@ fn bank_modes_ring_as_set() {
             *p += v;
         }
     }
-    let worst = sum.iter().zip(&parts).map(|(a, b)| (a - b).abs()).fold(0.0, f64::max);
+    let worst = sum
+        .iter()
+        .zip(&parts)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0, f64::max);
     assert!(worst < 1e-4, "sum of modes off by {worst:e}");
-    bank.set(3, Mode { frequency: hz(500.0), decay: seconds(1.0), gain: 0.5 });
+    bank.set(
+        3,
+        Mode {
+            frequency: hz(500.0),
+            decay: seconds(1.0),
+            gain: 0.5,
+        },
+    );
     assert_eq!(bank.modes()[3].gain, 0.5);
     assert!(bank.tick(0.0).is_finite());
 }
@@ -214,12 +245,20 @@ fn tails_cover_the_ring() {
     let mut s = KarplusStrong::<Lagrange3>::new(hz(40.0), hz(440.0));
     s.set_decay(seconds(0.3), seconds(0.1));
     let y = impulse(&mut s, 48_000);
-    let Some(n) = s.tail().to_samples() else { panic!() };
+    let Some(n) = s.tail().to_samples() else {
+        panic!()
+    };
     let last = y.iter().rposition(|v| v.abs() > 1e-6).unwrap();
     assert!(last <= n as usize, "rang {last}, reported {n}");
-    let mut b = Bank::new(&[Mode { frequency: hz(300.0), decay: seconds(0.2), gain: 1.0 }]);
+    let mut b = Bank::new(&[Mode {
+        frequency: hz(300.0),
+        decay: seconds(0.2),
+        gain: 1.0,
+    }]);
     let y = impulse(&mut b, 48_000);
-    let Some(n) = b.tail().to_samples() else { panic!() };
+    let Some(n) = b.tail().to_samples() else {
+        panic!()
+    };
     let last = y.iter().rposition(|v| v.abs() > 1e-6).unwrap();
     assert!(last <= n as usize, "rang {last}, reported {n}");
 }

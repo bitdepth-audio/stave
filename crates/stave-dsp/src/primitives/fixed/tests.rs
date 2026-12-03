@@ -28,27 +28,51 @@ fn operations_match_wide_integer_arithmetic() {
     for _ in 0..20_000 {
         let bits = 2 + (r.next_u64() % 31) as u32;
         let fraction = (r.next_u64() % u64::from(bits)) as u32;
-        let overflow = if r.next_u64() % 2 == 0 { Overflow::Saturate } else { Overflow::Wrap };
-        let rounding = if r.next_u64() % 2 == 0 { Rounding::Truncate } else { Rounding::Nearest };
+        let overflow = if r.next_u64() % 2 == 0 {
+            Overflow::Saturate
+        } else {
+            Overflow::Wrap
+        };
+        let rounding = if r.next_u64() % 2 == 0 {
+            Rounding::Truncate
+        } else {
+            Rounding::Nearest
+        };
         let f = Fixed::new(bits, fraction, overflow, rounding);
         let (lo, hi) = f.range();
         let mut operand = || (lo + (r.next_u64() % ((hi - lo + 1) as u64)) as i64) as i32;
         let (a, b) = (operand(), operand());
         let fit = |w: i128| reference_fit(bits, overflow, w) as i32;
-        assert_eq!(f.add(a, b), fit(i128::from(a) + i128::from(b)), "{f:?} {a}+{b}");
-        assert_eq!(f.sub(a, b), fit(i128::from(a) - i128::from(b)), "{f:?} {a}-{b}");
+        assert_eq!(
+            f.add(a, b),
+            fit(i128::from(a) + i128::from(b)),
+            "{f:?} {a}+{b}"
+        );
+        assert_eq!(
+            f.sub(a, b),
+            fit(i128::from(a) - i128::from(b)),
+            "{f:?} {a}-{b}"
+        );
         let cf = (r.next_u64() % 31) as u32;
         let c = (r.next_u64() as i64 >> 33) as i32;
         let product = reference_shift(rounding, i128::from(a) * i128::from(c), cf);
         assert_eq!(f.mul(a, c, cf), fit(product), "{f:?} {a}*{c}>>{cf}");
         let to = Fixed::new(2 + (r.next_u64() % 31) as u32, 0, overflow, rounding);
-        let to = Fixed::new(to.bits(), (r.next_u64() % u64::from(to.bits())) as u32, overflow, rounding);
+        let to = Fixed::new(
+            to.bits(),
+            (r.next_u64() % u64::from(to.bits())) as u32,
+            overflow,
+            rounding,
+        );
         let moved = if to.fraction() >= fraction {
             i128::from(a) << (to.fraction() - fraction)
         } else {
             reference_shift(rounding, i128::from(a), fraction - to.fraction())
         };
-        assert_eq!(f.convert(a, &to), reference_fit(to.bits(), overflow, moved) as i32);
+        assert_eq!(
+            f.convert(a, &to),
+            reference_fit(to.bits(), overflow, moved) as i32
+        );
     }
 }
 

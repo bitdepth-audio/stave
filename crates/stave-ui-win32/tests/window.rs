@@ -47,11 +47,23 @@ fn table() -> Arc<Table> {
 
 /// A knob at the top, a footswitch below it.
 fn face(t: &Table) -> Face {
-    Face::new(Theme::graphite(), column(vec![Knob::new(t.knob.bind()).node(), Footswitch::new(t.foot.bind()).node()]).gap(24.0))
+    Face::new(
+        Theme::graphite(),
+        column(vec![
+            Knob::new(t.knob.bind()).node(),
+            Footswitch::new(t.foot.bind()).node(),
+        ])
+        .gap(24.0),
+    )
 }
 
 fn controller(t: &Arc<Table>) -> PluginController {
-    PluginController::new(t.clone(), Telemetry::new(), Vec::new().into(), Box::new(Nowhere))
+    PluginController::new(
+        t.clone(),
+        Telemetry::new(),
+        Vec::new().into(),
+        Box::new(Nowhere),
+    )
 }
 
 struct Rig {
@@ -68,7 +80,9 @@ impl Rig {
         let rt = Runtime::new(face(&t), &stave_font::FontText);
         let probe = controller(&t);
         let at = |id| {
-            let c = rt.grabs(&probe, PartId::Param(ParamId(id)))[0].area.centre();
+            let c = rt.grabs(&probe, PartId::Param(ParamId(id)))[0]
+                .area
+                .centre();
             (c.x, c.y)
         };
         let (knob, foot) = (at(1), at(2));
@@ -100,7 +114,13 @@ impl Rig {
         unsafe { view.attach(parent) };
         assert!(view.hwnd().is_some(), "the view made its window");
         let scale = view.scale();
-        Rig { parent, view, scale, knob, foot }
+        Rig {
+            parent,
+            view,
+            scale,
+            knob,
+            foot,
+        }
     }
 
     fn hwnd(&self) -> HWND {
@@ -108,7 +128,10 @@ impl Rig {
     }
 
     fn lparam(&self, (x, y): (f64, f64)) -> LPARAM {
-        lparam_xy((x * self.scale).round() as i32, (y * self.scale).round() as i32)
+        lparam_xy(
+            (x * self.scale).round() as i32,
+            (y * self.scale).round() as i32,
+        )
     }
 
     fn send(&self, msg: u32, w: WPARAM, l: LPARAM) {
@@ -138,7 +161,10 @@ impl Rig {
     /// `notches` of the wheel at face point `p` (screen coordinates in
     /// the message, as the system sends them).
     fn wheel(&self, (x, y): (f64, f64), notches: i32) {
-        let mut pt = POINT { x: (x * self.scale).round() as i32, y: (y * self.scale).round() as i32 };
+        let mut pt = POINT {
+            x: (x * self.scale).round() as i32,
+            y: (y * self.scale).round() as i32,
+        };
         // SAFETY: the live window; `pt` is ours.
         unsafe { ClientToScreen(self.hwnd(), &mut pt) };
         let w = ((notches * 120) as i16 as u16 as usize) << 16;
@@ -185,7 +211,11 @@ fn dragging_up_raises_the_knob() {
     let r = Rig::new(Some(1.0));
     let (x, y) = r.knob;
     r.drag(r.knob, (x, y - 55.0), 0);
-    assert!((r.value(1) - 0.75).abs() < 1e-9, "55 pt up of 220 travel from 0.5: {}", r.value(1));
+    assert!(
+        (r.value(1) - 0.75).abs() < 1e-9,
+        "55 pt up of 220 travel from 0.5: {}",
+        r.value(1)
+    );
 }
 
 #[test]
@@ -193,7 +223,11 @@ fn shift_is_fine_and_alt_resets() {
     let r = Rig::new(Some(1.0));
     let (x, y) = r.knob;
     r.drag(r.knob, (x, y - 55.0), MK_SHIFT);
-    assert!((r.value(1) - 0.525).abs() < 1e-9, "Shift is ten times finer: {}", r.value(1));
+    assert!(
+        (r.value(1) - 0.525).abs() < 1e-9,
+        "Shift is ten times finer: {}",
+        r.value(1)
+    );
     with_alt(|| r.click(r.knob));
     assert_eq!(r.value(1), 0.5, "Alt-click resets");
 }
@@ -206,16 +240,27 @@ fn a_double_click_resets() {
     assert_ne!(r.value(1), 0.5);
     r.click(r.knob);
     r.click(r.knob);
-    assert_eq!(r.value(1), 0.5, "two quick clicks in place count as a double click");
+    assert_eq!(
+        r.value(1),
+        0.5,
+        "two quick clicks in place count as a double click"
+    );
 }
 
 #[test]
 fn a_wheel_notch_up_nudges_the_knob_up() {
     let r = Rig::new(Some(1.0));
     r.wheel(r.knob, 3);
-    assert!((r.value(1) - 0.53).abs() < 1e-9, "three notches up: {}", r.value(1));
+    assert!(
+        (r.value(1) - 0.53).abs() < 1e-9,
+        "three notches up: {}",
+        r.value(1)
+    );
     r.wheel(r.foot, 3);
-    assert!((r.value(1) - 0.53).abs() < 1e-9, "the wheel over another part leaves the knob");
+    assert!(
+        (r.value(1) - 0.53).abs() < 1e-9,
+        "the wheel over another part leaves the knob"
+    );
 }
 
 #[test]
@@ -225,15 +270,26 @@ fn at_a_scale_the_window_is_scaled_and_points_map() {
     let mut rect = RECT::default();
     // SAFETY: the live window; `rect` is ours.
     unsafe { GetClientRect(r.hwnd(), &mut rect) };
-    assert_eq!((rect.right, rect.bottom), ((w * 1.5).round() as i32, (h * 1.5).round() as i32));
+    assert_eq!(
+        (rect.right, rect.bottom),
+        ((w * 1.5).round() as i32, (h * 1.5).round() as i32)
+    );
     r.click(r.foot);
-    assert_eq!(r.value(2), 1.0, "a click at 1.5× the coordinates is the footswitch");
+    assert_eq!(
+        r.value(2),
+        1.0,
+        "a click at 1.5× the coordinates is the footswitch"
+    );
     let (x, y) = r.knob;
     r.drag(r.knob, (x, y - 55.0), 0);
     // Messages carry whole pixels: at 1.5 px/pt a point lands within
     // a pixel, so the drag is exact to 1 px of 220 pt travel.
     let px = 1.0 / 1.5 / 220.0;
-    assert!((r.value(1) - 0.75).abs() <= px, "travel is in points, not pixels: {}", r.value(1));
+    assert!(
+        (r.value(1) - 0.75).abs() <= px,
+        "travel is in points, not pixels: {}",
+        r.value(1)
+    );
 }
 
 #[test]
@@ -244,7 +300,10 @@ fn the_parents_dpi_sets_the_scale() {
     assert_eq!(r.view.scale(), f64::from(dpi) / 96.0);
     assert_eq!(r.view.host_size(), {
         let (w, h) = r.view.size();
-        ((w * r.view.scale()).round() as u32, (h * r.view.scale()).round() as u32)
+        (
+            (w * r.view.scale()).round() as u32,
+            (h * r.view.scale()).round() as u32,
+        )
     });
 }
 
@@ -259,7 +318,14 @@ fn the_window_paints_the_face() {
     // into it, released at the end; the window paints into the DC.
     let shown: Vec<u8> = unsafe {
         let dc = CreateCompatibleDC(core::ptr::null_mut());
-        let dib = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &mut bits, core::ptr::null_mut(), 0);
+        let dib = CreateDIBSection(
+            dc,
+            &info,
+            DIB_RGB_COLORS,
+            &mut bits,
+            core::ptr::null_mut(),
+            0,
+        );
         assert!(!dib.is_null() && !bits.is_null());
         let old = SelectObject(dc, dib);
         SendMessageW(r.hwnd(), WM_PRINTCLIENT, dc as WPARAM, PRF_CLIENT);
@@ -271,13 +337,19 @@ fn the_window_paints_the_face() {
     };
     let (cw, ch, painted) = r.view.painted();
     assert_eq!((cw, ch), (w as usize, h as usize));
-    assert!(painted.chunks_exact(4).any(|p| p[3] > 0), "the face painted something");
+    assert!(
+        painted.chunks_exact(4).any(|p| p[3] > 0),
+        "the face painted something"
+    );
     let differ = painted
         .chunks_exact(4)
         .zip(shown.chunks_exact(4))
         .filter(|(p, s)| [p[2], p[1], p[0]] != [s[0], s[1], s[2]])
         .count();
-    assert_eq!(differ, 0, "every pixel of the window is the face's ({w}×{h})");
+    assert_eq!(
+        differ, 0,
+        "every pixel of the window is the face's ({w}×{h})"
+    );
 }
 
 #[test]

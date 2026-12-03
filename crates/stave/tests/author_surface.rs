@@ -30,8 +30,10 @@ impl Default for EchoParams {
                 .default(350.0)
                 .unit(Unit::Ms)
                 .smooth(Smooth::linear_ms(50.0)),
-            drive: FloatParam::new(ParamId(5), "Drive", Range::linear(1.0, 8.0)).smooth(Smooth::ms(20.0)),
-            mix: FloatParam::new(ParamId(6), "Mix", Range::linear(0.0, 1.0)).smooth(Smooth::ms(20.0)),
+            drive: FloatParam::new(ParamId(5), "Drive", Range::linear(1.0, 8.0))
+                .smooth(Smooth::ms(20.0)),
+            mix: FloatParam::new(ParamId(6), "Mix", Range::linear(0.0, 1.0))
+                .smooth(Smooth::ms(20.0)),
             mode: EnumParam::new(ParamId(2), "Mode", Mode(1)),
             hold: BoolParam::new(ParamId(3), "Hold", false),
             bypass: BoolParam::bypass(ParamId(4), "Bypass"),
@@ -76,7 +78,13 @@ impl Plugin for Echo {
         ..Info::EFFECT
     };
     const LAYOUTS: &'static [Layout] = &[
-        Layout { aux: &[Aux { name: "key", channels: Channels::Mono }], ..Layout::STEREO },
+        Layout {
+            aux: &[Aux {
+                name: "key",
+                channels: Channels::Mono,
+            }],
+            ..Layout::STEREO
+        },
         Layout::STEREO,
     ];
     const STATE_VERSION: u32 = 2;
@@ -108,13 +116,19 @@ impl Plugin for Echo {
             let _ = (step.frame, step.value);
         }
         let _mode: Mode = self.params.mode.value();
-        let mut key = block.aux(0).filter(|aux| aux.channel_count() > 0).map(|aux| aux.channel(0).iter());
+        let mut key = block
+            .aux(0)
+            .filter(|aux| aux.channel_count() > 0)
+            .map(|aux| aux.channel(0).iter());
         let (wobble, shaper) = (&mut self.wobble, &mut self.shaper);
         let mut peak = 0.0f32;
         block.lanes::<2>().run(|frame| {
             let _delay: Seconds = time.next_as();
             let Tone { drive, mix } = tone.next();
-            let duck = key.as_mut().and_then(Iterator::next).map_or(1.0, |k| 1.0 - k.abs().min(1.0));
+            let duck = key
+                .as_mut()
+                .and_then(Iterator::next)
+                .map_or(1.0, |k| 1.0 - k.abs().min(1.0));
             let _depth = wobble.next();
             for lane in 0..frame.lanes() {
                 let x = frame.input(lane);
@@ -141,7 +155,10 @@ impl Plugin for Echo {
     }
 
     fn presets(p: &EchoParams) -> Vec<Preset> {
-        vec![Preset::from_pairs("Slapback", &[(p.time.id(), 90.0), (p.mode.id(), 1.0)])]
+        vec![Preset::from_pairs(
+            "Slapback",
+            &[(p.time.id(), 90.0), (p.mode.id(), 1.0)],
+        )]
     }
 
     fn migrations() -> Migrations {
@@ -152,11 +169,28 @@ impl Plugin for Echo {
 /// Draw code sets its own type: family, weight, alignment, a gradient.
 fn caption(f: &Frame<'_>, r: Rect, s: &mut Scene) {
     let at: Pt = pt(r.x + 4.0, r.y + r.h / 2.0);
-    let font = Font::new(Family::Serif, 600).tracking(0.05).align(TextAlign::Left);
+    let font = Font::new(Family::Serif, 600)
+        .tracking(0.05)
+        .align(TextAlign::Left);
     s.text_in(at, "ECHO", 12.0, f.theme.palette.ink, font);
-    let glow = Brush::Linear { from: pt(r.x, r.y), to: pt(r.x, r.y + r.h), stops: vec![(0.0, f.theme.palette.phosphor), (1.0, f.theme.palette.screen)] };
+    let glow = Brush::Linear {
+        from: pt(r.x, r.y),
+        to: pt(r.x, r.y + r.h),
+        stops: vec![
+            (0.0, f.theme.palette.phosphor),
+            (1.0, f.theme.palette.screen),
+        ],
+    };
     s.fill(Path::rect(pt(r.x, r.y + r.h - 4.0), r.w, 4.0), glow);
-    s.stroke(Path::new().move_to(pt(r.x, r.y)).line_to(pt(r.x + r.w, r.y)), Stroke { cap: Cap::Round, ..Stroke::new(f.theme.palette.ink_soft, 1.0) });
+    s.stroke(
+        Path::new()
+            .move_to(pt(r.x, r.y))
+            .line_to(pt(r.x + r.w, r.y)),
+        Stroke {
+            cap: Cap::Round,
+            ..Stroke::new(f.theme.palette.ink_soft, 1.0)
+        },
+    );
 }
 
 stave::export!(Echo, vst3_class_ids: {

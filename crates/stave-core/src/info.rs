@@ -72,8 +72,14 @@ impl AuCodes {
             upper |= manufacturer[i].is_ascii_uppercase();
             i += 1;
         }
-        assert!(upper, "Apple reserves all-lowercase manufacturer codes: use an uppercase letter");
-        Self { manufacturer, subtype }
+        assert!(
+            upper,
+            "Apple reserves all-lowercase manufacturer codes: use an uppercase letter"
+        );
+        Self {
+            manufacturer,
+            subtype,
+        }
     }
 }
 

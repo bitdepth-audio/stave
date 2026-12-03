@@ -85,7 +85,10 @@ pub fn read_range(path: &Path, start: usize, frames: usize) -> Result<Audio, Wav
     let n = usize::from(spec.channels);
     let count = frames * n;
     let interleaved: Vec<f32> = match spec.sample_format {
-        hound::SampleFormat::Float => reader.samples::<f32>().take(count).collect::<Result<_, _>>(),
+        hound::SampleFormat::Float => reader
+            .samples::<f32>()
+            .take(count)
+            .collect::<Result<_, _>>(),
         hound::SampleFormat::Int => {
             let bits = spec.bits_per_sample;
             if !(1..=32).contains(&bits) {
@@ -275,7 +278,10 @@ mod tests {
         };
         write(&p, &a).unwrap();
         let info = read_info(&p).unwrap();
-        assert_eq!((info.sample_rate, info.channels, info.frames), (48_000, 2, 100));
+        assert_eq!(
+            (info.sample_rate, info.channels, info.frames),
+            (48_000, 2, 100)
+        );
         let r = read_range(&p, 40, 10).unwrap();
         assert_eq!(r.channels[0], ramp[40..50]);
         assert_eq!(r.channels[1][0], -ramp[40]);

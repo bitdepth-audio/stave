@@ -37,6 +37,11 @@ ALLOWED=(
   'crates/stave-measure/src/levenberg_marquardt.rs:std::thread'
   # Memoised bakes: a cache hit returns the image a miss would compute.
   'crates/stave-face/src/part.rs:RefCell'
+  # Clip layers reused across clips (an allocation pool): a reused layer
+  # is cleared where the clip reads it, so the picture is the same as
+  # with a fresh one.
+  'crates/stave-raster/src/lib.rs:thread_local!'
+  'crates/stave-raster/src/lib.rs:RefCell'
   # Trace's scrolling history: one sample per frame time (6e07cd1), so a
   # frame painted twice paints the same, and a replayed frame sequence
   # paints the same pictures.

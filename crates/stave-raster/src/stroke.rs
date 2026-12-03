@@ -31,7 +31,8 @@ use crate::path::Poly;
 /// Points per full turn for an arc of radius `r` px, so its chords stay
 /// within the flattening tolerance.
 fn arc_steps(r: f64) -> usize {
-    ((TAU / (2.0 * (1.0 - (0.15 / r.max(0.2)).min(1.0)).acos()).max(1e-3)).ceil() as usize).clamp(8, 256)
+    ((TAU / (2.0 * (1.0 - (0.15 / r.max(0.2)).min(1.0)).acos()).max(1e-3)).ceil() as usize)
+        .clamp(8, 256)
 }
 
 /// A disc as a polygon fine enough at its radius.
@@ -40,7 +41,10 @@ pub fn disc(c: Pt, r: f64) -> Vec<Pt> {
     (0..n)
         .map(|i| {
             let a = TAU * i as f64 / n as f64;
-            Pt { x: c.x + r * a.cos(), y: c.y + r * a.sin() }
+            Pt {
+                x: c.x + r * a.cos(),
+                y: c.y + r * a.sin(),
+            }
         })
         .collect()
 }
@@ -51,7 +55,10 @@ const MITER_LIMIT: f64 = 10.0;
 
 #[inline]
 fn at(p: Pt, dx: f64, dy: f64) -> Pt {
-    Pt { x: p.x + dx, y: p.y + dy }
+    Pt {
+        x: p.x + dx,
+        y: p.y + dy,
+    }
 }
 
 /// Unit direction of `a → b` and its length.
@@ -73,12 +80,17 @@ fn left(u: (f64, f64), hw: f64) -> (f64, f64) {
 fn distinct(pts: &[Pt], closed: bool) -> Vec<Pt> {
     let mut out: Vec<Pt> = Vec::with_capacity(pts.len());
     for &p in pts {
-        if out.last().is_none_or(|q: &Pt| (q.x - p.x).hypot(q.y - p.y) > 1e-9) {
+        if out
+            .last()
+            .is_none_or(|q: &Pt| (q.x - p.x).hypot(q.y - p.y) > 1e-9)
+        {
             out.push(p);
         }
     }
     if closed {
-        while out.len() > 1 && (out[0].x - out[out.len() - 1].x).hypot(out[0].y - out[out.len() - 1].y) <= 1e-9 {
+        while out.len() > 1
+            && (out[0].x - out[out.len() - 1].x).hypot(out[0].y - out[out.len() - 1].y) <= 1e-9
+        {
             out.pop();
         }
     }
@@ -89,7 +101,13 @@ fn distinct(pts: &[Pt], closed: bool) -> Vec<Pt> {
 /// `u1`) to `v → b` (`u2`), appended to `out`. `room1`/`room2` are how
 /// far back along each segment this join may cut its inside edge: the
 /// whole segment when no other join shares it, else half.
-fn join(out: &mut Vec<Pt>, v: Pt, (u1, room1): ((f64, f64), f64), (u2, room2): ((f64, f64), f64), hw: f64) {
+fn join(
+    out: &mut Vec<Pt>,
+    v: Pt,
+    (u1, room1): ((f64, f64), f64),
+    (u2, room2): ((f64, f64), f64),
+    hw: f64,
+) {
     let (n1, n2) = (left(u1, hw), left(u2, hw));
     let (p1, p2) = (at(v, n1.0, n1.1), at(v, n2.0, n2.1));
     let cross = u1.0 * u2.1 - u1.1 * u2.0;
@@ -214,7 +232,12 @@ pub fn stroke(polys: &[Poly], width: f64, cap: Cap) -> Vec<Vec<Pt>> {
                 Cap::Round => out.push(disc(pts[0], hw)),
                 Cap::Square => {
                     let p = pts[0];
-                    out.push(std::vec![at(p, -hw, -hw), at(p, hw, -hw), at(p, hw, hw), at(p, -hw, hw)]);
+                    out.push(std::vec![
+                        at(p, -hw, -hw),
+                        at(p, hw, -hw),
+                        at(p, hw, hw),
+                        at(p, -hw, hw)
+                    ]);
                 }
             },
             _ if poly.closed && pts.len() > 2 => {
@@ -229,7 +252,13 @@ pub fn stroke(polys: &[Poly], width: f64, cap: Cap) -> Vec<Vec<Pt>> {
                 let mut outline = Vec::with_capacity(pts.len() * 4);
                 open_side(&mut outline, &pts, hw);
                 let m = pts.len();
-                cap_points(&mut outline, pts[m - 1], dir(pts[m - 2], pts[m - 1]).0, hw, cap);
+                cap_points(
+                    &mut outline,
+                    pts[m - 1],
+                    dir(pts[m - 2], pts[m - 1]).0,
+                    hw,
+                    cap,
+                );
                 open_side(&mut outline, &back, hw);
                 cap_points(&mut outline, pts[0], dir(pts[1], pts[0]).0, hw, cap);
                 out.push(orient(outline));
@@ -262,15 +291,26 @@ mod tests {
     }
 
     fn open(pts: &[(f64, f64)]) -> Poly {
-        Poly { pts: pts.iter().map(|&(x, y)| Pt { x, y }).collect(), closed: false }
+        Poly {
+            pts: pts.iter().map(|&(x, y)| Pt { x, y }).collect(),
+            closed: false,
+        }
     }
 
     #[test]
     fn a_right_angle_is_one_outline_with_the_area_of_its_arms() {
         // Arms of 10 and 6 to the corner, 2 wide, mitered: 2 × 16.
-        let polys = stroke(&[open(&[(0.0, 0.0), (10.0, 0.0), (10.0, 6.0)])], 2.0, Cap::Butt);
+        let polys = stroke(
+            &[open(&[(0.0, 0.0), (10.0, 0.0), (10.0, 6.0)])],
+            2.0,
+            Cap::Butt,
+        );
         assert_eq!(polys.len(), 1, "one polygon, no overlapping pieces");
-        assert!((area(&polys[0]).abs() - 32.0).abs() < 1e-9, "area {}", area(&polys[0]));
+        assert!(
+            (area(&polys[0]).abs() - 32.0).abs() < 1e-9,
+            "area {}",
+            area(&polys[0])
+        );
     }
 
     #[test]
@@ -294,7 +334,10 @@ mod tests {
 
     #[test]
     fn a_closed_square_is_a_ring_with_a_hole() {
-        let sq = Poly { closed: true, ..open(&[(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)]) };
+        let sq = Poly {
+            closed: true,
+            ..open(&[(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)])
+        };
         let rings = stroke(&[sq], 2.0, Cap::Butt);
         assert_eq!(rings.len(), 2);
         let (a, b) = (area(&rings[0]), area(&rings[1]));

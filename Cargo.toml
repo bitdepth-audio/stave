@@ -33,6 +33,16 @@ members = [
     "crates/stave-vst3",
     "crates/stave-vst3-sys",
 
+    "tools/bitdepth-daw",
+    "tools/bloom-mcp",
+    "crates/bitdepth-engine",
+    "crates/bitdepth-coreaudio",
+    "crates/bitdepth-midi",
+    "crates/bitdepth-editor",
+    "crates/bitdepth-plugins",
+    "crates/bitdepth-capture",
+    "crates/bitdepth-update",
+    "tools/bitdepth-capture-cli",
     "tools/docsite",
     "tools/stave-bench",
     "tools/stave-cli",
@@ -94,6 +104,7 @@ stave-host = { path = "crates/stave-host" }
 stave-tools = { path = "crates/stave-tools" }
 stave-measure = { path = "crates/stave-measure" }
 stave-model = { path = "crates/stave-model" }
+bitdepth-editor = { path = "crates/bitdepth-editor" }
 thiserror = "2"
 
 [profile.release]

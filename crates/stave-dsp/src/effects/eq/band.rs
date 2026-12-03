@@ -70,36 +70,20 @@ impl Band {
     /// The biquad this band is.
     pub fn spec(self) -> FilterSpec {
         match self {
-            Band::Bell { frequency, gain, q } => FilterSpec::Peak {
-                frequency,
-                gain,
-                q,
-            },
-            Band::LowShelf { frequency, gain } => FilterSpec::LowShelfRbj {
-                frequency,
-                gain,
-            },
-            Band::HighShelf { frequency, gain } => FilterSpec::HighShelfRbj {
-                frequency,
-                gain,
-            },
-            Band::LowCut { frequency, q } => FilterSpec::Highpass {
-                frequency,
-                q,
-            },
-            Band::HighCut { frequency, q } => FilterSpec::Lowpass {
-                frequency,
-                q,
-            },
+            Band::Bell { frequency, gain, q } => FilterSpec::Peak { frequency, gain, q },
+            Band::LowShelf { frequency, gain } => FilterSpec::LowShelfRbj { frequency, gain },
+            Band::HighShelf { frequency, gain } => FilterSpec::HighShelfRbj { frequency, gain },
+            Band::LowCut { frequency, q } => FilterSpec::Highpass { frequency, q },
+            Band::HighCut { frequency, q } => FilterSpec::Lowpass { frequency, q },
         }
     }
 
     /// The band's gain, for the bands that have one (bells and shelves).
     pub fn gain(self) -> Option<Db> {
         match self {
-            Band::Bell { gain, .. } | Band::LowShelf { gain, .. } | Band::HighShelf { gain, .. } => {
-                Some(gain)
-            }
+            Band::Bell { gain, .. }
+            | Band::LowShelf { gain, .. }
+            | Band::HighShelf { gain, .. } => Some(gain),
             Band::LowCut { .. } | Band::HighCut { .. } => None,
         }
     }
@@ -146,7 +130,9 @@ pub(super) fn coefficients(band: Band, sample_rate: f32) -> ([f64; 3], [f64; 2])
 /// `c0 + 2·c1·cos ω + 2·c2·cos 2ω` in its autocorrelation.
 #[inline]
 pub(super) fn power(b: [f64; 3], a: [f64; 2], c1: f64, c2: f64) -> f64 {
-    let num = b[0] * b[0] + b[1] * b[1] + b[2] * b[2]
+    let num = b[0] * b[0]
+        + b[1] * b[1]
+        + b[2] * b[2]
         + 2.0 * (b[0] * b[1] + b[1] * b[2]) * c1
         + 2.0 * b[0] * b[2] * c2;
     let den = 1.0 + a[0] * a[0] + a[1] * a[1] + 2.0 * (a[0] + a[0] * a[1]) * c1 + 2.0 * a[1] * c2;

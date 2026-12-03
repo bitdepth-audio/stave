@@ -51,7 +51,10 @@ fn adaa_on_the_r_type_root_is_the_dk_method_s() {
             worst = worst.max((a - b).abs());
             scale = scale.max(b.abs());
         }
-        assert!(worst < 1e-6 * scale.max(1.0), "{mean:?}: {worst} of {scale}");
+        assert!(
+            worst < 1e-6 * scale.max(1.0),
+            "{mean:?}: {worst} of {scale}"
+        );
         assert_eq!(wdf.health().newton.capped, 0);
     }
 }
@@ -74,7 +77,13 @@ wrdata out v(out)
     wdf.prepare(48_000.0);
     dk.prepare(48_000.0);
     for hz in [100.0, 3_000.0, 9_000.0, 15_000.0] {
-        let (a, b) = (wdf.frequency_response(hz).unwrap(), dk.frequency_response(hz).unwrap());
-        assert!((a.re - b.re).abs() < 1e-9 && (a.im - b.im).abs() < 1e-9, "{hz}: {a:?} vs {b:?}");
+        let (a, b) = (
+            wdf.frequency_response(hz).unwrap(),
+            dk.frequency_response(hz).unwrap(),
+        );
+        assert!(
+            (a.re - b.re).abs() < 1e-9 && (a.im - b.im).abs() < 1e-9,
+            "{hz}: {a:?} vs {b:?}"
+        );
     }
 }

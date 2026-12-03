@@ -213,12 +213,13 @@ impl Excitation {
             if *w == "inf" {
                 return Ok(f64::INFINITY);
             }
-            w.parse::<f64>().map_err(|e| format!("excitation: {w}: {e}"))
+            w.parse::<f64>()
+                .map_err(|e| format!("excitation: {w}: {e}"))
         };
         let key = |i: usize, k: &str| -> Result<(), String> {
-            (words.get(i) == Some(&k))
-                .then_some(())
-                .ok_or(format!("excitation: expected `{k}` at word {i} of `{text}`"))
+            (words.get(i) == Some(&k)).then_some(()).ok_or(format!(
+                "excitation: expected `{k}` at word {i} of `{text}`"
+            ))
         };
         key(0, "period")?;
         key(2, "dc")?;

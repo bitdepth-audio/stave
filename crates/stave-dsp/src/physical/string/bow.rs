@@ -30,7 +30,11 @@ impl Friction {
     /// Rosin on gut or steel: `μ_s = 0.8`, `μ_d = 0.3`, `v₀ = 0.1` m/s,
     /// the values commonly used with the hyperbolic curve (a stated
     /// voicing, not a measurement made here).
-    pub const ROSIN: Self = Self { stiction: 0.8, kinetic: 0.3, knee: 0.1 };
+    pub const ROSIN: Self = Self {
+        stiction: 0.8,
+        kinetic: 0.3,
+        knee: 0.1,
+    };
 
     /// `μ` at slip speed `slip` (m/s, either sign).
     pub fn coefficient(&self, slip: f64) -> f64 {
@@ -48,7 +52,13 @@ impl Friction {
 /// hysteresis rule of McIntyre, Schumacher & Woodhouse: the state
 /// changes only when the old one ceases to exist).
 #[inline]
-pub(super) fn contact(friction: &Friction, phi: f64, bow: f64, incoming: f64, sticking: &mut bool) -> f64 {
+pub(super) fn contact(
+    friction: &Friction,
+    phi: f64,
+    bow: f64,
+    incoming: f64,
+    sticking: &mut bool,
+) -> f64 {
     let dh = bow - incoming;
     let a = dh.abs();
     let hold = phi * friction.stiction;

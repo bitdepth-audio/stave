@@ -82,12 +82,19 @@ pub struct Rnonlin {
 /// The filters' centres at `rate`.
 pub fn centres(rate: f64) -> Vec<f64> {
     let e0 = erb_number(LOW_HZ);
-    (0..FILTERS).map(|j| erb_number_hz(e0 + j as f64)).filter(|&f| f < 0.45 * rate).collect()
+    (0..FILTERS)
+        .map(|j| erb_number_hz(e0 + j as f64))
+        .filter(|&f| f < 0.45 * rate)
+        .collect()
 }
 
 /// Rnonlin of `distorted` against `original` (the same length, at `rate`).
 pub fn rnonlin(original: &[f64], distorted: &[f64], rate: f64) -> Rnonlin {
-    assert_eq!(original.len(), distorted.len(), "the signals differ in length");
+    assert_eq!(
+        original.len(),
+        distorted.len(),
+        "the signals differ in length"
+    );
     let len = original.len();
     let frame = (FRAME_SECONDS * rate).round() as usize;
     let lag = (LAG_SECONDS * rate).round() as usize;
@@ -153,7 +160,10 @@ pub fn rnonlin(original: &[f64], distorted: &[f64], rate: f64) -> Rnonlin {
             cum[i + 1] = cum[i] + v * v;
         }
         let energy = |a: isize, b: isize| {
-            let (a, b) = (a.clamp(0, len as isize) as usize, b.clamp(0, len as isize) as usize);
+            let (a, b) = (
+                a.clamp(0, len as isize) as usize,
+                b.clamp(0, len as isize) as usize,
+            );
             cum[b] - cum[a]
         };
         for i in 0..frames {
@@ -198,13 +208,20 @@ pub fn rnonlin(original: &[f64], distorted: &[f64], rate: f64) -> Rnonlin {
         if !top.is_finite() {
             continue;
         }
-        let w: Vec<f64> = level[i].iter().map(|&l| ((l - (top - 80.0)) / 40.0).clamp(0.0, 1.0)).collect();
+        let w: Vec<f64> = level[i]
+            .iter()
+            .map(|&l| ((l - (top - 80.0)) / 40.0).clamp(0.0, 1.0))
+            .collect();
         let sum: f64 = w.iter().sum();
         total += w.iter().zip(&xmax[i]).map(|(w, x)| w * x).sum::<f64>() / sum;
         counted += 1;
     }
     Rnonlin {
-        value: if counted == 0 { 1.0 } else { total / counted as f64 },
+        value: if counted == 0 {
+            1.0
+        } else {
+            total / counted as f64
+        },
         frames: counted,
         filters: centres.len(),
         version: VERSION,
@@ -268,13 +285,20 @@ mod tests {
             // x + a·x^k with the residual after the best linear fit at
             // −30 dB re the signal.
             let d: Vec<f64> = x.iter().map(|v| (2.0 * v).powi(k)).collect();
-            let fit = d.iter().zip(&x).map(|(a, b)| a * b).sum::<f64>() / x.iter().map(|v| v * v).sum::<f64>();
+            let fit = d.iter().zip(&x).map(|(a, b)| a * b).sum::<f64>()
+                / x.iter().map(|v| v * v).sum::<f64>();
             let r: Vec<f64> = d.iter().zip(&x).map(|(a, b)| a - fit * b).collect();
-            let (pr, px) = (r.iter().map(|v| v * v).sum::<f64>(), x.iter().map(|v| v * v).sum::<f64>());
+            let (pr, px) = (
+                r.iter().map(|v| v * v).sum::<f64>(),
+                x.iter().map(|v| v * v).sum::<f64>(),
+            );
             let a = (px / pr * 1e-3).sqrt();
             x.iter().zip(&r).map(|(v, e)| v + a * e).collect()
         };
-        let r: Vec<f64> = [2, 3, 5, 7].iter().map(|&k| rnonlin(&x, &distortion(k), RATE).value).collect();
+        let r: Vec<f64> = [2, 3, 5, 7]
+            .iter()
+            .map(|&k| rnonlin(&x, &distortion(k), RATE).value)
+            .collect();
         assert!(r.windows(2).all(|w| w[1] < w[0]), "{r:?}");
     }
 }

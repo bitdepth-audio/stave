@@ -72,8 +72,8 @@
 //! assert!(netlist.node("out").is_some());
 //! ```
 
-use super::{Netlist, NetlistError, Variable};
 use super::variable::Taper;
+use super::{Netlist, NetlistError, Variable};
 
 /// One s-expression: an atom (bare or quoted) or a list, with the line
 /// it starts on.
@@ -111,7 +111,10 @@ impl Sexp {
 
     /// The child lists whose head is `name`.
     fn children<'a, 'n>(&'a self, name: &'n str) -> impl Iterator<Item = &'a Sexp> + use<'a, 'n> {
-        self.items().iter().skip(1).filter(move |s| s.head() == Some(name))
+        self.items()
+            .iter()
+            .skip(1)
+            .filter(move |s| s.head() == Some(name))
     }
 
     fn child(&self, name: &str) -> Option<&Sexp> {
@@ -142,11 +145,19 @@ fn parse_sexp(text: &str) -> Result<Sexp, NetlistError> {
     let mut top: Option<Sexp> = None;
     let mut line = 1;
     let mut chars = text.chars().peekable();
-    let push = |stack: &mut Vec<(Vec<Sexp>, usize)>, top: &mut Option<Sexp>, s: Sexp| -> Result<(), NetlistError> {
+    let push = |stack: &mut Vec<(Vec<Sexp>, usize)>,
+                top: &mut Option<Sexp>,
+                s: Sexp|
+     -> Result<(), NetlistError> {
         match stack.last_mut() {
             Some((items, _)) => items.push(s),
             None if top.is_none() => *top = Some(s),
-            None => return Err(syntax(s.line(), "more than one expression at the top level")),
+            None => {
+                return Err(syntax(
+                    s.line(),
+                    "more than one expression at the top level",
+                ))
+            }
         }
         Ok(())
     };
@@ -156,7 +167,9 @@ fn parse_sexp(text: &str) -> Result<Sexp, NetlistError> {
             c if c.is_whitespace() => {}
             '(' => stack.push((Vec::new(), line)),
             ')' => {
-                let (items, at) = stack.pop().ok_or_else(|| syntax(line, "a `)` with nothing open"))?;
+                let (items, at) = stack
+                    .pop()
+                    .ok_or_else(|| syntax(line, "a `)` with nothing open"))?;
                 push(&mut stack, &mut top, Sexp::List(items, at))?;
             }
             '"' => {
@@ -259,7 +272,9 @@ pub fn value(word: &str) -> Result<f64, String> {
     let mut scale = 1.0;
     if i < chars.len() {
         let c = chars[i];
-        let rkm = i + 1 < chars.len() && chars[i + 1].is_ascii_digit() && !number.contains(['.', 'e', 'E']);
+        let rkm = i + 1 < chars.len()
+            && chars[i + 1].is_ascii_digit()
+            && !number.contains(['.', 'e', 'E']);
         if let Some(s) = scale_of(c).or((c == 'R' || c == 'r').then_some(1.0)) {
             scale = s;
             i += 1;
@@ -331,7 +346,10 @@ fn params(c: &Component, text: &str) -> Result<Vec<(String, String)>, NetlistErr
         while i < chars.len() && !chars[i].is_whitespace() && chars[i] != '=' {
             i += 1;
         }
-        let key: String = chars[start..i].iter().collect::<String>().to_ascii_lowercase();
+        let key: String = chars[start..i]
+            .iter()
+            .collect::<String>()
+            .to_ascii_lowercase();
         if i >= chars.len() || chars[i] != '=' {
             out.push((key, "1".into()));
             continue;
@@ -342,7 +360,9 @@ fn params(c: &Component, text: &str) -> Result<Vec<(String, String)>, NetlistErr
             i += 1;
             loop {
                 match chars.get(i) {
-                    None => return Err(c.refuse(format!("Sim.Params: an unclosed quote after {key}="))),
+                    None => {
+                        return Err(c.refuse(format!("Sim.Params: an unclosed quote after {key}=")))
+                    }
                     Some('\\') if chars.get(i + 1) == Some(&'"') => {
                         v.push('"');
                         i += 2;
@@ -381,7 +401,13 @@ fn node_name(net: &str) -> String {
         return "0".into();
     }
     net.chars()
-        .map(|c| if c.is_whitespace() || "(),={};".contains(c) { '_' } else { c })
+        .map(|c| {
+            if c.is_whitespace() || "(),={};".contains(c) {
+                '_'
+            } else {
+                c
+            }
+        })
         .collect()
 }
 
@@ -436,7 +462,8 @@ impl<'a> Import<'a> {
     /// A SPICE library a part's `Sim.Library` (or `Spice_Lib_File`) names,
     /// matched by file name (any directory): its `.model` cards.
     pub fn library(mut self, name: &str, text: &str) -> Self {
-        self.libraries.push((file_name(name).to_string(), text.to_string()));
+        self.libraries
+            .push((file_name(name).to_string(), text.to_string()));
         self
     }
 
@@ -451,14 +478,19 @@ impl<'a> Import<'a> {
     pub fn netlist(&self) -> Result<Netlist, NetlistError> {
         let root = parse_sexp(self.text)?;
         if root.head() != Some("export") {
-            return Err(syntax(root.line(), "not a KiCad netlist: it does not start `(export`"));
+            return Err(syntax(
+                root.line(),
+                "not a KiCad netlist: it does not start `(export`",
+            ));
         }
         let mut components = components(&root)?;
         assign_pins(&root, &mut components)?;
         let title = root
             .child("design")
             .and_then(|d| d.field("source"))
-            .map_or("KiCad netlist".to_string(), |s| format!("KiCad netlist: {}", file_name(s)));
+            .map_or("KiCad netlist".to_string(), |s| {
+                format!("KiCad netlist: {}", file_name(s))
+            });
         let mut deck = Deck::default();
         deck.line(Origin::Header, format!("* {title}"));
         let mut pots = Vec::new();
@@ -480,11 +512,9 @@ impl<'a> Import<'a> {
 
     /// One component's lines; a pot's declaration to add once parsed.
     fn component(&self, c: &Component, deck: &mut Deck) -> Result<Option<Variable>, NetlistError> {
-        let excluded = c
-            .fields
-            .iter()
-            .any(|(n, v)| n.eq_ignore_ascii_case("exclude_from_sim") && !matches!(v.trim(), "no" | "0" | "false"))
-            || c.field("Sim.Enable").is_some_and(disabled)
+        let excluded = c.fields.iter().any(|(n, v)| {
+            n.eq_ignore_ascii_case("exclude_from_sim") && !matches!(v.trim(), "no" | "0" | "false")
+        }) || c.field("Sim.Enable").is_some_and(disabled)
             || c.field("Spice_Netlist_Enabled").is_some_and(disabled);
         if excluded {
             return Ok(None);
@@ -510,15 +540,25 @@ impl<'a> Import<'a> {
                 (_, None) => c.value.clone(),
             };
             if letter == "X" {
-                return Err(c.refuse("a subcircuit (Spice_Primitive X): the SPICE subset has no X elements"));
+                return Err(c.refuse(
+                    "a subcircuit (Spice_Primitive X): the SPICE subset has no X elements",
+                ));
             }
             if let Some(lib) = c.field("Spice_Lib_File") {
                 self.include_model(c, lib, tail.split_whitespace().next().unwrap_or(""), deck)?;
             }
-            deck.line(origin, format!("{} {nodes} {tail}", element_name(&letter, &c.reference)));
+            deck.line(
+                origin,
+                format!("{} {nodes} {tail}", element_name(&letter, &c.reference)),
+            );
             return Ok(None);
         }
-        let prefix: String = c.reference.chars().take(1).collect::<String>().to_ascii_uppercase();
+        let prefix: String = c
+            .reference
+            .chars()
+            .take(1)
+            .collect::<String>()
+            .to_ascii_uppercase();
         if c.pins.len() == 2 && matches!(prefix.as_str(), "R" | "C" | "L") {
             return self.sim_device(c, &prefix, deck);
         }
@@ -528,7 +568,12 @@ impl<'a> Import<'a> {
         )))
     }
 
-    fn sim_device(&self, c: &Component, device: &str, deck: &mut Deck) -> Result<Option<Variable>, NetlistError> {
+    fn sim_device(
+        &self,
+        c: &Component,
+        device: &str,
+        deck: &mut Deck,
+    ) -> Result<Option<Variable>, NetlistError> {
         let kind = c.field("Sim.Type").unwrap_or("").to_ascii_uppercase();
         let p = match c.field("Sim.Params") {
             Some(text) => params(c, text)?,
@@ -551,16 +596,24 @@ impl<'a> Import<'a> {
                 Ok(None)
             }
             ("R", "POT") => {
-                let r = value(get("r").unwrap_or(&c.value)).map_err(|e| c.refuse(format!("r: {e}")))?;
-                let pos = value(get("pos").unwrap_or("0.5")).map_err(|e| c.refuse(format!("pos: {e}")))?;
+                let r =
+                    value(get("r").unwrap_or(&c.value)).map_err(|e| c.refuse(format!("r: {e}")))?;
+                let pos = value(get("pos").unwrap_or("0.5"))
+                    .map_err(|e| c.refuse(format!("pos: {e}")))?;
                 if get("log").is_some_and(|v| v != "0") {
                     return Err(c.refuse("a logarithmic pot: give the taper as a Variable in code"));
                 }
                 let n = nodes(&["r0", "wiper", "r1"])?;
                 let name = element_name("R", &c.reference);
                 let (a, b) = (format!("{name}_a"), format!("{name}_b"));
-                deck.line(origin.clone(), format!("{a} {} {} {:e}", n[0], n[1], r * pos));
-                deck.line(origin, format!("{b} {} {} {:e}", n[1], n[2], r * (1.0 - pos)));
+                deck.line(
+                    origin.clone(),
+                    format!("{a} {} {} {:e}", n[0], n[1], r * pos),
+                );
+                deck.line(
+                    origin,
+                    format!("{b} {} {} {:e}", n[1], n[2], r * (1.0 - pos)),
+                );
                 Ok(Some(Variable::pot(&name, [&a, &b], Taper::Linear)))
             }
             ("V" | "I", "" | "DC" | "SIN" | "PWL") => {
@@ -575,7 +628,8 @@ impl<'a> Import<'a> {
             }
             ("V" | "I", "=") => {
                 let key = device.to_ascii_lowercase();
-                let expr = get(&key).ok_or_else(|| c.refuse(format!("a behavioural source needs {key}=")))?;
+                let expr = get(&key)
+                    .ok_or_else(|| c.refuse(format!("a behavioural source needs {key}=")))?;
                 let line = format!(
                     "{} {} {device} = {{{expr}}}",
                     element_name("B", &c.reference),
@@ -596,36 +650,63 @@ impl<'a> Import<'a> {
             }
             ("D", "") => self.semiconductor(c, "D", "D", &["A", "K"], &p, deck),
             ("NPN" | "PNP", "" | "GUMMELPOON") => {
-                let pins: &[&str] = if c.pins.len() >= 4 { &["C", "B", "E", "<S>"] } else { &["C", "B", "E"] };
+                let pins: &[&str] = if c.pins.len() >= 4 {
+                    &["C", "B", "E", "<S>"]
+                } else {
+                    &["C", "B", "E"]
+                };
                 self.semiconductor(c, "Q", device, pins, &p, deck)
             }
             ("NJFET" | "PJFET", "" | "SHICHMANHODGES") => {
                 let card = if device == "NJFET" { "NJF" } else { "PJF" };
                 self.semiconductor(c, "J", card, &["D", "G", "S"], &p, deck)
             }
-            ("NMOS" | "PMOS", "" | "MOS1") => self.semiconductor(c, "M", device, &["D", "G", "S", "B"], &p, deck),
+            ("NMOS" | "PMOS", "" | "MOS1") => {
+                self.semiconductor(c, "M", device, &["D", "G", "S", "B"], &p, deck)
+            }
             ("SPICE", _) => {
-                let letter = get("type").ok_or_else(|| c.refuse("a raw SPICE element needs type="))?;
+                let letter =
+                    get("type").ok_or_else(|| c.refuse("a raw SPICE element needs type="))?;
                 let letter = letter.to_ascii_uppercase();
                 if letter == "X" {
                     return Err(c.refuse("a subcircuit: the SPICE subset has no X elements"));
                 }
                 let model = get("model").unwrap_or(&c.value).to_string();
                 if let Some(lib) = get("lib").or(c.field("Sim.Library")) {
-                    self.include_model(c, lib, model.split_whitespace().next().unwrap_or(""), deck)?;
+                    self.include_model(
+                        c,
+                        lib,
+                        model.split_whitespace().next().unwrap_or(""),
+                        deck,
+                    )?;
                 }
                 let pins: Vec<String> = c.sorted_pins().iter().map(|(p, _)| p.clone()).collect();
                 let order: Vec<&str> = pins.iter().map(String::as_str).collect();
                 let n = match c.field("Sim.Pins") {
                     Some(_) => nodes(&order)?,
-                    None => order.iter().map(|p| net_of(c, p)).collect::<Result<_, _>>()?,
+                    None => order
+                        .iter()
+                        .map(|p| net_of(c, p))
+                        .collect::<Result<_, _>>()?,
                 };
-                deck.line(origin, format!("{} {} {model}", element_name(&letter, &c.reference), n.join(" ")));
+                deck.line(
+                    origin,
+                    format!(
+                        "{} {} {model}",
+                        element_name(&letter, &c.reference),
+                        n.join(" ")
+                    ),
+                );
                 Ok(None)
             }
-            ("SUBCKT", _) => Err(c.refuse("a subcircuit (Sim.Device SUBCKT): the SPICE subset has no X elements")),
+            ("SUBCKT", _) => {
+                Err(c
+                    .refuse("a subcircuit (Sim.Device SUBCKT): the SPICE subset has no X elements"))
+            }
             (_, "") => Err(c.refuse(format!("Sim.Device {device}: not a device stave runs"))),
-            (_, _) => Err(c.refuse(format!("Sim.Device {device}, Sim.Type {kind}: not a model stave runs"))),
+            (_, _) => Err(c.refuse(format!(
+                "Sim.Device {device}, Sim.Type {kind}: not a model stave runs"
+            ))),
         }
     }
 
@@ -665,14 +746,20 @@ impl<'a> Import<'a> {
                     model.to_ascii_lowercase()
                 } else {
                     let own = format!("{name}_model");
-                    deck.line(Origin::Part(c.reference.clone()), override_card(&card_text, &own, &card.join(" ")));
+                    deck.line(
+                        Origin::Part(c.reference.clone()),
+                        override_card(&card_text, &own, &card.join(" ")),
+                    );
                     own
                 }
             }
             (Some(_), None) => return Err(c.refuse("Sim.Library without Sim.Name: which model?")),
             _ => {
                 let own = format!("{name}_model");
-                deck.line(Origin::Part(c.reference.clone()), format!(".model {own} {card_type}({})", card.join(" ")));
+                deck.line(
+                    Origin::Part(c.reference.clone()),
+                    format!(".model {own} {card_type}({})", card.join(" ")),
+                );
                 own
             }
         };
@@ -686,7 +773,10 @@ impl<'a> Import<'a> {
                 _ => tail.push_str(&format!(" {text}")),
             }
         }
-        deck.line(Origin::Part(c.reference.clone()), format!("{name} {nodes} {model}{tail}"));
+        deck.line(
+            Origin::Part(c.reference.clone()),
+            format!("{name} {nodes} {model}{tail}"),
+        );
         Ok(None)
     }
 
@@ -696,7 +786,11 @@ impl<'a> Import<'a> {
             .iter()
             .find(|(n, _)| n == file)
             .map(|(_, t)| t.as_str())
-            .ok_or_else(|| c.refuse(format!("its library {file} was not given (Import::library)")))
+            .ok_or_else(|| {
+                c.refuse(format!(
+                    "its library {file} was not given (Import::library)"
+                ))
+            })
     }
 
     /// The `.model` card named `model` in the library, as one line.
@@ -720,7 +814,9 @@ impl<'a> Import<'a> {
                 continue;
             };
             if head.eq_ignore_ascii_case(".subckt") && name.eq_ignore_ascii_case(model) {
-                return Err(c.refuse(format!("{model} is a subcircuit (.subckt): the SPICE subset has no X elements")));
+                return Err(c.refuse(format!(
+                    "{model} is a subcircuit (.subckt): the SPICE subset has no X elements"
+                )));
             }
             if head.eq_ignore_ascii_case(".model") && name.eq_ignore_ascii_case(model) {
                 found = Some(t.to_string());
@@ -729,24 +825,30 @@ impl<'a> Import<'a> {
         found.ok_or_else(|| c.refuse(format!("no .model {model} in {}", file_name(lib))))
     }
 
-    fn include_model(&self, c: &Component, lib: &str, model: &str, deck: &mut Deck) -> Result<(), NetlistError> {
+    fn include_model(
+        &self,
+        c: &Component,
+        lib: &str,
+        model: &str,
+        deck: &mut Deck,
+    ) -> Result<(), NetlistError> {
         let key = model.to_ascii_lowercase();
         if deck.models.contains(&key) {
             return Ok(());
         }
         let card = self.find_model(c, lib, model)?;
         deck.models.push(key);
-        deck.line(
-            Origin::Library(file_name(lib).to_string()),
-            card,
-        );
+        deck.line(Origin::Library(file_name(lib).to_string()), card);
         Ok(())
     }
 }
 
 /// `Sim.Enable`-style falsehood: `0`, `n…`, `f…`.
 fn disabled(v: &str) -> bool {
-    matches!(v.trim().chars().next().map(|c| c.to_ascii_lowercase()), Some('0' | 'n' | 'f'))
+    matches!(
+        v.trim().chars().next().map(|c| c.to_ascii_lowercase()),
+        Some('0' | 'n' | 'f')
+    )
 }
 
 fn file_name(path: &str) -> &str {
@@ -802,7 +904,9 @@ fn model_nodes(c: &Component, model_pins: &[&str]) -> Result<Vec<String>, Netlis
                         .iter()
                         .find(|(_, model)| model.eq_ignore_ascii_case(m))
                         .map(|(s, _)| *s)
-                        .ok_or_else(|| c.refuse(format!("Sim.Pins maps no symbol pin to model pin {m}")))?;
+                        .ok_or_else(|| {
+                            c.refuse(format!("Sim.Pins maps no symbol pin to model pin {m}"))
+                        })?;
                     net_of(c, symbol)
                 })
                 .collect()
@@ -817,14 +921,21 @@ fn model_nodes(c: &Component, model_pins: &[&str]) -> Result<Vec<String>, Netlis
                     model_pins.join(" ")
                 )));
             }
-            Ok(pins[..model_pins.len()].iter().map(|(_, net)| node_name(net)).collect())
+            Ok(pins[..model_pins.len()]
+                .iter()
+                .map(|(_, net)| node_name(net))
+                .collect())
         }
     }
 }
 
 /// A source's SPICE waveform from its `Sim.Type` and parameters, else
 /// its value.
-fn source<'p>(c: &Component, kind: &str, get: &dyn Fn(&str) -> Option<&'p str>) -> Result<String, NetlistError> {
+fn source<'p>(
+    c: &Component,
+    kind: &str,
+    get: &dyn Fn(&str) -> Option<&'p str>,
+) -> Result<String, NetlistError> {
     let num = |k: &str, default: Option<&str>| -> Result<String, NetlistError> {
         match get(k).or(default) {
             Some(v) => spice_number(c, k, v),
@@ -852,7 +963,9 @@ fn source<'p>(c: &Component, kind: &str, get: &dyn Fn(&str) -> Option<&'p str>) 
         }
         _ => match get("dc") {
             Some(v) => format!("DC {}", spice_number(c, "dc", v)?),
-            None if value(&c.value).is_ok() => format!("DC {}", spice_number(c, "value", &c.value)?),
+            None if value(&c.value).is_ok() => {
+                format!("DC {}", spice_number(c, "value", &c.value)?)
+            }
             // KiCad 5's value as SPICE text: `AC 1`, `DC 10`, `SIN(0 1 1k)`.
             None if get("ac").is_none() => c.value.clone(),
             None => "DC 0".into(),
@@ -884,7 +997,9 @@ fn components(root: &Sexp) -> Result<Vec<Component>, NetlistError> {
         let mut fields: Vec<(String, String)> = Vec::new();
         if let Some(fs) = comp.child("fields") {
             for f in fs.children("field") {
-                if let (Some(name), Some(v)) = (f.field("name"), f.items().get(2).and_then(Sexp::atom)) {
+                if let (Some(name), Some(v)) =
+                    (f.field("name"), f.items().get(2).and_then(Sexp::atom))
+                {
                     fields.push((name.to_string(), v.to_string()));
                 }
             }
@@ -924,7 +1039,10 @@ fn assign_pins(root: &Sexp, components: &mut [Component]) -> Result<(), NetlistE
             .to_string();
         let node = node_name(&name).to_ascii_lowercase();
         if let Some((other, _)) = names.iter().find(|(o, n)| *n == node && *o != name) {
-            return Err(syntax(net.line(), format!("nets {other:?} and {name:?} both read as node {node}")));
+            return Err(syntax(
+                net.line(),
+                format!("nets {other:?} and {name:?} both read as node {node}"),
+            ));
         }
         names.push((name.clone(), node));
         for n in net.children("node") {
@@ -935,7 +1053,10 @@ fn assign_pins(root: &Sexp, components: &mut [Component]) -> Result<(), NetlistE
             // nothing to simulate.
             if let Some(c) = components.iter_mut().find(|c| c.reference == r) {
                 if c.pins.iter().any(|(p, _)| p == pin) {
-                    return Err(syntax(n.line(), format!("{r} pin {pin} on two nets (component at line {})", c.line)));
+                    return Err(syntax(
+                        n.line(),
+                        format!("{r} pin {pin} on two nets (component at line {})", c.line),
+                    ));
                 }
                 c.pins.push((pin.to_string(), name.clone()));
             }
