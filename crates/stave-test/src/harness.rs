@@ -24,7 +24,8 @@ use stave::__export::Shell;
 use stave::params::{AnyParam, ParamId, Params};
 use stave::process::{ParamBlock, ParamChange, ParamChangeKind};
 use stave::{
-    Block, Environment, Event, InputBuffer, Layout, OutputBuffer, Plugin, Telemetry, Transport,
+    Block, Environment, Event, EventKind, InputBuffer, Layout, OutputBuffer, Plugin, Telemetry,
+    Transport,
 };
 use stave_core::runtime::Erased;
 use stave_core::state::{self, StateStore};
@@ -316,6 +317,19 @@ impl<P: Plugin> PluginHarness<P> {
             "{frames} frames in blocks of {}",
             self.block_size
         );
+        // A wrapper declares P::NOTE_EXPRESSIONS to the host and counts
+        // any other kind as a fault; here it fails the test.
+        for e in events {
+            if let EventKind::NoteExpression(x) = e.kind {
+                assert!(
+                    P::NOTE_EXPRESSIONS.contains(&x.kind),
+                    "{}: a {:?} note expression, which it does not declare (NOTE_EXPRESSIONS: {:?})",
+                    P::INFO.name,
+                    x.kind,
+                    P::NOTE_EXPRESSIONS
+                );
+            }
+        }
         for c in changes.iter().filter(|c| c.kind == ParamChangeKind::Value) {
             if let Some(p) = self.shell.params().by_id(c.id) {
                 p.set_value(c.value);
@@ -543,5 +557,19 @@ mod tests {
         let out = h.run(50, &[on(3), on(37)]);
         let clicks: Vec<usize> = (0..50).filter(|&f| out[0][f] == 1.0).collect();
         assert_eq!(clicks, [3, 37]);
+    }
+
+    /// A plugin declaring no note expressions is never handed one: the
+    /// harness fails as a wrapper would count a fault.
+    #[test]
+    #[should_panic(expected = "a Pressure note expression, which it does not declare")]
+    fn an_undeclared_note_expression_fails() {
+        let mut h = PluginHarness::<Click>::new(48_000.0, 16);
+        h.process(&[Event::note_expression(
+            0,
+            stave::NoteRef::ANY,
+            stave::NoteExpressionKind::Pressure,
+            1.0,
+        )]);
     }
 }

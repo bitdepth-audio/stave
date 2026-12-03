@@ -360,17 +360,9 @@ impl Rig {
     /// Play a controller note on plugin insert `uid` (its instrument), now.
     pub fn play_note(&mut self, node: NodeId, on: bool, key: u8, velocity: f32) {
         let kind = if on {
-            EventKind::NoteOn {
-                channel: 0,
-                key,
-                velocity,
-            }
+            EventKind::note_on(0, key, velocity)
         } else {
-            EventKind::NoteOff {
-                channel: 0,
-                key,
-                velocity,
-            }
+            EventKind::note_off(0, key, velocity)
         };
         self.handle.send_event(node, Event { frame: 0, kind });
     }
