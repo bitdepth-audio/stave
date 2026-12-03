@@ -72,8 +72,10 @@ pub struct AudioComponentPlugInInterface {
 }
 
 /// A component's factory (the `factoryFunction` its Info.plist names).
-pub type AudioComponentFactoryFunction =
-    unsafe extern "C" fn(desc: *const AudioComponentDescription) -> *mut AudioComponentPlugInInterface;
+pub type AudioComponentFactoryFunction = unsafe extern "C" fn(
+    desc: *const AudioComponentDescription,
+)
+    -> *mut AudioComponentPlugInInterface;
 
 pub const kAudioUnitType_Output: u32 = fourcc(b"auou");
 pub const kAudioUnitType_MusicDevice: u32 = fourcc(b"aumu");
@@ -508,20 +510,33 @@ pub struct CFCallBacks {
 #[cfg(target_os = "macos")]
 #[link(name = "AudioToolbox", kind = "framework")]
 extern "C" {
-    pub fn AudioComponentFindNext(component: AudioComponent, desc: *const AudioComponentDescription) -> AudioComponent;
+    pub fn AudioComponentFindNext(
+        component: AudioComponent,
+        desc: *const AudioComponentDescription,
+    ) -> AudioComponent;
     pub fn AudioComponentCopyName(component: AudioComponent, name: *mut CFStringRef) -> OSStatus;
-    pub fn AudioComponentGetDescription(component: AudioComponent, desc: *mut AudioComponentDescription) -> OSStatus;
+    pub fn AudioComponentGetDescription(
+        component: AudioComponent,
+        desc: *mut AudioComponentDescription,
+    ) -> OSStatus;
     pub fn AudioComponentRegister(
         desc: *const AudioComponentDescription,
         name: CFStringRef,
         version: u32,
         factory: AudioComponentFactoryFunction,
     ) -> AudioComponent;
-    pub fn AudioComponentInstanceNew(component: AudioComponent, instance: *mut AudioUnit) -> OSStatus;
+    pub fn AudioComponentInstanceNew(
+        component: AudioComponent,
+        instance: *mut AudioUnit,
+    ) -> OSStatus;
     pub fn AudioComponentInstanceDispose(instance: AudioUnit) -> OSStatus;
     pub fn AudioUnitInitialize(unit: AudioUnit) -> OSStatus;
     pub fn AudioUnitUninitialize(unit: AudioUnit) -> OSStatus;
-    pub fn AudioUnitReset(unit: AudioUnit, scope: AudioUnitScope, element: AudioUnitElement) -> OSStatus;
+    pub fn AudioUnitReset(
+        unit: AudioUnit,
+        scope: AudioUnitScope,
+        element: AudioUnitElement,
+    ) -> OSStatus;
     pub fn AudioUnitGetPropertyInfo(
         unit: AudioUnit,
         id: AudioUnitPropertyID,
@@ -569,8 +584,18 @@ extern "C" {
         frames: u32,
         data: *mut AudioBufferList,
     ) -> OSStatus;
-    pub fn MusicDeviceMIDIEvent(unit: AudioUnit, status: u32, data1: u32, data2: u32, offset: u32) -> OSStatus;
-    pub fn AUEventListenerNotify(listener: *mut c_void, object: *mut c_void, event: *const AudioUnitEvent) -> OSStatus;
+    pub fn MusicDeviceMIDIEvent(
+        unit: AudioUnit,
+        status: u32,
+        data1: u32,
+        data2: u32,
+        offset: u32,
+    ) -> OSStatus;
+    pub fn AUEventListenerNotify(
+        listener: *mut c_void,
+        object: *mut c_void,
+        event: *const AudioUnitEvent,
+    ) -> OSStatus;
     pub fn AUParameterListenerNotify(
         listener: *mut c_void,
         object: *mut c_void,
@@ -602,8 +627,17 @@ extern "C" {
     ) -> CFStringRef;
     pub fn CFStringGetLength(s: CFStringRef) -> CFIndex;
     pub fn CFStringGetMaximumSizeForEncoding(length: CFIndex, encoding: u32) -> CFIndex;
-    pub fn CFStringGetCString(s: CFStringRef, buffer: *mut c_char, size: CFIndex, encoding: u32) -> Boolean;
-    pub fn CFNumberCreate(alloc: CFAllocatorRef, kind: CFIndex, value: *const c_void) -> CFNumberRef;
+    pub fn CFStringGetCString(
+        s: CFStringRef,
+        buffer: *mut c_char,
+        size: CFIndex,
+        encoding: u32,
+    ) -> Boolean;
+    pub fn CFNumberCreate(
+        alloc: CFAllocatorRef,
+        kind: CFIndex,
+        value: *const c_void,
+    ) -> CFNumberRef;
     pub fn CFNumberGetValue(number: CFNumberRef, kind: CFIndex, value: *mut c_void) -> Boolean;
     pub fn CFDataCreate(alloc: CFAllocatorRef, bytes: *const u8, len: CFIndex) -> CFDataRef;
     pub fn CFDataGetLength(data: CFDataRef) -> CFIndex;
@@ -614,7 +648,11 @@ extern "C" {
         keys: *const CFCallBacks,
         values: *const CFCallBacks,
     ) -> CFMutableDictionaryRef;
-    pub fn CFDictionarySetValue(dict: CFMutableDictionaryRef, key: *const c_void, value: *const c_void);
+    pub fn CFDictionarySetValue(
+        dict: CFMutableDictionaryRef,
+        key: *const c_void,
+        value: *const c_void,
+    );
     pub fn CFDictionaryGetValue(dict: CFDictionaryRef, key: *const c_void) -> *const c_void;
     pub fn CFArrayCreate(
         alloc: CFAllocatorRef,
@@ -645,7 +683,8 @@ extern "C" {
         format: *mut CFIndex,
         error: *mut *const c_void,
     ) -> CFPropertyListRef;
-    pub fn CFRunLoopRunInMode(mode: CFStringRef, seconds: f64, return_after_source: Boolean) -> i32;
+    pub fn CFRunLoopRunInMode(mode: CFStringRef, seconds: f64, return_after_source: Boolean)
+        -> i32;
 }
 
 // ===========================================================================

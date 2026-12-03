@@ -7,51 +7,53 @@
 
 mod amp;
 mod automation;
+mod capture;
 mod chat;
 mod clips;
-mod export;
-mod capture;
 mod crossfade;
 mod develop;
-mod reload;
 #[cfg(test)]
-mod reload_test;
-mod train;
+pub(crate) mod effects_test;
+mod export;
 mod history;
 mod inserts;
 mod io;
 mod live_midi;
 mod midi;
+pub mod perf;
 mod plugin_view;
 mod project;
+mod reload;
 #[cfg(test)]
-mod tempo_cost;
-#[cfg(test)]
-pub(crate) mod effects_test;
+mod reload_test;
+mod routing;
+mod scenes;
 #[cfg(all(test, target_os = "macos", feature = "sd3-native-tests"))]
 pub(crate) mod sd3_test;
-mod scenes;
-mod routing;
-pub mod perf;
+#[cfg(test)]
+mod tempo_cost;
+mod train;
 
 pub use amp::{has_replica, model_folders, model_listing, play_amp, set_model_folders, AmpTarget};
 pub use automation::*;
+pub use capture::{cancel_capture, capture_state, start_capture, CaptureKind, CaptureState};
 pub use chat::{chat_prefs, set_chat_prefs};
 pub use clips::*;
-pub use export::{bounce, cancel_render, export, freeze, freeze_many, job, FROZEN, RENDERING};
-pub use history::{key as gesture, redo, undo};
-pub use capture::{cancel_capture, capture_state, start_capture, CaptureKind, CaptureState};
 pub use crossfade::crossfade;
 pub use develop::*;
-pub use train::{start_training, Training};
+pub use export::{bounce, cancel_render, export, freeze, freeze_many, job, FROZEN, RENDERING};
+pub use history::{key as gesture, redo, undo};
 pub use inserts::*;
 pub use io::*;
 pub use live_midi::{knobs, midi_in, set_knob, set_knob_ranged, MidiIn, Msg};
 pub use midi::*;
 pub use plugin_view::{plugin_view, set_plugin_param};
-pub use routing::{restore_stereo_output, set_hardware_input, set_plugin_input, setup_drum_outputs};
+pub use project::{close, import, library, request, set_library, set_preview_level, Op};
+pub use routing::{
+    restore_stereo_output, set_hardware_input, set_plugin_input, setup_drum_outputs,
+};
 pub use scenes::{recall_scene, store_scene};
-pub use project::{import, library, request, set_library, set_preview_level, close, Op};
+pub use train::{start_training, Training};
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -60,11 +62,11 @@ use std::time::Duration;
 use crate::device::DeviceStatus;
 use std::collections::HashMap;
 
+use crate::graph::{self, Solo};
+use crate::media::{self, Library};
 use crate::plugins::{MainThread, PluginHost};
 use crate::prefs::{IoSetup, Prefs};
-use crate::graph::{self, Solo};
 use crate::rig::Rig;
-use crate::media::{self, Library};
 use crate::session::{gain, Clip, Kind, Track, Tracks, Transport};
 
 pub struct Studio {
@@ -148,7 +150,9 @@ pub type Shared = Arc<Mutex<Studio>>;
 /// request down with it, so a poisoned lock is taken as it stands: the
 /// session is still the user's work, and the journal can still save it.
 pub fn lock(st: &Shared) -> StudioGuard<'_> {
-    StudioGuard(Some(st.lock().unwrap_or_else(std::sync::PoisonError::into_inner)))
+    StudioGuard(Some(
+        st.lock().unwrap_or_else(std::sync::PoisonError::into_inner),
+    ))
 }
 
 /// Coalesce changes within one operation and never call GUI code under the
@@ -157,11 +161,15 @@ pub struct StudioGuard<'a>(Option<std::sync::MutexGuard<'a, Studio>>);
 
 impl std::ops::Deref for StudioGuard<'_> {
     type Target = Studio;
-    fn deref(&self) -> &Studio { self.0.as_deref().unwrap() }
+    fn deref(&self) -> &Studio {
+        self.0.as_deref().unwrap()
+    }
 }
 
 impl std::ops::DerefMut for StudioGuard<'_> {
-    fn deref_mut(&mut self) -> &mut Studio { self.0.as_deref_mut().unwrap() }
+    fn deref_mut(&mut self) -> &mut Studio {
+        self.0.as_deref_mut().unwrap()
+    }
 }
 
 impl Drop for StudioGuard<'_> {
@@ -170,7 +178,9 @@ impl Drop for StudioGuard<'_> {
         if std::mem::take(&mut studio.wake_pending) {
             let wake = studio.on_change.clone();
             drop(studio);
-            if let Some(wake) = wake { wake(); }
+            if let Some(wake) = wake {
+                wake();
+            }
         }
     }
 }
@@ -234,9 +244,15 @@ pub struct Meters {
 impl Studio {
     fn automation_overridden(&mut self) -> bool {
         if let Some((tracks, value)) = &self.overridden {
-            if tracks.same_version(&self.tracks) { return *value; }
+            if tracks.same_version(&self.tracks) {
+                return *value;
+            }
         }
-        let value = self.tracks.iter().any(|t| t.automation.iter().any(|e| !e.enabled && !e.points.is_empty()));
+        let value = self.tracks.iter().any(|t| {
+            t.automation
+                .iter()
+                .any(|e| !e.enabled && !e.points.is_empty())
+        });
         self.overridden = Some((self.tracks.clone(), value));
         value
     }
@@ -304,7 +320,9 @@ impl Studio {
     }
 
     fn rig(&mut self) -> Result<&mut Rig, String> {
-        self.rig.as_mut().ok_or_else(|| "no audio device: pick one in Audio settings (⌘,)".to_string())
+        self.rig
+            .as_mut()
+            .ok_or_else(|| "no audio device: pick one in Audio settings (⌘,)".to_string())
     }
 
     /// Recompile the engine graph from the session.
@@ -333,7 +351,8 @@ impl Studio {
             host.publish(&self.tracks);
             host.publish_notes(&self.tracks, self.transport.tempo, rate);
         }
-        let (tracks, main_db, transport, media) = (&self.tracks, self.main_db, &self.transport, &self.media);
+        let (tracks, main_db, transport, media) =
+            (&self.tracks, self.main_db, &self.transport, &self.media);
         if let Some(rig) = self.rig.as_mut() {
             rig.master = self.main_strip;
             rig.set_tuner(self.strip_view);
@@ -351,7 +370,12 @@ impl Studio {
         let solo = Solo::of(&self.tracks);
         let Some(rig) = self.rig.as_mut() else { return };
         for t in self.tracks.iter().filter(|t| ids.contains(&t.id)) {
-            if !rig.set_fader(graph::fader(t.id), gain(t.volume_db), t.pan, solo.fader_gate(t)) {
+            if !rig.set_fader(
+                graph::fader(t.id),
+                gain(t.volume_db),
+                t.pan,
+                solo.fader_gate(t),
+            ) {
                 self.faders_pending = true;
                 return;
             }
@@ -364,13 +388,29 @@ impl Studio {
     fn push_faders(&mut self) {
         self.faders_pending = false;
         let solo = Solo::of(&self.tracks);
-        let returns: Vec<u32> = self.tracks.iter().filter(|t| t.is_return()).map(|t| t.id).collect();
+        let returns: Vec<u32> = self
+            .tracks
+            .iter()
+            .filter(|t| t.is_return())
+            .map(|t| t.id)
+            .collect();
         let Some(rig) = self.rig.as_mut() else { return };
         for t in &self.tracks {
             // Sends exist only into the returns after this track.
             let own = returns.iter().position(|r| *r == t.id);
-            let ok = rig.set_fader(graph::fader(t.id), gain(t.volume_db), t.pan, solo.fader_gate(t))
-                && returns.iter().skip(own.map_or(0, |i| i + 1)).all(|&r| rig.set_fader(graph::send(t.id, r), gain(t.send_db(r)), 0.0, solo.send_gate(t)));
+            let ok = rig.set_fader(
+                graph::fader(t.id),
+                gain(t.volume_db),
+                t.pan,
+                solo.fader_gate(t),
+            ) && returns.iter().skip(own.map_or(0, |i| i + 1)).all(|&r| {
+                rig.set_fader(
+                    graph::send(t.id, r),
+                    gain(t.send_db(r)),
+                    0.0,
+                    solo.send_gate(t),
+                )
+            });
             if !ok {
                 self.faders_pending = true;
                 return;
@@ -384,7 +424,9 @@ impl Studio {
     /// Load every clip's (and freeze's) file not loaded yet.
     fn load_media(&mut self) {
         // Clip repetitions and splits often share an audio file. Decode each distinct file once.
-        let missing: std::collections::BTreeSet<_> = self.tracks.iter()
+        let missing: std::collections::BTreeSet<_> = self
+            .tracks
+            .iter()
             .flat_map(|t| t.clips.iter().map(|c| &c.file).chain(t.frozen.iter()))
             .filter(|f| !f.is_empty() && !self.media.contains_key(*f))
             .collect();
@@ -404,17 +446,31 @@ impl Studio {
     fn request_pitch(&mut self) {
         let mut playing = std::collections::BTreeSet::new();
         let mut jobs: Vec<media::pitch::Job> = Vec::new();
-        for c in self.tracks.iter().flat_map(|t| t.clips.iter()).filter(|c| c.pitch_cents() != 0) {
+        for c in self
+            .tracks
+            .iter()
+            .flat_map(|t| t.clips.iter())
+            .filter(|c| c.pitch_cents() != 0)
+        {
             let key = c.source().into_owned();
             if !self.media.contains_key(&key) && !jobs.iter().any(|j| j.key == key) {
                 if let Some(source) = self.media.get(&c.file) {
-                    jobs.push(media::pitch::Job { key: key.clone(), source: source.clone(), cents: c.pitch_cents() });
+                    jobs.push(media::pitch::Job {
+                        key: key.clone(),
+                        source: source.clone(),
+                        cents: c.pitch_cents(),
+                    });
                 }
             }
             playing.insert(key);
         }
-        if self.media.keys().any(|k| media::pitch::is_pitched(k) && !playing.contains(k)) {
-            Arc::make_mut(&mut self.media).retain(|k, _| !media::pitch::is_pitched(k) || playing.contains(k));
+        if self
+            .media
+            .keys()
+            .any(|k| media::pitch::is_pitched(k) && !playing.contains(k))
+        {
+            Arc::make_mut(&mut self.media)
+                .retain(|k, _| !media::pitch::is_pitched(k) || playing.contains(k));
         }
         self.pitch.want(jobs, self.on_change.clone());
     }
@@ -429,8 +485,15 @@ impl Studio {
         let mut placed = false;
         for d in done {
             let file = d.key.split('\0').next().unwrap_or_default();
-            let current = self.media.get(file).is_some_and(|m| Arc::ptr_eq(m, &d.source));
-            let wanted = self.tracks.iter().flat_map(|t| t.clips.iter()).any(|c| c.pitch_cents() != 0 && c.source() == d.key.as_str());
+            let current = self
+                .media
+                .get(file)
+                .is_some_and(|m| Arc::ptr_eq(m, &d.source));
+            let wanted = self
+                .tracks
+                .iter()
+                .flat_map(|t| t.clips.iter())
+                .any(|c| c.pitch_cents() != 0 && c.source() == d.key.as_str());
             if current && wanted {
                 Arc::make_mut(&mut self.media).insert(d.key, d.media);
                 placed = true;
@@ -502,13 +565,24 @@ impl Studio {
         let id = self.next;
         self.next += 1;
         let n = self.tracks.iter().filter(|t| t.kind == kind).count() + 1;
-        let name = match kind { Kind::Audio => format!("Audio {n}"), Kind::Midi => format!("MIDI {n}"), Kind::Return => "Return".to_string() };
+        let name = match kind {
+            Kind::Audio => format!("Audio {n}"),
+            Kind::Midi => format!("MIDI {n}"),
+            Kind::Return => "Return".to_string(),
+        };
         // Returns stay after every other track; a new track goes below the
         // selected one (but above the returns), as in most DAWs.
-        let first_return = self.tracks.iter().position(Track::is_return).unwrap_or(self.tracks.len());
+        let first_return = self
+            .tracks
+            .iter()
+            .position(Track::is_return)
+            .unwrap_or(self.tracks.len());
         let at = match kind {
             Kind::Return => self.tracks.len(),
-            _ => self.selected.and_then(|s| self.tracks.iter().position(|t| t.id == s)).map_or(first_return, |i| (i + 1).min(first_return)),
+            _ => self
+                .selected
+                .and_then(|s| self.tracks.iter().position(|t| t.id == s))
+                .map_or(first_return, |i| (i + 1).min(first_return)),
         };
         let mut t = Track::new(id, kind, name);
         // A new audio track arms itself when nothing else is armed, so Record just works.
@@ -525,7 +599,9 @@ impl Studio {
     /// Whether an armed audio track on Auto monitoring exists (its input
     /// and its clips trade places as playback starts and stops).
     fn auto_input_armed(&self) -> bool {
-        self.tracks.iter().any(|t| t.arm && t.kind == Kind::Audio && t.monitor == crate::session::Monitor::Auto)
+        self.tracks
+            .iter()
+            .any(|t| t.arm && t.kind == Kind::Audio && t.monitor == crate::session::Monitor::Auto)
     }
 
     fn halt(&mut self) {
@@ -549,13 +625,18 @@ impl Studio {
             let period = rig.status().buffer_frames as f64 / rig.status().sample_rate.max(1.0);
             std::thread::sleep(Duration::from_secs_f64(period * 4.0));
             match rig.end_take() {
-                Ok(crate::rig::Finished { files, late, dropped }) => {
+                Ok(crate::rig::Finished {
+                    files,
+                    late,
+                    dropped,
+                }) => {
                     self.checkpoint("Record", None);
                     for (id, file) in files {
                         self.add_take(id, file, late);
                     }
                     if dropped > 0 {
-                        self.error = Some(format!("{dropped} samples were lost: the disk fell behind"));
+                        self.error =
+                            Some(format!("{dropped} samples were lost: the disk fell behind"));
                     }
                 }
                 Err(e) => self.error = Some(e),
@@ -574,7 +655,9 @@ impl Studio {
     /// skipping the first `late` seconds: the audio lines up with what was
     /// played against.
     fn add_take(&mut self, id: u32, file: String, late: f64) {
-        let Some(ti) = self.tracks.iter().position(|t| t.id == id) else { return };
+        let Some(ti) = self.tracks.iter().position(|t| t.id == id) else {
+            return;
+        };
         let m = match media::load(&self.dir, &file) {
             Ok(m) => m,
             Err(e) => {
@@ -584,7 +667,20 @@ impl Studio {
         };
         self.next_clip += 1;
         let n = self.tracks[ti].clips.len() + 1;
-        let clip = Clip { id: self.next_clip, name: format!("Take {n}"), file: file.clone(), start: self.transport.start, offset: late.clamp(0.0, m.seconds), length: (m.seconds - late).max(0.0), fade_in: 0.0, fade_out: 0.0, notes: Default::default(), expression: Vec::new(), transpose: 0, detune: 0 };
+        let clip = Clip {
+            id: self.next_clip,
+            name: format!("Take {n}"),
+            file: file.clone(),
+            start: self.transport.start,
+            offset: late.clamp(0.0, m.seconds),
+            length: (m.seconds - late).max(0.0),
+            fade_in: 0.0,
+            fade_out: 0.0,
+            notes: Default::default(),
+            expression: Vec::new(),
+            transpose: 0,
+            detune: 0,
+        };
         Arc::make_mut(&mut self.media).insert(file, m);
         self.place(ti, clip);
     }
@@ -631,13 +727,19 @@ pub fn poll(st: &Shared) {
 
 /// The loop region in seconds, when looping is on.
 fn loop_region(t: &Transport) -> Option<(f64, f64)> {
-    t.looping.then(|| (t.seconds(t.loop_start), t.seconds(t.loop_start + t.loop_len)))
+    t.looping.then(|| {
+        (
+            t.seconds(t.loop_start),
+            t.seconds(t.loop_start + t.loop_len),
+        )
+    })
 }
 
 /// A studio with `tracks` and no device, for tests elsewhere in the crate.
 #[cfg(test)]
 pub fn test_shared(tracks: Vec<Track>) -> Shared {
-    let mut s = Studio::empty(std::env::temp_dir().join(format!("bitdepth-test-{}", std::process::id())));
+    let mut s =
+        Studio::empty(std::env::temp_dir().join(format!("bitdepth-test-{}", std::process::id())));
     s.tracks = tracks.into();
     Arc::new(Mutex::new(s))
 }
@@ -645,9 +747,18 @@ pub fn test_shared(tracks: Vec<Track>) -> Shared {
 pub fn snapshot(st: &Shared) -> Snapshot {
     let mut s = lock(st);
     let plugins = s.plugins.get().map(|h| h.labels()).unwrap_or_default();
-    let blocked = s.plugins.get().map(|h| h.blocked.plugins.clone()).unwrap_or_default();
+    let blocked = s
+        .plugins
+        .get()
+        .map(|h| h.blocked.plugins.clone())
+        .unwrap_or_default();
     let latency = match &s.rig {
-        Some(r) => s.tracks.iter().flat_map(|t| &t.inserts).filter_map(|i| Some((i.uid, r.plugin_latency(i.uid)?))).collect(),
+        Some(r) => s
+            .tracks
+            .iter()
+            .flat_map(|t| &t.inserts)
+            .filter_map(|i| Some((i.uid, r.plugin_latency(i.uid)?)))
+            .collect(),
         None => HashMap::new(),
     };
     let (position, device, overloads) = match &s.rig {
@@ -663,7 +774,8 @@ pub fn snapshot(st: &Shared) -> Snapshot {
         tracks: s.tracks.clone(),
         transport: s.transport.clone(),
         main_db: s.main_db,
-        main_strip: s.main_strip, strip_view: s.strip_view,
+        main_strip: s.main_strip,
+        strip_view: s.strip_view,
         selected: s.selected,
         rec_tracks: s.rec_tracks.clone(),
         media: s.media.clone(),
@@ -688,8 +800,20 @@ pub fn snapshot(st: &Shared) -> Snapshot {
 pub fn meters(st: &Shared) -> Meters {
     let s = lock(st);
     match &s.rig {
-        Some(r) => Meters { tracks: s.tracks.iter().map(|t| (t.id, r.track_peak(t.id))).collect(), main: r.main_peak(), input: r.input_peak() },
-        None => Meters { tracks: Vec::new(), main: 0.0, input: 0.0 },
+        Some(r) => Meters {
+            tracks: s
+                .tracks
+                .iter()
+                .map(|t| (t.id, r.track_peak(t.id)))
+                .collect(),
+            main: r.main_peak(),
+            input: r.input_peak(),
+        },
+        None => Meters {
+            tracks: Vec::new(),
+            main: 0.0,
+            input: 0.0,
+        },
     }
 }
 
@@ -829,7 +953,11 @@ pub fn set_buffer(st: &Shared, frames: u32) -> Result<(), String> {
 /// the copy is selected. Returns the new track's id.
 pub fn duplicate_track(st: &Shared, id: u32) -> Result<u32, String> {
     let mut s = lock(st);
-    let at = s.tracks.iter().position(|t| t.id == id).ok_or("no such track")?;
+    let at = s
+        .tracks
+        .iter()
+        .position(|t| t.id == id)
+        .ok_or("no such track")?;
     s.checkpoint("Duplicate track", None);
     let mut t = s.tracks[at].clone();
     t.id = s.next;
@@ -846,11 +974,17 @@ pub fn duplicate_track(st: &Shared, id: u32) -> Result<u32, String> {
     }
     let remap = |p: &mut crate::automation::Param| {
         if let crate::automation::Param::Plugin { insert, .. } = p {
-            if let Some(u) = uids.get(insert) { *insert = *u; }
+            if let Some(u) = uids.get(insert) {
+                *insert = *u;
+            }
         }
     };
-    for e in &mut t.automation { remap(&mut e.param); }
-    for p in &mut t.lanes { remap(p); }
+    for e in &mut t.automation {
+        remap(&mut e.param);
+    }
+    for p in &mut t.lanes {
+        remap(p);
+    }
     let mut clips: Vec<crate::session::Clip> = t.clips.iter().cloned().collect();
     for c in &mut clips {
         s.next_clip += 1;
@@ -876,7 +1010,10 @@ pub fn select(st: &Shared, id: u32) {
     if s.selected != Some(id) && s.tracks.iter().any(|t| t.id == id) {
         s.selected = Some(id);
         if s.strip_view.is_some() && s.strip_view != Some(id) {
-            let has_audio = s.tracks.iter().any(|t| t.id == id && t.split_instrument().is_none());
+            let has_audio = s
+                .tracks
+                .iter()
+                .any(|t| t.id == id && t.split_instrument().is_none());
             s.strip_view = has_audio.then_some(id);
             s.rebuild();
         }
@@ -893,8 +1030,15 @@ pub fn set_transport(st: &Shared, f: impl FnOnce(&mut Transport)) -> Result<(), 
     if t != s.transport {
         // Dragging the tempo or the loop is one step; the start marker is
         // where you are, not an edit.
-        if (Transport { start: s.transport.start, ..t.clone() }) != s.transport {
-            s.checkpoint("Change tempo, meter or loop", Some(history::key("transport")));
+        if (Transport {
+            start: s.transport.start,
+            ..t.clone()
+        }) != s.transport
+        {
+            s.checkpoint(
+                "Change tempo, meter or loop",
+                Some(history::key("transport")),
+            );
         }
         let tempo_changed = t.tempo != s.transport.tempo;
         if let Some(rig) = s.rig.as_mut() {
@@ -934,10 +1078,15 @@ pub fn edit_track(st: &Shared, id: u32, f: impl FnOnce(&mut Track)) {
         return;
     }
     s.checkpoint("Edit track", None);
-    let Some(t) = s.tracks.iter_mut().find(|t| t.id == id) else { return };
+    let Some(t) = s.tracks.iter_mut().find(|t| t.id == id) else {
+        return;
+    };
     let before = (t.arm, t.monitor, t.input.clone(), t.pre);
     f(t);
-    if t.parked_plugin_input.is_some() { t.arm = false; t.monitor = crate::session::Monitor::Off; }
+    if t.parked_plugin_input.is_some() {
+        t.arm = false;
+        t.monitor = crate::session::Monitor::Off;
+    }
     t.volume_db = t.volume_db.clamp(-70.0, 6.0);
     t.pan = t.pan.clamp(-1.0, 1.0);
     for v in t.sends.values_mut() {
@@ -971,16 +1120,34 @@ pub fn rename(st: &Shared, id: u32, name: &str) {
 
 pub fn delete(st: &Shared, id: u32) {
     let mut s = lock(st);
-    let Some(i) = s.tracks.iter().position(|t| t.id == id) else { return };
-    if s.busy == "recording" && s.tracks.iter().any(|t| t.plugin_input.is_some_and(|p| p.track == id)) { return; }
+    let Some(i) = s.tracks.iter().position(|t| t.id == id) else {
+        return;
+    };
+    if s.busy == "recording"
+        && s.tracks
+            .iter()
+            .any(|t| t.plugin_input.is_some_and(|p| p.track == id))
+    {
+        return;
+    }
     s.checkpoint("Delete track", None);
     s.tracks.remove(i);
     for t in &mut s.tracks {
-        if t.plugin_input.is_some_and(|p| p.track == id) || t.parked_plugin_input.is_some_and(|p| p.input.track == id) { t.disconnect_plugin_input(); }
+        if t.plugin_input.is_some_and(|p| p.track == id)
+            || t.parked_plugin_input.is_some_and(|p| p.input.track == id)
+        {
+            t.disconnect_plugin_input();
+        }
         let send = crate::automation::Param::Send(id);
-        if t.sends.contains_key(&id) { t.sends.remove(&id); }
-        if t.envelope(send).is_some() { t.automation.retain(|e| e.param != send); }
-        if t.lanes.contains(&send) { t.lanes.retain(|p| *p != send); }
+        if t.sends.contains_key(&id) {
+            t.sends.remove(&id);
+        }
+        if t.envelope(send).is_some() {
+            t.automation.retain(|e| e.param != send);
+        }
+        if t.lanes.contains(&send) {
+            t.lanes.retain(|p| *p != send);
+        }
     }
     if s.selected == Some(id) {
         s.selected = s.tracks.get(i).or(s.tracks.last()).map(|t| t.id);
@@ -1031,7 +1198,9 @@ pub fn load(buffer_frames: Option<u32>, project: Option<PathBuf>) -> Result<Shar
 /// time, macOS holds the open until its microphone prompt is answered
 /// (and fails if it is not), and the window and API stay up meanwhile.
 fn open_in_background(st: Shared, choice: crate::prefs::DeviceChoice) -> Result<(), String> {
-    lock(&st).error = Some("waiting for the audio device (if macOS asks, allow Bitdepth to use the microphone)".into());
+    lock(&st).error = Some(
+        "waiting for the audio device (if macOS asks, allow Bitdepth to use the microphone)".into(),
+    );
     std::thread::Builder::new()
         .name("bitdepth-open-device".into())
         .spawn(move || loop {
@@ -1058,14 +1227,22 @@ fn open_in_background(st: Shared, choice: crate::prefs::DeviceChoice) -> Result<
 }
 
 pub fn show_strip(st: &Shared, target: Option<u32>) {
-    let mut s=lock(st);
-    if s.strip_view!=target {s.strip_view=target;s.rebuild();s.notify();}
+    let mut s = lock(st);
+    if s.strip_view != target {
+        s.strip_view = target;
+        s.rebuild();
+        s.notify();
+    }
 }
 pub fn selected_tuner(st: &Shared) -> Result<u32, String> {
     let mut s = lock(st);
     let target = s.strip_view.or(s.selected).unwrap_or(u32::MAX);
     if target != u32::MAX {
-        let t = s.tracks.iter().find(|t| t.id == target).ok_or("Select a channel to tune")?;
+        let t = s
+            .tracks
+            .iter()
+            .find(|t| t.id == target)
+            .ok_or("Select a channel to tune")?;
         if t.split_instrument().is_some() || t.parked_plugin_input.is_some() {
             return Err("Select a connected stereo return to tune its signal".into());
         }
@@ -1078,26 +1255,52 @@ pub fn selected_tuner(st: &Shared) -> Result<u32, String> {
     Ok(target)
 }
 
-pub fn strip_pitch(st:&Shared)->Option<(f64, std::sync::Arc<crate::channel_strip::PitchFeed>)>{
-    let s=lock(st);let r=s.rig.as_ref()?; let (_,feed)=r.tuner.as_ref()?;
-    Some((r.status().sample_rate,feed.clone()))
+pub fn strip_pitch(st: &Shared) -> Option<(f64, std::sync::Arc<crate::channel_strip::PitchFeed>)> {
+    let s = lock(st);
+    let r = s.rig.as_ref()?;
+    let (_, feed) = r.tuner.as_ref()?;
+    Some((r.status().sample_rate, feed.clone()))
 }
-pub fn set_strip(st:&Shared, id:u32, settings:crate::channel_strip::Settings){
-    let mut s=lock(st);s.checkpoint("Channel strip",None);
-    if id==u32::MAX {s.main_strip.strip=settings;}else if let Some(t)=s.tracks.iter_mut().find(|t|t.id==id){t.strip=settings;}else{return}
-    s.save();s.rebuild();
+pub fn set_strip(st: &Shared, id: u32, settings: crate::channel_strip::Settings) {
+    let mut s = lock(st);
+    s.checkpoint("Channel strip", None);
+    if id == u32::MAX {
+        s.main_strip.strip = settings;
+    } else if let Some(t) = s.tracks.iter_mut().find(|t| t.id == id) {
+        t.strip = settings;
+    } else {
+        return;
+    }
+    s.save();
+    s.rebuild();
 }
 /// The main limiter: on/off and its ceiling (dBTP, clamped to the accepted range).
-pub fn set_main_limiter(st:&Shared, on:Option<bool>, ceiling_db:Option<f32>){
-    let mut s=lock(st);
-    let mut m=s.main_strip;
-    if let Some(v)=on {m.limiter=v;}
-    if let Some(c)=ceiling_db.filter(|c|c.is_finite()) {m.ceiling_db=c.clamp(*crate::channel_strip::CEILING_RANGE.start(),*crate::channel_strip::CEILING_RANGE.end());}
-    if m==s.main_strip {return}
-    s.checkpoint("Main limiter",None);s.main_strip=m;s.save();s.rebuild();
+pub fn set_main_limiter(st: &Shared, on: Option<bool>, ceiling_db: Option<f32>) {
+    let mut s = lock(st);
+    let mut m = s.main_strip;
+    if let Some(v) = on {
+        m.limiter = v;
+    }
+    if let Some(c) = ceiling_db.filter(|c| c.is_finite()) {
+        m.ceiling_db = c.clamp(
+            *crate::channel_strip::CEILING_RANGE.start(),
+            *crate::channel_strip::CEILING_RANGE.end(),
+        );
+    }
+    if m == s.main_strip {
+        return;
+    }
+    s.checkpoint("Main limiter", None);
+    s.main_strip = m;
+    s.save();
+    s.rebuild();
 }
-pub fn set_master_pan(st:&Shared, pan:f32){
-    let mut s=lock(st);s.checkpoint("Main balance",None);s.main_strip.pan=pan.clamp(-1.,1.);s.save();s.push_faders();
+pub fn set_master_pan(st: &Shared, pan: f32) {
+    let mut s = lock(st);
+    s.checkpoint("Main balance", None);
+    s.main_strip.pan = pan.clamp(-1., 1.);
+    s.save();
+    s.push_faders();
 }
 
 /// Low-latency monitoring on or off (a preference; the graph follows at once).

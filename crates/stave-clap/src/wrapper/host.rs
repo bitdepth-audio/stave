@@ -54,7 +54,9 @@ impl Host {
         let ext = unsafe { get_extension(self.0, sys::CLAP_EXT_PARAMS.as_ptr()) };
         // SAFETY: for `clap.params` a host returns null or a
         // `clap_host_params` that lives as long as the host.
-        let Some(rescan) = unsafe { ext.cast::<sys::ClapHostParams>().as_ref() }.and_then(|p| p.rescan) else {
+        let Some(rescan) =
+            unsafe { ext.cast::<sys::ClapHostParams>().as_ref() }.and_then(|p| p.rescan)
+        else {
             return;
         };
         // SAFETY: the host's own function, on the main thread (state.load
@@ -72,7 +74,9 @@ impl Host {
         let ext = unsafe { get_extension(self.0, sys::CLAP_EXT_PARAMS.as_ptr()) };
         // SAFETY: for `clap.params` a host returns null or a
         // `clap_host_params` that lives as long as the host.
-        let Some(flush) = unsafe { ext.cast::<sys::ClapHostParams>().as_ref() }.and_then(|p| p.request_flush) else {
+        let Some(flush) =
+            unsafe { ext.cast::<sys::ClapHostParams>().as_ref() }.and_then(|p| p.request_flush)
+        else {
             return;
         };
         // SAFETY: the host's own function; thread-safe (not called from
@@ -98,7 +102,9 @@ impl Host {
     #[cfg(all(unix, not(target_os = "macos")))]
     pub(super) fn register_timer(self, period_ms: u32) -> Option<sys::ClapId> {
         // SAFETY: `clap.timer-support` is a `clap_host_timer_support`.
-        let register = unsafe { self.extension::<sys::ClapHostTimerSupport>(sys::CLAP_EXT_TIMER_SUPPORT) }?.register_timer?;
+        let register =
+            unsafe { self.extension::<sys::ClapHostTimerSupport>(sys::CLAP_EXT_TIMER_SUPPORT) }?
+                .register_timer?;
         let mut id = sys::CLAP_INVALID_ID;
         // SAFETY: the host's own function, on the main thread; `id` is ours.
         let ok = unsafe { register(self.0, period_ms, &mut id) };
@@ -108,7 +114,8 @@ impl Host {
     #[cfg(all(unix, not(target_os = "macos")))]
     pub(super) fn unregister_timer(self, id: sys::ClapId) {
         // SAFETY: as in `register_timer`.
-        let ext = unsafe { self.extension::<sys::ClapHostTimerSupport>(sys::CLAP_EXT_TIMER_SUPPORT) };
+        let ext =
+            unsafe { self.extension::<sys::ClapHostTimerSupport>(sys::CLAP_EXT_TIMER_SUPPORT) };
         if let Some(unregister) = ext.and_then(|e| e.unregister_timer) {
             // SAFETY: the host's own function, on the main thread.
             unsafe { unregister(self.0, id) };
@@ -119,8 +126,12 @@ impl Host {
     #[cfg(all(unix, not(target_os = "macos")))]
     pub(super) fn register_fd(self, fd: core::ffi::c_int, flags: u32) -> bool {
         // SAFETY: `clap.posix-fd-support` is a `clap_host_posix_fd_support`.
-        let ext = unsafe { self.extension::<sys::ClapHostPosixFdSupport>(sys::CLAP_EXT_POSIX_FD_SUPPORT) };
-        let Some(register) = ext.and_then(|e| e.register_fd) else { return false };
+        let ext = unsafe {
+            self.extension::<sys::ClapHostPosixFdSupport>(sys::CLAP_EXT_POSIX_FD_SUPPORT)
+        };
+        let Some(register) = ext.and_then(|e| e.register_fd) else {
+            return false;
+        };
         // SAFETY: the host's own function, on the main thread.
         unsafe { register(self.0, fd, flags) }
     }
@@ -128,7 +139,9 @@ impl Host {
     #[cfg(all(unix, not(target_os = "macos")))]
     pub(super) fn unregister_fd(self, fd: core::ffi::c_int) {
         // SAFETY: as in `register_fd`.
-        let ext = unsafe { self.extension::<sys::ClapHostPosixFdSupport>(sys::CLAP_EXT_POSIX_FD_SUPPORT) };
+        let ext = unsafe {
+            self.extension::<sys::ClapHostPosixFdSupport>(sys::CLAP_EXT_POSIX_FD_SUPPORT)
+        };
         if let Some(unregister) = ext.and_then(|e| e.unregister_fd) {
             // SAFETY: the host's own function, on the main thread.
             unsafe { unregister(self.0, fd) };
@@ -317,7 +330,9 @@ impl<'a> InputEvents<'a> {
                 sys::CLAP_EVENT_NOTE_OFF => Some(note(NoteKind::Off)),
                 sys::CLAP_EVENT_NOTE_CHOKE => Some(note(NoteKind::Choke)),
                 // SAFETY: a core MIDI event.
-                sys::CLAP_EVENT_MIDI => Some(CoreEvent::Midi(unsafe { &*event.cast::<sys::ClapEventMidi>() })),
+                sys::CLAP_EVENT_MIDI => Some(CoreEvent::Midi(unsafe {
+                    &*event.cast::<sys::ClapEventMidi>()
+                })),
                 _ => None,
             }
         })

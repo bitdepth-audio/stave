@@ -27,19 +27,46 @@ use crate::theme::*;
 
 /// Where audio dropped at `at` goes: an audio track (or a new one) and a beat.
 fn audio_target(s: &Snapshot, at: Option<&DropAt>) -> (Option<u32>, f64) {
-    let track = at.and_then(|a| a.track).map(|(id, _)| id).filter(|id| s.tracks.iter().any(|t| t.id == *id && t.kind == Kind::Audio));
+    let track = at.and_then(|a| a.track).map(|(id, _)| id).filter(|id| {
+        s.tracks
+            .iter()
+            .any(|t| t.id == *id && t.kind == Kind::Audio)
+    });
     (track, at.and_then(|a| a.beat).unwrap_or(s.transport.start))
 }
 
 /// Follow drags over the arrangement and take what is dropped; returns an error to show.
-pub fn handle(ctx: &egui::Context, st: &Shared, s: &Snapshot, arrange: &Arrange, b: &mut Browser) -> Option<String> {
+pub fn handle(
+    ctx: &egui::Context,
+    st: &Shared,
+    s: &Snapshot,
+    arrange: &Arrange,
+    b: &mut Browser,
+) -> Option<String> {
     let (pos, hovering, dropped, released) = ctx.input(|i| {
-        let files: Vec<PathBuf> = i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).collect();
-        (i.pointer.latest_pos(), !i.raw.hovered_files.is_empty(), files, i.pointer.any_released())
+        let files: Vec<PathBuf> = i
+            .raw
+            .dropped_files
+            .iter()
+            .filter_map(|f| f.path.clone())
+            .collect();
+        (
+            i.pointer.latest_pos(),
+            !i.raw.hovered_files.is_empty(),
+            files,
+            i.pointer.any_released(),
+        )
     });
     let at = pos.and_then(|p| arrange.drop_at(p));
     if hovering || b.dragging.is_some() {
-        highlight(ctx, at.as_ref(), matches!(b.dragging, Some(Payload::Plugin { .. } | Payload::Model(_) | Payload::Ir(_))));
+        highlight(
+            ctx,
+            at.as_ref(),
+            matches!(
+                b.dragging,
+                Some(Payload::Plugin { .. } | Payload::Model(_) | Payload::Ir(_))
+            ),
+        );
     }
     let stack = ctx.input(|i| i.modifiers.alt);
     let on_track = at.as_ref().and_then(|a| a.track).map(|(id, _)| id);
@@ -49,7 +76,8 @@ pub fn handle(ctx: &egui::Context, st: &Shared, s: &Snapshot, arrange: &Arrange,
     // Finder: wherever the pointer was last seen (outside the tracks: a new track at the start marker).
     let mut err = None;
     if !dropped.is_empty() {
-        let (model_files, rest): (Vec<PathBuf>, Vec<PathBuf>) = dropped.into_iter().partition(|f| models::is_model_file(f));
+        let (model_files, rest): (Vec<PathBuf>, Vec<PathBuf>) =
+            dropped.into_iter().partition(|f| models::is_model_file(f));
         // Several models: the first where it was dropped, the rest on new tracks.
         let mut target = on_track;
         for m in model_files {
@@ -71,7 +99,9 @@ pub fn handle(ctx: &egui::Context, st: &Shared, s: &Snapshot, arrange: &Arrange,
         return err;
     }
     // A drag let go outside the tracks' area is dropped on nothing.
-    let Some(payload) = b.dragging.take() else { return err };
+    let Some(payload) = b.dragging.take() else {
+        return err;
+    };
     let at = at?;
     match payload {
         Payload::Audio(path) => {
@@ -79,7 +109,9 @@ pub fn handle(ctx: &egui::Context, st: &Shared, s: &Snapshot, arrange: &Arrange,
             b.import(st, path, track, beat);
             None
         }
-        Payload::Plugin { id, .. } => at.track.and_then(|(track, _)| studio::add_insert(st, track, &id).err()),
+        Payload::Plugin { id, .. } => at
+            .track
+            .and_then(|(track, _)| studio::add_insert(st, track, &id).err()),
         Payload::Model(m) => play(st, b, on_track, Some(&m), None, stack),
         Payload::Ir(i) => play(st, b, on_track, None, Some(&i), stack),
     }
@@ -87,8 +119,21 @@ pub fn handle(ctx: &egui::Context, st: &Shared, s: &Snapshot, arrange: &Arrange,
 
 /// Play a model and/or a response through Replica on `track` (a new track
 /// if none) and have the window open it in the dock; an error to show.
-fn play(st: &Shared, b: &mut Browser, track: Option<u32>, model: Option<&Path>, ir: Option<&Path>, stack: bool) -> Option<String> {
-    match studio::play_amp(st, track.map_or(AmpTarget::NewTrack, AmpTarget::Track), model, ir, stack) {
+fn play(
+    st: &Shared,
+    b: &mut Browser,
+    track: Option<u32>,
+    model: Option<&Path>,
+    ir: Option<&Path>,
+    stack: bool,
+) -> Option<String> {
+    match studio::play_amp(
+        st,
+        track.map_or(AmpTarget::NewTrack, AmpTarget::Track),
+        model,
+        ir,
+        stack,
+    ) {
         Ok(p) => {
             b.open_device = Some(p.uid);
             None
@@ -101,12 +146,20 @@ fn play(st: &Shared, b: &mut Browser, track: Option<u32>, model: Option<&Path>, 
 /// on an audio lane.
 fn highlight(ctx: &egui::Context, at: Option<&DropAt>, plugin: bool) {
     let Some(at) = at else { return };
-    let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("drop")));
+    let p = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Foreground,
+        egui::Id::new("drop"),
+    ));
     if let Some((_, row)) = at.track {
         p.rect_stroke(row.shrink(1.0), 2.0, Stroke::new(1.5, TEAL));
         if let (Some(_), false) = (at.beat, plugin) {
-            let x = ctx.input(|i| i.pointer.latest_pos()).map_or(row.left(), |p| p.x);
-            p.line_segment([egui::pos2(x, row.top()), egui::pos2(x, row.bottom())], Stroke::new(1.5, TEAL));
+            let x = ctx
+                .input(|i| i.pointer.latest_pos())
+                .map_or(row.left(), |p| p.x);
+            p.line_segment(
+                [egui::pos2(x, row.top()), egui::pos2(x, row.bottom())],
+                Stroke::new(1.5, TEAL),
+            );
         }
     }
 }

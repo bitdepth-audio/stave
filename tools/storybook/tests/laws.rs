@@ -18,12 +18,18 @@ fn story(i: usize) -> FaceDriver {
 
 /// Each story shows a few of the demo parameters, not all.
 const PARTIAL: laws::Laws = laws::Laws {
-    off_face: &["DRIVE", "TONE", "MIX", "TIME", "RATE", "DEPTH", "SHAPE", "SYNC", "LEVEL", "BYPASS", "HOLD", "WIDTH"],
+    off_face: &[
+        "DRIVE", "TONE", "MIX", "TIME", "RATE", "DEPTH", "SHAPE", "SYNC", "LEVEL", "BYPASS",
+        "HOLD", "WIDTH",
+    ],
 };
 
 /// The story named `name`, held to every law.
 fn laws_of(name: &str) {
-    let i = stories::all(&StoryParams::default()).iter().position(|(n, _)| n == name).unwrap_or_else(|| panic!("no story {name}"));
+    let i = stories::all(&StoryParams::default())
+        .iter()
+        .position(|(n, _)| n == name)
+        .unwrap_or_else(|| panic!("no story {name}"));
     laws::assert_all(&format!("story {name}"), || story(i), &PARTIAL);
 }
 
@@ -92,4 +98,3 @@ fn the_controls_story_covers_every_gesture_kind() {
         assert!(kinds.contains(k), "{k} missing: {kinds:?}");
     }
 }
-

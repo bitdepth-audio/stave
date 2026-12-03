@@ -28,7 +28,13 @@ pub struct ParamLane {
 
 impl ParamLane {
     pub fn new(index: u32, lane: LaneReader) -> Self {
-        Self { index, automated: Automated::new(lane), last: None, hold: 0, live: false }
+        Self {
+            index,
+            automated: Automated::new(lane),
+            last: None,
+            hold: 0,
+            live: false,
+        }
     }
 
     /// The value currently driving the control, if the lane is active.
@@ -85,28 +91,57 @@ mod tests {
     fn a_ramp_sends_spaced_changes_and_a_hold_sends_none() {
         let (mut w, r) = Lane::new(4);
         // 120 BPM at 48 kHz: one beat is 24_000 frames.
-        w.publish(&[Point::linear(0.0, 0.0), Point::linear(1.0, 1.0), Point::linear(10.0, 1.0)]).unwrap();
+        w.publish(&[
+            Point::linear(0.0, 0.0),
+            Point::linear(1.0, 1.0),
+            Point::linear(10.0, 1.0),
+        ])
+        .unwrap();
         let mut lane = ParamLane::new(3, r);
         lane.prepare(100);
         let mut changes = Timeline::new();
         changes.reserve(64);
-        let playing = Transport { playing: true, ..Transport::default() };
+        let playing = Transport {
+            playing: true,
+            ..Transport::default()
+        };
         lane.render(&playing, 48_000.0, 100, &mut changes, |_, _| {});
         let frames: Vec<u32> = changes.window(0, 100).iter().map(|c| c.frame).collect();
         assert_eq!(frames, [0, 16, 32, 48, 64, 80, 96]);
         // Next block: the spacing carries over (96 + 16 = frame 12).
         changes.clear();
-        let next = Transport { position: 100, ..playing };
+        let next = Transport {
+            position: 100,
+            ..playing
+        };
         lane.render(&next, 48_000.0, 100, &mut changes, |_, _| {});
         assert_eq!(changes.window(0, 100)[0].frame, 12);
         // Holding at 1.0: nothing after the first change.
         changes.clear();
-        let held = Transport { position: 48_000, ..playing };
+        let held = Transport {
+            position: 48_000,
+            ..playing
+        };
         lane.render(&held, 48_000.0, 100, &mut changes, |_, _| {});
-        lane.render(&Transport { position: 48_100, ..playing }, 48_000.0, 100, &mut changes, |_, _| {});
+        lane.render(
+            &Transport {
+                position: 48_100,
+                ..playing
+            },
+            48_000.0,
+            100,
+            &mut changes,
+            |_, _| {},
+        );
         assert_eq!(changes.window(0, 100).len(), 1);
         // Stopped: not live.
-        lane.render(&Transport::default(), 48_000.0, 100, &mut changes, |_, _| {});
+        lane.render(
+            &Transport::default(),
+            48_000.0,
+            100,
+            &mut changes,
+            |_, _| {},
+        );
         assert!(!lane.live);
     }
 }

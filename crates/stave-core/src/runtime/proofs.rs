@@ -48,9 +48,17 @@ fn ranges_alias_is_interval_overlap() {
     kani::assume(oa < 8 && ob < 8 && frames <= 8 - oa.max(ob));
     let (null_a, null_b): (bool, bool) = (kani::any(), kani::any());
     // SAFETY: both offsets are inside `buf`.
-    let pa = if null_a { core::ptr::null_mut() } else { unsafe { base.add(oa) } };
+    let pa = if null_a {
+        core::ptr::null_mut()
+    } else {
+        unsafe { base.add(oa) }
+    };
     // SAFETY: as above.
-    let pb = if null_b { core::ptr::null_mut() } else { unsafe { base.add(ob) } };
+    let pb = if null_b {
+        core::ptr::null_mut()
+    } else {
+        unsafe { base.add(ob) }
+    };
     let overlap = frames > 0 && !null_a && !null_b && oa < ob + frames && ob < oa + frames;
     assert_eq!(ranges_alias(&[pa], &[pb], frames), overlap);
     assert_eq!(ranges_alias(&[pb], &[pa], frames), overlap);
@@ -168,7 +176,8 @@ fn lanes_stay_inside_the_block() {
     let mut in_ptrs = [core::ptr::null_mut(); 3];
     let mut out_ptrs = [core::ptr::null_mut(); 3];
     let input = InputBuffer::from_slices(&mut in_ptrs[..n_in], ins.iter().take(n_in), frames);
-    let output = OutputBuffer::from_slices(&mut out_ptrs[..n_out], outs.iter_mut().take(n_out), frames);
+    let output =
+        OutputBuffer::from_slices(&mut out_ptrs[..n_out], outs.iter_mut().take(n_out), frames);
     let mut block = Block::new(48_000.0, frames, input, output);
     let lanes = block.lanes::<2>();
     let active = lanes.active();
@@ -182,7 +191,10 @@ fn lanes_stay_inside_the_block() {
     });
     drop(block);
     for c in active..n_out {
-        assert!(outs[c][..frames].iter().all(|&s| s == 0.0), "undriven outputs are zeroed");
+        assert!(
+            outs[c][..frames].iter().all(|&s| s == 0.0),
+            "undriven outputs are zeroed"
+        );
     }
 }
 

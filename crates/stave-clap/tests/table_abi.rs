@@ -27,11 +27,12 @@ struct TableParams {
 impl TableParams {
     fn new() -> Self {
         Self {
-            gain: FloatParam::new(ParamId(ID_GAIN), "gain", Range::linear(0.0, 1.0)).default(1.0)
+            gain: FloatParam::new(ParamId(ID_GAIN), "gain", Range::linear(0.0, 1.0))
+                .default(1.0)
                 .smooth(Smooth::Off),
             drive: FloatParam::new(ParamId(ID_DRIVE), "drive", Range::linear(-12.0, 36.0))
-            .unit(Unit::Db)
-            .group("Main"),
+                .unit(Unit::Db)
+                .group("Main"),
         }
     }
 }
@@ -97,7 +98,10 @@ impl Erased for TableGain {
 impl stave_clap::wrapper::ClapExport for TableGain {
     fn face(&self) -> Option<stave_clap::stave_face::Face> {
         use stave_clap::stave_face::prelude::*;
-        Some(Face::new(Theme::graphite(), Knob::new(self.params.drive.bind()).node()))
+        Some(Face::new(
+            Theme::graphite(),
+            Knob::new(self.params.drive.bind()).node(),
+        ))
     }
 }
 
@@ -112,7 +116,13 @@ unsafe fn create() -> *const ClapPlugin {
     let factory =
         unsafe { get_factory(CLAP_PLUGIN_FACTORY_ID.as_ptr()) } as *const ClapPluginFactory;
     let create = unsafe { (*factory).create_plugin.expect("create_plugin") };
-    let plugin = unsafe { create(factory, ptr::null(), c"com.stave.test.table-gain-clap".as_ptr()) };
+    let plugin = unsafe {
+        create(
+            factory,
+            ptr::null(),
+            c"com.stave.test.table-gain-clap".as_ptr(),
+        )
+    };
     assert!(!plugin.is_null());
     assert!(unsafe { ((*plugin).init.expect("init"))(plugin) });
     plugin
@@ -401,24 +411,45 @@ fn the_face_is_served_as_an_embedded_gui() {
     unsafe {
         let plugin = create();
         let get_ext = (*plugin).get_extension.expect("get_extension");
-        assert!(get_ext(plugin, CLAP_EXT_NOTE_PORTS.as_ptr()).is_null(), "an effect takes no notes");
+        assert!(
+            get_ext(plugin, CLAP_EXT_NOTE_PORTS.as_ptr()).is_null(),
+            "an effect takes no notes"
+        );
         let gui = get_ext(plugin, CLAP_EXT_GUI.as_ptr()).cast::<ClapPluginGui>();
         assert!(!gui.is_null(), "a plugin with a face serves clap.gui");
         let gui = &*gui;
         let api = API.as_ptr();
         assert!((gui.is_api_supported.unwrap())(plugin, api, false));
-        assert!(!(gui.is_api_supported.unwrap())(plugin, api, true), "never floating");
-        for other in [CLAP_WINDOW_API_COCOA, CLAP_WINDOW_API_WIN32, CLAP_WINDOW_API_X11, c"wayland"] {
+        assert!(
+            !(gui.is_api_supported.unwrap())(plugin, api, true),
+            "never floating"
+        );
+        for other in [
+            CLAP_WINDOW_API_COCOA,
+            CLAP_WINDOW_API_WIN32,
+            CLAP_WINDOW_API_X11,
+            c"wayland",
+        ] {
             if other != API {
-                assert!(!(gui.is_api_supported.unwrap())(plugin, other.as_ptr(), false), "{other:?}");
+                assert!(
+                    !(gui.is_api_supported.unwrap())(plugin, other.as_ptr(), false),
+                    "{other:?}"
+                );
             }
         }
         let (mut preferred, mut floating) = (ptr::null(), true);
-        assert!((gui.get_preferred_api.unwrap())(plugin, &mut preferred, &mut floating));
+        assert!((gui.get_preferred_api.unwrap())(
+            plugin,
+            &mut preferred,
+            &mut floating
+        ));
         assert_eq!((CStr::from_ptr(preferred), floating), (API, false));
 
         let (mut w, mut h) = (0u32, 0u32);
-        assert!(!(gui.get_size.unwrap())(plugin, &mut w, &mut h), "no size before create");
+        assert!(
+            !(gui.get_size.unwrap())(plugin, &mut w, &mut h),
+            "no size before create"
+        );
         assert!((gui.create.unwrap())(plugin, api, false));
         assert!((gui.get_size.unwrap())(plugin, &mut w, &mut h));
         assert!(w > 0 && h > 0, "{w}×{h}");
@@ -433,11 +464,17 @@ fn the_face_is_served_as_an_embedded_gui() {
             assert!((gui.set_scale.unwrap())(plugin, 2.0));
             let (mut w2, mut h2) = (0u32, 0u32);
             assert!((gui.get_size.unwrap())(plugin, &mut w2, &mut h2));
-            assert!(w2.abs_diff(2 * w) <= 1 && h2.abs_diff(2 * h) <= 1, "{w}×{h} at 2× is {w2}×{h2}");
+            assert!(
+                w2.abs_diff(2 * w) <= 1 && h2.abs_diff(2 * h) <= 1,
+                "{w}×{h} at 2× is {w2}×{h2}"
+            );
             assert!(!(gui.set_scale.unwrap())(plugin, f64::NAN));
         }
         (gui.destroy.unwrap())(plugin);
-        assert!(!(gui.get_size.unwrap())(plugin, &mut w, &mut h), "destroyed");
+        assert!(
+            !(gui.get_size.unwrap())(plugin, &mut w, &mut h),
+            "destroyed"
+        );
 
         ((*plugin).destroy.expect("destroy"))(plugin);
     }

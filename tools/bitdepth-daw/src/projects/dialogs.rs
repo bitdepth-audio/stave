@@ -50,12 +50,21 @@ impl ProjectUi {
                 self.choosing = Some(template::list(&super::templates()));
                 Ok(())
             }
-            Command::OpenProject => match rfd::FileDialog::new().set_title("Open Project").set_directory(super::root()).pick_folder() {
+            Command::OpenProject => match rfd::FileDialog::new()
+                .set_title("Open Project")
+                .set_directory(super::root())
+                .pick_folder()
+            {
                 Some(dir) => self.then(Then::Open(dir), s, st),
                 None => Ok(()),
             },
             Command::SaveProject => studio::request(st, Op::Save),
-            Command::SaveProjectAs => match rfd::FileDialog::new().set_title("Save Project As").set_directory(super::root()).set_file_name(&name).save_file() {
+            Command::SaveProjectAs => match rfd::FileDialog::new()
+                .set_title("Save Project As")
+                .set_directory(super::root())
+                .set_file_name(&name)
+                .save_file()
+            {
                 Some(dest) => studio::request(st, Op::SaveAs(dest)),
                 None => Ok(()),
             },
@@ -66,7 +75,10 @@ impl ProjectUi {
             Command::RevertProject => {
                 if !s.dirty {
                     Err("there are no unsaved changes to revert".into())
-                } else if !std::path::Path::new(&s.folder).join(crate::session::SESSION).is_file() {
+                } else if !std::path::Path::new(&s.folder)
+                    .join(crate::session::SESSION)
+                    .is_file()
+                {
                     Err("this project has not been saved yet".into())
                 } else {
                     self.reverting = true;
@@ -83,7 +95,9 @@ impl ProjectUi {
                 if dir.is_dir() {
                     crate::finder::open_folder(&dir)
                 } else {
-                    Err(format!("“{name}” has no backups yet (one is kept each time it is saved)"))
+                    Err(format!(
+                        "“{name}” has no backups yet (one is kept each time it is saved)"
+                    ))
                 }
             }
             _ => Ok(()),
@@ -129,7 +143,10 @@ impl ProjectUi {
         }
         if s.recovery {
             modal(ctx, "Recover unsaved work?", |ui| {
-                ui.label(format!("Bloom quit unexpectedly with unsaved changes in “{}”.", super::name(std::path::Path::new(&s.folder))));
+                ui.label(format!(
+                    "Bloom quit unexpectedly with unsaved changes in “{}”.",
+                    super::name(std::path::Path::new(&s.folder))
+                ));
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     if ui.button("Recover").clicked() {
@@ -147,7 +164,10 @@ impl ProjectUi {
                 ui.label(RichText::new("Start from a template").color(DIM));
                 ui.add_space(4.0);
                 for t in &list {
-                    if ui.add_sized([240.0, 24.0], egui::Button::new(t.as_str()).fill(RAISE)).clicked() {
+                    if ui
+                        .add_sized([240.0, 24.0], egui::Button::new(t.as_str()).fill(RAISE))
+                        .clicked()
+                    {
                         close = true;
                         result = self.then(Then::New(t.clone()), s, st);
                     }
@@ -184,7 +204,10 @@ impl ProjectUi {
         }
         if self.reverting {
             modal(ctx, "Revert to Saved", |ui| {
-                ui.label(format!("Go back to “{}” as it was last saved?", super::name(std::path::Path::new(&s.folder))));
+                ui.label(format!(
+                    "Go back to “{}” as it was last saved?",
+                    super::name(std::path::Path::new(&s.folder))
+                ));
                 ui.label(RichText::new("The changes made since are lost.").color(DIM));
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
@@ -200,13 +223,17 @@ impl ProjectUi {
         }
         if let Some(t) = self.asking.clone() {
             modal(ctx, "Unsaved changes", |ui| {
-                ui.label(format!("Save the changes to “{}”?", super::name(std::path::Path::new(&s.folder))));
+                ui.label(format!(
+                    "Save the changes to “{}”?",
+                    super::name(std::path::Path::new(&s.folder))
+                ));
                 ui.label(RichText::new("If you don't, they are lost.").color(DIM));
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     if ui.button("Save").clicked() {
                         self.asking = None;
-                        result = studio::request(st, Op::Save).and_then(|()| self.finish(t.clone(), st));
+                        result =
+                            studio::request(st, Op::Save).and_then(|()| self.finish(t.clone(), st));
                     }
                     if ui.button("Don't Save").clicked() {
                         self.asking = None;
@@ -227,5 +254,9 @@ impl ProjectUi {
 
 /// A small dialog in the middle of the window.
 fn modal(ctx: &egui::Context, title: &str, body: impl FnOnce(&mut egui::Ui)) {
-    egui::Window::new(title).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, -40.0]).show(ctx, body);
+    egui::Window::new(title)
+        .collapsible(false)
+        .resizable(false)
+        .anchor(egui::Align2::CENTER_CENTER, [0.0, -40.0])
+        .show(ctx, body);
 }

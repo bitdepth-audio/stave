@@ -32,8 +32,15 @@ extern "C" {
     fn objc_msgSend_stret();
     fn objc_allocateClassPair(superclass: Obj, name: *const c_char, extra: usize) -> Option<Obj>;
     fn objc_registerClassPair(class: Obj);
-    fn class_addMethod(class: Obj, name: Sel, imp: *const c_void, types: *const c_char) -> ObjcBool;
-    fn class_addIvar(class: Obj, name: *const c_char, size: usize, alignment: u8, types: *const c_char) -> ObjcBool;
+    fn class_addMethod(class: Obj, name: Sel, imp: *const c_void, types: *const c_char)
+        -> ObjcBool;
+    fn class_addIvar(
+        class: Obj,
+        name: *const c_char,
+        size: usize,
+        alignment: u8,
+        types: *const c_char,
+    ) -> ObjcBool;
     fn class_getInstanceVariable(class: Obj, name: *const c_char) -> Option<NonNull<c_void>>;
     fn ivar_getOffset(ivar: NonNull<c_void>) -> isize;
     fn objc_getProtocol(name: *const c_char) -> Option<NonNull<c_void>>;
@@ -97,7 +104,10 @@ pub(crate) struct CachedSel {
 
 impl CachedSel {
     pub(crate) const fn new(name: &'static CStr) -> Self {
-        CachedSel { name, sel: AtomicPtr::new(core::ptr::null_mut()) }
+        CachedSel {
+            name,
+            sel: AtomicPtr::new(core::ptr::null_mut()),
+        }
     }
 
     pub(crate) fn get(&self) -> Sel {
@@ -106,7 +116,8 @@ impl CachedSel {
         }
         // SAFETY: `name` is nul-terminated; registering is thread-safe
         // and idempotent (a race stores the same selector twice).
-        let sel = unsafe { sel_registerName(self.name.as_ptr()) }.expect("the runtime registers any selector");
+        let sel = unsafe { sel_registerName(self.name.as_ptr()) }
+            .expect("the runtime registers any selector");
         self.sel.store(sel.0.as_ptr(), Ordering::Relaxed);
         sel
     }
@@ -125,7 +136,8 @@ pub(crate) use sel;
 /// links).
 pub(crate) fn class(name: &CStr) -> Obj {
     // SAFETY: `name` is nul-terminated; the lookup is thread-safe.
-    unsafe { objc_getClass(name.as_ptr()) }.unwrap_or_else(|| panic!("no Objective-C class {name:?}"))
+    unsafe { objc_getClass(name.as_ptr()) }
+        .unwrap_or_else(|| panic!("no Objective-C class {name:?}"))
 }
 
 // -------------------------------------------------------- typed messages
@@ -200,7 +212,11 @@ unsafe impl Arg for *const c_char {
 unsafe impl Arg for bool {
     type Raw = ObjcBool;
     fn raw(self) -> ObjcBool {
-        if self { YES } else { NO }
+        if self {
+            YES
+        } else {
+            NO
+        }
     }
 }
 
@@ -378,11 +394,20 @@ const BOOL_METHODS: [&CStr; 2] = [c"c@:", c"c@:@"];
 
 method!(extern "C" fn(Obj, Sel), c"v@:");
 method!(extern "C" fn(Obj, Sel) -> u32, c"I@:");
-method!(extern "C" fn(Obj, Sel, *mut c_void, CGSize) -> Option<Obj>, c"@@:^v{CGSize=dd}");
+method!(
+    extern "C" fn(Obj, Sel, *mut c_void, CGSize) -> Option<Obj>,
+    c"@@:^v{CGSize=dd}"
+);
 method!(extern "C" fn(Obj, Sel, Option<Obj>), c"v@:@");
-method!(extern "C" fn(Obj, Sel, CGRect), c"v@:{CGRect={CGPoint=dd}{CGSize=dd}}");
+method!(
+    extern "C" fn(Obj, Sel, CGRect),
+    c"v@:{CGRect={CGPoint=dd}{CGSize=dd}}"
+);
 method!(extern "C" fn(Obj, Sel) -> ObjcBool, BOOL_METHODS[0]);
-method!(extern "C" fn(Obj, Sel, Option<Obj>) -> ObjcBool, BOOL_METHODS[1]);
+method!(
+    extern "C" fn(Obj, Sel, Option<Obj>) -> ObjcBool,
+    BOOL_METHODS[1]
+);
 
 /// A class being declared (see [`define_class`]).
 pub(crate) struct ClassDecl(Obj);
@@ -393,7 +418,15 @@ impl ClassDecl {
         let size = core::mem::size_of::<*mut c_void>();
         // SAFETY: the class is allocated and not yet registered; the
         // strings are nul-terminated.
-        let added = unsafe { class_addIvar(self.0, name.as_ptr(), size, size.trailing_zeros() as u8, c"^v".as_ptr()) };
+        let added = unsafe {
+            class_addIvar(
+                self.0,
+                name.as_ptr(),
+                size,
+                size.trailing_zeros() as u8,
+                c"^v".as_ptr(),
+            )
+        };
         assert!(added != NO, "ivar {name:?} added once");
     }
 
@@ -415,7 +448,8 @@ impl ClassDecl {
         // allocated here is declared and registered before use.
         let protocol = unsafe {
             objc_getProtocol(name.as_ptr()).unwrap_or_else(|| {
-                let p = objc_allocateProtocol(name.as_ptr()).expect("a protocol no image declares can be allocated");
+                let p = objc_allocateProtocol(name.as_ptr())
+                    .expect("a protocol no image declares can be allocated");
                 for &(sel, types) in methods {
                     protocol_addMethodDescription(p, sel, types.as_ptr(), YES, YES);
                 }
@@ -441,11 +475,15 @@ pub(crate) unsafe fn super_dealloc(obj: Obj, superclass: Obj) {
         receiver: Obj,
         class: Obj,
     }
-    let sup = Super { receiver: obj, class: superclass };
+    let sup = Super {
+        receiver: obj,
+        class: superclass,
+    };
     // SAFETY: `objc_msgSendSuper` takes the super struct in the receiver's
     // place; `dealloc` takes no arguments and returns nothing.
     unsafe {
-        let imp: unsafe extern "C" fn(*const Super, Sel) = core::mem::transmute(objc_msgSendSuper as unsafe extern "C" fn());
+        let imp: unsafe extern "C" fn(*const Super, Sel) =
+            core::mem::transmute(objc_msgSendSuper as unsafe extern "C" fn());
         imp(&sup, sel!(c"dealloc"));
     }
 }
@@ -454,11 +492,18 @@ pub(crate) unsafe fn super_dealloc(obj: Obj, superclass: Obj) {
 /// suffix unique to this binary — two plugins built on stave (each with
 /// its own copy of this code) loaded into one host never share a class.
 /// Call once per class (keep the result).
-pub(crate) fn define_class(name: &str, superclass: &CStr, declare: impl FnOnce(&mut ClassDecl)) -> Obj {
+pub(crate) fn define_class(
+    name: &str,
+    superclass: &CStr,
+    declare: impl FnOnce(&mut ClassDecl),
+) -> Obj {
     // The address of a static is unique to the loaded image.
     static ANCHOR: u8 = 0;
-    let unique = std::ffi::CString::new(format!("{name}_{:x}", core::ptr::from_ref(&ANCHOR) as usize))
-        .expect("a class name has no nul");
+    let unique = std::ffi::CString::new(format!(
+        "{name}_{:x}",
+        core::ptr::from_ref(&ANCHOR) as usize
+    ))
+    .expect("a class name has no nul");
     // SAFETY: the superclass exists (`class`); the name is nul-terminated.
     let cls = unsafe { objc_allocateClassPair(class(superclass), unique.as_ptr(), 0) }
         .unwrap_or_else(|| panic!("class {unique:?} declared once"));
@@ -472,7 +517,8 @@ pub(crate) fn define_class(name: &str, superclass: &CStr, declare: impl FnOnce(&
 /// The byte offset of instance variable `name` in `class`'s instances.
 pub(crate) fn ivar_offset(class: Obj, name: &CStr) -> isize {
     // SAFETY: a registered class; `name` is nul-terminated.
-    let ivar = unsafe { class_getInstanceVariable(class, name.as_ptr()) }.expect("the class declares the ivar");
+    let ivar = unsafe { class_getInstanceVariable(class, name.as_ptr()) }
+        .expect("the class declares the ivar");
     // SAFETY: `ivar` is the class's.
     unsafe { ivar_getOffset(ivar) }
 }
@@ -531,7 +577,10 @@ mod tests {
             let p: *mut c_void = send(s.unwrap(), sel!(c"UTF8String"), ());
             CStr::from_ptr(p.cast()).to_str().unwrap().to_owned()
         };
-        assert!(name.starts_with("StaveObjcTest_") && name.len() > "StaveObjcTest_".len(), "{name}");
+        assert!(
+            name.starts_with("StaveObjcTest_") && name.len() > "StaveObjcTest_".len(),
+            "{name}"
+        );
         assert!(ivar_offset(cls, c"slot") >= core::mem::size_of::<*mut c_void>() as isize);
     }
 }

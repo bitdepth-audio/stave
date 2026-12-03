@@ -69,20 +69,37 @@ impl Insert {
     /// Open `info`'s plugin at `sample_rate` with blocks of up to
     /// `max_block` frames, split into its audio and main-thread halves.
     /// Call on the main thread: the control stays there.
-    pub fn open(info: &PluginInfo, sample_rate: f64, max_block: usize) -> Result<(InsertProcessor, InsertControl), String> {
+    pub fn open(
+        info: &PluginInfo,
+        sample_rate: f64,
+        max_block: usize,
+    ) -> Result<(InsertProcessor, InsertControl), String> {
         Self::open_outputs(info, sample_rate, max_block, None)
     }
 
     /// Opt into independent native VST3 output buses. The engine node must
     /// expose two channels per bus, in the same order as the instrument.
-    pub fn open_stereo_outputs(info: &PluginInfo, sample_rate: f64, max_block: usize, buses: usize) -> Result<(InsertProcessor, InsertControl), String> {
+    pub fn open_stereo_outputs(
+        info: &PluginInfo,
+        sample_rate: f64,
+        max_block: usize,
+        buses: usize,
+    ) -> Result<(InsertProcessor, InsertControl), String> {
         if !(1..=MAX_CHANNELS / 2).contains(&buses) {
-            return Err(format!("Choose between 1 and {} stereo output buses", MAX_CHANNELS / 2));
+            return Err(format!(
+                "Choose between 1 and {} stereo output buses",
+                MAX_CHANNELS / 2
+            ));
         }
         Self::open_outputs(info, sample_rate, max_block, Some(buses))
     }
 
-    fn open_outputs(info: &PluginInfo, sample_rate: f64, max_block: usize, buses: Option<usize>) -> Result<(InsertProcessor, InsertControl), String> {
+    fn open_outputs(
+        info: &PluginInfo,
+        sample_rate: f64,
+        max_block: usize,
+        buses: Option<usize>,
+    ) -> Result<(InsertProcessor, InsertControl), String> {
         let config = HostConfig {
             sample_rate: SampleRate::new(sample_rate).map_err(|e| e.to_string())?,
             max_block: NonZeroUsize::new(max_block).ok_or("the block size must not be zero")?,
@@ -90,16 +107,25 @@ impl Insert {
         };
         let opened = match buses {
             Some(count) => {
-                let (crate::Format::Vst3, crate::PluginId::Bundle(path)) = (info.format, &info.id) else {
+                let (crate::Format::Vst3, crate::PluginId::Bundle(path)) = (info.format, &info.id)
+                else {
                     return Err("Independent output buses require a VST3 plugin".into());
                 };
-                let plugin = stave_host::plugin::LoadedPlugin::open_stereo_outputs(path, config, count).map_err(|e| e.to_string())?;
+                let plugin =
+                    stave_host::plugin::LoadedPlugin::open_stereo_outputs(path, config, count)
+                        .map_err(|e| e.to_string())?;
                 stave_host::opened::Opened::Plugin(Box::new(plugin))
             }
             None => open::open(info, config)?,
         };
         let stereo_outputs: Vec<String> = match &opened {
-            stave_host::opened::Opened::Plugin(p) => p.info().stereo_output_buses.iter().take(MAX_CHANNELS / 2).cloned().collect(),
+            stave_host::opened::Opened::Plugin(p) => p
+                .info()
+                .stereo_output_buses
+                .iter()
+                .take(MAX_CHANNELS / 2)
+                .cloned()
+                .collect(),
             _ => Vec::new(),
         };
         let (plugin, controller) = opened.split();
@@ -116,10 +142,33 @@ impl Insert {
         let delivery = Arc::new(Delivery::default());
         let (echo_tx, echo_rx) = ring(ECHO_CAPACITY);
         let stale = Arc::new(AtomicBool::new(false));
-        let capacity = if layout.is_instrument() { (2 * stereo_outputs.len()).max(layout.outputs) } else { layout.outputs };
-        let links = processor::Links { sets: set_rx, echo: echo_tx, delivery: Arc::clone(&delivery), stale: Arc::clone(&stale) };
-        let processor = InsertProcessor::new(plugin, controller.params().len(), capacity, buses.is_some() || capacity > layout.outputs, links);
-        let control = InsertControl::new(controller, layout, stereo_outputs, set_tx, echo_rx, delivery, stale);
+        let capacity = if layout.is_instrument() {
+            (2 * stereo_outputs.len()).max(layout.outputs)
+        } else {
+            layout.outputs
+        };
+        let links = processor::Links {
+            sets: set_rx,
+            echo: echo_tx,
+            delivery: Arc::clone(&delivery),
+            stale: Arc::clone(&stale),
+        };
+        let processor = InsertProcessor::new(
+            plugin,
+            controller.params().len(),
+            capacity,
+            buses.is_some() || capacity > layout.outputs,
+            links,
+        );
+        let control = InsertControl::new(
+            controller,
+            layout,
+            stereo_outputs,
+            set_tx,
+            echo_rx,
+            delivery,
+            stale,
+        );
         Ok((processor, control))
     }
 }

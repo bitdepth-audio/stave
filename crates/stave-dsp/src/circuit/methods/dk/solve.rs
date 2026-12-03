@@ -262,7 +262,10 @@ impl Workspace {
             #[cfg(debug_assertions)]
             written: {
                 let mut mask = vec![false; nq * nv];
-                whole.pattern.iter().for_each(|&(j, c)| mask[j * nv + c] = true);
+                whole
+                    .pattern
+                    .iter()
+                    .for_each(|&(j, c)| mask[j * nv + c] = true);
                 mask
             },
             whole,
@@ -317,7 +320,11 @@ impl Workspace {
             .map(|(b, nodes)| {
                 nodes.iter().for_each(|&n| order[n] = b);
                 let mut controls: Vec<usize> = nodes.iter().copied().filter(|&n| n < nv).collect();
-                let mut members: Vec<usize> = nodes.iter().filter(|&&n| n >= nv).map(|&n| n - nv).collect();
+                let mut members: Vec<usize> = nodes
+                    .iter()
+                    .filter(|&&n| n >= nv)
+                    .map(|&n| n - nv)
+                    .collect();
                 controls.sort_unstable();
                 members.sort_unstable();
                 block(&controls, &members, devices, nq)
@@ -327,7 +334,8 @@ impl Workspace {
         for c in 0..nv {
             for d in 0..nd {
                 if order[nv + d] > order[c] {
-                    self.decoupled.extend(outputs(d).filter(|&j| k[c * nq + j] != 0.0).map(|j| (c, j)));
+                    self.decoupled
+                        .extend(outputs(d).filter(|&j| k[c * nq + j] != 0.0).map(|j| (c, j)));
                 }
             }
         }
@@ -340,7 +348,10 @@ impl Workspace {
         self.transpose(k);
         let nq = self.nq;
         if self.split
-            && self.decoupled.iter().any(|&(c, j)| k[c * nq + j].abs() > DECOUPLED * row_scale(k, c, nq))
+            && self
+                .decoupled
+                .iter()
+                .any(|&(c, j)| k[c * nq + j].abs() > DECOUPLED * row_scale(k, c, nq))
         {
             self.split = false;
         }
@@ -371,7 +382,11 @@ impl Workspace {
     /// The blocks the per-sample solve runs, in order: their sizes in
     /// controls (one block, the whole subsystem, when it does not split).
     pub fn block_sizes(&self) -> impl Iterator<Item = usize> + '_ {
-        let blocks = if self.split { &self.blocks[..] } else { std::slice::from_ref(&self.whole) };
+        let blocks = if self.split {
+            &self.blocks[..]
+        } else {
+            std::slice::from_ref(&self.whole)
+        };
         blocks.iter().map(|b| b.controls.len())
     }
 
@@ -393,7 +408,8 @@ impl Workspace {
         #[cfg(debug_assertions)]
         {
             let (nv, nq) = (self.nv, self.nq);
-            let kept = (0..nv).all(|i| (0..nq).all(|j| self.kt[j * nv + i].to_bits() == k[i * nq + j].to_bits()));
+            let kept = (0..nv)
+                .all(|i| (0..nq).all(|j| self.kt[j * nv + i].to_bits() == k[i * nq + j].to_bits()));
             debug_assert!(kept, "K changed without Workspace::recheck");
         }
         if self.nv == 0 {
@@ -431,7 +447,15 @@ impl Workspace {
                     self.p_step[i] = self.p_start[i] + f * (p[i] - self.p_start[i]);
                 }
                 let p_step = std::mem::take(&mut self.p_step);
-                outcome = self.iterate(&mut whole, &p_step, k, devices, time, &settings.newton, true);
+                outcome = self.iterate(
+                    &mut whole,
+                    &p_step,
+                    k,
+                    devices,
+                    time,
+                    &settings.newton,
+                    true,
+                );
                 self.p_step = p_step;
                 total += outcome.iterations;
                 if !outcome.converged {
@@ -441,7 +465,12 @@ impl Workspace {
             self.whole = whole;
             outcome.iterations = total;
         }
-        health.record(outcome.iterations, outcome.converged, outcome.final_step, outcome.residual);
+        health.record(
+            outcome.iterations,
+            outcome.converged,
+            outcome.final_step,
+            outcome.residual,
+        );
     }
 
     /// Each block in order, the ones before it already solved: the
@@ -527,7 +556,9 @@ impl Workspace {
         }
         #[cfg(debug_assertions)]
         debug_assert!(
-            jq.iter().zip(&self.written).all(|(&x, &written)| written || x == 0.0),
+            jq.iter()
+                .zip(&self.written)
+                .all(|(&x, &written)| written || x == 0.0),
             "a device wrote outside its Jacobian pattern"
         );
     }
@@ -575,7 +606,8 @@ impl Workspace {
         if m == 0 {
             step = 0.0;
         }
-        while iterations < settings.max_iterations && (step.is_nan() || step >= settings.tolerance) {
+        while iterations < settings.max_iterations && (step.is_nan() || step >= settings.tolerance)
+        {
             // J = K·Jq − I on the block's controls, over Jq's structural
             // nonzeros (each device's outputs read its own controls only);
             // solve J·δ = −r. A column at a time, each written whole (no
@@ -657,8 +689,13 @@ impl Workspace {
                     self.correction[a] = -self.r_try[c];
                 }
                 b.lu.solve(&mut self.correction);
-                let next = self.correction[..m].iter().fold(0.0f64, |s, d| s.max(d.abs()));
-                if next < size || size == 0.0 || (next.is_finite() && damping <= settings.min_damping) {
+                let next = self.correction[..m]
+                    .iter()
+                    .fold(0.0f64, |s, d| s.max(d.abs()));
+                if next < size
+                    || size == 0.0
+                    || (next.is_finite() && damping <= settings.min_damping)
+                {
                     break (true, next);
                 }
                 if damping <= settings.min_damping {
@@ -669,7 +706,10 @@ impl Workspace {
             if !accepted {
                 break;
             }
-            step = b.controls.iter().fold(0.0f64, |s, &c| s.max((self.v_try[c] - self.v[c]).abs()));
+            step = b
+                .controls
+                .iter()
+                .fold(0.0f64, |s, &c| s.max((self.v_try[c] - self.v[c]).abs()));
             // A full step that contracted the correction at least twofold
             // is in Newton's quadratic regime: the correction just computed
             // is the next step to first order. Below tolerance — and where
@@ -745,8 +785,11 @@ fn block(controls: &[usize], devices: &[usize], all: &[Nonlinear], nq: usize) ->
     }
     b.pattern.sort_unstable();
     b.columns.sort_unstable();
-    let mut by_column: Vec<(usize, usize, usize)> =
-        b.columns.iter().map(|&(j, c, column)| (column, j, c)).collect();
+    let mut by_column: Vec<(usize, usize, usize)> = b
+        .columns
+        .iter()
+        .map(|&(j, c, column)| (column, j, c))
+        .collect();
     by_column.sort_unstable();
     b.assembly = by_column.iter().map(|&(_, j, c)| (j, c)).collect();
     b.by_column = (0..m)
@@ -760,7 +803,9 @@ fn block(controls: &[usize], devices: &[usize], all: &[Nonlinear], nq: usize) ->
 
 /// The largest `|K|` in row `c`.
 fn row_scale(k: &[f64], c: usize, nq: usize) -> f64 {
-    k[c * nq..(c + 1) * nq].iter().fold(0.0f64, |m, x| m.max(x.abs()))
+    k[c * nq..(c + 1) * nq]
+        .iter()
+        .fold(0.0f64, |m, x| m.max(x.abs()))
 }
 
 /// The strongly connected components of the graph `edges` (node → the
@@ -825,8 +870,13 @@ fn strongly_connected(edges: &[Vec<usize>]) -> Vec<Vec<usize>> {
 
 /// The largest `|r|` over `rows`, NaN if any is.
 fn largest_residual(rows: &[usize], r: &[f64]) -> f64 {
-    rows.iter()
-        .fold(0.0f64, |m, &i| if m.is_nan() || r[i].is_nan() { f64::NAN } else { m.max(r[i].abs()) })
+    rows.iter().fold(0.0f64, |m, &i| {
+        if m.is_nan() || r[i].is_nan() {
+            f64::NAN
+        } else {
+            m.max(r[i].abs())
+        }
+    })
 }
 
 /// Whether the equations of `rows` hold at `v` to [`RESIDUAL`] of its

@@ -131,13 +131,13 @@ pub mod solve;
 mod variable;
 
 pub use adaa::Mean;
+use noise::NoiseState;
 pub use noise::{Noise, Supply, BOLTZMANN, ELECTRON_CHARGE};
 pub(crate) use noise::{NoiseSite, Site};
-use noise::NoiseState;
 
 use devices::Nonlinear;
-pub use matrix::Phasor;
 use matrix::accumulate;
+pub use matrix::Phasor;
 pub use solve::{Health, Settings};
 use solve::{Prediction, Workspace};
 
@@ -155,7 +155,10 @@ pub(crate) type Pin = Option<usize>;
 #[derive(Clone, Debug)]
 pub(crate) enum Input {
     Source(Source),
-    Expression { tape: Tape, stack: Vec<Dual> },
+    Expression {
+        tape: Tape,
+        stack: Vec<Dual>,
+    },
     /// A noise source ([`Dk::set_noise`]), by its index among the active
     /// ones: zero at the operating point and in every other method.
     Noise(usize),
@@ -419,7 +422,10 @@ impl Dk {
     /// The step the linear part is discretised for: the sample period,
     /// prewarped, stretched by 1.5 under ADAA.
     fn design_step(&self) -> f64 {
-        prewarp::design_step(self.step * self.antialiasing.design_step_scale(), self.prewarp)
+        prewarp::design_step(
+            self.step * self.antialiasing.design_step_scale(),
+            self.prewarp,
+        )
     }
 
     /// Newton work, cap hits, continuation fallbacks and the worst
@@ -515,13 +521,21 @@ impl Dk {
         let offset = self.capacitors.len();
         for (s, l) in self.inductors.iter().enumerate() {
             let r = 2.0 * l.henries / t;
-            self.x[offset + s] = r * if self.uic { l.initial_amps } else { self.dc_w[l.row] };
+            self.x[offset + s] = r * if self.uic {
+                l.initial_amps
+            } else {
+                self.dc_w[l.row]
+            };
         }
         // A charge at rest: H = (2/T)·(C₀·v + Qn(v)), its current zero.
         for link in &self.charges {
             self.x[link.capacitor] += 2.0 / t * self.work.q[link.output];
         }
-        self.output = if self.uic { 0.0 } else { self.operating_output() };
+        self.output = if self.uic {
+            0.0
+        } else {
+            self.operating_output()
+        };
         if self.antialiasing == Antialiasing::Adaa {
             self.reset_adaa();
         }
@@ -552,7 +566,9 @@ impl Dk {
                     Input::Source(s) => s.value_at(time),
                     Input::Expression { tape, stack } => tape.eval(&[], time, stack).value,
                     Input::Noise(j) => match noise.as_mut() {
-                        Some(n) => n.draw(*j, noise_sites, &varying.variables.values, &work.q, &work.v),
+                        Some(n) => {
+                            n.draw(*j, noise_sites, &varying.variables.values, &work.q, &work.v)
+                        }
                         None => 0.0,
                     },
                 }

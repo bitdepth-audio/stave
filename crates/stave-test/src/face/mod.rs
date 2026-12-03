@@ -26,7 +26,9 @@
 mod driver;
 pub mod laws;
 
-pub use driver::{bracketed, by, dx, dy, Aim, Edit, FaceDriver, Offset, ParamRef, PartName, Shown, Toward};
+pub use driver::{
+    bracketed, by, dx, dy, Aim, Edit, FaceDriver, Offset, ParamRef, PartName, Shown, Toward,
+};
 pub use stave_face::{Cursor, Damage, Key, Mods, PartId, Visibility};
 pub use stave_raster::Canvas;
 pub use stave_ui::scene::{pt, Pt};
@@ -63,27 +65,51 @@ pub fn binds_resolve<P: Plugin>(project: &str) {
     let (rt, controller) = face_of::<P>(project);
     let controller: &dyn stave::Controller = &controller;
     let lookup = |id: ParamId| -> &dyn AnyParam {
-        controller
-            .param(id)
-            .unwrap_or_else(|| panic!("{project}: the face binds param id {}, which the table does not declare", id.0))
+        controller.param(id).unwrap_or_else(|| {
+            panic!(
+                "{project}: the face binds param id {}, which the table does not declare",
+                id.0
+            )
+        })
     };
     for b in rt.binds(controller) {
         let p = lookup(b.id);
-        assert_eq!(p.meta().name, b.name, "{project}: param {} is bound under another name", b.id.0);
+        assert_eq!(
+            p.meta().name,
+            b.name,
+            "{project}: param {} is bound under another name",
+            b.id.0
+        );
     }
     for g in rt.gestures(controller) {
         match g {
             Gesture::Rotary { bind, .. } => {
                 let p = lookup(bind.id);
-                assert!(p.step_count() == 0 || p.step_count() > 8, "{project}: rotary on stepped param `{}`", bind.name);
+                assert!(
+                    p.step_count() == 0 || p.step_count() > 8,
+                    "{project}: rotary on stepped param `{}`",
+                    bind.name
+                );
             }
             Gesture::Pad { x, y, .. } => {
                 for b in [x, y] {
-                    assert_eq!(lookup(b.id).step_count(), 0, "{project}: pad axis `{}` is stepped", b.name);
+                    assert_eq!(
+                        lookup(b.id).step_count(),
+                        0,
+                        "{project}: pad axis `{}` is stepped",
+                        b.name
+                    );
                 }
             }
-            Gesture::Stepped { bind, .. } | Gesture::Latch { bind } | Gesture::Momentary { bind } | Gesture::Nudge { bind, .. } => {
-                assert!(lookup(bind.id).step_count() >= 2, "{project}: `{}` needs a stepped param", bind.name);
+            Gesture::Stepped { bind, .. }
+            | Gesture::Latch { bind }
+            | Gesture::Momentary { bind }
+            | Gesture::Nudge { bind, .. } => {
+                assert!(
+                    lookup(bind.id).step_count() >= 2,
+                    "{project}: `{}` needs a stepped param",
+                    bind.name
+                );
             }
             Gesture::Choose { bind, step } => {
                 let n = lookup(bind.id).step_count();
@@ -91,10 +117,21 @@ pub fn binds_resolve<P: Plugin>(project: &str) {
                 // A choice names one of the param's steps; a toggle offers
                 // up to three rows, and a two-way toggle's third row is
                 // clamped to its last step.
-                assert!(step < n.max(3), "{project}: `{}` choice {step} out of range", bind.name);
+                assert!(
+                    step < n.max(3),
+                    "{project}: `{}` choice {step} out of range",
+                    bind.name
+                );
             }
-            Gesture::Menu { list: stave_face::MenuList::Steps(bind) | stave_face::MenuList::Named(bind, _), .. } => {
-                assert!(lookup(bind.id).step_count() >= 2, "{project}: `{}` needs a stepped param", bind.name);
+            Gesture::Menu {
+                list: stave_face::MenuList::Steps(bind) | stave_face::MenuList::Named(bind, _),
+                ..
+            } => {
+                assert!(
+                    lookup(bind.id).step_count() >= 2,
+                    "{project}: `{}` needs a stepped param",
+                    bind.name
+                );
             }
             Gesture::Preset { .. } | Gesture::Page { .. } | Gesture::Menu { .. } => {}
         }

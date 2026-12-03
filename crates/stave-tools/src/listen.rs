@@ -112,7 +112,9 @@ pub struct NewItem {
 }
 
 fn now() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
 }
 
 impl Queue {
@@ -139,9 +141,16 @@ impl Queue {
     pub fn add(&mut self, new: NewItem) -> &Item {
         self.next_id += 1;
         let id = format!("L{}", self.next_id);
-        let title = new.title.filter(|t| !t.trim().is_empty()).unwrap_or_else(|| {
-            new.candidates.iter().map(|c| c.split(';').next().unwrap_or(c)).collect::<Vec<_>>().join(" vs ")
-        });
+        let title = new
+            .title
+            .filter(|t| !t.trim().is_empty())
+            .unwrap_or_else(|| {
+                new.candidates
+                    .iter()
+                    .map(|c| c.split(';').next().unwrap_or(c))
+                    .collect::<Vec<_>>()
+                    .join(" vs ")
+            });
         self.items.push(Item {
             id,
             title,
@@ -172,7 +181,10 @@ impl Queue {
 
     /// Record the verdict on `id` (answering again replaces it).
     pub fn answer(&mut self, id: &str, answer: Answer, notes: &str) -> Option<&Item> {
-        let item = self.items.iter_mut().find(|i| i.id.eq_ignore_ascii_case(id))?;
+        let item = self
+            .items
+            .iter_mut()
+            .find(|i| i.id.eq_ignore_ascii_case(id))?;
         item.answer = Some(answer);
         item.notes = notes.to_string();
         item.answered = Some(now());
@@ -193,17 +205,25 @@ mod tests {
     use super::*;
 
     fn tmp(tag: &str) -> PathBuf {
-        std::env::temp_dir().join(format!("stave-listen-{tag}-{}", std::process::id())).join("q.json")
+        std::env::temp_dir()
+            .join(format!("stave-listen-{tag}-{}", std::process::id()))
+            .join("q.json")
     }
 
     #[test]
     fn add_next_answer_round_trip() {
         let path = tmp("rt");
         let _ = std::fs::remove_file(&path);
-        assert!(Queue::load(&path).unwrap().items.is_empty(), "no file: empty");
+        assert!(
+            Queue::load(&path).unwrap().items.is_empty(),
+            "no file: empty"
+        );
         let id = update(&path, |q| {
             q.add(NewItem {
-                candidates: vec!["stage:clipper/diode;drive=0.6".into(), "stage:clipper/tube".into()],
+                candidates: vec![
+                    "stage:clipper/diode;drive=0.6".into(),
+                    "stage:clipper/tube".into(),
+                ],
                 listen_for: "fizz on the decay".into(),
                 ..NewItem::default()
             })
@@ -215,10 +235,16 @@ mod tests {
         let q = Queue::load(&path).unwrap();
         let next = q.next().unwrap();
         assert_eq!(next.title, "stage:clipper/diode vs stage:clipper/tube");
-        update(&path, |q| q.answer("l1", Answer::Tie, "same to me").is_some()).unwrap();
+        update(&path, |q| {
+            q.answer("l1", Answer::Tie, "same to me").is_some()
+        })
+        .unwrap();
         let q = Queue::load(&path).unwrap();
         assert!(q.next().is_none());
-        assert_eq!((q.items[0].answer, q.items[0].notes.as_str()), (Some(Answer::Tie), "same to me"));
+        assert_eq!(
+            (q.items[0].answer, q.items[0].notes.as_str()),
+            (Some(Answer::Tie), "same to me")
+        );
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 

@@ -15,11 +15,21 @@ pub type Trust = fn(&Path) -> Result<(), String>;
 
 /// The signature covers every file and nothing was changed after signing.
 pub fn codesign(app: &Path) -> Result<(), String> {
-    tool::run("/usr/bin/codesign", &[&"--verify", &"--deep", &"--strict", &app]).map(drop).map_err(|e| format!("the update's signature is broken: {e}"))
+    tool::run(
+        "/usr/bin/codesign",
+        &[&"--verify", &"--deep", &"--strict", &app],
+    )
+    .map(drop)
+    .map_err(|e| format!("the update's signature is broken: {e}"))
 }
 
 /// `codesign`, then Gatekeeper's assessment for launching it.
 pub fn gatekeeper(app: &Path) -> Result<(), String> {
     codesign(app)?;
-    tool::run("/usr/sbin/spctl", &[&"--assess", &"--type", &"execute", &app]).map(drop).map_err(|e| format!("Gatekeeper refuses the update: {e}"))
+    tool::run(
+        "/usr/sbin/spctl",
+        &[&"--assess", &"--type", &"execute", &app],
+    )
+    .map(drop)
+    .map_err(|e| format!("Gatekeeper refuses the update: {e}"))
 }

@@ -455,7 +455,10 @@ impl Curve {
             let a = cell(&self.t.f, &self.t.d, i, h);
             self.t.g2[i]
                 + h * self.t.g1[i] * s
-                + h * h * s * s * (a[0] / 2.0 + s * (a[1] / 6.0 + s * (a[2] / 12.0 + s * a[3] / 20.0)))
+                + h * h
+                    * s
+                    * s
+                    * (a[0] / 2.0 + s * (a[1] / 6.0 + s * (a[2] / 12.0 + s * a[3] / 20.0)))
         } else {
             interp(&self.t.g2, self.t_of(x))
         }
@@ -486,7 +489,12 @@ impl Curve {
 fn cell(f: &[f64; CURVE_N], d: &[f64; CURVE_N], i: usize, h: f64) -> [f64; 4] {
     let (f0, f1) = (f[i], f[i + 1]);
     let (d0, d1) = (d[i] * h, d[i + 1] * h);
-    [f0, d0, 3.0 * (f1 - f0) - 2.0 * d0 - d1, 2.0 * (f0 - f1) + d0 + d1]
+    [
+        f0,
+        d0,
+        3.0 * (f1 - f0) - 2.0 * d0 - d1,
+        2.0 * (f0 - f1) + d0 + d1,
+    ]
 }
 
 /// Catmull-Rom (cubic) interpolation at fractional index `t` (in range).
@@ -688,7 +696,10 @@ mod tests {
             worst = worst.max((c.f_at(x) - x.tanh()).abs());
             let (f, slope) = c.f_and_slope_at(x);
             assert_eq!(f, c.f_at(x));
-            assert!((slope - (1.0 - x.tanh().powi(2))).abs() < 1e-6, "slope at {x}");
+            assert!(
+                (slope - (1.0 - x.tanh().powi(2))).abs() < 1e-6,
+                "slope at {x}"
+            );
         }
         assert!(worst < 1e-9, "interp error {worst:.2e}");
         for &x in &[-6.0f64, -2.5, -0.3, 0.0, 0.4, 1.7, 5.0] {

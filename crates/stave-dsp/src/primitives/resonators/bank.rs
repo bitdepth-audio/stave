@@ -137,7 +137,11 @@ impl Bank {
         let fs = f64::from(self.sample_rate);
         let theta = core::f64::consts::TAU * f64::from(m.frequency.get()).clamp(0.0, 0.5 * fs) / fs;
         let t60 = m.decay.get();
-        let r = if t60 > 0.0 { 10f64.powf(-3.0 / (t60 * fs)) } else { 0.0 };
+        let r = if t60 > 0.0 {
+            10f64.powf(-3.0 / (t60 * fs))
+        } else {
+            0.0
+        };
         let (s, c) = theta.sin_cos();
         self.re[i] = (r * c) as f32;
         self.im[i] = (r * s) as f32;
@@ -146,7 +150,11 @@ impl Bank {
         let den_re = 1.0 - 2.0 * r * c * c + r * r * c2;
         let den_im = 2.0 * r * c * s - r * r * s2;
         let peak = r * s / (den_re * den_re + den_im * den_im).sqrt();
-        self.weight[i] = if peak > 0.0 { (f64::from(m.gain) / peak) as f32 } else { 0.0 };
+        self.weight[i] = if peak > 0.0 {
+            (f64::from(m.gain) / peak) as f32
+        } else {
+            0.0
+        };
     }
 }
 
@@ -180,7 +188,11 @@ impl Stage for Bank {
     }
     /// The longest mode's T60, doubled (60 → 120 dB).
     fn tail(&self) -> Tail {
-        let longest = self.modes.iter().map(|m| m.decay.get()).fold(0.0f64, f64::max);
+        let longest = self
+            .modes
+            .iter()
+            .map(|m| m.decay.get())
+            .fold(0.0f64, f64::max);
         if self.modes.is_empty() {
             Tail::None
         } else {

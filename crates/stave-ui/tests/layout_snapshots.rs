@@ -2,7 +2,7 @@
 //! OS, no display). If a rect moves, a check fails; screenshots only
 //! guard PAINT, never placement.
 
-use stave_ui::{column, row, solve, spacer, stack, widget, Align, Dim, Justify, Unmeasured, Fonts};
+use stave_ui::{column, row, solve, spacer, stack, widget, Align, Dim, Fonts, Justify, Unmeasured};
 
 fn rects(l: &stave_ui::Layout) -> Vec<(f64, f64, f64, f64)> {
     l.children
@@ -129,11 +129,7 @@ fn space_between_spreads_the_footer() {
 fn padding_insets_content() {
     let tree = column::<()>(vec![widget(()).size(10.0, 10.0)]).pad(6.0);
     let l = solve(&tree, (100.0, 100.0), &Unmeasured);
-    assert_eq!(
-        l.rect.w,
-        10.0 + 2.0 * 6.0,
-        "auto width = content + padding"
-    );
+    assert_eq!(l.rect.w, 10.0 + 2.0 * 6.0, "auto width = content + padding");
     assert_eq!(rects(&l), vec![(6.0, 6.0, 10.0, 10.0)]);
 }
 
@@ -238,9 +234,21 @@ impl Fonts for Pitch {
 fn an_auto_leaf_takes_its_measured_size_and_px_overrides_it() {
     // Leaves are lines of text, measured in the fonts at size 10.
     let measure = |t: &&str| (Pitch.width(t, 10.0, &stave_ui::scene::Font::DEFAULT), 12.0);
-    let tree = row(vec![widget("STAVE"), widget("A LONGER LINE"), widget("PX").size(40.0, 20.0)]).gap(4.0);
+    let tree = row(vec![
+        widget("STAVE"),
+        widget("A LONGER LINE"),
+        widget("PX").size(40.0, 20.0),
+    ])
+    .gap(4.0);
     let l = solve(&tree, (0.0, 0.0), &measure);
-    assert_eq!(rects(&l), vec![(0.0, 0.0, 30.0, 12.0), (34.0, 0.0, 78.0, 12.0), (116.0, 0.0, 40.0, 20.0)]);
+    assert_eq!(
+        rects(&l),
+        vec![
+            (0.0, 0.0, 30.0, 12.0),
+            (34.0, 0.0, 78.0, 12.0),
+            (116.0, 0.0, 40.0, 20.0)
+        ]
+    );
     assert_eq!((l.rect.w, l.rect.h), (156.0, 20.0));
 }
 

@@ -40,7 +40,17 @@ impl InsertControl {
         delivery: Arc<Delivery>,
         stale: Arc<AtomicBool>,
     ) -> Self {
-        Self { controller, layout, stereo_outputs, sets, echo, stale, delivery, ticket: 0, latest: BTreeMap::new() }
+        Self {
+            controller,
+            layout,
+            stereo_outputs,
+            sets,
+            echo,
+            stale,
+            delivery,
+            ticket: 0,
+            latest: BTreeMap::new(),
+        }
     }
 
     /// The plugin's own name.
@@ -130,12 +140,18 @@ impl InsertControl {
     /// submission. A pending program selection supersedes prior manual values.
     pub fn pending_values(&self) -> Vec<(u32, f64, bool)> {
         let processed = self.delivery.processed.load(Ordering::Acquire);
-        let mut sets: Vec<_> = self.latest.values().filter(|s| s.ticket > processed).collect();
+        let mut sets: Vec<_> = self
+            .latest
+            .values()
+            .filter(|s| s.ticket > processed)
+            .collect();
         sets.sort_unstable_by_key(|s| s.ticket);
-        sets.into_iter().filter_map(|s| {
-            let info = self.controller.param(s.index)?;
-            Some((info.id.0, s.value, info.program))
-        }).collect()
+        sets.into_iter()
+            .filter_map(|s| {
+                let info = self.controller.param(s.index)?;
+                Some((info.id.0, s.value, info.program))
+            })
+            .collect()
     }
 
     /// Whether the edits fit in the processor queue.
@@ -152,7 +168,11 @@ impl InsertControl {
             return false;
         }
         let normalized = normalized.clamp(0.0, 1.0);
-        let set = Set { ticket: self.ticket + 1, index, value: normalized };
+        let set = Set {
+            ticket: self.ticket + 1,
+            index,
+            value: normalized,
+        };
         if self.sets.push(set).is_err() {
             return false;
         }
@@ -169,8 +189,12 @@ impl InsertControl {
 
     /// Restore state from [`InsertControl::save_state`].
     pub fn load_state(&mut self, bytes: &[u8]) -> Result<(), String> {
-        self.controller.load_state(bytes).map_err(|e| e.to_string())?;
-        self.delivery.discarded.store(self.ticket, Ordering::Release);
+        self.controller
+            .load_state(bytes)
+            .map_err(|e| e.to_string())?;
+        self.delivery
+            .discarded
+            .store(self.ticket, Ordering::Release);
         self.latest.clear();
         while self.echo.pop().is_some() {}
         Ok(())
@@ -185,7 +209,9 @@ impl InsertControl {
     /// Select preset `index` of [`InsertControl::presets`]. False when
     /// there is no such preset or the set could not be queued.
     pub fn apply_preset(&mut self, index: usize) -> bool {
-        let Some((param, info)) = self.program() else { return false };
+        let Some((param, info)) = self.program() else {
+            return false;
+        };
         if index >= info.step_names.len() {
             return false;
         }
@@ -195,7 +221,9 @@ impl InsertControl {
 
     fn program(&self) -> Option<(u32, &ParamInfo)> {
         let params = self.controller.params();
-        let i = params.iter().position(|p| p.program && !p.step_names.is_empty())?;
+        let i = params
+            .iter()
+            .position(|p| p.program && !p.step_names.is_empty())?;
         Some((i as u32, &params[i]))
     }
 
@@ -209,7 +237,11 @@ impl InsertControl {
         self.controller.drain_edits(|index, value| {
             // A full queue drops the edit; the editor shows the value
             // the plugin's controller holds, so the next edit resyncs.
-            let set = Set { ticket: *ticket + 1, index, value };
+            let set = Set {
+                ticket: *ticket + 1,
+                index,
+                value,
+            };
             if sets.push(set).is_ok() {
                 *ticket = set.ticket;
                 pending.insert(index, set);
@@ -218,7 +250,11 @@ impl InsertControl {
         while let Some((index, value, after_ticket)) = self.echo.pop() {
             // An automation echo already in flight when the user touched a
             // control must not rewind that newer controller value.
-            if self.latest.get(&index).is_none_or(|s| s.ticket <= after_ticket) {
+            if self
+                .latest
+                .get(&index)
+                .is_none_or(|s| s.ticket <= after_ticket)
+            {
                 self.controller.sync(index, value);
             }
         }

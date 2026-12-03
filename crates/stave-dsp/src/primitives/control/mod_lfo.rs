@@ -9,9 +9,9 @@ use super::random_walk::RandomWalk;
 use crate::kernel::control::Source;
 use crate::kernel::node::{Generator, Stage, Tail};
 use crate::primitives::osc::Waveform;
+use crate::units::ms;
 use crate::units::Hz;
 use crate::units::Seconds;
-use crate::units::ms;
 
 /// Beats per cycle of each tempo division: 1/1, 1/2, 1/4, 1/8, 1/16,
 /// 1/4T, 1/8T.
@@ -96,7 +96,8 @@ impl ModLfo {
         } else {
             0.0
         };
-        self.walk.set_times(ms(f64::from(interval_ms)), ms(f64::from(ease_ms)));
+        self.walk
+            .set_times(ms(f64::from(interval_ms)), ms(f64::from(ease_ms)));
     }
 
     /// Run `frames` samples and return the value at the end (block-rate
@@ -169,7 +170,11 @@ mod tests {
             2.0,
             "1/4 at 120 bpm: two per second"
         );
-        assert_eq!(mod_lfo_rate(Hz::new(3.0), 1, 120.0).get(), 0.5, "1/1: one per bar");
+        assert_eq!(
+            mod_lfo_rate(Hz::new(3.0), 1, 120.0).get(),
+            0.5,
+            "1/1: one per bar"
+        );
     }
 
     #[test]

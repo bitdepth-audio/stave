@@ -31,7 +31,9 @@ pub(crate) fn drain_param_changes(
         let id = queue.id();
         if midi.owns(id) {
             for (offset, value) in queue.points() {
-                let Some(event) = midi.event(id, value) else { continue };
+                let Some(event) = midi.event(id, value) else {
+                    continue;
+                };
                 match expression.get_mut(expressed) {
                     Some(slot) => {
                         *slot = StaveEvent::expression(offset.max(0) as usize, event);

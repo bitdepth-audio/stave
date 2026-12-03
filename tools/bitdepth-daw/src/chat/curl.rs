@@ -23,7 +23,10 @@ pub fn config_quote(s: &str) -> String {
 
 /// The config curl reads from stdin: one `header = "Name: value"` per header.
 pub fn config(headers: &[(String, String)]) -> String {
-    headers.iter().map(|(k, v)| format!("header = {}\n", config_quote(&format!("{k}: {v}")))).collect()
+    headers
+        .iter()
+        .map(|(k, v)| format!("header = {}\n", config_quote(&format!("{k}: {v}"))))
+        .collect()
 }
 
 /// A request body in a file only this user can read, removed when dropped.
@@ -32,16 +35,26 @@ struct BodyFile(PathBuf);
 impl BodyFile {
     fn new(body: &[u8]) -> Result<BodyFile, String> {
         static N: AtomicU64 = AtomicU64::new(0);
-        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);
-        let path = std::env::temp_dir().join(format!("bloom-chat-{}-{}-{nanos}.json", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.subsec_nanos())
+            .unwrap_or(0);
+        let path = std::env::temp_dir().join(format!(
+            "bloom-chat-{}-{}-{nanos}.json",
+            std::process::id(),
+            N.fetch_add(1, Ordering::Relaxed)
+        ));
         let mut options = std::fs::OpenOptions::new();
         options.write(true).create_new(true);
         // Windows' temp folder is the user's own already.
         #[cfg(unix)]
         std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-        let mut f = options.open(&path).map_err(|e| format!("could not write the request: {e}"))?;
+        let mut f = options
+            .open(&path)
+            .map_err(|e| format!("could not write the request: {e}"))?;
         let file = BodyFile(path);
-        f.write_all(body).map_err(|e| format!("could not write the request: {e}"))?;
+        f.write_all(body)
+            .map_err(|e| format!("could not write the request: {e}"))?;
         Ok(file)
     }
 }
@@ -56,10 +69,26 @@ impl Drop for BodyFile {
 /// arrives (`-N`: unbuffered, for streams). An HTTP error's body arrives
 /// as lines too; `Err` is for curl itself failing (no connection) — or
 /// Stop, which ends it early with `Ok`.
-pub fn stream(url: &str, headers: &[(String, String)], body: &[u8], stop: &Stop, mut line: impl FnMut(&str)) -> Result<(), String> {
+pub fn stream(
+    url: &str,
+    headers: &[(String, String)],
+    body: &[u8],
+    stop: &Stop,
+    mut line: impl FnMut(&str),
+) -> Result<(), String> {
     let file = BodyFile::new(body)?;
     let mut child = Command::new(CURL)
-        .args(["-sS", "-N", "--connect-timeout", "15", "-X", "POST", "-K", "-", "--data-binary"])
+        .args([
+            "-sS",
+            "-N",
+            "--connect-timeout",
+            "15",
+            "-X",
+            "POST",
+            "-K",
+            "-",
+            "--data-binary",
+        ])
         .arg(format!("@{}", file.0.display()))
         .arg(url)
         .stdin(Stdio::piped())
@@ -68,7 +97,8 @@ pub fn stream(url: &str, headers: &[(String, String)], body: &[u8], stop: &Stop,
         .spawn()
         .map_err(|e| format!("could not run {CURL}: {e}"))?;
     if let Some(mut i) = child.stdin.take() {
-        i.write_all(config(headers).as_bytes()).map_err(|e| format!("could not pass the headers to curl: {e}"))?;
+        i.write_all(config(headers).as_bytes())
+            .map_err(|e| format!("could not pass the headers to curl: {e}"))?;
     }
     let out = child.stdout.take();
     let err = child.stderr.take();
@@ -105,7 +135,10 @@ pub fn stream(url: &str, headers: &[(String, String)], body: &[u8], stop: &Stop,
 /// curl's own complaint, in plain words.
 fn curl_error(url: &str, stderr: &str) -> String {
     let host = url.split('/').nth(2).unwrap_or(url);
-    if stderr.contains("(7)") || stderr.contains("Failed to connect") || stderr.contains("Could not resolve") {
+    if stderr.contains("(7)")
+        || stderr.contains("Failed to connect")
+        || stderr.contains("Could not resolve")
+    {
         format!("Could not reach {host}. Is it running, and is the address right? ({stderr})")
     } else if stderr.contains("(28)") {
         format!("{host} did not answer in time.")
@@ -122,9 +155,20 @@ pub fn call(method: &str, url: &str, body: Option<&str>) -> Result<String, Strin
     let mut cmd = Command::new(CURL);
     cmd.args(["-sS", "--max-time", "300", "-X", method]);
     if body.is_some() {
-        cmd.args(["-H", "content-type: application/json", "--data-binary", "@-"]);
+        cmd.args([
+            "-H",
+            "content-type: application/json",
+            "--data-binary",
+            "@-",
+        ]);
     }
-    let mut child = cmd.arg(url).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| format!("could not run {CURL}: {e}"))?;
+    let mut child = cmd
+        .arg(url)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("could not run {CURL}: {e}"))?;
     if let (Some(mut i), Some(b)) = (child.stdin.take(), body) {
         let _ = i.write_all(b.as_bytes());
     }
@@ -142,8 +186,14 @@ mod tests {
 
     #[test]
     fn headers_are_quoted_for_curls_config() {
-        let c = config(&[("x-api-key".into(), "sk-\"a\\b".into()), ("anthropic-version".into(), "2023-06-01".into())]);
-        assert_eq!(c, "header = \"x-api-key: sk-\\\"a\\\\b\"\nheader = \"anthropic-version: 2023-06-01\"\n");
+        let c = config(&[
+            ("x-api-key".into(), "sk-\"a\\b".into()),
+            ("anthropic-version".into(), "2023-06-01".into()),
+        ]);
+        assert_eq!(
+            c,
+            "header = \"x-api-key: sk-\\\"a\\\\b\"\nheader = \"anthropic-version: 2023-06-01\"\n"
+        );
     }
 
     #[test]
@@ -152,7 +202,9 @@ mod tests {
         let p = f.0.clone();
         #[cfg(unix)]
         {
-            let mode = std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&p).unwrap().permissions());
+            let mode = std::os::unix::fs::PermissionsExt::mode(
+                &std::fs::metadata(&p).unwrap().permissions(),
+            );
             assert_eq!(mode & 0o777, 0o600);
         }
         drop(f);
@@ -186,15 +238,29 @@ mod tests {
             (head, String::from_utf8(body).unwrap())
         });
         let mut lines = Vec::new();
-        stream(&url, &[("x-api-key".into(), "sk-secret".into())], br#"{"stream":true}"#, &Stop::default(), |l| lines.push(l.to_string())).unwrap();
+        stream(
+            &url,
+            &[("x-api-key".into(), "sk-secret".into())],
+            br#"{"stream":true}"#,
+            &Stop::default(),
+            |l| lines.push(l.to_string()),
+        )
+        .unwrap();
         let (head, body) = server.join().unwrap();
-        assert!(head.starts_with("POST /v1/messages") && head.contains("x-api-key: sk-secret"), "{head}");
+        assert!(
+            head.starts_with("POST /v1/messages") && head.contains("x-api-key: sk-secret"),
+            "{head}"
+        );
         assert_eq!(body, r#"{"stream":true}"#);
         assert_eq!(lines, ["data: one", "", "data: two", ""]);
     }
 
     #[test]
     fn an_unreachable_host_is_said_plainly() {
-        assert!(curl_error("http://localhost:11434/v1/chat/completions", "curl: (7) Failed to connect to localhost port 11434").starts_with("Could not reach localhost:11434."));
+        assert!(curl_error(
+            "http://localhost:11434/v1/chat/completions",
+            "curl: (7) Failed to connect to localhost port 11434"
+        )
+        .starts_with("Could not reach localhost:11434."));
     }
 }

@@ -106,7 +106,11 @@ fn sinc_weights(frac: f64) -> [f64; 2 * SHIFT_HALF_WIDTH] {
     let i0 = bessel_i0(SHIFT_BETA);
     for (j, wj) in w.iter_mut().enumerate() {
         let t = (j as f64 - (h - 1.0)) - frac;
-        let sinc = if t.abs() < 1e-12 { 1.0 } else { (PI * t).sin() / (PI * t) };
+        let sinc = if t.abs() < 1e-12 {
+            1.0
+        } else {
+            (PI * t).sin() / (PI * t)
+        };
         let r = (t / h).clamp(-1.0, 1.0);
         *wj = sinc * bessel_i0(SHIFT_BETA * (1.0 - r * r).sqrt()) / i0;
         sum += *wj;
@@ -129,7 +133,11 @@ pub fn shift(src: &[f64], by: f64, out: &mut [f64]) {
     if frac == 0.0 {
         for (n, o) in out.iter_mut().enumerate() {
             let m = n as i64 - whole;
-            *o = if m >= 0 && (m as usize) < src.len() { src[m as usize] } else { 0.0 };
+            *o = if m >= 0 && (m as usize) < src.len() {
+                src[m as usize]
+            } else {
+                0.0
+            };
         }
         return;
     }
@@ -173,7 +181,10 @@ fn correlate(a: &[f64], b: &[f64]) -> (Vec<f64>, i64) {
     let (mut fa, mut fb) = (vec![0.0; n], vec![0.0; n]);
     fa[..a.len()].copy_from_slice(a);
     fb[..b.len()].copy_from_slice(b);
-    let (mut sa, mut sb) = (vec![Complex::default(); n / 2 + 1], vec![Complex::default(); n / 2 + 1]);
+    let (mut sa, mut sb) = (
+        vec![Complex::default(); n / 2 + 1],
+        vec![Complex::default(); n / 2 + 1],
+    );
     fft.forward_real(&fa, &mut sa);
     fft.forward_real(&fb, &mut sb);
     for (x, y) in sa.iter_mut().zip(&sb) {

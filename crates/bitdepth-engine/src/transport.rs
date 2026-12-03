@@ -18,7 +18,12 @@ pub struct Transport {
 
 impl Default for Transport {
     fn default() -> Self {
-        Self { playing: false, position: 0, tempo: 120.0, loop_region: None }
+        Self {
+            playing: false,
+            position: 0,
+            tempo: 120.0,
+            loop_region: None,
+        }
     }
 }
 

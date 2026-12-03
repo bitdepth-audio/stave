@@ -1,8 +1,8 @@
 //! The identity dump agents start from: what the plugin is, how it
 //! loaded, its shape, and every parameter.
 
+use crate::instance::{Instance, Layout, Tail, TapReading};
 use crate::param::Param;
-use crate::instance::{Instance, Layout, TapReading, Tail};
 use crate::plugin::{HostStats, PluginInfo};
 
 #[derive(Clone, Debug, serde::Serialize)]

@@ -105,7 +105,12 @@ impl WienerHammerstein {
     /// On an unstable section, a non-finite coefficient or an empty
     /// domain (a file's errors come back from [`parse`](super::parse)
     /// instead).
-    pub fn new(sample_rate: f32, input: Linear, nonlinearity: Nonlinearity, output: Linear) -> Self {
+    pub fn new(
+        sample_rate: f32,
+        input: Linear,
+        nonlinearity: Nonlinearity,
+        output: Linear,
+    ) -> Self {
         Self::checked(sample_rate, input, nonlinearity, output).unwrap_or_else(|e| panic!("{e}"))
     }
 
@@ -117,7 +122,9 @@ impl WienerHammerstein {
     ) -> Result<Self, String> {
         input.check().map_err(|e| format!("input filter: {e}"))?;
         output.check().map_err(|e| format!("output filter: {e}"))?;
-        nonlinearity.check().map_err(|e| format!("nonlinearity: {e}"))?;
+        nonlinearity
+            .check()
+            .map_err(|e| format!("nonlinearity: {e}"))?;
         if !(sample_rate.is_finite() && sample_rate > 0.0) {
             return Err(format!("sample rate {sample_rate}"));
         }

@@ -50,15 +50,15 @@ use stave_dsp::circuit::methods::adaa::Antialiasing;
 use stave_dsp::circuit::methods::dk::Dk;
 use stave_dsp::circuit::netlist::Netlist;
 use stave_dsp::circuit::Circuit;
+use stave_dsp::learned::{nam, Gru, LoadError, RatePolicy};
 use stave_dsp::primitives::filters::korg35::Korg35;
 use stave_dsp::primitives::filters::ladder::{Huovilainen, Stinchcombe};
 use stave_dsp::primitives::filters::sallen_key::SallenKey;
 use stave_dsp::units::{db, hz, Db, Hz};
 use stave_dsp::{
-    Adaa, AdaaOrder, CurveStage, DiodeClipper, DiodeClipperConfig, Osc, Oversampled,
-    Oversampled2x, PairSolver, Shockley, SmoothSat, Stage, Triode, Waveform, Wavetable,
+    Adaa, AdaaOrder, CurveStage, DiodeClipper, DiodeClipperConfig, Osc, Oversampled, Oversampled2x,
+    PairSolver, Shockley, SmoothSat, Stage, Triode, Waveform, Wavetable,
 };
-use stave_dsp::learned::{nam, Gru, LoadError, RatePolicy};
 use stave_measure::aliasing::{Aliasing, AnmrSweep, SteppedTone};
 use stave_measure::perceptual::nmr::AUDIBLE_ANMR_DB;
 use stave_measure::system::System;
@@ -146,10 +146,34 @@ const STAGES: &[Budget] = &[
         -32.9,
         -32.9,
     ),
-    row("Ladder (Huovilainen, +12 dB, 4x)", 44_100.0, -66.0, -68.9, -68.9),
-    row("Ladder (Huovilainen, +12 dB, 4x)", 48_000.0, -85.0, -87.5, -87.5),
-    row("Ladder (Stinchcombe, +12 dB, 4x)", 44_100.0, -62.0, -64.4, -64.3),
-    row("Ladder (Stinchcombe, +12 dB, 4x)", 48_000.0, -82.0, -84.9, -84.9),
+    row(
+        "Ladder (Huovilainen, +12 dB, 4x)",
+        44_100.0,
+        -66.0,
+        -68.9,
+        -68.9,
+    ),
+    row(
+        "Ladder (Huovilainen, +12 dB, 4x)",
+        48_000.0,
+        -85.0,
+        -87.5,
+        -87.5,
+    ),
+    row(
+        "Ladder (Stinchcombe, +12 dB, 4x)",
+        44_100.0,
+        -62.0,
+        -64.4,
+        -64.3,
+    ),
+    row(
+        "Ladder (Stinchcombe, +12 dB, 4x)",
+        48_000.0,
+        -82.0,
+        -84.9,
+        -84.9,
+    ),
     row("SallenKey (+12 dB, 4x)", 44_100.0, -93.0, -95.9, -61.9),
     row("SallenKey (+12 dB, 4x)", 48_000.0, -98.0, -100.6, -89.3),
     row("Korg35 (+12 dB, 2x)", 44_100.0, -77.0, -79.6, -79.6),
@@ -168,76 +192,424 @@ const STAGES: &[Budget] = &[
 const CIRCUITS: &[Budget] = &[
     row("DiodeClipper x10 (WDF) 1x", 44_100.0, -7.0, -9.9, -9.8),
     row("DiodeClipper x10 (WDF) 1x", 48_000.0, -7.0, -9.0, -9.0),
-    row("DiodeClipper x10 (WDF) 1x ADAA", 44_100.0, -26.0, -28.4, -27.6),
-    row("DiodeClipper x10 (WDF) 1x ADAA", 48_000.0, -22.0, -24.9, -24.9),
+    row(
+        "DiodeClipper x10 (WDF) 1x ADAA",
+        44_100.0,
+        -26.0,
+        -28.4,
+        -27.6,
+    ),
+    row(
+        "DiodeClipper x10 (WDF) 1x ADAA",
+        48_000.0,
+        -22.0,
+        -24.9,
+        -24.9,
+    ),
     row("DiodeClipper x10 (WDF) 2x", 44_100.0, -22.0, -24.4, -24.4),
     row("DiodeClipper x10 (WDF) 2x", 48_000.0, -21.0, -23.4, -23.4),
-    row("DiodeClipper x10 (WDF) 2x ADAA", 44_100.0, -37.0, -39.3, -39.3),
-    row("DiodeClipper x10 (WDF) 2x ADAA", 48_000.0, -36.0, -38.1, -38.1),
+    row(
+        "DiodeClipper x10 (WDF) 2x ADAA",
+        44_100.0,
+        -37.0,
+        -39.3,
+        -39.3,
+    ),
+    row(
+        "DiodeClipper x10 (WDF) 2x ADAA",
+        48_000.0,
+        -36.0,
+        -38.1,
+        -38.1,
+    ),
     row("DiodeClipper x10 (WDF) 4x", 44_100.0, -41.0, -43.3, -39.2),
     row("DiodeClipper x10 (WDF) 4x", 48_000.0, -36.0, -38.0, -38.0),
-    row("DiodeClipper x10 (WDF) 4x ADAA", 44_100.0, -62.0, -64.6, -60.8),
-    row("DiodeClipper x10 (WDF) 4x ADAA", 48_000.0, -67.0, -69.5, -69.5),
-    row("Circuit<Dk> diode clipper x10 (RS) 1x", 44_100.0, -7.0, -9.9, -9.9),
-    row("Circuit<Dk> diode clipper x10 (RS) 1x", 48_000.0, -7.0, -9.0, -9.0),
-    row("Circuit<Dk> diode clipper x10 (RS) 1x ADAA", 44_100.0, -22.0, -24.6, -24.6),
-    row("Circuit<Dk> diode clipper x10 (RS) 1x ADAA", 48_000.0, -18.0, -20.7, -20.7),
-    row("Circuit<Dk> diode clipper x10 (RS) 2x", 44_100.0, -22.0, -24.4, -24.4),
-    row("Circuit<Dk> diode clipper x10 (RS) 2x", 48_000.0, -21.0, -23.4, -23.4),
-    row("Circuit<Dk> diode clipper x10 (RS) 2x ADAA", 44_100.0, -40.0, -42.6, -40.2),
-    row("Circuit<Dk> diode clipper x10 (RS) 2x ADAA", 48_000.0, -37.0, -39.0, -39.0),
-    row("Circuit<Dk> diode clipper x10 (RS) 4x", 44_100.0, -41.0, -43.6, -39.4),
-    row("Circuit<Dk> diode clipper x10 (RS) 4x", 48_000.0, -36.0, -38.2, -38.2),
-    row("Circuit<Dk> diode clipper x10 (RS) 4x ADAA", 44_100.0, -55.0, -57.5, -51.9),
-    row("Circuit<Dk> diode clipper x10 (RS) 4x ADAA", 48_000.0, -60.0, -62.0, -62.0),
-    row("Circuit<Dk> op-amp clipper 1x", 44_100.0, -12.0, -14.4, -14.4),
-    row("Circuit<Dk> op-amp clipper 1x", 48_000.0, -12.0, -14.4, -14.4),
-    row("Circuit<Dk> op-amp clipper 1x ADAA", 44_100.0, -26.0, -28.4, -28.4),
-    row("Circuit<Dk> op-amp clipper 1x ADAA", 48_000.0, -24.0, -26.7, -26.7),
-    row("Circuit<Dk> op-amp clipper 2x", 44_100.0, -24.0, -26.8, -26.6),
-    row("Circuit<Dk> op-amp clipper 2x", 48_000.0, -20.0, -22.9, -22.9),
-    row("Circuit<Dk> op-amp clipper 2x ADAA", 44_100.0, -39.0, -41.2, -40.8),
-    row("Circuit<Dk> op-amp clipper 2x ADAA", 48_000.0, -40.0, -42.0, -42.0),
-    row("Circuit<Dk> op-amp clipper 4x", 44_100.0, -33.0, -35.7, -31.5),
-    row("Circuit<Dk> op-amp clipper 4x", 48_000.0, -31.0, -33.0, -33.0),
-    row("Circuit<Dk> op-amp clipper 4x ADAA", 44_100.0, -67.0, -69.2, -52.8),
-    row("Circuit<Dk> op-amp clipper 4x ADAA", 48_000.0, -59.0, -61.1, -61.1),
-    row("Circuit<Dk> common cathode x4 1x", 44_100.0, -30.0, -32.2, -18.1),
-    row("Circuit<Dk> common cathode x4 1x", 48_000.0, -30.0, -32.2, -18.1),
-    row("Circuit<Dk> common cathode x4 1x ADAA", 44_100.0, -46.0, -48.9, -27.5),
-    row("Circuit<Dk> common cathode x4 1x ADAA", 48_000.0, -66.0, -68.7, -25.3),
-    row("Circuit<Dk> common cathode x4 2x", 44_100.0, -66.0, -68.7, -68.7),
-    row("Circuit<Dk> common cathode x4 2x", 48_000.0, -79.0, -81.4, -24.4),
-    row("Circuit<Dk> common cathode x4 2x ADAA", 44_100.0, -96.0, -98.9, -94.0),
-    row("Circuit<Dk> common cathode x4 2x ADAA", 48_000.0, -96.0, -98.0, -25.7),
-    row("Circuit<Dk> common cathode x4 4x", 44_100.0, -130.0, -132.2, -94.3),
-    row("Circuit<Dk> common cathode x4 4x", 48_000.0, -130.0, -132.7, -24.4),
-    row("Circuit<Dk> common cathode x4 4x ADAA", 44_100.0, -131.0, -133.6, -94.6),
-    row("Circuit<Dk> common cathode x4 4x ADAA", 48_000.0, -132.0, -134.0, -24.7),
+    row(
+        "DiodeClipper x10 (WDF) 4x ADAA",
+        44_100.0,
+        -62.0,
+        -64.6,
+        -60.8,
+    ),
+    row(
+        "DiodeClipper x10 (WDF) 4x ADAA",
+        48_000.0,
+        -67.0,
+        -69.5,
+        -69.5,
+    ),
+    row(
+        "Circuit<Dk> diode clipper x10 (RS) 1x",
+        44_100.0,
+        -7.0,
+        -9.9,
+        -9.9,
+    ),
+    row(
+        "Circuit<Dk> diode clipper x10 (RS) 1x",
+        48_000.0,
+        -7.0,
+        -9.0,
+        -9.0,
+    ),
+    row(
+        "Circuit<Dk> diode clipper x10 (RS) 1x ADAA",
+        44_100.0,
+        -22.0,
+        -24.6,
+        -24.6,
+    ),
+    row(
+        "Circuit<Dk> diode clipper x10 (RS) 1x ADAA",
+        48_000.0,
+        -18.0,
+        -20.7,
+        -20.7,
+    ),
+    row(
+        "Circuit<Dk> diode clipper x10 (RS) 2x",
+        44_100.0,
+        -22.0,
+        -24.4,
+        -24.4,
+    ),
+    row(
+        "Circuit<Dk> diode clipper x10 (RS) 2x",
+        48_000.0,
+        -21.0,
+        -23.4,
+        -23.4,
+    ),
+    row(
+        "Circuit<Dk> diode clipper x10 (RS) 2x ADAA",
+        44_100.0,
+        -40.0,
+        -42.6,
+        -40.2,
+    ),
+    row(
+        "Circuit<Dk> diode clipper x10 (RS) 2x ADAA",
+        48_000.0,
+        -37.0,
+        -39.0,
+        -39.0,
+    ),
+    row(
+        "Circuit<Dk> diode clipper x10 (RS) 4x",
+        44_100.0,
+        -41.0,
+        -43.6,
+        -39.4,
+    ),
+    row(
+        "Circuit<Dk> diode clipper x10 (RS) 4x",
+        48_000.0,
+        -36.0,
+        -38.2,
+        -38.2,
+    ),
+    row(
+        "Circuit<Dk> diode clipper x10 (RS) 4x ADAA",
+        44_100.0,
+        -55.0,
+        -57.5,
+        -51.9,
+    ),
+    row(
+        "Circuit<Dk> diode clipper x10 (RS) 4x ADAA",
+        48_000.0,
+        -60.0,
+        -62.0,
+        -62.0,
+    ),
+    row(
+        "Circuit<Dk> op-amp clipper 1x",
+        44_100.0,
+        -12.0,
+        -14.4,
+        -14.4,
+    ),
+    row(
+        "Circuit<Dk> op-amp clipper 1x",
+        48_000.0,
+        -12.0,
+        -14.4,
+        -14.4,
+    ),
+    row(
+        "Circuit<Dk> op-amp clipper 1x ADAA",
+        44_100.0,
+        -26.0,
+        -28.4,
+        -28.4,
+    ),
+    row(
+        "Circuit<Dk> op-amp clipper 1x ADAA",
+        48_000.0,
+        -24.0,
+        -26.7,
+        -26.7,
+    ),
+    row(
+        "Circuit<Dk> op-amp clipper 2x",
+        44_100.0,
+        -24.0,
+        -26.8,
+        -26.6,
+    ),
+    row(
+        "Circuit<Dk> op-amp clipper 2x",
+        48_000.0,
+        -20.0,
+        -22.9,
+        -22.9,
+    ),
+    row(
+        "Circuit<Dk> op-amp clipper 2x ADAA",
+        44_100.0,
+        -39.0,
+        -41.2,
+        -40.8,
+    ),
+    row(
+        "Circuit<Dk> op-amp clipper 2x ADAA",
+        48_000.0,
+        -40.0,
+        -42.0,
+        -42.0,
+    ),
+    row(
+        "Circuit<Dk> op-amp clipper 4x",
+        44_100.0,
+        -33.0,
+        -35.7,
+        -31.5,
+    ),
+    row(
+        "Circuit<Dk> op-amp clipper 4x",
+        48_000.0,
+        -31.0,
+        -33.0,
+        -33.0,
+    ),
+    row(
+        "Circuit<Dk> op-amp clipper 4x ADAA",
+        44_100.0,
+        -67.0,
+        -69.2,
+        -52.8,
+    ),
+    row(
+        "Circuit<Dk> op-amp clipper 4x ADAA",
+        48_000.0,
+        -59.0,
+        -61.1,
+        -61.1,
+    ),
+    row(
+        "Circuit<Dk> common cathode x4 1x",
+        44_100.0,
+        -30.0,
+        -32.2,
+        -18.1,
+    ),
+    row(
+        "Circuit<Dk> common cathode x4 1x",
+        48_000.0,
+        -30.0,
+        -32.2,
+        -18.1,
+    ),
+    row(
+        "Circuit<Dk> common cathode x4 1x ADAA",
+        44_100.0,
+        -46.0,
+        -48.9,
+        -27.5,
+    ),
+    row(
+        "Circuit<Dk> common cathode x4 1x ADAA",
+        48_000.0,
+        -66.0,
+        -68.7,
+        -25.3,
+    ),
+    row(
+        "Circuit<Dk> common cathode x4 2x",
+        44_100.0,
+        -66.0,
+        -68.7,
+        -68.7,
+    ),
+    row(
+        "Circuit<Dk> common cathode x4 2x",
+        48_000.0,
+        -79.0,
+        -81.4,
+        -24.4,
+    ),
+    row(
+        "Circuit<Dk> common cathode x4 2x ADAA",
+        44_100.0,
+        -96.0,
+        -98.9,
+        -94.0,
+    ),
+    row(
+        "Circuit<Dk> common cathode x4 2x ADAA",
+        48_000.0,
+        -96.0,
+        -98.0,
+        -25.7,
+    ),
+    row(
+        "Circuit<Dk> common cathode x4 4x",
+        44_100.0,
+        -130.0,
+        -132.2,
+        -94.3,
+    ),
+    row(
+        "Circuit<Dk> common cathode x4 4x",
+        48_000.0,
+        -130.0,
+        -132.7,
+        -24.4,
+    ),
+    row(
+        "Circuit<Dk> common cathode x4 4x ADAA",
+        44_100.0,
+        -131.0,
+        -133.6,
+        -94.6,
+    ),
+    row(
+        "Circuit<Dk> common cathode x4 4x ADAA",
+        48_000.0,
+        -132.0,
+        -134.0,
+        -24.7,
+    ),
     row("Circuit<Dk> fuzz face 1x", 44_100.0, -3.0, -5.1, -1.0),
     row("Circuit<Dk> fuzz face 1x", 48_000.0, -4.0, -6.7, -1.5),
     row("Circuit<Dk> fuzz face 1x ADAA", 44_100.0, -3.0, -5.9, -2.9),
     row("Circuit<Dk> fuzz face 1x ADAA", 48_000.0, -6.0, -8.3, -3.5),
     row("Circuit<Dk> fuzz face 2x", 44_100.0, -7.0, -9.3, -9.0),
     row("Circuit<Dk> fuzz face 2x", 48_000.0, -10.0, -12.7, -7.1),
-    row("Circuit<Dk> fuzz face 2x ADAA", 44_100.0, -12.0, -14.1, -13.4),
-    row("Circuit<Dk> fuzz face 2x ADAA", 48_000.0, -15.0, -17.0, -9.0),
+    row(
+        "Circuit<Dk> fuzz face 2x ADAA",
+        44_100.0,
+        -12.0,
+        -14.1,
+        -13.4,
+    ),
+    row(
+        "Circuit<Dk> fuzz face 2x ADAA",
+        48_000.0,
+        -15.0,
+        -17.0,
+        -9.0,
+    ),
     row("Circuit<Dk> fuzz face 4x", 44_100.0, -15.0, -17.0, -15.4),
     row("Circuit<Dk> fuzz face 4x", 48_000.0, -16.0, -18.5, -8.7),
-    row("Circuit<Dk> fuzz face 4x ADAA", 44_100.0, -19.0, -21.1, -20.6),
-    row("Circuit<Dk> fuzz face 4x ADAA", 48_000.0, -21.0, -23.0, -9.3),
-    row("Circuit<Dk> tube screamer 1x", 44_100.0, -11.0, -13.7, -13.6),
-    row("Circuit<Dk> tube screamer 1x", 48_000.0, -11.0, -13.5, -13.5),
-    row("Circuit<Dk> tube screamer 1x ADAA", 44_100.0, -15.0, -17.6, -17.4),
-    row("Circuit<Dk> tube screamer 1x ADAA", 48_000.0, -15.0, -17.7, -17.7),
-    row("Circuit<Dk> tube screamer 2x", 44_100.0, -23.0, -25.7, -25.5),
-    row("Circuit<Dk> tube screamer 2x", 48_000.0, -19.0, -21.0, -21.0),
-    row("Circuit<Dk> tube screamer 2x ADAA", 44_100.0, -26.0, -28.1, -26.5),
-    row("Circuit<Dk> tube screamer 2x ADAA", 48_000.0, -25.0, -27.4, -27.4),
-    row("Circuit<Dk> tube screamer 4x", 44_100.0, -30.0, -32.1, -28.6),
-    row("Circuit<Dk> tube screamer 4x", 48_000.0, -26.0, -28.9, -28.9),
-    row("Circuit<Dk> tube screamer 4x ADAA", 44_100.0, -37.0, -39.4, -37.1),
-    row("Circuit<Dk> tube screamer 4x ADAA", 48_000.0, -38.0, -40.0, -40.0),
+    row(
+        "Circuit<Dk> fuzz face 4x ADAA",
+        44_100.0,
+        -19.0,
+        -21.1,
+        -20.6,
+    ),
+    row(
+        "Circuit<Dk> fuzz face 4x ADAA",
+        48_000.0,
+        -21.0,
+        -23.0,
+        -9.3,
+    ),
+    row(
+        "Circuit<Dk> tube screamer 1x",
+        44_100.0,
+        -11.0,
+        -13.7,
+        -13.6,
+    ),
+    row(
+        "Circuit<Dk> tube screamer 1x",
+        48_000.0,
+        -11.0,
+        -13.5,
+        -13.5,
+    ),
+    row(
+        "Circuit<Dk> tube screamer 1x ADAA",
+        44_100.0,
+        -15.0,
+        -17.6,
+        -17.4,
+    ),
+    row(
+        "Circuit<Dk> tube screamer 1x ADAA",
+        48_000.0,
+        -15.0,
+        -17.7,
+        -17.7,
+    ),
+    row(
+        "Circuit<Dk> tube screamer 2x",
+        44_100.0,
+        -23.0,
+        -25.7,
+        -25.5,
+    ),
+    row(
+        "Circuit<Dk> tube screamer 2x",
+        48_000.0,
+        -19.0,
+        -21.0,
+        -21.0,
+    ),
+    row(
+        "Circuit<Dk> tube screamer 2x ADAA",
+        44_100.0,
+        -26.0,
+        -28.1,
+        -26.5,
+    ),
+    row(
+        "Circuit<Dk> tube screamer 2x ADAA",
+        48_000.0,
+        -25.0,
+        -27.4,
+        -27.4,
+    ),
+    row(
+        "Circuit<Dk> tube screamer 4x",
+        44_100.0,
+        -30.0,
+        -32.1,
+        -28.6,
+    ),
+    row(
+        "Circuit<Dk> tube screamer 4x",
+        48_000.0,
+        -26.0,
+        -28.9,
+        -28.9,
+    ),
+    row(
+        "Circuit<Dk> tube screamer 4x ADAA",
+        44_100.0,
+        -37.0,
+        -39.4,
+        -37.1,
+    ),
+    row(
+        "Circuit<Dk> tube screamer 4x ADAA",
+        48_000.0,
+        -38.0,
+        -40.0,
+        -40.0,
+    ),
 ];
 
 /// The rows whose ANMR over the piano is above −10 dB — aliasing a
@@ -251,24 +623,64 @@ const ANMR_FINDINGS: &[(&str, f64, f64, f64)] = &[
     ("Triode (ADAA 1st order, 1x)", 44_100.0, 36.9, 33.9), // at 4194 Hz
     ("Triode (ADAA 1st order, 1x)", 48_000.0, 29.0, 26.0), // at 4189 Hz
     ("DiodeClipper x10 (Newton, 4x)", 44_100.0, -6.5, -9.5), // at 2923 Hz
-    ("CurveStage tanh(6x) (ADAA 1st order, 1x)", 44_100.0, 14.3, 11.3), // at 4194 Hz
-    ("Adaa 2nd order tanh(6x) (1x)", 44_100.0, 3.0, 0.0), // at 27 Hz
+    (
+        "CurveStage tanh(6x) (ADAA 1st order, 1x)",
+        44_100.0,
+        14.3,
+        11.3,
+    ), // at 4194 Hz
+    ("Adaa 2nd order tanh(6x) (1x)", 44_100.0, 3.0, 0.0),  // at 27 Hz
     ("Adaa 2nd order tanh(6x) (1x)", 48_000.0, 0.6, -2.4), // at 29 Hz
-    ("DiodeClipper x10 (WDF) 1x", 44_100.0, 55.6, 52.6), // at 4194 Hz
-    ("DiodeClipper x10 (WDF) 1x", 48_000.0, 52.9, 49.9), // at 4189 Hz
+    ("DiodeClipper x10 (WDF) 1x", 44_100.0, 55.6, 52.6),   // at 4194 Hz
+    ("DiodeClipper x10 (WDF) 1x", 48_000.0, 52.9, 49.9),   // at 4189 Hz
     ("DiodeClipper x10 (WDF) 1x ADAA", 44_100.0, 32.5, 29.5), // at 4194 Hz
     ("DiodeClipper x10 (WDF) 1x ADAA", 48_000.0, 26.9, 23.9), // at 4189 Hz
-    ("DiodeClipper x10 (WDF) 2x", 44_100.0, 9.1, 6.1), // at 2040 Hz
-    ("DiodeClipper x10 (WDF) 2x", 48_000.0, 17.6, 14.6), // at 4189 Hz
+    ("DiodeClipper x10 (WDF) 2x", 44_100.0, 9.1, 6.1),     // at 2040 Hz
+    ("DiodeClipper x10 (WDF) 2x", 48_000.0, 17.6, 14.6),   // at 4189 Hz
     ("DiodeClipper x10 (WDF) 2x ADAA", 48_000.0, -1.1, -4.1), // at 4189 Hz
-    ("Circuit<Dk> diode clipper x10 (RS) 1x", 44_100.0, 55.4, 52.4), // at 4194 Hz
-    ("Circuit<Dk> diode clipper x10 (RS) 1x", 48_000.0, 52.9, 49.9), // at 4189 Hz
-    ("Circuit<Dk> diode clipper x10 (RS) 1x ADAA", 44_100.0, 22.7, 19.7), // at 4194 Hz
-    ("Circuit<Dk> diode clipper x10 (RS) 1x ADAA", 48_000.0, 36.0, 33.0), // at 4189 Hz
+    (
+        "Circuit<Dk> diode clipper x10 (RS) 1x",
+        44_100.0,
+        55.4,
+        52.4,
+    ), // at 4194 Hz
+    (
+        "Circuit<Dk> diode clipper x10 (RS) 1x",
+        48_000.0,
+        52.9,
+        49.9,
+    ), // at 4189 Hz
+    (
+        "Circuit<Dk> diode clipper x10 (RS) 1x ADAA",
+        44_100.0,
+        22.7,
+        19.7,
+    ), // at 4194 Hz
+    (
+        "Circuit<Dk> diode clipper x10 (RS) 1x ADAA",
+        48_000.0,
+        36.0,
+        33.0,
+    ), // at 4189 Hz
     ("Circuit<Dk> diode clipper x10 (RS) 2x", 44_100.0, 8.9, 5.9), // at 2040 Hz
-    ("Circuit<Dk> diode clipper x10 (RS) 2x", 48_000.0, 16.4, 13.4), // at 4189 Hz
-    ("Circuit<Dk> diode clipper x10 (RS) 2x ADAA", 44_100.0, -0.8, -3.8), // at 2040 Hz
-    ("Circuit<Dk> diode clipper x10 (RS) 2x ADAA", 48_000.0, 5.9, 2.9), // at 4189 Hz
+    (
+        "Circuit<Dk> diode clipper x10 (RS) 2x",
+        48_000.0,
+        16.4,
+        13.4,
+    ), // at 4189 Hz
+    (
+        "Circuit<Dk> diode clipper x10 (RS) 2x ADAA",
+        44_100.0,
+        -0.8,
+        -3.8,
+    ), // at 2040 Hz
+    (
+        "Circuit<Dk> diode clipper x10 (RS) 2x ADAA",
+        48_000.0,
+        5.9,
+        2.9,
+    ), // at 4189 Hz
     ("Circuit<Dk> op-amp clipper 1x", 44_100.0, 51.8, 48.8), // at 4194 Hz
     ("Circuit<Dk> op-amp clipper 1x", 48_000.0, 51.9, 48.9), // at 4189 Hz
     ("Circuit<Dk> op-amp clipper 1x ADAA", 44_100.0, 28.8, 25.8), // at 4194 Hz
@@ -277,16 +689,16 @@ const ANMR_FINDINGS: &[(&str, f64, f64, f64)] = &[
     ("Circuit<Dk> op-amp clipper 2x", 48_000.0, 24.9, 21.9), // at 4189 Hz
     ("Circuit<Dk> op-amp clipper 4x", 44_100.0, -5.1, -8.1), // at 2040 Hz
     ("Circuit<Dk> op-amp clipper 4x", 48_000.0, 2.0, -1.0), // at 4189 Hz
-    ("Circuit<Dk> fuzz face 1x", 44_100.0, 61.7, 58.7), // at 4194 Hz
-    ("Circuit<Dk> fuzz face 1x", 48_000.0, 56.2, 53.2), // at 4189 Hz
+    ("Circuit<Dk> fuzz face 1x", 44_100.0, 61.7, 58.7),    // at 4194 Hz
+    ("Circuit<Dk> fuzz face 1x", 48_000.0, 56.2, 53.2),    // at 4189 Hz
     ("Circuit<Dk> fuzz face 1x ADAA", 44_100.0, 55.6, 52.6), // at 4194 Hz
     ("Circuit<Dk> fuzz face 1x ADAA", 48_000.0, 52.1, 49.1), // at 4189 Hz
-    ("Circuit<Dk> fuzz face 2x", 44_100.0, 37.1, 34.1), // at 4194 Hz
-    ("Circuit<Dk> fuzz face 2x", 48_000.0, 44.8, 41.8), // at 4189 Hz
+    ("Circuit<Dk> fuzz face 2x", 44_100.0, 37.1, 34.1),    // at 4194 Hz
+    ("Circuit<Dk> fuzz face 2x", 48_000.0, 44.8, 41.8),    // at 4189 Hz
     ("Circuit<Dk> fuzz face 2x ADAA", 44_100.0, 35.2, 32.2), // at 4194 Hz
     ("Circuit<Dk> fuzz face 2x ADAA", 48_000.0, 42.3, 39.3), // at 4189 Hz
-    ("Circuit<Dk> fuzz face 4x", 44_100.0, 34.4, 31.4), // at 4194 Hz
-    ("Circuit<Dk> fuzz face 4x", 48_000.0, 42.5, 39.5), // at 4189 Hz
+    ("Circuit<Dk> fuzz face 4x", 44_100.0, 34.4, 31.4),    // at 4194 Hz
+    ("Circuit<Dk> fuzz face 4x", 48_000.0, 42.5, 39.5),    // at 4189 Hz
     ("Circuit<Dk> fuzz face 4x ADAA", 44_100.0, 32.1, 29.1), // at 4194 Hz
     ("Circuit<Dk> fuzz face 4x ADAA", 48_000.0, 40.5, 37.5), // at 4189 Hz
     ("Circuit<Dk> tube screamer 1x", 44_100.0, 54.1, 51.1), // at 4194 Hz
@@ -301,16 +713,16 @@ const ANMR_FINDINGS: &[(&str, f64, f64, f64)] = &[
     ("Circuit<Dk> tube screamer 4x", 48_000.0, 13.9, 10.9), // at 4189 Hz
     ("Circuit<Dk> tube screamer 4x ADAA", 44_100.0, -4.3, -7.3), // at 2040 Hz
     ("Circuit<Dk> tube screamer 4x ADAA", 48_000.0, 2.2, -0.8), // at 4189 Hz
-    ("Osc saw (polyBLEP)", 44_100.0, 9.9, 6.9), // at 4194 Hz
-    ("Osc saw (polyBLEP)", 48_000.0, 7.6, 4.6), // at 4189 Hz
-    ("Osc square (polyBLEP)", 44_100.0, 8.5, 5.5), // at 4194 Hz
-    ("Osc square (polyBLEP)", 48_000.0, 7.8, 4.8), // at 4189 Hz
+    ("Osc saw (polyBLEP)", 44_100.0, 9.9, 6.9),            // at 4194 Hz
+    ("Osc saw (polyBLEP)", 48_000.0, 7.6, 4.6),            // at 4189 Hz
+    ("Osc square (polyBLEP)", 44_100.0, 8.5, 5.5),         // at 4194 Hz
+    ("Osc square (polyBLEP)", 48_000.0, 7.8, 4.8),         // at 4189 Hz
     ("Osc saw hard sync (polyBLEP)", 44_100.0, 12.6, 9.6), // at 4194 Hz
     ("Osc saw hard sync (polyBLEP)", 48_000.0, 10.1, 7.1), // at 4189 Hz
-    ("WaveNet packed (fixture)", 44_100.0, 33.3, 30.3), // at 4194 Hz
-    ("WaveNet packed (fixture)", 48_000.0, 28.3, 25.3), // at 4189 Hz
-    ("WaveNet mixed (fixture)", 44_100.0, 49.5, 46.5), // at 4194 Hz
-    ("WaveNet mixed (fixture)", 48_000.0, 46.2, 43.2), // at 4189 Hz
+    ("WaveNet packed (fixture)", 44_100.0, 33.3, 30.3),    // at 4194 Hz
+    ("WaveNet packed (fixture)", 48_000.0, 28.3, 25.3),    // at 4189 Hz
+    ("WaveNet mixed (fixture)", 44_100.0, 49.5, 46.5),     // at 4194 Hz
+    ("WaveNet mixed (fixture)", 48_000.0, 46.2, 43.2),     // at 4189 Hz
 ];
 
 /// The oscillators, stepped from 110 Hz to 5 kHz.
@@ -355,24 +767,84 @@ const LEARNED: &[Budget] = &[
     row("WaveNet packed (fixture)", 48_000.0, -17.0, -19.5, -16.1),
     row("WaveNet mixed (fixture)", 44_100.0, -3.0, -5.2, -5.2),
     row("WaveNet mixed (fixture)", 48_000.0, -3.0, -5.4, -5.0),
-    row("Slimmable WaveNet, 1 of 4 channels (fixture)", 44_100.0, -48.0, -50.8, -17.3),
-    row("Slimmable WaveNet, 1 of 4 channels (fixture)", 48_000.0, -49.0, -51.1, -17.8),
-    row("Slimmable WaveNet, 4 of 4 channels (fixture)", 44_100.0, -37.0, -39.3, -19.2),
-    row("Slimmable WaveNet, 4 of 4 channels (fixture)", 48_000.0, -32.0, -34.7, -20.8),
+    row(
+        "Slimmable WaveNet, 1 of 4 channels (fixture)",
+        44_100.0,
+        -48.0,
+        -50.8,
+        -17.3,
+    ),
+    row(
+        "Slimmable WaveNet, 1 of 4 channels (fixture)",
+        48_000.0,
+        -49.0,
+        -51.1,
+        -17.8,
+    ),
+    row(
+        "Slimmable WaveNet, 4 of 4 channels (fixture)",
+        44_100.0,
+        -37.0,
+        -39.3,
+        -19.2,
+    ),
+    row(
+        "Slimmable WaveNet, 4 of 4 channels (fixture)",
+        48_000.0,
+        -32.0,
+        -34.7,
+        -20.8,
+    ),
     row("LSTM 2 x 5 (fixture)", 44_100.0, -41.0, -43.0, -29.6),
     row("LSTM 2 x 5 (fixture)", 48_000.0, -41.0, -43.4, -32.5),
     row("GRU 2 x 4 (fixture)", 44_100.0, -30.0, -32.4, -18.8),
     row("GRU 2 x 4 (fixture)", 48_000.0, -33.0, -35.3, -19.9),
-    row("WaveNet NAM standard (random, ±0.125)", 44_100.0, -70.0, -72.4, -59.0),
-    row("WaveNet NAM standard (random, ±0.125)", 48_000.0, -71.0, -73.4, -66.8),
+    row(
+        "WaveNet NAM standard (random, ±0.125)",
+        44_100.0,
+        -70.0,
+        -72.4,
+        -59.0,
+    ),
+    row(
+        "WaveNet NAM standard (random, ±0.125)",
+        48_000.0,
+        -71.0,
+        -73.4,
+        -66.8,
+    ),
     row("LSTM 1 x 16 (random)", 44_100.0, -42.0, -44.7, -16.7),
     row("LSTM 1 x 16 (random)", 48_000.0, -45.0, -47.0, -17.1),
     row("GRU 1 x 16 (random)", 44_100.0, -44.0, -46.9, -23.5),
     row("GRU 1 x 16 (random)", 48_000.0, -46.0, -48.9, -24.3),
-    row("LSTM 2 x 5 (fixture), 48 kHz, Interpolated", 44_100.0, -39.0, -41.5, -25.7),
-    row("GRU 2 x 4 (fixture), 48 kHz, Interpolated", 44_100.0, -28.0, -30.9, -23.1),
-    row("LSTM 1 x 16 (random), 48 kHz, Interpolated", 44_100.0, -44.0, -46.3, -18.4),
-    row("GRU 1 x 16 (random), 48 kHz, Interpolated", 44_100.0, -44.0, -46.9, -24.8),
+    row(
+        "LSTM 2 x 5 (fixture), 48 kHz, Interpolated",
+        44_100.0,
+        -39.0,
+        -41.5,
+        -25.7,
+    ),
+    row(
+        "GRU 2 x 4 (fixture), 48 kHz, Interpolated",
+        44_100.0,
+        -28.0,
+        -30.9,
+        -23.1,
+    ),
+    row(
+        "LSTM 1 x 16 (random), 48 kHz, Interpolated",
+        44_100.0,
+        -44.0,
+        -46.3,
+        -18.4,
+    ),
+    row(
+        "GRU 1 x 16 (random), 48 kHz, Interpolated",
+        44_100.0,
+        -44.0,
+        -46.9,
+        -24.8,
+    ),
 ];
 
 fn stage_sweep(rate: f64) -> SteppedTone {
@@ -625,7 +1097,9 @@ fn measure_circuit(name: &str, rate: f64, mode: Mode) -> Measured {
 fn circuit_rows(prefix: &str, rate: f64, adaa: bool) -> Vec<&'static Budget> {
     let rows: Vec<_> = CIRCUITS
         .iter()
-        .filter(|b| b.stage.starts_with(prefix) && b.rate == rate && b.stage.ends_with(" ADAA") == adaa)
+        .filter(|b| {
+            b.stage.starts_with(prefix) && b.rate == rate && b.stage.ends_with(" ADAA") == adaa
+        })
         .collect();
     assert!(!rows.is_empty(), "no rows for {prefix}");
     rows
@@ -639,7 +1113,10 @@ fn weights(n: usize, scale: f32) -> String {
     let w: Vec<String> = (0..n)
         .map(|_| {
             lcg = lcg.wrapping_mul(1664525).wrapping_add(1013904223);
-            format!("{:.4}", scale * ((lcg >> 8) as f32 / (1u32 << 24) as f32 - 0.5))
+            format!(
+                "{:.4}",
+                scale * ((lcg >> 8) as f32 / (1u32 << 24) as f32 - 0.5)
+            )
         })
         .collect();
     format!("[{}]", w.join(","))
@@ -704,12 +1181,15 @@ fn learned(name: &str) -> Learned {
                     "gated":false,"head_bias":{bias}}}"#
                 )
             };
-            Learned::Nam(random_network(&format!(
-                r#"{{"version":"0.5.4","architecture":"WaveNet","sample_rate":48000,
+            Learned::Nam(random_network(
+                &format!(
+                    r#"{{"version":"0.5.4","architecture":"WaveNet","sample_rate":48000,
                 "config":{{"layers":[{},{}],"head":null,"head_scale":0.02}},"weights":{{w}}}}"#,
-                array(1, 16, 8, false),
-                array(16, 8, 1, true)
-            ), 0.25))
+                    array(1, 16, 8, false),
+                    array(16, 8, 1, true)
+                ),
+                0.25,
+            ))
         }
         "LSTM 1 x 16 (random)" => Learned::Nam(random_network(
             r#"{"version":"0.5.4","architecture":"LSTM","sample_rate":48000,
@@ -740,11 +1220,15 @@ fn measure_learned(name: &str, rate: f64, mode: Mode) -> Measured {
     };
     let network = learned(name);
     let fs = rate as f32;
-    through(&sweep_for(mode, stage_sweep(rate), ANMR_STEPS), mode, move || {
-        let mut net = network.with(policy);
-        net.prepare(fs);
-        move |x: f32| net.tick(x)
-    })
+    through(
+        &sweep_for(mode, stage_sweep(rate), ANMR_STEPS),
+        mode,
+        move || {
+            let mut net = network.with(policy);
+            net.prepare(fs);
+            move |x: f32| net.tick(x)
+        },
+    )
 }
 
 fn check(rows: &[Budget], measure: impl Fn(&str, f64, Mode) -> Measured) {
@@ -893,145 +1377,217 @@ fn oscillators_hold_their_alias_budgets() {
 #[test]
 #[cfg_attr(miri, ignore)]
 fn wdf_diode_clipper_plain_44k_holds_its_alias_budgets() {
-    check_rows(circuit_rows("DiodeClipper x10 (WDF)", 44_100.0, false).into_iter(), measure_circuit);
+    check_rows(
+        circuit_rows("DiodeClipper x10 (WDF)", 44_100.0, false).into_iter(),
+        measure_circuit,
+    );
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn wdf_diode_clipper_adaa_44k_holds_its_alias_budgets() {
-    check_rows(circuit_rows("DiodeClipper x10 (WDF)", 44_100.0, true).into_iter(), measure_circuit);
+    check_rows(
+        circuit_rows("DiodeClipper x10 (WDF)", 44_100.0, true).into_iter(),
+        measure_circuit,
+    );
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn wdf_diode_clipper_plain_48k_holds_its_alias_budgets() {
-    check_rows(circuit_rows("DiodeClipper x10 (WDF)", 48_000.0, false).into_iter(), measure_circuit);
+    check_rows(
+        circuit_rows("DiodeClipper x10 (WDF)", 48_000.0, false).into_iter(),
+        measure_circuit,
+    );
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn wdf_diode_clipper_adaa_48k_holds_its_alias_budgets() {
-    check_rows(circuit_rows("DiodeClipper x10 (WDF)", 48_000.0, true).into_iter(), measure_circuit);
+    check_rows(
+        circuit_rows("DiodeClipper x10 (WDF)", 48_000.0, true).into_iter(),
+        measure_circuit,
+    );
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn dk_diode_clipper_plain_44k_holds_its_alias_budgets() {
-    check_rows(circuit_rows("Circuit<Dk> diode clipper", 44_100.0, false).into_iter(), measure_circuit);
+    check_rows(
+        circuit_rows("Circuit<Dk> diode clipper", 44_100.0, false).into_iter(),
+        measure_circuit,
+    );
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn dk_diode_clipper_adaa_44k_holds_its_alias_budgets() {
-    check_rows(circuit_rows("Circuit<Dk> diode clipper", 44_100.0, true).into_iter(), measure_circuit);
+    check_rows(
+        circuit_rows("Circuit<Dk> diode clipper", 44_100.0, true).into_iter(),
+        measure_circuit,
+    );
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn dk_diode_clipper_plain_48k_holds_its_alias_budgets() {
-    check_rows(circuit_rows("Circuit<Dk> diode clipper", 48_000.0, false).into_iter(), measure_circuit);
+    check_rows(
+        circuit_rows("Circuit<Dk> diode clipper", 48_000.0, false).into_iter(),
+        measure_circuit,
+    );
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn dk_diode_clipper_adaa_48k_holds_its_alias_budgets() {
-    check_rows(circuit_rows("Circuit<Dk> diode clipper", 48_000.0, true).into_iter(), measure_circuit);
+    check_rows(
+        circuit_rows("Circuit<Dk> diode clipper", 48_000.0, true).into_iter(),
+        measure_circuit,
+    );
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn dk_opamp_clipper_plain_44k_holds_its_alias_budgets() {
-    check_rows(circuit_rows("Circuit<Dk> op-amp clipper", 44_100.0, false).into_iter(), measure_circuit);
+    check_rows(
+        circuit_rows("Circuit<Dk> op-amp clipper", 44_100.0, false).into_iter(),
+        measure_circuit,
+    );
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn dk_opamp_clipper_adaa_44k_holds_its_alias_budgets() {
-    check_rows(circuit_rows("Circuit<Dk> op-amp clipper", 44_100.0, true).into_iter(), measure_circuit);
+    check_rows(
+        circuit_rows("Circuit<Dk> op-amp clipper", 44_100.0, true).into_iter(),
+        measure_circuit,
+    );
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn dk_opamp_clipper_plain_48k_holds_its_alias_budgets() {
-    check_rows(circuit_rows("Circuit<Dk> op-amp clipper", 48_000.0, false).into_iter(), measure_circuit);
+    check_rows(
+        circuit_rows("Circuit<Dk> op-amp clipper", 48_000.0, false).into_iter(),
+        measure_circuit,
+    );
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn dk_opamp_clipper_adaa_48k_holds_its_alias_budgets() {
-    check_rows(circuit_rows("Circuit<Dk> op-amp clipper", 48_000.0, true).into_iter(), measure_circuit);
+    check_rows(
+        circuit_rows("Circuit<Dk> op-amp clipper", 48_000.0, true).into_iter(),
+        measure_circuit,
+    );
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn dk_common_cathode_plain_44k_holds_its_alias_budgets() {
-    check_rows(circuit_rows("Circuit<Dk> common cathode", 44_100.0, false).into_iter(), measure_circuit);
+    check_rows(
+        circuit_rows("Circuit<Dk> common cathode", 44_100.0, false).into_iter(),
+        measure_circuit,
+    );
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn dk_common_cathode_adaa_44k_holds_its_alias_budgets() {
-    check_rows(circuit_rows("Circuit<Dk> common cathode", 44_100.0, true).into_iter(), measure_circuit);
+    check_rows(
+        circuit_rows("Circuit<Dk> common cathode", 44_100.0, true).into_iter(),
+        measure_circuit,
+    );
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn dk_common_cathode_plain_48k_holds_its_alias_budgets() {
-    check_rows(circuit_rows("Circuit<Dk> common cathode", 48_000.0, false).into_iter(), measure_circuit);
+    check_rows(
+        circuit_rows("Circuit<Dk> common cathode", 48_000.0, false).into_iter(),
+        measure_circuit,
+    );
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn dk_common_cathode_adaa_48k_holds_its_alias_budgets() {
-    check_rows(circuit_rows("Circuit<Dk> common cathode", 48_000.0, true).into_iter(), measure_circuit);
+    check_rows(
+        circuit_rows("Circuit<Dk> common cathode", 48_000.0, true).into_iter(),
+        measure_circuit,
+    );
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn dk_fuzz_face_plain_44k_holds_its_alias_budgets() {
-    check_rows(circuit_rows("Circuit<Dk> fuzz face", 44_100.0, false).into_iter(), measure_circuit);
+    check_rows(
+        circuit_rows("Circuit<Dk> fuzz face", 44_100.0, false).into_iter(),
+        measure_circuit,
+    );
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn dk_fuzz_face_adaa_44k_holds_its_alias_budgets() {
-    check_rows(circuit_rows("Circuit<Dk> fuzz face", 44_100.0, true).into_iter(), measure_circuit);
+    check_rows(
+        circuit_rows("Circuit<Dk> fuzz face", 44_100.0, true).into_iter(),
+        measure_circuit,
+    );
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn dk_fuzz_face_plain_48k_holds_its_alias_budgets() {
-    check_rows(circuit_rows("Circuit<Dk> fuzz face", 48_000.0, false).into_iter(), measure_circuit);
+    check_rows(
+        circuit_rows("Circuit<Dk> fuzz face", 48_000.0, false).into_iter(),
+        measure_circuit,
+    );
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn dk_fuzz_face_adaa_48k_holds_its_alias_budgets() {
-    check_rows(circuit_rows("Circuit<Dk> fuzz face", 48_000.0, true).into_iter(), measure_circuit);
+    check_rows(
+        circuit_rows("Circuit<Dk> fuzz face", 48_000.0, true).into_iter(),
+        measure_circuit,
+    );
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn dk_tube_screamer_plain_44k_holds_its_alias_budgets() {
-    check_rows(circuit_rows("Circuit<Dk> tube screamer", 44_100.0, false).into_iter(), measure_circuit);
+    check_rows(
+        circuit_rows("Circuit<Dk> tube screamer", 44_100.0, false).into_iter(),
+        measure_circuit,
+    );
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn dk_tube_screamer_adaa_44k_holds_its_alias_budgets() {
-    check_rows(circuit_rows("Circuit<Dk> tube screamer", 44_100.0, true).into_iter(), measure_circuit);
+    check_rows(
+        circuit_rows("Circuit<Dk> tube screamer", 44_100.0, true).into_iter(),
+        measure_circuit,
+    );
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn dk_tube_screamer_plain_48k_holds_its_alias_budgets() {
-    check_rows(circuit_rows("Circuit<Dk> tube screamer", 48_000.0, false).into_iter(), measure_circuit);
+    check_rows(
+        circuit_rows("Circuit<Dk> tube screamer", 48_000.0, false).into_iter(),
+        measure_circuit,
+    );
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn dk_tube_screamer_adaa_48k_holds_its_alias_budgets() {
-    check_rows(circuit_rows("Circuit<Dk> tube screamer", 48_000.0, true).into_iter(), measure_circuit);
+    check_rows(
+        circuit_rows("Circuit<Dk> tube screamer", 48_000.0, true).into_iter(),
+        measure_circuit,
+    );
 }
 
 #[test]

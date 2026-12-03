@@ -11,7 +11,12 @@ pub fn allowed(url: &str) -> Result<(), String> {
     if url.starts_with("https://") {
         return Ok(());
     }
-    let local = ["http://127.0.0.1:", "http://127.0.0.1/", "http://localhost:", "http://localhost/"];
+    let local = [
+        "http://127.0.0.1:",
+        "http://127.0.0.1/",
+        "http://localhost:",
+        "http://localhost/",
+    ];
     if local.iter().any(|p| url.starts_with(p)) {
         return Ok(());
     }
@@ -21,11 +26,28 @@ pub fn allowed(url: &str) -> Result<(), String> {
 /// The arguments every fetch shares: fail on HTTP errors, follow redirects
 /// only to HTTPS, and give up on a connection that stalls for 30 seconds
 /// (a slow but moving download is never cut off).
-const COMMON: [&str; 13] = ["--fail", "--silent", "--show-error", "--location", "--proto-redir", "=https", "--connect-timeout", "20", "--speed-limit", "1", "--speed-time", "30", "--globoff"];
+const COMMON: [&str; 13] = [
+    "--fail",
+    "--silent",
+    "--show-error",
+    "--location",
+    "--proto-redir",
+    "=https",
+    "--connect-timeout",
+    "20",
+    "--speed-limit",
+    "1",
+    "--speed-time",
+    "30",
+    "--globoff",
+];
 
 pub fn bytes(url: &str) -> Result<Vec<u8>, String> {
     allowed(url)?;
-    let mut args: Vec<&dyn AsRef<std::ffi::OsStr>> = COMMON.iter().map(|a| a as &dyn AsRef<std::ffi::OsStr>).collect();
+    let mut args: Vec<&dyn AsRef<std::ffi::OsStr>> = COMMON
+        .iter()
+        .map(|a| a as &dyn AsRef<std::ffi::OsStr>)
+        .collect();
     args.push(&url);
     tool::run("/usr/bin/curl", &args)
 }
@@ -34,14 +56,18 @@ pub fn bytes(url: &str) -> Result<Vec<u8>, String> {
 pub fn file(url: &str, dest: &Path) -> Result<(), String> {
     allowed(url)?;
     let part = dest.with_extension("part");
-    let mut args: Vec<&dyn AsRef<std::ffi::OsStr>> = COMMON.iter().map(|a| a as &dyn AsRef<std::ffi::OsStr>).collect();
+    let mut args: Vec<&dyn AsRef<std::ffi::OsStr>> = COMMON
+        .iter()
+        .map(|a| a as &dyn AsRef<std::ffi::OsStr>)
+        .collect();
     args.extend([&"--output" as &dyn AsRef<std::ffi::OsStr>, &part, &url]);
     let got = tool::run("/usr/bin/curl", &args);
     if let Err(e) = got {
         let _ = std::fs::remove_file(&part);
         return Err(e);
     }
-    std::fs::rename(&part, dest).map_err(|e| format!("could not keep the download {}: {e}", dest.display()))
+    std::fs::rename(&part, dest)
+        .map_err(|e| format!("could not keep the download {}: {e}", dest.display()))
 }
 
 #[cfg(test)]

@@ -9,7 +9,7 @@ use std::num::NonZeroUsize;
 use stave_core::{Event, NoteEvent};
 use stave_host::au::AuInstance;
 use stave_host::config::{HostConfig, SampleRate};
-use stave_host::realtime::{Expression, ExpressionKind, Block, Processor};
+use stave_host::realtime::{Block, Expression, ExpressionKind, Processor};
 
 const RATE: f64 = 48_000.0;
 const BLOCK: usize = 512;
@@ -32,7 +32,13 @@ fn dls() -> Option<Box<dyn Processor>> {
 /// Run `seconds` with a note on at block 0 and off at block `off`,
 /// `expression` sent in block 0 (at the frames it names); the left
 /// channel.
-fn run(p: &mut dyn Processor, seconds: f64, off: usize, key: i16, expression: &[Expression]) -> Vec<f32> {
+fn run(
+    p: &mut dyn Processor,
+    seconds: f64,
+    off: usize,
+    key: i16,
+    expression: &[Expression],
+) -> Vec<f32> {
     let blocks = (seconds * RATE) as usize / BLOCK;
     let mut left = vec![0.0f32; blocks * BLOCK];
     let mut right = vec![0.0f32; BLOCK];
@@ -56,7 +62,10 @@ fn energy(x: &[f32]) -> f64 {
 
 /// Zero crossings per second: a rough pitch.
 fn crossings(x: &[f32]) -> f64 {
-    let n = x.windows(2).filter(|w| (w[0] < 0.0) != (w[1] < 0.0)).count();
+    let n = x
+        .windows(2)
+        .filter(|w| (w[0] < 0.0) != (w[1] < 0.0))
+        .count();
     n as f64 / (x.len() as f64 / RATE)
 }
 
@@ -65,14 +74,27 @@ fn the_sustain_pedal_holds_a_released_note() {
     let Some(mut plain) = dls() else { return };
     let Some(mut pedalled) = dls() else { return };
     let off = 20; // ≈ 0.21 s
-    let sustain = [Expression::new(0, 0, ExpressionKind::Cc { cc: 64, value: 1.0 })];
+    let sustain = [Expression::new(
+        0,
+        0,
+        ExpressionKind::Cc { cc: 64, value: 1.0 },
+    )];
     let a = run(&mut *plain, 1.5, off, 60, &[]);
     let b = run(&mut *pedalled, 1.5, off, 60, &sustain);
     let held = |x: &[f32]| energy(&x[(off * BLOCK) + (0.4 * RATE) as usize..]);
     let before = |x: &[f32]| energy(&x[..off * BLOCK]);
-    eprintln!("before off: {:.3e} vs {:.3e}; after: {:.3e} vs {:.3e}", before(&a), before(&b), held(&a), held(&b));
+    eprintln!(
+        "before off: {:.3e} vs {:.3e}; after: {:.3e} vs {:.3e}",
+        before(&a),
+        before(&b),
+        held(&a),
+        held(&b)
+    );
     assert!(before(&a) > 1e-6, "the note sounds");
-    assert!(held(&b) > 10.0 * held(&a), "with the pedal down the note rings on after its note-off");
+    assert!(
+        held(&b) > 10.0 * held(&a),
+        "with the pedal down the note rings on after its note-off"
+    );
 }
 
 #[test]

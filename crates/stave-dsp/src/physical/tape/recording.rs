@@ -130,9 +130,15 @@ impl Recording {
         }
         let h = self.signal_field * x + bias;
         let (m0, h0) = (self.core.magnetization(), self.core.field());
-        let m = self.core.step_predicted(h, self.secants.get(self.at).copied());
+        let m = self
+            .core
+            .step_predicted(h, self.secants.get(self.at).copied());
         if let Some(secant) = self.secants.get_mut(self.at) {
-            *secant = if h != h0 { (m - m0) / (h - h0) } else { f64::NAN };
+            *secant = if h != h0 {
+                (m - m0) / (h - h0)
+            } else {
+                f64::NAN
+            };
             self.at = (self.at + 1) % self.secants.len();
         }
         (m * self.gain, h)

@@ -23,7 +23,16 @@ pub enum Shape {
 }
 
 impl Shape {
-    pub const ALL: [Shape; 8] = [Shape::Wide(64), Shape::Wide(128), Shape::Wide(256), Shape::Deep, Shape::Skewed, Shape::Bus, Shape::Fan, Shape::FanWide];
+    pub const ALL: [Shape; 8] = [
+        Shape::Wide(64),
+        Shape::Wide(128),
+        Shape::Wide(256),
+        Shape::Deep,
+        Shape::Skewed,
+        Shape::Bus,
+        Shape::Fan,
+        Shape::FanWide,
+    ];
 
     pub fn name(self) -> String {
         match self {

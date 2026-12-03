@@ -23,10 +23,17 @@ pub fn staging_dir(installed: &Path) -> PathBuf {
 }
 
 /// Download `release` into `cache` and stage its app for `installed`.
-pub fn stage(release: &Release, installed: &Path, cache: &Path, trust: Trust) -> Result<Staged, String> {
-    std::fs::create_dir_all(cache).map_err(|e| format!("could not make {}: {e}", cache.display()))?;
+pub fn stage(
+    release: &Release,
+    installed: &Path,
+    cache: &Path,
+    trust: Trust,
+) -> Result<Staged, String> {
+    std::fs::create_dir_all(cache)
+        .map_err(|e| format!("could not make {}: {e}", cache.display()))?;
     let dmg_path = cache.join(format!("Bloom-{}.dmg", release.version));
-    let staged = download_and_extract(release, installed, &dmg_path).and_then(|app| accept(release, installed, app, trust));
+    let staged = download_and_extract(release, installed, &dmg_path)
+        .and_then(|app| accept(release, installed, app, trust));
     let _ = std::fs::remove_file(&dmg_path);
     if staged.is_err() {
         let _ = std::fs::remove_dir_all(staging_dir(installed));
@@ -34,24 +41,44 @@ pub fn stage(release: &Release, installed: &Path, cache: &Path, trust: Trust) ->
     staged
 }
 
-fn download_and_extract(release: &Release, installed: &Path, dmg_path: &Path) -> Result<PathBuf, String> {
+fn download_and_extract(
+    release: &Release,
+    installed: &Path,
+    dmg_path: &Path,
+) -> Result<PathBuf, String> {
     fetch::file(&release.url, dmg_path)?;
     digest::check(dmg_path, release.size, &release.sha256)?;
     let dir = staging_dir(installed);
     let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).map_err(|e| format!("Bloom cannot update itself in {}: {e}", installed.parent().unwrap_or(installed).display()))?;
+    std::fs::create_dir_all(&dir).map_err(|e| {
+        format!(
+            "Bloom cannot update itself in {}: {e}",
+            installed.parent().unwrap_or(installed).display()
+        )
+    })?;
     dmg::extract_app(dmg_path, &dir)
 }
 
-fn accept(release: &Release, installed: &Path, app: PathBuf, trust: Trust) -> Result<Staged, String> {
+fn accept(
+    release: &Release,
+    installed: &Path,
+    app: PathBuf,
+    trust: Trust,
+) -> Result<Staged, String> {
     let (want, got) = (bundle::identifier(installed)?, bundle::identifier(&app)?);
     if want != got {
         return Err(format!("the update is {got}, not {want}"));
     }
     let version = bundle::version(&app)?;
     if version != release.version {
-        return Err(format!("the update is version {version}; the appcast says {}", release.version));
+        return Err(format!(
+            "the update is version {version}; the appcast says {}",
+            release.version
+        ));
     }
     trust(&app)?;
-    Ok(Staged { app, release: release.clone() })
+    Ok(Staged {
+        app,
+        release: release.clone(),
+    })
 }

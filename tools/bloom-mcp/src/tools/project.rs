@@ -67,11 +67,22 @@ pub fn tools() -> Vec<Tool> {
 fn status(b: &mut Bloom, _: &Value) -> Result<Value, String> {
     let state = b.state()?;
     let (mode, binary) = match &b.link {
-        Link::Started { started, .. } => ("started headless by this server (stops when the server exits)", Some(started.binary.display().to_string())),
+        Link::Started { started, .. } => (
+            "started headless by this server (stops when the server exits)",
+            Some(started.binary.display().to_string()),
+        ),
         _ => ("attached to a running Bloom", None),
     };
     let d = &state["device"];
-    let audio = if d["sample_rate"].as_f64().unwrap_or(0.0) > 0.0 { format!("{} at {} Hz", d["output"].as_str().unwrap_or(""), d["sample_rate"]) } else { "not running yet".into() };
+    let audio = if d["sample_rate"].as_f64().unwrap_or(0.0) > 0.0 {
+        format!(
+            "{} at {} Hz",
+            d["output"].as_str().unwrap_or(""),
+            d["sample_rate"]
+        )
+    } else {
+        "not running yet".into()
+    };
     let folder = state["folder"].as_str().unwrap_or("");
     let mut out = json!({
         "connected": true,
@@ -96,7 +107,11 @@ fn status(b: &mut Bloom, _: &Value) -> Result<Value, String> {
 
 fn get_state(b: &mut Bloom, a: &Value) -> Result<Value, String> {
     let state = b.state()?;
-    Ok(view::summary(&state, flag(a, "include_notes")?.unwrap_or(false), b.scratch().as_deref()))
+    Ok(view::summary(
+        &state,
+        flag(a, "include_notes")?.unwrap_or(false),
+        b.scratch().as_deref(),
+    ))
 }
 
 fn describe(b: &mut Bloom, _: &Value) -> Result<Value, String> {
@@ -114,11 +129,18 @@ fn opened(state: &Value) -> Value {
 }
 
 fn absolute(dir: &str) -> Result<String, String> {
-    if Path::new(dir).is_absolute() { Ok(dir.to_string()) } else { Err(format!("dir must be an absolute path, not `{dir}`")) }
+    if Path::new(dir).is_absolute() {
+        Ok(dir.to_string())
+    } else {
+        Err(format!("dir must be an absolute path, not `{dir}`"))
+    }
 }
 
 fn new_project(b: &mut Bloom, a: &Value) -> Result<Value, String> {
-    let mut q = vec![("template", text(a, "template")?.unwrap_or_else(|| "Default".into()))];
+    let mut q = vec![(
+        "template",
+        text(a, "template")?.unwrap_or_else(|| "Default".into()),
+    )];
     if let Some(d) = text(a, "dir")? {
         q.push(("dir", absolute(&d)?));
     }

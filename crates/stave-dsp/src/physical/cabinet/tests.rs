@@ -1,7 +1,7 @@
 use super::*;
 use crate::kernel::node::Stage;
-use crate::primitives::spectral::ImpulseResponse;
 use crate::physical::speaker::{Driver, LargeSignal, ThieleSmall};
+use crate::primitives::spectral::ImpulseResponse;
 use crate::primitives::time::interpolators::{Interpolator, Sinc};
 use core::f64::consts::TAU;
 
@@ -15,7 +15,11 @@ fn all_pole(len: usize, delay: usize, tune: f64) -> Vec<f32> {
     if delay < len {
         h[delay] = 1.0;
     }
-    for (hz, r) in [(110.0 * tune, 0.995), (1_900.0 * tune, 0.985), (3_400.0 / tune, 0.97)] {
+    for (hz, r) in [
+        (110.0 * tune, 0.995),
+        (1_900.0 * tune, 0.985),
+        (3_400.0 / tune, 0.97),
+    ] {
         let w = TAU * hz / RATE;
         let (a1, a2) = (-2.0 * r * w.cos(), r * r);
         let (mut y1, mut y2) = (0.0, 0.0);
@@ -41,11 +45,20 @@ fn smooth(len: usize, delay: f64) -> Vec<f64> {
                 return 0.0;
             }
             let rise = 0.6e-3;
-            let env = if t < rise { 0.5 - 0.5 * (core::f64::consts::PI * t / rise).cos() } else { 1.0 };
-            let body: f64 = [(180.0, 60.0, 1.0), (1_300.0, 300.0, 0.6), (2_700.0, 500.0, 0.5), (5_000.0, 900.0, 0.2)]
-                .iter()
-                .map(|&(hz, sigma, amp)| amp * (-sigma * t).exp() * (TAU * hz * t).sin())
-                .sum();
+            let env = if t < rise {
+                0.5 - 0.5 * (core::f64::consts::PI * t / rise).cos()
+            } else {
+                1.0
+            };
+            let body: f64 = [
+                (180.0, 60.0, 1.0),
+                (1_300.0, 300.0, 0.6),
+                (2_700.0, 500.0, 0.5),
+                (5_000.0, 900.0, 0.2),
+            ]
+            .iter()
+            .map(|&(hz, sigma, amp)| amp * (-sigma * t).exp() * (TAU * hz * t).sin())
+            .sum();
             env * body
         })
         .collect()
@@ -57,7 +70,9 @@ fn to_f32(v: &[f64]) -> Vec<f32> {
 
 /// The stage's impulse response, `len` samples.
 fn impulse(stage: &mut impl Stage, len: usize) -> Vec<f64> {
-    (0..len).map(|n| f64::from(stage.tick(if n == 0 { 1.0 } else { 0.0 }))).collect()
+    (0..len)
+        .map(|n| f64::from(stage.tick(if n == 0 { 1.0 } else { 0.0 })))
+        .collect()
 }
 
 fn db(x: f64) -> f64 {
@@ -113,7 +128,13 @@ fn arrivals_are_recovered() {
 
 #[test]
 fn a_captured_position_is_its_capture() {
-    let (h0, h1) = (smooth(3_000, 9.37), smooth(3_000, 23.0).iter().map(|v| 0.5 * v).collect::<Vec<_>>());
+    let (h0, h1) = (
+        smooth(3_000, 9.37),
+        smooth(3_000, 23.0)
+            .iter()
+            .map(|v| 0.5 * v)
+            .collect::<Vec<_>>(),
+    );
     let mut worst = f64::NEG_INFINITY;
     for (at, h) in [(0.0, &h0), (1.0, &h1)] {
         let mut cab = Captured::new(vec![vec![
@@ -142,7 +163,11 @@ fn placement_interpolates_the_arrival() {
     cab.prepare(RATE as f32);
     let y = impulse(&mut cab, n);
     let want = smooth(n, 21.25);
-    let comb: Vec<f64> = smooth(n, 12.0).iter().zip(smooth(n, 30.5)).map(|(a, b)| 0.5 * (a + b)).collect();
+    let comb: Vec<f64> = smooth(n, 12.0)
+        .iter()
+        .zip(smooth(n, 30.5))
+        .map(|(a, b)| 0.5 * (a + b))
+        .collect();
     let (shape, naive) = (residual(&y, &want), residual(&comb, &want));
     eprintln!("halfway: {shape:.1} dB from the shape at the halfway arrival (a plain blend: {naive:.1} dB)");
     assert!(shape < -60.0, "{shape}");
@@ -154,8 +179,14 @@ fn aligned_microphones_null() {
     for (d0, d1, budget) in [(4.0, 19.0, -95.0), (4.0, 17.62, -70.0)] {
         let run = |timing| {
             let mut cab = Captured::new(vec![
-                vec![Position::new(0.0, ImpulseResponse::mono(&to_f32(&smooth(8_192, d0))))],
-                vec![Position::new(0.0, ImpulseResponse::mono(&to_f32(&smooth(8_192, d1))))],
+                vec![Position::new(
+                    0.0,
+                    ImpulseResponse::mono(&to_f32(&smooth(8_192, d0))),
+                )],
+                vec![Position::new(
+                    0.0,
+                    ImpulseResponse::mono(&to_f32(&smooth(8_192, d1))),
+                )],
             ]);
             cab.set_timing(timing);
             cab.set_gain(1, 1.0, true);
@@ -164,7 +195,10 @@ fn aligned_microphones_null() {
         };
         let one = smooth(8_192, d0);
         // The pair's sum against one microphone alone, dB.
-        let level = |y: &[f64]| 10.0 * (y.iter().map(|v| v * v).sum::<f64>() / one.iter().map(|v| v * v).sum::<f64>()).log10();
+        let level = |y: &[f64]| {
+            10.0 * (y.iter().map(|v| v * v).sum::<f64>() / one.iter().map(|v| v * v).sum::<f64>())
+                .log10()
+        };
         let null = level(&run(Timing::Aligned));
         // As captured, the inverted pair is a comb, not a null.
         let comb = level(&run(Timing::AsCaptured));
@@ -177,8 +211,11 @@ fn aligned_microphones_null() {
 #[test]
 fn minimum_phase_shapes_keep_the_magnitude() {
     let h = smooth(8_192, 15.0);
-    let mut cab = Captured::new(vec![vec![Position::new(0.0, ImpulseResponse::mono(&to_f32(&h)))]])
-        .with_shape(Shape::MinimumPhase);
+    let mut cab = Captured::new(vec![vec![Position::new(
+        0.0,
+        ImpulseResponse::mono(&to_f32(&h)),
+    )]])
+    .with_shape(Shape::MinimumPhase);
     cab.prepare(RATE as f32);
     let y = impulse(&mut cab, 8_192);
     let mag = |v: &[f64]| {
@@ -191,7 +228,13 @@ fn minimum_phase_shapes_keep_the_magnitude() {
     };
     let (a, b) = (mag(&y), mag(&h));
     let peak = b.iter().fold(0.0f64, |m, &v| m.max(v));
-    let worst = a.iter().zip(&b).take(7_400).filter(|(_, &w)| w > 1e-2 * peak).map(|(x, w)| db(x / w).abs()).fold(0.0, f64::max);
+    let worst = a
+        .iter()
+        .zip(&b)
+        .take(7_400)
+        .filter(|(_, &w)| w > 1e-2 * peak)
+        .map(|(x, w)| db(x / w).abs())
+        .fold(0.0, f64::max);
     eprintln!("minimum-phase shape: magnitude within {worst:.4} dB to 0.45 fs");
     assert!(worst < 0.05, "{worst}");
 }
@@ -200,8 +243,11 @@ fn minimum_phase_shapes_keep_the_magnitude() {
 fn matched_levels_have_equal_energy() {
     let quiet: Vec<f32> = all_pole(4_096, 3, 1.0).iter().map(|v| 0.1 * v).collect();
     let loud = all_pole(4_096, 3, 1.3);
-    let mut cab = Captured::new(vec![vec![Position::new(0.0, ImpulseResponse::mono(&quiet))], vec![Position::new(0.0, ImpulseResponse::mono(&loud))]])
-        .with_level(Level::Matched);
+    let mut cab = Captured::new(vec![
+        vec![Position::new(0.0, ImpulseResponse::mono(&quiet))],
+        vec![Position::new(0.0, ImpulseResponse::mono(&loud))],
+    ])
+    .with_level(Level::Matched);
     let energy = |cab: &mut Captured, mic: usize| {
         cab.set_gain(mic, 1.0, false);
         cab.set_gain(1 - mic, 0.0, false);
@@ -221,7 +267,15 @@ fn placement_moves_are_click_free() {
     // carrier stays far below a hard cut's.
     let positions = vec![
         Position::new(0.0, ImpulseResponse::mono(&to_f32(&smooth(2_048, 6.0)))),
-        Position::new(1.0, ImpulseResponse::mono(&to_f32(&smooth(2_048, 26.0).iter().map(|v| 0.7 * v).collect::<Vec<_>>()))),
+        Position::new(
+            1.0,
+            ImpulseResponse::mono(&to_f32(
+                &smooth(2_048, 26.0)
+                    .iter()
+                    .map(|v| 0.7 * v)
+                    .collect::<Vec<_>>(),
+            )),
+        ),
     ];
     let mut cab = Captured::new(vec![positions]);
     cab.prepare(RATE as f32);
@@ -232,9 +286,15 @@ fn placement_moves_are_click_free() {
         if k >= 12_000 && k % 512 == 0 && k < 36_000 {
             cab.set_placement(0, (k - 12_000) as f32 / 24_000.0);
         }
-        y.push(f64::from(cab.tick((TAU * hz * k as f64 / RATE).sin() as f32)));
+        y.push(f64::from(
+            cab.tick((TAU * hz * k as f64 / RATE).sin() as f32),
+        ));
     }
-    let d2 = |v: &[f64]| v.windows(3).map(|w| (w[0] - 2.0 * w[1] + w[2]).abs()).fold(0.0, f64::max);
+    let d2 = |v: &[f64]| {
+        v.windows(3)
+            .map(|w| (w[0] - 2.0 * w[1] + w[2]).abs())
+            .fold(0.0, f64::max)
+    };
     let (steady, moving) = (d2(&y[6_000..12_000]), d2(&y[12_000..40_000]));
     eprintln!("largest second difference: steady {steady:.4}, moving {moving:.4}");
     assert!(moving < 1.5 * steady, "{moving} vs {steady}");
@@ -257,9 +317,24 @@ fn piston(x: f64) -> f64 {
 fn off_axis_lowpass_meets_the_piston() {
     assert!((piston(PISTON_MINUS_3_DB) - core::f64::consts::FRAC_1_SQRT_2).abs() < 1e-7);
     let ts = ThieleSmall::JENSEN_C12N_LR2;
-    let placement = Placement { distance: 0.05, offset: 0.06, pattern: Pattern::OMNI };
-    let mut on = CloseMic::new(Driver::new(ts, LargeSignal::LINEAR), Placement { offset: 0.0, ..placement }, Breakup::NONE);
-    let mut off = CloseMic::new(Driver::new(ts, LargeSignal::LINEAR), placement, Breakup::NONE);
+    let placement = Placement {
+        distance: 0.05,
+        offset: 0.06,
+        pattern: Pattern::OMNI,
+    };
+    let mut on = CloseMic::new(
+        Driver::new(ts, LargeSignal::LINEAR),
+        Placement {
+            offset: 0.0,
+            ..placement
+        },
+        Breakup::NONE,
+    );
+    let mut off = CloseMic::new(
+        Driver::new(ts, LargeSignal::LINEAR),
+        placement,
+        Breakup::NONE,
+    );
     on.prepare(RATE as f32);
     off.prepare(RATE as f32);
     let (a, r) = (ts.radius(), placement.distance);
@@ -320,8 +395,16 @@ fn close_mic_is_the_piston_on_axis() {
     let mut worst = 0.0f64;
     for pattern in [Pattern::OMNI, Pattern::CARDIOID, Pattern::FIGURE_EIGHT] {
         for distance in [0.025, 0.1, 0.5] {
-            let placement = Placement { distance, offset: 0.0, pattern };
-            let mut m = CloseMic::new(Driver::new(ThieleSmall::JENSEN_C12N_LR2, LargeSignal::LINEAR), placement, Breakup::NONE);
+            let placement = Placement {
+                distance,
+                offset: 0.0,
+                pattern,
+            };
+            let mut m = CloseMic::new(
+                Driver::new(ThieleSmall::JENSEN_C12N_LR2, LargeSignal::LINEAR),
+                placement,
+                Breakup::NONE,
+            );
             m.prepare(RATE as f32);
             for hz in [60.0f64, 150.0, 700.0, 2_500.0, 9_000.0] {
                 m.reset();
@@ -375,7 +458,11 @@ fn proximity_effect_matches_the_formula() {
         let make = |pattern| {
             let mut m = CloseMic::new(
                 Driver::new(ThieleSmall::JENSEN_C12N_LR2, LargeSignal::LINEAR),
-                Placement { distance: r, offset: 0.0, pattern },
+                Placement {
+                    distance: r,
+                    offset: 0.0,
+                    pattern,
+                },
                 Breakup::NONE,
             );
             m.prepare(RATE as f32);

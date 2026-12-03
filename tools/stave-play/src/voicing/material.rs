@@ -16,8 +16,13 @@ use super::sha256;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", tag = "kind")]
 pub enum Source {
-    Builtin { name: String },
-    File { path: PathBuf, file_sha256: String },
+    Builtin {
+        name: String,
+    },
+    File {
+        path: PathBuf,
+        file_sha256: String,
+    },
     /// Item `index` of a corpus role (`crates/stave-test/corpus.spec`),
     /// its excerpt, every file named with its locked SHA-256 (`None`:
     /// the lock does not pin the role).
@@ -144,12 +149,18 @@ impl Material {
         let corpus = Corpus::open().map_err(|s| err(s.0))?;
         if corpus.spec.role(role).is_none() {
             let names: Vec<&str> = corpus.spec.roles.iter().map(|r| r.name.as_str()).collect();
-            return Err(err(format!("no corpus role {role} (roles: {})", names.join(", "))));
+            return Err(err(format!(
+                "no corpus role {role} (roles: {})",
+                names.join(", ")
+            )));
         }
         let items = corpus.role(role).map_err(|s| err(s.0))?;
-        let item = items
-            .get(index)
-            .ok_or_else(|| err(format!("role {role} has {} items; #{index} is past them", items.len())))?;
+        let item = items.get(index).ok_or_else(|| {
+            err(format!(
+                "role {role} has {} items; #{index} is past them",
+                items.len()
+            ))
+        })?;
         let m = corpus.load(item).map_err(err)?;
         let original_rate = f64::from(m.rate);
         let channels = m.at_rate(sample_rate);
@@ -168,7 +179,10 @@ impl Material {
             channels,
         };
         if out.seconds() < 0.4 {
-            return Err(MaterialError::TooShort { name, seconds: out.seconds() });
+            return Err(MaterialError::TooShort {
+                name,
+                seconds: out.seconds(),
+            });
         }
         Ok(out)
     }
@@ -233,7 +247,10 @@ mod tests {
     #[test]
     fn roles_parse() {
         assert_eq!(parse_role("role:mix_bus"), Some(("mix_bus".into(), 0)));
-        assert_eq!(parse_role("role:guitar_di#3"), Some(("guitar_di".into(), 3)));
+        assert_eq!(
+            parse_role("role:guitar_di#3"),
+            Some(("guitar_di".into(), 3))
+        );
         assert_eq!(parse_role("role:x#y"), None);
         assert_eq!(parse_role("drum loop"), None);
     }
@@ -241,8 +258,13 @@ mod tests {
     #[test]
     fn an_absent_role_says_so() {
         // With or without a library: never a panic, always a reason.
-        let e = Material::corpus("no_such_role", 0, 48_000.0).unwrap_err().to_string();
-        assert!(e.contains("library absent") || e.contains("no corpus role no_such_role"), "{e}");
+        let e = Material::corpus("no_such_role", 0, 48_000.0)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            e.contains("library absent") || e.contains("no corpus role no_such_role"),
+            "{e}"
+        );
     }
 
     #[test]
@@ -259,11 +281,23 @@ mod tests {
         let b = Material::file(&path, 48_000.0).unwrap();
         assert_eq!(a.pcm_sha256, b.pcm_sha256);
         assert_eq!(a.channels.len(), 1);
-        let Source::File { file_sha256, .. } = &a.source else { panic!() };
+        let Source::File { file_sha256, .. } = &a.source else {
+            panic!()
+        };
         assert_eq!(file_sha256.len(), 64);
         let short = dir.join("short.wav");
-        wav::write(&short, &wav::Audio { sample_rate: 48_000, channels: vec![vec![0.1; 100]] }).unwrap();
-        assert!(matches!(Material::file(&short, 48_000.0), Err(MaterialError::TooShort { .. })));
+        wav::write(
+            &short,
+            &wav::Audio {
+                sample_rate: 48_000,
+                channels: vec![vec![0.1; 100]],
+            },
+        )
+        .unwrap();
+        assert!(matches!(
+            Material::file(&short, 48_000.0),
+            Err(MaterialError::TooShort { .. })
+        ));
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

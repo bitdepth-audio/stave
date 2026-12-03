@@ -8,7 +8,10 @@ use std::collections::HashSet;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use bitdepth_engine::{Engine, EngineConfig, ExecMode, GraphDesc, NodeId, ProcessContext, Processor, ThreadHooks, WaitStrategy};
+use bitdepth_engine::{
+    Engine, EngineConfig, ExecMode, GraphDesc, NodeId, ProcessContext, Processor, ThreadHooks,
+    WaitStrategy,
+};
 use common::{render, thread_tag, Fan, Noise};
 
 /// What a `Watch` saw: every `prepare` and the largest block.
@@ -28,14 +31,24 @@ struct Watch {
 impl Watch {
     fn new() -> (Self, Arc<Mutex<Seen>>) {
         let seen = Arc::new(Mutex::new(Seen::default()));
-        (Self { seen: seen.clone(), rate: 0.0 }, seen)
+        (
+            Self {
+                seen: seen.clone(),
+                rate: 0.0,
+            },
+            seen,
+        )
     }
 }
 
 impl Processor for Watch {
     fn prepare(&mut self, sample_rate: f64, max_block: usize) {
         self.rate = sample_rate;
-        self.seen.lock().unwrap().prepares.push((sample_rate, max_block));
+        self.seen
+            .lock()
+            .unwrap()
+            .prepares
+            .push((sample_rate, max_block));
     }
     fn latency(&self) -> u32 {
         (self.rate / 1000.0) as u32
@@ -65,21 +78,38 @@ fn graph(watch: Option<Watch>) -> GraphDesc {
 
 #[test]
 fn reconfigure_reprepares_resizes_and_reaches_compiles() {
-    for exec in [ExecMode::Serial, ExecMode::Parallel { workers: 3, wait: WaitStrategy::Park }] {
+    for exec in [
+        ExecMode::Serial,
+        ExecMode::Parallel {
+            workers: 3,
+            wait: WaitStrategy::Park,
+        },
+    ] {
         let (mut h, mut a) = Engine::new(EngineConfig::new(44_100.0, 64).with_exec(exec));
         let (watch, seen) = Watch::new();
         assert_eq!(h.submit(graph(Some(watch))).unwrap().output_latency, 44);
         render(&mut a, 4, 256, 2);
-        assert_eq!(seen.lock().unwrap().max_frames, 64, "256-frame calls run as 64-frame blocks");
+        assert_eq!(
+            seen.lock().unwrap().max_frames,
+            64,
+            "256-frame calls run as 64-frame blocks"
+        );
 
         a.reconfigure(96_000.0, 256);
         assert_eq!((a.sample_rate(), a.max_block()), (96_000.0, 256));
-        assert_eq!(seen.lock().unwrap().prepares, vec![(44_100.0, 64), (96_000.0, 256)]);
+        assert_eq!(
+            seen.lock().unwrap().prepares,
+            vec![(44_100.0, 64), (96_000.0, 256)]
+        );
         let cenv = h.compile_env();
         assert_eq!((cenv.sample_rate, cenv.max_block), (96_000.0, 256));
 
         let out = render(&mut a, 4, 256, 2);
-        assert_eq!(seen.lock().unwrap().max_frames, 256, "buffers now hold 256 frames");
+        assert_eq!(
+            seen.lock().unwrap().max_frames,
+            256,
+            "buffers now hold 256 frames"
+        );
         assert!(out[0].iter().any(|&x| x != 0.0));
 
         // The kept processor's latency moved with the rate: the next
@@ -106,7 +136,10 @@ fn reconfigure_adopts_pending_schedules_first() {
     // re-prepare its processor rather than leave it at the old size.
     a.reconfigure(44_100.0, 512);
     assert_eq!(a.generation(), 1);
-    assert_eq!(seen.lock().unwrap().prepares, vec![(48_000.0, 64), (44_100.0, 512)]);
+    assert_eq!(
+        seen.lock().unwrap().prepares,
+        vec![(48_000.0, 64), (44_100.0, 512)]
+    );
     render(&mut a, 2, 512, 2);
     assert_eq!(seen.lock().unwrap().max_frames, 512);
 }
@@ -115,20 +148,30 @@ fn reconfigure_adopts_pending_schedules_first() {
 fn rehook_runs_the_new_hook_once_on_every_worker() {
     let first = Arc::new(Mutex::new(Vec::new()));
     let f = first.clone();
-    let mut cfg = EngineConfig::new(48_000.0, 64).with_exec(ExecMode::Parallel { workers: 4, wait: WaitStrategy::Park });
-    cfg.hooks = ThreadHooks { on_worker_start: Arc::new(move |i| f.lock().unwrap().push((i, thread_tag()))) };
+    let mut cfg = EngineConfig::new(48_000.0, 64).with_exec(ExecMode::Parallel {
+        workers: 4,
+        wait: WaitStrategy::Park,
+    });
+    cfg.hooks = ThreadHooks {
+        on_worker_start: Arc::new(move |i| f.lock().unwrap().push((i, thread_tag()))),
+    };
     let (mut h, mut a) = Engine::new(cfg);
     // Straight after spawn, before the first hooks may even have run.
     let second = Arc::new(Mutex::new(Vec::new()));
     let s = second.clone();
-    a.rehook(ThreadHooks { on_worker_start: Arc::new(move |i| s.lock().unwrap().push((i, thread_tag()))) });
+    a.rehook(ThreadHooks {
+        on_worker_start: Arc::new(move |i| s.lock().unwrap().push((i, thread_tag()))),
+    });
     assert!(a.threads_ready());
     let mut first = first.lock().unwrap().clone();
     let mut second = second.lock().unwrap().clone();
     first.sort_unstable();
     second.sort_unstable();
     assert_eq!(first.iter().map(|x| x.0).collect::<Vec<_>>(), vec![1, 2, 3]);
-    assert_eq!(first, second, "each worker ran the new hook once, on its own thread");
+    assert_eq!(
+        first, second,
+        "each worker ran the new hook once, on its own thread"
+    );
 
     // Rehook again later, then run blocks: workers still take work.
     let runs = Arc::new(AtomicUsize::new(0));

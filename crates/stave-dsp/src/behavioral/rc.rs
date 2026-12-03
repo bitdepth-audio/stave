@@ -3,8 +3,8 @@
 use crate::behavioral::curve::Curve;
 use crate::kernel::node::{Stage, Tail};
 use crate::primitives::solve::NewtonStats;
-use crate::units::Seconds;
 use crate::units::ms;
+use crate::units::Seconds;
 
 /// A clipper's charge time, conduction threshold and knee hardness
 /// (higher = more abrupt, more diode-like).
@@ -173,7 +173,10 @@ impl NonlinearRc {
     /// Diode-pair preset: conduction turns on past ±`threshold` with the
     /// given knee hardness (higher = more abrupt, more diode-like).
     pub fn diode_clipper(config: &RcClipperConfig) -> Self {
-        let mut rc = Self::from_conductance(ms(f64::from(Seconds::new(f64::from(config.tau_ms) / 1e3))), |u| u);
+        let mut rc = Self::from_conductance(
+            ms(f64::from(Seconds::new(f64::from(config.tau_ms) / 1e3))),
+            |u| u,
+        );
         rc.set_diode_clipper(config);
         rc
     }
@@ -292,7 +295,8 @@ impl Stage for NonlinearRc {
         }
         Tail::from_time_constant(
             Seconds::new(f64::from(self.tau_ms) * 1e-3 / slope),
-            self.sample_rate as f32,)
+            self.sample_rate as f32,
+        )
     }
 }
 

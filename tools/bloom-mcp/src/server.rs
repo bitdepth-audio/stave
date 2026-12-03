@@ -27,19 +27,32 @@ pub struct Server {
 /// A tool's answer as MCP content.
 fn tool_result(r: Result<Value, String>) -> Value {
     match r {
-        Ok(Value::String(s)) => json!({ "content": [{ "type": "text", "text": s }], "isError": false }),
-        Ok(v) => json!({ "content": [{ "type": "text", "text": v.to_string() }], "isError": false }),
+        Ok(Value::String(s)) => {
+            json!({ "content": [{ "type": "text", "text": s }], "isError": false })
+        }
+        Ok(v) => {
+            json!({ "content": [{ "type": "text", "text": v.to_string() }], "isError": false })
+        }
         Err(e) => json!({ "content": [{ "type": "text", "text": e }], "isError": true }),
     }
 }
 
 impl Server {
     pub fn handle(&mut self, msg: Message) -> Option<Value> {
-        let Message::Request { id, method, params } = msg else { return None };
+        let Message::Request { id, method, params } = msg else {
+            return None;
+        };
         Some(match method.as_str() {
             "initialize" => {
-                let asked = params.get("protocolVersion").and_then(Value::as_str).unwrap_or(VERSIONS[0]);
-                let version = VERSIONS.iter().find(|v| **v == asked).copied().unwrap_or(VERSIONS[0]);
+                let asked = params
+                    .get("protocolVersion")
+                    .and_then(Value::as_str)
+                    .unwrap_or(VERSIONS[0]);
+                let version = VERSIONS
+                    .iter()
+                    .find(|v| **v == asked)
+                    .copied()
+                    .unwrap_or(VERSIONS[0]);
                 rpc::result(
                     &id,
                     json!({
@@ -51,9 +64,15 @@ impl Server {
                 )
             }
             "ping" => rpc::result(&id, json!({})),
-            "tools/list" => rpc::result(&id, json!({ "tools": tools::all().iter().map(tools::Tool::listing).collect::<Vec<_>>() })),
+            "tools/list" => rpc::result(
+                &id,
+                json!({ "tools": tools::all().iter().map(tools::Tool::listing).collect::<Vec<_>>() }),
+            ),
             "tools/call" => {
-                let name = params.get("name").and_then(Value::as_str).unwrap_or_default();
+                let name = params
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
                 let args = params.get("arguments").cloned().unwrap_or(Value::Null);
                 match tools::call(&mut self.bloom, name, &args) {
                     Some(r) => rpc::result(&id, tool_result(r)),
@@ -62,7 +81,11 @@ impl Server {
             }
             "resources/list" => rpc::result(&id, json!({ "resources": [] })),
             "prompts/list" => rpc::result(&id, json!({ "prompts": [] })),
-            other => rpc::error(&id, rpc::METHOD_NOT_FOUND, format!("method not found: {other}")),
+            other => rpc::error(
+                &id,
+                rpc::METHOD_NOT_FOUND,
+                format!("method not found: {other}"),
+            ),
         })
     }
 
@@ -90,13 +113,28 @@ mod tests {
 
     fn server() -> Server {
         // A port nothing listens on, attach only: no Bloom is ever started.
-        Server { bloom: Bloom::new(Options { port: 1, launch_port: 1, attach: true, launch: Launch { binary: None, profile: None, audio: false } }) }
+        Server {
+            bloom: Bloom::new(Options {
+                port: 1,
+                launch_port: 1,
+                attach: true,
+                launch: Launch {
+                    binary: None,
+                    profile: None,
+                    audio: false,
+                },
+            }),
+        }
     }
 
     fn exchange(lines: &str) -> Vec<Value> {
         let mut out = Vec::new();
         server().serve(lines.as_bytes(), &mut out).unwrap();
-        String::from_utf8(out).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect()
+        String::from_utf8(out)
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect()
     }
 
     #[test]
@@ -120,8 +158,14 @@ mod tests {
         assert_eq!(replies[0]["result"]["serverInfo"]["name"], "bloom");
         assert!(replies[1]["result"]["tools"].as_array().unwrap().len() >= 30);
         let status = &replies[2]["result"];
-        assert_eq!(status["isError"], true, "no Bloom on port 1: a tool error, not a protocol error");
-        assert!(status["content"][0]["text"].as_str().unwrap().contains("no Bloom is listening on port 1"));
+        assert_eq!(
+            status["isError"], true,
+            "no Bloom on port 1: a tool error, not a protocol error"
+        );
+        assert!(status["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("no Bloom is listening on port 1"));
         assert_eq!(replies[3]["error"]["code"], rpc::INVALID_PARAMS);
         assert_eq!(replies[4]["error"]["code"], rpc::METHOD_NOT_FOUND);
     }

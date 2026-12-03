@@ -2,9 +2,9 @@
 //! world-class limits — flatness, transparency, latency exactness, and
 //! alias rejection versus a Butterworth IIR oversampler.
 
+use stave_dsp::units::Hz;
 use stave_dsp::{Biquad, FilterSpec, Oversampled2x, Stage};
 use stave_measure::tone_window::ToneWindow;
-use stave_dsp::units::Hz;
 
 /// The interior that passes its input through.
 struct Identity;

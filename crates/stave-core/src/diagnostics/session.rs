@@ -27,7 +27,10 @@ impl Session {
         let on = std::env::var_os("STAVE_EVENTS").is_some_and(|v| !v.is_empty());
         let file = on.then(super::log_dir).flatten().map(|dir| {
             let n = INSTANCES.fetch_add(1, Ordering::Relaxed);
-            Mutex::new((dir.join(format!("{id}-{}-{n}.events", std::process::id())), 0))
+            Mutex::new((
+                dir.join(format!("{id}-{}-{n}.events", std::process::id())),
+                0,
+            ))
         });
         Session { file }
     }
@@ -69,9 +72,14 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("stave-session-{}", std::process::id()));
         let path = dir.join("one.events");
         let _ = std::fs::remove_file(&path);
-        let session = Session { file: Some(Mutex::new((path.clone(), 0))) };
+        let session = Session {
+            file: Some(Mutex::new((path.clone(), 0))),
+        };
         let t = Telemetry::new();
-        t.event(Event::Prepare { sample_rate: 48_000.0, max_block: 128 });
+        t.event(Event::Prepare {
+            sample_rate: 48_000.0,
+            max_block: 128,
+        });
         t.event(Event::Begin(3));
         session.flush(t.events());
         t.event(Event::End(3));
@@ -81,7 +89,15 @@ mod tests {
         let trace: Trace = std::fs::read_to_string(&path).unwrap().parse().unwrap();
         assert_eq!(
             trace.events(),
-            [Event::Prepare { sample_rate: 48_000.0, max_block: 128 }, Event::Begin(3), Event::End(3), Event::Release]
+            [
+                Event::Prepare {
+                    sample_rate: 48_000.0,
+                    max_block: 128
+                },
+                Event::Begin(3),
+                Event::End(3),
+                Event::Release
+            ]
         );
         assert_eq!(check(&trace), vec![]);
         let _ = std::fs::remove_dir_all(&dir);

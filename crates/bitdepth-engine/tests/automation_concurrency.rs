@@ -16,7 +16,9 @@ const READS: usize = 1_000_000;
 /// different lists) evaluates somewhere to a value that is not one
 /// list's signature everywhere.
 fn list(k: u32) -> Vec<Point> {
-    (0..1 + k as usize % CAPACITY).map(|i| Point::curved(i as f64, sig(k), (i % 3) as f32 - 1.0)).collect()
+    (0..1 + k as usize % CAPACITY)
+        .map(|i| Point::curved(i as f64, sig(k), (i % 3) as f32 - 1.0))
+        .collect()
 }
 
 fn sig(k: u32) -> f32 {
@@ -48,7 +50,10 @@ fn publish_during_reads_never_tears_or_blocks() {
         let tail = r.value_at(1e6).unwrap();
         slowest = slowest.max(t0.elapsed());
         let v = buf[0];
-        assert!(buf.iter().all(|x| *x == v), "torn list at read {i}: {buf:?}");
+        assert!(
+            buf.iter().all(|x| *x == v),
+            "torn list at read {i}: {buf:?}"
+        );
         assert!((0..1000).any(|k| sig(k) == v), "not a signature: {v}");
         // A list may have been published between the two calls.
         assert!((0..1000).any(|k| sig(k) == tail), "not a signature: {tail}");

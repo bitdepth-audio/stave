@@ -62,7 +62,10 @@ mod tests {
     #[test]
     fn characterises_stages_side_by_side() {
         let o = Options {
-            candidates: vec!["stage:coupler".into(), "stage:clipper/diode;label=diode".into()],
+            candidates: vec![
+                "stage:coupler".into(),
+                "stage:clipper/diode;label=diode".into(),
+            ],
             rates: vec![48_000.0],
             tier: Tier::T0,
             ..Options::default()
@@ -70,6 +73,10 @@ mod tests {
         let md = run(&o).unwrap();
         assert!(md.contains("| | stage:coupler | diode |"), "{md}");
         assert!(md.contains("knee @ 1 kHz"), "{md}");
-        assert!(run(&Options { candidates: vec!["dry".into()], ..o }).is_err());
+        assert!(run(&Options {
+            candidates: vec!["dry".into()],
+            ..o
+        })
+        .is_err());
     }
 }

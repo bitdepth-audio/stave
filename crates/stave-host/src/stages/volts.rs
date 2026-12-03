@@ -37,7 +37,10 @@ pub struct Lfo {
 
 impl Lfo {
     pub fn new(rate_hz: f64) -> Self {
-        Self { rate_hz, phase: 0.0 }
+        Self {
+            rate_hz,
+            phase: 0.0,
+        }
     }
 
     /// `samples` on at `sample_rate`: the value there.
@@ -80,8 +83,11 @@ impl Volts {
     /// (`knobs[k]` names knob `k`'s pots, a leading `-` on one it turns
     /// the other way).
     pub fn new(netlist: &Netlist, source: &str, knobs: &[&[&str]]) -> Self {
-        let mut circuit = Circuit::<Dk>::new(netlist).unwrap_or_else(|e| panic!("a topology does not build: {e:?}"));
-        circuit.drive(source).unwrap_or_else(|e| panic!("a topology has no source {source}: {e:?}"));
+        let mut circuit = Circuit::<Dk>::new(netlist)
+            .unwrap_or_else(|e| panic!("a topology does not build: {e:?}"));
+        circuit
+            .drive(source)
+            .unwrap_or_else(|e| panic!("a topology has no source {source}: {e:?}"));
         let mut pots = Vec::new();
         for (k, names) in knobs.iter().enumerate() {
             for name in *names {
@@ -124,7 +130,8 @@ impl Volts {
     fn turn(&mut self, k: usize, position: f64) {
         for &(pot, knob, reversed) in &self.pots {
             if knob == k {
-                self.circuit.set_position(pot, if reversed { 1.0 - position } else { position });
+                self.circuit
+                    .set_position(pot, if reversed { 1.0 - position } else { position });
             }
         }
     }

@@ -66,14 +66,23 @@ impl FanOut {
     /// once the job is published so up to `n` waiting workers come and
     /// help. Returns when every task is done. Never allocates or locks.
     pub(crate) fn run(&self, tasks: u32, f: &(dyn Fn(u32) + Sync), wake: impl FnOnce(usize)) {
-        if tasks <= 1 || tasks > MAX_TASKS || self.owner.compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed).is_err() {
+        if tasks <= 1
+            || tasks > MAX_TASKS
+            || self
+                .owner
+                .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
+                .is_err()
+        {
             inline(tasks, f);
             return;
         }
         let local: TaskFn = f;
         // Lifetime erased: helpers dereference it only after winning a
         // claim, and this call does not return until every claim is done.
-        self.func.store((&raw const local).cast::<TaskFn<'static>>().cast_mut(), Ordering::Release);
+        self.func.store(
+            (&raw const local).cast::<TaskFn<'static>>().cast_mut(),
+            Ordering::Release,
+        );
         self.done.store(0, Ordering::Relaxed);
         let epoch = ((self.ctl.load(Ordering::Relaxed) >> 32) + 1) & 0xffff_ffff;
         self.ctl.store(pack(epoch, tasks, 0), Ordering::SeqCst);
@@ -120,7 +129,11 @@ impl FanOut {
                 return None;
             }
             let p = self.func.load(Ordering::Acquire);
-            if self.ctl.compare_exchange_weak(c, c + 1, Ordering::AcqRel, Ordering::Relaxed).is_ok() {
+            if self
+                .ctl
+                .compare_exchange_weak(c, c + 1, Ordering::AcqRel, Ordering::Relaxed)
+                .is_ok()
+            {
                 return Some((next, p));
             }
         }

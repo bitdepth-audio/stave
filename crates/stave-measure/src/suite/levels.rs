@@ -175,11 +175,7 @@ mod tests {
                 .sum();
             2.0 * s / n as f64
         };
-        let knee = find_knee(
-            |a| (20.0 * (fundamental(a) / a).log10(), 0.0),
-            1e-3,
-            100.0,
-        );
+        let knee = find_knee(|a| (20.0 * (fundamental(a) / a).log10(), 0.0), 1e-3, 100.0);
         assert_eq!(knee.criterion, Criterion::Compression);
         let g = 20.0 * (fundamental(knee.amplitude) / knee.amplitude).log10();
         assert!((g + 1.0).abs() < 0.02, "gain at the knee {g} dB");

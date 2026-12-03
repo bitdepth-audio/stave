@@ -23,13 +23,16 @@ impl AudioEngine {
 
     /// Publish the transport position for [`super::EngineHandle::position`].
     pub(super) fn publish_position(&self) {
-        self.position.store(self.transport.position, Ordering::Relaxed);
+        self.position
+            .store(self.transport.position, Ordering::Relaxed);
     }
 
     /// Put `AllNotesOff` first in every node's events for the next block.
     /// A node whose event list is full misses it (never allocates).
     pub(super) fn all_notes_off(&mut self) {
-        let Some(s) = self.current.as_deref() else { return };
+        let Some(s) = self.current.as_deref() else {
+            return;
+        };
         for slot in s.slots.iter() {
             // SAFETY: between blocks worker 0 owns every slot.
             let ns = unsafe { &mut *slot.ptr() };

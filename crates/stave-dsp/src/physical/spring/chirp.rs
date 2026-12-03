@@ -85,7 +85,11 @@ impl Chirp {
     /// samples, whole or not (at least 1): the whole part a delay, the
     /// rest a first-order Thiran allpass. Allocates its state here.
     pub fn stretched(sections: usize, stretch: f64, a: f32) -> Self {
-        let stretch = if stretch.is_finite() { stretch.max(1.0) } else { 1.0 };
+        let stretch = if stretch.is_finite() {
+            stretch.max(1.0)
+        } else {
+            1.0
+        };
         let ring = stretch.floor() as usize;
         let d = stretch - (ring - 1) as f64;
         let a = a.clamp(-0.999, 0.999);
@@ -159,7 +163,11 @@ impl Stage for Chirp {
         } else {
             // The ring holds w[n−K−1] (oldest, at the index) up to
             // w[n−1]; w[n−K] is the next slot, or w[n] itself at K = 0.
-            let next = if self.index + 1 >= ring { 0 } else { self.index + 1 };
+            let next = if self.index + 1 >= ring {
+                0
+            } else {
+                self.index + 1
+            };
             for s in 0..self.sections {
                 let base = s * ring;
                 let oldest = self.state[base + self.index];

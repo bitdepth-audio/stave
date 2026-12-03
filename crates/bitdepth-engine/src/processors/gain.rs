@@ -31,13 +31,24 @@ impl Gain {
 
     /// A gain stage at `gain` (linear).
     pub fn new(gain: f32) -> Self {
-        Self { gain, sample_rate: 0.0, automation: None }
+        Self {
+            gain,
+            sample_rate: 0.0,
+            automation: None,
+        }
     }
 
     /// A gain stage at `gain` (linear) whose gain is automated by `lane`,
     /// with `map` turning the lane's normalized value into a linear gain.
     pub fn with_automation(gain: f32, lane: LaneReader, map: fn(f32) -> f32) -> Self {
-        Self { gain, sample_rate: 0.0, automation: Some(GainLane { values: Automated::new(lane), map }) }
+        Self {
+            gain,
+            sample_rate: 0.0,
+            automation: Some(GainLane {
+                values: Automated::new(lane),
+                map,
+            }),
+        }
     }
 
     /// Current linear gain.
@@ -76,7 +87,11 @@ impl Processor for Gain {
                 apply(cx, start, at, self.gain);
                 start = at;
             }
-            if let EventKind::Param { index: Self::PARAM_GAIN, value } = ev.kind {
+            if let EventKind::Param {
+                index: Self::PARAM_GAIN,
+                value,
+            } = ev.kind
+            {
                 self.gain = value as f32;
             }
         }

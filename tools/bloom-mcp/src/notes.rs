@@ -4,7 +4,9 @@
 
 use serde_json::{json, Value};
 
-const NAMES: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+const NAMES: [&str; 12] = [
+    "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
+];
 
 /// "C3" → 60, "F#2" → 54, "Bb-1" → 10. Case-insensitive letter; `#`/`♯`
 /// sharp, `b`/`♭` flat.
@@ -32,12 +34,19 @@ pub fn key(name: &str) -> Result<u8, String> {
     }
     let octave: i32 = chars.collect::<String>().parse().map_err(|_| bad())?;
     let k = (octave + 2) * 12 + pc + shift;
-    u8::try_from(k).ok().filter(|k| *k <= 127).ok_or_else(|| format!("`{name}` is outside MIDI's range (C-2 to G8)"))
+    u8::try_from(k)
+        .ok()
+        .filter(|k| *k <= 127)
+        .ok_or_else(|| format!("`{name}` is outside MIDI's range (C-2 to G8)"))
 }
 
 /// 60 → "C3".
 pub fn name(key: u8) -> String {
-    format!("{}{}", NAMES[usize::from(key % 12)], i32::from(key / 12) - 2)
+    format!(
+        "{}{}",
+        NAMES[usize::from(key % 12)],
+        i32::from(key / 12) - 2
+    )
 }
 
 /// A note for Bloom's API: `beat:len:key:velocity`.
@@ -55,7 +64,8 @@ impl Note {
     pub fn parse(v: &Value, i: usize) -> Result<Note, String> {
         let at = |m: String| format!("notes[{i}]: {m}");
         let num = |k: &str| v.get(k).and_then(Value::as_f64);
-        let beat = num("beat").ok_or_else(|| at("needs beat (from the clip's start, in beats)".into()))?;
+        let beat =
+            num("beat").ok_or_else(|| at("needs beat (from the clip's start, in beats)".into()))?;
         let len = num("length").ok_or_else(|| at("needs length (beats)".into()))?;
         if !(beat >= 0.0 && beat.is_finite()) {
             return Err(at(format!("beat must be 0 or more, not {beat}")));
@@ -65,9 +75,19 @@ impl Note {
         }
         let key = match (v.get("note"), v.get("key")) {
             (Some(Value::String(n)), _) => key(n).map_err(at)?,
-            (_, Some(k)) => k.as_u64().filter(|k| *k <= 127).ok_or_else(|| at(format!("key must be a MIDI key 0–127, not {k}")))? as u8,
-            (Some(other), None) => return Err(at(format!("note must be a name like \"C3\", not {other}"))),
-            (None, None) => return Err(at("needs note (a name like \"C3\") or key (MIDI 0–127)".into())),
+            (_, Some(k)) => k
+                .as_u64()
+                .filter(|k| *k <= 127)
+                .ok_or_else(|| at(format!("key must be a MIDI key 0–127, not {k}")))?
+                as u8,
+            (Some(other), None) => {
+                return Err(at(format!("note must be a name like \"C3\", not {other}")))
+            }
+            (None, None) => {
+                return Err(at(
+                    "needs note (a name like \"C3\") or key (MIDI 0–127)".into()
+                ))
+            }
         };
         // 0–1, or a MIDI velocity 1–127.
         let velocity = match num("velocity") {
@@ -76,11 +96,19 @@ impl Note {
             Some(x) if (1.0..=127.0).contains(&x) => x / 127.0,
             Some(x) => return Err(at(format!("velocity must be 0–1 (or MIDI 1–127), not {x}"))),
         };
-        Ok(Note { beat, len, key, velocity })
+        Ok(Note {
+            beat,
+            len,
+            key,
+            velocity,
+        })
     }
 
     pub fn wire(&self) -> String {
-        format!("{}:{}:{}:{:.4}", self.beat, self.len, self.key, self.velocity)
+        format!(
+            "{}:{}:{}:{:.4}",
+            self.beat, self.len, self.key, self.velocity
+        )
     }
 }
 
@@ -88,7 +116,11 @@ impl Note {
 pub fn parse_all(notes: Option<&Value>) -> Result<Vec<Note>, String> {
     match notes {
         None | Some(Value::Null) => Ok(Vec::new()),
-        Some(Value::Array(a)) => a.iter().enumerate().map(|(i, n)| Note::parse(n, i)).collect(),
+        Some(Value::Array(a)) => a
+            .iter()
+            .enumerate()
+            .map(|(i, n)| Note::parse(n, i))
+            .collect(),
         Some(_) => Err("notes must be an array of {beat, length, note|key, velocity}".into()),
     }
 }
@@ -128,12 +160,18 @@ mod tests {
 
     #[test]
     fn notes_take_names_or_keys_and_either_velocity_scale() {
-        let n = Note::parse(&json!({"beat": 1, "length": 0.5, "note": "E3", "velocity": 100}), 0).unwrap();
+        let n = Note::parse(
+            &json!({"beat": 1, "length": 0.5, "note": "E3", "velocity": 100}),
+            0,
+        )
+        .unwrap();
         assert_eq!((n.key, (n.velocity * 127.0).round()), (64, 100.0));
         let n = Note::parse(&json!({"beat": 0, "length": 1, "key": 36}), 0).unwrap();
         assert_eq!((n.key, n.velocity), (36, 0.8));
         assert_eq!(n.wire(), "0:1:36:0.8000");
-        assert!(Note::parse(&json!({"beat": 0, "length": 0, "key": 36}), 3).unwrap_err().starts_with("notes[3]"));
+        assert!(Note::parse(&json!({"beat": 0, "length": 0, "key": 36}), 3)
+            .unwrap_err()
+            .starts_with("notes[3]"));
         assert!(Note::parse(&json!({"beat": 0, "length": 1}), 0).is_err());
         assert!(parse_all(Some(&json!("x"))).is_err());
     }

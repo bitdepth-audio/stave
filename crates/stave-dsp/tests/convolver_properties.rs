@@ -10,10 +10,10 @@
 //! 2e-6, bounded at 2e-5).
 
 use stave_dsp::primitives::spectral::Head;
+use stave_dsp::units::Hz;
 use stave_dsp::{
     Biquad, Convolver, FilterSpec, ImpulseResponse, Oversampled2x, Serial, Stage, Tail, Xorshift32,
 };
-use stave_dsp::units::Hz;
 
 const TOLERANCE: f64 = 2e-5;
 
@@ -222,7 +222,15 @@ fn non_uniform_matches_direct_convolution() {
     let mut rng = Xorshift32::new(0x6A2D);
     let (mut cases, mut worst) = (0, 0.0f64);
     for &(block, largest) in &[(1usize, 8usize), (4, 4), (4, 64), (16, 128), (32, 1024)] {
-        for &len in &[0usize, 1, block, 3 * block + 1, 7 * block, 23 * block + 5, 2_500] {
+        for &len in &[
+            0usize,
+            1,
+            block,
+            3 * block + 1,
+            7 * block,
+            23 * block + 5,
+            2_500,
+        ] {
             for head in [Head::Partitioned, Head::Direct] {
                 let h = response(len, &mut rng);
                 let ir = ImpulseResponse::mono(&h);
@@ -247,12 +255,18 @@ fn non_uniform_matches_direct_convolution() {
 #[cfg_attr(miri, ignore)]
 fn non_uniform_true_stereo_matches_direct_convolution() {
     let mut rng = Xorshift32::new(0x7E57);
-    let paths: Vec<Vec<f32>> = [1_500, 40, 900, 1_200].map(|n| response(n, &mut rng)).into();
+    let paths: Vec<Vec<f32>> = [1_500, 40, 900, 1_200]
+        .map(|n| response(n, &mut rng))
+        .into();
     let ir = ImpulseResponse::true_stereo(&paths[0], &paths[1], &paths[2], &paths[3]);
     for head in [Head::Partitioned, Head::Direct] {
         let mut conv = Convolver::non_uniform(&ir, 16, 256, head);
         conv.prepare(48_000.0);
-        assert!(conv.schedule().count() >= 2, "{:?}", conv.schedule().collect::<Vec<_>>());
+        assert!(
+            conv.schedule().count() >= 2,
+            "{:?}",
+            conv.schedule().collect::<Vec<_>>()
+        );
         let latency = conv.latency() as usize;
         let (xl, xr) = (noise(2_000, &mut rng), noise(2_000, &mut rng));
         let (mut yl, mut yr) = (xl.clone(), xr.clone());
@@ -283,7 +297,10 @@ fn non_uniform_with_one_size_is_uniform_bit_for_bit() {
         let mut b = Convolver::non_uniform(&ir, 32, 32, head);
         a.prepare(48_000.0);
         b.prepare(48_000.0);
-        assert_eq!(a.schedule().collect::<Vec<_>>(), b.schedule().collect::<Vec<_>>());
+        assert_eq!(
+            a.schedule().collect::<Vec<_>>(),
+            b.schedule().collect::<Vec<_>>()
+        );
         let ya: Vec<f32> = x.iter().map(|&s| a.tick(s)).collect();
         let yb: Vec<f32> = x.iter().map(|&s| b.tick(s)).collect();
         assert_eq!(ya, yb);
@@ -409,11 +426,17 @@ fn swapped_responses_take_over_the_whole_history() {
         let settled = at + 2 * largest + latency;
         for t in settled..x.len() {
             let err = (f64::from(y[t]) - b[t - latency]).abs();
-            assert!(err <= bound, "{what}: sample {t} off the new response by {err:e}");
+            assert!(
+                err <= bound,
+                "{what}: sample {t} off the new response by {err:e}"
+            );
         }
         for t in latency..at {
             let err = (f64::from(y[t]) - a[t - latency]).abs();
-            assert!(err <= bound, "{what}: sample {t} off the old response by {err:e}");
+            assert!(
+                err <= bound,
+                "{what}: sample {t} off the old response by {err:e}"
+            );
         }
         // A non-uniform schedule's runs fade at their own block
         // boundaries, so mid-fade it runs a hybrid response; a uniform
@@ -425,7 +448,10 @@ fn swapped_responses_take_over_the_whole_history() {
             // up to their spread.
             let spread = (hi - lo) + bound;
             let g = f64::from(y[t]);
-            assert!(g >= lo - spread && g <= hi + spread, "{what}: fade sample {t} {g} outside [{lo}, {hi}]");
+            assert!(
+                g >= lo - spread && g <= hi + spread,
+                "{what}: fade sample {t} {g} outside [{lo}, {hi}]"
+            );
         }
         assert!(!conv.is_swapping());
     }

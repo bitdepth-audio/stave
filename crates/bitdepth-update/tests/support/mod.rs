@@ -33,7 +33,12 @@ impl Server {
                 while reader.read_line(&mut header).is_ok_and(|n| n > 2) {
                     header.clear();
                 }
-                let path = line.split_whitespace().nth(1).unwrap_or("/").trim_start_matches('/').to_string();
+                let path = line
+                    .split_whitespace()
+                    .nth(1)
+                    .unwrap_or("/")
+                    .trim_start_matches('/')
+                    .to_string();
                 let body = served.lock().unwrap().get(&path).cloned();
                 let _ = match body {
                     Some(b) => stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", b.len()).as_bytes()).and_then(|_| stream.write_all(&b)),
@@ -55,7 +60,10 @@ impl Server {
 
 /// A fresh, empty folder.
 pub fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("bitdepth-update-test-{}-{name}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "bitdepth-update-test-{}-{name}",
+        std::process::id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -63,7 +71,11 @@ pub fn scratch(name: &str) -> PathBuf {
 
 fn sh(cmd: &mut Command) {
     let out = cmd.output().unwrap();
-    assert!(out.status.success(), "{cmd:?}: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{cmd:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 }
 
 /// `dir/Bloom.app` with this bundle id and version, ad-hoc signed.
@@ -85,13 +97,27 @@ pub fn app(dir: &Path, id: &str, version: &str) -> PathBuf {
     let exe = app.join("Contents/MacOS/Bloom");
     std::fs::write(&exe, format!("#!/bin/sh\necho {version}\n")).unwrap();
     sh(Command::new("chmod").arg("+x").arg(&exe));
-    sh(Command::new("codesign").args(["--sign", "-", "--force", "--timestamp=none"]).arg(&app));
+    sh(Command::new("codesign")
+        .args(["--sign", "-", "--force", "--timestamp=none"])
+        .arg(&app));
     app
 }
 
 /// A compressed DMG holding `app`.
 pub fn dmg(app: &Path, out: &Path) -> Vec<u8> {
-    sh(Command::new("hdiutil").args(["create", "-quiet", "-ov", "-format", "UDZO", "-volname", "Bloom", "-srcfolder"]).arg(app.parent().unwrap()).arg(out));
+    sh(Command::new("hdiutil")
+        .args([
+            "create",
+            "-quiet",
+            "-ov",
+            "-format",
+            "UDZO",
+            "-volname",
+            "Bloom",
+            "-srcfolder",
+        ])
+        .arg(app.parent().unwrap())
+        .arg(out));
     std::fs::read(out).unwrap()
 }
 

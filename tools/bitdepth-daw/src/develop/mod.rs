@@ -22,8 +22,8 @@
 
 pub mod api;
 pub mod build;
-pub mod checks;
 pub mod checkout;
+pub mod checks;
 pub mod desk;
 pub mod install;
 pub mod job;

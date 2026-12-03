@@ -71,7 +71,10 @@ fn a_buffer_smaller_than_the_frame_count_is_never_overrun() {
     let r = unsafe { pull(&mut f, 8, (&mut list as *mut OneBuffer).cast()) };
     assert_eq!(r, 0);
     assert_eq!(backing[..4], [0.25; 4]);
-    assert!(backing[4..].iter().all(|&s| s == GUARD), "wrote past the unit's buffer: {backing:?}");
+    assert!(
+        backing[4..].iter().all(|&s| s == GUARD),
+        "wrote past the unit's buffer: {backing:?}"
+    );
     assert_eq!(list.buffer.mDataByteSize, 16, "reports what it wrote");
 }
 

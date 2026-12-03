@@ -55,13 +55,22 @@ pub struct Updater {
 }
 
 fn now() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
 }
 
 impl Updater {
     pub fn new(config: Config) -> Updater {
         let state = State::load(&config.state);
-        Updater { config: Arc::new(config), inner: Arc::new(Mutex::new(Inner { status: Status::Idle, state, staged: None })) }
+        Updater {
+            config: Arc::new(config),
+            inner: Arc::new(Mutex::new(Inner {
+                status: Status::Idle,
+                state,
+                staged: None,
+            })),
+        }
     }
 
     pub fn status(&self) -> Status {
@@ -94,13 +103,19 @@ impl Updater {
     pub fn check_now(&self) {
         {
             let mut inner = self.inner.lock().unwrap();
-            if matches!(inner.status, Status::Checking | Status::Downloading(_) | Status::Ready(_)) {
+            if matches!(
+                inner.status,
+                Status::Checking | Status::Downloading(_) | Status::Ready(_)
+            ) {
                 return;
             }
             inner.status = Status::Checking;
         }
         let me = self.clone();
-        std::thread::Builder::new().name("update-check".into()).spawn(move || me.check()).expect("spawn the update check");
+        std::thread::Builder::new()
+            .name("update-check".into())
+            .spawn(move || me.check())
+            .expect("spawn the update check");
     }
 
     fn check(&self) {
@@ -120,16 +135,24 @@ impl Updater {
     pub fn install(&self) {
         let release = {
             let mut inner = self.inner.lock().unwrap();
-            let Status::Available(r) = inner.status.clone() else { return };
+            let Status::Available(r) = inner.status.clone() else {
+                return;
+            };
             if self.config.installed.is_none() {
-                inner.status = Status::Failed("this copy of Bloom is not running from Bloom.app, so it cannot replace itself".into());
+                inner.status = Status::Failed(
+                    "this copy of Bloom is not running from Bloom.app, so it cannot replace itself"
+                        .into(),
+                );
                 return;
             }
             inner.status = Status::Downloading(r.clone());
             r
         };
         let me = self.clone();
-        std::thread::Builder::new().name("update-download".into()).spawn(move || me.download(release)).expect("spawn the update download");
+        std::thread::Builder::new()
+            .name("update-download".into())
+            .spawn(move || me.download(release))
+            .expect("spawn the update download");
     }
 
     fn download(&self, release: Release) {
@@ -148,7 +171,9 @@ impl Updater {
     /// Never offer the offered release again.
     pub fn skip(&self) -> Result<(), String> {
         let mut inner = self.inner.lock().unwrap();
-        let Status::Available(r) = inner.status.clone() else { return Ok(()) };
+        let Status::Available(r) = inner.status.clone() else {
+            return Ok(());
+        };
         inner.state.skipped = Some(r.version);
         inner.status = Status::Idle;
         inner.state.save(&self.config.state)
@@ -158,7 +183,10 @@ impl Updater {
     /// staged update still installs on quit).
     pub fn dismiss(&self) {
         let mut inner = self.inner.lock().unwrap();
-        if !matches!(inner.status, Status::Checking | Status::Downloading(_) | Status::Ready(_)) {
+        if !matches!(
+            inner.status,
+            Status::Checking | Status::Downloading(_) | Status::Ready(_)
+        ) {
             inner.status = Status::Idle;
         }
     }
@@ -166,8 +194,14 @@ impl Updater {
     /// On quit: swap a staged update in and, if asked, open it. Returns
     /// whether one was installed.
     pub fn finish(&self, relaunch: bool) -> Result<bool, String> {
-        let Some(staged) = self.inner.lock().unwrap().staged.take() else { return Ok(false) };
-        let installed = self.config.installed.as_deref().expect("staged only when installed");
+        let Some(staged) = self.inner.lock().unwrap().staged.take() else {
+            return Ok(false);
+        };
+        let installed = self
+            .config
+            .installed
+            .as_deref()
+            .expect("staged only when installed");
         swap::swap(&staged, installed)?;
         if relaunch {
             swap::relaunch(installed)?;

@@ -5,8 +5,8 @@
 //! the last run crashed, and a journal newer than the saved project is
 //! offered back ("Recover unsaved work?").
 
-use std::path::{Path, PathBuf};
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -49,7 +49,10 @@ impl Journal {
 
 pub fn write(project: &Path, file: &SessionFile) -> Result<(), String> {
     let mut journals = journals();
-    journals.entry(project.to_path_buf()).or_default().generation += 1;
+    journals
+        .entry(project.to_path_buf())
+        .or_default()
+        .generation += 1;
     store(project, file)
 }
 
@@ -90,7 +93,9 @@ impl std::ops::DerefMut for Journals {
 }
 
 fn journals() -> Journals {
-    let mut g = JOURNALS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut g = JOURNALS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     g.get_or_insert_with(HashMap::new);
     Journals(g)
 }
@@ -101,9 +106,15 @@ fn journals() -> Journals {
 /// it. False when this project's last write is still in flight (try again
 /// later). A save, clear or synchronous write after this call wins over it.
 pub fn write_in_background(project: PathBuf, file: SessionFile) -> bool {
-    let Some(generation) = begin(&project) else { return false };
+    let Some(generation) = begin(&project) else {
+        return false;
+    };
     let key = project.clone();
-    if std::thread::Builder::new().name("bitdepth-journal".into()).spawn(move || finish(&project, &file, generation)).is_err() {
+    if std::thread::Builder::new()
+        .name("bitdepth-journal".into())
+        .spawn(move || finish(&project, &file, generation))
+        .is_err()
+    {
         if let Some(s) = journals().get_mut(&key) {
             s.writing = false;
         }
@@ -128,9 +139,14 @@ fn begin(project: &Path) -> Option<u64> {
 /// after it, and mark the project's background write done.
 fn finish(project: &Path, file: &SessionFile, generation: u64) {
     let mut journals = journals();
-    if journals.get(project).is_some_and(|s| s.generation == generation) {
+    if journals
+        .get(project)
+        .is_some_and(|s| s.generation == generation)
+    {
         if let Err(e) = store(project, file) {
-            *FAILED.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(e);
+            *FAILED
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(e);
         }
     }
     if let Some(s) = journals.get_mut(project) {
@@ -140,7 +156,10 @@ fn finish(project: &Path, file: &SessionFile, generation: u64) {
 
 /// The last background write's failure, once.
 pub fn take_failure() -> Option<String> {
-    FAILED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take()
+    FAILED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take()
 }
 
 /// Wait for `project`'s background write in flight to finish.
@@ -165,7 +184,10 @@ pub fn pending(project: &Path) -> Option<SessionFile> {
 
 pub fn clear(project: &Path) {
     let mut journals = journals();
-    journals.entry(project.to_path_buf()).or_default().generation += 1;
+    journals
+        .entry(project.to_path_buf())
+        .or_default()
+        .generation += 1;
     let _ = std::fs::remove_file(project.join(FILE));
 }
 
@@ -209,10 +231,16 @@ mod tests {
         // A clear between the snapshot and the write: the write is dropped.
         super::clear(&dir);
         let generation = super::begin(&dir).expect("none in flight");
-        assert!(super::begin(&dir).is_none(), "one background write at a time");
+        assert!(
+            super::begin(&dir).is_none(),
+            "one background write at a time"
+        );
         super::clear(&dir);
         super::finish(&dir, &file(), generation);
-        assert!(!dir.join(super::FILE).exists(), "an older snapshot never lands after a clear");
+        assert!(
+            !dir.join(super::FILE).exists(),
+            "an older snapshot never lands after a clear"
+        );
         assert!(super::begin(&dir).is_some(), "finish marks the write done");
     }
 
@@ -224,14 +252,20 @@ mod tests {
         assert!(!crashed_then_mark(&m), "first launch");
         unmark(&m);
         assert!(!crashed_then_mark(&m), "after a clean quit");
-        assert!(crashed_then_mark(&m), "the marker was never removed: a crash");
+        assert!(
+            crashed_then_mark(&m),
+            "the marker was never removed: a crash"
+        );
     }
 
     #[test]
     fn only_a_journal_newer_than_the_saved_file_is_offered() {
         let dir = crate::projects::scratch("recovery");
         assert!(pending(&dir).is_none());
-        let file = SessionFile { next: 7, ..Default::default() };
+        let file = SessionFile {
+            next: 7,
+            ..Default::default()
+        };
         write(&dir, &file).unwrap();
         assert_eq!(pending(&dir).map(|f| f.next), Some(7), "no saved file yet");
         std::thread::sleep(Duration::from_millis(20));

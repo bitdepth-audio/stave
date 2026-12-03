@@ -18,7 +18,9 @@
 //!
 //! Each test runs on its own thread (libtest's); nothing here spawns.
 
-use stave_dsp::learned::block::{Linear, Nonlinearity, ParallelHammerstein, Section, WienerHammerstein};
+use stave_dsp::learned::block::{
+    Linear, Nonlinearity, ParallelHammerstein, Section, WienerHammerstein,
+};
 use stave_dsp::Stage;
 use stave_measure::identify::capture::{Capture, Measurements};
 use stave_measure::identify::hammerstein;
@@ -28,7 +30,9 @@ use stave_measure::identify::Validation;
 use stave_measure::suite::sweep::Sweep;
 use stave_measure::suite::Complex;
 use stave_test::characterise::model::circuit;
-use stave_test::characterise::{deck, Budget, Characterisation, Characterise, Check, Plan, Rates, Tier};
+use stave_test::characterise::{
+    deck, Budget, Characterisation, Characterise, Check, Plan, Rates, Tier,
+};
 
 const RATE: f64 = 48_000.0;
 
@@ -39,8 +43,14 @@ fn rbj(kind: &str, hz: f64, q: f64, gain_db: f64) -> Section {
     let alpha = s / (2.0 * q);
     let a = 10f64.powf(gain_db / 40.0);
     let (b, den) = match kind {
-        "lp" => ([(1.0 - c) / 2.0, 1.0 - c, (1.0 - c) / 2.0], [1.0 + alpha, -2.0 * c, 1.0 - alpha]),
-        "hp" => ([(1.0 + c) / 2.0, -(1.0 + c), (1.0 + c) / 2.0], [1.0 + alpha, -2.0 * c, 1.0 - alpha]),
+        "lp" => (
+            [(1.0 - c) / 2.0, 1.0 - c, (1.0 - c) / 2.0],
+            [1.0 + alpha, -2.0 * c, 1.0 - alpha],
+        ),
+        "hp" => (
+            [(1.0 + c) / 2.0, -(1.0 + c), (1.0 + c) / 2.0],
+            [1.0 + alpha, -2.0 * c, 1.0 - alpha],
+        ),
         _ => (
             [1.0 + alpha * a, -2.0 * c, 1.0 - alpha * a],
             [1.0 + alpha / a, -2.0 * c, 1.0 - alpha / a],
@@ -84,15 +94,23 @@ fn periodic(stage: impl Stage + Clone) -> impl FnMut(&[f64]) -> Vec<f64> {
 fn shape_error(a: &[Complex<f64>], b: &[Complex<f64>]) -> (f64, f64) {
     let div = |x: Complex<f64>, y: Complex<f64>| stave_measure::suite::divide(x, y);
     let ratios: Vec<Complex<f64>> = a.iter().zip(b).map(|(x, y)| div(*y, *x)).collect();
-    let mean = ratios.iter().fold(Complex::new(0.0, 0.0), |s, r| s + *r).scale(1.0 / ratios.len() as f64);
+    let mean = ratios
+        .iter()
+        .fold(Complex::new(0.0, 0.0), |s, r| s + *r)
+        .scale(1.0 / ratios.len() as f64);
     ratios.iter().fold((0.0f64, 0.0f64), |(db, deg), r| {
         let d = div(*r, mean);
-        (db.max((20.0 * d.norm().log10()).abs()), deg.max(d.arg().to_degrees().abs()))
+        (
+            db.max((20.0 * d.norm().log10()).abs()),
+            deg.max(d.arg().to_degrees().abs()),
+        )
     })
 }
 
 fn grid() -> Vec<f64> {
-    (0..=60).map(|i| 20.0 * 1000f64.powf(f64::from(i) / 60.0)).collect()
+    (0..=60)
+        .map(|i| 20.0 * 1000f64.powf(f64::from(i) / 60.0))
+        .collect()
 }
 
 #[test]
@@ -127,18 +145,31 @@ fn a_known_wiener_hammerstein_system_comes_back() {
     let (hd, hp) = shape_error(&resp(&h), &resp(fit.model.input()));
     let (gd, gp) = shape_error(&resp(&g), &resp(fit.model.output()));
     println!("  H off by {hd:.2e} dB / {hp:.2e}°, G by {gd:.2e} dB / {gp:.2e}°");
-    assert!(hd < 0.05 && hp < 2.0 && gd < 0.05 && gp < 2.0, "filters not recovered");
+    assert!(
+        hd < 0.05 && hp < 2.0 && gd < 0.05 && gp < 2.0,
+        "filters not recovered"
+    );
     // The curve, to the gains either side of it: f_fit(u) = γ·f(u/α) + δ
     // with α the input filters' gain ratio (read at 1 kHz).
-    let alpha = stave_measure::suite::divide(fit.model.input().response(1_000.0, RATE), h.response(1_000.0, RATE)).re;
+    let alpha = stave_measure::suite::divide(
+        fit.model.input().response(1_000.0, RATE),
+        h.response(1_000.0, RATE),
+    )
+    .re;
     let (lo, hi) = fit.model.nonlinearity().domain();
     // Over the inner 90 % of the fitted domain (its ends are where the
     // data thin out).
-    let us: Vec<f64> = (0..200).map(|i| lo + (hi - lo) * (0.05 + 0.9 * f64::from(i) / 199.0)).collect();
+    let us: Vec<f64> = (0..200)
+        .map(|i| lo + (hi - lo) * (0.05 + 0.9 * f64::from(i) / 199.0))
+        .collect();
     let truth_at: Vec<f64> = us.iter().map(|u| f.at(u / alpha)).collect();
     let fitted: Vec<f64> = us.iter().map(|&u| fit.model.nonlinearity().at(u)).collect();
     let (mt, mf) = (mean(&truth_at), mean(&fitted));
-    let gamma = truth_at.iter().zip(&fitted).map(|(t, v)| (t - mt) * (v - mf)).sum::<f64>()
+    let gamma = truth_at
+        .iter()
+        .zip(&fitted)
+        .map(|(t, v)| (t - mt) * (v - mf))
+        .sum::<f64>()
         / truth_at.iter().map(|t| (t - mt).powi(2)).sum::<f64>();
     let range = fitted.iter().fold(0.0f64, |m, v| m.max((v - mf).abs()));
     let curve_error = truth_at
@@ -153,7 +184,11 @@ fn a_known_wiener_hammerstein_system_comes_back() {
         assert!(e < -55.0, "output error {e:.1} dB at {rms}");
     }
     // A Wiener–Hammerstein system's BLA moves only in gain.
-    assert!(fit.shapes.iter().all(|s| s.db < 0.5 && s.degrees < 10.0), "{:?}", fit.shapes);
+    assert!(
+        fit.shapes.iter().all(|s| s.db < 0.5 && s.degrees < 10.0),
+        "{:?}",
+        fit.shapes
+    );
 }
 
 /// The capture workflow end to end (DSP.md M4): the stimulus played
@@ -193,12 +228,19 @@ fn a_recording_is_aligned_and_fitted() {
     let m = capture.read(&recorded, latency).unwrap();
     let fit = wh::fit(&m.records, &wh::Options::default()).unwrap();
     println!("recording: split {}, error {:?}", fit.split, fit.error_db);
-    assert!(fit.error_db.iter().all(|&(_, e)| e < -45.0), "{:?}", fit.error_db);
+    assert!(
+        fit.error_db.iter().all(|&(_, e)| e < -45.0),
+        "{:?}",
+        fit.error_db
+    );
     let mut model = fit.model.clone();
     model.prepare(RATE as f32);
     let y: Vec<f64> = m.bursts_input.iter().map(|&x| model.tick_f64(x)).collect();
     let v = Validation::of(&m.bursts_output, &y, RATE);
-    println!("  held-out bursts: {:.1} dB, ERB {:.3} dB, NMR {:.1} dB", v.error_db, v.erb.max_db, v.nmr.total_db);
+    println!(
+        "  held-out bursts: {:.1} dB, ERB {:.3} dB, NMR {:.1} dB",
+        v.error_db, v.erb.max_db, v.nmr.total_db
+    );
     assert!(v.error_db < -45.0);
 }
 
@@ -211,13 +253,20 @@ fn a_known_polynomial_hammerstein_system_comes_back() {
     let branches = vec![
         Linear::Rational(vec![rbj("lp", 6_000.0, 0.8, 0.0)]),
         Linear::Rational(vec![Section {
-            b: [0.3 * one_pole(true, 250.0).b[0], 0.3 * one_pole(true, 250.0).b[1], 0.0],
+            b: [
+                0.3 * one_pole(true, 250.0).b[0],
+                0.3 * one_pole(true, 250.0).b[1],
+                0.0,
+            ],
             ..one_pole(true, 250.0)
         }]),
-        Linear::Rational(vec![rbj("peak", 1_500.0, 1.0, 6.0), Section {
-            b: [-0.2, 0.0, 0.0],
-            a: [0.0, 0.0],
-        }]),
+        Linear::Rational(vec![
+            rbj("peak", 1_500.0, 1.0, 6.0),
+            Section {
+                b: [-0.2, 0.0, 0.0],
+                a: [0.0, 0.0],
+            },
+        ]),
     ];
     // The truth runs at 4x on the band-limited sweep (its analog
     // prototype: every section kept through the rate change), so its
@@ -228,14 +277,19 @@ fn a_known_polynomial_hammerstein_system_comes_back() {
     let analog: Vec<Linear> = branches
         .iter()
         .map(|b| match b {
-            Linear::Rational(s) => Linear::Rational(s.iter().map(|x| x.at_rate(RATE, up)).collect()),
+            Linear::Rational(s) => {
+                Linear::Rational(s.iter().map(|x| x.at_rate(RATE, up)).collect())
+            }
             other => other.clone(),
         })
         .collect();
     let run = |x: &[f64]| {
         let mut t = truth.clone();
         t.prepare(up as f32);
-        let hi: Vec<f64> = resample(x, 4 * x.len()).iter().map(|&v| t.tick_f64(v)).collect();
+        let hi: Vec<f64> = resample(x, 4 * x.len())
+            .iter()
+            .map(|&v| t.tick_f64(v))
+            .collect();
         resample(&hi, x.len())
     };
     let sweep = Sweep::synchronized(10.0, 0.47 * RATE, 2.0, 0.8);
@@ -265,7 +319,12 @@ fn a_known_polynomial_hammerstein_system_comes_back() {
         let fitted = kernel
             .iter()
             .filter(|(f, _)| *f < 16_000.0 && inside(*f))
-            .map(|&(f, _)| ((model.response(f, RATE) - truth.response(f, up)).norm() / peak, f))
+            .map(|&(f, _)| {
+                (
+                    (model.response(f, RATE) - truth.response(f, up)).norm() / peak,
+                    f,
+                )
+            })
             .fold((0.0, 0.0), |a, b| if b.0 > a.0 { b } else { a });
         println!(
             "  G{}: kernel off by {:.2e} of its peak (at {:.0} Hz), its rational fit by {:.2e} (at {:.0} Hz)",
@@ -297,7 +356,10 @@ fn a_known_polynomial_hammerstein_system_comes_back() {
     b.prepare(RATE as f32);
     let yb: Vec<f64> = noise.iter().map(|&x| b.tick_f64(x)).collect();
     let v = Validation::of(&ya, &yb, RATE);
-    println!("  held out: {:.1} dB, ERB {:.3} dB, NMR {:.1} dB", v.error_db, v.erb.max_db, v.nmr.total_db);
+    println!(
+        "  held out: {:.1} dB, ERB {:.3} dB, NMR {:.1} dB",
+        v.error_db, v.erb.max_db, v.nmr.total_db
+    );
     assert!(v.error_db < -45.0);
 }
 
@@ -310,7 +372,8 @@ struct Measured {
 
 fn measure(name: &str) -> Measured {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("spice");
-    let plan = Plan::parse(&std::fs::read_to_string(dir.join(format!("{name}.plan"))).unwrap()).unwrap();
+    let plan =
+        Plan::parse(&std::fs::read_to_string(dir.join(format!("{name}.plan"))).unwrap()).unwrap();
     let knee = plan.knee.expect("a knee").amplitude;
     // 0 dB is the knee's sine, in RMS.
     let mut capture = Capture::standard(RATE, knee / std::f64::consts::SQRT_2);
@@ -328,12 +391,21 @@ fn measure(name: &str) -> Measured {
 
 /// `model` on the bursts against the oversampled circuit: the whole
 /// held-out signal, and each burst's level alone.
-fn validate(c: &Capture, m: &Measurements, mut tick: impl FnMut(f64) -> f64) -> (Validation, Vec<(f64, Validation)>) {
+fn validate(
+    c: &Capture,
+    m: &Measurements,
+    mut tick: impl FnMut(f64) -> f64,
+) -> (Validation, Vec<(f64, Validation)>) {
     let y: Vec<f64> = m.bursts_input.iter().map(|&x| tick(x)).collect();
     let each = c
         .burst_spans()
         .into_iter()
-        .map(|(db, span)| (db, Validation::of(&m.bursts_output[span.clone()], &y[span], RATE)))
+        .map(|(db, span)| {
+            (
+                db,
+                Validation::of(&m.bursts_output[span.clone()], &y[span], RATE),
+            )
+        })
         .collect();
     (Validation::of(&m.bursts_output, &y, RATE), each)
 }
@@ -341,7 +413,12 @@ fn validate(c: &Capture, m: &Measurements, mut tick: impl FnMut(f64) -> f64) -> 
 fn show(what: &str, (v, each): &(Validation, Vec<(f64, Validation)>)) -> String {
     let levels: Vec<String> = each
         .iter()
-        .map(|(db, v)| format!("{db:+.0}: {:.1} dB / ERB {:.2} / NMR {:.1}", v.error_db, v.erb.max_db, v.nmr.total_db))
+        .map(|(db, v)| {
+            format!(
+                "{db:+.0}: {:.1} dB / ERB {:.2} / NMR {:.1}",
+                v.error_db, v.erb.max_db, v.nmr.total_db
+            )
+        })
         .collect();
     format!(
         "{what}: held-out error {:.1} dB, ERB worst {:.2} dB (rms {:.2}) at {:.0} Hz, NMR total {:.1} dB worst {:.1} dB\n      by burst level (dB re knee: error / ERB worst / NMR total): {}",
@@ -374,7 +451,11 @@ fn characterise<T: Stage + Clone + 'static>(
             move |x| tick(&mut m, x)
         });
     for &(check, first, second) in budgets {
-        let b = if second.is_nan() { Budget::db(first) } else { Budget::db(first).degrees(second) };
+        let b = if second.is_nan() {
+            Budget::db(first)
+        } else {
+            Budget::db(first).degrees(second)
+        };
         c = c.budget(check, b);
     }
     c.run()
@@ -383,14 +464,38 @@ fn characterise<T: Stage + Clone + 'static>(
 /// The circuit's own `Circuit<Dk>` at 48 kHz on the same plan, for the
 /// comparison (no budgets: `characterise.rs` holds those).
 fn circuit_at_host_rate(name: &str) -> Characterisation {
-    Characterise::ngspice(name).named(format!("{name}/dk-48k")).tier(Tier::T0).oversampled(1).circuit().run()
+    Characterise::ngspice(name)
+        .named(format!("{name}/dk-48k"))
+        .tier(Tier::T0)
+        .oversampled(1)
+        .circuit()
+        .run()
 }
 
 fn rows(c: &Characterisation) -> String {
     let mut s = String::new();
-    for check in [Check::Response, Check::Bla, Check::Compression, Check::Harmonics, Check::ThdN, Check::Intermodulation, Check::Dynamics, Check::Aliasing, Check::Anmr] {
-        if let Some(r) = c.rows.iter().find(|r| r.check == check && r.class == Rates::Oversampled) {
-            s.push_str(&format!("    {:<22} {:.3e} / {:.3e}\n", check.name(), r.measurement.first.error, r.measurement.second.error));
+    for check in [
+        Check::Response,
+        Check::Bla,
+        Check::Compression,
+        Check::Harmonics,
+        Check::ThdN,
+        Check::Intermodulation,
+        Check::Dynamics,
+        Check::Aliasing,
+        Check::Anmr,
+    ] {
+        if let Some(r) = c
+            .rows
+            .iter()
+            .find(|r| r.check == check && r.class == Rates::Oversampled)
+        {
+            s.push_str(&format!(
+                "    {:<22} {:.3e} / {:.3e}\n",
+                check.name(),
+                r.measurement.first.error,
+                r.measurement.second.error
+            ));
         }
     }
     s
@@ -419,9 +524,20 @@ fn circuit_case(name: &str, expect: &Expect) {
     let measured = measure(name);
     let m = &measured.m;
     let fit = wh::fit(&m.records, &wh::Options::default()).expect("a W-H fit");
-    let ph = hammerstein::fit(&m.sweep, RATE, &m.sweep_input, &m.sweep_output, &hammerstein::Options::default())
-        .expect("a Hammerstein fit");
-    let re_knee = |rms: f64| format!("{:+.0} dB", 20.0 * (rms / measured.capture.reference).log10());
+    let ph = hammerstein::fit(
+        &m.sweep,
+        RATE,
+        &m.sweep_input,
+        &m.sweep_output,
+        &hammerstein::Options::default(),
+    )
+    .expect("a Hammerstein fit");
+    let re_knee = |rms: f64| {
+        format!(
+            "{:+.0} dB",
+            20.0 * (rms / measured.capture.reference).log10()
+        )
+    };
     println!(
         "{name}: knee {:.3e} V; W-H: BLA {} zeros / {} poles (worst {:.3} dB), split {} (best of {}), curve {}monotone, \
          in-band error by level {:?}",
@@ -438,7 +554,13 @@ fn circuit_case(name: &str, expect: &Expect) {
         "  BLA shape against level (a W-H system's moves only in gain): {:?}",
         fit.shapes
             .iter()
-            .map(|s| format!("{}: {:.2} dB at {:.0} Hz, {:.1}°", re_knee(s.rms), s.db, s.at_hz, s.degrees))
+            .map(|s| format!(
+                "{}: {:.2} dB at {:.0} Hz, {:.1}°",
+                re_knee(s.rms),
+                s.db,
+                s.at_hz,
+                s.degrees
+            ))
             .collect::<Vec<_>>()
     );
     println!(
@@ -457,8 +579,20 @@ fn circuit_case(name: &str, expect: &Expect) {
     println!("  {}", show("parallel Hammerstein", &held_ph));
     println!("  {}", show("Circuit<Dk> at 48 kHz", &held_dk));
     let host = circuit_at_host_rate(name);
-    let c = characterise(name, "wiener_hammerstein", fit.model.clone(), wh_ticks, expect.wiener_hammerstein.0);
-    let q = characterise(name, "parallel_hammerstein", ph.model.clone(), ph_ticks, expect.parallel.0);
+    let c = characterise(
+        name,
+        "wiener_hammerstein",
+        fit.model.clone(),
+        wh_ticks,
+        expect.wiener_hammerstein.0,
+    );
+    let q = characterise(
+        name,
+        "parallel_hammerstein",
+        ph.model.clone(),
+        ph_ticks,
+        expect.parallel.0,
+    );
     println!(
         "  T0 at 48 kHz against ngspice, worst first / second error — Circuit<Dk>:\n{}  W-H:\n{}  parallel Hammerstein:\n{}",
         rows(&host),
@@ -470,7 +604,11 @@ fn circuit_case(name: &str, expect: &Expect) {
         ("parallel Hammerstein", &held_ph, expect.parallel.1),
     ] {
         for ((db, v), b) in held.1.iter().zip(budget) {
-            assert!(v.error_db <= b, "{name} {what}: held-out error {:.1} dB at {db:+} dB re knee, budget {b}", v.error_db);
+            assert!(
+                v.error_db <= b,
+                "{name} {what}: held-out error {:.1} dB at {db:+} dB re knee, budget {b}",
+                v.error_db
+            );
         }
     }
     c.assert();
@@ -491,11 +629,21 @@ fn fitted_to_the_diode_clipper() {
         "diode_clipper",
         &Expect {
             wiener_hammerstein: (
-                &[(Response, 1.0, 6.0), (Compression, 1.5, 3.0), (Aliasing, -67.0, f64::NAN), (Anmr, -22.7, f64::NAN)],
+                &[
+                    (Response, 1.0, 6.0),
+                    (Compression, 1.5, 3.0),
+                    (Aliasing, -67.0, f64::NAN),
+                    (Anmr, -22.7, f64::NAN),
+                ],
                 [-25.6, -25.5, -22.7, -13.9, -7.9],
             ),
             parallel: (
-                &[(Response, 1.3, 9.0), (Compression, 7.0, 2.5), (Aliasing, -45.1, f64::NAN), (Anmr, -1.2, f64::NAN)],
+                &[
+                    (Response, 1.3, 9.0),
+                    (Compression, 7.0, 2.5),
+                    (Aliasing, -45.1, f64::NAN),
+                    (Anmr, -1.2, f64::NAN),
+                ],
                 [-20.8, -20.0, -9.7, -4.4, -2.2],
             ),
         },
@@ -513,11 +661,21 @@ fn fitted_to_the_tube_screamer() {
         "tube_screamer",
         &Expect {
             wiener_hammerstein: (
-                &[(Response, 1.1, 4.0), (Compression, 2.0, 4.5), (Aliasing, -77.5, f64::NAN), (Anmr, -22.4, f64::NAN)],
+                &[
+                    (Response, 1.1, 4.0),
+                    (Compression, 2.0, 4.5),
+                    (Aliasing, -77.5, f64::NAN),
+                    (Anmr, -22.4, f64::NAN),
+                ],
                 [-28.4, -28.2, -25.8, -16.6, -8.5],
             ),
             parallel: (
-                &[(Response, 6.3, 18.5), (Compression, 13.2, 4.8), (Aliasing, -46.0, f64::NAN), (Anmr, -3.0, f64::NAN)],
+                &[
+                    (Response, 6.3, 18.5),
+                    (Compression, 13.2, 4.8),
+                    (Aliasing, -46.0, f64::NAN),
+                    (Anmr, -3.0, f64::NAN),
+                ],
                 [-15.5, -15.5, -8.8, -2.9, -0.4],
             ),
         },
@@ -535,11 +693,21 @@ fn fitted_to_the_common_cathode() {
         "common_cathode",
         &Expect {
             wiener_hammerstein: (
-                &[(Response, 0.01, 0.02), (Compression, 0.01, 0.01), (Aliasing, -110.0, f64::NAN), (Anmr, -23.7, f64::NAN)],
+                &[
+                    (Response, 0.01, 0.02),
+                    (Compression, 0.01, 0.01),
+                    (Aliasing, -110.0, f64::NAN),
+                    (Anmr, -23.7, f64::NAN),
+                ],
                 [-54.3, -45.4, -39.4, -33.2, -27.0],
             ),
             parallel: (
-                &[(Response, 0.05, 3.0), (Compression, 20.0, 0.1), (Aliasing, -35.6, f64::NAN), (Anmr, 15.7, f64::NAN)],
+                &[
+                    (Response, 0.05, 3.0),
+                    (Compression, 20.0, 0.1),
+                    (Aliasing, -35.6, f64::NAN),
+                    (Anmr, 15.7, f64::NAN),
+                ],
                 [-38.2, -23.6, -9.3, -2.6, 0.3],
             ),
         },
@@ -556,13 +724,28 @@ fn structure_restrictions_hold() {
         high: 1.2,
     };
     let truth = WienerHammerstein::hammerstein(RATE as f32, f, g);
-    let records = Records::measure(RATE, 2048, (20.0, 20_000.0), &[0.05, 0.3, 0.6], 1, periodic(truth));
+    let records = Records::measure(
+        RATE,
+        2048,
+        (20.0, 20_000.0),
+        &[0.05, 0.3, 0.6],
+        1,
+        periodic(truth),
+    );
     let options = wh::Options {
         structure: Structure::Hammerstein,
         ..wh::Options::default()
     };
     let fit = wh::fit(&records, &options).unwrap();
     assert_eq!(fit.splits_tried, 1);
-    assert!(fit.split.starts_with("H: 0 zeros, 0 poles"), "{}", fit.split);
-    assert!(fit.error_db.iter().all(|&(_, e)| e < -50.0), "{:?}", fit.error_db);
+    assert!(
+        fit.split.starts_with("H: 0 zeros, 0 poles"),
+        "{}",
+        fit.split
+    );
+    assert!(
+        fit.error_db.iter().all(|&(_, e)| e < -50.0),
+        "{:?}",
+        fit.error_db
+    );
 }

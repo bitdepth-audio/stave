@@ -114,13 +114,18 @@ impl Rest {
         }
         let frames = frames as u64;
         self.silent = self.silent.saturating_add(frames);
-        self.quiet = if output_db <= QUIET_DB { self.quiet.saturating_add(frames) } else { 0 };
+        self.quiet = if output_db <= QUIET_DB {
+            self.quiet.saturating_add(frames)
+        } else {
+            0
+        };
         let tail = match tail {
             Tail::None => 0,
             Tail::Samples(n) => u64::from(n),
             Tail::Infinite => return,
         };
-        self.resting = self.silent >= tail + u64::from(latency) + self.hold && self.quiet >= self.hold;
+        self.resting =
+            self.silent >= tail + u64::from(latency) + self.hold && self.quiet >= self.hold;
     }
 }
 
@@ -160,7 +165,13 @@ mod tests {
     const BLOCK: usize = 480;
 
     /// Silent blocks until it rests (or `limit` blocks): how many ran.
-    fn blocks_to_rest(rest: &mut Rest, tail: Tail, latency: u32, output_db: f64, limit: usize) -> Option<usize> {
+    fn blocks_to_rest(
+        rest: &mut Rest,
+        tail: Tail,
+        latency: u32,
+        output_db: f64,
+        limit: usize,
+    ) -> Option<usize> {
         for n in 0..limit {
             if rest.skip(true, false, tail) {
                 return Some(n);
@@ -177,7 +188,11 @@ mod tests {
         let hold = (HOLD_SECONDS * RATE) as usize;
         let tail = 24_000;
         let ran = blocks_to_rest(&mut rest, Tail::Samples(tail as u32), 128, -140.0, 1000).unwrap();
-        assert_eq!(ran, (tail + 128 + hold).div_ceil(BLOCK), "rests exactly when tail + latency + hold have passed");
+        assert_eq!(
+            ran,
+            (tail + 128 + hold).div_ceil(BLOCK),
+            "rests exactly when tail + latency + hold have passed"
+        );
         assert!(rest.is_resting());
     }
 
@@ -185,7 +200,11 @@ mod tests {
     fn an_audible_output_keeps_it_awake_whatever_the_tail_says() {
         let mut rest = Rest::new();
         rest.prepare(RATE);
-        assert_eq!(blocks_to_rest(&mut rest, Tail::None, 0, -60.0, 1000), None, "ringing at −60 dBFS never rests");
+        assert_eq!(
+            blocks_to_rest(&mut rest, Tail::None, 0, -60.0, 1000),
+            None,
+            "ringing at −60 dBFS never rests"
+        );
     }
 
     #[test]
@@ -203,9 +222,15 @@ mod tests {
     fn an_infinite_tail_never_rests_and_wakes_a_resting_plugin() {
         let mut rest = Rest::new();
         rest.prepare(RATE);
-        assert_eq!(blocks_to_rest(&mut rest, Tail::Infinite, 0, -140.0, 1000), None);
+        assert_eq!(
+            blocks_to_rest(&mut rest, Tail::Infinite, 0, -140.0, 1000),
+            None
+        );
         assert!(blocks_to_rest(&mut rest, Tail::None, 0, -140.0, 1000).is_some());
-        assert!(!rest.skip(true, false, Tail::Infinite), "a tail turned infinite (a feedback knob) wakes it");
+        assert!(
+            !rest.skip(true, false, Tail::Infinite),
+            "a tail turned infinite (a feedback knob) wakes it"
+        );
     }
 
     #[test]
@@ -226,7 +251,10 @@ mod tests {
         rest.params_moved(fingerprint(&table));
         assert!(!rest.params_moved(fingerprint(&table)), "nothing moved");
         table.0.set_value(0.7);
-        assert!(rest.params_moved(fingerprint(&table)), "a write outside the block is a stir");
+        assert!(
+            rest.params_moved(fingerprint(&table)),
+            "a write outside the block is a stir"
+        );
         assert!(!rest.params_moved(fingerprint(&table)), "once");
     }
 
@@ -238,10 +266,20 @@ mod tests {
         let (pa, pb, pl) = (a.as_mut_ptr(), b.as_mut_ptr(), loud.as_mut_ptr());
         // SAFETY: each pointer is valid for 3 reads.
         unsafe {
-            assert!(inputs_silent(&[pa, pb], &[&[core::ptr::null_mut()], &[]], 3));
-            assert!(!inputs_silent(&[pa], &[&[pl]], 3), "a loud aux input is not silence");
+            assert!(inputs_silent(
+                &[pa, pb],
+                &[&[core::ptr::null_mut()], &[]],
+                3
+            ));
+            assert!(
+                !inputs_silent(&[pa], &[&[pl]], 3),
+                "a loud aux input is not silence"
+            );
             assert!(!inputs_silent(&[pl], &[], 3), "nor a loud main input");
-            assert!(!inputs_silent(&[], &[&[pa]], 3), "no main input is not silence (instruments never rest)");
+            assert!(
+                !inputs_silent(&[], &[&[pa]], 3),
+                "no main input is not silence (instruments never rest)"
+            );
         }
     }
 }

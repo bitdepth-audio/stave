@@ -69,7 +69,9 @@ fn a_deck_reads_into_elements_models_analyses_and_its_probe() {
     }
     // The card's charge storage is read, so nothing is left unmodelled.
     assert!(n.unmodelled.is_empty(), "{:?}", n.unmodelled);
-    let ElementKind::Diode { diode, .. } = n.element("D1").unwrap().kind else { panic!() };
+    let ElementKind::Diode { diode, .. } = n.element("D1").unwrap().kind else {
+        panic!()
+    };
     assert_eq!(diode.capacitance.zero_bias_farads, 4e-12);
     assert_eq!(diode.capacitance.grading, 0.4);
     assert_eq!(diode.transit_seconds, 20e-9);
@@ -167,20 +169,40 @@ fn a_tape_carries_exact_slopes_through_every_operation() {
                 + (v(a) > v(b) ? atan(v(a)) : ln(2+v(b)))";
     let e = Expr::parse(text, &mut scope, 1).unwrap();
     let tape = Tape::compile(&e).unwrap();
-    assert_eq!(tape.controls(), [(a, Node::GROUND), (b, Node::GROUND), (a, b)]);
+    assert_eq!(
+        tape.controls(),
+        [(a, Node::GROUND), (b, Node::GROUND), (a, b)]
+    );
     let mut stack = vec![Dual::default(); tape.depth()];
     for (x, y) in [(0.3, -0.7), (-1.1, 0.4), (2.0, 1.5)] {
         let controls = [x, y, x - y];
         let d = tape.eval(&controls, 0.0, &mut stack);
         let at = |x: f64, y: f64| tape.eval(&[x, y, x - y], 0.0, &mut stack.clone()).value;
-        let plain = e.value(&|node| if node == a { x } else if node == b { y } else { 0.0 }, 0.0);
+        let plain = e.value(
+            &|node| {
+                if node == a {
+                    x
+                } else if node == b {
+                    y
+                } else {
+                    0.0
+                }
+            },
+            0.0,
+        );
         assert!((d.value - plain).abs() < 1e-12, "{x} {y}");
         // The total derivative in each node voltage, by central differences.
         let h = 1e-6;
         let dx = (at(x + h, y) - at(x - h, y)) / (2.0 * h);
         let dy = (at(x, y + h) - at(x, y - h)) / (2.0 * h);
-        assert!((d.slope[0] + d.slope[2] - dx).abs() < 1e-6, "{x} {y}: {d:?} {dx}");
-        assert!((d.slope[1] - d.slope[2] - dy).abs() < 1e-6, "{x} {y}: {d:?} {dy}");
+        assert!(
+            (d.slope[0] + d.slope[2] - dx).abs() < 1e-6,
+            "{x} {y}: {d:?} {dx}"
+        );
+        assert!(
+            (d.slope[1] - d.slope[2] - dy).abs() < 1e-6,
+            "{x} {y}: {d:?} {dy}"
+        );
     }
 }
 
@@ -195,9 +217,15 @@ fn errors_name_the_line_and_the_problem() {
         }
     );
     let subckt = Netlist::parse_spice("t\nR1 a 0 1\nX1 a 0 opamp\n").unwrap_err();
-    assert!(matches!(subckt, NetlistError::Syntax { line: 3, .. }), "{subckt:?}");
+    assert!(
+        matches!(subckt, NetlistError::Syntax { line: 3, .. }),
+        "{subckt:?}"
+    );
     let bad = Netlist::parse_spice("t\nR1 a 0 1k\nB1 a 0 I = {v(a) +* 2}\n").unwrap_err();
-    assert!(matches!(bad, NetlistError::Syntax { line: 3, .. }), "{bad:?}");
+    assert!(
+        matches!(bad, NetlistError::Syntax { line: 3, .. }),
+        "{bad:?}"
+    );
     let twice = Netlist::parse_spice("t\nR1 a 0 1\nr1 a 0 2\n").unwrap_err();
     assert_eq!(twice, NetlistError::Duplicate { name: "r1".into() });
 }
@@ -294,11 +322,17 @@ fn what_the_transistors_cannot_solve_is_refused_by_name() {
         "{level:?}"
     );
     let derived = Netlist::parse_spice("t\nM1 d g 0 0 MX\n.model MX NMOS(TOX=10n)\n").unwrap_err();
-    assert!(matches!(derived, NetlistError::Unsupported { .. }), "{derived:?}");
+    assert!(
+        matches!(derived, NetlistError::Unsupported { .. }),
+        "{derived:?}"
+    );
     let hot = Netlist::parse_spice("t\nR1 a 0 1\n.temp 50\n").unwrap_err();
     assert!(matches!(hot, NetlistError::Unsupported { .. }), "{hot:?}");
     let wrong = Netlist::parse_spice("t\nQ1 c b 0 DD\n.model DD D(IS=1n)\n").unwrap_err();
-    assert!(matches!(wrong, NetlistError::Syntax { line: 2, .. }), "{wrong:?}");
+    assert!(
+        matches!(wrong, NetlistError::Syntax { line: 2, .. }),
+        "{wrong:?}"
+    );
     // An unused card of an unsolvable level is no error.
     assert!(Netlist::parse_spice("t\nR1 a 0 1\n.model M3 NMOS(LEVEL=3)\n").is_ok());
 }

@@ -27,7 +27,9 @@ fn deck(name: &str) -> Netlist {
 }
 
 fn at(netlist: &Netlist, name: &str) -> Node {
-    netlist.node(name).unwrap_or_else(|| panic!("no node {name}"))
+    netlist
+        .node(name)
+        .unwrap_or_else(|| panic!("no node {name}"))
 }
 
 /// The deck's own stimulus at `oversample` × 48 kHz through `Circuit<Wdf>`,
@@ -202,7 +204,10 @@ fn rc_lowpass_matches_ngspice() {
 #[test]
 fn tone_stack_matches_ngspice_and_yeh_smith() {
     use stave_dsp::{PassiveToneControlPositions, PassiveToneStack, PassiveToneStackComponents};
-    for (name, controls) in [("tone_stack_duncan_fender_mid", (0.5, 0.5, 0.5)), ("tone_stack_duncan_fender_bright", (0.9, 0.1, 0.7))] {
+    for (name, controls) in [
+        ("tone_stack_duncan_fender_mid", (0.5, 0.5, 0.5)),
+        ("tone_stack_duncan_fender_bright", (0.9, 0.1, 0.7)),
+    ] {
         let circuit = ac(name, 1e-10);
         let s = circuit.structure();
         assert!(!s.is_tree() && s.ports >= 4, "{name}: {s:?}");
@@ -215,7 +220,9 @@ fn tone_stack_matches_ngspice_and_yeh_smith() {
             midrange_potentiometer_ohms: 25e3,
             slope_resistance_ohms: 100e3,
         });
-        stack.set_controls(PassiveToneControlPositions::new(controls.0, controls.1, controls.2));
+        stack.set_controls(PassiveToneControlPositions::new(
+            controls.0, controls.1, controls.2,
+        ));
         let worst = (0..60)
             .map(|k| {
                 let hz = 20.0 * 10f64.powf(f64::from(k) / 20.0);
@@ -226,7 +233,9 @@ fn tone_stack_matches_ngspice_and_yeh_smith() {
         println!("  {name}: Yeh–Smith closed form vs WDF, largest difference {worst:.3e} dB");
         assert!(worst < 1e-10, "{name}: {worst}");
     }
-    assert!(!ac("tone_stack_duncan_fender_dark", 1e-10).structure().is_tree());
+    assert!(!ac("tone_stack_duncan_fender_dark", 1e-10)
+        .structure()
+        .is_tree());
 }
 
 /// A bridged-T notch with a load (a bridge: no series–parallel form)
@@ -247,7 +256,9 @@ fn scattering_iterative_method_matches_ngspice() {
         let reference = Reference::ngspice(name);
         let rate = 48_000.0 * f64::from(oversample);
         let mut circuit = Circuit::<Wdf>::new(&deck(name)).unwrap();
-        circuit.set_nonlinear_root(NonlinearRoot::Scattering).unwrap();
+        circuit
+            .set_nonlinear_root(NonlinearRoot::Scattering)
+            .unwrap();
         circuit.prepare(rate as f32);
         let (mut n, mut out) = (0u64, circuit.output());
         let run: Vec<f64> = reference
@@ -262,7 +273,9 @@ fn scattering_iterative_method_matches_ngspice() {
             })
             .collect();
         Case::ngspice(name)
-            .named(format!("{name}/wdf {oversample}x, scattering iterative method"))
+            .named(format!(
+                "{name}/wdf {oversample}x, scattering iterative method"
+            ))
             .budget(Metric::NormalizedRms, budget)
             .compare(&run)
             .assert();
@@ -309,13 +322,22 @@ mod agreement {
 
     #[test]
     fn wdf_and_dk_agree_on_the_linear_responses() {
-        for name in ["rc_lowpass", "tone_stack_duncan_fender_mid", "tone_stack_duncan_fender_bright", "tone_stack_duncan_fender_dark", "bridged_t"] {
+        for name in [
+            "rc_lowpass",
+            "tone_stack_duncan_fender_mid",
+            "tone_stack_duncan_fender_bright",
+            "tone_stack_duncan_fender_dark",
+            "bridged_t",
+        ] {
             let wdf = Circuit::<Wdf>::new(&deck(name)).unwrap();
             let dk = Circuit::<Dk>::new(&deck(name)).unwrap();
             let worst = (0..60)
                 .map(|k| {
                     let hz = 20.0 * 10f64.powf(f64::from(k) / 20.0);
-                    let (a, b) = (wdf.analog_response(hz).unwrap(), dk.analog_response(hz).unwrap());
+                    let (a, b) = (
+                        wdf.analog_response(hz).unwrap(),
+                        dk.analog_response(hz).unwrap(),
+                    );
                     (a.re - b.re).hypot(a.im - b.im) / b.magnitude()
                 })
                 .fold(0.0, f64::max);
@@ -334,10 +356,19 @@ mod health {
 
     fn hot(n: usize, volts: f64) -> f64 {
         let t = n as f64 / 48e3;
-        volts * ((std::f64::consts::TAU * 110.0 * t).sin() + 0.5 * (std::f64::consts::TAU * 2_750.0 * t).sin())
+        volts
+            * ((std::f64::consts::TAU * 110.0 * t).sin()
+                + 0.5 * (std::f64::consts::TAU * 2_750.0 * t).sin())
     }
 
-    fn run(name: &str, netlist: &Netlist, source: &str, offset: f64, volts: f64, root: NonlinearRoot) {
+    fn run(
+        name: &str,
+        netlist: &Netlist,
+        source: &str,
+        offset: f64,
+        volts: f64,
+        root: NonlinearRoot,
+    ) {
         let mut c = Circuit::<Wdf>::new(netlist).unwrap();
         c.set_nonlinear_root(root).unwrap();
         c.drive(source).unwrap();
@@ -354,28 +385,75 @@ mod health {
 
     #[test]
     fn diode_clipper_at_48k_hot() {
-        let netlist = Netlist::parse_spice(&deck_text("diode_clipper").replace("V1 in 0 SIN(0 1 1k)", "V1 in 0 0")).unwrap();
-        run("diode_clipper", &netlist, "v1", 0.0, 10.0, NonlinearRoot::Newton);
-        run("diode_clipper (scattering)", &netlist, "v1", 0.0, 10.0, NonlinearRoot::Scattering);
+        let netlist = Netlist::parse_spice(
+            &deck_text("diode_clipper").replace("V1 in 0 SIN(0 1 1k)", "V1 in 0 0"),
+        )
+        .unwrap();
+        run(
+            "diode_clipper",
+            &netlist,
+            "v1",
+            0.0,
+            10.0,
+            NonlinearRoot::Newton,
+        );
+        run(
+            "diode_clipper (scattering)",
+            &netlist,
+            "v1",
+            0.0,
+            10.0,
+            NonlinearRoot::Scattering,
+        );
     }
 
     #[test]
     fn tube_screamer_at_48k_hot() {
-        let netlist = Netlist::parse_spice(&deck_text("tube_screamer").replace("V1 in 0 SIN(4.5 0.3 1k)", "V1 in 0 4.5")).unwrap();
-        run("tube_screamer", &netlist, "v1", 4.5, 2.0, NonlinearRoot::Newton);
+        let netlist = Netlist::parse_spice(
+            &deck_text("tube_screamer").replace("V1 in 0 SIN(4.5 0.3 1k)", "V1 in 0 4.5"),
+        )
+        .unwrap();
+        run(
+            "tube_screamer",
+            &netlist,
+            "v1",
+            4.5,
+            2.0,
+            NonlinearRoot::Newton,
+        );
     }
 
     #[test]
     fn fuzz_face_at_48k_hot() {
         let text = deck_text("fuzz_face_static");
-        let line = text.lines().find(|l| l.to_ascii_lowercase().starts_with("vin")).expect("fuzz_face: no VIN");
+        let line = text
+            .lines()
+            .find(|l| l.to_ascii_lowercase().starts_with("vin"))
+            .expect("fuzz_face: no VIN");
         let netlist = Netlist::parse_spice(&text.replace(line, "VIN in 0 0")).unwrap();
-        run("fuzz_face", &netlist, "vin", 0.0, 1.0, NonlinearRoot::Newton);
+        run(
+            "fuzz_face",
+            &netlist,
+            "vin",
+            0.0,
+            1.0,
+            NonlinearRoot::Newton,
+        );
     }
 
     #[test]
     fn common_cathode_at_48k_hot() {
-        let netlist = Netlist::parse_spice(&deck_text("common_cathode").replace("V1 g 0 SIN(0 0.5 1k)", "V1 g 0 0")).unwrap();
-        run("common_cathode", &netlist, "v1", 0.0, 5.0, NonlinearRoot::Newton);
+        let netlist = Netlist::parse_spice(
+            &deck_text("common_cathode").replace("V1 g 0 SIN(0 0.5 1k)", "V1 g 0 0"),
+        )
+        .unwrap();
+        run(
+            "common_cathode",
+            &netlist,
+            "v1",
+            0.0,
+            5.0,
+            NonlinearRoot::Newton,
+        );
     }
 }

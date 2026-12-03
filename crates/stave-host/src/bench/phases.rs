@@ -1,8 +1,8 @@
 //! The bench's phases. Each takes the driver where the last left it and
 //! returns what it measured.
 
-use crate::note::NoteSchedule;
 use crate::drive::Driver;
+use crate::note::NoteSchedule;
 use stave_measure::latency::{impulse_latency, ImpulseLatency};
 use stave_measure::level::{mean_square, power_db, windowed_dc};
 use stave_measure::loudness::{LevelMeasure, MeterSet, Outside, Reading, StreamSpec};

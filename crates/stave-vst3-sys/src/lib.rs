@@ -240,10 +240,15 @@ pub struct IRunLoopVtbl {
     pub release: unsafe extern "C" fn(this: *mut FUnknown) -> u32,
     pub register_event_handler:
         unsafe extern "C" fn(this: *mut FUnknown, handler: *mut FUnknown, fd: i32) -> Tresult,
-    pub unregister_event_handler: unsafe extern "C" fn(this: *mut FUnknown, handler: *mut FUnknown) -> Tresult,
-    pub register_timer:
-        unsafe extern "C" fn(this: *mut FUnknown, handler: *mut FUnknown, milliseconds: u64) -> Tresult,
-    pub unregister_timer: unsafe extern "C" fn(this: *mut FUnknown, handler: *mut FUnknown) -> Tresult,
+    pub unregister_event_handler:
+        unsafe extern "C" fn(this: *mut FUnknown, handler: *mut FUnknown) -> Tresult,
+    pub register_timer: unsafe extern "C" fn(
+        this: *mut FUnknown,
+        handler: *mut FUnknown,
+        milliseconds: u64,
+    ) -> Tresult,
+    pub unregister_timer:
+        unsafe extern "C" fn(this: *mut FUnknown, handler: *mut FUnknown) -> Tresult,
 }
 
 /// `Linux::IEventHandler`: called when a registered descriptor is ready.
@@ -966,8 +971,11 @@ pub struct IUnitInfoVtbl {
 /// hands to `initialize`.
 #[repr(C)]
 pub struct IHostApplicationVtbl {
-    pub query_interface:
-        unsafe extern "C" fn(this: *mut FUnknown, iid: *const Tuid, obj: *mut *mut c_void) -> Tresult,
+    pub query_interface: unsafe extern "C" fn(
+        this: *mut FUnknown,
+        iid: *const Tuid,
+        obj: *mut *mut c_void,
+    ) -> Tresult,
     pub add_ref: unsafe extern "C" fn(this: *mut FUnknown) -> u32,
     pub release: unsafe extern "C" fn(this: *mut FUnknown) -> u32,
     pub get_name: unsafe extern "C" fn(this: *mut FUnknown, name: *mut TChar) -> Tresult,
@@ -983,8 +991,11 @@ pub struct IHostApplicationVtbl {
 /// wiring a host makes for split-architecture plugins.
 #[repr(C)]
 pub struct IConnectionPointVtbl {
-    pub query_interface:
-        unsafe extern "C" fn(this: *mut FUnknown, iid: *const Tuid, obj: *mut *mut c_void) -> Tresult,
+    pub query_interface: unsafe extern "C" fn(
+        this: *mut FUnknown,
+        iid: *const Tuid,
+        obj: *mut *mut c_void,
+    ) -> Tresult,
     pub add_ref: unsafe extern "C" fn(this: *mut FUnknown) -> u32,
     pub release: unsafe extern "C" fn(this: *mut FUnknown) -> u32,
     pub connect: unsafe extern "C" fn(this: *mut FUnknown, other: *mut FUnknown) -> Tresult,
@@ -998,8 +1009,11 @@ pub struct IConnectionPointVtbl {
 /// `kPitchBend` (129).
 #[repr(C)]
 pub struct IMidiMappingVtbl {
-    pub query_interface:
-        unsafe extern "C" fn(this: *mut FUnknown, iid: *const Tuid, obj: *mut *mut c_void) -> Tresult,
+    pub query_interface: unsafe extern "C" fn(
+        this: *mut FUnknown,
+        iid: *const Tuid,
+        obj: *mut *mut c_void,
+    ) -> Tresult,
     pub add_ref: unsafe extern "C" fn(this: *mut FUnknown) -> u32,
     pub release: unsafe extern "C" fn(this: *mut FUnknown) -> u32,
     pub get_midi_controller_assignment: unsafe extern "C" fn(

@@ -78,13 +78,24 @@ impl CoreText {
         if self.ctx.as_ref().is_none_or(|(_, p)| *p != over) {
             self.ctx = None;
             let (w, h) = (canvas.w(), canvas.h());
-            assert!(canvas.pixels().len() >= w * h * 4, "a canvas holds its pixels");
+            assert!(
+                canvas.pixels().len() >= w * h * 4,
+                "a canvas holds its pixels"
+            );
             // SAFETY: the context draws into `w × h × 4` bytes the canvas
             // owns; it is used only while those pixels stay put (the next
             // call with moved pixels replaces it).
             let ctx = unsafe {
                 let cs = CfRef::from_create(CGColorSpaceCreateDeviceRGB())?;
-                let ctx = CGBitmapContextCreate(canvas.pixels_mut().as_mut_ptr().cast(), w, h, 8, w * 4, cs.as_ptr(), RGBA_PREMULTIPLIED);
+                let ctx = CGBitmapContextCreate(
+                    canvas.pixels_mut().as_mut_ptr().cast(),
+                    w,
+                    h,
+                    8,
+                    w * 4,
+                    cs.as_ptr(),
+                    RGBA_PREMULTIPLIED,
+                );
                 CfRef::from_create(ctx)?
             };
             // SAFETY: a live context.
@@ -96,7 +107,15 @@ impl CoreText {
 }
 
 impl TextPainter for CoreText {
-    fn text(&mut self, canvas: &mut Canvas, at: Pt, text: &str, size: f64, color: Color, font: &stave_ui::scene::Font) {
+    fn text(
+        &mut self,
+        canvas: &mut Canvas,
+        at: Pt,
+        text: &str,
+        size: f64,
+        color: Color,
+        font: &stave_ui::scene::Font,
+    ) {
         let (h, k) = (canvas.h() as f64, self.scale);
         let Some(ctx) = self.context(canvas) else {
             return;
@@ -121,7 +140,12 @@ pub(crate) unsafe fn draw_canvas(ctx: *mut c_void, canvas: &Canvas, w: f64, h: f
     // above) and the image made from it is drawn and released before this
     // returns; `ctx` is live (this function's contract).
     unsafe {
-        let Some(provider) = CfRef::from_create(CGDataProviderCreateWithData(core::ptr::null_mut(), canvas.pixels().as_ptr(), canvas.pixels().len(), None)) else {
+        let Some(provider) = CfRef::from_create(CGDataProviderCreateWithData(
+            core::ptr::null_mut(),
+            canvas.pixels().as_ptr(),
+            canvas.pixels().len(),
+            None,
+        )) else {
             return;
         };
         // sRGB: what a window context takes the scenes' (DeviceRGB) fill
@@ -129,7 +153,19 @@ pub(crate) unsafe fn draw_canvas(ctx: *mut c_void, canvas: &Canvas, w: f64, h: f
         let Some(cs) = CfRef::from_create(CGColorSpaceCreateWithName(kCGColorSpaceSRGB)) else {
             return;
         };
-        let image = CGImageCreate(canvas.w(), canvas.h(), 8, 32, canvas.w() * 4, cs.as_ptr(), RGBA_PREMULTIPLIED, provider.as_ptr(), core::ptr::null(), false, 0);
+        let image = CGImageCreate(
+            canvas.w(),
+            canvas.h(),
+            8,
+            32,
+            canvas.w() * 4,
+            cs.as_ptr(),
+            RGBA_PREMULTIPLIED,
+            provider.as_ptr(),
+            core::ptr::null(),
+            false,
+            0,
+        );
         let Some(image) = CfRef::from_create(image) else {
             return;
         };
@@ -144,7 +180,13 @@ pub(crate) unsafe fn draw_canvas(ctx: *mut c_void, canvas: &Canvas, w: f64, h: f
 ///
 /// # Safety
 /// `ctx` is the live CGContext of the current drawing pass.
-pub(crate) unsafe fn draw_canvas_part(ctx: *mut c_void, canvas: &Canvas, w: f64, h: f64, dirty: CGRect) {
+pub(crate) unsafe fn draw_canvas_part(
+    ctx: *mut c_void,
+    canvas: &Canvas,
+    w: f64,
+    h: f64,
+    dirty: CGRect,
+) {
     let (cw, ch) = (canvas.w(), canvas.h());
     if cw == 0 || ch == 0 || w <= 0.0 || h <= 0.0 || canvas.pixels().len() < cw * ch * 4 {
         return;
@@ -170,17 +212,39 @@ pub(crate) unsafe fn draw_canvas_part(ctx: *mut c_void, canvas: &Canvas, w: f64,
     // pixels (in bounds by the clamps above), and the image made from it
     // is drawn and released before this returns; `ctx` is live.
     unsafe {
-        let Some(provider) = CfRef::from_create(CGDataProviderCreateWithData(core::ptr::null_mut(), pixels.as_ptr(), pixels.len(), None)) else {
+        let Some(provider) = CfRef::from_create(CGDataProviderCreateWithData(
+            core::ptr::null_mut(),
+            pixels.as_ptr(),
+            pixels.len(),
+            None,
+        )) else {
             return;
         };
         let Some(cs) = CfRef::from_create(CGColorSpaceCreateWithName(kCGColorSpaceSRGB)) else {
             return;
         };
-        let image = CGImageCreate(x1 - x0, y1 - y0, 8, 32, cw * 4, cs.as_ptr(), RGBA_PREMULTIPLIED, provider.as_ptr(), core::ptr::null(), false, 0);
+        let image = CGImageCreate(
+            x1 - x0,
+            y1 - y0,
+            8,
+            32,
+            cw * 4,
+            cs.as_ptr(),
+            RGBA_PREMULTIPLIED,
+            provider.as_ptr(),
+            core::ptr::null(),
+            false,
+            0,
+        );
         let Some(image) = CfRef::from_create(image) else {
             return;
         };
-        let at = CGRect::new(x0 as f64 / sx, h - y1 as f64 / sy, (x1 - x0) as f64 / sx, (y1 - y0) as f64 / sy);
+        let at = CGRect::new(
+            x0 as f64 / sx,
+            h - y1 as f64 / sy,
+            (x1 - x0) as f64 / sx,
+            (y1 - y0) as f64 / sy,
+        );
         CGContextDrawImage(ctx, at, image.as_ptr());
     }
 }

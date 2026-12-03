@@ -56,7 +56,11 @@ fn gain_matches_scalar() {
 fn peak_matches_scalar() {
     for (k, &n) in LENS.iter().enumerate() {
         let src = signal(n, k as u32 + 11);
-        assert_eq!(neon::peak(&src).to_bits(), scalar::peak(&src).to_bits(), "len {n}");
+        assert_eq!(
+            neon::peak(&src).to_bits(),
+            scalar::peak(&src).to_bits(),
+            "len {n}"
+        );
     }
     let mut spike = vec![0.0f32; 37];
     spike[36] = -3.5;

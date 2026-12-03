@@ -12,7 +12,8 @@
 //! does not yet create the `IMessage` objects its halves talk through.
 
 use stave_vst3_sys::{
-    BusInfo, IComponentVtbl, IMidiMappingVtbl, ParamId, BUS_DIR_INPUT, IID_IMIDI_MAPPING, K_RESULT_OK, MEDIA_TYPE_EVENT,
+    BusInfo, IComponentVtbl, IMidiMappingVtbl, ParamId, BUS_DIR_INPUT, IID_IMIDI_MAPPING,
+    K_RESULT_OK, MEDIA_TYPE_EVENT,
 };
 
 use super::com::Com;
@@ -37,7 +38,9 @@ pub(crate) struct MidiMap {
 impl MidiMap {
     /// No assignments (a plugin without `IMidiMapping`).
     pub fn empty() -> Self {
-        Self { ids: Box::default() }
+        Self {
+            ids: Box::default(),
+        }
     }
 
     /// Ask `assign(channel, controller)` for each of the first `channels`
@@ -52,7 +55,11 @@ impl MidiMap {
                 *slot = id;
             }
         }
-        let ids = if ids.iter().all(|&id| id == UNMAPPED) { Box::default() } else { ids };
+        let ids = if ids.iter().all(|&id| id == UNMAPPED) {
+            Box::default()
+        } else {
+            ids
+        };
         Self { ids }
     }
 
@@ -68,13 +75,26 @@ impl MidiMap {
         // SAFETY: all-zero is a valid `BusInfo` (integers, a UTF-16 array).
         let mut bus = unsafe { std::mem::zeroed::<BusInfo>() };
         // SAFETY: the component's own method on the live object; `bus` is writable.
-        let r = unsafe { (component.vtbl().get_bus_info)(component.as_ptr(), MEDIA_TYPE_EVENT, BUS_DIR_INPUT, 0, &mut bus) };
-        let channels = if r == K_RESULT_OK { bus.channel_count.max(0) as usize } else { 0 };
+        let r = unsafe {
+            (component.vtbl().get_bus_info)(
+                component.as_ptr(),
+                MEDIA_TYPE_EVENT,
+                BUS_DIR_INPUT,
+                0,
+                &mut bus,
+            )
+        };
+        let channels = if r == K_RESULT_OK {
+            bus.channel_count.max(0) as usize
+        } else {
+            0
+        };
         if channels == 0 {
             return Self::empty();
         }
         // SAFETY: IMidiMappingVtbl is the layout IID_IMIDI_MAPPING names.
-        let Some(mapping) = (unsafe { controller.query::<IMidiMappingVtbl>(&IID_IMIDI_MAPPING) }) else {
+        let Some(mapping) = (unsafe { controller.query::<IMidiMappingVtbl>(&IID_IMIDI_MAPPING) })
+        else {
             return Self::empty();
         };
         let get = mapping.vtbl().get_midi_controller_assignment;
@@ -119,7 +139,11 @@ mod tests {
         refs: AtomicU32,
     }
 
-    unsafe extern "C" fn qi(this: *mut FUnknown, iid: *const Tuid, obj: *mut *mut c_void) -> Tresult {
+    unsafe extern "C" fn qi(
+        this: *mut FUnknown,
+        iid: *const Tuid,
+        obj: *mut *mut c_void,
+    ) -> Tresult {
         let iid = unsafe { *iid };
         if iid == IID_IMIDI_MAPPING || iid == IID_FUNKNOWN {
             unsafe { add_ref(this) };
@@ -131,12 +155,24 @@ mod tests {
         }
     }
     unsafe extern "C" fn add_ref(this: *mut FUnknown) -> u32 {
-        unsafe { &*(this as *const Stub) }.refs.fetch_add(1, Ordering::Relaxed) + 1
+        unsafe { &*(this as *const Stub) }
+            .refs
+            .fetch_add(1, Ordering::Relaxed)
+            + 1
     }
     unsafe extern "C" fn release(this: *mut FUnknown) -> u32 {
-        unsafe { &*(this as *const Stub) }.refs.fetch_sub(1, Ordering::Relaxed) - 1
+        unsafe { &*(this as *const Stub) }
+            .refs
+            .fetch_sub(1, Ordering::Relaxed)
+            - 1
     }
-    unsafe extern "C" fn assign(this: *mut FUnknown, bus: i32, channel: i16, ctrl: i16, id: *mut ParamId) -> Tresult {
+    unsafe extern "C" fn assign(
+        this: *mut FUnknown,
+        bus: i32,
+        channel: i16,
+        ctrl: i16,
+        id: *mut ParamId,
+    ) -> Tresult {
         let stub = unsafe { &*(this as *const Stub) };
         stub.asked.fetch_add(1, Ordering::Relaxed);
         let mapped = match (bus, channel, ctrl) {
@@ -158,7 +194,11 @@ mod tests {
 
     #[test]
     fn asks_once_per_controller_and_maps_from_the_cache() {
-        let stub = Box::new(Stub { vtbl: &VTBL, asked: AtomicU32::new(0), refs: AtomicU32::new(1) });
+        let stub = Box::new(Stub {
+            vtbl: &VTBL,
+            asked: AtomicU32::new(0),
+            refs: AtomicU32::new(1),
+        });
         let ptr = Box::into_raw(stub);
         let com: Com<IMidiMappingVtbl> = unsafe { Com::adopt(ptr.cast()) }.unwrap();
         unsafe { (*ptr).refs.fetch_add(1, Ordering::Relaxed) }; // keep the box ours past `com`
@@ -170,14 +210,38 @@ mod tests {
             let r = unsafe { get(com.as_ptr(), 0, channel, ctrl, &mut id) };
             (r == K_RESULT_OK).then_some(id)
         });
-        assert_eq!(stub.asked.load(Ordering::Relaxed) as usize, CHANNELS * VST3_CONTROLLERS);
+        assert_eq!(
+            stub.asked.load(Ordering::Relaxed) as usize,
+            CHANNELS * VST3_CONTROLLERS
+        );
         let x = |channel, kind| Expression::new(0, channel, kind);
-        assert_eq!(map.map(&x(0, ExpressionKind::Cc { cc: 64, value: 1.0 })), Some((64, 1.0)));
-        assert_eq!(map.map(&x(0, ExpressionKind::Cc { cc: 1, value: 0.5 })), Some((11, 0.5)));
-        assert_eq!(map.map(&x(0, ExpressionKind::PitchBend(0.0))), Some((99, 0.5)));
-        assert_eq!(map.map(&x(0, ExpressionKind::Pressure(1.0))), None, "aftertouch is unmapped");
-        assert_eq!(map.map(&x(1, ExpressionKind::Cc { cc: 64, value: 1.0 })), None, "only channel 0");
-        assert_eq!(stub.asked.load(Ordering::Relaxed) as usize, CHANNELS * VST3_CONTROLLERS, "lookups ask nothing");
+        assert_eq!(
+            map.map(&x(0, ExpressionKind::Cc { cc: 64, value: 1.0 })),
+            Some((64, 1.0))
+        );
+        assert_eq!(
+            map.map(&x(0, ExpressionKind::Cc { cc: 1, value: 0.5 })),
+            Some((11, 0.5))
+        );
+        assert_eq!(
+            map.map(&x(0, ExpressionKind::PitchBend(0.0))),
+            Some((99, 0.5))
+        );
+        assert_eq!(
+            map.map(&x(0, ExpressionKind::Pressure(1.0))),
+            None,
+            "aftertouch is unmapped"
+        );
+        assert_eq!(
+            map.map(&x(1, ExpressionKind::Cc { cc: 64, value: 1.0 })),
+            None,
+            "only channel 0"
+        );
+        assert_eq!(
+            stub.asked.load(Ordering::Relaxed) as usize,
+            CHANNELS * VST3_CONTROLLERS,
+            "lookups ask nothing"
+        );
         drop(com);
         drop(unsafe { Box::from_raw(ptr) });
     }
@@ -190,14 +254,26 @@ mod tests {
             (ctrl == 129).then_some(5)
         });
         assert!(asked.iter().all(|&c| c == 0) && asked.len() == VST3_CONTROLLERS);
-        assert_eq!(map.map(&Expression::new(0, 0, ExpressionKind::PitchBend(0.0))), Some((5, 0.5)));
-        assert_eq!(map.map(&Expression::new(0, 3, ExpressionKind::PitchBend(0.0))), None);
+        assert_eq!(
+            map.map(&Expression::new(0, 0, ExpressionKind::PitchBend(0.0))),
+            Some((5, 0.5))
+        );
+        assert_eq!(
+            map.map(&Expression::new(0, 3, ExpressionKind::PitchBend(0.0))),
+            None
+        );
     }
 
     #[test]
     fn no_assignments_is_an_empty_map() {
         let map = MidiMap::build(16, |_, _| None);
-        assert!(map.ids.is_empty(), "nothing kept for a plugin that maps nothing");
-        assert_eq!(map.map(&Expression::new(0, 0, ExpressionKind::PitchBend(1.0))), None);
+        assert!(
+            map.ids.is_empty(),
+            "nothing kept for a plugin that maps nothing"
+        );
+        assert_eq!(
+            map.map(&Expression::new(0, 0, ExpressionKind::PitchBend(1.0))),
+            None
+        );
     }
 }

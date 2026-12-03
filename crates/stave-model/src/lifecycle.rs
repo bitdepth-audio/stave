@@ -54,7 +54,12 @@ pub enum BufferShape {
 }
 
 impl BufferShape {
-    pub const ALL: [Self; 4] = [Self::Separate, Self::InPlace, Self::NullInput, Self::NullOutput];
+    pub const ALL: [Self; 4] = [
+        Self::Separate,
+        Self::InPlace,
+        Self::NullInput,
+        Self::NullOutput,
+    ];
 
     /// Within the format's contract.
     pub fn legal(self) -> bool {
@@ -167,10 +172,12 @@ impl Lifecycle {
             }
         };
         match *call {
-            HostCall::Setup { .. } | HostCall::SetActive(_) | HostCall::SetProcessing(_) => Expect {
-                result_ok: true,
-                block: BlockExpect::NotABlock,
-            },
+            HostCall::Setup { .. } | HostCall::SetActive(_) | HostCall::SetProcessing(_) => {
+                Expect {
+                    result_ok: true,
+                    block: BlockExpect::NotABlock,
+                }
+            }
             HostCall::Process { frames, .. } => Expect {
                 result_ok: block(frames) != BlockExpect::Refused,
                 block: block(frames),
@@ -285,7 +292,9 @@ impl crate::check::Model for Compliant {
             HostCall::SetActive(!s.active),
             HostCall::SetProcessing(!s.processing),
             HostCall::SaveState,
-            HostCall::SaveDuringProcess { frames: s.max_block },
+            HostCall::SaveDuringProcess {
+                frames: s.max_block,
+            },
         ]);
         for frames in [0, 1, s.max_block] {
             out.push(HostCall::Process {
@@ -330,7 +339,9 @@ impl crate::check::Model for Compliant {
                 if l.allows(&racing) {
                     let e = l.expect(&racing);
                     if !e.result_ok || e.block != BlockExpect::Contended {
-                        return Err(format!("a legal {frames}-frame block racing a save answers {e:?}"));
+                        return Err(format!(
+                            "a legal {frames}-frame block racing a save answers {e:?}"
+                        ));
                     }
                 }
             }
@@ -357,9 +368,22 @@ mod tests {
 
     #[test]
     fn a_trace_out_of_order_is_caught() {
-        let setup = HostCall::Setup { sample_rate: 48_000.0, max_block: 64 };
-        let block = HostCall::Process { frames: 64, shape: BufferShape::Separate, changes: 0, change_seed: 0 };
-        let ok = [setup.clone(), HostCall::SetActive(true), HostCall::SetProcessing(true), block.clone()];
+        let setup = HostCall::Setup {
+            sample_rate: 48_000.0,
+            max_block: 64,
+        };
+        let block = HostCall::Process {
+            frames: 64,
+            shape: BufferShape::Separate,
+            changes: 0,
+            change_seed: 0,
+        };
+        let ok = [
+            setup.clone(),
+            HostCall::SetActive(true),
+            HostCall::SetProcessing(true),
+            block.clone(),
+        ];
         assert!(validate(&Compliant, Abstract::from(&Lifecycle::created()), &ok).is_ok());
         let early = [setup, block];
         let d = validate(&Compliant, Abstract::from(&Lifecycle::created()), &early).unwrap_err();

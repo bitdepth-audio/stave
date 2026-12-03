@@ -20,8 +20,8 @@ pub use quantity::Quantity;
 pub use smooth::Smooth;
 pub use taper::{Range, Taper};
 pub use types::{
-    AnyParam, BoolParam, EnumParam, FloatParam, IndexedParams, NoParams, ParamEnum, ParamFlags, ParamMeta,
-    ParamTableError, Params,
+    AnyParam, BoolParam, EnumParam, FloatParam, IndexedParams, NoParams, ParamEnum, ParamFlags,
+    ParamMeta, ParamTableError, Params,
 };
 pub use watch::{ModalWatch, Watch};
 

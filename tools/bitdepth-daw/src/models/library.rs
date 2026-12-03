@@ -27,7 +27,9 @@ pub struct Folder {
 
 /// Whether `path` names a model file (`.nam`, `.replica.json`).
 pub fn is_model_file(path: &Path) -> bool {
-    let name = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().to_ascii_lowercase());
+    let name = path
+        .file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().to_ascii_lowercase());
     name.ends_with(".nam") || name.ends_with(".replica.json")
 }
 
@@ -35,14 +37,34 @@ pub fn is_model_file(path: &Path) -> bool {
 /// `captures`), then `added` (each once).
 pub fn folders(home: &Path, captures: &Path, added: &[PathBuf]) -> Vec<Folder> {
     let mut out = vec![
-        Folder { path: captures.to_path_buf(), depth: DEPTH, added: false },
-        Folder { path: home.join("Documents/NAM"), depth: DEPTH, added: false },
-        Folder { path: home.join("Music/NAM"), depth: DEPTH, added: false },
-        Folder { path: home.join("Downloads"), depth: 0, added: false },
+        Folder {
+            path: captures.to_path_buf(),
+            depth: DEPTH,
+            added: false,
+        },
+        Folder {
+            path: home.join("Documents/NAM"),
+            depth: DEPTH,
+            added: false,
+        },
+        Folder {
+            path: home.join("Music/NAM"),
+            depth: DEPTH,
+            added: false,
+        },
+        Folder {
+            path: home.join("Downloads"),
+            depth: 0,
+            added: false,
+        },
     ];
     for a in added {
         if !out.iter().any(|f| f.path == *a) {
-            out.push(Folder { path: a.clone(), depth: DEPTH, added: true });
+            out.push(Folder {
+                path: a.clone(),
+                depth: DEPTH,
+                added: true,
+            });
         }
     }
     out
@@ -51,16 +73,22 @@ pub fn folders(home: &Path, captures: &Path, added: &[PathBuf]) -> Vec<Folder> {
 /// Every model file in `folders`, described (each file once, by name).
 pub fn scan(folders: &[Folder]) -> Vec<ModelMeta> {
     fn walk(dir: &Path, depth: usize, seen: &mut HashSet<PathBuf>, out: &mut Vec<ModelMeta>) {
-        let Ok(read) = std::fs::read_dir(dir) else { return };
+        let Ok(read) = std::fs::read_dir(dir) else {
+            return;
+        };
         for p in read.flatten().map(|e| e.path()) {
-            if p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.')) {
+            if p.file_name()
+                .is_some_and(|n| n.to_string_lossy().starts_with('.'))
+            {
                 continue;
             }
             if p.is_dir() {
                 if depth > 0 {
                     walk(&p, depth - 1, seen, out);
                 }
-            } else if is_model_file(&p) && seen.insert(p.canonicalize().unwrap_or_else(|_| p.clone())) {
+            } else if is_model_file(&p)
+                && seen.insert(p.canonicalize().unwrap_or_else(|_| p.clone()))
+            {
                 out.push(ModelMeta::read(&p));
             }
         }
@@ -106,7 +134,11 @@ impl Listing {
 pub fn listing(home: &Path, captures: &Path, added: &[PathBuf]) -> Listing {
     let folders = folders(home, captures, added);
     let models = scan(&folders);
-    Listing { folders, models, irs: captures_irs(captures) }
+    Listing {
+        folders,
+        models,
+        irs: captures_irs(captures),
+    }
 }
 
 #[cfg(test)]
@@ -131,9 +163,25 @@ mod tests {
         std::fs::write(home.join("Downloads/notes.txt"), "x").unwrap();
         let added = [home.join("Elsewhere"), home.join("Elsewhere")];
         let l = listing(&home, &caps, &added);
-        let names: Vec<(&str, &str)> = l.models.iter().map(|m| (m.name.as_str(), m.group())).collect();
-        assert_eq!(names, [("Klon", "Pedals"), ("Mine", "Other"), ("Plexi", "Amps"), ("Pre", "Preamps")]);
-        assert_eq!(l.folders.iter().filter(|f| f.added).count(), 1, "a folder added twice is read once");
+        let names: Vec<(&str, &str)> = l
+            .models
+            .iter()
+            .map(|m| (m.name.as_str(), m.group()))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                ("Klon", "Pedals"),
+                ("Mine", "Other"),
+                ("Plexi", "Amps"),
+                ("Pre", "Preamps")
+            ]
+        );
+        assert_eq!(
+            l.folders.iter().filter(|f| f.added).count(),
+            1,
+            "a folder added twice is read once"
+        );
         assert!(l.irs.is_empty());
         let json = l.to_json();
         assert_eq!(json["models"][0]["group"], "Pedals");

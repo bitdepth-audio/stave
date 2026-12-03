@@ -32,11 +32,20 @@ pub struct Writer {
 
 impl Writer {
     /// Start `path`: `channels` channels of `frames` frames at `rate`.
-    pub fn create(path: &Path, channels: u16, frames: u64, rate: u32, format: Format) -> Result<Writer, String> {
+    pub fn create(
+        path: &Path,
+        channels: u16,
+        frames: u64,
+        rate: u32,
+        format: Format,
+    ) -> Result<Writer, String> {
         let fail = |e: std::io::Error| format!("could not write {}: {e}", path.display());
         let ch = channels.max(1);
         let align = ch * format.bytes();
-        let data = u32::try_from(frames * u64::from(align)).ok().filter(|d| *d < u32::MAX - 64).ok_or_else(|| format!("{}: too long for a WAV file (4 GB)", path.display()))?;
+        let data = u32::try_from(frames * u64::from(align))
+            .ok()
+            .filter(|d| *d < u32::MAX - 64)
+            .ok_or_else(|| format!("{}: too long for a WAV file (4 GB)", path.display()))?;
         let mut w = BufWriter::with_capacity(1 << 20, File::create(path).map_err(fail)?);
         let tag: u16 = match format {
             Format::Pcm24 => 1,
@@ -56,7 +65,12 @@ impl Writer {
         head.extend_from_slice(b"data");
         head.extend_from_slice(&data.to_le_bytes());
         w.write_all(&head).map_err(fail)?;
-        Ok(Writer { path: path.to_path_buf(), w, format, bytes: Vec::new() })
+        Ok(Writer {
+            path: path.to_path_buf(),
+            w,
+            format,
+            bytes: Vec::new(),
+        })
     }
 
     /// Append `channels` (equal lengths, one slice per channel), scaled by `gain`.
@@ -75,27 +89,39 @@ impl Writer {
                 }
             }
         }
-        self.w.write_all(&self.bytes).map_err(|e| format!("could not write {}: {e}", self.path.display()))
+        self.w
+            .write_all(&self.bytes)
+            .map_err(|e| format!("could not write {}: {e}", self.path.display()))
     }
 
     pub fn finish(mut self) -> Result<(), String> {
-        self.w.flush().map_err(|e| format!("could not write {}: {e}", self.path.display()))
+        self.w
+            .flush()
+            .map_err(|e| format!("could not write {}: {e}", self.path.display()))
     }
 
     /// Finish with one more RIFF chunk `id` holding `body` after the samples.
     pub fn finish_with(mut self, id: &[u8; 4], body: &[u8]) -> Result<(), String> {
         use std::io::{Seek, SeekFrom};
         let fail = |e: std::io::Error| format!("could not write {}: {e}", self.path.display());
-        let len = u32::try_from(body.len()).map_err(|_| format!("{}: chunk too large", self.path.display()))?;
-        self.w.write_all(id).and_then(|()| self.w.write_all(&len.to_le_bytes())).and_then(|()| self.w.write_all(body)).map_err(fail)?;
+        let len = u32::try_from(body.len())
+            .map_err(|_| format!("{}: chunk too large", self.path.display()))?;
+        self.w
+            .write_all(id)
+            .and_then(|()| self.w.write_all(&len.to_le_bytes()))
+            .and_then(|()| self.w.write_all(body))
+            .map_err(fail)?;
         if len & 1 == 1 {
             self.w.write_all(&[0]).map_err(fail)?;
         }
         self.w.flush().map_err(fail)?;
         let f = self.w.get_mut();
         let end = f.seek(SeekFrom::End(0)).map_err(fail)?;
-        let riff = u32::try_from(end - 8).map_err(|_| format!("{}: too long for a WAV file (4 GB)", self.path.display()))?;
-        f.seek(SeekFrom::Start(4)).and_then(|_| f.write_all(&riff.to_le_bytes())).map_err(fail)
+        let riff = u32::try_from(end - 8)
+            .map_err(|_| format!("{}: too long for a WAV file (4 GB)", self.path.display()))?;
+        f.seek(SeekFrom::Start(4))
+            .and_then(|_| f.write_all(&riff.to_le_bytes()))
+            .map_err(fail)
     }
 }
 
@@ -118,7 +144,11 @@ mod tests {
             assert_eq!(a.sample_rate, 48_000);
             for (got, want) in a.channels.iter().zip(&chans) {
                 for (g, w) in got.iter().zip(want) {
-                    let w = if format == Format::Pcm24 { w.clamp(-1.0, 1.0) } else { *w };
+                    let w = if format == Format::Pcm24 {
+                        w.clamp(-1.0, 1.0)
+                    } else {
+                        *w
+                    };
                     assert!((g - w).abs() <= tol * 1.01, "{format:?}: {g} vs {w}");
                 }
             }

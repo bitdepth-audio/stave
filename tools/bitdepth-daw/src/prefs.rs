@@ -32,16 +32,32 @@ impl IoSetup {
             (0..names.len())
                 .step_by(2)
                 .map(|c| {
-                    let label = |i: usize| names.get(i).filter(|n| !n.is_empty()).cloned().unwrap_or_else(|| format!("{prefix} {}", i + 1));
+                    let label = |i: usize| {
+                        names
+                            .get(i)
+                            .filter(|n| !n.is_empty())
+                            .cloned()
+                            .unwrap_or_else(|| format!("{prefix} {}", i + 1))
+                    };
                     if c + 1 < names.len() {
-                        Port { name: format!("{} + {}", label(c), label(c + 1)), channels: vec![c, c + 1] }
+                        Port {
+                            name: format!("{} + {}", label(c), label(c + 1)),
+                            channels: vec![c, c + 1],
+                        }
                     } else {
-                        Port { name: label(c), channels: vec![c] }
+                        Port {
+                            name: label(c),
+                            channels: vec![c],
+                        }
                     }
                 })
                 .collect()
         };
-        IoSetup { inputs: pairs(inputs, "In"), outputs: pairs(outputs, "Out"), main: vec![0, 1.min(outputs.len().saturating_sub(1))] }
+        IoSetup {
+            inputs: pairs(inputs, "In"),
+            outputs: pairs(outputs, "Out"),
+            main: vec![0, 1.min(outputs.len().saturating_sub(1))],
+        }
     }
 
     pub fn input(&self, name: &str) -> Option<&Port> {
@@ -64,7 +80,11 @@ pub struct DeviceChoice {
 
 impl Default for DeviceChoice {
     fn default() -> Self {
-        DeviceChoice { input: None, output: None, buffer_frames: 64 }
+        DeviceChoice {
+            input: None,
+            output: None,
+            buffer_frames: 64,
+        }
     }
 }
 
@@ -129,17 +149,27 @@ const MAX_CHANNELS: usize = 1024;
 impl Prefs {
     /// Settings as on a Mac that has none yet.
     pub fn fresh() -> Prefs {
-        Prefs { preview_db: preview_db(), ..Prefs::default() }
+        Prefs {
+            preview_db: preview_db(),
+            ..Prefs::default()
+        }
     }
 
     /// Whether these settings can be used: refused before they replace this Mac's.
     pub fn check(&self) -> Result<(), String> {
         let frames = self.device.buffer_frames;
         if !BUFFER_RANGE.contains(&frames) {
-            return Err(format!("a buffer of {frames} samples is outside {}–{}", BUFFER_RANGE.start(), BUFFER_RANGE.end()));
+            return Err(format!(
+                "a buffer of {frames} samples is outside {}–{}",
+                BUFFER_RANGE.start(),
+                BUFFER_RANGE.end()
+            ));
         }
         if !self.preview_db.is_finite() || !(-120.0..=24.0).contains(&self.preview_db) {
-            return Err(format!("the preview level {} dB is out of range", self.preview_db));
+            return Err(format!(
+                "the preview level {} dB is out of range",
+                self.preview_db
+            ));
         }
         for (device, io) in &self.io {
             for (what, ports) in [("input", &io.inputs), ("output", &io.outputs)] {
@@ -150,16 +180,29 @@ impl Prefs {
                     if ports[..i].iter().any(|q| q.name == p.name) {
                         return Err(format!("{device}: two {what} ports are named “{}”", p.name));
                     }
-                    if p.channels.is_empty() || p.channels.len() > 2 || p.channels.iter().any(|c| *c >= MAX_CHANNELS) {
-                        return Err(format!("{device}: {what} port “{}” needs one or two channels", p.name));
+                    if p.channels.is_empty()
+                        || p.channels.len() > 2
+                        || p.channels.iter().any(|c| *c >= MAX_CHANNELS)
+                    {
+                        return Err(format!(
+                            "{device}: {what} port “{}” needs one or two channels",
+                            p.name
+                        ));
                     }
                 }
             }
             if io.main.iter().any(|c| *c >= MAX_CHANNELS) {
-                return Err(format!("{device}: Main names a channel the device cannot have"));
+                return Err(format!(
+                    "{device}: Main names a channel the device cannot have"
+                ));
             }
         }
-        if let Some(p) = self.library_roots.iter().chain(&self.model_folders).find(|p| !p.is_absolute()) {
+        if let Some(p) = self
+            .library_roots
+            .iter()
+            .chain(&self.model_folders)
+            .find(|p| !p.is_absolute())
+        {
             return Err(format!("the folder {} is not a full path", p.display()));
         }
         Ok(())
@@ -170,12 +213,20 @@ impl Prefs {
     pub fn take_settings(&mut self, other: Prefs) {
         let recent = std::mem::take(&mut self.recent);
         let file = self.file.take();
-        *self = Prefs { recent, file, ..other };
+        *self = Prefs {
+            recent,
+            file,
+            ..other
+        };
     }
 
     /// These settings without this Mac's history (Open Recent), to move to another.
     pub fn portable(&self) -> Prefs {
-        Prefs { recent: Vec::new(), file: None, ..self.clone() }
+        Prefs {
+            recent: Vec::new(),
+            file: None,
+            ..self.clone()
+        }
     }
 
     /// This Mac's settings (defaults if there are none yet). Unreadable
@@ -199,7 +250,9 @@ impl Prefs {
     }
 
     pub fn save(&self) -> Result<(), String> {
-        let Some(p) = self.file.clone() else { return Ok(()) };
+        let Some(p) = self.file.clone() else {
+            return Ok(());
+        };
         if let Some(dir) = p.parent() {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         }
@@ -216,14 +269,32 @@ mod tests {
     #[test]
     fn a_setup_starts_in_stereo_pairs_from_the_driver_names() {
         let names = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        let io = IoSetup::from_channels(&names(&["MIC 1", "MIC 2", "LINE 3"]), &names(&["MON L", "MON R"]));
-        assert_eq!(io.inputs, vec![Port { name: "MIC 1 + MIC 2".into(), channels: vec![0, 1] }, Port { name: "LINE 3".into(), channels: vec![2] }]);
+        let io = IoSetup::from_channels(
+            &names(&["MIC 1", "MIC 2", "LINE 3"]),
+            &names(&["MON L", "MON R"]),
+        );
+        assert_eq!(
+            io.inputs,
+            vec![
+                Port {
+                    name: "MIC 1 + MIC 2".into(),
+                    channels: vec![0, 1]
+                },
+                Port {
+                    name: "LINE 3".into(),
+                    channels: vec![2]
+                }
+            ]
+        );
         assert_eq!(io.main, vec![0, 1]);
     }
 
     #[test]
     fn settings_from_before_the_chat_get_its_defaults_and_round_trip() {
-        let old: Prefs = serde_json::from_str(r#"{"device":{"input":null,"output":null,"buffer_frames":128},"preview_db":-20.0}"#).unwrap();
+        let old: Prefs = serde_json::from_str(
+            r#"{"device":{"input":null,"output":null,"buffer_frames":128},"preview_db":-20.0}"#,
+        )
+        .unwrap();
         assert_eq!(old.chat, crate::chat::providers::ChatPrefs::default());
         assert_eq!(old.chat.providers[0].name, "Claude Code");
         let mut p = old.clone();
@@ -244,10 +315,25 @@ mod tests {
         p.preview_db = f32::NAN;
         assert!(p.check().is_err());
         p.preview_db = -12.0;
-        let port = |n: &str, ch: Vec<usize>| Port { name: n.into(), channels: ch };
-        p.io.insert("Dev".into(), IoSetup { inputs: vec![port("A", vec![0]), port("A", vec![1])], ..Default::default() });
+        let port = |n: &str, ch: Vec<usize>| Port {
+            name: n.into(),
+            channels: ch,
+        };
+        p.io.insert(
+            "Dev".into(),
+            IoSetup {
+                inputs: vec![port("A", vec![0]), port("A", vec![1])],
+                ..Default::default()
+            },
+        );
         assert!(p.check().unwrap_err().contains("two input ports"));
-        p.io.insert("Dev".into(), IoSetup { inputs: vec![port("A", vec![0, 1, 2])], ..Default::default() });
+        p.io.insert(
+            "Dev".into(),
+            IoSetup {
+                inputs: vec![port("A", vec![0, 1, 2])],
+                ..Default::default()
+            },
+        );
         assert!(p.check().is_err());
         p.io.clear();
         p.library_roots = vec![PathBuf::from("relative/samples")];
@@ -257,7 +343,10 @@ mod tests {
         assert!(p.check().is_ok());
         assert!(p.portable().recent.is_empty());
 
-        let mut mine = Prefs { recent: vec![PathBuf::from("/Music/Mine")], ..Prefs::fresh() };
+        let mut mine = Prefs {
+            recent: vec![PathBuf::from("/Music/Mine")],
+            ..Prefs::fresh()
+        };
         mine.take_settings(p.clone());
         assert_eq!(mine.recent, vec![PathBuf::from("/Music/Mine")]);
         assert_eq!(mine.device.buffer_frames, 128);

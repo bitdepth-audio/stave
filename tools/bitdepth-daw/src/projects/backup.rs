@@ -21,11 +21,13 @@ pub fn rotate(project: &Path) -> Result<(), String> {
     }
     let dir = project.join(FOLDER);
     std::fs::create_dir_all(&dir).map_err(|e| format!("could not make {}: {e}", dir.display()))?;
-    let bytes = std::fs::read(&current).map_err(|e| format!("could not read {}: {e}", current.display()))?;
+    let bytes = std::fs::read(&current)
+        .map_err(|e| format!("could not read {}: {e}", current.display()))?;
     super::atomic::write(&dir.join(format!("session [{}].json", stamp())), &bytes)?;
     let backups = list(project);
     for old in backups.iter().take(backups.len().saturating_sub(KEEP)) {
-        std::fs::remove_file(old).map_err(|e| format!("could not remove {}: {e}", old.display()))?;
+        std::fs::remove_file(old)
+            .map_err(|e| format!("could not remove {}: {e}", old.display()))?;
     }
     Ok(())
 }
@@ -37,7 +39,11 @@ pub fn list(project: &Path) -> Vec<PathBuf> {
         .flatten()
         .flatten()
         .map(|e| e.path())
-        .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("session [") && n.ends_with("].json")))
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with("session [") && n.ends_with("].json"))
+        })
         .collect();
     out.sort();
     out
@@ -46,7 +52,9 @@ pub fn list(project: &Path) -> Vec<PathBuf> {
 /// The local time now as "2026-11-29 142233.120".
 #[cfg(unix)]
 pub(crate) fn stamp() -> String {
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
     let secs = now.as_secs() as libc::time_t;
     // SAFETY: localtime_r fills the tm it is given from a valid time_t; zeroed is a valid tm.
     let tm = unsafe {
@@ -54,17 +62,35 @@ pub(crate) fn stamp() -> String {
         libc::localtime_r(&secs, &mut tm);
         tm
     };
-    format!("{:04}-{:02}-{:02} {:02}{:02}{:02}.{:03}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec, now.subsec_millis())
+    format!(
+        "{:04}-{:02}-{:02} {:02}{:02}{:02}.{:03}",
+        tm.tm_year + 1900,
+        tm.tm_mon + 1,
+        tm.tm_mday,
+        tm.tm_hour,
+        tm.tm_min,
+        tm.tm_sec,
+        now.subsec_millis()
+    )
 }
 
 /// The time now as "2026-11-29 142233.120", in UTC: there is no
 /// `localtime_r` here.
 #[cfg(not(unix))]
 pub(crate) fn stamp() -> String {
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
     // "2026-11-29 14:22:33 UTC"
     let utc = crate::crash::utc(now.as_secs());
-    format!("{} {}{}{}.{:03}", &utc[..10], &utc[11..13], &utc[14..16], &utc[17..19], now.subsec_millis())
+    format!(
+        "{} {}{}{}.{:03}",
+        &utc[..10],
+        &utc[11..13],
+        &utc[14..16],
+        &utc[17..19],
+        now.subsec_millis()
+    )
 }
 
 #[cfg(test)]
@@ -84,7 +110,13 @@ mod tests {
         }
         let kept = list(&dir);
         assert_eq!(kept.len(), KEEP);
-        assert_eq!(std::fs::read_to_string(kept.first().unwrap()).unwrap(), "save 3");
-        assert_eq!(std::fs::read_to_string(kept.last().unwrap()).unwrap(), "save 12");
+        assert_eq!(
+            std::fs::read_to_string(kept.first().unwrap()).unwrap(),
+            "save 3"
+        );
+        assert_eq!(
+            std::fs::read_to_string(kept.last().unwrap()).unwrap(),
+            "save 12"
+        );
     }
 }

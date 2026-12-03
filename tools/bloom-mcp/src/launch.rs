@@ -35,7 +35,9 @@ pub fn candidates(exe: Option<&Path>, home: Option<&Path>) -> Vec<PathBuf> {
     if let Some(dir) = exe.and_then(Path::parent) {
         c.push(dir.join("Bloom"));
     }
-    c.push(PathBuf::from("/Applications/Bloom.app/Contents/MacOS/Bloom"));
+    c.push(PathBuf::from(
+        "/Applications/Bloom.app/Contents/MacOS/Bloom",
+    ));
     if let Some(h) = home {
         c.push(h.join("Applications/Bloom.app/Contents/MacOS/Bloom"));
     }
@@ -51,7 +53,11 @@ pub fn candidates(exe: Option<&Path>, home: Option<&Path>) -> Vec<PathBuf> {
 /// The Bloom binary to start.
 pub fn find(given: Option<&Path>) -> Result<PathBuf, String> {
     if let Some(p) = given {
-        return if p.is_file() { Ok(p.to_path_buf()) } else { Err(format!("--bloom {}: no such file", p.display())) };
+        return if p.is_file() {
+            Ok(p.to_path_buf())
+        } else {
+            Err(format!("--bloom {}: no such file", p.display()))
+        };
     }
     let exe = std::env::current_exe().ok();
     let home = std::env::var_os("HOME").map(PathBuf::from);
@@ -64,19 +70,34 @@ pub fn find(given: Option<&Path>) -> Result<PathBuf, String> {
 
 /// The default headless settings folder.
 pub fn default_profile() -> PathBuf {
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
     home.join("Library/Application Support/Bitdepth/Headless")
 }
 
 /// A new scratch project folder (missing until Bloom makes it).
 pub fn scratch_dir() -> PathBuf {
-    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
-    std::env::temp_dir().join(format!("bloom-mcp-{}-{nanos}", std::process::id())).join("Scratch")
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    std::env::temp_dir()
+        .join(format!("bloom-mcp-{}-{nanos}", std::process::id()))
+        .join("Scratch")
 }
 
 /// The arguments a headless start passes.
 pub fn args(port: u16, profile: &Path, project: &Path, audio: bool) -> Vec<String> {
-    let mut a: Vec<String> = vec!["open".into(), "--headless".into(), "--port".into(), port.to_string(), "--profile".into(), profile.display().to_string(), "--project".into(), project.display().to_string()];
+    let mut a: Vec<String> = vec![
+        "open".into(),
+        "--headless".into(),
+        "--port".into(),
+        port.to_string(),
+        "--profile".into(),
+        profile.display().to_string(),
+        "--project".into(),
+        project.display().to_string(),
+    ];
     if !audio {
         a.push("--no-audio".into());
     }
@@ -96,7 +117,11 @@ pub fn start(launch: &Launch, port: u16, ready: impl Fn() -> bool) -> Result<Sta
     let profile = launch.profile.clone().unwrap_or_else(default_profile);
     let scratch = scratch_dir();
     // Bloom's output must not reach stdout: that is the MCP channel.
-    let log = || stderr_copy().map(Stdio::from).unwrap_or_else(|_| Stdio::null());
+    let log = || {
+        stderr_copy()
+            .map(Stdio::from)
+            .unwrap_or_else(|_| Stdio::null())
+    };
     let mut child = Command::new(&binary)
         .args(args(port, &profile, &scratch, launch.audio))
         .stdin(Stdio::null())
@@ -105,7 +130,11 @@ pub fn start(launch: &Launch, port: u16, ready: impl Fn() -> bool) -> Result<Sta
         .spawn()
         .map_err(|e| format!("could not start {}: {e}", binary.display()))?;
     CHILD.store(child.id() as i32, Ordering::SeqCst);
-    eprintln!("bloom-mcp: started {} (pid {}) on port {port}", binary.display(), child.id());
+    eprintln!(
+        "bloom-mcp: started {} (pid {}) on port {port}",
+        binary.display(),
+        child.id()
+    );
     let began = Instant::now();
     loop {
         if let Ok(Some(status)) = child.try_wait() {
@@ -113,11 +142,19 @@ pub fn start(launch: &Launch, port: u16, ready: impl Fn() -> bool) -> Result<Sta
             return Err(format!("Bloom ({}) exited while starting ({status}); its messages are in this server's log", binary.display()));
         }
         if ready() {
-            return Ok(Started { child, binary, scratch });
+            return Ok(Started {
+                child,
+                binary,
+                scratch,
+            });
         }
         if began.elapsed() > START {
             stop(&mut child);
-            return Err(format!("Bloom ({}) did not answer on port {port} within {} s", binary.display(), START.as_secs()));
+            return Err(format!(
+                "Bloom ({}) did not answer on port {port} within {} s",
+                binary.display(),
+                START.as_secs()
+            ));
         }
         std::thread::sleep(Duration::from_millis(100));
     }
@@ -178,7 +215,10 @@ pub fn stop_on_signals() {
     for sig in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
         // SAFETY: installing a handler that only calls async-signal-safe functions.
         unsafe {
-            libc::signal(sig, on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t);
+            libc::signal(
+                sig,
+                on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t,
+            );
         }
     }
 }
@@ -192,21 +232,52 @@ mod tests {
 
     #[test]
     fn the_app_bloom_ships_in_comes_first() {
-        let c = candidates(Some(Path::new("/Applications/Bloom.app/Contents/MacOS/bloom-mcp")), Some(Path::new("/var/home-x")));
-        assert_eq!(c[0], PathBuf::from("/Applications/Bloom.app/Contents/MacOS/Bloom"));
-        assert_eq!(c[2], PathBuf::from("/var/home-x/Applications/Bloom.app/Contents/MacOS/Bloom"));
-        assert!(c.iter().any(|p| p.ends_with("release/bitdepth")), "then the dev build");
+        let c = candidates(
+            Some(Path::new(
+                "/Applications/Bloom.app/Contents/MacOS/bloom-mcp",
+            )),
+            Some(Path::new("/var/home-x")),
+        );
+        assert_eq!(
+            c[0],
+            PathBuf::from("/Applications/Bloom.app/Contents/MacOS/Bloom")
+        );
+        assert_eq!(
+            c[2],
+            PathBuf::from("/var/home-x/Applications/Bloom.app/Contents/MacOS/Bloom")
+        );
+        assert!(
+            c.iter().any(|p| p.ends_with("release/bitdepth")),
+            "then the dev build"
+        );
     }
 
     #[test]
     fn headless_starts_are_kept_apart_from_the_window() {
         let a = args(7399, Path::new("/p"), Path::new("/s"), false);
-        assert_eq!(a, ["open", "--headless", "--port", "7399", "--profile", "/p", "--project", "/s", "--no-audio"]);
-        assert!(!args(7399, Path::new("/p"), Path::new("/s"), true).contains(&"--no-audio".to_string()));
+        assert_eq!(
+            a,
+            [
+                "open",
+                "--headless",
+                "--port",
+                "7399",
+                "--profile",
+                "/p",
+                "--project",
+                "/s",
+                "--no-audio"
+            ]
+        );
+        assert!(
+            !args(7399, Path::new("/p"), Path::new("/s"), true).contains(&"--no-audio".to_string())
+        );
     }
 
     #[test]
     fn a_missing_binary_is_a_clear_error() {
-        assert!(find(Some(Path::new("/nonexistent/bloom"))).unwrap_err().contains("no such file"));
+        assert!(find(Some(Path::new("/nonexistent/bloom")))
+            .unwrap_err()
+            .contains("no such file"));
     }
 }

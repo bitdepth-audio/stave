@@ -41,7 +41,10 @@ pub fn tools() -> Vec<Tool> {
 }
 
 fn list(b: &mut Bloom) -> Result<Vec<Value>, String> {
-    b.get("/api/plugins")?.as_array().cloned().ok_or_else(|| "Bloom's plugin list was not a list".into())
+    b.get("/api/plugins")?
+        .as_array()
+        .cloned()
+        .ok_or_else(|| "Bloom's plugin list was not a list".into())
 }
 
 fn list_plugins(b: &mut Bloom, a: &Value) -> Result<Value, String> {
@@ -73,7 +76,11 @@ fn unescape(s: &str) -> String {
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
     while i < b.len() {
-        let hex = (b[i] == b'%').then(|| b.get(i + 1..i + 3)).flatten().and_then(|h| std::str::from_utf8(h).ok()).and_then(|h| u8::from_str_radix(h, 16).ok());
+        let hex = (b[i] == b'%')
+            .then(|| b.get(i + 1..i + 3))
+            .flatten()
+            .and_then(|h| std::str::from_utf8(h).ok())
+            .and_then(|h| u8::from_str_radix(h, 16).ok());
         match hex {
             Some(v) => {
                 out.push(v);
@@ -92,14 +99,29 @@ fn unescape(s: &str) -> String {
 /// format, then VST3, AU, CLAP.
 fn rank(p: &Value, format: Option<&str>) -> (bool, bool, usize) {
     let f = p["format"].as_str().unwrap_or("");
-    (p["bitdepth"].as_bool() != Some(true), format.is_some_and(|w| !w.eq_ignore_ascii_case(f)), ["VST3", "AU", "CLAP"].iter().position(|x| *x == f).unwrap_or(3))
+    (
+        p["bitdepth"].as_bool() != Some(true),
+        format.is_some_and(|w| !w.eq_ignore_ascii_case(f)),
+        ["VST3", "AU", "CLAP"]
+            .iter()
+            .position(|x| *x == f)
+            .unwrap_or(3),
+    )
 }
 
 /// The installed plugin `query` names.
-pub fn resolve<'a>(plugins: &'a [Value], query: &str, format: Option<&str>) -> Result<&'a Value, String> {
+pub fn resolve<'a>(
+    plugins: &'a [Value],
+    query: &str,
+    format: Option<&str>,
+) -> Result<&'a Value, String> {
     // An id as written, or URL-escaped ("au:aumu/dls%20/appl" for "au:aumu/dls /appl").
     let unescaped = unescape(query);
-    if let Some(p) = plugins.iter().find(|p| p["id"].as_str().is_some_and(|id| id == query || id == unescaped)) {
+    if let Some(p) = plugins.iter().find(|p| {
+        p["id"]
+            .as_str()
+            .is_some_and(|id| id == query || id == unescaped)
+    }) {
         return Ok(p);
     }
     let q = norm(query);
@@ -112,14 +134,39 @@ pub fn resolve<'a>(plugins: &'a [Value], query: &str, format: Option<&str>) -> R
     if let Some(p) = pick(exact) {
         return Ok(p);
     }
-    let partial: Vec<&Value> = plugins.iter().filter(|p| name(p).contains(&q) || format!("{} {}", p["vendor"].as_str().unwrap_or("").to_lowercase(), name(p)).contains(&q)).collect();
-    let mut names: Vec<String> = partial.iter().map(|p| p["name"].as_str().unwrap_or("").to_string()).collect();
+    let partial: Vec<&Value> = plugins
+        .iter()
+        .filter(|p| {
+            name(p).contains(&q)
+                || format!(
+                    "{} {}",
+                    p["vendor"].as_str().unwrap_or("").to_lowercase(),
+                    name(p)
+                )
+                .contains(&q)
+        })
+        .collect();
+    let mut names: Vec<String> = partial
+        .iter()
+        .map(|p| p["name"].as_str().unwrap_or("").to_string())
+        .collect();
     names.sort();
     names.dedup();
     match names.len() {
-        0 => Err(format!("no installed plugin matches \"{query}\" (call list_plugins to see them)")),
+        0 => Err(format!(
+            "no installed plugin matches \"{query}\" (call list_plugins to see them)"
+        )),
         1 => pick(partial).ok_or_else(|| "unreachable".into()),
-        n => Err(format!("\"{query}\" matches {n} plugins: {}{} — name one exactly or pass its id", names.iter().take(15).cloned().collect::<Vec<_>>().join(", "), if n > 15 { ", …" } else { "" })),
+        n => Err(format!(
+            "\"{query}\" matches {n} plugins: {}{} — name one exactly or pass its id",
+            names
+                .iter()
+                .take(15)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(", "),
+            if n > 15 { ", …" } else { "" }
+        )),
     }
 }
 
@@ -128,12 +175,23 @@ fn add_plugin(b: &mut Bloom, a: &Value) -> Result<Value, String> {
     let tid = track_id(&state, a, "track")?;
     let tr = track(&state, &json!(tid))?.clone();
     let plugins = list(b)?;
-    let p = resolve(&plugins, &need_text(a, "plugin")?, text(a, "format")?.as_deref())?.clone();
+    let p = resolve(
+        &plugins,
+        &need_text(a, "plugin")?,
+        text(a, "format")?.as_deref(),
+    )?
+    .clone();
     let id = p["id"].as_str().unwrap_or("").to_string();
     let before = insert_uids(&state);
     let message_before = state["error"].clone();
-    let after = b.post("/api/plugin", &[("track", tid.to_string()), ("add", id.clone())])?;
-    let uid = insert_uids(&after).into_iter().find(|u| !before.contains(u)).ok_or("Bloom did not add the plugin")?;
+    let after = b.post(
+        "/api/plugin",
+        &[("track", tid.to_string()), ("add", id.clone())],
+    )?;
+    let uid = insert_uids(&after)
+        .into_iter()
+        .find(|u| !before.contains(u))
+        .ok_or("Bloom did not add the plugin")?;
     // Plugins load on Bloom's main thread a moment later; a failure shows as its message.
     let began = Instant::now();
     while began.elapsed() < Duration::from_millis(1500) {
@@ -141,7 +199,10 @@ fn add_plugin(b: &mut Bloom, a: &Value) -> Result<Value, String> {
         let s = b.state()?;
         if s["error"] != message_before {
             if let Some(e) = s["error"].as_str().filter(|e| e.contains("plugin")) {
-                return Err(format!("{} was added (uid {uid}) but Bloom says: {e}. Remove it with remove_plugin.", p["name"].as_str().unwrap_or("")));
+                return Err(format!(
+                    "{} was added (uid {uid}) but Bloom says: {e}. Remove it with remove_plugin.",
+                    p["name"].as_str().unwrap_or("")
+                ));
             }
         }
     }
@@ -151,7 +212,9 @@ fn add_plugin(b: &mut Bloom, a: &Value) -> Result<Value, String> {
     if tr["kind"] == "midi" && first && !instrument {
         out["note"] = json!("This is an effect, but the first plugin on a MIDI track is the one that plays its notes: add an instrument first (remove this and re-add it after).");
     } else if tr["kind"] != "midi" && instrument {
-        out["note"] = json!("This is an instrument on a non-MIDI track: it only plays notes on a MIDI track.");
+        out["note"] = json!(
+            "This is an instrument on a non-MIDI track: it only plays notes on a MIDI track."
+        );
     }
     Ok(out)
 }
@@ -161,7 +224,10 @@ fn remove_plugin(b: &mut Bloom, a: &Value) -> Result<Value, String> {
     let state = b.state()?;
     let (t, i) = insert(&state, uid)?;
     let (tid, name) = (t["id"].clone(), i["name"].clone());
-    b.post("/api/plugin", &[("uid", uid.to_string()), ("op", "remove".into())])?;
+    b.post(
+        "/api/plugin",
+        &[("uid", uid.to_string()), ("op", "remove".into())],
+    )?;
     Ok(json!({ "removed": uid, "name": name, "track": tid }))
 }
 
@@ -171,19 +237,32 @@ fn bypass_plugin(b: &mut Bloom, a: &Value) -> Result<Value, String> {
     let state = b.state()?;
     let (_, i) = insert(&state, uid)?;
     if i["bypass"].as_bool() != Some(want) {
-        b.post("/api/plugin", &[("uid", uid.to_string()), ("op", "bypass".into())])?;
+        b.post(
+            "/api/plugin",
+            &[("uid", uid.to_string()), ("op", "bypass".into())],
+        )?;
     }
     Ok(json!({ "plugin": uid, "bypassed": want }))
 }
 
 fn set_preset(b: &mut Bloom, a: &Value) -> Result<Value, String> {
     let uid = need_id(a, "plugin")?;
-    let want = a.get("preset").filter(|v| !v.is_null()).ok_or("preset is required")?;
+    let want = a
+        .get("preset")
+        .filter(|v| !v.is_null())
+        .ok_or("preset is required")?;
     let state = b.state()?;
     insert(&state, uid)?;
     let view = super::params::read(b, uid)?;
     let index = super::params::preset_index(&view, want)?;
-    b.post("/api/plugin", &[("uid", uid.to_string()), ("op", "preset".into()), ("index", index.to_string())])?;
+    b.post(
+        "/api/plugin",
+        &[
+            ("uid", uid.to_string()),
+            ("op", "preset".into()),
+            ("index", index.to_string()),
+        ],
+    )?;
     Ok(json!({ "plugin": uid, "preset": index, "name": view["presets"][index] }))
 }
 
@@ -206,15 +285,38 @@ mod tests {
     fn plugins_resolve_by_name_id_or_unique_part() {
         let p = installed();
         assert_eq!(resolve(&p, "Anvil", None).unwrap()["id"], "vst3:anvil");
-        assert_eq!(resolve(&p, "bitdepth anvil", None).unwrap()["id"], "vst3:anvil");
-        assert_eq!(resolve(&p, "au:aumu/dls%20/appl", None).unwrap()["name"], "DLSMusicDevice", "escaped id");
-        assert_eq!(resolve(&p, "au:aumu/dls /appl", None).unwrap()["name"], "DLSMusicDevice", "id as Bloom lists it");
+        assert_eq!(
+            resolve(&p, "bitdepth anvil", None).unwrap()["id"],
+            "vst3:anvil"
+        );
+        assert_eq!(
+            resolve(&p, "au:aumu/dls%20/appl", None).unwrap()["name"],
+            "DLSMusicDevice",
+            "escaped id"
+        );
+        assert_eq!(
+            resolve(&p, "au:aumu/dls /appl", None).unwrap()["name"],
+            "DLSMusicDevice",
+            "id as Bloom lists it"
+        );
         assert_eq!(unescape("a%2"), "a%2");
         assert_eq!(resolve(&p, "dls", None).unwrap()["name"], "DLSMusicDevice");
-        assert_eq!(resolve(&p, "synth x", None).unwrap()["format"], "VST3", "VST3 before CLAP");
-        assert_eq!(resolve(&p, "synth x", Some("CLAP")).unwrap()["format"], "CLAP");
+        assert_eq!(
+            resolve(&p, "synth x", None).unwrap()["format"],
+            "VST3",
+            "VST3 before CLAP"
+        );
+        assert_eq!(
+            resolve(&p, "synth x", Some("CLAP")).unwrap()["format"],
+            "CLAP"
+        );
         let e = resolve(&p, "reverb", None).unwrap_err();
-        assert!(e.contains("AUMatrixReverb") && e.contains("AUReverb2"), "{e}");
-        assert!(resolve(&p, "nothing", None).unwrap_err().contains("list_plugins"));
+        assert!(
+            e.contains("AUMatrixReverb") && e.contains("AUReverb2"),
+            "{e}"
+        );
+        assert!(resolve(&p, "nothing", None)
+            .unwrap_err()
+            .contains("list_plugins"));
     }
 }

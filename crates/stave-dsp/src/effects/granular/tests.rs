@@ -7,7 +7,13 @@ const RATES: [f32; 3] = [44_100.0, 48_000.0, 96_000.0];
 #[test]
 fn grains_follow_the_density() {
     for rate in RATES {
-        for (density, size_ms) in [(5.0, 20.0), (20.0, 10.0), (50.0, 5.0), (100.0, 5.0), (200.0, 2.0)] {
+        for (density, size_ms) in [
+            (5.0, 20.0),
+            (20.0, 10.0),
+            (50.0, 5.0),
+            (100.0, 5.0),
+            (200.0, 2.0),
+        ] {
             let mut g = Granulator::new(seconds(1.0), 16);
             g.set_density(density);
             g.set_size(ms(size_ms));
@@ -28,7 +34,10 @@ fn grains_follow_the_density() {
                 last = y;
             }
             let want = density as usize;
-            assert!(onsets.abs_diff(want) <= 1, "{rate} {density}/s: {onsets} grains");
+            assert!(
+                onsets.abs_diff(want) <= 1,
+                "{rate} {density}/s: {onsets} grains"
+            );
             assert_eq!(g.dropped(), 0);
         }
     }
@@ -82,7 +91,10 @@ fn coherent_grains_are_unity() {
         g.prepare(rate);
         let y: Vec<f32> = (0..rate as usize / 2).map(|_| g.tick(1.0)).collect();
         let settled = &y[y.len() / 2..];
-        let off = settled.iter().map(|v| (v - 1.0).abs()).fold(0.0f32, f32::max);
+        let off = settled
+            .iter()
+            .map(|v| (v - 1.0).abs())
+            .fold(0.0f32, f32::max);
         assert!(off < 1e-3, "{rate}: {off} from unity");
     }
 }

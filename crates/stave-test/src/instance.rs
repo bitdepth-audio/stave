@@ -34,7 +34,10 @@ impl<P: Plugin> Instance for PluginHarness<P> {
     }
 
     fn process(&mut self, inputs: &[&[f32]], outputs: &mut [&mut [f32]], events: &[stave::Event]) {
-        let frames = outputs.first().map_or(0, |o| o.len()).min(self.block_size());
+        let frames = outputs
+            .first()
+            .map_or(0, |o| o.len())
+            .min(self.block_size());
         for (dst, src) in self.inputs_mut().zip(inputs) {
             dst[..frames].copy_from_slice(&src[..frames]);
         }
@@ -46,12 +49,16 @@ impl<P: Plugin> Instance for PluginHarness<P> {
 
     fn params(&self) -> Vec<Param> {
         let table = self.table();
-        (0..table.count()).filter_map(|i| table.by_index(i)).map(Param::of).collect()
+        (0..table.count())
+            .filter_map(|i| table.by_index(i))
+            .map(Param::of)
+            .collect()
     }
 
     fn set_param(&mut self, name: &str, value: f64) -> Result<(), ParamError> {
         let table = self.table();
-        let p = ParamName::lookup(&name, &*table).ok_or_else(|| ParamError::NotFound(name.to_string()))?;
+        let p = ParamName::lookup(&name, &*table)
+            .ok_or_else(|| ParamError::NotFound(name.to_string()))?;
         let (lo, hi) = (p.denormalize(0.0), p.denormalize(1.0));
         p.set_value(value.clamp(lo.min(hi), lo.max(hi)));
         Ok(())
@@ -62,6 +69,7 @@ impl<P: Plugin> Instance for PluginHarness<P> {
     }
 
     fn load_state(&mut self, bytes: &[u8]) -> Result<(), StateError> {
-        self.load(bytes).map_err(|_| StateError::Unreadable { bytes: bytes.len() })
+        self.load(bytes)
+            .map_err(|_| StateError::Unreadable { bytes: bytes.len() })
     }
 }

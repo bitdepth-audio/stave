@@ -19,8 +19,21 @@ fn bundled() -> Option<PathBuf> {
 /// A bundle's `CFBundleVersion` (and short version), to tell copies apart.
 fn version(bundle: &Path) -> Option<String> {
     let plist = std::fs::read_to_string(bundle.join("Contents/Info.plist")).ok()?;
-    let grab = |key: &str| plist.split(&format!("<key>{key}</key>")).nth(1)?.split("<string>").nth(1)?.split("</string>").next().map(str::to_string);
-    Some(format!("{}-{}", grab("CFBundleShortVersionString").unwrap_or_default(), grab("CFBundleVersion").unwrap_or_default()))
+    let grab = |key: &str| {
+        plist
+            .split(&format!("<key>{key}</key>"))
+            .nth(1)?
+            .split("<string>")
+            .nth(1)?
+            .split("</string>")
+            .next()
+            .map(str::to_string)
+    };
+    Some(format!(
+        "{}-{}",
+        grab("CFBundleShortVersionString").unwrap_or_default(),
+        grab("CFBundleVersion").unwrap_or_default()
+    ))
 }
 
 /// Install the app's plugins into `~/Library/Audio/Plug-Ins`; returns how
@@ -31,13 +44,18 @@ pub fn install() -> Result<usize, String> {
     let mut copied = 0;
     let developed = crate::develop::install::developed();
     for kind in ["VST3", "CLAP"] {
-        let Ok(entries) = std::fs::read_dir(src.join(kind)) else { continue };
+        let Ok(entries) = std::fs::read_dir(src.join(kind)) else {
+            continue;
+        };
         let dest_dir = home.join("Library/Audio/Plug-Ins").join(kind);
         std::fs::create_dir_all(&dest_dir).map_err(|e| format!("{}: {e}", dest_dir.display()))?;
         for entry in entries.flatten() {
             let from = entry.path();
             let to = dest_dir.join(entry.file_name());
-            if developed.iter().any(|d| *d == entry.file_name().to_string_lossy()) {
+            if developed
+                .iter()
+                .any(|d| *d == entry.file_name().to_string_lossy())
+            {
                 continue;
             }
             if to.exists() && version(&to) == version(&from) && version(&from).is_some() {
@@ -45,9 +63,17 @@ pub fn install() -> Result<usize, String> {
             }
             // `ditto` keeps the bundle's code signature intact.
             let _ = std::fs::remove_dir_all(&to);
-            let ok = Command::new("/usr/bin/ditto").arg(&from).arg(&to).status().map_err(|e| e.to_string())?.success();
+            let ok = Command::new("/usr/bin/ditto")
+                .arg(&from)
+                .arg(&to)
+                .status()
+                .map_err(|e| e.to_string())?
+                .success();
             if !ok {
-                return Err(format!("could not install {}", entry.file_name().to_string_lossy()));
+                return Err(format!(
+                    "could not install {}",
+                    entry.file_name().to_string_lossy()
+                ));
             }
             copied += 1;
         }

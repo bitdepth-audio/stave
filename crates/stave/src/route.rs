@@ -83,23 +83,51 @@ impl<Source: ParamEnum, Target: ParamEnum> RouteParams<Source, Target> {
         );
         let name = |names: [&'static str; MAX_ROUTES]| names[slot - 1];
         Self {
-            src: EnumParam::new(ParamId(base_id + 1), name(slot_names!("src")), Source::from_index(0))
-                .group(group),
-            tgt: EnumParam::new(ParamId(base_id + 2), name(slot_names!("tgt")), Target::from_index(0))
-                .group(group),
-            depth: FloatParam::new(ParamId(base_id + 3), name(slot_names!("depth")), Range::linear(-1.0, 1.0))
+            src: EnumParam::new(
+                ParamId(base_id + 1),
+                name(slot_names!("src")),
+                Source::from_index(0),
+            )
+            .group(group),
+            tgt: EnumParam::new(
+                ParamId(base_id + 2),
+                name(slot_names!("tgt")),
+                Target::from_index(0),
+            )
+            .group(group),
+            depth: FloatParam::new(
+                ParamId(base_id + 3),
+                name(slot_names!("depth")),
+                Range::linear(-1.0, 1.0),
+            )
             .group(group)
             .smooth(Smooth::Off),
-            via: EnumParam::new(ParamId(base_id + 4), name(slot_names!("via")), Source::from_index(0))
-                .group(group),
-            mode: EnumParam::new(ParamId(base_id + 5), name(slot_names!("mode")), RouteMode(0))
-                .group(group),
-            lag: FloatParam::new(ParamId(base_id + 6), name(slot_names!("lag")), Range::linear(0.0, 500.0))
+            via: EnumParam::new(
+                ParamId(base_id + 4),
+                name(slot_names!("via")),
+                Source::from_index(0),
+            )
+            .group(group),
+            mode: EnumParam::new(
+                ParamId(base_id + 5),
+                name(slot_names!("mode")),
+                RouteMode(0),
+            )
+            .group(group),
+            lag: FloatParam::new(
+                ParamId(base_id + 6),
+                name(slot_names!("lag")),
+                Range::linear(0.0, 500.0),
+            )
             .unit(Unit::Ms)
             .group(group)
             .smooth(Smooth::Off),
-            quant: EnumParam::new(ParamId(base_id + 7), name(slot_names!("quant")), RouteQuant(0))
-                .group(group),
+            quant: EnumParam::new(
+                ParamId(base_id + 7),
+                name(slot_names!("quant")),
+                RouteQuant(0),
+            )
+            .group(group),
         }
     }
 
@@ -108,14 +136,33 @@ impl<Source: ParamEnum, Target: ParamEnum> RouteParams<Source, Target> {
     /// slot's `label` printed on it), then all seven parameters.
     pub fn row(&self, tap: TapId, label: &'static str) -> FaceNode {
         row(vec![
-            Trace::new(tap, 64.0, 44.0, (-1.0, 1.0)).bipolar().label(label).node(),
-            Stepper::new(self.src.bind()).label("SOURCE").width(120.0).node(),
-            Stepper::new(self.tgt.bind()).label("DEST").width(120.0).node(),
-            Knob::new(self.depth.bind()).small().centered().label("AMOUNT").node(),
-            Stepper::new(self.via.bind()).label("VIA").width(120.0).node(),
+            Trace::new(tap, 64.0, 44.0, (-1.0, 1.0))
+                .bipolar()
+                .label(label)
+                .node(),
+            Stepper::new(self.src.bind())
+                .label("SOURCE")
+                .width(120.0)
+                .node(),
+            Stepper::new(self.tgt.bind())
+                .label("DEST")
+                .width(120.0)
+                .node(),
+            Knob::new(self.depth.bind())
+                .small()
+                .centered()
+                .label("AMOUNT")
+                .node(),
+            Stepper::new(self.via.bind())
+                .label("VIA")
+                .width(120.0)
+                .node(),
             Toggle::new(self.mode.bind()).label("MODE").node(),
             Knob::new(self.lag.bind()).small().label("LAG").node(),
-            Stepper::new(self.quant.bind()).label("QUANT").width(96.0).node(),
+            Stepper::new(self.quant.bind())
+                .label("QUANT")
+                .width(96.0)
+                .node(),
         ])
         .gap(10.0)
         .align(Align::Center)
@@ -179,9 +226,20 @@ mod tests {
         let r: RouteParams<Source, Target> = RouteParams::new(ParamId(30), 1, "Mod");
         let mut reads = Vec::new();
         leaves(&r.row(TapId::new("mod1"), "1"), &mut reads);
-        let ids: Vec<u32> = reads.iter().flat_map(|r| r.params.iter().map(|b| b.id.0)).collect();
-        assert_eq!(ids, [31, 32, 33, 34, 35, 36, 37], "every param once, in field order");
-        assert_eq!(reads[0].taps, [TapId::new("mod1")], "the trace reads the source");
+        let ids: Vec<u32> = reads
+            .iter()
+            .flat_map(|r| r.params.iter().map(|b| b.id.0))
+            .collect();
+        assert_eq!(
+            ids,
+            [31, 32, 33, 34, 35, 36, 37],
+            "every param once, in field order"
+        );
+        assert_eq!(
+            reads[0].taps,
+            [TapId::new("mod1")],
+            "the trace reads the source"
+        );
     }
 
     #[test]

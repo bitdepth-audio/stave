@@ -14,7 +14,9 @@ pub struct SpinNode {
 
 impl SpinNode {
     pub fn us(micros: u64) -> Self {
-        Self { cost: Duration::from_micros(micros) }
+        Self {
+            cost: Duration::from_micros(micros),
+        }
     }
 }
 

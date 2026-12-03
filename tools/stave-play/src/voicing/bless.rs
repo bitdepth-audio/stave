@@ -120,16 +120,31 @@ pub fn fingerprint_at(
         max_block: std::num::NonZeroUsize::new(1).expect("non-zero"),
         ..HostConfig::default()
     };
-    let mut jobs = takes::open_jobs(std::slice::from_ref(candidate), material, trim_db, config).ok()?;
-    let Some(Job::Instance { instance, .. }) = jobs.pop() else { return None };
+    let mut jobs =
+        takes::open_jobs(std::slice::from_ref(candidate), material, trim_db, config).ok()?;
+    let Some(Job::Instance { instance, .. }) = jobs.pop() else {
+        return None;
+    };
     let model = format!("stave-play candidate `{}`", candidate.label);
     let shared = std::rc::Rc::new(std::cell::RefCell::new(instance));
-    let (fp, plan) = of_black_box(&slug(&candidate.label), &model, None, maker(shared, 1), sample_rate, knee);
+    let (fp, plan) = of_black_box(
+        &slug(&candidate.label),
+        &model,
+        None,
+        maker(shared, 1),
+        sample_rate,
+        knee,
+    );
     Some(fp.derived(&plan, None))
 }
 
 /// [`fingerprint_at`] as the record's JSON.
-pub fn fingerprint(candidate: &Candidate, material: &Material, trim_db: f64, sample_rate: f64) -> Option<serde_json::Value> {
+pub fn fingerprint(
+    candidate: &Candidate,
+    material: &Material,
+    trim_db: f64,
+    sample_rate: f64,
+) -> Option<serde_json::Value> {
     let fp = fingerprint_at(candidate, material, trim_db, sample_rate, None)?;
     Some(serde_json::json!({
         "format": FINGERPRINT_FORMAT,
@@ -238,7 +253,8 @@ pub struct Verification {
 /// Run the blessed candidate again and null it against its take.
 pub fn verify(record: &Path) -> Result<Verification, String> {
     let (rec, audio) = load(record).map_err(|e| crate::errors::with_causes(&e))?;
-    let material = Material::from_source(&rec.material.source, rec.sample_rate).map_err(|e| crate::errors::with_causes(&e))?;
+    let material = Material::from_source(&rec.material.source, rec.sample_rate)
+        .map_err(|e| crate::errors::with_causes(&e))?;
     if material.pcm_sha256 != rec.material.pcm_sha256 {
         return Err(format!(
             "the material '{}' has changed since it was blessed (checksum differs)",
@@ -246,17 +262,29 @@ pub fn verify(record: &Path) -> Result<Verification, String> {
         ));
     }
     let config = HostConfig {
-        sample_rate: stave_host::config::SampleRate::new(rec.sample_rate).map_err(|e| e.to_string())?,
+        sample_rate: stave_host::config::SampleRate::new(rec.sample_rate)
+            .map_err(|e| e.to_string())?,
         max_block: std::num::NonZeroUsize::new(rec.block_size.max(1)).expect("non-zero"),
         ..HostConfig::default()
     };
-    let mut jobs = takes::open_jobs(std::slice::from_ref(&rec.candidate), &material, rec.material.trim_db, config)
-        .map_err(|e| crate::errors::with_causes(&e))?;
+    let mut jobs = takes::open_jobs(
+        std::slice::from_ref(&rec.candidate),
+        &material,
+        rec.material.trim_db,
+        config,
+    )
+    .map_err(|e| crate::errors::with_causes(&e))?;
     let Some(Job::Instance { mut instance, .. }) = jobs.pop() else {
         return Err("only plugin and stage candidates can be re-run".into());
     };
     let input = takes::trimmed(&material, rec.material.trim_db);
-    let now = takes::run(instance.as_mut(), &input, rec.sample_rate, rec.block_size, |_| {});
+    let now = takes::run(
+        instance.as_mut(),
+        &input,
+        rec.sample_rate,
+        rec.block_size,
+        |_| {},
+    );
     let (mut diff, mut sig) = (0.0f64, 0.0f64);
     let mut identical = true;
     for (c, ch) in now.iter().enumerate() {
@@ -273,32 +301,51 @@ pub fn verify(record: &Path) -> Result<Verification, String> {
         now.iter()
             .enumerate()
             .map(|(c, ch)| {
-                let then: Vec<f64> = audio.channels[c.min(audio.channels.len() - 1)].iter().map(|&v| f64::from(v)).collect();
+                let then: Vec<f64> = audio.channels[c.min(audio.channels.len() - 1)]
+                    .iter()
+                    .map(|&v| f64::from(v))
+                    .collect();
                 let mut ch: Vec<f64> = ch.iter().map(|&v| f64::from(v)).collect();
                 ch.resize(then.len(), 0.0);
                 let n = null::between(&then, &ch, rec.sample_rate, Playback::default(), 1e-3);
                 (n.nmr.total_db, n.nmr.max_db)
             })
-            .fold((f64::NEG_INFINITY, f64::NEG_INFINITY), |a, b| (a.0.max(b.0), a.1.max(b.1)))
+            .fold((f64::NEG_INFINITY, f64::NEG_INFINITY), |a, b| {
+                (a.0.max(b.0), a.1.max(b.1))
+            })
     });
     let residual_db = if diff == 0.0 {
         f64::NEG_INFINITY
     } else {
         10.0 * (diff / sig.max(1e-30)).log10()
     };
-    let fingerprint_moved = rec.fingerprint.as_ref().and_then(|f| f["text"].as_str()).map(|text| {
-        use stave_test::characterise::fingerprint::{diff, Fingerprint};
-        match Fingerprint::parse(text) {
-            Ok(then) => match fingerprint_at(&rec.candidate, &material, rec.material.trim_db, rec.sample_rate, then.knee) {
-                Some(now) => {
-                    let plan = stave_test::characterise::fingerprint::stage_plan(&then.case, then.knee.expect("a black box's knee"), then.settle.unwrap_or(0.05));
-                    diff(&then, &now, &plan)
-                }
-                None => vec!["the candidate no longer opens".to_string()],
-            },
-            Err(e) => vec![format!("the record's fingerprint does not parse: {e}")],
-        }
-    });
+    let fingerprint_moved = rec
+        .fingerprint
+        .as_ref()
+        .and_then(|f| f["text"].as_str())
+        .map(|text| {
+            use stave_test::characterise::fingerprint::{diff, Fingerprint};
+            match Fingerprint::parse(text) {
+                Ok(then) => match fingerprint_at(
+                    &rec.candidate,
+                    &material,
+                    rec.material.trim_db,
+                    rec.sample_rate,
+                    then.knee,
+                ) {
+                    Some(now) => {
+                        let plan = stave_test::characterise::fingerprint::stage_plan(
+                            &then.case,
+                            then.knee.expect("a black box's knee"),
+                            then.settle.unwrap_or(0.05),
+                        );
+                        diff(&then, &now, &plan)
+                    }
+                    None => vec!["the candidate no longer opens".to_string()],
+                },
+                Err(e) => vec![format!("the record's fingerprint does not parse: {e}")],
+            }
+        });
     Ok(Verification {
         record: record.into(),
         label: rec.candidate.label,
@@ -329,9 +376,19 @@ pub fn records(path: &Path) -> Vec<PathBuf> {
 pub fn slug(label: &str) -> String {
     let s: String = label
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '-'
+            }
+        })
         .collect();
-    let s = s.split('-').filter(|p| !p.is_empty()).collect::<Vec<_>>().join("-");
+    let s = s
+        .split('-')
+        .filter(|p| !p.is_empty())
+        .collect::<Vec<_>>()
+        .join("-");
     let s: String = s.chars().take(48).collect();
     if s.is_empty() {
         "take".into()
@@ -346,7 +403,10 @@ mod tests {
 
     #[test]
     fn slugs_are_file_safe() {
-        assert_eq!(slug("stage:clipper/diode drive=0.6"), "stage-clipper-diode-drive-0-6");
+        assert_eq!(
+            slug("stage:clipper/diode drive=0.6"),
+            "stage-clipper-diode-drive-0-6"
+        );
         assert_eq!(slug("…"), "take");
     }
 }

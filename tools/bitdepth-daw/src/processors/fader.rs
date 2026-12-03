@@ -41,7 +41,9 @@ impl Auto {
         let t = cx.transport;
         let beat = t.beat(sample_rate);
         if t.playing {
-            self.lane.render(beat, t.beats_per_frame(sample_rate), &mut self.values[..n]).then_some(&self.values[..n])
+            self.lane
+                .render(beat, t.beats_per_frame(sample_rate), &mut self.values[..n])
+                .then_some(&self.values[..n])
         } else {
             let v = self.lane.value_at(beat)?;
             self.values[..n].fill(v);
@@ -72,13 +74,29 @@ impl Fader {
 
     pub fn new(gain: f32, pan: f32, gate: f32, law: Law) -> Self {
         let lr = balance(gain * gate, pan);
-        Fader { gain, pan, gate, law, gain_lane: None, pan_lane: None, now: lr, coef: 1.0, sample_rate: 48_000.0 }
+        Fader {
+            gain,
+            pan,
+            gate,
+            law,
+            gain_lane: None,
+            pan_lane: None,
+            now: lr,
+            coef: 1.0,
+            sample_rate: 48_000.0,
+        }
     }
 
     /// Drive gain (and pan) from automation lanes.
     pub fn automated(mut self, gain: Option<LaneReader>, pan: Option<LaneReader>) -> Self {
-        self.gain_lane = gain.map(|lane| Auto { lane, values: Vec::new() });
-        self.pan_lane = pan.map(|lane| Auto { lane, values: Vec::new() });
+        self.gain_lane = gain.map(|lane| Auto {
+            lane,
+            values: Vec::new(),
+        });
+        self.pan_lane = pan.map(|lane| Auto {
+            lane,
+            values: Vec::new(),
+        });
         self
     }
 }
@@ -91,7 +109,10 @@ impl Processor for Fader {
     fn prepare(&mut self, sample_rate: f64, max_block: usize) {
         self.sample_rate = sample_rate;
         self.coef = 1.0 - (-1.0 / (0.005 * sample_rate)).exp() as f32;
-        for a in [&mut self.gain_lane, &mut self.pan_lane].into_iter().flatten() {
+        for a in [&mut self.gain_lane, &mut self.pan_lane]
+            .into_iter()
+            .flatten()
+        {
             a.values = vec![0.0; max_block];
         }
     }
@@ -161,7 +182,14 @@ mod tests {
         let (mut l, mut r) = (vec![0.0; 64], vec![0.0; 64]);
         let ins: [&[f32]; 1] = [&x];
         let mut outs: [&mut [f32]; 2] = [&mut l, &mut r];
-        let mut cx = ProcessContext { inputs: &ins, outputs: &mut outs, frames: 64, events, transport: Transport::default(), pool: &InlinePool };
+        let mut cx = ProcessContext {
+            inputs: &ins,
+            outputs: &mut outs,
+            frames: 64,
+            events,
+            transport: Transport::default(),
+            pool: &InlinePool,
+        };
         f.process(&mut cx);
         l[0]
     }
@@ -170,7 +198,17 @@ mod tests {
     fn a_change_over_silence_is_whole_when_sound_starts() {
         let mut f = Fader::new(1.0, 0.0, 1.0, Law::Volume);
         f.prepare(48_000.0, 64);
-        block(&mut f, 0.0, &[Event::new(0, EventKind::Param { index: Fader::GAIN, value: 0.5 })]);
+        block(
+            &mut f,
+            0.0,
+            &[Event::new(
+                0,
+                EventKind::Param {
+                    index: Fader::GAIN,
+                    value: 0.5,
+                },
+            )],
+        );
         assert_eq!(block(&mut f, 1.0, &[]), 0.5, "no glide left over");
     }
 
@@ -178,7 +216,17 @@ mod tests {
     fn a_change_under_sound_glides() {
         let mut f = Fader::new(1.0, 0.0, 1.0, Law::Volume);
         f.prepare(48_000.0, 64);
-        let first = block(&mut f, 1.0, &[Event::new(0, EventKind::Param { index: Fader::GAIN, value: 0.5 })]);
+        let first = block(
+            &mut f,
+            1.0,
+            &[Event::new(
+                0,
+                EventKind::Param {
+                    index: Fader::GAIN,
+                    value: 0.5,
+                },
+            )],
+        );
         assert!(first > 0.99, "glides from 1, got {first}");
     }
 
@@ -188,14 +236,36 @@ mod tests {
         let mut reference = Fader::new(1.0, -0.25, 1.0, Law::Volume);
         for f in [&mut manual, &mut reference] {
             f.prepare(44_100.0, 64);
-            block(f, 1.0, &[Event::new(17, EventKind::Param { index: Fader::GAIN, value: 0.35 })]);
+            block(
+                f,
+                1.0,
+                &[Event::new(
+                    17,
+                    EventKind::Param {
+                        index: Fader::GAIN,
+                        value: 0.35,
+                    },
+                )],
+            );
         }
         // An ignored event exercises the general, sample-by-sample path.
-        let ignored = [Event::new(31, EventKind::Param { index: 99, value: 0.0 })];
+        let ignored = [Event::new(
+            31,
+            EventKind::Param {
+                index: 99,
+                value: 0.0,
+            },
+        )];
         for i in 0..160 {
             let input = if i == 150 { 0.0 } else { -0.71 };
-            assert_eq!(block(&mut manual, input, &[]).to_bits(), block(&mut reference, input, &ignored).to_bits());
-            assert_eq!(manual.now.map(f32::to_bits), reference.now.map(f32::to_bits));
+            assert_eq!(
+                block(&mut manual, input, &[]).to_bits(),
+                block(&mut reference, input, &ignored).to_bits()
+            );
+            assert_eq!(
+                manual.now.map(f32::to_bits),
+                reference.now.map(f32::to_bits)
+            );
         }
     }
 }

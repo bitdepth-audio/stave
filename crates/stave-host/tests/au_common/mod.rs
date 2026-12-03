@@ -52,6 +52,10 @@ pub fn energy(out: &[f32]) -> f64 {
 pub fn passes_the_validation_suite(make: fn() -> AuInstance) {
     let mut factory = || Ok(Box::new(make()) as Box<dyn Instance>);
     let report = Suite::default().run(&mut factory, |_| {});
-    let bad: Vec<_> = report.checks.iter().filter(|c| c.status == Status::Fail).collect();
+    let bad: Vec<_> = report
+        .checks
+        .iter()
+        .filter(|c| c.status == Status::Fail)
+        .collect();
     assert!(bad.is_empty(), "{bad:#?}");
 }

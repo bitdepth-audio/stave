@@ -39,11 +39,21 @@ fn x(at: f64, kind: ExpressionKind) -> Expression {
 }
 
 fn pedal(at: f64, down: bool) -> Expression {
-    x(at, ExpressionKind::Cc { cc: 64, value: if down { 1.0 } else { 0.0 } })
+    x(
+        at,
+        ExpressionKind::Cc {
+            cc: 64,
+            value: if down { 1.0 } else { 0.0 },
+        },
+    )
 }
 
 /// Each format's channel 0 for one run on a fresh instance of each.
-fn run(open: &dyn Fn() -> Vec<Linked>, notes: &[Event], expression: &[Expression]) -> Vec<(&'static str, Vec<f32>)> {
+fn run(
+    open: &dyn Fn() -> Vec<Linked>,
+    notes: &[Event],
+    expression: &[Expression],
+) -> Vec<(&'static str, Vec<f32>)> {
     open()
         .into_iter()
         .map(|mut f| {
@@ -57,7 +67,11 @@ fn run(open: &dyn Fn() -> Vec<Linked>, notes: &[Event], expression: &[Expression
 /// peak.
 fn difference(a: &[f32], b: &[f32]) -> f64 {
     let peak = a.iter().fold(0.0f32, |m, v| m.max(v.abs())).max(1e-9);
-    a.iter().zip(b).map(|(x, y)| (x - y).abs()).fold(0.0f32, f32::max) as f64 / f64::from(peak)
+    a.iter()
+        .zip(b)
+        .map(|(x, y)| (x - y).abs())
+        .fold(0.0f32, f32::max) as f64
+        / f64::from(peak)
 }
 
 /// A note released under the pedal sounds exactly as a note still held;
@@ -67,15 +81,25 @@ pub fn sustain_holds(open: &dyn Fn() -> Vec<Linked>) {
     let held = run(open, &[on(0.0)], &[]);
     let pedalled = run(open, &[on(0.0), off(0.1)], &[pedal(0.0, true)]);
     let released = run(open, &[on(0.0), off(0.1)], &[]);
-    let lifted = run(open, &[on(0.0), off(0.1)], &[pedal(0.0, true), pedal(0.3, false)]);
+    let lifted = run(
+        open,
+        &[on(0.0), off(0.1)],
+        &[pedal(0.0, true), pedal(0.3, false)],
+    );
     let off_at_lift = run(open, &[on(0.0), off(0.3)], &[]);
     for i in 0..held.len() {
         let format = held[i].0;
         assert!(rms(&held[i].1) > 1e-4, "{format}: the held note sounds");
         let d = difference(&held[i].1, &pedalled[i].1);
-        assert!(d < 1e-5, "{format}: a note released under the pedal must sound as one held (differs by {d:.2e})");
+        assert!(
+            d < 1e-5,
+            "{format}: a note released under the pedal must sound as one held (differs by {d:.2e})"
+        );
         let d = difference(&held[i].1, &released[i].1);
-        assert!(d > 1e-3, "{format}: without the pedal the release must be heard (differs by {d:.2e})");
+        assert!(
+            d > 1e-3,
+            "{format}: without the pedal the release must be heard (differs by {d:.2e})"
+        );
         let d = difference(&off_at_lift[i].1, &lifted[i].1);
         assert!(d < 1e-5, "{format}: lifting the pedal must release the note as a note off then (differs by {d:.2e})");
     }
@@ -102,7 +126,10 @@ pub fn bend_shifts_pitch(open: &dyn Fn() -> Vec<Linked>) {
         let (a, b) = (&plain[i].1[window.clone()], &bent[i].1[window.clone()]);
         let f = strongest(a);
         let at = |buf: &[f32], hz: f64| goertzel(buf, hz / RATE);
-        assert!(at(a, f) > 4.0 * at(a, f * ratio), "{format}: unbent, the note sits at {f} Hz");
+        assert!(
+            at(a, f) > 4.0 * at(a, f * ratio),
+            "{format}: unbent, the note sits at {f} Hz"
+        );
         assert!(
             at(b, f * ratio) > 4.0 * at(b, f),
             "{format}: bent up, {f} Hz must move to {:.1} Hz ({:.3e} there, {:.3e} left at {f})",
@@ -124,12 +151,19 @@ fn controller_moves(open: &dyn Fn() -> Vec<Linked>, kind: ExpressionKind, what: 
         let (a, b) = (&plain[i].1[window.clone()], &moved[i].1[window.clone()]);
         let change: Vec<f32> = a.iter().zip(b).map(|(x, y)| x - y).collect();
         let ratio = rms(&change) / rms(a).max(1e-12);
-        assert!(ratio > 0.05, "{format}: {what} at full must change the sound (changed {ratio:.4} of it)");
+        assert!(
+            ratio > 0.05,
+            "{format}: {what} at full must change the sound (changed {ratio:.4} of it)"
+        );
     }
 }
 
 pub fn mod_wheel_moves(open: &dyn Fn() -> Vec<Linked>) {
-    controller_moves(open, ExpressionKind::Cc { cc: 1, value: 1.0 }, "the mod wheel");
+    controller_moves(
+        open,
+        ExpressionKind::Cc { cc: 1, value: 1.0 },
+        "the mod wheel",
+    );
 }
 
 pub fn aftertouch_moves(open: &dyn Fn() -> Vec<Linked>) {

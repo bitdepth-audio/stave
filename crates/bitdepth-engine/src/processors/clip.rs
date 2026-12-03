@@ -33,7 +33,9 @@ impl Processor for ClipPlayer {
         for (c, out) in cx.outputs.iter_mut().enumerate() {
             let out = &mut out[..frames];
             out.fill(0.0);
-            let Some(src) = self.data.get(c) else { continue };
+            let Some(src) = self.data.get(c) else {
+                continue;
+            };
             if !cx.transport.playing {
                 continue;
             }
@@ -44,7 +46,11 @@ impl Processor for ClipPlayer {
             if lo >= hi {
                 continue;
             }
-            let (o, s, n) = ((lo - pos) as usize, (lo - self.start) as usize, (hi - lo) as usize);
+            let (o, s, n) = (
+                (lo - pos) as usize,
+                (lo - self.start) as usize,
+                (hi - lo) as usize,
+            );
             out[o..o + n].copy_from_slice(&src[s..s + n]);
         }
     }

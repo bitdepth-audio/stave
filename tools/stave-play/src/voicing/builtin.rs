@@ -233,7 +233,11 @@ fn guitar_riff(sample_rate: f64) -> Vec<Vec<f32>> {
         let offset = f64::from(rep) * 8.0;
         for &(beat, note, held, vel) in &RIFF {
             // The second time round an octave up on the last phrase.
-            let note = if rep == 1 && beat >= 4.0 { note + 12.0 } else { note };
+            let note = if rep == 1 && beat >= 4.0 {
+                note + 12.0
+            } else {
+                note
+            };
             notes.push((
                 (offset + beat) * b,
                 Pluck {
@@ -300,7 +304,13 @@ fn power_chords(sample_rate: f64) -> Vec<Vec<f32>> {
             velocity: 0.9 * accent,
             ..muted
         };
-        notes.extend(chord(f64::from(i) * 0.5 * b, &[40.0, 47.0, 52.0], 0.004, true, base));
+        notes.extend(chord(
+            f64::from(i) * 0.5 * b,
+            &[40.0, 47.0, 52.0],
+            0.004,
+            true,
+            base,
+        ));
     }
     // Then ringing G5, A5, C5, D5.
     for (i, root) in [43.0, 45.0, 48.0, 50.0].into_iter().enumerate() {
@@ -376,7 +386,9 @@ fn keys_into(out: &mut [f32], sample_rate: f64, at: f64, notes: &[f64], hold: f6
             let amp = gain / kf.powf(1.4);
             let tau = 2.2 / kf.sqrt();
             for n in 0..len {
-                let Some(o) = out.get_mut(start + n) else { break };
+                let Some(o) = out.get_mut(start + n) else {
+                    break;
+                };
                 let t = n as f64 / sample_rate;
                 let nf = n as f64;
                 let env = (nf / attack).min(1.0)
@@ -458,7 +470,11 @@ fn kick(sample_rate: f64, rng: &mut Rng) -> Vec<f32> {
             let hz = 48.0 + 110.0 * (-t / 0.03).exp();
             phase += TAU * hz / sample_rate;
             let body = phase.sin() * (-t / 0.22).exp();
-            let click = if t < 0.003 { 0.4 * rng.bipolar() * (1.0 - t / 0.003) } else { 0.0 };
+            let click = if t < 0.003 {
+                0.4 * rng.bipolar() * (1.0 - t / 0.003)
+            } else {
+                0.0
+            };
             (body + click) as f32
         })
         .collect()
@@ -521,7 +537,11 @@ fn drums_into(left: &mut [f32], right: &mut [f32], sample_rate: f64, bars: usize
         }
         for i in 0..8 {
             let beat = f64::from(i) * 0.5;
-            let (sample, vel) = if i == 7 { (&open, 0.8) } else { (&closed, if i % 2 == 0 { 0.8 } else { 0.55 }) };
+            let (sample, vel) = if i == 7 {
+                (&open, 0.8)
+            } else {
+                (&closed, if i % 2 == 0 { 0.8 } else { 0.55 })
+            };
             // Hats sit right of centre.
             add_at(left, at(o + beat), sample, vel * 0.7);
             add_at(right, at(o + beat), sample, vel);
@@ -555,8 +575,19 @@ fn band_mix(sample_rate: f64) -> Vec<Vec<f32>> {
     // Keys stabs on the off-beats.
     for bar in 0..4 {
         for beat in [0.5, 2.5] {
-            let chord: &[f64] = if bar % 2 == 0 { &[52.0, 55.0, 59.0, 62.0] } else { &[55.0, 59.0, 62.0, 64.0] };
-            keys_into(&mut keys_ch, sample_rate, (f64::from(bar) * 4.0 + beat) * b, chord, 0.4 * b, 0.12);
+            let chord: &[f64] = if bar % 2 == 0 {
+                &[52.0, 55.0, 59.0, 62.0]
+            } else {
+                &[55.0, 59.0, 62.0, 64.0]
+            };
+            keys_into(
+                &mut keys_ch,
+                sample_rate,
+                (f64::from(bar) * 4.0 + beat) * b,
+                chord,
+                0.4 * b,
+                0.12,
+            );
         }
     }
     add_at(&mut l, 0, &bass, 1.0);
@@ -681,7 +712,9 @@ mod tests {
                 .sum()
         };
         let expect = sr / 110.0;
-        let best = (300..600).max_by(|&a, &b| corr(a).total_cmp(&corr(b))).unwrap();
+        let best = (300..600)
+            .max_by(|&a, &b| corr(a).total_cmp(&corr(b)))
+            .unwrap();
         assert!((best as f64 - expect).abs() <= 1.0, "{best} vs {expect}");
     }
 

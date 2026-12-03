@@ -126,7 +126,12 @@ impl<P: AuExport> Instance<P> {
 
     /// `call()` inside the instance's panic guard; `failed()` once the
     /// instance is disabled.
-    fn guarded(&self, name: &str, failed: impl FnOnce() -> OSStatus, call: impl FnOnce() -> OSStatus) -> OSStatus {
+    fn guarded(
+        &self,
+        name: &str,
+        failed: impl FnOnce() -> OSStatus,
+        call: impl FnOnce() -> OSStatus,
+    ) -> OSStatus {
         self.guard.run(&self.diagnostics, name, failed, call)
     }
 
@@ -139,9 +144,18 @@ impl<P: AuExport> Instance<P> {
     }
 
     /// Tell property listeners `id` changed. [not audio]
-    fn changed(&self, id: sys::AudioUnitPropertyID, scope: sys::AudioUnitScope, element: sys::AudioUnitElement) {
-        let listeners: Vec<formats::Listener> =
-            lock(&self.props).listeners.iter().filter(|l| l.id == id).copied().collect();
+    fn changed(
+        &self,
+        id: sys::AudioUnitPropertyID,
+        scope: sys::AudioUnitScope,
+        element: sys::AudioUnitElement,
+    ) {
+        let listeners: Vec<formats::Listener> = lock(&self.props)
+            .listeners
+            .iter()
+            .filter(|l| l.id == id)
+            .copied()
+            .collect();
         let unit = self.unit();
         for l in listeners {
             // SAFETY: a listener the host registered for this unit and
@@ -162,7 +176,9 @@ impl<P: AuExport> Instance<P> {
 /// Allocate an instance of `P` for AudioToolbox (`export_au!`'s factory
 /// function). The description is not read: the bundle registers one
 /// component per binary.
-pub fn factory<P: AuExport>(_desc: *const sys::AudioComponentDescription) -> *mut sys::AudioComponentPlugInInterface {
+pub fn factory<P: AuExport>(
+    _desc: *const sys::AudioComponentDescription,
+) -> *mut sys::AudioComponentPlugInInterface {
     ffi_entry::<P, _>(ptr::null_mut, create::<P>)
 }
 
@@ -191,7 +207,10 @@ fn create<P: AuExport>() -> *mut sys::AudioComponentPlugInInterface {
     let factory = factory_names
         .iter()
         .enumerate()
-        .map(|(i, n)| sys::AUPreset { presetNumber: i as i32, presetName: n.get() })
+        .map(|(i, n)| sys::AUPreset {
+            presetNumber: i as i32,
+            presetName: n.get(),
+        })
         .collect();
     let bypass_id = (0..params.count())
         .filter_map(|i| params.by_index(i))
@@ -276,7 +295,9 @@ extern "C" fn lookup<P: AuExport>(selector: i16) -> *const c_void {
         sys::kAudioUnitGetPropertySelect => properties::get_property::<P> as *const c_void,
         sys::kAudioUnitSetPropertySelect => properties::set_property::<P> as *const c_void,
         sys::kAudioUnitAddPropertyListenerSelect => properties::add_listener::<P> as *const c_void,
-        sys::kAudioUnitRemovePropertyListenerSelect => properties::remove_listener::<P> as *const c_void,
+        sys::kAudioUnitRemovePropertyListenerSelect => {
+            properties::remove_listener::<P> as *const c_void
+        }
         sys::kAudioUnitRemovePropertyListenerWithUserDataSelect => {
             properties::remove_listener_with_user_data::<P> as *const c_void
         }
@@ -284,11 +305,17 @@ extern "C" fn lookup<P: AuExport>(selector: i16) -> *const c_void {
         sys::kAudioUnitRemoveRenderNotifySelect => process::remove_notify::<P> as *const c_void,
         sys::kAudioUnitGetParameterSelect => params::get_parameter::<P> as *const c_void,
         sys::kAudioUnitSetParameterSelect => params::set_parameter::<P> as *const c_void,
-        sys::kAudioUnitScheduleParametersSelect => params::schedule_parameters::<P> as *const c_void,
+        sys::kAudioUnitScheduleParametersSelect => {
+            params::schedule_parameters::<P> as *const c_void
+        }
         sys::kAudioUnitRenderSelect => process::process::<P> as *const c_void,
         sys::kAudioUnitResetSelect => process::reset::<P> as *const c_void,
-        sys::kMusicDeviceMIDIEventSelect if Instance::<P>::takes_notes() => process::midi_event::<P> as *const c_void,
-        sys::kMusicDeviceSysExSelect if Instance::<P>::takes_notes() => process::sysex as *const c_void,
+        sys::kMusicDeviceMIDIEventSelect if Instance::<P>::takes_notes() => {
+            process::midi_event::<P> as *const c_void
+        }
+        sys::kMusicDeviceSysExSelect if Instance::<P>::takes_notes() => {
+            process::sysex as *const c_void
+        }
         _ => ptr::null(),
     }
 }

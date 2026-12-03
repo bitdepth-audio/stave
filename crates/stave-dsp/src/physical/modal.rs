@@ -22,7 +22,9 @@ pub(in crate::physical) struct Ring {
 
 impl Ring {
     pub fn damped(&self) -> f64 {
-        (self.natural * self.natural - self.sigma * self.sigma).max(0.0).sqrt()
+        (self.natural * self.natural - self.sigma * self.sigma)
+            .max(0.0)
+            .sqrt()
     }
 }
 
@@ -74,7 +76,11 @@ impl Body {
         }
         // A sampled response's energy goes as T: calibrate at 48 kHz.
         let energy = energy * f64::from(sample_rate) / 48_000.0;
-        self.scale = if energy > 0.0 && energy.is_finite() { 1.0 / energy.sqrt() } else { 0.0 };
+        self.scale = if energy > 0.0 && energy.is_finite() {
+            1.0 / energy.sqrt()
+        } else {
+            0.0
+        };
         for i in 0..self.modes {
             match rings.get(i) {
                 Some(m) => {
@@ -82,7 +88,10 @@ impl Body {
                     let (s, c) = (m.damped() * t).sin_cos();
                     let (wr, wi) = weights(m);
                     self.lanes.set_rotation(i, (r * c) as f32, (r * s) as f32);
-                    self.lanes.set_weights(i, [(wr * self.scale) as f32, (wi * self.scale) as f32, 0.0, 0.0]);
+                    self.lanes.set_weights(
+                        i,
+                        [(wr * self.scale) as f32, (wi * self.scale) as f32, 0.0, 0.0],
+                    );
                 }
                 None => {
                     self.lanes.set_rotation(i, 0.0, 0.0);
@@ -116,7 +125,8 @@ impl Body {
         while at < block.len() {
             let n = self.lanes.room().min(block.len() - at);
             input[..n].copy_from_slice(&block[at..at + n]);
-            self.lanes.run::<false>(&input[..n], &mut block[at..at + n], &mut unused);
+            self.lanes
+                .run::<false>(&input[..n], &mut block[at..at + n], &mut unused);
             at += n;
         }
     }

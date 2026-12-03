@@ -139,7 +139,8 @@ pub fn monte_carlo<D: Design>(
         .collect();
     let slopes = sensitivity(design, quantities, bench)?;
     // A slope per 1 % is 0.01·dq/dδ; a grade's σ is in δ.
-    let contribution = |i: usize, q: usize| (slopes.slopes[i][q] * 100.0 * params[i].tolerance.sigma()).powi(2);
+    let contribution =
+        |i: usize, q: usize| (slopes.slopes[i][q] * 100.0 * params[i].tolerance.sigma()).powi(2);
     let totals: Vec<f64> = (0..quantities.len())
         .map(|q| (0..params.len()).map(|i| contribution(i, q)).sum())
         .collect();
@@ -148,7 +149,13 @@ pub fn monte_carlo<D: Design>(
         .enumerate()
         .map(|(i, p)| {
             let shares: Vec<f64> = (0..quantities.len())
-                .map(|q| if totals[q] > 0.0 { contribution(i, q) / totals[q] } else { 0.0 })
+                .map(|q| {
+                    if totals[q] > 0.0 {
+                        contribution(i, q) / totals[q]
+                    } else {
+                        0.0
+                    }
+                })
                 .collect();
             Advice {
                 parameter: p.name.clone(),
@@ -158,7 +165,11 @@ pub fn monte_carlo<D: Design>(
             }
         })
         .collect();
-    advice.sort_by(|a, b| b.share.total_cmp(&a.share).then(a.parameter.cmp(&b.parameter)));
+    advice.sort_by(|a, b| {
+        b.share
+            .total_cmp(&a.share)
+            .then(a.parameter.cmp(&b.parameter))
+    });
     Ok(Spread {
         parameters: params.iter().map(|p| p.name.clone()).collect(),
         quantities: quantities.to_vec(),

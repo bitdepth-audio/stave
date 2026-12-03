@@ -18,7 +18,7 @@ use super::events::EventQueue;
 use super::host::{Flags, StaveClapHost};
 use super::thread_role::AudioScope;
 use crate::instance::{Layout, Tail};
-use crate::realtime::{block_length, ParamInfo, Block, Processor, Reported, TransportInfo};
+use crate::realtime::{block_length, Block, ParamInfo, Processor, Reported, TransportInfo};
 
 /// A CLAP plugin's audio half (see the module).
 pub struct ClapProcessor {
@@ -118,9 +118,14 @@ impl ClapProcessor {
         }
         let _audio = AudioScope::enter();
         self.refresh_tail();
-        let dropped = self
-            .events
-            .fill(cx.events, cx.params, cx.expression, &self.ids, &self.params, n as u32);
+        let dropped = self.events.fill(
+            cx.events,
+            cx.params,
+            cx.expression,
+            &self.ids,
+            &self.params,
+            n as u32,
+        );
         self.stats.dropped_events += u64::from(dropped);
         let transport = cx
             .transport

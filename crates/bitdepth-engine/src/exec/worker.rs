@@ -54,7 +54,9 @@ fn worker_loop(sh: &PoolShared, me: usize, mut scratch: Scratch) {
         loop {
             // SAFETY: `in_block` was raised before loading `current`, so
             // worker 0 will not retire this schedule until we lower it.
-            let popped = (!p.is_null()).then(|| unsafe { &*p }).and_then(|s| s.queue.pop().map(|c| (s, c)));
+            let popped = (!p.is_null())
+                .then(|| unsafe { &*p })
+                .and_then(|s| s.queue.pop().map(|c| (s, c)));
             match popped {
                 // SAFETY: popping `c` from the ready queue grants the
                 // exclusive right to run it (its counter reached zero).

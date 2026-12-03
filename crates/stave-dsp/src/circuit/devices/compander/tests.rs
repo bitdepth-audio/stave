@@ -32,7 +32,11 @@ fn compressor_halves_the_level_in_db() {
         let mut c = half(Mode::Compress);
         let out = level_through(&mut |x| c.tick_f64(x), unity * 10f64.powf(level / 20.0));
         let got = db(out / unity);
-        assert!((got - level / 2.0).abs() < 0.05, "{level} dB in: {got} dB out, want {}", level / 2.0);
+        assert!(
+            (got - level / 2.0).abs() < 0.05,
+            "{level} dB in: {got} dB out, want {}",
+            level / 2.0
+        );
     }
 }
 
@@ -43,7 +47,11 @@ fn expander_doubles_the_level_in_db() {
         let mut c = half(Mode::Expand);
         let out = level_through(&mut |x| c.tick_f64(x), unity * 10f64.powf(level / 20.0));
         let got = db(out / unity);
-        assert!((got - 2.0 * level).abs() < 0.05, "{level} dB in: {got} dB out, want {}", 2.0 * level);
+        assert!(
+            (got - 2.0 * level).abs() < 0.05,
+            "{level} dB in: {got} dB out, want {}",
+            2.0 * level
+        );
     }
 }
 
@@ -54,7 +62,11 @@ fn compressor_then_expander_is_unity() {
         let (mut c, mut e) = (half(Mode::Compress), half(Mode::Expand));
         let rms = unity * 10f64.powf(level / 20.0);
         let out = level_through(&mut |x| e.tick_f64(c.tick_f64(x)), rms);
-        assert!(db(out / rms).abs() < 0.05, "{level} dB: {} dB through the pair", db(out / rms));
+        assert!(
+            db(out / rms).abs() < 0.05,
+            "{level} dB: {} dB through the pair",
+            db(out / rms)
+        );
     }
 }
 
@@ -72,7 +84,10 @@ fn rectifier_settles_in_its_time_constant() {
         e.tick_f64(1.0);
     }
     let fraction = at_tau / e.gain();
-    assert!((fraction - (1.0 - (-1.0f64).exp())).abs() < 0.05 * 0.632, "{fraction}");
+    assert!(
+        (fraction - (1.0 - (-1.0f64).exp())).abs() < 0.05 * 0.632,
+        "{fraction}"
+    );
 }
 
 #[test]
@@ -98,12 +113,19 @@ fn a_hot_onset_rides_the_rail_until_the_rectifier_catches_up() {
     // op-amp slews to its rail; the rectifier, saturated, charges toward
     // its limit until the gain is cell/x, and the loop closes again.
     let chip = Chip::NE570;
-    let (x, cell, limit, swing) = (2.0, chip.cell.get(), chip.rectifier_limit.get(), chip.swing.get());
+    let (x, cell, limit, swing) = (
+        2.0,
+        chip.cell.get(),
+        chip.rectifier_limit.get(),
+        chip.swing.get(),
+    );
     let avg_unity = chip.unity.get() * AVERAGE_OF_RMS;
     let floor = avg_unity * 10f64.powf(-f64::from(chip.range.get()) / 20.0);
     let closes = avg_unity * x / cell;
     let want = chip.rectifier.get() * ((limit - floor) / (limit - closes)).ln();
-    for rate in [8_000.0f32, 44_100.0, 48_000.0, 96_000.0, 192_000.0, 768_000.0] {
+    for rate in [
+        8_000.0f32, 44_100.0, 48_000.0, 96_000.0, 192_000.0, 768_000.0,
+    ] {
         let mut c = Compander::new(chip, Mode::Compress);
         c.prepare(rate);
         let n = (0.05 * f64::from(rate)) as usize;
@@ -113,14 +135,20 @@ fn a_hot_onset_rides_the_rail_until_the_rectifier_catches_up() {
         let railed = out.iter().filter(|&&y| y >= swing - 1e-9).count() as f64 / f64::from(rate);
         // A sample's resolution, and the slew from 0 V to the rail.
         let slack = 1.0 / f64::from(rate) + swing / chip.slew_rate;
-        assert!((railed - want).abs() <= slack, "{rate} Hz: {railed} s on the rail, want {want} s");
+        assert!(
+            (railed - want).abs() <= slack,
+            "{rate} Hz: {railed} s on the rail, want {want} s"
+        );
         // Then the 2:1 law takes over: the output falls toward its
         // steady level, never past the cell's ceiling once it has slewed
         // down from the rail.
         let down = ((swing - cell) / chip.slew_rate * f64::from(rate)).ceil() as usize;
         let last = out.iter().rposition(|&y| y >= swing - 1e-9).unwrap_or(0);
         let after = &out[last + down + 2..];
-        assert!(after.iter().all(|y| y.abs() <= cell + 1e-9), "{rate} Hz: past the cell after closing");
+        assert!(
+            after.iter().all(|y| y.abs() <= cell + 1e-9),
+            "{rate} Hz: past the cell after closing"
+        );
     }
 }
 
@@ -159,5 +187,8 @@ fn the_slew_rate_is_the_sheets() {
     c.prepare(768_000.0);
     let y: Vec<f64> = (0..4).map(|_| c.tick_f64(1.0)).collect();
     let slope = (y[3] - y[0]) / 3.0 * 768_000.0;
-    assert!((slope / Chip::NE570.slew_rate - 1.0).abs() < 1e-9, "{slope} V/s");
+    assert!(
+        (slope / Chip::NE570.slew_rate - 1.0).abs() < 1e-9,
+        "{slope} V/s"
+    );
 }

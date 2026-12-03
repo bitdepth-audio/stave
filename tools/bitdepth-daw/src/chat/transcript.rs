@@ -10,15 +10,25 @@ pub enum Event {
     /// More of the assistant's text.
     Text(String),
     /// The assistant called a tool; `args` is a one-line summary.
-    ToolCall { id: String, name: String, args: String },
-    ToolResult { id: String, output: String, error: bool },
+    ToolCall {
+        id: String,
+        name: String,
+        args: String,
+    },
+    ToolResult {
+        id: String,
+        output: String,
+        error: bool,
+    },
     /// Claude Code's session, to `--resume` on the next message.
     Session(String),
     /// An API provider's whole conversation after a finished turn, in its
     /// own message format (sent with the next message).
     History(Vec<Value>),
     /// The turn finished; what it cost, if the provider says.
-    Done { cost: Option<f64> },
+    Done {
+        cost: Option<f64>,
+    },
     Error(String),
 }
 
@@ -26,7 +36,13 @@ pub enum Event {
 pub enum Item {
     User(String),
     Assistant(String),
-    Tool { id: String, name: String, args: String, result: Option<String>, error: bool },
+    Tool {
+        id: String,
+        name: String,
+        args: String,
+        result: Option<String>,
+        error: bool,
+    },
     Error(String),
     /// A quiet line: a turn's cost, a provider switch.
     Note(String),
@@ -47,10 +63,22 @@ pub fn apply(items: &mut Vec<Item>, thread: &mut Thread, e: Event) {
             Some(Item::Assistant(s)) => s.push_str(&t),
             _ => items.push(Item::Assistant(t)),
         },
-        Event::ToolCall { id, name, args } => items.push(Item::Tool { id, name, args, result: None, error: false }),
+        Event::ToolCall { id, name, args } => items.push(Item::Tool {
+            id,
+            name,
+            args,
+            result: None,
+            error: false,
+        }),
         Event::ToolResult { id, output, error } => {
-            let call = items.iter_mut().rev().find(|i| matches!(i, Item::Tool { id: t, .. } if *t == id));
-            if let Some(Item::Tool { result, error: e, .. }) = call {
+            let call = items
+                .iter_mut()
+                .rev()
+                .find(|i| matches!(i, Item::Tool { id: t, .. } if *t == id));
+            if let Some(Item::Tool {
+                result, error: e, ..
+            }) = call
+            {
                 *result = Some(output);
                 *e = error;
             }
@@ -69,17 +97,39 @@ pub fn summary(name: &str, input: &Value) -> String {
     let s = |k: &str| input.get(k).and_then(Value::as_str);
     let line = match name {
         "bloom" => {
-            let q = s("query").filter(|q| !q.is_empty()).map(|q| format!("?{q}")).unwrap_or_default();
-            format!("{} {}{q}", s("method").unwrap_or("GET"), s("path").unwrap_or("/"))
+            let q = s("query")
+                .filter(|q| !q.is_empty())
+                .map(|q| format!("?{q}"))
+                .unwrap_or_default();
+            format!(
+                "{} {}{q}",
+                s("method").unwrap_or("GET"),
+                s("path").unwrap_or("/")
+            )
         }
-        _ => ["command", "file_path", "pattern", "path", "url", "description"].iter().find_map(|k| s(k)).map(str::to_string).unwrap_or_else(|| input.to_string()),
+        _ => [
+            "command",
+            "file_path",
+            "pattern",
+            "path",
+            "url",
+            "description",
+        ]
+        .iter()
+        .find_map(|k| s(k))
+        .map(str::to_string)
+        .unwrap_or_else(|| input.to_string()),
     };
     clip(line.lines().next().unwrap_or(""), 120)
 }
 
 /// At most `n` characters, with … when cut.
 pub fn clip(s: &str, n: usize) -> String {
-    if s.chars().count() > n { format!("{}…", s.chars().take(n - 1).collect::<String>()) } else { s.to_string() }
+    if s.chars().count() > n {
+        format!("{}…", s.chars().take(n - 1).collect::<String>())
+    } else {
+        s.to_string()
+    }
 }
 
 #[cfg(test)]
@@ -93,8 +143,16 @@ mod tests {
         for e in [
             Event::Text("Hel".into()),
             Event::Text("lo".into()),
-            Event::ToolCall { id: "t1".into(), name: "Bash".into(), args: "curl -s …".into() },
-            Event::ToolResult { id: "t1".into(), output: "{}".into(), error: false },
+            Event::ToolCall {
+                id: "t1".into(),
+                name: "Bash".into(),
+                args: "curl -s …".into(),
+            },
+            Event::ToolResult {
+                id: "t1".into(),
+                output: "{}".into(),
+                error: false,
+            },
             Event::Text("Done".into()),
             Event::Session("s-1".into()),
         ] {
@@ -108,9 +166,24 @@ mod tests {
 
     #[test]
     fn summaries_pick_the_telling_argument() {
-        assert_eq!(summary("Bash", &json!({"command": "curl -s http://127.0.0.1:7350/api/state\nmore"})), "curl -s http://127.0.0.1:7350/api/state");
-        assert_eq!(summary("bloom", &json!({"method": "POST", "path": "/api/play"})), "POST /api/play");
-        assert_eq!(summary("bloom", &json!({"method": "GET", "path": "/api/plugin", "query": "uid=3"})), "GET /api/plugin?uid=3");
+        assert_eq!(
+            summary(
+                "Bash",
+                &json!({"command": "curl -s http://127.0.0.1:7350/api/state\nmore"})
+            ),
+            "curl -s http://127.0.0.1:7350/api/state"
+        );
+        assert_eq!(
+            summary("bloom", &json!({"method": "POST", "path": "/api/play"})),
+            "POST /api/play"
+        );
+        assert_eq!(
+            summary(
+                "bloom",
+                &json!({"method": "GET", "path": "/api/plugin", "query": "uid=3"})
+            ),
+            "GET /api/plugin?uid=3"
+        );
         assert_eq!(summary("Other", &json!({"a": 1})), r#"{"a":1}"#);
     }
 }

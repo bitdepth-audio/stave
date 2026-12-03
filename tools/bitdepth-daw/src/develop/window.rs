@@ -51,19 +51,25 @@ impl DevelopWindow {
         let mut open = self.open;
         let mut err = None;
         let jobs = studio::develop_jobs(st);
-        egui::Window::new("Develop plugins").open(&mut open).collapsible(false).resizable(true).default_width(640.0).default_height(560.0).show(ctx, |ui| {
-            ui.spacing_mut().item_spacing.y = 6.0;
-            if let Some(e) = self.settings(ui, st) {
-                err = Some(e);
-            }
-            ui.separator();
-            if let Some(e) = self.insert_rows(ui, s, st, &jobs) {
-                err = Some(e);
-            }
-            ui.separator();
-            self.job_list(ui, &jobs);
-            self.log(ui, &jobs);
-        });
+        egui::Window::new("Develop plugins")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(true)
+            .default_width(640.0)
+            .default_height(560.0)
+            .show(ctx, |ui| {
+                ui.spacing_mut().item_spacing.y = 6.0;
+                if let Some(e) = self.settings(ui, st) {
+                    err = Some(e);
+                }
+                ui.separator();
+                if let Some(e) = self.insert_rows(ui, s, st, &jobs) {
+                    err = Some(e);
+                }
+                ui.separator();
+                self.job_list(ui, &jobs);
+                self.log(ui, &jobs);
+            });
         self.open = open;
         // A running job streams: keep repainting while one runs.
         if self.open && jobs.iter().any(|j| j.running()) {
@@ -76,75 +82,108 @@ impl DevelopWindow {
         let mut err = None;
         let o = &self.overview;
         let settings = studio::develop_settings(st);
-        egui::Grid::new("develop-settings").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
-            ui.label(RichText::new("Plugins source").color(DIM));
-            ui.horizontal(|ui| {
-                let shown = o["checkout"]["path"].as_str().unwrap_or("").to_string();
-                let text = self.folder.get_or_insert(shown);
-                let edit = ui.add(egui::TextEdit::singleline(text).desired_width(330.0)).on_hover_text("The plugins checkout: its plugins/ folder and scripts/");
-                if edit.lost_focus() {
-                    let p = text.trim().to_string();
-                    err = studio::set_develop_settings(st, |s| s.plugins = (!p.is_empty()).then(|| p.into())).err();
-                    self.read_at = None;
-                    self.folder = None;
-                }
-                if ui.button("Choose…").clicked() {
-                    if let Some(dir) = rfd::FileDialog::new().set_title("The plugins source folder").pick_folder() {
-                        err = studio::set_develop_settings(st, |s| s.plugins = Some(dir)).err();
+        egui::Grid::new("develop-settings")
+            .num_columns(2)
+            .spacing([12.0, 6.0])
+            .show(ui, |ui| {
+                ui.label(RichText::new("Plugins source").color(DIM));
+                ui.horizontal(|ui| {
+                    let shown = o["checkout"]["path"].as_str().unwrap_or("").to_string();
+                    let text = self.folder.get_or_insert(shown);
+                    let edit = ui
+                        .add(egui::TextEdit::singleline(text).desired_width(330.0))
+                        .on_hover_text("The plugins checkout: its plugins/ folder and scripts/");
+                    if edit.lost_focus() {
+                        let p = text.trim().to_string();
+                        err = studio::set_develop_settings(st, |s| {
+                            s.plugins = (!p.is_empty()).then(|| p.into())
+                        })
+                        .err();
                         self.read_at = None;
                         self.folder = None;
                     }
-                }
-            });
-            ui.end_row();
-            ui.label("");
-            let state = if !o["checkout"]["exists"].as_bool().unwrap_or(false) {
-                RichText::new("not found: no plugins/ and scripts/ there").color(RED)
-            } else if let Some(why) = o["checkout"]["linked"].as_str() {
-                RichText::new(format!("builds against a local framework: builds run on this Mac ({why})")).color(DIM)
-            } else {
-                RichText::new("found").color(TEAL)
-            };
-            ui.label(state.small());
-            ui.end_row();
-            ui.label(RichText::new("Builds run on").color(DIM));
-            ui.horizontal(|ui| {
-                for b in Builds::ALL {
-                    let tip = match b {
-                        Builds::Auto => "The build host when it can build there, else this Mac",
-                        Builds::Host => "The macOS build host (scripts/offload.sh macos)",
-                        Builds::Local => "This Mac, at low priority",
-                    };
-                    if ui.selectable_label(settings.builds == b, b.label()).on_hover_text(tip).clicked() {
-                        err = studio::set_develop_settings(st, |s| s.builds = b).err();
+                    if ui.button("Choose…").clicked() {
+                        if let Some(dir) = rfd::FileDialog::new()
+                            .set_title("The plugins source folder")
+                            .pick_folder()
+                        {
+                            err = studio::set_develop_settings(st, |s| s.plugins = Some(dir)).err();
+                            self.read_at = None;
+                            self.folder = None;
+                        }
                     }
-                }
-                if !o["build_host"].as_bool().unwrap_or(false) {
-                    ui.label(RichText::new("no build host configured").small().color(DIM));
-                }
-            });
-            ui.end_row();
-            ui.label(RichText::new("Plugin checker").color(DIM));
-            ui.horizontal(|ui| {
-                match o["stave"].as_str() {
-                    Some(p) => {
-                        ui.label(RichText::new("ready").color(TEAL)).on_hover_text(p);
+                });
+                ui.end_row();
+                ui.label("");
+                let state = if !o["checkout"]["exists"].as_bool().unwrap_or(false) {
+                    RichText::new("not found: no plugins/ and scripts/ there").color(RED)
+                } else if let Some(why) = o["checkout"]["linked"].as_str() {
+                    RichText::new(format!(
+                        "builds against a local framework: builds run on this Mac ({why})"
+                    ))
+                    .color(DIM)
+                } else {
+                    RichText::new("found").color(TEAL)
+                };
+                ui.label(state.small());
+                ui.end_row();
+                ui.label(RichText::new("Builds run on").color(DIM));
+                ui.horizontal(|ui| {
+                    for b in Builds::ALL {
+                        let tip = match b {
+                            Builds::Auto => "The build host when it can build there, else this Mac",
+                            Builds::Host => "The macOS build host (scripts/offload.sh macos)",
+                            Builds::Local => "This Mac, at low priority",
+                        };
+                        if ui
+                            .selectable_label(settings.builds == b, b.label())
+                            .on_hover_text(tip)
+                            .clicked()
+                        {
+                            err = studio::set_develop_settings(st, |s| s.builds = b).err();
+                        }
                     }
-                    None => {
-                        ui.label(RichText::new("not built").color(AMBER));
+                    if !o["build_host"].as_bool().unwrap_or(false) {
+                        ui.label(RichText::new("no build host configured").small().color(DIM));
                     }
-                }
-                if ui.button("Build tools").on_hover_text("Build the checker that Validate and Bench run (release, low priority)").clicked() {
-                    err = studio::develop_build_tools(st).map(|j| self.selected = Some(j.id)).err();
-                    self.read_at = None;
-                }
+                });
+                ui.end_row();
+                ui.label(RichText::new("Plugin checker").color(DIM));
+                ui.horizontal(|ui| {
+                    match o["stave"].as_str() {
+                        Some(p) => {
+                            ui.label(RichText::new("ready").color(TEAL))
+                                .on_hover_text(p);
+                        }
+                        None => {
+                            ui.label(RichText::new("not built").color(AMBER));
+                        }
+                    }
+                    if ui
+                        .button("Build tools")
+                        .on_hover_text(
+                            "Build the checker that Validate and Bench run (release, low priority)",
+                        )
+                        .clicked()
+                    {
+                        err = studio::develop_build_tools(st)
+                            .map(|j| self.selected = Some(j.id))
+                            .err();
+                        self.read_at = None;
+                    }
+                });
+                ui.end_row();
             });
-            ui.end_row();
-        });
         err
     }
 
-    fn insert_rows(&mut self, ui: &mut egui::Ui, s: &Snapshot, st: &Shared, jobs: &[Arc<Job>]) -> Option<String> {
+    fn insert_rows(
+        &mut self,
+        ui: &mut egui::Ui,
+        s: &Snapshot,
+        st: &Shared,
+        jobs: &[Arc<Job>],
+    ) -> Option<String> {
         let mut err = None;
         if self.inserts.is_empty() {
             ui.label(RichText::new("No plugins in this session. Add a Bitdepth plugin to a track to develop it here.").color(DIM));
@@ -199,37 +238,67 @@ impl DevelopWindow {
         if jobs.is_empty() {
             return;
         }
-        if self.selected.is_none_or(|id| !jobs.iter().any(|j| j.id == id)) {
+        if self
+            .selected
+            .is_none_or(|id| !jobs.iter().any(|j| j.id == id))
+        {
             self.selected = jobs.first().map(|j| j.id);
         }
-        egui::ScrollArea::vertical().id_source("develop-jobs").max_height(90.0).show(ui, |ui| {
-            for j in jobs {
-                ui.horizontal(|ui| {
-                    let (ink, word) = status_look(&j.status());
-                    ui.label(RichText::new("●").color(ink));
-                    if ui.selectable_label(self.selected == Some(j.id), format!("{}  ·  {word}  ·  {:.0} s", j.title, j.seconds())).clicked() {
-                        self.selected = Some(j.id);
-                    }
-                    if j.running() && ui.small_button("Cancel").clicked() {
-                        j.cancel();
-                    }
-                });
-            }
-        });
+        egui::ScrollArea::vertical()
+            .id_source("develop-jobs")
+            .max_height(90.0)
+            .show(ui, |ui| {
+                for j in jobs {
+                    ui.horizontal(|ui| {
+                        let (ink, word) = status_look(&j.status());
+                        ui.label(RichText::new("●").color(ink));
+                        if ui
+                            .selectable_label(
+                                self.selected == Some(j.id),
+                                format!("{}  ·  {word}  ·  {:.0} s", j.title, j.seconds()),
+                            )
+                            .clicked()
+                        {
+                            self.selected = Some(j.id);
+                        }
+                        if j.running() && ui.small_button("Cancel").clicked() {
+                            j.cancel();
+                        }
+                    });
+                }
+            });
     }
 
     fn log(&mut self, ui: &mut egui::Ui, jobs: &[Arc<Job>]) {
-        let Some(job) = self.selected.and_then(|id| jobs.iter().find(|j| j.id == id)) else { return };
+        let Some(job) = self
+            .selected
+            .and_then(|id| jobs.iter().find(|j| j.id == id))
+        else {
+            return;
+        };
         let (lines, _) = job.lines(0);
         ui.separator();
         // Only the rows in view are laid out: a build log runs to thousands of lines.
         let row = ui.text_style_height(&egui::TextStyle::Monospace);
-        egui::ScrollArea::vertical().id_source(("develop-log", job.id)).stick_to_bottom(true).auto_shrink([false, false]).show_rows(ui, row, lines.len(), |ui, range| {
-            for l in &lines[range] {
-                let ink = if l.starts_with("error") || l.starts_with('✗') || l.contains("FAILED") { RED } else if l.starts_with("warning") { AMBER } else if l.starts_with('$') { DIM } else { FG };
-                ui.label(RichText::new(l).monospace().color(ink));
-            }
-        });
+        egui::ScrollArea::vertical()
+            .id_source(("develop-log", job.id))
+            .stick_to_bottom(true)
+            .auto_shrink([false, false])
+            .show_rows(ui, row, lines.len(), |ui, range| {
+                for l in &lines[range] {
+                    let ink =
+                        if l.starts_with("error") || l.starts_with('✗') || l.contains("FAILED") {
+                            RED
+                        } else if l.starts_with("warning") {
+                            AMBER
+                        } else if l.starts_with('$') {
+                            DIM
+                        } else {
+                            FG
+                        };
+                    ui.label(RichText::new(l).monospace().color(ink));
+                }
+            });
     }
 }
 

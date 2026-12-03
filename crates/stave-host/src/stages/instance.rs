@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use crate::adapt::{StageInstance, StageInstanceConfig};
 use crate::config::HostConfig;
-use crate::instance::{Instance, Layout, TapReading, Tail};
+use crate::instance::{Instance, Layout, Tail, TapReading};
 use crate::param::{Param, ParamError};
 use stave_core::params::{AnyParam, Params};
 use stave_core::Event;
@@ -201,4 +201,3 @@ impl Instance for CatalogInstance {
         Ok(())
     }
 }
-

@@ -67,7 +67,10 @@ impl Erased for Panics {
 
 impl stave_vst3::wrapper::Vst3Export for Panics {
     fn face(&self) -> Option<stave_face::Face> {
-        Some(stave_face::Face::new(stave_face::Theme::graphite(), stave_face::leaf(TrapPart, 10.0, 10.0)))
+        Some(stave_face::Face::new(
+            stave_face::Theme::graphite(),
+            stave_face::leaf(TrapPart, 10.0, 10.0),
+        ))
     }
 }
 

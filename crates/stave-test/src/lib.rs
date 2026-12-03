@@ -45,11 +45,11 @@ pub use face::FaceDriver;
 
 #[doc(hidden)]
 pub use assert_no_alloc as __alloc;
+pub use harness::{change, HarnessBuilder, PluginHarness};
 #[doc(hidden)]
 pub use stave as __stave;
 #[doc(hidden)]
 pub use stave_host as __host;
-pub use harness::{change, HarnessBuilder, PluginHarness};
 
 /// The threads a test's data-parallel work may use: `RAYON_NUM_THREADS`,
 /// else `STAVE_OFFLOAD_JOBS` (a build host's per-job share), else the
@@ -57,7 +57,13 @@ pub use harness::{change, HarnessBuilder, PluginHarness};
 pub fn threads() -> usize {
     ["RAYON_NUM_THREADS", "STAVE_OFFLOAD_JOBS"]
         .iter()
-        .find_map(|k| std::env::var(k).ok()?.parse::<usize>().ok().filter(|&n| n > 0))
+        .find_map(|k| {
+            std::env::var(k)
+                .ok()?
+                .parse::<usize>()
+                .ok()
+                .filter(|&n| n > 0)
+        })
         .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get()))
 }
 pub use stability::{

@@ -16,9 +16,20 @@ pub(crate) struct Clusters {
 /// A node joins its predecessor's cluster when the link is a plain serial
 /// hop — it has one input, the predecessor has one output — and both
 /// sides agree on live-ness, so the live/ahead partition stays clean.
-pub(crate) fn build(order: &[usize], preds: &[Vec<usize>], succs: &[Vec<usize>], live: &[bool]) -> Clusters {
+pub(crate) fn build(
+    order: &[usize],
+    preds: &[Vec<usize>],
+    succs: &[Vec<usize>],
+    live: &[bool],
+) -> Clusters {
     let n = preds.len();
-    let mut c = Clusters { of: vec![0; n], members: Vec::new(), preds: Vec::new(), succs: Vec::new(), live: Vec::new() };
+    let mut c = Clusters {
+        of: vec![0; n],
+        members: Vec::new(),
+        preds: Vec::new(),
+        succs: Vec::new(),
+        live: Vec::new(),
+    };
     for &v in order {
         let chain = match preds[v].as_slice() {
             [u] if succs[*u].len() == 1 && live[*u] == live[v] => Some(c.of[*u]),

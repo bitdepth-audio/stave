@@ -31,13 +31,21 @@ pub struct Plan {
 }
 
 fn spool(t: &Tap) -> std::sync::MutexGuard<'_, Spool> {
-    t.rec.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    t.rec
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// Render `plan` into `taps` (each lagging by `latency[i]`); the engine's
 /// transport is already playing from the range start. Returns each tap's
 /// stereo recording, aligned and of one common length, on disk.
-pub fn run(engine: &mut AudioEngine, taps: &[Tap], latency: &[u32], plan: Plan, job: &Job) -> Result<Vec<Take>, String> {
+pub fn run(
+    engine: &mut AudioEngine,
+    taps: &[Tap],
+    latency: &[u32],
+    plan: Plan,
+    job: &Job,
+) -> Result<Vec<Take>, String> {
     let lag = latency.iter().copied().max().unwrap_or(0) as u64;
     let need = plan.frames + lag;
     let cap = need + plan.tail;
@@ -57,7 +65,10 @@ pub fn run(engine: &mut AudioEngine, taps: &[Tap], latency: &[u32], plan: Plan, 
         }
         // In the tail: stop once every tap has been silent for `hold`.
         let start = from.max(need);
-        let loud = taps.iter().zip(latency).any(|(t, &l)| spool(t).loud_end() > start - lag + u64::from(l));
+        let loud = taps
+            .iter()
+            .zip(latency)
+            .any(|(t, &l)| spool(t).loud_end() > start - lag + u64::from(l));
         quiet = if loud { 0 } else { quiet + (rendered - start) };
         if quiet >= hold {
             break;
@@ -72,5 +83,8 @@ pub fn run(engine: &mut AudioEngine, taps: &[Tap], latency: &[u32], plan: Plan, 
             len = len.max(spool(t).loud_end().saturating_sub(u64::from(l)).min(have));
         }
     }
-    taps.iter().zip(latency).map(|(t, &l)| spool(t).finish(u64::from(l), len)).collect()
+    taps.iter()
+        .zip(latency)
+        .map(|(t, &l)| spool(t).finish(u64::from(l), len))
+        .collect()
 }

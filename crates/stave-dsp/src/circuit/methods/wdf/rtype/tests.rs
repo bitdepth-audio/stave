@@ -12,13 +12,32 @@ fn boxed(p: impl OnePort + Send + 'static) -> Box<dyn OnePort + Send> {
 /// the series adaptor.
 #[test]
 fn reduces_to_the_series_and_parallel_adaptors() {
-    let source = || ResistiveSource { ohms: 1e3, volts: 0.7 };
-    let mut parallel_r = RType::new(2, (1, 0), vec![((1, 0), boxed(source())), ((1, 0), boxed(Resistor { ohms: 3.3e3 }))]).unwrap();
+    let source = || ResistiveSource {
+        ohms: 1e3,
+        volts: 0.7,
+    };
+    let mut parallel_r = RType::new(
+        2,
+        (1, 0),
+        vec![
+            ((1, 0), boxed(source())),
+            ((1, 0), boxed(Resistor { ohms: 3.3e3 })),
+        ],
+    )
+    .unwrap();
     let mut parallel = Parallel::new(source(), Resistor { ohms: 3.3e3 });
     assert!((parallel_r.resistance() - parallel.resistance()).abs() < 1e-9);
     assert!((parallel_r.reflected() - parallel.reflected()).abs() < 1e-12);
 
-    let mut series_r = RType::new(3, (1, 0), vec![((1, 2), boxed(source())), ((2, 0), boxed(Resistor { ohms: 3.3e3 }))]).unwrap();
+    let mut series_r = RType::new(
+        3,
+        (1, 0),
+        vec![
+            ((1, 2), boxed(source())),
+            ((2, 0), boxed(Resistor { ohms: 3.3e3 })),
+        ],
+    )
+    .unwrap();
     let mut series = Series::new(source(), Resistor { ohms: 3.3e3 });
     assert!((series_r.resistance() - series.resistance()).abs() < 1e-9);
     assert!((series_r.reflected() - series.reflected()).abs() < 1e-12);
@@ -27,7 +46,11 @@ fn reduces_to_the_series_and_parallel_adaptors() {
     let a = series_r.reflected();
     series_r.incident(-a);
     let volts = 0.7 - 0.7 * 1e3 / 4.3e3;
-    assert!((series_r.port_volts(1) - volts).abs() < 1e-12, "{} vs {volts}", series_r.port_volts(1));
+    assert!(
+        (series_r.port_volts(1) - volts).abs() < 1e-12,
+        "{} vs {volts}",
+        series_r.port_volts(1)
+    );
 }
 
 /// The parent's port is adapted (`S₀₀ = 0`), and the adaptor is lossless:
@@ -35,7 +58,18 @@ fn reduces_to_the_series_and_parallel_adaptors() {
 #[test]
 fn adapted_and_lossless() {
     let r = |ohms| boxed(Resistor { ohms });
-    let bridge = RType::new(4, (1, 0), vec![((1, 2), r(1e3)), ((2, 0), r(2.2e3)), ((1, 3), r(4.7e3)), ((3, 0), r(680.0)), ((2, 3), r(10e3))]).unwrap();
+    let bridge = RType::new(
+        4,
+        (1, 0),
+        vec![
+            ((1, 2), r(1e3)),
+            ((2, 0), r(2.2e3)),
+            ((1, 3), r(4.7e3)),
+            ((3, 0), r(680.0)),
+            ((2, 3), r(10e3)),
+        ],
+    )
+    .unwrap();
     let s = bridge.scattering();
     let p = 6;
     assert!(s[0].abs() < 1e-12, "S00 = {}", s[0]);
@@ -44,7 +78,10 @@ fn adapted_and_lossless() {
         for j in 0..p {
             let sgs: f64 = (0..p).map(|k| s[k * p + i] * g[k] * s[k * p + j]).sum();
             let want = if i == j { g[i] } else { 0.0 };
-            assert!((sgs - want).abs() < 1e-12 * g[i].max(g[j]), "({i},{j}): {sgs} vs {want}");
+            assert!(
+                (sgs - want).abs() < 1e-12 * g[i].max(g[j]),
+                "({i},{j}): {sgs} vs {want}"
+            );
         }
     }
 }
@@ -55,7 +92,18 @@ fn adapted_and_lossless() {
 fn a_bridge_solves_as_nodal_analysis() {
     let (r1, r2, r3, r4, r5) = (1e3, 2.2e3, 4.7e3, 680.0, 10e3);
     let r = |ohms| boxed(Resistor { ohms });
-    let mut bridge = RType::new(4, (1, 0), vec![((1, 2), r(r1)), ((2, 0), r(r2)), ((1, 3), r(r3)), ((3, 0), r(r4)), ((2, 3), r(r5))]).unwrap();
+    let mut bridge = RType::new(
+        4,
+        (1, 0),
+        vec![
+            ((1, 2), r(r1)),
+            ((2, 0), r(r2)),
+            ((1, 3), r(r3)),
+            ((3, 0), r(r4)),
+            ((2, 3), r(r5)),
+        ],
+    )
+    .unwrap();
     sample(&mut bridge, &mut VoltageSource { volts: 1.0 });
     // Nodes 2 and 3 by hand: (g1 + g2 + g5)·v2 − g5·v3 = g1; −g5·v2 + (g3 + g4 + g5)·v3 = g3.
     let (g1, g2, g3, g4, g5) = (1.0 / r1, 1.0 / r2, 1.0 / r3, 1.0 / r4, 1.0 / r5);
@@ -63,7 +111,14 @@ fn a_bridge_solves_as_nodal_analysis() {
     let det = a * d - b * c;
     let v2 = (g1 * d - b * g3) / det;
     let v3 = (a * g3 - c * g1) / det;
-    for (port, want) in [(0, 1.0), (1, 1.0 - v2), (2, v2), (3, 1.0 - v3), (4, v3), (5, v2 - v3)] {
+    for (port, want) in [
+        (0, 1.0),
+        (1, 1.0 - v2),
+        (2, v2),
+        (3, 1.0 - v3),
+        (4, v3),
+        (5, v2 - v3),
+    ] {
         let got = bridge.port_volts(port);
         assert!((got - want).abs() < 1e-12, "port {port}: {got} vs {want}");
     }
@@ -75,9 +130,19 @@ fn a_bridge_solves_as_nodal_analysis() {
 fn an_absorbed_op_amp_inverts_with_its_feedback_ratio() {
     // Nodes: in 1, minus 2, out 3. Ports: Rin (1,2), Rf (2,3), load (3,0).
     let r = |ohms| boxed(Resistor { ohms });
-    let mut amp = RType::with_op_amps(4, (1, 0), vec![((1, 2), r(10e3)), ((2, 3), r(47e3)), ((3, 0), r(2e3))], vec![(0, 2, 3)]).unwrap();
+    let mut amp = RType::with_op_amps(
+        4,
+        (1, 0),
+        vec![((1, 2), r(10e3)), ((2, 3), r(47e3)), ((3, 0), r(2e3))],
+        vec![(0, 2, 3)],
+    )
+    .unwrap();
     sample(&mut amp, &mut VoltageSource { volts: 0.1 });
-    assert!((amp.port_volts(3) + 0.47).abs() < 1e-12, "{}", amp.port_volts(3));
+    assert!(
+        (amp.port_volts(3) + 0.47).abs() < 1e-12,
+        "{}",
+        amp.port_volts(3)
+    );
 }
 
 /// A bridged-T notch (C, C in series across the input to the output,
@@ -96,12 +161,27 @@ fn a_bridged_t_notch_matches_its_analog_response() {
     };
     let r = |ohms| boxed(Resistor { ohms });
     // Nodes: in 1, middle 2, out 3.
-    let mut notch = RType::new(4, (1, 0), vec![((1, 2), cap()), ((2, 3), cap()), ((1, 3), r(rb)), ((2, 0), r(rg)), ((3, 0), r(rl))]).unwrap();
+    let mut notch = RType::new(
+        4,
+        (1, 0),
+        vec![
+            ((1, 2), cap()),
+            ((2, 3), cap()),
+            ((1, 3), r(rb)),
+            ((2, 0), r(rg)),
+            ((3, 0), r(rl)),
+        ],
+    )
+    .unwrap();
     let analog = |w: f64| {
         // Nodal analysis at s = jw, solved by Cramer's rule on 2×2 complex.
         use crate::circuit::methods::dk::Phasor;
         let y = Phasor::new(0.0, w * c);
-        let (gb, gg, gl) = (Phasor::new(1.0 / rb, 0.0), Phasor::new(1.0 / rg, 0.0), Phasor::new(1.0 / rl, 0.0));
+        let (gb, gg, gl) = (
+            Phasor::new(1.0 / rb, 0.0),
+            Phasor::new(1.0 / rg, 0.0),
+            Phasor::new(1.0 / rl, 0.0),
+        );
         // Middle: (2y + gg)·vm − y·vo = y;  out: −y·vm + (y + gb + gl)·vo = gb.
         let a = y.add(y).add(gg);
         let b = Phasor::new(-y.re, -y.im);
@@ -115,7 +195,9 @@ fn a_bridged_t_notch_matches_its_analog_response() {
     let n = 19_200;
     let (mut si, mut co) = (0.0, 0.0);
     for k in 0..n {
-        let mut src = VoltageSource { volts: (w * k as f64).sin() };
+        let mut src = VoltageSource {
+            volts: (w * k as f64).sin(),
+        };
         sample(&mut notch, &mut src);
         if k >= n / 2 {
             let v = notch.port_volts(5);

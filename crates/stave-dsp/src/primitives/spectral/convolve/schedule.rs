@@ -178,7 +178,15 @@ fn walk(
 /// (`parts ≡ a mod 2`), never stepping into a deferred size without its
 /// block of slack (the search prices that start infinite, so a finite
 /// choice never takes it).
-fn admissible(k: usize, a: usize, fits: usize, parts: usize, levels: usize, block: usize, defer: usize) -> bool {
+fn admissible(
+    k: usize,
+    a: usize,
+    fits: usize,
+    parts: usize,
+    levels: usize,
+    block: usize,
+    defer: usize,
+) -> bool {
     if parts == fits {
         return true;
     }
@@ -382,7 +390,12 @@ mod proofs {
             },
             |s| {
                 assert_eq!(s.offset, at);
-                assert!(s.size.is_power_of_two() && s.size >= block && s.size <= largest && s.size > size_was);
+                assert!(
+                    s.size.is_power_of_two()
+                        && s.size >= block
+                        && s.size <= largest
+                        && s.size > size_was
+                );
                 assert!(s.parts > 0);
                 assert_eq!(s.offset + base, s.size * (1 + s.skip));
                 assert!(s.size < defer || s.skip >= 1);

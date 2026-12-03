@@ -101,19 +101,26 @@ impl Kernel {
     pub fn find_one_port(&mut self, bq: &[f64], n: usize, k: &[f64], devices: &[Nonlinear]) {
         self.one_port = None;
         let nq = self.q_mean.len();
-        if self.p_node.len() != 1 || nq == 0 || !devices.iter().all(Nonlinear::has_closed_form_mean) {
+        if self.p_node.len() != 1 || nq == 0 || !devices.iter().all(Nonlinear::has_closed_form_mean)
+        {
             return;
         }
         let column = |c: usize| (0..n).map(move |r| bq[r * nq + c]);
         let norm = |c: usize| column(c).map(|x| x * x).sum::<f64>();
-        let reference = (0..nq).max_by(|&a, &b| norm(a).total_cmp(&norm(b))).unwrap_or(0);
+        let reference = (0..nq)
+            .max_by(|&a, &b| norm(a).total_cmp(&norm(b)))
+            .unwrap_or(0);
         let base = norm(reference);
         if base == 0.0 {
             return;
         }
         let mut weights = vec![0.0; nq];
         for (c, w) in weights.iter_mut().enumerate() {
-            let scale = column(c).zip(column(reference)).map(|(a, b)| a * b).sum::<f64>() / base;
+            let scale = column(c)
+                .zip(column(reference))
+                .map(|(a, b)| a * b)
+                .sum::<f64>()
+                / base;
             let parallel = column(c)
                 .zip(column(reference))
                 .all(|(a, b)| (a - scale * b).abs() <= 1e-12 * (a.abs() + b.abs()).max(1e-300));
@@ -154,7 +161,10 @@ impl Kernel {
         if self.one_port.is_some() {
             return 0;
         }
-        let moved = p.iter().zip(&self.p_prev).fold(0.0f64, |m, (a, b)| m.max((a - b).abs()));
+        let moved = p
+            .iter()
+            .zip(&self.p_prev)
+            .fold(0.0f64, |m, (a, b)| m.max((a - b).abs()));
         let scale = 1.0 + p.iter().fold(0.0f64, |m, p| m.max(p.abs()));
         let (_, weights) = LOBATTO[QUADRATURE_NODES - 3];
         for (m, q) in self.q_mean.iter_mut().zip(&self.q_prev) {
@@ -187,7 +197,14 @@ impl Kernel {
 
     /// End the sample with the solve at `p` (`v`, `q`): the mean, and
     /// the history moved on.
-    pub fn finish(&mut self, p: &[f64], v: &[f64], q: &[f64], devices: &[Nonlinear], interior: usize) -> &[f64] {
+    pub fn finish(
+        &mut self,
+        p: &[f64],
+        v: &[f64],
+        q: &[f64],
+        devices: &[Nonlinear],
+        interior: usize,
+    ) -> &[f64] {
         if let Some(one_port) = &self.one_port {
             let (v0, v1) = (self.v_prev, v[0]);
             let current = self.current(q);
@@ -198,7 +215,12 @@ impl Kernel {
                 mean += w * m;
                 secant += w * s;
             }
-            let i = one_port_mean(mean, secant, 0.5 * (current + self.current_prev), one_port.kappa);
+            let i = one_port_mean(
+                mean,
+                secant,
+                0.5 * (current + self.current_prev),
+                one_port.kappa,
+            );
             let reference = one_port.reference;
             self.q_mean.iter_mut().for_each(|q| *q = 0.0);
             self.q_mean[reference] = i;
@@ -280,9 +302,9 @@ impl Dk {
             &mut self.health,
         );
         let adaa = &mut self.adaa;
-        let q_mean = adaa
-            .kernel
-            .finish(&self.p, &self.work.v, &self.work.q, &self.devices, interior);
+        let q_mean =
+            adaa.kernel
+                .finish(&self.p, &self.work.v, &self.work.q, &self.devices, interior);
         for i in 0..nx {
             adaa.x_mean[i] = 0.5 * (self.x[i] + adaa.x_prev[i]);
         }

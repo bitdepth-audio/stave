@@ -32,12 +32,25 @@ pub(crate) struct Parts<'a> {
 fn put(lists: &mut Vec<u32>, bufs: &[u32]) -> BufList {
     let start = lists.len() as u32;
     lists.extend_from_slice(bufs);
-    BufList { start, len: bufs.len() as u32 }
+    BufList {
+        start,
+        len: bufs.len() as u32,
+    }
 }
 
 /// Pack `p` into a schedule plus the layout the next compile reuses.
 pub(crate) fn assemble(p: Parts) -> Compiled {
-    let Parts { desc, prev, env, latency, arrival, clusters, lowered, assignment, output_latency } = p;
+    let Parts {
+        desc,
+        prev,
+        env,
+        latency,
+        arrival,
+        clusters,
+        lowered,
+        assignment,
+        output_latency,
+    } = p;
     let bufs = |v: Option<usize>| v.map_or(&[][..], |v| &assignment.bufs[v][..]);
 
     let mut lists = Vec::new();
@@ -51,15 +64,25 @@ pub(crate) fn assemble(p: Parts) -> Compiled {
                 for &v in srcs {
                     mix_srcs.push(put(&mut lists, bufs(Some(v))));
                 }
-                let srcs = BufList { start, len: srcs.len() as u32 };
-                Step::Mix { dst: put(&mut lists, bufs(Some(*dst))), srcs }
+                let srcs = BufList {
+                    start,
+                    len: srcs.len() as u32,
+                };
+                Step::Mix {
+                    dst: put(&mut lists, bufs(Some(*dst))),
+                    srcs,
+                }
             }
-            LStep::Delay { delay, src, dst } => {
-                Step::Delay { slot: *delay as u32, src: put(&mut lists, bufs(Some(*src))), dst: put(&mut lists, bufs(Some(*dst))) }
-            }
-            LStep::Node { node, ins, outs } => {
-                Step::Node { slot: *node as u32, ins: put(&mut lists, bufs(*ins)), outs: put(&mut lists, bufs(*outs)) }
-            }
+            LStep::Delay { delay, src, dst } => Step::Delay {
+                slot: *delay as u32,
+                src: put(&mut lists, bufs(Some(*src))),
+                dst: put(&mut lists, bufs(Some(*dst))),
+            },
+            LStep::Node { node, ins, outs } => Step::Node {
+                slot: *node as u32,
+                ins: put(&mut lists, bufs(*ins)),
+                outs: put(&mut lists, bufs(*outs)),
+            },
         })
         .collect();
 
@@ -72,16 +95,26 @@ pub(crate) fn assemble(p: Parts) -> Compiled {
             let (a, b) = lowered.cluster_steps[c];
             Cluster {
                 steps: (a as u32, b as u32),
-                succs: BufList { start, len: clusters.succs[c].len() as u32 },
+                succs: BufList {
+                    start,
+                    len: clusters.succs[c].len() as u32,
+                },
                 preds: clusters.preds[c].len() as u32,
                 live: clusters.live[c],
             }
         })
         .collect();
-    let roots = (0..k).filter(|&c| clusters.preds[c].is_empty()).map(|c| c as u32).collect();
+    let roots = (0..k)
+        .filter(|&c| clusters.preds[c].is_empty())
+        .map(|c| c as u32)
+        .collect();
 
     let generation = prev.generation + 1;
-    let mut layout = Layout { generation, nodes: HashMap::new(), delays: HashMap::new() };
+    let mut layout = Layout {
+        generation,
+        nodes: HashMap::new(),
+        delays: HashMap::new(),
+    };
     let ids: Vec<NodeId> = desc.nodes.iter().map(|n| n.id).collect();
     let node_count = ids.len();
 
@@ -96,7 +129,15 @@ pub(crate) fn assemble(p: Parts) -> Compiled {
             if n.processor.is_none() {
                 transfers.push((i as u32, old.expect("validated: kept node exists").slot));
             }
-            layout.nodes.insert(n.id, NodeRecord { slot: i as u32, latency: latency[i], arrival: arrival[i], meter: meter.clone() });
+            layout.nodes.insert(
+                n.id,
+                NodeRecord {
+                    slot: i as u32,
+                    latency: latency[i],
+                    arrival: arrival[i],
+                    meter: meter.clone(),
+                },
+            );
             RtCell::new(NodeSlot {
                 processor: n.processor,
                 events: Vec::with_capacity(env.events_per_node),
@@ -129,12 +170,27 @@ pub(crate) fn assemble(p: Parts) -> Compiled {
                     (Some(Box::new(line)), cap)
                 }
             };
-            layout.delays.insert(key, DelayRecord { slot: j as u32, capacity, channels: d.channels });
-            RtCell::new(DelaySlot { delay: line, amount: d.amount, quiet: 0 })
+            layout.delays.insert(
+                key,
+                DelayRecord {
+                    slot: j as u32,
+                    capacity,
+                    channels: d.channels,
+                },
+            );
+            RtCell::new(DelaySlot {
+                delay: line,
+                amount: d.amount,
+                quiet: 0,
+            })
         })
         .collect();
 
-    let mut index: Vec<(NodeId, u32)> = ids.iter().enumerate().map(|(i, &id)| (id, i as u32)).collect();
+    let mut index: Vec<(NodeId, u32)> = ids
+        .iter()
+        .enumerate()
+        .map(|(i, &id)| (id, i as u32))
+        .collect();
     index.sort_unstable();
 
     let live_clusters = clusters.live.iter().filter(|&&l| l).count();
@@ -170,5 +226,9 @@ pub(crate) fn assemble(p: Parts) -> Compiled {
         block: RtCell::new(BlockInfo::default()),
         output_latency,
     });
-    Compiled { schedule, layout, report }
+    Compiled {
+        schedule,
+        layout,
+        report,
+    }
 }

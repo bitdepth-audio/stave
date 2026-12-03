@@ -51,13 +51,32 @@ impl GraphDesc {
     }
 
     /// Add a node with a new processor.
-    pub fn add(&mut self, id: NodeId, inputs: usize, outputs: usize, processor: impl Processor + 'static) -> &mut Self {
+    pub fn add(
+        &mut self,
+        id: NodeId,
+        inputs: usize,
+        outputs: usize,
+        processor: impl Processor + 'static,
+    ) -> &mut Self {
         self.add_boxed(id, inputs, outputs, Some(Box::new(processor)))
     }
 
     /// Add a node with an optional boxed processor (`None` keeps the running one).
-    pub fn add_boxed(&mut self, id: NodeId, inputs: usize, outputs: usize, processor: Option<Box<dyn Processor>>) -> &mut Self {
-        self.nodes.push(NodeDesc { id, inputs, outputs, live: false, parked: false, processor });
+    pub fn add_boxed(
+        &mut self,
+        id: NodeId,
+        inputs: usize,
+        outputs: usize,
+        processor: Option<Box<dyn Processor>>,
+    ) -> &mut Self {
+        self.nodes.push(NodeDesc {
+            id,
+            inputs,
+            outputs,
+            live: false,
+            parked: false,
+            processor,
+        });
         self
     }
 
@@ -86,7 +105,8 @@ impl GraphDesc {
     /// one of them through the edges): a render that records only some
     /// points then runs only what feeds them. Returns how many were parked.
     pub fn park_unheard(&mut self, sinks: &[NodeId]) -> usize {
-        let mut into: std::collections::HashMap<NodeId, Vec<NodeId>> = std::collections::HashMap::new();
+        let mut into: std::collections::HashMap<NodeId, Vec<NodeId>> =
+            std::collections::HashMap::new();
         for e in &self.edges {
             into.entry(e.to).or_default().push(e.from);
         }
@@ -100,7 +120,11 @@ impl GraphDesc {
             }
         }
         let mut parked = 0;
-        for n in self.nodes.iter_mut().filter(|n| !heard.contains(&n.id) && !n.parked) {
+        for n in self
+            .nodes
+            .iter_mut()
+            .filter(|n| !heard.contains(&n.id) && !n.parked)
+        {
             n.parked = true;
             parked += 1;
         }
@@ -137,9 +161,17 @@ mod tests {
             g.keep(NodeId(i), 1, 1);
         }
         // 1 -> 2 -> 3 (sink); 4 -> 5 (unheard); 2 -> 5
-        g.connect(NodeId(1), NodeId(2)).connect(NodeId(2), NodeId(3)).connect(NodeId(4), NodeId(5)).connect(NodeId(2), NodeId(5));
+        g.connect(NodeId(1), NodeId(2))
+            .connect(NodeId(2), NodeId(3))
+            .connect(NodeId(4), NodeId(5))
+            .connect(NodeId(2), NodeId(5));
         assert_eq!(g.park_unheard(&[NodeId(3)]), 2);
-        let parked: Vec<u64> = g.nodes.iter().filter(|n| n.parked).map(|n| n.id.0).collect();
+        let parked: Vec<u64> = g
+            .nodes
+            .iter()
+            .filter(|n| n.parked)
+            .map(|n| n.id.0)
+            .collect();
         assert_eq!(parked, vec![4, 5]);
     }
 }

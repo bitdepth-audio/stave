@@ -36,7 +36,9 @@ struct Dft {
 impl Dft {
     fn new(n: usize) -> Self {
         let w = std::f64::consts::TAU / n as f64;
-        let (cos, sin) = (0..n).map(|i| ((w * i as f64).cos(), (w * i as f64).sin())).unzip();
+        let (cos, sin) = (0..n)
+            .map(|i| ((w * i as f64).cos(), (w * i as f64).sin()))
+            .unzip();
         Self { cos, sin }
     }
 
@@ -126,7 +128,9 @@ impl Harmonics {
     /// `arg c_h − h·arg c_1`, wrapped. The waveform's shape, unchanged by
     /// a delay.
     pub fn shape_phase(&self, h: u32) -> Option<f64> {
-        Some(wrap(self.get(h)?.arg() - f64::from(h) * self.fundamental().arg()))
+        Some(wrap(
+            self.get(h)?.arg() - f64::from(h) * self.fundamental().arg(),
+        ))
     }
 
     /// THD over the measured harmonics 2…, as a ratio.
@@ -174,13 +178,28 @@ pub fn aliasing(x: &[f64], period: Period, rate: f64, bin: u32) -> f64 {
 pub fn anmr(x: &[f64], period: Period, rate: f64, bin: u32) -> f64 {
     let n = x.len();
     let mean = x.iter().sum::<f64>() / n as f64;
-    let harmonics: Vec<u32> = (1..).map(|h| h * bin).take_while(|&k| 2 * (k as usize) < n).collect();
+    let harmonics: Vec<u32> = (1..)
+        .map(|h| h * bin)
+        .take_while(|&k| 2 * (k as usize) < n)
+        .collect();
     let masker = waveform(&bins(x, period, rate, &harmonics), period, rate);
     let noise: Vec<f64> = x.iter().zip(&masker).map(|(v, m)| v - mean - m).collect();
-    let peak = x.iter().fold(0.0f64, |p, v| p.max((v - mean).abs())).max(1e-30);
+    let peak = x
+        .iter()
+        .fold(0.0f64, |p, v| p.max((v - mean).abs()))
+        .max(1e-30);
     let len = (rate / 2.0) as usize;
-    let (masker, noise) = (crate::perceptual::tiled(&masker, len), crate::perceptual::tiled(&noise, len));
-    crate::perceptual::nmr::Nmr::anmr(crate::perceptual::Playback::full_scale(peak), &masker, &noise, rate).total_db
+    let (masker, noise) = (
+        crate::perceptual::tiled(&masker, len),
+        crate::perceptual::tiled(&noise, len),
+    );
+    crate::perceptual::nmr::Nmr::anmr(
+        crate::perceptual::Playback::full_scale(peak),
+        &masker,
+        &noise,
+        rate,
+    )
+    .total_db
 }
 
 /// One period at `rate` of the waveform `spectrum`'s bins describe
@@ -215,7 +234,11 @@ pub fn waveform(spectrum: &Spectrum, period: Period, rate: f64) -> Vec<f64> {
 pub fn steady_state(previous: &[f64], last: &[f64]) -> f64 {
     let n = last.len() as f64;
     let mean = last.iter().sum::<f64>() / n;
-    let change: f64 = previous.iter().zip(last).map(|(a, b)| (b - a) * (b - a)).sum();
+    let change: f64 = previous
+        .iter()
+        .zip(last)
+        .map(|(a, b)| (b - a) * (b - a))
+        .sum();
     let signal: f64 = last.iter().map(|b| (b - mean) * (b - mean)).sum();
     (change / signal.max(f64::MIN_POSITIVE)).sqrt()
 }
@@ -335,7 +358,10 @@ pub struct Recovery {
 
 impl Recovery {
     pub fn of(periods: &[Spectrum], probe: u32) -> Self {
-        let dc = periods.iter().map(|s| s.get(0).map_or(0.0, |c| c.re)).collect();
+        let dc = periods
+            .iter()
+            .map(|s| s.get(0).map_or(0.0, |c| c.re))
+            .collect();
         let level: Vec<f64> = periods
             .iter()
             .map(|s| s.magnitude(probe).unwrap_or(0.0))
@@ -355,7 +381,13 @@ impl Recovery {
     /// exponential (linear when it crosses zero: an overshoot). `None`
     /// when the shift at `from` is under `min_shift` (nothing to
     /// recover); infinite when it has not recovered by the last period.
-    pub fn time_constant(&self, base: f64, from: usize, period_seconds: f64, min_shift: f64) -> Option<f64> {
+    pub fn time_constant(
+        &self,
+        base: f64,
+        from: usize,
+        period_seconds: f64,
+        min_shift: f64,
+    ) -> Option<f64> {
         let shift = |j: usize| self.dc[j] - base;
         let d0 = self.dc.get(from)? - base;
         if d0.is_nan() || d0.abs() < min_shift {
@@ -391,7 +423,8 @@ mod tests {
         let x: Vec<f64> = (0..n)
             .map(|i| {
                 let t = i as f64 / rate;
-                0.3 + 0.5 * (std::f64::consts::TAU * 50.0 * 3.0 * t + 0.4).sin() + 0.1 * (std::f64::consts::TAU * 50.0 * 7.0 * t).cos()
+                0.3 + 0.5 * (std::f64::consts::TAU * 50.0 * 3.0 * t + 0.4).sin()
+                    + 0.1 * (std::f64::consts::TAU * 50.0 * 7.0 * t).cos()
             })
             .collect();
         let s = bins(&x, period, rate, &[0, 3, 7]);
@@ -407,7 +440,9 @@ mod tests {
         let rate = 48_000.0;
         let bin = super::super::period::tone_bin(period, 3_000.0, 15, &[rate]).unwrap();
         let n = period.samples(rate);
-        let tone: Vec<f64> = (0..n).map(|i| (std::f64::consts::TAU * f64::from(bin) * i as f64 / n as f64).sin()).collect();
+        let tone: Vec<f64> = (0..n)
+            .map(|i| (std::f64::consts::TAU * f64::from(bin) * i as f64 / n as f64).sin())
+            .collect();
         assert!(anmr(&tone, period, rate, bin) < -60.0);
         let clipped: Vec<f64> = tone.iter().map(|v| (4.0 * v).clamp(-1.0, 1.0)).collect();
         assert!(anmr(&clipped, period, rate, bin) > -10.0);
@@ -439,21 +474,41 @@ mod tests {
         let polar = |r: f64, phi: f64| Complex::new(r * phi.cos(), r * phi.sin());
         let half_pi = std::f64::consts::FRAC_PI_2;
         assert!((s.get(0).unwrap().re - a2 * amp * amp / 2.0).abs() < 1e-12);
-        assert!(close(h.fundamental(), polar(amp + 0.75 * a3 * amp.powi(3), -half_pi), 1e-12));
-        assert!(close(h.get(2).unwrap(), polar(a2 * amp * amp / 2.0, -2.0 * half_pi), 1e-12));
-        assert!(close(h.get(3).unwrap(), polar(a3.abs() * amp.powi(3) / 4.0, -half_pi), 1e-12));
+        assert!(close(
+            h.fundamental(),
+            polar(amp + 0.75 * a3 * amp.powi(3), -half_pi),
+            1e-12
+        ));
+        assert!(close(
+            h.get(2).unwrap(),
+            polar(a2 * amp * amp / 2.0, -2.0 * half_pi),
+            1e-12
+        ));
+        assert!(close(
+            h.get(3).unwrap(),
+            polar(a3.abs() * amp.powi(3) / 4.0, -half_pi),
+            1e-12
+        ));
         for k in 4..=15 {
             assert!(h.get(k).unwrap().norm() < 1e-13);
         }
         let g = gain(&e.tones[0], h.fundamental());
         assert!((g.norm() - (1.0 + 0.75 * a3 * amp * amp)).abs() < 1e-12 && g.arg().abs() < 1e-12);
         // A delay moves arg c_h by h·arg c_1: the shape phase stays.
-        let late = process(&e, rate, p.seconds() + 3.0 / rate, |x| x + a2 * x * x + a3 * x * x * x);
+        let late = process(&e, rate, p.seconds() + 3.0 / rate, |x| {
+            x + a2 * x * x + a3 * x * x * x
+        });
         let h2 = Harmonics::of(&bins(&late, p, rate, &want), bin, 15);
         for k in [2, 3] {
             assert!(wrap(h2.shape_phase(k).unwrap() - h.shape_phase(k).unwrap()).abs() < 1e-9);
         }
-        assert!((h.thd() - (h.get(2).unwrap().norm_sqr() + h.get(3).unwrap().norm_sqr()).sqrt() / h.fundamental().norm()).abs() < 1e-15);
+        assert!(
+            (h.thd()
+                - (h.get(2).unwrap().norm_sqr() + h.get(3).unwrap().norm_sqr()).sqrt()
+                    / h.fundamental().norm())
+            .abs()
+                < 1e-15
+        );
         let thdn = thd_n(&y, p, rate, bin);
         assert!((thdn - h.thd()).abs() < 1e-9, "{thdn} vs {}", h.thd());
         assert!(aliasing(&y, p, rate, bin) < 1e-12);
@@ -510,10 +565,16 @@ mod tests {
         let gd = Bla::of(&e, &bins(&delayed, p, rate, &m.read_bins())).group_delay();
         assert!(gd.iter().all(|(_, s)| (s - d as f64 / rate).abs() < 1e-9));
 
-        let square: Vec<f64> = (0..n).map(|i| e.at(i as f64 / rate)).map(|x| x + 0.5 * x * x).collect();
+        let square: Vec<f64> = (0..n)
+            .map(|i| e.at(i as f64 / rate))
+            .map(|x| x + 0.5 * x * x)
+            .collect();
         let (even, odd) = detection(&m, &bins(&square, p, rate, &m.read_bins()));
         assert!(even > 1e-4 && odd < 1e-12, "{even} {odd}");
-        let cubic: Vec<f64> = (0..n).map(|i| e.at(i as f64 / rate)).map(|x| x + 5.0 * x * x * x).collect();
+        let cubic: Vec<f64> = (0..n)
+            .map(|i| e.at(i as f64 / rate))
+            .map(|x| x + 5.0 * x * x * x)
+            .collect();
         let (even, odd) = detection(&m, &bins(&cubic, p, rate, &m.read_bins()));
         assert!(odd > 1e-4 && even < 1e-12, "{even} {odd}");
     }
@@ -538,7 +599,10 @@ mod tests {
         assert!((at(2, 0) - a2 * a * a / 2.0).abs() < 1e-12);
         assert!(at(3, 0) < 1e-12);
         let smpte = smpte_imd(lo, hi, &s);
-        assert!((smpte - (2.0f64).sqrt() * a2 * a * b / b).abs() < 1e-9, "{smpte}");
+        assert!(
+            (smpte - (2.0f64).sqrt() * a2 * a * b / b).abs() < 1e-9,
+            "{smpte}"
+        );
     }
 
     #[test]
@@ -568,17 +632,25 @@ mod tests {
         assert_eq!(r.time_constant(0.0, 3, 0.01, 1e-6), None);
         // An exponential's time constant, read from any period.
         let decay = Recovery {
-            dc: (0..8).map(|j| 0.3 + 0.7 * (-0.5 * j as f64).exp()).collect(),
+            dc: (0..8)
+                .map(|j| 0.3 + 0.7 * (-0.5 * j as f64).exp())
+                .collect(),
             probe_db: vec![0.0; 8],
         };
         for from in 0..3 {
             let tau = decay.time_constant(0.3, from, 0.01, 1e-6).unwrap();
             assert!((tau - 0.02).abs() < 1e-12, "from {from}: {tau}");
         }
-        assert_eq!(decay.time_constant(-1.0, 0, 0.01, 1e-6), Some(f64::INFINITY));
+        assert_eq!(
+            decay.time_constant(-1.0, 0, 0.01, 1e-6),
+            Some(f64::INFINITY)
+        );
         assert_eq!(n, 480);
         let prev: Vec<f64> = vec![0.0; 4];
-        assert_eq!(steady_state(&[1.0, -1.0, 1.0, -1.0], &[1.0, -1.0, 1.0, -1.0]), 0.0);
+        assert_eq!(
+            steady_state(&[1.0, -1.0, 1.0, -1.0], &[1.0, -1.0, 1.0, -1.0]),
+            0.0
+        );
         assert!(steady_state(&prev, &[1.0, -1.0, 1.0, -1.0]) > 0.9);
     }
 }

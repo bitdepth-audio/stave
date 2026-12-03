@@ -110,47 +110,80 @@ impl HostApp {
         let t = self.tokens;
         let mut run = None;
         ui.horizontal(|ui| {
-            let output = if self.tools.busy() { "Output ●" } else { "Output" };
-            for (tab, label, command) in
-                [(Tab::Midi, "Keyboard", id::KEYBOARD), (Tab::Samples, "Samples", id::SAMPLES), (Tab::Output, output, id::OUTPUT)]
-            {
-                if ui.selectable_label(self.keyboard.tab == tab, label).clicked() {
+            let output = if self.tools.busy() {
+                "Output ●"
+            } else {
+                "Output"
+            };
+            for (tab, label, command) in [
+                (Tab::Midi, "Keyboard", id::KEYBOARD),
+                (Tab::Samples, "Samples", id::SAMPLES),
+                (Tab::Output, output, id::OUTPUT),
+            ] {
+                if ui
+                    .selectable_label(self.keyboard.tab == tab, label)
+                    .clicked()
+                {
                     run = Some(Invocation::new(command));
                 }
             }
             ui.separator();
             match self.keyboard.tab {
                 Tab::Midi => {
-                    if ui.small_button("−").on_hover_text("Octave down  (Z)").clicked() {
+                    if ui
+                        .small_button("−")
+                        .on_hover_text("Octave down  (Z)")
+                        .clicked()
+                    {
                         run = Some(Invocation::new(id::OCTAVE_DOWN));
                     }
                     ui.label(RichText::new(format!("octave {}", self.project.octave)).small());
-                    if ui.small_button("+").on_hover_text("Octave up  (X)").clicked() {
+                    if ui
+                        .small_button("+")
+                        .on_hover_text("Octave up  (X)")
+                        .clicked()
+                    {
                         run = Some(Invocation::new(id::OCTAVE_UP));
                     }
                     ui.separator();
                     let mut held: Vec<i16> = self.keyboard.held.iter().copied().collect();
                     held.sort_unstable();
-                    let names: Vec<String> = held.into_iter().map(views::piano::note_name).collect();
-                    let text = if names.is_empty() { "A–; play  ·  Z/X octave".to_string() } else { names.join(" ") };
+                    let names: Vec<String> =
+                        held.into_iter().map(views::piano::note_name).collect();
+                    let text = if names.is_empty() {
+                        "A–; play  ·  Z/X octave".to_string()
+                    } else {
+                        names.join(" ")
+                    };
                     ui.label(RichText::new(text).small().color(t.ink_soft));
                 }
                 Tab::Samples => {
-                    ui.label(RichText::new("click a sample to play it through the plugin").small().color(t.ink_soft));
+                    ui.label(
+                        RichText::new("click a sample to play it through the plugin")
+                            .small()
+                            .color(t.ink_soft),
+                    );
                 }
                 Tab::Output => self.output_toolbar(ui),
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let b = ui.add(egui::Button::new("×").frame(false));
-                if b.on_hover_text(self.tip("Hide the panel", id::PANEL, ui.ctx())).clicked() {
+                if b.on_hover_text(self.tip("Hide the panel", id::PANEL, ui.ctx()))
+                    .clicked()
+                {
                     run = Some(Invocation::new(id::PANEL));
                 }
             });
         });
         match self.keyboard.tab {
             Tab::Midi => {
-                self.keyboard.mouse =
-                    views::piano::draw(ui, self.project.octave, &self.keyboard.held, PIANO_HEIGHT, t.accent);
+                self.keyboard.mouse = views::piano::draw(
+                    ui,
+                    self.project.octave,
+                    &self.keyboard.held,
+                    PIANO_HEIGHT,
+                    t.accent,
+                );
             }
             Tab::Samples => {
                 self.keyboard.mouse = None; // leaving the piano releases its note
@@ -173,9 +206,17 @@ impl HostApp {
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     for s in &self.keyboard.bank {
-                        let chip = egui::Button::new(format!("▶ {}", s.name)).min_size(egui::vec2(0.0, 26.0));
-                        let about = format!("{} ms · {} ch · {} Hz", s.duration_ms(), s.channels, s.sample_rate);
-                        if ui.add(chip).on_hover_text(about).clicked() && self.shared.samples.push(s.trigger()).is_err() {
+                        let chip = egui::Button::new(format!("▶ {}", s.name))
+                            .min_size(egui::vec2(0.0, 26.0));
+                        let about = format!(
+                            "{} ms · {} ch · {} Hz",
+                            s.duration_ms(),
+                            s.channels,
+                            s.sample_rate
+                        );
+                        if ui.add(chip).on_hover_text(about).clicked()
+                            && self.shared.samples.push(s.trigger()).is_err()
+                        {
                             self.shared.log.warn("sample queue full — trigger dropped");
                         }
                     }

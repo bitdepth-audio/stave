@@ -13,7 +13,10 @@ use stave_ui::scene::{pt, Path, Pt, Scene, Stroke, TextAlign};
 use stave_ui::Fonts;
 
 use crate::material::{self, Occluder};
-use crate::part::{measured, step_of, Area, Bake, Bind, FaceNode, Frame, Gesture, Grab, MenuList, Part, PartId, Reads};
+use crate::part::{
+    measured, step_of, Area, Bake, Bind, FaceNode, Frame, Gesture, Grab, MenuList, Part, PartId,
+    Reads,
+};
 use crate::parts::display::{bake_window, glass_over};
 use crate::parts::switch::lamp;
 use crate::theme::{CapStyle, Theme};
@@ -73,14 +76,21 @@ impl Selector {
         pt(r.x + r.w / 2.0, r.y + head(th) + 36.0)
     }
     fn angle(i: u32, n: u32) -> f64 {
-        let t = if n <= 1 { 0.5 } else { f64::from(i) / f64::from(n - 1) };
+        let t = if n <= 1 {
+            0.5
+        } else {
+            f64::from(i) / f64::from(n - 1)
+        };
         (-90.0 - SEL_SWEEP / 2.0 + SEL_SWEEP * t).to_radians()
     }
 }
 
 impl Part for Selector {
     fn size(&self, th: &Theme, fonts: &dyn Fonts) -> (f64, f64) {
-        (SEL_W.max(legend_w(th, fonts, &legend_of(self.label, self.bind))), head(th) + 36.0 + SEL_BELOW)
+        (
+            SEL_W.max(legend_w(th, fonts, &legend_of(self.label, self.bind))),
+            head(th) + 36.0 + SEL_BELOW,
+        )
     }
 
     fn occluders(&self, r: Rect, theme: &Theme, out: &mut Vec<Occluder>) {
@@ -99,9 +109,17 @@ impl Part for Selector {
         let c = Self::centre(r, th);
         let (style, tint, scale) = (th.hardware.caps, th.hardware.cap, cx.scale);
         let size = 2.0 * SEL_R + 2.0;
-        let cap = material::sprite(size, scale, |dx, dy| material::knob(style, tint, dx, dy, SEL_R, scale));
+        let cap = material::sprite(size, scale, |dx, dy| {
+            material::knob(style, tint, dx, dy, SEL_R, scale)
+        });
         cx.image(c.x - size / 2.0, c.y - size / 2.0, size, size, cap);
-        cx.scene.text_in(pt(c.x, legend_y(r, th) - 1.0), legend_of(self.label, self.bind), ty.legend_size, th.palette.ink, ty.legend);
+        cx.scene.text_in(
+            pt(c.x, legend_y(r, th) - 1.0),
+            legend_of(self.label, self.bind),
+            ty.legend_size,
+            th.palette.ink,
+            ty.legend,
+        );
         let n = cx.controller.steps(self.bind.id).max(2);
         for i in 0..n {
             let a = Self::angle(i, n);
@@ -120,7 +138,11 @@ impl Part for Selector {
         if th.hardware.caps == CapStyle::Chicken {
             crate::parts::knob::chicken(f, s, c, SEL_R, a);
         } else {
-            let tip = if th.hardware.caps == CapStyle::Aluminium { 0.66 } else { 0.8 };
+            let tip = if th.hardware.caps == CapStyle::Aluminium {
+                0.66
+            } else {
+                0.8
+            };
             s.stroke(
                 Path::new()
                     .move_to(pt(c.x + a.cos() * SEL_R * 0.2, c.y + a.sin() * SEL_R * 0.2))
@@ -133,7 +155,10 @@ impl Part for Selector {
             let a = Self::angle(i, n);
             let name = f.controller.step_name(self.bind.id, i).unwrap_or_default();
             let rad = SEL_R + 15.0;
-            let (x, y) = (c.x + a.cos() * rad, c.y + a.sin() * rad + ty.caption_size * 0.35);
+            let (x, y) = (
+                c.x + a.cos() * rad,
+                c.y + a.sin() * rad + ty.caption_size * 0.35,
+            );
             let align = if a.cos() < -0.3 {
                 TextAlign::Right
             } else if a.cos() > 0.3 {
@@ -151,7 +176,13 @@ impl Part for Selector {
             s.text_in(pt(x, y), name, ty.caption_size, color, font);
         }
         if lit {
-            s.solid(Path::circle(pt(c.x + a.cos() * (SEL_R + 6.0), c.y + a.sin() * (SEL_R + 6.0)), 2.0), th.palette.accent);
+            s.solid(
+                Path::circle(
+                    pt(c.x + a.cos() * (SEL_R + 6.0), c.y + a.sin() * (SEL_R + 6.0)),
+                    2.0,
+                ),
+                th.palette.accent,
+            );
         }
     }
 
@@ -211,7 +242,10 @@ impl Stepper {
 /// A readout cell's size: at least `width`, as wide as its legend, a
 /// head over the window.
 fn readout_size(th: &Theme, fonts: &dyn Fonts, width: f64, legend: &str) -> (f64, f64) {
-    (width.max(legend_w(th, fonts, legend)), head(th) + READOUT_H + 8.0)
+    (
+        width.max(legend_w(th, fonts, legend)),
+        head(th) + READOUT_H + 8.0,
+    )
 }
 
 /// The readout window inside a stepper-like cell, and its arrow hits.
@@ -222,30 +256,72 @@ fn readout(r: Rect) -> (Rect, Rect, Rect) {
         w: r.w - 44.0,
         h: READOUT_H,
     };
-    let left = Rect { x: r.x, y: win.y - 4.0, w: 22.0, h: READOUT_H + 8.0 };
-    let right = Rect { x: r.x + r.w - 22.0, y: win.y - 4.0, w: 22.0, h: READOUT_H + 8.0 };
+    let left = Rect {
+        x: r.x,
+        y: win.y - 4.0,
+        w: 22.0,
+        h: READOUT_H + 8.0,
+    };
+    let right = Rect {
+        x: r.x + r.w - 22.0,
+        y: win.y - 4.0,
+        w: 22.0,
+        h: READOUT_H + 8.0,
+    };
     (win, left, right)
 }
 
 fn arrows(th: &Theme, s: &mut Scene, left: Rect, right: Rect, hot: bool) {
-    let c = if hot { th.palette.accent } else { th.palette.ink_soft };
+    let c = if hot {
+        th.palette.accent
+    } else {
+        th.palette.ink_soft
+    };
     let (ly, ry) = (left.y + left.h / 2.0, right.y + right.h / 2.0);
     let (lx, rx) = (left.x + 9.0, right.x + right.w - 9.0);
-    s.solid(Path::new().move_to(pt(lx - 3.5, ly)).line_to(pt(lx + 3.0, ly - 4.5)).line_to(pt(lx + 3.0, ly + 4.5)).close(), c);
-    s.solid(Path::new().move_to(pt(rx + 3.5, ry)).line_to(pt(rx - 3.0, ry - 4.5)).line_to(pt(rx - 3.0, ry + 4.5)).close(), c);
+    s.solid(
+        Path::new()
+            .move_to(pt(lx - 3.5, ly))
+            .line_to(pt(lx + 3.0, ly - 4.5))
+            .line_to(pt(lx + 3.0, ly + 4.5))
+            .close(),
+        c,
+    );
+    s.solid(
+        Path::new()
+            .move_to(pt(rx + 3.5, ry))
+            .line_to(pt(rx - 3.0, ry - 4.5))
+            .line_to(pt(rx - 3.0, ry + 4.5))
+            .close(),
+        c,
+    );
 }
 
 /// The dropdown caret at the window's right edge.
 fn caret(th: &Theme, s: &mut Scene, win: Rect, hot: bool) {
-    let c = if hot { th.palette.accent } else { th.palette.ink_soft };
+    let c = if hot {
+        th.palette.accent
+    } else {
+        th.palette.ink_soft
+    };
     let (x, y) = (win.x + win.w - 11.0, win.y + win.h / 2.0);
-    s.solid(Path::new().move_to(pt(x - 3.5, y - 1.8)).line_to(pt(x + 3.5, y - 1.8)).line_to(pt(x, y + 2.4)).close(), c);
+    s.solid(
+        Path::new()
+            .move_to(pt(x - 3.5, y - 1.8))
+            .line_to(pt(x + 3.5, y - 1.8))
+            .line_to(pt(x, y + 2.4))
+            .close(),
+        c,
+    );
 }
 
 fn readout_text(th: &Theme, s: &mut Scene, win: Rect, text: &str) {
     let ty = &th.typography;
     s.text_in(
-        pt(win.x + win.w / 2.0, win.y + win.h / 2.0 + ty.value_size * 0.36),
+        pt(
+            win.x + win.w / 2.0,
+            win.y + win.h / 2.0 + ty.value_size * 0.36,
+        ),
         text,
         ty.value_size,
         th.palette.phosphor,
@@ -263,7 +339,13 @@ impl Part for Stepper {
         let ty = &th.typography;
         let (win, _, _) = readout(r);
         bake_window(cx, win, 5.0, 3.0);
-        cx.scene.text_in(pt(r.x + r.w / 2.0, legend_y(r, th)), legend_of(self.label, self.bind), ty.legend_size, th.palette.ink, ty.legend);
+        cx.scene.text_in(
+            pt(r.x + r.w / 2.0, legend_y(r, th)),
+            legend_of(self.label, self.bind),
+            ty.legend_size,
+            th.palette.ink,
+            ty.legend,
+        );
     }
 
     fn paint(&self, r: Rect, f: &Frame<'_>, s: &mut Scene) {
@@ -279,15 +361,24 @@ impl Part for Stepper {
         out.extend([
             Grab {
                 area: Area::Rect(win),
-                gesture: Gesture::Menu { list: MenuList::Steps(self.bind), anchor: win },
+                gesture: Gesture::Menu {
+                    list: MenuList::Steps(self.bind),
+                    anchor: win,
+                },
             },
             Grab {
                 area: Area::Rect(left),
-                gesture: Gesture::Nudge { bind: self.bind, delta: -1 },
+                gesture: Gesture::Nudge {
+                    bind: self.bind,
+                    delta: -1,
+                },
             },
             Grab {
                 area: Area::Rect(right),
-                gesture: Gesture::Nudge { bind: self.bind, delta: 1 },
+                gesture: Gesture::Nudge {
+                    bind: self.bind,
+                    delta: 1,
+                },
             },
         ]);
     }
@@ -328,14 +419,23 @@ impl Part for Presets {
         let ty = &th.typography;
         let (win, _, _) = readout(r);
         bake_window(cx, win, 5.0, 3.0);
-        cx.scene.text_in(pt(r.x + r.w / 2.0, legend_y(r, th)), "PRESET", ty.legend_size, th.palette.ink, ty.legend);
+        cx.scene.text_in(
+            pt(r.x + r.w / 2.0, legend_y(r, th)),
+            "PRESET",
+            ty.legend_size,
+            th.palette.ink,
+            ty.legend,
+        );
     }
 
     fn paint(&self, r: Rect, f: &Frame<'_>, s: &mut Scene) {
         let (win, left, right) = readout(r);
         let presets = f.controller.presets();
         let text = match f.controller.preset() {
-            Some(i) => presets.get(i).map(|p| String::from(p.name)).unwrap_or_default(),
+            Some(i) => presets
+                .get(i)
+                .map(|p| String::from(p.name))
+                .unwrap_or_default(),
             None if presets.is_empty() => String::from("—"),
             None => String::from("INIT"),
         };
@@ -348,9 +448,21 @@ impl Part for Presets {
     fn grabs(&self, r: Rect, _f: &Frame<'_>, out: &mut Vec<Grab>) {
         let (win, left, right) = readout(r);
         out.extend([
-            Grab { area: Area::Rect(win), gesture: Gesture::Menu { list: MenuList::Presets, anchor: win } },
-            Grab { area: Area::Rect(left), gesture: Gesture::Preset { delta: -1 } },
-            Grab { area: Area::Rect(right), gesture: Gesture::Preset { delta: 1 } },
+            Grab {
+                area: Area::Rect(win),
+                gesture: Gesture::Menu {
+                    list: MenuList::Presets,
+                    anchor: win,
+                },
+            },
+            Grab {
+                area: Area::Rect(left),
+                gesture: Gesture::Preset { delta: -1 },
+            },
+            Grab {
+                area: Area::Rect(right),
+                gesture: Gesture::Preset { delta: 1 },
+            },
         ]);
     }
 
@@ -376,15 +488,27 @@ struct LitRow {
 impl LitRow {
     fn size(&self, th: &Theme, fonts: &dyn Fonts) -> (f64, f64) {
         let ty = &th.typography;
-        let widest = self.labels.iter().map(|l| fonts.width(&l.to_uppercase(), ty.caption_size, &ty.caption)).fold(0.0, f64::max);
+        let widest = self
+            .labels
+            .iter()
+            .map(|l| fonts.width(&l.to_uppercase(), ty.caption_size, &ty.caption))
+            .fold(0.0, f64::max);
         let cell = PAGE_W.max(widest + 2.0 * th.space(1));
-        (cell * self.labels.len() as f64, PAGE_SEAT + ty.caption_size * 2.75)
+        (
+            cell * self.labels.len() as f64,
+            PAGE_SEAT + ty.caption_size * 2.75,
+        )
     }
 
     /// Button `i`: the part split evenly.
     fn cell(&self, r: Rect, i: usize) -> Rect {
         let w = r.w / self.labels.len().max(1) as f64;
-        Rect { x: r.x + w * i as f64, y: r.y, w, h: r.h }
+        Rect {
+            x: r.x + w * i as f64,
+            y: r.y,
+            w,
+            h: r.h,
+        }
     }
 
     fn label_y(c: Rect, th: &Theme) -> f64 {
@@ -395,11 +519,19 @@ impl LitRow {
         let th = cx.theme;
         let ty = &th.typography;
         let scale = cx.scale;
-        let seat = material::sprite(14.0, scale, |dx, dy| material::lamp_seat(dx, dy, 6.0, scale));
+        let seat = material::sprite(14.0, scale, |dx, dy| {
+            material::lamp_seat(dx, dy, 6.0, scale)
+        });
         for (i, l) in self.labels.iter().enumerate() {
             let c = self.cell(r, i);
             cx.image(c.x + c.w / 2.0 - 7.0, c.y + 3.0, 14.0, 14.0, seat.clone());
-            cx.scene.text_in(pt(c.x + c.w / 2.0, Self::label_y(c, th)), l.to_uppercase(), ty.caption_size, th.palette.ink_soft, ty.caption);
+            cx.scene.text_in(
+                pt(c.x + c.w / 2.0, Self::label_y(c, th)),
+                l.to_uppercase(),
+                ty.caption_size,
+                th.palette.ink_soft,
+                ty.caption,
+            );
         }
     }
 
@@ -412,7 +544,13 @@ impl LitRow {
             lamp(f, s, pt(c.x + c.w / 2.0, c.y + 10.0));
             let mut font = ty.caption;
             font.weight = 750;
-            s.text_in(pt(c.x + c.w / 2.0, Self::label_y(c, th)), l.to_uppercase(), ty.caption_size, th.palette.accent, font);
+            s.text_in(
+                pt(c.x + c.w / 2.0, Self::label_y(c, th)),
+                l.to_uppercase(),
+                ty.caption_size,
+                th.palette.accent,
+                font,
+            );
         }
     }
 
@@ -443,7 +581,12 @@ pub struct Tabs {
 impl Tabs {
     /// Tabs for `bind`, labelled in step order (one label per step).
     pub fn new(bind: Bind, labels: &[&'static str]) -> Self {
-        Tabs { bind, row: LitRow { labels: labels.to_vec() } }
+        Tabs {
+            bind,
+            row: LitRow {
+                labels: labels.to_vec(),
+            },
+        }
     }
 
     /// Tabs for an enum parameter, labelled with its options' names.
@@ -473,7 +616,8 @@ impl Part for Tabs {
 
     fn grabs(&self, r: Rect, _f: &Frame<'_>, out: &mut Vec<Grab>) {
         let bind = self.bind;
-        self.row.grabs(r, out, |step| Gesture::Choose { bind, step });
+        self.row
+            .grabs(r, out, |step| Gesture::Choose { bind, step });
     }
 
     fn reads(&self) -> Reads {
@@ -495,7 +639,9 @@ impl Pager {
     pub fn new(key: u32, labels: &[&'static str]) -> Self {
         Pager {
             key,
-            row: LitRow { labels: labels.to_vec() },
+            row: LitRow {
+                labels: labels.to_vec(),
+            },
         }
     }
     pub fn node(self) -> FaceNode {

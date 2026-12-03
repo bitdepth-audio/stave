@@ -8,8 +8,8 @@ use std::sync::{Arc, Mutex};
 
 use bitdepth_engine::automation::{Lane, Point};
 use bitdepth_engine::{
-    AudioEngine, ClipPlayer, Engine, EngineConfig, EngineHandle, Event, EventKind, ExecMode, Gain, GraphDesc, NodeId,
-    ProcessContext, Processor, TransportCommand, WaitStrategy,
+    AudioEngine, ClipPlayer, Engine, EngineConfig, EngineHandle, Event, EventKind, ExecMode, Gain,
+    GraphDesc, NodeId, ProcessContext, Processor, TransportCommand, WaitStrategy,
 };
 use common::{looped_positions, ramp};
 
@@ -31,7 +31,10 @@ impl Processor for Log {
         None
     }
     fn process(&mut self, cx: &mut ProcessContext) {
-        self.0.lock().unwrap().push((cx.transport.position, cx.frames, cx.events.to_vec()));
+        self.0
+            .lock()
+            .unwrap()
+            .push((cx.transport.position, cx.frames, cx.events.to_vec()));
         for out in cx.outputs.iter_mut() {
             out[..cx.frames].fill(0.0);
         }
@@ -61,7 +64,8 @@ fn engine(exec: ExecMode) -> (EngineHandle, AudioEngine) {
 fn ramp_engine(len: usize) -> (EngineHandle, AudioEngine) {
     let (mut h, a) = engine(ExecMode::Serial);
     let mut g = GraphDesc::new();
-    g.add(NodeId(1), 0, 1, ClipPlayer::new(ramp(len), 0)).set_output(NodeId(1));
+    g.add(NodeId(1), 0, 1, ClipPlayer::new(ramp(len), 0))
+        .set_output(NodeId(1));
     h.submit(g).unwrap();
     (h, a)
 }
@@ -71,7 +75,8 @@ fn log_engine() -> (EngineHandle, AudioEngine, Arc<Mutex<Vec<Block>>>) {
     let (mut h, a) = engine(ExecMode::Serial);
     let log = Arc::new(Mutex::new(Vec::new()));
     let mut g = GraphDesc::new();
-    g.add(NodeId(1), 0, 1, Log(log.clone())).set_output(NodeId(1));
+    g.add(NodeId(1), 0, 1, Log(log.clone()))
+        .set_output(NodeId(1));
     h.submit(g).unwrap();
     (h, a, log)
 }
@@ -140,7 +145,10 @@ fn every_block_sees_its_exact_position() {
     for (k, (pos, frames, events)) in blocks.iter().enumerate() {
         assert_eq!(*pos, want[frame], "block {k}");
         assert!(*frames <= MAX_BLOCK);
-        assert!(*pos + *frames as u64 <= region.1, "block {k} crosses the loop end");
+        assert!(
+            *pos + *frames as u64 <= region.1,
+            "block {k} crosses the loop end"
+        );
         // A block at the loop start follows a wrap (the first block, the
         // locate): exactly those open with AllNotesOff.
         let notes_off = events.first().map(|e| e.kind) == Some(EventKind::AllNotesOff);
@@ -161,7 +169,11 @@ fn events_after_the_wrap_land_offset_into_the_next_block() {
     render(&mut a, &[64], 64);
     let blocks = log.lock().unwrap();
     assert_eq!(blocks[0], (0, 40, vec![Event::new(5, param(1.0))]));
-    let after = vec![Event::new(0, EventKind::AllNotesOff), Event::new(0, param(2.0)), Event::new(10, param(3.0))];
+    let after = vec![
+        Event::new(0, EventKind::AllNotesOff),
+        Event::new(0, param(2.0)),
+        Event::new(10, param(3.0)),
+    ];
     assert_eq!(blocks[1], (0, 24, after));
     assert_eq!(blocks.len(), 2);
 }
@@ -169,7 +181,9 @@ fn events_after_the_wrap_land_offset_into_the_next_block() {
 #[test]
 fn automation_across_the_wrap_equals_pointwise() {
     // Beats at 120 BPM / 48 kHz: one beat is 24 000 samples.
-    let points: Vec<Point> = (0..9).map(|i| Point::curved(f64::from(i) * 0.25, ((i * 37) % 11) as f32 / 10.0, 0.5)).collect();
+    let points: Vec<Point> = (0..9)
+        .map(|i| Point::curved(f64::from(i) * 0.25, ((i * 37) % 11) as f32 / 10.0, 0.5))
+        .collect();
     let (mut w, r) = Lane::new(16);
     w.publish(&points).unwrap();
     let (mut pw, mut pointwise) = Lane::new(16);
@@ -212,7 +226,11 @@ fn loop_off_resumes_linear_time() {
     assert_positions(&looped, &want, "looping");
     assert!(h.transport(TransportCommand::Loop(None)));
     let linear = render(&mut a, &[64], 2_000);
-    assert_positions(&linear, &looped_positions(want[640], None, 2_000), "loop off");
+    assert_positions(
+        &linear,
+        &looped_positions(want[640], None, 2_000),
+        "loop off",
+    );
     assert_eq!(a.transport().loop_region, None);
 }
 
@@ -235,22 +253,45 @@ fn mixed_run(exec: ExecMode) -> Vec<f32> {
     let mut g = GraphDesc::new();
     for t in 0..6u64 {
         let (mut w, r) = Lane::new(8);
-        w.publish(&[Point::linear(0.0, 0.1 * t as f32), Point::curved(0.5, 1.0, -0.5), Point::linear(1.0, 0.2)]).unwrap();
+        w.publish(&[
+            Point::linear(0.0, 0.1 * t as f32),
+            Point::curved(0.5, 1.0, -0.5),
+            Point::linear(1.0, 0.2),
+        ])
+        .unwrap();
         writers.push(w);
         let (clip, gain) = (NodeId(10 + t), NodeId(20 + t));
-        g.add(clip, 0, 2, ClipPlayer::new(vec![ramp(30_000)[0].clone(), ramp(30_000)[0].clone()].into(), t * 77))
-            .add(gain, 2, 2, Gain::with_automation(0.5, r, |v| v))
-            .connect(clip, gain)
-            .connect(gain, NodeId(1));
+        g.add(
+            clip,
+            0,
+            2,
+            ClipPlayer::new(
+                vec![ramp(30_000)[0].clone(), ramp(30_000)[0].clone()].into(),
+                t * 77,
+            ),
+        )
+        .add(gain, 2, 2, Gain::with_automation(0.5, r, |v| v))
+        .connect(clip, gain)
+        .connect(gain, NodeId(1));
     }
-    g.add(NodeId(1), 2, 2, Gain::new(0.001)).set_output(NodeId(1));
+    g.add(NodeId(1), 2, 2, Gain::new(0.001))
+        .set_output(NodeId(1));
     h.submit(g).unwrap();
     start(&mut h, 1_000, Some((3_000, 9_031)));
     let mut out = Vec::new();
     let (mut l, mut r) = (vec![0.0f32; 200], vec![0.0f32; 200]);
     for i in 0..400 {
         if i % 7 == 0 {
-            h.send_event(NodeId(1), Event::new(33, EventKind::Param { index: Gain::PARAM_GAIN, value: 0.001 * f64::from(i % 3 + 1) }));
+            h.send_event(
+                NodeId(1),
+                Event::new(
+                    33,
+                    EventKind::Param {
+                        index: Gain::PARAM_GAIN,
+                        value: 0.001 * f64::from(i % 3 + 1),
+                    },
+                ),
+            );
         }
         let n = [64, 200, 17][i as usize % 3];
         a.process(&[], &mut [&mut l[..n], &mut r[..n]], n);
@@ -266,6 +307,12 @@ fn parallel_equals_serial_while_looping() {
     assert!(serial.iter().any(|x| *x != 0.0));
     for wait in [WaitStrategy::Spin, WaitStrategy::Park] {
         let parallel = mixed_run(ExecMode::Parallel { workers: 4, wait });
-        assert!(serial.iter().zip(&parallel).all(|(a, b)| a.to_bits() == b.to_bits()), "{wait:?}");
+        assert!(
+            serial
+                .iter()
+                .zip(&parallel)
+                .all(|(a, b)| a.to_bits() == b.to_bits()),
+            "{wait:?}"
+        );
     }
 }

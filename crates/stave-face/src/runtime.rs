@@ -4,9 +4,9 @@
 //! into parameter edits. The platform's view feeds it events and blits
 //! its canvas; everything here is portable and testable headless.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::vec::Vec;
-use std::collections::HashMap;
 
 use stave_core::telemetry::TapId;
 use stave_core::{Controller, Normalized};
@@ -18,11 +18,11 @@ use stave_ui::{Fonts, Kind, Layout};
 use crate::material::Shadows;
 use crate::menu::Menu;
 use crate::part::{
-    sprite_key, step_of, step_value, Bake, Bind, FaceNode, Focus, Frame, Gesture, Grab, Part, PartId, Reads,
-    Sprites, STEP_KEY,
+    sprite_key, step_of, step_value, Bake, Bind, FaceNode, Focus, Frame, Gesture, Grab, Part,
+    PartId, Reads, Sprites, STEP_KEY,
 };
-use stave_core::ParamId;
 use crate::theme::Theme;
+use stave_core::ParamId;
 
 /// A plugin's face: a theme and a part tree.
 #[derive(Clone)]
@@ -176,9 +176,15 @@ fn flatten(node: &FaceNode, layout: &Layout, when: &[(u32, u16)], out: &mut Vec<
 }
 
 /// Every part's natural size, keyed by the part.
-fn measure_parts(node: &FaceNode, theme: &Theme, fonts: &dyn Fonts, out: &mut HashMap<*const (), (f64, f64)>) {
+fn measure_parts(
+    node: &FaceNode,
+    theme: &Theme,
+    fonts: &dyn Fonts,
+    out: &mut HashMap<*const (), (f64, f64)>,
+) {
     if let Kind::Widget(part) = &node.kind {
-        out.entry(Arc::as_ptr(part).cast::<()>()).or_insert_with(|| part.size(theme, fonts));
+        out.entry(Arc::as_ptr(part).cast::<()>())
+            .or_insert_with(|| part.size(theme, fonts));
     }
     for child in &node.children {
         measure_parts(child, theme, fonts, out);
@@ -192,7 +198,12 @@ impl Runtime {
         // Each part is measured once, up front (the solver asks many times).
         let mut sizes: HashMap<*const (), (f64, f64)> = HashMap::new();
         measure_parts(&face.root, &face.theme, fonts, &mut sizes);
-        let measure = |part: &Arc<dyn Part>| sizes.get(&Arc::as_ptr(part).cast::<()>()).copied().unwrap_or((0.0, 0.0));
+        let measure = |part: &Arc<dyn Part>| {
+            sizes
+                .get(&Arc::as_ptr(part).cast::<()>())
+                .copied()
+                .unwrap_or((0.0, 0.0))
+        };
         // A face is as big as its content: measure with no space to
         // spare (fills and spacers take nothing), then lay out at that
         // size so they share whatever the widest row left over.
@@ -214,7 +225,12 @@ impl Runtime {
             item_slots.push((slot_start, len));
             slot_start += len;
         }
-        let mut step_keys: Vec<u32> = items.iter().flat_map(|it| &it.when).map(|&(k, _)| k).filter(|&k| k >= STEP_KEY).collect();
+        let mut step_keys: Vec<u32> = items
+            .iter()
+            .flat_map(|it| &it.when)
+            .map(|&(k, _)| k)
+            .filter(|&k| k >= STEP_KEY)
+            .collect();
         step_keys.sort_unstable();
         step_keys.dedup();
         Runtime {
@@ -264,16 +280,24 @@ impl Runtime {
 
     /// The rect of the first part named `id`.
     pub fn rect(&self, id: PartId) -> Option<Rect> {
-        self.items.iter().find(|it| it.id == Some(id)).map(|it| it.rect)
+        self.items
+            .iter()
+            .find(|it| it.id == Some(id))
+            .map(|it| it.rect)
     }
 
     /// The part `name` names: a node id, or a part's role name, or the
     /// name of the parameter a part is bound to (any case).
     pub fn find(&self, controller: &dyn Controller, name: &str) -> Option<PartId> {
-        self.items.iter().filter_map(|it| it.id).find(|&id| match id {
-            PartId::Name(n) => n.eq_ignore_ascii_case(name),
-            PartId::Param(p) => controller.param(p).is_some_and(|p| p.meta().name.eq_ignore_ascii_case(name)),
-        })
+        self.items
+            .iter()
+            .filter_map(|it| it.id)
+            .find(|&id| match id {
+                PartId::Name(n) => n.eq_ignore_ascii_case(name),
+                PartId::Param(p) => controller
+                    .param(p)
+                    .is_some_and(|p| p.meta().name.eq_ignore_ascii_case(name)),
+            })
     }
 
     /// The grabs of the part named `id`, as it shows now.
@@ -281,7 +305,8 @@ impl Runtime {
         let mut out = Vec::new();
         for (i, it) in self.items.iter().enumerate() {
             if it.id == Some(id) && self.shown(i, controller) {
-                it.part.grabs(it.rect, &self.frame(i, controller, 1.0, 0.0), &mut out);
+                it.part
+                    .grabs(it.rect, &self.frame(i, controller, 1.0, 0.0), &mut out);
             }
         }
         out
@@ -290,27 +315,37 @@ impl Runtime {
     /// What a press at `p` grabs: the part (by id, if it has one) and the
     /// gesture.
     pub fn grab_at(&self, controller: &dyn Controller, p: Pt) -> Option<(Option<PartId>, Gesture)> {
-        self.hit(controller, p).map(|t| (self.items[t.item].id, t.gesture))
+        self.hit(controller, p)
+            .map(|t| (self.items[t.item].id, t.gesture))
     }
 
     /// The part (by id, if it has one) and gesture under the pointer.
     pub fn hovered(&self) -> Option<(Option<PartId>, Gesture)> {
-        self.hover.as_ref().map(|t| (self.items[t.item].id, t.gesture.clone()))
+        self.hover
+            .as_ref()
+            .map(|t| (self.items[t.item].id, t.gesture.clone()))
     }
 
     /// The part and gesture being dragged (or held, for a momentary).
     pub fn dragging(&self) -> Option<(Option<PartId>, Gesture)> {
-        self.drag.as_ref().map(|d| (self.items[d.target.item].id, d.target.gesture.clone()))
+        self.drag
+            .as_ref()
+            .map(|d| (self.items[d.target.item].id, d.target.gesture.clone()))
     }
 
     /// The part and gesture with keyboard focus.
     pub fn focused(&self) -> Option<(Option<PartId>, Gesture)> {
-        self.focus.as_ref().map(|t| (self.items[t.item].id, t.gesture.clone()))
+        self.focus
+            .as_ref()
+            .map(|t| (self.items[t.item].id, t.gesture.clone()))
     }
 
     /// Every shown part's id and rect, in paint order.
     pub fn visible(&self, controller: &dyn Controller) -> Vec<(Option<PartId>, Rect)> {
-        (0..self.items.len()).filter(|&i| self.shown(i, controller)).map(|i| (self.items[i].id, self.items[i].rect)).collect()
+        (0..self.items.len())
+            .filter(|&i| self.shown(i, controller))
+            .map(|i| (self.items[i].id, self.items[i].rect))
+            .collect()
     }
 
     /// Every grab of every shown part, topmost last, with its part.
@@ -320,7 +355,8 @@ impl Runtime {
         for (i, it) in self.items.iter().enumerate() {
             if self.shown(i, controller) {
                 grabs.clear();
-                it.part.grabs(it.rect, &self.frame(i, controller, 1.0, 0.0), &mut grabs);
+                it.part
+                    .grabs(it.rect, &self.frame(i, controller, 1.0, 0.0), &mut grabs);
                 out.extend(grabs.drain(..).map(|g| (it.id, it.rect, g)));
             }
         }
@@ -338,9 +374,15 @@ impl Runtime {
                 .iter()
                 .map(|&(k, v)| {
                     if k >= STEP_KEY {
-                        Visibility::Step { param: ParamId(k & !STEP_KEY), step: u32::from(v) }
+                        Visibility::Step {
+                            param: ParamId(k & !STEP_KEY),
+                            step: u32::from(v),
+                        }
                     } else {
-                        Visibility::Page { key: k, page: u32::from(v) }
+                        Visibility::Page {
+                            key: k,
+                            page: u32::from(v),
+                        }
                     }
                 })
                 .collect();
@@ -377,8 +419,13 @@ impl Runtime {
             .map(|i| {
                 let it = &self.items[i];
                 let mut scene = Scene::new();
-                it.part.paint(it.rect, &self.frame(i, controller, 1.0, time), &mut scene);
-                Layer { id: it.id, rect: it.rect, scene }
+                it.part
+                    .paint(it.rect, &self.frame(i, controller, 1.0, time), &mut scene);
+                Layer {
+                    id: it.id,
+                    rect: it.rect,
+                    scene,
+                }
             })
             .collect()
     }
@@ -396,9 +443,20 @@ impl Runtime {
                 let mut scene = Scene::new();
                 it.part.bake(
                     it.rect,
-                    &mut Bake { theme: &self.face.theme, scale, face: self.size, shadows: &shadows, controller, scene: &mut scene },
+                    &mut Bake {
+                        theme: &self.face.theme,
+                        scale,
+                        face: self.size,
+                        shadows: &shadows,
+                        controller,
+                        scene: &mut scene,
+                    },
                 );
-                Layer { id: it.id, rect: it.rect, scene }
+                Layer {
+                    id: it.id,
+                    rect: it.rect,
+                    scene,
+                }
             })
             .collect()
     }
@@ -407,8 +465,14 @@ impl Runtime {
     /// being dragged (else the one under the pointer) last, so whatever
     /// it shows while touched — a value readout — is never covered.
     fn paint_order(&self, controller: &dyn Controller) -> Vec<usize> {
-        let top = self.drag.as_ref().map(|d| d.target.item).or(self.hover.as_ref().map(|t| t.item));
-        let mut order: Vec<usize> = (0..self.items.len()).filter(|&i| Some(i) != top && self.shown(i, controller)).collect();
+        let top = self
+            .drag
+            .as_ref()
+            .map(|d| d.target.item)
+            .or(self.hover.as_ref().map(|t| t.item));
+        let mut order: Vec<usize> = (0..self.items.len())
+            .filter(|&i| Some(i) != top && self.shown(i, controller))
+            .collect();
         order.extend(top.filter(|&i| self.shown(i, controller)));
         order
     }
@@ -417,22 +481,37 @@ impl Runtime {
     pub fn gestures(&self, controller: &dyn Controller) -> Vec<Gesture> {
         let mut out = Vec::new();
         for (i, it) in self.items.iter().enumerate() {
-            it.part.grabs(it.rect, &self.frame(i, controller, 1.0, 0.0), &mut out);
+            it.part
+                .grabs(it.rect, &self.frame(i, controller, 1.0, 0.0), &mut out);
         }
         out.into_iter().map(|g| g.gesture).collect()
     }
 
     /// Every parameter the face moves or reads.
     pub fn binds(&self, controller: &dyn Controller) -> Vec<Bind> {
-        let mut v: Vec<Bind> = self.gestures(controller).iter().flat_map(Gesture::binds).collect();
-        v.extend(self.items.iter().flat_map(|it| it.reads.params.iter().copied()));
+        let mut v: Vec<Bind> = self
+            .gestures(controller)
+            .iter()
+            .flat_map(Gesture::binds)
+            .collect();
+        v.extend(
+            self.items
+                .iter()
+                .flat_map(|it| it.reads.params.iter().copied()),
+        );
         v.sort_unstable_by_key(|b| b.id.0);
         v.dedup_by_key(|b| b.id);
         v
     }
 
     /// The frame part `i` paints and is grabbed with.
-    fn frame<'a>(&'a self, i: usize, controller: &'a dyn Controller, scale: f64, time: f64) -> Frame<'a> {
+    fn frame<'a>(
+        &'a self,
+        i: usize,
+        controller: &'a dyn Controller,
+        scale: f64,
+        time: f64,
+    ) -> Frame<'a> {
         Frame {
             theme: &self.face.theme,
             controller,
@@ -453,7 +532,11 @@ impl Runtime {
 
     fn shown(&self, item: usize, controller: &dyn Controller) -> bool {
         self.items[item].when.iter().all(|&(k, p)| {
-            let at = if k >= STEP_KEY { Self::step(controller, k) } else { self.page(k) };
+            let at = if k >= STEP_KEY {
+                Self::step(controller, k)
+            } else {
+                self.page(k)
+            };
             at == u32::from(p)
         })
     }
@@ -461,7 +544,9 @@ impl Runtime {
     /// The open dropdown's rows, top to bottom (empty when none is open):
     /// for drivers and tests to aim at.
     pub fn menu_rows(&self, controller: &dyn Controller) -> Vec<Rect> {
-        self.menu.as_ref().map_or_else(Vec::new, |m| m.rows(controller, &self.face.theme, self.size))
+        self.menu.as_ref().map_or_else(Vec::new, |m| {
+            m.rows(controller, &self.face.theme, self.size)
+        })
     }
 
     /// The page shown for page set `key`.
@@ -473,7 +558,11 @@ impl Runtime {
     fn page_key(&self, controller: &dyn Controller) -> u64 {
         let mut v: Vec<(u32, u32)> = self.pages.iter().map(|(k, p)| (*k, *p)).collect();
         v.sort_unstable();
-        v.extend(self.step_keys.iter().map(|&k| (k, Self::step(controller, k))));
+        v.extend(
+            self.step_keys
+                .iter()
+                .map(|&k| (k, Self::step(controller, k))),
+        );
         sprite_key(v)
     }
 
@@ -497,7 +586,12 @@ impl Runtime {
     fn bake(&self, controller: &dyn Controller, scale: f64, text: &mut dyn TextPainter) -> Canvas {
         let shadows = self.shadows(controller);
         let mut scene = Scene::new();
-        for (_, it) in self.items.iter().enumerate().filter(|(i, _)| self.shown(*i, controller)) {
+        for (_, it) in self
+            .items
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| self.shown(*i, controller))
+        {
             it.part.bake(
                 it.rect,
                 &mut Bake {
@@ -510,12 +604,20 @@ impl Runtime {
                 },
             );
         }
-        let mut canvas = Canvas::new((self.size.0 * scale).round() as usize, (self.size.1 * scale).round() as usize);
+        let mut canvas = Canvas::new(
+            (self.size.0 * scale).round() as usize,
+            (self.size.1 * scale).round() as usize,
+        );
         stave_raster::render(&scene, scale, &mut canvas, text);
         canvas
     }
 
-    fn ensure_baked(&mut self, controller: &dyn Controller, scale: f64, text: &mut dyn TextPainter) {
+    fn ensure_baked(
+        &mut self,
+        controller: &dyn Controller,
+        scale: f64,
+        text: &mut dyn TextPainter,
+    ) {
         let key = scale.to_bits() ^ self.page_key(controller).rotate_left(17);
         if self.baked.as_ref().is_none_or(|(k, _)| *k != key) {
             let c = self.bake(controller, scale, text);
@@ -524,14 +626,25 @@ impl Runtime {
     }
 
     /// Paint the whole face at `scale` px/pt into `out`.
-    pub fn render(&mut self, controller: &dyn Controller, scale: f64, time: f64, out: &mut Canvas, text: &mut dyn TextPainter) {
+    pub fn render(
+        &mut self,
+        controller: &dyn Controller,
+        scale: f64,
+        time: f64,
+        out: &mut Canvas,
+        text: &mut dyn TextPainter,
+    ) {
         self.ensure_baked(controller, scale, text);
         let base = &self.baked.as_ref().expect("baked above").1;
         out.copy_from(base);
         let mut scene = Scene::new();
         for i in self.paint_order(controller) {
             let before = scene.ops.len();
-            self.items[i].part.paint(self.items[i].rect, &self.frame(i, controller, scale, time), &mut scene);
+            self.items[i].part.paint(
+                self.items[i].rect,
+                &self.frame(i, controller, scale, time),
+                &mut scene,
+            );
             self.live[i] = scene.ops.len() > before;
         }
         if let Some(m) = &self.menu {
@@ -552,10 +665,22 @@ impl Runtime {
     /// is not one part's (the pointer, a page, a menu, the preset, the
     /// scale, a canvas of another size) paints the whole face. Returns
     /// what it painted, in points.
-    pub fn update(&mut self, controller: &dyn Controller, scale: f64, time: f64, out: &mut Canvas, text: &mut dyn TextPainter) -> Damage {
-        let fresh = self.baked.as_ref().is_some_and(|(k, _)| *k == scale.to_bits() ^ self.page_key(controller).rotate_left(17))
-            && self.presented == Some((scale.to_bits(), out.w(), out.h()));
-        let damage = if fresh { self.damage(controller, time) } else { Damage::Full };
+    pub fn update(
+        &mut self,
+        controller: &dyn Controller,
+        scale: f64,
+        time: f64,
+        out: &mut Canvas,
+        text: &mut dyn TextPainter,
+    ) -> Damage {
+        let fresh = self.baked.as_ref().is_some_and(|(k, _)| {
+            *k == scale.to_bits() ^ self.page_key(controller).rotate_left(17)
+        }) && self.presented == Some((scale.to_bits(), out.w(), out.h()));
+        let damage = if fresh {
+            self.damage(controller, time)
+        } else {
+            Damage::Full
+        };
         match &damage {
             Damage::None => {}
             Damage::Full => {
@@ -572,7 +697,8 @@ impl Runtime {
                     let it = &self.items[i];
                     if regions.iter().any(|region| intersects(*region, it.rect)) {
                         let before = scene.ops.len();
-                        it.part.paint(it.rect, &self.frame(i, controller, scale, time), &mut scene);
+                        it.part
+                            .paint(it.rect, &self.frame(i, controller, scale, time), &mut scene);
                         self.live[i] = scene.ops.len() > before;
                     }
                 }
@@ -599,7 +725,11 @@ impl Runtime {
         // whole), until no patch touches a part left out.
         let hovered = self.hover.as_ref().map(|t| t.item);
         let patch = |i: usize| {
-            let margin = if Some(i) == hovered { HOVER_MARGIN } else { PAINT_MARGIN };
+            let margin = if Some(i) == hovered {
+                HOVER_MARGIN
+            } else {
+                PAINT_MARGIN
+            };
             grow(self.items[i].rect, margin)
         };
         let mut regions: Vec<Rect> = Vec::new();
@@ -616,7 +746,11 @@ impl Runtime {
         loop {
             let mut grew = false;
             for i in 0..self.items.len() {
-                if !joined[i] && self.live[i] && self.shown(i, controller) && regions.iter().any(|r| intersects(*r, patch(i))) {
+                if !joined[i]
+                    && self.live[i]
+                    && self.shown(i, controller)
+                    && regions.iter().any(|r| intersects(*r, patch(i)))
+                {
                     joined[i] = true;
                     regions.push(patch(i));
                     grew = true;
@@ -627,31 +761,57 @@ impl Runtime {
                 break;
             }
         }
-        let face = Rect { x: 0.0, y: 0.0, w: self.size.0, h: self.size.1 };
-        Damage::Parts(regions.into_iter().filter_map(|r| clip_to(r, face)).collect())
+        let face = Rect {
+            x: 0.0,
+            y: 0.0,
+            w: self.size.0,
+            h: self.size.1,
+        };
+        Damage::Parts(
+            regions
+                .into_iter()
+                .filter_map(|r| clip_to(r, face))
+                .collect(),
+        )
     }
 
     /// What the whole picture depends on beyond any one part, as bits.
     fn observe(&self, controller: &dyn Controller) -> Vec<u64> {
         vec![
-            self.hover.as_ref().map_or(u64::MAX, |t| (t.item as u64) << 32 | gesture_key(&t.gesture)),
+            self.hover.as_ref().map_or(u64::MAX, |t| {
+                (t.item as u64) << 32 | gesture_key(&t.gesture)
+            }),
             self.page_key(controller),
             controller.preset().map_or(u64::MAX, |p| p as u64),
-            self.drag.as_ref().map_or(u64::MAX, |d| d.target.item as u64),
+            self.drag
+                .as_ref()
+                .map_or(u64::MAX, |d| d.target.item as u64),
             self.focus.as_ref().map_or(u64::MAX, |t| t.item as u64),
-            self.menu.as_ref().map_or(u64::MAX, |m| m.hover.map_or(u64::MAX - 1, |h| h as u64)),
+            self.menu
+                .as_ref()
+                .map_or(u64::MAX, |m| m.hover.map_or(u64::MAX - 1, |h| h as u64)),
         ]
     }
 
     /// Every part's own dependencies, as bits, in `item_slots` order.
     fn observe_items(&self, controller: &dyn Controller, time: f64) -> Vec<u64> {
-        let mut v: Vec<u64> = Vec::with_capacity(self.item_slots.last().map_or(0, |&(start, len)| start + len));
+        let mut v: Vec<u64> = Vec::with_capacity(
+            self.item_slots
+                .last()
+                .map_or(0, |&(start, len)| start + len),
+        );
         for (i, it) in self.items.iter().enumerate() {
-            v.extend(it.reads.params.iter().map(|b| controller.normalized(b.id).to_bits()));
+            v.extend(
+                it.reads
+                    .params
+                    .iter()
+                    .map(|b| controller.normalized(b.id).to_bits()),
+            );
             v.extend(it.reads.taps.iter().map(|&id| controller.tap(id).to_bits()));
             let focus = self.focus(i);
             v.push(u64::from(focus.hover) | u64::from(focus.active) << 1);
-            let animating = self.shown(i, controller) && it.part.animating(&self.frame(i, controller, 1.0, time));
+            let animating = self.shown(i, controller)
+                && it.part.animating(&self.frame(i, controller, 1.0, time));
             v.push(if animating { time.to_bits() } else { u64::MAX });
         }
         v
@@ -672,7 +832,8 @@ impl Runtime {
                 continue;
             }
             grabs.clear();
-            it.part.grabs(it.rect, &self.frame(i, controller, 1.0, 0.0), &mut grabs);
+            it.part
+                .grabs(it.rect, &self.frame(i, controller, 1.0, 0.0), &mut grabs);
             if let Some(g) = grabs.iter().rev().find(|g| g.area.contains(p)) {
                 return Some(Target {
                     item: i,
@@ -710,17 +871,29 @@ impl Runtime {
             return Cursor::Grabbing;
         }
         if let Some(m) = &self.menu {
-            return if m.hover.is_some() { Cursor::Point } else { Cursor::Arrow };
+            return if m.hover.is_some() {
+                Cursor::Point
+            } else {
+                Cursor::Arrow
+            };
         }
         match self.hover.as_ref().map(|t| &t.gesture) {
-            Some(Gesture::Rotary { .. } | Gesture::Stepped { .. } | Gesture::Pad { .. }) => Cursor::Grab,
+            Some(Gesture::Rotary { .. } | Gesture::Stepped { .. } | Gesture::Pad { .. }) => {
+                Cursor::Grab
+            }
             Some(_) => Cursor::Point,
             None => Cursor::Arrow,
         }
     }
 
     /// Button down at `p`; `clicks` is the click count (2 = double).
-    pub fn pointer_down(&mut self, controller: &dyn Controller, p: Pt, mods: Mods, clicks: u32) -> bool {
+    pub fn pointer_down(
+        &mut self,
+        controller: &dyn Controller,
+        p: Pt,
+        mods: Mods,
+        clicks: u32,
+    ) -> bool {
         // An open menu takes the click: a row chooses, anywhere else closes it.
         if let Some(m) = self.menu.take() {
             if let Some(i) = m.hit(controller, &self.face.theme, self.size, p) {
@@ -736,7 +909,9 @@ impl Runtime {
         self.focus = Some(target.clone());
         let gesture = target.gesture.clone();
         match gesture {
-            Gesture::Rotary { bind, .. } | Gesture::Stepped { bind, .. } if clicks >= 2 || mods.reset => {
+            Gesture::Rotary { bind, .. } | Gesture::Stepped { bind, .. }
+                if clicks >= 2 || mods.reset =>
+            {
                 let d = controller.default_normalized(bind.id);
                 controller.begin(bind.id);
                 controller.set(bind.id, Normalized::new(d));
@@ -779,13 +954,18 @@ impl Runtime {
                 let n = controller.steps(bind.id).max(2);
                 let s = i64::from(step_of(controller.normalized(bind.id), n)) + i64::from(delta);
                 controller.begin(bind.id);
-                controller.set(bind.id, Normalized::new(step_value(s.clamp(0, i64::from(n) - 1) as u32, n)));
+                controller.set(
+                    bind.id,
+                    Normalized::new(step_value(s.clamp(0, i64::from(n) - 1) as u32, n)),
+                );
                 controller.end(bind.id);
             }
             Gesture::Preset { delta } => {
                 let n = controller.presets().len() as i64;
                 if n > 0 {
-                    let at = controller.preset().map_or(if delta > 0 { -1 } else { 0 }, |p| p as i64);
+                    let at = controller
+                        .preset()
+                        .map_or(if delta > 0 { -1 } else { 0 }, |p| p as i64);
                     controller.apply_preset((at + i64::from(delta)).rem_euclid(n) as usize);
                 }
             }
@@ -827,7 +1007,10 @@ impl Runtime {
                 let along = (d.from.y - p.y) + 0.5 * (p.x - d.from.x);
                 let k = if d.fine { 0.1 } else { 1.0 };
                 d.moved |= along.abs() > 0.5;
-                controller.set(bind.id, Normalized::new((d.start + along / travel * k).clamp(0.0, 1.0)));
+                controller.set(
+                    bind.id,
+                    Normalized::new((d.start + along / travel * k).clamp(0.0, 1.0)),
+                );
             }
             Gesture::Stepped { bind, pitch } => {
                 let n = controller.steps(bind.id).max(2);
@@ -919,7 +1102,10 @@ impl Runtime {
             let n = m.labels(controller).len() as i64;
             let row = match key {
                 Key::Up | Key::Down => {
-                    let at = m.hover.or(m.current(controller)).map_or(0, |i| i as i64 + if key == Key::Up { -1 } else { 1 });
+                    let at = m
+                        .hover
+                        .or(m.current(controller))
+                        .map_or(0, |i| i as i64 + if key == Key::Up { -1 } else { 1 });
                     Some(at.rem_euclid(n.max(1)))
                 }
                 Key::Home => Some(0),
@@ -978,7 +1164,10 @@ impl Runtime {
             Gesture::Stepped { bind, .. }
             | Gesture::Choose { bind, .. }
             | Gesture::Nudge { bind, .. }
-            | Gesture::Menu { list: crate::part::MenuList::Steps(bind) | crate::part::MenuList::Named(bind, _), .. } => {
+            | Gesture::Menu {
+                list: crate::part::MenuList::Steps(bind) | crate::part::MenuList::Named(bind, _),
+                ..
+            } => {
                 let n = controller.steps(bind.id).max(2);
                 let last = last_step(&focus.gesture, n);
                 let s = i64::from(step_of(controller.normalized(bind.id), n));
@@ -990,13 +1179,18 @@ impl Runtime {
                 };
                 (bind, step_value(s.clamp(0, last) as u32, n))
             }
-            Gesture::Menu { list: crate::part::MenuList::Presets, .. } => {
+            Gesture::Menu {
+                list: crate::part::MenuList::Presets,
+                ..
+            } => {
                 // A closed preset menu steps the presets, as its wheel does.
                 let n = controller.presets().len() as i64;
                 if n == 0 {
                     return false;
                 }
-                let at = controller.preset().map_or(if up { -1 } else { 0 }, |p| p as i64);
+                let at = controller
+                    .preset()
+                    .map_or(if up { -1 } else { 0 }, |p| p as i64);
                 let to = match key {
                     Key::Home => 0,
                     Key::End => n - 1,
@@ -1032,20 +1226,29 @@ impl Runtime {
                 controller.end(bind.id);
             }
             Gesture::Stepped { bind, .. }
-            | Gesture::Menu { list: crate::part::MenuList::Steps(bind) | crate::part::MenuList::Named(bind, _), .. } => {
+            | Gesture::Menu {
+                list: crate::part::MenuList::Steps(bind) | crate::part::MenuList::Named(bind, _),
+                ..
+            } => {
                 let n = controller.steps(bind.id).max(2);
                 let last = last_step(&target.gesture, n);
-                let s = i64::from(step_of(controller.normalized(bind.id), n)) + if dy > 0.0 { 1 } else { -1 };
+                let s = i64::from(step_of(controller.normalized(bind.id), n))
+                    + if dy > 0.0 { 1 } else { -1 };
                 let s = s.clamp(0, last) as u32;
                 controller.begin(bind.id);
                 controller.set(bind.id, Normalized::new(step_value(s, n)));
                 controller.end(bind.id);
             }
-            Gesture::Menu { list: crate::part::MenuList::Presets, .. } => {
+            Gesture::Menu {
+                list: crate::part::MenuList::Presets,
+                ..
+            } => {
                 let n = controller.presets().len() as i64;
                 if n > 0 {
                     let delta = if dy > 0.0 { -1 } else { 1 };
-                    let at = controller.preset().map_or(if delta > 0 { -1 } else { 0 }, |p| p as i64);
+                    let at = controller
+                        .preset()
+                        .map_or(if delta > 0 { -1 } else { 0 }, |p| p as i64);
                     controller.apply_preset((at + delta).rem_euclid(n) as usize);
                 }
             }
@@ -1078,15 +1281,21 @@ const HOVER_MARGIN: f64 = 24.0;
 /// steps only over the names it has.
 fn last_step(g: &Gesture, n: u32) -> i64 {
     match g {
-        Gesture::Menu { list: crate::part::MenuList::Named(_, labels), .. } => {
-            ((labels.0)().len().max(1) as i64 - 1).min(i64::from(n) - 1)
-        }
+        Gesture::Menu {
+            list: crate::part::MenuList::Named(_, labels),
+            ..
+        } => ((labels.0)().len().max(1) as i64 - 1).min(i64::from(n) - 1),
         _ => i64::from(n) - 1,
     }
 }
 
 fn grow(r: Rect, by: f64) -> Rect {
-    Rect { x: r.x - by, y: r.y - by, w: r.w + 2.0 * by, h: r.h + 2.0 * by }
+    Rect {
+        x: r.x - by,
+        y: r.y - by,
+        w: r.w + 2.0 * by,
+        h: r.h + 2.0 * by,
+    }
 }
 
 fn intersects(a: Rect, b: Rect) -> bool {
@@ -1095,13 +1304,23 @@ fn intersects(a: Rect, b: Rect) -> bool {
 
 fn union(a: Rect, b: Rect) -> Rect {
     let (x, y) = (a.x.min(b.x), a.y.min(b.y));
-    Rect { x, y, w: (a.x + a.w).max(b.x + b.w) - x, h: (a.y + a.h).max(b.y + b.h) - y }
+    Rect {
+        x,
+        y,
+        w: (a.x + a.w).max(b.x + b.w) - x,
+        h: (a.y + a.h).max(b.y + b.h) - y,
+    }
 }
 
 fn clip_to(r: Rect, to: Rect) -> Option<Rect> {
     let (x0, y0) = (r.x.max(to.x), r.y.max(to.y));
     let (x1, y1) = ((r.x + r.w).min(to.x + to.w), (r.y + r.h).min(to.y + to.h));
-    (x1 > x0 && y1 > y0).then_some(Rect { x: x0, y: y0, w: x1 - x0, h: y1 - y0 })
+    (x1 > x0 && y1 > y0).then_some(Rect {
+        x: x0,
+        y: y0,
+        w: x1 - x0,
+        h: y1 - y0,
+    })
 }
 
 /// Merge every pair of overlapping rects into their bounds, until they
@@ -1159,11 +1378,15 @@ fn gesture_key(g: &Gesture) -> u64 {
         Gesture::Nudge { bind, delta } => (7, u64::from(bind.id.0), delta as u64),
         Gesture::Preset { delta } => (8, delta as u64, 0),
         Gesture::Page { key, page } => (9, u64::from(key), u64::from(page)),
-        Gesture::Menu { list, .. } => (10, match list {
-            crate::part::MenuList::Presets => 0,
-            crate::part::MenuList::Steps(bind) => u64::from(bind.id.0) + 1,
-            crate::part::MenuList::Named(bind, _) => u64::from(bind.id.0) + 1,
-        }, 0),
+        Gesture::Menu { list, .. } => (
+            10,
+            match list {
+                crate::part::MenuList::Presets => 0,
+                crate::part::MenuList::Steps(bind) => u64::from(bind.id.0) + 1,
+                crate::part::MenuList::Named(bind, _) => u64::from(bind.id.0) + 1,
+            },
+            0,
+        ),
     };
     (kind << 28) ^ (a << 8) ^ b.rotate_left(40)
 }

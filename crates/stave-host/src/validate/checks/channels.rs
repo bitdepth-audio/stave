@@ -129,10 +129,10 @@ pub fn channels_split(ctx: &mut Ctx) -> Result<Outcome, CheckError> {
 mod tests {
     use super::*;
     use crate::instance::{Instance, Layout};
-    use stave_core::Event;
     use crate::testing::{Gain, Synth};
     use crate::validate::checks::outcome;
     use crate::validate::Status;
+    use stave_core::Event;
 
     /// Inverts the right channel.
     struct Widener;

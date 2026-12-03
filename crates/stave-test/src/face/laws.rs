@@ -53,7 +53,11 @@ fn fresh(make: &impl Fn() -> FaceDriver, state: &[Visibility]) -> FaceDriver {
 /// The grab of `part` with `gesture`, as it shows now (grabs can move
 /// with their values).
 fn find(ui: &FaceDriver, part: Option<PartId>, gesture: &Gesture) -> Option<Grab> {
-    ui.runtime().all_grabs(ui.controller()).into_iter().find(|(p, _, g)| *p == part && g.gesture == *gesture).map(|(_, _, g)| g)
+    ui.runtime()
+        .all_grabs(ui.controller())
+        .into_iter()
+        .find(|(p, _, g)| *p == part && g.gesture == *gesture)
+        .map(|(_, _, g)| g)
 }
 
 fn close(a: f64, b: f64) -> bool {
@@ -72,7 +76,11 @@ pub fn gestures(project: &str, make: &impl Fn() -> FaceDriver) {
             let here = format!("{project}: {part:?} {:?} in {state:?}", grab.gesture);
             gesture(&mut ui, part, &grab, &here);
             if let Err(e) = bracketed(&ui.edits()) {
-                panic!("{here}: {e}\nedits: {:?}\ntrace:\n{}", ui.edits(), ui.trace());
+                panic!(
+                    "{here}: {e}\nedits: {:?}\ntrace:\n{}",
+                    ui.edits(),
+                    ui.trace()
+                );
             }
             just_outside(&ui, part, &grab, &here);
         }
@@ -81,27 +89,71 @@ pub fn gestures(project: &str, make: &impl Fn() -> FaceDriver) {
 
 fn gesture(ui: &mut FaceDriver, part: Option<PartId>, grab: &Grab, here: &str) {
     let c = grab.area.centre();
-    assert_eq!(ui.grab_at(c), Some((part, grab.gesture.clone())), "{here}: a press at its centre grabs something else");
+    assert_eq!(
+        ui.grab_at(c),
+        Some((part, grab.gesture.clone())),
+        "{here}: a press at its centre grabs something else"
+    );
     let regrab = |ui: &FaceDriver| find(ui, part, &grab.gesture).map(|g| g.area.centre());
     match grab.gesture.clone() {
         Gesture::Rotary { bind, travel } => {
             let id = bind.id;
-            ui.set(id, ui.controller().param(id).expect("bound").denormalize(0.0));
+            ui.set(
+                id,
+                ui.controller().param(id).expect("bound").denormalize(0.0),
+            );
             let c = regrab(ui).unwrap_or(c);
             ui.drag(c, by(0.0, -travel));
-            assert!(close(ui.normalized(id), 1.0), "{here}: a drag of the travel ({travel} pt) from the bottom reads {}", ui.normalized(id));
+            assert!(
+                close(ui.normalized(id), 1.0),
+                "{here}: a drag of the travel ({travel} pt) from the bottom reads {}",
+                ui.normalized(id)
+            );
             let c = regrab(ui).unwrap_or(c);
-            ui.drag_with(c, by(0.0, travel), Mods { fine: true, ..Mods::default() });
-            assert!(close(ui.normalized(id), 0.9), "{here}: a Shift-drag of the travel moves a tenth, reads {}", ui.normalized(id));
-            let default = ui.controller().param(id).expect("bound").default_normalized();
+            ui.drag_with(
+                c,
+                by(0.0, travel),
+                Mods {
+                    fine: true,
+                    ..Mods::default()
+                },
+            );
+            assert!(
+                close(ui.normalized(id), 0.9),
+                "{here}: a Shift-drag of the travel moves a tenth, reads {}",
+                ui.normalized(id)
+            );
+            let default = ui
+                .controller()
+                .param(id)
+                .expect("bound")
+                .default_normalized();
             let c = regrab(ui).unwrap_or(c);
             ui.double_click(c);
-            assert!(close(ui.normalized(id), default), "{here}: double-click resets");
-            ui.set(id, ui.controller().param(id).expect("bound").denormalize(0.5));
+            assert!(
+                close(ui.normalized(id), default),
+                "{here}: double-click resets"
+            );
+            ui.set(
+                id,
+                ui.controller().param(id).expect("bound").denormalize(0.5),
+            );
             let c = regrab(ui).unwrap_or(c);
-            ui.click_with(c, Mods { reset: true, ..Mods::default() });
-            assert!(close(ui.normalized(id), default), "{here}: Option-click resets");
-            ui.set(id, ui.controller().param(id).expect("bound").denormalize(0.5));
+            ui.click_with(
+                c,
+                Mods {
+                    reset: true,
+                    ..Mods::default()
+                },
+            );
+            assert!(
+                close(ui.normalized(id), default),
+                "{here}: Option-click resets"
+            );
+            ui.set(
+                id,
+                ui.controller().param(id).expect("bound").denormalize(0.5),
+            );
             let c = regrab(ui).unwrap_or(c);
             ui.wheel(c, 1.0);
             assert!(ui.normalized(id) > 0.5, "{here}: the wheel up raises");
@@ -112,21 +164,37 @@ fn gesture(ui: &mut FaceDriver, part: Option<PartId>, grab: &Grab, here: &str) {
             for k in 1..=n {
                 let c = regrab(ui).unwrap_or(c);
                 ui.click(c);
-                assert_eq!(step_of(ui.normalized(bind.id), n), (start + k) % n, "{here}: click {k} steps forward, wrapping");
+                assert_eq!(
+                    step_of(ui.normalized(bind.id), n),
+                    (start + k) % n,
+                    "{here}: click {k} steps forward, wrapping"
+                );
             }
         }
         Gesture::Choose { bind, step } => {
             let n = ui.controller().steps(bind.id).max(2);
             ui.click(c);
-            assert_eq!(step_of(ui.normalized(bind.id), n), step.min(n - 1), "{here}: an option chooses its step");
+            assert_eq!(
+                step_of(ui.normalized(bind.id), n),
+                step.min(n - 1),
+                "{here}: an option chooses its step"
+            );
         }
         Gesture::Latch { bind } => {
             let start = ui.normalized(bind.id) >= 0.5;
             ui.click(c);
-            assert_eq!(ui.normalized(bind.id) >= 0.5, !start, "{here}: a click flips");
+            assert_eq!(
+                ui.normalized(bind.id) >= 0.5,
+                !start,
+                "{here}: a click flips"
+            );
             let c = regrab(ui).unwrap_or(c);
             ui.click(c);
-            assert_eq!(ui.normalized(bind.id) >= 0.5, start, "{here}: a second click flips back");
+            assert_eq!(
+                ui.normalized(bind.id) >= 0.5,
+                start,
+                "{here}: a second click flips back"
+            );
         }
         Gesture::Momentary { bind } => {
             ui.press(c);
@@ -152,18 +220,33 @@ fn gesture(ui: &mut FaceDriver, part: Option<PartId>, grab: &Grab, here: &str) {
         }
         Gesture::Nudge { bind, delta } => {
             let n = ui.controller().steps(bind.id).max(2);
-            ui.show(&[Visibility::Step { param: bind.id, step: n / 2 }]);
+            ui.show(&[Visibility::Step {
+                param: bind.id,
+                step: n / 2,
+            }]);
             let Some(c) = regrab(ui) else { return };
             ui.click(c);
             let want = (i64::from(n / 2) + i64::from(delta)).clamp(0, i64::from(n) - 1) as u32;
-            assert_eq!(step_of(ui.normalized(bind.id), n), want, "{here}: a nudge steps by {delta}");
+            assert_eq!(
+                step_of(ui.normalized(bind.id), n),
+                want,
+                "{here}: a nudge steps by {delta}"
+            );
         }
         Gesture::Preset { delta } => {
             let n = ui.controller().presets().len();
             if n > 0 {
                 ui.click(c);
-                let want = if delta > 0 { (delta as usize - 1) % n } else { (n as i64 + i64::from(delta)).rem_euclid(n as i64) as usize };
-                assert_eq!(ui.controller().preset(), Some(want), "{here}: a preset button steps the presets");
+                let want = if delta > 0 {
+                    (delta as usize - 1) % n
+                } else {
+                    (n as i64 + i64::from(delta)).rem_euclid(n as i64) as usize
+                };
+                assert_eq!(
+                    ui.controller().preset(),
+                    Some(want),
+                    "{here}: a preset button steps the presets"
+                );
             }
         }
         Gesture::Page { key, page } => {
@@ -178,7 +261,8 @@ fn gesture(ui: &mut FaceDriver, part: Option<PartId>, grab: &Grab, here: &str) {
                 // A named list may be empty (no files in its folder yet).
                 assert!(
                     matches!(list, stave_face::MenuList::Named(..))
-                        || matches!(list, stave_face::MenuList::Presets) && ui.controller().presets().is_empty(),
+                        || matches!(list, stave_face::MenuList::Presets)
+                            && ui.controller().presets().is_empty(),
                     "{here}: a dropdown opens with its choices"
                 );
                 return;
@@ -186,13 +270,24 @@ fn gesture(ui: &mut FaceDriver, part: Option<PartId>, grab: &Grab, here: &str) {
             ui.click(pt(last.x + last.w / 2.0, last.y + last.h / 2.0));
             let n = rows.len();
             match list {
-                stave_face::MenuList::Presets => assert_eq!(ui.controller().preset(), Some(n - 1), "{here}: choosing a preset row applies it"),
+                stave_face::MenuList::Presets => assert_eq!(
+                    ui.controller().preset(),
+                    Some(n - 1),
+                    "{here}: choosing a preset row applies it"
+                ),
                 stave_face::MenuList::Steps(bind) | stave_face::MenuList::Named(bind, _) => {
                     let steps = ui.controller().steps(bind.id).max(1);
-                    assert_eq!(step_of(ui.normalized(bind.id), steps) as usize, n - 1, "{here}: choosing an option row sets it");
+                    assert_eq!(
+                        step_of(ui.normalized(bind.id), steps) as usize,
+                        n - 1,
+                        "{here}: choosing an option row sets it"
+                    );
                 }
             }
-            assert!(ui.runtime().menu_rows(ui.controller()).is_empty(), "{here}: choosing closes the dropdown");
+            assert!(
+                ui.runtime().menu_rows(ui.controller()).is_empty(),
+                "{here}: choosing closes the dropdown"
+            );
         }
     }
 }
@@ -222,9 +317,15 @@ fn rim(area: &Area) -> Vec<Pt> {
 fn just_outside(ui: &FaceDriver, part: Option<PartId>, grab: &Grab, here: &str) {
     let all = ui.runtime().all_grabs(ui.controller());
     for p in rim(&grab.area) {
-        let covered = all.iter().any(|(q, _, g)| *q == part && g.gesture == grab.gesture && g.area.contains(p));
+        let covered = all
+            .iter()
+            .any(|(q, _, g)| *q == part && g.gesture == grab.gesture && g.area.contains(p));
         if !covered {
-            assert_ne!(ui.grab_at(p), Some((part, grab.gesture.clone())), "{here}: a press just outside it at {p:?} grabs it");
+            assert_ne!(
+                ui.grab_at(p),
+                Some((part, grab.gesture.clone())),
+                "{here}: a press just outside it at {p:?} grabs it"
+            );
         }
     }
 }
@@ -234,7 +335,12 @@ fn just_outside(ui: &FaceDriver, part: Option<PartId>, grab: &Grab, here: &str) 
 /// A circle's or rect's bounding box.
 fn bounds(a: &Area) -> Rect {
     match *a {
-        Area::Circle { c, r } => Rect { x: c.x - r, y: c.y - r, w: 2.0 * r, h: 2.0 * r },
+        Area::Circle { c, r } => Rect {
+            x: c.x - r,
+            y: c.y - r,
+            w: 2.0 * r,
+            h: 2.0 * r,
+        },
         Area::Rect(r) => r,
     }
 }
@@ -250,9 +356,14 @@ fn inside(inner: Rect, outer: Rect, slack: f64) -> bool {
 fn overlap(a: &Area, b: &Area) -> bool {
     const EPS: f64 = 0.25;
     match (*a, *b) {
-        (Area::Circle { c, r }, Area::Circle { c: d, r: s }) => (c.x - d.x).hypot(c.y - d.y) < r + s - EPS,
+        (Area::Circle { c, r }, Area::Circle { c: d, r: s }) => {
+            (c.x - d.x).hypot(c.y - d.y) < r + s - EPS
+        }
         (Area::Rect(p), Area::Rect(q)) => {
-            p.x < q.x + q.w - EPS && q.x < p.x + p.w - EPS && p.y < q.y + q.h - EPS && q.y < p.y + p.h - EPS
+            p.x < q.x + q.w - EPS
+                && q.x < p.x + p.w - EPS
+                && p.y < q.y + q.h - EPS
+                && q.y < p.y + p.h - EPS
         }
         (Area::Circle { c, r }, Area::Rect(q)) | (Area::Rect(q), Area::Circle { c, r }) => {
             let nx = c.x.clamp(q.x, q.x + q.w);
@@ -274,22 +385,50 @@ pub fn layout(project: &str, make: &impl Fn() -> FaceDriver, laws: &Laws) {
     for state in &states {
         let ui = fresh(make, state);
         let (w, h) = ui.size();
-        let face = Rect { x: 0.0, y: 0.0, w, h };
+        let face = Rect {
+            x: 0.0,
+            y: 0.0,
+            w,
+            h,
+        };
         let here = |what: &str| format!("{project}: in {state:?}, {what}");
         for (id, r) in ui.runtime().visible(ui.controller()) {
-            assert!(inside(r, face, 0.5), "{}", here(&format!("part {id:?} at {r:?} lies outside the {w}×{h} face")));
+            assert!(
+                inside(r, face, 0.5),
+                "{}",
+                here(&format!(
+                    "part {id:?} at {r:?} lies outside the {w}×{h} face"
+                ))
+            );
         }
         let grabs = ui.runtime().all_grabs(ui.controller());
         for (i, (id, rect, g)) in grabs.iter().enumerate() {
             let b = bounds(&g.area);
-            assert!(inside(b, face, 0.5), "{}", here(&format!("{id:?}'s {:?} grab at {b:?} lies outside the face", g.gesture)));
-            assert!(inside(b, *rect, 0.5), "{}", here(&format!("{id:?}'s {:?} grab at {b:?} lies outside its part {rect:?}", g.gesture)));
+            assert!(
+                inside(b, face, 0.5),
+                "{}",
+                here(&format!(
+                    "{id:?}'s {:?} grab at {b:?} lies outside the face",
+                    g.gesture
+                ))
+            );
+            assert!(
+                inside(b, *rect, 0.5),
+                "{}",
+                here(&format!(
+                    "{id:?}'s {:?} grab at {b:?} lies outside its part {rect:?}",
+                    g.gesture
+                ))
+            );
             for (jd, _, other) in &grabs[i + 1..] {
                 if jd != id {
                     assert!(
                         !overlap(&g.area, &other.area),
                         "{}",
-                        here(&format!("{id:?}'s {:?} grab overlaps {jd:?}'s {:?}", g.gesture, other.gesture))
+                        here(&format!(
+                            "{id:?}'s {:?} grab overlaps {jd:?}'s {:?}",
+                            g.gesture, other.gesture
+                        ))
                     );
                 }
             }
@@ -299,13 +438,23 @@ pub fn layout(project: &str, make: &impl Fn() -> FaceDriver, laws: &Laws) {
         }
         let texts = ui.texts();
         for (i, t) in texts.iter().enumerate() {
-            assert!(inside(t.bounds, face, 0.5), "{}", here(&format!("{:?}'s text {:?} runs outside the face", t.part, t.text)));
+            assert!(
+                inside(t.bounds, face, 0.5),
+                "{}",
+                here(&format!(
+                    "{:?}'s text {:?} runs outside the face",
+                    t.part, t.text
+                ))
+            );
             for u in &texts[i + 1..] {
                 if u.part != t.part && !t.text.trim().is_empty() && !u.text.trim().is_empty() {
                     assert!(
                         !boxes_overlap(t.bounds, u.bounds),
                         "{}",
-                        here(&format!("{:?}'s text {:?} collides with {:?}'s {:?}", t.part, t.text, u.part, u.text))
+                        here(&format!(
+                            "{:?}'s text {:?} collides with {:?}'s {:?}",
+                            t.part, t.text, u.part, u.text
+                        ))
                     );
                 }
             }
@@ -313,8 +462,14 @@ pub fn layout(project: &str, make: &impl Fn() -> FaceDriver, laws: &Laws) {
     }
     let ui = make();
     for (name, id) in ui.table_params() {
-        let hidden = ui.controller().param(id).is_some_and(|p| p.meta().flags.hidden);
-        if !hidden && !moved.contains(&id) && !laws.off_face.iter().any(|n| n.eq_ignore_ascii_case(name)) {
+        let hidden = ui
+            .controller()
+            .param(id)
+            .is_some_and(|p| p.meta().flags.hidden);
+        if !hidden
+            && !moved.contains(&id)
+            && !laws.off_face.iter().any(|n| n.eq_ignore_ascii_case(name))
+        {
             panic!("{project}: no grab on any page moves {name:?} (list it in `off_face` if it is host-only)");
         }
     }
@@ -324,7 +479,10 @@ pub fn layout(project: &str, make: &impl Fn() -> FaceDriver, laws: &Laws) {
 
 /// Every parameter's value, by id.
 fn values(ui: &FaceDriver) -> Vec<(ParamId, f64)> {
-    ui.table_params().into_iter().map(|(_, id)| (id, ui.value(id))).collect()
+    ui.table_params()
+        .into_iter()
+        .map(|(_, id)| (id, ui.value(id)))
+        .collect()
 }
 
 /// Put every parameter back to `values` (as automation would), in its
@@ -344,7 +502,12 @@ pub fn overlays(project: &str, make: &impl Fn() -> FaceDriver) {
         let mut reference = fresh(make, &state);
         let idle_layers = reference.layers();
         let grabs = reference.runtime().all_grabs(reference.controller());
-        let map = |ui: &FaceDriver| -> Vec<_> { grabs.iter().map(|(_, _, g)| ui.grab_at(g.area.centre())).collect() };
+        let map = |ui: &FaceDriver| -> Vec<_> {
+            grabs
+                .iter()
+                .map(|(_, _, g)| ui.grab_at(g.area.centre()))
+                .collect()
+        };
         let idle_map = map(&reference);
         let idle_values = values(&reference);
         let mut ui = fresh(make, &state);
@@ -353,26 +516,63 @@ pub fn overlays(project: &str, make: &impl Fn() -> FaceDriver) {
             let c = grab.area.centre();
             ui.hover(c);
             assert_eq!(ui.hovered(), *part, "{here}: hovering its centre hovers it");
-            assert_ne!(ui.cursor(), Cursor::Arrow, "{here}: the cursor shows it can be grabbed");
-            assert_eq!(ui.layers().last().map(|l| l.id), Some(*part), "{here}: the hovered part paints last (on top)");
-            assert_eq!(map(&ui), idle_map, "{here}: hovering it changes what other presses grab");
+            assert_ne!(
+                ui.cursor(),
+                Cursor::Arrow,
+                "{here}: the cursor shows it can be grabbed"
+            );
+            assert_eq!(
+                ui.layers().last().map(|l| l.id),
+                Some(*part),
+                "{here}: the hovered part paints last (on top)"
+            );
+            assert_eq!(
+                map(&ui),
+                idle_map,
+                "{here}: hovering it changes what other presses grab"
+            );
             ui.exit();
-            assert_eq!((ui.hovered(), ui.cursor()), (None, Cursor::Arrow), "{here}: leaving the face clears the hover");
-            assert!(ui.layers() == idle_layers, "{here}: after the pointer leaves, the face is not as it was");
+            assert_eq!(
+                (ui.hovered(), ui.cursor()),
+                (None, Cursor::Arrow),
+                "{here}: leaving the face clears the hover"
+            );
+            assert!(
+                ui.layers() == idle_layers,
+                "{here}: after the pointer leaves, the face is not as it was"
+            );
             if let Gesture::Rotary { .. } = grab.gesture {
                 ui.press(c).move_to(by(0.0, -10.0));
                 assert_eq!(ui.active(), *part, "{here}: dragging it makes it active");
-                assert_eq!(ui.layers().last().map(|l| l.id), Some(*part), "{here}: the dragged part paints last");
+                assert_eq!(
+                    ui.layers().last().map(|l| l.id),
+                    Some(*part),
+                    "{here}: the dragged part paints last"
+                );
                 assert_eq!(ui.cursor(), Cursor::Grabbing, "{here}: the cursor grabs");
-                let others: Vec<_> = grabs.iter().filter(|(p, _, _)| p != part).map(|(_, _, g)| ui.grab_at(g.area.centre())).collect();
-                let idle_others: Vec<_> =
-                    grabs.iter().zip(&idle_map).filter(|((p, _, _), _)| p != part).map(|(_, m)| m.clone()).collect();
-                assert_eq!(others, idle_others, "{here}: a drag's readout steals another part's grab");
+                let others: Vec<_> = grabs
+                    .iter()
+                    .filter(|(p, _, _)| p != part)
+                    .map(|(_, _, g)| ui.grab_at(g.area.centre()))
+                    .collect();
+                let idle_others: Vec<_> = grabs
+                    .iter()
+                    .zip(&idle_map)
+                    .filter(|((p, _, _), _)| p != part)
+                    .map(|(_, m)| m.clone())
+                    .collect();
+                assert_eq!(
+                    others, idle_others,
+                    "{here}: a drag's readout steals another part's grab"
+                );
                 ui.release().exit();
                 assert_eq!(ui.active(), None, "{here}: no drag after release");
                 let moved = values(&ui);
                 restore(&mut reference, &moved);
-                assert!(ui.layers() == reference.layers(), "{here}: after release and exit the readout stays");
+                assert!(
+                    ui.layers() == reference.layers(),
+                    "{here}: after release and exit the readout stays"
+                );
                 restore(&mut reference, &idle_values);
                 restore(&mut ui, &idle_values);
             }
@@ -405,32 +605,70 @@ impl Rng {
 
 /// Random sessions (U7): for each seed, `steps` random events, the
 /// invariants checked after each.
-pub fn sessions(project: &str, make: &impl Fn() -> FaceDriver, seeds: core::ops::Range<u64>, steps: usize) {
+pub fn sessions(
+    project: &str,
+    make: &impl Fn() -> FaceDriver,
+    seeds: core::ops::Range<u64>,
+    steps: usize,
+) {
     for seed in seeds {
         let mut ui = make();
         let mut rng = Rng::new(seed);
-        let targets: Vec<Pt> = ui.runtime().all_grabs(ui.controller()).iter().map(|(_, _, g)| g.area.centre()).collect();
+        let targets: Vec<Pt> = ui
+            .runtime()
+            .all_grabs(ui.controller())
+            .iter()
+            .map(|(_, _, g)| g.area.centre())
+            .collect();
         let (w, h) = ui.size();
         let mut pressed = false;
         for step in 0..steps {
             let p = if !targets.is_empty() && rng.unit() < 0.7 {
                 let t = targets[rng.below(targets.len())];
-                pt(t.x + (rng.unit() - 0.5) * 8.0, t.y + (rng.unit() - 0.5) * 8.0)
+                pt(
+                    t.x + (rng.unit() - 0.5) * 8.0,
+                    t.y + (rng.unit() - 0.5) * 8.0,
+                )
             } else {
-                pt(rng.unit() * w * 1.2 - w * 0.1, rng.unit() * h * 1.2 - h * 0.1)
+                pt(
+                    rng.unit() * w * 1.2 - w * 0.1,
+                    rng.unit() * h * 1.2 - h * 0.1,
+                )
             };
-            let mods = Mods { fine: rng.below(4) == 0, reset: rng.below(10) == 0 };
+            let mods = Mods {
+                fine: rng.below(4) == 0,
+                reset: rng.below(10) == 0,
+            };
             let act = match (pressed, rng.below(10)) {
                 (false, 0..=2) => Act::Hover(p),
-                (false, 3..=5) => Act::Press { at: p, mods, clicks: 1 + u32::from(rng.below(4) == 0) },
-                (false, 6) => Act::Wheel { at: p, lines: (rng.unit() - 0.5) * 6.0, mods },
+                (false, 3..=5) => Act::Press {
+                    at: p,
+                    mods,
+                    clicks: 1 + u32::from(rng.below(4) == 0),
+                },
+                (false, 6) => Act::Wheel {
+                    at: p,
+                    lines: (rng.unit() - 0.5) * 6.0,
+                    mods,
+                },
                 (false, 7) => Act::Key {
-                    key: [Key::Up, Key::Down, Key::Left, Key::Right, Key::Home, Key::End, Key::Escape][rng.below(7)],
+                    key: [
+                        Key::Up,
+                        Key::Down,
+                        Key::Left,
+                        Key::Right,
+                        Key::Home,
+                        Key::End,
+                        Key::Escape,
+                    ][rng.below(7)],
                     mods,
                 },
                 (false, _) => Act::Exit,
                 (true, 0..=5) => Act::Move { at: p, mods },
-                (true, 6) => Act::Key { key: Key::Escape, mods },
+                (true, 6) => Act::Key {
+                    key: Key::Escape,
+                    mods,
+                },
                 (true, _) => Act::Release,
             };
             ui.act(act);
@@ -440,7 +678,10 @@ pub fn sessions(project: &str, make: &impl Fn() -> FaceDriver, seeds: core::ops:
                 _ => pressed,
             };
             let fail = |why: String| -> ! {
-                panic!("{project}: session seed {seed}, step {step} ({act}): {why}\nreplay:\n{}", ui.trace());
+                panic!(
+                    "{project}: session seed {seed}, step {step} ({act}): {why}\nreplay:\n{}",
+                    ui.trace()
+                );
             };
             for (name, id) in ui.table_params() {
                 let n = ui.normalized(id);
@@ -449,8 +690,12 @@ pub fn sessions(project: &str, make: &impl Fn() -> FaceDriver, seeds: core::ops:
                 }
             }
             match act {
-                Act::Release if ui.active().is_some() || ui.runtime().dragging().is_some() => fail("a drag is stuck after release".into()),
-                Act::Exit if ui.runtime().dragging().is_none() && ui.runtime().hovered().is_some() => {
+                Act::Release if ui.active().is_some() || ui.runtime().dragging().is_some() => {
+                    fail("a drag is stuck after release".into())
+                }
+                Act::Exit
+                    if ui.runtime().dragging().is_none() && ui.runtime().hovered().is_some() =>
+                {
                     fail("the hover stays after the pointer left".into())
                 }
                 _ => {}
@@ -463,7 +708,10 @@ pub fn sessions(project: &str, make: &impl Fn() -> FaceDriver, seeds: core::ops:
         }
         ui.act(Act::Release);
         if let Err(e) = bracketed(&ui.edits()) {
-            panic!("{project}: session seed {seed}, after the last release: {e}\nreplay:\n{}", ui.trace());
+            panic!(
+                "{project}: session seed {seed}, after the last release: {e}\nreplay:\n{}",
+                ui.trace()
+            );
         }
     }
 }

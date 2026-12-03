@@ -571,7 +571,8 @@ impl GummelPoon {
     pub fn charges(&self, vbe: f64, vbc: f64) -> BjtCharges {
         let s = self.polarity.sign();
         let t = self.transport(s * vbe, s * vbc);
-        self.intrinsic_charges(s * vbe, s * vbc, &t).mirrored(self.polarity)
+        self.intrinsic_charges(s * vbe, s * vbc, &t)
+            .mirrored(self.polarity)
     }
 
     /// [`Bjt::currents`] and [`charges`](Self::charges) from one
@@ -582,7 +583,8 @@ impl GummelPoon {
         let (vbe, vbc) = (s * vbe, s * vbc);
         let t = self.transport(vbe, vbc);
         (
-            self.intrinsic_currents(vbe, vbc, &t).mirrored(self.polarity),
+            self.intrinsic_currents(vbe, vbc, &t)
+                .mirrored(self.polarity),
             self.intrinsic_charges(vbe, vbc, &t).mirrored(self.polarity),
         )
     }
@@ -592,7 +594,9 @@ impl GummelPoon {
     #[inline]
     pub fn external_base_charge(&self, vbx: f64) -> (f64, f64) {
         let s = self.polarity.sign();
-        let law = self.collector_capacitance.scaled(1.0 - self.base_collector_fraction);
+        let law = self
+            .collector_capacitance
+            .scaled(1.0 - self.base_collector_fraction);
         let (q, c) = law.charge(s * vbx);
         (s * q, c)
     }
@@ -619,7 +623,11 @@ impl GummelPoon {
         } = self.forward_transit;
         let (mut cbe, mut gbe, mut cross) = (t.ibe, t.gbe, 0.0);
         if tf != 0.0 && vbe > 0.0 {
-            let ovtf = if vtf.is_finite() && vtf != 0.0 { 1.0 / (1.44 * vtf) } else { 0.0 };
+            let ovtf = if vtf.is_finite() && vtf != 0.0 {
+                1.0 / (1.44 * vtf)
+            } else {
+                0.0
+            };
             let (mut argtf, mut arg2, mut arg3) = (0.0, 0.0, 0.0);
             if xtf != 0.0 {
                 argtf = xtf;
@@ -639,7 +647,9 @@ impl GummelPoon {
             cross = tf * (arg3 - cbe * t.dqb_dvbc) / t.qb;
         }
         let (qe, ce) = self.emitter_capacitance.charge(vbe);
-        let law = self.collector_capacitance.scaled(self.base_collector_fraction);
+        let law = self
+            .collector_capacitance
+            .scaled(self.base_collector_fraction);
         let (qc, cc) = law.charge(vbc);
         let tr = self.reverse_transit_seconds;
         BjtCharges {
@@ -658,7 +668,10 @@ impl GummelPoon {
         let is = self.saturation_amps;
         let (ibe, gbe) = junction::current_and_conductance(vbe, is, self.forward_emission * vt);
         let (ibc, gbc) = junction::current_and_conductance(vbc, is, self.reverse_emission * vt);
-        let (inv_vaf, inv_var) = (1.0 / self.forward_early_volts, 1.0 / self.reverse_early_volts);
+        let (inv_vaf, inv_var) = (
+            1.0 / self.forward_early_volts,
+            1.0 / self.reverse_early_volts,
+        );
         let (oik, oikr) = (1.0 / self.forward_knee_amps, 1.0 / self.reverse_knee_amps);
         let q1 = 1.0 / (1.0 - inv_vaf * vbc - inv_var * vbe);
         let (qb, dqb_dvbe, dqb_dvbc) = if oik == 0.0 && oikr == 0.0 {
@@ -689,9 +702,16 @@ impl GummelPoon {
     #[inline]
     fn intrinsic_currents(&self, vbe: f64, vbc: f64, t: &Transport) -> BjtCurrents {
         let vt = self.thermal_volts;
-        let (iben, gben) = leakage(vbe, self.emitter_leakage_amps, self.emitter_leakage_emission * vt);
-        let (ibcn, gbcn) =
-            leakage(vbc, self.collector_leakage_amps, self.collector_leakage_emission * vt);
+        let (iben, gben) = leakage(
+            vbe,
+            self.emitter_leakage_amps,
+            self.emitter_leakage_emission * vt,
+        );
+        let (ibcn, gbcn) = leakage(
+            vbc,
+            self.collector_leakage_amps,
+            self.collector_leakage_emission * vt,
+        );
         let Transport {
             ibe,
             gbe,
@@ -734,7 +754,8 @@ impl Bjt for GummelPoon {
         let s = self.polarity.sign();
         let (vbe, vbc) = (s * vbe, s * vbc);
         let t = self.transport(vbe, vbc);
-        self.intrinsic_currents(vbe, vbc, &t).mirrored(self.polarity)
+        self.intrinsic_currents(vbe, vbc, &t)
+            .mirrored(self.polarity)
     }
 
     #[inline]

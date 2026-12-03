@@ -11,7 +11,11 @@ use super::options::Range;
 /// Seconds a track's clips span, first start to last end.
 pub fn track_span(t: &Track, tempo: f64) -> Option<(f64, f64)> {
     let start = t.clips.iter().map(|c| c.start).min_by(f64::total_cmp)?;
-    let end = t.clips.iter().map(|c| c.end(tempo)).max_by(f64::total_cmp)?;
+    let end = t
+        .clips
+        .iter()
+        .map(|c| c.end(tempo))
+        .max_by(f64::total_cmp)?;
     Some((start * 60.0 / tempo, end * 60.0 / tempo))
 }
 
@@ -21,29 +25,59 @@ pub fn track_span(t: &Track, tempo: f64) -> Option<(f64, f64)> {
 /// silence to the end of the render.
 pub fn song_end(tracks: &[Track], tempo: f64) -> f64 {
     let soloing = tracks.iter().any(|t| t.solo);
-    tracks.iter().filter(|t| !t.mute && (!soloing || t.solo)).filter_map(|t| track_span(t, tempo)).map(|s| s.1).fold(0.0, f64::max)
+    tracks
+        .iter()
+        .filter(|t| !t.mute && (!soloing || t.solo))
+        .filter_map(|t| track_span(t, tempo))
+        .map(|s| s.1)
+        .fold(0.0, f64::max)
 }
 
 /// `range` in seconds.
 pub fn range_seconds(range: Range, t: &Transport, tracks: &[Track]) -> Result<(f64, f64), String> {
     let (a, b) = match range {
         Range::Song => (0.0, song_end(tracks, t.tempo)),
-        Range::Loop => (t.seconds(t.loop_start), t.seconds(t.loop_start + t.loop_len)),
+        Range::Loop => (
+            t.seconds(t.loop_start),
+            t.seconds(t.loop_start + t.loop_len),
+        ),
         Range::Beats(a, b) => (t.seconds(a.max(0.0)), t.seconds(b)),
     };
-    if b > a { Ok((a, b)) } else { Err("nothing to export: the range is empty".into()) }
+    if b > a {
+        Ok((a, b))
+    } else {
+        Err("nothing to export: the range is empty".into())
+    }
 }
 
 /// A frozen track's audio as regions, if it is frozen and the file is
 /// open: the whole file from the freeze's start, or, for a freeze that
 /// keeps only what is heard, one region a span.
-pub fn frozen_region(t: &Track, media: &Library, sample_rate: f64, tempo: f64) -> Option<Vec<Region>> {
+pub fn frozen_region(
+    t: &Track,
+    media: &Library,
+    sample_rate: f64,
+    tempo: f64,
+) -> Option<Vec<Region>> {
     let m = media.get(t.frozen.as_deref()?)?;
-    let start = t.frozen_start.map(|beat| beat * 60.0 / tempo).or_else(|| track_span(t, tempo).map(|r| r.0))?;
+    let start = t
+        .frozen_start
+        .map(|beat| beat * 60.0 / tempo)
+        .or_else(|| track_span(t, tempo).map(|r| r.0))?;
     let start = (start * sample_rate).round() as u64;
-    let region = |at: u64, offset: u64, len: u64| Region { audio: m.audio.clone(), start: start + at, offset, len, fade_in: 0, fade_out: 0 };
+    let region = |at: u64, offset: u64, len: u64| Region {
+        audio: m.audio.clone(),
+        start: start + at,
+        offset,
+        len,
+        fade_in: 0,
+        fade_out: 0,
+    };
     Some(match &m.spans {
-        Some(spans) => spans.iter().map(|s| region(s.at, s.offset, s.len)).collect(),
+        Some(spans) => spans
+            .iter()
+            .map(|s| region(s.at, s.offset, s.len))
+            .collect(),
         None => vec![region(0, 0, m.audio.frames())],
     })
 }
@@ -55,7 +89,20 @@ mod song_end_tests {
 
     fn track(id: u32, end_beats: f64) -> Track {
         let mut t = Track::new(id, Kind::Audio, String::new());
-        t.clips.push(Clip { id, name: String::new(), file: "a.wav".into(), start: 0.0, offset: 0.0, length: end_beats * 0.5, fade_in: 0.0, fade_out: 0.0, notes: Default::default(), expression: Vec::new(), transpose: 0, detune: 0 });
+        t.clips.push(Clip {
+            id,
+            name: String::new(),
+            file: "a.wav".into(),
+            start: 0.0,
+            offset: 0.0,
+            length: end_beats * 0.5,
+            fade_in: 0.0,
+            fade_out: 0.0,
+            notes: Default::default(),
+            expression: Vec::new(),
+            transpose: 0,
+            detune: 0,
+        });
         t
     }
 

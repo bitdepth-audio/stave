@@ -63,7 +63,10 @@ fn resampling_lands_on_the_analytic_response_and_keeps_the_gain() {
         for (m, &got) in h.iter().enumerate() {
             let want = scale * analytic(m as f64 / to);
             let err = (f64::from(got) - want).abs() / peak;
-            assert!(err < 1e-4, "{from} → {to}: tap {m} is {got}, want {want} ({err:e})");
+            assert!(
+                err < 1e-4,
+                "{from} → {to}: tap {m} is {got}, want {want} ({err:e})"
+            );
             worst = worst.max(err);
         }
         let source = ir.path(0, 0).unwrap();
@@ -146,7 +149,10 @@ fn minimum_phase_keeps_each_path_magnitude_and_moves_its_energy_first() {
         let (eh, em) = (energy(h), energy(m));
         let total = eh[eh.len() - 1];
         assert!(eh.iter().zip(&em).all(|(a, b)| *b >= a - 1e-5 * total));
-        assert!(em[10] > 0.5 * total, "lane {lane}: the energy arrives at once");
+        assert!(
+            em[10] > 0.5 * total,
+            "lane {lane}: the energy arrives at once"
+        );
     }
     println!("minimum phase: magnitude within {worst:.1e} dB");
 }
@@ -174,17 +180,24 @@ fn channels_map_onto_layouts() {
 #[test]
 #[cfg_attr(miri, ignore)]
 fn the_convolver_resamples_a_recorded_response_at_prepare() {
-    let ir = ImpulseResponse::from_channels(&[&sampled(96_000.0)], SampleRate::new(96_000.0))
-        .unwrap();
+    let ir =
+        ImpulseResponse::from_channels(&[&sampled(96_000.0)], SampleRate::new(96_000.0)).unwrap();
     let mut conv = Convolver::non_uniform(&ir, 16, 128, Head::Direct);
     for rate in [48_000.0f32, 96_000.0, 44_100.0, 48_000.0] {
         conv.prepare(rate);
         let want = ir.resampled(SampleRate::new(rate));
         let want = want.path(0, 0).unwrap();
-        assert_eq!(conv.tail(), Tail::Samples(want.len() as u32 - 1), "at {rate}");
+        assert_eq!(
+            conv.tail(),
+            Tail::Samples(want.len() as u32 - 1),
+            "at {rate}"
+        );
         for (i, &w) in want.iter().enumerate() {
             let y = conv.tick(if i == 0 { 1.0 } else { 0.0 });
-            assert!((y - w).abs() < 1e-5, "at {rate}: sample {i} is {y}, want {w}");
+            assert!(
+                (y - w).abs() < 1e-5,
+                "at {rate}: sample {i} is {y}, want {w}"
+            );
         }
     }
 }

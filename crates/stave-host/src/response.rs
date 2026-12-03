@@ -3,10 +3,10 @@
 //! same answer at any block size, on any machine, with nothing else
 //! playing.
 
-use crate::instance::Instance;
-use crate::opened::OpenError;
-use crate::note::NoteSchedule;
 use crate::drive::Driver;
+use crate::instance::Instance;
+use crate::note::NoteSchedule;
+use crate::opened::OpenError;
 use stave_measure::signal::{db_to_amp, Gate, LogSweep, Signal};
 use stave_measure::transfer::{self, TransferFunction};
 use stave_measure::{AUDIBLE_MAX_HZ, AUDIBLE_MIN_HZ};

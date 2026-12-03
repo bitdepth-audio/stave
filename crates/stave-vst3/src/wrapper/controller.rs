@@ -147,10 +147,7 @@ pub(super) unsafe extern "C" fn ec_get_param_string_by_value<P: Vst3Export>(
             let Some(p) = table.by_id(stave_core::ParamId(id)) else {
                 return inst.answer("getParamStringByValue", Err(CallError::UnknownParamId(id)));
             };
-            write_utf16_name(
-                dst,
-                &p.format(p.denormalize(value_normalized)),
-            );
+            write_utf16_name(dst, &p.format(p.denormalize(value_normalized)));
             K_RESULT_OK
         },
     )

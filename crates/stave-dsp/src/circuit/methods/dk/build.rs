@@ -4,14 +4,14 @@
 use super::adaa;
 use super::devices::{Charge, Device, Nonlinear, Slot, SHUNT};
 use super::solve::{Health, Settings, Workspace};
+use super::variable::{Stamp, Varying};
 use super::{pin, Capacitor, ChargeLink, Dk, Inductor, Input, NoiseSite, Pin, Site};
 use crate::circuit::devices::bjt::Substrate;
-use crate::circuit::methods::adaa::Antialiasing;
-use super::variable::{Stamp, Varying};
-use crate::circuit::variable::{BranchKind, Variables};
 use crate::circuit::devices::opamp::{Amp, Macromodel};
+use crate::circuit::methods::adaa::Antialiasing;
 use crate::circuit::netlist::expr::{Dual, Tape};
 use crate::circuit::netlist::{ElementKind, Netlist, NetlistError, Probe};
+use crate::circuit::variable::{BranchKind, Variables};
 use crate::kernel::node::Tail;
 
 pub(super) struct Builder<'a> {
@@ -103,7 +103,10 @@ impl<'a> Builder<'a> {
 
     /// A noise site: `column` its `Bu` entries.
     fn noise(&mut self, site: Site, column: &[(Pin, f64)]) {
-        let column = column.iter().filter_map(|&(r, x)| r.map(|r| (r, x))).collect();
+        let column = column
+            .iter()
+            .filter_map(|&(r, x)| r.map(|r| (r, x)))
+            .collect();
         self.noise_sites.push(NoiseSite {
             element: self.element.clone(),
             site,
@@ -153,7 +156,8 @@ impl<'a> Builder<'a> {
         outputs: &[&[(Pin, f64)]],
         charges: &[(Slot, Pin, Pin)],
     ) {
-        let mut controls: Vec<(usize, f64)> = controls.iter().map(|&(a, b)| self.control(a, b)).collect();
+        let mut controls: Vec<(usize, f64)> =
+            controls.iter().map(|&(a, b)| self.control(a, b)).collect();
         let output = self.nq;
         for (o, column) in outputs.iter().enumerate() {
             for &(row, x) in column.iter() {
@@ -166,10 +170,13 @@ impl<'a> Builder<'a> {
         let mut stored = Vec::new();
         for &(slot, a, b) in charges {
             let global = self.control(a, b);
-            let local = controls.iter().position(|&c| c == global).unwrap_or_else(|| {
-                controls.push(global);
-                controls.len() - 1
-            });
+            let local = controls
+                .iter()
+                .position(|&c| c == global)
+                .unwrap_or_else(|| {
+                    controls.push(global);
+                    controls.len() - 1
+                });
             self.charges.push(ChargeLink {
                 device: self.devices.len(),
                 slot: stored.len(),
@@ -199,7 +206,10 @@ impl<'a> Builder<'a> {
         });
     }
 
-    fn expression(name: &str, expression: &crate::circuit::netlist::Expr) -> Result<Device, NetlistError> {
+    fn expression(
+        name: &str,
+        expression: &crate::circuit::netlist::Expr,
+    ) -> Result<Device, NetlistError> {
         let tape = Tape::compile(expression).ok_or_else(|| NetlistError::Unsupported {
             element: name.to_string(),
             reason: "reads more than four node voltages".into(),
@@ -231,22 +241,25 @@ impl<'a> Builder<'a> {
         // A variable resistor is a branch, so its resistance is one entry.
         let variables = Variables::new(netlist)?;
         let varies = |name: &str, kind: BranchKind| {
-            variables.branch(name).filter(|&j| variables.branches[j].kind == kind)
+            variables
+                .branch(name)
+                .filter(|&j| variables.branches[j].kind == kind)
         };
         let mut stamps = vec![None; variables.branches.len()];
         let mut row = vec![0; elements.len()];
         for (i, e) in elements.iter().enumerate() {
-            let variable_resistor =
-                matches!(e.kind, ElementKind::Resistor { .. }) && varies(&e.name, BranchKind::Resistor).is_some();
+            let variable_resistor = matches!(e.kind, ElementKind::Resistor { .. })
+                && varies(&e.name, BranchKind::Resistor).is_some();
             if variable_resistor
                 || matches!(
-                e.kind,
-                ElementKind::VoltageSource { .. }
-                    | ElementKind::VoltageControlledVoltage { .. }
-                    | ElementKind::BehaviouralVoltage { .. }
-                    | ElementKind::Inductor { .. }
-                    | ElementKind::OpAmp { .. }
-            ) {
+                    e.kind,
+                    ElementKind::VoltageSource { .. }
+                        | ElementKind::VoltageControlledVoltage { .. }
+                        | ElementKind::BehaviouralVoltage { .. }
+                        | ElementKind::Inductor { .. }
+                        | ElementKind::OpAmp { .. }
+                )
+            {
                 row[i] = next;
                 next += 1;
             }
@@ -256,9 +269,14 @@ impl<'a> Builder<'a> {
             let name = e.name.as_str();
             self.element.clone_from(&e.name);
             match &e.kind {
-                ElementKind::Resistor { a, b, ohms } if varies(name, BranchKind::Resistor).is_some() => {
+                ElementKind::Resistor { a, b, ohms }
+                    if varies(name, BranchKind::Resistor).is_some() =>
+                {
                     if *ohms < 0.0 || !ohms.is_finite() {
-                        return Err(unsupported(name, "a variable resistor needs finite, non-negative ohms"));
+                        return Err(unsupported(
+                            name,
+                            "a variable resistor needs finite, non-negative ohms",
+                        ));
                     }
                     self.branch(pin(*a), pin(*b), row[i]);
                     self.add(Some(row[i]), Some(row[i]), -ohms);
@@ -332,7 +350,9 @@ impl<'a> Builder<'a> {
                     let c = control.to_ascii_lowercase();
                     let j = elements
                         .iter()
-                        .position(|e| e.name == c && matches!(e.kind, ElementKind::VoltageSource { .. }))
+                        .position(|e| {
+                            e.name == c && matches!(e.kind, ElementKind::VoltageSource { .. })
+                        })
                         .ok_or(NetlistError::UnknownElement { name: c })?;
                     self.add(pin(*a), Some(row[j]), *gain);
                     self.add(pin(*b), Some(row[j]), -gain);
@@ -358,13 +378,22 @@ impl<'a> Builder<'a> {
                     let k = pin(*cathode);
                     self.conductance(junction, k, SHUNT + gmin);
                     let model = diode.junction();
-                    let stored: &[(Slot, Pin, Pin)] =
-                        if model.stores_charge() { &[(Slot::Junction, junction, k)] } else { &[] };
+                    let stored: &[(Slot, Pin, Pin)] = if model.stores_charge() {
+                        &[(Slot::Junction, junction, k)]
+                    } else {
+                        &[]
+                    };
                     // Shot noise beside the junction's current (the
                     // device's first output, from `junction` to `k`, less
                     // the shunt the method adds and takes out again).
                     let control = self.control(junction, k);
-                    self.noise(Site::Shot { output: self.nq, control }, &[(junction, -1.0), (k, 1.0)]);
+                    self.noise(
+                        Site::Shot {
+                            output: self.nq,
+                            control,
+                        },
+                        &[(junction, -1.0), (k, 1.0)],
+                    );
                     self.device(
                         Device::Diode(model),
                         &[(junction, k)],
@@ -440,7 +469,12 @@ impl<'a> Builder<'a> {
                                 farads: Macromodel::COMPENSATION_FARADS,
                                 initial_volts: 0.0,
                             });
-                            self.device(Device::OpAmp(stage), &[(plus, minus), (n, None)], &[&[(n, 1.0)]], &[]);
+                            self.device(
+                                Device::OpAmp(stage),
+                                &[(plus, minus), (n, None)],
+                                &[&[(n, 1.0)]],
+                                &[],
+                            );
                         }
                     }
                 }
@@ -490,8 +524,12 @@ impl<'a> Builder<'a> {
                         (Slot::ExternalBase, pin(*base), c),
                         (Slot::Substrate, pin(*substrate), meets),
                     ];
-                    let stored: Vec<_> =
-                        all.into_iter().zip(bjt.stored_charges()).filter(|(_, s)| *s).map(|(c, _)| c).collect();
+                    let stored: Vec<_> = all
+                        .into_iter()
+                        .zip(bjt.stored_charges())
+                        .filter(|(_, s)| *s)
+                        .map(|(c, _)| c)
+                        .collect();
                     self.device(
                         Device::Bjt(*bjt),
                         &[(b, e), (b, c)],
@@ -511,8 +549,12 @@ impl<'a> Builder<'a> {
                     self.conductance(g, s, SHUNT + gmin);
                     self.conductance(g, d, SHUNT + gmin);
                     let all = [(Slot::GateSource, g, s), (Slot::GateDrain, g, d)];
-                    let stored: Vec<_> =
-                        all.into_iter().zip(jfet.stored_charges()).filter(|(_, s)| *s).map(|(c, _)| c).collect();
+                    let stored: Vec<_> = all
+                        .into_iter()
+                        .zip(jfet.stored_charges())
+                        .filter(|(_, s)| *s)
+                        .map(|(c, _)| c)
+                        .collect();
                     self.device(
                         Device::Jfet(*jfet),
                         &[(g, s), (g, d)],
@@ -564,7 +606,9 @@ impl<'a> Builder<'a> {
                     let device = Self::expression(name, expression)?;
                     let column = [(a, -1.0), (b, 1.0)];
                     if expression.controls().is_empty() {
-                        let Device::Expression { tape, stack } = device else { unreachable!() };
+                        let Device::Expression { tape, stack } = device else {
+                            unreachable!()
+                        };
                         self.input(name, Input::Expression { tape, stack }, 0.0, &column);
                     } else {
                         let controls = control_pins(expression);
@@ -576,7 +620,9 @@ impl<'a> Builder<'a> {
                     let device = Self::expression(name, expression)?;
                     let column = [(Some(row[i]), 1.0)];
                     if expression.controls().is_empty() {
-                        let Device::Expression { tape, stack } = device else { unreachable!() };
+                        let Device::Expression { tape, stack } = device else {
+                            unreachable!()
+                        };
                         self.input(name, Input::Expression { tape, stack }, 0.0, &column);
                     } else {
                         let controls = control_pins(expression);
@@ -588,7 +634,9 @@ impl<'a> Builder<'a> {
         let stamps = stamps
             .into_iter()
             .collect::<Option<Vec<_>>>()
-            .ok_or_else(|| unsupported("netlist", "a variable names an element the netlist lacks"))?;
+            .ok_or_else(|| {
+                unsupported("netlist", "a variable names an element the netlist lacks")
+            })?;
         let n = self.n;
         let (nu, nq, nv) = (self.inputs.len(), self.nq, self.controls.len());
         let dense = |triplets: &[(usize, usize, f64)], cols: usize| {
@@ -663,7 +711,9 @@ fn internal_nodes(kind: &ElementKind) -> [bool; 3] {
     match kind {
         ElementKind::Diode { diode, .. } => ohmic([diode.series_ohms, 0.0, 0.0]),
         ElementKind::OpAmp { amp, .. } => [matches!(amp, Amp::Macromodel(_)), false, false],
-        ElementKind::Bjt { bjt, .. } => ohmic([bjt.collector_ohms, bjt.base_ohms, bjt.emitter_ohms]),
+        ElementKind::Bjt { bjt, .. } => {
+            ohmic([bjt.collector_ohms, bjt.base_ohms, bjt.emitter_ohms])
+        }
         ElementKind::Jfet { jfet, .. } => ohmic([jfet.drain_ohms, 0.0, jfet.source_ohms]),
         ElementKind::Mosfet { mosfet, .. } => ohmic([mosfet.drain_ohms, 0.0, mosfet.source_ohms]),
         _ => [false; 3],

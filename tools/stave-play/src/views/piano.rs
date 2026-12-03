@@ -129,7 +129,10 @@ pub fn draw(
                 );
                 black_rects.push((r, pitch));
             } else {
-                let r = Rect::from_min_size(Pos2::new(x, keys.min.y), Vec2::new(white_w, keys.height()));
+                let r = Rect::from_min_size(
+                    Pos2::new(x, keys.min.y),
+                    Vec2::new(white_w, keys.height()),
+                );
                 white_rects.push((r, pitch));
             }
         }
@@ -165,7 +168,11 @@ pub fn draw(
 
     let lit = |pitch: &i16| held_notes.contains(pitch) || mouse_note == Some(*pitch);
     for (r, pitch) in &white_rects {
-        let fill = if lit(pitch) { accent } else { Color32::from_rgb(236, 232, 224) };
+        let fill = if lit(pitch) {
+            accent
+        } else {
+            Color32::from_rgb(236, 232, 224)
+        };
         painter.rect_filled(r.shrink2(Vec2::new(0.5, 0.0)), 2.0, fill);
         if (*pitch % 12) == 0 && white_w >= 16.0 {
             painter.text(
@@ -224,7 +231,10 @@ mod tests {
             let _ = ctx.run(input, |c| out = keyboard_held(c, 4));
             out
         };
-        assert_eq!(held(egui::Modifiers::NONE), HashSet::from([midi_from_semi(4, 11)]));
+        assert_eq!(
+            held(egui::Modifiers::NONE),
+            HashSet::from([midi_from_semi(4, 11)])
+        );
         // Release, then the same key under Cmd: a shortcut, not a note.
         let _ = ctx.run(
             egui::RawInput {

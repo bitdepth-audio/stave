@@ -31,12 +31,23 @@ pub(super) fn flow(embouchure: f64, opening: f64, delta: f64) -> f64 {
 /// in `s`); a lip's is the given `opening` (a quadratic: closed form).
 /// Returns `(Δ, u, iterations)`.
 #[inline]
-pub(super) fn solve(reed: bool, embouchure: f64, opening: f64, blow: f64, q: f64, h: f64) -> (f64, f64, u32) {
+pub(super) fn solve(
+    reed: bool,
+    embouchure: f64,
+    opening: f64,
+    blow: f64,
+    q: f64,
+    h: f64,
+) -> (f64, f64, u32) {
     let r = blow - q;
     let k = h * embouchure;
     if !reed {
         let k = k * opening.max(0.0);
-        let s = if r >= 0.0 { 0.5 * (-k + (k * k + 4.0 * r).sqrt()) } else { 0.5 * (k - (k * k - 4.0 * r).sqrt()) };
+        let s = if r >= 0.0 {
+            0.5 * (-k + (k * k + 4.0 * r).sqrt())
+        } else {
+            0.5 * (k - (k * k - 4.0 * r).sqrt())
+        };
         let delta = s * s.abs();
         return (delta, flow(embouchure, opening, delta), 0);
     }
@@ -47,10 +58,21 @@ pub(super) fn solve(reed: bool, embouchure: f64, opening: f64, blow: f64, q: f64
     // f(s) = s|s| + k (1 − s|s|) s − r, increasing; bracket it.
     let f = |s: f64| {
         let d = s * s.abs();
-        (d + k * (1.0 - d) * s - r, 2.0 * s.abs() + k * (1.0 - 3.0 * d))
+        (
+            d + k * (1.0 - d) * s - r,
+            2.0 * s.abs() + k * (1.0 - 3.0 * d),
+        )
     };
-    let (mut lo, mut hi) = if r >= 0.0 { (0.0, 1.0) } else { (-(-r).sqrt(), 0.0) };
-    let mut s = if r >= 0.0 { r.sqrt().min(1.0) * 0.5 } else { 0.5 * lo };
+    let (mut lo, mut hi) = if r >= 0.0 {
+        (0.0, 1.0)
+    } else {
+        (-(-r).sqrt(), 0.0)
+    };
+    let mut s = if r >= 0.0 {
+        r.sqrt().min(1.0) * 0.5
+    } else {
+        0.5 * lo
+    };
     let mut iterations = 0;
     for _ in 0..40 {
         iterations += 1;
@@ -61,7 +83,11 @@ pub(super) fn solve(reed: bool, embouchure: f64, opening: f64, blow: f64, q: f64
             hi = s;
         }
         let newton = if slope > 0.0 { s - v / slope } else { f64::NAN };
-        let next = if newton > lo && newton < hi { newton } else { 0.5 * (lo + hi) };
+        let next = if newton > lo && newton < hi {
+            newton
+        } else {
+            0.5 * (lo + hi)
+        };
         let done = (next - s).abs() <= 1e-13;
         s = next;
         if done {

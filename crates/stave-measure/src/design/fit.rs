@@ -178,7 +178,10 @@ impl Budget {
 impl Default for Budget {
     /// 0.1 dB and 1°: a just-noticeable level difference with margin.
     fn default() -> Self {
-        Self { db: 0.1, degrees: 1.0 }
+        Self {
+            db: 0.1,
+            degrees: 1.0,
+        }
     }
 }
 
@@ -202,7 +205,16 @@ pub enum Target {
 impl Target {
     /// A magnitude response: `(hz, dB)` within `budget_db`.
     pub fn response(table: &[(f64, f64)], budget_db: f64) -> Self {
-        Self::Points(table.iter().map(|&(hz, value)| Point { quantity: Quantity::ResponseDb { hz }, value, budget: budget_db }).collect())
+        Self::Points(
+            table
+                .iter()
+                .map(|&(hz, value)| Point {
+                    quantity: Quantity::ResponseDb { hz },
+                    value,
+                    budget: budget_db,
+                })
+                .collect(),
+        )
     }
 
     /// A phase response: `(hz, degrees)` within `budget_degrees`.
@@ -210,7 +222,11 @@ impl Target {
         Self::Points(
             table
                 .iter()
-                .map(|&(hz, value)| Point { quantity: Quantity::PhaseDegrees { hz }, value, budget: budget_degrees })
+                .map(|&(hz, value)| Point {
+                    quantity: Quantity::PhaseDegrees { hz },
+                    value,
+                    budget: budget_degrees,
+                })
                 .collect(),
         )
     }
@@ -221,7 +237,15 @@ impl Target {
         Self::Points(
             table
                 .iter()
-                .map(|&(amplitude, value)| Point { quantity: Quantity::HarmonicDb { hz, amplitude, harmonic }, value, budget: budget_db })
+                .map(|&(amplitude, value)| Point {
+                    quantity: Quantity::HarmonicDb {
+                        hz,
+                        amplitude,
+                        harmonic,
+                    },
+                    value,
+                    budget: budget_db,
+                })
                 .collect(),
         )
     }
@@ -231,20 +255,34 @@ impl Target {
         Self::Points(
             table
                 .iter()
-                .map(|&(amplitude, value)| Point { quantity: Quantity::ThdDb { hz, amplitude }, value, budget: budget_db })
+                .map(|&(amplitude, value)| Point {
+                    quantity: Quantity::ThdDb { hz, amplitude },
+                    value,
+                    budget: budget_db,
+                })
                 .collect(),
         )
     }
 
     /// Another model (`design` at `values`) measured at `quantities`.
-    pub fn measured<D: Design>(design: &D, values: &[f64], quantities: &[Quantity], bench: &Bench, budget: Budget) -> Result<Self, Error> {
+    pub fn measured<D: Design>(
+        design: &D,
+        values: &[f64],
+        quantities: &[Quantity],
+        bench: &Bench,
+        budget: Budget,
+    ) -> Result<Self, Error> {
         let mut subject = design.build(values)?;
         let read = measure(&mut subject, quantities, bench);
         Ok(Self::Points(
             quantities
                 .iter()
                 .zip(read)
-                .map(|(q, value)| Point { quantity: *q, value, budget: budget.of(q) })
+                .map(|(q, value)| Point {
+                    quantity: *q,
+                    value,
+                    budget: budget.of(q),
+                })
                 .collect(),
         ))
     }
@@ -264,7 +302,19 @@ impl Target {
     /// Leave the first `samples` of a capture out of the comparison.
     pub fn skipping(self, samples: usize) -> Self {
         match self {
-            Self::Capture { input, output, sample_rate, budget, .. } => Self::Capture { input, output, sample_rate, budget, skip: samples },
+            Self::Capture {
+                input,
+                output,
+                sample_rate,
+                budget,
+                ..
+            } => Self::Capture {
+                input,
+                output,
+                sample_rate,
+                budget,
+                skip: samples,
+            },
             points => points,
         }
     }
@@ -377,7 +427,10 @@ impl Fit {
     /// A fitted (or fixed) parameter's value.
     pub fn value(&self, name: &str) -> Option<f64> {
         let name = name.to_ascii_lowercase();
-        self.parameters.iter().position(|p| *p == name).map(|i| self.values[i])
+        self.parameters
+            .iter()
+            .position(|p| *p == name)
+            .map(|i| self.values[i])
     }
 
     /// Within budget: an error of at most 1.
@@ -400,7 +453,8 @@ impl Fit {
     }
 
     fn worst_row(rows: &[Row]) -> Option<&Row> {
-        rows.iter().max_by(|a, b| a.error().abs().total_cmp(&b.error().abs()))
+        rows.iter()
+            .max_by(|a, b| a.error().abs().total_cmp(&b.error().abs()))
     }
 }
 
@@ -466,10 +520,24 @@ impl fmt::Display for Fit {
             )?;
         }
         if let Some(s) = &self.snapped {
-            let parts: Vec<String> = s.parts.iter().map(|(n, series, _, v)| format!("{n} {} ({})", e(*v), series.name())).collect();
-            writeln!(f, "  snapped   {}: error {:.3e} budgets, cost {:+.3e}", parts.join(", "), s.error, s.cost)?;
+            let parts: Vec<String> = s
+                .parts
+                .iter()
+                .map(|(n, series, _, v)| format!("{n} {} ({})", e(*v), series.name()))
+                .collect();
+            writeln!(
+                f,
+                "  snapped   {}: error {:.3e} budgets, cost {:+.3e}",
+                parts.join(", "),
+                s.error,
+                s.cost
+            )?;
         }
-        let stages: Vec<String> = self.stages.iter().map(|(p, err)| format!("p = {p}: {err:.3e}")).collect();
+        let stages: Vec<String> = self
+            .stages
+            .iter()
+            .map(|(p, err)| format!("p = {p}: {err:.3e}"))
+            .collect();
         write!(f, "  stages    {}", stages.join("; "))
     }
 }
@@ -495,14 +563,21 @@ fn run(subject: &mut dyn Subject, input: &[f64], rate: f64) -> Vec<f64> {
 
 /// The model's readings at `values`: the points' quantities, or the
 /// capture's output. `None` when it cannot be built.
-fn readings<D: Design>(design: &D, values: &[f64], target: &Target, bench: &Bench) -> Option<Vec<f64>> {
+fn readings<D: Design>(
+    design: &D,
+    values: &[f64],
+    target: &Target,
+    bench: &Bench,
+) -> Option<Vec<f64>> {
     let mut subject = design.build(values).ok()?;
     Some(match target {
         Target::Points(points) => {
             let quantities: Vec<Quantity> = points.iter().map(|p| p.quantity).collect();
             measure(&mut subject, &quantities, bench)
         }
-        Target::Capture { input, sample_rate, .. } => run(&mut subject, input, *sample_rate),
+        Target::Capture {
+            input, sample_rate, ..
+        } => run(&mut subject, input, *sample_rate),
     })
 }
 
@@ -510,15 +585,34 @@ fn readings<D: Design>(design: &D, values: &[f64], target: &Target, bench: &Benc
 fn residuals(target: &Target, read: Option<&[f64]>) -> Vec<f64> {
     match target {
         Target::Points(points) => match read {
-            Some(read) => points.iter().zip(read).map(|(p, &m)| row(p, m).error()).collect(),
+            Some(read) => points
+                .iter()
+                .zip(read)
+                .map(|(p, &m)| row(p, m).error())
+                .collect(),
             None => vec![f64::NAN; points.len()],
         },
-        Target::Capture { output, budget, skip, .. } => {
+        Target::Capture {
+            output,
+            budget,
+            skip,
+            ..
+        } => {
             let compared = output.len().saturating_sub(*skip).max(1);
-            let rms = (output[(*skip).min(output.len())..].iter().map(|v| v * v).sum::<f64>() / compared as f64).sqrt();
+            let rms = (output[(*skip).min(output.len())..]
+                .iter()
+                .map(|v| v * v)
+                .sum::<f64>()
+                / compared as f64)
+                .sqrt();
             let scale = 1.0 / (rms.max(f64::MIN_POSITIVE) * budget * (compared as f64).sqrt());
             match read {
-                Some(read) => output.iter().zip(read).skip(*skip).map(|(o, m)| (m - o) * scale).collect(),
+                Some(read) => output
+                    .iter()
+                    .zip(read)
+                    .skip(*skip)
+                    .map(|(o, m)| (m - o) * scale)
+                    .collect(),
                 None => vec![f64::NAN; compared],
             }
         }
@@ -549,23 +643,40 @@ fn halton(mut i: usize, b: usize) -> f64 {
 const PRIMES: [usize; 12] = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37];
 
 /// Fit `design`'s `free` parameters to `target` (see the module docs).
-pub fn fit<D: Design>(design: &D, free: &[Free], target: &Target, fitting: &Fitting) -> Result<Fit, Error> {
+pub fn fit<D: Design>(
+    design: &D,
+    free: &[Free],
+    target: &Target,
+    fitting: &Fitting,
+) -> Result<Fit, Error> {
     if free.is_empty() {
         return Err(Error::Empty("free parameters"));
     }
-    if matches!(target, Target::Points(p) if p.is_empty()) || matches!(target, Target::Capture { input, .. } if input.is_empty()) {
+    if matches!(target, Target::Points(p) if p.is_empty())
+        || matches!(target, Target::Capture { input, .. } if input.is_empty())
+    {
         return Err(Error::Empty("target"));
     }
     if let Target::Capture { input, output, .. } = target {
         if input.len() != output.len() {
-            return Err(Error::Build(format!("the capture's input has {} samples, its output {}", input.len(), output.len())));
+            return Err(Error::Build(format!(
+                "the capture's input has {} samples, its output {}",
+                input.len(),
+                output.len()
+            )));
         }
     }
     let nominal = super::nominal(design);
-    let index: Vec<usize> = free.iter().map(|p| super::index_of(design, &p.name)).collect::<Result<_, _>>()?;
+    let index: Vec<usize> = free
+        .iter()
+        .map(|p| super::index_of(design, &p.name))
+        .collect::<Result<_, _>>()?;
     for p in free {
         if p.lo >= p.hi || !p.lo.is_finite() || !p.hi.is_finite() {
-            return Err(Error::Build(format!("{}: bounds [{}, {}]", p.name, p.lo, p.hi)));
+            return Err(Error::Build(format!(
+                "{}: bounds [{}, {}]",
+                p.name, p.lo, p.hi
+            )));
         }
     }
     let bench = &fitting.bench;
@@ -576,7 +687,12 @@ pub fn fit<D: Design>(design: &D, free: &[Free], target: &Target, fitting: &Fitt
         }
         v
     };
-    let bounded = |starts: &[f64]| -> Vec<Bounded> { free.iter().zip(starts).map(|(p, &s)| Bounded::new(s, p.lo, p.hi)).collect() };
+    let bounded = |starts: &[f64]| -> Vec<Bounded> {
+        free.iter()
+            .zip(starts)
+            .map(|(p, &s)| Bounded::new(s, p.lo, p.hi))
+            .collect()
+    };
     let exponents: Vec<f64> = match target {
         Target::Points(_) => fitting.exponents.clone(),
         Target::Capture { .. } => vec![2.0],
@@ -607,9 +723,15 @@ pub fn fit<D: Design>(design: &D, free: &[Free], target: &Target, fitting: &Fitt
             residuals(target, readings(design, &v, target, bench).as_deref())
         };
         let mut stages = Vec::new();
-        let solution = lm::continuation(&bounded(&starts), &exponents, &objective, bench.threads, &mut |p, s| {
-            stages.push((p, score(target, &s.residuals)));
-        });
+        let solution = lm::continuation(
+            &bounded(&starts),
+            &exponents,
+            &objective,
+            bench.threads,
+            &mut |p, s| {
+                stages.push((p, score(target, &s.residuals)));
+            },
+        );
         let err = score(target, &solution.residuals);
         if best.as_ref().is_none_or(|(b, ..)| err < *b) {
             best = Some((err, solution, stages));
@@ -654,7 +776,9 @@ pub fn fit<D: Design>(design: &D, free: &[Free], target: &Target, fitting: &Fitt
 
 fn rows_of(target: &Target, read: Option<&[f64]>) -> Vec<Row> {
     match (target, read) {
-        (Target::Points(points), Some(read)) => points.iter().zip(read).map(|(p, &m)| row(p, m)).collect(),
+        (Target::Points(points), Some(read)) => {
+            points.iter().zip(read).map(|(p, &m)| row(p, m)).collect()
+        }
         (Target::Points(points), None) => points.iter().map(|p| row(p, f64::NAN)).collect(),
         (Target::Capture { .. }, _) => Vec::new(),
     }
@@ -664,14 +788,25 @@ fn rows_of(target: &Target, read: Option<&[f64]>) -> Vec<Row> {
 /// case: the swing about the capture's mean as the masker, full scale
 /// at its peak, aligned within ±1 ms).
 fn audibility(target: &Target, read: Option<&[f64]>) -> Result<Null, String> {
-    let Target::Capture { output, sample_rate, skip, .. } = target else {
+    let Target::Capture {
+        output,
+        sample_rate,
+        skip,
+        ..
+    } = target
+    else {
         return Err("not an audio-domain comparison (a response or a curve)".into());
     };
     let read = read.ok_or("the model could not be built")?;
     if *sample_rate < 32_000.0 {
-        return Err(format!("captured at {sample_rate:.0} Hz, under the ear model's 32 kHz"));
+        return Err(format!(
+            "captured at {sample_rate:.0} Hz, under the ear model's 32 kHz"
+        ));
     }
-    let (o, m) = (&output[(*skip).min(output.len())..], &read[(*skip).min(read.len())..]);
+    let (o, m) = (
+        &output[(*skip).min(output.len())..],
+        &read[(*skip).min(read.len())..],
+    );
     let mean = o.iter().sum::<f64>() / o.len().max(1) as f64;
     let r: Vec<f64> = o.iter().map(|v| v - mean).collect();
     let m: Vec<f64> = m.iter().map(|v| v - mean).collect();
@@ -679,24 +814,59 @@ fn audibility(target: &Target, read: Option<&[f64]>) -> Result<Null, String> {
     if peak.is_nan() || peak <= 0.0 || m.iter().any(|v| !v.is_finite()) {
         return Err("a silent capture or a non-finite model".into());
     }
-    Ok(null::between(&r, &m, *sample_rate, Playback::full_scale(peak), 1e-3))
+    Ok(null::between(
+        &r,
+        &m,
+        *sample_rate,
+        Playback::full_scale(peak),
+        1e-3,
+    ))
 }
 
 /// Snap the parts that ask for it (module docs); `None` when none do.
-fn snap<D: Design>(design: &D, free: &[Free], index: &[usize], values: &[f64], target: &Target, fitting: &Fitting, error: f64) -> Option<Snapped> {
-    let snapped: Vec<(usize, Series)> = free.iter().enumerate().filter_map(|(k, p)| p.series.map(|s| (k, s))).collect();
+fn snap<D: Design>(
+    design: &D,
+    free: &[Free],
+    index: &[usize],
+    values: &[f64],
+    target: &Target,
+    fitting: &Fitting,
+    error: f64,
+) -> Option<Snapped> {
+    let snapped: Vec<(usize, Series)> = free
+        .iter()
+        .enumerate()
+        .filter_map(|(k, p)| p.series.map(|s| (k, s)))
+        .collect();
     if snapped.is_empty() {
         return None;
     }
     let bench = &fitting.bench;
-    let evaluate = |v: &[f64]| score(target, &residuals(target, readings(design, v, target, bench).as_deref()));
-    let brackets: Vec<(f64, f64)> = snapped.iter().map(|&(k, s)| s.bracket(values[index[k]])).collect();
+    let evaluate = |v: &[f64]| {
+        score(
+            target,
+            &residuals(target, readings(design, v, target, bench).as_deref()),
+        )
+    };
+    let brackets: Vec<(f64, f64)> = snapped
+        .iter()
+        .map(|&(k, s)| s.bracket(values[index[k]]))
+        .collect();
     let combos: Vec<Vec<f64>> = if snapped.len() <= 8 {
         (0..1usize << snapped.len())
-            .map(|mask| brackets.iter().enumerate().map(|(j, &(lo, hi))| if mask >> j & 1 == 0 { lo } else { hi }).collect())
+            .map(|mask| {
+                brackets
+                    .iter()
+                    .enumerate()
+                    .map(|(j, &(lo, hi))| if mask >> j & 1 == 0 { lo } else { hi })
+                    .collect()
+            })
             .collect()
     } else {
-        vec![snapped.iter().map(|&(k, s)| s.nearest(values[index[k]])).collect()]
+        vec![snapped
+            .iter()
+            .map(|&(k, s)| s.nearest(values[index[k]]))
+            .collect()]
     };
     let with = |combo: &[f64]| -> Vec<f64> {
         let mut v = values.to_vec();
@@ -712,10 +882,15 @@ fn snap<D: Design>(design: &D, free: &[Free], index: &[usize], values: &[f64], t
         .map(|(_, c)| with(c))
         .expect("a combination");
     // Refit what is free but not snapped (a pot's rotation) around them.
-    let rest: Vec<usize> = (0..free.len()).filter(|k| free[*k].series.is_none()).collect();
+    let rest: Vec<usize> = (0..free.len())
+        .filter(|k| free[*k].series.is_none())
+        .collect();
     if !rest.is_empty() {
         let at: Vec<usize> = rest.iter().map(|&k| index[k]).collect();
-        let params: Vec<Bounded> = rest.iter().map(|&k| Bounded::new(best[index[k]], free[k].lo, free[k].hi)).collect();
+        let params: Vec<Bounded> = rest
+            .iter()
+            .map(|&k| Bounded::new(best[index[k]], free[k].lo, free[k].hi))
+            .collect();
         let base = best.clone();
         let objective = |z: &[f64]| -> Vec<f64> {
             let mut v = base.clone();
@@ -728,7 +903,13 @@ fn snap<D: Design>(design: &D, free: &[Free], index: &[usize], values: &[f64], t
             Target::Points(_) => fitting.exponents.clone(),
             Target::Capture { .. } => vec![2.0],
         };
-        let s = lm::continuation(&params, &exponents, &objective, bench.threads, &mut |_, _| {});
+        let s = lm::continuation(
+            &params,
+            &exponents,
+            &objective,
+            bench.threads,
+            &mut |_, _| {},
+        );
         for (&i, &x) in at.iter().zip(&s.values) {
             best[i] = x;
         }

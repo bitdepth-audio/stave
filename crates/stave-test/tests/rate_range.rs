@@ -96,8 +96,8 @@ enum Tier {
 
 const T0_ROBUST: [f32; 3] = [8_000.0, 44_100.0, 768_000.0];
 const T1_ROBUST: [f32; 15] = [
-    8_000.0, 11_025.0, 16_000.0, 22_050.0, 32_000.0, 44_100.0, 48_000.0, 88_200.0, 96_000.0, 176_400.0,
-    192_000.0, 352_800.0, 384_000.0, 705_600.0, 768_000.0,
+    8_000.0, 11_025.0, 16_000.0, 22_050.0, 32_000.0, 44_100.0, 48_000.0, 88_200.0, 96_000.0,
+    176_400.0, 192_000.0, 352_800.0, 384_000.0, 705_600.0, 768_000.0,
 ];
 /// The reference rate the others are held to.
 const REFERENCE: f32 = 48_000.0;
@@ -132,7 +132,9 @@ fn robust(entry: &Entry, rate: f32) -> Robust {
     // mismatch, and output silence.
     let expected = (entry.refuses)(rate);
     if expected && subject.refusal().is_none() {
-        out.failures.push(format!("its policy refuses {rate} Hz, but it reports no rate mismatch"));
+        out.failures.push(format!(
+            "its policy refuses {rate} Hz, but it reports no rate mismatch"
+        ));
     }
     out.refused = expected;
     let n = ((f64::from(rate) * ROBUST_SECONDS) as usize).max(4 * BLOCK);
@@ -141,7 +143,14 @@ fn robust(entry: &Entry, rate: f32) -> Robust {
     let mut stats = [(0.0f32, 0usize, 0usize, 0.0f32); 4];
     // Twice the entry's hot level (a generator, which ignores its
     // input, takes full scale).
-    let (bias, hot) = (entry.bias, if entry.hot > 0.0 { 2.0 * entry.hot } else { 1.0 });
+    let (bias, hot) = (
+        entry.bias,
+        if entry.hot > 0.0 {
+            2.0 * entry.hot
+        } else {
+            1.0
+        },
+    );
     let input = |stimulus: usize, i: usize| -> f32 {
         bias + match stimulus {
             0 => 0.0,
@@ -180,21 +189,32 @@ fn robust(entry: &Entry, rate: f32) -> Robust {
         }
     });
     if allocations > 0 {
-        out.failures.push(format!("{allocations} allocations after prepare at {rate} Hz"));
+        out.failures.push(format!(
+            "{allocations} allocations after prepare at {rate} Hz"
+        ));
     }
     for (stimulus, (peak, nonfinite, subnormal, _)) in stats.iter().enumerate() {
         let what = ["silence", "hot sine", "DC", "impulse"][stimulus];
         if *nonfinite > 0 {
-            out.failures.push(format!("{nonfinite} non-finite samples under {what} at {rate} Hz"));
+            out.failures.push(format!(
+                "{nonfinite} non-finite samples under {what} at {rate} Hz"
+            ));
         }
         if *subnormal > 0 {
-            out.failures.push(format!("{subnormal} subnormal samples under {what} at {rate} Hz"));
+            out.failures.push(format!(
+                "{subnormal} subnormal samples under {what} at {rate} Hz"
+            ));
         }
         if *peak > entry.bound {
-            out.failures.push(format!("peak {peak:e} past its bound {:e} under {what} at {rate} Hz", entry.bound));
+            out.failures.push(format!(
+                "peak {peak:e} past its bound {:e} under {what} at {rate} Hz",
+                entry.bound
+            ));
         }
         if out.refused && *peak != 0.0 {
-            out.failures.push(format!("refused {rate} Hz, yet output {peak:e} under {what}"));
+            out.failures.push(format!(
+                "refused {rate} Hz, yet output {peak:e} under {what}"
+            ));
         }
     }
     out
@@ -214,7 +234,9 @@ const PROBES: [f64; 3] = [100.0, 1_000.0, 5_000.0];
 /// whole hertz (whole cycles in the second captured), dense enough that
 /// a reverb's or a comb's peaks and notches average out.
 fn multisine() -> Vec<f64> {
-    (0..64).map(|k| (50.0 * 200f64.powf(f64::from(k) / 63.0)).round()).collect()
+    (0..64)
+        .map(|k| (50.0 * 200f64.powf(f64::from(k) / 63.0)).round())
+        .collect()
 }
 const HOT_HZ: f64 = 200.0;
 
@@ -226,7 +248,9 @@ fn capture(entry: &Entry, rate: f32, seconds: f64, input: impl Fn(f64) -> f64) -
     stage.prepare(rate);
     let warm = (WARM_SECONDS * f64::from(rate)).round() as usize;
     let n = (seconds * f64::from(rate)).round() as usize;
-    let mut buf: Vec<f32> = (0..warm + n).map(|i| entry.bias + input(i as f64 / f64::from(rate)) as f32).collect();
+    let mut buf: Vec<f32> = (0..warm + n)
+        .map(|i| entry.bias + input(i as f64 / f64::from(rate)) as f32)
+        .collect();
     for block in buf.chunks_mut(BLOCK) {
         stage.process(block);
     }
@@ -235,7 +259,11 @@ fn capture(entry: &Entry, rate: f32, seconds: f64, input: impl Fn(f64) -> f64) -
 
 fn rms_db(x: &[f32]) -> f64 {
     let mean = x.iter().map(|&v| f64::from(v)).sum::<f64>() / x.len() as f64;
-    let power = x.iter().map(|&v| (f64::from(v) - mean).powi(2)).sum::<f64>() / x.len() as f64;
+    let power = x
+        .iter()
+        .map(|&v| (f64::from(v) - mean).powi(2))
+        .sum::<f64>()
+        / x.len() as f64;
     10.0 * power.max(1e-30).log10()
 }
 
@@ -245,45 +273,80 @@ fn read(entry: &Entry, rate: f32) -> Reading {
     let small = f64::from(entry.small);
     match entry.measure {
         Measure::Response => {
-            let y = capture(entry, rate, RESPONSE_SECONDS, |t| PROBES.iter().map(|f| small * (tau * f * t).sin()).sum());
-            let gains = PROBES.iter().map(|f| db(goertzel(&y, f / r) / small)).collect();
+            let y = capture(entry, rate, RESPONSE_SECONDS, |t| {
+                PROBES.iter().map(|f| small * (tau * f * t).sin()).sum()
+            });
+            let gains = PROBES
+                .iter()
+                .map(|f| db(goertzel(&y, f / r) / small))
+                .collect();
             let hot = f64::from(entry.hot);
-            let y = capture(entry, rate, RESPONSE_SECONDS, |t| hot * (tau * HOT_HZ * t).sin());
+            let y = capture(entry, rate, RESPONSE_SECONDS, |t| {
+                hot * (tau * HOT_HZ * t).sin()
+            });
             let fundamental = goertzel(&y, HOT_HZ / r).max(1e-30);
             let harmonic = [2.0, 3.0]
                 .iter()
                 .map(|k| db(goertzel(&y, k * HOT_HZ / r) / fundamental))
                 .fold(-100.0f64, f64::max);
-            Reading { gains, harmonic, ..Reading::default() }
+            Reading {
+                gains,
+                harmonic,
+                ..Reading::default()
+            }
         }
         Measure::Level => {
             let tones = multisine();
             // Each tone at an eighth of `small`'s power: the sum as loud as
             // eight tones at `small`.
             let a = small / 8.0f64.sqrt();
-            let x = |t: f64| tones.iter().enumerate().map(|(k, f)| a * (tau * f * t + k as f64).sin()).sum::<f64>();
+            let x = |t: f64| {
+                tones
+                    .iter()
+                    .enumerate()
+                    .map(|(k, f)| a * (tau * f * t + k as f64).sin())
+                    .sum::<f64>()
+            };
             let y = capture(entry, rate, LEVEL_SECONDS, x);
             let input: Vec<f32> = (0..y.len()).map(|i| x(i as f64 / r) as f32).collect();
-            Reading { level: rms_db(&y) - rms_db(&input), ..Reading::default() }
+            Reading {
+                level: rms_db(&y) - rms_db(&input),
+                ..Reading::default()
+            }
         }
         Measure::Energy => {
             // σ = 50 µs: a band to about 8 kHz, the same pulse at every
             // rate, 5 ms after the warm-up.
             let (centre, sigma) = (WARM_SECONDS + 0.005, 50e-6);
-            let pulse = |t: f64| 0.5 * f64::from(entry.hot) * (-0.5 * ((t - centre) / sigma).powi(2)).exp();
+            let pulse =
+                |t: f64| 0.5 * f64::from(entry.hot) * (-0.5 * ((t - centre) / sigma).powi(2)).exp();
             let y = capture(entry, rate, LEVEL_SECONDS, pulse);
             let warm = (WARM_SECONDS * r).round();
-            let energy = |v: &mut dyn Iterator<Item = f64>| v.map(|x| x * x).sum::<f64>().max(1e-300);
+            let energy =
+                |v: &mut dyn Iterator<Item = f64>| v.map(|x| x * x).sum::<f64>().max(1e-300);
             let input = energy(&mut (0..y.len()).map(|i| pulse((warm + i as f64) / r)));
             let output = energy(&mut y.iter().map(|&v| f64::from(v) - f64::from(entry.bias)));
-            Reading { level: 10.0 * (output / input).log10(), ..Reading::default() }
+            Reading {
+                level: 10.0 * (output / input).log10(),
+                ..Reading::default()
+            }
         }
-        Measure::Random => Reading { level: rms_db(&capture(entry, rate, LEVEL_SECONDS, |_| 0.0)), ..Reading::default() },
+        Measure::Random => Reading {
+            level: rms_db(&capture(entry, rate, LEVEL_SECONDS, |_| 0.0)),
+            ..Reading::default()
+        },
         Measure::Generator => {
             let y = capture(entry, rate, LEVEL_SECONDS, |_| 0.0);
             let mean = y.iter().map(|&v| f64::from(v)).sum::<f64>() / y.len() as f64;
-            let flips = y.windows(2).filter(|w| (f64::from(w[0]) >= mean) != (f64::from(w[1]) >= mean)).count();
-            Reading { level: rms_db(&y), crossings: flips as f64 / LEVEL_SECONDS / 2.0, ..Reading::default() }
+            let flips = y
+                .windows(2)
+                .filter(|w| (f64::from(w[0]) >= mean) != (f64::from(w[1]) >= mean))
+                .count();
+            Reading {
+                level: rms_db(&y),
+                crossings: flips as f64 / LEVEL_SECONDS / 2.0,
+                ..Reading::default()
+            }
         }
     }
 }
@@ -512,7 +575,12 @@ const BUDGETS: &[(&str, f64, f64, f64)] = &[
     ("KarplusStrong", 0.05, 1.0, 0.005),
     ("Bank (16 modes)", 0.05, 1.0, 0.005),
     ("Convolver (decaying noise, uniform)", 0.339, 1.0, 0.005),
-    ("Convolver (damped 1 kHz resonance, non-uniform)", 2.189, 1.0, 0.005),
+    (
+        "Convolver (damped 1 kHz resonance, non-uniform)",
+        2.189,
+        1.0,
+        0.005,
+    ),
     ("Fir (Kaiser lowpass)", 0.05, 1.0, 0.005),
     ("Stft (1024/256 Hann, identity)", 0.05, 1.0, 0.005),
     ("EnvelopeFollower", 0.068, 1.0, 0.005),
@@ -546,7 +614,11 @@ fn budget(name: &str) -> Option<Spread> {
     BUDGETS
         .iter()
         .find(|b| b.0 == name)
-        .map(|&(_, response, harmonic, pitch)| Spread { response, harmonic, pitch })
+        .map(|&(_, response, harmonic, pitch)| Spread {
+            response,
+            harmonic,
+            pitch,
+        })
 }
 
 /// Run `job` over every entry on the test's threads; panics caught and
@@ -554,7 +626,8 @@ fn budget(name: &str) -> Option<Spread> {
 /// printed (where the run's time goes).
 fn each<T: Send>(entries: &[Entry], job: impl Fn(&Entry) -> T + Sync) -> Vec<Result<T, String>> {
     let next = AtomicUsize::new(0);
-    let results: Mutex<Vec<Option<Result<T, String>>>> = Mutex::new((0..entries.len()).map(|_| None).collect());
+    let results: Mutex<Vec<Option<Result<T, String>>>> =
+        Mutex::new((0..entries.len()).map(|_| None).collect());
     let seconds: Mutex<Vec<(f64, usize)>> = Mutex::new(Vec::new());
     std::thread::scope(|s| {
         for _ in 0..stave_test::threads().min(entries.len()).max(1) {
@@ -569,22 +642,36 @@ fn each<T: Send>(entries: &[Entry], job: impl Fn(&Entry) -> T + Sync) -> Vec<Res
                         .or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string()))
                         .unwrap_or_default()
                 });
-                seconds.lock().unwrap().push((started.elapsed().as_secs_f64(), i));
+                seconds
+                    .lock()
+                    .unwrap()
+                    .push((started.elapsed().as_secs_f64(), i));
                 results.lock().unwrap()[i] = Some(r);
             });
         }
     });
     let mut seconds = seconds.into_inner().unwrap();
     seconds.sort_by(|a, b| b.0.total_cmp(&a.0));
-    let slowest: Vec<String> = seconds.iter().take(6).map(|&(t, i)| format!("{} {t:.1} s", entries[i].name)).collect();
+    let slowest: Vec<String> = seconds
+        .iter()
+        .take(6)
+        .map(|&(t, i)| format!("{} {t:.1} s", entries[i].name))
+        .collect();
     println!("  slowest: {}", slowest.join(", "));
-    results.into_inner().unwrap().into_iter().map(Option::unwrap).collect()
+    results
+        .into_inner()
+        .unwrap()
+        .into_iter()
+        .map(Option::unwrap)
+        .collect()
 }
 
 fn robustness(rates: &[f32]) {
     let entries = library();
     let started = std::time::Instant::now();
-    let results = each(&entries, |e| rates.iter().map(|&r| robust(e, r)).collect::<Vec<_>>());
+    let results = each(&entries, |e| {
+        rates.iter().map(|&r| robust(e, r)).collect::<Vec<_>>()
+    });
     let mut failures = Vec::new();
     let mut refusals = Vec::new();
     for (e, r) in entries.iter().zip(results) {
@@ -595,7 +682,11 @@ fn robustness(rates: &[f32]) {
                     if run.refused {
                         refusals.push(format!("{} @ {rate}", e.name));
                     }
-                    failures.extend(run.failures.into_iter().map(|f| format!("{} / {}: {f}", e.family, e.name)));
+                    failures.extend(
+                        run.failures
+                            .into_iter()
+                            .map(|f| format!("{} / {}: {f}", e.family, e.name)),
+                    );
                 }
             }
         }
@@ -605,39 +696,62 @@ fn robustness(rates: &[f32]) {
         entries.len(),
         rates.len(),
         started.elapsed().as_secs_f64(),
-        if refusals.is_empty() { "none".into() } else { refusals.join(", ") }
+        if refusals.is_empty() {
+            "none".into()
+        } else {
+            refusals.join(", ")
+        }
     );
     for f in &failures {
         println!("  FAIL {f}");
     }
-    assert!(failures.is_empty(), "{} robustness failures (above)", failures.len());
+    assert!(
+        failures.is_empty(),
+        "{} robustness failures (above)",
+        failures.len()
+    );
 }
 
 fn invariance(rates: &[f32], tier: Tier) {
     // STAVE_RATE_DETAIL=<part of a name>[|<another>…]: only the stages it names, each
     // rate's reading printed.
-    let detail = std::env::var("STAVE_RATE_DETAIL").ok().filter(|d| !d.is_empty());
+    let detail = std::env::var("STAVE_RATE_DETAIL")
+        .ok()
+        .filter(|d| !d.is_empty());
     let entries: Vec<Entry> = library()
         .into_iter()
-        .filter(|e| detail.as_ref().is_none_or(|d| d.split('|').any(|p| e.name.contains(p))))
+        .filter(|e| {
+            detail
+                .as_ref()
+                .is_none_or(|d| d.split('|').any(|p| e.name.contains(p)))
+        })
         .filter(|e| tier == Tier::T1 || !e.heavy)
         .collect();
     let started = std::time::Instant::now();
     let results = each(&entries, |e| {
-        if std::iter::once(REFERENCE).chain(rates.iter().copied()).any(e.refuses) {
+        if std::iter::once(REFERENCE)
+            .chain(rates.iter().copied())
+            .any(e.refuses)
+        {
             return None;
         }
         let reference = read(e, REFERENCE);
         let readings: Vec<Reading> = rates.iter().map(|&r| read(e, r)).collect();
         if detail.is_some() {
-            for (rate, r) in std::iter::once(&REFERENCE).chain(rates).zip(std::iter::once(&reference).chain(&readings)) {
+            for (rate, r) in std::iter::once(&REFERENCE)
+                .chain(rates)
+                .zip(std::iter::once(&reference).chain(&readings))
+            {
                 println!("  {} @ {rate}: {r:?}", e.name);
             }
         }
         Some((spread(&reference, &readings), reference))
     });
     let mut failures = Vec::new();
-    println!("  {:<12} {:<44} {:>9} {:>9} {:>8}   budget", "family", "stage", "response", "harmonic", "pitch");
+    println!(
+        "  {:<12} {:<44} {:>9} {:>9} {:>8}   budget",
+        "family", "stage", "response", "harmonic", "pitch"
+    );
     for (e, r) in entries.iter().zip(results) {
         let (s, reference) = match r {
             Err(p) => {
@@ -645,7 +759,10 @@ fn invariance(rates: &[f32], tier: Tier) {
                 continue;
             }
             Ok(None) => {
-                println!("  {:<12} {:<44} refuses rates other than its own (rate policy)", e.family, e.name);
+                println!(
+                    "  {:<12} {:<44} refuses rates other than its own (rate policy)",
+                    e.family, e.name
+                );
                 continue;
             }
             Ok(Some(x)) => x,
@@ -658,7 +775,10 @@ fn invariance(rates: &[f32], tier: Tier) {
             s.response,
             s.harmonic,
             s.pitch,
-            b.map_or("none".into(), |b| format!("{:.3} / {:.2} / {:.4}", b.response, b.harmonic, b.pitch)),
+            b.map_or("none".into(), |b| format!(
+                "{:.3} / {:.2} / {:.4}",
+                b.response, b.harmonic, b.pitch
+            )),
             reference.harmonic,
         );
         match b {
@@ -670,11 +790,20 @@ fn invariance(rates: &[f32], tier: Tier) {
             }
         }
     }
-    println!("  {} stages × {} rates in {:.1} s", entries.len(), rates.len() + 1, started.elapsed().as_secs_f64());
+    println!(
+        "  {} stages × {} rates in {:.1} s",
+        entries.len(),
+        rates.len() + 1,
+        started.elapsed().as_secs_f64()
+    );
     for f in &failures {
         println!("  FAIL {f}");
     }
-    assert!(failures.is_empty(), "{} invariance failures (above)", failures.len());
+    assert!(
+        failures.is_empty(),
+        "{} invariance failures (above)",
+        failures.len()
+    );
 }
 
 #[test]

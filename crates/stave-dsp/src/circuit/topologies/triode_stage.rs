@@ -37,8 +37,8 @@ use crate::circuit::methods::load_line::LoadLine;
 use crate::circuit::methods::newton::NewtonSettings;
 use crate::kernel::node::{Stage, Tail};
 use crate::primitives::filters::one_pole::tau_coeff64;
-use crate::units::Seconds;
 use crate::units::Db;
+use crate::units::Seconds;
 
 /// Koren constants + circuit. Defaults are a classic 12AX7 gain stage
 /// (300 V supply, 100 kΩ plate load, −1.5 V grid bias).
@@ -303,7 +303,8 @@ impl Triode {
     /// plate's load line starts from B+ less the cathode); a new bypass
     /// only moves the time constant.
     pub fn set_bias(&mut self, bias: Bias) {
-        let rebuild = matches!(bias, Bias::Cathode { .. }) != matches!(self.bias, Bias::Cathode { .. });
+        let rebuild =
+            matches!(bias, Bias::Cathode { .. }) != matches!(self.bias, Bias::Cathode { .. });
         self.bias = bias;
         if rebuild {
             self.recompute_operating_point();
@@ -376,13 +377,15 @@ impl Triode {
         // its slope, antiderivatives referenced to the quiescent bias.
         let p = self.seen();
         let vpk0 = self.vpk0;
-        self.curve.rebuild_hermite(VG_MIN, VG_MAX, p.grid_bias, |vg| {
-            stage_point(&p, vpk0, vg).swing
-        });
-        if let Bias::Cathode { .. } = self.bias {
-            self.cathode_amps.rebuild_hermite(VG_MIN, VG_MAX, p.grid_bias, |vg| {
-                stage_point(&p, vpk0, vg).cathode_amps
+        self.curve
+            .rebuild_hermite(VG_MIN, VG_MAX, p.grid_bias, |vg| {
+                stage_point(&p, vpk0, vg).swing
             });
+        if let Bias::Cathode { .. } = self.bias {
+            self.cathode_amps
+                .rebuild_hermite(VG_MIN, VG_MAX, p.grid_bias, |vg| {
+                    stage_point(&p, vpk0, vg).cathode_amps
+                });
         }
         // The raw output ceiling: max |plate swing| over the table —
         // behind `ceiling`, the third reported quantity (gain +
@@ -401,7 +404,10 @@ impl Triode {
         // less the cathode under `Bias::Cathode`) — self-consistent, no
         // jump when the dynamic is enabled, and the circuit with this Rk
         // rests at the same point.
-        let i_op = stage_point(&p, self.vpk0, p.grid_bias).cathode_amps.0.max(1e-9);
+        let i_op = stage_point(&p, self.vpk0, p.grid_bias)
+            .cathode_amps
+            .0
+            .max(1e-9);
         self.vk0 = -self.p.grid_bias;
         self.rk = self.vk0 / i_op;
         self.vk = self.vk0;
@@ -819,9 +825,10 @@ impl Stage for Triode {
     fn tail(&self) -> Tail {
         match self.bias {
             Bias::Fixed => Tail::None,
-            Bias::Cathode { bypass_farads } => {
-                Tail::from_time_constant(Seconds::new(self.rk * bypass_farads), self.sample_rate as f32)
-            }
+            Bias::Cathode { bypass_farads } => Tail::from_time_constant(
+                Seconds::new(self.rk * bypass_farads),
+                self.sample_rate as f32,
+            ),
         }
     }
 }

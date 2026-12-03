@@ -91,12 +91,20 @@ impl Parser {
             _ => {
                 self.data[self.have] = byte;
                 self.have += 1;
-                let needed = if matches!(self.status & 0xF0, 0xC0 | 0xD0) { 1 } else { 2 };
+                let needed = if matches!(self.status & 0xF0, 0xC0 | 0xD0) {
+                    1
+                } else {
+                    2
+                };
                 if self.have < needed {
                     return None;
                 }
                 self.have = 0;
-                Some([self.status, self.data[0], if needed == 2 { self.data[1] } else { 0 }])
+                Some([
+                    self.status,
+                    self.data[0],
+                    if needed == 2 { self.data[1] } else { 0 },
+                ])
             }
         }
     }
@@ -113,11 +121,17 @@ mod tests {
 
     #[test]
     fn running_status_and_real_time_bytes_parse() {
-        assert_eq!(parse(&[0x90, 60, 100, 62, 0xF8, 90, 0x80, 60, 0]), [[0x90, 60, 100], [0x90, 62, 90], [0x80, 60, 0]]);
+        assert_eq!(
+            parse(&[0x90, 60, 100, 62, 0xF8, 90, 0x80, 60, 0]),
+            [[0x90, 60, 100], [0x90, 62, 90], [0x80, 60, 0]]
+        );
     }
 
     #[test]
     fn sysex_and_stray_data_are_skipped() {
-        assert_eq!(parse(&[1, 2, 0xF0, 0x7E, 0x01, 0xF7, 5, 0xC1, 7]), [[0xC1, 7, 0]]);
+        assert_eq!(
+            parse(&[1, 2, 0xF0, 0x7E, 0x01, 0xF7, 5, 0xC1, 7]),
+            [[0xC1, 7, 0]]
+        );
     }
 }

@@ -112,7 +112,10 @@ fn an_asymmetric_stage_saturates_at_each_edge_s_current() {
     // Ten volts of overdrive leaves each tanh within 1e-6 of its limit.
     let near = |a: f64, b: f64| (a - b).abs() <= 1e-5 * b.abs();
     assert!(near(stage.current(10.0, 0.0).amps - leak, stage.slew_amps));
-    assert!(near(stage.current(-10.0, 0.0).amps - leak, -stage.fall_amps));
+    assert!(near(
+        stage.current(-10.0, 0.0).amps - leak,
+        -stage.fall_amps
+    ));
     assert!((stage.fall_amps / stage.slew_amps - 2.0).abs() < 1e-12);
     for vd in [-0.5, -3.1e-3, -2.9e-3, -1e-3, 1e-3, 0.3] {
         let c = stage.current(vd, 0.0);

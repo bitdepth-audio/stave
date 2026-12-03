@@ -16,8 +16,8 @@ use std::time::{Duration, Instant};
 
 use bitdepth_coreaudio::{default_device, Driver, DriverStatus, StreamConfig};
 use bitdepth_engine::{
-    ring, AudioEngine, ClipPlayer, DiskWriter, Engine, EngineConfig, ExecMode, Gain, GraphDesc, MeterTap, NodeId, PeakMeter, RecordStats, RecordTap, TakeFile,
-    TransportCommand, WaitStrategy,
+    ring, AudioEngine, ClipPlayer, DiskWriter, Engine, EngineConfig, ExecMode, Gain, GraphDesc,
+    MeterTap, NodeId, PeakMeter, RecordStats, RecordTap, TakeFile, TransportCommand, WaitStrategy,
 };
 
 use plugin::Strip;
@@ -78,7 +78,10 @@ fn exec(a: &Args) -> Result<ExecMode, String> {
         "park" => WaitStrategy::Park,
         m => return Err(format!("unknown --mode {m}")),
     };
-    Ok(ExecMode::Parallel { workers: a.workers.max(1), wait })
+    Ok(ExecMode::Parallel {
+        workers: a.workers.max(1),
+        wait,
+    })
 }
 
 /// The session: input → per track (record → strip → meter) → master → out,
@@ -86,20 +89,33 @@ fn exec(a: &Args) -> Result<ExecMode, String> {
 fn session(a: &Args, rate: f64, files: &mut Vec<TakeFile>, stats: &Arc<RecordStats>) -> GraphDesc {
     let mut g = GraphDesc::new();
     let (input, master) = (NodeId(1), NodeId(2));
-    g.add(input, 1, 1, Gain::new(1.0)).set_input(input).set_live(input, true);
+    g.add(input, 1, 1, Gain::new(1.0))
+        .set_input(input)
+        .set_live(input, true);
     g.add(master, 2, 2, Gain::new(a.monitor)).set_output(master);
     let capacity = (rate as usize) * 2; // two seconds of slack per track
     for t in 0..a.tracks as u64 {
-        let (rec, strip, meter) = (NodeId(100 + t * 3), NodeId(101 + t * 3), NodeId(102 + t * 3));
+        let (rec, strip, meter) = (
+            NodeId(100 + t * 3),
+            NodeId(101 + t * 3),
+            NodeId(102 + t * 3),
+        );
         let (tx, rx) = ring::ring::<f32>(capacity);
-        files.push(TakeFile { path: a.out.join(format!("track-{:03}.wav", t + 1)), channels: 1, ring: rx });
+        files.push(TakeFile {
+            path: a.out.join(format!("track-{:03}.wav", t + 1)),
+            channels: 1,
+            ring: rx,
+        });
         g.add(rec, 1, 1, RecordTap::new(tx, stats.clone()));
         g.add(strip, 1, 1, Strip::new(a.stages, 1, rate));
         g.add(meter, 1, 1, MeterTap::new(Arc::new(PeakMeter::new())));
         for id in [rec, strip, meter] {
             g.set_live(id, true);
         }
-        g.connect(input, rec).connect(rec, strip).connect(strip, meter).connect(meter, master);
+        g.connect(input, rec)
+            .connect(rec, strip)
+            .connect(strip, meter)
+            .connect(meter, master);
     }
     if a.play > 0 {
         // One shared clip of quiet noise, long enough for the whole run.
@@ -115,11 +131,17 @@ fn session(a: &Args, rate: f64, files: &mut Vec<TakeFile>, stats: &Arc<RecordSta
             .collect();
         let clip: Arc<[Vec<f32>]> = Arc::from(vec![noise]);
         for t in 0..a.play as u64 {
-            let (src, strip, meter) = (NodeId(1_000_000 + t * 3), NodeId(1_000_001 + t * 3), NodeId(1_000_002 + t * 3));
+            let (src, strip, meter) = (
+                NodeId(1_000_000 + t * 3),
+                NodeId(1_000_001 + t * 3),
+                NodeId(1_000_002 + t * 3),
+            );
             g.add(src, 0, 1, ClipPlayer::new(clip.clone(), 0));
             g.add(strip, 1, 1, Strip::new(a.stages, 1, rate));
             g.add(meter, 1, 1, MeterTap::new(Arc::new(PeakMeter::new())));
-            g.connect(src, strip).connect(strip, meter).connect(meter, master);
+            g.connect(src, strip)
+                .connect(strip, meter)
+                .connect(meter, master);
         }
     }
     g
@@ -137,7 +159,14 @@ fn run() -> Result<(), String> {
     let mut driver = Driver::new(engine).map_err(|e| e.to_string())?;
     let input = Some(default_device(true).map_err(|e| e.to_string())?);
     let output = default_device(false).map_err(|e| e.to_string())?;
-    driver.open(StreamConfig { input, output, sample_rate: None, buffer_frames: a.frames }).map_err(|e| e.to_string())?;
+    driver
+        .open(StreamConfig {
+            input,
+            output,
+            sample_rate: None,
+            buffer_frames: a.frames,
+        })
+        .map_err(|e| e.to_string())?;
     let rate = handle.compile_env().sample_rate;
 
     let stats = Arc::new(RecordStats::default());
@@ -152,14 +181,21 @@ fn run() -> Result<(), String> {
     std::thread::sleep(Duration::from_millis(500));
     handle.reset_stats();
     let overloads_now = |d: &Driver<AudioEngine>| d.stream().map_or(0, |s| s.overloads());
-    let (over0, pushed0, dropped0) = (overloads_now(&driver), stats.frames.load(Ordering::Relaxed), stats.dropped.load(Ordering::Relaxed));
+    let (over0, pushed0, dropped0) = (
+        overloads_now(&driver),
+        stats.frames.load(Ordering::Relaxed),
+        stats.dropped.load(Ordering::Relaxed),
+    );
     let start = Instant::now();
     let mut events = Vec::new();
     while start.elapsed().as_secs_f64() < a.seconds {
         std::thread::sleep(Duration::from_millis(50).min(Duration::from_secs_f64(a.seconds)));
         events.extend(driver.poll_events());
         if !matches!(driver.status(), DriverStatus::Running(_)) {
-            return Err(format!("device stopped: {:?} after {events:?}", driver.status()));
+            return Err(format!(
+                "device stopped: {:?} after {events:?}",
+                driver.status()
+            ));
         }
     }
     let wall = start.elapsed().as_secs_f64();
@@ -173,9 +209,16 @@ fn run() -> Result<(), String> {
 
     let expected = (wall * rate) as u64;
     let frames: Vec<u64> = files.iter().map(|f| f.1).collect();
-    let (fmin, fmax) = (frames.iter().min().copied().unwrap_or(0), frames.iter().max().copied().unwrap_or(0));
+    let (fmin, fmax) = (
+        frames.iter().min().copied().unwrap_or(0),
+        frames.iter().max().copied().unwrap_or(0),
+    );
     let period_us = a.frames as f64 / rate * 1e6;
-    let mode_label = if a.mode == "serial" { "serial".to_string() } else { format!("{} x{}", a.mode, a.workers) };
+    let mode_label = if a.mode == "serial" {
+        "serial".to_string()
+    } else {
+        format!("{} x{}", a.mode, a.workers)
+    };
     println!(
         "{:>3} rec {:>3} play  {:>3} fr  {:<14} period {:>6.0}us  util mean {:.3} p99 {:.3} p99.9 {:.3} max {:.3}  xruns {:>4}/{:<6} overloads {:>3}  ring drops {}  files {} ({}..{} fr, {:.1}s/track each)  clusters {}",
         a.tracks, a.play, a.frames, mode_label, period_us, u.mean, u.p99, u.p999, u.max, u.xruns, u.blocks, overloads, dropped,

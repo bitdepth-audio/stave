@@ -7,9 +7,9 @@
 //! are all coherent: one rectangular Goertzel per line, no leakage.
 
 use stave_dsp::circuit::devices::converter::{Converter, Filter, Machine};
+use stave_dsp::units::Hz;
 use stave_dsp::Stage;
 use stave_measure::spectrum::goertzel;
-use stave_dsp::units::Hz;
 
 const FS: f32 = 48_000.0;
 const N: usize = 60_000;
@@ -53,7 +53,10 @@ fn aliases_land_where_sampling_theory_puts_them() {
         let expect = 20.0 * sinc(hz / f).abs().log10();
         let got = level_db(&y, hz, a);
         report.push((hz, got, expect));
-        assert!((got - expect).abs() < 0.02, "{hz} Hz: {got:.3} dB, sinc {expect:.3}");
+        assert!(
+            (got - expect).abs() < 0.02,
+            "{hz} Hz: {got:.3} dB, sinc {expect:.3}"
+        );
     }
     // Above the machine's Nyquist, unfiltered: folded to F − f.
     for k in [17_500usize, 20_000, 22_500] {
@@ -63,7 +66,10 @@ fn aliases_land_where_sampling_theory_puts_them() {
         let expect = 20.0 * sinc(alias / f).abs().log10();
         let got = level_db(&y, alias, a);
         report.push((alias, got, expect));
-        assert!((got - expect).abs() < 0.02, "{hz} Hz → {alias} Hz: {got:.3} dB, sinc {expect:.3}");
+        assert!(
+            (got - expect).abs() < 0.02,
+            "{hz} Hz → {alias} Hz: {got:.3} dB, sinc {expect:.3}"
+        );
     }
     eprintln!("(Hz, measured dB, sinc dB): {report:.3?}");
 }
@@ -80,7 +86,10 @@ fn hold_images_follow_the_sinc() {
         let expect = 20.0 * sinc(image / f).abs().log10();
         let got = level_db(&y, image, a);
         report.push((image, got, expect));
-        assert!((got - expect).abs() < 0.1, "image {image} Hz: {got:.3} dB, sinc {expect:.3}");
+        assert!(
+            (got - expect).abs() < 0.1,
+            "image {image} Hz: {got:.3} dB, sinc {expect:.3}"
+        );
     }
     eprintln!("images (Hz, measured dB, sinc dB): {report:.3?}");
 }
@@ -96,7 +105,10 @@ fn the_word_holds_its_codes() {
             y = c.tick(x);
         }
         let code = (f64::from(x) * 2048.0).floor() / 2048.0;
-        assert!((f64::from(y) - code).abs() < 1e-6, "{x}: {y} against {code}");
+        assert!(
+            (f64::from(y) - code).abs() < 1e-6,
+            "{x}: {y} against {code}"
+        );
     }
     // Over full scale it saturates at the top code.
     let mut c = Converter::new(Machine::SP1200);
@@ -115,22 +127,40 @@ fn anti_alias_filters_remove_what_they_should() {
     // 24 bits, so a tone the filter leaves 70 dB down is still many
     // steps tall and the comparison linear.
     let wide = Machine::SP1200.with_bits(24);
-    let filtered = wide.with_filters(Filter::Butterworth { order: 8, hz: 11_000.0 }, Filter::None);
+    let filtered = wide.with_filters(
+        Filter::Butterworth {
+            order: 8,
+            hz: 11_000.0,
+        },
+        Filter::None,
+    );
     let bare = level_db(&run(wide, k, 0.5), alias, 0.5);
     let kept = level_db(&run(filtered, k, 0.5), alias, 0.5);
     let mut c = Converter::new(filtered);
     c.prepare(FS);
     let expect = 20.0 * f64::from(c.input_magnitude_at(Hz::new(hz as f32))).log10();
     assert!(expect < -40.0, "{expect}");
-    assert!((kept - bare - expect).abs() < 0.5, "alias {bare:.2} → {kept:.2} dB, filter {expect:.2}");
+    assert!(
+        (kept - bare - expect).abs() < 0.5,
+        "alias {bare:.2} → {kept:.2} dB, filter {expect:.2}"
+    );
     // A reconstruction filter takes the image down the same way.
     let image_k = 10_000;
     let image = Machine::SP1200.rate_hz - image_k as f64 * BIN;
-    let smoothed = wide.with_filters(Filter::None, Filter::Butterworth { order: 4, hz: 12_000.0 });
+    let smoothed = wide.with_filters(
+        Filter::None,
+        Filter::Butterworth {
+            order: 4,
+            hz: 12_000.0,
+        },
+    );
     let bare = level_db(&run(wide, image_k, 0.5), image, 0.5);
     let kept = level_db(&run(smoothed, image_k, 0.5), image, 0.5);
     let mut c = Converter::new(smoothed);
     c.prepare(FS);
     let expect = 20.0 * f64::from(c.output_magnitude_at(Hz::new(image as f32))).log10();
-    assert!((kept - bare - expect).abs() < 0.5, "image {bare:.2} → {kept:.2} dB, filter {expect:.2}");
+    assert!(
+        (kept - bare - expect).abs() < 0.5,
+        "image {bare:.2} → {kept:.2} dB, filter {expect:.2}"
+    );
 }

@@ -14,9 +14,7 @@ use std::fmt::Write as _;
 use stave_measure::suite::excitation::{Excitation, Tone};
 use stave_measure::suite::levels::{Criterion, Knee, FAST_OFFSETS_DB, KNEE_OFFSETS_DB};
 use stave_measure::suite::multisine::{Multisine, Phases};
-use stave_measure::suite::period::{
-    harmonic_bins, products, tone_bin, Period, SHIPPING_RATES,
-};
+use stave_measure::suite::period::{harmonic_bins, products, tone_bin, Period, SHIPPING_RATES};
 
 /// Which tier a run belongs to: T0 runs on every commit, T1 (a superset)
 /// in the references job.
@@ -140,7 +138,11 @@ fn multisine() -> Multisine {
 /// A multisine run's excitation from its RMS and seed, as the plan builds
 /// it (the text form carries only these: the tones are regenerated).
 fn multisine_excitation(rms: f64, seed: u64, fade: f64) -> Excitation {
-    rounded(multisine().excitation(rms, Phases::Random { seed }).faded_in(fade))
+    rounded(
+        multisine()
+            .excitation(rms, Phases::Random { seed })
+            .faded_in(fade),
+    )
 }
 
 /// Periods to settle `seconds`, plus one: the last settling period is
@@ -337,7 +339,12 @@ impl Plan {
         let mut bins = vec![0];
         bins.extend((1..=20).map(|h| 3 * h));
         let mut runs = Vec::new();
-        for (milliamps, tier) in [(0.0, Tier::T0), (20.0, Tier::T1), (40.0, Tier::T1), (60.0, Tier::T1)] {
+        for (milliamps, tier) in [
+            (0.0, Tier::T0),
+            (20.0, Tier::T1),
+            (40.0, Tier::T1),
+            (60.0, Tier::T1),
+        ] {
             runs.push(Run {
                 id: format!("load/+{milliamps}mA"),
                 tier,
@@ -449,7 +456,10 @@ impl Plan {
                     high,
                     offset_db,
                     ccif,
-                } => format!("{} {low} {high} {offset_db}", if ccif { "ccif" } else { "smpte" }),
+                } => format!(
+                    "{} {low} {high} {offset_db}",
+                    if ccif { "ccif" } else { "smpte" }
+                ),
                 Kind::Burst {
                     probe,
                     burst,
@@ -510,7 +520,9 @@ impl Plan {
                     plan.input = Input::new(w[1], num(w.get(3))?);
                     let mut i = 4;
                     while w.get(i) == Some(&"hold") {
-                        plan.input.holds.push((w[i + 1].to_string(), num(w.get(i + 2))?));
+                        plan.input
+                            .holds
+                            .push((w[i + 1].to_string(), num(w.get(i + 2))?));
                         i += 3;
                     }
                 }
@@ -595,7 +607,10 @@ fn parse_run(w: &[&str], excitation: &str) -> Result<Run, String> {
         "load" => (Kind::Load { ripple: int(4)? }, 5),
         k => return Err(format!("plan: kind {k}")),
     };
-    if w.get(next) != Some(&"settle") || w.get(next + 2) != Some(&"measure") || w.get(next + 4) != Some(&"bins") {
+    if w.get(next) != Some(&"settle")
+        || w.get(next + 2) != Some(&"measure")
+        || w.get(next + 4) != Some(&"bins")
+    {
         return Err(format!("plan: run {}: expected settle/measure/bins", w[1]));
     }
     Ok(Run {
@@ -615,7 +630,10 @@ fn parse_run(w: &[&str], excitation: &str) -> Result<Run, String> {
                         .map_err(|e| e.to_string())
                 };
                 if x.get(6) != Some(&"multisine") {
-                    return Err(format!("plan: run {}: expected a multisine excitation", w[1]));
+                    return Err(format!(
+                        "plan: run {}: expected a multisine excitation",
+                        w[1]
+                    ));
                 }
                 multisine_excitation(num(7)?, seed, num(5)?)
             }

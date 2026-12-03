@@ -55,7 +55,11 @@ impl AudioEngine {
         let pool = match cfg.exec {
             ExecMode::Serial => None,
             ExecMode::Parallel { workers, wait } => {
-                let shared = Arc::new(PoolShared::new(workers.max(1) - 1, wait, cfg.hooks.on_worker_start.clone()));
+                let shared = Arc::new(PoolShared::new(
+                    workers.max(1) - 1,
+                    wait,
+                    cfg.hooks.on_worker_start.clone(),
+                ));
                 let workers = spawn_workers(&shared, cfg.max_channels);
                 Some(Pool { shared, workers })
             }
@@ -129,7 +133,10 @@ impl AudioEngine {
         // SAFETY: between blocks only worker 0 touches the block info,
         // input buffers and slots; workers see them after the root push.
         unsafe {
-            *s.block.ptr() = crate::schedule::BlockInfo { frames: n, transport: self.transport };
+            *s.block.ptr() = crate::schedule::BlockInfo {
+                frames: n,
+                transport: self.transport,
+            };
             for (k, &b) in s.input_bufs.iter().enumerate() {
                 let dst = s.arena.write(b, n);
                 match inputs.get(k).and_then(|x| x.get(offset..offset + n)) {
@@ -143,12 +150,16 @@ impl AudioEngine {
             None => run_serial(s, &mut self.scratch),
             Some(p) => {
                 let period = (n as f64 / self.sample_rate * 1e9) as u64;
-                p.shared.period_ns.store(period, std::sync::atomic::Ordering::Relaxed);
+                p.shared
+                    .period_ns
+                    .store(period, std::sync::atomic::Ordering::Relaxed);
                 run_parallel(s, &p.shared, &mut self.scratch)
             }
         }
         for (k, out) in outputs.iter_mut().enumerate() {
-            let Some(out) = out.get_mut(offset..offset + n) else { continue };
+            let Some(out) = out.get_mut(offset..offset + n) else {
+                continue;
+            };
             match s.output_bufs.get(k) {
                 // SAFETY: every cluster finished (Acquire on `remaining`).
                 Some(&b) => out.copy_from_slice(unsafe { s.arena.read(b, n) }),

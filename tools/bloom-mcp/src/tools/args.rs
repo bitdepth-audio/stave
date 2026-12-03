@@ -8,7 +8,11 @@ use serde_json::Value;
 pub fn num(args: &Value, key: &str) -> Result<Option<f64>, String> {
     match args.get(key) {
         None | Some(Value::Null) => Ok(None),
-        Some(v) => v.as_f64().filter(|x| x.is_finite()).map(Some).ok_or_else(|| format!("{key} must be a number, not {v}")),
+        Some(v) => v
+            .as_f64()
+            .filter(|x| x.is_finite())
+            .map(Some)
+            .ok_or_else(|| format!("{key} must be a number, not {v}")),
     }
 }
 
@@ -20,7 +24,11 @@ pub fn need_num(args: &Value, key: &str) -> Result<f64, String> {
 pub fn id(args: &Value, key: &str) -> Result<Option<u32>, String> {
     match args.get(key) {
         None | Some(Value::Null) => Ok(None),
-        Some(v) => v.as_u64().and_then(|n| u32::try_from(n).ok()).map(Some).ok_or_else(|| format!("{key} must be a whole-number id, not {v}")),
+        Some(v) => v
+            .as_u64()
+            .and_then(|n| u32::try_from(n).ok())
+            .map(Some)
+            .ok_or_else(|| format!("{key} must be a whole-number id, not {v}")),
     }
 }
 
@@ -37,7 +45,9 @@ pub fn text(args: &Value, key: &str) -> Result<Option<String>, String> {
 }
 
 pub fn need_text(args: &Value, key: &str) -> Result<String, String> {
-    text(args, key)?.filter(|s| !s.trim().is_empty()).ok_or_else(|| format!("{key} is required"))
+    text(args, key)?
+        .filter(|s| !s.trim().is_empty())
+        .ok_or_else(|| format!("{key} is required"))
 }
 
 pub fn flag(args: &Value, key: &str) -> Result<Option<bool>, String> {
@@ -54,8 +64,15 @@ pub fn tracks(state: &Value) -> &[Value] {
 }
 
 fn track_list(state: &Value) -> String {
-    let all: Vec<String> = tracks(state).iter().map(|t| format!("{} \"{}\"", t["id"], t["name"].as_str().unwrap_or(""))).collect();
-    if all.is_empty() { "there are no tracks".into() } else { format!("tracks: {}", all.join(", ")) }
+    let all: Vec<String> = tracks(state)
+        .iter()
+        .map(|t| format!("{} \"{}\"", t["id"], t["name"].as_str().unwrap_or("")))
+        .collect();
+    if all.is_empty() {
+        "there are no tracks".into()
+    } else {
+        format!("tracks: {}", all.join(", "))
+    }
 }
 
 /// The track `r` names: its id, or its name (exact, then ignoring case).
@@ -65,7 +82,16 @@ pub fn track<'a>(state: &'a Value, r: &Value) -> Result<&'a Value, String> {
         Value::Number(n) => all.iter().find(|t| t["id"].as_u64() == n.as_u64()),
         Value::String(s) => match s.trim().parse::<u64>() {
             Ok(n) => all.iter().find(|t| t["id"].as_u64() == Some(n)),
-            Err(_) => all.iter().find(|t| t["name"].as_str() == Some(s.as_str())).or_else(|| all.iter().find(|t| t["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(s.trim())))),
+            Err(_) => all
+                .iter()
+                .find(|t| t["name"].as_str() == Some(s.as_str()))
+                .or_else(|| {
+                    all.iter().find(|t| {
+                        t["name"]
+                            .as_str()
+                            .is_some_and(|n| n.eq_ignore_ascii_case(s.trim()))
+                    })
+                }),
         },
         _ => return Err(format!("a track is named by its id or its name, not {r}")),
     };
@@ -74,21 +100,36 @@ pub fn track<'a>(state: &'a Value, r: &Value) -> Result<&'a Value, String> {
 
 /// The id of the track argument `key`.
 pub fn track_id(state: &Value, args: &Value, key: &str) -> Result<u32, String> {
-    let r = args.get(key).filter(|v| !v.is_null()).ok_or_else(|| format!("{key} is required (a track id or name)"))?;
+    let r = args
+        .get(key)
+        .filter(|v| !v.is_null())
+        .ok_or_else(|| format!("{key} is required (a track id or name)"))?;
     Ok(track(state, r)?["id"].as_u64().unwrap_or(0) as u32)
 }
 
 /// Every clip: (track, clip).
 pub fn clips(state: &Value) -> impl Iterator<Item = (&Value, &Value)> {
-    tracks(state).iter().flat_map(|t| t["clips"].as_array().into_iter().flatten().map(move |c| (t, c)))
+    tracks(state).iter().flat_map(|t| {
+        t["clips"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(move |c| (t, c))
+    })
 }
 
 /// The clip with id `id`, and its track.
 pub fn clip(state: &Value, id: u32) -> Result<(&Value, &Value), String> {
-    clips(state).find(|(_, c)| c["id"].as_u64() == Some(u64::from(id))).ok_or_else(|| {
-        let ids: Vec<String> = clips(state).map(|(_, c)| c["id"].to_string()).collect();
-        if ids.is_empty() { format!("no clip {id}: the project has no clips") } else { format!("no clip {id} (clips: {})", ids.join(", ")) }
-    })
+    clips(state)
+        .find(|(_, c)| c["id"].as_u64() == Some(u64::from(id)))
+        .ok_or_else(|| {
+            let ids: Vec<String> = clips(state).map(|(_, c)| c["id"].to_string()).collect();
+            if ids.is_empty() {
+                format!("no clip {id}: the project has no clips")
+            } else {
+                format!("no clip {id} (clips: {})", ids.join(", "))
+            }
+        })
 }
 
 /// Every clip id.
@@ -98,28 +139,62 @@ pub fn clip_ids(state: &Value) -> Vec<u64> {
 
 /// The clip ids in `after` that are not in `before`.
 pub fn new_clips(before: &[u64], after: &Value) -> Vec<u64> {
-    clip_ids(after).into_iter().filter(|id| !before.contains(id)).collect()
+    clip_ids(after)
+        .into_iter()
+        .filter(|id| !before.contains(id))
+        .collect()
 }
 
 /// Every plugin insert uid.
 pub fn insert_uids(state: &Value) -> Vec<u64> {
-    tracks(state).iter().flat_map(|t| t["inserts"].as_array().into_iter().flatten().filter_map(|i| i["uid"].as_u64())).collect()
+    tracks(state)
+        .iter()
+        .flat_map(|t| {
+            t["inserts"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|i| i["uid"].as_u64())
+        })
+        .collect()
 }
 
 /// The insert with uid `uid`, and its track.
 pub fn insert(state: &Value, uid: u32) -> Result<(&Value, &Value), String> {
     tracks(state)
         .iter()
-        .find_map(|t| t["inserts"].as_array()?.iter().find(|i| i["uid"].as_u64() == Some(u64::from(uid))).map(|i| (t, i)))
+        .find_map(|t| {
+            t["inserts"]
+                .as_array()?
+                .iter()
+                .find(|i| i["uid"].as_u64() == Some(u64::from(uid)))
+                .map(|i| (t, i))
+        })
         .ok_or_else(|| {
-            let all: Vec<String> = tracks(state).iter().flat_map(|t| t["inserts"].as_array().into_iter().flatten().map(|i| format!("{} {}", i["uid"], i["name"].as_str().unwrap_or("")))).collect();
-            if all.is_empty() { format!("no plugin {uid}: no track has plugins") } else { format!("no plugin {uid} (plugins: {})", all.join(", ")) }
+            let all: Vec<String> = tracks(state)
+                .iter()
+                .flat_map(|t| {
+                    t["inserts"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .map(|i| format!("{} {}", i["uid"], i["name"].as_str().unwrap_or("")))
+                })
+                .collect();
+            if all.is_empty() {
+                format!("no plugin {uid}: no track has plugins")
+            } else {
+                format!("no plugin {uid} (plugins: {})", all.join(", "))
+            }
         })
 }
 
 /// The tempo, BPM.
 pub fn tempo(state: &Value) -> f64 {
-    state["transport"]["tempo"].as_f64().filter(|t| *t > 0.0).unwrap_or(120.0)
+    state["transport"]["tempo"]
+        .as_f64()
+        .filter(|t| *t > 0.0)
+        .unwrap_or(120.0)
 }
 
 /// A clip's (start, end) in beats. A MIDI clip (no file) keeps its
@@ -128,7 +203,15 @@ pub fn clip_span(state: &Value, c: &Value) -> (f64, f64) {
     let start = c["start"].as_f64().unwrap_or(0.0);
     let length = c["length"].as_f64().unwrap_or(0.0);
     let midi = c["file"].as_str().unwrap_or("").is_empty();
-    (start, start + if midi { length } else { length * tempo(state) / 60.0 })
+    (
+        start,
+        start
+            + if midi {
+                length
+            } else {
+                length * tempo(state) / 60.0
+            },
+    )
 }
 
 #[cfg(test)]
@@ -157,9 +240,17 @@ mod tests {
     fn clips_and_inserts_resolve_with_their_track() {
         let s = state();
         let (t, c) = clip(&s, 9).unwrap();
-        assert_eq!((t["id"].as_u64(), clip_span(&s, c)), (Some(3), (4.0, 6.0)), "a MIDI clip's length is beats");
+        assert_eq!(
+            (t["id"].as_u64(), clip_span(&s, c)),
+            (Some(3), (4.0, 6.0)),
+            "a MIDI clip's length is beats"
+        );
         let audio = json!({ "start": 4.0, "length": 2.0, "file": "Take 1.wav" });
-        assert_eq!(clip_span(&s, &audio), (4.0, 7.0), "an audio clip's is seconds (at 90 BPM)");
+        assert_eq!(
+            clip_span(&s, &audio),
+            (4.0, 7.0),
+            "an audio clip's is seconds (at 90 BPM)"
+        );
         assert!(clip(&s, 1).unwrap_err().contains("clips: 9"));
         assert_eq!(insert(&s, 5).unwrap().0["id"], 3);
         assert_eq!(new_clips(&[], &s), vec![9]);

@@ -14,8 +14,14 @@ use stave_dsp::Stage;
 pub fn datasheet(sample_rate: f32, input: &[f32]) {
     let corners = [hz(120.0), hz(800.0), hz(5_000.0)];
     for (name, mut split) in [
-        ("Crossover (4 bands, LR4)", Crossover::<4>::linkwitz_riley(Order::Lr4, &corners)),
-        ("Crossover (4 bands, LR8)", Crossover::<4>::linkwitz_riley(Order::Lr8, &corners)),
+        (
+            "Crossover (4 bands, LR4)",
+            Crossover::<4>::linkwitz_riley(Order::Lr4, &corners),
+        ),
+        (
+            "Crossover (4 bands, LR8)",
+            Crossover::<4>::linkwitz_riley(Order::Lr8, &corners),
+        ),
         // 200 Hz transitions at 80 dB: 1 207 taps, 603 samples of latency.
         (
             "Crossover (4 bands, linear phase)",
@@ -26,12 +32,18 @@ pub fn datasheet(sample_rate: f32, input: &[f32]) {
         bench(name, input, |x| split.tick(x));
     }
 
-    let curve = GainComputer { threshold_db: -20.0, ratio: 4.0, knee_db: 6.0 };
+    let curve = GainComputer {
+        threshold_db: -20.0,
+        ratio: 4.0,
+        knee_db: 6.0,
+    };
     let mut mb = Multiband::new(Crossover::<4>::linkwitz_riley(Order::Lr4, &corners), |_| {
         Compressor::new(curve, Topology::FeedForward)
     });
     mb.prepare(sample_rate);
-    bench("Multiband (4 bands LR4, compressors)", input, |x| mb.tick(x * 4.0));
+    bench("Multiband (4 bands LR4, compressors)", input, |x| {
+        mb.tick(x * 4.0)
+    });
 
     let mut vowel = Formants::new(Vowel::Aa.formants(Speaker::Man));
     vowel.prepare(sample_rate);

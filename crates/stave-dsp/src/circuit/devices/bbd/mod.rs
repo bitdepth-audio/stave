@@ -22,8 +22,8 @@ mod holters_parker;
 pub use filter::{Filter, SallenKey, MAX_POLES};
 pub use holters_parker::HoltersParker;
 
-use crate::units::{Db, Hz, Volts};
 use crate::units::Seconds;
+use crate::units::{Db, Hz, Volts};
 
 /// A bucket-brigade chip's parameters, as its datasheet gives them.
 ///

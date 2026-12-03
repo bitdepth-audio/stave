@@ -37,8 +37,8 @@ pub mod opamp;
 pub mod ota;
 pub mod pentode;
 pub mod photocell;
-pub mod potentiometer;
 mod polarity;
+pub mod potentiometer;
 pub mod thermal;
 pub mod triode;
 

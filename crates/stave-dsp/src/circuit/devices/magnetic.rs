@@ -70,7 +70,12 @@ impl JilesAtherton {
     /// dM/dH on a branch and its partial derivative in M, `(χ, ∂χ/∂M)`:
     /// the Newton slope of the trapezoidal step, analytic.
     pub fn susceptibility_and_slope(&self, m: f64, h: f64, rising: bool) -> (f64, f64) {
-        let (ms, a, alpha, c) = (self.saturation, self.shape, self.coupling, self.reversibility);
+        let (ms, a, alpha, c) = (
+            self.saturation,
+            self.shape,
+            self.coupling,
+            self.reversibility,
+        );
         let (l, l1, l2) = langevin_and_slopes((h + alpha * m) / a);
         let anhysteretic = ms * l;
         let anhysteretic_slope = ms / a * l1;
@@ -259,7 +264,8 @@ impl JilesAthertonCore {
     fn start_slope(&self, rising: bool) -> f64 {
         let carried = self.start[usize::from(rising)];
         if carried.is_nan() {
-            self.model.susceptibility(self.magnetization, self.field, rising)
+            self.model
+                .susceptibility(self.magnetization, self.field, rising)
         } else {
             carried
         }
@@ -322,7 +328,11 @@ impl JilesAthertonCore {
                 value: m,
                 iterations,
                 converged: error < newton.tolerance,
-                final_step: if error < newton.tolerance { error } else { previous },
+                final_step: if error < newton.tolerance {
+                    error
+                } else {
+                    previous
+                },
             },
             end_slope: chi,
         }
@@ -375,7 +385,8 @@ mod tests {
         // Apple's libm all hold this).
         let series = |x: f64| x / 3.0 - x.powi(3) / 45.0 + 2.0 * x.powi(5) / 945.0;
         let slope = |x: f64| 1.0 / 3.0 - x * x / 15.0 + 2.0 * x.powi(4) / 189.0;
-        let curvature = |x: f64| -2.0 * x / 15.0 + 8.0 * x.powi(3) / 189.0 - 2.0 * x.powi(5) / 225.0;
+        let curvature =
+            |x: f64| -2.0 * x / 15.0 + 8.0 * x.powi(3) / 189.0 - 2.0 * x.powi(5) / 225.0;
         for x in [SERIES_BELOW * 0.99, SERIES_BELOW * 1.01, 1e-4, 1e-6] {
             for x in [x, -x] {
                 let (l, l1, l2) = langevin_and_slopes(x);
@@ -391,7 +402,10 @@ mod tests {
             let (c, s) = (1.0 / x.tanh(), 1.0 / x.sinh());
             assert!((l - (c - 1.0 / x)).abs() < 1e-13, "L({x})");
             assert!((l1 - (1.0 / (x * x) - s * s)).abs() < 1e-12, "L'({x})");
-            assert!((l2 - (2.0 * c * s * s - 2.0 / x.powi(3))).abs() < 1e-9, "L''({x})");
+            assert!(
+                (l2 - (2.0 * c * s * s - 2.0 / x.powi(3))).abs() < 1e-9,
+                "L''({x})"
+            );
         }
     }
 
@@ -399,11 +413,19 @@ mod tests {
     fn the_newton_slope_is_the_susceptibilitys_derivative() {
         // ∂χ/∂M analytic against a central difference, on both branches,
         // either side of the anhysteretic curve, through the series switch.
-        for (m, h) in [(5e4, 0.0), (2e5, 1_000.0), (-4e5, 3_000.0), (9e5, -800.0), (1e5, 20.0)] {
+        for (m, h) in [
+            (5e4, 0.0),
+            (2e5, 1_000.0),
+            (-4e5, 3_000.0),
+            (9e5, -800.0),
+            (1e5, 20.0),
+        ] {
             for rising in [true, false] {
                 let (_, slope) = CORE.susceptibility_and_slope(m, h, rising);
                 let dm = 1e-3 * (1.0 + m.abs());
-                let difference = (CORE.susceptibility(m + dm, h, rising) - CORE.susceptibility(m - dm, h, rising)) / (2.0 * dm);
+                let difference = (CORE.susceptibility(m + dm, h, rising)
+                    - CORE.susceptibility(m - dm, h, rising))
+                    / (2.0 * dm);
                 assert!(
                     (slope - difference).abs() <= 1e-6 * difference.abs() + 1e-15,
                     "({m}, {h}, {rising}): {slope} vs {difference}"
@@ -425,9 +447,14 @@ mod tests {
             let chi = model.susceptibility(m, h, rising);
             let probe = 1e-6 * (1.0 + m.abs());
             let ahead = model.susceptibility(m + probe, h, rising);
-            (m - m0 - 0.5 * (chi + start) * dh, 1.0 - 0.5 * dh * (ahead - chi) / probe)
+            (
+                m - m0 - 0.5 * (chi + start) * dh,
+                1.0 - 0.5 * dh * (ahead - chi) / probe,
+            )
         };
-        NewtonSettings::DEFAULT.solve_scalar(m0 + start * dh, residual, |new, _| new).value
+        NewtonSettings::DEFAULT
+            .solve_scalar(m0 + start * dh, residual, |new, _| new)
+            .value
     }
 
     #[test]

@@ -43,7 +43,10 @@ fn modules(lib: &str) -> Result<Vec<(Vec<String>, String)>> {
                 pending_doc = Some(file);
             }
         } else if let Some(rest) = t.strip_prefix("pub mod ") {
-            let name = rest.trim_end_matches(['{', '}', ' ', ';']).trim().to_string();
+            let name = rest
+                .trim_end_matches(['{', '}', ' ', ';'])
+                .trim()
+                .to_string();
             let leaf = rest.ends_with("{}");
             let mut path = stack.clone();
             path.push(name.clone());
@@ -93,7 +96,11 @@ fn section_of(module: &[String]) -> Section {
 pub fn guide_url(doc_path: &str) -> Option<String> {
     let rest = doc_path.strip_prefix("stave_guide/")?;
     let rest = rest.strip_suffix("index.html")?;
-    let module: Vec<String> = rest.split('/').filter(|s| !s.is_empty()).map(String::from).collect();
+    let module: Vec<String> = rest
+        .split('/')
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .collect();
     Some(site_path(&module))
 }
 
@@ -105,23 +112,38 @@ pub fn articles(repo: &Path, doc: &Path) -> Result<Vec<Article>> {
     let mut written = Vec::new();
     collect_modules(&doc.join("stave_guide"), "stave_guide", &mut written)?;
     for page in &written {
-        let module: Vec<String> = page.trim_start_matches("stave_guide/").trim_end_matches("index.html").split('/').filter(|s| !s.is_empty()).map(String::from).collect();
+        let module: Vec<String> = page
+            .trim_start_matches("stave_guide/")
+            .trim_end_matches("index.html")
+            .split('/')
+            .filter(|s| !s.is_empty())
+            .map(String::from)
+            .collect();
         if !tree.iter().any(|(m, _)| *m == module) {
-            return Err(format!("{page}: a guide module without an article in lib.rs's tree").into());
+            return Err(
+                format!("{page}: a guide module without an article in lib.rs's tree").into(),
+            );
         }
     }
     let mut out = Vec::new();
     for (module, file) in tree {
-        let doc_page = if module.is_empty() { "stave_guide/index.html".to_string() } else { format!("stave_guide/{}/index.html", module.join("/")) };
+        let doc_page = if module.is_empty() {
+            "stave_guide/index.html".to_string()
+        } else {
+            format!("stave_guide/{}/index.html", module.join("/"))
+        };
         let html = rustdoc::read(doc, &doc_page)?;
         let block = rustdoc::top_doc(&html).ok_or_else(|| format!("{doc_page}: no docblock"))?;
         let path = site_path(&module);
-        let (title, body) = split_title(&block).ok_or_else(|| format!("{file}: an article starts with `# Title`"))?;
+        let (title, body) = split_title(&block)
+            .ok_or_else(|| format!("{file}: an article starts with `# Title`"))?;
         let body = rustdoc::relink(doc, &body, &doc_page, &path, &guide_url)?;
         let body = demote(&body);
         let description = rustdoc::summary(&body);
         if description.is_empty() {
-            return Err(format!("{file}: the paragraph after the title is the page's summary").into());
+            return Err(
+                format!("{file}: the paragraph after the title is the page's summary").into(),
+            );
         }
         out.push(Article {
             section: section_of(&module),
@@ -158,7 +180,10 @@ fn split_title(block: &str) -> Option<(String, String)> {
     }
     let end = t.find("</h2>")?;
     let open_end = t.find('>')?;
-    let title = crate::html::text_of(&t[open_end + 1..end]).trim_start_matches('§').trim().to_string();
+    let title = crate::html::text_of(&t[open_end + 1..end])
+        .trim_start_matches('§')
+        .trim()
+        .to_string();
     Some((title, t[end + 5..].to_string()))
 }
 
@@ -167,7 +192,10 @@ fn split_title(block: &str) -> Option<(String, String)> {
 fn demote(body: &str) -> String {
     let mut s = body.to_string();
     for (from, to) in [("h3", "h2"), ("h4", "h3"), ("h5", "h4"), ("h6", "h5")] {
-        s = s.replace(&format!("<{from} "), &format!("<{to} ")).replace(&format!("<{from}>"), &format!("<{to}>")).replace(&format!("</{from}>"), &format!("</{to}>"));
+        s = s
+            .replace(&format!("<{from} "), &format!("<{to} "))
+            .replace(&format!("<{from}>"), &format!("<{to}>"))
+            .replace(&format!("</{from}>"), &format!("</{to}>"));
     }
     s
 }
@@ -176,11 +204,21 @@ fn demote(body: &str) -> String {
 /// with its articles.
 pub fn sidebar(articles: &[Article], section: Section) -> Vec<Group> {
     let mut groups: Vec<Group> = Vec::new();
-    for a in articles.iter().filter(|a| a.section == section && a.section != Section::Reference) {
+    for a in articles
+        .iter()
+        .filter(|a| a.section == section && a.section != Section::Reference)
+    {
         if a.module.len() == 1 {
-            groups.push(Group { title: a.title.clone(), path: Some(a.path.clone()), links: Vec::new() });
+            groups.push(Group {
+                title: a.title.clone(),
+                path: Some(a.path.clone()),
+                links: Vec::new(),
+            });
         } else if let Some(g) = groups.last_mut() {
-            g.links.push(Link { title: a.title.clone(), path: a.path.clone() });
+            g.links.push(Link {
+                title: a.title.clone(),
+                path: a.path.clone(),
+            });
         }
     }
     groups
@@ -191,7 +229,10 @@ pub fn page(articles: &[Article], i: usize, sidebar: Vec<Group>) -> Page {
     let a = &articles[i];
     let reading: Vec<&Article> = articles.iter().filter(|a| !a.module.is_empty()).collect();
     let at = reading.iter().position(|r| r.path == a.path);
-    let link = |r: &&Article| Link { title: r.title.clone(), path: r.path.clone() };
+    let link = |r: &&Article| Link {
+        title: r.title.clone(),
+        path: r.path.clone(),
+    };
     let kicker = match a.section {
         Section::Tutorials if a.module.len() > 1 => "Tutorial",
         Section::Concepts if a.module.len() > 1 => "Concept",

@@ -585,23 +585,47 @@ pub struct ClapGuiResizeHints {
 /// The plugin's `clap.gui`. Every function is [main-thread].
 #[repr(C)]
 pub struct ClapPluginGui {
-    pub is_api_supported:
-        Option<unsafe extern "C" fn(plugin: *const ClapPlugin, api: *const c_char, is_floating: bool) -> bool>,
-    pub get_preferred_api: Option<
-        unsafe extern "C" fn(plugin: *const ClapPlugin, api: *mut *const c_char, is_floating: *mut bool) -> bool,
+    pub is_api_supported: Option<
+        unsafe extern "C" fn(
+            plugin: *const ClapPlugin,
+            api: *const c_char,
+            is_floating: bool,
+        ) -> bool,
     >,
-    pub create: Option<unsafe extern "C" fn(plugin: *const ClapPlugin, api: *const c_char, is_floating: bool) -> bool>,
+    pub get_preferred_api: Option<
+        unsafe extern "C" fn(
+            plugin: *const ClapPlugin,
+            api: *mut *const c_char,
+            is_floating: *mut bool,
+        ) -> bool,
+    >,
+    pub create: Option<
+        unsafe extern "C" fn(
+            plugin: *const ClapPlugin,
+            api: *const c_char,
+            is_floating: bool,
+        ) -> bool,
+    >,
     pub destroy: Option<unsafe extern "C" fn(plugin: *const ClapPlugin)>,
     pub set_scale: Option<unsafe extern "C" fn(plugin: *const ClapPlugin, scale: f64) -> bool>,
-    pub get_size: Option<unsafe extern "C" fn(plugin: *const ClapPlugin, width: *mut u32, height: *mut u32) -> bool>,
+    pub get_size: Option<
+        unsafe extern "C" fn(plugin: *const ClapPlugin, width: *mut u32, height: *mut u32) -> bool,
+    >,
     pub can_resize: Option<unsafe extern "C" fn(plugin: *const ClapPlugin) -> bool>,
-    pub get_resize_hints:
-        Option<unsafe extern "C" fn(plugin: *const ClapPlugin, hints: *mut ClapGuiResizeHints) -> bool>,
-    pub adjust_size: Option<unsafe extern "C" fn(plugin: *const ClapPlugin, width: *mut u32, height: *mut u32) -> bool>,
-    pub set_size: Option<unsafe extern "C" fn(plugin: *const ClapPlugin, width: u32, height: u32) -> bool>,
-    pub set_parent: Option<unsafe extern "C" fn(plugin: *const ClapPlugin, window: *const ClapWindow) -> bool>,
-    pub set_transient: Option<unsafe extern "C" fn(plugin: *const ClapPlugin, window: *const ClapWindow) -> bool>,
-    pub suggest_title: Option<unsafe extern "C" fn(plugin: *const ClapPlugin, title: *const c_char)>,
+    pub get_resize_hints: Option<
+        unsafe extern "C" fn(plugin: *const ClapPlugin, hints: *mut ClapGuiResizeHints) -> bool,
+    >,
+    pub adjust_size: Option<
+        unsafe extern "C" fn(plugin: *const ClapPlugin, width: *mut u32, height: *mut u32) -> bool,
+    >,
+    pub set_size:
+        Option<unsafe extern "C" fn(plugin: *const ClapPlugin, width: u32, height: u32) -> bool>,
+    pub set_parent:
+        Option<unsafe extern "C" fn(plugin: *const ClapPlugin, window: *const ClapWindow) -> bool>,
+    pub set_transient:
+        Option<unsafe extern "C" fn(plugin: *const ClapPlugin, window: *const ClapWindow) -> bool>,
+    pub suggest_title:
+        Option<unsafe extern "C" fn(plugin: *const ClapPlugin, title: *const c_char)>,
     pub show: Option<unsafe extern "C" fn(plugin: *const ClapPlugin) -> bool>,
     pub hide: Option<unsafe extern "C" fn(plugin: *const ClapPlugin) -> bool>,
 }
@@ -626,22 +650,31 @@ pub struct ClapPluginTimerSupport {
 /// The host's `clap.timer-support`. [main-thread]
 #[repr(C)]
 pub struct ClapHostTimerSupport {
-    pub register_timer: Option<unsafe extern "C" fn(host: *const ClapHost, period_ms: u32, timer_id: *mut ClapId) -> bool>,
-    pub unregister_timer: Option<unsafe extern "C" fn(host: *const ClapHost, timer_id: ClapId) -> bool>,
+    pub register_timer: Option<
+        unsafe extern "C" fn(host: *const ClapHost, period_ms: u32, timer_id: *mut ClapId) -> bool,
+    >,
+    pub unregister_timer:
+        Option<unsafe extern "C" fn(host: *const ClapHost, timer_id: ClapId) -> bool>,
 }
 
 /// The plugin's `clap.posix-fd-support`. [main-thread]
 #[repr(C)]
 pub struct ClapPluginPosixFdSupport {
-    pub on_fd: Option<unsafe extern "C" fn(plugin: *const ClapPlugin, fd: core::ffi::c_int, flags: u32)>,
+    pub on_fd:
+        Option<unsafe extern "C" fn(plugin: *const ClapPlugin, fd: core::ffi::c_int, flags: u32)>,
 }
 
 /// The host's `clap.posix-fd-support`. [main-thread]
 #[repr(C)]
 pub struct ClapHostPosixFdSupport {
-    pub register_fd: Option<unsafe extern "C" fn(host: *const ClapHost, fd: core::ffi::c_int, flags: u32) -> bool>,
-    pub modify_fd: Option<unsafe extern "C" fn(host: *const ClapHost, fd: core::ffi::c_int, flags: u32) -> bool>,
-    pub unregister_fd: Option<unsafe extern "C" fn(host: *const ClapHost, fd: core::ffi::c_int) -> bool>,
+    pub register_fd: Option<
+        unsafe extern "C" fn(host: *const ClapHost, fd: core::ffi::c_int, flags: u32) -> bool,
+    >,
+    pub modify_fd: Option<
+        unsafe extern "C" fn(host: *const ClapHost, fd: core::ffi::c_int, flags: u32) -> bool,
+    >,
+    pub unregister_fd:
+        Option<unsafe extern "C" fn(host: *const ClapHost, fd: core::ffi::c_int) -> bool>,
 }
 
 // ===========================================================================
@@ -669,7 +702,12 @@ pub struct ClapNotePortInfo {
 pub struct ClapPluginNotePorts {
     pub count: Option<unsafe extern "C" fn(plugin: *const ClapPlugin, is_input: bool) -> u32>,
     pub get: Option<
-        unsafe extern "C" fn(plugin: *const ClapPlugin, index: u32, is_input: bool, info: *mut ClapNotePortInfo) -> bool,
+        unsafe extern "C" fn(
+            plugin: *const ClapPlugin,
+            index: u32,
+            is_input: bool,
+            info: *mut ClapNotePortInfo,
+        ) -> bool,
     >,
 }
 

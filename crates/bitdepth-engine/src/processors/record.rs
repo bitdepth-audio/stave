@@ -83,40 +83,45 @@ impl DiskWriter {
     pub fn start(files: Vec<TakeFile>, sample_rate: u32) -> std::io::Result<Self> {
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
-        let thread = std::thread::Builder::new().name("bitdepth-disk".into()).spawn(move || -> std::io::Result<Written> {
-            let mut open = Vec::with_capacity(files.len());
-            for f in files {
-                let mut w = BufWriter::with_capacity(1 << 16, File::create(&f.path)?);
-                w.write_all(&header(sample_rate, f.channels, 0))?;
-                open.push((f, w, 0u64));
-            }
-            let mut chunk: Vec<u8> = Vec::with_capacity(1 << 16);
-            loop {
-                let last = flag.load(Relaxed);
-                for (f, w, samples) in open.iter_mut() {
-                    chunk.clear();
-                    while let Some(x) = f.ring.pop() {
-                        chunk.extend_from_slice(&x.to_le_bytes());
+        let thread = std::thread::Builder::new()
+            .name("bitdepth-disk".into())
+            .spawn(move || -> std::io::Result<Written> {
+                let mut open = Vec::with_capacity(files.len());
+                for f in files {
+                    let mut w = BufWriter::with_capacity(1 << 16, File::create(&f.path)?);
+                    w.write_all(&header(sample_rate, f.channels, 0))?;
+                    open.push((f, w, 0u64));
+                }
+                let mut chunk: Vec<u8> = Vec::with_capacity(1 << 16);
+                loop {
+                    let last = flag.load(Relaxed);
+                    for (f, w, samples) in open.iter_mut() {
+                        chunk.clear();
+                        while let Some(x) = f.ring.pop() {
+                            chunk.extend_from_slice(&x.to_le_bytes());
+                        }
+                        *samples += (chunk.len() / 4) as u64;
+                        w.write_all(&chunk)?;
                     }
-                    *samples += (chunk.len() / 4) as u64;
-                    w.write_all(&chunk)?;
+                    if last {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(5));
                 }
-                if last {
-                    break;
+                let mut written = Vec::with_capacity(open.len());
+                for (f, w, samples) in open {
+                    let frames = samples / u64::from(f.channels.max(1));
+                    let mut file = w.into_inner().map_err(|e| e.into_error())?;
+                    file.seek(SeekFrom::Start(0))?;
+                    file.write_all(&header(sample_rate, f.channels, frames))?;
+                    written.push((f.path, frames));
                 }
-                std::thread::sleep(Duration::from_millis(5));
-            }
-            let mut written = Vec::with_capacity(open.len());
-            for (f, w, samples) in open {
-                let frames = samples / u64::from(f.channels.max(1));
-                let mut file = w.into_inner().map_err(|e| e.into_error())?;
-                file.seek(SeekFrom::Start(0))?;
-                file.write_all(&header(sample_rate, f.channels, frames))?;
-                written.push((f.path, frames));
-            }
-            Ok(written)
-        })?;
-        Ok(DiskWriter { stop, thread: Some(thread) })
+                Ok(written)
+            })?;
+        Ok(DiskWriter {
+            stop,
+            thread: Some(thread),
+        })
     }
 
     /// Drain what is left, finish every file's header and return each

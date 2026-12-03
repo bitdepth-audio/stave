@@ -1,8 +1,8 @@
 //! The head-to-tape spacing over time (DSP.md H5): dropouts, splice
 //! joints and wear, each a loss by Wallace's spacing law.
 
-use super::Machine;
 use super::playback::dot;
+use super::Machine;
 use crate::kernel::node::{Stage, Tail};
 use crate::primitives::control::drift::Wiener;
 use crate::primitives::random::SplitMix64;
@@ -310,7 +310,12 @@ impl Spacing {
     fn prepare_growth(&mut self) {
         let per_hour = self.condition.wear_per_hour;
         let control = (self.rate / self.period as f64) as f32;
-        let mut w = Wiener::new(self.wear, per_hour / 3600.0, per_hour / 60.0, self.seed ^ 0x3ea7);
+        let mut w = Wiener::new(
+            self.wear,
+            per_hour / 3600.0,
+            per_hour / 60.0,
+            self.seed ^ 0x3ea7,
+        );
         w.prepare(control);
         self.growth = w;
     }
@@ -319,8 +324,16 @@ impl Spacing {
         let length = (seconds * self.rate / self.ratio.max(MIN_RATIO)).max(1.0);
         match self.events.iter_mut().find(|e| e.is_none()) {
             Some(slot) => {
-                *slot = Some(Event { depth_um, at: -delay, length });
-                self.started = Some(Dropout { depth_um, seconds, joint });
+                *slot = Some(Event {
+                    depth_um,
+                    at: -delay,
+                    length,
+                });
+                self.started = Some(Dropout {
+                    depth_um,
+                    seconds,
+                    joint,
+                });
             }
             None => self.clamps += 1,
         }
@@ -439,7 +452,11 @@ impl Stage for Spacing {
         // Start settled on the present spacing.
         let c = {
             let um = self.spacing_at(0.0);
-            if um > 0.0 { self.travel(um) } else { 0.0 }
+            if um > 0.0 {
+                self.travel(um)
+            } else {
+                0.0
+            }
         };
         design(c, &self.window, self.half, &mut self.to);
         self.c_to = c;

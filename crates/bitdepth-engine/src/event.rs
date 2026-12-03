@@ -52,7 +52,10 @@ pub mod cc {
 impl EventKind {
     /// Expression: a control change, pitch bend or channel pressure.
     pub fn is_expression(&self) -> bool {
-        matches!(self, Self::Cc { .. } | Self::PitchBend { .. } | Self::Pressure { .. })
+        matches!(
+            self,
+            Self::Cc { .. } | Self::PitchBend { .. } | Self::Pressure { .. }
+        )
     }
 }
 
@@ -70,15 +73,37 @@ mod tests {
     #[test]
     fn events_stay_small() {
         // Copied by value through every ring and block list.
-        assert!(std::mem::size_of::<Event>() <= 24, "{}", std::mem::size_of::<Event>());
+        assert!(
+            std::mem::size_of::<Event>() <= 24,
+            "{}",
+            std::mem::size_of::<Event>()
+        );
     }
 
     #[test]
     fn expression_is_told_apart() {
-        assert!(EventKind::Cc { channel: 0, cc: cc::SUSTAIN, value: 1.0 }.is_expression());
-        assert!(EventKind::PitchBend { channel: 0, value: -1.0 }.is_expression());
-        assert!(EventKind::Pressure { channel: 0, value: 0.5 }.is_expression());
+        assert!(EventKind::Cc {
+            channel: 0,
+            cc: cc::SUSTAIN,
+            value: 1.0
+        }
+        .is_expression());
+        assert!(EventKind::PitchBend {
+            channel: 0,
+            value: -1.0
+        }
+        .is_expression());
+        assert!(EventKind::Pressure {
+            channel: 0,
+            value: 0.5
+        }
+        .is_expression());
         assert!(!EventKind::AllNotesOff.is_expression());
-        assert!(!EventKind::NoteOn { channel: 0, key: 60, velocity: 1.0 }.is_expression());
+        assert!(!EventKind::NoteOn {
+            channel: 0,
+            key: 60,
+            velocity: 1.0
+        }
+        .is_expression());
     }
 }

@@ -33,7 +33,12 @@ fn partials_follow_the_stiff_string_formula() {
     let fs = f64::from(FS);
     let mut report = Vec::new();
     // Piano-like B at each pitch (Rauhala & Välimäki's figure 1 range).
-    for (pitch, b, sections, budget) in [(65.4f32, 1e-4, 8usize, 1.5), (110.0, 2e-4, 16, 2.0), (261.6, 4e-4, 8, 1.2), (110.0, 4e-4, 16, 5.0)] {
+    for (pitch, b, sections, budget) in [
+        (65.4f32, 1e-4, 8usize, 1.5),
+        (110.0, 2e-4, 16, 2.0),
+        (261.6, 4e-4, 8, 1.2),
+        (110.0, 4e-4, 16, 5.0),
+    ] {
         let mut s: Waveguide = Waveguide::new(hz(30.0), hz(pitch));
         s.set_inharmonicity(b);
         s.set_dispersion_sections(sections);
@@ -58,14 +63,25 @@ fn partials_follow_the_stiff_string_formula() {
             }
             k += 1;
         }
-        report.push((pitch, b, sections, inside, beyond, cents(16.0 * f1, stiff(f1, b, 16.0)).abs(), budget));
+        report.push((
+            pitch,
+            b,
+            sections,
+            inside,
+            beyond,
+            cents(16.0 * f1, stiff(f1, b, 16.0)).abs(),
+            budget,
+        ));
     }
     for (pitch, b, m, (c, at), beyond, unfit, _) in &report {
         eprintln!("String {pitch} Hz, B = {b:e}, {m} sections: partials to the 16th (≤ 2.5 kHz) within {c:.3} cents of k f₀ √(1 + Bk²) (worst at {at}; a flexible string's 16th is {unfit:.1} off); above, to 6 kHz, {beyond:.1}");
     }
     for (pitch, b, _, (c, _), _, unfit, budget) in report {
         assert!(c < budget, "{pitch} Hz, B = {b}: {c:.3} cents");
-        assert!(unfit > 5.0 * c, "B = {b}: the formula is only {unfit} cents from harmonic");
+        assert!(
+            unfit > 5.0 * c,
+            "B = {b}: the formula is only {unfit} cents from harmonic"
+        );
     }
 }
 
@@ -98,7 +114,12 @@ fn partials_decay_as_the_loss_filter_predicts() {
     let fs = f64::from(FS);
     let mut worst_design = 0.0f64;
     let mut worst_set = 0.0f64;
-    for (pitch, b, decay) in [(110.0f32, 0.0, (4.0, 0.8)), (110.0, 4e-4, (4.0, 0.8)), (220.0, 0.0, (2.0, 0.3)), (82.4, 2e-4, (6.0, 1.5))] {
+    for (pitch, b, decay) in [
+        (110.0f32, 0.0, (4.0, 0.8)),
+        (110.0, 4e-4, (4.0, 0.8)),
+        (220.0, 0.0, (2.0, 0.3)),
+        (82.4, 2e-4, (6.0, 1.5)),
+    ] {
         let mut s = string(pitch, b, decay, 0.09);
         let y = struck(&mut s, (1.1 * decay.0 * fs) as usize);
         let t = s.tuning();
@@ -132,8 +153,16 @@ fn partials_decay_as_the_loss_filter_predicts() {
         100.0 * worst_design,
         100.0 * worst_set
     );
-    assert!(worst_design < 0.02, "{:.2} % from the design", 100.0 * worst_design);
-    assert!(worst_set < 0.02, "{:.2} % from the settings", 100.0 * worst_set);
+    assert!(
+        worst_design < 0.02,
+        "{:.2} % from the design",
+        100.0 * worst_design
+    );
+    assert!(
+        worst_set < 0.02,
+        "{:.2} % from the settings",
+        100.0 * worst_set
+    );
 }
 
 #[test]
@@ -144,7 +173,9 @@ fn pluck_position_combs_the_partials() {
     let level = |beta: f64| {
         let mut s = string(f1 as f32, 0.0, (10.0, 6.0), beta);
         let y = struck(&mut s, FS as usize / 2);
-        (1..=20).map(|k| hann(&y, fs, f1 * f64::from(k), 0, FS as usize / 2).0).collect::<Vec<_>>()
+        (1..=20)
+            .map(|k| hann(&y, fs, f1 * f64::from(k), 0, FS as usize / 2).0)
+            .collect::<Vec<_>>()
     };
     let reference = 1.0 / 23.0;
     let (fifth, base) = (level(0.2), level(reference));
@@ -169,9 +200,15 @@ fn pluck_position_combs_the_partials() {
     let mut s = string(f1 as f32, 0.0, (10.0, 6.0), reference);
     s.reset();
     s.pluck(1.0, seconds(0.0));
-    let y: Vec<f64> = (0..FS as usize / 2).map(|_| f64::from(s.tick(0.0))).collect();
-    let plucked: Vec<f64> = (1..=12).map(|k| hann(&y, fs, f1 * f64::from(k), 0, FS as usize / 2).0).collect();
-    let tilt = (1..12).map(|k| 20.0 * ((plucked[k] / base[k]) / (plucked[0] / base[0]) * (k + 1) as f64).log10()).fold(0.0f64, |a, e| a.max(e.abs()));
+    let y: Vec<f64> = (0..FS as usize / 2)
+        .map(|_| f64::from(s.tick(0.0)))
+        .collect();
+    let plucked: Vec<f64> = (1..=12)
+        .map(|k| hann(&y, fs, f1 * f64::from(k), 0, FS as usize / 2).0)
+        .collect();
+    let tilt = (1..12)
+        .map(|k| 20.0 * ((plucked[k] / base[k]) / (plucked[0] / base[0]) * (k + 1) as f64).log10())
+        .fold(0.0f64, |a, e| a.max(e.abs()));
     eprintln!("Pluck against strike: 1/k within {tilt:.3} dB to the 12th");
     assert!(tilt < 0.2, "{tilt} dB");
 }
@@ -181,12 +218,17 @@ fn pluck_position_combs_the_partials() {
 fn bowed_string_settles_into_helmholtz_motion() {
     let fs = f64::from(FS);
     let mut report = Vec::new();
-    for (pitch, beta, force, velocity) in [(196.0f32, 0.1, 0.5, 0.2), (196.0, 0.15, 0.6, 0.2), (293.7, 0.08, 0.4, 0.15)] {
+    for (pitch, beta, force, velocity) in [
+        (196.0f32, 0.1, 0.5, 0.2),
+        (196.0, 0.15, 0.6, 0.2),
+        (293.7, 0.08, 0.4, 0.15),
+    ] {
         let mut s = string(pitch, 0.0, (2.0, 0.4), beta);
         s.set_bow(Some(Bow { force, velocity }));
         let settle = FS as usize;
         let run = FS as usize;
-        let (mut stuck, mut onsets, mut slip_sum, mut slip_n) = (0usize, Vec::new(), 0.0f64, 0usize);
+        let (mut stuck, mut onsets, mut slip_sum, mut slip_n) =
+            (0usize, Vec::new(), 0.0f64, 0usize);
         let mut was = true;
         for i in 0..settle + run {
             s.tick(0.0);
@@ -211,17 +253,34 @@ fn bowed_string_settles_into_helmholtz_motion() {
         let off = cents(fs / period, f64::from(pitch));
         let slip_velocity = slip_sum / slip_n as f64;
         let ideal = -velocity * (1.0 - beta) / beta;
-        report.push((pitch, beta, slip, off, slip_velocity / ideal - 1.0, onsets.len()));
+        report.push((
+            pitch,
+            beta,
+            slip,
+            off,
+            slip_velocity / ideal - 1.0,
+            onsets.len(),
+        ));
     }
     for (pitch, beta, slip, off, v, n) in &report {
         eprintln!("Bowed {pitch} Hz at β = {beta}: slip fraction {slip:.4}, period {off:+.2} cents ({n} slips), slip velocity {:+.1} % of −v_b(1 − β)/β", 100.0 * v);
     }
     for (pitch, beta, slip, off, v, n) in report {
         // One slip a period: Helmholtz motion, not a higher regime.
-        assert!((n as f64 - f64::from(pitch)).abs() <= 2.0, "{pitch} Hz: {n} slips in a second");
-        assert!((slip - beta).abs() < 0.02, "{pitch} Hz: slip fraction {slip} against β {beta}");
+        assert!(
+            (n as f64 - f64::from(pitch)).abs() <= 2.0,
+            "{pitch} Hz: {n} slips in a second"
+        );
+        assert!(
+            (slip - beta).abs() < 0.02,
+            "{pitch} Hz: slip fraction {slip} against β {beta}"
+        );
         assert!(off.abs() < 5.0, "{pitch} Hz: period {off} cents off");
-        assert!(v.abs() < 0.15, "{pitch} Hz: slip velocity {:.1} % off", 100.0 * v);
+        assert!(
+            v.abs() < 0.15,
+            "{pitch} Hz: slip velocity {:.1} % off",
+            100.0 * v
+        );
     }
 }
 
@@ -259,7 +318,9 @@ fn rauhala_closed_form_is_the_fits_start() {
         (worst, (sum / n).sqrt())
     };
     let closed = Dispersion::rauhala(f0, b, m);
-    let partials = (1..=48).take_while(|&k| wk(k as f64) / TAU * fs <= 1_500.0).count();
+    let partials = (1..=48)
+        .take_while(|&k| wk(k as f64) / TAU * fs <= 1_500.0)
+        .count();
     let fitted = Dispersion::fit(w0, b, m, partials, 4.0, |_| 0.0, |_| 0.0);
     let (cw, cr) = design(closed);
     let (fw, fr) = design(fitted);
@@ -278,7 +339,9 @@ fn rauhala_closed_form_is_the_fits_start() {
 fn tails_cover_the_ring() {
     let mut s = string(440.0, 0.0, (0.3, 0.1), 0.2);
     let y = struck(&mut s, 48_000);
-    let Some(n) = s.tail().to_samples() else { panic!() };
+    let Some(n) = s.tail().to_samples() else {
+        panic!()
+    };
     let last = y.iter().rposition(|v| v.abs() > 1e-6).unwrap();
     assert!(last <= n as usize, "rang {last}, reported {n}");
 }

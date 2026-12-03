@@ -27,7 +27,11 @@ fn values_read_kicad_notation() {
     }
     // The scale applied as the SPICE reader applies it: the same f64.
     for word in ["2.2k", "20.8333333u", "4p", "0.568", "1.752", "2.52n"] {
-        assert_eq!(value(word).unwrap(), crate::circuit::netlist::spice::value(word).unwrap(), "{word}");
+        assert_eq!(
+            value(word).unwrap(),
+            crate::circuit::netlist::spice::value(word).unwrap(),
+            "{word}"
+        );
     }
 }
 
@@ -58,12 +62,16 @@ fn an_rc_reads_with_inferred_passives_and_a_sine() {
     assert_eq!(n.title, "KiCad netlist: rc.kicad_sch");
     assert_eq!(n.elements().len(), 3, "the excluded test point is left out");
     let out = n.node("net-_c1-pad1_").unwrap();
-    assert!(matches!(n.element("r1").unwrap().kind, ElementKind::Resistor { ohms, b, .. } if ohms == 4.7e3 && b == out));
+    assert!(
+        matches!(n.element("r1").unwrap().kind, ElementKind::Resistor { ohms, b, .. } if ohms == 4.7e3 && b == out)
+    );
     let ElementKind::VoltageSource { source, .. } = &n.element("v1").unwrap().kind else {
         panic!("v1 is a voltage source")
     };
     assert_eq!(source.ac, 1.0);
-    assert!(matches!(source.signal, Some(Signal::Sine { hz, amplitude, .. }) if hz == 1e3 && amplitude == 1.0));
+    assert!(
+        matches!(source.signal, Some(Signal::Sine { hz, amplitude, .. }) if hz == 1e3 && amplitude == 1.0)
+    );
     assert_eq!(n.probe.unwrap().plus, out);
     assert!(n.tran.is_some());
 }
@@ -77,7 +85,10 @@ const TWO_PINS: &str = r#"(net (code "1") (name "a") (node (ref "U1") (pin "1"))
 #[test]
 fn unsupported_parts_are_named() {
     for (comp, says) in [
-        (r#"(comp (ref "U1") (value "TL072"))"#, "no simulation model"),
+        (
+            r#"(comp (ref "U1") (value "TL072"))"#,
+            "no simulation model",
+        ),
         (
             r#"(comp (ref "U1") (value "x") (property (name "Sim.Device") (value "SUBCKT")))"#,
             "subcircuit",
@@ -109,7 +120,10 @@ fn a_bad_value_names_its_part() {
     let comp = r#"(comp (ref "R7") (value "lots"))"#;
     let nets = r#"(net (code "1") (name "a") (node (ref "R7") (pin "1"))) (net (code "2") (name "b") (node (ref "R7") (pin "2")))"#;
     let e = Netlist::parse_kicad(&one_part(comp, nets)).unwrap_err();
-    assert!(matches!(&e, NetlistError::Unsupported { element, .. } if element == "R7"), "{e}");
+    assert!(
+        matches!(&e, NetlistError::Unsupported { element, .. } if element == "R7"),
+        "{e}"
+    );
 }
 
 #[test]
@@ -122,11 +136,22 @@ fn library_cards_take_overrides_and_pins_map() {
         (property (name "Sim.Pins") (value "1=K 2=A")))"#;
     let nets = r#"(net (code "1") (name "/k") (node (ref "D1") (pin "1"))) (net (code "2") (name "/a") (node (ref "D1") (pin "2")))"#;
     let lib = "* diodes\n.model 1N4148 D(Is=2.52n N=1.752\n+ Rs=0.568)\n";
-    let n = Import::new(&one_part(comp, nets)).library("diodes.lib", lib).netlist().unwrap();
-    let ElementKind::Diode { anode, cathode, diode } = n.element("d1").unwrap().kind else {
+    let n = Import::new(&one_part(comp, nets))
+        .library("diodes.lib", lib)
+        .netlist()
+        .unwrap();
+    let ElementKind::Diode {
+        anode,
+        cathode,
+        diode,
+    } = n.element("d1").unwrap().kind
+    else {
         panic!("d1 is a diode")
     };
-    assert_eq!((anode, cathode), (n.node("a").unwrap(), n.node("k").unwrap()));
+    assert_eq!(
+        (anode, cathode),
+        (n.node("a").unwrap(), n.node("k").unwrap())
+    );
     assert_eq!(diode.emission, 2.0, "Sim.Params over the card");
     assert_eq!(diode.series_ohms, 0.568, "the card's continuation read");
 }
@@ -140,8 +165,12 @@ fn a_pot_becomes_two_legs_and_a_variable() {
         (property (name "Sim.Pins") (value "1=r0 2=wiper 3=r1")))"#;
     let nets = r#"(net (code "1") (name "GND") (node (ref "RV1") (pin "1"))) (net (code "2") (name "/w") (node (ref "RV1") (pin "2"))) (net (code "3") (name "/top") (node (ref "RV1") (pin "3")))"#;
     let n = Netlist::parse_kicad(&one_part(comp, nets)).unwrap();
-    assert!(matches!(n.element("rv1_a").unwrap().kind, ElementKind::Resistor { ohms, .. } if ohms == 25e3));
-    assert!(matches!(n.element("rv1_b").unwrap().kind, ElementKind::Resistor { ohms, .. } if ohms == 75e3));
+    assert!(
+        matches!(n.element("rv1_a").unwrap().kind, ElementKind::Resistor { ohms, .. } if ohms == 25e3)
+    );
+    assert!(
+        matches!(n.element("rv1_b").unwrap().kind, ElementKind::Resistor { ohms, .. } if ohms == 75e3)
+    );
     assert_eq!(n.variables().len(), 1);
 }
 
@@ -160,7 +189,16 @@ fn kicad_5_fields_read() {
 
 #[test]
 fn malformed_files_say_where() {
-    assert!(matches!(Netlist::parse_kicad("(export (components"), Err(NetlistError::Syntax { line: 1, .. })));
-    assert!(matches!(Netlist::parse_kicad("(design)"), Err(NetlistError::Syntax { .. })));
-    assert!(matches!(Netlist::parse_kicad("(export \"open"), Err(NetlistError::Syntax { .. })));
+    assert!(matches!(
+        Netlist::parse_kicad("(export (components"),
+        Err(NetlistError::Syntax { line: 1, .. })
+    ));
+    assert!(matches!(
+        Netlist::parse_kicad("(design)"),
+        Err(NetlistError::Syntax { .. })
+    ));
+    assert!(matches!(
+        Netlist::parse_kicad("(export \"open"),
+        Err(NetlistError::Syntax { .. })
+    ));
 }

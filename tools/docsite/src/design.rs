@@ -63,7 +63,10 @@ fn read(repo: &Path) -> Result<Vec<Study>> {
     paths.sort();
     let mut out = Vec::new();
     for path in paths {
-        let file = format!("{DIR}/{}", path.file_name().unwrap_or_default().to_string_lossy());
+        let file = format!(
+            "{DIR}/{}",
+            path.file_name().unwrap_or_default().to_string_lossy()
+        );
         let text = fs::read_to_string(&path).map_err(|e| format!("{file}: {e}"))?;
         let mut lines = text.lines();
         let case = lines
@@ -95,8 +98,14 @@ fn read(repo: &Path) -> Result<Vec<Study>> {
                     grade: format!("±{} % {}", w[1], w[2]),
                     share: num(w[4])?,
                 }),
-                "band" if w.len() == 5 => s.bands.push((num(w[0])?, [num(w[1])?, num(w[2])?, num(w[3])?, num(w[4])?])),
-                "slope" if w.len() == 3 => s.slopes.entry(w[0].into()).or_default().push((num(w[1])?, num(w[2])?)),
+                "band" if w.len() == 5 => s
+                    .bands
+                    .push((num(w[0])?, [num(w[1])?, num(w[2])?, num(w[3])?, num(w[4])?])),
+                "slope" if w.len() == 3 => s
+                    .slopes
+                    .entry(w[0].into())
+                    .or_default()
+                    .push((num(w[1])?, num(w[2])?)),
                 "scalar" if w.len() == 7 => s.scalars.push(Scalar {
                     name: w[0].into(),
                     unit: w[1].into(),
@@ -105,7 +114,11 @@ fn read(repo: &Path) -> Result<Vec<Study>> {
                 }),
                 "scalar-slope" if w.len() == 3 => {
                     let v = num(w[2])?;
-                    let sc = s.scalars.iter_mut().find(|x| x.name == w[0]).ok_or_else(|| format!("{file}: a slope of no scalar {}", w[0]))?;
+                    let sc = s
+                        .scalars
+                        .iter_mut()
+                        .find(|x| x.name == w[0])
+                        .ok_or_else(|| format!("{file}: a slope of no scalar {}", w[0]))?;
                     sc.slopes.push((w[1].into(), v));
                 }
                 "" | "#" => {}
@@ -147,7 +160,14 @@ fn section(s: &Study) -> String {
             line("median unit", "ref", false, 2),
             line("nominal", "ship", false, 0),
         ];
-        h.push_str(&plot("Response across built units", "Hz", "dB", true, &band, None));
+        h.push_str(&plot(
+            "Response across built units",
+            "Hz",
+            "dB",
+            true,
+            &band,
+            None,
+        ));
         // Parts in the study's rank order, each its own colour.
         let series: Vec<Series> = s
             .parts
@@ -163,23 +183,49 @@ fn section(s: &Study) -> String {
                 })
             })
             .collect();
-        h.push_str(&plot("Sensitivity per part", "Hz", "dB per 1 %", true, &series, Some((0.0, ""))));
+        h.push_str(&plot(
+            "Sensitivity per part",
+            "Hz",
+            "dB per 1 %",
+            true,
+            &series,
+            Some((0.0, "")),
+        ));
         h.push_str("</div>");
         h.push_str(r#"<p class="design-legend">"#);
         for (i, p) in s.parts.iter().enumerate() {
-            let _ = write!(h, r#"<span><svg viewBox="0 0 14 4" width="14" height="4"><line class="{}" x1="0" x2="14" y1="2" y2="2"/></svg> {}</span> "#, CLASSES[i % PALETTE], esc(&p.name));
+            let _ = write!(
+                h,
+                r#"<span><svg viewBox="0 0 14 4" width="14" height="4"><line class="{}" x1="0" x2="14" y1="2" y2="2"/></svg> {}</span> "#,
+                CLASSES[i % PALETTE],
+                esc(&p.name)
+            );
         }
         h.push_str("<span>— band: nominal (accent), median unit, 5th and 95th percentiles (dashed)</span></p>");
     }
     h.push_str(r#"<table class="cost"><thead><tr><th>Part</th><th>Grade</th><th>Share of the spread it most affects</th></tr></thead><tbody>"#);
     for p in &s.parts {
-        let _ = write!(h, "<tr><td><code>{}</code></td><td>{}</td><td><code>{:.1} %</code></td></tr>", esc(&p.name), esc(&p.grade), p.share * 100.0);
+        let _ = write!(
+            h,
+            "<tr><td><code>{}</code></td><td>{}</td><td><code>{:.1} %</code></td></tr>",
+            esc(&p.name),
+            esc(&p.grade),
+            p.share * 100.0
+        );
     }
-    let _ = write!(h, "</tbody></table><p><strong>{}</strong></p>", esc(&s.verdict));
+    let _ = write!(
+        h,
+        "</tbody></table><p><strong>{}</strong></p>",
+        esc(&s.verdict)
+    );
     if !s.scalars.is_empty() {
         h.push_str(r#"<table class="cost"><thead><tr><th>Quantity</th><th>Nominal</th><th>5 %</th><th>Median</th><th>95 %</th><th>Linear σ</th><th>Slope per 1 %</th></tr></thead><tbody>"#);
         for sc in &s.scalars {
-            let slopes: Vec<String> = sc.slopes.iter().map(|(p, v)| format!("{} {v:+.4}", esc(p))).collect();
+            let slopes: Vec<String> = sc
+                .slopes
+                .iter()
+                .map(|(p, v)| format!("{} {v:+.4}", esc(p)))
+                .collect();
             let [n, p5, p50, p95, sigma] = sc.values;
             let u = esc(&sc.unit);
             let _ = write!(

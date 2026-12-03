@@ -140,8 +140,14 @@ impl Directivity {
     /// horn, their diffuser's aim).
     pub const OMNI: Self = Self {
         corner: Hz::new(1_000.0),
-        low: Lobe { order: 0.0, floor: 1.0 },
-        high: Lobe { order: 0.0, floor: 1.0 },
+        low: Lobe {
+            order: 0.0,
+            floor: 1.0,
+        },
+        high: Lobe {
+            order: 0.0,
+            floor: 1.0,
+        },
     };
     /// A horn: a cardioid 10 dB down behind below 1.5 kHz, a beam of
     /// order 3 20 dB down behind above (voicing: Smith et al.'s Fig. 7
@@ -149,15 +155,27 @@ impl Directivity {
     /// are not tabulated).
     pub const HORN_122H: Self = Self {
         corner: Hz::new(1_500.0),
-        low: Lobe { order: 1.0, floor: 0.3 },
-        high: Lobe { order: 3.0, floor: 0.1 },
+        low: Lobe {
+            order: 1.0,
+            floor: 0.3,
+        },
+        high: Lobe {
+            order: 3.0,
+            floor: 0.1,
+        },
     };
     /// A drum's opening: wide, 6–10 dB of swing (voicing: Pekonen et
     /// al., DAFx-11, find the bass mostly amplitude-modulated).
     pub const DRUM_122H: Self = Self {
         corner: Hz::new(300.0),
-        low: Lobe { order: 0.5, floor: 0.5 },
-        high: Lobe { order: 1.0, floor: 0.3 },
+        low: Lobe {
+            order: 0.5,
+            floor: 0.5,
+        },
+        high: Lobe {
+            order: 1.0,
+            floor: 0.3,
+        },
     };
 
     /// The one-pole split's coefficient `a = e^(−2π corner/fs)`.
@@ -219,7 +237,11 @@ pub struct Wall {
 impl Wall {
     /// The 122's closed back, 27 cm behind the rotors, reflecting half
     /// (an assumption).
-    pub const BACK_122H: Self = Self { angle: 180.0, distance: 0.27, reflection: 0.5 };
+    pub const BACK_122H: Self = Self {
+        angle: 180.0,
+        distance: 0.27,
+        reflection: 0.5,
+    };
 }
 
 #[cfg(test)]

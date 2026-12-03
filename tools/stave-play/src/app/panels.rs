@@ -32,7 +32,12 @@ pub(super) const BLOCKS: [NonZeroUsize; 6] = [
 /// A side bar's section head: tracked small caps, soft ink.
 pub(super) fn section(ui: &mut egui::Ui, t: &Tokens, text: &str) {
     ui.add_space(4.0);
-    ui.label(RichText::new(text.to_uppercase()).small().strong().color(t.ink_soft));
+    ui.label(
+        RichText::new(text.to_uppercase())
+            .small()
+            .strong()
+            .color(t.ink_soft),
+    );
     ui.add_space(2.0);
 }
 
@@ -109,17 +114,28 @@ impl HostApp {
             ui.label(RichText::new("LIBRARY").small().strong().color(t.ink_soft));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let close = ui.add(egui::Button::new("×").frame(false));
-                if close.on_hover_text(self.tip("Close the library", id::LIBRARY, ui.ctx())).clicked() {
+                if close
+                    .on_hover_text(self.tip("Close the library", id::LIBRARY, ui.ctx()))
+                    .clicked()
+                {
                     run = Some(Invocation::new(id::LIBRARY));
                 }
-                if ui.add(egui::Button::new("⟳").frame(false)).on_hover_text("Rescan plugins and projects").clicked() {
+                if ui
+                    .add(egui::Button::new("⟳").frame(false))
+                    .on_hover_text("Rescan plugins and projects")
+                    .clicked()
+                {
                     self.rescan_plugins();
                     self.projects = project::list_projects(&self.project_dir);
                 }
             });
         });
         ui.horizontal(|ui| {
-            let browse = ui.button("…").on_hover_text(self.tip("Browse for a .vst3", id::PLUGIN_BROWSE, ui.ctx()));
+            let browse = ui.button("…").on_hover_text(self.tip(
+                "Browse for a .vst3",
+                id::PLUGIN_BROWSE,
+                ui.ctx(),
+            ));
             if browse.clicked() {
                 run = Some(Invocation::new(id::PLUGIN_BROWSE));
             }
@@ -141,13 +157,18 @@ impl HostApp {
                 let (stages, vst3): (Vec<&PathBuf>, Vec<&PathBuf>) = self
                     .plugin_list()
                     .iter()
-                    .filter(|p| super::commands::fuzzy_score(&query, &library::display_name(p)).is_some())
+                    .filter(|p| {
+                        super::commands::fuzzy_score(&query, &library::display_name(p)).is_some()
+                    })
                     .partition(|p| stave_host::opened::stage_name(p).is_some());
                 for (title, list) in [("Plugins", vst3), ("Stages", stages)] {
                     section(ui, &t, &format!("{title} · {}", list.len()));
                     for p in list {
                         let name = library::display_name(p);
-                        let name = name.strip_prefix(stave_host::stages::PREFIX).unwrap_or(&name).to_string();
+                        let name = name
+                            .strip_prefix(stave_host::stages::PREFIX)
+                            .unwrap_or(&name)
+                            .to_string();
                         if ui.selectable_label(*p == current, name).clicked() && *p != current {
                             run = Some(Invocation::with(id::PLUGIN_OPEN, p.display().to_string()));
                         }
@@ -158,7 +179,11 @@ impl HostApp {
         ui.horizontal(|ui| {
             section(ui, &t, "Projects");
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.small_button("Save").on_hover_text(self.tip("Save the project", id::PROJECT_SAVE, ui.ctx())).clicked() {
+                if ui
+                    .small_button("Save")
+                    .on_hover_text(self.tip("Save the project", id::PROJECT_SAVE, ui.ctx()))
+                    .clicked()
+                {
                     run = Some(Invocation::new(id::PROJECT_SAVE));
                 }
                 if ui.small_button("New").clicked() {
@@ -166,17 +191,29 @@ impl HostApp {
                 }
             });
         });
-        egui::ScrollArea::vertical().id_source("projects-scroll").auto_shrink([false, false]).show(ui, |ui| {
-            for (p, path) in &self.projects {
-                let active = self.project_path.as_ref() == Some(path);
-                if ui.selectable_label(active, &p.name).clicked() && !active {
-                    run = Some(Invocation::with(id::PROJECT_OPEN, path.display().to_string()));
+        egui::ScrollArea::vertical()
+            .id_source("projects-scroll")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                for (p, path) in &self.projects {
+                    let active = self.project_path.as_ref() == Some(path);
+                    if ui.selectable_label(active, &p.name).clicked() && !active {
+                        run = Some(Invocation::with(
+                            id::PROJECT_OPEN,
+                            path.display().to_string(),
+                        ));
+                    }
                 }
-            }
-            if self.projects.is_empty() {
-                ui.label(RichText::new("No saved projects yet. Save keeps the plugin, rate, block and view.").small().color(t.ink_soft));
-            }
-        });
+                if self.projects.is_empty() {
+                    ui.label(
+                        RichText::new(
+                            "No saved projects yet. Save keeps the plugin, rate, block and view.",
+                        )
+                        .small()
+                        .color(t.ink_soft),
+                    );
+                }
+            });
         if let Some(inv) = run {
             self.run(&inv);
         }
@@ -188,10 +225,17 @@ impl HostApp {
         let t = self.tokens;
         let mut close = false;
         ui.horizontal(|ui| {
-            ui.label(RichText::new("PARAMETERS").small().strong().color(t.ink_soft));
+            ui.label(
+                RichText::new("PARAMETERS")
+                    .small()
+                    .strong()
+                    .color(t.ink_soft),
+            );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let b = ui.add(egui::Button::new("×").frame(false));
-                close = b.on_hover_text(self.tip("Hide the inspector", id::INSPECTOR, ui.ctx())).clicked();
+                close = b
+                    .on_hover_text(self.tip("Hide the inspector", id::INSPECTOR, ui.ctx()))
+                    .clicked();
             });
         });
         if close {
@@ -249,7 +293,8 @@ fn generic_params(
                 }
                 for c in shown.iter().filter(|c| c.group == group) {
                     ui.horizontal(|ui| {
-                        let (r, _) = ui.allocate_exact_size(egui::vec2(name_w, 20.0), egui::Sense::hover());
+                        let (r, _) =
+                            ui.allocate_exact_size(egui::vec2(name_w, 20.0), egui::Sense::hover());
                         ui.painter().text(
                             r.left_center(),
                             egui::Align2::LEFT_CENTER,
@@ -258,7 +303,8 @@ fn generic_params(
                             t.ink,
                         );
                         let mut normalized = c.normalized;
-                        let mut slider = egui::Slider::new(&mut normalized, 0.0..=1.0).show_value(false);
+                        let mut slider =
+                            egui::Slider::new(&mut normalized, 0.0..=1.0).show_value(false);
                         if c.step_count > 1 {
                             slider = slider.step_by(1.0 / f64::from(c.step_count - 1));
                         }
@@ -266,7 +312,11 @@ fn generic_params(
                         if response.changed() {
                             write(&c.name, normalized);
                         }
-                        ui.label(RichText::new(display(&c.name, normalized)).monospace().color(t.ink_soft));
+                        ui.label(
+                            RichText::new(display(&c.name, normalized))
+                                .monospace()
+                                .color(t.ink_soft),
+                        );
                     });
                 }
             }

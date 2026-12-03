@@ -108,10 +108,12 @@ impl Rates {
     }
 
     pub(crate) fn mismatch(&self) -> Option<RateMismatch> {
-        self.prepared.filter(|&p| p != self.fitted).map(|prepared| RateMismatch {
-            trained: self.fitted,
-            prepared,
-        })
+        self.prepared
+            .filter(|&p| p != self.fitted)
+            .map(|prepared| RateMismatch {
+                trained: self.fitted,
+                prepared,
+            })
     }
 }
 
@@ -195,7 +197,12 @@ impl Block {
     pub fn to_json(&self, note: &str) -> String {
         let mut s = String::new();
         let _ = write!(s, "{{\"format\": \"stave-block\", \"version\": {VERSION}, ");
-        let _ = write!(s, "\"sample_rate\": {}, \"note\": {}, ", number(f64::from(self.sample_rate())), string(note));
+        let _ = write!(
+            s,
+            "\"sample_rate\": {}, \"note\": {}, ",
+            number(f64::from(self.sample_rate())),
+            string(note)
+        );
         match self {
             Block::WienerHammerstein(m) => {
                 let _ = write!(
@@ -292,13 +299,21 @@ fn linear(l: &Linear) -> String {
 
 fn curve(n: &Nonlinearity) -> String {
     match n {
-        Nonlinearity::Polynomial { coefficients, low, high } => format!(
+        Nonlinearity::Polynomial {
+            coefficients,
+            low,
+            high,
+        } => format!(
             "{{\"polynomial\": {}, \"domain\": {}}}",
             numbers(coefficients),
             numbers(&[*low, *high])
         ),
         Nonlinearity::Spline { knots, values } => {
-            format!("{{\"knots\": {},\n  \"spline\": {}}}", numbers(knots), numbers(values))
+            format!(
+                "{{\"knots\": {},\n  \"spline\": {}}}",
+                numbers(knots),
+                numbers(values)
+            )
         }
     }
 }
@@ -312,25 +327,40 @@ pub fn parse(text: &str) -> Result<File, LoadError> {
     })?;
     let config = |what: &str| LoadError::Config(what.to_string());
     if json.get("format").and_then(Json::as_str) != Some("stave-block") {
-        return Err(config("not a stave block model (\"format\": \"stave-block\")"));
+        return Err(config(
+            "not a stave block model (\"format\": \"stave-block\")",
+        ));
     }
-    let version = json.get("version").and_then(Json::as_f64).ok_or_else(|| config("no version"))?;
+    let version = json
+        .get("version")
+        .and_then(Json::as_f64)
+        .ok_or_else(|| config("no version"))?;
     if version != f64::from(VERSION) {
-        return Err(config(&format!("block file version {version}; this reader reads {VERSION}")));
+        return Err(config(&format!(
+            "block file version {version}; this reader reads {VERSION}"
+        )));
     }
     let rate = json
         .get("sample_rate")
         .and_then(Json::as_f64)
         .filter(|r| *r > 0.0 && r.is_finite())
         .ok_or_else(|| config("no sample_rate"))? as f32;
-    let note = json.field("note").and_then(Json::as_str).unwrap_or("").to_string();
-    let offset = json.field("offset").map_or(Some(0.0), Json::as_f64).ok_or_else(|| config("offset is not a number"))?;
+    let note = json
+        .field("note")
+        .and_then(Json::as_str)
+        .unwrap_or("")
+        .to_string();
+    let offset = json
+        .field("offset")
+        .map_or(Some(0.0), Json::as_f64)
+        .ok_or_else(|| config("offset is not a number"))?;
     let block = match json.get("architecture").and_then(Json::as_str) {
         Some("WienerHammerstein") => {
             let input = read_linear(json.get("input"), "input")?;
             let output = read_linear(json.get("output"), "output")?;
             let nonlinearity = read_curve(json.get("nonlinearity"))?;
-            let m = WienerHammerstein::checked(rate, input, nonlinearity, output).map_err(LoadError::Config)?;
+            let m = WienerHammerstein::checked(rate, input, nonlinearity, output)
+                .map_err(LoadError::Config)?;
             Block::WienerHammerstein(Box::new(m.with_offset(offset)))
         }
         Some("ParallelHammerstein") => {
@@ -363,7 +393,10 @@ fn floats(v: Option<&Json>, what: &str) -> Result<Vec<f64>, LoadError> {
         .ok_or_else(|| LoadError::Config(format!("{what} is not an array")))?;
     items
         .iter()
-        .map(|x| x.as_f64().ok_or_else(|| LoadError::Config(format!("{what} holds a non-number"))))
+        .map(|x| {
+            x.as_f64()
+                .ok_or_else(|| LoadError::Config(format!("{what} holds a non-number")))
+        })
         .collect()
 }
 
@@ -379,8 +412,13 @@ fn read_linear(v: Option<&Json>, what: &str) -> Result<Linear, LoadError> {
             .map(|(i, s)| {
                 let c = floats(Some(s), &format!("{what}.sections[{i}]"))?;
                 match c[..] {
-                    [b0, b1, b2, a1, a2] => Ok(Section { b: [b0, b1, b2], a: [a1, a2] }),
-                    _ => Err(LoadError::Config(format!("{what}.sections[{i}] is not [b0, b1, b2, a1, a2]"))),
+                    [b0, b1, b2, a1, a2] => Ok(Section {
+                        b: [b0, b1, b2],
+                        a: [a1, a2],
+                    }),
+                    _ => Err(LoadError::Config(format!(
+                        "{what}.sections[{i}] is not [b0, b1, b2, a1, a2]"
+                    ))),
                 }
             })
             .collect::<Result<Vec<_>, _>>()?;
@@ -388,7 +426,9 @@ fn read_linear(v: Option<&Json>, what: &str) -> Result<Linear, LoadError> {
     } else if let Some(taps) = v.get("fir") {
         Ok(Linear::Fir(floats(Some(taps), &format!("{what}.fir"))?))
     } else {
-        Err(LoadError::Config(format!("{what} has neither sections nor fir")))
+        Err(LoadError::Config(format!(
+            "{what} has neither sections nor fir"
+        )))
     }
 }
 
@@ -397,7 +437,9 @@ fn read_curve(v: Option<&Json>) -> Result<Nonlinearity, LoadError> {
     if let Some(c) = v.get("polynomial") {
         let domain = floats(v.get("domain"), "nonlinearity.domain")?;
         let [low, high] = domain[..] else {
-            return Err(LoadError::Config("nonlinearity.domain is not [low, high]".into()));
+            return Err(LoadError::Config(
+                "nonlinearity.domain is not [low, high]".into(),
+            ));
         };
         Ok(Nonlinearity::Polynomial {
             coefficients: floats(Some(c), "nonlinearity.polynomial")?,
@@ -410,6 +452,8 @@ fn read_curve(v: Option<&Json>) -> Result<Nonlinearity, LoadError> {
             values: floats(Some(c), "nonlinearity.spline")?,
         })
     } else {
-        Err(LoadError::Config("nonlinearity is neither polynomial nor spline".into()))
+        Err(LoadError::Config(
+            "nonlinearity is neither polynomial nor spline".into(),
+        ))
     }
 }

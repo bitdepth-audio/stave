@@ -65,7 +65,14 @@ pub fn odd_bins(len: usize, rate: f64, low_hz: f64, high_hz: f64) -> Vec<usize> 
 /// [`odd_bins`], uniform random phases from `seed`, scaled to `rms`
 /// (Schoukens, Vaes & Pintelon 2016: Riemann-equivalent to Gaussian
 /// noise of that spectrum).
-pub fn multisine(len: usize, rate: f64, low_hz: f64, high_hz: f64, rms: f64, seed: u64) -> Vec<f64> {
+pub fn multisine(
+    len: usize,
+    rate: f64,
+    low_hz: f64,
+    high_hz: f64,
+    rms: f64,
+    seed: u64,
+) -> Vec<f64> {
     let bins = odd_bins(len, rate, low_hz, high_hz);
     let mut rng = Seeded::new(seed);
     let mut s = vec![Complex::new(0.0, 0.0); len];
@@ -96,7 +103,10 @@ pub fn resample(x: &[f64], to: usize) -> Vec<f64> {
             out[to - k] = s[from - k];
         }
     }
-    waveform(&out).into_iter().map(|v| v * to as f64 / from as f64).collect()
+    waveform(&out)
+        .into_iter()
+        .map(|v| v * to as f64 / from as f64)
+        .collect()
 }
 
 /// A system's steady-state period: `period` repeated `settle` times and
@@ -212,7 +222,10 @@ mod tests {
         let x = multisine(1024, 48_000.0, 20.0, 15_000.0, 0.3, 3);
         let up = resample(&x, 4096);
         let back = resample(&up, 1024);
-        let worst = x.iter().zip(&back).fold(0.0f64, |m, (a, b)| m.max((a - b).abs()));
+        let worst = x
+            .iter()
+            .zip(&back)
+            .fold(0.0f64, |m, (a, b)| m.max((a - b).abs()));
         assert!(worst < 1e-12, "{worst}");
         // The interpolated period passes through the original samples.
         let at = (0..1024).fold(0.0f64, |m, i| m.max((up[4 * i] - x[i]).abs()));

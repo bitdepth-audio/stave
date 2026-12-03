@@ -42,7 +42,11 @@ fn bit(key: i16) -> Option<u128> {
 
 impl Sustain {
     pub const fn new() -> Self {
-        Self { down: false, pressed: 0, held: 0 }
+        Self {
+            down: false,
+            pressed: 0,
+            held: 0,
+        }
     }
 
     pub fn is_down(&self) -> bool {
@@ -118,7 +122,12 @@ impl Default for Expression {
 impl Expression {
     /// Everything at rest: no bend, wheel down, no pressure, pedal up.
     pub const fn new() -> Self {
-        Self { bend: 0.0, mod_wheel: 0.0, pressure: 0.0, sustain: Sustain::new() }
+        Self {
+            bend: 0.0,
+            mod_wheel: 0.0,
+            pressure: 0.0,
+            sustain: Sustain::new(),
+        }
     }
 
     /// `key` pressed (see [`Sustain::note_on`]).
@@ -137,13 +146,19 @@ impl Expression {
     /// MIDI has it.
     pub fn apply(&mut self, event: &ExpressionEvent, release: impl FnMut(i16)) {
         match event.kind {
-            ExpressionKind::Cc { cc: SUSTAIN_CC, value } => {
+            ExpressionKind::Cc {
+                cc: SUSTAIN_CC,
+                value,
+            } => {
                 let down = value >= 0.5;
                 if down != self.sustain.is_down() {
                     self.sustain.pedal(down, release);
                 }
             }
-            ExpressionKind::Cc { cc: MOD_WHEEL_CC, value } => self.mod_wheel = value.clamp(0.0, 1.0),
+            ExpressionKind::Cc {
+                cc: MOD_WHEEL_CC,
+                value,
+            } => self.mod_wheel = value.clamp(0.0, 1.0),
             ExpressionKind::Cc { .. } => {}
             ExpressionKind::PitchBend(v) => self.bend = v.clamp(-1.0, 1.0),
             ExpressionKind::Pressure(v) => self.pressure = v.clamp(0.0, 1.0),
@@ -191,8 +206,15 @@ mod tests {
         assert!(!x.note_off(60), "held by the pedal");
         assert!(x.sustain.holds(60));
         x.note_on(67);
-        assert_eq!(released(&mut x, cc(64, 0.0)), [60], "lifting releases what it held, not what is pressed");
-        assert!(x.note_off(64) && x.note_off(67), "after the lift, releases are releases again");
+        assert_eq!(
+            released(&mut x, cc(64, 0.0)),
+            [60],
+            "lifting releases what it held, not what is pressed"
+        );
+        assert!(
+            x.note_off(64) && x.note_off(67),
+            "after the lift, releases are releases again"
+        );
     }
 
     #[test]
@@ -202,8 +224,15 @@ mod tests {
         x.note_on(60);
         assert!(!x.note_off(60));
         x.note_on(60);
-        assert!(!x.sustain.holds(60), "pressed again: the key, not the pedal, holds it");
-        assert_eq!(released(&mut x, cc(64, 0.0)), Vec::<i16>::new(), "still pressed at the lift");
+        assert!(
+            !x.sustain.holds(60),
+            "pressed again: the key, not the pedal, holds it"
+        );
+        assert_eq!(
+            released(&mut x, cc(64, 0.0)),
+            Vec::<i16>::new(),
+            "still pressed at the lift"
+        );
         assert!(x.note_off(60));
     }
 
@@ -224,7 +253,10 @@ mod tests {
         released(&mut x, ExpressionEvent::new(ExpressionKind::PitchBend(1.0)));
         released(&mut x, cc(1, 0.25));
         released(&mut x, ExpressionEvent::new(ExpressionKind::Pressure(0.5)));
-        assert!((x.bend_ratio(DEFAULT_BEND_SEMITONES) - 2f64.powf(2.0 / 12.0)).abs() < 1e-12, "+2 semitones");
+        assert!(
+            (x.bend_ratio(DEFAULT_BEND_SEMITONES) - 2f64.powf(2.0 / 12.0)).abs() < 1e-12,
+            "+2 semitones"
+        );
         assert_eq!((x.mod_wheel, x.pressure), (0.25, 0.5));
         x.reset();
         assert_eq!(x, Expression::new());

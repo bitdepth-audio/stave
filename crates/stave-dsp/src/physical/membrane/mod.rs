@@ -35,7 +35,11 @@ impl Drumhead {
     /// `(0, 1)` mode rings at `fundamental`.
     pub fn tuned(radius: f64, density: f64, fundamental: Hz) -> Self {
         let c = core::f64::consts::TAU * radius * f64::from(fundamental.get()) / J01;
-        Self { radius, tension: c * c * density, density }
+        Self {
+            radius,
+            tension: c * c * density,
+            density,
+        }
     }
 
     /// The transverse wave speed `√(T/σ)`, m/s.
@@ -256,12 +260,25 @@ impl Membrane {
         for &(m, n, zero) in &zeros {
             let natural = self.head.natural(zero);
             let sigma = self.loss.sigma(natural);
-            self.modes.push(Mode { m, n, zero, natural, sigma });
+            self.modes.push(Mode {
+                m,
+                n,
+                zero,
+                natural,
+                sigma,
+            });
             bessel::bessel_j(zero, &mut self.scratch[..m as usize + 2]);
             let next = self.scratch[m as usize + 1];
             self.norms.push(next * next);
         }
-        self.rings = vec![Ring { natural: 0.0, sigma: 0.0, amplitude: 0.0 }; self.modes.len()];
+        self.rings = vec![
+            Ring {
+                natural: 0.0,
+                sigma: 0.0,
+                amplitude: 0.0
+            };
+            self.modes.len()
+        ];
         self.body.allocate(self.modes.len());
         self.update();
     }
@@ -273,17 +290,30 @@ impl Membrane {
         let mass = self.head.density * a * a / 2.0;
         let (d, p) = (self.drive, self.pickup);
         let scratch = &mut self.scratch;
-        for ((mode, ring), norm) in self.modes.iter().zip(self.rings.iter_mut()).zip(&self.norms) {
+        for ((mode, ring), norm) in self
+            .modes
+            .iter()
+            .zip(self.rings.iter_mut())
+            .zip(&self.norms)
+        {
             let m = mode.m as usize;
             let row = &mut scratch[..m + 1];
             bessel::bessel_j(mode.zero * d.r.clamp(0.0, 1.0), row);
             let jd = row[m];
             bessel::bessel_j(mode.zero * p.r.clamp(0.0, 1.0), row);
             let jp = row[m];
-            let angular = if m == 0 { core::f64::consts::TAU } else { core::f64::consts::PI };
+            let angular = if m == 0 {
+                core::f64::consts::TAU
+            } else {
+                core::f64::consts::PI
+            };
             let shapes = jd * jp * (mode.m as f64 * (d.angle - p.angle)).cos();
             let amplitude = shapes / (mass * norm * angular);
-            *ring = Ring { natural: mode.natural, sigma: mode.sigma, amplitude };
+            *ring = Ring {
+                natural: mode.natural,
+                sigma: mode.sigma,
+                amplitude,
+            };
         }
         self.body.set(&self.rings, self.output, self.sample_rate);
     }

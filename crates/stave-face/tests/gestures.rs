@@ -75,7 +75,11 @@ const FOOT: Bind = Bind::new(ParamId(3), "FOOT");
 fn rig() -> (Runtime, Rig, Pt, Pt, Pt) {
     let face = Face::new(
         Theme::graphite(),
-        row(vec![Knob::new(KNOB).node(), Toggle::new(TOGGLE).node(), Footswitch::new(FOOT).node()]),
+        row(vec![
+            Knob::new(KNOB).node(),
+            Toggle::new(TOGGLE).node(),
+            Footswitch::new(FOOT).node(),
+        ]),
     );
     let rt = Runtime::new(face, &stave_raster::BoxText);
     let r = rt.rects();
@@ -89,8 +93,23 @@ fn rig() -> (Runtime, Rig, Pt, Pt, Pt) {
     });
     table.knob.set_normalized(0.5);
     let log = Log::default();
-    let controller = PluginController::new(table.clone(), Telemetry::new(), Vec::new().into(), Box::new(log.clone()));
-    (rt, Rig { table, log, controller }, knob, toggle, foot)
+    let controller = PluginController::new(
+        table.clone(),
+        Telemetry::new(),
+        Vec::new().into(),
+        Box::new(log.clone()),
+    );
+    (
+        rt,
+        Rig {
+            table,
+            log,
+            controller,
+        },
+        knob,
+        toggle,
+        foot,
+    )
 }
 
 #[test]
@@ -98,7 +117,10 @@ fn rotary_drag_sweeps_the_range_over_its_travel_and_brackets_the_edit() {
     let (mut rt, t, k, _, _) = rig();
     assert!(rt.pointer_down(&t.controller, k, Mods::default(), 1));
     rt.pointer_drag(&t.controller, pt(k.x, k.y - 110.0), Mods::default());
-    assert!((t.normalized(KNOB) - 1.0).abs() < 1e-9, "half the travel up from 0.5 reaches the top");
+    assert!(
+        (t.normalized(KNOB) - 1.0).abs() < 1e-9,
+        "half the travel up from 0.5 reaches the top"
+    );
     rt.pointer_drag(&t.controller, pt(k.x, k.y + 500.0), Mods::default());
     assert_eq!(t.normalized(KNOB), 0.0, "clamped at the bottom");
     rt.pointer_up(&t.controller);
@@ -112,9 +134,15 @@ fn shift_is_ten_times_finer_and_re_anchors_without_a_jump() {
     rt.pointer_drag(&t.controller, pt(k.x, k.y - 22.0), Mods::default());
     let coarse = t.normalized(KNOB);
     assert!((coarse - 0.6).abs() < 1e-9);
-    let fine = Mods { fine: true, ..Mods::default() };
+    let fine = Mods {
+        fine: true,
+        ..Mods::default()
+    };
     rt.pointer_drag(&t.controller, pt(k.x, k.y - 22.0), fine);
-    assert!((t.normalized(KNOB) - coarse).abs() < 1e-12, "toggling Shift never jumps");
+    assert!(
+        (t.normalized(KNOB) - coarse).abs() < 1e-12,
+        "toggling Shift never jumps"
+    );
     rt.pointer_drag(&t.controller, pt(k.x, k.y - 44.0), fine);
     assert!((t.normalized(KNOB) - (coarse + 0.01)).abs() < 1e-9);
 }
@@ -125,7 +153,15 @@ fn double_click_and_alt_click_reset_to_default() {
     rt.pointer_down(&t.controller, k, Mods::default(), 2);
     assert_eq!(t.normalized(KNOB), 0.25);
     t.table.knob.set_normalized(0.9);
-    rt.pointer_down(&t.controller, k, Mods { reset: true, ..Mods::default() }, 1);
+    rt.pointer_down(
+        &t.controller,
+        k,
+        Mods {
+            reset: true,
+            ..Mods::default()
+        },
+        1,
+    );
     assert_eq!(t.normalized(KNOB), 0.25);
 }
 
@@ -138,7 +174,11 @@ fn the_wheel_nudges_a_rotary_and_steps_a_toggle() {
     assert_eq!(step_of(t.normalized(TOGGLE), 3), 1);
     rt.wheel(&t.controller, tg, -1.0, Mods::default());
     rt.wheel(&t.controller, tg, -1.0, Mods::default());
-    assert_eq!(step_of(t.normalized(TOGGLE), 3), 0, "clamped, no wrap on the wheel");
+    assert_eq!(
+        step_of(t.normalized(TOGGLE), 3),
+        0,
+        "clamped, no wrap on the wheel"
+    );
 }
 
 #[test]
@@ -150,7 +190,12 @@ fn a_toggle_click_steps_forward_and_wraps_and_its_options_choose() {
         assert_eq!(step_of(t.normalized(TOGGLE), 3), want);
     }
     // The last printed option, right of the pivot.
-    rt.pointer_down(&t.controller, pt(tg.x + 30.0, tg.y + 13.0), Mods::default(), 1);
+    rt.pointer_down(
+        &t.controller,
+        pt(tg.x + 30.0, tg.y + 13.0),
+        Mods::default(),
+        1,
+    );
     assert_eq!(step_of(t.normalized(TOGGLE), 3), 2);
 }
 
@@ -193,19 +238,32 @@ fn a_stepper_menu_owns_the_list_keys_only_while_open() {
 
     rt.pointer_down(&t.controller, win, Mods::default(), 1);
     rt.pointer_up(&t.controller);
-    assert!(!rt.menu_rows(&t.controller).is_empty(), "the readout opens the list");
+    assert!(
+        !rt.menu_rows(&t.controller).is_empty(),
+        "the readout opens the list"
+    );
     assert!(key(&mut rt, Key::End));
     assert_eq!(step(), 2, "End chooses the last row");
     assert!(key(&mut rt, Key::Up));
     assert_eq!(step(), 1, "Up chooses the row above");
     assert!(key(&mut rt, Key::Home));
     assert_eq!(step(), 0);
-    assert!(!rt.menu_rows(&t.controller).is_empty(), "auditioning keeps the list open");
+    assert!(
+        !rt.menu_rows(&t.controller).is_empty(),
+        "auditioning keeps the list open"
+    );
 
     assert!(key(&mut rt, Key::Escape));
-    assert!(rt.menu_rows(&t.controller).is_empty(), "Escape closes the list, keeping focus");
+    assert!(
+        rt.menu_rows(&t.controller).is_empty(),
+        "Escape closes the list, keeping focus"
+    );
     assert!(key(&mut rt, Key::Up));
-    assert_eq!(step(), 1, "closed, Up steps forward like any stepped control");
+    assert_eq!(
+        step(),
+        1,
+        "closed, Up steps forward like any stepped control"
+    );
     assert!(key(&mut rt, Key::End));
     assert_eq!(step(), 2);
     assert!(key(&mut rt, Key::Down));

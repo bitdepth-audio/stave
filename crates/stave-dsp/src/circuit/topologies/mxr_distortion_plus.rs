@@ -91,6 +91,12 @@ RL out 0 1meg
 wrdata out v(out)
 .endc"
     ));
-    op_amp(&mut netlist, "u1", ("p", "m", "o"), Macromodel::LM741, (0.0, 9.0));
+    op_amp(
+        &mut netlist,
+        "u1",
+        ("p", "m", "o"),
+        Macromodel::LM741,
+        (0.0, 9.0),
+    );
     netlist
 }

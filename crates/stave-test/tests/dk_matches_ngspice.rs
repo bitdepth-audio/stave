@@ -12,8 +12,8 @@ use std::path::PathBuf;
 use stave_dsp::circuit::methods::dk::{Dk, Health};
 use stave_dsp::circuit::netlist::{ElementKind, Netlist, Node};
 use stave_dsp::circuit::Circuit;
-use stave_test::reference::{assert_converges, Case, Metric, Outcome, Reference};
 use stave_dsp::units::Hz;
+use stave_test::reference::{assert_converges, Case, Metric, Outcome, Reference};
 
 fn deck_text(name: &str) -> String {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("spice/{name}.cir"));
@@ -173,7 +173,11 @@ fn common_cathode_matches_ngspice() {
         .budget(Metric::NormalizedRms, 1e-5)
         .about_operating_point();
     let operating_point = case.reference().values()[0];
-    assert!((run[0] - operating_point).abs() < 1e-6, "{} vs {operating_point}", run[0]);
+    assert!(
+        (run[0] - operating_point).abs() < 1e-6,
+        "{} vs {operating_point}",
+        run[0]
+    );
     case.compare(&run).assert();
     healthy("common_cathode", &health);
 }
@@ -187,7 +191,11 @@ fn common_cathode_grid_current_matches_ngspice() {
         .budget(Metric::NormalizedRms, 2e-5)
         .about_operating_point();
     let operating_point = case.reference().values()[0];
-    assert!((run[0] - operating_point).abs() < 1e-6, "{} vs {operating_point}", run[0]);
+    assert!(
+        (run[0] - operating_point).abs() < 1e-6,
+        "{} vs {operating_point}",
+        run[0]
+    );
     case.compare(&run).assert();
     healthy("common_cathode_grid_current", &health);
 }
@@ -204,7 +212,11 @@ fn power_supply_matches_ngspice() {
 /// analog one by the bilinear prewarp, exact for a linear circuit.
 #[test]
 fn tone_stack_matches_ngspice() {
-    for name in ["tone_stack_duncan_fender_mid", "tone_stack_duncan_fender_bright", "tone_stack_duncan_fender_dark"] {
+    for name in [
+        "tone_stack_duncan_fender_mid",
+        "tone_stack_duncan_fender_bright",
+        "tone_stack_duncan_fender_dark",
+    ] {
         let circuit = Circuit::<Dk>::new(&deck(name)).unwrap();
         Case::ngspice(name)
             .named(format!("{name}/dk"))
@@ -286,7 +298,10 @@ fn push_pull_pentode_matches_ngspice() {
             tube: Koren::EL34,
             capacitances: stave_dsp::circuit::devices::pentode::Interelectrode::NONE,
         };
-        vec![("x1", tube("p1", "s1", "g1")), ("x2", tube("p2", "s2", "g2"))]
+        vec![
+            ("x1", tube("p1", "s1", "g1")),
+            ("x2", tube("p2", "s2", "g2")),
+        ]
     });
     deck_and_devices(name, 1, 3e-8, &devices);
 }
@@ -362,9 +377,13 @@ fn opamp_slew_and_clip_matches_ngspice() {
     let devices = with_macromodel("opamp_slew", Macromodel::JRC4558_TABLE, (-15.0, 15.0));
     let case = || Case::ngspice("opamp_slew").budget(Metric::NormalizedRms, OPAMP_SLEW_BUDGET);
     let (coarse, _) = transient_of("opamp_slew", &devices, 64);
-    let coarse = case().named("opamp_slew/dk 64x, stave devices").compare(&coarse);
+    let coarse = case()
+        .named("opamp_slew/dk 64x, stave devices")
+        .compare(&coarse);
     let (fine, health) = transient_of("opamp_slew", &devices, 128);
-    let fine = case().named("opamp_slew/dk 128x, stave devices").compare(&fine);
+    let fine = case()
+        .named("opamp_slew/dk 128x, stave devices")
+        .compare(&fine);
     assert_converges(&coarse, &fine, 3.0);
     fine.assert();
     healthy("opamp_slew", &health);
@@ -449,15 +468,29 @@ fn diode_iv_curves_match_ngspice() {
         // To the last bit or two: `10U` reads as 10 × 1e-6.
         let same = |a: f64, b: f64| (a - b).abs() <= 1e-15 * a.abs().max(b.abs());
         let card = |d: Shockley| {
-            let b = d.breakdown.map_or([0.0; 3], |b| [b.volts, b.amps, b.emission]);
-            [d.saturation_amps, d.emission, d.thermal_volts, d.series_ohms, b[0], b[1], b[2]]
+            let b = d
+                .breakdown
+                .map_or([0.0; 3], |b| [b.volts, b.amps, b.emission]);
+            [
+                d.saturation_amps,
+                d.emission,
+                d.thermal_volts,
+                d.series_ohms,
+                b[0],
+                b[1],
+                b[2],
+            ]
         };
         let (ours, theirs) = (card(part), card(diode));
         assert!(
             ours.iter().zip(&theirs).all(|(a, b)| same(*a, *b)),
             "{name}: the part constant is not the deck's card: {part:?} vs {diode:?}"
         );
-        assert!(netlist.unmodelled.is_empty(), "{name}: {:?}", netlist.unmodelled);
+        assert!(
+            netlist.unmodelled.is_empty(),
+            "{name}: {:?}",
+            netlist.unmodelled
+        );
         let case = Case::ngspice(name).budget(Metric::NormalizedRms, budget);
         transient_case(name, 1, case).assert();
     }
@@ -515,7 +548,9 @@ mod agreement {
             "v1",
             48e3,
         );
-        let mut hand = Coupler::new(Hz::new((1.0 / (std::f64::consts::TAU * 22e-9 * 1e6)) as f32));
+        let mut hand = Coupler::new(Hz::new(
+            (1.0 / (std::f64::consts::TAU * 22e-9 * 1e6)) as f32,
+        ));
         hand.prepare(48_000.0);
         let x = |n| hot(n, 48e3, 1.0) as f32;
         let w = largest(

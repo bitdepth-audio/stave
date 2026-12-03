@@ -180,9 +180,22 @@ mod tests {
     fn tables_match_their_design() {
         let (step, ramp, delay, len) = MinBlep::design();
         let t = MinBlep::get();
-        assert_eq!((t.delay, t.len, t.step.len()), (delay, len, step.len()), "regenerate: STAVE_BLESS=1 cargo test -p stave-dsp --test minblep_tables");
-        for (i, (a, b)) in t.step.iter().zip(&step).chain(t.ramp.iter().zip(&ramp)).enumerate() {
-            assert!((a - b).abs() <= 1e-12 * (1.0 + b.abs()), "point {i}: {a} vs {b}; regenerate the tables");
+        assert_eq!(
+            (t.delay, t.len, t.step.len()),
+            (delay, len, step.len()),
+            "regenerate: STAVE_BLESS=1 cargo test -p stave-dsp --test minblep_tables"
+        );
+        for (i, (a, b)) in t
+            .step
+            .iter()
+            .zip(&step)
+            .chain(t.ramp.iter().zip(&ramp))
+            .enumerate()
+        {
+            assert!(
+                (a - b).abs() <= 1e-12 * (1.0 + b.abs()),
+                "point {i}: {a} vs {b}; regenerate the tables"
+            );
         }
     }
 

@@ -87,7 +87,11 @@ fn print(c: Color) -> Color32 {
 }
 
 fn paint(linear: [f64; 3]) -> Color32 {
-    Color32::from(Rgba::from_rgb(linear[0] as f32, linear[1] as f32, linear[2] as f32))
+    Color32::from(Rgba::from_rgb(
+        linear[0] as f32,
+        linear[1] as f32,
+        linear[2] as f32,
+    ))
 }
 
 fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
@@ -145,11 +149,19 @@ impl Tokens {
 /// Dress `ctx` in the tokens (call when the resolved theme changes).
 pub fn apply(ctx: &egui::Context, dark: bool) -> Tokens {
     let t = Tokens::for_dark(dark);
-    let mut v = if dark { egui::Visuals::dark() } else { egui::Visuals::light() };
+    let mut v = if dark {
+        egui::Visuals::dark()
+    } else {
+        egui::Visuals::light()
+    };
     v.panel_fill = t.chrome;
     v.window_fill = t.chrome;
     v.faint_bg_color = mix(t.chrome, t.ink, 0.04);
-    v.extreme_bg_color = if dark { mix(t.canvas, Color32::BLACK, 0.35) } else { Color32::from_rgb(0xFC, 0xFA, 0xF5) };
+    v.extreme_bg_color = if dark {
+        mix(t.canvas, Color32::BLACK, 0.35)
+    } else {
+        Color32::from_rgb(0xFC, 0xFA, 0xF5)
+    };
     v.code_bg_color = v.extreme_bg_color;
     v.override_text_color = None;
     v.hyperlink_color = t.accent;
@@ -165,7 +177,11 @@ pub fn apply(ctx: &egui::Context, dark: bool) -> Tokens {
     w.noninteractive.weak_bg_fill = t.chrome;
     w.noninteractive.bg_stroke = Stroke::new(1.0, t.line);
     w.noninteractive.fg_stroke = Stroke::new(1.0, t.ink);
-    for (state, lift) in [(&mut w.inactive, 0.0), (&mut w.hovered, 0.08), (&mut w.active, 0.14)] {
+    for (state, lift) in [
+        (&mut w.inactive, 0.0),
+        (&mut w.hovered, 0.08),
+        (&mut w.active, 0.14),
+    ] {
         let fill = mix(t.raised, t.ink, lift);
         state.bg_fill = fill;
         state.weak_bg_fill = fill;
@@ -187,11 +203,23 @@ pub fn apply(ctx: &egui::Context, dark: bool) -> Tokens {
     style.spacing.indent = m;
     style.spacing.interact_size.y = 22.0;
     style.text_styles = [
-        (TextStyle::Small, FontId::new(11.0, FontFamily::Proportional)),
+        (
+            TextStyle::Small,
+            FontId::new(11.0, FontFamily::Proportional),
+        ),
         (TextStyle::Body, FontId::new(13.0, FontFamily::Proportional)),
-        (TextStyle::Button, FontId::new(13.0, FontFamily::Proportional)),
-        (TextStyle::Heading, FontId::new(16.0, FontFamily::Proportional)),
-        (TextStyle::Monospace, FontId::new(12.0, FontFamily::Monospace)),
+        (
+            TextStyle::Button,
+            FontId::new(13.0, FontFamily::Proportional),
+        ),
+        (
+            TextStyle::Heading,
+            FontId::new(16.0, FontFamily::Proportional),
+        ),
+        (
+            TextStyle::Monospace,
+            FontId::new(12.0, FontFamily::Monospace),
+        ),
     ]
     .into();
     ctx.set_style(style);
@@ -211,7 +239,9 @@ mod tests {
     #[test]
     fn ink_reads_against_its_ground() {
         // A crude luminance gap: ink and canvas sit at opposite ends.
-        let lum = |c: Color32| 0.2126 * f32::from(c.r()) + 0.7152 * f32::from(c.g()) + 0.0722 * f32::from(c.b());
+        let lum = |c: Color32| {
+            0.2126 * f32::from(c.r()) + 0.7152 * f32::from(c.g()) + 0.0722 * f32::from(c.b())
+        };
         for t in [Tokens::dark(), Tokens::light()] {
             assert!((lum(t.ink) - lum(t.canvas)).abs() > 140.0, "{t:?}");
             assert!((lum(t.ink_soft) - lum(t.chrome)).abs() > 60.0, "{t:?}");

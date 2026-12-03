@@ -42,13 +42,13 @@ pub mod stdout;
 pub mod target;
 
 pub use command::{
-    Artefact, Cancel, Command, CommandError, CommandInfo, Context, Field, FnCommand, Input, Kind, Outcome,
-    Progress, Status,
+    Artefact, Cancel, Command, CommandError, CommandInfo, Context, Field, FnCommand, Input, Kind,
+    Outcome, Progress, Status,
 };
 pub use registry::Registry;
-pub use target::Workspace;
 /// Inputs and outputs are JSON; a layer needs no serde_json of its own.
 pub use serde_json::{json, Value};
+pub use target::Workspace;
 
 /// A registry holding every built-in command.
 pub fn registry() -> Registry {

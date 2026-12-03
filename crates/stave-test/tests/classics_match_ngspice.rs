@@ -103,7 +103,10 @@ fn big_muff_rams_head_matches_ngspice() {
 #[test]
 fn big_muff_tone_stack_matches_ngspice() {
     let name = "big_muff_tone_stack";
-    for (label, netlist) in [("topology", topologies::big_muff_tone_stack(0.5)), ("the deck", deck(name))] {
+    for (label, netlist) in [
+        ("topology", topologies::big_muff_tone_stack(0.5)),
+        ("the deck", deck(name)),
+    ] {
         let circuit = Circuit::<Dk>::new(&netlist).unwrap();
         Case::ngspice(name)
             .named(format!("{name}/dk, {label}"))
@@ -232,7 +235,10 @@ fn real_tone_stacks_match_ngspice() {
 /// corner `I/(8π·Vt·C)` is 2052 Hz).
 #[test]
 fn moog_ladder_904a_matches_ngspice() {
-    let ac = [("topology", topologies::moog_ladder_904a(0.0)), ("the deck", deck("moog_ladder_ac"))];
+    let ac = [
+        ("topology", topologies::moog_ladder_904a(0.0)),
+        ("the deck", deck("moog_ladder_ac")),
+    ];
     for (label, netlist) in ac {
         let circuit = Circuit::<Dk>::new(&netlist).unwrap();
         Case::ngspice("moog_ladder_ac")
@@ -259,8 +265,14 @@ fn moog_ladder_904a_matches_ngspice() {
     let open = dc_gain(0.0);
     let closed = dc_gain(3.0);
     println!("904-A: DC gain {open:.4} open loop, {closed:.4} at k = 3");
-    assert!((1.0..1.03).contains(&open), "open-loop DC gain {open}: the core must not invert");
-    assert!((closed / (open / (1.0 + 3.0 * open)) - 1.0).abs() < 1e-3, "k = 3 is not negative feedback: {closed}");
+    assert!(
+        (1.0..1.03).contains(&open),
+        "open-loop DC gain {open}: the core must not invert"
+    );
+    assert!(
+        (closed / (open / (1.0 + 3.0 * open)) - 1.0).abs() < 1e-3,
+        "k = 3 is not negative feedback: {closed}"
+    );
     let (onset, pitch) = onset_and_pitch(&topologies::moog_ladder_904a(0.0));
     println!("904-A: self-oscillates at k = {onset:.4}, {pitch:.1} Hz");
     assert!((3.9..4.1).contains(&onset), "onset at k = {onset}");
@@ -349,7 +361,11 @@ fn mxr_phase90_swept_matches_ngspice() {
     let name = "mxr_phase90_sweep";
     let case = |budget| Case::ngspice(name).budget(Metric::NormalizedRms, budget);
     run(name, "the deck", &deck(name), 16, case(2e-5)).assert();
-    let topology = stimulated(stimulated(topologies::mxr_phase90(3.4), name, "vin"), name, "vg");
+    let topology = stimulated(
+        stimulated(topologies::mxr_phase90(3.4), name, "vin"),
+        name,
+        "vg",
+    );
     let coarse = run(name, "topology", &topology, 8, case(8e-5));
     let fine = run(name, "topology", &topology, 16, case(2e-5));
     assert_converges(&coarse, &fine, 3.0);
@@ -383,8 +399,16 @@ fn boss_ds1_matches_ngspice() {
 /// falling as h² (1.7e-4 to 4.2e-5; 1.0e-5 at 16×, 5.0e-7 at 64×).
 #[test]
 fn klon_centaur_matches_ngspice() {
-    for (name, gain, budget) in [("klon_centaur_clean", 0.0, 1e-8), ("klon_centaur_ac_max", 1.0, 1e-5)] {
-        response(name, "topology", &topologies::klon_centaur(gain, 0.5), budget);
+    for (name, gain, budget) in [
+        ("klon_centaur_clean", 0.0, 1e-8),
+        ("klon_centaur_ac_max", 1.0, 1e-5),
+    ] {
+        response(
+            name,
+            "topology",
+            &topologies::klon_centaur(gain, 0.5),
+            budget,
+        );
         response(name, "the deck", &deck(name), budget);
     }
     let name = "klon_centaur";
@@ -407,7 +431,12 @@ fn klon_centaur_matches_ngspice() {
 #[test]
 fn mxr_distortion_plus_matches_ngspice() {
     let ac = "mxr_distortion_plus_ac";
-    response(ac, "topology", &topologies::mxr_distortion_plus(0.5, 1.0), 5e-6);
+    response(
+        ac,
+        "topology",
+        &topologies::mxr_distortion_plus(0.5, 1.0),
+        5e-6,
+    );
     response(ac, "the deck", &deck(ac), 5e-6);
     let name = "mxr_distortion_plus";
     let case = |budget| Case::ngspice(name).budget(Metric::NormalizedRms, budget);

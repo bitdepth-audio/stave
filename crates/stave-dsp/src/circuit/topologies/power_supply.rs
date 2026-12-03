@@ -217,7 +217,17 @@ impl PowerSupply {
     pub fn tick_f64(&mut self, load_amps: f64) -> f64 {
         let c = &self.config;
         let t = self.step_seconds;
-        let Derived { g1, g2, gl, choke_k, choke_d, det, per_amp, series, junction } = self.derived;
+        let Derived {
+            g1,
+            g2,
+            gl,
+            choke_k,
+            choke_d,
+            det,
+            per_amp,
+            series,
+            junction,
+        } = self.derived;
         self.phase = (self.phase + c.mains_hz * t).fract();
         let source = c.secondary_peak_volts * (core::f64::consts::TAU * self.phase).sin().abs();
 
@@ -248,11 +258,17 @@ impl PowerSupply {
         // iterations (the last ones line-searching at the rounding floor).
         let reverse_root = source - base + series * diode.saturation_amps;
         let solved = if reverse_root < -REVERSE_KNEES * diode.knee_volts() {
-            Solved { value: reverse_root, iterations: 0, converged: true, final_step: 0.0 }
+            Solved {
+                value: reverse_root,
+                iterations: 0,
+                converged: true,
+                final_step: 0.0,
+            }
         } else {
-            c.newton.solve_scalar(self.diode_volts, residual, |new, old| {
-                junction.limit_step(new, old)
-            })
+            c.newton
+                .solve_scalar(self.diode_volts, residual, |new, old| {
+                    junction.limit_step(new, old)
+                })
         };
         self.stats.record_solve(&solved);
         self.diode_volts = solved.value;

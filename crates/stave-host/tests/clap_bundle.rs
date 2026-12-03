@@ -9,7 +9,7 @@ use std::path::Path;
 
 use stave_host::config::HostConfig;
 use stave_host::opened::Opened;
-use stave_host::realtime::{ParamChange, Block};
+use stave_host::realtime::{Block, ParamChange};
 
 const BLOCK: usize = 128;
 

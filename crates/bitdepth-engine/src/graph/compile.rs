@@ -44,9 +44,14 @@ pub struct Compiled {
 /// processors. Nodes given `processor: None` keep their running instance,
 /// handed over at the swap. On error nothing changes and the running
 /// schedule keeps playing.
-pub fn compile(mut desc: GraphDesc, prev: &Layout, env: &CompileEnv) -> Result<Compiled, CompileError> {
+pub fn compile(
+    mut desc: GraphDesc,
+    prev: &Layout,
+    env: &CompileEnv,
+) -> Result<Compiled, CompileError> {
     let adj = validate::validate(&desc, prev, env.max_channels)?;
-    let order = topo::kahn(&adj.preds, &adj.succs).map_err(|i| CompileError::Cycle(desc.nodes[i].id))?;
+    let order =
+        topo::kahn(&adj.preds, &adj.succs).map_err(|i| CompileError::Cycle(desc.nodes[i].id))?;
 
     let mut latency = Vec::with_capacity(desc.nodes.len());
     for n in desc.nodes.iter_mut() {
@@ -63,11 +68,27 @@ pub fn compile(mut desc: GraphDesc, prev: &Layout, env: &CompileEnv) -> Result<C
     let clusters = cluster::build(&order, &adj.preds, &adj.succs, &pdc.live);
     let inputs: Vec<usize> = desc.nodes.iter().map(|n| n.inputs).collect();
     let outputs: Vec<usize> = desc.nodes.iter().map(|n| n.outputs).collect();
-    let shape = Shape { inputs: &inputs, outputs: &outputs, preds: &adj.preds, input: adj.input, output: adj.output };
+    let shape = Shape {
+        inputs: &inputs,
+        outputs: &outputs,
+        preds: &adj.preds,
+        input: adj.input,
+        output: adj.output,
+    };
     let lowered = lower(&shape, &clusters, &pdc);
     let assignment = alloc::assign(&lowered, &clusters.preds);
     let output_latency = adj.output.map_or(0, |o| pdc.at_output[o]);
     let arrival = pdc.at_output;
 
-    Ok(assemble(Parts { desc, prev, env, latency, arrival, clusters, lowered, assignment, output_latency }))
+    Ok(assemble(Parts {
+        desc,
+        prev,
+        env,
+        latency,
+        arrival,
+        clusters,
+        lowered,
+        assignment,
+        output_latency,
+    }))
 }

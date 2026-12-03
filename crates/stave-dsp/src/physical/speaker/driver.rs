@@ -173,7 +173,10 @@ impl Driver {
 
     /// The loop resistance `Re + Rg` and the LR-2 resistance in use.
     fn resistances(&self) -> (f64, f64) {
-        (self.ts.re + self.source_ohms, if self.lr2 { self.ts.r2 } else { 0.0 })
+        (
+            self.ts.re + self.source_ohms,
+            if self.lr2 { self.ts.r2 } else { 0.0 },
+        )
     }
 
     /// The curves at `x`, held at their edges beyond `range`.
@@ -264,7 +267,10 @@ impl Driver {
             let mut s1 = [0.0; 4];
             for (r, out) in s1.iter_mut().enumerate() {
                 let row = &self.m[r];
-                *out = row[0] * s0[0] + row[1] * s0[1] + row[2] * s0[2] + row[3] * s0[3]
+                *out = row[0] * s0[0]
+                    + row[1] * s0[1]
+                    + row[2] * s0[2]
+                    + row[3] * s0[3]
                     + self.n0[r] * self.u
                     + self.n1[r] * u;
             }
@@ -309,7 +315,12 @@ impl Driver {
                 j[0] = [ret + r2, -r2, c.bl, c.dbl * v];
             } else {
                 g[0] = c.le * i - flux0 - h * (e0 + e1);
-                j[0] = [c.le + h * (ret + r2), -h * r2, h * c.bl, c.dle * i + h * c.dbl * v];
+                j[0] = [
+                    c.le + h * (ret + r2),
+                    -h * r2,
+                    h * c.bl,
+                    c.dle * i + h * c.dbl * v,
+                ];
             }
             if self.lr2 {
                 g[1] = t.l2 * (i2 - s0[1]) - h * (u20 + u21);

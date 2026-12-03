@@ -222,7 +222,8 @@ extern "system" {
     pub fn SetKeyboardState(state: *const u8) -> i32;
     pub fn ScreenToClient(hwnd: HWND, p: *mut POINT) -> i32;
     pub fn ClientToScreen(hwnd: HWND, p: *mut POINT) -> i32;
-    pub fn SetWindowPos(hwnd: HWND, after: HWND, x: i32, y: i32, w: i32, h: i32, flags: u32) -> i32;
+    pub fn SetWindowPos(hwnd: HWND, after: HWND, x: i32, y: i32, w: i32, h: i32, flags: u32)
+        -> i32;
     pub fn GetClientRect(hwnd: HWND, r: *mut RECT) -> i32;
     pub fn AdjustWindowRectEx(r: *mut RECT, style: u32, menu: i32, ex_style: u32) -> i32;
     pub fn GetDpiForWindow(hwnd: HWND) -> u32;
@@ -275,7 +276,10 @@ pub fn lparam_xy(x: i32, y: i32) -> LPARAM {
 
 /// `GET_X_LPARAM` / `GET_Y_LPARAM`: signed client coordinates.
 pub fn xy_lparam(l: LPARAM) -> (i32, i32) {
-    (i32::from(l as u16 as i16), i32::from((l >> 16) as u16 as i16))
+    (
+        i32::from(l as u16 as i16),
+        i32::from((l >> 16) as u16 as i16),
+    )
 }
 
 /// A Rust string as nul-terminated UTF-16.

@@ -42,7 +42,10 @@ impl Scratch {
             // SAFETY: as above, with exclusive access to `b`.
             *slot = unsafe { std::slice::from_raw_parts_mut(arena.write_ptr(b), frames) };
         }
-        let (ni, no) = (ins.len().min(self.ins.len()), outs.len().min(self.outs.len()));
+        let (ni, no) = (
+            ins.len().min(self.ins.len()),
+            outs.len().min(self.outs.len()),
+        );
         let outs_ptr = self.outs.as_mut_ptr().cast::<&'a mut [f32]>();
         // SAFETY: `outs_ptr` points at `no` initialised entries of the table,
         // borrowed mutably for 'a through `self`; narrowing the element

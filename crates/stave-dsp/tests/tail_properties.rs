@@ -3,14 +3,14 @@
 //! without being wildly conservative, and every composite reports what
 //! its parts imply.
 
+use stave_dsp::units::hz;
+use stave_dsp::units::ms;
+use stave_dsp::units::{Db, Hz};
 use stave_dsp::{
     Allpass1, Biquad, Chain, Comb, Coupler, Crossover3, DcBlocker, DelayAllpass, FilterSpec,
     LinkwitzRiley4, OnePole, Oversampled2x, Par2, PassiveToneControlPositions, PassiveToneStack,
     PassiveToneStackComponents, PerChannel, Serial, Stage, StageKind, Svf, Tail,
 };
-use stave_dsp::units::{Db, Hz};
-use stave_dsp::units::hz;
-use stave_dsp::units::ms;
 
 const SR: f32 = 48_000.0;
 
@@ -30,7 +30,10 @@ fn measured_tail(stage: &mut dyn Stage, limit: usize) -> usize {
 fn check(name: &str, stage: &mut dyn Stage) {
     stage.prepare(SR);
     let Tail::Samples(reported) = stage.tail() else {
-        panic!("{name}: a decaying filter reports a finite tail, got {:?}", stage.tail());
+        panic!(
+            "{name}: a decaying filter reports a finite tail, got {:?}",
+            stage.tail()
+        );
     };
     let measured = measured_tail(stage, 4 * reported as usize + 64);
     assert!(
@@ -47,7 +50,10 @@ fn check(name: &str, stage: &mut dyn Stage) {
 fn filter_leaves_report_honest_tails() {
     check(
         "biquad lowpass",
-        &mut Biquad::new(FilterSpec::Lowpass { frequency: Hz::new(200.0), q: 0.707 }),
+        &mut Biquad::new(FilterSpec::Lowpass {
+            frequency: Hz::new(200.0),
+            q: 0.707,
+        }),
     );
     check(
         "biquad peak",
@@ -65,7 +71,10 @@ fn filter_leaves_report_honest_tails() {
     check("crossover3", &mut Crossover3::new(hz(150.0), hz(2_000.0)));
     check("coupler", &mut Coupler::new(hz(20.0)));
     check("comb", &mut Comb::new(ms(20.0), ms(5.0), 0.7));
-    check("delay allpass", &mut DelayAllpass::new(ms(20.0), ms(3.0), 0.6));
+    check(
+        "delay allpass",
+        &mut DelayAllpass::new(ms(20.0), ms(3.0), 0.6),
+    );
     let mut stack = PassiveToneStack::new(PassiveToneStackComponents {
         treble_capacitance_farads: 250e-12,
         bass_capacitance_farads: 100e-9,
@@ -81,7 +90,12 @@ fn filter_leaves_report_honest_tails() {
 
 #[test]
 fn composites_forward_tail_and_latency() {
-    let lp = || Biquad::new(FilterSpec::Lowpass { frequency: Hz::new(200.0), q: 0.707 });
+    let lp = || {
+        Biquad::new(FilterSpec::Lowpass {
+            frequency: Hz::new(200.0),
+            q: 0.707,
+        })
+    };
     let mut single = lp();
     single.prepare(SR);
     let t = single.tail();

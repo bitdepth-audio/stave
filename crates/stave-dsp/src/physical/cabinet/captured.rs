@@ -170,12 +170,22 @@ impl Captured {
     /// positions are not in increasing `at`.
     pub fn new(mics: Vec<Vec<Position>>) -> Self {
         for (m, positions) in mics.iter().enumerate() {
-            assert!(!positions.is_empty(), "Captured: microphone {m} has no positions");
+            assert!(
+                !positions.is_empty(),
+                "Captured: microphone {m} has no positions"
+            );
             for (k, p) in positions.iter().enumerate() {
-                assert!(p.ir.path(0, 0).is_some() && p.ir.path(0, 1).is_none() && p.ir.path(1, 1).is_none(),
-                    "Captured: microphone {m}, position {k} is not a mono response");
+                assert!(
+                    p.ir.path(0, 0).is_some()
+                        && p.ir.path(0, 1).is_none()
+                        && p.ir.path(1, 1).is_none(),
+                    "Captured: microphone {m}, position {k} is not a mono response"
+                );
                 if k > 0 {
-                    assert!(p.at > positions[k - 1].at, "Captured: microphone {m}'s positions are not increasing");
+                    assert!(
+                        p.at > positions[k - 1].at,
+                        "Captured: microphone {m}'s positions are not increasing"
+                    );
                 }
             }
         }
@@ -236,7 +246,9 @@ impl Captured {
     /// Place microphone `mic` at `at` on its positions' axis (clamped to
     /// the captured range). Realtime-safe.
     pub fn set_placement(&mut self, mic: usize, at: f32) {
-        let Some(ps) = self.sources.get(mic) else { return };
+        let Some(ps) = self.sources.get(mic) else {
+            return;
+        };
         let at = at.clamp(ps[0].at, ps[ps.len() - 1].at);
         self.wanted[mic].0 = at;
         if let Some(m) = self.mics.get_mut(mic) {
@@ -272,22 +284,36 @@ impl Captured {
 
     /// Whether any microphone's response is still changing.
     pub fn moving(&self) -> bool {
-        self.mics.iter().any(|m| m.conv.as_ref().is_some_and(|c| c.is_swapping()) || !same(m.placement, m.applied))
+        self.mics.iter().any(|m| {
+            m.conv.as_ref().is_some_and(|c| c.is_swapping()) || !same(m.placement, m.applied)
+        })
     }
 
     /// Plan every microphone at `rate` (allocates).
     fn plan(&mut self, rate: f32) {
         let sr = SampleRate::new(rate);
         let at_rate = |ir: &ImpulseResponse| -> Vec<f32> {
-            let ir = if ir.sample_rate().is_some() { ir.resampled(sr) } else { ir.clone() };
+            let ir = if ir.sample_rate().is_some() {
+                ir.resampled(sr)
+            } else {
+                ir.clone()
+            };
             ir.path(0, 0).unwrap_or(&[]).to_vec()
         };
-        let responses: Vec<Vec<Vec<f32>>> =
-            self.sources.iter().map(|ps| ps.iter().map(|p| at_rate(&p.ir)).collect()).collect();
-        let arrivals: Vec<Vec<f64>> =
-            responses.iter().map(|ps| ps.iter().map(|h| arrival(h)).collect()).collect();
+        let responses: Vec<Vec<Vec<f32>>> = self
+            .sources
+            .iter()
+            .map(|ps| ps.iter().map(|p| at_rate(&p.ir)).collect())
+            .collect();
+        let arrivals: Vec<Vec<f64>> = responses
+            .iter()
+            .map(|ps| ps.iter().map(|h| arrival(h)).collect())
+            .collect();
         let latest = arrivals.iter().flatten().fold(0.0f64, |m, &a| m.max(a));
-        self.earliest = arrivals.iter().flatten().fold(f64::INFINITY, |m, &a| m.min(a));
+        self.earliest = arrivals
+            .iter()
+            .flatten()
+            .fold(f64::INFINITY, |m, &a| m.min(a));
         let longest = responses.iter().flatten().map(Vec::len).max().unwrap_or(1);
         // Room for the widest move between arrivals and the sinc's reach.
         self.len = longest + (latest - self.earliest).ceil() as usize + 2 * SHIFT_HALF_WIDTH;
@@ -300,13 +326,25 @@ impl Captured {
                     Shape::Captured => (h.iter().map(|&v| f64::from(v)).collect(), a),
                     Shape::MinimumPhase => {
                         let min = ImpulseResponse::mono(h).minimum_phase();
-                        (min.path(0, 0).unwrap_or(&[]).iter().map(|&v| f64::from(v)).collect(), 0.0)
+                        (
+                            min.path(0, 0)
+                                .unwrap_or(&[])
+                                .iter()
+                                .map(|&v| f64::from(v))
+                                .collect(),
+                            0.0,
+                        )
                     }
                 };
                 let scale = match self.level {
                     Level::AsCaptured => 1.0,
                     Level::Matched => {
-                        1.0 / h.iter().map(|&v| f64::from(v).powi(2)).sum::<f64>().sqrt().max(1e-30)
+                        1.0 / h
+                            .iter()
+                            .map(|&v| f64::from(v).powi(2))
+                            .sum::<f64>()
+                            .sqrt()
+                            .max(1e-30)
                     }
                 };
                 shapes.push(shape.into_iter().map(|v| v * scale).collect());
@@ -337,7 +375,12 @@ impl Captured {
         for i in 0..self.mics.len() {
             self.respond(i);
             let m = &mut self.mics[i];
-            let mut conv = Convolver::non_uniform(&ImpulseResponse::mono(&m.taps), self.block, largest, Head::Direct);
+            let mut conv = Convolver::non_uniform(
+                &ImpulseResponse::mono(&m.taps),
+                self.block,
+                largest,
+                Head::Direct,
+            );
             conv.prepare(rate);
             conv.reserve_swaps();
             m.conv = Some(Box::new(conv));

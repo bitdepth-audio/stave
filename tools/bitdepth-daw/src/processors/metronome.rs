@@ -33,7 +33,17 @@ impl Metronome {
     pub const NOTE: u32 = 2;
 
     pub fn new(on: bool, per_bar: u32, note: u32) -> Self {
-        Metronome { on, per_bar: per_bar.max(1), click_beats: 4.0 / f64::from(note.max(1)), sample_rate: 48_000.0, last: None, phase: 0.0, freq: 0.0, amp: 0.0, decay: 0.0 }
+        Metronome {
+            on,
+            per_bar: per_bar.max(1),
+            click_beats: 4.0 / f64::from(note.max(1)),
+            sample_rate: 48_000.0,
+            last: None,
+            phase: 0.0,
+            freq: 0.0,
+            amp: 0.0,
+            decay: 0.0,
+        }
     }
 }
 
@@ -45,7 +55,11 @@ impl Processor for Metronome {
 
     fn tail(&self) -> Option<u32> {
         // This generator has no input to wake it on the next beat or transport start.
-        if self.on || self.amp > SILENCE { None } else { Some(0) }
+        if self.on || self.amp > SILENCE {
+            None
+        } else {
+            Some(0)
+        }
     }
 
     fn process(&mut self, cx: &mut ProcessContext) {
@@ -71,14 +85,21 @@ impl Processor for Metronome {
                 return;
             }
         }
-        let (beat0, step) = (t.beat(self.sample_rate), t.beats_per_frame(self.sample_rate));
+        let (beat0, step) = (
+            t.beat(self.sample_rate),
+            t.beats_per_frame(self.sample_rate),
+        );
         let tau = std::f32::consts::TAU / self.sample_rate as f32;
         for i in 0..cx.frames {
             if ticking {
                 let k = ((beat0 + i as f64 * step) / self.click_beats + 1e-9).floor() as i64;
                 if self.last != Some(k) {
                     self.last = Some(k);
-                    self.freq = if k.rem_euclid(i64::from(self.per_bar)) == 0 { 1760.0 } else { 1320.0 };
+                    self.freq = if k.rem_euclid(i64::from(self.per_bar)) == 0 {
+                        1760.0
+                    } else {
+                        1320.0
+                    };
                     self.phase = 0.0;
                     self.amp = LEVEL;
                 }

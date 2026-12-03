@@ -33,7 +33,14 @@ fn make_view<P: AuExport>(unit: *mut c_void) -> Option<FaceView> {
     // SAFETY: a unit the host owns; the private property's payload is
     // two pointer-sized words, the size passed.
     let status = unsafe {
-        sys::AudioUnitGetProperty(unit, INSTANCE_PROPERTY, sys::kAudioUnitScope_Global, 0, found.as_mut_ptr().cast(), &mut size)
+        sys::AudioUnitGetProperty(
+            unit,
+            INSTANCE_PROPERTY,
+            sys::kAudioUnitScope_Global,
+            0,
+            found.as_mut_ptr().cast(),
+            &mut size,
+        )
     };
     // Another binary's instance answers with another anchor.
     if status != sys::noErr || found[0] != core::ptr::from_ref(&ANCHOR) as usize || found[1] == 0 {

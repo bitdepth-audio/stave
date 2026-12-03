@@ -44,7 +44,10 @@ impl Planar {
     /// in order (no allocation: chunks of the one buffer).
     pub(crate) fn channels_mut(&mut self, frames: usize) -> impl Iterator<Item = &mut [f32]> {
         let n = frames.min(self.capacity);
-        self.data.chunks_exact_mut(self.capacity.max(1)).take(self.channels).map(move |c| &mut c[..n])
+        self.data
+            .chunks_exact_mut(self.capacity.max(1))
+            .take(self.channels)
+            .map(move |c| &mut c[..n])
     }
 
     /// Zeroes the first `frames` of every channel.

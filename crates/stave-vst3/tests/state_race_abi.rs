@@ -34,7 +34,9 @@ static SAVE: (Mutex<u8>, Condvar) = (Mutex::new(0), Condvar::new());
 static SERIAL: Mutex<()> = Mutex::new(());
 
 fn serial() -> MutexGuard<'static, ()> {
-    SERIAL.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    SERIAL
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 fn save_phase_is(phase: u8) {
@@ -77,7 +79,8 @@ impl Erased for SlowSave {
     fn new(_telemetry: &Telemetry) -> Self {
         Self {
             params: Arc::new(OneParam {
-                level: FloatParam::new(stave_core::ParamId(0), "level", Range::linear(0.0, 1.0)).default(0.5),
+                level: FloatParam::new(stave_core::ParamId(0), "level", Range::linear(0.0, 1.0))
+                    .default(0.5),
             }),
         }
     }
@@ -136,7 +139,10 @@ impl HostInstance {
         let component = obj as *mut FUnknown;
         let qi = unsafe { (*(*(component as *mut RawObj<IComponentVtbl>)).vtbl).query_interface };
         let mut processor: *mut c_void = ptr::null_mut();
-        assert_eq!(unsafe { qi(component, &IID_IAUDIO_PROCESSOR, &mut processor) }, K_RESULT_OK);
+        assert_eq!(
+            unsafe { qi(component, &IID_IAUDIO_PROCESSOR, &mut processor) },
+            K_RESULT_OK
+        );
         Self {
             component,
             processor: processor.cast(),
@@ -158,11 +164,17 @@ impl HostInstance {
             max_samples_per_block: FRAMES as i32,
             sample_rate: 48_000.0,
         };
-        assert_eq!(unsafe { (self.proc().setup_processing)(self.processor, &mut setup) }, K_RESULT_OK);
+        assert_eq!(
+            unsafe { (self.proc().setup_processing)(self.processor, &mut setup) },
+            K_RESULT_OK
+        );
     }
 
     unsafe fn set_active(&self, on: bool) {
-        assert_eq!(unsafe { (self.comp().set_active)(self.component, u8::from(on)) }, K_RESULT_OK);
+        assert_eq!(
+            unsafe { (self.comp().set_active)(self.component, u8::from(on)) },
+            K_RESULT_OK
+        );
     }
 
     /// One stereo block over host buffers holding stale 0.25s: the result
@@ -257,13 +269,22 @@ fn a_block_during_a_save_is_dropped_not_refused() {
 
         let from = telemetry.events().written();
         let (r, out) = host.process_during_save();
-        assert_eq!(r, K_RESULT_OK, "a block during a save answers kResultOk, got {r}");
-        assert!(out.iter().all(|&s| s == 0.0), "a dropped block is silence: {out:?}");
+        assert_eq!(
+            r, K_RESULT_OK,
+            "a block during a save answers kResultOk, got {r}"
+        );
+        assert!(
+            out.iter().all(|&s| s == 0.0),
+            "a dropped block is silence: {out:?}"
+        );
         assert_eq!(faults(telemetry, from), [Fault::ConcurrentProcess]);
 
         let (r, out) = host.process();
         assert_eq!(r, K_RESULT_OK);
-        assert!(out.iter().all(|&s| s == 0.75), "the block after the save runs");
+        assert!(
+            out.iter().all(|&s| s == 0.75),
+            "the block after the save runs"
+        );
         host.set_active(false);
         host.release();
     }
@@ -284,8 +305,14 @@ fn an_unprepared_block_during_a_save_is_silent_and_unprepared() {
 
         let from = telemetry.events().written();
         let (r, out) = host.process_during_save();
-        assert_eq!(r, K_RESULT_OK, "an unprepared block during a save answers kResultOk, got {r}");
-        assert!(out.iter().all(|&s| s == 0.0), "an unprepared block is silence: {out:?}");
+        assert_eq!(
+            r, K_RESULT_OK,
+            "an unprepared block during a save answers kResultOk, got {r}"
+        );
+        assert!(
+            out.iter().all(|&s| s == 0.0),
+            "an unprepared block is silence: {out:?}"
+        );
         assert_eq!(faults(telemetry, from), [Fault::Unprepared]);
 
         let (r, out) = host.process();
@@ -326,13 +353,23 @@ unsafe extern "C" fn ms_qi(_t: *mut IBStream, _i: *const Tuid, _o: *mut *mut c_v
 unsafe extern "C" fn ms_ref(_t: *mut IBStream) -> u32 {
     1
 }
-unsafe extern "C" fn ms_read(_t: *mut IBStream, _b: *mut c_void, _n: i32, read: *mut i32) -> Tresult {
+unsafe extern "C" fn ms_read(
+    _t: *mut IBStream,
+    _b: *mut c_void,
+    _n: i32,
+    read: *mut i32,
+) -> Tresult {
     if !read.is_null() {
         unsafe { *read = 0 };
     }
     K_RESULT_FALSE
 }
-unsafe extern "C" fn ms_write(t: *mut IBStream, buffer: *mut c_void, n: i32, written: *mut i32) -> Tresult {
+unsafe extern "C" fn ms_write(
+    t: *mut IBStream,
+    buffer: *mut c_void,
+    n: i32,
+    written: *mut i32,
+) -> Tresult {
     let s = unsafe { &mut *(t as *mut MockStream) };
     s.data
         .extend_from_slice(unsafe { core::slice::from_raw_parts(buffer.cast::<u8>(), n as usize) });

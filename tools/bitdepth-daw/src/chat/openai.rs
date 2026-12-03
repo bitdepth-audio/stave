@@ -46,7 +46,9 @@ impl Turn {
         if data.trim() == "[DONE]" {
             return Vec::new();
         }
-        let Ok(v) = serde_json::from_str::<Value>(data) else { return Vec::new() };
+        let Ok(v) = serde_json::from_str::<Value>(data) else {
+            return Vec::new();
+        };
         if v.get("error").is_some() {
             self.error = error_message(data);
             return Vec::new();
@@ -59,7 +61,11 @@ impl Turn {
         let d = &c["delta"];
         for tc in d["tool_calls"].as_array().into_iter().flatten() {
             // No index (some servers): a named call is a new one, else more of the last.
-            let fresh = if tc["function"]["name"].is_string() { self.calls.len() } else { self.calls.len().saturating_sub(1) };
+            let fresh = if tc["function"]["name"].is_string() {
+                self.calls.len()
+            } else {
+                self.calls.len().saturating_sub(1)
+            };
             let i = tc["index"].as_u64().map_or(fresh, |i| i as usize);
             if self.calls.len() <= i {
                 self.calls.resize_with(i + 1, Call::default);
@@ -88,7 +94,22 @@ impl Turn {
 
     /// The tool calls: (id, name, arguments), ids made up where the server gave none.
     pub fn tool_calls(&self) -> Vec<(String, String, String)> {
-        self.calls.iter().enumerate().filter(|(_, c)| !c.name.is_empty()).map(|(i, c)| (if c.id.is_empty() { format!("call_{i}") } else { c.id.clone() }, c.name.clone(), c.args.clone())).collect()
+        self.calls
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| !c.name.is_empty())
+            .map(|(i, c)| {
+                (
+                    if c.id.is_empty() {
+                        format!("call_{i}")
+                    } else {
+                        c.id.clone()
+                    },
+                    c.name.clone(),
+                    c.args.clone(),
+                )
+            })
+            .collect()
     }
 
     /// The assistant's message, to send back.
@@ -137,10 +158,16 @@ fn attempt(req: &Request, cfg: &Config, out: &Out, stop: &Stop) -> Result<(), St
         let body = json!({"model": cfg.model.trim(), "messages": all, "tools": [bloom_tool::openai_tool()], "stream": true});
         let mut turn = Turn::default();
         let mut raw = String::new();
-        curl::stream(&url, &headers, body.to_string().as_bytes(), stop, |l| match sse_data(l) {
-            Some(d) => turn.feed(d).into_iter().for_each(|e| out.send(e)),
-            None => raw.push_str(l),
-        })?;
+        curl::stream(
+            &url,
+            &headers,
+            body.to_string().as_bytes(),
+            stop,
+            |l| match sse_data(l) {
+                Some(d) => turn.feed(d).into_iter().for_each(|e| out.send(e)),
+                None => raw.push_str(l),
+            },
+        )?;
         if stop.stopped() {
             return Ok(());
         }
@@ -154,7 +181,9 @@ fn attempt(req: &Request, cfg: &Config, out: &Out, stop: &Stop) -> Result<(), St
         let calls = turn.tool_calls();
         if calls.is_empty() {
             if turn.finish.as_deref() == Some("length") {
-                out.send(Event::Error("The reply hit the length limit and was cut off.".into()));
+                out.send(Event::Error(
+                    "The reply hit the length limit and was cut off.".into(),
+                ));
             }
             out.send(Event::History(messages));
             out.send(Event::Done { cost: None });
@@ -162,16 +191,31 @@ fn attempt(req: &Request, cfg: &Config, out: &Out, stop: &Stop) -> Result<(), St
         }
         for (id, name, args) in calls {
             let input: Value = serde_json::from_str(&args).unwrap_or_else(|_| json!({}));
-            out.send(Event::ToolCall { id: id.clone(), name: name.clone(), args: summary(&name, &input) });
-            let (text, error) = if name == bloom_tool::NAME { bloom_tool::call(&req.api, &input) } else { (format!("there is no tool `{name}`; use `bloom`"), true) };
-            out.send(Event::ToolResult { id: id.clone(), output: clip(&text, SHOWN_RESULT), error });
+            out.send(Event::ToolCall {
+                id: id.clone(),
+                name: name.clone(),
+                args: summary(&name, &input),
+            });
+            let (text, error) = if name == bloom_tool::NAME {
+                bloom_tool::call(&req.api, &input)
+            } else {
+                (format!("there is no tool `{name}`; use `bloom`"), true)
+            };
+            out.send(Event::ToolResult {
+                id: id.clone(),
+                output: clip(&text, SHOWN_RESULT),
+                error,
+            });
             messages.push(json!({"role": "tool", "tool_call_id": id, "content": text}));
             if stop.stopped() {
                 return Ok(());
             }
         }
     }
-    Err(format!("Stopped after {} rounds of tool calls.", super::anthropic::MAX_ROUNDS))
+    Err(format!(
+        "Stopped after {} rounds of tool calls.",
+        super::anthropic::MAX_ROUNDS
+    ))
 }
 
 #[cfg(test)]
@@ -179,7 +223,10 @@ mod tests {
     use super::*;
 
     fn feed(t: &mut Turn, sse: &str) -> Vec<Event> {
-        sse.lines().filter_map(sse_data).flat_map(|d| t.feed(d)).collect()
+        sse.lines()
+            .filter_map(sse_data)
+            .flat_map(|d| t.feed(d))
+            .collect()
     }
 
     #[test]
@@ -209,32 +256,55 @@ data: [DONE]
         assert_eq!(
             t.tool_calls(),
             vec![
-                ("call_a".to_string(), "bloom".to_string(), r#"{"method":"GET","path":"/api/state"}"#.to_string()),
-                ("call_b".to_string(), "bloom".to_string(), r#"{"method":"POST","path":"/api/play"}"#.to_string()),
+                (
+                    "call_a".to_string(),
+                    "bloom".to_string(),
+                    r#"{"method":"GET","path":"/api/state"}"#.to_string()
+                ),
+                (
+                    "call_b".to_string(),
+                    "bloom".to_string(),
+                    r#"{"method":"POST","path":"/api/play"}"#.to_string()
+                ),
             ]
         );
         let m = t.message();
         assert_eq!(m["content"], "Checking");
-        assert_eq!(m["tool_calls"][1]["function"]["arguments"], r#"{"method":"POST","path":"/api/play"}"#);
+        assert_eq!(
+            m["tool_calls"][1]["function"]["arguments"],
+            r#"{"method":"POST","path":"/api/play"}"#
+        );
     }
 
     #[test]
     fn ollama_style_whole_calls_without_ids_still_run() {
         let mut t = Turn::default();
-        feed(&mut t, r#"data: {"choices":[{"index":0,"delta":{"content":"","tool_calls":[{"function":{"name":"bloom","arguments":{"method":"GET","path":"/api/state"}}}]},"finish_reason":"stop"}]}"#);
+        feed(
+            &mut t,
+            r#"data: {"choices":[{"index":0,"delta":{"content":"","tool_calls":[{"function":{"name":"bloom","arguments":{"method":"GET","path":"/api/state"}}}]},"finish_reason":"stop"}]}"#,
+        );
         let calls = t.tool_calls();
         assert_eq!(calls.len(), 1);
         assert_eq!(calls[0].0, "call_0");
-        assert_eq!(serde_json::from_str::<Value>(&calls[0].2).unwrap(), json!({"method": "GET", "path": "/api/state"}));
+        assert_eq!(
+            serde_json::from_str::<Value>(&calls[0].2).unwrap(),
+            json!({"method": "GET", "path": "/api/state"})
+        );
         assert_eq!(t.message()["content"], Value::Null);
     }
 
     #[test]
     fn errors_and_urls() {
         let mut t = Turn::default();
-        feed(&mut t, r#"data: {"error":{"message":"Incorrect API key provided","type":"invalid_request_error","code":"invalid_api_key"}}"#);
+        feed(
+            &mut t,
+            r#"data: {"error":{"message":"Incorrect API key provided","type":"invalid_request_error","code":"invalid_api_key"}}"#,
+        );
         assert!(t.error.unwrap().starts_with("The API key was refused"));
         assert!(!t.started);
-        assert_eq!(url("http://localhost:11434/v1/"), "http://localhost:11434/v1/chat/completions");
+        assert_eq!(
+            url("http://localhost:11434/v1/"),
+            "http://localhost:11434/v1/chat/completions"
+        );
     }
 }

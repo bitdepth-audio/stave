@@ -27,7 +27,9 @@ fn nested(depth: u32) -> Node<u32> {
         let kids = vec![
             widget(d),
             spacer(),
-            column(vec![widget(d + 100), widget(d + 200)]).width(Dim::Fill(1.0)).gap(2.0),
+            column(vec![widget(d + 100), widget(d + 200)])
+                .width(Dim::Fill(1.0))
+                .gap(2.0),
             inner,
         ];
         inner = match d % 3 {
@@ -42,7 +44,8 @@ fn nested(depth: u32) -> Node<u32> {
 }
 
 fn leaves(node: &Node<u32>) -> usize {
-    usize::from(matches!(node.kind, stave_ui::Kind::Widget(_))) + node.children.iter().map(leaves).sum::<usize>()
+    usize::from(matches!(node.kind, stave_ui::Kind::Widget(_)))
+        + node.children.iter().map(leaves).sum::<usize>()
 }
 
 #[test]
@@ -67,5 +70,9 @@ fn a_deep_face_lays_out_in_a_blink() {
     let calls = Cell::new(0);
     let t = Instant::now();
     let _ = solve(&tree, (900.0, 700.0), &Counting(&calls));
-    assert!(t.elapsed().as_secs_f64() < 1.0, "64 levels took {:?}", t.elapsed());
+    assert!(
+        t.elapsed().as_secs_f64() < 1.0,
+        "64 levels took {:?}",
+        t.elapsed()
+    );
 }

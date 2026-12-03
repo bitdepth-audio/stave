@@ -102,7 +102,10 @@ impl Schedule {
 
     /// Slot of node `id`, if it is in this schedule.
     pub(crate) fn slot_of(&self, id: NodeId) -> Option<u32> {
-        self.index.binary_search_by_key(&id, |e| e.0).ok().map(|i| self.index[i].1)
+        self.index
+            .binary_search_by_key(&id, |e| e.0)
+            .ok()
+            .map(|i| self.index[i].1)
     }
 
     /// The buffer indices a list names.
@@ -117,6 +120,7 @@ impl Schedule {
         for (c, cl) in self.counters.iter().zip(self.clusters.iter()) {
             c.store(cl.preds, Ordering::Relaxed);
         }
-        self.remaining.store(self.clusters.len() as u32, Ordering::Relaxed);
+        self.remaining
+            .store(self.clusters.len() as u32, Ordering::Relaxed);
     }
 }

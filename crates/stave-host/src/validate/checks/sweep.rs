@@ -45,11 +45,13 @@ pub fn param_sweep(ctx: &mut Ctx) -> Result<Outcome, CheckError> {
     let mut d = Driver::new(inst.as_mut());
     d.skip(d.frames_for(config.settle_seconds), signal.as_ref(), &notes);
     if params.is_empty() {
-        return Ok(Outcome::not_applicable(if ctx.config.params == ParamShard::ALL {
-            "no sweepable params"
-        } else {
-            "no sweepable params in this part"
-        }));
+        return Ok(Outcome::not_applicable(
+            if ctx.config.params == ParamShard::ALL {
+                "no sweepable params"
+            } else {
+                "no sweepable params in this part"
+            },
+        ));
     }
     let mut offenders = vec![];
     let mut loudest = (f64::NEG_INFINITY, json!(null));
@@ -65,7 +67,9 @@ pub fn param_sweep(ctx: &mut Ctx) -> Result<Outcome, CheckError> {
             let windows: Vec<Meter> = (0..config.windows)
                 .map(|_| {
                     let mut m = Meter::default();
-                    d.run(n, signal.as_ref(), &notes, |b| m.add(&b.outputs().collect::<Vec<_>>()));
+                    d.run(n, signal.as_ref(), &notes, |b| {
+                        m.add(&b.outputs().collect::<Vec<_>>())
+                    });
                     m
                 })
                 .collect();
@@ -140,12 +144,18 @@ mod tests {
 
     #[test]
     fn parts_sweep_every_param_once_and_the_runaway_in_its_own_part() {
-        let part = |i| SuiteConfig { params: ParamShard::new(i, 2), ..SuiteConfig::default() };
+        let part = |i| SuiteConfig {
+            params: ParamShard::new(i, 2),
+            ..SuiteConfig::default()
+        };
         let swept: Vec<_> = (0..2)
             .map(|i| outcome_with(param_sweep, part(i), || Box::new(Gain::new(1, 1))))
             .collect();
         assert!(swept.iter().all(|v| v.status == Status::Pass));
-        let total: u64 = swept.iter().map(|v| v.details["params_swept"].as_u64().unwrap()).sum();
+        let total: u64 = swept
+            .iter()
+            .map(|v| v.details["params_swept"].as_u64().unwrap())
+            .sum();
         assert_eq!(total, 2);
         // Feedback's one param is in part 0; part 1 has nothing to sweep.
         let runaway = outcome_with(param_sweep, part(0), || Box::new(Feedback::new(1)));
@@ -189,7 +199,10 @@ mod tests {
         // 40 ms of latency, a third of the hold: 0 → 1000× would read
         // as +60 dB of growth if measured from the move.
         let v = outcome(param_sweep, || {
-            Box::new(LatentGain { gain: Gain::with_max(1, 1, 1000.0), delay: Delay::new(1, 1920) })
+            Box::new(LatentGain {
+                gain: Gain::with_max(1, 1, 1000.0),
+                delay: Delay::new(1, 1920),
+            })
         });
         assert_eq!(v.status, Status::Pass, "{}", v.details);
     }

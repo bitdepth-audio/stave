@@ -1,6 +1,8 @@
 //! The selected track's live insert chain, parameter controls and scene memories.
 
-use eframe::egui::{self, Align, Button, Color32, Layout, Rect, RichText, ScrollArea, Stroke, Vec2};
+use eframe::egui::{
+    self, Align, Button, Color32, Layout, Rect, RichText, ScrollArea, Stroke, Vec2,
+};
 
 use super::{controls::short, Mixer};
 use crate::session::{Kind, Track, SCENE_NAMES};
@@ -9,7 +11,10 @@ use crate::theme::*;
 
 impl Mixer {
     pub fn effects(&mut self, parent: &mut egui::Ui, area: Rect, s: &Snapshot, st: &Shared) {
-        let mut ui = parent.child_ui(area.shrink2(Vec2::new(12.0, 6.0)), Layout::top_down(Align::Min));
+        let mut ui = parent.child_ui(
+            area.shrink2(Vec2::new(12.0, 6.0)),
+            Layout::top_down(Align::Min),
+        );
         ui.set_clip_rect(parent.clip_rect().intersect(area));
         ui.spacing_mut().item_spacing = Vec2::new(7.0, 5.0);
         let Some(track) = s.tracks.iter().find(|t| Some(t.id) == s.selected) else {
@@ -242,9 +247,17 @@ impl Mixer {
                     } else {
                         format!("Store this track’s current sound in {name}")
                     };
-                    let text = if stored { name.to_string() } else { format!("+ {name}") };
+                    let text = if stored {
+                        name.to_string()
+                    } else {
+                        format!("+ {name}")
+                    };
                     if ui
-                        .add(block(&text, track.last_scene == Some(slot), if stored { FG } else { DIM }))
+                        .add(block(
+                            &text,
+                            track.last_scene == Some(slot),
+                            if stored { FG } else { DIM },
+                        ))
                         .on_hover_text(tip)
                         .clicked()
                     {
@@ -260,7 +273,11 @@ impl Mixer {
                 }
                 ui.menu_button("Store…", |ui| {
                     for (slot, name) in SCENE_NAMES.iter().enumerate() {
-                        let verb = if track.fx_scenes[slot].is_some() { "Replace" } else { "Store" };
+                        let verb = if track.fx_scenes[slot].is_some() {
+                            "Replace"
+                        } else {
+                            "Store"
+                        };
                         if ui.button(format!("{verb} {name}")).clicked() {
                             if let Err(e) = studio::store_scene(st, track.id, slot) {
                                 self.error = Some(e);
@@ -277,14 +294,33 @@ impl Mixer {
 fn arrow(ui: &mut egui::Ui) {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(13.0, 14.0), egui::Sense::hover());
     let end = rect.center() + Vec2::new(5.0, 0.0);
-    ui.painter().arrow(end - Vec2::new(10.0, 0.0), Vec2::new(10.0, 0.0), Stroke::new(1.0, DIM));
+    ui.painter().arrow(
+        end - Vec2::new(10.0, 0.0),
+        Vec2::new(10.0, 0.0),
+        Stroke::new(1.0, DIM),
+    );
 }
 
 fn block(label: &str, selected: bool, ink: Color32) -> Button<'_> {
-    Button::new(RichText::new(label).color(if selected { TEAL } else { ink }).strong())
-        .min_size(Vec2::new(0.0, 23.0))
-        .fill(if selected { Color32::from_rgb(18, 49, 50) } else { RAISE })
-        .stroke(Stroke::new(1.0, if selected { TEAL.gamma_multiply(0.7) } else { LINE }))
+    Button::new(
+        RichText::new(label)
+            .color(if selected { TEAL } else { ink })
+            .strong(),
+    )
+    .min_size(Vec2::new(0.0, 23.0))
+    .fill(if selected {
+        Color32::from_rgb(18, 49, 50)
+    } else {
+        RAISE
+    })
+    .stroke(Stroke::new(
+        1.0,
+        if selected {
+            TEAL.gamma_multiply(0.7)
+        } else {
+            LINE
+        },
+    ))
 }
 
 /// Sliders operate in host-normalized space. Readouts come from each plugin's formatter.
@@ -295,7 +331,9 @@ fn parameter(ui: &mut egui::Ui, p: &InsertParameter, editable: bool) -> Option<f
     ui.add(egui::Label::new(RichText::new(&p.display).monospace().size(14.0)).truncate(true));
     ui.spacing_mut().slider_width = (width - 5.0).max(24.0);
     let mut value = p.value;
-    let mut slider = egui::Slider::new(&mut value, 0.0..=1.0).show_value(false).smart_aim(false);
+    let mut slider = egui::Slider::new(&mut value, 0.0..=1.0)
+        .show_value(false)
+        .smart_aim(false);
     if p.steps > 0 {
         slider = slider.step_by(1.0 / f64::from(p.steps));
     }
@@ -320,7 +358,10 @@ fn parameter(ui: &mut egui::Ui, p: &InsertParameter, editable: bool) -> Option<f
 fn sections(names: &[String], visible: &[u32]) -> Vec<(String, Vec<(u32, String)>)> {
     let mut out: Vec<(String, Vec<(u32, String)>)> = Vec::new();
     for &i in visible {
-        let full = names.get(i as usize).cloned().unwrap_or_else(|| format!("Parameter {i}"));
+        let full = names
+            .get(i as usize)
+            .cloned()
+            .unwrap_or_else(|| format!("Parameter {i}"));
         let (group, short) = match full.split_once(" · ") {
             Some((g, n)) => (g.trim().to_string(), n.trim().to_string()),
             None => (String::new(), full.clone()),
@@ -337,11 +378,23 @@ fn sections(names: &[String], visible: &[u32]) -> Vec<(String, Vec<(u32, String)
 mod section_tests {
     #[test]
     fn parameters_group_by_their_section_in_order() {
-        let names: Vec<String> = ["Output · output", "Output · bypass", "Bands · b1 freq", "drive", "Bands · b1 gain"].iter().map(|s| s.to_string()).collect();
+        let names: Vec<String> = [
+            "Output · output",
+            "Output · bypass",
+            "Bands · b1 freq",
+            "drive",
+            "Bands · b1 gain",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
         let g = super::sections(&names, &[0, 2, 3, 4]);
         let titles: Vec<&str> = g.iter().map(|(t, _)| t.as_str()).collect();
         assert_eq!(titles, ["Output", "Bands", ""]);
-        assert_eq!(g[1].1, vec![(2, "b1 freq".to_string()), (4, "b1 gain".to_string())]);
+        assert_eq!(
+            g[1].1,
+            vec![(2, "b1 freq".to_string()), (4, "b1 gain".to_string())]
+        );
         assert_eq!(g[2].1, vec![(3, "drive".to_string())]);
     }
 }

@@ -115,7 +115,10 @@ impl FaceView {
 
     /// The face as it draws now, offscreen at `scale` px/pt, as PNG bytes.
     pub fn snapshot(&self, scale: f64) -> Vec<u8> {
-        self.shared.shell.session().snapshot(self.shared.shell.controller(), scale)
+        self.shared
+            .shell
+            .session()
+            .snapshot(self.shared.shell.controller(), scale)
     }
 
     /// The canvas as last painted: (width, height, premultiplied RGBA8).
@@ -145,7 +148,11 @@ impl FaceView {
         if self.shared.asked.get().is_none() {
             // SAFETY: `parent` is a live window (this function's contract).
             let dpi = unsafe { GetDpiForWindow(parent) };
-            self.shared.scale.set(if dpi == 0 { 1.0 } else { f64::from(dpi) / USER_DEFAULT_SCREEN_DPI });
+            self.shared.scale.set(if dpi == 0 {
+                1.0
+            } else {
+                f64::from(dpi) / USER_DEFAULT_SCREEN_DPI
+            });
         }
         let (w, h) = self.host_size();
         let style = WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS;
@@ -175,7 +182,11 @@ impl FaceView {
         // SAFETY: our fresh window; the slot's reference is taken back in
         // `detach` before the window is destroyed.
         unsafe {
-            SetWindowLongPtrW(hwnd, GWLP_USERDATA, Rc::into_raw(Rc::clone(&self.shared)) as isize);
+            SetWindowLongPtrW(
+                hwnd,
+                GWLP_USERDATA,
+                Rc::into_raw(Rc::clone(&self.shared)) as isize,
+            );
             SetTimer(hwnd, TIMER, 16, core::ptr::null_mut());
         }
         self.hwnd = Some(hwnd);
@@ -213,7 +224,15 @@ unsafe fn resize(hwnd: HWND, shared: &Shared) {
     let (w, h) = shared.shell.pixels(shared.scale.get());
     // SAFETY: this function's contract.
     unsafe {
-        SetWindowPos(hwnd, core::ptr::null_mut(), 0, 0, w as i32, h as i32, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        SetWindowPos(
+            hwnd,
+            core::ptr::null_mut(),
+            0,
+            0,
+            w as i32,
+            h as i32,
+            SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+        );
         InvalidateRect(hwnd, core::ptr::null(), 0);
     }
 }
@@ -248,12 +267,16 @@ fn class_info() -> &'static Class {
         // out-pointer; UNCHANGED_REFCOUNT takes no reference to release.
         unsafe {
             GetModuleHandleExW(
-                GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS
+                    | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                 (&TAG as *const u8).cast(),
                 &mut instance,
             )
         };
-        Class { name: wide(&format!("StaveFace{:x}", &TAG as *const u8 as usize)), instance }
+        Class {
+            name: wide(&format!("StaveFace{:x}", &TAG as *const u8 as usize)),
+            instance,
+        }
     })
 }
 
@@ -336,14 +359,20 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
 fn mods(w: WPARAM) -> Mods {
     // SAFETY: reads this thread's keyboard state.
     let alt = unsafe { GetKeyState(VK_MENU) } < 0;
-    Mods { fine: w & (MK_SHIFT | MK_CONTROL) != 0, reset: alt }
+    Mods {
+        fine: w & (MK_SHIFT | MK_CONTROL) != 0,
+        reset: alt,
+    }
 }
 
 /// The modifiers of a key message (no MK_ flags there).
 fn key_mods() -> Mods {
     // SAFETY: reads this thread's keyboard state.
     let down = |k| unsafe { GetKeyState(k) } < 0;
-    Mods { fine: down(VK_SHIFT) || down(VK_CONTROL), reset: down(VK_MENU) }
+    Mods {
+        fine: down(VK_SHIFT) || down(VK_CONTROL),
+        reset: down(VK_MENU),
+    }
 }
 
 fn face_key(vk: u16) -> Option<Key> {
@@ -374,7 +403,14 @@ unsafe fn handle(hwnd: HWND, shared: &Shared, msg: u32, w: WPARAM, l: LPARAM) ->
     let redraw = || unsafe { InvalidateRect(hwnd, core::ptr::null(), 0) };
     match msg {
         WM_PAINT => {
-            let mut ps: PAINTSTRUCT = PAINTSTRUCT { hdc: core::ptr::null_mut(), fErase: 0, rcPaint: RECT::default(), fRestore: 0, fIncUpdate: 0, rgbReserved: [0; 32] };
+            let mut ps: PAINTSTRUCT = PAINTSTRUCT {
+                hdc: core::ptr::null_mut(),
+                fErase: 0,
+                rcPaint: RECT::default(),
+                fRestore: 0,
+                fIncUpdate: 0,
+                rgbReserved: [0; 32],
+            };
             // SAFETY: the window's paint cycle; `ps` is ours.
             let hdc = unsafe { BeginPaint(hwnd, &mut ps) };
             if !hdc.is_null() {
@@ -422,7 +458,16 @@ unsafe fn handle(hwnd: HWND, shared: &Shared, msg: u32, w: WPARAM, l: LPARAM) ->
                 SetCapture(hwnd);
                 SetFocus(hwnd);
             }
-            shell.with(|c, s| s.act(c, Act::Press { at: p, mods: mods(w), clicks }));
+            shell.with(|c, s| {
+                s.act(
+                    c,
+                    Act::Press {
+                        at: p,
+                        mods: mods(w),
+                        clicks,
+                    },
+                )
+            });
             set_cursor(shared);
             redraw();
             Some(0)
@@ -431,11 +476,23 @@ unsafe fn handle(hwnd: HWND, shared: &Shared, msg: u32, w: WPARAM, l: LPARAM) ->
             let p = at(l);
             let pressed = shared.win.borrow().pressed;
             if !pressed && !shared.win.borrow().tracking {
-                let mut t = TRACKMOUSEEVENT { cbSize: core::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
+                let mut t = TRACKMOUSEEVENT {
+                    cbSize: core::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+                    dwFlags: TME_LEAVE,
+                    hwndTrack: hwnd,
+                    dwHoverTime: 0,
+                };
                 // SAFETY: a filled request for this window.
                 shared.win.borrow_mut().tracking = unsafe { TrackMouseEvent(&mut t) } != 0;
             }
-            let act = if pressed { Act::Move { at: p, mods: mods(w) } } else { Act::Hover(p) };
+            let act = if pressed {
+                Act::Move {
+                    at: p,
+                    mods: mods(w),
+                }
+            } else {
+                Act::Hover(p)
+            };
             if shell.with(|c, s| s.act(c, act)) == Some(true) || pressed {
                 redraw();
             }
@@ -482,14 +539,25 @@ unsafe fn handle(hwnd: HWND, shared: &Shared, msg: u32, w: WPARAM, l: LPARAM) ->
             let lines = f64::from((w >> 16) as u16 as i16) / WHEEL_DELTA;
             let at = pt(f64::from(p.x) / scale, f64::from(p.y) / scale);
             if lines != 0.0 {
-                shell.with(|c, s| s.act(c, Act::Wheel { at, lines, mods: mods(w & 0xffff) }));
+                shell.with(|c, s| {
+                    s.act(
+                        c,
+                        Act::Wheel {
+                            at,
+                            lines,
+                            mods: mods(w & 0xffff),
+                        },
+                    )
+                });
                 redraw();
             }
             Some(0)
         }
         WM_KEYDOWN | WM_SYSKEYDOWN => {
             let vk = w as u16;
-            let result = shell.with(|c, s| s.key(c, face_key(vk), vk, key_mods())).flatten();
+            let result = shell
+                .with(|c, s| s.key(c, face_key(vk), vk, key_mods()))
+                .flatten();
             match result {
                 Some(replaced) => {
                     if replaced {
@@ -526,7 +594,9 @@ unsafe fn handle(hwnd: HWND, shared: &Shared, msg: u32, w: WPARAM, l: LPARAM) ->
 }
 
 fn set_cursor(shared: &Shared) {
-    let Some(c) = shared.shell.with(|_, s| s.cursor()) else { return };
+    let Some(c) = shared.shell.with(|_, s| s.cursor()) else {
+        return;
+    };
     let id = match c {
         Cursor::Arrow => IDC_ARROW,
         Cursor::Point | Cursor::Grab => IDC_HAND,
@@ -542,7 +612,9 @@ fn set_cursor(shared: &Shared) {
 /// `hdc` is a live device context.
 unsafe fn blit(hdc: HDC, shared: &Shared) {
     let scale = shared.scale.get();
-    let Ok(mut win) = shared.win.try_borrow_mut() else { return };
+    let Ok(mut win) = shared.win.try_borrow_mut() else {
+        return;
+    };
     let win = &mut *win;
     shared.shell.with(|c, s| {
         let canvas = s.paint(c, scale);
@@ -555,7 +627,20 @@ unsafe fn blit(hdc: HDC, shared: &Shared) {
         // SAFETY: `bgra` holds w × h × 4 bytes, the bitmap `info` describes;
         // `hdc` is live (this function's contract).
         unsafe {
-            SetDIBitsToDevice(hdc, 0, 0, w as u32, h as u32, 0, 0, 0, h as u32, win.bgra.as_ptr().cast(), &info, DIB_RGB_COLORS)
+            SetDIBitsToDevice(
+                hdc,
+                0,
+                0,
+                w as u32,
+                h as u32,
+                0,
+                0,
+                0,
+                h as u32,
+                win.bgra.as_ptr().cast(),
+                &info,
+                DIB_RGB_COLORS,
+            )
         };
     });
 }

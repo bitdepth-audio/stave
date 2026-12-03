@@ -2,8 +2,8 @@ use super::*;
 use crate::effects::dynamics::{GainComputer, Limiter, Peaks, Topology};
 use crate::primitives::filters::crossover::Order;
 use crate::primitives::spectral::{Complex, Fft};
-use crate::units::{db, hz, Hz};
 use crate::units::ms;
+use crate::units::{db, hz, Hz};
 
 const RATE: f32 = 48_000.0;
 
@@ -78,7 +78,10 @@ fn unity_bands_reconstruct() {
     let d = mb.latency() as usize;
     assert!(d > 0 && d == limiter().latency_prepared(RATE) as usize);
     let h = impulse(&mut mb, (1 << 16) + d);
-    assert!(h[..d].iter().all(|v| v.abs() < 1e-9), "sound before the latency");
+    assert!(
+        h[..d].iter().all(|v| v.abs() < 1e-9),
+        "sound before the latency"
+    );
     let worst = worst_flatness(&h[d..]);
     assert!(worst < 0.002, "aligned LR4 {worst:.5} dB from flat");
 
@@ -100,7 +103,10 @@ fn unity_bands_reconstruct() {
             .enumerate()
             .map(|(i, &v)| (v - if i == d { 1.0 } else { 0.0 }).abs())
             .fold(0.0f64, f64::max);
-        assert!(worst < 2e-6, "linear phase (limiter {with_limiter}) off by {worst:e} at {d}");
+        assert!(
+            worst < 2e-6,
+            "linear phase (limiter {with_limiter}) off by {worst:e} at {d}"
+        );
     }
 }
 
@@ -124,7 +130,11 @@ fn tone(f: f64, amp: f64, i: usize) -> f32 {
 
 fn compressor() -> Compressor {
     let mut c = Compressor::new(
-        GainComputer { threshold_db: -30.0, ratio: 4.0, knee_db: 0.0 },
+        GainComputer {
+            threshold_db: -30.0,
+            ratio: 4.0,
+            knee_db: 0.0,
+        },
         Topology::FeedForward,
     );
     c.set_attack(ms(1.0));
@@ -179,15 +189,30 @@ fn solo_mute_and_bypass() {
     let cases: [(Switches, [f32; 4]); 4] = [
         ([(false, false, false); 4], gains),
         (
-            [(false, false, false), (true, false, false), (false, false, false), (true, false, true)],
+            [
+                (false, false, false),
+                (true, false, false),
+                (false, false, false),
+                (true, false, true),
+            ],
             [0.0, 0.25, 0.0, 1.0],
         ),
         (
-            [(false, true, false), (false, false, false), (false, false, true), (false, false, false)],
+            [
+                (false, true, false),
+                (false, false, false),
+                (false, false, true),
+                (false, false, false),
+            ],
             [0.0, 0.25, 1.0, 4.0],
         ),
         (
-            [(true, true, false), (false, false, false), (false, false, false), (false, false, false)],
+            [
+                (true, true, false),
+                (false, false, false),
+                (false, false, false),
+                (false, false, false),
+            ],
             [0.0; 4],
         ),
     ];
@@ -230,7 +255,10 @@ fn link_and_sidechain_reach_every_band() {
         let [l, r] = mb.band(1);
         assert!(l.reduction().get() > 10.0);
         if right_squashed {
-            assert!((l.reduction().get() - r.reduction().get()).abs() < 1e-6, "{link:?}");
+            assert!(
+                (l.reduction().get() - r.reduction().get()).abs() < 1e-6,
+                "{link:?}"
+            );
         } else {
             assert_eq!(r.reduction().get(), 0.0, "{link:?}");
         }

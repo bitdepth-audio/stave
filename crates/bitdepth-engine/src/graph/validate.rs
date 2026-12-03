@@ -14,7 +14,11 @@ pub(crate) struct Adjacency {
 }
 
 /// Validate `desc` against the engine limits and the previous layout.
-pub(crate) fn validate(desc: &GraphDesc, prev: &Layout, max_channels: usize) -> Result<Adjacency, CompileError> {
+pub(crate) fn validate(
+    desc: &GraphDesc,
+    prev: &Layout,
+    max_channels: usize,
+) -> Result<Adjacency, CompileError> {
     let mut index = HashMap::with_capacity(desc.nodes.len());
     for (i, n) in desc.nodes.iter().enumerate() {
         if index.insert(n.id, i).is_some() {
@@ -51,5 +55,10 @@ pub(crate) fn validate(desc: &GraphDesc, prev: &Layout, max_channels: usize) -> 
         preds[b].push(a);
         succs[a].push(b);
     }
-    Ok(Adjacency { preds, succs, input, output })
+    Ok(Adjacency {
+        preds,
+        succs,
+        input,
+        output,
+    })
 }

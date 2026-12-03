@@ -159,7 +159,11 @@ mod tests {
         for a in [-10.0, -0.3, 0.0, 0.4, 0.9, 25.0] {
             let b = WrightOmega::reflect_single(&diode, a, ohms);
             let (v, i) = (0.5 * (a + b), (a - b) / (2.0 * ohms));
-            assert!((i - diode.current(v)).abs() < 1e-9 * (1.0 + i.abs()), "{a}: {i} vs {}", diode.current(v));
+            assert!(
+                (i - diode.current(v)).abs() < 1e-9 * (1.0 + i.abs()),
+                "{a}: {i} vs {}",
+                diode.current(v)
+            );
         }
     }
 }

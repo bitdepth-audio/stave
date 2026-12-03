@@ -1,8 +1,8 @@
 use super::*;
 use crate::adapt::InstanceChannel;
 use crate::config::HostConfig;
-use crate::param::ParamError;
 use crate::instance::{Instance, TapReading};
+use crate::param::ParamError;
 use crate::validate::{Status, Suite};
 use stave_measure::tone_window::ToneWindow;
 
@@ -142,9 +142,15 @@ fn every_module_passes_validation() {
 /// oversampling factor to a finite output, and reports its solver.
 #[test]
 fn every_reference_runs() {
-    let input: Vec<f32> = (0..4_800).map(|i| 0.3 * (std::f32::consts::TAU * 220.0 * i as f32 / 48_000.0).sin()).collect();
+    let input: Vec<f32> = (0..4_800)
+        .map(|i| 0.3 * (std::f32::consts::TAU * 220.0 * i as f32 / 48_000.0).sin())
+        .collect();
     for spec in REFERENCES {
-        let opened = crate::opened::Opened::open(std::path::Path::new(&format!("{PREFIX}{}", spec.name)), config()).unwrap();
+        let opened = crate::opened::Opened::open(
+            std::path::Path::new(&format!("{PREFIX}{}", spec.name)),
+            config(),
+        )
+        .unwrap();
         let mut inst = opened.into_instance();
         let oversampled = inst.set_param("oversample", 0.0).is_ok();
         for factor in 0..if oversampled { 4 } else { 1 } {
@@ -155,7 +161,11 @@ fn every_reference_runs() {
             let mut peak = 0.0f32;
             for chunk in input.chunks(64).take(if factor < 2 { 75 } else { 10 }) {
                 inst.process(&[chunk, chunk], &mut [&mut l, &mut r], &[]);
-                assert!(l.iter().all(|v| v.is_finite()), "{} at factor {factor}", spec.name);
+                assert!(
+                    l.iter().all(|v| v.is_finite()),
+                    "{} at factor {factor}",
+                    spec.name
+                );
                 peak = l.iter().fold(peak, |p, v| p.max(v.abs()));
             }
             assert!(peak > 1e-4, "{} at factor {factor}: silent", spec.name);
@@ -167,9 +177,13 @@ fn every_reference_runs() {
 /// the same tone through each extreme differs.
 #[test]
 fn pedal_settings_reach_the_audio() {
-    let input: Vec<f32> = (0..4_800).map(|i| 0.2 * (std::f32::consts::TAU * 220.0 * i as f32 / 48_000.0).sin()).collect();
+    let input: Vec<f32> = (0..4_800)
+        .map(|i| 0.2 * (std::f32::consts::TAU * 220.0 * i as f32 / 48_000.0).sin())
+        .collect();
     let run = |name: &str, setting: &str, value: f64| -> Vec<f32> {
-        let opened = crate::opened::Opened::open(std::path::Path::new(&format!("{PREFIX}{name}")), config()).unwrap();
+        let opened =
+            crate::opened::Opened::open(std::path::Path::new(&format!("{PREFIX}{name}")), config())
+                .unwrap();
         let mut inst = opened.into_instance();
         inst.set_param(setting, value).unwrap();
         let mut out = Vec::new();
@@ -199,15 +213,32 @@ fn pedal_settings_reach_the_audio() {
     ] {
         let (x, y) = (run(name, setting, a), run(name, setting, b));
         let tail = x.len() / 2;
-        let diff: f64 = x[tail..].iter().zip(&y[tail..]).map(|(p, q)| f64::from(p - q).powi(2)).sum();
+        let diff: f64 = x[tail..]
+            .iter()
+            .zip(&y[tail..])
+            .map(|(p, q)| f64::from(p - q).powi(2))
+            .sum();
         let power: f64 = x[tail..].iter().map(|p| f64::from(*p).powi(2)).sum();
-        assert!(x.iter().chain(&y).all(|v| v.is_finite()), "{name} {setting}");
-        assert!(power > 0.0 && diff > 1e-4 * power, "{name}: {setting} {a} and {b} sound alike ({diff} of {power})");
+        assert!(
+            x.iter().chain(&y).all(|v| v.is_finite()),
+            "{name} {setting}"
+        );
+        assert!(
+            power > 0.0 && diff > 1e-4 * power,
+            "{name}: {setting} {a} and {b} sound alike ({diff} of {power})"
+        );
     }
     // The fitted and the table JRC4558 differ in slew and swing alone,
     // so at 200 mV and 220 Hz only just (measured 3.5e-8 of the power).
-    let (x, y) = (run("circuit/ts808", "opamp", 0.0), run("circuit/ts808", "opamp", 1.0));
-    let diff: f64 = x.iter().zip(&y).map(|(p, q)| f64::from(p - q).powi(2)).sum();
+    let (x, y) = (
+        run("circuit/ts808", "opamp", 0.0),
+        run("circuit/ts808", "opamp", 1.0),
+    );
+    let diff: f64 = x
+        .iter()
+        .zip(&y)
+        .map(|(p, q)| f64::from(p - q).powi(2))
+        .sum();
     assert!(diff > 0.0, "the op-amp choice reaches the audio");
 }
 
@@ -220,7 +251,9 @@ fn pedal_settings_reach_the_audio() {
 fn oversampled_references_report_their_latency() {
     use stave_core::params::Params;
     let peak_at = |name: &str, factor: f64| -> (u32, usize) {
-        let opened = crate::opened::Opened::open(std::path::Path::new(&format!("{PREFIX}{name}")), config()).unwrap();
+        let opened =
+            crate::opened::Opened::open(std::path::Path::new(&format!("{PREFIX}{name}")), config())
+                .unwrap();
         let mut inst = opened.into_instance();
         inst.set_param("oversample", factor).unwrap();
         let latency = inst.latency();
@@ -235,7 +268,11 @@ fn oversampled_references_report_their_latency() {
         // Past the step a self-biasing circuit settles from, the
         // impulse's largest departure from the sample before it.
         let peak = (64..out.len())
-            .max_by(|&a, &b| (out[a] - out[63]).abs().total_cmp(&(out[b] - out[63]).abs()))
+            .max_by(|&a, &b| {
+                (out[a] - out[63])
+                    .abs()
+                    .total_cmp(&(out[b] - out[63]).abs())
+            })
             .unwrap();
         (latency, peak)
     };
@@ -251,7 +288,11 @@ fn oversampled_references_report_their_latency() {
         assert_eq!(base_latency, 0, "{} at 1×", spec.name);
         for factor in 1..4 {
             let (latency, peak) = peak_at(spec.name, f64::from(factor));
-            assert!(latency > 0, "{} at factor {factor}: reports no latency", spec.name);
+            assert!(
+                latency > 0,
+                "{} at factor {factor}: reports no latency",
+                spec.name
+            );
             let moved = peak as i64 - base as i64;
             assert!(
                 (moved - i64::from(latency)).abs() <= 2,

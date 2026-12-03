@@ -226,12 +226,17 @@ mod tests {
                     // Room to choose: coprime to every period length, so
                     // any harmonic's alias lands off the harmonic grid.
                     for rate in SHIPPING_RATES {
-                        assert_eq!(gcd(u64::from(k), period.samples(rate) as u64), 1, "{target} Hz");
+                        assert_eq!(
+                            gcd(u64::from(k), period.samples(rate) as u64),
+                            1,
+                            "{target} Hz"
+                        );
                     }
                 }
                 for rate in SHIPPING_RATES {
                     let n = period.samples(rate) as u64;
-                    let mut seen: Vec<u64> = (1..=15).map(|h| folded(h * u64::from(k), n)).collect();
+                    let mut seen: Vec<u64> =
+                        (1..=15).map(|h| folded(h * u64::from(k), n)).collect();
                     assert!(seen.iter().all(|&b| b != 0 && 2 * b != n));
                     seen.sort_unstable();
                     let before = seen.len();
@@ -275,6 +280,9 @@ mod tests {
         // (2, −1) of 3 and 5 is bin 1, and (−1, 2)·… : every product once.
         let p = products(3, 5, 2);
         assert!(p.contains(&(1, 0, 3)) && p.contains(&(-1, 1, 2)) && p.contains(&(1, 1, 8)));
-        assert!(!p.iter().any(|q| q.0 == 1 && q.1 == -1), "5 − 3 is listed as (−1, 1)");
+        assert!(
+            !p.iter().any(|q| q.0 == 1 && q.1 == -1),
+            "5 − 3 is listed as (−1, 1)"
+        );
     }
 }

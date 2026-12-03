@@ -70,7 +70,13 @@ impl Chat {
 
     /// Draw the window (and keep a reply streaming in while it is closed);
     /// returns an error to show in the main window.
-    pub fn show(&mut self, ctx: &egui::Context, st: &Shared, folder: &str, api: &str) -> Option<String> {
+    pub fn show(
+        &mut self,
+        ctx: &egui::Context,
+        st: &Shared,
+        folder: &str,
+        api: &str,
+    ) -> Option<String> {
         self.drain();
         let mut prefs = self.prefs.take().unwrap_or_else(|| studio::chat_prefs(st));
         if self.open {
@@ -83,7 +89,9 @@ impl Chat {
         if let Some(t) = self.save_at {
             if Instant::now() >= t {
                 self.save_at = None;
-                err = studio::set_chat_prefs(st, prefs.clone()).err().map(|e| format!("could not save the chat settings: {e}"));
+                err = studio::set_chat_prefs(st, prefs.clone())
+                    .err()
+                    .map(|e| format!("could not save the chat settings: {e}"));
             } else {
                 ctx.request_repaint_after(t - Instant::now());
             }
@@ -109,8 +117,13 @@ impl Chat {
         // a new line), Esc closes.
         let focused = ctx.memory(|m| m.has_focus(input_id()));
         let mut send = focused && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter));
-        let over = ctx.input(|i| i.pointer.hover_pos()).is_some_and(|p| self.rect.is_some_and(|r| r.contains(p)));
-        if ctx.input(|i| i.key_pressed(Key::Escape)) && (focused || over) && !ctx.memory(|m| m.any_popup_open()) {
+        let over = ctx
+            .input(|i| i.pointer.hover_pos())
+            .is_some_and(|p| self.rect.is_some_and(|r| r.contains(p)));
+        if ctx.input(|i| i.key_pressed(Key::Escape))
+            && (focused || over)
+            && !ctx.memory(|m| m.any_popup_open())
+        {
             self.open = false;
             return;
         }
@@ -123,18 +136,31 @@ impl Chat {
             .collapsible(false)
             .resizable(true)
             .default_size(size)
-            .default_pos(egui::pos2(screen.right() - size.x - 16.0, screen.top() + 56.0))
+            .default_pos(egui::pos2(
+                screen.right() - size.x - 16.0,
+                screen.top() + 56.0,
+            ))
             .min_width(320.0)
             .min_height(240.0)
-            .frame(egui::Frame::window(&ctx.style()).fill(PANEL).stroke(Stroke::new(1.0, LINE)).rounding(2.0))
+            .frame(
+                egui::Frame::window(&ctx.style())
+                    .fill(PANEL)
+                    .stroke(Stroke::new(1.0, LINE))
+                    .rounding(2.0),
+            )
             .show(ctx, |ui| {
                 ui.spacing_mut().item_spacing = egui::vec2(6.0, 4.0);
                 self.header(ui, prefs);
                 ui.separator();
                 let footer = 92.0;
-                egui::ScrollArea::vertical().id_source("chat-transcript").stick_to_bottom(true).auto_shrink([false, false]).max_height((ui.available_height() - footer).max(60.0)).show(ui, |ui| {
-                    self.transcript(ui, prefs.current());
-                });
+                egui::ScrollArea::vertical()
+                    .id_source("chat-transcript")
+                    .stick_to_bottom(true)
+                    .auto_shrink([false, false])
+                    .max_height((ui.available_height() - footer).max(60.0))
+                    .show(ui, |ui| {
+                        self.transcript(ui, prefs.current());
+                    });
                 ui.separator();
                 let edit = egui::TextEdit::multiline(&mut self.input)
                     .id(input_id())
@@ -151,11 +177,18 @@ impl Chat {
                         ui.add(egui::Spinner::new().size(11.0).color(TEAL));
                         ui.label(RichText::new("working…").small().color(DIM));
                     } else {
-                        ui.label(RichText::new("Enter sends · Shift+Enter new line · Esc closes").small().color(DIM));
+                        ui.label(
+                            RichText::new("Enter sends · Shift+Enter new line · Esc closes")
+                                .small()
+                                .color(DIM),
+                        );
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let ready = !self.running() && !self.input.trim().is_empty();
-                        if ui.add_enabled(ready, egui::Button::new(RichText::new("Send").small())).clicked() {
+                        if ui
+                            .add_enabled(ready, egui::Button::new(RichText::new("Send").small()))
+                            .clicked()
+                        {
                             send = true;
                         }
                     });
@@ -166,7 +199,9 @@ impl Chat {
             self.rect = Some(r);
             // Remember a resize once the mouse lets go.
             let s = [r.width().round(), r.height().round()];
-            if ((s[0] - prefs.size[0]).abs() > 1.0 || (s[1] - prefs.size[1]).abs() > 1.0) && !ctx.input(|i| i.pointer.any_down()) {
+            if ((s[0] - prefs.size[0]).abs() > 1.0 || (s[1] - prefs.size[1]).abs() > 1.0)
+                && !ctx.input(|i| i.pointer.any_down())
+            {
                 prefs.size = s;
                 self.save_at = Some(Instant::now() + SAVE_AFTER);
             }
@@ -185,15 +220,30 @@ impl Chat {
             if providers::picker(ui, prefs) {
                 self.save_at = Some(Instant::now());
             }
-            if ui.add(egui::Button::new("⚙").small().selected(self.providers.open)).on_hover_text("Manage providers").clicked() {
+            if ui
+                .add(egui::Button::new("⚙").small().selected(self.providers.open))
+                .on_hover_text("Manage providers")
+                .clicked()
+            {
                 self.providers.toggle();
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.small_button("New chat").on_hover_text("Start a fresh conversation").clicked() {
+                if ui
+                    .small_button("New chat")
+                    .on_hover_text("Start a fresh conversation")
+                    .clicked()
+                {
                     self.new_chat();
                 }
                 if let Some(job) = &self.job {
-                    if ui.add(egui::Button::new(RichText::new("Stop").small().color(GROUND)).fill(RED)).on_hover_text("Stop this reply").clicked() {
+                    if ui
+                        .add(
+                            egui::Button::new(RichText::new("Stop").small().color(GROUND))
+                                .fill(RED),
+                        )
+                        .on_hover_text("Stop this reply")
+                        .clicked()
+                    {
                         job.stop.stop();
                         self.items.push(Item::Note("Stopped.".into()));
                     }
@@ -204,7 +254,9 @@ impl Chat {
 
     fn transcript(&self, ui: &mut egui::Ui, provider: Option<&Provider>) {
         if self.items.is_empty() {
-            let who = provider.map_or("no provider (add one with the gear)".to_string(), |p| p.name.clone());
+            let who = provider.map_or("no provider (add one with the gear)".to_string(), |p| {
+                p.name.clone()
+            });
             ui.add_space(6.0);
             ui.label(RichText::new(format!("Talking to {who}. It can read and change this session: try \"what's on track 2?\", \"mute the drums\" or \"set the tempo to 96\".")).color(DIM));
             return;
@@ -213,27 +265,58 @@ impl Chat {
             match item {
                 Item::User(t) => {
                     ui.add_space(4.0);
-                    egui::Frame::none().fill(RAISE).rounding(2.0).inner_margin(egui::Margin::symmetric(8.0, 5.0)).show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.label(RichText::new(t).color(FG));
-                    });
+                    egui::Frame::none()
+                        .fill(RAISE)
+                        .rounding(2.0)
+                        .inner_margin(egui::Margin::symmetric(8.0, 5.0))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.label(RichText::new(t).color(FG));
+                        });
                 }
                 Item::Assistant(t) => {
                     ui.label(RichText::new(t).color(FG));
                 }
-                Item::Tool { name, args, result, error, .. } => {
-                    let ink = if *error { RED } else if result.is_none() { AMBER } else { DIM };
-                    let title = RichText::new(format!("{name}  {}", transcript::clip(args, 90))).small().monospace().color(ink);
-                    egui::CollapsingHeader::new(title).id_source(("chat-tool", i)).default_open(false).show(ui, |ui| match result {
-                        Some(r) => {
-                            egui::ScrollArea::vertical().id_source(("chat-tool-result", i)).max_height(180.0).show(ui, |ui| {
-                                ui.label(RichText::new(r).small().monospace().color(if *error { RED } else { DIM }));
-                            });
-                        }
-                        None => {
-                            ui.label(RichText::new("running…").small().color(DIM));
-                        }
-                    });
+                Item::Tool {
+                    name,
+                    args,
+                    result,
+                    error,
+                    ..
+                } => {
+                    let ink = if *error {
+                        RED
+                    } else if result.is_none() {
+                        AMBER
+                    } else {
+                        DIM
+                    };
+                    let title = RichText::new(format!("{name}  {}", transcript::clip(args, 90)))
+                        .small()
+                        .monospace()
+                        .color(ink);
+                    egui::CollapsingHeader::new(title)
+                        .id_source(("chat-tool", i))
+                        .default_open(false)
+                        .show(ui, |ui| match result {
+                            Some(r) => {
+                                egui::ScrollArea::vertical()
+                                    .id_source(("chat-tool-result", i))
+                                    .max_height(180.0)
+                                    .show(ui, |ui| {
+                                        ui.label(
+                                            RichText::new(r).small().monospace().color(if *error {
+                                                RED
+                                            } else {
+                                                DIM
+                                            }),
+                                        );
+                                    });
+                            }
+                            None => {
+                                ui.label(RichText::new("running…").small().color(DIM));
+                            }
+                        });
                 }
                 Item::Error(e) => {
                     ui.label(RichText::new(e).color(RED));
@@ -263,23 +346,64 @@ impl Chat {
             return;
         }
         let Some(p) = prefs.current().cloned() else {
-            self.items.push(Item::Error("No provider: add one with the gear.".into()));
+            self.items
+                .push(Item::Error("No provider: add one with the gear.".into()));
             return;
         };
         if self.thread_provider.as_ref() != Some(&p.id) {
             if self.thread_provider.is_some() {
-                self.items.push(Item::Note(format!("Now talking to {}: a new conversation.", p.name)));
+                self.items.push(Item::Note(format!(
+                    "Now talking to {}: a new conversation.",
+                    p.name
+                )));
             }
             self.thread = Thread::default();
             self.thread_provider = Some(p.id.clone());
         }
         self.input.clear();
         self.items.push(Item::User(text.clone()));
-        let req = Request { text, thread: self.thread.clone(), cwd: PathBuf::from(folder), api: api.to_string() };
-        self.job = Some(Job::spawn(Some(ctx.clone()), move |out, stop| match p.kind {
-            Kind::ClaudeCode { binary, model, allowed_tools } => claude_code::run(&req, &claude_code::Config { binary, model, allowed_tools }, out, stop),
-            Kind::Anthropic { model } => anthropic::run(&req, &anthropic::Config { model, account: p.id }, out, stop),
-            Kind::OpenAi { base_url, model } => openai::run(&req, &openai::Config { base_url, model, account: p.id }, out, stop),
+        let req = Request {
+            text,
+            thread: self.thread.clone(),
+            cwd: PathBuf::from(folder),
+            api: api.to_string(),
+        };
+        self.job = Some(Job::spawn(Some(ctx.clone()), move |out, stop| {
+            match p.kind {
+                Kind::ClaudeCode {
+                    binary,
+                    model,
+                    allowed_tools,
+                } => claude_code::run(
+                    &req,
+                    &claude_code::Config {
+                        binary,
+                        model,
+                        allowed_tools,
+                    },
+                    out,
+                    stop,
+                ),
+                Kind::Anthropic { model } => anthropic::run(
+                    &req,
+                    &anthropic::Config {
+                        model,
+                        account: p.id,
+                    },
+                    out,
+                    stop,
+                ),
+                Kind::OpenAi { base_url, model } => openai::run(
+                    &req,
+                    &openai::Config {
+                        base_url,
+                        model,
+                        account: p.id,
+                    },
+                    out,
+                    stop,
+                ),
+            }
         }));
         self.focus = true;
     }

@@ -105,7 +105,10 @@ impl Cascade {
             prototype[count] = first_order(kind, k);
             count += 1;
         }
-        let mut c = Cascade { sign: 1.0, ..Default::default() };
+        let mut c = Cascade {
+            sign: 1.0,
+            ..Default::default()
+        };
         let repeats = if kind == Kind::Allpass { 1 } else { 2 };
         for _ in 0..repeats {
             for s in &prototype[..count] {
@@ -171,7 +174,11 @@ fn first_order(kind: Kind, k: f64) -> Section {
         Kind::Highpass => [norm, -norm, 0.0],
         Kind::Allpass => [a1, 1.0, 0.0],
     };
-    Section { b, a: [a1, 0.0], z: [0.0; 2] }
+    Section {
+        b,
+        a: [a1, 0.0],
+        z: [0.0; 2],
+    }
 }
 
 /// The Linkwitz–Riley tree: band `i` is the highpasses below it, its
@@ -212,8 +219,14 @@ impl<const N: usize> Tree<N> {
                 *c = new;
             }
         };
-        set(&mut self.low[k], Cascade::design(Kind::Lowpass, self.order, hz, rate));
-        set(&mut self.high[k], Cascade::design(Kind::Highpass, self.order, hz, rate));
+        set(
+            &mut self.low[k],
+            Cascade::design(Kind::Lowpass, self.order, hz, rate),
+        );
+        set(
+            &mut self.high[k],
+            Cascade::design(Kind::Highpass, self.order, hz, rate),
+        );
         let ap = Cascade::design(Kind::Allpass, self.order, hz, rate);
         for band in self.align.iter_mut().take(k) {
             set(&mut band[k], ap);
@@ -320,7 +333,11 @@ impl<const N: usize> Linear<N> {
     fn split(&mut self, x: f32) -> [f32; N] {
         let len = self.delay.len();
         self.delay[self.position] = x;
-        self.position = if self.position + 1 == len { 0 } else { self.position + 1 };
+        self.position = if self.position + 1 == len {
+            0
+        } else {
+            self.position + 1
+        };
         let delayed = self.delay[self.position];
         let mut out = [0.0f32; N];
         let mut below = 0.0f32;
@@ -437,7 +454,10 @@ impl<const N: usize> Crossover<N> {
         for (k, hz) in corners.iter().enumerate() {
             c[k] = hz.get();
             assert!(c[k] > 0.0, "corner {k} at {} Hz", c[k]);
-            assert!(k == 0 || c[k] > c[k - 1], "corners must ascend: {corners:?}");
+            assert!(
+                k == 0 || c[k] > c[k - 1],
+                "corners must ascend: {corners:?}"
+            );
         }
         c
     }

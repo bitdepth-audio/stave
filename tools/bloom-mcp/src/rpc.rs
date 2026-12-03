@@ -15,7 +15,11 @@ pub const INVALID_PARAMS: i64 = -32602;
 #[derive(Debug, PartialEq)]
 pub enum Message {
     /// Expects an answer with the same id.
-    Request { id: Value, method: String, params: Value },
+    Request {
+        id: Value,
+        method: String,
+        params: Value,
+    },
     /// No id: never answered.
     Notification { method: String, params: Value },
     /// An answer to a request of ours (this server sends none) — ignored.
@@ -34,20 +38,48 @@ pub fn error(id: &Value, code: i64, message: impl Into<String>) -> Value {
 
 /// Read one message object. `Err` is the error answer to send back.
 pub fn classify(msg: &Value) -> Result<Message, Value> {
-    let Some(obj) = msg.as_object() else { return Err(error(&Value::Null, INVALID_REQUEST, "a message must be a JSON object")) };
+    let Some(obj) = msg.as_object() else {
+        return Err(error(
+            &Value::Null,
+            INVALID_REQUEST,
+            "a message must be a JSON object",
+        ));
+    };
     let id = obj.get("id").cloned();
     if obj.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
-        return Err(error(id.as_ref().unwrap_or(&Value::Null), INVALID_REQUEST, "jsonrpc must be \"2.0\""));
+        return Err(error(
+            id.as_ref().unwrap_or(&Value::Null),
+            INVALID_REQUEST,
+            "jsonrpc must be \"2.0\"",
+        ));
     }
     let Some(method) = obj.get("method") else {
-        return if obj.contains_key("result") || obj.contains_key("error") { Ok(Message::Response) } else { Err(error(id.as_ref().unwrap_or(&Value::Null), INVALID_REQUEST, "a request needs a method")) };
+        return if obj.contains_key("result") || obj.contains_key("error") {
+            Ok(Message::Response)
+        } else {
+            Err(error(
+                id.as_ref().unwrap_or(&Value::Null),
+                INVALID_REQUEST,
+                "a request needs a method",
+            ))
+        };
     };
-    let Some(method) = method.as_str().map(str::to_string) else { return Err(error(id.as_ref().unwrap_or(&Value::Null), INVALID_REQUEST, "method must be a string")) };
+    let Some(method) = method.as_str().map(str::to_string) else {
+        return Err(error(
+            id.as_ref().unwrap_or(&Value::Null),
+            INVALID_REQUEST,
+            "method must be a string",
+        ));
+    };
     let params = obj.get("params").cloned().unwrap_or(Value::Null);
     match id {
         Some(id) if id.is_string() || id.is_number() => Ok(Message::Request { id, method, params }),
         Some(Value::Null) | None => Ok(Message::Notification { method, params }),
-        Some(_) => Err(error(&Value::Null, INVALID_REQUEST, "id must be a string or a number")),
+        Some(_) => Err(error(
+            &Value::Null,
+            INVALID_REQUEST,
+            "id must be a string or a number",
+        )),
     }
 }
 
@@ -56,14 +88,18 @@ pub fn classify(msg: &Value) -> Result<Message, Value> {
 pub fn answer_line(line: &str, mut handle: impl FnMut(Message) -> Option<Value>) -> Option<String> {
     let parsed: Value = match serde_json::from_str(line) {
         Ok(v) => v,
-        Err(e) => return Some(error(&Value::Null, PARSE_ERROR, format!("parse error: {e}")).to_string()),
+        Err(e) => {
+            return Some(error(&Value::Null, PARSE_ERROR, format!("parse error: {e}")).to_string())
+        }
     };
     let mut one = |m: &Value| match classify(m) {
         Ok(msg) => handle(msg),
         Err(e) => Some(e),
     };
     match &parsed {
-        Value::Array(batch) if batch.is_empty() => Some(error(&Value::Null, INVALID_REQUEST, "empty batch").to_string()),
+        Value::Array(batch) if batch.is_empty() => {
+            Some(error(&Value::Null, INVALID_REQUEST, "empty batch").to_string())
+        }
         Value::Array(batch) => {
             let out: Vec<Value> = batch.iter().filter_map(&mut one).collect();
             (!out.is_empty()).then(|| Value::Array(out).to_string())
@@ -87,7 +123,10 @@ mod tests {
     fn a_request_is_answered_with_its_id() {
         let out = answer_line(r#"{"jsonrpc":"2.0","id":7,"method":"ping"}"#, echo).unwrap();
         let v: Value = serde_json::from_str(&out).unwrap();
-        assert_eq!(v, json!({ "jsonrpc": "2.0", "id": 7, "result": { "method": "ping" } }));
+        assert_eq!(
+            v,
+            json!({ "jsonrpc": "2.0", "id": 7, "result": { "method": "ping" } })
+        );
         assert!(!out.contains('\n'), "one message per line");
     }
 
@@ -99,17 +138,43 @@ mod tests {
 
     #[test]
     fn notifications_and_responses_get_no_answer() {
-        assert_eq!(answer_line(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#, echo), None);
-        assert_eq!(answer_line(r#"{"jsonrpc":"2.0","id":3,"result":{}}"#, echo), None);
+        assert_eq!(
+            answer_line(
+                r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+                echo
+            ),
+            None
+        );
+        assert_eq!(
+            answer_line(r#"{"jsonrpc":"2.0","id":3,"result":{}}"#, echo),
+            None
+        );
     }
 
     #[test]
     fn bad_input_gets_the_standard_codes() {
-        let code = |line: &str| serde_json::from_str::<Value>(&answer_line(line, echo).unwrap()).unwrap()["error"]["code"].as_i64().unwrap();
+        let code = |line: &str| {
+            serde_json::from_str::<Value>(&answer_line(line, echo).unwrap()).unwrap()["error"]
+                ["code"]
+                .as_i64()
+                .unwrap()
+        };
         assert_eq!(code("{not json"), PARSE_ERROR);
-        assert_eq!(code(r#"{"id":1,"method":"x"}"#), INVALID_REQUEST, "jsonrpc missing");
-        assert_eq!(code(r#"{"jsonrpc":"2.0","id":1}"#), INVALID_REQUEST, "method missing");
-        assert_eq!(code(r#"{"jsonrpc":"2.0","id":{},"method":"x"}"#), INVALID_REQUEST, "object id");
+        assert_eq!(
+            code(r#"{"id":1,"method":"x"}"#),
+            INVALID_REQUEST,
+            "jsonrpc missing"
+        );
+        assert_eq!(
+            code(r#"{"jsonrpc":"2.0","id":1}"#),
+            INVALID_REQUEST,
+            "method missing"
+        );
+        assert_eq!(
+            code(r#"{"jsonrpc":"2.0","id":{},"method":"x"}"#),
+            INVALID_REQUEST,
+            "object id"
+        );
         assert_eq!(code("[]"), INVALID_REQUEST);
         assert_eq!(code("42"), INVALID_REQUEST);
     }

@@ -85,7 +85,11 @@ mod tests {
             .map(|i| {
                 let t = (i % 24_000) as f64 / 48_000.0;
                 let env = (-6.0 * t).exp();
-                (1..6).map(|k| (std::f64::consts::TAU * 110.0 * k as f64 * t).sin() / k as f64).sum::<f64>() * 0.3 * env
+                (1..6)
+                    .map(|k| (std::f64::consts::TAU * 110.0 * k as f64 * t).sin() / k as f64)
+                    .sum::<f64>()
+                    * 0.3
+                    * env
             })
             .collect()
     }
@@ -94,17 +98,32 @@ mod tests {
     fn a_null_reads_by_the_size_of_its_residual() {
         let x = programme(96_000);
         let same = NullNmr::of(&x, &x, 48_000.0);
-        assert!(same.residual_db < -200.0 && same.masked(-60.0), "{}", same.describe());
+        assert!(
+            same.residual_db < -200.0 && same.masked(-60.0),
+            "{}",
+            same.describe()
+        );
         // −60 dB of gain error: well under the mask.
         let quiet: Vec<f64> = x.iter().map(|v| v * (1.0 + 1e-3)).collect();
         let q = NullNmr::of(&x, &quiet, 48_000.0);
         assert!((q.residual_db + 60.0).abs() < 0.1, "{}", q.describe());
         assert!(q.masked(-10.0), "{}", q.describe());
         // Aligned, the gain error is gone; a delay of 5 samples too.
-        assert!((q.aligned.alignment.gain_db() + 20.0 * (1.0f64 + 1e-3).log10()).abs() < 1e-6 && q.inaudible(), "{}", q.describe());
-        let late: Vec<f64> = (0..x.len()).map(|i| if i < 5 { 0.0 } else { x[i - 5] }).collect();
+        assert!(
+            (q.aligned.alignment.gain_db() + 20.0 * (1.0f64 + 1e-3).log10()).abs() < 1e-6
+                && q.inaudible(),
+            "{}",
+            q.describe()
+        );
+        let late: Vec<f64> = (0..x.len())
+            .map(|i| if i < 5 { 0.0 } else { x[i - 5] })
+            .collect();
         let l = NullNmr::of(&x, &late, 48_000.0);
-        assert!((l.aligned.alignment.delay * 48_000.0 + 5.0).abs() < 1e-3 && l.inaudible(), "{}", l.describe());
+        assert!(
+            (l.aligned.alignment.delay * 48_000.0 + 5.0).abs() < 1e-3 && l.inaudible(),
+            "{}",
+            l.describe()
+        );
         // A hard clip at a third of the peak: audible.
         let clipped: Vec<f64> = x.iter().map(|v| v.clamp(-0.1, 0.1)).collect();
         let c = NullNmr::of(&x, &clipped, 48_000.0);

@@ -80,7 +80,10 @@ pub fn resample(x: &[f32], from: u32, to: u32) -> Vec<f32> {
     (0..length(x.len(), from, to))
         .map(|j| {
             let t = j as f64 * step;
-            let (a, b) = (((t - half).ceil() as i64).max(0), ((t + half).floor() as i64).min(n - 1));
+            let (a, b) = (
+                ((t - half).ceil() as i64).max(0),
+                ((t + half).floor() as i64).min(n - 1),
+            );
             let mut acc = 0.0f32;
             for k in a..=b {
                 acc += x[k as usize] * kernel(table, (t - k as f64) * fc);
@@ -95,7 +98,9 @@ mod tests {
     use super::*;
 
     fn sine(freq: f64, rate: u32, frames: usize) -> Vec<f32> {
-        (0..frames).map(|i| (2.0 * std::f64::consts::PI * freq * i as f64 / f64::from(rate)).sin() as f32).collect()
+        (0..frames)
+            .map(|i| (2.0 * std::f64::consts::PI * freq * i as f64 / f64::from(rate)).sin() as f32)
+            .collect()
     }
 
     #[test]
@@ -110,7 +115,9 @@ mod tests {
         // 1 kHz at 44.1 kHz resampled to 48 kHz matches 1 kHz generated at 48 kHz (away from the edges).
         let out = resample(&sine(1000.0, 44_100, 4410), 44_100, 48_000);
         let want = sine(1000.0, 48_000, out.len());
-        let worst = (500..out.len() - 500).map(|i| (out[i] - want[i]).abs()).fold(0.0f32, f32::max);
+        let worst = (500..out.len() - 500)
+            .map(|i| (out[i] - want[i]).abs())
+            .fold(0.0f32, f32::max);
         assert!(worst < 1e-3, "worst error {worst}");
     }
 
@@ -118,7 +125,12 @@ mod tests {
     fn downsampling_removes_what_the_new_rate_cannot_hold() {
         // 23 kHz at 48 kHz has no place at 44.1 kHz (Nyquist 22.05 kHz): it must not alias back.
         let out = resample(&sine(23_000.0, 48_000, 9600), 48_000, 44_100);
-        let rms = (out[1000..out.len() - 1000].iter().map(|x| x * x).sum::<f32>() / (out.len() - 2000) as f32).sqrt();
+        let rms = (out[1000..out.len() - 1000]
+            .iter()
+            .map(|x| x * x)
+            .sum::<f32>()
+            / (out.len() - 2000) as f32)
+            .sqrt();
         assert!(rms < 1e-3, "aliased energy {rms}");
     }
 }

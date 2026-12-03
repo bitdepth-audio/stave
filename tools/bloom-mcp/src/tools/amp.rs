@@ -38,12 +38,25 @@ pub fn tools() -> Vec<Tool> {
 }
 
 fn matches(m: &Value, q: &str) -> bool {
-    ["name", "path", "gear_type", "gear_make", "gear_model"].iter().any(|k| m[*k].as_str().is_some_and(|s| s.to_lowercase().contains(q)))
+    ["name", "path", "gear_type", "gear_make", "gear_model"]
+        .iter()
+        .any(|k| m[*k].as_str().is_some_and(|s| s.to_lowercase().contains(q)))
 }
 
 fn model_json(m: &Value) -> Value {
     let mut out = json!({ "name": m["name"], "path": m["path"] });
-    for k in ["architecture", "size", "gear_type", "gear_make", "gear_model", "tone_type", "modeled_by", "sample_rate", "esr", "error"] {
+    for k in [
+        "architecture",
+        "size",
+        "gear_type",
+        "gear_make",
+        "gear_model",
+        "tone_type",
+        "modeled_by",
+        "sample_rate",
+        "esr",
+        "error",
+    ] {
         if !m[k].is_null() && m[k] != "" {
             out[k] = m[k].clone();
         }
@@ -57,9 +70,22 @@ fn model_json(m: &Value) -> Value {
 fn list_models(b: &mut Bloom, a: &Value) -> Result<Value, String> {
     let listing = b.get("/api/models")?;
     let q = text(a, "query")?.map(|s| s.to_lowercase());
-    let models: Vec<Value> = listing["models"].as_array().into_iter().flatten().filter(|m| q.as_deref().is_none_or(|q| matches(m, q))).map(model_json).collect();
-    let folders: Vec<Value> = listing["folders"].as_array().into_iter().flatten().map(|f| f["path"].clone()).collect();
-    Ok(json!({ "count": models.len(), "models": models, "folders": folders, "irs": listing["irs"] }))
+    let models: Vec<Value> = listing["models"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|m| q.as_deref().is_none_or(|q| matches(m, q)))
+        .map(model_json)
+        .collect();
+    let folders: Vec<Value> = listing["folders"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|f| f["path"].clone())
+        .collect();
+    Ok(
+        json!({ "count": models.len(), "models": models, "folders": folders, "irs": listing["irs"] }),
+    )
 }
 
 /// The model file `want` names: a path as given, else a listed model's
@@ -68,10 +94,19 @@ pub fn model_path(listing: &Value, want: &str) -> Result<String, String> {
     if want.contains('/') || want.ends_with(".nam") || want.ends_with(".json") {
         return Ok(want.to_string());
     }
-    let models: Vec<&Value> = listing["models"].as_array().map(|m| m.iter().collect()).unwrap_or_default();
-    let names: Vec<&str> = models.iter().map(|m| m["name"].as_str().unwrap_or("")).collect();
+    let models: Vec<&Value> = listing["models"]
+        .as_array()
+        .map(|m| m.iter().collect())
+        .unwrap_or_default();
+    let names: Vec<&str> = models
+        .iter()
+        .map(|m| m["name"].as_str().unwrap_or(""))
+        .collect();
     let i = super::params::pick(&names, &json!(want), "model")?;
-    models[i]["path"].as_str().map(str::to_string).ok_or_else(|| "the model has no path".into())
+    models[i]["path"]
+        .as_str()
+        .map(str::to_string)
+        .ok_or_else(|| "the model has no path".into())
 }
 
 fn play_amp(b: &mut Bloom, a: &Value) -> Result<Value, String> {
@@ -96,7 +131,9 @@ fn play_amp(b: &mut Bloom, a: &Value) -> Result<Value, String> {
         q.push(("stack", "on".into()));
     }
     let placed = b.post("/api/nam", &q)?;
-    Ok(json!({ "track": placed["track"], "plugin": placed["uid"], "added": placed["added"], "model": q.iter().find(|(k, _)| *k == "model").map(|(_, v)| v.clone()) }))
+    Ok(
+        json!({ "track": placed["track"], "plugin": placed["uid"], "added": placed["added"], "model": q.iter().find(|(k, _)| *k == "model").map(|(_, v)| v.clone()) }),
+    )
 }
 
 #[cfg(test)]
@@ -111,8 +148,13 @@ mod tests {
         ] });
         assert_eq!(model_path(&listing, "/tmp/x.nam").unwrap(), "/tmp/x.nam");
         assert_eq!(model_path(&listing, "plexi").unwrap(), "/m/Plexi.nam");
-        assert!(model_path(&listing, "Mesa").unwrap_err().contains("Plexi Crunch"));
+        assert!(model_path(&listing, "Mesa")
+            .unwrap_err()
+            .contains("Plexi Crunch"));
         assert!(matches(&listing["models"][1], "pedal"));
-        assert_eq!(model_json(&listing["models"][0]), json!({ "name": "Plexi Crunch", "path": "/m/Plexi.nam", "gear_type": "amp" }));
+        assert_eq!(
+            model_json(&listing["models"][0]),
+            json!({ "name": "Plexi Crunch", "path": "/m/Plexi.nam", "gear_type": "amp" })
+        );
     }
 }

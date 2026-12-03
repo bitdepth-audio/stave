@@ -32,23 +32,37 @@ pub struct Updates {
 
 /// The appcast to read, if this build has one.
 fn appcast(installed: Option<&std::path::Path>) -> Option<String> {
-    std::env::var("BITDEPTH_APPCAST_URL").ok().or_else(|| bundle::info(installed?, "BitdepthAppcastURL").ok()).filter(|u| !u.is_empty())
+    std::env::var("BITDEPTH_APPCAST_URL")
+        .ok()
+        .or_else(|| bundle::info(installed?, "BitdepthAppcastURL").ok())
+        .filter(|u| !u.is_empty())
 }
 
 impl Updates {
     pub fn new() -> Updates {
-        let installed = std::env::current_exe().ok().and_then(|e| bundle::containing(&e));
-        let Some(url) = appcast(installed.as_deref()) else { return Updates::default() };
-        let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+        let installed = std::env::current_exe()
+            .ok()
+            .and_then(|e| bundle::containing(&e));
+        let Some(url) = appcast(installed.as_deref()) else {
+            return Updates::default();
+        };
+        let home = std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .unwrap_or_default();
         let config = Config {
             appcast: url,
-            current: crate::about::VERSION.parse().expect("the crate version is a version"),
+            current: crate::about::VERSION
+                .parse()
+                .expect("the crate version is a version"),
             installed,
             state: crate::projects::support().join("update.json"),
             cache: home.join("Library/Caches/Bitdepth/Updates"),
             trust: trust::gatekeeper,
         };
-        Updates { updater: Some(Updater::new(config)), ..Updates::default() }
+        Updates {
+            updater: Some(Updater::new(config)),
+            ..Updates::default()
+        }
     }
 
     /// Each frame: start the daily check when it is due.
@@ -70,7 +84,11 @@ impl Updates {
     /// The update windows; returns an error to flash.
     pub fn show(&mut self, ctx: &egui::Context) -> Option<String> {
         let Some(u) = self.updater.clone() else {
-            if self.asked && window(ctx, "Updates", |ui| ui.label("This build of Bloom has no update feed (development builds do not update).")) {
+            if self.asked
+                && window(ctx, "Updates", |ui| {
+                    ui.label("This build of Bloom has no update feed (development builds do not update).")
+                })
+            {
                 self.asked = false;
             }
             return None;
@@ -79,39 +97,59 @@ impl Updates {
         match u.status() {
             Status::Idle => {}
             Status::Checking => {
-                if self.asked && window(ctx, "Updates", |ui| ui.horizontal(|ui| (ui.spinner(), ui.label("Checking for updates…"))).response) {
+                if self.asked
+                    && window(ctx, "Updates", |ui| {
+                        ui.horizontal(|ui| (ui.spinner(), ui.label("Checking for updates…")))
+                            .response
+                    })
+                {
                     self.asked = false;
                 }
             }
             Status::UpToDate => {
-                if !self.asked || window(ctx, "Updates", |ui| ui.label(format!("Bloom {current} is the newest version."))) {
+                if !self.asked
+                    || window(ctx, "Updates", |ui| {
+                        ui.label(format!("Bloom {current} is the newest version."))
+                    })
+                {
                     self.asked = false;
                     u.dismiss();
                 }
             }
             Status::Failed(e) => {
-                if !self.asked || window(ctx, "Updates", |ui| ui.label(RichText::new(&e).color(RED))) {
+                if !self.asked
+                    || window(ctx, "Updates", |ui| ui.label(RichText::new(&e).color(RED)))
+                {
                     self.asked = false;
                     u.dismiss();
                 }
             }
             Status::Available(r) => {
                 let mut pick = None;
-                egui::Window::new("Update available").collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
-                    ui.set_max_width(380.0);
-                    ui.label(format!("Bloom {} is available. You have {current}.", r.version));
-                    if !r.notes.is_empty() {
-                        ui.label(RichText::new(&r.notes).small().color(DIM));
-                    }
-                    ui.add_space(6.0);
-                    ui.horizontal(|ui| {
-                        for (label, choice) in [("Install", 0), ("Later", 1), ("Skip this version", 2)] {
-                            if ui.button(label).clicked() {
-                                pick = Some(choice);
-                            }
+                egui::Window::new("Update available")
+                    .collapsible(false)
+                    .resizable(false)
+                    .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+                    .show(ctx, |ui| {
+                        ui.set_max_width(380.0);
+                        ui.label(format!(
+                            "Bloom {} is available. You have {current}.",
+                            r.version
+                        ));
+                        if !r.notes.is_empty() {
+                            ui.label(RichText::new(&r.notes).small().color(DIM));
                         }
+                        ui.add_space(6.0);
+                        ui.horizontal(|ui| {
+                            for (label, choice) in
+                                [("Install", 0), ("Later", 1), ("Skip this version", 2)]
+                            {
+                                if ui.button(label).clicked() {
+                                    pick = Some(choice);
+                                }
+                            }
+                        });
                     });
-                });
                 match pick {
                     Some(0) => {
                         self.asked = true;
@@ -126,24 +164,41 @@ impl Updates {
                 }
             }
             Status::Downloading(r) => {
-                if self.asked && window(ctx, "Updates", |ui| ui.horizontal(|ui| (ui.spinner(), ui.label(format!("Downloading and checking Bloom {}…", r.version)))).response) {
+                if self.asked
+                    && window(ctx, "Updates", |ui| {
+                        ui.horizontal(|ui| {
+                            (
+                                ui.spinner(),
+                                ui.label(format!("Downloading and checking Bloom {}…", r.version)),
+                            )
+                        })
+                        .response
+                    })
+                {
                     self.asked = false;
                 }
             }
             Status::Ready(r) => {
                 if !self.later {
                     let mut pick = None;
-                    egui::Window::new("Update ready").collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
-                        ui.label(format!("Bloom {} is ready. It installs when you quit.", r.version));
-                        ui.horizontal(|ui| {
-                            if ui.button("Restart now").clicked() {
-                                pick = Some(true);
-                            }
-                            if ui.button("Later").clicked() {
-                                pick = Some(false);
-                            }
+                    egui::Window::new("Update ready")
+                        .collapsible(false)
+                        .resizable(false)
+                        .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+                        .show(ctx, |ui| {
+                            ui.label(format!(
+                                "Bloom {} is ready. It installs when you quit.",
+                                r.version
+                            ));
+                            ui.horizontal(|ui| {
+                                if ui.button("Restart now").clicked() {
+                                    pick = Some(true);
+                                }
+                                if ui.button("Later").clicked() {
+                                    pick = Some(false);
+                                }
+                            });
                         });
-                    });
                     match pick {
                         Some(true) => {
                             self.relaunch = true;
@@ -162,7 +217,11 @@ impl Updates {
     pub fn settings(&self, ui: &mut egui::Ui) -> Option<String> {
         let u = self.updater.as_ref()?;
         let mut on = u.automatic();
-        if ui.checkbox(&mut on, "Check for updates daily").on_hover_text("Bloom asks before installing anything").changed() {
+        if ui
+            .checkbox(&mut on, "Check for updates daily")
+            .on_hover_text("Bloom asks before installing anything")
+            .changed()
+        {
             return u.set_automatic(on).err();
         }
         None
@@ -179,13 +238,21 @@ impl Updates {
 }
 
 /// A small centred message window with OK; returns whether OK was clicked.
-fn window(ctx: &egui::Context, title: &str, body: impl FnOnce(&mut egui::Ui) -> egui::Response) -> bool {
+fn window(
+    ctx: &egui::Context,
+    title: &str,
+    body: impl FnOnce(&mut egui::Ui) -> egui::Response,
+) -> bool {
     let mut ok = false;
-    egui::Window::new(title).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
-        ui.set_max_width(380.0);
-        body(ui);
-        ui.add_space(6.0);
-        ok = ui.button("OK").clicked();
-    });
+    egui::Window::new(title)
+        .collapsible(false)
+        .resizable(false)
+        .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+        .show(ctx, |ui| {
+            ui.set_max_width(380.0);
+            body(ui);
+            ui.add_space(6.0);
+            ok = ui.button("OK").clicked();
+        });
     ok
 }

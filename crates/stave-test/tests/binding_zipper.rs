@@ -60,7 +60,8 @@ fn glide_lane(i: usize) -> f64 {
 
 #[test]
 fn declared_smoothing_meets_the_zipper_limit() {
-    let p = FloatParam::new(ParamId(1), "gain", Range::linear(0.0, 1.0)).default(0.25)
+    let p = FloatParam::new(ParamId(1), "gain", Range::linear(0.0, 1.0))
+        .default(0.25)
         .smooth(Smooth::ms(15.0));
     let r = zipper_report(
         &run(&p, glide_lane),
@@ -80,9 +81,11 @@ fn declared_smoothing_meets_the_zipper_limit() {
 
 #[test]
 fn smoothing_separates_from_raw_steps() {
-    let smoothed = FloatParam::new(ParamId(1), "gain", Range::linear(0.0, 1.0)).default(0.25)
+    let smoothed = FloatParam::new(ParamId(1), "gain", Range::linear(0.0, 1.0))
+        .default(0.25)
         .smooth(Smooth::ms(15.0));
-    let raw = FloatParam::new(ParamId(2), "gain", Range::linear(0.0, 1.0)).default(0.25)
+    let raw = FloatParam::new(ParamId(2), "gain", Range::linear(0.0, 1.0))
+        .default(0.25)
         .smooth(Smooth::Off);
     let r_s = zipper_report(
         &run(&smoothed, square_lane),

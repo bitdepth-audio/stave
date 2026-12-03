@@ -48,18 +48,27 @@ impl HostApp {
         for m in Mode::ALL {
             let inv = Invocation::with(id::MODE, m.label());
             let tip = self.tip_for(&format!("{} — {}", m.label(), m.about()), &inv, ui.ctx());
-            if rail_button(ui, &t, glyph(m), m.label(), m == active).on_hover_text(tip).clicked() {
+            if rail_button(ui, &t, glyph(m), m.label(), m == active)
+                .on_hover_text(tip)
+                .clicked()
+            {
                 run = Some(inv);
             }
         }
         ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
             ui.add_space(6.0);
             let tip = self.tip("Commands", id::PALETTE, ui.ctx());
-            if rail_button(ui, &t, "🔍", "Search", self.palette.open).on_hover_text(tip).clicked() {
+            if rail_button(ui, &t, "🔍", "Search", self.palette.open)
+                .on_hover_text(tip)
+                .clicked()
+            {
                 run = Some(Invocation::new(id::PALETTE));
             }
             let tip = self.tip("Library — plugins and projects", id::LIBRARY, ui.ctx());
-            if rail_button(ui, &t, "📚", "Library", self.layout.library).on_hover_text(tip).clicked() {
+            if rail_button(ui, &t, "📚", "Library", self.layout.library)
+                .on_hover_text(tip)
+                .clicked()
+            {
                 run = Some(Invocation::new(id::LIBRARY));
             }
         });
@@ -84,13 +93,20 @@ impl HostApp {
             };
             let dot = if self.dirty { "● " } else { "" };
             let title = ui
-                .add(egui::Label::new(RichText::new(format!("{dot}{name}")).strong().color(t.ink)).sense(Sense::click()))
+                .add(
+                    egui::Label::new(RichText::new(format!("{dot}{name}")).strong().color(t.ink))
+                        .sense(Sense::click()),
+                )
                 .on_hover_text(self.tip("Change plugin (library)", id::LIBRARY, ui.ctx()));
             if title.clicked() {
                 run = Some(Invocation::new(id::LIBRARY));
             }
             if let Some(s) = self.session.as_ref().filter(|_| mode != Mode::Listen) {
-                let io = if s.inputs == 0 { format!("instrument · {} out", s.outputs) } else { format!("{} in · {} out", s.inputs, s.outputs) };
+                let io = if s.inputs == 0 {
+                    format!("instrument · {} out", s.outputs)
+                } else {
+                    format!("{} in · {} out", s.inputs, s.outputs)
+                };
                 ui.label(RichText::new(io).small().color(t.ink_soft));
             }
             if mode.views().len() > 1 {
@@ -103,10 +119,19 @@ impl HostApp {
                 }
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let hint = self.keymap.hint(ui.ctx(), &Invocation::new(id::PALETTE)).unwrap_or_default();
-                let search = egui::Button::new(RichText::new(format!("🔍  Commands   {hint}")).color(t.ink_soft))
-                    .min_size(egui::vec2(180.0, 22.0));
-                if ui.add(search).on_hover_text("Every action, by fuzzy search").clicked() {
+                let hint = self
+                    .keymap
+                    .hint(ui.ctx(), &Invocation::new(id::PALETTE))
+                    .unwrap_or_default();
+                let search = egui::Button::new(
+                    RichText::new(format!("🔍  Commands   {hint}")).color(t.ink_soft),
+                )
+                .min_size(egui::vec2(180.0, 22.0));
+                if ui
+                    .add(search)
+                    .on_hover_text("Every action, by fuzzy search")
+                    .clicked()
+                {
                     run = Some(Invocation::new(id::PALETTE));
                 }
             });
@@ -225,32 +250,63 @@ impl HostApp {
 
 /// An activity-bar button: glyph over a small label, an accent bar on
 /// the left edge when active.
-fn rail_button(ui: &mut egui::Ui, t: &super::theme::Tokens, glyph: &str, label: &str, active: bool) -> egui::Response {
+fn rail_button(
+    ui: &mut egui::Ui,
+    t: &super::theme::Tokens,
+    glyph: &str,
+    label: &str,
+    active: bool,
+) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(ACTIVITY_WIDTH, 48.0), Sense::click());
     let p = ui.painter();
     if response.hovered() {
         p.rect_filled(rect.shrink(4.0), 6.0, t.ink.gamma_multiply(0.06));
     }
     if active {
-        let bar = egui::Rect::from_min_size(rect.left_top() + egui::vec2(0.0, 8.0), egui::vec2(2.0, rect.height() - 16.0));
+        let bar = egui::Rect::from_min_size(
+            rect.left_top() + egui::vec2(0.0, 8.0),
+            egui::vec2(2.0, rect.height() - 16.0),
+        );
         p.rect_filled(bar, 1.0, t.accent);
     }
     let ink = if active { t.ink } else { t.ink_soft };
-    p.text(rect.center() - egui::vec2(0.0, 7.0), Align2::CENTER_CENTER, glyph, egui::FontId::proportional(18.0), ink);
-    p.text(rect.center() + egui::vec2(0.0, 13.0), Align2::CENTER_CENTER, label, egui::FontId::proportional(10.0), ink);
+    p.text(
+        rect.center() - egui::vec2(0.0, 7.0),
+        Align2::CENTER_CENTER,
+        glyph,
+        egui::FontId::proportional(18.0),
+        ink,
+    );
+    p.text(
+        rect.center() + egui::vec2(0.0, 13.0),
+        Align2::CENTER_CENTER,
+        label,
+        egui::FontId::proportional(10.0),
+        ink,
+    );
     response
 }
 
 /// A header tab: text, underlined in the accent when selected.
 fn tab(ui: &mut egui::Ui, t: &super::theme::Tokens, label: &str, selected: bool) -> egui::Response {
     let font = egui::TextStyle::Body.resolve(ui.style());
-    let galley = ui.painter().layout_no_wrap(label.to_string(), font, Color32::PLACEHOLDER);
+    let galley = ui
+        .painter()
+        .layout_no_wrap(label.to_string(), font, Color32::PLACEHOLDER);
     let size = egui::vec2(galley.size().x + 16.0, ui.available_height().max(28.0));
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-    let ink = if selected || response.hovered() { t.ink } else { t.ink_soft };
-    ui.painter().galley(rect.center() - galley.size() / 2.0, galley, ink);
+    let ink = if selected || response.hovered() {
+        t.ink
+    } else {
+        t.ink_soft
+    };
+    ui.painter()
+        .galley(rect.center() - galley.size() / 2.0, galley, ink);
     if selected {
-        let line = egui::Rect::from_min_max(rect.left_bottom() - egui::vec2(-6.0, 2.0), rect.right_bottom() - egui::vec2(6.0, 0.0));
+        let line = egui::Rect::from_min_max(
+            rect.left_bottom() - egui::vec2(-6.0, 2.0),
+            rect.right_bottom() - egui::vec2(6.0, 0.0),
+        );
         ui.painter().rect_filled(line, 1.0, t.accent);
     }
     response
@@ -263,9 +319,27 @@ fn peak_meter(ui: &mut egui::Ui, t: &super::theme::Tokens, peak: f32) {
     let p = ui.painter();
     p.rect_filled(rect, 2.0, t.ink.gamma_multiply(0.12));
     let fill = ((db + 60.0) / 60.0).clamp(0.0, 1.0);
-    let color = if db >= 0.0 { t.bad } else if db > -6.0 { t.accent } else { t.good };
-    p.rect_filled(egui::Rect::from_min_size(rect.min, egui::vec2(rect.width() * fill, rect.height())), 2.0, color);
-    let text = if db <= -100.0 { "−∞ dB".to_string() } else { format!("{db:.1} dB") };
+    let color = if db >= 0.0 {
+        t.bad
+    } else if db > -6.0 {
+        t.accent
+    } else {
+        t.good
+    };
+    p.rect_filled(
+        egui::Rect::from_min_size(rect.min, egui::vec2(rect.width() * fill, rect.height())),
+        2.0,
+        color,
+    );
+    let text = if db <= -100.0 {
+        "−∞ dB".to_string()
+    } else {
+        format!("{db:.1} dB")
+    };
     response.on_hover_text("Output peak (dBFS)");
-    ui.label(RichText::new(text).small().monospace().color(if db >= 0.0 { t.bad } else { t.ink_soft }));
+    ui.label(RichText::new(text).small().monospace().color(if db >= 0.0 {
+        t.bad
+    } else {
+        t.ink_soft
+    }));
 }

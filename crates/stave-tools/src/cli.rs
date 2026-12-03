@@ -23,9 +23,15 @@ use crate::target::Workspace;
 
 /// The words the binary handles itself, for the top-level help.
 pub const LAYERS: &[(&str, &str)] = &[
-    ("play [ARGS]", "the windowed host (GUI): stave-play with ARGS"),
+    (
+        "play [ARGS]",
+        "the windowed host (GUI): stave-play with ARGS",
+    ),
     ("mcp", "serve every command as an MCP tool on stdin/stdout"),
-    ("commands", "list the commands (--json: with their input and output schemas)"),
+    (
+        "commands",
+        "list the commands (--json: with their input and output schemas)",
+    ),
     ("help [COMMAND]", "this text, or a command's flags"),
 ];
 
@@ -48,12 +54,19 @@ pub enum Request {
     Help(Option<&'static str>),
     /// `stave commands`.
     Commands,
-    Run { id: &'static str, input: Value },
+    Run {
+        id: &'static str,
+        input: Value,
+    },
 }
 
 /// The command a line's leading words name, and the arguments after.
 fn resolve<'a>(registry: &Registry, args: &'a [String]) -> Option<(&'static str, &'a [String])> {
-    let words: Vec<&str> = args.iter().take_while(|a| !a.starts_with('-')).map(String::as_str).collect();
+    let words: Vec<&str> = args
+        .iter()
+        .take_while(|a| !a.starts_with('-'))
+        .map(String::as_str)
+        .collect();
     registry
         .commands()
         .map(|c| c.info())
@@ -104,13 +117,29 @@ pub fn parse(registry: &Registry, args: &[String]) -> Result<(Globals, Request),
     if rest.iter().any(|a| a == "-h" || a == "--help") {
         return Ok((g, Request::Help(Some(id))));
     }
-    let info = registry.get(id).map(|c| *c.info()).ok_or_else(|| unknown(&args))?;
-    Ok((g, Request::Run { id, input: input(&info, rest)? }))
+    let info = registry
+        .get(id)
+        .map(|c| *c.info())
+        .ok_or_else(|| unknown(&args))?;
+    Ok((
+        g,
+        Request::Run {
+            id,
+            input: input(&info, rest)?,
+        },
+    ))
 }
 
 fn unknown(args: &[String]) -> CommandError {
-    let words: Vec<&str> = args.iter().take_while(|a| !a.starts_with('-')).map(String::as_str).collect();
-    CommandError::Usage(format!("unknown command '{}' (see `stave help`)", words.join(" ")))
+    let words: Vec<&str> = args
+        .iter()
+        .take_while(|a| !a.starts_with('-'))
+        .map(String::as_str)
+        .collect();
+    CommandError::Usage(format!(
+        "unknown command '{}' (see `stave help`)",
+        words.join(" ")
+    ))
 }
 
 /// A command's arguments as its input object (values as given: the
@@ -141,11 +170,19 @@ pub fn input(info: &CommandInfo, args: &[String]) -> Result<Value, CommandError>
                 .inputs
                 .iter()
                 .find(|f| f.flag_name() == format!("--{name}"))
-                .ok_or_else(|| usage(format!("unknown option --{name} (see `stave help {}`)", info.id.replace('.', " "))))?;
+                .ok_or_else(|| {
+                    usage(format!(
+                        "unknown option --{name} (see `stave help {}`)",
+                        info.id.replace('.', " ")
+                    ))
+                })?;
             let value = match (f.kind, inline) {
                 (_, Some(v)) => v,
                 (Kind::Bool, None) => "true".into(),
-                (_, None) => it.next().cloned().ok_or_else(|| usage(format!("--{name} needs a value")))?,
+                (_, None) => it
+                    .next()
+                    .cloned()
+                    .ok_or_else(|| usage(format!("--{name} needs a value")))?,
             };
             push(&mut out, f, value);
             continue;
@@ -175,7 +212,11 @@ pub fn run(registry: &Registry, args: &[String], out: &mut dyn Write, err: &mut 
             0
         }
         Request::Help(Some(id)) => {
-            let _ = write!(out, "{}", command_help(registry.get(id).map(|c| c.info()).expect("resolved")));
+            let _ = write!(
+                out,
+                "{}",
+                command_help(registry.get(id).map(|c| c.info()).expect("resolved"))
+            );
             0
         }
         Request::Commands => {
@@ -186,11 +227,17 @@ pub fn run(registry: &Registry, args: &[String], out: &mut dyn Write, err: &mut 
             let mut ws = Workspace::default();
             let mut progress = |p: &Progress| {
                 if !g.quiet {
-                    let of = p.total.map_or_else(String::new, |t| format!(" ({}/{t})", p.done));
+                    let of = p
+                        .total
+                        .map_or_else(String::new, |t| format!(" ({}/{t})", p.done));
                     let _ = writeln!(err, "[{id}] {}{of}", p.message);
                 }
             };
-            let result = registry.run(id, input, &mut Context::new(&mut ws, &mut progress, Cancel::default()));
+            let result = registry.run(
+                id,
+                input,
+                &mut Context::new(&mut ws, &mut progress, Cancel::default()),
+            );
             match result {
                 Ok(o) => print(&o, g, out, err),
                 Err(e) => fail(&e, g.json, out, err),
@@ -201,7 +248,11 @@ pub fn run(registry: &Registry, args: &[String], out: &mut dyn Write, err: &mut 
 
 fn print(o: &Outcome, g: Globals, out: &mut dyn Write, err: &mut dyn Write) -> u8 {
     if g.json {
-        let _ = writeln!(out, "{}", serde_json::to_string_pretty(&o.data).unwrap_or_default());
+        let _ = writeln!(
+            out,
+            "{}",
+            serde_json::to_string_pretty(&o.data).unwrap_or_default()
+        );
     } else {
         let nl = if o.text.ends_with('\n') { "" } else { "\n" };
         let _ = write!(out, "{}{nl}", o.text);
@@ -223,7 +274,11 @@ fn fail(e: &CommandError, as_json: bool, out: &mut dyn Write, err: &mut dyn Writ
             CommandError::Failed(_) => "failed",
             CommandError::Cancelled => "cancelled",
         };
-        let _ = writeln!(out, "{}", json!({ "error": { "kind": kind, "message": e.to_string() } }));
+        let _ = writeln!(
+            out,
+            "{}",
+            json!({ "error": { "kind": kind, "message": e.to_string() } })
+        );
     }
     if matches!(e, CommandError::Usage(_)) {
         let _ = writeln!(err, "see `stave help`");
@@ -300,7 +355,12 @@ pub fn command_help(info: &CommandInfo) -> String {
     if info.inputs.iter().any(|f| !f.positional && !f.required) {
         usage.push_str(" [options]");
     }
-    let mut s = format!("stave {words} — {}\n{}\n\n{}\n\n", info.title, info.summary, wrap(&usage, 76, 6));
+    let mut s = format!(
+        "stave {words} — {}\n{}\n\n{}\n\n",
+        info.title,
+        info.summary,
+        wrap(&usage, 76, 6)
+    );
     s.push_str(&wrap(info.description, 76, 0));
     s.push('\n');
     let pos: Vec<&Field> = info.inputs.iter().filter(|f| f.positional).collect();
@@ -318,8 +378,18 @@ pub fn command_help(info: &CommandInfo) -> String {
         };
         s.push_str(&entry(&left, f));
     }
-    s.push_str(&entry("--json", &Field::flag("json", Kind::Bool, "print the result (or the error) as JSON on stdout")));
-    s.push_str(&entry("--quiet", &Field::flag("quiet", Kind::Bool, "no progress or file notes on stderr")));
+    s.push_str(&entry(
+        "--json",
+        &Field::flag(
+            "json",
+            Kind::Bool,
+            "print the result (or the error) as JSON on stdout",
+        ),
+    ));
+    s.push_str(&entry(
+        "--quiet",
+        &Field::flag("quiet", Kind::Bool, "no progress or file notes on stderr"),
+    ));
     if !info.outputs.is_empty() {
         s.push_str("\noutput (--json), an object of:\n");
         for f in info.outputs {
@@ -349,7 +419,11 @@ fn entry(left: &str, f: &Field) -> String {
     if f.required && !f.positional && f.default.is_none() {
         help.push_str(" (required)");
     }
-    let mut lines = wrap(&help, 51, 0).lines().map(String::from).collect::<Vec<_>>().into_iter();
+    let mut lines = wrap(&help, 51, 0)
+        .lines()
+        .map(String::from)
+        .collect::<Vec<_>>()
+        .into_iter();
     let first = lines.next().unwrap_or_default();
     let mut s = if left.len() <= 22 {
         format!("  {left:<22} {first}\n")

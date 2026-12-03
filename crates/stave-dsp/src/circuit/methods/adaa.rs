@@ -209,8 +209,20 @@ pub const LOBATTO: [(&[f64], &[f64]); 3] = [
         &[1.0 / 12.0, 5.0 / 12.0, 5.0 / 12.0, 1.0 / 12.0],
     ),
     (
-        &[0.0, 0.172_673_164_646_011_4, 0.5, 0.827_326_835_353_988_6, 1.0],
-        &[1.0 / 20.0, 49.0 / 180.0, 16.0 / 45.0, 49.0 / 180.0, 1.0 / 20.0],
+        &[
+            0.0,
+            0.172_673_164_646_011_4,
+            0.5,
+            0.827_326_835_353_988_6,
+            1.0,
+        ],
+        &[
+            1.0 / 20.0,
+            49.0 / 180.0,
+            16.0 / 45.0,
+            49.0 / 180.0,
+            1.0 / 20.0,
+        ],
     ),
 ];
 
@@ -250,7 +262,10 @@ mod tests {
             let secant = 2.0 * is / k * (vm / k).cosh() * sinhc(h);
             let got = one_port_mean(mean, secant, 0.5 * (i(v0) + i(v1)), -r);
             let scale = reference.abs().max(1e-9);
-            assert!((got - reference).abs() < 1e-5 * scale + 1e-12, "{p0}..{p1}: {got} vs {reference}");
+            assert!(
+                (got - reference).abs() < 1e-5 * scale + 1e-12,
+                "{p0}..{p1}: {got} vs {reference}"
+            );
         }
     }
 
@@ -260,7 +275,11 @@ mod tests {
             let degree = 2 * (n as i32 + 3) - 3;
             for d in 0..=degree {
                 let sum: f64 = nodes.iter().zip(*weights).map(|(x, w)| w * x.powi(d)).sum();
-                assert!((sum - 1.0 / f64::from(d + 1)).abs() < 1e-14, "{} nodes, x^{d}", n + 3);
+                assert!(
+                    (sum - 1.0 / f64::from(d + 1)).abs() < 1e-14,
+                    "{} nodes, x^{d}",
+                    n + 3
+                );
             }
         }
     }

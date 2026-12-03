@@ -41,9 +41,8 @@ impl PairMethod for NewtonSettings {
             let (i, g) = diode.pair_current_and_conductance(v);
             (v + ohms * i - wave, 1.0 + ohms * g)
         };
-        let solved = self.solve_scalar(*volts, residual, |new, old| {
-            diode.limit_pair_step(new, old)
-        });
+        let solved =
+            self.solve_scalar(*volts, residual, |new, old| diode.limit_pair_step(new, old));
         stats.record_solve(&solved);
         *volts = solved.value;
         2.0 * *volts - wave

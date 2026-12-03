@@ -14,7 +14,12 @@ use bitdepth_engine::{ExecMode, WaitStrategy};
 fn main() {
     let a = args::parse();
     let mut modes = vec![ExecMode::Serial];
-    for wait in [WaitStrategy::Spin, WaitStrategy::SpinYield, WaitStrategy::HYBRID, WaitStrategy::Park] {
+    for wait in [
+        WaitStrategy::Spin,
+        WaitStrategy::SpinYield,
+        WaitStrategy::HYBRID,
+        WaitStrategy::Park,
+    ] {
         for &workers in &a.workers {
             modes.push(ExecMode::Parallel { workers, wait });
         }

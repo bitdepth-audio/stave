@@ -10,12 +10,16 @@ use crate::studio::*;
 
 /// Claim the studio's port before touching its most recent project or opening an audio device.
 pub fn listen(port: u16) -> Result<TcpListener, String> {
-    TcpListener::bind(("127.0.0.1", port)).map_err(|e| format!("could not listen on 127.0.0.1:{port}: {e}"))
+    TcpListener::bind(("127.0.0.1", port))
+        .map_err(|e| format!("could not listen on 127.0.0.1:{port}: {e}"))
 }
 
 /// Serve the API in the background on the listener reserved at launch; returns its address.
 pub fn serve(st: &Shared, listener: TcpListener) -> Result<String, String> {
-    let addr = format!("http://127.0.0.1:{}", listener.local_addr().map_err(|e| e.to_string())?.port());
+    let addr = format!(
+        "http://127.0.0.1:{}",
+        listener.local_addr().map_err(|e| e.to_string())?.port()
+    );
     let api = st.clone();
     std::thread::spawn(move || {
         for conn in listener.incoming().flatten() {
@@ -69,8 +73,13 @@ fn query(q: &str, key: &str) -> Option<String> {
 /// Query value `key` as a number, if it is given. NaN and the infinities
 /// are refused: the project file (JSON) cannot hold them, so one would
 /// make the project unopenable.
-fn number<T: std::str::FromStr + Copy + Into<f64>>(q: &str, key: &str) -> Result<Option<T>, String> {
-    query(q, key).map(|v| finite(&v).ok_or_else(|| format!("{key} needs a number, not `{v}`"))).transpose()
+fn number<T: std::str::FromStr + Copy + Into<f64>>(
+    q: &str,
+    key: &str,
+) -> Result<Option<T>, String> {
+    query(q, key)
+        .map(|v| finite(&v).ok_or_else(|| format!("{key} needs a number, not `{v}`")))
+        .transpose()
 }
 
 /// `v` as a finite number.
@@ -87,7 +96,10 @@ fn decode(s: &str) -> String {
             b'+' => out.push(b' '),
             b'%' if i + 2 < b.len() => {
                 // On the bytes: slicing the str could split a character (a raw "%aé") and panic.
-                if let Some(v) = std::str::from_utf8(&b[i + 1..i + 3]).ok().and_then(|h| u8::from_str_radix(h, 16).ok()) {
+                if let Some(v) = std::str::from_utf8(&b[i + 1..i + 3])
+                    .ok()
+                    .and_then(|h| u8::from_str_radix(h, 16).ok())
+                {
                     out.push(v);
                     i += 2;
                 }
@@ -100,7 +112,9 @@ fn decode(s: &str) -> String {
 }
 
 fn required_id(q: &str, field: &str) -> Result<u32, String> {
-    query(q, field).and_then(|v| v.parse().ok()).ok_or_else(|| format!("{field} requires an integer ID"))
+    query(q, field)
+        .and_then(|v| v.parse().ok())
+        .ok_or_else(|| format!("{field} requires an integer ID"))
 }
 
 /// Compact routing response for controllers. Plugin state blobs and MIDI notes stay in the session.
@@ -110,9 +124,17 @@ fn plugin_outputs(st: &Shared) -> serde_json::Value {
         .filter_map(|t| t.inserts.first().map(|i| serde_json::json!({
             "track": t.id, "name": t.name, "insert": i.uid, "plugin": i.name, "stereo_outputs": i.stereo_outputs,
         }))).collect();
-    let inputs: Vec<_> = s.tracks().iter().filter_map(|t| t.plugin_input.map(|input| serde_json::json!({
-        "track": t.id, "name": t.name, "plugin_input": input,
-    }))).collect();
+    let inputs: Vec<_> = s
+        .tracks()
+        .iter()
+        .filter_map(|t| {
+            t.plugin_input.map(|input| {
+                serde_json::json!({
+                    "track": t.id, "name": t.name, "plugin_input": input,
+                })
+            })
+        })
+        .collect();
     serde_json::json!({ "sources": sources, "inputs": inputs })
 }
 
@@ -139,7 +161,9 @@ fn configure_input(st: &Shared, q: &str) -> Result<serde_json::Value, String> {
         _ => Some(PluginInput {
             track: required_id(q, "source")?,
             insert: required_id(q, "insert")?,
-            bus: query(q, "bus").and_then(|v| v.parse().ok()).ok_or("bus requires a zero-based stereo pair index")?,
+            bus: query(q, "bus")
+                .and_then(|v| v.parse().ok())
+                .ok_or("bus requires a zero-based stereo pair index")?,
         }),
     };
     set_plugin_input(st, target, input)?;
@@ -147,17 +171,30 @@ fn configure_input(st: &Shared, q: &str) -> Result<serde_json::Value, String> {
 }
 
 fn mixer(st: &Shared, q: &str) -> Result<(), String> {
-    let id: u32 = query(q, "track").and_then(|v| v.parse().ok()).unwrap_or(u32::MAX);
+    let id: u32 = query(q, "track")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(u32::MAX);
     let send = query(q, "send").map(|v| {
         // send=RETURN_ID:dB, e.g. send=4:-12
         let (r, db) = v.split_once(':').ok_or("send=RETURN_ID:dB")?;
-        Ok::<_, String>((r.parse::<u32>().map_err(|_| "send=RETURN_ID:dB")?, finite::<f32>(db).ok_or("the send level needs a number")?))
+        Ok::<_, String>((
+            r.parse::<u32>().map_err(|_| "send=RETURN_ID:dB")?,
+            finite::<f32>(db).ok_or("the send level needs a number")?,
+        ))
     });
-    let (vol, pan, send) = (number::<f32>(q, "volume")?, number::<f32>(q, "pan")?, send.transpose()?);
+    let (vol, pan, send) = (
+        number::<f32>(q, "volume")?,
+        number::<f32>(q, "pan")?,
+        send.transpose()?,
+    );
     if query(q, "track").as_deref() == Some("main") {
         let (on, ceiling) = limiter_query(q)?;
-        if let Some(v) = vol { set_main_volume(st, v); }
-        if let Some(v) = pan { set_master_pan(st, v); }
+        if let Some(v) = vol {
+            set_main_volume(st, v);
+        }
+        if let Some(v) = pan {
+            set_master_pan(st, v);
+        }
         set_main_limiter(st, on, ceiling);
         return Ok(());
     }
@@ -174,18 +211,39 @@ fn mixer(st: &Shared, q: &str) -> Result<(), String> {
     let output = query(q, "output");
     if let Some(port) = input {
         set_hardware_input(st, id, Some(port).filter(|v| !v.is_empty()))?;
-        if vol.is_none() && pan.is_none() && solo.is_none() && monitor.is_none() && output.is_none() && pre.is_none() && send.is_none() {
+        if vol.is_none()
+            && pan.is_none()
+            && solo.is_none()
+            && monitor.is_none()
+            && output.is_none()
+            && pre.is_none()
+            && send.is_none()
+        {
             return Ok(());
         }
     }
     edit_track(st, id, |t| {
-        if let Some(v) = vol { t.volume_db = v; }
-        if let Some(v) = pan { t.pan = v; }
-        if let Some(v) = solo { t.solo = v; }
-        if let Some(v) = monitor { t.monitor = v; }
-        if let Some(v) = output { t.output = Some(v).filter(|s| !s.is_empty()); }
-        if let Some(v) = pre { t.pre = v; }
-        if let Some((r, db)) = send { t.sends.insert(r, db); }
+        if let Some(v) = vol {
+            t.volume_db = v;
+        }
+        if let Some(v) = pan {
+            t.pan = v;
+        }
+        if let Some(v) = solo {
+            t.solo = v;
+        }
+        if let Some(v) = monitor {
+            t.monitor = v;
+        }
+        if let Some(v) = output {
+            t.output = Some(v).filter(|s| !s.is_empty());
+        }
+        if let Some(v) = pre {
+            t.pre = v;
+        }
+        if let Some((r, db)) = send {
+            t.sends.insert(r, db);
+        }
     });
     Ok(())
 }
@@ -205,25 +263,47 @@ fn limiter_query(q: &str) -> Result<(Option<bool>, Option<f32>), String> {
 
 /// A channel strip with the query's fields applied (each optional; values
 /// clamped to what the strip accepts).
-fn strip_query(mut s: crate::channel_strip::Settings, q: &str) -> Result<crate::channel_strip::Settings, String> {
+fn strip_query(
+    mut s: crate::channel_strip::Settings,
+    q: &str,
+) -> Result<crate::channel_strip::Settings, String> {
     let switch = |key: &str| match query(q, key).as_deref() {
         None => Ok(None),
         Some("on" | "true") => Ok(Some(true)),
         Some("off" | "false") => Ok(Some(false)),
         Some(v) => Err(format!("{key} is on or off, not `{v}`")),
     };
-    if let Some(v) = switch("eq")? { s.eq = v; }
-    if let Some(v) = switch("comp")? { s.comp = v; }
+    if let Some(v) = switch("eq")? {
+        s.eq = v;
+    }
+    if let Some(v) = switch("comp")? {
+        s.comp = v;
+    }
     if let Some(list) = query(q, "bands") {
-        let bands: Vec<f32> = list.split(',').map(|v| finite::<f32>(v.trim())).collect::<Option<_>>()
+        let bands: Vec<f32> = list
+            .split(',')
+            .map(|v| finite::<f32>(v.trim()))
+            .collect::<Option<_>>()
             .ok_or_else(|| format!("bands needs six numbers (dB), not `{list}`"))?;
-        let bands: [f32; 6] = bands.try_into().map_err(|_| format!("bands needs six numbers (dB at 80, 250, 630, 1600, 4000, 10000 Hz), not `{list}`"))?;
+        let bands: [f32; 6] = bands.try_into().map_err(|_| {
+            format!(
+                "bands needs six numbers (dB at 80, 250, 630, 1600, 4000, 10000 Hz), not `{list}`"
+            )
+        })?;
         s.bands = bands.map(|b| b.clamp(-12., 12.));
     }
-    if let Some(v) = number::<f32>(q, "threshold")? { s.threshold = v.clamp(-60., 0.); }
-    if let Some(v) = number::<f32>(q, "ratio")? { s.ratio = v.clamp(1., 20.); }
-    if let Some(v) = number::<f32>(q, "attack")? { s.attack_ms = v.clamp(0.5, 100.); }
-    if let Some(v) = number::<f32>(q, "release")? { s.release_ms = v.clamp(10., 1000.); }
+    if let Some(v) = number::<f32>(q, "threshold")? {
+        s.threshold = v.clamp(-60., 0.);
+    }
+    if let Some(v) = number::<f32>(q, "ratio")? {
+        s.ratio = v.clamp(1., 20.);
+    }
+    if let Some(v) = number::<f32>(q, "attack")? {
+        s.attack_ms = v.clamp(0.5, 100.);
+    }
+    if let Some(v) = number::<f32>(q, "release")? {
+        s.release_ms = v.clamp(10., 1000.);
+    }
     Ok(s)
 }
 
@@ -233,14 +313,22 @@ fn channel_strip(st: &Shared, q: &str) -> Result<crate::channel_strip::Settings,
     let (id, current) = match query(q, "track").as_deref() {
         Some("main") => (u32::MAX, snap.main_strip.strip),
         Some(v) => {
-            let id: u32 = v.parse().map_err(|_| format!("track needs a track id or main, not `{v}`"))?;
-            let t = snap.tracks.iter().find(|t| t.id == id).ok_or_else(|| format!("no track {id}"))?;
+            let id: u32 = v
+                .parse()
+                .map_err(|_| format!("track needs a track id or main, not `{v}`"))?;
+            let t = snap
+                .tracks
+                .iter()
+                .find(|t| t.id == id)
+                .ok_or_else(|| format!("no track {id}"))?;
             (id, t.strip)
         }
         None => return Err("channel-strip needs track=ID|main".into()),
     };
     let next = strip_query(current, q)?;
-    if next != current { set_strip(st, id, next); }
+    if next != current {
+        set_strip(st, id, next);
+    }
     Ok(next)
 }
 
@@ -596,39 +684,85 @@ fn handle(st: &Shared, mut conn: TcpStream) {
 /// | op=fade&in=&out= | op=split&at=BEATS | op=duplicate | op=crossfade | op=delete
 /// | op=pitch&transpose=SEMITONES&detune=CENTS (one not given stays as it is).
 fn clip(st: &Shared, q: &str) -> Result<(), String> {
-    let id: u32 = query(q, "clip").and_then(|v| v.parse().ok()).unwrap_or(u32::MAX);
-    if let Some(e) = ["start", "offset", "length", "in", "out", "at"].into_iter().find_map(|k| number::<f64>(q, k).err()) {
+    let id: u32 = query(q, "clip")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(u32::MAX);
+    if let Some(e) = ["start", "offset", "length", "in", "out", "at"]
+        .into_iter()
+        .find_map(|k| number::<f64>(q, k).err())
+    {
         return Err(e);
     }
     let f = |k: &str| number::<f64>(q, k).ok().flatten();
     match query(q, "op").as_deref() {
         Some("move") => match (query(q, "track").and_then(|v| v.parse().ok()), f("start")) {
-            (Some(track), Some(start)) => { move_clip(st, id, track, start); Ok(()) }
+            (Some(track), Some(start)) => {
+                move_clip(st, id, track, start);
+                Ok(())
+            }
             _ => Err("move needs track and start".into()),
         },
         Some("trim") => match (f("start"), f("offset"), f("length")) {
-            (Some(a), Some(o), Some(l)) => { trim_clip(st, id, a, o, l); Ok(()) }
+            (Some(a), Some(o), Some(l)) => {
+                trim_clip(st, id, a, o, l);
+                Ok(())
+            }
             _ => Err("trim needs start, offset and length".into()),
         },
-        Some("fade") => { set_fades(st, id, f("in").unwrap_or(0.0), f("out").unwrap_or(0.0)); Ok(()) }
+        Some("fade") => {
+            set_fades(st, id, f("in").unwrap_or(0.0), f("out").unwrap_or(0.0));
+            Ok(())
+        }
         Some("split") => match f("at") {
-            Some(at) => { split(st, &[id], at); Ok(()) }
+            Some(at) => {
+                split(st, &[id], at);
+                Ok(())
+            }
             None => Err("split needs at".into()),
         },
-        Some("duplicate") => { duplicate(st, &[id]); Ok(()) }
+        Some("duplicate") => {
+            duplicate(st, &[id]);
+            Ok(())
+        }
         Some("crossfade") => crossfade(st, &[id]),
-        Some("delete") => { delete_clips(st, &[id]); Ok(()) }
+        Some("delete") => {
+            delete_clips(st, &[id]);
+            Ok(())
+        }
         Some("pitch") => {
-            let whole = |k: &str| query(q, k).map(|v| v.trim().parse::<i32>().map_err(|_| format!("{k} must be a whole number, not `{v}`"))).transpose();
+            let whole = |k: &str| {
+                query(q, k)
+                    .map(|v| {
+                        v.trim()
+                            .parse::<i32>()
+                            .map_err(|_| format!("{k} must be a whole number, not `{v}`"))
+                    })
+                    .transpose()
+            };
             let (transpose, detune) = (whole("transpose")?, whole("detune")?);
             if transpose.is_none() && detune.is_none() {
-                return Err("pitch needs transpose (semitones, -48 to 48) and/or detune (cents, -50 to 50)".into());
+                return Err(
+                    "pitch needs transpose (semitones, -48 to 48) and/or detune (cents, -50 to 50)"
+                        .into(),
+                );
             }
             let s = snapshot(st);
-            let c = s.tracks.iter().flat_map(|t| t.clips.iter()).find(|c| c.id == id).ok_or("no such clip")?;
-            set_pitch(st, id, transpose.unwrap_or(c.transpose), detune.unwrap_or(c.detune))
+            let c = s
+                .tracks
+                .iter()
+                .flat_map(|t| t.clips.iter())
+                .find(|c| c.id == id)
+                .ok_or("no such clip")?;
+            set_pitch(
+                st,
+                id,
+                transpose.unwrap_or(c.transpose),
+                detune.unwrap_or(c.detune),
+            )
         }
-        _ => Err("op must be move, trim, fade, split, duplicate, crossfade, delete or pitch".into()),
+        _ => {
+            Err("op must be move, trim, fade, split, duplicate, crossfade, delete or pitch".into())
+        }
     }
 }
 
@@ -641,16 +775,29 @@ mod tests {
         assert_eq!(number::<f32>("volume=-6", "volume"), Ok(Some(-6.0)));
         assert_eq!(number::<f32>("pan=0.5", "volume"), Ok(None));
         for bad in ["nan", "inf", "-inf", "NaN", "x"] {
-            assert!(number::<f64>(&format!("beat={bad}"), "beat").is_err(), "{bad}");
+            assert!(
+                number::<f64>(&format!("beat={bad}"), "beat").is_err(),
+                "{bad}"
+            );
         }
         assert_eq!(finite::<f64>("1e3"), Some(1000.0));
     }
 
     #[test]
     fn the_main_limiter_query_is_on_off_and_a_clamped_finite_ceiling() {
-        assert_eq!(limiter_query("track=main&limiter=off"), Ok((Some(false), None)));
-        assert_eq!(limiter_query("limiter=on&ceiling=-0.3"), Ok((Some(true), Some(-0.3))));
-        assert_eq!(limiter_query("ceiling=-40"), Ok((None, Some(-12.0))), "clamped to the range");
+        assert_eq!(
+            limiter_query("track=main&limiter=off"),
+            Ok((Some(false), None))
+        );
+        assert_eq!(
+            limiter_query("limiter=on&ceiling=-0.3"),
+            Ok((Some(true), Some(-0.3)))
+        );
+        assert_eq!(
+            limiter_query("ceiling=-40"),
+            Ok((None, Some(-12.0))),
+            "clamped to the range"
+        );
         assert_eq!(limiter_query("ceiling=6"), Ok((None, Some(0.0))));
         assert!(limiter_query("ceiling=nan").is_err());
         assert!(limiter_query("limiter=maybe").is_err());
@@ -660,29 +807,62 @@ mod tests {
     #[test]
     fn the_clip_pitch_op_sets_transpose_and_detune() {
         use crate::session::{Clip, Track};
-        let audio = Clip { id: 1, name: "Vox".into(), file: "vox.wav".into(), start: 0.0, offset: 0.0, length: 1.0, fade_in: 0.0, fade_out: 0.0, notes: Default::default(), expression: Vec::new(), transpose: 0, detune: 0 };
+        let audio = Clip {
+            id: 1,
+            name: "Vox".into(),
+            file: "vox.wav".into(),
+            start: 0.0,
+            offset: 0.0,
+            length: 1.0,
+            fade_in: 0.0,
+            fade_out: 0.0,
+            notes: Default::default(),
+            expression: Vec::new(),
+            transpose: 0,
+            detune: 0,
+        };
         let mut t = Track::new(1, Kind::Audio, "Vox".into());
         t.clips.push(audio.clone());
         let mut keys = Track::new(2, Kind::Midi, "Keys".into());
-        keys.clips.push(Clip { id: 2, file: String::new(), ..audio });
+        keys.clips.push(Clip {
+            id: 2,
+            file: String::new(),
+            ..audio
+        });
         let st = crate::studio::test_shared(vec![t, keys]);
-        let pitch = |st: &Shared| { let s = snapshot(st); let c = &s.tracks[0].clips[0]; (c.transpose, c.detune) };
+        let pitch = |st: &Shared| {
+            let s = snapshot(st);
+            let c = &s.tracks[0].clips[0];
+            (c.transpose, c.detune)
+        };
         clip(&st, "clip=1&op=pitch&transpose=3&detune=-12").unwrap();
         assert_eq!(pitch(&st), (3, -12));
         clip(&st, "clip=1&op=pitch&detune=7").unwrap();
-        assert_eq!(pitch(&st), (3, 7), "transpose stays when only detune is given");
+        assert_eq!(
+            pitch(&st),
+            (3, 7),
+            "transpose stays when only detune is given"
+        );
         clip(&st, "clip=1&op=pitch&transpose=-60&detune=99").unwrap();
         assert_eq!(pitch(&st), (-48, 50), "clamped to the ranges");
         assert!(clip(&st, "clip=1&op=pitch").is_err());
         assert!(clip(&st, "clip=1&op=pitch&transpose=1.5").is_err());
-        assert!(clip(&st, "clip=2&op=pitch&transpose=2").unwrap_err().contains("audio"), "a MIDI clip has no pitch");
+        assert!(
+            clip(&st, "clip=2&op=pitch&transpose=2")
+                .unwrap_err()
+                .contains("audio"),
+            "a MIDI clip has no pitch"
+        );
         assert!(clip(&st, "clip=9&op=pitch&transpose=2").is_err());
         clip(&st, "clip=1&op=pitch&transpose=0&detune=0").unwrap();
         assert_eq!(pitch(&st), (0, 0));
         // One gesture: the edits just made are one undo step.
         undo(&st);
         assert_eq!(pitch(&st), (0, 0));
-        assert!(snapshot(&st).can_undo.is_none(), "every pitch edit above was one step");
+        assert!(
+            snapshot(&st).can_undo.is_none(),
+            "every pitch edit above was one step"
+        );
     }
 
     #[test]
@@ -690,14 +870,29 @@ mod tests {
         let base = crate::channel_strip::Settings::default();
         let s = strip_query(base, "comp=on&threshold=-20&ratio=4&attack=25&release=80").unwrap();
         assert!(s.comp && !s.eq);
-        assert_eq!((s.threshold, s.ratio, s.attack_ms, s.release_ms), (-20.0, 4.0, 25.0, 80.0));
+        assert_eq!(
+            (s.threshold, s.ratio, s.attack_ms, s.release_ms),
+            (-20.0, 4.0, 25.0, 80.0)
+        );
         assert_eq!(s.bands, base.bands, "bands untouched");
         let s = strip_query(s, "eq=on&bands=2,-2.5,-1.5,0,2,40").unwrap();
-        assert_eq!(s.bands, [2.0, -2.5, -1.5, 0.0, 2.0, 12.0], "each band clamped to ±12 dB");
+        assert_eq!(
+            s.bands,
+            [2.0, -2.5, -1.5, 0.0, 2.0, 12.0],
+            "each band clamped to ±12 dB"
+        );
         assert!(s.comp, "earlier fields kept");
         let s = strip_query(s, "ratio=100&threshold=5&attack=0&release=99999").unwrap();
-        assert_eq!((s.ratio, s.threshold, s.attack_ms, s.release_ms), (20.0, 0.0, 0.5, 1000.0));
-        for bad in ["bands=1,2,3", "bands=1,2,3,4,5,nan", "comp=sometimes", "ratio=inf"] {
+        assert_eq!(
+            (s.ratio, s.threshold, s.attack_ms, s.release_ms),
+            (20.0, 0.0, 0.5, 1000.0)
+        );
+        for bad in [
+            "bands=1,2,3",
+            "bands=1,2,3,4,5,nan",
+            "comp=sometimes",
+            "ratio=inf",
+        ] {
             assert!(strip_query(base, bad).is_err(), "{bad}");
         }
     }
@@ -705,7 +900,10 @@ mod tests {
     #[test]
     fn decoding_never_splits_a_character() {
         assert_eq!(decode("a%20b+c"), "a b c");
-        assert!(decode("%a\u{e9}x").ends_with("a\u{e9}x"), "no panic, the character kept");
+        assert!(
+            decode("%a\u{e9}x").ends_with("a\u{e9}x"),
+            "no panic, the character kept"
+        );
         assert_eq!(decode("%"), "%");
     }
 }
@@ -721,7 +919,10 @@ mod routing_tests {
         let st = crate::studio::effects_test::open_studio(&dir);
         let track = new_track(&st, Kind::Midi);
         let catalog = installed(&st);
-        let drum = catalog.iter().find(|p| p.name == "Superior Drummer 3" && p.format == "VST3").unwrap();
+        let drum = catalog
+            .iter()
+            .find(|p| p.name == "Superior Drummer 3" && p.format == "VST3")
+            .unwrap();
         let uid = add_insert(&st, track, &drum.id).unwrap();
         let source = format!("track={track}&insert={uid}");
         let result = configure_outputs(&st, &format!("{source}&mode=six-drums")).unwrap();
@@ -737,7 +938,12 @@ mod routing_tests {
         let routes = plugin_outputs(&st);
         assert_eq!(routes["sources"][0]["stereo_outputs"], 6);
         assert_eq!(routes["inputs"].as_array().unwrap().len(), 5);
-        let r = routes["inputs"].as_array().unwrap().iter().find(|r| r["track"] == hat).unwrap();
+        let r = routes["inputs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["track"] == hat)
+            .unwrap();
         assert_eq!(r["plugin_input"]["bus"], 5);
         configure_outputs(&st, &format!("{source}&mode=stereo")).unwrap();
         assert_eq!(plugin_outputs(&st)["inputs"], serde_json::json!([]));

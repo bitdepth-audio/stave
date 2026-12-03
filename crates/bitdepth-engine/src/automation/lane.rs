@@ -15,7 +15,13 @@ impl Lane {
     #[allow(clippy::new_ret_no_self)] // the API is the pair of ends
     pub fn new(capacity: usize) -> (LaneWriter, LaneReader) {
         let (write, read) = triple(capacity);
-        (LaneWriter { end: write }, LaneReader { end: read, cursor: Cursor::default() })
+        (
+            LaneWriter { end: write },
+            LaneReader {
+                end: read,
+                cursor: Cursor::default(),
+            },
+        )
     }
 }
 
@@ -39,7 +45,10 @@ impl LaneWriter {
     pub fn publish(&mut self, points: &[Point]) -> Result<(), PublishError> {
         let capacity = self.capacity();
         if points.len() > capacity {
-            return Err(PublishError::TooManyPoints { len: points.len(), capacity });
+            return Err(PublishError::TooManyPoints {
+                len: points.len(),
+                capacity,
+            });
         }
         let mut prev = f64::NEG_INFINITY;
         for (index, p) in points.iter().enumerate() {
@@ -97,7 +106,8 @@ impl LaneReader {
         if !self.take_newest() {
             return false;
         }
-        self.cursor.render(self.end.points(), start_beat, beats_per_frame, out)
+        self.cursor
+            .render(self.end.points(), start_beat, beats_per_frame, out)
     }
 
     /// Pick up a newly published list (resetting the cursor); false if

@@ -33,7 +33,8 @@ fn sine_fit(y: &[f64], hz: f64, rate: f64, start: usize) -> Complex<f64> {
     }
     // 3×3 solve by Cramer's rule.
     let det = |m: [[f64; 3]; 3]| {
-        m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
+        m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
+            - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
             + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0])
     };
     let d = det(ata);
@@ -65,7 +66,11 @@ fn measure(driver: &mut Driver, hz: f64) -> (Complex<f64>, Complex<f64>, Complex
             a.push(acc);
         }
     }
-    (sine_fit(&u, hz, RATE, settle), sine_fit(&i, hz, RATE, settle), sine_fit(&a, hz, RATE, settle))
+    (
+        sine_fit(&u, hz, RATE, settle),
+        sine_fit(&i, hz, RATE, settle),
+        sine_fit(&a, hz, RATE, settle),
+    )
 }
 
 fn rel(a: Complex<f64>, b: Complex<f64>) -> f64 {
@@ -83,14 +88,19 @@ fn small_signal_is_the_bilinear_transform_of_the_analytic_model() {
     let mut d = Driver::new(ts, LargeSignal::LINEAR);
     d.set_source_ohms(source);
     let (mut worst_exact, mut worst_band) = (0.0f64, 0.0f64);
-    for &hz in &[20.0, 40.0, 75.0, 110.0, 300.0, 1_000.0, 1_900.0, 5_000.0, 12_000.0] {
+    for &hz in &[
+        20.0, 40.0, 75.0, 110.0, 300.0, 1_000.0, 1_900.0, 5_000.0, 12_000.0,
+    ] {
         let (u, i, a) = measure(&mut d, hz);
         // The source's EMF over the current is the driver plus the
         // amplifier's output resistance.
         let z = div(u, i) - Complex::new(source, 0.0);
         let acc = div(a, u);
         let fw = warped(hz, RATE);
-        let (ez, ea) = (rel(z, ts.impedance(fw)), rel(acc, ts.acceleration(fw, source)));
+        let (ez, ea) = (
+            rel(z, ts.impedance(fw)),
+            rel(acc, ts.acceleration(fw, source)),
+        );
         worst_exact = worst_exact.max(ez).max(ea);
         if hz <= 2_000.0 {
             let dz = db(z.norm() / ts.impedance(hz).norm()).abs();
@@ -163,7 +173,9 @@ fn the_response_is_a_qts_highpass() {
     let mut s = Driver::new(ts, LargeSignal::LINEAR);
     s.prepare(RATE as f32);
     let hz = 600.0;
-    let y: Vec<f64> = (0..48_000).map(|n| f64::from(s.tick((TAU * hz * n as f64 / RATE).cos() as f32))).collect();
+    let y: Vec<f64> = (0..48_000)
+        .map(|n| f64::from(s.tick((TAU * hz * n as f64 / RATE).cos() as f32)))
+        .collect();
     let g = sine_fit(&y[24_000..], hz, RATE, 24_000).norm();
     assert!((g / analytic(hz) - 1.0).abs() < 1e-5, "{g}");
 }
@@ -184,7 +196,13 @@ fn grinding() -> LargeSignal {
 fn equations(ts: &ThieleSmall, large: &LargeSignal, s: &[f64; 4], u: f64) -> [f64; 4] {
     let [i, i2, v, x] = *s;
     let p = |c: &[f64], x: f64| c.iter().rev().fold(0.0, |acc, &k| acc * x + k);
-    let dp = |c: &[f64], x: f64| c.iter().enumerate().skip(1).map(|(k, &ck)| k as f64 * ck * x.powi(k as i32 - 1)).sum::<f64>();
+    let dp = |c: &[f64], x: f64| {
+        c.iter()
+            .enumerate()
+            .skip(1)
+            .map(|(k, &ck)| k as f64 * ck * x.powi(k as i32 - 1))
+            .sum::<f64>()
+    };
     let bl = ts.bl * p(large.bl.coefficients(), x);
     let kms = p(large.kms.coefficients(), x) / ts.cms;
     let le = ts.le * p(large.le.coefficients(), x);
@@ -200,13 +218,27 @@ fn equations(ts: &ThieleSmall, large: &LargeSignal, s: &[f64; 4], u: f64) -> [f6
 /// The same equations by classical Runge–Kutta at `over`× the rate,
 /// the input the exact sine: excursion and acceleration at each output
 /// sample (the driver's first sample is the input at t = 0).
-fn reference(ts: ThieleSmall, large: LargeSignal, volts: f64, hz: f64, samples: usize, over: usize) -> (Vec<f64>, Vec<f64>) {
+fn reference(
+    ts: ThieleSmall,
+    large: LargeSignal,
+    volts: f64,
+    hz: f64,
+    samples: usize,
+    over: usize,
+) -> (Vec<f64>, Vec<f64>) {
     let dt = 1.0 / (RATE * over as f64);
     let u = |t: f64| volts * (TAU * hz * t).sin();
     let f = |s: &[f64; 4], t: f64| equations(&ts, &large, s, u(t));
     let (mut x, mut a) = (Vec::with_capacity(samples), Vec::with_capacity(samples));
     let mut s = [0.0f64; 4];
-    let add = |s: &[f64; 4], k: &[f64; 4], c: f64| [s[0] + c * k[0], s[1] + c * k[1], s[2] + c * k[2], s[3] + c * k[3]];
+    let add = |s: &[f64; 4], k: &[f64; 4], c: f64| {
+        [
+            s[0] + c * k[0],
+            s[1] + c * k[1],
+            s[2] + c * k[2],
+            s[3] + c * k[3],
+        ]
+    };
     x.push(0.0);
     a.push(f(&s, 0.0)[2]);
     for n in 1..samples {
@@ -268,12 +300,21 @@ fn large_signal_matches_an_oversampled_reference() {
         let mut worst = 0.0f64;
         for k in 2..=5 {
             let (got, want) = (harmonic(y, hz, k) / h1, harmonic(r, hz, k) / h1);
-            eprintln!("  {name} H{k}: {:.2} dBc (reference {:.2})", db(got), db(want));
+            eprintln!(
+                "  {name} H{k}: {:.2} dBc (reference {:.2})",
+                db(got),
+                db(want)
+            );
             if want > 1e-4 {
                 worst = worst.max(db(got / want).abs());
             }
         }
-        let err = y.iter().zip(r).map(|(a, b)| (a - b).powi(2)).sum::<f64>().sqrt()
+        let err = y
+            .iter()
+            .zip(r)
+            .map(|(a, b)| (a - b).powi(2))
+            .sum::<f64>()
+            .sqrt()
             / r.iter().map(|b| b * b).sum::<f64>().sqrt();
         eprintln!("  {name}: harmonics within {worst:.4} dB, waveform {err:.2e} relative");
         assert!(worst < 0.05, "{name}: {worst} dB");
@@ -307,7 +348,12 @@ fn klippel_symptoms() {
     let (x, _, mean) = run(symmetric, 20.0);
     let h1 = harmonic(&x, hz, 1);
     let (h2, h3) = (harmonic(&x, hz, 2) / h1, harmonic(&x, hz, 3) / h1);
-    eprintln!("symmetric: H2 {:.1} dBc, H3 {:.1} dBc, DC {:.2e} m", db(h2), db(h3), mean);
+    eprintln!(
+        "symmetric: H2 {:.1} dBc, H3 {:.1} dBc, DC {:.2e} m",
+        db(h2),
+        db(h3),
+        mean
+    );
     assert!(h2 < 1e-9 && mean.abs() < 1e-12 && h3 > 1e-3);
     // A suspension stiffer outward pushes the coil inward: a DC
     // displacement toward the softer side (Klippel 2006, §3.2).
@@ -316,7 +362,11 @@ fn klippel_symptoms() {
     stiff_out.range = 6e-3;
     let (x, _, mean) = run(stiff_out, 20.0);
     let h2 = harmonic(&x, hz, 2) / harmonic(&x, hz, 1);
-    eprintln!("stiffer outward: DC {:.3} mm, H2 {:.1} dBc", mean * 1e3, db(h2));
+    eprintln!(
+        "stiffer outward: DC {:.3} mm, H2 {:.1} dBc",
+        mean * 1e3,
+        db(h2)
+    );
     assert!(mean < -1e-6 && h2 > 1e-3);
     // Compression: the fundamental falls behind the drive.
     let (_, small, _) = run(symmetric, 1.0);
@@ -351,7 +401,8 @@ fn newton_matches_the_linear_step_without_curves() {
     b.prepare(RATE as f32);
     let mut worst = 0.0f64;
     for n in 0..4_800 {
-        let u = 3.0 * (TAU * 97.0 * n as f64 / RATE).sin() + (TAU * 2_300.0 * n as f64 / RATE).sin();
+        let u =
+            3.0 * (TAU * 97.0 * n as f64 / RATE).sin() + (TAU * 2_300.0 * n as f64 / RATE).sin();
         let (ya, yb) = (a.drive(u), b.drive(u));
         worst = worst.max((ya - yb).abs() / (1.0 + ya.abs()));
     }

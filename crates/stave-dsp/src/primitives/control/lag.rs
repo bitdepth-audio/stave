@@ -10,8 +10,8 @@
 use crate::kernel::control::Source;
 use crate::kernel::node::{Stage, Tail};
 use crate::primitives::filters::one_pole::tau_coeff;
-use crate::units::Seconds;
 use crate::units::ms;
+use crate::units::Seconds;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Lag {

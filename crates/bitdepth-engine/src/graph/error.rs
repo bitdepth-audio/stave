@@ -32,9 +32,17 @@ impl fmt::Display for CompileError {
             Self::DuplicateNode(n) => write!(f, "duplicate node id {}", n.0),
             Self::DuplicateEdge(a, b) => write!(f, "duplicate edge {} -> {}", a.0, b.0),
             Self::UnknownNode(n) => write!(f, "unknown node {}", n.0),
-            Self::MissingProcessor(n) => write!(f, "node {} keeps a processor the running graph does not have", n.0),
+            Self::MissingProcessor(n) => write!(
+                f,
+                "node {} keeps a processor the running graph does not have",
+                n.0
+            ),
             Self::TooManyChannels(n) => write!(f, "node {} exceeds max_channels", n.0),
-            Self::NoChannels(a, b) => write!(f, "edge {} -> {} connects a side with no channels", a.0, b.0),
+            Self::NoChannels(a, b) => write!(
+                f,
+                "edge {} -> {} connects a side with no channels",
+                a.0, b.0
+            ),
             Self::EdgeIntoInput(n) => write!(f, "edge into device-input node {}", n.0),
         }
     }

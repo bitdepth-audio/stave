@@ -6,8 +6,8 @@ use std::ffi::c_void;
 use std::ptr;
 
 use stave_vst3_sys::{
-    FUnknown, IHostApplicationVtbl, Tresult, Tuid, IID_FUNKNOWN, IID_IHOST_APPLICATION, K_INTERNAL_ERROR, K_INVALID_ARGUMENT, K_NO_INTERFACE, K_RESULT_FALSE,
-    K_RESULT_OK,
+    FUnknown, IHostApplicationVtbl, Tresult, Tuid, IID_FUNKNOWN, IID_IHOST_APPLICATION,
+    K_INTERNAL_ERROR, K_INVALID_ARGUMENT, K_NO_INTERFACE, K_RESULT_FALSE, K_RESULT_OK,
 };
 
 use super::host_entry;

@@ -7,10 +7,10 @@
 //!   If this voice is awkward to write, the form is wrong — that is
 //!   this file's job.
 
+use stave_dsp::units::Hz;
 use stave_dsp::{
     hz_of_key, Adsr, AdsrConfig, Osc, Stage, Steal, Voice, VoiceEvent, VoiceRack, Waveform,
 };
-use stave_dsp::units::Hz;
 
 const SR: f32 = 48_000.0;
 

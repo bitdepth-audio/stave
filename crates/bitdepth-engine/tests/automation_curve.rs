@@ -8,12 +8,19 @@ use bitdepth_engine::automation::{warp, Lane, Point, PublishError, CURVE_STEEPNE
 fn reference(a: Point, b: Point, beat: f64) -> f64 {
     let t = (beat - a.beat) / (b.beat - a.beat);
     let k = f64::from(a.curve) * CURVE_STEEPNESS;
-    let w = if a.curve == 0.0 { t } else { ((k * t).exp() - 1.0) / (k.exp() - 1.0) };
+    let w = if a.curve == 0.0 {
+        t
+    } else {
+        ((k * t).exp() - 1.0) / (k.exp() - 1.0)
+    };
     f64::from(a.value) + (f64::from(b.value) - f64::from(a.value)) * w
 }
 
 fn close(got: f32, want: f64) {
-    assert!((f64::from(got) - want).abs() < 1e-6, "got {got}, want {want}");
+    assert!(
+        (f64::from(got) - want).abs() < 1e-6,
+        "got {got}, want {want}"
+    );
 }
 
 #[test]
@@ -65,7 +72,8 @@ fn edges_hold_the_end_values() {
     for beat in [-10.0, 0.5, 3.0] {
         assert_eq!(r.value_at(beat), Some(0.7), "single point everywhere");
     }
-    w.publish(&[Point::linear(2.0, 0.25), Point::linear(4.0, 0.75)]).unwrap();
+    w.publish(&[Point::linear(2.0, 0.25), Point::linear(4.0, 0.75)])
+        .unwrap();
     assert_eq!(r.value_at(-1.0), Some(0.25), "before the first");
     assert_eq!(r.value_at(2.0), Some(0.25));
     assert_eq!(r.value_at(4.0), Some(0.75), "at the last");
@@ -77,7 +85,13 @@ fn edges_hold_the_end_values() {
 #[test]
 fn equal_beats_make_a_step() {
     let (mut w, mut r) = Lane::new(4);
-    w.publish(&[Point::linear(0.0, 0.0), Point::linear(1.0, 0.2), Point::linear(1.0, 0.8), Point::linear(2.0, 1.0)]).unwrap();
+    w.publish(&[
+        Point::linear(0.0, 0.0),
+        Point::linear(1.0, 0.2),
+        Point::linear(1.0, 0.8),
+        Point::linear(2.0, 1.0),
+    ])
+    .unwrap();
     close(r.value_at(0.999_999).unwrap(), 0.199_999_8);
     assert_eq!(r.value_at(1.0), Some(0.8));
     close(r.value_at(1.5).unwrap(), 0.9);
@@ -88,10 +102,28 @@ fn bad_lists_are_refused_and_the_old_list_kept() {
     let (mut w, mut r) = Lane::new(2);
     w.publish(&[Point::linear(0.0, 0.5)]).unwrap();
     let p = Point::linear;
-    assert_eq!(w.publish(&[p(0.0, 0.0); 3]), Err(PublishError::TooManyPoints { len: 3, capacity: 2 }));
-    assert_eq!(w.publish(&[p(1.0, 0.0), p(0.5, 0.0)]), Err(PublishError::Unsorted { index: 1 }));
-    assert_eq!(w.publish(&[p(f64::NAN, 0.0)]), Err(PublishError::Unsorted { index: 0 }));
-    assert_eq!(w.publish(&[p(0.0, 0.0), p(1.0, 1.5)]), Err(PublishError::OutOfRange { index: 1 }));
-    assert_eq!(w.publish(&[Point::curved(0.0, 0.0, -2.0)]), Err(PublishError::OutOfRange { index: 0 }));
+    assert_eq!(
+        w.publish(&[p(0.0, 0.0); 3]),
+        Err(PublishError::TooManyPoints {
+            len: 3,
+            capacity: 2
+        })
+    );
+    assert_eq!(
+        w.publish(&[p(1.0, 0.0), p(0.5, 0.0)]),
+        Err(PublishError::Unsorted { index: 1 })
+    );
+    assert_eq!(
+        w.publish(&[p(f64::NAN, 0.0)]),
+        Err(PublishError::Unsorted { index: 0 })
+    );
+    assert_eq!(
+        w.publish(&[p(0.0, 0.0), p(1.0, 1.5)]),
+        Err(PublishError::OutOfRange { index: 1 })
+    );
+    assert_eq!(
+        w.publish(&[Point::curved(0.0, 0.0, -2.0)]),
+        Err(PublishError::OutOfRange { index: 0 })
+    );
     assert_eq!(r.value_at(0.0), Some(0.5));
 }

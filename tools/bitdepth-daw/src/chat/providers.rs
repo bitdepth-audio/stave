@@ -33,10 +33,7 @@ pub enum Kind {
         model: String,
     },
     #[serde(rename = "openai")]
-    OpenAi {
-        base_url: String,
-        model: String,
-    },
+    OpenAi { base_url: String, model: String },
 }
 
 fn default_tools() -> String {
@@ -73,7 +70,15 @@ pub struct Provider {
 
 impl Provider {
     pub fn claude_code() -> Provider {
-        Provider { id: "claude-code".into(), name: "Claude Code".into(), kind: Kind::ClaudeCode { binary: String::new(), model: String::new(), allowed_tools: default_tools() } }
+        Provider {
+            id: "claude-code".into(),
+            name: "Claude Code".into(),
+            kind: Kind::ClaudeCode {
+                binary: String::new(),
+                model: String::new(),
+                allowed_tools: default_tools(),
+            },
+        }
     }
 }
 
@@ -90,34 +95,54 @@ pub struct ChatPrefs {
 
 impl Default for ChatPrefs {
     fn default() -> Self {
-        ChatPrefs { providers: vec![Provider::claude_code()], selected: "claude-code".into(), size: [460.0, 560.0] }
+        ChatPrefs {
+            providers: vec![Provider::claude_code()],
+            selected: "claude-code".into(),
+            size: [460.0, 560.0],
+        }
     }
 }
 
 impl ChatPrefs {
     /// The chosen provider, else the first.
     pub fn current(&self) -> Option<&Provider> {
-        self.providers.iter().find(|p| p.id == self.selected).or(self.providers.first())
+        self.providers
+            .iter()
+            .find(|p| p.id == self.selected)
+            .or(self.providers.first())
     }
 }
 
 /// A new provider's id: unique enough, and safe as a Keychain account.
 fn new_id() -> String {
-    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let t = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
     format!("p-{t:x}")
 }
 
 /// The header's provider menu; true if the choice changed.
 pub fn picker(ui: &mut egui::Ui, prefs: &mut ChatPrefs) -> bool {
-    let current = prefs.current().map(|p| p.name.clone()).unwrap_or_else(|| "No provider".into());
+    let current = prefs
+        .current()
+        .map(|p| p.name.clone())
+        .unwrap_or_else(|| "No provider".into());
     let mut pick = None;
-    egui::ComboBox::from_id_source("chat-provider").selected_text(RichText::new(current).small()).width(170.0).show_ui(ui, |ui| {
-        for p in &prefs.providers {
-            if ui.selectable_label(Some(&p.id) == prefs.current().map(|c| &c.id), &p.name).on_hover_text(p.kind.label()).clicked() {
-                pick = Some(p.id.clone());
+    egui::ComboBox::from_id_source("chat-provider")
+        .selected_text(RichText::new(current).small())
+        .width(170.0)
+        .show_ui(ui, |ui| {
+            for p in &prefs.providers {
+                if ui
+                    .selectable_label(Some(&p.id) == prefs.current().map(|c| &c.id), &p.name)
+                    .on_hover_text(p.kind.label())
+                    .clicked()
+                {
+                    pick = Some(p.id.clone());
+                }
             }
-        }
-    });
+        });
     match pick {
         Some(id) if id != prefs.selected => {
             prefs.selected = id;
@@ -152,17 +177,25 @@ impl Panel {
     pub fn toggle(&mut self) {
         self.open = !self.open;
         // Re-read what the Keychain holds each time it opens.
-        self.keys.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
+        self.keys
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
     }
 
     /// Look a provider's key up (in the background: Keychain may ask).
     fn check_key(&self, ctx: &egui::Context, id: &str) {
         let keys = self.keys.clone();
-        keys.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(id.into(), KeyState::Checking);
+        keys.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(id.into(), KeyState::Checking);
         let (id, ctx) = (id.to_string(), ctx.clone());
         std::thread::spawn(move || {
-            let state = keychain::load(&id).map_or(KeyState::None, |k| KeyState::Saved(keychain::mask(&k)));
-            keys.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(id, state);
+            let state =
+                keychain::load(&id).map_or(KeyState::None, |k| KeyState::Saved(keychain::mask(&k)));
+            keys.lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .insert(id, state);
             ctx.request_repaint();
         });
     }
@@ -170,14 +203,20 @@ impl Panel {
     /// Save or remove a key (in the background).
     fn write_key(&self, ctx: &egui::Context, id: &str, key: Option<String>) {
         let keys = self.keys.clone();
-        keys.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(id.into(), KeyState::Checking);
+        keys.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(id.into(), KeyState::Checking);
         let (id, ctx) = (id.to_string(), ctx.clone());
         std::thread::spawn(move || {
             let state = match key {
-                Some(k) => keychain::save(&id, &k).map(|_| KeyState::Saved(keychain::mask(k.trim()))),
+                Some(k) => {
+                    keychain::save(&id, &k).map(|_| KeyState::Saved(keychain::mask(k.trim())))
+                }
                 None => keychain::remove(&id).map(|_| KeyState::None),
             };
-            keys.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(id, state.unwrap_or_else(KeyState::Failed));
+            keys.lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .insert(id, state.unwrap_or_else(KeyState::Failed));
             ctx.request_repaint();
         });
     }
@@ -186,83 +225,115 @@ impl Panel {
     pub fn show(&mut self, ctx: &egui::Context, prefs: &mut ChatPrefs) -> bool {
         let mut open = self.open;
         let mut changed = false;
-        egui::Window::new("Chat providers").open(&mut open).collapsible(false).resizable(false).default_width(380.0).show(ctx, |ui| {
-            ui.spacing_mut().item_spacing.y = 6.0;
-            let mut remove = None;
-            let mut moved = None;
-            for (i, p) in prefs.providers.iter().enumerate() {
-                ui.horizontal(|ui| {
-                    let chosen = prefs.current().is_some_and(|c| c.id == p.id);
-                    if ui.radio(chosen, "").on_hover_text("Use this one").clicked() && !chosen {
-                        moved = Some(("select", i));
-                    }
-                    ui.label(RichText::new(&p.name).color(FG));
-                    ui.label(RichText::new(p.kind.label()).small().color(DIM));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.small_button("Remove").clicked() {
-                            remove = Some(i);
+        egui::Window::new("Chat providers")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .default_width(380.0)
+            .show(ctx, |ui| {
+                ui.spacing_mut().item_spacing.y = 6.0;
+                let mut remove = None;
+                let mut moved = None;
+                for (i, p) in prefs.providers.iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        let chosen = prefs.current().is_some_and(|c| c.id == p.id);
+                        if ui.radio(chosen, "").on_hover_text("Use this one").clicked() && !chosen {
+                            moved = Some(("select", i));
                         }
-                        let editing = self.editing.as_ref() == Some(&p.id);
-                        if ui.selectable_label(editing, RichText::new("Edit").small()).clicked() {
-                            moved = Some(("edit", i));
-                        }
+                        ui.label(RichText::new(&p.name).color(FG));
+                        ui.label(RichText::new(p.kind.label()).small().color(DIM));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.small_button("Remove").clicked() {
+                                remove = Some(i);
+                            }
+                            let editing = self.editing.as_ref() == Some(&p.id);
+                            if ui
+                                .selectable_label(editing, RichText::new("Edit").small())
+                                .clicked()
+                            {
+                                moved = Some(("edit", i));
+                            }
+                        });
                     });
-                });
-            }
-            match moved {
-                Some(("select", i)) => {
-                    prefs.selected = prefs.providers[i].id.clone();
+                }
+                match moved {
+                    Some(("select", i)) => {
+                        prefs.selected = prefs.providers[i].id.clone();
+                        changed = true;
+                    }
+                    Some(("edit", i)) => {
+                        let id = prefs.providers[i].id.clone();
+                        self.editing = if self.editing.as_ref() == Some(&id) {
+                            None
+                        } else {
+                            Some(id)
+                        };
+                        self.key_input.clear();
+                    }
+                    _ => {}
+                }
+                if let Some(i) = remove {
+                    let p = prefs.providers.remove(i);
+                    if p.kind.keyed() {
+                        self.write_key(ctx, &p.id, None);
+                    }
+                    if self.editing.as_ref() == Some(&p.id) {
+                        self.editing = None;
+                    }
                     changed = true;
                 }
-                Some(("edit", i)) => {
-                    let id = prefs.providers[i].id.clone();
-                    self.editing = if self.editing.as_ref() == Some(&id) { None } else { Some(id) };
-                    self.key_input.clear();
+                if prefs.providers.is_empty() {
+                    ui.label(RichText::new("No providers: add one below.").color(DIM));
                 }
-                _ => {}
-            }
-            if let Some(i) = remove {
-                let p = prefs.providers.remove(i);
-                if p.kind.keyed() {
-                    self.write_key(ctx, &p.id, None);
-                }
-                if self.editing.as_ref() == Some(&p.id) {
-                    self.editing = None;
-                }
-                changed = true;
-            }
-            if prefs.providers.is_empty() {
-                ui.label(RichText::new("No providers: add one below.").color(DIM));
-            }
-            if let Some(id) = self.editing.clone() {
-                if let Some(p) = prefs.providers.iter_mut().find(|p| p.id == id) {
-                    ui.separator();
-                    changed |= self.editor(ui, p);
-                }
-            }
-            ui.separator();
-            ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new("Add").color(DIM));
-                let mut add = None;
-                if ui.small_button("Claude Code").clicked() {
-                    add = Some(Provider { id: new_id(), ..Provider::claude_code() });
-                }
-                if ui.small_button("Anthropic API").clicked() {
-                    add = Some(Provider { id: new_id(), name: "Anthropic API".into(), kind: Kind::Anthropic { model: default_anthropic_model() } });
-                }
-                for (label, url) in openai::PRESETS {
-                    if ui.small_button(*label).on_hover_text(format!("OpenAI-compatible at {url}")).clicked() {
-                        add = Some(Provider { id: new_id(), name: (*label).into(), kind: Kind::OpenAi { base_url: (*url).into(), model: String::new() } });
+                if let Some(id) = self.editing.clone() {
+                    if let Some(p) = prefs.providers.iter_mut().find(|p| p.id == id) {
+                        ui.separator();
+                        changed |= self.editor(ui, p);
                     }
                 }
-                if let Some(p) = add {
-                    self.editing = Some(p.id.clone());
-                    self.key_input.clear();
-                    prefs.providers.push(p);
-                    changed = true;
-                }
+                ui.separator();
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new("Add").color(DIM));
+                    let mut add = None;
+                    if ui.small_button("Claude Code").clicked() {
+                        add = Some(Provider {
+                            id: new_id(),
+                            ..Provider::claude_code()
+                        });
+                    }
+                    if ui.small_button("Anthropic API").clicked() {
+                        add = Some(Provider {
+                            id: new_id(),
+                            name: "Anthropic API".into(),
+                            kind: Kind::Anthropic {
+                                model: default_anthropic_model(),
+                            },
+                        });
+                    }
+                    for (label, url) in openai::PRESETS {
+                        if ui
+                            .small_button(*label)
+                            .on_hover_text(format!("OpenAI-compatible at {url}"))
+                            .clicked()
+                        {
+                            add = Some(Provider {
+                                id: new_id(),
+                                name: (*label).into(),
+                                kind: Kind::OpenAi {
+                                    base_url: (*url).into(),
+                                    model: String::new(),
+                                },
+                            });
+                        }
+                    }
+                    if let Some(p) = add {
+                        self.editing = Some(p.id.clone());
+                        self.key_input.clear();
+                        prefs.providers.push(p);
+                        changed = true;
+                    }
+                });
             });
-        });
         self.open = open;
         changed
     }
@@ -272,27 +343,48 @@ impl Panel {
         let mut changed = false;
         let field = |ui: &mut egui::Ui, label: &str, v: &mut String, hint: &str| -> bool {
             ui.label(RichText::new(label).color(DIM));
-            let r = ui.add(egui::TextEdit::singleline(v).hint_text(hint).desired_width(250.0));
+            let r = ui.add(
+                egui::TextEdit::singleline(v)
+                    .hint_text(hint)
+                    .desired_width(250.0),
+            );
             ui.end_row();
             r.changed()
         };
-        egui::Grid::new(("chat-provider-edit", &p.id)).num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
-            changed |= field(ui, "Name", &mut p.name, "");
-            match &mut p.kind {
-                Kind::ClaudeCode { binary, model, allowed_tools } => {
-                    changed |= field(ui, "claude path", binary, "found automatically");
-                    changed |= field(ui, "Model", model, "Claude Code's default (e.g. sonnet, opus)");
-                    changed |= field(ui, "Allowed tools", allowed_tools, claude_code::DEFAULT_TOOLS);
+        egui::Grid::new(("chat-provider-edit", &p.id))
+            .num_columns(2)
+            .spacing([10.0, 6.0])
+            .show(ui, |ui| {
+                changed |= field(ui, "Name", &mut p.name, "");
+                match &mut p.kind {
+                    Kind::ClaudeCode {
+                        binary,
+                        model,
+                        allowed_tools,
+                    } => {
+                        changed |= field(ui, "claude path", binary, "found automatically");
+                        changed |= field(
+                            ui,
+                            "Model",
+                            model,
+                            "Claude Code's default (e.g. sonnet, opus)",
+                        );
+                        changed |= field(
+                            ui,
+                            "Allowed tools",
+                            allowed_tools,
+                            claude_code::DEFAULT_TOOLS,
+                        );
+                    }
+                    Kind::Anthropic { model } => {
+                        changed |= field(ui, "Model", model, anthropic::DEFAULT_MODEL);
+                    }
+                    Kind::OpenAi { base_url, model } => {
+                        changed |= field(ui, "Base URL", base_url, "https://api.openai.com/v1");
+                        changed |= field(ui, "Model", model, "e.g. gpt-5, llama3.1, qwen3");
+                    }
                 }
-                Kind::Anthropic { model } => {
-                    changed |= field(ui, "Model", model, anthropic::DEFAULT_MODEL);
-                }
-                Kind::OpenAi { base_url, model } => {
-                    changed |= field(ui, "Base URL", base_url, "https://api.openai.com/v1");
-                    changed |= field(ui, "Model", model, "e.g. gpt-5, llama3.1, qwen3");
-                }
-            }
-        });
+            });
         match &p.kind {
             Kind::ClaudeCode { .. } => {
                 ui.label(RichText::new("Uses your own Claude Code: its sign-in, settings and memory. Runs in the project's folder; Bloom is driven through curl to the local API.").small().color(DIM));
@@ -304,7 +396,12 @@ impl Panel {
 
     /// The API key: what the Keychain holds (masked), a field to set it, Remove.
     fn key_row(&mut self, ui: &mut egui::Ui, id: &str, optional: bool) {
-        let state = self.keys.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(id).cloned();
+        let state = self
+            .keys
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(id)
+            .cloned();
         let Some(state) = state else {
             self.check_key(ui.ctx(), id);
             return;
@@ -313,14 +410,34 @@ impl Panel {
             ui.label(RichText::new("API key").color(DIM));
             match &state {
                 KeyState::Checking => ui.label(RichText::new("…").color(DIM)),
-                KeyState::Saved(m) => ui.label(RichText::new(m).monospace().color(TEAL)).on_hover_text("Saved in your Keychain (\"Bitdepth Bloom\")"),
-                KeyState::None => ui.label(RichText::new(if optional { "none (local servers need none)" } else { "none saved" }).color(if optional { DIM } else { AMBER })),
+                KeyState::Saved(m) => ui
+                    .label(RichText::new(m).monospace().color(TEAL))
+                    .on_hover_text("Saved in your Keychain (\"Bitdepth Bloom\")"),
+                KeyState::None => ui.label(
+                    RichText::new(if optional {
+                        "none (local servers need none)"
+                    } else {
+                        "none saved"
+                    })
+                    .color(if optional { DIM } else { AMBER }),
+                ),
                 KeyState::Failed(e) => ui.label(RichText::new(e).color(RED)),
             };
         });
         ui.horizontal(|ui| {
-            ui.add(egui::TextEdit::singleline(&mut self.key_input).password(true).hint_text("paste a key").desired_width(200.0));
-            if ui.add_enabled(!self.key_input.trim().is_empty(), egui::Button::new("Save key")).clicked() {
+            ui.add(
+                egui::TextEdit::singleline(&mut self.key_input)
+                    .password(true)
+                    .hint_text("paste a key")
+                    .desired_width(200.0),
+            );
+            if ui
+                .add_enabled(
+                    !self.key_input.trim().is_empty(),
+                    egui::Button::new("Save key"),
+                )
+                .clicked()
+            {
                 let k = std::mem::take(&mut self.key_input);
                 self.write_key(ui.ctx(), id, Some(k));
             }
@@ -340,15 +457,34 @@ mod tests {
         let prefs = ChatPrefs {
             providers: vec![
                 Provider::claude_code(),
-                Provider { id: "p-1".into(), name: "Ollama".into(), kind: Kind::OpenAi { base_url: "http://localhost:11434/v1".into(), model: "qwen3".into() } },
-                Provider { id: "p-2".into(), name: "API".into(), kind: Kind::Anthropic { model: "claude-opus-5-5".into() } },
+                Provider {
+                    id: "p-1".into(),
+                    name: "Ollama".into(),
+                    kind: Kind::OpenAi {
+                        base_url: "http://localhost:11434/v1".into(),
+                        model: "qwen3".into(),
+                    },
+                },
+                Provider {
+                    id: "p-2".into(),
+                    name: "API".into(),
+                    kind: Kind::Anthropic {
+                        model: "claude-opus-5-5".into(),
+                    },
+                },
             ],
             selected: "p-1".into(),
             size: [500.0, 600.0],
         };
         let json = serde_json::to_string(&prefs).unwrap();
-        assert!(json.contains(r#""kind":"openai""#) && json.contains(r#""kind":"claude_code""#), "{json}");
-        assert!(!json.to_lowercase().contains("key\":"), "no keys in prefs: {json}");
+        assert!(
+            json.contains(r#""kind":"openai""#) && json.contains(r#""kind":"claude_code""#),
+            "{json}"
+        );
+        assert!(
+            !json.to_lowercase().contains("key\":"),
+            "no keys in prefs: {json}"
+        );
         assert_eq!(serde_json::from_str::<ChatPrefs>(&json).unwrap(), prefs);
         assert_eq!(prefs.current().unwrap().name, "Ollama");
     }
@@ -356,8 +492,20 @@ mod tests {
     #[test]
     fn missing_fields_take_defaults_and_claude_code_comes_first() {
         let p: ChatPrefs = serde_json::from_str(r#"{"providers":[{"id":"x","name":"C","kind":"claude_code"},{"id":"a","name":"A","kind":"anthropic"}]}"#).unwrap();
-        assert_eq!(p.providers[0].kind, Kind::ClaudeCode { binary: String::new(), model: String::new(), allowed_tools: claude_code::DEFAULT_TOOLS.into() });
-        assert_eq!(p.providers[1].kind, Kind::Anthropic { model: anthropic::DEFAULT_MODEL.into() });
+        assert_eq!(
+            p.providers[0].kind,
+            Kind::ClaudeCode {
+                binary: String::new(),
+                model: String::new(),
+                allowed_tools: claude_code::DEFAULT_TOOLS.into()
+            }
+        );
+        assert_eq!(
+            p.providers[1].kind,
+            Kind::Anthropic {
+                model: anthropic::DEFAULT_MODEL.into()
+            }
+        );
         // No selection (or a stale one): the first provider.
         assert_eq!(p.current().unwrap().id, "x");
         let d = ChatPrefs::default();

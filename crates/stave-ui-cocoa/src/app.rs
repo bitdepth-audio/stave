@@ -8,7 +8,9 @@ use std::cell::RefCell;
 use std::ffi::CString;
 
 use crate::cf::CGRect;
-use crate::objc::{class, define_class, guard, send, sel, MainThread, Obj, ObjcBool, Retained, Sel, YES};
+use crate::objc::{
+    class, define_class, guard, sel, send, MainThread, Obj, ObjcBool, Retained, Sel, YES,
+};
 use crate::view::FaceView;
 
 thread_local! {
@@ -32,7 +34,10 @@ fn delegate_class() -> Obj {
             sel!(c"applicationShouldTerminateAfterLastWindowClosed:"),
             quit_after_last_window as extern "C" fn(Obj, Sel, Option<Obj>) -> ObjcBool,
         );
-        decl.method(sel!(c"applicationWillTerminate:"), will_terminate as extern "C" fn(Obj, Sel, Option<Obj>));
+        decl.method(
+            sel!(c"applicationWillTerminate:"),
+            will_terminate as extern "C" fn(Obj, Sel, Option<Obj>),
+        );
     })
 }
 
@@ -73,7 +78,12 @@ pub fn run_app(title: &str, mut view: FaceView) {
         let window: Option<Obj> = send(
             raw.expect("alloc"),
             sel!(c"initWithContentRect:styleMask:backing:defer:"),
-            (CGRect::new(0.0, 0.0, w, h), TITLED_CLOSABLE_MINIATURIZABLE, BUFFERED, false),
+            (
+                CGRect::new(0.0, 0.0, w, h),
+                TITLED_CLOSABLE_MINIATURIZABLE,
+                BUFFERED,
+                false,
+            ),
         );
         let window = Retained::from_owned(window.expect("a window"));
         // Ours to release (below), not the close button's.
@@ -83,7 +93,8 @@ pub fn run_app(title: &str, mut view: FaceView) {
         let content: Option<Obj> = send(window.get(), sel!(c"contentView"), ());
         // A stand-alone app has no host to refuse to: a window that cannot
         // be shown is the end of it.
-        view.attach(content.expect("a content view").as_ptr()).expect("the face attaches");
+        view.attach(content.expect("a content view").as_ptr())
+            .expect("the face attaches");
         if let Some(face) = view.ns_view() {
             send::<_, bool>(window.get(), sel!(c"makeFirstResponder:"), (face,));
         }
@@ -122,6 +133,12 @@ unsafe fn new(name: &core::ffi::CStr) -> Retained {
 unsafe fn ns_string(s: &str) -> Obj {
     let c = CString::new(s.replace('\0', "")).expect("no nul left");
     // SAFETY: `stringWithUTF8String:` copies the nul-terminated bytes.
-    let string: Option<Obj> = unsafe { send(class(c"NSString"), sel!(c"stringWithUTF8String:"), (c.as_ptr(),)) };
+    let string: Option<Obj> = unsafe {
+        send(
+            class(c"NSString"),
+            sel!(c"stringWithUTF8String:"),
+            (c.as_ptr(),),
+        )
+    };
     string.expect("an NSString")
 }

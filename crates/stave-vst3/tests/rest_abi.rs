@@ -58,11 +58,17 @@ impl Erased for Echo {
 
     fn new(_telemetry: &Telemetry) -> Self {
         let params = Arc::new(EchoParams {
-            gain: FloatParam::new(ParamId(0), "gain", Range::linear(0.0, 1.0)).default(0.5).smooth(Smooth::Off),
+            gain: FloatParam::new(ParamId(0), "gain", Range::linear(0.0, 1.0))
+                .default(0.5)
+                .smooth(Smooth::Off),
             bypass: BoolParam::bypass(ParamId(1), "Bypass"),
         });
         PARAMS.with(|p| *p.borrow_mut() = Some(params.clone()));
-        Self { params, dly: [[0.0; TAPS]; 2], pos: 0 }
+        Self {
+            params,
+            dly: [[0.0; TAPS]; 2],
+            pos: 0,
+        }
     }
 
     fn params(&self) -> Arc<dyn Params> {
@@ -72,7 +78,11 @@ impl Erased for Echo {
     fn process(&mut self, block: &mut Block<'_>) {
         RAN.with(|r| r.set(r.get() + 1));
         let gain = self.params.gain.value();
-        let chans = block.output().channel_count().min(2).min(block.input().channel_count());
+        let chans = block
+            .output()
+            .channel_count()
+            .min(2)
+            .min(block.input().channel_count());
         for f in 0..block.frames() {
             for c in 0..chans {
                 let x = block.input().channel(c)[f];
@@ -120,8 +130,14 @@ impl Host {
         let component = obj as *mut FUnknown;
         let qi = unsafe { (*(*(component as *mut RawObj<IComponentVtbl>)).vtbl).query_interface };
         let mut proc_obj: *mut c_void = ptr::null_mut();
-        assert_eq!(unsafe { qi(component, &IID_IAUDIO_PROCESSOR, &mut proc_obj) }, K_RESULT_OK);
-        let host = Host { component, processor: proc_obj as *mut FUnknown };
+        assert_eq!(
+            unsafe { qi(component, &IID_IAUDIO_PROCESSOR, &mut proc_obj) },
+            K_RESULT_OK
+        );
+        let host = Host {
+            component,
+            processor: proc_obj as *mut FUnknown,
+        };
         let mut setup = ProcessSetup {
             process_mode: 0,
             symbolic_sample_size: SAMPLE_SIZE_32,
@@ -129,8 +145,14 @@ impl Host {
             sample_rate: RATE,
         };
         unsafe {
-            assert_eq!((host.proc_vtbl().setup_processing)(host.processor, &mut setup), K_RESULT_OK);
-            assert_eq!((host.comp_vtbl().set_active)(host.component, 1), K_RESULT_OK);
+            assert_eq!(
+                (host.proc_vtbl().setup_processing)(host.processor, &mut setup),
+                K_RESULT_OK
+            );
+            assert_eq!(
+                (host.comp_vtbl().set_active)(host.component, 1),
+                K_RESULT_OK
+            );
         }
         host
     }
@@ -149,8 +171,16 @@ impl Host {
         let (mut ol, mut or) = (vec![1.0f32; FRAMES], vec![1.0f32; FRAMES]);
         let mut ins = [l.as_mut_ptr(), r.as_mut_ptr()];
         let mut outs = [ol.as_mut_ptr(), or.as_mut_ptr()];
-        let mut in_bus = AudioBusBuffers { num_channels: 2, silence_flags: 0, channel_buffers_32: ins.as_mut_ptr() };
-        let mut out_bus = AudioBusBuffers { num_channels: 2, silence_flags: 0, channel_buffers_32: outs.as_mut_ptr() };
+        let mut in_bus = AudioBusBuffers {
+            num_channels: 2,
+            silence_flags: 0,
+            channel_buffers_32: ins.as_mut_ptr(),
+        };
+        let mut out_bus = AudioBusBuffers {
+            num_channels: 2,
+            silence_flags: 0,
+            channel_buffers_32: outs.as_mut_ptr(),
+        };
         let mut data = ProcessData {
             process_mode: 0,
             symbolic_sample_size: SAMPLE_SIZE_32,
@@ -165,7 +195,10 @@ impl Host {
             output_events: ptr::null_mut(),
             process_context: ptr::null_mut(),
         };
-        assert_eq!(unsafe { (self.proc_vtbl().process)(self.processor, &mut data) }, K_RESULT_OK);
+        assert_eq!(
+            unsafe { (self.proc_vtbl().process)(self.processor, &mut data) },
+            K_RESULT_OK
+        );
         assert_eq!(ol, or, "both channels alike");
         (ol, out_bus.silence_flags)
     }
@@ -186,7 +219,9 @@ fn ran() -> usize {
 }
 
 fn tone(block: usize) -> Vec<f32> {
-    (0..FRAMES).map(|i| (((block * FRAMES + i) as f32) * 0.05).sin() * 0.5).collect()
+    (0..FRAMES)
+        .map(|i| (((block * FRAMES + i) as f32) * 0.05).sin() * 0.5)
+        .collect()
 }
 
 /// The echo, always run: what the host must hear either way.
@@ -215,7 +250,10 @@ fn a_silent_effect_rests_and_wakes_on_the_first_sound_bit_for_bit() {
         return; // seconds of audio: native only
     }
     let host = unsafe { Host::new() };
-    let mut reference = Reference { dly: [0.0; TAPS], pos: 0 };
+    let mut reference = Reference {
+        dly: [0.0; TAPS],
+        pos: 0,
+    };
     let silence = vec![0.0f32; FRAMES];
     let hold_blocks = (stave_core::runtime::rest::HOLD_SECONDS as f64 * RATE) as usize / FRAMES;
     // Playing: every block runs.
@@ -228,16 +266,31 @@ fn a_silent_effect_rests_and_wakes_on_the_first_sound_bit_for_bit() {
     let mut flagged = 0;
     for _ in 0..(hold_blocks + 100) {
         let (out, flags) = unsafe { host.block(&silence) };
-        assert_eq!(out, reference.block(&silence), "resting changes nothing heard");
+        assert_eq!(
+            out,
+            reference.block(&silence),
+            "resting changes nothing heard"
+        );
         flagged += usize::from(flags == 0b11);
     }
     let rested_at = ran();
-    assert!(rested_at <= 10 + hold_blocks + 2, "ran {} silent blocks, the hold is {hold_blocks}", rested_at - 10);
-    assert!(flagged >= 99, "resting blocks are flagged silent ({flagged})");
+    assert!(
+        rested_at <= 10 + hold_blocks + 2,
+        "ran {} silent blocks, the hold is {hold_blocks}",
+        rested_at - 10
+    );
+    assert!(
+        flagged >= 99,
+        "resting blocks are flagged silent ({flagged})"
+    );
     // The first sound wakes it, on that very block.
     for b in 0..5 {
         let (out, flags) = unsafe { host.block(&tone(b)) };
-        assert_eq!(out, reference.block(&tone(b)), "woken output is the always-run output");
+        assert_eq!(
+            out,
+            reference.block(&tone(b)),
+            "woken output is the always-run output"
+        );
         assert_eq!(flags, 0, "a block with sound is not flagged silent");
     }
     assert_eq!(ran(), rested_at + 5);

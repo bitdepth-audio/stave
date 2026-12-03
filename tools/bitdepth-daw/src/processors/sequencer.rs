@@ -61,7 +61,11 @@ impl NotesWriter {
         expression.sort_by_key(|x| x.at);
         // Measured here, not on the audio thread.
         let longest = notes.iter().map(|n| n.off - n.on).max().unwrap_or(0);
-        let part = Part { notes: notes.into_boxed_slice(), expression: expression.into_boxed_slice(), longest };
+        let part = Part {
+            notes: notes.into_boxed_slice(),
+            expression: expression.into_boxed_slice(),
+            longest,
+        };
         // A full ring means the audio side has not caught up; the newest wins next time.
         let _ = self.tx.push(part);
     }
@@ -94,8 +98,19 @@ impl Sequenced {
     pub fn new(inner: Box<dyn Processor>) -> (Self, NotesWriter) {
         let (tx, rx) = ring(4);
         let (back_tx, back_rx) = ring(8);
-        let part = Part { notes: Box::new([]), expression: Box::new([]), longest: 0 };
-        let s = Sequenced { inner, part, expected: None, rx, back: back_tx, events: Vec::with_capacity(EVENTS) };
+        let part = Part {
+            notes: Box::new([]),
+            expression: Box::new([]),
+            longest: 0,
+        };
+        let s = Sequenced {
+            inner,
+            part,
+            expected: None,
+            rx,
+            back: back_tx,
+            events: Vec::with_capacity(EVENTS),
+        };
         (s, NotesWriter { tx, back: back_rx })
     }
 
@@ -119,18 +134,38 @@ impl Sequenced {
         }
         self.expected = Some(end);
         let first = self.part.expression.partition_point(|x| x.at < pos);
-        for x in self.part.expression[first..].iter().take_while(|x| x.at < end) {
+        for x in self.part.expression[first..]
+            .iter()
+            .take_while(|x| x.at < end)
+        {
             if room(&self.events) {
                 self.events.push(Event::new((x.at - pos) as u32, x.kind));
             }
         }
-        let from = self.part.notes.partition_point(|n| n.on + self.part.longest < pos);
+        let from = self
+            .part
+            .notes
+            .partition_point(|n| n.on + self.part.longest < pos);
         for n in self.part.notes[from..].iter().take_while(|n| n.on < end) {
             if n.on >= pos && room(&self.events) {
-                self.events.push(Event::new((n.on - pos) as u32, EventKind::NoteOn { channel: 0, key: n.key, velocity: n.velocity }));
+                self.events.push(Event::new(
+                    (n.on - pos) as u32,
+                    EventKind::NoteOn {
+                        channel: 0,
+                        key: n.key,
+                        velocity: n.velocity,
+                    },
+                ));
             }
             if n.off >= pos && n.off < end && room(&self.events) {
-                self.events.push(Event::new((n.off - pos) as u32, EventKind::NoteOff { channel: 0, key: n.key, velocity: 0.0 }));
+                self.events.push(Event::new(
+                    (n.off - pos) as u32,
+                    EventKind::NoteOff {
+                        channel: 0,
+                        key: n.key,
+                        velocity: 0.0,
+                    },
+                ));
             }
         }
         // Stable: at one frame, the engine's all-notes-off stays first,
@@ -210,14 +245,29 @@ mod tests {
 
     /// Run `s` over blocks of 128 frames starting at the given positions;
     /// every event it passed on, with the block it came in.
-    fn run(s: &mut Sequenced, seen: &std::sync::Mutex<Vec<Event>>, starts: &[u64]) -> Vec<(usize, Event)> {
+    fn run(
+        s: &mut Sequenced,
+        seen: &std::sync::Mutex<Vec<Event>>,
+        starts: &[u64],
+    ) -> Vec<(usize, Event)> {
         let pool = bitdepth_engine::InlinePool;
         let mut out = [vec![0.0f32; 128], vec![0.0f32; 128]];
         let mut got = Vec::new();
         for (b, &position) in starts.iter().enumerate() {
             let mut outs: Vec<&mut [f32]> = out.iter_mut().map(|o| o.as_mut_slice()).collect();
-            let t = Transport { playing: true, position, ..Transport::default() };
-            let mut cx = ProcessContext { inputs: &[], outputs: &mut outs, frames: 128, events: &[], transport: t, pool: &pool };
+            let t = Transport {
+                playing: true,
+                position,
+                ..Transport::default()
+            };
+            let mut cx = ProcessContext {
+                inputs: &[],
+                outputs: &mut outs,
+                frames: 128,
+                events: &[],
+                transport: t,
+                pool: &pool,
+            };
             s.process(&mut cx);
             got.extend(seen.lock().unwrap().drain(..).map(|e| (b, e)));
         }
@@ -228,7 +278,23 @@ mod tests {
     fn plays_notes_at_their_frames_across_blocks() {
         let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let (mut s, mut w) = Sequenced::new(Box::new(Spy(seen.clone())));
-        w.publish(vec![Timed { on: 100, off: 300, key: 60, velocity: 0.8 }, Timed { on: 10, off: 20, key: 62, velocity: 0.5 }], vec![]);
+        w.publish(
+            vec![
+                Timed {
+                    on: 100,
+                    off: 300,
+                    key: 60,
+                    velocity: 0.8,
+                },
+                Timed {
+                    on: 10,
+                    off: 20,
+                    key: 62,
+                    velocity: 0.5,
+                },
+            ],
+            vec![],
+        );
         let got: Vec<(u32, bool, u8)> = run(&mut s, &seen, &[0, 128, 256])
             .into_iter()
             .map(|(_, e)| match e.kind {
@@ -238,22 +304,54 @@ mod tests {
             })
             .collect();
         // 62 on at 10, off at 20; 60 on at 100; off at 300 = block 2, frame 44.
-        assert_eq!(got, vec![(10, true, 62), (20, false, 62), (100, true, 60), (44, false, 60)]);
+        assert_eq!(
+            got,
+            vec![
+                (10, true, 62),
+                (20, false, 62),
+                (100, true, 60),
+                (44, false, 60)
+            ]
+        );
     }
 
     #[test]
     fn plays_expression_at_its_frames_before_notes_and_chases_it_on_a_jump() {
         let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let (mut s, mut w) = Sequenced::new(Box::new(Spy(seen.clone())));
-        let sustain = |value| EventKind::Cc { channel: 0, cc: 64, value };
-        let bend = EventKind::PitchBend { channel: 0, value: 0.5 };
+        let sustain = |value| EventKind::Cc {
+            channel: 0,
+            cc: 64,
+            value,
+        };
+        let bend = EventKind::PitchBend {
+            channel: 0,
+            value: 0.5,
+        };
         w.publish(
-            vec![Timed { on: 40, off: 200, key: 60, velocity: 1.0 }],
+            vec![Timed {
+                on: 40,
+                off: 200,
+                key: 60,
+                velocity: 1.0,
+            }],
             vec![
-                TimedExpr { at: 300, kind: sustain(0.0) },
-                TimedExpr { at: 40, kind: sustain(1.0) },
-                TimedExpr { at: 150, kind: bend },
-                TimedExpr { at: 160, kind: EventKind::AllNotesOff }, // not expression: dropped
+                TimedExpr {
+                    at: 300,
+                    kind: sustain(0.0),
+                },
+                TimedExpr {
+                    at: 40,
+                    kind: sustain(1.0),
+                },
+                TimedExpr {
+                    at: 150,
+                    kind: bend,
+                },
+                TimedExpr {
+                    at: 160,
+                    kind: EventKind::AllNotesOff,
+                }, // not expression: dropped
             ],
         );
         let got = run(&mut s, &seen, &[0, 128, 256]);
@@ -261,16 +359,47 @@ mod tests {
             got,
             vec![
                 (0, Event::new(40, sustain(1.0))),
-                (0, Event::new(40, EventKind::NoteOn { channel: 0, key: 60, velocity: 1.0 })),
+                (
+                    0,
+                    Event::new(
+                        40,
+                        EventKind::NoteOn {
+                            channel: 0,
+                            key: 60,
+                            velocity: 1.0
+                        }
+                    )
+                ),
                 (1, Event::new(22, bend)),
-                (1, Event::new(72, EventKind::NoteOff { channel: 0, key: 60, velocity: 0.0 })),
+                (
+                    1,
+                    Event::new(
+                        72,
+                        EventKind::NoteOff {
+                            channel: 0,
+                            key: 60,
+                            velocity: 0.0
+                        }
+                    )
+                ),
                 (2, Event::new(44, sustain(0.0))),
             ]
         );
         // A jump back to 160 (a locate or loop wrap): the pedal and bend
         // set before it are sent again at its first frame, latest first.
         let chased = run(&mut s, &seen, &[160]);
-        let off = EventKind::NoteOff { channel: 0, key: 60, velocity: 0.0 };
-        assert_eq!(chased, vec![(0, Event::new(0, bend)), (0, Event::new(0, sustain(1.0))), (0, Event::new(40, off))]);
+        let off = EventKind::NoteOff {
+            channel: 0,
+            key: 60,
+            velocity: 0.0,
+        };
+        assert_eq!(
+            chased,
+            vec![
+                (0, Event::new(0, bend)),
+                (0, Event::new(0, sustain(1.0))),
+                (0, Event::new(40, off))
+            ]
+        );
     }
 }

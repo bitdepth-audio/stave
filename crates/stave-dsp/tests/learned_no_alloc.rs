@@ -190,7 +190,9 @@ fn container_switches_without_allocating() {
 #[test]
 #[cfg_attr(miri, ignore)]
 fn block_models_process_without_allocating() {
-    use stave_dsp::learned::block::{Linear, Nonlinearity, ParallelHammerstein, Section, WienerHammerstein};
+    use stave_dsp::learned::block::{
+        Linear, Nonlinearity, ParallelHammerstein, Section, WienerHammerstein,
+    };
     let section = Section {
         b: [0.2, 0.4, 0.2],
         a: [-0.6, 0.2],
@@ -208,7 +210,10 @@ fn block_models_process_without_allocating() {
     assert_no_alloc("wiener_hammerstein", &mut wh);
     wh.set_antialiasing(true);
     assert_no_alloc("wiener_hammerstein with ADAA", &mut wh);
-    let mut ph = ParallelHammerstein::new(48_000.0, vec![Linear::Rational(vec![section]), Linear::Fir(vec![0.1; 16])])
-        .with_limit(1.0);
+    let mut ph = ParallelHammerstein::new(
+        48_000.0,
+        vec![Linear::Rational(vec![section]), Linear::Fir(vec![0.1; 16])],
+    )
+    .with_limit(1.0);
     assert_no_alloc("parallel_hammerstein", &mut ph);
 }

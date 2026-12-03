@@ -16,8 +16,13 @@ impl DriverEngine for AudioEngine {
     /// up to at least `RENDER_BLOCK`, for renders), then move every
     /// worker into the stream's workgroup with its realtime policy.
     fn attach(&mut self, stream: &Stream) {
-        self.reconfigure(stream.sample_rate(), (stream.buffer_frames() as usize).max(crate::RENDER_BLOCK));
-        self.rehook(ThreadHooks { on_worker_start: Arc::new(stream.worker_setup()) });
+        self.reconfigure(
+            stream.sample_rate(),
+            (stream.buffer_frames() as usize).max(crate::RENDER_BLOCK),
+        );
+        self.rehook(ThreadHooks {
+            on_worker_start: Arc::new(stream.worker_setup()),
+        });
     }
 
     /// One `process` call over the cycle's device channels.
@@ -29,7 +34,8 @@ impl DriverEngine for AudioEngine {
         for (c, r) in in_refs.iter_mut().enumerate().take(n_in) {
             *r = ins.channel(c);
         }
-        let mut out_refs: [&mut [f32]; MAX_DEVICE_CHANNELS] = std::array::from_fn(|_| Default::default());
+        let mut out_refs: [&mut [f32]; MAX_DEVICE_CHANNELS] =
+            std::array::from_fn(|_| Default::default());
         let n_out = outs.channels().min(MAX_DEVICE_CHANNELS);
         for (r, ch) in out_refs.iter_mut().zip(outs.each_mut()) {
             *r = ch;

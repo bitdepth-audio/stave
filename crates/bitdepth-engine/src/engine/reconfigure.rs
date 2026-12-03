@@ -34,7 +34,9 @@ impl AudioEngine {
         st.current.max_block = max_block;
         self.sample_rate = sample_rate;
         self.max_block = max_block;
-        let Some(s) = self.current.as_deref_mut() else { return };
+        let Some(s) = self.current.as_deref_mut() else {
+            return;
+        };
         let ptr = std::ptr::from_mut(s);
         if let Some(p) = &self.pool {
             // Idle workers may hold `&Schedule`; take it away while the
@@ -45,7 +47,9 @@ impl AudioEngine {
         for &(id, slot) in s.index.iter() {
             // SAFETY: no block runs and no worker can see the schedule.
             let ns = unsafe { &mut *s.slots[slot as usize].ptr() };
-            let Some(p) = ns.processor.as_mut() else { continue };
+            let Some(p) = ns.processor.as_mut() else {
+                continue;
+            };
             p.prepare(sample_rate, max_block);
             let latency = p.latency();
             if latency != ns.latency {

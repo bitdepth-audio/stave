@@ -6,7 +6,13 @@ const FS: f32 = 48_000.0;
 
 /// The free–free and clamped–free roots of beam theory (Rayleigh;
 /// Fletcher & Rossing table 2.2, to the digits they print, here to 9).
-const FREE: [f64; 5] = [4.730_040_745, 7.853_204_624, 10.995_607_838, 14.137_165_491, 17.278_759_657];
+const FREE: [f64; 5] = [
+    4.730_040_745,
+    7.853_204_624,
+    10.995_607_838,
+    14.137_165_491,
+    17.278_759_657,
+];
 const CLAMPED: [f64; 4] = [1.875_104_069, 4.694_091_133, 7.854_757_438, 10.995_540_735];
 
 fn ring(t60: f64) -> Loss {
@@ -23,7 +29,9 @@ fn bar(boundary: Boundary, f1: f32) -> Bar {
 
 fn impulse(b: &mut Bar, len: usize) -> Vec<f64> {
     b.reset();
-    (0..len).map(|i| f64::from(b.tick(if i == 0 { 1.0 } else { 0.0 }))).collect()
+    (0..len)
+        .map(|i| f64::from(b.tick(if i == 0 { 1.0 } else { 0.0 })))
+        .collect()
 }
 
 #[test]
@@ -77,10 +85,16 @@ fn shapes_are_orthonormal() {
 #[cfg_attr(miri, ignore)]
 fn mode_ratios_ring_as_beam_theory_says() {
     let fs = f64::from(FS);
-    for (boundary, f1, table) in [(Boundary::Free, 440.0, &FREE[..]), (Boundary::Clamped, 220.0, &CLAMPED[..])] {
+    for (boundary, f1, table) in [
+        (Boundary::Free, 440.0, &FREE[..]),
+        (Boundary::Clamped, 220.0, &CLAMPED[..]),
+    ] {
         let mut b = bar(boundary, f1);
         let first = b.modes()[0].hz();
-        assert!((first / f64::from(f1) - 1.0).abs() < 1e-12, "tuned to {first}");
+        assert!(
+            (first / f64::from(f1) - 1.0).abs() < 1e-12,
+            "tuned to {first}"
+        );
         let y = impulse(&mut b, 2 * FS as usize);
         let mut worst = 0.0f64;
         for (mode, lambda) in b.modes().iter().zip(table) {
@@ -89,7 +103,8 @@ fn mode_ratios_ring_as_beam_theory_says() {
             if mode.hz() > 0.4 * fs {
                 break;
             }
-            let damped = (mode.natural * mode.natural - mode.sigma * mode.sigma).sqrt() / core::f64::consts::TAU;
+            let damped = (mode.natural * mode.natural - mode.sigma * mode.sigma).sqrt()
+                / core::f64::consts::TAU;
             let got = frequency(&y, fs, damped, 2_400, 2_400 + 24_000, 24_000);
             worst = worst.max(cents(got, damped).abs());
         }
@@ -109,15 +124,25 @@ fn a_strike_on_a_node_leaves_its_mode_silent() {
     let y = impulse(&mut b, FS as usize);
     let at = |i: usize| hann(&y, fs, b.modes()[i].hz(), 0, FS as usize).0;
     let (one, two, three) = (at(0), at(1), at(2));
-    eprintln!("Bar struck at its centre: modes 1–3 at {:.1}, {:.1}, {:.1} dB", 20.0 * one.log10(), 20.0 * two.log10(), 20.0 * three.log10());
-    assert!(two < 1e-5 * one.min(three), "mode 2 {two:e} against {one:e}, {three:e}");
+    eprintln!(
+        "Bar struck at its centre: modes 1–3 at {:.1}, {:.1}, {:.1} dB",
+        20.0 * one.log10(),
+        20.0 * two.log10(),
+        20.0 * three.log10()
+    );
+    assert!(
+        two < 1e-5 * one.min(three),
+        "mode 2 {two:e} against {one:e}, {three:e}"
+    );
 }
 
 #[test]
 fn block_and_tick_agree_bit_for_bit() {
     let mut a = bar(Boundary::Free, 880.0);
     let mut b = a.clone();
-    let input: Vec<f32> = (0..1_000).map(|i| (((i * 7919) % 211) as f32 / 105.0 - 1.0) * 0.5).collect();
+    let input: Vec<f32> = (0..1_000)
+        .map(|i| (((i * 7919) % 211) as f32 / 105.0 - 1.0) * 0.5)
+        .collect();
     let ticked: Vec<f32> = input.iter().map(|&x| a.tick(x)).collect();
     let mut blocked = input.clone();
     for chunk in blocked.chunks_mut(29) {

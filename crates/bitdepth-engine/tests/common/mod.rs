@@ -13,7 +13,9 @@ pub struct Noise {
 
 impl Noise {
     pub fn new(seed: u32) -> Self {
-        Self { state: seed.wrapping_mul(2_654_435_761) | 1 }
+        Self {
+            state: seed.wrapping_mul(2_654_435_761) | 1,
+        }
     }
 }
 
@@ -43,7 +45,10 @@ pub struct Latent {
 
 impl Latent {
     pub fn new(channels: usize, latency: u32) -> Self {
-        Self { line: Delay::new(channels, latency as usize), latency }
+        Self {
+            line: Delay::new(channels, latency as usize),
+            latency,
+        }
     }
 }
 
@@ -86,7 +91,10 @@ pub struct OnePole {
 
 impl OnePole {
     pub fn new(coef: f32, channels: usize) -> Self {
-        Self { coef, state: vec![0.0; channels] }
+        Self {
+            coef,
+            state: vec![0.0; channels],
+        }
     }
 }
 
@@ -130,7 +138,12 @@ impl Processor for Probe {
 
 /// Render `blocks` blocks of `frames` frames to `channels` outputs,
 /// returning each channel's concatenated samples.
-pub fn render(audio: &mut AudioEngine, blocks: usize, frames: usize, channels: usize) -> Vec<Vec<f32>> {
+pub fn render(
+    audio: &mut AudioEngine,
+    blocks: usize,
+    frames: usize,
+    channels: usize,
+) -> Vec<Vec<f32>> {
     let mut all = vec![Vec::with_capacity(blocks * frames); channels];
     let mut bufs = vec![vec![0.0f32; frames]; channels];
     for _ in 0..blocks {
@@ -189,7 +202,9 @@ impl Fan {
             nested: false,
             parts: Vec::new(),
             hits: (0..tasks).map(|_| AtomicU32::new(0)).collect(),
-            threads: (0..tasks).map(|_| std::sync::atomic::AtomicUsize::new(0)).collect(),
+            threads: (0..tasks)
+                .map(|_| std::sync::atomic::AtomicUsize::new(0))
+                .collect(),
         }
     }
 
@@ -210,13 +225,17 @@ impl Processor for Fan {
         let (n, tasks) = (cx.frames, self.tasks);
         let pool = cx.pool;
         for c in 0..cx.outputs.len() {
-            let input: &[f32] = cx.inputs.get(c % cx.inputs.len().max(1)).map_or(&[], |x| &x[..n]);
+            let input: &[f32] = cx
+                .inputs
+                .get(c % cx.inputs.len().max(1))
+                .map_or(&[], |x| &x[..n]);
             let parts = Parts(self.parts.as_mut_ptr());
             let (hits, threads, spin, nested) = (&self.hits, &self.threads, self.spin, self.nested);
             let task = |t: u32| {
                 let start = std::time::Instant::now();
                 // SAFETY: task `t` owns part `t` (see `Parts`).
-                let part = unsafe { std::slice::from_raw_parts_mut(parts.get().add(t as usize * n), n) };
+                let part =
+                    unsafe { std::slice::from_raw_parts_mut(parts.get().add(t as usize * n), n) };
                 let k = (t + 1) as f32 / tasks as f32;
                 for (i, p) in part.iter_mut().enumerate() {
                     let x = input.get(i).copied().unwrap_or(0.25) * k;

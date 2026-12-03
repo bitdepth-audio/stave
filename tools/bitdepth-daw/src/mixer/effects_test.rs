@@ -23,20 +23,30 @@ impl Window {
         };
         let meters = studio::meters(&self.st);
         self.ctx.run(input, |ctx| {
-            egui::CentralPanel::default().frame(egui::Frame::none().fill(crate::theme::PANEL).inner_margin(8.0)).show(
-                ctx,
-                |ui| {
-                    let cx = Ctx { io: &s.io, output: &s.device.output, rec_db: -60.0, meters: &meters, flash: None };
+            egui::CentralPanel::default()
+                .frame(
+                    egui::Frame::none()
+                        .fill(crate::theme::PANEL)
+                        .inner_margin(8.0),
+                )
+                .show(ctx, |ui| {
+                    let cx = Ctx {
+                        io: &s.io,
+                        output: &s.device.output,
+                        rec_db: -60.0,
+                        meters: &meters,
+                        flash: None,
+                    };
                     self.mixer.show(ui, &s, &self.st, &cx);
                     if self.mixer.detail == Detail::Effects {
                         let full = ui.max_rect();
-                        let body = Rect::from_min_max(pos2(full.left(), full.top() + BAR_H), full.max);
+                        let body =
+                            Rect::from_min_max(pos2(full.left(), full.top() + BAR_H), full.max);
                         self.mixer.effects(ui, body, &s, &self.st);
                     }
                     self.mixer.picker(ui.ctx(), &self.st);
                     self.mixer.channel_window(ui.ctx(), &s, &self.st);
-                },
-            );
+                });
         })
     }
 
@@ -96,10 +106,17 @@ fn mixer_opens_insert_on_its_own_track_and_edits_the_real_controls() {
     let plugins = studio::installed(&st);
     let mut chain = Vec::new();
     for name in ["Heirloom", "Shiver", "Ribbon"] {
-        let plugin = plugins.iter().find(|p| p.name.eq_ignore_ascii_case(name) && p.format == "VST3").unwrap();
+        let plugin = plugins
+            .iter()
+            .find(|p| p.name.eq_ignore_ascii_case(name) && p.format == "VST3")
+            .unwrap();
         chain.push(studio::add_insert(&st, guitar, &plugin.id).unwrap());
     }
-    let mut window = Window { ctx: Default::default(), mixer: Default::default(), st };
+    let mut window = Window {
+        ctx: Default::default(),
+        mixer: Default::default(),
+        st,
+    };
     window.frame(vec![]);
     // The mixer click must follow the clicked strip, even if another track was selected.
     window.click_label("Shiver");
@@ -114,13 +131,20 @@ fn mixer_opens_insert_on_its_own_track_and_edits_the_real_controls() {
     assert!(!studio::snapshot(&window.st).tracks[0].inserts[1].bypass);
 
     let params = studio::insert_parameters(&window.st, guitar, chain[1]).unwrap();
-    let first = params.iter().find(|p| !p.read_only && p.steps == 0).unwrap();
+    let first = params
+        .iter()
+        .find(|p| !p.read_only && p.steps == 0)
+        .unwrap();
     let label = window.label(&first.name);
     let click_x = if first.value > 0.5 { 32.0 } else { 105.0 };
     window.click(pos2(label.left() + click_x, label.bottom() + 26.0));
     let updated = studio::insert_parameters(&window.st, guitar, chain[1]).unwrap();
     let after = updated.iter().find(|p| p.index == first.index).unwrap();
-    assert!((first.value - after.value).abs() > 0.01, "{} slider did not change", first.name);
+    assert!(
+        (first.value - after.value).abs() > 0.01,
+        "{} slider did not change",
+        first.name
+    );
 
     window.click_label("Ribbon");
     assert_eq!(window.mixer.focus, Some(chain[2]));
@@ -133,7 +157,11 @@ fn mixer_opens_insert_on_its_own_track_and_edits_the_real_controls() {
     assert!(window.mixer.picking(), "opening click dismissed the picker");
     window.frame(vec![Event::Text("ribb".into())]);
     window.click_label("Ribbon");
-    let return_track = studio::snapshot(&window.st).tracks.into_iter().find(|t| t.id == guitar_return).unwrap();
+    let return_track = studio::snapshot(&window.st)
+        .tracks
+        .into_iter()
+        .find(|t| t.id == guitar_return)
+        .unwrap();
     assert_eq!(return_track.inserts.len(), 1);
     assert_eq!(window.mixer.focus, Some(return_track.inserts[0].uid));
     assert!(window.mixer.error.is_none());
@@ -177,7 +205,9 @@ fn arrangement_fx_button_selects_the_clicked_track() {
         .shapes
         .iter()
         .filter_map(|s| match &s.shape {
-            egui::Shape::Text(t) if t.galley.text() == "FX" => Some(t.visual_bounding_rect().center()),
+            egui::Shape::Text(t) if t.galley.text() == "FX" => {
+                Some(t.visual_bounding_rect().center())
+            }
             _ => None,
         })
         .collect();
@@ -205,9 +235,16 @@ fn mixer_creates_and_repatches_real_instrument_outputs() {
     let st = studio::effects_test::open_studio(&dir);
     let source = studio::new_track(&st, Kind::Midi);
     let plugins = studio::installed(&st);
-    let plugin = plugins.iter().find(|p| p.name == "Superior Drummer 3" && p.format == "VST3").unwrap();
+    let plugin = plugins
+        .iter()
+        .find(|p| p.name == "Superior Drummer 3" && p.format == "VST3")
+        .unwrap();
     let uid = studio::add_insert(&st, source, &plugin.id).unwrap();
-    let mut window = Window { ctx: Default::default(), mixer: Default::default(), st };
+    let mut window = Window {
+        ctx: Default::default(),
+        mixer: Default::default(),
+        st,
+    };
     window.click_label("I/O");
     window.click_label("Stereo");
     window.click_label("Create six drum channels");
@@ -215,7 +252,11 @@ fn mixer_creates_and_repatches_real_instrument_outputs() {
     let s = studio::snapshot(&window.st);
     let kick = s.tracks.iter().find(|t| t.name == "Kick").unwrap().id;
     let hat = s.tracks.iter().find(|t| t.name == "Hats").unwrap().id;
-    let input = crate::session::PluginInput { track: source, insert: uid, bus: 0 };
+    let input = crate::session::PluginInput {
+        track: source,
+        insert: uid,
+        bus: 0,
+    };
     let label = |pair| super::controls::short(&format!("{pair} · Superior Drummer 3"), 14);
     window.click_label("Kick");
     assert_eq!(studio::snapshot(&window.st).selected, Some(kick));
@@ -224,8 +265,17 @@ fn mixer_creates_and_repatches_real_instrument_outputs() {
     window.click_label(&label("5/6"));
     window.click_label("Stereo 1/2");
     let s = studio::snapshot(&window.st);
-    assert_eq!(s.tracks.iter().find(|t| t.id == hat).unwrap().plugin_input, Some(input));
-    assert!(s.tracks.iter().find(|t| t.id == kick).unwrap().plugin_input.is_none());
+    assert_eq!(
+        s.tracks.iter().find(|t| t.id == hat).unwrap().plugin_input,
+        Some(input)
+    );
+    assert!(s
+        .tracks
+        .iter()
+        .find(|t| t.id == kick)
+        .unwrap()
+        .plugin_input
+        .is_none());
     drop(window);
     std::fs::remove_dir_all(dir).unwrap();
 }
@@ -239,26 +289,35 @@ fn channel_strip_pointer_controls_follow_selection_and_save() {
     studio::rename(&st, a, "Clean guitar");
     studio::rename(&st, b, "Drum bus");
     studio::select(&st, a);
-    let mut w = Window { ctx: Default::default(), mixer: Default::default(), st };
+    let mut w = Window {
+        ctx: Default::default(),
+        mixer: Default::default(),
+        st,
+    };
     w.frame(vec![]);
     w.click_label("Strip");
     assert_eq!(studio::snapshot(&w.st).strip_view, Some(a));
     w.frame(vec![]);
     w.label("Channel strip · Clean guitar");
     w.label("Waiting for pitch");
-    for band in ["80 Hz", "250 Hz", "630 Hz", "1.6k", "4k", "10k"] { w.label(band); }
+    for band in ["80 Hz", "250 Hz", "630 Hz", "1.6k", "4k", "10k"] {
+        w.label(band);
+    }
     w.click_label("Graphic EQ");
     w.click_label("Compressor");
     w.label("Pan");
     let s = studio::snapshot(&w.st);
-    let edited = s.tracks.iter().find(|t|t.id==a).unwrap();
+    let edited = s.tracks.iter().find(|t| t.id == a).unwrap();
     assert!(edited.strip.eq && edited.strip.comp);
-    assert!(s.tracks.iter().find(|t|t.id==b).unwrap().strip.neutral());
-    studio::select(&w.st,b);
+    assert!(s.tracks.iter().find(|t| t.id == b).unwrap().strip.neutral());
+    studio::select(&w.st, b);
     w.frame(vec![]);
     w.label("Channel strip · Drum bus");
-    assert_eq!(studio::selected_tuner(&w.st).unwrap(),b);
-    studio::request(&w.st,studio::Op::Save).unwrap();
-    let restored=crate::projects::read(&dir).unwrap();
-    assert_eq!(restored.tracks.iter().find(|t|t.id==a).unwrap().strip,edited.strip);
+    assert_eq!(studio::selected_tuner(&w.st).unwrap(), b);
+    studio::request(&w.st, studio::Op::Save).unwrap();
+    let restored = crate::projects::read(&dir).unwrap();
+    assert_eq!(
+        restored.tracks.iter().find(|t| t.id == a).unwrap().strip,
+        edited.strip
+    );
 }

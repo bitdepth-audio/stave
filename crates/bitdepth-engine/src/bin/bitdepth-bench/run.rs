@@ -75,5 +75,12 @@ pub fn run(shape: Shape, frames: usize, exec: ExecMode, seconds: f64) -> Row {
         ExecMode::Serial => ("serial".to_string(), 1),
         ExecMode::Parallel { workers, wait } => (wait.label().to_string(), workers),
     };
-    Row { graph: shape.name(), frames, mode, workers, stats, cpu_us: cpu.as_secs_f64() * 1e6 / blocks as f64 }
+    Row {
+        graph: shape.name(),
+        frames,
+        mode,
+        workers,
+        stats,
+        cpu_us: cpu.as_secs_f64() * 1e6 / blocks as f64,
+    }
 }

@@ -10,17 +10,32 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use assert_no_alloc::{assert_no_alloc, AllocDisabler};
-use bitdepth_engine::{AudioEngine, Engine, EngineConfig, EngineHandle, ExecMode, Gain, GraphDesc, NodeId, WaitStrategy};
+use bitdepth_engine::{
+    AudioEngine, Engine, EngineConfig, EngineHandle, ExecMode, Gain, GraphDesc, NodeId,
+    WaitStrategy,
+};
 use common::{Fan, Noise};
 
 #[global_allocator]
 static A: AllocDisabler = AllocDisabler;
 
 const PARALLEL: [ExecMode; 4] = [
-    ExecMode::Parallel { workers: 4, wait: WaitStrategy::Spin },
-    ExecMode::Parallel { workers: 4, wait: WaitStrategy::SpinYield },
-    ExecMode::Parallel { workers: 4, wait: WaitStrategy::HYBRID },
-    ExecMode::Parallel { workers: 3, wait: WaitStrategy::Park },
+    ExecMode::Parallel {
+        workers: 4,
+        wait: WaitStrategy::Spin,
+    },
+    ExecMode::Parallel {
+        workers: 4,
+        wait: WaitStrategy::SpinYield,
+    },
+    ExecMode::Parallel {
+        workers: 4,
+        wait: WaitStrategy::HYBRID,
+    },
+    ExecMode::Parallel {
+        workers: 3,
+        wait: WaitStrategy::Park,
+    },
 ];
 
 /// `tracks` chains of noise → `fans[t]` → master (node 1, the output).
@@ -28,7 +43,10 @@ fn graph(fans: Vec<Fan>) -> GraphDesc {
     let mut g = GraphDesc::new();
     for (t, fan) in fans.into_iter().enumerate() {
         let (src, f) = (NodeId(100 + t as u64), NodeId(200 + t as u64));
-        g.add(src, 0, 2, Noise::new(t as u32 + 1)).add(f, 2, 2, fan).connect(src, f).connect(f, NodeId(1));
+        g.add(src, 0, 2, Noise::new(t as u32 + 1))
+            .add(f, 2, 2, fan)
+            .connect(src, f)
+            .connect(f, NodeId(1));
     }
     g.add(NodeId(1), 2, 2, Gain::new(0.5)).set_output(NodeId(1));
     g
@@ -58,7 +76,13 @@ fn blocks(a: &mut AudioEngine, n: usize, mut bits: Option<&mut Vec<u32>>) {
 
 #[test]
 fn every_task_runs_once_per_call() {
-    let modes = [ExecMode::Serial, ExecMode::Parallel { workers: 1, wait: WaitStrategy::Spin }];
+    let modes = [
+        ExecMode::Serial,
+        ExecMode::Parallel {
+            workers: 1,
+            wait: WaitStrategy::Spin,
+        },
+    ];
     for exec in modes.into_iter().chain(PARALLEL) {
         let fan = Fan::new(16, 0);
         let hits = fan.hits.clone();
@@ -66,7 +90,10 @@ fn every_task_runs_once_per_call() {
         h.submit(graph(vec![fan])).unwrap();
         blocks(&mut a, 50, None);
         // Two output channels: two fan-outs per block.
-        assert!(hits.iter().all(|x| x.load(Ordering::Relaxed) == 100), "{exec:?}: {hits:?}");
+        assert!(
+            hits.iter().all(|x| x.load(Ordering::Relaxed) == 100),
+            "{exec:?}: {hits:?}"
+        );
     }
 }
 
@@ -93,14 +120,27 @@ fn concurrent_and_nested_fan_outs_finish() {
         std::thread::spawn(move || {
             // Four busy workers, every one fanning out at once, tasks
             // fanning out again inside.
-            let fans: Vec<Fan> = (0..8).map(|t| if t % 2 == 0 { Fan::new(8, 20).nested() } else { Fan::new(8, 20) }).collect();
+            let fans: Vec<Fan> = (0..8)
+                .map(|t| {
+                    if t % 2 == 0 {
+                        Fan::new(8, 20).nested()
+                    } else {
+                        Fan::new(8, 20)
+                    }
+                })
+                .collect();
             let hits: Vec<_> = fans.iter().map(|f| f.hits.clone()).collect();
             let (mut h, mut a) = engine(exec);
             h.submit(graph(fans)).unwrap();
             blocks(&mut a, 100, None);
-            let _ = tx.send(hits.iter().all(|hs| hs.iter().all(|x| x.load(Ordering::Relaxed) == 200)));
+            let _ = tx.send(
+                hits.iter()
+                    .all(|hs| hs.iter().all(|x| x.load(Ordering::Relaxed) == 200)),
+            );
         });
-        let ok = rx.recv_timeout(Duration::from_secs(60)).unwrap_or_else(|_| panic!("{exec:?}: deadlock"));
+        let ok = rx
+            .recv_timeout(Duration::from_secs(60))
+            .unwrap_or_else(|_| panic!("{exec:?}: deadlock"));
         assert!(ok, "{exec:?}: a task ran the wrong number of times");
     }
 }
@@ -109,7 +149,8 @@ fn concurrent_and_nested_fan_outs_finish() {
 fn fan_out_does_not_allocate_on_the_audio_thread() {
     for exec in PARALLEL {
         let (mut h, mut a) = engine(exec);
-        h.submit(graph((0..4).map(|_| Fan::new(8, 5)).collect())).unwrap();
+        h.submit(graph((0..4).map(|_| Fan::new(8, 5)).collect()))
+            .unwrap();
         blocks(&mut a, 5, None);
         assert_no_alloc(|| blocks(&mut a, 200, None));
     }
@@ -117,7 +158,17 @@ fn fan_out_does_not_allocate_on_the_audio_thread() {
 
 #[test]
 fn fan_out_matches_serial_bit_for_bit() {
-    let fans = || (0..6).map(|t| if t == 3 { Fan::new(5, 0).nested() } else { Fan::new(3 + t, 0) }).collect();
+    let fans = || {
+        (0..6)
+            .map(|t| {
+                if t == 3 {
+                    Fan::new(5, 0).nested()
+                } else {
+                    Fan::new(3 + t, 0)
+                }
+            })
+            .collect()
+    };
     let render = |exec| {
         let (mut h, mut a) = engine(exec);
         h.submit(graph(fans())).unwrap();

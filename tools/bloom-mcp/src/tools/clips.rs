@@ -5,7 +5,9 @@ use std::path::Path;
 
 use serde_json::{json, Value};
 
-use super::args::{clip, clip_ids, clip_span, need_id, need_num, need_text, new_clips, num, track, track_id};
+use super::args::{
+    clip, clip_ids, clip_span, need_id, need_num, need_text, new_clips, num, track, track_id,
+};
 use super::schema::{self, beat, object, string};
 use super::Tool;
 use crate::bloom::Bloom;
@@ -52,14 +54,20 @@ fn placed(state: &Value, id: u64) -> Result<Value, String> {
     let (t, c) = clip(state, id as u32)?;
     let (a, b) = clip_span(state, c);
     let r = |x: f64| (x * 1000.0).round() / 1000.0;
-    Ok(json!({ "clip": id, "track": t["id"], "start_beat": r(a), "end_beat": r(b), "position": super::view::bar_beat(state, a) }))
+    Ok(
+        json!({ "clip": id, "track": t["id"], "start_beat": r(a), "end_beat": r(b), "position": super::view::bar_beat(state, a) }),
+    )
 }
 
 fn midi_track(state: &Value, a: &Value) -> Result<u32, String> {
     let id = track_id(state, a, "track")?;
     let t = track(state, &json!(id))?;
     if t["kind"] != "midi" {
-        return Err(format!("track {id} \"{}\" is a {} track: MIDI clips go on MIDI tracks (add_track kind midi)", t["name"].as_str().unwrap_or(""), t["kind"].as_str().unwrap_or("")));
+        return Err(format!(
+            "track {id} \"{}\" is a {} track: MIDI clips go on MIDI tracks (add_track kind midi)",
+            t["name"].as_str().unwrap_or(""),
+            t["kind"].as_str().unwrap_or("")
+        ));
     }
     Ok(id)
 }
@@ -78,9 +86,26 @@ fn add_midi_clip(b: &mut Bloom, a: &Value) -> Result<Value, String> {
     let ns = notes::parse_all(a.get("notes"))?;
     let past = ns.iter().filter(|n| n.beat >= len).count();
     let before = clip_ids(&state);
-    let after = b.post("/api/midi", &[("track", tid.to_string()), ("start", start.to_string()), ("beats", len.to_string()), ("notes", notes::wire_all(&ns))])?;
+    let after = b.post(
+        "/api/midi",
+        &[
+            ("track", tid.to_string()),
+            ("start", start.to_string()),
+            ("beats", len.to_string()),
+            ("notes", notes::wire_all(&ns)),
+        ],
+    )?;
     let fresh = new_clips(&before, &after);
-    let id = fresh.iter().copied().find(|id| clip(&after, *id as u32).is_ok_and(|(t, c)| t["id"].as_u64() == Some(u64::from(tid)) && (c["start"].as_f64().unwrap_or(-1.0) - start).abs() < 1e-9)).ok_or("Bloom did not make the clip")?;
+    let id = fresh
+        .iter()
+        .copied()
+        .find(|id| {
+            clip(&after, *id as u32).is_ok_and(|(t, c)| {
+                t["id"].as_u64() == Some(u64::from(tid))
+                    && (c["start"].as_f64().unwrap_or(-1.0) - start).abs() < 1e-9
+            })
+        })
+        .ok_or("Bloom did not make the clip")?;
     let mut out = placed(&after, id)?;
     out["notes"] = json!(ns.len());
     if past > 0 {
@@ -94,10 +119,15 @@ fn set_notes(b: &mut Bloom, a: &Value) -> Result<Value, String> {
     let state = b.state()?;
     let (t, _) = clip(&state, id)?;
     if t["kind"] != "midi" {
-        return Err(format!("clip {id} is an audio clip: only MIDI clips hold notes"));
+        return Err(format!(
+            "clip {id} is an audio clip: only MIDI clips hold notes"
+        ));
     }
     let ns = notes::parse_all(a.get("notes").or(Some(&json!([]))))?;
-    b.post("/api/midi", &[("clip", id.to_string()), ("notes", notes::wire_all(&ns))])?;
+    b.post(
+        "/api/midi",
+        &[("clip", id.to_string()), ("notes", notes::wire_all(&ns))],
+    )?;
     Ok(json!({ "clip": id, "notes": ns.len() }))
 }
 
@@ -116,14 +146,23 @@ fn import_audio(b: &mut Bloom, a: &Value) -> Result<Value, String> {
         Some(r) => {
             let t = track(&state, r)?;
             if t["kind"] != "audio" {
-                return Err(format!("track {} is a {} track: audio goes on audio tracks (or pass \"new\")", t["id"], t["kind"].as_str().unwrap_or("")));
+                return Err(format!(
+                    "track {} is a {} track: audio goes on audio tracks (or pass \"new\")",
+                    t["id"],
+                    t["kind"].as_str().unwrap_or("")
+                ));
             }
             t["id"].to_string()
         }
     };
     let at = num(a, "start_beat")?.unwrap_or(0.0).max(0.0);
-    let r = b.post("/api/import", &[("track", target), ("file", file), ("beat", at.to_string())])?;
-    let id = r["clip"].as_u64().ok_or("Bloom did not say which clip it made")?;
+    let r = b.post(
+        "/api/import",
+        &[("track", target), ("file", file), ("beat", at.to_string())],
+    )?;
+    let id = r["clip"]
+        .as_u64()
+        .ok_or("Bloom did not say which clip it made")?;
     placed(&b.state()?, id)
 }
 
@@ -139,14 +178,28 @@ fn move_clip(b: &mut Bloom, a: &Value) -> Result<Value, String> {
         Some(r) => {
             let dest = track(&state, r)?;
             if dest["kind"] != t["kind"] {
-                return Err(format!("clip {id} is on a {} track and cannot move to {} track {}", t["kind"].as_str().unwrap_or(""), dest["kind"].as_str().unwrap_or(""), dest["id"]));
+                return Err(format!(
+                    "clip {id} is on a {} track and cannot move to {} track {}",
+                    t["kind"].as_str().unwrap_or(""),
+                    dest["kind"].as_str().unwrap_or(""),
+                    dest["id"]
+                ));
             }
             dest["id"].as_u64().unwrap_or(0)
         }
         None => t["id"].as_u64().unwrap_or(0),
     };
-    let after = b.post("/api/clip", &[("clip", id.to_string()), ("op", "move".into()), ("track", to.to_string()), ("start", start.to_string())])?;
-    placed(&after, u64::from(id)).map_err(|_| format!("Bloom did not move clip {id} (is the track frozen?)"))
+    let after = b.post(
+        "/api/clip",
+        &[
+            ("clip", id.to_string()),
+            ("op", "move".into()),
+            ("track", to.to_string()),
+            ("start", start.to_string()),
+        ],
+    )?;
+    placed(&after, u64::from(id))
+        .map_err(|_| format!("Bloom did not move clip {id} (is the track frozen?)"))
 }
 
 fn split_clip(b: &mut Bloom, a: &Value) -> Result<Value, String> {
@@ -156,11 +209,23 @@ fn split_clip(b: &mut Bloom, a: &Value) -> Result<Value, String> {
     let (_, c) = clip(&state, id)?;
     let (s, e) = clip_span(&state, c);
     if !(s < at && at < e) {
-        return Err(format!("beat {at} is not inside clip {id} (beats {s} to {e})"));
+        return Err(format!(
+            "beat {at} is not inside clip {id} (beats {s} to {e})"
+        ));
     }
     let before = clip_ids(&state);
-    let after = b.post("/api/clip", &[("clip", id.to_string()), ("op", "split".into()), ("at", at.to_string())])?;
-    let right = new_clips(&before, &after).first().copied().ok_or_else(|| format!("Bloom did not split clip {id} (is the track frozen?)"))?;
+    let after = b.post(
+        "/api/clip",
+        &[
+            ("clip", id.to_string()),
+            ("op", "split".into()),
+            ("at", at.to_string()),
+        ],
+    )?;
+    let right = new_clips(&before, &after)
+        .first()
+        .copied()
+        .ok_or_else(|| format!("Bloom did not split clip {id} (is the track frozen?)"))?;
     Ok(json!({ "left": placed(&after, u64::from(id))?, "right": placed(&after, right)? }))
 }
 
@@ -169,13 +234,27 @@ fn duplicate_clip(b: &mut Bloom, a: &Value) -> Result<Value, String> {
     let state = b.state()?;
     clip(&state, id)?;
     let before = clip_ids(&state);
-    let after = b.post("/api/clip", &[("clip", id.to_string()), ("op", "duplicate".into())])?;
-    let copy = new_clips(&before, &after).first().copied().ok_or_else(|| format!("Bloom did not duplicate clip {id} (is the track frozen?)"))?;
+    let after = b.post(
+        "/api/clip",
+        &[("clip", id.to_string()), ("op", "duplicate".into())],
+    )?;
+    let copy = new_clips(&before, &after)
+        .first()
+        .copied()
+        .ok_or_else(|| format!("Bloom did not duplicate clip {id} (is the track frozen?)"))?;
     let after = match num(a, "start_beat")? {
         Some(at) => {
             let (t, _) = clip(&after, copy as u32)?;
             let track = t["id"].to_string();
-            b.post("/api/clip", &[("clip", copy.to_string()), ("op", "move".into()), ("track", track), ("start", at.max(0.0).to_string())])?
+            b.post(
+                "/api/clip",
+                &[
+                    ("clip", copy.to_string()),
+                    ("op", "move".into()),
+                    ("track", track),
+                    ("start", at.max(0.0).to_string()),
+                ],
+            )?
         }
         None => after,
     };
@@ -186,9 +265,14 @@ fn delete_clip(b: &mut Bloom, a: &Value) -> Result<Value, String> {
     let id = need_id(a, "clip")?;
     let state = b.state()?;
     clip(&state, id)?;
-    let after = b.post("/api/clip", &[("clip", id.to_string()), ("op", "delete".into())])?;
+    let after = b.post(
+        "/api/clip",
+        &[("clip", id.to_string()), ("op", "delete".into())],
+    )?;
     if clip(&after, id).is_ok() {
-        return Err(format!("Bloom did not delete clip {id} (is the track frozen?)"));
+        return Err(format!(
+            "Bloom did not delete clip {id} (is the track frozen?)"
+        ));
     }
     Ok(json!({ "deleted": id }))
 }

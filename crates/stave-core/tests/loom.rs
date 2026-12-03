@@ -44,7 +44,9 @@ fn claim_is_mutually_exclusive_and_ordered() {
         let expected = u64::from(main_won) + u64::from(thread_won);
         // Re-claim from this thread: must succeed now and observe the
         // full history (Acquire pairs with both Releases).
-        let held = cell.try_claim().expect("cell free after all guards dropped");
+        let held = cell
+            .try_claim()
+            .expect("cell free after all guards dropped");
         assert_eq!(*held, expected, "lost or duplicated increment");
     });
 }

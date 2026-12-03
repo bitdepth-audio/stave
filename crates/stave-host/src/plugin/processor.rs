@@ -8,7 +8,10 @@
 //! buffer is reserved at split time; a change or note past capacity is
 //! counted in [`HostStats`], never allocated for.
 
-use std::sync::{atomic::{AtomicUsize, Ordering}, Arc};
+use std::sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc,
+};
 
 use stave_vst3_sys::{
     AudioBusBuffers, IAudioProcessorVtbl, ProcessContext, ProcessData, PROCESS_MODE_REALTIME,
@@ -23,7 +26,7 @@ use super::loaded::{HostStats, Io};
 use super::midi_map::MidiMap;
 use super::transport::Transport;
 use crate::instance::{Layout, Tail};
-use crate::realtime::{block_length, Expression, ParamChange, Block, Processor, Reported};
+use crate::realtime::{block_length, Block, Expression, ParamChange, Processor, Reported};
 
 /// A split VST3's audio half (see the module).
 pub struct Vst3Processor {
@@ -74,7 +77,9 @@ impl Vst3Processor {
                 let c = params[i];
                 i += 1;
                 let offset = c.frame.min(last) as i32;
-                self.ids.get(c.index as usize).is_some_and(|&id| self.changes.push(id, offset, c.value))
+                self.ids
+                    .get(c.index as usize)
+                    .is_some_and(|&id| self.changes.push(id, offset, c.value))
             } else {
                 let x = expression[j];
                 j += 1;

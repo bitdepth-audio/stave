@@ -18,13 +18,28 @@ impl Studio {
     /// Reload every insert of insert `uid`'s plugin from `from` (a built
     /// bundle), or from a fresh copy of the installed plugin. Main thread
     /// only. Returns how many inserts reloaded.
-    pub(super) fn reload_plugin(&mut self, uid: u32, from: Option<PathBuf>) -> Result<usize, String> {
-        let plugin = self.tracks.iter().flat_map(|t| t.inserts.iter()).find(|i| i.uid == uid).map(|i| i.plugin.clone()).ok_or("the insert is gone")?;
+    pub(super) fn reload_plugin(
+        &mut self,
+        uid: u32,
+        from: Option<PathBuf>,
+    ) -> Result<usize, String> {
+        let plugin = self
+            .tracks
+            .iter()
+            .flat_map(|t| t.inserts.iter())
+            .find(|i| i.uid == uid)
+            .map(|i| i.plugin.clone())
+            .ok_or("the insert is gone")?;
         let bundle = match from {
             Some(b) => b,
-            None => install::copy_for_loading(Path::new(&plugin), &install::support().join("Loaded"))?,
+            None => {
+                install::copy_for_loading(Path::new(&plugin), &install::support().join("Loaded"))?
+            }
         };
-        let host = self.plugins.get().ok_or("plugins reload on the window's thread")?;
+        let host = self
+            .plugins
+            .get()
+            .ok_or("plugins reload on the window's thread")?;
         // Each insert's state as it plays now: what the new build restores.
         let mut uids = Vec::new();
         for ti in 0..self.tracks.len() {
@@ -51,10 +66,16 @@ impl Studio {
         self.rebuild();
         self.publish();
         self.notify();
-        let host = self.plugins.get().ok_or("plugins reload on the window's thread")?;
+        let host = self
+            .plugins
+            .get()
+            .ok_or("plugins reload on the window's thread")?;
         let missing = uids.iter().filter(|u| !host.loaded.contains_key(u)).count();
         if missing > 0 {
-            return Err(self.error.clone().unwrap_or_else(|| format!("{missing} of {} inserts did not open", uids.len())));
+            return Err(self
+                .error
+                .clone()
+                .unwrap_or_else(|| format!("{missing} of {} inserts did not open", uids.len())));
         }
         Ok(uids.len())
     }

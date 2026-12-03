@@ -2,9 +2,9 @@
 //! never panic when ticked before `prepare`.
 
 use core::num::NonZeroU32;
-use stave_dsp::{Biquad, Chain, FilterSpec, Loop, PerChannel, Stage, StageId, StageKind, Svf};
-use stave_dsp::units::Hz;
 use stave_dsp::units::hz;
+use stave_dsp::units::Hz;
+use stave_dsp::{Biquad, Chain, FilterSpec, Loop, PerChannel, Stage, StageId, StageKind, Svf};
 
 const BLOCK: usize = 64;
 
@@ -45,7 +45,10 @@ fn svf_recovers_from_one_nan() {
 
 #[test]
 fn biquad_recovers_from_one_nan() {
-    let mut f = Biquad::new(FilterSpec::Lowpass { frequency: Hz::new(800.0), q: 4.0 });
+    let mut f = Biquad::new(FilterSpec::Lowpass {
+        frequency: Hz::new(800.0),
+        q: 4.0,
+    });
     f.prepare(48_000.0);
     recovers(|x| f.tick(x), "biquad");
 }
@@ -78,7 +81,10 @@ fn chain_global_feedback_recovers_from_one_nan() {
         -0.4,
         a,
         StageId(0),
-        Some(FilterSpec::Highpass { frequency: Hz::new(100.0), q: 0.7 }),
+        Some(FilterSpec::Highpass {
+            frequency: Hz::new(100.0),
+            q: 0.7,
+        }),
     );
     c.prepare(48_000.0);
     recovers(|x| c.tick(x), "chain (filtered feedback)");

@@ -27,7 +27,11 @@ impl Rig {
         let apps = dir.join("Applications");
         std::fs::create_dir_all(&apps).unwrap();
         let installed = support::app(&apps, ID, "0.1.0");
-        Rig { dir, installed, server: Server::start() }
+        Rig {
+            dir,
+            installed,
+            server: Server::start(),
+        }
     }
 
     /// Publish a DMG of an app with this id and version, listed in the
@@ -45,16 +49,29 @@ impl Rig {
         }
         let len = bytes.len();
         self.server.put("Bitdepth.dmg", bytes);
-        let cast = format!(r#"{{"releases":[{{"version":"{listed}","url":"{}","sha256":"{sha}","size":{len},"minimum_macos":"11.0","notes":"Faster."}}]}}"#, self.server.url("Bitdepth.dmg"));
+        let cast = format!(
+            r#"{{"releases":[{{"version":"{listed}","url":"{}","sha256":"{sha}","size":{len},"minimum_macos":"11.0","notes":"Faster."}}]}}"#,
+            self.server.url("Bitdepth.dmg")
+        );
         self.server.put("appcast.json", cast.into_bytes());
     }
 
     fn updater(&self, trust: trust::Trust) -> Updater {
-        Updater::new(Config { trust, ..self.config() })
+        Updater::new(Config {
+            trust,
+            ..self.config()
+        })
     }
 
     fn config(&self) -> Config {
-        Config { appcast: self.server.url("appcast.json"), current: "0.1.0".parse().unwrap(), installed: Some(self.installed.clone()), state: self.dir.join("support/update.json"), cache: self.dir.join("cache"), trust: trust::codesign }
+        Config {
+            appcast: self.server.url("appcast.json"),
+            current: "0.1.0".parse().unwrap(),
+            installed: Some(self.installed.clone()),
+            state: self.dir.join("support/update.json"),
+            cache: self.dir.join("cache"),
+            trust: trust::codesign,
+        }
     }
 }
 
@@ -81,18 +98,41 @@ fn a_newer_release_is_offered_downloaded_checked_and_swapped_in_on_quit() {
     rig.publish(ID, "0.2.0", "0.2.0", false);
     let u = rig.updater(trust::codesign);
     u.check_now();
-    let Status::Available(r) = settle(&u) else { panic!("{:?}", u.status()) };
-    assert_eq!((r.version.to_string(), r.notes.as_str()), ("0.2.0".into(), "Faster."));
+    let Status::Available(r) = settle(&u) else {
+        panic!("{:?}", u.status())
+    };
+    assert_eq!(
+        (r.version.to_string(), r.notes.as_str()),
+        ("0.2.0".into(), "Faster.")
+    );
     u.install();
     assert!(matches!(settle(&u), Status::Ready(_)), "{:?}", u.status());
-    assert_eq!(version(&rig.installed), "0.1.0".parse().unwrap(), "nothing changes until quit");
-    assert!(stage::staging_dir(&rig.installed).join("Bloom.app").exists());
+    assert_eq!(
+        version(&rig.installed),
+        "0.1.0".parse().unwrap(),
+        "nothing changes until quit"
+    );
+    assert!(stage::staging_dir(&rig.installed)
+        .join("Bloom.app")
+        .exists());
     assert!(u.finish(false).unwrap());
     assert_eq!(version(&rig.installed), "0.2.0".parse().unwrap());
-    assert!(trust::codesign(&rig.installed).is_ok(), "the swapped-in app is whole");
-    assert!(!stage::staging_dir(&rig.installed).exists(), "the old app is gone");
+    assert!(
+        trust::codesign(&rig.installed).is_ok(),
+        "the swapped-in app is whole"
+    );
+    assert!(
+        !stage::staging_dir(&rig.installed).exists(),
+        "the old app is gone"
+    );
     assert!(!u.finish(false).unwrap(), "nothing left to install");
-    assert!(std::fs::read_dir(rig.dir.join("cache")).unwrap().next().is_none(), "the DMG is cleaned up");
+    assert!(
+        std::fs::read_dir(rig.dir.join("cache"))
+            .unwrap()
+            .next()
+            .is_none(),
+        "the DMG is cleaned up"
+    );
 }
 
 /// Install the published release and expect it refused with `why`,
@@ -100,7 +140,11 @@ fn a_newer_release_is_offered_downloaded_checked_and_swapped_in_on_quit() {
 fn refused(rig: &Rig, trust: trust::Trust, why: &str) {
     let u = rig.updater(trust);
     u.check_now();
-    assert!(matches!(settle(&u), Status::Available(_)), "{:?}", u.status());
+    assert!(
+        matches!(settle(&u), Status::Available(_)),
+        "{:?}",
+        u.status()
+    );
     u.install();
     match settle(&u) {
         Status::Failed(e) => assert!(e.contains(why), "{e}"),
@@ -140,7 +184,11 @@ fn an_app_changed_after_signing_is_refused() {
     let dir = support::scratch("broken-signature");
     let app = support::app(&dir, ID, "0.2.0");
     assert!(trust::codesign(&app).is_ok());
-    std::fs::write(app.join("Contents/MacOS/Bitdepth"), "#!/bin/sh\necho changed\n").unwrap();
+    std::fs::write(
+        app.join("Contents/MacOS/Bitdepth"),
+        "#!/bin/sh\necho changed\n",
+    )
+    .unwrap();
     assert!(trust::codesign(&app).unwrap_err().contains("signature"));
 }
 
@@ -150,7 +198,10 @@ fn a_skipped_release_is_not_offered_again_and_checks_wait_a_day() {
     rig.publish(ID, "0.2.0", "0.2.0", false);
     let u = rig.updater(trust::codesign);
     u.check_if_due();
-    assert!(matches!(settle(&u), Status::Available(_)), "the first check is due");
+    assert!(
+        matches!(settle(&u), Status::Available(_)),
+        "the first check is due"
+    );
     u.skip().unwrap();
     assert_eq!(u.status(), Status::Idle);
     u.check_if_due();
@@ -175,9 +226,14 @@ fn a_missing_appcast_or_a_copy_outside_an_app_fails_plainly() {
         s => panic!("{s:?}"),
     }
     rig.publish(ID, "0.2.0", "0.2.0", false);
-    let loose = Updater::new(Config { installed: None, ..rig.config() });
+    let loose = Updater::new(Config {
+        installed: None,
+        ..rig.config()
+    });
     loose.check_now();
     assert!(matches!(settle(&loose), Status::Available(_)));
     loose.install();
-    assert!(matches!(loose.status(), Status::Failed(e) if e.contains("not running from Bloom.app")));
+    assert!(
+        matches!(loose.status(), Status::Failed(e) if e.contains("not running from Bloom.app"))
+    );
 }

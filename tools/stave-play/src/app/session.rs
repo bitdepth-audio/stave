@@ -8,13 +8,13 @@
 use std::path::Path;
 use std::sync::atomic::Ordering;
 
-use stave_telemetry::Telemetry;
 use stave_host::config::HostConfig;
-use stave_host::param::{Param, ParamError};
 use stave_host::instance::Instance;
 use stave_host::opened::{OpenError, Opened};
-use stave_host::stages::CatalogHandle;
+use stave_host::param::{Param, ParamError};
 use stave_host::plugin::{ControllerHandle, LoadedPlugin};
+use stave_host::stages::CatalogHandle;
+use stave_telemetry::Telemetry;
 
 use bitdepth_editor::Editor;
 

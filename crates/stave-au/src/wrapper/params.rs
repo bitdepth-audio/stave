@@ -26,12 +26,17 @@ pub(crate) fn param<P: AuExport>(
     if scope != sys::kAudioUnitScope_Global {
         return Err(sys::kAudioUnitErr_InvalidScope);
     }
-    inst.params.by_id(ParamId(id)).ok_or(sys::kAudioUnitErr_InvalidParameter)
+    inst.params
+        .by_id(ParamId(id))
+        .ok_or(sys::kAudioUnitErr_InvalidParameter)
 }
 
 /// The global scope's parameter ids, in table order.
 pub(crate) fn list<P: AuExport>(inst: &Instance<P>) -> Vec<u32> {
-    (0..inst.params.count()).filter_map(|i| inst.params.by_index(i)).map(|p| p.meta().id.0).collect()
+    (0..inst.params.count())
+        .filter_map(|i| inst.params.by_index(i))
+        .map(|p| p.meta().id.0)
+        .collect()
 }
 
 /// A stepped param whose positions have names (an enum or a switch).
@@ -114,7 +119,11 @@ fn interned(label: &'static str) -> sys::CFStringRef {
 
 /// The names of a stepped param's positions, or `None`.
 pub(crate) fn value_strings(p: &dyn AnyParam) -> Option<Vec<&'static str>> {
-    indexed(p).then(|| (0..p.step_count()).map(|i| p.step_name(i).unwrap_or("")).collect())
+    indexed(p).then(|| {
+        (0..p.step_count())
+            .map(|i| p.step_name(i).unwrap_or(""))
+            .collect()
+    })
 }
 
 /// # Safety
@@ -196,7 +205,13 @@ pub(crate) unsafe extern "C" fn schedule_parameters<P: AuExport>(
             match e.eventType {
                 sys::kParameterEvent_Ramped => {
                     let r = e.eventValues.ramp;
-                    Scheduled::ramp(id, r.startBufferOffset, r.durationInFrames, f64::from(r.startValue), f64::from(r.endValue))
+                    Scheduled::ramp(
+                        id,
+                        r.startBufferOffset,
+                        r.durationInFrames,
+                        f64::from(r.startValue),
+                        f64::from(r.endValue),
+                    )
                 }
                 _ => {
                     let i = e.eventValues.immediate;
@@ -218,7 +233,9 @@ pub(crate) fn controller_of<P: AuExport>(inst: &Instance<P>) -> PluginController
         inst.params.clone(),
         inst.telemetry.clone(),
         inst.presets.clone(),
-        Box::new(AuGestures { unit: inst.unit.clone() }),
+        Box::new(AuGestures {
+            unit: inst.unit.clone(),
+        }),
     )
 }
 

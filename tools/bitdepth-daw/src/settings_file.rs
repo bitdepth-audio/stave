@@ -38,7 +38,12 @@ pub struct Bundle {
 impl Bundle {
     /// `prefs` (less this Mac's history) and `keymap` as a settings file.
     pub fn new(prefs: &Prefs, keymap: Option<Vec<KeyEntry>>) -> Bundle {
-        Bundle { format: FORMAT.into(), version: VERSION, prefs: prefs.portable(), keymap }
+        Bundle {
+            format: FORMAT.into(),
+            version: VERSION,
+            prefs: prefs.portable(),
+            keymap,
+        }
     }
 
     pub fn to_bytes(&self) -> Result<Vec<u8>, String> {
@@ -54,19 +59,24 @@ impl Bundle {
             format: Option<String>,
             version: Option<u32>,
         }
-        let head: Head = serde_json::from_slice(bytes).map_err(|e| format!("this is not a Bloom settings file ({e})"))?;
+        let head: Head = serde_json::from_slice(bytes)
+            .map_err(|e| format!("this is not a Bloom settings file ({e})"))?;
         if head.format.as_deref() != Some(FORMAT) {
             return Err("this is not a Bloom settings file".into());
         }
         match head.version {
-            Some(v) if v > VERSION => return Err(format!("these settings come from a newer Bloom (format {v}); update Bloom to import them")),
+            Some(v) if v > VERSION => return Err(format!(
+                "these settings come from a newer Bloom (format {v}); update Bloom to import them"
+            )),
             Some(_) => {}
             None => return Err("this settings file has no version".into()),
         }
-        let b: Bundle = serde_json::from_slice(bytes).map_err(|e| format!("the settings file could not be read: {e}"))?;
+        let b: Bundle = serde_json::from_slice(bytes)
+            .map_err(|e| format!("the settings file could not be read: {e}"))?;
         b.prefs.check()?;
         if let Some(k) = &b.keymap {
-            keys::Keymap::from_entries(k).map_err(|e| format!("the key commands cannot be used: {e}"))?;
+            keys::Keymap::from_entries(k)
+                .map_err(|e| format!("the key commands cannot be used: {e}"))?;
         }
         Ok(b)
     }
@@ -86,18 +96,26 @@ pub fn current_keymap() -> Result<Option<Vec<KeyEntry>>, String> {
 /// newest `KEEP` stay); returns the file written.
 pub fn backup(dir: &Path, current: &Bundle) -> Result<PathBuf, String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("could not make {}: {e}", dir.display()))?;
-    let file = dir.join(format!("Settings [{}].{EXTENSION}", crate::projects::backup::stamp()));
+    let file = dir.join(format!(
+        "Settings [{}].{EXTENSION}",
+        crate::projects::backup::stamp()
+    ));
     crate::projects::atomic::write(&file, &current.to_bytes()?)?;
     let mut all: Vec<PathBuf> = std::fs::read_dir(dir)
         .into_iter()
         .flatten()
         .flatten()
         .map(|e| e.path())
-        .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("Settings [") && n.ends_with(&format!("].{EXTENSION}"))))
+        .filter(|p| {
+            p.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+                n.starts_with("Settings [") && n.ends_with(&format!("].{EXTENSION}"))
+            })
+        })
         .collect();
     all.sort();
     for old in all.iter().take(all.len().saturating_sub(KEEP)) {
-        std::fs::remove_file(old).map_err(|e| format!("could not remove {}: {e}", old.display()))?;
+        std::fs::remove_file(old)
+            .map_err(|e| format!("could not remove {}: {e}", old.display()))?;
     }
     Ok(file)
 }
@@ -108,12 +126,15 @@ pub fn write_keymap(path: &Path, keymap: Option<&[KeyEntry]>) -> Result<(), Stri
     match keymap {
         Some(k) => {
             if let Some(dir) = path.parent() {
-                std::fs::create_dir_all(dir).map_err(|e| format!("could not make {}: {e}", dir.display()))?;
+                std::fs::create_dir_all(dir)
+                    .map_err(|e| format!("could not make {}: {e}", dir.display()))?;
             }
             crate::projects::atomic::write(path, &keys::file_bytes(k)?)
         }
         None => match std::fs::remove_file(path) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("could not remove {}: {e}", path.display())),
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                Err(format!("could not remove {}: {e}", path.display()))
+            }
             _ => Ok(()),
         },
     }
@@ -124,7 +145,10 @@ pub fn with_extension(path: PathBuf) -> PathBuf {
     if path.extension().is_some_and(|e| e == EXTENSION) {
         path
     } else {
-        let mut name = path.file_name().map(|n| n.to_os_string()).unwrap_or_default();
+        let mut name = path
+            .file_name()
+            .map(|n| n.to_os_string())
+            .unwrap_or_default();
         name.push(format!(".{EXTENSION}"));
         path.with_file_name(name)
     }
@@ -147,12 +171,18 @@ mod tests {
     #[test]
     fn settings_round_trip_without_open_recent() {
         let mut keymap = default_entries();
-        keymap.push(KeyEntry { keys: "cmd+alt+e".into(), command: Command::ExportSettings });
+        keymap.push(KeyEntry {
+            keys: "cmd+alt+e".into(),
+            command: Command::ExportSettings,
+        });
         let b = Bundle::new(&sample(), Some(keymap.clone()));
         let back = Bundle::parse(&b.to_bytes().unwrap()).unwrap();
         assert_eq!(back.prefs.device, sample().device);
         assert_eq!(back.prefs.library_roots, sample().library_roots);
-        assert!(back.prefs.recent.is_empty(), "this Mac's history stays on it");
+        assert!(
+            back.prefs.recent.is_empty(),
+            "this Mac's history stays on it"
+        );
         assert_eq!(back.keymap, Some(keymap));
         let defaults = Bundle::parse(&Bundle::new(&sample(), None).to_bytes().unwrap()).unwrap();
         assert_eq!(defaults.keymap, None);
@@ -160,17 +190,39 @@ mod tests {
 
     #[test]
     fn a_file_that_cannot_be_used_whole_is_refused() {
-        assert!(Bundle::parse(b"{}").unwrap_err().contains("not a Bloom settings file"));
+        assert!(Bundle::parse(b"{}")
+            .unwrap_err()
+            .contains("not a Bloom settings file"));
         assert!(Bundle::parse(b"nonsense").is_err());
-        assert!(Bundle::parse(br#"{"format":"bloom-settings"}"#).unwrap_err().contains("no version"));
-        assert!(Bundle::parse(br#"{"format":"bloom-settings","version":99,"prefs":{}}"#).unwrap_err().contains("newer Bloom"));
+        assert!(Bundle::parse(br#"{"format":"bloom-settings"}"#)
+            .unwrap_err()
+            .contains("no version"));
+        assert!(
+            Bundle::parse(br#"{"format":"bloom-settings","version":99,"prefs":{}}"#)
+                .unwrap_err()
+                .contains("newer Bloom")
+        );
         let mut bad = sample();
         bad.device.buffer_frames = 1;
-        assert!(Bundle::parse(&Bundle::new(&bad, None).to_bytes().unwrap()).unwrap_err().contains("buffer"));
-        let clash = vec![KeyEntry { keys: "cmd+s".into(), command: Command::SaveProject }, KeyEntry { keys: "cmd+s".into(), command: Command::Export }];
-        let mut v: serde_json::Value = serde_json::from_slice(&Bundle::new(&sample(), None).to_bytes().unwrap()).unwrap();
+        assert!(Bundle::parse(&Bundle::new(&bad, None).to_bytes().unwrap())
+            .unwrap_err()
+            .contains("buffer"));
+        let clash = vec![
+            KeyEntry {
+                keys: "cmd+s".into(),
+                command: Command::SaveProject,
+            },
+            KeyEntry {
+                keys: "cmd+s".into(),
+                command: Command::Export,
+            },
+        ];
+        let mut v: serde_json::Value =
+            serde_json::from_slice(&Bundle::new(&sample(), None).to_bytes().unwrap()).unwrap();
         v["keymap"] = serde_json::to_value(&clash).unwrap();
-        assert!(Bundle::parse(&serde_json::to_vec(&v).unwrap()).unwrap_err().contains("key commands"));
+        assert!(Bundle::parse(&serde_json::to_vec(&v).unwrap())
+            .unwrap_err()
+            .contains("key commands"));
         // Fields this build does not know (a later minor addition) do not stop the rest.
         v["keymap"] = serde_json::Value::Null;
         v["prefs"]["something_new"] = serde_json::json!(true);
@@ -205,7 +257,13 @@ mod tests {
 
     #[test]
     fn exported_files_get_the_extension() {
-        assert_eq!(with_extension(PathBuf::from("/x/Mine")), PathBuf::from("/x/Mine.bloomsettings"));
-        assert_eq!(with_extension(PathBuf::from("/x/Mine.bloomsettings")), PathBuf::from("/x/Mine.bloomsettings"));
+        assert_eq!(
+            with_extension(PathBuf::from("/x/Mine")),
+            PathBuf::from("/x/Mine.bloomsettings")
+        );
+        assert_eq!(
+            with_extension(PathBuf::from("/x/Mine.bloomsettings")),
+            PathBuf::from("/x/Mine.bloomsettings")
+        );
     }
 }

@@ -30,10 +30,16 @@ pub fn service_run_loop(period: Duration) {
         #[link(name = "CoreFoundation", kind = "framework")]
         unsafe extern "C" {
             static kCFRunLoopDefaultMode: *const std::ffi::c_void;
-            fn CFRunLoopRunInMode(mode: *const std::ffi::c_void, seconds: f64, return_after_source: u8) -> i32;
+            fn CFRunLoopRunInMode(
+                mode: *const std::ffi::c_void,
+                seconds: f64,
+                return_after_source: u8,
+            ) -> i32;
         }
         // SAFETY: the CLI owner thread services its own run loop using CoreFoundation's static mode.
-        unsafe { CFRunLoopRunInMode(kCFRunLoopDefaultMode, period.as_secs_f64(), 0); }
+        unsafe {
+            CFRunLoopRunInMode(kCFRunLoopDefaultMode, period.as_secs_f64(), 0);
+        }
     }
     // A run loop without sources may return immediately.
     thread::sleep(period.saturating_sub(start.elapsed()));
@@ -56,7 +62,10 @@ unsafe impl<T> Send for MainThread<T> {}
 
 impl<T> MainThread<T> {
     pub fn new(value: T) -> Self {
-        MainThread { owner: thread::current().id(), value }
+        MainThread {
+            owner: thread::current().id(),
+            value,
+        }
     }
 
     /// The value, if this is its thread.
@@ -99,7 +108,8 @@ impl Plugin {
             for index in 0..self.control.params().len() {
                 let id = self.control.params()[index].id.0;
                 if let Some(slot) = ins.values.get_mut(&id) {
-                    if let Some(value) = self.control.value(index as u32).filter(|v| v.is_finite()) {
+                    if let Some(value) = self.control.value(index as u32).filter(|v| v.is_finite())
+                    {
                         *slot = value;
                     }
                 }
@@ -164,7 +174,12 @@ impl Plugin {
                     continue;
                 }
                 if let Some(&value) = ins.values.get(&info.id.0) {
-                    if !changed_program && self.control.value(index as u32).is_some_and(|v| (v - value).abs() < 1e-9) {
+                    if !changed_program
+                        && self
+                            .control
+                            .value(index as u32)
+                            .is_some_and(|v| (v - value).abs() < 1e-9)
+                    {
                         continue;
                     }
                     changed_program |= program;
@@ -196,7 +211,14 @@ pub struct PluginHost {
 
 impl PluginHost {
     pub fn new() -> Self {
-        PluginHost { loaded: HashMap::new(), labels: Arc::default(), lingering: Vec::new(), blocked: crate::safe_mode::Blocklist::load(), failed: HashMap::new(), builds: HashMap::new() }
+        PluginHost {
+            loaded: HashMap::new(),
+            labels: Arc::default(),
+            lingering: Vec::new(),
+            blocked: crate::safe_mode::Blocklist::load(),
+            failed: HashMap::new(),
+            builds: HashMap::new(),
+        }
     }
 
     /// Open `plugin` from `bundle` from now on (a development build).
@@ -217,21 +239,43 @@ impl PluginHost {
     /// Open every insert the session has that is not loaded (restoring its
     /// state), and let go of the ones it no longer has. Returns the new
     /// processors, by insert uid, for the next graph build.
-    pub fn sync(&mut self, tracks: &[Track], catalog: &[PluginInfo], sample_rate: f64, max_block: usize, errors: &mut Vec<String>) -> HashMap<u32, Box<dyn Processor>> {
+    pub fn sync(
+        &mut self,
+        tracks: &[Track],
+        catalog: &[PluginInfo],
+        sample_rate: f64,
+        max_block: usize,
+        errors: &mut Vec<String>,
+    ) -> HashMap<u32, Box<dyn Processor>> {
         let want: Vec<&Insert> = tracks.iter().flat_map(|t| t.inserts.iter()).collect();
-        let instruments: Vec<u32> = tracks.iter().filter(|t| t.kind == Kind::Midi).filter_map(|t| t.inserts.first()).map(|i| i.uid).collect();
+        let instruments: Vec<u32> = tracks
+            .iter()
+            .filter(|t| t.kind == Kind::Midi)
+            .filter_map(|t| t.inserts.first())
+            .map(|i| i.uid)
+            .collect();
         let keep: Vec<u32> = want.iter().map(|i| i.uid).collect();
-        for uid in self.loaded.keys().copied().filter(|u| !keep.contains(u)).collect::<Vec<_>>() {
+        for uid in self
+            .loaded
+            .keys()
+            .copied()
+            .filter(|u| !keep.contains(u))
+            .collect::<Vec<_>>()
+        {
             if let Some(p) = self.loaded.remove(&uid) {
                 Arc::make_mut(&mut self.labels).remove(&uid);
                 self.lingering.push((Instant::now(), p));
             }
         }
         self.lingering.retain(|(at, _)| at.elapsed() < LINGER);
-        self.failed.retain(|uid, plugin| want.iter().any(|i| i.uid == *uid && i.plugin == *plugin));
+        self.failed
+            .retain(|uid, plugin| want.iter().any(|i| i.uid == *uid && i.plugin == *plugin));
         let mut fresh = HashMap::new();
         for ins in want {
-            if self.loaded.contains_key(&ins.uid) || self.failed.contains_key(&ins.uid) || self.blocked.blocked(&ins.plugin) {
+            if self.loaded.contains_key(&ins.uid)
+                || self.failed.contains_key(&ins.uid)
+                || self.blocked.blocked(&ins.plugin)
+            {
                 continue;
             }
             let instrument = instruments.contains(&ins.uid);
@@ -252,8 +296,16 @@ impl PluginHost {
 
     /// Open `ins` (from bundle `from` instead of the installed one, if given)
     /// under safe mode's guard.
-    pub fn prepare(ins: &Insert, catalog: &[PluginInfo], from: Option<&Path>, rate: f64, block: usize, instrument: bool) -> Result<(Box<dyn Processor>, Plugin), String> {
-        let (processor, mut plugin) = crate::safe_mode::guarded(&ins.plugin, || Self::open(ins, catalog, from, rate, block))?;
+    pub fn prepare(
+        ins: &Insert,
+        catalog: &[PluginInfo],
+        from: Option<&Path>,
+        rate: f64,
+        block: usize,
+        instrument: bool,
+    ) -> Result<(Box<dyn Processor>, Plugin), String> {
+        let (processor, mut plugin) =
+            crate::safe_mode::guarded(&ins.plugin, || Self::open(ins, catalog, from, rate, block))?;
         let processor: Box<dyn Processor> = if instrument {
             let (seq, notes) = Sequenced::new(Box::new(processor));
             plugin.notes = Some(notes);
@@ -271,12 +323,29 @@ impl PluginHost {
         }
     }
 
-    fn open(ins: &Insert, catalog: &[PluginInfo], from: Option<&Path>, sample_rate: f64, max_block: usize) -> Result<(bitdepth_plugins::InsertProcessor, Plugin), String> {
-        let installed = catalog.iter().find(|p| p.id.to_string() == ins.plugin).ok_or("not installed on this Mac")?;
-        let build = from.map(|b| PluginInfo { id: bitdepth_plugins::PluginId::Bundle(b.to_path_buf()), ..installed.clone() });
+    fn open(
+        ins: &Insert,
+        catalog: &[PluginInfo],
+        from: Option<&Path>,
+        sample_rate: f64,
+        max_block: usize,
+    ) -> Result<(bitdepth_plugins::InsertProcessor, Plugin), String> {
+        let installed = catalog
+            .iter()
+            .find(|p| p.id.to_string() == ins.plugin)
+            .ok_or("not installed on this Mac")?;
+        let build = from.map(|b| PluginInfo {
+            id: bitdepth_plugins::PluginId::Bundle(b.to_path_buf()),
+            ..installed.clone()
+        });
         let info = build.as_ref().unwrap_or(installed);
         let (mut processor, control) = if ins.stereo_outputs > 1 {
-            Loaded::open_stereo_outputs(info, sample_rate, max_block, usize::from(ins.stereo_outputs))?
+            Loaded::open_stereo_outputs(
+                info,
+                sample_rate,
+                max_block,
+                usize::from(ins.stereo_outputs),
+            )?
         } else {
             Loaded::open(info, sample_rate, max_block)?
         };
@@ -290,11 +359,28 @@ impl PluginHost {
         }
         let labels = Arc::new(Labels {
             output_buses: control.stereo_output_buses().to_vec(),
-            params: control.params().iter().take(n).map(|p| p.name.clone()).collect(),
-            visible_params: control.params().iter().enumerate().filter(|(_, p)| !p.flags.hidden).map(|(i, _)| i as u32).collect(),
+            params: control
+                .params()
+                .iter()
+                .take(n)
+                .map(|p| p.name.clone())
+                .collect(),
+            visible_params: control
+                .params()
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| !p.flags.hidden)
+                .map(|(i, _)| i as u32)
+                .collect(),
             presets: control.presets().to_vec(),
         });
-        let mut plugin = Plugin { stereo_outputs: ins.stereo_outputs, control, lanes, labels, notes: None };
+        let mut plugin = Plugin {
+            stereo_outputs: ins.stereo_outputs,
+            control,
+            lanes,
+            labels,
+            notes: None,
+        };
         plugin.restore(ins)?;
         // The plugin was activated before its state arrived; activate it again
         // so what it fixes at activation follows the restored state (Delta's
@@ -308,7 +394,14 @@ impl PluginHost {
     /// [`timed`]).
     pub fn publish_notes(&mut self, tracks: &[Track], tempo: f64, sample_rate: f64) {
         for t in tracks.iter().filter(|t| t.kind == Kind::Midi) {
-            let Some(w) = t.inserts.first().and_then(|i| self.loaded.get_mut(&i.uid)).and_then(|p| p.notes.as_mut()) else { continue };
+            let Some(w) = t
+                .inserts
+                .first()
+                .and_then(|i| self.loaded.get_mut(&i.uid))
+                .and_then(|p| p.notes.as_mut())
+            else {
+                continue;
+            };
             let (notes, expression) = timed(t, tempo, sample_rate);
             w.publish(notes, expression);
         }
@@ -329,9 +422,14 @@ impl PluginHost {
     pub fn publish(&mut self, tracks: &[Track]) {
         for t in tracks {
             for ins in &t.inserts {
-                let Some(p) = self.loaded.get_mut(&ins.uid) else { continue };
+                let Some(p) = self.loaded.get_mut(&ins.uid) else {
+                    continue;
+                };
                 for (i, w) in p.lanes.iter_mut().enumerate() {
-                    let param = crate::automation::Param::Plugin { insert: ins.uid, index: i as u32 };
+                    let param = crate::automation::Param::Plugin {
+                        insert: ins.uid,
+                        index: i as u32,
+                    };
                     match t.envelope(param) {
                         Some(e) => {
                             // Envelopes are tidied and capped on every edit, so publish cannot refuse them.
@@ -367,18 +465,40 @@ pub fn timed(t: &Track, tempo: f64, sample_rate: f64) -> (Vec<Timed>, Vec<TimedE
     for c in &t.clips {
         // Notes sit in the clip's source; the clip shows `[skip, skip + span)` of it.
         let (span, skip) = (c.span(tempo), c.skip(tempo));
-        for n in c.notes.iter().filter(|n| n.beat >= skip && n.beat < skip + span && n.len > 0.0) {
+        for n in c
+            .notes
+            .iter()
+            .filter(|n| n.beat >= skip && n.beat < skip + span && n.len > 0.0)
+        {
             let at = c.start + n.beat - skip;
             let (on, off) = (frames(at), frames(at + n.len.min(skip + span - n.beat)));
             if off > on {
-                notes.push(Timed { on, off, key: n.key, velocity: n.velocity });
+                notes.push(Timed {
+                    on,
+                    off,
+                    key: n.key,
+                    velocity: n.velocity,
+                });
             }
         }
-        for x in c.expression.iter().filter(|x| x.beat >= skip && x.beat < skip + span) {
-            expression.push(TimedExpr { at: frames(c.start + x.beat - skip), kind: x.kind.event(x.value) });
+        for x in c
+            .expression
+            .iter()
+            .filter(|x| x.beat >= skip && x.beat < skip + span)
+        {
+            expression.push(TimedExpr {
+                at: frames(c.start + x.beat - skip),
+                kind: x.kind.event(x.value),
+            });
         }
-        if c.sustained(skip + span).last().is_some_and(|(_, to)| *to >= skip + span) {
-            expression.push(TimedExpr { at: frames(c.start + span), kind: ExprKind::SUSTAIN.event(0.0) });
+        if c.sustained(skip + span)
+            .last()
+            .is_some_and(|(_, to)| *to >= skip + span)
+        {
+            expression.push(TimedExpr {
+                at: frames(c.start + span),
+                kind: ExprKind::SUSTAIN.event(0.0),
+            });
         }
     }
     (notes, expression)
@@ -397,16 +517,43 @@ mod tests {
     /// BPM (0.125 s), with `expression`.
     fn track(expression: Vec<Expr>) -> Track {
         let mut t = Track::new(1, Kind::Midi, "Keys".into());
-        let note = Note { beat: 0.0, len: 0.25, key: 60, velocity: 0.9 };
-        t.clips = vec![Clip { id: 1, name: String::new(), file: String::new(), start: 0.0, offset: 0.0, length: 8.0, fade_in: 0.0, fade_out: 0.0, notes: vec![note].into(), expression, transpose: 0, detune: 0 }].into();
+        let note = Note {
+            beat: 0.0,
+            len: 0.25,
+            key: 60,
+            velocity: 0.9,
+        };
+        t.clips = vec![Clip {
+            id: 1,
+            name: String::new(),
+            file: String::new(),
+            start: 0.0,
+            offset: 0.0,
+            length: 8.0,
+            fade_in: 0.0,
+            fade_out: 0.0,
+            notes: vec![note].into(),
+            expression,
+            transpose: 0,
+            detune: 0,
+        }]
+        .into();
         t
     }
 
     /// Play `t` through Apple's DLSMusicDevice as the DAW does (the
     /// sequencer around the insert); the left channel of 1.5 s.
     fn play(t: &Track) -> Option<Vec<f32>> {
-        let c = stave_host::au::components().into_iter().find(|c| c.name == "DLSMusicDevice")?;
-        let info = PluginInfo { id: bitdepth_plugins::PluginId::AudioUnit(c.codes), name: c.name, vendor: c.manufacturer, format: bitdepth_plugins::Format::AudioUnit, kind: bitdepth_plugins::Kind::Instrument };
+        let c = stave_host::au::components()
+            .into_iter()
+            .find(|c| c.name == "DLSMusicDevice")?;
+        let info = PluginInfo {
+            id: bitdepth_plugins::PluginId::AudioUnit(c.codes),
+            name: c.name,
+            vendor: c.manufacturer,
+            format: bitdepth_plugins::Format::AudioUnit,
+            kind: bitdepth_plugins::Kind::Instrument,
+        };
         let (insert, control) = Loaded::open(&info, RATE, BLOCK).ok()?;
         let (mut seq, mut w) = Sequenced::new(Box::new(insert));
         seq.prepare(RATE, BLOCK);
@@ -416,8 +563,19 @@ mod tests {
         let (mut left, mut right) = (vec![0.0f32; blocks * BLOCK], vec![0.0f32; BLOCK]);
         for b in 0..blocks {
             let mut outputs: [&mut [f32]; 2] = [&mut left[b * BLOCK..(b + 1) * BLOCK], &mut right];
-            let transport = Transport { playing: true, position: (b * BLOCK) as u64, ..Transport::default() };
-            let mut cx = ProcessContext { inputs: &[], outputs: &mut outputs, frames: BLOCK, events: &[], transport, pool: &InlinePool };
+            let transport = Transport {
+                playing: true,
+                position: (b * BLOCK) as u64,
+                ..Transport::default()
+            };
+            let mut cx = ProcessContext {
+                inputs: &[],
+                outputs: &mut outputs,
+                frames: BLOCK,
+                events: &[],
+                transport,
+                pool: &InlinePool,
+            };
             seq.process(&mut cx);
         }
         drop(seq);
@@ -427,23 +585,43 @@ mod tests {
 
     #[test]
     fn a_recorded_sustain_pedal_holds_notes_on_playback() {
-        let pedal = |beat, value| Expr { beat, kind: ExprKind::SUSTAIN, value };
-        let (Some(dry), Some(held)) = (play(&track(vec![])), play(&track(vec![pedal(0.0, 1.0), pedal(3.0, 0.0)]))) else {
+        let pedal = |beat, value| Expr {
+            beat,
+            kind: ExprKind::SUSTAIN,
+            value,
+        };
+        let (Some(dry), Some(held)) = (
+            play(&track(vec![])),
+            play(&track(vec![pedal(0.0, 1.0), pedal(3.0, 0.0)])),
+        ) else {
             eprintln!("DLSMusicDevice not available: skipped");
             return;
         };
-        let energy = |x: &[f32]| x.iter().map(|v| f64::from(*v).powi(2)).sum::<f64>() / x.len() as f64;
+        let energy =
+            |x: &[f32]| x.iter().map(|v| f64::from(*v).powi(2)).sum::<f64>() / x.len() as f64;
         // From 0.6 s: well past the note's end at 0.125 s, before the pedal lifts at 1.5 s.
         let tail = |x: &[f32]| energy(&x[(0.6 * RATE) as usize..]);
         assert!(energy(&dry[..6000]) > 1e-6, "the note sounds");
-        assert!(tail(&held) > 10.0 * tail(&dry), "pedal {:.3e} vs none {:.3e}", tail(&held), tail(&dry));
+        assert!(
+            tail(&held) > 10.0 * tail(&dry),
+            "pedal {:.3e} vs none {:.3e}",
+            tail(&held),
+            tail(&dry)
+        );
     }
 
     #[test]
     fn a_pedal_down_at_the_clip_end_lifts_there() {
-        let t = track(vec![Expr { beat: 1.0, kind: ExprKind::SUSTAIN, value: 1.0 }]);
+        let t = track(vec![Expr {
+            beat: 1.0,
+            kind: ExprKind::SUSTAIN,
+            value: 1.0,
+        }]);
         let (_, expression) = timed(&t, 120.0, RATE);
-        let lift = TimedExpr { at: 192_000, kind: ExprKind::SUSTAIN.event(0.0) };
+        let lift = TimedExpr {
+            at: 192_000,
+            kind: ExprKind::SUSTAIN.event(0.0),
+        };
         assert_eq!(expression.last(), Some(&lift), "the clip is 4 s long");
     }
 }

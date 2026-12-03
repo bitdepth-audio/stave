@@ -123,7 +123,14 @@ mod tests {
         for x in [1e-40f32, -1e-45, f32::MIN_POSITIVE / 2.0] {
             assert_eq!(normal(x).to_bits(), 0.0f32.to_bits(), "{x}");
         }
-        for x in [f32::MIN_POSITIVE, -1e-30, 0.0, 1.0, f32::INFINITY, f32::NEG_INFINITY] {
+        for x in [
+            f32::MIN_POSITIVE,
+            -1e-30,
+            0.0,
+            1.0,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+        ] {
             assert_eq!(normal(x).to_bits(), x.to_bits(), "{x}");
         }
         assert!(normal(f32::NAN).is_nan());

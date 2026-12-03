@@ -37,7 +37,14 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { perf: vec![PerfCase { name: "DEFAULTS", set: &[] }], off_face: &[], seeds: 0..4 }
+        Config {
+            perf: vec![PerfCase {
+                name: "DEFAULTS",
+                set: &[],
+            }],
+            off_face: &[],
+            seeds: 0..4,
+        }
     }
 }
 

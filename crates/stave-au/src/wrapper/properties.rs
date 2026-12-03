@@ -17,7 +17,8 @@ use super::*;
 
 /// The private property a view uses to find its instance:
 /// `[binary anchor, instance pointer]`.
-pub(crate) const INSTANCE_PROPERTY: sys::AudioUnitPropertyID = sys::kAudioUnitProperty_FirstPrivate + 0x5354;
+pub(crate) const INSTANCE_PROPERTY: sys::AudioUnitPropertyID =
+    sys::kAudioUnitProperty_FirstPrivate + 0x5354;
 
 /// A static whose address names this binary (and so this plugin type),
 /// so a view never takes another plugin's instance for its own.
@@ -93,7 +94,10 @@ fn global(scope: sys::AudioUnitScope) -> Result<(), OSStatus> {
 }
 
 /// The element `scope`/`element` names exists.
-fn element<P: AuExport>(scope: sys::AudioUnitScope, element: sys::AudioUnitElement) -> Result<(), OSStatus> {
+fn element<P: AuExport>(
+    scope: sys::AudioUnitScope,
+    element: sys::AudioUnitElement,
+) -> Result<(), OSStatus> {
     let count = match scope {
         sys::kAudioUnitScope_Global | sys::kAudioUnitScope_Output => 1,
         sys::kAudioUnitScope_Input => formats::input_elements::<P>(),
@@ -122,11 +126,24 @@ fn info<P: AuExport>(
                 return Err(kAudioUnitErr_InvalidScope);
             }
             element::<P>(scope, elem)?;
-            (if id == kAudioUnitProperty_MakeConnection { size_of::<AudioUnitConnection>() } else { size_of::<AURenderCallbackStruct>() }, true)
+            (
+                if id == kAudioUnitProperty_MakeConnection {
+                    size_of::<AudioUnitConnection>()
+                } else {
+                    size_of::<AURenderCallbackStruct>()
+                },
+                true,
+            )
         }
-        kAudioUnitProperty_SampleRate => (element::<P>(scope, elem).map(|_| size_of::<f64>())?, true),
+        kAudioUnitProperty_SampleRate => {
+            (element::<P>(scope, elem).map(|_| size_of::<f64>())?, true)
+        }
         kAudioUnitProperty_ParameterList => {
-            let n = if scope == kAudioUnitScope_Global { inst.params.count() } else { 0 };
+            let n = if scope == kAudioUnitScope_Global {
+                inst.params.count()
+            } else {
+                0
+            };
             (n * size_of::<u32>(), false)
         }
         kAudioUnitProperty_ParameterInfo => {
@@ -140,8 +157,14 @@ fn info<P: AuExport>(
             }
             (ptr, false)
         }
-        kAudioUnitProperty_ParameterStringFromValue => (global(scope).map(|_| size_of::<AudioUnitParameterStringFromValue>())?, false),
-        kAudioUnitProperty_ParameterValueFromString => (global(scope).map(|_| size_of::<AudioUnitParameterValueFromString>())?, false),
+        kAudioUnitProperty_ParameterStringFromValue => (
+            global(scope).map(|_| size_of::<AudioUnitParameterStringFromValue>())?,
+            false,
+        ),
+        kAudioUnitProperty_ParameterValueFromString => (
+            global(scope).map(|_| size_of::<AudioUnitParameterValueFromString>())?,
+            false,
+        ),
         kAudioUnitProperty_StreamFormat => {
             if scope == kAudioUnitScope_Global {
                 return Err(kAudioUnitErr_InvalidScope);
@@ -150,25 +173,41 @@ fn info<P: AuExport>(
             (size_of::<AudioStreamBasicDescription>(), true)
         }
         kAudioUnitProperty_ElementCount => (size_of::<u32>(), false),
-        kAudioUnitProperty_Latency | kAudioUnitProperty_TailTime => (global(scope).map(|_| size_of::<f64>())?, false),
+        kAudioUnitProperty_Latency | kAudioUnitProperty_TailTime => {
+            (global(scope).map(|_| size_of::<f64>())?, false)
+        }
         kAudioUnitProperty_SupportedNumChannels => {
             global(scope)?;
-            (formats::supported::<P>().len() * size_of::<AUChannelInfo>(), false)
+            (
+                formats::supported::<P>().len() * size_of::<AUChannelInfo>(),
+                false,
+            )
         }
-        kAudioUnitProperty_MaximumFramesPerSlice => (global(scope).map(|_| size_of::<u32>())?, true),
-        kAudioUnitProperty_BypassEffect if Instance::<P>::is_effect() => (global(scope).map(|_| size_of::<u32>())?, true),
+        kAudioUnitProperty_MaximumFramesPerSlice => {
+            (global(scope).map(|_| size_of::<u32>())?, true)
+        }
+        kAudioUnitProperty_BypassEffect if Instance::<P>::is_effect() => {
+            (global(scope).map(|_| size_of::<u32>())?, true)
+        }
         kAudioUnitProperty_LastRenderError => (global(scope).map(|_| size_of::<i32>())?, false),
-        kAudioUnitProperty_HostCallbacks => (global(scope).map(|_| size_of::<HostCallbackInfo>())?, true),
+        kAudioUnitProperty_HostCallbacks => {
+            (global(scope).map(|_| size_of::<HostCallbackInfo>())?, true)
+        }
         kAudioUnitProperty_InPlaceProcessing | kAudioUnitProperty_OfflineRender => {
             (global(scope).map(|_| size_of::<u32>())?, true)
         }
         kAudioUnitProperty_CPULoad => (global(scope).map(|_| size_of::<f64>())?, false),
-        kAudioUnitProperty_FactoryPresets if !inst.factory.is_empty() => (global(scope).map(|_| ptr)?, false),
-        kAudioUnitProperty_PresentPreset => (global(scope).map(|_| size_of::<AUPreset>())?, true),
-        kAudioUnitProperty_CocoaUI if inst.face.is_some() => {
-            (global(scope).map(|_| size_of::<AudioUnitCocoaViewInfo>())?, false)
+        kAudioUnitProperty_FactoryPresets if !inst.factory.is_empty() => {
+            (global(scope).map(|_| ptr)?, false)
         }
-        kMusicDeviceProperty_InstrumentCount if !Instance::<P>::is_effect() => (global(scope).map(|_| size_of::<u32>())?, false),
+        kAudioUnitProperty_PresentPreset => (global(scope).map(|_| size_of::<AUPreset>())?, true),
+        kAudioUnitProperty_CocoaUI if inst.face.is_some() => (
+            global(scope).map(|_| size_of::<AudioUnitCocoaViewInfo>())?,
+            false,
+        ),
+        kMusicDeviceProperty_InstrumentCount if !Instance::<P>::is_effect() => {
+            (global(scope).map(|_| size_of::<u32>())?, false)
+        }
         INSTANCE_PROPERTY => (global(scope).map(|_| 2 * ptr)?, false),
         _ => return Err(kAudioUnitErr_InvalidProperty),
     })
@@ -190,7 +229,11 @@ fn get<P: AuExport>(
         kAudioUnitProperty_ClassInfo => out.put(state::save(inst).into_raw()),
         kAudioUnitProperty_MakeConnection => match lock(&inst.io).sources[elem as usize] {
             Source::Connection(c) => out.put(c),
-            _ => out.put(AudioUnitConnection { sourceAudioUnit: core::ptr::null_mut(), sourceOutputNumber: 0, destInputNumber: elem }),
+            _ => out.put(AudioUnitConnection {
+                sourceAudioUnit: core::ptr::null_mut(),
+                sourceOutputNumber: 0,
+                destInputNumber: elem,
+            }),
         },
         kAudioUnitProperty_SetRenderCallback => kAudioUnitErr_InvalidProperty,
         kAudioUnitProperty_SampleRate => out.put(lock(&inst.props).sample_rate),
@@ -205,11 +248,13 @@ fn get<P: AuExport>(
             Ok(p) => out.put(params::info(p)),
             Err(status) => status,
         },
-        kAudioUnitProperty_ParameterValueStrings => match params::param(inst, scope, elem).map(params::value_strings) {
-            Ok(Some(names)) => out.put(cf::strings(&names).into_raw()),
-            Ok(None) => kAudioUnitErr_InvalidProperty,
-            Err(status) => status,
-        },
+        kAudioUnitProperty_ParameterValueStrings => {
+            match params::param(inst, scope, elem).map(params::value_strings) {
+                Ok(Some(names)) => out.put(cf::strings(&names).into_raw()),
+                Ok(None) => kAudioUnitErr_InvalidProperty,
+                Err(status) => status,
+            }
+        }
         kAudioUnitProperty_ParameterStringFromValue => {
             let mut q: AudioUnitParameterStringFromValue = match out.read() {
                 Ok(q) => q,
@@ -247,7 +292,11 @@ fn get<P: AuExport>(
         }
         kAudioUnitProperty_StreamFormat => {
             let props = lock(&inst.props);
-            let channels = if scope == kAudioUnitScope_Output { props.output } else { props.inputs[elem as usize] };
+            let channels = if scope == kAudioUnitScope_Output {
+                props.output
+            } else {
+                props.inputs[elem as usize]
+            };
             out.put(formats::canonical(props.sample_rate, channels))
         }
         kAudioUnitProperty_ElementCount => out.put(match scope {
@@ -268,7 +317,9 @@ fn get<P: AuExport>(
         }
         kAudioUnitProperty_SupportedNumChannels => out.put_slice(&formats::supported::<P>()),
         kAudioUnitProperty_MaximumFramesPerSlice => out.put(lock(&inst.props).max_frames),
-        kAudioUnitProperty_BypassEffect => out.put(u32::from(inst.effect_bypass.load(Ordering::Relaxed))),
+        kAudioUnitProperty_BypassEffect => {
+            out.put(u32::from(inst.effect_bypass.load(Ordering::Relaxed)))
+        }
         kAudioUnitProperty_LastRenderError => out.put(inst.last_error.swap(0, Ordering::Relaxed)),
         kAudioUnitProperty_HostCallbacks => match lock(&inst.io).host {
             Some(h) => out.put(h),
@@ -283,12 +334,19 @@ fn get<P: AuExport>(
         // Outputs are never written over the inputs' buffers.
         kAudioUnitProperty_InPlaceProcessing => out.put(0u32),
         kAudioUnitProperty_FactoryPresets => {
-            let items: Vec<*const c_void> = inst.factory.iter().map(|p| core::ptr::from_ref(p).cast()).collect();
+            let items: Vec<*const c_void> = inst
+                .factory
+                .iter()
+                .map(|p| core::ptr::from_ref(p).cast())
+                .collect();
             out.put(cf::pointers(&items).into_raw())
         }
         kAudioUnitProperty_PresentPreset => {
             let (number, name) = lock(&inst.present).clone();
-            out.put(AUPreset { presetNumber: number, presetName: cf::string(&name).into_raw() })
+            out.put(AUPreset {
+                presetNumber: number,
+                presetName: cf::string(&name).into_raw(),
+            })
         }
         kAudioUnitProperty_OfflineRender => out.put(lock(&inst.props).offline),
         kAudioUnitProperty_CPULoad => out.put(0.0f64),
@@ -297,7 +355,10 @@ fn get<P: AuExport>(
             None => kAudioUnitErr_InvalidProperty,
         },
         kMusicDeviceProperty_InstrumentCount => out.put(0u32),
-        INSTANCE_PROPERTY => out.put([core::ptr::from_ref(&ANCHOR) as usize, core::ptr::from_ref(inst) as usize]),
+        INSTANCE_PROPERTY => out.put([
+            core::ptr::from_ref(&ANCHOR) as usize,
+            core::ptr::from_ref(inst) as usize,
+        ]),
         _ => kAudioUnitErr_InvalidProperty,
     }
 }
@@ -323,16 +384,22 @@ fn set<P: AuExport>(
         },
         kAudioUnitProperty_MakeConnection => match input.read::<AudioUnitConnection>() {
             Ok(c) => {
-                lock(&inst.io).sources[elem as usize] =
-                    if c.sourceAudioUnit.is_null() { Source::None } else { Source::Connection(c) };
+                lock(&inst.io).sources[elem as usize] = if c.sourceAudioUnit.is_null() {
+                    Source::None
+                } else {
+                    Source::Connection(c)
+                };
                 noErr
             }
             Err(status) => status,
         },
         kAudioUnitProperty_SetRenderCallback => match input.read::<AURenderCallbackStruct>() {
             Ok(cb) => {
-                lock(&inst.io).sources[elem as usize] =
-                    if cb.inputProc.is_some() { Source::Callback(cb) } else { Source::None };
+                lock(&inst.io).sources[elem as usize] = if cb.inputProc.is_some() {
+                    Source::Callback(cb)
+                } else {
+                    Source::None
+                };
                 noErr
             }
             Err(status) => status,
@@ -343,7 +410,10 @@ fn set<P: AuExport>(
             Err(status) => status,
         },
         kAudioUnitProperty_StreamFormat => match input.read::<AudioStreamBasicDescription>() {
-            Ok(f) if formats::is_canonical(&f) && formats::channels_allowed::<P>(scope, elem, f.mChannelsPerFrame) => {
+            Ok(f)
+                if formats::is_canonical(&f)
+                    && formats::channels_allowed::<P>(scope, elem, f.mChannelsPerFrame) =>
+            {
                 set_format(inst, scope, elem, &f)
             }
             Ok(_) => kAudioUnitErr_FormatNotSupported,
@@ -353,7 +423,11 @@ fn set<P: AuExport>(
             Ok(frames) if frames > 0 => {
                 let status = change(inst, |p| p.max_frames = frames);
                 if status == noErr {
-                    inst.changed(kAudioUnitProperty_MaximumFramesPerSlice, kAudioUnitScope_Global, 0);
+                    inst.changed(
+                        kAudioUnitProperty_MaximumFramesPerSlice,
+                        kAudioUnitScope_Global,
+                        0,
+                    );
                 }
                 status
             }
@@ -384,7 +458,13 @@ fn set<P: AuExport>(
             // SAFETY: `n` bytes are readable (the contract) and fit `h`;
             // every bit pattern of the prefix is a pointer or an
             // optional function pointer, as the host wrote it.
-            unsafe { core::ptr::copy_nonoverlapping(input.data.cast::<u8>(), (&mut h as *mut HostCallbackInfo).cast::<u8>(), n) };
+            unsafe {
+                core::ptr::copy_nonoverlapping(
+                    input.data.cast::<u8>(),
+                    (&mut h as *mut HostCallbackInfo).cast::<u8>(),
+                    n,
+                )
+            };
             lock(&inst.io).host = Some(h);
             noErr
         }
@@ -423,7 +503,11 @@ fn present<P: AuExport>(inst: &Instance<P>, p: sys::AUPreset) -> OSStatus {
     };
     *lock(&inst.present) = (p.presetNumber.max(-1), name);
     params::all_changed(inst);
-    inst.changed(sys::kAudioUnitProperty_PresentPreset, sys::kAudioUnitScope_Global, 0);
+    inst.changed(
+        sys::kAudioUnitProperty_PresentPreset,
+        sys::kAudioUnitScope_Global,
+        0,
+    );
     sys::noErr
 }
 
@@ -438,7 +522,11 @@ fn change<P: AuExport>(inst: &Instance<P>, apply: impl FnOnce(&mut formats::Prop
     }
     let status = formats::prepare(inst, &mut props);
     drop(props);
-    inst.changed(sys::kAudioUnitProperty_Latency, sys::kAudioUnitScope_Global, 0);
+    inst.changed(
+        sys::kAudioUnitProperty_Latency,
+        sys::kAudioUnitScope_Global,
+        0,
+    );
     status
 }
 
@@ -452,7 +540,11 @@ fn set_format<P: AuExport>(
 ) -> OSStatus {
     {
         let mut props = lock(&inst.props);
-        let current = if scope == sys::kAudioUnitScope_Output { props.output } else { props.inputs[elem as usize] };
+        let current = if scope == sys::kAudioUnitScope_Output {
+            props.output
+        } else {
+            props.inputs[elem as usize]
+        };
         if current != f.mChannelsPerFrame {
             if props.initialized {
                 return sys::kAudioUnitErr_PropertyNotWritable;
@@ -483,21 +575,25 @@ pub(crate) unsafe extern "C" fn get_property_info<P: AuExport>(
 ) -> OSStatus {
     // SAFETY: this function's contract.
     let inst = unsafe { Instance::<P>::from_this(this) };
-    inst.guarded("GetPropertyInfo", || sys::kAudioUnitErr_CannotDoInCurrentContext, || match info(inst, id, scope, elem) {
-        Ok((n, w)) => {
-            // SAFETY: each out-pointer is null or writable (the contract).
-            unsafe {
-                if !size.is_null() {
-                    *size = n as u32;
+    inst.guarded(
+        "GetPropertyInfo",
+        || sys::kAudioUnitErr_CannotDoInCurrentContext,
+        || match info(inst, id, scope, elem) {
+            Ok((n, w)) => {
+                // SAFETY: each out-pointer is null or writable (the contract).
+                unsafe {
+                    if !size.is_null() {
+                        *size = n as u32;
+                    }
+                    if !writable.is_null() {
+                        *writable = u8::from(w);
+                    }
                 }
-                if !writable.is_null() {
-                    *writable = u8::from(w);
-                }
+                sys::noErr
             }
-            sys::noErr
-        }
-        Err(status) => status,
-    })
+            Err(status) => status,
+        },
+    )
 }
 
 /// # Safety
@@ -516,7 +612,11 @@ pub(crate) unsafe extern "C" fn get_property<P: AuExport>(
     if size.is_null() {
         return sys::kAudio_ParamError;
     }
-    inst.guarded("GetProperty", || sys::kAudioUnitErr_CannotDoInCurrentContext, || get(inst, id, scope, elem, &Out { data, size }))
+    inst.guarded(
+        "GetProperty",
+        || sys::kAudioUnitErr_CannotDoInCurrentContext,
+        || get(inst, id, scope, elem, &Out { data, size }),
+    )
 }
 
 /// # Safety
@@ -544,7 +644,11 @@ pub(crate) unsafe extern "C" fn set_property<P: AuExport>(
             _ => sys::kAudio_ParamError,
         };
     }
-    inst.guarded("SetProperty", || sys::kAudioUnitErr_CannotDoInCurrentContext, || set(inst, id, scope, elem, &In { data, size }))
+    inst.guarded(
+        "SetProperty",
+        || sys::kAudioUnitErr_CannotDoInCurrentContext,
+        || set(inst, id, scope, elem, &In { data, size }),
+    )
 }
 
 /// # Safety
@@ -560,7 +664,9 @@ pub(crate) unsafe extern "C" fn add_listener<P: AuExport>(
     let Some(proc_) = proc_ else {
         return sys::kAudio_ParamError;
     };
-    lock(&inst.props).listeners.push(Listener { id, proc_, refcon });
+    lock(&inst.props)
+        .listeners
+        .push(Listener { id, proc_, refcon });
     sys::noErr
 }
 
@@ -574,7 +680,9 @@ pub(crate) unsafe extern "C" fn remove_listener<P: AuExport>(
     // SAFETY: this function's contract.
     let inst = unsafe { Instance::<P>::from_this(this) };
     let target = proc_.map_or(0, |p| p as usize);
-    lock(&inst.props).listeners.retain(|l| !(l.id == id && l.proc_ as usize == target));
+    lock(&inst.props)
+        .listeners
+        .retain(|l| !(l.id == id && l.proc_ as usize == target));
     sys::noErr
 }
 
@@ -589,6 +697,8 @@ pub(crate) unsafe extern "C" fn remove_listener_with_user_data<P: AuExport>(
     // SAFETY: this function's contract.
     let inst = unsafe { Instance::<P>::from_this(this) };
     let target = proc_.map_or(0, |p| p as usize);
-    lock(&inst.props).listeners.retain(|l| !(l.id == id && l.proc_ as usize == target && l.refcon == refcon));
+    lock(&inst.props)
+        .listeners
+        .retain(|l| !(l.id == id && l.proc_ as usize == target && l.refcon == refcon));
     sys::noErr
 }

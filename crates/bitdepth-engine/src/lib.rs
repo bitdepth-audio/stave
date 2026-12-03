@@ -25,9 +25,9 @@
 //! runs it on the device and carries it across device switches, losses
 //! and rate changes.
 
+pub mod automation;
 #[cfg(feature = "coreaudio")]
 mod coreaudio;
-pub mod automation;
 pub mod engine;
 pub mod event;
 pub mod exec;
@@ -41,19 +41,25 @@ pub mod stats;
 pub mod task_pool;
 pub mod transport;
 
-
 /// The block size renders run at, frames. Engines and plug-ins are
 /// prepared for at least this, whatever the device's buffer, so an offline
 /// render (which calls `process` with large chunks) runs few large blocks
 /// instead of many device-sized ones, without re-preparing anything.
 /// Measured on a 61-track session: renders stop getting faster above 512.
 pub const RENDER_BLOCK: usize = 1024;
-pub use engine::{AudioEngine, Engine, EngineConfig, EngineHandle, ExecMode, SubmitError, TransportCommand};
+pub use engine::{
+    AudioEngine, Engine, EngineConfig, EngineHandle, ExecMode, SubmitError, TransportCommand,
+};
 pub use event::{Event, EventKind};
 pub use exec::{ThreadHooks, WaitStrategy};
-pub use graph::{compile, CompileEnv, CompileError, CompileReport, Compiled, Edge, GraphDesc, Layout, NodeDesc, NodeId};
+pub use graph::{
+    compile, CompileEnv, CompileError, CompileReport, Compiled, Edge, GraphDesc, Layout, NodeDesc,
+    NodeId,
+};
 pub use processor::{ProcessContext, Processor};
-pub use processors::{ClipPlayer, Delay, DiskWriter, Gain, MeterTap, RecordStats, RecordTap, Silence, Sum, TakeFile};
+pub use processors::{
+    ClipPlayer, Delay, DiskWriter, Gain, MeterTap, RecordStats, RecordTap, Silence, Sum, TakeFile,
+};
 pub use schedule::Schedule;
 pub use stats::{PeakMeter, UtilHistogram, UtilStats};
 pub use task_pool::{InlinePool, TaskPool};

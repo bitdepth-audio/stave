@@ -17,7 +17,10 @@ use std::ffi::CString;
 use std::sync::OnceLock;
 
 use crate::cf::{CGRect, CGSize};
-use crate::objc::{class, define_class, guard, ivar_offset, send, sel, super_dealloc, ClassRef, MainThread, Obj, Sel};
+use crate::objc::{
+    class, define_class, guard, ivar_offset, sel, send, super_dealloc, ClassRef, MainThread, Obj,
+    Sel,
+};
 use crate::view::FaceView;
 
 /// What makes the view for an Audio Unit: the `AudioUnit` the host
@@ -46,8 +49,14 @@ fn classes() -> &'static Classes {
         let make = (sel!(c"uiViewForAudioUnit:withSize:"), c"@@:^v{CGSize=dd}");
         let factory = define_class("StaveViewFactory", c"NSObject", |c| {
             c.protocol(c"AUCocoaUIBase", &[version, make]);
-            c.method(version.0, interface_version as extern "C" fn(Obj, Sel) -> u32);
-            c.method(make.0, ui_view as extern "C" fn(Obj, Sel, *mut c_void, CGSize) -> Option<Obj>);
+            c.method(
+                version.0,
+                interface_version as extern "C" fn(Obj, Sel) -> u32,
+            );
+            c.method(
+                make.0,
+                ui_view as extern "C" fn(Obj, Sel, *mut c_void, CGSize) -> Option<Obj>,
+            );
         });
         // SAFETY: `className` returns an NSString whose `UTF8String`
         // lives as long as the (never freed) class.
@@ -64,7 +73,11 @@ fn classes() -> &'static Classes {
         // path's `UTF8String` is copied while the bundle lives.
         let bundle = unsafe {
             let b: Option<Obj> = send(class(c"NSBundle"), sel!(c"bundleForClass:"), (factory,));
-            let path: Option<Obj> = send(b.expect("every class has a bundle"), sel!(c"bundlePath"), ());
+            let path: Option<Obj> = send(
+                b.expect("every class has a bundle"),
+                sel!(c"bundlePath"),
+                (),
+            );
             let p: *mut c_void = send(path.expect("a bundle has a path"), sel!(c"UTF8String"), ());
             CStr::from_ptr(p.cast()).to_string_lossy().into_owned()
         };
@@ -128,7 +141,11 @@ fn hosted(_main: MainThread, view: FaceView) -> Option<Obj> {
     // thread; the +1 is handed to `autorelease` (or released on refusal).
     let container = unsafe {
         let raw: Option<Obj> = send(classes().container.0, sel!(c"alloc"), ());
-        send::<_, Option<Obj>>(raw?, sel!(c"initWithFrame:"), (CGRect::new(0.0, 0.0, w, h),))?
+        send::<_, Option<Obj>>(
+            raw?,
+            sel!(c"initWithFrame:"),
+            (CGRect::new(0.0, 0.0, w, h),),
+        )?
     };
     let mut view = Box::new(view);
     // SAFETY: `container` is a live NSView, on the main thread.

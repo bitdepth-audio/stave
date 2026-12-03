@@ -7,7 +7,10 @@ use std::sync::Arc;
 use super::command::{Command, TransportCommand};
 use super::compile_env::SharedEnv;
 use crate::ring::Producer;
-use crate::{compile, CompileEnv, CompileError, CompileReport, Event, GraphDesc, Layout, NodeId, UtilHistogram, UtilStats};
+use crate::{
+    compile, CompileEnv, CompileError, CompileReport, Event, GraphDesc, Layout, NodeId,
+    UtilHistogram, UtilStats,
+};
 
 /// Why a graph was not submitted. The running schedule is unaffected.
 #[derive(Debug, PartialEq, Eq)]
@@ -46,7 +49,13 @@ impl EngineHandle {
         compile_env: Arc<SharedEnv>,
         position: Arc<AtomicU64>,
     ) -> Self {
-        Self { compile_env, tx, layout: Layout::default(), stats, position }
+        Self {
+            compile_env,
+            tx,
+            layout: Layout::default(),
+            stats,
+            position,
+        }
     }
 
     /// Compile `desc` against the last submitted schedule and send it.

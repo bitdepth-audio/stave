@@ -9,8 +9,8 @@ use serde::Serialize;
 
 use super::{Shared, Studio};
 use crate::prefs::{IoSetup, Port};
-use crate::session::Kind;
 use crate::session::HwInsert;
+use crate::session::Kind;
 
 /// An input above this (dBFS, mean level) has something powered on it.
 const LIVE_FLOOR: f32 = -95.0;
@@ -52,9 +52,15 @@ impl Studio {
     /// The running device's I/O setup (this Mac's saved one, or a start
     /// from the driver's channel names).
     pub(super) fn io(&self) -> IoSetup {
-        let Some(rig) = &self.rig else { return IoSetup::default() };
+        let Some(rig) = &self.rig else {
+            return IoSetup::default();
+        };
         let st = rig.status();
-        self.prefs.io.get(&st.output).cloned().unwrap_or_else(|| IoSetup::from_channels(&st.input_names, &st.output_names))
+        self.prefs
+            .io
+            .get(&st.output)
+            .cloned()
+            .unwrap_or_else(|| IoSetup::from_channels(&st.input_names, &st.output_names))
     }
 
     /// Read the running scan into a summary; when it is done, take it out
@@ -63,11 +69,21 @@ impl Studio {
         let Some(rig) = &self.rig else { return };
         let Some(r) = rig.scan().cloned() else { return };
         let st = rig.status();
-        let name = |names: &[String], c: usize| names.get(c).cloned().unwrap_or_else(|| format!("{}", c + 1));
+        let name = |names: &[String], c: usize| {
+            names
+                .get(c)
+                .cloned()
+                .unwrap_or_else(|| format!("{}", c + 1))
+        };
         let done = r.progress.load(Relaxed);
         let finished = r.done.load(Relaxed);
         let inputs: Vec<ScanInput> = (0..r.inputs)
-            .map(|c| ScanInput { channel: c, name: name(&st.input_names, c), floor_db: r.floor_db(c), live: done > 0 && r.floor_db(c) > LIVE_FLOOR })
+            .map(|c| ScanInput {
+                channel: c,
+                name: name(&st.input_names, c),
+                floor_db: r.floor_db(c),
+                live: done > 0 && r.floor_db(c) > LIVE_FLOOR,
+            })
             .collect();
         let mut loops = Vec::new();
         for (k, pair) in r.pairs.iter().enumerate().take(done as usize) {
@@ -76,7 +92,10 @@ impl Studio {
                 if level > r.floor_db(c) + HEARD_ABOVE {
                     loops.push(ScanLoop {
                         outputs: *pair,
-                        output_names: [name(&st.output_names, pair[0]), name(&st.output_names, pair[1])],
+                        output_names: [
+                            name(&st.output_names, pair[0]),
+                            name(&st.output_names, pair[1]),
+                        ],
                         input: c,
                         input_name: name(&st.input_names, c),
                         level_db: level,
@@ -85,7 +104,13 @@ impl Studio {
                 }
             }
         }
-        self.scan = Some(ScanSummary { running: !finished, done_pairs: done, total_pairs: r.pairs.len() as u32, inputs, loops });
+        self.scan = Some(ScanSummary {
+            running: !finished,
+            done_pairs: done,
+            total_pairs: r.pairs.len() as u32,
+            inputs,
+            loops,
+        });
         if finished {
             if let Some(rig) = self.rig.as_mut() {
                 rig.end_scan();
@@ -108,10 +133,23 @@ impl Studio {
         let names = rig.status().output_names.clone();
         let n = rig.status().output_channels;
         // The device's line outputs if it names them, else every output; Main's are left alone.
-        let lines: Vec<usize> = (0..n).filter(|c| names.get(*c).is_some_and(|x| x.to_uppercase().starts_with("LINE"))).collect();
-        let pool: Vec<usize> = if lines.is_empty() { (0..n).collect() } else { lines };
+        let lines: Vec<usize> = (0..n)
+            .filter(|c| {
+                names
+                    .get(*c)
+                    .is_some_and(|x| x.to_uppercase().starts_with("LINE"))
+            })
+            .collect();
+        let pool: Vec<usize> = if lines.is_empty() {
+            (0..n).collect()
+        } else {
+            lines
+        };
         let pool: Vec<usize> = pool.into_iter().filter(|c| !io.main.contains(c)).collect();
-        let pairs: Vec<[usize; 2]> = pool.chunks(2).map(|p| [p[0], *p.get(1).unwrap_or(&p[0])]).collect();
+        let pairs: Vec<[usize; 2]> = pool
+            .chunks(2)
+            .map(|p| [p[0], *p.get(1).unwrap_or(&p[0])])
+            .collect();
         if pairs.is_empty() {
             return Err("this device has no outputs to test besides Main".into());
         }
@@ -133,9 +171,14 @@ impl Studio {
     /// outboard loop as hardware FX on the first return ("Eventide"),
     /// compensated by its measured round trip.
     fn apply_setup(&mut self) {
-        let Some(scan) = self.scan.clone() else { return };
+        let Some(scan) = self.scan.clone() else {
+            return;
+        };
         let Some(rig) = &self.rig else { return };
-        let (device, in_names) = (rig.status().output.clone(), rig.status().input_names.clone());
+        let (device, in_names) = (
+            rig.status().output.clone(),
+            rig.status().input_names.clone(),
+        );
         let mut io = self.io();
         let used: Vec<usize> = io.inputs.iter().flat_map(|p| p.channels.clone()).collect();
         // Outboard loop: its send and return pair.
@@ -145,28 +188,59 @@ impl Studio {
             let first = ret_pair.unwrap_or(l.input);
             io.outputs.retain(|p| p.name != "Eventide Send");
             io.inputs.retain(|p| p.name != "Eventide Return");
-            io.outputs.push(Port { name: "Eventide Send".into(), channels: l.outputs.to_vec() });
-            io.inputs.push(Port { name: "Eventide Return".into(), channels: vec![first, first + 1] });
+            io.outputs.push(Port {
+                name: "Eventide Send".into(),
+                channels: l.outputs.to_vec(),
+            });
+            io.inputs.push(Port {
+                name: "Eventide Return".into(),
+                channels: vec![first, first + 1],
+            });
         }
         // Live pairs of physical inputs (the driver's MIC/LINE/ADAT/S/PDIF channels).
-        let physical = |c: usize| in_names.get(c).is_some_and(|n| ["MIC", "LINE", "ADAT", "S/PDIF"].iter().any(|k| n.to_uppercase().starts_with(k)));
-        let live: Vec<usize> = scan.inputs.iter().filter(|i| i.live && physical(i.channel)).map(|i| i.channel).collect();
+        let physical = |c: usize| {
+            in_names.get(c).is_some_and(|n| {
+                ["MIC", "LINE", "ADAT", "S/PDIF"]
+                    .iter()
+                    .any(|k| n.to_uppercase().starts_with(k))
+            })
+        };
+        let live: Vec<usize> = scan
+            .inputs
+            .iter()
+            .filter(|i| i.live && physical(i.channel))
+            .map(|i| i.channel)
+            .collect();
         let mut synth = 0;
         for c in (0..in_names.len()).step_by(2) {
             if Some(c) == ret_pair {
                 continue;
             }
             // The pair's free channels: stereo if both are, mono if one (its neighbour is taken).
-            let free: Vec<usize> = [c, c + 1].into_iter().filter(|x| *x < in_names.len() && !used.contains(x)).collect();
+            let free: Vec<usize> = [c, c + 1]
+                .into_iter()
+                .filter(|x| *x < in_names.len() && !used.contains(x))
+                .collect();
             if !free.iter().any(|x| live.contains(x)) {
                 continue;
             }
             synth += 1;
-            io.inputs.push(Port { name: format!("Synth {synth} ({})", in_names.get(free[0]).cloned().unwrap_or_default()), channels: free });
+            io.inputs.push(Port {
+                name: format!(
+                    "Synth {synth} ({})",
+                    in_names.get(free[0]).cloned().unwrap_or_default()
+                ),
+                channels: free,
+            });
         }
         // A track for every input port without one (not the outboard return).
         for p in io.inputs.clone() {
-            if p.name == "Eventide Return" || self.tracks.iter().any(|t| t.input.as_deref() == Some(&p.name)) {
+            if p.name == "Eventide Return"
+                || self
+                    .tracks
+                    .iter()
+                    .any(|t| t.input.as_deref() == Some(&p.name))
+            {
                 continue;
             }
             let id = self.add(Kind::Audio);
@@ -178,7 +252,11 @@ impl Studio {
         }
         if let (Some(l), Some(ret)) = (&lp, self.tracks.iter_mut().find(|t| t.is_return())) {
             ret.name = "Eventide".into();
-            ret.insert = Some(HwInsert { send: "Eventide Send".into(), ret: "Eventide Return".into(), latency: l.latency.unwrap_or(0) });
+            ret.insert = Some(HwInsert {
+                send: "Eventide Send".into(),
+                ret: "Eventide Return".into(),
+                latency: l.latency.unwrap_or(0),
+            });
         }
         self.prefs.io.insert(device, io);
         self.prefs.setup_pending = false;
@@ -194,7 +272,11 @@ impl Studio {
 /// Replace this device's I/O setup (saved for this Mac).
 pub fn set_io(st: &Shared, io: IoSetup) -> Result<(), String> {
     let mut s = crate::studio::lock(st);
-    let device = s.rig.as_ref().map(|r| r.status().output.clone()).ok_or("no audio device")?;
+    let device = s
+        .rig
+        .as_ref()
+        .map(|r| r.status().output.clone())
+        .ok_or("no audio device")?;
     s.prefs.io.insert(device, io);
     s.prefs.save()?;
     s.notify();
@@ -218,7 +300,11 @@ pub fn set_insert(st: &Shared, track: u32, insert: Option<HwInsert>) {
 pub fn insert_from_scan(st: &Shared, track: u32, name: &str) -> Result<(), String> {
     let (io, lp) = {
         let s = crate::studio::lock(st);
-        let lp = s.scan.as_ref().and_then(|r| r.loops.first().cloned()).ok_or("the last scan found no outboard loop")?;
+        let lp = s
+            .scan
+            .as_ref()
+            .and_then(|r| r.loops.first().cloned())
+            .ok_or("the last scan found no outboard loop")?;
         (s.io(), lp)
     };
     let mut io = io;
@@ -228,9 +314,23 @@ pub fn insert_from_scan(st: &Shared, track: u32, name: &str) -> Result<(), Strin
     let first = lp.input - lp.input % 2;
     io.outputs.retain(|p| p.name != send);
     io.inputs.retain(|p| p.name != ret);
-    io.outputs.push(crate::prefs::Port { name: send.clone(), channels: lp.outputs.to_vec() });
-    io.inputs.push(crate::prefs::Port { name: ret.clone(), channels: vec![first, first + 1] });
+    io.outputs.push(crate::prefs::Port {
+        name: send.clone(),
+        channels: lp.outputs.to_vec(),
+    });
+    io.inputs.push(crate::prefs::Port {
+        name: ret.clone(),
+        channels: vec![first, first + 1],
+    });
     set_io(st, io)?;
-    set_insert(st, track, Some(HwInsert { send, ret, latency: lp.latency.unwrap_or(0) }));
+    set_insert(
+        st,
+        track,
+        Some(HwInsert {
+            send,
+            ret,
+            latency: lp.latency.unwrap_or(0),
+        }),
+    );
     Ok(())
 }

@@ -28,18 +28,25 @@ impl Checkout {
 
     /// It looks like a stave-plugins checkout (it has the bundle script).
     pub fn exists(&self) -> bool {
-        self.root.join("scripts/lib/bundle-common.sh").is_file() && self.root.join("plugins").is_dir()
+        self.root.join("scripts/lib/bundle-common.sh").is_file()
+            && self.root.join("plugins").is_dir()
     }
 
     /// Every plugin crate, by folder name.
     pub fn crates(&self) -> Vec<PluginCrate> {
-        let Ok(entries) = std::fs::read_dir(self.root.join("plugins")) else { return Vec::new() };
+        let Ok(entries) = std::fs::read_dir(self.root.join("plugins")) else {
+            return Vec::new();
+        };
         let mut out: Vec<PluginCrate> = entries
             .flatten()
             .filter_map(|e| {
                 let dir = e.path();
                 let krate = package_name(&std::fs::read_to_string(dir.join("Cargo.toml")).ok()?)?;
-                Some(PluginCrate { bundle: bundle_name(&krate), krate, dir })
+                Some(PluginCrate {
+                    bundle: bundle_name(&krate),
+                    krate,
+                    dir,
+                })
             })
             .collect();
         out.sort_by(|a, b| a.dir.cmp(&b.dir));
@@ -71,7 +78,11 @@ fn package_name(toml: &str) -> Option<String> {
         if line.starts_with('[') {
             in_package = line == "[package]";
         } else if in_package {
-            if let Some(v) = line.strip_prefix("name").map(str::trim_start).and_then(|r| r.strip_prefix('=')) {
+            if let Some(v) = line
+                .strip_prefix("name")
+                .map(str::trim_start)
+                .and_then(|r| r.strip_prefix('='))
+            {
                 return Some(v.trim().trim_matches('"').to_string());
             }
         }
@@ -104,7 +115,9 @@ pub fn bundle_name(krate: &str) -> String {
         .split('-')
         .map(|w| {
             let mut c = w.chars();
-            c.next().map(|f| f.to_uppercase().chain(c).collect::<String>()).unwrap_or_default()
+            c.next()
+                .map(|f| f.to_uppercase().chain(c).collect::<String>())
+                .unwrap_or_default()
         })
         .collect()
 }
@@ -116,7 +129,10 @@ mod tests {
     #[test]
     fn bundle_names_follow_the_bundle_script() {
         assert_eq!(bundle_name("stave-contour-vst3"), "BitdepthContour");
-        assert_eq!(bundle_name("stave-multiband-comp-vst3"), "BitdepthMultibandComp");
+        assert_eq!(
+            bundle_name("stave-multiband-comp-vst3"),
+            "BitdepthMultibandComp"
+        );
         assert_eq!(bundle_name("stave-eddy"), "BitdepthEddy");
     }
 
@@ -139,11 +155,22 @@ mod tests {
         let root = std::env::temp_dir().join(format!("bloom-checkout-{}", std::process::id()));
         let dir = root.join("plugins/contour");
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("Cargo.toml"), "[package]\nname = \"stave-contour-vst3\"\n").unwrap();
+        std::fs::write(
+            dir.join("Cargo.toml"),
+            "[package]\nname = \"stave-contour-vst3\"\n",
+        )
+        .unwrap();
         let c = Checkout::new(root.clone());
-        let found = c.crate_for("Library/Audio/Plug-Ins/VST3/BitdepthContour.vst3").map(|c| c.krate);
+        let found = c
+            .crate_for("Library/Audio/Plug-Ins/VST3/BitdepthContour.vst3")
+            .map(|c| c.krate);
         assert_eq!(found.as_deref(), Some("stave-contour-vst3"));
-        assert_eq!(c.crate_for("/x/BitdepthContour~4.vst3").map(|c| c.bundle).as_deref(), Some("BitdepthContour"));
+        assert_eq!(
+            c.crate_for("/x/BitdepthContour~4.vst3")
+                .map(|c| c.bundle)
+                .as_deref(),
+            Some("BitdepthContour")
+        );
         assert_eq!(c.crate_for("/x/FabFilter Pro-Q 3.vst3"), None);
         let _ = std::fs::remove_dir_all(root);
     }

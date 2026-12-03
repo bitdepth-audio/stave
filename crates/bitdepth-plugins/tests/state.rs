@@ -20,7 +20,11 @@ fn state_round_trips() {
     assert!((c.value(gain).unwrap() - 0.9).abs() < 1e-6);
 
     c.load_state(&saved).expect("loads");
-    assert!((c.value(gain).unwrap() - 0.2).abs() < 1e-6, "restored: {:?}", c.value(gain));
+    assert!(
+        (c.value(gain).unwrap() - 0.2).abs() < 1e-6,
+        "restored: {:?}",
+        c.value(gain)
+    );
 }
 
 #[test]
@@ -43,7 +47,11 @@ fn restoring_state_supersedes_an_edit_still_waiting_for_audio() {
     let edited = if initial > 0.5 { 0.17 } else { 0.83 };
 
     assert!(control.set_value(gain, edited));
-    assert_eq!(control.value(gain), Some(edited), "an immediate save sees the requested value");
+    assert_eq!(
+        control.value(gain),
+        Some(edited),
+        "an immediate save sees the requested value"
+    );
     control.load_state(&state).unwrap();
     block(&mut processor, 0, &[], Transport::default());
     control.poll();

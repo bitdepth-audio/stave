@@ -18,7 +18,13 @@ pub struct Capture {
 impl Capture {
     pub fn new() -> (Capture, Recording) {
         let rec: Recording = Arc::new(Mutex::new(Spool::new()));
-        (Capture { rec: rec.clone(), silence: Vec::new() }, rec)
+        (
+            Capture {
+                rec: rec.clone(),
+                silence: Vec::new(),
+            },
+            rec,
+        )
     }
 }
 
@@ -38,7 +44,13 @@ impl Processor for Capture {
             self.silence.resize(n, 0.0);
         }
         let side = |c: usize| cx.inputs.get(c).or(cx.inputs.first()).map(|x| &x[..n]);
-        let (l, r) = (side(0).unwrap_or(&self.silence[..n]), side(1).unwrap_or(&self.silence[..n]));
-        self.rec.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(l, r);
+        let (l, r) = (
+            side(0).unwrap_or(&self.silence[..n]),
+            side(1).unwrap_or(&self.silence[..n]),
+        );
+        self.rec
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(l, r);
     }
 }

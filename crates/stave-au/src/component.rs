@@ -37,7 +37,8 @@ impl Identity {
 
     /// The three codes as `auval -v` takes them.
     pub fn auval_args(&self) -> [String; 3] {
-        [self.kind, self.subtype, self.manufacturer].map(|c| String::from_utf8_lossy(&c).into_owned())
+        [self.kind, self.subtype, self.manufacturer]
+            .map(|c| String::from_utf8_lossy(&c).into_owned())
     }
 }
 
@@ -49,7 +50,9 @@ pub const fn kind(info: &Info, layouts: &[Layout]) -> [u8; 4] {
     let mut i = 0;
     while i < info.features.len() {
         match info.features[i] {
-            Feature::Instrument | Feature::Synthesizer | Feature::Sampler | Feature::Drum => instrument = true,
+            Feature::Instrument | Feature::Synthesizer | Feature::Sampler | Feature::Drum => {
+                instrument = true
+            }
             Feature::NoteEffect => notes = true,
             _ => {}
         }
@@ -123,7 +126,11 @@ const fn derived_manufacturer(vendor: &str) -> [u8; 4] {
     let (mut n, mut i) = (0, 0);
     while i < bytes.len() && n < 4 {
         if bytes[i].is_ascii_alphanumeric() {
-            out[n] = if n == 0 { bytes[i].to_ascii_uppercase() } else { bytes[i] };
+            out[n] = if n == 0 {
+                bytes[i].to_ascii_uppercase()
+            } else {
+                bytes[i]
+            };
             n += 1;
         }
         i += 1;
@@ -150,7 +157,9 @@ pub const fn version_number(version: &str) -> u32 {
         if b == b'.' {
             part += 1;
         } else if b.is_ascii_digit() {
-            parts[part] = parts[part].saturating_mul(10).saturating_add((b - b'0') as u32);
+            parts[part] = parts[part]
+                .saturating_mul(10)
+                .saturating_add((b - b'0') as u32);
         } else {
             break; // a pre-release suffix ("-dev") ends the number
         }
@@ -173,13 +182,19 @@ pub struct Entry {
 
 impl Entry {
     const fn new() -> Self {
-        Entry { buf: [0; ENTRY_BYTES], len: 0 }
+        Entry {
+            buf: [0; ENTRY_BYTES],
+            len: 0,
+        }
     }
 
     const fn raw(&mut self, s: &[u8]) {
         let mut i = 0;
         while i < s.len() {
-            assert!(self.len < ENTRY_BYTES - 1, "the Audio Unit's Info.plist entry is too long");
+            assert!(
+                self.len < ENTRY_BYTES - 1,
+                "the Audio Unit's Info.plist entry is too long"
+            );
             self.buf[self.len] = s[i];
             self.len += 1;
             i += 1;
@@ -277,7 +292,11 @@ pub const fn entry_for(info: &Info, layouts: &[Layout], version: &str) -> Entry 
     e.raw(b": ");
     e.text(info.name.as_bytes());
     e.raw(b"</string>");
-    let description = if info.description.is_empty() { info.name } else { info.description };
+    let description = if info.description.is_empty() {
+        info.name
+    } else {
+        info.description
+    };
     e.string("description", description.as_bytes());
     e.integer("version", version_number(version));
     e.string("factoryFunction", FACTORY.as_bytes());
@@ -325,7 +344,10 @@ mod tests {
         assert_eq!(&kind(&Info::INSTRUMENT, &[Layout::INSTRUMENT]), b"aumu");
         // No audio input is an instrument whatever it says.
         assert_eq!(&kind(&TILT, &[Layout::INSTRUMENT]), b"aumu");
-        let arp = Info { features: &[Feature::NoteEffect], ..TILT };
+        let arp = Info {
+            features: &[Feature::NoteEffect],
+            ..TILT
+        };
         assert_eq!(&kind(&arp, &[Layout::STEREO]), b"aumf");
     }
 
@@ -337,7 +359,10 @@ mod tests {
         // that never set `Info::au` depends on.
         assert_eq!(&c.subtype, &derived_subtype("com.ryanbahan.stave.tilt"));
         assert_eq!(codes(&TILT), codes(&TILT));
-        assert!(c.subtype.iter().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()));
+        assert!(c
+            .subtype
+            .iter()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()));
         for vendor in ["", "a", "42 audio", "ÉCOLE", "x-y"] {
             let m = derived_manufacturer(vendor);
             assert!(m.iter().all(u8::is_ascii_alphanumeric), "{vendor}: {m:?}");
@@ -348,7 +373,10 @@ mod tests {
 
     #[test]
     fn pinned_codes_win() {
-        let pinned = Info { au: Some(AuCodes::new(*b"Stav", *b"tilt")), ..TILT };
+        let pinned = Info {
+            au: Some(AuCodes::new(*b"Stav", *b"tilt")),
+            ..TILT
+        };
         let id = Identity::from_info(&pinned, &[Layout::STEREO]);
         assert_eq!((&id.manufacturer, &id.subtype), (b"Stav", b"tilt"));
         assert_eq!(id.auval_args(), ["aufx", "tilt", "Stav"]);
@@ -364,7 +392,10 @@ mod tests {
 
     #[test]
     fn the_entry_is_a_well_formed_audio_components_dict() {
-        let info = Info { description: "Tips <lows> & highs", ..TILT };
+        let info = Info {
+            description: "Tips <lows> & highs",
+            ..TILT
+        };
         let e = entry_for(&info, &[Layout::STEREO], "0.4.0");
         let s = e.as_str();
         let sub = String::from_utf8(codes(&TILT).subtype.to_vec()).unwrap();

@@ -42,7 +42,9 @@ fn decode(reply: http::Reply) -> Result<Value, String> {
     match (reply.status, json) {
         (200, Ok(v)) => Ok(v),
         (200, Err(_)) => Ok(Value::String(reply.body)),
-        (_, Ok(v)) if v.get("error").and_then(Value::as_str).is_some() => Err(v["error"].as_str().unwrap_or_default().to_string()),
+        (_, Ok(v)) if v.get("error").and_then(Value::as_str).is_some() => {
+            Err(v["error"].as_str().unwrap_or_default().to_string())
+        }
         (404, _) => Err("Bloom does not know that request (is it an older version?)".into()),
         (s, _) => Err(format!("Bloom answered {s}: {}", reply.body.trim())),
     }
@@ -50,7 +52,10 @@ fn decode(reply: http::Reply) -> Result<Value, String> {
 
 impl Bloom {
     pub fn new(options: Options) -> Bloom {
-        Bloom { options, link: Link::None }
+        Bloom {
+            options,
+            link: Link::None,
+        }
     }
 
     /// The port calls go to, once connected.
@@ -71,7 +76,10 @@ impl Bloom {
 
     /// Whether a Bloom (any) answers `/api/state` on `port`.
     fn answers(port: u16) -> bool {
-        http::request(port, "GET", "/api/state").is_ok_and(|r| r.status == 200 && serde_json::from_str::<Value>(&r.body).is_ok_and(|v| v.get("tracks").is_some()))
+        http::request(port, "GET", "/api/state").is_ok_and(|r| {
+            r.status == 200
+                && serde_json::from_str::<Value>(&r.body).is_ok_and(|v| v.get("tracks").is_some())
+        })
     }
 
     /// Connect: the Bloom on the port, else (unless `--attach`) one already
@@ -95,11 +103,16 @@ impl Bloom {
             return Err(format!("no Bloom is listening on port {} (open Bloom, or drop --attach to let this server start one headless)", o.port));
         }
         if o.launch_port != o.port && Self::answers(o.launch_port) {
-            self.link = Link::Attached { port: o.launch_port };
+            self.link = Link::Attached {
+                port: o.launch_port,
+            };
             return Ok(o.launch_port);
         }
         let started = launch::start(&o.launch, o.launch_port, || Self::answers(o.launch_port))?;
-        self.link = Link::Started { port: o.launch_port, started };
+        self.link = Link::Started {
+            port: o.launch_port,
+            started,
+        };
         Ok(o.launch_port)
     }
 
@@ -115,7 +128,9 @@ impl Bloom {
                         self.link = Link::None;
                     }
                 }
-                Err(Failure::Refused) => return Err(format!("Bloom stopped answering on port {port}")),
+                Err(Failure::Refused) => {
+                    return Err(format!("Bloom stopped answering on port {port}"))
+                }
                 Err(Failure::Other(e)) => return Err(e),
             }
         }
@@ -138,7 +153,10 @@ impl Bloom {
     /// Stop the Bloom this server started (one it attached to is left alone).
     pub fn shutdown(&mut self) {
         if let Link::Started { started, .. } = &mut self.link {
-            eprintln!("bloom-mcp: stopping the headless Bloom (pid {})", started.child.id());
+            eprintln!(
+                "bloom-mcp: stopping the headless Bloom (pid {})",
+                started.child.id()
+            );
             launch::stop(&mut started.child);
         }
         self.link = Link::None;
@@ -156,13 +174,21 @@ mod tests {
     use super::*;
 
     fn reply(status: u16, body: &str) -> http::Reply {
-        http::Reply { status, body: body.into() }
+        http::Reply {
+            status,
+            body: body.into(),
+        }
     }
 
     #[test]
     fn api_errors_become_their_message() {
-        assert_eq!(decode(reply(409, r#"{"error":"no such track"}"#)).unwrap_err(), "no such track");
-        assert!(decode(reply(404, "not found")).unwrap_err().contains("does not know"));
+        assert_eq!(
+            decode(reply(409, r#"{"error":"no such track"}"#)).unwrap_err(),
+            "no such track"
+        );
+        assert!(decode(reply(404, "not found"))
+            .unwrap_err()
+            .contains("does not know"));
         assert_eq!(decode(reply(200, r#"{"a":1}"#)).unwrap()["a"], 1);
         assert_eq!(decode(reply(200, "plain")).unwrap(), "plain");
     }

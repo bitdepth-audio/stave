@@ -38,7 +38,9 @@ usage: bloom-mcp [--port N] [--launch-port N] [--attach] [--bloom PATH] [--profi
 ";
 
 fn value(args: &mut Vec<String>, flag: &str) -> Result<Option<String>, String> {
-    let Some(i) = args.iter().position(|a| a == flag) else { return Ok(None) };
+    let Some(i) = args.iter().position(|a| a == flag) else {
+        return Ok(None);
+    };
     if i + 1 >= args.len() {
         return Err(format!("{flag} needs a value"));
     }
@@ -48,11 +50,16 @@ fn value(args: &mut Vec<String>, flag: &str) -> Result<Option<String>, String> {
 }
 
 fn flag(args: &mut Vec<String>, flag: &str) -> bool {
-    args.iter().position(|a| a == flag).map(|i| args.remove(i)).is_some()
+    args.iter()
+        .position(|a| a == flag)
+        .map(|i| args.remove(i))
+        .is_some()
 }
 
 fn port(v: Option<String>, flag: &str, default: u16) -> Result<u16, String> {
-    v.map(|s| s.parse().map_err(|_| format!("{flag} needs a port number"))).transpose().map(|p| p.unwrap_or(default))
+    v.map(|s| s.parse().map_err(|_| format!("{flag} needs a port number")))
+        .transpose()
+        .map(|p| p.unwrap_or(default))
 }
 
 /// The JSON and command that add this server to Claude Desktop and Claude Code.
@@ -89,10 +96,21 @@ fn run() -> Result<(), String> {
         return Err(format!("unexpected argument `{a}`\n\n{USAGE}"));
     }
     launch::stop_on_signals();
-    let bloom = Bloom::new(Options { port: p, launch_port, attach, launch: Launch { binary, profile, audio } });
+    let bloom = Bloom::new(Options {
+        port: p,
+        launch_port,
+        attach,
+        launch: Launch {
+            binary,
+            profile,
+            audio,
+        },
+    });
     let mut server = server::Server { bloom };
     let stdin = std::io::stdin();
-    let r = server.serve(stdin.lock(), std::io::stdout().lock()).map_err(|e| format!("stdio: {e}"));
+    let r = server
+        .serve(stdin.lock(), std::io::stdout().lock())
+        .map_err(|e| format!("stdio: {e}"));
     // The client closed the server: stop the Bloom it started (if any).
     server.bloom.shutdown();
     r
@@ -115,14 +133,19 @@ mod tests {
     #[test]
     fn config_names_this_binary_for_both_clients() {
         let c = config("/Applications/Bloom.app/Contents/MacOS/bloom-mcp");
-        assert!(c.contains("claude mcp add bloom -- '/Applications/Bloom.app/Contents/MacOS/bloom-mcp'"));
+        assert!(c.contains(
+            "claude mcp add bloom -- '/Applications/Bloom.app/Contents/MacOS/bloom-mcp'"
+        ));
         assert!(c.contains("\"command\": \"/Applications/Bloom.app/Contents/MacOS/bloom-mcp\""));
     }
 
     #[test]
     fn flags_parse() {
         let mut a: Vec<String> = ["--port", "7399", "--attach"].map(String::from).to_vec();
-        assert_eq!(port(value(&mut a, "--port").unwrap(), "--port", 1), Ok(7399));
+        assert_eq!(
+            port(value(&mut a, "--port").unwrap(), "--port", 1),
+            Ok(7399)
+        );
         assert!(flag(&mut a, "--attach"));
         assert!(a.is_empty());
         assert!(port(Some("x".into()), "--port", 1).is_err());

@@ -1,5 +1,5 @@
 use super::*;
-use crate::units::{Db, db};
+use crate::units::{db, Db};
 
 fn goertzel(buf: &[f32], f: f64, fs: f64) -> f64 {
     let w = 2.0 * core::f64::consts::PI * f / fs;

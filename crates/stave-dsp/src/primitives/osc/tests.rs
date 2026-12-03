@@ -1,5 +1,5 @@
 use super::*;
-use crate::units::{Hz, hz};
+use crate::units::{hz, Hz};
 
 const SR: f32 = 48_000.0;
 

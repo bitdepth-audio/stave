@@ -28,7 +28,10 @@ fn null_test(exec: ExecMode, latency: u32) {
     assert_eq!(r.delays, 1, "one delay on the short path");
     let out = render(&mut a, 40, 64, 2);
     for ch in &out {
-        assert!(ch.iter().all(|&x| x == 0.0), "latency {latency}: not silent");
+        assert!(
+            ch.iter().all(|&x| x == 0.0),
+            "latency {latency}: not silent"
+        );
     }
 }
 
@@ -44,7 +47,13 @@ fn null_across_blocks() {
 
 #[test]
 fn null_parallel() {
-    null_test(ExecMode::Parallel { workers: 3, wait: WaitStrategy::Spin }, 129);
+    null_test(
+        ExecMode::Parallel {
+            workers: 3,
+            wait: WaitStrategy::Spin,
+        },
+        129,
+    );
 }
 
 #[test]

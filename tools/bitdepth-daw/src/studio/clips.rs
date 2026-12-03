@@ -21,7 +21,11 @@ impl Studio {
     /// The track index and clip index of clip `id` (a frozen track's
     /// clips are locked: never found).
     pub(super) fn find_clip(&self, id: u32) -> Option<(usize, usize)> {
-        self.tracks.iter().enumerate().filter(|(_, t)| t.frozen.is_none()).find_map(|(ti, t)| t.clips.iter().position(|c| c.id == id).map(|ci| (ti, ci)))
+        self.tracks
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| t.frozen.is_none())
+            .find_map(|(ti, t)| t.clips.iter().position(|c| c.id == id).map(|ci| (ti, ci)))
     }
 
     fn new_clip_id(&mut self) -> u32 {
@@ -90,9 +94,17 @@ impl Studio {
 pub fn move_clip(st: &Shared, id: u32, to: u32, start: f64) {
     let mut s = crate::studio::lock(st);
     // A clip moves only between tracks of its own kind (audio to audio, MIDI to MIDI).
-    let Some((from, _)) = s.find_clip(id) else { return };
+    let Some((from, _)) = s.find_clip(id) else {
+        return;
+    };
     let kind = s.tracks[from].kind;
-    let Some(ti) = s.tracks.iter().position(|t| t.id == to && t.kind == kind && t.frozen.is_none()) else { return };
+    let Some(ti) = s
+        .tracks
+        .iter()
+        .position(|t| t.id == to && t.kind == kind && t.frozen.is_none())
+    else {
+        return;
+    };
     s.checkpoint("Move clip", None);
     if let Some((_, mut c)) = s.take_clip(id) {
         c.start = start.max(0.0);
@@ -113,10 +125,20 @@ pub fn move_clips(st: &Shared, moves: &[(u32, u32, f64)]) {
     s.checkpoint("Move clips", None);
     let mut lifted = Vec::new();
     for &(id, to, start) in moves {
-        let Some((from, _)) = s.find_clip(id) else { continue };
+        let Some((from, _)) = s.find_clip(id) else {
+            continue;
+        };
         let kind = s.tracks[from].kind;
         let home = s.tracks[from].id;
-        let target = if s.tracks.iter().any(|t| t.id == to && t.kind == kind && t.frozen.is_none()) { to } else { home };
+        let target = if s
+            .tracks
+            .iter()
+            .any(|t| t.id == to && t.kind == kind && t.frozen.is_none())
+        {
+            to
+        } else {
+            home
+        };
         if let Some((_, mut c)) = s.take_clip(id) {
             c.start = start.max(0.0);
             lifted.push((target, c));
@@ -134,8 +156,13 @@ pub fn move_clips(st: &Shared, moves: &[(u32, u32, f64)]) {
 /// length (seconds for audio, kept within its file; beats for MIDI).
 pub fn trim_clip(st: &Shared, id: u32, start: f64, offset: f64, length: f64) {
     let mut s = crate::studio::lock(st);
-    let Some((ti, ci)) = s.find_clip(id) else { return };
-    let file_len = s.media.get(&s.tracks[ti].clips[ci].file).map_or(f64::MAX, |m| m.seconds);
+    let Some((ti, ci)) = s.find_clip(id) else {
+        return;
+    };
+    let file_len = s
+        .media
+        .get(&s.tracks[ti].clips[ci].file)
+        .map_or(f64::MAX, |m| m.seconds);
     // Some older sessions contain sources shorter than an editable clip.
     if file_len < MIN_LEN {
         return;
@@ -155,7 +182,9 @@ pub fn trim_clip(st: &Shared, id: u32, start: f64, offset: f64, length: f64) {
 /// Set clip `id`'s fades (its own unit, as its length; together at most its length).
 pub fn set_fades(st: &Shared, id: u32, fade_in: f64, fade_out: f64) {
     let mut s = crate::studio::lock(st);
-    let Some((ti, ci)) = s.find_clip(id) else { return };
+    let Some((ti, ci)) = s.find_clip(id) else {
+        return;
+    };
     s.checkpoint("Fade clip", None);
     let c = &mut s.tracks[ti].clips[ci];
     c.fade_in = fade_in.clamp(0.0, c.length);
@@ -169,11 +198,16 @@ pub fn set_fades(st: &Shared, id: u32, fade_in: f64, fade_out: f64) {
 /// is rendered (see `media::pitch`). Refused for a MIDI clip.
 pub fn set_pitch(st: &Shared, id: u32, transpose: i32, detune: i32) -> Result<(), String> {
     let mut s = crate::studio::lock(st);
-    let (ti, ci) = s.find_clip(id).ok_or("no such clip (or its track is frozen)")?;
+    let (ti, ci) = s
+        .find_clip(id)
+        .ok_or("no such clip (or its track is frozen)")?;
     if s.tracks[ti].clips[ci].is_midi() {
         return Err("only audio clips have a pitch: transpose MIDI notes in the piano roll".into());
     }
-    let (t, d) = (transpose.clamp(*TRANSPOSE.start(), *TRANSPOSE.end()), detune.clamp(*DETUNE.start(), *DETUNE.end()));
+    let (t, d) = (
+        transpose.clamp(*TRANSPOSE.start(), *TRANSPOSE.end()),
+        detune.clamp(*DETUNE.start(), *DETUNE.end()),
+    );
     let c = &s.tracks[ti].clips[ci];
     if (c.transpose, c.detune) == (t, d) {
         return Ok(());
@@ -189,17 +223,26 @@ pub fn set_pitch(st: &Shared, id: u32, transpose: i32, detune: i32) -> Result<()
 pub fn split(st: &Shared, ids: &[u32], at: f64) {
     let mut s = crate::studio::lock(st);
     let tempo = s.transport.tempo;
-    let hits: Vec<u32> = ids.iter().copied().filter(|id| s.find_clip(*id).is_some_and(|(ti, ci)| {
-        let c = &s.tracks[ti].clips[ci];
-        c.start < at && at < c.end(tempo)
-    })).collect();
+    let hits: Vec<u32> = ids
+        .iter()
+        .copied()
+        .filter(|id| {
+            s.find_clip(*id).is_some_and(|(ti, ci)| {
+                let c = &s.tracks[ti].clips[ci];
+                c.start < at && at < c.end(tempo)
+            })
+        })
+        .collect();
     if hits.is_empty() {
         return;
     }
     s.checkpoint("Split clip", None);
     for id in hits {
         let (ti, ci) = s.find_clip(id).expect("checked");
-        let cut = { let c = &s.tracks[ti].clips[ci]; c.units(at - c.start, tempo) };
+        let cut = {
+            let c = &s.tracks[ti].clips[ci];
+            c.units(at - c.start, tempo)
+        };
         let new_id = s.new_clip_id();
         let c = &mut s.tracks[ti].clips[ci];
         let mut right = c.clone();
@@ -222,9 +265,20 @@ pub fn split(st: &Shared, ids: &[u32], at: f64) {
 pub fn duplicate(st: &Shared, ids: &[u32]) -> Vec<u32> {
     let mut s = crate::studio::lock(st);
     let tempo = s.transport.tempo;
-    let found: Vec<(usize, Clip)> = ids.iter().filter_map(|id| s.find_clip(*id).map(|(ti, ci)| (ti, s.tracks[ti].clips[ci].clone()))).collect();
-    let Some(first) = found.iter().map(|(_, c)| c.start).reduce(f64::min) else { return Vec::new() };
-    let last = found.iter().map(|(_, c)| c.end(tempo)).fold(first, f64::max);
+    let found: Vec<(usize, Clip)> = ids
+        .iter()
+        .filter_map(|id| {
+            s.find_clip(*id)
+                .map(|(ti, ci)| (ti, s.tracks[ti].clips[ci].clone()))
+        })
+        .collect();
+    let Some(first) = found.iter().map(|(_, c)| c.start).reduce(f64::min) else {
+        return Vec::new();
+    };
+    let last = found
+        .iter()
+        .map(|(_, c)| c.end(tempo))
+        .fold(first, f64::max);
     s.checkpoint("Duplicate clips", None);
     let mut out = Vec::new();
     for (ti, mut c) in found {
@@ -252,15 +306,33 @@ pub fn delete_clips(st: &Shared, ids: &[u32]) {
 /// The clips `ids`, for pasting later.
 pub fn copy(st: &Shared, ids: &[u32]) -> Vec<Copied> {
     let s = crate::studio::lock(st);
-    let clips: Vec<Clip> = ids.iter().filter_map(|id| s.find_clip(*id).map(|(ti, ci)| s.tracks[ti].clips[ci].clone())).collect();
+    let clips: Vec<Clip> = ids
+        .iter()
+        .filter_map(|id| {
+            s.find_clip(*id)
+                .map(|(ti, ci)| s.tracks[ti].clips[ci].clone())
+        })
+        .collect();
     let first = clips.iter().map(|c| c.start).fold(f64::MAX, f64::min);
-    clips.into_iter().map(|c| Copied { at: c.start - first, clip: c }).collect()
+    clips
+        .into_iter()
+        .map(|c| Copied {
+            at: c.start - first,
+            clip: c,
+        })
+        .collect()
 }
 
 /// Paste copied clips onto track `track` from beat `at`; returns their ids.
 pub fn paste(st: &Shared, clips: &[Copied], track: u32, at: f64) -> Vec<u32> {
     let mut s = crate::studio::lock(st);
-    let Some(ti) = s.tracks.iter().position(|t| t.id == track && t.kind == Kind::Audio && t.frozen.is_none()) else { return Vec::new() };
+    let Some(ti) = s
+        .tracks
+        .iter()
+        .position(|t| t.id == track && t.kind == Kind::Audio && t.frozen.is_none())
+    else {
+        return Vec::new();
+    };
     if clips.is_empty() {
         return Vec::new();
     }
@@ -283,21 +355,41 @@ mod tests {
     use crate::session::{Track, Transport};
 
     fn clip(id: u32, start: f64, length: f64) -> Clip {
-        Clip { id, name: String::new(), file: "f.wav".into(), start, offset: 0.0, length, fade_in: 0.0, fade_out: 0.0, notes: Default::default(), expression: Vec::new(), transpose: 0, detune: 0 }
+        Clip {
+            id,
+            name: String::new(),
+            file: "f.wav".into(),
+            start,
+            offset: 0.0,
+            length,
+            fade_in: 0.0,
+            fade_out: 0.0,
+            notes: Default::default(),
+            expression: Vec::new(),
+            transpose: 0,
+            detune: 0,
+        }
     }
 
     fn studio(clips: Vec<Clip>) -> Studio {
         let mut t = Track::new(1, Kind::Audio, String::new());
         t.clips = clips.into();
         let mut s = Studio::empty(std::env::temp_dir());
-        s.transport = Transport { tempo: 60.0, ..Transport::default() };
+        s.transport = Transport {
+            tempo: 60.0,
+            ..Transport::default()
+        };
         s.tracks = vec![t].into();
         s.next_clip = 100;
         s
     }
 
     fn spans(s: &Studio) -> Vec<(f64, f64, f64)> {
-        s.tracks[0].clips.iter().map(|c| (c.start, c.offset, c.length)).collect()
+        s.tracks[0]
+            .clips
+            .iter()
+            .map(|c| (c.start, c.offset, c.length))
+            .collect()
     }
 
     #[test]
@@ -305,26 +397,43 @@ mod tests {
         // At 60 BPM a beat is a second.
         let mut s = studio(vec![clip(1, 0.0, 10.0)]);
         s.place(0, clip(2, 3.0, 2.0));
-        assert_eq!(spans(&s), vec![(0.0, 0.0, 3.0), (3.0, 0.0, 2.0), (5.0, 5.0, 5.0)]);
+        assert_eq!(
+            spans(&s),
+            vec![(0.0, 0.0, 3.0), (3.0, 0.0, 2.0), (5.0, 5.0, 5.0)]
+        );
     }
 
     #[test]
     fn placing_over_edges_trims_and_covering_removes() {
-        let mut s = studio(vec![clip(1, 0.0, 4.0), clip(2, 5.0, 2.0), clip(3, 8.0, 4.0)]);
+        let mut s = studio(vec![
+            clip(1, 0.0, 4.0),
+            clip(2, 5.0, 2.0),
+            clip(3, 8.0, 4.0),
+        ]);
         s.place(0, clip(4, 3.0, 7.0));
-        assert_eq!(spans(&s), vec![(0.0, 0.0, 3.0), (3.0, 0.0, 7.0), (10.0, 2.0, 2.0)]);
+        assert_eq!(
+            spans(&s),
+            vec![(0.0, 0.0, 3.0), (3.0, 0.0, 7.0), (10.0, 2.0, 2.0)]
+        );
     }
 
     #[test]
     fn a_pitched_clip_plays_its_render_once_ready_and_the_render_goes_when_unpitched() {
         let mut s = studio(vec![clip(1, 0.0, 0.25)]);
-        let tone: Vec<f32> = (0..12_000).map(|t| (t as f32 * 0.0576).sin() * 0.5).collect();
-        std::sync::Arc::make_mut(&mut s.media).insert("f.wav".into(), crate::media::from_channels(vec![tone], 48_000));
+        let tone: Vec<f32> = (0..12_000)
+            .map(|t| (t as f32 * 0.0576).sin() * 0.5)
+            .collect();
+        std::sync::Arc::make_mut(&mut s.media).insert(
+            "f.wav".into(),
+            crate::media::from_channels(vec![tone], 48_000),
+        );
         let st: Shared = std::sync::Arc::new(std::sync::Mutex::new(s));
         set_pitch(&st, 1, 2, 30).unwrap();
         let key = crate::media::pitch::key("f.wav", 230).into_owned();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-        while !crate::studio::lock(&st).media.contains_key(&key) && std::time::Instant::now() < deadline {
+        while !crate::studio::lock(&st).media.contains_key(&key)
+            && std::time::Instant::now() < deadline
+        {
             std::thread::sleep(std::time::Duration::from_millis(5));
             crate::studio::poll(&st);
         }
@@ -336,18 +445,30 @@ mod tests {
         }
         set_pitch(&st, 1, 0, 0).unwrap();
         let s = crate::studio::lock(&st);
-        assert!(!s.media.contains_key(&key), "a render no clip plays is let go");
+        assert!(
+            !s.media.contains_key(&key),
+            "a render no clip plays is let go"
+        );
         assert!(s.media.contains_key("f.wav"));
     }
 
     #[test]
     fn trimming_a_clip_of_a_file_shorter_than_the_shortest_clip_does_not_panic() {
         let mut s = studio(vec![clip(1, 0.0, 0.004)]);
-        let m = crate::media::Media { audio: crate::media::Audio::resident(vec![vec![0.0; 200]]), spans: None, peaks: Default::default(), rate: 48_000, seconds: 0.004 };
+        let m = crate::media::Media {
+            audio: crate::media::Audio::resident(vec![vec![0.0; 200]]),
+            spans: None,
+            peaks: Default::default(),
+            rate: 48_000,
+            seconds: 0.004,
+        };
         std::sync::Arc::make_mut(&mut s.media).insert("f.wav".into(), std::sync::Arc::new(m));
         let st: Shared = std::sync::Arc::new(std::sync::Mutex::new(s));
         trim_clip(&st, 1, 0.0, 0.0, 1.0);
         let s = crate::studio::lock(&st);
-        assert!((s.tracks[0].clips[0].length - 0.004).abs() < 1e-12, "kept within its file");
+        assert!(
+            (s.tracks[0].clips[0].length - 0.004).abs() < 1e-12,
+            "kept within its file"
+        );
     }
 }

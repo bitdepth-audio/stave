@@ -55,7 +55,9 @@ impl PoolShared {
             in_block: CachePadded::new(AtomicUsize::new(0)),
             work_seq: CachePadded::new(AtomicU64::new(0)),
             shutdown: AtomicBool::new(false),
-            sleeping: (0..workers).map(|_| CachePadded::new(AtomicBool::new(false))).collect(),
+            sleeping: (0..workers)
+                .map(|_| CachePadded::new(AtomicBool::new(false)))
+                .collect(),
             threads: (0..workers).map(|_| OnceLock::new()).collect(),
             wait,
             period_ns: AtomicU64::new(0),

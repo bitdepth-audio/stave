@@ -39,7 +39,10 @@ mod tests {
             "<dict>\n  <key>CFBundleIdentifier</key>\n  <string>audio.bitdepth.x.vst3</string>\n</dict>",
         )
         .unwrap();
-        assert_eq!(string(&dir, "CFBundleIdentifier").as_deref(), Some("audio.bitdepth.x.vst3"));
+        assert_eq!(
+            string(&dir, "CFBundleIdentifier").as_deref(),
+            Some("audio.bitdepth.x.vst3")
+        );
         assert_eq!(string(&dir, "CFBundleName"), None);
         assert_eq!(vendor(&dir), BITDEPTH_VENDOR);
         std::fs::remove_dir_all(dir).unwrap();

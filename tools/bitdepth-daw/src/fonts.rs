@@ -13,11 +13,19 @@ pub fn install(ctx: &Context) {
     #[cfg(target_os = "macos")]
     {
         use eframe::egui::{FontData, FontDefinitions, FontFamily};
-        let Ok(bytes) = std::fs::read(SYMBOLS) else { return };
+        let Ok(bytes) = std::fs::read(SYMBOLS) else {
+            return;
+        };
         let mut fonts = FontDefinitions::default();
-        fonts.font_data.insert("symbols".into(), FontData::from_owned(bytes));
+        fonts
+            .font_data
+            .insert("symbols".into(), FontData::from_owned(bytes));
         for family in [FontFamily::Proportional, FontFamily::Monospace] {
-            fonts.families.entry(family).or_default().push("symbols".into());
+            fonts
+                .families
+                .entry(family)
+                .or_default()
+                .push("symbols".into());
         }
         ctx.set_fonts(fonts);
     }
@@ -36,7 +44,10 @@ mod tests {
 
     #[test]
     fn arrows_draw_with_the_fallback_and_not_without() {
-        assert!(!has_arrow(&Context::default()), "egui's own fonts lack → (else this fallback is unneeded)");
+        assert!(
+            !has_arrow(&Context::default()),
+            "egui's own fonts lack → (else this fallback is unneeded)"
+        );
         let ctx = Context::default();
         super::install(&ctx);
         assert!(has_arrow(&ctx));

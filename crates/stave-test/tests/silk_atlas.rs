@@ -31,9 +31,9 @@
 use std::fs;
 use std::io::Write as _;
 
+use stave_dsp::units::Db;
 use stave_dsp::{SmoothSat, Stage};
 use stave_measure::spectrum::goertzel;
-use stave_dsp::units::Db;
 
 const FS: f64 = 48_000.0;
 /// Where the CSVs go: $SILK_ATLAS_DIR, else <temp dir>/silk_atlas.

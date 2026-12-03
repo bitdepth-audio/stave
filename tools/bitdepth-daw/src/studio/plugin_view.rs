@@ -71,7 +71,10 @@ impl Views {
 
     /// The reading of `uid` that answers `ticket`, once there is one.
     fn answer(&self, uid: u32, ticket: u64) -> Option<Result<Arc<PluginView>, String>> {
-        self.read.get(&uid).filter(|(t, _)| *t >= ticket).map(|(_, r)| r.clone())
+        self.read
+            .get(&uid)
+            .filter(|(t, _)| *t >= ticket)
+            .map(|(_, r)| r.clone())
     }
 }
 
@@ -85,17 +88,38 @@ pub(crate) fn read(uid: u32, control: &mut bitdepth_plugins::InsertControl) -> P
         let index = i as u32;
         let value = control.value(index).unwrap_or(0.0);
         if p.program && !presets.is_empty() {
-            preset = Some(((value * f64::from(p.step_count.saturating_sub(1).max(1))).round() as usize).min(presets.len() - 1));
+            preset = Some(
+                ((value * f64::from(p.step_count.saturating_sub(1).max(1))).round() as usize)
+                    .min(presets.len() - 1),
+            );
         }
         let display = control.display(index, value).filter(|d| !d.is_empty());
-        params.push(ParamView { index, id: p.id.0, name: p.name.clone(), unit: p.unit.clone(), value, display, steps: p.step_count, read_only: p.read_only, automatable: i < crate::plugins::AUTOMATABLE });
+        params.push(ParamView {
+            index,
+            id: p.id.0,
+            name: p.name.clone(),
+            unit: p.unit.clone(),
+            value,
+            display,
+            steps: p.step_count,
+            read_only: p.read_only,
+            automatable: i < crate::plugins::AUTOMATABLE,
+        });
     }
-    PluginView { uid, name: control.name().to_string(), params, presets, preset }
+    PluginView {
+        uid,
+        name: control.name().to_string(),
+        params,
+        presets,
+        preset,
+    }
 }
 
 impl Studio {
     pub(super) fn has_insert(&self, uid: u32) -> bool {
-        self.tracks.iter().any(|t| t.inserts.iter().any(|i| i.uid == uid))
+        self.tracks
+            .iter()
+            .any(|t| t.inserts.iter().any(|i| i.uid == uid))
     }
 
     /// Apply the parameter changes asked for and take the readings asked
@@ -104,14 +128,19 @@ impl Studio {
         if self.views.sets.is_empty() && self.views.wanted.is_empty() {
             return;
         }
-        let Some(host) = self.plugins.get() else { return };
+        let Some(host) = self.plugins.get() else {
+            return;
+        };
         let sets = std::mem::take(&mut self.views.sets);
         let mut problems = Vec::new();
         for &(uid, index, value) in &sets {
             match host.loaded.get_mut(&uid) {
                 Some(p) => {
                     if !p.control.set_value(index, value) {
-                        problems.push(format!("{} has no settable parameter {index}", p.control.name()));
+                        problems.push(format!(
+                            "{} has no settable parameter {index}",
+                            p.control.name()
+                        ));
                     }
                 }
                 None => problems.push(format!("plugin {uid} is not loaded")),
@@ -120,7 +149,9 @@ impl Studio {
         for (uid, ticket) in std::mem::take(&mut self.views.wanted) {
             let r = match host.loaded.get_mut(&uid) {
                 Some(p) => Ok(Arc::new(read(uid, &mut p.control))),
-                None => Err(format!("plugin {uid} is not loaded (not installed, or it failed to open)")),
+                None => Err(format!(
+                    "plugin {uid} is not loaded (not installed, or it failed to open)"
+                )),
             };
             self.views.read.insert(uid, (ticket, r));
         }
@@ -131,7 +162,13 @@ impl Studio {
             self.save();
         }
         // Readings of plugins gone from the session go with them.
-        let keep: Vec<u32> = self.views.read.keys().copied().filter(|u| self.has_insert(*u)).collect();
+        let keep: Vec<u32> = self
+            .views
+            .read
+            .keys()
+            .copied()
+            .filter(|u| self.has_insert(*u))
+            .collect();
         self.views.read.retain(|u, _| keep.contains(u));
     }
 }
@@ -187,7 +224,10 @@ mod tests {
         v.read.insert(4, (first, Err("x".into())));
         let second = v.ask(4);
         assert!(v.answer(4, first).is_some());
-        assert!(v.answer(4, second).is_none(), "a stale reading does not answer a newer request");
+        assert!(
+            v.answer(4, second).is_none(),
+            "a stale reading does not answer a newer request"
+        );
         assert_eq!(v.wanted.get(&4), Some(&second));
     }
 
@@ -195,7 +235,9 @@ mod tests {
     fn unknown_plugins_and_bad_values_are_refused_without_waiting() {
         let st: Shared = Arc::new(std::sync::Mutex::new(Studio::empty(std::env::temp_dir())));
         assert_eq!(plugin_view(&st, 9).unwrap_err(), "no plugin 9");
-        assert!(set_plugin_param(&st, 9, 0, 0.5).unwrap_err().contains("no plugin 9"));
+        assert!(set_plugin_param(&st, 9, 0, 0.5)
+            .unwrap_err()
+            .contains("no plugin 9"));
         assert!(set_plugin_param(&st, 9, 0, f64::NAN).is_err());
     }
 
@@ -204,18 +246,53 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn a_real_plugin_reads_its_parameters_and_takes_a_value() {
-        let Some(c) = stave_host::au::components().into_iter().find(|c| c.name == "DLSMusicDevice") else { return };
-        let info = bitdepth_plugins::PluginInfo { id: bitdepth_plugins::PluginId::AudioUnit(c.codes), name: c.name, vendor: c.manufacturer, format: bitdepth_plugins::Format::AudioUnit, kind: bitdepth_plugins::Kind::Instrument };
-        let Ok((_processor, mut control)) = bitdepth_plugins::Insert::open(&info, 48_000.0, 256) else { return };
+        let Some(c) = stave_host::au::components()
+            .into_iter()
+            .find(|c| c.name == "DLSMusicDevice")
+        else {
+            return;
+        };
+        let info = bitdepth_plugins::PluginInfo {
+            id: bitdepth_plugins::PluginId::AudioUnit(c.codes),
+            name: c.name,
+            vendor: c.manufacturer,
+            format: bitdepth_plugins::Format::AudioUnit,
+            kind: bitdepth_plugins::Kind::Instrument,
+        };
+        let Ok((_processor, mut control)) = bitdepth_plugins::Insert::open(&info, 48_000.0, 256)
+        else {
+            return;
+        };
         let v = read(3, &mut control);
         assert_eq!(v.uid, 3);
         assert!(!v.params.is_empty(), "DLS has parameters");
-        assert!(v.params.iter().all(|p| !p.name.is_empty() && (0.0..=1.0).contains(&p.value)));
-        assert!(v.params.iter().enumerate().all(|(i, p)| p.index as usize == i));
+        assert!(v
+            .params
+            .iter()
+            .all(|p| !p.name.is_empty() && (0.0..=1.0).contains(&p.value)));
+        assert!(v
+            .params
+            .iter()
+            .enumerate()
+            .all(|(i, p)| p.index as usize == i));
         // Display text follows the value asked about (the processor applies
         // a set at its next block, so reading back is the e2e's to check).
-        let Some(p) = v.params.iter().find(|p| !p.read_only && p.steps == 0 && p.display.is_some()) else { return };
-        assert_ne!(control.display(p.index, 0.0), control.display(p.index, 1.0), "{} shows its value", p.name);
-        assert!(control.set_value(p.index, 0.25), "a settable parameter takes a value");
+        let Some(p) = v
+            .params
+            .iter()
+            .find(|p| !p.read_only && p.steps == 0 && p.display.is_some())
+        else {
+            return;
+        };
+        assert_ne!(
+            control.display(p.index, 0.0),
+            control.display(p.index, 1.0),
+            "{} shows its value",
+            p.name
+        );
+        assert!(
+            control.set_value(p.index, 0.25),
+            "a settable parameter takes a value"
+        );
     }
 }

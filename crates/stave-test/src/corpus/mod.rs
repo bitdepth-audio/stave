@@ -80,7 +80,9 @@ impl Material {
     pub fn mono(&self) -> Vec<f32> {
         let n = self.channels.first().map_or(0, Vec::len);
         let k = self.channels.len().max(1) as f32;
-        (0..n).map(|i| self.channels.iter().map(|c| c[i]).sum::<f32>() / k).collect()
+        (0..n)
+            .map(|i| self.channels.iter().map(|c| c[i]).sum::<f32>() / k)
+            .collect()
     }
 
     pub fn seconds(&self) -> f64 {
@@ -93,7 +95,10 @@ impl Material {
         if (from - rate).abs() <= 0.5 {
             return self.channels.clone();
         }
-        self.channels.iter().map(|c| rate::convert_rate(c, from, rate)).collect()
+        self.channels
+            .iter()
+            .map(|c| rate::convert_rate(c, from, rate))
+            .collect()
     }
 
     /// `role/name` and the files' checksums, for a log line.
@@ -101,13 +106,22 @@ impl Material {
         let sums: Vec<String> = self
             .files
             .iter()
-            .map(|(_, s)| s.as_deref().map_or_else(|| "unlocked".into(), |s| s[..12].to_string()))
+            .map(|(_, s)| {
+                s.as_deref()
+                    .map_or_else(|| "unlocked".into(), |s| s[..12].to_string())
+            })
             .collect();
         let sums = match sums.len() {
             0..=3 => sums.join(" "),
             n => format!("{} … ({n} files summed)", sums[..2].join(" ")),
         };
-        format!("{}/{} ({:.1} s at {} Hz; sha256 {sums})", self.role, self.name, self.seconds(), self.rate)
+        format!(
+            "{}/{} ({:.1} s at {} Hz; sha256 {sums})",
+            self.role,
+            self.name,
+            self.seconds(),
+            self.rate
+        )
     }
 }
 
@@ -125,12 +139,20 @@ impl Corpus {
     /// and the local lock ([`lock_path`]).
     pub fn open() -> Result<Self, Skip> {
         let root = library_root().ok_or_else(|| {
-            Skip("skipped: library absent (STAVE_SAMPLE_LIBRARY is not set; see stave.env.example)".into())
+            Skip(
+                "skipped: library absent (STAVE_SAMPLE_LIBRARY is not set; see stave.env.example)"
+                    .into(),
+            )
         })?;
         if !root.is_dir() {
-            return Err(Skip(format!("skipped: library absent ({} is not mounted)", root.display())));
+            return Err(Skip(format!(
+                "skipped: library absent ({} is not mounted)",
+                root.display()
+            )));
         }
-        let lock = lock_path().and_then(|p| std::fs::read_to_string(p).ok()).map(|t| Lock::parse(&t));
+        let lock = lock_path()
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .map(|t| Lock::parse(&t));
         Ok(Self::at(&root, Spec::committed(), lock))
     }
 
@@ -149,14 +171,22 @@ impl Corpus {
     /// current rules, else resolved live. No items is a [`Skip`] naming
     /// the role and how to fill it.
     pub fn role(&self, name: &str) -> Result<Vec<Item>, Skip> {
-        let role = self.spec.role(name).unwrap_or_else(|| panic!("no role {name} in corpus.spec"));
+        let role = self
+            .spec
+            .role(name)
+            .unwrap_or_else(|| panic!("no role {name} in corpus.spec"));
         let items = match self.lock.as_ref().and_then(|l| l.items(role)) {
             Some(items) => items,
             None => self.resolve(role),
         };
         if items.is_empty() {
-            let fill = role.fill.as_deref().map_or_else(String::new, |f| format!("; to fill it: {f}"));
-            return Err(Skip(format!("skipped: role {name} has no material in the library{fill}")));
+            let fill = role
+                .fill
+                .as_deref()
+                .map_or_else(String::new, |f| format!("; to fill it: {f}"));
+            return Err(Skip(format!(
+                "skipped: role {name} has no material in the library{fill}"
+            )));
         }
         Ok(items)
     }
@@ -179,7 +209,9 @@ impl Corpus {
                 spec::Source::Dir(d) => library::walk(&self.root, d),
                 spec::Source::Manifest(glob) => {
                     let rows = self.manifest.as_deref().unwrap_or_default();
-                    library::from_manifest(rows, glob, &s.filters).map(|r| r.path.clone()).collect()
+                    library::from_manifest(rows, glob, &s.filters)
+                        .map(|r| r.path.clone())
+                        .collect()
                 }
             };
             let header_filters = !matches!(s.source, spec::Source::Manifest(_));
@@ -214,7 +246,10 @@ impl Corpus {
             .map(|(key, files)| Item {
                 role: role.name.clone(),
                 name: item_name(&key),
-                files: files.into_iter().map(|path| Pick { path, locked: None }).collect(),
+                files: files
+                    .into_iter()
+                    .map(|path| Pick { path, locked: None })
+                    .collect(),
                 excerpt: role.excerpt,
             })
             .collect()
@@ -234,16 +269,26 @@ impl Corpus {
                 return Err(format!("{}: not a WAV the corpus may read", pick.path));
             }
             let sha = verify(&path, pick)?;
-            let info = stave_host::wav::read_info(&path).map_err(|e| format!("{}: {e}", pick.path))?;
+            let info =
+                stave_host::wav::read_info(&path).map_err(|e| format!("{}: {e}", pick.path))?;
             if *rate.get_or_insert(info.sample_rate) != info.sample_rate {
-                return Err(format!("{}: {} Hz among files at {} Hz", pick.path, info.sample_rate, rate.unwrap_or(0)));
+                return Err(format!(
+                    "{}: {} Hz among files at {} Hz",
+                    pick.path,
+                    info.sample_rate,
+                    rate.unwrap_or(0)
+                ));
             }
             let (start, frames) = item.excerpt.map_or((0, usize::MAX), |(s, l)| {
                 let r = f64::from(info.sample_rate);
                 ((s * r) as usize, (l * r) as usize)
             });
-            let audio = stave_host::wav::read_range(&path, start.min(info.frames.saturating_sub(1)), frames)
-                .map_err(|e| format!("{}: {e}", pick.path))?;
+            let audio = stave_host::wav::read_range(
+                &path,
+                start.min(info.frames.saturating_sub(1)),
+                frames,
+            )
+            .map_err(|e| format!("{}: {e}", pick.path))?;
             let mut a: Vec<Vec<f32>> = audio.channels.into_iter().take(2).collect();
             let width = a.len().max(channels.len());
             for set in [&mut channels, &mut a] {
@@ -281,8 +326,11 @@ impl Corpus {
 /// The checksum a file's lock entry gives it, after checking the file
 /// still is that file; `None` when unlocked.
 fn verify(path: &Path, pick: &Pick) -> Result<Option<String>, String> {
-    let Some(lock) = &pick.locked else { return Ok(None) };
-    let meta = std::fs::metadata(path).map_err(|e| format!("{}: {e} (locked, now missing)", pick.path))?;
+    let Some(lock) = &pick.locked else {
+        return Ok(None);
+    };
+    let meta =
+        std::fs::metadata(path).map_err(|e| format!("{}: {e} (locked, now missing)", pick.path))?;
     if meta.len() == lock.bytes && mtime(&meta) == lock.mtime {
         return Ok(Some(lock.sha256.clone()));
     }
@@ -311,7 +359,10 @@ pub(crate) fn mtime(meta: &std::fs::Metadata) -> u64 {
 /// An item's name: the last component of its path (no extension).
 fn item_name(key: &str) -> String {
     let last = library::file_name(key);
-    last.strip_suffix(".wav").or_else(|| last.strip_suffix(".WAV")).unwrap_or(last).to_string()
+    last.strip_suffix(".wav")
+        .or_else(|| last.strip_suffix(".WAV"))
+        .unwrap_or(last)
+        .to_string()
 }
 
 /// The local lock (`scripts/corpus.sh lock`): per role the digest of the
@@ -338,9 +389,24 @@ impl Lock {
                     lock.roles.insert(name.into(), digest.into());
                 }
                 ["item", name, index, sha, bytes, mtime, path] => {
-                    let (Ok(index), Ok(bytes), Ok(mtime)) = (index.parse(), bytes.parse(), mtime.parse()) else { continue };
-                    let locked = Locked { sha256: sha.into(), bytes, mtime };
-                    lock.items.push((name.into(), index, Pick { path: path.into(), locked: Some(locked) }));
+                    let (Ok(index), Ok(bytes), Ok(mtime)) =
+                        (index.parse(), bytes.parse(), mtime.parse())
+                    else {
+                        continue;
+                    };
+                    let locked = Locked {
+                        sha256: sha.into(),
+                        bytes,
+                        mtime,
+                    };
+                    lock.items.push((
+                        name.into(),
+                        index,
+                        Pick {
+                            path: path.into(),
+                            locked: Some(locked),
+                        },
+                    ));
                 }
                 _ => {}
             }
@@ -356,14 +422,24 @@ impl Lock {
         let mut items: Vec<Item> = Vec::new();
         for (name, index, pick) in self.items.iter().filter(|i| i.0 == role.name) {
             while items.len() <= *index {
-                items.push(Item { role: name.clone(), name: String::new(), files: Vec::new(), excerpt: role.excerpt });
+                items.push(Item {
+                    role: name.clone(),
+                    name: String::new(),
+                    files: Vec::new(),
+                    excerpt: role.excerpt,
+                });
             }
             items[*index].files.push(pick.clone());
         }
         items.retain(|i| !i.files.is_empty());
         for item in &mut items {
             let key = match role.combine {
-                Some(depth) => item.files[0].path.split('/').take(depth).collect::<Vec<_>>().join("/"),
+                Some(depth) => item.files[0]
+                    .path
+                    .split('/')
+                    .take(depth)
+                    .collect::<Vec<_>>()
+                    .join("/"),
                 None => item.files[0].path.clone(),
             };
             item.name = item_name(&key);
@@ -400,7 +476,10 @@ pub fn config(key: &str) -> Option<String> {
     let home = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")));
-    let files = [Some(PathBuf::from(".stave/local.env")), home.map(|h| h.join("stave/env"))];
+    let files = [
+        Some(PathBuf::from(".stave/local.env")),
+        home.map(|h| h.join("stave/env")),
+    ];
     files
         .into_iter()
         .flatten()
@@ -412,11 +491,15 @@ pub fn config(key: &str) -> Option<String> {
 /// last assignment wins, as when the shell sources it).
 pub fn config_value(text: &str, key: &str) -> Option<String> {
     text.lines().rev().find_map(|line| {
-            let line = line.trim();
-            let rest = line.strip_prefix("export ").unwrap_or(line).strip_prefix(key)?.strip_prefix('=')?;
-            let v = rest.trim().trim_matches('"').trim_matches('\'');
-            (!v.is_empty()).then(|| v.to_string())
-        })
+        let line = line.trim();
+        let rest = line
+            .strip_prefix("export ")
+            .unwrap_or(line)
+            .strip_prefix(key)?
+            .strip_prefix('=')?;
+        let v = rest.trim().trim_matches('"').trim_matches('\'');
+        (!v.is_empty()).then(|| v.to_string())
+    })
 }
 
 #[cfg(test)]

@@ -5,8 +5,8 @@
 use crate::kernel::denormal;
 use crate::kernel::node::{Stage, Tail};
 use crate::primitives::time::delay::DelayLine;
-use crate::units::Seconds;
 use crate::units::ms;
+use crate::units::Seconds;
 
 /// Whole samples in `ms` at `sample_rate`, at least one (a recirculating
 /// delay of zero is a zero-delay loop). Schroeder's elements recirculate

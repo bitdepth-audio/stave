@@ -277,7 +277,6 @@ pub(crate) fn hold(x: f32, limit: f32) -> f32 {
 }
 
 impl StateDelay {
-
     /// The new state's floats `at ..` into the next slot (the oldest,
     /// which no read of this step reaches).
     #[inline]

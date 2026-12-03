@@ -60,7 +60,10 @@ pub fn goertzel<T: Copy + Into<f64>>(buf: &[T], cycles_per_sample: f64) -> f64 {
 /// average neighbouring bins for a tighter estimate. For noise only: a
 /// tone belongs to [`goertzel`], on a bin, unwindowed.
 pub fn welch(signal: &[f64], segment: usize, sample_rate: f64) -> Vec<f64> {
-    assert!(segment.is_power_of_two() && segment >= 4, "welch: segment a power of two");
+    assert!(
+        segment.is_power_of_two() && segment >= 4,
+        "welch: segment a power of two"
+    );
     assert!(signal.len() >= segment, "welch: shorter than a segment");
     let window: Vec<f64> = (0..segment)
         .map(|i| 0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / segment as f64).cos())
@@ -104,7 +107,9 @@ mod tests {
         let mut state = 1u64;
         let x: Vec<f64> = (0..1 << 16)
             .map(|_| {
-                state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+                state = state
+                    .wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1);
                 (state >> 11) as f64 / (1u64 << 53) as f64 - 0.5
             })
             .collect();

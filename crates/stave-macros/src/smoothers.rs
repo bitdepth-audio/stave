@@ -29,7 +29,9 @@ use syn::{parse_macro_input, Data, DeriveInput, Fields, Path};
 /// sees it (`::stave_core`, or `::stave::__core` through the umbrella).
 pub(crate) fn derive(input: TokenStream, core: proc_macro2::TokenStream) -> TokenStream {
     let ast = parse_macro_input!(input as DeriveInput);
-    expand(ast, core).unwrap_or_else(|e| e.to_compile_error()).into()
+    expand(ast, core)
+        .unwrap_or_else(|e| e.to_compile_error())
+        .into()
 }
 
 struct Options {
@@ -49,7 +51,8 @@ fn options(ast: &DeriveInput) -> Result<Options, syn::Error> {
                 frame = Some(meta.value()?.parse::<Path>()?);
                 Ok(())
             } else {
-                Err(meta.error("unknown #[smoothers(...)] option; `params = Type` or `frame = Type`"))
+                Err(meta
+                    .error("unknown #[smoothers(...)] option; `params = Type` or `frame = Type`"))
             }
         })?;
     }
@@ -62,18 +65,33 @@ fn options(ast: &DeriveInput) -> Result<Options, syn::Error> {
     Ok(Options { params, frame })
 }
 
-fn expand(ast: DeriveInput, core: proc_macro2::TokenStream) -> Result<proc_macro2::TokenStream, syn::Error> {
+fn expand(
+    ast: DeriveInput,
+    core: proc_macro2::TokenStream,
+) -> Result<proc_macro2::TokenStream, syn::Error> {
     let Data::Struct(data) = &ast.data else {
-        return Err(syn::Error::new(ast.ident.span(), "#[derive(Smoothers)] requires a struct"));
+        return Err(syn::Error::new(
+            ast.ident.span(),
+            "#[derive(Smoothers)] requires a struct",
+        ));
     };
     let Fields::Named(fields) = &data.fields else {
-        return Err(syn::Error::new(ast.ident.span(), "#[derive(Smoothers)] requires named fields"));
+        return Err(syn::Error::new(
+            ast.ident.span(),
+            "#[derive(Smoothers)] requires named fields",
+        ));
     };
     if !ast.generics.params.is_empty() {
-        return Err(syn::Error::new(ast.generics.span(), "#[derive(Smoothers)] takes no generics"));
+        return Err(syn::Error::new(
+            ast.generics.span(),
+            "#[derive(Smoothers)] takes no generics",
+        ));
     }
     if fields.named.is_empty() {
-        return Err(syn::Error::new(ast.ident.span(), "#[derive(Smoothers)] on a struct with no smoothers"));
+        return Err(syn::Error::new(
+            ast.ident.span(),
+            "#[derive(Smoothers)] on a struct with no smoothers",
+        ));
     }
     let Options { params, frame } = options(&ast)?;
 
@@ -104,7 +122,8 @@ fn expand(ast: DeriveInput, core: proc_macro2::TokenStream) -> Result<proc_macro
     let name = &ast.ident;
     let vis = &ast.vis;
     let ramps_name = format_ident!("{}Ramps", name);
-    let ramps_doc = format!("One block of [`{name}`]'s ramps: each field's `next()` once per frame.");
+    let ramps_doc =
+        format!("One block of [`{name}`]'s ramps: each field's `next()` once per frame.");
     let frame_next = frame.map(|frame| {
         quote! {
             impl #ramps_name<'_> {

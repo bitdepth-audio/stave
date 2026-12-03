@@ -20,7 +20,9 @@ use std::sync::OnceLock;
 use crate::session::{SessionFile, SESSION};
 
 pub fn home() -> PathBuf {
-    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default()
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_default()
 }
 
 /// Where projects live: `~/Music/Bitdepth`.
@@ -50,23 +52,44 @@ pub fn set_profile(dir: PathBuf) {
 /// This Mac's Bitdepth settings folder (or `--profile`'s).
 #[cfg(not(test))]
 pub fn support() -> PathBuf {
-    PROFILE.get().cloned().unwrap_or_else(|| home().join("Library/Application Support/Bitdepth"))
+    PROFILE
+        .get()
+        .cloned()
+        .unwrap_or_else(|| home().join("Library/Application Support/Bitdepth"))
 }
 
 /// Parallel test studios must not share the live app's crash or plugin breadcrumbs.
 #[cfg(test)]
 pub fn support() -> PathBuf {
-    PROFILE.get().cloned().unwrap_or_else(|| std::env::temp_dir().join(format!("bitdepth-profile-{}-{:?}", std::process::id(), std::thread::current().id())))
+    PROFILE.get().cloned().unwrap_or_else(|| {
+        std::env::temp_dir().join(format!(
+            "bitdepth-profile-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ))
+    })
 }
 
 /// The project's name: its folder's.
 pub fn name(dir: &Path) -> String {
-    dir.file_name().map_or_else(|| dir.display().to_string(), |n| n.to_string_lossy().into_owned())
+    dir.file_name().map_or_else(
+        || dir.display().to_string(),
+        |n| n.to_string_lossy().into_owned(),
+    )
 }
 
 /// The first of `Untitled`, `Untitled 2`, … not yet in `root`.
 pub fn untitled(root: &Path) -> PathBuf {
-    (1..).map(|n| root.join(if n == 1 { "Untitled".to_string() } else { format!("Untitled {n}") })).find(|p| !p.exists()).expect("some name is free")
+    (1..)
+        .map(|n| {
+            root.join(if n == 1 {
+                "Untitled".to_string()
+            } else {
+                format!("Untitled {n}")
+            })
+        })
+        .find(|p| !p.exists())
+        .expect("some name is free")
 }
 
 /// The project in `dir` (an empty one if it has no file yet).
@@ -74,7 +97,10 @@ pub fn read(dir: &Path) -> Result<SessionFile, String> {
     let path = dir.join(SESSION);
     match std::fs::read(&path) {
         Ok(b) => SessionFile::parse(&b).map_err(|e| format!("{}: {e}", path.display())),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(SessionFile { next: 1, ..Default::default() }),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(SessionFile {
+            next: 1,
+            ..Default::default()
+        }),
         Err(e) => Err(format!("could not read {}: {e}", path.display())),
     }
 }
@@ -94,7 +120,13 @@ pub fn write(dir: &Path, file: &SessionFile) -> Result<(), String> {
 /// Copy every audio file `file`'s clips play from `from` into `to`, at
 /// the same place inside the folder.
 pub fn copy_media(file: &SessionFile, from: &Path, to: &Path) -> Result<(), String> {
-    let mut names: Vec<&str> = file.tracks.iter().flat_map(|t| t.clips.iter()).map(|c| c.file.as_str()).filter(|f| !f.is_empty()).collect();
+    let mut names: Vec<&str> = file
+        .tracks
+        .iter()
+        .flat_map(|t| t.clips.iter())
+        .map(|c| c.file.as_str())
+        .filter(|f| !f.is_empty())
+        .collect();
     names.sort_unstable();
     names.dedup();
     for name in names {
@@ -103,7 +135,8 @@ pub fn copy_media(file: &SessionFile, from: &Path, to: &Path) -> Result<(), Stri
             continue;
         }
         if let Some(parent) = dest.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| format!("could not make {}: {e}", parent.display()))?;
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("could not make {}: {e}", parent.display()))?;
         }
         std::fs::copy(&src, &dest).map_err(|e| format!("could not copy {}: {e}", src.display()))?;
     }
@@ -139,14 +172,35 @@ mod tests {
         std::fs::create_dir_all(a.join("Samples/Imported")).unwrap();
         std::fs::write(a.join("Samples/Imported/kick.wav"), b"RIFF").unwrap();
         let mut t = Track::new(1, Kind::Audio, "Drums".into());
-        t.clips.push(Clip { id: 1, name: "kick".into(), file: "Samples/Imported/kick.wav".into(), start: 4.0, offset: 0.0, length: 1.0, fade_in: 0.0, fade_out: 0.0, notes: Default::default(), expression: Vec::new(), transpose: 0, detune: 0 });
-        let file = SessionFile { next: 2, next_clip: 1, tracks: vec![t], ..Default::default() };
+        t.clips.push(Clip {
+            id: 1,
+            name: "kick".into(),
+            file: "Samples/Imported/kick.wav".into(),
+            start: 4.0,
+            offset: 0.0,
+            length: 1.0,
+            fade_in: 0.0,
+            fade_out: 0.0,
+            notes: Default::default(),
+            expression: Vec::new(),
+            transpose: 0,
+            detune: 0,
+        });
+        let file = SessionFile {
+            next: 2,
+            next_clip: 1,
+            tracks: vec![t],
+            ..Default::default()
+        };
         write(&a, &file).unwrap();
         let back = read(&a).unwrap();
         assert_eq!(back.tracks[0].name, "Drums");
         assert_eq!(back.tracks[0].clips[0].start, 4.0);
         copy_media(&back, &a, &b).unwrap();
-        assert_eq!(std::fs::read(b.join("Samples/Imported/kick.wav")).unwrap(), b"RIFF");
+        assert_eq!(
+            std::fs::read(b.join("Samples/Imported/kick.wav")).unwrap(),
+            b"RIFF"
+        );
         assert_eq!(read(&root.join("missing")).unwrap().tracks.len(), 0);
     }
 }

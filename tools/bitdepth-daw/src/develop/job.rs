@@ -49,13 +49,29 @@ pub struct Run {
 
 impl Run {
     pub fn new(program: &str, args: &[&str], dir: PathBuf) -> Run {
-        Run { program: program.into(), args: args.iter().map(|a| a.to_string()).collect(), dir, env: Vec::new(), capture: false }
+        Run {
+            program: program.into(),
+            args: args.iter().map(|a| a.to_string()).collect(),
+            dir,
+            env: Vec::new(),
+            capture: false,
+        }
     }
 
     /// The command as a shell would show it (for the log).
     pub fn line(&self) -> String {
-        let quote = |a: &str| if a.contains(' ') || a.is_empty() { format!("'{a}'") } else { a.to_string() };
-        std::iter::once(self.program.as_str()).chain(self.args.iter().map(String::as_str)).map(quote).collect::<Vec<_>>().join(" ")
+        let quote = |a: &str| {
+            if a.contains(' ') || a.is_empty() {
+                format!("'{a}'")
+            } else {
+                a.to_string()
+            }
+        };
+        std::iter::once(self.program.as_str())
+            .chain(self.args.iter().map(String::as_str))
+            .map(quote)
+            .collect::<Vec<_>>()
+            .join(" ")
     }
 
     /// What it runs, for messages: the command `nice` starts, by file name.
@@ -64,7 +80,9 @@ impl Run {
             ("nice", Some("-n")) => self.args.get(2).unwrap_or(&self.program),
             _ => &self.program,
         };
-        std::path::Path::new(program).file_name().map_or_else(|| program.clone(), |n| n.to_string_lossy().into_owned())
+        std::path::Path::new(program)
+            .file_name()
+            .map_or_else(|| program.clone(), |n| n.to_string_lossy().into_owned())
     }
 }
 
@@ -107,10 +125,18 @@ pub struct Job {
 
 impl Job {
     /// Start `steps` on a thread of their own.
-    pub fn start(id: u32, kind: Kind, title: String, uid: Option<u32>, steps: Vec<Step>) -> Arc<Job> {
+    pub fn start(
+        id: u32,
+        kind: Kind,
+        title: String,
+        uid: Option<u32>,
+        steps: Vec<Step>,
+    ) -> Arc<Job> {
         let job = Arc::new(Job::new(id, kind, title, uid));
         let runner = job.clone();
-        let spawned = std::thread::Builder::new().name(format!("develop-{id}")).spawn(move || runner.run(steps));
+        let spawned = std::thread::Builder::new()
+            .name(format!("develop-{id}"))
+            .spawn(move || runner.run(steps));
         if let Err(e) = spawned {
             job.finish(Status::Failed(format!("could not start: {e}")));
         }
@@ -118,12 +144,30 @@ impl Job {
     }
 
     fn new(id: u32, kind: Kind, title: String, uid: Option<u32>) -> Job {
-        let state = State { status: Status::Running, lines: Vec::new(), dropped: 0, stdout: String::new(), result: None, group: None, cancel: false, finished: None };
-        Job { id, kind, title, uid, started: Instant::now(), state: Mutex::new(state) }
+        let state = State {
+            status: Status::Running,
+            lines: Vec::new(),
+            dropped: 0,
+            stdout: String::new(),
+            result: None,
+            group: None,
+            cancel: false,
+            finished: None,
+        };
+        Job {
+            id,
+            kind,
+            title,
+            uid,
+            started: Instant::now(),
+            state: Mutex::new(state),
+        }
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
-        self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     fn run(&self, steps: Vec<Step>) {
@@ -136,7 +180,11 @@ impl Job {
                 Step::Do(work) => work(self),
             };
             if let Err(e) = r {
-                let status = if self.state().cancel { Status::Cancelled } else { Status::Failed(e.clone()) };
+                let status = if self.state().cancel {
+                    Status::Cancelled
+                } else {
+                    Status::Failed(e.clone())
+                };
                 if status != Status::Cancelled {
                     self.log(format!("✗ {e}"));
                 }
@@ -150,7 +198,11 @@ impl Job {
     pub fn command(&self, cmd: &Run) -> Result<(), String> {
         self.log(format!("$ {}", cmd.line()));
         let mut c = Command::new(&cmd.program);
-        c.args(&cmd.args).current_dir(&cmd.dir).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        c.args(&cmd.args)
+            .current_dir(&cmd.dir)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
         #[cfg(unix)]
         std::os::unix::process::CommandExt::process_group(&mut c, 0);
         c.env("PATH", tool_path());
@@ -159,7 +211,9 @@ impl Job {
         }
         // Bloom's own build settings must not leak into a plugin build.
         c.env_remove("CARGO_TARGET_DIR");
-        let mut child = c.spawn().map_err(|e| format!("could not run {}: {e}", cmd.program))?;
+        let mut child = c
+            .spawn()
+            .map_err(|e| format!("could not run {}: {e}", cmd.program))?;
         let group = child.id() as i32;
         let cancelled = {
             let mut st = self.state();
@@ -246,7 +300,10 @@ impl Job {
 
     /// Seconds since it started, or how long it took.
     pub fn seconds(&self) -> f64 {
-        self.state().finished.unwrap_or_else(|| self.started.elapsed()).as_secs_f64()
+        self.state()
+            .finished
+            .unwrap_or_else(|| self.started.elapsed())
+            .as_secs_f64()
     }
 
     /// Log lines from line `from` on (counting dropped ones), and the
@@ -254,7 +311,10 @@ impl Job {
     pub fn lines(&self, from: usize) -> (Vec<String>, usize) {
         let st = self.state();
         let skip = from.saturating_sub(st.dropped);
-        (st.lines.iter().skip(skip).cloned().collect(), st.dropped + st.lines.len())
+        (
+            st.lines.iter().skip(skip).cloned().collect(),
+            st.dropped + st.lines.len(),
+        )
     }
 
     /// The last captured standard output.
@@ -312,7 +372,11 @@ fn terminate(group: i32) {
 /// Stop the command `group` (its pid) and its process tree.
 #[cfg(windows)]
 fn terminate(group: i32) {
-    let _ = Command::new("taskkill").args(["/T", "/F", "/PID", &group.to_string()]).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    let _ = Command::new("taskkill")
+        .args(["/T", "/F", "/PID", &group.to_string()])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
 }
 
 /// PATH for tools: an app started from the Finder gets a bare one, without
@@ -320,11 +384,28 @@ fn terminate(group: i32) {
 #[cfg(unix)]
 fn tool_path() -> String {
     let home = std::env::var("HOME").unwrap_or_default();
-    let mut parts: Vec<String> = vec![format!("{home}/.cargo/bin"), "/opt/homebrew/bin".into(), "/usr/local/bin".into()];
-    parts.extend(std::env::var("PATH").unwrap_or_default().split(':').filter(|p| !p.is_empty()).map(str::to_string));
+    let mut parts: Vec<String> = vec![
+        format!("{home}/.cargo/bin"),
+        "/opt/homebrew/bin".into(),
+        "/usr/local/bin".into(),
+    ];
+    parts.extend(
+        std::env::var("PATH")
+            .unwrap_or_default()
+            .split(':')
+            .filter(|p| !p.is_empty())
+            .map(str::to_string),
+    );
     parts.extend(["/usr/bin", "/bin", "/usr/sbin", "/sbin"].map(str::to_string));
     let mut seen = Vec::new();
-    parts.retain(|p| if seen.contains(p) { false } else { seen.push(p.clone()); true });
+    parts.retain(|p| {
+        if seen.contains(p) {
+            false
+        } else {
+            seen.push(p.clone());
+            true
+        }
+    });
     parts.join(":")
 }
 
@@ -351,41 +432,69 @@ mod tests {
     fn steps_run_in_order_and_stream_their_output() {
         let dir = std::env::temp_dir();
         let steps = vec![
-            Step::Run(Run::new("sh", &["-c", "echo one; echo two >&2"], dir.clone())),
+            Step::Run(Run::new(
+                "sh",
+                &["-c", "echo one; echo two >&2"],
+                dir.clone(),
+            )),
             Step::Do(Box::new(|j: &Job| {
                 j.log("between".into());
                 Ok(())
             })),
-            Step::Run(Run { capture: true, ..Run::new("sh", &["-c", "echo '{\"ok\":1}'"], dir) }),
+            Step::Run(Run {
+                capture: true,
+                ..Run::new("sh", &["-c", "echo '{\"ok\":1}'"], dir)
+            }),
         ];
         let job = Job::start(1, Kind::Build, "test".into(), None, steps);
         wait(&job);
         assert_eq!(job.status(), Status::Done);
         let (lines, _) = job.lines(0);
-        let pos = |s: &str| lines.iter().position(|l| l == s).unwrap_or_else(|| panic!("{s} in {lines:?}"));
+        let pos = |s: &str| {
+            lines
+                .iter()
+                .position(|l| l == s)
+                .unwrap_or_else(|| panic!("{s} in {lines:?}"))
+        };
         assert!(pos("one") < pos("between") && pos("two") < pos("between"));
         assert_eq!(job.stdout().trim(), "{\"ok\":1}");
     }
 
     #[test]
     fn colour_codes_and_progress_redraws_are_dropped() {
-        assert_eq!(plain("\u{1b}[1m\u{1b}[32m   Compiling\u{1b}[0m stave v0.5.0"), "   Compiling stave v0.5.0");
-        assert_eq!(plain("Building [=>  ] 3/90\rBuilding [==> ] 9/90\r"), "Building [==> ] 9/90");
+        assert_eq!(
+            plain("\u{1b}[1m\u{1b}[32m   Compiling\u{1b}[0m stave v0.5.0"),
+            "   Compiling stave v0.5.0"
+        );
+        assert_eq!(
+            plain("Building [=>  ] 3/90\rBuilding [==> ] 9/90\r"),
+            "Building [==> ] 9/90"
+        );
     }
 
     #[test]
     #[cfg(unix)] // its steps run sh, as Bloom's builds run Unix tools
     fn a_failing_step_ends_the_job() {
-        let steps = vec![Step::Run(Run::new("sh", &["-c", "exit 3"], std::env::temp_dir())), Step::Do(Box::new(|_: &Job| panic!("not reached")))];
+        let steps = vec![
+            Step::Run(Run::new("sh", &["-c", "exit 3"], std::env::temp_dir())),
+            Step::Do(Box::new(|_: &Job| panic!("not reached"))),
+        ];
         let job = Job::start(2, Kind::Build, "test".into(), None, steps);
         wait(&job);
-        assert_eq!(job.status(), Status::Failed("sh exited with status 3".into()));
+        assert_eq!(
+            job.status(),
+            Status::Failed("sh exited with status 3".into())
+        );
     }
 
     #[test]
     #[cfg(unix)] // its steps run sh, as Bloom's builds run Unix tools
     fn cancel_stops_the_command_and_what_it_started() {
-        let steps = vec![Step::Run(Run::new("sh", &["-c", "sleep 30 & wait"], std::env::temp_dir()))];
+        let steps = vec![Step::Run(Run::new(
+            "sh",
+            &["-c", "sleep 30 & wait"],
+            std::env::temp_dir(),
+        ))];
         let job = Job::start(3, Kind::Bench, "test".into(), None, steps);
         std::thread::sleep(Duration::from_millis(200));
         job.cancel();

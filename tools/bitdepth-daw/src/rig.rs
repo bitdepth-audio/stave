@@ -9,15 +9,18 @@ use std::sync::atomic::Ordering::Relaxed;
 use std::sync::Arc;
 
 use bitdepth_engine::automation::LaneWriter;
-use bitdepth_engine::{ring, DiskWriter, EngineHandle, Event, EventKind, NodeId, PeakMeter, RecordStats, RecordTap, TakeFile, TransportCommand};
+use bitdepth_engine::{
+    ring, DiskWriter, EngineHandle, Event, EventKind, NodeId, PeakMeter, RecordStats, RecordTap,
+    TakeFile, TransportCommand,
+};
 
+use crate::automation::Param;
 use crate::device::{Device, DeviceStatus};
+use crate::graph::{self, input_channels, Build};
+use crate::media::Library;
 use crate::prefs::{DeviceChoice, IoSetup};
 use crate::processors::ScanReport;
-use crate::graph::{self, input_channels, Build};
 use crate::processors::{Fader, Metronome};
-use crate::automation::Param;
-use crate::media::Library;
 use crate::session::{Kind, Track};
 
 /// A take in progress: the files being written and their taps.
@@ -54,7 +57,7 @@ pub struct Rig {
     /// every return leave the path (they come back when monitoring stops).
     pub low_latency: bool,
     pub master: crate::channel_strip::Master,
-    pub tuner: Option<(u32,Arc<crate::channel_strip::PitchFeed>)>,
+    pub tuner: Option<(u32, Arc<crate::channel_strip::PitchFeed>)>,
     device: Device,
     handle: EngineHandle,
     running: HashSet<NodeId>,
@@ -93,12 +96,14 @@ impl Rig {
             device,
             handle,
             running: HashSet::new(),
-            master: Default::default(), tuner: None,
+            master: Default::default(),
+            tuner: None,
             meters: HashMap::new(),
             lanes: HashMap::new(),
             scan: None,
             take: None,
-            takes: 0, output_latency: 0,
+            takes: 0,
+            output_latency: 0,
             playing: false,
             probe: None,
             capture: None,
@@ -107,7 +112,10 @@ impl Rig {
 
     /// The engine's block size and rate, which plugins open at.
     pub fn block(&self) -> (f64, usize) {
-        (self.device.status.sample_rate, self.device.status.buffer_frames as usize)
+        (
+            self.device.status.sample_rate,
+            self.device.status.buffer_frames as usize,
+        )
     }
 
     pub fn status(&self) -> &DeviceStatus {
@@ -139,9 +147,9 @@ impl Rig {
         self.handle.reset_stats();
     }
 
-    pub fn set_tuner(&mut self,target:Option<u32>) {
-        if self.tuner.as_ref().map(|(id,_)|*id)!=target {
-            self.tuner=target.map(|id|(id,Arc::new(crate::channel_strip::PitchFeed::new())));
+    pub fn set_tuner(&mut self, target: Option<u32>) {
+        if self.tuner.as_ref().map(|(id, _)| *id) != target {
+            self.tuner = target.map(|id| (id, Arc::new(crate::channel_strip::PitchFeed::new())));
         }
     }
 
@@ -156,12 +164,26 @@ impl Rig {
     /// Recompile the graph for `tracks`; running processors are kept.
     /// With `taps`, it is an offline render's graph (see `export`).
     #[allow(clippy::too_many_arguments)]
-    pub fn rebuild(&mut self, tracks: &[Track], main_db: f32, t: &crate::session::Transport, media: &Library, io: &IoSetup, plugins: &mut HashMap<u32, Box<dyn bitdepth_engine::Processor>>, taps: Option<&mut crate::export::Taps>) -> Result<(), String> {
+    pub fn rebuild(
+        &mut self,
+        tracks: &[Track],
+        main_db: f32,
+        t: &crate::session::Transport,
+        media: &Library,
+        io: &IoSetup,
+        plugins: &mut HashMap<u32, Box<dyn bitdepth_engine::Processor>>,
+        taps: Option<&mut crate::export::Taps>,
+    ) -> Result<(), String> {
         let st = &self.device.status;
         // The reported round trip (input + output latency), for inserts with no measured one.
-        let round_trip = ((st.latency_ms.0 + st.latency_ms.1) / 1000.0 * st.sample_rate).round() as u32;
+        let round_trip =
+            ((st.latency_ms.0 + st.latency_ms.1) / 1000.0 * st.sample_rate).round() as u32;
         let playback = self.playing && self.take.is_none();
-        let skip = if self.low_latency && taps.is_none() { self.latent_in_monitoring(tracks, playback) } else { HashSet::new() };
+        let skip = if self.low_latency && taps.is_none() {
+            self.latent_in_monitoring(tracks, playback)
+        } else {
+            HashSet::new()
+        };
         let desc = Build {
             skip: &skip,
             tracks,
@@ -187,7 +209,10 @@ impl Rig {
         }
         .graph_with_strip(self.master, self.tuner.clone());
         let ids: HashSet<NodeId> = desc.nodes.iter().map(|n| n.id).collect();
-        let report = self.handle.submit(desc).map_err(|e| format!("could not update the engine: {e:?}"))?;
+        let report = self
+            .handle
+            .submit(desc)
+            .map_err(|e| format!("could not update the engine: {e:?}"))?;
         self.output_latency = report.output_latency;
         self.meters.retain(|id, _| ids.contains(id));
         self.lanes.retain(|(id, _), _| ids.contains(id));
@@ -199,12 +224,25 @@ impl Rig {
     /// Hand every track's envelopes to the engine (each replaces its lane
     /// whole, lock-free; an envelope that does not play deactivates it).
     pub fn publish(&mut self, tracks: &[Track]) {
-        let returns: Vec<u32> = tracks.iter().filter(|t| t.is_return()).map(|t| t.id).collect();
+        let returns: Vec<u32> = tracks
+            .iter()
+            .filter(|t| t.is_return())
+            .map(|t| t.id)
+            .collect();
         for t in tracks {
-            let mut slots = vec![((graph::fader(t.id), 0), Param::Volume), ((graph::fader(t.id), 1), Param::Pan)];
-            slots.extend(returns.iter().map(|r| ((graph::send(t.id, *r), 0), Param::Send(*r))));
+            let mut slots = vec![
+                ((graph::fader(t.id), 0), Param::Volume),
+                ((graph::fader(t.id), 1), Param::Pan),
+            ];
+            slots.extend(
+                returns
+                    .iter()
+                    .map(|r| ((graph::send(t.id, *r), 0), Param::Send(*r))),
+            );
             for (key, param) in slots {
-                let Some(w) = self.lanes.get_mut(&key) else { continue };
+                let Some(w) = self.lanes.get_mut(&key) else {
+                    continue;
+                };
                 match t.envelope(param) {
                     Some(e) => {
                         // Envelopes are tidied and capped on every edit, so publish cannot refuse them.
@@ -256,7 +294,8 @@ impl Rig {
     pub fn set_loop(&mut self, region: Option<(f64, f64)>) {
         let rate = self.device.status.sample_rate;
         let at = |s: f64| (s.max(0.0) * rate).round() as u64;
-        self.handle.transport(TransportCommand::Loop(region.map(|(a, b)| (at(a), at(b)))));
+        self.handle
+            .transport(TransportCommand::Loop(region.map(|(a, b)| (at(a), at(b)))));
     }
 
     /// Move the playhead to `at` seconds (playing or not).
@@ -269,8 +308,18 @@ impl Rig {
 
     /// Switch the metronome and set its meter.
     pub fn set_metronome(&mut self, on: bool, per_bar: u32, note: u32) {
-        for (index, value) in [(Metronome::ON, if on { 1.0 } else { 0.0 }), (Metronome::PER_BAR, f64::from(per_bar)), (Metronome::NOTE, f64::from(note))] {
-            self.handle.send_event(graph::METRONOME, Event { frame: 0, kind: EventKind::Param { index, value } });
+        for (index, value) in [
+            (Metronome::ON, if on { 1.0 } else { 0.0 }),
+            (Metronome::PER_BAR, f64::from(per_bar)),
+            (Metronome::NOTE, f64::from(note)),
+        ] {
+            self.handle.send_event(
+                graph::METRONOME,
+                Event {
+                    frame: 0,
+                    kind: EventKind::Param { index, value },
+                },
+            );
         }
     }
 
@@ -291,7 +340,16 @@ impl Rig {
         }
         self.faders.remove(&id);
         for (index, value) in [(Fader::GAIN, level), (Fader::PAN, pan), (Fader::GATE, gate)] {
-            if !self.handle.send_event(id, Event { frame: 0, kind: EventKind::Param { index, value: f64::from(value) } }) {
+            if !self.handle.send_event(
+                id,
+                Event {
+                    frame: 0,
+                    kind: EventKind::Param {
+                        index,
+                        value: f64::from(value),
+                    },
+                },
+            ) {
                 return false;
             }
         }
@@ -301,14 +359,32 @@ impl Rig {
 
     /// Play a controller note on plugin insert `uid` (its instrument), now.
     pub fn play_note(&mut self, node: NodeId, on: bool, key: u8, velocity: f32) {
-        let kind = if on { EventKind::NoteOn { channel: 0, key, velocity } } else { EventKind::NoteOff { channel: 0, key, velocity } };
+        let kind = if on {
+            EventKind::NoteOn {
+                channel: 0,
+                key,
+                velocity,
+            }
+        } else {
+            EventKind::NoteOff {
+                channel: 0,
+                key,
+                velocity,
+            }
+        };
         self.handle.send_event(node, Event { frame: 0, kind });
     }
 
     /// Move a controller (control change, pitch bend, aftertouch) on
     /// the instrument at `node`, now.
     pub fn play_expr(&mut self, node: NodeId, kind: crate::session::ExprKind, value: f32) {
-        self.handle.send_event(node, Event { frame: 0, kind: kind.event(value) });
+        self.handle.send_event(
+            node,
+            Event {
+                frame: 0,
+                kind: kind.event(value),
+            },
+        );
     }
 
     /// Playhead, seconds.
@@ -333,20 +409,42 @@ impl Rig {
     /// Start a take on every armed audio track: open its files in `dir` and
     /// make its taps (they join the graph on the next rebuild). Returns the
     /// tracks being recorded.
-    pub fn begin_take(&mut self, dir: &Path, tracks: &[Track], io: &IoSetup) -> Result<Vec<u32>, String> {
-        let armed: Vec<&Track> = tracks.iter().filter(|t| t.arm && t.kind == Kind::Audio && t.frozen.is_none() && t.parked_plugin_input.is_none()).collect();
+    pub fn begin_take(
+        &mut self,
+        dir: &Path,
+        tracks: &[Track],
+        io: &IoSetup,
+    ) -> Result<Vec<u32>, String> {
+        let armed: Vec<&Track> = tracks
+            .iter()
+            .filter(|t| {
+                t.arm
+                    && t.kind == Kind::Audio
+                    && t.frozen.is_none()
+                    && t.parked_plugin_input.is_none()
+            })
+            .collect();
         if armed.is_empty() {
             return Err("arm a track first (its red dot button)".into());
         }
-        if self.device.status.input_channels == 0 && armed.iter().any(|t| t.plugin_input.is_none()) {
+        if self.device.status.input_channels == 0 && armed.iter().any(|t| t.plugin_input.is_none())
+        {
             return Err("no input device: pick one in Audio settings (⌘,)".into());
         }
         for input in armed.iter().filter_map(|t| t.plugin_input) {
-            let available = tracks.iter().find(|t| t.id == input.track && t.frozen.is_none())
+            let available = tracks
+                .iter()
+                .find(|t| t.id == input.track && t.frozen.is_none())
                 .and_then(Track::split_instrument)
-                .is_some_and(|ins| ins.uid == input.insert && input.bus < ins.stereo_outputs && !ins.bypass &&
-                    self.running.contains(&graph::plugin(ins.uid)));
-            if !available { return Err("A selected instrument output is unavailable for recording".into()); }
+                .is_some_and(|ins| {
+                    ins.uid == input.insert
+                        && input.bus < ins.stereo_outputs
+                        && !ins.bypass
+                        && self.running.contains(&graph::plugin(ins.uid))
+                });
+            if !available {
+                return Err("A selected instrument output is unavailable for recording".into());
+            }
         }
         self.takes += 1;
         let rate = self.device.status.sample_rate;
@@ -354,16 +452,37 @@ impl Rig {
         let (mut files, mut taps, mut takes) = (Vec::new(), HashMap::new(), Vec::new());
         for t in armed {
             // A printed take is the chain's stereo output; a dry one, the input's channels.
-            let width = if t.print || t.plugin_input.is_some() { 2 } else { input_channels(t, io, self.device.status.input_channels).len().max(1) };
-            let clip = (0..).map(|n| format!("take-{:03}-{n}.wav", t.id)).find(|c| !dir.join(c).exists()).unwrap();
+            let width = if t.print || t.plugin_input.is_some() {
+                2
+            } else {
+                input_channels(t, io, self.device.status.input_channels)
+                    .len()
+                    .max(1)
+            };
+            let clip = (0..)
+                .map(|n| format!("take-{:03}-{n}.wav", t.id))
+                .find(|c| !dir.join(c).exists())
+                .unwrap();
             let (tx, rx) = ring::ring::<f32>(rate as usize * 2 * width);
-            files.push(TakeFile { path: dir.join(&clip), channels: width as u16, ring: rx });
+            files.push(TakeFile {
+                path: dir.join(&clip),
+                channels: width as u16,
+                ring: rx,
+            });
             taps.insert(t.id, RecordTap::new(tx, stats.clone()));
             takes.push((t.id, clip));
         }
-        let writer = DiskWriter::start(files, rate as u32).map_err(|e| format!("could not start recording: {e}"))?;
+        let writer = DiskWriter::start(files, rate as u32)
+            .map_err(|e| format!("could not start recording: {e}"))?;
         let ids = takes.iter().map(|(id, _)| *id).collect();
-        self.take = Some(Take { number: self.takes, late: self.record_latency(), writer, files: takes, taps, stats });
+        self.take = Some(Take {
+            number: self.takes,
+            late: self.record_latency(),
+            writer,
+            files: takes,
+            taps,
+            stats,
+        });
         Ok(ids)
     }
 
@@ -381,10 +500,20 @@ impl Rig {
     /// how late its audio is (seconds; the clip skips that much), and the
     /// samples dropped (0 unless the disk fell behind).
     pub fn end_take(&mut self) -> Result<Finished, String> {
-        let Some(take) = self.take.take() else { return Ok(Finished { files: Vec::new(), late: 0.0, dropped: 0 }) };
+        let Some(take) = self.take.take() else {
+            return Ok(Finished {
+                files: Vec::new(),
+                late: 0.0,
+                dropped: 0,
+            });
+        };
         let dropped = take.stats.dropped.load(Relaxed);
         take.writer.finish()?;
-        Ok(Finished { files: take.files, late: take.late, dropped })
+        Ok(Finished {
+            files: take.files,
+            late: take.late,
+            dropped,
+        })
     }
 
     /// Start a connection scan of these output pairs (it joins the graph
@@ -397,7 +526,12 @@ impl Rig {
 
     /// Play `signal` out of device outputs `outs` and record inputs `ins`
     /// (it joins the graph on the next rebuild).
-    pub fn begin_probe(&mut self, signal: Arc<[f32]>, outs: Vec<usize>, ins: Vec<usize>) -> Arc<crate::processors::ProbeStatus> {
+    pub fn begin_probe(
+        &mut self,
+        signal: Arc<[f32]>,
+        outs: Vec<usize>,
+        ins: Vec<usize>,
+    ) -> Arc<crate::processors::ProbeStatus> {
         let tail = (crate::processors::TAIL_S * self.device.status.sample_rate) as usize;
         let (p, r) = crate::processors::Probe::new(signal, outs, ins, tail);
         let status = r.status.clone();
@@ -436,12 +570,22 @@ impl Rig {
 }
 
 /// See [`Rig::latent_in_monitoring`]; `latency` gives an insert's reported latency.
-fn latent_in_monitoring(tracks: &[Track], playback: bool, latency: impl Fn(u32) -> Option<u32>) -> HashSet<u32> {
-    let live = |t: &Track| t.kind == crate::session::Kind::Audio && t.frozen.is_none() && t.plugin_input.is_none() && graph::monitoring(t, playback);
+fn latent_in_monitoring(
+    tracks: &[Track],
+    playback: bool,
+    latency: impl Fn(u32) -> Option<u32>,
+) -> HashSet<u32> {
+    let live = |t: &Track| {
+        t.kind == crate::session::Kind::Audio
+            && t.frozen.is_none()
+            && t.plugin_input.is_none()
+            && graph::monitoring(t, playback)
+    };
     if !tracks.iter().any(live) {
         return HashSet::new();
     }
-    tracks.iter()
+    tracks
+        .iter()
         .filter(|t| live(t) || t.is_return())
         .flat_map(|t| &t.inserts)
         .filter(|i| latency(i.uid).is_some_and(|l| l > LOW_LATENCY_LIMIT))
@@ -458,18 +602,31 @@ mod low_latency_tests {
         serde_json::from_value(serde_json::json!({"uid": uid, "plugin": "x", "name": "x", "vendor": "", "bypass": false})).unwrap()
     }
     fn track(id: u32, kind: Kind, uids: &[u32]) -> Track {
-        let mut t: Track = serde_json::from_value(serde_json::json!({"id": id, "name": "t", "kind": kind})).unwrap();
+        let mut t: Track =
+            serde_json::from_value(serde_json::json!({"id": id, "name": "t", "kind": kind}))
+                .unwrap();
         t.inserts = uids.iter().map(|&u| insert(u)).collect();
         t
     }
 
     #[test]
     fn latent_plugins_leave_live_paths_and_returns_only_while_monitoring() {
-        let lat = |uid: u32| Some(match uid { 1 | 11 => 2047, 2 => 93, 3 => 1023, _ => 0 });
+        let lat = |uid: u32| {
+            Some(match uid {
+                1 | 11 => 2047,
+                2 => 93,
+                3 => 1023,
+                _ => 0,
+            })
+        };
         let mut vocal = track(10, Kind::Audio, &[1, 2]);
         let other = track(20, Kind::Audio, &[11]);
         let bus = track(30, Kind::Return, &[3]);
-        assert!(latent_in_monitoring(&[vocal.clone(), other.clone(), bus.clone()], false, lat).is_empty(), "no one monitors: nothing leaves");
+        assert!(
+            latent_in_monitoring(&[vocal.clone(), other.clone(), bus.clone()], false, lat)
+                .is_empty(),
+            "no one monitors: nothing leaves"
+        );
         vocal.arm = true;
         vocal.monitor = Monitor::In;
         let skip = latent_in_monitoring(&[vocal, other, bus], false, lat);
@@ -491,8 +648,17 @@ mod fader_tests {
             assert!(set < 100_000, "the ring never filled");
         }
         assert!(set > 0);
-        assert!(rig.set_fader(graph::fader(0), 1.0, 0.0, 1.0), "an unchanged fader needs no room");
-        assert!(!rig.set_fader(graph::fader(0), 1.0, 0.0, 0.0), "a changed one reports the full ring (to retry), not a silent drop");
-        assert!(!rig.set_fader(graph::fader(0), 1.0, 0.0, 0.0), "and is not remembered as sent");
+        assert!(
+            rig.set_fader(graph::fader(0), 1.0, 0.0, 1.0),
+            "an unchanged fader needs no room"
+        );
+        assert!(
+            !rig.set_fader(graph::fader(0), 1.0, 0.0, 0.0),
+            "a changed one reports the full ring (to retry), not a silent drop"
+        );
+        assert!(
+            !rig.set_fader(graph::fader(0), 1.0, 0.0, 0.0),
+            "and is not remembered as sent"
+        );
     }
 }

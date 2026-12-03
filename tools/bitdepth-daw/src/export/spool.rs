@@ -50,9 +50,16 @@ fn spans_of(loud: &[bool], frames: u64, gap: usize) -> Vec<Span> {
                 break;
             }
         }
-        let (at, end) = ((a * SPAN_BLOCK) as u64, ((b * SPAN_BLOCK) as u64).min(frames));
+        let (at, end) = (
+            (a * SPAN_BLOCK) as u64,
+            ((b * SPAN_BLOCK) as u64).min(frames),
+        );
         let offset = spans.last().map_or(0, |s| s.offset + s.len);
-        spans.push(Span { at, offset, len: end - at });
+        spans.push(Span {
+            at,
+            offset,
+            len: end - at,
+        });
         i = b;
     }
     spans
@@ -74,11 +81,16 @@ fn folder() -> PathBuf {
 /// Remove spools left by Bloom processes that are no longer running (a
 /// crash mid-render leaves its files behind).
 pub fn sweep() {
-    let Ok(dir) = std::fs::read_dir(folder()) else { return };
+    let Ok(dir) = std::fs::read_dir(folder()) else {
+        return;
+    };
     let me = std::process::id();
     for e in dir.flatten() {
         let name = e.file_name();
-        let pid = name.to_str().and_then(|n| n.split('-').next()).and_then(|p| p.parse::<u32>().ok());
+        let pid = name
+            .to_str()
+            .and_then(|n| n.split('-').next())
+            .and_then(|p| p.parse::<u32>().ok());
         let alive = |pid: u32| pid == me || running(pid);
         if pid.is_none_or(|p| !alive(p)) {
             let _ = std::fs::remove_file(e.path());
@@ -114,8 +126,19 @@ pub struct Spool {
 impl Spool {
     pub fn new() -> Spool {
         static NEXT: AtomicU64 = AtomicU64::new(0);
-        let path = folder().join(format!("{}-{}.f32", std::process::id(), NEXT.fetch_add(1, Relaxed)));
-        Spool { path: Some(path), out: None, scratch: Vec::new(), frames: 0, loud_end: 0, error: None }
+        let path = folder().join(format!(
+            "{}-{}.f32",
+            std::process::id(),
+            NEXT.fetch_add(1, Relaxed)
+        ));
+        Spool {
+            path: Some(path),
+            out: None,
+            scratch: Vec::new(),
+            frames: 0,
+            loud_end: 0,
+            error: None,
+        }
     }
 
     /// Append `left` and `right` (equal lengths). A write error is kept
@@ -123,7 +146,10 @@ impl Spool {
     /// aligned with the transport.
     pub fn push(&mut self, left: &[f32], right: &[f32]) {
         let n = left.len().min(right.len());
-        if let Some(i) = (0..n).rev().find(|&i| left[i].abs() > QUIET || right[i].abs() > QUIET) {
+        if let Some(i) = (0..n)
+            .rev()
+            .find(|&i| left[i].abs() > QUIET || right[i].abs() > QUIET)
+        {
             self.loud_end = self.frames + i as u64 + 1;
         }
         self.frames += n as u64;
@@ -136,7 +162,10 @@ impl Spool {
             match opened {
                 Ok(f) => self.out = Some(BufWriter::with_capacity(1 << 20, f)),
                 Err(e) => {
-                    self.error = Some(format!("could not make the render file {}: {e}", path.display()));
+                    self.error = Some(format!(
+                        "could not make the render file {}: {e}",
+                        path.display()
+                    ));
                     return;
                 }
             }
@@ -148,7 +177,9 @@ impl Spool {
         }
         if let Some(out) = self.out.as_mut() {
             if let Err(e) = out.write_all(&self.scratch) {
-                self.error = Some(format!("could not write the render (is the disk full?): {e}"));
+                self.error = Some(format!(
+                    "could not write the render (is the disk full?): {e}"
+                ));
                 self.out = None;
             }
         }
@@ -169,10 +200,15 @@ impl Spool {
             return Err(e);
         }
         if let Some(mut out) = self.out.take() {
-            out.flush().map_err(|e| format!("could not write the render (is the disk full?): {e}"))?;
+            out.flush()
+                .map_err(|e| format!("could not write the render (is the disk full?): {e}"))?;
         }
         let frames = frames.min(self.frames.saturating_sub(skip));
-        Ok(Take { path: self.path.take(), skip, frames })
+        Ok(Take {
+            path: self.path.take(),
+            skip,
+            frames,
+        })
     }
 }
 
@@ -195,7 +231,10 @@ pub struct Take {
 
 impl Take {
     /// Hand `each` the recording in order, a chunk of left and right at a time.
-    pub fn read(&self, mut each: impl FnMut(&[f32], &[f32]) -> Result<(), String>) -> Result<(), String> {
+    pub fn read(
+        &self,
+        mut each: impl FnMut(&[f32], &[f32]) -> Result<(), String>,
+    ) -> Result<(), String> {
         if self.frames == 0 {
             return Ok(());
         }
@@ -204,7 +243,11 @@ impl Take {
         let mut f = File::open(path).map_err(fail)?;
         f.seek(SeekFrom::Start(self.skip * FRAME)).map_err(fail)?;
         let mut f = BufReader::with_capacity(1 << 20, f);
-        let (mut bytes, mut left, mut right) = (vec![0u8; CHUNK * FRAME as usize], Vec::with_capacity(CHUNK), Vec::with_capacity(CHUNK));
+        let (mut bytes, mut left, mut right) = (
+            vec![0u8; CHUNK * FRAME as usize],
+            Vec::with_capacity(CHUNK),
+            Vec::with_capacity(CHUNK),
+        );
         let mut rest = self.frames;
         while rest > 0 {
             let n = rest.min(CHUNK as u64) as usize;
@@ -223,7 +266,13 @@ impl Take {
     }
 
     /// Write the take to `path` as a WAV, scaled by `gain`.
-    pub fn write_wav(&self, path: &Path, rate: u32, format: wav::Format, gain: f32) -> Result<(), String> {
+    pub fn write_wav(
+        &self,
+        path: &Path,
+        rate: u32,
+        format: wav::Format,
+        gain: f32,
+    ) -> Result<(), String> {
         let mut w = wav::Writer::create(path, 2, self.frames, rate, format)?;
         self.read(|l, r| w.put(&[l, r], gain))?;
         w.finish()
@@ -259,7 +308,13 @@ impl Take {
             while next < spans.len() && spans[next].at < b {
                 let s = spans[next];
                 let (x, y) = (s.at.max(a), (s.at + s.len).min(b));
-                w.put(&[&l[(x - a) as usize..(y - a) as usize], &r[(x - a) as usize..(y - a) as usize]], 1.0)?;
+                w.put(
+                    &[
+                        &l[(x - a) as usize..(y - a) as usize],
+                        &r[(x - a) as usize..(y - a) as usize],
+                    ],
+                    1.0,
+                )?;
                 if s.at + s.len > b {
                     break;
                 }
@@ -268,7 +323,11 @@ impl Take {
             at = b;
             Ok(())
         })?;
-        let body: Vec<u8> = spans.iter().flat_map(|s| [s.at, s.offset, s.len]).flat_map(u64::to_le_bytes).collect();
+        let body: Vec<u8> = spans
+            .iter()
+            .flat_map(|s| [s.at, s.offset, s.len])
+            .flat_map(u64::to_le_bytes)
+            .collect();
         w.finish_with(crate::media::file::SPANS, &body)?;
         Ok(spans)
     }
@@ -330,12 +389,16 @@ mod sparse_tests {
         let layout = crate::media::file::Layout::open(&p).unwrap();
         assert_eq!(layout.spans.as_deref(), Some(&spans[..]));
         let kept = layout.read_all().unwrap();
-        assert_eq!(kept[0].len() as u64, spans.iter().map(|s| s.len).sum::<u64>());
+        assert_eq!(
+            kept[0].len() as u64,
+            spans.iter().map(|s| s.len).sum::<u64>()
+        );
         // Every frame of the take is either kept in place or silent.
         let mut back = [vec![0.0f32; n], vec![0.0f32; n]];
         for s in &spans {
             for c in 0..2 {
-                back[c][s.at as usize..(s.at + s.len) as usize].copy_from_slice(&kept[c][s.offset as usize..(s.offset + s.len) as usize]);
+                back[c][s.at as usize..(s.at + s.len) as usize]
+                    .copy_from_slice(&kept[c][s.offset as usize..(s.offset + s.len) as usize]);
             }
         }
         assert_eq!(back[0], l);

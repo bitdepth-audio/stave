@@ -35,8 +35,22 @@ pub struct Tool {
 }
 
 impl Tool {
-    pub fn new(name: &'static str, title: &'static str, description: &'static str, schema: Value, run: Run) -> Tool {
-        Tool { name, title, description, schema, read_only: false, destructive: false, run }
+    pub fn new(
+        name: &'static str,
+        title: &'static str,
+        description: &'static str,
+        schema: Value,
+        run: Run,
+    ) -> Tool {
+        Tool {
+            name,
+            title,
+            description,
+            schema,
+            read_only: false,
+            destructive: false,
+            run,
+        }
     }
     pub fn read_only(mut self) -> Tool {
         self.read_only = true;
@@ -77,7 +91,11 @@ pub fn all() -> Vec<Tool> {
 /// Run tool `name`.
 pub fn call(bloom: &mut Bloom, name: &str, args: &Value) -> Option<Result<Value, String>> {
     let tool = all().into_iter().find(|t| t.name == name)?;
-    let args = if args.is_null() { json!({}) } else { args.clone() };
+    let args = if args.is_null() {
+        json!({})
+    } else {
+        args.clone()
+    };
     if !args.is_object() {
         return Some(Err("arguments must be an object".into()));
     }
@@ -96,16 +114,32 @@ mod tests {
         names.dedup();
         assert_eq!(names.len(), all.len(), "duplicate tool names");
         for t in &all {
-            assert!(t.name.chars().all(|c| c.is_ascii_lowercase() || c == '_'), "{}", t.name);
+            assert!(
+                t.name.chars().all(|c| c.is_ascii_lowercase() || c == '_'),
+                "{}",
+                t.name
+            );
             assert_eq!(t.schema["type"], "object", "{}", t.name);
             assert_eq!(t.schema["additionalProperties"], false, "{}", t.name);
-            assert!(t.description.len() > 40, "{} needs a real description", t.name);
+            assert!(
+                t.description.len() > 40,
+                "{} needs a real description",
+                t.name
+            );
             for r in t.schema["required"].as_array().into_iter().flatten() {
                 let r = r.as_str().unwrap();
-                assert!(t.schema["properties"].get(r).is_some(), "{}: required {r} is not a property", t.name);
+                assert!(
+                    t.schema["properties"].get(r).is_some(),
+                    "{}: required {r} is not a property",
+                    t.name
+                );
             }
             for (k, p) in t.schema["properties"].as_object().unwrap() {
-                assert!(p.get("description").is_some(), "{}.{k} needs a description", t.name);
+                assert!(
+                    p.get("description").is_some(),
+                    "{}.{k} needs a description",
+                    t.name
+                );
             }
         }
     }
@@ -114,8 +148,37 @@ mod tests {
     fn the_required_tools_exist() {
         let names: Vec<&str> = all().iter().map(|t| t.name).collect();
         for n in [
-            "bloom_status", "list_plugins", "new_project", "open_project", "save_project", "add_track", "set_mixer", "add_plugin", "remove_plugin", "set_preset", "add_midi_clip", "set_notes", "import_audio", "move_clip", "split_clip", "duplicate_clip", "delete_clip", "set_tempo", "set_time_signature", "set_loop", "automate", "play", "stop", "locate", "render", "bounce_track",
-            "freeze_track", "undo", "redo", "get_state", "describe_arrangement",
+            "bloom_status",
+            "list_plugins",
+            "new_project",
+            "open_project",
+            "save_project",
+            "add_track",
+            "set_mixer",
+            "add_plugin",
+            "remove_plugin",
+            "set_preset",
+            "add_midi_clip",
+            "set_notes",
+            "import_audio",
+            "move_clip",
+            "split_clip",
+            "duplicate_clip",
+            "delete_clip",
+            "set_tempo",
+            "set_time_signature",
+            "set_loop",
+            "automate",
+            "play",
+            "stop",
+            "locate",
+            "render",
+            "bounce_track",
+            "freeze_track",
+            "undo",
+            "redo",
+            "get_state",
+            "describe_arrangement",
         ] {
             assert!(names.contains(&n), "missing {n}");
         }
@@ -125,12 +188,20 @@ mod tests {
     /// up here. Run with `UPDATE_SNAPSHOTS=1` to accept one.
     #[test]
     fn tools_list_snapshot() {
-        let listing = serde_json::to_string_pretty(&Value::Array(all().iter().map(Tool::listing).collect())).unwrap() + "\n";
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots/tools_list.json");
+        let listing =
+            serde_json::to_string_pretty(&Value::Array(all().iter().map(Tool::listing).collect()))
+                .unwrap()
+                + "\n";
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/snapshots/tools_list.json");
         if std::env::var_os("UPDATE_SNAPSHOTS").is_some() {
             std::fs::write(&path, &listing).unwrap();
         }
         let want = std::fs::read_to_string(&path).unwrap_or_default();
-        assert!(want == listing, "tools/list changed; review it and run with UPDATE_SNAPSHOTS=1 ({})", path.display());
+        assert!(
+            want == listing,
+            "tools/list changed; review it and run with UPDATE_SNAPSHOTS=1 ({})",
+            path.display()
+        );
     }
 }

@@ -4,10 +4,10 @@
 use std::fmt::Write;
 
 use serde_json::json;
+use stave_core::params::Params;
 use stave_host::bench::{describe::describe_opened, text};
 use stave_host::instance::presets as preset_names;
 use stave_host::param::Param;
-use stave_core::params::Params;
 use stave_host::stages::{CATALOG, REFERENCES};
 
 use crate::command::{CommandError, CommandInfo, Context, Field, Input, Kind, Outcome};
@@ -38,7 +38,9 @@ pub const OPEN: CommandInfo = CommandInfo {
 pub fn open(input: &Input, cx: &mut Context<'_>) -> Result<Outcome, CommandError> {
     let target = Target::from_input(input)?;
     if target.session().is_some() {
-        return Err(CommandError::Usage("open: the target is already a session".into()));
+        return Err(CommandError::Usage(
+            "open: the target is already a session".into(),
+        ));
     }
     let config = host_config(input)?;
     let mut opened = open_fresh(&target, config)?;
@@ -70,7 +72,9 @@ pub const SET_PARAMS: CommandInfo = CommandInfo {
 
 pub fn set(input: &Input, cx: &mut Context<'_>) -> Result<Outcome, CommandError> {
     if Target::parse(input.str("target")?)?.session().is_none() {
-        return Err(CommandError::Usage("set: the target must be a session (@N, from `open`)".into()));
+        return Err(CommandError::Usage(
+            "set: the target must be a session (@N, from `open`)".into(),
+        ));
     }
     let mut held = hold(input, cx.workspace)?;
     let params = held.instance().params();
@@ -82,14 +86,21 @@ pub const CLOSE: CommandInfo = CommandInfo {
     title: "Close a session",
     summary: "Close an open session",
     description: "Drop a session opened with `open`; its instance is released.",
-    inputs: &[Field::positional("session", Kind::String, "The session, @N")],
+    inputs: &[Field::positional(
+        "session",
+        Kind::String,
+        "The session, @N",
+    )],
     outputs: &[Field::flag("closed", Kind::String, "The session closed").required()],
     long_running: false,
 };
 
 pub fn close(input: &Input, cx: &mut Context<'_>) -> Result<Outcome, CommandError> {
     let s = cx.workspace.remove(input.str("session")?)?;
-    Outcome::ok(json!({ "closed": format!("@{}", s.id) }), format!("closed @{}", s.id))
+    Outcome::ok(
+        json!({ "closed": format!("@{}", s.id) }),
+        format!("closed @{}", s.id),
+    )
 }
 
 pub const DESCRIBE: CommandInfo = CommandInfo {
@@ -140,7 +151,8 @@ pub const PRESETS: CommandInfo = CommandInfo {
     id: "presets",
     title: "List presets",
     summary: "The target's factory presets, in program order",
-    description: "The positions of the target's program param (VST3 kIsProgramChange): what --preset and \
+    description:
+        "The positions of the target's program param (VST3 kIsProgramChange): what --preset and \
                   ;preset=NAME select.",
     inputs: &[TARGET, RATE, BLOCK],
     outputs: &[Field::flag("presets", Kind::Strings, "Preset names").required()],
@@ -150,7 +162,11 @@ pub const PRESETS: CommandInfo = CommandInfo {
 pub fn presets(input: &Input, cx: &mut Context<'_>) -> Result<Outcome, CommandError> {
     let mut held = hold(input, cx.workspace)?;
     let names = preset_names(held.instance());
-    let text = if names.is_empty() { "no presets".into() } else { names.join("\n") };
+    let text = if names.is_empty() {
+        "no presets".into()
+    } else {
+        names.join("\n")
+    };
     Outcome::ok(json!({ "presets": names }), text)
 }
 
@@ -158,21 +174,40 @@ pub const STAGES: CommandInfo = CommandInfo {
     id: "stages",
     title: "List catalog stages",
     summary: "Every stage:NAME target, and its params",
-    description: "The stave-dsp stages a target can name as stage:NAME, hosted like plugins (their params \
+    description:
+        "The stave-dsp stages a target can name as stage:NAME, hosted like plugins (their params \
                   are a plugin's). Reference stages are the classic circuits the catalog keeps for \
                   comparison.",
     inputs: &[],
-    outputs: &[Field::flag("stages", Kind::Json, "name, reference, params (name, default, range)").required()],
+    outputs: &[Field::flag(
+        "stages",
+        Kind::Json,
+        "name, reference, params (name, default, range)",
+    )
+    .required()],
     long_running: false,
 };
 
 pub fn stages(_: &Input, _: &mut Context<'_>) -> Result<Outcome, CommandError> {
     let mut list = Vec::new();
     let mut text = String::new();
-    for (spec, reference) in CATALOG.iter().map(|s| (s, false)).chain(REFERENCES.iter().map(|s| (s, true))) {
+    for (spec, reference) in CATALOG
+        .iter()
+        .map(|s| (s, false))
+        .chain(REFERENCES.iter().map(|s| (s, true)))
+    {
         let table = (spec.params)();
-        let params: Vec<String> = (0..table.count()).filter_map(|i| table.by_index(i)).map(|p| p.meta().name.to_string()).collect();
-        let _ = writeln!(text, "stage:{:<26} {}{}", spec.name, params.join(", "), if reference { "  (reference)" } else { "" });
+        let params: Vec<String> = (0..table.count())
+            .filter_map(|i| table.by_index(i))
+            .map(|p| p.meta().name.to_string())
+            .collect();
+        let _ = writeln!(
+            text,
+            "stage:{:<26} {}{}",
+            spec.name,
+            params.join(", "),
+            if reference { "  (reference)" } else { "" }
+        );
         list.push(json!({ "name": format!("stage:{}", spec.name), "reference": reference, "params": params }));
     }
     Outcome::ok(json!({ "stages": list }), text)

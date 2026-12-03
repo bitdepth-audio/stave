@@ -40,7 +40,11 @@ pub const VST3_CONTROLLERS: usize = 130;
 
 impl Expression {
     pub const fn new(frame: u32, channel: u8, kind: ExpressionKind) -> Self {
-        Self { frame, channel, kind }
+        Self {
+            frame,
+            channel,
+            kind,
+        }
     }
 
     /// The MIDI 1.0 message: status and two data bytes (pressure's second
@@ -51,7 +55,9 @@ impl Expression {
         match self.kind {
             ExpressionKind::Cc { cc, value } => [0xB0 | ch, cc & 0x7F, seven(value)],
             ExpressionKind::PitchBend(v) => {
-                let v14 = (8192.0 + v.clamp(-1.0, 1.0) * 8192.0).round().clamp(0.0, 16383.0) as u16;
+                let v14 = (8192.0 + v.clamp(-1.0, 1.0) * 8192.0)
+                    .round()
+                    .clamp(0.0, 16383.0) as u16;
                 [0xE0 | ch, (v14 & 0x7F) as u8, (v14 >> 7) as u8]
             }
             ExpressionKind::Pressure(v) => [0xD0 | ch, seven(v), 0],
@@ -63,8 +69,12 @@ impl Expression {
     /// centre is 0.5).
     pub fn vst3(&self) -> (u16, f64) {
         match self.kind {
-            ExpressionKind::Cc { cc, value } => (u16::from(cc & 0x7F), f64::from(value.clamp(0.0, 1.0))),
-            ExpressionKind::PitchBend(v) => (VST3_PITCH_BEND, (f64::from(v.clamp(-1.0, 1.0)) + 1.0) / 2.0),
+            ExpressionKind::Cc { cc, value } => {
+                (u16::from(cc & 0x7F), f64::from(value.clamp(0.0, 1.0)))
+            }
+            ExpressionKind::PitchBend(v) => {
+                (VST3_PITCH_BEND, (f64::from(v.clamp(-1.0, 1.0)) + 1.0) / 2.0)
+            }
             ExpressionKind::Pressure(v) => (VST3_AFTER_TOUCH, f64::from(v.clamp(0.0, 1.0))),
         }
     }
@@ -77,9 +87,19 @@ mod tests {
     #[test]
     fn midi_bytes_follow_midi_1() {
         let at = |kind| Expression::new(0, 3, kind);
-        assert_eq!(at(ExpressionKind::Cc { cc: 64, value: 1.0 }).midi(), [0xB3, 64, 127]);
-        assert_eq!(at(ExpressionKind::PitchBend(0.0)).midi(), [0xE3, 0, 64], "centre is 8192");
-        assert_eq!(at(ExpressionKind::PitchBend(1.0)).midi(), [0xE3, 0x7F, 0x7F]);
+        assert_eq!(
+            at(ExpressionKind::Cc { cc: 64, value: 1.0 }).midi(),
+            [0xB3, 64, 127]
+        );
+        assert_eq!(
+            at(ExpressionKind::PitchBend(0.0)).midi(),
+            [0xE3, 0, 64],
+            "centre is 8192"
+        );
+        assert_eq!(
+            at(ExpressionKind::PitchBend(1.0)).midi(),
+            [0xE3, 0x7F, 0x7F]
+        );
         assert_eq!(at(ExpressionKind::PitchBend(-1.0)).midi(), [0xE3, 0, 0]);
         assert_eq!(at(ExpressionKind::Pressure(0.5)).midi(), [0xD3, 64, 0]);
     }

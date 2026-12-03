@@ -246,7 +246,8 @@ impl Voicing {
             setup.abx_trials = n.max(1);
         }
         for spec in &launch.candidates {
-            let (c, is_ref) = Candidate::parse(spec).map_err(|e| format!("--compare {spec}: {e}"))?;
+            let (c, is_ref) =
+                Candidate::parse(spec).map_err(|e| format!("--compare {spec}: {e}"))?;
             if is_ref {
                 setup.reference = Some(setup.rows.len());
             }
@@ -259,7 +260,9 @@ impl Voicing {
             });
         }
         if setup.rows.len() > MAX_CANDIDATES {
-            return Err(format!("at most {MAX_CANDIDATES} candidates (the digit keys)"));
+            return Err(format!(
+                "at most {MAX_CANDIDATES} candidates (the digit keys)"
+            ));
         }
         let library_root = material::library_root();
         Ok(Self {
@@ -287,7 +290,11 @@ impl Voicing {
     /// app's listening queue records.
     pub fn answers(&self) -> Vec<(&'static str, String)> {
         self.live.as_ref().map_or_else(Vec::new, |l| {
-            l.history.preferences.iter().map(|p| (p.choice.word(), p.notes.clone())).collect()
+            l.history
+                .preferences
+                .iter()
+                .map(|p| (p.choice.word(), p.notes.clone()))
+                .collect()
         })
     }
 
@@ -312,9 +319,17 @@ impl Voicing {
 
     /// Start preparing the setup's candidates on a worker thread.
     fn prepare(&mut self, ctx: &mut Ctx) {
-        let mut candidates: Vec<Candidate> = self.setup.rows.iter().map(|r| r.candidate.clone()).collect();
+        let mut candidates: Vec<Candidate> = self
+            .setup
+            .rows
+            .iter()
+            .map(|r| r.candidate.clone())
+            .collect();
         // Dry, the control, is always there to switch to.
-        if !candidates.iter().any(|c| matches!(c.source, candidate::Source::Dry)) {
+        if !candidates
+            .iter()
+            .any(|c| matches!(c.source, candidate::Source::Dry))
+        {
             candidates.push(Candidate::dry());
         }
         if candidates.len() < 2 {
@@ -332,7 +347,8 @@ impl Voicing {
         let (tx, rx) = mpsc::channel();
         let progress = Arc::new(AtomicU32::new(0));
         let p = progress.clone();
-        let (trim, reference, anchor) = (self.setup.trim_db, self.setup.reference, self.setup.anchor);
+        let (trim, reference, anchor) =
+            (self.setup.trim_db, self.setup.reference, self.setup.anchor);
         let block = ctx.config.max_block.get();
         let spawned = std::thread::Builder::new()
             .name("voicing-prepare".into())
@@ -384,7 +400,9 @@ impl Voicing {
         match (&self.setup.material, &m.source) {
             (MaterialChoice::Builtin(n), material::Source::Builtin { name }) => n == name,
             (MaterialChoice::File(p), material::Source::File { path, .. }) => p == path,
-            (MaterialChoice::Role(r, i), material::Source::Corpus { role, index, .. }) => r == role && i == index,
+            (MaterialChoice::Role(r, i), material::Source::Corpus { role, index, .. }) => {
+                r == role && i == index
+            }
             _ => false,
         }
     }
@@ -408,7 +426,11 @@ impl Voicing {
         let frames = prepared.material.frames();
         let transport = Transport::new(frames);
         let overview = overview(&prepared.material.channels, 1_200);
-        let id = format!("{}-{:04x}", log::compact_stamp(), rng::Rng::seed_from_clock() & 0xffff);
+        let id = format!(
+            "{}-{:04x}",
+            log::compact_stamp(),
+            rng::Rng::seed_from_clock() & 0xffff
+        );
         let n = prepared.candidates.len();
         let (dry, letters) = simple::sources(&prepared);
         let mut live = Live {
@@ -442,7 +464,8 @@ impl Voicing {
         };
         // Start on Dry, the control.
         live.transport.select(live.take_of(dry));
-        live.transport.set_playing(std::mem::take(&mut self.play_when_live));
+        live.transport
+            .set_playing(std::mem::take(&mut self.play_when_live));
         let warnings: usize = live.prepared.takes.iter().map(|t| t.warnings.len()).sum();
         self.set_status(
             if warnings > 0 {
@@ -483,7 +506,12 @@ impl Voicing {
         if let Ok(nulls) = &p.nulls {
             takes.extend(null::player_takes(nulls));
         }
-        let player = Player::new(takes, l.transport.clone(), p.sample_rate, ctx.config.max_block.get());
+        let player = Player::new(
+            takes,
+            l.transport.clone(),
+            p.sample_rate,
+            ctx.config.max_block.get(),
+        );
         match audio::start(player, ctx.shared.clone()) {
             Ok(s) => l.stream = Some(s),
             Err(e) => {
@@ -510,7 +538,10 @@ impl Voicing {
     /// The material after the current one (built-ins, then any scanned
     /// library files), for "try another clip".
     fn next_material(&self) -> MaterialChoice {
-        let mut all: Vec<MaterialChoice> = BUILTINS.iter().map(|b| MaterialChoice::Builtin(b.name.into())).collect();
+        let mut all: Vec<MaterialChoice> = BUILTINS
+            .iter()
+            .map(|b| MaterialChoice::Builtin(b.name.into()))
+            .collect();
         if let Some(files) = &self.library {
             all.extend(files.iter().map(|(_, p)| MaterialChoice::File(p.clone())));
         }

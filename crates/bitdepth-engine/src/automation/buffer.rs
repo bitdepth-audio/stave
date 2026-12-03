@@ -59,9 +59,25 @@ pub(crate) struct ReadEnd {
 
 /// Three empty slots of `capacity` points each, the lane active.
 pub(crate) fn triple(capacity: usize) -> (WriteEnd, ReadEnd) {
-    let slot = || UnsafeCell::new(Slot { points: vec![Point::linear(0.0, 0.0); capacity].into_boxed_slice(), len: 0 });
-    let shared = Arc::new(Shared { slots: [slot(), slot(), slot()], back: AtomicU8::new(2), active: AtomicBool::new(true) });
-    (WriteEnd { shared: shared.clone(), write: 0, capacity }, ReadEnd { shared, read: 1 })
+    let slot = || {
+        UnsafeCell::new(Slot {
+            points: vec![Point::linear(0.0, 0.0); capacity].into_boxed_slice(),
+            len: 0,
+        })
+    };
+    let shared = Arc::new(Shared {
+        slots: [slot(), slot(), slot()],
+        back: AtomicU8::new(2),
+        active: AtomicBool::new(true),
+    });
+    (
+        WriteEnd {
+            shared: shared.clone(),
+            write: 0,
+            capacity,
+        },
+        ReadEnd { shared, read: 1 },
+    )
 }
 
 impl WriteEnd {

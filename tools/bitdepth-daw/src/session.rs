@@ -41,7 +41,11 @@ pub enum Monitor {
 
 /// Fader gain: dB → linear, with −70 dB and below silent.
 pub fn gain(db: f32) -> f32 {
-    if db <= -70.0 { 0.0 } else { 10f32.powf(db / 20.0) }
+    if db <= -70.0 {
+        0.0
+    } else {
+        10f32.powf(db / 20.0)
+    }
 }
 
 /// An immutable view of a session vector. Writers detach on first mutation;
@@ -57,42 +61,58 @@ impl<T> SharedVec<T> {
 }
 
 impl<T> Default for SharedVec<T> {
-    fn default() -> Self { Vec::new().into() }
+    fn default() -> Self {
+        Vec::new().into()
+    }
 }
 
 impl<T> From<Vec<T>> for SharedVec<T> {
-    fn from(items: Vec<T>) -> Self { Self(Arc::new(items)) }
+    fn from(items: Vec<T>) -> Self {
+        Self(Arc::new(items))
+    }
 }
 
 impl<T> Deref for SharedVec<T> {
     type Target = Vec<T>;
-    fn deref(&self) -> &Vec<T> { &self.0 }
+    fn deref(&self) -> &Vec<T> {
+        &self.0
+    }
 }
 
 impl<T: Clone> DerefMut for SharedVec<T> {
-    fn deref_mut(&mut self) -> &mut Vec<T> { Arc::make_mut(&mut self.0) }
+    fn deref_mut(&mut self) -> &mut Vec<T> {
+        Arc::make_mut(&mut self.0)
+    }
 }
 
 impl<'a, T> IntoIterator for &'a SharedVec<T> {
     type Item = &'a T;
     type IntoIter = std::slice::Iter<'a, T>;
-    fn into_iter(self) -> Self::IntoIter { self.iter() }
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
 }
 
 impl<'a, T: Clone> IntoIterator for &'a mut SharedVec<T> {
     type Item = &'a mut T;
     type IntoIter = std::slice::IterMut<'a, T>;
-    fn into_iter(self) -> Self::IntoIter { self.iter_mut() }
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter_mut()
+    }
 }
 
 impl<T: Clone> SharedVec<T> {
-    pub fn into_vec(self) -> Vec<T> { Arc::unwrap_or_clone(self.0) }
+    pub fn into_vec(self) -> Vec<T> {
+        Arc::unwrap_or_clone(self.0)
+    }
 }
 
 impl<T: Clone> IntoIterator for SharedVec<T> {
     type Item = T;
     type IntoIter = std::vec::IntoIter<T>;
-    fn into_iter(self) -> Self::IntoIter { self.into_vec().into_iter() }
+    fn into_iter(self) -> Self::IntoIter {
+        self.into_vec().into_iter()
+    }
 }
 
 pub type Tracks = SharedVec<Track>;
@@ -105,11 +125,15 @@ pub struct Track(Arc<TrackData>);
 
 impl Deref for Track {
     type Target = TrackData;
-    fn deref(&self) -> &TrackData { &self.0 }
+    fn deref(&self) -> &TrackData {
+        &self.0
+    }
 }
 
 impl DerefMut for Track {
-    fn deref_mut(&mut self) -> &mut TrackData { Arc::make_mut(&mut self.0) }
+    fn deref_mut(&mut self) -> &mut TrackData {
+        Arc::make_mut(&mut self.0)
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -131,7 +155,10 @@ pub struct TrackData {
     /// Balance, −1 (left) … +1 (right).
     #[serde(default)]
     pub pan: f32,
-    #[serde(default, skip_serializing_if="crate::channel_strip::Settings::neutral")]
+    #[serde(
+        default,
+        skip_serializing_if = "crate::channel_strip::Settings::neutral"
+    )]
     pub strip: crate::channel_strip::Settings,
     #[serde(default)]
     pub solo: bool,
@@ -218,8 +245,12 @@ pub struct Insert {
     pub values: BTreeMap<u32, f64>,
 }
 
-fn one_bus() -> u8 { 1 }
-fn is_one_bus(n: &u8) -> bool { *n == 1 }
+fn one_bus() -> u8 {
+    1
+}
+fn is_one_bus(n: &u8) -> bool {
+    *n == 1
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct PluginInput {
@@ -334,7 +365,10 @@ impl ExprKind {
     /// Whether a take records it: the sustain pedal, mod wheel, pitch bend
     /// and aftertouch (other controllers play live only).
     pub fn recorded(self) -> bool {
-        matches!(self, Self::SUSTAIN | Self::MOD_WHEEL | Self::PitchBend | Self::Pressure)
+        matches!(
+            self,
+            Self::SUSTAIN | Self::MOD_WHEEL | Self::PitchBend | Self::Pressure
+        )
     }
 
     /// The engine event that sets it to `value`, on channel 0 (where the
@@ -342,9 +376,19 @@ impl ExprKind {
     pub fn event(self, value: f32) -> bitdepth_engine::EventKind {
         use bitdepth_engine::EventKind;
         match self {
-            Self::Cc(cc) => EventKind::Cc { channel: 0, cc, value: value.clamp(0.0, 1.0) },
-            Self::PitchBend => EventKind::PitchBend { channel: 0, value: value.clamp(-1.0, 1.0) },
-            Self::Pressure => EventKind::Pressure { channel: 0, value: value.clamp(0.0, 1.0) },
+            Self::Cc(cc) => EventKind::Cc {
+                channel: 0,
+                cc,
+                value: value.clamp(0.0, 1.0),
+            },
+            Self::PitchBend => EventKind::PitchBend {
+                channel: 0,
+                value: value.clamp(-1.0, 1.0),
+            },
+            Self::Pressure => EventKind::Pressure {
+                channel: 0,
+                value: value.clamp(0.0, 1.0),
+            },
         }
     }
 }
@@ -353,7 +397,11 @@ impl Clip {
     /// Its pitch change in cents (transpose and detune together); 0 for
     /// a MIDI clip, which has no audio to move.
     pub fn pitch_cents(&self) -> i32 {
-        if self.is_midi() { 0 } else { self.transpose * 100 + self.detune }
+        if self.is_midi() {
+            0
+        } else {
+            self.transpose * 100 + self.detune
+        }
     }
 
     /// The media library entry it plays: its file, or that file pitched
@@ -370,7 +418,11 @@ impl Clip {
     /// Beats in one unit of its `offset`, `length` and fades at `tempo`:
     /// 1 for a MIDI clip, a second's worth for an audio clip.
     fn beats_per_unit(&self, tempo: f64) -> f64 {
-        if self.is_midi() { 1.0 } else { tempo / 60.0 }
+        if self.is_midi() {
+            1.0
+        } else {
+            tempo / 60.0
+        }
     }
 
     /// Its length in beats at `tempo`.
@@ -398,7 +450,11 @@ impl Clip {
     pub fn sustained(&self, until: f64) -> Vec<(f64, f64)> {
         let mut spans = Vec::new();
         let mut down: Option<f64> = None;
-        for x in self.expression.iter().filter(|x| x.kind == ExprKind::SUSTAIN) {
+        for x in self
+            .expression
+            .iter()
+            .filter(|x| x.kind == ExprKind::SUSTAIN)
+        {
             match (down, x.value >= 0.5) {
                 (None, true) => down = Some(x.beat),
                 (Some(from), false) => {
@@ -421,18 +477,51 @@ mod expression_tests {
 
     #[test]
     fn sustained_spans_follow_the_pedal() {
-        let x = |beat, value| Expr { beat, kind: ExprKind::SUSTAIN, value };
-        let mut c = Clip { id: 1, name: String::new(), file: String::new(), start: 0.0, offset: 0.0, length: 1.0, fade_in: 0.0, fade_out: 0.0, notes: Default::default(), expression: Vec::new(), transpose: 0, detune: 0 };
-        c.expression = vec![x(1.0, 1.0), x(1.5, 0.8), x(2.0, 0.0), Expr { beat: 2.5, kind: ExprKind::MOD_WHEEL, value: 1.0 }, x(3.0, 1.0)];
+        let x = |beat, value| Expr {
+            beat,
+            kind: ExprKind::SUSTAIN,
+            value,
+        };
+        let mut c = Clip {
+            id: 1,
+            name: String::new(),
+            file: String::new(),
+            start: 0.0,
+            offset: 0.0,
+            length: 1.0,
+            fade_in: 0.0,
+            fade_out: 0.0,
+            notes: Default::default(),
+            expression: Vec::new(),
+            transpose: 0,
+            detune: 0,
+        };
+        c.expression = vec![
+            x(1.0, 1.0),
+            x(1.5, 0.8),
+            x(2.0, 0.0),
+            Expr {
+                beat: 2.5,
+                kind: ExprKind::MOD_WHEEL,
+                value: 1.0,
+            },
+            x(3.0, 1.0),
+        ];
         assert_eq!(c.sustained(4.0), [(1.0, 2.0), (3.0, 4.0)]);
-        assert_eq!(c.sustained(2.5), [(1.0, 2.0)], "a press past the end shows nothing");
+        assert_eq!(
+            c.sustained(2.5),
+            [(1.0, 2.0)],
+            "a press past the end shows nothing"
+        );
     }
 }
 
 impl Track {
     /// Whether `other` is this very version (shares its storage, unchanged).
     #[cfg(test)]
-    pub fn same_version(&self, other: &Self) -> bool { Arc::ptr_eq(&self.0, &other.0) }
+    pub fn same_version(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
 
     /// A new track with default mixer settings.
     pub fn new(id: u32, kind: Kind, name: String) -> Self {
@@ -471,22 +560,30 @@ impl Track {
     /// Input strips tune the assigned port even with monitoring off. A playback
     /// track with clips tunes its pre-insert playlist unless it hosts a guitar amp.
     pub fn tunes_device_input(&self) -> bool {
-        self.kind == Kind::Audio && self.plugin_input.is_none() && (
-            (self.clips.is_empty() && self.frozen.is_none())
-            || self.inserts.iter().any(|i| i.vendor == "Bitdepth Audio"
-                && (i.name.eq_ignore_ascii_case("Anvil") || i.name.eq_ignore_ascii_case("Halo")))
-        )
+        self.kind == Kind::Audio
+            && self.plugin_input.is_none()
+            && ((self.clips.is_empty() && self.frozen.is_none())
+                || self.inserts.iter().any(|i| {
+                    i.vendor == "Bitdepth Audio"
+                        && (i.name.eq_ignore_ascii_case("Anvil")
+                            || i.name.eq_ignore_ascii_case("Halo"))
+                }))
     }
 
     pub fn split_instrument(&self) -> Option<&Insert> {
-        self.inserts.first().filter(|i| self.kind == Kind::Midi && i.stereo_outputs > 1)
+        self.inserts
+            .first()
+            .filter(|i| self.kind == Kind::Midi && i.stereo_outputs > 1)
     }
 
     /// A routed audio track without clips monitors its instrument by default.
     /// After printing a take, Auto replays the clip until the track records again.
     pub fn hears_plugin_input(&self, recording: bool) -> bool {
-        self.plugin_input.is_some() && self.frozen.is_none() &&
-            (self.monitor == Monitor::In || (self.monitor == Monitor::Auto && (self.clips.is_empty() || (recording && self.arm))))
+        self.plugin_input.is_some()
+            && self.frozen.is_none()
+            && (self.monitor == Monitor::In
+                || (self.monitor == Monitor::Auto
+                    && (self.clips.is_empty() || (recording && self.arm))))
     }
 
     pub fn disconnect_plugin_input(&mut self) {
@@ -530,7 +627,10 @@ impl Track {
     /// The parameter's value now: its envelope at `beat` if that plays,
     /// else the manual value.
     pub fn value(&self, param: Param, beat: f64) -> f32 {
-        self.envelope(param).filter(|e| e.plays()).and_then(|e| e.value_at(beat)).unwrap_or_else(|| self.manual(param))
+        self.envelope(param)
+            .filter(|e| e.plays())
+            .and_then(|e| e.value_at(beat))
+            .unwrap_or_else(|| self.manual(param))
     }
 
     /// Set the parameter's manual value from 0…1.
@@ -554,7 +654,12 @@ impl Track {
 
 /// The letter of each return track, in order: A, B, C …
 pub fn return_letters(tracks: &[Track]) -> Vec<(u32, char)> {
-    tracks.iter().filter(|t| t.is_return()).enumerate().map(|(i, t)| (t.id, (b'A' + (i as u8 % 26)) as char)).collect()
+    tracks
+        .iter()
+        .filter(|t| t.is_return())
+        .enumerate()
+        .map(|(i, t)| (t.id, (b'A' + (i as u8 % 26)) as char))
+        .collect()
 }
 
 /// Musical time: tempo (quarter notes per minute), meter, the editing
@@ -578,7 +683,17 @@ pub struct Transport {
 
 impl Default for Transport {
     fn default() -> Self {
-        Transport { tempo: 120.0, num: 4, den: 4, grid: 4, metronome: false, looping: false, loop_start: 0.0, loop_len: 16.0, start: 0.0 }
+        Transport {
+            tempo: 120.0,
+            num: 4,
+            den: 4,
+            grid: 4,
+            metronome: false,
+            looping: false,
+            loop_start: 0.0,
+            loop_len: 16.0,
+            start: 0.0,
+        }
     }
 }
 
@@ -609,10 +724,15 @@ impl Transport {
             return Err(format!("no {}/{} meter", self.num, self.den));
         }
         if !(self.loop_start >= 0.0 && self.loop_len > 0.0 && self.start >= 0.0) {
-            return Err("the loop needs a length and the markers must be at or after the start".into());
+            return Err(
+                "the loop needs a length and the markers must be at or after the start".into(),
+            );
         }
         if ![0, 1, 2, 4, 8, 16, 32].contains(&self.grid) {
-            return Err(format!("grid is 0 (adaptive), 1 (bar) or a note value 2, 4, 8, 16, 32, not {}", self.grid));
+            return Err(format!(
+                "grid is 0 (adaptive), 1 (bar) or a note value 2, 4, 8, 16, 32, not {}",
+                self.grid
+            ));
         }
         Ok(())
     }
@@ -636,7 +756,7 @@ pub struct SessionFile {
     pub transport: Transport,
     #[serde(default)]
     pub main_db: f32,
-    #[serde(default, skip_serializing_if="crate::channel_strip::Master::neutral")]
+    #[serde(default, skip_serializing_if = "crate::channel_strip::Master::neutral")]
     pub main_strip: crate::channel_strip::Master,
     pub tracks: Vec<Track>,
     /// Controller knobs mapped to plugin parameters.
@@ -663,7 +783,10 @@ pub struct Knob {
 impl Knob {
     /// The target value (0..1) for a controller value (0..1).
     pub fn value(&self, v: f32) -> f32 {
-        let (lo, hi) = (f32::from(self.lo.min(1000)) / 1000.0, f32::from(self.hi.min(1000)) / 1000.0);
+        let (lo, hi) = (
+            f32::from(self.lo.min(1000)) / 1000.0,
+            f32::from(self.hi.min(1000)) / 1000.0,
+        );
         (lo + v.clamp(0.0, 1.0) * (hi - lo)).clamp(0.0, 1.0)
     }
 }
@@ -683,7 +806,16 @@ fn legacy_format() -> u32 {
 
 impl Default for SessionFile {
     fn default() -> Self {
-        SessionFile { format: FORMAT, next: 0, next_clip: 0, transport: Transport::default(), main_db: 0.0, main_strip: Default::default(), tracks: Vec::new(), knobs: Vec::new() }
+        SessionFile {
+            format: FORMAT,
+            next: 0,
+            next_clip: 0,
+            transport: Transport::default(),
+            main_db: 0.0,
+            main_strip: Default::default(),
+            tracks: Vec::new(),
+            knobs: Vec::new(),
+        }
     }
 }
 
@@ -692,7 +824,10 @@ impl SessionFile {
     pub fn parse(bytes: &[u8]) -> Result<Self, String> {
         let mut file: SessionFile = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
         if file.format > FORMAT {
-            return Err(format!("the project was saved by a newer Bloom (format {}; this one reads up to {FORMAT})", file.format));
+            return Err(format!(
+                "the project was saved by a newer Bloom (format {}; this one reads up to {FORMAT})",
+                file.format
+            ));
         }
         file.migrate();
         Ok(file)
@@ -703,7 +838,12 @@ impl SessionFile {
     fn migrate(&mut self) {
         if self.format < 2 {
             let per_second = self.transport.tempo / 60.0;
-            for c in self.tracks.iter_mut().flat_map(|t| t.clips.iter_mut()).filter(|c| c.is_midi()) {
+            for c in self
+                .tracks
+                .iter_mut()
+                .flat_map(|t| t.clips.iter_mut())
+                .filter(|c| c.is_midi())
+            {
                 c.offset *= per_second;
                 c.length *= per_second;
                 c.fade_in *= per_second;
@@ -734,42 +874,110 @@ mod format_tests {
         assert_eq!(midi.end(90.0), 7.0, "where it ended at the file's tempo");
         assert_eq!(midi.notes[0].beat, 2.0, "notes were beats already");
         let audio = &f.tracks[1].clips[0];
-        assert_eq!((audio.offset, audio.length, audio.fade_in), (0.5, 2.0, 0.1), "audio stays in seconds");
+        assert_eq!(
+            (audio.offset, audio.length, audio.fade_in),
+            (0.5, 2.0, 0.1),
+            "audio stays in seconds"
+        );
     }
 
     #[test]
     fn a_clips_pitch_round_trips_and_older_sessions_load_unpitched() {
-        let mut f = SessionFile { next: 2, ..Default::default() };
+        let mut f = SessionFile {
+            next: 2,
+            ..Default::default()
+        };
         let mut t = Track::new(1, Kind::Audio, "Vox".into());
-        t.clips.push(Clip { id: 1, name: "Take 1".into(), file: "Take 1.wav".into(), start: 0.0, offset: 0.0, length: 2.0, fade_in: 0.0, fade_out: 0.0, notes: Default::default(), expression: Vec::new(), transpose: -5, detune: 12 });
-        let unpitched = Clip { id: 2, transpose: 0, detune: 0, ..t.clips[0].clone() };
+        t.clips.push(Clip {
+            id: 1,
+            name: "Take 1".into(),
+            file: "Take 1.wav".into(),
+            start: 0.0,
+            offset: 0.0,
+            length: 2.0,
+            fade_in: 0.0,
+            fade_out: 0.0,
+            notes: Default::default(),
+            expression: Vec::new(),
+            transpose: -5,
+            detune: 12,
+        });
+        let unpitched = Clip {
+            id: 2,
+            transpose: 0,
+            detune: 0,
+            ..t.clips[0].clone()
+        };
         t.clips.push(unpitched);
         f.tracks.push(t);
         let json = String::from_utf8(serde_json::to_vec(&f).unwrap()).unwrap();
-        assert_eq!(json.matches("\"transpose\"").count(), 1, "an unpitched clip writes no pitch: {json}");
+        assert_eq!(
+            json.matches("\"transpose\"").count(),
+            1,
+            "an unpitched clip writes no pitch: {json}"
+        );
         let back = SessionFile::parse(json.as_bytes()).unwrap();
         let c = &back.tracks[0].clips;
-        assert_eq!((c[0].transpose, c[0].detune, c[0].pitch_cents()), (-5, 12, -488));
+        assert_eq!(
+            (c[0].transpose, c[0].detune, c[0].pitch_cents()),
+            (-5, 12, -488)
+        );
         assert_eq!((c[1].transpose, c[1].detune), (0, 0));
         assert_eq!(c[1].source(), "Take 1.wav", "unpitched plays its file");
         // A session written before clips had a pitch.
-        let old = json.replace(",\"transpose\":-5", "").replace(",\"detune\":12", "");
+        let old = json
+            .replace(",\"transpose\":-5", "")
+            .replace(",\"detune\":12", "");
         assert!(!old.contains("transpose"));
         let back = SessionFile::parse(old.as_bytes()).unwrap();
-        assert_eq!((back.tracks[0].clips[0].transpose, back.tracks[0].clips[0].detune), (0, 0));
+        assert_eq!(
+            (
+                back.tracks[0].clips[0].transpose,
+                back.tracks[0].clips[0].detune
+            ),
+            (0, 0)
+        );
     }
 
     #[test]
     fn a_current_project_loads_unchanged_and_a_newer_one_is_refused() {
-        let mut f = SessionFile { next: 2, ..Default::default() };
+        let mut f = SessionFile {
+            next: 2,
+            ..Default::default()
+        };
         let mut t = Track::new(1, Kind::Midi, "Keys".into());
-        t.clips.push(Clip { id: 1, name: String::new(), file: String::new(), start: 0.0, offset: 1.0, length: 4.0, fade_in: 0.0, fade_out: 0.0, notes: Default::default(), expression: Vec::new(), transpose: 0, detune: 0 });
+        t.clips.push(Clip {
+            id: 1,
+            name: String::new(),
+            file: String::new(),
+            start: 0.0,
+            offset: 1.0,
+            length: 4.0,
+            fade_in: 0.0,
+            fade_out: 0.0,
+            notes: Default::default(),
+            expression: Vec::new(),
+            transpose: 0,
+            detune: 0,
+        });
         f.tracks.push(t);
         let json = serde_json::to_vec(&f).unwrap();
         let back = SessionFile::parse(&json).unwrap();
-        assert_eq!((back.format, back.tracks[0].clips[0].offset, back.tracks[0].clips[0].length), (FORMAT, 1.0, 4.0));
-        let newer = String::from_utf8(json).unwrap().replace(&format!("\"format\":{FORMAT}"), "\"format\":99");
-        assert!(SessionFile::parse(newer.as_bytes()).err().unwrap().contains("newer Bloom"));
+        assert_eq!(
+            (
+                back.format,
+                back.tracks[0].clips[0].offset,
+                back.tracks[0].clips[0].length
+            ),
+            (FORMAT, 1.0, 4.0)
+        );
+        let newer = String::from_utf8(json)
+            .unwrap()
+            .replace(&format!("\"format\":{FORMAT}"), "\"format\":99");
+        assert!(SessionFile::parse(newer.as_bytes())
+            .err()
+            .unwrap()
+            .contains("newer Bloom"));
     }
 
     #[test]
@@ -777,31 +985,69 @@ mod format_tests {
         // 120 BPM: a quarter is 0.5 s, a sixteenth 0.125 s.
         let four = Transport::default();
         assert_eq!(four.position(0.0), (1, 1, 1));
-        assert_eq!(four.position(2.0 + 0.375), (2, 1, 4), "the last sixteenth of bar 2's first beat");
+        assert_eq!(
+            four.position(2.0 + 0.375),
+            (2, 1, 4),
+            "the last sixteenth of bar 2's first beat"
+        );
         // 6/8: a beat is an eighth (0.25 s), holding two sixteenths.
-        let six_eight = Transport { num: 6, den: 8, ..Transport::default() };
+        let six_eight = Transport {
+            num: 6,
+            den: 8,
+            ..Transport::default()
+        };
         assert_eq!(six_eight.position(0.125), (1, 1, 2));
         assert_eq!(six_eight.position(0.25), (1, 2, 1));
         assert_eq!(six_eight.position(1.5), (2, 1, 1), "a 6/8 bar is 1.5 s");
-        assert!((0..400).map(|i| six_eight.position(f64::from(i) * 0.01).2).all(|s| s <= 2));
+        assert!((0..400)
+            .map(|i| six_eight.position(f64::from(i) * 0.01).2)
+            .all(|s| s <= 2));
     }
 
     #[test]
     fn the_adaptive_grid_is_a_valid_transport() {
-        let t = Transport { grid: 0, ..Transport::default() };
+        let t = Transport {
+            grid: 0,
+            ..Transport::default()
+        };
         assert!(t.check().is_ok());
-        assert!(Transport { grid: 3, ..Transport::default() }.check().is_err());
+        assert!(Transport {
+            grid: 3,
+            ..Transport::default()
+        }
+        .check()
+        .is_err());
     }
 
     #[test]
     fn a_tempo_change_keeps_midi_clips_on_the_grid_and_audio_in_time() {
-        let midi = Clip { id: 1, name: String::new(), file: String::new(), start: 4.0, offset: 1.0, length: 4.0, fade_in: 0.0, fade_out: 0.0, notes: Default::default(), expression: Vec::new(), transpose: 0, detune: 0 };
-        let audio = Clip { file: "a.wav".into(), length: 2.0, ..midi.clone() };
+        let midi = Clip {
+            id: 1,
+            name: String::new(),
+            file: String::new(),
+            start: 4.0,
+            offset: 1.0,
+            length: 4.0,
+            fade_in: 0.0,
+            fade_out: 0.0,
+            notes: Default::default(),
+            expression: Vec::new(),
+            transpose: 0,
+            detune: 0,
+        };
+        let audio = Clip {
+            file: "a.wav".into(),
+            length: 2.0,
+            ..midi.clone()
+        };
         for tempo in [60.0, 97.0, 180.0] {
-            assert_eq!((midi.end(tempo), midi.skip(tempo)), (8.0, 1.0), "{tempo} BPM");
+            assert_eq!(
+                (midi.end(tempo), midi.skip(tempo)),
+                (8.0, 1.0),
+                "{tempo} BPM"
+            );
             assert!((audio.end(tempo) - (4.0 + 2.0 * tempo / 60.0)).abs() < 1e-12);
             assert!((audio.units(audio.span(tempo), tempo) - 2.0).abs() < 1e-12);
         }
     }
 }
-

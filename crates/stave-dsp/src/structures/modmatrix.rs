@@ -16,8 +16,8 @@ use crate::primitives::control::sub::SubOctave;
 use crate::primitives::filters::biquad::FilterSpec;
 use crate::structures::chain::StageKind;
 use crate::structures::chain::{Chain, StageId};
-use crate::units::{Db, Hz};
 use crate::units::Seconds;
+use crate::units::{Db, Hz};
 
 /// A modulation source — the generalization that makes every sideband
 /// phenomenon a route recipe instead of plugin code.

@@ -99,7 +99,11 @@ fn stages(params: &[Param], ps: &[f64], residuals: &(dyn Fn(&[f64]) -> Vec<f64> 
 }
 
 /// The best of several starts (each a full set of starting values).
-fn best_of(params: &[Param], starts: &[Vec<f64>], residuals: &(dyn Fn(&[f64]) -> Vec<f64> + Sync)) -> Fit {
+fn best_of(
+    params: &[Param],
+    starts: &[Vec<f64>],
+    residuals: &(dyn Fn(&[f64]) -> Vec<f64> + Sync),
+) -> Fit {
     starts
         .iter()
         .map(|s| {
@@ -117,12 +121,16 @@ fn best_of(params: &[Param], starts: &[Vec<f64>], residuals: &(dyn Fn(&[f64]) ->
 fn report(title: &str, params: &[Param], fit: &Fit) {
     println!("== {title}");
     for (p, v) in params.iter().zip(&fit.values) {
-        let edge = if (v - p.lo).abs() < 1e-3 * (p.hi - p.lo) || (p.hi - v).abs() < 1e-3 * (p.hi - p.lo) {
-            "  (at a bound)"
-        } else {
-            ""
-        };
-        println!("   {:<8} = {v:.6e}   [{:e}, {:e}]{edge}", p.name, p.lo, p.hi);
+        let edge =
+            if (v - p.lo).abs() < 1e-3 * (p.hi - p.lo) || (p.hi - v).abs() < 1e-3 * (p.hi - p.lo) {
+                "  (at a bound)"
+            } else {
+                ""
+            };
+        println!(
+            "   {:<8} = {v:.6e}   [{:e}, {:e}]{edge}",
+            p.name, p.lo, p.hi
+        );
     }
     println!(
         "   mean r² = {:.3}, worst residual {:.3} budgets, N = {}",
@@ -239,7 +247,13 @@ fn ecc83() {
     let fit = least_squares(&params, &|v| {
         let tube = tube(v);
         let mut r = Vec::new();
-        residuals(&sheet, false, all, |c, va| tube.plate(c.parameter("vg"), va).amps, &mut r);
+        residuals(
+            &sheet,
+            false,
+            all,
+            |c, va| tube.plate(c.parameter("vg"), va).amps,
+            &mut r,
+        );
         r
     });
     report("ECC83: Koren triode on Philips sheet B", &params, &fit);
@@ -278,7 +292,10 @@ fn koren_pentode(name: &'static str, plate: &str, screen: Option<&str>, start: K
             &sheet,
             false,
             all,
-            |c, va| tube.currents(c.parameter("vg1"), screen_volts(&sheet, c), va).plate,
+            |c, va| {
+                tube.currents(c.parameter("vg1"), screen_volts(&sheet, c), va)
+                    .plate
+            },
             &mut r,
         );
         r
@@ -318,13 +335,23 @@ fn screen_residuals(sheet: &Datasheet, tube: &impl Pentode, out: &mut Vec<f64>) 
 #[test]
 #[ignore = "a fit, run by hand (see the module docs)"]
 fn el34_koren() {
-    koren_pentode("EL34 (Philips)", "el34_plate", Some("el34_screen"), KorenPentode::EL34);
+    koren_pentode(
+        "EL34 (Philips)",
+        "el34_plate",
+        Some("el34_screen"),
+        KorenPentode::EL34,
+    );
 }
 
 #[test]
 #[ignore = "a fit, run by hand (see the module docs)"]
 fn t6l6gc_koren() {
-    koren_pentode("6L6GC (Tung-Sol)", "6l6gc_plate", Some("6l6gc_screen"), KorenPentode::T6L6GC);
+    koren_pentode(
+        "6L6GC (Tung-Sol)",
+        "6l6gc_plate",
+        Some("6l6gc_screen"),
+        KorenPentode::T6L6GC,
+    );
 }
 
 #[test]
@@ -392,13 +419,20 @@ fn reefman(name: &'static str, plate: &str, screen: &str, start: KorenPentode) {
                 &plates,
                 false,
                 all,
-                |c, va| tube.currents(c.parameter("vg1"), screen_volts(&plates, c), va).plate,
+                |c, va| {
+                    tube.currents(c.parameter("vg1"), screen_volts(&plates, c), va)
+                        .plate
+                },
                 &mut r,
             );
             screen_residuals(&screens, &tube, &mut r);
             r
         });
-        report(&format!("{name}: Reefman {knee:?} on {plate} + {screen}"), &params, &fit);
+        report(
+            &format!("{name}: Reefman {knee:?} on {plate} + {screen}"),
+            &params,
+            &fit,
+        );
         if best.as_ref().is_none_or(|b| fit.worst() < b.0) {
             best = Some((fit.worst(), knee, fit.values.clone()));
         }
@@ -414,19 +448,34 @@ fn reefman(name: &'static str, plate: &str, screen: &str, start: KorenPentode) {
 #[test]
 #[ignore = "a fit, run by hand (see the module docs)"]
 fn el34_reefman() {
-    reefman("EL34 (Philips)", "el34_plate", "el34_screen", KorenPentode::EL34);
+    reefman(
+        "EL34 (Philips)",
+        "el34_plate",
+        "el34_screen",
+        KorenPentode::EL34,
+    );
 }
 
 #[test]
 #[ignore = "a fit, run by hand (see the module docs)"]
 fn t6l6gc_reefman() {
-    reefman("6L6GC (Tung-Sol)", "6l6gc_plate", "6l6gc_screen", KorenPentode::T6L6GC);
+    reefman(
+        "6L6GC (Tung-Sol)",
+        "6l6gc_plate",
+        "6l6gc_screen",
+        KorenPentode::T6L6GC,
+    );
 }
 
 #[test]
 #[ignore = "a fit, run by hand (see the module docs)"]
 fn el84_reefman() {
-    reefman("EL84 (Philips/Mullard)", "el84_plate", "el84_screen", KorenPentode::EL84);
+    reefman(
+        "EL84 (Philips/Mullard)",
+        "el84_plate",
+        "el84_screen",
+        KorenPentode::EL84,
+    );
 }
 
 // ----------------------------------------------------------- transistors
@@ -479,7 +528,13 @@ fn n2n3904() {
         let peak = (0..=48)
             .map(|k| bjt::hfe_at(&q, (lo + (hi - lo) * f64::from(k) / 48.0).exp(), vce))
             .fold(0.0, f64::max);
-        residuals(&hfe, true, all, |_, ic| bjt::hfe_at(&q, ic, vce) / peak, &mut r);
+        residuals(
+            &hfe,
+            true,
+            all,
+            |_, ic| bjt::hfe_at(&q, ic, vce) / peak,
+            &mut r,
+        );
         residuals(
             &on,
             false,
@@ -517,14 +572,22 @@ fn n2n3904() {
         r
     };
     let soft = least_squares(&params, &|v| residuals(v, Hold::Soft));
-    report("2N3904: Gummel–Poon on onsemi Figs. 15–17, limits soft", &params, &soft);
+    report(
+        "2N3904: Gummel–Poon on onsemi Figs. 15–17, limits soft",
+        &params,
+        &soft,
+    );
     let from: Vec<Param> = params
         .iter()
         .zip(&soft.values)
         .map(|(p, &init)| Param { init, ..*p })
         .collect();
     let fit = stages(&from, &[8.0], &|v| residuals(v, Hold::Hard));
-    report("2N3904: Gummel–Poon on onsemi Figs. 15–17, limits hard", &params, &fit);
+    report(
+        "2N3904: Gummel–Poon on onsemi Figs. 15–17, limits hard",
+        &params,
+        &fit,
+    );
 }
 
 /// kT/q at 25 °C, the AC128 sheet's Tamb.
@@ -569,9 +632,27 @@ fn ac128() {
     let fit = least_squares(&params, &|v| {
         let q = card(v);
         let mut r = Vec::new();
-        residuals(&output, false, all, |c, vce| bjt::collector_at(&q, c.parameter("ib"), vce), &mut r);
-        residuals(&hfe, false, all, |c, ic| bjt::hfe_at(&q, ic, c.parameter("vce")), &mut r);
-        residuals(&transfer, false, all, |c, ib| bjt::collector_at(&q, ib, c.parameter("vce")), &mut r);
+        residuals(
+            &output,
+            false,
+            all,
+            |c, vce| bjt::collector_at(&q, c.parameter("ib"), vce),
+            &mut r,
+        );
+        residuals(
+            &hfe,
+            false,
+            all,
+            |c, ic| bjt::hfe_at(&q, ic, c.parameter("vce")),
+            &mut r,
+        );
+        residuals(
+            &transfer,
+            false,
+            all,
+            |c, ib| bjt::collector_at(&q, ib, c.parameter("vce")),
+            &mut r,
+        );
         residuals(
             &input,
             false,
@@ -582,7 +663,11 @@ fn ac128() {
             },
             &mut r,
         );
-        for (ic, min, max) in [(50e-3, 55.0, 175.0), (300e-3, 55.0, 175.0), (1.0, 45.0, 165.0)] {
+        for (ic, min, max) in [
+            (50e-3, 55.0, 175.0),
+            (300e-3, 55.0, 175.0),
+            (1.0, 45.0, 165.0),
+        ] {
             let ib = bisect(0.0, ic, |ib| {
                 let vce = bisect(0.0, 2.0, |v| v - bjt::terminal_vbe(&q, ib, v));
                 bjt::collector_at(&q, ib, vce) - ic
@@ -591,7 +676,11 @@ fn ac128() {
         }
         r
     });
-    report("AC128: Gummel–Poon on Mullard's typical curves", &params, &fit);
+    report(
+        "AC128: Gummel–Poon on Mullard's typical curves",
+        &params,
+        &fit,
+    );
 }
 
 /// Model tolerance on a diode's forward voltage, volts
@@ -656,7 +745,10 @@ fn open_loop(part: Macromodel, vcc: f64) -> impl Fn(f64) -> f64 {
 /// for one pole is the GBW to 1/A0), so the plot cannot pull it out.
 fn open_loop_fit(title: &str, table: &str, figures: &str, start: Macromodel) -> Vec<f64> {
     let sheet = Datasheet::load(table);
-    let printed = Datasheet::load(figures).curve(&[("gbw", 1.0)]).reference.values()[0];
+    let printed = Datasheet::load(figures)
+        .curve(&[("gbw", 1.0)])
+        .reference
+        .values()[0];
     let vcc = sheet.condition("vcc").expect("the chart's supply");
     let params = [
         param("A0", start.gain, 1e4, 1e7),
@@ -684,7 +776,12 @@ fn open_loop_fit(title: &str, table: &str, figures: &str, start: Macromodel) -> 
 #[ignore = "a fit, run by hand (see the module docs)"]
 fn tl072() {
     let start = Macromodel::TL072_SLOS080J;
-    let v = open_loop_fit("TL072: open loop, Fig. 5-46", "tl072_open_loop", "tl072_figures", start);
+    let v = open_loop_fit(
+        "TL072: open loop, Fig. 5-46",
+        "tl072_open_loop",
+        "tl072_figures",
+        start,
+    );
     let part = Macromodel {
         gain: v[0],
         gain_bandwidth: Hz::new(v[1] as f32),
@@ -717,7 +814,12 @@ fn tl072() {
 #[ignore = "a fit, run by hand (see the module docs)"]
 fn jrc4558() {
     let start = Macromodel::JRC4558_TABLE;
-    let v = open_loop_fit("JRC4558: open loop", "jrc4558_open_loop", "jrc4558_figures", start);
+    let v = open_loop_fit(
+        "JRC4558: open loop",
+        "jrc4558_open_loop",
+        "jrc4558_figures",
+        start,
+    );
     let part = Macromodel {
         gain: v[0],
         gain_bandwidth: Hz::new(v[1] as f32),
@@ -737,5 +839,9 @@ fn jrc4558() {
         residuals(&sheet, false, all, |_, f| model(f), &mut r);
         r
     });
-    report("JRC4558: slew, maximum swing against frequency", &params, &fit);
+    report(
+        "JRC4558: slew, maximum swing against frequency",
+        &params,
+        &fit,
+    );
 }

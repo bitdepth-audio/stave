@@ -10,7 +10,7 @@
 
 use eframe::egui::{self, pos2, Align2, CursorIcon, FontId, Key, Rect, Sense, Stroke, Vec2};
 
-use crate::session::{SharedVec, Clip, Note};
+use crate::session::{Clip, Note, SharedVec};
 use crate::studio::{self, Shared, Snapshot};
 use crate::theme::*;
 
@@ -21,7 +21,9 @@ const ROW: f32 = 11.0;
 const EDGE: f32 = 6.0;
 /// The velocity lane under the notes.
 const VEL_H: f32 = 56.0;
-const NAMES: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+const NAMES: [&str; 12] = [
+    "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
+];
 
 fn black(key: u8) -> bool {
     matches!(key % 12, 1 | 3 | 6 | 8 | 10)
@@ -57,7 +59,14 @@ impl PianoRoll {
     /// then the key belongs to the notes, not to the arrangement's
     /// selected clip — the clip being edited is usually selected too.
     pub fn delete_selection(&mut self, st: &Shared, s: &Snapshot) -> bool {
-        let Some(clip) = self.clip.and_then(|id| s.tracks.iter().flat_map(|t| t.clips.iter()).find(|c| c.id == id)) else { return false };
+        let Some(clip) = self.clip.and_then(|id| {
+            s.tracks
+                .iter()
+                .flat_map(|t| t.clips.iter())
+                .find(|c| c.id == id)
+        }) else {
+            return false;
+        };
         if self.selected.is_empty() {
             return false;
         }
@@ -68,13 +77,26 @@ impl PianoRoll {
 
     /// Open clip `id` (centred on its notes).
     pub fn open(&mut self, id: u32) {
-        *self = PianoRoll { clip: Some(id), ..PianoRoll::default() };
+        *self = PianoRoll {
+            clip: Some(id),
+            ..PianoRoll::default()
+        };
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, area: Rect, s: &Snapshot, st: &Shared) {
-        let found = self.clip.and_then(|id| s.tracks.iter().find_map(|t| t.clips.iter().find(|c| c.id == id).map(|c| (t, c))));
+        let found = self.clip.and_then(|id| {
+            s.tracks
+                .iter()
+                .find_map(|t| t.clips.iter().find(|c| c.id == id).map(|c| (t, c)))
+        });
         let Some((track, clip)) = found else {
-            ui.painter().text(area.center(), Align2::CENTER_CENTER, "Double-click a clip: a MIDI clip's notes, an audio clip's pitch", FontId::proportional(12.0), DIM);
+            ui.painter().text(
+                area.center(),
+                Align2::CENTER_CENTER,
+                "Double-click a clip: a MIDI clip's notes, an audio clip's pitch",
+                FontId::proportional(12.0),
+                DIM,
+            );
             return;
         };
         if !clip.is_midi() {
@@ -84,24 +106,60 @@ impl PianoRoll {
         let tempo = s.transport.tempo;
         let (skip, span) = (clip.skip(tempo), clip.span(tempo));
         let bar = f64::from(s.transport.num) * 4.0 / f64::from(s.transport.den);
-        let step = match s.transport.grid { 0 => 0.25, 1 => bar, g => 4.0 / f64::from(g) };
+        let step = match s.transport.grid {
+            0 => 0.25,
+            1 => bar,
+            g => 4.0 / f64::from(g),
+        };
         let notes = self.work.clone().unwrap_or_else(|| clip.notes.clone());
         let p = ui.painter().clone();
 
         // Header: what is open.
         let head = Rect::from_min_size(area.min, Vec2::new(area.width(), HEAD));
         p.rect_filled(head, 0.0, PANEL);
-        p.line_segment([head.left_bottom(), head.right_bottom()], Stroke::new(1.0, LINE));
-        p.text(head.left_center() + Vec2::new(10.0, 0.0), Align2::LEFT_CENTER, format!("{}  ·  {}", track.name, clip.name), FontId::proportional(12.0), FG);
-        p.text(head.right_center() - Vec2::new(96.0, 0.0), Align2::RIGHT_CENTER, summary(notes.len(), span / bar), FontId::proportional(11.0), DIM);
+        p.line_segment(
+            [head.left_bottom(), head.right_bottom()],
+            Stroke::new(1.0, LINE),
+        );
+        p.text(
+            head.left_center() + Vec2::new(10.0, 0.0),
+            Align2::LEFT_CENTER,
+            format!("{}  ·  {}", track.name, clip.name),
+            FontId::proportional(12.0),
+            FG,
+        );
+        p.text(
+            head.right_center() - Vec2::new(96.0, 0.0),
+            Align2::RIGHT_CENTER,
+            summary(notes.len(), span / bar),
+            FontId::proportional(11.0),
+            DIM,
+        );
         // Quantize: note starts to the grid (the selection, or every note), ⌘U.
-        let q = Rect::from_min_size(pos2(head.right() - 86.0, head.top() + 3.0), Vec2::new(78.0, HEAD - 6.0));
-        let qr = ui.put(q, egui::Button::new(egui::RichText::new("Quantize").size(11.0))).on_hover_text("Snap note starts to the grid (⌘U)");
+        let q = Rect::from_min_size(
+            pos2(head.right() - 86.0, head.top() + 3.0),
+            Vec2::new(78.0, HEAD - 6.0),
+        );
+        let qr = ui
+            .put(
+                q,
+                egui::Button::new(egui::RichText::new("Quantize").size(11.0)),
+            )
+            .on_hover_text("Snap note starts to the grid (⌘U)");
         if qr.clicked() || ui.input(|i| i.modifiers.command && i.key_pressed(Key::U)) {
             let next: Vec<Note> = notes
                 .iter()
                 .enumerate()
-                .map(|(i, n)| if self.selected.is_empty() || self.selected.contains(&i) { Note { beat: ((n.beat / step).round() * step).max(0.0), ..*n } } else { *n })
+                .map(|(i, n)| {
+                    if self.selected.is_empty() || self.selected.contains(&i) {
+                        Note {
+                            beat: ((n.beat / step).round() * step).max(0.0),
+                            ..*n
+                        }
+                    } else {
+                        *n
+                    }
+                })
                 .collect();
             self.commit(st, clip, next);
         }
@@ -114,10 +172,22 @@ impl PianoRoll {
         let rows = (body.height() / ROW).floor().max(1.0);
         // Start showing the notes' range with a little room (or around middle C).
         let (lo, hi) = (
-            notes.iter().map(|n| f32::from(n.key)).reduce(f32::min).unwrap_or(60.0),
-            notes.iter().map(|n| f32::from(n.key)).reduce(f32::max).unwrap_or(60.0),
+            notes
+                .iter()
+                .map(|n| f32::from(n.key))
+                .reduce(f32::min)
+                .unwrap_or(60.0),
+            notes
+                .iter()
+                .map(|n| f32::from(n.key))
+                .reduce(f32::max)
+                .unwrap_or(60.0),
         );
-        let fit = if hi - lo + 4.0 <= rows { hi + 2.0 + ((rows - (hi - lo + 4.0)) / 2.0).floor() } else { hi + 2.0 };
+        let fit = if hi - lo + 4.0 <= rows {
+            hi + 2.0 + ((rows - (hi - lo + 4.0)) / 2.0).floor()
+        } else {
+            hi + 2.0
+        };
         let mut top = self.top.unwrap_or(fit);
         if ui.rect_contains_pointer(body) {
             top += ui.input(|i| i.raw_scroll_delta.y) / ROW;
@@ -145,7 +215,11 @@ impl PianoRoll {
             let k = Rect::from_min_size(pos2(keys.left(), y), Vec2::new(KEYS_W, ROW));
             if black(key) {
                 p.rect_filled(k, 0.0, LIT.gamma_multiply(0.85));
-                p.rect_filled(Rect::from_min_size(k.min, Vec2::new(KEYS_W * 0.62, ROW)), 1.0, GROUND);
+                p.rect_filled(
+                    Rect::from_min_size(k.min, Vec2::new(KEYS_W * 0.62, ROW)),
+                    1.0,
+                    GROUND,
+                );
             } else {
                 p.rect_filled(k, 0.0, LIT.gamma_multiply(0.85));
                 if matches!(key % 12, 4 | 11) {
@@ -153,8 +227,17 @@ impl PianoRoll {
                 }
             }
             if key % 12 == 0 {
-                p.line_segment([pos2(keys.left(), y + ROW), pos2(grid.right(), y + ROW)], Stroke::new(1.0, LINE));
-                p.text(k.right_center() - Vec2::new(4.0, 0.0), Align2::RIGHT_CENTER, format!("{}{}", NAMES[0], i32::from(key / 12) - 2), FontId::proportional(9.5), GROUND);
+                p.line_segment(
+                    [pos2(keys.left(), y + ROW), pos2(grid.right(), y + ROW)],
+                    Stroke::new(1.0, LINE),
+                );
+                p.text(
+                    k.right_center() - Vec2::new(4.0, 0.0),
+                    Align2::RIGHT_CENTER,
+                    format!("{}{}", NAMES[0], i32::from(key / 12) - 2),
+                    FontId::proportional(9.5),
+                    GROUND,
+                );
             }
         }
         let mut b = (skip / step).ceil() * step;
@@ -162,53 +245,103 @@ impl PianoRoll {
             let x = x_of(b);
             let strong = (b / bar).fract().abs() < 1e-9;
             let beat = (b % 1.0).abs() < 1e-9;
-            let col = if strong { LINE.gamma_multiply(1.6) } else if beat { LINE } else { LINE.gamma_multiply(0.5) };
-            p.line_segment([pos2(x, grid.top()), pos2(x, grid.bottom())], Stroke::new(1.0, col));
+            let col = if strong {
+                LINE.gamma_multiply(1.6)
+            } else if beat {
+                LINE
+            } else {
+                LINE.gamma_multiply(0.5)
+            };
+            p.line_segment(
+                [pos2(x, grid.top()), pos2(x, grid.bottom())],
+                Stroke::new(1.0, col),
+            );
             b += step;
         }
         // The playhead, when it is inside this clip.
         let now = s.beat - clip.start + skip;
         if !s.busy.is_empty() && now >= skip && now <= skip + span {
             let x = x_of(now);
-            p.line_segment([pos2(x, grid.top()), pos2(x, grid.bottom())], Stroke::new(1.0, AMBER));
+            p.line_segment(
+                [pos2(x, grid.top()), pos2(x, grid.bottom())],
+                Stroke::new(1.0, AMBER),
+            );
         }
 
         // Notes.
         let col = track_color(track);
-        let rects: Vec<Rect> = notes.iter().map(|n| Rect::from_min_max(pos2(x_of(n.beat), y_of(n.key) + 1.0), pos2(x_of(n.beat + n.len).max(x_of(n.beat) + 3.0), y_of(n.key) + ROW - 1.0))).collect();
+        let rects: Vec<Rect> = notes
+            .iter()
+            .map(|n| {
+                Rect::from_min_max(
+                    pos2(x_of(n.beat), y_of(n.key) + 1.0),
+                    pos2(
+                        x_of(n.beat + n.len).max(x_of(n.beat) + 3.0),
+                        y_of(n.key) + ROW - 1.0,
+                    ),
+                )
+            })
+            .collect();
         for (i, (n, r)) in notes.iter().zip(&rects).enumerate() {
             let sel = self.selected.contains(&i);
             p.rect_filled(*r, 2.0, col.gamma_multiply(0.35 + 0.65 * n.velocity));
-            p.rect_stroke(*r, 2.0, Stroke::new(1.0, if sel { FG } else { col.gamma_multiply(0.5) }));
+            p.rect_stroke(
+                *r,
+                2.0,
+                Stroke::new(1.0, if sel { FG } else { col.gamma_multiply(0.5) }),
+            );
         }
         // The recorded sustain pedal: a bar along the foot of the notes wherever it is down.
         for (from, to) in clip.sustained(skip + span) {
             let (a, b) = (x_of(from.max(skip)), x_of(to.min(skip + span)));
             if b > a {
-                p.rect_filled(Rect::from_min_max(pos2(a, body.bottom() - 5.0), pos2(b, body.bottom() - 1.0)), 1.0, col.gamma_multiply(0.8));
+                p.rect_filled(
+                    Rect::from_min_max(pos2(a, body.bottom() - 5.0), pos2(b, body.bottom() - 1.0)),
+                    1.0,
+                    col.gamma_multiply(0.8),
+                );
             }
         }
 
         // Editing.
-        let resp = ui.interact(grid, ui.id().with(("piano", clip.id)), Sense::click_and_drag());
+        let resp = ui.interact(
+            grid,
+            ui.id().with(("piano", clip.id)),
+            Sense::click_and_drag(),
+        );
         let hit = |p: egui::Pos2| rects.iter().rposition(|r| r.contains(p));
         if let Some(h) = resp.hover_pos() {
             if let Some(i) = hit(h) {
-                ui.ctx().set_cursor_icon(if h.x > rects[i].right() - EDGE { CursorIcon::ResizeHorizontal } else { CursorIcon::Grab });
+                ui.ctx().set_cursor_icon(if h.x > rects[i].right() - EDGE {
+                    CursorIcon::ResizeHorizontal
+                } else {
+                    CursorIcon::Grab
+                });
             }
         }
         let origin = ui.input(|i| i.pointer.press_origin());
         if resp.drag_started() {
             if let Some(o) = origin {
                 if let Some(i) = hit(o) {
-                    let grab = if o.x > rects[i].right() - EDGE { Grab::Length } else { Grab::Move };
-                    self.drag = Some(Drag { index: i, grab, from: o, start: notes[i] });
+                    let grab = if o.x > rects[i].right() - EDGE {
+                        Grab::Length
+                    } else {
+                        Grab::Move
+                    };
+                    self.drag = Some(Drag {
+                        index: i,
+                        grab,
+                        from: o,
+                        start: notes[i],
+                    });
                     self.selected = vec![i];
                     self.work = Some(notes.clone());
                 }
             }
         }
-        if let (Some(d), Some(p), Some(work)) = (&self.drag, resp.interact_pointer_pos(), self.work.as_mut()) {
+        if let (Some(d), Some(p), Some(work)) =
+            (&self.drag, resp.interact_pointer_pos(), self.work.as_mut())
+        {
             let dbeat = f64::from(p.x - d.from.x) / f64::from(grid.width()) * span;
             let n = &mut work[d.index];
             match d.grab {
@@ -217,7 +350,10 @@ impl PianoRoll {
                     let dk = -((p.y - d.from.y) / ROW).round() as i32;
                     n.key = (i32::from(d.start.key) + dk).clamp(0, 127) as u8;
                 }
-                Grab::Length => n.len = snap(d.start.beat + d.start.len + dbeat).max(d.start.beat + step) - d.start.beat,
+                Grab::Length => {
+                    n.len = snap(d.start.beat + d.start.len + dbeat).max(d.start.beat + step)
+                        - d.start.beat
+                }
             }
         }
         if resp.drag_stopped() {
@@ -240,43 +376,96 @@ impl PianoRoll {
                     None => {
                         let beat = (beat_at(pt.x) / step).floor() * step;
                         let mut next = notes.to_vec();
-                        next.push(Note { beat, len: step, key: key_at(pt.y), velocity: 0.8 });
+                        next.push(Note {
+                            beat,
+                            len: step,
+                            key: key_at(pt.y),
+                            velocity: 0.8,
+                        });
                         self.selected.clear();
                         self.commit(st, clip, next);
                     }
                 }
             }
         }
-        p.line_segment([pos2(keys.right(), body.top()), pos2(keys.right(), body.bottom())], Stroke::new(1.0, LINE));
+        p.line_segment(
+            [
+                pos2(keys.right(), body.top()),
+                pos2(keys.right(), body.bottom()),
+            ],
+            Stroke::new(1.0, LINE),
+        );
         self.velocities(ui, lane, st, clip, &notes, &x_of, col);
     }
 
     /// The velocity lane: a stem per note, its height the velocity; drag
     /// one up or down (applied on release).
     #[allow(clippy::too_many_arguments)]
-    fn velocities(&mut self, ui: &mut egui::Ui, lane: Rect, st: &Shared, clip: &Clip, notes: &SharedVec<Note>, x_of: &dyn Fn(f64) -> f32, col: egui::Color32) {
-        let p = ui.painter().with_clip_rect(lane.expand2(Vec2::new(KEYS_W, 0.0)));
+    fn velocities(
+        &mut self,
+        ui: &mut egui::Ui,
+        lane: Rect,
+        st: &Shared,
+        clip: &Clip,
+        notes: &SharedVec<Note>,
+        x_of: &dyn Fn(f64) -> f32,
+        col: egui::Color32,
+    ) {
+        let p = ui
+            .painter()
+            .with_clip_rect(lane.expand2(Vec2::new(KEYS_W, 0.0)));
         p.rect_filled(lane, 0.0, PANEL);
-        p.line_segment([lane.left_top() - Vec2::new(KEYS_W, 0.0), lane.right_top()], Stroke::new(1.0, LINE));
-        p.text(pos2(lane.left() - KEYS_W + 6.0, lane.top() + 4.0), Align2::LEFT_TOP, "Velocity", FontId::proportional(9.5), DIM);
+        p.line_segment(
+            [lane.left_top() - Vec2::new(KEYS_W, 0.0), lane.right_top()],
+            Stroke::new(1.0, LINE),
+        );
+        p.text(
+            pos2(lane.left() - KEYS_W + 6.0, lane.top() + 4.0),
+            Align2::LEFT_TOP,
+            "Velocity",
+            FontId::proportional(9.5),
+            DIM,
+        );
         let inner = lane.shrink2(Vec2::new(0.0, 6.0));
         let y_of = |v: f32| inner.bottom() - v * inner.height();
         let shown = self.work.clone().unwrap_or_else(|| notes.clone());
         for (i, n) in shown.iter().enumerate() {
             let x = x_of(n.beat) + 1.5;
             let ink = if self.selected.contains(&i) { FG } else { col };
-            p.line_segment([pos2(x, inner.bottom()), pos2(x, y_of(n.velocity))], Stroke::new(2.0, ink.gamma_multiply(0.8)));
+            p.line_segment(
+                [pos2(x, inner.bottom()), pos2(x, y_of(n.velocity))],
+                Stroke::new(2.0, ink.gamma_multiply(0.8)),
+            );
             p.circle_filled(pos2(x, y_of(n.velocity)), 2.5, ink);
         }
-        let resp = ui.interact(lane, ui.id().with(("velocity", clip.id)), Sense::click_and_drag());
-        let nearest = |px: f32| shown.iter().enumerate().map(|(i, n)| (i, (x_of(n.beat) - px).abs())).filter(|(_, d)| *d < 8.0).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, _)| i);
+        let resp = ui.interact(
+            lane,
+            ui.id().with(("velocity", clip.id)),
+            Sense::click_and_drag(),
+        );
+        let nearest = |px: f32| {
+            shown
+                .iter()
+                .enumerate()
+                .map(|(i, n)| (i, (x_of(n.beat) - px).abs()))
+                .filter(|(_, d)| *d < 8.0)
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+                .map(|(i, _)| i)
+        };
         if resp.drag_started() {
-            if let Some(i) = ui.input(|i| i.pointer.press_origin()).and_then(|o| nearest(o.x)) {
+            if let Some(i) = ui
+                .input(|i| i.pointer.press_origin())
+                .and_then(|o| nearest(o.x))
+            {
                 self.selected = vec![i];
                 self.work = Some(shown.clone());
             }
         }
-        if let (Some(pos), Some(work), [i]) = (resp.interact_pointer_pos(), self.work.as_mut(), self.selected.as_slice()) {
+        if let (Some(pos), Some(work), [i]) = (
+            resp.interact_pointer_pos(),
+            self.work.as_mut(),
+            self.selected.as_slice(),
+        ) {
             if resp.dragged() {
                 work[*i].velocity = ((inner.bottom() - pos.y) / inner.height()).clamp(0.01, 1.0);
             }
@@ -320,7 +509,12 @@ mod summary_tests {
 
 /// `notes` without the ones at `selected`.
 fn without(notes: &[Note], selected: &[usize]) -> Vec<Note> {
-    notes.iter().enumerate().filter(|(i, _)| !selected.contains(i)).map(|(_, n)| *n).collect()
+    notes
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| !selected.contains(i))
+        .map(|(_, n)| *n)
+        .collect()
 }
 
 #[cfg(test)]
@@ -329,17 +523,45 @@ mod delete_tests {
 
     #[test]
     fn delete_takes_the_selected_notes_and_leaves_the_clip_alone_when_it_has_any() {
-        let n = |beat| Note { beat, len: 1.0, key: 60, velocity: 0.8 };
+        let n = |beat| Note {
+            beat,
+            len: 1.0,
+            key: 60,
+            velocity: 0.8,
+        };
         assert_eq!(without(&[n(0.0), n(1.0), n(2.0)], &[0, 2]), vec![n(1.0)]);
         let mut track = crate::session::Track::new(1, crate::session::Kind::Midi, "Keys".into());
-        track.clips.push(Clip { id: 5, name: String::new(), file: String::new(), start: 0.0, offset: 0.0, length: 4.0, fade_in: 0.0, fade_out: 0.0, notes: vec![n(0.0), n(1.0)].into(), expression: Vec::new(), transpose: 0, detune: 0 });
+        track.clips.push(Clip {
+            id: 5,
+            name: String::new(),
+            file: String::new(),
+            start: 0.0,
+            offset: 0.0,
+            length: 4.0,
+            fade_in: 0.0,
+            fade_out: 0.0,
+            notes: vec![n(0.0), n(1.0)].into(),
+            expression: Vec::new(),
+            transpose: 0,
+            detune: 0,
+        });
         let st = studio::test_shared(vec![track]);
         let mut roll = PianoRoll::default();
         roll.open(5);
-        assert!(!roll.delete_selection(&st, &studio::snapshot(&st)), "nothing selected: the arrangement's Delete runs");
+        assert!(
+            !roll.delete_selection(&st, &studio::snapshot(&st)),
+            "nothing selected: the arrangement's Delete runs"
+        );
         roll.selected = vec![1];
-        assert!(roll.delete_selection(&st, &studio::snapshot(&st)), "notes selected: Delete is theirs");
+        assert!(
+            roll.delete_selection(&st, &studio::snapshot(&st)),
+            "notes selected: Delete is theirs"
+        );
         let s = studio::snapshot(&st);
-        assert_eq!(*s.tracks[0].clips[0].notes, vec![n(0.0)], "only the selected note went; the clip stays");
+        assert_eq!(
+            *s.tracks[0].clips[0].notes,
+            vec![n(0.0)],
+            "only the selected note went; the clip stays"
+        );
     }
 }

@@ -13,9 +13,9 @@ use std::sync::Arc;
 
 use stave_core::diagnostics::{CallError, Diagnostics, ProcessFault, Severity, TelemetrySink};
 use stave_core::params::Params;
-use stave_core::state::StateStore;
 use stave_core::runtime::state::{self as wrapper_state, MAX_STATE_BYTES};
 use stave_core::runtime::{Erased, PanicGuard, PluginCell, SharedState, WrapperTaps};
+use stave_core::state::StateStore;
 use stave_core::{Block, Event as StaveEvent, EventKind, InputBuffer, OutputBuffer, Telemetry};
 
 use crate::buses;
@@ -23,9 +23,7 @@ use crate::events;
 use crate::host::{out_param, string128, tchar_str, ComponentHandler, Process, Stream};
 pub(crate) use crate::host_context::{build_pcr_vtbl, translate_transport};
 use crate::sys::*;
-pub(crate) use crate::wire_strings::{
-    write_cstr_into, write_subcategories, write_utf16_name,
-};
+pub(crate) use crate::wire_strings::{write_cstr_into, write_subcategories, write_utf16_name};
 
 mod component;
 mod controller;
@@ -311,7 +309,11 @@ unsafe fn parent_of<P: Vst3Export>(this: *mut FUnknown) -> *mut Instance<P> {
 /// Scratch must fit the WIDEST declared member — the host can
 /// renegotiate configs between activations.
 fn max_in_channels<P: Erased>() -> usize {
-    P::LAYOUTS.iter().map(|c| c.input_channels()).max().unwrap_or(0)
+    P::LAYOUTS
+        .iter()
+        .map(|c| c.input_channels())
+        .max()
+        .unwrap_or(0)
 }
 
 /// Shared view of the instance. This is the ONLY reference entry points

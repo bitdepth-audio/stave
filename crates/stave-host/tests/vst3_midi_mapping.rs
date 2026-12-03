@@ -11,7 +11,7 @@ use std::path::Path;
 use stave_core::{Event, NoteEvent};
 use stave_host::config::{HostConfig, SampleRate};
 use stave_host::plugin::LoadedPlugin;
-use stave_host::realtime::{Expression, ExpressionKind, Block, Processor};
+use stave_host::realtime::{Block, Expression, ExpressionKind, Processor};
 
 const RATE: f64 = 48_000.0;
 const BLOCK: usize = 256;
@@ -28,7 +28,9 @@ fn run(path: &Path, expression: &[Expression]) -> (Vec<f32>, u64) {
         max_block: NonZeroUsize::new(BLOCK).unwrap(),
         ..HostConfig::default()
     };
-    let (mut p, _c) = LoadedPlugin::open(path, config).expect("the instrument loads").split();
+    let (mut p, _c) = LoadedPlugin::open(path, config)
+        .expect("the instrument loads")
+        .split();
     let outputs = p.layout().outputs;
     let blocks = (0.5 * RATE) as usize / BLOCK;
     let mut left = vec![0.0f32; blocks * BLOCK];
@@ -42,7 +44,11 @@ fn run(path: &Path, expression: &[Expression]) -> (Vec<f32>, u64) {
         let expr = if b == 0 { expression } else { &[] };
         let mut outs: Vec<&mut [f32]> = vec![&mut left[b * BLOCK..(b + 1) * BLOCK]];
         outs.extend(rest.iter_mut().map(|o| &mut o[..]));
-        p.process(&[], &mut outs, &Block::new(&notes, &[]).with_expression(expr));
+        p.process(
+            &[],
+            &mut outs,
+            &Block::new(&notes, &[]).with_expression(expr),
+        );
     }
     (left, p.stats().unmapped_expression)
 }
@@ -54,13 +60,26 @@ fn the_sustain_pedal_reaches_a_mapped_vst3_parameter() {
         return;
     };
     let path = Path::new(&path);
-    let pedal = [Expression::new(0, 0, ExpressionKind::Cc { cc: 64, value: 1.0 })];
+    let pedal = [Expression::new(
+        0,
+        0,
+        ExpressionKind::Cc { cc: 64, value: 1.0 },
+    )];
     let (plain, _) = run(path, &[]);
     let (held, unmapped) = run(path, &pedal);
     assert_eq!(unmapped, 0, "the instrument maps CC64 through IMidiMapping");
     let energy = |x: &[f32]| x.iter().map(|v| f64::from(*v).powi(2)).sum::<f64>();
     let tail = |x: &[f32]| energy(&x[FROM * BLOCK..]);
-    eprintln!("{}: before release {:.3}; after: plain {:.3}, pedal {:.3}", path.display(), energy(&plain[..OFF * BLOCK]), tail(&plain), tail(&held));
+    eprintln!(
+        "{}: before release {:.3}; after: plain {:.3}, pedal {:.3}",
+        path.display(),
+        energy(&plain[..OFF * BLOCK]),
+        tail(&plain),
+        tail(&held)
+    );
     assert!(energy(&plain[..OFF * BLOCK]) > 1e-3, "the note sounds");
-    assert!(tail(&held) > 10.0 * tail(&plain) + 1e-3, "the pedal holds the note past its release");
+    assert!(
+        tail(&held) > 10.0 * tail(&plain) + 1e-3,
+        "the pedal holds the note past its release"
+    );
 }

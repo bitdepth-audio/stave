@@ -31,8 +31,16 @@ impl Arena {
         let len = boxed.len();
         let data = Box::into_raw(boxed).cast::<f32>();
         let silent = (0..buffers).map(|_| UnsafeCell::new(true)).collect();
-        let zeroed = (0..buffers).map(|_| UnsafeCell::new(stride as u32)).collect();
-        Self { data, len, stride, silent, zeroed }
+        let zeroed = (0..buffers)
+            .map(|_| UnsafeCell::new(stride as u32))
+            .collect();
+        Self {
+            data,
+            len,
+            stride,
+            silent,
+            zeroed,
+        }
     }
 
     /// Number of buffers.

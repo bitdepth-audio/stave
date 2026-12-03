@@ -15,7 +15,11 @@ fn series_stage_matches_backward_euler_and_the_ode() {
     // sample, input linearly interpolated): backward Euler's own error
     // at k = dt/τ ≈ 0.02 stays under 0.03 of full scale.
     let (fs, th, h, tau_ms) = (48_000.0f64, 0.5, 4.0, 1.0);
-    let config = RcClipperConfig { tau_ms: tau_ms as f32, threshold: th as f32, hardness: h as f32 };
+    let config = RcClipperConfig {
+        tau_ms: tau_ms as f32,
+        threshold: th as f32,
+        hardness: h as f32,
+    };
     let mut rc = NonlinearRc::diode_clipper(&config);
     rc.prepare(fs as f32);
     let k = 1.0 / (tau_ms * 1e-3 * fs);

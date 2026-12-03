@@ -292,7 +292,8 @@ impl<T: FftFloat> Fft<T> {
         let mut quarter = 1;
         while quarter * 4 <= len {
             for m in 1..=3 {
-                let row: Vec<Complex<T>> = (0..quarter).map(|k| twiddle(m * k, 4 * quarter)).collect();
+                let row: Vec<Complex<T>> =
+                    (0..quarter).map(|k| twiddle(m * k, 4 * quarter)).collect();
                 stages.extend(row.iter().map(|w| w.re));
                 stages.extend(row.iter().map(|w| w.im));
             }
@@ -490,10 +491,14 @@ impl<T: FftFloat> Fft<T> {
     #[inline]
     fn radix4_lanes<const INVERSE: bool>(data: &mut [Complex<T>], quarter: usize, table: &[T]) {
         // `(w·z)` exactly as `Complex`'s `Mul` computes it.
-        let mul = |wr: V<T>, wi: V<T>, (zr, zi): (V<T>, V<T>)| (wr * zr - wi * zi, wr * zi + wi * zr);
+        let mul =
+            |wr: V<T>, wi: V<T>, (zr, zi): (V<T>, V<T>)| (wr * zr - wi * zi, wr * zi + wi * zr);
         let twiddle = |m: usize, k: usize| {
             let row = 2 * (m - 1) * quarter;
-            let (re, im) = (V::load(&table[row + k..]), V::load(&table[row + quarter + k..]));
+            let (re, im) = (
+                V::load(&table[row + k..]),
+                V::load(&table[row + quarter + k..]),
+            );
             (re, if INVERSE { -im } else { im })
         };
         for run in data.chunks_exact_mut(4 * quarter) {
@@ -508,7 +513,11 @@ impl<T: FftFloat> Fft<T> {
                 let (u0, u1) = ((t0.0 + t2.0, t0.1 + t2.1), (t0.0 - t2.0, t0.1 - t2.1));
                 let (v0, v1) = ((t1.0 + t3.0, t1.1 + t3.1), (t1.0 - t3.0, t1.1 - t3.1));
                 // v1·i = (−im, re); v1·(−i) = (im, −re).
-                let rot = if INVERSE { (-v1.1, v1.0) } else { (v1.1, -v1.0) };
+                let rot = if INVERSE {
+                    (-v1.1, v1.0)
+                } else {
+                    (v1.1, -v1.0)
+                };
                 join(&mut run[k..], (u0.0 + v0.0, u0.1 + v0.1));
                 join(&mut run[quarter + k..], (u1.0 + rot.0, u1.1 + rot.1));
                 join(&mut run[2 * quarter + k..], (u0.0 - v0.0, u0.1 - v0.1));

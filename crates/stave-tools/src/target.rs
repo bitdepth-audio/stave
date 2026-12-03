@@ -35,9 +35,23 @@ pub const TARGET: Field = Field::positional(
     Kind::String,
     "What to open: PLUGIN.vst3, au:NAME, stage:NAME or @SESSION, then optional ;name=value, ;preset=NAME, ;label=TEXT",
 );
-pub const RATE: Field = Field::flag("rate", Kind::Number, "Sample rate, Hz (a fresh target; a session keeps its own)").default("48000");
-pub const BLOCK: Field = Field::flag("block", Kind::Integer, "Largest block per process call, frames").default("256");
-pub const SET: Field = Field::flag("set", Kind::Strings, "Set a param, NAME=VALUE in its own units (repeatable)");
+pub const RATE: Field = Field::flag(
+    "rate",
+    Kind::Number,
+    "Sample rate, Hz (a fresh target; a session keeps its own)",
+)
+.default("48000");
+pub const BLOCK: Field = Field::flag(
+    "block",
+    Kind::Integer,
+    "Largest block per process call, frames",
+)
+.default("256");
+pub const SET: Field = Field::flag(
+    "set",
+    Kind::Strings,
+    "Set a param, NAME=VALUE in its own units (repeatable)",
+);
 pub const PRESET: Field = Field::flag("preset", Kind::String, "Apply a factory preset first");
 
 /// A parsed target string.
@@ -65,9 +79,11 @@ impl Target {
             label: None,
         };
         for piece in pieces.filter(|p| !p.is_empty()) {
-            let (k, v) = piece
-                .split_once('=')
-                .ok_or_else(|| usage(format!("'{piece}': expected name=value, preset=NAME or label=TEXT")))?;
+            let (k, v) = piece.split_once('=').ok_or_else(|| {
+                usage(format!(
+                    "'{piece}': expected name=value, preset=NAME or label=TEXT"
+                ))
+            })?;
             let (k, v) = (k.trim(), v.trim());
             match k {
                 "preset" => t.preset = Some(v.into()),
@@ -120,8 +136,9 @@ impl Target {
             apply_preset(inst, p).map_err(|e| CommandError::Failed(format!("preset: {e}")))?;
         }
         for (name, value) in &self.settings {
-            inst.set_param(name, *value)
-                .map_err(|e| CommandError::Failed(format!("set {name}: {e} (see `stave params`)")))?;
+            inst.set_param(name, *value).map_err(|e| {
+                CommandError::Failed(format!("set {name}: {e} (see `stave params`)"))
+            })?;
         }
         Ok(())
     }
@@ -148,10 +165,12 @@ fn expand_home(p: &str) -> String {
 pub fn host_config(input: &Input) -> Result<HostConfig, CommandError> {
     let mut c = HostConfig::default();
     if let Some(hz) = input.number("rate") {
-        c.sample_rate = SampleRate::new(hz).map_err(|_| CommandError::Usage(format!("rate: {hz} is not a positive rate")))?;
+        c.sample_rate = SampleRate::new(hz)
+            .map_err(|_| CommandError::Usage(format!("rate: {hz} is not a positive rate")))?;
     }
     if let Some(n) = input.integer("block") {
-        c.max_block = NonZeroUsize::new(n as usize).ok_or_else(|| CommandError::Usage("block: at least 1".into()))?;
+        c.max_block = NonZeroUsize::new(n as usize)
+            .ok_or_else(|| CommandError::Usage("block: at least 1".into()))?;
     }
     Ok(c)
 }
@@ -183,7 +202,16 @@ impl Workspace {
         self.sessions
             .iter_mut()
             .find(|s| s.id == id)
-            .ok_or_else(|| CommandError::Usage(format!("no session @{id} (open: {})", if known.is_empty() { "none".into() } else { known.join(", ") })))
+            .ok_or_else(|| {
+                CommandError::Usage(format!(
+                    "no session @{id} (open: {})",
+                    if known.is_empty() {
+                        "none".into()
+                    } else {
+                        known.join(", ")
+                    }
+                ))
+            })
     }
 
     /// Keep `opened` as a new session; its id.
@@ -201,7 +229,11 @@ impl Workspace {
 
     pub fn remove(&mut self, id: &str) -> Result<Session, CommandError> {
         let id = self.get_mut(id)?.id.clone();
-        let i = self.sessions.iter().position(|s| s.id == id).unwrap_or_default();
+        let i = self
+            .sessions
+            .iter()
+            .position(|s| s.id == id)
+            .unwrap_or_default();
         Ok(self.sessions.remove(i))
     }
 }
@@ -209,7 +241,8 @@ impl Workspace {
 /// Open a fresh instance of a (non-session) target, warmed up, its
 /// preset and settings applied.
 pub fn open_fresh(target: &Target, config: HostConfig) -> Result<Opened, CommandError> {
-    let mut opened = Opened::open(Path::new(&target.head), config).map_err(|e| CommandError::Failed(causes(&e)))?;
+    let mut opened = Opened::open(Path::new(&target.head), config)
+        .map_err(|e| CommandError::Failed(causes(&e)))?;
     warm_up(opened.instance());
     target.apply(opened.instance())?;
     Ok(opened)
@@ -272,7 +305,10 @@ pub fn hold<'w>(input: &Input, workspace: &'w mut Workspace) -> Result<Held<'w>,
 /// (validation, the level response): a session's target and config are
 /// reopened. The preset and settings are checked once here, so the
 /// factory can apply them without failing.
-pub fn factory(input: &Input, workspace: &mut Workspace) -> Result<(Target, HostConfig), CommandError> {
+pub fn factory(
+    input: &Input,
+    workspace: &mut Workspace,
+) -> Result<(Target, HostConfig), CommandError> {
     let target = Target::from_input(input)?;
     let (mut t, config) = match target.session() {
         Some(id) => {
@@ -314,19 +350,29 @@ mod tests {
 
     #[test]
     fn parses_the_candidate_plugin_form() {
-        let t = Target::parse("stage:clipper/diode; drive=0.6 ;preset=Hot;label=diode hot").unwrap();
+        let t =
+            Target::parse("stage:clipper/diode; drive=0.6 ;preset=Hot;label=diode hot").unwrap();
         assert_eq!(t.head, "stage:clipper/diode");
         assert_eq!(t.settings, [("drive".to_string(), 0.6)]);
-        assert_eq!((t.preset.as_deref(), t.label.as_deref()), (Some("Hot"), Some("diode hot")));
+        assert_eq!(
+            (t.preset.as_deref(), t.label.as_deref()),
+            (Some("Hot"), Some("diode hot"))
+        );
         assert_eq!(Target::parse("@2").unwrap().session(), Some("2"));
         for bad in ["", ";drive=1", "x;drive", "x;drive=hot"] {
-            assert!(matches!(Target::parse(bad), Err(CommandError::Usage(_))), "{bad}");
+            assert!(
+                matches!(Target::parse(bad), Err(CommandError::Usage(_))),
+                "{bad}"
+            );
         }
     }
 
     #[test]
     fn sets_parse_or_name_themselves() {
-        assert_eq!(parse_set("Delay · mix = 0.5").unwrap(), ("Delay · mix".into(), 0.5));
+        assert_eq!(
+            parse_set("Delay · mix = 0.5").unwrap(),
+            ("Delay · mix".into(), 0.5)
+        );
         assert!(parse_set("gain").is_err());
         assert!(parse_set("gain=loud").is_err());
     }

@@ -10,7 +10,9 @@ fn spectrum_db(h: &[f64]) -> Vec<f64> {
     let fft = Fft::<f64>::new(h.len());
     let mut bins = vec![Complex::new(0.0, 0.0); h.len() / 2 + 1];
     fft.forward_real(h, &mut bins);
-    bins.iter().map(|z| 20.0 * z.norm().max(1e-300).log10()).collect()
+    bins.iter()
+        .map(|z| 20.0 * z.norm().max(1e-300).log10())
+        .collect()
 }
 
 /// Each band's impulse response and the recombined one.
@@ -77,11 +79,8 @@ fn linkwitz_riley_bands_sum_flat() {
 #[test]
 #[cfg_attr(miri, ignore)]
 fn linear_phase_bands_sum_to_the_delay() {
-    let mut x = Crossover::<4>::linear_phase(
-        &[hz(120.0), hz(800.0), hz(5_000.0)],
-        hz(200.0),
-        db(80.0),
-    );
+    let mut x =
+        Crossover::<4>::linear_phase(&[hz(120.0), hz(800.0), hz(5_000.0)], hz(200.0), db(80.0));
     let (_, sum) = impulses(&mut x, 48_000.0);
     let d = x.latency() as usize;
     // Kaiser: (80 − 7.95)/(14.36 · 200/48 000) + 1 → 1 207 taps.
@@ -125,7 +124,10 @@ fn bands_are_isolated() {
         let leak = worst_leak(&mut x, 48_000.0);
         let budget = -(24.0 * f64::from(n) - 1.0);
         eprintln!("{order:?}: worst leak {leak:.1} dB");
-        assert!(leak < budget, "{order:?} leaks {leak:.1} dB (budget {budget})");
+        assert!(
+            leak < budget,
+            "{order:?} leaks {leak:.1} dB (budget {budget})"
+        );
     }
     // Linear phase: a corner's stopband starts half the transition
     // away; probe a whole transition away.
@@ -167,7 +169,9 @@ fn moving_a_corner_keeps_the_sum_flat() {
 fn tails_cover_the_ring() {
     let mut x = Crossover::<3>::linkwitz_riley(Order::Lr8, &[hz(100.0), hz(1_000.0)]);
     let (_, sum) = impulses(&mut x, 48_000.0);
-    let Some(n) = x.tail().to_samples() else { panic!() };
+    let Some(n) = x.tail().to_samples() else {
+        panic!()
+    };
     let last = sum.iter().rposition(|v| v.abs() > 1e-6).unwrap();
     assert!(last <= n as usize, "rang {last}, reported {n}");
 }

@@ -76,7 +76,13 @@ pub fn normalise(path: &str) -> String {
 /// `site_page`: in-page anchors stay, external links stay, links into
 /// the guide crate go to its site page (`guide_url`), everything else
 /// into the API copy under `api/`.
-pub fn relink(doc: &Path, html: &str, doc_page: &str, site_page: &str, guide_url: &dyn Fn(&str) -> Option<String>) -> Result<String> {
+pub fn relink(
+    doc: &Path,
+    html: &str,
+    doc_page: &str,
+    site_page: &str,
+    guide_url: &dyn Fn(&str) -> Option<String>,
+) -> Result<String> {
     let dir = doc_page.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
     let mut out = String::with_capacity(html.len());
     let mut rest = html;
@@ -122,8 +128,12 @@ pub fn unresolved(href: &str) -> bool {
 /// an item's private path (`params/types/struct.FloatParam.html`) that
 /// points at its public one.
 pub fn follow(doc: &Path, target: &str) -> String {
-    let Ok(html) = fs::read_to_string(doc.join(target)) else { return target.to_string() };
-    let Some(i) = html.find("http-equiv=\"refresh\" content=\"0;URL=") else { return target.to_string() };
+    let Ok(html) = fs::read_to_string(doc.join(target)) else {
+        return target.to_string();
+    };
+    let Some(i) = html.find("http-equiv=\"refresh\" content=\"0;URL=") else {
+        return target.to_string();
+    };
     let rest = &html[i + 36..];
     let to = &rest[..rest.find('"').unwrap_or(0)];
     let dir = target.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
@@ -143,7 +153,20 @@ pub struct Item {
 }
 
 const KINDS: &[&str] = &[
-    "mod", "struct", "enum", "trait", "fn", "macro", "constant", "type", "derive", "attr", "static", "union", "traitalias", "primitive",
+    "mod",
+    "struct",
+    "enum",
+    "trait",
+    "fn",
+    "macro",
+    "constant",
+    "type",
+    "derive",
+    "attr",
+    "static",
+    "union",
+    "traitalias",
+    "primitive",
 ];
 
 /// Every item of `krate` reachable from its module tree, with its
@@ -152,13 +175,21 @@ pub fn items(doc: &Path, krate: &str) -> Result<Vec<Item>> {
     let mut out = Vec::new();
     let mut seen = std::collections::BTreeSet::new();
     let mut queue = vec![format!("{krate}/index.html")];
-    out.push(Item { kind: "crate".into(), path: krate.into(), href: format!("{krate}/index.html"), summary: page_summary(doc, &format!("{krate}/index.html"))? });
+    out.push(Item {
+        kind: "crate".into(),
+        path: krate.into(),
+        href: format!("{krate}/index.html"),
+        summary: page_summary(doc, &format!("{krate}/index.html"))?,
+    });
     while let Some(page) = queue.pop() {
         if !seen.insert(page.clone()) {
             continue;
         }
         let html = read(doc, &page)?;
-        let dir = page.rsplit_once('/').map(|(d, _)| d.to_string()).unwrap_or_default();
+        let dir = page
+            .rsplit_once('/')
+            .map(|(d, _)| d.to_string())
+            .unwrap_or_default();
         for (kind, href, title, summary) in item_table(&html) {
             if !KINDS.contains(&kind.as_str()) {
                 continue;
@@ -168,7 +199,10 @@ pub fn items(doc: &Path, krate: &str) -> Result<Vec<Item>> {
             if !target.starts_with(&format!("{krate}/")) {
                 continue;
             }
-            let path = title.split_once(' ').map(|(_, p)| p.to_string()).unwrap_or(title);
+            let path = title
+                .split_once(' ')
+                .map(|(_, p)| p.to_string())
+                .unwrap_or(title);
             if kind == "mod" {
                 queue.push(target.clone());
             }
@@ -184,17 +218,29 @@ pub fn items(doc: &Path, krate: &str) -> Result<Vec<Item>> {
                         "structfield" => "field",
                         k => k,
                     };
-                    out.push(Item { kind: mk.to_string(), path: format!("{short}::{name}"), href: format!("{target}#{id}"), summary: sum });
+                    out.push(Item {
+                        kind: mk.to_string(),
+                        path: format!("{short}::{name}"),
+                        href: format!("{target}#{id}"),
+                        summary: sum,
+                    });
                 }
             }
-            out.push(Item { kind, path, href: target, summary });
+            out.push(Item {
+                kind,
+                path,
+                href: target,
+                summary,
+            });
         }
     }
     Ok(out)
 }
 
 fn page_summary(doc: &Path, page: &str) -> Result<String> {
-    Ok(top_doc(&read(doc, page)?).map(|d| summary(&d)).unwrap_or_default())
+    Ok(top_doc(&read(doc, page)?)
+        .map(|d| summary(&d))
+        .unwrap_or_default())
 }
 
 pub fn read(doc: &Path, page: &str) -> Result<String> {
@@ -211,7 +257,13 @@ fn item_table(html: &str) -> Vec<(String, String, String, String)> {
         rest = &rest[i + 4..];
         let Some(close) = rest.find('>') else { break };
         let attrs = &rest[3..close];
-        let (Some(kind), Some(href), Some(title)) = (attr(attrs, "class"), attr(attrs, "href"), attr(attrs, "title")) else { continue };
+        let (Some(kind), Some(href), Some(title)) = (
+            attr(attrs, "class"),
+            attr(attrs, "href"),
+            attr(attrs, "title"),
+        ) else {
+            continue;
+        };
         let summary = match (rest.find("</dt>"), rest.find("<dt>")) {
             (Some(e), next) => {
                 let after = &rest[e + 5..];
@@ -240,7 +292,12 @@ fn members(html: &str, is_trait: bool) -> Vec<(String, String)> {
         // A type's associated items come from the traits it implements
         // (`Error` from `TryFrom` …): noise; a trait's own are its API.
         let interesting: &[&str] = if is_trait {
-            &["method.", "tymethod.", "associatedconstant.", "associatedtype."]
+            &[
+                "method.",
+                "tymethod.",
+                "associatedconstant.",
+                "associatedtype.",
+            ]
         } else {
             &["method.", "variant.", "structfield."]
         };
@@ -248,11 +305,19 @@ fn members(html: &str, is_trait: bool) -> Vec<(String, String)> {
             continue;
         }
         // Trait impls repeat their trait's methods (`method.fmt-1`).
-        if id.rsplit_once('-').is_some_and(|(_, n)| n.chars().all(|c| c.is_ascii_digit())) {
+        if id
+            .rsplit_once('-')
+            .is_some_and(|(_, n)| n.chars().all(|c| c.is_ascii_digit()))
+        {
             continue;
         }
-        let summary = match (rest.find("<div class=\"docblock\">"), rest.find("<section id=\"")) {
-            (Some(d), next) if next.is_none_or(|n| d < n) => docblock_after(rest, d).map(|b| summary(&b)).unwrap_or_default(),
+        let summary = match (
+            rest.find("<div class=\"docblock\">"),
+            rest.find("<section id=\""),
+        ) {
+            (Some(d), next) if next.is_none_or(|n| d < n) => docblock_after(rest, d)
+                .map(|b| summary(&b))
+                .unwrap_or_default(),
             _ => String::new(),
         };
         out.push((id, summary));
@@ -271,7 +336,9 @@ pub fn all_items(doc: &Path, krate: &str) -> Result<BTreeMap<String, String>> {
         rest = &rest[i + 13..];
         let Some(end) = rest.find('"') else { break };
         let href = rest[..end].to_string();
-        let Some(close) = rest.find("</a>") else { break };
+        let Some(close) = rest.find("</a>") else {
+            break;
+        };
         let name = text_of(&rest[end + 2..close]);
         out.insert(name, format!("{krate}/{href}"));
     }

@@ -74,9 +74,18 @@ impl Instructions {
         // size field states, alive for the call; pid 0 / cpu -1 counts
         // the calling thread on any CPU, with no group and no flags.
         let fd = unsafe {
-            libc::syscall(libc::SYS_perf_event_open, attr.as_ptr(), 0 as libc::pid_t, -1 as libc::c_int, -1 as libc::c_int, 0 as libc::c_ulong)
+            libc::syscall(
+                libc::SYS_perf_event_open,
+                attr.as_ptr(),
+                0 as libc::pid_t,
+                -1 as libc::c_int,
+                -1 as libc::c_int,
+                0 as libc::c_ulong,
+            )
         };
-        (fd >= 0).then(|| Self { fd: fd as libc::c_int })
+        (fd >= 0).then(|| Self {
+            fd: fd as libc::c_int,
+        })
     }
 
     /// Instructions are not counted on this platform.

@@ -1,7 +1,7 @@
 use serde_json::json;
 
-use crate::note::NoteSchedule;
 use crate::drive::Driver;
+use crate::note::NoteSchedule;
 use crate::validate::{CheckError, Ctx, Outcome};
 use stave_measure::level::{db, Meter};
 use stave_measure::signal::Silence;
@@ -34,7 +34,9 @@ pub fn self_noise(ctx: &mut Ctx) -> Result<Outcome, CheckError> {
     d.skip(d.frames_for(config.settle_seconds), &Silence, &quiet);
     let mut meter = Meter::default();
     let n = d.frames_for(config.listen_seconds);
-    d.run(n, &Silence, &quiet, |b| meter.add(&b.outputs().collect::<Vec<_>>()));
+    d.run(n, &Silence, &quiet, |b| {
+        meter.add(&b.outputs().collect::<Vec<_>>())
+    });
     let peak_dbfs = db(meter.peak());
     let details = json!({ "peak_dbfs": peak_dbfs, "max_dbfs": config.max_dbfs });
     Ok(if meter.non_finite() == 0 && peak_dbfs < config.max_dbfs {
@@ -48,10 +50,10 @@ pub fn self_noise(ctx: &mut Ctx) -> Result<Outcome, CheckError> {
 mod tests {
     use super::*;
     use crate::instance::{Instance, Layout};
-    use stave_core::Event;
     use crate::testing::Gain;
     use crate::validate::checks::outcome;
     use crate::validate::Status;
+    use stave_core::Event;
 
     /// Outputs a constant offset whatever comes in.
     struct Offset;

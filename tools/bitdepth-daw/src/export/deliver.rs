@@ -22,15 +22,35 @@ pub struct Mixdown {
 
 /// A name safe as a file name.
 fn clean(name: &str) -> String {
-    let s: String = name.chars().map(|c| if matches!(c, '/' | '\\' | ':' | '\0') { '-' } else { c }).collect();
+    let s: String = name
+        .chars()
+        .map(|c| {
+            if matches!(c, '/' | '\\' | ':' | '\0') {
+                '-'
+            } else {
+                c
+            }
+        })
+        .collect();
     let s = s.trim().trim_start_matches('.').to_string();
-    if s.is_empty() { "Untitled".into() } else { s }
+    if s.is_empty() {
+        "Untitled".into()
+    } else {
+        s
+    }
 }
 
 /// Write `mix` into `folder` (made if missing) as `<project>.wav` and
 /// `<project> - <track>.wav`, at `rate`.
-pub fn deliver(mix: Mixdown, o: &Options, folder: &Path, project: &str, rate: f64) -> Result<Outcome, String> {
-    std::fs::create_dir_all(folder).map_err(|e| format!("could not make {}: {e}", folder.display()))?;
+pub fn deliver(
+    mix: Mixdown,
+    o: &Options,
+    folder: &Path,
+    project: &str,
+    rate: f64,
+) -> Result<Outcome, String> {
+    std::fs::create_dir_all(folder)
+        .map_err(|e| format!("could not make {}: {e}", folder.display()))?;
     let mut meter = Meter::new(2, rate);
     mix.main.read(|l, r| {
         meter.add(&[l, r]);
@@ -41,7 +61,10 @@ pub fn deliver(mix: Mixdown, o: &Options, folder: &Path, project: &str, rate: f6
     if o.normalize == Normalize::TruePeak && loud.true_peak.is_finite() {
         let db = TARGET_DBTP - loud.true_peak;
         gain = 10f64.powf(db / 20.0) as f32;
-        loud = Loudness { integrated: loud.integrated + db, true_peak: TARGET_DBTP };
+        loud = Loudness {
+            integrated: loud.integrated + db,
+            true_peak: TARGET_DBTP,
+        };
     }
     let project = clean(project);
     let mut files: Vec<PathBuf> = Vec::new();
@@ -53,11 +76,23 @@ pub fn deliver(mix: Mixdown, o: &Options, folder: &Path, project: &str, rate: f6
     for (name, rec) in &mix.stems {
         let base = format!("{project} - {}", clean(name));
         // Two tracks of one name get numbered files.
-        let p = (1..).map(|n| if n == 1 { folder.join(format!("{base}.wav")) } else { folder.join(format!("{base} {n}.wav")) }).find(|p| !files.contains(p)).unwrap_or_default();
+        let p = (1..)
+            .map(|n| {
+                if n == 1 {
+                    folder.join(format!("{base}.wav"))
+                } else {
+                    folder.join(format!("{base} {n}.wav"))
+                }
+            })
+            .find(|p| !files.contains(p))
+            .unwrap_or_default();
         rec.write_wav(&p, rate as u32, o.format, gain)?;
         files.push(p);
     }
-    Ok(Outcome { files, loudness: Some(loud) })
+    Ok(Outcome {
+        files,
+        loudness: Some(loud),
+    })
 }
 
 /// An outcome as the API reports it (silence measures as null).

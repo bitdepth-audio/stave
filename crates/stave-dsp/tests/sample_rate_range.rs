@@ -4,8 +4,8 @@
 //! (S22: f32 coefficients put a 7 Hz high-pass pole on the unit circle
 //! at 768 kHz and the plugin output went NaN.)
 
-use stave_dsp::{Biquad, FilterSpec, Stage};
 use stave_dsp::units::{Db, Hz};
+use stave_dsp::{Biquad, FilterSpec, Stage};
 
 const RATES: [f32; 12] = [
     1_000.0, 22_050.0, 44_100.0, 47_999.5, 48_000.0, 96_000.0, 176_400.0, 192_000.0, 352_800.0,
@@ -19,9 +19,30 @@ fn specs() -> Vec<(
 )> {
     let mut out = Vec::new();
     for hz in [7.0, 10.0, 30.0, 1_000.0, 20_000.0] {
-        out.push((FilterSpec::Highpass { frequency: Hz::new(hz), q: 0.71 }, f32::INFINITY, 1.0));
-        out.push((FilterSpec::Lowpass { frequency: Hz::new(hz), q: 0.71 }, 0.0, 1.0));
-        out.push((FilterSpec::Allpass { frequency: Hz::new(hz), q: 0.71 }, 0.0, 1.0));
+        out.push((
+            FilterSpec::Highpass {
+                frequency: Hz::new(hz),
+                q: 0.71,
+            },
+            f32::INFINITY,
+            1.0,
+        ));
+        out.push((
+            FilterSpec::Lowpass {
+                frequency: Hz::new(hz),
+                q: 0.71,
+            },
+            0.0,
+            1.0,
+        ));
+        out.push((
+            FilterSpec::Allpass {
+                frequency: Hz::new(hz),
+                q: 0.71,
+            },
+            0.0,
+            1.0,
+        ));
         out.push((
             FilterSpec::Peak {
                 frequency: Hz::new(hz),
@@ -33,10 +54,38 @@ fn specs() -> Vec<(
         ));
         for db in [-12.0f32, 8.5] {
             let low = 10f32.powf(db / 20.0);
-            out.push((FilterSpec::LowShelf { frequency: Hz::new(hz), gain: Db::new(db) }, 0.0, low));
-            out.push((FilterSpec::LowShelfRbj { frequency: Hz::new(hz), gain: Db::new(db) }, 0.0, low));
-            out.push((FilterSpec::HighShelf { frequency: Hz::new(hz), gain: Db::new(db) }, 0.0, 1.0));
-            out.push((FilterSpec::HighShelfRbj { frequency: Hz::new(hz), gain: Db::new(db) }, 0.0, 1.0));
+            out.push((
+                FilterSpec::LowShelf {
+                    frequency: Hz::new(hz),
+                    gain: Db::new(db),
+                },
+                0.0,
+                low,
+            ));
+            out.push((
+                FilterSpec::LowShelfRbj {
+                    frequency: Hz::new(hz),
+                    gain: Db::new(db),
+                },
+                0.0,
+                low,
+            ));
+            out.push((
+                FilterSpec::HighShelf {
+                    frequency: Hz::new(hz),
+                    gain: Db::new(db),
+                },
+                0.0,
+                1.0,
+            ));
+            out.push((
+                FilterSpec::HighShelfRbj {
+                    frequency: Hz::new(hz),
+                    gain: Db::new(db),
+                },
+                0.0,
+                1.0,
+            ));
         }
     }
     out

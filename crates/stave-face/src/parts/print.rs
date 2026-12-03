@@ -54,7 +54,10 @@ impl Part for Title {
         let name = fonts.width(self.name, ty.title_size, &ty.title);
         let (top, under) = self.baselines(th);
         match self.tagline {
-            Some(t) => (name.max(fonts.width(t, ty.tagline_size, &ty.tagline)), under + ty.tagline_size * 0.25),
+            Some(t) => (
+                name.max(fonts.width(t, ty.tagline_size, &ty.tagline)),
+                under + ty.tagline_size * 0.25,
+            ),
             None => (name, top + ty.title_size * 0.32),
         }
     }
@@ -68,7 +71,13 @@ impl Part for Title {
             TextAlign::Right => r.x + r.w,
         };
         let (top, under) = self.baselines(th);
-        cx.scene.text_in(pt(x, r.y + top), self.name, ty.title_size, th.palette.ink, ty.title.align(self.align));
+        cx.scene.text_in(
+            pt(x, r.y + top),
+            self.name,
+            ty.title_size,
+            th.palette.ink,
+            ty.title.align(self.align),
+        );
         if let Some(t) = self.tagline {
             cx.scene.text_in(
                 pt(x, r.y + under),
@@ -103,7 +112,10 @@ impl Caption {
 impl Part for Caption {
     fn size(&self, th: &Theme, fonts: &dyn Fonts) -> (f64, f64) {
         let ty = &th.typography;
-        (fonts.width(self.text, ty.caption_size, &ty.caption), th.line(ty.caption_size))
+        (
+            fonts.width(self.text, ty.caption_size, &ty.caption),
+            th.line(ty.caption_size),
+        )
     }
 
     fn bake(&self, r: Rect, cx: &mut Bake<'_>) {
@@ -114,7 +126,12 @@ impl Part for Caption {
             TextAlign::Center => r.x + r.w / 2.0,
             TextAlign::Right => r.x + r.w,
         };
-        cx.scene
-            .text_in(pt(x, r.y + ty.caption_size * 1.33), self.text, ty.caption_size, th.palette.ink_soft, ty.caption.align(self.align));
+        cx.scene.text_in(
+            pt(x, r.y + ty.caption_size * 1.33),
+            self.text,
+            ty.caption_size,
+            th.palette.ink_soft,
+            ty.caption.align(self.align),
+        );
     }
 }

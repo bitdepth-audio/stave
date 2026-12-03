@@ -36,7 +36,8 @@ use stave_dsp::circuit::devices::opamp::{Amp, Macromodel};
 use stave_dsp::circuit::netlist::{ElementKind, Netlist, Taper, Variable};
 use stave_dsp::circuit::topologies::tone_stacks::POT_END_OHMS;
 use stave_dsp::circuit::topologies::{
-    big_muff_rams_head, boss_ds1, klon_centaur, mxr_distortion_plus, mxr_phase90, proco_rat, tube_screamer_ts808,
+    big_muff_rams_head, boss_ds1, klon_centaur, mxr_distortion_plus, mxr_phase90, proco_rat,
+    tube_screamer_ts808,
 };
 use stave_dsp::{NewtonStats, Stage, Tail};
 
@@ -88,7 +89,14 @@ const fn pedal(bases: fn() -> Vec<Netlist>, knobs: &'static [Knob]) -> Pedal {
 fn params(p: &Pedal) -> StageParams {
     let mut v = volts_params(p.fs_in, p.fs_out);
     for knob in p.knobs {
-        v.push(float(v.len() as u32, knob.setting, 0.0, 1.0, knob.default, Unit::Plain { decimals: 3 }));
+        v.push(float(
+            v.len() as u32,
+            knob.setting,
+            0.0,
+            1.0,
+            knob.default,
+            Unit::Plain { decimals: 3 },
+        ));
     }
     let next = v.len() as u32;
     v.extend((p.extra_params)(next));
@@ -199,7 +207,8 @@ options_list!(
 fn ts808_with(part: Macromodel) -> Netlist {
     let mut netlist = tube_screamer_ts808();
     for name in ["u1a", "u1b"] {
-        if let Some(ElementKind::OpAmp { amp, .. }) = netlist.element_mut(name).map(|e| &mut e.kind) {
+        if let Some(ElementKind::OpAmp { amp, .. }) = netlist.element_mut(name).map(|e| &mut e.kind)
+        {
             *amp = Amp::Macromodel(part);
         }
     }
@@ -221,8 +230,16 @@ fn ts808_opamp(id: u32) -> Vec<Box<dyn AnyParam>> {
 }
 
 const TS808_KNOBS: &[Knob] = &[
-    Knob { setting: "drive", default: 1.0, pots: &["rf"] },
-    Knob { setting: "tone", default: 0.5, pots: &["tone"] },
+    Knob {
+        setting: "drive",
+        default: 1.0,
+        pots: &["rf"],
+    },
+    Knob {
+        setting: "tone",
+        default: 0.5,
+        pots: &["tone"],
+    },
 ];
 
 static TS808: Pedal = Pedal {
@@ -239,12 +256,22 @@ options_list!(
 
 static TS808_LFO: Pedal = Pedal {
     extra_params: |id| {
-        let ms = Unit::Custom { label: "ms", decimals: 3 };
+        let ms = Unit::Custom {
+            label: "ms",
+            decimals: 3,
+        };
         vec![
             choice::<TsOpAmp>(id, "opamp"),
             choice::<LfoTarget>(id + 1, "lfo_target"),
             float(id + 2, "lfo_rate", 0.0, 20.0, 1.0, Unit::Hz),
-            float(id + 3, "lfo_depth", 0.0, 0.5, 0.4, Unit::Plain { decimals: 3 }),
+            float(
+                id + 3,
+                "lfo_depth",
+                0.0,
+                0.5,
+                0.4,
+                Unit::Plain { decimals: 3 },
+            ),
             float(id + 4, "step_ms", 0.02, 50.0, 1.333, ms),
             float(id + 5, "glide_ms", 0.0, 200.0, 0.0, ms),
         ]
@@ -278,8 +305,16 @@ static TS808_LFO: Pedal = Pedal {
     ..pedal(
         ts808_bases,
         &[
-            Knob { setting: "drive", default: 0.5, pots: &["rf"] },
-            Knob { setting: "tone", default: 0.5, pots: &["tone"] },
+            Knob {
+                setting: "drive",
+                default: 0.5,
+                pots: &["rf"],
+            },
+            Knob {
+                setting: "tone",
+                default: 0.5,
+                pots: &["tone"],
+            },
         ],
     )
 };
@@ -301,8 +336,16 @@ static KLON: Pedal = pedal(
         )]
     },
     &[
-        Knob { setting: "gain", default: 0.5, pots: &["gain_a", "gain_b"] },
-        Knob { setting: "treble", default: 0.5, pots: &["treble"] },
+        Knob {
+            setting: "gain",
+            default: 0.5,
+            pots: &["gain_a", "gain_b"],
+        },
+        Knob {
+            setting: "treble",
+            default: 0.5,
+            pots: &["treble"],
+        },
     ],
 );
 pedal_stage!(klon_params, klon, KLON);
@@ -315,12 +358,23 @@ static DISTORTION_PLUS: Pedal = pedal(
     || {
         vec![declare(
             mxr_distortion_plus(0.5, 0.5),
-            [rheostat("rd", 1e6, Taper::AUDIO), pot("output", ["rv2", "rv1"], Taper::AUDIO)],
+            [
+                rheostat("rd", 1e6, Taper::AUDIO),
+                pot("output", ["rv2", "rv1"], Taper::AUDIO),
+            ],
         )]
     },
     &[
-        Knob { setting: "distortion", default: 0.5, pots: &["-rd"] },
-        Knob { setting: "output", default: 0.75, pots: &["output"] },
+        Knob {
+            setting: "distortion",
+            default: 0.5,
+            pots: &["-rd"],
+        },
+        Knob {
+            setting: "output",
+            default: 0.75,
+            pots: &["output"],
+        },
     ],
 );
 pedal_stage!(distortion_plus_params, distortion_plus, DISTORTION_PLUS);
@@ -333,12 +387,23 @@ static DS1: Pedal = pedal(
     || {
         vec![declare(
             boss_ds1(),
-            [rheostat("rd", 100e3, Taper::Linear), pot("tone", ["rt1", "rt2"], Taper::Linear)],
+            [
+                rheostat("rd", 100e3, Taper::Linear),
+                pot("tone", ["rt1", "rt2"], Taper::Linear),
+            ],
         )]
     },
     &[
-        Knob { setting: "distortion", default: 0.5, pots: &["rd"] },
-        Knob { setting: "tone", default: 0.5, pots: &["tone"] },
+        Knob {
+            setting: "distortion",
+            default: 0.5,
+            pots: &["rd"],
+        },
+        Knob {
+            setting: "tone",
+            default: 0.5,
+            pots: &["tone"],
+        },
     ],
 );
 pedal_stage!(ds1_params, ds1, DS1);
@@ -358,8 +423,16 @@ static RAT: Pedal = pedal(
         )]
     },
     &[
-        Knob { setting: "distortion", default: 0.5, pots: &["rd"] },
-        Knob { setting: "filter", default: 0.3, pots: &["r6"] },
+        Knob {
+            setting: "distortion",
+            default: 0.5,
+            pots: &["rd"],
+        },
+        Knob {
+            setting: "filter",
+            default: 0.3,
+            pots: &["r6"],
+        },
     ],
 );
 pedal_stage!(rat_params, rat, RAT);
@@ -369,8 +442,17 @@ pedal_stage!(rat_params, rat, RAT);
 /// The Ram's Head's 100k tone pot (toward the high-pass leg as it turns
 /// up); sustain and volume at maximum.
 static BIG_MUFF: Pedal = pedal(
-    || vec![declare(big_muff_rams_head(), [pot("tone", ["rt1", "rt2"], Taper::Linear)])],
-    &[Knob { setting: "tone", default: 0.5, pots: &["tone"] }],
+    || {
+        vec![declare(
+            big_muff_rams_head(),
+            [pot("tone", ["rt1", "rt2"], Taper::Linear)],
+        )]
+    },
+    &[Knob {
+        setting: "tone",
+        default: 0.5,
+        pots: &["tone"],
+    }],
 );
 pedal_stage!(big_muff_params, big_muff, BIG_MUFF);
 
@@ -427,8 +509,17 @@ fn spice(text: &str) -> Netlist {
 }
 
 static FUZZ: Pedal = pedal(
-    || vec![declare(spice(FUZZ_FACE), [pot("fuzz", ["rfz2", "rfz1"], Taper::Linear)])],
-    &[Knob { setting: "fuzz", default: 1.0, pots: &["fuzz"] }],
+    || {
+        vec![declare(
+            spice(FUZZ_FACE),
+            [pot("fuzz", ["rfz2", "rfz1"], Taper::Linear)],
+        )]
+    },
+    &[Knob {
+        setting: "fuzz",
+        default: 1.0,
+        pots: &["fuzz"],
+    }],
 );
 pedal_stage!(fuzz_face_params, fuzz_face, FUZZ);
 
@@ -453,7 +544,17 @@ static PHASE90: Pedal = Pedal {
         vec![
             choice::<GateMode>(id, "mode"),
             float(id + 1, "rate", 0.05, 10.0, 0.5, Unit::Hz),
-            float(id + 2, "gate", 3.0, 5.1, 3.4, Unit::Custom { label: "V", decimals: 3 }),
+            float(
+                id + 2,
+                "gate",
+                3.0,
+                5.1,
+                3.4,
+                Unit::Custom {
+                    label: "V",
+                    decimals: 3,
+                },
+            ),
         ]
     },
     setup: |s| {

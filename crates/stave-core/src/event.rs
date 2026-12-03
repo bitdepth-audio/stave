@@ -84,11 +84,17 @@ impl ExpressionEvent {
         let channel = i16::from(status & 0x0F);
         let seven = |v: u8| f64::from(v & 0x7F) / 127.0;
         let kind = match status & 0xF0 {
-            0xB0 => ExpressionKind::Cc { cc: data1 & 0x7F, value: seven(data2) },
+            0xB0 => ExpressionKind::Cc {
+                cc: data1 & 0x7F,
+                value: seven(data2),
+            },
             0xE0 => {
                 let v14 = i32::from(data1 & 0x7F) | i32::from(data2 & 0x7F) << 7;
                 // 8192 is rest; the top (16383) is +1, the bottom −1.
-                ExpressionKind::PitchBend((f64::from(v14 - 8192) / if v14 >= 8192 { 8191.0 } else { 8192.0 }).clamp(-1.0, 1.0))
+                ExpressionKind::PitchBend(
+                    (f64::from(v14 - 8192) / if v14 >= 8192 { 8191.0 } else { 8192.0 })
+                        .clamp(-1.0, 1.0),
+                )
             }
             0xD0 => ExpressionKind::Pressure(seven(data1)),
             _ => return None,
@@ -148,11 +154,23 @@ impl NoteEvent {
             0x90 if data2 & 0x7F > 0 => NoteKind::On,
             0x90 | 0x80 => NoteKind::Off,
             0xB0 if matches!(data1, 120 | 123) => {
-                return Some(Self { kind: NoteKind::Choke, key: -1, channel, velocity: 0.0, note_id: -1 });
+                return Some(Self {
+                    kind: NoteKind::Choke,
+                    key: -1,
+                    channel,
+                    velocity: 0.0,
+                    note_id: -1,
+                });
             }
             _ => return None,
         };
-        Some(Self { kind, key, channel, velocity, note_id: -1 })
+        Some(Self {
+            kind,
+            key,
+            channel,
+            velocity,
+            note_id: -1,
+        })
     }
 
     /// A note off of `key` with release `velocity` (0–1), channel 0, no
@@ -187,10 +205,7 @@ impl<'a> EventCursor<'a> {
     /// deliver them sorted by frame).
     pub fn due(&mut self, frame: usize) -> impl Iterator<Item = &'a Event> + '_ {
         core::iter::from_fn(move || {
-            let event = self
-                .events
-                .get(self.next)
-                .filter(|e| e.frame <= frame)?;
+            let event = self.events.get(self.next).filter(|e| e.frame <= frame)?;
             self.next += 1;
             Some(event)
         })
@@ -218,8 +233,15 @@ mod tests {
     fn midi_channel_messages_become_notes() {
         let note = NoteEvent::from_midi;
         let on = note(0x91, 60, 127).unwrap();
-        assert_eq!((on.kind, on.key, on.channel, on.velocity), (NoteKind::On, 60, 1, 1.0));
-        assert_eq!(note(0x90, 60, 0).unwrap().kind, NoteKind::Off, "velocity 0 is an off");
+        assert_eq!(
+            (on.kind, on.key, on.channel, on.velocity),
+            (NoteKind::On, 60, 1, 1.0)
+        );
+        assert_eq!(
+            note(0x90, 60, 0).unwrap().kind,
+            NoteKind::Off,
+            "velocity 0 is an off"
+        );
         assert_eq!(note(0x80, 61, 64).unwrap().kind, NoteKind::Off);
         assert_eq!(note(0xB0, 123, 0).unwrap().kind, NoteKind::Choke);
         assert_eq!(note(0xB0, 7, 100), None, "a volume CC is not a note");
@@ -229,19 +251,47 @@ mod tests {
     #[test]
     fn midi_channel_messages_become_expression() {
         let cc = ExpressionEvent::from_midi(0xB2, 64, 127).unwrap();
-        assert_eq!((cc.channel, cc.kind), (2, ExpressionKind::Cc { cc: 64, value: 1.0 }));
+        assert_eq!(
+            (cc.channel, cc.kind),
+            (2, ExpressionKind::Cc { cc: 64, value: 1.0 })
+        );
         let bend = |lsb, msb| match ExpressionEvent::from_midi(0xE0, lsb, msb).unwrap().kind {
             ExpressionKind::PitchBend(v) => v,
             k => panic!("{k:?}"),
         };
         assert_eq!((bend(0, 64), bend(127, 127), bend(0, 0)), (0.0, 1.0, -1.0));
-        assert_eq!(ExpressionEvent::from_midi(0xD0, 127, 0).unwrap().kind, ExpressionKind::Pressure(1.0));
-        assert_eq!(ExpressionEvent::from_midi(0x90, 60, 100), None, "a note is not expression");
-        for bytes in [[0xB3, 64, 127], [0xE0, 0, 64], [0xE1, 127, 127], [0xE0, 0, 0], [0xD5, 90, 0]] {
-            assert_eq!(ExpressionEvent::from_midi(bytes[0], bytes[1], bytes[2]).unwrap().to_midi(), bytes, "round trip");
+        assert_eq!(
+            ExpressionEvent::from_midi(0xD0, 127, 0).unwrap().kind,
+            ExpressionKind::Pressure(1.0)
+        );
+        assert_eq!(
+            ExpressionEvent::from_midi(0x90, 60, 100),
+            None,
+            "a note is not expression"
+        );
+        for bytes in [
+            [0xB3, 64, 127],
+            [0xE0, 0, 64],
+            [0xE1, 127, 127],
+            [0xE0, 0, 0],
+            [0xD5, 90, 0],
+        ] {
+            assert_eq!(
+                ExpressionEvent::from_midi(bytes[0], bytes[1], bytes[2])
+                    .unwrap()
+                    .to_midi(),
+                bytes,
+                "round trip"
+            );
         }
-        assert!(matches!(Event::from_midi(3, 0xB0, 123, 0).unwrap().kind, EventKind::Note(n) if n.kind == NoteKind::Choke), "all notes off is a choke, not a CC");
-        assert!(matches!(Event::from_midi(3, 0xB0, 1, 64).unwrap().kind, EventKind::Expression(_)));
+        assert!(
+            matches!(Event::from_midi(3, 0xB0, 123, 0).unwrap().kind, EventKind::Note(n) if n.kind == NoteKind::Choke),
+            "all notes off is a choke, not a CC"
+        );
+        assert!(matches!(
+            Event::from_midi(3, 0xB0, 1, 64).unwrap().kind,
+            EventKind::Expression(_)
+        ));
         assert_eq!(Event::from_midi(0, 0xF8, 0, 0), None, "a clock is no event");
     }
 

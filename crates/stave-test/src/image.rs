@@ -33,11 +33,16 @@ impl Picture {
             if a == 0 || a == 255 {
                 rgba.extend_from_slice(px);
             } else {
-                let un = |c: u8| ((u32::from(c) * 255 + u32::from(a) / 2) / u32::from(a)).min(255) as u8;
+                let un =
+                    |c: u8| ((u32::from(c) * 255 + u32::from(a) / 2) / u32::from(a)).min(255) as u8;
                 rgba.extend_from_slice(&[un(px[0]), un(px[1]), un(px[2]), a]);
             }
         }
-        Picture { w: canvas.w(), h: canvas.h(), rgba }
+        Picture {
+            w: canvas.w(),
+            h: canvas.h(),
+            rgba,
+        }
     }
 }
 
@@ -52,7 +57,10 @@ pub struct Tolerance {
 
 impl Default for Tolerance {
     fn default() -> Self {
-        Tolerance { channel: 3, fraction: 0.001 }
+        Tolerance {
+            channel: 3,
+            fraction: 0.001,
+        }
     }
 }
 
@@ -81,14 +89,27 @@ pub fn compare(expected: &Picture, actual: &Picture, t: Tolerance) -> Option<Dif
     }
     let mut map = Vec::with_capacity(actual.rgba.len());
     let (mut max, mut over) = (0u8, 0usize);
-    for (e, a) in expected.rgba.chunks_exact(4).zip(actual.rgba.chunks_exact(4)) {
+    for (e, a) in expected
+        .rgba
+        .chunks_exact(4)
+        .zip(actual.rgba.chunks_exact(4))
+    {
         let d: [u8; 4] = core::array::from_fn(|c| e[c].abs_diff(a[c]));
         let m = d.into_iter().max().unwrap_or(0);
         max = max.max(m);
         over += usize::from(m > t.channel);
         map.extend_from_slice(&[d[0].max(d[3]), d[1].max(d[3]), d[2].max(d[3]), 255]);
     }
-    Some(Difference { max, over, pixels: actual.w * actual.h, map: Picture { w: actual.w, h: actual.h, rgba: map } })
+    Some(Difference {
+        max,
+        over,
+        pixels: actual.w * actual.h,
+        map: Picture {
+            w: actual.w,
+            h: actual.h,
+            rgba: map,
+        },
+    })
 }
 
 /// Assert `canvas` matches the golden `name` under `dir` (a crate's
@@ -103,7 +124,10 @@ pub fn assert_golden(dir: impl AsRef<Path>, name: &str, canvas: &Canvas, t: Tole
     }
     let expected = match std::fs::read(&path) {
         Ok(bytes) => decode(&bytes).unwrap_or_else(|e| panic!("{}: {e}", path.display())),
-        Err(_) => panic!("{}: no golden; run with STAVE_BLESS=1 to write it, then review it", path.display()),
+        Err(_) => panic!(
+            "{}: no golden; run with STAVE_BLESS=1 to write it, then review it",
+            path.display()
+        ),
     };
     let out = diff_dir(dir.as_ref());
     let keep = |what: &str, pic: &Picture| {
@@ -134,7 +158,8 @@ pub fn assert_golden(dir: impl AsRef<Path>, name: &str, canvas: &Canvas, t: Tole
                 d.pixels,
                 t.channel,
                 d.max,
-                p.parent().map_or_else(String::new, |p| p.display().to_string())
+                p.parent()
+                    .map_or_else(String::new, |p| p.display().to_string())
             );
         }
         Some(_) => {}
@@ -160,7 +185,10 @@ fn diff_dir(dir: &Path) -> PathBuf {
     if let Some(p) = std::env::var_os("STAVE_GOLDEN_OUT") {
         return PathBuf::from(p);
     }
-    let root = dir.ancestors().find(|d| d.join("Cargo.lock").exists()).unwrap_or(dir);
+    let root = dir
+        .ancestors()
+        .find(|d| d.join("Cargo.lock").exists())
+        .unwrap_or(dir);
     root.join("target/golden-diff")
 }
 
@@ -189,7 +217,11 @@ fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
 
 fn paeth(a: u8, b: u8, c: u8) -> u8 {
     let p = i16::from(a) + i16::from(b) - i16::from(c);
-    let (pa, pb, pc) = ((p - i16::from(a)).abs(), (p - i16::from(b)).abs(), (p - i16::from(c)).abs());
+    let (pa, pb, pc) = (
+        (p - i16::from(a)).abs(),
+        (p - i16::from(b)).abs(),
+        (p - i16::from(c)).abs(),
+    );
     if pa <= pb && pa <= pc {
         a
     } else if pb <= pc {
@@ -223,7 +255,11 @@ pub fn encode(pic: &Picture) -> Vec<u8> {
     let mut trial = vec![0u8; stride];
     for y in 0..pic.h {
         let row = &pic.rgba[y * stride..(y + 1) * stride];
-        let prev = if y == 0 { &zero[..] } else { &pic.rgba[(y - 1) * stride..y * stride] };
+        let prev = if y == 0 {
+            &zero[..]
+        } else {
+            &pic.rgba[(y - 1) * stride..y * stride]
+        };
         let (mut best_f, mut best_cost) = (0u8, u64::MAX);
         for f in 0..5u8 {
             let mut cost = 0u64;
@@ -278,7 +314,8 @@ pub fn decode(bytes: &[u8]) -> Result<Picture, String> {
         at += 12 + len;
     }
     let (w, h) = size.ok_or("no IHDR")?;
-    let raw = miniz_oxide::inflate::decompress_to_vec_zlib(&z).map_err(|e| format!("inflate: {e:?}"))?;
+    let raw =
+        miniz_oxide::inflate::decompress_to_vec_zlib(&z).map_err(|e| format!("inflate: {e:?}"))?;
     let stride = w * 4;
     if raw.len() != h * (stride + 1) {
         return Err(format!("{} bytes of pixels for {w}×{h}", raw.len()));
@@ -289,7 +326,11 @@ pub fn decode(bytes: &[u8]) -> Result<Picture, String> {
         let f = raw[y * (stride + 1)];
         let src = &raw[y * (stride + 1) + 1..(y + 1) * (stride + 1)];
         let (done, rest) = rgba.split_at_mut(y * stride);
-        let prev = if y == 0 { &zero[..] } else { &done[(y - 1) * stride..] };
+        let prev = if y == 0 {
+            &zero[..]
+        } else {
+            &done[(y - 1) * stride..]
+        };
         let row = &mut rest[..stride];
         for i in 0..stride {
             row[i] = src[i].wrapping_add(predict(f, row, prev, i));
@@ -303,7 +344,16 @@ mod tests {
     use super::*;
 
     fn pattern(w: usize, h: usize) -> Picture {
-        let rgba = (0..w * h).flat_map(|i| [(i * 7) as u8, (i / 3) as u8, 200, if i % 5 == 0 { 0 } else { 255 }]).collect();
+        let rgba = (0..w * h)
+            .flat_map(|i| {
+                [
+                    (i * 7) as u8,
+                    (i / 3) as u8,
+                    200,
+                    if i % 5 == 0 { 0 } else { 255 },
+                ]
+            })
+            .collect();
         Picture { w, h, rgba }
     }
 
@@ -316,8 +366,14 @@ mod tests {
     #[test]
     fn the_rasters_own_png_reads_back() {
         let mut c = Canvas::new(5, 3);
-        c.pixels_mut().iter_mut().enumerate().for_each(|(i, b)| *b = if i % 4 == 3 { 255 } else { i as u8 });
-        assert_eq!(decode(&stave_raster::png::encode(&c)).unwrap(), Picture::of(&c));
+        c.pixels_mut()
+            .iter_mut()
+            .enumerate()
+            .for_each(|(i, b)| *b = if i % 4 == 3 { 255 } else { i as u8 });
+        assert_eq!(
+            decode(&stave_raster::png::encode(&c)).unwrap(),
+            Picture::of(&c)
+        );
     }
 
     #[test]
@@ -329,7 +385,10 @@ mod tests {
         let d = compare(&a, &b, Tolerance::default()).unwrap();
         assert_eq!((d.max, d.over), (50, 1));
         assert!(!d.within(Tolerance::default()));
-        assert!(d.within(Tolerance { channel: 3, fraction: 0.01 }));
+        assert!(d.within(Tolerance {
+            channel: 3,
+            fraction: 0.01
+        }));
         assert!(compare(&a, &pattern(10, 9), Tolerance::default()).is_none());
     }
 }

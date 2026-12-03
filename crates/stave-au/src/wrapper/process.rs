@@ -13,7 +13,9 @@ use core::ptr;
 use stave_core::diagnostics::ProcessFault;
 use stave_core::event::NoteKind;
 use stave_core::runtime::MAX_AUX_PORTS;
-use stave_core::{Block, Event, EventKind, InputBuffer, NoteEvent, OutputBuffer, ParamChange, Transport};
+use stave_core::{
+    Block, Event, EventKind, InputBuffer, NoteEvent, OutputBuffer, ParamChange, Transport,
+};
 
 use super::schedule::{CHANGE_CAP, NO_CHANGE};
 
@@ -77,7 +79,8 @@ pub(crate) unsafe extern "C" fn midi_event<P: AuExport>(
     let inst = unsafe { Instance::<P>::from_this(this) };
     // Notes and expression (control changes, pitch bend, pressure), at
     // their offsets; anything else MIDI carries is not for a plugin.
-    let Some(event) = Event::from_midi(offset as usize, status as u8, data1 as u8, data2 as u8) else {
+    let Some(event) = Event::from_midi(offset as usize, status as u8, data1 as u8, data2 as u8)
+    else {
         return sys::noErr;
     };
     match inst.notes.try_lock() {
@@ -136,7 +139,11 @@ pub(crate) unsafe extern "C" fn add_notify<P: AuExport>(
         return sys::kAudio_ParamError;
     };
     let mut io = lock(&inst.io);
-    if !io.notifies.iter().any(|&(p, r)| p as usize == proc_ as usize && r == refcon) {
+    if !io
+        .notifies
+        .iter()
+        .any(|&(p, r)| p as usize == proc_ as usize && r == refcon)
+    {
         io.notifies.push((proc_, refcon));
     }
     sys::noErr
@@ -152,7 +159,9 @@ pub(crate) unsafe extern "C" fn remove_notify<P: AuExport>(
     // SAFETY: this function's contract.
     let inst = unsafe { Instance::<P>::from_this(this) };
     if let Some(proc_) = proc_ {
-        lock(&inst.io).notifies.retain(|&(p, r)| !(p as usize == proc_ as usize && r == refcon));
+        lock(&inst.io)
+            .notifies
+            .retain(|&(p, r)| !(p as usize == proc_ as usize && r == refcon));
     }
     sys::noErr
 }
@@ -178,7 +187,11 @@ impl List {
     fn over(data: &mut [f32], channels: usize, stride: usize, frames: usize) -> Self {
         let mut list = List {
             count: channels as u32,
-            buffers: [sys::AuBuffer { mNumberChannels: 1, mDataByteSize: 0, mData: ptr::null_mut() }; MAX_CHANNELS],
+            buffers: [sys::AuBuffer {
+                mNumberChannels: 1,
+                mDataByteSize: 0,
+                mData: ptr::null_mut(),
+            }; MAX_CHANNELS],
         };
         for (c, b) in list.buffers.iter_mut().enumerate().take(channels) {
             b.mDataByteSize = (frames * 4) as u32;
@@ -264,11 +277,18 @@ unsafe fn process_block<P: AuExport>(
         return sys::noErr;
     };
     // SAFETY: the list holds `mNumberBuffers` buffers (the contract).
-    let host_buffers = unsafe { core::slice::from_raw_parts_mut((*data).mBuffers.as_mut_ptr(), (*data).mNumberBuffers as usize) };
+    let host_buffers = unsafe {
+        core::slice::from_raw_parts_mut(
+            (*data).mBuffers.as_mut_ptr(),
+            (*data).mNumberBuffers as usize,
+        )
+    };
     if host_buffers.len() != io.output_channels as usize {
         return sys::kAudio_ParamError;
     }
-    let base_flags = if flags.is_null() { 0 } else {
+    let base_flags = if flags.is_null() {
+        0
+    } else {
         // SAFETY: non-null, this call's.
         unsafe { *flags }
     };
@@ -301,13 +321,29 @@ unsafe fn process_block<P: AuExport>(
             Source::Callback(cb) => match cb.inputProc {
                 // SAFETY: the host's input callback, with a list of
                 // `channels` buffers of `frames` it may fill or replace.
-                Some(pull) => unsafe { pull(cb.inputProcRefCon, &mut f, time, e as u32, frames as u32, list.as_raw()) },
+                Some(pull) => unsafe {
+                    pull(
+                        cb.inputProcRefCon,
+                        &mut f,
+                        time,
+                        e as u32,
+                        frames as u32,
+                        list.as_raw(),
+                    )
+                },
                 None => sys::kAudioUnitErr_NoConnection,
             },
             // SAFETY: the unit the host connected, asked for `frames`
             // into the same list.
             Source::Connection(c) => unsafe {
-                sys::AudioUnitRender(c.sourceAudioUnit, &mut f, time, c.sourceOutputNumber, frames as u32, list.as_raw())
+                sys::AudioUnitRender(
+                    c.sourceAudioUnit,
+                    &mut f,
+                    time,
+                    c.sourceOutputNumber,
+                    frames as u32,
+                    list.as_raw(),
+                )
             },
         };
         if status != sys::noErr {
@@ -327,7 +363,11 @@ unsafe fn process_block<P: AuExport>(
         outputs[c] = b.mData.cast();
     }
     let outputs = &outputs[..host_buffers.len().min(MAX_CHANNELS)];
-    let main_in: &[*mut f32] = if main == 1 { &inputs[0][..io.inputs[0] as usize] } else { &[] };
+    let main_in: &[*mut f32] = if main == 1 {
+        &inputs[0][..io.inputs[0] as usize]
+    } else {
+        &[]
+    };
     let aux_count = io.inputs.len().saturating_sub(main).min(MAX_AUX_PORTS);
     let mut aux: [&[*mut f32]; MAX_AUX_PORTS] = [&[]; MAX_AUX_PORTS];
     for (a, list) in aux.iter_mut().enumerate().take(aux_count) {
@@ -339,7 +379,11 @@ unsafe fn process_block<P: AuExport>(
     let mut changes = [NO_CHANGE; CHANGE_CAP];
     let changed = take_changes(inst, &mut changes, frames);
     let transport = transport(io.host.as_ref(), inst.shared.sample_rate());
-    let timeline = Timeline { events: &events[..count], changes: &changes[..changed], transport };
+    let timeline = Timeline {
+        events: &events[..count],
+        changes: &changes[..changed],
+        transport,
+    };
     let muted = run(inst, main_in, outputs, &aux[..aux_count], frames, timeline);
     if muted && !flags.is_null() {
         // SAFETY: non-null, this call's.
@@ -357,7 +401,10 @@ fn take_notes<P: AuExport>(inst: &Instance<P>, dst: &mut [Event], frames: usize)
     };
     let n = notes.len.min(dst.len());
     for (d, e) in dst.iter_mut().zip(&notes.events[..n]) {
-        *d = Event { frame: e.frame.min(frames.saturating_sub(1)), ..*e };
+        *d = Event {
+            frame: e.frame.min(frames.saturating_sub(1)),
+            ..*e
+        };
     }
     let dropped = core::mem::take(&mut notes.dropped);
     notes.len = 0;
@@ -401,11 +448,28 @@ fn transport(host: Option<&sys::HostCallbackInfo>, rate: f32) -> Option<Transpor
         // SAFETY: the host's callback with its user data and out-pointers
         // of the types it names.
         (Some(f), _) => Some(unsafe {
-            f(host.hostUserData, &mut playing, &mut recording, &mut changed, &mut sample, &mut cycling, &mut start, &mut end)
+            f(
+                host.hostUserData,
+                &mut playing,
+                &mut recording,
+                &mut changed,
+                &mut sample,
+                &mut cycling,
+                &mut start,
+                &mut end,
+            )
         }),
         // SAFETY: as above.
         (None, Some(f)) => Some(unsafe {
-            f(host.hostUserData, &mut playing, &mut changed, &mut sample, &mut cycling, &mut start, &mut end)
+            f(
+                host.hostUserData,
+                &mut playing,
+                &mut changed,
+                &mut sample,
+                &mut cycling,
+                &mut start,
+                &mut end,
+            )
         }),
         (None, None) => None,
     };
@@ -436,7 +500,11 @@ fn run<P: AuExport>(
     frames: usize,
     timeline: Timeline<'_>,
 ) -> bool {
-    let Timeline { events, changes, transport } = timeline;
+    let Timeline {
+        events,
+        changes,
+        transport,
+    } = timeline;
     let _ftz = stave_core::runtime::ScopedFtz::engage();
     let Some(mut proc) = inst.plugin.claim_for_block() else {
         // SAFETY: the output channels are writable for `frames`.
@@ -460,7 +528,8 @@ fn run<P: AuExport>(
     // The host's bypass (an effect's BypassEffect) or the plugin's own
     // param, through the same click-free, latency-matched gate.
     let param_bypass = inst.bypass_id.and_then(|_| inst.params.bypass());
-    let bypassed = inst.effect_bypass.load(Ordering::Relaxed) || param_bypass.is_some_and(|p| p.value() >= 0.5);
+    let bypassed = inst.effect_bypass.load(Ordering::Relaxed)
+        || param_bypass.is_some_and(|p| p.value() >= 0.5);
     let gated = param_bypass.is_some() || !input.is_empty();
     if gated {
         // SAFETY: `split_for_block` lists are valid for `run` frames.
@@ -472,14 +541,21 @@ fn run<P: AuExport>(
     // writes reach an Audio Unit outside the block (`SetParameter`, a
     // face), so a moved table stirs it as events and scheduled changes do.
     // SAFETY: `split_for_block` lists are valid for `run` frames.
-    let silent = unsafe { stave_core::runtime::inputs_silent(io.input, &io.aux[..aux.len().min(MAX_AUX_PORTS)], run) };
+    let silent = unsafe {
+        stave_core::runtime::inputs_silent(io.input, &io.aux[..aux.len().min(MAX_AUX_PORTS)], run)
+    };
     let stirred = !events.is_empty()
         || !changes.is_empty()
         || (silent && rest.params_moved(stave_core::runtime::fingerprint(inst.params.as_ref())));
     let skip = rest.skip(silent, stirred, plugin.tail()) | (gated && gate.settled(bypassed));
     // SAFETY: `split_for_block` lists have no nulls, are valid for `run`
     // frames, and staging removed any input/output aliasing.
-    let (input_buf, output_buf) = unsafe { (InputBuffer::from_raw(io.input, run), OutputBuffer::from_raw(io.output, run)) };
+    let (input_buf, output_buf) = unsafe {
+        (
+            InputBuffer::from_raw(io.input, run),
+            OutputBuffer::from_raw(io.output, run),
+        )
+    };
     let mut aux_bufs = [const { InputBuffer::empty() }; MAX_AUX_PORTS];
     for (a, &ptrs) in aux_bufs.iter_mut().zip(&io.aux).take(aux.len()) {
         // SAFETY: as above.
@@ -500,7 +576,8 @@ fn run<P: AuExport>(
     } else {
         plugin.process(&mut block);
     }
-    let cpu = started.elapsed().as_secs_f64() / (frames as f64 / f64::from(inst.shared.sample_rate()));
+    let cpu =
+        started.elapsed().as_secs_f64() / (frames as f64 / f64::from(inst.shared.sample_rate()));
     if gated {
         // SAFETY: the output channels are writable for `run`.
         unsafe { gate.mix(bypassed, output, run) };
@@ -510,7 +587,13 @@ fn run<P: AuExport>(
     // SAFETY: the output channels are valid for `frames`.
     let output_peaks = unsafe { stave_core::runtime::peaks(output, frames) };
     if !skip {
-        rest.ran(silent, run, output_peaks[0], plugin.tail(), inst.shared.latency());
+        rest.ran(
+            silent,
+            run,
+            output_peaks[0],
+            plugin.tail(),
+            inst.shared.latency(),
+        );
     }
     drop(proc);
     inst.taps.publish_peaks(input_peaks, output_peaks);

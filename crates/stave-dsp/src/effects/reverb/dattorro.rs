@@ -111,7 +111,9 @@ impl Half {
     fn tick(&mut self, x: f32, excursion: f32, damping: f32, decay: f32) -> f32 {
         // Modulated allpass (coefficient decay diffusion 1).
         let g = DECAY_DIFFUSION[0];
-        let delayed = self.modulated.interpolated(self.modulated_length + excursion);
+        let delayed = self
+            .modulated
+            .interpolated(self.modulated_length + excursion);
         let w = denormal::flush(x + g * delayed);
         self.modulated.write(w);
         self.modulated.advance();
@@ -368,7 +370,10 @@ impl Dattorro {
         for half in &self.halves {
             log_f += alpha * (half.first_length + half.second_length) as f64;
             for (m, g) in [
-                (f64::from(half.modulated_length), f64::from(DECAY_DIFFUSION[0])),
+                (
+                    f64::from(half.modulated_length),
+                    f64::from(DECAY_DIFFUSION[0]),
+                ),
                 (half.allpass.length as f64, f64::from(half.allpass.gain)),
             ] {
                 let (g2, grow) = (g * g, (alpha * m).exp());
@@ -398,8 +403,9 @@ impl Stage for Dattorro {
         self.sample_rate = sample_rate;
         self.update();
         let lines = |n: usize| n + 2;
-        self.predelay
-            .allocate(lines((self.max_predelay_ms * sample_rate / 1000.0).ceil() as usize));
+        self.predelay.allocate(lines(
+            (self.max_predelay_ms * sample_rate / 1000.0).ceil() as usize
+        ));
         for d in &mut self.diffusers {
             d.line.allocate(lines(d.length));
         }

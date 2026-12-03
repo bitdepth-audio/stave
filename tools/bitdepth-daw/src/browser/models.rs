@@ -37,7 +37,12 @@ enum Play<'a> {
 
 impl Browser {
     /// The Amp models place; returns an error to show.
-    pub(super) fn models(&mut self, ui: &mut egui::Ui, st: &Shared, s: &Snapshot) -> Option<String> {
+    pub(super) fn models(
+        &mut self,
+        ui: &mut egui::Ui,
+        st: &Shared,
+        s: &Snapshot,
+    ) -> Option<String> {
         let index = self.models.get_or_insert_with(|| {
             let (tx, rx) = mpsc::channel();
             let st = st.clone();
@@ -55,16 +60,37 @@ impl Browser {
                 }
             }
         }
-        let ModelIndex::Ready(listing) = index else { return None };
+        let ModelIndex::Ready(listing) = index else {
+            return None;
+        };
         let listing = listing.clone();
         let query = self.query.clone();
         let mut err = None;
-        let hits: Vec<&ModelMeta> = listing.models.iter().filter(|m| super::places::matches(&format!("{} {} {} {}", m.name, m.detail(), m.group(), m.path.display()), &query)).collect();
+        let hits: Vec<&ModelMeta> = listing
+            .models
+            .iter()
+            .filter(|m| {
+                super::places::matches(
+                    &format!(
+                        "{} {} {} {}",
+                        m.name,
+                        m.detail(),
+                        m.group(),
+                        m.path.display()
+                    ),
+                    &query,
+                )
+            })
+            .collect();
         if listing.models.is_empty() {
             ui.label(RichText::new("No amp models yet. Put .nam files in ~/Documents/NAM, add a folder below, or capture your own (Capture Hardware).").color(DIM).small());
         }
         for group in GROUPS {
-            let items: Vec<&ModelMeta> = hits.iter().copied().filter(|m| m.group() == group).collect();
+            let items: Vec<&ModelMeta> = hits
+                .iter()
+                .copied()
+                .filter(|m| m.group() == group)
+                .collect();
             if items.is_empty() {
                 continue;
             }
@@ -77,7 +103,11 @@ impl Browser {
                 }
             });
         }
-        let irs: Vec<_> = listing.irs.iter().filter(|i| super::places::matches(&i.name, &query)).collect();
+        let irs: Vec<_> = listing
+            .irs
+            .iter()
+            .filter(|i| super::places::matches(&i.name, &query))
+            .collect();
         if !irs.is_empty() {
             egui::CollapsingHeader::new(RichText::new(format!("Impulse responses  ·  {}", irs.len())).color(FG)).id_source("models-irs").default_open(true).show(ui, |ui| {
                 for i in irs {
@@ -90,44 +120,95 @@ impl Browser {
             });
         }
         ui.add_space(6.0);
-        egui::CollapsingHeader::new(RichText::new("Folders").color(DIM)).id_source("models-folders").default_open(false).show(ui, |ui| {
-            for f in &listing.folders {
-                let there = f.path.is_dir();
-                let label = format!("{}{}", f.path.display(), if f.depth == 0 { "  (top level)" } else { "" });
-                let r = ui.add(egui::Label::new(RichText::new(label).small().color(if there { FG } else { DIM })).truncate(true).sense(Sense::click()));
-                if f.added {
-                    r.context_menu(|ui| {
-                        if ui.button("Remove from Amp models").clicked() {
-                            let next: Vec<_> = studio::model_folders(st).into_iter().filter(|p| *p != f.path).collect();
-                            err = studio::set_model_folders(st, next).err();
-                            self.models = None;
-                            ui.close_menu();
-                        }
-                    });
+        egui::CollapsingHeader::new(RichText::new("Folders").color(DIM))
+            .id_source("models-folders")
+            .default_open(false)
+            .show(ui, |ui| {
+                for f in &listing.folders {
+                    let there = f.path.is_dir();
+                    let label = format!(
+                        "{}{}",
+                        f.path.display(),
+                        if f.depth == 0 { "  (top level)" } else { "" }
+                    );
+                    let r = ui.add(
+                        egui::Label::new(RichText::new(label).small().color(if there {
+                            FG
+                        } else {
+                            DIM
+                        }))
+                        .truncate(true)
+                        .sense(Sense::click()),
+                    );
+                    if f.added {
+                        r.context_menu(|ui| {
+                            if ui.button("Remove from Amp models").clicked() {
+                                let next: Vec<_> = studio::model_folders(st)
+                                    .into_iter()
+                                    .filter(|p| *p != f.path)
+                                    .collect();
+                                err = studio::set_model_folders(st, next).err();
+                                self.models = None;
+                                ui.close_menu();
+                            }
+                        });
+                    }
                 }
-            }
-            if ui.small_button("+ Add model folder…").on_hover_text("Read .nam and .replica.json files from another folder too").clicked() {
-                if let Some(dir) = rfd::FileDialog::new().set_title("Add a Folder of Amp Models").pick_folder() {
-                    let mut next = studio::model_folders(st);
-                    next.push(dir);
-                    err = studio::set_model_folders(st, next).err();
-                    self.models = None;
+                if ui
+                    .small_button("+ Add model folder…")
+                    .on_hover_text("Read .nam and .replica.json files from another folder too")
+                    .clicked()
+                {
+                    if let Some(dir) = rfd::FileDialog::new()
+                        .set_title("Add a Folder of Amp Models")
+                        .pick_folder()
+                    {
+                        let mut next = studio::model_folders(st);
+                        next.push(dir);
+                        err = studio::set_model_folders(st, next).err();
+                        self.models = None;
+                    }
                 }
-            }
-        });
+            });
         err
     }
 
     /// One two-line row: the name, and the detail under it, small.
     #[allow(clippy::too_many_arguments)]
-    fn model_row(&mut self, ui: &mut egui::Ui, name: &str, detail: &str, bad: bool, hover: &str, drag: Payload, play: Play<'_>, st: &Shared, s: &Snapshot) -> Option<String> {
-        let (rect, r) = ui.allocate_exact_size(Vec2::new(ui.available_width(), ROW_H), Sense::click_and_drag());
+    fn model_row(
+        &mut self,
+        ui: &mut egui::Ui,
+        name: &str,
+        detail: &str,
+        bad: bool,
+        hover: &str,
+        drag: Payload,
+        play: Play<'_>,
+        st: &Shared,
+        s: &Snapshot,
+    ) -> Option<String> {
+        let (rect, r) = ui.allocate_exact_size(
+            Vec2::new(ui.available_width(), ROW_H),
+            Sense::click_and_drag(),
+        );
         let p = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
         if r.hovered() {
             p.rect_filled(rect, 3.0, HOVER);
         }
-        p.text(pos2(rect.left() + 6.0, rect.top() + 9.0), Align2::LEFT_CENTER, name, FontId::proportional(12.5), if bad { RED } else { FG });
-        p.text(pos2(rect.left() + 6.0, rect.top() + 23.0), Align2::LEFT_CENTER, detail, FontId::monospace(10.0), DIM);
+        p.text(
+            pos2(rect.left() + 6.0, rect.top() + 9.0),
+            Align2::LEFT_CENTER,
+            name,
+            FontId::proportional(12.5),
+            if bad { RED } else { FG },
+        );
+        p.text(
+            pos2(rect.left() + 6.0, rect.top() + 23.0),
+            Align2::LEFT_CENTER,
+            detail,
+            FontId::monospace(10.0),
+            DIM,
+        );
         let r = r.on_hover_text(hover);
         if r.drag_started() {
             self.dragging = Some(drag);
@@ -135,7 +216,10 @@ impl Browser {
         if !r.double_clicked() {
             return None;
         }
-        let target = s.selected.filter(|id| s.tracks.iter().any(|t| t.id == *id)).map_or(AmpTarget::NewTrack, AmpTarget::Track);
+        let target = s
+            .selected
+            .filter(|id| s.tracks.iter().any(|t| t.id == *id))
+            .map_or(AmpTarget::NewTrack, AmpTarget::Track);
         let stack = ui.input(|i| i.modifiers.alt);
         let placed = match play {
             Play::Model(m) => studio::play_amp(st, target, Some(m), None, stack),

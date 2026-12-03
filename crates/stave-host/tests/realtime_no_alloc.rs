@@ -14,7 +14,9 @@ use stave_host::clap::ClapInstance;
 use stave_host::config::HostConfig;
 use stave_host::opened::Opened;
 use stave_host::plugin::LoadedPlugin;
-use stave_host::realtime::{Controller, Expression, ExpressionKind, InlinePool, ParamChange, Block, Processor};
+use stave_host::realtime::{
+    Block, Controller, Expression, ExpressionKind, InlinePool, ParamChange, Processor,
+};
 
 #[global_allocator]
 static ALLOCATOR: AllocDisabler = AllocDisabler;
@@ -46,7 +48,11 @@ fn exercise(label: &str, (mut p, c): (Box<dyn Processor>, Controller)) {
         Expression::new(20, 0, ExpressionKind::Pressure(0.3)),
         Expression::new(50, 0, ExpressionKind::Cc { cc: 1, value: 0.7 }),
     ];
-    let cx = || Block::new(&[], &changes).with_expression(&expression).with_pool(&pool);
+    let cx = || {
+        Block::new(&[], &changes)
+            .with_expression(&expression)
+            .with_pool(&pool)
+    };
     // A first block outside the guard: plugins may set up lazily.
     p.process(&ins, &mut outs, &cx());
     for _ in 0..4 {

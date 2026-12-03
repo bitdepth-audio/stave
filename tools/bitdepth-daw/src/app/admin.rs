@@ -52,29 +52,51 @@ impl Admin {
     }
 
     /// Run `c`; returns a note for the status line.
-    pub fn run(&mut self, c: Command, s: &Snapshot, st: &Shared, held: Held<'_>) -> Result<Option<String>, String> {
+    pub fn run(
+        &mut self,
+        c: Command,
+        s: &Snapshot,
+        st: &Shared,
+        held: Held<'_>,
+    ) -> Result<Option<String>, String> {
         match c {
             Command::ExportSettings => export(st),
             Command::ImportSettings => {
-                let Some(src) = rfd::FileDialog::new().set_title("Import Settings").add_filter("Bloom settings", &[EXTENSION]).pick_file() else { return Ok(None) };
-                let bytes = std::fs::read(&src).map_err(|e| format!("could not read {}: {e}", src.display()))?;
-                let new = Bundle::parse(&bytes).map_err(|e| format!("{} was not imported: {e}", src.display()))?;
+                let Some(src) = rfd::FileDialog::new()
+                    .set_title("Import Settings")
+                    .add_filter("Bloom settings", &[EXTENSION])
+                    .pick_file()
+                else {
+                    return Ok(None);
+                };
+                let bytes = std::fs::read(&src)
+                    .map_err(|e| format!("could not read {}: {e}", src.display()))?;
+                let new = Bundle::parse(&bytes)
+                    .map_err(|e| format!("{} was not imported: {e}", src.display()))?;
                 let kept = replace(s, st, new.prefs, new.keymap, held)?;
-                Ok(Some(format!("Settings imported from {} (the previous ones are kept in {})", src.display(), kept.display())))
+                Ok(Some(format!(
+                    "Settings imported from {} (the previous ones are kept in {})",
+                    src.display(),
+                    kept.display()
+                )))
             }
             Command::ResetSettings => {
                 busy(s)?;
                 self.resetting = true;
                 Ok(None)
             }
-            Command::RevealSettings => crate::finder::open_folder(&crate::projects::support()).map(|()| None),
+            Command::RevealSettings => {
+                crate::finder::open_folder(&crate::projects::support()).map(|()| None)
+            }
             Command::RevealKeyCommands => {
                 let path = keys::path();
                 if !path.exists() {
                     settings_file::write_keymap(&path, Some(&keys::default_entries()))?;
                 }
                 crate::finder::reveal(&path)?;
-                Ok(Some("Key commands are in keymap.json: Bloom reads it when it starts".into()))
+                Ok(Some(
+                    "Key commands are in keymap.json: Bloom reads it when it starts".into(),
+                ))
             }
             Command::RescanPlugins => {
                 if self.scan.is_some() {
@@ -90,10 +112,17 @@ impl Admin {
                 self.scan = Some(rx);
                 Ok(Some("Rescanning plug-ins…".into()))
             }
-            Command::RevealPlugins => crate::finder::open_folder(&crate::projects::home().join("Library/Audio/Plug-Ins")).map(|()| None),
+            Command::RevealPlugins => {
+                crate::finder::open_folder(&crate::projects::home().join("Library/Audio/Plug-Ins"))
+                    .map(|()| None)
+            }
             Command::Help => crate::finder::open_url(crate::menubar::HELP_URL).map(|()| None),
-            Command::ReportProblem => crate::finder::open_url(crate::menubar::REPORT_URL).map(|()| None),
-            Command::RevealCrashReports => crate::finder::open_folder(&crate::crash::dir()).map(|()| None),
+            Command::ReportProblem => {
+                crate::finder::open_url(crate::menubar::REPORT_URL).map(|()| None)
+            }
+            Command::RevealCrashReports => {
+                crate::finder::open_folder(&crate::crash::dir()).map(|()| None)
+            }
             _ => Ok(None),
         }
     }
@@ -118,7 +147,13 @@ impl Admin {
     }
 
     /// "Reset settings?" while it is up; returns a note or error for the status line.
-    pub fn show(&mut self, ctx: &egui::Context, s: &Snapshot, st: &Shared, held: Held<'_>) -> Option<String> {
+    pub fn show(
+        &mut self,
+        ctx: &egui::Context,
+        s: &Snapshot,
+        st: &Shared,
+        held: Held<'_>,
+    ) -> Option<String> {
         if !self.resetting {
             return None;
         }
@@ -140,7 +175,10 @@ impl Admin {
         });
         if reset {
             out = Some(match replace(s, st, Prefs::fresh(), None, held) {
-                Ok(kept) => format!("Settings reset to the defaults (the previous ones are kept in {})", kept.display()),
+                Ok(kept) => format!(
+                    "Settings reset to the defaults (the previous ones are kept in {})",
+                    kept.display()
+                ),
                 Err(e) => e,
             });
         }
@@ -159,7 +197,14 @@ fn busy(s: &Snapshot) -> Result<(), String> {
 
 fn export(st: &Shared) -> Result<Option<String>, String> {
     let current = Bundle::new(&studio::settings(st), settings_file::current_keymap()?);
-    let Some(dest) = rfd::FileDialog::new().set_title("Export Settings").set_file_name(format!("Bloom Settings.{EXTENSION}")).add_filter("Bloom settings", &[EXTENSION]).save_file() else { return Ok(None) };
+    let Some(dest) = rfd::FileDialog::new()
+        .set_title("Export Settings")
+        .set_file_name(format!("Bloom Settings.{EXTENSION}"))
+        .add_filter("Bloom settings", &[EXTENSION])
+        .save_file()
+    else {
+        return Ok(None);
+    };
     let dest = settings_file::with_extension(dest);
     crate::projects::atomic::write(&dest, &current.to_bytes()?)?;
     Ok(Some(format!("Settings exported to {}", dest.display())))
@@ -167,14 +212,23 @@ fn export(st: &Shared) -> Result<Option<String>, String> {
 
 /// Replace this Mac's settings and key commands with checked ones, after
 /// keeping the current ones in Settings Backups; returns that backup.
-fn replace(s: &Snapshot, st: &Shared, prefs: Prefs, keymap: Option<Vec<keys::KeyEntry>>, held: Held<'_>) -> Result<std::path::PathBuf, String> {
+fn replace(
+    s: &Snapshot,
+    st: &Shared,
+    prefs: Prefs,
+    keymap: Option<Vec<keys::KeyEntry>>,
+    held: Held<'_>,
+) -> Result<std::path::PathBuf, String> {
     busy(s)?;
     prefs.check()?;
     if let Some(k) = &keymap {
         Keymap::from_entries(k)?;
     }
     // A key commands file that cannot be read was set aside at launch; there is nothing of it to keep.
-    let previous = Bundle::new(&studio::settings(st), settings_file::current_keymap().ok().flatten());
+    let previous = Bundle::new(
+        &studio::settings(st),
+        settings_file::current_keymap().ok().flatten(),
+    );
     let kept = settings_file::backup(&settings_file::backups(), &previous)?;
     settings_file::write_keymap(&keys::path(), keymap.as_deref())?;
     let (now, problem) = Keymap::load();

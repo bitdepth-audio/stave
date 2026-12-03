@@ -168,9 +168,12 @@ pub fn solve(params: &[Bounded], p: f64, raw: Residuals, threads: usize) -> Solu
         if p == 2.0 {
             return r;
         }
-        r.into_iter().map(|r| r.signum() * r.abs().powf(0.5 * p)).collect()
+        r.into_iter()
+            .map(|r| r.signum() * r.abs().powf(0.5 * p))
+            .collect()
     };
-    let values = |z: &[f64]| -> Vec<f64> { params.iter().zip(z).map(|(p, &z)| p.value(z)).collect() };
+    let values =
+        |z: &[f64]| -> Vec<f64> { params.iter().zip(z).map(|(p, &z)| p.value(z)).collect() };
     let cost = |r: &[f64]| r.iter().map(|r| r * r).sum::<f64>();
     let mut z: Vec<f64> = params.iter().map(|p| p.free(p.start)).collect();
     let mut r = residuals(&values(&z));
@@ -186,25 +189,41 @@ pub fn solve(params: &[Bounded], p: f64, raw: Residuals, threads: usize) -> Solu
             up[k] += h;
             down[k] -= h;
             let (ru, rd) = (residuals(&values(&up)), residuals(&values(&down)));
-            ru.iter().zip(&rd).map(|(a, b)| (a - b) / (2.0 * h)).collect()
+            ru.iter()
+                .zip(&rd)
+                .map(|(a, b)| (a - b) / (2.0 * h))
+                .collect()
         };
         let workers = threads.min(n).max(1);
         let jac: Vec<Vec<f64>> = std::thread::scope(|scope| {
             let handles: Vec<_> = (0..workers)
                 .map(|w| {
                     let column = &column;
-                    scope.spawn(move || (w..n).step_by(workers).map(|k| (k, column(k))).collect::<Vec<_>>())
+                    scope.spawn(move || {
+                        (w..n)
+                            .step_by(workers)
+                            .map(|k| (k, column(k)))
+                            .collect::<Vec<_>>()
+                    })
                 })
                 .collect();
-            let mut columns: Vec<(usize, Vec<f64>)> =
-                handles.into_iter().flat_map(|h| h.join().expect("a Jacobian column")).collect();
+            let mut columns: Vec<(usize, Vec<f64>)> = handles
+                .into_iter()
+                .flat_map(|h| h.join().expect("a Jacobian column"))
+                .collect();
             columns.sort_by_key(|(k, _)| *k);
             columns.into_iter().map(|(_, c)| c).collect()
         });
         let jtj: Vec<Vec<f64>> = (0..n)
-            .map(|i| (0..n).map(|j| jac[i].iter().zip(&jac[j]).map(|(a, b)| a * b).sum()).collect())
+            .map(|i| {
+                (0..n)
+                    .map(|j| jac[i].iter().zip(&jac[j]).map(|(a, b)| a * b).sum())
+                    .collect()
+            })
             .collect();
-        let jtr: Vec<f64> = (0..n).map(|i| jac[i].iter().zip(&r).map(|(a, b)| a * b).sum()).collect();
+        let jtr: Vec<f64> = (0..n)
+            .map(|i| jac[i].iter().zip(&r).map(|(a, b)| a * b).sum())
+            .collect();
         let mut improved = false;
         while lambda < 1e12 {
             let mut a = jtj.clone();
@@ -274,19 +293,38 @@ mod tests {
     #[test]
     fn rosenbrock_valley() {
         let params = [Bounded::new(-1.2, -5.0, 5.0), Bounded::new(1.0, -5.0, 5.0)];
-        let f = solve(&params, 2.0, &|v| vec![10.0 * (v[1] - v[0] * v[0]), 1.0 - v[0]], 1);
-        assert!((f.values[0] - 1.0).abs() < 1e-6 && (f.values[1] - 1.0).abs() < 1e-6, "{f:?}");
+        let f = solve(
+            &params,
+            2.0,
+            &|v| vec![10.0 * (v[1] - v[0] * v[0]), 1.0 - v[0]],
+            1,
+        );
+        assert!(
+            (f.values[0] - 1.0).abs() < 1e-6 && (f.values[1] - 1.0).abs() < 1e-6,
+            "{f:?}"
+        );
     }
 
     #[test]
     fn exponential_decay_recovered() {
         let t: Vec<f64> = (0..40).map(|i| f64::from(i) * 0.05).collect();
         let data: Vec<f64> = t.iter().map(|t| 2.5 * (-1.7 * t).exp()).collect();
-        let residuals = |v: &[f64]| -> Vec<f64> { t.iter().zip(&data).map(|(t, d)| (v[0] * (-v[1] * t).exp() - d) / 1e-3).collect() };
+        let residuals = |v: &[f64]| -> Vec<f64> {
+            t.iter()
+                .zip(&data)
+                .map(|(t, d)| (v[0] * (-v[1] * t).exp() - d) / 1e-3)
+                .collect()
+        };
         // Log-scaled bounds (a decade and more), from far off.
-        let params = [Bounded::new(0.5, 0.01, 100.0), Bounded::new(10.0, 0.1, 100.0)];
+        let params = [
+            Bounded::new(0.5, 0.01, 100.0),
+            Bounded::new(10.0, 0.1, 100.0),
+        ];
         let f = solve(&params, 2.0, &residuals, 1);
-        assert!((f.values[0] - 2.5).abs() < 1e-9 && (f.values[1] - 1.7).abs() < 1e-9, "{f:?}");
+        assert!(
+            (f.values[0] - 2.5).abs() < 1e-9 && (f.values[1] - 1.7).abs() < 1e-9,
+            "{f:?}"
+        );
     }
 
     #[test]
@@ -294,7 +332,10 @@ mod tests {
         // Unconstrained minimum at 3; the bound stops it at 2.
         let params = [Bounded::new(1.0, 0.0, 2.0)];
         let f = solve(&params, 2.0, &|v| vec![v[0] - 3.0], 1);
-        assert!(f.values[0] <= 2.0 && params[0].at_bound(f.values[0]), "{f:?}");
+        assert!(
+            f.values[0] <= 2.0 && params[0].at_bound(f.values[0]),
+            "{f:?}"
+        );
     }
 
     #[test]
@@ -307,7 +348,9 @@ mod tests {
         let ls = solve(&params, 2.0, &residuals, 1);
         assert!((ls.values[0] - 0.25).abs() < 1e-6);
         let mut seen = Vec::new();
-        let mm = continuation(&params, &MINIMAX, &residuals, 1, &mut |p, s| seen.push((p, s.worst())));
+        let mm = continuation(&params, &MINIMAX, &residuals, 1, &mut |p, s| {
+            seen.push((p, s.worst()))
+        });
         assert_eq!(seen.len(), 4);
         assert!(mm.worst() < 0.56 && mm.worst() < ls.worst(), "{seen:?}");
     }
@@ -315,8 +358,16 @@ mod tests {
     #[test]
     fn threads_do_not_change_the_result() {
         let t: Vec<f64> = (0..30).map(|i| f64::from(i) * 0.1).collect();
-        let residuals = |v: &[f64]| -> Vec<f64> { t.iter().map(|t| v[0] * (v[1] * t).sin() + v[2] - (1.3 * (0.8 * t).sin() + 0.2)).collect() };
-        let params = [Bounded::new(1.0, 0.1, 5.0), Bounded::new(0.7, 0.1, 2.0), Bounded::new(0.0, -1.0, 1.0)];
+        let residuals = |v: &[f64]| -> Vec<f64> {
+            t.iter()
+                .map(|t| v[0] * (v[1] * t).sin() + v[2] - (1.3 * (0.8 * t).sin() + 0.2))
+                .collect()
+        };
+        let params = [
+            Bounded::new(1.0, 0.1, 5.0),
+            Bounded::new(0.7, 0.1, 2.0),
+            Bounded::new(0.0, -1.0, 1.0),
+        ];
         let one = solve(&params, 2.0, &residuals, 1);
         let three = solve(&params, 2.0, &residuals, 3);
         assert_eq!(one, three);

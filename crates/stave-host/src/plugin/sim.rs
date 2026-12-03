@@ -154,11 +154,20 @@ pub fn simulate(entry: EntryPoints, seed: u64, config: SimConfig) -> Result<SimR
 /// generator (zeros past its end): a coverage-guided fuzzer steers the
 /// host (`fuzz/fuzz_targets/vst3_host.rs`). Failures report seed 0; the
 /// tape is the replay.
-pub fn simulate_tape(entry: EntryPoints, tape: &[u8], config: SimConfig) -> Result<SimReport, SimFailure> {
+pub fn simulate_tape(
+    entry: EntryPoints,
+    tape: &[u8],
+    config: SimConfig,
+) -> Result<SimReport, SimFailure> {
     run(entry, 0, Rng(0, Some((tape.to_vec(), 0))), config)
 }
 
-fn run(entry: EntryPoints, seed: u64, rng: Rng, config: SimConfig) -> Result<SimReport, SimFailure> {
+fn run(
+    entry: EntryPoints,
+    seed: u64,
+    rng: Rng,
+    config: SimConfig,
+) -> Result<SimReport, SimFailure> {
     let host = HostConfig {
         sample_rate: SampleRate::new(48_000.0).expect("a valid rate"),
         max_block: std::num::NonZeroUsize::new(512).expect("non-zero"),
@@ -226,11 +235,18 @@ fn run(entry: EntryPoints, seed: u64, rng: Rng, config: SimConfig) -> Result<Sim
         let mut trace = sim.recorder.trace();
         // A block dropped under a racing save is the model's legal
         // `Contended` outcome, each one checked at its own step.
-        trace.0.retain(|r| r.event != Event::Fault(Fault::ConcurrentProcess));
+        trace
+            .0
+            .retain(|r| r.event != Event::Fault(Fault::ConcurrentProcess));
         let broken = check(&trace);
         if let Some(v) = broken.first() {
             let call = sim.calls.last().cloned().unwrap_or(HostCall::SaveState);
-            return Err(fail(config.steps, call, format!("the plugin's event trace: {v}"), sim.calls));
+            return Err(fail(
+                config.steps,
+                call,
+                format!("the plugin's event trace: {v}"),
+                sim.calls,
+            ));
         }
     }
     Ok(SimReport {
@@ -264,7 +280,9 @@ struct Sim {
 
 impl Sim {
     fn plugin(&mut self) -> &mut LoadedPlugin {
-        self.plugin.as_mut().expect("on the main thread between calls")
+        self.plugin
+            .as_mut()
+            .expect("on the main thread between calls")
     }
 
     /// A call the model allows now (most of the time), or any call.
@@ -361,7 +379,10 @@ impl Sim {
         };
         self.recorder.drain(telemetry.events());
         let records = self.recorder.records();
-        let new = records[self.events_seen..].iter().map(|r| r.event).collect();
+        let new = records[self.events_seen..]
+            .iter()
+            .map(|r| r.event)
+            .collect();
         self.events_seen = records.len();
         new
     }
@@ -372,7 +393,12 @@ impl Sim {
     /// Release for each deactivation, a Restore for each state load
     /// (accepted or refused, as it was), the fault a refused or
     /// unprepared block is, and no record lost.
-    fn check_events(&mut self, call: &HostCall, before: &Lifecycle, expect: &lifecycle::Expect) -> Result<(), String> {
+    fn check_events(
+        &mut self,
+        call: &HostCall,
+        before: &Lifecycle,
+        expect: &lifecycle::Expect,
+    ) -> Result<(), String> {
         if !self.traced() {
             return Ok(());
         }
@@ -380,8 +406,14 @@ impl Sim {
         if self.recorder.lost() > 0 {
             return Err(format!("{} trace records lost", self.recorder.lost()));
         }
-        let prepares: Vec<_> = events.iter().filter(|e| matches!(e, Event::Prepare { .. })).collect();
-        let releases = events.iter().filter(|e| matches!(e, Event::Release)).count();
+        let prepares: Vec<_> = events
+            .iter()
+            .filter(|e| matches!(e, Event::Prepare { .. }))
+            .collect();
+        let releases = events
+            .iter()
+            .filter(|e| matches!(e, Event::Release))
+            .count();
         let (want_prepare, want_release) = match call {
             HostCall::SetActive(true) => (1, 0),
             HostCall::SetActive(false) => (0, 1),
@@ -390,10 +422,16 @@ impl Sim {
         if prepares.len() != want_prepare || releases != want_release {
             return Err(format!("the plugin traced {events:?} for {call:?}"));
         }
-        if let Some(&&Event::Prepare { sample_rate, max_block }) = prepares.first() {
+        if let Some(&&Event::Prepare {
+            sample_rate,
+            max_block,
+        }) = prepares.first()
+        {
             let want = (before.sample_rate as f32, before.max_block as u32);
             if (sample_rate, max_block) != want {
-                return Err(format!("prepared at {sample_rate} Hz / {max_block}, the last setup was {want:?}"));
+                return Err(format!(
+                    "prepared at {sample_rate} Hz / {max_block}, the last setup was {want:?}"
+                ));
             }
         }
         let restores: Vec<bool> = events
@@ -404,7 +442,10 @@ impl Sim {
             })
             .collect();
         if restores != self.loads {
-            return Err(format!("loads {:?} traced as restores {restores:?}", self.loads));
+            return Err(format!(
+                "loads {:?} traced as restores {restores:?}",
+                self.loads
+            ));
         }
         let fault = match expect.block {
             BlockExpect::Refused => Some(Fault::BlockTooLong),
@@ -420,7 +461,10 @@ impl Sim {
         // sim never overlaps a block with anything else.)
         if events.contains(&Event::Fault(Fault::ConcurrentProcess)) {
             if expect.block != BlockExpect::Contended {
-                return Err(format!("a block was dropped for {call:?} ({:?}): {events:?}", expect.block));
+                return Err(format!(
+                    "a block was dropped for {call:?} ({:?}): {events:?}",
+                    expect.block
+                ));
             }
             if !self.last_block_silent {
                 return Err("a block dropped under a racing save is not silent".into());
@@ -466,7 +510,9 @@ impl Sim {
                 let bytes = self.saved[slot].clone();
                 self.load(&bytes, true)?;
                 if self.save()? != bytes {
-                    return Err(format!("state saved after loading slot {slot} differs from it"));
+                    return Err(format!(
+                        "state saved after loading slot {slot} differs from it"
+                    ));
                 }
             }
             HostCall::LoadGarbage { seed, len } => {
@@ -485,9 +531,9 @@ impl Sim {
                 change_seed,
             } => {
                 let plugin = self.plugin.take().expect("main thread holds the plugin");
-                let (plugin, outcome) = self
-                    .audio
-                    .run(plugin, move |p| process(p, frames, shape, changes, change_seed));
+                let (plugin, outcome) = self.audio.run(plugin, move |p| {
+                    process(p, frames, shape, changes, change_seed)
+                });
                 self.plugin = Some(plugin);
                 self.check_block(frames, outcome, &expect)?;
             }
@@ -517,7 +563,6 @@ impl Sim {
         self.check_messages()
     }
 
-
     fn setup(&mut self, sample_rate: f64, max_block: usize) -> i32 {
         let p = &self.plugin().core.processor;
         let mut setup = ProcessSetup {
@@ -545,7 +590,9 @@ impl Sim {
         };
         self.digest.mix(&back.to_bits().to_le_bytes());
         if r != K_RESULT_OK {
-            return Err(format!("setParamNormalized({id}, {normalized}) answered {r}"));
+            return Err(format!(
+                "setParamNormalized({id}, {normalized}) answered {r}"
+            ));
         }
         if !(0.0..=1.0).contains(&back) {
             return Err(format!("param {id} reads back {back}, outside [0, 1]"));
@@ -556,7 +603,11 @@ impl Sim {
             .into_iter()
             .find(|c| c.id.0 == id)
             .map_or(0, |c| c.step_count.saturating_sub(1));
-        let tolerance = if steps == 0 { 1e-9 } else { 0.5 / f64::from(steps) + 1e-9 };
+        let tolerance = if steps == 0 {
+            1e-9
+        } else {
+            0.5 / f64::from(steps) + 1e-9
+        };
         if (back - normalized).abs() > tolerance {
             return Err(format!("param {id} set to {normalized} reads back {back}"));
         }
@@ -577,7 +628,10 @@ impl Sim {
         self.loads.push(ok);
         self.digest.mix(&[u8::from(ok)]);
         if must_accept && !ok {
-            return Err(format!("setState refused a state the plugin saved ({} bytes)", bytes.len()));
+            return Err(format!(
+                "setState refused a state the plugin saved ({} bytes)",
+                bytes.len()
+            ));
         }
         Ok(ok)
     }
@@ -711,7 +765,13 @@ fn process(
     };
     let in_place = shape == BufferShape::InPlace;
     let mut in_ptrs: Vec<*mut f32> = (0..ins)
-        .map(|c| if in_place && c < outs { chan(ins + c) } else { chan(c) })
+        .map(|c| {
+            if in_place && c < outs {
+                chan(ins + c)
+            } else {
+                chan(c)
+            }
+        })
         .collect();
     let mut out_ptrs: Vec<*mut f32> = (0..outs).map(|c| chan(ins + c)).collect();
     if in_place {
@@ -754,8 +814,16 @@ fn process(
         num_samples: frames as i32,
         num_inputs: i32::from(ins > 0),
         num_outputs: i32::from(outs > 0),
-        inputs: if ins > 0 { &mut in_bus } else { std::ptr::null_mut() },
-        outputs: if outs > 0 { &mut out_bus } else { std::ptr::null_mut() },
+        inputs: if ins > 0 {
+            &mut in_bus
+        } else {
+            std::ptr::null_mut()
+        },
+        outputs: if outs > 0 {
+            &mut out_bus
+        } else {
+            std::ptr::null_mut()
+        },
         input_parameter_changes: if p.changes.is_empty() {
             std::ptr::null_mut()
         } else {

@@ -113,7 +113,10 @@ pub struct Alignment {
 
 impl Alignment {
     /// No alignment: unity gain, no delay.
-    pub const NONE: Self = Self { gain: 1.0, delay: 0.0 };
+    pub const NONE: Self = Self {
+        gain: 1.0,
+        delay: 0.0,
+    };
 
     /// The gain in dB (of its magnitude).
     pub fn gain_db(&self) -> f64 {
@@ -164,7 +167,12 @@ impl Alignment {
     /// (golden section: the correlation is smooth and, within a step of
     /// its peak, unimodal).
     fn refine(lines: &[Line], lo: f64, hi: f64) -> Self {
-        let corr = |tau: f64| lines.iter().map(|&(hz, r, m)| (r.conj() * m * turn(hz, tau)).re).sum::<f64>();
+        let corr = |tau: f64| {
+            lines
+                .iter()
+                .map(|&(hz, r, m)| (r.conj() * m * turn(hz, tau)).re)
+                .sum::<f64>()
+        };
         let energy: f64 = lines.iter().map(|l| l.2.norm_sqr()).sum();
         if energy == 0.0 {
             return Self::NONE;
@@ -199,7 +207,10 @@ fn turn(hz: f64, tau: f64) -> Complex<f64> {
 }
 
 fn in_band(lines: &[Line]) -> impl Iterator<Item = Line> + '_ {
-    lines.iter().copied().filter(|l| l.0 > 0.0 && l.0 <= BAND_HZ)
+    lines
+        .iter()
+        .copied()
+        .filter(|l| l.0 > 0.0 && l.0 <= BAND_HZ)
 }
 
 /// A null test's result: the residual's NMR under the reference, after
@@ -234,7 +245,12 @@ pub fn verdict(total_db: f64, max_db: f64) -> &'static str {
 
 /// The NMR of `reference − aligned` under `reference` (the same length,
 /// at `rate`): the residual of an already aligned model.
-pub fn residual_nmr(reference: &[f64], aligned: &[f64], rate: f64, playback: Playback) -> NmrReport {
+pub fn residual_nmr(
+    reference: &[f64],
+    aligned: &[f64],
+    rate: f64,
+    playback: Playback,
+) -> NmrReport {
     let residual: Vec<f64> = reference.iter().zip(aligned).map(|(r, a)| r - a).collect();
     Nmr::new(playback).of_noise(reference, &residual, rate)
 }
@@ -244,7 +260,13 @@ pub fn residual_nmr(reference: &[f64], aligned: &[f64], rate: f64, playback: Pla
 /// `max_delay` seconds either way), then the residual's NMR under the
 /// reference. Signals shorter than two NMR frames are zero-padded to
 /// two (a short transient measures as itself, then silence).
-pub fn between(reference: &[f64], model: &[f64], rate: f64, playback: Playback, max_delay: f64) -> Null {
+pub fn between(
+    reference: &[f64],
+    model: &[f64],
+    rate: f64,
+    playback: Playback,
+    max_delay: f64,
+) -> Null {
     with_residual(reference, model, rate, playback, max_delay).null
 }
 
@@ -275,7 +297,12 @@ impl Padded {
         let n = (len + lag).next_power_of_two().max(2);
         let fft = Fft::new(n);
         let spectrum = spectrum_of(&fft, n, model);
-        Self { fft, n, len, spectrum }
+        Self {
+            fft,
+            n,
+            len,
+            spectrum,
+        }
     }
 }
 
@@ -288,8 +315,18 @@ fn spectrum_of(fft: &Fft<f64>, n: usize, x: &[f64]) -> Vec<Complex<f64>> {
 }
 
 /// [`between`], keeping the aligned model and the residual.
-pub fn with_residual(reference: &[f64], model: &[f64], rate: f64, playback: Playback, max_delay: f64) -> Nulled {
-    assert_eq!(reference.len(), model.len(), "the reference and model differ in length");
+pub fn with_residual(
+    reference: &[f64],
+    model: &[f64],
+    rate: f64,
+    playback: Playback,
+    max_delay: f64,
+) -> Nulled {
+    assert_eq!(
+        reference.len(),
+        model.len(),
+        "the reference and model differ in length"
+    );
     let padded = Padded::new(model, rate, max_delay);
     let (n, fft) = (padded.n, &padded.fft);
     let lag = (max_delay.max(0.0) * rate).ceil() as usize + 2;
@@ -299,7 +336,13 @@ pub fn with_residual(reference: &[f64], model: &[f64], rate: f64, playback: Play
     // +-lag (the model delayed by `l` samples matches when the
     // correlation of r against m peaks at -l).
     let mut cross: Vec<Complex<f64>> = (0..=n / 2)
-        .map(|k| if k > 0 && hz(k) <= BAND_HZ { r[k] * m[k].conj() } else { Complex::new(0.0, 0.0) })
+        .map(|k| {
+            if k > 0 && hz(k) <= BAND_HZ {
+                r[k] * m[k].conj()
+            } else {
+                Complex::new(0.0, 0.0)
+            }
+        })
         .collect();
     let mut corr = vec![0.0; n];
     fft.inverse_real(&mut cross, &mut corr);
@@ -307,9 +350,15 @@ pub fn with_residual(reference: &[f64], model: &[f64], rate: f64, playback: Play
     let best = (0..=lag)
         .map(|l| (l as f64, corr[l]))
         .chain((1..=lag).map(|l| (-(l as f64), corr[n - l])))
-        .fold((0.0, f64::NEG_INFINITY), |a, b| if b.1 > a.1 { b } else { a })
+        .fold(
+            (0.0, f64::NEG_INFINITY),
+            |a, b| if b.1 > a.1 { b } else { a },
+        )
         .0;
-    let lines: Vec<Line> = (1..=n / 2).filter(|&k| hz(k) <= BAND_HZ).map(|k| (hz(k), r[k], m[k])).collect();
+    let lines: Vec<Line> = (1..=n / 2)
+        .filter(|&k| hz(k) <= BAND_HZ)
+        .map(|k| (hz(k), r[k], m[k]))
+        .collect();
     let alignment = Alignment::refine(&lines, (best - 1.0) / rate, (best + 1.0) / rate);
     finish(reference, model.len(), &padded, alignment, rate, playback)
 }
@@ -317,23 +366,44 @@ pub fn with_residual(reference: &[f64], model: &[f64], rate: f64, playback: Play
 /// The alignment [`between`] finds, alone (one alignment for several
 /// channels: fit it on their mix, then [`apply`] it to each).
 pub fn align(reference: &[f64], model: &[f64], rate: f64, max_delay: f64) -> Alignment {
-    with_residual(reference, model, rate, Playback::default(), max_delay).null.alignment
+    with_residual(reference, model, rate, Playback::default(), max_delay)
+        .null
+        .alignment
 }
 
 /// The null test of `model` against `reference` under an alignment
 /// already fitted (on another channel, or a mix).
-pub fn apply(reference: &[f64], model: &[f64], alignment: Alignment, rate: f64, playback: Playback) -> Nulled {
-    assert_eq!(reference.len(), model.len(), "the reference and model differ in length");
+pub fn apply(
+    reference: &[f64],
+    model: &[f64],
+    alignment: Alignment,
+    rate: f64,
+    playback: Playback,
+) -> Nulled {
+    assert_eq!(
+        reference.len(),
+        model.len(),
+        "the reference and model differ in length"
+    );
     let padded = Padded::new(model, rate, alignment.delay.abs());
     finish(reference, model.len(), &padded, alignment, rate, playback)
 }
 
 /// Shift and scale the padded model by `alignment`, leave no residual
 /// where the shift has no counterpart, and judge the rest.
-fn finish(reference: &[f64], real_len: usize, padded: &Padded, alignment: Alignment, rate: f64, playback: Playback) -> Nulled {
+fn finish(
+    reference: &[f64],
+    real_len: usize,
+    padded: &Padded,
+    alignment: Alignment,
+    rate: f64,
+    playback: Playback,
+) -> Nulled {
     let (n, len, m) = (padded.n, padded.len, &padded.spectrum);
     let hz = |k: usize| k as f64 * rate / n as f64;
-    let mut shifted: Vec<Complex<f64>> = (0..=n / 2).map(|k| m[k] * alignment.factor(hz(k))).collect();
+    let mut shifted: Vec<Complex<f64>> = (0..=n / 2)
+        .map(|k| m[k] * alignment.factor(hz(k)))
+        .collect();
     let mut out = vec![0.0; n];
     padded.fft.inverse_real(&mut shifted, &mut out);
     let scale = 1.0 / n as f64;
@@ -360,11 +430,17 @@ fn finish(reference: &[f64], real_len: usize, padded: &Padded, alignment: Alignm
 /// One period of the waveform `lines` describe, `n` samples at `rate`
 /// (`x(t) = Σ Re(c·e^{j2πft})`; each line's frequency a whole number of
 /// cycles in the period, `f = k·rate/n`).
-pub fn periodic(lines: impl IntoIterator<Item = (f64, Complex<f64>)>, n: usize, rate: f64) -> Vec<f64> {
-    let table: Vec<(f64, f64)> = (0..n).map(|i| {
-        let a = TAU * i as f64 / n as f64;
-        (a.cos(), a.sin())
-    }).collect();
+pub fn periodic(
+    lines: impl IntoIterator<Item = (f64, Complex<f64>)>,
+    n: usize,
+    rate: f64,
+) -> Vec<f64> {
+    let table: Vec<(f64, f64)> = (0..n)
+        .map(|i| {
+            let a = TAU * i as f64 / n as f64;
+            (a.cos(), a.sin())
+        })
+        .collect();
     let mut x = vec![0.0; n];
     for (hz, c) in lines {
         let k = (hz * n as f64 / rate).round() as usize % n;
@@ -392,12 +468,24 @@ mod tests {
     /// a delayed copy carries no edge), and the same signal delayed by
     /// `delay` samples, exactly (each partial shifted analytically).
     fn signal(delay: f64) -> Vec<f64> {
-        let partials = [(220.0, 0.3, 0.1), (440.0, 0.15, 1.3), (1_250.0, 0.08, 2.0), (3_100.0, 0.03, 0.4), (7_700.0, 0.01, 2.9)];
+        let partials = [
+            (220.0, 0.3, 0.1),
+            (440.0, 0.15, 1.3),
+            (1_250.0, 0.08, 2.0),
+            (3_100.0, 0.03, 0.4),
+            (7_700.0, 0.01, 2.9),
+        ];
         (0..LEN)
             .map(|i| {
                 let t = (i as f64 - delay) / RATE;
-                let env = (std::f64::consts::PI * t / (LEN as f64 / RATE)).sin().max(0.0).powi(2);
-                env * partials.iter().map(|(f, a, p)| a * (TAU * f * t + p).sin()).sum::<f64>()
+                let env = (std::f64::consts::PI * t / (LEN as f64 / RATE))
+                    .sin()
+                    .max(0.0)
+                    .powi(2);
+                env * partials
+                    .iter()
+                    .map(|(f, a, p)| a * (TAU * f * t + p).sin())
+                    .sum::<f64>()
             })
             .collect()
     }
@@ -407,7 +495,10 @@ mod tests {
         (0..LEN)
             .map(|i| {
                 let t = (i as f64 - delay) / RATE;
-                let env = (std::f64::consts::PI * t / (LEN as f64 / RATE)).sin().max(0.0).powi(2);
+                let env = (std::f64::consts::PI * t / (LEN as f64 / RATE))
+                    .sin()
+                    .max(0.0)
+                    .powi(2);
                 level * env * (TAU * 4_000.0 * t).sin()
             })
             .collect()
@@ -421,8 +512,16 @@ mod tests {
     fn identical_signals_sit_at_the_floor() {
         let x = signal(0.0);
         let null = between(&x, &x, RATE, playback(), 1e-3);
-        assert!(null.nmr.total_db < -100.0 && null.nmr.max_db < -90.0, "{:?}", (null.nmr.total_db, null.nmr.max_db));
-        assert!((null.alignment.gain - 1.0).abs() < 1e-9 && null.alignment.delay.abs() < 1e-9, "{:?}", null.alignment);
+        assert!(
+            null.nmr.total_db < -100.0 && null.nmr.max_db < -90.0,
+            "{:?}",
+            (null.nmr.total_db, null.nmr.max_db)
+        );
+        assert!(
+            (null.alignment.gain - 1.0).abs() < 1e-9 && null.alignment.delay.abs() < 1e-9,
+            "{:?}",
+            null.alignment
+        );
         assert!(null.inaudible());
     }
 
@@ -439,9 +538,23 @@ mod tests {
             let model: Vec<f64> = x.iter().zip(&e).map(|(a, b)| a - b).collect();
             let null = between(&x, &model, RATE, playback(), 1e-3);
             let expected = nmr.of_noise(&x, &e, RATE);
-            assert!((null.nmr.total_db - expected.total_db).abs() < 0.05, "{level}: {} vs {}", null.nmr.total_db, expected.total_db);
-            assert!((null.nmr.max_db - expected.max_db).abs() < 0.05, "{level}: {} vs {}", null.nmr.max_db, expected.max_db);
-            assert!((null.nmr.max_hz - 4_000.0).abs() < 250.0, "{}", null.nmr.max_hz);
+            assert!(
+                (null.nmr.total_db - expected.total_db).abs() < 0.05,
+                "{level}: {} vs {}",
+                null.nmr.total_db,
+                expected.total_db
+            );
+            assert!(
+                (null.nmr.max_db - expected.max_db).abs() < 0.05,
+                "{level}: {} vs {}",
+                null.nmr.max_db,
+                expected.max_db
+            );
+            assert!(
+                (null.nmr.max_hz - 4_000.0).abs() < 250.0,
+                "{}",
+                null.nmr.max_hz
+            );
         }
         let at = |level: f64| {
             let e = error(level, 0.0);
@@ -449,11 +562,31 @@ mod tests {
             between(&x, &model, RATE, playback(), 1e-3).nmr
         };
         let (loud, quiet) = (at(1e-3), at(1e-4));
-        assert!((loud.max_db - quiet.max_db - 20.0).abs() < 0.1, "{} {}", loud.max_db, quiet.max_db);
-        assert!((loud.total_db - quiet.total_db - 20.0).abs() < 0.5, "{} {}", loud.total_db, quiet.total_db);
-        assert!(!inaudible(loud.total_db, loud.max_db), "{} {}", loud.total_db, loud.max_db);
+        assert!(
+            (loud.max_db - quiet.max_db - 20.0).abs() < 0.1,
+            "{} {}",
+            loud.max_db,
+            quiet.max_db
+        );
+        assert!(
+            (loud.total_db - quiet.total_db - 20.0).abs() < 0.5,
+            "{} {}",
+            loud.total_db,
+            quiet.total_db
+        );
+        assert!(
+            !inaudible(loud.total_db, loud.max_db),
+            "{} {}",
+            loud.total_db,
+            loud.max_db
+        );
         let faint = at(1e-6);
-        assert!(inaudible(faint.total_db, faint.max_db), "{} {}", faint.total_db, faint.max_db);
+        assert!(
+            inaudible(faint.total_db, faint.max_db),
+            "{} {}",
+            faint.total_db,
+            faint.max_db
+        );
     }
 
     /// A gain and a fractional delay on the model are fitted and leave
@@ -467,14 +600,41 @@ mod tests {
         let plain: Vec<f64> = x.iter().zip(&e).map(|(a, b)| a - b).collect();
         let expected = between(&x, &plain, RATE, playback(), 1e-3).nmr;
         let ed = error(1e-4, delay);
-        let model: Vec<f64> = signal(delay).iter().zip(&ed).map(|(a, b)| (a - b) / gain).collect();
+        let model: Vec<f64> = signal(delay)
+            .iter()
+            .zip(&ed)
+            .map(|(a, b)| (a - b) / gain)
+            .collect();
         let null = between(&x, &model, RATE, playback(), 1e-3);
-        assert!((null.alignment.gain_db() - 1.7).abs() < 1e-4, "{:?}", null.alignment);
-        assert!((null.alignment.delay * RATE + delay).abs() < 1e-3, "{:?}", null.alignment.delay * RATE);
-        assert!((null.nmr.total_db - expected.total_db).abs() < 0.2, "{} vs {}", null.nmr.total_db, expected.total_db);
-        assert!((null.nmr.max_db - expected.max_db).abs() < 0.2, "{} vs {}", null.nmr.max_db, expected.max_db);
+        assert!(
+            (null.alignment.gain_db() - 1.7).abs() < 1e-4,
+            "{:?}",
+            null.alignment
+        );
+        assert!(
+            (null.alignment.delay * RATE + delay).abs() < 1e-3,
+            "{:?}",
+            null.alignment.delay * RATE
+        );
+        assert!(
+            (null.nmr.total_db - expected.total_db).abs() < 0.2,
+            "{} vs {}",
+            null.nmr.total_db,
+            expected.total_db
+        );
+        assert!(
+            (null.nmr.max_db - expected.max_db).abs() < 0.2,
+            "{} vs {}",
+            null.nmr.max_db,
+            expected.max_db
+        );
         let unaligned = residual_nmr(&x, &model, RATE, playback());
-        assert!(unaligned.total_db > expected.total_db + 30.0, "{} vs {}", unaligned.total_db, expected.total_db);
+        assert!(
+            unaligned.total_db > expected.total_db + 30.0,
+            "{} vs {}",
+            unaligned.total_db,
+            expected.total_db
+        );
     }
 
     /// The lines path: periodic data, aligned on its lines, the delay
@@ -486,10 +646,16 @@ mod tests {
             .map(|j| {
                 let k = k0 + 25 * j;
                 let a = 0.2 / (1.0 + j as f64);
-                (f64::from(k) * RATE / n as f64, Complex::new(a * (1.1 * j as f64).cos(), a * (1.1 * j as f64).sin()))
+                (
+                    f64::from(k) * RATE / n as f64,
+                    Complex::new(a * (1.1 * j as f64).cos(), a * (1.1 * j as f64).sin()),
+                )
             })
             .collect();
-        let truth = Alignment { gain: 0.8, delay: 2.31 / RATE };
+        let truth = Alignment {
+            gain: 0.8,
+            delay: 2.31 / RATE,
+        };
         let joined: Vec<Line> = lines
             .iter()
             .map(|&(hz, c)| {
@@ -499,12 +665,24 @@ mod tests {
             })
             .collect();
         let fitted = Alignment::fit(&joined, 1e-3);
-        assert!((fitted.gain - 0.8).abs() < 1e-9 && (fitted.delay - truth.delay).abs() < 1e-11, "{fitted:?}");
+        assert!(
+            (fitted.gain - 0.8).abs() < 1e-9 && (fitted.delay - truth.delay).abs() < 1e-11,
+            "{fitted:?}"
+        );
         // Aligned, the residual is nil.
         let r = periodic(joined.iter().map(|l| (l.0, l.1)), n, RATE);
-        let a = periodic(joined.iter().map(|l| (l.0, l.2 * fitted.factor(l.0))), n, RATE);
+        let a = periodic(
+            joined.iter().map(|l| (l.0, l.2 * fitted.factor(l.0))),
+            n,
+            RATE,
+        );
         let len = 12_000;
-        let nmr = residual_nmr(&super::super::tiled(&r, len), &super::super::tiled(&a, len), RATE, playback());
+        let nmr = residual_nmr(
+            &super::super::tiled(&r, len),
+            &super::super::tiled(&a, len),
+            RATE,
+            playback(),
+        );
         assert!(nmr.total_db < -100.0, "{}", nmr.total_db);
     }
 
@@ -518,12 +696,24 @@ mod tests {
         let x = signal(0.0);
         let e = error(1e-3, 0.0);
         let ed = error(1e-3, delay);
-        let model: Vec<f64> = signal(delay).iter().zip(&ed).map(|(a, b)| (a - b) * gain).collect();
+        let model: Vec<f64> = signal(delay)
+            .iter()
+            .zip(&ed)
+            .map(|(a, b)| (a - b) * gain)
+            .collect();
         let nulled = with_residual(&x, &model, RATE, playback(), 1e-3);
         assert_eq!(nulled.null, between(&x, &model, RATE, playback(), 1e-3));
         assert_eq!((nulled.residual.len(), nulled.aligned.len()), (LEN, LEN));
-        let worst = nulled.residual.iter().zip(&e).map(|(r, e)| (r - e).abs()).fold(0.0, f64::max);
-        assert!(worst < 0.05 * 1e-3, "residual off the injected error (peak 1e-3) by {worst}");
+        let worst = nulled
+            .residual
+            .iter()
+            .zip(&e)
+            .map(|(r, e)| (r - e).abs())
+            .fold(0.0, f64::max);
+        assert!(
+            worst < 0.05 * 1e-3,
+            "residual off the injected error (peak 1e-3) by {worst}"
+        );
         let again = apply(&x, &model, nulled.null.alignment, RATE, playback());
         assert!((again.null.nmr.total_db - nulled.null.nmr.total_db).abs() < 1e-6);
         assert_eq!(align(&x, &model, RATE, 1e-3), nulled.null.alignment);

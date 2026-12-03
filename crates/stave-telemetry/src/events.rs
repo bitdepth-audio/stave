@@ -99,7 +99,10 @@ impl Fault {
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub enum Event {
     /// Prepared (activated) at these conditions.
-    Prepare { sample_rate: f32, max_block: u32 },
+    Prepare {
+        sample_rate: f32,
+        max_block: u32,
+    },
     /// Released (deactivated): no processing until the next prepare.
     Release,
     /// An edit gesture opened on a parameter.
@@ -238,7 +241,11 @@ impl Events {
         if slot.sequence.load(Ordering::Relaxed) != before {
             return None;
         }
-        Some(Record { index, block, event: decode(kind, a, b)? })
+        Some(Record {
+            index,
+            block,
+            event: decode(kind, a, b)?,
+        })
     }
 }
 
@@ -249,7 +256,10 @@ fn published(index: u64) -> u64 {
 
 fn encode(event: Event) -> (u8, u32, u64) {
     match event {
-        Event::Prepare { sample_rate, max_block } => (PREPARE, max_block, u64::from(sample_rate.to_bits())),
+        Event::Prepare {
+            sample_rate,
+            max_block,
+        } => (PREPARE, max_block, u64::from(sample_rate.to_bits())),
         Event::Release => (RELEASE, 0, 0),
         Event::Begin(p) => (BEGIN, p, 0),
         Event::Perform(p, v) => (PERFORM, p, v.to_bits()),
@@ -262,7 +272,10 @@ fn encode(event: Event) -> (u8, u32, u64) {
 
 fn decode(kind: u8, a: u32, b: u64) -> Option<Event> {
     Some(match kind {
-        PREPARE => Event::Prepare { sample_rate: f32::from_bits(b as u32), max_block: a },
+        PREPARE => Event::Prepare {
+            sample_rate: f32::from_bits(b as u32),
+            max_block: a,
+        },
         RELEASE => Event::Release,
         BEGIN => Event::Begin(a),
         PERFORM => Event::Perform(a, f64::from_bits(b)),
@@ -369,9 +382,14 @@ pub fn check(trace: &Trace) -> Vec<Violation> {
     let mut prepared: Option<bool> = None;
     let mut next: Option<u64> = None;
     for r in &trace.0 {
-        let at = |law| Violation { index: Some(r.index), law };
+        let at = |law| Violation {
+            index: Some(r.index),
+            law,
+        };
         if next.is_some_and(|n| r.index != n) {
-            out.push(at("events missing before this one (the reader fell behind)"));
+            out.push(at(
+                "events missing before this one (the reader fell behind)",
+            ));
             open.clear();
             prepared = None;
         }
@@ -420,14 +438,26 @@ pub fn quiescent(trace: &Trace) -> Result<(), Violation> {
     }
     match open.first() {
         None => Ok(()),
-        Some(_) => Err(Violation { index: None, law: "a gesture left open" }),
+        Some(_) => Err(Violation {
+            index: None,
+            law: "a gesture left open",
+        }),
     }
 }
 
 impl Trace {
     /// The faults in the trace, in order.
     pub fn faults(&self) -> Vec<Fault> {
-        self.0.iter().filter_map(|r| if let Event::Fault(f) = r.event { Some(f) } else { None }).collect()
+        self.0
+            .iter()
+            .filter_map(|r| {
+                if let Event::Fault(f) = r.event {
+                    Some(f)
+                } else {
+                    None
+                }
+            })
+            .collect()
     }
 
     /// The events alone, in order (for asserting what a run did).
@@ -441,7 +471,10 @@ impl Trace {
 impl fmt::Display for Event {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
-            Event::Prepare { sample_rate, max_block } => write!(f, "prepare {sample_rate} {max_block}"),
+            Event::Prepare {
+                sample_rate,
+                max_block,
+            } => write!(f, "prepare {sample_rate} {max_block}"),
             Event::Release => f.write_str("release"),
             Event::Begin(p) => write!(f, "begin {p}"),
             Event::Perform(p, v) => write!(f, "perform {p} {v}"),
@@ -474,7 +507,10 @@ impl FromStr for Event {
         let w: Vec<&str> = s.split_whitespace().collect();
         let int = |i: usize| w.get(i).and_then(|x| x.parse::<u32>().ok()).ok_or(());
         Ok(match (w.first().copied().ok_or(())?, w.len()) {
-            ("prepare", 3) => Event::Prepare { sample_rate: w[1].parse().map_err(|_| ())?, max_block: int(2)? },
+            ("prepare", 3) => Event::Prepare {
+                sample_rate: w[1].parse().map_err(|_| ())?,
+                max_block: int(2)?,
+            },
             ("release", 1) => Event::Release,
             ("begin", 2) => Event::Begin(int(1)?),
             ("perform", 3) => Event::Perform(int(1)?, w[2].parse().map_err(|_| ())?),
@@ -500,7 +536,11 @@ pub struct TraceError {
 
 impl fmt::Display for TraceError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "event trace line {}: cannot read `{}`", self.line, self.text)
+        write!(
+            f,
+            "event trace line {}: cannot read `{}`",
+            self.line, self.text
+        )
     }
 }
 
@@ -515,12 +555,22 @@ impl FromStr for Trace {
             if line.is_empty() {
                 continue;
             }
-            let bad = || TraceError { line: i + 1, text: line.into() };
+            let bad = || TraceError {
+                line: i + 1,
+                text: line.into(),
+            };
             let mut parts = line.splitn(3, ' ');
             let index = parts.next().and_then(|x| x.parse().ok()).ok_or_else(bad)?;
-            let block = parts.next().and_then(|x| x.strip_prefix('@')?.parse().ok()).ok_or_else(bad)?;
+            let block = parts
+                .next()
+                .and_then(|x| x.strip_prefix('@')?.parse().ok())
+                .ok_or_else(bad)?;
             let event = parts.next().ok_or_else(bad)?.parse().map_err(|()| bad())?;
-            records.push(Record { index, block, event });
+            records.push(Record {
+                index,
+                block,
+                event,
+            });
         }
         Ok(Trace(records))
     }
@@ -538,13 +588,26 @@ mod tests {
     }
 
     fn trace(events: &[Event]) -> Trace {
-        Trace(events.iter().enumerate().map(|(i, &event)| Record { index: i as u64, block: 0, event }).collect())
+        Trace(
+            events
+                .iter()
+                .enumerate()
+                .map(|(i, &event)| Record {
+                    index: i as u64,
+                    block: 0,
+                    event,
+                })
+                .collect(),
+        )
     }
 
     #[test]
     fn every_event_reads_back_as_written() {
         let all = [
-            Event::Prepare { sample_rate: 44_100.0, max_block: 512 },
+            Event::Prepare {
+                sample_rate: 44_100.0,
+                max_block: 512,
+            },
             Event::Begin(7),
             Event::Perform(7, 0.25),
             Event::End(7),
@@ -564,7 +627,11 @@ mod tests {
         assert_eq!(rec.trace().events(), all);
         assert_eq!(rec.records()[3].block, 30);
         let text = rec.trace().to_string();
-        assert_eq!(text.parse::<Trace>(), Ok(rec.trace()), "the text form round-trips:\n{text}");
+        assert_eq!(
+            text.parse::<Trace>(),
+            Ok(rec.trace()),
+            "the text form round-trips:\n{text}"
+        );
     }
 
     #[test]
@@ -579,13 +646,21 @@ mod tests {
         rec.drain(&events);
         assert_eq!(rec.lost(), 5);
         assert_eq!(rec.records().len(), 1 + EVENT_SLOTS);
-        assert!(check(&rec.trace()).iter().any(|v| v.law.contains("missing")), "the gap is reported");
+        assert!(
+            check(&rec.trace())
+                .iter()
+                .any(|v| v.law.contains("missing")),
+            "the gap is reported"
+        );
     }
 
     #[test]
     fn a_clean_session_keeps_every_law() {
         let t = trace(&[
-            Event::Prepare { sample_rate: 48_000.0, max_block: 64 },
+            Event::Prepare {
+                sample_rate: 48_000.0,
+                max_block: 64,
+            },
             Event::Begin(1),
             Event::Begin(2),
             Event::Perform(1, 0.5),
@@ -594,7 +669,10 @@ mod tests {
             Event::End(2),
             Event::Restore(true),
             Event::Release,
-            Event::Prepare { sample_rate: 96_000.0, max_block: 64 },
+            Event::Prepare {
+                sample_rate: 96_000.0,
+                max_block: 64,
+            },
         ]);
         assert_eq!(check(&t), vec![]);
         assert_eq!(quiescent(&t), Ok(()));
@@ -602,19 +680,44 @@ mod tests {
 
     #[test]
     fn each_law_names_the_event_that_broke_it() {
-        let laws = |events: &[Event]| -> Vec<(Option<u64>, &str)> { check(&trace(events)).into_iter().map(|v| (v.index, v.law)).collect() };
-        assert_eq!(laws(&[Event::Begin(1), Event::Begin(1)]), [(Some(1), "a gesture begun while open")]);
-        assert_eq!(laws(&[Event::End(4)]), [(Some(0), "a gesture ended that was not begun")]);
-        assert_eq!(laws(&[Event::Perform(4, 0.5)]), [(Some(0), "an edit outside its gesture")]);
-        assert_eq!(laws(&[Event::Begin(4), Event::Perform(4, 1.5)]), [(Some(1), "an edit outside 0–1")]);
-        assert_eq!(laws(&[Event::Release, Event::Release]), [(Some(1), "released while not prepared")]);
-        assert_eq!(laws(&[Event::Fault(Fault::BlockTooLong)]), [(Some(0), "a fault")]);
+        let laws = |events: &[Event]| -> Vec<(Option<u64>, &str)> {
+            check(&trace(events))
+                .into_iter()
+                .map(|v| (v.index, v.law))
+                .collect()
+        };
+        assert_eq!(
+            laws(&[Event::Begin(1), Event::Begin(1)]),
+            [(Some(1), "a gesture begun while open")]
+        );
+        assert_eq!(
+            laws(&[Event::End(4)]),
+            [(Some(0), "a gesture ended that was not begun")]
+        );
+        assert_eq!(
+            laws(&[Event::Perform(4, 0.5)]),
+            [(Some(0), "an edit outside its gesture")]
+        );
+        assert_eq!(
+            laws(&[Event::Begin(4), Event::Perform(4, 1.5)]),
+            [(Some(1), "an edit outside 0–1")]
+        );
+        assert_eq!(
+            laws(&[Event::Release, Event::Release]),
+            [(Some(1), "released while not prepared")]
+        );
+        assert_eq!(
+            laws(&[Event::Fault(Fault::BlockTooLong)]),
+            [(Some(0), "a fault")]
+        );
         assert!(quiescent(&trace(&[Event::Begin(3), Event::Perform(3, 0.0)])).is_err());
     }
 
     #[test]
     fn a_bad_line_is_named() {
-        let e = "0 @0 begin 1\n# a note\n1 @0 bgein 1\n".parse::<Trace>().unwrap_err();
+        let e = "0 @0 begin 1\n# a note\n1 @0 bgein 1\n"
+            .parse::<Trace>()
+            .unwrap_err();
         assert_eq!((e.line, e.text.as_str()), (3, "1 @0 bgein 1"));
         assert!("0 @0 fault no-such-fault".parse::<Trace>().is_err());
     }

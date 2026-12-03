@@ -15,10 +15,10 @@
 //! [`Bind`] (a ParamId and its name) and read taps by [`TapId`], both
 //! through the plugin's [`Controller`]; they never see the plugin.
 
-use std::sync::Arc;
-use std::vec::Vec;
 use core::cell::RefCell;
 use std::collections::HashMap;
+use std::sync::Arc;
+use std::vec::Vec;
 
 use stave_core::params::{AnyParam, ParamId};
 use stave_core::telemetry::TapId;
@@ -130,7 +130,9 @@ pub struct Frame<'a> {
 impl Frame<'_> {
     /// The `i`th declared bind's normalized value (see `binds`).
     pub fn bound(&self, i: usize) -> f64 {
-        self.binds.get(i).map_or(0.0, |b| self.controller.normalized(b.id))
+        self.binds
+            .get(i)
+            .map_or(0.0, |b| self.controller.normalized(b.id))
     }
     /// The `i`th declared bind's parameter: its range, text and steps
     /// (`denormalize` turns a normalized position into its value).
@@ -150,10 +152,20 @@ impl Frame<'_> {
         self.controller.tap(id)
     }
     /// Draw a cached sprite centred on `c`, `size` points square.
-    pub fn sprite(&self, s: &mut Scene, c: Pt, size: f64, key: u64, make: impl FnOnce(f64) -> Image) {
+    pub fn sprite(
+        &self,
+        s: &mut Scene,
+        c: Pt,
+        size: f64,
+        key: u64,
+        make: impl FnOnce(f64) -> Image,
+    ) {
         let img = self.sprites.get(key, self.scale, || make(self.scale));
         s.ops.push(Op::Image {
-            at: Pt { x: c.x - size / 2.0, y: c.y - size / 2.0 },
+            at: Pt {
+                x: c.x - size / 2.0,
+                y: c.y - size / 2.0,
+            },
             w: size,
             h: size,
             image: img,
@@ -276,7 +288,10 @@ impl Gesture {
             | Gesture::Momentary { bind } => std::vec![*bind],
             Gesture::Pad { x, y, .. } => std::vec![*x, *y],
             Gesture::Nudge { bind, .. } => std::vec![*bind],
-            Gesture::Menu { list: MenuList::Steps(bind) | MenuList::Named(bind, _), .. } => std::vec![*bind],
+            Gesture::Menu {
+                list: MenuList::Steps(bind) | MenuList::Named(bind, _),
+                ..
+            } => std::vec![*bind],
             Gesture::Preset { .. } | Gesture::Page { .. } | Gesture::Menu { .. } => Vec::new(),
         }
     }
@@ -408,7 +423,14 @@ pub fn pages(key: u32, nodes: Vec<FaceNode>) -> FaceNode {
     let kids = nodes
         .into_iter()
         .enumerate()
-        .map(|(i, n)| on_page(n.width(stave_ui::Dim::Fill(1.0)).height(stave_ui::Dim::Fill(1.0)), key, i as u32))
+        .map(|(i, n)| {
+            on_page(
+                n.width(stave_ui::Dim::Fill(1.0))
+                    .height(stave_ui::Dim::Fill(1.0)),
+                key,
+                i as u32,
+            )
+        })
         .collect();
     stave_ui::stack(kids)
 }

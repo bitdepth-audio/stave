@@ -18,7 +18,7 @@ use super::control::ClapPort;
 use super::processor::{ClapProcessor, ClapStats};
 use crate::instance::{Instance, Layout, StateError, Tail};
 use crate::param::{Param, ParamError};
-use crate::realtime::{ControlPort, Controller, ParamInfo, Block, Processor};
+use crate::realtime::{Block, ControlPort, Controller, ParamInfo, Processor};
 
 /// What was opened.
 #[derive(Clone, Debug, PartialEq, Eq)]

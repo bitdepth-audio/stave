@@ -1,9 +1,9 @@
 use super::*;
 use crate::kernel::node::Stage;
+use crate::units::ms;
+use crate::units::Seconds;
 use crate::units::{hz, seconds};
 use stave_measure::tail::{t60_band_s, t60_s};
-use crate::units::Seconds;
-use crate::units::ms;
 
 /// Every reverb under test, by name, at T60 `t60`.
 fn reverbs(t60: f32) -> Vec<(&'static str, Box<dyn Stage>)> {

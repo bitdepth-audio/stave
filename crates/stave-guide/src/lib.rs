@@ -5,7 +5,6 @@
 // pages for this crate into the site's guides; the module tree below
 // is the site's table of contents, in order.
 #![doc = include_str!("index.md")]
-
 #![forbid(unsafe_code)]
 
 #[doc = include_str!("getting-started.md")]

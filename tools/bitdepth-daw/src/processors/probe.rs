@@ -61,13 +61,27 @@ pub struct Probe {
 impl Probe {
     /// Play `signal` (already at its send level) on device outputs `outs`
     /// and record inputs `ins` until `tail` frames past its end.
-    pub fn new(signal: Arc<[f32]>, outs: Vec<usize>, ins: Vec<usize>, tail: usize) -> (Probe, ProbeResult) {
+    pub fn new(
+        signal: Arc<[f32]>,
+        outs: Vec<usize>,
+        ins: Vec<usize>,
+        tail: usize,
+    ) -> (Probe, ProbeResult) {
         let total = signal.len() + tail;
         let rec = ins.iter().map(|_| vec![0.0; total]).collect();
         let status = Arc::new(ProbeStatus::default());
         status.total.store(total as u64, Relaxed);
         let (tx, rx) = ring(1);
-        let probe = Probe { signal, outs, ins, rec, at: 0, tx, status: status.clone(), sent: false };
+        let probe = Probe {
+            signal,
+            outs,
+            ins,
+            rec,
+            at: 0,
+            tx,
+            status: status.clone(),
+            sent: false,
+        };
         (probe, ProbeResult { rx, status })
     }
 }
@@ -126,7 +140,10 @@ mod tests {
     /// on input 0 `delay` blocks later.
     #[test]
     fn records_the_return_sample_locked() {
-        let signal: Arc<[f32]> = (0..1000).map(|i| (i as f32 * 0.01).sin() * 0.5).collect::<Vec<_>>().into();
+        let signal: Arc<[f32]> = (0..1000)
+            .map(|i| (i as f32 * 0.01).sin() * 0.5)
+            .collect::<Vec<_>>()
+            .into();
         let (mut p, mut res) = Probe::new(signal.clone(), vec![1], vec![0], 300);
         let pool = InlinePool;
         let block = 64;
@@ -136,17 +153,31 @@ mod tests {
             let mut input = vec![0.0f32; block];
             for (i, x) in input.iter_mut().enumerate() {
                 let t = b * block + i;
-                *x = if t >= delay { history.get(t - delay).copied().unwrap_or(0.0) } else { 0.0 };
+                *x = if t >= delay {
+                    history.get(t - delay).copied().unwrap_or(0.0)
+                } else {
+                    0.0
+                };
             }
             let mut outs = vec![vec![0.0f32; block]; 2];
             {
                 let ins: Vec<&[f32]> = vec![&input];
                 let mut o: Vec<&mut [f32]> = outs.iter_mut().map(|v| v.as_mut_slice()).collect();
-                let mut cx = ProcessContext { inputs: &ins, outputs: &mut o, frames: block, events: &[], transport: Transport::default(), pool: &pool };
+                let mut cx = ProcessContext {
+                    inputs: &ins,
+                    outputs: &mut o,
+                    frames: block,
+                    events: &[],
+                    transport: Transport::default(),
+                    pool: &pool,
+                };
                 p.process(&mut cx);
             }
             history.extend_from_slice(&outs[1]);
-            assert!(outs[0].iter().all(|x| *x == 0.0), "only the chosen output plays");
+            assert!(
+                outs[0].iter().all(|x| *x == 0.0),
+                "only the chosen output plays"
+            );
         }
         let rec = res.take().expect("finished");
         assert_eq!(rec[0].len(), 1300);

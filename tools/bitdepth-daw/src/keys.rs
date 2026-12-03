@@ -133,16 +133,55 @@ impl Command {
 pub const ALL: &[Command] = &[
     Command::Chat,
     Command::Develop,
-    Command::NewAudioTrack, Command::NewMidiTrack, Command::NewReturnTrack, Command::PlayStop, Command::Record,
-    Command::DeleteTrack, Command::Settings, Command::CaptureHardware, Command::Crossfade, Command::Quit,
-    Command::DrawMode, Command::AutomationArm, Command::ReenableAutomation, Command::Undo, Command::Redo,
-    Command::Split, Command::Duplicate, Command::Copy, Command::Paste, Command::DeleteSelection,
-    Command::ToggleMixer, Command::NewProject, Command::OpenProject, Command::SaveProject, Command::SaveProjectAs,
-    Command::SaveAsTemplate, Command::ToggleBrowser, Command::Export, Command::BounceTrack, Command::FreezeTrack,
-    Command::About, Command::CheckForUpdates, Command::ToggleLoop, Command::ToggleMetronome, Command::ImportAudio,
-    Command::RevertProject, Command::RevealProject, Command::RevealBackups, Command::ClearRecent, Command::RescanPlugins,
-    Command::RevealPlugins, Command::ExportSettings, Command::ImportSettings, Command::ResetSettings, Command::RevealSettings,
-    Command::RevealKeyCommands, Command::Help, Command::ReportProblem, Command::RevealCrashReports,
+    Command::NewAudioTrack,
+    Command::NewMidiTrack,
+    Command::NewReturnTrack,
+    Command::PlayStop,
+    Command::Record,
+    Command::DeleteTrack,
+    Command::Settings,
+    Command::CaptureHardware,
+    Command::Crossfade,
+    Command::Quit,
+    Command::DrawMode,
+    Command::AutomationArm,
+    Command::ReenableAutomation,
+    Command::Undo,
+    Command::Redo,
+    Command::Split,
+    Command::Duplicate,
+    Command::Copy,
+    Command::Paste,
+    Command::DeleteSelection,
+    Command::ToggleMixer,
+    Command::NewProject,
+    Command::OpenProject,
+    Command::SaveProject,
+    Command::SaveProjectAs,
+    Command::SaveAsTemplate,
+    Command::ToggleBrowser,
+    Command::Export,
+    Command::BounceTrack,
+    Command::FreezeTrack,
+    Command::About,
+    Command::CheckForUpdates,
+    Command::ToggleLoop,
+    Command::ToggleMetronome,
+    Command::ImportAudio,
+    Command::RevertProject,
+    Command::RevealProject,
+    Command::RevealBackups,
+    Command::ClearRecent,
+    Command::RescanPlugins,
+    Command::RevealPlugins,
+    Command::ExportSettings,
+    Command::ImportSettings,
+    Command::ResetSettings,
+    Command::RevealSettings,
+    Command::RevealKeyCommands,
+    Command::Help,
+    Command::ReportProblem,
+    Command::RevealCrashReports,
 ];
 
 pub const DEFAULTS: &[(&str, Command)] = &[
@@ -190,7 +229,13 @@ pub struct Binding {
 impl Binding {
     /// Parse "cmd+shift+t" style chords.
     pub fn parse(chord: &str, command: Command) -> Result<Self, String> {
-        let mut b = Binding { key: Key::Escape, cmd: false, shift: false, alt: false, command };
+        let mut b = Binding {
+            key: Key::Escape,
+            cmd: false,
+            shift: false,
+            alt: false,
+            command,
+        };
         let mut key = None;
         for part in chord.split('+').map(|p| p.trim().to_lowercase()) {
             match part.as_str() {
@@ -198,8 +243,14 @@ impl Binding {
                 "shift" => b.shift = true,
                 "alt" | "opt" | "option" => b.alt = true,
                 k => {
-                    let capitalized: String = k.chars().take(1).flat_map(char::to_uppercase).chain(k.chars().skip(1)).collect();
-                    let found = Key::from_name(&capitalized).or_else(|| Key::from_name(&k.to_uppercase()));
+                    let capitalized: String = k
+                        .chars()
+                        .take(1)
+                        .flat_map(char::to_uppercase)
+                        .chain(k.chars().skip(1))
+                        .collect();
+                    let found =
+                        Key::from_name(&capitalized).or_else(|| Key::from_name(&k.to_uppercase()));
                     key = Some(found.ok_or_else(|| format!("unknown key `{k}` in `{chord}`"))?);
                 }
             }
@@ -221,7 +272,13 @@ impl Binding {
     /// ⌘A/C/V/X, ⌘⌫): these wait while one has focus, so typing in a
     /// name or the chat never undoes, pastes clips or deletes a track.
     pub fn yields_to_text(&self) -> bool {
-        self.plain() || (self.cmd && !self.alt && matches!(self.key, Key::Z | Key::A | Key::C | Key::V | Key::X | Key::Backspace))
+        self.plain()
+            || (self.cmd
+                && !self.alt
+                && matches!(
+                    self.key,
+                    Key::Z | Key::A | Key::C | Key::V | Key::X | Key::Backspace
+                ))
     }
 
     /// "⌘⇧T" on macOS, "Ctrl+Shift+T" elsewhere.
@@ -229,15 +286,30 @@ impl Binding {
         let key = match self.key {
             Key::Space => "Space".to_string(),
             Key::Comma => ",".to_string(),
-            Key::Backspace => if cfg!(target_os = "macos") { "⌫".into() } else { "Backspace".into() },
+            Key::Backspace => {
+                if cfg!(target_os = "macos") {
+                    "⌫".into()
+                } else {
+                    "Backspace".into()
+                }
+            }
             k => k.name().to_string(),
         };
         if cfg!(target_os = "macos") {
             // The bundled font has ⌘ but not ⇧ or ⌥, so those are spelled out.
-            format!("{}{}{}{key}", if self.alt { "Opt+" } else { "" }, if self.shift { "Shift+" } else { "" }, if self.cmd { "⌘" } else { "" })
+            format!(
+                "{}{}{}{key}",
+                if self.alt { "Opt+" } else { "" },
+                if self.shift { "Shift+" } else { "" },
+                if self.cmd { "⌘" } else { "" }
+            )
         } else {
             let mut s = String::new();
-            for (on, n) in [(self.cmd, "Ctrl+"), (self.alt, "Alt+"), (self.shift, "Shift+")] {
+            for (on, n) in [
+                (self.cmd, "Ctrl+"),
+                (self.alt, "Alt+"),
+                (self.shift, "Shift+"),
+            ] {
                 if on {
                     s.push_str(n);
                 }
@@ -272,7 +344,13 @@ pub fn path() -> PathBuf {
 
 /// The default keymap as file entries.
 pub fn default_entries() -> Vec<KeyEntry> {
-    DEFAULTS.iter().map(|(k, c)| KeyEntry { keys: (*k).to_string(), command: *c }).collect()
+    DEFAULTS
+        .iter()
+        .map(|(k, c)| KeyEntry {
+            keys: (*k).to_string(),
+            command: *c,
+        })
+        .collect()
 }
 
 /// Parse and check a keymap file's bytes: every chord must parse and none may be bound twice.
@@ -284,14 +362,19 @@ pub fn parse_file(bytes: &[u8]) -> Result<Vec<KeyEntry>, String> {
 
 /// The keymap file's bytes for `entries`.
 pub fn file_bytes(entries: &[KeyEntry]) -> Result<Vec<u8>, String> {
-    serde_json::to_vec_pretty(&KeyFile { bindings: entries.to_vec() }).map_err(|e| e.to_string())
+    serde_json::to_vec_pretty(&KeyFile {
+        bindings: entries.to_vec(),
+    })
+    .map_err(|e| e.to_string())
 }
 
 /// The entries in the keymap file at `path`: `None` when there is none, an
 /// error when it is there but cannot be used.
 pub fn read_file(path: &Path) -> Result<Option<Vec<KeyEntry>>, String> {
     match std::fs::read(path) {
-        Ok(b) => parse_file(&b).map(Some).map_err(|e| format!("{}: {e}", path.display())),
+        Ok(b) => parse_file(&b)
+            .map(Some)
+            .map_err(|e| format!("{}: {e}", path.display())),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(format!("could not read {}: {e}", path.display())),
     }
@@ -299,7 +382,12 @@ pub fn read_file(path: &Path) -> Result<Option<Vec<KeyEntry>>, String> {
 
 impl Keymap {
     pub fn defaults() -> Self {
-        Keymap { bindings: DEFAULTS.iter().map(|(c, k)| Binding::parse(c, *k).expect("default keymap parses")).collect() }
+        Keymap {
+            bindings: DEFAULTS
+                .iter()
+                .map(|(c, k)| Binding::parse(c, *k).expect("default keymap parses"))
+                .collect(),
+        }
     }
 
     /// A keymap from file entries; a chord that does not parse, or one bound twice, is refused.
@@ -307,8 +395,14 @@ impl Keymap {
         let mut bindings: Vec<Binding> = Vec::with_capacity(entries.len());
         for e in entries {
             let b = Binding::parse(&e.keys, e.command)?;
-            if let Some(other) = bindings.iter().find(|o| (o.key, o.cmd, o.shift, o.alt) == (b.key, b.cmd, b.shift, b.alt)) {
-                return Err(format!("`{}` is bound to both {:?} and {:?}", e.keys, other.command, b.command));
+            if let Some(other) = bindings
+                .iter()
+                .find(|o| (o.key, o.cmd, o.shift, o.alt) == (b.key, b.cmd, b.shift, b.alt))
+            {
+                return Err(format!(
+                    "`{}` is bound to both {:?} and {:?}",
+                    e.keys, other.command, b.command
+                ));
             }
             bindings.push(b);
         }
@@ -345,14 +439,25 @@ impl Keymap {
     }
 
     pub fn label(&self, command: Command) -> String {
-        self.bindings.iter().find(|b| b.command == command).map(Binding::label).unwrap_or_default()
+        self.bindings
+            .iter()
+            .find(|b| b.command == command)
+            .map(Binding::label)
+            .unwrap_or_default()
     }
 
     /// The commands pressed this frame. `typing`: a text field has focus.
     pub fn pressed(&self, input: &InputState, typing: bool) -> Vec<Command> {
         let mut out = Vec::new();
         for e in &input.events {
-            if let Event::Key { key, pressed: true, repeat: false, modifiers, .. } = e {
+            if let Event::Key {
+                key,
+                pressed: true,
+                repeat: false,
+                modifiers,
+                ..
+            } = e
+            {
                 if let Some(b) = self.bindings.iter().find(|b| b.matches(*key, *modifiers)) {
                     if !(typing && b.yields_to_text()) {
                         out.push(b.command);
@@ -371,9 +476,18 @@ mod tests {
     #[test]
     fn chords_parse_and_match_exactly() {
         let km = Keymap::defaults();
-        let cmd = Modifiers { command: true, mac_cmd: true, ..Default::default() };
+        let cmd = Modifiers {
+            command: true,
+            mac_cmd: true,
+            ..Default::default()
+        };
         let cmd_shift = Modifiers { shift: true, ..cmd };
-        let hit = |m| km.bindings.iter().find(|b| b.matches(Key::T, m)).map(|b| b.command);
+        let hit = |m| {
+            km.bindings
+                .iter()
+                .find(|b| b.matches(Key::T, m))
+                .map(|b| b.command)
+        };
         assert_eq!(hit(cmd), Some(Command::NewAudioTrack));
         assert_eq!(hit(cmd_shift), Some(Command::NewMidiTrack));
         assert_eq!(hit(Modifiers::default()), None);
@@ -381,30 +495,73 @@ mod tests {
 
     fn press(key: Key, modifiers: Modifiers) -> InputState {
         let mut i = InputState::default();
-        i.events.push(Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers });
+        i.events.push(Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        });
         i
     }
 
     #[test]
     fn cmd_k_toggles_the_chat_even_while_typing_in_it() {
         let km = Keymap::defaults();
-        let cmd = Modifiers { command: true, mac_cmd: true, ..Default::default() };
+        let cmd = Modifiers {
+            command: true,
+            mac_cmd: true,
+            ..Default::default()
+        };
         assert_eq!(km.pressed(&press(Key::K, cmd), false), vec![Command::Chat]);
         assert_eq!(km.pressed(&press(Key::K, cmd), true), vec![Command::Chat]);
-        assert_eq!(km.pressed(&press(Key::K, Modifiers { shift: true, ..cmd }), false), vec![Command::CaptureHardware]);
-        assert_eq!(km.label(Command::Chat), if cfg!(target_os = "macos") { "⌘K" } else { "Ctrl+K" });
+        assert_eq!(
+            km.pressed(&press(Key::K, Modifiers { shift: true, ..cmd }), false),
+            vec![Command::CaptureHardware]
+        );
+        assert_eq!(
+            km.label(Command::Chat),
+            if cfg!(target_os = "macos") {
+                "⌘K"
+            } else {
+                "Ctrl+K"
+            }
+        );
     }
 
     #[test]
     fn typing_keeps_plain_keys_and_editing_chords_from_the_session() {
         let km = Keymap::defaults();
-        let cmd = Modifiers { command: true, mac_cmd: true, ..Default::default() };
-        for (key, m) in [(Key::Space, Modifiers::NONE), (Key::R, Modifiers::NONE), (Key::B, Modifiers::NONE), (Key::Backspace, Modifiers::NONE), (Key::Z, cmd), (Key::V, cmd), (Key::Backspace, cmd)] {
-            assert_eq!(km.pressed(&press(key, m), true), vec![], "{key:?} {m:?} while typing");
-            assert_eq!(km.pressed(&press(key, m), false).len(), 1, "{key:?} {m:?} otherwise");
+        let cmd = Modifiers {
+            command: true,
+            mac_cmd: true,
+            ..Default::default()
+        };
+        for (key, m) in [
+            (Key::Space, Modifiers::NONE),
+            (Key::R, Modifiers::NONE),
+            (Key::B, Modifiers::NONE),
+            (Key::Backspace, Modifiers::NONE),
+            (Key::Z, cmd),
+            (Key::V, cmd),
+            (Key::Backspace, cmd),
+        ] {
+            assert_eq!(
+                km.pressed(&press(key, m), true),
+                vec![],
+                "{key:?} {m:?} while typing"
+            );
+            assert_eq!(
+                km.pressed(&press(key, m), false).len(),
+                1,
+                "{key:?} {m:?} otherwise"
+            );
         }
         // Other chords still work from a text field.
-        assert_eq!(km.pressed(&press(Key::S, cmd), true), vec![Command::SaveProject]);
+        assert_eq!(
+            km.pressed(&press(Key::S, cmd), true),
+            vec![Command::SaveProject]
+        );
     }
 
     #[test]
@@ -413,10 +570,26 @@ mod tests {
         let back = parse_file(&file_bytes(&entries).unwrap()).unwrap();
         assert_eq!(back, entries);
         let km = Keymap::from_entries(&back).unwrap();
-        assert_eq!(km.label(Command::Settings), Keymap::defaults().label(Command::Settings));
-        let clash = vec![KeyEntry { keys: "cmd+t".into(), command: Command::NewAudioTrack }, KeyEntry { keys: "CMD+T".into(), command: Command::Record }];
-        assert!(Keymap::from_entries(&clash).unwrap_err().contains("bound to both"));
-        assert!(parse_file(br#"{"bindings":[{"keys":"cmd+t","command":"NoSuchCommand"}]}"#).is_err());
+        assert_eq!(
+            km.label(Command::Settings),
+            Keymap::defaults().label(Command::Settings)
+        );
+        let clash = vec![
+            KeyEntry {
+                keys: "cmd+t".into(),
+                command: Command::NewAudioTrack,
+            },
+            KeyEntry {
+                keys: "CMD+T".into(),
+                command: Command::Record,
+            },
+        ];
+        assert!(Keymap::from_entries(&clash)
+            .unwrap_err()
+            .contains("bound to both"));
+        assert!(
+            parse_file(br#"{"bindings":[{"keys":"cmd+t","command":"NoSuchCommand"}]}"#).is_err()
+        );
         assert!(parse_file(br#"{"bindings":[{"keys":"cmd+nope","command":"Record"}]}"#).is_err());
         assert!(parse_file(b"not json").is_err());
     }
@@ -427,11 +600,18 @@ mod tests {
         let file = dir.join("keymap.json");
         let mut entries = default_entries();
         entries.retain(|e| e.command != Command::Export);
-        entries.push(KeyEntry { keys: "cmd+alt+e".into(), command: Command::Export });
+        entries.push(KeyEntry {
+            keys: "cmd+alt+e".into(),
+            command: Command::Export,
+        });
         std::fs::write(&file, file_bytes(&entries).unwrap()).unwrap();
         let (km, problem) = Keymap::load_from(&file);
         assert!(problem.is_none());
-        assert_eq!(km.binding(Command::Export).map(|b| (b.key, b.cmd, b.alt, b.shift)), Some((Key::E, true, true, false)));
+        assert_eq!(
+            km.binding(Command::Export)
+                .map(|b| (b.key, b.cmd, b.alt, b.shift)),
+            Some((Key::E, true, true, false))
+        );
         std::fs::write(&file, b"{").unwrap();
         let (km, problem) = Keymap::load_from(&file);
         assert!(problem.unwrap().contains("could not be read"));

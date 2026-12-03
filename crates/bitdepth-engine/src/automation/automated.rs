@@ -13,7 +13,10 @@ pub struct Automated {
 impl Automated {
     /// Automation from `lane`; call [`Automated::prepare`] before `block`.
     pub fn new(lane: LaneReader) -> Self {
-        Self { lane, values: Vec::new() }
+        Self {
+            lane,
+            values: Vec::new(),
+        }
     }
 
     /// Allocate the buffer for blocks of up to `max_block` frames. Call
@@ -27,11 +30,22 @@ impl Automated {
     /// inactive or empty; then the processor uses its manual value and
     /// events. `frames` must not exceed the `max_block` given to
     /// `prepare`. Never allocates.
-    pub fn block(&mut self, transport: &Transport, sample_rate: f64, frames: usize) -> Option<&[f32]> {
+    pub fn block(
+        &mut self,
+        transport: &Transport,
+        sample_rate: f64,
+        frames: usize,
+    ) -> Option<&[f32]> {
         if !transport.playing {
             return None;
         }
         let out = &mut self.values[..frames];
-        self.lane.render(transport.beat(sample_rate), transport.beats_per_frame(sample_rate), out).then_some(&*out)
+        self.lane
+            .render(
+                transport.beat(sample_rate),
+                transport.beats_per_frame(sample_rate),
+                out,
+            )
+            .then_some(&*out)
     }
 }

@@ -40,7 +40,14 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Self {
-        Options { range: Range::Song, main: true, stems: false, format: Format::Pcm24, normalize: Normalize::Off, folder: None }
+        Options {
+            range: Range::Song,
+            main: true,
+            stems: false,
+            format: Format::Pcm24,
+            normalize: Normalize::Off,
+            folder: None,
+        }
     }
 }
 
@@ -58,7 +65,15 @@ impl Options {
             None | Some("song") => Range::Song,
             Some("loop") => Range::Loop,
             Some(v) => {
-                let (a, b) = v.split_once(':').and_then(|(a, b)| Some((a.parse::<f64>().ok().filter(|x| x.is_finite())?, b.parse::<f64>().ok().filter(|x| x.is_finite())?))).ok_or_else(|| format!("range must be song, loop or A:B (beats), not `{v}`"))?;
+                let (a, b) = v
+                    .split_once(':')
+                    .and_then(|(a, b)| {
+                        Some((
+                            a.parse::<f64>().ok().filter(|x| x.is_finite())?,
+                            b.parse::<f64>().ok().filter(|x| x.is_finite())?,
+                        ))
+                    })
+                    .ok_or_else(|| format!("range must be song, loop or A:B (beats), not `{v}`"))?;
                 Range::Beats(a, b)
             }
         };
@@ -72,7 +87,14 @@ impl Options {
             Some("-1") => Normalize::TruePeak,
             Some(v) => return Err(format!("normalize must be none or -1, not `{v}`")),
         };
-        let o = Options { range, main: on("main", true)?, stems: on("stems", false)?, format, normalize, folder: get("folder").filter(|f| !f.is_empty()).map(PathBuf::from) };
+        let o = Options {
+            range,
+            main: on("main", true)?,
+            stems: on("stems", false)?,
+            format,
+            normalize,
+            folder: get("folder").filter(|f| !f.is_empty()).map(PathBuf::from),
+        };
         if !o.main && !o.stems {
             return Err("nothing to export: turn on main or stems".into());
         }

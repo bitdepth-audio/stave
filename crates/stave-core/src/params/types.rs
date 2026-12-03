@@ -464,7 +464,11 @@ impl AnyParam for BoolParam {
         f64::from(u8::from(BoolParam::value(self)))
     }
     fn set_value(&self, value: f64) {
-        let on = if value.is_nan() { self.default } else { value >= 0.5 };
+        let on = if value.is_nan() {
+            self.default
+        } else {
+            value >= 0.5
+        };
         self.value.store(on, Ordering::Release);
     }
     fn normalized(&self) -> f64 {
@@ -646,11 +650,7 @@ impl<T: Params + ?Sized> IndexedParams<T> {
         );
         let bypass =
             (0..table.count()).find(|&i| table.by_index(i).is_some_and(|p| p.meta().flags.bypass));
-        Self {
-            ids,
-            bypass,
-            table,
-        }
+        Self { ids, bypass, table }
     }
 
     /// The wrapped table.
@@ -866,7 +866,11 @@ mod tests {
             // Ids out of declaration order, as authors pick them.
             let params = (0..n)
                 .map(|i| {
-                    let p = FloatParam::new(ParamId((i * 7919) % 100_003), "p", Range::linear(0.0, 1.0));
+                    let p = FloatParam::new(
+                        ParamId((i * 7919) % 100_003),
+                        "p",
+                        Range::linear(0.0, 1.0),
+                    );
                     if i == n - 1 {
                         let mut p = p;
                         p.meta.flags.bypass = true;

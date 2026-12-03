@@ -13,7 +13,7 @@ use std::num::NonZeroUsize;
 
 use stave_core::Event;
 use stave_host::config::{HostConfig, SampleRate};
-use stave_host::realtime::{Controller, Expression, Block, Processor};
+use stave_host::realtime::{Block, Controller, Expression, Processor};
 
 /// The rate and block the formats are opened at.
 pub const RATE: f64 = 48_000.0;
@@ -40,7 +40,12 @@ impl Linked {
     /// Run `frames` frames of silence in, in [`BLOCK`]-frame blocks, with
     /// `notes` and `expression` at their frames from the run's start
     /// (each sorted by frame); returns every output channel.
-    pub fn run(&mut self, frames: usize, notes: &[Event], expression: &[Expression]) -> Vec<Vec<f32>> {
+    pub fn run(
+        &mut self,
+        frames: usize,
+        notes: &[Event],
+        expression: &[Expression],
+    ) -> Vec<Vec<f32>> {
         let layout = self.processor.layout();
         let inputs = vec![vec![0.0f32; BLOCK]; layout.inputs];
         let mut out = vec![vec![0.0f32; frames]; layout.outputs];
@@ -49,16 +54,29 @@ impl Linked {
         while start < frames {
             let n = BLOCK.min(frames - start);
             let due = |f: usize| f >= start && f < start + n;
-            let notes: Vec<Event> =
-                notes.iter().filter(|e| due(e.frame)).map(|e| Event { frame: e.frame - start, ..*e }).collect();
+            let notes: Vec<Event> = notes
+                .iter()
+                .filter(|e| due(e.frame))
+                .map(|e| Event {
+                    frame: e.frame - start,
+                    ..*e
+                })
+                .collect();
             let expression: Vec<Expression> = expression
                 .iter()
                 .filter(|x| due(x.frame as usize))
-                .map(|x| Expression { frame: x.frame - start as u32, ..*x })
+                .map(|x| Expression {
+                    frame: x.frame - start as u32,
+                    ..*x
+                })
                 .collect();
             let ins: Vec<&[f32]> = inputs.iter().map(|c| &c[..n]).collect();
             let mut outs: Vec<&mut [f32]> = block.iter_mut().map(|c| &mut c[..n]).collect();
-            self.processor.process(&ins, &mut outs, &Block::new(&notes, &[]).with_expression(&expression));
+            self.processor.process(
+                &ins,
+                &mut outs,
+                &Block::new(&notes, &[]).with_expression(&expression),
+            );
             for (o, b) in out.iter_mut().zip(&block) {
                 o[start..start + n].copy_from_slice(&b[..n]);
             }
@@ -84,14 +102,24 @@ macro_rules! linked_formats {
         // SAFETY: stave-clap's `clap_entry` is a `clap_plugin_entry`
         // (stave-clap-sys asserts its layout against the C header).
         let entry = unsafe {
-            &*(::core::ptr::addr_of!(plugin::clap_entry) as *const $crate::__host::clap::EntryDescriptor)
+            &*(::core::ptr::addr_of!(plugin::clap_entry)
+                as *const $crate::__host::clap::EntryDescriptor)
         };
-        let (clap, clap_controller) = $crate::__host::clap::ClapInstance::from_entry(entry, $crate::linked::config())
-            .expect("the plugin opens as CLAP")
-            .split();
+        let (clap, clap_controller) =
+            $crate::__host::clap::ClapInstance::from_entry(entry, $crate::linked::config())
+                .expect("the plugin opens as CLAP")
+                .split();
         ::std::vec![
-            $crate::linked::Linked { format: "VST3", processor: ::std::boxed::Box::new(vst3), controller: vst3_controller },
-            $crate::linked::Linked { format: "CLAP", processor: ::std::boxed::Box::new(clap), controller: clap_controller },
+            $crate::linked::Linked {
+                format: "VST3",
+                processor: ::std::boxed::Box::new(vst3),
+                controller: vst3_controller
+            },
+            $crate::linked::Linked {
+                format: "CLAP",
+                processor: ::std::boxed::Box::new(clap),
+                controller: clap_controller
+            },
         ]
     }};
 }

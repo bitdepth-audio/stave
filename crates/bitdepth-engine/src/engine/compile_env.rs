@@ -21,7 +21,10 @@ pub(crate) struct EnvState {
 
 impl SharedEnv {
     pub(crate) fn new(initial: CompileEnv) -> Self {
-        Self(Mutex::new(EnvState { current: initial, latency: HashMap::new() }))
+        Self(Mutex::new(EnvState {
+            current: initial,
+            latency: HashMap::new(),
+        }))
     }
 
     pub(crate) fn lock(&self) -> MutexGuard<'_, EnvState> {

@@ -10,23 +10,23 @@
 mod about;
 mod api;
 mod app;
-mod audio_clip;
-mod channel_strip;
-mod chat;
-#[cfg(test)]
-mod channel_strip_test;
 mod arrange;
+mod audio_clip;
 mod automation;
-mod capture_window;
 mod browser;
 mod bundled_plugins;
+mod capture_window;
+mod channel_strip;
+#[cfg(test)]
+mod channel_strip_test;
+mod chat;
 mod crash;
 mod develop;
 mod device;
 mod dock;
-mod fonts;
 mod export;
 mod finder;
+mod fonts;
 mod graph;
 mod keys;
 mod media;
@@ -71,7 +71,9 @@ impl Args {
         at.map(|i| self.rest.remove(i)).is_some()
     }
     fn value(&mut self, name: &str) -> Result<Option<String>, String> {
-        let Some(i) = self.rest.iter().position(|a| a == name) else { return Ok(None) };
+        let Some(i) = self.rest.iter().position(|a| a == name) else {
+            return Ok(None);
+        };
         if i + 1 >= self.rest.len() {
             return Err(format!("{name} needs a value"));
         }
@@ -117,15 +119,28 @@ fn run() -> Result<(), String> {
                         serde_json::json!({"name": d.name, "uid": d.uid, "inputs": d.input_channels, "outputs": d.output_channels, "sample_rate": d.nominal_sample_rate, "default_input": d.is_default_input, "default_output": d.is_default_output})
                     );
                 } else {
-                    println!("{}{def} — {} in / {} out, {} Hz", d.name, d.input_channels, d.output_channels, d.nominal_sample_rate);
+                    println!(
+                        "{}{def} — {} in / {} out, {} Hz",
+                        d.name, d.input_channels, d.output_channels, d.nominal_sample_rate
+                    );
                 }
             }
             Ok(())
         }
         "open" => {
-            let num = |v: Option<String>, flag: &str, default: u32| -> Result<u32, String> { v.map(|s| s.parse().map_err(|_| format!("{flag} needs a number"))).transpose().map(|v| v.unwrap_or(default)) };
+            let num = |v: Option<String>, flag: &str, default: u32| -> Result<u32, String> {
+                v.map(|s| s.parse().map_err(|_| format!("{flag} needs a number")))
+                    .transpose()
+                    .map(|v| v.unwrap_or(default))
+            };
             let port = num(a.value("--port")?, "--port", 7350)? as u16;
-            let buffer = a.value("--buffer")?.map(|v| v.parse::<u32>().map_err(|_| "--buffer needs a number".to_string())).transpose()?;
+            let buffer = a
+                .value("--buffer")?
+                .map(|v| {
+                    v.parse::<u32>()
+                        .map_err(|_| "--buffer needs a number".to_string())
+                })
+                .transpose()?;
             let headless = a.flag("--headless");
             let no_audio = a.flag("--no-audio");
             let profile = a.value("--profile")?.map(std::path::PathBuf::from);
@@ -148,7 +163,11 @@ fn run() -> Result<(), String> {
                 Err(e) => eprintln!("could not install the Bitdepth plugins: {e}"),
             }
             // Before loading marks this run running: did the last one crash?
-            let crashed = crash::last_crash(&crash::dir(), crash::crashed_since(), &crash::native_reports());
+            let crashed = crash::last_crash(
+                &crash::dir(),
+                crash::crashed_since(),
+                &crash::native_reports(),
+            );
             let st = studio::load(buffer, project)?;
             let api = api::serve(&st, listener)?;
             println!("Bloom engine API at {api}");

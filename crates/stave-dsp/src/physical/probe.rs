@@ -74,6 +74,10 @@ pub(crate) fn peak(y: &[f64], fs: f64, hz: f64, span: f64, start: usize, len: us
     }
     let (l, c, r) = (mag(at(bk - 1)), best, mag(at(bk + 1)));
     let denom = l - 2.0 * c + r;
-    let shift = if denom.abs() > 0.0 { 0.5 * (l - r) / denom } else { 0.0 };
+    let shift = if denom.abs() > 0.0 {
+        0.5 * (l - r) / denom
+    } else {
+        0.0
+    };
     at(bk) + shift * span / f64::from(steps)
 }

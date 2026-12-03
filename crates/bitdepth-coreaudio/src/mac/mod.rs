@@ -6,12 +6,12 @@ mod device_watcher;
 mod devices;
 pub(crate) mod ffi;
 mod format;
+#[cfg(test)]
+mod hardware_tests;
 mod host_time;
 mod io_proc;
 mod latency_query;
 mod listener;
-#[cfg(test)]
-mod hardware_tests;
 mod negotiate;
 mod overload;
 mod property;

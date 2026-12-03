@@ -14,12 +14,15 @@ const OUTPUT: NodeId = NodeId(3);
 fn graph(plugin: Option<&str>, channels: usize) -> GraphDesc {
     let mut g = GraphDesc::new();
     g.add(INPUT, 2, channels, Gain::new(1.0)).set_input(INPUT);
-    g.add(OUTPUT, channels, 2, Gain::new(1.0)).set_output(OUTPUT);
+    g.add(OUTPUT, channels, 2, Gain::new(1.0))
+        .set_output(OUTPUT);
     match plugin {
         Some(name) => {
             let (p, _control) = Insert::open(&vst3(name), RATE, BLOCK).expect("opens");
             // The control may drop here: the processor keeps the plugin open.
-            g.add(INSERT, channels, channels, p).connect(INPUT, INSERT).connect(INSERT, OUTPUT);
+            g.add(INSERT, channels, channels, p)
+                .connect(INPUT, INSERT)
+                .connect(INSERT, OUTPUT);
         }
         None => {
             g.connect(INPUT, OUTPUT);
@@ -46,9 +49,13 @@ fn peak(a: &mut AudioEngine, blocks: usize) -> f32 {
 fn anvil_processes_audio_in_an_engine_graph() {
     for channels in [2, 1] {
         let (mut h, mut a) = Engine::new(EngineConfig::new(RATE, BLOCK));
-        h.submit(graph(Some("BitdepthAnvil"), channels)).expect("compiles");
+        h.submit(graph(Some("BitdepthAnvil"), channels))
+            .expect("compiles");
         let p = peak(&mut a, 40);
-        assert!(p > 1e-3 && p.is_finite(), "{channels}-channel track: peak {p}");
+        assert!(
+            p > 1e-3 && p.is_finite(),
+            "{channels}-channel track: peak {p}"
+        );
     }
 }
 
@@ -58,7 +65,10 @@ fn plugin_latency_reaches_the_compile_report() {
     let (mut h, _a) = Engine::new(EngineConfig::new(RATE, BLOCK));
     let dry = h.submit(graph(None, 2)).expect("compiles").output_latency;
     let (mut h, _a) = Engine::new(EngineConfig::new(RATE, BLOCK));
-    let wet = h.submit(graph(Some("BitdepthMultibandComp"), 2)).expect("compiles").output_latency;
+    let wet = h
+        .submit(graph(Some("BitdepthMultibandComp"), 2))
+        .expect("compiles")
+        .output_latency;
     assert_eq!(dry, 0);
     assert!(wet > 0, "MultibandComp reports latency");
     let (p, _c) = Insert::open(&vst3("BitdepthMultibandComp"), RATE, BLOCK).unwrap();

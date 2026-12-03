@@ -6,7 +6,11 @@ use core::f64::consts::PI;
 const FS: f32 = 48_000.0;
 
 fn clarinet() -> Bore {
-    Bore { length: 0.6, radius: 0.0075, shape: Shape::Cylinder }
+    Bore {
+        length: 0.6,
+        radius: 0.0075,
+        shape: Shape::Cylinder,
+    }
 }
 
 /// The passive bore (no valve flow) heard at the mouthpiece after a
@@ -16,7 +20,9 @@ fn input_response(bore: Bore, len: usize) -> Vec<f64> {
     t.set_embouchure(0.0);
     t.set_output(Output::Mouthpiece);
     t.prepare(FS);
-    (0..len).map(|i| f64::from(t.tick(if i == 0 { 1.0 } else { 0.0 }))).collect()
+    (0..len)
+        .map(|i| f64::from(t.tick(if i == 0 { 1.0 } else { 0.0 })))
+        .collect()
 }
 
 /// The resonances an impulse response rings at, near each theory value.
@@ -36,10 +42,16 @@ fn resonances(y: &[f64], theory: &[f64]) -> Vec<f64> {
 fn cylinder_resonates_at_odd_harmonics() {
     let bore = clarinet();
     let l = bore.length + 0.6133 * bore.radius;
-    let theory: Vec<f64> = (1..=6).map(|n| (2.0 * f64::from(n) - 1.0) * SPEED_OF_SOUND / (4.0 * l)).collect();
+    let theory: Vec<f64> = (1..=6)
+        .map(|n| (2.0 * f64::from(n) - 1.0) * SPEED_OF_SOUND / (4.0 * l))
+        .collect();
     let y = input_response(bore, 12_000);
     let got = resonances(&y, &theory);
-    let worst = got.iter().zip(&theory).map(|(g, t)| cents(*g, *t).abs()).fold(0.0, f64::max);
+    let worst = got
+        .iter()
+        .zip(&theory)
+        .map(|(g, t)| cents(*g, *t).abs())
+        .fold(0.0, f64::max);
     eprintln!("Cylinder L = 0.6 m, a = 7.5 mm: resonances 1–6 {:?} Hz, within {worst:.2} cents of (2n − 1)c/4(L + 0.6133a)", got.iter().map(|f| f.round()).collect::<Vec<_>>());
     assert!(worst < 10.0, "{worst} cents");
     // The even harmonics are anti-resonances: far weaker.
@@ -54,7 +66,11 @@ fn cylinder_resonates_at_odd_harmonics() {
 fn cone_resonates_where_its_truncation_says() {
     let mut report = Vec::new();
     for apex in [0.02, 0.08] {
-        let bore = Bore { length: 0.6, radius: 0.02, shape: Shape::Cone { apex } };
+        let bore = Bore {
+            length: 0.6,
+            radius: 0.02,
+            shape: Shape::Cone { apex },
+        };
         let l = bore.length + 0.6133 * bore.radius;
         // Roots of tan kL′ = −k x₀, written independently: bisect
         // sin kL′ + k x₀ cos kL′ on ((n − ½)π, nπ)/L′.
@@ -78,7 +94,11 @@ fn cone_resonates_where_its_truncation_says() {
         }
         let y = input_response(bore, 12_000);
         let got = resonances(&y, &theory);
-        let worst = got.iter().zip(&theory).map(|(g, t)| cents(*g, *t).abs()).fold(0.0, f64::max);
+        let worst = got
+            .iter()
+            .zip(&theory)
+            .map(|(g, t)| cents(*g, *t).abs())
+            .fold(0.0, f64::max);
         report.push((apex, got, theory, worst));
     }
     for (apex, got, theory, worst) in &report {
@@ -98,10 +118,13 @@ fn cone_resonates_where_its_truncation_says() {
 fn blown(tube: &mut Waveguide, near: f64) -> (f64, f64) {
     tube.set_output(Output::Mouthpiece);
     tube.prepare(FS);
-    let y: Vec<f64> = (0..FS as usize).map(|_| f64::from(tube.tick(0.0))).collect();
+    let y: Vec<f64> = (0..FS as usize)
+        .map(|_| f64::from(tube.tick(0.0)))
+        .collect();
     let tail = &y[FS as usize / 2..];
     let mean = tail.iter().sum::<f64>() / tail.len() as f64;
-    let rms = (tail.iter().map(|v| (v - mean) * (v - mean)).sum::<f64>() / tail.len() as f64).sqrt();
+    let rms =
+        (tail.iter().map(|v| (v - mean) * (v - mean)).sum::<f64>() / tail.len() as f64).sqrt();
     let fs = f64::from(FS);
     let f = peak(tail, fs, near, 0.1 * near, 0, tail.len());
     (rms, f)
@@ -132,11 +155,21 @@ fn reed_blows_at_the_first_resonance() {
 fn lips_lock_to_the_nearest_resonance() {
     // Outward-striking lips sound above their own resonance: tuned a
     // little below a bore resonance, they lock to it.
-    let bore = Bore { length: 1.4, radius: 0.006, shape: Shape::Cylinder };
+    let bore = Bore {
+        length: 1.4,
+        radius: 0.006,
+        shape: Shape::Cylinder,
+    };
     let mut report = Vec::new();
     for n in [2u32, 3, 4] {
         let res = bore.resonance(n) / (2.0 * PI);
-        let mut brass: Waveguide = Waveguide::new(bore, Valve::Lip { frequency: hz((0.9 * res) as f32), q: 20.0 });
+        let mut brass: Waveguide = Waveguide::new(
+            bore,
+            Valve::Lip {
+                frequency: hz((0.9 * res) as f32),
+                q: 20.0,
+            },
+        );
         brass.set_embouchure(0.1);
         brass.set_blow(0.6);
         let (level, pitch) = blown(&mut brass, res);

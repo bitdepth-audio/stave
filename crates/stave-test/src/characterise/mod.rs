@@ -324,10 +324,7 @@ impl Characterise {
 
     /// A hand topology: `make(rate)` returns a ticker that takes the
     /// stimulus at `i / rate` and returns the output then.
-    pub fn stage<T: FnMut(f64) -> f64 + 'static>(
-        self,
-        make: impl Fn(f64) -> T + 'static,
-    ) -> Self {
+    pub fn stage<T: FnMut(f64) -> f64 + 'static>(self, make: impl Fn(f64) -> T + 'static) -> Self {
         Self {
             model: Some(Model::Stage {
                 make: Box::new(move |rate| Box::new(make(rate))),
@@ -438,14 +435,22 @@ impl Characterise {
                     budget,
                 });
             }
-            if !tables.iter().zip(&warps).any(|((r, _), w)| *r == rate && *w == config) {
+            if !tables
+                .iter()
+                .zip(&warps)
+                .any(|((r, _), w)| *r == rate && *w == config)
+            {
                 tables.push((rate, table));
                 warps.push(config);
             }
         }
         let kernels = self.kernels.as_ref().map(|k| {
-            kernels::measure(model, &self.plan, k)
-                .unwrap_or_else(|| panic!("{}: no kernels (no knee, or the sweep did not separate)", self.name))
+            kernels::measure(model, &self.plan, k).unwrap_or_else(|| {
+                panic!(
+                    "{}: no kernels (no knee, or the sweep did not separate)",
+                    self.name
+                )
+            })
         });
         let what = match model {
             Model::Circuit(_) => "Circuit<Dk>",
@@ -476,7 +481,10 @@ impl Characterise {
                 ),
                 _ => format!("{what} on spice/{}.cir", self.deck_name),
             },
-            reference: Some((format!("{} ({})", reference.source, self.target.regenerate()), reference)),
+            reference: Some((
+                format!("{} ({})", reference.source, self.target.regenerate()),
+                reference,
+            )),
             plan: self.plan,
             catalogue: self.catalogue,
             kernels,
@@ -487,7 +495,9 @@ impl Characterise {
 /// The sample library for C13 (DSP.md R22), or why a test that needs it
 /// skips. Checks take their material by role from [`crate::corpus`].
 pub fn sample_library() -> Result<std::path::PathBuf, String> {
-    crate::corpus::Corpus::open().map(|c| c.root).map_err(|s| s.0)
+    crate::corpus::Corpus::open()
+        .map(|c| c.root)
+        .map_err(|s| s.0)
 }
 
 /// `spice/<name>.cir`, parsed.
@@ -514,8 +524,9 @@ impl Row {
         let Some(b) = self.budget else { return false };
         let over = |e: f64, b: f64| e.is_nan() || e > b;
         over(self.measurement.first.error, b.first)
-            || b.second
-                .is_some_and(|s| self.check.second_unit().is_some() && over(self.measurement.second.error, s))
+            || b.second.is_some_and(|s| {
+                self.check.second_unit().is_some() && over(self.measurement.second.error, s)
+            })
     }
 }
 
@@ -552,7 +563,9 @@ impl Characterisation {
 
     /// The row for `check` at `rate`.
     pub fn row(&self, check: Check, rate: f64) -> Option<&Row> {
-        self.rows.iter().find(|r| r.check == check && r.rate == rate)
+        self.rows
+            .iter()
+            .find(|r| r.check == check && r.rate == rate)
     }
 
     /// The worst first error of `check` over a class of rates.
@@ -582,8 +595,16 @@ impl Characterisation {
                 (*rate, role, t.clone())
             })
             .collect();
-        Fingerprint::new(&self.name, &self.model, self.catalogue.as_deref(), tables, self.reference.as_ref().map(|r| r.0.as_str()), None, None)
-            .with_kernels(self.kernels.as_ref().map(kernels::KernelSet::record))
+        Fingerprint::new(
+            &self.name,
+            &self.model,
+            self.catalogue.as_deref(),
+            tables,
+            self.reference.as_ref().map(|r| r.0.as_str()),
+            None,
+            None,
+        )
+        .with_kernels(self.kernels.as_ref().map(kernels::KernelSet::record))
     }
 
     /// Hold the T0 matrix to the committed fingerprint (re-bless with
@@ -592,7 +613,8 @@ impl Characterisation {
     #[track_caller]
     pub fn pinned(self) -> Self {
         if self.skipped.is_none() && self.tier == Tier::T0 {
-            self.fingerprint().pin(&self.plan, self.reference.as_ref().map(|r| &r.1));
+            self.fingerprint()
+                .pin(&self.plan, self.reference.as_ref().map(|r| &r.1));
         }
         self
     }
@@ -653,7 +675,11 @@ impl fmt::Display for Characterisation {
                 "  {mark} {:<22} {:>7.1} kHz {:<4} {:<26} budget {:<24} worst {}{}",
                 r.check.name(),
                 r.rate / 1e3,
-                if r.class == Rates::Oversampled { "os" } else { "host" },
+                if r.class == Rates::Oversampled {
+                    "os"
+                } else {
+                    "host"
+                },
                 error,
                 budget,
                 m.first.at,

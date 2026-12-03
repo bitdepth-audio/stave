@@ -9,11 +9,11 @@
 //! also lands in the instance's event trace (`Telemetry::events`), so a
 //! session's gestures can be checked against the laws they keep.
 
+use core::cell::Cell;
 use std::boxed::Box;
 use std::string::{String, ToString};
 use std::sync::Arc;
 use std::vec::Vec;
-use core::cell::Cell;
 
 use stave_telemetry::{Event, TapId, Telemetry, CAPTURE_LEN};
 
@@ -218,7 +218,10 @@ mod tests {
             self.0.lock().unwrap().push(std::format!("begin {}", id.0));
         }
         fn perform(&self, id: ParamId, value: f64) {
-            self.0.lock().unwrap().push(std::format!("perform {} {value}", id.0));
+            self.0
+                .lock()
+                .unwrap()
+                .push(std::format!("perform {} {value}", id.0));
         }
         fn end(&self, id: ParamId) {
             self.0.lock().unwrap().push(std::format!("end {}", id.0));
@@ -226,10 +229,17 @@ mod tests {
     }
 
     fn rig(presets: Vec<Preset>) -> (PluginController, Arc<Mutex<Vec<String>>>) {
-        let table: Arc<dyn Params> = Arc::new(Drive(FloatParam::new(ParamId(7), "Drive", Range::linear(-12.0, 12.0))));
+        let table: Arc<dyn Params> = Arc::new(Drive(FloatParam::new(
+            ParamId(7),
+            "Drive",
+            Range::linear(-12.0, 12.0),
+        )));
         let log = Log::default();
         let seen = log.0.clone();
-        (PluginController::new(table, Telemetry::new(), presets.into(), Box::new(log)), seen)
+        (
+            PluginController::new(table, Telemetry::new(), presets.into(), Box::new(log)),
+            seen,
+        )
     }
 
     #[test]
@@ -240,9 +250,15 @@ mod tests {
         c.set(ParamId(7), Normalized::new(0.75));
         c.set(ParamId(7), Normalized::new(2.0));
         c.end(ParamId(7));
-        assert_eq!(*log.lock().unwrap(), ["begin 7", "perform 7 6", "perform 7 12", "end 7"]);
+        assert_eq!(
+            *log.lock().unwrap(),
+            ["begin 7", "perform 7 6", "perform 7 12", "end 7"]
+        );
         assert_eq!(c.normalized(ParamId(7)), 1.0);
-        assert_eq!(c.value_text(ParamId(7)), c.param(ParamId(7)).unwrap().format(12.0).as_str());
+        assert_eq!(
+            c.value_text(ParamId(7)),
+            c.param(ParamId(7)).unwrap().format(12.0).as_str()
+        );
     }
 
     #[test]
@@ -274,7 +290,11 @@ mod tests {
     #[test]
     fn every_edit_lands_in_the_event_trace_and_keeps_its_laws() {
         use stave_telemetry::events::{check, quiescent, Recorder};
-        let table: Arc<dyn Params> = Arc::new(Drive(FloatParam::new(ParamId(7), "Drive", Range::linear(-12.0, 12.0))));
+        let table: Arc<dyn Params> = Arc::new(Drive(FloatParam::new(
+            ParamId(7),
+            "Drive",
+            Range::linear(-12.0, 12.0),
+        )));
         let telemetry = Telemetry::new();
         let presets: Arc<[Preset]> = vec![Preset::from_pairs("Hot", &[(ParamId(7), 12.0)])].into();
         let c = PluginController::new(table, telemetry.clone(), presets, Box::new(Log::default()));
@@ -287,7 +307,15 @@ mod tests {
         let trace = rec.trace();
         assert_eq!(
             trace.events(),
-            [Event::Begin(7), Event::Perform(7, 0.75), Event::End(7), Event::Begin(7), Event::Perform(7, 1.0), Event::End(7), Event::Preset(0)]
+            [
+                Event::Begin(7),
+                Event::Perform(7, 0.75),
+                Event::End(7),
+                Event::Begin(7),
+                Event::Perform(7, 1.0),
+                Event::End(7),
+                Event::Preset(0)
+            ]
         );
         assert_eq!(check(&trace), vec![]);
         assert_eq!(quiescent(&trace), Ok(()));

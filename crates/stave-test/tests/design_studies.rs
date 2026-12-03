@@ -39,7 +39,9 @@ fn deck(name: &str) -> Netlist {
 
 /// Third-octave centres, 20 Hz to 20 kHz.
 fn third_octaves() -> Vec<f64> {
-    (0..31).map(|i| 20.0 * 2f64.powf(f64::from(i) / 3.0)).collect()
+    (0..31)
+        .map(|i| 20.0 * 2f64.powf(f64::from(i) / 3.0))
+        .collect()
 }
 
 fn grade(t: Tolerance) -> String {
@@ -51,13 +53,26 @@ fn grade(t: Tolerance) -> String {
 }
 
 /// A study's text: header, parts, then per-quantity lines.
-fn describe(case: &str, model: &str, response: &[f64], scalars: &[(&str, Quantity)], spread: &Spread, slopes: &stave_measure::design::Sensitivity) -> String {
+fn describe(
+    case: &str,
+    model: &str,
+    response: &[f64],
+    scalars: &[(&str, Quantity)],
+    spread: &Spread,
+    slopes: &stave_measure::design::Sensitivity,
+) -> String {
     let mut s = format!("# stave design v1: {case}\n");
     s.push_str("# Written by STAVE_BLESS=1 (crates/stave-test/tests/design_studies.rs); CI diffs it (DSP.md G2, G3).\n");
     let _ = writeln!(s, "model {model}");
     let _ = writeln!(s, "units {} seed {}", spread.units(), spread.seed);
     for a in &spread.advice {
-        let _ = writeln!(s, "part {} {} share {:.9e}", a.parameter, grade(a.tolerance), a.share);
+        let _ = writeln!(
+            s,
+            "part {} {} share {:.9e}",
+            a.parameter,
+            grade(a.tolerance),
+            a.share
+        );
     }
     let _ = writeln!(s, "verdict {}", spread.verdict());
     for (q, hz) in response.iter().enumerate() {
@@ -103,29 +118,60 @@ fn assert_current(case: &str, text: &str) {
     let committed = std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("{}: {e} (bless it: STAVE_BLESS=1)", path.display()));
     let (a, b): (Vec<&str>, Vec<&str>) = (committed.lines().collect(), text.lines().collect());
-    assert_eq!(a.len(), b.len(), "{case}: the study's shape moved (re-bless on purpose)");
+    assert_eq!(
+        a.len(),
+        b.len(),
+        "{case}: the study's shape moved (re-bless on purpose)"
+    );
     for (n, (x, y)) in a.iter().zip(&b).enumerate() {
-        let (wx, wy): (Vec<&str>, Vec<&str>) = (x.split_whitespace().collect(), y.split_whitespace().collect());
+        let (wx, wy): (Vec<&str>, Vec<&str>) = (
+            x.split_whitespace().collect(),
+            y.split_whitespace().collect(),
+        );
         let same = wx.len() == wy.len()
-            && wx.iter().zip(&wy).all(|(p, q)| match (p.parse::<f64>(), q.parse::<f64>()) {
-                (Ok(p), Ok(q)) => (p - q).abs() <= 1e-9_f64.max(1e-6 * p.abs().max(q.abs())),
-                _ => p == q,
-            });
-        assert!(same, "{case}, line {}: committed\n  {x}\nnow\n  {y}\n(re-bless on purpose: STAVE_BLESS=1)", n + 1);
+            && wx
+                .iter()
+                .zip(&wy)
+                .all(|(p, q)| match (p.parse::<f64>(), q.parse::<f64>()) {
+                    (Ok(p), Ok(q)) => (p - q).abs() <= 1e-9_f64.max(1e-6 * p.abs().max(q.abs())),
+                    _ => p == q,
+                });
+        assert!(
+            same,
+            "{case}, line {}: committed\n  {x}\nnow\n  {y}\n(re-bless on purpose: STAVE_BLESS=1)",
+            n + 1
+        );
     }
 }
 
-fn study(case: &str, model: &str, design: &Parts, response: &[f64], scalars: &[(&str, Quantity)], units: usize, seed: u64) -> Spread {
+fn study(
+    case: &str,
+    model: &str,
+    design: &Parts,
+    response: &[f64],
+    scalars: &[(&str, Quantity)],
+    units: usize,
+    seed: u64,
+) -> Spread {
     let bench = &bench();
-    let mut quantities: Vec<Quantity> = response.iter().map(|&hz| Quantity::ResponseDb { hz }).collect();
+    let mut quantities: Vec<Quantity> = response
+        .iter()
+        .map(|&hz| Quantity::ResponseDb { hz })
+        .collect();
     quantities.extend(scalars.iter().map(|(_, q)| *q));
     let slopes = sensitivity(design, &quantities, bench).unwrap();
     let spread = monte_carlo(design, &quantities, units, seed, bench).unwrap();
     println!("{case}: {}", spread.verdict());
     for (name, share) in spread.advice.iter().map(|a| (&a.parameter, a.share)) {
-        println!("  {name}: {:.1} % of the variance it most affects", share * 100.0);
+        println!(
+            "  {name}: {:.1} % of the variance it most affects",
+            share * 100.0
+        );
     }
-    assert_current(case, &describe(case, model, response, scalars, &spread, &slopes));
+    assert_current(
+        case,
+        &describe(case, model, response, scalars, &spread, &slopes),
+    );
     spread
 }
 
@@ -134,8 +180,10 @@ fn tone_stack_ab763() {
     // The deck's two treble legs are one pot, the bass a 250k pot as a
     // rheostat; both at half rotation.
     let mut n = deck("tone_stack_fender_ab763");
-    n.add_variable(Variable::pot("treble", ["rt2", "rt1"], Taper::AUDIO)).unwrap();
-    n.add_variable(Variable::rheostat("rb", 250e3, Taper::AUDIO)).unwrap();
+    n.add_variable(Variable::pot("treble", ["rt2", "rt1"], Taper::AUDIO))
+        .unwrap();
+    n.add_variable(Variable::rheostat("rb", 250e3, Taper::AUDIO))
+        .unwrap();
     let grades = Tolerances::new()
         .resistors(Tolerance::uniform(0.05))
         .capacitors(Tolerance::uniform(0.10))
@@ -158,7 +206,9 @@ fn tone_stack_ab763() {
 #[test]
 fn diode_clipper() {
     let n = deck("diode_clipper");
-    let grades = Tolerances::new().resistors(Tolerance::uniform(0.05)).capacitors(Tolerance::uniform(0.10));
+    let grades = Tolerances::new()
+        .resistors(Tolerance::uniform(0.05))
+        .capacitors(Tolerance::uniform(0.10));
     let design = Parts::new(&n, &grades).drive("v1");
     let spread = study(
         "diode_clipper",

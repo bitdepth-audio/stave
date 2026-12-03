@@ -34,7 +34,12 @@ use crate::units::{semitones, Semitones};
 /// let y = pitch_shift(&x, 48_000.0, semitones(3.0), Reconstruction::Prusa);
 /// assert_eq!(y.len(), x.len());
 /// ```
-pub fn pitch_shift(input: &[f32], sample_rate: f32, shift: Semitones, reconstruction: Reconstruction) -> Vec<f32> {
+pub fn pitch_shift(
+    input: &[f32],
+    sample_rate: f32,
+    shift: Semitones,
+    reconstruction: Reconstruction,
+) -> Vec<f32> {
     let st = f64::from(shift.get()).clamp(-PhaseVocoder::MAX_RANGE, PhaseVocoder::MAX_RANGE);
     if st == 0.0 {
         return input.to_vec();
@@ -51,7 +56,11 @@ pub fn pitch_shift(input: &[f32], sample_rate: f32, shift: Semitones, reconstruc
     let skip = pre + pv.latency() as usize;
     let mut out = Vec::with_capacity(input.len());
     for t in 0..skip + input.len() {
-        let x = t.checked_sub(pre).and_then(|n| input.get(n)).copied().unwrap_or(0.0);
+        let x = t
+            .checked_sub(pre)
+            .and_then(|n| input.get(n))
+            .copied()
+            .unwrap_or(0.0);
         let y = pv.tick(x);
         if t >= skip {
             out.push(y);

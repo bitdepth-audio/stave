@@ -33,12 +33,24 @@ struct Burner<const DECLARED: bool> {
 }
 
 impl<const DECLARED: bool> Plugin for Burner<DECLARED> {
-    const INFO: Info = Info { id: "com.stave.test.burner", name: "Burner", vendor: "stave tests", ..Info::EFFECT };
-    const CPU_BUDGET: Budget = if DECLARED { Budget::per_channel(0.001) } else { Budget::UNDECLARED };
+    const INFO: Info = Info {
+        id: "com.stave.test.burner",
+        name: "Burner",
+        vendor: "stave tests",
+        ..Info::EFFECT
+    };
+    const CPU_BUDGET: Budget = if DECLARED {
+        Budget::per_channel(0.001)
+    } else {
+        Budget::UNDECLARED
+    };
     type Params = WorkParams;
 
     fn new(params: &Arc<WorkParams>, telemetry: &Telemetry) -> Self {
-        Burner { params: params.clone(), cost: CostTaps::new(telemetry, cost_tap_ids!("burn")) }
+        Burner {
+            params: params.clone(),
+            cost: CostTaps::new(telemetry, cost_tap_ids!("burn")),
+        }
     }
 
     fn prepare(&mut self, env: &Environment) {
@@ -77,28 +89,70 @@ fn quick() -> PerfConfig {
 
 #[test]
 fn over_budget_names_the_case_the_worst_knobs_and_the_hotspot() {
-    let cases = [PerfCase { name: "DEFAULTS", set: &[] }];
+    let cases = [PerfCase {
+        name: "DEFAULTS",
+        set: &[],
+    }];
     let report = measure::<Burner<true>>("Burner", &cases, &quick());
     assert_eq!(report.channels, 2);
-    assert_eq!(report.rows.len(), 2, "the declared case and the worst knobs");
+    assert_eq!(
+        report.rows.len(),
+        2,
+        "the declared case and the worst knobs"
+    );
     let worst = report.rows.iter().find(|r| r.name == WORST_KNOBS).unwrap();
     // The search found the knob that costs: 400 steps against 1.
-    assert!(worst.set.iter().any(|(n, v)| n == "Work" && (*v - 1.0).abs() < 1e-9), "{:?}", worst.set);
+    assert!(
+        worst
+            .set
+            .iter()
+            .any(|(n, v)| n == "Work" && (*v - 1.0).abs() < 1e-9),
+        "{:?}",
+        worst.set
+    );
     assert!(worst.ns_per_sample_per_channel > report.rows[0].ns_per_sample_per_channel);
     assert_eq!(worst.stages.first().map(|s| s.name.as_str()), Some("burn"));
-    let verdict = report.verdict().expect("0.001 ns a sample is over any machine");
-    for needle in ["over its CPU budget", "DEFAULTS", WORST_KNOBS, "Work=1", "hotspot: burn"] {
-        assert!(verdict.contains(needle), "{needle:?} missing from:\n{verdict}");
+    let verdict = report
+        .verdict()
+        .expect("0.001 ns a sample is over any machine");
+    for needle in [
+        "over its CPU budget",
+        "DEFAULTS",
+        WORST_KNOBS,
+        "Work=1",
+        "hotspot: burn",
+    ] {
+        assert!(
+            verdict.contains(needle),
+            "{needle:?} missing from:\n{verdict}"
+        );
     }
 }
 
 #[test]
 fn undeclared_reports_and_never_fails() {
-    let report = measure::<Burner<false>>("Burner", &[], &PerfConfig { worst_case: false, ..quick() });
+    let report = measure::<Burner<false>>(
+        "Burner",
+        &[],
+        &PerfConfig {
+            worst_case: false,
+            ..quick()
+        },
+    );
     assert!(!report.budget.is_declared());
     assert_eq!(report.rows.len(), 0);
     assert!(report.verdict().is_none());
-    let report = measure::<Burner<false>>("Burner", &[PerfCase { name: "HOT", set: &[("work", 1.0)] }], &quick());
-    assert!(report.rows.iter().all(|r| r.ns_per_sample_per_channel > 0.0));
+    let report = measure::<Burner<false>>(
+        "Burner",
+        &[PerfCase {
+            name: "HOT",
+            set: &[("work", 1.0)],
+        }],
+        &quick(),
+    );
+    assert!(report
+        .rows
+        .iter()
+        .all(|r| r.ns_per_sample_per_channel > 0.0));
     assert!(report.verdict().is_none(), "no budget, no failure");
 }

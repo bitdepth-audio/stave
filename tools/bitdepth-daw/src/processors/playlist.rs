@@ -52,7 +52,12 @@ impl Playlist {
     /// `regions` in any order.
     pub fn new(mut regions: Vec<Region>) -> Self {
         regions.sort_by_key(|r| r.start);
-        let feed = Feed::new(regions.iter().map(|r| (r.audio.clone(), r.start, r.offset, r.len)).collect());
+        let feed = Feed::new(
+            regions
+                .iter()
+                .map(|r| (r.audio.clone(), r.start, r.offset, r.len))
+                .collect(),
+        );
         Playlist { regions, feed }
     }
 }
@@ -84,7 +89,8 @@ impl Processor for Playlist {
                     }
                     let k0 = a - r.start;
                     let out = &mut out[(a - pos) as usize..(b - pos) as usize];
-                    r.audio.mix_into(c % channels, r.offset + k0, out, |i| r.fade(k0 + i as u64));
+                    r.audio
+                        .mix_into(c % channels, r.offset + k0, out, |i| r.fade(k0 + i as u64));
                 }
             }
         }
@@ -101,7 +107,19 @@ mod tests {
         let (mut l, mut r) = (vec![9.0; n], vec![9.0; n]);
         let ins: [&[f32]; 0] = [];
         let mut outs: [&mut [f32]; 2] = [&mut l, &mut r];
-        let mut cx = ProcessContext { inputs: &ins, outputs: &mut outs, frames: n, events: &[], transport: Transport { playing: true, position: pos, tempo: 120.0, loop_region: None }, pool: &InlinePool };
+        let mut cx = ProcessContext {
+            inputs: &ins,
+            outputs: &mut outs,
+            frames: n,
+            events: &[],
+            transport: Transport {
+                playing: true,
+                position: pos,
+                tempo: 120.0,
+                loop_region: None,
+            },
+            pool: &InlinePool,
+        };
         p.process(&mut cx);
         l
     }
@@ -109,16 +127,36 @@ mod tests {
     #[test]
     fn regions_play_their_stretch_at_their_place() {
         let audio = Audio::resident(vec![(0..100).map(|i| i as f32).collect::<Vec<_>>()]);
-        let mut p = Playlist::new(vec![Region { audio, start: 10, offset: 20, len: 5, fade_in: 0, fade_out: 0 }]);
+        let mut p = Playlist::new(vec![Region {
+            audio,
+            start: 10,
+            offset: 20,
+            len: 5,
+            fade_in: 0,
+            fade_out: 0,
+        }]);
         let out = run(&mut p, 8, 10);
-        assert_eq!(out, vec![0.0, 0.0, 20.0, 21.0, 22.0, 23.0, 24.0, 0.0, 0.0, 0.0]);
+        assert_eq!(
+            out,
+            vec![0.0, 0.0, 20.0, 21.0, 22.0, 23.0, 24.0, 0.0, 0.0, 0.0]
+        );
     }
 
     #[test]
     fn fades_ramp_in_and_out() {
         let audio = Audio::resident(vec![vec![1.0; 10]]);
-        let mut p = Playlist::new(vec![Region { audio, start: 0, offset: 0, len: 10, fade_in: 4, fade_out: 2 }]);
+        let mut p = Playlist::new(vec![Region {
+            audio,
+            start: 0,
+            offset: 0,
+            len: 10,
+            fade_in: 4,
+            fade_out: 2,
+        }]);
         let out = run(&mut p, 0, 10);
-        assert_eq!(out, vec![0.0, 0.25, 0.5, 0.75, 1.0, 1.0, 1.0, 1.0, 1.0, 0.5]);
+        assert_eq!(
+            out,
+            vec![0.0, 0.25, 0.5, 0.75, 1.0, 1.0, 1.0, 1.0, 1.0, 0.5]
+        );
     }
 }

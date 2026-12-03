@@ -8,7 +8,7 @@ use bitdepth_engine::ring::{Consumer, Producer};
 use bitdepth_engine::{EventKind, ProcessContext, Processor};
 use stave_core::event::Event;
 use stave_host::instance::{Layout, Tail};
-use stave_host::realtime::{self as host, Expression, ParamChange, Block};
+use stave_host::realtime::{self as host, Block, Expression, ParamChange};
 
 use super::channels::Channels;
 use super::lane::{ParamLane, MIN_SPACING};
@@ -77,10 +77,20 @@ impl InsertProcessor {
         discrete_outputs: bool,
         links: Links,
     ) -> Self {
-        let Links { sets, echo, delivery, stale } = links;
+        let Links {
+            sets,
+            echo,
+            delivery,
+            stale,
+        } = links;
         let layout = plugin.layout();
         Self {
-            channels: Channels::new(layout.inputs, output_capacity, layout.max_block, discrete_outputs),
+            channels: Channels::new(
+                layout.inputs,
+                output_capacity,
+                layout.max_block,
+                discrete_outputs,
+            ),
             plugin,
             layout,
             params,
@@ -102,7 +112,10 @@ impl InsertProcessor {
     /// before the processor goes to the engine.
     pub fn automate(&mut self, index: u32, lane: LaneReader) -> Result<(), String> {
         if index as usize >= self.params {
-            return Err(format!("no parameter {index}: the plugin has {}", self.params));
+            return Err(format!(
+                "no parameter {index}: the plugin has {}",
+                self.params
+            ));
         }
         self.lanes.retain(|l| l.index != index);
         self.lanes.push(ParamLane::new(index, lane));
@@ -118,7 +131,11 @@ impl InsertProcessor {
             lane.prepare(max_block);
         }
         let per_lane = max_block / MIN_SPACING + 1;
-        self.changes.reserve(SET_CAPACITY.max(self.params).next_power_of_two() + EVENT_CAPACITY + self.lanes.len() * per_lane);
+        self.changes.reserve(
+            SET_CAPACITY.max(self.params).next_power_of_two()
+                + EVENT_CAPACITY
+                + self.lanes.len() * per_lane,
+        );
         self.notes.reserve(EVENT_CAPACITY + MAX_RELEASES);
         self.expression.reserve(EVENT_CAPACITY + MAX_RESETS);
     }
@@ -149,7 +166,10 @@ impl InsertProcessor {
             if set.ticket <= self.delivery.discarded.load(Ordering::Acquire) {
                 continue;
             }
-            let automated = self.lanes.iter().find(|lane| lane.index == set.index && lane.live);
+            let automated = self
+                .lanes
+                .iter()
+                .find(|lane| lane.index == set.index && lane.live);
             if let Some(value) = automated.and_then(ParamLane::current) {
                 // The new touch was overridden in this very block. Even a
                 // held lane with no movement needs to tell the controller.
@@ -166,7 +186,8 @@ impl InsertProcessor {
                     }
                 }
                 _ => {
-                    self.held.translate(e, &mut self.notes, &mut self.expression);
+                    self.held
+                        .translate(e, &mut self.notes, &mut self.expression);
                 }
             }
         }
@@ -179,7 +200,8 @@ impl Processor for InsertProcessor {
     /// a different `sample_rate` marks the insert stale (silent, see
     /// [`InsertControl::needs_reopen`](crate::InsertControl::needs_reopen)).
     fn prepare(&mut self, sample_rate: f64, max_block: usize) {
-        self.stale.store(sample_rate != self.layout.sample_rate, Ordering::Release);
+        self.stale
+            .store(sample_rate != self.layout.sample_rate, Ordering::Release);
         self.engine_block = max_block;
         self.reserve(max_block);
     }
@@ -222,13 +244,19 @@ impl Processor for InsertProcessor {
         while start < cx.frames {
             let end = (start + self.layout.max_block).min(cx.frames);
             let info = transport::info(&cx.transport, self.layout.sample_rate, start);
-            let ctx = Block::new(self.notes.window(start, end), self.changes.window(start, end))
-                .with_expression(self.expression.window(start, end))
-                .with_pool(&pool)
-                .with_transport(&info);
+            let ctx = Block::new(
+                self.notes.window(start, end),
+                self.changes.window(start, end),
+            )
+            .with_expression(self.expression.window(start, end))
+            .with_pool(&pool)
+            .with_transport(&info);
             let plugin = &mut self.plugin;
             let outputs = plugin.layout().outputs;
-            self.channels.run(cx.inputs, cx.outputs, start, end, outputs, |ins, outs| plugin.process(ins, outs, &ctx));
+            self.channels
+                .run(cx.inputs, cx.outputs, start, end, outputs, |ins, outs| {
+                    plugin.process(ins, outs, &ctx)
+                });
             start = end;
         }
         if let Some(ticket) = last {

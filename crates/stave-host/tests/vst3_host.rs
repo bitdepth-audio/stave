@@ -1,14 +1,14 @@
 //! The VST3 host end to end, on a real stave plugin (Tilt) linked
 //! in-process: load sequence, layout, params, processing, state.
 
-use stave_host::param::find;
 use stave_host::instance::Instance;
 use stave_host::note::NoteSchedule;
+use stave_host::param::find;
 use std::num::NonZeroUsize;
 
 use stave_host::config::{HostConfig, SampleRate};
-use stave_host::plugin::{ControllerKind, LoadedPlugin};
 use stave_host::drive::Driver;
+use stave_host::plugin::{ControllerKind, LoadedPlugin};
 use stave_measure::signal::{db_to_amp, Silence, Sine};
 use stave_measure::tone;
 

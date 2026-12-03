@@ -219,14 +219,19 @@ pub(crate) unsafe extern "C" fn config_select<P: ClapExport>(
 /// without one, a CLAP host sends it no notes.
 pub(crate) fn takes_notes<P: Erased>() -> bool {
     use stave_core::Feature as F;
-    let declared = P::INFO
-        .features
-        .iter()
-        .any(|f| matches!(f, F::Instrument | F::Synthesizer | F::Sampler | F::Drum | F::NoteEffect));
+    let declared = P::INFO.features.iter().any(|f| {
+        matches!(
+            f,
+            F::Instrument | F::Synthesizer | F::Sampler | F::Drum | F::NoteEffect
+        )
+    });
     declared || P::LAYOUTS.iter().any(|c| c.input.is_none())
 }
 
-pub(crate) unsafe extern "C" fn note_ports_count<P: ClapExport>(_plugin: *const sys::ClapPlugin, is_input: bool) -> u32 {
+pub(crate) unsafe extern "C" fn note_ports_count<P: ClapExport>(
+    _plugin: *const sys::ClapPlugin,
+    is_input: bool,
+) -> u32 {
     u32::from(is_input && takes_notes::<P>())
 }
 
@@ -238,7 +243,12 @@ pub(crate) unsafe extern "C" fn note_ports_get<P: ClapExport>(
 ) -> bool {
     // SAFETY: host contract (see `wrapper::host`); `info` is null or
     // writable (clap.h).
-    let (inst, info) = unsafe { (Instance::<P>::from_plugin_ptr(plugin), out_param(info, "info")) };
+    let (inst, info) = unsafe {
+        (
+            Instance::<P>::from_plugin_ptr(plugin),
+            out_param(info, "info"),
+        )
+    };
     ffi_entry::<P, _>(
         || false,
         || {

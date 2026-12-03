@@ -8,7 +8,13 @@ fn parse(text: &str) -> Netlist {
 /// Run WDF and DK side by side on `netlist`, `V1` driven by `input`
 /// (or the deck's own stimulus when `drive` is false); the largest
 /// difference relative to the largest output.
-fn against_dk(netlist: &Netlist, drive: bool, rate: f32, frames: usize, input: impl Fn(usize) -> f64) -> f64 {
+fn against_dk(
+    netlist: &Netlist,
+    drive: bool,
+    rate: f32,
+    frames: usize,
+    input: impl Fn(usize) -> f64,
+) -> f64 {
     let mut wdf = Wdf::new(netlist).unwrap();
     let mut dk = Dk::new(netlist).unwrap();
     if drive {
@@ -38,12 +44,17 @@ fn an_rc_lowpass_is_one_tree_and_agrees_with_dk() {
     let s = wdf.structure();
     assert!(s.is_tree(), "{s:?}");
     // V1 + R1 in series, then in parallel with C1 (turned round).
-    assert_eq!((s.series, s.parallel, s.leaves, s.absorbed), (1, 1, 3, 0), "{s:?}");
+    assert_eq!(
+        (s.series, s.parallel, s.leaves, s.absorbed),
+        (1, 1, 3, 0),
+        "{s:?}"
+    );
     let e = against_dk(&netlist, false, 48_000.0, 4_800, |_| 0.0);
     assert!(e < 1e-12, "{e:e}");
 }
 
-const TONE_STACK: &str = "* tone stack\nVI i 0 DC 0 AC 1\nC1 i t 250p\nRT1 t o 125000\nRT2 o b 125000\nR4 i n 100000\n\
+const TONE_STACK: &str =
+    "* tone stack\nVI i 0 DC 0 AC 1\nC1 i t 250p\nRT1 t o 125000\nRT2 o b 125000\nR4 i n 100000\n\
     C2 n b 100n\nRB b j 500000\nRM1 j w 12500\nRM2 w 0 12500\nC3 n w 47n\n.ac dec 20 20 20k\n\
     .control\nwrdata f vm(o)\n.endc";
 
@@ -54,17 +65,24 @@ fn the_tone_stack_needs_an_r_type_root() {
     let netlist = parse(TONE_STACK);
     let wdf = Wdf::new(&netlist).unwrap();
     let s = wdf.structure();
-    assert!(!s.is_tree() && s.ports >= 4 && s.stateful_ports == 3, "{s:?}");
+    assert!(
+        !s.is_tree() && s.ports >= 4 && s.stateful_ports == 3,
+        "{s:?}"
+    );
     let dk = Dk::new(&netlist).unwrap();
     for hz in [20.0, 200.0, 1e3, 5e3, 20e3] {
-        let (a, b) = (wdf.analog_response(hz).unwrap(), dk.analog_response(hz).unwrap());
+        let (a, b) = (
+            wdf.analog_response(hz).unwrap(),
+            dk.analog_response(hz).unwrap(),
+        );
         let e = (a.magnitude() / b.magnitude() - 1.0).abs();
         assert!(e < 1e-11, "{hz} Hz: {e:e}");
         assert!((a.phase() - b.phase()).abs() < 1e-9, "{hz} Hz phase");
     }
 }
 
-const CLIPPER: &str = "clipper\nV1 in 0 0\nR1 in out 2.2k\nC1 out 0 10n\nD1 out 0 DI\nD2 0 out DI\n\
+const CLIPPER: &str =
+    "clipper\nV1 in 0 0\nR1 in out 2.2k\nC1 out 0 10n\nD1 out 0 DI\nD2 0 out DI\n\
     .model DI D(Is=2.52n N=1.752)\n.control\nwrdata f v(out)\n.endc";
 
 /// The diode clipper: a tree facing a one-port nonlinear root, driven
@@ -96,7 +114,11 @@ fn an_rlc_tank_from_initial_conditions_agrees_with_dk() {
 #[test]
 fn an_absorbed_op_amp_agrees_with_dk() {
     let mut netlist = parse("* inverting\nV1 in 0 0\nR1 in m 10k\nRF m out 100k\nCF m out 1n\nRL out 0 10k\n.control\nwrdata f v(out)\n.endc");
-    let (plus, minus, output) = (Node::GROUND, netlist.node("m").unwrap(), netlist.node("out").unwrap());
+    let (plus, minus, output) = (
+        Node::GROUND,
+        netlist.node("m").unwrap(),
+        netlist.node("out").unwrap(),
+    );
     netlist
         .add(
             "u1",
@@ -119,7 +141,8 @@ fn an_absorbed_op_amp_agrees_with_dk() {
 /// What a wave port cannot be is refused by name.
 #[test]
 fn a_negative_resistance_is_refused() {
-    let netlist = parse("* bad\nV1 in 0 1\nR1 in out -1k\nR2 out 0 1k\n.control\nwrdata f v(out)\n.endc");
+    let netlist =
+        parse("* bad\nV1 in 0 1\nR1 in out -1k\nR2 out 0 1k\n.control\nwrdata f v(out)\n.endc");
     match Wdf::new(&netlist) {
         Err(NetlistError::Unsupported { element, reason }) => {
             assert_eq!(element, "r1");
@@ -158,7 +181,9 @@ fn the_scattering_iterative_method_refuses_multi_port_devices() {
     let netlist = parse("* B\nV1 in 0 0\nR1 in out 1k\nB1 out 0 I = {1m*tanh(V(out))}\n.control\nwrdata f v(out)\n.endc");
     let mut wdf = Wdf::new(&netlist).unwrap();
     match wdf.set_nonlinear_root(NonlinearRoot::Scattering) {
-        Err(NetlistError::Unsupported { reason, .. }) => assert!(reason.contains("Newton"), "{reason}"),
+        Err(NetlistError::Unsupported { reason, .. }) => {
+            assert!(reason.contains("Newton"), "{reason}")
+        }
         other => panic!("{other:?}"),
     }
 }

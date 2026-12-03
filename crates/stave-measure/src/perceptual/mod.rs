@@ -69,7 +69,11 @@ pub const VERSIONS: [(&str, u32); 6] = [
 
 /// [`VERSIONS`] as one line: `name/version name/version …`.
 pub fn versions() -> String {
-    VERSIONS.iter().map(|(n, v)| format!("{n}/{v}")).collect::<Vec<_>>().join(" ")
+    VERSIONS
+        .iter()
+        .map(|(n, v)| format!("{n}/{v}"))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// How loud a signal plays: a sine of peak `full_scale` (in the
@@ -104,7 +108,12 @@ impl Playback {
 /// The A-weighting (IEC 61672-1) as an amplitude gain, 1 at 1 kHz.
 pub fn a_weighting(hz: f64) -> f64 {
     let f2 = hz * hz;
-    let (c1, c2, c3, c4) = (20.598_997f64.powi(2), 107.652_65f64.powi(2), 737.862_23f64.powi(2), 12_194.217f64.powi(2));
+    let (c1, c2, c3, c4) = (
+        20.598_997f64.powi(2),
+        107.652_65f64.powi(2),
+        737.862_23f64.powi(2),
+        12_194.217f64.powi(2),
+    );
     let ra = |f2: f64| c4 * f2 * f2 / ((f2 + c1) * ((f2 + c2) * (f2 + c3)).sqrt() * (f2 + c4));
     ra(f2) / ra(1e6)
 }
@@ -129,7 +138,11 @@ pub fn erb_number_hz(e: f64) -> f64 {
 /// over whole periods: every frame sees steady state).
 pub fn tiled(x: &[f64], len: usize) -> Vec<f64> {
     assert!(!x.is_empty(), "nothing to tile");
-    x.iter().copied().cycle().take(len.max(x.len()).div_ceil(x.len()) * x.len()).collect()
+    x.iter()
+        .copied()
+        .cycle()
+        .take(len.max(x.len()).div_ceil(x.len()) * x.len())
+        .collect()
 }
 
 /// The real spectrum of `x` zero-padded to `n` (a power of two).
@@ -150,7 +163,13 @@ mod tests {
     fn a_weighting_matches_iec_61672_table() {
         // IEC 61672-1 Table 3 (nominal, rounded to 0.1 dB): 31.5 Hz −39.4, 100 Hz −19.1,
         // 1 kHz 0, 4 kHz +1.0, 10 kHz −2.5.
-        for (hz, db) in [(31.5, -39.4), (100.0, -19.1), (1_000.0, 0.0), (4_000.0, 1.0), (10_000.0, -2.5)] {
+        for (hz, db) in [
+            (31.5, -39.4),
+            (100.0, -19.1),
+            (1_000.0, 0.0),
+            (4_000.0, 1.0),
+            (10_000.0, -2.5),
+        ] {
             let got = 20.0 * a_weighting(hz).log10();
             assert!((got - db).abs() < 0.15, "{hz} Hz: {got:.2} vs {db}");
         }

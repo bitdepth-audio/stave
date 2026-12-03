@@ -37,8 +37,14 @@ static C: Counting = Counting;
 
 #[test]
 fn workers_do_not_allocate() {
-    for wait in [WaitStrategy::Spin, WaitStrategy::Park, WaitStrategy::HYBRID, WaitStrategy::SpinYield] {
-        let cfg = EngineConfig::new(48_000.0, 64).with_exec(ExecMode::Parallel { workers: 4, wait });
+    for wait in [
+        WaitStrategy::Spin,
+        WaitStrategy::Park,
+        WaitStrategy::HYBRID,
+        WaitStrategy::SpinYield,
+    ] {
+        let cfg =
+            EngineConfig::new(48_000.0, 64).with_exec(ExecMode::Parallel { workers: 4, wait });
         let (mut h, mut a) = Engine::new(cfg);
         let mut g = GraphDesc::new();
         for t in 0..32u64 {
@@ -49,7 +55,8 @@ fn workers_do_not_allocate() {
         }
         // Two processors fanning out to the pool, so helpers run tasks too.
         for f in 0..2u64 {
-            g.add(NodeId(300 + f), 0, 2, Fan::new(8, 5)).connect(NodeId(300 + f), NodeId(1));
+            g.add(NodeId(300 + f), 0, 2, Fan::new(8, 5))
+                .connect(NodeId(300 + f), NodeId(1));
         }
         g.add(NodeId(1), 2, 2, Gain::new(0.1)).set_output(NodeId(1));
         h.submit(g).unwrap();
@@ -67,7 +74,11 @@ fn workers_do_not_allocate() {
             a.process(&[], &mut outs, 64);
         }
         ARMED.store(false, Ordering::SeqCst);
-        assert_eq!(ALLOCS.load(Ordering::SeqCst), 0, "{wait:?}: allocations during steady state");
+        assert_eq!(
+            ALLOCS.load(Ordering::SeqCst),
+            0,
+            "{wait:?}: allocations during steady state"
+        );
         drop((h, a));
     }
 }

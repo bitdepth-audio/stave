@@ -20,7 +20,14 @@ enum SourceChoice {
 }
 
 impl Mixer {
-    pub(super) fn audio_from(&mut self, ui: &mut egui::Ui, width: f32, track: &Track, s: &Snapshot, st: &Shared) {
+    pub(super) fn audio_from(
+        &mut self,
+        ui: &mut egui::Ui,
+        width: f32,
+        track: &Track,
+        s: &Snapshot,
+        st: &Shared,
+    ) {
         let current = if let Some(input) = track.plugin_input {
             let name = s
                 .tracks
@@ -41,23 +48,35 @@ impl Mixer {
                 .to_owned()
         };
         let mut choice = None;
-        let available = track.frozen.is_none() && s.busy != studio::RENDERING && s.busy != "recording";
+        let available =
+            track.frozen.is_none() && s.busy != studio::RENDERING && s.busy != "recording";
         ui.add_enabled_ui(available, |ui| {
             egui::ComboBox::from_id_source("from")
                 .width(width - 8.0)
                 .selected_text(short(&current, 14))
                 .show_ui(ui, |ui| {
-                    if (track.plugin_input.is_some() || track.parked_plugin_input.is_some()) && ui.selectable_label(false, "Disconnect plugin input").clicked() {
+                    if (track.plugin_input.is_some() || track.parked_plugin_input.is_some())
+                        && ui
+                            .selectable_label(false, "Disconnect plugin input")
+                            .clicked()
+                    {
                         choice = Some(SourceChoice::Disconnect);
                     }
                     heading(ui, "Device inputs");
-                    let physical = track.plugin_input.is_none() && track.parked_plugin_input.is_none();
-                    if ui.selectable_label(physical && track.input.is_none(), "Default input").clicked() {
+                    let physical =
+                        track.plugin_input.is_none() && track.parked_plugin_input.is_none();
+                    if ui
+                        .selectable_label(physical && track.input.is_none(), "Default input")
+                        .clicked()
+                    {
                         choice = Some(SourceChoice::Hardware(None));
                     }
                     for port in &s.io.inputs {
                         if ui
-                            .selectable_label(physical && track.input.as_deref() == Some(&port.name), &port.name)
+                            .selectable_label(
+                                physical && track.input.as_deref() == Some(&port.name),
+                                &port.name,
+                            )
                             .clicked()
                         {
                             choice = Some(SourceChoice::Hardware(Some(port.name.clone())));
@@ -68,12 +87,22 @@ impl Mixer {
                         ui.separator();
                         heading(ui, &format!("{} · {}", source.name, insert.name));
                         for bus in 0..insert.stereo_outputs {
-                            let input = PluginInput { track: source.id, insert: insert.uid, bus };
+                            let input = PluginInput {
+                                track: source.id,
+                                insert: insert.uid,
+                                bus,
+                            };
                             let label = format!("Stereo {}", pair(bus));
-                            let assigned = s.tracks.iter().find(|t| t.id != track.id && t.plugin_input == Some(input));
+                            let assigned = s
+                                .tracks
+                                .iter()
+                                .find(|t| t.id != track.id && t.plugin_input == Some(input));
                             let pick = ui.add_enabled(
                                 assigned.is_none(),
-                                egui::SelectableLabel::new(track.plugin_input == Some(input), label),
+                                egui::SelectableLabel::new(
+                                    track.plugin_input == Some(input),
+                                    label,
+                                ),
                             );
                             let pick = if let Some(t) = assigned {
                                 pick.on_disabled_hover_text(format!(
@@ -95,7 +124,9 @@ impl Mixer {
         let result = match choice {
             Some(SourceChoice::Disconnect) => studio::set_plugin_input(st, track.id, None),
             Some(SourceChoice::Hardware(port)) => studio::set_hardware_input(st, track.id, port),
-            Some(SourceChoice::Instrument(input)) => studio::set_plugin_input(st, track.id, Some(input)),
+            Some(SourceChoice::Instrument(input)) => {
+                studio::set_plugin_input(st, track.id, Some(input))
+            }
             None => return,
         };
         if let Err(e) = result {
@@ -111,9 +142,15 @@ impl Mixer {
         st: &Shared,
         width: f32,
     ) {
-        let Some(ins) = track.inserts.first() else { return };
+        let Some(ins) = track.inserts.first() else {
+            return;
+        };
         let multi = track.split_instrument().is_some();
-        if !multi && s.plugins.get(&ins.uid).is_none_or(|l| l.output_buses.len() < 6) {
+        if !multi
+            && s.plugins
+                .get(&ins.uid)
+                .is_none_or(|l| l.output_buses.len() < 6)
+        {
             return;
         }
         heading(ui, "Instrument outs");

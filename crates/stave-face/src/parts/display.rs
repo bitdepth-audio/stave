@@ -141,17 +141,25 @@ pub fn bake_window(cx: &mut Bake<'_>, screen: Rect, radius: f64, lip: f64) {
         material::bezel(lx + r.x, ly + r.y, &win, lip, scale).unwrap_or(([0.0; 3], 0.0))
     });
     cx.image(r.x, r.y, r.w, r.h, img);
-    cx.scene.solid(rrect_path(screen, radius), cx.theme.palette.screen);
+    cx.scene
+        .solid(rrect_path(screen, radius), cx.theme.palette.screen);
 }
 
 /// Lay the glass over a screen (after its live content).
 pub fn glass_over(f: &Frame<'_>, s: &mut Scene, screen: Rect, radius: f64) {
-    let key = sprite_key(("glass", screen.w.to_bits(), screen.h.to_bits(), radius.to_bits()));
+    let key = sprite_key((
+        "glass",
+        screen.w.to_bits(),
+        screen.h.to_bits(),
+        radius.to_bits(),
+    ));
     let scale = f.scale;
     let (w, h) = (screen.w, screen.h);
     let img = f.sprites.get(key, scale, || {
         let win = RRect::new(0.0, 0.0, w, h, radius);
-        material::bake_rgba(w, h, scale, |x, y| material::glass(x, y, &win, scale).unwrap_or(([0.0; 3], 0.0)))
+        material::bake_rgba(w, h, scale, |x, y| {
+            material::glass(x, y, &win, scale).unwrap_or(([0.0; 3], 0.0))
+        })
     });
     s.ops.push(stave_ui::scene::Op::Image {
         at: stave_ui::scene::pt(screen.x, screen.y),

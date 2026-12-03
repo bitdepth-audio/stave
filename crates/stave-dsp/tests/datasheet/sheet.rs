@@ -97,7 +97,11 @@ fn record(name: &str, mut run: impl FnMut() -> f64) {
 /// Median ns/sample over `REPEATS` timed passes (one warm-up pass),
 /// printed with the spread.
 pub fn bench(name: &str, input: &[f32], mut tick: impl FnMut(f32) -> f32) {
-    let input = if timed() { input } else { &input[..NAMING.min(input.len())] };
+    let input = if timed() {
+        input
+    } else {
+        &input[..NAMING.min(input.len())]
+    };
     record(name, || {
         let t0 = Instant::now();
         let mut acc = 0.0f32;
@@ -154,12 +158,18 @@ fn cpu() -> String {
 fn load() -> String {
     let avg = if cfg!(target_os = "macos") {
         // "{ 1.23 1.10 0.98 }"
-        output_of("sysctl", &["-n", "vm.loadavg"]).and_then(|l| l.split_whitespace().nth(1).map(str::to_string))
+        output_of("sysctl", &["-n", "vm.loadavg"])
+            .and_then(|l| l.split_whitespace().nth(1).map(str::to_string))
     } else {
-        std::fs::read_to_string("/proc/loadavg").ok().and_then(|l| l.split_whitespace().next().map(str::to_string))
+        std::fs::read_to_string("/proc/loadavg")
+            .ok()
+            .and_then(|l| l.split_whitespace().next().map(str::to_string))
     };
     let cores = std::thread::available_parallelism().map_or(0, |n| n.get());
-    format!("{} on {cores} cores", avg.unwrap_or_else(|| "unknown".into()))
+    format!(
+        "{} on {cores} cores",
+        avg.unwrap_or_else(|| "unknown".into())
+    )
 }
 
 fn json_str(s: &str) -> String {
@@ -196,14 +206,23 @@ fn to_json(rows: &[Row]) -> String {
         json_str(std::env::consts::ARCH)
     );
     for (key, value) in [
-        ("commit", env("STAVE_DATASHEET_COMMIT").unwrap_or_else(unknown)),
+        (
+            "commit",
+            env("STAVE_DATASHEET_COMMIT").unwrap_or_else(unknown),
+        ),
         ("date", env("STAVE_DATASHEET_DATE").unwrap_or_else(unknown)),
-        ("rustc", output_of("rustc", &["--version"]).unwrap_or_else(unknown)),
+        (
+            "rustc",
+            output_of("rustc", &["--version"]).unwrap_or_else(unknown),
+        ),
         ("load", load()),
     ] {
         let _ = writeln!(s, "  \"{key}\": {},", json_str(&value));
     }
-    let _ = writeln!(s, "  \"samples\": {N},\n  \"repeats\": {REPEATS},\n  \"stages\": [");
+    let _ = writeln!(
+        s,
+        "  \"samples\": {N},\n  \"repeats\": {REPEATS},\n  \"stages\": ["
+    );
     for (i, r) in rows.iter().enumerate() {
         let comma = if i + 1 < rows.len() { "," } else { "" };
         let _ = writeln!(
@@ -247,10 +266,16 @@ pub fn finish() {
     let names: Vec<String> = rows.iter().map(|r| r.stage.clone()).collect();
     let mut seen = BTreeSet::new();
     for n in &names {
-        assert!(seen.insert(n), "the datasheet benches \"{n}\" twice: each stage needs its own name");
+        assert!(
+            seen.insert(n),
+            "the datasheet benches \"{n}\" twice: each stage needs its own name"
+        );
     }
     if std::env::var_os("STAVE_DATASHEET_WRITE").is_some() {
-        assert!(timed(), "STAVE_DATASHEET_WRITE needs a release build: run scripts/datasheet.sh");
+        assert!(
+            timed(),
+            "STAVE_DATASHEET_WRITE needs a release build: run scripts/datasheet.sh"
+        );
         std::fs::write(data_path(), to_json(&rows)).expect("write datasheet.json");
         println!("wrote {}", data_path().display());
         return;
@@ -261,7 +286,7 @@ pub fn finish() {
     let stale: Vec<&String> = committed.iter().filter(|n| !names.contains(n)).collect();
     assert!(
         missing.is_empty() && stale.is_empty(),
-"\n\ncrates/stave-dsp/datasheet.json is out of step with tests/datasheet.rs.\n  \
+        "\n\ncrates/stave-dsp/datasheet.json is out of step with tests/datasheet.rs.\n  \
          benched but not in the data: {missing:?}\n  \
          in the data but no longer benched: {stale:?}\n\
          Every bench(..) line needs its row (the docs' Cost page is generated from the file).\n\

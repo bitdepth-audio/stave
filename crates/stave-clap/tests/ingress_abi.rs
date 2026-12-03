@@ -32,7 +32,10 @@ impl Erased for Passthrough {
     }
 
     fn process(&mut self, block: &mut Block<'_>) {
-        let chans = block.output().channel_count().min(block.input().channel_count());
+        let chans = block
+            .output()
+            .channel_count()
+            .min(block.input().channel_count());
         for c in 0..chans {
             for f in 0..block.frames() {
                 block.output().channel_mut(c)[f] = block.input().channel(c)[f];
@@ -46,7 +49,11 @@ impl stave_clap::wrapper::ClapExport for Passthrough {}
 stave_clap::export_clap!(Passthrough);
 
 /// Claims one byte more than the buffer it was handed (writing none).
-unsafe extern "C" fn read_too_much(_stream: *const ClapIstream, _buffer: *mut c_void, size: u64) -> i64 {
+unsafe extern "C" fn read_too_much(
+    _stream: *const ClapIstream,
+    _buffer: *mut c_void,
+    size: u64,
+) -> i64 {
     size as i64 + 1
 }
 
@@ -95,7 +102,11 @@ fn a_stream_read_past_the_buffer_is_refused_and_the_instance_keeps_running() {
         let get_factory = clap_entry.get_factory.unwrap();
         let factory = get_factory(CLAP_PLUGIN_FACTORY_ID.as_ptr()).cast::<ClapPluginFactory>();
         let create = (*factory).create_plugin.unwrap();
-        let plugin = create(factory, ptr::null(), c"com.stave.test.ingress-clap".as_ptr());
+        let plugin = create(
+            factory,
+            ptr::null(),
+            c"com.stave.test.ingress-clap".as_ptr(),
+        );
         assert!(((*plugin).init.unwrap())(plugin));
         assert!(((*plugin).activate.unwrap())(plugin, 48_000.0, 1, 64));
         assert!(((*plugin).start_processing.unwrap())(plugin));
@@ -106,7 +117,10 @@ fn a_stream_read_past_the_buffer_is_refused_and_the_instance_keeps_running() {
             ctx: ptr::null_mut(),
             read: Some(read_too_much),
         };
-        assert!(!(state.load.unwrap())(plugin, &stream), "an over-long read was accepted");
+        assert!(
+            !(state.load.unwrap())(plugin, &stream),
+            "an over-long read was accepted"
+        );
         assert_eq!(
             process_one_block(plugin),
             CLAP_PROCESS_CONTINUE,

@@ -19,8 +19,8 @@
 use std::f64::consts::TAU;
 
 use super::excitation::{Excitation, Tone};
-use crate::spectrum::fft;
 use super::period::Period;
+use crate::spectrum::fft;
 
 /// A multisine's phase law.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]

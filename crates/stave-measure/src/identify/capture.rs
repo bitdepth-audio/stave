@@ -9,7 +9,9 @@
 use std::fmt::Write as _;
 
 use super::hammerstein::stimulus;
-use super::periodic::{multisine, oversampled, resample, spectrum, steady_state, waveform, Record, Records, Seeded};
+use super::periodic::{
+    multisine, oversampled, resample, spectrum, steady_state, waveform, Record, Records, Seeded,
+};
 use crate::suite::sweep::Sweep;
 use crate::suite::Complex;
 
@@ -219,7 +221,12 @@ impl Capture {
                 }
                 Segment::Sweep { start, .. } => (start, self.sweep_samples(self.rate)),
                 Segment::Bursts { start, .. } => (start, self.bursts(self.rate)),
-                Segment::Program { start, .. } => (start, self.program.as_ref().map_or_else(Vec::new, |p| p.samples.clone())),
+                Segment::Program { start, .. } => (
+                    start,
+                    self.program
+                        .as_ref()
+                        .map_or_else(Vec::new, |p| p.samples.clone()),
+                ),
             };
             out.resize(start, 0.0);
             out.extend(data);
@@ -243,7 +250,12 @@ impl Capture {
             spectrum(&p)
         };
         let (sx, sy) = (pad(&x), pad(recorded));
-        let c = waveform(&sx.iter().zip(&sy).map(|(a, b)| a.conj() * *b).collect::<Vec<_>>());
+        let c = waveform(
+            &sx.iter()
+                .zip(&sy)
+                .map(|(a, b)| a.conj() * *b)
+                .collect::<Vec<_>>(),
+        );
         (0..=max_lag.min(n - 1))
             .max_by(|&a, &b| c[a].abs().total_cmp(&c[b].abs()))
             .unwrap_or(0)
@@ -258,7 +270,13 @@ impl Capture {
             recorded
                 .get(s..s + len)
                 .map(<[f64]>::to_vec)
-                .ok_or_else(|| format!("the recording ends before the {what} (needs {} samples, has {})", s + len, recorded.len()))
+                .ok_or_else(|| {
+                    format!(
+                        "the recording ends before the {what} (needs {} samples, has {})",
+                        s + len,
+                        recorded.len()
+                    )
+                })
         };
         let mut records = Vec::new();
         let mut sweep = None;
@@ -267,14 +285,23 @@ impl Capture {
         for seg in self.layout() {
             match seg {
                 Segment::Multisine { rms, seed, start } => {
-                    let input = multisine(self.period, self.rate, self.low_hz, self.high_hz, rms, seed);
-                    let output = slice(start + self.settle * self.period, self.period, "multisines")?;
+                    let input =
+                        multisine(self.period, self.rate, self.low_hz, self.high_hz, rms, seed);
+                    let output =
+                        slice(start + self.settle * self.period, self.period, "multisines")?;
                     records.push(Record { input, output, rms });
                 }
-                Segment::Sweep { start, len } => sweep = Some((self.sweep_samples(self.rate), slice(start, len, "sweep")?)),
-                Segment::Bursts { start, len } => bursts = Some((self.bursts(self.rate), slice(start, len, "bursts")?)),
+                Segment::Sweep { start, len } => {
+                    sweep = Some((self.sweep_samples(self.rate), slice(start, len, "sweep")?))
+                }
+                Segment::Bursts { start, len } => {
+                    bursts = Some((self.bursts(self.rate), slice(start, len, "bursts")?))
+                }
                 Segment::Program { start, len } => {
-                    let input = self.program.as_ref().map_or_else(Vec::new, |p| p.samples.clone());
+                    let input = self
+                        .program
+                        .as_ref()
+                        .map_or_else(Vec::new, |p| p.samples.clone());
                     program = (input, slice(start, len, "program material")?);
                 }
             }
@@ -303,15 +330,23 @@ impl Capture {
     /// segment is band-limit interpolated up to it and the response
     /// brought back down — the anti-aliased measurement a perfect
     /// interface would make. Factor 1 runs the system as a plugin runs.
-    pub fn run(&self, factor: usize, mut make: impl FnMut() -> Box<dyn FnMut(f64) -> f64>) -> Measurements {
-        assert!(factor.is_power_of_two(), "oversampling factor {factor} is not a power of two");
+    pub fn run(
+        &self,
+        factor: usize,
+        mut make: impl FnMut() -> Box<dyn FnMut(f64) -> f64>,
+    ) -> Measurements {
+        assert!(
+            factor.is_power_of_two(),
+            "oversampling factor {factor} is not a power of two"
+        );
         let mut records = Vec::new();
         {
             let mut system = oversampled(factor, self.settle, &mut make);
             for &db in &self.levels_db {
                 let rms = self.rms(db);
                 for seed in 1..=self.realisations {
-                    let input = multisine(self.period, self.rate, self.low_hz, self.high_hz, rms, seed);
+                    let input =
+                        multisine(self.period, self.rate, self.low_hz, self.high_hz, rms, seed);
                     let output = system(&input);
                     records.push(Record { input, output, rms });
                 }
@@ -356,7 +391,12 @@ impl Capture {
 
     /// The design as `key value` lines (the stimulus file's sidecar).
     pub fn describe(&self) -> String {
-        let list = |v: &[f64]| v.iter().map(|x| format!("{x}")).collect::<Vec<_>>().join(" ");
+        let list = |v: &[f64]| {
+            v.iter()
+                .map(|x| format!("{x}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
         let mut s = String::from("# stave-fit capture v1\n");
         let _ = writeln!(s, "rate {}", self.rate);
         let _ = writeln!(s, "period {}", self.period);
@@ -365,7 +405,11 @@ impl Capture {
         let _ = writeln!(s, "band {} {}", self.low_hz, self.high_hz);
         let _ = writeln!(s, "reference {:e}", self.reference);
         let _ = writeln!(s, "levels {}", list(&self.levels_db));
-        let _ = writeln!(s, "sweep {} {} {} {}", self.sweep_db, self.sweep_low_hz, self.sweep_high_hz, self.sweep_seconds);
+        let _ = writeln!(
+            s,
+            "sweep {} {} {} {}",
+            self.sweep_db, self.sweep_low_hz, self.sweep_high_hz, self.sweep_seconds
+        );
         let _ = writeln!(s, "bursts {}", list(&self.bursts_db));
         let _ = writeln!(s, "gap {}", self.gap);
         if let Some(p) = &self.program {
@@ -378,7 +422,11 @@ impl Capture {
     pub fn parse(text: &str) -> Result<Self, String> {
         let mut c = Self::standard(48_000.0, 0.1);
         let mut seen = 0;
-        for line in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
+        for line in text
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        {
             if let Some(rest) = line.strip_prefix("program ") {
                 let (len, name) = rest.trim().split_once(' ').unwrap_or((rest.trim(), ""));
                 let len: usize = len.parse().map_err(|e| format!("program: {len}: {e}"))?;
@@ -393,7 +441,11 @@ impl Capture {
             let v: Vec<f64> = words
                 .map(|w| w.parse::<f64>().map_err(|e| format!("{key}: {w}: {e}")))
                 .collect::<Result<_, _>>()?;
-            let one = |i: usize| v.get(i).copied().ok_or_else(|| format!("{key}: too few values"));
+            let one = |i: usize| {
+                v.get(i)
+                    .copied()
+                    .ok_or_else(|| format!("{key}: too few values"))
+            };
             match key {
                 "rate" => c.rate = one(0)?,
                 "period" => c.period = one(0)? as usize,
@@ -402,7 +454,10 @@ impl Capture {
                 "band" => (c.low_hz, c.high_hz) = (one(0)?, one(1)?),
                 "reference" => c.reference = one(0)?,
                 "levels" => c.levels_db = v.clone(),
-                "sweep" => (c.sweep_db, c.sweep_low_hz, c.sweep_high_hz, c.sweep_seconds) = (one(0)?, one(1)?, one(2)?, one(3)?),
+                "sweep" => {
+                    (c.sweep_db, c.sweep_low_hz, c.sweep_high_hz, c.sweep_seconds) =
+                        (one(0)?, one(1)?, one(2)?, one(3)?)
+                }
                 "bursts" => c.bursts_db = v.clone(),
                 "gap" => c.gap = one(0)?,
                 other => return Err(format!("unknown key {other}")),
@@ -431,10 +486,17 @@ mod tests {
         assert_eq!(Capture::parse(&c.describe()).unwrap(), c);
         c.program = Some(Program {
             name: "drums_loop#0 a loop".into(),
-            samples: (0..3_000).map(|i| (f64::from(i) * 0.01).sin() * 0.2).collect(),
+            samples: (0..3_000)
+                .map(|i| (f64::from(i) * 0.01).sin() * 0.2)
+                .collect(),
         });
         let mut back = Capture::parse(&c.describe()).unwrap();
-        assert_eq!(back.program.as_ref().map(|p| (p.name.as_str(), p.samples.len())), Some(("drums_loop#0 a loop", 3_000)));
+        assert_eq!(
+            back.program
+                .as_ref()
+                .map(|p| (p.name.as_str(), p.samples.len())),
+            Some(("drums_loop#0 a loop", 3_000))
+        );
         back.program.clone_from(&c.program);
         assert_eq!(back, c);
         let x = c.samples();
@@ -445,16 +507,27 @@ mod tests {
         assert_eq!(lag, 37);
         let m = c.read(&rec, lag).unwrap();
         let r = &m.records.records[0];
-        let worst = r.input.iter().zip(&r.output).fold(0.0f64, |w, (a, b)| w.max((-(0.5 * a - 0.1 * a * a) - b).abs()));
+        let worst = r.input.iter().zip(&r.output).fold(0.0f64, |w, (a, b)| {
+            w.max((-(0.5 * a - 0.1 * a * a) - b).abs())
+        });
         assert!(worst < 1e-15, "{worst}");
         let p = &c.program.as_ref().unwrap().samples;
         assert_eq!(&m.program_input, p);
-        let worst = p.iter().zip(&m.program_output).fold(0.0f64, |w, (a, b)| w.max((-(0.5 * a - 0.1 * a * a) - b).abs()));
+        let worst = p.iter().zip(&m.program_output).fold(0.0f64, |w, (a, b)| {
+            w.max((-(0.5 * a - 0.1 * a * a) - b).abs())
+        });
         assert!(worst < 1e-15, "{worst}");
         assert!(c.read(&rec[..rec.len() / 2], lag).is_err());
         // Run directly: the program comes back through the system too.
         let direct = c.run(2, || Box::new(|x: f64| 0.5 * x));
-        let worst = direct.program_input.iter().zip(&direct.program_output).fold(0.0f64, |w, (a, b)| w.max((0.5 * a - b).abs()));
-        assert!(direct.program_output.len() == 3_000 && worst < 1e-9, "{worst}");
+        let worst = direct
+            .program_input
+            .iter()
+            .zip(&direct.program_output)
+            .fold(0.0f64, |w, (a, b)| w.max((0.5 * a - b).abs()));
+        assert!(
+            direct.program_output.len() == 3_000 && worst < 1e-9,
+            "{worst}"
+        );
     }
 }

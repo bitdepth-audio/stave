@@ -201,9 +201,17 @@ pub enum ElementKind {
         ota: BipolarPair,
     },
     /// SPICE `B … I = {expr}`.
-    BehaviouralCurrent { a: Node, b: Node, expression: Expr },
+    BehaviouralCurrent {
+        a: Node,
+        b: Node,
+        expression: Expr,
+    },
     /// SPICE `B … V = {expr}`.
-    BehaviouralVoltage { a: Node, b: Node, expression: Expr },
+    BehaviouralVoltage {
+        a: Node,
+        b: Node,
+        expression: Expr,
+    },
 }
 
 /// An independent source: its DC value, its AC magnitude (small-signal
@@ -458,8 +466,12 @@ impl Netlist {
                     mosfet.bulk_drain_capacitance.zero_bias_farads = 0.0;
                     mosfet.bulk_source_capacitance.zero_bias_farads = 0.0;
                 }
-                ElementKind::Triode { capacitances, .. } => *capacitances = triode::Interelectrode::NONE,
-                ElementKind::Pentode { capacitances, .. } => *capacitances = pentode::Interelectrode::NONE,
+                ElementKind::Triode { capacitances, .. } => {
+                    *capacitances = triode::Interelectrode::NONE
+                }
+                ElementKind::Pentode { capacitances, .. } => {
+                    *capacitances = pentode::Interelectrode::NONE
+                }
                 _ => {}
             }
         }
@@ -530,10 +542,15 @@ impl fmt::Display for NetlistError {
             Self::UnknownElement { name } => write!(f, "no element {name}"),
             Self::Unsupported { element, reason } => write!(f, "{element}: {reason}"),
             Self::Singular { analysis } => {
-                write!(f, "the {analysis} equations are singular (floating node or source loop?)")
+                write!(
+                    f,
+                    "the {analysis} equations are singular (floating node or source loop?)"
+                )
             }
             Self::NoProbe => write!(f, "no probe: the deck writes no output and none was given"),
-            Self::NoOperatingPoint => write!(f, "no operating point: Newton and source stepping failed"),
+            Self::NoOperatingPoint => {
+                write!(f, "no operating point: Newton and source stepping failed")
+            }
         }
     }
 }

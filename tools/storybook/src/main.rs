@@ -50,7 +50,10 @@ use stave_storybook::stories;
 
 fn screenshot(dir: PathBuf, scale: f64) {
     std::fs::create_dir_all(&dir).expect("create screenshot dir");
-    let names: Vec<String> = stories::all(&StoryController::new().params).into_iter().map(|(n, _)| n).collect();
+    let names: Vec<String> = stories::all(&StoryController::new().params)
+        .into_iter()
+        .map(|(n, _)| n)
+        .collect();
     for (i, name) in names.iter().enumerate() {
         let controller = StoryController::new();
         controller.freeze(1.7);
@@ -63,10 +66,22 @@ fn screenshot(dir: PathBuf, scale: f64) {
         }
         let mut canvas = stave_raster::Canvas::new(0, 0);
         let t0 = std::time::Instant::now();
-        rt.render(&controller, scale, controller.time(), &mut canvas, &mut *text(scale));
+        rt.render(
+            &controller,
+            scale,
+            controller.time(),
+            &mut canvas,
+            &mut *text(scale),
+        );
         let first = t0.elapsed();
         let t1 = std::time::Instant::now();
-        rt.render(&controller, scale, controller.time(), &mut canvas, &mut *text(scale));
+        rt.render(
+            &controller,
+            scale,
+            controller.time(),
+            &mut canvas,
+            &mut *text(scale),
+        );
         let frame = t1.elapsed();
         let path = dir.join(format!("story_{name}.png"));
         std::fs::write(&path, stave_raster::png::encode(&canvas)).expect("write png");
@@ -106,7 +121,10 @@ fn main() {
         .and_then(|s| s.parse().ok())
         .unwrap_or(2.0);
     if let Some(i) = args.iter().position(|a| a == "--screenshot") {
-        let dir = args.get(i + 1).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("build/storybook"));
+        let dir = args
+            .get(i + 1)
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("build/storybook"));
         screenshot(dir, scale);
         return;
     }

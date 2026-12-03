@@ -27,26 +27,46 @@ pub type Training = Arc<Mutex<TrainState>>;
 
 /// The trainer project: `BITDEPTH_TRAINER`, else the source tree's.
 fn trainer_dir() -> Option<PathBuf> {
-    std::env::var_os("BITDEPTH_TRAINER").map(PathBuf::from).or_else(|| {
-        let home = PathBuf::from(std::env::var_os("HOME")?);
-        Some(home.join("projects/stave/tools/replica-train"))
-    }).filter(|d| d.join("pyproject.toml").exists())
+    std::env::var_os("BITDEPTH_TRAINER")
+        .map(PathBuf::from)
+        .or_else(|| {
+            let home = PathBuf::from(std::env::var_os("HOME")?);
+            Some(home.join("projects/stave/tools/replica-train"))
+        })
+        .filter(|d| d.join("pyproject.toml").exists())
 }
 
 /// `uv`, where Homebrew or the installer put it (apps don't get a shell's PATH).
 fn uv() -> Option<PathBuf> {
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
-    [PathBuf::from("/opt/homebrew/bin/uv"), PathBuf::from("/usr/local/bin/uv"), home.join(".local/bin/uv"), home.join(".cargo/bin/uv")].into_iter().find(|p| p.exists())
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_default();
+    [
+        PathBuf::from("/opt/homebrew/bin/uv"),
+        PathBuf::from("/usr/local/bin/uv"),
+        home.join(".local/bin/uv"),
+        home.join(".cargo/bin/uv"),
+    ]
+    .into_iter()
+    .find(|p| p.exists())
 }
 
 /// Train a model from capture folder `capture` for at most `minutes`.
-pub fn start_training(training: &Training, capture: &Path, arch: &str, minutes: u32) -> Result<(), String> {
+pub fn start_training(
+    training: &Training,
+    capture: &Path,
+    arch: &str,
+    minutes: u32,
+) -> Result<(), String> {
     if training.lock().unwrap().running {
         return Err("a model is already training".into());
     }
-    let dir = trainer_dir().ok_or("the Replica trainer is not installed (set BITDEPTH_TRAINER to its folder)")?;
+    let dir = trainer_dir()
+        .ok_or("the Replica trainer is not installed (set BITDEPTH_TRAINER to its folder)")?;
     let uv = uv().ok_or("training needs uv (brew install uv)")?;
-    let name = capture.file_name().map_or("model".into(), |n| n.to_string_lossy().into_owned());
+    let name = capture
+        .file_name()
+        .map_or("model".into(), |n| n.to_string_lossy().into_owned());
     let out = captures_dir().join(format!("{name}.replica.json"));
     let mut child = Command::new(uv)
         .arg("run")
@@ -54,19 +74,41 @@ pub fn start_training(training: &Training, capture: &Path, arch: &str, minutes: 
         .arg(&dir)
         .arg("replica-train")
         .arg(capture)
-        .args(["--arch", arch, "--minutes", &minutes.to_string(), "--max-gb", "4", "--out"])
+        .args([
+            "--arch",
+            arch,
+            "--minutes",
+            &minutes.to_string(),
+            "--max-gb",
+            "4",
+            "--out",
+        ])
         .arg(&out)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("could not start the trainer: {e}"))?;
-    *training.lock().unwrap() = TrainState { running: true, line: "Starting…".into(), ..TrainState::default() };
+    *training.lock().unwrap() = TrainState {
+        running: true,
+        line: "Starting…".into(),
+        ..TrainState::default()
+    };
     let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
     let t = training.clone();
     std::thread::Builder::new()
         .name("bitdepth-train".into())
         .spawn(move || {
-            let errors = std::thread::spawn(move || stderr.map(|e| BufReader::new(e).lines().map_while(Result::ok).collect::<Vec<_>>().join("\n")).unwrap_or_default());
+            let errors = std::thread::spawn(move || {
+                stderr
+                    .map(|e| {
+                        BufReader::new(e)
+                            .lines()
+                            .map_while(Result::ok)
+                            .collect::<Vec<_>>()
+                            .join("\n")
+                    })
+                    .unwrap_or_default()
+            });
             if let Some(o) = stdout {
                 for line in BufReader::new(o).lines().map_while(Result::ok) {
                     t.lock().unwrap().line = line;
@@ -78,7 +120,15 @@ pub fn start_training(training: &Training, capture: &Path, arch: &str, minutes: 
             s.running = false;
             match status {
                 Ok(st) if st.success() => s.model = Some(out.display().to_string()),
-                Ok(_) => s.error = Some(err_text.lines().last().unwrap_or("the trainer failed").to_string()),
+                Ok(_) => {
+                    s.error = Some(
+                        err_text
+                            .lines()
+                            .last()
+                            .unwrap_or("the trainer failed")
+                            .to_string(),
+                    )
+                }
                 Err(e) => s.error = Some(e.to_string()),
             }
         })

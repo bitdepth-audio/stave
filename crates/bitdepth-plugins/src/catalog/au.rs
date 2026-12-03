@@ -13,7 +13,11 @@ pub fn infos() -> Vec<PluginInfo> {
     stave_host::au::components()
         .into_iter()
         .map(|c| PluginInfo {
-            kind: if c.is_instrument() { Kind::Instrument } else { Kind::Effect },
+            kind: if c.is_instrument() {
+                Kind::Instrument
+            } else {
+                Kind::Effect
+            },
             id: PluginId::AudioUnit(c.codes),
             name: c.name,
             vendor: c.manufacturer,

@@ -18,7 +18,7 @@
 use std::sync::Arc;
 
 use crate::instance::{Layout, Tail};
-use crate::realtime::{block_length, ParamChange, ParamInfo, Block, Processor, Reported};
+use crate::realtime::{block_length, Block, ParamChange, ParamInfo, Processor, Reported};
 
 use super::ffi::*;
 use super::pull::{send_midi, Puller};
@@ -98,7 +98,14 @@ impl Processor for AuProcessor {
             }
             let end = changes.peek().map_or(n, |c| c.frame as usize).min(n);
             if self.takes_notes {
-                send_midi(self.unit.0, cx.events, cx.expression, start, end - start, end == n);
+                send_midi(
+                    self.unit.0,
+                    cx.events,
+                    cx.expression,
+                    start,
+                    end - start,
+                    end == n,
+                );
             }
             Puller {
                 unit: self.unit.0,

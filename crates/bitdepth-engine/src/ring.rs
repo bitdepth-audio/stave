@@ -49,14 +49,21 @@ pub struct Consumer<T> {
 /// A ring holding at least `capacity` items (rounded up to a power of two).
 pub fn ring<T: Send>(capacity: usize) -> (Producer<T>, Consumer<T>) {
     let cap = capacity.max(1).next_power_of_two();
-    let slots = (0..cap).map(|_| UnsafeCell::new(MaybeUninit::uninit())).collect();
+    let slots = (0..cap)
+        .map(|_| UnsafeCell::new(MaybeUninit::uninit()))
+        .collect();
     let inner = Arc::new(Inner {
         slots,
         mask: cap - 1,
         head: CachePadded::new(AtomicUsize::new(0)),
         tail: CachePadded::new(AtomicUsize::new(0)),
     });
-    (Producer { inner: inner.clone() }, Consumer { inner })
+    (
+        Producer {
+            inner: inner.clone(),
+        },
+        Consumer { inner },
+    )
 }
 
 impl<T: Send> Producer<T> {
@@ -78,7 +85,10 @@ impl<T: Send> Producer<T> {
     /// Slots the sole producer can fill without waiting for the consumer.
     pub fn remaining(&self) -> usize {
         let i = &*self.inner;
-        let occupied = i.head.load(Ordering::Relaxed).wrapping_sub(i.tail.load(Ordering::Acquire));
+        let occupied = i
+            .head
+            .load(Ordering::Relaxed)
+            .wrapping_sub(i.tail.load(Ordering::Acquire));
         i.slots.len() - occupied
     }
 
@@ -129,7 +139,10 @@ mod tests {
         assert_eq!(c.pop(), Some(0));
         assert_eq!(p.remaining(), 1);
         p.push(4).unwrap();
-        assert_eq!((1..5).map(|_| c.pop().unwrap()).collect::<Vec<_>>(), vec![1, 2, 3, 4]);
+        assert_eq!(
+            (1..5).map(|_| c.pop().unwrap()).collect::<Vec<_>>(),
+            vec![1, 2, 3, 4]
+        );
         assert!(c.pop().is_none());
     }
 

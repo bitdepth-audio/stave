@@ -164,7 +164,8 @@ impl<I: Interpolator> KarplusStrong<I> {
 impl<I: Interpolator> Stage for KarplusStrong<I> {
     fn prepare(&mut self, sample_rate: f32) {
         self.sample_rate = sample_rate;
-        self.line.allocate(capacity(self.lowest, sample_rate, I::OLDER));
+        self.line
+            .allocate(capacity(self.lowest, sample_rate, I::OLDER));
         self.update();
         self.reset();
     }

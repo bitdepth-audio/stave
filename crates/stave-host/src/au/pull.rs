@@ -24,13 +24,7 @@ impl Puller<'_> {
     /// Pull `n` frames (`n ≤` the feed's room) from frames
     /// `start..start + n` of `inputs` into the same frames of `outputs`.
     /// A failed pull writes silence.
-    pub fn pull(
-        &mut self,
-        inputs: &[&[f32]],
-        outputs: &mut [&mut [f32]],
-        start: usize,
-        n: usize,
-    ) {
+    pub fn pull(&mut self, inputs: &[&[f32]], outputs: &mut [&mut [f32]], start: usize, n: usize) {
         for (c, ch) in self.feed.channels.iter_mut().enumerate() {
             match inputs.get(c).or(inputs.first()) {
                 Some(src) => ch[..n].copy_from_slice(&src[start..start + n]),
@@ -96,7 +90,10 @@ pub(super) fn send_midi(
     let due = |frame: usize| frame >= start && (last || frame < start + frames);
     let offset = |frame: usize| (frame - start).min(frames.saturating_sub(1)) as u32;
     let mut notes = events.iter().filter(|e| due(e.frame)).peekable();
-    let mut exprs = expression.iter().filter(|x| due(x.frame as usize)).peekable();
+    let mut exprs = expression
+        .iter()
+        .filter(|x| due(x.frame as usize))
+        .peekable();
     loop {
         let take_expr = match (exprs.peek(), notes.peek()) {
             (Some(x), Some(e)) => x.frame as usize <= e.frame,
@@ -111,9 +108,19 @@ pub(super) fn send_midi(
             let Some(e) = notes.next() else { break };
             (note_bytes(e), e.frame)
         };
-        let Some([status, d1, d2]) = bytes else { continue };
+        let Some([status, d1, d2]) = bytes else {
+            continue;
+        };
         // SAFETY: a live, initialised unit; plain MIDI bytes.
-        unsafe { MusicDeviceMIDIEvent(unit, u32::from(status), u32::from(d1), u32::from(d2), offset(frame)) };
+        unsafe {
+            MusicDeviceMIDIEvent(
+                unit,
+                u32::from(status),
+                u32::from(d1),
+                u32::from(d2),
+                offset(frame),
+            )
+        };
     }
 }
 
@@ -126,7 +133,9 @@ fn note_bytes(e: &Event) -> Option<[u8; 3]> {
     };
     let (status, velocity) = match n.kind {
         NoteKind::On => (0x90, (n.velocity * 127.0).round().clamp(1.0, 127.0) as u8),
-        NoteKind::Off | NoteKind::Choke => (0x80, (n.velocity * 127.0).round().clamp(0.0, 127.0) as u8),
+        NoteKind::Off | NoteKind::Choke => {
+            (0x80, (n.velocity * 127.0).round().clamp(0.0, 127.0) as u8)
+        }
     };
     if !(0..128).contains(&n.key) {
         return None;

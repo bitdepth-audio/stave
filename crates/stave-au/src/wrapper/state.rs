@@ -19,13 +19,22 @@ pub(crate) const UNTITLED: &str = "Untitled";
 
 /// The state as a CFDictionary the caller releases.
 pub(crate) fn save<P: AuExport>(inst: &Instance<P>) -> cf::Cf {
-    let bytes = wrapper_state::save(&inst.plugin, inst.params.as_ref(), &inst.state_store, &inst.diagnostics);
+    let bytes = wrapper_state::save(
+        &inst.plugin,
+        inst.params.as_ref(),
+        &inst.state_store,
+        &inst.diagnostics,
+    );
     let dict = cf::dictionary();
     let id = inst.identity;
     cf::insert(&dict, "version", &cf::number(VERSION));
     cf::insert(&dict, "type", &cf::number(fourcc(&id.kind) as i32));
     cf::insert(&dict, "subtype", &cf::number(fourcc(&id.subtype) as i32));
-    cf::insert(&dict, "manufacturer", &cf::number(fourcc(&id.manufacturer) as i32));
+    cf::insert(
+        &dict,
+        "manufacturer",
+        &cf::number(fourcc(&id.manufacturer) as i32),
+    );
     cf::insert(&dict, "name", &cf::string(&lock(&inst.present).1));
     cf::insert(&dict, "data", &cf::data(&bytes));
     dict
@@ -36,7 +45,10 @@ pub(crate) fn save<P: AuExport>(inst: &Instance<P>) -> cf::Cf {
 ///
 /// # Safety
 /// `list` is null or a live CoreFoundation object.
-pub(crate) unsafe fn load<P: AuExport>(inst: &Instance<P>, list: sys::CFPropertyListRef) -> OSStatus {
+pub(crate) unsafe fn load<P: AuExport>(
+    inst: &Instance<P>,
+    list: sys::CFPropertyListRef,
+) -> OSStatus {
     let id = inst.identity;
     // SAFETY: the caller's contract; every read checks its type.
     let (version, kind, subtype, manufacturer, data, name) = unsafe {
@@ -50,14 +62,24 @@ pub(crate) unsafe fn load<P: AuExport>(inst: &Instance<P>, list: sys::CFProperty
         )
     };
     let ours = |code: Option<i32>, want: &[u8; 4]| code == Some(fourcc(want) as i32);
-    if version != Some(VERSION) || !ours(kind, &id.kind) || !ours(subtype, &id.subtype) || !ours(manufacturer, &id.manufacturer) {
+    if version != Some(VERSION)
+        || !ours(kind, &id.kind)
+        || !ours(subtype, &id.subtype)
+        || !ours(manufacturer, &id.manufacturer)
+    {
         return sys::kAudioUnitErr_InvalidPropertyValue;
     }
     let Some(bytes) = data.filter(|d| d.len() <= MAX_STATE_BYTES) else {
         return sys::kAudioUnitErr_InvalidPropertyValue;
     };
-    let result = wrapper_state::load(&bytes, &inst.plugin, inst.params.as_ref(), &inst.state_store);
-    inst.diagnostics.event(stave_core::telemetry::Event::Restore(result.is_ok()));
+    let result = wrapper_state::load(
+        &bytes,
+        &inst.plugin,
+        inst.params.as_ref(),
+        &inst.state_store,
+    );
+    inst.diagnostics
+        .event(stave_core::telemetry::Event::Restore(result.is_ok()));
     match result {
         Ok(()) => {
             *lock(&inst.present) = (-1, name.unwrap_or_else(|| UNTITLED.to_string()));

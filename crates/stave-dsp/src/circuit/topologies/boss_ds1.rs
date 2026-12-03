@@ -111,7 +111,19 @@ wrdata out v(out)
     );
     // Not yet named: the buffer half's output, and the gain half's.
     let _ = netlist.add_node("ob");
-    op_amp(&mut netlist, "u1a", ("q", "ob", "ob"), Macromodel::NJM2904, (0.0, 9.0));
-    op_amp(&mut netlist, "u1b", ("ob", "m", "o"), Macromodel::NJM2904, (0.0, 9.0));
+    op_amp(
+        &mut netlist,
+        "u1a",
+        ("q", "ob", "ob"),
+        Macromodel::NJM2904,
+        (0.0, 9.0),
+    );
+    op_amp(
+        &mut netlist,
+        "u1b",
+        ("ob", "m", "o"),
+        Macromodel::NJM2904,
+        (0.0, 9.0),
+    );
     netlist
 }

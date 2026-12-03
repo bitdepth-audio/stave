@@ -43,7 +43,11 @@ impl Erased for Fixture {
         au: None,
     };
     fn new(_telemetry: &Telemetry) -> Self {
-        Fixture { params: Arc::new(OneKnob { drive: FloatParam::new(ParamId(1), "drive", Range::linear(0.0, 1.0)) }) }
+        Fixture {
+            params: Arc::new(OneKnob {
+                drive: FloatParam::new(ParamId(1), "drive", Range::linear(0.0, 1.0)),
+            }),
+        }
     }
     fn params(&self) -> Arc<dyn Params> {
         self.params.clone()
@@ -54,7 +58,10 @@ impl Erased for Fixture {
 impl stave_vst3::wrapper::Vst3Export for Fixture {
     fn face(&self) -> Option<stave_face::Face> {
         use stave_face::prelude::*;
-        Some(Face::new(Theme::graphite(), Knob::new(self.params.drive.bind()).node()))
+        Some(Face::new(
+            Theme::graphite(),
+            Knob::new(self.params.drive.bind()).node(),
+        ))
     }
 }
 
@@ -96,7 +103,11 @@ impl Rig {
             let ec = &*(*(controller as *mut RawObj<IEditControllerVtbl>)).vtbl;
             let view = (ec.create_view)(controller, c"editor".as_ptr());
             assert!(!view.is_null(), "createView");
-            Rig { component, controller, view }
+            Rig {
+                component,
+                controller,
+                view,
+            }
         }
     }
 
@@ -105,14 +116,26 @@ impl Rig {
     }
 
     unsafe fn size(&self) -> (i32, i32) {
-        let mut r = ViewRect { left: 0, top: 0, right: 0, bottom: 0 };
-        assert_eq!(unsafe { (self.vt().get_size)(self.view, &mut r) }, K_RESULT_OK);
+        let mut r = ViewRect {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
+        assert_eq!(
+            unsafe { (self.vt().get_size)(self.view, &mut r) },
+            K_RESULT_OK
+        );
         (r.right - r.left, r.bottom - r.top)
     }
 
     unsafe fn release(self) {
         unsafe {
-            assert_eq!((self.vt().release)(self.view), 0, "the host held the last view reference");
+            assert_eq!(
+                (self.vt().release)(self.view),
+                0,
+                "the host held the last view reference"
+            );
             let release = (*(*(self.component as *mut RawObj<IComponentVtbl>)).vtbl).release;
             release(self.controller);
             assert_eq!(release(self.component), 0);
@@ -140,7 +163,11 @@ mod linux {
         unsafe { ((*(*(obj as *mut RawObj<IEventHandlerVtbl>)).vtbl).release)(obj) };
     }
 
-    unsafe extern "C" fn rl_qi(this: *mut FUnknown, iid: *const Tuid, obj: *mut *mut c_void) -> Tresult {
+    unsafe extern "C" fn rl_qi(
+        this: *mut FUnknown,
+        iid: *const Tuid,
+        obj: *mut *mut c_void,
+    ) -> Tresult {
         unsafe {
             if *iid == IID_IRUN_LOOP || *iid == IID_FUNKNOWN {
                 *obj = this.cast();
@@ -156,23 +183,40 @@ mod linux {
     }
     // The host keeps a reference on what it registers (the SDK's run
     // loops hold an IPtr).
-    unsafe extern "C" fn rl_register_event_handler(_: *mut FUnknown, handler: *mut FUnknown, fd: i32) -> Tresult {
+    unsafe extern "C" fn rl_register_event_handler(
+        _: *mut FUnknown,
+        handler: *mut FUnknown,
+        fd: i32,
+    ) -> Tresult {
         unsafe { add_ref(handler) };
         HANDLERS.lock().unwrap().push((handler as usize, fd));
         K_RESULT_OK
     }
-    unsafe extern "C" fn rl_unregister_event_handler(_: *mut FUnknown, handler: *mut FUnknown) -> Tresult {
-        HANDLERS.lock().unwrap().retain(|(h, _)| *h != handler as usize);
+    unsafe extern "C" fn rl_unregister_event_handler(
+        _: *mut FUnknown,
+        handler: *mut FUnknown,
+    ) -> Tresult {
+        HANDLERS
+            .lock()
+            .unwrap()
+            .retain(|(h, _)| *h != handler as usize);
         unsafe { release(handler) };
         K_RESULT_OK
     }
-    unsafe extern "C" fn rl_register_timer(_: *mut FUnknown, handler: *mut FUnknown, ms: u64) -> Tresult {
+    unsafe extern "C" fn rl_register_timer(
+        _: *mut FUnknown,
+        handler: *mut FUnknown,
+        ms: u64,
+    ) -> Tresult {
         unsafe { add_ref(handler) };
         TIMERS.lock().unwrap().push((handler as usize, ms));
         K_RESULT_OK
     }
     unsafe extern "C" fn rl_unregister_timer(_: *mut FUnknown, handler: *mut FUnknown) -> Tresult {
-        TIMERS.lock().unwrap().retain(|(h, _)| *h != handler as usize);
+        TIMERS
+            .lock()
+            .unwrap()
+            .retain(|(h, _)| *h != handler as usize);
         unsafe { release(handler) };
         K_RESULT_OK
     }
@@ -191,12 +235,17 @@ mod linux {
     /// never resizes).
     #[repr(C)]
     struct FrameVtbl {
-        query_interface: unsafe extern "C" fn(*mut FUnknown, *const Tuid, *mut *mut c_void) -> Tresult,
+        query_interface:
+            unsafe extern "C" fn(*mut FUnknown, *const Tuid, *mut *mut c_void) -> Tresult,
         add_ref: unsafe extern "C" fn(*mut FUnknown) -> u32,
         release: unsafe extern "C" fn(*mut FUnknown) -> u32,
         resize_view: unsafe extern "C" fn(*mut FUnknown, *mut FUnknown, *mut ViewRect) -> Tresult,
     }
-    unsafe extern "C" fn frame_qi(_: *mut FUnknown, iid: *const Tuid, obj: *mut *mut c_void) -> Tresult {
+    unsafe extern "C" fn frame_qi(
+        _: *mut FUnknown,
+        iid: *const Tuid,
+        obj: *mut *mut c_void,
+    ) -> Tresult {
         unsafe {
             if *iid == IID_IRUN_LOOP {
                 *obj = ptr::addr_of!(RUN_LOOP).cast_mut().cast();
@@ -207,22 +256,35 @@ mod linux {
             }
         }
     }
-    unsafe extern "C" fn frame_resize(_: *mut FUnknown, _: *mut FUnknown, _: *mut ViewRect) -> Tresult {
+    unsafe extern "C" fn frame_resize(
+        _: *mut FUnknown,
+        _: *mut FUnknown,
+        _: *mut ViewRect,
+    ) -> Tresult {
         K_RESULT_FALSE
     }
-    static FRAME_VTBL: FrameVtbl =
-        FrameVtbl { query_interface: frame_qi, add_ref: rl_ref, release: rl_ref, resize_view: frame_resize };
+    static FRAME_VTBL: FrameVtbl = FrameVtbl {
+        query_interface: frame_qi,
+        add_ref: rl_ref,
+        release: rl_ref,
+        resize_view: frame_resize,
+    };
 
     struct Obj<V: 'static>(#[allow(dead_code)] RawObj<V>);
     // SAFETY (test): read-only objects pointing at statics.
     unsafe impl<V> Sync for Obj<V> {}
-    static RUN_LOOP: Obj<IRunLoopVtbl> = Obj(RawObj { vtbl: &RUN_LOOP_VTBL });
+    static RUN_LOOP: Obj<IRunLoopVtbl> = Obj(RawObj {
+        vtbl: &RUN_LOOP_VTBL,
+    });
     static FRAME: Obj<FrameVtbl> = Obj(RawObj { vtbl: &FRAME_VTBL });
 
     #[test]
     fn an_x11_view_joins_the_frames_run_loop_and_leaves_it() {
         if std::env::var_os("DISPLAY").is_none() {
-            assert!(std::env::var_os("STAVE_REQUIRE_DISPLAY").is_none(), "STAVE_REQUIRE_DISPLAY is set but DISPLAY is not");
+            assert!(
+                std::env::var_os("STAVE_REQUIRE_DISPLAY").is_none(),
+                "STAVE_REQUIRE_DISPLAY is set but DISPLAY is not"
+            );
             eprintln!("no DISPLAY: the X11 view test passes vacuously");
             return;
         }
@@ -244,25 +306,47 @@ mod linux {
         };
         let root = conn.setup().roots[screen].root;
         let parent = conn.generate_id().unwrap();
-        conn.create_window(x11rb::COPY_DEPTH_FROM_PARENT, parent, root, 0, 0, 400, 400, 0, WindowClass::INPUT_OUTPUT, 0, &CreateWindowAux::new())
-            .unwrap();
+        conn.create_window(
+            x11rb::COPY_DEPTH_FROM_PARENT,
+            parent,
+            root,
+            0,
+            0,
+            400,
+            400,
+            0,
+            WindowClass::INPUT_OUTPUT,
+            0,
+            &CreateWindowAux::new(),
+        )
+        .unwrap();
         conn.map_window(parent).unwrap();
         conn.sync().unwrap();
-        let children = |conn: &x11rb::rust_connection::RustConnection| conn.query_tree(parent).unwrap().reply().unwrap().children;
+        let children = |conn: &x11rb::rust_connection::RustConnection| {
+            conn.query_tree(parent).unwrap().reply().unwrap().children
+        };
         unsafe {
             let rig = Rig::new();
             let vt = rig.vt();
             let frame = ptr::addr_of!(FRAME).cast_mut().cast::<FUnknown>();
             assert_eq!((vt.set_frame)(rig.view, frame), K_RESULT_OK);
             assert_eq!(
-                (vt.attached)(rig.view, parent as usize as *mut c_void, c"X11EmbedWindowID".as_ptr()),
+                (vt.attached)(
+                    rig.view,
+                    parent as usize as *mut c_void,
+                    c"X11EmbedWindowID".as_ptr()
+                ),
                 K_RESULT_OK,
                 "attached to a real X11 parent"
             );
             let timers = TIMERS.lock().unwrap().clone();
             let handlers = HANDLERS.lock().unwrap().clone();
             assert_eq!(timers.len(), 1, "one repaint timer");
-            assert!(timers[0].1 > 0 && timers[0].1 <= 20, "about 60 Hz: {} ms", timers[0].1);
+            assert!(
+                timers[0].1 > 0 && timers[0].1 <= 20,
+                "about 60 Hz: {} ms",
+                timers[0].1
+            );
             assert_eq!(handlers.len(), 1, "the display connection's descriptor");
             assert!(handlers[0].1 >= 0);
             // The host's loop calls back: the view pumps (maps, paints).
@@ -271,10 +355,16 @@ mod linux {
             let tv = &*(*(timer as *mut RawObj<ITimerHandlerVtbl>)).vtbl;
             let hv = &*(*(handler as *mut RawObj<IEventHandlerVtbl>)).vtbl;
             let mut same: *mut c_void = ptr::null_mut();
-            assert_eq!((tv.query_interface)(timer, &IID_ITIMER_HANDLER, &mut same), K_RESULT_OK);
+            assert_eq!(
+                (tv.query_interface)(timer, &IID_ITIMER_HANDLER, &mut same),
+                K_RESULT_OK
+            );
             assert_eq!(same, timer.cast());
             (tv.release)(timer);
-            assert_eq!((hv.query_interface)(handler, &IID_ITIMER_HANDLER, &mut same), K_NO_INTERFACE);
+            assert_eq!(
+                (hv.query_interface)(handler, &IID_ITIMER_HANDLER, &mut same),
+                K_NO_INTERFACE
+            );
             for _ in 0..5 {
                 (tv.on_timer)(timer);
                 (hv.on_fd_is_set)(handler, handlers[0].1);
@@ -283,10 +373,20 @@ mod linux {
             let kids = children(&conn);
             assert_eq!(kids.len(), 1, "the face's window is the parent's child");
             let g = conn.get_geometry(kids[0]).unwrap().reply().unwrap();
-            assert_eq!((i32::from(g.width), i32::from(g.height)), rig.size(), "the window is the size the host was told");
+            assert_eq!(
+                (i32::from(g.width), i32::from(g.height)),
+                rig.size(),
+                "the window is the size the host was told"
+            );
             assert_eq!((vt.removed)(rig.view), K_RESULT_OK);
-            assert!(TIMERS.lock().unwrap().is_empty(), "the timer is unregistered");
-            assert!(HANDLERS.lock().unwrap().is_empty(), "the handler is unregistered");
+            assert!(
+                TIMERS.lock().unwrap().is_empty(),
+                "the timer is unregistered"
+            );
+            assert!(
+                HANDLERS.lock().unwrap().is_empty(),
+                "the handler is unregistered"
+            );
             conn.sync().unwrap();
             assert!(children(&conn).is_empty(), "the face's window is gone");
             rig.release();
@@ -321,7 +421,14 @@ mod linux {
             let rig = Rig::new();
             let vt = rig.vt();
             // No setFrame: nothing to join.
-            assert_ne!((vt.attached)(rig.view, root as usize as *mut c_void, c"X11EmbedWindowID".as_ptr()), K_RESULT_OK);
+            assert_ne!(
+                (vt.attached)(
+                    rig.view,
+                    root as usize as *mut c_void,
+                    c"X11EmbedWindowID".as_ptr()
+                ),
+                K_RESULT_OK
+            );
             assert_eq!((vt.removed)(rig.view), K_RESULT_OK);
             rig.release();
         }
@@ -360,14 +467,24 @@ mod win32 {
             assert!(!parent.is_null());
             let rig = Rig::new();
             let vt = rig.vt();
-            assert_eq!((vt.attached)(rig.view, parent, c"HWND".as_ptr()), K_RESULT_OK);
+            assert_eq!(
+                (vt.attached)(rig.view, parent, c"HWND".as_ptr()),
+                K_RESULT_OK
+            );
             let child = GetWindow(parent, GW_CHILD);
             assert!(!child.is_null(), "the face's window is the parent's child");
             let mut r = RECT::default();
             GetClientRect(child, &mut r);
-            assert_eq!((r.right, r.bottom), rig.size(), "the window is the size the host was told");
+            assert_eq!(
+                (r.right, r.bottom),
+                rig.size(),
+                "the window is the size the host was told"
+            );
             assert_eq!((vt.removed)(rig.view), K_RESULT_OK);
-            assert!(GetWindow(parent, GW_CHILD).is_null(), "the face's window is gone");
+            assert!(
+                GetWindow(parent, GW_CHILD).is_null(),
+                "the face's window is gone"
+            );
             rig.release();
             DestroyWindow(parent);
         }

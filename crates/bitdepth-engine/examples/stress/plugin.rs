@@ -27,7 +27,12 @@ impl Strip {
             ((-2.0 * w.cos()) / a0) as f32,
             ((1.0 - alpha / a) / a0) as f32,
         ];
-        Strip { stages, coef, state: vec![[0.0; 2]; stages * channels], channels }
+        Strip {
+            stages,
+            coef,
+            state: vec![[0.0; 2]; stages * channels],
+            channels,
+        }
     }
 }
 

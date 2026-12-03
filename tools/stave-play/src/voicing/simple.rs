@@ -85,7 +85,10 @@ impl Live {
         if c == self.dry {
             return "Dry".into();
         }
-        self.letters.iter().position(|&l| l == c).map_or_else(|| format!("{}", c + 1), letter)
+        self.letters
+            .iter()
+            .position(|&l| l == c)
+            .map_or_else(|| format!("{}", c + 1), letter)
     }
 
     /// What is being compared, in plain words.
@@ -104,7 +107,9 @@ impl Live {
 
     /// Every playable source in button order: Dry, then the letters.
     pub(super) fn buttons(&self) -> Vec<usize> {
-        std::iter::once(self.dry).chain(self.letters.iter().copied()).collect()
+        std::iter::once(self.dry)
+            .chain(self.letters.iter().copied())
+            .collect()
     }
 
     /// Play candidate `c` from where the playhead is.
@@ -120,7 +125,12 @@ impl Live {
     }
 
     /// Log an answer to "Which sounds better?".
-    pub(super) fn prefer(&mut self, choice: Choice, candidate: Option<usize>, dir: &Path) -> Status {
+    pub(super) fn prefer(
+        &mut self,
+        choice: Choice,
+        candidate: Option<usize>,
+        dir: &Path,
+    ) -> Status {
         let label = match candidate {
             Some(c) => self.prepared.candidates[c].label.clone(),
             None => choice.word().into(),
@@ -179,10 +189,13 @@ impl Live {
 
     fn blind_keys(&mut self, ctx: &egui::Context, dir: &Path) -> Status {
         let mut answer = None;
-        if take_key(ctx, Modifiers::SHIFT, Key::A) || take_key(ctx, Modifiers::NONE, Key::ArrowLeft) {
+        if take_key(ctx, Modifiers::SHIFT, Key::A) || take_key(ctx, Modifiers::NONE, Key::ArrowLeft)
+        {
             answer = Some(true);
         }
-        if take_key(ctx, Modifiers::SHIFT, Key::B) || take_key(ctx, Modifiers::NONE, Key::ArrowRight) {
+        if take_key(ctx, Modifiers::SHIFT, Key::B)
+            || take_key(ctx, Modifiers::NONE, Key::ArrowRight)
+        {
             answer = Some(false);
         }
         let mut listen = None;
@@ -202,7 +215,9 @@ impl Live {
     }
 
     fn blind_listen(&mut self, w: AbxListen) {
-        let Some(run) = self.blind.as_mut().and_then(|b| b.run.as_mut()) else { return };
+        let Some(run) = self.blind.as_mut().and_then(|b| b.run.as_mut()) else {
+            return;
+        };
         if run.finished() {
             return;
         }
@@ -219,7 +234,11 @@ impl Live {
             return None;
         }
         let done = run.finished();
-        let take = if done { run.take_for(AbxListen::A) } else { run.listen(AbxListen::X) };
+        let take = if done {
+            run.take_for(AbxListen::A)
+        } else {
+            run.listen(AbxListen::X)
+        };
         self.transport.select(take);
         let run = self.blind.as_ref()?.run.as_ref()?;
         self.history.record_abx(&self.prepared, run);
@@ -257,7 +276,10 @@ impl Live {
         self.question(ui, dir, &mut asks);
         ui.add_space(22.0);
         if ui
-            .add(egui::Button::new(RichText::new("Blind test…").size(15.0)).min_size(egui::vec2(150.0, 34.0)))
+            .add(
+                egui::Button::new(RichText::new("Blind test…").size(15.0))
+                    .min_size(egui::vec2(150.0, 34.0)),
+            )
             .on_hover_text("hear a mystery sound and say which it is, without knowing")
             .clicked()
         {
@@ -277,11 +299,28 @@ impl Live {
             ui.spacing_mut().item_spacing.x = gap;
             for (i, &c) in buttons.iter().enumerate() {
                 let (big, sub, key) = if c == self.dry {
-                    ("Dry".to_string(), "unprocessed".to_string(), "D".to_string())
+                    (
+                        "Dry".to_string(),
+                        "unprocessed".to_string(),
+                        "D".to_string(),
+                    )
                 } else {
-                    (self.name(c), self.prepared.candidates[c].label.clone(), format!("{i}"))
+                    (
+                        self.name(c),
+                        self.prepared.candidates[c].label.clone(),
+                        format!("{i}"),
+                    )
                 };
-                if source_button(ui, &big, &sub, &key, playing == Some(c), egui::vec2(w, 92.0)).clicked() {
+                if source_button(
+                    ui,
+                    &big,
+                    &sub,
+                    &key,
+                    playing == Some(c),
+                    egui::vec2(w, 92.0),
+                )
+                .clicked()
+                {
                     pick = Some(c);
                 }
             }
@@ -298,14 +337,20 @@ impl Live {
         ui.horizontal(|ui| {
             let playing = t.is_playing();
             let label = if playing { "■  Stop" } else { "▶  Play" };
-            let b = egui::Button::new(RichText::new(label).size(20.0).strong()).min_size(egui::vec2(130.0, 52.0));
+            let b = egui::Button::new(RichText::new(label).size(20.0).strong())
+                .min_size(egui::vec2(130.0, 52.0));
             if ui.add(b).on_hover_text("space").clicked() {
                 t.set_playing(!playing);
             }
             ui.add_space(8.0);
-            let time = format!("{:.1} / {:.1} s", t.position() as f64 / rate, t.frames() as f64 / rate);
+            let time = format!(
+                "{:.1} / {:.1} s",
+                t.position() as f64 / rate,
+                t.frames() as f64 / rate
+            );
             let width = (ui.available_width() - 110.0).max(120.0);
-            let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, 52.0), Sense::click_and_drag());
+            let (rect, resp) =
+                ui.allocate_exact_size(egui::vec2(width, 52.0), Sense::click_and_drag());
             let painter = ui.painter_at(rect);
             painter.rect_filled(rect, 6.0, PANEL);
             let mid = rect.center().y;
@@ -314,7 +359,10 @@ impl Live {
             for (i, (lo, hi)) in self.overview.iter().enumerate() {
                 let x = rect.left() + rect.width() * i as f32 / n;
                 painter.line_segment(
-                    [egui::pos2(x, mid - hi * 2.0 * h), egui::pos2(x, mid - lo * 2.0 * h)],
+                    [
+                        egui::pos2(x, mid - hi * 2.0 * h),
+                        egui::pos2(x, mid - lo * 2.0 * h),
+                    ],
                     Stroke::new(1.0, Color32::from_gray(90)),
                 );
             }
@@ -325,7 +373,10 @@ impl Live {
                 6.0,
                 Color32::from_rgba_unmultiplied(140, 200, 255, 40),
             );
-            painter.line_segment([egui::pos2(px, rect.top()), egui::pos2(px, rect.bottom())], Stroke::new(2.0, ACCENT));
+            painter.line_segment(
+                [egui::pos2(px, rect.top()), egui::pos2(px, rect.bottom())],
+                Stroke::new(2.0, ACCENT),
+            );
             if resp.clicked() || resp.dragged() {
                 if let Some(p) = resp.interact_pointer_pos() {
                     let f = ((p.x - rect.left()) / rect.width()).clamp(0.0, 1.0) * frames;
@@ -349,7 +400,11 @@ impl Live {
                     1 => Choice::B,
                     _ => Choice::Other,
                 };
-                if ui.add(answer_button(&letter(i))).on_hover_text(&self.prepared.candidates[c].label).clicked() {
+                if ui
+                    .add(answer_button(&letter(i)))
+                    .on_hover_text(&self.prepared.candidates[c].label)
+                    .clicked()
+                {
                     chosen = Some((choice, Some(c)));
                 }
             }
@@ -362,7 +417,9 @@ impl Live {
             }
             if ui
                 .add(answer_button("Unclear"))
-                .on_hover_text("not enough to go on: this clip or level does not show the difference")
+                .on_hover_text(
+                    "not enough to go on: this clip or level does not show the difference",
+                )
                 .clicked()
             {
                 chosen = Some((Choice::Unclear, None));
@@ -378,30 +435,37 @@ impl Live {
         // After "Unclear": another clip in one click, and why.
         if let Some(i) = self.unclear.filter(|&i| i < self.history.preferences.len()) {
             ui.add_space(6.0);
-            egui::Frame::none().fill(PANEL).rounding(6.0).inner_margin(10.0).show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label("Not enough to go on?");
-                    if ui
-                        .add(egui::Button::new(RichText::new("Try another clip  →").strong()).min_size(egui::vec2(160.0, 30.0)))
-                        .clicked()
-                    {
-                        asks.next_material = true;
-                    }
+            egui::Frame::none()
+                .fill(PANEL)
+                .rounding(6.0)
+                .inner_margin(10.0)
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label("Not enough to go on?");
+                        if ui
+                            .add(
+                                egui::Button::new(RichText::new("Try another clip  →").strong())
+                                    .min_size(egui::vec2(160.0, 30.0)),
+                            )
+                            .clicked()
+                        {
+                            asks.next_material = true;
+                        }
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label("Why (optional)");
+                        let r = ui.add(
+                            egui::TextEdit::singleline(&mut self.history.preferences[i].notes)
+                                .hint_text("e.g. the riff never gets loud enough")
+                                .desired_width(320.0),
+                        );
+                        if r.lost_focus() {
+                            let mut s = None;
+                            self.save(dir, &mut s);
+                            asks.status = s.or(asks.status.take());
+                        }
+                    });
                 });
-                ui.horizontal(|ui| {
-                    ui.label("Why (optional)");
-                    let r = ui.add(
-                        egui::TextEdit::singleline(&mut self.history.preferences[i].notes)
-                            .hint_text("e.g. the riff never gets loud enough")
-                            .desired_width(320.0),
-                    );
-                    if r.lost_focus() {
-                        let mut s = None;
-                        self.save(dir, &mut s);
-                        asks.status = s.or(asks.status.take());
-                    }
-                });
-            });
         }
         let n = self.history.preferences.len();
         if n > 0 {
@@ -428,7 +492,8 @@ impl Live {
                 ui.label("We'll play a mystery sound. You tell us which one it is. We keep score.");
                 ui.add_space(10.0);
                 ui.label(RichText::new("What do you want to test?").size(16.0));
-                let mut pairs: Vec<(usize, usize)> = self.letters.iter().map(|&l| (self.dry, l)).collect();
+                let mut pairs: Vec<(usize, usize)> =
+                    self.letters.iter().map(|&l| (self.dry, l)).collect();
                 for i in 0..self.letters.len() {
                     for j in i + 1..self.letters.len() {
                         pairs.push((self.letters[i], self.letters[j]));
@@ -462,10 +527,16 @@ impl Live {
                 ui.add_space(10.0);
                 let mut start = false;
                 ui.horizontal(|ui| {
-                    let s = egui::Button::new(RichText::new(format!("Start  ·  {trials} rounds")).size(18.0).strong())
-                        .min_size(egui::vec2(200.0, 48.0));
+                    let s = egui::Button::new(
+                        RichText::new(format!("Start  ·  {trials} rounds"))
+                            .size(18.0)
+                            .strong(),
+                    )
+                    .min_size(egui::vec2(200.0, 48.0));
                     start = ui.add_enabled(pair.0 != pair.1, s).clicked();
-                    close = ui.add(egui::Button::new("Cancel").min_size(egui::vec2(90.0, 48.0))).clicked();
+                    close = ui
+                        .add(egui::Button::new("Cancel").min_size(egui::vec2(90.0, 48.0)))
+                        .clicked();
                 });
                 let b = self.blind.as_mut().expect("drawn above");
                 b.pair = pair;
@@ -476,7 +547,11 @@ impl Live {
             }
             Some(run) if !run.finished() => {
                 let (round, planned, pending_x) = (run.trial_number(), run.planned, run.listening);
-                ui.label(RichText::new(format!("Round {round} of {planned}")).size(22.0).strong());
+                ui.label(
+                    RichText::new(format!("Round {round} of {planned}"))
+                        .size(22.0)
+                        .strong(),
+                );
                 ui.label(format!(
                     "The mystery sound is playing. Is it {na} or {nb}? Listen to {na} and {nb} as often as you like."
                 ));
@@ -490,7 +565,16 @@ impl Live {
                         (AbxListen::X, "Mystery".to_string(), "3"),
                     ] {
                         let sub = if w == AbxListen::X { "?" } else { "" };
-                        if source_button(ui, &text, sub, key, pending_x == w, egui::vec2(170.0, 80.0)).clicked() {
+                        if source_button(
+                            ui,
+                            &text,
+                            sub,
+                            key,
+                            pending_x == w,
+                            egui::vec2(170.0, 80.0),
+                        )
+                        .clicked()
+                        {
                             listen = Some(w);
                         }
                     }
@@ -502,14 +586,24 @@ impl Live {
                 let mut answer = None;
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 12.0;
-                    if ui.add(answer_button(&na).min_size(egui::vec2(150.0, 56.0))).clicked() {
+                    if ui
+                        .add(answer_button(&na).min_size(egui::vec2(150.0, 56.0)))
+                        .clicked()
+                    {
                         answer = Some(true);
                     }
-                    if ui.add(answer_button(&nb).min_size(egui::vec2(150.0, 56.0))).clicked() {
+                    if ui
+                        .add(answer_button(&nb).min_size(egui::vec2(150.0, 56.0)))
+                        .clicked()
+                    {
                         answer = Some(false);
                     }
                 });
-                ui.label(RichText::new("keys: 1 2 3 listen · ← → answer · space play/stop").weak().small());
+                ui.label(
+                    RichText::new("keys: 1 2 3 listen · ← → answer · space play/stop")
+                        .weak()
+                        .small(),
+                );
                 ui.add_space(8.0);
                 close = ui.button("Stop the test").clicked();
                 if let Some(w) = listen {
@@ -521,7 +615,8 @@ impl Live {
             }
             Some(run) => {
                 let stats = run.stats();
-                let (headline, detail, colour) = verdict_words(stats.verdict, stats.correct, stats.trials);
+                let (headline, detail, colour) =
+                    verdict_words(stats.verdict, stats.correct, stats.trials);
                 ui.label(RichText::new(format!("{na} vs {nb}")).size(16.0).weak());
                 ui.label(RichText::new(headline).size(24.0).strong().color(colour));
                 ui.label(RichText::new(detail).size(15.0));
@@ -529,10 +624,18 @@ impl Live {
                 let mut again = false;
                 ui.horizontal(|ui| {
                     again = ui
-                        .add(egui::Button::new(RichText::new("Test again").size(16.0)).min_size(egui::vec2(140.0, 44.0)))
+                        .add(
+                            egui::Button::new(RichText::new("Test again").size(16.0))
+                                .min_size(egui::vec2(140.0, 44.0)),
+                        )
                         .clicked();
                     close = ui
-                        .add(egui::Button::new(RichText::new("Back to listening").size(16.0).strong()).min_size(egui::vec2(180.0, 44.0)))
+                        .add(
+                            egui::Button::new(
+                                RichText::new("Back to listening").size(16.0).strong(),
+                            )
+                            .min_size(egui::vec2(180.0, 44.0)),
+                        )
                         .clicked();
                 });
                 if again {
@@ -613,7 +716,14 @@ fn answer_button(text: &str) -> egui::Button<'static> {
 
 /// A big source button: the name large, what it is small, its key in
 /// the corner; filled when playing.
-fn source_button(ui: &mut egui::Ui, big: &str, sub: &str, key: &str, on: bool, size: egui::Vec2) -> egui::Response {
+fn source_button(
+    ui: &mut egui::Ui,
+    big: &str,
+    sub: &str,
+    key: &str,
+    on: bool,
+    size: egui::Vec2,
+) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
     let v = ui.visuals();
     let fill = if on {
@@ -623,18 +733,35 @@ fn source_button(ui: &mut egui::Ui, big: &str, sub: &str, key: &str, on: bool, s
     } else {
         v.widgets.inactive.bg_fill
     };
-    let fg = if on { Color32::BLACK } else { v.strong_text_color() };
+    let fg = if on {
+        Color32::BLACK
+    } else {
+        v.strong_text_color()
+    };
     let p = ui.painter();
     p.rect_filled(rect, 10.0, fill);
     if on {
         p.rect_stroke(rect, 10.0, Stroke::new(2.0, Color32::WHITE));
     }
-    let big_y = if sub.is_empty() { rect.center().y } else { rect.top() + rect.height() * 0.40 };
-    p.text(egui::pos2(rect.center().x, big_y), Align2::CENTER_CENTER, big, FontId::proportional(30.0), fg);
+    let big_y = if sub.is_empty() {
+        rect.center().y
+    } else {
+        rect.top() + rect.height() * 0.40
+    };
+    p.text(
+        egui::pos2(rect.center().x, big_y),
+        Align2::CENTER_CENTER,
+        big,
+        FontId::proportional(30.0),
+        fg,
+    );
     if !sub.is_empty() {
         let max = ((rect.width() - 16.0) / 7.0) as usize;
         let sub: String = if sub.chars().count() > max {
-            sub.chars().take(max.saturating_sub(1)).chain(std::iter::once('…')).collect()
+            sub.chars()
+                .take(max.saturating_sub(1))
+                .chain(std::iter::once('…'))
+                .collect()
         } else {
             sub.into()
         };

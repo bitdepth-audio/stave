@@ -25,7 +25,10 @@ fn sounds_on_notes_and_only_then() {
     assert_eq!(energy(&left), 0.0, "silent before a note");
     let on = [Event::note(17, NoteEvent::on(57, 0.9))];
     p.process(&[], &mut [&mut left, &mut right], &on);
-    assert!(left[..17].iter().all(|v| *v == 0.0), "the note starts at its frame");
+    assert!(
+        left[..17].iter().all(|v| *v == 0.0),
+        "the note starts at its frame"
+    );
     assert!(energy(&left) > 1e-4, "a plucked string sounds");
 }
 

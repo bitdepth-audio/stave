@@ -25,7 +25,10 @@ enum Tag {
 
 impl Version {
     pub fn new(major: u64, minor: u64, patch: u64) -> Version {
-        Version { core: [major, minor, patch], pre: Vec::new() }
+        Version {
+            core: [major, minor, patch],
+            pre: Vec::new(),
+        }
     }
 }
 
@@ -57,7 +60,11 @@ impl FromStr for Version {
                 if tag.is_empty() || !tag.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
                     return Err(bad());
                 }
-                pre.push(if tag.bytes().all(|b| b.is_ascii_digit()) { Tag::Number(tag.parse().map_err(|_| bad())?) } else { Tag::Word(tag.to_string()) });
+                pre.push(if tag.bytes().all(|b| b.is_ascii_digit()) {
+                    Tag::Number(tag.parse().map_err(|_| bad())?)
+                } else {
+                    Tag::Word(tag.to_string())
+                });
             }
         }
         Ok(Version { core, pre })
@@ -66,12 +73,14 @@ impl FromStr for Version {
 
 impl Ord for Version {
     fn cmp(&self, other: &Version) -> Ordering {
-        self.core.cmp(&other.core).then_with(|| match (self.pre.is_empty(), other.pre.is_empty()) {
-            (true, true) => Ordering::Equal,
-            (true, false) => Ordering::Greater,
-            (false, true) => Ordering::Less,
-            (false, false) => self.pre.cmp(&other.pre),
-        })
+        self.core
+            .cmp(&other.core)
+            .then_with(|| match (self.pre.is_empty(), other.pre.is_empty()) {
+                (true, true) => Ordering::Equal,
+                (true, false) => Ordering::Greater,
+                (false, true) => Ordering::Less,
+                (false, false) => self.pre.cmp(&other.pre),
+            })
     }
 }
 
@@ -104,7 +113,9 @@ impl Serialize for Version {
 
 impl<'de> Deserialize<'de> for Version {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Version, D::Error> {
-        String::deserialize(d)?.parse().map_err(serde::de::Error::custom)
+        String::deserialize(d)?
+            .parse()
+            .map_err(serde::de::Error::custom)
     }
 }
 
@@ -118,7 +129,21 @@ mod tests {
 
     #[test]
     fn versions_order_as_semver_does() {
-        let ordered = ["0.0.1", "0.1.0-alpha", "0.1.0-alpha.1", "0.1.0-alpha.beta", "0.1.0-beta", "0.1.0-beta.2", "0.1.0-beta.11", "0.1.0-rc.1", "0.1.0", "0.1.1", "0.2.0", "1.0.0", "10.0.0"];
+        let ordered = [
+            "0.0.1",
+            "0.1.0-alpha",
+            "0.1.0-alpha.1",
+            "0.1.0-alpha.beta",
+            "0.1.0-beta",
+            "0.1.0-beta.2",
+            "0.1.0-beta.11",
+            "0.1.0-rc.1",
+            "0.1.0",
+            "0.1.1",
+            "0.2.0",
+            "1.0.0",
+            "10.0.0",
+        ];
         for pair in ordered.windows(2) {
             assert!(v(pair[0]) < v(pair[1]), "{} < {}", pair[0], pair[1]);
         }
@@ -135,7 +160,16 @@ mod tests {
 
     #[test]
     fn malformed_versions_are_refused() {
-        for bad in ["", "1..2", "1.2.3.4", "a.b.c", "1.2.x", "1.2.3-", "1.2.3-a..b", "1.2.3-ü"] {
+        for bad in [
+            "",
+            "1..2",
+            "1.2.3.4",
+            "a.b.c",
+            "1.2.x",
+            "1.2.3-",
+            "1.2.3-a..b",
+            "1.2.3-ü",
+        ] {
             assert!(bad.parse::<Version>().is_err(), "{bad:?}");
         }
     }
@@ -144,7 +178,10 @@ mod tests {
     fn versions_round_trip_through_json_as_strings() {
         let json = serde_json::to_string(&v("0.3.0-beta.1")).unwrap();
         assert_eq!(json, "\"0.3.0-beta.1\"");
-        assert_eq!(serde_json::from_str::<Version>(&json).unwrap(), v("0.3.0-beta.1"));
+        assert_eq!(
+            serde_json::from_str::<Version>(&json).unwrap(),
+            v("0.3.0-beta.1")
+        );
         assert!(serde_json::from_str::<Version>("\"nope\"").is_err());
     }
 }

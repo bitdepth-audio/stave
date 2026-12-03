@@ -31,7 +31,9 @@ impl Builds {
     }
 
     pub fn parse(s: &str) -> Option<Builds> {
-        Builds::ALL.into_iter().find(|b| format!("{b:?}").eq_ignore_ascii_case(s))
+        Builds::ALL
+            .into_iter()
+            .find(|b| format!("{b:?}").eq_ignore_ascii_case(s))
     }
 }
 
@@ -55,12 +57,16 @@ pub struct DevelopSettings {
 }
 
 fn home() -> PathBuf {
-    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default()
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_default()
 }
 
 impl DevelopSettings {
     pub fn plugins_dir(&self) -> PathBuf {
-        self.plugins.clone().unwrap_or_else(|| home().join("projects/stave-plugins"))
+        self.plugins
+            .clone()
+            .unwrap_or_else(|| home().join("projects/stave-plugins"))
     }
 
     pub fn framework_dir(&self) -> PathBuf {

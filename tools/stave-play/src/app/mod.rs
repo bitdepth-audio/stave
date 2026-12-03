@@ -38,15 +38,15 @@ mod commands;
 mod keyboard;
 mod layout;
 pub(crate) mod library;
+mod output;
 mod palette;
 mod panels;
+mod queue;
 mod screenshot;
 mod session;
 mod shell;
 pub(crate) mod theme;
 mod tools;
-mod output;
-mod queue;
 mod voicing;
 mod workbench;
 
@@ -204,13 +204,19 @@ impl HostApp {
                 Ok(l) => l,
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => Layout::default(),
                 Err(e) => {
-                    log.warn(format!("layout {}: {e} (using the defaults)", path.display()));
+                    log.warn(format!(
+                        "layout {}: {e} (using the defaults)",
+                        path.display()
+                    ));
                     Layout::default()
                 }
             };
             (path, saved)
         });
-        let mut layout = layout_store.as_ref().map(|(_, l)| l.clone()).unwrap_or_default();
+        let mut layout = layout_store
+            .as_ref()
+            .map(|(_, l)| l.clone())
+            .unwrap_or_default();
         if let Some(t) = launch.theme {
             layout.theme = t;
         }
@@ -271,7 +277,9 @@ impl HostApp {
                 )),
             }
         } else {
-            app.project.active_view = launch.view.unwrap_or_else(|| app.layout.view_for(Mode::Play));
+            app.project.active_view = launch
+                .view
+                .unwrap_or_else(|| app.layout.view_for(Mode::Play));
             app.reload();
         }
         for flag in launch.ui {
@@ -380,15 +388,22 @@ impl HostApp {
 
     /// Save the layout when it changed (never for a screenshot run).
     fn persist_layout(&mut self) {
-        let Some((path, saved)) = &mut self.layout_store else { return };
-        let now = Layout { focus: false, ..self.layout.clone() };
+        let Some((path, saved)) = &mut self.layout_store else {
+            return;
+        };
+        let now = Layout {
+            focus: false,
+            ..self.layout.clone()
+        };
         if now == *saved {
             return;
         }
         match now.save(path) {
             Ok(()) => *saved = now,
             Err(e) => {
-                self.shared.log.warn(format!("layout {}: {e} (not saved)", path.display()));
+                self.shared
+                    .log
+                    .warn(format!("layout {}: {e} (not saved)", path.display()));
                 *saved = now; // don't retry every frame
             }
         }
@@ -397,7 +412,9 @@ impl HostApp {
     /// Run whatever this frame's shortcuts asked for. Bare keys (Z/X)
     /// wait while a text field has focus or Listen owns the letters.
     fn handle_shortcuts(&mut self, ctx: &egui::Context) {
-        let bare_keys = !ctx.wants_keyboard_input() && self.project.active_view.mode() != Mode::Listen && !self.palette.open;
+        let bare_keys = !ctx.wants_keyboard_input()
+            && self.project.active_view.mode() != Mode::Listen
+            && !self.palette.open;
         for inv in self.keymap.fired(ctx, bare_keys) {
             if self.palette.open && inv.id != commands::id::PALETTE {
                 self.palette.close();
@@ -428,7 +445,11 @@ impl eframe::App for HostApp {
         let t = self.tokens;
         let mode = self.project.active_view.mode();
         let regions = self.layout.regions(mode);
-        let frame_of = |fill| egui::Frame::none().fill(fill).inner_margin(egui::Margin::symmetric(8.0, 4.0));
+        let frame_of = |fill| {
+            egui::Frame::none()
+                .fill(fill)
+                .inner_margin(egui::Margin::symmetric(8.0, 4.0))
+        };
         let hairline = egui::Stroke::new(1.0, t.line);
 
         // Declaration order is nesting order: the status bar spans the
@@ -449,32 +470,52 @@ impl eframe::App for HostApp {
             egui::SidePanel::left("library")
                 .default_width(240.0)
                 .width_range(180.0..=420.0)
-                .frame(frame_of(t.chrome).inner_margin(egui::Margin::same(8.0)).stroke(hairline))
+                .frame(
+                    frame_of(t.chrome)
+                        .inner_margin(egui::Margin::same(8.0))
+                        .stroke(hairline),
+                )
                 .show(ctx, |ui| self.draw_library(ui));
         }
         if regions.queue {
             egui::SidePanel::left("queue")
                 .default_width(260.0)
                 .width_range(200.0..=420.0)
-                .frame(frame_of(t.chrome).inner_margin(egui::Margin::same(8.0)).stroke(hairline))
+                .frame(
+                    frame_of(t.chrome)
+                        .inner_margin(egui::Margin::same(8.0))
+                        .stroke(hairline),
+                )
                 .show(ctx, |ui| self.draw_queue(ui));
         }
         if regions.inspector {
             egui::SidePanel::right("inspector")
                 .default_width(280.0)
                 .width_range(220.0..=480.0)
-                .frame(frame_of(t.chrome).inner_margin(egui::Margin::same(8.0)).stroke(hairline))
+                .frame(
+                    frame_of(t.chrome)
+                        .inner_margin(egui::Margin::same(8.0))
+                        .stroke(hairline),
+                )
                 .show(ctx, |ui| self.draw_params(ui));
         }
         if regions.panel {
             egui::TopBottomPanel::bottom("panel")
                 .resizable(false)
-                .frame(frame_of(t.chrome).inner_margin(egui::Margin::same(8.0)).stroke(hairline))
+                .frame(
+                    frame_of(t.chrome)
+                        .inner_margin(egui::Margin::same(8.0))
+                        .stroke(hairline),
+                )
                 .show(ctx, |ui| self.draw_keyboard_panel(ui));
         }
         egui::TopBottomPanel::top("header")
             .exact_height(36.0)
-            .frame(frame_of(t.canvas).inner_margin(egui::Margin::symmetric(12.0, 0.0)).stroke(hairline))
+            .frame(
+                frame_of(t.canvas)
+                    .inner_margin(egui::Margin::symmetric(12.0, 0.0))
+                    .stroke(hairline),
+            )
             .show(ctx, |ui| self.draw_header(ui));
         egui::CentralPanel::default()
             .frame(frame_of(t.canvas).inner_margin(egui::Margin::same(12.0)))
@@ -487,7 +528,11 @@ impl eframe::App for HostApp {
         }
         // Commands are gathered only while the palette is open (they
         // read the live params and the plugin scan).
-        let items = if self.palette.open { self.commands() } else { Vec::new() };
+        let items = if self.palette.open {
+            self.commands()
+        } else {
+            Vec::new()
+        };
         if let Some(inv) = self.palette.ui(ctx, &items, &self.keymap, &t) {
             self.run(&inv);
         }

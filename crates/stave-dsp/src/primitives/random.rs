@@ -165,7 +165,11 @@ mod tests {
         assert!(mean.abs() < 0.01, "{mean}");
         assert!((var - 1.0).abs() < 0.01, "{var}");
         // A Gaussian's kurtosis is 3.
-        assert!((quartic / n as f64 - 3.0).abs() < 0.06, "{}", quartic / n as f64);
+        assert!(
+            (quartic / n as f64 - 3.0).abs() < 0.06,
+            "{}",
+            quartic / n as f64
+        );
         for _ in 0..10_000 {
             let u = r.next_open_unit();
             assert!(u > 0.0 && u < 1.0);

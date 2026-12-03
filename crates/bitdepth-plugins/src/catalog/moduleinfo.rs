@@ -21,9 +21,12 @@ pub struct ModuleInfo {
 /// lists an audio-module class. (The SDK permits JSON5; a file using its
 /// extensions reads as absent, and the caller falls back to the plist.)
 pub fn read(bundle: &Path) -> Option<ModuleInfo> {
-    let text = ["Contents/Resources/moduleinfo.json", "Contents/moduleinfo.json"]
-        .iter()
-        .find_map(|p| std::fs::read_to_string(bundle.join(p)).ok())?;
+    let text = [
+        "Contents/Resources/moduleinfo.json",
+        "Contents/moduleinfo.json",
+    ]
+    .iter()
+    .find_map(|p| std::fs::read_to_string(bundle.join(p)).ok())?;
     parse(&text)
 }
 
@@ -46,7 +49,11 @@ fn parse(text: &str) -> Option<ModuleInfo> {
     Some(ModuleInfo {
         name: text_of(class.get("Name")),
         vendor,
-        kind: if instrument { Kind::Instrument } else { Kind::Effect },
+        kind: if instrument {
+            Kind::Instrument
+        } else {
+            Kind::Effect
+        },
     })
 }
 
@@ -65,7 +72,10 @@ mod tests {
             ]
         }"#;
         let m = parse(text).unwrap();
-        assert_eq!((m.name.as_str(), m.vendor.as_str(), m.kind), ("Serum 2", "Xfer Records", Kind::Instrument));
+        assert_eq!(
+            (m.name.as_str(), m.vendor.as_str(), m.kind),
+            ("Serum 2", "Xfer Records", Kind::Instrument)
+        );
         assert!(parse("{ trailing: 1, }").is_none());
     }
 }

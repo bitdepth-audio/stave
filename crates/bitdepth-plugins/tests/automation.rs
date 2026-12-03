@@ -14,14 +14,19 @@ fn automated() -> (InsertProcessor, InsertControl, LaneWriter, u32) {
     let (mut p, c) = anvil();
     let output = param(&c, &["output · output"]);
     let (mut w, r) = Lane::new(4);
-    w.publish(&[Point::linear(0.0, 0.5), Point::linear(1.0, 0.0)]).unwrap();
+    w.publish(&[Point::linear(0.0, 0.5), Point::linear(1.0, 0.0)])
+        .unwrap();
     p.automate(output, r).unwrap();
     bitdepth_engine::Processor::prepare(&mut p, common::RATE, BLOCK);
     (p, c, w, output)
 }
 
 fn playing(block: usize) -> Transport {
-    Transport { playing: true, position: (block * BLOCK) as u64, ..Transport::default() }
+    Transport {
+        playing: true,
+        position: (block * BLOCK) as u64,
+        ..Transport::default()
+    }
 }
 
 #[test]
@@ -40,7 +45,10 @@ fn a_lane_moves_the_parameter_while_playing() {
     c.poll();
     let want = 0.5 * (1.0 - (blocks * BLOCK) as f64 / 24_000.0);
     let got = c.value(output).unwrap();
-    assert!((got - want).abs() < 2e-3, "controller follows the lane: {got} vs {want}");
+    assert!(
+        (got - want).abs() < 2e-3,
+        "controller follows the lane: {got} vs {want}"
+    );
 }
 
 #[test]
@@ -48,10 +56,20 @@ fn a_lane_moves_the_parameter_while_playing() {
 fn a_live_lane_overrides_param_events_and_sets() {
     let (mut a, _, _wa, output) = automated();
     let (mut b, mut cb, _wb, _) = automated();
-    let event = [Event::new(10, EventKind::Param { index: output, value: 1.0 })];
+    let event = [Event::new(
+        10,
+        EventKind::Param {
+            index: output,
+            value: 1.0,
+        },
+    )];
     for i in 0..4 {
         assert!(cb.set_value(output, 1.0));
-        assert_eq!(block(&mut a, i, &[], playing(i)), block(&mut b, i, &event, playing(i)), "block {i}");
+        assert_eq!(
+            block(&mut a, i, &[], playing(i)),
+            block(&mut b, i, &event, playing(i)),
+            "block {i}"
+        );
     }
 }
 
@@ -61,8 +79,17 @@ fn an_inactive_lane_leaves_the_parameter_manual() {
     let (mut a, _, w, output) = automated();
     let (mut plain, _) = anvil();
     w.set_active(false);
-    let event = [Event::new(0, EventKind::Param { index: output, value: 0.25 })];
-    assert_eq!(block(&mut a, 0, &event, playing(0)), block(&mut plain, 0, &event, playing(0)));
+    let event = [Event::new(
+        0,
+        EventKind::Param {
+            index: output,
+            value: 0.25,
+        },
+    )];
+    assert_eq!(
+        block(&mut a, 0, &event, playing(0)),
+        block(&mut plain, 0, &event, playing(0))
+    );
 }
 
 #[test]

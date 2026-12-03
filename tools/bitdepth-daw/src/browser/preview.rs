@@ -38,7 +38,11 @@ impl Voice {
         let src = &self.channels[side.min(self.channels.len() - 1)];
         for (i, o) in out.iter_mut().enumerate() {
             let n = at + i;
-            let ramp = if n < self.fade { n as f32 / self.fade as f32 } else { 1.0 };
+            let ramp = if n < self.fade {
+                n as f32 / self.fade as f32
+            } else {
+                1.0
+            };
             *o += src.get(n).copied().unwrap_or(0.0) * g * ramp;
         }
     }
@@ -69,7 +73,12 @@ impl Preview {
         let (tx, rx) = mpsc::channel();
         let p = path.to_path_buf();
         std::thread::spawn(move || {
-            let r = decode::decode(&p).map(|d| d.channels.iter().map(|c| resample::resample(c, d.rate, rate)).collect());
+            let r = decode::decode(&p).map(|d| {
+                d.channels
+                    .iter()
+                    .map(|c| resample::resample(c, d.rate, rate))
+                    .collect()
+            });
             let _ = tx.send(r);
         });
         self.file = Some(path.to_path_buf());
@@ -106,13 +115,28 @@ impl Preview {
         if channels.first().is_none_or(Vec::is_empty) {
             return Err("the file has no audio".into());
         }
-        let device = bitdepth_coreaudio::devices().map_err(|e| e.to_string())?.into_iter().find(|d| d.name == s.device.output && d.output_channels > 0).ok_or("no audio device to preview on")?;
-        let voice = Arc::new(Voice { channels, at: AtomicUsize::new(0), gain: AtomicU32::new(level.to_bits()), fade: (FADE * s.device.sample_rate) as usize, done: AtomicBool::new(false) });
+        let device = bitdepth_coreaudio::devices()
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .find(|d| d.name == s.device.output && d.output_channels > 0)
+            .ok_or("no audio device to preview on")?;
+        let voice = Arc::new(Voice {
+            channels,
+            at: AtomicUsize::new(0),
+            gain: AtomicU32::new(level.to_bits()),
+            fade: (FADE * s.device.sample_rate) as usize,
+            done: AtomicBool::new(false),
+        });
         // Main's outputs: its first two channels (one, if Main is mono).
         let left = *s.io.main.first().ok_or("Main has no outputs")?;
         let right = s.io.main.get(1).copied().unwrap_or(left);
         let v = voice.clone();
-        let config = StreamConfig { input: None, output: device.id, sample_rate: Some(s.device.sample_rate), buffer_frames: s.device.buffer_frames };
+        let config = StreamConfig {
+            input: None,
+            output: device.id,
+            sample_rate: Some(s.device.sample_rate),
+            buffer_frames: s.device.buffer_frames,
+        };
         let stream = Stream::open(config, move |io| {
             let frames = io.frames();
             let at = v.at.load(Relaxed);
@@ -139,7 +163,13 @@ mod tests {
 
     #[test]
     fn a_voice_plays_mono_on_both_sides_fades_in_and_ends() {
-        let v = Voice { channels: vec![vec![1.0; 10]], at: AtomicUsize::new(0), gain: AtomicU32::new(0.5f32.to_bits()), fade: 4, done: AtomicBool::new(false) };
+        let v = Voice {
+            channels: vec![vec![1.0; 10]],
+            at: AtomicUsize::new(0),
+            gain: AtomicU32::new(0.5f32.to_bits()),
+            fade: 4,
+            done: AtomicBool::new(false),
+        };
         let (mut l, mut r) = (vec![0.0; 6], vec![0.0; 6]);
         v.render(0, 0, &mut l);
         v.render(1, 0, &mut r);

@@ -24,7 +24,10 @@ fn deck(name: &str) -> Netlist {
 }
 
 fn element<'n>(netlist: &'n Netlist, name: &str) -> &'n ElementKind {
-    &netlist.element(name).unwrap_or_else(|| panic!("no {name}")).kind
+    &netlist
+        .element(name)
+        .unwrap_or_else(|| panic!("no {name}"))
+        .kind
 }
 
 fn healthy(name: &str, health: &Health) {
@@ -72,8 +75,12 @@ fn without_charge(netlist: &Netlist) -> Netlist {
                 mosfet.bulk_drain_capacitance.zero_bias_farads = 0.0;
                 mosfet.bulk_source_capacitance.zero_bias_farads = 0.0;
             }
-            ElementKind::Triode { capacitances, .. } => *capacitances = triode::Interelectrode::NONE,
-            ElementKind::Pentode { capacitances, .. } => *capacitances = pentode::Interelectrode::NONE,
+            ElementKind::Triode { capacitances, .. } => {
+                *capacitances = triode::Interelectrode::NONE
+            }
+            ElementKind::Pentode { capacitances, .. } => {
+                *capacitances = pentode::Interelectrode::NONE
+            }
             ElementKind::Capacitor { .. } if name.starts_with("cg") || name.starts_with("cp") => {
                 out.remove(&name);
                 continue;
@@ -121,7 +128,13 @@ fn case(name: &str, netlist: &Netlist, oversample: u32, budget: f64, label: &str
 /// The deck at `oversample`× and twice that: the first run meets
 /// `budget` and the error falls as h²; then the same netlist without its
 /// charge, which must miss the reference by `margin` budgets or more.
-fn converging_with_charge(name: &str, netlist: &Netlist, oversample: u32, budget: f64, margin: f64) {
+fn converging_with_charge(
+    name: &str,
+    netlist: &Netlist,
+    oversample: u32,
+    budget: f64,
+    margin: f64,
+) {
     let coarse = case(name, netlist, oversample, budget, "");
     let fine = case(name, netlist, 2 * oversample, budget, "");
     assert_converges(&coarse, &fine, 3.0);
@@ -131,7 +144,14 @@ fn converging_with_charge(name: &str, netlist: &Netlist, oversample: u32, budget
 
 /// The netlist with its charge taken out, against the same reference:
 /// its error must exceed `margin` budgets.
-fn charge_matters(name: &str, netlist: &Netlist, oversample: u32, budget: f64, margin: f64, with: f64) {
+fn charge_matters(
+    name: &str,
+    netlist: &Netlist,
+    oversample: u32,
+    budget: f64,
+    margin: f64,
+    with: f64,
+) {
     let (run, _) = transient(name, &without_charge(netlist), oversample);
     let without = Case::ngspice(name)
         .named(format!("{name}/dk {oversample}x, no charge"))
@@ -139,7 +159,10 @@ fn charge_matters(name: &str, netlist: &Netlist, oversample: u32, budget: f64, m
         .compare(&run)
         .assert();
     println!("  {name}: normalized RMS {with:.3e} with the charge, {without:.3e} without");
-    assert!(without > margin * budget, "{name}: the charge moves the waveform only {without:e}");
+    assert!(
+        without > margin * budget,
+        "{name}: the charge moves the waveform only {without:e}"
+    );
 }
 
 // ------------------------------------------------------------------ C(v)
@@ -164,7 +187,9 @@ fn junction_capacitance_matches_ngspice() {
     const GMIN: f64 = 1e-12;
     // 1N4148: depletion, then the transit time's diffusion charge.
     let n = deck("junction_cv_1n4148");
-    let ElementKind::Diode { diode, .. } = element(&n, "d1") else { panic!() };
+    let ElementKind::Diode { diode, .. } = element(&n, "d1") else {
+        panic!()
+    };
     let junction = diode.junction();
     Case::ngspice("junction_cv_1n4148")
         .budget(Metric::NormalizedRms, 1e-5)
@@ -178,7 +203,9 @@ fn junction_capacitance_matches_ngspice() {
 
     // 2N3904's base–collector junction: vbe = 0, vbc = −v(collector).
     let n = deck("junction_cv_2n3904");
-    let ElementKind::Bjt { bjt, .. } = element(&n, "q1") else { panic!() };
+    let ElementKind::Bjt { bjt, .. } = element(&n, "q1") else {
+        panic!()
+    };
     Case::ngspice("junction_cv_2n3904")
         .budget(Metric::NormalizedRms, 1e-5)
         .pointwise(|t| {
@@ -193,7 +220,9 @@ fn junction_capacitance_matches_ngspice() {
 
     // J201: both gate junctions, the drain and source at ground.
     let n = deck("junction_cv_j201");
-    let ElementKind::Jfet { jfet, .. } = element(&n, "j1") else { panic!() };
+    let ElementKind::Jfet { jfet, .. } = element(&n, "j1") else {
+        panic!()
+    };
     Case::ngspice("junction_cv_j201")
         .budget(Metric::NormalizedRms, 1e-5)
         .pointwise(|t| {
@@ -206,7 +235,9 @@ fn junction_capacitance_matches_ngspice() {
 
     // VN10KM: both bulk junctions and the gate–bulk overlap.
     let n = deck("junction_cv_vn10km");
-    let ElementKind::Mosfet { mosfet, .. } = element(&n, "m1") else { panic!() };
+    let ElementKind::Mosfet { mosfet, .. } = element(&n, "m1") else {
+        panic!()
+    };
     Case::ngspice("junction_cv_vn10km")
         .budget(Metric::NormalizedRms, 1e-5)
         .pointwise(|t| {
@@ -238,13 +269,22 @@ fn response(name: &str, circuit: &Circuit<Dk>, label: &str, db: f64, degrees: f6
         .pointwise(|hz| circuit.analog_response(hz).unwrap().magnitude())
         .assert();
     let phase = Reference::ngspice(name).column(2);
-    let table: Vec<(f64, f64)> = phase.abscissa().iter().copied().zip(phase.values().iter().copied()).collect();
+    let table: Vec<(f64, f64)> = phase
+        .abscissa()
+        .iter()
+        .copied()
+        .zip(phase.values().iter().copied())
+        .collect();
     Case::new(name, phase)
         .named(format!("{name}/dk{label} phase"))
         .map_reference("degrees", f64::to_degrees)
         .budget(Metric::MaxAbs, degrees)
         .pointwise(|hz| {
-            let reference = table.iter().find(|(f, _)| *f == hz).map_or(0.0, |p| p.1).to_degrees();
+            let reference = table
+                .iter()
+                .find(|(f, _)| *f == hz)
+                .map_or(0.0, |p| p.1)
+                .to_degrees();
             let model = circuit.analog_response(hz).unwrap().phase().to_degrees();
             model - 360.0 * ((model - reference) / 360.0).round()
         })
@@ -275,9 +315,21 @@ fn small_signal_responses_match_ngspice() {
 #[test]
 fn triode_small_signal_response_matches_ngspice() {
     let name = "common_cathode_ac";
-    response(name, &Circuit::<Dk>::new(&deck(name)).unwrap(), "", 1e-5, 1e-4);
+    response(
+        name,
+        &Circuit::<Dk>::new(&deck(name)).unwrap(),
+        "",
+        1e-5,
+        1e-4,
+    );
     let devices = with_triode(name);
-    response(name, &Circuit::<Dk>::new(&devices).unwrap(), ", stave triode", 1e-5, 1e-4);
+    response(
+        name,
+        &Circuit::<Dk>::new(&devices).unwrap(),
+        ", stave triode",
+        1e-5,
+        1e-4,
+    );
 }
 
 /// The EL34 stage: the deck, then stave's pentode element with
@@ -286,7 +338,13 @@ fn triode_small_signal_response_matches_ngspice() {
 fn pentode_small_signal_response_matches_ngspice() {
     use stave_dsp::circuit::devices::pentode::koren::Koren;
     let name = "pentode_stage_ac";
-    response(name, &Circuit::<Dk>::new(&deck(name)).unwrap(), "", 1e-5, 1e-4);
+    response(
+        name,
+        &Circuit::<Dk>::new(&deck(name)).unwrap(),
+        "",
+        1e-5,
+        1e-4,
+    );
     let mut n = deck(name);
     for e in ["bp", "bs", "cgk", "cgp", "cpk"] {
         n.remove(e).unwrap();
@@ -300,7 +358,13 @@ fn pentode_small_signal_response_matches_ngspice() {
         capacitances: pentode::Interelectrode::EL34,
     };
     n.add("x1", kind).unwrap();
-    response(name, &Circuit::<Dk>::new(&n).unwrap(), ", stave pentode", 1e-5, 1e-4);
+    response(
+        name,
+        &Circuit::<Dk>::new(&n).unwrap(),
+        ", stave pentode",
+        1e-5,
+        1e-4,
+    );
 }
 
 /// A common-cathode deck with stave's 12AX7 (Koren, with its datasheet

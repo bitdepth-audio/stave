@@ -83,9 +83,7 @@ pub fn params_glide(ctx: &mut Ctx) -> Result<Outcome, CheckError> {
         .filter(|c| c.automatable() && c.sweepable() && c.step_count == 0 && !c.flags.bypass)
         .collect();
     if params.is_empty() {
-        return Ok(Outcome::not_applicable(
-            "no automatable continuous params",
-        ));
+        return Ok(Outcome::not_applicable("no automatable continuous params"));
     }
     // Every param is parked for the held run; only this part's are moved.
     let moved_params = ctx.config.params.take(params.clone());
@@ -124,10 +122,10 @@ pub fn params_glide(ctx: &mut Ctx) -> Result<Outcome, CheckError> {
 mod tests {
     use super::*;
     use crate::instance::{Instance, Layout};
-    use stave_core::Event;
     use crate::testing::Gain;
     use crate::validate::checks::outcome;
     use crate::validate::Status;
+    use stave_core::Event;
 
     /// A gain applied as written, with no glide.
     struct Stepped {

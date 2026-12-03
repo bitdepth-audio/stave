@@ -28,7 +28,10 @@ impl Section {
             self.b[0] + self.b[1] * c1 + self.b[2] * c2,
             self.b[1] * s1 + self.b[2] * s2,
         );
-        let den = Complex::new(1.0 + self.a[0] * c1 + self.a[1] * c2, self.a[0] * s1 + self.a[1] * s2);
+        let den = Complex::new(
+            1.0 + self.a[0] * c1 + self.a[1] * c2,
+            self.a[0] * s1 + self.a[1] * s2,
+        );
         let d = den.norm_sqr();
         Complex::new(
             (num.re * den.re + num.im * den.im) / d,
@@ -56,7 +59,11 @@ impl Section {
         // is n0 + n1·s + n2·s².
         let k = 2.0 * from;
         let analog = |c: [f64; 3]| {
-            [c[0] + c[1] + c[2], 2.0 * (c[0] - c[2]) / k, (c[0] - c[1] + c[2]) / (k * k)]
+            [
+                c[0] + c[1] + c[2],
+                2.0 * (c[0] - c[2]) / k,
+                (c[0] - c[1] + c[2]) / (k * k),
+            ]
         };
         // s = k'(1 − z⁻¹)/(1 + z⁻¹): times (1 + z⁻¹)².
         let kk = 2.0 * to;
@@ -118,11 +125,17 @@ impl Linear {
     pub fn response(&self, hz: f64, rate: f64) -> Complex<f64> {
         let w = std::f64::consts::TAU * hz / rate;
         match self {
-            Linear::Rational(sections) => sections.iter().fold(Complex::new(1.0, 0.0), |acc, s| acc * s.response(w)),
-            Linear::Fir(taps) => taps.iter().enumerate().fold(Complex::new(0.0, 0.0), |acc, (k, &h)| {
-                let p = -w * k as f64;
-                acc + Complex::new(h * p.cos(), h * p.sin())
-            }),
+            Linear::Rational(sections) => sections
+                .iter()
+                .fold(Complex::new(1.0, 0.0), |acc, s| acc * s.response(w)),
+            Linear::Fir(taps) => {
+                taps.iter()
+                    .enumerate()
+                    .fold(Complex::new(0.0, 0.0), |acc, (k, &h)| {
+                        let p = -w * k as f64;
+                        acc + Complex::new(h * p.cos(), h * p.sin())
+                    })
+            }
         }
     }
 
@@ -143,7 +156,9 @@ impl Linear {
                 Ok(())
             }
             Linear::Fir(taps) if taps.is_empty() => Err("an FIR block with no taps".into()),
-            Linear::Fir(taps) if !taps.iter().all(|v| v.is_finite()) => Err("an FIR tap is not finite".into()),
+            Linear::Fir(taps) if !taps.iter().all(|v| v.is_finite()) => {
+                Err("an FIR tap is not finite".into())
+            }
             Linear::Fir(_) => Ok(()),
         }
     }
@@ -233,7 +248,9 @@ impl Running {
     /// How long the block rings at the prepared rate.
     pub(crate) fn tail(&self) -> Tail {
         if self.taps.is_empty() {
-            self.sections.iter().fold(Tail::None, |t, s| t.then(s.tail()))
+            self.sections
+                .iter()
+                .fold(Tail::None, |t, s| t.then(s.tail()))
         } else {
             Tail::samples(self.taps.len().saturating_sub(1) as u32)
         }
@@ -258,7 +275,11 @@ impl Running {
             self.at = if self.at + 1 == n { 0 } else { self.at + 1 };
             // line[at..at + n] is the history oldest first; the taps are
             // reversed to match.
-            self.line[self.at..self.at + n].iter().zip(&self.taps).map(|(a, b)| a * b).sum()
+            self.line[self.at..self.at + n]
+                .iter()
+                .zip(&self.taps)
+                .map(|(a, b)| a * b)
+                .sum()
         }
     }
 }

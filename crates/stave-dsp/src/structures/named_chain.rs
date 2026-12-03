@@ -145,8 +145,8 @@ macro_rules! chain {
 #[cfg(test)]
 mod tests {
     use crate::behavioral::shapes;
-    use crate::{Biquad, CurveStage, FilterSpec, Stage, StageKind, SwapPoint};
     use crate::units::{Db, Hz};
+    use crate::{Biquad, CurveStage, FilterSpec, Stage, StageKind, SwapPoint};
 
     crate::chain! {
         struct TestChain {

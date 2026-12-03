@@ -28,7 +28,12 @@ pub struct Job {
 
 impl Job {
     pub fn new(what: &'static str) -> Arc<Job> {
-        Arc::new(Job { what, done: AtomicU32::new(0), cancel: AtomicBool::new(false), result: Mutex::new(None) })
+        Arc::new(Job {
+            what,
+            done: AtomicU32::new(0),
+            cancel: AtomicBool::new(false),
+            result: Mutex::new(None),
+        })
     }
 
     /// How far along, 0…1.
@@ -37,7 +42,8 @@ impl Job {
     }
 
     pub fn set_progress(&self, fraction: f64) {
-        self.done.store((fraction.clamp(0.0, 1.0) * 1e6) as u32, Relaxed);
+        self.done
+            .store((fraction.clamp(0.0, 1.0) * 1e6) as u32, Relaxed);
     }
 
     /// Ask the render to stop (it ends with an error, writing nothing).
@@ -50,12 +56,18 @@ impl Job {
     }
 
     pub fn finish(&self, result: Result<Outcome, String>) {
-        *self.result.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(result);
+        *self
+            .result
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(result);
     }
 
     /// The result, once finished.
     pub fn result(&self) -> Option<Result<Outcome, String>> {
-        self.result.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
+        self.result
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 
     /// Wait for the result.

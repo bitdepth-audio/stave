@@ -24,7 +24,13 @@ struct MidiInCapsW {
 extern "system" {
     fn midiInGetNumDevs() -> u32;
     fn midiInGetDevCapsW(id: usize, caps: *mut MidiInCapsW, size: u32) -> u32;
-    fn midiInOpen(handle: *mut Hmidiin, id: u32, callback: usize, instance: usize, flags: u32) -> u32;
+    fn midiInOpen(
+        handle: *mut Hmidiin,
+        id: u32,
+        callback: usize,
+        instance: usize,
+        flags: u32,
+    ) -> u32;
     fn midiInStart(handle: Hmidiin) -> u32;
     fn midiInStop(handle: Hmidiin) -> u32;
     fn midiInReset(handle: Hmidiin) -> u32;
@@ -36,11 +42,27 @@ fn devices() -> Vec<(u32, String)> {
     let count = unsafe { midiInGetNumDevs() };
     (0..count)
         .filter_map(|id| {
-            let mut caps = MidiInCapsW { mid: 0, pid: 0, driver_version: 0, name: [0; 32], support: 0 };
+            let mut caps = MidiInCapsW {
+                mid: 0,
+                pid: 0,
+                driver_version: 0,
+                name: [0; 32],
+                support: 0,
+            };
             // SAFETY: `caps` is writable and its size is passed.
-            let status = unsafe { midiInGetDevCapsW(id as usize, &mut caps, core::mem::size_of::<MidiInCapsW>() as u32) };
+            let status = unsafe {
+                midiInGetDevCapsW(
+                    id as usize,
+                    &mut caps,
+                    core::mem::size_of::<MidiInCapsW>() as u32,
+                )
+            };
             (status == 0).then(|| {
-                let len = caps.name.iter().position(|&c| c == 0).unwrap_or(caps.name.len());
+                let len = caps
+                    .name
+                    .iter()
+                    .position(|&c| c == 0)
+                    .unwrap_or(caps.name.len());
                 (id, String::from_utf16_lossy(&caps.name[..len]))
             })
         })
@@ -75,7 +97,13 @@ impl Drop for Input {
     }
 }
 
-unsafe extern "system" fn callback(_handle: Hmidiin, msg: u32, instance: usize, param1: usize, _param2: usize) {
+unsafe extern "system" fn callback(
+    _handle: Hmidiin,
+    msg: u32,
+    instance: usize,
+    param1: usize,
+    _param2: usize,
+) {
     if msg != MIM_DATA {
         return;
     }
@@ -89,13 +117,28 @@ unsafe extern "system" fn callback(_handle: Hmidiin, msg: u32, instance: usize, 
     });
 }
 
-pub(super) fn open(_client: &str, wanted: &dyn Fn(&str) -> bool, deliver: Deliver) -> Result<Input, String> {
-    let mut input = Input { handles: Vec::new(), deliver: Box::into_raw(Box::new(deliver)) };
+pub(super) fn open(
+    _client: &str,
+    wanted: &dyn Fn(&str) -> bool,
+    deliver: Deliver,
+) -> Result<Input, String> {
+    let mut input = Input {
+        handles: Vec::new(),
+        deliver: Box::into_raw(Box::new(deliver)),
+    };
     for (id, name) in devices().into_iter().filter(|(_, n)| wanted(n)) {
         let mut handle: Hmidiin = core::ptr::null_mut();
         // SAFETY: `callback` has the MidiInProc signature; the instance
         // pointer outlives the handle (freed in `Input::drop`).
-        let status = unsafe { midiInOpen(&mut handle, id, callback as *const () as usize, input.deliver as usize, CALLBACK_FUNCTION) };
+        let status = unsafe {
+            midiInOpen(
+                &mut handle,
+                id,
+                callback as *const () as usize,
+                input.deliver as usize,
+                CALLBACK_FUNCTION,
+            )
+        };
         if status != 0 {
             eprintln!("MIDI: could not open {name} ({status})");
             continue;

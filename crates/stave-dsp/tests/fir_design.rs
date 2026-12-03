@@ -5,8 +5,8 @@
 //! the [`Convolver`].
 
 use stave_dsp::primitives::spectral::{Band, Fir, Head, Passband, Window};
+use stave_dsp::units::{db, Db};
 use stave_dsp::{Convolver, Stage};
-use stave_dsp::units::{Db, db};
 
 /// `(passband ripple: half the peak-to-peak of |H| as a linear
 /// fraction, worst stopband gain in dB)` over `passbands` and
@@ -17,7 +17,9 @@ fn measure(fir: &Fir, passbands: &[(f64, f64)], stopbands: &[(f64, f64)]) -> (f6
         .iter()
         .flat_map(|&band| grid(band))
         .map(|f| fir.response(f).norm())
-        .fold((f64::INFINITY, 0.0f64), |(lo, hi), a| (lo.min(a), hi.max(a)));
+        .fold((f64::INFINITY, 0.0f64), |(lo, hi), a| {
+            (lo.min(a), hi.max(a))
+        });
     let ripple = if passbands.is_empty() {
         0.0
     } else {
@@ -167,7 +169,10 @@ fn least_squares_is_optimal_for_its_error_and_follows_its_weights() {
     let (ripple, stop) = measure(&ls, &[(0.0, 0.1)], &[(0.15, 0.5)]);
     let heavy = Fir::least_squares(61, &bands(100.0));
     let (_, stop_heavy) = measure(&heavy, &[(0.0, 0.1)], &[(0.15, 0.5)]);
-    assert!(ripple < 0.05 && stop < -30.0, "ripple {ripple}, stop {stop}");
+    assert!(
+        ripple < 0.05 && stop < -30.0,
+        "ripple {ripple}, stop {stop}"
+    );
     assert!(stop_heavy < stop - 10.0, "{stop_heavy} vs {stop}");
     let h = ls.taps();
     assert!((0..61).all(|n| h[n] == h[60 - n]));
@@ -212,7 +217,10 @@ fn minimum_phase_keeps_the_magnitude_and_moves_energy_first() {
     assert!((e_min[e_min.len() - 1] - total).abs() < 1e-6 * total);
     let peak = |h: &[f64]| (0..h.len()).max_by(|&a, &b| h[a].abs().total_cmp(&h[b].abs()));
     let (p_lin, p_min) = (peak(fir.taps()).unwrap(), peak(min.taps()).unwrap());
-    assert!(p_min * 4 < p_lin, "peak at {p_min}, linear phase at {p_lin}");
+    assert!(
+        p_min * 4 < p_lin,
+        "peak at {p_min}, linear phase at {p_lin}"
+    );
     println!(
         "minimum phase {} taps: passband within {worst_pass:.1e} dB, stopband {stop:.1} dB, \
          peak at tap {p_min} (linear phase {p_lin})",

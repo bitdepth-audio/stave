@@ -81,8 +81,12 @@ impl Message {
             chunk.copy_from_slice(&word.load(Ordering::Relaxed).to_le_bytes());
         }
         fence(Ordering::Acquire);
-        (self.sequence.load(Ordering::Relaxed) == before)
-            .then(|| (severity, String::from_utf8_lossy(&bytes[..len]).into_owned()))
+        (self.sequence.load(Ordering::Relaxed) == before).then(|| {
+            (
+                severity,
+                String::from_utf8_lossy(&bytes[..len]).into_owned(),
+            )
+        })
     }
 }
 

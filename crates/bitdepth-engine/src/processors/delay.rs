@@ -18,7 +18,12 @@ impl Delay {
     /// A delay of `delay` samples on `channels` channels.
     pub fn new(channels: usize, delay: usize) -> Self {
         let len = (delay + 1).next_power_of_two();
-        Self { lines: vec![vec![0.0; len]; channels], mask: len - 1, write: 0, delay }
+        Self {
+            lines: vec![vec![0.0; len]; channels],
+            mask: len - 1,
+            write: 0,
+            delay,
+        }
     }
 
     /// Largest delay `set_delay` accepts.

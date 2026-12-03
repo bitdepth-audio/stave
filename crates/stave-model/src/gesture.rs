@@ -147,11 +147,7 @@ impl Model for Gestures {
     }
 
     fn quiescent(&self, s: &State) -> Option<bool> {
-        Some(
-            s.ring.is_empty()
-                && !s.ui_open.iter().any(|&o| o)
-                && !s.host_open.iter().any(|&o| o),
-        )
+        Some(s.ring.is_empty() && !s.ui_open.iter().any(|&o| o) && !s.host_open.iter().any(|&o| o))
     }
 }
 

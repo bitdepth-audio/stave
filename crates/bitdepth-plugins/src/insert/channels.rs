@@ -18,7 +18,11 @@ impl Channels {
     /// Buffers for a plugin with `inputs` and `outputs` channels and
     /// blocks of up to `max_block` frames.
     pub fn new(inputs: usize, outputs: usize, max_block: usize, discrete_outputs: bool) -> Self {
-        Self { ins: vec![vec![0.0; max_block]; inputs], outs: vec![vec![0.0; max_block]; outputs], discrete_outputs }
+        Self {
+            ins: vec![vec![0.0; max_block]; inputs],
+            outs: vec![vec![0.0; max_block]; outputs],
+            discrete_outputs,
+        }
     }
 
     /// Fold `track[..][start..end]` into the plugin's inputs, call `run`
@@ -52,7 +56,9 @@ impl Channels {
         }
         let active_outs = &mut self.outs[..plugin_outs];
         for (c, buf) in self.ins.iter_mut().enumerate() {
-            fold(&mut buf[..n], c, plugin_ins, track.len(), |j| &track[j][start..end]);
+            fold(&mut buf[..n], c, plugin_ins, track.len(), |j| {
+                &track[j][start..end]
+            });
         }
         let mut in_refs: [&[f32]; MAX_CHANNELS] = [&[]; MAX_CHANNELS];
         for (r, b) in in_refs.iter_mut().zip(&self.ins) {
@@ -80,7 +86,9 @@ impl Channels {
         }
         let track_outs = out.len();
         for (c, dst) in out.iter_mut().enumerate() {
-            fold(&mut dst[start..end], c, track_outs, plugin_outs, |j| &active_outs[j][..n]);
+            fold(&mut dst[start..end], c, track_outs, plugin_outs, |j| {
+                &active_outs[j][..n]
+            });
         }
     }
 }
@@ -89,7 +97,13 @@ impl Channels {
 /// `c % sources` when there are no more sources than channels, else the
 /// average of every source `j` with `j % count == c`. Silence without
 /// sources.
-fn fold<'a>(dst: &mut [f32], c: usize, count: usize, sources: usize, src: impl Fn(usize) -> &'a [f32]) {
+fn fold<'a>(
+    dst: &mut [f32],
+    c: usize,
+    count: usize,
+    sources: usize,
+    src: impl Fn(usize) -> &'a [f32],
+) {
     if sources == 0 {
         dst.fill(0.0);
     } else if sources <= count {

@@ -37,7 +37,11 @@ fn unit(w: f64, k: usize) -> Complex<f64> {
 
 /// `Σ c[k]·e^{−jwk}`.
 fn poly(c: &[f64], w: f64) -> Complex<f64> {
-    c.iter().enumerate().fold(Complex::new(0.0, 0.0), |acc, (k, &v)| acc + unit(w, k).scale(v))
+    c.iter()
+        .enumerate()
+        .fold(Complex::new(0.0, 0.0), |acc, (k, &v)| {
+            acc + unit(w, k).scale(v)
+        })
 }
 
 /// Coefficients (in z⁻¹, constant first) of `Π(1 − rᵢ·z⁻¹)`.
@@ -68,13 +72,11 @@ pub fn factors(roots: &[Complex<f64>]) -> Vec<Factor> {
             out.push(vec![roots[i]]);
             continue;
         }
-        let partner = (0..roots.len())
-            .filter(|&j| !used[j])
-            .min_by(|&a, &b| {
-                let da = (roots[a] - roots[i].conj()).norm();
-                let db = (roots[b] - roots[i].conj()).norm();
-                da.total_cmp(&db)
-            });
+        let partner = (0..roots.len()).filter(|&j| !used[j]).min_by(|&a, &b| {
+            let da = (roots[a] - roots[i].conj()).norm();
+            let db = (roots[b] - roots[i].conj()).norm();
+            da.total_cmp(&db)
+        });
         match partner {
             Some(j) => {
                 used[j] = true;
@@ -99,13 +101,15 @@ impl Rational {
 
     /// The response at `w` radians per sample.
     pub fn response(&self, w: f64) -> Complex<f64> {
-        let num = self.zeros.iter().fold(unit(w, self.delay).scale(self.gain), |acc, &q| {
-            acc * (Complex::new(1.0, 0.0) - q * unit(w, 1))
-        });
-        let den = self
-            .poles
+        let num = self
+            .zeros
             .iter()
-            .fold(Complex::new(1.0, 0.0), |acc, &p| acc * (Complex::new(1.0, 0.0) - p * unit(w, 1)));
+            .fold(unit(w, self.delay).scale(self.gain), |acc, &q| {
+                acc * (Complex::new(1.0, 0.0) - q * unit(w, 1))
+            });
+        let den = self.poles.iter().fold(Complex::new(1.0, 0.0), |acc, &p| {
+            acc * (Complex::new(1.0, 0.0) - p * unit(w, 1))
+        });
         divide(num, den)
     }
 
@@ -155,7 +159,11 @@ impl Rational {
         let mut delay = self.delay;
         while delay > 0 {
             let d = delay.min(2);
-            num.push(if d == 2 { [0.0, 0.0, 1.0] } else { [0.0, 1.0, 0.0] });
+            num.push(if d == 2 {
+                [0.0, 0.0, 1.0]
+            } else {
+                [0.0, 1.0, 0.0]
+            });
             delay -= d;
         }
         let n = num.len().max(den.len()).max(1);
@@ -254,7 +262,10 @@ impl Rational {
     /// From numerator coefficients (in z⁻¹) and the poles.
     fn from_coefficients(b: &[f64], poles: Vec<Complex<f64>>) -> Self {
         let largest = b.iter().fold(0.0f64, |m, v| m.max(v.abs()));
-        let delay = b.iter().position(|v| v.abs() > 1e-12 * largest).unwrap_or(0);
+        let delay = b
+            .iter()
+            .position(|v| v.abs() > 1e-12 * largest)
+            .unwrap_or(0);
         let b = &b[delay..];
         let gain = b[0];
         // Zeros: b0·z^m + b1·z^(m−1) + … (ascending for `roots`).
@@ -327,7 +338,11 @@ mod tests {
             gain: 0.3,
             delay: 0,
             zeros: vec![Complex::new(1.0, 0.0), Complex::new(-0.4, 0.0)],
-            poles: vec![Complex::new(0.995, 0.0), Complex::new(0.7, 0.4), Complex::new(0.7, -0.4)],
+            poles: vec![
+                Complex::new(0.995, 0.0),
+                Complex::new(0.7, 0.4),
+                Complex::new(0.7, -0.4),
+            ],
         };
         let points: Vec<Point> = (1..400)
             .map(|i| {
@@ -343,7 +358,9 @@ mod tests {
         assert!(Rational::error_db(&fit, &points) < 1e-6, "{fit:?}");
         let sections = fit.sections();
         let w = 0.3;
-        let cascade = sections.iter().fold(Complex::new(1.0, 0.0), |acc, s| acc * s.response(w));
+        let cascade = sections
+            .iter()
+            .fold(Complex::new(1.0, 0.0), |acc, s| acc * s.response(w));
         assert!((cascade - truth.response(w)).norm() < 1e-9 * truth.response(w).norm());
         assert!(sections.iter().all(Section::is_stable));
     }

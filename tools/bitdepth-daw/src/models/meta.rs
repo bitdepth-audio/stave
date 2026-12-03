@@ -38,13 +38,21 @@ pub struct ModelMeta {
 /// The name a model file shows under when it names none: its file name
 /// without `.replica.json` / `.nam`.
 pub fn file_title(path: &Path) -> String {
-    let file = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    let file = path
+        .file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
     let lower = file.to_ascii_lowercase();
-    [".replica.json", ".nam"].iter().find(|e| lower.ends_with(*e)).map_or(file.clone(), |e| file[..file.len() - e.len()].to_string())
+    [".replica.json", ".nam"]
+        .iter()
+        .find(|e| lower.ends_with(*e))
+        .map_or(file.clone(), |e| file[..file.len() - e.len()].to_string())
 }
 
 fn text(v: Option<&Value>) -> Option<String> {
-    v.and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty() && *s != "null").map(String::from)
+    v.and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && *s != "null")
+        .map(String::from)
 }
 
 fn at<'a>(v: &'a Value, path: &[&str]) -> Option<&'a Value> {
@@ -57,7 +65,10 @@ impl ModelMeta {
     pub fn read(path: &Path) -> ModelMeta {
         match super::header::read(path) {
             Ok(m) => ModelMeta::from_members(path, &m),
-            Err(e) => ModelMeta { error: Some(e), ..ModelMeta::from_members(path, &Map::new()) },
+            Err(e) => ModelMeta {
+                error: Some(e),
+                ..ModelMeta::from_members(path, &Map::new())
+            },
         }
     }
 
@@ -74,10 +85,23 @@ impl ModelMeta {
             "" => "?".to_string(),
             other => other.to_string(),
         };
-        let size = replica.and_then(|r| text(r.get("size"))).or_else(|| shape(&arch, config));
-        let esr = replica.and_then(|r| at(r, &["metrics", "validation_esr"])).or_else(|| at(meta, &["training", "validation_esr"])).or_else(|| meta.get("validation_esr")).and_then(Value::as_f64);
-        let sample_rate = m.get("sample_rate").or_else(|| replica.and_then(|r| r.get("sample_rate"))).and_then(Value::as_f64).filter(|r| *r > 0.0);
-        let name = replica.and_then(|r| text(r.get("name"))).or_else(|| text(meta.get("name"))).unwrap_or_else(|| file_title(path));
+        let size = replica
+            .and_then(|r| text(r.get("size")))
+            .or_else(|| shape(&arch, config));
+        let esr = replica
+            .and_then(|r| at(r, &["metrics", "validation_esr"]))
+            .or_else(|| at(meta, &["training", "validation_esr"]))
+            .or_else(|| meta.get("validation_esr"))
+            .and_then(Value::as_f64);
+        let sample_rate = m
+            .get("sample_rate")
+            .or_else(|| replica.and_then(|r| r.get("sample_rate")))
+            .and_then(Value::as_f64)
+            .filter(|r| *r > 0.0);
+        let name = replica
+            .and_then(|r| text(r.get("name")))
+            .or_else(|| text(meta.get("name")))
+            .unwrap_or_else(|| file_title(path));
         ModelMeta {
             path: path.to_path_buf(),
             name,
@@ -107,7 +131,11 @@ impl ModelMeta {
         if let Some(r) = self.sample_rate {
             parts.push(format!("{} kHz", trim(r / 1000.0)));
         }
-        let gear: Vec<&str> = [&self.gear_make, &self.gear_model].into_iter().flatten().map(String::as_str).collect();
+        let gear: Vec<&str> = [&self.gear_make, &self.gear_model]
+            .into_iter()
+            .flatten()
+            .map(String::as_str)
+            .collect();
         if !gear.is_empty() {
             parts.push(gear.join(" "));
         }
@@ -122,7 +150,12 @@ impl ModelMeta {
 
     /// The group the browser lists it under.
     pub fn group(&self) -> &'static str {
-        match self.gear_type.as_deref().map(str::to_ascii_lowercase).as_deref() {
+        match self
+            .gear_type
+            .as_deref()
+            .map(str::to_ascii_lowercase)
+            .as_deref()
+        {
             Some("amp") => "Amps",
             Some("preamp") => "Preamps",
             Some("pedal") => "Pedals",
@@ -137,7 +170,17 @@ impl ModelMeta {
 }
 
 /// The browser's group order (a group with no models is not shown).
-pub const GROUPS: [&str; 9] = ["Your captures", "Amps", "Preamps", "Pedals", "Pedal + amp", "Amp + cab", "Full rigs", "Studio gear", "Other"];
+pub const GROUPS: [&str; 9] = [
+    "Your captures",
+    "Amps",
+    "Preamps",
+    "Pedals",
+    "Pedal + amp",
+    "Amp + cab",
+    "Full rigs",
+    "Studio gear",
+    "Other",
+];
 
 /// A WaveNet's size from its first array's channels (NAM's presets:
 /// standard 16, lite 12, feather 8, nano 4), an LSTM's from its shape.
@@ -155,10 +198,16 @@ fn shape(arch: &str, config: &Value) -> Option<String> {
         }
         "LSTM" => {
             let h = config.get("hidden_size")?.as_u64()?;
-            Some(match config.get("num_layers").and_then(Value::as_u64).unwrap_or(1) {
-                1 => format!("{h}"),
-                l => format!("{l}×{h}"),
-            })
+            Some(
+                match config
+                    .get("num_layers")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(1)
+                {
+                    1 => format!("{h}"),
+                    l => format!("{l}×{h}"),
+                },
+            )
         }
         _ => None,
     }
@@ -173,7 +222,10 @@ fn trim(x: f64) -> String {
 /// An ESR in as few digits as tell it ("0.0042", "1.2e-5").
 fn esr_text(e: f64) -> String {
     if e >= 0.001 || e == 0.0 {
-        format!("{e:.4}").trim_end_matches('0').trim_end_matches('.').to_string()
+        format!("{e:.4}")
+            .trim_end_matches('0')
+            .trim_end_matches('.')
+            .to_string()
     } else {
         format!("{e:.1e}")
     }
@@ -186,24 +238,43 @@ mod tests {
     /// The reference `.nam` files stave-dsp's tests read (written by NAM's
     /// own exporter: `sample_rate` after the weights).
     fn reference(name: &str) -> PathBuf {
-        PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../crates/stave-dsp/tests/reference/nam")).join(name)
+        PathBuf::from(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../crates/stave-dsp/tests/reference/nam"
+        ))
+        .join(name)
     }
 
     #[test]
     fn a_real_nam_file_is_described_from_its_header() {
         let m = ModelMeta::read(&reference("wavenet_standard.nam"));
         assert_eq!(m.error, None);
-        assert_eq!((m.architecture.as_str(), m.size.as_deref(), m.sample_rate), ("WaveNet", Some("nano"), Some(48_000.0)));
-        assert_eq!(m.name, "wavenet_standard", "no name in its metadata: the file's");
+        assert_eq!(
+            (m.architecture.as_str(), m.size.as_deref(), m.sample_rate),
+            ("WaveNet", Some("nano"), Some(48_000.0))
+        );
+        assert_eq!(
+            m.name, "wavenet_standard",
+            "no name in its metadata: the file's"
+        );
         let l = ModelMeta::read(&reference("lstm.nam"));
-        assert_eq!((l.architecture.as_str(), l.size.as_deref()), ("LSTM", Some("2×5")));
+        assert_eq!(
+            (l.architecture.as_str(), l.size.as_deref()),
+            ("LSTM", Some("2×5"))
+        );
         assert_eq!(l.detail(), "LSTM 2×5 · 48 kHz");
-        assert_eq!(ModelMeta::read(&reference("container.nam")).architecture, "Slimmable");
+        assert_eq!(
+            ModelMeta::read(&reference("container.nam")).architecture,
+            "Slimmable"
+        );
     }
 
     #[test]
     fn a_replica_model_is_described_from_its_replica_block() {
-        let p = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../stave-plugins/plugins/replica/tests/fixtures/tanh-amp-lite.replica.json"));
+        let p = PathBuf::from(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../stave-plugins/plugins/replica/tests/fixtures/tanh-amp-lite.replica.json"
+        ));
         if !p.exists() {
             eprintln!("stave-plugins not beside stave: skipped");
             return;
@@ -211,7 +282,10 @@ mod tests {
         let m = ModelMeta::read(&p);
         assert_eq!(m.error, None);
         assert!(m.replica);
-        assert_eq!((m.architecture.as_str(), m.size.as_deref(), m.sample_rate), ("WaveNet", Some("lite"), Some(48_000.0)));
+        assert_eq!(
+            (m.architecture.as_str(), m.size.as_deref(), m.sample_rate),
+            ("WaveNet", Some("lite"), Some(48_000.0))
+        );
         assert!(m.esr.is_some_and(|e| e > 0.0 && e < 0.1), "{:?}", m.esr);
         assert_eq!(m.group(), "Your captures");
     }
@@ -231,7 +305,10 @@ mod tests {
         std::fs::write(&p, doc.to_string()).unwrap();
         let m = ModelMeta::read(&p);
         assert_eq!(m.group(), "Amps");
-        assert_eq!(m.detail(), "WaveNet standard · 48 kHz · Fender Deluxe Reverb · hi gain · ESR 0.0042");
+        assert_eq!(
+            m.detail(),
+            "WaveNet standard · 48 kHz · Fender Deluxe Reverb · hi gain · ESR 0.0042"
+        );
         assert_eq!(m.name, "Deluxe Crunch");
         let broken = dir.join("Broken.nam");
         std::fs::write(&broken, "nope").unwrap();

@@ -3,9 +3,7 @@
 
 use crate::inline_str::InlineStr;
 use crate::sync::{zeroed, AtomicU16, AtomicU64, Ordering};
-use crate::{
-    TapId, Telemetry, F64_INFINITY_BITS, F64_NEG_INFINITY_BITS, MAX_TAPS, NAME_BYTES,
-};
+use crate::{TapId, Telemetry, F64_INFINITY_BITS, F64_NEG_INFINITY_BITS, MAX_TAPS, NAME_BYTES};
 
 /// Index of "no slot" (the block is full, or a tap is detached).
 pub(crate) const NO_SLOT: u16 = u16::MAX;
@@ -120,7 +118,10 @@ impl Telemetry {
 
     /// The slot holding `id`, if one is published.
     pub(crate) fn find_tap(&self, id: TapId) -> Option<u16> {
-        self.tap_slots().iter().position(|s| s.holds(id.hash())).map(|i| i as u16)
+        self.tap_slots()
+            .iter()
+            .position(|s| s.holds(id.hash()))
+            .map(|i| i as u16)
     }
 
     /// The slot holding `id`, reserving one if none does. [`NO_SLOT`]

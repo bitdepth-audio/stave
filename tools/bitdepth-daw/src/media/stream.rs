@@ -18,7 +18,10 @@
 
 use std::collections::HashMap;
 use std::fs::File;
-use std::sync::atomic::{fence, AtomicBool, AtomicPtr, AtomicU64, Ordering::{Acquire, Relaxed, Release, SeqCst}};
+use std::sync::atomic::{
+    fence, AtomicBool, AtomicPtr, AtomicU64,
+    Ordering::{Acquire, Relaxed, Release, SeqCst},
+};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
@@ -53,21 +56,34 @@ impl Streamed {
     }
 
     /// Read chunk `k` from the file.
-    fn load(&self, k: usize, file: &mut Option<File>, scratch: &mut Vec<u8>) -> Result<Box<[f32]>, String> {
+    fn load(
+        &self,
+        k: usize,
+        file: &mut Option<File>,
+        scratch: &mut Vec<u8>,
+    ) -> Result<Box<[f32]>, String> {
         let f = match file {
             Some(f) => f,
-            None => file.insert(File::open(&self.layout.path).map_err(|e| format!("{}: {e}", self.layout.path.display()))?),
+            None => file.insert(
+                File::open(&self.layout.path)
+                    .map_err(|e| format!("{}: {e}", self.layout.path.display()))?,
+            ),
         };
         let mut buf = vec![0.0f32; self.chunk_len()].into_boxed_slice();
         let mut outs: Vec<&mut [f32]> = buf.chunks_exact_mut(CHUNK).collect();
-        self.layout.read_into(f, (k * CHUNK) as u64, &mut outs, scratch)?;
+        self.layout
+            .read_into(f, (k * CHUNK) as u64, &mut outs, scratch)?;
         Ok(buf)
     }
 
     /// Put `chunk` in slot `k` unless one is there already.
     fn install(&self, k: usize, chunk: Box<[f32]>) {
         let p = Box::into_raw(chunk).cast::<f32>();
-        if self.slots[k].ptr.compare_exchange(std::ptr::null_mut(), p, SeqCst, Relaxed).is_err() {
+        if self.slots[k]
+            .ptr
+            .compare_exchange(std::ptr::null_mut(), p, SeqCst, Relaxed)
+            .is_err()
+        {
             // SAFETY: `p` came from `Box::into_raw` above and was never published.
             drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(p, self.chunk_len())) });
         } else {
@@ -85,7 +101,9 @@ impl Drop for Streamed {
             if !p.is_null() {
                 RESIDENT.fetch_sub((self.chunk_len() * 4) as u64, Relaxed);
                 // SAFETY: installed from `Box::into_raw` with this length.
-                drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(p, self.chunk_len())) });
+                drop(unsafe {
+                    Box::from_raw(std::ptr::slice_from_raw_parts_mut(p, self.chunk_len()))
+                });
             }
         }
     }
@@ -109,15 +127,32 @@ impl Audio {
     /// `channels` held in memory.
     pub fn resident(channels: Vec<Vec<f32>>) -> Arc<Audio> {
         let frames = channels.first().map_or(0, Vec::len) as u64;
-        Arc::new(Audio { channels: channels.len(), frames, samples: Samples::Resident(channels.into_boxed_slice()) })
+        Arc::new(Audio {
+            channels: channels.len(),
+            frames,
+            samples: Samples::Resident(channels.into_boxed_slice()),
+        })
     }
 
     /// The file `layout` describes, streamed.
     pub fn streamed(layout: Layout) -> Arc<Audio> {
         let n = layout.frames.div_ceil(CHUNK as u64) as usize;
-        let slots = (0..n).map(|_| Slot { ptr: AtomicPtr::new(std::ptr::null_mut()), wanted: AtomicU64::new(0) }).collect();
-        let a = Arc::new(Audio { channels: layout.channels, frames: layout.frames, samples: Samples::Streamed(Streamed { layout, slots }) });
-        streamer().files.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(Arc::downgrade(&a));
+        let slots = (0..n)
+            .map(|_| Slot {
+                ptr: AtomicPtr::new(std::ptr::null_mut()),
+                wanted: AtomicU64::new(0),
+            })
+            .collect();
+        let a = Arc::new(Audio {
+            channels: layout.channels,
+            frames: layout.frames,
+            samples: Samples::Streamed(Streamed { layout, slots }),
+        });
+        streamer()
+            .files
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(Arc::downgrade(&a));
         a
     }
 
@@ -149,7 +184,8 @@ impl Audio {
                 Ok(())
             }
             Samples::Streamed(s) => {
-                let mut f = File::open(&s.layout.path).map_err(|e| format!("{}: {e}", s.layout.path.display()))?;
+                let mut f = File::open(&s.layout.path)
+                    .map_err(|e| format!("{}: {e}", s.layout.path.display()))?;
                 s.layout.read_into(&mut f, from, out, &mut Vec::new())
             }
         }
@@ -168,7 +204,13 @@ impl Audio {
     /// counting from 0), into `out`. Returns false if some of it was not
     /// loaded (that part plays as silence).
     #[inline]
-    pub fn mix_into(&self, c: usize, from: u64, out: &mut [f32], gain: impl Fn(usize) -> f32) -> bool {
+    pub fn mix_into(
+        &self,
+        c: usize,
+        from: u64,
+        out: &mut [f32],
+        gain: impl Fn(usize) -> f32,
+    ) -> bool {
         let end = (from + out.len() as u64).min(self.frames);
         match &self.samples {
             Samples::Resident(ch) => {
@@ -230,10 +272,18 @@ pub struct Feed {
 impl Feed {
     /// A feed over `regions`, registered with the streamer.
     pub fn new(regions: Vec<(Arc<Audio>, u64, u64, u64)>) -> Arc<Feed> {
-        let f = Arc::new(Feed { epoch: AtomicU64::new(0), position: AtomicU64::new(0), loop_start: AtomicU64::new(0), regions });
+        let f = Arc::new(Feed {
+            epoch: AtomicU64::new(0),
+            position: AtomicU64::new(0),
+            loop_start: AtomicU64::new(0),
+            regions,
+        });
         if f.regions.iter().any(|r| r.0.is_streamed()) {
             let s = streamer();
-            s.feeds.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(Arc::downgrade(&f));
+            s.feeds
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(Arc::downgrade(&f));
             s.wake();
         }
         f
@@ -246,7 +296,8 @@ impl Feed {
         self.epoch.store(EPOCH.load(SeqCst), SeqCst);
         fence(SeqCst);
         self.position.store(position, Relaxed);
-        self.loop_start.store(loop_start.map_or(0, |s| s + 1), Relaxed);
+        self.loop_start
+            .store(loop_start.map_or(0, |s| s + 1), Relaxed);
     }
 
     /// End the block begun with [`Feed::enter`].
@@ -315,7 +366,11 @@ struct Streamer {
 
 impl Streamer {
     fn wake(&self) {
-        *self.wake.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = true;
+        *self
+            .wake
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = true;
         self.wake.1.notify_one();
     }
 }
@@ -326,10 +381,16 @@ fn streamer() -> &'static Streamer {
     let mut started = false;
     let s = STREAMER.get_or_init(|| {
         started = true;
-        Streamer { files: Mutex::new(Vec::new()), feeds: Mutex::new(Vec::new()), wake: (Mutex::new(false), std::sync::Condvar::new()) }
+        Streamer {
+            files: Mutex::new(Vec::new()),
+            feeds: Mutex::new(Vec::new()),
+            wake: (Mutex::new(false), std::sync::Condvar::new()),
+        }
     });
     if started {
-        let _ = std::thread::Builder::new().name("bitdepth-stream".into()).spawn(move || run(s));
+        let _ = std::thread::Builder::new()
+            .name("bitdepth-stream".into())
+            .spawn(move || run(s));
     }
     s
 }
@@ -341,15 +402,26 @@ fn run(s: &'static Streamer) {
     let mut scratch = Vec::new();
     loop {
         {
-            let g = s.wake.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            let (mut g, _) = s.wake.1.wait_timeout_while(g, TICK, |w| !*w).unwrap_or_else(std::sync::PoisonError::into_inner);
+            let g = s
+                .wake
+                .0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let (mut g, _) = s
+                .wake
+                .1
+                .wait_timeout_while(g, TICK, |w| !*w)
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             *g = false;
         }
         let now = t0.elapsed().as_millis() as u64 + 1;
         let gen = CUE_GEN.load(SeqCst);
         let cue = CUE.load(SeqCst).checked_sub(1);
         let feeds: Vec<Arc<Feed>> = {
-            let mut l = s.feeds.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut l = s
+                .feeds
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             l.retain(|w| w.strong_count() > 0);
             l.iter().filter_map(Weak::upgrade).collect()
         };
@@ -366,14 +438,19 @@ fn run(s: &'static Streamer) {
                 windows.push((ls, 0));
             }
             for (audio, start, offset, len) in &f.regions {
-                let Samples::Streamed(st) = &audio.samples else { continue };
+                let Samples::Streamed(st) = &audio.samples else {
+                    continue;
+                };
                 let ahead = (AHEAD_S * f64::from(st.layout.rate)) as u64;
                 for &(at, _) in &windows {
                     let (a, b) = (at.max(*start), (at + ahead).min(start + len));
                     if a >= b {
                         continue;
                     }
-                    let (fa, fb) = (offset + (a - start), (offset + (b - start)).min(audio.frames));
+                    let (fa, fb) = (
+                        offset + (a - start),
+                        (offset + (b - start)).min(audio.frames),
+                    );
                     if fa >= fb {
                         continue;
                     }
@@ -381,13 +458,16 @@ fn run(s: &'static Streamer) {
                         let dist = (k * CHUNK as u64 + CHUNK as u64).saturating_sub(fa);
                         wants.push((a - at + dist, Arc::as_ptr(audio), k as usize));
                     }
-                    keep.entry(Arc::as_ptr(audio)).or_insert_with(|| audio.clone());
+                    keep.entry(Arc::as_ptr(audio))
+                        .or_insert_with(|| audio.clone());
                 }
             }
         }
         wants.sort_unstable_by_key(|w| w.0);
         for &(_, a, k) in &wants {
-            let Samples::Streamed(st) = &keep[&a].samples else { continue };
+            let Samples::Streamed(st) = &keep[&a].samples else {
+                continue;
+            };
             st.slots[k].wanted.store(now, Relaxed);
             if st.slots[k].ptr.load(Acquire).is_null() {
                 if let Ok(chunk) = st.load(k, &mut None, &mut scratch) {
@@ -405,14 +485,19 @@ fn run(s: &'static Streamer) {
         }
         // Take out the chunks no one has wanted for a while.
         let files: Vec<Arc<Audio>> = {
-            let mut l = s.files.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut l = s
+                .files
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             l.retain(|w| w.strong_count() > 0);
             l.iter().filter_map(Weak::upgrade).collect()
         };
         let linger = LINGER.as_millis() as u64;
         let mut took = false;
         for a in &files {
-            let Samples::Streamed(st) = &a.samples else { continue };
+            let Samples::Streamed(st) = &a.samples else {
+                continue;
+            };
             for slot in st.slots.iter() {
                 if slot.ptr.load(Relaxed).is_null() {
                     continue;
@@ -439,7 +524,11 @@ fn run(s: &'static Streamer) {
         fence(SeqCst);
         // Free what no playlist can still be reading: every feed is out of
         // its block, or entered it after the chunk was taken out.
-        let busy: Vec<u64> = feeds.iter().map(|f| f.epoch.load(SeqCst)).filter(|&e| e != 0).collect();
+        let busy: Vec<u64> = feeds
+            .iter()
+            .map(|f| f.epoch.load(SeqCst))
+            .filter(|&e| e != 0)
+            .collect();
         retired.retain(|&(e, p, len)| {
             if busy.iter().any(|&b| b <= e) {
                 return true;
@@ -458,7 +547,12 @@ mod tests {
 
     fn wav(path: &std::path::Path, frames: usize) -> Vec<f32> {
         let data: Vec<f32> = (0..frames).map(|i| (i as f32 * 0.001).sin()).collect();
-        let spec = hound::WavSpec { channels: 1, sample_rate: 48_000, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
+        let spec = hound::WavSpec {
+            channels: 1,
+            sample_rate: 48_000,
+            bits_per_sample: 32,
+            sample_format: hound::SampleFormat::Float,
+        };
         let mut w = hound::WavWriter::create(path, spec).unwrap();
         for x in &data {
             w.write_sample(*x).unwrap();

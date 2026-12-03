@@ -28,7 +28,11 @@ fn ok(v: serde_json::Value) -> Response {
 }
 
 fn conflict(e: String) -> Response {
-    ("409 Conflict", "application/json", json!({ "error": e }).to_string())
+    (
+        "409 Conflict",
+        "application/json",
+        json!({ "error": e }).to_string(),
+    )
 }
 
 /// The whole picture: what the Develop window shows.
@@ -48,16 +52,31 @@ pub fn overview(st: &Shared) -> serde_json::Value {
 }
 
 /// Answer `method path` with query values from `q`.
-pub fn route(st: &Shared, method: &str, path: &str, q: &dyn Fn(&str) -> Option<String>) -> Response {
-    let uid = || q("uid").and_then(|v| v.parse::<u32>().ok()).ok_or_else(|| "needs uid=ID (an insert)".to_string());
-    let id = || q("id").and_then(|v| v.parse::<u32>().ok()).ok_or_else(|| "needs id=N (a job)".to_string());
+pub fn route(
+    st: &Shared,
+    method: &str,
+    path: &str,
+    q: &dyn Fn(&str) -> Option<String>,
+) -> Response {
+    let uid = || {
+        q("uid")
+            .and_then(|v| v.parse::<u32>().ok())
+            .ok_or_else(|| "needs uid=ID (an insert)".to_string())
+    };
+    let id = || {
+        q("id")
+            .and_then(|v| v.parse::<u32>().ok())
+            .ok_or_else(|| "needs id=N (a job)".to_string())
+    };
     let job = |r: Result<std::sync::Arc<super::job::Job>, String>| match r {
         Ok(j) => ok(json!({ "job": j.summary() })),
         Err(e) => conflict(e),
     };
     match (method, path) {
         ("GET", "/api/develop") => ok(overview(st)),
-        ("GET", "/api/develop/job") => match id().and_then(|n| studio::develop_job(st, n).ok_or_else(|| format!("no job {n}"))) {
+        ("GET", "/api/develop/job") => match id()
+            .and_then(|n| studio::develop_job(st, n).ok_or_else(|| format!("no job {n}")))
+        {
             Ok(j) => {
                 let from = q("from").and_then(|v| v.parse().ok()).unwrap_or(0);
                 let (lines, next) = j.lines(from);
@@ -66,17 +85,29 @@ pub fn route(st: &Shared, method: &str, path: &str, q: &dyn Fn(&str) -> Option<S
                 v["next"] = json!(next);
                 ok(v)
             }
-            Err(e) => ("404 Not Found", "application/json", json!({ "error": e }).to_string()),
+            Err(e) => (
+                "404 Not Found",
+                "application/json",
+                json!({ "error": e }).to_string(),
+            ),
         },
         ("POST", "/api/develop/build") => job(uid().and_then(|u| studio::develop_build(st, u))),
-        ("POST", "/api/develop/validate") => job(uid().and_then(|u| studio::develop_check(st, u, Kind::Validate))),
-        ("POST", "/api/develop/bench") => job(uid().and_then(|u| studio::develop_check(st, u, Kind::Bench))),
+        ("POST", "/api/develop/validate") => {
+            job(uid().and_then(|u| studio::develop_check(st, u, Kind::Validate)))
+        }
+        ("POST", "/api/develop/bench") => {
+            job(uid().and_then(|u| studio::develop_check(st, u, Kind::Bench)))
+        }
         ("POST", "/api/develop/tools") => job(studio::develop_build_tools(st)),
-        ("POST", "/api/develop/reload") => match uid().and_then(|u| studio::develop_reload(st, u)) {
-            Ok(()) => ok(json!({ "reloading": true })),
-            Err(e) => conflict(e),
-        },
-        ("POST", "/api/develop/cancel") => match id().and_then(|n| studio::develop_job(st, n).ok_or_else(|| format!("no job {n}"))) {
+        ("POST", "/api/develop/reload") => {
+            match uid().and_then(|u| studio::develop_reload(st, u)) {
+                Ok(()) => ok(json!({ "reloading": true })),
+                Err(e) => conflict(e),
+            }
+        }
+        ("POST", "/api/develop/cancel") => match id()
+            .and_then(|n| studio::develop_job(st, n).ok_or_else(|| format!("no job {n}")))
+        {
             Ok(j) => {
                 j.cancel();
                 ok(json!({ "cancelled": j.id }))
@@ -84,7 +115,12 @@ pub fn route(st: &Shared, method: &str, path: &str, q: &dyn Fn(&str) -> Option<S
             Err(e) => conflict(e),
         },
         ("POST", "/api/develop/settings") => {
-            let builds = match q("builds").map(|b| Builds::parse(&b).ok_or(format!("builds is auto, host or local, not `{b}`"))).transpose() {
+            let builds = match q("builds")
+                .map(|b| {
+                    Builds::parse(&b).ok_or(format!("builds is auto, host or local, not `{b}`"))
+                })
+                .transpose()
+            {
                 Ok(b) => b,
                 Err(e) => return conflict(e),
             };
@@ -104,6 +140,10 @@ pub fn route(st: &Shared, method: &str, path: &str, q: &dyn Fn(&str) -> Option<S
                 Err(e) => conflict(e),
             }
         }
-        _ => ("404 Not Found", "application/json", json!({ "error": format!("no route {method} {path}") }).to_string()),
+        _ => (
+            "404 Not Found",
+            "application/json",
+            json!({ "error": format!("no route {method} {path}") }).to_string(),
+        ),
     }
 }

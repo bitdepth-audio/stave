@@ -32,18 +32,27 @@ pub struct IrEntry {
 }
 
 fn is_wav(path: &Path) -> bool {
-    path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("wav"))
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("wav"))
 }
 
 /// The length of the WAV at `path`, seconds, from its header alone.
 pub fn wav_seconds(path: &Path) -> Option<f64> {
     let mut head = Vec::with_capacity(4096);
-    File::open(path).ok()?.take(64 * 1024).read_to_end(&mut head).ok()?;
+    File::open(path)
+        .ok()?
+        .take(64 * 1024)
+        .read_to_end(&mut head)
+        .ok()?;
     if head.len() < 12 || &head[..4] != b"RIFF" || &head[8..12] != b"WAVE" {
         return None;
     }
     let u16_at = |i: usize| head.get(i..i + 2).map(|b| u16::from_le_bytes([b[0], b[1]]));
-    let u32_at = |i: usize| head.get(i..i + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    let u32_at = |i: usize| {
+        head.get(i..i + 4)
+            .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    };
     let (mut i, mut rate, mut align) = (12usize, 0u32, 0u16);
     while i + 8 <= head.len() {
         let size = u32_at(i + 4)? as usize;
@@ -74,13 +83,16 @@ pub fn looks_like_ir(path: &Path) -> bool {
 /// The name a response shows under: a capture folder's `ir.wav` is named
 /// after its folder, any other file after itself.
 fn title(path: &Path) -> String {
-    let file = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    let file = path
+        .file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
     if file.eq_ignore_ascii_case("ir.wav") {
         if let Some(dir) = path.parent().and_then(Path::file_name) {
             return dir.to_string_lossy().into_owned();
         }
     }
-    path.file_stem().map_or(file, |s| s.to_string_lossy().into_owned())
+    path.file_stem()
+        .map_or(file, |s| s.to_string_lossy().into_owned())
 }
 
 /// The responses under `captures` as Replica's own IR menu lists them:
@@ -88,9 +100,13 @@ fn title(path: &Path) -> String {
 /// `input.wav` / `output.wav`, by name.
 pub fn captures_irs(captures: &Path) -> Vec<IrEntry> {
     fn walk(dir: &Path, depth: usize, out: &mut Vec<IrEntry>) {
-        let Ok(read) = std::fs::read_dir(dir) else { return };
+        let Ok(read) = std::fs::read_dir(dir) else {
+            return;
+        };
         for p in read.flatten().map(|e| e.path()) {
-            let name = p.file_name().map_or_else(String::new, |n| n.to_string_lossy().to_ascii_lowercase());
+            let name = p
+                .file_name()
+                .map_or_else(String::new, |n| n.to_string_lossy().to_ascii_lowercase());
             if name.starts_with('.') {
                 continue;
             }
@@ -99,7 +115,11 @@ pub fn captures_irs(captures: &Path) -> Vec<IrEntry> {
                     walk(&p, depth - 1, out);
                 }
             } else if is_wav(&p) && name != "input.wav" && name != "output.wav" {
-                out.push(IrEntry { name: title(&p), seconds: wav_seconds(&p), path: p });
+                out.push(IrEntry {
+                    name: title(&p),
+                    seconds: wav_seconds(&p),
+                    path: p,
+                });
             }
         }
     }

@@ -28,7 +28,9 @@ use stave_dsp::circuit::methods::newton::NewtonSettings;
 use stave_dsp::circuit::methods::wdf::Wdf;
 use stave_dsp::circuit::netlist::tolerance::{Tolerance, Tolerances};
 use stave_dsp::circuit::netlist::{Netlist, Variable};
-use stave_dsp::circuit::topologies::{self, diode_ladder::DiodeLadder, transistor_ladder::TransistorLadder};
+use stave_dsp::circuit::topologies::{
+    self, diode_ladder::DiodeLadder, transistor_ladder::TransistorLadder,
+};
 use stave_dsp::circuit::Circuit;
 use stave_dsp::primitives::random::splitmix64;
 use stave_dsp::Stage;
@@ -40,7 +42,9 @@ pub const GARBAGE_VOLTS: f64 = 1e5;
 pub const BLOCK: usize = 64;
 
 /// The rates a case runs at.
-pub const RATES: [f32; 7] = [8_000.0, 22_050.0, 44_100.0, 48_000.0, 96_000.0, 192_000.0, 768_000.0];
+pub const RATES: [f32; 7] = [
+    8_000.0, 22_050.0, 44_100.0, 48_000.0, 96_000.0, 192_000.0, 768_000.0,
+];
 
 /// A circuit the fuzzer builds: its netlist from up to three control
 /// positions (0 to 1), the source it drives, and the input it works at
@@ -66,8 +70,20 @@ macro_rules! spice {
 /// Every deck `solver_taps.rs` drives hot (N8), and every classic
 /// topology with its controls.
 pub const DECKS: &[Deck] = &[
-    Deck { name: "diode clipper", netlist: spice!("diode_clipper"), source: "v1", bias: 0.0, volts: 4.0 },
-    Deck { name: "op-amp clipper", netlist: spice!("opamp_clipper"), source: "v1", bias: 0.0, volts: 1.0 },
+    Deck {
+        name: "diode clipper",
+        netlist: spice!("diode_clipper"),
+        source: "v1",
+        bias: 0.0,
+        volts: 4.0,
+    },
+    Deck {
+        name: "op-amp clipper",
+        netlist: spice!("opamp_clipper"),
+        source: "v1",
+        bias: 0.0,
+        volts: 1.0,
+    },
     Deck {
         name: "common cathode",
         netlist: spice!("common_cathode_grid_current"),
@@ -75,20 +91,104 @@ pub const DECKS: &[Deck] = &[
         bias: 0.0,
         volts: 8.0,
     },
-    Deck { name: "Tube Screamer", netlist: spice!("tube_screamer"), source: "v1", bias: 4.5, volts: 1.0 },
-    Deck { name: "op-amp slew", netlist: spice!("opamp_slew"), source: "v1", bias: 0.0, volts: 3.0 },
-    Deck { name: "OTA VCA", netlist: spice!("ota_vca"), source: "vin", bias: 0.0, volts: 20.0 },
-    Deck { name: "EL34 push-pull", netlist: spice!("push_pull_pentode"), source: "vx", bias: 0.0, volts: 36.0 },
-    Deck { name: "power supply", netlist: spice!("power_supply"), source: "il", bias: 0.05, volts: 0.04 },
-    Deck { name: "fuzz face", netlist: spice!("fuzz_face"), source: "vin", bias: 0.0, volts: 2.0 },
-    Deck { name: "rangemaster", netlist: spice!("rangemaster"), source: "vin", bias: 0.0, volts: 3.0 },
-    Deck { name: "CE stage", netlist: spice!("ce_stage"), source: "vin", bias: 0.0, volts: 2.0 },
-    Deck { name: "JFET booster", netlist: spice!("jfet_booster"), source: "vin", bias: 0.0, volts: 4.0 },
-    Deck { name: "MOSFET booster", netlist: spice!("mosfet_booster"), source: "vin", bias: 0.0, volts: 8.0 },
-    Deck { name: "Big Muff", netlist: |_| topologies::big_muff_rams_head(), source: "vin", bias: 0.0, volts: 1.0 },
-    Deck { name: "TS-808", netlist: |_| topologies::tube_screamer_ts808(), source: "vin", bias: 0.0, volts: 1.0 },
-    Deck { name: "ProCo RAT", netlist: |_| topologies::proco_rat(), source: "vin", bias: 0.0, volts: 1.0 },
-    Deck { name: "Boss DS-1", netlist: |_| topologies::boss_ds1(), source: "vin", bias: 0.0, volts: 1.0 },
+    Deck {
+        name: "Tube Screamer",
+        netlist: spice!("tube_screamer"),
+        source: "v1",
+        bias: 4.5,
+        volts: 1.0,
+    },
+    Deck {
+        name: "op-amp slew",
+        netlist: spice!("opamp_slew"),
+        source: "v1",
+        bias: 0.0,
+        volts: 3.0,
+    },
+    Deck {
+        name: "OTA VCA",
+        netlist: spice!("ota_vca"),
+        source: "vin",
+        bias: 0.0,
+        volts: 20.0,
+    },
+    Deck {
+        name: "EL34 push-pull",
+        netlist: spice!("push_pull_pentode"),
+        source: "vx",
+        bias: 0.0,
+        volts: 36.0,
+    },
+    Deck {
+        name: "power supply",
+        netlist: spice!("power_supply"),
+        source: "il",
+        bias: 0.05,
+        volts: 0.04,
+    },
+    Deck {
+        name: "fuzz face",
+        netlist: spice!("fuzz_face"),
+        source: "vin",
+        bias: 0.0,
+        volts: 2.0,
+    },
+    Deck {
+        name: "rangemaster",
+        netlist: spice!("rangemaster"),
+        source: "vin",
+        bias: 0.0,
+        volts: 3.0,
+    },
+    Deck {
+        name: "CE stage",
+        netlist: spice!("ce_stage"),
+        source: "vin",
+        bias: 0.0,
+        volts: 2.0,
+    },
+    Deck {
+        name: "JFET booster",
+        netlist: spice!("jfet_booster"),
+        source: "vin",
+        bias: 0.0,
+        volts: 4.0,
+    },
+    Deck {
+        name: "MOSFET booster",
+        netlist: spice!("mosfet_booster"),
+        source: "vin",
+        bias: 0.0,
+        volts: 8.0,
+    },
+    Deck {
+        name: "Big Muff",
+        netlist: |_| topologies::big_muff_rams_head(),
+        source: "vin",
+        bias: 0.0,
+        volts: 1.0,
+    },
+    Deck {
+        name: "TS-808",
+        netlist: |_| topologies::tube_screamer_ts808(),
+        source: "vin",
+        bias: 0.0,
+        volts: 1.0,
+    },
+    Deck {
+        name: "ProCo RAT",
+        netlist: |_| topologies::proco_rat(),
+        source: "vin",
+        bias: 0.0,
+        volts: 1.0,
+    },
+    Deck {
+        name: "Boss DS-1",
+        netlist: |_| topologies::boss_ds1(),
+        source: "vin",
+        bias: 0.0,
+        volts: 1.0,
+    },
     Deck {
         name: "JCM800 2203",
         netlist: |_| topologies::marshall_jcm800_2203(),
@@ -117,7 +217,13 @@ pub const DECKS: &[Deck] = &[
         bias: 0.0,
         volts: 1.0,
     },
-    Deck { name: "CE-2 filters", netlist: |_| topologies::boss_ce2_filters(), source: "vin", bias: 0.0, volts: 1.0 },
+    Deck {
+        name: "CE-2 filters",
+        netlist: |_| topologies::boss_ce2_filters(),
+        source: "vin",
+        bias: 0.0,
+        volts: 1.0,
+    },
     Deck {
         name: "Big Muff tone",
         netlist: |c| topologies::big_muff_tone_stack(c[0]),
@@ -134,14 +240,26 @@ pub const DECKS: &[Deck] = &[
     },
     Deck {
         name: "transistor ladder",
-        netlist: |c| TransistorLadder { resonance: 5.0 * c[0], ..TransistorLadder::DEFAULT }.netlist(),
+        netlist: |c| {
+            TransistorLadder {
+                resonance: 5.0 * c[0],
+                ..TransistorLadder::DEFAULT
+            }
+            .netlist()
+        },
         source: "vin",
         bias: 0.0,
         volts: 0.1,
     },
     Deck {
         name: "diode ladder",
-        netlist: |c| DiodeLadder { resonance: 12.0 * c[0], ..DiodeLadder::DEFAULT }.netlist(),
+        netlist: |c| {
+            DiodeLadder {
+                resonance: 12.0 * c[0],
+                ..DiodeLadder::DEFAULT
+            }
+            .netlist()
+        },
         source: "vin",
         bias: 0.0,
         volts: 0.1,
@@ -238,7 +356,9 @@ impl Case {
             2 => Stimulus::Nyquist,
             3 => Stimulus::Impulse,
             4 => Stimulus::Step,
-            _ => Stimulus::Noise { seed: u64::from(kind) },
+            _ => Stimulus::Noise {
+                seed: u64::from(kind),
+            },
         };
         // A tenth to ten times the deck's hot level, logarithmically.
         let level = 10f64.powf(2.0 * b.unit() - 1.0);
@@ -250,7 +370,19 @@ impl Case {
         let (seed, unit) = (b.u64(), u64::from(b.u8()));
         // Short: building and preparing the unit is most of a case, and
         // an onset's transient most of what can break.
-        Self { deck, method, seed, unit, grades, controls, rate, stimulus, level, offset, samples: 256 }
+        Self {
+            deck,
+            method,
+            seed,
+            unit,
+            grades,
+            controls,
+            rate,
+            stimulus,
+            level,
+            offset,
+            samples: 256,
+        }
     }
 
     /// Case `n` of the seeded corpus: its bytes drawn from SplitMix64.
@@ -264,7 +396,10 @@ impl Case {
             .take(32)
             .collect();
         // Longer than a fuzzed case: CI runs few, so each runs on.
-        Self { samples: 2_048, ..Self::from_bytes(&bytes) }
+        Self {
+            samples: 2_048,
+            ..Self::from_bytes(&bytes)
+        }
     }
 
     /// The netlist this unit is built to.
@@ -276,7 +411,9 @@ impl Case {
             .capacitors(Tolerance::uniform(self.grades[1]))
             .inductors(Tolerance::uniform(self.grades[1]))
             .pots(Tolerance::uniform(self.grades[2]));
-        grades.unit(&base, self.seed, self.unit).map_err(|e| format!("{e:?}"))
+        grades
+            .unit(&base, self.seed, self.unit)
+            .map_err(|e| format!("{e:?}"))
     }
 
     /// Input sample `n`, volts.
@@ -307,7 +444,8 @@ impl Case {
             Stimulus::Impulse => f64::from(u8::from(n == 16)),
             Stimulus::Step => f64::from(u8::from(n >= 16)),
             Stimulus::Noise { seed } => {
-                (splitmix64(seed ^ splitmix64(n as u64)) >> 11) as f64 / (1u64 << 53) as f64 * 2.0 - 1.0
+                (splitmix64(seed ^ splitmix64(n as u64)) >> 11) as f64 / (1u64 << 53) as f64 * 2.0
+                    - 1.0
             }
         };
         deck.bias + a * (self.offset + x)
@@ -343,7 +481,11 @@ pub struct Failure {
 
 impl fmt::Display for Failure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} ({}): {} — {:?}", DECKS[self.case.deck].name, self.rule, self.detail, self.case)
+        write!(
+            f,
+            "{} ({}): {} — {:?}",
+            DECKS[self.case.deck].name, self.rule, self.detail, self.case
+        )
     }
 }
 
@@ -440,14 +582,27 @@ fn agreement(peak: f64) -> f64 {
 /// Run `case`: [`Report`] when it keeps every rule, else the first
 /// [`Failure`].
 pub fn run(case: &Case) -> Result<Report, Box<Failure>> {
-    let fail = |rule, detail: String| Box::new(Failure { case: *case, rule, detail });
-    let netlist = case.netlist().map_err(|e| fail("builds", format!("the unit does not build: {e}")))?;
+    let fail = |rule, detail: String| {
+        Box::new(Failure {
+            case: *case,
+            rule,
+            detail,
+        })
+    };
+    let netlist = case
+        .netlist()
+        .map_err(|e| fail("builds", format!("the unit does not build: {e}")))?;
     let mut solver = match Solver::build(case, &netlist, Settings::DEFAULT) {
         Ok(s) => s,
         // A method may refuse a netlist; the solver itself built it in
         // the deck's nominal values, so a drawn unit it refuses is a
         // refusal too, not a failure.
-        Err(e) => return Ok(Report { refused: Some(e), ..Report::default() }),
+        Err(e) => {
+            return Ok(Report {
+                refused: Some(e),
+                ..Report::default()
+            })
+        }
     };
     let mut hard = Solver::build(case, &netlist, HARD).ok();
     let mut report = Report::default();

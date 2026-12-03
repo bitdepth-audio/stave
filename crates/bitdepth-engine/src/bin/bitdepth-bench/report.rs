@@ -5,7 +5,17 @@ use crate::run::{Row, SAMPLE_RATE};
 pub fn header() {
     println!(
         "{:<8} {:>6} {:<10} {:>3} {:>7} {:>7} {:>7} {:>7} {:>6} {:>8} {:>9}",
-        "graph", "frames", "mode", "wk", "mean", "p99", "p99.9", "max", "xruns", "blocks", "cpu/blk"
+        "graph",
+        "frames",
+        "mode",
+        "wk",
+        "mean",
+        "p99",
+        "p99.9",
+        "max",
+        "xruns",
+        "blocks",
+        "cpu/blk"
     );
 }
 

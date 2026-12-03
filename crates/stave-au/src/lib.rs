@@ -18,9 +18,9 @@ pub mod component;
 #[cfg(target_os = "macos")]
 pub mod wrapper;
 
-pub use stave_core;
 /// The raw Audio Unit ABI (`stave-au-sys`).
 pub use stave_au_sys as sys;
+pub use stave_core;
 /// The design system, for a plugin's face.
 pub use stave_face;
 

@@ -5,7 +5,9 @@
 use std::path::PathBuf;
 
 use bitdepth_engine::{Event, InlinePool, ProcessContext, Processor, Transport};
-use bitdepth_plugins::{Format, Insert, InsertControl, InsertProcessor, Kind, PluginId, PluginInfo};
+use bitdepth_plugins::{
+    Format, Insert, InsertControl, InsertProcessor, Kind, PluginId, PluginInfo,
+};
 
 pub const RATE: f64 = 48_000.0;
 pub const BLOCK: usize = 128;
@@ -33,12 +35,19 @@ pub fn anvil() -> (InsertProcessor, InsertControl) {
 
 /// A stereo tone, `n` frames from frame `from`.
 pub fn tone(from: usize, n: usize) -> Vec<f32> {
-    (from..from + n).map(|i| (i as f32 * 0.031).sin() * 0.3).collect()
+    (from..from + n)
+        .map(|i| (i as f32 * 0.031).sin() * 0.3)
+        .collect()
 }
 
 /// One stereo block of `tone` through `p`, with `events` at `transport`.
 /// Returns the left output.
-pub fn block(p: &mut InsertProcessor, index: usize, events: &[Event], transport: Transport) -> Vec<f32> {
+pub fn block(
+    p: &mut InsertProcessor,
+    index: usize,
+    events: &[Event],
+    transport: Transport,
+) -> Vec<f32> {
     let x = tone(index * BLOCK, BLOCK);
     let (mut l, mut r) = (vec![0.0f32; BLOCK], vec![0.0f32; BLOCK]);
     let inputs: [&[f32]; 2] = [&x, &x];
@@ -63,10 +72,14 @@ pub fn first_difference(a: &[f32], b: &[f32]) -> Option<usize> {
 /// The index of the first writable parameter whose name contains one of
 /// `words` (case-insensitive).
 pub fn param(c: &InsertControl, words: &[&str]) -> u32 {
-    let found = c.params().iter().position(|p| {
-        !p.read_only && words.iter().any(|w| p.name.to_lowercase().contains(w))
-    });
+    let found = c
+        .params()
+        .iter()
+        .position(|p| !p.read_only && words.iter().any(|w| p.name.to_lowercase().contains(w)));
     found.unwrap_or_else(|| {
-        panic!("none of {words:?} in {:?}", c.params().iter().map(|p| &p.name).collect::<Vec<_>>())
+        panic!(
+            "none of {words:?} in {:?}",
+            c.params().iter().map(|p| &p.name).collect::<Vec<_>>()
+        )
     }) as u32
 }

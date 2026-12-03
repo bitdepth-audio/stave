@@ -7,8 +7,8 @@ mod common;
 use assert_no_alloc::{assert_no_alloc, AllocDisabler};
 use bitdepth_engine::automation::{Lane, Point};
 use bitdepth_engine::{
-    AudioEngine, ClipPlayer, Engine, EngineConfig, Event, EventKind, ExecMode, Gain, GraphDesc, NodeId, TransportCommand,
-    WaitStrategy,
+    AudioEngine, ClipPlayer, Engine, EngineConfig, Event, EventKind, ExecMode, Gain, GraphDesc,
+    NodeId, TransportCommand, WaitStrategy,
 };
 use common::ramp;
 
@@ -25,7 +25,8 @@ fn callbacks(a: &mut AudioEngine, n: usize, buf: &mut [f32]) {
 fn run(exec: ExecMode) {
     let (mut h, mut a) = Engine::new(EngineConfig::new(48_000.0, 64).with_exec(exec));
     let (mut w, r) = Lane::new(4);
-    w.publish(&[Point::linear(0.0, 0.0), Point::curved(0.1, 1.0, 0.7)]).unwrap();
+    w.publish(&[Point::linear(0.0, 0.0), Point::curved(0.1, 1.0, 0.7)])
+        .unwrap();
     let mut g = GraphDesc::new();
     g.add(NodeId(1), 0, 1, ClipPlayer::new(ramp(10_000), 0))
         .add(NodeId(2), 1, 1, Gain::with_automation(1.0, r, |v| v))
@@ -43,11 +44,29 @@ fn run(exec: ExecMode) {
     h.transport(TransportCommand::Loop(Some((1_000, 1_050))));
     h.transport(TransportCommand::Locate(990));
     h.transport(TransportCommand::Play);
-    h.send_event(NodeId(3), Event::new(40, EventKind::Param { index: Gain::PARAM_GAIN, value: 0.25 }));
+    h.send_event(
+        NodeId(3),
+        Event::new(
+            40,
+            EventKind::Param {
+                index: Gain::PARAM_GAIN,
+                value: 0.25,
+            },
+        ),
+    );
     assert_no_alloc(|| callbacks(&mut a, 300, &mut buf));
 
     h.transport(TransportCommand::Loop(Some((0, 3_001))));
-    h.send_event(NodeId(3), Event::new(63, EventKind::Param { index: Gain::PARAM_GAIN, value: 0.75 }));
+    h.send_event(
+        NodeId(3),
+        Event::new(
+            63,
+            EventKind::Param {
+                index: Gain::PARAM_GAIN,
+                value: 0.75,
+            },
+        ),
+    );
     assert_no_alloc(|| callbacks(&mut a, 300, &mut buf));
 
     h.transport(TransportCommand::Loop(None));
@@ -58,6 +77,12 @@ fn run(exec: ExecMode) {
 #[test]
 fn looping_never_allocates() {
     run(ExecMode::Serial);
-    run(ExecMode::Parallel { workers: 4, wait: WaitStrategy::Spin });
-    run(ExecMode::Parallel { workers: 3, wait: WaitStrategy::Park });
+    run(ExecMode::Parallel {
+        workers: 4,
+        wait: WaitStrategy::Spin,
+    });
+    run(ExecMode::Parallel {
+        workers: 3,
+        wait: WaitStrategy::Park,
+    });
 }

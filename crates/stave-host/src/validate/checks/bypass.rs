@@ -1,7 +1,7 @@
 use serde_json::json;
 
-use crate::param::Param;
 use crate::drive::Driver;
+use crate::param::Param;
 use crate::validate::{CheckError, Ctx, Outcome};
 use stave_measure::compare::null_test;
 
@@ -84,8 +84,8 @@ fn find_bypass(params: &[Param]) -> Option<&Param> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::param::{test_param, ParamId};
     use crate::instance::Instance;
+    use crate::param::{test_param, ParamId};
     use crate::testing::{Delay, Gain, Synth};
     use crate::validate::checks::outcome;
     use crate::validate::Status;

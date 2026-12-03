@@ -96,29 +96,43 @@ impl Plugin for Tilt {
         let mut output = self.output.ramp(block, &self.params.output);
         let (shelves, voiced) = (&mut self.shelves, &mut self.voiced);
         let frames = block.frames();
-        self.cost.measure(frames, || block.lanes::<2>().run(|frame| {
-            let t = tilt.next();
-            if t != *voiced {
-                *voiced = t;
-                for lane in shelves.iter_mut() {
-                    lane.low.set(FilterSpec::LowShelf { frequency: PIVOT, gain: db(-t) });
-                    lane.high.set(FilterSpec::HighShelf { frequency: PIVOT, gain: db(t) });
+        self.cost.measure(frames, || {
+            block.lanes::<2>().run(|frame| {
+                let t = tilt.next();
+                if t != *voiced {
+                    *voiced = t;
+                    for lane in shelves.iter_mut() {
+                        lane.low.set(FilterSpec::LowShelf {
+                            frequency: PIVOT,
+                            gain: db(-t),
+                        });
+                        lane.high.set(FilterSpec::HighShelf {
+                            frequency: PIVOT,
+                            gain: db(t),
+                        });
+                    }
                 }
-            }
-            let gain: Gain = output.next_as();
-            for (lane, s) in shelves.iter_mut().enumerate().take(frame.lanes()) {
-                let x = frame.input(lane);
-                // Flat is bit-exact: no recursion at tilt 0.
-                let y = if t == 0.0 { x } else { s.high.tick(s.low.tick(x)) };
-                frame.write(lane, y * gain);
-            }
-        }));
+                let gain: Gain = output.next_as();
+                for (lane, s) in shelves.iter_mut().enumerate().take(frame.lanes()) {
+                    let x = frame.input(lane);
+                    // Flat is bit-exact: no recursion at tilt 0.
+                    let y = if t == 0.0 {
+                        x
+                    } else {
+                        s.high.tick(s.low.tick(x))
+                    };
+                    frame.write(lane, y * gain);
+                }
+            })
+        });
     }
 
     fn face(p: &TiltParams) -> Option<Face> {
         let theme = Theme::graphite();
         let header = row(vec![
-            Title::new("TILT").tagline("tilt eq · ±6 dB around 650 Hz").node(),
+            Title::new("TILT")
+                .tagline("tilt eq · ±6 dB around 650 Hz")
+                .node(),
             Footswitch::bypass(p.bypass.bind()).compact().node(),
         ])
         .gap(theme.space(4))
@@ -131,7 +145,9 @@ impl Plugin for Tilt {
             .gap(theme.space(4))
             .align(Align::Center),
         );
-        let body = column(vec![header, tone]).gap(theme.space(3)).align(Align::Stretch);
+        let body = column(vec![header, tone])
+            .gap(theme.space(3))
+            .align(Align::Stretch);
         Some(Face::new(theme, Panel::default().around(body)))
     }
 }

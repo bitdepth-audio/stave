@@ -52,7 +52,10 @@ pub fn list(input: &Input, _: &mut Context<'_>) -> Result<Outcome, CommandError>
     for r in &only {
         if spec.role(r).is_none() {
             let names: Vec<&str> = spec.roles.iter().map(|r| r.name.as_str()).collect();
-            return Err(CommandError::Usage(format!("no role {r} (roles: {})", names.join(", "))));
+            return Err(CommandError::Usage(format!(
+                "no role {r} (roles: {})",
+                names.join(", ")
+            )));
         }
     }
     let corpus = Corpus::open();
@@ -63,7 +66,11 @@ pub fn list(input: &Input, _: &mut Context<'_>) -> Result<Outcome, CommandError>
     };
     let _ = writeln!(text, "library: {library}");
     let mut roles = Vec::new();
-    for role in spec.roles.iter().filter(|r| only.is_empty() || only.contains(&r.name)) {
+    for role in spec
+        .roles
+        .iter()
+        .filter(|r| only.is_empty() || only.contains(&r.name))
+    {
         let (items, locked) = match &corpus {
             Ok(c) => (c.role(&role.name).unwrap_or_default(), c.locked(role)),
             Err(_) => (Vec::new(), false),
@@ -78,7 +85,12 @@ pub fn list(input: &Input, _: &mut Context<'_>) -> Result<Outcome, CommandError>
             role.about
         );
         for i in &items {
-            let _ = writeln!(text, "    #{} {}", items.iter().position(|x| x == i).unwrap_or(0), i.name);
+            let _ = writeln!(
+                text,
+                "    #{} {}",
+                items.iter().position(|x| x == i).unwrap_or(0),
+                i.name
+            );
         }
         let items: Vec<_> = items
             .iter()
@@ -109,7 +121,10 @@ pub fn check(_: &Input, cx: &mut Context<'_>) -> Result<Outcome, CommandError> {
         let locked = corpus.locked(role);
         let items = corpus.role(&role.name).unwrap_or_default();
         if items.is_empty() && role.required {
-            problems.push(format!("role {}: required, no material in the library", role.name));
+            problems.push(format!(
+                "role {}: required, no material in the library",
+                role.name
+            ));
         }
         if locked {
             for item in &items {
@@ -124,14 +139,22 @@ pub fn check(_: &Input, cx: &mut Context<'_>) -> Result<Outcome, CommandError> {
             role.name,
             items.len(),
             if role.required { ", required" } else { "" },
-            if locked { ", locked" } else { ", unlocked (scripts/corpus.sh lock)" }
+            if locked {
+                ", locked"
+            } else {
+                ", unlocked (scripts/corpus.sh lock)"
+            }
         );
         roles.push(json!({ "name": role.name, "required": role.required, "locked": locked, "items": items.len() }));
     }
     for p in &problems {
         let _ = writeln!(text, "PROBLEM {p}");
     }
-    text.push_str(if problems.is_empty() { "corpus: ok" } else { "corpus: problems" });
+    text.push_str(if problems.is_empty() {
+        "corpus: ok"
+    } else {
+        "corpus: problems"
+    });
     let failed = !problems.is_empty();
     Ok(Outcome::ok(
         json!({ "library": corpus.root, "skipped": false, "problems": problems, "roles": roles }),

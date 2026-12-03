@@ -8,7 +8,9 @@ use stave_dsp::circuit::methods::dk::Dk;
 use stave_dsp::circuit::netlist::tolerance::Tolerances;
 use stave_dsp::circuit::netlist::{Netlist, Taper, Variable};
 use stave_dsp::circuit::Circuit;
-use stave_measure::design::{fit, Bench, Budget, Design, Fitting, Free, Parts, Quantity, Series, Target};
+use stave_measure::design::{
+    fit, Bench, Budget, Design, Fitting, Free, Parts, Quantity, Series, Target,
+};
 use stave_test::reference::{Case, Metric, Reference};
 
 fn deck(name: &str) -> Netlist {
@@ -20,9 +22,15 @@ fn deck(name: &str) -> Netlist {
 /// rotations parameters (`treble.position`, `rb.position`).
 fn ab763() -> Parts {
     let mut n = deck("tone_stack_fender_ab763");
-    n.add_variable(Variable::pot("treble", ["rt2", "rt1"], Taper::AUDIO)).unwrap();
-    n.add_variable(Variable::rheostat("rb", 250e3, Taper::AUDIO)).unwrap();
-    Parts::new(&n, &Tolerances::new()).setting("treble").unwrap().setting("rb").unwrap()
+    n.add_variable(Variable::pot("treble", ["rt2", "rt1"], Taper::AUDIO))
+        .unwrap();
+    n.add_variable(Variable::rheostat("rb", 250e3, Taper::AUDIO))
+        .unwrap();
+    Parts::new(&n, &Tolerances::new())
+        .setting("treble")
+        .unwrap()
+        .setting("rb")
+        .unwrap()
 }
 
 fn bench() -> Bench {
@@ -34,7 +42,9 @@ fn bench() -> Bench {
 
 /// Third-octave centres, 20 Hz to 20 kHz.
 fn third_octaves() -> Vec<f64> {
-    (0..31).map(|i| 20.0 * 2f64.powf(f64::from(i) / 3.0)).collect()
+    (0..31)
+        .map(|i| 20.0 * 2f64.powf(f64::from(i) / 3.0))
+        .collect()
 }
 
 /// The design's values with some set by name.
@@ -42,7 +52,11 @@ fn values(design: &Parts, set: &[(&str, f64)]) -> Vec<f64> {
     design
         .parameters()
         .iter()
-        .map(|p| set.iter().find(|(n, _)| *n == p.name).map_or(p.nominal, |(_, v)| *v))
+        .map(|p| {
+            set.iter()
+                .find(|(n, _)| *n == p.name)
+                .map_or(p.nominal, |(_, v)| *v)
+        })
         .collect()
 }
 
@@ -52,9 +66,23 @@ fn values(design: &Parts, set: &[(&str, f64)]) -> Vec<f64> {
 #[test]
 fn ab763_recovers_its_parts_and_rotations() {
     let design = ab763();
-    let truth = values(&design, &[("treble.position", 0.3), ("rb.position", 0.7), ("r4", 82e3), ("c3", 56e-9)]);
-    let quantities: Vec<Quantity> = third_octaves().iter().map(|&hz| Quantity::ResponseDb { hz }).collect();
-    let budget = Budget { db: 0.01, degrees: 0.1 };
+    let truth = values(
+        &design,
+        &[
+            ("treble.position", 0.3),
+            ("rb.position", 0.7),
+            ("r4", 82e3),
+            ("c3", 56e-9),
+        ],
+    );
+    let quantities: Vec<Quantity> = third_octaves()
+        .iter()
+        .map(|&hz| Quantity::ResponseDb { hz })
+        .collect();
+    let budget = Budget {
+        db: 0.01,
+        degrees: 0.1,
+    };
     let target = Target::measured(&design, &truth, &quantities, &bench(), budget).unwrap();
     let free = [
         Free::new("treble.position", 0.0, 1.0),
@@ -67,11 +95,21 @@ fn ab763_recovers_its_parts_and_rotations() {
         starts: 4,
         ..Fitting::default()
     };
-    let f = fit(&design, &free, &target, &fitting).unwrap().named("AB763 from its own response");
+    let f = fit(&design, &free, &target, &fitting)
+        .unwrap()
+        .named("AB763 from its own response");
     println!("{f}");
-    for (name, want) in [("treble.position", 0.3), ("rb.position", 0.7), ("r4", 82e3), ("c3", 56e-9)] {
+    for (name, want) in [
+        ("treble.position", 0.3),
+        ("rb.position", 0.7),
+        ("r4", 82e3),
+        ("c3", 56e-9),
+    ] {
         let got = f.value(name).unwrap();
-        assert!((got / want - 1.0).abs() < 1e-6, "{name}: {got} for {want}\n{f}");
+        assert!(
+            (got / want - 1.0).abs() < 1e-6,
+            "{name}: {got} for {want}\n{f}"
+        );
     }
     f.assert();
 }
@@ -127,17 +165,29 @@ fn ab763_fitted_to_the_marshall_2203() {
     };
     let case = || Case::ngspice("tone_stack_marshall_2203").budget(Metric::MaxDb, BUDGET_DB);
     // As drawn, the AB763 is far from the 2203.
-    let drawn = case().named("AB763 as drawn vs the 2203").pointwise(response(&values(&design, &[])));
+    let drawn = case()
+        .named("AB763 as drawn vs the 2203")
+        .pointwise(response(&values(&design, &[])));
     println!("{drawn}");
     assert!(drawn.error > 10.0, "{drawn}");
-    let f = fit(&design, &free, &target, &fitting).unwrap().named("AB763 to the 2203");
+    let f = fit(&design, &free, &target, &fitting)
+        .unwrap()
+        .named("AB763 to the 2203");
     println!("{f}");
     // The R1 harness on the fitted stack reads the fit's own worst point.
-    let fitted = case().named("AB763 fitted to the 2203").pointwise(response(&f.values));
-    assert!((fitted.error - f.error * BUDGET_DB).abs() < 1e-9, "{fitted}\n{f}");
+    let fitted = case()
+        .named("AB763 fitted to the 2203")
+        .pointwise(response(&f.values));
+    assert!(
+        (fitted.error - f.error * BUDGET_DB).abs() < 1e-9,
+        "{fitted}\n{f}"
+    );
     fitted.assert();
     let s = f.snapped.as_ref().expect("snapped");
-    let snapped = case().named("AB763 fitted to the 2203, E12").budget(Metric::MaxDb, SNAPPED_BUDGET_DB).pointwise(response(&s.values));
+    let snapped = case()
+        .named("AB763 fitted to the 2203, E12")
+        .budget(Metric::MaxDb, SNAPPED_BUDGET_DB)
+        .pointwise(response(&s.values));
     snapped.assert();
 }
 

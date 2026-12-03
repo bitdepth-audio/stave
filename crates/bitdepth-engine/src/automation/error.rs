@@ -19,9 +19,15 @@ impl fmt::Display for PublishError {
             Self::TooManyPoints { len, capacity } => {
                 write!(f, "{len} automation points do not fit a lane of {capacity}")
             }
-            Self::Unsorted { index } => write!(f, "automation point {index} is not at a finite beat after the previous point"),
+            Self::Unsorted { index } => write!(
+                f,
+                "automation point {index} is not at a finite beat after the previous point"
+            ),
             Self::OutOfRange { index } => {
-                write!(f, "automation point {index} has a value outside 0..=1 or a curve outside -1..=1")
+                write!(
+                    f,
+                    "automation point {index} has a value outside 0..=1 or a curve outside -1..=1"
+                )
             }
         }
     }

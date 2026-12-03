@@ -11,10 +11,19 @@ pub fn info(bundle: &Path) -> PluginInfo {
         Some(m) if !m.name.is_empty() => (m.name, m.vendor, m.kind),
         _ => (stem(bundle), plist::vendor(bundle), Kind::Unknown),
     };
-    PluginInfo { id: PluginId::Bundle(bundle.to_path_buf()), name, vendor, format: Format::Vst3, kind }
+    PluginInfo {
+        id: PluginId::Bundle(bundle.to_path_buf()),
+        name,
+        vendor,
+        format: Format::Vst3,
+        kind,
+    }
 }
 
 /// The bundle's file name without its extension.
 pub fn stem(bundle: &Path) -> String {
-    bundle.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
+    bundle
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }

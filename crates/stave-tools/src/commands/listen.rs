@@ -9,7 +9,11 @@ use serde_json::json;
 use crate::command::{CommandError, CommandInfo, Context, Field, Input, Kind, Outcome};
 use crate::listen::{self, Answer, Item, NewItem, Queue};
 
-const QUEUE: Field = Field::flag("queue", Kind::String, "The queue file (default: the user's, see `stave listen queue list`)");
+const QUEUE: Field = Field::flag(
+    "queue",
+    Kind::String,
+    "The queue file (default: the user's, see `stave listen queue list`)",
+);
 
 fn path(input: &Input) -> PathBuf {
     input.path("queue").unwrap_or_else(listen::default_path)
@@ -20,8 +24,13 @@ fn io(path: &std::path::Path) -> impl Fn(std::io::Error) -> CommandError + '_ {
 }
 
 fn line(i: &Item) -> String {
-    let state = i.answer.map_or("pending".to_string(), |a| format!("answered {}", a.word()));
-    format!("{:<5} {:<9} {}  — listen for: {}", i.id, state, i.title, i.listen_for)
+    let state = i
+        .answer
+        .map_or("pending".to_string(), |a| format!("answered {}", a.word()));
+    format!(
+        "{:<5} {:<9} {}  — listen for: {}",
+        i.id, state, i.title, i.listen_for
+    )
 }
 
 pub const ADD: CommandInfo = CommandInfo {
@@ -47,7 +56,9 @@ pub const ADD: CommandInfo = CommandInfo {
 pub fn add(input: &Input, _cx: &mut Context<'_>) -> Result<Outcome, CommandError> {
     let candidates = input.strings("candidate");
     if candidates.is_empty() {
-        return Err(CommandError::Usage("listen queue add: at least one --candidate".into()));
+        return Err(CommandError::Usage(
+            "listen queue add: at least one --candidate".into(),
+        ));
     }
     let new = NewItem {
         title: input.opt_str("title").map(String::from),
@@ -66,9 +77,13 @@ pub const LIST: CommandInfo = CommandInfo {
     id: "listen.queue.list",
     title: "List the listening queue",
     summary: "The auditions waiting, and the answers given",
-    description: "Every audition in the listening queue, oldest first: pending ones, and answered ones with \
+    description:
+        "Every audition in the listening queue, oldest first: pending ones, and answered ones with \
                   their answer and notes. --pending leaves the answered out.",
-    inputs: &[Field::flag("pending", Kind::Bool, "Only the auditions still waiting"), QUEUE],
+    inputs: &[
+        Field::flag("pending", Kind::Bool, "Only the auditions still waiting"),
+        QUEUE,
+    ],
     outputs: &[
         Field::flag("items", Kind::Json, "The auditions").required(),
         Field::flag("path", Kind::String, "The queue file").required(),
@@ -79,7 +94,11 @@ pub const LIST: CommandInfo = CommandInfo {
 pub fn list(input: &Input, _cx: &mut Context<'_>) -> Result<Outcome, CommandError> {
     let p = path(input);
     let q = Queue::load(&p).map_err(io(&p))?;
-    let items: Vec<&Item> = q.items.iter().filter(|i| !input.flag("pending") || i.pending()).collect();
+    let items: Vec<&Item> = q
+        .items
+        .iter()
+        .filter(|i| !input.flag("pending") || i.pending())
+        .collect();
     let mut text = format!("{} ({} pending)\n", p.display(), q.pending().count());
     for i in &items {
         text.push_str(&line(i));
@@ -88,7 +107,10 @@ pub fn list(input: &Input, _cx: &mut Context<'_>) -> Result<Outcome, CommandErro
         }
         text.push('\n');
     }
-    Outcome::ok(json!({ "items": items, "path": p }), text.trim_end().to_string())
+    Outcome::ok(
+        json!({ "items": items, "path": p }),
+        text.trim_end().to_string(),
+    )
 }
 
 pub const NEXT: CommandInfo = CommandInfo {
@@ -128,7 +150,8 @@ pub const ANSWER: CommandInfo = CommandInfo {
 
 pub fn answer(input: &Input, _cx: &mut Context<'_>) -> Result<Outcome, CommandError> {
     let id = input.str("id")?.to_string();
-    let a = Answer::parse(input.str("answer")?).ok_or_else(|| CommandError::Usage("answer: a, b, tie or unclear".into()))?;
+    let a = Answer::parse(input.str("answer")?)
+        .ok_or_else(|| CommandError::Usage("answer: a, b, tie or unclear".into()))?;
     let notes = input.opt_str("notes").unwrap_or_default().to_string();
     let p = path(input);
     let item = listen::update(&p, |q| q.answer(&id, a, &notes).cloned())
@@ -160,13 +183,24 @@ mod tests {
             json!({ "candidate": ["stage:clipper/diode", "stage:clipper/tube"], "listen_for": "fizz", "queue": q }),
         );
         let id = added.data["item"]["id"].as_str().unwrap().to_string();
-        assert_eq!(run("listen.queue.next", json!({ "queue": q })).data["item"]["id"], id.as_str());
-        let answered = run("listen.queue.answer", json!({ "id": id, "answer": "b", "notes": "smoother", "queue": q }));
+        assert_eq!(
+            run("listen.queue.next", json!({ "queue": q })).data["item"]["id"],
+            id.as_str()
+        );
+        let answered = run(
+            "listen.queue.answer",
+            json!({ "id": id, "answer": "b", "notes": "smoother", "queue": q }),
+        );
         assert_eq!(answered.data["item"]["answer"], "b");
         assert!(run("listen.queue.next", json!({ "queue": q })).data["item"].is_null());
         let list = run("listen.queue.list", json!({ "queue": q }));
         assert_eq!(list.data["items"][0]["notes"], "smoother");
-        assert!(run("listen.queue.list", json!({ "queue": q, "pending": true })).data["items"].as_array().unwrap().is_empty());
+        assert!(
+            run("listen.queue.list", json!({ "queue": q, "pending": true })).data["items"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

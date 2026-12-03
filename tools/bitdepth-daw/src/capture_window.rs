@@ -27,7 +27,17 @@ pub struct CaptureWindow {
 
 impl Default for CaptureWindow {
     fn default() -> Self {
-        CaptureWindow { open: false, kind: CaptureKind::Device, out: None, input: None, level_db: -18.0, name: String::new(), training: studio::Training::default(), minutes: 30, open_device: None }
+        CaptureWindow {
+            open: false,
+            kind: CaptureKind::Device,
+            out: None,
+            input: None,
+            level_db: -18.0,
+            name: String::new(),
+            training: studio::Training::default(),
+            minutes: 30,
+            open_device: None,
+        }
     }
 }
 
@@ -111,7 +121,14 @@ impl CaptureWindow {
 
 impl CaptureWindow {
     /// Train a Replica model from the capture just saved.
-    fn train(&mut self, ui: &mut egui::Ui, dir: &str, s: &Snapshot, st: &Shared, err: &mut Option<String>) {
+    fn train(
+        &mut self,
+        ui: &mut egui::Ui,
+        dir: &str,
+        s: &Snapshot,
+        st: &Shared,
+        err: &mut Option<String>,
+    ) {
         ui.separator();
         let t = self.training.lock().unwrap().clone();
         if t.running {
@@ -119,22 +136,46 @@ impl CaptureWindow {
                 ui.spinner();
                 ui.label(RichText::new(format!("Training… {}", t.line)).small());
             });
-            ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(500));
             return;
         }
         ui.horizontal(|ui| {
             ui.label(RichText::new("Budget").color(DIM));
             ui.add(egui::Slider::new(&mut self.minutes, 5..=120).suffix(" min"));
-            if ui.button("Train model").on_hover_text("Train a Replica model of this device (on this Mac, in the background)").clicked() {
-                *err = studio::start_training(&self.training, std::path::Path::new(dir), "lite", self.minutes).err();
+            if ui
+                .button("Train model")
+                .on_hover_text(
+                    "Train a Replica model of this device (on this Mac, in the background)",
+                )
+                .clicked()
+            {
+                *err = studio::start_training(
+                    &self.training,
+                    std::path::Path::new(dir),
+                    "lite",
+                    self.minutes,
+                )
+                .err();
             }
         });
         if let Some(m) = &t.model {
             ui.horizontal(|ui| {
-                ui.label(RichText::new(format!("Model ready: {}", t.line)).color(FG).small());
+                ui.label(
+                    RichText::new(format!("Model ready: {}", t.line))
+                        .color(FG)
+                        .small(),
+                );
                 // Replica with the new model, on the selected track (or a new one), shown in the dock.
-                if ui.button("Play it").on_hover_text("Add Replica with this model to the selected track").clicked() {
-                    let target = s.selected.filter(|id| s.tracks.iter().any(|t| t.id == *id)).map_or(studio::AmpTarget::NewTrack, studio::AmpTarget::Track);
+                if ui
+                    .button("Play it")
+                    .on_hover_text("Add Replica with this model to the selected track")
+                    .clicked()
+                {
+                    let target = s
+                        .selected
+                        .filter(|id| s.tracks.iter().any(|t| t.id == *id))
+                        .map_or(studio::AmpTarget::NewTrack, studio::AmpTarget::Track);
                     match studio::play_amp(st, target, Some(std::path::Path::new(m)), None, false) {
                         Ok(p) => self.open_device = Some(p.uid),
                         Err(e) => *err = Some(e),
@@ -150,11 +191,17 @@ impl CaptureWindow {
 }
 
 fn pick(ui: &mut egui::Ui, id: &str, current: &mut Option<String>, choices: &[String]) {
-    egui::ComboBox::from_id_source(id).selected_text(current.clone().unwrap_or_else(|| "Choose…".into())).width(220.0).show_ui(ui, |ui| {
-        for c in choices {
-            if ui.selectable_label(current.as_deref() == Some(c), c).clicked() {
-                *current = Some(c.clone());
+    egui::ComboBox::from_id_source(id)
+        .selected_text(current.clone().unwrap_or_else(|| "Choose…".into()))
+        .width(220.0)
+        .show_ui(ui, |ui| {
+            for c in choices {
+                if ui
+                    .selectable_label(current.as_deref() == Some(c), c)
+                    .clicked()
+                {
+                    *current = Some(c.clone());
+                }
             }
-        }
-    });
+        });
 }

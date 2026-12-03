@@ -31,10 +31,7 @@ impl ChannelWindow {
             self.target = Some(id);
             self.draft = None;
         }
-        if self
-            .last_read
-            .is_none_or(|t| t.elapsed().as_millis() >= 95)
-        {
+        if self.last_read.is_none_or(|t| t.elapsed().as_millis() >= 95) {
             self.hz = studio::strip_pitch(st).and_then(|(sr, feed)| feed.read(sr));
             self.last_read = Some(std::time::Instant::now());
         }

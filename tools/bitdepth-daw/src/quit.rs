@@ -39,13 +39,25 @@ mod mac {
     use super::{now, STUDIO};
     use crate::studio;
 
-    type Callback = extern "C" fn(*const c_void, *mut c_void, *const c_void, *const c_void, *const c_void);
+    type Callback =
+        extern "C" fn(*const c_void, *mut c_void, *const c_void, *const c_void, *const c_void);
 
     #[link(name = "CoreFoundation", kind = "framework")]
     extern "C" {
         fn CFNotificationCenterGetLocalCenter() -> *const c_void;
-        fn CFNotificationCenterAddObserver(center: *const c_void, observer: *const c_void, callback: Callback, name: *const c_void, object: *const c_void, behavior: isize);
-        fn CFStringCreateWithCString(alloc: *const c_void, s: *const c_char, encoding: u32) -> *const c_void;
+        fn CFNotificationCenterAddObserver(
+            center: *const c_void,
+            observer: *const c_void,
+            callback: Callback,
+            name: *const c_void,
+            object: *const c_void,
+            behavior: isize,
+        );
+        fn CFStringCreateWithCString(
+            alloc: *const c_void,
+            s: *const c_char,
+            encoding: u32,
+        ) -> *const c_void;
     }
 
     const UTF8: u32 = 0x0800_0100;
@@ -53,7 +65,13 @@ mod mac {
     const IMMEDIATELY: isize = 4;
     static OBSERVER: u8 = 0;
 
-    extern "C" fn terminating(_center: *const c_void, _observer: *mut c_void, _name: *const c_void, _object: *const c_void, _info: *const c_void) {
+    extern "C" fn terminating(
+        _center: *const c_void,
+        _observer: *mut c_void,
+        _name: *const c_void,
+        _object: *const c_void,
+        _info: *const c_void,
+    ) {
         if let Some(st) = STUDIO.get() {
             studio::close(st, false);
         }
@@ -65,8 +83,19 @@ mod mac {
         // string is deliberately never released (the observer lives as long
         // as the process), and the local center is the one AppKit posts to.
         unsafe {
-            let name = CFStringCreateWithCString(std::ptr::null(), c"NSApplicationWillTerminateNotification".as_ptr(), UTF8);
-            CFNotificationCenterAddObserver(CFNotificationCenterGetLocalCenter(), &OBSERVER as *const u8 as *const c_void, terminating, name, std::ptr::null(), IMMEDIATELY);
+            let name = CFStringCreateWithCString(
+                std::ptr::null(),
+                c"NSApplicationWillTerminateNotification".as_ptr(),
+                UTF8,
+            );
+            CFNotificationCenterAddObserver(
+                CFNotificationCenterGetLocalCenter(),
+                &OBSERVER as *const u8 as *const c_void,
+                terminating,
+                name,
+                std::ptr::null(),
+                IMMEDIATELY,
+            );
         }
     }
 }

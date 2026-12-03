@@ -36,7 +36,11 @@ impl FromStr for PluginId {
         };
         let parts: Vec<&str> = codes.split('/').collect();
         match parts.as_slice() {
-            [t, s, m] => Ok(Self::AudioUnit([t.to_string(), s.to_string(), m.to_string()])),
+            [t, s, m] => Ok(Self::AudioUnit([
+                t.to_string(),
+                s.to_string(),
+                m.to_string(),
+            ])),
             _ => Err(format!("'{s}' is not au:type/subtype/manufacturer")),
         }
     }

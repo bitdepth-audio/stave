@@ -51,7 +51,10 @@ unsafe fn text(dict: CFTypeRef, key: &str) -> String {
 fn four(path: &Path, field: &str, s: &str) -> Result<u32, AuError> {
     let b = s.as_bytes();
     if b.len() != 4 {
-        return Err(fail(path, format!("AudioComponents {field} '{s}' is not four characters")));
+        return Err(fail(
+            path,
+            format!("AudioComponents {field} '{s}' is not four characters"),
+        ));
     }
     Ok(fourcc(&[b[0], b[1], b[2], b[3]]))
 }
@@ -69,12 +72,15 @@ pub(super) fn register(path: &Path) -> Result<Component, AuError> {
         return Ok(c.clone());
     }
     let c = register_new(path)?;
-    registered.get_or_insert_with(HashMap::new).insert(key, c.clone());
+    registered
+        .get_or_insert_with(HashMap::new)
+        .insert(key, c.clone());
     Ok(c)
 }
 
 fn register_new(path: &Path) -> Result<Component, AuError> {
-    let plist = std::fs::read(path.join("Contents/Info.plist")).map_err(|e| fail(path, format!("Info.plist: {e}")))?;
+    let plist = std::fs::read(path.join("Contents/Info.plist"))
+        .map_err(|e| fail(path, format!("Info.plist: {e}")))?;
     let list = plist_from(&plist);
     if list.is_null() {
         return Err(fail(path, "Info.plist is not a property list"));
@@ -106,7 +112,10 @@ fn register_new(path: &Path) -> Result<Component, AuError> {
     };
     let [kind, subtype, maker, name, factory, binary] = fields;
     if factory.is_empty() || binary.is_empty() {
-        return Err(fail(path, "no AudioComponents entry with a factoryFunction"));
+        return Err(fail(
+            path,
+            "no AudioComponents entry with a factoryFunction",
+        ));
     }
     let desc = AudioComponentDescription {
         componentType: four(path, "type", &kind)?,
@@ -116,8 +125,10 @@ fn register_new(path: &Path) -> Result<Component, AuError> {
         componentFlagsMask: 0,
     };
     let exe = path.join("Contents/MacOS").join(&binary);
-    let exe = std::ffi::CString::new(exe.as_os_str().as_encoded_bytes()).map_err(|_| fail(path, "binary path holds a NUL"))?;
-    let symbol = std::ffi::CString::new(factory.as_str()).map_err(|_| fail(path, "factory name holds a NUL"))?;
+    let exe = std::ffi::CString::new(exe.as_os_str().as_encoded_bytes())
+        .map_err(|_| fail(path, "binary path holds a NUL"))?;
+    let symbol = std::ffi::CString::new(factory.as_str())
+        .map_err(|_| fail(path, "factory name holds a NUL"))?;
     // SAFETY: loading the bundle's own binary (kept loaded for the
     // process: the registered factory lives in it) and looking up the
     // factory its Info.plist names; `dlerror` after a failed `dlopen` is
@@ -125,7 +136,9 @@ fn register_new(path: &Path) -> Result<Component, AuError> {
     let f = unsafe {
         let handle = libc::dlopen(exe.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL);
         if handle.is_null() {
-            let why = std::ffi::CStr::from_ptr(libc::dlerror()).to_string_lossy().into_owned();
+            let why = std::ffi::CStr::from_ptr(libc::dlerror())
+                .to_string_lossy()
+                .into_owned();
             return Err(fail(path, format!("dlopen: {why}")));
         }
         libc::dlsym(handle, symbol.as_ptr())
@@ -135,6 +148,7 @@ fn register_new(path: &Path) -> Result<Component, AuError> {
     }
     // SAFETY: the symbol the bundle declares as its AudioComponent
     // factory, which has that C signature.
-    let factory = unsafe { core::mem::transmute::<*mut core::ffi::c_void, AudioComponentFactoryFunction>(f) };
+    let factory =
+        unsafe { core::mem::transmute::<*mut core::ffi::c_void, AudioComponentFactoryFunction>(f) };
     Ok(Component::register(desc, &name, version, factory))
 }

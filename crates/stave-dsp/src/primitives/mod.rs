@@ -13,9 +13,9 @@ pub mod osc;
 pub mod pitch;
 pub mod quantise;
 pub mod random;
-pub mod resonators;
 #[cfg(test)]
 pub(crate) mod resample;
+pub mod resonators;
 pub mod solve;
 pub mod spectral;
 pub mod time;

@@ -3,9 +3,9 @@
 //! the automation, as in Ableton), envelope edits from the lanes,
 //! re-enabling, and which lanes each track shows.
 
-use crate::plugins::AllLabels;
 use super::{Shared, Studio};
 use crate::automation::{Bp, Param};
+use crate::plugins::AllLabels;
 use crate::session::Track;
 
 /// A parameter being written while it is touched (Touch mode): where the
@@ -30,14 +30,28 @@ const GLIDE_BACK: f64 = 0.25;
 /// The parameters `t` can automate: volume and pan,
 /// a send into each later return, and its plugins' parameters.
 pub fn choices(t: &Track, tracks: &[Track], plugins: &AllLabels) -> Vec<Param> {
-    let returns: Vec<u32> = tracks.iter().filter(|r| r.is_return()).map(|r| r.id).collect();
+    let returns: Vec<u32> = tracks
+        .iter()
+        .filter(|r| r.is_return())
+        .map(|r| r.id)
+        .collect();
     let own = returns.iter().position(|r| *r == t.id);
-    let sends = returns.iter().skip(own.map_or(0, |i| i + 1)).map(|r| Param::Send(*r));
+    let sends = returns
+        .iter()
+        .skip(own.map_or(0, |i| i + 1))
+        .map(|r| Param::Send(*r));
     let params = t.inserts.iter().flat_map(|i| {
         let n = plugins.get(&i.uid).map_or(0, |l| l.params.len());
-        (0..n as u32).map(move |index| Param::Plugin { insert: i.uid, index })
+        (0..n as u32).map(move |index| Param::Plugin {
+            insert: i.uid,
+            index,
+        })
     });
-    [Param::Volume, Param::Pan].into_iter().chain(sends).chain(params).collect()
+    [Param::Volume, Param::Pan]
+        .into_iter()
+        .chain(sends)
+        .chain(params)
+        .collect()
 }
 
 impl Studio {
@@ -68,12 +82,29 @@ impl Studio {
     /// was there since this touch began.
     pub(super) fn write(&mut self, track: u32, param: Param, norm: f32) {
         let beat = self.beat();
-        let i = match self.touches.iter().position(|w| w.track == track && w.param == param) {
+        let i = match self
+            .touches
+            .iter()
+            .position(|w| w.track == track && w.param == param)
+        {
             Some(i) => i,
             None => {
                 self.checkpoint("Record automation", None);
-                let before = self.tracks.iter().find(|t| t.id == track).and_then(|t| t.envelope(param)).map(|e| e.points.clone()).unwrap_or_default();
-                self.touches.push(Touch { track, param, start: beat, before, written: Vec::new(), alive: true });
+                let before = self
+                    .tracks
+                    .iter()
+                    .find(|t| t.id == track)
+                    .and_then(|t| t.envelope(param))
+                    .map(|e| e.points.clone())
+                    .unwrap_or_default();
+                self.touches.push(Touch {
+                    track,
+                    param,
+                    start: beat,
+                    before,
+                    written: Vec::new(),
+                    alive: true,
+                });
                 self.touches.len() - 1
             }
         };
@@ -81,7 +112,11 @@ impl Studio {
         w.alive = true;
         match w.written.last_mut() {
             Some(last) if beat - last.beat < WRITE_GRID => last.value = norm,
-            _ => w.written.push(Bp { beat, value: norm, curve: 0.0 }),
+            _ => w.written.push(Bp {
+                beat,
+                value: norm,
+                curve: 0.0,
+            }),
         }
         let (start, mut points) = (w.start, w.before.clone());
         points.retain(|b| b.beat < start || b.beat > beat);
@@ -101,13 +136,24 @@ impl Studio {
     fn release(&mut self, w: Touch) {
         let back = self.beat() + GLIDE_BACK * self.transport.tempo / 60.0;
         let span = (w.start, w.written.last().map_or(w.start, |b| b.beat));
-        let Some(t) = self.track_mut(w.track) else { return };
+        let Some(t) = self.track_mut(w.track) else {
+            return;
+        };
         let e = t.envelope_mut(w.param);
         e.simplify(span.0, span.1, SIMPLIFY);
-        let prior = crate::automation::Envelope { param: w.param, points: w.before, enabled: true };
+        let prior = crate::automation::Envelope {
+            param: w.param,
+            points: w.before,
+            enabled: true,
+        };
         if let Some(prior) = prior.value_at(back) {
-            e.points.retain(|b| b.beat <= back - WRITE_GRID || b.beat > back);
-            e.points.push(Bp { beat: back, value: prior, curve: 0.0 });
+            e.points
+                .retain(|b| b.beat <= back - WRITE_GRID || b.beat > back);
+            e.points.push(Bp {
+                beat: back,
+                value: prior,
+                curve: 0.0,
+            });
             e.tidy();
         }
         self.save();
@@ -124,10 +170,17 @@ pub fn set_param(st: &Shared, track: u32, param: Param, norm: f32) {
         s.write(track, param, norm);
     } else if s.tracks.iter().any(|t| t.id == track) {
         // One drag of a control is one step.
-        s.checkpoint("Change parameter", Some(super::history::key((track, param))));
+        s.checkpoint(
+            "Change parameter",
+            Some(super::history::key((track, param))),
+        );
         let t = s.track_mut(track).expect("checked");
         t.set_manual(param, norm);
-        if let Some(e) = t.automation.iter_mut().find(|e| e.param == param && e.plays()) {
+        if let Some(e) = t
+            .automation
+            .iter_mut()
+            .find(|e| e.param == param && e.plays())
+        {
             e.enabled = false;
         }
         s.save();
@@ -140,7 +193,9 @@ pub fn set_param(st: &Shared, track: u32, param: Param, norm: f32) {
 /// are released.
 pub fn end_frame(st: &Shared) {
     let mut s = crate::studio::lock(st);
-    let (live, done): (Vec<Touch>, Vec<Touch>) = std::mem::take(&mut s.touches).into_iter().partition(|w| w.alive);
+    let (live, done): (Vec<Touch>, Vec<Touch>) = std::mem::take(&mut s.touches)
+        .into_iter()
+        .partition(|w| w.alive);
     s.touches = live;
     for w in &mut s.touches {
         w.alive = false;
@@ -173,7 +228,9 @@ pub fn reenable_all(st: &Shared) {
     let mut s = crate::studio::lock(st);
     s.checkpoint("Re-enable automation", None);
     for t in &mut s.tracks {
-        if t.automation.iter().all(|e| e.enabled) { continue; }
+        if t.automation.iter().all(|e| e.enabled) {
+            continue;
+        }
         for e in &mut t.automation {
             e.enabled = true;
         }
@@ -184,7 +241,10 @@ pub fn reenable_all(st: &Shared) {
 
 pub fn set_auto_arm(st: &Shared, on: bool) {
     let mut s = crate::studio::lock(st);
-    if s.auto_arm != on { s.auto_arm = on; s.notify(); }
+    if s.auto_arm != on {
+        s.auto_arm = on;
+        s.notify();
+    }
 }
 
 /// Fold or unfold a track's automation lanes (the first unfold shows Volume).
@@ -205,7 +265,10 @@ pub fn add_lane(st: &Shared, track: u32) {
     let all = s.tracks.clone();
     let labels = s.plugins.get().map(|h| h.labels()).unwrap_or_default();
     if let Some(t) = s.track_mut(track) {
-        if let Some(p) = choices(t, &all, &labels).into_iter().find(|p| !t.lanes.contains(p)) {
+        if let Some(p) = choices(t, &all, &labels)
+            .into_iter()
+            .find(|p| !t.lanes.contains(p))
+        {
             t.lanes.push(p);
             t.show_lanes = true;
         }

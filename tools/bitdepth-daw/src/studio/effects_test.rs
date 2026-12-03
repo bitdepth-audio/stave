@@ -31,11 +31,20 @@ fn output_rms(st: &Shared) -> f64 {
 }
 
 fn assert_near(actual: f64, expected: f64) {
-    assert!((actual - expected).abs() < 0.002, "actual {actual}, expected {expected}");
+    assert!(
+        (actual - expected).abs() < 0.002,
+        "actual {actual}, expected {expected}"
+    );
 }
 
 fn named(parameter: &InsertParameter, name: &str) -> bool {
-    parameter.name.rsplit('·').next().unwrap().trim().eq_ignore_ascii_case(name)
+    parameter
+        .name
+        .rsplit('·')
+        .next()
+        .unwrap()
+        .trim()
+        .eq_ignore_ascii_case(name)
 }
 
 #[test]
@@ -46,7 +55,14 @@ fn effects_edit_live_audio_switch_tracks_and_restore_scenes_after_reopen() {
     let tone: Vec<f32> = (0..480_000)
         .map(|i| 0.1 * (i as f32 * std::f32::consts::TAU / 128.0).sin())
         .collect();
-    wav::write(&source, &wav::Audio { sample_rate: 48_000, channels: vec![tone] }).unwrap();
+    wav::write(
+        &source,
+        &wav::Audio {
+            sample_rate: 48_000,
+            channels: vec![tone],
+        },
+    )
+    .unwrap();
     let st = open_studio(&dir);
     let guitar = new_track(&st, Kind::Audio);
     let fx_return = new_track(&st, Kind::Return);
@@ -56,13 +72,23 @@ fn effects_edit_live_audio_switch_tracks_and_restore_scenes_after_reopen() {
     let catalog = installed(&st);
     let mut chain = Vec::new();
     for name in ["Heirloom", "Shiver", "Ribbon"] {
-        let plugin = catalog.iter().find(|p| p.name.eq_ignore_ascii_case(name) && p.format == "VST3")
+        let plugin = catalog
+            .iter()
+            .find(|p| p.name.eq_ignore_ascii_case(name) && p.format == "VST3")
             .unwrap_or_else(|| panic!("missing {name} VST3"));
         let uid = add_insert(&st, guitar, &plugin.id).unwrap();
         chain.push(uid);
         let params = insert_parameters(&st, guitar, uid).unwrap();
         assert!(params.iter().any(|p| !p.read_only));
-        eprintln!("{name}: {} live parameters ({})", params.len(), params.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", "));
+        eprintln!(
+            "{name}: {} live parameters ({})",
+            params.len(),
+            params
+                .iter()
+                .map(|p| p.name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
         if name != "Heirloom" {
             toggle_bypass(&st, uid);
         }
@@ -74,8 +100,13 @@ fn effects_edit_live_audio_switch_tracks_and_restore_scenes_after_reopen() {
     let before_capture = snapshot(&st);
     lock(&st).capture_plugins();
     let unchanged_capture = snapshot(&st);
-    assert!(before_capture.tracks.same_version(&unchanged_capture.tracks));
-    assert!(Arc::ptr_eq(&before_capture.plugins, &unchanged_capture.plugins));
+    assert!(before_capture
+        .tracks
+        .same_version(&unchanged_capture.tracks));
+    assert!(Arc::ptr_eq(
+        &before_capture.plugins,
+        &unchanged_capture.plugins
+    ));
     let heirloom = chain[0];
     let params = insert_parameters(&st, guitar, heirloom).unwrap();
     let index = |name: &str| params.iter().find(|p| named(p, name)).unwrap().index;
@@ -105,10 +136,17 @@ fn effects_edit_live_audio_switch_tracks_and_restore_scenes_after_reopen() {
     select(&st, fx_return);
     assert_eq!(snapshot(&st).selected, Some(fx_return));
     assert!(set_insert_parameter(&st, fx_return, heirloom, output, 1.0).is_err());
-    let ribbon = catalog.iter().find(|p| p.name.eq_ignore_ascii_case("Ribbon") && p.format == "VST3").unwrap();
+    let ribbon = catalog
+        .iter()
+        .find(|p| p.name.eq_ignore_ascii_case("Ribbon") && p.format == "VST3")
+        .unwrap();
     let return_insert = add_insert(&st, fx_return, &ribbon.id).unwrap();
-    let return_mix = insert_parameters(&st, fx_return, return_insert).unwrap()
-        .into_iter().find(|p| named(p, "mix")).unwrap().index;
+    let return_mix = insert_parameters(&st, fx_return, return_insert)
+        .unwrap()
+        .into_iter()
+        .find(|p| named(p, "mix"))
+        .unwrap()
+        .index;
     set_insert_parameter(&st, fx_return, return_insert, return_mix, 0.9).unwrap();
     store_scene(&st, fx_return, 0).unwrap();
     assert_near(output_rms(&st), quiet);
@@ -122,14 +160,23 @@ fn effects_edit_live_audio_switch_tracks_and_restore_scenes_after_reopen() {
     let reopened = open_studio(&dir);
     let snapshot = snapshot(&reopened);
     let track = snapshot.tracks.iter().find(|t| t.id == guitar).unwrap();
-    assert_eq!(track.inserts.iter().map(|i| i.uid).collect::<Vec<_>>(), chain);
-    assert_eq!(track.inserts.iter().map(|i| i.bypass).collect::<Vec<_>>(), [false, true, true]);
+    assert_eq!(
+        track.inserts.iter().map(|i| i.uid).collect::<Vec<_>>(),
+        chain
+    );
+    assert_eq!(
+        track.inserts.iter().map(|i| i.bypass).collect::<Vec<_>>(),
+        [false, true, true]
+    );
     assert!(track.fx_scenes.iter().all(Option::is_some));
     let send_fx = snapshot.tracks.iter().find(|t| t.id == fx_return).unwrap();
     assert_eq!(send_fx.inserts.len(), 1);
     assert!(send_fx.fx_scenes[0].is_some() && send_fx.fx_scenes[1].is_none());
-    let restored_mix = insert_parameters(&reopened, fx_return, return_insert).unwrap()
-        .into_iter().find(|p| p.index == return_mix).unwrap();
+    let restored_mix = insert_parameters(&reopened, fx_return, return_insert)
+        .unwrap()
+        .into_iter()
+        .find(|p| p.index == return_mix)
+        .unwrap();
     assert_near(restored_mix.value, 0.9);
     start_play(&reopened).unwrap();
     let persisted = output_rms(&reopened);
@@ -143,18 +190,35 @@ fn effects_edit_live_audio_switch_tracks_and_restore_scenes_after_reopen() {
     let before_native = super::snapshot(&reopened);
     let stable_id = {
         let mut s = lock(&reopened);
-        let control = &mut s.plugins.get().unwrap().loaded.get_mut(&return_insert).unwrap().control;
+        let control = &mut s
+            .plugins
+            .get()
+            .unwrap()
+            .loaded
+            .get_mut(&return_insert)
+            .unwrap()
+            .control;
         let id = control.params()[return_mix as usize].id.0;
         assert!(control.set_value(return_mix, 0.45));
         id
     };
     // Editing the native controller bypassed Studio's normal setters. A
     // capture must materialize that change only on the affected track.
-    assert!(super::snapshot(&reopened).tracks.same_version(&before_native.tracks));
+    assert!(super::snapshot(&reopened)
+        .tracks
+        .same_version(&before_native.tracks));
     assert!(lock(&reopened).capture_plugins());
     let after_native = super::snapshot(&reopened);
-    let before = before_native.tracks.iter().find(|t| t.id == fx_return).unwrap();
-    let after = after_native.tracks.iter().find(|t| t.id == fx_return).unwrap();
+    let before = before_native
+        .tracks
+        .iter()
+        .find(|t| t.id == fx_return)
+        .unwrap();
+    let after = after_native
+        .tracks
+        .iter()
+        .find(|t| t.id == fx_return)
+        .unwrap();
     assert_near(before.inserts[0].values[&stable_id], 0.9);
     assert_near(after.inserts[0].values[&stable_id], 0.45);
     assert!(!before.same_version(after));

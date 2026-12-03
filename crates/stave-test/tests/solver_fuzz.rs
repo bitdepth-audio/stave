@@ -35,7 +35,10 @@ fn run_all(cases: &[Case]) -> (Vec<Failure>, Vec<(Case, Report)>) {
             });
         }
     });
-    (failures.into_inner().unwrap(), reports.into_inner().unwrap())
+    (
+        failures.into_inner().unwrap(),
+        reports.into_inner().unwrap(),
+    )
 }
 
 #[test]
@@ -54,15 +57,28 @@ fn seeded_cases_keep_the_solver_rules() {
         d.3 += r.capped;
         d.4 = d.4.max(r.divergence);
     }
-    println!("  {:<20} {:>4} {:>8} {:>9} {:>7} {:>10}", "deck", "ran", "refused", "solves", "capped", "divergence");
+    println!(
+        "  {:<20} {:>4} {:>8} {:>9} {:>7} {:>10}",
+        "deck", "ran", "refused", "solves", "capped", "divergence"
+    );
     for (deck, (ran, refused, solves, capped, divergence)) in DECKS.iter().zip(&per_deck) {
-        println!("  {:<20} {ran:>4} {refused:>8} {solves:>9} {capped:>7} {divergence:>10.1e}", deck.name);
+        println!(
+            "  {:<20} {ran:>4} {refused:>8} {solves:>9} {capped:>7} {divergence:>10.1e}",
+            deck.name
+        );
     }
     for f in &failures {
         println!("  FAIL {f}");
     }
-    assert!(failures.is_empty(), "{} of {CORPUS} cases broke a rule (above)", failures.len());
-    assert!(per_deck.iter().all(|d| d.0 > 0), "every deck ran at least once");
+    assert!(
+        failures.is_empty(),
+        "{} of {CORPUS} cases broke a rule (above)",
+        failures.len()
+    );
+    assert!(
+        per_deck.iter().all(|d| d.0 > 0),
+        "every deck ran at least once"
+    );
 }
 
 #[test]
@@ -92,7 +108,10 @@ fn a_starved_solver_reports_its_caps() {
     let netlist = case.netlist().unwrap();
     let mut c = Circuit::<Dk>::new(&netlist).unwrap();
     c.set_settings(Settings {
-        newton: NewtonSettings { max_iterations: 1, ..NewtonSettings::DEFAULT },
+        newton: NewtonSettings {
+            max_iterations: 1,
+            ..NewtonSettings::DEFAULT
+        },
         continuation_steps: 0,
     });
     c.drive(DECKS[0].source).unwrap();
@@ -116,7 +135,10 @@ fn replay() {
     let inputs = std::env::var("STAVE_FUZZ_REPLAY").unwrap_or_default();
     for path in inputs.split(';').filter(|p| !p.is_empty()) {
         let bytes = match path.strip_prefix('[').and_then(|p| p.strip_suffix(']')) {
-            Some(list) => list.split(',').filter_map(|b| b.trim().parse().ok()).collect(),
+            Some(list) => list
+                .split(',')
+                .filter_map(|b| b.trim().parse().ok())
+                .collect(),
             None => std::fs::read(path).unwrap(),
         };
         let case = Case::from_bytes(&bytes);

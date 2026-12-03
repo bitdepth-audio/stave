@@ -8,8 +8,8 @@ use crate::effects::dynamics::{Compressor, GainComputer, Rms, Topology};
 use crate::kernel::node::{Stage, Tail};
 use crate::primitives::filters::svf::Svf;
 use crate::primitives::spectral::{Convolver, Head, ImpulseResponse};
-use crate::units::{Db, Ratio, Seconds};
 use crate::units::Hz;
+use crate::units::{Db, Ratio, Seconds};
 
 /// How a band is realised.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
@@ -345,7 +345,8 @@ impl Dynamic {
             let len = taps_for(self.length, sample_rate);
             let latency = (len - 1) / 2 + BLOCK;
             let convolver = |taps: &[f32]| {
-                let mut c = Convolver::uniform(&ImpulseResponse::mono(taps), BLOCK, Head::Partitioned);
+                let mut c =
+                    Convolver::uniform(&ImpulseResponse::mono(taps), BLOCK, Head::Partitioned);
                 c.reserve_swaps();
                 c
             };
@@ -474,7 +475,11 @@ impl BandState {
         self.computer.tick_keyed(0.0, level);
         let r = self.computer.reduction().get();
         let range = d.range.get();
-        self.offset_db = if range < 0.0 { (-r).max(range) } else { r.min(range) };
+        self.offset_db = if range < 0.0 {
+            (-r).max(range)
+        } else {
+            r.min(range)
+        };
     }
 }
 
@@ -483,7 +488,9 @@ impl Linear {
     /// `install`, at once: for a plan, where nothing is playing).
     fn redesign(&mut self, bands: &[DynamicBand], sample_rate: f32, install: bool) {
         let linear = || bands.iter().filter(|b| b.phase == Phase::Linear);
-        self.designer.grid.set(linear().map(|b| b.band), sample_rate);
+        self.designer
+            .grid
+            .set(linear().map(|b| b.band), sample_rate);
         // The static FIR: the linear bands' product.
         self.designer.design(|grid, k| grid.magnitude(k));
         let swapped = self.fixed.swap_response(&self.designer.taps32);
@@ -496,7 +503,9 @@ impl Linear {
         for lb in &mut self.bands {
             let b = bands[lb.band];
             let Some(d) = b.active() else { continue };
-            let slot = linear().take_while(|o| !core::ptr::eq(*o, &bands[lb.band])).count();
+            let slot = linear()
+                .take_while(|o| !core::ptr::eq(*o, &bands[lb.band]))
+                .count();
             let static_db = b.band.gain().map_or(0.0, |g| g.get());
             let far_db = static_db + d.range.get();
             lb.from = 10f32.powf(static_db / 20.0);
@@ -582,7 +591,11 @@ impl Stage for Dynamic {
             let state = &self.states[lb.band];
             let g = 10f32.powf(state.target_db(&self.bands[lb.band]) / 20.0);
             let span = lb.to - lb.from;
-            lb.delay[pos] = if span.abs() > 1e-9 { (g - lb.from) / span } else { 0.0 };
+            lb.delay[pos] = if span.abs() > 1e-9 {
+                (g - lb.from) / span
+            } else {
+                0.0
+            };
             let weight = lb.delay[(pos + 1) % len];
             out += weight * lb.convolver.tick(y);
         }

@@ -35,13 +35,22 @@ pub struct Drift {
 }
 
 impl Drift {
-    pub const OFF: Self = Self { rms: 0.0, tau_s: 1.0 };
+    pub const OFF: Self = Self {
+        rms: 0.0,
+        tau_s: 1.0,
+    };
     /// A servo-controlled studio capstan: 0.02 % rms over 5 s
     /// (assumed; makers print the static tolerance, not the wander).
-    pub const STEADY: Self = Self { rms: 2e-4, tau_s: 5.0 };
+    pub const STEADY: Self = Self {
+        rms: 2e-4,
+        tau_s: 5.0,
+    };
     /// A tired transport: 0.2 % rms over 2 s, the order of the static
     /// speed tolerance machines print, as a wander (assumed; voicing).
-    pub const LOOSE: Self = Self { rms: 2e-3, tau_s: 2.0 };
+    pub const LOOSE: Self = Self {
+        rms: 2e-3,
+        tau_s: 2.0,
+    };
 }
 
 /// How the transport stops.
@@ -280,7 +289,12 @@ impl Capstan {
     }
 
     fn configure(mut self) -> Self {
-        self.ou = OrnsteinUhlenbeck::new(0.0, self.drift.rms, Seconds::new(self.drift.tau_s), self.seed);
+        self.ou = OrnsteinUhlenbeck::new(
+            0.0,
+            self.drift.rms,
+            Seconds::new(self.drift.tau_s),
+            self.seed,
+        );
         let rate = self.rate as f32;
         self.prepare(rate);
         self
@@ -405,7 +419,9 @@ impl Capstan {
             self.clamps += 1;
             jump = 0.0;
         }
-        let length = (self.splices.crossing_at(self.speed * self.ratio) * self.rate).round().max(1.0);
+        let length = (self.splices.crossing_at(self.speed * self.ratio) * self.rate)
+            .round()
+            .max(1.0);
         self.fade = Some((0.0, length, jump));
         self.spliced = true;
     }
@@ -454,7 +470,9 @@ impl Stage for Capstan {
             self.buf = vec![0.0; len];
         }
         self.mask = len - 1;
-        self.up = self.motor.map_or(0.0, |m| (-1.0 / (self.rate * m.start_s.max(1e-6))).exp());
+        self.up = self
+            .motor
+            .map_or(0.0, |m| (-1.0 / (self.rate * m.start_s.max(1e-6))).exp());
         self.down = match self.motor.map(|m| m.stop) {
             Some(Stop::Coast { tau_s }) => (-1.0 / (self.rate * tau_s.max(1e-6))).exp(),
             Some(Stop::Brake { seconds }) => 1.0 / (self.rate * seconds.max(1e-6)),
@@ -493,7 +511,11 @@ impl Stage for Capstan {
             self.ratio = 0.0;
             return 0.0;
         }
-        self.epsilon = if self.drift.rms > 0.0 { self.ou.tick_f64() } else { 0.0 };
+        self.epsilon = if self.drift.rms > 0.0 {
+            self.ou.tick_f64()
+        } else {
+            0.0
+        };
         let mut servo = 0.0;
         match self.state {
             State::Running => {
@@ -505,7 +527,8 @@ impl Stage for Capstan {
                 }
                 // The lag after this step at the motor's speed alone.
                 let lag = (self.written - 1) as f64 - self.pos - self.m;
-                servo =((lag - self.target()) / (self.servo_s * self.rate)).clamp(-SERVO_MAX, SERVO_MAX);
+                servo = ((lag - self.target()) / (self.servo_s * self.rate))
+                    .clamp(-SERVO_MAX, SERVO_MAX);
             }
             State::Stopping => {
                 match self.motor.map(|m| m.stop) {

@@ -68,7 +68,11 @@ impl UtilHistogram {
 
     /// Summarise everything recorded so far.
     pub fn snapshot(&self) -> UtilStats {
-        let counts: Vec<u64> = self.buckets.iter().map(|b| b.load(Ordering::Relaxed)).collect();
+        let counts: Vec<u64> = self
+            .buckets
+            .iter()
+            .map(|b| b.load(Ordering::Relaxed))
+            .collect();
         let total: u64 = counts.iter().sum();
         let max = self.max_ppm.load(Ordering::Relaxed) as f64 / 1e6;
         if total == 0 {
@@ -80,7 +84,11 @@ impl UtilHistogram {
             for (i, &n) in counts.iter().enumerate() {
                 seen += n;
                 if seen >= rank {
-                    return if i == BUCKETS { max } else { ((i + 1) as f64 / PER_UNIT).min(max) };
+                    return if i == BUCKETS {
+                        max
+                    } else {
+                        ((i + 1) as f64 / PER_UNIT).min(max)
+                    };
                 }
             }
             max

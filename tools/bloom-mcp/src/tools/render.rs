@@ -58,7 +58,9 @@ fn post_rendering(b: &mut Bloom, path: &str, q: &[(&str, String)]) -> Result<Val
     let began = Instant::now();
     loop {
         match b.post(path, q) {
-            Err(e) if e.contains("still loading") && began.elapsed() < LOADING => std::thread::sleep(Duration::from_millis(200)),
+            Err(e) if e.contains("still loading") && began.elapsed() < LOADING => {
+                std::thread::sleep(Duration::from_millis(200))
+            }
             r => return r,
         }
     }
@@ -69,7 +71,10 @@ fn render(b: &mut Bloom, a: &Value) -> Result<Value, String> {
         None | Some("song") => "song".to_string(),
         Some("loop") => "loop".to_string(),
         Some("beats") => {
-            let (s, e) = (num(a, "start_beat")?.ok_or("range beats needs start_beat")?, num(a, "end_beat")?.ok_or("range beats needs end_beat")?);
+            let (s, e) = (
+                num(a, "start_beat")?.ok_or("range beats needs start_beat")?,
+                num(a, "end_beat")?.ok_or("range beats needs end_beat")?,
+            );
             if !(s >= 0.0 && e > s) {
                 return Err(format!("end_beat ({e}) must be after start_beat ({s})"));
             }
@@ -83,7 +88,15 @@ fn render(b: &mut Bloom, a: &Value) -> Result<Value, String> {
         ("main", on(flag(a, "mixdown")?.unwrap_or(true))),
         ("stems", on(flag(a, "stems")?.unwrap_or(false))),
         ("format", text(a, "format")?.unwrap_or_else(|| "24".into())),
-        ("normalize", if flag(a, "normalize")?.unwrap_or(false) { "-1" } else { "none" }.to_string()),
+        (
+            "normalize",
+            if flag(a, "normalize")?.unwrap_or(false) {
+                "-1"
+            } else {
+                "none"
+            }
+            .to_string(),
+        ),
     ];
     if let Some(f) = text(a, "folder")? {
         if !Path::new(&f).is_absolute() {
@@ -104,16 +117,31 @@ fn bounce_track(b: &mut Bloom, a: &Value) -> Result<Value, String> {
     let id = track_id(&state, a, "track")?;
     let before: Vec<Value> = tracks(&state).iter().map(|t| t["id"].clone()).collect();
     let after = post_rendering(b, "/api/bounce", &[("track", id.to_string())])?;
-    let new: Vec<Value> = tracks(&after).iter().filter(|t| !before.contains(&t["id"])).map(|t| json!({ "id": t["id"], "name": t["name"], "kind": t["kind"] })).collect();
+    let new: Vec<Value> = tracks(&after)
+        .iter()
+        .filter(|t| !before.contains(&t["id"]))
+        .map(|t| json!({ "id": t["id"], "name": t["name"], "kind": t["kind"] }))
+        .collect();
     let t = track(&after, &json!(id))?;
-    Ok(json!({ "bounced": id, "muted": t["mute"], "new_tracks": new, "clips": t["clips"].as_array().map_or(0, Vec::len) }))
+    Ok(
+        json!({ "bounced": id, "muted": t["mute"], "new_tracks": new, "clips": t["clips"].as_array().map_or(0, Vec::len) }),
+    )
 }
 
 fn freeze_track(b: &mut Bloom, a: &Value) -> Result<Value, String> {
     let state = b.state()?;
     let id = track_id(&state, a, "track")?;
     let on = flag(a, "frozen")?.unwrap_or(true);
-    let after = post_rendering(b, "/api/freeze", &[("track", id.to_string()), ("on", if on { "on" } else { "off" }.into())])?;
-    let frozen = track(&after, &json!(id))?.get("frozen").is_some_and(|f| !f.is_null());
+    let after = post_rendering(
+        b,
+        "/api/freeze",
+        &[
+            ("track", id.to_string()),
+            ("on", if on { "on" } else { "off" }.into()),
+        ],
+    )?;
+    let frozen = track(&after, &json!(id))?
+        .get("frozen")
+        .is_some_and(|f| !f.is_null());
     Ok(json!({ "track": id, "frozen": frozen }))
 }

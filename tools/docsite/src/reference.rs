@@ -44,23 +44,38 @@ pub struct Generated {
 }
 
 pub fn src_link(path: &str) -> String {
-    format!("<a href=\"{GITHUB}/blob/main/{path}\"><code>{}</code></a>", esc(path))
+    format!(
+        "<a href=\"{GITHUB}/blob/main/{path}\"><code>{}</code></a>",
+        esc(path)
+    )
 }
 
 /// A link from site page `from` to the API page of `doc_path`.
 fn api(from: &str, doc_path: &str, text: &str) -> String {
-    format!("<a href=\"{}\"><code>{}</code></a>", rel(from, &format!("api/{doc_path}")), esc(text))
+    format!(
+        "<a href=\"{}\"><code>{}</code></a>",
+        rel(from, &format!("api/{doc_path}")),
+        esc(text)
+    )
 }
 
 /// The doc path of a public item `name` (its last path segment) in `krate`.
 fn find_item(all: &BTreeMap<String, String>, name: &str) -> Result<String> {
-    let hits: Vec<&String> = all.iter().filter(|(k, _)| k.rsplit("::").next() == Some(name)).map(|(_, v)| v).collect();
+    let hits: Vec<&String> = all
+        .iter()
+        .filter(|(k, _)| k.rsplit("::").next() == Some(name))
+        .map(|(_, v)| v)
+        .collect();
     match hits.as_slice() {
         [one] => Ok((*one).clone()),
         [] => Err(format!("no public item named {name}").into()),
         many => {
             // Prefer the shortest path (the re-export at the root).
-            Ok(many.iter().min_by_key(|v| v.len()).map(|v| (*v).clone()).unwrap_or_default())
+            Ok(many
+                .iter()
+                .min_by_key(|v| v.len())
+                .map(|v| (*v).clone())
+                .unwrap_or_default())
         }
     }
 }
@@ -71,7 +86,12 @@ pub fn crates(cx: &Ctx<'_>) -> Result<Generated> {
     const PATH: &str = "reference/crates/index.html";
     let pkgs = &cx.ws.packages;
     let names: Vec<&str> = pkgs.iter().map(|p| p.name.as_str()).collect();
-    let deps_of = |n: &str| -> Vec<(String, Option<String>)> { pkgs.iter().find(|p| p.name == n).map(|p| p.deps.clone()).unwrap_or_default() };
+    let deps_of = |n: &str| -> Vec<(String, Option<String>)> {
+        pkgs.iter()
+            .find(|p| p.name == n)
+            .map(|p| p.deps.clone())
+            .unwrap_or_default()
+    };
     // Layers: a crate sits one column right of its deepest dependency.
     let mut layer: BTreeMap<String, usize> = BTreeMap::new();
     type Deps<'a> = dyn Fn(&str) -> Vec<(String, Option<String>)> + 'a;
@@ -80,7 +100,11 @@ pub fn crates(cx: &Ctx<'_>) -> Result<Generated> {
             return *d;
         }
         assert!(guard < 64, "a dependency cycle through {n}");
-        let d = deps(n).iter().map(|(d, _)| depth(d, deps, memo, guard + 1) + 1).max().unwrap_or(0);
+        let d = deps(n)
+            .iter()
+            .map(|(d, _)| depth(d, deps, memo, guard + 1) + 1)
+            .max()
+            .unwrap_or(0);
         memo.insert(n.to_string(), d);
         d
     }
@@ -90,7 +114,11 @@ pub fn crates(cx: &Ctx<'_>) -> Result<Generated> {
     // Transitive reduction: an edge a → c is drawn only when no other
     // path a → … → c exists.
     let reach = |from: &str, to: &str, skip: &str| -> bool {
-        let mut stack: Vec<String> = deps_of(from).into_iter().map(|(d, _)| d).filter(|d| d != skip).collect();
+        let mut stack: Vec<String> = deps_of(from)
+            .into_iter()
+            .map(|(d, _)| d)
+            .filter(|d| d != skip)
+            .collect();
         let mut seen = BTreeSet::new();
         while let Some(n) = stack.pop() {
             if n == to {
@@ -119,8 +147,15 @@ pub fn crates(cx: &Ctx<'_>) -> Result<Generated> {
             .iter()
             .filter(|(_, l)| **l == c)
             .map(|(n, _)| {
-                let ds: Vec<f64> = deps_of(n).iter().filter_map(|(d, _)| rows.get(d).copied()).collect();
-                let key = if ds.is_empty() { f64::MAX } else { ds.iter().sum::<f64>() / ds.len() as f64 };
+                let ds: Vec<f64> = deps_of(n)
+                    .iter()
+                    .filter_map(|(d, _)| rows.get(d).copied())
+                    .collect();
+                let key = if ds.is_empty() {
+                    f64::MAX
+                } else {
+                    ds.iter().sum::<f64>() / ds.len() as f64
+                };
                 (key, n.clone())
             })
             .collect();
@@ -140,7 +175,9 @@ pub fn crates(cx: &Ctx<'_>) -> Result<Generated> {
         let off = (max_rows - col_len) * rh / 2.0;
         (pad + c * cw, pad + off + rows[n] * rh)
     };
-    let mut svg = format!(r#"<svg class="graph" viewBox="0 0 {width} {height}" width="{width}" height="{height}" role="img" aria-label="The workspace's crates, each to the right of what it depends on">"#);
+    let mut svg = format!(
+        r#"<svg class="graph" viewBox="0 0 {width} {height}" width="{width}" height="{height}" role="img" aria-label="The workspace's crates, each to the right of what it depends on">"#
+    );
     for (from, to, cfg) in &edges {
         let (x1, y1) = pos(from);
         let (x2, y2) = pos(to);
@@ -150,13 +187,17 @@ pub fn crates(cx: &Ctx<'_>) -> Result<Generated> {
         let _ = write!(
             svg,
             r#"<path class="{class}" data-from="{from}" data-to="{to}" d="M{sx},{sy} C{mid},{sy} {mid},{ey} {ex},{ey}"><title>{from} → {to}{}</title></path>"#,
-            cfg.as_ref().map(|c| format!(" ({})", esc(c))).unwrap_or_default()
+            cfg.as_ref()
+                .map(|c| format!(" ({})", esc(c)))
+                .unwrap_or_default()
         );
     }
     for p in pkgs {
         let (x, y) = pos(&p.name);
         let href = match &p.lib {
-            Some(lib) if cx.doc.join(lib).join("index.html").exists() => rel(PATH, &format!("api/{lib}/index.html")),
+            Some(lib) if cx.doc.join(lib).join("index.html").exists() => {
+                rel(PATH, &format!("api/{lib}/index.html"))
+            }
             _ => format!("#{}", p.name),
         };
         let _ = write!(
@@ -178,17 +219,27 @@ pub fn crates(cx: &Ctx<'_>) -> Result<Generated> {
     );
     body.push_str("<h2 id=\"packages\">Packages</h2><table class=\"crates\"><thead><tr><th>Package</th><th>What it is</th><th>Depends on</th><th>Used by</th></tr></thead><tbody>");
     for p in pkgs {
-        let used: Vec<&str> = pkgs.iter().filter(|q| q.deps.iter().any(|(d, _)| *d == p.name)).map(|q| q.name.as_str()).collect();
+        let used: Vec<&str> = pkgs
+            .iter()
+            .filter(|q| q.deps.iter().any(|(d, _)| *d == p.name))
+            .map(|q| q.name.as_str())
+            .collect();
         let deps: Vec<String> = p
             .deps
             .iter()
             .map(|(d, cfg)| match cfg {
-                Some(c) => format!("<a href=\"#{d}\">{d}</a> <span class=\"cfg\" title=\"{}\">{}</span>", esc(c), esc(&platforms_of(c))),
+                Some(c) => format!(
+                    "<a href=\"#{d}\">{d}</a> <span class=\"cfg\" title=\"{}\">{}</span>",
+                    esc(c),
+                    esc(&platforms_of(c))
+                ),
                 None => format!("<a href=\"#{d}\">{d}</a>"),
             })
             .collect();
         let name = match &p.lib {
-            Some(lib) if cx.doc.join(lib).join("index.html").exists() => api(PATH, &format!("{lib}/index.html"), &p.name),
+            Some(lib) if cx.doc.join(lib).join("index.html").exists() => {
+                api(PATH, &format!("{lib}/index.html"), &p.name)
+            }
             _ => format!("<code>{}</code>", esc(&p.name)),
         };
         let kinds: Vec<&str> = p.kinds.iter().map(String::as_str).collect();
@@ -217,7 +268,11 @@ pub fn crates(cx: &Ctx<'_>) -> Result<Generated> {
 
 /// The platforms a `cfg(...)` holds on, as words.
 fn platforms_of(cfg: &str) -> String {
-    let on: Vec<&str> = meta::PLATFORMS.iter().filter(|(_, f)| meta::cfg_holds(cfg, f).unwrap_or(false)).map(|(n, _)| *n).collect();
+    let on: Vec<&str> = meta::PLATFORMS
+        .iter()
+        .filter(|(_, f)| meta::cfg_holds(cfg, f).unwrap_or(false))
+        .map(|(n, _)| *n)
+        .collect();
     if on.is_empty() {
         "no platform".into()
     } else {
@@ -240,20 +295,44 @@ pub fn platforms(cx: &Ctx<'_>) -> Result<Generated> {
     body.push_str("</tr></thead><tbody>");
     let mut rows = 0;
     for p in pkgs {
-        let gated: Vec<&(String, Option<String>)> = p.deps.iter().filter(|(_, c)| c.as_ref().is_some_and(|c| c.contains("unix") || c.contains("windows") || c.contains("target_os"))).collect();
+        let gated: Vec<&(String, Option<String>)> = p
+            .deps
+            .iter()
+            .filter(|(_, c)| {
+                c.as_ref().is_some_and(|c| {
+                    c.contains("unix") || c.contains("windows") || c.contains("target_os")
+                })
+            })
+            .collect();
         if gated.is_empty() {
             continue;
         }
         rows += 1;
-        let _ = write!(body, "<tr><td><code>{}</code><div class=\"meta\">{}</div></td>", esc(&p.name), esc(&p.description));
+        let _ = write!(
+            body,
+            "<tr><td><code>{}</code><div class=\"meta\">{}</div></td>",
+            esc(&p.name),
+            esc(&p.description)
+        );
         for (_, facts) in meta::PLATFORMS {
             let mut on = Vec::new();
             for (d, c) in &gated {
                 if meta::cfg_holds(c.as_deref().unwrap_or_default(), facts)? {
-                    on.push(format!("<a href=\"{}#{d}\"><code>{d}</code></a>", rel(PATH, "reference/crates/index.html")));
+                    on.push(format!(
+                        "<a href=\"{}#{d}\"><code>{d}</code></a>",
+                        rel(PATH, "reference/crates/index.html")
+                    ));
                 }
             }
-            let _ = write!(body, "<td>{}</td>", if on.is_empty() { "—".to_string() } else { on.join("<br>") });
+            let _ = write!(
+                body,
+                "<td>{}</td>",
+                if on.is_empty() {
+                    "—".to_string()
+                } else {
+                    on.join("<br>")
+                }
+            );
         }
         body.push_str("</tr>");
     }
@@ -262,8 +341,14 @@ pub fn platforms(cx: &Ctx<'_>) -> Result<Generated> {
         return Err("no platform-gated dependencies found".into());
     }
     // Formats: the umbrella exports both from one cdylib.
-    let stave = pkgs.iter().find(|p| p.name == "stave").ok_or("no stave package")?;
-    let formats: Vec<&str> = ["stave-vst3", "stave-clap"].into_iter().filter(|f| stave.deps.iter().any(|(d, c)| d == f && c.is_none())).collect();
+    let stave = pkgs
+        .iter()
+        .find(|p| p.name == "stave")
+        .ok_or("no stave package")?;
+    let formats: Vec<&str> = ["stave-vst3", "stave-clap"]
+        .into_iter()
+        .filter(|f| stave.deps.iter().any(|(d, c)| d == f && c.is_none()))
+        .collect();
     let _ = write!(
         body,
         "<h2 id=\"formats\">Formats</h2><p><code>stave</code> depends on {} on every platform, so <code>stave::export!</code> makes one cdylib both a VST3 and a CLAP plugin wherever it builds.</p>",
@@ -281,10 +366,21 @@ pub fn platforms(cx: &Ctx<'_>) -> Result<Generated> {
     body.push_str("</tr></thead><tbody>");
     for (wf, js) in meta::jobs_by_workflow(&jobs) {
         for j in js {
-            let _ = write!(body, "<tr><td>{}<div class=\"meta\">{}</div></td><td>{}</td>", src_link(&format!(".github/workflows/{wf}")), esc(&j.trigger), esc(&j.name));
+            let _ = write!(
+                body,
+                "<tr><td>{}<div class=\"meta\">{}</div></td><td>{}</td>",
+                src_link(&format!(".github/workflows/{wf}")),
+                esc(&j.trigger),
+                esc(&j.name)
+            );
             for (name, _) in meta::PLATFORMS {
                 let on = j.runners.iter().any(|r| meta::runner_platform(r) == *name);
-                let _ = write!(body, "<td class=\"{}\">{}</td>", if on { "yes" } else { "no" }, if on { "✓" } else { "" });
+                let _ = write!(
+                    body,
+                    "<td class=\"{}\">{}</td>",
+                    if on { "yes" } else { "no" },
+                    if on { "✓" } else { "" }
+                );
             }
             body.push_str("</tr>");
         }
@@ -313,7 +409,10 @@ fn unit_syntax(u: &Unit) -> (&'static str, String) {
         Unit::Ms => ("Ms", "Unit::Ms".into()),
         Unit::Percent => ("Percent", "Unit::Percent".into()),
         Unit::Ratio => ("Ratio", "Unit::Ratio".into()),
-        Unit::Custom { label, decimals } => ("Custom", format!("Unit::Custom {{ label: \"{label}\", decimals: {decimals} }}")),
+        Unit::Custom { label, decimals } => (
+            "Custom",
+            format!("Unit::Custom {{ label: \"{label}\", decimals: {decimals} }}"),
+        ),
     }
 }
 
@@ -322,14 +421,23 @@ pub fn units(cx: &Ctx<'_>) -> Result<Generated> {
     // Values chosen to show each unit's switch points; what they read
     // as is the code's, below.
     let samples: Vec<(Unit, Vec<f64>)> = vec![
-        (Unit::Plain { decimals: 2 }, vec![0.0, 0.5, -1.25, 1234.5678]),
+        (
+            Unit::Plain { decimals: 2 },
+            vec![0.0, 0.5, -1.25, 1234.5678],
+        ),
         (Unit::Db, vec![-60.0, -6.02, 0.0, 3.5, 24.0]),
         (Unit::DbFloor(-60), vec![-80.0, -60.0, -59.9, -12.0, 0.0]),
         (Unit::Hz, vec![20.0, 440.0, 999.94, 999.96, 2400.0, 20000.0]),
         (Unit::Ms, vec![0.5, 12.5, 999.94, 999.96, 1250.0, 10000.0]),
         (Unit::Percent, vec![0.0, 0.25, 0.333, 1.0]),
         (Unit::Ratio, vec![1.0, 4.0, 20.0]),
-        (Unit::Custom { label: "kΩ", decimals: 2 }, vec![2.2, 47.0]),
+        (
+            Unit::Custom {
+                label: "kΩ",
+                decimals: 2,
+            },
+            vec![2.2, 47.0],
+        ),
     ];
     let all = rustdoc::all_items(cx.doc, "stave_core")?;
     let page = find_item(&all, "Unit")?;
@@ -342,7 +450,8 @@ pub fn units(cx: &Ctx<'_>) -> Result<Generated> {
     for (unit, values) in &samples {
         let (variant, syntax) = unit_syntax(unit);
         seen.insert(variant);
-        let doc = variant_doc(&html, variant).ok_or_else(|| format!("Unit::{variant} has no docs on {page}"))?;
+        let doc = variant_doc(&html, variant)
+            .ok_or_else(|| format!("Unit::{variant} has no docs on {page}"))?;
         let _ = write!(
             body,
             "<h2 id=\"{v}\"><code>{v}</code></h2><p>{doc}</p><table class=\"units\"><thead><tr><th>Value</th><th>Reads</th><th>Parses back to</th></tr></thead><tbody>",
@@ -351,7 +460,10 @@ pub fn units(cx: &Ctx<'_>) -> Result<Generated> {
         );
         for &v in values {
             let text = unit.format(v).to_string();
-            let back = unit.parse(&text).map(|b| format!("{b}")).unwrap_or_else(|| "—".into());
+            let back = unit
+                .parse(&text)
+                .map(|b| format!("{b}"))
+                .unwrap_or_else(|| "—".into());
             let _ = write!(body, "<tr><td><code>{v}</code></td><td><code>{}</code></td><td><code>{}</code></td></tr>", esc(&text), esc(&back));
         }
         let _ = write!(body, "</tbody></table><p class=\"meta\">As declared: <code>{}</code> · label <code>{}</code></p>", esc(&syntax), esc(&format!("{:?}", unit.label())));
@@ -372,7 +484,10 @@ pub fn units(cx: &Ctx<'_>) -> Result<Generated> {
 /// The first paragraph of variant `name`'s docs on an enum's page.
 fn variant_doc(html: &str, name: &str) -> Option<String> {
     let at = html.find(&format!("id=\"variant.{name}\""))?;
-    let next = html[at + 10..].find("<section id=\"variant.").map(|n| n + at + 10).unwrap_or(html.len());
+    let next = html[at + 10..]
+        .find("<section id=\"variant.")
+        .map(|n| n + at + 10)
+        .unwrap_or(html.len());
     let d = html[at..next].find("<div class=\"docblock\">")? + at;
     Some(rustdoc::summary(&rustdoc::docblock_after(html, d)?))
 }
@@ -397,7 +512,12 @@ fn hex_color(c: Color) -> String {
 }
 
 fn hex_rgb(c: Rgb) -> String {
-    format!("#{:02x}{:02x}{:02x}", byte(linear_to_srgb(c[0])), byte(linear_to_srgb(c[1])), byte(linear_to_srgb(c[2])))
+    format!(
+        "#{:02x}{:02x}{:02x}",
+        byte(linear_to_srgb(c[0])),
+        byte(linear_to_srgb(c[1])),
+        byte(linear_to_srgb(c[2]))
+    )
 }
 
 fn swatch(name: &str, css: &str, note: &str) -> String {
@@ -426,12 +546,53 @@ pub fn themes(cx: &Ctx<'_>) -> Result<Generated> {
         let file = format!("{}.png", t.name);
         fs::write(dir.join(&file), stave_raster::png::encode(&canvas))?;
         // Exhaustive destructuring: a new field does not build until it shows here.
-        let Theme { name, finish, palette, hardware, typography, spacing, coverings } = t;
-        let Finish { coat, surface, plate, desk, radius } = finish;
-        let Palette { ink, ink_soft, accent, screen, phosphor } = palette;
-        let Hardware { caps, cap, pointer, lamp } = hardware;
-        let Coverings { tolex, piping, grille, badge } = coverings;
-        let Typography { title: _, title_size, tagline: _, tagline_size, legend: _, legend_size, caption: _, caption_size, value: _, value_size } = typography;
+        let Theme {
+            name,
+            finish,
+            palette,
+            hardware,
+            typography,
+            spacing,
+            coverings,
+        } = t;
+        let Finish {
+            coat,
+            surface,
+            plate,
+            desk,
+            radius,
+        } = finish;
+        let Palette {
+            ink,
+            ink_soft,
+            accent,
+            screen,
+            phosphor,
+        } = palette;
+        let Hardware {
+            caps,
+            cap,
+            pointer,
+            lamp,
+        } = hardware;
+        let Coverings {
+            tolex,
+            piping,
+            grille,
+            badge,
+        } = coverings;
+        let Typography {
+            title: _,
+            title_size,
+            tagline: _,
+            tagline_size,
+            legend: _,
+            legend_size,
+            caption: _,
+            caption_size,
+            value: _,
+            value_size,
+        } = typography;
         let coat = match coat {
             Coat::Anodized => "Anodized",
             Coat::Powder => "Powder",
@@ -445,7 +606,13 @@ pub fn themes(cx: &Ctx<'_>) -> Result<Generated> {
             CapStyle::Soft => "Soft",
             CapStyle::Chicken => "Chicken",
         };
-        let alpha = |c: Color| if c.a < 1.0 { format!(" · α {:.2}", c.a) } else { String::new() };
+        let alpha = |c: Color| {
+            if c.a < 1.0 {
+                format!(" · α {:.2}", c.a)
+            } else {
+                String::new()
+            }
+        };
         let _ = write!(
             body,
             "<section class=\"theme\" id=\"{n}\"><h2 id=\"theme-{n}\"><code>Theme::{n}()</code></h2><figure class=\"shot\"><img src=\"{file}\" alt=\"The showcase story on the {n} theme\" width=\"{w}\" height=\"{h}\" loading=\"lazy\"></figure><div class=\"theme-data\">",
@@ -494,8 +661,14 @@ pub fn themes(cx: &Ctx<'_>) -> Result<Generated> {
     Ok(Generated {
         path: PATH,
         title: "Themes",
-        description: format!("The {} built-in themes, each drawn and listed colour by colour, from Theme::all().", Theme::all().len()),
-        from: format!("Generated from {} · pictures drawn at build time", src_link("crates/stave-face/src/theme.rs")),
+        description: format!(
+            "The {} built-in themes, each drawn and listed colour by colour, from Theme::all().",
+            Theme::all().len()
+        ),
+        from: format!(
+            "Generated from {} · pictures drawn at build time",
+            src_link("crates/stave-face/src/theme.rs")
+        ),
         body,
         wide: true,
     })
@@ -516,7 +689,10 @@ pub fn catalogue_page(cx: &Ctx<'_>) -> Result<(Generated, usize)> {
     }
     for imp in rustdoc::implementors(cx.doc, &part_trait, "Part")? {
         if !parts.contains(&imp.as_str()) {
-            return Err(format!("{imp} implements Part but has no picture in tools/storybook/src/catalogue.rs").into());
+            return Err(format!(
+                "{imp} implements Part but has no picture in tools/storybook/src/catalogue.rs"
+            )
+            .into());
         }
     }
     let dir = cx.out.join("reference/catalogue");
@@ -532,9 +708,14 @@ pub fn catalogue_page(cx: &Ctx<'_>) -> Result<(Generated, usize)> {
     body.push_str("</div>");
     for part in &parts {
         let page = find_item(&all, part)?;
-        let summary = rustdoc::top_doc(&rustdoc::read(cx.doc, &page)?).map(|d| rustdoc::summary(&d)).unwrap_or_default();
+        let summary = rustdoc::top_doc(&rustdoc::read(cx.doc, &page)?)
+            .map(|d| rustdoc::summary(&d))
+            .unwrap_or_default();
         if summary.is_empty() {
-            return Err(format!("{part} has no doc comment; the catalogue shows each part's own summary").into());
+            return Err(format!(
+                "{part} has no doc comment; the catalogue shows each part's own summary"
+            )
+            .into());
         }
         let _ = write!(body, "<section class=\"part\" id=\"{}\"><h2 id=\"part-{}\">{}</h2><p>{}</p><div class=\"shots\">", part.to_lowercase(), part.to_lowercase(), api(PATH, &page, part), esc(&summary));
         for e in catalogue::ENTRIES.iter().filter(|e| e.part == *part) {
@@ -572,7 +753,11 @@ pub fn cli(cx: &Ctx<'_>) -> Result<Generated> {
     let mut n = 0;
     for p in &cx.ws.packages {
         for (i, bin) in p.bins.iter().enumerate() {
-            let features = p.bin_features.get(i).map(|f| f.join(",")).unwrap_or_default();
+            let features = p
+                .bin_features
+                .get(i)
+                .map(|f| f.join(","))
+                .unwrap_or_default();
             let mut cmd = Command::new(env!("CARGO"));
             cmd.args(["run", "-q", "--locked", "-p", &p.name, "--bin", bin]);
             if !features.is_empty() {
@@ -580,7 +765,11 @@ pub fn cli(cx: &Ctx<'_>) -> Result<Generated> {
             }
             let out = cmd.args(["--", "--help"]).current_dir(cx.repo).output()?;
             if !out.status.success() {
-                return Err(format!("`{bin} --help` failed: {}", String::from_utf8_lossy(&out.stderr)).into());
+                return Err(format!(
+                    "`{bin} --help` failed: {}",
+                    String::from_utf8_lossy(&out.stderr)
+                )
+                .into());
             }
             let help = String::from_utf8(out.stdout)?;
             if help.trim().is_empty() {
@@ -617,15 +806,28 @@ pub fn cli(cx: &Ctx<'_>) -> Result<Generated> {
 /// help WORDS` prints one), as a section under the binary's.
 fn subcommands(cx: &Ctx<'_>, package: &str, body: &mut String) -> Result<()> {
     let stave = |args: &[&str]| -> Result<String> {
-        let mut all = vec!["run", "-q", "--locked", "-p", package, "--bin", "stave", "--"];
+        let mut all = vec![
+            "run", "-q", "--locked", "-p", package, "--bin", "stave", "--",
+        ];
         all.extend_from_slice(args);
-        let out = Command::new(env!("CARGO")).args(&all).current_dir(cx.repo).output()?;
+        let out = Command::new(env!("CARGO"))
+            .args(&all)
+            .current_dir(cx.repo)
+            .output()?;
         if !out.status.success() {
-            return Err(format!("`stave {}` failed: {}", args.join(" "), String::from_utf8_lossy(&out.stderr)).into());
+            return Err(format!(
+                "`stave {}` failed: {}",
+                args.join(" "),
+                String::from_utf8_lossy(&out.stderr)
+            )
+            .into());
         }
         Ok(String::from_utf8(out.stdout)?)
     };
-    for words in stave(&["commands"])?.lines().filter(|l| !l.trim().is_empty()) {
+    for words in stave(&["commands"])?
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+    {
         let mut args = vec!["help"];
         args.extend(words.split_whitespace());
         let help = stave(&args)?;
@@ -650,7 +852,9 @@ struct Check {
 }
 
 fn checks_of(src: &str) -> Result<Vec<Check>> {
-    let body = &src[src.find("macro_rules! plugin_checks").ok_or("no plugin_checks! macro")?..];
+    let body = &src[src
+        .find("macro_rules! plugin_checks")
+        .ok_or("no plugin_checks! macro")?..];
     // Only this macro: the helper macros after it mount tests of their own.
     let body = match body["macro_rules!".len()..].find("macro_rules!") {
         Some(end) => &body[..end + "macro_rules!".len()],
@@ -677,7 +881,11 @@ fn checks_of(src: &str) -> Result<Vec<Check>> {
             if doc.trim().is_empty() {
                 return Err(format!("plugin_checks!: mod {name} has no doc comment").into());
             }
-            out.push(Check { name, doc: doc.trim().to_string(), when: std::mem::take(&mut when) });
+            out.push(Check {
+                name,
+                doc: doc.trim().to_string(),
+                when: std::mem::take(&mut when),
+            });
             doc.clear();
             in_mod = Some(1);
             continue;
@@ -697,7 +905,11 @@ fn checks_of(src: &str) -> Result<Vec<Check>> {
                 if doc.trim().is_empty() {
                     return Err(format!("plugin_checks!: test {name} has no doc comment").into());
                 }
-                out.push(Check { name, doc: doc.trim().to_string(), when: std::mem::take(&mut when) });
+                out.push(Check {
+                    name,
+                    doc: doc.trim().to_string(),
+                    when: std::mem::take(&mut when),
+                });
             }
             doc.clear();
             when.clear();
@@ -755,7 +967,10 @@ pub fn plugin_checks(cx: &Ctx<'_>) -> Result<(Generated, usize)> {
     let checks = checks_of(&src)?;
     let all = rustdoc::all_items(cx.doc, "stave_test")?;
     let config = find_item(&all, "Config")?;
-    let mac = all.get("plugin_checks").cloned().ok_or("no plugin_checks macro page")?;
+    let mac = all
+        .get("plugin_checks")
+        .cloned()
+        .ok_or("no plugin_checks macro page")?;
     let mut body = format!(
         "<p>One line in a plugin's <code>tests/checks.rs</code> — {} — mounts each of these as a test of its own. This list is read from the macro's source, so it is exactly what the macro expands to. Its options are a {}.</p><pre class=\"rust\"><code>stave_test::plugin_checks!(my_plugin::MyPlugin);</code></pre><table class=\"checks\"><thead><tr><th>Test</th><th>What it holds the plugin to</th></tr></thead><tbody>",
         api(PATH, &mac, "plugin_checks!"),
@@ -766,7 +981,11 @@ pub fn plugin_checks(cx: &Ctx<'_>) -> Result<(Generated, usize)> {
             body,
             "<tr id=\"{n}\"><td><code>{n}</code>{w}</td><td>{d}</td></tr>",
             n = esc(&c.name),
-            w = c.when.iter().map(|w| format!("<div class=\"meta\">{w}</div>")).collect::<String>(),
+            w = c
+                .when
+                .iter()
+                .map(|w| format!("<div class=\"meta\">{w}</div>"))
+                .collect::<String>(),
             d = link_doc(&c.doc, PATH, &all)?
         );
     }
@@ -781,10 +1000,23 @@ pub fn plugin_checks(cx: &Ctx<'_>) -> Result<(Generated, usize)> {
         let name = &rest[..rest.find('"').unwrap_or(0)];
         let ty_end = rest.find("</code>").unwrap_or(0);
         let ty = text_of(&rest[..ty_end]);
-        let ty = ty.split_once(':').map(|(_, t)| t.trim().to_string()).unwrap_or_default();
-        let doc = rest.find("<div class=\"docblock\">").and_then(|d| rustdoc::docblock_after(rest, d)).map(|b| rustdoc::summary(&b)).unwrap_or_default();
+        let ty = ty
+            .split_once(':')
+            .map(|(_, t)| t.trim().to_string())
+            .unwrap_or_default();
+        let doc = rest
+            .find("<div class=\"docblock\">")
+            .and_then(|d| rustdoc::docblock_after(rest, d))
+            .map(|b| rustdoc::summary(&b))
+            .unwrap_or_default();
         fields += 1;
-        let _ = write!(body, "<tr><td><code>{}</code><div class=\"meta\"><code>{}</code></div></td><td>{}</td></tr>", esc(name), esc(&ty), esc(&doc));
+        let _ = write!(
+            body,
+            "<tr><td><code>{}</code><div class=\"meta\"><code>{}</code></div></td><td>{}</td></tr>",
+            esc(name),
+            esc(&ty),
+            esc(&doc)
+        );
     }
     body.push_str("</tbody></table>");
     if fields == 0 {
@@ -809,7 +1041,12 @@ pub fn plugin_checks(cx: &Ctx<'_>) -> Result<(Generated, usize)> {
 fn git(repo: &Path, args: &[&str]) -> Result<String> {
     let out = Command::new("git").args(args).current_dir(repo).output()?;
     if !out.status.success() {
-        return Err(format!("git {}: {}", args.join(" "), String::from_utf8_lossy(&out.stderr)).into());
+        return Err(format!(
+            "git {}: {}",
+            args.join(" "),
+            String::from_utf8_lossy(&out.stderr)
+        )
+        .into());
     }
     Ok(String::from_utf8(out.stdout)?)
 }
@@ -819,8 +1056,12 @@ fn git(repo: &Path, args: &[&str]) -> Result<String> {
 /// has notes, or the site does not build.
 fn release_notes(cx: &Ctx<'_>, tag: &str) -> Result<String> {
     let path = cx.repo.join("releases").join(format!("{tag}.md"));
-    let text = std::fs::read_to_string(&path)
-        .map_err(|e| format!("{}: {e} — every release tag needs its notes", path.display()))?;
+    let text = std::fs::read_to_string(&path).map_err(|e| {
+        format!(
+            "{}: {e} — every release tag needs its notes",
+            path.display()
+        )
+    })?;
     let inline = |s: &str| {
         let mut out = String::new();
         for (k, part) in esc(s).split('`').enumerate() {
@@ -853,7 +1094,15 @@ fn release_notes(cx: &Ctx<'_>, tag: &str) -> Result<String> {
             continue;
         }
         let heading = lines.get(k + 1).is_some_and(|next| next.starts_with("- "));
-        let _ = write!(html, "{}", if heading { format!("<h3>{}</h3>", inline(line)) } else { format!("<p>{}</p>", inline(line)) });
+        let _ = write!(
+            html,
+            "{}",
+            if heading {
+                format!("<h3>{}</h3>", inline(line))
+            } else {
+                format!("<p>{}</p>", inline(line))
+            }
+        );
     }
     if in_list {
         html.push_str("</ul>");
@@ -864,7 +1113,10 @@ fn release_notes(cx: &Ctx<'_>, tag: &str) -> Result<String> {
 
 pub fn changelog(cx: &Ctx<'_>) -> Result<Generated> {
     const PATH: &str = "changelog/index.html";
-    let tags: Vec<String> = git(cx.repo, &["tag", "--list", "v*", "--sort=-v:refname"])?.lines().map(String::from).collect();
+    let tags: Vec<String> = git(cx.repo, &["tag", "--list", "v*", "--sort=-v:refname"])?
+        .lines()
+        .map(String::from)
+        .collect();
     if tags.is_empty() {
         return Err("no release tags (v*) — the deploy checkout needs fetch-depth: 0".into());
     }
@@ -879,13 +1131,18 @@ pub fn changelog(cx: &Ctx<'_>) -> Result<Generated> {
         spans.push((t.clone(), Some(t.clone()), range));
     }
     for (title, tag, range) in spans {
-        let log = git(cx.repo, &["log", "--no-merges", "--format=%h%x09%cs%x09%s", &range])?;
+        let log = git(
+            cx.repo,
+            &["log", "--no-merges", "--format=%h%x09%cs%x09%s", &range],
+        )?;
         let lines: Vec<&str> = log.lines().collect();
         if lines.is_empty() && tag.is_none() {
             continue;
         }
         let date = match &tag {
-            Some(t) => git(cx.repo, &["log", "-1", "--format=%cs", t])?.trim().to_string(),
+            Some(t) => git(cx.repo, &["log", "-1", "--format=%cs", t])?
+                .trim()
+                .to_string(),
             None => "since the last release".into(),
         };
         let id = title.replace('.', "-").to_lowercase();
@@ -893,14 +1150,22 @@ pub fn changelog(cx: &Ctx<'_>) -> Result<Generated> {
             Some(t) => format!("<a href=\"{GITHUB}/releases/tag/{t}\">{t}</a>"),
             None => title.clone(),
         };
-        let _ = write!(body, "<h2 id=\"{id}\">{heading} <span class=\"date\">{date} · {} commits</span></h2>", lines.len());
+        let _ = write!(
+            body,
+            "<h2 id=\"{id}\">{heading} <span class=\"date\">{date} · {} commits</span></h2>",
+            lines.len()
+        );
         if let Some(t) = &tag {
             body.push_str(&release_notes(cx, t)?);
         }
         body.push_str("<ul class=\"commits\">");
         for l in lines {
             let mut f = l.splitn(3, '\t');
-            let (h, d, s) = (f.next().unwrap_or_default(), f.next().unwrap_or_default(), f.next().unwrap_or_default());
+            let (h, d, s) = (
+                f.next().unwrap_or_default(),
+                f.next().unwrap_or_default(),
+                f.next().unwrap_or_default(),
+            );
             let _ = write!(body, "<li><a href=\"{GITHUB}/commit/{h}\"><code>{h}</code></a> <span class=\"date\">{d}</span> {}</li>", esc(s));
         }
         body.push_str("</ul>");
@@ -908,7 +1173,10 @@ pub fn changelog(cx: &Ctx<'_>) -> Result<Generated> {
     Ok(Generated {
         path: PATH,
         title: "Changelog",
-        description: format!("Every Stave release from its git tag, newest first ({} releases).", tags.len()),
+        description: format!(
+            "Every Stave release from its git tag, newest first ({} releases).",
+            tags.len()
+        ),
         from: "Generated from git tags and history".into(),
         body,
         wide: false,
@@ -926,25 +1194,38 @@ pub fn index(cx: &Ctx<'_>, generated: &[(&str, &str, String)]) -> Result<Generat
         if p.name == "stave-guide" || !cx.doc.join(lib).join("index.html").exists() {
             continue;
         }
-        let summary = rustdoc::top_doc(&rustdoc::read(cx.doc, &format!("{lib}/index.html"))?).map(|d| rustdoc::summary(&d)).unwrap_or_default();
+        let summary = rustdoc::top_doc(&rustdoc::read(cx.doc, &format!("{lib}/index.html"))?)
+            .map(|d| rustdoc::summary(&d))
+            .unwrap_or_default();
         let _ = write!(
             body,
             "<a class=\"crate{}\" href=\"{}\"><strong>{}</strong><span>{}</span></a>",
             if p.name == "stave" { " primary" } else { "" },
             rel(PATH, &format!("api/{lib}/index.html")),
             esc(&p.name),
-            esc(if summary.is_empty() { &p.description } else { &summary })
+            esc(if summary.is_empty() {
+                &p.description
+            } else {
+                &summary
+            })
         );
     }
     body.push_str("</div><h2 id=\"generated\">Generated from the code</h2><div class=\"cards\">");
     for (path, title, desc) in generated {
-        let _ = write!(body, "<a href=\"{}\"><strong>{}</strong><span>{}</span></a>", rel(PATH, path), esc(title), esc(desc));
+        let _ = write!(
+            body,
+            "<a href=\"{}\"><strong>{}</strong><span>{}</span></a>",
+            rel(PATH, path),
+            esc(title),
+            esc(desc)
+        );
     }
     body.push_str("</div>");
     Ok(Generated {
         path: PATH,
         title: "Reference",
-        description: "The API of every Stave crate and the reference pages generated from the code.".into(),
+        description:
+            "The API of every Stave crate and the reference pages generated from the code.".into(),
         from: String::new(),
         body,
         wide: false,
@@ -957,13 +1238,30 @@ pub fn sidebar(cx: &Ctx<'_>, generated: &[(&str, &str, String)]) -> Vec<Group> {
     for p in &cx.ws.packages {
         if let Some(lib) = &p.lib {
             if p.name != "stave-guide" && cx.doc.join(lib).join("index.html").exists() {
-                api_links.push(Link { title: p.name.clone(), path: format!("api/{lib}/index.html") });
+                api_links.push(Link {
+                    title: p.name.clone(),
+                    path: format!("api/{lib}/index.html"),
+                });
             }
         }
     }
     vec![
-        Group { title: "Reference".into(), path: Some("reference/index.html".into()), links: generated.iter().map(|(p, t, _)| Link { title: t.to_string(), path: p.to_string() }).collect() },
-        Group { title: "API".into(), path: None, links: api_links },
+        Group {
+            title: "Reference".into(),
+            path: Some("reference/index.html".into()),
+            links: generated
+                .iter()
+                .map(|(p, t, _)| Link {
+                    title: t.to_string(),
+                    path: p.to_string(),
+                })
+                .collect(),
+        },
+        Group {
+            title: "API".into(),
+            path: None,
+            links: api_links,
+        },
     ]
 }
 

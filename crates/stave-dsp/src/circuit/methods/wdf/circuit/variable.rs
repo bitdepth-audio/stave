@@ -15,7 +15,9 @@ use super::{Kind, NetlistError, Pin, Wdf};
 use crate::circuit::methods::prewarp;
 use crate::circuit::methods::woodbury::Woodbury;
 use crate::circuit::netlist::{Netlist, Variable};
-use crate::circuit::variable::{BranchKind, Pot, Smoothing, Switch, VariableCapacitor, VariableResistor, Variables};
+use crate::circuit::variable::{
+    BranchKind, Pot, Smoothing, Switch, VariableCapacitor, VariableResistor, Variables,
+};
 use crate::units::{Farads, Ohms};
 
 /// A wave digital filter's variable parts and their prepared update.
@@ -134,7 +136,10 @@ impl Wdf {
     pub fn set_farads(&mut self, capacitor: VariableCapacitor, farads: Farads) {
         debug_assert!(farads.get() > 0.0, "a wave port's capacitance is positive");
         self.varying.variables.set(capacitor.0, farads.get());
-        self.operating.varying.variables.set(capacitor.0, farads.get());
+        self.operating
+            .varying
+            .variables
+            .set(capacitor.0, farads.get());
     }
 
     /// `pot`'s position in effect.
@@ -144,7 +149,9 @@ impl Wdf {
 
     /// How set values are reached ([`Smoothing::DEFAULT`] until set).
     pub fn set_smoothing(&mut self, smoothing: Smoothing) {
-        self.varying.variables.set_smoothing(smoothing, self.sample_rate);
+        self.varying
+            .variables
+            .set_smoothing(smoothing, self.sample_rate);
     }
 
     /// Finish every glide now and refresh the root (realtime).
@@ -168,7 +175,10 @@ impl Wdf {
         for j in 0..self.varying.leaves.len() {
             self.put_leaf(j, false);
         }
-        self.operating.varying.variables.mirror(&self.varying.variables);
+        self.operating
+            .varying
+            .variables
+            .mirror(&self.varying.variables);
     }
 
     /// Branch `j`'s value into its leaf; a capacitor's voltage and
@@ -190,7 +200,10 @@ impl Wdf {
                         let (volts, amps) = if samples == 0 {
                             (c.state, 0.0)
                         } else {
-                            ((c.state + c.beta) / 2.0, (c.state - c.beta) / (2.0 * c.ohms))
+                            (
+                                (c.state + c.beta) / 2.0,
+                                (c.state - c.beta) / (2.0 * c.ohms),
+                            )
                         };
                         c.state = volts + new * amps;
                     }
@@ -233,8 +246,11 @@ impl Wdf {
                 e[r * k + j] -= 1.0;
             }
         }
-        let y = crate::circuit::methods::dk::matrix::solve_columns(x, n, &e, k)
-            .ok_or(NetlistError::Singular { analysis: "wave digital" })?;
+        let y = crate::circuit::methods::dk::matrix::solve_columns(x, n, &e, k).ok_or(
+            NetlistError::Singular {
+                analysis: "wave digital",
+            },
+        )?;
         let width = kept.len();
         let mut q = vec![0.0; k * k];
         let mut w = vec![0.0; k * width];
@@ -261,7 +277,10 @@ impl Wdf {
         self.varying.woodbury = Some(Woodbury::new(k, rows.len(), width, q, u, w, base));
         self.varying.base = self.port_conductances();
         self.varying.delta = vec![0.0; k];
-        self.varying.own = rows.iter().map(|r| r.own.and_then(|o| kept.iter().position(|&c| c == o))).collect();
+        self.varying.own = rows
+            .iter()
+            .map(|r| r.own.and_then(|o| kept.iter().position(|&c| c == o)))
+            .collect();
         Ok(())
     }
 
@@ -316,7 +335,8 @@ impl Wdf {
                 self.scatter[i * width + c] = o[i * width + c] - one;
             }
         }
-        self.probe_row.copy_from_slice(&o[ns * width..(ns + 1) * width]);
+        self.probe_row
+            .copy_from_slice(&o[ns * width..(ns + 1) * width]);
         for i in 0..self.p.len() {
             let r = ns + 1 + i;
             let own = self.varying.own[r];
@@ -333,7 +353,18 @@ impl Wdf {
     /// updated filter with a freshly built one.
     #[cfg(test)]
     pub(crate) fn matrices(&self) -> Vec<Vec<f64>> {
-        let cells = self.forest.cells.iter().flat_map(|c| [c.ohms, c.share]).collect();
-        vec![self.scatter.clone(), self.probe_row.clone(), self.predict.clone(), self.k.clone(), cells]
+        let cells = self
+            .forest
+            .cells
+            .iter()
+            .flat_map(|c| [c.ohms, c.share])
+            .collect();
+        vec![
+            self.scatter.clone(),
+            self.probe_row.clone(),
+            self.predict.clone(),
+            self.k.clone(),
+            cells,
+        ]
     }
 }

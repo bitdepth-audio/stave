@@ -12,10 +12,18 @@ impl AudioEngine {
     pub(super) fn intake(&mut self, first_block: usize) {
         let last_frame = first_block.saturating_sub(1) as u32;
         while !self.retire.is_full() {
-            let Some(cmd) = self.commands.pop() else { break };
+            let Some(cmd) = self.commands.pop() else {
+                break;
+            };
             match cmd {
                 Command::Schedule(s) => self.adopt(s),
-                Command::Event { node, event } => self.deliver(node, Event { frame: event.frame.min(last_frame), ..event }),
+                Command::Event { node, event } => self.deliver(
+                    node,
+                    Event {
+                        frame: event.frame.min(last_frame),
+                        ..event
+                    },
+                ),
                 Command::Transport(t) => self.apply_transport(t),
             }
         }
@@ -28,9 +36,12 @@ impl AudioEngine {
     /// hand processors across, and send the old one to the collector.
     fn adopt(&mut self, new: Box<Schedule>) {
         if let Some(p) = &self.pool {
-            p.shared.publish(std::ptr::from_ref::<Schedule>(&new).cast_mut());
+            p.shared
+                .publish(std::ptr::from_ref::<Schedule>(&new).cast_mut());
         }
-        let Some(old) = self.current.replace(new) else { return };
+        let Some(old) = self.current.replace(new) else {
+            return;
+        };
         let cur = self.current.as_deref().expect("just replaced");
         if cur.prev_generation == old.generation {
             // SAFETY: between blocks, after `publish` saw no worker inside.
@@ -44,7 +55,9 @@ impl AudioEngine {
     }
 
     fn deliver(&mut self, node: NodeId, event: Event) {
-        let Some(s) = self.current.as_deref() else { return };
+        let Some(s) = self.current.as_deref() else {
+            return;
+        };
         if let Some(slot) = s.slot_of(node) {
             // SAFETY: between blocks worker 0 owns every slot.
             unsafe { (*s.slots[slot as usize].ptr()).push_event(event) };

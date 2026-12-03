@@ -88,9 +88,15 @@ fn thermal_noise_of_an_rc_matches_4ktr() {
     eprintln!(
         "RC: worst band {worst:.3} dB; variance {measured:.4e} V², predicted {predicted:.4e}, kT/C {kt_c:.4e}"
     );
-    assert!((measured / predicted - 1.0).abs() < 0.015, "{measured:e} against {predicted:e}");
+    assert!(
+        (measured / predicted - 1.0).abs() < 0.015,
+        "{measured:e} against {predicted:e}"
+    );
     // The discrete circuit holds the band below fs/2 only: less than kT/C.
-    assert!(predicted < kt_c && predicted > 0.85 * kt_c, "{predicted:e} against kT/C {kt_c:e}");
+    assert!(
+        predicted < kt_c && predicted > 0.85 * kt_c,
+        "{predicted:e} against kT/C {kt_c:e}"
+    );
 }
 
 #[test]
@@ -104,14 +110,18 @@ fn a_variable_resistor_makes_the_noise_of_its_present_value() {
     dk.prepare(FS as f32);
     dk.set_noise(Some(Noise::room(2).thermal_only()));
     let y = run(&mut dk, SAMPLES);
-    let worst = worst_band_db(&welch(&y, SEGMENT, FS), SEGMENT / 4, |k| rc_psd(10e3, 10e-9, k));
+    let worst = worst_band_db(&welch(&y, SEGMENT, FS), SEGMENT / 4, |k| {
+        rc_psd(10e3, 10e-9, k)
+    });
     assert!(worst < 0.3, "10k: worst band {worst:.3} dB");
     let r = dk.variable_resistor("r1").unwrap();
     dk.set_ohms(r, Ohms::new(47e3));
     dk.settle();
     run(&mut dk, 4_800);
     let y = run(&mut dk, SAMPLES);
-    let worst = worst_band_db(&welch(&y, SEGMENT, FS), SEGMENT / 4, |k| rc_psd(47e3, 10e-9, k));
+    let worst = worst_band_db(&welch(&y, SEGMENT, FS), SEGMENT / 4, |k| {
+        rc_psd(47e3, 10e-9, k)
+    });
     assert!(worst < 0.3, "47k: worst band {worst:.3} dB");
 }
 
@@ -149,9 +159,15 @@ wrdata out v(a)
     thermal.set_noise(Some(Noise::room(3).thermal_only()));
     let t = run(&mut thermal, SAMPLES);
     let thermal_predicted = 4.0 * BOLTZMANN * KELVIN / 10e3 * z * z * FS / 2.0;
-    eprintln!("thermal through the same node: {:.4e} against {thermal_predicted:.4e}", variance(&t));
+    eprintln!(
+        "thermal through the same node: {:.4e} against {thermal_predicted:.4e}",
+        variance(&t)
+    );
     assert!(worst < 0.3, "worst band {worst:.3} dB");
-    assert!((measured / predicted - 1.0).abs() < 0.01, "{measured:e} against {predicted:e}");
+    assert!(
+        (measured / predicted - 1.0).abs() < 0.01,
+        "{measured:e} against {predicted:e}"
+    );
 }
 
 #[test]
@@ -209,8 +225,15 @@ fn supply_ripple_matches_the_reservoir_formula() {
     let sawtooth = amps / (2.0 * 60.0 * 47e-6) / std::f64::consts::PI;
     let filter = 1.0 / (1.0 + (std::f64::consts::TAU * 120.0 * 1e3 * 47e-6).powi(2)).sqrt();
     let predicted = sawtooth * filter;
-    eprintln!("ripple at 120 Hz {:.2} mV, the formula {:.2} mV", ripple * 1e3, predicted * 1e3);
-    assert!((ripple / predicted - 1.0).abs() < 0.05, "{ripple} against {predicted}");
+    eprintln!(
+        "ripple at 120 Hz {:.2} mV, the formula {:.2} mV",
+        ripple * 1e3,
+        predicted * 1e3
+    );
+    assert!(
+        (ripple / predicted - 1.0).abs() < 0.05,
+        "{ripple} against {predicted}"
+    );
 }
 
 #[test]

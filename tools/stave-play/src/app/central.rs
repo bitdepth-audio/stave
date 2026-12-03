@@ -25,7 +25,12 @@ impl HostApp {
                 // (placed after the panels lay out — see `place_editor`).
                 let rect = ui.available_rect_before_wrap();
                 self.editor_rect = rect;
-                match self.session.as_ref().and_then(|s| s.editor()).map(|ed| ed.size()) {
+                match self
+                    .session
+                    .as_ref()
+                    .and_then(|s| s.editor())
+                    .map(|ed| ed.size())
+                {
                     Some((w, h)) if rect.width() < w as f32 || rect.height() < h as f32 => {
                         let need = egui::vec2(
                             (w as f32 - rect.width()).max(0.0),
@@ -41,8 +46,10 @@ impl HostApp {
                                 .weak(),
                             );
                             if ui.button("Grow the window to fit").clicked() {
-                                let size = ui.ctx().screen_rect().size() + need + egui::vec2(8.0, 8.0);
-                                ui.ctx().send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
+                                let size =
+                                    ui.ctx().screen_rect().size() + need + egui::vec2(8.0, 8.0);
+                                ui.ctx()
+                                    .send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
                             }
                         });
                     }
@@ -113,8 +120,20 @@ impl HostApp {
         let r = self.editor_rect;
         // A native view floats above egui: hide it while the palette
         // (drawn over the editor area) is open.
-        let visible = self.project.active_view == ViewId::Plugin && r != egui::Rect::NOTHING && !self.palette.open;
-        let area = Rect::new(r.left().into(), r.top().into(), r.width().into(), r.height().into());
-        ed.place(fit_centered(area, ed.size()), None, ctx.screen_rect().height().into(), visible);
+        let visible = self.project.active_view == ViewId::Plugin
+            && r != egui::Rect::NOTHING
+            && !self.palette.open;
+        let area = Rect::new(
+            r.left().into(),
+            r.top().into(),
+            r.width().into(),
+            r.height().into(),
+        );
+        ed.place(
+            fit_centered(area, ed.size()),
+            None,
+            ctx.screen_rect().height().into(),
+            visible,
+        );
     }
 }

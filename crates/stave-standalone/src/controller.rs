@@ -32,7 +32,10 @@ const MIDI: ParamId = ParamId(SETTINGS_BASE + 4);
 /// each distinct name is leaked once.
 fn intern(name: &str) -> &'static str {
     static NAMES: OnceLock<Mutex<Vec<&'static str>>> = OnceLock::new();
-    let mut names = NAMES.get_or_init(Default::default).lock().unwrap_or_else(PoisonError::into_inner);
+    let mut names = NAMES
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
     if let Some(&n) = names.iter().find(|&&n| n == name) {
         return n;
     }
@@ -57,7 +60,10 @@ impl Choice {
                 name,
                 group: "",
                 unit: Unit::Plain { decimals: 0 },
-                flags: ParamFlags { non_automatable: true, ..ParamFlags::default() },
+                flags: ParamFlags {
+                    non_automatable: true,
+                    ..ParamFlags::default()
+                },
             },
             names: Mutex::new(vec!["—"]),
             index: AtomicU32::new(0),
@@ -65,7 +71,11 @@ impl Choice {
     }
 
     fn count(&self) -> u32 {
-        self.names.lock().unwrap_or_else(PoisonError::into_inner).len().max(1) as u32
+        self.names
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .len()
+            .max(1) as u32
     }
 
     fn index(&self) -> usize {
@@ -92,7 +102,11 @@ impl AnyParam for Choice {
         self.index() as f64
     }
     fn set_value(&self, value: f64) {
-        let i = if value.is_nan() { 0 } else { value.round().max(0.0) as u32 };
+        let i = if value.is_nan() {
+            0
+        } else {
+            value.round().max(0.0) as u32
+        };
         self.index.store(i.min(self.count() - 1), Ordering::Release);
     }
     fn normalized(&self) -> f64 {
@@ -120,13 +134,20 @@ impl AnyParam for Choice {
     }
     fn parse(&self, text: &str) -> Option<f64> {
         let names = self.names.lock().unwrap_or_else(PoisonError::into_inner);
-        names.iter().position(|n| n.eq_ignore_ascii_case(text.trim())).map(|i| i as f64)
+        names
+            .iter()
+            .position(|n| n.eq_ignore_ascii_case(text.trim()))
+            .map(|i| i as f64)
     }
     fn step_count(&self) -> u32 {
         self.count()
     }
     fn step_name(&self, index: u32) -> Option<&'static str> {
-        self.names.lock().unwrap_or_else(PoisonError::into_inner).get(index as usize).copied()
+        self.names
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(index as usize)
+            .copied()
     }
 }
 
@@ -164,8 +185,15 @@ pub(crate) struct Window {
 }
 
 impl Window {
-    pub(crate) fn new(instance: Arc<dyn Instance>, store: Option<Store>, name: &'static str) -> Self {
-        let settings = store.as_ref().map_or_else(|| Settings::first_run(instance.takes_notes()), |s| s.settings(instance.takes_notes()));
+    pub(crate) fn new(
+        instance: Arc<dyn Instance>,
+        store: Option<Store>,
+        name: &'static str,
+    ) -> Self {
+        let settings = store.as_ref().map_or_else(
+            || Settings::first_run(instance.takes_notes()),
+            |s| s.settings(instance.takes_notes()),
+        );
         Window {
             plugin: instance.controller(Box::new(Edits)),
             instance,
@@ -192,9 +220,14 @@ impl Window {
         let settings = self.settings.borrow().clone();
         match audio::start(self.instance.clone(), &settings) {
             Ok(running) => {
-                let buffer = running.buffer.map_or_else(|| "device buffer".into(), |n| format!("{n} frames"));
+                let buffer = running
+                    .buffer
+                    .map_or_else(|| "device buffer".into(), |n| format!("{n} frames"));
                 let input = running.input.as_deref().unwrap_or("input off");
-                eprintln!("{}: audio: {} ({input}) at {} Hz, {buffer}", self.name, running.output, running.sample_rate);
+                eprintln!(
+                    "{}: audio: {} ({input}) at {} Hz, {buffer}",
+                    self.name, running.output, running.sample_rate
+                );
                 *self.audio.borrow_mut() = Some(running);
             }
             Err(e) => eprintln!("{}: audio: {e}", self.name),
@@ -230,21 +263,31 @@ impl Window {
         let running = running.as_ref();
         let mut o = Options::default();
 
-        let default_out = format!("Default ({})", devices.default_output.as_deref().unwrap_or("none"));
+        let default_out = format!(
+            "Default ({})",
+            devices.default_output.as_deref().unwrap_or("none")
+        );
         let mut names = vec![default_out];
         o.outputs.push(Device::Default);
         for d in &devices.outputs {
             names.push(d.clone());
             o.outputs.push(Device::Named(d.clone()));
         }
-        let at = o.outputs.iter().position(|d| *d == settings.output).unwrap_or(0);
+        let at = o
+            .outputs
+            .iter()
+            .position(|d| *d == settings.output)
+            .unwrap_or(0);
         self.choices[0].offer(&names, at);
 
         let (plugin_in, _) = self.instance.channels();
         let mut names = vec!["Off".to_string()];
         o.inputs.push(None);
         if plugin_in > 0 {
-            names.push(format!("Default ({})", devices.default_input.as_deref().unwrap_or("none")));
+            names.push(format!(
+                "Default ({})",
+                devices.default_input.as_deref().unwrap_or("none")
+            ));
             o.inputs.push(Some(Device::Default));
             for d in &devices.inputs {
                 names.push(d.clone());
@@ -262,7 +305,11 @@ impl Window {
             names.push(format!("{r} Hz"));
             o.rates.push(r);
         }
-        let at = o.rates.iter().position(|&r| r == settings.sample_rate).unwrap_or(0);
+        let at = o
+            .rates
+            .iter()
+            .position(|&r| r == settings.sample_rate)
+            .unwrap_or(0);
         self.choices[2].offer(&names, at);
 
         let mut names = vec!["Device default".to_string()];
@@ -271,7 +318,11 @@ impl Window {
             names.push(format!("{b} frames"));
             o.buffers.push(b);
         }
-        let at = o.buffers.iter().position(|&b| b == settings.buffer).unwrap_or(0);
+        let at = o
+            .buffers
+            .iter()
+            .position(|&b| b == settings.buffer)
+            .unwrap_or(0);
         self.choices[3].offer(&names, at);
 
         let mut names = vec!["None".to_string(), "All inputs".to_string()];
@@ -292,7 +343,9 @@ impl Window {
     /// A settings gesture ended: take the choice, restart what it
     /// affects, save, and show what runs.
     fn apply(&self, id: ParamId) {
-        let Some(choice) = self.choice(id) else { return };
+        let Some(choice) = self.choice(id) else {
+            return;
+        };
         let i = choice.index();
         let before = self.settings.borrow().clone();
         {
@@ -329,16 +382,32 @@ impl Window {
     /// The audio settings as a face (Tab swaps it with the plugin's).
     pub(crate) fn settings_face(&self) -> Face {
         let theme = Theme::graphite();
-        let stepper = |id: ParamId, name: &'static str, width: f64| Stepper::new(Bind::new(id, name)).width(width).node();
-        let header = Title::new("AUDIO").tagline("tab: back to the plugin").node();
+        let stepper = |id: ParamId, name: &'static str, width: f64| {
+            Stepper::new(Bind::new(id, name)).width(width).node()
+        };
+        let header = Title::new("AUDIO")
+            .tagline("tab: back to the plugin")
+            .node();
         let devices = Plate::titled("DEVICES").around(
-            column(vec![stepper(OUTPUT, "OUTPUT", 300.0), stepper(INPUT, "INPUT", 300.0)]).gap(theme.space(2)).align(Align::Center),
+            column(vec![
+                stepper(OUTPUT, "OUTPUT", 300.0),
+                stepper(INPUT, "INPUT", 300.0),
+            ])
+            .gap(theme.space(2))
+            .align(Align::Center),
         );
         let clock = Plate::titled("CLOCK").around(
-            row(vec![stepper(RATE, "SAMPLE RATE", 150.0), stepper(BUFFER, "BUFFER", 150.0)]).gap(theme.space(2)).align(Align::Center),
+            row(vec![
+                stepper(RATE, "SAMPLE RATE", 150.0),
+                stepper(BUFFER, "BUFFER", 150.0),
+            ])
+            .gap(theme.space(2))
+            .align(Align::Center),
         );
         let notes = Plate::titled("MIDI").around(stepper(MIDI, "MIDI IN", 300.0));
-        let body = column(vec![header, devices, clock, notes]).gap(theme.space(3)).align(Align::Stretch);
+        let body = column(vec![header, devices, clock, notes])
+            .gap(theme.space(3))
+            .align(Align::Stretch);
         Face::new(theme, Panel::default().around(body))
     }
 }
@@ -403,13 +472,23 @@ mod tests {
     #[test]
     fn a_choice_steps_through_its_current_options() {
         let c = Choice::new(OUTPUT, "OUTPUT");
-        c.offer(&["Default (Speakers)".into(), "Speakers".into(), "Interface".into()], 2);
+        c.offer(
+            &[
+                "Default (Speakers)".into(),
+                "Speakers".into(),
+                "Interface".into(),
+            ],
+            2,
+        );
         assert_eq!((c.step_count(), c.value(), c.normalized()), (3, 2.0, 1.0));
         assert_eq!(c.format(c.value()).as_str(), "Interface");
         c.set_normalized(0.5);
         assert_eq!(c.step_name(c.index() as u32), Some("Speakers"));
         c.offer(&["Only".into()], 5);
-        assert_eq!((c.index(), c.normalized(), c.parse("only")), (0, 0.0, Some(0.0)));
+        assert_eq!(
+            (c.index(), c.normalized(), c.parse("only")),
+            (0, 0.0, Some(0.0))
+        );
     }
 
     #[test]

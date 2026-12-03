@@ -16,7 +16,10 @@ impl Timed for ParamChange {
         self.frame as usize
     }
     fn earlier(self, by: usize) -> Self {
-        Self { frame: self.frame - by as u32, ..self }
+        Self {
+            frame: self.frame - by as u32,
+            ..self
+        }
     }
 }
 
@@ -25,7 +28,10 @@ impl Timed for Expression {
         self.frame as usize
     }
     fn earlier(self, by: usize) -> Self {
-        Self { frame: self.frame - by as u32, ..self }
+        Self {
+            frame: self.frame - by as u32,
+            ..self
+        }
     }
 }
 
@@ -34,7 +40,10 @@ impl Timed for Event {
         self.frame
     }
     fn earlier(self, by: usize) -> Self {
-        Self { frame: self.frame - by, ..self }
+        Self {
+            frame: self.frame - by,
+            ..self
+        }
     }
 }
 
@@ -49,14 +58,20 @@ pub struct Timeline<T> {
 
 impl<T: Timed> Timeline<T> {
     pub fn new() -> Self {
-        Self { items: Vec::new(), window: Vec::new(), capacity: 0 }
+        Self {
+            items: Vec::new(),
+            window: Vec::new(),
+            capacity: 0,
+        }
     }
 
     /// Room for `capacity` items. Allocates: call off the audio thread.
     pub fn reserve(&mut self, capacity: usize) {
         self.capacity = capacity;
-        self.items.reserve(capacity.saturating_sub(self.items.len()));
-        self.window.reserve(capacity.saturating_sub(self.window.len()));
+        self.items
+            .reserve(capacity.saturating_sub(self.items.len()));
+        self.window
+            .reserve(capacity.saturating_sub(self.window.len()));
     }
 
     pub fn clear(&mut self) {
@@ -68,7 +83,11 @@ impl<T: Timed> Timeline<T> {
         if self.items.len() >= self.capacity {
             return;
         }
-        let at = self.items.iter().rposition(|i| i.frame() <= item.frame()).map_or(0, |i| i + 1);
+        let at = self
+            .items
+            .iter()
+            .rposition(|i| i.frame() <= item.frame())
+            .map_or(0, |i| i + 1);
         self.items.insert(at, item);
     }
 
@@ -80,7 +99,8 @@ impl<T: Timed> Timeline<T> {
             return &self.items[lo..hi];
         }
         self.window.clear();
-        self.window.extend(self.items[lo..hi].iter().map(|i| i.earlier(start)));
+        self.window
+            .extend(self.items[lo..hi].iter().map(|i| i.earlier(start)));
         &self.window
     }
 }
@@ -98,7 +118,11 @@ mod tests {
         }
         let first: Vec<(u32, u32)> = t.window(0, 64).iter().map(|c| (c.frame, c.index)).collect();
         assert_eq!(first, [(3, 1), (40, 0), (40, 2)]);
-        let second: Vec<(u32, u32)> = t.window(64, 128).iter().map(|c| (c.frame, c.index)).collect();
+        let second: Vec<(u32, u32)> = t
+            .window(64, 128)
+            .iter()
+            .map(|c| (c.frame, c.index))
+            .collect();
         assert_eq!(second, [(6, 3)]);
     }
 }

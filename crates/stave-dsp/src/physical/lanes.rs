@@ -68,7 +68,12 @@ impl Lanes {
     /// sample at a time and a block at a time give the same bits: every
     /// lane's operations run in the same order either way.
     #[inline]
-    pub(in crate::physical) fn run<const STEREO: bool>(&mut self, input: &[f32], left: &mut [f32], right: &mut [f32]) {
+    pub(in crate::physical) fn run<const STEREO: bool>(
+        &mut self,
+        input: &[f32],
+        left: &mut [f32],
+        right: &mut [f32],
+    ) {
         let n = input.len();
         debug_assert!(n <= self.room() && left.len() >= n && (!STEREO || right.len() >= n));
         let mut acc_l = [[0.0f32; LANES]; BLOCK];

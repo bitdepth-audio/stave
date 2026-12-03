@@ -6,7 +6,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread;
 
-use bitdepth_engine::{Engine, EngineConfig, ExecMode, Gain, GraphDesc, NodeId, SubmitError, WaitStrategy};
+use bitdepth_engine::{
+    Engine, EngineConfig, ExecMode, Gain, GraphDesc, NodeId, SubmitError, WaitStrategy,
+};
 use common::Counter;
 
 /// The counter is always kept; the variant changes what sits after it.
@@ -18,7 +20,9 @@ fn variant(k: usize, first: bool) -> GraphDesc {
         g.keep(NodeId(1), 0, 1);
     }
     if k % 2 == 0 {
-        g.add(NodeId(2), 1, 1, Gain::new(1.0)).connect(NodeId(1), NodeId(2)).set_output(NodeId(2));
+        g.add(NodeId(2), 1, 1, Gain::new(1.0))
+            .connect(NodeId(1), NodeId(2))
+            .set_output(NodeId(2));
     } else {
         // Fan-out into two fresh unity gains, one inverted twice: still the count.
         g.add(NodeId(3), 1, 1, Gain::new(1.0))
@@ -61,7 +65,12 @@ fn swap_while_processing(exec: ExecMode) {
         a.process(&[], &mut [&mut out[..]], 64);
         blocks += 1;
         // Output is the counter's running count in every variant.
-        assert_eq!(out[0], blocks as f32, "block {blocks}, generation {}", a.generation());
+        assert_eq!(
+            out[0],
+            blocks as f32,
+            "block {blocks}, generation {}",
+            a.generation()
+        );
         if finished && blocks > 10 {
             break;
         }
@@ -87,10 +96,16 @@ fn swap_serial() {
 
 #[test]
 fn swap_parallel_spin() {
-    swap_while_processing(ExecMode::Parallel { workers: 4, wait: WaitStrategy::Spin });
+    swap_while_processing(ExecMode::Parallel {
+        workers: 4,
+        wait: WaitStrategy::Spin,
+    });
 }
 
 #[test]
 fn swap_parallel_park() {
-    swap_while_processing(ExecMode::Parallel { workers: 3, wait: WaitStrategy::Park });
+    swap_while_processing(ExecMode::Parallel {
+        workers: 3,
+        wait: WaitStrategy::Park,
+    });
 }

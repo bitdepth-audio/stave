@@ -51,5 +51,7 @@ pub const PALETTE: [Color32; 16] = [
 
 /// A track's colour: its own, or its kind's.
 pub fn track_color(t: &crate::session::Track) -> Color32 {
-    t.color.and_then(|i| PALETTE.get(usize::from(i)).copied()).unwrap_or_else(|| kind_color(t.kind))
+    t.color
+        .and_then(|i| PALETTE.get(usize::from(i)).copied())
+        .unwrap_or_else(|| kind_color(t.kind))
 }

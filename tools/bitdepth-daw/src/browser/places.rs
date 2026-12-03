@@ -10,7 +10,10 @@ use crate::projects::decode::is_audio;
 /// A place in the browser's sidebar.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Place {
-    Folder { name: String, path: PathBuf },
+    Folder {
+        name: String,
+        path: PathBuf,
+    },
     /// Amp models (`.nam`, `.replica.json`) and impulse responses.
     Models,
     Plugins,
@@ -38,7 +41,12 @@ pub struct Entry {
 /// that exist on this Mac (a "Sample Library" on any mounted drive, in
 /// `~/Music`, and `~/Music/MIDI Library`).
 pub fn default_roots(home: &Path, volumes: &Path) -> Vec<PathBuf> {
-    let mut found: Vec<PathBuf> = std::fs::read_dir(volumes).into_iter().flatten().flatten().map(|v| v.path().join("Sample Library")).collect();
+    let mut found: Vec<PathBuf> = std::fs::read_dir(volumes)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|v| v.path().join("Sample Library"))
+        .collect();
     found.sort();
     found.push(home.join("Music/Sample Library"));
     found.push(home.join("Music/MIDI Library"));
@@ -48,9 +56,25 @@ pub fn default_roots(home: &Path, volumes: &Path) -> Vec<PathBuf> {
 
 /// The sidebar: the project, captures, amp models, each library folder, plugins.
 pub fn places(project: &Path, captures: &Path, roots: &[PathBuf]) -> Vec<Place> {
-    let mut out = vec![Place::Folder { name: "Project Samples".into(), path: project.to_path_buf() }, Place::Folder { name: "Captures".into(), path: captures.to_path_buf() }, Place::Models];
+    let mut out = vec![
+        Place::Folder {
+            name: "Project Samples".into(),
+            path: project.to_path_buf(),
+        },
+        Place::Folder {
+            name: "Captures".into(),
+            path: captures.to_path_buf(),
+        },
+        Place::Models,
+    ];
     for r in roots {
-        out.push(Place::Folder { name: r.file_name().map_or_else(|| r.display().to_string(), |n| n.to_string_lossy().into_owned()), path: r.clone() });
+        out.push(Place::Folder {
+            name: r.file_name().map_or_else(
+                || r.display().to_string(),
+                |n| n.to_string_lossy().into_owned(),
+            ),
+            path: r.clone(),
+        });
     }
     out.push(Place::Plugins);
     out
@@ -73,7 +97,11 @@ pub fn list(dir: &Path) -> Vec<Entry> {
             (shown(&name) && (dir || is_audio(&path))).then_some(Entry { name, path, dir })
         })
         .collect();
-    out.sort_by(|a, b| b.dir.cmp(&a.dir).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+    out.sort_by(|a, b| {
+        b.dir
+            .cmp(&a.dir)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
     out
 }
 
@@ -97,7 +125,9 @@ pub fn walk(root: &Path) -> Vec<Entry> {
 /// Whether `text` holds every word of `query` (any case, any order).
 pub fn matches(text: &str, query: &str) -> bool {
     let text = text.to_lowercase();
-    query.split_whitespace().all(|w| text.contains(&w.to_lowercase()))
+    query
+        .split_whitespace()
+        .all(|w| text.contains(&w.to_lowercase()))
 }
 
 #[cfg(test)]
@@ -132,9 +162,28 @@ mod tests {
         std::fs::create_dir_all(volumes.join("Backup")).unwrap();
         std::fs::create_dir_all(home.join("Music/MIDI Library")).unwrap();
         let roots = default_roots(&home, &volumes);
-        assert_eq!(roots, [volumes.join("X8/Sample Library"), home.join("Music/MIDI Library")]);
-        let names: Vec<String> = places(&home.join("Song"), &home.join("Captures"), &roots).iter().map(|p| p.name().to_string()).collect();
-        assert_eq!(names, ["Project Samples", "Captures", "Amp models", "Sample Library", "MIDI Library", "Plugins"]);
+        assert_eq!(
+            roots,
+            [
+                volumes.join("X8/Sample Library"),
+                home.join("Music/MIDI Library")
+            ]
+        );
+        let names: Vec<String> = places(&home.join("Song"), &home.join("Captures"), &roots)
+            .iter()
+            .map(|p| p.name().to_string())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "Project Samples",
+                "Captures",
+                "Amp models",
+                "Sample Library",
+                "MIDI Library",
+                "Plugins"
+            ]
+        );
     }
 
     #[test]

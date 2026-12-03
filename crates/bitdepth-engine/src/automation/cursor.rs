@@ -64,8 +64,16 @@ impl Cursor {
 
     /// Fill `out[f]` with the value of `points` at `start + f · step`.
     /// False (and `out` untouched) if `points` is empty.
-    pub(crate) fn render(&mut self, points: &[Point], start: f64, step: f64, out: &mut [f32]) -> bool {
-        let Some(&first) = points.first() else { return false };
+    pub(crate) fn render(
+        &mut self,
+        points: &[Point],
+        start: f64,
+        step: f64,
+        out: &mut [f32],
+    ) -> bool {
+        let Some(&first) = points.first() else {
+            return false;
+        };
         let last = points[points.len() - 1];
         let beat_of = |f: usize| start + f as f64 * step;
         let mut f = 0;

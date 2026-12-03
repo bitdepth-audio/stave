@@ -3,7 +3,9 @@
 
 use serde_json::{json, Map, Value};
 
-use crate::command::{Command, CommandError, CommandInfo, Context, Field, FnCommand, Input, Kind, Outcome, RunFn};
+use crate::command::{
+    Command, CommandError, CommandInfo, Context, Field, FnCommand, Input, Kind, Outcome, RunFn,
+};
 
 /// Commands by id, in registration order (the order help and tool lists
 /// show).
@@ -34,7 +36,10 @@ impl Registry {
     }
 
     pub fn get(&self, id: &str) -> Option<&dyn Command> {
-        self.commands.iter().find(|c| c.info().id == id).map(|c| c.as_ref())
+        self.commands
+            .iter()
+            .find(|c| c.info().id == id)
+            .map(|c| c.as_ref())
     }
 
     /// By MCP tool name (`fit_stimulus`).
@@ -50,7 +55,12 @@ impl Registry {
     }
 
     /// Check `input` against the command's fields, then run it.
-    pub fn run(&self, id: &str, input: Value, cx: &mut Context<'_>) -> Result<Outcome, CommandError> {
+    pub fn run(
+        &self,
+        id: &str,
+        input: Value,
+        cx: &mut Context<'_>,
+    ) -> Result<Outcome, CommandError> {
         let command = self
             .get(id)
             .ok_or_else(|| CommandError::Usage(format!("no command '{id}'")))?;
@@ -86,7 +96,10 @@ pub fn validate(info: &CommandInfo, input: Value) -> Result<Input, CommandError>
     }
     if let Some(k) = given.keys().next() {
         let known: Vec<&str> = info.inputs.iter().map(|f| f.name).collect();
-        return Err(usage(format!("unknown input '{k}' (takes: {})", known.join(", "))));
+        return Err(usage(format!(
+            "unknown input '{k}' (takes: {})",
+            known.join(", ")
+        )));
     }
     Ok(Input(out))
 }
@@ -153,7 +166,10 @@ fn field_schema(f: &Field) -> Value {
 }
 
 fn object_schema(fields: &[Field]) -> Value {
-    let properties: Map<String, Value> = fields.iter().map(|f| (f.name.into(), field_schema(f))).collect();
+    let properties: Map<String, Value> = fields
+        .iter()
+        .map(|f| (f.name.into(), field_schema(f)))
+        .collect();
     let required: Vec<&str> = fields
         .iter()
         .filter(|f| f.required && f.default.is_none())
@@ -205,7 +221,9 @@ mod tests {
 
     fn echo(input: &Input, cx: &mut Context<'_>) -> Result<Outcome, CommandError> {
         cx.progress(1.0, Some(1.0), "echoed");
-        let s = input.str("what")?.repeat(input.integer("times").unwrap_or(0) as usize);
+        let s = input
+            .str("what")?
+            .repeat(input.integer("times").unwrap_or(0) as usize);
         Outcome::ok(json!({ "echo": s }), s.clone())
     }
 
@@ -215,7 +233,11 @@ mod tests {
         let mut ws = Workspace::default();
         let mut seen = Vec::new();
         let mut sink = |p: &crate::command::Progress| seen.push(p.message.clone());
-        let out = r.run("test.echo", input, &mut Context::new(&mut ws, &mut sink, Cancel::default()));
+        let out = r.run(
+            "test.echo",
+            input,
+            &mut Context::new(&mut ws, &mut sink, Cancel::default()),
+        );
         if out.is_ok() {
             assert_eq!(seen, ["echoed"]);
         }
@@ -225,7 +247,10 @@ mod tests {
     #[test]
     fn validates_and_fills_defaults() {
         let o = run(json!({ "what": "ab" })).unwrap();
-        assert_eq!((o.status, o.data["echo"].as_str()), (Status::Ok, Some("ab")));
+        assert_eq!(
+            (o.status, o.data["echo"].as_str()),
+            (Status::Ok, Some("ab"))
+        );
         let o = run(json!({ "what": "ab", "times": "3" })).unwrap();
         assert_eq!(o.text, "ababab", "numbers given as strings are read");
     }
@@ -234,7 +259,10 @@ mod tests {
     fn refuses_bad_input_as_usage() {
         for (input, says) in [
             (json!({}), "what is required"),
-            (json!({ "what": "x", "times": -1 }), "times: -1 is not a whole number"),
+            (
+                json!({ "what": "x", "times": -1 }),
+                "times: -1 is not a whole number",
+            ),
             (json!({ "what": "x", "loud": "maybe" }), "loud"),
             (json!({ "what": "x", "mode": "c" }), "one of a, b"),
             (json!({ "what": "x", "nope": 1 }), "unknown input 'nope'"),

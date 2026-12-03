@@ -7,8 +7,8 @@ use std::ptr;
 
 use stave_vst3_sys::{
     Event, EventData, IEventList, IEventListVtbl, NoteOffEvent, NoteOnEvent, Tresult, Tuid,
-    EVENT_NOTE_OFF, EVENT_NOTE_ON, IID_FUNKNOWN, IID_IEVENT_LIST, K_INVALID_ARGUMENT,
-    K_INTERNAL_ERROR, K_NOT_IMPLEMENTED, K_NO_INTERFACE, K_RESULT_OK,
+    EVENT_NOTE_OFF, EVENT_NOTE_ON, IID_FUNKNOWN, IID_IEVENT_LIST, K_INTERNAL_ERROR,
+    K_INVALID_ARGUMENT, K_NOT_IMPLEMENTED, K_NO_INTERFACE, K_RESULT_OK,
 };
 
 use stave_core::NoteKind;
@@ -38,9 +38,12 @@ impl EventList {
     /// expression list), so expression among the notes is skipped.
     pub fn set(&mut self, events: &[stave_core::Event]) -> usize {
         self.events.clear();
-        let notes = events.iter().filter_map(|e| e.as_note().map(|n| (e.frame, n)));
+        let notes = events
+            .iter()
+            .filter_map(|e| e.as_note().map(|n| (e.frame, n)));
         let total = notes.clone().count();
-        self.events.extend(notes.take(CAPACITY).map(|(frame, n)| to_vst3(frame, n)));
+        self.events
+            .extend(notes.take(CAPACITY).map(|(frame, n)| to_vst3(frame, n)));
         total - self.events.len()
     }
 

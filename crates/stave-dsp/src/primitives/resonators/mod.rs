@@ -47,10 +47,20 @@ struct Tuning {
 /// the pole and the gain are solved together, by fixed-point iteration
 /// (the fraction moves by less than the interpolator's phase error, so
 /// three passes settle it to f32).
-fn tune<I: Interpolator>(read: &I, period: f64, w0: f64, g0: f64, treble: Option<(f64, f64)>) -> Tuning {
+fn tune<I: Interpolator>(
+    read: &I,
+    period: f64,
+    w0: f64,
+    g0: f64,
+    treble: Option<(f64, f64)>,
+) -> Tuning {
     let polar = |(re, im): (f64, f64), w: f64| ((re * re + im * im).sqrt(), -im.atan2(re) / w);
     let mut d = period;
-    let mut t = Tuning { delay: period as f32, pole: 0.0, gain: g0.min(MAX_GAIN) };
+    let mut t = Tuning {
+        delay: period as f32,
+        pole: 0.0,
+        gain: g0.min(MAX_GAIN),
+    };
     for _ in 0..4 {
         let whole = d.floor();
         let frac = (d - whole) as f32;
@@ -72,7 +82,11 @@ fn tune<I: Interpolator>(read: &I, period: f64, w0: f64, g0: f64, treble: Option
         let gain = (target0 * (1.0 - 2.0 * a * c + a * a).sqrt() / (1.0 - a)).min(MAX_GAIN);
         let tau_loss = (a * s).atan2(1.0 - a * c) / w0;
         d = (d + period - (whole + tau_read + tau_loss)).max(I::NEWER as f64);
-        t = Tuning { delay: d as f32, pole: a, gain };
+        t = Tuning {
+            delay: d as f32,
+            pole: a,
+            gain,
+        };
     }
     t
 }

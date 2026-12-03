@@ -39,7 +39,10 @@ fn node(index: usize) -> NodeId {
 impl Taps {
     /// Taps at `want`.
     pub fn new(want: Vec<Point>) -> Taps {
-        Taps { want, made: Vec::new() }
+        Taps {
+            want,
+            made: Vec::new(),
+        }
     }
 
     /// Record the stereo output of `from` if `point` is wanted.
@@ -50,6 +53,10 @@ impl Taps {
         let id = node(self.made.len());
         let (capture, rec) = Capture::new();
         g.add(id, 2, 0, capture).connect(from, id);
-        self.made.push(Tap { point, node: id, rec });
+        self.made.push(Tap {
+            point,
+            node: id,
+            rec,
+        });
     }
 }

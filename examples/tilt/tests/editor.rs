@@ -8,8 +8,16 @@ use stave_tilt_vst3::Tilt;
 fn dragging_the_tilt_knob_up_brightens_and_shows_the_value() {
     let mut ui = FaceDriver::of::<Tilt>();
     ui.press("tilt").move_to(dy(-55.0));
-    assert_eq!(ui.value("tilt"), 3.0, "a quarter of the travel is a quarter of the range");
-    assert!(ui.shows("3.0 dB"), "the readout shows the value while dragging: {:?}", ui.texts());
+    assert_eq!(
+        ui.value("tilt"),
+        3.0,
+        "a quarter of the travel is a quarter of the range"
+    );
+    assert!(
+        ui.shows("3.0 dB"),
+        "the readout shows the value while dragging: {:?}",
+        ui.texts()
+    );
     ui.release().exit();
     assert!(!ui.shows("3.0 dB"), "and goes away after");
     ui.assert_bracketed();

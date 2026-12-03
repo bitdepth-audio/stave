@@ -174,14 +174,26 @@ impl Vactrol {
 
     /// Solve `y − c·f(y) = r` by Newton from `guess`, charges kept
     /// non-negative.
-    fn implicit(&mut self, cell: &Cell, generation: f64, c: f64, r: [f64; 2], guess: [f64; 2]) -> [f64; 2] {
+    fn implicit(
+        &mut self,
+        cell: &Cell,
+        generation: f64,
+        c: f64,
+        r: [f64; 2],
+        guess: [f64; 2],
+    ) -> [f64; 2] {
         let mut y = guess;
         for i in 0..ITERATIONS {
             let f = cell.rates(y, generation);
             let j = cell.jacobian(y);
             let g = [y[0] - c * f[0] - r[0], y[1] - c * f[1] - r[1]];
             // A = I − c·J
-            let (a00, a01, a10, a11) = (1.0 - c * j[0][0], -c * j[0][1], -c * j[1][0], 1.0 - c * j[1][1]);
+            let (a00, a01, a10, a11) = (
+                1.0 - c * j[0][0],
+                -c * j[0][1],
+                -c * j[1][0],
+                1.0 - c * j[1][1],
+            );
             let det = a00 * a11 - a01 * a10;
             let d0 = (a11 * g[0] - a01 * g[1]) / det;
             let d1 = (a00 * g[1] - a10 * g[0]) / det;
@@ -241,7 +253,11 @@ impl LedDriver {
         let is = self.led.saturation_amps;
         let nvt = self.led.emission * self.led.thermal_volts;
         if volts <= 0.0 || r <= 0.0 {
-            return if volts > 0.0 { is * (volts / nvt).exp_m1() } else { 0.0 };
+            return if volts > 0.0 {
+                is * (volts / nvt).exp_m1()
+            } else {
+                0.0
+            };
         }
         // (i + Is)·R/(n·Vt) = ω((v + Is·R)/(n·Vt) + ln(Is·R/(n·Vt)))
         let x = (volts + is * r) / nvt + (is * r / nvt).ln();

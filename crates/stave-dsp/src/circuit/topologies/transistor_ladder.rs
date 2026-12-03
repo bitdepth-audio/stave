@@ -83,7 +83,11 @@ impl TransistorLadder {
     /// The cutoff of the ideal ladder, `I / (8π·Vt·C)` at 27 °C: what
     /// the circuit's beta, base currents and Early effect move a little.
     pub fn ideal_cutoff(&self) -> Hz {
-        Hz::new((self.tail_amps / (8.0 * core::f64::consts::PI * THERMAL_VOLTS_27C * self.capacitor_farads)) as f32)
+        Hz::new(
+            (self.tail_amps
+                / (8.0 * core::f64::consts::PI * THERMAL_VOLTS_27C * self.capacitor_farads))
+                as f32,
+        )
     }
 
     /// The netlist: input `vin` (0 V at rest, AC magnitude 1, for

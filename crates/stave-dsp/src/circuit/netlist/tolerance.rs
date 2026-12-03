@@ -153,10 +153,17 @@ pub struct Part {
 impl Part {
     /// Set the part to `value` in `netlist`, its elements scaled by
     /// `value / nominal` from the values the part was read with.
-    pub fn set(&self, netlist: &mut Netlist, base: &Netlist, value: f64) -> Result<(), NetlistError> {
+    pub fn set(
+        &self,
+        netlist: &mut Netlist,
+        base: &Netlist,
+        value: f64,
+    ) -> Result<(), NetlistError> {
         let k = value / self.nominal;
         for e in &self.elements {
-            let v = base.value(e).ok_or_else(|| NetlistError::UnknownElement { name: e.clone() })?;
+            let v = base
+                .value(e)
+                .ok_or_else(|| NetlistError::UnknownElement { name: e.clone() })?;
             netlist.set_value(e, v * k)?;
         }
         Ok(())
@@ -225,16 +232,24 @@ impl Tolerances {
     /// where its first leg is).
     pub fn parts(&self, netlist: &Netlist) -> Vec<Part> {
         let own = |name: &str, kind: Tolerance| {
-            self.parts.iter().find(|(n, _)| n == name).map_or(kind, |(_, t)| *t)
+            self.parts
+                .iter()
+                .find(|(n, _)| n == name)
+                .map_or(kind, |(_, t)| *t)
         };
         let mut out: Vec<Part> = Vec::new();
         for e in netlist.elements() {
-            if let Some(v) = netlist.variables().iter().find(|v| v.elements().contains(&e.name.as_str())) {
+            if let Some(v) = netlist
+                .variables()
+                .iter()
+                .find(|v| v.elements().contains(&e.name.as_str()))
+            {
                 if matches!(v, Variable::Pot { .. } | Variable::Rheostat { .. }) {
                     if out.iter().any(|p| p.name == v.name()) {
                         continue;
                     }
-                    let elements: Vec<String> = v.elements().iter().map(|s| s.to_string()).collect();
+                    let elements: Vec<String> =
+                        v.elements().iter().map(|s| s.to_string()).collect();
                     let nominal = elements.iter().filter_map(|x| netlist.value(x)).sum();
                     out.push(Part {
                         name: v.name().to_string(),
@@ -265,12 +280,20 @@ impl Tolerances {
     /// its grade. An override naming no part is an error.
     pub fn unit(&self, netlist: &Netlist, seed: u64, unit: u64) -> Result<Netlist, NetlistError> {
         let parts = self.parts(netlist);
-        if let Some((name, _)) = self.parts.iter().find(|(n, _)| !parts.iter().any(|p| p.name == *n)) {
+        if let Some((name, _)) = self
+            .parts
+            .iter()
+            .find(|(n, _)| !parts.iter().any(|p| p.name == *n))
+        {
             return Err(NetlistError::UnknownElement { name: name.clone() });
         }
         let mut out = netlist.clone();
         for p in &parts {
-            p.set(&mut out, netlist, p.nominal * p.tolerance.factor(seed, unit, &p.name))?;
+            p.set(
+                &mut out,
+                netlist,
+                p.nominal * p.tolerance.factor(seed, unit, &p.name),
+            )?;
         }
         Ok(out)
     }
@@ -300,7 +323,9 @@ impl Netlist {
         };
         let e = self
             .element_mut(element)
-            .ok_or_else(|| NetlistError::UnknownElement { name: element.to_ascii_lowercase() })?;
+            .ok_or_else(|| NetlistError::UnknownElement {
+                name: element.to_ascii_lowercase(),
+            })?;
         match &mut e.kind {
             ElementKind::Resistor { ohms: v, .. }
             | ElementKind::Capacitor { farads: v, .. }
@@ -313,7 +338,11 @@ impl Netlist {
             ElementKind::VoltageControlledVoltage { gain, .. }
             | ElementKind::VoltageControlledCurrent { gain, .. }
             | ElementKind::CurrentControlledCurrent { gain, .. } => *gain = x,
-            _ => return Err(refuse("no value to set: not a passive part or a controlled source")),
+            _ => {
+                return Err(refuse(
+                    "no value to set: not a passive part or a controlled source",
+                ))
+            }
         }
         Ok(())
     }

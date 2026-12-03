@@ -55,7 +55,13 @@ impl Live {
 
     pub(super) fn bless_candidate(&mut self, index: usize, dir: &Path) -> Status {
         let notes = self.pref_notes.clone();
-        match bless::bless(&self.prepared, index, &self.meta.id, &notes, &log::blessed_dir(dir)) {
+        match bless::bless(
+            &self.prepared,
+            index,
+            &self.meta.id,
+            &notes,
+            &log::blessed_dir(dir),
+        ) {
             Ok(path) => {
                 let label = self.prepared.candidates[index].label.clone();
                 let status = super::ui::blessed_status(&label, &path);
@@ -69,7 +75,10 @@ impl Live {
                 self.save(dir, &mut s);
                 s.or(Some((status, false)))
             }
-            Err(e) => Some((format!("bless failed: {}", crate::errors::with_causes(&e)), true)),
+            Err(e) => Some((
+                format!("bless failed: {}", crate::errors::with_causes(&e)),
+                true,
+            )),
         }
     }
 
@@ -88,9 +97,17 @@ impl Live {
         if let Some(run) = &self.abx {
             ui.add_space(6.0);
             if !run.finished() {
-                ui.label(RichText::new(format!("Trial {} of {}", run.trial_number(), run.planned)).size(18.0).strong());
+                ui.label(
+                    RichText::new(format!("Trial {} of {}", run.trial_number(), run.planned))
+                        .size(18.0)
+                        .strong(),
+                );
                 ui.horizontal(|ui| {
-                    for (w, name) in [(AbxListen::A, "A"), (AbxListen::B, "B"), (AbxListen::X, "X")] {
+                    for (w, name) in [
+                        (AbxListen::A, "A"),
+                        (AbxListen::B, "B"),
+                        (AbxListen::X, "X"),
+                    ] {
                         if ui.add(big(name, run.listening == w)).clicked() {
                             listen = Some(w);
                         }
@@ -104,10 +121,17 @@ impl Live {
                     if ui.add(big("B", run.pending == Some(false))).clicked() {
                         answer = Some(false);
                     }
-                    let b = egui::Button::new(RichText::new("Next trial  ⏎").strong()).min_size(egui::vec2(130.0, 40.0));
-                    next = ui.add_enabled(run.pending.is_some() || answer.is_some(), b).clicked();
+                    let b = egui::Button::new(RichText::new("Next trial  ⏎").strong())
+                        .min_size(egui::vec2(130.0, 40.0));
+                    next = ui
+                        .add_enabled(run.pending.is_some() || answer.is_some(), b)
+                        .clicked();
                 });
-                ui.label(RichText::new("A B X listen · ⇧A ⇧B or ← → answer · ⏎ next").weak().small());
+                ui.label(
+                    RichText::new("A B X listen · ⇧A ⇧B or ← → answer · ⏎ next")
+                        .weak()
+                        .small(),
+                );
             }
             ui.add_space(6.0);
             ui.checkbox(&mut self.show_score, "show the running score")
@@ -132,7 +156,13 @@ impl Live {
         if new_run {
             self.abx = None;
         }
-        for rec in self.history.abx.iter().rev().filter(|r| self.abx.as_ref().is_none_or(|a| a.seed != r.seed)) {
+        for rec in self
+            .history
+            .abx
+            .iter()
+            .rev()
+            .filter(|r| self.abx.as_ref().is_none_or(|a| a.seed != r.seed))
+        {
             ui.label(
                 RichText::new(format!(
                     "earlier: {} vs {}: {}/{} → {}",
@@ -154,24 +184,29 @@ impl Live {
         let (mut a, mut b) = self.abx_pair;
         ui.horizontal(|ui| {
             ui.label("A");
-            egui::ComboBox::from_id_source("abx_a").selected_text(label(a)).show_ui(ui, |ui| {
-                for i in 0..n {
-                    ui.selectable_value(&mut a, i, label(i));
-                }
-            });
+            egui::ComboBox::from_id_source("abx_a")
+                .selected_text(label(a))
+                .show_ui(ui, |ui| {
+                    for i in 0..n {
+                        ui.selectable_value(&mut a, i, label(i));
+                    }
+                });
             ui.label("B");
-            egui::ComboBox::from_id_source("abx_b").selected_text(label(b)).show_ui(ui, |ui| {
-                for i in 0..n {
-                    ui.selectable_value(&mut b, i, label(i));
-                }
-            });
+            egui::ComboBox::from_id_source("abx_b")
+                .selected_text(label(b))
+                .show_ui(ui, |ui| {
+                    for i in 0..n {
+                        ui.selectable_value(&mut b, i, label(i));
+                    }
+                });
         });
         self.abx_pair = (a, b);
         let planned = self.abx_trials;
         let power = Abx::power(planned, ALPHA, ASSUMED_HIT_RATE);
         ui.horizontal(|ui| {
-            let start = egui::Button::new(RichText::new(format!("Start ABX · {planned} trials")).strong())
-                .min_size(egui::vec2(170.0, 30.0));
+            let start =
+                egui::Button::new(RichText::new(format!("Start ABX · {planned} trials")).strong())
+                    .min_size(egui::vec2(170.0, 30.0));
             if ui.add_enabled(a != b, start).clicked() {
                 let pair = (self.take_of(a), self.take_of(b));
                 let run = AbxRun::new(pair, planned, Rng::seed_from_clock());
@@ -182,7 +217,8 @@ impl Live {
             ui.label(
                 RichText::new(format!(
                     "{} needed · {:.0} % power at a {ASSUMED_HIT_RATE} hit rate",
-                    Abx::critical(planned, ALPHA).map_or("never".into(), |k| format!("{k}/{planned}")),
+                    Abx::critical(planned, ALPHA)
+                        .map_or("never".into(), |k| format!("{k}/{planned}")),
                     power * 100.0
                 ))
                 .color(c),
@@ -222,7 +258,10 @@ impl Live {
         let mut s = Vec::new();
         for i in 0..self.candidate_count() {
             if Some(i) != reference {
-                s.push(Stimulus::Candidate { index: i, take: self.take_of(i) });
+                s.push(Stimulus::Candidate {
+                    index: i,
+                    take: self.take_of(i),
+                });
             }
         }
         let open = reference.map(|r| self.take_of(r));
@@ -241,18 +280,29 @@ impl Live {
         if !running {
             let (stimuli, open) = self.rating_stimuli();
             let parts = [
-                Some(format!("{} candidate(s)", stimuli.iter().filter(|s| matches!(s, Stimulus::Candidate { .. })).count())),
+                Some(format!(
+                    "{} candidate(s)",
+                    stimuli
+                        .iter()
+                        .filter(|s| matches!(s, Stimulus::Candidate { .. }))
+                        .count()
+                )),
                 open.map(|_| "the hidden reference".to_string()),
                 self.prepared.anchor.map(|_| "the low anchor".to_string()),
             ];
             let parts: Vec<String> = parts.into_iter().flatten().collect();
-            ui.label(format!("Rate {} on one screen, in a fresh random order each trial, 0–100.", parts.join(", ")));
+            ui.label(format!(
+                "Rate {} on one screen, in a fresh random order each trial, 0–100.",
+                parts.join(", ")
+            ));
             if open.is_none() {
                 ui.label(RichText::new("no reference marked: this is a preference rating (mark one in the setup for MUSHRA proper)").weak());
             }
             let planned = self.rating_trials;
-            let start = egui::Button::new(RichText::new(format!("Start rating · {planned} trial(s)")).strong())
-                .min_size(egui::vec2(180.0, 30.0));
+            let start = egui::Button::new(
+                RichText::new(format!("Start rating · {planned} trial(s)")).strong(),
+            )
+            .min_size(egui::vec2(180.0, 30.0));
             if ui.add_enabled(stimuli.len() >= 2, start).clicked() {
                 let run = RatingRun::new(stimuli, open, planned, Rng::seed_from_clock());
                 if let Some(t) = run.take_at(0) {
@@ -269,32 +319,59 @@ impl Live {
         if let Some(run) = &mut self.rating {
             if !run.finished() {
                 ui.add_space(6.0);
-                ui.label(RichText::new(format!("Trial {} of {}", run.trials.len() + 1, run.planned)).size(18.0).strong());
+                ui.label(
+                    RichText::new(format!("Trial {} of {}", run.trials.len() + 1, run.planned))
+                        .size(18.0)
+                        .strong(),
+                );
                 if let Some(r) = run.reference {
-                    if ui.add(big("Reference  (R)", playing == r && focus == usize::MAX)).clicked() {
+                    if ui
+                        .add(big("Reference  (R)", playing == r && focus == usize::MAX))
+                        .clicked()
+                    {
                         select = Some((r, usize::MAX));
                     }
                 }
-                ui.label(RichText::new("bad 0–20 · poor 20–40 · fair 40–60 · good 60–80 · excellent 80–100").weak().small());
+                ui.label(
+                    RichText::new(
+                        "bad 0–20 · poor 20–40 · fair 40–60 · good 60–80 · excellent 80–100",
+                    )
+                    .weak()
+                    .small(),
+                );
                 for slot in 0..run.order.len() {
                     ui.horizontal(|ui| {
                         let take = run.take_at(slot).unwrap_or(0);
                         let on = playing == take && focus == slot;
-                        if ui.add(big(format!("{}", slot + 1), on).min_size(egui::vec2(48.0, 32.0))).clicked() {
+                        if ui
+                            .add(big(format!("{}", slot + 1), on).min_size(egui::vec2(48.0, 32.0)))
+                            .clicked()
+                        {
                             select = Some((take, slot));
                         }
                         ui.spacing_mut().slider_width = (ui.available_width() - 80.0).max(200.0);
-                        ui.add(egui::Slider::new(&mut run.sliders[slot], 0.0..=100.0).step_by(1.0).show_value(true));
+                        ui.add(
+                            egui::Slider::new(&mut run.sliders[slot], 0.0..=100.0)
+                                .step_by(1.0)
+                                .show_value(true),
+                        );
                     });
                 }
                 if run.missing_top_rating() {
                     ui.label(RichText::new("one stimulus is the hidden reference: rate the one you think it is 100").color(WARN));
                 }
-                let b = egui::Button::new(RichText::new("Next trial  ⏎").strong()).min_size(egui::vec2(130.0, 32.0));
+                let b = egui::Button::new(RichText::new("Next trial  ⏎").strong())
+                    .min_size(egui::vec2(130.0, 32.0));
                 if ui.add(b).clicked() {
                     confirm = true;
                 }
-                ui.label(RichText::new("1–9 play a slot · R reference · ↑↓ move its slider (⇧ by 10) · ⏎ next").weak().small());
+                ui.label(
+                    RichText::new(
+                        "1–9 play a slot · R reference · ↑↓ move its slider (⇧ by 10) · ⏎ next",
+                    )
+                    .weak()
+                    .small(),
+                );
             }
         }
         if let Some((take, slot)) = select {
@@ -336,24 +413,28 @@ impl Live {
         rows.sort_by(|a, b| b.mean.total_cmp(&a.mean));
         ui.add_space(6.0);
         section(ui, "Results (revealed)", |ui| {
-            egui::Grid::new("rating_results").striped(true).show(ui, |ui| {
-                for h in ["stimulus", "mean", "95 % CI", "median"] {
-                    ui.label(RichText::new(h).strong());
-                }
-                ui.end_row();
-                for r in &rows {
-                    ui.label(&r.label);
-                    ui.label(format!("{:.1}", r.mean));
-                    ui.label(r.ci95.map_or("—".into(), |c| format!("± {c:.1}")));
-                    ui.label(format!("{:.1}", r.median));
+            egui::Grid::new("rating_results")
+                .striped(true)
+                .show(ui, |ui| {
+                    for h in ["stimulus", "mean", "95 % CI", "median"] {
+                        ui.label(RichText::new(h).strong());
+                    }
                     ui.end_row();
-                }
-            });
+                    for r in &rows {
+                        ui.label(&r.label);
+                        ui.label(format!("{:.1}", r.mean));
+                        ui.label(r.ci95.map_or("—".into(), |c| format!("± {c:.1}")));
+                        ui.label(format!("{:.1}", r.median));
+                        ui.end_row();
+                    }
+                });
             if !summary.hidden_reference_ratings.is_empty() && !summary.passes_screening {
                 ui.label(RichText::new("the hidden reference scored below 90 on more than 15 % of trials: BS.1534-3 would exclude this run").color(BAD));
             }
         });
-        let top = rows.iter().find_map(|r| r.index.map(|i| (i, r.label.clone())));
+        let top = rows
+            .iter()
+            .find_map(|r| r.index.map(|i| (i, r.label.clone())));
         let mut status = None;
         ui.horizontal(|ui| {
             if let Some((i, label)) = &top {
@@ -405,7 +486,10 @@ impl Live {
         ui.add_space(4.0);
         let rows: Vec<(usize, NullTest)> = match &self.prepared.nulls {
             Ok(n) if n.is_empty() => {
-                ui.label(RichText::new("nothing to null: add a candidate beside the reference").color(WARN));
+                ui.label(
+                    RichText::new("nothing to null: add a candidate beside the reference")
+                        .color(WARN),
+                );
                 return None;
             }
             Ok(n) => n.iter().cloned().enumerate().collect(),
@@ -418,39 +502,80 @@ impl Live {
         let rate = self.prepared.sample_rate;
         let mut pick = None;
         let mut abx = None;
-        egui::Grid::new("voicing_nulls").striped(true).num_columns(7).show(ui, |ui| {
-            for h in ["candidate vs reference", "aligned", "null NMR", "worst band", "residual", "verdict", "listen"] {
-                ui.label(RichText::new(h).strong());
-            }
-            ui.end_row();
-            for (j, n) in &rows {
-                ui.label(format!("{}  vs  {}", n.a, n.b));
-                ui.label(format!("{:+.3} dB, {:+.2} fr ({:+.1} µs)", n.gain_db, n.delay_samples, n.delay_samples / rate * 1e6));
-                ui.label(format!("{:.1} dB", n.nmr_total_db));
-                ui.label(format!("{:.1} dB @ {:.0} Hz", n.nmr_max_db, n.nmr_max_hz));
-                ui.label(format!("{:.1} dB re ref", n.residual_db));
-                ui.label(RichText::new(n.verdict()).strong().color(if n.inaudible { GOOD } else { BAD }));
-                ui.horizontal(|ui| {
-                    let (ta, tb) = (self.take_of(n.candidate), self.take_of(n.reference));
-                    let (true_level, raised) = (self.residual_take(*j, false), self.residual_take(*j, true));
-                    for (take, label, hover) in [
-                        (ta, "A", "the candidate"),
-                        (tb, "B", "the reference"),
-                        (true_level, "A − B", "the residual at its true level: what the null leaves"),
-                        (raised, "A − B raised", "the residual raised to the session's loudness: what it is made of"),
-                    ] {
-                        if ui.selectable_label(selected == take, label).on_hover_text(hover).clicked() {
-                            pick = Some(take);
-                        }
-                    }
-                    if ui.button("ABX").on_hover_text("blind ABX of this pair").clicked() {
-                        abx = Some((n.candidate, n.reference, n.a.clone(), n.b.clone()));
-                    }
-                });
+        egui::Grid::new("voicing_nulls")
+            .striped(true)
+            .num_columns(7)
+            .show(ui, |ui| {
+                for h in [
+                    "candidate vs reference",
+                    "aligned",
+                    "null NMR",
+                    "worst band",
+                    "residual",
+                    "verdict",
+                    "listen",
+                ] {
+                    ui.label(RichText::new(h).strong());
+                }
                 ui.end_row();
-            }
-        });
-        ui.label(RichText::new("space plays · the residual plays in the loop like any take").weak().small());
+                for (j, n) in &rows {
+                    ui.label(format!("{}  vs  {}", n.a, n.b));
+                    ui.label(format!(
+                        "{:+.3} dB, {:+.2} fr ({:+.1} µs)",
+                        n.gain_db,
+                        n.delay_samples,
+                        n.delay_samples / rate * 1e6
+                    ));
+                    ui.label(format!("{:.1} dB", n.nmr_total_db));
+                    ui.label(format!("{:.1} dB @ {:.0} Hz", n.nmr_max_db, n.nmr_max_hz));
+                    ui.label(format!("{:.1} dB re ref", n.residual_db));
+                    ui.label(RichText::new(n.verdict()).strong().color(if n.inaudible {
+                        GOOD
+                    } else {
+                        BAD
+                    }));
+                    ui.horizontal(|ui| {
+                        let (ta, tb) = (self.take_of(n.candidate), self.take_of(n.reference));
+                        let (true_level, raised) =
+                            (self.residual_take(*j, false), self.residual_take(*j, true));
+                        for (take, label, hover) in [
+                            (ta, "A", "the candidate"),
+                            (tb, "B", "the reference"),
+                            (
+                                true_level,
+                                "A − B",
+                                "the residual at its true level: what the null leaves",
+                            ),
+                            (
+                                raised,
+                                "A − B raised",
+                                "the residual raised to the session's loudness: what it is made of",
+                            ),
+                        ] {
+                            if ui
+                                .selectable_label(selected == take, label)
+                                .on_hover_text(hover)
+                                .clicked()
+                            {
+                                pick = Some(take);
+                            }
+                        }
+                        if ui
+                            .button("ABX")
+                            .on_hover_text("blind ABX of this pair")
+                            .clicked()
+                        {
+                            abx = Some((n.candidate, n.reference, n.a.clone(), n.b.clone()));
+                        }
+                    });
+                    ui.end_row();
+                }
+            });
+        ui.label(
+            RichText::new("space plays · the residual plays in the loop like any take")
+                .weak()
+                .small(),
+        );
         if let Some(t) = pick {
             self.select(t);
         }
@@ -486,7 +611,9 @@ fn abx_stats(ui: &mut egui::Ui, run: &AbxRun) {
     let (text, color) = match s.verdict {
         AbxVerdict::Incomplete { .. } => (s.verdict.describe(), ui.visuals().weak_text_color()),
         AbxVerdict::Detected { .. } => (s.verdict.describe(), GOOD),
-        AbxVerdict::Inconclusive { .. } | AbxVerdict::NotDetected { .. } => (s.verdict.describe(), WARN),
+        AbxVerdict::Inconclusive { .. } | AbxVerdict::NotDetected { .. } => {
+            (s.verdict.describe(), WARN)
+        }
     };
     ui.label(RichText::new(text).strong().color(color));
 }

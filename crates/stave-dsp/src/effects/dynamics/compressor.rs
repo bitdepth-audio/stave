@@ -5,8 +5,8 @@ use crate::kernel::denormal;
 use crate::kernel::node::{Stage, Tail};
 use crate::primitives::filters::one_pole::tau_coeff;
 use crate::primitives::gain::{amp_to_db, db_to_amp};
-use crate::units::Seconds;
 use crate::units::Db;
+use crate::units::Seconds;
 
 /// The static curve of a compressor: the gain, in dB, for a level.
 ///
@@ -277,8 +277,14 @@ impl Compressor {
     }
 
     fn update(&mut self) {
-        self.attack = tau_coeff(Seconds::new(f64::from(self.attack_ms / 1000.0)), self.sample_rate);
-        self.release = tau_coeff(Seconds::new(f64::from(self.release_ms / 1000.0)), self.sample_rate);
+        self.attack = tau_coeff(
+            Seconds::new(f64::from(self.attack_ms / 1000.0)),
+            self.sample_rate,
+        );
+        self.release = tau_coeff(
+            Seconds::new(f64::from(self.release_ms / 1000.0)),
+            self.sample_rate,
+        );
     }
 }
 

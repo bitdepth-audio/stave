@@ -126,7 +126,9 @@ pub fn bla(records: &Records, rms: f64) -> Vec<(usize, Complex<f64>)> {
         }
         count += 1.0;
     }
-    sum.into_iter().map(|(k, s)| (k, s.scale(1.0 / count))).collect()
+    sum.into_iter()
+        .map(|(k, s)| (k, s.scale(1.0 / count)))
+        .collect()
 }
 
 /// The BLA's shape at every level against the one at `reference`.
@@ -145,11 +147,16 @@ pub fn shapes(records: &Records, reference: f64) -> Vec<Shape> {
                 .at(rms)
                 .map(|r| {
                     let (x, y) = (spectrum(&r.input), spectrum(&r.output));
-                    base.iter().map(|(k, b)| divide(divide(y[*k], x[*k]), *b)).collect()
+                    base.iter()
+                        .map(|(k, b)| divide(divide(y[*k], x[*k]), *b))
+                        .collect()
                 })
                 .collect();
             let count = per.len() as f64;
-            let all = per.iter().flatten().fold(Complex::new(0.0, 0.0), |s, r| s + *r);
+            let all = per
+                .iter()
+                .flatten()
+                .fold(Complex::new(0.0, 0.0), |s, r| s + *r);
             let gain = all.scale(1.0 / (count * base.len() as f64));
             // Per band and realisation, the mean ratio over the band's
             // bins; then the mean over realisations and its standard
@@ -172,9 +179,13 @@ pub fn shapes(records: &Records, reference: f64) -> Vec<Shape> {
             let (mut db, mut at, mut deg) = (0.0f64, 0.0, 0.0f64);
             for (band, sums, bins) in bands {
                 let means: Vec<Complex<f64>> = sums.iter().map(|s| s.scale(1.0 / bins)).collect();
-                let m = means.iter().fold(Complex::new(0.0, 0.0), |s, v| s + *v).scale(1.0 / count);
+                let m = means
+                    .iter()
+                    .fold(Complex::new(0.0, 0.0), |s, v| s + *v)
+                    .scale(1.0 / count);
                 let se = if means.len() > 1 {
-                    (means.iter().map(|v| (*v - m).norm_sqr()).sum::<f64>() / (count - 1.0) / count).sqrt()
+                    (means.iter().map(|v| (*v - m).norm_sqr()).sum::<f64>() / (count - 1.0) / count)
+                        .sqrt()
                 } else {
                     0.0
                 };
@@ -234,7 +245,11 @@ impl Solved {
     /// The mean relative error over the records: every level counts the
     /// same, so the clean levels are fitted as well as the driven ones.
     fn total(&self) -> f64 {
-        self.error.iter().map(|r| r.1 / r.2.max(1e-300)).sum::<f64>() / self.error.len().max(1) as f64
+        self.error
+            .iter()
+            .map(|r| r.1 / r.2.max(1e-300))
+            .sum::<f64>()
+            / self.error.len().max(1) as f64
     }
 }
 
@@ -269,13 +284,26 @@ fn place_knots(us: &[Vec<f64>], count: usize) -> Vec<f64> {
     knots
 }
 
-fn solve(data: &[Spectra], band: &[usize], h: &Rational, g: &Rational, knots: usize) -> Option<Solved> {
+fn solve(
+    data: &[Spectra],
+    band: &[usize],
+    h: &Rational,
+    g: &Rational,
+    knots: usize,
+) -> Option<Solved> {
     let n = data[0].x.len();
     let (hb, gb) = (on_bins(h, n), on_bins(g, n));
     // The filtered inputs, and the curve's domain over all of them.
     let us: Vec<Vec<f64>> = data
         .iter()
-        .map(|d| waveform(&d.x.iter().zip(&hb).map(|(a, b)| *a * *b).collect::<Vec<_>>()))
+        .map(|d| {
+            waveform(
+                &d.x.iter()
+                    .zip(&hb)
+                    .map(|(a, b)| *a * *b)
+                    .collect::<Vec<_>>(),
+            )
+        })
         .collect();
     let grid = place_knots(&us, knots);
     let cols = knots + 1;
@@ -295,7 +323,11 @@ fn solve(data: &[Spectra], band: &[usize], h: &Rational, g: &Rational, knots: us
             .collect();
         // Each record weighted by its in-band output power: relative
         // error, level by level.
-        let power: f64 = band.iter().map(|&k| 2.0 * d.y[k].norm_sqr()).sum::<f64>().max(1e-300);
+        let power: f64 = band
+            .iter()
+            .map(|&k| 2.0 * d.y[k].norm_sqr())
+            .sum::<f64>()
+            .max(1e-300);
         let weight = 1.0 / power;
         // DC: the offset's column is n there, and nowhere else.
         let mut row = vec![0.0; cols];
@@ -344,7 +376,10 @@ fn solve(data: &[Spectra], band: &[usize], h: &Rational, g: &Rational, knots: us
 fn normalised(mut r: Rational, band: &[usize], n: usize) -> Rational {
     let peak = band
         .iter()
-        .map(|&k| r.response(std::f64::consts::TAU * k as f64 / n as f64).norm())
+        .map(|&k| {
+            r.response(std::f64::consts::TAU * k as f64 / n as f64)
+                .norm()
+        })
         .fold(0.0f64, f64::max);
     if peak > 0.0 {
         r.gain /= peak;
@@ -363,7 +398,9 @@ pub fn fit(records: &Records, options: &Options) -> Option<Fit> {
     let rate = records.rate;
     let (low, high) = options.band.unwrap_or((records.low_hz, records.high_hz));
     let df = rate / n as f64;
-    let band: Vec<usize> = (1..n / 2).filter(|&k| k as f64 * df >= low && k as f64 * df <= high).collect();
+    let band: Vec<usize> = (1..n / 2)
+        .filter(|&k| k as f64 * df >= low && k as f64 * df <= high)
+        .collect();
     let levels = records.levels();
     let reference = options.bla_rms.unwrap_or(levels[0]);
 
@@ -377,7 +414,8 @@ pub fn fit(records: &Records, options: &Options) -> Option<Fit> {
             weight: 1.0 / k as f64,
         })
         .collect();
-    let (linear, bla_error_db) = Rational::fit_order(&points, options.max_order, options.tolerance_db)?;
+    let (linear, bla_error_db) =
+        Rational::fit_order(&points, options.max_order, options.tolerance_db)?;
 
     // 3: every split.
     let zf = factors(&linear.zeros);
@@ -389,14 +427,21 @@ pub fn fit(records: &Records, options: &Options) -> Option<Fit> {
         Structure::WienerHammerstein => (0..1u32 << count).collect(),
     };
     let split = |mask: u32| {
-        let mut parts: [(Vec<&Factor>, Vec<&Factor>); 2] = [(Vec::new(), Vec::new()), (Vec::new(), Vec::new())];
+        let mut parts: [(Vec<&Factor>, Vec<&Factor>); 2] =
+            [(Vec::new(), Vec::new()), (Vec::new(), Vec::new())];
         for (i, f) in zf.iter().enumerate() {
             parts[usize::from(mask >> i & 1 == 1)].0.push(f);
         }
         for (i, f) in pf.iter().enumerate() {
-            parts[usize::from(mask >> (zf.len() + i) & 1 == 1)].1.push(f);
+            parts[usize::from(mask >> (zf.len() + i) & 1 == 1)]
+                .1
+                .push(f);
         }
-        let h = normalised(Rational::from_factors(1.0, &parts[1].0, &parts[1].1), &band, n);
+        let h = normalised(
+            Rational::from_factors(1.0, &parts[1].0, &parts[1].1),
+            &band,
+            n,
+        );
         let mut g = Rational::from_factors(1.0, &parts[0].0, &parts[0].1);
         g.delay = linear.delay;
         (h, normalised(g, &band, n))

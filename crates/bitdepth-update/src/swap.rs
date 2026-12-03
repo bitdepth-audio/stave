@@ -12,12 +12,18 @@ pub fn swap(staged: &Staged, installed: &Path) -> Result<(), String> {
     use std::ffi::CString;
     use std::os::unix::ffi::OsStrExt;
 
-    let c = |p: &Path| CString::new(p.as_os_str().as_bytes()).map_err(|_| format!("{} has a NUL in its path", p.display()));
+    let c = |p: &Path| {
+        CString::new(p.as_os_str().as_bytes())
+            .map_err(|_| format!("{} has a NUL in its path", p.display()))
+    };
     let (from, to) = (c(&staged.app)?, c(installed)?);
     // SAFETY: both are NUL-terminated paths that outlive the call.
     let rc = unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), libc::RENAME_SWAP) };
     if rc != 0 {
-        return Err(format!("could not swap in the update: {}", std::io::Error::last_os_error()));
+        return Err(format!(
+            "could not swap in the update: {}",
+            std::io::Error::last_os_error()
+        ));
     }
     // The old app now sits where the new one was staged.
     let _ = std::fs::remove_dir_all(&staged.app);
@@ -30,7 +36,10 @@ pub fn swap(staged: &Staged, installed: &Path) -> Result<(), String> {
 /// Not a Mac: `renamex_np` is macOS-only, and so are Bloom's updates.
 #[cfg(not(target_os = "macos"))]
 pub fn swap(_staged: &Staged, installed: &Path) -> Result<(), String> {
-    Err(format!("cannot swap in {}: in-app updates are macOS-only", installed.display()))
+    Err(format!(
+        "cannot swap in {}: in-app updates are macOS-only",
+        installed.display()
+    ))
 }
 
 /// Open `app` once this process has exited (a waiting shell does it, so

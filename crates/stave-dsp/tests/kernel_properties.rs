@@ -2,8 +2,8 @@
 //! instantiated with probe leaves, every invariant asserted headless.
 
 use core::num::NonZeroU32;
-use stave_dsp::{Loop, Oversampled2x, Par2, PerChannel, Serial, Stage, Tail};
 use stave_dsp::units::ms;
+use stave_dsp::{Loop, Oversampled2x, Par2, PerChannel, Serial, Stage, Tail};
 
 /// Zero-latency gain leaf.
 struct Gain(f32);

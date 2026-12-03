@@ -4,8 +4,8 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use crate::instance::{Instance, Layout, PluginMessage, StateError, Tail, TapReading};
 use crate::param::{Param, ParamError};
-use crate::instance::{Instance, Layout, PluginMessage, TapReading, StateError, Tail};
 use stave_core::Event;
 
 pub(super) struct Logged {

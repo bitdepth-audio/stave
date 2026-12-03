@@ -22,9 +22,11 @@ use bitdepth_engine::automation::{Lane, LaneReader, LaneWriter};
 use bitdepth_engine::{Gain, GraphDesc, MeterTap, NodeId, PeakMeter, Processor, RecordTap};
 
 use crate::automation::MAX_POINTS;
-use crate::prefs::IoSetup;
-use crate::processors::{Fader, Law, Metronome, Pick, Place, Playlist, Region, ScanReport, Scanner};
 use crate::media::Library;
+use crate::prefs::IoSetup;
+use crate::processors::{
+    Fader, Law, Metronome, Pick, Place, Playlist, Region, ScanReport, Scanner,
+};
 use crate::session::{gain, Kind, Monitor, PluginInput, Track};
 
 pub const INPUT: NodeId = NodeId(1);
@@ -49,7 +51,9 @@ pub fn meter(track: u32) -> NodeId {
 /// A node whose processor depends on `parts` (channels, latency): when
 /// they change it is a new node, so a fresh processor replaces the old.
 fn keyed(track: u32, role: u32, parts: &[u64]) -> NodeId {
-    let h = parts.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, v| (h ^ v).wrapping_mul(0x0100_0000_01b3));
+    let h = parts.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, v| {
+        (h ^ v).wrapping_mul(0x0100_0000_01b3)
+    });
     node(track, (role << 24) | (h as u32 & 0x00ff_ffff))
 }
 fn chans(c: &[usize]) -> Vec<u64> {
@@ -96,7 +100,14 @@ fn tap(track: u32, take: u32) -> NodeId {
 fn playlist(track: u32, regions: &[Region]) -> NodeId {
     let mut h = 0xcbf2_9ce4_8422_2325u64;
     for r in regions {
-        for v in [r.start, r.offset, r.len, r.fade_in, r.fade_out, Arc::as_ptr(&r.audio) as *const u8 as u64] {
+        for v in [
+            r.start,
+            r.offset,
+            r.len,
+            r.fade_in,
+            r.fade_out,
+            Arc::as_ptr(&r.audio) as *const u8 as u64,
+        ] {
             h = (h ^ v).wrapping_mul(0x0100_0000_01b3);
         }
     }
@@ -153,7 +164,9 @@ pub struct Build<'a> {
 pub fn monitoring(t: &Track, playback: bool) -> bool {
     // An armed track with nothing recorded yet keeps its input on playback
     // too, so you can play along before the first take.
-    t.kind == Kind::Audio && (t.monitor == Monitor::In || (t.monitor == Monitor::Auto && t.arm && (!playback || t.clips.is_empty())))
+    t.kind == Kind::Audio
+        && (t.monitor == Monitor::In
+            || (t.monitor == Monitor::Auto && t.arm && (!playback || t.clips.is_empty())))
 }
 
 /// Who is soloed, for solo-in-place: soloing a track keeps its sends
@@ -168,19 +181,40 @@ pub struct Solo<'a> {
 
 impl<'a> Solo<'a> {
     pub fn of(tracks: &'a [Track]) -> Self {
-        Solo { all: tracks, tracks: tracks.iter().any(|t| t.solo && !t.is_return() && t.parked_plugin_input.is_none()), returns: tracks.iter().any(|t| t.solo && t.is_return()) }
+        Solo {
+            all: tracks,
+            tracks: tracks
+                .iter()
+                .any(|t| t.solo && !t.is_return() && t.parked_plugin_input.is_none()),
+            returns: tracks.iter().any(|t| t.solo && t.is_return()),
+        }
     }
 
     fn switches(self, t: &Track) -> (bool, bool) {
-        if t.parked_plugin_input.is_some() { return (true, false); }
-        let source = t.plugin_input.and_then(|input| self.all.iter().find(|s| s.id == input.track && s.split_instrument().is_some_and(|i| i.uid == input.insert)));
-        (t.mute || source.is_some_and(|s| s.mute), t.solo || source.is_some_and(|s| s.solo))
+        if t.parked_plugin_input.is_some() {
+            return (true, false);
+        }
+        let source = t.plugin_input.and_then(|input| {
+            self.all.iter().find(|s| {
+                s.id == input.track && s.split_instrument().is_some_and(|i| i.uid == input.insert)
+            })
+        });
+        (
+            t.mute || source.is_some_and(|s| s.mute),
+            t.solo || source.is_some_and(|s| s.solo),
+        )
     }
 
     /// Whether `t`'s own output reaches Main.
     fn main(self, t: &Track) -> bool {
         let (mute, solo) = self.switches(t);
-        !mute && (solo || if t.is_return() { !self.returns } else { !(self.tracks || self.returns) })
+        !mute
+            && (solo
+                || if t.is_return() {
+                    !self.returns
+                } else {
+                    !(self.tracks || self.returns)
+                })
     }
 
     /// Whether `t`'s sends feed the returns.
@@ -191,25 +225,45 @@ impl<'a> Solo<'a> {
 
     /// `t`'s fader gate: 1 if mute and solo let it reach Main.
     pub fn fader_gate(self, t: &Track) -> f32 {
-        if self.main(t) { 1.0 } else { 0.0 }
+        if self.main(t) {
+            1.0
+        } else {
+            0.0
+        }
     }
 
     /// `t`'s send gate: 1 if mute and solo let its sends feed the returns.
     pub fn send_gate(self, t: &Track) -> f32 {
-        if self.sends(t) { 1.0 } else { 0.0 }
+        if self.sends(t) {
+            1.0
+        } else {
+            0.0
+        }
     }
 }
 
 /// The device channels of a track's input port (the first port if it
 /// names none or one this device lacks).
 pub fn input_channels(t: &Track, io: &IoSetup, device: usize) -> Vec<usize> {
-    let port = t.input.as_deref().and_then(|n| io.input(n)).or(io.inputs.first());
-    port.map(|p| p.channels.iter().copied().filter(|c| *c < device).collect()).unwrap_or_default()
+    let port = t
+        .input
+        .as_deref()
+        .and_then(|n| io.input(n))
+        .or(io.inputs.first());
+    port.map(|p| p.channels.iter().copied().filter(|c| *c < device).collect())
+        .unwrap_or_default()
 }
 
 impl Build<'_> {
     /// Add `id`: a fresh processor if it is new, else keep the running one.
-    fn put(&mut self, g: &mut GraphDesc, id: NodeId, ins: usize, outs: usize, make: impl FnOnce(&mut Self) -> Box<dyn Processor>) {
+    fn put(
+        &mut self,
+        g: &mut GraphDesc,
+        id: NodeId,
+        ins: usize,
+        outs: usize,
+        make: impl FnOnce(&mut Self) -> Box<dyn Processor>,
+    ) {
         if self.running.contains(&id) {
             g.keep(id, ins, outs);
         } else {
@@ -227,19 +281,35 @@ impl Build<'_> {
             .iter()
             .filter_map(|c| {
                 let m = self.media.get(c.source().as_ref())?;
-                Some(Region { audio: m.audio.clone(), start: at(c.start * 60.0 / self.tempo), offset: at(c.offset), len: at(c.length), fade_in: at(c.fade_in), fade_out: at(c.fade_out) })
+                Some(Region {
+                    audio: m.audio.clone(),
+                    start: at(c.start * 60.0 / self.tempo),
+                    offset: at(c.offset),
+                    len: at(c.length),
+                    fade_in: at(c.fade_in),
+                    fade_out: at(c.fade_out),
+                })
             })
             .collect()
     }
 
     /// Track `track`'s record tap for take `take`, `width` channels wide,
     /// if it is (or just became) part of the graph.
-    fn record_tap(&mut self, g: &mut GraphDesc, track: u32, take: u32, width: usize) -> Option<NodeId> {
+    fn record_tap(
+        &mut self,
+        g: &mut GraphDesc,
+        track: u32,
+        take: u32,
+        width: usize,
+    ) -> Option<NodeId> {
         let id = tap(track, take);
         if self.running.contains(&id) {
             g.keep(id, width, width);
         } else {
-            let rt = self.take.as_mut().and_then(|(_, taps)| taps.remove(&track))?;
+            let rt = self
+                .take
+                .as_mut()
+                .and_then(|(_, taps)| taps.remove(&track))?;
             g.add(id, width, width, rt);
         }
         g.set_live(id, true);
@@ -262,28 +332,72 @@ impl Build<'_> {
 
     fn meter(&mut self, g: &mut GraphDesc, id: NodeId, ch: usize) {
         self.put(g, id, ch, ch, |b| {
-            let m = b.meters.entry(id).or_insert_with(|| Arc::new(PeakMeter::new())).clone();
+            let m = b
+                .meters
+                .entry(id)
+                .or_insert_with(|| Arc::new(PeakMeter::new()))
+                .clone();
             Box::new(MeterTap::new(m))
         });
     }
 
     #[cfg(test)]
     /// A bare main bus (no safety limiter), so tests see the graph's exact samples.
-    pub fn graph(self)->GraphDesc { self.graph_with_strip(crate::channel_strip::Master{limiter:false,..Default::default()},None) }
-    fn strip(&mut self,g:&mut GraphDesc,track:u32,s:crate::channel_strip::Settings,from:NodeId)->NodeId {
-        if !s.active(){return from}
-        let id=keyed(track,0x0c,&s.key());
-        self.put(g,id,2,2,|_|Box::new(crate::channel_strip::Strip::new(s)));
-        g.connect(from,id);id
+    pub fn graph(self) -> GraphDesc {
+        self.graph_with_strip(
+            crate::channel_strip::Master {
+                limiter: false,
+                ..Default::default()
+            },
+            None,
+        )
     }
-    fn pitch_tap(&mut self, g: &mut GraphDesc, track: u32, feed: &Arc<crate::channel_strip::PitchFeed>, from: NodeId, width: usize, channels: [usize; 2]) {
-        let parts = [Arc::as_ptr(feed) as usize as u64, width as u64, channels[0] as u64, channels[1] as u64];
+    fn strip(
+        &mut self,
+        g: &mut GraphDesc,
+        track: u32,
+        s: crate::channel_strip::Settings,
+        from: NodeId,
+    ) -> NodeId {
+        if !s.active() {
+            return from;
+        }
+        let id = keyed(track, 0x0c, &s.key());
+        self.put(g, id, 2, 2, |_| {
+            Box::new(crate::channel_strip::Strip::new(s))
+        });
+        g.connect(from, id);
+        id
+    }
+    fn pitch_tap(
+        &mut self,
+        g: &mut GraphDesc,
+        track: u32,
+        feed: &Arc<crate::channel_strip::PitchFeed>,
+        from: NodeId,
+        width: usize,
+        channels: [usize; 2],
+    ) {
+        let parts = [
+            Arc::as_ptr(feed) as usize as u64,
+            width as u64,
+            channels[0] as u64,
+            channels[1] as u64,
+        ];
         let id = keyed(track, 0x0d, &parts);
-        self.put(g, id, width, 1, |_| Box::new(crate::channel_strip::PitchTap::new(feed.clone(), channels)));
+        self.put(g, id, width, 1, |_| {
+            Box::new(crate::channel_strip::PitchTap::new(feed.clone(), channels))
+        });
         g.connect(from, id).set_live(id, true);
     }
-    pub fn graph_with_strip(mut self,master:crate::channel_strip::Master,mut tuner:Option<(u32,Arc<crate::channel_strip::PitchFeed>)>)->GraphDesc {
-        if self.taps.is_some(){tuner=None;}
+    pub fn graph_with_strip(
+        mut self,
+        master: crate::channel_strip::Master,
+        mut tuner: Option<(u32, Arc<crate::channel_strip::PitchFeed>)>,
+    ) -> GraphDesc {
+        if self.taps.is_some() {
+            tuner = None;
+        }
 
         let mut g = GraphDesc::new();
         let n_in = self.input_channels.max(1);
@@ -295,7 +409,9 @@ impl Build<'_> {
         self.put(&mut g, OUTPUT, n_out, n_out, |_| Box::new(Gain::new(1.0)));
         g.set_output(OUTPUT);
         let main = gain(self.main_db);
-        self.put(&mut g, MAIN, 2, 2, |_| Box::new(Fader::new(main, master.pan, 1.0, Law::Volume)));
+        self.put(&mut g, MAIN, 2, 2, |_| {
+            Box::new(Fader::new(main, master.pan, 1.0, Law::Volume))
+        });
         self.meter(&mut g, MAIN_METER, 2);
         let main_out = self.io.main.clone();
         let mp = place(0, 0x06, &main_out);
@@ -304,18 +420,28 @@ impl Build<'_> {
         // The safety limiter sits after the main fader, before the meter, the
         // device and the export tap, so all three see what it lets through.
         let limited = if master.limiter {
-            let id = keyed(0, 0x0e, &[u64::from(master.ceiling_db.to_bits()), u64::from(rendering)]);
+            let id = keyed(
+                0,
+                0x0e,
+                &[u64::from(master.ceiling_db.to_bits()), u64::from(rendering)],
+            );
             let ceiling = master.ceiling_db;
-            self.put(&mut g, id, 2, 2, |_| Box::new(crate::channel_strip::MainLimiter::new(ceiling, !rendering)));
+            self.put(&mut g, id, 2, 2, |_| {
+                Box::new(crate::channel_strip::MainLimiter::new(ceiling, !rendering))
+            });
             g.connect(MAIN, id);
             id
         } else {
             MAIN
         };
-        g.connect(limited, MAIN_METER).connect(MAIN_METER, mp).connect(mp, OUTPUT);
+        g.connect(limited, MAIN_METER)
+            .connect(MAIN_METER, mp)
+            .connect(mp, OUTPUT);
         self.tap(&mut g, crate::export::Point::Main, MAIN_METER);
         let (on, per_bar, note) = self.metronome;
-        self.put(&mut g, METRONOME, 0, 2, |_| Box::new(Metronome::new(on, per_bar, note)));
+        self.put(&mut g, METRONOME, 0, 2, |_| {
+            Box::new(Metronome::new(on, per_bar, note))
+        });
         let main_tuner = tuner.as_ref().filter(|(id, _)| *id == u32::MAX);
         let main_input = if master.strip.active() || main_tuner.is_some() {
             let mix = node(0, 11);
@@ -333,8 +459,12 @@ impl Build<'_> {
             g.connect(METRONOME, main_input);
         }
         if let Some(report) = self.scan.clone() {
-            self.put(&mut g, SCANNER, n_in, n_out, |_| Box::new(Scanner::new(report)));
-            g.connect(INPUT, SCANNER).connect(SCANNER, OUTPUT).set_live(SCANNER, true);
+            self.put(&mut g, SCANNER, n_in, n_out, |_| {
+                Box::new(Scanner::new(report))
+            });
+            g.connect(INPUT, SCANNER)
+                .connect(SCANNER, OUTPUT)
+                .set_live(SCANNER, true);
         }
         if self.probing {
             let present = if self.running.contains(&PROBE) {
@@ -347,7 +477,9 @@ impl Build<'_> {
                 false
             };
             if present {
-                g.connect(INPUT, PROBE).connect(PROBE, OUTPUT).set_live(PROBE, true);
+                g.connect(INPUT, PROBE)
+                    .connect(PROBE, OUTPUT)
+                    .set_live(PROBE, true);
             }
         }
 
@@ -355,7 +487,9 @@ impl Build<'_> {
         // before the tracks so a receiver may sit above or below the MIDI track.
         let mut pairs = HashSet::new();
         for source in self.tracks {
-            let Some(ins) = source.split_instrument() else { continue };
+            let Some(ins) = source.split_instrument() else {
+                continue;
+            };
             let id = plugin(ins.uid);
             let width = usize::from(ins.stereo_outputs) * 2;
             // A plugin just (re)opened replaces the running one, as below.
@@ -367,25 +501,45 @@ impl Build<'_> {
                 continue;
             }
             let active = !ins.bypass && source.frozen.is_none();
-            if !active { g.park(id); }
+            if !active {
+                g.park(id);
+            }
             // Do not connect a stereo copy to the MIDI source's fader or sends.
             for bus in 0..ins.stereo_outputs {
-                let input = PluginInput { track: source.id, insert: ins.uid, bus };
+                let input = PluginInput {
+                    track: source.id,
+                    insert: ins.uid,
+                    bus,
+                };
                 let selector = pair_node(input);
                 let left = usize::from(bus) * 2;
-                self.put(&mut g, selector, width, 2, |_| Box::new(Pick::new(vec![left, left + 1])));
+                self.put(&mut g, selector, width, 2, |_| {
+                    Box::new(Pick::new(vec![left, left + 1]))
+                });
                 // A bypass during a take leaves each tap recording stereo silence.
-                if active { g.connect(id, selector); }
+                if active {
+                    g.connect(id, selector);
+                }
                 pairs.insert(input);
             }
         }
         let solo = Solo::of(self.tracks);
-        let returns: Vec<(u32, bool)> = self.tracks.iter().filter(|t| t.is_return()).map(|t| (t.id, t.pre)).collect();
+        let returns: Vec<(u32, bool)> = self
+            .tracks
+            .iter()
+            .filter(|t| t.is_return())
+            .map(|t| (t.id, t.pre))
+            .collect();
         for t in self.tracks {
             let (j, f, m) = (junction(t.id), fader(t.id), meter(t.id));
             let (level, pan, gate) = (gain(t.volume_db), t.pan, solo.fader_gate(t));
             self.put(&mut g, j, 2, 2, |_| Box::new(Gain::new(1.0)));
-            self.put(&mut g, f, 2, 2, |b| Box::new(Fader::new(level, pan, gate, Law::Volume).automated(Some(b.lane(f, 0)), Some(b.lane(f, 1)))));
+            self.put(&mut g, f, 2, 2, |b| {
+                Box::new(
+                    Fader::new(level, pan, gate, Law::Volume)
+                        .automated(Some(b.lane(f, 0)), Some(b.lane(f, 1))),
+                )
+            });
             self.meter(&mut g, m, 2);
             g.connect(f, m);
             self.tap(&mut g, crate::export::Point::Stem(t.id), m);
@@ -434,9 +588,15 @@ impl Build<'_> {
                     }
                 }
             }
-            if t.parked_plugin_input.is_some() { continue; }
+            if t.parked_plugin_input.is_some() {
+                continue;
+            }
             // A take printed through the chain is tapped at its end.
-            let take = self.take.as_ref().map(|(n, _)| *n).filter(|_| t.arm && !t.is_return());
+            let take = self
+                .take
+                .as_ref()
+                .map(|(n, _)| *n)
+                .filter(|_| t.arm && !t.is_return());
             if let (Some(n), true) = (take, t.print) {
                 if let Some(id) = self.record_tap(&mut g, t.id, n, 2) {
                     g.connect(last, id);
@@ -462,18 +622,34 @@ impl Build<'_> {
                     self.pitch_tap(&mut g, t.id, feed, clean, 2, [0, 1]);
                 }
             }
-            last=self.strip(&mut g,t.id,t.strip,last);
+            last = self.strip(&mut g, t.id, t.strip, last);
             // Through outboard gear (out of one port, back on another) or straight to the fader.
-            let insert = t.insert.as_ref().and_then(|i| Some((self.io.output(&i.send)?.channels.clone(), self.io.input(&i.ret)?.channels.clone(), i.latency)));
+            let insert = t.insert.as_ref().and_then(|i| {
+                Some((
+                    self.io.output(&i.send)?.channels.clone(),
+                    self.io.input(&i.ret)?.channels.clone(),
+                    i.latency,
+                ))
+            });
             match insert {
                 Some((send_ch, ret_ch, latency)) => {
-                    let latency = if latency > 0 { latency } else { self.round_trip };
+                    let latency = if latency > 0 {
+                        latency
+                    } else {
+                        self.round_trip
+                    };
                     let out = place(t.id, 0x07, &send_ch);
                     self.put(&mut g, out, 2, n_out, |_| Box::new(Place::new(send_ch)));
                     let back = insert_return(t.id, &ret_ch, latency);
                     let width = ret_ch.len().max(1);
-                    self.put(&mut g, back, n_in, width, |_| Box::new(Pick::returning(ret_ch, latency)));
-                    g.connect(last, out).connect(out, OUTPUT).connect(INPUT, back).connect(back, f).set_live(back, true);
+                    self.put(&mut g, back, n_in, width, |_| {
+                        Box::new(Pick::returning(ret_ch, latency))
+                    });
+                    g.connect(last, out)
+                        .connect(out, OUTPUT)
+                        .connect(INPUT, back)
+                        .connect(back, f)
+                        .set_live(back, true);
                 }
                 None => {
                     g.connect(last, f);
@@ -485,8 +661,14 @@ impl Build<'_> {
             for &(ret, pre) in returns.iter().skip(own.map_or(0, |i| i + 1)) {
                 let id = send(t.id, ret);
                 let (amount, gate) = (gain(t.send_db(ret)), solo.send_gate(t));
-                self.put(&mut g, id, 2, 2, |b| Box::new(Fader::new(amount, 0.0, gate, Law::Send).automated(Some(b.lane(id, 0)), None)));
-                g.connect(if pre { last } else { f }, id).connect(id, junction(ret));
+                self.put(&mut g, id, 2, 2, |b| {
+                    Box::new(
+                        Fader::new(amount, 0.0, gate, Law::Send)
+                            .automated(Some(b.lane(id, 0)), None),
+                    )
+                });
+                g.connect(if pre { last } else { f }, id)
+                    .connect(id, junction(ret));
             }
             // A MIDI track's sound is its instrument (its notes come from the sequencer it is wrapped in).
             if t.is_return() || t.kind == Kind::Midi || frozen.is_some() {
@@ -509,7 +691,9 @@ impl Build<'_> {
                             from = id;
                         }
                     }
-                    if listen { g.connect(from, j); }
+                    if listen {
+                        g.connect(from, j);
+                    }
                 }
             } else if listen || take.is_some() {
                 let picked = input_channels(t, self.io, self.input_channels);
@@ -525,7 +709,10 @@ impl Build<'_> {
                     }
                 }
                 if listen {
-                    g.connect(from, j).set_live(j, true).set_live(f, true).set_live(m, true);
+                    g.connect(from, j)
+                        .set_live(j, true)
+                        .set_live(f, true)
+                        .set_live(m, true);
                 }
             }
             if !t.clips.is_empty() && !listen {
@@ -558,18 +745,39 @@ mod tests {
 
     #[test]
     fn solo_in_place_keeps_the_soloed_tracks_sends() {
-        let tracks = vec![track(1, Kind::Audio, true), track(2, Kind::Audio, false), track(3, Kind::Return, false)];
+        let tracks = vec![
+            track(1, Kind::Audio, true),
+            track(2, Kind::Audio, false),
+            track(3, Kind::Return, false),
+        ];
         let s = Solo::of(&tracks);
-        assert_eq!((s.fader_gate(&tracks[0]), s.send_gate(&tracks[0])), (1.0, 1.0));
-        assert_eq!((s.fader_gate(&tracks[1]), s.send_gate(&tracks[1])), (0.0, 0.0));
-        assert_eq!(s.fader_gate(&tracks[2]), 1.0, "returns stay audible when a track is soloed");
+        assert_eq!(
+            (s.fader_gate(&tracks[0]), s.send_gate(&tracks[0])),
+            (1.0, 1.0)
+        );
+        assert_eq!(
+            (s.fader_gate(&tracks[1]), s.send_gate(&tracks[1])),
+            (0.0, 0.0)
+        );
+        assert_eq!(
+            s.fader_gate(&tracks[2]),
+            1.0,
+            "returns stay audible when a track is soloed"
+        );
     }
 
     #[test]
     fn soloing_a_return_keeps_every_send_feeding_it() {
-        let tracks = vec![track(1, Kind::Audio, false), track(2, Kind::Return, true), track(3, Kind::Return, false)];
+        let tracks = vec![
+            track(1, Kind::Audio, false),
+            track(2, Kind::Return, true),
+            track(3, Kind::Return, false),
+        ];
         let s = Solo::of(&tracks);
-        assert_eq!((s.fader_gate(&tracks[0]), s.send_gate(&tracks[0])), (0.0, 1.0));
+        assert_eq!(
+            (s.fader_gate(&tracks[0]), s.send_gate(&tracks[0])),
+            (0.0, 1.0)
+        );
         assert_eq!(s.fader_gate(&tracks[1]), 1.0);
         assert_eq!(s.fader_gate(&tracks[2]), 0.0);
     }

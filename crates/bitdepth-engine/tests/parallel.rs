@@ -29,7 +29,9 @@ fn random_graph(seed: u64) -> GraphDesc {
     let mut has_succ = vec![false; n];
     let mut edges = Vec::new();
     for v in 0..n {
-        let mut preds: Vec<usize> = (0..r.below(4).min(v as u64)).map(|_| r.below(v as u64) as usize).collect();
+        let mut preds: Vec<usize> = (0..r.below(4).min(v as u64))
+            .map(|_| r.below(v as u64) as usize)
+            .collect();
         preds.sort_unstable();
         preds.dedup();
         let width = 1 + r.below(2) as usize;
@@ -40,8 +42,18 @@ fn random_graph(seed: u64) -> GraphDesc {
             let ins = 1 + r.below(2) as usize;
             match r.below(3) {
                 0 => g.add(id, ins, width, Gain::new(0.25 + r.below(8) as f32 * 0.125)),
-                1 => g.add(id, ins, width, Latent::new(width, [0, 3, 64, 150][r.below(4) as usize])),
-                _ => g.add(id, ins, width, OnePole::new(0.1 + r.below(5) as f32 * 0.15, width)),
+                1 => g.add(
+                    id,
+                    ins,
+                    width,
+                    Latent::new(width, [0, 3, 64, 150][r.below(4) as usize]),
+                ),
+                _ => g.add(
+                    id,
+                    ins,
+                    width,
+                    OnePole::new(0.1 + r.below(5) as f32 * 0.15, width),
+                ),
             };
             for &u in &preds {
                 edges.push((u, v));
@@ -81,17 +93,38 @@ fn render_with(exec: ExecMode, seed: u64) -> Vec<u32> {
 #[test]
 fn parallel_matches_serial_bit_for_bit() {
     let modes = [
-        ExecMode::Parallel { workers: 1, wait: WaitStrategy::Spin },
-        ExecMode::Parallel { workers: 4, wait: WaitStrategy::Spin },
-        ExecMode::Parallel { workers: 3, wait: WaitStrategy::SpinYield },
-        ExecMode::Parallel { workers: 4, wait: WaitStrategy::HYBRID },
-        ExecMode::Parallel { workers: 2, wait: WaitStrategy::Park },
+        ExecMode::Parallel {
+            workers: 1,
+            wait: WaitStrategy::Spin,
+        },
+        ExecMode::Parallel {
+            workers: 4,
+            wait: WaitStrategy::Spin,
+        },
+        ExecMode::Parallel {
+            workers: 3,
+            wait: WaitStrategy::SpinYield,
+        },
+        ExecMode::Parallel {
+            workers: 4,
+            wait: WaitStrategy::HYBRID,
+        },
+        ExecMode::Parallel {
+            workers: 2,
+            wait: WaitStrategy::Park,
+        },
     ];
     for seed in 1..=24u64 {
         let serial = render_with(ExecMode::Serial, seed);
-        assert!(serial.iter().any(|&b| b != 0), "seed {seed}: graph produced silence");
+        assert!(
+            serial.iter().any(|&b| b != 0),
+            "seed {seed}: graph produced silence"
+        );
         for mode in modes {
-            assert!(render_with(mode, seed) == serial, "seed {seed} {mode:?} differs from serial");
+            assert!(
+                render_with(mode, seed) == serial,
+                "seed {seed} {mode:?} differs from serial"
+            );
         }
     }
 }

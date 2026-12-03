@@ -101,14 +101,37 @@ mod tests {
 
     #[test]
     fn the_sustain_pedal_holds_a_released_note_until_it_lifts() {
-        let mut rack: VoiceRack<Gate, 4> = VoiceRack::new(stave_dsp::Steal::Oldest, |_| Gate::default());
+        let mut rack: VoiceRack<Gate, 4> =
+            VoiceRack::new(stave_dsp::Steal::Oldest, |_| Gate::default());
         rack.prepare(48_000.0);
         let mut x = Expression::new();
-        let pedal = |down: bool| Event::expression(0, ExpressionEvent::new(ExpressionKind::Cc { cc: 64, value: if down { 1.0 } else { 0.0 } }));
+        let pedal = |down: bool| {
+            Event::expression(
+                0,
+                ExpressionEvent::new(ExpressionKind::Cc {
+                    cc: 64,
+                    value: if down { 1.0 } else { 0.0 },
+                }),
+            )
+        };
         let key = |k: i16| f32::from(k);
-        assert!(play(&mut rack, &mut x, &Event::note(0, NoteEvent::on(60, 1.0)), key).is_some(), "an on reports itself");
+        assert!(
+            play(
+                &mut rack,
+                &mut x,
+                &Event::note(0, NoteEvent::on(60, 1.0)),
+                key
+            )
+            .is_some(),
+            "an on reports itself"
+        );
         play(&mut rack, &mut x, &pedal(true), key);
-        play(&mut rack, &mut x, &Event::note(0, NoteEvent::off(60, 0.0)), key);
+        play(
+            &mut rack,
+            &mut x,
+            &Event::note(0, NoteEvent::off(60, 0.0)),
+            key,
+        );
         assert_eq!(rack.active_voices(), 1, "held by the pedal");
         play(&mut rack, &mut x, &pedal(false), key);
         assert_eq!(rack.active_voices(), 0, "released at the lift");

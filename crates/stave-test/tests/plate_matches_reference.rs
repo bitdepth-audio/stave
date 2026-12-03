@@ -44,16 +44,22 @@ impl Challenge {
         let eta0 = 3.0 * 10f64.ln() / self.tau0;
         let eta1 = 3.0 * 10f64.ln() / (w1 * w1) * (self.tau0 - self.tau1) / (self.tau0 * self.tau1);
         let bound = |l: f64| {
-            (l / PI * ((-self.t0 + (self.t0 * self.t0 + 4.0 * max * max * mu * d).sqrt()) / (2.0 * d)).sqrt()).floor() as u32
+            (l / PI
+                * ((-self.t0 + (self.t0 * self.t0 + 4.0 * max * max * mu * d).sqrt()) / (2.0 * d))
+                    .sqrt())
+            .floor() as u32
         };
         let phi = |m: u32, n: u32, p: (f64, f64)| {
-            2.0 / (self.lx * self.ly).sqrt() * (f64::from(m) * PI * p.0).sin() * (f64::from(n) * PI * p.1).sin()
+            2.0 / (self.lx * self.ly).sqrt()
+                * (f64::from(m) * PI * p.0).sin()
+                * (f64::from(n) * PI * p.1).sin()
         };
         let t = 1.0 / self.rate;
         let mut rows = Vec::new();
         for m in 1..=bound(self.lx) {
             for n in 1..=bound(self.ly) {
-                let g = (f64::from(m) * PI / self.lx).powi(2) + (f64::from(n) * PI / self.ly).powi(2);
+                let g =
+                    (f64::from(m) * PI / self.lx).powi(2) + (f64::from(n) * PI / self.ly).powi(2);
                 // Eq. 8.
                 let omega = (g * (self.t0 + d * g) / mu).sqrt();
                 if omega > max {
@@ -61,7 +67,12 @@ impl Challenge {
                 }
                 let sigma = eta0 + eta1 * omega * omega;
                 // Eq. 13.
-                let b = 4.0 * t * t * phi(m, n, self.input) * phi(m, n, self.output) * (-sigma * t).exp()
+                let b = 4.0
+                    * t
+                    * t
+                    * phi(m, n, self.input)
+                    * phi(m, n, self.output)
+                    * (-sigma * t).exp()
                     / (mu * self.lx * self.ly);
                 rows.push((m, n, omega, sigma, b));
             }
@@ -75,9 +86,14 @@ impl Challenge {
             height: self.ly,
             thickness: self.h,
             tension: self.t0,
-            material: Material { density: self.rho, young: self.e, poisson: self.nu },
+            material: Material {
+                density: self.rho,
+                young: self.e,
+                poisson: self.nu,
+            },
         };
-        let loss = Loss::two_point(hz(0.0), seconds(self.tau0), hz(500.0), seconds(self.tau1)).unwrap();
+        let loss =
+            Loss::two_point(hz(0.0), seconds(self.tau0), hz(500.0), seconds(self.tau1)).unwrap();
         let mut p = Plate::new(geometry, loss);
         p.set_bandwidth(hz(10_000.0));
         p.set_drive(Point::new(self.input.0, self.input.1));
@@ -146,19 +162,31 @@ fn modes_match_the_dafx26_model() {
         let mu = c.rho * c.h;
         let mut worst = [0.0f64; 3];
         for &(m, n, omega, sigma, b) in &want {
-            let got = p.modes().iter().find(|x| x.m == m && x.n == n).expect("mode present");
+            let got = p
+                .modes()
+                .iter()
+                .find(|x| x.m == m && x.n == n)
+                .expect("mode present");
             // The update's gain from the model's own mode: eq. 13.
-            let gain = 4.0 * t * t * got.drive * got.pickups[0] * (-got.sigma * t).exp() / (mu * c.lx * c.ly);
+            let gain = 4.0 * t * t * got.drive * got.pickups[0] * (-got.sigma * t).exp()
+                / (mu * c.lx * c.ly);
             let errs = [
                 (got.natural / omega - 1.0).abs(),
                 (got.sigma / sigma - 1.0).abs(),
-                if b == 0.0 { gain.abs() } else { (gain / b - 1.0).abs() },
+                if b == 0.0 {
+                    gain.abs()
+                } else {
+                    (gain / b - 1.0).abs()
+                },
             ];
             for (w, e) in worst.iter_mut().zip(errs) {
                 *w = w.max(e);
             }
         }
-        assert!(worst[0] < 1e-12 && worst[1] < 1e-12 && worst[2] < 1e-9, "{worst:?}");
+        assert!(
+            worst[0] < 1e-12 && worst[1] < 1e-12 && worst[2] < 1e-9,
+            "{worst:?}"
+        );
         eprintln!(
             "{} modes ({} × {} m): frequency {:.1e}, decay {:.1e}, gain {:.1e}",
             want.len(),
@@ -176,7 +204,14 @@ fn modes_match_the_dafx26_model() {
 /// ISO 3382 does.
 fn predicted_t30(modes: &[(f64, f64)]) -> f64 {
     let total: f64 = modes.iter().map(|m| m.0).sum();
-    let db = |t: f64| 10.0 * (modes.iter().map(|&(e, s)| e * (-2.0 * s * t).exp()).sum::<f64>() / total).log10();
+    let db = |t: f64| {
+        10.0 * (modes
+            .iter()
+            .map(|&(e, s)| e * (-2.0 * s * t).exp())
+            .sum::<f64>()
+            / total)
+            .log10()
+    };
     let dt = 1e-3;
     let points: Vec<(f64, f64)> = (0..200_000)
         .map(|i| i as f64 * dt)
@@ -185,8 +220,12 @@ fn predicted_t30(modes: &[(f64, f64)]) -> f64 {
         .take_while(|p| p.1 > -35.0)
         .collect();
     let n = points.len() as f64;
-    let (sx, sy) = points.iter().fold((0.0, 0.0), |a, p| (a.0 + p.0, a.1 + p.1));
-    let (sxx, sxy) = points.iter().fold((0.0, 0.0), |a, p| (a.0 + p.0 * p.0, a.1 + p.0 * p.1));
+    let (sx, sy) = points
+        .iter()
+        .fold((0.0, 0.0), |a, p| (a.0 + p.0, a.1 + p.1));
+    let (sxx, sxy) = points
+        .iter()
+        .fold((0.0, 0.0), |a, p| (a.0 + p.0 * p.0, a.1 + p.0 * p.1));
     let slope = (n * sxy - sx * sy) / (n * sxx - sx * sx);
     -60.0 / slope
 }
@@ -228,7 +267,13 @@ fn impulse_response(p: &mut Plate, seconds: f64, rate: f64) -> Vec<f32> {
 fn octave_decay_follows_the_loss_law() {
     let rate = 48_000.0;
     let loss = Loss::two_point(hz(0.0), seconds(4.0), hz(4_000.0), seconds(0.4)).unwrap();
-    let geometry = Geometry { width: 1.0, height: 0.7, thickness: 1e-3, tension: 200.0, material: Material::STEEL };
+    let geometry = Geometry {
+        width: 1.0,
+        height: 0.7,
+        thickness: 1e-3,
+        tension: 200.0,
+        material: Material::STEEL,
+    };
     let mut p = Plate::new(geometry, loss);
     p.set_output(Output::Velocity);
     p.set_bandwidth(hz(6_000.0));
@@ -247,7 +292,10 @@ fn octave_decay_follows_the_loss_law() {
         );
         assert!(err < 0.03, "{centre} Hz: {measured} vs {predicted}");
     }
-    eprintln!("octave T30 within {:.1} % of the loss law's prediction", 100.0 * worst);
+    eprintln!(
+        "octave T30 within {:.1} % of the loss law's prediction",
+        100.0 * worst
+    );
 }
 
 #[test]
@@ -264,7 +312,13 @@ fn emt140_damper_spans_its_published_range() {
         let measured = t60_band_s(&y, rate, 500.0).expect("decays 35 dB");
         let predicted = predicted_band(&p, 500.0);
         eprintln!("damper at {t} s: T30 {measured:.3} s at 500 Hz (predicted {predicted:.3} s)");
-        assert!((measured / predicted - 1.0).abs() < 0.05, "{measured} vs {predicted}");
-        assert!((measured / t - 1.0).abs() < 0.05, "{measured} vs the setting {t}");
+        assert!(
+            (measured / predicted - 1.0).abs() < 0.05,
+            "{measured} vs {predicted}"
+        );
+        assert!(
+            (measured / t - 1.0).abs() < 0.05,
+            "{measured} vs the setting {t}"
+        );
     }
 }

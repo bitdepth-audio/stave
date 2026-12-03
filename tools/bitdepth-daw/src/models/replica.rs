@@ -29,7 +29,9 @@ pub fn plugin_id(catalog: &[PluginInfo]) -> Option<String> {
 
 /// Whether insert `ins` is a Replica (one Bloom can hand a chunk to).
 pub fn is_replica(ins: &Insert, catalog: &[PluginInfo]) -> bool {
-    catalog.iter().any(|p| is_replica_info(p) && p.id.to_string() == ins.plugin)
+    catalog
+        .iter()
+        .any(|p| is_replica_info(p) && p.id.to_string() == ins.plugin)
 }
 
 /// What to load: a model, an impulse response, or both (`None`: leave
@@ -66,14 +68,36 @@ mod tests {
     use bitdepth_plugins::{Kind, PluginId};
 
     fn info(path: &str, name: &str, format: Format) -> PluginInfo {
-        PluginInfo { id: PluginId::Bundle(path.into()), name: name.into(), vendor: "Bitdepth Audio".into(), format, kind: Kind::Effect }
+        PluginInfo {
+            id: PluginId::Bundle(path.into()),
+            name: name.into(),
+            vendor: "Bitdepth Audio".into(),
+            format,
+            kind: Kind::Effect,
+        }
     }
 
     #[test]
     fn replica_is_found_by_name_vst3_first() {
-        let catalog = [info("/P/BitdepthReplica.clap", "BitdepthReplica", Format::Clap), info("/P/BitdepthReplica.vst3", "BitdepthReplica", Format::Vst3), info("/P/BitdepthTolex.vst3", "BitdepthTolex", Format::Vst3)];
-        assert_eq!(plugin_id(&catalog).as_deref(), Some("/P/BitdepthReplica.vst3"));
-        let ins = |plugin: &str| Insert { uid: 1, plugin: plugin.into(), name: String::new(), vendor: String::new(), bypass: false, state: Default::default(), stereo_outputs: 1, values: Default::default() };
+        let catalog = [
+            info("/P/BitdepthReplica.clap", "BitdepthReplica", Format::Clap),
+            info("/P/BitdepthReplica.vst3", "BitdepthReplica", Format::Vst3),
+            info("/P/BitdepthTolex.vst3", "BitdepthTolex", Format::Vst3),
+        ];
+        assert_eq!(
+            plugin_id(&catalog).as_deref(),
+            Some("/P/BitdepthReplica.vst3")
+        );
+        let ins = |plugin: &str| Insert {
+            uid: 1,
+            plugin: plugin.into(),
+            name: String::new(),
+            vendor: String::new(),
+            bypass: false,
+            state: Default::default(),
+            stereo_outputs: 1,
+            values: Default::default(),
+        };
         assert!(is_replica(&ins("/P/BitdepthReplica.clap"), &catalog));
         assert!(!is_replica(&ins("/P/BitdepthTolex.vst3"), &catalog));
         assert_eq!(plugin_id(&catalog[2..]), None);
@@ -81,10 +105,16 @@ mod tests {
 
     #[test]
     fn the_chunk_is_stave_extra_state_alone() {
-        let c = chunk(&Load { model: Some(Path::new("/a b/Amp.nam")), ir: None });
+        let c = chunk(&Load {
+            model: Some(Path::new("/a b/Amp.nam")),
+            ir: None,
+        });
         assert_eq!(&c[..4], b"STVE");
         let text = "replica-state 1\nmodel=/a b/Amp.nam\n";
-        assert_eq!(u32::from_le_bytes(c[16..20].try_into().unwrap()) as usize, text.len());
+        assert_eq!(
+            u32::from_le_bytes(c[16..20].try_into().unwrap()) as usize,
+            text.len()
+        );
         assert_eq!(&c[20..20 + text.len()], text.as_bytes());
         assert_eq!(&c[c.len() - 8..], &[0; 8]);
     }
@@ -99,11 +129,17 @@ mod tests {
         const RATE: f64 = 48_000.0;
         const BLOCK: usize = 256;
         let catalog = bitdepth_plugins::scan();
-        let Some(info) = catalog.iter().find(|p| is_replica_info(p) && p.format == Format::Vst3) else {
+        let Some(info) = catalog
+            .iter()
+            .find(|p| is_replica_info(p) && p.format == Format::Vst3)
+        else {
             eprintln!("Replica (VST3) is not installed: skipped");
             return;
         };
-        let model = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../stave-plugins/plugins/replica/tests/fixtures/tanh-amp-lite.replica.json"));
+        let model = std::path::PathBuf::from(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../stave-plugins/plugins/replica/tests/fixtures/tanh-amp-lite.replica.json"
+        ));
         if !model.exists() {
             eprintln!("stave-plugins not beside stave: skipped");
             return;
@@ -113,9 +149,16 @@ mod tests {
         let at = dir.join("Elsewhere Amp.nam");
         std::fs::copy(&model, &at).unwrap();
         let (mut p, mut control) = bitdepth_plugins::Insert::open(info, RATE, BLOCK).unwrap();
-        control.load_state(&chunk(&Load { model: Some(&at), ir: None })).unwrap();
+        control
+            .load_state(&chunk(&Load {
+                model: Some(&at),
+                ir: None,
+            }))
+            .unwrap();
         p.prepare(RATE, BLOCK);
-        let sine: Vec<f32> = (0..BLOCK).map(|i| 0.25 * (std::f32::consts::TAU * 220.0 * i as f32 / RATE as f32).sin()).collect();
+        let sine: Vec<f32> = (0..BLOCK)
+            .map(|i| 0.25 * (std::f32::consts::TAU * 220.0 * i as f32 / RATE as f32).sin())
+            .collect();
         let mut out = (vec![0.0f32; BLOCK], vec![0.0f32; BLOCK]);
         let start = std::time::Instant::now();
         let mut differs = false;
@@ -124,10 +167,22 @@ mod tests {
             for _ in 0..40 {
                 let inputs: [&[f32]; 2] = [&sine, &sine];
                 let mut outputs: [&mut [f32]; 2] = [&mut out.0, &mut out.1];
-                let mut cx = ProcessContext { inputs: &inputs, outputs: &mut outputs, frames: BLOCK, events: &[], transport: Transport::default(), pool: &InlinePool };
+                let mut cx = ProcessContext {
+                    inputs: &inputs,
+                    outputs: &mut outputs,
+                    frames: BLOCK,
+                    events: &[],
+                    transport: Transport::default(),
+                    pool: &InlinePool,
+                };
                 p.process(&mut cx);
             }
-            let diff = out.0.iter().zip(&sine).map(|(y, x)| (y - x).abs()).fold(0.0, f32::max);
+            let diff = out
+                .0
+                .iter()
+                .zip(&sine)
+                .map(|(y, x)| (y - x).abs())
+                .fold(0.0, f32::max);
             let peak = out.0.iter().fold(0.0f32, |m, y| m.max(y.abs()));
             differs = diff > 0.01 && peak > 1e-3 && out.0.iter().all(|y| y.is_finite());
             let _ = control.poll();
@@ -135,7 +190,10 @@ mod tests {
         assert!(differs, "the model never sounded: {:?}", &out.0[..8]);
         let saved = control.save_state().unwrap();
         let text = String::from_utf8_lossy(&saved);
-        assert!(text.contains(&format!("model={}", at.display())), "the whole state names the model");
+        assert!(
+            text.contains(&format!("model={}", at.display())),
+            "the whole state names the model"
+        );
         drop(p);
         drop(control);
     }

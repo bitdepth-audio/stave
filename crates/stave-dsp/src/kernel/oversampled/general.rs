@@ -47,7 +47,10 @@ fn deep_halfband_taps(r: usize) -> usize {
 impl Resampler {
     fn halfband(r: usize, minimum: bool) -> Self {
         if minimum {
-            return Self::Allpass(Allpass::new(Db::new(ATTENUATION_DB as f32), halfband_transition(r)));
+            return Self::Allpass(Allpass::new(
+                Db::new(ATTENUATION_DB as f32),
+                halfband_transition(r),
+            ));
         }
         let taps = match r {
             1 => HB_TAPS,

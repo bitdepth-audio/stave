@@ -19,8 +19,18 @@ pub struct Desk {
 
 impl Desk {
     /// Start a job, unless one of the same kind for the same insert runs.
-    pub fn start(&mut self, kind: Kind, title: String, uid: Option<u32>, steps: Vec<Step>) -> Result<Arc<Job>, String> {
-        if let Some(j) = self.jobs.iter().find(|j| j.kind == kind && j.uid == uid && j.running()) {
+    pub fn start(
+        &mut self,
+        kind: Kind,
+        title: String,
+        uid: Option<u32>,
+        steps: Vec<Step>,
+    ) -> Result<Arc<Job>, String> {
+        if let Some(j) = self
+            .jobs
+            .iter()
+            .find(|j| j.kind == kind && j.uid == uid && j.running())
+        {
             return Err(format!("{} is already running (job {})", j.title, j.id));
         }
         self.next += 1;
@@ -57,7 +67,9 @@ impl Desk {
             match j.status() {
                 Status::Running => continue,
                 Status::Done => {
-                    let loaded = j.result().and_then(|r| r["loaded"].as_str().map(PathBuf::from));
+                    let loaded = j
+                        .result()
+                        .and_then(|r| r["loaded"].as_str().map(PathBuf::from));
                     if let (Some(uid), Some(bundle)) = (j.uid, loaded) {
                         out.push((uid, bundle));
                     }
@@ -89,7 +101,10 @@ mod tests {
         while a.running() && t.elapsed() < Duration::from_secs(5) {
             std::thread::sleep(Duration::from_millis(5));
         }
-        assert_eq!(d.take_finished_builds(), vec![(7, PathBuf::from("/x/B~7.vst3"))]);
+        assert_eq!(
+            d.take_finished_builds(),
+            vec![(7, PathBuf::from("/x/B~7.vst3"))]
+        );
         assert_eq!(d.take_finished_builds(), vec![]);
     }
 
@@ -97,10 +112,18 @@ mod tests {
     #[cfg(unix)] // its steps run sleep
     fn one_job_of_a_kind_per_insert_at_a_time() {
         let mut d = Desk::default();
-        let wait = || vec![Step::Run(super::super::job::Run::new("sleep", &["5"], std::env::temp_dir()))];
+        let wait = || {
+            vec![Step::Run(super::super::job::Run::new(
+                "sleep",
+                &["5"],
+                std::env::temp_dir(),
+            ))]
+        };
         let first = d.start(Kind::Bench, "x".into(), Some(1), wait()).unwrap();
         assert!(d.start(Kind::Bench, "x".into(), Some(1), wait()).is_err());
-        let other = d.start(Kind::Validate, "x".into(), Some(1), wait()).unwrap();
+        let other = d
+            .start(Kind::Validate, "x".into(), Some(1), wait())
+            .unwrap();
         first.cancel();
         other.cancel();
     }

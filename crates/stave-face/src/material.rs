@@ -18,14 +18,20 @@ use crate::theme::{CapStyle, Coat};
 // ------------------------------------------------------------------ bake
 
 fn workers() -> usize {
-    std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(1, 16)
+    std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4)
+        .clamp(1, 16)
 }
 
 /// Run `f` over every pixel of a `w × h` point area at `scale` px/pt,
 /// rows split across threads. `f` returns linear RGB and coverage
 /// (alpha); the result is premultiplied sRGB8.
 pub fn bake_rgba(w: f64, h: f64, scale: f64, f: impl Fn(f64, f64) -> (Rgb, f64) + Sync) -> Image {
-    let (pw, ph) = ((w * scale).round().max(1.0) as usize, (h * scale).round().max(1.0) as usize);
+    let (pw, ph) = (
+        (w * scale).round().max(1.0) as usize,
+        (h * scale).round().max(1.0) as usize,
+    );
     let mut px = std::vec![0u8; pw * ph * 4];
     let rows_per = ph.div_ceil(workers());
     std::thread::scope(|s| {
@@ -61,7 +67,9 @@ pub fn bake(w: f64, h: f64, scale: f64, f: impl Fn(f64, f64) -> Rgb + Sync) -> I
 /// from the centre.
 pub fn sprite(size: f64, scale: f64, f: impl Fn(f64, f64) -> Option<(Rgb, f64)> + Sync) -> Image {
     let h = size / 2.0;
-    bake_rgba(size, size, scale, |x, y| f(x - h, y - h).unwrap_or(([0.0; 3], 0.0)))
+    bake_rgba(size, size, scale, |x, y| {
+        f(x - h, y - h).unwrap_or(([0.0; 3], 0.0))
+    })
 }
 
 /// Anti-aliased coverage of a signed distance at `scale` px/pt.
@@ -76,7 +84,11 @@ pub fn cov(d: f64, scale: f64) -> f64 {
 pub fn dome(dx: f64, dy: f64, r: f64, flat: f64) -> V3 {
     let rr = dx.hypot(dy);
     let k = (rr / (r * flat)).min(0.99);
-    let (ux, uy) = if rr > 1e-6 { (dx / rr, dy / rr) } else { (0.0, 0.0) };
+    let (ux, uy) = if rr > 1e-6 {
+        (dx / rr, dy / rr)
+    } else {
+        (0.0, 0.0)
+    };
     v3(ux * k, uy * k, (1.0 - k * k).sqrt())
 }
 
@@ -142,7 +154,11 @@ fn hammer_slope(x: f64, y: f64) -> (f64, f64) {
     }
     let r = best / CELL;
     let k = 0.22 * r * (1.0 - smoothstep(0.55, 0.85, r));
-    let (ux, uy) = if best > 1e-6 { ((x - bx) / best, (y - by) / best) } else { (0.0, 0.0) };
+    let (ux, uy) = if best > 1e-6 {
+        ((x - bx) / best, (y - by) / best)
+    } else {
+        (0.0, 0.0)
+    };
     (ux * k, uy * k)
 }
 
@@ -162,11 +178,15 @@ pub fn surface(finish: Coat, base: Rgb, x: f64, y: f64, n: V3) -> Rgb {
         Coat::Anodized => {
             // Brushed grain: fine horizontal streaks in both the albedo
             // and the normal, a satin sheen, a little metal in the spec.
-            let streak = vnoise(x * 0.04, y * 6.0, 1.0, 11) * 0.6 + vnoise(x * 0.11, y * 2.2, 1.0, 12) * 0.4;
+            let streak =
+                vnoise(x * 0.04, y * 6.0, 1.0, 11) * 0.6 + vnoise(x * 0.11, y * 2.2, 1.0, 12) * 0.4;
             let n = v3(n.x, n.y + (streak - 0.5) * 0.06, n.z).norm();
             let albedo = mul(base, 0.92 + 0.16 * streak);
             let paint = plastic(albedo, n, 0.28, 0.32);
-            add(mul(paint, 0.9), mul(chrome(n, mix(base, [1.0; 3], 0.35)), 0.08))
+            add(
+                mul(paint, 0.9),
+                mul(chrome(n, mix(base, [1.0; 3], 0.35)), 0.08),
+            )
         }
         Coat::Powder => {
             let (sx, sy) = noise_slope(x, y, 0.9, 21, 0.05);
@@ -178,7 +198,10 @@ pub fn surface(finish: Coat, base: Rgb, x: f64, y: f64, n: V3) -> Rgb {
             let (hx, hy) = hammer_slope(x, y);
             let n = v3(n.x - hx, n.y - hy, n.z).norm();
             let paint = plastic(base, n, 0.18, 0.45);
-            add(mul(paint, 0.85), mul(chrome(n, mix(base, [1.0; 3], 0.4)), 0.22))
+            add(
+                mul(paint, 0.85),
+                mul(chrome(n, mix(base, [1.0; 3], 0.4)), 0.22),
+            )
         }
         Coat::Crinkle => {
             let (ax, ay) = noise_slope(x, y, 0.55, 31, 0.35);
@@ -199,9 +222,18 @@ pub fn surface(finish: Coat, base: Rgb, x: f64, y: f64, n: V3) -> Rgb {
 /// The bench under the enclosure: felt, a pool of key light, a vignette,
 /// and the enclosure's own soft shadow and contact line.
 pub fn desk(base: Rgb, x: f64, y: f64, w: f64, h: f64, case: &RRect) -> Rgb {
-    let felt = 0.85 + 0.15 * vnoise(x, y, 0.9, 7) + 0.06 * (hash2((x * 3.0) as i64, (y * 3.0) as i64, 3) - 0.5);
-    let pool = (-(((x - w * 0.3) / (w * 0.7)).powi(2) + ((y - h * 0.15) / (h * 0.75)).powi(2))).exp();
-    let vign = 1.0 - 0.45 * smoothstep(0.42, 0.9, ((x / w - 0.5).powi(2) + (y / h - 0.5).powi(2)).sqrt());
+    let felt = 0.85
+        + 0.15 * vnoise(x, y, 0.9, 7)
+        + 0.06 * (hash2((x * 3.0) as i64, (y * 3.0) as i64, 3) - 0.5);
+    let pool =
+        (-(((x - w * 0.3) / (w * 0.7)).powi(2) + ((y - h * 0.15) / (h * 0.75)).powi(2))).exp();
+    let vign = 1.0
+        - 0.45
+            * smoothstep(
+                0.42,
+                0.9,
+                ((x / w - 0.5).powi(2) + (y / h - 0.5).powi(2)).sqrt(),
+            );
     let c = mul(base, felt * (0.55 + 0.7 * pool) * vign);
     let shadow = 1.0 - 0.75 * (1.0 - smoothstep(-16.0, 46.0, case.shifted(10.0, 18.0).sd(x, y)));
     let contact = 1.0 - 0.6 * (1.0 - smoothstep(0.0, 6.0, case.sd(x, y)));
@@ -215,7 +247,12 @@ pub fn desk(base: Rgb, x: f64, y: f64, w: f64, h: f64, case: &RRect) -> Rgb {
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub enum Occluder {
     /// A round object (knob, footswitch) of radius `r`, standing `height`.
-    Disc { cx: f64, cy: f64, r: f64, height: f64 },
+    Disc {
+        cx: f64,
+        cy: f64,
+        r: f64,
+        height: f64,
+    },
     /// A rectangular object (bezel, plate lip).
     Rect { rect: RRect, height: f64 },
 }
@@ -239,7 +276,12 @@ impl Occluder {
     }
     fn bounds(&self) -> (f64, f64, f64, f64) {
         match *self {
-            Occluder::Disc { cx, cy, r, height } => (cx - r - 2.0, cy - r - 2.0, cx + r + 2.0 * height + 4.0, cy + r + 2.0 * height + 4.0),
+            Occluder::Disc { cx, cy, r, height } => (
+                cx - r - 2.0,
+                cy - r - 2.0,
+                cx + r + 2.0 * height + 4.0,
+                cy + r + 2.0 * height + 4.0,
+            ),
             Occluder::Rect { rect, height } => (
                 rect.cx - rect.hw - 2.0,
                 rect.cy - rect.hh - 2.0,
@@ -262,26 +304,43 @@ pub struct Shadows {
 impl Shadows {
     pub fn new(w: f64, h: f64, occluders: &[Occluder]) -> Self {
         let cell = 48.0;
-        let (cols, rows) = ((w / cell).ceil().max(1.0) as usize, (h / cell).ceil().max(1.0) as usize);
+        let (cols, rows) = (
+            (w / cell).ceil().max(1.0) as usize,
+            (h / cell).ceil().max(1.0) as usize,
+        );
         let mut buckets = std::vec![Vec::new(); cols * rows];
         for o in occluders {
             let (x0, y0, x1, y1) = o.bounds();
-            let (c0, r0) = ((x0 / cell).floor().max(0.0) as usize, (y0 / cell).floor().max(0.0) as usize);
-            let (c1, r1) = (((x1 / cell).floor() as usize).min(cols - 1), ((y1 / cell).floor() as usize).min(rows - 1));
+            let (c0, r0) = (
+                (x0 / cell).floor().max(0.0) as usize,
+                (y0 / cell).floor().max(0.0) as usize,
+            );
+            let (c1, r1) = (
+                ((x1 / cell).floor() as usize).min(cols - 1),
+                ((y1 / cell).floor() as usize).min(rows - 1),
+            );
             for r in r0..=r1 {
                 for c in c0..=c1 {
                     buckets[r * cols + c].push(*o);
                 }
             }
         }
-        Shadows { cell, cols, rows, buckets }
+        Shadows {
+            cell,
+            cols,
+            rows,
+            buckets,
+        }
     }
     pub fn light(&self, x: f64, y: f64) -> f64 {
         let (c, r) = ((x / self.cell).floor(), (y / self.cell).floor());
         if c < 0.0 || r < 0.0 || c as usize >= self.cols || r as usize >= self.rows {
             return 1.0;
         }
-        self.buckets[r as usize * self.cols + c as usize].iter().map(|o| o.light(x, y)).product()
+        self.buckets[r as usize * self.cols + c as usize]
+            .iter()
+            .map(|o| o.light(x, y))
+            .product()
     }
 }
 
@@ -289,13 +348,24 @@ impl Shadows {
 
 /// A knob cap of outer radius `r` at offset (dx, dy): the skirt and cap
 /// of `style`, `tint` for [`CapStyle::Soft`].
-pub fn knob(style: CapStyle, tint: Rgb, dx: f64, dy: f64, r: f64, scale: f64) -> Option<(Rgb, f64)> {
+pub fn knob(
+    style: CapStyle,
+    tint: Rgb,
+    dx: f64,
+    dy: f64,
+    r: f64,
+    scale: f64,
+) -> Option<(Rgb, f64)> {
     let rr = dx.hypot(dy);
     if rr > r + 0.5 {
         return None;
     }
     let th = dy.atan2(dx);
-    let (ux, uy) = if rr > 1e-6 { (dx / rr, dy / rr) } else { (0.0, 0.0) };
+    let (ux, uy) = if rr > 1e-6 {
+        (dx / rr, dy / rr)
+    } else {
+        (0.0, 0.0)
+    };
     let a = cov(rr - r, scale);
     match style {
         CapStyle::Aluminium => {
@@ -304,20 +374,34 @@ pub fn knob(style: CapStyle, tint: Rgb, dx: f64, dy: f64, r: f64, scale: f64) ->
                 let t = ((rr - cap_r) / (r - cap_r)).clamp(0.0, 1.0);
                 let tilt = 0.35 + 1.05 * t * t;
                 let ridge = (th * (r * 1.4).round()).sin();
-                let n = v3(ux * tilt.sin() - uy * 0.32 * ridge, uy * tilt.sin() + ux * 0.32 * ridge, tilt.cos()).norm();
+                let n = v3(
+                    ux * tilt.sin() - uy * 0.32 * ridge,
+                    uy * tilt.sin() + ux * 0.32 * ridge,
+                    tilt.cos(),
+                )
+                .norm();
                 let mut c = plastic([0.022, 0.022, 0.024], n, 0.55, 0.35);
                 c = add(c, mul(chrome(n, [1.0; 3]), 0.05));
                 let groove = 1.0 - 0.8 * (1.0 - smoothstep(0.0, 1.4, rr - cap_r));
                 Some((mul(c, groove * (1.0 - 0.35 * smoothstep(0.8, 1.0, t))), a))
             } else {
                 let rim = smoothstep(cap_r - 2.2, cap_r - 0.3, rr);
-                let n = v3(ux * (0.12 * rr / cap_r + rim * 0.9), uy * (0.12 * rr / cap_r + rim * 0.9), 1.0).norm();
+                let n = v3(
+                    ux * (0.12 * rr / cap_r + rim * 0.9),
+                    uy * (0.12 * rr / cap_r + rim * 0.9),
+                    1.0,
+                )
+                .norm();
                 let kl = key();
                 let az = kl.y.atan2(kl.x);
                 let streak = (0.5 + 0.5 * (2.0 * (th - az)).cos()).powi(3);
                 let rings = 0.92 + 0.08 * hash2((rr * 14.0) as i64, 1, 9);
                 let spun = (0.32 + 0.62 * streak) * rings;
-                let metal = mix([spun * 0.86, spun * 0.88, spun * 0.92], chrome(n, [0.9, 0.91, 0.95]), 0.35 + 0.4 * rim);
+                let metal = mix(
+                    [spun * 0.86, spun * 0.88, spun * 0.92],
+                    chrome(n, [0.9, 0.91, 0.95]),
+                    0.35 + 0.4 * rim,
+                );
                 let centre = 1.0 - 0.25 * (1.0 - smoothstep(0.0, 2.2, rr));
                 Some((mul(metal, centre), 1.0))
             }
@@ -328,8 +412,16 @@ pub fn knob(style: CapStyle, tint: Rgb, dx: f64, dy: f64, r: f64, scale: f64) ->
                 let t = ((rr - dome_r) / (r - dome_r)).clamp(0.0, 1.0);
                 let tilt = 0.4 + 0.9 * t * t;
                 let ridge = (th * (r * 1.6).round()).sin() * 0.3;
-                let n = v3(ux * tilt.sin() - uy * ridge, uy * tilt.sin() + ux * ridge, tilt.cos()).norm();
-                let c = mul(chrome(n, [0.85, 0.86, 0.9]), 1.0 - 0.5 * (1.0 - smoothstep(0.0, 1.2, rr - dome_r)));
+                let n = v3(
+                    ux * tilt.sin() - uy * ridge,
+                    uy * tilt.sin() + ux * ridge,
+                    tilt.cos(),
+                )
+                .norm();
+                let c = mul(
+                    chrome(n, [0.85, 0.86, 0.9]),
+                    1.0 - 0.5 * (1.0 - smoothstep(0.0, 1.2, rr - dome_r)),
+                );
                 return Some((c, a));
             }
             Some((plastic(tint, dome(dx, dy, dome_r, 1.25), 1.1, 0.12), 1.0))
@@ -350,7 +442,12 @@ pub fn knob(style: CapStyle, tint: Rgb, dx: f64, dy: f64, r: f64, scale: f64) ->
                 let t = ((rr - wall) / (r - wall)).clamp(0.0, 1.0);
                 let tilt = 0.5 + 0.9 * t;
                 let ridge = (th * (r * 1.8).round()).sin() * 0.18;
-                let n = v3(ux * tilt.sin() - uy * ridge, uy * tilt.sin() + ux * ridge, tilt.cos()).norm();
+                let n = v3(
+                    ux * tilt.sin() - uy * ridge,
+                    uy * tilt.sin() + ux * ridge,
+                    tilt.cos(),
+                )
+                .norm();
                 return Some((mul(plastic(tint, n, 0.25, 0.4), 0.78), a));
             }
             let n = dome(dx, dy, wall, 2.4);
@@ -367,7 +464,10 @@ pub fn footswitch(dx: f64, dy: f64, r: f64, scale: f64) -> Option<(Rgb, f64)> {
         let edge = smoothstep(btn - 1.6, btn, rr);
         let n = dome(dx, dy, btn, 1.7);
         let n = v3(n.x * (1.0 + edge), n.y * (1.0 + edge), n.z).norm();
-        return Some((mul(chrome(n, [0.93, 0.93, 0.96]), 1.0 - 0.45 * edge), cov(rr - btn, scale)));
+        return Some((
+            mul(chrome(n, [0.93, 0.93, 0.96]), 1.0 - 0.45 * edge),
+            cov(rr - btn, scale),
+        ));
     }
     let hr = r - 1.0;
     let dh = sd_hex(dx, dy, hr);
@@ -393,7 +493,11 @@ pub fn screw(dx: f64, dy: f64, r: f64, scale: f64) -> Option<(Rgb, f64)> {
     let mut c = chrome(dome(dx, dy, r, 1.6), [0.85, 0.85, 0.87]);
     let a = 0.3f64;
     let (u, v) = (dx * a.cos() + dy * a.sin(), -dx * a.sin() + dy * a.cos());
-    c = mix(c, [0.02; 3], cov((u.abs().min(v.abs()) - r * 0.15).max(rr - r * 0.6), scale));
+    c = mix(
+        c,
+        [0.02; 3],
+        cov((u.abs().min(v.abs()) - r * 0.15).max(rr - r * 0.6), scale),
+    );
     Some((c, cov(rr - r, scale)))
 }
 
@@ -405,9 +509,15 @@ pub fn lamp_seat(dx: f64, dy: f64, r: f64, scale: f64) -> Option<(Rgb, f64)> {
     }
     let lens = r * 0.7;
     if rr > lens {
-        return Some((chrome(dome(dx, dy, r, 1.0), [0.6, 0.6, 0.62]), cov(rr - r, scale)));
+        return Some((
+            chrome(dome(dx, dy, r, 1.0), [0.6, 0.6, 0.62]),
+            cov(rr - r, scale),
+        ));
     }
-    Some((plastic([0.05, 0.05, 0.06], dome(dx, dy, lens, 1.1), 1.3, 0.04), 1.0))
+    Some((
+        plastic([0.05, 0.05, 0.06], dome(dx, dy, lens, 1.1), 1.3, 0.04),
+        1.0,
+    ))
 }
 
 /// A lit LED: hot lens and halo in `color` (linear, may exceed 1),
@@ -432,9 +542,17 @@ pub fn lamp_glow(dx: f64, dy: f64, color: Rgb, r: f64, scale: f64) -> Option<(Rg
 pub fn toggle_lever(dx: f64, dy: f64, len: f64, tilt: f64, scale: f64) -> Option<(Rgb, f64)> {
     let tip = tilt * len;
     let (bx, by) = (0.0, tip);
-    let t = if tip.abs() > 1e-6 { (dy / tip).clamp(0.0, 1.0) } else { 0.0 };
+    let t = if tip.abs() > 1e-6 {
+        (dy / tip).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
     let shaft_w = 2.0 + 1.6 * t;
-    let ds = dx.abs().max(if tip >= 0.0 { -dy.min(dy - tip) } else { dy.max(tip - dy) }) - shaft_w;
+    let ds = dx.abs().max(if tip >= 0.0 {
+        -dy.min(dy - tip)
+    } else {
+        dy.max(tip - dy)
+    }) - shaft_w;
     let db = (dx - bx).hypot(dy - by) - 4.2;
     let d = ds.min(db);
     if d > 0.5 {
@@ -483,7 +601,10 @@ pub fn bezel(x: f64, y: f64, rect: &RRect, lip: f64, scale: f64) -> Option<(Rgb,
     }
     let n = outer.bevel(x, y, lip);
     let inner = 1.0 - smoothstep(-1.2, 0.4, rect.sd(x, y));
-    let c = mul(chrome(v3(-n.x, -n.y, n.z).norm(), [0.32, 0.32, 0.34]), 0.6 + 0.4 * inner);
+    let c = mul(
+        chrome(v3(-n.x, -n.y, n.z).norm(), [0.32, 0.32, 0.34]),
+        0.6 + 0.4 * inner,
+    );
     Some((c, cov(d, scale)))
 }
 
@@ -493,8 +614,12 @@ pub fn glass(x: f64, y: f64, rect: &RRect, scale: f64) -> Option<(Rgb, f64)> {
     if d > 0.0 {
         return None;
     }
-    let (u, w) = ((x - rect.cx + rect.hw) * 0.6 + (y - rect.cy + rect.hh) * 0.8, rect.hw.max(rect.hh));
-    let band = (-((u - w * 0.55) / (w * 0.35)).powi(2)).exp() * 0.12 + (-((u - w * 0.95) / (w * 0.08)).powi(2)).exp() * 0.05;
+    let (u, w) = (
+        (x - rect.cx + rect.hw) * 0.6 + (y - rect.cy + rect.hh) * 0.8,
+        rect.hw.max(rect.hh),
+    );
+    let band = (-((u - w * 0.55) / (w * 0.35)).powi(2)).exp() * 0.12
+        + (-((u - w * 0.95) / (w * 0.08)).powi(2)).exp() * 0.05;
     let rim = (1.0 - smoothstep(0.0, 2.5, -d)) * 0.1;
     let a = (0.02 + band + rim).min(1.0);
     let _ = scale;
@@ -519,7 +644,14 @@ fn chicken_sd(dx: f64, dy: f64, r: f64, angle: f64) -> f64 {
 
 /// The chicken-head pointer of a [`CapStyle::Chicken`] knob, reach `r`,
 /// turned to `angle`, moulded in `tint` with a white index line.
-pub fn chicken_head(dx: f64, dy: f64, r: f64, angle: f64, tint: Rgb, scale: f64) -> Option<(Rgb, f64)> {
+pub fn chicken_head(
+    dx: f64,
+    dy: f64,
+    r: f64,
+    angle: f64,
+    tint: Rgb,
+    scale: f64,
+) -> Option<(Rgb, f64)> {
     let d = chicken_sd(dx, dy, r, angle);
     if d > 0.5 {
         return None;
@@ -536,7 +668,11 @@ pub fn chicken_head(dx: f64, dy: f64, r: f64, angle: f64, tint: Rgb, scale: f64)
     let (cs, sn) = (angle.cos(), angle.sin());
     let (u, v) = (dx * cs + dy * sn, -dx * sn + dy * cs);
     if u > r * 0.25 {
-        c = mix(c, [0.95, 0.94, 0.9], cov((v.abs() - 0.7).max(u - r + 1.5), scale));
+        c = mix(
+            c,
+            [0.95, 0.94, 0.9],
+            cov((v.abs() - 0.7).max(u - r + 1.5), scale),
+        );
     }
     Some((c, cov(d, scale)))
 }
@@ -545,25 +681,57 @@ pub fn chicken_head(dx: f64, dy: f64, r: f64, angle: f64, tint: Rgb, scale: f64)
 /// glows it in `color` (linear, may exceed 1).
 pub fn jewel(dx: f64, dy: f64, r: f64, color: Rgb, lit: bool, scale: f64) -> Option<(Rgb, f64)> {
     let rr = dx.hypot(dy);
-    let halo = if lit { 0.45 * (-(rr / (r * 1.4)).powi(2)).exp() } else { 0.0 };
+    let halo = if lit {
+        0.45 * (-(rr / (r * 1.4)).powi(2)).exp()
+    } else {
+        0.0
+    };
     if rr > r + 0.5 {
-        return if halo > 0.01 { Some((mul(color, 1.1), halo)) } else { None };
+        return if halo > 0.01 {
+            Some((mul(color, 1.1), halo))
+        } else {
+            None
+        };
     }
     let lens = r * 0.72;
     if rr > lens {
-        return Some((chrome(dome(dx, dy, r, 1.0), [0.85, 0.85, 0.88]), cov(rr - r, scale)));
+        return Some((
+            chrome(dome(dx, dy, r, 1.0), [0.85, 0.85, 0.88]),
+            cov(rr - r, scale),
+        ));
     }
     // Facets: the lens is cut into wedges and rings, each catching the
     // light at its own angle.
     let th = dy.atan2(dx);
-    let wedge = (th / (core::f64::consts::TAU / 12.0)).floor() * (core::f64::consts::TAU / 12.0) + 0.26;
+    let wedge =
+        (th / (core::f64::consts::TAU / 12.0)).floor() * (core::f64::consts::TAU / 12.0) + 0.26;
     let ring = (rr / lens * 3.0).floor() / 3.0;
-    let n = v3(wedge.cos() * (0.25 + 0.4 * ring), wedge.sin() * (0.25 + 0.4 * ring), 1.0).norm();
-    let base = if lit { mul(color, 0.9) } else { mul(color, 0.08) };
-    let glint = chrome(n, if lit { [1.0, 0.9, 0.85] } else { [0.5, 0.5, 0.5] });
+    let n = v3(
+        wedge.cos() * (0.25 + 0.4 * ring),
+        wedge.sin() * (0.25 + 0.4 * ring),
+        1.0,
+    )
+    .norm();
+    let base = if lit {
+        mul(color, 0.9)
+    } else {
+        mul(color, 0.08)
+    };
+    let glint = chrome(
+        n,
+        if lit {
+            [1.0, 0.9, 0.85]
+        } else {
+            [0.5, 0.5, 0.5]
+        },
+    );
     let mut c = add(base, mul(glint, 0.35));
     if lit {
-        c = mix(c, [2.0, 1.9, 1.8], (1.0 - rr / lens).clamp(0.0, 1.0).powi(3));
+        c = mix(
+            c,
+            [2.0, 1.9, 1.8],
+            (1.0 - rr / lens).clamp(0.0, 1.0).powi(3),
+        );
     }
     Some((c, 1.0))
 }
@@ -592,7 +760,11 @@ fn mesh(base: Rgb, x: f64, y: f64) -> Rgb {
     const PITCH: f64 = 4.2;
     const HOLE: f64 = 1.45;
     let row = (y / (PITCH * 0.866)).floor();
-    let off = if (row as i64).rem_euclid(2) == 1 { PITCH / 2.0 } else { 0.0 };
+    let off = if (row as i64).rem_euclid(2) == 1 {
+        PITCH / 2.0
+    } else {
+        0.0
+    };
     let cx = ((x - off) / PITCH).round() * PITCH + off;
     let cy = (row + 0.5) * PITCH * 0.866;
     let (dx, dy) = (x - cx, y - cy);
@@ -617,10 +789,15 @@ fn weave(base: Rgb, x: f64, y: f64, fleck: bool) -> Rgb {
     // the gaps between threads.
     let along = if over { fy } else { fx };
     let across = if over { fx } else { fy };
-    let thread = (core::f64::consts::PI * across).sin().powf(0.5) * (0.85 + 0.15 * (core::f64::consts::PI * along).sin());
+    let thread = (core::f64::consts::PI * across).sin().powf(0.5)
+        * (0.85 + 0.15 * (core::f64::consts::PI * along).sin());
     // Sparse light threads woven in (salt-and-pepper), and a slow
     // variation in the dye.
-    let fleck = if fleck { smoothstep(0.955, 0.985, hash2(cx as i64, cy as i64, 61)) * 0.6 } else { 0.0 };
+    let fleck = if fleck {
+        smoothstep(0.955, 0.985, hash2(cx as i64, cy as i64, 61)) * 0.6
+    } else {
+        0.0
+    };
     let dye = 0.92 + 0.12 * vnoise(x, y, 0.04, 62);
     let tone = mix(mul(base, dye), [0.62, 0.58, 0.52], fleck);
     mul(tone, 0.55 + 0.55 * thread)
@@ -656,7 +833,11 @@ pub fn corner(dx: f64, dy: f64, s: f64, sx: f64, sy: f64, scale: f64) -> Option<
     // A rivet.
     let rv = (u - s * 0.3).hypot(v - s * 0.3) - 2.2;
     if rv < 0.5 {
-        c = mix(c, chrome(dome(u - s * 0.3, v - s * 0.3, 2.2, 1.0), [0.8, 0.8, 0.82]), cov(rv, scale));
+        c = mix(
+            c,
+            chrome(dome(u - s * 0.3, v - s * 0.3, 2.2, 1.0), [0.8, 0.8, 0.82]),
+            cov(rv, scale),
+        );
     }
     Some((c, cov(d, scale)))
 }
@@ -684,7 +865,16 @@ pub fn rack_handle(dx: f64, dy: f64, len: f64, r: f64, scale: f64) -> Option<(Rg
         return None;
     }
     let t = (dx / r).clamp(-0.99, 0.99);
-    let ty = if dy.abs() > len / 2.0 { (dy - dy.signum() * len / 2.0) / r } else { 0.0 };
-    let n = v3(t, ty.clamp(-0.99, 0.99), (1.0 - t * t - ty * ty).max(0.02).sqrt()).norm();
+    let ty = if dy.abs() > len / 2.0 {
+        (dy - dy.signum() * len / 2.0) / r
+    } else {
+        0.0
+    };
+    let n = v3(
+        t,
+        ty.clamp(-0.99, 0.99),
+        (1.0 - t * t - ty * ty).max(0.02).sqrt(),
+    )
+    .norm();
     Some((chrome(n, [0.9, 0.9, 0.93]), cov(d, scale)))
 }

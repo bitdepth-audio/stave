@@ -78,9 +78,15 @@ pub fn check_no_alloc<P: Plugin>(name: &str, config: &NoAllocConfig) {
     let expression = |b: usize| {
         let wave = |k: f64| (b as f64 * 0.21 + k).sin();
         [
-            ExpressionKind::Cc { cc: 64, value: if b / 5 % 2 == 0 { 1.0 } else { 0.0 } },
+            ExpressionKind::Cc {
+                cc: 64,
+                value: if b / 5 % 2 == 0 { 1.0 } else { 0.0 },
+            },
             ExpressionKind::PitchBend(wave(0.0)),
-            ExpressionKind::Cc { cc: 1, value: 0.5 + 0.5 * wave(1.0) },
+            ExpressionKind::Cc {
+                cc: 1,
+                value: 0.5 + 0.5 * wave(1.0),
+            },
             ExpressionKind::Pressure(0.5 + 0.5 * wave(2.0)),
         ]
         .map(|kind| Event::expression(0, ExpressionEvent::new(kind)))
@@ -109,7 +115,9 @@ pub fn check_no_alloc<P: Plugin>(name: &str, config: &NoAllocConfig) {
         .collect();
 
     let table = h.table();
-    let params: Vec<&dyn AnyParam> = (0..table.count()).filter_map(|i| table.by_index(i)).collect();
+    let params: Vec<&dyn AnyParam> = (0..table.count())
+        .filter_map(|i| table.by_index(i))
+        .collect();
     let run_block = |h: &mut PluginHarness<P>, b: usize| {
         for ch in h.inputs_mut() {
             ch.copy_from_slice(&input[b * block..(b + 1) * block]);

@@ -19,7 +19,9 @@ use stave_dsp::circuit::netlist::{ElementKind, Netlist, Probe, Source};
 use stave_dsp::circuit::Circuit;
 
 fn spice(file: &str) -> String {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("spice").join(file);
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("spice")
+        .join(file);
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 
@@ -68,7 +70,10 @@ fn reference() -> BTreeMap<String, Vec<Vec<f64>>> {
             out.insert(id.clone(), Vec::new());
             current = Some(id);
         } else if !line.starts_with('#') && !line.trim().is_empty() {
-            let row = line.split_whitespace().map(|x| x.parse().unwrap()).collect();
+            let row = line
+                .split_whitespace()
+                .map(|x| x.parse().unwrap())
+                .collect();
             out.get_mut(current.as_ref().unwrap()).unwrap().push(row);
         }
     }
@@ -102,9 +107,14 @@ fn at(deck: &Netlist, sweep: &Sweep, value: f64) -> Netlist {
         let swept = name == sweep.element;
         match &mut element.kind {
             ElementKind::Resistor { ohms, .. } if swept => *ohms = value,
-            ElementKind::VoltageSource { source, .. } | ElementKind::CurrentSource { source, .. } => {
+            ElementKind::VoltageSource { source, .. }
+            | ElementKind::CurrentSource { source, .. } => {
                 let held = sweep.holds.iter().find(|(h, _)| *h == name).map(|h| h.1);
-                let dc = if swept { value } else { held.unwrap_or_else(|| source.value_at(0.0)) };
+                let dc = if swept {
+                    value
+                } else {
+                    held.unwrap_or_else(|| source.value_at(0.0))
+                };
                 *source = Source::dc(dc);
             }
             other if swept => panic!("{}: cannot sweep {other:?}", sweep.id),
@@ -117,7 +127,12 @@ fn at(deck: &Netlist, sweep: &Sweep, value: f64) -> Netlist {
 /// The worst |error| of each probe over the sweep, volts, and where.
 fn measure(sweep: &Sweep, points: &[Vec<f64>]) -> Vec<(f64, String)> {
     let deck = Netlist::parse_spice(&spice(&format!("{}.cir", sweep.deck))).unwrap();
-    assert!(deck.element(&sweep.element).is_some(), "{}: no {}", sweep.id, sweep.element);
+    assert!(
+        deck.element(&sweep.element).is_some(),
+        "{}: no {}",
+        sweep.id,
+        sweep.element
+    );
     let mut worst = vec![(0.0f64, String::new()); sweep.probes.len()];
     for row in points {
         let netlist = at(&deck, sweep, row[0]);
@@ -129,7 +144,10 @@ fn measure(sweep: &Sweep, points: &[Vec<f64>]) -> Vec<(f64, String)> {
             let (got, want) = (c.output(), row[k + 1]);
             let e = (got - want).abs();
             if e > worst[k].0 || e.is_nan() {
-                worst[k] = (e, format!("{vector} at {:.6e}: {want:.9} vs {got:.9} V", row[0]));
+                worst[k] = (
+                    e,
+                    format!("{vector} at {:.6e}: {want:.9} vs {got:.9} V", row[0]),
+                );
             }
         }
     }
@@ -139,46 +157,46 @@ fn measure(sweep: &Sweep, points: &[Vec<f64>]) -> Vec<(f64, String)> {
 /// Each sweep's budget, volts (the worst probe's measured error beside
 /// it).
 const BUDGETS: &[(&str, f64)] = &[
-    ("diode_clipper/input", 2e-6), // 3.76e-7
-    ("opamp_clipper/input", 1e-9), // 0
-    ("common_cathode/grid", 1e-4), // 1.81e-5
+    ("diode_clipper/input", 2e-6),              // 3.76e-7
+    ("opamp_clipper/input", 1e-9),              // 0
+    ("common_cathode/grid", 1e-4),              // 1.81e-5
     ("common_cathode_grid_current/grid", 1e-4), // 2.41e-5
-    ("triode_stage_cathode/grid", 1e-4), // 2.08e-5
-    ("push_pull_cathode/swing", 1e-4), // 2.73e-5
-    ("ota_vca/input", 1e-9), // 4.99e-13
-    ("diode_ac/bias", 5e-6), // 1.01e-6
-    ("common_cathode/supply", 5e-6), // 6.69e-7
-    ("triode_stage/supply", 1e-8), // 1.84e-9
-    ("triode_stage_cathode/supply", 5e-6), // 9.39e-7
-    ("push_pull/supply", 1e-9), // 9.92e-11
-    ("push_pull_cathode/supply", 1e-6), // 1.89e-7
-    ("push_pull_pentode/supply", 1e-9), // 5.45e-11
-    ("grid_blocking/supply", 2e-5), // 3.68e-6
-    ("fuzz_face/supply", 1e-6), // 2.36e-7
-    ("rangemaster/supply", 5e-7), // 1.02e-7
-    ("ce_stage/supply", 5e-6), // 9.22e-7
-    ("jfet_booster/supply", 5e-9), // 7.21e-10
-    ("mosfet_booster/supply", 5e-7), // 1.02e-7
-    ("big_muff_rams_head/supply", 5e-6), // 8.87e-7
-    ("boss_ds1/supply", 5e-6), // 1.11e-6
-    ("proco_rat/bias", 1e-9), // 2.26e-12
-    ("tube_screamer_ts808/supply", 1e-6), // 2.01e-7
-    ("mxr_distortion_plus/supply", 1e-9), // 4.46e-13
-    ("marshall_jcm800_2203/supply", 5e-8), // 1.52e-8
-    ("tube_screamer/reference", 5e-5), // 8.57e-6
-    ("pentode_stage_ac/bias", 5e-8), // 8.4e-9
-    ("fuzz_face/trim", 2e-6), // 4.16e-7
-    ("rangemaster/bias", 5e-7), // 9.87e-8
-    ("ce_stage/bias", 5e-6), // 9.06e-7
-    ("jfet_booster/bias", 1e-9), // 1.09e-11
-    ("mosfet_booster/bias", 5e-7), // 1.32e-7
-    ("ota_vca/control", 1e-9), // 6.52e-11
-    ("boss_ce2_filters/bias", 1e-6), // 2.15e-7
-    ("klon_centaur/bias", 2e-9), // 5.06e-10
-    ("mxr_phase90/bias", 2e-6), // 6.07e-7
-    ("transistor_ladder/tail", 1e-6), // 2.05e-7
-    ("diode_ladder/tail", 5e-6), // 8.21e-7
-    ("moog_ladder_feedback/tail", 1e-6), // 2.01e-7
+    ("triode_stage_cathode/grid", 1e-4),        // 2.08e-5
+    ("push_pull_cathode/swing", 1e-4),          // 2.73e-5
+    ("ota_vca/input", 1e-9),                    // 4.99e-13
+    ("diode_ac/bias", 5e-6),                    // 1.01e-6
+    ("common_cathode/supply", 5e-6),            // 6.69e-7
+    ("triode_stage/supply", 1e-8),              // 1.84e-9
+    ("triode_stage_cathode/supply", 5e-6),      // 9.39e-7
+    ("push_pull/supply", 1e-9),                 // 9.92e-11
+    ("push_pull_cathode/supply", 1e-6),         // 1.89e-7
+    ("push_pull_pentode/supply", 1e-9),         // 5.45e-11
+    ("grid_blocking/supply", 2e-5),             // 3.68e-6
+    ("fuzz_face/supply", 1e-6),                 // 2.36e-7
+    ("rangemaster/supply", 5e-7),               // 1.02e-7
+    ("ce_stage/supply", 5e-6),                  // 9.22e-7
+    ("jfet_booster/supply", 5e-9),              // 7.21e-10
+    ("mosfet_booster/supply", 5e-7),            // 1.02e-7
+    ("big_muff_rams_head/supply", 5e-6),        // 8.87e-7
+    ("boss_ds1/supply", 5e-6),                  // 1.11e-6
+    ("proco_rat/bias", 1e-9),                   // 2.26e-12
+    ("tube_screamer_ts808/supply", 1e-6),       // 2.01e-7
+    ("mxr_distortion_plus/supply", 1e-9),       // 4.46e-13
+    ("marshall_jcm800_2203/supply", 5e-8),      // 1.52e-8
+    ("tube_screamer/reference", 5e-5),          // 8.57e-6
+    ("pentode_stage_ac/bias", 5e-8),            // 8.4e-9
+    ("fuzz_face/trim", 2e-6),                   // 4.16e-7
+    ("rangemaster/bias", 5e-7),                 // 9.87e-8
+    ("ce_stage/bias", 5e-6),                    // 9.06e-7
+    ("jfet_booster/bias", 1e-9),                // 1.09e-11
+    ("mosfet_booster/bias", 5e-7),              // 1.32e-7
+    ("ota_vca/control", 1e-9),                  // 6.52e-11
+    ("boss_ce2_filters/bias", 1e-6),            // 2.15e-7
+    ("klon_centaur/bias", 2e-9),                // 5.06e-10
+    ("mxr_phase90/bias", 2e-6),                 // 6.07e-7
+    ("transistor_ladder/tail", 1e-6),           // 2.05e-7
+    ("diode_ladder/tail", 5e-6),                // 8.21e-7
+    ("moog_ladder_feedback/tail", 1e-6),        // 2.01e-7
 ];
 
 fn run(select: impl Fn(&Sweep) -> bool) {
@@ -189,11 +207,18 @@ fn run(select: impl Fn(&Sweep) -> bool) {
             .iter()
             .map(|s| {
                 let points = reference.get(&s.id).unwrap_or_else(|| {
-                    panic!("{}: not in dc_sweeps.ngspice.txt (run scripts/ngspice-simulate.py)", s.id)
+                    panic!(
+                        "{}: not in dc_sweeps.ngspice.txt (run scripts/ngspice-simulate.py)",
+                        s.id
+                    )
                 });
                 scope.spawn(move || {
                     let started = std::time::Instant::now();
-                    (measure(s, points), points.len(), started.elapsed().as_secs_f64())
+                    (
+                        measure(s, points),
+                        points.len(),
+                        started.elapsed().as_secs_f64(),
+                    )
                 })
             })
             .collect();
@@ -233,7 +258,10 @@ fn every_sweep_is_simulated_and_budgeted() {
         assert!(BUDGETS.iter().any(|b| b.0 == s.id), "{}: no budget", s.id);
     }
     for (id, _) in BUDGETS {
-        assert!(list.iter().any(|s| s.id == *id), "{id}: budgeted, not listed");
+        assert!(
+            list.iter().any(|s| s.id == *id),
+            "{id}: budgeted, not listed"
+        );
     }
 }
 

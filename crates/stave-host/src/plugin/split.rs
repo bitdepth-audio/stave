@@ -40,7 +40,9 @@ impl LoadedPlugin {
         // Reserve host buffers once. Only active buses enter each process
         // call, so a normal stereo project leaves auxiliary DSP buses off.
         let capacity = self.info.stereo_output_buses.len().min(16);
-        let resizable = self.layout.is_instrument() && self.info.event_inputs && capacity > 1
+        let resizable = self.layout.is_instrument()
+            && self.info.event_inputs
+            && capacity > 1
             && self.io.out_buses.len() <= capacity;
         let stereo_buses = resizable.then(|| Arc::new(AtomicUsize::new(self.io.out_buses.len())));
         let LoadedPlugin {
@@ -61,9 +63,20 @@ impl LoadedPlugin {
             core.handler = Some(handler);
         }
         // SAFETY: the live edit controller and component, on the main thread.
-        let midi = core.controller.as_ref().map_or_else(MidiMap::empty, |c| unsafe { MidiMap::query(c.com(), core.component.com()) });
+        let midi = core
+            .controller
+            .as_ref()
+            .map_or_else(MidiMap::empty, |c| unsafe {
+                MidiMap::query(c.com(), core.component.com())
+            });
         if resizable && io.out_buses.len() < capacity {
-            io = super::loaded::Io::new(&crate::instance::Layout { outputs: 2 * capacity, ..layout }, capacity);
+            io = super::loaded::Io::new(
+                &crate::instance::Layout {
+                    outputs: 2 * capacity,
+                    ..layout
+                },
+                capacity,
+            );
         }
         let core = Arc::new(core);
         let processor = Vst3Processor {

@@ -25,7 +25,11 @@ fn pump(st: &Shared, blocks: usize) {
     while !audio.is_finished() {
         crate::plugins::service_run_loop(Duration::from_millis(10));
     }
-    lock(st).rig.as_mut().unwrap().restore(audio.join().unwrap());
+    lock(st)
+        .rig
+        .as_mut()
+        .unwrap()
+        .restore(audio.join().unwrap());
 }
 
 fn export_mix(st: &Shared, dir: &Path) -> (Audio, Vec<Audio>) {
@@ -70,7 +74,9 @@ fn sum_error(main: &Audio, stems: &[Audio]) -> f32 {
 
 pub(crate) fn sd3_six_stereo_outputs_play_mix_freeze_export_and_reopen() {
     let dir = projects::scratch("sd3-six-outs");
-    let state = std::fs::read(std::env::var_os("BITDEPTH_SD3_STATE").expect("set BITDEPTH_SD3_STATE")).unwrap();
+    let state =
+        std::fs::read(std::env::var_os("BITDEPTH_SD3_STATE").expect("set BITDEPTH_SD3_STATE"))
+            .unwrap();
     let mut t = Track::new(SOURCE, Kind::Midi, "Drum notes".into());
     t.inserts.push(Insert {
         uid: UID,
@@ -115,11 +121,17 @@ pub(crate) fn sd3_six_stereo_outputs_play_mix_freeze_export_and_reopen() {
         assert_eq!(&source.clips[0].notes[..], notes);
         assert_eq!(source.inserts[0].uid, UID);
         assert_eq!(source.inserts[0].stereo_outputs, 6);
-        assert_eq!(snap.tracks.iter().map(|t| t.inserts.len()).sum::<usize>(), 1);
+        assert_eq!(
+            snap.tracks.iter().map(|t| t.inserts.len()).sum::<usize>(),
+            1
+        );
         for (i, &id) in receivers.iter().enumerate() {
             let track = snap.tracks.iter().find(|t| t.id == id).unwrap();
             let route = track.plugin_input.as_ref().unwrap();
-            assert_eq!((route.track, route.insert, route.bus), (SOURCE, UID, i as u8));
+            assert_eq!(
+                (route.track, route.insert, route.bus),
+                (SOURCE, UID, i as u8)
+            );
             assert_eq!(track.name, NAMES[i]);
         }
     };
@@ -171,19 +183,35 @@ pub(crate) fn sd3_six_stereo_outputs_play_mix_freeze_export_and_reopen() {
         snapshot(&st).error
     );
     let (mix, stems) = export_mix(&st, &dir);
-    assert!(sum_error(&mix, &stems) < 2.0e-5, "Main includes exactly the six receiver signals");
-    let peaks: Vec<_> = stems.iter().map(|s| peak(s, 0, s.channels[0].len())).collect();
-    assert!(peaks.iter().all(|p| *p > 0.0001), "all six exports carry audio: {peaks:?}");
+    assert!(
+        sum_error(&mix, &stems) < 2.0e-5,
+        "Main includes exactly the six receiver signals"
+    );
+    let peaks: Vec<_> = stems
+        .iter()
+        .map(|s| peak(s, 0, s.channels[0].len()))
+        .collect();
+    assert!(
+        peaks.iter().all(|p| *p > 0.0001),
+        "all six exports carry audio: {peaks:?}"
+    );
     eprintln!(
         "Six stem peaks {peaks:?}, maximum residual after summing: {}",
         sum_error(&mix, &stems)
     );
     // Close-mic tracks receive their isolated hits. Room and overhead mics legitimately contain bleed.
-    let hit_peak = |bus: usize, i: usize| peak(&stems[bus], 6000 + 48000 * i, 6000 + 48000 * i + 12000);
-    let matrix: Vec<Vec<_>> = (0..6).map(|bus| (0..6).map(|i| hit_peak(bus, i)).collect()).collect();
+    let hit_peak =
+        |bus: usize, i: usize| peak(&stems[bus], 6000 + 48000 * i, 6000 + 48000 * i + 12000);
+    let matrix: Vec<Vec<_>> = (0..6)
+        .map(|bus| (0..6).map(|i| hit_peak(bus, i)).collect())
+        .collect();
     eprintln!("Peaks by bus, across isolated kick/snare/hat/crash/tom/ride hits: {matrix:?}");
     for (bus, hit) in [(0, 0), (1, 1), (2, 2), (5, 4)] {
-        assert!(hit_peak(bus, hit) > 0.0005, "{} must respond to its MIDI note", NAMES[bus]);
+        assert!(
+            hit_peak(bus, hit) > 0.0005,
+            "{} must respond to its MIDI note",
+            NAMES[bus]
+        );
         assert!(
             hit_peak(bus, hit) > hit_peak(bus, (hit + 1) % 6) * 2.0,
             "{} should distinguish isolated hits from spill",
@@ -193,7 +221,10 @@ pub(crate) fn sd3_six_stereo_outputs_play_mix_freeze_export_and_reopen() {
     // Dry and printed virtual inputs must make independent stereo takes, even
     // with no hardware input device. Restore the working session afterwards.
     edit_track(&st, receivers[0], |t| t.arm = true);
-    edit_track(&st, receivers[1], |t| { t.arm = true; t.print = true; });
+    edit_track(&st, receivers[1], |t| {
+        t.arm = true;
+        t.print = true;
+    });
     start_record(&st).unwrap();
     pump(&st, 900);
     stop(&st);
@@ -204,19 +235,34 @@ pub(crate) fn sd3_six_stereo_outputs_play_mix_freeze_export_and_reopen() {
         assert_eq!(audio.channels.len(), 2);
         let kick = peak(&audio, 6000, 18000);
         let snare = peak(&audio, 54000, 66000);
-        assert!(if bus == 0 { kick > 2.0 * snare } else { snare > 2.0 * kick });
-        eprintln!("Recorded {} stereo take, kick/snare window peaks {kick:.5}/{snare:.5}", NAMES[bus]);
+        assert!(if bus == 0 {
+            kick > 2.0 * snare
+        } else {
+            snare > 2.0 * kick
+        });
+        eprintln!(
+            "Recorded {} stereo take, kick/snare window peaks {kick:.5}/{snare:.5}",
+            NAMES[bus]
+        );
     }
     assert_eq!(undo(&st), Some("Record"));
     edit_track(&st, receivers[0], |t| t.arm = false);
-    edit_track(&st, receivers[1], |t| { t.arm = false; t.print = false; });
+    edit_track(&st, receivers[1], |t| {
+        t.arm = false;
+        t.print = false;
+    });
     for (i, &id) in receivers.iter().enumerate() {
         edit_track(&st, id, |t| t.solo = true);
         let (main, solo) = export_mix(&st, &dir);
         assert!(peak(&solo[i], 12000, 288000) > 0.0001);
         assert!(sum_error(&main, &solo) < 2.0e-5);
         for (j, stem) in solo.iter().enumerate().filter(|(j, _)| *j != i) {
-            assert!(peak(stem, 12000, 288000) < 1.0e-6, "{} leaks through {} solo", NAMES[j], NAMES[i]);
+            assert!(
+                peak(stem, 12000, 288000) < 1.0e-6,
+                "{} leaks through {} solo",
+                NAMES[j],
+                NAMES[i]
+            );
         }
         edit_track(&st, id, |t| {
             t.solo = false;
@@ -225,7 +271,10 @@ pub(crate) fn sd3_six_stereo_outputs_play_mix_freeze_export_and_reopen() {
         let (_, muted) = export_mix(&st, &dir);
         assert!(peak(&muted[i], 12000, 288000) < 1.0e-6);
         assert!(peak(&muted[(i + 1) % 6], 12000, 288000) > 0.0001);
-        edit_track(&st, id, |t| { t.mute = false; t.volume_db = -70.0; });
+        edit_track(&st, id, |t| {
+            t.mute = false;
+            t.volume_db = -70.0;
+        });
         let (_, fader_down) = export_mix(&st, &dir);
         assert!(peak(&fader_down[i], 12000, 288000) < 1.0e-6);
         assert!(peak(&fader_down[(i + 1) % 6], 12000, 288000) > 0.0001);
@@ -236,20 +285,37 @@ pub(crate) fn sd3_six_stereo_outputs_play_mix_freeze_export_and_reopen() {
         "a stereo freeze would collapse the multichannel source"
     );
     poll(&st);
-    freeze(&st, receivers[0], true).unwrap().unwrap().wait().unwrap();
+    freeze(&st, receivers[0], true)
+        .unwrap()
+        .unwrap()
+        .wait()
+        .unwrap();
     let (_, frozen) = export_mix(&st, &dir);
     edit_track(&st, receivers[0], |t| t.volume_db = -12.0);
     let (_, attenuated) = export_mix(&st, &dir);
     let ratio = peak(&attenuated[0], 12000, 288000) / peak(&frozen[0], 12000, 288000);
-    assert!((ratio - gain(-12.0)).abs() < 0.001, "frozen kick's independent fader: {ratio}");
+    assert!(
+        (ratio - gain(-12.0)).abs() < 0.001,
+        "frozen kick's independent fader: {ratio}"
+    );
     freeze(&st, receivers[0], false).unwrap();
     request(&st, Op::Save).unwrap();
     drop(st);
     let reopened = effects_test::open_studio(&dir);
     check(&reopened);
     let snap = snapshot(&reopened);
-    assert_eq!(snap.tracks.iter().find(|t| t.id == receivers[0]).unwrap().volume_db, -12.0);
-    assert!(snap.tracks[0].inserts[0].state.windows(18).any(|b| b == b"SL-FIELDSOFROCKSTO"));
+    assert_eq!(
+        snap.tracks
+            .iter()
+            .find(|t| t.id == receivers[0])
+            .unwrap()
+            .volume_db,
+        -12.0
+    );
+    assert!(snap.tracks[0].inserts[0]
+        .state
+        .windows(18)
+        .any(|b| b == b"SL-FIELDSOFROCKSTO"));
     rename(&reopened, receivers[0], "Close kick");
     restore_stereo_output(&reopened, SOURCE, UID).unwrap();
     request(&reopened, Op::Save).unwrap();
@@ -257,29 +323,50 @@ pub(crate) fn sd3_six_stereo_outputs_play_mix_freeze_export_and_reopen() {
     let stereo = effects_test::open_studio(&dir);
     let saved = snapshot(&stereo);
     assert_eq!(saved.tracks[0].inserts[0].stereo_outputs, 1);
-    assert!(saved.tracks.iter().skip(1).all(|t| t.parked_plugin_input.is_some() && t.plugin_input.is_none()));
+    assert!(saved
+        .tracks
+        .iter()
+        .skip(1)
+        .all(|t| t.parked_plugin_input.is_some() && t.plugin_input.is_none()));
     assert_eq!(setup_drum_outputs(&stereo, SOURCE, UID).unwrap(), receivers);
-    let kick = snapshot(&stereo).tracks.into_iter().find(|t| t.id == receivers[0]).unwrap();
+    let kick = snapshot(&stereo)
+        .tracks
+        .into_iter()
+        .find(|t| t.id == receivers[0])
+        .unwrap();
     assert_eq!(kick.name, "Close kick");
     assert_eq!(kick.volume_db, -12.0);
     restore_stereo_output(&stereo, SOURCE, UID).unwrap();
     set_hardware_input(&stereo, receivers[5], None).unwrap();
     let reconnected = setup_drum_outputs(&stereo, SOURCE, UID).unwrap();
     assert_eq!(reconnected[..5], receivers[..5]);
-    assert_ne!(reconnected[5], receivers[5], "an explicitly reassigned track stays independent");
-    assert!(snapshot(&stereo).tracks.into_iter().find(|t| t.id == receivers[5]).unwrap().plugin_input.is_none());
+    assert_ne!(
+        reconnected[5], receivers[5],
+        "an explicitly reassigned track stays independent"
+    );
+    assert!(snapshot(&stereo)
+        .tracks
+        .into_iter()
+        .find(|t| t.id == receivers[5])
+        .unwrap()
+        .plugin_input
+        .is_none());
     drop(stereo);
     std::fs::remove_dir_all(dir).unwrap();
 }
 
 pub(crate) fn sd3_prepared_project_keeps_midi_and_plays_six_channels() {
-    let original = PathBuf::from(std::env::var_os("BITDEPTH_SD3_PROJECT").expect("set BITDEPTH_SD3_PROJECT"));
+    let original =
+        PathBuf::from(std::env::var_os("BITDEPTH_SD3_PROJECT").expect("set BITDEPTH_SD3_PROJECT"));
     let dir = projects::scratch("sd3-prepared-project");
     std::fs::copy(original.join("session.json"), dir.join("session.json")).unwrap();
     std::os::unix::fs::symlink(original.join("Samples"), dir.join("Samples")).unwrap();
     let started = std::time::Instant::now();
     let st = effects_test::open_studio(&dir);
-    eprintln!("Time to open the prepared project and attach its 48 kHz engine: {:.2}s", started.elapsed().as_secs_f64());
+    eprintln!(
+        "Time to open the prepared project and attach its 48 kHz engine: {:.2}s",
+        started.elapsed().as_secs_f64()
+    );
     let snap = snapshot(&st);
     let src = snap.tracks.iter().find(|t| t.id == SOURCE).unwrap();
     assert_eq!(src.inserts[0].uid, UID);
@@ -293,8 +380,9 @@ pub(crate) fn sd3_prepared_project_keeps_midi_and_plays_six_channels() {
                 .iter()
                 .find(|t| {
                     t.name == *name
-                        && t.plugin_input
-                            .is_some_and(|p| p.track == SOURCE && p.insert == UID && p.bus as usize == bus)
+                        && t.plugin_input.is_some_and(|p| {
+                            p.track == SOURCE && p.insert == UID && p.bus as usize == bus
+                        })
                 })
                 .unwrap()
                 .id
@@ -322,7 +410,10 @@ pub(crate) fn sd3_prepared_project_keeps_midi_and_plays_six_channels() {
         src.inserts.len(),
         peaks
     );
-    assert!(peaks.iter().all(|p| *p > 0.0001), "each receiver should carry the actual song");
+    assert!(
+        peaks.iter().all(|p| *p > 0.0001),
+        "each receiver should carry the actual song"
+    );
     drop(st);
     std::fs::remove_dir_all(dir).unwrap();
 }

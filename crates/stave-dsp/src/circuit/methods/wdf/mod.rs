@@ -41,4 +41,3 @@ pub trait OnePort {
     /// ignore it.
     fn prepare(&mut self, _sample_rate: f32) {}
 }
-

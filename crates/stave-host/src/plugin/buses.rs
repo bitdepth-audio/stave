@@ -1,8 +1,8 @@
 //! VST3 bus discovery and activation, before the component starts processing.
 
 use stave_vst3_sys::{
-    BusInfo, IAudioProcessorVtbl, IComponentVtbl, SpeakerArrangement, BUS_DIR_INPUT, BUS_DIR_OUTPUT,
-    K_EMPTY, K_RESULT_OK, K_STEREO, MEDIA_TYPE_AUDIO, MEDIA_TYPE_EVENT,
+    BusInfo, IAudioProcessorVtbl, IComponentVtbl, SpeakerArrangement, BUS_DIR_INPUT,
+    BUS_DIR_OUTPUT, K_EMPTY, K_RESULT_OK, K_STEREO, MEDIA_TYPE_AUDIO, MEDIA_TYPE_EVENT,
 };
 
 use super::com::{utf16_z, Com, Initialized};
@@ -33,7 +33,8 @@ impl BusSetup<'_> {
         // SAFETY: BusInfo contains integer scalars and an inline UTF-16 array.
         let mut info = unsafe { std::mem::zeroed::<BusInfo>() };
         // SAFETY: writable BusInfo, integer index and live component.
-        let r = unsafe { (c.vtbl().get_bus_info)(c.as_ptr(), MEDIA_TYPE_AUDIO, dir, index, &mut info) };
+        let r =
+            unsafe { (c.vtbl().get_bus_info)(c.as_ptr(), MEDIA_TYPE_AUDIO, dir, index, &mut info) };
         (r == K_RESULT_OK).then_some(info)
     }
 
@@ -54,12 +55,18 @@ impl BusSetup<'_> {
     fn stereo_names(&self, count: i32) -> Vec<String> {
         let mut names = Vec::new();
         for i in 0..count {
-            let Some(info) = self.info(BUS_DIR_OUTPUT, i) else { break };
+            let Some(info) = self.info(BUS_DIR_OUTPUT, i) else {
+                break;
+            };
             if info.channel_count != 2 || self.arrangement(BUS_DIR_OUTPUT, i) != Some(K_STEREO) {
                 break;
             }
             let name = utf16_z(&info.name);
-            names.push(if name.is_empty() { format!("Out {}", i + 1) } else { name });
+            names.push(if name.is_empty() {
+                format!("Out {}", i + 1)
+            } else {
+                name
+            });
         }
         names
     }
@@ -70,7 +77,10 @@ pub(super) fn activate(
     processor: &Com<IAudioProcessorVtbl>,
     requested: Option<usize>,
 ) -> Result<Buses, HostError> {
-    let setup = BusSetup { component, processor };
+    let setup = BusSetup {
+        component,
+        processor,
+    };
     let nout = setup.count(MEDIA_TYPE_AUDIO, BUS_DIR_OUTPUT);
     let ins = setup.count(MEDIA_TYPE_AUDIO, BUS_DIR_INPUT);
     let events = setup.count(MEDIA_TYPE_EVENT, BUS_DIR_INPUT);
@@ -78,7 +88,9 @@ pub(super) fn activate(
     let active = requested.unwrap_or(1);
     if let Some(count) = requested {
         if count == 0 || count > nout as usize {
-            return Err(HostError::OutputRouting(format!("requested {count} buses, the plugin declares {nout}")));
+            return Err(HostError::OutputRouting(format!(
+                "requested {count} buses, the plugin declares {nout}"
+            )));
         }
     }
     for i in 0..ins {
@@ -88,7 +100,11 @@ pub(super) fn activate(
         let on = (i as usize) < active;
         let result = setup.set(MEDIA_TYPE_AUDIO, BUS_DIR_OUTPUT, i, on);
         if requested.is_some() && result != K_RESULT_OK {
-            let call = if on { "activateBus(audio output)" } else { "deactivateBus(audio output)" };
+            let call = if on {
+                "activateBus(audio output)"
+            } else {
+                "deactivateBus(audio output)"
+            };
             return Err(HostError::call(call)(result));
         }
     }
@@ -98,18 +114,39 @@ pub(super) fn activate(
             return Err(HostError::call("activateBus(event input)")(r));
         }
     }
-    let inputs = if ins == 0 { 0 } else { setup.info(BUS_DIR_INPUT, 0).map_or(0, |b| b.channel_count.max(0) as usize) };
-    let main = if nout == 0 { 0 } else { setup.info(BUS_DIR_OUTPUT, 0).map_or(0, |b| b.channel_count.max(0) as usize) };
+    let inputs = if ins == 0 {
+        0
+    } else {
+        setup
+            .info(BUS_DIR_INPUT, 0)
+            .map_or(0, |b| b.channel_count.max(0) as usize)
+    };
+    let main = if nout == 0 {
+        0
+    } else {
+        setup
+            .info(BUS_DIR_OUTPUT, 0)
+            .map_or(0, |b| b.channel_count.max(0) as usize)
+    };
     let active_outputs = requested.unwrap_or(usize::from(main != 0));
     let output_channels = match requested {
         Some(count) => {
             let confirmed = setup.stereo_names(count as i32);
             if confirmed.len() != count {
-                return Err(HostError::OutputRouting(format!("output bus {} did not report a stereo L/R arrangement", confirmed.len() + 1)));
+                return Err(HostError::OutputRouting(format!(
+                    "output bus {} did not report a stereo L/R arrangement",
+                    confirmed.len() + 1
+                )));
             }
             count * 2
         }
         None => main,
     };
-    Ok(Buses { inputs, active_outputs, output_channels, event_inputs: events > 0, stereo_outputs: advertised })
+    Ok(Buses {
+        inputs,
+        active_outputs,
+        output_channels,
+        event_inputs: events > 0,
+        stereo_outputs: advertised,
+    })
 }

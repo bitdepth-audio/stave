@@ -13,12 +13,18 @@ pub struct Pick {
 
 impl Pick {
     pub fn new(channels: Vec<usize>) -> Self {
-        Pick { channels, latency: 0 }
+        Pick {
+            channels,
+            latency: 0,
+        }
     }
 
     /// A return from outboard gear, `frames` late.
     pub fn returning(channels: Vec<usize>, frames: u32) -> Self {
-        Pick { channels, latency: frames }
+        Pick {
+            channels,
+            latency: frames,
+        }
     }
 }
 

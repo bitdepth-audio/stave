@@ -177,9 +177,18 @@ impl HarmonicResponses {
 
     /// [`separate`](Self::separate), with or without the low-edge taper
     /// (the M3 fit's separation has none, as it was fitted).
-    pub(crate) fn separate_with(sweep: &Sweep, rate: f64, output: &[f64], order: usize, tapered: bool) -> Option<Self> {
+    pub(crate) fn separate_with(
+        sweep: &Sweep,
+        rate: f64,
+        output: &[f64],
+        order: usize,
+        tapered: bool,
+    ) -> Option<Self> {
         let n = output.len();
-        assert!(n.is_power_of_two(), "pad the sweep to a power of two (stimulus())");
+        assert!(
+            n.is_power_of_two(),
+            "pad the sweep to a power of two (stimulus())"
+        );
         let f1 = sweep.low_hz;
         let l = sweep.rate_constant();
         if (f1 * l - (f1 * l).round()).abs() > 1e-6 {
@@ -226,9 +235,17 @@ impl HarmonicResponses {
         // of its arrival; a window cut short before it leaves an error
         // falling only as 1/f, so the reach back matters as much as on.
         let gap = |a: usize, b: usize| l * (b as f64 / a as f64).ln() * rate;
-        let back: Vec<usize> = (1..=order).map(|h| (0.5 * gap(h, h + 1)).floor() as usize).collect();
+        let back: Vec<usize> = (1..=order)
+            .map(|h| (0.5 * gap(h, h + 1)).floor() as usize)
+            .collect();
         let on: Vec<usize> = (1..=order)
-            .map(|h| if h == 1 { gap(1, 2).floor() as usize } else { (0.5 * gap(h - 1, h)).floor() as usize })
+            .map(|h| {
+                if h == 1 {
+                    gap(1, 2).floor() as usize
+                } else {
+                    (0.5 * gap(h - 1, h)).floor() as usize
+                }
+            })
             .collect();
         if back.iter().chain(&on).any(|&w| w < 16) {
             return None;
@@ -392,7 +409,9 @@ impl Kernels {
     /// [`stimulus`](super::hammerstein::stimulus)`(sweep, …)`. `None` as
     /// for [`HarmonicResponses::separate`].
     pub fn measure(sweep: &Sweep, rate: f64, output: &[f64], order: usize) -> Option<Self> {
-        Some(Self::of(&HarmonicResponses::separate(sweep, rate, output, order)?))
+        Some(Self::of(&HarmonicResponses::separate(
+            sweep, rate, output, order,
+        )?))
     }
 
     /// The kernels of separated harmonic responses.
@@ -401,7 +420,9 @@ impl Kernels {
         Self {
             sweep: h.sweep,
             rate: h.rate,
-            harmonics: (1..=h.order()).map(|n| h.kernel(n, &h.responses[n - 1])).collect(),
+            harmonics: (1..=h.order())
+                .map(|n| h.kernel(n, &h.responses[n - 1]))
+                .collect(),
             hammerstein: (1..=h.order()).map(|m| h.kernel(m, &g[m - 1])).collect(),
         }
     }
@@ -433,9 +454,11 @@ impl Kernels {
         (1..=order)
             .map(|n| {
                 let f = n as f64 * f0;
-                (n..=order).step_by(2).try_fold(Complex::new(0.0, 0.0), |acc, m| {
-                    Some(acc + coefficient(n, m, amplitude) * self.hammerstein[m - 1].at(f)?)
-                })
+                (n..=order)
+                    .step_by(2)
+                    .try_fold(Complex::new(0.0, 0.0), |acc, m| {
+                        Some(acc + coefficient(n, m, amplitude) * self.hammerstein[m - 1].at(f)?)
+                    })
             })
             .collect()
     }
@@ -451,7 +474,10 @@ impl Kernels {
 /// its knee). `None` for fewer than two levels, mismatched grids or an
 /// unmeasured order.
 pub fn level_dependence(levels: &[Kernels], m: usize, band: (f64, f64)) -> Option<f64> {
-    let kernels: Vec<&Kernel> = levels.iter().map(|k| k.hammerstein.get(m.checked_sub(1)?)).collect::<Option<_>>()?;
+    let kernels: Vec<&Kernel> = levels
+        .iter()
+        .map(|k| k.hammerstein.get(m.checked_sub(1)?))
+        .collect::<Option<_>>()?;
     if kernels.len() < 2 || !same_grid(&kernels) {
         return None;
     }
@@ -461,7 +487,12 @@ pub fn level_dependence(levels: &[Kernels], m: usize, band: (f64, f64)) -> Optio
         .collect();
     let mean: Vec<Complex<f64>> = inside
         .iter()
-        .map(|&i| kernels.iter().fold(Complex::new(0.0, 0.0), |a, k| a + k.points[i].1).scale(1.0 / n))
+        .map(|&i| {
+            kernels
+                .iter()
+                .fold(Complex::new(0.0, 0.0), |a, k| a + k.points[i].1)
+                .scale(1.0 / n)
+        })
         .collect();
     let peak = mean.iter().fold(0.0f64, |p, v| p.max(v.norm()));
     if peak == 0.0 {
@@ -469,15 +500,24 @@ pub fn level_dependence(levels: &[Kernels], m: usize, band: (f64, f64)) -> Optio
     }
     let worst = kernels
         .iter()
-        .flat_map(|k| inside.iter().zip(&mean).map(|(&i, m)| (k.points[i].1 - *m).norm()))
+        .flat_map(|k| {
+            inside
+                .iter()
+                .zip(&mean)
+                .map(|(&i, m)| (k.points[i].1 - *m).norm())
+        })
         .fold(0.0, f64::max);
     Some(worst / peak)
 }
 
 fn same_grid(kernels: &[&Kernel]) -> bool {
-    kernels
-        .iter()
-        .all(|k| k.points.len() == kernels[0].points.len() && k.points.iter().zip(&kernels[0].points).all(|(a, b)| a.0 == b.0))
+    kernels.iter().all(|k| {
+        k.points.len() == kernels[0].points.len()
+            && k.points
+                .iter()
+                .zip(&kernels[0].points)
+                .all(|(a, b)| a.0 == b.0)
+    })
 }
 
 /// The diagonals of a system's low-order Volterra kernels, from sweeps at
@@ -555,9 +595,22 @@ impl Volterra {
                     .zip(&amplitudes)
                     .map(|(r, &a)| r.points[i].1.scale(a.powi(1 - n as i32) * weight(a)))
                     .collect();
-                let re = least_squares(design.clone(), sorted.len(), k_terms, scaled.iter().map(|v| v.re).collect())?;
-                let im = least_squares(design.clone(), sorted.len(), k_terms, scaled.iter().map(|v| v.im).collect())?;
-                points.push((rows[0].points[i].0, divide(Complex::new(re[0], im[0]), unwind)));
+                let re = least_squares(
+                    design.clone(),
+                    sorted.len(),
+                    k_terms,
+                    scaled.iter().map(|v| v.re).collect(),
+                )?;
+                let im = least_squares(
+                    design.clone(),
+                    sorted.len(),
+                    k_terms,
+                    scaled.iter().map(|v| v.im).collect(),
+                )?;
+                points.push((
+                    rows[0].points[i].0,
+                    divide(Complex::new(re[0], im[0]), unwind),
+                ));
             }
             kernels.push(Kernel { order: n, points });
             terms.push(k_terms);

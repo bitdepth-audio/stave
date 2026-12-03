@@ -21,7 +21,9 @@ fn open_au(codes: &[String; 3], config: HostConfig) -> Result<Opened, String> {
         .into_iter()
         .find(|c| &c.codes == codes)
         .ok_or_else(|| format!("no Audio Unit {} is registered", codes.join("/")))?;
-    AuInstance::open_component(component, config).map(|a| Opened::AudioUnit(Box::new(a))).map_err(|e| chain(&e))
+    AuInstance::open_component(component, config)
+        .map(|a| Opened::AudioUnit(Box::new(a)))
+        .map_err(|e| chain(&e))
 }
 
 #[cfg(not(target_os = "macos"))]

@@ -16,7 +16,12 @@ impl Schedule {
         for &(n, o) in self.transfers.iter() {
             // SAFETY: exclusive by the caller contract; indices come from
             // the compiler's layout of `old`.
-            let (ns, os) = unsafe { (&mut *self.slots[n as usize].ptr(), &mut *old.slots[o as usize].ptr()) };
+            let (ns, os) = unsafe {
+                (
+                    &mut *self.slots[n as usize].ptr(),
+                    &mut *old.slots[o as usize].ptr(),
+                )
+            };
             ns.processor = os.processor.take();
             ns.quiet = os.quiet;
             for e in os.events.drain(..) {
@@ -25,7 +30,12 @@ impl Schedule {
         }
         for &(n, o) in self.delay_transfers.iter() {
             // SAFETY: as above.
-            let (nd, od) = unsafe { (&mut *self.delays[n as usize].ptr(), &mut *old.delays[o as usize].ptr()) };
+            let (nd, od) = unsafe {
+                (
+                    &mut *self.delays[n as usize].ptr(),
+                    &mut *old.delays[o as usize].ptr(),
+                )
+            };
             nd.delay = od.delay.take();
             if let Some(d) = nd.delay.as_mut() {
                 d.set_delay(nd.amount as usize);

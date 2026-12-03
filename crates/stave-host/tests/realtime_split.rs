@@ -16,7 +16,7 @@ use stave_host::clap::ClapInstance;
 use stave_host::config::{HostConfig, SampleRate};
 use stave_host::opened::Opened;
 use stave_host::plugin::LoadedPlugin;
-use stave_host::realtime::{Controller, InlinePool, ParamChange, Block, Processor};
+use stave_host::realtime::{Block, Controller, InlinePool, ParamChange, Processor};
 
 const RATE: f64 = 48_000.0;
 const BLOCK: usize = 128;

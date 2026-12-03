@@ -54,7 +54,12 @@ impl Stop {
 
     pub fn stop(&self) {
         self.flag.store(true, Ordering::SeqCst);
-        if let Some(c) = self.child.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_mut() {
+        if let Some(c) = self
+            .child
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_mut()
+        {
             let _ = c.kill();
         }
     }
@@ -64,7 +69,10 @@ impl Stop {
     pub fn hold(&self, mut c: Child) {
         // Checked under the lock, so a Stop racing this either sees the
         // process or has set the flag first.
-        let mut slot = self.child.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut slot = self
+            .child
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if self.stopped() {
             let _ = c.kill();
         }
@@ -73,7 +81,11 @@ impl Stop {
 
     /// The held process, waited for once its output has ended.
     pub fn release(&self) -> Option<ExitStatus> {
-        let c = self.child.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
+        let c = self
+            .child
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
         c.and_then(|mut c| c.wait().ok())
     }
 }
@@ -86,7 +98,10 @@ pub struct Job {
 
 impl Job {
     /// Run `work` on its own thread.
-    pub fn spawn(ctx: Option<egui::Context>, work: impl FnOnce(&Out, &Stop) + Send + 'static) -> Job {
+    pub fn spawn(
+        ctx: Option<egui::Context>,
+        work: impl FnOnce(&Out, &Stop) + Send + 'static,
+    ) -> Job {
         let (tx, events) = mpsc::channel();
         let stop = Stop::default();
         let s = stop.clone();
@@ -127,7 +142,10 @@ mod tests {
     fn a_job_streams_then_ends_and_stop_kills_its_process() {
         let job = Job::spawn(None, |out, stop| {
             out.send(Event::Text("a".into()));
-            let child = std::process::Command::new("/bin/sleep").arg("30").spawn().expect("sleep");
+            let child = std::process::Command::new("/bin/sleep")
+                .arg("30")
+                .spawn()
+                .expect("sleep");
             stop.hold(child);
             out.send(Event::Text("b".into()));
             while !stop.stopped() {
@@ -150,6 +168,9 @@ mod tests {
             assert!(t0.elapsed().as_secs() < 10, "the job ends once stopped");
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
-        assert_eq!(texts, vec![Event::Text("a".into()), Event::Text("b".into())]);
+        assert_eq!(
+            texts,
+            vec![Event::Text("a".into()), Event::Text("b".into())]
+        );
     }
 }

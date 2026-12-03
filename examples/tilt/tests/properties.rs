@@ -14,7 +14,12 @@ const BLOCK: usize = 256;
 fn run(set: &[(&str, f64)], input: &[f32]) -> Vec<f32> {
     let mut h = set
         .iter()
-        .fold(PluginHarness::<Tilt>::builder().sample_rate(SAMPLE_RATE).block_size(BLOCK), |b, (n, v)| b.set(n, *v))
+        .fold(
+            PluginHarness::<Tilt>::builder()
+                .sample_rate(SAMPLE_RATE)
+                .block_size(BLOCK),
+            |b, (n, v)| b.set(n, *v),
+        )
         .build();
     let mut out = Vec::with_capacity(input.len());
     for chunk in input.chunks(BLOCK) {

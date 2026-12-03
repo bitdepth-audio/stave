@@ -43,8 +43,22 @@ pub fn installed(st: &Shared) -> Vec<Installed> {
     let mut out: Vec<Installed> = Vec::new();
     for p in s.catalog.iter() {
         let bitdepth = p.is_bitdepth();
-        let name = if bitdepth { p.name.strip_prefix("Bitdepth").filter(|n| !n.is_empty()).unwrap_or(&p.name).trim().to_string() } else { p.name.clone() };
-        if bitdepth && (p.format != Format::Vst3 && s.catalog.iter().any(|q| q.is_bitdepth() && q.name == p.name && q.format == Format::Vst3)) {
+        let name = if bitdepth {
+            p.name
+                .strip_prefix("Bitdepth")
+                .filter(|n| !n.is_empty())
+                .unwrap_or(&p.name)
+                .trim()
+                .to_string()
+        } else {
+            p.name.clone()
+        };
+        if bitdepth
+            && (p.format != Format::Vst3
+                && s.catalog
+                    .iter()
+                    .any(|q| q.is_bitdepth() && q.name == p.name && q.format == Format::Vst3))
+        {
             continue;
         }
         let format = match p.format {
@@ -53,7 +67,14 @@ pub fn installed(st: &Shared) -> Vec<Installed> {
             Format::AudioUnit => "AU",
         };
         let instrument = p.kind == bitdepth_plugins::Kind::Instrument;
-        out.push(Installed { id: p.id.to_string(), name, vendor: p.vendor.clone(), format: format.into(), bitdepth, instrument });
+        out.push(Installed {
+            id: p.id.to_string(),
+            name,
+            vendor: p.vendor.clone(),
+            format: format.into(),
+            bitdepth,
+            instrument,
+        });
     }
     out
 }
@@ -66,7 +87,10 @@ pub fn add_insert(st: &Shared, track: u32, id: &str) -> Result<u32, String> {
         return Err(super::FROZEN.into());
     }
     if s.tracks[ti].split_instrument().is_some() {
-        return Err("Add effects to the receiving audio tracks while the instrument has separate outputs".into());
+        return Err(
+            "Add effects to the receiving audio tracks while the instrument has separate outputs"
+                .into(),
+        );
     }
     s.push_insert(ti, id, Vec::new(), "Add plugin")
 }
@@ -74,16 +98,43 @@ pub fn add_insert(st: &Shared, track: u32, id: &str) -> Result<u32, String> {
 impl Studio {
     /// Put plugin `id` at the end of track `ti`'s chain, opening with
     /// `state` (empty: its defaults), as undo step `label`; the insert's uid.
-    pub(super) fn push_insert(&mut self, ti: usize, id: &str, state: Vec<u8>, label: &'static str) -> Result<u32, String> {
+    pub(super) fn push_insert(
+        &mut self,
+        ti: usize,
+        id: &str,
+        state: Vec<u8>,
+        label: &'static str,
+    ) -> Result<u32, String> {
         let (name, vendor) = {
-            let p = self.catalog.iter().find(|p| p.id.to_string() == id).ok_or("that plugin is not installed")?;
-            let name = if p.is_bitdepth() { p.name.strip_prefix("Bitdepth").filter(|n| !n.is_empty()).unwrap_or(&p.name).trim() } else { &p.name };
+            let p = self
+                .catalog
+                .iter()
+                .find(|p| p.id.to_string() == id)
+                .ok_or("that plugin is not installed")?;
+            let name = if p.is_bitdepth() {
+                p.name
+                    .strip_prefix("Bitdepth")
+                    .filter(|n| !n.is_empty())
+                    .unwrap_or(&p.name)
+                    .trim()
+            } else {
+                &p.name
+            };
             (name.to_string(), p.vendor.clone())
         };
         self.checkpoint(label, None);
         let uid = self.next;
         self.next += 1;
-        self.tracks[ti].inserts.push(Insert { uid, stereo_outputs: 1, plugin: id.to_string(), name, vendor, bypass: false, state: state.into(), values: Default::default() });
+        self.tracks[ti].inserts.push(Insert {
+            uid,
+            stereo_outputs: 1,
+            plugin: id.to_string(),
+            name,
+            vendor,
+            bypass: false,
+            state: state.into(),
+            values: Default::default(),
+        });
         self.inserts_changed();
         Ok(uid)
     }
@@ -92,17 +143,38 @@ impl Studio {
 /// Take insert `uid` out of its track.
 pub fn remove_insert(st: &Shared, uid: u32) {
     let mut s = crate::studio::lock(st);
-    if !s.tracks.iter().any(|t| t.frozen.is_none() && t.inserts.iter().any(|i| i.uid == uid)) {
+    if !s
+        .tracks
+        .iter()
+        .any(|t| t.frozen.is_none() && t.inserts.iter().any(|i| i.uid == uid))
+    {
         return;
     }
-    if s.busy == "recording" && s.tracks.iter().any(|t| t.plugin_input.is_some_and(|p| p.insert == uid)) { return; }
+    if s.busy == "recording"
+        && s.tracks
+            .iter()
+            .any(|t| t.plugin_input.is_some_and(|p| p.insert == uid))
+    {
+        return;
+    }
     s.checkpoint("Remove plugin", None);
     for t in &mut s.tracks {
-        if t.plugin_input.is_some_and(|p| p.insert == uid) || t.parked_plugin_input.is_some_and(|p| p.input.insert == uid) { t.disconnect_plugin_input(); }
-        if t.inserts.iter().any(|i| i.uid == uid) { t.inserts.retain(|i| i.uid != uid); }
-        let belongs = |p| matches!(p, crate::automation::Param::Plugin { insert, .. } if insert == uid);
-        if t.automation.iter().any(|e| belongs(e.param)) { t.automation.retain(|e| !belongs(e.param)); }
-        if t.lanes.iter().copied().any(belongs) { t.lanes.retain(|p| !belongs(*p)); }
+        if t.plugin_input.is_some_and(|p| p.insert == uid)
+            || t.parked_plugin_input.is_some_and(|p| p.input.insert == uid)
+        {
+            t.disconnect_plugin_input();
+        }
+        if t.inserts.iter().any(|i| i.uid == uid) {
+            t.inserts.retain(|i| i.uid != uid);
+        }
+        let belongs =
+            |p| matches!(p, crate::automation::Param::Plugin { insert, .. } if insert == uid);
+        if t.automation.iter().any(|e| belongs(e.param)) {
+            t.automation.retain(|e| !belongs(e.param));
+        }
+        if t.lanes.iter().copied().any(belongs) {
+            t.lanes.retain(|p| !belongs(*p));
+        }
     }
     s.inserts_changed();
 }
@@ -110,8 +182,17 @@ pub fn remove_insert(st: &Shared, uid: u32) {
 /// Bypass insert `uid` (it stays loaded) or bring it back.
 pub fn toggle_bypass(st: &Shared, uid: u32) {
     let mut s = crate::studio::lock(st);
-    let target = s.tracks.iter().enumerate().filter(|(_, t)| t.frozen.is_none())
-        .find_map(|(ti, t)| t.inserts.iter().position(|i| i.uid == uid).map(|ii| (ti, ii)));
+    let target = s
+        .tracks
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| t.frozen.is_none())
+        .find_map(|(ti, t)| {
+            t.inserts
+                .iter()
+                .position(|i| i.uid == uid)
+                .map(|ii| (ti, ii))
+        });
     let Some((ti, ii)) = target else { return };
     s.checkpoint("Bypass plugin", None);
     let insert = &mut s.tracks[ti].inserts[ii];
@@ -135,7 +216,10 @@ pub fn allow_plugin(st: &Shared, plugin: &str) {
 
 /// The plugin safe mode blocked at this launch, once.
 pub fn just_blocked(st: &Shared) -> Option<String> {
-    crate::studio::lock(st).plugins.get().and_then(|h| h.blocked.just_blocked.take())
+    crate::studio::lock(st)
+        .plugins
+        .get()
+        .and_then(|h| h.blocked.just_blocked.take())
 }
 
 /// What insert `uid`'s own editor opens from (main thread).
@@ -149,7 +233,9 @@ pub fn apply_plugin_preset(st: &Shared, uid: u32, index: usize) {
     let mut s = crate::studio::lock(st);
     s.presets.push((uid, index));
     s.apply_presets();
-    if !s.presets.is_empty() { s.notify(); }
+    if !s.presets.is_empty() {
+        s.notify();
+    }
 }
 
 impl Studio {
@@ -158,7 +244,9 @@ impl Studio {
         if self.presets.is_empty() {
             return;
         }
-        let Some(host) = self.plugins.get() else { return };
+        let Some(host) = self.plugins.get() else {
+            return;
+        };
         for (uid, index) in std::mem::take(&mut self.presets) {
             if let Some(p) = host.loaded.get_mut(&uid) {
                 p.control.apply_preset(index);
@@ -183,24 +271,52 @@ pub struct InsertParameter {
 }
 
 #[cfg(test)]
-pub fn insert_parameters(st: &Shared, track: u32, uid: u32) -> Result<Vec<InsertParameter>, String> {
+pub fn insert_parameters(
+    st: &Shared,
+    track: u32,
+    uid: u32,
+) -> Result<Vec<InsertParameter>, String> {
     let indices = {
         let mut studio = crate::studio::lock(st);
-        let host = studio.plugins.get().ok_or("Plugin host is on the DAW window thread")?;
-        host.loaded.get(&uid).ok_or("The plugin is not loaded")?.labels.visible_params.clone()
+        let host = studio
+            .plugins
+            .get()
+            .ok_or("Plugin host is on the DAW window thread")?;
+        host.loaded
+            .get(&uid)
+            .ok_or("The plugin is not loaded")?
+            .labels
+            .visible_params
+            .clone()
     };
     parameter_rows(st, track, uid, &indices)
 }
 
 /// Query the controls on screen. A large instrument can expose thousands of
 /// parameters; formatting calls go into plugin code and run on the UI thread.
-pub fn parameter_rows(st: &Shared, track: u32, uid: u32, indices: &[u32]) -> Result<Vec<InsertParameter>, String> {
+pub fn parameter_rows(
+    st: &Shared,
+    track: u32,
+    uid: u32,
+    indices: &[u32],
+) -> Result<Vec<InsertParameter>, String> {
     let mut s = crate::studio::lock(st);
-    if !s.tracks.iter().any(|t| t.id == track && t.inserts.iter().any(|i| i.uid == uid)) {
+    if !s
+        .tracks
+        .iter()
+        .any(|t| t.id == track && t.inserts.iter().any(|i| i.uid == uid))
+    {
         return Err("This insert is no longer on the selected track".into());
     }
-    let host = s.plugins.get().ok_or("Open the effects editor on the DAW window")?;
-    let control = &mut host.loaded.get_mut(&uid).ok_or("The plugin is not loaded")?.control;
+    let host = s
+        .plugins
+        .get()
+        .ok_or("Open the effects editor on the DAW window")?;
+    let control = &mut host
+        .loaded
+        .get_mut(&uid)
+        .ok_or("The plugin is not loaded")?
+        .control;
     let mut rows = Vec::with_capacity(indices.len());
     for &index in indices {
         let i = index as usize;
@@ -209,35 +325,74 @@ pub fn parameter_rows(st: &Shared, track: u32, uid: u32, indices: &[u32]) -> Res
             continue;
         }
         let steps = info.step_count.saturating_sub(1);
-        let (name, unit, read_only) = (info.name.clone(), info.unit.trim().to_owned(), info.read_only);
-        let default = control.default_value(index).filter(|v| v.is_finite()).unwrap_or(0.0);
-        let value = control.value(index).filter(|v| v.is_finite()).unwrap_or(default);
-        let mut display = control.display(index, value).filter(|s| !s.trim().is_empty()).unwrap_or_else(|| {
-            let info = &control.params()[i];
-            let step = (value * f64::from(steps)).round() as usize;
-            if let Some(label) = info.step_names.get(step).filter(|s| !s.is_empty()) {
-                return label.clone();
-            }
-            let plain = control.plain_value(index, value).unwrap_or(value);
-            format!("{plain:.4}").trim_end_matches('0').trim_end_matches('.').to_owned()
-        });
-        if !unit.is_empty() && !display.trim_end().to_lowercase().ends_with(&unit.to_lowercase()) {
+        let (name, unit, read_only) = (
+            info.name.clone(),
+            info.unit.trim().to_owned(),
+            info.read_only,
+        );
+        let default = control
+            .default_value(index)
+            .filter(|v| v.is_finite())
+            .unwrap_or(0.0);
+        let value = control
+            .value(index)
+            .filter(|v| v.is_finite())
+            .unwrap_or(default);
+        let mut display = control
+            .display(index, value)
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| {
+                let info = &control.params()[i];
+                let step = (value * f64::from(steps)).round() as usize;
+                if let Some(label) = info.step_names.get(step).filter(|s| !s.is_empty()) {
+                    return label.clone();
+                }
+                let plain = control.plain_value(index, value).unwrap_or(value);
+                format!("{plain:.4}")
+                    .trim_end_matches('0')
+                    .trim_end_matches('.')
+                    .to_owned()
+            });
+        if !unit.is_empty()
+            && !display
+                .trim_end()
+                .to_lowercase()
+                .ends_with(&unit.to_lowercase())
+        {
             display.push(' ');
             display.push_str(&unit);
         }
-        rows.push(InsertParameter { index, name, value, display, default, steps, read_only });
+        rows.push(InsertParameter {
+            index,
+            name,
+            value,
+            display,
+            default,
+            steps,
+            read_only,
+        });
     }
     Ok(rows)
 }
 
 /// Move a real control. The rack and the plugin editor share the component,
 /// and the audio thread receives the value at its next block boundary.
-pub fn set_insert_parameter(st: &Shared, track: u32, uid: u32, index: u32, value: f64) -> Result<(), String> {
+pub fn set_insert_parameter(
+    st: &Shared,
+    track: u32,
+    uid: u32,
+    index: u32,
+    value: f64,
+) -> Result<(), String> {
     use crate::automation::Param;
 
     let mut s = crate::studio::lock(st);
     let ti = s.track_index(track).ok_or("No such track")?;
-    let ii = s.tracks[ti].inserts.iter().position(|i| i.uid == uid).ok_or("This insert is no longer on the selected track")?;
+    let ii = s.tracks[ti]
+        .inserts
+        .iter()
+        .position(|i| i.uid == uid)
+        .ok_or("This insert is no longer on the selected track")?;
     if s.frozen(track) {
         return Err(super::FROZEN.into());
     }
@@ -251,9 +406,18 @@ pub fn set_insert_parameter(st: &Shared, track: u32, uid: u32, index: u32, value
     let key = super::history::key((track, param));
     let armed = s.auto_arm && matches!(s.busy, "playing" | "recording");
     let s = &mut *s;
-    let plugin = s.plugins.get().ok_or("Open the effects editor on the DAW window")?.loaded.get_mut(&uid).ok_or("The plugin is not loaded")?;
+    let plugin = s
+        .plugins
+        .get()
+        .ok_or("Open the effects editor on the DAW window")?
+        .loaded
+        .get_mut(&uid)
+        .ok_or("The plugin is not loaded")?;
     let control = &mut plugin.control;
-    let info = control.params().get(index as usize).ok_or("No such parameter")?;
+    let info = control
+        .params()
+        .get(index as usize)
+        .ok_or("No such parameter")?;
     if info.read_only {
         return Err("The plugin reports this parameter as read-only".into());
     }
@@ -267,7 +431,9 @@ pub fn set_insert_parameter(st: &Shared, track: u32, uid: u32, index: u32, value
     if intervals > 0.0 {
         value = (value * intervals).round() / intervals;
     }
-    let before = control.value(index).ok_or("The plugin could not read the parameter")?;
+    let before = control
+        .value(index)
+        .ok_or("The plugin could not read the parameter")?;
     // Include the actual starting value in the first undo step even when
     // the component does not implement saving state.
     s.tracks[ti].inserts[ii].values.insert(id, before);
@@ -275,12 +441,23 @@ pub fn set_insert_parameter(st: &Shared, track: u32, uid: u32, index: u32, value
         s.write(track, param, value as f32);
     } else {
         s.checkpoint("Change effect parameter", Some(key));
-        if let Some(e) = s.tracks[ti].automation.iter_mut().find(|e| e.param == param && e.plays()) {
+        if let Some(e) = s.tracks[ti]
+            .automation
+            .iter_mut()
+            .find(|e| e.param == param && e.plays())
+        {
             e.enabled = false;
             s.publish();
         }
     }
-    let control = &mut s.plugins.get().expect("owner thread checked").loaded.get_mut(&uid).expect("loaded insert checked").control;
+    let control = &mut s
+        .plugins
+        .get()
+        .expect("owner thread checked")
+        .loaded
+        .get_mut(&uid)
+        .expect("loaded insert checked")
+        .control;
     if !control.set_value(index, value) {
         return Err("The plugin refused the parameter change".into());
     }

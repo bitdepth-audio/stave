@@ -45,18 +45,34 @@ fn host_size(view: &FaceView) -> (u32, u32) {
 
 /// The open editor, exclusively, for a gui call; `None` (the refusal
 /// logged) while another gui call holds it.
-fn editor_mut<'a, P: ClapExport>(inst: &'a Instance<P>, call: &str) -> Option<core::cell::RefMut<'a, Option<FaceView>>> {
-    inst.editor.try_borrow_mut().inspect_err(|error| inst.report(call, error)).ok()
+fn editor_mut<'a, P: ClapExport>(
+    inst: &'a Instance<P>,
+    call: &str,
+) -> Option<core::cell::RefMut<'a, Option<FaceView>>> {
+    inst.editor
+        .try_borrow_mut()
+        .inspect_err(|error| inst.report(call, error))
+        .ok()
 }
 
 /// The open editor, shared, for a gui call; `None` (the refusal logged)
 /// while another gui call holds it exclusively.
-fn editor<'a, P: ClapExport>(inst: &'a Instance<P>, call: &str) -> Option<core::cell::Ref<'a, Option<FaceView>>> {
-    inst.editor.try_borrow().inspect_err(|error| inst.report(call, error)).ok()
+fn editor<'a, P: ClapExport>(
+    inst: &'a Instance<P>,
+    call: &str,
+) -> Option<core::cell::Ref<'a, Option<FaceView>>> {
+    inst.editor
+        .try_borrow()
+        .inspect_err(|error| inst.report(call, error))
+        .ok()
 }
 
 /// The one window API a face supports here, embedded.
-fn supported<P: ClapExport>(inst: &Instance<P>, api: Result<&CStr, CallError>, is_floating: bool) -> bool {
+fn supported<P: ClapExport>(
+    inst: &Instance<P>,
+    api: Result<&CStr, CallError>,
+    is_floating: bool,
+) -> bool {
     inst.face.is_some() && !is_floating && api.is_ok_and(|api| api == API)
 }
 
@@ -105,7 +121,11 @@ pub(super) unsafe extern "C" fn gui_create<P: ClapExport>(
         "gui.create",
         || false,
         || {
-            let Some(face) = inst.face.clone().filter(|_| supported(inst, api, is_floating)) else {
+            let Some(face) = inst
+                .face
+                .clone()
+                .filter(|_| supported(inst, api, is_floating))
+            else {
                 return false;
             };
             let view = FaceView::new(face, Box::new(controller_of(inst)));
@@ -145,19 +165,28 @@ pub(super) unsafe extern "C" fn gui_destroy<P: ClapExport>(plugin: *const sys::C
 /// (Generic only to share the vtable's shape with the other platforms.)
 #[cfg(target_os = "macos")]
 #[allow(clippy::extra_unused_type_parameters)]
-pub(super) unsafe extern "C" fn gui_set_scale<P: ClapExport>(_plugin: *const sys::ClapPlugin, _scale: f64) -> bool {
+pub(super) unsafe extern "C" fn gui_set_scale<P: ClapExport>(
+    _plugin: *const sys::ClapPlugin,
+    _scale: f64,
+) -> bool {
     false
 }
 
 /// Windows and X11 hosts say the scale; the view paints at it.
 #[cfg(not(target_os = "macos"))]
-pub(super) unsafe extern "C" fn gui_set_scale<P: ClapExport>(plugin: *const sys::ClapPlugin, scale: f64) -> bool {
+pub(super) unsafe extern "C" fn gui_set_scale<P: ClapExport>(
+    plugin: *const sys::ClapPlugin,
+    scale: f64,
+) -> bool {
     // SAFETY: host contract (see `host`).
     let inst = unsafe { Instance::<P>::from_plugin_ptr(plugin) };
     inst.guarded(
         "gui.set_scale",
         || false,
-        || match editor_mut(inst, "gui.set_scale").as_deref_mut().and_then(Option::as_mut) {
+        || match editor_mut(inst, "gui.set_scale")
+            .as_deref_mut()
+            .and_then(Option::as_mut)
+        {
             Some(view) if scale.is_finite() && scale > 0.0 => {
                 view.set_scale(scale);
                 true
@@ -185,7 +214,9 @@ pub(super) unsafe extern "C" fn gui_get_size<P: ClapExport>(
         "gui.get_size",
         || false,
         || {
-            let Some((w, h)) = editor(inst, "gui.get_size").and_then(|editor| editor.as_ref().map(host_size)) else {
+            let Some((w, h)) =
+                editor(inst, "gui.get_size").and_then(|editor| editor.as_ref().map(host_size))
+            else {
                 return false;
             };
             let write = || -> Result<(), CallError> {
@@ -229,7 +260,8 @@ pub(super) unsafe extern "C" fn gui_set_size<P: ClapExport>(
         "gui.set_size",
         || false,
         || {
-            editor(inst, "gui.set_size").and_then(|editor| editor.as_ref().map(host_size)) == Some((width, height))
+            editor(inst, "gui.set_size").and_then(|editor| editor.as_ref().map(host_size))
+                == Some((width, height))
         },
     )
 }
@@ -268,7 +300,10 @@ pub(super) unsafe extern "C" fn gui_set_parent<P: ClapExport>(
             // (clap gui.h). Off the main thread the view refuses, not
             // panics: a GUI fault never latches the audio instance.
             if let Err(error) = unsafe { view.attach(window.handle.cocoa) } {
-                return inst.answer("gui.set_parent", Err(CallError::WindowRefused(error.to_string())));
+                return inst.answer(
+                    "gui.set_parent",
+                    Err(CallError::WindowRefused(error.to_string())),
+                );
             }
             #[cfg(windows)]
             // SAFETY: a `win32` window carries the host's live HWND
@@ -282,7 +317,10 @@ pub(super) unsafe extern "C" fn gui_set_parent<P: ClapExport>(
                 // gui.h); ids fit 29 bits (X11 protocol).
                 let parent = unsafe { window.handle.x11 } as u32;
                 if let Err(error) = view.attach(parent) {
-                    return inst.answer("gui.set_parent", Err(CallError::WindowRefused(error.to_string())));
+                    return inst.answer(
+                        "gui.set_parent",
+                        Err(CallError::WindowRefused(error.to_string())),
+                    );
                 }
                 drop(editor);
                 return run_loop::join(inst);
@@ -300,19 +338,31 @@ pub(super) unsafe extern "C" fn gui_set_transient(
     false
 }
 
-pub(super) unsafe extern "C" fn gui_suggest_title(_plugin: *const sys::ClapPlugin, _title: *const c_char) {}
+pub(super) unsafe extern "C" fn gui_suggest_title(
+    _plugin: *const sys::ClapPlugin,
+    _title: *const c_char,
+) {
+}
 
 pub(super) unsafe extern "C" fn gui_show<P: ClapExport>(plugin: *const sys::ClapPlugin) -> bool {
     // SAFETY: host contract (see `host`).
     let inst = unsafe { Instance::<P>::from_plugin_ptr(plugin) };
     // Embedded: the view shows with its parent.
-    inst.guarded("gui.show", || false, || editor(inst, "gui.show").is_some_and(|editor| editor.is_some()))
+    inst.guarded(
+        "gui.show",
+        || false,
+        || editor(inst, "gui.show").is_some_and(|editor| editor.is_some()),
+    )
 }
 
 pub(super) unsafe extern "C" fn gui_hide<P: ClapExport>(plugin: *const sys::ClapPlugin) -> bool {
     // SAFETY: host contract (see `host`).
     let inst = unsafe { Instance::<P>::from_plugin_ptr(plugin) };
-    inst.guarded("gui.hide", || false, || editor(inst, "gui.hide").is_some_and(|editor| editor.is_some()))
+    inst.guarded(
+        "gui.hide",
+        || false,
+        || editor(inst, "gui.hide").is_some_and(|editor| editor.is_some()),
+    )
 }
 
 pub(super) const fn gui_vtable<P: ClapExport>() -> sys::ClapPluginGui {
@@ -352,9 +402,15 @@ pub(super) mod run_loop {
         leave(inst);
         let Some(host) = inst.host else { return false };
         let Some(timer) = host.register_timer(PERIOD_MS) else {
-            return inst.answer("gui.set_parent", Err(CallError::WindowRefused("the host has no clap.timer-support".into())));
+            return inst.answer(
+                "gui.set_parent",
+                Err(CallError::WindowRefused(
+                    "the host has no clap.timer-support".into(),
+                )),
+            );
         };
-        let fd = editor(inst, "gui.set_parent").and_then(|editor| editor.as_ref().and_then(FaceView::fd));
+        let fd = editor(inst, "gui.set_parent")
+            .and_then(|editor| editor.as_ref().and_then(FaceView::fd));
         let fd = fd.filter(|&fd| host.register_fd(fd, sys::CLAP_POSIX_FD_READ));
         inst.run_loop.set(Some((timer, fd)));
         true
@@ -362,7 +418,9 @@ pub(super) mod run_loop {
 
     /// Unregister whatever `join` registered.
     pub(in crate::wrapper) fn leave<P: ClapExport>(inst: &Instance<P>) {
-        let (Some((timer, fd)), Some(host)) = (inst.run_loop.take(), inst.host) else { return };
+        let (Some((timer, fd)), Some(host)) = (inst.run_loop.take(), inst.host) else {
+            return;
+        };
         host.unregister_timer(timer);
         if let Some(fd) = fd {
             host.unregister_fd(fd);
@@ -379,7 +437,10 @@ pub(super) mod run_loop {
         }
     }
 
-    pub(in crate::wrapper) unsafe extern "C" fn on_timer<P: ClapExport>(plugin: *const sys::ClapPlugin, _id: sys::ClapId) {
+    pub(in crate::wrapper) unsafe extern "C" fn on_timer<P: ClapExport>(
+        plugin: *const sys::ClapPlugin,
+        _id: sys::ClapId,
+    ) {
         // SAFETY: host contract (see `host`).
         let inst = unsafe { Instance::<P>::from_plugin_ptr(plugin) };
         inst.guarded("timer-support.on_timer", || (), || pump(inst));
@@ -427,11 +488,18 @@ mod tests {
         // SAFETY: plays the host under clap.h: a live factory, a null
         // host, the plugin's own id; `plugin` lives until `destroy`.
         unsafe {
-            let plugin = (factory.create_plugin.unwrap())(factory, ptr::null(), c"com.stave.test.gui-reentry".as_ptr());
+            let plugin = (factory.create_plugin.unwrap())(
+                factory,
+                ptr::null(),
+                c"com.stave.test.gui-reentry".as_ptr(),
+            );
             assert!(((*plugin).init.unwrap())(plugin));
             let inst = Instance::<Faceless>::from_plugin_ptr(plugin);
             let gui = gui_vtable::<Faceless>();
-            let window = sys::ClapWindow { api: API.as_ptr(), handle: core::mem::zeroed() };
+            let window = sys::ClapWindow {
+                api: API.as_ptr(),
+                handle: core::mem::zeroed(),
+            };
             let (mut w, mut h) = (0, 0);
             {
                 // What `set_parent` holds while the view attaches.
@@ -444,7 +512,10 @@ mod tests {
                 assert!(!(gui.set_parent.unwrap())(plugin, &window));
                 (gui.destroy.unwrap())(plugin);
             }
-            assert!(!inst.guard.disabled(), "a re-entrant gui call disabled the instance");
+            assert!(
+                !inst.guard.disabled(),
+                "a re-entrant gui call disabled the instance"
+            );
             ((*plugin).destroy.unwrap())(plugin);
         }
     }

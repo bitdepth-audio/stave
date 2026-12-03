@@ -178,7 +178,11 @@ impl<E: DriverEngine> Driver<E> {
         if self.lent {
             return None;
         }
-        let engine = if self.stream.is_some() { self.slot.take() } else { self.engine.take() }?;
+        let engine = if self.stream.is_some() {
+            self.slot.take()
+        } else {
+            self.engine.take()
+        }?;
         self.lent = true;
         Some(engine)
     }

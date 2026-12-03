@@ -4,12 +4,14 @@
 //! as a tolerance model; a scratchy wiper; switches that pop, bounce and
 //! (with a ramp) do not click.
 
-use stave_dsp::circuit::devices::potentiometer::{Bounce, LinearCubic, Tracking, Wiper, MAX_BOUNCES};
+use stave_dsp::circuit::devices::potentiometer::{
+    Bounce, LinearCubic, Tracking, Wiper, MAX_BOUNCES,
+};
 use stave_dsp::circuit::methods::dk::Dk;
 use stave_dsp::circuit::netlist::{Netlist, Taper, Variable};
 use stave_dsp::circuit::{Circuit, Smoothing};
-use stave_dsp::Stage;
 use stave_dsp::units::{db, seconds, Db};
+use stave_dsp::Stage;
 
 const ALPHA_A: [(LinearCubic, f64); 6] = [
     (LinearCubic::ALPHA_05A, 0.05),
@@ -62,14 +64,56 @@ fn alpha_tapers_hold_their_codes() {
 /// Holmes & van Walstijn's companion data to DAFx-19 (§2.3,
 /// `alpha_pots_csv.zip`), R/R_T at x = 0, 0.05, …, 1.
 const MEASURED_LOG: [(f64, [f64; 21]); 3] = [
-    (98_140.0, [1.207, 233.5, 993.7, 1685.9, 2395.0, 5129.0, 7681.0, 9786.0, 11667.0, 14119.0, 16500.0, 18798.0, 20880.0, 33850.0, 47180.0, 62090.0, 78360.0, 92190.0, 97800.0, 98200.0, 98200.0]),
-    (83_400.0, [1.095, 49.4, 434.6, 1071.9, 1738.4, 2782.0, 5332.0, 7134.0, 9418.0, 11622.0, 13501.0, 15604.0, 17917.0, 23460.0, 34670.0, 45530.0, 56360.0, 69560.0, 81510.0, 83380.0, 83410.0]),
-    (100_420.0, [1.045, 49.35, 579.3, 1215.7, 1973.7, 3090.0, 6271.0, 8978.0, 11003.0, 13121.0, 15156.0, 17836.0, 20160.0, 29820.0, 44500.0, 58290.0, 73000.0, 89870.0, 99440.0, 100490.0, 100490.0]),
+    (
+        98_140.0,
+        [
+            1.207, 233.5, 993.7, 1685.9, 2395.0, 5129.0, 7681.0, 9786.0, 11667.0, 14119.0, 16500.0,
+            18798.0, 20880.0, 33850.0, 47180.0, 62090.0, 78360.0, 92190.0, 97800.0, 98200.0,
+            98200.0,
+        ],
+    ),
+    (
+        83_400.0,
+        [
+            1.095, 49.4, 434.6, 1071.9, 1738.4, 2782.0, 5332.0, 7134.0, 9418.0, 11622.0, 13501.0,
+            15604.0, 17917.0, 23460.0, 34670.0, 45530.0, 56360.0, 69560.0, 81510.0, 83380.0,
+            83410.0,
+        ],
+    ),
+    (
+        100_420.0,
+        [
+            1.045, 49.35, 579.3, 1215.7, 1973.7, 3090.0, 6271.0, 8978.0, 11003.0, 13121.0, 15156.0,
+            17836.0, 20160.0, 29820.0, 44500.0, 58290.0, 73000.0, 89870.0, 99440.0, 100490.0,
+            100490.0,
+        ],
+    ),
 ];
 const MEASURED_LINEAR: [(f64, [f64; 21]); 3] = [
-    (99_450.0, [1.069, 1537.6, 9888.0, 16309.0, 21970.0, 27490.0, 32990.0, 38010.0, 43820.0, 48850.0, 54040.0, 59180.0, 64350.0, 69890.0, 74810.0, 80010.0, 84910.0, 90960.0, 96730.0, 99280.0, 99290.0]),
-    (93_640.0, [1.166, 28.43, 6218.0, 12255.0, 18957.0, 24160.0, 29080.0, 33770.0, 38640.0, 43810.0, 48360.0, 53560.0, 58090.0, 63710.0, 68620.0, 73660.0, 78950.0, 85130.0, 91660.0, 93640.0, 93670.0]),
-    (95_040.0, [1.233, 1.382, 4655.0, 9901.0, 15108.0, 20960.0, 25680.0, 31440.0, 36740.0, 41720.0, 47140.0, 52320.0, 57650.0, 62730.0, 67690.0, 73360.0, 78840.0, 84520.0, 90070.0, 94920.0, 94940.0]),
+    (
+        99_450.0,
+        [
+            1.069, 1537.6, 9888.0, 16309.0, 21970.0, 27490.0, 32990.0, 38010.0, 43820.0, 48850.0,
+            54040.0, 59180.0, 64350.0, 69890.0, 74810.0, 80010.0, 84910.0, 90960.0, 96730.0,
+            99280.0, 99290.0,
+        ],
+    ),
+    (
+        93_640.0,
+        [
+            1.166, 28.43, 6218.0, 12255.0, 18957.0, 24160.0, 29080.0, 33770.0, 38640.0, 43810.0,
+            48360.0, 53560.0, 58090.0, 63710.0, 68620.0, 73660.0, 78950.0, 85130.0, 91660.0,
+            93640.0, 93670.0,
+        ],
+    ),
+    (
+        95_040.0,
+        [
+            1.233, 1.382, 4655.0, 9901.0, 15108.0, 20960.0, 25680.0, 31440.0, 36740.0, 41720.0,
+            47140.0, 52320.0, 57650.0, 62730.0, 67690.0, 73360.0, 78840.0, 84520.0, 90070.0,
+            94920.0, 94940.0,
+        ],
+    ),
 ];
 
 /// The worst |measured − law| over the 21 points, as a fraction of the
@@ -111,7 +155,10 @@ fn gangs_track_within_their_spec() {
     let mut errors = Vec::new();
     for seed in 0..10_000u64 {
         let gang = Tracking::draw(Db::new(spec as f32), Db::new(reference as f32), seed);
-        assert_eq!(gang, Tracking::draw(Db::new(spec as f32), Db::new(reference as f32), seed));
+        assert_eq!(
+            gang,
+            Tracking::draw(Db::new(spec as f32), Db::new(reference as f32), seed)
+        );
         for &f in &fractions {
             let db = 20.0 * (gang.fraction(f) / f).log10();
             assert!(db.abs() <= spec + 1e-9, "seed {seed} at {f}: {db} dB");
@@ -159,7 +206,10 @@ fn a_dual_gang_volume_mismatches_its_channels() {
         let measured = 20.0 * (r.re.hypot(r.im) / l.re.hypot(l.im)).log10();
         let f = law.fraction(position);
         let expect = 20.0 * (gang.fraction(f) / f).log10();
-        assert!((measured - expect).abs() < 1e-6, "{position}: {measured} dB against {expect}");
+        assert!(
+            (measured - expect).abs() < 1e-6,
+            "{position}: {measured} dB against {expect}"
+        );
     }
 }
 
@@ -195,7 +245,10 @@ fn a_scratchy_wiper_crackles_only_while_turning() {
         }
         let rms = (sum / (samples - 1) as f64).sqrt();
         rms_at.push(rms);
-        assert!((rms / (scratch * speed) - 1.0).abs() < 0.02, "{speed}/s: {rms}");
+        assert!(
+            (rms / (scratch * speed) - 1.0).abs() < 0.02,
+            "{speed}/s: {rms}"
+        );
         // Still: identical, sample for sample.
         for _ in 0..4 {
             rough.tick_f64(1.0);
@@ -240,7 +293,11 @@ fn popper(bleeder: bool, switch: Variable) -> Circuit<Dk> {
 fn predicted_pop(bleeder: bool) -> f64 {
     let (rb, leak, open, rl, rp, on) = (10e3, 10e6, 100e6, 10e3, 1e6, 0.1);
     // Open: a sees `leak` up from b and `open + rl` (∥ rp) down to ground.
-    let down = if bleeder { 1.0 / (1.0 / (open + rl) + 1.0 / rp) } else { open + rl };
+    let down = if bleeder {
+        1.0 / (1.0 / (open + rl) + 1.0 / rp)
+    } else {
+        open + rl
+    };
     let i = 4.5 / (rb + leak + down);
     let (vb, va) = (4.5 - rb * i, down * i);
     let vc = vb - va;
@@ -272,10 +329,17 @@ fn switches_pop_bounce_and_soften() {
         let after = c.tick_f64(0.0);
         let expect = predicted_pop(bleeder);
         pops.push((after - before, expect));
-        assert!(((after - before) / expect - 1.0).abs() < 0.005, "bleeder {bleeder}: {} against {expect}", after - before);
+        assert!(
+            ((after - before) / expect - 1.0).abs() < 0.005,
+            "bleeder {bleeder}: {} against {expect}",
+            after - before
+        );
     }
     let reduction = 20.0 * (pops[1].0 / pops[0].0).log10();
-    assert!(reduction < -19.0, "a 1 MΩ bleeder takes {reduction} dB off the pop");
+    assert!(
+        reduction < -19.0,
+        "a 1 MΩ bleeder takes {reduction} dB off the pop"
+    );
 
     // Click suppression: the same throw over 10 ms. The click is the
     // output's first difference (its high-frequency content).

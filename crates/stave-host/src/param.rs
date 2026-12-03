@@ -126,7 +126,11 @@ pub fn position<T>(items: &[T], name: &str, title: impl Fn(&T) -> &str) -> Optio
     items
         .iter()
         .position(|p| title(p).eq_ignore_ascii_case(name))
-        .or_else(|| items.iter().position(|p| leaf(title(p)).eq_ignore_ascii_case(name)))
+        .or_else(|| {
+            items
+                .iter()
+                .position(|p| leaf(title(p)).eq_ignore_ascii_case(name))
+        })
 }
 
 /// A title after its group prefix ("Delay · dry" → "dry").
@@ -183,7 +187,10 @@ mod tests {
 
     #[test]
     fn exact_title_beats_leaf() {
-        let ps = [test_param("Delay · mix", 0.0, 1.0), test_param("mix", 0.0, 1.0)];
+        let ps = [
+            test_param("Delay · mix", 0.0, 1.0),
+            test_param("mix", 0.0, 1.0),
+        ];
         assert_eq!(find(&ps, "MIX").unwrap().name, "mix");
         assert_eq!(find(&ps, "delay · mix").unwrap().name, "Delay · mix");
     }

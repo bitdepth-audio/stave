@@ -1,7 +1,10 @@
 use super::*;
 
 fn run(cell: &mut Vactrol, amps: f64, samples: usize) -> f64 {
-    (0..samples).map(|_| cell.step(amps)).last().unwrap_or(cell.ohms())
+    (0..samples)
+        .map(|_| cell.step(amps))
+        .last()
+        .unwrap_or(cell.ohms())
 }
 
 /// The first sample at which `cell` crosses `ohms` (rising or falling).
@@ -24,7 +27,10 @@ fn rest_is_where_the_dynamics_settle() {
             let settled = run(&mut a, amps, 96_000);
             let rest = Vactrol::new(part).settle(amps);
             // The light history drifts a little in the two seconds run.
-            assert!((settled / rest - 1.0).abs() < 1e-4, "{amps}: {settled} vs {rest}");
+            assert!(
+                (settled / rest - 1.0).abs() < 1e-4,
+                "{amps}: {settled} vs {rest}"
+            );
             assert_eq!(a.capped(), 0);
         }
     }
@@ -82,7 +88,10 @@ fn light_history_raises_the_resistance_by_the_parts_ratio() {
     let ratio = |amps: f64, a: &mut Vactrol, b: &mut Vactrol| b.settle(amps) / a.settle(amps);
     let low = ratio(0.3e-3, &mut dark, &mut light);
     let high = ratio(25e-3, &mut dark, &mut light);
-    assert!(low > high && (1.2..1.45).contains(&low) && (1.08..1.25).contains(&high), "{low} {high}");
+    assert!(
+        low > high && (1.2..1.45).contains(&low) && (1.08..1.25).contains(&high),
+        "{low} {high}"
+    );
     // The NSL-32's sheet has no light-history curve: none.
     let mut nsl = Vactrol::new(Najnudel::NSL32);
     let r0 = nsl.settle(1e-3);

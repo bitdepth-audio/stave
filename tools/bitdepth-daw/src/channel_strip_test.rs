@@ -5,7 +5,7 @@ use crate::{
     prefs::{IoSetup, Port},
     session::{Kind, Monitor, SessionFile, Track},
 };
-use bitdepth_engine::{Engine, EngineConfig, Gain, Processor, ProcessContext, TransportCommand};
+use bitdepth_engine::{Engine, EngineConfig, Gain, ProcessContext, Processor, TransportCommand};
 use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
@@ -47,9 +47,17 @@ fn render(
     };
     let feed = Arc::new(PitchFeed::new());
     let mut media = crate::media::Library::default();
-    if tracks.iter().any(|t| t.clips.iter().any(|c| c.file == "fixture.wav")) {
-        let sine = (0..44100).map(|i| (0.25*(std::f64::consts::TAU*196.*i as f64/rate).sin()) as f32).collect();
-        media.insert("fixture.wav".into(), crate::media::from_channels(vec![sine],44100));
+    if tracks
+        .iter()
+        .any(|t| t.clips.iter().any(|c| c.file == "fixture.wav"))
+    {
+        let sine = (0..44100)
+            .map(|i| (0.25 * (std::f64::consts::TAU * 196. * i as f64 / rate).sin()) as f32)
+            .collect();
+        media.insert(
+            "fixture.wav".into(),
+            crate::media::from_channels(vec![sine], 44100),
+        );
     }
     let graph = Build {
         skip: &std::collections::HashSet::new(),
@@ -104,63 +112,127 @@ fn render(
 }
 /// Each successive stereo pair has its own tone. Silence downstream is an
 /// intentional negative control for a mistakenly post-insert tuner.
-struct Source { frame:usize, rate:f64 }
+struct Source {
+    frame: usize,
+    rate: f64,
+}
 impl Processor for Source {
-    fn prepare(&mut self, rate:f64, _:usize){ self.rate=rate; }
-    fn tail(&self)->Option<u32>{None}
-    fn process(&mut self,cx:&mut ProcessContext){
-        for (ch,out) in cx.outputs.iter_mut().enumerate(){
-            let freq=110.*(1+ch/2) as f64;
-            for (i,sample) in out.iter_mut().take(cx.frames).enumerate(){
-                *sample=(0.2*(std::f64::consts::TAU*freq*(self.frame+i) as f64/self.rate).sin()) as f32;
+    fn prepare(&mut self, rate: f64, _: usize) {
+        self.rate = rate;
+    }
+    fn tail(&self) -> Option<u32> {
+        None
+    }
+    fn process(&mut self, cx: &mut ProcessContext) {
+        for (ch, out) in cx.outputs.iter_mut().enumerate() {
+            let freq = 110. * (1 + ch / 2) as f64;
+            for (i, sample) in out.iter_mut().take(cx.frames).enumerate() {
+                *sample = (0.2
+                    * (std::f64::consts::TAU * freq * (self.frame + i) as f64 / self.rate).sin())
+                    as f32;
             }
         }
-        self.frame+=cx.frames;
+        self.frame += cx.frames;
     }
 }
-fn fixture_insert(uid:u32,name:&str,pairs:u8)->crate::session::Insert {
+fn fixture_insert(uid: u32, name: &str, pairs: u8) -> crate::session::Insert {
     serde_json::from_value(serde_json::json!({"uid":uid,"plugin":"fixture","name":name,"vendor":"Bitdepth Audio","stereo_outputs":pairs,"bypass":false})).unwrap()
 }
-fn clean_sources(block:usize){
-    let default=Settings::default();
-    let run=|tracks:&[Track],target:u32,expected:f64,mut plugins:HashMap<u32,Box<dyn Processor>>|{
-        let (_,pitch,_)=render(block,tracks,Master::default(),Some(target),110.,&mut plugins);
-        assert!((pitch.unwrap_or(0.)-expected).abs()<1., "track {target}: expected {expected}, detected {pitch:?}");
+fn clean_sources(block: usize) {
+    let default = Settings::default();
+    let run = |tracks: &[Track],
+               target: u32,
+               expected: f64,
+               mut plugins: HashMap<u32, Box<dyn Processor>>| {
+        let (_, pitch, _) = render(
+            block,
+            tracks,
+            Master::default(),
+            Some(target),
+            110.,
+            &mut plugins,
+        );
+        assert!(
+            (pitch.unwrap_or(0.) - expected).abs() < 1.,
+            "track {target}: expected {expected}, detected {pitch:?}"
+        );
     };
-    let source=||Box::new(Source{frame:0,rate:44100.}) as Box<dyn Processor>;
-    let silent=||Box::new(Gain::new(0.)) as Box<dyn Processor>;
+    let source = || {
+        Box::new(Source {
+            frame: 0,
+            rate: 44100.,
+        }) as Box<dyn Processor>
+    };
+    let silent = || Box::new(Gain::new(0.)) as Box<dyn Processor>;
 
-    let mut guitar=tracks(default)[0].clone();
-    guitar.name="Halo".into(); guitar.input=Some("B".into()); guitar.monitor=Monitor::Off;
-    guitar.inserts.push(fixture_insert(20,"Halo",1));
-    run(&[guitar],1,330.,HashMap::from([(20,silent())]));
+    let mut guitar = tracks(default)[0].clone();
+    guitar.name = "Halo".into();
+    guitar.input = Some("B".into());
+    guitar.monitor = Monitor::Off;
+    guitar.inserts.push(fixture_insert(20, "Halo", 1));
+    run(&[guitar], 1, 330., HashMap::from([(20, silent())]));
 
-    let mut clip=tracks(default)[0].clone();clip.monitor=Monitor::Off;
-    clip.inserts.push(fixture_insert(21,"Muted insert",1));
-    clip.clips.push(serde_json::from_value(serde_json::json!({"id":22,"name":"Sine","file":"fixture.wav","start":0.,"length":1.})).unwrap());
-    run(&[clip],1,196.,HashMap::from([(21,silent())]));
+    let mut clip = tracks(default)[0].clone();
+    clip.monitor = Monitor::Off;
+    clip.inserts.push(fixture_insert(21, "Muted insert", 1));
+    clip.clips.push(
+        serde_json::from_value(
+            serde_json::json!({"id":22,"name":"Sine","file":"fixture.wav","start":0.,"length":1.}),
+        )
+        .unwrap(),
+    );
+    run(&[clip], 1, 196., HashMap::from([(21, silent())]));
 
-    let mut ins=Track::new(3,Kind::Midi,"Keys".into());
-    ins.inserts.push(fixture_insert(23,"Synth",1));
-    ins.inserts.push(fixture_insert(24,"Muted insert",1));
-    run(&[ins.clone()],3,110.,HashMap::from([(23,source()),(24,silent())]));
+    let mut ins = Track::new(3, Kind::Midi, "Keys".into());
+    ins.inserts.push(fixture_insert(23, "Synth", 1));
+    ins.inserts.push(fixture_insert(24, "Muted insert", 1));
+    run(
+        &[ins.clone()],
+        3,
+        110.,
+        HashMap::from([(23, source()), (24, silent())]),
+    );
 
-    ins.inserts.truncate(1);ins.inserts[0].stereo_outputs=6;
-    let mut receiver=Track::new(4,Kind::Audio,"Virtual return".into());
-    receiver.plugin_input=Some(crate::session::PluginInput{track:3,insert:23,bus:4});
-    receiver.inserts.push(fixture_insert(25,"Muted insert",1));
-    run(&[ins,receiver],4,550.,HashMap::from([(23,source()),(25,silent())]));
+    ins.inserts.truncate(1);
+    ins.inserts[0].stereo_outputs = 6;
+    let mut receiver = Track::new(4, Kind::Audio, "Virtual return".into());
+    receiver.plugin_input = Some(crate::session::PluginInput {
+        track: 3,
+        insert: 23,
+        bus: 4,
+    });
+    receiver.inserts.push(fixture_insert(25, "Muted insert", 1));
+    run(
+        &[ins, receiver],
+        4,
+        550.,
+        HashMap::from([(23, source()), (25, silent())]),
+    );
 
-    let mut send=tracks(default)[1].clone();send.sends.insert(5,0.);
-    let mut aux=Track::new(5,Kind::Return,"Parallel".into());
-    aux.inserts.push(fixture_insert(26,"Muted insert",1));
-    run(&[send,aux],5,330.,HashMap::from([(26,silent())]));
+    let mut send = tracks(default)[1].clone();
+    send.sends.insert(5, 0.);
+    let mut aux = Track::new(5, Kind::Return, "Parallel".into());
+    aux.inserts.push(fixture_insert(26, "Muted insert", 1));
+    run(&[send, aux], 5, 330., HashMap::from([(26, silent())]));
 
     // A hard-right master balance removes the only signal (left) from Main's
     // outputs. Its pre-strip tuner must still detect that signal.
-    let mut a=tracks(default)[0].clone();a.pan = -1.0;
-    let (out,pitch,_)=render(block,&[a],Master{pan:1.,strip:default,..Master::default()},Some(u32::MAX),110.,&mut HashMap::new());
-    assert_eq!(out,[0.,0.]);assert!((pitch.unwrap()-110.).abs()<1.);
+    let mut a = tracks(default)[0].clone();
+    a.pan = -1.0;
+    let (out, pitch, _) = render(
+        block,
+        &[a],
+        Master {
+            pan: 1.,
+            strip: default,
+            ..Master::default()
+        },
+        Some(u32::MAX),
+        110.,
+        &mut HashMap::new(),
+    );
+    assert_eq!(out, [0., 0.]);
+    assert!((pitch.unwrap() - 110.).abs() < 1.);
 }
 pub(crate) fn verify() {
     for block in [32, 64] {
@@ -220,9 +292,18 @@ pub(crate) fn verify() {
         serde_json::from_str(r#"{"next":4,"tracks":[{"id":1,"name":"old","kind":"audio"}]}"#)
             .unwrap();
     assert!(old.main_strip.neutral() && old.tracks[0].strip.neutral());
-    assert!(old.main_strip.limiter && old.main_strip.ceiling_db == -1.0, "a project from before the limiter opens with it on");
-    let off: SessionFile = serde_json::from_str(r#"{"next":1,"main_strip":{"limiter":false,"ceiling_db":-3.0},"tracks":[]}"#).unwrap();
-    assert!(!off.main_strip.limiter && off.main_strip.ceiling_db == -3.0, "a project that turned it off keeps it off");
+    assert!(
+        old.main_strip.limiter && old.main_strip.ceiling_db == -1.0,
+        "a project from before the limiter opens with it on"
+    );
+    let off: SessionFile = serde_json::from_str(
+        r#"{"next":1,"main_strip":{"limiter":false,"ceiling_db":-3.0},"tracks":[]}"#,
+    )
+    .unwrap();
+    assert!(
+        !off.main_strip.limiter && off.main_strip.ceiling_db == -3.0,
+        "a project that turned it off keeps it off"
+    );
     old.main_strip.pan = 0.25;
     old.tracks[0].strip.comp = true;
     old.tracks[0].strip.threshold = -31.;

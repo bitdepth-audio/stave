@@ -1,21 +1,41 @@
 use super::*;
 use crate::primitives::spectral::{Complex, Fft, Fir};
+use crate::units::Db;
 use crate::units::{db, hz, ms, Ratio};
 use crate::Stage;
 use stave_measure::zipper::{zipper_report, ZipperConfig};
-use crate::units::Db;
 
 const RATES: [f32; 3] = [44_100.0, 48_000.0, 96_000.0];
 
 /// Five bands across the range: the set every EQ test runs.
 fn five_bands() -> [Band; 6] {
     [
-        Band::LowCut { frequency: hz(30.0), q: 0.707 },
-        Band::LowShelf { frequency: hz(120.0), gain: db(4.0) },
-        Band::Bell { frequency: hz(400.0), gain: db(-6.0), q: 1.5 },
-        Band::Bell { frequency: hz(3_000.0), gain: db(5.0), q: 3.0 },
-        Band::HighShelf { frequency: hz(10_000.0), gain: db(-3.0) },
-        Band::HighCut { frequency: hz(18_000.0), q: 0.707 },
+        Band::LowCut {
+            frequency: hz(30.0),
+            q: 0.707,
+        },
+        Band::LowShelf {
+            frequency: hz(120.0),
+            gain: db(4.0),
+        },
+        Band::Bell {
+            frequency: hz(400.0),
+            gain: db(-6.0),
+            q: 1.5,
+        },
+        Band::Bell {
+            frequency: hz(3_000.0),
+            gain: db(5.0),
+            q: 3.0,
+        },
+        Band::HighShelf {
+            frequency: hz(10_000.0),
+            gain: db(-3.0),
+        },
+        Band::HighCut {
+            frequency: hz(18_000.0),
+            q: 0.707,
+        },
     ]
 }
 
@@ -32,7 +52,9 @@ fn log_grid(lo: f64, hi: f64) -> impl Iterator<Item = f64> {
 
 /// `stage`'s impulse response, `len` samples.
 fn impulse(stage: &mut dyn Stage, len: usize) -> Vec<f32> {
-    (0..len).map(|n| stage.tick(if n == 0 { 1.0 } else { 0.0 })).collect()
+    (0..len)
+        .map(|n| stage.tick(if n == 0 { 1.0 } else { 0.0 }))
+        .collect()
 }
 
 /// Gain in dB at bin `k` of an impulse response zero-padded to `n`.
@@ -44,7 +66,9 @@ fn spectrum_db(h: &[f32], n: usize) -> Vec<f64> {
     }
     let mut s = vec![Complex::default(); n / 2 + 1];
     fft.forward_real(&x, &mut s);
-    s.iter().map(|z| 20.0 * z.norm().max(1e-300).log10()).collect()
+    s.iter()
+        .map(|z| 20.0 * z.norm().max(1e-300).log10())
+        .collect()
 }
 
 #[test]
@@ -74,7 +98,12 @@ fn linear_phase_matches_the_biquads() {
     for rate in RATES {
         let mut eq = LinearPhase::new(&bands);
         eq.prepare(rate);
-        let fir = Fir::from_taps(eq.impulse_response().iter().map(|&h| f64::from(h)).collect());
+        let fir = Fir::from_taps(
+            eq.impulse_response()
+                .iter()
+                .map(|&h| f64::from(h))
+                .collect(),
+        );
         let fs = f64::from(rate);
         let (mut above_40, mut above_20) = (0.0f64, 0.0f64);
         for f in log_grid(20.0, 20_000.0) {
@@ -92,7 +121,11 @@ fn linear_phase_matches_the_biquads() {
         let taps = eq.impulse_response().to_vec();
         let y = impulse(&mut eq, latency + taps.len());
         let lead = latency - (taps.len() - 1) / 2;
-        let off = y[lead..].iter().zip(&taps).map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max);
+        let off = y[lead..]
+            .iter()
+            .zip(&taps)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0f32, f32::max);
         assert!(off < 1e-5, "{rate}: the convolver is {off} off the design");
     }
 }
@@ -105,7 +138,9 @@ fn linear_phase_is_exactly_linear() {
         let latency = eq.latency() as usize;
         let y = impulse(&mut eq, 2 * latency + 1);
         let peak = y.iter().fold(0.0f32, |a, b| a.max(b.abs()));
-        let centre = (0..y.len()).max_by(|&a, &b| y[a].abs().total_cmp(&y[b].abs())).unwrap();
+        let centre = (0..y.len())
+            .max_by(|&a, &b| y[a].abs().total_cmp(&y[b].abs()))
+            .unwrap();
         assert_eq!(centre, latency, "{rate}: the impulse lands at the latency");
         let lead = latency - (eq.taps() - 1) / 2;
         let asym = (1..latency - lead)
@@ -120,7 +155,8 @@ fn linear_phase_is_exactly_linear() {
             let w = core::f64::consts::TAU * f / fs;
             let (mut a, mut b) = (Complex::new(0.0, 0.0), Complex::new(0.0, 0.0));
             for (n, &v) in h.iter().enumerate() {
-                let z = Complex::new((w * n as f64).cos(), -(w * n as f64).sin()).scale(f64::from(v));
+                let z =
+                    Complex::new((w * n as f64).cos(), -(w * n as f64).sin()).scale(f64::from(v));
                 a = a + z;
                 b = b + z.scale(n as f64);
             }
@@ -143,7 +179,11 @@ fn pre_ringing_ms(band: Band, rate: f32) -> f64 {
     let taps = eq.impulse_response().to_vec();
     let m = (taps.len() - 1) / 2;
     // The ringing, without the impulse a bell or shelf passes.
-    let ring: Vec<f32> = taps.iter().enumerate().map(|(i, &h)| if i == m { 0.0 } else { h }).collect();
+    let ring: Vec<f32> = taps
+        .iter()
+        .enumerate()
+        .map(|(i, &h)| if i == m { 0.0 } else { h })
+        .collect();
     let peak = taps.iter().fold(0.0f32, |a, b| a.max(b.abs()));
     let first = ring.iter().position(|h| h.abs() > 1e-3 * peak).unwrap_or(m);
     (m - first) as f64 * 1e3 / f64::from(rate)
@@ -152,10 +192,32 @@ fn pre_ringing_ms(band: Band, rate: f32) -> f64 {
 #[test]
 fn linear_phase_pre_ringing_is_as_documented() {
     let rate = 48_000.0;
-    let q1 = pre_ringing_ms(Band::Bell { frequency: hz(1_000.0), gain: db(6.0), q: 1.0 }, rate);
-    let q8 = pre_ringing_ms(Band::Bell { frequency: hz(1_000.0), gain: db(6.0), q: 8.0 }, rate);
-    let cut = pre_ringing_ms(Band::LowCut { frequency: hz(100.0), q: 0.707 }, rate);
-    println!("pre-ringing above −60 dB: bell Q1 {q1:.2} ms, Q8 {q8:.2} ms, low cut 100 Hz {cut:.2} ms");
+    let q1 = pre_ringing_ms(
+        Band::Bell {
+            frequency: hz(1_000.0),
+            gain: db(6.0),
+            q: 1.0,
+        },
+        rate,
+    );
+    let q8 = pre_ringing_ms(
+        Band::Bell {
+            frequency: hz(1_000.0),
+            gain: db(6.0),
+            q: 8.0,
+        },
+        rate,
+    );
+    let cut = pre_ringing_ms(
+        Band::LowCut {
+            frequency: hz(100.0),
+            q: 0.707,
+        },
+        rate,
+    );
+    println!(
+        "pre-ringing above −60 dB: bell Q1 {q1:.2} ms, Q8 {q8:.2} ms, low cut 100 Hz {cut:.2} ms"
+    );
     assert!(q1 < q8, "a narrower bell rings longer");
     assert!(q1 < 2.0 && q8 < 7.0 && cut < 5.0, "{q1} {q8} {cut}");
 }
@@ -173,7 +235,11 @@ fn linear_phase_band_changes_do_not_click() {
     let n = 1 << 15;
     let bin = 683; // 1000.5 Hz
     let f = bin as f32 * rate / n as f32;
-    let mut eq = LinearPhase::new(&[Band::Bell { frequency: hz(f), gain: db(0.0), q: 1.0 }]);
+    let mut eq = LinearPhase::new(&[Band::Bell {
+        frequency: hz(f),
+        gain: db(0.0),
+        q: 1.0,
+    }]);
     eq.prepare(rate);
     let latency = eq.latency() as usize;
     let x = tone(n + latency, bin, |_| 0.5);
@@ -182,7 +248,14 @@ fn linear_phase_band_changes_do_not_click() {
         // Automation: −1 dB every 1024 samples once the output starts.
         if t >= latency && (t - latency) % 1_024 == 0 {
             let step = ((t - latency) / 1_024).min(12) as f32;
-            eq.set_band(0, Band::Bell { frequency: hz(f), gain: db(-step), q: 1.0 });
+            eq.set_band(
+                0,
+                Band::Bell {
+                    frequency: hz(f),
+                    gain: db(-step),
+                    q: 1.0,
+                },
+            );
         }
         let out = eq.tick(v);
         if t >= latency {
@@ -198,7 +271,10 @@ fn linear_phase_band_changes_do_not_click() {
             low_cut_hz: 20.0,
         },
     );
-    println!("LinearPhase automation spray {:.1} dB, worst {:?}", report.spray_db, report.worst);
+    println!(
+        "LinearPhase automation spray {:.1} dB, worst {:?}",
+        report.spray_db, report.worst
+    );
     assert!(report.spray_db < -60.0, "spray {} dB", report.spray_db);
 }
 
@@ -213,7 +289,10 @@ fn resting(bands: &[Band], phase: Phase) -> Vec<DynamicBand> {
         release: ms(50.0),
         detector: Detector::Peak,
     };
-    bands.iter().map(|&b| DynamicBand::dynamic(b, phase, asleep)).collect()
+    bands
+        .iter()
+        .map(|&b| DynamicBand::dynamic(b, phase, asleep))
+        .collect()
 }
 
 #[test]
@@ -247,7 +326,9 @@ fn dynamic_bands_match_the_biquads_at_rest() {
             let rate = 48_000.0;
             let mut s = section::Section::new(band, rate);
             let n = 1 << 16;
-            let h: Vec<f32> = (0..n).map(|t| s.tick(if t == 0 { 1.0 } else { 0.0 })).collect();
+            let h: Vec<f32> = (0..n)
+                .map(|t| s.tick(if t == 0 { 1.0 } else { 0.0 }))
+                .collect();
             let got = spectrum_db(&h, n);
             for k in (28..n / 2).step_by(97) {
                 let f = k as f64 * f64::from(rate) / n as f64;
@@ -255,7 +336,11 @@ fn dynamic_bands_match_the_biquads_at_rest() {
                     break;
                 }
                 let want = band.gain_db(f, rate);
-                assert!((got[k] - want).abs() < 1e-4, "{band:?} at {f}: {} vs {want}", got[k]);
+                assert!(
+                    (got[k] - want).abs() < 1e-4,
+                    "{band:?} at {f}: {} vs {want}",
+                    got[k]
+                );
             }
         }
     }
@@ -265,7 +350,9 @@ fn dynamic_bands_match_the_biquads_at_rest() {
 /// last quarter of `len` samples.
 fn held_gain_db(stage: &mut dyn Stage, f: f32, amp: f32, rate: f32, len: usize) -> f64 {
     let w = core::f64::consts::TAU * f64::from(f) / f64::from(rate);
-    let y: Vec<f32> = (0..len).map(|t| stage.tick(amp * (w * t as f64).sin() as f32)).collect();
+    let y: Vec<f32> = (0..len)
+        .map(|t| stage.tick(amp * (w * t as f64).sin() as f32))
+        .collect();
     let tail = &y[3 * len / 4..];
     let rms = (tail.iter().map(|v| f64::from(*v).powi(2)).sum::<f64>() / tail.len() as f64).sqrt();
     20.0 * (rms * 2f64.sqrt() / f64::from(amp)).log10()
@@ -284,8 +371,13 @@ fn dynamic_bands_reach_their_static_curve() {
         detector: Detector::Rms(ms(20.0)),
     };
     for phase in [Phase::Minimum, Phase::Linear] {
-        for (level_db, static_db) in [(-40.0f32, 0.0f32), (-18.0, 0.0), (-12.0, 3.0), (-6.0, -2.0)] {
-            let band = Band::Bell { frequency: hz(1_000.0), gain: db(static_db), q: 2.0 };
+        for (level_db, static_db) in [(-40.0f32, 0.0f32), (-18.0, 0.0), (-12.0, 3.0), (-6.0, -2.0)]
+        {
+            let band = Band::Bell {
+                frequency: hz(1_000.0),
+                gain: db(static_db),
+                q: 2.0,
+            };
             let mut eq = Dynamic::new(&[DynamicBand::dynamic(band, phase, curve)]);
             eq.prepare(rate);
             let amp = 10f32.powf(level_db / 20.0);
@@ -299,7 +391,10 @@ fn dynamic_bands_reach_their_static_curve() {
             };
             let want = f64::from(static_db + computer.gain(Db::new(rms_db)).get().max(-15.0));
             println!("{phase:?} at {level_db} dB, static {static_db}: {got:.3} dB, want {want:.3}");
-            assert!((got - want).abs() < 0.1, "{phase:?} {level_db}: {got} vs {want}");
+            assert!(
+                (got - want).abs() < 0.1,
+                "{phase:?} {level_db}: {got} vs {want}"
+            );
         }
     }
 }
@@ -325,7 +420,11 @@ fn dynamic_bands_do_not_click() {
     let envelope = |t: usize| {
         let phase = (t % 4_096) as f32;
         let ramp = 240.0;
-        let x = if phase < 2_048.0 { (phase / ramp).min(1.0) } else { 1.0 - ((phase - 2_048.0) / ramp).min(1.0) };
+        let x = if phase < 2_048.0 {
+            (phase / ramp).min(1.0)
+        } else {
+            1.0 - ((phase - 2_048.0) / ramp).min(1.0)
+        };
         let s = 0.5 - 0.5 * (core::f32::consts::PI * x).cos();
         0.01 + (0.5 - 0.01) * s
     };
@@ -336,12 +435,20 @@ fn dynamic_bands_do_not_click() {
         low_cut_hz: 20.0,
     };
     for phase in [Phase::Minimum, Phase::Linear] {
-        let band = Band::Bell { frequency: hz(f), gain: db(0.0), q: 2.0 };
+        let band = Band::Bell {
+            frequency: hz(f),
+            gain: db(0.0),
+            q: 2.0,
+        };
         let mut eq = Dynamic::new(&[DynamicBand::dynamic(band, phase, fast)]);
         eq.prepare(rate);
         let latency = eq.latency() as usize;
         let x = tone(n + latency, bin, envelope);
-        let y: Vec<f64> = x.iter().map(|&v| f64::from(eq.tick(v))).skip(latency).collect();
+        let y: Vec<f64> = x
+            .iter()
+            .map(|&v| f64::from(eq.tick(v)))
+            .skip(latency)
+            .collect();
         let dry: Vec<f64> = x[..n].iter().map(|&v| f64::from(v)).collect();
         let wet = zipper_report(&y, &config);
         let reference = zipper_report(&dry, &config);

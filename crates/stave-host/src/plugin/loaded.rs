@@ -14,8 +14,8 @@ use super::factory::ClassInfo;
 use super::telemetry::TelemetryRef;
 use super::trace::LoadTrace;
 use super::transport::Transport;
+use crate::instance::{Instance, Layout, PluginMessage, StateError, Tail, TapReading};
 use crate::param::{Param, ParamError};
-use crate::instance::{Instance, Layout, PluginMessage, TapReading, StateError, Tail};
 use stave_core::Event;
 
 /// How the plugin's parameters are reached.
@@ -83,9 +83,13 @@ impl Io {
             in_ptrs: vec![std::ptr::null_mut(); layout.inputs],
             out_ptrs: vec![std::ptr::null_mut(); layout.outputs],
             output_width: layout.outputs.checked_div(bus_count).unwrap_or(0),
-            out_buses: (0..bus_count).map(|_| stave_vst3_sys::AudioBusBuffers {
-                num_channels: 0, silence_flags: 0, channel_buffers_32: std::ptr::null_mut(),
-            }).collect(),
+            out_buses: (0..bus_count)
+                .map(|_| stave_vst3_sys::AudioBusBuffers {
+                    num_channels: 0,
+                    silence_flags: 0,
+                    channel_buffers_32: std::ptr::null_mut(),
+                })
+                .collect(),
         }
     }
 
@@ -97,14 +101,16 @@ impl Io {
             return 0;
         }
         let width = self.output_width;
-        for (bus, channels) in self.out_buses[..count].iter_mut().zip(self.out_ptrs[..outputs].chunks_exact_mut(width)) {
+        for (bus, channels) in self.out_buses[..count]
+            .iter_mut()
+            .zip(self.out_ptrs[..outputs].chunks_exact_mut(width))
+        {
             bus.num_channels = width as i32;
             bus.silence_flags = 0;
             bus.channel_buffers_32 = channels.as_mut_ptr();
         }
         count
     }
-
 }
 
 pub struct LoadedPlugin {
@@ -134,7 +140,11 @@ impl LoadedPlugin {
 
     pub fn stats(&self) -> HostStats {
         HostStats {
-            dropped_edits: self.core.controller.as_ref().map_or(0, |c| c.edits().dropped()),
+            dropped_edits: self
+                .core
+                .controller
+                .as_ref()
+                .map_or(0, |c| c.edits().dropped()),
             ..self.stats
         }
     }
@@ -262,13 +272,15 @@ impl Instance for LoadedPlugin {
     }
 
     fn params(&self) -> Vec<Param> {
-        self.core.controller
+        self.core
+            .controller
             .as_ref()
             .map_or_else(Vec::new, |c| c.handle().params())
     }
 
     fn set_param(&mut self, name: &str, value: f64) -> Result<(), ParamError> {
-        self.core.controller
+        self.core
+            .controller
             .as_ref()
             .ok_or_else(|| ParamError::NotFound(name.into()))?
             .handle()
@@ -288,7 +300,9 @@ impl Instance for LoadedPlugin {
     }
 
     fn messages(&self, from: u64) -> Vec<PluginMessage> {
-        self.telemetry().map(|t| t.messages(from)).unwrap_or_default()
+        self.telemetry()
+            .map(|t| t.messages(from))
+            .unwrap_or_default()
     }
 }
 
@@ -298,7 +312,12 @@ mod output_tests {
 
     #[test]
     fn each_native_stereo_descriptor_writes_only_its_pair() {
-        let layout = Layout { inputs: 0, outputs: 12, sample_rate: 48_000.0, max_block: 8 };
+        let layout = Layout {
+            inputs: 0,
+            outputs: 12,
+            sample_rate: 48_000.0,
+            max_block: 8,
+        };
         let mut io = Io::new(&layout, 6);
         let mut guard = [[-1.0f32; 10]; 12];
         for (ptr, channel) in io.out_ptrs.iter_mut().zip(&mut guard) {
@@ -311,7 +330,9 @@ mod output_tests {
             for channel in 0..2 {
                 // SAFETY: Io has bound two pointers to distinct eight-frame
                 // slices of guard, as it does with each plugin process call.
-                let data = unsafe { std::slice::from_raw_parts_mut(*bus.channel_buffers_32.add(channel), 8) };
+                let data = unsafe {
+                    std::slice::from_raw_parts_mut(*bus.channel_buffers_32.add(channel), 8)
+                };
                 data.fill((2 * index + channel) as f32);
             }
             bus.silence_flags = 3;

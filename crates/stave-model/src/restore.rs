@@ -117,18 +117,35 @@ mod tests {
 
     #[test]
     fn reading_the_value_first_can_snap_to_the_old_value() {
-        let cx = check(&Restore { order: ReadOrder::ValueFirst }, 1_000).expect_err("S1");
+        let cx = check(
+            &Restore {
+                order: ReadOrder::ValueFirst,
+            },
+            1_000,
+        )
+        .expect_err("S1");
         let actions: Vec<_> = cx.path.iter().map(|(a, _)| *a).collect();
         assert_eq!(
             actions,
-            [Action::ReaderStep, Action::WriteValue, Action::BumpCounter, Action::ReaderStep],
+            [
+                Action::ReaderStep,
+                Action::WriteValue,
+                Action::BumpCounter,
+                Action::ReaderStep
+            ],
             "{cx}"
         );
     }
 
     #[test]
     fn reading_the_counter_first_always_lands_on_the_restored_value() {
-        let stats = check(&Restore { order: ReadOrder::CounterFirst }, 1_000).expect("the shipping order");
+        let stats = check(
+            &Restore {
+                order: ReadOrder::CounterFirst,
+            },
+            1_000,
+        )
+        .expect("the shipping order");
         assert!(stats.states > 5);
     }
 }

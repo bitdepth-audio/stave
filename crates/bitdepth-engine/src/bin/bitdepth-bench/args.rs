@@ -16,21 +16,42 @@ pub struct Args {
 const USAGE: &str = "bitdepth-bench [--seconds S] [--json] [--frames 32,64,128] [--graphs wide64,wide128,wide256,deep,skewed,bus,fan,fanwide] [--workers 1,2,4,max]";
 
 fn list<T>(v: &str, f: impl Fn(&str) -> Option<T>) -> Vec<T> {
-    v.split(',').map(|s| f(s.trim()).unwrap_or_else(|| panic!("bad value {s:?}\n{USAGE}"))).collect()
+    v.split(',')
+        .map(|s| f(s.trim()).unwrap_or_else(|| panic!("bad value {s:?}\n{USAGE}")))
+        .collect()
 }
 
 pub fn parse() -> Args {
     let max = std::thread::available_parallelism().map_or(4, |n| n.get());
-    let mut a = Args { seconds: 0.25, json: false, frames: vec![32, 64, 128], shapes: Shape::ALL.to_vec(), workers: vec![1, 2, 4, max] };
+    let mut a = Args {
+        seconds: 0.25,
+        json: false,
+        frames: vec![32, 64, 128],
+        shapes: Shape::ALL.to_vec(),
+        workers: vec![1, 2, 4, max],
+    };
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {
-        let mut val = || it.next().unwrap_or_else(|| panic!("{flag} needs a value\n{USAGE}"));
+        let mut val = || {
+            it.next()
+                .unwrap_or_else(|| panic!("{flag} needs a value\n{USAGE}"))
+        };
         match flag.as_str() {
             "--seconds" => a.seconds = val().parse().expect("--seconds takes a number"),
             "--json" => a.json = true,
             "--frames" => a.frames = list(&val(), |s| s.parse().ok()),
-            "--graphs" => a.shapes = list(&val(), |s| Shape::ALL.into_iter().find(|g| g.name() == s)),
-            "--workers" => a.workers = list(&val(), |s| if s == "max" { Some(max) } else { s.parse().ok() }),
+            "--graphs" => {
+                a.shapes = list(&val(), |s| Shape::ALL.into_iter().find(|g| g.name() == s))
+            }
+            "--workers" => {
+                a.workers = list(&val(), |s| {
+                    if s == "max" {
+                        Some(max)
+                    } else {
+                        s.parse().ok()
+                    }
+                })
+            }
             "-h" | "--help" => {
                 println!("{USAGE}");
                 std::process::exit(0);

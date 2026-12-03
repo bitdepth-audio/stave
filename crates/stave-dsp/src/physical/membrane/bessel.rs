@@ -58,7 +58,11 @@ fn j_and_slope(m: usize, x: f64, scratch: &mut [f64]) -> (f64, f64) {
     let s = &mut scratch[..m + 2];
     bessel_j(x, s);
     let j = s[m];
-    let slope = if m == 0 { -s[1] } else { s[m - 1] - m as f64 / x * j };
+    let slope = if m == 0 {
+        -s[1]
+    } else {
+        s[m - 1] - m as f64 / x * j
+    };
     (j, slope)
 }
 
@@ -99,7 +103,11 @@ pub(super) fn zeros(orders: usize, limit: f64, out: &mut Vec<(u32, u32, f64)>) {
                     hi = x;
                 }
                 let newton = x - j / slope;
-                let next = if newton > lo && newton < hi { newton } else { 0.5 * (lo + hi) };
+                let next = if newton > lo && newton < hi {
+                    newton
+                } else {
+                    0.5 * (lo + hi)
+                };
                 if (next - x).abs() < 1e-15 * x {
                     x = next;
                     break;

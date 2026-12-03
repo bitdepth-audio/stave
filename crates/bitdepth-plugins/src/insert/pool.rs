@@ -15,8 +15,8 @@ impl stave_host::realtime::TaskPool for PoolBridge<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicU32, Ordering};
     use stave_host::realtime::TaskPool;
+    use std::sync::atomic::{AtomicU32, Ordering};
 
     #[test]
     fn runs_every_task_on_the_engine_pool() {

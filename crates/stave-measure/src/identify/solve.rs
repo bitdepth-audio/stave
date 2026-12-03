@@ -7,12 +7,20 @@ use crate::suite::{divide, Complex};
 /// `min ‖A·x − b‖₂` by Householder QR with column equilibration; `a` is
 /// row-major `rows × cols`. `None` when `A` is rank-deficient to working
 /// precision.
-pub fn least_squares(mut a: Vec<f64>, rows: usize, cols: usize, mut b: Vec<f64>) -> Option<Vec<f64>> {
+pub fn least_squares(
+    mut a: Vec<f64>,
+    rows: usize,
+    cols: usize,
+    mut b: Vec<f64>,
+) -> Option<Vec<f64>> {
     assert!(rows >= cols && a.len() == rows * cols && b.len() == rows);
     // Equilibrate the columns: the solution is rescaled at the end.
     let scale: Vec<f64> = (0..cols)
         .map(|j| {
-            let n = (0..rows).map(|i| a[i * cols + j].powi(2)).sum::<f64>().sqrt();
+            let n = (0..rows)
+                .map(|i| a[i * cols + j].powi(2))
+                .sum::<f64>()
+                .sqrt();
             if n > 0.0 {
                 1.0 / n
             } else {
@@ -27,7 +35,10 @@ pub fn least_squares(mut a: Vec<f64>, rows: usize, cols: usize, mut b: Vec<f64>)
     }
     let mut largest = 0.0f64;
     for k in 0..cols {
-        let norm = (k..rows).map(|i| a[i * cols + k].powi(2)).sum::<f64>().sqrt();
+        let norm = (k..rows)
+            .map(|i| a[i * cols + k].powi(2))
+            .sum::<f64>()
+            .sqrt();
         largest = largest.max(norm);
         if norm <= 1e-13 * largest.max(1e-300) {
             return None;
@@ -245,13 +256,19 @@ mod tests {
         let a: Vec<f64> = xs.iter().flat_map(|&x| [1.0, x]).collect();
         let b: Vec<f64> = xs.iter().map(|&x| 2.0 - 3.0 * x).collect();
         let x = least_squares(a, 5, 2, b).unwrap();
-        assert!((x[0] - 2.0).abs() < 1e-12 && (x[1] + 3.0).abs() < 1e-12, "{x:?}");
+        assert!(
+            (x[0] - 2.0).abs() < 1e-12 && (x[1] + 3.0).abs() < 1e-12,
+            "{x:?}"
+        );
         let mut n = Normal::new(2);
         for &t in &xs {
             n.add_sparse(&[(0, 1.0), (1, t)], 2.0 - 3.0 * t, 1.0);
         }
         let y = n.solve(0.0).unwrap();
-        assert!((y[0] - 2.0).abs() < 1e-10 && (y[1] + 3.0).abs() < 1e-10, "{y:?}");
+        assert!(
+            (y[0] - 2.0).abs() < 1e-10 && (y[1] + 3.0).abs() < 1e-10,
+            "{y:?}"
+        );
     }
 
     #[test]
@@ -269,11 +286,18 @@ mod tests {
             c = next;
         }
         let mut r = roots(&c);
-        r.sort_by(|a, b| a.re.partial_cmp(&b.re).unwrap().then(a.im.partial_cmp(&b.im).unwrap()));
+        r.sort_by(|a, b| {
+            a.re.partial_cmp(&b.re)
+                .unwrap()
+                .then(a.im.partial_cmp(&b.im).unwrap())
+        });
         let want = [(-0.5, 0.0), (0.6, -0.6), (0.6, 0.6), (0.999, 0.0)];
         assert_eq!(r.len(), 4);
         for (z, w) in r.iter().zip(want) {
-            assert!((z.re - w.0).abs() < 1e-9 && (z.im - w.1).abs() < 1e-9, "{r:?}");
+            assert!(
+                (z.re - w.0).abs() < 1e-9 && (z.im - w.1).abs() < 1e-9,
+                "{r:?}"
+            );
         }
     }
 }

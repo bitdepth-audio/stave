@@ -9,12 +9,22 @@ pub fn version() -> String {
     let mut len = buf.len();
     // SAFETY: `buf` is writable for `len` bytes, `len` is updated to what
     // was written, and no new value is passed in.
-    let rc = unsafe { libc::sysctlbyname(name.as_ptr(), buf.as_mut_ptr().cast(), &mut len, std::ptr::null_mut(), 0) };
+    let rc = unsafe {
+        libc::sysctlbyname(
+            name.as_ptr(),
+            buf.as_mut_ptr().cast(),
+            &mut len,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
     if rc != 0 {
         return String::new();
     }
     let text = &buf[..len.min(buf.len())];
-    String::from_utf8_lossy(text).trim_end_matches('\0').to_string()
+    String::from_utf8_lossy(text)
+        .trim_end_matches('\0')
+        .to_string()
 }
 
 /// Not a Mac: there is no macOS version to report.

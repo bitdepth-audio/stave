@@ -20,7 +20,9 @@ impl Params for Table {
         3
     }
     fn by_index(&self, i: usize) -> Option<&dyn AnyParam> {
-        [&self.a as &dyn AnyParam, &self.b, &self.on].get(i).copied()
+        [&self.a as &dyn AnyParam, &self.b, &self.on]
+            .get(i)
+            .copied()
     }
 }
 
@@ -41,8 +43,16 @@ struct Wide {
 impl Part for Wide {
     fn grabs(&self, r: R, _f: &Frame<'_>, out: &mut Vec<Grab>) {
         out.push(Grab {
-            area: Area::Rect(R { x: r.x - self.reach, y: r.y, w: r.w + 2.0 * self.reach, h: r.h }),
-            gesture: Gesture::Rotary { bind: self.bind, travel: 100.0 },
+            area: Area::Rect(R {
+                x: r.x - self.reach,
+                y: r.y,
+                w: r.w + 2.0 * self.reach,
+                h: r.h,
+            }),
+            gesture: Gesture::Rotary {
+                bind: self.bind,
+                travel: 100.0,
+            },
         });
     }
     fn reads(&self) -> Reads {
@@ -52,12 +62,20 @@ impl Part for Wide {
 
 fn driver(face: FaceNode) -> FaceDriver {
     let t = table();
-    FaceDriver::new(Face::new(Theme::graphite(), face), t as Arc<dyn Params>, Vec::new())
+    FaceDriver::new(
+        Face::new(Theme::graphite(), face),
+        t as Arc<dyn Params>,
+        Vec::new(),
+    )
 }
 
 fn knobs() -> FaceDriver {
     let t = table();
-    driver(row(vec![Knob::new(t.a.bind()).node(), Knob::new(t.b.bind()).node(), Footswitch::new(t.on.bind()).node()]))
+    driver(row(vec![
+        Knob::new(t.a.bind()).node(),
+        Knob::new(t.b.bind()).node(),
+        Footswitch::new(t.on.bind()).node(),
+    ]))
 }
 
 #[test]
@@ -69,7 +87,23 @@ fn a_plain_face_keeps_every_law() {
 #[should_panic(expected = "lies outside its part")]
 fn a_grab_reaching_past_its_part_fails_the_layout() {
     let t = table();
-    let make = || driver(row(vec![Knob::new(t.b.bind()).node(), leaf(Wide { bind: t.a.bind(), reach: 6.0 }, 40.0, 40.0), Knob::new(t.b.bind()).node()]).gap(20.0));
+    let make = || {
+        driver(
+            row(vec![
+                Knob::new(t.b.bind()).node(),
+                leaf(
+                    Wide {
+                        bind: t.a.bind(),
+                        reach: 6.0,
+                    },
+                    40.0,
+                    40.0,
+                ),
+                Knob::new(t.b.bind()).node(),
+            ])
+            .gap(20.0),
+        )
+    };
     laws::layout("wide", &make, &laws::Laws { off_face: &["On"] });
 }
 
@@ -77,7 +111,12 @@ fn a_grab_reaching_past_its_part_fails_the_layout() {
 #[should_panic(expected = "no grab on any page moves \"On\"")]
 fn a_parameter_no_grab_moves_fails_unless_declared_off_face() {
     let t = table();
-    let make = || driver(row(vec![Knob::new(t.a.bind()).node(), Knob::new(t.b.bind()).node()]));
+    let make = || {
+        driver(row(vec![
+            Knob::new(t.a.bind()).node(),
+            Knob::new(t.b.bind()).node(),
+        ]))
+    };
     laws::layout("partial", &make, &laws::Laws { off_face: &[] });
 }
 
@@ -98,7 +137,10 @@ fn edits_are_logged_in_plain_units_and_bracketed() {
 fn exact_points_hit_and_miss() {
     let ui = knobs();
     let c = ui.at("a");
-    assert_eq!(ui.grab_at(c).map(|(p, _)| p), Some(Some(stave_face::PartId::Param(ParamId(1)))));
+    assert_eq!(
+        ui.grab_at(c).map(|(p, _)| p),
+        Some(Some(stave_face::PartId::Param(ParamId(1))))
+    );
     assert_eq!(ui.grab_at(pt(-5.0, -5.0)), None);
     let r = ui.rect("b");
     assert!(r.x > c.x, "b is right of a");
@@ -107,7 +149,10 @@ fn exact_points_hit_and_miss() {
 #[test]
 fn a_trace_replays_to_the_same_values() {
     let mut ui = knobs();
-    ui.drag("a", dy(-30.0)).wheel("b", 4.0).click("on").double_click("a");
+    ui.drag("a", dy(-30.0))
+        .wheel("b", 4.0)
+        .click("on")
+        .double_click("a");
     let trace = ui.trace().to_string();
     let mut again = knobs();
     again.replay(&trace.parse().expect("a trace reads back"));

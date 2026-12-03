@@ -60,7 +60,11 @@ struct Job {
 /// resources request (after the calls before it, so it sees their files).
 enum Work {
     Call(Job),
-    Resources { id: Value, method: String, params: Value },
+    Resources {
+        id: Value,
+        method: String,
+        params: Value,
+    },
 }
 
 type Out = Arc<Mutex<Box<dyn Write + Send>>>;
@@ -73,11 +77,17 @@ fn send(out: &Out, message: &Value) {
 }
 
 fn reply(out: &Out, id: &Value, result: Value) {
-    send(out, &json!({ "jsonrpc": "2.0", "id": id, "result": result }));
+    send(
+        out,
+        &json!({ "jsonrpc": "2.0", "id": id, "result": result }),
+    );
 }
 
 fn error(out: &Out, id: &Value, code: i64, message: impl Into<String>) {
-    send(out, &json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message.into() } }));
+    send(
+        out,
+        &json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message.into() } }),
+    );
 }
 
 /// What the session negotiated.
@@ -89,14 +99,23 @@ struct Features {
 
 /// Serve `registry` until `input` ends. Calls still running finish
 /// first.
-pub fn serve(registry: Registry, input: impl BufRead, output: Box<dyn Write + Send>) -> std::io::Result<()> {
+pub fn serve(
+    registry: Registry,
+    input: impl BufRead,
+    output: Box<dyn Write + Send>,
+) -> std::io::Result<()> {
     let registry = Arc::new(registry);
     let out: Out = Arc::new(Mutex::new(output));
     let running: Arc<Mutex<HashMap<String, Cancel>>> = Arc::default();
     let features = Arc::new(Mutex::new(Features { structured: true }));
     let (jobs, queue) = mpsc::channel::<Work>();
     let worker = {
-        let (registry, out, running, features) = (registry.clone(), out.clone(), running.clone(), features.clone());
+        let (registry, out, running, features) = (
+            registry.clone(),
+            out.clone(),
+            running.clone(),
+            features.clone(),
+        );
         thread::spawn(move || {
             let mut workspace = Workspace::default();
             let mut artefacts: Vec<Artefact> = Vec::new();
@@ -108,7 +127,10 @@ pub fn serve(registry: Registry, input: impl BufRead, output: Box<dyn Write + Se
                         continue;
                     }
                 };
-                let f = features.lock().map(|f| *f).unwrap_or(Features { structured: true });
+                let f = features
+                    .lock()
+                    .map(|f| *f)
+                    .unwrap_or(Features { structured: true });
                 let result = call(&registry, &mut workspace, &job, &out);
                 if let Ok(o) = &result {
                     artefacts.extend(o.artefacts.iter().cloned());
@@ -138,7 +160,10 @@ pub fn serve(registry: Registry, input: impl BufRead, output: Box<dyn Write + Se
         let params = msg.get("params").cloned().unwrap_or(Value::Null);
         let Some(id) = msg.get("id").cloned() else {
             if method == "notifications/cancelled" {
-                let key = params.get("requestId").map(Value::to_string).unwrap_or_default();
+                let key = params
+                    .get("requestId")
+                    .map(Value::to_string)
+                    .unwrap_or_default();
                 if let Some(c) = running.lock().ok().and_then(|r| r.get(&key).cloned()) {
                     c.cancel();
                 }
@@ -147,8 +172,15 @@ pub fn serve(registry: Registry, input: impl BufRead, output: Box<dyn Write + Se
         };
         match method {
             "initialize" => {
-                let asked = params.get("protocolVersion").and_then(Value::as_str).unwrap_or(VERSIONS[0]);
-                let version = VERSIONS.iter().find(|v| **v == asked).copied().unwrap_or(VERSIONS[0]);
+                let asked = params
+                    .get("protocolVersion")
+                    .and_then(Value::as_str)
+                    .unwrap_or(VERSIONS[0]);
+                let version = VERSIONS
+                    .iter()
+                    .find(|v| **v == asked)
+                    .copied()
+                    .unwrap_or(VERSIONS[0]);
                 if let Ok(mut f) = features.lock() {
                     f.structured = version == VERSIONS[0];
                 }
@@ -169,7 +201,10 @@ pub fn serve(registry: Registry, input: impl BufRead, output: Box<dyn Write + Se
                 reply(&out, &id, json!({ "tools": tools(&registry, structured) }));
             }
             "tools/call" => {
-                let name = params.get("name").and_then(Value::as_str).unwrap_or_default();
+                let name = params
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
                 let Some(command) = registry.by_tool_name(name) else {
                     error(&out, &id, -32602, format!("unknown tool '{name}'"));
                     continue;
@@ -190,7 +225,11 @@ pub fn serve(registry: Registry, input: impl BufRead, output: Box<dyn Write + Se
                 }
             }
             "resources/list" | "resources/read" => {
-                let work = Work::Resources { id: id.clone(), method: method.into(), params };
+                let work = Work::Resources {
+                    id: id.clone(),
+                    method: method.into(),
+                    params,
+                };
                 if jobs.send(work).is_err() {
                     error(&out, &id, -32603, "the worker stopped");
                 }
@@ -210,19 +249,38 @@ fn resources(out: &Out, id: &Value, method: &str, params: &Value, artefacts: &[A
         let list: Vec<Value> = artefacts.iter().map(resource).collect();
         return reply(out, id, json!({ "resources": list }));
     }
-    let uri = params.get("uri").and_then(Value::as_str).unwrap_or_default();
-    match artefacts.iter().find(|a| file_uri(&a.path) == uri).map(read) {
+    let uri = params
+        .get("uri")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    match artefacts
+        .iter()
+        .find(|a| file_uri(&a.path) == uri)
+        .map(read)
+    {
         Some(Ok(contents)) => reply(out, id, json!({ "contents": [contents] })),
         Some(Err(e)) => error(out, id, -32603, format!("{uri}: {e}")),
-        None => error(out, id, -32002, format!("no resource {uri} (only files this session wrote)")),
+        None => error(
+            out,
+            id,
+            -32002,
+            format!("no resource {uri} (only files this session wrote)"),
+        ),
     }
 }
 
 /// Run one call, sending its progress.
-fn call(registry: &Registry, workspace: &mut Workspace, job: &Job, out: &Out) -> Result<Outcome, CommandError> {
+fn call(
+    registry: &Registry,
+    workspace: &mut Workspace,
+    job: &Job,
+    out: &Out,
+) -> Result<Outcome, CommandError> {
     let mut last: Option<f64> = None;
     let mut progress = |p: &Progress| {
-        let Some(token) = &job.progress_token else { return };
+        let Some(token) = &job.progress_token else {
+            return;
+        };
         // MCP wants progress to rise with every notification: a known
         // extent reports `done` (skipping a repeat), an unknown one counts.
         let value = match p.total {
@@ -235,7 +293,10 @@ fn call(registry: &Registry, workspace: &mut Workspace, job: &Job, out: &Out) ->
         if let Some(t) = p.total {
             params["total"] = json!(t);
         }
-        send(out, &json!({ "jsonrpc": "2.0", "method": "notifications/progress", "params": params }));
+        send(
+            out,
+            &json!({ "jsonrpc": "2.0", "method": "notifications/progress", "params": params }),
+        );
     };
     let mut cx = Context::new(workspace, &mut progress, job.cancel.clone());
     registry.run(job.command, job.arguments.clone(), &mut cx)
@@ -259,7 +320,9 @@ fn tool_result(result: Result<Outcome, CommandError>, f: Features) -> Value {
                 }
                 if a.mime.starts_with("image/") {
                     if let Ok(bytes) = std::fs::read(&a.path) {
-                        content.push(json!({ "type": "image", "data": base64(&bytes), "mimeType": a.mime }));
+                        content.push(
+                            json!({ "type": "image", "data": base64(&bytes), "mimeType": a.mime }),
+                        );
                     }
                 }
             }
@@ -272,7 +335,9 @@ fn tool_result(result: Result<Outcome, CommandError>, f: Features) -> Value {
             }
             json!({ "content": content, "structuredContent": o.data, "isError": false })
         }
-        Err(e) => json!({ "content": [{ "type": "text", "text": e.to_string() }], "isError": true }),
+        Err(e) => {
+            json!({ "content": [{ "type": "text", "text": e.to_string() }], "isError": true })
+        }
     }
 }
 
@@ -297,7 +362,11 @@ fn tools(registry: &Registry, structured: bool) -> Vec<Value> {
 }
 
 fn absolute(p: &Path) -> PathBuf {
-    std::fs::canonicalize(p).unwrap_or_else(|_| std::env::current_dir().map(|d| d.join(p)).unwrap_or_else(|_| p.into()))
+    std::fs::canonicalize(p).unwrap_or_else(|_| {
+        std::env::current_dir()
+            .map(|d| d.join(p))
+            .unwrap_or_else(|_| p.into())
+    })
 }
 
 /// `file:///abs/path`, spaces and the like percent-encoded.
@@ -305,7 +374,9 @@ pub fn file_uri(p: &Path) -> String {
     let mut s = String::from("file://");
     for b in absolute(p).display().to_string().bytes() {
         match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'/' | b'-' | b'_' | b'.' | b'~' => s.push(b as char),
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'/' | b'-' | b'_' | b'.' | b'~' => {
+                s.push(b as char)
+            }
             b'\\' => s.push('/'),
             _ => s.push_str(&format!("%{b:02X}")),
         }
@@ -314,7 +385,10 @@ pub fn file_uri(p: &Path) -> String {
 }
 
 fn file_name(p: &Path) -> String {
-    p.file_name().map_or_else(|| p.display().to_string(), |n| n.to_string_lossy().into_owned())
+    p.file_name().map_or_else(
+        || p.display().to_string(),
+        |n| n.to_string_lossy().into_owned(),
+    )
 }
 
 fn resource(a: &Artefact) -> Value {
@@ -337,7 +411,10 @@ pub fn base64(bytes: &[u8]) -> String {
     const ABC: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut s = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
-        let n = chunk.iter().enumerate().fold(0u32, |n, (i, &b)| n | u32::from(b) << (16 - 8 * i));
+        let n = chunk
+            .iter()
+            .enumerate()
+            .fold(0u32, |n, (i, &b)| n | u32::from(b) << (16 - 8 * i));
         for i in 0..4 {
             if i <= chunk.len() {
                 s.push(ABC[(n >> (18 - 6 * i) & 63) as usize] as char);

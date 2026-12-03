@@ -11,7 +11,10 @@ use crate::projects;
 fn a_reloaded_plugin_keeps_its_slot_and_settings_and_reports_its_latency() {
     let dir = projects::scratch("develop-reload");
     let st = open_studio(&dir);
-    let Some(contour) = installed(&st).into_iter().find(|p| p.name.eq_ignore_ascii_case("Contour") && p.format == "VST3") else {
+    let Some(contour) = installed(&st)
+        .into_iter()
+        .find(|p| p.name.eq_ignore_ascii_case("Contour") && p.format == "VST3")
+    else {
         eprintln!("Bitdepth Contour is not installed: skipped");
         return;
     };
@@ -19,11 +22,17 @@ fn a_reloaded_plugin_keeps_its_slot_and_settings_and_reports_its_latency() {
     let before = add_insert(&st, track, &contour.id).unwrap();
     let uid = add_insert(&st, track, &contour.id).unwrap();
     let latency = snapshot(&st).latency.get(&uid).copied();
-    assert!(latency.is_some_and(|l| l > 0), "Contour reports its latency: {latency:?}");
+    assert!(
+        latency.is_some_and(|l| l > 0),
+        "Contour reports its latency: {latency:?}"
+    );
 
     // A setting away from its default, applied by a block of audio.
     let params = insert_parameters(&st, track, uid).unwrap();
-    let p = params.iter().find(|p| !p.read_only && p.steps == 0).expect("a continuous parameter");
+    let p = params
+        .iter()
+        .find(|p| !p.read_only && p.steps == 0)
+        .expect("a continuous parameter");
     let value = if p.value > 0.5 { 0.2 } else { 0.8 };
     set_insert_parameter(&st, track, uid, p.index, value).unwrap();
     render(&st);
@@ -32,15 +41,46 @@ fn a_reloaded_plugin_keeps_its_slot_and_settings_and_reports_its_latency() {
     let n = lock(&st).reload_plugin(uid, None).unwrap();
     assert_eq!(n, 2, "every insert of the plugin reloads");
     let s = snapshot(&st);
-    let inserts: Vec<u32> = s.tracks.iter().find(|t| t.id == track).unwrap().inserts.iter().map(|i| i.uid).collect();
+    let inserts: Vec<u32> = s
+        .tracks
+        .iter()
+        .find(|t| t.id == track)
+        .unwrap()
+        .inserts
+        .iter()
+        .map(|i| i.uid)
+        .collect();
     assert_eq!(inserts, vec![before, uid], "same uids, same slots");
-    assert!(!Arc::ptr_eq(&labels, s.plugins.get(&uid).unwrap()), "a new instance (the dock reopens its editor)");
-    let build = lock(&st).builds.get(&contour.id).cloned().expect("loaded from a copy");
-    assert!(build.file_name().unwrap().to_string_lossy().starts_with("BitdepthContour~"), "{}", build.display());
-    assert_eq!(s.latency.get(&uid).copied(), latency, "the new instance reports the same latency");
+    assert!(
+        !Arc::ptr_eq(&labels, s.plugins.get(&uid).unwrap()),
+        "a new instance (the dock reopens its editor)"
+    );
+    let build = lock(&st)
+        .builds
+        .get(&contour.id)
+        .cloned()
+        .expect("loaded from a copy");
+    assert!(
+        build
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("BitdepthContour~"),
+        "{}",
+        build.display()
+    );
+    assert_eq!(
+        s.latency.get(&uid).copied(),
+        latency,
+        "the new instance reports the same latency"
+    );
     let after = insert_parameters(&st, track, uid).unwrap();
     let kept = after.iter().find(|q| q.index == p.index).unwrap().value;
-    assert!((kept - value).abs() < 1e-3, "{} kept {value}, reads {kept}", p.name);
+    assert!(
+        (kept - value).abs() < 1e-3,
+        "{} kept {value}, reads {kept}",
+        p.name
+    );
     render(&st);
     let _ = std::fs::remove_dir_all(dir);
 }

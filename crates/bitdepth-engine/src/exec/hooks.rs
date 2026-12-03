@@ -18,7 +18,9 @@ pub struct ThreadHooks {
 
 impl Default for ThreadHooks {
     fn default() -> Self {
-        Self { on_worker_start: Arc::new(|_| {}) }
+        Self {
+            on_worker_start: Arc::new(|_| {}),
+        }
     }
 }
 

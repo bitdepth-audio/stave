@@ -4,7 +4,11 @@
 use std::path::Path;
 
 fn run(args: &[&std::ffi::OsStr]) -> Result<(), String> {
-    std::process::Command::new("open").args(args).spawn().map(|_| ()).map_err(|e| format!("could not run open: {e}"))
+    std::process::Command::new("open")
+        .args(args)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("could not run open: {e}"))
 }
 
 /// Select `path` in a Finder window.

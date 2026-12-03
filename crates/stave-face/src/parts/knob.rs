@@ -135,7 +135,10 @@ impl Part for Knob {
         let d = 2.0 * self.reach(th);
         let legend = fonts.width(&self.legend(), ty.legend_size, &ty.legend);
         let value = fonts.width(WIDEST_VALUE, ty.value_size, &ty.value);
-        (d.max(legend.max(value) + 2.0 * th.space(0)), d + th.line(ty.legend_size))
+        (
+            d.max(legend.max(value) + 2.0 * th.space(0)),
+            d + th.line(ty.legend_size),
+        )
     }
 
     fn occluders(&self, r: Rect, theme: &Theme, out: &mut Vec<Occluder>) {
@@ -155,7 +158,9 @@ impl Part for Knob {
         let rad = self.size.radius();
         let (style, tint, scale) = (th.hardware.caps, th.hardware.cap, cx.scale);
         let size = 2.0 * rad + 2.0;
-        let cap = material::sprite(size, scale, |dx, dy| material::knob(style, tint, dx, dy, rad, scale));
+        let cap = material::sprite(size, scale, |dx, dy| {
+            material::knob(style, tint, dx, dy, rad, scale)
+        });
         cx.image(c.x - size / 2.0, c.y - size / 2.0, size, size, cap);
         if self.scale != Scale::None {
             let ring = rad + RING;
@@ -163,7 +168,10 @@ impl Part for Knob {
                 let a = knob_angle(f64::from(k) / 10.0);
                 let major = k == 0 || k == 10 || (k == 5 && self.scale == Scale::Centered);
                 let dot = if major { 1.5 } else { 0.95 };
-                cx.scene.solid(Path::circle(pt(c.x + a.cos() * ring, c.y + a.sin() * ring), dot), th.palette.ink_soft);
+                cx.scene.solid(
+                    Path::circle(pt(c.x + a.cos() * ring, c.y + a.sin() * ring), dot),
+                    th.palette.ink_soft,
+                );
                 if self.numbers {
                     // Numerals sit a step outside the dots, upright.
                     let ty = &th.typography;
@@ -171,7 +179,13 @@ impl Part for Knob {
                     let at = ring + NUMERALS * 0.78 + 2.5;
                     let mut font = ty.caption;
                     font.tracking = 0.0;
-                    cx.scene.text_in(pt(c.x + a.cos() * at, c.y + a.sin() * at + size * 0.36), k.to_string(), size, th.palette.ink_soft, font);
+                    cx.scene.text_in(
+                        pt(c.x + a.cos() * at, c.y + a.sin() * at + size * 0.36),
+                        k.to_string(),
+                        size,
+                        th.palette.ink_soft,
+                        font,
+                    );
                 }
             }
         }
@@ -188,21 +202,41 @@ impl Part for Knob {
             chicken(f, s, c, rad, a);
         } else {
             let (r0, r1, w) = pointer_span(th.hardware.caps, rad);
-            let line = Path::new().move_to(pt(c.x + ca * r0, c.y + sa * r0)).line_to(pt(c.x + ca * r1, c.y + sa * r1));
+            let line = Path::new()
+                .move_to(pt(c.x + ca * r0, c.y + sa * r0))
+                .line_to(pt(c.x + ca * r1, c.y + sa * r1));
             s.stroke(line, Stroke::round(th.hardware.pointer, w));
         }
         // The lit mark on the scale ring: where the knob points.
         let lit = f.focus.active || f.focus.hover;
         let ring = rad + RING;
         let accent = th.palette.accent;
-        s.solid(Path::circle(pt(c.x + ca * ring, c.y + sa * ring), if lit { 2.4 } else { 1.9 }), accent);
+        s.solid(
+            Path::circle(
+                pt(c.x + ca * ring, c.y + sa * ring),
+                if lit { 2.4 } else { 1.9 },
+            ),
+            accent,
+        );
         // Legend, or the value while touched.
         let ty = &th.typography;
         let base = pt(r.x + r.w / 2.0, r.y + r.h - ty.legend_size * 0.5);
         if lit {
-            s.text_in(base, f.controller.value_text(self.bind.id), ty.value_size, accent, ty.value);
+            s.text_in(
+                base,
+                f.controller.value_text(self.bind.id),
+                ty.value_size,
+                accent,
+                ty.value,
+            );
         } else {
-            s.text_in(base, self.legend(), ty.legend_size, th.palette.ink, ty.legend);
+            s.text_in(
+                base,
+                self.legend(),
+                ty.legend_size,
+                th.palette.ink,
+                ty.legend,
+            );
         }
     }
 
@@ -232,8 +266,11 @@ pub fn chicken(f: &Frame<'_>, s: &mut Scene, c: Pt, r: f64, angle: f64) {
     let tint = f.theme.hardware.cap;
     let reach = r * 1.12;
     let size = 2.0 * reach + 4.0;
-    let key = crate::part::sprite_key(("chicken", r.to_bits(), step as i64, tint.map(f64::to_bits)));
+    let key =
+        crate::part::sprite_key(("chicken", r.to_bits(), step as i64, tint.map(f64::to_bits)));
     f.sprite(s, c, size, key, |scale| {
-        material::sprite(size, scale, |dx, dy| material::chicken_head(dx, dy, reach, a, tint, scale))
+        material::sprite(size, scale, |dx, dy| {
+            material::chicken_head(dx, dy, reach, a, tint, scale)
+        })
     });
 }

@@ -13,7 +13,9 @@
 
 use super::{Dk, NetlistError, Pin};
 use crate::circuit::methods::woodbury::Woodbury;
-use crate::circuit::variable::{Pot, Smoothing, Switch, VariableCapacitor, VariableResistor, Variables};
+use crate::circuit::variable::{
+    Pot, Smoothing, Switch, VariableCapacitor, VariableResistor, Variables,
+};
 use crate::units::{Farads, Ohms};
 
 /// Where a variable branch sits in the MNA system.
@@ -78,7 +80,9 @@ impl Dk {
     /// Throw `switch` closed or open: at once, or over its ramp, its
     /// contacts bouncing as it closes if it was declared so. Realtime.
     pub fn set_closed(&mut self, switch: Switch, closed: bool) {
-        self.varying.variables.set(switch.0, if closed { 1.0 } else { 0.0 });
+        self.varying
+            .variables
+            .set(switch.0, if closed { 1.0 } else { 0.0 });
     }
 
     /// Turn `pot` to `position` (0 to 1), gliding as
@@ -105,7 +109,9 @@ impl Dk {
 
     /// How set values are reached ([`Smoothing::DEFAULT`] until set).
     pub fn set_smoothing(&mut self, smoothing: Smoothing) {
-        self.varying.variables.set_smoothing(smoothing, self.sample_rate);
+        self.varying
+            .variables
+            .set_smoothing(smoothing, self.sample_rate);
     }
 
     /// Finish every glide now and refresh the matrices (realtime: the
@@ -146,7 +152,12 @@ impl Dk {
 
     /// At discretise: the update's matrices around `s` (the system just
     /// solved, its branches at their current values) and `m = S⁻¹·rhs`.
-    pub(super) fn prepare_variables(&mut self, s: Vec<f64>, m: &[f64], cols: usize) -> Result<(), NetlistError> {
+    pub(super) fn prepare_variables(
+        &mut self,
+        s: Vec<f64>,
+        m: &[f64],
+        cols: usize,
+    ) -> Result<(), NetlistError> {
         let (n, k) = (self.n, self.varying.stamps.len());
         let mut e = vec![0.0; n * k];
         for (j, &stamp) in self.varying.stamps.iter().enumerate() {
@@ -166,7 +177,9 @@ impl Dk {
         let y = self.solve_system(s, &e, k, "transient")?;
         let pick = |mat: &[f64], width: usize, stamp: Stamp, c: usize| match stamp {
             Stamp::Row(r) => mat[r * width + c],
-            Stamp::Capacitor(i) => across(mat, width, self.capacitors[i].a, self.capacitors[i].b, c),
+            Stamp::Capacitor(i) => {
+                across(mat, width, self.capacitors[i].a, self.capacitors[i].b, c)
+            }
         };
         let mut q = vec![0.0; k * k];
         let mut w = vec![0.0; k * cols];
@@ -265,19 +278,27 @@ impl Dk {
         let (nc, nl) = (self.capacitors.len(), self.inductors.len());
         let (nx, nu, nq, nv) = (nc + nl, self.u.len(), self.nq, self.controls.len());
         let cols = nx + nu + nq;
-        let split = |row: &[f64], scale: f64, x: &mut [f64], u: &mut [f64], q: &mut [f64], i: usize| {
-            for (d, s) in x[i * nx..(i + 1) * nx].iter_mut().zip(&row[..nx]) {
-                *d = scale * s;
-            }
-            for (d, s) in u[i * nu..(i + 1) * nu].iter_mut().zip(&row[nx..nx + nu]) {
-                *d = scale * s;
-            }
-            for (d, s) in q[i * nq..(i + 1) * nq].iter_mut().zip(&row[nx + nu..]) {
-                *d = scale * s;
-            }
-        };
+        let split =
+            |row: &[f64], scale: f64, x: &mut [f64], u: &mut [f64], q: &mut [f64], i: usize| {
+                for (d, s) in x[i * nx..(i + 1) * nx].iter_mut().zip(&row[..nx]) {
+                    *d = scale * s;
+                }
+                for (d, s) in u[i * nu..(i + 1) * nu].iter_mut().zip(&row[nx..nx + nu]) {
+                    *d = scale * s;
+                }
+                for (d, s) in q[i * nq..(i + 1) * nq].iter_mut().zip(&row[nx + nu..]) {
+                    *d = scale * s;
+                }
+            };
         for i in 0..nv {
-            split(&o[i * cols..(i + 1) * cols], 1.0, &mut self.dx, &mut self.du, &mut self.k, i);
+            split(
+                &o[i * cols..(i + 1) * cols],
+                1.0,
+                &mut self.dx,
+                &mut self.du,
+                &mut self.k,
+                i,
+            );
         }
         for s in 0..nx {
             let scale = if s < nc {
@@ -304,7 +325,8 @@ impl Dk {
     /// freshly built one.
     #[cfg(test)]
     pub(crate) fn matrices(&self) -> [&[f64]; 9] {
-        [&self.dx, &self.du, &self.k, &self.ax, &self.au, &self.aq, &self.ex, &self.eu, &self.eq]
+        [
+            &self.dx, &self.du, &self.k, &self.ax, &self.au, &self.aq, &self.ex, &self.eu, &self.eq,
+        ]
     }
-
 }

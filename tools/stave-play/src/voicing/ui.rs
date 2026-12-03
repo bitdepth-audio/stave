@@ -25,7 +25,9 @@ use stave_measure::listening::{Abx, ALPHA, ASSUMED_HIT_RATE};
 use super::candidate::{Candidate, Source};
 use super::takes::{LOUDNESS_TOLERANCE_LU, PEAK_CEILING_DBFS};
 use super::trials::AbxListen;
-use super::{builtin, log, material, Ctx, Live, MaterialChoice, Mode, Row, Voicing, MAX_CANDIDATES};
+use super::{
+    builtin, log, material, Ctx, Live, MaterialChoice, Mode, Row, Voicing, MAX_CANDIDATES,
+};
 use crate::app::library;
 
 pub(super) const ACCENT: Color32 = Color32::from_rgb(140, 200, 255);
@@ -72,30 +74,51 @@ impl Voicing {
             ui.heading("Voicing");
             if let Some((text, error)) = &self.status {
                 ui.separator();
-                let c = if *error { BAD } else { ui.visuals().text_color() };
+                let c = if *error {
+                    BAD
+                } else {
+                    ui.visuals().text_color()
+                };
                 ui.label(RichText::new(text).color(c));
             }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| self.logs_dir_ui(ui));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                self.logs_dir_ui(ui)
+            });
         });
     }
 
     /// Where session logs go: open the folder, or change it.
     fn logs_dir_ui(&mut self, ui: &mut egui::Ui) {
-        if ui.small_button("Open").on_hover_text("show the folder").clicked() {
+        if ui
+            .small_button("Open")
+            .on_hover_text("show the folder")
+            .clicked()
+        {
             reveal(&self.dir);
         }
         if ui.small_button("Change…").clicked() {
-            if let Some(d) = rfd::FileDialog::new().set_directory(&self.dir).pick_folder() {
+            if let Some(d) = rfd::FileDialog::new()
+                .set_directory(&self.dir)
+                .pick_folder()
+            {
                 self.dir = d;
             }
         }
-        ui.label(RichText::new(format!("logs: {}", self.dir.display())).weak().small());
+        ui.label(
+            RichText::new(format!("logs: {}", self.dir.display()))
+                .weak()
+                .small(),
+        );
     }
 
     /// The status line, small, under the title.
     fn status_line(&self, ui: &mut egui::Ui) {
         if let Some((text, error)) = &self.status {
-            let c = if *error { BAD } else { ui.visuals().weak_text_color() };
+            let c = if *error {
+                BAD
+            } else {
+                ui.visuals().weak_text_color()
+            };
             ui.label(RichText::new(text).color(c));
         }
     }
@@ -135,7 +158,11 @@ impl Voicing {
         ui.add_space(20.0);
         if let Some(p) = &self.preparing {
             let f = Live::progress_of_prepare(p);
-            ui.add(egui::ProgressBar::new(f).desired_width(420.0).text("Getting ready…"));
+            ui.add(
+                egui::ProgressBar::new(f)
+                    .desired_width(420.0)
+                    .text("Getting ready…"),
+            );
         }
         self.status_line(ui);
         ui.ctx().request_repaint();
@@ -147,7 +174,9 @@ impl Voicing {
         let mut chosen: Option<MaterialChoice> = None;
         let current = match &self.setup.material {
             MaterialChoice::Builtin(n) => n.clone(),
-            MaterialChoice::File(p) => p.file_name().map_or_else(String::new, |f| f.to_string_lossy().into()),
+            MaterialChoice::File(p) => p
+                .file_name()
+                .map_or_else(String::new, |f| f.to_string_lossy().into()),
             MaterialChoice::Role(r, i) => format!("{r} #{i}"),
         };
         egui::ComboBox::from_id_source("voicing_material")
@@ -156,7 +185,11 @@ impl Voicing {
             .show_ui(ui, |ui| {
                 for b in builtin::BUILTINS {
                     let sel = self.setup.material == MaterialChoice::Builtin(b.name.into());
-                    if ui.selectable_label(sel, b.name).on_hover_text(b.about).clicked() {
+                    if ui
+                        .selectable_label(sel, b.name)
+                        .on_hover_text(b.about)
+                        .clicked()
+                    {
                         chosen = Some(MaterialChoice::Builtin(b.name.into()));
                     }
                 }
@@ -173,7 +206,10 @@ impl Voicing {
                 }
                 ui.separator();
                 if ui.selectable_label(false, "Other WAV file…").clicked() {
-                    if let Some(p) = rfd::FileDialog::new().add_filter("WAV", &["wav", "WAV"]).pick_file() {
+                    if let Some(p) = rfd::FileDialog::new()
+                        .add_filter("WAV", &["wav", "WAV"])
+                        .pick_file()
+                    {
                         chosen = Some(MaterialChoice::File(p));
                     }
                 }
@@ -194,13 +230,19 @@ impl Voicing {
         ui.horizontal(|ui| {
             if let Some(p) = &self.preparing {
                 let f = Live::progress_of_prepare(p);
-                ui.add(egui::ProgressBar::new(f).desired_width(320.0).text("running candidates…"));
+                ui.add(
+                    egui::ProgressBar::new(f)
+                        .desired_width(320.0)
+                        .text("running candidates…"),
+                );
                 ui.ctx().request_repaint();
             } else {
                 let ready = !self.setup.rows.is_empty();
                 let b = egui::Button::new(RichText::new("Prepare  ⏎").strong())
                     .min_size(egui::vec2(140.0, 30.0));
-                if ui.add_enabled(ready, b).clicked() || (ready && take_key(ui.ctx(), Modifiers::NONE, Key::Enter)) {
+                if ui.add_enabled(ready, b).clicked()
+                    || (ready && take_key(ui.ctx(), Modifiers::NONE, Key::Enter))
+                {
                     self.prepare(ctx);
                 }
                 ui.label(
@@ -220,17 +262,31 @@ impl Voicing {
             chosen = self.material_combo(ui, 320.0);
             match &self.library_root {
                 Some(root) if self.library.is_none() => {
-                    if ui.button("Scan library").on_hover_text(root.display().to_string()).clicked() {
+                    if ui
+                        .button("Scan library")
+                        .on_hover_text(root.display().to_string())
+                        .clicked()
+                    {
                         let files = material::library_files(root);
                         if files.is_empty() {
-                            self.status = Some((format!("no WAVs under {}/Test Corpus (drive not mounted?)", root.display()), true));
+                            self.status = Some((
+                                format!(
+                                    "no WAVs under {}/Test Corpus (drive not mounted?)",
+                                    root.display()
+                                ),
+                                true,
+                            ));
                         }
                         self.library = Some(files);
                     }
                 }
                 Some(_) => {}
                 None => {
-                    ui.label(RichText::new("STAVE_SAMPLE_LIBRARY not set: built-ins or any WAV").weak().small());
+                    ui.label(
+                        RichText::new("STAVE_SAMPLE_LIBRARY not set: built-ins or any WAV")
+                            .weak()
+                            .small(),
+                    );
                 }
             }
         });
@@ -249,9 +305,13 @@ impl Voicing {
         match self.material(rate) {
             Ok(m) => {
                 let about = match &m.source {
-                    material::Source::Builtin { name } => builtin::find(name).map_or("", |b| b.about).to_string(),
+                    material::Source::Builtin { name } => {
+                        builtin::find(name).map_or("", |b| b.about).to_string()
+                    }
                     material::Source::File { path, .. } => path.display().to_string(),
-                    material::Source::Corpus { role, item, .. } => format!("corpus role {role}: {item}"),
+                    material::Source::Corpus { role, item, .. } => {
+                        format!("corpus role {role}: {item}")
+                    }
                 };
                 let conv = if (m.original_rate - m.sample_rate).abs() > 0.5 {
                     format!(" (from {} Hz)", m.original_rate)
@@ -337,8 +397,14 @@ impl Voicing {
                     .selected_text("+ plugin or stage")
                     .width(200.0)
                     .show_ui(ui, |ui| {
-                        for p in library::scan_vst3(&library::vst3_dirs()).into_iter().chain(library::stages()) {
-                            if ui.selectable_label(false, library::display_name(&p)).clicked() {
+                        for p in library::scan_vst3(&library::vst3_dirs())
+                            .into_iter()
+                            .chain(library::stages())
+                        {
+                            if ui
+                                .selectable_label(false, library::display_name(&p))
+                                .clicked()
+                            {
                                 add = Some(Candidate::plugin(p));
                             }
                         }
@@ -346,27 +412,47 @@ impl Voicing {
                 let current = ctx.main_plugin.as_ref();
                 if ui
                     .add_enabled(current.is_some(), egui::Button::new("+ current settings"))
-                    .on_hover_text("the plugin loaded in stave-play, with every param as it is set now")
+                    .on_hover_text(
+                        "the plugin loaded in stave-play, with every param as it is set now",
+                    )
                     .clicked()
                 {
                     if let Some((path, params)) = current {
                         let mut c = Candidate::plugin(path.clone());
-                        for p in params.iter().filter(|p| !p.read_only && !p.program && !p.flags.hidden) {
+                        for p in params
+                            .iter()
+                            .filter(|p| !p.read_only && !p.program && !p.flags.hidden)
+                        {
                             c.set(&p.name, p.value);
                         }
                         c.label = format!("{} (as set)", library::display_name(path));
                         add = Some(c);
                     }
                 }
-                if ui.button("+ dry").on_hover_text("the material unprocessed: the bypass anchor").clicked() {
+                if ui
+                    .button("+ dry")
+                    .on_hover_text("the material unprocessed: the bypass anchor")
+                    .clicked()
+                {
                     add = Some(Candidate::dry());
                 }
-                if ui.button("+ recording…").on_hover_text("a WAV aligned to the material, e.g. a capture").clicked() {
-                    if let Some(p) = rfd::FileDialog::new().add_filter("WAV", &["wav", "WAV"]).pick_file() {
+                if ui
+                    .button("+ recording…")
+                    .on_hover_text("a WAV aligned to the material, e.g. a capture")
+                    .clicked()
+                {
+                    if let Some(p) = rfd::FileDialog::new()
+                        .add_filter("WAV", &["wav", "WAV"])
+                        .pick_file()
+                    {
                         add = Some(Candidate::recording(p));
                     }
                 }
-                if ui.button("+ blessed…").on_hover_text("a sound blessed in an earlier session").clicked() {
+                if ui
+                    .button("+ blessed…")
+                    .on_hover_text("a sound blessed in an earlier session")
+                    .clicked()
+                {
                     if let Some(p) = rfd::FileDialog::new()
                         .set_directory(log::blessed_dir(&self.dir))
                         .add_filter("bless record", &["json"])
@@ -376,7 +462,8 @@ impl Voicing {
                     }
                 }
                 if let Some(c) = add {
-                    let custom = matches!(c.source, Source::Plugin { .. }) && c.label.ends_with("(as set)");
+                    let custom =
+                        matches!(c.source, Source::Plugin { .. }) && c.label.ends_with("(as set)");
                     self.setup.rows.push(Row {
                         candidate: c,
                         params: Vec::new(),
@@ -387,14 +474,20 @@ impl Voicing {
             });
         });
         if full {
-            ui.label(RichText::new(format!("{MAX_CANDIDATES} candidates: one per digit key")).weak().small());
+            ui.label(
+                RichText::new(format!("{MAX_CANDIDATES} candidates: one per digit key"))
+                    .weak()
+                    .small(),
+            );
         }
     }
 
     /// Open a throwaway instance to read a candidate's params.
     fn probe_params(&mut self, i: usize, ctx: &Ctx) {
         let row = &mut self.setup.rows[i];
-        let Source::Plugin { path } = &row.candidate.source else { return };
+        let Source::Plugin { path } = &row.candidate.source else {
+            return;
+        };
         match Opened::open(path, ctx.config) {
             Ok(mut o) => {
                 row.params = o
@@ -414,7 +507,9 @@ impl Voicing {
             ui.add(egui::DragValue::new(&mut self.setup.abx_trials).clamp_range(1..=1_000));
             let n = self.setup.abx_trials;
             let power = Abx::power(n, ALPHA, ASSUMED_HIT_RATE);
-            let need = Abx::critical(n, ALPHA).map_or("never significant".to_string(), |k| format!("needs {k}/{n}"));
+            let need = Abx::critical(n, ALPHA).map_or("never significant".to_string(), |k| {
+                format!("needs {k}/{n}")
+            });
             let c = if power >= 0.8 { GOOD } else { WARN };
             ui.label(
                 RichText::new(format!(
@@ -427,8 +522,11 @@ impl Voicing {
         ui.horizontal(|ui| {
             ui.label("rating trials");
             ui.add(egui::DragValue::new(&mut self.setup.rating_trials).clamp_range(1..=50));
-            ui.checkbox(&mut self.setup.anchor, "low anchor (3.5 kHz low-pass of the reference)")
-                .on_hover_text("BS.1534-3's anchor counters range-equalising bias");
+            ui.checkbox(
+                &mut self.setup.anchor,
+                "low anchor (3.5 kHz low-pass of the reference)",
+            )
+            .on_hover_text("BS.1534-3's anchor counters range-equalising bias");
         });
     }
 
@@ -449,15 +547,24 @@ impl Voicing {
                 let Some(l) = &mut self.live else { return };
                 if l.stream.is_none() && start_audio {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("No sound: the audio device did not start.").color(BAD));
+                        ui.label(
+                            RichText::new("No sound: the audio device did not start.").color(BAD),
+                        );
                         retry = ui.button("Try again").clicked();
                     });
                 }
                 ui.add_space(12.0);
                 asks = l.listen_ui(ui, &dir);
                 ui.add_space(24.0);
-                let arrow = if l.advanced_open { "Hide advanced" } else { "Advanced…" };
-                if ui.selectable_label(false, RichText::new(arrow).weak()).clicked() {
+                let arrow = if l.advanced_open {
+                    "Hide advanced"
+                } else {
+                    "Advanced…"
+                };
+                if ui
+                    .selectable_label(false, RichText::new(arrow).weak())
+                    .clicked()
+                {
                     l.advanced_open = !l.advanced_open;
                     if !l.advanced_open {
                         // Closed: the keys go back to the default screen.
@@ -465,9 +572,11 @@ impl Voicing {
                     }
                 }
                 if l.advanced_open {
-                    egui::Frame::none().inner_margin(egui::Margin::symmetric(12.0, 6.0)).show(ui, |ui| {
-                        (status, end) = advanced_ui(ui, l, &dir);
-                    });
+                    egui::Frame::none()
+                        .inner_margin(egui::Margin::symmetric(12.0, 6.0))
+                        .show(ui, |ui| {
+                            (status, end) = advanced_ui(ui, l, &dir);
+                        });
                     ui.horizontal(|ui| self.logs_dir_ui(ui));
                 }
             });
@@ -514,7 +623,8 @@ impl Voicing {
             return;
         }
         let digit = digit_pressed(ctx);
-        let next = take_key(ctx, Modifiers::NONE, Key::Enter) || take_key(ctx, Modifiers::NONE, Key::N);
+        let next =
+            take_key(ctx, Modifiers::NONE, Key::Enter) || take_key(ctx, Modifiers::NONE, Key::N);
         let status = match l.mode {
             // The null test: digits select candidates by number.
             Mode::Listen | Mode::Null => {
@@ -533,13 +643,24 @@ impl Voicing {
 }
 
 impl Live {
-    fn abx_keys(&mut self, ctx: &egui::Context, digit: Option<usize>, next: bool, dir: &std::path::Path) -> Option<(String, bool)> {
-        let Some(run) = &mut self.abx else { return None };
+    fn abx_keys(
+        &mut self,
+        ctx: &egui::Context,
+        digit: Option<usize>,
+        next: bool,
+        dir: &std::path::Path,
+    ) -> Option<(String, bool)> {
+        let Some(run) = &mut self.abx else {
+            return None;
+        };
         let mut listen = None;
-        if take_key(ctx, Modifiers::SHIFT, Key::A) || take_key(ctx, Modifiers::NONE, Key::ArrowLeft) {
+        if take_key(ctx, Modifiers::SHIFT, Key::A) || take_key(ctx, Modifiers::NONE, Key::ArrowLeft)
+        {
             run.answer(true);
         }
-        if take_key(ctx, Modifiers::SHIFT, Key::B) || take_key(ctx, Modifiers::NONE, Key::ArrowRight) {
+        if take_key(ctx, Modifiers::SHIFT, Key::B)
+            || take_key(ctx, Modifiers::NONE, Key::ArrowRight)
+        {
             run.answer(false);
         }
         if take_key(ctx, Modifiers::NONE, Key::A) || digit == Some(0) {
@@ -561,23 +682,36 @@ impl Live {
         None
     }
 
-    fn rating_keys(&mut self, ctx: &egui::Context, digit: Option<usize>, next: bool, dir: &std::path::Path) -> Option<(String, bool)> {
-        let Some(run) = &mut self.rating else { return None };
+    fn rating_keys(
+        &mut self,
+        ctx: &egui::Context,
+        digit: Option<usize>,
+        next: bool,
+        dir: &std::path::Path,
+    ) -> Option<(String, bool)> {
+        let Some(run) = &mut self.rating else {
+            return None;
+        };
         if let Some(d) = digit {
             if let Some(take) = run.take_at(d) {
                 self.rating_focus = d;
                 self.select(take);
             }
         }
-        let Some(run) = &mut self.rating else { return None };
+        let Some(run) = &mut self.rating else {
+            return None;
+        };
         if take_key(ctx, Modifiers::NONE, Key::R) {
             if let Some(take) = run.reference {
                 self.rating_focus = usize::MAX;
                 self.select(take);
             }
         }
-        let Some(run) = &mut self.rating else { return None };
-        let step = |up: bool, big: bool| (if big { 10.0 } else { 1.0 }) * if up { 1.0 } else { -1.0 };
+        let Some(run) = &mut self.rating else {
+            return None;
+        };
+        let step =
+            |up: bool, big: bool| (if big { 10.0 } else { 1.0 }) * if up { 1.0 } else { -1.0 };
         for (key, up) in [(Key::ArrowUp, true), (Key::ArrowDown, false)] {
             // Shift first: a plain pattern also matches a shifted key.
             for (mods, big) in [(Modifiers::SHIFT, true), (Modifiers::NONE, false)] {
@@ -607,7 +741,9 @@ fn digit_pressed(ctx: &egui::Context) -> Option<usize> {
         Key::Num8,
         Key::Num9,
     ];
-    DIGITS.iter().position(|&k| take_key(ctx, Modifiers::NONE, k))
+    DIGITS
+        .iter()
+        .position(|&k| take_key(ctx, Modifiers::NONE, k))
 }
 
 fn source_text(c: &Candidate) -> String {
@@ -647,33 +783,60 @@ fn settings_editor(ui: &mut egui::Ui, row: &mut Row) {
             if !presets.is_empty() {
                 ui.horizontal(|ui| {
                     ui.label("preset");
-                    egui::ComboBox::from_id_source(("voicing_preset", row.candidate.label.as_str()))
-                        .selected_text(row.candidate.preset.clone().unwrap_or_else(|| "(none)".into()))
-                        .show_ui(ui, |ui| {
-                            if ui.selectable_label(row.candidate.preset.is_none(), "(none)").clicked() {
-                                row.candidate.preset = None;
+                    egui::ComboBox::from_id_source((
+                        "voicing_preset",
+                        row.candidate.label.as_str(),
+                    ))
+                    .selected_text(
+                        row.candidate
+                            .preset
+                            .clone()
+                            .unwrap_or_else(|| "(none)".into()),
+                    )
+                    .show_ui(ui, |ui| {
+                        if ui
+                            .selectable_label(row.candidate.preset.is_none(), "(none)")
+                            .clicked()
+                        {
+                            row.candidate.preset = None;
+                        }
+                        for name in &presets {
+                            if ui
+                                .selectable_label(
+                                    row.candidate.preset.as_deref() == Some(name),
+                                    name,
+                                )
+                                .clicked()
+                            {
+                                row.candidate.preset = Some(name.clone());
                             }
-                            for name in &presets {
-                                if ui.selectable_label(row.candidate.preset.as_deref() == Some(name), name).clicked() {
-                                    row.candidate.preset = Some(name.clone());
-                                }
-                            }
-                        });
+                        }
+                    });
                 });
             }
             let mut changed = false;
             for p in row.params.iter().filter(|p| !p.program) {
-                let set = row.candidate.settings.iter().find(|s| s.name == p.name).map(|s| s.value);
+                let set = row
+                    .candidate
+                    .settings
+                    .iter()
+                    .find(|s| s.name == p.name)
+                    .map(|s| s.value);
                 let mut v = set.unwrap_or(p.value);
                 ui.horizontal(|ui| {
-                    let mut slider = egui::Slider::new(&mut v, p.min..=p.max).text(format!("{} {}", p.leaf(), p.unit));
+                    let mut slider = egui::Slider::new(&mut v, p.min..=p.max).text(format!(
+                        "{} {}",
+                        p.leaf(),
+                        p.unit
+                    ));
                     if p.step_count > 1 {
                         slider = slider.step_by((p.max - p.min) / f64::from(p.step_count - 1));
                         if !p.step_names.is_empty() {
                             let names = p.step_names.clone();
                             let (min, max, steps) = (p.min, p.max, p.step_count);
                             slider = slider.custom_formatter(move |x, _| {
-                                let i = ((x - min) / (max - min) * f64::from(steps - 1)).round() as usize;
+                                let i = ((x - min) / (max - min) * f64::from(steps - 1)).round()
+                                    as usize;
                                 names.get(i).cloned().unwrap_or_default()
                             });
                         }
@@ -684,7 +847,12 @@ fn settings_editor(ui: &mut egui::Ui, row: &mut Row) {
                         row.candidate.set(&p.name, v);
                         changed = true;
                     }
-                    if set.is_some() && ui.small_button("↺").on_hover_text("back to default").clicked() {
+                    if set.is_some()
+                        && ui
+                            .small_button("↺")
+                            .on_hover_text("back to default")
+                            .clicked()
+                    {
                         row.candidate.settings.retain(|s| s.name != p.name);
                         changed = true;
                     }
@@ -699,7 +867,11 @@ fn settings_editor(ui: &mut egui::Ui, row: &mut Row) {
 /// Everything past the default screen: the details (loudness, takes,
 /// loop points, bless, notes), rating, the null test and classic ABX.
 /// Returns a status and whether to end the session.
-fn advanced_ui(ui: &mut egui::Ui, l: &mut Live, dir: &std::path::Path) -> (Option<(String, bool)>, bool) {
+fn advanced_ui(
+    ui: &mut egui::Ui,
+    l: &mut Live,
+    dir: &std::path::Path,
+) -> (Option<(String, bool)>, bool) {
     let mut end = false;
     ui.horizontal(|ui| {
         for (mode, name) in [
@@ -708,7 +880,10 @@ fn advanced_ui(ui: &mut egui::Ui, l: &mut Live, dir: &std::path::Path) -> (Optio
             (Mode::Null, "Null test"),
             (Mode::Abx, "Classic ABX"),
         ] {
-            if ui.selectable_label(l.mode == mode, RichText::new(name).strong()).clicked() {
+            if ui
+                .selectable_label(l.mode == mode, RichText::new(name).strong())
+                .clicked()
+            {
                 l.mode = mode;
             }
         }
@@ -743,10 +918,15 @@ fn advanced_ui(ui: &mut egui::Ui, l: &mut Live, dir: &std::path::Path) -> (Optio
                 ui.add(egui::DragValue::new(&mut l.abx_trials).clamp_range(1..=1_000));
                 let n = l.abx_trials;
                 let power = Abx::power(n, ALPHA, ASSUMED_HIT_RATE);
-                let need = Abx::critical(n, ALPHA).map_or("never significant".to_string(), |k| format!("needs {k}/{n}"));
+                let need = Abx::critical(n, ALPHA).map_or("never significant".to_string(), |k| {
+                    format!("needs {k}/{n}")
+                });
                 ui.label(
-                    RichText::new(format!("{need} at p < {ALPHA} · {:.0} % power at a {ASSUMED_HIT_RATE} hit rate", power * 100.0))
-                        .color(if power >= 0.8 { GOOD } else { WARN }),
+                    RichText::new(format!(
+                        "{need} at p < {ALPHA} · {:.0} % power at a {ASSUMED_HIT_RATE} hit rate",
+                        power * 100.0
+                    ))
+                    .color(if power >= 0.8 { GOOD } else { WARN }),
                 );
             });
             if let Some(c) = playing.filter(|&c| c != l.dry) {
@@ -761,10 +941,22 @@ fn advanced_ui(ui: &mut egui::Ui, l: &mut Live, dir: &std::path::Path) -> (Optio
             }
             for p in &l.history.preferences {
                 let how = if p.sighted { "sighted" } else { "blind" };
-                ui.label(RichText::new(format!("{} ({how}, {}): {}  {}", p.choice.word(), p.material, p.label, p.notes)).weak());
+                ui.label(
+                    RichText::new(format!(
+                        "{} ({how}, {}): {}  {}",
+                        p.choice.word(),
+                        p.material,
+                        p.label,
+                        p.notes
+                    ))
+                    .weak(),
+                );
             }
             for b in &l.history.blessed {
-                ui.label(RichText::new(format!("blessed {} → {}", b.label, b.record.display())).color(GOOD));
+                ui.label(
+                    RichText::new(format!("blessed {} → {}", b.label, b.record.display()))
+                        .color(GOOD),
+                );
             }
             for rec in &l.history.abx {
                 ui.label(
@@ -784,7 +976,11 @@ fn advanced_ui(ui: &mut egui::Ui, l: &mut Live, dir: &std::path::Path) -> (Optio
                 ui.add(egui::TextEdit::singleline(&mut l.history.notes).desired_width(420.0));
             });
             if let Some((path, at)) = &l.saved {
-                ui.label(RichText::new(format!("log saved {at} → {}", path.display())).weak().small());
+                ui.label(
+                    RichText::new(format!("log saved {at} → {}", path.display()))
+                        .weak()
+                        .small(),
+                );
             }
             end = ui
                 .button("Change what's compared…")
@@ -801,33 +997,57 @@ fn advanced_ui(ui: &mut egui::Ui, l: &mut Live, dir: &std::path::Path) -> (Optio
 
 fn takes_table(ui: &mut egui::Ui, l: &Live) {
     let m = &l.prepared.matching;
-    egui::Grid::new("voicing_takes").striped(true).num_columns(7).show(ui, |ui| {
-        for h in ["take", "loudness raw", "gain", "matched", "peak", "latency", "notes"] {
-            ui.label(RichText::new(h).strong());
-        }
-        ui.end_row();
-        for (i, t) in l.prepared.takes.iter().enumerate() {
-            ui.label(&t.label);
-            ui.label(format!("{:.2} LUFS", m.raw_lufs[i]));
-            ui.label(format!("{:+.2} dB", m.gain_db[i]));
-            ui.label(format!("{:.2} LUFS", m.matched_lufs[i]));
-            let pk = m.matched_peak_dbfs[i];
-            ui.label(RichText::new(format!("{pk:.1} dBFS")).color(if pk > PEAK_CEILING_DBFS + 0.01 { BAD } else { ui.visuals().text_color() }));
-            ui.label(format!("{} fr", t.reported_latency));
-            if t.warnings.is_empty() {
-                let note = match t.offset {
-                    Some((0, r)) => format!("aligned (r = {r:.2})"),
-                    _ => String::new(),
-                };
-                ui.label(RichText::new(note).weak());
-            } else {
-                ui.label(RichText::new(t.warnings.join("; ")).color(WARN));
+    egui::Grid::new("voicing_takes")
+        .striped(true)
+        .num_columns(7)
+        .show(ui, |ui| {
+            for h in [
+                "take",
+                "loudness raw",
+                "gain",
+                "matched",
+                "peak",
+                "latency",
+                "notes",
+            ] {
+                ui.label(RichText::new(h).strong());
             }
             ui.end_row();
-        }
-    });
+            for (i, t) in l.prepared.takes.iter().enumerate() {
+                ui.label(&t.label);
+                ui.label(format!("{:.2} LUFS", m.raw_lufs[i]));
+                ui.label(format!("{:+.2} dB", m.gain_db[i]));
+                ui.label(format!("{:.2} LUFS", m.matched_lufs[i]));
+                let pk = m.matched_peak_dbfs[i];
+                ui.label(RichText::new(format!("{pk:.1} dBFS")).color(
+                    if pk > PEAK_CEILING_DBFS + 0.01 {
+                        BAD
+                    } else {
+                        ui.visuals().text_color()
+                    },
+                ));
+                ui.label(format!("{} fr", t.reported_latency));
+                if t.warnings.is_empty() {
+                    let note = match t.offset {
+                        Some((0, r)) => format!("aligned (r = {r:.2})"),
+                        _ => String::new(),
+                    };
+                    ui.label(RichText::new(note).weak());
+                } else {
+                    ui.label(RichText::new(t.warnings.join("; ")).color(WARN));
+                }
+                ui.end_row();
+            }
+        });
     if m.headroom_db < 0.0 {
-        ui.label(RichText::new(format!("all takes turned down {:.1} dB more to keep peaks under {PEAK_CEILING_DBFS} dBFS", -m.headroom_db)).weak().small());
+        ui.label(
+            RichText::new(format!(
+                "all takes turned down {:.1} dB more to keep peaks under {PEAK_CEILING_DBFS} dBFS",
+                -m.headroom_db
+            ))
+            .weak()
+            .small(),
+        );
     }
 }
 
@@ -838,19 +1058,30 @@ fn transport_ui(ui: &mut egui::Ui, l: &mut Live) {
     ui.horizontal(|ui| {
         let playing = t.is_playing();
         let label = if playing { "■  stop" } else { "▶  play" };
-        if ui.add(egui::Button::new(RichText::new(label).strong()).min_size(egui::vec2(84.0, 26.0))).clicked() {
+        if ui
+            .add(egui::Button::new(RichText::new(label).strong()).min_size(egui::vec2(84.0, 26.0)))
+            .clicked()
+        {
             t.set_playing(!playing);
         }
         let pos = t.position() as f64 / rate;
         let (s, e) = t.loop_region();
         ui.label(RichText::new(format!("{pos:5.2} s")).monospace());
         ui.label(
-            RichText::new(format!("loop {:.2}–{:.2} s", s as f64 / rate, e as f64 / rate))
-                .weak()
-                .monospace(),
+            RichText::new(format!(
+                "loop {:.2}–{:.2} s",
+                s as f64 / rate,
+                e as f64 / rate
+            ))
+            .weak()
+            .monospace(),
         );
         ui.checkbox(&mut l.restart_on_switch, "restart loop on switch");
-        ui.label(RichText::new("click: seek · drag: loop · double-click: whole").weak().small());
+        ui.label(
+            RichText::new("click: seek · drag: loop · double-click: whole")
+                .weak()
+                .small(),
+        );
     });
     let width = ui.available_width();
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, 64.0), Sense::click_and_drag());
@@ -870,17 +1101,26 @@ fn transport_ui(ui: &mut egui::Ui, l: &mut Live) {
     for (i, (lo, hi)) in l.overview.iter().enumerate() {
         let x = rect.left() + rect.width() * i as f32 / n;
         painter.line_segment(
-            [egui::pos2(x, mid - hi * 2.0 * h), egui::pos2(x, mid - lo * 2.0 * h)],
+            [
+                egui::pos2(x, mid - hi * 2.0 * h),
+                egui::pos2(x, mid - lo * 2.0 * h),
+            ],
             Stroke::new(1.0, Color32::from_gray(120)),
         );
     }
     let px = x_of(t.position());
-    painter.line_segment([egui::pos2(px, rect.top()), egui::pos2(px, rect.bottom())], Stroke::new(1.5, ACCENT));
+    painter.line_segment(
+        [egui::pos2(px, rect.top()), egui::pos2(px, rect.bottom())],
+        Stroke::new(1.5, ACCENT),
+    );
     let frame_at = |x: f32| (((x - rect.left()) / rect.width()).clamp(0.0, 1.0) * frames) as u64;
     if resp.double_clicked() {
         t.set_loop(0, t.frames());
     } else if resp.drag_stopped() {
-        if let (Some(a), Some(b)) = (ui.ctx().input(|i| i.pointer.press_origin()), resp.interact_pointer_pos()) {
+        if let (Some(a), Some(b)) = (
+            ui.ctx().input(|i| i.pointer.press_origin()),
+            resp.interact_pointer_pos(),
+        ) {
             let (fa, fb) = (frame_at(a.x), frame_at(b.x));
             if fa.abs_diff(fb) as f64 > 0.1 * rate {
                 t.set_loop(fa.min(fb), fa.max(fb));
@@ -893,7 +1133,10 @@ fn transport_ui(ui: &mut egui::Ui, l: &mut Live) {
         }
     }
     if resp.dragged() {
-        if let (Some(a), Some(b)) = (ui.ctx().input(|i| i.pointer.press_origin()), resp.interact_pointer_pos()) {
+        if let (Some(a), Some(b)) = (
+            ui.ctx().input(|i| i.pointer.press_origin()),
+            resp.interact_pointer_pos(),
+        ) {
             painter.rect_filled(
                 egui::Rect::from_x_y_ranges(a.x.min(b.x)..=a.x.max(b.x), rect.y_range()),
                 0.0,
@@ -914,7 +1157,11 @@ pub(super) fn section(ui: &mut egui::Ui, title: &str, body: impl FnOnce(&mut egu
 /// Show a folder in the platform's file browser.
 fn reveal(dir: &std::path::Path) {
     let _ = std::fs::create_dir_all(dir);
-    let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+    let opener = if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
     let _ = std::process::Command::new(opener).arg(dir).spawn();
 }
 

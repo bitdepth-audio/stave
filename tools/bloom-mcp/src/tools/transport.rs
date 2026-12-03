@@ -50,7 +50,9 @@ fn transport(state: &Value) -> Value {
 
 fn set_tempo(b: &mut Bloom, a: &Value) -> Result<Value, String> {
     let bpm = need_num(a, "bpm")?;
-    Ok(transport(&b.post("/api/transport", &[("bpm", bpm.to_string())])?))
+    Ok(transport(
+        &b.post("/api/transport", &[("bpm", bpm.to_string())])?,
+    ))
 }
 
 fn set_time_signature(b: &mut Bloom, a: &Value) -> Result<Value, String> {
@@ -59,7 +61,10 @@ fn set_time_signature(b: &mut Bloom, a: &Value) -> Result<Value, String> {
     if n.fract() != 0.0 || d.fract() != 0.0 {
         return Err("numerator and denominator are whole numbers".into());
     }
-    Ok(transport(&b.post("/api/transport", &[("num", n.to_string()), ("den", d.to_string())])?))
+    Ok(transport(&b.post(
+        "/api/transport",
+        &[("num", n.to_string()), ("den", d.to_string())],
+    )?))
 }
 
 fn set_loop(b: &mut Bloom, a: &Value) -> Result<Value, String> {
@@ -92,5 +97,8 @@ fn stop(b: &mut Bloom, _: &Value) -> Result<Value, String> {
 
 fn locate(b: &mut Bloom, a: &Value) -> Result<Value, String> {
     let at = need_num(a, "beat")?;
-    Ok(transport(&b.post("/api/start", &[("beat", at.max(0.0).to_string())])?))
+    Ok(transport(&b.post(
+        "/api/start",
+        &[("beat", at.max(0.0).to_string())],
+    )?))
 }

@@ -128,7 +128,11 @@ impl Flutter {
     /// Prepared at 48 kHz.
     pub fn new(transport: Transport) -> Self {
         let n = transport.spectrum_db.len();
-        let power: f64 = transport.spectrum_db.iter().map(|db| 10f64.powf(db / 10.0)).sum();
+        let power: f64 = transport
+            .spectrum_db
+            .iter()
+            .map(|db| 10f64.powf(db / 10.0))
+            .sum();
         let scale = transport.rms_seconds / (0.5 * power).sqrt();
         let amplitudes = transport
             .spectrum_db
@@ -185,7 +189,11 @@ impl Flutter {
 
     /// The sum of the components now, seconds.
     fn trajectory(&self) -> f64 {
-        self.phasors.iter().zip(&self.amplitudes).map(|(p, a)| a * p.1).sum()
+        self.phasors
+            .iter()
+            .zip(&self.amplitudes)
+            .map(|(p, a)| a * p.1)
+            .sum()
     }
 
     /// One control step: rotate, walk the phases, aim at the next point.
@@ -217,7 +225,8 @@ impl Stage for Flutter {
             let w = std::f64::consts::TAU * hz * step;
             *r = (w.cos(), w.sin());
         }
-        self.line.allocate((self.rate * 2.0 * BASE_SECONDS) as usize + 8);
+        self.line
+            .allocate((self.rate * 2.0 * BASE_SECONDS) as usize + 8);
         self.restart();
     }
     fn reset(&mut self) {

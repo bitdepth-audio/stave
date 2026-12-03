@@ -12,7 +12,9 @@ use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{FromSample, Sample, SampleFormat, SizedSample, Stream, StreamConfig, SupportedBufferSize};
+use cpal::{
+    FromSample, Sample, SampleFormat, SizedSample, Stream, StreamConfig, SupportedBufferSize,
+};
 
 use crate::session::Instance;
 use crate::settings::{Device, Settings};
@@ -38,8 +40,14 @@ pub(crate) struct Devices {
 pub(crate) fn devices() -> Devices {
     let host = cpal::default_host();
     Devices {
-        outputs: host.output_devices().map(|d| d.filter_map(|d| d.name().ok()).collect()).unwrap_or_default(),
-        inputs: host.input_devices().map(|d| d.filter_map(|d| d.name().ok()).collect()).unwrap_or_default(),
+        outputs: host
+            .output_devices()
+            .map(|d| d.filter_map(|d| d.name().ok()).collect())
+            .unwrap_or_default(),
+        inputs: host
+            .input_devices()
+            .map(|d| d.filter_map(|d| d.name().ok()).collect())
+            .unwrap_or_default(),
         default_output: host.default_output_device().and_then(|d| d.name().ok()),
         default_input: host.default_input_device().and_then(|d| d.name().ok()),
     }
@@ -93,22 +101,46 @@ fn choose(
             && rate <= c.max_sample_rate().0
     };
     let rank = |c: &cpal::SupportedStreamConfigRange| {
-        (usize::from(c.channels()) >= channels, c.sample_format() == SampleFormat::F32, std::cmp::Reverse(c.channels()))
+        (
+            usize::from(c.channels()) >= channels,
+            c.sample_format() == SampleFormat::F32,
+            std::cmp::Reverse(c.channels()),
+        )
     };
-    ranges.iter().filter(usable).max_by_key(|c| rank(c)).cloned().map(|c| c.with_sample_rate(cpal::SampleRate(rate)))
+    ranges
+        .iter()
+        .filter(usable)
+        .max_by_key(|c| rank(c))
+        .cloned()
+        .map(|c| c.with_sample_rate(cpal::SampleRate(rate)))
 }
 
 /// The rates `RATES` lists that the chosen output device runs.
 pub(crate) fn rates(settings: &Settings) -> Vec<u32> {
     let host = cpal::default_host();
-    let Some(device) = output_device(&host, &settings.output) else { return Vec::new() };
-    let ranges: Vec<_> = device.supported_output_configs().map(|c| c.collect()).unwrap_or_default();
-    RATES.iter().copied().filter(|&r| ranges.iter().any(|c| c.min_sample_rate().0 <= r && r <= c.max_sample_rate().0)).collect()
+    let Some(device) = output_device(&host, &settings.output) else {
+        return Vec::new();
+    };
+    let ranges: Vec<_> = device
+        .supported_output_configs()
+        .map(|c| c.collect())
+        .unwrap_or_default();
+    RATES
+        .iter()
+        .copied()
+        .filter(|&r| {
+            ranges
+                .iter()
+                .any(|c| c.min_sample_rate().0 <= r && r <= c.max_sample_rate().0)
+        })
+        .collect()
 }
 
 fn buffer_size(supported: &SupportedBufferSize, frames: u32) -> cpal::BufferSize {
     match *supported {
-        SupportedBufferSize::Range { min, max } if frames > 0 && (min..=max).contains(&frames) => cpal::BufferSize::Fixed(frames),
+        SupportedBufferSize::Range { min, max } if frames > 0 && (min..=max).contains(&frames) => {
+            cpal::BufferSize::Fixed(frames)
+        }
         _ => cpal::BufferSize::Default,
     }
 }
@@ -119,11 +151,22 @@ pub(crate) fn start(instance: Arc<dyn Instance>, settings: &Settings) -> Result<
     let device = output_device(&host, &settings.output).ok_or("no audio output device")?;
     let output_name = device.name().unwrap_or_else(|_| "output".into());
     let (plugin_in, plugin_out) = instance.channels();
-    let default_rate = device.default_output_config().ok().map(|c| c.sample_rate().0);
-    let ranges: Vec<_> = device.supported_output_configs().map_err(|e| format!("{output_name}: {e}"))?.collect();
-    let supported = choose(ranges.clone(), settings.sample_rate, default_rate, plugin_out)
-        .or_else(|| choose(ranges, 0, default_rate, plugin_out))
-        .ok_or_else(|| format!("{output_name}: no f32 or i16 configuration"))?;
+    let default_rate = device
+        .default_output_config()
+        .ok()
+        .map(|c| c.sample_rate().0);
+    let ranges: Vec<_> = device
+        .supported_output_configs()
+        .map_err(|e| format!("{output_name}: {e}"))?
+        .collect();
+    let supported = choose(
+        ranges.clone(),
+        settings.sample_rate,
+        default_rate,
+        plugin_out,
+    )
+    .or_else(|| choose(ranges, 0, default_rate, plugin_out))
+    .ok_or_else(|| format!("{output_name}: no f32 or i16 configuration"))?;
     let rate = supported.sample_rate().0;
     let format = supported.sample_format();
     let mut config: StreamConfig = supported.config();
@@ -141,7 +184,10 @@ pub(crate) fn start(instance: Arc<dyn Instance>, settings: &Settings) -> Result<
     if settings.input_on && plugin_in > 0 {
         if let Some(dev) = input_device(&host, &settings.input) {
             let name = dev.name().unwrap_or_else(|_| "input".into());
-            let ranges: Vec<_> = dev.supported_input_configs().map(|c| c.collect()).unwrap_or_default();
+            let ranges: Vec<_> = dev
+                .supported_input_configs()
+                .map(|c| c.collect())
+                .unwrap_or_default();
             match choose(ranges, rate, None, plugin_in) {
                 Some(cfg) => {
                     let format = cfg.sample_format();
@@ -197,7 +243,14 @@ pub(crate) fn start(instance: Arc<dyn Instance>, settings: &Settings) -> Result<
         Some((s, n)) => (Some(s), Some(n)),
         None => (None, None),
     };
-    Ok(Running { _output: output, _input: input, output: output_name, input: input_name, sample_rate: rate, buffer })
+    Ok(Running {
+        _output: output,
+        _input: input,
+        output: output_name,
+        input: input_name,
+        sample_rate: rate,
+        buffer,
+    })
 }
 
 fn output_stream<T: SizedSample + FromSample<f32>>(
@@ -205,10 +258,19 @@ fn output_stream<T: SizedSample + FromSample<f32>>(
     config: &StreamConfig,
     mut callback: Callback,
 ) -> Result<Stream, cpal::BuildStreamError> {
-    device.build_output_stream(config, move |data: &mut [T], _| callback.fill(data), |e| eprintln!("audio output: {e}"), None)
+    device.build_output_stream(
+        config,
+        move |data: &mut [T], _| callback.fill(data),
+        |e| eprintln!("audio output: {e}"),
+        None,
+    )
 }
 
-fn input_stream<T: SizedSample>(device: &cpal::Device, config: &StreamConfig, fifo: Arc<Fifo>) -> Result<Stream, cpal::BuildStreamError>
+fn input_stream<T: SizedSample>(
+    device: &cpal::Device,
+    config: &StreamConfig,
+    fifo: Arc<Fifo>,
+) -> Result<Stream, cpal::BuildStreamError>
 where
     f32: FromSample<T>,
 {
@@ -257,7 +319,13 @@ impl Callback {
             // SAFETY: each pointer starts its own MAX_CHUNK-long slice of
             // the scratch (`frames` ≤ MAX_CHUNK); inputs and outputs are
             // separate vectors.
-            unsafe { self.instance.process(&inputs[..self.plugin_in], &outputs[..self.plugin_out], frames) };
+            unsafe {
+                self.instance.process(
+                    &inputs[..self.plugin_in],
+                    &outputs[..self.plugin_out],
+                    frames,
+                )
+            };
             for (f, out) in chunk.chunks_mut(channels).enumerate() {
                 for (c, s) in out.iter_mut().enumerate() {
                     // A mono plugin feeds both sides of a stereo device;
@@ -286,11 +354,19 @@ impl Callback {
         for f in 0..frames {
             let whole = fifo.len() >= self.device_in;
             for s in self.frame.iter_mut().take(self.device_in) {
-                *s = if whole { fifo.pop().unwrap_or(0.0) } else { 0.0 };
+                *s = if whole {
+                    fifo.pop().unwrap_or(0.0)
+                } else {
+                    0.0
+                };
             }
             for c in 0..self.plugin_in {
                 let src = if self.device_in == 1 { 0 } else { c };
-                self.planar_in[c * MAX_CHUNK + f] = if src < self.device_in { self.frame[src] } else { 0.0 };
+                self.planar_in[c * MAX_CHUNK + f] = if src < self.device_in {
+                    self.frame[src]
+                } else {
+                    0.0
+                };
             }
         }
     }
@@ -305,11 +381,17 @@ pub(crate) struct Fifo {
 
 impl Fifo {
     pub(crate) fn new(capacity: usize) -> Self {
-        Fifo { slots: (0..capacity.max(1)).map(|_| AtomicU32::new(0)).collect(), head: AtomicUsize::new(0), tail: AtomicUsize::new(0) }
+        Fifo {
+            slots: (0..capacity.max(1)).map(|_| AtomicU32::new(0)).collect(),
+            head: AtomicUsize::new(0),
+            tail: AtomicUsize::new(0),
+        }
     }
 
     pub(crate) fn len(&self) -> usize {
-        self.tail.load(Ordering::Acquire).wrapping_sub(self.head.load(Ordering::Acquire))
+        self.tail
+            .load(Ordering::Acquire)
+            .wrapping_sub(self.head.load(Ordering::Acquire))
     }
 
     /// False when full (the sample is dropped).
@@ -343,8 +425,14 @@ mod tests {
         let fifo = Fifo::new(3);
         assert!(fifo.push(1.0) && fifo.push(2.0) && fifo.push(3.0));
         assert!(!fifo.push(4.0));
-        assert_eq!((fifo.len(), fifo.pop(), fifo.pop()), (3, Some(1.0), Some(2.0)));
+        assert_eq!(
+            (fifo.len(), fifo.pop(), fifo.pop()),
+            (3, Some(1.0), Some(2.0))
+        );
         assert!(fifo.push(5.0));
-        assert_eq!((fifo.pop(), fifo.pop(), fifo.pop()), (Some(3.0), Some(5.0), None));
+        assert_eq!(
+            (fifo.pop(), fifo.pop(), fifo.pop()),
+            (Some(3.0), Some(5.0), None)
+        );
     }
 }

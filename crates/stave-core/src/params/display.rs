@@ -289,12 +289,31 @@ mod tests {
     /// back as milliseconds a thousand times off.
     #[test]
     fn an_overlong_value_keeps_its_unit_in_scientific_notation() {
-        for unit in [Unit::Ms, Unit::Hz, Unit::Db, Unit::Percent, Unit::Ratio, Unit::Plain { decimals: 6 }] {
-            for v in [9.111_888_119_111_9e31, -3.0e300, 1.0e40, 1.000_000_000_084_669_2e28, 1e15, -1e15] {
+        for unit in [
+            Unit::Ms,
+            Unit::Hz,
+            Unit::Db,
+            Unit::Percent,
+            Unit::Ratio,
+            Unit::Plain { decimals: 6 },
+        ] {
+            for v in [
+                9.111_888_119_111_9e31,
+                -3.0e300,
+                1.0e40,
+                1.000_000_000_084_669_2e28,
+                1e15,
+                -1e15,
+            ] {
                 let shown = unit.format(v);
-                let back = unit.parse(&shown).unwrap_or_else(|| panic!("{unit:?} {shown:?}"));
+                let back = unit
+                    .parse(&shown)
+                    .unwrap_or_else(|| panic!("{unit:?} {shown:?}"));
                 assert_eq!(&*unit.format(back), &*shown, "{unit:?}");
-                assert!((back - v).abs() <= v.abs() * 1e-3, "{unit:?}: {v} → {shown:?} → {back}");
+                assert!(
+                    (back - v).abs() <= v.abs() * 1e-3,
+                    "{unit:?}: {v} → {shown:?} → {back}"
+                );
             }
         }
     }
@@ -311,7 +330,10 @@ mod tests {
         assert_eq!(&*Unit::Ms.format(1250.0), "1.25 s");
         assert_eq!(&*Unit::Percent.format(0.35), "35%");
         assert_eq!(&*Unit::Ratio.format(4.0), "4.0:1");
-        let kohm = Unit::Custom { label: "kΩ", decimals: 2 };
+        let kohm = Unit::Custom {
+            label: "kΩ",
+            decimals: 2,
+        };
         assert_eq!(&*kohm.format(2.2), "2.20 kΩ");
         assert_eq!(kohm.label(), "kΩ");
         // 0.125 would hit round-half-to-even ("0.12"); use a non-tie.
@@ -339,7 +361,10 @@ mod tests {
         assert_eq!(Unit::Percent.parse(" 35 % "), Some(0.35));
 
         assert_eq!(Unit::Ratio.parse("4.0:1"), Some(4.0));
-        let farads = Unit::Custom { label: "µF", decimals: 1 };
+        let farads = Unit::Custom {
+            label: "µF",
+            decimals: 1,
+        };
         assert_eq!(farads.parse("22.0 µF"), Some(22.0));
         assert_eq!(Unit::Hz.parse("fast"), None);
         assert_eq!(Unit::Hz.parse(""), None);
@@ -357,7 +382,13 @@ mod tests {
             (Unit::Ms, 15.0),
             (Unit::Percent, 0.35),
             (Unit::Ratio, 4.0),
-            (Unit::Custom { label: "kΩ", decimals: 2 }, 2.2),
+            (
+                Unit::Custom {
+                    label: "kΩ",
+                    decimals: 2,
+                },
+                2.2,
+            ),
         ];
         for (unit, v) in cases {
             let shown = unit.format(*v);
@@ -394,7 +425,10 @@ mod tests {
             Unit::Ms,
             Unit::Percent,
             Unit::Ratio,
-            Unit::Custom { label: "kΩ", decimals: 2 },
+            Unit::Custom {
+                label: "kΩ",
+                decimals: 2,
+            },
         ];
         // Sweep: a dense linear run around zero plus a geometric run out
         // to 1e6 on both signs.

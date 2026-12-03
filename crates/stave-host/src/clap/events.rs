@@ -8,7 +8,9 @@
 //! when the plugin is opened; an event past it is counted, not
 //! allocated for.
 
-use clack_host::events::event_types::{MidiEvent, NoteChokeEvent, NoteOffEvent, NoteOnEvent, ParamValueEvent};
+use clack_host::events::event_types::{
+    MidiEvent, NoteChokeEvent, NoteOffEvent, NoteOnEvent, ParamValueEvent,
+};
 use clack_host::prelude::*;
 use clack_host::utils::Cookie;
 use stave_core::{Event, EventKind, NoteKind};

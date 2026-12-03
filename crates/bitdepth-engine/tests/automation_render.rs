@@ -10,7 +10,13 @@ const RATE: f64 = 48_000.0;
 fn lane(n: usize) -> (LaneWriter, LaneReader) {
     let (mut w, r) = Lane::new(n);
     let points: Vec<Point> = (0..n)
-        .map(|i| Point::curved(i as f64 * 0.5, ((i * 37) % 11) as f32 / 10.0, ((i * 13) % 9) as f32 / 4.0 - 1.0))
+        .map(|i| {
+            Point::curved(
+                i as f64 * 0.5,
+                ((i * 37) % 11) as f32 / 10.0,
+                ((i * 13) % 9) as f32 / 4.0 - 1.0,
+            )
+        })
         .collect();
     w.publish(&points).unwrap();
     (w, r)
@@ -20,17 +26,33 @@ fn lane(n: usize) -> (LaneWriter, LaneReader) {
 /// sample with `value_at` at that sample's beat (from a fresh reader so
 /// its cursor is independent).
 fn check(r: &mut LaneReader, pointwise: &mut LaneReader, pos: u64, blocks: usize, frames: usize) {
-    let tr = Transport { playing: true, position: pos, tempo: 133.0, loop_region: None };
+    let tr = Transport {
+        playing: true,
+        position: pos,
+        tempo: 133.0,
+        loop_region: None,
+    };
     let step = tr.beats_per_frame(RATE);
     let mut buf = vec![0.0f32; frames];
     for b in 0..blocks {
         let start = pos + (b * frames) as u64;
-        let t = Transport { position: start, ..tr };
+        let t = Transport {
+            position: start,
+            ..tr
+        };
         assert!(r.render(t.beat(RATE), step, &mut buf));
         for (f, v) in buf.iter().enumerate() {
-            let beat = Transport { position: start + f as u64, ..tr }.beat(RATE);
+            let beat = Transport {
+                position: start + f as u64,
+                ..tr
+            }
+            .beat(RATE);
             let want = pointwise.value_at(beat).unwrap();
-            assert!((v - want).abs() < 1e-5, "sample {} of block at {start}: {v} vs {want}", f);
+            assert!(
+                (v - want).abs() < 1e-5,
+                "sample {} of block at {start}: {v} vs {want}",
+                f
+            );
         }
     }
 }
@@ -70,12 +92,17 @@ fn publish_resets_the_cursor() {
     let (_w2, mut p) = lane(64);
     check(&mut r, &mut p, 400_000, 10, 64);
     let (mut w, mut r2) = Lane::new(4);
-    w.publish(&[Point::linear(0.0, 0.0), Point::linear(100.0, 1.0)]).unwrap();
+    w.publish(&[Point::linear(0.0, 0.0), Point::linear(100.0, 1.0)])
+        .unwrap();
     let mut buf = [0.0f32; 64];
     assert!(r2.render(90.0, 0.01, &mut buf));
-    w.publish(&[Point::linear(0.0, 1.0), Point::linear(1.0, 0.0)]).unwrap();
+    w.publish(&[Point::linear(0.0, 1.0), Point::linear(1.0, 0.0)])
+        .unwrap();
     assert!(r2.render(0.5, 0.0, &mut buf));
-    assert!(buf.iter().all(|v| *v == 0.5), "the shorter list is evaluated from scratch");
+    assert!(
+        buf.iter().all(|v| *v == 0.5),
+        "the shorter list is evaluated from scratch"
+    );
 }
 
 #[test]
@@ -95,7 +122,12 @@ fn inactive_lanes_are_ignored() {
 
 #[test]
 fn transport_beats() {
-    let t = Transport { playing: true, position: 48_000, tempo: 120.0, loop_region: None };
+    let t = Transport {
+        playing: true,
+        position: 48_000,
+        tempo: 120.0,
+        loop_region: None,
+    };
     assert_eq!(t.beats_per_frame(48_000.0), 1.0 / 24_000.0);
     assert_eq!(t.beat(48_000.0), 2.0);
 }

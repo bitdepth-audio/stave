@@ -28,7 +28,10 @@ impl Heap {
     ///
     /// Realtime within the capacity; `debug_assert!`s it is not exceeded.
     pub(super) fn push(&mut self, key: f32, value: u32) {
-        debug_assert!(self.items.len() < self.items.capacity(), "Heap over capacity");
+        debug_assert!(
+            self.items.len() < self.items.capacity(),
+            "Heap over capacity"
+        );
         self.items.push((key, value));
         let mut i = self.items.len() - 1;
         while i > 0 {

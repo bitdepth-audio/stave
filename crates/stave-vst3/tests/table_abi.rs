@@ -17,8 +17,8 @@ use std::sync::Arc;
 use stave_core::params::{FloatParam, Params, Range, Smooth, Smoother, Unit};
 use stave_core::runtime::Erased;
 use stave_core::{Block, Environment, Info, Telemetry};
-use stave_vst3::sys::*;
 use stave_vst3::stave_face;
+use stave_vst3::sys::*;
 use stave_vst3::wrapper::FactoryObj;
 
 // Deliberately non-contiguous, non-ordered ids: the wire must carry
@@ -40,14 +40,28 @@ struct TableParams {
 impl TableParams {
     fn new() -> Self {
         Self {
-            gain: FloatParam::new(stave_core::ParamId(ID_GAIN), "gain", Range::linear(0.0, 1.0)).default(1.0)
-                .smooth(Smooth::Off),
-            drive: FloatParam::new(stave_core::ParamId(ID_DRIVE), "drive", Range::linear(-12.0, 36.0))
+            gain: FloatParam::new(
+                stave_core::ParamId(ID_GAIN),
+                "gain",
+                Range::linear(0.0, 1.0),
+            )
+            .default(1.0)
+            .smooth(Smooth::Off),
+            drive: FloatParam::new(
+                stave_core::ParamId(ID_DRIVE),
+                "drive",
+                Range::linear(-12.0, 36.0),
+            )
             .unit(Unit::Db)
             .group("Main"),
             // VST3 convention: bypass param TRUE = bypassed.
             power: stave_core::params::BoolParam::bypass(stave_core::ParamId(ID_POWER), "Bypass"),
-            sgain: FloatParam::new(stave_core::ParamId(ID_SGAIN), "sgain", Range::linear(0.0, 1.0)).default(1.0),
+            sgain: FloatParam::new(
+                stave_core::ParamId(ID_SGAIN),
+                "sgain",
+                Range::linear(0.0, 1.0),
+            )
+            .default(1.0),
         }
     }
 }
@@ -124,7 +138,10 @@ impl Erased for TableGain {
 impl stave_vst3::wrapper::Vst3Export for TableGain {
     fn face(&self) -> Option<stave_face::Face> {
         use stave_face::prelude::*;
-        Some(Face::new(Theme::graphite(), Knob::new(self.params.drive.bind()).node()))
+        Some(Face::new(
+            Theme::graphite(),
+            Knob::new(self.params.drive.bind()).node(),
+        ))
     }
 }
 
@@ -1254,7 +1271,11 @@ fn a_view_outliving_the_controller_keeps_the_instance_alive() {
         );
         for other in [c"NSView", c"HWND", c"X11EmbedWindowID", c"UIView"] {
             if other != PLATFORM {
-                assert_eq!((vt.is_platform_type_supported)(view, other.as_ptr()), K_RESULT_FALSE, "{other:?}");
+                assert_eq!(
+                    (vt.is_platform_type_supported)(view, other.as_ptr()),
+                    K_RESULT_FALSE,
+                    "{other:?}"
+                );
             }
         }
         // Null parent: attach declines before touching the window system.

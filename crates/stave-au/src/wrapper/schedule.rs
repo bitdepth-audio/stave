@@ -21,7 +21,12 @@ pub(crate) const CHANGE_CAP: usize = 256;
 pub(crate) const RAMP_STEP: usize = 16;
 
 /// A placeholder change point (a buffer's fill).
-pub(crate) const NO_CHANGE: ParamChange = ParamChange { id: ParamId(0), frame: 0, value: 0.0, kind: ParamChangeKind::Value };
+pub(crate) const NO_CHANGE: ParamChange = ParamChange {
+    id: ParamId(0),
+    frame: 0,
+    value: 0.0,
+    kind: ParamChangeKind::Value,
+};
 
 /// One scheduled event: `from` at frame `start` along a line to `to` at
 /// `start + frames` (an immediate change: `frames` 0, `from == to`).
@@ -36,11 +41,23 @@ pub(crate) struct Scheduled {
 
 impl Scheduled {
     pub fn immediate(id: ParamId, offset: u32, value: f64) -> Self {
-        Scheduled { id, start: i64::from(offset), frames: 0, from: value, to: value }
+        Scheduled {
+            id,
+            start: i64::from(offset),
+            frames: 0,
+            from: value,
+            to: value,
+        }
     }
 
     pub fn ramp(id: ParamId, start: i32, frames: u32, from: f64, to: f64) -> Self {
-        Scheduled { id, start: i64::from(start), frames, from, to }
+        Scheduled {
+            id,
+            start: i64::from(start),
+            frames,
+            from,
+            to,
+        }
     }
 
     /// The line's value at `frame`.
@@ -56,7 +73,13 @@ impl Scheduled {
     }
 }
 
-const NO_SCHEDULED: Scheduled = Scheduled { id: ParamId(0), start: 0, frames: 0, from: 0.0, to: 0.0 };
+const NO_SCHEDULED: Scheduled = Scheduled {
+    id: ParamId(0),
+    start: 0,
+    frames: 0,
+    from: 0.0,
+    to: 0.0,
+};
 
 /// The events queued for the next block.
 pub(crate) struct Schedule {
@@ -67,7 +90,11 @@ pub(crate) struct Schedule {
 
 impl Default for Schedule {
     fn default() -> Self {
-        Schedule { events: [NO_SCHEDULED; SCHEDULE_CAP], len: 0, dropped: 0 }
+        Schedule {
+            events: [NO_SCHEDULED; SCHEDULE_CAP],
+            len: 0,
+            dropped: 0,
+        }
     }
 }
 
@@ -90,20 +117,32 @@ impl Schedule {
     /// `dst`, ordered by frame (stable), each param's end-of-block value
     /// written to `params`; empties the queue. Returns the points written
     /// and the points (and events) dropped. Allocation-free.
-    pub fn drain(&mut self, params: &dyn Params, frames: usize, dst: &mut [ParamChange]) -> (usize, u32) {
+    pub fn drain(
+        &mut self,
+        params: &dyn Params,
+        frames: usize,
+        dst: &mut [ParamChange],
+    ) -> (usize, u32) {
         let last = frames.saturating_sub(1) as i64;
         let mut n = 0;
         let mut dropped = core::mem::take(&mut self.dropped);
         let mut put = |id: ParamId, frame: i64, value: f64| match dst.get_mut(n) {
             Some(slot) => {
-                *slot = ParamChange { id, frame: frame.clamp(0, last) as usize, value, kind: ParamChangeKind::Value };
+                *slot = ParamChange {
+                    id,
+                    frame: frame.clamp(0, last) as usize,
+                    value,
+                    kind: ParamChangeKind::Value,
+                };
                 n += 1;
             }
             None => dropped = dropped.saturating_add(1),
         };
         let events = &self.events[..self.len];
         for (i, e) in events.iter().enumerate() {
-            let Some(p) = params.by_id(e.id) else { continue };
+            let Some(p) = params.by_id(e.id) else {
+                continue;
+            };
             let end = e.start + i64::from(e.frames);
             if e.frames == 0 || end <= 0 {
                 // Immediate, or a ramp already over: its value, now.
@@ -186,13 +225,23 @@ mod tests {
             assert_eq!(c.frame, k * RAMP_STEP);
             assert!((c.value - (k * RAMP_STEP) as f64 / 128.0).abs() < 1e-12);
         }
-        assert!((t.0.value() - 0.5).abs() < 1e-12, "halfway at the block's end");
+        assert!(
+            (t.0.value() - 0.5).abs() < 1e-12,
+            "halfway at the block's end"
+        );
         // The host resends it for the next block, 64 frames earlier.
         s.push(Scheduled::ramp(ParamId(7), -64, 128, 0.0, 1.0));
         let (n, _) = s.drain(&t, 64, &mut dst);
         assert_eq!(dst[0].frame, 0);
-        assert!((dst[0].value - 0.5).abs() < 1e-12, "picks up where it left off");
-        assert_eq!((dst[n - 1].frame, dst[n - 1].value), (48, 0.875), "along the line");
+        assert!(
+            (dst[0].value - 0.5).abs() < 1e-12,
+            "picks up where it left off"
+        );
+        assert_eq!(
+            (dst[n - 1].frame, dst[n - 1].value),
+            (48, 0.875),
+            "along the line"
+        );
         // It ends on the block's boundary: its end is the table's, which
         // the smoother aims at after the last point.
         assert_eq!(t.0.value(), 1.0);
@@ -211,7 +260,14 @@ mod tests {
         s.push(Scheduled::immediate(ParamId(7), 50, 0.9));
         s.push(Scheduled::immediate(ParamId(7), 10, 0.1));
         let (n, _) = s.drain(&t, 64, &mut dst);
-        assert_eq!(dst[..n].iter().map(|c| c.frame).collect::<Vec<_>>(), [10, 50]);
-        assert_eq!(t.0.value(), 0.9, "the table holds the later change, not the later queued");
+        assert_eq!(
+            dst[..n].iter().map(|c| c.frame).collect::<Vec<_>>(),
+            [10, 50]
+        );
+        assert_eq!(
+            t.0.value(),
+            0.9,
+            "the table holds the later change, not the later queued"
+        );
     }
 }

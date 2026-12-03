@@ -29,7 +29,9 @@ mod theme;
 
 #[cfg(target_os = "macos")]
 fn main() {
-    if std::env::var_os("BITDEPTH_SD3_STATE").is_none() && std::env::var_os("BITDEPTH_SD3_PROJECT").is_none() {
+    if std::env::var_os("BITDEPTH_SD3_STATE").is_none()
+        && std::env::var_os("BITDEPTH_SD3_PROJECT").is_none()
+    {
         panic!("Set BITDEPTH_SD3_STATE or BITDEPTH_SD3_PROJECT for the installed-plugin checks.");
     }
     if std::env::var_os("BITDEPTH_SD3_STATE").is_some() {

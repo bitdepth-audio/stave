@@ -327,12 +327,20 @@ fn interpolation_has_a_range() {
 #[cfg_attr(miri, ignore)]
 fn interpolated_state_stays_bounded_under_a_held_gate() {
     for name in ["GRU 1 x 16 (random)", "LSTM 1 x 16 (random)"] {
-        for rate in [24_000.0, 32_000.0, 44_100.0, 88_200.0, 96_000.0, 176_400.0, 352_800.0, 705_600.0] {
+        for rate in [
+            24_000.0, 32_000.0, 44_100.0, 88_200.0, 96_000.0, 176_400.0, 352_800.0, 705_600.0,
+        ] {
             let mut net = network(name, RatePolicy::Interpolated);
             net.prepare(rate);
             let peak = (0..(rate as usize / 4))
                 .map(|_| net.tick(2.0))
-                .fold(0.0f32, |m, y| if y.is_finite() { m.max(y.abs()) } else { f32::INFINITY });
+                .fold(0.0f32, |m, y| {
+                    if y.is_finite() {
+                        m.max(y.abs())
+                    } else {
+                        f32::INFINITY
+                    }
+                });
             assert!(peak <= 8.5, "{name} at {rate} Hz: {peak:e}");
         }
     }

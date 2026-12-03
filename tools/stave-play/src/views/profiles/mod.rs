@@ -11,9 +11,9 @@ use std::path::Path;
 
 use eframe::egui::{self, Color32, RichText, ScrollArea, Vec2};
 use stave_host::config::HostConfig;
-use stave_host::param::{Param, ParamError};
 use stave_host::instance::Instance;
 use stave_host::opened::{OpenError, Opened};
+use stave_host::param::{Param, ParamError};
 use stave_host::response::{self, ResponseConfig};
 
 const MAX_PROFILES: usize = 24;
@@ -65,9 +65,7 @@ pub fn ui(ui: &mut egui::Ui, source: Source<'_>, state: &mut ProfilesState) {
     toolbar(ui, &source, state);
     ui.add_space(6.0);
     if let Some(e) = &state.error {
-        ui.label(
-            RichText::new(format!("run failed: {e}")).color(Color32::from_rgb(230, 110, 110)),
-        );
+        ui.label(RichText::new(format!("run failed: {e}")).color(Color32::from_rgb(230, 110, 110)));
     }
     if let Some(i) = state.expanded.filter(|&i| i < state.profiles.len()) {
         let p = &state.profiles[i];
@@ -241,10 +239,7 @@ mod tests {
 
     #[test]
     fn label_names_only_changed_params() {
-        let cs = [
-            param("Tone · tilt", 3.0, 0.0),
-            param("output", 0.0, 0.0),
-        ];
+        let cs = [param("Tone · tilt", 3.0, 0.0), param("output", 0.0, 0.0)];
         assert_eq!(label(&cs), "tilt=3.00");
         assert_eq!(label(&cs[1..]), "defaults");
     }

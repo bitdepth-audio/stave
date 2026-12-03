@@ -212,7 +212,9 @@ impl History {
 pub fn stimulus_label(prepared: &Prepared, s: &Stimulus) -> String {
     match s {
         Stimulus::Candidate { take, .. } => prepared.takes[*take].label.clone(),
-        Stimulus::HiddenReference { take } => format!("hidden reference ({})", prepared.takes[*take].label),
+        Stimulus::HiddenReference { take } => {
+            format!("hidden reference ({})", prepared.takes[*take].label)
+        }
         Stimulus::Anchor { take } => prepared.takes[*take].label.clone(),
     }
 }
@@ -297,8 +299,13 @@ pub fn summary(log: &SessionLog) -> String {
     let src = match &log.material.source {
         super::material::Source::Builtin { .. } => "built-in".to_string(),
         super::material::Source::File { path, .. } => path.display().to_string(),
-        super::material::Source::Corpus { role, item, files, .. } => {
-            let sums: Vec<&str> = files.iter().map(|(_, s)| s.as_deref().map_or("unlocked", |s| &s[..12])).collect();
+        super::material::Source::Corpus {
+            role, item, files, ..
+        } => {
+            let sums: Vec<&str> = files
+                .iter()
+                .map(|(_, s)| s.as_deref().map_or("unlocked", |s| &s[..12]))
+                .collect();
             format!("corpus role {role}: {item}, sha256 {}", sums.join(" "))
         }
     };
@@ -348,7 +355,10 @@ pub fn summary(log: &SessionLog) -> String {
         ));
     }
     for r in &log.ratings {
-        line(format!("rating ({} of {} trials):", r.stats.trials, r.stats.planned));
+        line(format!(
+            "rating ({} of {} trials):",
+            r.stats.trials, r.stats.planned
+        ));
         for (i, (_, sum)) in r.stats.per_stimulus.iter().enumerate() {
             match sum {
                 Some(x) => line(format!(
@@ -378,8 +388,17 @@ pub fn summary(log: &SessionLog) -> String {
     }
     for p in &log.preferences {
         let how = if p.sighted { "sighted" } else { "blind" };
-        let notes = if p.notes.is_empty() { String::new() } else { format!(": {}", p.notes) };
-        line(format!("  {} ({how}, {}): {}{notes}", p.choice.word(), p.material, p.label));
+        let notes = if p.notes.is_empty() {
+            String::new()
+        } else {
+            format!(": {}", p.notes)
+        };
+        line(format!(
+            "  {} ({how}, {}): {}{notes}",
+            p.choice.word(),
+            p.material,
+            p.label
+        ));
     }
     for b in &log.blessed {
         line(format!("blessed: {} → {}", b.label, b.record.display()));
@@ -397,7 +416,10 @@ pub fn write(log: &SessionLog, root: &Path) -> std::io::Result<PathBuf> {
     let json = dir.join(format!("{}.json", log.id));
     let text = serde_json::to_string_pretty(log).expect("a session log serialises");
     write_atomically(&json, text.as_bytes())?;
-    write_atomically(&dir.join(format!("{}.txt", log.id)), summary(log).as_bytes())?;
+    write_atomically(
+        &dir.join(format!("{}.txt", log.id)),
+        summary(log).as_bytes(),
+    )?;
     Ok(json)
 }
 
@@ -423,7 +445,14 @@ fn civil(secs: u64) -> (i64, u32, u32, u32, u32, u32) {
     let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
     let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
     let y = yoe + era * 400 + i64::from(m <= 2);
-    (y, m, d, (rem / 3_600) as u32, (rem % 3_600 / 60) as u32, (rem % 60) as u32)
+    (
+        y,
+        m,
+        d,
+        (rem / 3_600) as u32,
+        (rem % 3_600 / 60) as u32,
+        (rem % 60) as u32,
+    )
 }
 
 fn now_secs() -> u64 {

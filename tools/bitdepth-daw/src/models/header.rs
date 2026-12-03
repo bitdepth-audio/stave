@@ -32,7 +32,9 @@ pub fn read(path: &Path) -> Result<Map<String, Value>, String> {
             Err(Need::Bad(e)) => return Err(e),
         }
     };
-    let Some(at) = weights_at else { return Ok(members) };
+    let Some(at) = weights_at else {
+        return Ok(members);
+    };
     let mut want = FIRST.min(len - at);
     loop {
         let start = len - want;
@@ -51,7 +53,8 @@ pub fn read(path: &Path) -> Result<Map<String, Value>, String> {
 
 fn read_at(f: &mut File, start: usize, n: usize) -> Result<Vec<u8>, String> {
     let mut buf = vec![0u8; n];
-    f.seek(SeekFrom::Start(start as u64)).map_err(|e| e.to_string())?;
+    f.seek(SeekFrom::Start(start as u64))
+        .map_err(|e| e.to_string())?;
     f.read_exact(&mut buf).map_err(|e| e.to_string())?;
     Ok(buf)
 }
@@ -111,7 +114,9 @@ fn head_members(b: &[u8], whole: bool) -> Result<(Map<String, Value>, Option<usi
             None => return Err(Need::More),
         }
         let (key, end) = value_at(b, i, whole)?;
-        let Value::String(key) = key else { return Err(Need::Bad("not a model file (bad JSON)".into())) };
+        let Value::String(key) = key else {
+            return Err(Need::Bad("not a model file (bad JSON)".into()));
+        };
         i = skip_ws(b, end);
         match b.get(i) {
             Some(b':') => i = skip_ws(b, i + 1),
@@ -133,7 +138,14 @@ fn head_members(b: &[u8], whole: bool) -> Result<(Map<String, Value>, Option<usi
 /// close and the end of the file (a bracket inside a later member leaves
 /// that member's closing braces over).
 fn tail_members(b: &[u8]) -> Option<Map<String, Value>> {
-    let brackets: Vec<usize> = b.iter().enumerate().rev().filter(|(_, c)| **c == b']').map(|(i, _)| i).take(4096).collect();
+    let brackets: Vec<usize> = b
+        .iter()
+        .enumerate()
+        .rev()
+        .filter(|(_, c)| **c == b']')
+        .map(|(i, _)| i)
+        .take(4096)
+        .collect();
     brackets.into_iter().find_map(|at| rest_members(b, at + 1))
 }
 
@@ -147,7 +159,9 @@ fn rest_members(b: &[u8], mut i: usize) -> Option<Map<String, Value>> {
             b',' => i = skip_ws(b, i + 1),
             _ => return None,
         }
-        let (Value::String(key), end) = value_at(b, i, true).ok()? else { return None };
+        let (Value::String(key), end) = value_at(b, i, true).ok()? else {
+            return None;
+        };
         i = skip_ws(b, end);
         if b.get(i) != Some(&b':') {
             return None;
@@ -171,12 +185,17 @@ mod tests {
 
     #[test]
     fn members_on_both_sides_of_the_weights_are_read() {
-        let weights: Vec<String> = (0..200_000).map(|i| format!("{:.6}", (i as f64 * 0.37).sin())).collect();
+        let weights: Vec<String> = (0..200_000)
+            .map(|i| format!("{:.6}", (i as f64 * 0.37).sin()))
+            .collect();
         let text = format!(
             "{{\"version\": \"0.5.4\", \"metadata\": {{\"name\": \"A]mp\", \"dims\": [1, 2]}}, \"architecture\": \"LSTM\", \"config\": {{\"hidden_size\": 16}}, \"weights\": [{}], \"sample_rate\": 44100, \"replica\": {{\"size\": \"lstm16\", \"d\": [[1], [2]]}}}}\n",
             weights.join(", ")
         );
-        assert!(text.len() > 4 * FIRST, "big enough that the weights are skipped");
+        assert!(
+            text.len() > 4 * FIRST,
+            "big enough that the weights are skipped"
+        );
         let m = read(&write("header-both", &text)).unwrap();
         assert_eq!(m["architecture"], "LSTM");
         assert_eq!(m["metadata"]["name"], "A]mp");
@@ -190,7 +209,10 @@ mod tests {
         let long = "x".repeat(FIRST + 10);
         let text = format!("{{\"metadata\": {{\"name\": \"{long}\"}}, \"weights\": [1, 2], \"sample_rate\": 48000}}");
         let m = read(&write("header-long", &text)).unwrap();
-        assert_eq!(m["metadata"]["name"].as_str().map(str::len), Some(long.len()));
+        assert_eq!(
+            m["metadata"]["name"].as_str().map(str::len),
+            Some(long.len())
+        );
         assert_eq!(m["sample_rate"], 48000);
     }
 

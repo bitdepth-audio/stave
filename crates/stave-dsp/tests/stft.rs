@@ -51,7 +51,10 @@ fn every_cola_pair_reconstructs_perfectly() {
                 let y: Vec<f32> = x.iter().map(|&s| stft.tick(s)).collect();
                 let err = reconstruction_error(&x, &y, size);
                 let budget = 1e-6 + 4e-8 * (size / hop) as f64;
-                assert!(err < budget, "{window:?} size {size} hop {hop}: error {err:e}");
+                assert!(
+                    err < budget,
+                    "{window:?} size {size} hop {hop}: error {err:e}"
+                );
                 worst = worst.max(err / budget);
                 if size / hop == 4 {
                     quarter = quarter.max(err);
@@ -85,8 +88,12 @@ fn the_cola_claims_match_the_theory() {
             assert_eq!(cola, r > m, "{window:?} at size/{r}");
         }
     }
-    assert!(Window::Kaiser { beta: 8.0 }.overlap_add_gain(size, 1).is_some());
-    assert!(Window::Kaiser { beta: 8.0 }.overlap_add_gain(size, 2).is_none());
+    assert!(Window::Kaiser { beta: 8.0 }
+        .overlap_add_gain(size, 1)
+        .is_some());
+    assert!(Window::Kaiser { beta: 8.0 }
+        .overlap_add_gain(size, 2)
+        .is_none());
     // Constants: Σ w² over one period, divided by the hop's overlap.
     let gain = Window::Hann.overlap_add_gain(size, size / 4).unwrap();
     assert!((gain - 1.5).abs() < 1e-12);
@@ -95,8 +102,14 @@ fn the_cola_claims_match_the_theory() {
 #[test]
 fn bad_sizes_and_hops_are_refused() {
     let id = |_: &mut [Complex<f32>]| {};
-    assert_eq!(Stft::new(48, 12, Window::Hann, id).unwrap_err(), StftError::Size(48));
-    assert_eq!(Stft::new(1, 1, Window::Hann, id).unwrap_err(), StftError::Size(1));
+    assert_eq!(
+        Stft::new(48, 12, Window::Hann, id).unwrap_err(),
+        StftError::Size(48)
+    );
+    assert_eq!(
+        Stft::new(1, 1, Window::Hann, id).unwrap_err(),
+        StftError::Size(1)
+    );
     assert_eq!(
         Stft::new(64, 0, Window::Hann, id).unwrap_err(),
         StftError::Hop { size: 64, hop: 0 }
@@ -115,17 +128,24 @@ fn bad_sizes_and_hops_are_refused() {
 #[cfg_attr(miri, ignore)]
 fn a_bin_mask_filters_the_output() {
     let size = 512;
-    let mut stft = Stft::new(size, size / 4, Window::Hann, move |bins: &mut [Complex<f32>]| {
-        for z in &mut bins[size / 16..] {
-            *z = Complex::default();
-        }
-    })
+    let mut stft = Stft::new(
+        size,
+        size / 4,
+        Window::Hann,
+        move |bins: &mut [Complex<f32>]| {
+            for z in &mut bins[size / 16..] {
+                *z = Complex::default();
+            }
+        },
+    )
     .unwrap();
     let level = |stft: &mut Stft<_>, cycles_per_sample: f64| {
         stft.reset();
         let n = 8 * size;
         let y: Vec<f32> = (0..n)
-            .map(|t| stft.tick((core::f64::consts::TAU * cycles_per_sample * t as f64).sin() as f32))
+            .map(|t| {
+                stft.tick((core::f64::consts::TAU * cycles_per_sample * t as f64).sin() as f32)
+            })
             .collect();
         let tail = &y[3 * size..];
         (tail.iter().map(|&v| f64::from(v).powi(2)).sum::<f64>() / tail.len() as f64 * 2.0).sqrt()
@@ -144,8 +164,13 @@ fn latency_tail_and_reset_are_reported() {
     .unwrap();
     assert_eq!(stft.latency(), 256);
     assert_eq!(stft.tail(), Tail::Samples(511));
-    assert_eq!((stft.size(), stft.hop(), stft.window()), (256, 64, Window::SqrtHann));
-    let x: Vec<f32> = (0..900).map(|n| ((n * 13) % 29) as f32 / 14.0 - 1.0).collect();
+    assert_eq!(
+        (stft.size(), stft.hop(), stft.window()),
+        (256, 64, Window::SqrtHann)
+    );
+    let x: Vec<f32> = (0..900)
+        .map(|n| ((n * 13) % 29) as f32 / 14.0 - 1.0)
+        .collect();
     let first: Vec<f32> = x.iter().map(|&s| stft.tick(s)).collect();
     stft.reset();
     let again: Vec<f32> = x.iter().map(|&s| stft.tick(s)).collect();

@@ -195,7 +195,10 @@ fn process_block<P: ClapExport>(
     let mut block = Block::new(inst.shared.sample_rate(), run, input, output)
         .with_aux(&aux_bufs[..n_aux])
         .with_transport(transport)
-        .with_params(stave_core::ParamBlock::with_dropped(&param_buf[..param_count], params_dropped))
+        .with_params(stave_core::ParamBlock::with_dropped(
+            &param_buf[..param_count],
+            params_dropped,
+        ))
         .with_events(&events_buf[..event_count]);
 
     // The editor's rails: input peaks before the plugin, output after.
@@ -210,7 +213,8 @@ fn process_block<P: ClapExport>(
     } else {
         plugin.process(&mut block);
     }
-    let cpu = started.elapsed().as_secs_f64() / (frames as f64 / f64::from(inst.shared.sample_rate()));
+    let cpu =
+        started.elapsed().as_secs_f64() / (frames as f64 / f64::from(inst.shared.sample_rate()));
     if bypass.is_some() {
         // SAFETY: the output channels are writable for `run` (clap.h).
         unsafe { gate.mix(bypassed, output_ptrs, run) };
@@ -220,7 +224,13 @@ fn process_block<P: ClapExport>(
     // SAFETY: the host's output channels are valid for `frames`.
     let output_peaks = unsafe { stave_core::runtime::peaks(output_ptrs, frames) };
     if !skip {
-        rest.ran(silent, run, output_peaks[0], plugin.tail(), inst.shared.latency());
+        rest.ran(
+            silent,
+            run,
+            output_peaks[0],
+            plugin.tail(),
+            inst.shared.latency(),
+        );
     }
     drop(proc);
     inst.taps.publish_peaks(input_peaks, output_peaks);
@@ -231,7 +241,8 @@ fn process_block<P: ClapExport>(
     publish_capture(&inst.telemetry, output_ptrs, frames, block_id);
     // SAFETY: the host's output channels are writable for `frames`
     // (clap.h); the plugin's borrows of them ended with `process`.
-    let muted = unsafe { stave_core::runtime::mute_if_paused(&inst.telemetry, output_ptrs, frames) };
+    let muted =
+        unsafe { stave_core::runtime::mute_if_paused(&inst.telemetry, output_ptrs, frames) };
     process.mark_output_constant(muted || (skip && !bypassed));
     // Outbound: pending GUI gestures go to the host this block.
     emit_gestures(&inst.gestures, process.out_events());
@@ -245,7 +256,8 @@ fn publish_capture(telemetry: &Telemetry, output: &[*mut f32], frames: usize, bl
         return;
     }
     let chans = output.len().min(stave_core::telemetry::CAPTURE_CHANNELS);
-    let mut capture: [&[f32]; stave_core::telemetry::CAPTURE_CHANNELS] = [&[]; stave_core::telemetry::CAPTURE_CHANNELS];
+    let mut capture: [&[f32]; stave_core::telemetry::CAPTURE_CHANNELS] =
+        [&[]; stave_core::telemetry::CAPTURE_CHANNELS];
     for (c, &ptr) in capture.iter_mut().zip(output).take(chans) {
         if !ptr.is_null() {
             // SAFETY: the host's output channels are valid for `frames`
@@ -278,7 +290,8 @@ pub(super) fn translate_input_events(events: &InputEvents<'_>, dst: &mut [Event]
             },
             CoreEvent::Midi(midi) => {
                 let [status, data1, data2] = midi.data;
-                let Some(event) = Event::from_midi(midi.header.time as usize, status, data1, data2) else {
+                let Some(event) = Event::from_midi(midi.header.time as usize, status, data1, data2)
+                else {
                     continue;
                 };
                 event

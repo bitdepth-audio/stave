@@ -14,7 +14,11 @@ fn scene_track(studio: &Studio, track: u32, slot: usize) -> Result<usize, String
     if studio.busy == RENDERING {
         return Err("Wait for the render to finish before editing effects".into());
     }
-    let index = studio.tracks.iter().position(|t| t.id == track).ok_or("No such track")?;
+    let index = studio
+        .tracks
+        .iter()
+        .position(|t| t.id == track)
+        .ok_or("No such track")?;
     let track = &studio.tracks[index];
     if track.frozen.is_some() {
         return Err(FROZEN.into());
@@ -26,13 +30,20 @@ fn scene_track(studio: &Studio, track: u32, slot: usize) -> Result<usize, String
 }
 
 fn same_chain(current: &[Insert], saved: &[Insert]) -> bool {
-    current.len() == saved.len() && current.iter().zip(saved).all(|(a, b)| a.uid == b.uid && a.plugin == b.plugin)
+    current.len() == saved.len()
+        && current
+            .iter()
+            .zip(saved)
+            .all(|(a, b)| a.uid == b.uid && a.plugin == b.plugin)
 }
 
 /// Capture the live sound before either storing it or changing it. A
 /// plugin without an opaque state can still recall its writable parameters.
 fn capture(studio: &mut Studio, index: usize) -> Result<Vec<Insert>, String> {
-    let host = studio.plugins.get().ok_or("Open the effects editor to use scenes")?;
+    let host = studio
+        .plugins
+        .get()
+        .ok_or("Open the effects editor to use scenes")?;
     let mut chain = studio.tracks[index].inserts.clone();
     for insert in &mut chain {
         let plugin = host
@@ -40,7 +51,10 @@ fn capture(studio: &mut Studio, index: usize) -> Result<Vec<Insert>, String> {
             .get_mut(&insert.uid)
             .ok_or_else(|| format!("{} must be loaded to use this scene", insert.name))?;
         if !plugin.capture(insert) && !insert.state.is_empty() {
-            return Err(format!("Could not read the current state of {}", insert.name));
+            return Err(format!(
+                "Could not read the current state of {}",
+                insert.name
+            ));
         }
         if insert.state.is_empty() {
             for i in 0..plugin.control.params().len() {
@@ -85,16 +99,26 @@ pub fn recall_scene(st: &Shared, track: u32, slot: usize) -> Result<(), String> 
     let mut studio = lock(st);
     let index = scene_track(&studio, track, slot)?;
     let target = &studio.tracks[index];
-    let scene = target.fx_scenes[slot].clone().ok_or("Store this scene first")?;
+    let scene = target.fx_scenes[slot]
+        .clone()
+        .ok_or("Store this scene first")?;
     if !same_chain(&target.inserts, &scene) {
-        return Err("The insert chain has changed. Restore its original order or store a new scene.".into());
+        return Err(
+            "The insert chain has changed. Restore its original order or store a new scene.".into(),
+        );
     }
     let before = capture(&mut studio, index)?;
     if studio.tracks[index].last_scene == Some(slot) && before == *scene {
         return Ok(());
     }
-    let routing_changed = before.iter().zip(scene.iter()).any(|(a, b)| a.bypass != b.bypass);
-    let host = studio.plugins.get().expect("capture checked the main thread");
+    let routing_changed = before
+        .iter()
+        .zip(scene.iter())
+        .any(|(a, b)| a.bypass != b.bypass);
+    let host = studio
+        .plugins
+        .get()
+        .expect("capture checked the main thread");
     for (old, saved) in before.iter().zip(scene.iter()) {
         if old.state != saved.state || old.values != saved.values {
             host.loaded[&saved.uid]
@@ -118,7 +142,12 @@ pub fn recall_scene(st: &Shared, track: u32, slot: usize) -> Result<(), String> 
             let mut rollback_failed = false;
             for i in touched.into_iter().rev() {
                 let previous = &before[i];
-                if let Err(e) = host.loaded.get_mut(&previous.uid).unwrap().restore(previous) {
+                if let Err(e) = host
+                    .loaded
+                    .get_mut(&previous.uid)
+                    .unwrap()
+                    .restore(previous)
+                {
                     rollback_failed = true;
                     message.push_str(&format!(". Could not restore {}: {e}", previous.name));
                 }
@@ -178,7 +207,8 @@ mod tests {
 
     #[test]
     fn old_tracks_open_with_empty_slots_and_populated_scenes_round_trip() {
-        let mut track: Track = serde_json::from_value(json!({ "id": 7, "kind": "return", "name": "Verb" })).unwrap();
+        let mut track: Track =
+            serde_json::from_value(json!({ "id": 7, "kind": "return", "name": "Verb" })).unwrap();
         assert!(track.fx_scenes.iter().all(Option::is_none));
         assert!(!serde_json::to_value(&track)
             .unwrap()
@@ -190,7 +220,8 @@ mod tests {
         fx.bypass = true;
         track.fx_scenes[1] = Some(Arc::new(vec![fx.clone()]));
         track.last_scene = Some(1);
-        let restored: Track = serde_json::from_value(serde_json::to_value(&track).unwrap()).unwrap();
+        let restored: Track =
+            serde_json::from_value(serde_json::to_value(&track).unwrap()).unwrap();
         assert_eq!(restored.fx_scenes[1].as_deref().unwrap(), &[fx]);
         assert_eq!(restored.last_scene, Some(1));
     }

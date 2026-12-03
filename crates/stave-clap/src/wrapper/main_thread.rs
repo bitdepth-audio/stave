@@ -35,7 +35,10 @@ impl<T> MainThreadCell<T> {
         if cfg!(debug_assertions) {
             let me = thread::current().id();
             let owner = *self.owner.get_or_init(|| me);
-            debug_assert_eq!(owner, me, "a [main-thread] clap.gui call arrived on another thread");
+            debug_assert_eq!(
+                owner, me,
+                "a [main-thread] clap.gui call arrived on another thread"
+            );
         }
     }
 

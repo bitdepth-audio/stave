@@ -20,7 +20,11 @@ pub struct Point {
 impl Point {
     /// A point at `beat` with `value` and a linear segment after it.
     pub fn linear(beat: f64, value: f32) -> Self {
-        Self { beat, value, curve: 0.0 }
+        Self {
+            beat,
+            value,
+            curve: 0.0,
+        }
     }
 
     /// A point at `beat` with `value` and a `curve`d segment after it.
@@ -60,7 +64,10 @@ impl Warp {
         if k.abs() < Self::LINEAR {
             Self { k: 0.0, inv: 1.0 }
         } else {
-            Self { k, inv: 1.0 / k.exp_m1() }
+            Self {
+                k,
+                inv: 1.0 / k.exp_m1(),
+            }
         }
     }
 

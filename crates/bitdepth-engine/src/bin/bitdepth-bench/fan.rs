@@ -15,7 +15,10 @@ pub struct FanNode {
 
 impl FanNode {
     pub fn new(tasks: u32, micros: u64) -> Self {
-        Self { tasks, cost: Duration::from_micros(micros) }
+        Self {
+            tasks,
+            cost: Duration::from_micros(micros),
+        }
     }
 }
 

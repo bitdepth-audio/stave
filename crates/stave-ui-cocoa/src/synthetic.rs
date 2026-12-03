@@ -13,7 +13,7 @@ use core::ffi::c_void;
 use stave_face::Mods;
 
 use crate::cf::{CGPoint, CGRect, CfRef};
-use crate::objc::{class, send, sel, MainThread, Obj, Retained};
+use crate::objc::{class, sel, send, MainThread, Obj, Retained};
 use crate::view::FaceView;
 
 /// A mouse event kind (`NSEventType`).
@@ -53,7 +53,13 @@ fn flags(mods: Mods) -> u64 {
 
 #[link(name = "CoreGraphics", kind = "framework")]
 extern "C" {
-    fn CGEventCreateScrollWheelEvent(source: *const c_void, units: u32, wheel_count: u32, wheel1: i32, ...) -> *mut c_void;
+    fn CGEventCreateScrollWheelEvent(
+        source: *const c_void,
+        units: u32,
+        wheel_count: u32,
+        wheel1: i32,
+        ...
+    ) -> *mut c_void;
     fn CGEventSetLocation(event: *mut c_void, at: CGPoint);
 }
 
@@ -87,10 +93,15 @@ impl OffscreenWindow {
             let window = Retained::from_owned(window.expect("a window"));
             send::<_, ()>(window.get(), sel!(c"setReleasedWhenClosed:"), (false,));
             let content: Option<Obj> = send(window.get(), sel!(c"contentView"), ());
-            view.attach(content.expect("a content view").as_ptr()).expect("the face attaches");
+            view.attach(content.expect("a content view").as_ptr())
+                .expect("the face attaches");
             window
         };
-        OffscreenWindow { window, view, _main: main }
+        OffscreenWindow {
+            window,
+            view,
+            _main: main,
+        }
     }
 
     /// The view (its controller holds the values the events moved).
@@ -128,15 +139,41 @@ impl OffscreenWindow {
         // at the screen origin, so only the y axis flips); then the
         // view's handler, on the main thread.
         unsafe {
-            let screen: CGRect = send(self.window.get(), sel!(c"convertRectToScreen:"), (CGRect::new(at.0, at.1, 0.0, 0.0),));
+            let screen: CGRect = send(
+                self.window.get(),
+                sel!(c"convertRectToScreen:"),
+                (CGRect::new(at.0, at.1, 0.0, 0.0),),
+            );
             let screens: Option<Obj> = send(class(c"NSScreen"), sel!(c"screens"), ());
             let primary: Option<Obj> = send(screens.expect("screens"), sel!(c"firstObject"), ());
-            let display: CGRect = primary.map_or(CGRect::new(0.0, 0.0, 0.0, 0.0), |p| send(p, sel!(c"frame"), ()));
-            let cg = CfRef::from_create(CGEventCreateScrollWheelEvent(core::ptr::null(), 1, 1, lines)).expect("a scroll event");
-            CGEventSetLocation(cg.as_ptr(), CGPoint { x: screen.origin.x, y: display.size.height - screen.origin.y });
-            let event: Option<Obj> = send(class(c"NSEvent"), sel!(c"eventWithCGEvent:"), (Obj::from_ptr(cg.as_ptr()).expect("non-null"),));
+            let display: CGRect = primary.map_or(CGRect::new(0.0, 0.0, 0.0, 0.0), |p| {
+                send(p, sel!(c"frame"), ())
+            });
+            let cg = CfRef::from_create(CGEventCreateScrollWheelEvent(
+                core::ptr::null(),
+                1,
+                1,
+                lines,
+            ))
+            .expect("a scroll event");
+            CGEventSetLocation(
+                cg.as_ptr(),
+                CGPoint {
+                    x: screen.origin.x,
+                    y: display.size.height - screen.origin.y,
+                },
+            );
+            let event: Option<Obj> = send(
+                class(c"NSEvent"),
+                sel!(c"eventWithCGEvent:"),
+                (Obj::from_ptr(cg.as_ptr()).expect("non-null"),),
+            );
             drop(cg);
-            send::<_, ()>(self.ns_view(), sel!(c"scrollWheel:"), (event.expect("an event"),));
+            send::<_, ()>(
+                self.ns_view(),
+                sel!(c"scrollWheel:"),
+                (event.expect("an event"),),
+            );
         }
     }
 }

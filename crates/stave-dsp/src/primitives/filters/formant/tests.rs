@@ -54,7 +54,8 @@ fn resonators_peak_at_their_formant() {
                     let c = f64::from(f.centre.get()) * per_hz;
                     let (at, top) = peak(&m, (0.5 * c) as usize, (1.5 * c) as usize);
                     let half = top / 2f64.sqrt();
-                    let width = crossing(&m, at as usize, 1, half) - crossing(&m, at as usize, -1, half);
+                    let width =
+                        crossing(&m, at as usize, 1, half) - crossing(&m, at as usize, -1, half);
                     centre_err = centre_err.max((at / c - 1.0).abs());
                     let bw = f64::from(f.bandwidth.get()) * per_hz;
                     width_err = width_err.max((width / bw - 1.0).abs());
@@ -63,8 +64,16 @@ fn resonators_peak_at_their_formant() {
         }
     }
     eprintln!("resonator: centre {centre_err:.5}, width {width_err:.5}");
-    assert!(centre_err < 0.01, "peak {:.3} % off its centre", 100.0 * centre_err);
-    assert!(width_err < 0.02, "width {:.2} % off its bandwidth", 100.0 * width_err);
+    assert!(
+        centre_err < 0.01,
+        "peak {:.3} % off its centre",
+        100.0 * centre_err
+    );
+    assert!(
+        width_err < 0.02,
+        "width {:.2} % off its bandwidth",
+        100.0 * width_err
+    );
 }
 
 #[test]
@@ -84,8 +93,14 @@ fn vowels_peak_at_the_table() {
             for (i, formant) in formants.iter().enumerate() {
                 // Search halfway to the neighbouring formants.
                 let c = f64::from(formant.centre.get()) * per_hz;
-                let below = if i == 0 { 0.5 * c } else { f64::from(formants[i - 1].centre.get()) * per_hz };
-                let above = formants.get(i + 1).map_or(1.5 * c, |n| f64::from(n.centre.get()) * per_hz);
+                let below = if i == 0 {
+                    0.5 * c
+                } else {
+                    f64::from(formants[i - 1].centre.get()) * per_hz
+                };
+                let above = formants
+                    .get(i + 1)
+                    .map_or(1.5 * c, |n| f64::from(n.centre.get()) * per_hz);
                 let (lo, hi) = (((c + below) / 2.0) as usize, ((c + above) / 2.0) as usize);
                 let (at, _) = peak(&m, lo, hi);
                 // A formant shows as a peak when the maximum is inside
@@ -94,7 +109,11 @@ fn vowels_peak_at_the_table() {
                     shown += 1;
                     let e = (at / c - 1.0).abs();
                     if e > 0.015 {
-                        eprintln!("{speaker:?} {vowel:?} F{}: {:.2} %", i + 1, 100.0 * (at / c - 1.0));
+                        eprintln!(
+                            "{speaker:?} {vowel:?} F{}: {:.2} %",
+                            i + 1,
+                            100.0 * (at / c - 1.0)
+                        );
                     }
                     worst = worst.max(e);
                 } else {
@@ -104,11 +123,20 @@ fn vowels_peak_at_the_table() {
             }
         }
     }
-    eprintln!("cascade: worst {worst:.4} over {shown} peaks, {missing} merged, loudest {loudest:.3} dB");
+    eprintln!(
+        "cascade: worst {worst:.4} over {shown} peaks, {missing} merged, loudest {loudest:.3} dB"
+    );
     // Every formant peaks within 2 % of its centre (1.26 % worst).
-    assert!(worst < 0.02, "a vowel's peak {:.2} % off the table", 100.0 * worst);
+    assert!(
+        worst < 0.02,
+        "a vowel's peak {:.2} % off the table",
+        100.0 * worst
+    );
     assert!(missing <= 2, "{missing} formants show no peak");
-    assert!(loudest < 0.3, "the strongest formant at {loudest:.2} dB, not 0");
+    assert!(
+        loudest < 0.3,
+        "the strongest formant at {loudest:.2} dB, not 0"
+    );
 }
 
 #[test]
@@ -121,24 +149,36 @@ fn the_table_is_peterson_and_barney() {
             Speaker::Man,
             [
                 [270., 390., 530., 660., 730., 570., 440., 300., 640., 490.],
-                [2290., 1990., 1840., 1720., 1090., 840., 1020., 870., 1190., 1350.],
-                [3010., 2550., 2480., 2410., 2440., 2410., 2240., 2240., 2390., 1690.],
+                [
+                    2290., 1990., 1840., 1720., 1090., 840., 1020., 870., 1190., 1350.,
+                ],
+                [
+                    3010., 2550., 2480., 2410., 2440., 2410., 2240., 2240., 2390., 1690.,
+                ],
             ],
         ),
         (
             Speaker::Woman,
             [
                 [310., 430., 610., 860., 850., 590., 470., 370., 760., 500.],
-                [2790., 2480., 2330., 2050., 1220., 920., 1160., 950., 1400., 1640.],
-                [3310., 3070., 2990., 2850., 2810., 2710., 2680., 2670., 2780., 1960.],
+                [
+                    2790., 2480., 2330., 2050., 1220., 920., 1160., 950., 1400., 1640.,
+                ],
+                [
+                    3310., 3070., 2990., 2850., 2810., 2710., 2680., 2670., 2780., 1960.,
+                ],
             ],
         ),
         (
             Speaker::Child,
             [
                 [370., 530., 690., 1010., 1030., 680., 560., 430., 850., 560.],
-                [3200., 2730., 2610., 2320., 1370., 1060., 1410., 1170., 1590., 1820.],
-                [3730., 3600., 3570., 3320., 3170., 3180., 3310., 3260., 3360., 2160.],
+                [
+                    3200., 2730., 2610., 2320., 1370., 1060., 1410., 1170., 1590., 1820.,
+                ],
+                [
+                    3730., 3600., 3570., 3320., 3170., 3180., 3310., 3260., 3360., 2160.,
+                ],
             ],
         ),
     ];
@@ -202,9 +242,12 @@ fn bandwidths_are_fants() {
         (Speaker::Woman, "æ", 2),
     ];
     let mut worst = [[0.0f32; 3]; 2];
-    for (s, (speaker, table)) in [(Speaker::Man, &FANT_MEN[..]), (Speaker::Woman, &FANT_WOMEN[..])]
-        .into_iter()
-        .enumerate()
+    for (s, (speaker, table)) in [
+        (Speaker::Man, &FANT_MEN[..]),
+        (Speaker::Woman, &FANT_WOMEN[..]),
+    ]
+    .into_iter()
+    .enumerate()
     {
         for &(vowel, f, printed) in table {
             let got = bandwidths(f.map(Hz::new), speaker).map(Hz::get);
@@ -217,12 +260,21 @@ fn bandwidths_are_fants() {
                 // women's within 0.35 dB (0.31 worst).
                 let err = (20.0 * (got[k] / printed[k]).log10()).abs();
                 let budget = if speaker == Speaker::Man { 1.0 } else { 0.35 };
-                assert!(err <= budget, "{speaker:?} {vowel} B{}: {} vs printed {}", k + 1, got[k], printed[k]);
+                assert!(
+                    err <= budget,
+                    "{speaker:?} {vowel} B{}: {} vs printed {}",
+                    k + 1,
+                    got[k],
+                    printed[k]
+                );
                 worst[s][k] = worst[s][k].max(err);
             }
         }
     }
-    eprintln!("Fant, worst dB per formant: men {:?}, women {:?}", worst[0], worst[1]);
+    eprintln!(
+        "Fant, worst dB per formant: men {:?}, women {:?}",
+        worst[0], worst[1]
+    );
 }
 
 #[test]
@@ -231,7 +283,10 @@ fn bandwidths_stay_positive_and_finite() {
         for vowel in Vowel::ALL {
             for f in vowel.formants(speaker) {
                 let b = f.bandwidth.get();
-                assert!(b.is_finite() && b > 0.0 && b < 400.0, "{speaker:?} {vowel:?}: {b} Hz");
+                assert!(
+                    b.is_finite() && b > 0.0 && b < 400.0,
+                    "{speaker:?} {vowel:?}: {b} Hz"
+                );
             }
         }
     }
@@ -239,7 +294,10 @@ fn bandwidths_stay_positive_and_finite() {
 
 #[test]
 fn morphing_ends_on_each_vowel() {
-    let (a, i) = (Vowel::Aa.formants(Speaker::Woman), Vowel::Iy.formants(Speaker::Woman));
+    let (a, i) = (
+        Vowel::Aa.formants(Speaker::Woman),
+        Vowel::Iy.formants(Speaker::Woman),
+    );
     let mut f = Formants::new(a);
     f.morph(a, i, 0.0);
     assert_eq!(f.formants(), a);

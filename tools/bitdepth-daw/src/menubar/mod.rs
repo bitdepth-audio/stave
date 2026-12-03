@@ -64,8 +64,16 @@ pub enum Native {
 impl Native {
     /// The standard macOS shortcut.
     pub fn shortcut(self) -> Option<Shortcut> {
-        let key = |k: &str, mods: Mods| Some(Shortcut { key: k.into(), mods });
-        let cmd = Mods { cmd: true, ..Mods::default() };
+        let key = |k: &str, mods: Mods| {
+            Some(Shortcut {
+                key: k.into(),
+                mods,
+            })
+        };
+        let cmd = Mods {
+            cmd: true,
+            ..Mods::default()
+        };
         match self {
             Native::Hide => key("h", cmd),
             Native::HideOthers => key("h", Mods { alt: true, ..cmd }),
@@ -114,7 +122,11 @@ pub const RECENT_TITLE: &str = "Open Recent";
 pub fn tree() -> Vec<Menu> {
     use Command as C;
     use Item::{Run, Separator as Sep};
-    let menu = |title, items| Menu { title, role: Role::Plain, items };
+    let menu = |title, items| Menu {
+        title,
+        role: Role::Plain,
+        items,
+    };
     vec![
         menu(
             "Bloom",
@@ -129,7 +141,13 @@ pub fn tree() -> Vec<Menu> {
                 Run(C::RevealSettings, "Reveal Settings Folder in Finder"),
                 Sep,
                 Run(C::RevealKeyCommands, "Reveal Key Commands File"),
-                Item::Sub("Plug-ins", vec![Run(C::RescanPlugins, "Rescan Plug-ins"), Run(C::RevealPlugins, "Show Plug-in Folder in Finder")]),
+                Item::Sub(
+                    "Plug-ins",
+                    vec![
+                        Run(C::RescanPlugins, "Rescan Plug-ins"),
+                        Run(C::RevealPlugins, "Show Plug-in Folder in Finder"),
+                    ],
+                ),
                 Sep,
                 Item::Services,
                 Sep,
@@ -217,12 +235,22 @@ pub fn tree() -> Vec<Menu> {
         Menu {
             title: "Window",
             role: Role::Window,
-            items: vec![Item::Native(Native::Minimize, "Minimize"), Item::Native(Native::Zoom, "Zoom"), Item::Separator, Item::Native(Native::BringAllToFront, "Bring All to Front")],
+            items: vec![
+                Item::Native(Native::Minimize, "Minimize"),
+                Item::Native(Native::Zoom, "Zoom"),
+                Item::Separator,
+                Item::Native(Native::BringAllToFront, "Bring All to Front"),
+            ],
         },
         Menu {
             title: "Help",
             role: Role::Help,
-            items: vec![Run(C::Help, "Bloom Help"), Run(C::ReportProblem, "Report a Problem…"), Sep, Run(C::RevealCrashReports, "Reveal Crash Reports in Finder")],
+            items: vec![
+                Run(C::Help, "Bloom Help"),
+                Run(C::ReportProblem, "Report a Problem…"),
+                Sep,
+                Run(C::RevealCrashReports, "Reveal Crash Reports in Finder"),
+            ],
         },
     ]
 }
@@ -279,7 +307,11 @@ pub fn shortcut(b: &Binding) -> Option<Shortcut> {
         Key::Backtick => Some("`".into()),
         k => {
             let name = k.name();
-            if let Some(n) = name.strip_prefix('F').and_then(|n| n.parse::<u32>().ok()).filter(|n| (1..=35).contains(n)) {
+            if let Some(n) = name
+                .strip_prefix('F')
+                .and_then(|n| n.parse::<u32>().ok())
+                .filter(|n| (1..=35).contains(n))
+            {
                 // NSF1FunctionKey onwards.
                 ch(0xF704 + n - 1)
             } else if name.len() == 1 && name.chars().all(|c| c.is_ascii_alphanumeric()) {
@@ -289,7 +321,15 @@ pub fn shortcut(b: &Binding) -> Option<Shortcut> {
             }
         }
     }?;
-    Some(Shortcut { key, mods: Mods { cmd: b.cmd, shift: b.shift, alt: b.alt, ctrl: false } })
+    Some(Shortcut {
+        key,
+        mods: Mods {
+            cmd: b.cmd,
+            shift: b.shift,
+            alt: b.alt,
+            ctrl: false,
+        },
+    })
 }
 
 /// The shortcut `keys` shows for `command` in a menu.
@@ -349,8 +389,12 @@ impl State {
     /// The item's title now, from its title in `tree`.
     pub fn title(&self, c: Command, base: &str) -> String {
         match c {
-            Command::Undo => self.undo.map_or_else(|| base.to_string(), |l| format!("Undo {l}")),
-            Command::Redo => self.redo.map_or_else(|| base.to_string(), |l| format!("Redo {l}")),
+            Command::Undo => self
+                .undo
+                .map_or_else(|| base.to_string(), |l| format!("Undo {l}")),
+            Command::Redo => self
+                .redo
+                .map_or_else(|| base.to_string(), |l| format!("Redo {l}")),
             Command::PlayStop if self.playing || self.recording => "Stop".into(),
             Command::Record if self.recording => "Stop Recording".into(),
             Command::FreezeTrack if self.frozen => "Unfreeze Track".into(),
@@ -371,7 +415,9 @@ static STATE: Mutex<Option<State>> = Mutex::new(None);
 static WAKE: OnceLock<egui::Context> = OnceLock::new();
 
 fn queue() -> std::sync::MutexGuard<'static, Vec<Action>> {
-    QUEUE.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    QUEUE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// Queue `a` for the window's next frame and wake it.
@@ -389,7 +435,9 @@ pub fn take() -> Vec<Action> {
 
 /// Show `s` in the menus (they read it as they open).
 pub fn publish(s: State) {
-    let mut cur = STATE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut cur = STATE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if cur.as_ref() != Some(&s) {
         *cur = Some(s);
     }
@@ -397,7 +445,11 @@ pub fn publish(s: State) {
 
 /// What the menus show now.
 pub fn state() -> State {
-    STATE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone().unwrap_or_default()
+    STATE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+        .unwrap_or_default()
 }
 
 /// Put up the menu bar with `keys`' shortcuts (again, to show a new keymap).
@@ -433,9 +485,25 @@ mod tests {
     fn the_menus_are_where_mac_users_look() {
         let t = tree();
         let titles: Vec<&str> = t.iter().map(|m| m.title).collect();
-        assert_eq!(titles, ["Bloom", "File", "Edit", "Track", "Transport", "View", "Window", "Help"]);
+        assert_eq!(
+            titles,
+            [
+                "Bloom",
+                "File",
+                "Edit",
+                "Track",
+                "Transport",
+                "View",
+                "Window",
+                "Help"
+            ]
+        );
         assert!(t[0].items.contains(&Item::Services));
-        assert_eq!(t[0].items.last(), Some(&Item::Run(Command::Quit, "Quit Bloom")), "Quit runs the window's own quit (the unsaved-work question)");
+        assert_eq!(
+            t[0].items.last(),
+            Some(&Item::Run(Command::Quit, "Quit Bloom")),
+            "Quit runs the window's own quit (the unsaved-work question)"
+        );
         assert!(t[1].items.contains(&Item::Recent));
         assert_eq!(t.iter().filter(|m| m.role == Role::Window).count(), 1);
         assert_eq!(t.iter().filter(|m| m.role == Role::Help).count(), 1);
@@ -454,7 +522,10 @@ mod tests {
                     _ => "",
                 };
                 assert!(!title.to_lowercase().contains("stave"), "{title}");
-                assert!(title.is_empty() || title.chars().next().unwrap().is_uppercase(), "{title}");
+                assert!(
+                    title.is_empty() || title.chars().next().unwrap().is_uppercase(),
+                    "{title}"
+                );
             }
         }
         for m in tree() {
@@ -465,43 +536,120 @@ mod tests {
     #[test]
     fn shortcuts_come_from_the_keymap() {
         let keys = Keymap::defaults();
-        let cmd = Mods { cmd: true, ..Mods::default() };
-        assert_eq!(shortcut_for(&keys, Command::Settings), Some(Shortcut { key: ",".into(), mods: cmd }));
-        assert_eq!(shortcut_for(&keys, Command::NewMidiTrack), Some(Shortcut { key: "t".into(), mods: Mods { shift: true, ..cmd } }));
-        assert_eq!(shortcut_for(&keys, Command::NewReturnTrack), Some(Shortcut { key: "t".into(), mods: Mods { alt: true, ..cmd } }));
-        assert_eq!(shortcut_for(&keys, Command::PlayStop), Some(Shortcut { key: " ".into(), mods: Mods::default() }));
-        assert_eq!(shortcut_for(&keys, Command::DeleteTrack), Some(Shortcut { key: "\u{8}".into(), mods: cmd }));
-        assert_eq!(shortcut_for(&keys, Command::Quit), Some(Shortcut { key: "q".into(), mods: cmd }));
+        let cmd = Mods {
+            cmd: true,
+            ..Mods::default()
+        };
+        assert_eq!(
+            shortcut_for(&keys, Command::Settings),
+            Some(Shortcut {
+                key: ",".into(),
+                mods: cmd
+            })
+        );
+        assert_eq!(
+            shortcut_for(&keys, Command::NewMidiTrack),
+            Some(Shortcut {
+                key: "t".into(),
+                mods: Mods { shift: true, ..cmd }
+            })
+        );
+        assert_eq!(
+            shortcut_for(&keys, Command::NewReturnTrack),
+            Some(Shortcut {
+                key: "t".into(),
+                mods: Mods { alt: true, ..cmd }
+            })
+        );
+        assert_eq!(
+            shortcut_for(&keys, Command::PlayStop),
+            Some(Shortcut {
+                key: " ".into(),
+                mods: Mods::default()
+            })
+        );
+        assert_eq!(
+            shortcut_for(&keys, Command::DeleteTrack),
+            Some(Shortcut {
+                key: "\u{8}".into(),
+                mods: cmd
+            })
+        );
+        assert_eq!(
+            shortcut_for(&keys, Command::Quit),
+            Some(Shortcut {
+                key: "q".into(),
+                mods: cmd
+            })
+        );
         assert_eq!(shortcut_for(&keys, Command::ExportSettings), None);
         // Every default binding can be shown.
         for b in &keys.bindings {
             assert!(shortcut(b).is_some(), "{:?}", b.command);
         }
         // A rebinding shows in the menu.
-        let mine = Keymap::from_entries(&[KeyEntry { keys: "cmd+shift+e".into(), command: Command::Export }, KeyEntry { keys: "f9".into(), command: Command::Record }]).unwrap();
-        assert_eq!(shortcut_for(&mine, Command::Export), Some(Shortcut { key: "e".into(), mods: Mods { shift: true, ..cmd } }));
-        assert_eq!(shortcut_for(&mine, Command::Record), Some(Shortcut { key: "\u{F70C}".into(), mods: Mods::default() }));
+        let mine = Keymap::from_entries(&[
+            KeyEntry {
+                keys: "cmd+shift+e".into(),
+                command: Command::Export,
+            },
+            KeyEntry {
+                keys: "f9".into(),
+                command: Command::Record,
+            },
+        ])
+        .unwrap();
+        assert_eq!(
+            shortcut_for(&mine, Command::Export),
+            Some(Shortcut {
+                key: "e".into(),
+                mods: Mods { shift: true, ..cmd }
+            })
+        );
+        assert_eq!(
+            shortcut_for(&mine, Command::Record),
+            Some(Shortcut {
+                key: "\u{F70C}".into(),
+                mods: Mods::default()
+            })
+        );
         assert_eq!(shortcut_for(&mine, Command::Settings), None);
     }
 
     #[test]
     fn the_standard_mac_shortcuts_do_not_clash_with_the_keymap() {
         let keys = Keymap::defaults();
-        for n in [Native::Hide, Native::HideOthers, Native::Minimize, Native::FullScreen] {
+        for n in [
+            Native::Hide,
+            Native::HideOthers,
+            Native::Minimize,
+            Native::FullScreen,
+        ] {
             let s = n.shortcut().unwrap();
-            assert!(keys.bindings.iter().filter_map(shortcut).all(|k| k != s), "{n:?}");
+            assert!(
+                keys.bindings.iter().filter_map(shortcut).all(|k| k != s),
+                "{n:?}"
+            );
         }
     }
 
     #[test]
     fn items_follow_the_studio() {
         let mut s = State::default();
-        assert!(!s.enabled(Command::Undo) && !s.enabled(Command::RevertProject) && !s.enabled(Command::DeleteTrack));
+        assert!(
+            !s.enabled(Command::Undo)
+                && !s.enabled(Command::RevertProject)
+                && !s.enabled(Command::DeleteTrack)
+        );
         assert_eq!(s.title(Command::Undo, "Undo"), "Undo");
         s.undo = Some("Add track");
         s.dirty = true;
         s.track = true;
-        assert!(s.enabled(Command::Undo) && s.enabled(Command::RevertProject) && s.enabled(Command::BounceTrack));
+        assert!(
+            s.enabled(Command::Undo)
+                && s.enabled(Command::RevertProject)
+                && s.enabled(Command::BounceTrack)
+        );
         assert_eq!(s.title(Command::Undo, "Undo"), "Undo Add track");
         assert_eq!(s.title(Command::PlayStop, "Play"), "Play");
         s.recording = true;
@@ -518,7 +666,13 @@ mod tests {
         let _ = take();
         send(Action::Run(Command::Quit));
         send(Action::OpenRecent(PathBuf::from("/Music/Song")));
-        assert_eq!(take(), vec![Action::Run(Command::Quit), Action::OpenRecent(PathBuf::from("/Music/Song"))]);
+        assert_eq!(
+            take(),
+            vec![
+                Action::Run(Command::Quit),
+                Action::OpenRecent(PathBuf::from("/Music/Song"))
+            ]
+        );
         assert!(take().is_empty());
     }
 }

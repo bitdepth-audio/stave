@@ -12,8 +12,8 @@ use super::cepstrum;
 use super::fft::{Complex, Fft};
 use super::impulse_response::ImpulseResponse;
 use super::window::Window;
-use core::f64::consts::{PI, TAU};
 use crate::units::Db;
+use core::f64::consts::{PI, TAU};
 
 /// What a windowed-sinc design passes. Edges are fractions of the
 /// sample rate, in `(0, 0.5)`, at the −6 dB point of the windowed
@@ -220,12 +220,18 @@ impl Fir {
     /// errors add, so it is designed 6 dB deeper.
     pub fn kaiser(passband: Passband, attenuation: Db, transition: f64) -> Self {
         let attenuation_db = f64::from(attenuation.get());
-        assert!(transition > 0.0, "Fir::kaiser: the transition must be positive");
+        assert!(
+            transition > 0.0,
+            "Fir::kaiser: the transition must be positive"
+        );
         let attenuation_db = match passband {
             Passband::Bandpass { .. } => attenuation_db + 20.0 * 2f64.log10(),
             _ => attenuation_db,
         };
-        let len = ((attenuation_db - 7.95) / (14.36 * transition)).ceil().max(0.0) as usize + 1;
+        let len = ((attenuation_db - 7.95) / (14.36 * transition))
+            .ceil()
+            .max(0.0) as usize
+            + 1;
         let len = len | 1;
         // The windowed edge sits mid-transition.
         let shift = transition / 2.0;
@@ -241,7 +247,11 @@ impl Fir {
                 high: high + shift,
             },
         };
-        Self::windowed_sinc(passband, len, Window::kaiser_for(Db::new(attenuation_db as f32)))
+        Self::windowed_sinc(
+            passband,
+            len,
+            Window::kaiser_for(Db::new(attenuation_db as f32)),
+        )
     }
 
     /// The linear-phase (type I) design of odd length `len` minimising
@@ -252,7 +262,10 @@ impl Fir {
     /// If `len` is even or 0, a band is empty or outside `[0, 0.5]`, or
     /// the bands leave the system singular (no band at all).
     pub fn least_squares(len: usize, bands: &[Band]) -> Self {
-        assert!(len % 2 == 1, "Fir::least_squares needs an odd length, got {len}");
+        assert!(
+            len % 2 == 1,
+            "Fir::least_squares needs an odd length, got {len}"
+        );
         assert!(!bands.is_empty(), "Fir::least_squares: no bands");
         for b in bands {
             assert!(
@@ -315,7 +328,11 @@ impl Fir {
     /// # Panics
     ///
     /// If `len` is even.
-    pub fn frequency_sampling(len: usize, window: Window, response: impl FnMut(f64) -> f64) -> Self {
+    pub fn frequency_sampling(
+        len: usize,
+        window: Window,
+        response: impl FnMut(f64) -> f64,
+    ) -> Self {
         let mut taps = vec![0.0; len];
         FrequencySampling::new(len, window).design(response, &mut taps);
         Self { taps }
@@ -401,7 +418,10 @@ impl FrequencySampling {
     ///
     /// If `len` is even.
     pub fn new(len: usize, window: Window) -> Self {
-        assert!(len % 2 == 1, "FrequencySampling needs an odd length, got {len}");
+        assert!(
+            len % 2 == 1,
+            "FrequencySampling needs an odd length, got {len}"
+        );
         let grid = (8 * len).next_power_of_two().max(16);
         let m = (len - 1) / 2;
         Self {
@@ -438,7 +458,11 @@ impl FrequencySampling {
     ///
     /// If `taps` is not the planned length.
     pub fn design(&mut self, mut response: impl FnMut(f64) -> f64, taps: &mut [f64]) {
-        assert_eq!(taps.len(), self.len, "FrequencySampling::design: wrong length");
+        assert_eq!(
+            taps.len(),
+            self.len,
+            "FrequencySampling::design: wrong length"
+        );
         let grid = self.impulse.len();
         for (k, z) in self.spectrum.iter_mut().enumerate() {
             *z = Complex::new(response(k as f64 / grid as f64), 0.0);

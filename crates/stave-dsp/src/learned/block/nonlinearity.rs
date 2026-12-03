@@ -54,7 +54,10 @@ pub fn spline_weights(knots: &[f64], x: f64) -> [(usize, f64); 4] {
         return [(last, 1.0), (last, 0.0), (last, 0.0), (last, 0.0)];
     }
     // The interval [knots[i], knots[i + 1]) holding x.
-    let i = knots.partition_point(|&k| k <= x).saturating_sub(1).min(last - 1);
+    let i = knots
+        .partition_point(|&k| k <= x)
+        .saturating_sub(1)
+        .min(last - 1);
     let h = knots[i + 1] - knots[i];
     let t = (x - knots[i]) / h;
     let (t2, t3) = (t * t, t * t * t);
@@ -83,13 +86,18 @@ impl Nonlinearity {
     #[inline]
     pub fn at(&self, x: f64) -> f64 {
         match self {
-            Nonlinearity::Polynomial { coefficients, low, high } => {
+            Nonlinearity::Polynomial {
+                coefficients,
+                low,
+                high,
+            } => {
                 let x = x.clamp(*low, *high);
                 coefficients.iter().rev().fold(0.0, |acc, c| acc * x + c)
             }
-            Nonlinearity::Spline { knots, values } => {
-                spline_weights(knots, x).iter().map(|&(i, w)| w * values[i]).sum()
-            }
+            Nonlinearity::Spline { knots, values } => spline_weights(knots, x)
+                .iter()
+                .map(|&(i, w)| w * values[i])
+                .sum(),
         }
     }
 
@@ -105,7 +113,9 @@ impl Nonlinearity {
     /// grid of 4096 points.
     pub fn is_monotone(&self) -> bool {
         let (lo, hi) = self.domain();
-        let ys: Vec<f64> = (0..4096).map(|i| self.at(lo + (hi - lo) * i as f64 / 4095.0)).collect();
+        let ys: Vec<f64> = (0..4096)
+            .map(|i| self.at(lo + (hi - lo) * i as f64 / 4095.0))
+            .collect();
         let rises = ys.windows(2).all(|w| w[1] >= w[0]);
         let falls = ys.windows(2).all(|w| w[1] <= w[0]);
         rises || falls
@@ -113,7 +123,11 @@ impl Nonlinearity {
 
     pub(crate) fn check(&self) -> Result<(), String> {
         match self {
-            Nonlinearity::Polynomial { coefficients, low, high } => {
+            Nonlinearity::Polynomial {
+                coefficients,
+                low,
+                high,
+            } => {
                 if !(low.is_finite() && high.is_finite() && high > low) {
                     Err(format!("domain [{low}, {high}] is empty or not finite"))
                 } else if coefficients.is_empty() {
@@ -126,7 +140,11 @@ impl Nonlinearity {
             }
             Nonlinearity::Spline { knots, values } => {
                 if knots.len() < 2 || knots.len() != values.len() {
-                    Err(format!("a spline needs two knots or more, a value each ({} knots, {} values)", knots.len(), values.len()))
+                    Err(format!(
+                        "a spline needs two knots or more, a value each ({} knots, {} values)",
+                        knots.len(),
+                        values.len()
+                    ))
                 } else if !knots.iter().chain(values).all(|c| c.is_finite()) {
                     Err("a knot or value is not finite".into())
                 } else if !knots.windows(2).all(|w| w[1] > w[0]) {

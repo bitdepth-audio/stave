@@ -85,7 +85,11 @@ pub(crate) fn channel_names(id: DeviceId, input: bool) -> Vec<String> {
     let n = channels(id, input).unwrap_or(0);
     (1..=n)
         .map(|ch| {
-            let addr = AudioObjectPropertyAddress { mSelector: kAudioObjectPropertyElementName, mScope: scope(input), mElement: ch };
+            let addr = AudioObjectPropertyAddress {
+                mSelector: kAudioObjectPropertyElementName,
+                mScope: scope(input),
+                mElement: ch,
+            };
             get_string(id.0, addr, "kAudioObjectPropertyElementName").unwrap_or_default()
         })
         .collect()

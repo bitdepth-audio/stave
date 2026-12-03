@@ -40,7 +40,13 @@ impl Drop for Cf {
 pub(crate) fn string(s: &str) -> Cf {
     // SAFETY: `s` is valid UTF-8 of the length passed; CF copies it.
     let p = unsafe {
-        sys::CFStringCreateWithBytes(ptr::null(), s.as_ptr(), s.len() as sys::CFIndex, sys::kCFStringEncodingUTF8, 0)
+        sys::CFStringCreateWithBytes(
+            ptr::null(),
+            s.as_ptr(),
+            s.len() as sys::CFIndex,
+            sys::kCFStringEncodingUTF8,
+            0,
+        )
     };
     // SAFETY: a Create function's +1 result.
     unsafe { Cf::from_owned(p) }.expect("CoreFoundation makes a string of valid UTF-8")
@@ -57,18 +63,31 @@ pub(crate) unsafe fn read_string(s: sys::CFStringRef) -> Option<String> {
         if s.is_null() || sys::CFGetTypeID(s) != sys::CFStringGetTypeID() {
             return None;
         }
-        let n = sys::CFStringGetMaximumSizeForEncoding(sys::CFStringGetLength(s), sys::kCFStringEncodingUTF8) + 1;
+        let n = sys::CFStringGetMaximumSizeForEncoding(
+            sys::CFStringGetLength(s),
+            sys::kCFStringEncodingUTF8,
+        ) + 1;
         let mut buf = vec![0 as c_char; n.max(1) as usize];
         if sys::CFStringGetCString(s, buf.as_mut_ptr(), n, sys::kCFStringEncodingUTF8) == 0 {
             return None;
         }
-        Some(std::ffi::CStr::from_ptr(buf.as_ptr()).to_string_lossy().into_owned())
+        Some(
+            std::ffi::CStr::from_ptr(buf.as_ptr())
+                .to_string_lossy()
+                .into_owned(),
+        )
     }
 }
 
 pub(crate) fn number(v: i32) -> Cf {
     // SAFETY: `v` is an SInt32, the type named.
-    let p = unsafe { sys::CFNumberCreate(ptr::null(), sys::kCFNumberSInt32Type, (&v as *const i32).cast()) };
+    let p = unsafe {
+        sys::CFNumberCreate(
+            ptr::null(),
+            sys::kCFNumberSInt32Type,
+            (&v as *const i32).cast(),
+        )
+    };
     // SAFETY: a Create function's +1 result.
     unsafe { Cf::from_owned(p) }.expect("CoreFoundation makes a number")
 }
@@ -110,7 +129,11 @@ pub(crate) unsafe fn read_data(d: sys::CFDataRef) -> Option<Vec<u8>> {
         }
         let n = sys::CFDataGetLength(d).max(0) as usize;
         let p = sys::CFDataGetBytePtr(d);
-        Some(if n == 0 || p.is_null() { Vec::new() } else { std::slice::from_raw_parts(p, n).to_vec() })
+        Some(if n == 0 || p.is_null() {
+            Vec::new()
+        } else {
+            std::slice::from_raw_parts(p, n).to_vec()
+        })
     }
 }
 
@@ -118,7 +141,12 @@ pub(crate) unsafe fn read_data(d: sys::CFDataRef) -> Option<Vec<u8>> {
 pub(crate) fn dictionary() -> Cf {
     // SAFETY: the standard callbacks, by address.
     let p = unsafe {
-        sys::CFDictionaryCreateMutable(ptr::null(), 0, &sys::kCFTypeDictionaryKeyCallBacks, &sys::kCFTypeDictionaryValueCallBacks)
+        sys::CFDictionaryCreateMutable(
+            ptr::null(),
+            0,
+            &sys::kCFTypeDictionaryKeyCallBacks,
+            &sys::kCFTypeDictionaryValueCallBacks,
+        )
     };
     // SAFETY: a Create function's +1 result.
     unsafe { Cf::from_owned(p) }.expect("CoreFoundation makes a dictionary")
@@ -153,7 +181,14 @@ pub(crate) fn strings(items: &[&str]) -> Cf {
     let values: Vec<*const c_void> = owned.iter().map(Cf::get).collect();
     // SAFETY: `values` holds live CF objects, retained by the array
     // (the standard callbacks) before `owned` releases its references.
-    let p = unsafe { sys::CFArrayCreate(ptr::null(), values.as_ptr(), values.len() as sys::CFIndex, &sys::kCFTypeArrayCallBacks) };
+    let p = unsafe {
+        sys::CFArrayCreate(
+            ptr::null(),
+            values.as_ptr(),
+            values.len() as sys::CFIndex,
+            &sys::kCFTypeArrayCallBacks,
+        )
+    };
     // SAFETY: a Create function's +1 result.
     unsafe { Cf::from_owned(p) }.expect("CoreFoundation makes an array")
 }
@@ -163,7 +198,14 @@ pub(crate) fn strings(items: &[&str]) -> Cf {
 pub(crate) fn pointers(items: &[*const c_void]) -> Cf {
     // SAFETY: `items` is readable for its length; null callbacks: the
     // array stores the pointers as they are.
-    let p = unsafe { sys::CFArrayCreate(ptr::null(), items.as_ptr(), items.len() as sys::CFIndex, ptr::null()) };
+    let p = unsafe {
+        sys::CFArrayCreate(
+            ptr::null(),
+            items.as_ptr(),
+            items.len() as sys::CFIndex,
+            ptr::null(),
+        )
+    };
     // SAFETY: a Create function's +1 result.
     unsafe { Cf::from_owned(p) }.expect("CoreFoundation makes an array")
 }
@@ -171,7 +213,14 @@ pub(crate) fn pointers(items: &[*const c_void]) -> Cf {
 /// A file URL for the directory at `path`.
 pub(crate) fn directory_url(path: &[u8]) -> Option<Cf> {
     // SAFETY: `path` is readable for its length.
-    let p = unsafe { sys::CFURLCreateFromFileSystemRepresentation(ptr::null(), path.as_ptr(), path.len() as sys::CFIndex, 1) };
+    let p = unsafe {
+        sys::CFURLCreateFromFileSystemRepresentation(
+            ptr::null(),
+            path.as_ptr(),
+            path.len() as sys::CFIndex,
+            1,
+        )
+    };
     // SAFETY: a Create function's +1 result.
     unsafe { Cf::from_owned(p) }
 }

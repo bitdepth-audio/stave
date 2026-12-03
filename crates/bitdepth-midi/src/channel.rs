@@ -38,7 +38,11 @@ pub(crate) fn channel() -> (Sink, Receiver) {
             dropped: dropped.clone(),
             wake: wake.clone(),
         },
-        Receiver { ring: c, dropped, wake },
+        Receiver {
+            ring: c,
+            dropped,
+            wake,
+        },
     )
 }
 
@@ -98,7 +102,14 @@ mod tests {
             rx.drain(|m| done.send(m.time).unwrap());
         });
         registered.recv().unwrap();
-        sink.push(Message { source: 1, time: 42, kind: Kind::Other { status: 0xf6, data: [0; 2] } });
+        sink.push(Message {
+            source: 1,
+            time: 42,
+            kind: Kind::Other {
+                status: 0xf6,
+                data: [0; 2],
+            },
+        });
         assert_eq!(received.recv_timeout(Duration::from_secs(2)).unwrap(), 42);
         consumer.join().unwrap();
     }

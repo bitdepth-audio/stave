@@ -72,11 +72,17 @@ impl Field {
     }
 
     pub const fn required(self) -> Self {
-        Self { required: true, ..self }
+        Self {
+            required: true,
+            ..self
+        }
     }
 
     pub const fn optional(self) -> Self {
-        Self { required: false, ..self }
+        Self {
+            required: false,
+            ..self
+        }
     }
 
     pub const fn default(self, value: &'static str) -> Self {
@@ -167,7 +173,10 @@ impl Input {
 
     pub fn strings(&self, name: &str) -> Vec<String> {
         match self.0.get(name) {
-            Some(Value::Array(a)) => a.iter().filter_map(|v| v.as_str().map(String::from)).collect(),
+            Some(Value::Array(a)) => a
+                .iter()
+                .filter_map(|v| v.as_str().map(String::from))
+                .collect(),
             _ => Vec::new(),
         }
     }
@@ -324,7 +333,11 @@ pub struct Context<'a> {
 }
 
 impl<'a> Context<'a> {
-    pub fn new(workspace: &'a mut Workspace, on_progress: &'a mut dyn FnMut(&Progress), cancel: Cancel) -> Self {
+    pub fn new(
+        workspace: &'a mut Workspace,
+        on_progress: &'a mut dyn FnMut(&Progress),
+        cancel: Cancel,
+    ) -> Self {
         Self {
             workspace,
             on_progress,

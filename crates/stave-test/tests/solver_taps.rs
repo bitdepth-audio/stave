@@ -15,12 +15,12 @@ use stave_dsp::circuit::methods::newton::NewtonStats;
 use stave_dsp::circuit::methods::wdf::Wdf;
 use stave_dsp::circuit::netlist::Netlist;
 use stave_dsp::circuit::{Circuit, Method};
+use stave_dsp::units::db;
+use stave_dsp::units::Db;
 use stave_dsp::{
     CommonCathode, CommonCathodeConfig, Dempwolf, DiodeClipper, DiodeClipperConfig, OpAmpClipper,
     OpAmpClipperConfig, PairSolver, PowerSupply, PowerSupplyConfig, Shockley, Stage,
 };
-use stave_dsp::units::Db;
-use stave_dsp::units::db;
 
 const RATE: f64 = 48_000.0;
 const BLOCK: usize = 64;
@@ -28,7 +28,9 @@ const SAMPLES: usize = 12_000;
 
 fn hot(n: usize, volts: f64) -> f64 {
     let t = n as f64 / RATE;
-    volts * ((std::f64::consts::TAU * 110.0 * t).sin() + 0.5 * (std::f64::consts::TAU * 2_750.0 * t).sin())
+    volts
+        * ((std::f64::consts::TAU * 110.0 * t).sin()
+            + 0.5 * (std::f64::consts::TAU * 2_750.0 * t).sin())
 }
 
 /// What the taps showed over the run: (largest mean iterations, largest
@@ -41,7 +43,11 @@ fn read(telemetry: &Telemetry, name: &str) {
             .find(|t| t.name == id.name())
             .unwrap_or_else(|| panic!("{name}: no {} tap", id.name()))
     };
-    let (iterations, capped, peak) = (slot(ids.iterations), slot(ids.capped), slot(ids.peak_iterations));
+    let (iterations, capped, peak) = (
+        slot(ids.iterations),
+        slot(ids.capped),
+        slot(ids.peak_iterations),
+    );
     let residual = slot(ids.residual);
     println!(
         "  {name:<34} {:>4} blocks, iterations/sample ≤ {:.2}, peak {:>2}, capped ≤ {}, residual ≤ {:.1e}",
@@ -51,8 +57,14 @@ fn read(telemetry: &Telemetry, name: &str) {
         capped.max,
         if residual.hits > 0 { residual.max } else { f64::NAN }
     );
-    assert!(iterations.hits > 0 && iterations.max > 0.0, "{name}: no solves published");
-    assert_eq!(capped.hits, iterations.hits, "{name}: every block publishes its cap count");
+    assert!(
+        iterations.hits > 0 && iterations.max > 0.0,
+        "{name}: no solves published"
+    );
+    assert_eq!(
+        capped.hits, iterations.hits,
+        "{name}: every block publishes its cap count"
+    );
     assert_eq!(capped.max, 0.0, "{name}: a solve ended at its cap");
 }
 
@@ -183,7 +195,10 @@ fn hand_topologies_publish_no_cap_hits() {
         || supply.borrow().stats(),
     );
 
-    for (label, pentode) in [("push-pull feedback", false), ("EL34 push-pull feedback", true)] {
+    for (label, pentode) in [
+        ("push-pull feedback", false),
+        ("EL34 push-pull feedback", true),
+    ] {
         let mut pair = stave_dsp::PushPull::new();
         if pentode {
             pair.set_pentode(stave_dsp::circuit::topologies::push_pull::PentodePair::EL34);
@@ -203,7 +218,12 @@ fn hand_topologies_publish_no_cap_hits() {
 }
 
 /// A deck to drive: its name, netlist text, driven source and signal.
-type Deck = (&'static str, String, &'static str, Box<dyn Fn(usize) -> f64>);
+type Deck = (
+    &'static str,
+    String,
+    &'static str,
+    Box<dyn Fn(usize) -> f64>,
+);
 
 /// Every deck the solver conformance drives hot, with its source and
 /// signal.
@@ -229,22 +249,72 @@ fn decks() -> Vec<Deck> {
             "v1",
             Box::new(|n| hot(n, 8.0)),
         ),
-        ("Tube Screamer", deck("tube_screamer"), "v1", Box::new(|n| 4.5 + hot(n, 1.0))),
-        ("Tube Screamer, drive 0.9", deck("tube_screamer_drive_90"), "v1", Box::new(|n| 4.5 + hot(n, 1.0))),
-        ("op-amp slew", deck("opamp_slew"), "v1", Box::new(|n| hot(n, 3.0))),
-        ("OTA VCA", deck("ota_vca"), "vin", Box::new(|n| hot(n, 20.0))),
-        ("EL34 push-pull", deck("push_pull_pentode"), "vx", Box::new(|n| hot(n, 36.0))),
+        (
+            "Tube Screamer",
+            deck("tube_screamer"),
+            "v1",
+            Box::new(|n| 4.5 + hot(n, 1.0)),
+        ),
+        (
+            "Tube Screamer, drive 0.9",
+            deck("tube_screamer_drive_90"),
+            "v1",
+            Box::new(|n| 4.5 + hot(n, 1.0)),
+        ),
+        (
+            "op-amp slew",
+            deck("opamp_slew"),
+            "v1",
+            Box::new(|n| hot(n, 3.0)),
+        ),
+        (
+            "OTA VCA",
+            deck("ota_vca"),
+            "vin",
+            Box::new(|n| hot(n, 20.0)),
+        ),
+        (
+            "EL34 push-pull",
+            deck("push_pull_pentode"),
+            "vx",
+            Box::new(|n| hot(n, 36.0)),
+        ),
         (
             "power supply",
             deck("power_supply"),
             "il",
             Box::new(|n| 0.05 + 0.04 * (std::f64::consts::TAU * 7.0 * n as f64 / RATE).sin()),
         ),
-        ("fuzz face", deck("fuzz_face"), "vin", Box::new(|n| hot(n, 2.0))),
-        ("rangemaster", deck("rangemaster"), "vin", Box::new(|n| hot(n, 3.0))),
-        ("CE stage", deck("ce_stage"), "vin", Box::new(|n| hot(n, 2.0))),
-        ("JFET booster", deck("jfet_booster"), "vin", Box::new(|n| hot(n, 4.0))),
-        ("MOSFET booster", deck("mosfet_booster"), "vin", Box::new(|n| hot(n, 8.0))),
+        (
+            "fuzz face",
+            deck("fuzz_face"),
+            "vin",
+            Box::new(|n| hot(n, 2.0)),
+        ),
+        (
+            "rangemaster",
+            deck("rangemaster"),
+            "vin",
+            Box::new(|n| hot(n, 3.0)),
+        ),
+        (
+            "CE stage",
+            deck("ce_stage"),
+            "vin",
+            Box::new(|n| hot(n, 2.0)),
+        ),
+        (
+            "JFET booster",
+            deck("jfet_booster"),
+            "vin",
+            Box::new(|n| hot(n, 4.0)),
+        ),
+        (
+            "MOSFET booster",
+            deck("mosfet_booster"),
+            "vin",
+            Box::new(|n| hot(n, 8.0)),
+        ),
     ]
 }
 

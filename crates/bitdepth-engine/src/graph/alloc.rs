@@ -58,14 +58,26 @@ pub(crate) fn assign(l: &Lowered, cluster_preds: &[Vec<usize>]) -> Assignment {
     if let Some(v) = l.input_value {
         for _ in 0..l.values[v].width {
             bufs[v].push(phys.len() as u32);
-            phys.push(Phys { held: true, users: Vec::new() });
+            phys.push(Phys {
+                held: true,
+                users: Vec::new(),
+            });
         }
     }
 
-    let last_reader: Vec<Option<usize>> = l.values.iter().map(|v| v.readers.iter().copied().max()).collect();
+    let last_reader: Vec<Option<usize>> = l
+        .values
+        .iter()
+        .map(|v| v.readers.iter().copied().max())
+        .collect();
     let users_of = |v: usize| -> Vec<usize> {
         let val = &l.values[v];
-        let mut u: Vec<usize> = val.producer.iter().chain(&val.readers).map(|&s| l.step_cluster[s]).collect();
+        let mut u: Vec<usize> = val
+            .producer
+            .iter()
+            .chain(&val.readers)
+            .map(|&s| l.step_cluster[s])
+            .collect();
         u.sort_unstable();
         u.dedup();
         u
@@ -81,9 +93,14 @@ pub(crate) fn assign(l: &Lowered, cluster_preds: &[Vec<usize>]) -> Assignment {
         // Acquire outputs first so they never alias this step's inputs.
         if let Some(w) = writes {
             for _ in 0..l.values[w].width {
-                let free = phys.iter().position(|p| !p.held && p.users.iter().all(|&u| anc.reaches(q, u)));
+                let free = phys
+                    .iter()
+                    .position(|p| !p.held && p.users.iter().all(|&u| anc.reaches(q, u)));
                 let b = free.unwrap_or_else(|| {
-                    phys.push(Phys { held: false, users: Vec::new() });
+                    phys.push(Phys {
+                        held: false,
+                        users: Vec::new(),
+                    });
                     phys.len() - 1
                 });
                 phys[b].held = true;
@@ -111,5 +128,8 @@ pub(crate) fn assign(l: &Lowered, cluster_preds: &[Vec<usize>]) -> Assignment {
             }
         }
     }
-    Assignment { bufs, count: phys.len() }
+    Assignment {
+        bufs,
+        count: phys.len(),
+    }
 }

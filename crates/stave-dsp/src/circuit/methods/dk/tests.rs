@@ -169,7 +169,10 @@ wrdata out v(a)
     .unwrap()
     .output();
     assert!((stepped - direct).abs() < 1e-9, "{stepped} vs {direct}");
-    assert!((2.5..3.5).contains(&direct), "three forward drops: {direct}");
+    assert!(
+        (2.5..3.5).contains(&direct),
+        "three forward drops: {direct}"
+    );
     let bare = Dk::with_settings(
         &netlist,
         Settings {
@@ -238,7 +241,10 @@ fn op_amp_pedals_split_into_their_stages() {
     use crate::circuit::topologies;
     assert_eq!(driven(topologies::boss_ds1()).solve_blocks(), [5, 2, 2, 4]);
     assert_eq!(driven(topologies::mxr_phase90(3.4)).solve_blocks(), [2; 10]);
-    assert_eq!(driven(topologies::big_muff_rams_head()).solve_blocks(), [12]);
+    assert_eq!(
+        driven(topologies::big_muff_rams_head()).solve_blocks(),
+        [12]
+    );
 }
 
 /// Block by block or whole, the same solution: driven hot by noise, the

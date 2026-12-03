@@ -97,7 +97,11 @@ impl Vocoder {
             bins,
             reconstruction,
             fft: Fft::new(size),
-            window: Window::Hann.periodic(size).iter().map(|&w| w as f32).collect(),
+            window: Window::Hann
+                .periodic(size)
+                .iter()
+                .map(|&w| w as f32)
+                .collect(),
             frame: vec![0.0; size],
             spectrum: vec![Complex::default(); bins],
             frames: [analysed(), analysed(), analysed()],
@@ -170,9 +174,8 @@ impl Vocoder {
         for m in 0..bins {
             let wm = TAU * m as f32 / self.size as f32;
             let p = self.frames[cur].phase[m];
-            let diff = |a: f32, b: f32, hop: usize| {
-                princarg(b - a - wm * hop as f32) / hop as f32 + wm
-            };
+            let diff =
+                |a: f32, b: f32, hop: usize| princarg(b - a - wm * hop as f32) / hop as f32 + wm;
             let back = has_prev.then(|| {
                 let f = &self.frames[prev];
                 diff(f.phase[m], p, self.frames[cur].hop)
@@ -290,7 +293,8 @@ impl Vocoder {
                 self.phase[m] = self.frames[cur].phase[m];
                 self.done[m] = true;
                 remaining -= 1;
-                self.heap.push(self.frames[cur].magnitude[m], bins32 + m as u32);
+                self.heap
+                    .push(self.frames[cur].magnitude[m], bins32 + m as u32);
                 continue;
             };
             if top < bins32 {
@@ -310,7 +314,8 @@ impl Vocoder {
                             self.phase[m] + sign * 0.5 * alpha * (self.df[m] + self.df[k]);
                         self.done[k] = true;
                         remaining -= 1;
-                        self.heap.push(self.frames[cur].magnitude[k], bins32 + k as u32);
+                        self.heap
+                            .push(self.frames[cur].magnitude[k], bins32 + k as u32);
                     }
                 }
             }

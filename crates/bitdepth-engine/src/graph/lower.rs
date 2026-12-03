@@ -19,9 +19,20 @@ pub(crate) struct Value {
 
 /// A step over values.
 pub(crate) enum LStep {
-    Mix { dst: ValueId, srcs: Vec<ValueId> },
-    Delay { delay: usize, src: ValueId, dst: ValueId },
-    Node { node: usize, ins: Option<ValueId>, outs: Option<ValueId> },
+    Mix {
+        dst: ValueId,
+        srcs: Vec<ValueId>,
+    },
+    Delay {
+        delay: usize,
+        src: ValueId,
+        dst: ValueId,
+    },
+    Node {
+        node: usize,
+        ins: Option<ValueId>,
+        outs: Option<ValueId>,
+    },
 }
 
 /// A PDC delay inserted on edge `from → to`.
@@ -54,7 +65,12 @@ pub(crate) struct Shape<'a> {
 
 impl Lowered {
     fn value(&mut self, width: usize) -> ValueId {
-        self.values.push(Value { width, producer: None, readers: Vec::new(), pinned: false });
+        self.values.push(Value {
+            width,
+            producer: None,
+            readers: Vec::new(),
+            pinned: false,
+        });
         self.values.len() - 1
     }
 
@@ -110,9 +126,21 @@ pub(crate) fn lower(g: &Shape, clusters: &Clusters, pdc: &Pdc) -> Lowered {
                         srcs.push(src);
                         continue;
                     }
-                    l.delays.push(DelayPlan { from: u, to: v, amount, channels: g.outputs[u] });
+                    l.delays.push(DelayPlan {
+                        from: u,
+                        to: v,
+                        amount,
+                        channels: g.outputs[u],
+                    });
                     let dst = l.value(g.outputs[u]);
-                    l.push(LStep::Delay { delay: l.delays.len() - 1, src, dst }, c);
+                    l.push(
+                        LStep::Delay {
+                            delay: l.delays.len() - 1,
+                            src,
+                            dst,
+                        },
+                        c,
+                    );
                     srcs.push(dst);
                 }
                 let dst = l.value(g.inputs[v]);

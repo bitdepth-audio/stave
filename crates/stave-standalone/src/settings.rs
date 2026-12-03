@@ -65,9 +65,17 @@ impl Settings {
     /// Parse `key=value` lines over `self`.
     pub fn parse(mut self, text: &str) -> Self {
         for line in text.lines() {
-            let Some((key, value)) = line.split_once('=') else { continue };
+            let Some((key, value)) = line.split_once('=') else {
+                continue;
+            };
             let (key, value) = (key.trim(), value.trim());
-            let device = || if value.is_empty() { Device::Default } else { Device::Named(value.to_string()) };
+            let device = || {
+                if value.is_empty() {
+                    Device::Default
+                } else {
+                    Device::Named(value.to_string())
+                }
+            };
             match key {
                 "output" => self.output = device(),
                 "input" => self.input = device(),
@@ -120,8 +128,19 @@ impl Store {
     /// The folder for the plugin whose id is `id`, under the platform's
     /// per-user settings root (created on first write).
     pub fn for_plugin(id: &str) -> Option<Self> {
-        let safe: String = id.chars().map(|c| if c.is_ascii_alphanumeric() || "._-".contains(c) { c } else { '_' }).collect();
-        Some(Store { dir: config_root()?.join(safe) })
+        let safe: String = id
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || "._-".contains(c) {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+        Some(Store {
+            dir: config_root()?.join(safe),
+        })
     }
 
     /// A store in `dir` (tests).
@@ -163,7 +182,11 @@ impl Store {
 
 /// The platform's per-user settings root.
 fn config_root() -> Option<PathBuf> {
-    let env = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+    let env = |k: &str| {
+        std::env::var_os(k)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    };
     if cfg!(target_os = "macos") {
         env("HOME").map(|h| h.join("Library/Application Support"))
     } else if cfg!(windows) {
@@ -192,18 +215,29 @@ mod tests {
 
     #[test]
     fn broken_lines_keep_the_first_run_choices() {
-        let s = Settings::first_run(true).parse("sample_rate=fast\nnonsense\nbuffer=128\nwhat=ever\n");
-        assert_eq!(s, Settings { buffer: 128, ..Settings::first_run(true) });
+        let s =
+            Settings::first_run(true).parse("sample_rate=fast\nnonsense\nbuffer=128\nwhat=ever\n");
+        assert_eq!(
+            s,
+            Settings {
+                buffer: 128,
+                ..Settings::first_run(true)
+            }
+        );
         assert_eq!(Settings::first_run(true).midi, Midi::All);
         assert_eq!(Settings::first_run(false).midi, Midi::None);
     }
 
     #[test]
     fn the_store_writes_and_reads_back_both_files() {
-        let dir = std::env::temp_dir().join(format!("stave-standalone-store-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("stave-standalone-store-{}", std::process::id()));
         let store = Store::at(&dir);
         assert_eq!(store.state(), None);
-        let s = Settings { buffer: 64, ..Settings::first_run(false) };
+        let s = Settings {
+            buffer: 64,
+            ..Settings::first_run(false)
+        };
         store.save_settings(&s).unwrap();
         store.save_state(&[1, 2, 3]).unwrap();
         assert_eq!(store.settings(false), s);

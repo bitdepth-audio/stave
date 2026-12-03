@@ -114,7 +114,11 @@ fn refused_calls_and_process_faults_reach_the_host_log() {
         let get_factory = clap_entry.get_factory.unwrap();
         let factory = get_factory(CLAP_PLUGIN_FACTORY_ID.as_ptr()).cast::<ClapPluginFactory>();
         let create = (*factory).create_plugin.unwrap();
-        let plugin = create(factory, &HOST.0, c"com.stave.test.diagnostics-clap".as_ptr());
+        let plugin = create(
+            factory,
+            &HOST.0,
+            c"com.stave.test.diagnostics-clap".as_ptr(),
+        );
         assert!(((*plugin).init.unwrap())(plugin));
         let get_ext = (*plugin).get_extension.unwrap();
 

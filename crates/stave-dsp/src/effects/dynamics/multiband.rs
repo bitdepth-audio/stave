@@ -47,7 +47,11 @@ impl Line {
             return x;
         }
         self.buf[self.position] = x;
-        self.position = if self.position + 1 == len { 0 } else { self.position + 1 };
+        self.position = if self.position + 1 == len {
+            0
+        } else {
+            self.position + 1
+        };
         self.buf[self.position]
     }
 
@@ -66,13 +70,20 @@ struct Fade {
 
 impl Fade {
     const fn at(v: f32) -> Self {
-        Self { value: v, target: v }
+        Self {
+            value: v,
+            target: v,
+        }
     }
 
     #[inline]
     fn next(&mut self, step: f32) -> f32 {
         let d = self.target - self.value;
-        self.value = if d.abs() <= step { self.target } else { self.value + step.copysign(d) };
+        self.value = if d.abs() <= step {
+            self.target
+        } else {
+            self.value + step.copysign(d)
+        };
         self.value
     }
 }
@@ -333,12 +344,9 @@ impl<S: Keyed, const N: usize> Multiband<S, N> {
         key_left: f32,
         key_right: f32,
     ) -> (f32, f32) {
-        let [l, r] = self.frame(
-            [left, right],
-            Some([key_left, key_right]),
-            2,
-            |s, x, k| s.tick_keyed(x, k),
-        );
+        let [l, r] = self.frame([left, right], Some([key_left, key_right]), 2, |s, x, k| {
+            s.tick_keyed(x, k)
+        });
         (l, r)
     }
 }
@@ -353,7 +361,12 @@ impl<S: Stage, const N: usize> Stage for Multiband<S, N> {
         for s in self.stages.iter_mut().flatten() {
             s.prepare(sample_rate);
         }
-        let longest = self.stages.iter().map(|b| b[0].latency()).max().unwrap_or(0);
+        let longest = self
+            .stages
+            .iter()
+            .map(|b| b[0].latency())
+            .max()
+            .unwrap_or(0);
         for i in 0..N {
             let own = self.stages[i][0].latency();
             for c in 0..2 {

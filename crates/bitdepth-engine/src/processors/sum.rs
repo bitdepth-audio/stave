@@ -11,7 +11,9 @@ pub struct Sum {
 impl Sum {
     /// A sum whose groups are `channels` wide.
     pub fn new(channels: usize) -> Self {
-        Self { channels: channels.max(1) }
+        Self {
+            channels: channels.max(1),
+        }
     }
 }
 

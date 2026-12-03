@@ -34,7 +34,10 @@ fn sdk_executable(bundle: &Path, os: &str, ext: &str) -> PathBuf {
 }
 
 fn stem(bundle: &Path) -> &str {
-    bundle.file_stem().and_then(|s| s.to_str()).unwrap_or("plugin")
+    bundle
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("plugin")
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -50,7 +53,9 @@ mod plain {
     impl Bundle {
         /// `path`, as a bundle: nothing is read until [`executable`](Self::executable).
         pub fn open(path: &Path) -> Self {
-            Self { path: path.to_path_buf() }
+            Self {
+                path: path.to_path_buf(),
+            }
         }
 
         pub fn path(&self) -> &Path {
@@ -186,7 +191,8 @@ mod mac {
         unsafe {
             let url = Cf::adopt(CFBundleCopyExecutableURL(bundle))?;
             let mut buf = vec![0u8; 4096];
-            if CFURLGetFileSystemRepresentation(url.get(), 1, buf.as_mut_ptr(), buf.len() as isize) == 0
+            if CFURLGetFileSystemRepresentation(url.get(), 1, buf.as_mut_ptr(), buf.len() as isize)
+                == 0
             {
                 return None;
             }
@@ -196,7 +202,10 @@ mod mac {
     }
 
     fn conventional_executable(bundle: &Path) -> PathBuf {
-        bundle.join("Contents").join("MacOS").join(super::stem(bundle))
+        bundle
+            .join("Contents")
+            .join("MacOS")
+            .join(super::stem(bundle))
     }
 }
 
@@ -237,11 +246,21 @@ mod tests {
     #[test]
     fn the_sdk_layout_names_the_binary() {
         let b = Path::new("/plugins/Tilt.vst3");
-        let (os, ext) = if cfg!(windows) { ("win", ".vst3") } else { ("linux", ".so") };
-        let arch = if cfg!(all(windows, target_arch = "aarch64")) { "arm64" } else { std::env::consts::ARCH };
+        let (os, ext) = if cfg!(windows) {
+            ("win", ".vst3")
+        } else {
+            ("linux", ".so")
+        };
+        let arch = if cfg!(all(windows, target_arch = "aarch64")) {
+            "arm64"
+        } else {
+            std::env::consts::ARCH
+        };
         assert_eq!(
             Bundle::open(b).executable(),
-            b.join("Contents").join(format!("{arch}-{os}")).join(format!("Tilt{ext}"))
+            b.join("Contents")
+                .join(format!("{arch}-{os}"))
+                .join(format!("Tilt{ext}"))
         );
     }
 

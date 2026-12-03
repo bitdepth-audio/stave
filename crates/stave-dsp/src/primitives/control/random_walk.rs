@@ -21,8 +21,8 @@ use crate::kernel::control::Source;
 use crate::kernel::node::{Generator, Stage, Tail};
 use crate::primitives::filters::one_pole::tau_coeff;
 use crate::primitives::random::Xorshift32;
-use crate::units::Seconds;
 use crate::units::ms;
+use crate::units::Seconds;
 
 #[derive(Clone, Copy, Debug)]
 pub struct RandomWalk {
@@ -186,7 +186,11 @@ mod tests {
         a.reset();
         let mut fresh = RandomWalk::new(ms(40.0), ms(30.0), 42);
         fresh.prepare(48_000.0);
-        assert_eq!(run(&mut a, 10_000), run(&mut fresh, 10_000), "a reset walk walks as a fresh one");
+        assert_eq!(
+            run(&mut a, 10_000),
+            run(&mut fresh, 10_000),
+            "a reset walk walks as a fresh one"
+        );
         let mut c = RandomWalk::new(ms(40.0), ms(30.0), 43);
         c.prepare(48_000.0);
         assert_ne!(run(&mut a, 0), run(&mut c, 1), "seeds decorrelate");

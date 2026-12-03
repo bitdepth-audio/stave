@@ -303,7 +303,7 @@ impl Ear {
         for l in 0..n {
             let upper_db = self.upper_free[l] + 2.0 * e[l].log10();
             let upper = 10f64.powf(upper_db * DZ / 10.0); // per band, going up
-            // A(l, E): the spreading function's area over the bands.
+                                                          // A(l, E): the spreading function's area over the bands.
             let below: f64 = (1..=l).map(|d| lower.powi(d as i32)).sum();
             let above: f64 = (1..n - l).map(|d| upper.powi(d as i32)).sum();
             let area = 1.0 + below + above;
@@ -358,9 +358,21 @@ mod tests {
             (107, 16775.035, 17077.504, 17385.42),
             (108, 17385.42, 17690.045, 18000.0),
         ] {
-            assert!((b.lower[i] - lo).abs() < 3e-3, "band {i} lower {}", b.lower[i]);
-            assert!((b.centre[i] - c).abs() < 3e-3, "band {i} centre {}", b.centre[i]);
-            assert!((b.upper[i] - hi).abs() < 3e-3, "band {i} upper {}", b.upper[i]);
+            assert!(
+                (b.lower[i] - lo).abs() < 3e-3,
+                "band {i} lower {}",
+                b.lower[i]
+            );
+            assert!(
+                (b.centre[i] - c).abs() < 3e-3,
+                "band {i} centre {}",
+                b.centre[i]
+            );
+            assert!(
+                (b.upper[i] - hi).abs() < 3e-3,
+                "band {i} upper {}",
+                b.upper[i]
+            );
         }
     }
 
@@ -376,7 +388,10 @@ mod tests {
             .map(|f| (f, outer_ear_db(f64::from(f))))
             .max_by(|a, b| a.1.total_cmp(&b.1))
             .unwrap();
-        assert!((peak - 5.6).abs() < 0.05 && (3_200..3_500).contains(&peak_hz), "{peak} at {peak_hz}");
+        assert!(
+            (peak - 5.6).abs() < 0.05 && (3_200..3_500).contains(&peak_hz),
+            "{peak} at {peak_hz}"
+        );
         assert!((10.0 * internal_noise(1_000.0).log10() - 1.456).abs() < 1e-9);
     }
 
@@ -390,7 +405,11 @@ mod tests {
             .collect();
         let s = ear.spectrum(&x, 0);
         let bin_hz = 48_000.0 / FRAME_48K as f64;
-        let (k, peak) = s.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1)).unwrap();
+        let (k, peak) = s
+            .iter()
+            .enumerate()
+            .max_by(|a, b| a.1.total_cmp(b.1))
+            .unwrap();
         let undo = 10f64.powf(outer_ear_db(k as f64 * bin_hz) / 20.0);
         let db = 20.0 * (peak / undo).log10();
         assert!((db - 92.0).abs() < 0.02, "{db}");

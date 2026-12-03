@@ -6,9 +6,8 @@
 use std::path::{Path, PathBuf};
 
 use stave_vst3_sys::{
-    IComponentVtbl, IEditControllerVtbl, ProcessSetup, Tuid,
-    IID_IAUDIO_PROCESSOR, IID_ICOMPONENT, IID_IEDIT_CONTROLLER, K_RESULT_OK,
-    PROCESS_MODE_REALTIME, SAMPLE_SIZE_32,
+    IComponentVtbl, IEditControllerVtbl, ProcessSetup, Tuid, IID_IAUDIO_PROCESSOR, IID_ICOMPONENT,
+    IID_IEDIT_CONTROLLER, K_RESULT_OK, PROCESS_MODE_REALTIME, SAMPLE_SIZE_32,
 };
 
 use super::com::connection::Connection;
@@ -35,11 +34,19 @@ impl LoadedPlugin {
     }
 
     /// Open the first `buses` VST3 audio outputs as independent stereo pairs.
-    pub fn open_stereo_outputs(bundle: &Path, config: HostConfig, buses: usize) -> Result<Self, HostError> {
+    pub fn open_stereo_outputs(
+        bundle: &Path,
+        config: HostConfig,
+        buses: usize,
+    ) -> Result<Self, HostError> {
         Self::open_outputs(bundle, config, Some(buses))
     }
 
-    fn open_outputs(bundle: &Path, config: HostConfig, buses: Option<usize>) -> Result<Self, HostError> {
+    fn open_outputs(
+        bundle: &Path,
+        config: HostConfig,
+        buses: Option<usize>,
+    ) -> Result<Self, HostError> {
         let mut trace = LoadTrace::new();
         let module = trace.step(
             "module",
@@ -177,9 +184,7 @@ fn build(
         }
         _ => telemetry,
     };
-    let param_count = controller
-        .as_ref()
-        .map_or(0, |c| c.handle().params().len());
+    let param_count = controller.as_ref().map_or(0, |c| c.handle().params().len());
     let layout = Layout {
         inputs,
         outputs,

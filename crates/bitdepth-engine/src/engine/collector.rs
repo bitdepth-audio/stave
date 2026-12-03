@@ -41,7 +41,11 @@ impl Collector {
                 }
             })
             .expect("spawn engine collector");
-        Self { stop, started, join: Some(join) }
+        Self {
+            stop,
+            started,
+            join: Some(join),
+        }
     }
 }
 

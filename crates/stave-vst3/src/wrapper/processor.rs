@@ -41,7 +41,9 @@ pub(super) unsafe extern "C" fn ap_setup_processing<P: Vst3Export>(
             let Ok(max_frames) = u32::try_from(s.max_samples_per_block) else {
                 return inst.answer(
                     "setupProcessing",
-                    Err(CallError::IndexOutOfRange(i64::from(s.max_samples_per_block))),
+                    Err(CallError::IndexOutOfRange(i64::from(
+                        s.max_samples_per_block,
+                    ))),
                 );
             };
             inst.shared.set_sample_rate(s.sample_rate as f32);
@@ -167,7 +169,8 @@ fn process_block<P: Vst3Export>(inst: &Instance<P>, process: &Process<'_>) -> Tr
 
     // Notes after the expression, then both in frame order.
     let note_count = if let Some(events) = process.events() {
-        let (written, dropped) = events::translate_input_events(&events, &mut events_buf[expression_count..]);
+        let (written, dropped) =
+            events::translate_input_events(&events, &mut events_buf[expression_count..]);
         inst.diagnostics
             .faults
             .record(ProcessFault::EventsDropped, dropped);
@@ -303,7 +306,10 @@ fn process_block<P: Vst3Export>(inst: &Instance<P>, process: &Process<'_>) -> Tr
     let mut block = Block::new(inst.shared.sample_rate(), run, input, output)
         .with_aux(&aux_bufs[..n_aux])
         .with_transport(process.context().map(translate_transport))
-        .with_params(stave_core::ParamBlock::with_dropped(&param_buf[..param_count], params_dropped))
+        .with_params(stave_core::ParamBlock::with_dropped(
+            &param_buf[..param_count],
+            params_dropped,
+        ))
         .with_events(&events_buf[..event_count]);
 
     // Generic I/O level metering (read-only) for the editor's frame
@@ -336,7 +342,13 @@ fn process_block<P: Vst3Export>(inst: &Instance<P>, process: &Process<'_>) -> Tr
     // SAFETY: valid for `frames` (SDK).
     let output_peaks = unsafe { stave_core::runtime::peaks(output_ptrs, frames) };
     if !skip {
-        rest.ran(silent, run, output_peaks[0], plugin.tail(), inst.shared.latency());
+        rest.ran(
+            silent,
+            run,
+            output_peaks[0],
+            plugin.tail(),
+            inst.shared.latency(),
+        );
     }
     inst.taps.publish_peaks(input_peaks, output_peaks);
     inst.taps.cpu.set(cpu_frac);
@@ -352,7 +364,9 @@ fn process_block<P: Vst3Export>(inst: &Instance<P>, process: &Process<'_>) -> Tr
         // the plugin owns the capture and writes its own pairs (a
         // shaper's input against its output, for a transfer scope).
         let plugin_owns_capture = inst.telemetry.plugin_owns_capture();
-        let chans = output_ptrs.len().min(stave_core::telemetry::CAPTURE_CHANNELS);
+        let chans = output_ptrs
+            .len()
+            .min(stave_core::telemetry::CAPTURE_CHANNELS);
         if chans > 0 && !plugin_owns_capture {
             let mut tap_buf: [&[f32]; stave_core::telemetry::CAPTURE_CHANNELS] = [&[], &[]];
             for (tap, &ptr) in tap_buf.iter_mut().zip(output_ptrs).take(chans) {
@@ -365,7 +379,8 @@ fn process_block<P: Vst3Export>(inst: &Instance<P>, process: &Process<'_>) -> Tr
         }
         // SAFETY: writable for `frames` (SDK); the plugin's borrows of
         // it ended with `process`.
-        let muted = unsafe { stave_core::runtime::mute_if_paused(&inst.telemetry, output_ptrs, frames) };
+        let muted =
+            unsafe { stave_core::runtime::mute_if_paused(&inst.telemetry, output_ptrs, frames) };
         if muted || (skip && !bypassed) {
             process.mark_output_silent();
         }

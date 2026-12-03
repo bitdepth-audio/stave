@@ -106,7 +106,11 @@ fn an_armed_breakpoint_mutes_the_clap_output_but_not_the_capture() {
     assert!(!plugin.is_null());
     assert!(unsafe { (*plugin).init.unwrap()(plugin) });
     assert!(unsafe { (*plugin).activate.unwrap()(plugin, 48_000.0, 1, 512) });
-    let telemetry = TELEMETRY.lock().unwrap().clone().expect("the plugin was built");
+    let telemetry = TELEMETRY
+        .lock()
+        .unwrap()
+        .clone()
+        .expect("the plugin was built");
 
     // Unarmed: the plugin's output reaches the host, nothing flagged.
     let (outs, mask) = unsafe { run_block(plugin) };
@@ -115,21 +119,34 @@ fn an_armed_breakpoint_mutes_the_clap_output_but_not_the_capture() {
     assert!(!telemetry.is_paused());
 
     // Armed, mute on hit: the breakpoint fires and the host hears silence.
-    let bp = telemetry.breakpoints().find(|b| b.name() == "loud").expect("registered");
+    let bp = telemetry
+        .breakpoints()
+        .find(|b| b.name() == "loud")
+        .expect("registered");
     bp.set_mute_on_hit(true);
     bp.set_armed(true);
     let ran = RAN.load(Ordering::Relaxed);
     let (outs, mask) = unsafe { run_block(plugin) };
     assert!(telemetry.is_paused());
     assert_eq!(bp.hits(), 1);
-    assert_eq!(RAN.load(Ordering::Relaxed), ran + 1, "a paused plugin keeps running");
-    assert!(outs.iter().flatten().all(|&s| s == 0.0), "paused output is silent");
+    assert_eq!(
+        RAN.load(Ordering::Relaxed),
+        ran + 1,
+        "a paused plugin keeps running"
+    );
+    assert!(
+        outs.iter().flatten().all(|&s| s == 0.0),
+        "paused output is silent"
+    );
     assert_eq!(mask, 0b11, "both channels flagged constant");
     // The capture holds what the plugin produced, not the mute.
     let mut capture = [0.0f32; 32];
     let (len, _) = telemetry.read_capture_channel(0, &mut capture);
     let captured = &capture[..len as usize];
-    assert!(!captured.is_empty() && captured.iter().all(|&s| s == 1.0), "capture: {captured:?}");
+    assert!(
+        !captured.is_empty() && captured.iter().all(|&s| s == 1.0),
+        "capture: {captured:?}"
+    );
 
     // Disarmed and resumed: sound again.
     bp.set_armed(false);

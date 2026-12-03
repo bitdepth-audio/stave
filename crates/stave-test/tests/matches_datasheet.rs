@@ -237,7 +237,9 @@ fn limit(part: &str, model: &str, figure: &str, at: f64, value: f64, min: f64, m
 // ----------------------------------------------------------------- tubes
 
 mod tubes {
-    use stave_dsp::circuit::devices::pentode::{koren::Koren as KorenPentode, reefman::Reefman, Pentode};
+    use stave_dsp::circuit::devices::pentode::{
+        koren::Koren as KorenPentode, reefman::Reefman, Pentode,
+    };
     use stave_dsp::circuit::devices::triode::dempwolf::Dempwolf;
     use stave_dsp::circuit::devices::triode::koren::Koren;
     use stave_dsp::circuit::devices::triode::Triode;
@@ -328,7 +330,8 @@ mod tubes {
     fn el34_philips() {
         pass(plate("el34_plate", KorenPentode::EL34_PHILIPS).of("EL34", "Koren EL34_PHILIPS"));
         gap(
-            screen("el34_screen", KorenPentode::EL34_PHILIPS).of("EL34", "Koren EL34_PHILIPS (screen)"),
+            screen("el34_screen", KorenPentode::EL34_PHILIPS)
+                .of("EL34", "Koren EL34_PHILIPS (screen)"),
             20.5,
         );
     }
@@ -360,7 +363,9 @@ mod tubes {
     /// E11: Koren's law refitted to Tung-Sol's plate curves.
     #[test]
     fn t6l6gc_tungsol() {
-        pass(plate("6l6gc_plate", KorenPentode::T6L6GC_TUNGSOL).of("6L6GC", "Koren T6L6GC_TUNGSOL"));
+        pass(
+            plate("6l6gc_plate", KorenPentode::T6L6GC_TUNGSOL).of("6L6GC", "Koren T6L6GC_TUNGSOL"),
+        );
         gap(
             screen("6l6gc_screen", KorenPentode::T6L6GC_TUNGSOL)
                 .of("6L6GC", "Koren T6L6GC_TUNGSOL (screen)"),
@@ -518,15 +523,7 @@ mod transistors {
             (50e-3, 60.0, f64::INFINITY),
             (100e-3, 30.0, f64::INFINITY),
         ] {
-            limit(
-                "2N3904",
-                model,
-                "hFE",
-                ic,
-                hfe_at(&q, ic, 1.0),
-                min,
-                max,
-            );
+            limit("2N3904", model, "hFE", ic, hfe_at(&q, ic, 1.0), min, max);
         }
     }
 
@@ -537,7 +534,9 @@ mod transistors {
 
     /// |IC| against |VCE| at forced |IB|.
     fn ac128_output_of(q: GummelPoon) -> Family {
-        linear("ac128_output", |c, vce| collector_at(&q, c.parameter("ib"), vce))
+        linear("ac128_output", |c, vce| {
+            collector_at(&q, c.parameter("ib"), vce)
+        })
     }
 
     /// hFE against |IC| at |VCE| = 1 V.
@@ -547,7 +546,9 @@ mod transistors {
 
     /// |IC| against |IB| at |VCE| = 1 V.
     fn ac128_transfer_of(q: GummelPoon) -> Family {
-        linear("ac128_transfer", |c, ib| collector_at(&q, ib, c.parameter("vce")))
+        linear("ac128_transfer", |c, ib| {
+            collector_at(&q, ib, c.parameter("vce"))
+        })
     }
 
     /// |IB| against |VBE| at |VCE| = 1 V.
@@ -560,7 +561,10 @@ mod transistors {
 
     #[test]
     fn ac128_output() {
-        gap(ac128_output_of(GummelPoon::AC128).of(AC128.0, AC128.1), 25.0);
+        gap(
+            ac128_output_of(GummelPoon::AC128).of(AC128.0, AC128.1),
+            25.0,
+        );
     }
 
     /// hFE against |IC|, and the table's static hFE limits at VCB = 0.
@@ -603,7 +607,10 @@ mod transistors {
 
     #[test]
     fn ac128_transfer() {
-        gap(ac128_transfer_of(GummelPoon::AC128).of(AC128.0, AC128.1), 24.3);
+        gap(
+            ac128_transfer_of(GummelPoon::AC128).of(AC128.0, AC128.1),
+            24.3,
+        );
     }
 
     #[test]
@@ -982,7 +989,9 @@ mod compandors {
         let printed = |what: &str, value: f64, want: f64| {
             let error = (value / want - 1.0).abs();
             pass(Measured {
-                what: format!("NE570 | {model} | ne570_figures {what} (sheet {want:e}, model {value:e})"),
+                what: format!(
+                    "NE570 | {model} | ne570_figures {what} (sheet {want:e}, model {value:e})"
+                ),
                 error: 100.0 * error,
                 budget: 100.0 * LOG_TOLERANCE,
                 unit: "% of value",
@@ -993,7 +1002,11 @@ mod compandors {
         let mut c = Compander::new(chip, Mode::Compress);
         c.prepare(rate);
         let y: Vec<f64> = (0..4).map(|_| c.tick_f64(1.0)).collect();
-        printed("slew rate", (y[3] - y[0]) / 3.0 * f64::from(rate), figure("slew"));
+        printed(
+            "slew rate",
+            (y[3] - y[0]) / 3.0 * f64::from(rate),
+            figure("slew"),
+        );
         // Cell: the cell at unity gain, driven far past saturation.
         printed("cell saturation", cell.vca(1e3, 1.0), figure("cell"));
         // Rectifier: the expander's averaged input under 20 V DC, as a
@@ -1003,7 +1016,8 @@ mod compandors {
         for _ in 0..48_000 {
             e.tick_f64(20.0);
         }
-        let average = e.gain() * chip.unity.get() * 2.0 * std::f64::consts::SQRT_2 / std::f64::consts::PI;
+        let average =
+            e.gain() * chip.unity.get() * 2.0 * std::f64::consts::SQRT_2 / std::f64::consts::PI;
         printed("rectifier saturation", average / R1, figure("rectifier"));
         // Swing: a hot square after silence, its peak; at least the
         // sheet's +13 dBm into 300 Ω, at most half the 15 V supply.
@@ -1012,6 +1026,14 @@ mod compandors {
         let peak = (0..4_800)
             .map(|i| c.tick_f64(if i % 48 < 24 { 20.0 } else { -20.0 }).abs())
             .fold(0.0, f64::max);
-        limit("NE570", model, "output swing, peak (V)", 15.0, peak, figure("swing"), 7.5);
+        limit(
+            "NE570",
+            model,
+            "output swing, peak (V)",
+            15.0,
+            peak,
+            figure("swing"),
+            7.5,
+        );
     }
 }

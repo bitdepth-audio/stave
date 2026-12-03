@@ -219,8 +219,8 @@ impl<P: Instance> Engine<P> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use stave_host::param::Param;
     use stave_host::instance::Layout;
+    use stave_host::param::Param;
 
     /// A minimal instance: out = in (or a constant for instruments).
     struct Pass(Layout);

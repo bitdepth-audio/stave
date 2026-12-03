@@ -157,7 +157,10 @@ pub fn anmr(capture: &[f64], carrier_bin: usize, sample_rate: f64) -> f64 {
     let masker = part(&|b| b % m == 0);
     let noise = part(&|b| b % m != 0 && b as f64 * bin_hz <= AUDIBLE_MAX_HZ);
     let mean = capture.iter().sum::<f64>() / n as f64;
-    let peak = capture.iter().fold(0.0f64, |p, v| p.max((v - mean).abs())).max(1e-30);
+    let peak = capture
+        .iter()
+        .fold(0.0f64, |p, v| p.max((v - mean).abs()))
+        .max(1e-30);
     let len = (sample_rate / 2.0) as usize;
     let (masker, noise) = (tiled(&masker, len), tiled(&noise, len));
     Nmr::anmr(Playback::full_scale(peak), &masker, &noise, sample_rate).total_db
@@ -193,7 +196,11 @@ impl AnmrSweep {
 
     /// The steps above the audibility threshold.
     pub fn audible(&self) -> Vec<AnmrPoint> {
-        self.points.iter().copied().filter(|p| p.anmr_db > AUDIBLE_ANMR_DB).collect()
+        self.points
+            .iter()
+            .copied()
+            .filter(|p| p.anmr_db > AUDIBLE_ANMR_DB)
+            .collect()
     }
 }
 
@@ -486,10 +493,16 @@ mod tests {
         let n = 8192;
         let fs = 48_000.0;
         let m = 1001; // ≈ 5.86 kHz
-        let tone = |b: usize, a: f64| (0..n).map(move |i| a * (std::f64::consts::TAU * (b * i) as f64 / n as f64).sin());
+        let tone = |b: usize, a: f64| {
+            (0..n).map(move |i| a * (std::f64::consts::TAU * (b * i) as f64 / n as f64).sin())
+        };
         // A fundamental, a harmonic, and an alias between them.
         let make = |alias: f64| -> Vec<f64> {
-            tone(m, 0.5).zip(tone(2 * m, 0.1)).zip(tone(1500, alias)).map(|((a, b), c)| a + b + c).collect()
+            tone(m, 0.5)
+                .zip(tone(2 * m, 0.1))
+                .zip(tone(1500, alias))
+                .map(|((a, b), c)| a + b + c)
+                .collect()
         };
         let (hi, lo) = (anmr(&make(1e-3), m, fs), anmr(&make(5e-4), m, fs));
         assert!((hi - lo - 6.02).abs() < 0.05, "{hi} {lo}");

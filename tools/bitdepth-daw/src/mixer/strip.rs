@@ -14,20 +14,58 @@ use crate::theme::*;
 
 impl Mixer {
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn strip(&mut self, ui: &mut egui::Ui, rect: Rect, sec: Sections, number: usize, t: &Track, returns: &[&Track], s: &Snapshot, st: &Shared, cx: &Ctx) {
+    pub(super) fn strip(
+        &mut self,
+        ui: &mut egui::Ui,
+        rect: Rect,
+        sec: Sections,
+        number: usize,
+        t: &Track,
+        returns: &[&Track],
+        s: &Snapshot,
+        st: &Shared,
+        cx: &Ctx,
+    ) {
         let selected = s.selected == Some(t.id);
-        if ui.interact(rect, ui.id().with("bg"), Sense::click()).clicked() {
+        if ui
+            .interact(rect, ui.id().with("bg"), Sense::click())
+            .clicked()
+        {
             studio::select(st, t.id);
         }
-        ui.painter().rect_filled(rect, 0.0, if selected { RAISE } else { PANEL });
+        ui.painter()
+            .rect_filled(rect, 0.0, if selected { RAISE } else { PANEL });
         let col = track_color(t);
-        ui.painter().rect_filled(Rect::from_min_size(rect.min, Vec2::new(rect.width(), 2.0)), 0.0, if selected { col } else { col.gamma_multiply(0.4) });
-        let name_rect = Rect::from_min_size(rect.min + Vec2::new(5.0, 2.0), Vec2::new(rect.width() - 10.0, super::STRIP_HEADER_H - 2.0));
-        let header = ui.painter().with_clip_rect(ui.clip_rect().intersect(name_rect));
-        header.text(name_rect.left_center(), Align2::LEFT_CENTER, &t.name, FontId::proportional(11.5), FG);
-        let name = ui.interact(name_rect, ui.id().with("strip-name"), Sense::click()).on_hover_text(&t.name);
-        if name.double_clicked() && t.split_instrument().is_none() { studio::select(st,t.id); studio::show_strip(st,Some(t.id)); }
-        else if name.clicked() {
+        ui.painter().rect_filled(
+            Rect::from_min_size(rect.min, Vec2::new(rect.width(), 2.0)),
+            0.0,
+            if selected {
+                col
+            } else {
+                col.gamma_multiply(0.4)
+            },
+        );
+        let name_rect = Rect::from_min_size(
+            rect.min + Vec2::new(5.0, 2.0),
+            Vec2::new(rect.width() - 10.0, super::STRIP_HEADER_H - 2.0),
+        );
+        let header = ui
+            .painter()
+            .with_clip_rect(ui.clip_rect().intersect(name_rect));
+        header.text(
+            name_rect.left_center(),
+            Align2::LEFT_CENTER,
+            &t.name,
+            FontId::proportional(11.5),
+            FG,
+        );
+        let name = ui
+            .interact(name_rect, ui.id().with("strip-name"), Sense::click())
+            .on_hover_text(&t.name);
+        if name.double_clicked() && t.split_instrument().is_none() {
+            studio::select(st, t.id);
+            studio::show_strip(st, Some(t.id));
+        } else if name.clicked() {
             studio::select(st, t.id);
         }
         let letters = return_letters(&s.tracks);
@@ -45,12 +83,18 @@ impl Mixer {
         if let Some(mix) = sec.mix {
             self.mix(ui, mix, t, number, letter, s, st, cx);
         }
-        ui.painter().line_segment([rect.right_top(), rect.right_bottom()], Stroke::new(1.0, GROUND));
+        ui.painter().line_segment(
+            [rect.right_top(), rect.right_bottom()],
+            Stroke::new(1.0, GROUND),
+        );
     }
 
     fn io(&mut self, ui: &mut egui::Ui, io: Rect, t: &Track, st: &Shared, s: &Snapshot, cx: &Ctx) {
         let id = t.id;
-        let mut c = ui.child_ui(io.shrink2(Vec2::new(6.0, 6.0)), Layout::top_down(Align::Min));
+        let mut c = ui.child_ui(
+            io.shrink2(Vec2::new(6.0, 6.0)),
+            Layout::top_down(Align::Min),
+        );
         c.spacing_mut().item_spacing.y = 2.0;
         let w = io.width() - 12.0;
         let inputs: Vec<&str> = cx.io.inputs.iter().map(|p| p.name.as_str()).collect();
@@ -88,12 +132,26 @@ impl Mixer {
                 heading(&mut c, "FX Send");
                 let send = ins.as_ref().map_or("None".to_string(), |i| i.send.clone());
                 if let Some(p) = port_combo(&mut c, "fx-send", w, &send, &outputs, Some("None")) {
-                    let ret = ins.as_ref().map(|i| i.ret.clone()).or_else(|| inputs.first().map(|s| s.to_string())).unwrap_or_default();
-                    studio::set_insert(st, id, p.map(|send| HwInsert { send, ret, latency: ins.as_ref().map_or(0, |i| i.latency) }));
+                    let ret = ins
+                        .as_ref()
+                        .map(|i| i.ret.clone())
+                        .or_else(|| inputs.first().map(|s| s.to_string()))
+                        .unwrap_or_default();
+                    studio::set_insert(
+                        st,
+                        id,
+                        p.map(|send| HwInsert {
+                            send,
+                            ret,
+                            latency: ins.as_ref().map_or(0, |i| i.latency),
+                        }),
+                    );
                 }
                 if let Some(i) = &ins {
                     heading(&mut c, "FX Return");
-                    if let Some(Some(ret)) = port_combo(&mut c, "fx-return", w, &i.ret, &inputs, None) {
+                    if let Some(Some(ret)) =
+                        port_combo(&mut c, "fx-return", w, &i.ret, &inputs, None)
+                    {
                         studio::set_insert(st, id, Some(HwInsert { ret, ..i.clone() }));
                     }
                 }
@@ -108,23 +166,58 @@ impl Mixer {
         if let Some(p) = port_combo(&mut c, "to", w, &current, &outputs, Some("Main")) {
             studio::edit_track(st, id, |t| t.output = p);
         }
-        ui.painter().line_segment([io.left_bottom(), io.right_bottom()], Stroke::new(1.0, LINE));
+        ui.painter().line_segment(
+            [io.left_bottom(), io.right_bottom()],
+            Stroke::new(1.0, LINE),
+        );
     }
 
     /// One knob per return this track can feed (a return feeds only the
     /// returns after it); a return also gets its Pre/Post switch.
     #[allow(clippy::too_many_arguments)]
-    fn sends(&mut self, ui: &mut egui::Ui, area: Rect, t: &Track, returns: &[&Track], letters: &[(u32, char)], beat: f64, st: &Shared) {
+    fn sends(
+        &mut self,
+        ui: &mut egui::Ui,
+        area: Rect,
+        t: &Track,
+        returns: &[&Track],
+        letters: &[(u32, char)],
+        beat: f64,
+        st: &Shared,
+    ) {
         let id = t.id;
         let p = ui.painter().clone();
-        p.text(area.left_top() + Vec2::new(6.0, 5.0), Align2::LEFT_TOP, "Sends", FontId::proportional(SMALL), DIM);
+        p.text(
+            area.left_top() + Vec2::new(6.0, 5.0),
+            Align2::LEFT_TOP,
+            "Sends",
+            FontId::proportional(SMALL),
+            DIM,
+        );
         if t.is_return() {
             // Pre/Post share the heading's row, on the right.
-            let r = Rect::from_min_max(pos2(area.right() - 68.0, area.top() + 2.0), pos2(area.right() - 4.0, area.top() + 18.0));
+            let r = Rect::from_min_max(
+                pos2(area.right() - 68.0, area.top() + 2.0),
+                pos2(area.right() - 4.0, area.top() + 18.0),
+            );
             let mut c = ui.child_ui(r, Layout::right_to_left(Align::Center));
             c.spacing_mut().item_spacing.x = 2.0;
-            for (pre, label, tip) in [(false, "Post", "Sends into this return tap their tracks after the fader"), (true, "Pre", "Sends into this return tap their tracks before the fader")] {
-                if toggle(&mut c, label, t.pre == pre).on_hover_text(tip).clicked() {
+            for (pre, label, tip) in [
+                (
+                    false,
+                    "Post",
+                    "Sends into this return tap their tracks after the fader",
+                ),
+                (
+                    true,
+                    "Pre",
+                    "Sends into this return tap their tracks before the fader",
+                ),
+            ] {
+                if toggle(&mut c, label, t.pre == pre)
+                    .on_hover_text(tip)
+                    .clicked()
+                {
                     studio::edit_track(st, id, |t| t.pre = pre);
                 }
             }
@@ -144,21 +237,53 @@ impl Mixer {
             let param = Param::Send(ret.id);
             let mut pos = t.value(param, beat);
             let db = automation::send_db(pos);
-            let tip = format!("Send to {letter} ({}): {} — drag; double-click for off", ret.name, db_text(db));
+            let tip = format!(
+                "Send to {letter} ({}): {} — drag; double-click for off",
+                ret.name,
+                db_text(db)
+            );
             if knob(ui, knob_r, &mut pos, Range::Unipolar, 0.0, &tip) {
                 studio::set_param(st, id, param, pos);
             }
             Auto::of(t, param).paint(&p, knob_r.right_top());
-            p.text(pos2(cx_, knob_r.bottom() + 6.0), Align2::CENTER_CENTER, letter.to_string(), FontId::proportional(10.5), if db > -70.0 { ROSE } else { ROSE.gamma_multiply(0.55) });
+            p.text(
+                pos2(cx_, knob_r.bottom() + 6.0),
+                Align2::CENTER_CENTER,
+                letter.to_string(),
+                FontId::proportional(10.5),
+                if db > -70.0 {
+                    ROSE
+                } else {
+                    ROSE.gamma_multiply(0.55)
+                },
+            );
         }
-        p.line_segment([area.left_bottom(), area.right_bottom()], Stroke::new(1.0, LINE));
+        p.line_segment(
+            [area.left_bottom(), area.right_bottom()],
+            Stroke::new(1.0, LINE),
+        );
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn mix(&mut self, ui: &mut egui::Ui, mix: Rect, t: &Track, number: usize, letter: Option<char>, s: &Snapshot, st: &Shared, cx: &Ctx) {
+    fn mix(
+        &mut self,
+        ui: &mut egui::Ui,
+        mix: Rect,
+        t: &Track,
+        number: usize,
+        letter: Option<char>,
+        s: &Snapshot,
+        st: &Shared,
+        cx: &Ctx,
+    ) {
         let id = t.id;
         // The engine's post-fader peak; tracks being recorded also show their input.
-        let peak = cx.meters.tracks.iter().find(|(tid, _)| *tid == id).map_or(0.0, |m| m.1);
+        let peak = cx
+            .meters
+            .tracks
+            .iter()
+            .find(|(tid, _)| *tid == id)
+            .map_or(0.0, |m| m.1);
         let mut level = self.meter(id, peak, ui.input(|i| i.time));
         if t.plugin_input.is_none() && s.rec_tracks.contains(&id) {
             level = level.max(cx.rec_db);
@@ -172,10 +297,18 @@ impl Mixer {
         let split = t.split_instrument();
         let mut vol = shown_db;
         let db_r = Rect::from_min_size(left.min, Vec2::new(48.0, 18.0));
-        let knob_r = Rect::from_center_size(pos2(left.center().x, db_r.bottom() + 19.0), Vec2::splat(28.0));
+        let knob_r = Rect::from_center_size(
+            pos2(left.center().x, db_r.bottom() + 19.0),
+            Vec2::splat(28.0),
+        );
         if let Some(ins) = split {
-            ui.painter().text(inner.center_top() + Vec2::new(0.0, 7.0), Align2::CENTER_TOP,
-                format!("{} stereo outs", ins.stereo_outputs), FontId::proportional(SMALL), TEAL);
+            ui.painter().text(
+                inner.center_top() + Vec2::new(0.0, 7.0),
+                Align2::CENTER_TOP,
+                format!("{} stereo outs", ins.stereo_outputs),
+                FontId::proportional(SMALL),
+                TEAL,
+            );
         } else {
             if db_box(ui, db_r, &mut vol) {
                 studio::set_param(st, id, Param::Volume, automation::volume_norm(vol));
@@ -191,32 +324,71 @@ impl Mixer {
         // never higher than just under the pan knob.
         let row_y = left.bottom() - 8.0;
         let num_h = (row_y - 10.0 - 4.0 - (knob_r.bottom() + 4.0)).clamp(16.0, 26.0);
-        let num = Rect::from_min_max(pos2(left.left() + 2.0, row_y - 10.0 - 4.0 - num_h), pos2(left.right() - 2.0, row_y - 10.0 - 4.0));
+        let num = Rect::from_min_max(
+            pos2(left.left() + 2.0, row_y - 10.0 - 4.0 - num_h),
+            pos2(left.right() - 2.0, row_y - 10.0 - 4.0),
+        );
         let on = !t.mute;
-        let r = ui.interact(num, ui.id().with("act"), Sense::click()).on_hover_text("Track on/off");
-        ui.painter().rect_filled(num, 2.0, if on { LIT } else { RAISE });
+        let r = ui
+            .interact(num, ui.id().with("act"), Sense::click())
+            .on_hover_text("Track on/off");
+        ui.painter()
+            .rect_filled(num, 2.0, if on { LIT } else { RAISE });
         ui.painter().rect_stroke(num, 2.0, Stroke::new(1.0, LINE));
         let label = letter.map_or(number.to_string(), |l| l.to_string());
-        ui.painter().text(num.center(), Align2::CENTER_CENTER, label, FontId::proportional(13.0), if on { GROUND } else { DIM });
+        ui.painter().text(
+            num.center(),
+            Align2::CENTER_CENTER,
+            label,
+            FontId::proportional(13.0),
+            if on { GROUND } else { DIM },
+        );
         if r.clicked() {
             studio::toggle_mute(st, id);
         }
         let half = (left.width() - 6.0) / 2.0;
-        let solo = Rect::from_min_size(pos2(left.left() + 2.0, row_y - 10.0), Vec2::new(if t.kind != Kind::Return { half } else { left.width() - 4.0 }, 18.0));
-        if square(ui, solo, "solo", t.solo, BLUE, "Solo (in place: sends to returns stay audible)", |p, r, ink| {
-            p.text(r.center(), Align2::CENTER_CENTER, "S", FontId::proportional(11.0), ink);
-        }) {
+        let solo = Rect::from_min_size(
+            pos2(left.left() + 2.0, row_y - 10.0),
+            Vec2::new(
+                if t.kind != Kind::Return {
+                    half
+                } else {
+                    left.width() - 4.0
+                },
+                18.0,
+            ),
+        );
+        if square(
+            ui,
+            solo,
+            "solo",
+            t.solo,
+            BLUE,
+            "Solo (in place: sends to returns stay audible)",
+            |p, r, ink| {
+                p.text(
+                    r.center(),
+                    Align2::CENTER_CENTER,
+                    "S",
+                    FontId::proportional(11.0),
+                    ink,
+                );
+            },
+        ) {
             studio::edit_track(st, id, |t| t.solo = !t.solo);
         }
         if t.kind != Kind::Return {
-            let arm = Rect::from_min_size(pos2(solo.right() + 2.0, solo.top()), Vec2::new(half, 18.0));
+            let arm =
+                Rect::from_min_size(pos2(solo.right() + 2.0, solo.top()), Vec2::new(half, 18.0));
             if square(ui, arm, "arm", t.arm, RED, "Record arm", |p, r, ink| {
                 p.circle_filled(r.center(), 3.5, ink);
             }) {
                 studio::toggle_arm(st, id);
             }
         }
-        if split.is_some() { return; }
+        if split.is_some() {
+            return;
+        }
         let mut vol = shown_db;
         if fader(ui, right, level, &mut vol, false) {
             studio::set_param(st, id, Param::Volume, automation::volume_norm(vol));

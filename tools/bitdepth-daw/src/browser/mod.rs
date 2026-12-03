@@ -29,7 +29,10 @@ const ROW_H: f32 = 18.0;
 #[derive(Clone, Debug, PartialEq)]
 pub enum Payload {
     Audio(PathBuf),
-    Plugin { id: String, name: String },
+    Plugin {
+        id: String,
+        name: String,
+    },
     /// An amp model (`.nam`, `.replica.json`): Replica plays it.
     Model(PathBuf),
     /// An impulse response for Replica's IR slot.
@@ -39,10 +42,14 @@ pub enum Payload {
 impl Payload {
     pub fn name(&self) -> String {
         match self {
-            Payload::Audio(p) => p.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
+            Payload::Audio(p) => p
+                .file_name()
+                .map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
             Payload::Plugin { name, .. } => name.clone(),
             Payload::Model(p) => crate::models::meta::file_title(p),
-            Payload::Ir(p) => p.file_stem().map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
+            Payload::Ir(p) => p
+                .file_stem()
+                .map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
         }
     }
 }
@@ -136,66 +143,97 @@ impl Browser {
         let all = places::places(Path::new(&s.folder), &crate::projects::captures(), &roots);
         let on_models = all.get(self.place) == Some(&Place::Models);
         self.place = self.place.min(all.len() - 1);
-        let frame = egui::Frame::none().fill(PANEL).stroke(Stroke::new(1.0, LINE)).inner_margin(egui::Margin::same(6.0));
-        egui::SidePanel::left("browser").resizable(true).default_width(250.0).min_width(180.0).frame(frame).show(ctx, |ui| {
-            ui.spacing_mut().item_spacing.y = 2.0;
-            ui.horizontal(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut self.query).hint_text("Search").desired_width(ui.available_width() - 58.0));
-                if ui.small_button("Rescan").on_hover_text("Read the folders again").clicked() {
-                    self.refresh();
-                }
-            });
-            ui.add_space(4.0);
-            let mut remove = None;
-            for (i, p) in all.iter().enumerate() {
-                let r = ui.selectable_label(self.place == i, RichText::new(p.name()).color(if self.place == i { FG } else { DIM }));
-                if r.clicked() {
-                    self.place = i;
-                }
-                if let Place::Folder { path, .. } = p {
-                    let r = r.on_hover_text(path.display().to_string());
-                    if roots.contains(path) {
-                        r.context_menu(|ui| {
-                            if ui.button("Remove from places").clicked() {
-                                remove = Some(path.clone());
-                                ui.close_menu();
-                            }
-                        });
+        let frame = egui::Frame::none()
+            .fill(PANEL)
+            .stroke(Stroke::new(1.0, LINE))
+            .inner_margin(egui::Margin::same(6.0));
+        egui::SidePanel::left("browser")
+            .resizable(true)
+            .default_width(250.0)
+            .min_width(180.0)
+            .frame(frame)
+            .show(ctx, |ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                ui.horizontal(|ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.query)
+                            .hint_text("Search")
+                            .desired_width(ui.available_width() - 58.0),
+                    );
+                    if ui
+                        .small_button("Rescan")
+                        .on_hover_text("Read the folders again")
+                        .clicked()
+                    {
+                        self.refresh();
+                    }
+                });
+                ui.add_space(4.0);
+                let mut remove = None;
+                for (i, p) in all.iter().enumerate() {
+                    let r = ui.selectable_label(
+                        self.place == i,
+                        RichText::new(p.name()).color(if self.place == i { FG } else { DIM }),
+                    );
+                    if r.clicked() {
+                        self.place = i;
+                    }
+                    if let Place::Folder { path, .. } = p {
+                        let r = r.on_hover_text(path.display().to_string());
+                        if roots.contains(path) {
+                            r.context_menu(|ui| {
+                                if ui.button("Remove from places").clicked() {
+                                    remove = Some(path.clone());
+                                    ui.close_menu();
+                                }
+                            });
+                        }
                     }
                 }
-            }
-            if !on_models && ui.small_button("+ Add folder…").on_hover_text("Add a sample folder to the places").clicked() {
-                if let Some(dir) = rfd::FileDialog::new().set_title("Add a Folder to the Browser").pick_folder() {
-                    let mut next = roots.clone();
-                    next.push(dir);
-                    err = self.set_roots(st, next).err();
-                }
-            }
-            if let Some(gone) = remove {
-                err = self.set_roots(st, roots.iter().filter(|r| **r != gone).cloned().collect()).err();
-            }
-            ui.separator();
-            egui::TopBottomPanel::bottom("browser-footer").frame(egui::Frame::none()).show_inside(ui, |ui| {
-                if let Some(e) = self.footer(ui, st) {
-                    err = Some(e);
-                }
-            });
-            let scroll = egui::ScrollArea::vertical().auto_shrink([false, false]);
-            match all[self.place].clone() {
-                Place::Plugins => {
-                    scroll.show(ui, |ui| self.plugins(ui, st));
-                }
-                Place::Models => {
-                    if let Some(e) = scroll.show(ui, |ui| self.models(ui, st, s)).inner {
-                        err = Some(e);
+                if !on_models
+                    && ui
+                        .small_button("+ Add folder…")
+                        .on_hover_text("Add a sample folder to the places")
+                        .clicked()
+                {
+                    if let Some(dir) = rfd::FileDialog::new()
+                        .set_title("Add a Folder to the Browser")
+                        .pick_folder()
+                    {
+                        let mut next = roots.clone();
+                        next.push(dir);
+                        err = self.set_roots(st, next).err();
                     }
                 }
-                Place::Folder { path, .. } if self.query.trim().is_empty() => {
-                    scroll.show(ui, |ui| self.tree(ui, &path, 0, s));
+                if let Some(gone) = remove {
+                    err = self
+                        .set_roots(st, roots.iter().filter(|r| **r != gone).cloned().collect())
+                        .err();
                 }
-                Place::Folder { path, .. } => self.search(ui, scroll, &path, s),
-            }
-        });
+                ui.separator();
+                egui::TopBottomPanel::bottom("browser-footer")
+                    .frame(egui::Frame::none())
+                    .show_inside(ui, |ui| {
+                        if let Some(e) = self.footer(ui, st) {
+                            err = Some(e);
+                        }
+                    });
+                let scroll = egui::ScrollArea::vertical().auto_shrink([false, false]);
+                match all[self.place].clone() {
+                    Place::Plugins => {
+                        scroll.show(ui, |ui| self.plugins(ui, st));
+                    }
+                    Place::Models => {
+                        if let Some(e) = scroll.show(ui, |ui| self.models(ui, st, s)).inner {
+                            err = Some(e);
+                        }
+                    }
+                    Place::Folder { path, .. } if self.query.trim().is_empty() => {
+                        scroll.show(ui, |ui| self.tree(ui, &path, 0, s));
+                    }
+                    Place::Folder { path, .. } => self.search(ui, scroll, &path, s),
+                }
+            });
         err
     }
 
@@ -210,26 +248,64 @@ impl Browser {
         let mut err = None;
         ui.horizontal(|ui| {
             ui.label(RichText::new("Preview").color(DIM));
-            let r = ui.add(egui::Slider::new(&mut self.level_db, -60.0..=0.0).suffix(" dB").show_value(true));
+            let r = ui.add(
+                egui::Slider::new(&mut self.level_db, -60.0..=0.0)
+                    .suffix(" dB")
+                    .show_value(true),
+            );
             if r.drag_stopped() || (r.changed() && !r.dragged()) {
                 err = studio::set_preview_level(st, self.level_db).err();
             }
-            if self.preview.file.is_some() && ui.small_button("■").on_hover_text("Stop the preview").clicked() {
+            if self.preview.file.is_some()
+                && ui
+                    .small_button("■")
+                    .on_hover_text("Stop the preview")
+                    .clicked()
+            {
                 self.preview.stop();
             }
         });
         if !self.imports.is_empty() {
-            ui.label(RichText::new(format!("Importing {} file{}…", self.imports.len(), if self.imports.len() == 1 { "" } else { "s" })).color(AMBER));
+            ui.label(
+                RichText::new(format!(
+                    "Importing {} file{}…",
+                    self.imports.len(),
+                    if self.imports.len() == 1 { "" } else { "s" }
+                ))
+                .color(AMBER),
+            );
         }
         err
     }
 
     /// One file or folder row; files preview on click and drag out.
-    fn row(&mut self, ui: &mut egui::Ui, e: &Entry, depth: usize, detail: Option<&str>, s: &Snapshot) {
+    fn row(
+        &mut self,
+        ui: &mut egui::Ui,
+        e: &Entry,
+        depth: usize,
+        detail: Option<&str>,
+        s: &Snapshot,
+    ) {
         let playing = self.preview.file.as_deref() == Some(e.path.as_path());
         let open = self.expanded.contains(&e.path);
-        let icon = if e.dir { if open { "▾ " } else { "▸ " } } else { "♪ " };
-        let mut text = RichText::new(format!("{}{icon}{}", "   ".repeat(depth), e.name)).color(if playing { TEAL } else if e.dir { FG } else { DIM });
+        let icon = if e.dir {
+            if open {
+                "▾ "
+            } else {
+                "▸ "
+            }
+        } else {
+            "♪ "
+        };
+        let mut text =
+            RichText::new(format!("{}{icon}{}", "   ".repeat(depth), e.name)).color(if playing {
+                TEAL
+            } else if e.dir {
+                FG
+            } else {
+                DIM
+            });
         if !e.dir {
             text = text.monospace().size(11.5);
         }
@@ -237,7 +313,11 @@ impl Browser {
         let r = ui
             .horizontal(|ui| {
                 ui.set_min_height(ROW_H);
-                ui.add(egui::Label::new(text).truncate(true).sense(Sense::click_and_drag()))
+                ui.add(
+                    egui::Label::new(text)
+                        .truncate(true)
+                        .sense(Sense::click_and_drag()),
+                )
             })
             .inner;
         let r = match detail {
@@ -251,7 +331,11 @@ impl Browser {
             return;
         }
         if r.clicked() {
-            if playing { self.preview.stop() } else { self.preview.play(&e.path, s) }
+            if playing {
+                self.preview.stop()
+            } else {
+                self.preview.play(&e.path, s)
+            }
         }
         if r.drag_started() {
             self.dragging = Some(Payload::Audio(e.path.clone()));
@@ -259,7 +343,11 @@ impl Browser {
     }
 
     fn tree(&mut self, ui: &mut egui::Ui, dir: &Path, depth: usize, s: &Snapshot) {
-        let entries = self.listings.entry(dir.to_path_buf()).or_insert_with(|| places::list(dir)).clone();
+        let entries = self
+            .listings
+            .entry(dir.to_path_buf())
+            .or_insert_with(|| places::list(dir))
+            .clone();
         if entries.is_empty() && depth == 0 {
             ui.label(RichText::new("No audio here yet.").color(DIM));
         }
@@ -292,24 +380,59 @@ impl Browser {
         }
         let Index::Ready(all) = index else { return };
         let query = self.query.clone();
-        let hits: Vec<Entry> = all.iter().filter(|e| places::matches(&e.path.strip_prefix(root).unwrap_or(&e.path).to_string_lossy(), &query)).cloned().collect();
-        ui.label(RichText::new(format!("{} found", hits.len())).small().color(DIM));
+        let hits: Vec<Entry> = all
+            .iter()
+            .filter(|e| {
+                places::matches(
+                    &e.path
+                        .strip_prefix(root)
+                        .unwrap_or(&e.path)
+                        .to_string_lossy(),
+                    &query,
+                )
+            })
+            .cloned()
+            .collect();
+        ui.label(
+            RichText::new(format!("{} found", hits.len()))
+                .small()
+                .color(DIM),
+        );
         // Only the rows on screen are laid out (a library holds thousands).
         scroll.show_rows(ui, ROW_H, hits.len(), |ui, range| {
             for e in &hits[range] {
-                let dir = e.path.parent().and_then(|p| p.strip_prefix(root).ok()).map(|p| p.display().to_string()).unwrap_or_default();
+                let dir = e
+                    .path
+                    .parent()
+                    .and_then(|p| p.strip_prefix(root).ok())
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_default();
                 self.row(ui, e, 0, Some(&dir), s);
             }
         });
     }
 
     fn plugins(&mut self, ui: &mut egui::Ui, st: &Shared) {
-        let list = self.plugins.get_or_insert_with(|| studio::installed(st)).clone();
-        for p in list.iter().filter(|p| places::matches(&format!("{} {}", p.name, p.vendor), &self.query)) {
+        let list = self
+            .plugins
+            .get_or_insert_with(|| studio::installed(st))
+            .clone();
+        for p in list
+            .iter()
+            .filter(|p| places::matches(&format!("{} {}", p.name, p.vendor), &self.query))
+        {
             let label = RichText::new(p.name.clone()).color(if p.bitdepth { TEAL } else { FG });
-            let r = ui.add(egui::Label::new(label).truncate(true).sense(Sense::drag())).on_hover_text(format!("{} · {}\nDrag onto a track to insert it.", p.vendor, p.format));
+            let r = ui
+                .add(egui::Label::new(label).truncate(true).sense(Sense::drag()))
+                .on_hover_text(format!(
+                    "{} · {}\nDrag onto a track to insert it.",
+                    p.vendor, p.format
+                ));
             if r.drag_started() {
-                self.dragging = Some(Payload::Plugin { id: p.id.clone(), name: p.name.clone() });
+                self.dragging = Some(Payload::Plugin {
+                    id: p.id.clone(),
+                    name: p.name.clone(),
+                });
             }
         }
     }

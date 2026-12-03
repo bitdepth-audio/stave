@@ -130,7 +130,11 @@ impl<I: Interpolator> Radiator<I> {
             rotor,
             directivity,
             mics: [Mic::at(60.0, 1.0), Mic::at(-60.0, 1.0)],
-            walls: [Wall { angle: 0.0, distance: 1.0, reflection: 0.0 }; MAX_WALLS],
+            walls: [Wall {
+                angle: 0.0,
+                distance: 1.0,
+                reflection: 0.0,
+            }; MAX_WALLS],
             wall_count: 0,
             sample_rate: 48_000.0,
             rate: f64::from(rotor.slow.get()),
@@ -193,7 +197,9 @@ impl<I: Interpolator> Radiator<I> {
     /// `prepare` sized.
     pub fn set_mic(&mut self, i: usize, mic: Mic) -> bool {
         let farthest = self.farthest_wall(&self.walls[..self.wall_count]);
-        if !(mic.distance > self.rotor.radius && self.path_bound(mic.distance, farthest) <= self.reach) {
+        if !(mic.distance > self.rotor.radius
+            && self.path_bound(mic.distance, farthest) <= self.reach)
+        {
             self.refused += 1;
             return false;
         }
@@ -218,7 +224,10 @@ impl<I: Interpolator> Radiator<I> {
     }
 
     fn farthest_wall(&self, walls: &[Wall]) -> f64 {
-        walls.iter().map(|w| w.distance).fold(self.rotor.radius, f64::max)
+        walls
+            .iter()
+            .map(|w| w.distance)
+            .fold(self.rotor.radius, f64::max)
     }
 
     /// The longest path, m, to a microphone `mic` away with walls out to
@@ -245,7 +254,9 @@ impl<I: Interpolator> Radiator<I> {
         self.fall_step = step(self.rotor.fall);
         self.pole = self.directivity.pole(fs) as f32;
         let room = self.mics.iter().map(|m| m.distance).fold(ROOM, f64::max);
-        let wall = self.farthest_wall(&self.walls[..self.wall_count]).max(WALL_ROOM);
+        let wall = self
+            .farthest_wall(&self.walls[..self.wall_count])
+            .max(WALL_ROOM);
         self.reach = self.path_bound(room, wall);
         let samples = (self.reach / SPEED_OF_SOUND * fs).ceil() as usize + I::NEWER + I::OLDER + 8;
         self.low.allocate(samples);
@@ -290,7 +301,11 @@ impl<I: Interpolator> Radiator<I> {
     /// Advance the rotor one sample.
     #[inline]
     fn spin(&mut self) {
-        let step = if self.target.abs() > self.rate.abs() { self.rise_step } else { self.fall_step };
+        let step = if self.target.abs() > self.rate.abs() {
+            self.rise_step
+        } else {
+            self.fall_step
+        };
         let next = self.rate + (self.target - self.rate) * step;
         let t = 1.0 / self.sample_rate;
         let sign = if self.rotor.clockwise { -1.0 } else { 1.0 };
@@ -329,11 +344,17 @@ impl<I: Interpolator> Radiator<I> {
                 }
                 self.delays[i][j] = d;
                 let (dist, cos_phi) = geometry;
-                let reflection = if j == 0 { 1.0 } else { f64::from(self.walls[j - 1].reflection) };
+                let reflection = if j == 0 {
+                    1.0
+                } else {
+                    f64::from(self.walls[j - 1].reflection)
+                };
                 let level = reflection * near / dist;
                 let lo = f64::from(self.low.interpolated(d as f32));
                 let hi = f64::from(self.high.interpolated(d as f32));
-                sum += level * (self.directivity.low.gain(cos_phi) * lo + self.directivity.high.gain(cos_phi) * hi);
+                sum += level
+                    * (self.directivity.low.gain(cos_phi) * lo
+                        + self.directivity.high.gain(cos_phi) * hi);
             }
             *o = sum as f32;
         }

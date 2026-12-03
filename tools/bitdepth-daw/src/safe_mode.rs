@@ -33,15 +33,24 @@ pub struct Blocklist {
 impl Blocklist {
     /// Read the blocklist, adding the plugin a crash left in the breadcrumb.
     pub fn load() -> Blocklist {
-        let mut plugins: Vec<String> = fs::read(blocklist_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        let just_blocked = fs::read_to_string(breadcrumb()).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+        let mut plugins: Vec<String> = fs::read(blocklist_path())
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+        let just_blocked = fs::read_to_string(breadcrumb())
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
         if let Some(p) = &just_blocked {
             if !plugins.contains(p) {
                 plugins.push(p.clone());
             }
             let _ = fs::remove_file(breadcrumb());
         }
-        let list = Blocklist { plugins, just_blocked };
+        let list = Blocklist {
+            plugins,
+            just_blocked,
+        };
         list.save();
         list
     }

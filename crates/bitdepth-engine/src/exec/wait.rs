@@ -27,7 +27,9 @@ pub enum WaitStrategy {
 
 impl WaitStrategy {
     /// Tracktion-style hybrid with a quarter-period spin window.
-    pub const HYBRID: Self = Self::SpinThenPark { spin_fraction: 0.25 };
+    pub const HYBRID: Self = Self::SpinThenPark {
+        spin_fraction: 0.25,
+    };
 
     /// Whether this strategy may park, so publishers must wake sleepers.
     pub(crate) fn parks(self) -> bool {
@@ -51,7 +53,8 @@ const YIELD_AFTER: Duration = Duration::from_micros(20);
 /// Block worker `me` until the work sequence moves past `seen` or the
 /// pool shuts down.
 pub(crate) fn wait_for_work(sh: &PoolShared, me: usize, seen: u64) {
-    let changed = || sh.work_seq.load(Ordering::SeqCst) != seen || sh.shutdown.load(Ordering::Relaxed);
+    let changed =
+        || sh.work_seq.load(Ordering::SeqCst) != seen || sh.shutdown.load(Ordering::Relaxed);
     match sh.wait {
         WaitStrategy::Spin => {
             while !changed() {

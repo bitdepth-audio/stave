@@ -101,10 +101,16 @@ impl Spec {
                     .1
                     .push(line);
             } else {
-                return Err(format!("line {}: expected `role NAME` or an indented key", n + 1));
+                return Err(format!(
+                    "line {}: expected `role NAME` or an indented key",
+                    n + 1
+                ));
             }
         }
-        let roles: Vec<Role> = blocks.iter().map(|(n, lines)| role(lines).map_err(|e| format!("role at line {n}: {e}"))).collect::<Result<_, _>>()?;
+        let roles: Vec<Role> = blocks
+            .iter()
+            .map(|(n, lines)| role(lines).map_err(|e| format!("role at line {n}: {e}")))
+            .collect::<Result<_, _>>()?;
         for (i, r) in roles.iter().enumerate() {
             if roles[..i].iter().any(|o| o.name == r.name) {
                 return Err(format!("role {} twice", r.name));
@@ -115,7 +121,11 @@ impl Spec {
 }
 
 fn role(lines: &[&str]) -> Result<Role, String> {
-    let name = lines[0].strip_prefix("role ").unwrap_or_default().trim().to_string();
+    let name = lines[0]
+        .strip_prefix("role ")
+        .unwrap_or_default()
+        .trim()
+        .to_string();
     if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
         return Err(format!("role name `{name}`: letters, digits and _"));
     }
@@ -136,7 +146,10 @@ fn role(lines: &[&str]) -> Result<Role, String> {
     for line in &lines[1..] {
         let (key, value) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
         let value = value.trim();
-        let number = |v: &str| v.parse::<f64>().map_err(|_| format!("{key}: not a number: {v}"));
+        let number = |v: &str| {
+            v.parse::<f64>()
+                .map_err(|_| format!("{key}: not a number: {v}"))
+        };
         match key {
             "about" => r.about = value.into(),
             "instrument" => r.instrument = value.into(),
@@ -156,7 +169,10 @@ fn role(lines: &[&str]) -> Result<Role, String> {
             }
             "count" => r.count = number(value)? as usize,
             "excerpt" => {
-                let v: Vec<f64> = value.split_whitespace().map(number).collect::<Result<_, _>>()?;
+                let v: Vec<f64> = value
+                    .split_whitespace()
+                    .map(number)
+                    .collect::<Result<_, _>>()?;
                 let [start, len] = v[..] else {
                     return Err("excerpt: START SECONDS".into());
                 };
@@ -175,7 +191,9 @@ fn role(lines: &[&str]) -> Result<Role, String> {
 fn select(value: &str) -> Result<Select, String> {
     let mut parts = value.split(';').map(str::trim);
     let head = parts.next().unwrap_or_default();
-    let (kind, arg) = head.split_once(char::is_whitespace).ok_or(format!("select `{head}`: KIND ARG"))?;
+    let (kind, arg) = head
+        .split_once(char::is_whitespace)
+        .ok_or(format!("select `{head}`: KIND ARG"))?;
     let arg = arg.trim().to_string();
     let source = match kind {
         "file" => Source::File(arg),
@@ -186,8 +204,13 @@ fn select(value: &str) -> Result<Select, String> {
     };
     let mut f = Filters::default();
     for p in parts.filter(|p| !p.is_empty()) {
-        let (k, v) = p.split_once('=').ok_or(format!("filter `{p}`: key=value"))?;
-        let n = |v: &str| v.parse::<f64>().map_err(|_| format!("{k}: not a number: {v}"));
+        let (k, v) = p
+            .split_once('=')
+            .ok_or(format!("filter `{p}`: key=value"))?;
+        let n = |v: &str| {
+            v.parse::<f64>()
+                .map_err(|_| format!("{k}: not a number: {v}"))
+        };
         match k.trim() {
             "name" => f.name = Some(v.into()),
             "kind" => f.kind = Some(v.into()),
@@ -234,9 +257,26 @@ mod tests {
         assert!(s.roles.len() >= 10);
         for r in &s.roles {
             assert!(!r.about.is_empty() && !r.used_by.is_empty(), "{}", r.name);
-            assert!(r.required || r.fill.is_some() || r.selects.iter().any(|s| matches!(s.source, Source::Manifest(_))), "{}", r.name);
+            assert!(
+                r.required
+                    || r.fill.is_some()
+                    || r.selects
+                        .iter()
+                        .any(|s| matches!(s.source, Source::Manifest(_))),
+                "{}",
+                r.name
+            );
         }
-        for role in ["guitar_di", "bass_di", "drums_loop", "mix_bus", "vocal", "piano", "synth_pad", "transients"] {
+        for role in [
+            "guitar_di",
+            "bass_di",
+            "drums_loop",
+            "mix_bus",
+            "vocal",
+            "piano",
+            "synth_pad",
+            "transients",
+        ] {
             assert!(s.role(role).is_some(), "{role}");
         }
     }
@@ -254,9 +294,22 @@ mod tests {
         assert_eq!(r.selects[0].filters.name.as_deref(), Some("*GTR*.wav"));
         assert_eq!(r.selects[0].filters.min_seconds, Some(10.0));
         assert_eq!(r.selects[1].source, Source::Set("kicks".into()));
-        assert_eq!((r.combine, r.count, r.excerpt), (Some(2), 3, Some((30.0, 20.0))));
+        assert_eq!(
+            (r.combine, r.count, r.excerpt),
+            (Some(2), 3, Some((30.0, 20.0)))
+        );
         // The digest is of the role's own lines (the same as scripts/corpus.py).
-        let lines = ["role a", "about x", "used-by C13 M4", "required yes", "select manifest Stems/*; name=*GTR*.wav; min-seconds=10", "select set kicks", "combine sum 2", "count 3", "excerpt 30 20"];
+        let lines = [
+            "role a",
+            "about x",
+            "used-by C13 M4",
+            "required yes",
+            "select manifest Stems/*; name=*GTR*.wav; min-seconds=10",
+            "select set kicks",
+            "combine sum 2",
+            "count 3",
+            "excerpt 30 20",
+        ];
         assert_eq!(r.digest, sha256::hex(lines.join("\n").as_bytes()));
         assert!(Spec::parse("role a\n  select set x\n").is_err(), "no count");
         assert!(Spec::parse("role a\n  frob 1\n").is_err());

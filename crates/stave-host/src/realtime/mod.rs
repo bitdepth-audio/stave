@@ -63,7 +63,9 @@ mod transport;
 pub use block::Block;
 pub use controller::{ControlPort, Controller};
 pub use editor_owner::EditorOwner;
-pub use expression::{Expression, ExpressionKind, VST3_AFTER_TOUCH, VST3_CONTROLLERS, VST3_PITCH_BEND};
+pub use expression::{
+    Expression, ExpressionKind, VST3_AFTER_TOUCH, VST3_CONTROLLERS, VST3_PITCH_BEND,
+};
 pub use notices::Notices;
 pub use param_change::ParamChange;
 pub use param_info::ParamInfo;

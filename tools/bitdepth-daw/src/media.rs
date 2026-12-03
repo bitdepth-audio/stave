@@ -9,10 +9,10 @@ pub mod file;
 pub mod pitch;
 pub mod stream;
 pub mod waveform;
-use waveform::Peaks;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
+use waveform::Peaks;
 
 pub use file::Span;
 pub use stream::Audio;
@@ -39,7 +39,6 @@ impl Media {
         let b = (((from + len) * per_s).ceil() as usize).clamp(a, count);
         a..b
     }
-
 }
 
 /// Every loaded file, by its name in the project folder.
@@ -50,11 +49,23 @@ pub fn load(dir: &Path, file: &str) -> Result<Arc<Media>, String> {
     let layout = file::Layout::open(&dir.join(file)).map_err(|e| format!("{file}: {e}"))?;
     let (rate, frames) = (layout.rate, layout.frames);
     let spans = layout.spans.clone().map(Arc::from);
-    Ok(Arc::new(Media { seconds: frames as f64 / f64::from(rate), rate, peaks: Default::default(), audio: Audio::streamed(layout), spans }))
+    Ok(Arc::new(Media {
+        seconds: frames as f64 / f64::from(rate),
+        rate,
+        peaks: Default::default(),
+        audio: Audio::streamed(layout),
+        spans,
+    }))
 }
 
 /// Audio made in the app, held in memory. The arrangement requests display peaks as needed.
 pub fn from_channels(channels: Vec<Vec<f32>>, rate: u32) -> Arc<Media> {
     let n = channels.first().map_or(0, Vec::len);
-    Arc::new(Media { seconds: n as f64 / f64::from(rate), rate, peaks: Default::default(), audio: Audio::resident(channels), spans: None })
+    Arc::new(Media {
+        seconds: n as f64 / f64::from(rate),
+        rate,
+        peaks: Default::default(),
+        audio: Audio::resident(channels),
+        spans: None,
+    })
 }

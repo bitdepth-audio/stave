@@ -23,7 +23,9 @@ use std::sync::{Arc, Mutex};
 use stave::__export::Shell;
 use stave::params::{AnyParam, ParamId, Params};
 use stave::process::{ParamBlock, ParamChange, ParamChangeKind};
-use stave::{Block, Environment, Event, InputBuffer, Layout, OutputBuffer, Plugin, Telemetry, Transport};
+use stave::{
+    Block, Environment, Event, InputBuffer, Layout, OutputBuffer, Plugin, Telemetry, Transport,
+};
 use stave_core::runtime::Erased;
 use stave_core::state::{self, StateStore};
 use stave_host::drive::Driver;
@@ -96,7 +98,12 @@ impl<P: Plugin> HarnessBuilder<P> {
         self
     }
     pub fn build(self) -> PluginHarness<P> {
-        assert!(P::LAYOUTS.contains(&self.layout), "{} does not declare the layout {:?}", P::INFO.name, self.layout);
+        assert!(
+            P::LAYOUTS.contains(&self.layout),
+            "{} does not declare the layout {:?}",
+            P::INFO.name,
+            self.layout
+        );
         let telemetry = Telemetry::new();
         let shell = <Shell<P> as Erased>::new(&telemetry);
         let mut h = PluginHarness {
@@ -135,7 +142,9 @@ impl ParamName for ParamId {
 
 impl ParamName for &str {
     fn lookup<'t>(&self, table: &'t dyn Params) -> Option<&'t dyn AnyParam> {
-        (0..table.count()).filter_map(|i| table.by_index(i)).find(|p| p.meta().name.eq_ignore_ascii_case(self))
+        (0..table.count())
+            .filter_map(|i| table.by_index(i))
+            .find(|p| p.meta().name.eq_ignore_ascii_case(self))
     }
 }
 
@@ -143,7 +152,10 @@ impl<P: Plugin> PluginHarness<P> {
     /// Build the plugin on its preferred layout, allocate buffers, and
     /// prepare it at `sample_rate` for blocks of `block_size`.
     pub fn new(sample_rate: f32, block_size: usize) -> Self {
-        Self::builder().sample_rate(sample_rate).block_size(block_size).build()
+        Self::builder()
+            .sample_rate(sample_rate)
+            .block_size(block_size)
+            .build()
     }
 
     /// Choose the rate, block size, layout and starting values.
@@ -168,7 +180,12 @@ impl<P: Plugin> PluginHarness<P> {
         self.block_size = block_size;
         self.input_buffers = chans(l.input_channels());
         self.output_buffers = chans(l.output_channels());
-        self.aux_buffers = l.aux.iter().take(MAX_AUX).map(|a| chans(a.channels.count())).collect();
+        self.aux_buffers = l
+            .aux
+            .iter()
+            .take(MAX_AUX)
+            .map(|a| chans(a.channels.count()))
+            .collect();
         self.in_ptrs = vec![core::ptr::null_mut(); l.input_channels()].into_boxed_slice();
         self.out_ptrs = vec![core::ptr::null_mut(); l.output_channels()].into_boxed_slice();
         let aux_chans = self.aux_buffers.iter().map(Vec::len).sum();
@@ -227,7 +244,8 @@ impl<P: Plugin> PluginHarness<P> {
 
     fn param(&self, name: impl ParamName) -> &dyn AnyParam {
         let table: &dyn Params = &**self.shell.params();
-        name.lookup(table).unwrap_or_else(|| panic!("{}: no such parameter", P::INFO.name))
+        name.lookup(table)
+            .unwrap_or_else(|| panic!("{}: no such parameter", P::INFO.name))
     }
 
     /// Set a parameter as automation does (smoothed), in its own units.
@@ -293,14 +311,26 @@ impl<P: Plugin> PluginHarness<P> {
     /// Process the first `frames` (≤ `block_size`, 0 allowed) of the
     /// buffers: hosts send short and empty blocks.
     pub fn process_frames(&mut self, frames: usize, changes: &[ParamChange], events: &[Event]) {
-        assert!(frames <= self.block_size, "{frames} frames in blocks of {}", self.block_size);
+        assert!(
+            frames <= self.block_size,
+            "{frames} frames in blocks of {}",
+            self.block_size
+        );
         for c in changes.iter().filter(|c| c.kind == ParamChangeKind::Value) {
             if let Some(p) = self.shell.params().by_id(c.id) {
                 p.set_value(c.value);
             }
         }
-        let input = InputBuffer::from_slices(&mut self.in_ptrs, self.input_buffers.iter().map(|c| &**c), frames);
-        let output = OutputBuffer::from_slices(&mut self.out_ptrs, self.output_buffers.iter_mut().map(|c| &mut **c), frames);
+        let input = InputBuffer::from_slices(
+            &mut self.in_ptrs,
+            self.input_buffers.iter().map(|c| &**c),
+            frames,
+        );
+        let output = OutputBuffer::from_slices(
+            &mut self.out_ptrs,
+            self.output_buffers.iter_mut().map(|c| &mut **c),
+            frames,
+        );
         let mut aux: [InputBuffer<'_>; MAX_AUX] = core::array::from_fn(|_| InputBuffer::empty());
         let mut slots: &mut [*mut f32] = &mut self.aux_ptrs;
         for (bus, chans) in self.aux_buffers.iter().enumerate() {
@@ -342,7 +372,12 @@ impl<P: Plugin> PluginHarness<P> {
     pub fn save(&self) -> Vec<u8> {
         let extra = self.shell.save();
         let table = self.table();
-        state::save(&*table, P::STATE_VERSION, &extra, &self.store.lock().unwrap_or_else(|p| p.into_inner()))
+        state::save(
+            &*table,
+            P::STATE_VERSION,
+            &extra,
+            &self.store.lock().unwrap_or_else(|p| p.into_inner()),
+        )
     }
 
     /// Load a saved state; on an error nothing changes.
@@ -361,7 +396,12 @@ impl<P: Plugin> PluginHarness<P> {
 
 /// A change of parameter `id` to `value` (plain) at `frame` of a block.
 pub fn change(id: ParamId, frame: usize, value: f64) -> ParamChange {
-    ParamChange { id, frame, value, kind: ParamChangeKind::Value }
+    ParamChange {
+        id,
+        frame,
+        value,
+        kind: ParamChangeKind::Value,
+    }
 }
 
 #[cfg(test)]

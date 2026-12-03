@@ -149,7 +149,9 @@ mod tests {
     fn higher_orders_weigh_more_at_equal_thd() {
         let eps = 0.01;
         let cheb = |k: i32, x: f64| (f64::from(k) * x.clamp(-1.0, 1.0).acos()).cos();
-        let gm: Vec<f64> = (2..=7).map(|k| GedLee::of_curve(|x| x + eps * cheb(k, x)).gm).collect();
+        let gm: Vec<f64> = (2..=7)
+            .map(|k| GedLee::of_curve(|x| x + eps * cheb(k, x)).gm)
+            .collect();
         assert!(gm.windows(2).all(|w| w[1] > w[0]), "{gm:?}");
     }
 

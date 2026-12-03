@@ -83,19 +83,44 @@ pub fn encode_query(q: &str) -> String {
 
 /// The request a tool call asks for: (method, URL, body).
 fn request(api: &str, input: &Value) -> Result<(String, String, Option<String>), String> {
-    let s = |k: &str| input.get(k).and_then(Value::as_str).unwrap_or("").trim().to_string();
+    let s = |k: &str| {
+        input
+            .get(k)
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string()
+    };
     let method = s("method").to_uppercase();
-    let method = if method.is_empty() { "GET".to_string() } else { method };
+    let method = if method.is_empty() {
+        "GET".to_string()
+    } else {
+        method
+    };
     if method != "GET" && method != "POST" {
         return Err(format!("method must be GET or POST, not `{method}`"));
     }
     let path = s("path");
-    let (path, inline) = path.split_once('?').map_or((path.clone(), String::new()), |(p, q)| (p.to_string(), q.to_string()));
+    let (path, inline) = path
+        .split_once('?')
+        .map_or((path.clone(), String::new()), |(p, q)| {
+            (p.to_string(), q.to_string())
+        });
     if !path.starts_with('/') || path.contains("..") || path.contains(char::is_whitespace) {
-        return Err(format!("path must be an API path like /api/state, not `{path}`"));
+        return Err(format!(
+            "path must be an API path like /api/state, not `{path}`"
+        ));
     }
-    let query = [inline, s("query").trim_start_matches('?').to_string()].into_iter().filter(|q| !q.is_empty()).collect::<Vec<_>>().join("&");
-    let url = if query.is_empty() { format!("{api}{path}") } else { format!("{api}{path}?{}", encode_query(&query)) };
+    let query = [inline, s("query").trim_start_matches('?').to_string()]
+        .into_iter()
+        .filter(|q| !q.is_empty())
+        .collect::<Vec<_>>()
+        .join("&");
+    let url = if query.is_empty() {
+        format!("{api}{path}")
+    } else {
+        format!("{api}{path}?{}", encode_query(&query))
+    };
     let body = Some(s("body")).filter(|b| !b.is_empty());
     Ok((method, url, body))
 }
@@ -104,10 +129,18 @@ fn request(api: &str, input: &Value) -> Result<(String, String, Option<String>),
 pub fn call(api: &str, input: &Value) -> (String, bool) {
     let r = request(api, input).and_then(|(m, url, body)| curl::call(&m, &url, body.as_deref()));
     match r {
-        Ok(body) if body.chars().count() > MAX_RESULT => (format!("{}… (cut at {MAX_RESULT} characters)", body.chars().take(MAX_RESULT).collect::<String>()), false),
+        Ok(body) if body.chars().count() > MAX_RESULT => (
+            format!(
+                "{}… (cut at {MAX_RESULT} characters)",
+                body.chars().take(MAX_RESULT).collect::<String>()
+            ),
+            false,
+        ),
         Ok(body) if body.trim().is_empty() => ("(empty response)".into(), false),
         Ok(body) => {
-            let failed = serde_json::from_str::<Value>(&body).ok().is_some_and(|v| v.get("error").is_some());
+            let failed = serde_json::from_str::<Value>(&body)
+                .ok()
+                .is_some_and(|v| v.get("error").is_some());
             (body, failed)
         }
         Err(e) => (e, true),
@@ -121,9 +154,21 @@ mod tests {
     #[test]
     fn tool_calls_become_requests_to_the_local_api() {
         let api = "http://127.0.0.1:7350";
-        let (m, url, body) = request(api, &json!({"method": "post", "path": "/api/rename", "query": "track=2&name=Lead Vox"})).unwrap();
-        assert_eq!((m.as_str(), url.as_str(), body), ("POST", "http://127.0.0.1:7350/api/rename?track=2&name=Lead%20Vox", None));
-        let (_, url, _) = request(api, &json!({"method": "GET", "path": "/api/plugin?uid=4"})).unwrap();
+        let (m, url, body) = request(
+            api,
+            &json!({"method": "post", "path": "/api/rename", "query": "track=2&name=Lead Vox"}),
+        )
+        .unwrap();
+        assert_eq!(
+            (m.as_str(), url.as_str(), body),
+            (
+                "POST",
+                "http://127.0.0.1:7350/api/rename?track=2&name=Lead%20Vox",
+                None
+            )
+        );
+        let (_, url, _) =
+            request(api, &json!({"method": "GET", "path": "/api/plugin?uid=4"})).unwrap();
         assert_eq!(url, "http://127.0.0.1:7350/api/plugin?uid=4");
         assert!(request(api, &json!({"method": "DELETE", "path": "/api/state"})).is_err());
         assert!(request(api, &json!({"method": "GET", "path": "http://evil/"})).is_err());
@@ -132,8 +177,16 @@ mod tests {
 
     #[test]
     fn the_prompt_names_bloom_the_api_and_its_help() {
-        let p = system_prompt("http://127.0.0.1:7350", "Bloom engine API: GET /api/state", Via::Curl);
-        assert!(p.contains("inside Bloom") && p.contains("http://127.0.0.1:7350/api/state") && p.ends_with("Bloom engine API: GET /api/state"));
+        let p = system_prompt(
+            "http://127.0.0.1:7350",
+            "Bloom engine API: GET /api/state",
+            Via::Curl,
+        );
+        assert!(
+            p.contains("inside Bloom")
+                && p.contains("http://127.0.0.1:7350/api/state")
+                && p.ends_with("Bloom engine API: GET /api/state")
+        );
         assert_eq!(anthropic_tool()["name"], "bloom");
         assert_eq!(openai_tool()["function"]["name"], "bloom");
     }

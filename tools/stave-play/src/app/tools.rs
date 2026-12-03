@@ -18,7 +18,9 @@ use std::time::Instant;
 
 use serde_json::{Map, Value};
 use stave_host::param::Param;
-use stave_tools::{Cancel, CommandInfo as ToolInfo, Context, Outcome, Progress, Registry, Status, Workspace};
+use stave_tools::{
+    Cancel, CommandInfo as ToolInfo, Context, Outcome, Progress, Registry, Status, Workspace,
+};
 
 use super::commands::{CommandInfo, Invocation};
 
@@ -42,7 +44,13 @@ pub struct Target {
 }
 
 impl Target {
-    pub fn new(path: &std::path::Path, rate: f64, block: usize, params: &[Param], ours: bool) -> Self {
+    pub fn new(
+        path: &std::path::Path,
+        rate: f64,
+        block: usize,
+        params: &[Param],
+        ours: bool,
+    ) -> Self {
         let sets = params
             .iter()
             .filter(|p| !p.read_only && !p.flags.hidden && !p.program)
@@ -50,7 +58,13 @@ impl Target {
             .collect();
         let spec = path.display().to_string();
         let ours = ours || stave_host::opened::stage_name(path).is_some();
-        Self { spec, rate, block, sets, ours }
+        Self {
+            spec,
+            rate,
+            block,
+            sets,
+            ours,
+        }
     }
 }
 
@@ -113,7 +127,12 @@ pub struct Tools {
 
 impl Default for Tools {
     fn default() -> Self {
-        Self { registry: Arc::new(stave_tools::registry()), running: None, deferred: None, last: None }
+        Self {
+            registry: Arc::new(stave_tools::registry()),
+            running: None,
+            deferred: None,
+            last: None,
+        }
     }
 }
 
@@ -121,16 +140,29 @@ impl Tools {
     /// The palette's entries: every registry command the loaded plugin
     /// can be handed to (none without one, except the target-free ones).
     pub fn commands(&self, target: Option<&Target>) -> Vec<CommandInfo> {
-        let fallback = Target { spec: String::new(), rate: 48_000.0, block: 256, sets: vec![], ours: true };
+        let fallback = Target {
+            spec: String::new(),
+            rate: 48_000.0,
+            block: 256,
+            sets: vec![],
+            ours: true,
+        };
         self.registry
             .commands()
             .map(|c| c.info())
             .filter(|i| !SESSION_COMMANDS.contains(&i.id))
             .filter(|i| {
                 let needs_target = i.inputs.iter().any(|f| f.name == "target");
-                (!needs_target || target.is_some()) && input_for(i, target.unwrap_or(&fallback)).is_some()
+                (!needs_target || target.is_some())
+                    && input_for(i, target.unwrap_or(&fallback)).is_some()
             })
-            .map(|i| CommandInfo::new("Run", i.title, Invocation::new(&format!("{PREFIX}{}", i.id))))
+            .map(|i| {
+                CommandInfo::new(
+                    "Run",
+                    i.title,
+                    Invocation::new(&format!("{PREFIX}{}", i.id)),
+                )
+            })
             .collect()
     }
 
@@ -143,18 +175,39 @@ impl Tools {
         if self.busy() {
             return Err("a command is already running (cancel it in the Output panel)".into());
         }
-        let info = self.registry.get(id).map(|c| *c.info()).ok_or_else(|| format!("no command {id}"))?;
+        let info = self
+            .registry
+            .get(id)
+            .map(|c| *c.info())
+            .ok_or_else(|| format!("no command {id}"))?;
         let needs_target = info.inputs.iter().any(|f| f.name == "target");
-        let fallback = Target { spec: String::new(), rate: 48_000.0, block: 256, sets: vec![], ours: true };
+        let fallback = Target {
+            spec: String::new(),
+            rate: 48_000.0,
+            block: 256,
+            sets: vec![],
+            ours: true,
+        };
         let t = match target {
             Some(t) => t,
             None if !needs_target => &fallback,
             None => return Err(format!("{}: no plugin loaded", info.title)),
         };
-        let input = input_for(&info, t).ok_or_else(|| format!("{}: needs input the palette can't give; use `stave {}`", info.title, info.words().collect::<Vec<_>>().join(" ")))?;
+        let input = input_for(&info, t).ok_or_else(|| {
+            format!(
+                "{}: needs input the palette can't give; use `stave {}`",
+                info.title,
+                info.words().collect::<Vec<_>>().join(" ")
+            )
+        })?;
         let (id, title) = (info.id.to_string(), info.title.to_string());
         if needs_target && !t.ours {
-            self.deferred = Some(Deferred { id, title, input, shown: false });
+            self.deferred = Some(Deferred {
+                id,
+                title,
+                input,
+                shown: false,
+            });
             return Ok(());
         }
         let (tx, rx) = mpsc::channel();
@@ -169,11 +222,20 @@ impl Tools {
                 };
                 let mut ws = Workspace::default();
                 let mut cx = Context::new(&mut ws, &mut on_progress, c);
-                let result = registry.run(&run_id, input, &mut cx).map_err(|e| e.to_string());
+                let result = registry
+                    .run(&run_id, input, &mut cx)
+                    .map_err(|e| e.to_string());
                 let _ = tx.send(Msg::Done(result));
             })
             .map_err(|e| format!("could not start {title}: {e}"))?;
-        self.running = Some(Running { title, id, progress: None, cancel, rx, started: Instant::now() });
+        self.running = Some(Running {
+            title,
+            id,
+            progress: None,
+            cancel,
+            rx,
+            started: Instant::now(),
+        });
         Ok(())
     }
 
@@ -195,8 +257,16 @@ impl Tools {
             let mut on_progress = |_: &Progress| {};
             let mut ws = Workspace::default();
             let mut cx = Context::new(&mut ws, &mut on_progress, Cancel::default());
-            let result = self.registry.run(&d.id, d.input, &mut cx).map_err(|e| e.to_string());
-            self.last = Some(Finished { title: d.title, id: d.id, result, seconds: started.elapsed().as_secs_f64() });
+            let result = self
+                .registry
+                .run(&d.id, d.input, &mut cx)
+                .map_err(|e| e.to_string());
+            self.last = Some(Finished {
+                title: d.title,
+                id: d.id,
+                result,
+                seconds: started.elapsed().as_secs_f64(),
+            });
             return;
         }
         let Some(r) = &mut self.running else { return };
@@ -207,14 +277,24 @@ impl Tools {
                     let seconds = r.started.elapsed().as_secs_f64();
                     let (title, id) = (r.title.clone(), r.id.clone());
                     self.running = None;
-                    self.last = Some(Finished { title, id, result, seconds });
+                    self.last = Some(Finished {
+                        title,
+                        id,
+                        result,
+                        seconds,
+                    });
                     return;
                 }
                 Err(TryRecvError::Empty) => return,
                 Err(TryRecvError::Disconnected) => {
                     let (title, id) = (r.title.clone(), r.id.clone());
                     self.running = None;
-                    self.last = Some(Finished { title, id, result: Err("the command's thread stopped".into()), seconds: 0.0 });
+                    self.last = Some(Finished {
+                        title,
+                        id,
+                        result: Err("the command's thread stopped".into()),
+                        seconds: 0.0,
+                    });
                     return;
                 }
             }
@@ -228,7 +308,11 @@ impl Tools {
         }
         let r = self.running.as_ref()?;
         Some(match &r.progress {
-            Some(Progress { done, total: Some(t), .. }) => format!("{} {done:.0}/{t:.0}", r.title),
+            Some(Progress {
+                done,
+                total: Some(t),
+                ..
+            }) => format!("{} {done:.0}/{t:.0}", r.title),
             _ => format!("{}…", r.title),
         })
     }
@@ -241,7 +325,11 @@ impl Tools {
 /// The files a run wrote, for the Output panel's links.
 pub fn artefacts(f: &Finished) -> Vec<(PathBuf, String)> {
     match &f.result {
-        Ok(o) => o.artefacts.iter().map(|a| (a.path.clone(), a.role.clone())).collect(),
+        Ok(o) => o
+            .artefacts
+            .iter()
+            .map(|a| (a.path.clone(), a.role.clone()))
+            .collect(),
         Err(_) => vec![],
     }
 }
@@ -255,22 +343,49 @@ mod tests {
     use super::*;
 
     fn target(ours: bool) -> Target {
-        Target { spec: "stage:filter/peak".into(), rate: 48_000.0, block: 128, sets: vec!["gain=3".into()], ours }
+        Target {
+            spec: "stage:filter/peak".into(),
+            rate: 48_000.0,
+            block: 128,
+            sets: vec!["gain=3".into()],
+            ours,
+        }
     }
 
     #[test]
     fn the_palette_offers_registry_commands_it_can_fill() {
         let tools = Tools::default();
-        let ids: Vec<String> = tools.commands(Some(&target(true))).into_iter().map(|c| c.invocation.id).collect();
-        for id in ["tool:validate", "tool:bench", "tool:describe", "tool:stages"] {
+        let ids: Vec<String> = tools
+            .commands(Some(&target(true)))
+            .into_iter()
+            .map(|c| c.invocation.id)
+            .collect();
+        for id in [
+            "tool:validate",
+            "tool:bench",
+            "tool:describe",
+            "tool:stages",
+        ] {
             assert!(ids.contains(&id.to_string()), "{id} in {ids:?}");
         }
-        assert!(!ids.contains(&"tool:render".to_string()), "render needs an output path");
-        assert!(!ids.contains(&"tool:open".to_string()), "no sessions from the palette");
-        let bare: Vec<String> = tools.commands(None).into_iter().map(|c| c.invocation.id).collect();
+        assert!(
+            !ids.contains(&"tool:render".to_string()),
+            "render needs an output path"
+        );
+        assert!(
+            !ids.contains(&"tool:open".to_string()),
+            "no sessions from the palette"
+        );
+        let bare: Vec<String> = tools
+            .commands(None)
+            .into_iter()
+            .map(|c| c.invocation.id)
+            .collect();
         assert!(bare.contains(&"tool:stages".to_string()));
         assert!(
-            !bare.iter().any(|id| ["tool:validate", "tool:bench", "tool:describe"].contains(&id.as_str())),
+            !bare
+                .iter()
+                .any(|id| ["tool:validate", "tool:bench", "tool:describe"].contains(&id.as_str())),
             "with nothing loaded, only target-free commands: {bare:?}"
         );
     }
@@ -298,7 +413,9 @@ mod tests {
         }
         let f = tools.last.as_ref().expect("finished");
         assert_eq!(passed(f), Some(true));
-        assert!(f.result.as_ref().unwrap().data["stages"].as_array().is_some_and(|a| !a.is_empty()));
+        assert!(f.result.as_ref().unwrap().data["stages"]
+            .as_array()
+            .is_some_and(|a| !a.is_empty()));
     }
 
     #[test]
@@ -307,7 +424,10 @@ mod tests {
         let mut t = target(false);
         t.spec = "/nowhere/Theirs.vst3".into();
         tools.start("describe", Some(&t)).unwrap();
-        assert!(tools.running.is_none() && tools.waiting_title().is_some(), "deferred, not spawned");
+        assert!(
+            tools.running.is_none() && tools.waiting_title().is_some(),
+            "deferred, not spawned"
+        );
         tools.poll();
         assert!(tools.last.is_none(), "a frame shows \"running\" first");
         tools.poll();

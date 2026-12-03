@@ -201,7 +201,11 @@ pub(super) fn loss(head: PlayHead, thickness: f64, speed: f64, hz: f64) -> f64 {
     let k = std::f64::consts::TAU * hz.abs() / speed;
     let spacing = (-k * head.spacing).exp();
     let kd = k * thickness;
-    let thickness_loss = if kd < 1e-9 { 1.0 - 0.5 * kd } else { -(-kd).exp_m1() / kd };
+    let thickness_loss = if kd < 1e-9 {
+        1.0 - 0.5 * kd
+    } else {
+        -(-kd).exp_m1() / kd
+    };
     let x = 0.5 * k * head.gap;
     let gap = if x < 1e-9 { 1.0 } else { x.sin() / x };
     spacing * thickness_loss * gap

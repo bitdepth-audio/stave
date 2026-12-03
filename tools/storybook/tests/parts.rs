@@ -11,7 +11,10 @@ use stave_test::assert_golden;
 #[cfg_attr(miri, ignore)]
 fn every_part_looks_right() {
     for entry in ENTRIES {
-        assert_golden!(&format!("part-{}", entry.name), &picture(entry, 1.0, Text::Boxes));
+        assert_golden!(
+            &format!("part-{}", entry.name),
+            &picture(entry, 1.0, Text::Boxes)
+        );
     }
 }
 

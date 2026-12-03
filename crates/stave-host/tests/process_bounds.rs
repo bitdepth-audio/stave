@@ -44,8 +44,14 @@ fn a_short_second_output_is_never_written_past_its_end() {
         guard.iter().all(|&s| s == GUARD),
         "the plugin wrote past the end of the 64-frame output"
     );
-    assert!(backing[..64].iter().any(|&s| s != GUARD), "short channel processed");
-    assert!(long[..64].iter().any(|&s| s != GUARD), "long channel processed");
+    assert!(
+        backing[..64].iter().any(|&s| s != GUARD),
+        "short channel processed"
+    );
+    assert!(
+        long[..64].iter().any(|&s| s != GUARD),
+        "long channel processed"
+    );
     assert!(
         long[64..].iter().all(|&s| s == 0.0),
         "frames past the run are silenced, not stale"

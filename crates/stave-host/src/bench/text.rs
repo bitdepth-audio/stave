@@ -235,11 +235,7 @@ pub fn description(d: &Description) -> String {
             c.unit,
             c.min,
             c.max,
-            if c.read_only {
-                "  (read-only)"
-            } else {
-                ""
-            }
+            if c.read_only { "  (read-only)" } else { "" }
         );
     }
     let _ = writeln!(w, "presets ({}):", d.presets.len());

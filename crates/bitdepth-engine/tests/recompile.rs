@@ -35,11 +35,18 @@ fn processor_state_survives_recompile() {
 fn latent_graph(keep: bool) -> GraphDesc {
     let mut g = GraphDesc::new();
     if keep {
-        g.keep(NodeId(1), 0, 1).keep(NodeId(2), 1, 1).keep(NodeId(3), 1, 1);
+        g.keep(NodeId(1), 0, 1)
+            .keep(NodeId(2), 1, 1)
+            .keep(NodeId(3), 1, 1);
     } else {
-        g.add(NodeId(1), 0, 1, Noise::new(3)).add(NodeId(2), 1, 1, Latent::new(1, 100)).add(NodeId(3), 1, 1, Gain::new(0.5));
+        g.add(NodeId(1), 0, 1, Noise::new(3))
+            .add(NodeId(2), 1, 1, Latent::new(1, 100))
+            .add(NodeId(3), 1, 1, Gain::new(0.5));
     }
-    g.connect(NodeId(1), NodeId(2)).connect(NodeId(1), NodeId(3)).connect(NodeId(2), NodeId(3)).set_output(NodeId(3));
+    g.connect(NodeId(1), NodeId(2))
+        .connect(NodeId(1), NodeId(3))
+        .connect(NodeId(2), NodeId(3))
+        .set_output(NodeId(3));
     g
 }
 

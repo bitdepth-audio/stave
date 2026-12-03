@@ -258,7 +258,12 @@ pub struct Master {
 }
 impl Default for Master {
     fn default() -> Self {
-        Self { strip: Settings::default(), pan: 0., limiter: true, ceiling_db: CEILING_DB }
+        Self {
+            strip: Settings::default(),
+            pan: 0.,
+            limiter: true,
+            ceiling_db: CEILING_DB,
+        }
     }
 }
 impl Master {
@@ -302,7 +307,10 @@ impl MainLimiter {
             l.set_release(ms(100.0));
             l
         };
-        Self { sides: [side(), side()], publish }
+        Self {
+            sides: [side(), side()],
+            publish,
+        }
     }
 }
 impl Processor for MainLimiter {
@@ -347,7 +355,8 @@ mod bass_tests {
         std::array::from_fn(|i| {
             let t = i as f64 / rate;
             let w = std::f64::consts::TAU * hz * t;
-            (0.3 * (w.sin() + 0.8 * (2. * w).sin() + 0.5 * (3. * w).sin()) * (-t * 1.5).exp()) as f32
+            (0.3 * (w.sin() + 0.8 * (2. * w).sin() + 0.5 * (3. * w).sin()) * (-t * 1.5).exp())
+                as f32
         })
     }
 
@@ -359,7 +368,10 @@ mod bass_tests {
             for hz in [27.5, 30.87, 41.2, 55., 73.42, 98.] {
                 let got = pitch(&bass(hz, rate), rate).unwrap_or(0.);
                 let cents = 1200. * (got / hz).log2();
-                assert!(cents.abs() < 5., "{hz} Hz at {session}: read {got:.2} Hz ({cents:+.1} cents)");
+                assert!(
+                    cents.abs() < 5.,
+                    "{hz} Hz at {session}: read {got:.2} Hz ({cents:+.1} cents)"
+                );
             }
         }
     }

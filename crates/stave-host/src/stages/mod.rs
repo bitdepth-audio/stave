@@ -42,11 +42,11 @@ mod classics;
 mod control;
 mod effects;
 mod instance;
-mod processor;
 mod pedals;
-mod volts;
+mod processor;
 #[cfg(test)]
 mod tests;
+mod volts;
 
 pub use catalog::{CATALOG, REFERENCES};
 pub use control::StagePort;

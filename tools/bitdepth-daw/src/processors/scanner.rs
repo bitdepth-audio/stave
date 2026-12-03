@@ -39,12 +39,18 @@ pub struct ScanReport {
 
 impl ScanReport {
     pub fn new(inputs: usize, pairs: Vec<[usize; 2]>) -> Arc<ScanReport> {
-        let cells = || (0..inputs * pairs.len()).map(|_| AtomicU32::new(0)).collect::<Vec<_>>();
+        let cells = || {
+            (0..inputs * pairs.len())
+                .map(|_| AtomicU32::new(0))
+                .collect::<Vec<_>>()
+        };
         Arc::new(ScanReport {
             inputs,
             floor: (0..inputs).map(|_| AtomicU32::new(0)).collect(),
             heard: cells(),
-            delay: (0..inputs * pairs.len()).map(|_| AtomicU32::new(u32::MAX)).collect(),
+            delay: (0..inputs * pairs.len())
+                .map(|_| AtomicU32::new(u32::MAX))
+                .collect(),
             pairs,
             progress: AtomicU32::new(0),
             done: AtomicBool::new(false),
@@ -80,7 +86,13 @@ pub struct Scanner {
 impl Scanner {
     pub fn new(report: Arc<ScanReport>) -> Self {
         let n = report.inputs;
-        Scanner { report, rate: 48_000.0, t: 0, sums: vec![0.0; n], floor_rms: vec![0.0; n] }
+        Scanner {
+            report,
+            rate: 48_000.0,
+            t: 0,
+            sums: vec![0.0; n],
+            floor_rms: vec![0.0; n],
+        }
     }
 
     fn frames(&self, s: f64) -> u64 {
@@ -148,13 +160,16 @@ impl Processor for Scanner {
                 let x = cx.inputs[c][i];
                 self.sums[c] += f64::from(x).powi(2);
                 let cell = k * r.inputs + c;
-                if r.delay[cell].load(Relaxed) == u32::MAX && x.abs() > (self.floor_rms[c] * 8.0).max(0.002) {
+                if r.delay[cell].load(Relaxed) == u32::MAX
+                    && x.abs() > (self.floor_rms[c] * 8.0).max(0.002)
+                {
                     r.delay[cell].store(at as u32, Relaxed);
                 }
             }
             if at + 1 == step {
                 for c in 0..ins {
-                    r.heard[k * r.inputs + c].store(db(self.sums[c] / step as f64).to_bits(), Relaxed);
+                    r.heard[k * r.inputs + c]
+                        .store(db(self.sums[c] / step as f64).to_bits(), Relaxed);
                     self.sums[c] = 0.0;
                 }
                 r.progress.store(k as u32 + 1, Relaxed);

@@ -59,7 +59,11 @@ fn plans_are_current() {
             continue;
         };
         let old = Plan::parse(text).unwrap();
-        assert_eq!(old.input, input, "{}: the plan's input is not the circuit's", c.name);
+        assert_eq!(
+            old.input, input,
+            "{}: the plan's input is not the circuit's",
+            c.name
+        );
         let now = if c.supply {
             Plan::supply(c.name, old.input, old.settle_seconds)
         } else {
@@ -86,7 +90,11 @@ const KERNELS: [&str; 3] = ["common_cathode", "diode_clipper", "tube_screamer"];
 /// fingerprint (`fingerprints/<name>.fingerprint`, DSP.md R18).
 fn circuit(name: &str) {
     let c = model(name, Tier::T0);
-    let c = if KERNELS.contains(&name) { c.kernels(KernelPlan::default()) } else { c };
+    let c = if KERNELS.contains(&name) {
+        c.kernels(KernelPlan::default())
+    } else {
+        c
+    };
     budgets(name, Tier::T0, c).run().pinned().assert();
 }
 
@@ -246,14 +254,27 @@ fn every_circuit_on_wdf() {
     // WDF solves its devices statically (DSP.md R11): the transistor decks
     // whose cards' charge moves the matrix run as their `*_static` twins.
     // The diode clipper's 4 pF beside its 10 nF moves nothing it measures.
-    const CHARGED: [&str; 5] = ["fuzz_face", "rangemaster", "ce_stage", "jfet_booster", "mosfet_booster"];
+    const CHARGED: [&str; 5] = [
+        "fuzz_face",
+        "rangemaster",
+        "ce_stage",
+        "jfet_booster",
+        "mosfet_booster",
+    ];
     // The classics run on `Circuit<Dk>` only: at their 8–32× grids they
     // would make this the slowest test of the tier.
-    for c in CIRCUITS.iter().filter(|c| !CHARGED.contains(&c.name) && c.classic.is_none()) {
-        budgets(c.name, Tier::T0, Characterise::ngspice(c.name).tier(Tier::T0).wdf())
-            .named(format!("{}/wdf", c.name))
-            .run()
-            .assert();
+    for c in CIRCUITS
+        .iter()
+        .filter(|c| !CHARGED.contains(&c.name) && c.classic.is_none())
+    {
+        budgets(
+            c.name,
+            Tier::T0,
+            Characterise::ngspice(c.name).tier(Tier::T0).wdf(),
+        )
+        .named(format!("{}/wdf", c.name))
+        .run()
+        .assert();
     }
 }
 

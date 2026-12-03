@@ -36,8 +36,16 @@ pub use info::{Format, Kind, PluginInfo};
 pub fn scan() -> Vec<PluginInfo> {
     let mut all = Vec::new();
     for root in roots::roots() {
-        all.extend(bundles::find(&root.join("VST3"), "vst3").iter().map(|b| vst3::info(b)));
-        all.extend(bundles::find(&root.join("CLAP"), "clap").iter().map(|b| clap::info(b)));
+        all.extend(
+            bundles::find(&root.join("VST3"), "vst3")
+                .iter()
+                .map(|b| vst3::info(b)),
+        );
+        all.extend(
+            bundles::find(&root.join("CLAP"), "clap")
+                .iter()
+                .map(|b| clap::info(b)),
+        );
     }
     all.extend(au::infos());
     order::sort(&mut all);

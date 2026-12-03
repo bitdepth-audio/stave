@@ -56,7 +56,13 @@ pub struct Report {
 
 impl Report {
     pub fn text(&self) -> String {
-        let list = |items: &[String]| if items.is_empty() { "  (none)\n".to_string() } else { items.iter().map(|i| format!("  {i}\n")).collect() };
+        let list = |items: &[String]| {
+            if items.is_empty() {
+                "  (none)\n".to_string()
+            } else {
+                items.iter().map(|i| format!("  {i}\n")).collect()
+            }
+        };
         format!(
             "Bloom crash report\n\n\
              Version:   {}\nBuild:     {}\nmacOS:     {}\nTime:      {}\nUptime:    {:.1} s\nThread:    {}\n\n\
@@ -89,7 +95,12 @@ pub fn utc(secs: u64) -> String {
     let d = doy - (153 * mp + 2) / 5 + 1;
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let y = yoe + era * 400 + i64::from(m <= 2);
-    format!("{y:04}-{m:02}-{d:02} {:02}:{:02}:{:02} UTC", rem / 3600, rem / 60 % 60, rem % 60)
+    format!(
+        "{y:04}-{m:02}-{d:02} {:02}:{:02}:{:02} UTC",
+        rem / 3600,
+        rem / 60 % 60,
+        rem % 60
+    )
 }
 
 /// Note a step the user took (a command run), for the next report.
@@ -105,12 +116,34 @@ pub fn breadcrumb(what: &str) {
 
 /// Note the plugins on `tracks`' inserts (cheap when nothing changed).
 pub fn note_plugins(tracks: &[Track]) {
-    let Ok(mut known) = PLUGINS.lock() else { return };
+    let Ok(mut known) = PLUGINS.lock() else {
+        return;
+    };
     let mut uids = tracks.iter().flat_map(|t| t.inserts.iter().map(|i| i.uid));
-    if uids.clone().count() == known.len() && known.iter().all(|(uid, _)| uids.next() == Some(*uid)) {
+    if uids.clone().count() == known.len() && known.iter().all(|(uid, _)| uids.next() == Some(*uid))
+    {
         return;
     }
-    *known = tracks.iter().flat_map(|t| t.inserts.iter().map(move |i| (i.uid, format!("{} ({}) on {}", i.name, if i.vendor.is_empty() { &i.plugin } else { &i.vendor }, t.name)))).collect();
+    *known = tracks
+        .iter()
+        .flat_map(|t| {
+            t.inserts.iter().map(move |i| {
+                (
+                    i.uid,
+                    format!(
+                        "{} ({}) on {}",
+                        i.name,
+                        if i.vendor.is_empty() {
+                            &i.plugin
+                        } else {
+                            &i.vendor
+                        },
+                        t.name
+                    ),
+                )
+            })
+        })
+        .collect();
 }
 
 /// Install the panic hook (the default hook still prints to stderr).
@@ -118,20 +151,38 @@ pub fn install() {
     STARTED.get_or_init(Instant::now);
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        let message = info.payload().downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| info.payload().downcast_ref::<String>().cloned()).unwrap_or_else(|| "(not text)".into());
+        let message = info
+            .payload()
+            .downcast_ref::<&str>()
+            .map(|s| s.to_string())
+            .or_else(|| info.payload().downcast_ref::<String>().cloned())
+            .unwrap_or_else(|| "(not text)".into());
         let report = Report {
             version: env!("CARGO_PKG_VERSION").into(),
             build: env!("BITDEPTH_GIT").into(),
             macos: bitdepth_update::macos::version(),
-            time: SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()),
+            time: SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs()),
             uptime: STARTED.get().map_or(0.0, |t| t.elapsed().as_secs_f64()),
-            thread: std::thread::current().name().unwrap_or("unnamed").to_string(),
+            thread: std::thread::current()
+                .name()
+                .unwrap_or("unnamed")
+                .to_string(),
             message,
-            location: info.location().map_or_else(|| "unknown".into(), |l| l.to_string()),
+            location: info
+                .location()
+                .map_or_else(|| "unknown".into(), |l| l.to_string()),
             backtrace: std::backtrace::Backtrace::force_capture().to_string(),
             // try_lock: the panic may have struck while one was held.
-            plugins: PLUGINS.try_lock().map(|p| p.iter().map(|(_, l)| l.clone()).collect()).unwrap_or_default(),
-            breadcrumbs: TRAIL.try_lock().map(|t| t.iter().cloned().collect()).unwrap_or_default(),
+            plugins: PLUGINS
+                .try_lock()
+                .map(|p| p.iter().map(|(_, l)| l.clone()).collect())
+                .unwrap_or_default(),
+            breadcrumbs: TRAIL
+                .try_lock()
+                .map(|t| t.iter().cloned().collect())
+                .unwrap_or_default(),
         };
         if let Err(e) = save(&dir(), &report) {
             eprintln!("could not write the crash report: {e}");
@@ -143,11 +194,19 @@ pub fn install() {
 /// Write `report` into `dir` and point `pending` at it.
 pub fn save(dir: &Path, report: &Report) -> std::io::Result<PathBuf> {
     std::fs::create_dir_all(dir)?;
-    let path = dir.join(format!("Bitdepth-{}-{}.txt", report.time, std::process::id()));
+    let path = dir.join(format!(
+        "Bitdepth-{}-{}.txt",
+        report.time,
+        std::process::id()
+    ));
     // A panic often brings a second one (a lock it poisoned) in the same
     // second: append, so the first, which says what went wrong, is kept.
     use std::io::Write;
-    std::fs::OpenOptions::new().create(true).append(true).open(&path)?.write_all(report.text().as_bytes())?;
+    std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)?
+        .write_all(report.text().as_bytes())?;
     std::fs::write(dir.join(PENDING), path.to_string_lossy().as_bytes())?;
     Ok(path)
 }
@@ -167,7 +226,11 @@ pub fn last_crash(dir: &Path, crashed_since: Option<SystemTime>, native: &Path) 
     entries
         .filter_map(|e| e.ok())
         .map(|e| e.path())
-        .filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("Bloom")) && p.extension().is_some_and(|x| x == "ips" || x == "crash"))
+        .filter(|p| {
+            p.file_name()
+                .is_some_and(|n| n.to_string_lossy().starts_with("Bloom"))
+                && p.extension().is_some_and(|x| x == "ips" || x == "crash")
+        })
         .filter_map(|p| Some((std::fs::metadata(&p).ok()?.modified().ok()?, p)))
         .filter(|(t, _)| *t >= since)
         .max()
@@ -176,12 +239,18 @@ pub fn last_crash(dir: &Path, crashed_since: Option<SystemTime>, native: &Path) 
 
 /// When the last run started, if it did not quit cleanly.
 pub fn crashed_since() -> Option<SystemTime> {
-    std::fs::metadata(crate::projects::recovery::marker()).ok()?.modified().ok()
+    std::fs::metadata(crate::projects::recovery::marker())
+        .ok()?
+        .modified()
+        .ok()
 }
 
 /// macOS's crash reports for this user.
 pub fn native_reports() -> PathBuf {
-    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join("Library/Logs/DiagnosticReports")
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_default()
+        .join("Library/Logs/DiagnosticReports")
 }
 
 /// The launch question, while unanswered.
@@ -218,7 +287,10 @@ impl Offer {
         if !send {
             return None;
         }
-        let shown = std::process::Command::new("/usr/bin/open").arg("-R").arg(&path).status();
+        let shown = std::process::Command::new("/usr/bin/open")
+            .arg("-R")
+            .arg(&path)
+            .status();
         match shown {
             Ok(s) if s.success() => None,
             Ok(s) => Some(format!("could not show {} ({s})", path.display())),
@@ -251,7 +323,18 @@ mod tests {
     #[test]
     fn a_report_reads_plainly_with_every_field() {
         let text = report().text();
-        for want in ["Version:   0.2.0", "Build:     v0.5.0-35-gdd868cf0", "macOS:     14.6.1", "Time:      2025-11-29 23:05:12 UTC", "Uptime:    93.4 s", "Thread:    main", "Panic: index out of bounds\n  at src/graph.rs:12:5", "Plugins loaded:\n  Tolex (Bitdepth Audio) on Guitar\n", "Last commands (oldest first):\n  (none)\n", "Backtrace:\n   0: bitdepth::graph::run\n"] {
+        for want in [
+            "Version:   0.2.0",
+            "Build:     v0.5.0-35-gdd868cf0",
+            "macOS:     14.6.1",
+            "Time:      2025-11-29 23:05:12 UTC",
+            "Uptime:    93.4 s",
+            "Thread:    main",
+            "Panic: index out of bounds\n  at src/graph.rs:12:5",
+            "Plugins loaded:\n  Tolex (Bitdepth Audio) on Guitar\n",
+            "Last commands (oldest first):\n  (none)\n",
+            "Backtrace:\n   0: bitdepth::graph::run\n",
+        ] {
             assert!(text.contains(want), "missing {want:?} in\n{text}");
         }
     }
@@ -273,13 +356,28 @@ mod tests {
         assert_eq!(last_crash(&dir, Some(start), &native), Some(path.clone()));
         assert_eq!(last_crash(&dir, Some(start), &native), None, "offered once");
         save(&dir, &report()).unwrap();
-        assert_eq!(last_crash(&dir, None, &native), None, "a caught panic, then a clean quit");
+        assert_eq!(
+            last_crash(&dir, None, &native),
+            None,
+            "a caught panic, then a clean quit"
+        );
         assert!(!dir.join(PENDING).exists());
         // A crash without a panic: macOS's own report, if it is from that run.
         std::fs::write(native.join("Bloom-2026-11-29-120000.ips"), "{}").unwrap();
         std::fs::write(native.join("Other-2026-11-29-120000.ips"), "{}").unwrap();
-        assert_eq!(last_crash(&dir, Some(start), &native), Some(native.join("Bloom-2026-11-29-120000.ips")));
-        assert_eq!(last_crash(&dir, Some(SystemTime::now() + Duration::from_secs(60)), &native), None, "older than the run");
+        assert_eq!(
+            last_crash(&dir, Some(start), &native),
+            Some(native.join("Bloom-2026-11-29-120000.ips"))
+        );
+        assert_eq!(
+            last_crash(
+                &dir,
+                Some(SystemTime::now() + Duration::from_secs(60)),
+                &native
+            ),
+            None,
+            "older than the run"
+        );
     }
 
     #[test]
@@ -289,6 +387,9 @@ mod tests {
         }
         let trail = TRAIL.lock().unwrap();
         assert_eq!(trail.len(), BREADCRUMBS);
-        assert!(trail.back().unwrap().ends_with(&format!("step {}", BREADCRUMBS + 4)));
+        assert!(trail
+            .back()
+            .unwrap()
+            .ends_with(&format!("step {}", BREADCRUMBS + 4)));
     }
 }

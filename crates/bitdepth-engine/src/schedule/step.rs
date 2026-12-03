@@ -15,9 +15,17 @@ pub(crate) enum Step {
     /// `c % source_width`. `srcs` is a range of `Schedule::mix_srcs`.
     Mix { dst: BufList, srcs: BufList },
     /// Run PDC delay `slot` from `src` into `dst`.
-    Delay { slot: u32, src: BufList, dst: BufList },
+    Delay {
+        slot: u32,
+        src: BufList,
+        dst: BufList,
+    },
     /// Run node `slot`'s processor from `ins` into `outs`.
-    Node { slot: u32, ins: BufList, outs: BufList },
+    Node {
+        slot: u32,
+        ins: BufList,
+        outs: BufList,
+    },
 }
 
 /// A schedulable unit: a serial chain of nodes (a track, a bus) run by

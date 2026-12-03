@@ -59,9 +59,20 @@ pub(super) fn hops(ratio: f64, size: usize) -> (usize, usize, f64) {
 ///
 /// If `size` is not a power of two of at least 16, or `ratio` is not
 /// positive and finite.
-pub fn time_stretch(input: &[f32], ratio: f64, reconstruction: Reconstruction, size: usize) -> Stretched {
-    assert!(size.is_power_of_two() && size >= 16, "time_stretch: size {size} is not a power of two ≥ 16");
-    assert!(ratio > 0.0 && ratio.is_finite(), "time_stretch: ratio {ratio} is not positive");
+pub fn time_stretch(
+    input: &[f32],
+    ratio: f64,
+    reconstruction: Reconstruction,
+    size: usize,
+) -> Stretched {
+    assert!(
+        size.is_power_of_two() && size >= 16,
+        "time_stretch: size {size} is not a power of two ≥ 16"
+    );
+    assert!(
+        ratio > 0.0 && ratio.is_finite(),
+        "time_stretch: ratio {ratio} is not positive"
+    );
     let (aa, as_, ratio) = hops(ratio, size);
     let out_len = (input.len() as f64 * ratio).round() as usize;
     let half = (size / 2) as i64;
@@ -87,7 +98,11 @@ pub fn time_stretch(input: &[f32], ratio: f64, reconstruction: Reconstruction, s
             |frame| {
                 for (k, f) in frame.iter_mut().enumerate() {
                     let i = begin + k as i64;
-                    *f = if (0..input.len() as i64).contains(&i) { input[i as usize] } else { 0.0 };
+                    *f = if (0..input.len() as i64).contains(&i) {
+                        input[i as usize]
+                    } else {
+                        0.0
+                    };
                 }
             },
             aa,

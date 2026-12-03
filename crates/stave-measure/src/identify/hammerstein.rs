@@ -99,7 +99,12 @@ pub fn coefficient(n: usize, m: usize, a: f64) -> Complex<f64> {
     }
     // (2j)^{1−m} = 2^{1−m} · j^{1−m}; j^k cycles 1, j, −1, −j.
     let k = (4 - (m - 1) % 4) % 4;
-    let jk = [Complex::new(1.0, 0.0), Complex::new(0.0, 1.0), Complex::new(-1.0, 0.0), Complex::new(0.0, -1.0)][k];
+    let jk = [
+        Complex::new(1.0, 0.0),
+        Complex::new(0.0, 1.0),
+        Complex::new(-1.0, 0.0),
+        Complex::new(0.0, -1.0),
+    ][k];
     let sign = if ((m - n) / 2) % 2 == 0 { 1.0 } else { -1.0 };
     let mag = a.powi(m as i32 - 1) * 2f64.powi(1 - m as i32) * choose(m, (m + n) / 2) * sign;
     jk.scale(mag)
@@ -123,9 +128,18 @@ pub struct Fit {
 
 /// Fit from `output`, the response at `rate` to [`stimulus`]`(sweep, …)`
 /// = `input`.
-pub fn fit(sweep: &Sweep, rate: f64, input: &[f64], output: &[f64], options: &Options) -> Option<Fit> {
+pub fn fit(
+    sweep: &Sweep,
+    rate: f64,
+    input: &[f64],
+    output: &[f64],
+    options: &Options,
+) -> Option<Fit> {
     let n = input.len();
-    assert!(n.is_power_of_two() && output.len() == n, "pad the sweep to a power of two (stimulus())");
+    assert!(
+        n.is_power_of_two() && output.len() == n,
+        "pad the sweep to a power of two (stimulus())"
+    );
     let a = sweep.amplitude;
     let order = options.order.max(1);
     let separated = HarmonicResponses::separate_with(sweep, rate, output, order, false)?;
@@ -151,7 +165,9 @@ pub fn fit(sweep: &Sweep, rate: f64, input: &[f64], output: &[f64], options: &Op
     let reach: Vec<f64> = kernels
         .iter()
         .enumerate()
-        .map(|(i, kern)| kern.iter().fold(0.0f64, |p, (_, v)| p.max(v.norm())) * a.powi(i as i32 + 1))
+        .map(|(i, kern)| {
+            kern.iter().fold(0.0f64, |p, (_, v)| p.max(v.norm())) * a.powi(i as i32 + 1)
+        })
         .collect();
     let floor = reach[0] * 10f64.powf(options.floor_db / 20.0);
     let mut dropped = Vec::new();
@@ -165,7 +181,10 @@ pub fn fit(sweep: &Sweep, rate: f64, input: &[f64], output: &[f64], options: &Op
             continue;
         }
         match options.branches {
-            Branches::Rational { max_order, tolerance_db } => {
+            Branches::Rational {
+                max_order,
+                tolerance_db,
+            } => {
                 let peak = kern.iter().fold(0.0f64, |p, (_, v)| p.max(v.norm()));
                 // Absolute error re the peak: weight by |h|²/peak², per
                 // octave by 1/f.

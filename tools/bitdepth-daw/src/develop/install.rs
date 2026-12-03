@@ -43,7 +43,10 @@ pub fn vst3_dir() -> PathBuf {
 /// The bundles a development build replaced, by file name: an app update
 /// must not put the shipped plugin back over them (see bundled_plugins.rs).
 pub fn developed() -> Vec<String> {
-    std::fs::read(support().join("installed.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    std::fs::read(support().join("installed.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
 }
 
 fn remember(name: &str) {
@@ -59,7 +62,10 @@ fn remember(name: &str) {
 
 /// Install `built` into `into` and make the copy Bloom loads under `copies`.
 pub fn install(built: &Path, into: &Path, copies: &Path) -> Result<Installed, String> {
-    let name = built.file_name().and_then(|n| n.to_str()).ok_or("the build has no bundle name")?;
+    let name = built
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or("the build has no bundle name")?;
     if !name.ends_with(".vst3") {
         return Err("only VST3 builds reload in place".into());
     }
@@ -72,7 +78,10 @@ pub fn install(built: &Path, into: &Path, copies: &Path) -> Result<Installed, St
 
 /// A new numbered copy of `bundle` under `copies`, for Bloom to load.
 pub fn copy_for_loading(bundle: &Path, copies: &Path) -> Result<PathBuf, String> {
-    let stem = bundle.file_stem().and_then(|n| n.to_str()).ok_or("the bundle has no name")?;
+    let stem = bundle
+        .file_stem()
+        .and_then(|n| n.to_str())
+        .ok_or("the bundle has no name")?;
     if bundle.extension().is_none_or(|e| e != "vst3") {
         return Err("only VST3 plugins reload in place".into());
     }
@@ -93,14 +102,28 @@ fn fresh_copy(from: &Path, to: &Path) -> Result<(), String> {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
     if to.exists() {
-        std::fs::remove_dir_all(to).map_err(|e| format!("could not remove {}: {e}", to.display()))?;
+        std::fs::remove_dir_all(to)
+            .map_err(|e| format!("could not remove {}: {e}", to.display()))?;
     }
     #[cfg(target_os = "macos")]
-    let ok = std::process::Command::new("/usr/bin/ditto").arg(from).arg(to).status().map_err(|e| e.to_string())?.success();
+    let ok = std::process::Command::new("/usr/bin/ditto")
+        .arg(from)
+        .arg(to)
+        .status()
+        .map_err(|e| e.to_string())?
+        .success();
     // Elsewhere there is no signature to keep: a plain recursive copy.
     #[cfg(not(target_os = "macos"))]
     let ok = copy_tree(from, to).is_ok();
-    if ok { Ok(()) } else { Err(format!("could not copy {} to {}", from.display(), to.display())) }
+    if ok {
+        Ok(())
+    } else {
+        Err(format!(
+            "could not copy {} to {}",
+            from.display(),
+            to.display()
+        ))
+    }
 }
 
 /// Copy the directory `from` to `to`, recursively.
@@ -121,13 +144,19 @@ fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
 
 /// `stem`'s numbered copies in `dir`, oldest first.
 fn numbered(dir: &Path, stem: &str) -> Vec<(u32, PathBuf)> {
-    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
     let prefix = format!("{stem}~");
     let mut out: Vec<(u32, PathBuf)> = entries
         .flatten()
         .filter_map(|e| {
             let name = e.file_name().to_str()?.to_string();
-            let n = name.strip_prefix(&prefix)?.strip_suffix(".vst3")?.parse().ok()?;
+            let n = name
+                .strip_prefix(&prefix)?
+                .strip_suffix(".vst3")?
+                .parse()
+                .ok()?;
             Some((n, e.path()))
         })
         .collect();
@@ -152,9 +181,15 @@ mod tests {
         }
         assert_eq!(loaded[0].file_name().unwrap(), "BitdepthTest~1.vst3");
         assert_eq!(loaded[4].file_name().unwrap(), "BitdepthTest~5.vst3");
-        let left: Vec<u32> = numbered(&copies, "BitdepthTest").into_iter().map(|(n, _)| n).collect();
+        let left: Vec<u32> = numbered(&copies, "BitdepthTest")
+            .into_iter()
+            .map(|(n, _)| n)
+            .collect();
         assert_eq!(left, vec![3, 4, 5]);
-        assert_eq!(std::fs::read(into.join("BitdepthTest.vst3/Contents/MacOS/BitdepthTest")).unwrap(), b"v1");
+        assert_eq!(
+            std::fs::read(into.join("BitdepthTest.vst3/Contents/MacOS/BitdepthTest")).unwrap(),
+            b"v1"
+        );
         assert!(developed().contains(&"BitdepthTest.vst3".to_string()));
         let _ = std::fs::remove_dir_all(root);
     }

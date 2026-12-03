@@ -43,18 +43,28 @@ pub struct Placed {
 /// Check what is asked to load: a model file and/or a WAV, each there.
 fn check(model: Option<&Path>, ir: Option<&Path>) -> Result<(), String> {
     if model.is_none() && ir.is_none() {
-        return Err("nothing to load: give a model (.nam, .replica.json) or an impulse response (.wav)".into());
+        return Err(
+            "nothing to load: give a model (.nam, .replica.json) or an impulse response (.wav)"
+                .into(),
+        );
     }
     if let Some(m) = model {
         if !models::is_model_file(m) {
-            return Err(format!("{} is not a model file (.nam or .replica.json)", m.display()));
+            return Err(format!(
+                "{} is not a model file (.nam or .replica.json)",
+                m.display()
+            ));
         }
         if !m.is_file() {
             return Err(format!("no model file at {}", m.display()));
         }
     }
     if let Some(i) = ir {
-        if !i.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("wav")) {
+        if !i
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("wav"))
+        {
             return Err(format!("{} is not a WAV impulse response", i.display()));
         }
         if !i.is_file() {
@@ -66,16 +76,26 @@ fn check(model: Option<&Path>, ir: Option<&Path>) -> Result<(), String> {
 
 /// Load `model` and/or `ir` into Replica on `target` (see the module's
 /// notes); `stack` adds a new Replica even where the track has one.
-pub fn play_amp(st: &Shared, target: AmpTarget, model: Option<&Path>, ir: Option<&Path>, stack: bool) -> Result<Placed, String> {
+pub fn play_amp(
+    st: &Shared,
+    target: AmpTarget,
+    model: Option<&Path>,
+    ir: Option<&Path>,
+    stack: bool,
+) -> Result<Placed, String> {
     check(model, ir)?;
     // The track's name, read before the lock (a header read).
     let title = match (target, model) {
         (AmpTarget::NewTrack, Some(m)) => ModelMeta::read(m).name,
-        (AmpTarget::NewTrack, None) => ir.and_then(Path::file_stem).map_or_else(String::new, |s| s.to_string_lossy().into_owned()),
+        (AmpTarget::NewTrack, None) => ir
+            .and_then(Path::file_stem)
+            .map_or_else(String::new, |s| s.to_string_lossy().into_owned()),
         _ => String::new(),
     };
     let mut s = lock(st);
-    let plugin = replica::plugin_id(&s.catalog).ok_or("Replica is not installed: install the Bitdepth plugins (Settings → Plugins → Rescan)")?;
+    let plugin = replica::plugin_id(&s.catalog).ok_or(
+        "Replica is not installed: install the Bitdepth plugins (Settings → Plugins → Rescan)",
+    )?;
     let track = match target {
         AmpTarget::Track(id) => {
             if !s.tracks.iter().any(|t| t.id == id) {
@@ -88,24 +108,50 @@ pub fn play_amp(st: &Shared, target: AmpTarget, model: Option<&Path>, ir: Option
         }
         AmpTarget::NewTrack => {
             let id = s.add(Kind::Audio);
-            if let Some(t) = s.tracks.iter_mut().find(|t| t.id == id).filter(|_| !title.is_empty()) {
+            if let Some(t) = s
+                .tracks
+                .iter_mut()
+                .find(|t| t.id == id)
+                .filter(|_| !title.is_empty())
+            {
                 t.name.clone_from(&title);
             }
             id
         }
     };
-    let ti = s.tracks.iter().position(|t| t.id == track).ok_or("no such track")?;
-    let existing = if stack { None } else { s.tracks[ti].inserts.iter().rev().find(|i| replica::is_replica(i, &s.catalog)).map(|i| i.uid) };
+    let ti = s
+        .tracks
+        .iter()
+        .position(|t| t.id == track)
+        .ok_or("no such track")?;
+    let existing = if stack {
+        None
+    } else {
+        s.tracks[ti]
+            .inserts
+            .iter()
+            .rev()
+            .find(|i| replica::is_replica(i, &s.catalog))
+            .map(|i| i.uid)
+    };
     let bytes = replica::chunk(&Load { model, ir });
     let placed = match existing {
         Some(uid) => {
             s.plugin_states.push((uid, bytes));
             s.apply_plugin_states();
-            Placed { track, uid, added: false }
+            Placed {
+                track,
+                uid,
+                added: false,
+            }
         }
         None => {
             let uid = s.push_insert(ti, &plugin, bytes, "Add amp model")?;
-            Placed { track, uid, added: true }
+            Placed {
+                track,
+                uid,
+                added: true,
+            }
         }
     };
     s.selected = Some(track);
@@ -115,7 +161,11 @@ pub fn play_amp(st: &Shared, target: AmpTarget, model: Option<&Path>, ir: Option
 /// Whether track `id` has a Replica (an IR dropped on it loads there).
 pub fn has_replica(st: &Shared, id: u32) -> bool {
     let s = lock(st);
-    s.tracks.iter().filter(|t| t.id == id).flat_map(|t| t.inserts.iter()).any(|i| replica::is_replica(i, &s.catalog))
+    s.tracks
+        .iter()
+        .filter(|t| t.id == id)
+        .flat_map(|t| t.inserts.iter())
+        .any(|i| replica::is_replica(i, &s.catalog))
 }
 
 impl Studio {
@@ -126,7 +176,9 @@ impl Studio {
         if self.plugin_states.is_empty() {
             return;
         }
-        let Some(host) = self.plugins.get() else { return };
+        let Some(host) = self.plugins.get() else {
+            return;
+        };
         let mut waiting = Vec::new();
         let mut applied = false;
         for (uid, bytes) in std::mem::take(&mut self.plugin_states) {
@@ -135,7 +187,13 @@ impl Studio {
                     Ok(()) => applied = true,
                     Err(e) => self.error = Some(format!("the plugin did not take the file: {e}")),
                 },
-                None if self.tracks.iter().any(|t| t.inserts.iter().any(|i| i.uid == uid)) => waiting.push((uid, bytes)),
+                None if self
+                    .tracks
+                    .iter()
+                    .any(|t| t.inserts.iter().any(|i| i.uid == uid)) =>
+                {
+                    waiting.push((uid, bytes))
+                }
                 None => {}
             }
         }
@@ -161,7 +219,11 @@ pub fn set_model_folders(st: &Shared, folders: Vec<PathBuf>) -> Result<(), Strin
 /// (the folders are read without holding the studio).
 pub fn model_listing(st: &Shared) -> models::Listing {
     let added = model_folders(st);
-    models::library::listing(&crate::projects::home(), &crate::projects::captures(), &added)
+    models::library::listing(
+        &crate::projects::home(),
+        &crate::projects::captures(),
+        &added,
+    )
 }
 
 #[cfg(test)]
@@ -175,7 +237,13 @@ mod tests {
     fn studio(name: &str) -> (Shared, PathBuf) {
         let dir = crate::projects::scratch(name);
         let mut s = Studio::empty(dir.clone());
-        let replica = PluginInfo { id: PluginId::Bundle("/P/BitdepthReplica.vst3".into()), name: "BitdepthReplica".into(), vendor: "Bitdepth Audio".into(), format: Format::Vst3, kind: bitdepth_plugins::Kind::Effect };
+        let replica = PluginInfo {
+            id: PluginId::Bundle("/P/BitdepthReplica.vst3".into()),
+            name: "BitdepthReplica".into(),
+            vendor: "Bitdepth Audio".into(),
+            format: Format::Vst3,
+            kind: bitdepth_plugins::Kind::Effect,
+        };
         s.catalog = Arc::new(vec![replica]);
         s.add(Kind::Audio);
         (Arc::new(Mutex::new(s)), dir)
@@ -197,8 +265,18 @@ mod tests {
         {
             let s = lock(&st);
             let ins = &s.tracks[0].inserts[0];
-            assert_eq!((ins.uid, ins.name.as_str(), ins.plugin.as_str()), (first.uid, "Replica", "/P/BitdepthReplica.vst3"));
-            assert_eq!(*ins.state, replica::chunk(&Load { model: Some(&model), ir: None }), "it opens with the model");
+            assert_eq!(
+                (ins.uid, ins.name.as_str(), ins.plugin.as_str()),
+                (first.uid, "Replica", "/P/BitdepthReplica.vst3")
+            );
+            assert_eq!(
+                *ins.state,
+                replica::chunk(&Load {
+                    model: Some(&model),
+                    ir: None
+                }),
+                "it opens with the model"
+            );
             assert_eq!(s.history.can_undo(), Some("Add amp model"));
         }
         // A second model on the same track loads into the same Replica
@@ -207,7 +285,16 @@ mod tests {
         std::fs::copy(&model, &other).unwrap();
         let again = play_amp(&st, AmpTarget::Track(1), Some(&other), None, false).unwrap();
         assert_eq!((again.uid, again.added), (first.uid, false));
-        assert_eq!(lock(&st).plugin_states, vec![(first.uid, replica::chunk(&Load { model: Some(&other), ir: None }))]);
+        assert_eq!(
+            lock(&st).plugin_states,
+            vec![(
+                first.uid,
+                replica::chunk(&Load {
+                    model: Some(&other),
+                    ir: None
+                })
+            )]
+        );
         assert!(has_replica(&st, 1));
         // Stacking adds a second Replica.
         let stacked = play_amp(&st, AmpTarget::Track(1), Some(&other), None, true).unwrap();
@@ -222,18 +309,39 @@ mod tests {
         let p = play_amp(&st, AmpTarget::NewTrack, Some(&model), None, false).unwrap();
         let s = lock(&st);
         let t = s.tracks.iter().find(|t| t.id == p.track).unwrap();
-        assert_eq!((t.name.as_str(), t.inserts.len(), s.selected), ("Plexi Crunch", 1, Some(p.track)));
+        assert_eq!(
+            (t.name.as_str(), t.inserts.len(), s.selected),
+            ("Plexi Crunch", 1, Some(p.track))
+        );
     }
 
     #[test]
     fn what_cannot_load_is_refused_before_anything_changes() {
         let (st, dir) = studio("amp-refuse");
         assert!(play_amp(&st, AmpTarget::Track(1), None, None, false).is_err());
-        assert!(play_amp(&st, AmpTarget::Track(1), Some(&dir.join("gone.nam")), None, false).is_err());
-        assert!(play_amp(&st, AmpTarget::Track(1), Some(&dir.join("x.txt")), None, false).is_err());
+        assert!(play_amp(
+            &st,
+            AmpTarget::Track(1),
+            Some(&dir.join("gone.nam")),
+            None,
+            false
+        )
+        .is_err());
+        assert!(play_amp(
+            &st,
+            AmpTarget::Track(1),
+            Some(&dir.join("x.txt")),
+            None,
+            false
+        )
+        .is_err());
         assert!(play_amp(&st, AmpTarget::Track(9), Some(&nam(&dir)), None, false).is_err());
         lock(&st).catalog = Arc::new(Vec::new());
-        assert!(play_amp(&st, AmpTarget::Track(1), Some(&nam(&dir)), None, false).unwrap_err().contains("not installed"));
+        assert!(
+            play_amp(&st, AmpTarget::Track(1), Some(&nam(&dir)), None, false)
+                .unwrap_err()
+                .contains("not installed")
+        );
         assert!(lock(&st).tracks[0].inserts.is_empty());
     }
 }

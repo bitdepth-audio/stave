@@ -55,7 +55,9 @@ fn id_at(index: usize) -> u32 {
 
 /// The MIDI parameter `id` is, if it is one.
 fn index_of(id: u32) -> Option<usize> {
-    id.checked_sub(ParamId::WRAPPER_FIRST.0).map(|i| i as usize).filter(|&i| i < COUNT)
+    id.checked_sub(ParamId::WRAPPER_FIRST.0)
+        .map(|i| i as usize)
+        .filter(|&i| i < COUNT)
 }
 
 /// A parameter's normalized value at rest: the bend centred, the rest 0.
@@ -76,7 +78,10 @@ pub(crate) struct MidiParams {
 
 impl MidiParams {
     pub fn new(exposed: bool) -> Self {
-        Self { exposed, values: core::array::from_fn(|i| AtomicU64::new(rest(i).to_bits())) }
+        Self {
+            exposed,
+            values: core::array::from_fn(|i| AtomicU64::new(rest(i).to_bits())),
+        }
     }
 
     /// How many parameters it adds to the controller's list.
@@ -171,11 +176,22 @@ mod tests {
         let m = MidiParams::new(true);
         let sustain = m.assignment(64).unwrap();
         let bend = m.assignment(PITCH_BEND).unwrap();
-        assert!(m.owns(sustain) && m.owns(bend) && m.assignment(AFTER_TOUCH).is_some() && m.assignment(1).is_some());
+        assert!(
+            m.owns(sustain)
+                && m.owns(bend)
+                && m.assignment(AFTER_TOUCH).is_some()
+                && m.assignment(1).is_some()
+        );
         assert_eq!(m.assignment(7), None, "volume stays the host's");
         assert!((ParamId::WRAPPER_FIRST.0..ParamId::PROGRAM.0).contains(&sustain));
-        assert_eq!(m.event(sustain, 1.0).unwrap().kind, ExpressionKind::Cc { cc: 64, value: 1.0 });
-        assert_eq!(m.event(bend, 0.0).unwrap().kind, ExpressionKind::PitchBend(-1.0));
+        assert_eq!(
+            m.event(sustain, 1.0).unwrap().kind,
+            ExpressionKind::Cc { cc: 64, value: 1.0 }
+        );
+        assert_eq!(
+            m.event(bend, 0.0).unwrap().kind,
+            ExpressionKind::PitchBend(-1.0)
+        );
         assert_eq!(m.normalized(bend), Some(0.5), "the bend rests centred");
         assert!(m.set(bend, 1.0));
         assert_eq!(m.normalized(bend), Some(1.0));

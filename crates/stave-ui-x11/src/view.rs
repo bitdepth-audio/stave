@@ -20,8 +20,9 @@ use stave_ui_shell::{Clicks, Shell};
 use x11rb::connection::{Connection, RequestConnection};
 use x11rb::errors::{ConnectError, ConnectionError, ReplyError, ReplyOrIdError};
 use x11rb::protocol::xproto::{
-    AtomEnum, ButtonPressEvent, ChangeWindowAttributesAux, ConfigureWindowAux, ConnectionExt as _, CreateGCAux,
-    CreateWindowAux, EventMask, ImageFormat, InputFocus, KeyButMask, Window, WindowClass,
+    AtomEnum, ButtonPressEvent, ChangeWindowAttributesAux, ConfigureWindowAux, ConnectionExt as _,
+    CreateGCAux, CreateWindowAux, EventMask, ImageFormat, InputFocus, KeyButMask, Window,
+    WindowClass,
 };
 use x11rb::protocol::Event;
 use x11rb::rust_connection::RustConnection;
@@ -103,7 +104,11 @@ struct Mount {
 impl FaceView {
     /// `face` over `controller`. Touches no display until `attach`.
     pub fn new(face: Face, controller: Box<dyn Controller>) -> Self {
-        FaceView { shell: Shell::new(face, controller), scale: None, mount: RefCell::new(None) }
+        FaceView {
+            shell: Shell::new(face, controller),
+            scale: None,
+            mount: RefCell::new(None),
+        }
     }
 
     /// Hand every key press to `on_key` (a stand-alone window's keys; a
@@ -120,7 +125,9 @@ impl FaceView {
 
     /// The device pixels per point the view paints at.
     pub fn scale(&self) -> f64 {
-        self.scale.or_else(|| self.mount.try_borrow().ok()?.as_ref().map(|m| m.scale)).unwrap_or(1.0)
+        self.scale
+            .or_else(|| self.mount.try_borrow().ok()?.as_ref().map(|m| m.scale))
+            .unwrap_or(1.0)
     }
 
     /// Paint at `scale` px/pt (the host's choice; CLAP `set_scale`).
@@ -132,7 +139,9 @@ impl FaceView {
         if let Some(m) = self.mount.get_mut().as_mut() {
             m.scale = scale;
             let (w, h) = self.shell.pixels(scale);
-            let _ = m.conn.configure_window(m.window, &ConfigureWindowAux::new().width(w).height(h));
+            let _ = m
+                .conn
+                .configure_window(m.window, &ConfigureWindowAux::new().width(w).height(h));
             m.dirty = true;
             let _ = m.conn.flush();
         }
@@ -150,7 +159,9 @@ impl FaceView {
 
     /// The face as it draws now, offscreen at `scale` px/pt, as PNG bytes.
     pub fn snapshot(&self, scale: f64) -> Vec<u8> {
-        self.shell.session().snapshot(self.shell.controller(), scale)
+        self.shell
+            .session()
+            .snapshot(self.shell.controller(), scale)
     }
 
     /// The canvas as last painted: (width, height, premultiplied RGBA8).
@@ -169,7 +180,11 @@ impl FaceView {
     /// The display connection's descriptor, while attached: the host's
     /// run loop calls [`pump`](Self::pump) when it is readable.
     pub fn fd(&self) -> Option<RawFd> {
-        self.mount.try_borrow().ok()?.as_ref().map(|m| m.conn.stream().as_raw_fd())
+        self.mount
+            .try_borrow()
+            .ok()?
+            .as_ref()
+            .map(|m| m.conn.stream().as_raw_fd())
     }
 
     /// Show the face in `parent` (an X11 window id), replacing any
@@ -179,7 +194,10 @@ impl FaceView {
         let (conn, screen) = x11rb::connect(None).map_err(AttachError::Connect)?;
         let screen = &conn.setup().roots[screen];
         let format = Format::of(conn.setup(), screen).ok_or(AttachError::Visual)?;
-        let scale = self.scale.or_else(|| display_scale(&conn, screen.root)).unwrap_or(1.0);
+        let scale = self
+            .scale
+            .or_else(|| display_scale(&conn, screen.root))
+            .unwrap_or(1.0);
         let (w, h) = self.shell.pixels(scale);
         let window = conn.generate_id()?;
         let events = EventMask::EXPOSURE
@@ -306,7 +324,11 @@ impl Mount {
             }
             Event::MotionNotify(e) if e.event == self.window => {
                 let (p, mods) = (self.point(e.event_x, e.event_y), mods(e.state));
-                let act = if self.pressed { Act::Move { at: p, mods } } else { Act::Hover(p) };
+                let act = if self.pressed {
+                    Act::Move { at: p, mods }
+                } else {
+                    Act::Hover(p)
+                };
                 if shell.with(|c, s| s.act(c, act)) == Some(true) || self.pressed {
                     self.dirty = true;
                 }
@@ -317,10 +339,15 @@ impl Mount {
             }
             Event::KeyPress(e) if e.event == self.window => {
                 let keysym = self.keymap.keysym(e.detail);
-                let resized = shell.with(|c, s| s.key(c, face_key(keysym), keysym as u16, mods(e.state))).flatten();
+                let resized = shell
+                    .with(|c, s| s.key(c, face_key(keysym), keysym as u16, mods(e.state)))
+                    .flatten();
                 if resized == Some(true) {
                     let (w, h) = shell.pixels(self.scale);
-                    let _ = self.conn.configure_window(self.window, &ConfigureWindowAux::new().width(w).height(h));
+                    let _ = self.conn.configure_window(
+                        self.window,
+                        &ConfigureWindowAux::new().width(w).height(h),
+                    );
                 }
                 self.dirty = true;
             }
@@ -330,7 +357,10 @@ impl Mount {
         if let Some(cursor) = cursor.filter(|c| Some(*c) != self.shown_cursor) {
             self.shown_cursor = Some(cursor);
             let id = self.cursors[cursor_index(cursor)];
-            let _ = self.conn.change_window_attributes(self.window, &ChangeWindowAttributesAux::new().cursor(id));
+            let _ = self.conn.change_window_attributes(
+                self.window,
+                &ChangeWindowAttributesAux::new().cursor(id),
+            );
         }
     }
 
@@ -340,8 +370,19 @@ impl Mount {
             1 => {
                 self.pressed = true;
                 let clicks = self.clicks.press(p);
-                let _ = self.conn.set_input_focus(InputFocus::PARENT, self.window, x11rb::CURRENT_TIME);
-                shell.with(|c, s| s.act(c, Act::Press { at: p, mods, clicks }));
+                let _ =
+                    self.conn
+                        .set_input_focus(InputFocus::PARENT, self.window, x11rb::CURRENT_TIME);
+                shell.with(|c, s| {
+                    s.act(
+                        c,
+                        Act::Press {
+                            at: p,
+                            mods,
+                            clicks,
+                        },
+                    )
+                });
             }
             // Buttons 4 and 5 are the wheel's notches, up and down.
             4 | 5 => {
@@ -357,7 +398,13 @@ impl Mount {
     /// accepts (a tall face is several `PutImage`s).
     fn paint(&mut self, shell: &Shell) {
         let scale = self.scale;
-        let (format, conn, window, gc, bytes) = (self.format, &self.conn, self.window, self.gc, &mut self.bytes);
+        let (format, conn, window, gc, bytes) = (
+            self.format,
+            &self.conn,
+            self.window,
+            self.gc,
+            &mut self.bytes,
+        );
         shell.with(|controller, session| {
             let canvas = session.paint(controller, scale);
             let (w, h) = (canvas.w(), canvas.h());
@@ -428,7 +475,19 @@ fn cursors(conn: &RustConnection) -> Result<[u32; 4], ReplyOrIdError> {
     let mut out = [0; 4];
     for (slot, glyph) in out.iter_mut().zip([68u16, 60, 58, 52]) {
         *slot = conn.generate_id()?;
-        conn.create_glyph_cursor(*slot, font, font, glyph, glyph + 1, 0, 0, 0, 0xffff, 0xffff, 0xffff)?;
+        conn.create_glyph_cursor(
+            *slot,
+            font,
+            font,
+            glyph,
+            glyph + 1,
+            0,
+            0,
+            0,
+            0xffff,
+            0xffff,
+            0xffff,
+        )?;
     }
     conn.close_font(font)?;
     Ok(out)
@@ -438,7 +497,14 @@ fn cursors(conn: &RustConnection) -> Result<[u32; 4], ReplyOrIdError> {
 /// 96, when set.
 fn display_scale(conn: &RustConnection, root: Window) -> Option<f64> {
     let reply = conn
-        .get_property(false, root, AtomEnum::RESOURCE_MANAGER, AtomEnum::STRING, 0, 1 << 16)
+        .get_property(
+            false,
+            root,
+            AtomEnum::RESOURCE_MANAGER,
+            AtomEnum::STRING,
+            0,
+            1 << 16,
+        )
         .ok()?
         .reply()
         .ok()?;
@@ -465,7 +531,11 @@ impl Keymap {
     fn read(conn: &RustConnection) -> Result<Self, ReplyError> {
         let (min, max) = (conn.setup().min_keycode, conn.setup().max_keycode);
         let reply = conn.get_keyboard_mapping(min, max - min + 1)?.reply()?;
-        Ok(Keymap { min, per: usize::from(reply.keysyms_per_keycode), syms: reply.keysyms })
+        Ok(Keymap {
+            min,
+            per: usize::from(reply.keysyms_per_keycode),
+            syms: reply.keysyms,
+        })
     }
 
     fn keysym(&self, code: u8) -> u32 {
@@ -487,8 +557,26 @@ mod tests {
 
     #[test]
     fn alt_resets_and_shift_or_control_is_fine() {
-        assert_eq!(mods(KeyButMask::SHIFT), Mods { fine: true, reset: false });
-        assert_eq!(mods(KeyButMask::CONTROL), Mods { fine: true, reset: false });
-        assert_eq!(mods(KeyButMask::MOD1), Mods { fine: false, reset: true });
+        assert_eq!(
+            mods(KeyButMask::SHIFT),
+            Mods {
+                fine: true,
+                reset: false
+            }
+        );
+        assert_eq!(
+            mods(KeyButMask::CONTROL),
+            Mods {
+                fine: true,
+                reset: false
+            }
+        );
+        assert_eq!(
+            mods(KeyButMask::MOD1),
+            Mods {
+                fine: false,
+                reset: true
+            }
+        );
     }
 }

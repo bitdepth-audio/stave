@@ -5,7 +5,10 @@
 //! runs.
 
 use std::collections::HashMap;
-use std::sync::{atomic::{AtomicUsize, Ordering}, Arc};
+use std::sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc,
+};
 
 use stave_vst3_sys::{IEditControllerVtbl, K_RESULT_OK};
 
@@ -141,7 +144,10 @@ impl ControlPort for Vst3Port {
     }
 
     unsafe fn reconfigure_stereo_outputs(&mut self, count: usize) -> Result<(), String> {
-        let active = self.stereo_buses.as_ref().ok_or("This instance does not have switchable stereo outputs")?;
+        let active = self
+            .stereo_buses
+            .as_ref()
+            .ok_or("This instance does not have switchable stereo outputs")?;
         if !(1..=self.capacity).contains(&count) {
             return Err(format!("Choose 1 to {} stereo outputs", self.capacity));
         }
@@ -162,7 +168,9 @@ impl ControlPort for Vst3Port {
             if previous > 0 {
                 if let Err(rollback) = configure(previous) {
                     active.store(0, Ordering::Release);
-                    return Err(format!("{error}. Could not reactivate the previous outputs: {rollback}"));
+                    return Err(format!(
+                        "{error}. Could not reactivate the previous outputs: {rollback}"
+                    ));
                 }
             }
             return Err(error.to_string());

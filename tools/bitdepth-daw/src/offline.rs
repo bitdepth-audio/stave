@@ -47,7 +47,11 @@ impl Offline {
                 let period = Duration::from_secs_f64(f64::from(FRAMES) / RATE);
                 let mut next = Instant::now();
                 while !halt.load(Ordering::Relaxed) {
-                    if let Some(e) = s.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_mut() {
+                    if let Some(e) = s
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .as_mut()
+                    {
                         e.process(&[], &mut [], FRAMES as usize);
                     }
                     next += period;
@@ -65,11 +69,17 @@ impl Offline {
 
     /// Take the engine for a render; `None` if it is already out.
     pub fn lend(&mut self) -> Option<Box<AudioEngine>> {
-        self.engine.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take()
+        self.engine
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
     }
 
     pub fn restore(&mut self, engine: Box<AudioEngine>) {
-        *self.engine.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(engine);
+        *self
+            .engine
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(engine);
     }
 }
 

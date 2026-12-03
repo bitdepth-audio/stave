@@ -148,8 +148,7 @@ impl Tap {
 
     /// The latest published value (0 until the first `set`, or detached).
     pub fn get(&self) -> f64 {
-        self.slot()
-            .map_or(0.0, TapSlot::latest)
+        self.slot().map_or(0.0, TapSlot::latest)
     }
 }
 
@@ -175,8 +174,7 @@ impl Telemetry {
     /// The latest value of tap `id`; `None` until it has published.
     pub fn value(&self, id: TapId) -> Option<f64> {
         let slot = self.tap_slot(self.find_tap(id)?)?;
-        (slot.hits.load(Ordering::Relaxed) > 0)
-            .then(|| slot.latest())
+        (slot.hits.load(Ordering::Relaxed) > 0).then(|| slot.latest())
     }
 
     /// Every published slot, in registration order (tools: the debugger,

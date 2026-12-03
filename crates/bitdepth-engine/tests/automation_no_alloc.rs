@@ -11,7 +11,9 @@ static A: AllocDisabler = AllocDisabler;
 #[test]
 fn reading_never_allocates() {
     let (mut w, mut r) = Lane::new(256);
-    let points: Vec<Point> = (0..256).map(|i| Point::curved(f64::from(i), (i % 2) as f32, 0.5)).collect();
+    let points: Vec<Point> = (0..256)
+        .map(|i| Point::curved(f64::from(i), (i % 2) as f32, 0.5))
+        .collect();
     w.publish(&points).unwrap();
     let mut buf = [0.0f32; 64];
     assert_no_alloc(|| {
@@ -24,9 +26,23 @@ fn reading_never_allocates() {
     w.publish(&points[..10]).unwrap();
     let mut auto = Automated::new(r);
     auto.prepare(64);
-    let t = Transport { playing: true, position: 96_000, tempo: 120.0, loop_region: None };
+    let t = Transport {
+        playing: true,
+        position: 96_000,
+        tempo: 120.0,
+        loop_region: None,
+    };
     assert_no_alloc(|| {
         assert!(auto.block(&t, 48_000.0, 64).is_some());
-        assert!(auto.block(&Transport { playing: false, ..t }, 48_000.0, 64).is_none());
+        assert!(auto
+            .block(
+                &Transport {
+                    playing: false,
+                    ..t
+                },
+                48_000.0,
+                64
+            )
+            .is_none());
     });
 }

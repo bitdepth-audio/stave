@@ -4,8 +4,8 @@
 //! The panel's top edge drags to resize it; the mix section (faders)
 //! takes whatever height the I/O and Sends sections leave.
 
-pub(crate) mod controls;
 mod channel;
+pub(crate) mod controls;
 mod effects;
 #[cfg(test)]
 mod effects_test;
@@ -113,7 +113,9 @@ struct Sections {
 }
 
 impl Mixer {
-    pub fn channel_window(&mut self,ctx:&egui::Context,s:&Snapshot,st:&Shared){self.channel.show(ctx,s,st);}
+    pub fn channel_window(&mut self, ctx: &egui::Context, s: &Snapshot, st: &Shared) {
+        self.channel.show(ctx, s, st);
+    }
     /// Whether any section is open (otherwise only the bar shows).
     /// The plugin picker is open (it draws over the device dock).
     pub fn picking(&self) -> bool {
@@ -121,7 +123,11 @@ impl Mixer {
     }
 
     pub fn open(&self) -> bool {
-        self.detail != Detail::Mixer || self.show_io || self.show_inserts || self.show_sends || self.show_mix
+        self.detail != Detail::Mixer
+            || self.show_io
+            || self.show_inserts
+            || self.show_sends
+            || self.show_mix
     }
 
     /// The Sends section's height for `returns` returns.
@@ -154,21 +160,43 @@ impl Mixer {
     fn fixed_height(&self, returns: usize, longest: usize) -> f32 {
         (if self.open() { STRIP_HEADER_H } else { 0.0 })
             + (if self.show_io { IO_H } else { 0.0 })
-            + (if self.show_inserts { Self::inserts_h(longest) } else { 0.0 })
-            + if self.show_sends { Self::sends_h(returns) } else { 0.0 }
+            + (if self.show_inserts {
+                Self::inserts_h(longest)
+            } else {
+                0.0
+            })
+            + if self.show_sends {
+                Self::sends_h(returns)
+            } else {
+                0.0
+            }
     }
 
     fn sections(&self, rect: Rect, returns: usize, longest: usize) -> Sections {
-        let band = |top: f32, h: f32| Rect::from_min_max(pos2(rect.left(), top), pos2(rect.right(), (top + h).min(rect.bottom())));
+        let band = |top: f32, h: f32| {
+            Rect::from_min_max(
+                pos2(rect.left(), top),
+                pos2(rect.right(), (top + h).min(rect.bottom())),
+            )
+        };
         let top = (rect.top() + STRIP_HEADER_H).min(rect.bottom());
         let io = self.show_io.then(|| band(top, IO_H));
         let top = io.map_or(top, |r| r.bottom());
-        let inserts = self.show_inserts.then(|| band(top, Self::inserts_h(longest)));
+        let inserts = self
+            .show_inserts
+            .then(|| band(top, Self::inserts_h(longest)));
         let top = inserts.map_or(top, |r| r.bottom());
         let sends = self.show_sends.then(|| band(top, Self::sends_h(returns)));
         let top = sends.map_or(top, |r| r.bottom());
-        let mix = self.show_mix.then(|| band(top, (rect.bottom() - top).max(0.0)));
-        Sections { io, inserts, sends, mix }
+        let mix = self
+            .show_mix
+            .then(|| band(top, (rect.bottom() - top).max(0.0)));
+        Sections {
+            io,
+            inserts,
+            sends,
+            mix,
+        }
     }
 
     pub fn has_visible_meter_tail(&self, now: f64) -> bool {
@@ -180,7 +208,11 @@ impl Mixer {
 
     /// Decay in real time, including when a strip scrolls back into view.
     fn meter(&mut self, key: u32, peak: f32, now: f64) -> f32 {
-        let db = if peak > 0.0 { 20.0 * peak.log10() } else { -120.0 };
+        let db = if peak > 0.0 {
+            20.0 * peak.log10()
+        } else {
+            -120.0
+        };
         let (last, at) = self.meters.entry(key).or_insert((-120.0, now));
         *last = db.max(*last - 40.0 * (now - *at).max(0.0) as f32);
         *at = now;
@@ -196,21 +228,51 @@ impl Mixer {
         ui.style_mut().spacing.button_padding = Vec2::new(4.0, 1.0);
         let full = ui.max_rect();
         let bar = Rect::from_min_size(full.min, Vec2::new(full.width(), BAR_H));
-        ui.painter().line_segment([bar.left_bottom(), bar.right_bottom()], Stroke::new(1.0, LINE));
-        let mut r = ui.child_ui(bar.shrink2(Vec2::new(8.0, 2.0)), Layout::right_to_left(Align::Center));
+        ui.painter().line_segment(
+            [bar.left_bottom(), bar.right_bottom()],
+            Stroke::new(1.0, LINE),
+        );
+        let mut r = ui.child_ui(
+            bar.shrink2(Vec2::new(8.0, 2.0)),
+            Layout::right_to_left(Align::Center),
+        );
         for (detail, name, tip) in [
-            (Detail::Clip, "Clip", "The open clip: a MIDI clip’s notes, an audio clip’s pitch"),
+            (
+                Detail::Clip,
+                "Clip",
+                "The open clip: a MIDI clip’s notes, an audio clip’s pitch",
+            ),
             (Detail::Devices, "Devices", "Open the plugins’ own editors"),
-            (Detail::Effects, "Effects", "Edit the selected track’s signal chain and scenes"),
+            (
+                Detail::Effects,
+                "Effects",
+                "Edit the selected track’s signal chain and scenes",
+            ),
         ] {
-            if toggle(&mut r, name, self.detail == detail).on_hover_text(tip).clicked() {
-                self.detail = if self.detail == detail { Detail::Mixer } else { detail };
+            if toggle(&mut r, name, self.detail == detail)
+                .on_hover_text(tip)
+                .clicked()
+            {
+                self.detail = if self.detail == detail {
+                    Detail::Mixer
+                } else {
+                    detail
+                };
             }
         }
-        if r.button("Strip").on_hover_text("EQ, compression, tuner and pan for the selected channel").clicked() {
-            if let Some(t)=s.tracks.iter().find(|t|Some(t.id)==s.selected && t.split_instrument().is_none()){
-                crate::studio::show_strip(st,Some(t.id));
-            }else{crate::studio::show_strip(st,Some(u32::MAX));}
+        if r.button("Strip")
+            .on_hover_text("EQ, compression, tuner and pan for the selected channel")
+            .clicked()
+        {
+            if let Some(t) = s
+                .tracks
+                .iter()
+                .find(|t| Some(t.id) == s.selected && t.split_instrument().is_none())
+            {
+                crate::studio::show_strip(st, Some(t.id));
+            } else {
+                crate::studio::show_strip(st, Some(u32::MAX));
+            }
         }
         r.add_space(6.0);
         let devices = self.detail != Detail::Mixer;
@@ -221,7 +283,10 @@ impl Mixer {
             ("Inserts", "Plugin chains", &mut self.show_inserts),
             ("I/O", "In/out routing", &mut self.show_io),
         ] {
-            if toggle(&mut r, label, *flag && !devices).on_hover_text(tip).clicked() {
+            if toggle(&mut r, label, *flag && !devices)
+                .on_hover_text(tip)
+                .clicked()
+            {
                 if devices {
                     *flag = true;
                     back = true;
@@ -234,7 +299,8 @@ impl Mixer {
             let free = r.available_rect_before_wrap();
             if free.width() > 24.0 {
                 let mut b = ui.child_ui(free, Layout::left_to_right(Align::Center));
-                b.add(egui::Label::new(RichText::new(e).color(RED)).truncate(true)).on_hover_text(e);
+                b.add(egui::Label::new(RichText::new(e).color(RED)).truncate(true))
+                    .on_hover_text(e);
             }
         }
         if back {
@@ -244,38 +310,74 @@ impl Mixer {
             return;
         }
 
-        let returns: Vec<&crate::session::Track> = s.tracks.iter().filter(|t| t.is_return()).collect();
+        let returns: Vec<&crate::session::Track> =
+            s.tracks.iter().filter(|t| t.is_return()).collect();
         let body = Rect::from_min_max(pos2(full.left(), bar.bottom()), full.max);
         let main_rect = Rect::from_min_max(pos2(body.right() - STRIP_W, body.top()), body.max);
         let tracks_rect = Rect::from_min_max(body.min, pos2(main_rect.left() - 6.0, body.bottom()));
         let longest = s.tracks.iter().map(|t| t.inserts.len()).max().unwrap_or(0);
-        let layout = self.sections(Rect::from_min_size(body.min, Vec2::new(STRIP_W, body.height())), returns.len(), longest);
+        let layout = self.sections(
+            Rect::from_min_size(body.min, Vec2::new(STRIP_W, body.height())),
+            returns.len(),
+            longest,
+        );
         let mut area = ui.child_ui(tracks_rect, Layout::left_to_right(Align::Min));
-        egui::ScrollArea::horizontal().id_source("mixer-strips").auto_shrink([false, false]).show(&mut area, |ui| {
-            let (row, _) = ui.allocate_exact_size(Vec2::new((STRIP_W + 1.0) * s.tracks.len() as f32 + 6.0, body.height()), Sense::hover());
-            let mut x = row.left();
-            let mut number = 0;
-            for t in &s.tracks {
-                if t.is_return() && !returns.is_empty() && t.id == returns[0].id {
-                    // A gap and a rule between the tracks and the returns.
-                    ui.painter().line_segment([pos2(x + 2.0, row.top()), pos2(x + 2.0, row.bottom())], Stroke::new(1.0, LINE));
-                    x += 6.0;
+        egui::ScrollArea::horizontal()
+            .id_source("mixer-strips")
+            .auto_shrink([false, false])
+            .show(&mut area, |ui| {
+                let (row, _) = ui.allocate_exact_size(
+                    Vec2::new((STRIP_W + 1.0) * s.tracks.len() as f32 + 6.0, body.height()),
+                    Sense::hover(),
+                );
+                let mut x = row.left();
+                let mut number = 0;
+                for t in &s.tracks {
+                    if t.is_return() && !returns.is_empty() && t.id == returns[0].id {
+                        // A gap and a rule between the tracks and the returns.
+                        ui.painter().line_segment(
+                            [pos2(x + 2.0, row.top()), pos2(x + 2.0, row.bottom())],
+                            Stroke::new(1.0, LINE),
+                        );
+                        x += 6.0;
+                    }
+                    if !t.is_return() {
+                        number += 1;
+                    }
+                    let rect =
+                        Rect::from_min_size(pos2(x, row.top()), Vec2::new(STRIP_W, row.height()));
+                    let at =
+                        |r: Option<Rect>| r.map(|r| r.translate(Vec2::new(x - body.left(), 0.0)));
+                    let sections = Sections {
+                        io: at(layout.io),
+                        inserts: at(layout.inserts),
+                        sends: at(layout.sends),
+                        mix: at(layout.mix),
+                    };
+                    if ui.is_rect_visible(rect) || ui.input(|i| i.pointer.any_down()) {
+                        ui.push_id(t.id, |ui| {
+                            self.strip(ui, rect, sections, number, t, &returns, s, st, cx)
+                        });
+                    }
+                    x += STRIP_W + 1.0;
                 }
-                if !t.is_return() {
-                    number += 1;
-                }
-                let rect = Rect::from_min_size(pos2(x, row.top()), Vec2::new(STRIP_W, row.height()));
-                let at = |r: Option<Rect>| r.map(|r| r.translate(Vec2::new(x - body.left(), 0.0)));
-                let sections = Sections { io: at(layout.io), inserts: at(layout.inserts), sends: at(layout.sends), mix: at(layout.mix) };
-                if ui.is_rect_visible(rect) || ui.input(|i| i.pointer.any_down()) {
-                    ui.push_id(t.id, |ui| self.strip(ui, rect, sections, number, t, &returns, s, st, cx));
-                }
-                x += STRIP_W + 1.0;
-            }
-        });
-        ui.painter().line_segment([pos2(main_rect.left() - 3.0, body.top()), pos2(main_rect.left() - 3.0, body.bottom())], Stroke::new(1.0, LINE));
-        let at = |r: Option<Rect>| r.map(|r| r.translate(Vec2::new(main_rect.left() - body.left(), 0.0)));
-        let sections = Sections { io: at(layout.io), inserts: at(layout.inserts), sends: at(layout.sends), mix: at(layout.mix) };
+            });
+        ui.painter().line_segment(
+            [
+                pos2(main_rect.left() - 3.0, body.top()),
+                pos2(main_rect.left() - 3.0, body.bottom()),
+            ],
+            Stroke::new(1.0, LINE),
+        );
+        let at = |r: Option<Rect>| {
+            r.map(|r| r.translate(Vec2::new(main_rect.left() - body.left(), 0.0)))
+        };
+        let sections = Sections {
+            io: at(layout.io),
+            inserts: at(layout.inserts),
+            sends: at(layout.sends),
+            mix: at(layout.mix),
+        };
         self.main_strip(ui, main_rect, sections, s, st, cx);
     }
 }

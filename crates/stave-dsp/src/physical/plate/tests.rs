@@ -6,7 +6,13 @@ use core::f64::consts::{PI, TAU};
 /// A small, stiff aluminium plate: a few hundred modes below 3 kHz,
 /// the lowest well apart.
 fn small(tension: f64) -> Geometry {
-    Geometry { width: 0.41, height: 0.29, thickness: 2e-3, tension, material: Material::ALUMINIUM }
+    Geometry {
+        width: 0.41,
+        height: 0.29,
+        thickness: 2e-3,
+        tension,
+        material: Material::ALUMINIUM,
+    }
 }
 
 fn quick_loss() -> Loss {
@@ -24,13 +30,23 @@ fn plate(geometry: Geometry, loss: Loss, top: f32, rate: f32) -> Plate {
 fn modes_are_leissas_without_tension() {
     // Leissa (1969), simply supported rectangle:
     // ω = π² √(D/ρh) (m²/a² + n²/b²).
-    for g in [small(0.0), Geometry { tension: 0.0, ..Geometry::EMT140 }] {
+    for g in [
+        small(0.0),
+        Geometry {
+            tension: 0.0,
+            ..Geometry::EMT140
+        },
+    ] {
         let p = plate(g, Loss::DAFX26, 4_000.0, 48_000.0);
         let k = (g.rigidity() / g.mass()).sqrt();
         let mut expected = 0usize;
         for m in 1..2_000u32 {
             for n in 1..2_000u32 {
-                let w = PI * PI * k * (f64::from(m * m) / (g.width * g.width) + f64::from(n * n) / (g.height * g.height));
+                let w = PI
+                    * PI
+                    * k
+                    * (f64::from(m * m) / (g.width * g.width)
+                        + f64::from(n * n) / (g.height * g.height));
                 if w <= TAU * 4_000.0 {
                     expected += 1;
                 }
@@ -38,7 +54,11 @@ fn modes_are_leissas_without_tension() {
         }
         assert_eq!(p.modes().len() + p.overdamped(), expected);
         for mode in p.modes() {
-            let w = PI * PI * k * (f64::from(mode.m).powi(2) / g.width.powi(2) + f64::from(mode.n).powi(2) / g.height.powi(2));
+            let w = PI
+                * PI
+                * k
+                * (f64::from(mode.m).powi(2) / g.width.powi(2)
+                    + f64::from(mode.n).powi(2) / g.height.powi(2));
             assert!((mode.natural / w - 1.0).abs() < 1e-12, "{mode:?} vs {w}");
         }
         assert!(p.modes().windows(2).all(|w| w[0].natural <= w[1].natural));
@@ -47,16 +67,26 @@ fn modes_are_leissas_without_tension() {
 
 #[test]
 fn mode_count_follows_weyls_law() {
-    let g = Geometry { tension: 0.0, ..Geometry::EMT140 };
+    let g = Geometry {
+        tension: 0.0,
+        ..Geometry::EMT140
+    };
     for top in [2_500.0f32, 5_000.0, 10_000.0] {
         let p = plate(g, Loss::DAFX26, top, 48_000.0);
         let weyl = g.mode_count(TAU * f64::from(top));
         let n = p.modes().len() as f64;
-        assert!((n / weyl - 1.0).abs() < 5e-3, "{top} Hz: {n} modes, Weyl {weyl:.0}");
+        assert!(
+            (n / weyl - 1.0).abs() < 5e-3,
+            "{top} Hz: {n} modes, Weyl {weyl:.0}"
+        );
     }
     // The EMT 140 at 10 kHz: 1.3 modes a hertz.
     let p = plate(Geometry::EMT140, Loss::DAFX26, 10_000.0, 48_000.0);
-    assert!((12_500..13_500).contains(&p.modes().len()), "{}", p.modes().len());
+    assert!(
+        (12_500..13_500).contains(&p.modes().len()),
+        "{}",
+        p.modes().len()
+    );
 }
 
 /// The continuous solution, sampled: each mode's displacement, velocity
@@ -96,9 +126,16 @@ fn impulse_response_is_the_continuous_solution() {
         let mut x = vec![0.0f32; len];
         x[0] = 1.0;
         p.process(&mut x);
-        let err = x.iter().zip(&want).fold(0.0f64, |a, (&g, w)| a.max((f64::from(g) / scale - w).abs()));
+        let err = x
+            .iter()
+            .zip(&want)
+            .fold(0.0f64, |a, (&g, w)| a.max((f64::from(g) / scale - w).abs()));
         worst = worst.max(err / peak);
-        assert!(err / peak < 1e-4, "{output:?}: {:.2e} of the peak", err / peak);
+        assert!(
+            err / peak < 1e-4,
+            "{output:?}: {:.2e} of the peak",
+            err / peak
+        );
     }
     eprintln!("bank vs continuous solution: worst {worst:.2e} of the peak");
 }
@@ -139,7 +176,8 @@ fn modes_ring_where_the_theory_puts_them() {
         let w = m.damped();
         let apart = |o: Option<&Mode>| o.is_none_or(|o| (o.damped() / w - 1.0).abs() > 0.015);
         let heard = (m.drive * m.pickups[0]).abs() > 0.2 * 4.0 / (0.41 * 0.29);
-        if !(apart(modes.get(i + 1)) && apart(i.checked_sub(1).and_then(|j| modes.get(j))) && heard) {
+        if !(apart(modes.get(i + 1)) && apart(i.checked_sub(1).and_then(|j| modes.get(j))) && heard)
+        {
             continue;
         }
         let (mut a, mut b) = (0.99 * w / rate, 1.01 * w / rate);
@@ -155,7 +193,14 @@ fn modes_ring_where_the_theory_puts_them() {
         let found = 0.5 * (a + b) * rate;
         let err = (found / w - 1.0).abs();
         worst = worst.max(err);
-        assert!(err < 1e-4, "mode ({}, {}) at {:.3} Hz found at {:.3}", m.m, m.n, w / TAU, found / TAU);
+        assert!(
+            err < 1e-4,
+            "mode ({}, {}) at {:.3} Hz found at {:.3}",
+            m.m,
+            m.n,
+            w / TAU,
+            found / TAU
+        );
         checked += 1;
     }
     assert!(checked >= 6, "only {checked} isolated modes");
@@ -168,7 +213,9 @@ fn block_and_tick_agree_bit_for_bit() {
     let mut b = a.clone();
     let mut c = a.clone();
     let mut d = a.clone();
-    let input: Vec<f32> = (0..1_000).map(|i| (((i * 7919) % 211) as f32 / 105.0 - 1.0) * 0.5).collect();
+    let input: Vec<f32> = (0..1_000)
+        .map(|i| (((i * 7919) % 211) as f32 / 105.0 - 1.0) * 0.5)
+        .collect();
     let ticked: Vec<f32> = input.iter().map(|&x| a.tick(x)).collect();
     let mut blocked = input.clone();
     for chunk in blocked.chunks_mut(37) {
@@ -179,10 +226,20 @@ fn block_and_tick_agree_bit_for_bit() {
     let (mut l, mut r) = (vec![0.0; 1_000], vec![0.0; 1_000]);
     for (k, chunk) in input.chunks(53).enumerate() {
         let at = k * 53;
-        d.process_stereo(chunk, &mut l[at..at + chunk.len()], &mut r[at..at + chunk.len()]);
+        d.process_stereo(
+            chunk,
+            &mut l[at..at + chunk.len()],
+            &mut r[at..at + chunk.len()],
+        );
     }
-    assert!(stereo.iter().zip(l.iter().zip(&r)).all(|(s, (l, r))| s.0 == *l && s.1 == *r));
-    assert!(stereo.iter().zip(&ticked).all(|(s, t)| s.0 == *t), "the left pickup is the mono output");
+    assert!(stereo
+        .iter()
+        .zip(l.iter().zip(&r))
+        .all(|(s, (l, r))| s.0 == *l && s.1 == *r));
+    assert!(
+        stereo.iter().zip(&ticked).all(|(s, t)| s.0 == *t),
+        "the left pickup is the mono output"
+    );
 }
 
 #[test]
@@ -197,7 +254,11 @@ fn pickups_are_calibrated_to_unit_energy() {
         p.process_stereo(&x, &mut l, &mut r);
         for y in [&l, &r] {
             let e: f64 = y.iter().map(|&v| f64::from(v) * f64::from(v)).sum();
-            assert!((10.0 * e.log10()).abs() < 0.5, "{output:?}: {:.2} dB", 10.0 * e.log10());
+            assert!(
+                (10.0 * e.log10()).abs() < 0.5,
+                "{output:?}: {:.2} dB",
+                10.0 * e.log10()
+            );
         }
         // At twice the rate, the same continuous energy: half the sum,
         // so a tone is as loud as at 48 kHz.
@@ -209,11 +270,19 @@ fn pickups_are_calibrated_to_unit_energy() {
         fast.process_stereo(&x2, &mut l2, &mut r2);
         for y in [&l2, &r2] {
             let e: f64 = y.iter().map(|&v| f64::from(v) * f64::from(v)).sum();
-            assert!((10.0 * (2.0 * e).log10()).abs() < 0.5, "{output:?} at 96 kHz: {:.2} dB", 10.0 * e.log10());
+            assert!(
+                (10.0 * (2.0 * e).log10()).abs() < 0.5,
+                "{output:?} at 96 kHz: {:.2} dB",
+                10.0 * e.log10()
+            );
         }
         // Two pickups hear different mixtures of the same modes (but a
         // displacement pickup is ruled by the lowest mode, which both hear).
-        let cross: f64 = l.iter().zip(&r).map(|(&a, &b)| f64::from(a) * f64::from(b)).sum();
+        let cross: f64 = l
+            .iter()
+            .zip(&r)
+            .map(|(&a, &b)| f64::from(a) * f64::from(b))
+            .sum();
         if output != Output::Displacement {
             assert!(cross.abs() < 0.3, "{output:?}: pickups correlate {cross}");
         }
@@ -252,7 +321,11 @@ fn moving_a_pickup_moves_its_nodes() {
             assert!(m.pickups[1].abs() < 1e-12, "{m:?}");
         }
     }
-    let silent = p.modes().iter().filter(|m| m.pickups[1].abs() < 1e-12).count();
+    let silent = p
+        .modes()
+        .iter()
+        .filter(|m| m.pickups[1].abs() < 1e-12)
+        .count();
     assert!(silent * 3 > p.modes().len(), "{silent}");
 }
 
@@ -272,5 +345,8 @@ fn rate_and_bandwidth_bound_the_modes() {
     assert!(y.iter().all(|&v| v == 0.0));
     let tail = f64::from(p.tail().to_samples().unwrap());
     let slowest = p.modes().iter().map(|m| m.t60().get()).fold(0.0, f64::max);
-    assert!((tail / (2.0 * slowest * 96_000.0) - 1.0).abs() < 0.01, "{tail} vs {slowest} s");
+    assert!(
+        (tail / (2.0 * slowest * 96_000.0) - 1.0).abs() < 0.01,
+        "{tail} vs {slowest} s"
+    );
 }

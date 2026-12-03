@@ -41,8 +41,16 @@ fn every_part_s_partials_match_finite_differences() {
 #[test]
 fn a_p_channel_is_its_n_twin_mirrored() {
     for part in PARTS {
-        let n = ShichmanHodges { polarity: Polarity::N, threshold_volts: part.threshold_volts.abs(), ..part };
-        let p = ShichmanHodges { polarity: Polarity::P, threshold_volts: -part.threshold_volts.abs(), ..part };
+        let n = ShichmanHodges {
+            polarity: Polarity::N,
+            threshold_volts: part.threshold_volts.abs(),
+            ..part
+        };
+        let p = ShichmanHodges {
+            polarity: Polarity::P,
+            threshold_volts: -part.threshold_volts.abs(),
+            ..part
+        };
         for (vgs, vds, vbs) in points(&n) {
             let (a, b) = (n.currents(vgs, vds, vbs), p.currents(-vgs, -vds, -vbs));
             assert_eq!(a.drain, -b.drain);
@@ -53,7 +61,10 @@ fn a_p_channel_is_its_n_twin_mirrored() {
 
 #[test]
 fn the_square_law_and_body_effect_read_as_the_card() {
-    let m = ShichmanHodges { channel_modulation: 0.0, ..ShichmanHodges::BSS138 };
+    let m = ShichmanHodges {
+        channel_modulation: 0.0,
+        ..ShichmanHodges::BSS138
+    };
     // Saturation at vgs = Vto + 1: β/2.
     let id = m.currents(2.2, 5.0, 0.0).drain;
     assert!((id - 7.5e-3 / 2.0).abs() < 1e-15, "{id}");

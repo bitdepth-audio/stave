@@ -40,16 +40,26 @@ pub fn tools() -> Vec<Tool> {
 
 /// Insert `uid`'s parameters and presets, as Bloom reads them.
 pub fn read(b: &mut Bloom, uid: u32) -> Result<Value, String> {
-    b.get(&crate::http::target("/api/plugin", &[("uid", uid.to_string())]))
+    b.get(&crate::http::target(
+        "/api/plugin",
+        &[("uid", uid.to_string())],
+    ))
 }
 
 /// The index of the entry `want` names in `names`: an index as given, or
 /// a name — exact, then a unique part (both case-insensitive).
 pub fn pick(names: &[&str], want: &Value, what: &str) -> Result<usize, String> {
     if let Some(i) = want.as_u64() {
-        return usize::try_from(i).ok().filter(|i| *i < names.len()).ok_or_else(|| format!("no {what} {i} (there are {})", names.len()));
+        return usize::try_from(i)
+            .ok()
+            .filter(|i| *i < names.len())
+            .ok_or_else(|| format!("no {what} {i} (there are {})", names.len()));
     }
-    let q = want.as_str().map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty()).ok_or_else(|| format!("the {what} must be a name or an index, not {want}"))?;
+    let q = want
+        .as_str()
+        .map(|s| s.trim().to_lowercase())
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| format!("the {what} must be a name or an index, not {want}"))?;
     let low: Vec<String> = names.iter().map(|n| n.to_lowercase()).collect();
     if let Some(i) = low.iter().position(|n| *n == q) {
         return Ok(i);
@@ -59,14 +69,38 @@ pub fn pick(names: &[&str], want: &Value, what: &str) -> Result<usize, String> {
         [i] => Ok(*i),
         [] => {
             let some: Vec<&str> = names.iter().take(20).copied().collect();
-            Err(format!("no {what} matches \"{q}\" ({}: {}{})", if names.is_empty() { "there are none".into() } else { format!("{} in all", names.len()) }, some.join(", "), if names.len() > 20 { ", …" } else { "" }))
+            Err(format!(
+                "no {what} matches \"{q}\" ({}: {}{})",
+                if names.is_empty() {
+                    "there are none".into()
+                } else {
+                    format!("{} in all", names.len())
+                },
+                some.join(", "),
+                if names.len() > 20 { ", …" } else { "" }
+            ))
         }
-        many => Err(format!("\"{q}\" matches {} {what}s: {} — name one exactly or pass its index", many.len(), many.iter().take(15).map(|i| names[*i]).collect::<Vec<_>>().join(", "))),
+        many => Err(format!(
+            "\"{q}\" matches {} {what}s: {} — name one exactly or pass its index",
+            many.len(),
+            many.iter()
+                .take(15)
+                .map(|i| names[*i])
+                .collect::<Vec<_>>()
+                .join(", ")
+        )),
     }
 }
 
 fn param_names(view: &Value) -> Vec<&str> {
-    view["params"].as_array().map(|ps| ps.iter().map(|p| p["name"].as_str().unwrap_or("")).collect()).unwrap_or_default()
+    view["params"]
+        .as_array()
+        .map(|ps| {
+            ps.iter()
+                .map(|p| p["name"].as_str().unwrap_or(""))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// The parameter `want` (name or index) of a plugin view: its index.
@@ -76,9 +110,15 @@ pub fn param_index(view: &Value, want: &Value) -> Result<u32, String> {
 
 /// The preset `want` (name or index) of a plugin view: its index.
 pub fn preset_index(view: &Value, want: &Value) -> Result<usize, String> {
-    let names: Vec<&str> = view["presets"].as_array().map(|ps| ps.iter().map(|p| p.as_str().unwrap_or("")).collect()).unwrap_or_default();
+    let names: Vec<&str> = view["presets"]
+        .as_array()
+        .map(|ps| ps.iter().map(|p| p.as_str().unwrap_or("")).collect())
+        .unwrap_or_default();
     if names.is_empty() {
-        return Err(format!("{} has no factory presets", view["name"].as_str().unwrap_or("the plugin")));
+        return Err(format!(
+            "{} has no factory presets",
+            view["name"].as_str().unwrap_or("the plugin")
+        ));
     }
     pick(&names, want, "preset")
 }
@@ -114,9 +154,22 @@ fn get_plugin(b: &mut Bloom, a: &Value) -> Result<Value, String> {
     let view = read(b, uid)?;
     let q = text(a, "query")?.map(|s| s.to_lowercase());
     let all = view["params"].as_array().cloned().unwrap_or_default();
-    let params: Vec<Value> = all.iter().filter(|p| q.as_ref().is_none_or(|q| p["name"].as_str().unwrap_or("").to_lowercase().contains(q))).map(param_json).collect();
-    let preset = view["preset"].as_u64().and_then(|i| view["presets"].get(i as usize)).cloned().unwrap_or(Value::Null);
-    Ok(json!({ "plugin": uid, "name": name, "track": track, "param_count": all.len(), "params": params, "presets": view["presets"], "preset": preset }))
+    let params: Vec<Value> = all
+        .iter()
+        .filter(|p| {
+            q.as_ref()
+                .is_none_or(|q| p["name"].as_str().unwrap_or("").to_lowercase().contains(q))
+        })
+        .map(param_json)
+        .collect();
+    let preset = view["preset"]
+        .as_u64()
+        .and_then(|i| view["presets"].get(i as usize))
+        .cloned()
+        .unwrap_or(Value::Null);
+    Ok(
+        json!({ "plugin": uid, "name": name, "track": track, "param_count": all.len(), "params": params, "presets": view["presets"], "preset": preset }),
+    )
 }
 
 fn set_param(b: &mut Bloom, a: &Value) -> Result<Value, String> {
@@ -131,13 +184,31 @@ fn set_param(b: &mut Bloom, a: &Value) -> Result<Value, String> {
     let index = param_index(&view, a.get("param").ok_or("param is required")?)?;
     let p = &view["params"][index as usize];
     if p["read_only"] == true {
-        return Err(format!("{} is read-only (an output, like a meter)", p["name"].as_str().unwrap_or("that parameter")));
+        return Err(format!(
+            "{} is read-only (an output, like a meter)",
+            p["name"].as_str().unwrap_or("that parameter")
+        ));
     }
-    b.post("/api/plugin", &[("uid", uid.to_string()), ("op", "param".into()), ("index", index.to_string()), ("value", value.to_string())])?;
+    b.post(
+        "/api/plugin",
+        &[
+            ("uid", uid.to_string()),
+            ("op", "param".into()),
+            ("index", index.to_string()),
+            ("value", value.to_string()),
+        ],
+    )?;
     // The plugin takes the value at its next audio block: read until it shows.
     let began = Instant::now();
     let mut now = read(b, uid)?;
-    while (now["params"][index as usize]["value"].as_f64().unwrap_or(-1.0) - value).abs() > 0.02 && began.elapsed() < Duration::from_millis(1500) {
+    while (now["params"][index as usize]["value"]
+        .as_f64()
+        .unwrap_or(-1.0)
+        - value)
+        .abs()
+        > 0.02
+        && began.elapsed() < Duration::from_millis(1500)
+    {
         std::thread::sleep(Duration::from_millis(50));
         now = read(b, uid)?;
     }
@@ -164,9 +235,18 @@ mod tests {
         assert_eq!(param_index(&v, &json!(1)), Ok(1));
         assert_eq!(param_index(&v, &json!("gate")), Ok(2));
         assert_eq!(param_index(&v, &json!("bass")), Ok(1));
-        assert!(param_index(&v, &json!("amp")).unwrap_err().contains("matches 2"));
-        assert!(param_index(&v, &json!(9)).unwrap_err().contains("no parameter 9"));
-        assert!(param_index(&v, &json!("treble")).unwrap_err().contains("Amp · Gain"), "lists what exists");
+        assert!(param_index(&v, &json!("amp"))
+            .unwrap_err()
+            .contains("matches 2"));
+        assert!(param_index(&v, &json!(9))
+            .unwrap_err()
+            .contains("no parameter 9"));
+        assert!(
+            param_index(&v, &json!("treble"))
+                .unwrap_err()
+                .contains("Amp · Gain"),
+            "lists what exists"
+        );
     }
 
     #[test]
@@ -175,12 +255,19 @@ mod tests {
         assert_eq!(preset_index(&v, &json!("djent rhythm")), Ok(1));
         assert_eq!(preset_index(&v, &json!("clean")), Ok(2));
         assert_eq!(preset_index(&v, &json!(0)), Ok(0));
-        assert!(preset_index(&json!({ "name": "DLS", "presets": [] }), &json!("x")).unwrap_err().contains("no factory presets"));
+        assert!(
+            preset_index(&json!({ "name": "DLS", "presets": [] }), &json!("x"))
+                .unwrap_err()
+                .contains("no factory presets")
+        );
     }
 
     #[test]
     fn parameters_show_only_what_they_have() {
         let p = param_json(&view()["params"][2]);
-        assert_eq!(p, json!({ "index": 2, "name": "Gate", "value": 1.0, "display": "On", "steps": 1 }));
+        assert_eq!(
+            p,
+            json!({ "index": 2, "name": "Gate", "value": 1.0, "display": "On", "steps": 1 })
+        );
     }
 }

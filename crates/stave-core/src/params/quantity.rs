@@ -89,7 +89,10 @@ impl Quantity for Ratio {
     #[inline]
     #[track_caller]
     fn from_param(unit: Unit, value: f64) -> Self {
-        debug_assert!(matches!(unit, Unit::Ratio), "a {unit:?} param read as Ratio");
+        debug_assert!(
+            matches!(unit, Unit::Ratio),
+            "a {unit:?} param read as Ratio"
+        );
         Ratio::new(value as f32)
     }
 }
@@ -110,7 +113,10 @@ mod tests {
 
     #[test]
     fn a_floored_db_param_at_its_floor_is_silence() {
-        assert_eq!(Db::from_param(Unit::DbFloor(-60), -60.0).get(), f32::NEG_INFINITY);
+        assert_eq!(
+            Db::from_param(Unit::DbFloor(-60), -60.0).get(),
+            f32::NEG_INFINITY
+        );
         assert_eq!(Gain::from_param(Unit::DbFloor(-60), -60.0), Gain::ZERO);
         assert_eq!(Db::from_param(Unit::DbFloor(-60), -59.0), db(-59.0));
     }

@@ -2,8 +2,8 @@
 //! and Moorer's refinement with lowpass combs.
 
 use crate::kernel::node::{Stage, Tail};
-use crate::units::Seconds;
 use crate::primitives::time::comb::{Comb, DelayAllpass};
+use crate::units::Seconds;
 
 use super::{decay_tail, loop_gain};
 
