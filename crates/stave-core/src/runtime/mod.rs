@@ -873,21 +873,21 @@ mod tests {
         let mut state = ProcessorState::new(SideFx);
         let mut out = [0.0f32; 4];
         let outs = [out.as_mut_ptr()];
-        // SAFETY: `out` holds the 4 frames.
         assert!(
+            // SAFETY: `out` holds the 4 frames.
             unsafe { state.split_for_block(&[], &outs, &[], 4) }.is_none(),
             "unprepared"
         );
         state.prepare(&crate::Environment::new(48_000.0, 8), 2);
         assert!(state.is_prepared());
-        // SAFETY: as above.
         assert!(
+            // SAFETY: as above.
             unsafe { state.split_for_block(&[], &outs, &[], 4) }.is_some(),
             "prepared"
         );
         state.release();
-        // SAFETY: as above.
         assert!(
+            // SAFETY: as above.
             unsafe { state.split_for_block(&[], &outs, &[], 4) }.is_none(),
             "released"
         );

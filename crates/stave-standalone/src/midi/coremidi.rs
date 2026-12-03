@@ -93,11 +93,8 @@ fn name_of(source: MidiRef) -> Option<String> {
         return None;
     }
     // SAFETY: CFStringGetCString wrote a nul-terminated string into `buf`.
-    Some(
-        unsafe { core::ffi::CStr::from_ptr(buf.as_ptr()) }
-            .to_string_lossy()
-            .into_owned(),
-    )
+    let name = unsafe { core::ffi::CStr::from_ptr(buf.as_ptr()) };
+    Some(name.to_string_lossy().into_owned())
 }
 
 fn all_sources() -> Vec<(MidiRef, String)> {
