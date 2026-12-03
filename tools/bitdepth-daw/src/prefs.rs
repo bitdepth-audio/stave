@@ -76,6 +76,10 @@ pub struct DeviceChoice {
     pub input: Option<String>,
     pub output: Option<String>,
     pub buffer_frames: u32,
+    /// How the engine spreads the graph over threads (a change rebuilds
+    /// the engine on the same devices).
+    #[serde(default)]
+    pub engine: EngineChoice,
 }
 
 impl Default for DeviceChoice {
@@ -84,8 +88,33 @@ impl Default for DeviceChoice {
             input: None,
             output: None,
             buffer_frames: 64,
+            engine: EngineChoice::default(),
         }
     }
+}
+
+/// The engine's threads: how many run the graph (the device callback is
+/// one of them; 0 = one per performance core) and how an idle one waits.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
+pub struct EngineChoice {
+    #[serde(default)]
+    pub threads: u32,
+    #[serde(default)]
+    pub wait: WaitChoice,
+}
+
+/// How an idle engine thread waits for work.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
+#[serde(rename_all = "kebab-case", tag = "kind")]
+pub enum WaitChoice {
+    /// Sleep at once; the publisher wakes it (Ardour's semaphores).
+    #[default]
+    Park,
+    /// Spin for `spin` of the block period, then sleep (Tracktion's hybrid):
+    /// threads stay hot across the gap between blocks.
+    Hybrid { spin: f32 },
+    /// Never sleep: lowest latency, burns a core per thread.
+    Spin,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]

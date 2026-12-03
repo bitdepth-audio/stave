@@ -83,6 +83,11 @@ impl Rig {
         Ok(Self::new(device, handle))
     }
 
+    /// The threading its engine was built with.
+    pub fn engine(&self) -> crate::prefs::EngineChoice {
+        self.device.engine()
+    }
+
     #[cfg(test)]
     pub fn without_stream() -> Result<Rig, String> {
         let (device, handle) = Device::without_stream()?;

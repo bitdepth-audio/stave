@@ -37,7 +37,7 @@ mod train;
 pub use amp::{has_replica, model_folders, model_listing, play_amp, set_model_folders, AmpTarget};
 pub use automation::*;
 pub use capture::{cancel_capture, capture_state, start_capture, CaptureKind, CaptureState};
-pub use chat::{chat_prefs, set_chat_prefs};
+pub use chat::{ask_chat, chat_prefs, set_chat_prefs, set_chat_running, take_chat_message};
 pub use clips::*;
 pub use crossfade::crossfade;
 pub use develop::*;
@@ -141,6 +141,8 @@ pub struct Studio {
     /// Inserts to reload at the next main-thread poll, each from a bundle
     /// (a development build) or from its installed plugin.
     reloads: Vec<(u32, Option<PathBuf>)>,
+    /// A message for the chat window from the API (see chat/inbox.rs).
+    chat_inbox: crate::chat::inbox::Inbox,
 }
 
 pub type Shared = Arc<Mutex<Studio>>;
@@ -305,6 +307,7 @@ impl Studio {
             develop: Default::default(),
             builds: HashMap::new(),
             reloads: Vec::new(),
+            chat_inbox: Default::default(),
         }
     }
 
@@ -531,11 +534,16 @@ impl Studio {
             self.halt();
         }
         if let Some(rig) = self.rig.as_mut() {
-            if let Err(e) = rig.switch(&self.prefs.device) {
-                self.error = Some(format!("could not switch audio devices: {e}"));
+            if rig.engine() == self.prefs.device.engine {
+                if let Err(e) = rig.switch(&self.prefs.device) {
+                    self.error = Some(format!("could not switch audio devices: {e}"));
+                }
+                self.rebuild();
+                return;
             }
-            self.rebuild();
-            return;
+            // A new threading needs a new engine: close this one (its stream
+            // stops) and open the devices again the way launch does.
+            self.rig = None;
         }
         match Rig::open(&self.prefs.device) {
             Ok(rig) => self.attach(rig),
@@ -946,6 +954,10 @@ pub fn set_output(st: &Shared, name: Option<String>) -> Result<(), String> {
 }
 pub fn set_buffer(st: &Shared, frames: u32) -> Result<(), String> {
     set_device(st, |c| c.buffer_frames = frames)
+}
+/// Thread the engine as `engine` asks (rebuilds it on the same devices).
+pub fn set_engine(st: &Shared, engine: crate::prefs::EngineChoice) -> Result<(), String> {
+    set_device(st, |c| c.engine = engine)
 }
 
 /// Duplicate track `id` just below it, one undo step: its clips, plugins
