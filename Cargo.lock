@@ -411,7 +411,7 @@ checksum = "349f9b6a179ed607305526ca489b34ad0a41aed5f7980fa90eb03160b69598fb"
 
 [[package]]
 name = "bitdepth-capture"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "hound",
  "serde",
@@ -421,7 +421,7 @@ dependencies = [
 
 [[package]]
 name = "bitdepth-capture-cli"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "bitdepth-capture",
 ]
@@ -462,7 +462,7 @@ dependencies = [
 
 [[package]]
 name = "bitdepth-editor"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "clap-sys",
  "raw-window-handle 0.6.2",
@@ -579,7 +579,7 @@ dependencies = [
 
 [[package]]
 name = "bloom-mcp"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "libc",
  "serde_json",
@@ -3205,7 +3205,7 @@ checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
 name = "stave"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "stave-au",
  "stave-clap",
@@ -3219,7 +3219,7 @@ dependencies = [
 
 [[package]]
 name = "stave-au"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "stave-au-sys",
  "stave-core",
@@ -3229,18 +3229,18 @@ dependencies = [
 
 [[package]]
 name = "stave-au-sys"
-version = "0.5.0"
+version = "0.6.0"
 
 [[package]]
 name = "stave-bench"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "stave-tools",
 ]
 
 [[package]]
 name = "stave-clap"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "stave-clap-sys",
  "stave-core",
@@ -3253,11 +3253,11 @@ dependencies = [
 
 [[package]]
 name = "stave-clap-sys"
-version = "0.5.0"
+version = "0.6.0"
 
 [[package]]
 name = "stave-cli"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "serde_json",
  "stave-tools",
@@ -3265,7 +3265,7 @@ dependencies = [
 
 [[package]]
 name = "stave-core"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "loom",
  "stave-dsp",
@@ -3275,7 +3275,7 @@ dependencies = [
 
 [[package]]
 name = "stave-docsite"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "serde_json",
  "stave-core",
@@ -3287,14 +3287,14 @@ dependencies = [
 
 [[package]]
 name = "stave-dsp"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "stave-measure",
 ]
 
 [[package]]
 name = "stave-face"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "stave-core",
  "stave-dsp",
@@ -3304,14 +3304,14 @@ dependencies = [
 
 [[package]]
 name = "stave-fit"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "stave-tools",
 ]
 
 [[package]]
 name = "stave-font"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "skrifa",
  "stave-raster",
@@ -3320,7 +3320,7 @@ dependencies = [
 
 [[package]]
 name = "stave-guide"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "stave",
  "stave-core",
@@ -3339,7 +3339,7 @@ dependencies = [
 
 [[package]]
 name = "stave-host"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "assert_no_alloc",
  "clack-extensions",
@@ -3364,7 +3364,7 @@ dependencies = [
 
 [[package]]
 name = "stave-macros"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3373,7 +3373,7 @@ dependencies = [
 
 [[package]]
 name = "stave-measure"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "serde",
  "stave-dsp",
@@ -3382,11 +3382,11 @@ dependencies = [
 
 [[package]]
 name = "stave-model"
-version = "0.5.0"
+version = "0.6.0"
 
 [[package]]
 name = "stave-play"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "bitdepth-editor",
  "cpal",
@@ -3411,7 +3411,7 @@ dependencies = [
 
 [[package]]
 name = "stave-pluck"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "stave",
  "stave-test",
@@ -3419,14 +3419,14 @@ dependencies = [
 
 [[package]]
 name = "stave-raster"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "stave-ui",
 ]
 
 [[package]]
 name = "stave-standalone"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "alsa",
  "cpal",
@@ -3439,7 +3439,7 @@ dependencies = [
 
 [[package]]
 name = "stave-storybook"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "stave-core",
  "stave-face",
@@ -3454,14 +3454,14 @@ dependencies = [
 
 [[package]]
 name = "stave-telemetry"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "loom",
 ]
 
 [[package]]
 name = "stave-test"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "assert_no_alloc",
  "miniz_oxide",
@@ -3480,7 +3480,7 @@ dependencies = [
 
 [[package]]
 name = "stave-tilt-vst3"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "stave",
  "stave-test",
@@ -3488,7 +3488,7 @@ dependencies = [
 
 [[package]]
 name = "stave-tools"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -3502,11 +3502,11 @@ dependencies = [
 
 [[package]]
 name = "stave-ui"
-version = "0.5.0"
+version = "0.6.0"
 
 [[package]]
 name = "stave-ui-cocoa"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "stave-core",
  "stave-face",
@@ -3516,7 +3516,7 @@ dependencies = [
 
 [[package]]
 name = "stave-ui-shell"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "stave-core",
  "stave-face",
@@ -3527,7 +3527,7 @@ dependencies = [
 
 [[package]]
 name = "stave-ui-win32"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "stave-core",
  "stave-face",
@@ -3538,7 +3538,7 @@ dependencies = [
 
 [[package]]
 name = "stave-ui-x11"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "stave-core",
  "stave-face",
@@ -3550,7 +3550,7 @@ dependencies = [
 
 [[package]]
 name = "stave-vst3"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "stave-core",
  "stave-face",
@@ -3564,7 +3564,7 @@ dependencies = [
 
 [[package]]
 name = "stave-vst3-sys"
-version = "0.5.0"
+version = "0.6.0"
 
 [[package]]
 name = "str_stack"
