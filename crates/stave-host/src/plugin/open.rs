@@ -191,6 +191,11 @@ fn build(
         sample_rate: config.sample_rate.hz(),
         max_block: config.max_block.get(),
     };
+    let mut events = EventList::new();
+    // SAFETY: the live edit controller, on the opening (main) thread.
+    events.declare(controller.as_ref().map_or_else(Vec::new, |c| unsafe {
+        super::com::event_list::declared_note_expressions(c.com())
+    }));
     let mut plugin = LoadedPlugin {
         io: Io::new(&layout, buses.active_outputs),
         layout,
@@ -205,7 +210,7 @@ fn build(
             stave_telemetry: !telemetry.is_null(),
             load: LoadTrace::default(),
         },
-        events: EventList::new(),
+        events,
         changes: ParamChanges::with_capacity(param_count.max(16)),
         transport: Transport::new(config.transport, config.sample_rate.hz()),
         chunk_events: Vec::with_capacity(super::com::event_list::CAPACITY),

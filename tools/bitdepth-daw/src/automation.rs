@@ -105,31 +105,7 @@ impl Envelope {
             return;
         }
         let run = &self.points[a..b];
-        let mut keep = vec![false; run.len()];
-        keep[0] = true;
-        keep[run.len() - 1] = true;
-        let mut stack = vec![(0, run.len() - 1)];
-        while let Some((i, j)) = stack.pop() {
-            let (p, q) = (run[i], run[j]);
-            let worst = (i + 1..j)
-                .map(|k| {
-                    let t = if q.beat > p.beat {
-                        ((run[k].beat - p.beat) / (q.beat - p.beat)) as f32
-                    } else {
-                        0.0
-                    };
-                    (
-                        k,
-                        (run[k].value - (p.value + (q.value - p.value) * t)).abs(),
-                    )
-                })
-                .max_by(|x, y| x.1.total_cmp(&y.1));
-            if let Some((k, _)) = worst.filter(|w| w.1 > tolerance) {
-                keep[k] = true;
-                stack.push((i, k));
-                stack.push((k, j));
-            }
-        }
+        let keep = rdp(run.len(), |k| (run[k].beat, run[k].value), tolerance);
         let kept: Vec<Bp> = run
             .iter()
             .zip(&keep)
@@ -149,6 +125,41 @@ impl Envelope {
         self.points.sort_by(|a, b| a.beat.total_cmp(&b.beat));
         self.points.truncate(MAX_POINTS);
     }
+}
+
+/// Ramer–Douglas–Peucker over `len` points (`at(k)` gives point `k`'s
+/// position and value, positions ascending): which points to keep so
+/// that straight lines between the kept ones pass within `tolerance` of
+/// every dropped one. The first and last are always kept. Automation
+/// envelopes and recorded per-note expression thin with it.
+pub fn rdp(len: usize, at: impl Fn(usize) -> (f64, f32), tolerance: f32) -> Vec<bool> {
+    let mut keep = vec![false; len];
+    if len == 0 {
+        return keep;
+    }
+    keep[0] = true;
+    keep[len - 1] = true;
+    let mut stack = vec![(0, len - 1)];
+    while let Some((i, j)) = stack.pop() {
+        let (p, q) = (at(i), at(j));
+        let worst = (i + 1..j)
+            .map(|k| {
+                let r = at(k);
+                let t = if q.0 > p.0 {
+                    ((r.0 - p.0) / (q.0 - p.0)) as f32
+                } else {
+                    0.0
+                };
+                (k, (r.1 - (p.1 + (q.1 - p.1) * t)).abs())
+            })
+            .max_by(|x, y| x.1.total_cmp(&y.1));
+        if let Some((k, _)) = worst.filter(|w| w.1 > tolerance) {
+            keep[k] = true;
+            stack.push((i, k));
+            stack.push((k, j));
+        }
+    }
+    keep
 }
 
 /// Volume: the fader law (−60…+6 dB linear, 0 = silence).

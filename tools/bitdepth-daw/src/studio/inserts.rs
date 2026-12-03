@@ -134,6 +134,7 @@ impl Studio {
             bypass: false,
             state: state.into(),
             values: Default::default(),
+            mpe_bend: crate::session::MPE_BEND,
         });
         self.inserts_changed();
         Ok(uid)

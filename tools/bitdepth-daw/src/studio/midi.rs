@@ -126,6 +126,7 @@ mod tests {
             len,
             key,
             velocity: 1.5,
+            ..Default::default()
         };
         let out = tidy(vec![
             n(2.0, 1.0, 60),
@@ -156,6 +157,7 @@ mod tests {
             len: 0.5,
             key: 60,
             velocity: 0.8,
+            ..Default::default()
         };
         let id = add_midi_clip(&st, 1, 4.0, 4.0, vec![note]).unwrap();
         crate::studio::set_transport(&st, |t| t.tempo = 90.0).unwrap();
@@ -167,7 +169,7 @@ mod tests {
             "a bar at 4 is still bar 2..3"
         );
         // The note plays on beat 5 at the new tempo: 5 beats at 90 BPM, 48 kHz.
-        let (timed, _) = crate::plugins::timed(&s.tracks[0], 90.0, 48_000.0);
+        let (timed, _, _) = crate::plugins::timed(&s.tracks[0], 90.0, 48_000.0);
         assert_eq!((timed[0].on, timed[0].off), (160_000, 176_000));
     }
 

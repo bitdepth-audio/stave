@@ -53,7 +53,10 @@ pub use kernel::node::{Generator, Stage, Tail};
 pub use kernel::oversampled::{Oversampled, Oversampled2x};
 pub use kernel::parallel::{Compensator, Par2};
 pub use kernel::sequence::Serial;
-pub use kernel::voices::{Steal, Voice, VoiceEvent, VoiceRack};
+pub use kernel::voices::{
+    smoothing_coefficient, NoteExpressionKind, NoteExpressions, Steal, Voice, VoiceEvent,
+    VoiceRack, EXPRESSION_SMOOTHING,
+};
 
 // Layer 2 — primitives.
 pub use primitives::control::adsr::{Adsr, AdsrConfig};

@@ -73,16 +73,7 @@ fn events_arrive_sorted_and_stop_sends_notes_off() {
     g.add(NodeId(1), 0, 1, Recorder(seen.clone()))
         .set_output(NodeId(1));
     h.submit(g).unwrap();
-    let on = |f| {
-        Event::new(
-            f,
-            EventKind::NoteOn {
-                channel: 0,
-                key: 60,
-                velocity: 1.0,
-            },
-        )
-    };
+    let on = |f| Event::new(f, EventKind::note_on(0, 60, 1.0));
     h.send_event(NodeId(1), on(40));
     h.send_event(NodeId(1), on(3));
     h.send_event(NodeId(1), on(500)); // clamped into the block
@@ -225,17 +216,7 @@ fn an_inaudible_node_that_may_sleep_sleeps_and_wakes_on_events_and_transport() {
     );
     render(&mut a, 20, 1024, 1);
     assert_eq!(calls.load(Ordering::Relaxed), awake, "stays asleep");
-    h.send_event(
-        NodeId(1),
-        Event::new(
-            0,
-            EventKind::NoteOn {
-                channel: 0,
-                key: 60,
-                velocity: 1.0,
-            },
-        ),
-    );
+    h.send_event(NodeId(1), Event::new(0, EventKind::note_on(0, 60, 1.0)));
     render(&mut a, 1, 1024, 1);
     assert_eq!(calls.load(Ordering::Relaxed), awake + 1, "a note wakes it");
     let before = calls.load(Ordering::Relaxed);

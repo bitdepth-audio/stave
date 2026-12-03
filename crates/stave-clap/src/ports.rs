@@ -228,6 +228,16 @@ pub(crate) fn takes_notes<P: Erased>() -> bool {
     declared || P::LAYOUTS.iter().any(|c| c.input.is_none())
 }
 
+/// The note dialects a plugin playing `expressions` takes.
+pub(crate) fn note_dialects(expressions: &[stave_core::NoteExpressionKind]) -> u32 {
+    let plain = sys::CLAP_NOTE_DIALECT_CLAP | sys::CLAP_NOTE_DIALECT_MIDI;
+    if expressions.is_empty() {
+        plain
+    } else {
+        plain | sys::CLAP_NOTE_DIALECT_MIDI_MPE | sys::CLAP_NOTE_DIALECT_MIDI2
+    }
+}
+
 pub(crate) unsafe extern "C" fn note_ports_count<P: ClapExport>(
     _plugin: *const sys::ClapPlugin,
     is_input: bool,
@@ -260,8 +270,11 @@ pub(crate) unsafe extern "C" fn note_ports_get<P: ClapExport>(
                 // hosts translate MIDI into them.
                 info.id = 0;
                 // MIDI too: control changes, pitch bend and pressure
-                // arrive as MIDI (`CLAP_EVENT_MIDI`).
-                info.supported_dialects = sys::CLAP_NOTE_DIALECT_CLAP | sys::CLAP_NOTE_DIALECT_MIDI;
+                // arrive as MIDI (`CLAP_EVENT_MIDI`). A plugin playing
+                // per-note expression takes it every way a host sends it:
+                // CLAP note expressions, MPE and MIDI 2.0 (both through
+                // the wrapper's decoder).
+                info.supported_dialects = note_dialects(P::NOTE_EXPRESSIONS);
                 info.preferred_dialect = sys::CLAP_NOTE_DIALECT_CLAP;
                 write_c_str(&mut info.name, "notes");
                 Ok(())
