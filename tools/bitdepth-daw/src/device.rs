@@ -45,11 +45,15 @@ pub struct DeviceStatus {
     pub latency_ms: (f64, f64),
     /// Why there is no running device, if there is none.
     pub problem: Option<String>,
+    /// How the engine threads the graph ("4 threads, hybrid 0.25").
+    pub exec: String,
 }
 
 pub struct Device {
     backend: Backend,
     pub status: DeviceStatus,
+    /// The threading its engine was built with (a change needs a new engine).
+    engine: crate::prefs::EngineChoice,
 }
 
 /// What runs the engine: a CoreAudio driver, or the silent clock.
@@ -93,17 +97,17 @@ impl Device {
             output_names: vec!["Left".into(), "Right".into()],
             ..Default::default()
         };
-        Ok((Device { backend: Backend::Hardware(Box::new(driver)), status }, handle))
+        Ok((Device { backend: Backend::Hardware(Box::new(driver)), status, engine: Default::default() }, handle))
     }
 
-    /// An engine on `choice`'s devices.
+    /// An engine on `choice`'s devices, threaded as `choice.engine` asks.
     pub fn open(choice: &DeviceChoice) -> Result<(Device, EngineHandle), String> {
-        let workers = std::thread::available_parallelism().map_or(1, |n| n.get()).clamp(1, 4);
-        let exec = if workers > 1 { ExecMode::Parallel { workers, wait: WaitStrategy::Park } } else { ExecMode::Serial };
+        let exec = exec_mode(&choice.engine);
         if no_audio() {
             let frames = crate::offline::FRAMES;
             let (handle, engine) = Engine::new(EngineConfig::new(crate::offline::RATE, (frames as usize).max(bitdepth_engine::RENDER_BLOCK)).with_exec(exec));
-            let device = Device { backend: Backend::Offline(Offline::start(engine)?), status: crate::offline::status() };
+            let mut device = Device { backend: Backend::Offline(Offline::start(engine)?), status: crate::offline::status(), engine: choice.engine };
+            device.status.exec = exec_label(&exec);
             return Ok((device, handle));
         }
         let cfg = config(choice)?;
@@ -111,8 +115,9 @@ impl Device {
         let (handle, engine) = Engine::new(EngineConfig::new(48_000.0, cfg.buffer_frames as usize).with_exec(exec));
         let mut driver = Driver::new(engine).map_err(|e| e.to_string())?;
         driver.open(cfg).map_err(|e| e.to_string())?;
-        let mut device = Device { backend: Backend::Hardware(Box::new(driver)), status: DeviceStatus::default() };
+        let mut device = Device { backend: Backend::Hardware(Box::new(driver)), status: DeviceStatus::default(), engine: choice.engine };
         device.refresh();
+        device.status.exec = exec_label(&exec);
         Ok((device, handle))
     }
 
@@ -139,6 +144,17 @@ impl Device {
     }
 
     fn refresh(&mut self) {
+        let exec = std::mem::take(&mut self.status.exec);
+        self.refresh_status();
+        self.status.exec = exec;
+    }
+
+    /// The threading its engine was built with.
+    pub fn engine(&self) -> crate::prefs::EngineChoice {
+        self.engine
+    }
+
+    fn refresh_status(&mut self) {
         let Backend::Hardware(driver) = &self.backend else { return };
         let names = devices().unwrap_or_default();
         let name = |id| names.iter().find(|d| d.id == id).map(|d| d.name.clone()).unwrap_or_default();
@@ -191,5 +207,48 @@ impl Device {
             Backend::Hardware(d) => d.stream().map_or(0, |s| s.overloads()),
             Backend::Offline(_) => 0,
         }
+    }
+}
+
+/// The threads a graph runs on: the device callback plus `threads - 1`
+/// pool workers (0 = one per performance core, at most 8), waiting as asked.
+pub fn exec_mode(choice: &crate::prefs::EngineChoice) -> ExecMode {
+    let threads = match choice.threads {
+        0 => performance_cores().clamp(1, 8),
+        n => n.clamp(1, 16) as usize,
+    };
+    let wait = match choice.wait {
+        crate::prefs::WaitChoice::Park => WaitStrategy::Park,
+        crate::prefs::WaitChoice::Hybrid { spin } => WaitStrategy::SpinThenPark { spin_fraction: spin.clamp(0.01, 1.0) },
+        crate::prefs::WaitChoice::Spin => WaitStrategy::Spin,
+    };
+    if threads > 1 { ExecMode::Parallel { workers: threads, wait } } else { ExecMode::Serial }
+}
+
+/// Performance cores (Apple silicon's P-cluster; efficiency cores miss audio
+/// deadlines), else every core the OS offers.
+fn performance_cores() -> usize {
+    #[cfg(target_os = "macos")]
+    {
+        let mut n: libc::c_int = 0;
+        let mut len = std::mem::size_of::<libc::c_int>();
+        let name = c"hw.perflevel0.physicalcpu";
+        // SAFETY: a read-only sysctl into a correctly sized int.
+        let r = unsafe { libc::sysctlbyname(name.as_ptr(), (&raw mut n).cast(), &mut len, std::ptr::null_mut(), 0) };
+        if r == 0 && n > 0 {
+            return n as usize;
+        }
+    }
+    std::thread::available_parallelism().map_or(1, |n| n.get())
+}
+
+/// A short label for reports: "4 threads, hybrid 0.25".
+pub fn exec_label(mode: &ExecMode) -> String {
+    match mode {
+        ExecMode::Serial => "1 thread".into(),
+        ExecMode::Parallel { workers, wait } => match wait {
+            WaitStrategy::SpinThenPark { spin_fraction } => format!("{workers} threads, hybrid {spin_fraction:.2}"),
+            w => format!("{workers} threads, {}", w.label()),
+        },
     }
 }
