@@ -33,6 +33,7 @@ const NO_EVENT: Event = Event {
         channel: -1,
         velocity: 0.0,
         note_id: -1,
+        tuning: 0.0,
     }),
 };
 

@@ -120,6 +120,7 @@ pub(crate) fn note_of(message: [u8; 3]) -> Option<NoteEvent> {
         channel,
         velocity: f64::from(velocity & 0x7F) / 127.0,
         note_id: -1,
+        tuning: 0.0,
     })
 }
 
@@ -186,6 +187,7 @@ impl<P: Standalone> Session<P> {
                 channel: -1,
                 velocity: 0.0,
                 note_id: -1,
+                tuning: 0.0,
             },
         ); NOTE_SLOTS];
         let mut count = 0;

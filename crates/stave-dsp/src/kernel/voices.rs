@@ -29,6 +29,17 @@
 //! * choke silences its match immediately;
 //! * the sum is superposition: rack output ≡ the per-slot sum of
 //!   each voice ticked alone.
+//!
+//! Per-note expression ([`VoiceEvent::Expression`]) reaches every slot
+//! whose note identity matches it — released and pending-steal voices
+//! included, so a release keeps bending; only a choke or a steal ends a
+//! slot's identity. Each slot keeps a [`NoteExpressions`]: one smoother
+//! per [`NoteExpressionKind`], reset at its note on. An expressive voice
+//! (`Voice::EXPRESSIVE`) reads it every frame through
+//! [`Voice::tick_expressive`]; a rack of plain voices never calls it, and
+//! runs exactly as it did before expression existed.
+
+use crate::units::{seconds, Seconds};
 
 /// One per-note node. Stereo out — spread/detune are voice business.
 pub trait Voice {
@@ -45,6 +56,202 @@ pub trait Voice {
     /// Current loudness — what the quietest-steal policy compares.
     fn level(&self) -> f32;
     fn tick(&mut self) -> (f32, f32);
+
+    /// Whether the rack hands this voice its note's expression
+    /// ([`tick_expressive`](Self::tick_expressive) instead of
+    /// [`tick`](Self::tick)).
+    const EXPRESSIVE: bool = false;
+
+    /// One frame with the note's smoothed expression, already advanced
+    /// for this frame. Called instead of `tick` when `EXPRESSIVE`.
+    fn tick_expressive(&mut self, _expression: &NoteExpressions) -> (f32, f32) {
+        self.tick()
+    }
+}
+
+/// What a per-note expression moves: CLAP's note expressions, which
+/// every format's per-note input maps onto (MPE, MIDI 2.0, VST3 note
+/// expression). Values are in the units below, at the note's own scale.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+#[repr(u8)]
+pub enum NoteExpressionKind {
+    /// Semitones from the note's pitch, unbounded (microtonal as well
+    /// as bends); 0 at rest. Adds to the channel's bend.
+    Pitch,
+    /// 0..=1: MPE's Y axis (CC 74), CLAP and VST3 brightness.
+    Timbre,
+    /// 0..=1: the note's own pressure (aftertouch).
+    Pressure,
+    /// Linear gain 0..=4, 1 unity.
+    Volume,
+    /// 0..=1, 0.5 centre.
+    Pan,
+    /// 0..=1.
+    Vibrato,
+    /// 0..=1: CLAP's expression (VST3's, MIDI's CC 11, per note).
+    Expression,
+}
+
+impl NoteExpressionKind {
+    pub const ALL: [Self; 7] = [
+        Self::Pitch,
+        Self::Timbre,
+        Self::Pressure,
+        Self::Volume,
+        Self::Pan,
+        Self::Vibrato,
+        Self::Expression,
+    ];
+    /// How many kinds there are.
+    pub const COUNT: usize = Self::ALL.len();
+
+    /// The value a note starts at before any event moves it.
+    pub const fn rest(self) -> f32 {
+        match self {
+            Self::Volume => 1.0,
+            Self::Pan => 0.5,
+            Self::Pitch | Self::Timbre | Self::Pressure | Self::Vibrato | Self::Expression => 0.0,
+        }
+    }
+
+    /// `value` held to this kind's range (Pitch is unbounded; a NaN is
+    /// rest).
+    pub fn clamp(self, value: f32) -> f32 {
+        if value.is_nan() {
+            return self.rest();
+        }
+        match self {
+            Self::Pitch => value,
+            Self::Volume => value.clamp(0.0, 4.0),
+            Self::Timbre | Self::Pressure | Self::Pan | Self::Vibrato | Self::Expression => {
+                value.clamp(0.0, 1.0)
+            }
+        }
+    }
+
+    /// The kind's position in [`ALL`](Self::ALL).
+    pub const fn index(self) -> usize {
+        self as usize
+    }
+}
+
+/// The default expression smoothing: a 5 ms one-pole time constant.
+pub const EXPRESSION_SMOOTHING: Seconds = seconds(0.005);
+
+/// One note's expression, smoothed: a one-pole per
+/// [`NoteExpressionKind`] toward the latest value. Fixed size, no
+/// allocation. Whether a kind was ever moved
+/// ([`touched`](Self::touched)) lets an instrument keep its own
+/// control (a knob) until a note's expression takes over.
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct NoteExpressions {
+    value: [f32; NoteExpressionKind::COUNT],
+    target: [f32; NoteExpressionKind::COUNT],
+    touched: u8,
+    /// Moving: some value has not reached its target.
+    moving: u8,
+}
+
+impl Default for NoteExpressions {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl NoteExpressions {
+    /// Every kind at rest, none touched.
+    pub const fn new() -> Self {
+        let mut rest = [0.0; NoteExpressionKind::COUNT];
+        let mut i = 0;
+        while i < NoteExpressionKind::COUNT {
+            rest[i] = NoteExpressionKind::ALL[i].rest();
+            i += 1;
+        }
+        Self {
+            value: rest,
+            target: rest,
+            touched: 0,
+            moving: 0,
+        }
+    }
+
+    /// The smoothed value of `kind` now.
+    #[inline]
+    pub fn get(&self, kind: NoteExpressionKind) -> f32 {
+        self.value[kind.index()]
+    }
+
+    /// The value `kind` is gliding to.
+    pub fn target(&self, kind: NoteExpressionKind) -> f32 {
+        self.target[kind.index()]
+    }
+
+    /// Whether any event has moved `kind` since the note began.
+    #[inline]
+    pub fn touched(&self, kind: NoteExpressionKind) -> bool {
+        self.touched & (1 << kind.index()) != 0
+    }
+
+    /// Glide `kind` to `value` (held to its range); `snap` jumps there
+    /// at once (a value that arrives with its note on is where the note
+    /// starts, not a glide from rest).
+    pub fn set(&mut self, kind: NoteExpressionKind, value: f32, snap: bool) {
+        let (i, value) = (kind.index(), kind.clamp(value));
+        self.target[i] = value;
+        self.touched |= 1 << i;
+        if snap {
+            self.value[i] = value;
+            self.moving &= !(1 << i);
+        } else if self.value[i] != value {
+            self.moving |= 1 << i;
+        }
+    }
+
+    /// One frame of smoothing with one-pole coefficient `coef`
+    /// ([`smoothing_coefficient`]). A value within 1e-6 of its target
+    /// (or a step f32 cannot hold) lands on it, so a settled note costs
+    /// one branch.
+    #[inline]
+    pub fn advance(&mut self, coef: f32) {
+        if self.moving == 0 {
+            return;
+        }
+        let mut moving = self.moving;
+        while moving != 0 {
+            let i = moving.trailing_zeros() as usize;
+            moving &= moving - 1;
+            let d = self.target[i] - self.value[i];
+            let next = self.value[i] + d * coef;
+            // Within 1e-6, or a step too small to move an f32: landed.
+            if d.abs() <= 1e-6 || next == self.value[i] {
+                self.value[i] = self.target[i];
+                self.moving &= !(1 << i);
+            } else {
+                self.value[i] = next;
+            }
+        }
+    }
+
+    /// `frames` frames at once, for an instrument that reads expression
+    /// per block: `kind`'s value before and after, the ends of a linear
+    /// ramp across the block. Advances every kind.
+    pub fn block(&mut self, frames: usize, coef: f32, kind: NoteExpressionKind) -> (f32, f32) {
+        let start = self.get(kind);
+        for _ in 0..frames {
+            self.advance(coef);
+        }
+        (start, self.get(kind))
+    }
+}
+
+/// The per-frame one-pole coefficient for time constant `time` at
+/// `sample_rate` Hz (no time: 1, no smoothing).
+pub fn smoothing_coefficient(time: Seconds, sample_rate: f32) -> f32 {
+    let samples = time.get() * f64::from(sample_rate);
+    if samples <= 0.0 {
+        return 1.0;
+    }
+    (1.0 - (-1.0 / samples).exp()) as f32
 }
 
 /// Who loses when the pool is full. Data, not code.
@@ -57,22 +264,34 @@ pub enum Steal {
 }
 
 /// The form's note vocabulary. `id` is the host's note id (CLAP
-/// contract: ≥ 0 identifies the exact note; −1 = match by key).
+/// contract: ≥ 0 identifies the exact note; −1 = match by key and
+/// channel, where −1 again matches any).
 #[derive(Copy, Clone, Debug)]
 pub enum VoiceEvent {
     On {
         id: i32,
         key: i16,
+        channel: i16,
         hz: f32,
         velocity: f32,
     },
     Off {
         id: i32,
         key: i16,
+        channel: i16,
     },
     Choke {
         id: i32,
         key: i16,
+        channel: i16,
+    },
+    /// Move one kind of the matching notes' expression.
+    Expression {
+        id: i32,
+        key: i16,
+        channel: i16,
+        kind: NoteExpressionKind,
+        value: f32,
     },
 }
 
@@ -80,6 +299,7 @@ pub enum VoiceEvent {
 struct Tag {
     id: i32,
     key: i16,
+    channel: i16,
     /// Monotone allocation stamp — the Oldest policy's clock.
     age: u64,
     /// Held = between on and off. A released voice still sounds
@@ -90,6 +310,7 @@ struct Tag {
 const EMPTY_TAG: Tag = Tag {
     id: -1,
     key: -1,
+    channel: -1,
     age: 0,
     held: false,
 };
@@ -115,6 +336,15 @@ pub struct VoiceRack<V: Voice, const MAX: usize> {
     fade_len: u32,
     fades: [u32; MAX],
     pending: [Option<PendingOn>; MAX],
+    /// Each slot's note expression; a pending slot's new note collects
+    /// its own in `pending_expression` while the old one fades.
+    expression: [NoteExpressions; MAX],
+    pending_expression: [NoteExpressions; MAX],
+    /// The slot has ticked since its note began (until then an
+    /// expression value snaps: it is where the note starts).
+    started: [bool; MAX],
+    smoothing_time: Seconds,
+    smoothing: f32,
 }
 
 impl<V: Voice, const MAX: usize> VoiceRack<V, MAX> {
@@ -127,7 +357,19 @@ impl<V: Voice, const MAX: usize> VoiceRack<V, MAX> {
             fade_len: 0,
             fades: [0; MAX],
             pending: [None; MAX],
+            expression: [NoteExpressions::new(); MAX],
+            pending_expression: [NoteExpressions::new(); MAX],
+            started: [false; MAX],
+            smoothing_time: EXPRESSION_SMOOTHING,
+            smoothing: 1.0,
         }
+    }
+
+    /// The expression smoothing's time constant (default
+    /// [`EXPRESSION_SMOOTHING`]); takes effect at `prepare`.
+    pub fn with_expression_smoothing(mut self, time: Seconds) -> Self {
+        self.smoothing_time = time;
+        self
     }
 
     pub fn prepare(&mut self, sample_rate: f32) {
@@ -135,6 +377,7 @@ impl<V: Voice, const MAX: usize> VoiceRack<V, MAX> {
             v.prepare(sample_rate);
         }
         self.fade_len = ((0.002 * sample_rate) as u32).max(1);
+        self.smoothing = smoothing_coefficient(self.smoothing_time, sample_rate);
         self.reset();
     }
 
@@ -146,6 +389,9 @@ impl<V: Voice, const MAX: usize> VoiceRack<V, MAX> {
         self.clock = 0;
         self.fades = [0; MAX];
         self.pending = [None; MAX];
+        self.expression = [NoteExpressions::new(); MAX];
+        self.pending_expression = [NoteExpressions::new(); MAX];
+        self.started = [false; MAX];
     }
 
     /// Block-rate access to every voice (retuning envelopes, shapes —
@@ -165,6 +411,7 @@ impl<V: Voice, const MAX: usize> VoiceRack<V, MAX> {
             VoiceEvent::On {
                 id,
                 key,
+                channel,
                 hz,
                 velocity,
             } => {
@@ -176,6 +423,7 @@ impl<V: Voice, const MAX: usize> VoiceRack<V, MAX> {
                 self.tags[slot] = Tag {
                     id,
                     key,
+                    channel,
                     age: self.clock,
                     held: true,
                 };
@@ -186,15 +434,18 @@ impl<V: Voice, const MAX: usize> VoiceRack<V, MAX> {
                         velocity,
                         released: false,
                     });
+                    self.pending_expression[slot] = NoteExpressions::new();
                 } else {
                     self.fades[slot] = 0;
                     self.pending[slot] = None;
+                    self.expression[slot] = NoteExpressions::new();
+                    self.started[slot] = false;
                     self.voices[slot].note_on(hz, velocity);
                 }
             }
-            VoiceEvent::Off { id, key } => {
+            VoiceEvent::Off { id, key, channel } => {
                 for i in 0..MAX {
-                    if Self::hit(self.tags[i], id, key) {
+                    if self.tags[i].held && Self::hit(self.tags[i], id, key, channel) {
                         self.tags[i].held = false;
                         match self.pending[i].as_mut() {
                             Some(p) => p.released = true,
@@ -203,9 +454,11 @@ impl<V: Voice, const MAX: usize> VoiceRack<V, MAX> {
                     }
                 }
             }
-            VoiceEvent::Choke { id, key } => {
+            VoiceEvent::Choke { id, key, channel } => {
+                // Released notes too: a choke silences whatever still
+                // rings under the identity.
                 for i in 0..MAX {
-                    if Self::hit(self.tags[i], id, key) {
+                    if self.tags[i].age != 0 && Self::hit(self.tags[i], id, key, channel) {
                         self.tags[i] = EMPTY_TAG;
                         self.fades[i] = 0;
                         self.pending[i] = None;
@@ -213,15 +466,41 @@ impl<V: Voice, const MAX: usize> VoiceRack<V, MAX> {
                     }
                 }
             }
+            VoiceEvent::Expression {
+                id,
+                key,
+                channel,
+                kind,
+                value,
+            } => {
+                for i in 0..MAX {
+                    if self.tags[i].age != 0 && Self::hit(self.tags[i], id, key, channel) {
+                        match self.pending[i] {
+                            Some(_) => self.pending_expression[i].set(kind, value, true),
+                            None => self.expression[i].set(kind, value, !self.started[i]),
+                        }
+                    }
+                }
+            }
         }
     }
 
-    /// The id-then-key note-matching contract (CLAP shape): an id
-    /// ≥ 0 names the exact note; −1 falls back to the key, which may
-    /// match SEVERAL held voices — all of them take the event.
+    /// The note-matching contract (CLAP shape): an id ≥ 0 names the
+    /// exact note; −1 falls back to the key and channel, each −1 for
+    /// any, which may match SEVERAL voices — all of them take the
+    /// event.
     #[inline]
-    fn hit(t: Tag, id: i32, key: i16) -> bool {
-        t.held && if id >= 0 { t.id == id } else { t.key == key }
+    fn hit(t: Tag, id: i32, key: i16, channel: i16) -> bool {
+        if id >= 0 {
+            t.id == id
+        } else {
+            (key == -1 || t.key == key) && (channel == -1 || t.channel == channel)
+        }
+    }
+
+    /// Slot `i`'s note expression (tests and block-rate instruments).
+    pub fn expression(&self, slot: usize) -> &NoteExpressions {
+        &self.expression[slot]
     }
 
     /// One frame: the superposition of every active voice. Stolen
@@ -231,28 +510,41 @@ impl<V: Voice, const MAX: usize> VoiceRack<V, MAX> {
     pub fn tick(&mut self) -> (f32, f32) {
         let (mut l, mut r) = (0.0f32, 0.0f32);
         for i in 0..MAX {
-            let v = &mut self.voices[i];
             if self.fades[i] > 0 {
                 self.fades[i] -= 1;
                 let g = self.fades[i] as f32 / self.fade_len as f32;
-                let (vl, vr) = v.tick();
+                let (vl, vr) = self.tick_slot(i);
                 l += vl * g;
                 r += vr * g;
                 if self.fades[i] == 0 {
                     if let Some(p) = self.pending[i].take() {
+                        let v = &mut self.voices[i];
                         v.note_on(p.hz, p.velocity);
                         if p.released {
                             v.note_off();
                         }
+                        self.expression[i] = self.pending_expression[i];
+                        self.started[i] = false;
                     }
                 }
-            } else if v.active() {
-                let (vl, vr) = v.tick();
+            } else if self.voices[i].active() {
+                let (vl, vr) = self.tick_slot(i);
                 l += vl;
                 r += vr;
             }
         }
         (l, r)
+    }
+
+    #[inline]
+    fn tick_slot(&mut self, i: usize) -> (f32, f32) {
+        if V::EXPRESSIVE {
+            self.started[i] = true;
+            self.expression[i].advance(self.smoothing);
+            self.voices[i].tick_expressive(&self.expression[i])
+        } else {
+            self.voices[i].tick()
+        }
     }
 
     /// An idle slot, or the policy's victim. A slot mid-fade with a
