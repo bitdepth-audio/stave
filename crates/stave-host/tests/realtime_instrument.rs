@@ -56,3 +56,73 @@ fn vst3_instruments_hear_notes_at_their_offsets() {
             .split();
     assert_eq!(first_sound(&mut p, 90), Some(90));
 }
+
+/// A C4 + G4 chord for four blocks, `bend` semitones of per-note pitch
+/// sent at the second block to the note with id `target`.
+fn chord(p: &mut dyn Processor, target: i32, bend: f32) -> Vec<f32> {
+    use stave_core::{NoteExpressionKind, NoteRef};
+    let mut heard = Vec::new();
+    for block in 0..4 {
+        let mut out = vec![vec![0.0f32; BLOCK]; p.layout().outputs];
+        let events = match block {
+            0 => vec![
+                Event::note(0, NoteEvent::on(60, 1.0).with_id(1)),
+                Event::note(0, NoteEvent::on(67, 1.0).with_id(2)),
+            ],
+            1 => vec![Event::note_expression(
+                0,
+                NoteRef::id(target),
+                NoteExpressionKind::Pitch,
+                bend,
+            )],
+            _ => vec![],
+        };
+        let mut outs: Vec<&mut [f32]> = out.iter_mut().map(|o| &mut o[..]).collect();
+        p.process(&[], &mut outs, &Block::new(&events, &[]));
+        heard.extend_from_slice(&out[0]);
+    }
+    heard
+}
+
+/// Per-note pitch reaches Pluck through each format's own per-note
+/// input (CLAP note expressions, VST3 note expression values the host
+/// sends because Pluck's controller declares tuning): bending one note
+/// of a chord changes what sounds, while a bend naming no sounding note
+/// changes nothing.
+fn hears_per_note_pitch(mut open: impl FnMut() -> Box<dyn Processor>) {
+    let still = chord(&mut *open(), 1, 0.0);
+    let nobody = chord(&mut *open(), 99, 12.0);
+    let bent = chord(&mut *open(), 1, 12.0);
+    let other = chord(&mut *open(), 2, 12.0);
+    assert_eq!(nobody, still, "a bend for no sounding note moves nothing");
+    let differs = |a: &[f32], b: &[f32]| a.iter().zip(b).any(|(x, y)| (x - y).abs() > 1e-4);
+    assert!(differs(&bent, &still), "the bend reached the plugin");
+    assert!(differs(&bent, &other), "and moved only the note it named");
+}
+
+#[test]
+fn clap_instruments_hear_per_note_pitch() {
+    hears_per_note_pitch(|| {
+        // SAFETY: as above.
+        let entry = unsafe {
+            &*(std::ptr::addr_of!(stave_pluck::clap_entry)
+                as *const clap_sys::entry::clap_plugin_entry)
+        };
+        Box::new(
+            ClapInstance::from_entry(entry, config())
+                .expect("pluck opens as CLAP")
+                .split()
+                .0,
+        )
+    });
+}
+
+#[test]
+fn vst3_instruments_hear_per_note_pitch() {
+    hears_per_note_pitch(|| {
+        let loaded =
+            LoadedPlugin::from_entry_points(stave_host::entry_points!(stave_pluck), config())
+                .expect("pluck loads");
+        Box::new(loaded.split().0)
+    });
+}

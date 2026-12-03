@@ -363,6 +363,7 @@ pub mod __export {
         const INFO: Info = P::INFO;
         const LAYOUTS: &'static [Layout] = P::LAYOUTS;
         const STATE_VERSION: u32 = P::STATE_VERSION;
+        const NOTE_EXPRESSIONS: &'static [NoteExpressionKind] = P::NOTE_EXPRESSIONS;
 
         fn new(telemetry: &Telemetry) -> Self {
             let params = Arc::new(P::Params::default());

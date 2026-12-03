@@ -120,7 +120,9 @@ impl Processor for Vst3Processor {
             return;
         }
         self.queue_changes(cx.params, cx.expression, n as u32);
-        self.stats.dropped_events += self.events.set(cx.events) as u64;
+        let unsent = self.events.set(cx.events);
+        self.stats.dropped_events += unsent.dropped as u64;
+        self.stats.uncarried_note_expression += unsent.uncarried as u64;
         for (c, scratch) in self.io.inputs.iter_mut().enumerate() {
             // Plugins may write their inputs; the caller's never are.
             match inputs.get(c) {
