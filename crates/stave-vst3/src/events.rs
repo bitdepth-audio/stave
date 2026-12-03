@@ -4,7 +4,11 @@
 
 use stave_core::event::NoteKind;
 use stave_core::params::Params;
-use stave_core::{Event as StaveEvent, EventKind, NoteEvent, ParamChange, ParamChangeKind};
+use stave_core::runtime::EventWriter;
+use stave_core::{
+    Event as StaveEvent, EventKind, NoteEvent, NoteExpressionEvent, NoteExpressionKind, NoteRef,
+    ParamChange, ParamChangeKind,
+};
 
 use crate::host::{EventList, ParamChanges};
 use crate::midi::MidiParams;
@@ -85,14 +89,12 @@ pub(crate) fn sort_events(events: &mut [StaveEvent]) {
     }
 }
 
-/// Note events into `dst`; returns (written, dropped for want of room).
-pub(crate) fn translate_input_events(
-    events: &EventList<'_>,
-    dst: &mut [StaveEvent],
-) -> (usize, u32) {
-    let mut written = 0;
-    let mut dropped = 0u32;
+/// Note events into `out`: notes (a note on's tuning in cents becomes
+/// [`tuning`](NoteEvent::tuning)), poly pressure, and note expression
+/// values, each kind as the plugin declares it.
+pub(crate) fn translate_input_events(events: &EventList<'_>, out: &mut EventWriter<'_>) {
     for ev in events.iter() {
+        let frame = ev.sample_offset.max(0) as usize;
         let kind = match ev.r#type {
             EVENT_NOTE_ON => {
                 // SAFETY: the type tag says the union holds a note-on.
@@ -119,17 +121,38 @@ pub(crate) fn translate_input_events(
                     tuning: 0.0,
                 })
             }
+            EVENT_POLY_PRESSURE => {
+                // SAFETY: the type tag says the union holds poly pressure.
+                let p = unsafe { ev.data.poly_pressure };
+                let note = NoteRef {
+                    note_id: p.note_id,
+                    channel: p.channel,
+                    key: p.pitch,
+                };
+                EventKind::NoteExpression(NoteExpressionEvent::new(
+                    note,
+                    NoteExpressionKind::Pressure,
+                    p.pressure,
+                ))
+            }
+            EVENT_NOTE_EXPRESSION_VALUE => {
+                // SAFETY: the type tag says the union holds a note
+                // expression value.
+                let x = unsafe { ev.data.note_expression_value };
+                let Some(kind) = crate::note_expression::kind_of(x.type_id) else {
+                    // Text, phonemes, another plugin's custom types.
+                    out.undeclared = out.undeclared.saturating_add(1);
+                    continue;
+                };
+                let value = crate::note_expression::plain(kind, x.value);
+                EventKind::NoteExpression(NoteExpressionEvent::new(
+                    NoteRef::id(x.note_id),
+                    kind,
+                    value,
+                ))
+            }
             _ => continue,
         };
-        let Some(slot) = dst.get_mut(written) else {
-            dropped = dropped.saturating_add(1);
-            continue;
-        };
-        *slot = StaveEvent {
-            frame: ev.sample_offset.max(0) as usize,
-            kind,
-        };
-        written += 1;
+        out.push(StaveEvent { frame, kind });
     }
-    (written, dropped)
 }

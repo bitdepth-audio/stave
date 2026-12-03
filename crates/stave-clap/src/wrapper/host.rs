@@ -275,6 +275,10 @@ pub(super) enum CoreEvent<'a> {
     Note(NoteKind, &'a sys::ClapEventNote),
     /// A MIDI 1.0 message: notes, control changes, pitch bend, pressure.
     Midi(&'a sys::ClapEventMidi),
+    /// One note's expression.
+    NoteExpression(&'a sys::ClapEventNoteExpression),
+    /// A MIDI 2.0 message (one UMP).
+    Midi2(&'a sys::ClapEventMidi2),
 }
 
 pub(super) struct InputEvents<'a> {
@@ -332,6 +336,14 @@ impl<'a> InputEvents<'a> {
                 // SAFETY: a core MIDI event.
                 sys::CLAP_EVENT_MIDI => Some(CoreEvent::Midi(unsafe {
                     &*event.cast::<sys::ClapEventMidi>()
+                })),
+                // SAFETY: a core note expression event.
+                sys::CLAP_EVENT_NOTE_EXPRESSION => Some(CoreEvent::NoteExpression(unsafe {
+                    &*event.cast::<sys::ClapEventNoteExpression>()
+                })),
+                // SAFETY: a core MIDI 2.0 event.
+                sys::CLAP_EVENT_MIDI2 => Some(CoreEvent::Midi2(unsafe {
+                    &*event.cast::<sys::ClapEventMidi2>()
                 })),
                 _ => None,
             }
