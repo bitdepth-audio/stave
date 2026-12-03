@@ -340,20 +340,6 @@ jobs:
           cache-bin: "${{ runner.environment == 'github-hosted' }}"
           workspaces: stave-plugins
           save-if: "${{ github.ref == 'refs/heads/main' }}"
-      # What the plugins need before cargo that is not in git (today Splinter's
-      # one-shots, rebuilt from sha256-pinned sources): stave-plugins owns the
-      # list in scripts/prepare.sh; cached by the same provenance as its CI.
-      - if: env.AFFECTED_SCOPE != 'none'
-        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
-        with: { python-version: "3.12" }
-      - if: env.AFFECTED_SCOPE != 'none'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: stave-plugins/plugins/splinter/samples/*/*.wav
-          key: splinter-samples-${{ hashFiles('stave-plugins/plugins/splinter/samples/*.csv', 'stave-plugins/plugins/splinter/tools/samples.py') }}
-      - if: env.AFFECTED_SCOPE != 'none'
-        run: scripts/prepare.sh
-        working-directory: stave-plugins
       - if: env.AFFECTED_SCOPE != 'none'
         run: scripts/link-framework.sh ../stave
         working-directory: stave-plugins
