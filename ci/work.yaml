@@ -132,7 +132,7 @@ steps:
             packages=
             for manifest in $(git diff --name-only "$base" HEAD | xargs -n1 dirname 2>/dev/null | sort -u); do
               dir=$manifest
-              while [ "$dir" != "." ] && [ ! -f "$dir/Cargo.toml" ]; do dir=$(dirname "$dir"); done
+              until [ "$dir" = "." ] || [ -f "$dir/Cargo.toml" ]; do dir=$(dirname "$dir"); done
               [ -f "$dir/Cargo.toml" ] || continue
               name=$(sed -n 's/^name = "\(.*\)"/\1/p' "$dir/Cargo.toml" | head -n 1)
               [ -n "$name" ] && packages="$packages -p $name"
