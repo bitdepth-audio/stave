@@ -125,6 +125,7 @@ impl Studio {
                 len: (stop_beat - take.start - beat).max(0.01),
                 key,
                 velocity,
+                ..Default::default()
             });
         }
         let beats = (stop_beat - take.start).max(0.25);
@@ -239,6 +240,7 @@ impl Studio {
                                 len: (beat - on).max(0.01),
                                 key,
                                 velocity,
+                                ..Default::default()
                             });
                         }
                     }
@@ -525,7 +527,8 @@ mod tests {
                 beat: 1.0,
                 len: 0.5,
                 key: 60,
-                velocity: 0.8
+                velocity: 0.8,
+                ..Default::default()
             }]
         );
         assert_eq!(

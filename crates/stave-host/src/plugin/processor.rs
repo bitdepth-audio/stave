@@ -113,6 +113,10 @@ impl Processor for Vst3Processor {
         self.reported.tail()
     }
 
+    fn uncarried_note_expression(&self) -> u64 {
+        self.stats.uncarried_note_expression
+    }
+
     fn process(&mut self, inputs: &[&[f32]], outputs: &mut [&mut [f32]], cx: &Block<'_>) {
         let l = self.layout();
         let n = block_length(inputs, outputs, l.inputs, l.outputs, l.max_block);
@@ -120,7 +124,9 @@ impl Processor for Vst3Processor {
             return;
         }
         self.queue_changes(cx.params, cx.expression, n as u32);
-        self.stats.dropped_events += self.events.set(cx.events) as u64;
+        let unsent = self.events.set(cx.events);
+        self.stats.dropped_events += unsent.dropped as u64;
+        self.stats.uncarried_note_expression += unsent.uncarried as u64;
         for (c, scratch) in self.io.inputs.iter_mut().enumerate() {
             // Plugins may write their inputs; the caller's never are.
             match inputs.get(c) {

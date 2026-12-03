@@ -19,7 +19,7 @@ use bitdepth_engine::automation::{Lane, LaneWriter};
 use bitdepth_engine::Processor;
 use bitdepth_plugins::{EditorOwner, Insert as Loaded, InsertControl, PluginInfo};
 
-use crate::processors::{NotesWriter, Sequenced, Timed, TimedExpr};
+use crate::processors::{NotesWriter, Sequenced, Timed, TimedExpr, TimedNoteExpr};
 use crate::session::{ExprKind, Insert, Kind, Track};
 
 /// Keep asynchronous plugin loaders moving when the studio runs without a window.
@@ -394,16 +394,22 @@ impl PluginHost {
     /// [`timed`]).
     pub fn publish_notes(&mut self, tracks: &[Track], tempo: f64, sample_rate: f64) {
         for t in tracks.iter().filter(|t| t.kind == Kind::Midi) {
-            let Some(w) = t
+            let Some((ins, p)) = t
                 .inserts
                 .first()
-                .and_then(|i| self.loaded.get_mut(&i.uid))
-                .and_then(|p| p.notes.as_mut())
+                .and_then(|i| Some((i, self.loaded.get_mut(&i.uid)?)))
             else {
                 continue;
             };
-            let (notes, expression) = timed(t, tempo, sample_rate);
-            w.publish(notes, expression);
+            let Some(w) = p.notes.as_mut() else {
+                continue;
+            };
+            let (notes, expression, moves) = timed(t, tempo, sample_rate);
+            // MPE only for a part that has per-note expression: a plain
+            // part keeps every note on channel 1, as a GM synth expects.
+            let expressive = notes.iter().any(|n| n.id != bitdepth_engine::event::NO_ID);
+            w.publish(notes, expression, moves);
+            p.control.set_mpe(expressive.then_some(ins.mpe_bend));
         }
     }
 
@@ -443,6 +449,17 @@ impl PluginHost {
         }
     }
 
+    /// Each loaded insert's per-note expression it could not send to its
+    /// plugin (no per-note input and no MIDI, or a kind MPE cannot
+    /// carry), by uid; inserts with none are left out.
+    pub fn uncarried(&self) -> HashMap<u32, u64> {
+        self.loaded
+            .iter()
+            .map(|(uid, p)| (*uid, p.control.uncarried_note_expression()))
+            .filter(|(_, n)| *n > 0)
+            .collect()
+    }
+
     /// Pass editor edits to the audio, and report whether any plugin's
     /// latency changed (the graph must be rebuilt).
     pub fn poll(&mut self) -> bool {
@@ -455,13 +472,23 @@ impl PluginHost {
     }
 }
 
+/// A MIDI track's notes, expression and per-note expression in song
+/// frames at `tempo` and `sample_rate`.
+pub type Part = (Vec<Timed>, Vec<TimedExpr>, Vec<TimedNoteExpr>);
+
 /// A MIDI track's notes and expression in song frames at `tempo` and
 /// `sample_rate`. A clip plays the notes and expression in its window of
 /// its source (both are in beats from the source's start; `offset` skips
-/// in), cut at its end; a sustain pedal still down there lifts there.
-pub fn timed(t: &Track, tempo: f64, sample_rate: f64) -> (Vec<Timed>, Vec<TimedExpr>) {
-    let frames = |beat: f64| (beat * 60.0 / tempo * sample_rate).max(0.0).round() as u64;
-    let (mut notes, mut expression) = (Vec::new(), Vec::new());
+/// in), cut at its end; a sustain pedal still down there lifts there. A
+/// note with per-note expression gets an id (see [`note_id`]) and its
+/// curves' moves (see [`crate::note_expr::timed`]), one at most every
+/// millisecond along a ramp.
+pub fn timed(t: &Track, tempo: f64, sample_rate: f64) -> Part {
+    let per_beat = 60.0 / tempo * sample_rate;
+    let frames = |beat: f64| (beat * per_beat).max(0.0).round() as u64;
+    let step = (sample_rate / 1000.0).round().max(1.0) as u64;
+    let (mut notes, mut expression, mut moves) = (Vec::new(), Vec::new(), Vec::new());
+    let mut ids = std::collections::HashSet::new();
     for c in &t.clips {
         // Notes sit in the clip's source; the clip shows `[skip, skip + span)` of it.
         let (span, skip) = (c.span(tempo), c.skip(tempo));
@@ -472,13 +499,21 @@ pub fn timed(t: &Track, tempo: f64, sample_rate: f64) -> (Vec<Timed>, Vec<TimedE
         {
             let at = c.start + n.beat - skip;
             let (on, off) = (frames(at), frames(at + n.len.min(skip + span - n.beat)));
-            if off > on {
-                notes.push(Timed {
-                    on,
-                    off,
-                    key: n.key,
-                    velocity: n.velocity,
-                });
+            if off <= on {
+                continue;
+            }
+            let id = if n.expressive() {
+                note_id(on, n.key, &mut ids)
+            } else {
+                bitdepth_engine::event::NO_ID
+            };
+            notes.push(Timed {
+                tuning: n.tuning,
+                id,
+                ..Timed::new(on, off, n.key, n.velocity)
+            });
+            for curve in &n.expression {
+                crate::note_expr::timed(curve, (on, off, id, n.key), per_beat, step, &mut moves);
             }
         }
         for x in c
@@ -501,7 +536,22 @@ pub fn timed(t: &Track, tempo: f64, sample_rate: f64) -> (Vec<Timed>, Vec<TimedE
             });
         }
     }
-    (notes, expression)
+    (notes, expression, moves)
+}
+
+/// A played note's id: a hash of its start frame and key, so the same
+/// note keeps its id when the part is rebuilt around it (a note sounding
+/// across an edit still finds its note-off), the next free one when two
+/// notes share both. Ids are below 2^30: live input's are above.
+pub fn note_id(on: u64, key: u8, taken: &mut std::collections::HashSet<i32>) -> i32 {
+    let mut z = (on << 8 | u64::from(key)).wrapping_add(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    let mut id = ((z ^ (z >> 31)) & 0x3FFF_FFFF) as i32;
+    while !taken.insert(id) {
+        id = (id + 1) & 0x3FFF_FFFF;
+    }
+    id
 }
 
 #[cfg(all(test, target_os = "macos"))]
@@ -522,6 +572,7 @@ mod tests {
             len: 0.25,
             key: 60,
             velocity: 0.9,
+            ..Default::default()
         };
         t.clips = vec![Clip {
             id: 1,
@@ -557,8 +608,8 @@ mod tests {
         let (insert, control) = Loaded::open(&info, RATE, BLOCK).ok()?;
         let (mut seq, mut w) = Sequenced::new(Box::new(insert));
         seq.prepare(RATE, BLOCK);
-        let (notes, expression) = timed(t, 120.0, RATE);
-        w.publish(notes, expression);
+        let (notes, expression, moves) = timed(t, 120.0, RATE);
+        w.publish(notes, expression, moves);
         let blocks = (1.5 * RATE) as usize / BLOCK;
         let (mut left, mut right) = (vec![0.0f32; blocks * BLOCK], vec![0.0f32; BLOCK]);
         for b in 0..blocks {
@@ -617,7 +668,7 @@ mod tests {
             kind: ExprKind::SUSTAIN,
             value: 1.0,
         }]);
-        let (_, expression) = timed(&t, 120.0, RATE);
+        let (_, expression, _) = timed(&t, 120.0, RATE);
         let lift = TimedExpr {
             at: 192_000,
             kind: ExprKind::SUSTAIN.event(0.0),
