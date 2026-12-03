@@ -50,7 +50,11 @@ jobs:
     # Every test of the workspace (nextest builds what it runs) and the
     # doctests, on macOS (the Cocoa platform, bundles, stave-host).
     name: test (macOS ${{ matrix.shard }}/3)
-    timeout-minutes: 10
+    # 20, not 10: nextest builds every test binary in every shard, and a change
+    # that reaches the whole workspace (Cargo.lock, scripts/, a workspace-wide
+    # format) compiles ~9 minutes on a cold macos-latest cache before the first
+    # test starts (bloom/to-main, run 47060077916).
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
