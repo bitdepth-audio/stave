@@ -69,6 +69,7 @@ steps:
         harness: claude-code
         mode: headless
         provider: anthropic
+        route: coding
         auth: {mode: gateway-key}
         task: >-
           Carry the bitdepth-audio.work thread named in CTRL_WORK_THREAD to landing,
