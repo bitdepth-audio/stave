@@ -270,13 +270,19 @@ impl Bloom {
             file.display(),
             folder.display()
         );
-        let mut reader = hound::WavReader::open(&file).unwrap();
-        let spec = reader.spec();
+        let mut reader = std::io::BufReader::new(std::fs::File::open(&file).unwrap());
+        let header = stave_wav::Header::read(&mut reader).unwrap();
         assert_eq!(
-            (spec.channels, spec.sample_rate, spec.sample_format),
-            (2, RATE, hound::SampleFormat::Float)
+            (
+                header.format.channels,
+                header.format.rate,
+                header.format.sample
+            ),
+            (2, RATE, stave_wav::Sample::F32)
         );
-        let samples: Vec<f32> = reader.samples::<f32>().map(Result::unwrap).collect();
+        let channels = header.read_range(&mut reader, 0, usize::MAX).unwrap();
+        let (left, right) = (&channels[0], &channels[1]);
+        let samples: Vec<f32> = left.iter().zip(right).flat_map(|(&l, &r)| [l, r]).collect();
         assert_eq!(
             samples.len(),
             2 * 2 * RATE as usize,
@@ -303,21 +309,14 @@ impl Drop for Bloom {
 
 /// A stereo 16-bit WAV of the tone (220 Hz).
 fn write_tone(path: &Path) {
-    let spec = hound::WavSpec {
-        channels: 2,
-        sample_rate: RATE,
-        bits_per_sample: 16,
-        sample_format: hound::SampleFormat::Int,
-    };
-    let mut w = hound::WavWriter::create(path, spec).unwrap();
     let amp = 10f64.powf(TONE_DB / 20.0);
-    for i in 0..(TONE_SECONDS * f64::from(RATE)) as u32 {
-        let v = (f64::from(i) / f64::from(RATE) * 220.0 * std::f64::consts::TAU).sin() * amp;
-        for _ in 0..2 {
-            w.write_sample((v * 32767.0) as i16).unwrap();
-        }
-    }
-    w.finalize().unwrap();
+    let tone: Vec<f32> = (0..(TONE_SECONDS * f64::from(RATE)) as u32)
+        .map(|i| {
+            ((f64::from(i) / f64::from(RATE) * 220.0 * std::f64::consts::TAU).sin() * amp) as f32
+        })
+        .collect();
+    let mut file = std::io::BufWriter::new(std::fs::File::create(path).unwrap());
+    stave_wav::write(&mut file, RATE, stave_wav::Sample::I16, &[&tone, &tone]).unwrap();
 }
 
 /// RMS level of the interleaved stereo `samples` between two times, dBFS.
