@@ -72,3 +72,15 @@ fn a_panicking_processor_silences_the_engine_and_never_hangs_it() {
         );
     }
 }
+
+/// With no graph, as after a fault, the engine plays silence into the
+/// part of each output it was given, as it does with one: a channel
+/// shorter than the block is not a panic.
+#[test]
+fn silence_fits_an_output_shorter_than_the_block() {
+    let (_h, mut a) = Engine::new(EngineConfig::new(48_000.0, 64));
+    let (mut short, mut whole) = (vec![1.0f32; 32], vec![1.0f32; 64]);
+    let mut outs: [&mut [f32]; 2] = [&mut short[..], &mut whole[..]];
+    a.process(&[], &mut outs, 64);
+    assert_eq!(whole, [0.0; 64]);
+}

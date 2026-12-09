@@ -141,7 +141,9 @@ impl AudioEngine {
     fn block(&mut self, inputs: &[&[f32]], outputs: &mut [&mut [f32]], offset: usize, n: usize) {
         let Some(s) = self.current.as_deref().filter(|_| !self.faulted) else {
             for out in outputs.iter_mut() {
-                out[offset..offset + n].fill(0.0);
+                if let Some(out) = out.get_mut(offset..offset + n) {
+                    out.fill(0.0);
+                }
             }
             self.advance(n);
             return;

@@ -39,10 +39,11 @@ impl AudioEngine {
             p.shared
                 .publish(std::ptr::from_ref::<Schedule>(&new).cast_mut());
         }
-        let Some(old) = self.current.replace(new) else {
+        let old = self.current.take();
+        let cur = self.current.insert(new);
+        let Some(old) = old else {
             return;
         };
-        let cur = self.current.as_deref().expect("just replaced");
         if cur.prev_generation == old.generation {
             // SAFETY: between blocks, after `publish` saw no worker inside.
             unsafe { cur.adopt_from(&old) };
