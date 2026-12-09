@@ -82,6 +82,9 @@ An author depends on one crate, [`stave`](stave), and imports
 - `stave-model` — protocol models of the plugin ↔ host contracts,
   checked by a small explicit-state model checker and used as oracles
   for real traces (see [verification](crate::concepts::verification)).
+- `stave-alloc-count` — the counting global allocator the
+  no-allocation tests read (on one thread, or on every thread of the
+  process); no dependencies, so any crate's tests take it.
 
 The worked example is `examples/tilt`; the tools are `tools/stave-cli` (the
 `stave` binary), `tools/stave-play`, `tools/storybook` and `tools/docsite` (which builds
