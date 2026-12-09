@@ -3,6 +3,7 @@
 
 use crate::kernel::denormal;
 use crate::kernel::node::{Stage, Tail};
+use crate::primitives::time::comb::AllpassLoop;
 use crate::primitives::time::delay::DelayLine;
 use crate::primitives::time::interpolators::Lagrange3;
 
@@ -71,26 +72,6 @@ const TAPS: [[(usize, usize, f32, f32); 7]; 2] = [
 /// Dattorro's output gain.
 const OUTPUT_GAIN: f32 = 0.6;
 
-/// A Schroeder allpass on a line of whole samples:
-/// `w = x + g·line[m]`, `y = line[m] − g·w`.
-#[derive(Clone, Debug, Default)]
-struct Allpass {
-    line: DelayLine,
-    length: usize,
-    gain: f32,
-}
-
-impl Allpass {
-    #[inline]
-    fn tick(&mut self, x: f32) -> f32 {
-        let delayed = self.line.read_int(self.length);
-        let w = denormal::flush(x + self.gain * delayed);
-        self.line.write(w);
-        self.line.advance();
-        delayed - self.gain * w
-    }
-}
-
 /// One half of the tank.
 #[derive(Clone, Debug, Default)]
 struct Half {
@@ -99,7 +80,7 @@ struct Half {
     first: DelayLine,
     first_length: usize,
     damping: f32,
-    allpass: Allpass,
+    allpass: AllpassLoop,
     second: DelayLine,
     second_length: usize,
 }
@@ -193,7 +174,7 @@ pub struct Dattorro {
     bandwidth_hz: f32,
     bandwidth: f32,
     bandwidth_state: f32,
-    diffusers: [Allpass; 4],
+    diffusers: [AllpassLoop; 4],
     halves: [Half; 2],
     damping_hz: f32,
     damping: f32,
@@ -327,13 +308,13 @@ impl Dattorro {
         self.bandwidth = self.one_pole(self.bandwidth_hz);
         self.damping = self.one_pole(self.damping_hz);
         for (d, &(length, gain)) in self.diffusers.iter_mut().zip(&DIFFUSERS) {
-            d.length = whole(length, self.scale);
+            d.delay = whole(length, self.scale);
             d.gain = gain;
         }
         for (half, lengths) in self.halves.iter_mut().zip(&HALVES) {
             half.modulated_length = lengths.modulated * self.scale;
             half.first_length = whole(lengths.first, self.scale);
-            half.allpass.length = whole(lengths.allpass, self.scale);
+            half.allpass.delay = whole(lengths.allpass, self.scale);
             half.allpass.gain = DECAY_DIFFUSION[1];
             half.second_length = whole(lengths.second, self.scale);
         }
@@ -374,7 +355,7 @@ impl Dattorro {
                     f64::from(half.modulated_length),
                     f64::from(DECAY_DIFFUSION[0]),
                 ),
-                (half.allpass.length as f64, f64::from(half.allpass.gain)),
+                (half.allpass.delay as f64, f64::from(half.allpass.gain)),
             ] {
                 let (g2, grow) = (g * g, (alpha * m).exp());
                 if g2 * grow >= 1.0 {
@@ -390,9 +371,9 @@ impl Dattorro {
         let tank: usize = self
             .halves
             .iter()
-            .map(|h| h.first_length + h.allpass.length + h.second_length)
+            .map(|h| h.first_length + h.allpass.delay + h.second_length)
             .sum();
-        let diffusers: usize = self.diffusers.iter().map(|d| d.length).sum();
+        let diffusers: usize = self.diffusers.iter().map(|d| d.delay).sum();
         (self.predelay_samples + tank + diffusers) as f32
     }
 }
@@ -407,14 +388,14 @@ impl Stage for Dattorro {
             (self.max_predelay_ms * sample_rate / 1000.0).ceil() as usize
         ));
         for d in &mut self.diffusers {
-            d.line.allocate(lines(d.length));
+            d.line.allocate(lines(d.delay));
         }
         let excursion = self.excursion.ceil() as usize;
         for half in &mut self.halves {
             half.modulated
                 .allocate(lines(half.modulated_length.ceil() as usize + excursion + 4));
             half.first.allocate(lines(half.first_length));
-            half.allpass.line.allocate(lines(half.allpass.length));
+            half.allpass.line.allocate(lines(half.allpass.delay));
             half.second.allocate(lines(half.second_length));
         }
         self.reset();
