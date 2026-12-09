@@ -41,6 +41,7 @@ pub mod simd;
 pub mod stats;
 pub mod task_pool;
 pub mod transport;
+pub mod triple;
 
 /// The block size renders run at, frames. Engines and plug-ins are
 /// prepared for at least this, whatever the device's buffer, so an offline
