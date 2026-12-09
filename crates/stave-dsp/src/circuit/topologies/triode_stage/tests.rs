@@ -1387,3 +1387,14 @@ fn prepare_is_the_full_rebuild_bit_for_bit() {
         }
     }
 }
+
+/// `with_tube` builds its tables once; the stage is the one `new` then
+/// `set_tube` made with two builds.
+#[test]
+fn with_tube_is_new_then_set_tube() {
+    for tube in Koren::ALL {
+        let mut swapped = Triode::new();
+        swapped.set_tube(tube);
+        assert_same_stage(&mut Triode::with_tube(tube), &mut swapped, tube.name);
+    }
+}

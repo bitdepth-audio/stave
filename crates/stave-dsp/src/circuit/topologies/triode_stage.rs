@@ -253,7 +253,13 @@ impl Default for Triode {
 
 impl Triode {
     pub fn new() -> Self {
-        let p = TriodeParams::default();
+        Self::with_tube(TriodeParams::default().tube)
+    }
+
+    /// The stage around `tube` — its Koren parameters and typical bias in
+    /// the 300 V / 100 kΩ circuit ([`TriodeParams::for_tube`]).
+    pub fn with_tube(tube: Koren) -> Self {
+        let p = TriodeParams::for_tube(tube);
         let mut t = Self {
             p,
             vpk0: p.supply_v * 0.7,
@@ -602,12 +608,6 @@ impl Triode {
     pub fn set_grid_bias_direct(&mut self, bias: f64) {
         self.external_bias = bias;
         self.extra_bias = self.external_bias + self.cathode_shift;
-    }
-
-    pub fn with_tube(tube: Koren) -> Self {
-        let mut s = Self::new();
-        s.set_tube(tube);
-        s
     }
 
     /// Swap the tube — its Koren parameters and typical bias, in the same
