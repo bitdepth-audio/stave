@@ -6,6 +6,7 @@
 use super::{LevelMeasure, LevelMeter, Outside, StreamSpec};
 use crate::level::db;
 use crate::window::Window;
+use stave_dsp::primitives::time::history::History;
 
 /// How finely the waveform is reconstructed. The default is BS.1770-4's
 /// meter: 4 points per sample, which can miss a tone's crest by half a
@@ -76,34 +77,6 @@ impl LevelMeasure for TruePeak {
     }
 }
 
-/// A channel's last `taps` samples, oldest first, as one slice: each is
-/// written twice, `taps` apart, into a buffer twice as long.
-#[derive(Clone)]
-struct History {
-    samples: Vec<f64>,
-    next: usize,
-}
-
-impl History {
-    fn new(taps: usize) -> Self {
-        Self {
-            samples: vec![0.0; 2 * taps],
-            next: 0,
-        }
-    }
-
-    fn push(&mut self, x: f64) {
-        let taps = self.samples.len() / 2;
-        self.samples[self.next] = x;
-        self.samples[self.next + taps] = x;
-        self.next = (self.next + 1) % taps;
-    }
-
-    fn recent(&self) -> &[f64] {
-        &self.samples[self.next..self.next + self.samples.len() / 2]
-    }
-}
-
 /// Partial sums [`dot`] keeps side by side.
 const LANES: usize = 8;
 
@@ -141,15 +114,13 @@ struct TruePeakMeter {
 
 impl TruePeakMeter {
     fn advance(&mut self, channel: usize, frame: u64, x: f64) {
-        let history = &mut self.history[channel];
-        history.push(x);
+        let recent = self.history[channel].push(x);
         let mut loudest = self.peak.unwrap_or(0.0).max(x.abs());
         let first_point = match self.outside {
             Outside::Silence => self.half_taps,
             Outside::Unknown => 2 * self.half_taps - 1,
         };
         if frame >= first_point as u64 {
-            let recent = history.recent();
             for kernel in self.kernels.chunks_exact(2 * self.half_taps) {
                 loudest = loudest.max(dot(kernel, recent).abs());
             }

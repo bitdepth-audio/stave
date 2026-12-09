@@ -6,7 +6,7 @@
 /// product against the taps (stored oldest first) is one pass over two
 /// slices.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct History {
+pub struct History {
     line: Vec<f64>,
     at: usize,
 }
