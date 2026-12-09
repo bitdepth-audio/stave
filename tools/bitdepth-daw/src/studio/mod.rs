@@ -20,6 +20,7 @@ mod inserts;
 mod io;
 mod live_midi;
 mod midi;
+mod midi_devices;
 pub mod perf;
 mod plugin_view;
 mod project;
@@ -47,6 +48,7 @@ pub use inserts::*;
 pub use io::*;
 pub use live_midi::{knobs, midi_in, set_knob, set_knob_ranged, MidiIn, Msg};
 pub use midi::*;
+pub use midi_devices::{midi_mpe, set_midi_device, set_midi_input, set_midi_sources, MidiSource};
 pub use plugin_view::{plugin_view, set_plugin_param};
 pub use project::{close, import, library, request, set_library, set_preview_level, Op};
 pub use routing::{
@@ -141,6 +143,13 @@ pub struct Studio {
     /// Inserts to reload at the next main-thread poll, each from a bundle
     /// (a development build) or from its installed plugin.
     reloads: Vec<(u32, Option<PathBuf>)>,
+    /// Per-note expression each insert's plugin could not be sent, by
+    /// uid (from the last poll; see [`PluginHost::uncarried`]).
+    uncarried: HashMap<u32, u64>,
+    /// The connected MIDI sources, from the delivery thread.
+    midi_sources: Vec<MidiSource>,
+    /// Live notes' ids (a controller's own, mapped to the DAW's).
+    live_ids: live_midi::LiveIds,
 }
 
 pub type Shared = Arc<Mutex<Studio>>;
@@ -226,6 +235,12 @@ pub struct Snapshot {
     pub blocked: Vec<String>,
     /// Each loaded insert's reported latency, frames, by uid.
     pub latency: HashMap<u32, u32>,
+    /// Per-note expression an insert's plugin could not be sent (it
+    /// takes no per-note input and no MIDI), by uid: shown on the insert.
+    pub uncarried: HashMap<u32, u64>,
+    /// The connected MIDI sources and their settings.
+    pub midi_sources: Vec<MidiSource>,
+    pub midi_prefs: crate::midi_prefs::Midi,
     /// Changed since the project was last saved.
     pub dirty: bool,
     /// A crashed run left unsaved work to recover.
@@ -305,6 +320,9 @@ impl Studio {
             develop: Default::default(),
             builds: HashMap::new(),
             reloads: Vec::new(),
+            uncarried: HashMap::new(),
+            midi_sources: Vec::new(),
+            live_ids: Default::default(),
         }
     }
 
@@ -345,11 +363,12 @@ impl Studio {
             }
             _ => self.plugins_stale = true,
         }
+        let live_mpe = self.live_mpe();
         if let (Some(host), Some((rate, _))) = (self.plugins.get(), block) {
             // Freshly loaded plugins start with empty lanes: hand them their
             // envelopes (as they get their notes).
             host.publish(&self.tracks);
-            host.publish_notes(&self.tracks, self.transport.tempo, rate);
+            host.publish_notes(&self.tracks, self.transport.tempo, rate, live_mpe);
         }
         let (tracks, main_db, transport, media) =
             (&self.tracks, self.main_db, &self.transport, &self.media);
@@ -699,6 +718,9 @@ pub fn poll(st: &Shared) {
         s.publish();
     }
     let relatency = s.plugins.get().is_some_and(PluginHost::poll);
+    if let Some(lost) = s.plugins.get().map(|h| h.uncarried()) {
+        s.uncarried = lost;
+    }
     if s.plugins_stale || relatency {
         s.rebuild();
     }
@@ -790,6 +812,9 @@ pub fn snapshot(st: &Shared) -> Snapshot {
         plugins,
         blocked,
         latency,
+        uncarried: s.uncarried.clone(),
+        midi_sources: s.midi_sources.clone(),
+        midi_prefs: s.prefs.midi.clone(),
         dirty: s.project.dirty,
         recovery: s.project.recovery_offered(),
         recent: s.prefs.recent.clone(),

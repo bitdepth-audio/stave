@@ -115,6 +115,55 @@ pub fn set_notes(
     Ok(())
 }
 
+/// The `index`th note of MIDI clip `clip` (in the clip's order).
+pub fn note(st: &Shared, clip: u32, index: usize) -> Result<Note, String> {
+    let s = crate::studio::lock(st);
+    let c = s
+        .tracks
+        .iter()
+        .flat_map(|t| t.clips.iter())
+        .find(|c| c.id == clip)
+        .ok_or("no such clip")?;
+    c.notes.get(index).cloned().ok_or_else(|| {
+        format!(
+            "clip {clip} has {} notes; there is no note {index}",
+            c.notes.len()
+        )
+    })
+}
+
+/// Replace the `kind` curve of note `index` in MIDI clip `clip` with
+/// `points` (`[beat from the note's start, value]`; none clears it); one
+/// undo step.
+pub fn set_note_expression(
+    st: &Shared,
+    clip: u32,
+    index: usize,
+    kind: crate::note_expr::NoteExprKind,
+    points: Vec<[f32; 2]>,
+) -> Result<(), String> {
+    let mut notes = crate::studio::lock(st)
+        .tracks
+        .iter()
+        .flat_map(|t| t.clips.iter())
+        .find(|c| c.id == clip)
+        .ok_or("no such clip")?
+        .notes
+        .to_vec();
+    let n = notes
+        .get_mut(index)
+        .ok_or_else(|| format!("clip {clip} has no note {index}"))?;
+    if points.len() > crate::note_expr::MAX_POINTS {
+        return Err(format!(
+            "{} points: a curve holds at most {}",
+            points.len(),
+            crate::note_expr::MAX_POINTS
+        ));
+    }
+    crate::note_expr::set_curve(&mut n.expression, kind, points);
+    set_notes(st, clip, notes, None)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -126,6 +175,7 @@ mod tests {
             len,
             key,
             velocity: 1.5,
+            ..Default::default()
         };
         let out = tidy(vec![
             n(2.0, 1.0, 60),
@@ -156,6 +206,7 @@ mod tests {
             len: 0.5,
             key: 60,
             velocity: 0.8,
+            ..Default::default()
         };
         let id = add_midi_clip(&st, 1, 4.0, 4.0, vec![note]).unwrap();
         crate::studio::set_transport(&st, |t| t.tempo = 90.0).unwrap();
@@ -167,7 +218,7 @@ mod tests {
             "a bar at 4 is still bar 2..3"
         );
         // The note plays on beat 5 at the new tempo: 5 beats at 90 BPM, 48 kHz.
-        let (timed, _) = crate::plugins::timed(&s.tracks[0], 90.0, 48_000.0);
+        let (timed, _, _) = crate::plugins::timed(&s.tracks[0], 90.0, 48_000.0);
         assert_eq!((timed[0].on, timed[0].off), (160_000, 176_000));
     }
 

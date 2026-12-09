@@ -1,7 +1,7 @@
 //! Off macOS: the same API with no MIDI backend.
 
 use crate::channel::Receiver;
-use crate::source::Source;
+use crate::source::{Source, SourceStatus};
 
 const UNSUPPORTED: &str = "MIDI input needs CoreMIDI (macOS only)";
 
@@ -30,6 +30,16 @@ impl Input {
     pub fn open() -> Result<(Input, Receiver), String> {
         Err(UNSUPPORTED.into())
     }
+
+    /// Unreachable: no value exists.
+    pub fn set_mpe(&self, _id: u32, _members: u8) -> Result<(), String> {
+        Err(UNSUPPORTED.into())
+    }
+
+    /// Unreachable: no value exists.
+    pub fn statuses(&self) -> Vec<SourceStatus> {
+        Vec::new()
+    }
 }
 
 /// A virtual source; never created off macOS.
@@ -50,6 +60,11 @@ impl VirtualSource {
 
     /// Unreachable: no value exists.
     pub fn send(&self, _bytes: &[u8]) -> Result<(), String> {
+        Err(UNSUPPORTED.into())
+    }
+
+    /// Unreachable: no value exists.
+    pub fn send_at(&self, _bytes: &[u8], _time: u64) -> Result<(), String> {
         Err(UNSUPPORTED.into())
     }
 }

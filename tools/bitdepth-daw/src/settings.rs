@@ -98,6 +98,10 @@ impl Settings {
                             result = Some(r);
                         }
                         ui.separator();
+                        if let Some(r) = crate::settings_midi::midi(ui, s, st) {
+                            result = Some(r);
+                        }
+                        ui.separator();
                         if let Some(e) = updates.settings(ui) {
                             result = Some(Err(e));
                         }

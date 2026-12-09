@@ -216,6 +216,10 @@ pub const IID_IPLUG_FRAME: Tuid = make_tuid(0x367FAF01, 0xAFA94693, 0x8D4DA2A0, 
 pub const IID_IRUN_LOOP: Tuid = make_tuid(0x18C35366, 0x97764F1A, 0x9C5B8385, 0x7A871389);
 pub const IID_IEVENT_HANDLER: Tuid = make_tuid(0x561E65C9, 0x13A0496F, 0x813A2C35, 0x654D7983);
 pub const IID_IMIDI_MAPPING: Tuid = make_tuid(0xDF0FF9F7, 0x49B74669, 0xB63AB732, 0x7ADBF5E5);
+pub const IID_INOTE_EXPRESSION_CONTROLLER: Tuid =
+    make_tuid(0xB7F8F859, 0x41234872, 0x91169581, 0x4F3721A3);
+pub const IID_INOTE_EXPRESSION_PHYSICAL_UI_MAPPING: Tuid =
+    make_tuid(0xB03078FF, 0x94D24AC8, 0x90CCD303, 0xD4133324);
 pub const IID_ITIMER_HANDLER: Tuid = make_tuid(0x10BDD94F, 0x41424774, 0x821FAD8F, 0xECA72CA9);
 
 #[repr(C)]
@@ -493,6 +497,135 @@ pub struct NoteOffEvent {
     pub tuning: f32,
 }
 
+/// `PolyPressureEvent` (ivstevents.h).
+#[repr(C)]
+#[derive(Copy, Clone)]
+pub struct PolyPressureEvent {
+    pub channel: i16,
+    pub pitch: i16,
+    pub pressure: f32,
+    pub note_id: i32,
+}
+
+/// `NoteExpressionValueEvent` (ivstnoteexpression.h): `value` is
+/// normalized, 0..=1, per the type's mapping.
+#[repr(C)]
+#[derive(Copy, Clone)]
+pub struct NoteExpressionValueEvent {
+    pub type_id: u32,
+    pub note_id: i32,
+    pub value: f64,
+}
+
+// NoteExpressionTypeIDs (ivstnoteexpression.h).
+pub const NOTE_EXPRESSION_VOLUME: u32 = 0;
+pub const NOTE_EXPRESSION_PAN: u32 = 1;
+pub const NOTE_EXPRESSION_TUNING: u32 = 2;
+pub const NOTE_EXPRESSION_VIBRATO: u32 = 3;
+pub const NOTE_EXPRESSION_EXPRESSION: u32 = 4;
+pub const NOTE_EXPRESSION_BRIGHTNESS: u32 = 5;
+pub const NOTE_EXPRESSION_CUSTOM_START: u32 = 100_000;
+pub const NOTE_EXPRESSION_INVALID: u32 = 0xFFFF_FFFF;
+
+// NoteExpressionTypeInfo flags.
+pub const NOTE_EXPRESSION_IS_BIPOLAR: i32 = 1 << 0;
+pub const NOTE_EXPRESSION_IS_ABSOLUTE: i32 = 1 << 2;
+
+#[repr(C)]
+#[derive(Copy, Clone)]
+pub struct NoteExpressionValueDescription {
+    pub default_value: f64,
+    pub minimum: f64,
+    pub maximum: f64,
+    pub step_count: i32,
+}
+
+#[repr(C)]
+#[derive(Copy, Clone)]
+pub struct NoteExpressionTypeInfo {
+    pub type_id: u32,
+    pub title: String128,
+    pub short_title: String128,
+    pub units: String128,
+    pub unit_id: i32,
+    pub value_desc: NoteExpressionValueDescription,
+    pub associated_parameter_id: ParamId,
+    pub flags: i32,
+}
+
+// PhysicalUITypeIDs (ivstphysicalui.h).
+pub const PUI_X_MOVEMENT: u32 = 0;
+pub const PUI_Y_MOVEMENT: u32 = 1;
+pub const PUI_PRESSURE: u32 = 2;
+
+#[repr(C)]
+#[derive(Copy, Clone)]
+pub struct PhysicalUiMap {
+    pub physical_ui_type_id: u32,
+    pub note_expression_type_id: u32,
+}
+
+#[repr(C)]
+pub struct PhysicalUiMapList {
+    pub count: u32,
+    pub map: *mut PhysicalUiMap,
+}
+
+/// `INoteExpressionController` (ivstnoteexpression.h).
+#[repr(C)]
+pub struct INoteExpressionControllerVtbl {
+    pub query_interface: unsafe extern "C" fn(
+        this: *mut FUnknown,
+        iid: *const Tuid,
+        obj: *mut *mut c_void,
+    ) -> Tresult,
+    pub add_ref: unsafe extern "C" fn(this: *mut FUnknown) -> u32,
+    pub release: unsafe extern "C" fn(this: *mut FUnknown) -> u32,
+    pub get_note_expression_count:
+        unsafe extern "C" fn(this: *mut FUnknown, bus_index: i32, channel: i16) -> i32,
+    pub get_note_expression_info: unsafe extern "C" fn(
+        this: *mut FUnknown,
+        bus_index: i32,
+        channel: i16,
+        index: i32,
+        info: *mut NoteExpressionTypeInfo,
+    ) -> Tresult,
+    pub get_note_expression_string_by_value: unsafe extern "C" fn(
+        this: *mut FUnknown,
+        bus_index: i32,
+        channel: i16,
+        id: u32,
+        value: f64,
+        string: *mut String128,
+    ) -> Tresult,
+    pub get_note_expression_value_by_string: unsafe extern "C" fn(
+        this: *mut FUnknown,
+        bus_index: i32,
+        channel: i16,
+        id: u32,
+        string: *const u16,
+        value: *mut f64,
+    ) -> Tresult,
+}
+
+/// `INoteExpressionPhysicalUIMapping` (ivstphysicalui.h).
+#[repr(C)]
+pub struct INoteExpressionPhysicalUiMappingVtbl {
+    pub query_interface: unsafe extern "C" fn(
+        this: *mut FUnknown,
+        iid: *const Tuid,
+        obj: *mut *mut c_void,
+    ) -> Tresult,
+    pub add_ref: unsafe extern "C" fn(this: *mut FUnknown) -> u32,
+    pub release: unsafe extern "C" fn(this: *mut FUnknown) -> u32,
+    pub get_physical_ui_mapping: unsafe extern "C" fn(
+        this: *mut FUnknown,
+        bus_index: i32,
+        channel: i16,
+        list: *mut PhysicalUiMapList,
+    ) -> Tresult,
+}
+
 /// 8-byte aligned (matches C++ Event whose union contains f64 fields).
 /// We size the union region with `[u64; 5]` (40 bytes), comfortably larger
 /// than any single C++ union variant we care about (NoteOnEvent is 20 bytes,
@@ -502,6 +635,8 @@ pub struct NoteOffEvent {
 pub union EventData {
     pub note_on: NoteOnEvent,
     pub note_off: NoteOffEvent,
+    pub poly_pressure: PolyPressureEvent,
+    pub note_expression_value: NoteExpressionValueEvent,
     /// The C++ union's size: its largest member (NoteExpressionTextEvent)
     /// is 24 bytes, 8-aligned.
     pub _padding: [u64; 3],
@@ -1050,6 +1185,12 @@ const _: () = {
         NoteOnEvent => 20, 4;
         NoteOffEvent => 16, 4;
         Event => 48, 8;
+        PolyPressureEvent => 12, 4;
+        NoteExpressionValueEvent => 16, 8;
+        NoteExpressionValueDescription => 32, 8;
+        NoteExpressionTypeInfo => 816, 8;
+        PhysicalUiMap => 8, 4;
+        PhysicalUiMapList => 16, 8;
         ParameterInfo => 792, 8;
         UnitInfo => 268, 4;
         ProgramListInfo => 264, 4;

@@ -1,75 +1,137 @@
-//! Live MIDI from controllers: notes and expression (control changes,
-//! pitch bend, aftertouch) play the armed MIDI tracks' instruments (or,
-//! with none armed, the selected MIDI track's, as in Ableton), and while
-//! recording notes, the sustain pedal, mod wheel, pitch bend and
+//! Live MIDI from controllers: notes, expression (control changes,
+//! pitch bend, aftertouch) and per-note expression (MPE, MIDI 2.0) play
+//! the MIDI tracks that monitor their source's input (In always; Auto
+//! while armed, or on the selected track with none armed, as in
+//! Ableton), and while recording, notes with their pitch, timbre and
+//! pressure curves, the sustain pedal, mod wheel, pitch bend and
 //! aftertouch are written into a take that becomes a clip at the start
 //! marker when the transport stops.
 //!
-//! Controller delivery runs independently of paint. Timestamp each recorded
-//! note against the playhead after the studio lock has been acquired.
+//! Each message carries its source's timestamp, and a recorded message
+//! lands on the song frame that was playing when it was played (the
+//! engine's clock), not on the moment the studio read it.
 
 use std::collections::{HashMap, HashSet};
 
-use super::{Shared, Studio};
-use crate::session::{Expr, ExprKind, Kind, Note};
+use bitdepth_engine::EventKind;
 
-/// A controller message, as the window hands it over.
+use super::{Shared, Studio};
+use crate::note_expr::{NoteCurve, NoteExprKind};
+use crate::session::{Expr, ExprKind, Kind, Monitor, Note};
+
+/// A controller message, as the delivery thread hands it over.
 #[derive(Clone, Copy, Debug)]
 pub struct MidiIn {
     pub msg: Msg,
-    /// Seconds since the message arrived.
-    pub age: f64,
+    /// The source's [`bitdepth_midi::Source::id`].
+    pub source: u32,
+    /// Host time it was played at (`mach_absolute_time` ticks).
+    pub time: u64,
 }
 
 /// What a controller sent.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Msg {
+    /// A note starts or ends. `id` is the source's for this note (its
+    /// per-note expression names it); `tuning` is MIDI 2.0's pitch
+    /// attribute, semitones from `key`.
     Note {
         on: bool,
         key: u8,
         velocity: f32,
+        tuning: f32,
+        id: i32,
     },
     /// A control change, pitch bend or aftertouch moved to `value`
     /// (see [`Expr::value`]).
-    Expr {
-        kind: ExprKind,
+    Expr { kind: ExprKind, value: f32 },
+    /// One note's own pitch, timbre or pressure moved (MPE's member
+    /// channel bend, CC74 and pressure, or MIDI 2.0 per-note messages).
+    NoteExpr {
+        id: i32,
+        key: u8,
+        kind: NoteExprKind,
         value: f32,
     },
 }
 
 impl Msg {
-    /// A controller's MIDI message as the DAW plays it: notes, control
-    /// changes, pitch bend and channel pressure (on any channel; the DAW
-    /// plays everything on channel 0); `None` for anything else.
-    pub fn from_midi(kind: bitdepth_midi::Kind) -> Option<Self> {
-        use bitdepth_midi::Kind as K;
-        let seven = |v: u8| f32::from(v) / 127.0;
-        Some(match kind {
-            K::NoteOn { key, vel, .. } => Msg::Note {
-                on: true,
-                key,
-                velocity: seven(vel),
+    /// A decoded controller event as the DAW plays it: notes, control
+    /// changes, pitch bend, channel pressure and per-note pitch, timbre
+    /// and pressure (the DAW plays every note on channel 0; ids keep
+    /// them apart); `None` for anything else.
+    pub fn from_event(event: stave_core::EventKind) -> Option<Self> {
+        use stave_core::{EventKind as E, ExpressionKind as X, NoteExpressionKind as N, NoteKind};
+        let key = |k: i16| u8::try_from(k).ok().filter(|k| *k < 128);
+        Some(match event {
+            E::Note(n) => Msg::Note {
+                on: n.kind == NoteKind::On,
+                key: key(n.key)?,
+                velocity: n.velocity as f32,
+                tuning: n.tuning,
+                id: n.note_id,
             },
-            K::NoteOff { key, vel, .. } => Msg::Note {
-                on: false,
-                key,
-                velocity: seven(vel),
+            E::Expression(x) => match x.kind {
+                X::Cc { cc, value } => Msg::Expr {
+                    kind: ExprKind::Cc(cc),
+                    value: value as f32,
+                },
+                X::PitchBend(value) => Msg::Expr {
+                    kind: ExprKind::PitchBend,
+                    value: value as f32,
+                },
+                X::Pressure(value) => Msg::Expr {
+                    kind: ExprKind::Pressure,
+                    value: value as f32,
+                },
             },
-            K::Cc { cc, value, .. } => Msg::Expr {
-                kind: ExprKind::Cc(cc),
-                value: seven(value),
+            E::NoteExpression(x) => Msg::NoteExpr {
+                id: x.note.note_id,
+                key: key(x.note.key)?,
+                kind: match x.kind {
+                    N::Pitch => NoteExprKind::Pitch,
+                    N::Timbre => NoteExprKind::Timbre,
+                    N::Pressure => NoteExprKind::Pressure,
+                    _ => return None,
+                },
+                value: x.value,
             },
-            K::PitchBend { value, .. } => Msg::Expr {
-                kind: ExprKind::PitchBend,
-                value: f32::from(value) / 8192.0,
-            },
-            // Channel pressure: status 0xDn, the pressure in the first data byte.
-            K::Other { status, data } if status & 0xF0 == 0xD0 => Msg::Expr {
-                kind: ExprKind::Pressure,
-                value: seven(data[0]),
-            },
-            K::Other { .. } => return None,
+            _ => return None,
         })
+    }
+}
+
+/// A note being recorded: where it started and its curves so far.
+#[derive(Clone, Debug)]
+struct Held {
+    key: u8,
+    beat: f64,
+    velocity: f32,
+    tuning: f32,
+    /// `[beat from the note's start, value]` per kind, as played.
+    curves: [Vec<[f32; 2]>; 3],
+}
+
+impl Held {
+    /// The note it recorded, ending at `beat`, its curves thinned.
+    fn note(self, beat: f64) -> Note {
+        let mut n = Note::new(
+            self.beat,
+            (beat - self.beat).max(0.01),
+            self.key,
+            self.velocity,
+        );
+        n.tuning = self.tuning;
+        for (kind, points) in NoteExprKind::ALL.into_iter().zip(self.curves) {
+            if points.is_empty() {
+                continue;
+            }
+            let mut c = NoteCurve { kind, points };
+            c.tidy();
+            c.thin();
+            n.expression.push(c);
+        }
+        n
     }
 }
 
@@ -79,29 +141,68 @@ impl Msg {
 pub struct MidiTake {
     start: f64,
     notes: HashMap<u32, Vec<Note>>,
-    held: HashMap<(u32, u8), (f64, f32)>,
+    /// By track and live note id.
+    held: HashMap<(u32, i32), Held>,
     expression: HashMap<u32, Vec<Expr>>,
 }
 
+/// Live note ids: a controller's note ids are its own, so each note
+/// that comes in gets one of the DAW's, above 2^30 (the sequencer's
+/// are below), kept until its note-off.
+#[derive(Default)]
+pub struct LiveIds {
+    next: u32,
+    by_source: HashMap<(u32, i32), i32>,
+}
+
+impl LiveIds {
+    fn start(&mut self, source: u32, id: i32) -> i32 {
+        self.next = self.next.wrapping_add(1);
+        let live = (0x4000_0000 | (self.next & 0x3FFF_FFFF)) as i32;
+        self.by_source.insert((source, id), live);
+        live
+    }
+    fn get(&self, source: u32, id: i32) -> Option<i32> {
+        self.by_source.get(&(source, id)).copied()
+    }
+    fn end(&mut self, source: u32, id: i32) -> Option<i32> {
+        self.by_source.remove(&(source, id))
+    }
+}
+
 impl Studio {
-    /// The MIDI tracks a controller plays now, with their instrument's uid.
-    fn midi_targets(&self) -> Vec<(u32, bitdepth_engine::NodeId)> {
-        let playable = |t: &&crate::session::Track| t.kind == Kind::Midi && !t.inserts.is_empty();
-        let armed: Vec<(u32, bitdepth_engine::NodeId)> = self
-            .tracks
-            .iter()
-            .filter(playable)
-            .filter(|t| t.arm)
-            .map(|t| (t.id, crate::graph::plugin(t.inserts[0].uid)))
-            .collect();
-        if !armed.is_empty() {
-            return armed;
-        }
+    /// The MIDI tracks `source` plays now, with their instrument's node:
+    /// tracks taking it (all sources, or this one by name) that monitor
+    /// it — In always, Auto when armed or, with no MIDI track armed,
+    /// when selected; Off never.
+    fn midi_targets(&self, source: u32) -> Vec<(u32, bitdepth_engine::NodeId)> {
+        let name = self.midi_source_name(source);
+        let takes = |t: &&crate::session::Track| {
+            t.kind == Kind::Midi
+                && !t.inserts.is_empty()
+                && t.midi_input.as_deref().is_none_or(|n| Some(n) == name)
+        };
+        let any_armed = self.tracks.iter().filter(takes).any(|t| t.arm);
         self.tracks
             .iter()
-            .filter(playable)
-            .filter(|t| Some(t.id) == self.selected)
+            .filter(takes)
+            .filter(|t| match t.monitor {
+                Monitor::In => true,
+                Monitor::Off => false,
+                Monitor::Auto => t.arm || (!any_armed && Some(t.id) == self.selected),
+            })
             .map(|t| (t.id, crate::graph::plugin(t.inserts[0].uid)))
+            .collect()
+    }
+
+    /// The armed MIDI tracks that record `source`.
+    fn midi_recorders(&self, source: u32) -> Vec<u32> {
+        let name = self.midi_source_name(source);
+        self.tracks
+            .iter()
+            .filter(|t| t.kind == Kind::Midi && t.arm)
+            .filter(|t| t.midi_input.as_deref().is_none_or(|n| Some(n) == name))
+            .map(|t| t.id)
             .collect()
     }
 
@@ -119,13 +220,9 @@ impl Studio {
         let Some(mut take) = self.midi_take.take() else {
             return;
         };
-        for ((track, key), (beat, velocity)) in take.held.drain() {
-            take.notes.entry(track).or_default().push(Note {
-                beat,
-                len: (stop_beat - take.start - beat).max(0.01),
-                key,
-                velocity,
-            });
+        for ((track, _), held) in take.held.drain() {
+            let end = stop_beat - take.start;
+            take.notes.entry(track).or_default().push(held.note(end));
         }
         let beats = (stop_beat - take.start).max(0.25);
         let mut tracks: Vec<u32> = take
@@ -164,21 +261,16 @@ impl Studio {
         }
     }
 
-    /// Play `msgs` on the controller's targets and, while recording, add
-    /// them to the take; `beat_now` is the song position as they drain.
-    /// Play, record and route controller messages; true if a mapped knob turned.
-    fn midi_in(&mut self, msgs: &[MidiIn], beat_now: f64) -> bool {
-        let targets = self.midi_targets();
-        let tempo = self.transport.tempo;
+    /// Play `msgs` on the tracks that monitor their source and, while
+    /// recording, add them to the take; `beat_of` places a host time on
+    /// the song (beats). True if a mapped knob turned.
+    fn midi_in(&mut self, msgs: &[MidiIn], beat_of: &dyn Fn(u64) -> f64) -> bool {
         let recording = self.busy == "recording";
-        let armed: Vec<u32> = self
-            .tracks
-            .iter()
-            .filter(|t| t.kind == Kind::Midi && t.arm)
-            .map(|t| t.id)
-            .collect();
         let mut turned = false;
         for m in msgs {
+            if !self.midi_source_enabled(m.source) {
+                continue;
+            }
             if let Msg::Expr {
                 kind: ExprKind::Cc(cc),
                 value,
@@ -211,45 +303,115 @@ impl Studio {
                     continue;
                 }
             }
-            if let Some(rig) = self.rig.as_mut() {
-                for &(_, uid) in &targets {
-                    match m.msg {
-                        Msg::Note { on, key, velocity } => rig.play_note(uid, on, key, velocity),
-                        Msg::Expr { kind, value } => rig.play_expr(uid, kind, value),
+            // The DAW's own note id for a note (fresh at its note-on).
+            let id = match m.msg {
+                Msg::Note { on: true, id, .. } => Some(self.live_ids.start(m.source, id)),
+                Msg::Note { on: false, id, .. } => self.live_ids.end(m.source, id),
+                Msg::NoteExpr { id, .. } => self.live_ids.get(m.source, id),
+                Msg::Expr { .. } => None,
+            };
+            let event = match m.msg {
+                Msg::Note {
+                    on: true,
+                    key,
+                    velocity,
+                    tuning,
+                    ..
+                } => id.map(|id| EventKind::NoteOn {
+                    channel: 0,
+                    key,
+                    velocity,
+                    tuning,
+                    id,
+                }),
+                Msg::Note {
+                    on: false,
+                    key,
+                    velocity,
+                    ..
+                } => id.map(|id| EventKind::NoteOff {
+                    channel: 0,
+                    key,
+                    velocity,
+                    id,
+                }),
+                Msg::NoteExpr {
+                    key, kind, value, ..
+                } => id.map(|id| EventKind::NoteExpr {
+                    id,
+                    channel: 0,
+                    key,
+                    kind: kind.engine(),
+                    value: kind.clamp(value),
+                }),
+                Msg::Expr { kind, value } => Some(kind.event(value)),
+            };
+            if let Some(event) = event {
+                let targets = self.midi_targets(m.source);
+                if let Some(rig) = self.rig.as_mut() {
+                    for (_, node) in targets {
+                        match m.msg {
+                            Msg::Expr { kind, value } => rig.play_expr(node, kind, value),
+                            _ => rig.play_now(node, event),
+                        }
                     }
                 }
             }
-            let Some(take) = self.midi_take.as_mut().filter(|_| recording) else {
+            let Some(start) = self
+                .midi_take
+                .as_ref()
+                .filter(|_| recording)
+                .map(|t| t.start)
+            else {
                 continue;
             };
-            let beat = beat_now - m.age * tempo / 60.0 - take.start;
-            for &track in &armed {
-                match m.msg {
-                    Msg::Note {
-                        on: true,
-                        key,
-                        velocity,
-                    } => {
-                        take.held.insert((track, key), (beat.max(0.0), velocity));
-                    }
-                    Msg::Note { on: false, key, .. } => {
-                        if let Some((on, velocity)) = take.held.remove(&(track, key)) {
-                            take.notes.entry(track).or_default().push(Note {
-                                beat: on,
-                                len: (beat - on).max(0.01),
+            let beat = beat_of(m.time) - start;
+            let recorders = self.midi_recorders(m.source);
+            let Some(take) = self.midi_take.as_mut() else {
+                continue;
+            };
+            for track in recorders {
+                match (m.msg, id) {
+                    (
+                        Msg::Note {
+                            on: true,
+                            key,
+                            velocity,
+                            tuning,
+                            ..
+                        },
+                        Some(id),
+                    ) => {
+                        take.held.insert(
+                            (track, id),
+                            Held {
                                 key,
+                                beat: beat.max(0.0),
                                 velocity,
-                            });
+                                tuning,
+                                curves: Default::default(),
+                            },
+                        );
+                    }
+                    (Msg::Note { on: false, .. }, Some(id)) => {
+                        if let Some(held) = take.held.remove(&(track, id)) {
+                            take.notes.entry(track).or_default().push(held.note(beat));
                         }
                     }
-                    Msg::Expr { kind, value } if kind.recorded() => {
+                    (Msg::NoteExpr { kind, value, .. }, Some(id)) => {
+                        if let Some(held) = take.held.get_mut(&(track, id)) {
+                            let at = (beat - held.beat).max(0.0) as f32;
+                            held.curves[kind as usize].push([at, kind.clamp(value)]);
+                        }
+                    }
+                    (Msg::Expr { kind, value }, _) if kind.recorded() => {
                         take.expression.entry(track).or_default().push(Expr {
                             beat: beat.max(0.0),
                             kind,
                             value,
                         });
                     }
-                    Msg::Expr { .. } => {}
+                    _ => {}
                 }
             }
         }
@@ -257,14 +419,23 @@ impl Studio {
     }
 }
 
-/// Play (and, while recording, record) controller messages.
+/// Play (and, while recording, record) controller messages, each placed
+/// on the song by its timestamp through the engine's clock.
 pub fn midi_in(st: &Shared, msgs: &[MidiIn]) {
     if msgs.is_empty() {
         return;
     }
     let mut s = crate::studio::lock(st);
     let beat_now = s.beat();
-    if s.midi_in(msgs, beat_now) {
+    let tempo = s.transport.tempo;
+    let clock = s.rig.as_ref().map(|r| (r.clock(), r.block().0));
+    let beat_of = move |time: u64| match &clock {
+        Some((clock, rate)) => clock.anchor().map_or(beat_now, |a| {
+            a.frame_at(time, *rate, bitdepth_midi::host_to_nanos) / rate * tempo / 60.0
+        }),
+        None => beat_now,
+    };
+    if s.midi_in(msgs, &beat_of) {
         s.serve_plugin_views();
     }
 }
@@ -344,9 +515,10 @@ mod tests {
                     kind: ExprKind::Cc(13),
                     value: 0.5,
                 },
-                age: 0.0,
+                source: 1,
+                time: 0,
             }],
-            0.0,
+            &|_| 0.0,
         );
         assert!(turned);
         assert_eq!(s.views.sets, vec![(7, 2, 0.5)]);
@@ -356,9 +528,10 @@ mod tests {
                     kind: ExprKind::Cc(14),
                     value: 0.5,
                 },
-                age: 0.0,
+                source: 1,
+                time: 0,
             }],
-            0.0,
+            &|_| 0.0,
         );
         assert!(!other, "an unmapped knob is played as before");
     }
@@ -389,17 +562,18 @@ mod tests {
                 kind: ExprKind::Cc(n),
                 value: v,
             },
-            age: 0.0,
+            source: 1,
+            time: 0,
         };
-        assert!(s.midi_in(&[cc(77, 1.0)], 0.0));
+        assert!(s.midi_in(&[cc(77, 1.0)], &|_| 0.0));
         let db = s.tracks.iter().find(|t| t.id == id).unwrap().volume_db;
         assert!(db.abs() < 0.1, "top of the fader is 0 dB, got {db}");
-        s.midi_in(&[cc(77, 0.0)], 0.0);
+        s.midi_in(&[cc(77, 0.0)], &|_| 0.0);
         assert!(
             s.tracks.iter().find(|t| t.id == id).unwrap().volume_db <= -60.0,
             "bottom is silence"
         );
-        s.midi_in(&[cc(49, 0.5)], 0.0);
+        s.midi_in(&[cc(49, 0.5)], &|_| 0.0);
         assert!(
             (s.views.sets.last().unwrap().2 - 0.4).abs() < 1e-6,
             "halfway through 0.2..0.6 is 0.4"
@@ -409,63 +583,58 @@ mod tests {
     use super::*;
 
     #[test]
-    fn controller_messages_become_notes_and_expression() {
-        use bitdepth_midi::Kind as K;
+    fn decoded_events_become_notes_expression_and_per_note_expression() {
+        use stave_core::{
+            Event, EventKind as E, ExpressionEvent, ExpressionKind as X, NoteEvent,
+            NoteExpressionEvent, NoteExpressionKind as N, NoteRef,
+        };
         assert_eq!(
-            Msg::from_midi(K::Cc {
-                ch: 3,
+            Msg::from_event(E::Note(NoteEvent::on(60, 0.5).with_id(4).with_tuning(0.25))),
+            Some(Msg::Note {
+                on: true,
+                key: 60,
+                velocity: 0.5,
+                tuning: 0.25,
+                id: 4
+            })
+        );
+        assert_eq!(
+            Msg::from_event(E::Expression(ExpressionEvent::new(X::Cc {
                 cc: 64,
-                value: 127
-            }),
+                value: 1.0
+            }))),
             Some(Msg::Expr {
                 kind: ExprKind::SUSTAIN,
                 value: 1.0
             })
         );
         assert_eq!(
-            Msg::from_midi(K::PitchBend {
-                ch: 0,
-                value: -8192
-            }),
-            Some(Msg::Expr {
-                kind: ExprKind::PitchBend,
-                value: -1.0
+            Msg::from_event(E::NoteExpression(NoteExpressionEvent::new(
+                NoteRef {
+                    note_id: 4,
+                    channel: 2,
+                    key: 60
+                },
+                N::Timbre,
+                0.75
+            ))),
+            Some(Msg::NoteExpr {
+                id: 4,
+                key: 60,
+                kind: NoteExprKind::Timbre,
+                value: 0.75
             })
         );
+        let pan = Event::note_expression(0, NoteRef::id(4), N::Pan, 0.5);
         assert_eq!(
-            Msg::from_midi(K::Other {
-                status: 0xD1,
-                data: [127, 0]
-            }),
-            Some(Msg::Expr {
-                kind: ExprKind::Pressure,
-                value: 1.0
-            })
-        );
-        assert_eq!(
-            Msg::from_midi(K::Other {
-                status: 0xC0,
-                data: [5, 0]
-            }),
+            Msg::from_event(pan.kind),
             None,
-            "program change"
-        );
-        assert_eq!(
-            Msg::from_midi(K::NoteOn {
-                ch: 0,
-                key: 60,
-                vel: 127
-            }),
-            Some(Msg::Note {
-                on: true,
-                key: 60,
-                velocity: 1.0
-            })
+            "kinds Bloom does not store"
         );
     }
 
     #[test]
-    fn a_take_records_notes_and_the_sustain_pedal_into_its_clip() {
+    fn a_take_records_notes_with_their_curves_at_their_timestamps() {
         let mut s = Studio::empty(
             std::env::temp_dir().join(format!("bitdepth-midi-take-{}", std::process::id())),
         );
@@ -474,43 +643,70 @@ mod tests {
         s.transport.start = 4.0;
         s.busy = "recording";
         s.begin_midi_take();
-        let at = |msg| [MidiIn { msg, age: 0.0 }];
+        // Host time is beats × 1000 here: the read time (when the studio
+        // drained them) never matters, only the timestamp.
+        let beat_of = |t: u64| t as f64 / 1000.0;
+        let at = |beat: f64, msg| MidiIn {
+            msg,
+            source: 1,
+            time: (beat * 1000.0) as u64,
+        };
         let pedal = |value| Msg::Expr {
             kind: ExprKind::SUSTAIN,
             value,
         };
-        s.midi_in(&at(pedal(1.0)), 4.5);
-        s.midi_in(
-            &at(Msg::Note {
-                on: true,
-                key: 60,
-                velocity: 0.8,
-            }),
-            5.0,
-        );
-        s.midi_in(
-            &at(Msg::Expr {
-                kind: ExprKind::Cc(7),
-                value: 0.3,
-            }),
-            5.2,
-        ); // live only
-        s.midi_in(
-            &at(Msg::Note {
-                on: false,
-                key: 60,
-                velocity: 0.0,
-            }),
-            5.5,
-        );
-        s.midi_in(
-            &at(Msg::Expr {
-                kind: ExprKind::PitchBend,
-                value: -0.5,
-            }),
-            5.75,
-        );
-        s.midi_in(&at(pedal(0.0)), 7.0);
+        let pitch = |value| Msg::NoteExpr {
+            id: 77,
+            key: 60,
+            kind: NoteExprKind::Pitch,
+            value,
+        };
+        // Delivered in one late batch: each lands on its own beat.
+        let batch = [
+            at(4.5, pedal(1.0)),
+            at(
+                5.0,
+                Msg::Note {
+                    on: true,
+                    key: 60,
+                    velocity: 0.8,
+                    tuning: 0.0,
+                    id: 77,
+                },
+            ),
+            at(5.0, pitch(0.0)),
+            at(5.1, pitch(0.5)),
+            at(5.2, pitch(1.0)),
+            at(5.3, pitch(1.5)),
+            at(5.4, pitch(2.0)),
+            at(
+                5.2,
+                Msg::Expr {
+                    kind: ExprKind::Cc(7),
+                    value: 0.3,
+                },
+            ), // live only
+            at(
+                5.5,
+                Msg::Note {
+                    on: false,
+                    key: 60,
+                    velocity: 0.0,
+                    tuning: 0.0,
+                    id: 77,
+                },
+            ),
+            at(5.6, pitch(9.0)), // after its note-off: not recorded
+            at(
+                5.75,
+                Msg::Expr {
+                    kind: ExprKind::PitchBend,
+                    value: -0.5,
+                },
+            ),
+            at(7.0, pedal(0.0)),
+        ];
+        s.midi_in(&batch, &beat_of);
         s.end_midi_take(8.0);
         let clip = s
             .tracks
@@ -519,15 +715,17 @@ mod tests {
             .and_then(|t| t.clips.last())
             .expect("a clip");
         assert_eq!(clip.start, 4.0);
+        assert_eq!(clip.notes.len(), 1);
+        let n = &clip.notes[0];
+        assert_eq!((n.beat, n.len, n.key, n.velocity), (1.0, 0.5, 60, 0.8));
+        let curve = crate::note_expr::curve(&n.expression, NoteExprKind::Pitch).unwrap();
         assert_eq!(
-            *clip.notes,
-            [Note {
-                beat: 1.0,
-                len: 0.5,
-                key: 60,
-                velocity: 0.8
-            }]
+            curve.points.len(),
+            2,
+            "a straight ramp thins to its ends: {:?}",
+            curve.points
         );
+        assert!((curve.value_at(0.2) - 1.0).abs() < 0.01);
         assert_eq!(
             clip.expression,
             [
@@ -551,5 +749,43 @@ mod tests {
         let json = serde_json::to_string(clip).unwrap();
         let back: crate::session::Clip = serde_json::from_str(&json).unwrap();
         assert_eq!(&back, clip, "expression survives a save");
+    }
+
+    #[test]
+    fn a_track_takes_its_own_source_and_monitors_as_set() {
+        let mut s = Studio::empty(std::env::temp_dir());
+        let a = s.add(Kind::Midi);
+        let b = s.add(Kind::Midi);
+        s.midi_sources = vec![
+            super::super::MidiSource {
+                name: "Seaboard".into(),
+                status: bitdepth_midi::SourceStatus {
+                    id: 10,
+                    ..Default::default()
+                },
+            },
+            super::super::MidiSource {
+                name: "Keys".into(),
+                status: bitdepth_midi::SourceStatus {
+                    id: 11,
+                    ..Default::default()
+                },
+            },
+        ];
+        for t in s.tracks.iter_mut() {
+            t.arm = true;
+            t.midi_input = (t.id == a).then(|| "Seaboard".to_string());
+        }
+        assert_eq!(s.midi_recorders(10), [a, b], "b takes every source");
+        assert_eq!(s.midi_recorders(11), [b]);
+        s.prefs.midi.devices.insert(
+            "Keys".into(),
+            crate::midi_prefs::Device {
+                enabled: false,
+                mpe: false,
+            },
+        );
+        assert!(!s.midi_source_enabled(11));
+        assert!(s.midi_source_enabled(10));
     }
 }

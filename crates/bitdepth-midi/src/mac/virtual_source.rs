@@ -46,6 +46,13 @@ impl VirtualSource {
 
     /// Sends `bytes` (whole MIDI messages) as one packet stamped "now".
     pub fn send(&self, bytes: &[u8]) -> Result<(), String> {
+        self.send_at(bytes, 0)
+    }
+
+    /// Sends `bytes` as one packet stamped with host time `time`
+    /// (`mach_absolute_time` ticks; 0 is "now"), as a controller's
+    /// driver stamps what it played.
+    pub fn send_at(&self, bytes: &[u8], time: u64) -> Result<(), String> {
         if bytes.is_empty() || bytes.len() > MAX_SEND {
             return Err(format!(
                 "send takes 1..={MAX_SEND} bytes, got {}",
@@ -59,7 +66,7 @@ impl VirtualSource {
         // one packet of `MAX_SEND` bytes; `endpoint` is live.
         let status = unsafe {
             let pkt = MIDIPacketListInit(list);
-            if MIDIPacketListAdd(list, size, pkt, 0, bytes.len(), bytes.as_ptr()).is_null() {
+            if MIDIPacketListAdd(list, size, pkt, time, bytes.len(), bytes.as_ptr()).is_null() {
                 return Err("MIDIPacketListAdd: packet did not fit".into());
             }
             MIDIReceived(self.endpoint, list)

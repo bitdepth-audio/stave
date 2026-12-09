@@ -167,6 +167,9 @@ pub struct TrackData {
     /// The input port it records and monitors (`None` = the first one).
     #[serde(default)]
     pub input: Option<String>,
+    /// A MIDI track's MIDI source, by name (`None`: every source).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub midi_input: Option<String>,
     /// An instrument's stereo output pair as this audio track's input.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plugin_input: Option<PluginInput>,
@@ -243,6 +246,20 @@ pub struct Insert {
     /// state can lag a queued edit or be unavailable for a stateless plugin.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub values: BTreeMap<u32, f64>,
+    /// An instrument that takes only MIDI 1.0 is sent per-note expression
+    /// as MPE, its member channels bent ±this many semitones (MPE's 48 by
+    /// default; set it to the instrument's own range).
+    #[serde(default = "mpe_bend", skip_serializing_if = "is_mpe_bend")]
+    pub mpe_bend: f32,
+}
+
+/// MPE's default member pitch-bend range, semitones.
+pub const MPE_BEND: f32 = 48.0;
+fn mpe_bend() -> f32 {
+    MPE_BEND
+}
+fn is_mpe_bend(v: &f32) -> bool {
+    *v == MPE_BEND
 }
 
 fn one_bus() -> u8 {
@@ -329,12 +346,44 @@ fn is_zero(v: &i32) -> bool {
 
 /// A note in a MIDI clip, in beats from the start of the clip's source
 /// (a clip trimmed at its start skips in by its `offset`).
-#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug, Default)]
 pub struct Note {
     pub beat: f64,
     pub len: f64,
     pub key: u8,
+    /// 0..=1 at full precision (a MIDI 2.0 keyboard's 16 bits survive).
     pub velocity: f32,
+    /// Semitones from `key` the note starts at (MIDI 2.0's pitch
+    /// attribute); 0 plays the key.
+    #[serde(default, skip_serializing_if = "is_zero_f32")]
+    pub tuning: f32,
+    /// Its own pitch, timbre and pressure curves (per-note expression),
+    /// at most one per kind, in beats from its start.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub expression: Vec<crate::note_expr::NoteCurve>,
+}
+
+impl Note {
+    /// A plain note: no tuning, no per-note expression.
+    pub fn new(beat: f64, len: f64, key: u8, velocity: f32) -> Self {
+        Self {
+            beat,
+            len,
+            key,
+            velocity,
+            tuning: 0.0,
+            expression: Vec::new(),
+        }
+    }
+
+    /// Whether it has per-note expression (a curve of any kind).
+    pub fn expressive(&self) -> bool {
+        !self.expression.is_empty()
+    }
+}
+
+fn is_zero_f32(v: &f32) -> bool {
+    *v == 0.0
 }
 
 /// A controller move in a MIDI clip, in beats from the start of the
@@ -538,6 +587,7 @@ impl Track {
             solo: false,
             monitor: Monitor::Auto,
             input: None,
+            midi_input: None,
             plugin_input: None,
             parked_plugin_input: None,
             output: None,
@@ -739,8 +789,10 @@ impl Transport {
 }
 
 /// The project file's format. 1 (and files without a version): MIDI
-/// clips' offset, length and fades in seconds. 2: in beats.
-pub const FORMAT: u32 = 2;
+/// clips' offset, length and fades in seconds. 2: in beats. 3: notes
+/// may carry a tuning and per-note expression curves (a format 2 file
+/// reads unchanged: it has neither).
+pub const FORMAT: u32 = 3;
 
 /// The project file (`session.json`).
 #[derive(Serialize, Deserialize)]
@@ -879,6 +931,82 @@ mod format_tests {
             (0.5, 2.0, 0.1),
             "audio stays in seconds"
         );
+    }
+
+    /// The note shapes, pinned both ways: a format 2 note (and a plain
+    /// note now) and a format 3 note with tuning and expression.
+    const PLAIN: &str = r#"{"beat":2.0,"len":1.0,"key":60,"velocity":0.8}"#;
+    const EXPRESSIVE: &str = r#"{"beat":0.5,"len":2.0,"key":64,"velocity":0.75001144,"tuning":-0.5,"expression":[{"kind":"pitch","points":[[0.0,0.0],[0.25,2.0]]},{"kind":"pressure","points":[[0.0,0.25],[1.5,1.0]]}]}"#;
+
+    fn expressive() -> Note {
+        use crate::note_expr::{set_curve, NoteExprKind};
+        let mut n = Note::new(0.5, 2.0, 64, 49_152.0 / 65_535.0);
+        n.tuning = -0.5;
+        set_curve(
+            &mut n.expression,
+            NoteExprKind::Pressure,
+            vec![[0.0, 0.25], [1.5, 1.0]],
+        );
+        set_curve(
+            &mut n.expression,
+            NoteExprKind::Pitch,
+            vec![[0.0, 0.0], [0.25, 2.0]],
+        );
+        n
+    }
+
+    #[test]
+    fn notes_read_and_write_their_golden_shapes() {
+        let plain = Note::new(2.0, 1.0, 60, 0.8);
+        assert_eq!(serde_json::to_string(&plain).unwrap(), PLAIN);
+        assert_eq!(serde_json::from_str::<Note>(PLAIN).unwrap(), plain);
+        assert_eq!(serde_json::to_string(&expressive()).unwrap(), EXPRESSIVE);
+        assert_eq!(
+            serde_json::from_str::<Note>(EXPRESSIVE).unwrap(),
+            expressive()
+        );
+        assert_eq!(
+            expressive().velocity,
+            0.75001144,
+            "16-bit velocity survives"
+        );
+    }
+
+    #[test]
+    fn a_format_2_project_reads_unchanged_and_writes_as_format_3() {
+        let mut f = SessionFile {
+            next: 2,
+            ..Default::default()
+        };
+        let mut t = Track::new(1, Kind::Midi, "Keys".into());
+        t.clips.push(Clip {
+            id: 1,
+            name: "Keys 1".into(),
+            file: String::new(),
+            start: 0.0,
+            offset: 0.0,
+            length: 4.0,
+            fade_in: 0.0,
+            fade_out: 0.0,
+            notes: vec![Note::new(2.0, 1.0, 60, 0.8), Note::new(3.0, 0.5, 62, 1.0)].into(),
+            expression: Vec::new(),
+            transpose: 0,
+            detune: 0,
+        });
+        f.tracks.push(t);
+        let now = serde_json::to_string(&f).unwrap();
+        assert!(now.contains(r#""format":3"#));
+        assert!(now.contains(PLAIN), "a plain note writes format 2's shape");
+        let old = now.replace(r#""format":3"#, r#""format":2"#);
+        let read = SessionFile::parse(old.as_bytes()).unwrap();
+        assert_eq!(read.format, 3);
+        assert_eq!(serde_json::to_string(&read).unwrap(), now);
+        // And an expressive note round-trips through a whole file.
+        f.tracks[0].clips[0].notes.push(expressive());
+        let json = serde_json::to_string(&f).unwrap();
+        assert!(json.contains(EXPRESSIVE));
+        let back = SessionFile::parse(json.as_bytes()).unwrap();
+        assert_eq!(back.tracks[0].clips[0].notes[2], expressive());
     }
 
     #[test]

@@ -18,9 +18,9 @@ use crate::prefs::IoSetup;
 use crate::processors::{Sequenced, Timed};
 use crate::session::{gain, Clip, Insert, Kind, Track};
 
-const SR: f64 = 48_000.0;
+pub(super) const SR: f64 = 48_000.0;
 /// At 120 BPM a beat is 24 000 frames.
-const TEMPO: f64 = 120.0;
+pub(super) const TEMPO: f64 = 120.0;
 
 /// Delays its input by `latency` frames and reports it.
 struct Latent {
@@ -118,7 +118,7 @@ fn audio(id: u32, file: &str, frames: usize, start: f64) -> Track {
     t
 }
 
-fn insert(uid: u32) -> Insert {
+pub(super) fn insert(uid: u32) -> Insert {
     Insert {
         uid,
         stereo_outputs: 1,
@@ -128,6 +128,7 @@ fn insert(uid: u32) -> Insert {
         bypass: false,
         state: Default::default(),
         values: Default::default(),
+        mpe_bend: crate::session::MPE_BEND,
     }
 }
 
@@ -151,7 +152,7 @@ fn render(
         media,
         plugins,
         points,
-        plan,
+        (plan, 128),
         crate::channel_strip::Master {
             limiter: false,
             ..Default::default()
@@ -159,16 +160,17 @@ fn render(
     )
 }
 
-/// [`render`] with the main bus set up as `master`.
-fn render_main(
+/// [`render`] with the main bus set up as `master`, on an engine whose
+/// blocks are at most `engine_block`.
+pub(super) fn render_main(
     tracks: &[Track],
     media: &Library,
     mut plugins: HashMap<u32, Box<dyn Processor>>,
     points: Vec<Point>,
-    plan: Plan,
+    (plan, engine_block): (Plan, usize),
     master: crate::channel_strip::Master,
 ) -> Vec<[Vec<f32>; 2]> {
-    let (mut h, mut engine) = Engine::new(EngineConfig::new(SR, 128));
+    let (mut h, mut engine) = Engine::new(EngineConfig::new(SR, engine_block));
     let io = IoSetup {
         inputs: Vec::new(),
         outputs: Vec::new(),
@@ -301,19 +303,10 @@ fn a_midi_track_plays_its_notes_on_their_frames() {
     let (seq, mut notes) = Sequenced::new(Box::new(Clicker));
     notes.publish(
         vec![
-            Timed {
-                on: 480,
-                off: 960,
-                key: 60,
-                velocity: 1.0,
-            },
-            Timed {
-                on: 30_000,
-                off: 31_000,
-                key: 64,
-                velocity: 0.5,
-            },
+            Timed::new(480, 960, 60, 1.0),
+            Timed::new(30_000, 31_000, 64, 0.5),
         ],
+        vec![],
         vec![],
     );
     let mut t = Track::new(1, Kind::Midi, "Keys".into());
@@ -511,11 +504,14 @@ fn the_main_limiter_holds_a_hot_mix_under_its_ceiling_in_true_peak() {
         &lib,
         HashMap::new(),
         vec![Point::Main],
-        Plan {
-            frames: 24_000,
-            tail: 0,
-            block: 4096,
-        },
+        (
+            Plan {
+                frames: 24_000,
+                tail: 0,
+                block: 4096,
+            },
+            128,
+        ),
         on,
     );
     let channels = [out[0][0].clone(), out[0][1].clone()];
@@ -533,11 +529,14 @@ fn the_main_limiter_holds_a_hot_mix_under_its_ceiling_in_true_peak() {
         &lib,
         HashMap::new(),
         vec![Point::Main],
-        Plan {
-            frames: 24_000,
-            tail: 0,
-            block: 4096,
-        },
+        (
+            Plan {
+                frames: 24_000,
+                tail: 0,
+                block: 4096,
+            },
+            128,
+        ),
         crate::channel_strip::Master {
             ceiling_db: -6.0,
             ..on
@@ -563,11 +562,14 @@ fn the_main_limiter_is_delay_compensated_and_transparent_below_its_ceiling() {
         &lib,
         HashMap::new(),
         vec![Point::Main],
-        Plan {
-            frames: 1000,
-            tail: 0,
-            block: 4096,
-        },
+        (
+            Plan {
+                frames: 1000,
+                tail: 0,
+                block: 4096,
+            },
+            128,
+        ),
         Default::default(),
     );
     let hits: Vec<(usize, f32)> = out[0][0]
