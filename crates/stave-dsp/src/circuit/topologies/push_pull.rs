@@ -504,7 +504,9 @@ impl PushPull {
         let v = frac;
         if (v - self.imbalance).abs() > 1e-9 {
             self.imbalance = v;
-            self.rebuild();
+            // No table reads the mismatch: only the pair's scale and
+            // reported gain do.
+            self.normalize(self.rest_point());
         }
     }
 
@@ -1246,6 +1248,67 @@ mod tests {
             }
         }
         pairs
+    }
+
+    /// Every scalar the pair holds, as bits.
+    fn scalars(pp: &PushPull) -> Vec<u64> {
+        [
+            pp.class_point,
+            pp.imbalance,
+            pp.grid_drive,
+            pp.out_scale,
+            pp.supply_scale,
+            pp.gain_q,
+            pp.idle_plate_amps,
+            f64::from(pp.draw_last),
+            pp.nfb_beta,
+            pp.u_prev,
+            pp.rk,
+            pp.vk0,
+            pp.vk,
+            pp.cathode_coeff,
+        ]
+        .map(f64::to_bits)
+        .to_vec()
+    }
+
+    /// Two pairs that must be one: their scalars, then every sample and
+    /// draw of a drive from a whisper into both grids' conduction.
+    fn assert_same_pair(a: &mut PushPull, b: &mut PushPull, what: &str) {
+        assert_eq!(scalars(a), scalars(b), "{what}: state");
+        let mut rng = crate::primitives::random::Xorshift32::new(0x9a12);
+        for i in 0..40_000usize {
+            let x = match (i / 2_048) % 5 {
+                0 => 0.01 * rng.next_bipolar(),
+                1 => rng.next_bipolar(),
+                2 => 12.0 * rng.next_bipolar(),
+                3 => 0.6,
+                _ => 0.0,
+            };
+            assert_eq!(
+                a.tick(x).to_bits(),
+                b.tick(x).to_bits(),
+                "{what}: sample {i}"
+            );
+            assert_eq!(a.draw().to_bits(), b.draw().to_bits(), "{what}: draw {i}");
+        }
+        assert_eq!(scalars(a), scalars(b), "{what}: state after the drive");
+    }
+
+    /// A new imbalance leaves the tables alone (none reads it): the pair
+    /// is the one the full rebuild made, bit for bit, set mid-drift.
+    #[test]
+    fn an_imbalance_is_the_full_rebuild_bit_for_bit() {
+        for (k, mut pp) in varied_pairs().into_iter().enumerate() {
+            for imbalance in [0.05, -0.2, 0.0, 0.31] {
+                let _ = run(&mut pp, 3.0, 2_000);
+                let mut rebuilt = pp.clone();
+                rebuilt.imbalance = imbalance;
+                rebuilt.rebuild();
+                pp.set_imbalance(imbalance);
+                assert_same_pair(&mut pp, &mut rebuilt, &format!("pair {k} at {imbalance}"));
+            }
+        }
     }
 
     /// The three tables built in one pass, each node solved once, are the
