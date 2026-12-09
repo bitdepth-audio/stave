@@ -19,11 +19,14 @@
 //!   their own duration to fill, the ring's underruns and overruns, and
 //!   stream errors. A dropout the host hides (WASAPI reports none) is
 //!   seen only if the callback itself was late.
-//! - **Latency** is estimated. `buffer` is the largest block the device
-//!   has delivered, `device` what the host's timestamps add to it,
-//!   `safety_offset` the ring's cushion (input only), `stream` 0. WASAPI's
-//!   mixer and the hardware behind either host are not included: cpal
-//!   does not report them.
+//! - **Latency** is measured once, from each direction's first block
+//!   (`open` waits for them, and fails if a direction delivers none),
+//!   and is that for the life of the stream, as on macOS: a recording is
+//!   placed by one offset, and the bridge holds the ring at the cushion
+//!   it measured. `buffer` is the device's first block, `device` what
+//!   the host's timestamps add to it, `safety_offset` the ring's cushion
+//!   (input only), `stream` 0. WASAPI's mixer and the hardware behind
+//!   either host are not included: cpal does not report them.
 //! - **Timestamps.** `sample_time` counts frames since the stream
 //!   opened. `host_time` is when the callback was given the device
 //!   block, moved on by each piece's place in the block; the output's

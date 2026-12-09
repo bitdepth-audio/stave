@@ -17,25 +17,37 @@ const ERROR_ENDS_STREAM: bool = cfg!(windows);
 /// errors, never as "not available").
 const STALL_LIMIT: u32 = 32;
 
-/// One direction's measurements, written by its callback.
+/// One direction's measurements, written by its callback. The first
+/// block's are kept for the life of the stream: its latency is measured
+/// once, so it is the same number whenever it is asked for.
 #[derive(Default)]
 pub(crate) struct Direction {
-    /// The largest block the device delivered, frames.
-    pub(crate) largest_block: AtomicU32,
-    /// The largest delay the device reported between a block's callback
-    /// and its samples at the converter, frames.
-    pub(crate) delay: AtomicU32,
+    /// The first block the device delivered, frames (0 until it has).
+    block: AtomicU32,
+    /// The delay the device reported between that block's callback and
+    /// its samples at the converter, frames.
+    delay: AtomicU32,
     /// Stream errors since the last delivered block.
     errors: AtomicU32,
 }
 
 impl Direction {
     /// A block of `frames` arrived, `delay` frames from the converter.
+    /// Called by the direction's one callback thread.
     pub(crate) fn delivered(&self, frames: usize, delay: u32) {
-        self.largest_block
-            .fetch_max(frames as u32, Ordering::Relaxed);
-        self.delay.fetch_max(delay, Ordering::Relaxed);
+        if frames > 0 && self.block.load(Ordering::Relaxed) == 0 {
+            self.delay.store(delay, Ordering::Relaxed);
+            self.block.store(frames as u32, Ordering::Release);
+        }
         self.errors.store(0, Ordering::Relaxed);
+    }
+
+    /// The first block's frames and delay, once it has been delivered.
+    pub(crate) fn first_block(&self) -> Option<(u32, u32)> {
+        match self.block.load(Ordering::Acquire) {
+            0 => None,
+            block => Some((block, self.delay.load(Ordering::Relaxed))),
+        }
     }
 }
 
@@ -89,6 +101,18 @@ mod tests {
                 description: "xrun".into(),
             },
         }
+    }
+
+    #[test]
+    fn a_direction_keeps_what_its_first_block_measured() {
+        let d = Direction::default();
+        assert_eq!(d.first_block(), None);
+        d.delivered(0, 7);
+        assert_eq!(d.first_block(), None);
+        d.delivered(480, 600);
+        d.delivered(960, 1_500);
+        d.delivered(240, 0);
+        assert_eq!(d.first_block(), Some((480, 600)));
     }
 
     #[test]

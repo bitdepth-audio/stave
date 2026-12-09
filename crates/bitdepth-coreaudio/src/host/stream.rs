@@ -8,13 +8,13 @@ use super::negotiate::{self, Request};
 use super::realtime;
 use super::registry;
 use super::render::Render;
-use super::shared::{Direction, Shared};
+use super::shared::Shared;
 use crate::config::StreamConfig;
 use crate::device_event::DeviceEvent;
 use crate::device_info::{DeviceId, DeviceInfo};
 use crate::error::{Error, Result};
 use crate::io_context::IoContext;
-use crate::latency::Latencies;
+use crate::latency::{DirectionLatency, Latencies};
 use crate::no_workgroup::Workgroup;
 use crate::planar::Planar;
 use cpal::traits::{DeviceTrait, StreamTrait};
@@ -23,8 +23,9 @@ use std::sync::{mpsc, Arc};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-/// How long `open` waits for the streams' first blocks.
-const FIRST_BLOCK_TIMEOUT: Duration = Duration::from_millis(500);
+/// How long `open` waits for the streams' first blocks. A sound server
+/// behind ALSA has taken over a second to start a stream.
+const FIRST_BLOCK_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// An open, started device. If a device it depends on dies the stream
 /// stops calling the callback, plays silence and reports
@@ -37,6 +38,8 @@ pub struct Stream {
     buffer_frames: u32,
     input_channels: usize,
     output_channels: usize,
+    /// Measured from the first blocks, before `open` returned.
+    latency: Latencies,
     shared: Arc<Shared>,
     /// Dropping this tells the owner thread to drop the host's streams.
     stop: Option<mpsc::Sender<()>>,
@@ -159,6 +162,25 @@ where
     Ok((streams, opened))
 }
 
+/// The stream's latency once every direction it has (input too, if
+/// `duplex`) has delivered its first block. The bridge holds one capture
+/// block as its cushion, so that is the input's safety offset.
+fn measured(shared: &Shared, duplex: bool, sample_rate: f64) -> Option<Latencies> {
+    let (block, delay) = shared.output.first_block()?;
+    let input = match duplex {
+        true => {
+            let (block, delay) = shared.input.first_block()?;
+            Some(negotiate::direction_latency(block, delay, block))
+        }
+        false => None,
+    };
+    Some(Latencies {
+        sample_rate,
+        input,
+        output: negotiate::direction_latency(block, delay, 0),
+    })
+}
+
 impl Stream {
     /// Opens and starts the device(s); `callback` runs on the host's
     /// render thread, with blocks of 1 to `config.buffer_frames` frames.
@@ -192,32 +214,40 @@ impl Stream {
             Ok(Err(e)) => return Err(e),
             Err(_) => return Err(failed("open", "the stream's thread died")),
         };
-        let stream = Stream {
+        let mut stream = Stream {
             output: config.output,
             bridged: config.input.is_some_and(|i| i != config.output),
             sample_rate: facts.sample_rate,
             buffer_frames: config.buffer_frames,
             input_channels: facts.input_channels,
             output_channels: facts.output_channels,
+            latency: Latencies {
+                sample_rate: facts.sample_rate,
+                input: None,
+                output: DirectionLatency::default(),
+            },
             shared,
             stop: Some(stop),
             owner: Some(owner),
         };
-        stream.await_first_blocks();
+        stream.latency = stream.await_first_blocks()?;
         Ok(stream)
     }
 
-    /// Wait (up to `FIRST_BLOCK_TIMEOUT`) until each direction has
-    /// delivered a block, so [`Stream::latency`] is measured from the
-    /// start. A host's first block is its whole buffer.
-    fn await_first_blocks(&self) {
-        let pending = |d: &Direction| d.largest_block.load(Ordering::Relaxed) == 0;
+    /// Wait until each direction has delivered a block: the latency, as
+    /// it stays for the life of the stream. [`Error::NotRunning`] if the
+    /// stream dies first or a direction delivers nothing within
+    /// `FIRST_BLOCK_TIMEOUT`.
+    fn await_first_blocks(&self) -> Result<Latencies> {
+        let duplex = self.input_channels > 0;
         let deadline = Instant::now() + FIRST_BLOCK_TIMEOUT;
-        while (pending(&self.shared.output)
-            || (self.input_channels > 0 && pending(&self.shared.input)))
-            && self.is_alive()
-            && Instant::now() < deadline
-        {
+        loop {
+            if let Some(latency) = measured(&self.shared, duplex, self.sample_rate) {
+                return Ok(latency);
+            }
+            if !self.is_alive() || Instant::now() >= deadline {
+                return Err(Error::NotRunning);
+            }
             std::thread::sleep(Duration::from_millis(1));
         }
     }
@@ -251,22 +281,11 @@ impl Stream {
         self.output_channels
     }
 
-    /// Latency per direction, estimated from what the streams have done
-    /// so far: what each part holds is in the `host` module's docs.
+    /// Latency per direction, measured as the stream opened and the
+    /// same for its whole life: what each part holds is in the `host`
+    /// module's docs.
     pub fn latency(&self) -> Latencies {
-        let measured = |d: &Direction, cushion: u32| {
-            let block = match d.largest_block.load(Ordering::Relaxed) {
-                0 => self.buffer_frames,
-                block => block,
-            };
-            negotiate::direction_latency(block, d.delay.load(Ordering::Relaxed), cushion)
-        };
-        let cushion = self.shared.input.largest_block.load(Ordering::Relaxed);
-        Latencies {
-            sample_rate: self.sample_rate,
-            input: (self.input_channels > 0).then(|| measured(&self.shared.input, cushion)),
-            output: measured(&self.shared.output, 0),
-        }
+        self.latency
     }
 
     /// Callback invocations completed.
@@ -342,6 +361,29 @@ mod tests {
     fn a_stream_crosses_threads() {
         fn crosses<T: Send + Sync>() {}
         crosses::<Stream>();
+    }
+
+    #[test]
+    fn latency_is_measured_once_every_direction_has_delivered() {
+        let shared = Shared::default();
+        assert_eq!(measured(&shared, false, 48_000.0), None);
+        shared.output.delivered(480, 1_056);
+        // A duplex stream also waits for its input.
+        assert_eq!(measured(&shared, true, 48_000.0), None);
+        let output = measured(&shared, false, 48_000.0).expect("output delivered");
+        assert_eq!((output.input, output.output.total_frames()), (None, 1_056));
+        shared.input.delivered(441, 500);
+        let duplex = measured(&shared, true, 48_000.0).expect("both delivered");
+        assert_eq!(duplex.output, output.output);
+        let input = duplex.input.expect("duplex");
+        assert_eq!(
+            (input.buffer, input.device, input.safety_offset),
+            (441, 59, 441)
+        );
+        // Later, larger blocks do not move it.
+        shared.output.delivered(4_096, 9_000);
+        shared.input.delivered(4_096, 9_000);
+        assert_eq!(measured(&shared, true, 48_000.0), Some(duplex));
     }
 
     #[test]

@@ -69,7 +69,8 @@ pub enum Error {
         got_in: u32,
         got_out: u32,
     },
-    /// The IOProc has not run yet (device not started, or stalled).
+    /// The device has not run a cycle: not started, stalled, or (Windows,
+    /// Linux) it died or delivered nothing while the stream opened.
     NotRunning,
     /// The device returned no IO-thread workgroup.
     NoWorkgroup,

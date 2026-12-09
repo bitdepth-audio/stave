@@ -5,7 +5,8 @@
 //! their own clocks; nothing resamples. Supply and demand both come a
 //! device block at a time, in no fixed order, however small the pieces
 //! the callback sees. So the reader starts a render block only with that
-//! whole block and a cushion of one capture block waiting: the capture
+//! whole block and a cushion of one capture block (the size of the
+//! first, for the life of the stream) waiting: the capture
 //! callback may then run a block late without the ring running dry.
 //! When the capture clock falls further behind, the ring does run dry:
 //! the callback gets silence and the reader waits for the block and
@@ -16,7 +17,6 @@ use super::realtime;
 use super::ring::{ring, Consumer, Producer};
 use super::shared::Shared;
 use crate::planar::Planar;
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 /// The ring holds this many render blocks, and at least `MIN_FRAMES`.
@@ -116,7 +116,10 @@ impl Reader {
     /// them: after the block is read, the cushion is what is left.
     pub(crate) fn begin_block(&mut self, device_frames: usize, shared: &Shared) {
         let waiting = self.ring.len() / self.channels;
-        let cushion = shared.input.largest_block.load(Ordering::Relaxed) as usize;
+        let cushion = shared
+            .input
+            .first_block()
+            .map_or(0, |(block, _)| block as usize);
         let keep = device_frames + cushion;
         if !self.primed {
             if waiting < keep {
@@ -156,6 +159,7 @@ impl Reader {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::Ordering;
 
     /// Feed `blocks` capture blocks of `frames` stereo frames whose left
     /// channel counts up from `*next`.
@@ -218,8 +222,7 @@ mod tests {
         let (mut capture, mut reader) = bridge(2, 4, 48_000.0, &shared);
         // Captured 10 ms before its callback.
         capture.write(&[-(1i16 << 14), 0, i16::MIN, 1 << 14], 0.01);
-        assert_eq!(shared.input.largest_block.load(Ordering::Relaxed), 2);
-        assert_eq!(shared.input.delay.load(Ordering::Relaxed), 480);
+        assert_eq!(shared.input.first_block(), Some((2, 480)));
         let mut got = Vec::new();
         reader.ring.pop(4, |_, s| got.push(s));
         assert_eq!(got, [-0.5, 0.0, -1.0, 0.5]);
