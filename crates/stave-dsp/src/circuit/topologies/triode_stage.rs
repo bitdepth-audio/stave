@@ -843,15 +843,21 @@ impl Stage for Triode {
     }
 
     /// The cathode RC under `Bias::Cathode` (an upper bound: the loop
-    /// factor 1 + gm·Rk shortens the observed recovery); memoryless
-    /// under `Bias::Fixed`.
+    /// factor 1 + gm·Rk shortens the observed recovery); under
+    /// `Bias::Fixed` only the inputs the antialiasing holds.
     fn tail(&self) -> Tail {
+        let held = if self.adaa_on {
+            self.adaa.tail()
+        } else {
+            Tail::None
+        };
         match self.bias {
-            Bias::Fixed => Tail::None,
+            Bias::Fixed => held,
             Bias::Cathode { bypass_farads } => Tail::from_time_constant(
                 Seconds::new(self.rk * bypass_farads),
                 self.sample_rate as f32,
-            ),
+            )
+            .max(held),
         }
     }
 }

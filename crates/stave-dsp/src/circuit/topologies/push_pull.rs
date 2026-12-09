@@ -831,12 +831,14 @@ impl Stage for PushPull {
     }
 
     /// The shared cathode RC under `Bias::Cathode` (an upper bound);
-    /// memoryless under `Bias::Fixed`.
+    /// under `Bias::Fixed` only the inputs the antialiasing holds.
     fn tail(&self) -> Tail {
+        let held = self.adaa_pos.tail().max(self.adaa_neg.tail());
         match self.bias {
-            Bias::Fixed => Tail::None,
+            Bias::Fixed => held,
             Bias::Cathode { bypass_farads } => {
                 Tail::from_time_constant(Seconds::new(self.rk * bypass_farads), self.sample_rate)
+                    .max(held)
             }
         }
     }

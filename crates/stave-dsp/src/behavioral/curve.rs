@@ -805,7 +805,7 @@ mod tests {
 // conventions (rate contract, ADAA ordering, Frame modulation
 // surface). Raw math above; the Stage node below (one concept).
 use crate::behavioral::adaa::{Adaa, AdaaOrder};
-use crate::kernel::node::Stage;
+use crate::kernel::node::{Stage, Tail};
 
 /// The affine frame a modulator writes: input offset (operating point),
 /// input scale (drive) and output scale (gain) on a [`CurveStage`].
@@ -998,5 +998,13 @@ impl Stage for CurveStage {
             framed.f(x0)
         };
         y as f32
+    }
+    /// The inputs the antialiasing holds; none with it off.
+    fn tail(&self) -> Tail {
+        if self.adaa_on {
+            self.adaa.tail()
+        } else {
+            Tail::None
+        }
     }
 }

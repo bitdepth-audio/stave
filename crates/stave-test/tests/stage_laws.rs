@@ -54,8 +54,6 @@ enum Law {
 const DK_TAIL: &str = "defect: Circuit<Dk> estimates its tail by 512 power iterations on the \
     linearised state matrix, and the estimate is not the output's ring: short for a deck whose \
     slow poles lie close together, long where the slowest pole does not reach the output";
-const ADAA_MEMORY: &str = "defect: it reports no tail, yet its first-order antiderivative \
-    antialiasing carries one sample of the input over";
 const SERIES_BOUND: &str = "its tail is its sections' tails in series (`Tail::then`), each from \
     full level: an upper bound, since they decay together";
 const TAPE_BOUND: &str = "its tail is a round bound: twice its latency and 4,096 samples";
@@ -92,9 +90,6 @@ const EXEMPT: &[(&str, Law, &str)] = &[
     ("circuit/moog_904a", Law::TailCovers, DK_TAIL),
     ("Circuit<Dk> diode clipper", Law::TailIsTight, DK_TAIL),
     ("Circuit<Dk> MXR Phase 90", Law::TailIsTight, DK_TAIL),
-    ("PushPull (EL34)", Law::TailCovers, ADAA_MEMORY),
-    ("Triode (behavioural)", Law::TailCovers, ADAA_MEMORY),
-    ("CurveStage (tanh)", Law::TailCovers, ADAA_MEMORY),
     (
         "filter/ladder",
         Law::TailCovers,
