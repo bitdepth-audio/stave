@@ -31,6 +31,7 @@ mod coreaudio;
 pub mod engine;
 pub mod event;
 pub mod exec;
+pub mod ftz;
 pub mod graph;
 pub mod processor;
 pub mod processors;

@@ -14,6 +14,7 @@ use super::command::Command;
 use super::compile_env::SharedEnv;
 use super::{EngineConfig, ExecMode};
 use crate::exec::{run_parallel, run_serial, spawn_workers, PoolShared};
+use crate::ftz::FlushToZero;
 use crate::ring::{Consumer, Producer};
 use crate::schedule::Scratch;
 use crate::{simd, Schedule, Transport, UtilHistogram};
@@ -92,8 +93,12 @@ impl AudioEngine {
     /// `max_block` frames). A block that would cross the loop end is split
     /// there and the rest continues from the loop start, so each block's
     /// transport is exact. Missing channels read as silence; extra outputs
-    /// are zeroed.
+    /// are zeroed. The calling thread is in flush-to-zero mode for the
+    /// length of the call ([`crate::ftz`]).
     pub fn process(&mut self, inputs: &[&[f32]], outputs: &mut [&mut [f32]], frames: usize) {
+        // Per call: the device layer owns this thread, and whatever else
+        // runs on it between callbacks may set the mode back.
+        let _ftz = FlushToZero::engage();
         let start = Instant::now();
         self.intake(frames.min(self.max_block));
         let mut offset = 0;

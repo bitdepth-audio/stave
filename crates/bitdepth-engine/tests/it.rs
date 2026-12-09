@@ -25,6 +25,7 @@ mod automation_render;
 mod compile;
 mod fan_out;
 mod fault;
+mod ftz;
 mod hardware;
 mod idle;
 mod no_alloc;

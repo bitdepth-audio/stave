@@ -7,6 +7,7 @@ use std::thread::{self, JoinHandle};
 use super::parallel::run_chain;
 use super::wait::wait_for_work;
 use super::PoolShared;
+use crate::ftz::FlushToZero;
 use crate::schedule::Scratch;
 
 /// Spawn one thread per entry of `sh.threads`. Each runs the current
@@ -40,8 +41,10 @@ fn rehook_if_needed(sh: &PoolShared, me: usize, ran: &mut u64) {
 }
 
 /// Drain ready clusters of the published schedule and help fan-out jobs,
-/// then wait for more.
+/// then wait for more, in flush-to-zero mode throughout.
 fn worker_loop(sh: &PoolShared, me: usize, mut scratch: Scratch) {
+    // For the thread's life: it runs nothing but the engine's work.
+    let _ftz = FlushToZero::engage();
     let mut ran = 0;
     loop {
         rehook_if_needed(sh, me, &mut ran);
