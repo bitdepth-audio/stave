@@ -459,6 +459,7 @@ dependencies = [
  "stave-dsp",
  "stave-host",
  "stave-measure",
+ "stave-tilt-vst3",
  "stave-wav",
  "symphonia",
  "wasm-bindgen",
