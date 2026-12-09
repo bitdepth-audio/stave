@@ -1,17 +1,17 @@
-//! The engine on a real device off macOS (WASAPI, ALSA) through
-//! `bitdepth_coreaudio::Driver`:
+//! The engine on a real device through `bitdepth_coreaudio::Driver`,
+//! the same test on every backend (CoreAudio, WASAPI, ALSA):
 //! `cargo test -p bitdepth-engine --test it hardware_host:: -- --ignored --nocapture`.
 //! Plays silence on the default output.
 
-#![cfg(all(any(windows, target_os = "linux"), feature = "coreaudio"))]
+#![cfg(feature = "coreaudio")]
 
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use bitdepth_coreaudio::{default_device, Driver, DriverStatus, StreamConfig};
 #[cfg(target_os = "linux")]
-use bitdepth_coreaudio::{DeviceEvent, Stream};
+use bitdepth_coreaudio::Stream;
+use bitdepth_coreaudio::{default_device, DeviceEvent, Driver, DriverStatus, StreamConfig};
 use bitdepth_engine::{
     Engine, EngineConfig, ExecMode, Gain, GraphDesc, NodeId, ProcessContext, Processor,
 };
@@ -126,7 +126,18 @@ fn driver_runs_the_engine_at_the_device_rate_and_hands_it_back() {
         "{cycles} cycles, largest block {largest}"
     );
     assert!(stream.is_alive() && !stream.panicked());
-    assert_eq!(driver.poll_events(), []);
+    // Other devices may come and go on the machine meanwhile; this
+    // stream's has not, and the driver is still on it.
+    let events = driver.poll_events();
+    let lost = |e: &DeviceEvent| matches!(e, DeviceEvent::DeviceLost(_));
+    assert!(!events.iter().any(lost), "{events:?}");
+    assert_eq!(
+        driver.status(),
+        &DriverStatus::Running(StreamConfig {
+            sample_rate: Some(rate),
+            ..config
+        })
+    );
 
     // Closing brings the engine home; it opens again and renders again.
     driver.close();
