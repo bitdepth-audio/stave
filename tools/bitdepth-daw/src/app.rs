@@ -45,7 +45,7 @@ pub struct Studio {
     /// ⌘Q was pressed: close the window (next frame, with the context at hand).
     quit: bool,
     piano: PianoRoll,
-    /// Controllers (every MIDI source, hot-plugged); `None` if CoreMIDI refused.
+    /// Controllers (every MIDI source, hot-plugged); `None` if the system's MIDI refused.
     _midi: Option<midi::MidiInput>,
     projects: ProjectUi,
     browser: Browser,

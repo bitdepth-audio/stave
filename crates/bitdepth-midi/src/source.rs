@@ -3,9 +3,10 @@
 /// One source endpoint (a keyboard's output, a virtual source, ...).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Source {
-    /// `kMIDIPropertyUniqueID`, stable across replugs and reboots; the
-    /// same value as [`crate::Message::source`].
+    /// Stable across replugs and reboots; the same value as
+    /// [`crate::Message::source`]. macOS: `kMIDIPropertyUniqueID`.
+    /// Windows: a hash of the name.
     pub id: u32,
-    /// `kMIDIPropertyDisplayName`, e.g. "Arturia KeyStep 37".
+    /// The display name, e.g. "Arturia KeyStep 37".
     pub name: String,
 }

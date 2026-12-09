@@ -3,7 +3,7 @@
 //! Handles running status, note on with velocity 0 as note off, SysEx
 //! (skipped, and allowed to span packets), and realtime bytes anywhere,
 //! even inside another message (dropped without disturbing it). Never
-//! allocates, so it runs on the CoreMIDI read thread.
+//! allocates, so it runs on the system's MIDI read thread.
 
 use crate::message::Kind;
 

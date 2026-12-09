@@ -3,11 +3,12 @@
 /// One channel or system message from a source.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Message {
-    /// The source's `kMIDIPropertyUniqueID` (see [`crate::Source::id`]).
+    /// The source's [`crate::Source::id`].
     pub source: u32,
-    /// Host time in `mach_absolute_time` ticks: the packet's timestamp,
-    /// or the time the read callback ran when the sender left it zero.
-    /// Convert with [`crate::host_to_nanos`].
+    /// Host time in [`crate::host_now`]'s ticks. macOS: the packet's
+    /// timestamp, or the time the read callback ran when the sender left
+    /// it zero. Windows: the driver's millisecond timestamp. Convert
+    /// with [`crate::host_to_nanos`].
     pub time: u64,
     /// What the message says.
     pub kind: Kind,

@@ -1,55 +1,33 @@
-//! Off macOS: the same API with no MIDI backend.
+//! Targets with no MIDI backend (wasm): the same API, never an input.
 
 use crate::channel::Receiver;
 use crate::source::Source;
 
-const UNSUPPORTED: &str = "MIDI input needs CoreMIDI (macOS only)";
+pub use crate::no_virtual_source::VirtualSource;
 
-/// No sources off macOS.
+/// No sources without a backend.
 pub fn sources() -> Vec<Source> {
     Vec::new()
 }
 
-/// Host ticks are taken to be nanoseconds off macOS.
+/// Host ticks are taken to be nanoseconds without a backend.
 pub fn host_to_nanos(ticks: u64) -> u64 {
     ticks
 }
 
-/// Always 0 off macOS.
+/// Always 0 without a backend.
 pub fn host_now() -> u64 {
     0
 }
 
-/// Live MIDI input; never opens off macOS.
+/// Live MIDI input; never opens without a backend.
 pub struct Input {
     _private: (),
 }
 
 impl Input {
-    /// Always an error off macOS.
+    /// Always an error without a backend.
     pub fn open() -> Result<(Input, Receiver), String> {
-        Err(UNSUPPORTED.into())
-    }
-}
-
-/// A virtual source; never created off macOS.
-pub struct VirtualSource {
-    _private: (),
-}
-
-impl VirtualSource {
-    /// Always an error off macOS.
-    pub fn new(_name: &str) -> Result<VirtualSource, String> {
-        Err(UNSUPPORTED.into())
-    }
-
-    /// Unreachable: no value exists.
-    pub fn id(&self) -> u32 {
-        0
-    }
-
-    /// Unreachable: no value exists.
-    pub fn send(&self, _bytes: &[u8]) -> Result<(), String> {
-        Err(UNSUPPORTED.into())
+        Err("no MIDI backend for this platform".into())
     }
 }

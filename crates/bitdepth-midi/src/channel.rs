@@ -13,7 +13,7 @@ use crate::message::Message;
 /// before anything drops, far above a DIN cable's ~1k/s.
 const CAPACITY: usize = 4096;
 
-/// The producing half, owned by the CoreMIDI read callback.
+/// The producing half, owned by the backend's read callback or thread.
 pub(crate) struct Sink {
     ring: Producer<Message>,
     dropped: Arc<AtomicU64>,

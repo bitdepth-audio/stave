@@ -498,6 +498,7 @@ name = "bitdepth-midi"
 version = "0.1.0"
 dependencies = [
  "bitdepth-engine",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

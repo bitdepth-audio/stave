@@ -1,21 +1,28 @@
 //! Live MIDI input for the Bitdepth DAW.
 //!
 //! - [`sources`]: every MIDI source in the system, with display names.
-//! - [`Input::open`]: one CoreMIDI client and input port connected to all
-//!   sources, following hot-plug so a newly plugged keyboard connects
-//!   without a reopen. Messages arrive through a lock-free ring.
+//! - [`Input::open`]: one input connected to all sources, following
+//!   hot-plug so a newly plugged keyboard connects without a reopen.
+//!   Messages arrive through a lock-free ring.
 //! - [`Receiver::drain`]: drains controller events, optionally waking a dedicated consumer.
 //! - [`host_to_nanos`], [`host_now`]: place a [`Message::time`] (host
-//!   ticks, `mach_absolute_time`) on the DAW's clock.
-//! - [`VirtualSource`]: a CoreMIDI source this process publishes, for
-//!   loopback tests.
+//!   ticks) on the DAW's clock.
+//! - [`VirtualSource`]: a source this process publishes, for loopback
+//!   tests.
 //!
-//! Off macOS the same items exist; [`sources`] is empty and
+//! One backend per system, each behind the same items:
+//!
+//! | | sources | hot-plug | `Message::time` | `VirtualSource` |
+//! |-|-|-|-|-|
+//! | macOS: CoreMIDI | endpoints | setup notifications | the packet's `mach_absolute_time` stamp | yes |
+//! | Windows: WinMM | `midiIn` devices | the device list, read once a second | the driver's millisecond stamp on the monotonic clock | no (WinMM has none) |
+//!
+//! Elsewhere (Linux, wasm) the same items exist; [`sources`] is empty and
 //! [`Input::open`] / [`VirtualSource::new`] return an error.
 
-// Off macOS the parser and channel still build and test, but only the
-// tests use them.
-#![cfg_attr(not(target_os = "macos"), allow(dead_code))]
+// Without a backend the parser and channel still build and test, but
+// only the tests use them.
+#![cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
 
 mod channel;
 mod message;
@@ -27,10 +34,23 @@ mod mac;
 #[cfg(target_os = "macos")]
 use mac as platform;
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "windows")]
+mod win;
+#[cfg(target_os = "windows")]
+use win as platform;
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 mod stub;
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 use stub as platform;
+
+// What WinMM lacks: a host clock of its own and a stable source ID.
+#[cfg(target_os = "windows")]
+mod clock;
+#[cfg(target_os = "windows")]
+mod named;
+#[cfg(not(target_os = "macos"))]
+mod no_virtual_source;
 
 pub use channel::Receiver;
 pub use message::{Kind, Message};
