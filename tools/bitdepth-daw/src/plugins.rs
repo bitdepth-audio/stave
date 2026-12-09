@@ -24,68 +24,6 @@ use bitdepth_plugins::{EditorOwner, Insert as Loaded, InsertControl, PluginInfo}
 use crate::processors::{NotesWriter, Sequenced, Timed, TimedExpr};
 use crate::session::{ExprKind, Insert, Kind, Track};
 
-/// Keep plugins that live on the main thread's loop moving for `period`
-/// when the studio runs without a window (which otherwise runs that
-/// loop): asynchronous loaders on macOS's run loop; on Windows the
-/// thread's message queue, which a plugin's windows and timers are
-/// served from.
-pub fn service_run_loop(period: Duration) {
-    let start = Instant::now();
-    #[cfg(windows)]
-    {
-        use windows_sys::Win32::UI::WindowsAndMessaging::{
-            DispatchMessageW, MsgWaitForMultipleObjects, PeekMessageW, TranslateMessage, MSG,
-            PM_REMOVE, QS_ALLINPUT,
-        };
-        loop {
-            // SAFETY: a zeroed MSG is a valid out-param; the messages are
-            // this thread's own, dispatched to the windows it made.
-            unsafe {
-                let mut msg: MSG = std::mem::zeroed();
-                while start.elapsed() < period
-                    && PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0
-                {
-                    TranslateMessage(&msg);
-                    DispatchMessageW(&msg);
-                }
-            }
-            let left = period.saturating_sub(start.elapsed());
-            if left.is_zero() {
-                break;
-            }
-            // SAFETY: no handles: sleeps until a message arrives or the
-            // period is over.
-            unsafe {
-                MsgWaitForMultipleObjects(
-                    0,
-                    std::ptr::null(),
-                    0,
-                    left.as_millis() as u32,
-                    QS_ALLINPUT,
-                )
-            };
-        }
-    }
-    #[cfg(target_os = "macos")]
-    {
-        #[link(name = "CoreFoundation", kind = "framework")]
-        unsafe extern "C" {
-            static kCFRunLoopDefaultMode: *const std::ffi::c_void;
-            fn CFRunLoopRunInMode(
-                mode: *const std::ffi::c_void,
-                seconds: f64,
-                return_after_source: u8,
-            ) -> i32;
-        }
-        // SAFETY: the CLI owner thread services its own run loop using CoreFoundation's static mode.
-        unsafe {
-            CFRunLoopRunInMode(kCFRunLoopDefaultMode, period.as_secs_f64(), 0);
-        }
-    }
-    // A run loop without sources may return immediately.
-    thread::sleep(period.saturating_sub(start.elapsed()));
-}
-
 /// Plugin parameters a lane can automate (each one costs a lane).
 pub const AUTOMATABLE: usize = 256;
 /// How long a removed plugin's control outlives its processor's retirement.

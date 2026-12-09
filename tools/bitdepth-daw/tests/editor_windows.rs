@@ -3,7 +3,7 @@
 //! what the dock drives. Tilt (built beside this test) is opened as a
 //! Bloom insert from its VST3 and from its CLAP, its editor opened the
 //! way the dock opens one under a window this test makes, and the thread
-//! then runs only Bloom's windowless loop (`service_run_loop`, as
+//! then runs only Bloom's windowless loop (`run_loop::service`, as
 //! `bitdepth open --headless` does): the loop must serve the plugin's
 //! window (a timer of the thread's fires, and a parameter set through
 //! the insert's control shows on the face the plugin draws).
@@ -19,7 +19,7 @@ use std::ptr;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
-use bitdepth_daw::plugins::service_run_loop;
+use bitdepth_daw::run_loop;
 use bitdepth_editor::Rect;
 use bitdepth_engine::{InlinePool, ProcessContext, Processor, Transport};
 use bitdepth_plugins::{Format, Insert, Kind, PluginId, PluginInfo};
@@ -151,7 +151,7 @@ fn the_windowless_loop_serves_the_threads_messages_for_its_period() {
     let timer = unsafe { SetTimer(ptr::null_mut(), 0, 10, Some(tick)) };
     assert_ne!(timer, 0, "no timer");
     let began = Instant::now();
-    service_run_loop(Duration::from_millis(400));
+    run_loop::service(Duration::from_millis(400));
     let took = began.elapsed();
     // SAFETY: the timer made above.
     unsafe { KillTimer(ptr::null_mut(), timer) };
@@ -191,7 +191,7 @@ fn an_inserts_editor_lives_on_the_windowless_loop(format: Format) {
         "face",
     );
 
-    service_run_loop(Duration::from_millis(300));
+    run_loop::service(Duration::from_millis(300));
     let before = drawn(face);
     assert!(
         before.chunks_exact(4).any(|p| p[..3] != before[..3]),
@@ -213,7 +213,7 @@ fn an_inserts_editor_lives_on_the_windowless_loop(format: Format) {
         pool: &InlinePool,
     });
     control.poll();
-    service_run_loop(Duration::from_millis(300));
+    run_loop::service(Duration::from_millis(300));
     assert_ne!(
         before,
         drawn(face),

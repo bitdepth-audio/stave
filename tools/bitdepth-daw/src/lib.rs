@@ -45,6 +45,7 @@ pub mod processors;
 pub mod projects;
 pub mod quit;
 pub mod rig;
+pub mod run_loop;
 pub mod safe_mode;
 pub mod session;
 pub mod settings;

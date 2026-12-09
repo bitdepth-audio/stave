@@ -13,7 +13,7 @@
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-use bitdepth_daw::{api, app, bundled_plugins, crash, device, export, plugins, projects, studio};
+use bitdepth_daw::{api, app, bundled_plugins, crash, device, export, projects, run_loop, studio};
 
 use std::process::ExitCode;
 
@@ -138,7 +138,7 @@ fn run() -> Result<(), String> {
             if headless {
                 loop {
                     studio::poll(&st);
-                    plugins::service_run_loop(std::time::Duration::from_millis(100));
+                    run_loop::service(std::time::Duration::from_millis(100));
                 }
             }
             app::run(st, api, crashed)
