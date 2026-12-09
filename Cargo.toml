@@ -9,6 +9,7 @@ resolver = "3"
 exclude = ["tools/bloom-web"]
 members = [
     "crates/stave",
+    "crates/stave-alloc-count",
     "crates/stave-au",
     "crates/stave-au-sys",
     "crates/stave-clap",
@@ -106,6 +107,7 @@ stave-host = { path = "crates/stave-host" }
 stave-tools = { path = "crates/stave-tools" }
 stave-measure = { path = "crates/stave-measure" }
 stave-model = { path = "crates/stave-model" }
+stave-alloc-count = { path = "crates/stave-alloc-count" }
 bitdepth-editor = { path = "crates/bitdepth-editor" }
 thiserror = "2"
 

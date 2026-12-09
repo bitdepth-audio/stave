@@ -487,6 +487,7 @@ dependencies = [
  "crossbeam-queue",
  "crossbeam-utils",
  "libc",
+ "stave-alloc-count",
  "web-time",
  "windows-sys 0.61.2",
 ]
@@ -3299,6 +3300,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "stave-alloc-count"
+version = "0.5.0"
+
+[[package]]
 name = "stave-au"
 version = "0.5.0"
 dependencies = [
@@ -3323,6 +3328,7 @@ dependencies = [
 name = "stave-clap"
 version = "0.5.0"
 dependencies = [
+ "stave-alloc-count",
  "stave-clap-sys",
  "stave-core",
  "stave-face",
@@ -3371,6 +3377,7 @@ dependencies = [
 name = "stave-dsp"
 version = "0.5.0"
 dependencies = [
+ "stave-alloc-count",
  "stave-measure",
 ]
 
@@ -3549,6 +3556,7 @@ dependencies = [
  "miniz_oxide",
  "serde_json",
  "stave",
+ "stave-alloc-count",
  "stave-core",
  "stave-dsp",
  "stave-face",

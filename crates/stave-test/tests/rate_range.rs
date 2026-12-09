@@ -30,62 +30,19 @@
 //! same signals over the same seconds, so a budget derived from T1's
 //! spread holds T0's. Entries run on `stave_test::threads()`.
 
-use std::alloc::{GlobalAlloc, Layout, System};
-use std::cell::Cell;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
+use stave_alloc_count::{allocations_in, Counting, Threads};
 use stave_measure::budget::{self, cell, decimals, decimals_up, hold, Rule, Sheet};
 use stave_measure::level::db;
 use stave_measure::spectrum::goertzel;
 use stave_test::library::{library, Entry, Measure};
 
-struct Counting;
-
-thread_local! {
-    static ARMED: Cell<bool> = const { Cell::new(false) };
-    static COUNT: Cell<usize> = const { Cell::new(0) };
-}
-
-fn count() {
-    let _ = ARMED.try_with(|armed| {
-        if armed.get() {
-            COUNT.with(|c| c.set(c.get() + 1));
-        }
-    });
-}
-
-// SAFETY: every method forwards to `System` with the caller's arguments,
-// unchanged; counting touches only thread-local cells.
-unsafe impl GlobalAlloc for Counting {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        count();
-        // SAFETY: the caller's contract for `alloc`, passed through.
-        unsafe { System.alloc(layout) }
-    }
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        // SAFETY: `ptr` came from `System` via `alloc`/`realloc` above.
-        unsafe { System.dealloc(ptr, layout) }
-    }
-    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        count();
-        // SAFETY: the caller's contract for `realloc`, passed through.
-        unsafe { System.realloc(ptr, layout, new_size) }
-    }
-}
-
+/// Counts on the thread inside an `allocations_in`.
 #[global_allocator]
-static ALLOC: Counting = Counting;
-
-/// Allocations `f` made on this thread, and what it returned.
-fn allocations_in<T>(f: impl FnOnce() -> T) -> (usize, T) {
-    COUNT.with(|c| c.set(0));
-    ARMED.with(|a| a.set(true));
-    let out = f();
-    ARMED.with(|a| a.set(false));
-    (COUNT.with(Cell::get), out)
-}
+static ALLOCATOR: Counting = Counting;
 
 #[derive(Copy, Clone, PartialEq, Eq)]
 enum Tier {
@@ -167,7 +124,7 @@ fn robust(entry: &Entry, rate: f32) -> Robust {
             }
         }
     };
-    let (allocations, ()) = allocations_in(|| {
+    let (allocations, ()) = allocations_in(Threads::Calling, || {
         for (stimulus, s) in stats.iter_mut().enumerate() {
             if stimulus > 0 {
                 subject.stage().reset();
@@ -476,7 +433,6 @@ fn each<T: Send>(entries: &[Entry], job: impl Fn(&Entry) -> T + Sync) -> Vec<Res
                 let Some(entry) = entries.get(i) else { break };
                 let started = std::time::Instant::now();
                 let r = catch_unwind(AssertUnwindSafe(|| job(entry))).map_err(|p| {
-                    ARMED.with(|a| a.set(false));
                     p.downcast_ref::<String>()
                         .cloned()
                         .or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string()))

@@ -23,6 +23,9 @@ stave-ui-win32.workspace = true
 stave-ui-x11.workspace = true
 
 # The gui_window test: a real parent window on each platform.
+[dev-dependencies]
+stave-alloc-count.workspace = true
+
 [target.'cfg(windows)'.dev-dependencies]
 stave-ui-win32.workspace = true
 [target.'cfg(all(unix, not(target_os = "macos")))'.dev-dependencies]

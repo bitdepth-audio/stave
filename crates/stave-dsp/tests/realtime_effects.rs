@@ -20,12 +20,12 @@ use stave_dsp::units::Seconds;
 use stave_dsp::units::{db, hz, seconds};
 use stave_dsp::Stage;
 
-use crate::allocations_in;
+use stave_alloc_count::{allocations_in, Threads};
 
 /// Prepare `stage`, then run, reset and run again with counting armed.
 fn no_allocation(name: &str, stage: &mut dyn Stage) {
     stage.prepare(48_000.0);
-    let n = allocations_in(|| {
+    let (n, ()) = allocations_in(Threads::Calling, || {
         for i in 0..4_096 {
             stage.tick(((i * 37) % 101) as f32 / 25.0 - 2.0);
         }
@@ -59,7 +59,7 @@ fn effects_never_allocate_after_prepare() {
     voice.prepare(48_000.0);
     let mut room = Fdn::new(Mixing::Householder);
     room.prepare(48_000.0);
-    let n = allocations_in(|| {
+    let (n, ()) = allocations_in(Threads::Calling, || {
         for i in 0..1_000 {
             voice.set_delay(ms(f64::from(10.0 + (i as f32 * 0.01).sin())));
             voice.tick(0.1);
@@ -129,7 +129,7 @@ fn spectral_effects_never_allocate_after_prepare() {
     dynamic.prepare(48_000.0);
     let mut pv = PhaseVocoder::new(Reconstruction::Prusa, semitones(12.0));
     pv.prepare(48_000.0);
-    let n = allocations_in(|| {
+    let (n, ()) = allocations_in(Threads::Calling, || {
         for i in 0..6_000 {
             let x = (i as f32 * 0.07).sin();
             if i % 700 == 0 {
@@ -183,7 +183,7 @@ fn bands_and_resonators_never_allocate_after_prepare() {
     let mut bank = Bank::new(&modes);
     bank.prepare(48_000.0);
     let ee = Vowel::Iy.formants(Speaker::Man);
-    let n = allocations_in(|| {
+    let (n, ()) = allocations_in(Threads::Calling, || {
         for i in 0..2_000 {
             let t = i as f32 / 2_000.0;
             mb.set_corner(1, hz(800.0 + 400.0 * t));
@@ -232,7 +232,7 @@ fn plate_and_rotary_never_allocate_after_prepare() {
     cab.prepare(48_000.0);
     let input = [0.25f32; 256];
     let (mut l, mut r) = ([0.0f32; 256], [0.0f32; 256]);
-    let n = allocations_in(|| {
+    let (n, ()) = allocations_in(Threads::Calling, || {
         for i in 0..20 {
             let t = i as f64 / 20.0;
             plate.set_pickup(i % 2, Point::new(0.2 + 0.5 * t, 0.7 - 0.3 * t));
@@ -311,7 +311,7 @@ fn speaker_and_cabinet_never_allocate_after_prepare() {
     mic.prepare(48_000.0);
     let mut room = Room::new(Shoebox::LIVE_ROOM);
     room.prepare(48_000.0);
-    let n = allocations_in(|| {
+    let (n, ()) = allocations_in(Threads::Calling, || {
         for k in 0..20_000 {
             let x = ((k as f32) * 0.05).sin() * 0.5;
             if k % 1_000 == 0 {
@@ -378,7 +378,7 @@ fn instruments_never_allocate_after_prepare() {
     drum.prepare(48_000.0);
     let mut bar = Bar::new(key, Boundary::Clamped, loss);
     bar.prepare(48_000.0);
-    let n = allocations_in(|| {
+    let (n, ()) = allocations_in(Threads::Calling, || {
         for i in 0..400 {
             let t = i as f64 / 400.0;
             if i % 50 == 0 {
@@ -462,7 +462,7 @@ fn tape_transport_never_allocates_after_prepare() {
     capstan.prepare(48_000.0);
     let mut spacing = Spacing::new(Condition::WORN, 3);
     spacing.prepare(48_000.0);
-    let n = allocations_in(|| {
+    let (n, ()) = allocations_in(Threads::Calling, || {
         for i in 0..400 {
             match i % 100 {
                 10 => capstan.stop(),

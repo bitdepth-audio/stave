@@ -16,6 +16,7 @@ workspace = true
 # Tests measure through the shared metrics (T60, true peak); never a
 # runtime dependency.
 stave-measure.workspace = true
+stave-alloc-count.workspace = true
 
 # One test binary (tests/it.rs names each file as a module).
 [[test]]

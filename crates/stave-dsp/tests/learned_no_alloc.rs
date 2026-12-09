@@ -9,7 +9,7 @@
 use stave_dsp::learned::{nam, Gru, RatePolicy};
 use stave_dsp::Stage;
 
-use crate::allocations_in;
+use stave_alloc_count::{allocations_in, Threads};
 
 /// The whole audio-path life of a freshly loaded network, its first
 /// `prepare` and first `tick` included, counted.
@@ -18,7 +18,7 @@ fn assert_no_alloc(what: &str, stage: &mut impl Stage) {
     for (i, x) in block.iter_mut().enumerate() {
         *x = (i as f32 * 0.05).sin() * 0.7;
     }
-    let n = allocations_in(|| {
+    let (n, ()) = allocations_in(Threads::Calling, || {
         stage.prepare(48_000.0);
         stage.reset();
         for &x in &block {
@@ -36,7 +36,9 @@ fn assert_no_alloc(what: &str, stage: &mut impl Stage) {
 #[test]
 #[cfg_attr(miri, ignore)]
 fn the_counter_counts() {
-    let n = allocations_in(|| drop(std::hint::black_box(vec![1u8, 2, 3])));
+    let (n, ()) = allocations_in(Threads::Calling, || {
+        drop(std::hint::black_box(vec![1u8, 2, 3]))
+    });
     assert_eq!(n, 1);
 }
 
@@ -80,7 +82,7 @@ fn interpolated_recurrent_networks_process_without_allocating() {
         ("lstm", &mut lstm as &mut dyn Stage),
         ("gru", &mut gru as &mut dyn Stage),
     ] {
-        let n = allocations_in(|| {
+        let (n, ()) = allocations_in(Threads::Calling, || {
             for rate in [44_100.0, 96_000.0, 192_000.0] {
                 stage.prepare(rate);
                 for i in 0..256 {
@@ -117,7 +119,7 @@ fn container_switches_without_allocating() {
     assert_no_alloc("container", &mut net);
     net.prepare(48_000.0);
     let mut block = [0.0f32; 64];
-    let n = allocations_in(|| {
+    let (n, ()) = allocations_in(Threads::Calling, || {
         for (k, value) in [0.0, 0.5, 1.0, 0.3, 0.7, 0.29, 0.2, 2.0, -1.0]
             .into_iter()
             .enumerate()
