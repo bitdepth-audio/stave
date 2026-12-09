@@ -1,55 +1,8 @@
-//! Nonlinear-system analyses: the alias floor of a tone capture, the
-//! gain-vs-frequency-and-level surface, and hysteresis.
+//! Nonlinear-system analyses: the gain-vs-frequency-and-level surface,
+//! and hysteresis.
 
-use crate::spectrum::fft;
 use crate::system::System;
 use crate::tone_window::ToneWindow;
-
-/// Alias-to-signal classification of a bin-centred capture. Signal = bins
-/// that are multiples of `m` (the true harmonic series); alias = every
-/// other bin in (0, n/2). `audible_db` restricts the alias sum to bins at
-/// or below `audible_max_hz` (signal reference is unchanged).
-pub struct AliasReport {
-    pub full_db: f64,
-    pub audible_db: f64,
-}
-
-/// Where the signal comb sits in a capture, and where audible ends.
-#[derive(Copy, Clone, Debug, PartialEq)]
-pub struct AliasBands {
-    pub carrier_bin: usize,
-    pub sample_rate: f64,
-    pub audible_max_hz: f64,
-}
-
-pub fn alias_report(out: &[f64], bands: &AliasBands) -> AliasReport {
-    let AliasBands {
-        carrier_bin: m,
-        sample_rate: fs,
-        audible_max_hz,
-    } = *bands;
-    let n = out.len();
-    let mut re = out.to_vec();
-    let mut im = vec![0.0f64; n];
-    fft(&mut re, &mut im);
-    let (mut sig, mut alias_full, mut alias_aud) = (0.0f64, 0.0f64, 0.0f64);
-    for b in 1..n / 2 {
-        let p = re[b] * re[b] + im[b] * im[b];
-        if b % m == 0 {
-            sig += p;
-        } else {
-            alias_full += p;
-            if (b as f64) * fs / n as f64 <= audible_max_hz {
-                alias_aud += p;
-            }
-        }
-    }
-    let sig = sig.max(1e-30);
-    AliasReport {
-        full_db: 10.0 * (alias_full / sig).log10(),
-        audible_db: 10.0 * (alias_aud / sig).log10(),
-    }
-}
 
 /// The G(frequency, level) surface — the honest "complex curve" of any
 /// nonlinear-with-memory system. Each cell is the fundamental's gain (dB)
@@ -168,42 +121,4 @@ fn hysteresis_loop_area(mut run: impl System, f0: f64, fs: f64, amp: f64) -> f64
         a += xs[i] * ys[j] - xs[j] * ys[i];
     }
     (a * 0.5).abs()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn alias_report_classifies_a_known_spectrum() {
-        // Synthetic: fundamental bin 100 + harmonic bin 300 (signal) +
-        // an interloper at bin 137 at exactly −40 dB — the report must
-        // read −40 dB in both bands (137·fs/n is audible at 48 k / 8192).
-        let n = 8192usize;
-        let fs = 48_000.0;
-        let m = 100usize;
-        let two_pi = 2.0 * core::f64::consts::PI;
-        let buf: Vec<f64> = (0..n)
-            .map(|i| {
-                let t = i as f64 / n as f64;
-                (two_pi * 100.0 * t).sin()
-                    + 0.1 * (two_pi * 300.0 * t).sin()
-                    + 0.01005 * (two_pi * 137.0 * t).sin() // −40 dB vs √(1+0.01)
-            })
-            .collect();
-        let r = alias_report(
-            &buf,
-            &AliasBands {
-                carrier_bin: m,
-                sample_rate: fs,
-                audible_max_hz: 20_000.0,
-            },
-        );
-        assert!((r.full_db + 40.0).abs() < 0.1, "full {:.2} dB", r.full_db);
-        assert!(
-            (r.audible_db + 40.0).abs() < 0.1,
-            "audible {:.2} dB",
-            r.audible_db
-        );
-    }
 }

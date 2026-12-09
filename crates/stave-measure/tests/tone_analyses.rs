@@ -2,10 +2,10 @@
 //! material: where two define the same quantity they read the same
 //! number, and where they differ the difference is the stated one.
 //!
-//! - Aliasing: [`alias_report`] (behind [`ToneWindow::alias`]),
-//!   [`classify`] (behind `SteppedTone`) and the suite's
-//!   [`analysis::aliasing`] all sum the bins that are not multiples of
-//!   the tone's. They differ in the reference (every harmonic, or the
+//! - Aliasing: [`alias_report`] (behind [`ToneWindow::alias`]) and
+//!   [`classify`] (behind `SteppedTone`), two readings of one split of
+//!   the spectrum, and the suite's [`analysis::aliasing`] all sum the
+//!   bins that are not multiples of the tone's. They differ in the reference (every harmonic, or the
 //!   fundamental alone), in the Nyquist bin (`alias_report` leaves it
 //!   out) and in the band (the suite's starts at 20 Hz).
 //! - THD: [`tone::analyze`] and the suite's [`Harmonics::thd`] are the
@@ -13,8 +13,7 @@
 //! - THD+N: `tone::analyze` counts everything but the fundamental up to
 //!   Nyquist; the suite's [`analysis::thd_n`] only 20 Hz to 20 kHz.
 
-use stave_measure::aliasing::classify;
-use stave_measure::nonlinear::{alias_report, AliasBands};
+use stave_measure::aliasing::{alias_report, classify};
 use stave_measure::signal::Sine;
 use stave_measure::spectrum::fft;
 use stave_measure::suite::analysis::{self, bins, Harmonics};
@@ -116,14 +115,7 @@ fn alias_report_is_classify_without_the_nyquist_bin() {
                         };
                         shaper.tick(x) + hiss
                     });
-                    let report = alias_report(
-                        &capture,
-                        &AliasBands {
-                            carrier_bin: bin,
-                            sample_rate: rate,
-                            audible_max_hz: AUDIBLE_MAX_HZ,
-                        },
-                    );
+                    let report = alias_report(&capture, bin, rate);
                     let point = classify(&capture, bin, rate);
                     // The Nyquist bin's power over the fundamental's.
                     let (mut re, mut im) = (capture.clone(), vec![0.0; window]);

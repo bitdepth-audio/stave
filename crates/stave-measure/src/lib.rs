@@ -22,7 +22,7 @@
 //! levenberg_marquardt  bounded nonlinear least squares, L_p toward minimax
 //! tone_window   a bin-centred tone (or two) through a system: alias, gain, IMD
 //! suite       the measurement design: coherent stimuli and their analysers
-//! nonlinear   alias floor, gain surfaces, hysteresis
+//! nonlinear   gain surfaces, hysteresis
 //! aliasing    a stepped tone's inharmonic energy, harmonics apart (DSP.md A4)
 //! dynamics    gain trajectories, time constants, residuals, decay
 //! modulation  sidebands, subharmonics, period multiplication
@@ -54,7 +54,7 @@
 //!   leave a transition shoulder that folds only onto the inaudible top
 //!   (20 kHz..Nyquist). A full-band alias number therefore *over-counts
 //!   by design*; the enforceable claim is the alias floor **below
-//!   20 kHz**. [`AliasReport`](nonlinear::AliasReport) carries both so the trade is visible, and
+//!   20 kHz**. [`AliasReport`](aliasing::AliasReport) carries both so the trade is visible, and
 //!   assertions bind the audible figure.
 
 #![forbid(unsafe_code)]
