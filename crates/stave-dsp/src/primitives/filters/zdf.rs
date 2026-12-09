@@ -5,6 +5,7 @@
 //! the trapezoidal rule (Zavalishin's topology-preserving transform),
 //! solving the implicit step by Newton — no unit delay in any loop.
 
+use crate::kernel::decay;
 use crate::kernel::node::{Stage, Tail};
 use crate::primitives::solve::NewtonStats;
 use crate::units::{Db, Hz};
@@ -220,70 +221,56 @@ pub(crate) fn record(stats: &mut NewtonStats, iterations: u32, converged: bool) 
     stats.record(iterations, converged, 0.0);
 }
 
-/// The tail of the linearised filter whose characteristic polynomial,
-/// in `s` normalised to the prewarped frequency, has the real
-/// coefficients `poly` (highest power first): every root mapped through
-/// the bilinear transform `z = (1 + g·s)/(1 − g·s)`, the slowest one's
-/// decay. Saturation only lowers a loop's gain, so the driven filter
-/// rings no longer than this.
+/// The tail of the linearised filter `1/poly(s)`, `poly` its
+/// characteristic polynomial in `s` normalised to the prewarped
+/// frequency (real coefficients, highest power first, degree 1 to 4):
+/// the filter the bilinear transform `s = (1 − z⁻¹)/(g·(1 + z⁻¹))`
+/// makes of it, as a recursion, and that recursion's ring
+/// ([`decay::linear_tail`]; poles that coincide, as a ladder's four do
+/// at no resonance, ring longer than one of them). Saturation only
+/// lowers a loop's gain, so the driven filter rings no longer than this.
+/// Allocation-free: a stage's `tail` may be asked on the audio thread.
 pub(crate) fn linear_tail(poly: &[f64], g: f64) -> Tail {
-    let radius = roots(poly)
-        .iter()
-        .take(poly.len() - 1)
-        .map(|&(re, im)| {
-            let (nr, ni) = (1.0 + g * re, g * im);
-            let (dr, di) = (1.0 - g * re, -g * im);
-            ((nr * nr + ni * ni) / (dr * dr + di * di)).sqrt()
-        })
-        .fold(0.0, f64::max);
-    Tail::from_pole(radius)
-}
-
-/// The roots of a real polynomial of degree ≤ 4 (Durand–Kerner), as
-/// `(re, im)`; off the audio path (a stage's `tail`).
-fn roots(poly: &[f64]) -> [(f64, f64); 4] {
+    const MAX: usize = 4;
     let n = poly.len() - 1;
-    debug_assert!((1..=4).contains(&n), "degree 1 to 4");
-    let lead = poly[0];
-    let mut c = [0.0; 5];
-    for (c, p) in c.iter_mut().zip(poly) {
-        *c = p / lead;
-    }
-    let c = &c[..=n];
-    let mul = |a: (f64, f64), b: (f64, f64)| (a.0 * b.0 - a.1 * b.1, a.0 * b.1 + a.1 * b.0);
-    let eval = |z: (f64, f64)| {
-        c.iter().fold((0.0, 0.0), |acc, &k| {
-            let m = mul(acc, z);
-            (m.0 + k, m.1)
-        })
-    };
-    let mut z = [(0.0, 0.0); 4];
-    let seed = (0.4, 0.9);
-    let mut w = (1.0, 0.0);
-    for slot in z.iter_mut().take(n) {
-        *slot = w;
-        w = mul(w, seed);
-    }
-    for _ in 0..500 {
-        for i in 0..n {
-            let mut den = (1.0, 0.0);
-            for k in 0..n {
-                if k != i {
-                    den = mul(den, (z[i].0 - z[k].0, z[i].1 - z[k].1));
-                }
-            }
-            let num = eval(z[i]);
-            let m = den.0 * den.0 + den.1 * den.1;
-            if m > 0.0 {
-                let q = (
-                    (num.0 * den.0 + num.1 * den.1) / m,
-                    (num.1 * den.0 - num.0 * den.1) / m,
-                );
-                z[i] = (z[i].0 - q.0, z[i].1 - q.1);
+    debug_assert!((1..=MAX).contains(&n), "degree 1 to 4");
+    // In q = z⁻¹, after multiplying through by (g·(1 + q))ⁿ:
+    // den = Σᵢ poly[i]·(1 − q)^(n−i)·(g·(1 + q))^i, num = (g·(1 + q))ⁿ.
+    let term = |i: usize| {
+        let mut t = [0.0; MAX + 1];
+        t[0] = g.powi(i as i32);
+        for step in 0..n {
+            let sign = if step < i { 1.0 } else { -1.0 };
+            for k in (1..=n).rev() {
+                t[k] += sign * t[k - 1];
             }
         }
+        t
+    };
+    let mut den = [0.0; MAX + 1];
+    for (i, &p) in poly.iter().enumerate() {
+        for (d, t) in den.iter_mut().zip(term(i)) {
+            *d += p * t;
+        }
     }
-    z
+    let num = term(n);
+    if den[0] == 0.0 || !den[0].is_finite() {
+        return Tail::Infinite;
+    }
+    // Direct form: w = u − Σ dⱼ·w[−j], y = n₀·w + Σ nⱼ·w[−j], the state
+    // the last n values of w.
+    let (mut a, mut b, mut c) = ([0.0; MAX * MAX], [0.0; MAX], [0.0; MAX]);
+    b[0] = 1.0;
+    for j in 0..n {
+        let d = den[j + 1] / den[0];
+        a[j] = -d;
+        c[j] = num[j + 1] / den[0] - num[0] / den[0] * d;
+        if j > 0 {
+            a[j * n + j - 1] = 1.0;
+        }
+    }
+    let mut scratch = [0.0; decay::scratch_len(MAX)];
+    decay::linear_tail(&a, &b, &c, n, &mut scratch)
 }
 
 #[cfg(test)]
@@ -291,18 +278,33 @@ mod tests {
     use super::*;
 
     #[test]
-    fn dense_solve_and_roots() {
+    fn dense_solve() {
         let mut j = [[2.0, 1.0, 0.0], [1.0, 3.0, 1.0], [0.0, 1.0, 4.0]];
         let mut r = [3.0, 5.0, 5.0];
         solve(&mut j, &mut r);
         for (got, want) in r.iter().zip([1.0, 1.0, 1.0]) {
             assert!((got - want).abs() < 1e-12, "{r:?}");
         }
-        // (s + 1)⁴ + 4: roots at −1 ± 1 ± j.
-        let z = roots(&[1.0, 4.0, 6.0, 4.0, 5.0]);
-        for (re, im) in z {
-            assert!(((re + 1.0).abs() - 1.0).abs() < 1e-9, "{z:?}");
-            assert!((im.abs() - 1.0).abs() < 1e-9, "{z:?}");
+    }
+
+    /// One pole `1/(s + 1)` is `h[k] = 2g/(1 + g)²·rᵏ⁻¹`, `r = (1 − g)/(1 + g)`,
+    /// after the first sample: the tail is where that crosses the floor,
+    /// and (s + 1)⁴ + 4, its poles on the unit circle, never ends.
+    #[test]
+    fn linear_tails_are_the_bilinear_filters() {
+        for g in [0.01, 0.1, 0.5] {
+            let r: f64 = (1.0 - g) / (1.0 + g);
+            let start = 2.0 * g / ((1.0 + g) * (1.0 + g));
+            let rang = 1.0 + ((1e-6 / start).ln() / r.ln()).floor();
+            let Tail::Samples(n) = linear_tail(&[1.0, 1.0], g) else {
+                panic!("no finite tail at g = {g}");
+            };
+            let n = f64::from(n);
+            assert!(
+                n >= rang && n <= 1.5 * rang + 4.0,
+                "g = {g}: {n} for a {rang}-sample ring"
+            );
         }
+        assert_eq!(linear_tail(&[1.0, 4.0, 6.0, 4.0, 5.0], 0.1), Tail::Infinite);
     }
 }

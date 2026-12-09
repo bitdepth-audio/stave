@@ -21,6 +21,7 @@
 //! [`VoiceRack`]: voices::VoiceRack
 
 pub mod control;
+pub(crate) mod decay;
 pub mod denormal;
 pub mod feedback;
 pub mod lanes;
