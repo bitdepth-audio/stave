@@ -69,6 +69,12 @@ objc2-app-kit = { version = "0.3", default-features = false, features = ["std", 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Threading"] }
 
+# What the fader and the playlist cost a block (`cargo bench`, or `count`
+# under an instruction counter).
+[[bench]]
+name = "processors"
+harness = false
+
 [dev-dependencies]
 # Writing test WAVs in every sample format.
 hound = "3"
