@@ -13,6 +13,7 @@ use eframe::egui::{
 };
 
 use crate::keys::{Command, Keymap};
+use crate::menubar::Action::{self, Run};
 use crate::studio::{self, Shared, Snapshot};
 use crate::theme::*;
 
@@ -48,14 +49,14 @@ impl Default for TopBar {
 }
 
 impl TopBar {
-    /// Draw the bar; returns the commands its buttons fired.
+    /// Draw the bar; returns what its buttons and menu asked for.
     pub fn show(
         &mut self,
         ui: &mut egui::Ui,
         s: &Snapshot,
         st: &Shared,
         keys: &Keymap,
-    ) -> Vec<Command> {
+    ) -> Vec<Action> {
         let mut fired = Vec::new();
         let mut err = None;
         {
@@ -113,7 +114,7 @@ impl TopBar {
             err = studio::set_transport(st, |t| (t.num, t.den) = (n, d)).err();
         }
         if icon(&mut left, t.metronome, AMBER, "Metronome", paint_metronome) {
-            err = studio::set_transport(st, |t| t.metronome = !t.metronome).err();
+            fired.push(Run(Command::ToggleMetronome));
         }
         left.add_space(6.0);
         let mut grid = None;
@@ -154,7 +155,7 @@ impl TopBar {
             "Play / stop (Space)",
             paint_play,
         ) {
-            fired.push(Command::PlayStop);
+            fired.push(Run(Command::PlayStop));
         }
         if icon(&mut centre, false, FG, "Stop", paint_stop) {
             studio::stop(st);
@@ -166,7 +167,7 @@ impl TopBar {
             "Record onto armed tracks (R)",
             paint_record,
         ) {
-            fired.push(Command::Record);
+            fired.push(Run(Command::Record));
         }
         centre.add_space(4.0);
         if icon(
@@ -176,7 +177,7 @@ impl TopBar {
             "Automation arm: moving a control while playing writes automation (Touch)",
             paint_auto_arm,
         ) {
-            fired.push(Command::AutomationArm);
+            fired.push(Run(Command::AutomationArm));
         }
         if icon(
             &mut centre,
@@ -185,12 +186,12 @@ impl TopBar {
             "Re-enable automation overridden by manual changes",
             paint_reenable,
         ) {
-            fired.push(Command::ReenableAutomation);
+            fired.push(Run(Command::ReenableAutomation));
         }
 
         // Right: machine at the far edge, then the editing tools.
         let mut right = ui.child_ui(full, Layout::right_to_left(Align::Center));
-        // The menu: projects, the browser, Audio settings (see projects/menu.rs).
+        // The menu: projects, the browser, settings (see projects/menu.rs).
         let menu = egui::Id::new("menu");
         let menu_open = right.memory(|m| m.is_popup_open(menu));
         if icon(
@@ -231,7 +232,7 @@ impl TopBar {
         right.label(RichText::new("DSP").color(DIM));
         right.add_space(18.0);
         if icon(&mut right, t.looping, AMBER, "Loop", paint_loop) {
-            err = studio::set_transport(st, |t| t.looping = !t.looping).err();
+            fired.push(Run(Command::ToggleLoop));
         }
         if icon(
             &mut right,
@@ -249,7 +250,7 @@ impl TopBar {
             "Draw mode (B): paint automation steps on the grid",
             paint_pencil,
         ) {
-            self.draw = !self.draw;
+            fired.push(Run(Command::DrawMode));
         }
 
         if let Some(e) = err {

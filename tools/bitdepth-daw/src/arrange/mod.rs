@@ -317,16 +317,6 @@ impl Arrange {
         Some(DropAt { track, beat })
     }
 
-    /// ⌘E: split the selected clips at the start marker.
-    pub fn split(&self, st: &Shared, s: &Snapshot) {
-        self.clips.split(st, s);
-    }
-
-    /// ⌘D: duplicate the selected clips.
-    pub fn duplicate(&mut self, st: &Shared) {
-        self.clips.duplicate(st);
-    }
-
     /// Delete: the selected breakpoints if a lane has them, else the
     /// selected clips.
     pub fn delete(&mut self, st: &Shared, s: &Snapshot) {

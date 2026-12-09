@@ -24,7 +24,7 @@ fn walk(items: &[Item], depth: usize, keys: &Keymap, out: &mut String) {
     let pad = "  ".repeat(depth);
     for i in items {
         let line = match i {
-            Item::Run(c, t) => format!("{t}{} = {c:?}", key(shortcut_for(keys, *c))),
+            Item::Run(c) => format!("{}{} = {c:?}", c.title(), key(shortcut_for(keys, *c))),
             Item::Native(n, t) => format!("{t}{} = AppKit {n:?}", key(n.shortcut())),
             Item::Separator => "---".into(),
             Item::Sub(t, sub) => {

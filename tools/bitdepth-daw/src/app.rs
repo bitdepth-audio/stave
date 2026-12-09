@@ -14,12 +14,13 @@ use crate::browser::Browser;
 use crate::capture_window::CaptureWindow;
 use crate::dock::Dock;
 use crate::keys::{Command, Keymap};
+use crate::menubar::Action;
 use crate::mixer::{self, Detail, Mixer};
 use crate::piano::PianoRoll;
 use crate::projects::dialogs::ProjectUi;
 use crate::session::Kind;
 use crate::settings::Settings;
-use crate::studio::{self, Meters, Shared, Snapshot};
+use crate::studio::{self, Activity, Meters, Shared, Snapshot};
 use crate::theme::*;
 use crate::topbar::{self, TopBar};
 
@@ -110,185 +111,111 @@ impl Studio {
         }
     }
 
-    fn act(&mut self, r: Result<(), String>) {
-        if let Err(e) = r {
-            self.flash = Some(e);
+    /// What a menu or the top bar asked for.
+    fn pick(&mut self, a: Action, s: &Snapshot) {
+        match a {
+            Action::Run(c) => self.run(c, s),
+            Action::OpenRecent(dir) => {
+                self.flash = self.projects.open(dir, s, &self.st).err();
+            }
         }
     }
 
+    /// Run a command: every shortcut, menu item and button that names one ends here.
     fn run(&mut self, c: Command, s: &Snapshot) {
+        use crate::finder::{open_folder, open_url};
         crate::crash::breadcrumb(c.title());
-        if admin::handles(c) {
-            let held = admin::Held {
-                keys: &mut self.keys,
-                browser: &mut self.browser,
-            };
-            self.flash = self.admin.run(c, s, &self.st, held).unwrap_or_else(Some);
-            return;
-        }
-        let r = match c {
-            Command::NewAudioTrack => {
-                studio::new_track(&self.st, Kind::Audio);
-                Ok(())
-            }
-            Command::NewMidiTrack => {
-                studio::new_track(&self.st, Kind::Midi);
-                Ok(())
-            }
-            Command::NewReturnTrack => {
-                studio::new_track(&self.st, Kind::Return);
-                Ok(())
-            }
+        let st = self.st.clone();
+        let (st, selected) = (&st, s.tracks.iter().find(|t| Some(t.id) == s.selected));
+        // What went wrong, else a note for the status line.
+        let (mut r, mut note) = (Ok(()), Ok(None));
+        match c {
+            Command::NewAudioTrack => _ = studio::new_track(st, Kind::Audio),
+            Command::NewMidiTrack => _ = studio::new_track(st, Kind::Midi),
+            Command::NewReturnTrack => _ = studio::new_track(st, Kind::Return),
             Command::PlayStop => match s.activity {
-                studio::Activity::Idle => studio::start_play(&self.st),
-                studio::Activity::Playing | studio::Activity::Recording => {
-                    studio::stop(&self.st);
-                    Ok(())
-                }
-                studio::Activity::Capturing => {
-                    studio::cancel_capture(&self.st);
-                    Ok(())
-                }
-                studio::Activity::Rendering => Err("wait for the render to finish".into()),
+                Activity::Idle => r = studio::start_play(st),
+                Activity::Playing | Activity::Recording => studio::stop(st),
+                Activity::Capturing => studio::cancel_capture(st),
+                Activity::Rendering => r = Err("wait for the render to finish".into()),
             },
-            Command::Record => {
-                if s.activity.is_recording() {
-                    studio::stop(&self.st);
-                    Ok(())
-                } else {
-                    studio::start_record(&self.st)
-                }
-            }
+            Command::Record if s.activity.is_recording() => studio::stop(st),
+            Command::Record => r = studio::start_record(st),
             Command::DeleteTrack => {
-                match s.selected {
-                    Some(id) if !s.rec_tracks.contains(&id) => studio::delete(&self.st, id),
-                    _ => {}
+                if let Some(t) = selected.filter(|t| !s.rec_tracks.contains(&t.id)) {
+                    studio::delete(st, t.id);
                 }
-                Ok(())
             }
-            Command::ToggleMixer => {
-                self.mixer.show_mix = !self.mixer.show_mix;
-                Ok(())
-            }
-            Command::DrawMode => {
-                self.bar.draw = !self.bar.draw;
-                Ok(())
-            }
-            Command::AutomationArm => {
-                studio::set_auto_arm(&self.st, !s.auto_arm);
-                Ok(())
-            }
-            Command::ReenableAutomation => {
-                studio::reenable_all(&self.st);
-                Ok(())
-            }
-            Command::Undo => {
-                studio::undo(&self.st);
-                Ok(())
-            }
-            Command::Redo => {
-                studio::redo(&self.st);
-                Ok(())
-            }
-            Command::Split => {
-                self.arrange.split(&self.st, s);
-                Ok(())
-            }
-            Command::Duplicate => {
-                self.arrange.duplicate(&self.st);
-                Ok(())
-            }
-            Command::Copy => {
-                self.arrange.copy(&self.st, s);
-                Ok(())
-            }
-            Command::Paste => {
-                self.arrange.paste(&self.st, s);
-                Ok(())
-            }
+            Command::ToggleMixer => self.mixer.show_mix = !self.mixer.show_mix,
+            Command::DrawMode => self.bar.draw = !self.bar.draw,
+            Command::AutomationArm => studio::set_auto_arm(st, !s.auto_arm),
+            Command::ReenableAutomation => studio::reenable_all(st),
+            Command::Undo => _ = studio::undo(st),
+            Command::Redo => _ = studio::redo(st),
+            Command::Split => self.arrange.clips.split(st, s),
+            Command::Duplicate => self.arrange.clips.duplicate(st),
+            Command::Copy => self.arrange.copy(st, s),
+            Command::Paste => self.arrange.paste(st, s),
             Command::DeleteSelection => {
-                if !self.piano.delete_selection(&self.st, s) {
-                    self.arrange.delete(&self.st, s);
+                if !self.piano.delete_selection(st, s) {
+                    self.arrange.delete(st, s);
                 }
-                Ok(())
             }
-            Command::Settings => {
-                self.settings.toggle();
-                Ok(())
-            }
-            Command::Crossfade => studio::crossfade(&self.st, &self.arrange.clips.selected),
+            Command::Settings => self.settings.toggle(),
+            Command::Crossfade => r = studio::crossfade(st, &self.arrange.clips.selected),
             // Through the window's close, so unsaved work is asked about and the quit is clean.
-            Command::Quit => {
-                self.quit = true;
-                Ok(())
-            }
-            Command::CaptureHardware => {
-                self.capture.toggle();
-                Ok(())
-            }
-            Command::Develop => {
-                self.develop.toggle();
-                Ok(())
-            }
-            Command::NewProject
-            | Command::OpenProject
-            | Command::SaveProject
-            | Command::SaveProjectAs
-            | Command::SaveAsTemplate
-            | Command::RevertProject
-            | Command::RevealProject
-            | Command::RevealBackups => self.projects.run(c, s, &self.st),
-            Command::ClearRecent => studio::clear_recent(&self.st),
-            Command::ToggleLoop => studio::set_transport(&self.st, |t| t.looping = !t.looping),
+            Command::Quit => self.quit = true,
+            Command::CaptureHardware => self.capture.toggle(),
+            Command::Develop => self.develop.toggle(),
+            Command::NewProject => self.projects.new_project(),
+            Command::OpenProject => r = self.projects.open_picked(s, st),
+            Command::SaveProject => r = studio::request(st, studio::Op::Save),
+            Command::SaveProjectAs => r = ProjectUi::save_as(s, st),
+            Command::SaveAsTemplate => self.projects.save_as_template(s),
+            Command::RevertProject => r = self.projects.revert(s),
+            Command::RevealProject => r = ProjectUi::reveal(s),
+            Command::RevealBackups => r = ProjectUi::reveal_backups(s),
+            Command::ClearRecent => r = studio::clear_recent(st),
+            Command::ToggleLoop => r = studio::set_transport(st, |t| t.looping = !t.looping),
             Command::ToggleMetronome => {
-                studio::set_transport(&self.st, |t| t.metronome = !t.metronome)
+                r = studio::set_transport(st, |t| t.metronome = !t.metronome);
             }
-            Command::ImportAudio => {
-                self.import_audio(s);
-                Ok(())
+            Command::ImportAudio => self.import_audio(s),
+            Command::ExportSettings => note = admin::export(st),
+            Command::ImportSettings => {
+                let held = admin::Held {
+                    keys: &mut self.keys,
+                    browser: &mut self.browser,
+                };
+                note = admin::import(s, st, held);
             }
-            // Run above, by `admin`.
-            Command::ExportSettings
-            | Command::ImportSettings
-            | Command::ResetSettings
-            | Command::RevealSettings
-            | Command::RevealKeyCommands
-            | Command::RescanPlugins
-            | Command::RevealPlugins
-            | Command::Help
-            | Command::ReportProblem
-            | Command::RevealCrashReports => Ok(()),
-            Command::ToggleBrowser => {
-                self.browser.open = !self.browser.open;
-                Ok(())
+            Command::ResetSettings => r = self.admin.reset(s),
+            Command::RevealSettings => r = open_folder(&crate::projects::support()),
+            Command::RevealKeyCommands => note = admin::reveal_key_commands(),
+            Command::RescanPlugins => note = self.admin.rescan(),
+            Command::RevealPlugins => {
+                r = open_folder(&crate::projects::home().join("Library/Audio/Plug-Ins"));
             }
-            Command::Export => {
-                self.export.toggle();
-                Ok(())
+            Command::Help => r = open_url(crate::menubar::HELP_URL),
+            Command::ReportProblem => r = open_url(crate::menubar::REPORT_URL),
+            Command::RevealCrashReports => r = open_folder(&crate::crash::dir()),
+            Command::ToggleBrowser => self.browser.open = !self.browser.open,
+            Command::Export => self.export.toggle(),
+            Command::About => self.about.open = !self.about.open,
+            Command::Chat => self.chat.toggle(),
+            Command::CheckForUpdates => self.updates.check_now(),
+            Command::BounceTrack => {
+                r = selected
+                    .ok_or_else(|| "select a track to bounce".to_string())
+                    .and_then(|t| studio::bounce(st, t.id).map(drop));
             }
-            Command::About => {
-                self.about.open = !self.about.open;
-                Ok(())
+            Command::FreezeTrack => {
+                r = selected
+                    .ok_or_else(|| "select a track to freeze".to_string())
+                    .and_then(|t| studio::freeze(st, t.id, t.frozen.is_none()).map(drop));
             }
-            Command::Chat => {
-                self.chat.toggle();
-                Ok(())
-            }
-            Command::CheckForUpdates => {
-                self.updates.check_now();
-                Ok(())
-            }
-            Command::BounceTrack => s
-                .selected
-                .ok_or_else(|| "select a track to bounce".to_string())
-                .and_then(|id| studio::bounce(&self.st, id).map(|_| ())),
-            Command::FreezeTrack => match s.tracks.iter().find(|t| Some(t.id) == s.selected) {
-                Some(t) => studio::freeze(&self.st, t.id, t.frozen.is_none()).map(|_| ()),
-                None => Err("select a track to freeze".into()),
-            },
-        };
-        self.flash = None;
-        self.act(r);
+        }
+        self.flash = r.and(note).unwrap_or_else(Some);
     }
 
     /// File › Import Audio: the files picked go onto the selected audio
@@ -391,12 +318,7 @@ impl eframe::App for Studio {
         }
         // The menu bar's picks, through the same commands.
         for a in crate::menubar::take() {
-            match a {
-                crate::menubar::Action::Run(c) => self.run(c, &s),
-                crate::menubar::Action::OpenRecent(dir) => ctx.data_mut(|d| {
-                    d.insert_temp(egui::Id::new(crate::projects::menu::OPEN_RECENT), dir)
-                }),
-            }
+            self.pick(a, &s);
         }
         let mut fired = Vec::new();
         egui::TopBottomPanel::top("bar")
@@ -410,8 +332,8 @@ impl eframe::App for Studio {
             .show(ctx, |ui| {
                 fired = self.bar.show(ui, &s, &self.st, &self.keys);
             });
-        for c in fired {
-            self.run(c, &s);
+        for a in fired {
+            self.pick(a, &s);
         }
         if let Some(e) = ctx.data_mut(|d| d.remove_temp::<String>(egui::Id::new("topbar.error"))) {
             self.flash = Some(e);
