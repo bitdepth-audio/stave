@@ -622,15 +622,14 @@ fn full_path_high_freq_is_clean_with_cathode() {
     // removes the base ADAA's residual and the cathode doesn't
     // reintroduce it. The triode is prepared at 2× — the rate it
     // ticks inside the oversampler (rate contract).
-    use crate::kernel::resample::Oversampler2xFir;
+    use crate::kernel::resample::{HalfbandPair, HB_TAPS};
     let fs = 48_000.0;
     let m = 683;
     let mut t = Triode::new();
     t.prepare(fs as f32 * 2.0);
     t.set_grid_drive(knob(14.0));
     self_biased(&mut t, 30.0);
-    let mut os = Oversampler2xFir::new();
-    os.prepare(fs as f32);
+    let mut os = HalfbandPair::with_taps(HB_TAPS);
     // Audible-band (≤20 kHz) classification: the half-band's
     // transition shoulder folds only onto 20 kHz–Nyquist (inaudible
     // by design); what's left below 20 kHz is the ADAA machinery's own
