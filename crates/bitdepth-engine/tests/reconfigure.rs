@@ -150,7 +150,11 @@ fn rehook_runs_the_new_hook_once_on_every_worker() {
     a.rehook(ThreadHooks {
         on_worker_start: Arc::new(move |i| s.lock().unwrap().push((i, thread_tag()))),
     });
-    assert!(a.threads_ready());
+    // rehook returns once every worker ran the hook; the collector thread
+    // starts in its own time, and `threads_ready` waits for it too.
+    while !a.threads_ready() {
+        std::thread::yield_now();
+    }
     let mut first = first.lock().unwrap().clone();
     let mut second = second.lock().unwrap().clone();
     first.sort_unstable();
