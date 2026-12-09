@@ -211,6 +211,12 @@ pub struct PluginHost {
     builds: HashMap<String, PathBuf>,
 }
 
+impl Default for PluginHost {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl PluginHost {
     pub fn new() -> Self {
         PluginHost {

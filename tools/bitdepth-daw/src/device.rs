@@ -204,7 +204,7 @@ impl Device {
             };
             let r = config(choice).and_then(|cfg| driver.switch(cfg).map_err(|e| e.to_string()));
             self.refresh();
-            return r;
+            r
         }
         #[cfg(target_arch = "wasm32")]
         {
@@ -235,14 +235,13 @@ impl Device {
             let lost = events
                 .iter()
                 .any(|e| matches!(e, DeviceEvent::DeviceLost(_)));
-            return lost
-                || before
-                    != (
-                        self.status.input.clone(),
-                        self.status.output.clone(),
-                        self.status.sample_rate,
-                        self.status.input_channels,
-                    );
+            lost || before
+                != (
+                    self.status.input.clone(),
+                    self.status.output.clone(),
+                    self.status.sample_rate,
+                    self.status.input_channels,
+                )
         }
         #[cfg(target_arch = "wasm32")]
         false
