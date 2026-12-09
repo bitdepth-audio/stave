@@ -44,27 +44,47 @@ fn replace(from: &Path, to: &Path, dir: &Path) -> std::io::Result<()> {
 /// Rename `from` over `to` and push the rename to the disk. Windows
 /// cannot open a folder as a file to sync it; `MOVEFILE_WRITE_THROUGH`
 /// returns only once the rename is on the disk instead.
+///
+/// Windows refuses the rename while another program holds `to` open
+/// without sharing it for deletion, as virus scanners and indexers do
+/// for a moment after a file is written: that refusal is waited out for
+/// up to [`BUSY`], then reported.
 #[cfg(windows)]
 fn replace(from: &Path, to: &Path, _dir: &Path) -> std::io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION};
     use windows_sys::Win32::Storage::FileSystem::{
         MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
     };
     let wide = |p: &Path| -> Vec<u16> { p.as_os_str().encode_wide().chain([0]).collect() };
     let (from, to) = (wide(from), wide(to));
-    // SAFETY: both are NUL-terminated wide strings that outlive the call.
-    let moved = unsafe {
-        MoveFileExW(
-            from.as_ptr(),
-            to.as_ptr(),
-            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
-        )
-    };
-    if moved == 0 {
-        return Err(std::io::Error::last_os_error());
+    let began = std::time::Instant::now();
+    loop {
+        // SAFETY: both are NUL-terminated wide strings that outlive the call.
+        let moved = unsafe {
+            MoveFileExW(
+                from.as_ptr(),
+                to.as_ptr(),
+                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+            )
+        };
+        if moved != 0 {
+            return Ok(());
+        }
+        let e = std::io::Error::last_os_error();
+        let held = [ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION]
+            .iter()
+            .any(|code| e.raw_os_error() == Some(*code as i32));
+        if !held || began.elapsed() >= BUSY {
+            return Err(e);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
     }
-    Ok(())
 }
+
+/// How long a save waits for another program to let go of the file it replaces.
+#[cfg(windows)]
+const BUSY: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// Push a file's data (or a folder's entries) all the way to the disk.
 fn flush(f: &File) -> std::io::Result<()> {
@@ -96,6 +116,31 @@ mod tests {
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
             .collect();
         assert_eq!(names, vec!["session.json".to_string()]);
+    }
+
+    /// A virus scanner or an indexer opens a file that was just written,
+    /// for a moment and without sharing it for deletion; a save that
+    /// lands in that moment must still replace the file.
+    #[cfg(windows)]
+    #[test]
+    fn a_write_waits_out_a_reader_that_does_not_share_the_file() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 1;
+        let dir = crate::projects::scratch("atomic-shared");
+        let p = dir.join("session.json");
+        write(&p, b"old").unwrap();
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ)
+            .open(&p)
+            .unwrap();
+        let scanner = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            drop(held);
+        });
+        write(&p, b"new").unwrap();
+        scanner.join().unwrap();
+        assert_eq!(std::fs::read(&p).unwrap(), b"new");
     }
 
     #[test]
