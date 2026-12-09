@@ -75,14 +75,6 @@ struct Tables {
     /// conduction, grid excess), tabulated alongside the transfer so
     /// modulation drivers can key on physics instead of raw level.
     sense: [f64; CURVE_N],
-    /// Cell `i`'s cubic as a reader evaluates it, worked out once when
-    /// the curve is built instead of at every read (it was a dozen
-    /// operations between a read's table fetch and its polynomial, on
-    /// the path a Newton iteration waits for). Hermite: [`cell`]'s
-    /// `[a0, a1, a2, a3]` at the curve's cell step. Catmull-Rom:
-    /// [`catmull_cell`]'s `[2·p1, c1, c2, c3]`. The same expressions the
-    /// readers used, so every read is the value it was.
-    cells: [[f64; 4]; CURVE_N],
 }
 
 pub struct Curve {
@@ -151,7 +143,6 @@ impl Curve {
                 g1: [0.0; CURVE_N],
                 g2: [0.0; CURVE_N],
                 sense: [0.0; CURVE_N],
-                cells: [[0.0; 4]; CURVE_N],
             }),
             has_sense: false,
             hermite: false,
@@ -340,12 +331,7 @@ impl Curve {
     /// The exact integrals of the Hermite interpolant into `g1` and `g2`
     /// at the nodes, each referenced to 0 at `ref_x`.
     fn integrate_hermite(&mut self, ref_x: f64, step: f64) {
-        let h = self.cell_step;
         let t = Arc::make_mut(&mut self.t);
-        // The readers' cells first: `g1_at` and `g2_at` below read them.
-        for k in 0..CURVE_N - 1 {
-            t.cells[k] = cell(&t.f, &t.d, k, h);
-        }
         t.g1[0] = 0.0;
         for k in 0..CURVE_N - 1 {
             let a = cell(&t.f, &t.d, k, step);
@@ -375,11 +361,8 @@ impl Curve {
     #[inline]
     fn hermite_cell(&self, x: f64) -> (usize, f64) {
         let t = self.t_of(x);
-        // The cell's index as a float first: `t − whole` is then ready
-        // without the index's trip to an integer and back (`whole` is
-        // the index exactly, so `s` is the value `t − i as f64` was).
-        let whole = t.floor().min((CURVE_N - 2) as f64);
-        (whole as usize, t - whole)
+        let i = (t as usize).min(CURVE_N - 2);
+        (i, t - i as f64)
     }
 
     /// Trapezoid-integrate `f` into `g1`, `g1` into `g2`, then reference
@@ -387,9 +370,6 @@ impl Curve {
     fn integrate(&mut self, ref_x: f64, step: f64) {
         let t_ref = self.t_of(ref_x);
         let t = Arc::make_mut(&mut self.t);
-        for k in 0..CURVE_N {
-            t.cells[k] = catmull_cell(&t.f, k);
-        }
         t.g1[0] = 0.0;
         for k in 1..CURVE_N {
             t.g1[k] = t.g1[k - 1] + 0.5 * (t.f[k] + t.f[k - 1]) * step;
@@ -418,16 +398,6 @@ impl Curve {
         ((x - self.x_min) * self.inv_step).clamp(0.0, (CURVE_N - 1) as f64)
     }
 
-    /// The Catmull-Rom cell holding domain point `x` (in range) and
-    /// the position in it, `frac ∈ [0, 1)`.
-    #[inline]
-    fn catmull(&self, x: f64) -> ([f64; 4], f64) {
-        let t = self.t_of(x);
-        // As in `hermite_cell`: the index as a float, exactly.
-        let whole = t.floor();
-        (self.t.cells[(whole as usize).min(CURVE_N - 1)], t - whole)
-    }
-
     /// Transfer at `x`, constant-extrapolated past the domain.
     #[inline]
     pub fn f_at(&self, x: f64) -> f64 {
@@ -437,13 +407,10 @@ impl Curve {
             self.t.f[CURVE_N - 1]
         } else if self.hermite {
             let (i, s) = self.hermite_cell(x);
-            let a = self.t.cells[i];
+            let a = cell(&self.t.f, &self.t.d, i, self.cell_step);
             a[0] + s * (a[1] + s * (a[2] + s * a[3]))
         } else {
-            let (c, frac) = self.catmull(x);
-            let f2 = frac * frac;
-            let f3 = f2 * frac;
-            0.5 * (c[0] + c[1] * frac + c[2] * f2 + c[3] * f3)
+            interp(&self.t.f, self.t_of(x))
         }
     }
 
@@ -463,17 +430,15 @@ impl Curve {
             (self.t.f[CURVE_N - 1], 0.0)
         } else if self.hermite {
             let (i, s) = self.hermite_cell(x);
-            let a = self.t.cells[i];
+            let a = cell(&self.t.f, &self.t.d, i, self.cell_step);
             (
                 a[0] + s * (a[1] + s * (a[2] + s * a[3])),
                 (a[1] + s * (2.0 * a[2] + s * 3.0 * a[3])) * self.inv_step,
             )
         } else {
-            let (c, frac) = self.catmull(x);
-            let f2 = frac * frac;
-            let value = 0.5 * (c[0] + c[1] * frac + c[2] * f2 + c[3] * f2 * frac);
-            let slope = 0.5 * (c[1] + 2.0 * c[2] * frac + 3.0 * c[3] * f2);
-            (value, slope * self.inv_step)
+            let t = self.t_of(x);
+            let (f, df_dt) = interp_with_slope(&self.t.f, t);
+            (f, df_dt * self.inv_step)
         }
     }
 
@@ -488,7 +453,7 @@ impl Curve {
         } else if self.hermite {
             let (i, s) = self.hermite_cell(x);
             let h = self.cell_step;
-            let a = self.t.cells[i];
+            let a = cell(&self.t.f, &self.t.d, i, h);
             self.t.g1[i] + h * s * (a[0] + s * (a[1] / 2.0 + s * (a[2] / 3.0 + s * a[3] / 4.0)))
         } else {
             interp(&self.t.g1, self.t_of(x))
@@ -509,7 +474,7 @@ impl Curve {
         } else if self.hermite {
             let (i, s) = self.hermite_cell(x);
             let h = self.cell_step;
-            let a = self.t.cells[i];
+            let a = cell(&self.t.f, &self.t.d, i, h);
             self.t.g2[i]
                 + h * self.t.g1[i] * s
                 + h * h
@@ -572,21 +537,21 @@ fn interp(table: &[f64; CURVE_N], t: f64) -> f64 {
         + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * f3)
 }
 
-/// Cell `i` of a Catmull-Rom table as the readers evaluate it: twice
-/// the node and the three coefficients of [`interp`]'s cubic, edge
-/// control points clamped.
-#[inline]
-fn catmull_cell(table: &[f64; CURVE_N], i: usize) -> [f64; 4] {
+/// Catmull-Rom value + derivative w.r.t. `t` from one 4-point fetch.
+fn interp_with_slope(table: &[f64; CURVE_N], t: f64) -> (f64, f64) {
+    let i = (t as usize).min(CURVE_N - 1);
+    let frac = t - i as f64;
     let p0 = table[i.saturating_sub(1)];
     let p1 = table[i];
     let p2 = table[(i + 1).min(CURVE_N - 1)];
     let p3 = table[(i + 2).min(CURVE_N - 1)];
-    [
-        2.0 * p1,
-        -p0 + p2,
-        2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3,
-        -p0 + 3.0 * p1 - 3.0 * p2 + p3,
-    ]
+    let c1 = -p0 + p2;
+    let c2 = 2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3;
+    let c3 = -p0 + 3.0 * p1 - 3.0 * p2 + p3;
+    let f2 = frac * frac;
+    let value = 0.5 * (2.0 * p1 + c1 * frac + c2 * f2 + c3 * f2 * frac);
+    let slope = 0.5 * (c1 + 2.0 * c2 * frac + 3.0 * c3 * f2);
+    (value, slope)
 }
 
 /// A `Curve` seen through an affine frame — the object `Adaa` evaluates.
@@ -665,107 +630,6 @@ mod tests {
         };
         for (a, b) in apart.iter().zip(&together) {
             assert!(bits(a) == bits(b));
-        }
-    }
-
-    /// Catmull-Rom value and derivative w.r.t. `t` from one 4-point
-    /// fetch, as `f_and_slope_at` computed them at every read before the
-    /// cells were tabulated.
-    fn interp_with_slope(table: &[f64; CURVE_N], t: f64) -> (f64, f64) {
-        let i = (t as usize).min(CURVE_N - 1);
-        let frac = t - i as f64;
-        let p0 = table[i.saturating_sub(1)];
-        let p1 = table[i];
-        let p2 = table[(i + 1).min(CURVE_N - 1)];
-        let p3 = table[(i + 2).min(CURVE_N - 1)];
-        let c1 = -p0 + p2;
-        let c2 = 2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3;
-        let c3 = -p0 + 3.0 * p1 - 3.0 * p2 + p3;
-        let f2 = frac * frac;
-        let value = 0.5 * (2.0 * p1 + c1 * frac + c2 * f2 + c3 * f2 * frac);
-        let slope = 0.5 * (c1 + 2.0 * c2 * frac + 3.0 * c3 * f2);
-        (value, slope)
-    }
-
-    /// Points across a curve's domain: a dense off-grid sweep, every
-    /// node and its neighbours either side, and the domain's ends.
-    fn sweep(c: &Curve) -> Vec<f64> {
-        let (lo, hi) = c.domain();
-        let step = (hi - lo) / (CURVE_N - 1) as f64;
-        let mut xs: Vec<f64> = (0..400_000)
-            .map(|i| lo + (hi - lo) * (i as f64 + 0.371) / 400_000.0)
-            .collect();
-        for k in 0..CURVE_N {
-            let node = lo + k as f64 * step;
-            for ulps in -2i64..=2 {
-                xs.push(f64::from_bits((node.to_bits() as i64 + ulps) as u64));
-            }
-        }
-        xs.extend([lo, hi, lo - 1.0, hi + 1.0, 0.0, -0.0]);
-        xs
-    }
-
-    /// A read through the tabulated cells is the read that worked the
-    /// cell out from the nodes each time, to the bit: Catmull-Rom.
-    #[test]
-    fn catmull_reads_are_the_per_read_cubics_to_the_bit() {
-        let mut diode = Curve::flat();
-        diode.rebuild(-8.0, 8.0, 0.0, |u: f64| {
-            let t = u / 0.5;
-            t.signum() * (t.abs().powf(2.0) / (1.0 + t.abs())) + 0.05 * u
-        });
-        for c in [tanh_curve(), diode] {
-            assert!(!c.is_hermite());
-            for x in sweep(&c) {
-                if x <= c.x_min || x >= c.x_max {
-                    continue;
-                }
-                let t = c.t_of(x);
-                let (value, slope) = interp_with_slope(&c.t.f, t);
-                let (f, df) = c.f_and_slope_at(x);
-                assert_eq!(f.to_bits(), value.to_bits(), "value at {x}");
-                assert_eq!(df.to_bits(), (slope * c.inv_step).to_bits(), "slope at {x}");
-                assert_eq!(c.f_at(x).to_bits(), interp(&c.t.f, t).to_bits(), "f_at {x}");
-            }
-        }
-    }
-
-    /// The same for a Hermite curve: value, slope and both
-    /// antiderivatives against the cell worked out at the read.
-    #[test]
-    fn hermite_reads_are_the_per_read_cubics_to_the_bit() {
-        let mut c = Curve::flat();
-        c.rebuild_hermite(-8.0, 8.0, 0.3, |x| (x.tanh(), 1.0 - x.tanh().powi(2)));
-        let mut half = Curve::flat();
-        half.combine(0.3, &[(&c, 0.5), (&c, -0.125)]);
-        for c in [c, half] {
-            assert!(c.is_hermite());
-            for x in sweep(&c) {
-                if x <= c.x_min || x >= c.x_max {
-                    continue;
-                }
-                let t = c.t_of(x);
-                let i = (t as usize).min(CURVE_N - 2);
-                let s = t - i as f64;
-                let h = c.cell_step;
-                let a = cell(&c.t.f, &c.t.d, i, h);
-                let value = a[0] + s * (a[1] + s * (a[2] + s * a[3]));
-                let slope = (a[1] + s * (2.0 * a[2] + s * 3.0 * a[3])) * c.inv_step;
-                let g1 = c.t.g1[i]
-                    + h * s * (a[0] + s * (a[1] / 2.0 + s * (a[2] / 3.0 + s * a[3] / 4.0)));
-                let g2 = c.t.g2[i]
-                    + h * c.t.g1[i] * s
-                    + h * h
-                        * s
-                        * s
-                        * (a[0] / 2.0 + s * (a[1] / 6.0 + s * (a[2] / 12.0 + s * a[3] / 20.0)));
-                assert_eq!(c.f_at(x).to_bits(), value.to_bits(), "f_at {x}");
-                let (f, df) = c.f_and_slope_at(x);
-                assert_eq!(f.to_bits(), value.to_bits(), "value at {x}");
-                assert_eq!(df.to_bits(), slope.to_bits(), "slope at {x}");
-                assert_eq!(c.g1_at(x).to_bits(), g1.to_bits(), "g1 at {x}");
-                assert_eq!(c.g2_at(x).to_bits(), g2.to_bits(), "g2 at {x}");
-            }
         }
     }
 
