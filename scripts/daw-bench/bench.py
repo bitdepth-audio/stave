@@ -30,6 +30,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import live_transport  # noqa: E402
+
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.abspath(os.path.join(SCRIPT_DIR, "..", ".."))
@@ -85,6 +88,20 @@ def set_system_mute(muted: bool) -> None:
     run_cmd(["osascript", "-e", f"set volume {flag}"], check=False)
 
 
+def get_output_volume() -> int | None:
+    r = run_cmd(["osascript", "-e", "output volume of (get volume settings)"], check=False)
+    return int(r.stdout.strip()) if r.stdout.strip().isdigit() else None
+
+
+def set_output_volume(volume: int) -> None:
+    run_cmd(["osascript", "-e", f"set volume output volume {volume}"], check=False)
+
+
+def exit_on_signal(signum, _frame) -> None:
+    """A terminated bench unwinds like a failed one, so the mute, volume and Live's preferences are put back."""
+    raise SystemExit(f"stopped by signal {signum}")
+
+
 def ensure_tools_and_assets(sample_rate: int, args: argparse.Namespace) -> dict:
     if not os.path.exists(PROFILER_BIN):
         log("Compiling mac_profiler...")
@@ -126,6 +143,15 @@ def profile_pid(pid: int, duration_s: float, interval_ms: int = 250) -> dict:
     return json.loads(r.stdout)
 
 
+def settle(pid: int, between=lambda: None) -> None:
+    """The load is over once a second of the process's CPU is under 80% (at most 15 s): the same rule for every DAW."""
+    deadline = time.monotonic() + 15.0
+    while time.monotonic() < deadline:
+        between()
+        if profile_pid(pid, 1.0, 250)["cpu_mean_pct"] < 80.0:
+            return
+
+
 def find_pid_by_name(substr: str) -> int | None:
     r = run_cmd(["ps", "-ax", "-o", "pid=,comm="], check=False)
     for line in r.stdout.splitlines():
@@ -140,8 +166,8 @@ def find_pid_by_name(substr: str) -> int | None:
 
 def kill_ableton() -> None:
     # Try graceful quit first, then SIGTERM/SIGKILL
-    run_cmd(["osascript", "-e", 'tell application "Ableton Live 12 Suite" to quit'], check=False)
-    for _ in range(20):
+    run_cmd(["osascript", "-e", 'with timeout of 10 seconds', "-e", 'tell application "Ableton Live 12 Suite" to quit', "-e", "end timeout"], check=False)
+    for _ in range(60):
         pid = find_pid_by_name("/Ableton Live 12 Suite.app/Contents/MacOS/Live")
         if pid is None:
             return
@@ -176,11 +202,11 @@ def patch_ableton_prefs(sample_rate: int, buffer_frames: int) -> None:
                 patched_bufs += 1
         pos = idx + len(tag)
 
-    # 2. Patch Sample Rate (single float32 occurrence near end of file)
+    # 2. Patch Sample Rate (the last float32 holding a known rate: one occurrence, in the file's last part)
     sr_patched = False
     for known_sr in (44100.0, 48000.0, 88200.0, 96000.0):
         pat = struct.pack("<f", known_sr)
-        p = data.rfind(pat, max(0, len(data) - 4096))
+        p = data.rfind(pat, max(0, len(data) - 16384))
         if p >= 0:
             struct.pack_into("<f", data, p, float(sample_rate))
             sr_patched = True
@@ -193,12 +219,24 @@ def patch_ableton_prefs(sample_rate: int, buffer_frames: int) -> None:
     log(f"Patched Ableton prefs: {patched_bufs} CoreAudioDevice slots -> {buffer_frames} fr, sample_rate -> {sample_rate} Hz")
 
 
-def read_ableton_log_tail(offset: int) -> str:
+def read_ableton_log_tail(since: datetime.datetime) -> str:
+    """The log of the Live session started at or after `since` (empty until it writes its first line).
+
+    Found by its start line, not by a byte offset: Live trims Log.txt when it starts.
+    """
     if not os.path.exists(ABLETON_LOG):
         return ""
     with open(ABLETON_LOG, "rb") as f:
-        f.seek(offset)
-        return f.read().decode("utf-8", errors="replace")
+        text = f.read().decode("utf-8", errors="replace")
+    i = text.rfind("info: Started: Live")
+    if i < 0:
+        return ""
+    line_start = text.rfind("\n", 0, i) + 1
+    try:
+        started = datetime.datetime.fromisoformat(text[line_start:i].strip().rstrip(":"))
+    except ValueError:
+        return ""
+    return text[line_start:] if started >= since else ""
 
 
 def parse_ableton_audio_settings(log_text: str) -> dict:
@@ -219,45 +257,7 @@ def parse_ableton_audio_settings(log_text: str) -> dict:
     return info
 
 
-def dismiss_ableton_dialogs() -> None:
-    """Dismiss crash-recovery or 'Do you want to save' dialogs if any appear."""
-    script = '''
-    tell application "System Events"
-        if exists process "Live" then
-            tell process "Live"
-                set frontmost to true
-                -- If a crash recovery dialog appears, click "No"
-                if (count of windows) > 1 then
-                    repeat with w in windows
-                        try
-                            if exists button "No" of w then
-                                click button "No" of w
-                            end if
-                        end try
-                    end repeat
-                end if
-            end tell
-        end if
-    end tell
-    '''
-    run_cmd(["osascript", "-e", script], check=False)
-
-
-def ableton_toggle_play() -> None:
-    script = '''
-    tell application "Ableton Live 12 Suite" to activate
-    delay 0.3
-    tell application "System Events"
-        tell process "Live"
-            set frontmost to true
-            key code 49
-        end tell
-    end tell
-    '''
-    run_cmd(["osascript", "-e", script], check=False)
-
-
-def run_ableton_bench(als_path: str, sample_rate: int, buffer_frames: int, idle_s: float, warmup_s: float, play_s: float, expected_plugins: int, patch_prefs: bool) -> dict:
+def run_ableton_bench(als_path: str, sample_rate: int, buffer_frames: int, idle_s: float, warmup_s: float, play_s: float, expected_plugins: int, patch_prefs: bool, device: str) -> dict:
     # Only a Live this bench started is ever quit, and a pending crash recovery is the
     # owner's unsaved work: both stop the run instead of being cleared away.
     if find_pid_by_name(ABLETON_PROC) is not None:
@@ -267,65 +267,82 @@ def run_ableton_bench(als_path: str, sample_rate: int, buffer_frames: int, idle_
 
     if patch_prefs:
         patch_ableton_prefs(sample_rate, buffer_frames)
-    log_start = os.path.getsize(ABLETON_LOG) if os.path.exists(ABLETON_LOG) else 0
+    log_start = datetime.datetime.now().replace(microsecond=0)
 
     log(f"Launching Ableton Live 12 ({os.path.basename(als_path)}, {buffer_frames} fr @ {sample_rate} Hz, {expected_plugins} plugins)...")
     t0 = time.monotonic()
     run_cmd(["open", "-a", ABLETON_APP, als_path])
 
-    # Wait for Live PID, audio engine start, AND all expected VST3 plugins restored
+    # Wait for Live PID, audio engine start, AND all expected VST3 plugins restored. A dialog cannot be
+    # answered from here (no UI scripting): one that holds Live up shows as this timing out.
     pid = None
     audio_info = {}
     deadline = t0 + 120.0
+    next_note = t0 + 10.0
+    tail = ""
     while time.monotonic() < deadline:
         if pid is None:
-            pid = find_pid_by_name("/Ableton Live 12 Suite.app/Contents/MacOS/Live")
+            pid = find_pid_by_name(ABLETON_PROC)
         tail = read_ableton_log_tail(log_start)
         if "Failed to load command-line document" in tail or "is corrupt and cannot be loaded" in tail:
             kill_ableton()
             raise RuntimeError(f"Ableton failed to load {als_path}! Check {ABLETON_LOG}")
         audio_info = parse_ableton_audio_settings(tail)
         restored = tail.count("VST3: Restored:")
-        if pid is not None and "buffer_frames" in audio_info and restored >= expected_plugins and "Begin ExchangeDocument" in tail:
-            # Give Ableton 2s to finish wiring the loaded document
-            time.sleep(2.0)
+        if pid is not None and "buffer_frames" in audio_info and restored >= expected_plugins and "Loading command-line document: done." in tail:
             break
-        dismiss_ableton_dialogs()
-        time.sleep(0.5)
+        if time.monotonic() > next_note:
+            next_note += 10.0
+            log(f"  waiting for Live: pid={pid}, audio={audio_info}, {restored}/{expected_plugins} plugins, document {'loaded' if 'Loading command-line document: done.' in tail else 'not loaded'}")
+        time.sleep(0.2)
+    load_s = time.monotonic() - t0
 
     if pid is None:
         raise RuntimeError("Ableton Live 12 failed to launch")
-    tail = read_ableton_log_tail(log_start)
-    if tail.count("VST3: Restored:") < expected_plugins:
+    if tail.count("VST3: Restored:") < expected_plugins or "Loading command-line document: done." not in tail:
         kill_ableton()
-        raise RuntimeError(f"Ableton only restored {tail.count('VST3: Restored:')}/{expected_plugins} plugins!")
+        raise RuntimeError(f"Ableton did not finish loading in 120 s ({tail.count('VST3: Restored:')}/{expected_plugins} plugins): a dialog may be holding it")
     in_force = (audio_info.get("sample_rate"), audio_info.get("buffer_frames"))
+    if device and not audio_info.get("output_device", "").startswith(device):
+        kill_ableton()
+        raise RuntimeError(f"Ableton plays to {audio_info.get('output_device')!r}, not {device!r}: not the same device")
     if in_force != (sample_rate, buffer_frames):
         kill_ableton()
         raise RuntimeError(f"Ableton runs at {in_force}, not the asked {(sample_rate, buffer_frames)}: not the same workload")
+    log(f"  Ableton loaded the set in {load_s:.2f}s (pid={pid}, audio={audio_info})")
 
-    # Wait until initial plugin load CPU burst settles
-    settle_deadline = time.monotonic() + 15.0
-    while time.monotonic() < settle_deadline:
-        dismiss_ableton_dialogs()
-        snap = profile_pid(pid, 1.0, 250)
-        if snap["cpu_mean_pct"] < 80.0:
-            break
-    load_s = time.monotonic() - t0
-    log(f"  Ableton loaded in {load_s:.2f}s (pid={pid}, audio={audio_info})")
+    # Live goes on initialising after the set is loaded (Max, the browser): idle is measured once that is over.
+    while "Finish building application" not in read_ableton_log_tail(log_start):
+        if time.monotonic() > deadline:
+            kill_ableton()
+            raise RuntimeError("Ableton did not finish starting in 120 s")
+        time.sleep(0.2)
+    settle(pid)
 
     # 1. Measure Idle (stopped)
     log(f"  Measuring Ableton idle ({idle_s:.0f}s)...")
     idle_stats = profile_pid(pid, idle_s, 250)
 
-    # 2. Start playback via Spacebar
+    # 2. Play through the set's transport device. Live's meters cannot be read from outside, so playing is
+    # shown by its audio threads' work: the plugins rendering notes and audio cost several times what they
+    # cost stopped. The device may still be starting: the message is sent until that shows.
     log(f"  Starting Ableton playback (warmup {warmup_s:.0f}s + measure {play_s:.0f}s)...")
-    ableton_toggle_play()
-    time.sleep(warmup_s)
+    playing = False
+    for _ in range(20):
+        live_transport.send("/play")
+        if profile_pid(pid, 1.0, 250)["rt_audio_cpu_pct"] >= idle_stats["rt_audio_cpu_pct"] + 2.0:
+            playing = True
+            break
+    if not playing:
+        kill_ableton()
+        raise RuntimeError(f"Ableton's audio threads did no more work after /play than stopped ({idle_stats['rt_audio_cpu_pct']}%): not playing")
+    time.sleep(max(0.0, warmup_s - 1.0))
     play_stats = profile_pid(pid, play_s, 250)
+    if play_stats["rt_audio_cpu_pct"] < idle_stats["rt_audio_cpu_pct"] + 2.0:
+        kill_ableton()
+        raise RuntimeError(f"Ableton's audio threads did no more work playing ({play_stats['rt_audio_cpu_pct']}%) than stopped ({idle_stats['rt_audio_cpu_pct']}%): not playing")
 
-    # Stop playback & quit cleanly
-    ableton_toggle_play()
+    live_transport.send("/stop")
     time.sleep(0.3)
     kill_ableton()
     time.sleep(1.0)  # let CoreAudio release the device cleanly
@@ -376,10 +393,14 @@ def wait_bloom_not_busy(base: str, timeout_s: float = 60.0) -> dict:
 
 def resolve_bloom_plugin_id(base: str, plugin_name: str, prefer_format: str = "Vst3") -> str:
     plugins = http_req(base, "GET", "/api/plugins")
-    if not plugins:
+    if not any(plugin_name.lower() in p.get("name", "").lower() for p in plugins):
         http_req(base, "POST", "/api/scan")
-        time.sleep(1.5)
-        plugins = http_req(base, "GET", "/api/plugins")
+        deadline = time.monotonic() + 120.0
+        while time.monotonic() < deadline:
+            time.sleep(1.0)
+            plugins = http_req(base, "GET", "/api/plugins")
+            if any(plugin_name.lower() in p.get("name", "").lower() for p in plugins):
+                break
     matches = [p for p in plugins if p.get("name", "").lower() == plugin_name.lower()]
     if not matches:
         matches = [p for p in plugins if plugin_name.lower() in p.get("name", "").lower()]
@@ -419,32 +440,7 @@ def wait_for_quiet(max_load: float, deadline: float) -> None:
         time.sleep(10.0)
 
 
-def run_bloom_bench(
-    scene: str,
-    headless: bool,
-    label: str,
-    bloom_bin: str,
-    port: int,
-    sample_rate: int,
-    assets: dict,
-    buffer_frames: int,
-    idle_s: float,
-    warmup_s: float,
-    play_s: float,
-    midi_plugin_name: str,
-    audio_plugin_name: str,
-    midi_tracks_n: int = 5,
-    audio_tracks_n: int = 5,
-) -> dict:
-    mode_name = f"{label}-headless" if headless else f"{label}-gui"
-    base = f"http://127.0.0.1:{port}"
-
-    tmp_root = tempfile.mkdtemp(prefix=f"bloom-bench-{scene}-")
-    profile_dir = os.path.join(tmp_root, "profile")
-    project_dir = os.path.join(tmp_root, "project")
-    os.makedirs(profile_dir, exist_ok=True)
-    os.makedirs(project_dir, exist_ok=True)
-
+def launch_bloom(bloom_bin: str, port: int, buffer_frames: int, profile_dir: str, project_dir: str, headless: bool) -> subprocess.Popen:
     cmd = [
         bloom_bin, "open",
         "--buffer", str(buffer_frames),
@@ -454,23 +450,47 @@ def run_bloom_bench(
     ]
     if headless:
         cmd.append("--headless")
+    return subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
-    load_avg = os.getloadavg()[0]
-    log(f"Launching {mode_name} ({scene}, {buffer_frames} fr, machine load {load_avg:.1f})...")
-    t0 = time.monotonic()
-    proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
 
+def stop_bloom(proc: subprocess.Popen) -> None:
+    proc.terminate()
     try:
-        st = wait_bloom_ready(base)
+        proc.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
 
-        # Delete default tracks/returns so scene is 100% identical to Ableton (bare master)
+
+def scene_counts(scene: str, midi_tracks_n: int, audio_tracks_n: int) -> tuple[int, int]:
+    return (
+        midi_tracks_n if scene in ("midi5", "combined10") else 0,
+        audio_tracks_n if scene in ("audio5", "combined10") else 0,
+    )
+
+
+def build_bloom_project(
+    label: str, bloom_bin: str, port: int, scene: str, assets: dict, buffer_frames: int,
+    midi_plugin_name: str, audio_plugin_name: str, n_midi: int, n_audio: int, root: str,
+) -> tuple[str, str]:
+    """Make the scene as a saved Bloom project (as the Live set is a saved .als) through Bloom's API.
+
+    Returns (profile folder, project folder). The profile keeps the plugin catalog, as Live keeps its
+    plugin database, so a measured launch opens the project the way a user opens a set.
+    """
+    profile_dir = os.path.join(root, f"{label}-{scene}-profile")
+    project_dir = os.path.join(root, f"{label}-{scene}-project")
+    os.makedirs(profile_dir, exist_ok=True)
+    base = f"http://127.0.0.1:{port}"
+    log(f"Making the {scene} project for {label} ...")
+    proc = launch_bloom(bloom_bin, port, buffer_frames, profile_dir, project_dir, headless=True)
+    try:
+        st = wait_bloom_ready(base, 60.0)
+        # Bare main, as in the Live set: no default tracks or returns, no limiter, no metronome.
         for tr in st.get("tracks", []):
             http_req(base, "POST", f"/api/delete?track={tr['id']}")
-
-        # Disable main limiter & metronome, set 120 BPM 4/4 loop 0..32 beats
         http_req(base, "POST", "/api/mixer?track=main&limiter=off&volume=0")
         http_req(base, "POST", "/api/transport?bpm=120&num=4&den=4&loop=on&loop_start=0&loop_len=32&metronome=off")
-
 
         with open(assets["midi_json"]) as f:
             midi_data = json.load(f)
@@ -478,14 +498,9 @@ def run_bloom_bench(
             f"{n['start']:.4f}:{n['duration']:.4f}:{n['pitch']}:{n['velocity']/127.0:.3f}"
             for n in midi_data["notes"]
         )
-
         known: set[int] = set()
-        n_midi = midi_tracks_n if scene in ("midi5", "combined10") else 0
-        n_audio = audio_tracks_n if scene in ("audio5", "combined10") else 0
         midi_pid = resolve_bloom_plugin_id(base, midi_plugin_name, "Vst3") if n_midi else ""
         audio_pid = resolve_bloom_plugin_id(base, audio_plugin_name, "Vst3") if n_audio else ""
-
-        # Create 5 MIDI tracks + notes + Serum 2 VST3
         for i in range(n_midi):
             http_req(base, "POST", "/api/track?kind=midi")
             tid = new_track_id(base, known)
@@ -493,8 +508,6 @@ def run_bloom_bench(
             http_req(base, "POST", f"/api/midi?track={tid}&start=0&beats=32&notes={urllib.parse.quote(notes_param)}")
             http_req(base, "POST", f"/api/plugin?track={tid}&add={urllib.parse.quote(midi_pid)}")
             wait_bloom_not_busy(base)
-
-        # Create 5 Audio tracks + WAV clip + Serum 2 FX VST3
         wav_q = urllib.parse.quote(assets["wav"])
         for i in range(n_audio):
             http_req(base, "POST", "/api/track?kind=audio")
@@ -504,31 +517,71 @@ def run_bloom_bench(
             wait_bloom_not_busy(base)
             http_req(base, "POST", f"/api/plugin?track={tid}&add={urllib.parse.quote(audio_pid)}")
             wait_bloom_not_busy(base)
+        wait_bloom_not_busy(base)
+        http_req(base, "POST", "/api/project/save")
+        wait_bloom_not_busy(base)
+    finally:
+        stop_bloom(proc)
+    return profile_dir, project_dir
 
-        st = wait_bloom_not_busy(base)
+
+def run_bloom_bench(
+    scene: str,
+    headless: bool,
+    label: str,
+    bloom_bin: str,
+    port: int,
+    sample_rate: int,
+    buffer_frames: int,
+    idle_s: float,
+    warmup_s: float,
+    play_s: float,
+    profile_dir: str,
+    project_dir: str,
+    n_midi: int,
+    n_audio: int,
+    device: str,
+) -> dict:
+    """Open the saved scene project in Bloom and measure it as Live is measured."""
+    mode_name = f"{label}-headless" if headless else f"{label}-gui"
+    base = f"http://127.0.0.1:{port}"
+    load_avg = os.getloadavg()[0]
+    log(f"Launching {mode_name} ({scene}, {buffer_frames} fr, machine load {load_avg:.1f})...")
+    t0 = time.monotonic()
+    proc = launch_bloom(bloom_bin, port, buffer_frames, profile_dir, project_dir, headless)
+    try:
+        st = wait_bloom_ready(base, 120.0)
+        deadline = time.monotonic() + 120.0
+        while True:
+            st = wait_bloom_not_busy(base)
+            plugins_loaded = sum(len(t.get("inserts", [])) for t in st.get("tracks", []))
+            if len(st.get("tracks", [])) == n_midi + n_audio and plugins_loaded == n_midi + n_audio:
+                break
+            if time.monotonic() > deadline:
+                raise RuntimeError(f"{mode_name} holds {len(st.get('tracks', []))} tracks and {plugins_loaded} plugins, not {n_midi + n_audio} of each")
+            time.sleep(0.1)
         load_s = time.monotonic() - t0
+        settle(proc.pid)
         dev = st.get("device", {})
         audio_info = {
             "sample_rate": int(round(dev.get("sample_rate", 0))),
             "buffer_frames": int(dev.get("buffer_frames", 0)),
             "output_device": dev.get("output", ""),
         }
-        log(f"  {mode_name} loaded in {load_s:.2f}s (pid={proc.pid}, audio={audio_info})")
+        log(f"  {mode_name} loaded the project in {load_s:.2f}s (pid={proc.pid}, audio={audio_info})")
         in_force = (audio_info["sample_rate"], audio_info["buffer_frames"])
+        if device and not audio_info["output_device"].startswith(device):
+            raise RuntimeError(f"{mode_name} plays to {audio_info['output_device']!r}, not {device!r}: not the same device")
         if in_force != (sample_rate, buffer_frames):
             raise RuntimeError(f"{mode_name} runs at {in_force}, not the asked {(sample_rate, buffer_frames)}: not the same workload")
-        plugins_loaded = sum(len(t.get("inserts", [])) for t in st.get("tracks", []))
-        if len(st.get("tracks", [])) != n_midi + n_audio or plugins_loaded != n_midi + n_audio:
-            raise RuntimeError(f"{mode_name} holds {len(st.get('tracks', []))} tracks and {plugins_loaded} plugins, not {n_midi + n_audio} of each")
 
-        # 1. Measure Idle (stopped), once the launch has settled (Live gets the same pause)
-        time.sleep(2.0)
+        # 1. Idle (stopped), after the same settle Live gets.
         http_req(base, "POST", "/api/perf")
         log(f"  Measuring {mode_name} idle ({idle_s:.0f}s)...")
         idle_stats = profile_pid(proc.pid, idle_s, 250)
         idle_perf = http_req(base, "GET", "/api/perf")
 
-        # 2. Start playback
+        # 2. Playing.
         log(f"  Starting {mode_name} playback (warmup {warmup_s:.0f}s + measure {play_s:.0f}s)...")
         http_req(base, "POST", "/api/start?beat=0")
         http_req(base, "POST", "/api/play")
@@ -541,7 +594,6 @@ def run_bloom_bench(
         meters = meters_while_playing(base, n_midi + n_audio)
         if after.get("busy") != "playing" or after.get("position") == pos0:
             raise RuntimeError(f"{mode_name} was not playing through the measurement (busy={after.get('busy')!r}, position {pos0} -> {after.get('position')})")
-
         http_req(base, "POST", "/api/stop")
         return {
             "daw": mode_name,
@@ -556,12 +608,7 @@ def run_bloom_bench(
             "play_perf": play_perf,
         }
     finally:
-        proc.terminate()
-        try:
-            proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-        shutil.rmtree(tmp_root, ignore_errors=True)
+        stop_bloom(proc)
 
 
 METRICS = [
@@ -573,12 +620,13 @@ METRICS = [
     ("Main/UI thread CPU %", ["play", "main_ui_cpu_pct"]),
     ("Idle (stopped) CPU %", ["idle", "cpu_mean_pct"]),
     ("Idle main/UI CPU %", ["idle", "main_ui_cpu_pct"]),
-    ("Idle wake-ups /s", ["idle", "pkg_idle_wkups_per_sec"]),
+    ("Idle RT threads CPU %", ["idle", "rt_audio_cpu_pct"]),
+    ("Idle wake-ups /s", ["idle", "interrupt_wkups_per_sec"]),
     ("Memory footprint MB", ["play", "phys_footprint_mb"]),
     ("RSS MB", ["play", "rss_mb"]),
     ("Threads", ["play", "thread_count"]),
     ("Context switches /s", ["play", "csw_per_sec"]),
-    ("Wake-ups /s", ["play", "pkg_idle_wkups_per_sec"]),
+    ("Wake-ups /s", ["play", "interrupt_wkups_per_sec"]),
     ("Load time s", ["load_s"]),
     ("Callback mean % (own)", ["play_perf", "mean"]),
     ("Callback p99.9 % (own)", ["play_perf", "p999"]),
@@ -642,6 +690,7 @@ def main() -> None:
     ap.add_argument("--load-wait-minutes", type=float, default=60.0, help="How long the whole bench may wait for that, in all")
     ap.add_argument("--rounds", type=int, default=3, help="Rounds, each running every DAW once in turn")
     ap.add_argument("--sample-rate", type=int, default=48000)
+    ap.add_argument("--device", default="", help="The output device every DAW must play to (its name's start); empty: not checked")
     ap.add_argument("--idle-seconds", type=float, default=4.0)
     ap.add_argument("--warmup-seconds", type=float, default=3.0)
     ap.add_argument("--play-seconds", type=float, default=10.0)
@@ -664,6 +713,7 @@ def main() -> None:
         shutil.copy2(ABLETON_PREFS_CFG, prefs_backup)
 
     was_muted = get_system_mute()
+    was_volume = get_output_volume()
     set_system_mute(True)
 
     results = {
@@ -678,6 +728,10 @@ def main() -> None:
     }
 
     quiet_deadline = time.monotonic() + args.load_wait_minutes * 60.0
+    for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+        signal.signal(sig, exit_on_signal)
+    bloom_root = tempfile.mkdtemp(prefix="bloom-bench-")
+    projects: dict[tuple[str, str], tuple[str, str] | str] = {}
     try:
         for buf in args.buffers:
             for scene in args.scenes:
@@ -691,22 +745,39 @@ def main() -> None:
                 for _ in range(args.rounds):
                     if args.ableton:
                         wait_for_quiet(args.max_load, quiet_deadline)
-                        entry["daws"].setdefault("ableton", []).append(run_ableton_bench(
-                            assets["als_files"][scene], args.sample_rate, buf,
-                            args.idle_seconds, args.warmup_seconds, args.play_seconds,
-                            expected_plugins, args.ableton_patch_prefs,
-                        ))
+                        try:
+                            run = run_ableton_bench(
+                                assets["als_files"][scene], args.sample_rate, buf,
+                                args.idle_seconds, args.warmup_seconds, args.play_seconds,
+                                expected_plugins, args.ableton_patch_prefs, args.device,
+                            )
+                        except Exception as e:
+                            # Only a Live this run started can be running here (none ran before it).
+                            kill_ableton()
+                            log(f"  ableton FAILED: {e}")
+                            run = {"daw": "ableton", "failed": str(e)}
+                        entry["daws"].setdefault("ableton", []).append(run)
+                    n_midi, n_audio = scene_counts(scene, args.midi_channels, args.audio_channels)
                     for headless in [m == "headless" for m in args.modes]:
                         for label, path in blooms.items():
                             name = f"{label}-{'headless' if headless else 'gui'}"
                             try:
+                                if (label, scene) not in projects:
+                                    try:
+                                        projects[(label, scene)] = build_bloom_project(
+                                            label, path, args.bloom_port, scene, assets, buf,
+                                            args.midi_plugin, args.audio_plugin, n_midi, n_audio, bloom_root,
+                                        )
+                                    except (RuntimeError, urllib.error.URLError) as e:
+                                        projects[(label, scene)] = f"could not make the project: {e}"
+                                made = projects[(label, scene)]
+                                if isinstance(made, str):
+                                    raise RuntimeError(made)
                                 wait_for_quiet(args.max_load, quiet_deadline)
                                 run = run_bloom_bench(
-                                    scene, headless, label, path, args.bloom_port, args.sample_rate,
-                                    assets, buf,
+                                    scene, headless, label, path, args.bloom_port, args.sample_rate, buf,
                                     args.idle_seconds, args.warmup_seconds, args.play_seconds,
-                                    args.midi_plugin, args.audio_plugin,
-                                    args.midi_channels, args.audio_channels,
+                                    made[0], made[1], n_midi, n_audio, args.device,
                                 )
                             except (RuntimeError, urllib.error.URLError) as e:
                                 # A build that cannot run the scene is a result too: it is recorded, not measured.
@@ -715,6 +786,9 @@ def main() -> None:
                             entry["daws"].setdefault(name, []).append(run)
     finally:
         set_system_mute(was_muted)
+        if was_volume is not None:
+            set_output_volume(was_volume)
+        shutil.rmtree(bloom_root, ignore_errors=True)
         if prefs_backup and os.path.exists(prefs_backup):
             shutil.copy2(prefs_backup, ABLETON_PREFS_CFG)
             log("Restored original Ableton Preferences.cfg")

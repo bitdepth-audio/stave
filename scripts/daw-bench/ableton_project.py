@@ -16,6 +16,8 @@ import struct
 import wave
 import xml.etree.ElementTree as ET
 
+import live_transport
+
 
 # An Ableton Live set to take track and device templates from.
 TEMPLATE_ALS = os.environ["DAW_BENCH_TEMPLATE_ALS"]
@@ -473,12 +475,22 @@ def generate_als(
     for rt in tmpl_returns:
         tracks_el.append(rt)
 
-    # Clean Master track devices & set Tempo = 120 BPM
-    master = ls.find("MainTrack") or ls.find("MasterTrack")
+    # Master track: only the bench's transport device (see live_transport), Tempo = 120 BPM
+    master = ls.find("MainTrack")
+    if master is None:
+        master = ls.find("MasterTrack")
     if master is not None:
         mdevs = master.find("DeviceChain/DeviceChain/Devices")
-        if mdevs is not None:
-            mdevs.clear()
+        if mdevs is None:
+            raise RuntimeError("Template main track has no device chain for the transport device")
+        mdevs.clear()
+        amxd_path = os.path.join(os.path.dirname(os.path.abspath(out_path)), "Bench Transport.amxd")
+        data = live_transport.amxd()
+        with open(amxd_path, "wb") as f:
+            f.write(data)
+        dev = live_transport.device_xml(amxd_path, len(data))
+        renumber_ids(dev, alloc)
+        mdevs.append(dev)
         tempo_man = master.find("DeviceChain/Mixer/Tempo/Manual")
         if tempo_man is not None:
             tempo_man.set("Value", str(bpm))
