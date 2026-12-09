@@ -152,6 +152,13 @@ jobs:
         run: |
           # shellcheck disable=SC2086
           cargo test --doc --locked $LIB_PACKAGES
+      # Bloom's audio backend on a sound server with no hardware: a tone
+      # played through ALSA must come back from a null sink's monitor.
+      - name: Audio loopback (PulseAudio null sink)
+        if: runner.os == 'Linux' && matrix.group == 'bloom' && contains(env.PACKAGES, 'bitdepth-coreaudio')
+        run: |
+          sudo apt-get install -y -qq --no-install-recommends pulseaudio pulseaudio-utils libasound2-plugins alsa-utils
+          scripts/ci-audio-loopback.sh
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
