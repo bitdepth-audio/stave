@@ -179,8 +179,12 @@ fn rehook_runs_the_new_hook_once_on_every_worker() {
     let mut g = GraphDesc::new();
     g.add(NodeId(1), 0, 2, fan).set_output(NodeId(1));
     h.submit(g).unwrap();
+    // Whether a worker takes a leaf of any one block is the scheduler's
+    // call (a loaded machine's audio thread can finish all eight first):
+    // render until one has, or the workers are plainly not helping.
     let mut tags = HashSet::new();
-    for _ in 0..10 {
+    let give_up = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while tags.len() < 2 && std::time::Instant::now() < give_up {
         render(&mut a, 1, 64, 2);
         tags.extend(threads.iter().map(|t| t.load(Ordering::Relaxed)));
     }
