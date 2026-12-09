@@ -624,6 +624,8 @@ impl Studio {
         if let Some(rig) = self.rig.as_mut() {
             if let Err(e) = rig.switch(&self.prefs.device) {
                 self.error = Some(format!("could not switch audio devices: {e}"));
+            } else if let Some(input_off) = rig.status().input_problem.clone() {
+                self.error = Some(input_off);
             }
             self.rebuild();
             return;
@@ -1342,14 +1344,30 @@ pub fn load(buffer_frames: Option<u32>, project: Option<PathBuf>) -> Result<Shar
     Ok(st)
 }
 
-/// Open the device on its own thread, retrying until it opens: the first
-/// time, macOS holds the open until its microphone prompt is answered
-/// (and fails if it is not), and the window and API stay up meanwhile.
+/// What the window says while the device opens. macOS holds the first
+/// open until its microphone prompt is answered.
+#[cfg(not(target_arch = "wasm32"))]
+const WAITING_FOR_DEVICE: &str = if cfg!(target_os = "macos") {
+    "waiting for the audio device (if macOS asks, allow Bitdepth to use the microphone)"
+} else {
+    "waiting for the audio device"
+};
+
+/// What to add to a failed open's error where the platform has a usual
+/// cause: on macOS the open fails if the microphone prompt was refused.
+#[cfg(not(target_arch = "wasm32"))]
+const OPEN_FAILED_HINT: &str = if cfg!(target_os = "macos") {
+    " (allow Bitdepth in System Settings → Privacy & Security → Microphone)"
+} else {
+    ""
+};
+
+/// Open the device on its own thread, retrying until it opens, and the
+/// window and API stay up meanwhile. If it opens without the chosen
+/// input (which cannot run at the output's rate), the window says so.
 #[cfg(not(target_arch = "wasm32"))]
 fn open_in_background(st: Shared, choice: crate::prefs::DeviceChoice) -> Result<(), String> {
-    lock(&st).error = Some(
-        "waiting for the audio device (if macOS asks, allow Bitdepth to use the microphone)".into(),
-    );
+    lock(&st).error = Some(WAITING_FOR_DEVICE.into());
     std::thread::Builder::new()
         .name("bitdepth-open-device".into())
         .spawn(move || loop {
@@ -1359,9 +1377,19 @@ fn open_in_background(st: Shared, choice: crate::prefs::DeviceChoice) -> Result<
                 return;
             }
             match rig {
-                Ok(rig) => return s.attach(rig),
+                Ok(rig) => {
+                    let input_off = rig.status().input_problem.clone();
+                    s.attach(rig);
+                    // A problem from the launch itself is shown first.
+                    if s.error.is_none() && input_off.is_some() {
+                        s.error = input_off;
+                        s.notify();
+                    }
+                    return;
+                }
                 Err(e) => {
-                    let message = format!("could not open the audio device, retrying: {e} (allow Bitdepth in System Settings → Privacy & Security → Microphone)");
+                    let message =
+                        format!("could not open the audio device, retrying: {e}{OPEN_FAILED_HINT}");
                     if s.error.as_ref() != Some(&message) {
                         s.error = Some(message);
                         s.notify();

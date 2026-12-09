@@ -48,6 +48,22 @@ pub struct DeviceStatus {
     pub latency_ms: (f64, f64),
     /// Why there is no running device, if there is none.
     pub problem: Option<String>,
+    /// Why the input that was chosen is not running beside the output,
+    /// if it is not.
+    pub input_problem: Option<String>,
+}
+
+/// What to say when the driver opened the output without the input
+/// asked for: `name` is that input's, if it is still there.
+#[cfg(not(target_arch = "wasm32"))]
+fn input_off(name: Option<&str>, rate: f64) -> String {
+    match name {
+        Some(name) => format!(
+            "input \"{name}\" is off: it cannot run at the output's {rate} Hz. \
+             Set both devices to one sample rate in the system's sound settings."
+        ),
+        None => "the input device went away".to_string(),
+    }
 }
 
 pub struct Device {
@@ -265,6 +281,11 @@ impl Device {
         self.status = match (driver.stream(), driver.status()) {
             (Some(s), DriverStatus::Running(cfg)) => {
                 let (rate, lat) = (s.sample_rate(), s.latency());
+                let asked = driver.wanted().and_then(|w| w.input);
+                let input_problem = asked.filter(|_| cfg.input.is_none()).map(|id| {
+                    let name = names.iter().find(|d| d.id == id).map(|d| d.name.as_str());
+                    input_off(name, rate)
+                });
                 DeviceStatus {
                     input: cfg.input.map(name).unwrap_or_default(),
                     output: name(cfg.output),
@@ -287,6 +308,7 @@ impl Device {
                         lat.output.millis(rate),
                     ),
                     problem,
+                    input_problem,
                 }
             }
             _ => DeviceStatus {
