@@ -92,12 +92,6 @@ const EXEMPT: &[(&str, Law, &str)] = &[
     ("Circuit<Dk> diode clipper", Law::TailIsTight, DK_TAIL),
     ("Circuit<Dk> MXR Phase 90", Law::TailIsTight, DK_TAIL),
     (
-        "Chirp (100 sections)",
-        Law::TailCovers,
-        "defect: its estimate (the peak group delay, then twice one section's ring) is 3 % \
-         short of the cascade's ring",
-    ),
-    (
         "Tube (clarinet, reed, blown)",
         Law::TailCovers,
         "its tail is the bore's ring with the valve shut; blown, as here, it sounds for as long \
