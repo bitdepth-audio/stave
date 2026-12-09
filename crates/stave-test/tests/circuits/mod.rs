@@ -377,9 +377,9 @@ pub fn shipping(case: &str) -> Shipping {
 /// least 10 dB under BS.1387's masked threshold, the margin
 /// `stave_measure::perceptual::null` argues), ANMR at Kahles et al.'s
 /// −10 dB, group delay 0.2 ms from 500 Hz to 4 kHz. A record over an
-/// audibility limit is a finding, held at the record plus 5 dB rounded
-/// up to 5 (ANMR: plus 3, to a whole dB) so it cannot get worse
-/// unnoticed. The rest are regression guards: an aliasing ceiling 2 dB
+/// audibility limit, or within 1 dB under it ([`budget::threshold`]), is
+/// a finding, held at the record plus 5 dB rounded up to 5 (ANMR: plus
+/// 3, to a whole dB) so it cannot get worse unnoticed. The rest are regression guards: an aliasing ceiling 2 dB
 /// above the recorded level, to a whole dB; an error at three times the
 /// record, rounded up to 1-2-5, and never under 1e-9 (the arithmetic's
 /// own floor).
@@ -390,22 +390,12 @@ fn rule(check: Check) -> Rule {
         Check::Audibility => Rule {
             round: tenths,
             budget: |db| {
-                if db <= AUDIBLE_ANMR_DB {
-                    AUDIBLE_ANMR_DB
-                } else {
-                    ((db + 5.0) / 5.0).ceil() * 5.0
-                }
+                budget::threshold(db, AUDIBLE_ANMR_DB, |db| ((db + 5.0) / 5.0).ceil() * 5.0)
             },
         },
         Check::Anmr => Rule {
             round: tenths,
-            budget: |db| {
-                if db <= AUDIBLE_ANMR_DB {
-                    AUDIBLE_ANMR_DB
-                } else {
-                    (db + 3.0).ceil()
-                }
-            },
+            budget: |db| budget::threshold(db, AUDIBLE_ANMR_DB, |db| (db + 3.0).ceil()),
         },
         Check::Aliasing => Rule {
             round: tenths,

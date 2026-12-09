@@ -63,6 +63,25 @@ pub struct Rule {
     pub budget: fn(f64) -> f64,
 }
 
+/// How far under a threshold a record sits before the threshold alone
+/// holds it, in the record's unit (dB: every threshold here is one).
+pub const GUARD: f64 = 1.0;
+
+/// The budget of `record` under a threshold: a limit that is no margin
+/// over the record (an audibility line). A record more than [`GUARD`]
+/// under it is held to `limit`. Any other is a finding, held to
+/// `finding(record)`, its own margin over the record, so it cannot get
+/// worse unnoticed: a record over the limit, and one within the guard
+/// under it — recorded on one machine, that one would otherwise fail on
+/// another's `libm` by a rounding error, which is no regression.
+pub fn threshold(record: f64, limit: f64, finding: fn(f64) -> f64) -> f64 {
+    if record <= limit - GUARD {
+        limit
+    } else {
+        finding(record)
+    }
+}
+
 /// A cell's record: the measurement, and the budget where it is set by
 /// hand.
 #[derive(Copy, Clone, Debug, PartialEq)]
@@ -300,17 +319,10 @@ mod tests {
         budget: |x| up_125(3.0 * x),
     };
 
-    /// A line at −10 with no margin of its own; a record over it is
-    /// held 3 above itself.
+    /// A threshold at −10; a finding is held 3 above itself.
     const LINE: Rule = Rule {
         round: |x| decimals_up(x, 1),
-        budget: |x| {
-            if x <= -10.0 {
-                -10.0
-            } else {
-                decimals(x + 3.0, 1)
-            }
-        },
+        budget: |x| threshold(x, -10.0, |x| decimals(x + 3.0, 1)),
     };
 
     #[test]
@@ -434,26 +446,53 @@ mod tests {
     }
 
     #[test]
+    fn a_threshold_holds_a_record_well_under_it_and_guards_one_near() {
+        let budget = |record: &str| cell(record).unwrap().unwrap().budget(LINE);
+        // Well under: the threshold itself.
+        for record in ["-60", "-11.1", "-11"] {
+            assert_eq!(budget(record), -10.0, "{record}");
+        }
+        // Within the guard under it, on it or over: its own margin.
+        for (record, held) in [
+            ("-10.9", -7.9),
+            ("-10.3", -7.3),
+            ("-10", -7.0),
+            ("-9.9", -6.9),
+            ("11.3", 14.3),
+        ] {
+            assert_eq!(budget(record), held, "{record}");
+        }
+        // So a record near the threshold holds another machine's reading
+        // of it, and still not a regression past its margin.
+        let mut near = cell("-10.3").unwrap();
+        assert_eq!(hold(&mut near, -9.98, LINE, false), Ok(-7.3));
+        assert!(hold(&mut near, -7.2, LINE, false).is_err());
+        // A record well under does not hold a reading over the threshold.
+        let mut under = cell("-11").unwrap();
+        assert_eq!(hold(&mut under, -10.01, LINE, false), Ok(-10.0));
+        assert!(hold(&mut under, -9.99, LINE, false).is_err());
+    }
+
+    #[test]
     fn a_record_holds_its_own_measurement_at_a_line() {
-        // Just over the line: recorded on its side of it, a finding it
-        // holds — to the nearest tenth it would read −10, inside the line
-        // its measurement is over.
-        let mut over = None;
-        assert_eq!(hold(&mut over, -9.96, LINE, true), Ok(-6.9));
-        assert_eq!(text(over), "-9.9");
-        assert_eq!(hold(&mut over, -9.96, LINE, false), Ok(-6.9));
-        // On it, and just under.
-        for (measured, record) in [(-10.0, "-10"), (-10.04, "-10"), (-10.06, "-10")] {
+        // Just over the guard's edge: recorded on its side of it, a
+        // finding it holds — to the nearest tenth it would read −11,
+        // held to the −10 its neighbours are, a rounding error away.
+        let mut near = None;
+        assert_eq!(hold(&mut near, -10.96, LINE, true), Ok(-7.9));
+        assert_eq!(text(near), "-10.9");
+        // On the edge, and just under: the threshold.
+        for (measured, record) in [(-11.0, "-11"), (-11.04, "-11"), (-11.06, "-11")] {
             let mut under = None;
             assert_eq!(hold(&mut under, measured, LINE, true), Ok(-10.0));
             assert_eq!(text(under), record);
         }
-        // An inaudible record does not hold a measurement over the line,
-        // blessing or not, and stays.
-        let mut c = cell("-10").unwrap();
+        // A record held to the threshold does not hold a measurement
+        // over it, blessing or not, and stays.
+        let mut c = cell("-11").unwrap();
         assert!(hold(&mut c, -9.96, LINE, true).is_err());
         assert!(hold(&mut c, -9.96, LINE, false).is_err());
-        assert_eq!(text(c), "-10");
+        assert_eq!(text(c), "-11");
         // Whatever the rule, a bless records nothing its measurement fails.
         let flat = Rule {
             round: |x| significant_up(x, 3),
@@ -464,12 +503,12 @@ mod tests {
         assert_eq!(unset, None);
         assert_eq!(hold(&mut unset, 1.234e-4, flat, true), Ok(2e-4));
         assert_eq!(text(unset), "0.000124");
-        let nearest = Rule {
+        let cliff = Rule {
             round: |x| decimals(x, 1),
-            ..LINE
+            budget: |x| if x <= -10.0 { -10.0 } else { x + 3.0 },
         };
         let mut crossed = None;
-        assert!(hold(&mut crossed, -9.96, nearest, true).is_err());
+        assert!(hold(&mut crossed, -9.96, cliff, true).is_err());
         assert_eq!(crossed, None);
     }
 }

@@ -304,7 +304,10 @@ data: a sheet of recorded measurements (`crates/stave-dsp/tests/aliasing_budgets
 compares. `STAVE_BLESS=1` records a measurement only where that tightens
 its budget; a measurement over its budget fails either way, and a looser
 budget is an edit of the sheet (a cell back to `?`, or a budget set by
-hand as `measured=budget`), which the diff shows.
+hand as `measured=budget`), which the diff shows. A record within 1 dB
+under an audibility threshold is held like a finding, to its own margin
+and not to the threshold: another platform's arithmetic would otherwise
+fail it by a rounding error.
 
 The characterisation's T0 carries an ANMR check at 48 kHz for every
 circuit (the 1 kHz tone at −20, 0 and +12 dB re its knee). T1 sweeps

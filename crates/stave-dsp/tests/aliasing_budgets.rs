@@ -4,7 +4,9 @@
 //! (ANMR, Kahles et al. 2019; DSP.md R19) of a tone stepped over the
 //! piano's range (27.5 Hz – 4186 Hz, 15 steps; 8 for the circuits) at or
 //! under −10 dB, where aliasing becomes audible
-//! ([`stave_measure::aliasing::anmr`]). A row above it is a finding,
+//! ([`stave_measure::aliasing::anmr`]). A row above it, or recorded
+//! within 1 dB under it (where another platform's `libm` would cross
+//! the line on nothing), is a finding,
 //! held 3 dB above its recorded ANMR so it cannot get worse unnoticed:
 //! mostly the comparison rows at 1× and 2×, the polyBLEP oscillators,
 //! the ADAA curves at 1× and two of the learned fixtures. Most worst
@@ -84,16 +86,11 @@ const AUDIBLE: Rule = Rule {
 };
 
 /// A row's ANMR budget: −10 dB (inaudible, Kahles et al. 2019), or for
-/// a finding — a record above it — 3 dB above the record.
+/// a finding — a record above it, or within [`budget::GUARD`] under it —
+/// 3 dB above the record ([`budget::threshold`]).
 const ANMR: Rule = Rule {
     round: |db| decimals_up(db, 1),
-    budget: |db| {
-        if db <= AUDIBLE_ANMR_DB {
-            AUDIBLE_ANMR_DB
-        } else {
-            decimals(db + 3.0, 1)
-        }
-    },
+    budget: |db| budget::threshold(db, AUDIBLE_ANMR_DB, |db| decimals(db + 3.0, 1)),
 };
 
 /// The nonlinear stages' tone, stepped from 500 Hz to 12 kHz.
@@ -566,8 +563,10 @@ fn check(test: &str, measure: impl Fn(&str, f64, Mode) -> Measured) {
             worst.hz,
             budget::text(record),
             match &held {
-                Ok(budget) if *budget > AUDIBLE_ANMR_DB =>
+                Ok(budget) if worst.anmr_db > AUDIBLE_ANMR_DB =>
                     format!(", a FINDING held to {budget:.1}"),
+                Ok(budget) if *budget > AUDIBLE_ANMR_DB =>
+                    format!(", near the threshold, held to {budget:.1}"),
                 Ok(budget) => format!(", budget {budget:.1}"),
                 Err(_) => String::new(),
             }
