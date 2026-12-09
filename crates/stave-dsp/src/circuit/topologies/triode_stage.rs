@@ -424,17 +424,19 @@ impl Triode {
         self.vk0 = -self.p.grid_bias;
         self.rk = self.vk0 / i_op;
         self.rest();
-        // After the cathode rests: the output is calibrated at the bias
-        // the stage rests at, not at the drift the last signal left.
         self.calibrate_output();
     }
 
-    /// The cathode at its quiescent voltage and the ADAA history cleared,
-    /// at the current rate; the sidechain's bias stays.
+    /// The stage at rest, at the current rate: the cathode at its
+    /// quiescent voltage, no sidechain bias (a control signal, like the
+    /// input: the caller's next one arrives with the next sample) and
+    /// the ADAA history cleared. What `prepare`, `reset` and a rebuilt
+    /// operating point all leave.
     fn rest(&mut self) {
         self.vk = self.vk0;
         self.cathode_shift = 0.0;
-        self.extra_bias = self.external_bias;
+        self.external_bias = 0.0;
+        self.extra_bias = 0.0;
         self.update_cathode_coeff();
         self.adaa.reset();
     }
@@ -526,8 +528,12 @@ impl Triode {
     ///   (0 dB), then held: raising drive raises small-signal gain
     ///   exactly as a hotter input hits a fixed stage, and the knee's
     ///   output ceiling stays put.
+    ///
+    /// Calibrated at the resting bias, whatever the cathode's drift or
+    /// the sidechain's bias when a setter calls it: the level a knob
+    /// sets does not depend on what was playing as it turned.
     fn calibrate_output(&mut self) {
-        let vgk0 = self.p.grid_bias - self.extra_bias;
+        let vgk0 = self.p.grid_bias;
         let dv = 1e-3;
         let vp_a = self.solve_plate(vgk0 + dv, self.vpk0);
         let vp_b = self.solve_plate(vgk0 - dv, self.vpk0);
@@ -782,25 +788,18 @@ pub(crate) fn grid_at(p: &TriodeParams, input: f64) -> GridPoint {
 }
 
 impl Stage for Triode {
-    /// The tables and the operating point are the circuit's, whatever the
-    /// rate, and every setter that moves them rebuilds them: only the
-    /// cathode's coefficient is the rate's. The cathode rests, then the
-    /// output is recalibrated at the bias it rests at (the sidechain's,
-    /// which stays), so a stage prepared mid-drift is the stage prepared
-    /// from rest.
+    /// The tables, the operating point and the output's calibration are
+    /// the circuit's, whatever the rate, and every setter that moves
+    /// them rebuilds them: only the cathode's coefficient is the rate's.
+    /// So a stage prepared mid-drift is the stage prepared from rest.
     fn prepare(&mut self, sample_rate: f32) {
         debug_assert!(sample_rate > 0.0, "sample rate must be positive");
         self.sample_rate = sample_rate as f64;
         self.rest();
-        self.calibrate_output();
     }
 
     fn reset(&mut self) {
-        self.external_bias = 0.0;
-        self.cathode_shift = 0.0;
-        self.extra_bias = 0.0;
-        self.vk = self.vk0;
-        self.adaa.reset();
+        self.rest();
     }
 
     /// Evaluates the (tabulated) physical transfer through antiderivative

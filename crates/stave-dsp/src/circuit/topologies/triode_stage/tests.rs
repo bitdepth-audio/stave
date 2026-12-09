@@ -1389,42 +1389,106 @@ fn prepare_is_the_full_rebuild_bit_for_bit() {
 }
 
 /// A stage prepared (or given another tube) while its cathode is away
-/// from rest is the stage prepared from rest: the output is calibrated
-/// at the bias the cathode rests at, not at the drift the last signal
-/// left. Each tube, with and without a held sidechain bias.
+/// from rest and a sidechain bias is on its grid is the stage prepared
+/// from rest: the output is calibrated at the resting bias, not at what
+/// the last signal left. Each tube, with and without the sidechain bias.
 #[test]
 fn a_drifted_cathode_does_not_move_the_calibration() {
     for tube in Koren::ALL {
         for held in [0.0, 0.3] {
-            let stage = |tube| {
-                let mut t = Triode::with_tube(tube);
-                self_biased(&mut t, 20.0);
-                t.set_grid_drive(knob(14.0));
+            let what = format!("{} holding {held} V", tube.name);
+            let drifted = |tube| {
+                let mut t = rested(tube);
+                run_sine(&mut t, 220.0, 48_000.0, 4.0, 3_000);
+                assert!(t.cathode_shift().abs() > 1e-3, "{what}: no drift");
                 t.set_grid_bias_direct(held);
-                t.prepare(48_000.0);
                 t
             };
-            let what = format!("{} holding {held} V", tube.name);
 
-            let mut drifted = stage(tube);
-            run_sine(&mut drifted, 220.0, 48_000.0, 4.0, 3_000);
-            assert!(drifted.cathode_shift().abs() > 1e-3, "{what}: no drift");
-            drifted.prepare(48_000.0);
-            assert_same_stage(&mut drifted, &mut stage(tube), &format!("{what}, prepared"));
+            let mut prepared = drifted(tube);
+            prepared.prepare(48_000.0);
+            assert_same_stage(
+                &mut prepared,
+                &mut rested(tube),
+                &format!("{what}, prepared"),
+            );
 
             let other = if tube == Koren::T12AX7 {
                 Koren::T12AT7
             } else {
                 Koren::T12AX7
             };
-            let mut drifted = stage(other);
-            run_sine(&mut drifted, 220.0, 48_000.0, 4.0, 3_000);
-            assert!(drifted.cathode_shift().abs() > 1e-3, "{what}: no drift");
-            drifted.set_tube(tube);
-            let mut rested = stage(other);
-            rested.set_tube(tube);
-            assert_same_stage(&mut drifted, &mut rested, &format!("{what}, tube swapped"));
+            let mut swapped = drifted(other);
+            swapped.set_tube(tube);
+            let mut from_rest = rested(other);
+            from_rest.set_tube(tube);
+            assert_same_stage(
+                &mut swapped,
+                &mut from_rest,
+                &format!("{what}, tube swapped"),
+            );
         }
+    }
+}
+
+/// A cathode-biased `tube` stage, driven hot, prepared: at rest.
+fn rested(tube: Koren) -> Triode {
+    let mut t = Triode::with_tube(tube);
+    self_biased(&mut t, 20.0);
+    t.set_grid_drive(knob(14.0));
+    t.prepare(48_000.0);
+    t
+}
+
+/// The drive knob and the level policy, turned while the cathode is away
+/// from rest and a sidechain bias is on the grid, set the level they set
+/// at rest: once the stage rests it is the stage whose knobs were turned
+/// at rest.
+#[test]
+fn a_knob_turned_mid_drift_sets_the_level_it_sets_at_rest() {
+    let calibration = |t: &Triode| [t.gain_q, t.output_scale].map(f64::to_bits);
+    for tube in Koren::ALL {
+        for held in [0.0, 0.3] {
+            let what = format!("{} holding {held} V", tube.name);
+            let policy = LevelPolicy::Physical {
+                reference_drive: knob(3.0),
+            };
+            let mut turned = rested(tube);
+            run_sine(&mut turned, 220.0, 48_000.0, 4.0, 3_000);
+            assert!(turned.cathode_shift().abs() > 1e-3, "{what}: no drift");
+            turned.set_grid_bias_direct(held);
+            let mut at_rest = rested(tube);
+
+            turned.set_grid_drive(knob(9.0));
+            at_rest.set_grid_drive(knob(9.0));
+            assert_eq!(calibration(&turned), calibration(&at_rest), "{what}: drive");
+            turned.set_level_policy(policy);
+            at_rest.set_level_policy(policy);
+            assert_eq!(
+                calibration(&turned),
+                calibration(&at_rest),
+                "{what}: policy"
+            );
+
+            turned.reset();
+            assert_same_stage(&mut turned, &mut at_rest, &format!("{what}, reset"));
+        }
+    }
+}
+
+/// `prepare` and `reset` leave one rest: a sidechain bias given before
+/// either is gone after it (it is a control signal, and the next sample
+/// brings the next one), and the output's calibration never saw it.
+#[test]
+fn prepare_and_reset_leave_the_same_rest() {
+    for tube in Koren::ALL {
+        let mut t = rested(tube);
+        t.set_grid_bias_direct(0.3);
+        t.prepare(48_000.0);
+        assert_same_stage(&mut t.clone(), &mut rested(tube), "biased, prepared");
+        t.set_grid_bias_direct(0.3);
+        t.reset();
+        assert_same_stage(&mut t, &mut rested(tube), "biased, prepared, reset");
     }
 }
 
