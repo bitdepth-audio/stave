@@ -13,7 +13,7 @@ use crate::device_info::{DeviceId, DeviceInfo};
 use crate::error::{Error, Result};
 use crate::io_context::IoContext;
 use crate::latency::{DirectionLatency, Latencies};
-use crate::no_realtime::Workgroup;
+use crate::no_workgroup::Workgroup;
 use crate::planar::Planar;
 use cpal::traits::{DeviceTrait, StreamTrait};
 use std::sync::atomic::Ordering;

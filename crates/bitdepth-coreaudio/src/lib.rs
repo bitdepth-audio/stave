@@ -37,6 +37,7 @@ mod io_context;
 mod latency;
 mod planar;
 mod time_constraint;
+mod worker_status;
 
 #[cfg(target_os = "macos")]
 mod mac;
@@ -44,7 +45,7 @@ mod mac;
 use mac as platform;
 
 #[cfg(not(target_os = "macos"))]
-mod no_realtime;
+mod no_workgroup;
 
 #[cfg(any(windows, target_os = "linux"))]
 mod host;
@@ -65,8 +66,9 @@ pub use io_context::{Inputs, IoContext, Outputs, Timestamp};
 pub use latency::{DirectionLatency, Latencies};
 pub use platform::{
     current_worker_status, default_device, device_alive, devices, set_realtime_policy,
-    set_time_constraint, DeviceWatcher, JoinToken, Stream, WorkerStatus, Workgroup,
+    set_time_constraint, DeviceWatcher, JoinToken, Stream, Workgroup,
 };
 #[cfg(target_os = "macos")]
 pub use platform::{host_time_now, host_time_to_nanos};
 pub use time_constraint::{MachPolicy, TimeConstraint};
+pub use worker_status::WorkerStatus;

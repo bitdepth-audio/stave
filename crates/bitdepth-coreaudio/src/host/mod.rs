@@ -50,7 +50,7 @@ mod ring;
 mod shared;
 mod stream;
 
-pub use crate::no_realtime::{set_time_constraint, JoinToken, WorkerStatus, Workgroup};
+pub use crate::no_workgroup::{set_time_constraint, JoinToken, Workgroup};
 pub use device_watcher::DeviceWatcher;
 pub use devices::{default_device, device_alive, devices};
 pub use realtime::{current_worker_status, set_realtime_policy};

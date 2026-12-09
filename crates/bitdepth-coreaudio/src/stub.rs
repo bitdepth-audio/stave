@@ -8,12 +8,20 @@ use crate::error::{Error, Result};
 use crate::io_context::IoContext;
 use crate::latency::Latencies;
 
-pub use crate::no_realtime::{
-    current_worker_status, set_realtime_policy, set_time_constraint, JoinToken, WorkerStatus,
-    Workgroup,
-};
+pub use crate::no_workgroup::{set_time_constraint, JoinToken, Workgroup};
+use crate::worker_status::WorkerStatus;
 
 enum Never {}
+
+/// With no host there is no realtime priority to ask for.
+pub fn set_realtime_policy(_period_frames: u32, _sample_rate: f64) -> Result<()> {
+    Err(Error::Unsupported)
+}
+
+/// No stream ever runs a worker hook here.
+pub fn current_worker_status() -> Option<WorkerStatus> {
+    None
+}
 
 pub fn devices() -> Result<Vec<DeviceInfo>> {
     Ok(Vec::new())

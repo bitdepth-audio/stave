@@ -14,7 +14,7 @@ mod sched;
 use sched::Priority;
 
 use crate::error::{Error, Result};
-use crate::no_realtime::WorkerStatus;
+use crate::worker_status::WorkerStatus;
 use std::cell::RefCell;
 
 thread_local! {
