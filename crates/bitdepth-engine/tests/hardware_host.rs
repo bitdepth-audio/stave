@@ -138,9 +138,10 @@ fn driver_runs_the_engine_at_the_device_rate_and_hands_it_back() {
         "rendering after close"
     );
     driver.open(config).unwrap();
-    std::thread::sleep(Duration::from_millis(500));
-    assert!(
-        probe.blocks.load(Ordering::Relaxed) > stopped + 10,
-        "not rendering after reopen"
-    );
+    // As at the first open: a sound server may hold the first blocks back.
+    let reopened = Instant::now() + Duration::from_secs(10);
+    while probe.blocks.load(Ordering::Relaxed) <= stopped + 10 {
+        assert!(Instant::now() < reopened, "not rendering after reopen");
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
