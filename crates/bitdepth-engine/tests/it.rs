@@ -27,6 +27,7 @@ mod fan_out;
 mod fault;
 mod ftz;
 mod hardware;
+mod hardware_host;
 mod idle;
 mod no_alloc;
 mod non_finite;
