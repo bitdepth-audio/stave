@@ -177,6 +177,9 @@ impl Caught {
         )
     }
 
+    /// Never inlined, so the frames it captures begin at its own name
+    /// whatever the build folds together around it.
+    #[inline(never)]
     fn here(message: String, location: String) -> Caught {
         Caught {
             time: SystemTime::now()
