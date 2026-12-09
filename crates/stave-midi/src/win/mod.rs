@@ -10,6 +10,7 @@
 mod devices;
 #[cfg(test)]
 mod fake;
+mod ffi;
 mod hub;
 mod input;
 mod midi_in_proc;
@@ -17,4 +18,4 @@ mod midi_in_proc;
 pub use crate::clock::{host_now, host_to_nanos};
 pub use crate::no_virtual_source::VirtualSource;
 pub use devices::sources;
-pub use input::Input;
+pub(crate) use input::Input;

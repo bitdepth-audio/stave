@@ -9,11 +9,13 @@ use std::ffi::c_void;
 
 use super::ffi::midi::*;
 use super::read_proc::SourceState;
-use super::sources::{endpoints, unique_id};
+use super::sources::{endpoints, source};
 use crate::hotplug;
+use crate::port::Wanted;
 
 /// The client's notify refcon.
 pub(super) struct Hub {
+    wanted: Wanted,
     port: MIDIPortRef,
     /// One parser state per unique ID ever connected, kept (not freed)
     /// when a source leaves: the read thread may still hold its pointer,
@@ -24,8 +26,9 @@ pub(super) struct Hub {
 }
 
 impl Hub {
-    pub(super) fn new() -> Self {
+    pub(super) fn new(wanted: Wanted) -> Self {
         Self {
+            wanted,
             port: 0,
             states: HashMap::new(),
             connected: Vec::new(),
@@ -36,16 +39,16 @@ impl Hub {
         self.port = port;
     }
 
-    /// Connects every source not yet connected; forgets departed ones
-    /// (CoreMIDI has already dropped their connections). A source that
-    /// will not connect is tried again at the next sync.
+    /// Connects every wanted source not yet connected; forgets departed
+    /// ones (CoreMIDI has already dropped their connections). A source
+    /// that will not connect is tried again at the next sync.
     pub(super) fn sync(&mut self) {
-        let endpoints: Vec<MIDIEndpointRef> = endpoints().collect();
-        let present: Vec<(u32, u32)> = endpoints
-            .iter()
-            .map(|&e| unique_id(e))
-            .map(|id| (id, id))
+        let endpoints: Vec<(MIDIEndpointRef, u32)> = endpoints()
+            .map(|e| (e, source(e)))
+            .filter(|(_, source)| (self.wanted)(source))
+            .map(|(e, source)| (e, source.id))
             .collect();
+        let present: Vec<(u32, u32)> = endpoints.iter().map(|&(_, id)| (id, id)).collect();
         let held: Vec<(Option<u32>, u32)> =
             self.connected.iter().map(|&id| (Some(id), id)).collect();
         let plan = hotplug::diff(&present, &held);
@@ -53,7 +56,7 @@ impl Hub {
             self.connected.remove(n);
         }
         for (n, id) in plan.open {
-            let e = endpoints[n];
+            let e = endpoints[n].0;
             let state = self
                 .states
                 .entry(id)

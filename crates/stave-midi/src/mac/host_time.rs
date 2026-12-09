@@ -25,7 +25,7 @@ pub fn host_now() -> u64 {
     unsafe { mach_absolute_time() }
 }
 
-/// Host-time ticks (a [`crate::Message::time`]) to nanoseconds.
+/// Host-time ticks (a delivered message's time) to nanoseconds.
 pub fn host_to_nanos(ticks: u64) -> u64 {
     let (numer, denom) = timebase();
     (ticks as u128 * numer as u128 / denom as u128) as u64

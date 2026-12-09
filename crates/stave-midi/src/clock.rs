@@ -11,7 +11,7 @@ pub fn host_now() -> u64 {
     EPOCH.get_or_init(Instant::now).elapsed().as_nanos() as u64
 }
 
-/// Host-time ticks (a [`crate::Message::time`]) to nanoseconds: a tick
+/// Host-time ticks (a delivered message's time) to nanoseconds: a tick
 /// is a nanosecond here.
 pub fn host_to_nanos(ticks: u64) -> u64 {
     ticks

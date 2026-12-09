@@ -38,7 +38,7 @@ pub(super) fn service() -> Result<&'static Service, String> {
 fn start() -> Result<Service, String> {
     let (tx, rx) = mpsc::channel();
     std::thread::Builder::new()
-        .name("bitdepth-midi".into())
+        .name("stave-midi".into())
         .spawn(move || serve(tx))
         .map_err(|e| format!("spawning the MIDI thread: {e}"))?;
     rx.recv()
@@ -48,7 +48,7 @@ fn start() -> Result<Service, String> {
 /// The thread body: primer client, report, run the loop forever.
 fn serve(ready: mpsc::Sender<Result<Service, String>>) {
     let mut primer = 0;
-    let name = CfString::new("Bitdepth");
+    let name = CfString::new("stave-midi");
     // SAFETY: no notify proc; `primer` is a valid out-pointer. The
     // client is never disposed: it pins notifications to this thread.
     let status =

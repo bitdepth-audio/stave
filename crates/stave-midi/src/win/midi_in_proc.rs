@@ -1,40 +1,36 @@
 //! The WinMM input callback: decode the packed message, stamp it and
-//! push it to the ring.
+//! deliver it.
 //!
 //! Runs on a thread of the driver's, one per device. It never
 //! allocates and never sleeps on a lock. It can spin: devices share the
-//! one ring through a [`Port`], and a callback that finds another
-//! device's inside its push tries again up to [`SPINS`] times before it
-//! gives its message up for lost. The consumer's wake, a system call
-//! when the consumer sleeps, is made after the ring is released.
+//! one [`Port`], and a callback that finds another device's inside its
+//! delivery tries again up to [`SPINS`] times before it gives its
+//! message up for lost. The caller's wake, a system call when its
+//! consumer sleeps, is made after the port is released.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use windows_sys::Win32::Media::Audio::HMIDIIN;
-use windows_sys::Win32::Media::MM_MIM_DATA;
-
-use crate::channel::Sink;
-use crate::message::{Kind, Message};
+use super::ffi::{Handle, MIM_DATA};
 use crate::parser::Parser;
-use crate::port::Port;
+use crate::port::{Deliver, Port};
 
-/// Tries a callback makes for the ring before it drops its message: a
+/// Tries a callback makes for the port before it drops its message: a
 /// few milliseconds of spinning. The holder is another device's callback
-/// inside a ring push (well under a microsecond), so a callback waits
-/// this long only if that thread was descheduled mid-push, and gives up
-/// only if it stayed so; a note off is worth that wait.
+/// inside a delivery (a queue push: well under a microsecond), so a
+/// callback waits this long only if that thread was descheduled in it,
+/// and gives up only if it stayed so; a note off is worth that wait.
 const SPINS: u32 = 1 << 20;
 
 /// One open device's callback instance.
 pub(super) struct DeviceState {
     id: u32,
     stamps: Stamps,
-    port: Arc<Port<Sink>>,
+    port: Arc<Port<Deliver>>,
 }
 
 impl DeviceState {
-    pub(super) fn new(id: u32, port: Arc<Port<Sink>>) -> Self {
+    pub(super) fn new(id: u32, port: Arc<Port<Deliver>>) -> Self {
         Self {
             id,
             stamps: Stamps::default(),
@@ -88,18 +84,18 @@ impl Stamps {
 /// data bytes. WinMM has already resolved running status, so each word
 /// is one whole message; realtime bytes decode to `None`, like every
 /// status the parser skips.
-fn short_message(packed: u32) -> Option<Kind> {
+fn short_message(packed: u32) -> Option<[u8; 3]> {
     let [status, d1, d2, _] = packed.to_le_bytes();
     let mut parser = Parser::default();
-    let mut kind = None;
+    let mut message = None;
     for byte in [status, d1, d2] {
         // The first message is the word's; a one-byte message's unused
         // data byte must not start a second under running status.
-        if kind.is_none() {
-            parser.feed(byte, |k| kind = Some(k));
+        if message.is_none() {
+            parser.feed(byte, |m| message = Some(m));
         }
     }
-    kind
+    message
 }
 
 /// `MidiInProc`: `instance` is a `DeviceState`. SysEx (`MIM_LONGDATA`)
@@ -109,32 +105,31 @@ fn short_message(packed: u32) -> Option<Kind> {
 /// # Safety
 /// `instance` must point to a `DeviceState` that lives for the call.
 pub(super) unsafe extern "system" fn midi_in_proc(
-    _handle: HMIDIIN,
+    _handle: Handle,
     msg: u32,
     instance: usize,
     packed: usize,
     ms: usize,
 ) {
-    if msg != MM_MIM_DATA {
+    if msg != MIM_DATA {
         return;
     }
     // SAFETY: the device was opened with a `DeviceState` instance that
     // outlives the handle (`hub.rs` frees it only after closing).
     let device = unsafe { &*(instance as *const DeviceState) };
-    if let Some(kind) = short_message(packed as u32) {
-        let message = Message {
-            source: device.id,
-            time: device.stamps.at(ms as u32),
-            kind,
-        };
-        device.port.with(SPINS, |sink| sink.push(message));
+    if let Some(message) = short_message(packed as u32) {
+        let time = device.stamps.at(ms as u32);
+        device.port.with(SPINS, |deliver| {
+            deliver(device.id, time, message);
+            true
+        });
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::channel::channel;
+    use crate::port::collect;
 
     /// A `MIM_DATA` word as the driver packs it.
     fn word(status: u8, d1: u8, d2: u8) -> u32 {
@@ -145,50 +140,16 @@ mod tests {
     fn decodes_each_channel_message() {
         assert_eq!(word(0x93, 60, 100), 0x0064_3C93);
         let cases = [
-            (
-                (0x93, 60, 100),
-                Kind::NoteOn {
-                    ch: 3,
-                    key: 60,
-                    vel: 100,
-                },
-            ),
-            (
-                (0x93, 60, 0),
-                Kind::NoteOff {
-                    ch: 3,
-                    key: 60,
-                    vel: 0,
-                },
-            ),
-            (
-                (0x80, 62, 9),
-                Kind::NoteOff {
-                    ch: 0,
-                    key: 62,
-                    vel: 9,
-                },
-            ),
-            (
-                (0xB1, 7, 127),
-                Kind::Cc {
-                    ch: 1,
-                    cc: 7,
-                    value: 127,
-                },
-            ),
-            ((0xE5, 0, 0x40), Kind::PitchBend { ch: 5, value: 0 }),
-            ((0xE5, 0x7F, 0x7F), Kind::PitchBend { ch: 5, value: 8191 }),
-            (
-                (0xA2, 60, 50),
-                Kind::Other {
-                    status: 0xA2,
-                    data: [60, 50],
-                },
-            ),
+            [0x93, 60, 100],
+            [0x93, 60, 0],
+            [0x80, 62, 9],
+            [0xB1, 7, 127],
+            [0xE5, 0, 0x40],
+            [0xE5, 0x7F, 0x7F],
+            [0xA2, 60, 50],
         ];
-        for ((status, d1, d2), want) in cases {
-            assert_eq!(short_message(word(status, d1, d2)), Some(want));
+        for [status, d1, d2] in cases {
+            assert_eq!(short_message(word(status, d1, d2)), Some([status, d1, d2]));
         }
     }
 
@@ -197,30 +158,14 @@ mod tests {
         // One data byte: whatever the driver left in the third is not a
         // second program change under running status.
         for junk in [0, 9, 0x7F] {
-            assert_eq!(
-                short_message(word(0xC4, 7, junk)),
-                Some(Kind::Other {
-                    status: 0xC4,
-                    data: [7, 0]
-                })
-            );
+            assert_eq!(short_message(word(0xC4, 7, junk)), Some([0xC4, 7, 0]));
         }
         // No data bytes.
-        assert_eq!(
-            short_message(word(0xF6, 5, 6)),
-            Some(Kind::Other {
-                status: 0xF6,
-                data: [0, 0]
-            })
-        );
+        assert_eq!(short_message(word(0xF6, 5, 6)), Some([0xF6, 0, 0]));
         // The high byte of the word is not the message's.
         assert_eq!(
             short_message(0xFF00_0000 | word(0x90, 60, 1)),
-            Some(Kind::NoteOn {
-                ch: 0,
-                key: 60,
-                vel: 1
-            })
+            Some([0x90, 60, 1])
         );
     }
 
@@ -284,7 +229,7 @@ mod tests {
 
     #[test]
     fn the_callback_pushes_stamped_messages_from_its_device() {
-        let (port, mut rx) = channel();
+        let (port, collected) = collect::port();
         let port = Arc::new(port);
         let device = DeviceState::new(77, port.clone());
         device.started(9_000);
@@ -293,61 +238,41 @@ mod tests {
             // SAFETY: `instance` is a live `DeviceState`.
             unsafe { midi_in_proc(std::ptr::null_mut(), msg, instance, packed as usize, ms) }
         };
-        call(MM_MIM_DATA, word(0x90, 60, 100), 12);
-        call(MM_MIM_DATA, word(0xF8, 0, 0), 13); // clock: nothing
-        call(MM_MIM_DATA + 1, word(0x90, 61, 100), 14); // MIM_LONGDATA: not ours
-        call(MM_MIM_DATA, word(0x80, 60, 0), 15);
-        let mut got = Vec::new();
-        rx.drain(|m| got.push(m));
+        call(MIM_DATA, word(0x90, 60, 100), 12);
+        call(MIM_DATA, word(0xF8, 0, 0), 13); // clock: nothing
+        call(MIM_DATA + 1, word(0x90, 61, 100), 14); // MIM_LONGDATA: not ours
+        call(MIM_DATA, word(0x80, 60, 0), 15);
         assert_eq!(
-            got,
+            collected.take(),
             [
-                Message {
-                    source: 77,
-                    time: 12_009_000,
-                    kind: Kind::NoteOn {
-                        ch: 0,
-                        key: 60,
-                        vel: 100
-                    }
-                },
-                Message {
-                    source: 77,
-                    time: 15_009_000,
-                    kind: Kind::NoteOff {
-                        ch: 0,
-                        key: 60,
-                        vel: 0
-                    }
-                },
+                (77, 12_009_000, [0x90, 60, 100]),
+                (77, 15_009_000, [0x80, 60, 0]),
             ]
         );
-        assert_eq!(rx.dropped(), 0);
+        assert_eq!(collected.lost(), 0);
     }
 
     #[test]
     fn a_callback_kept_from_the_ring_gives_its_message_up_and_counts_it() {
-        let (port, mut rx) = channel();
+        let (port, collected) = collect::port();
         let port = Arc::new(port);
         let device = DeviceState::new(77, port.clone());
         let instance = &device as *const DeviceState as usize;
-        // Another device's callback holds the ring for as long as this
+        // Another device's callback holds the port for as long as this
         // one is willing to spin.
         port.with(0, |_| {
             let packed = word(0x80, 60, 0) as usize;
             // SAFETY: `instance` is a live `DeviceState`.
-            unsafe { midi_in_proc(std::ptr::null_mut(), MM_MIM_DATA, instance, packed, 0) };
+            unsafe { midi_in_proc(std::ptr::null_mut(), MIM_DATA, instance, packed, 0) };
             false
         });
-        let mut got = 0;
-        rx.drain(|_| got += 1);
-        assert_eq!((got, rx.dropped()), (0, 1));
+        assert_eq!((collected.take(), collected.lost()), (vec![], 1));
     }
 
     #[test]
     fn devices_calling_back_at_once_lose_nothing() {
         const EACH: u32 = 1_000;
-        let (port, mut rx) = channel();
+        let (port, collected) = collect::port();
         let port = Arc::new(port);
         let threads: Vec<_> = (0..4u32)
             .map(|id| {
@@ -358,7 +283,7 @@ mod tests {
                         let packed = word(0xB0, (n & 0x7F) as u8, (n >> 7) as u8) as usize;
                         // SAFETY: `instance` is a live `DeviceState`.
                         unsafe {
-                            midi_in_proc(std::ptr::null_mut(), MM_MIM_DATA, instance, packed, 0)
+                            midi_in_proc(std::ptr::null_mut(), MIM_DATA, instance, packed, 0)
                         };
                     }
                 })
@@ -367,14 +292,12 @@ mod tests {
         threads.into_iter().for_each(|t| t.join().unwrap());
         // Each device's messages arrive complete and in its own order.
         let mut next = [0u32; 4];
-        rx.drain(|m| {
-            let Kind::Cc { cc, value, .. } = m.kind else {
-                panic!("{m:?}")
-            };
-            assert_eq!(cc as u32 | (value as u32) << 7, next[m.source as usize]);
-            next[m.source as usize] += 1;
-        });
+        for (source, _, [status, cc, value]) in collected.take() {
+            assert_eq!(status, 0xB0);
+            assert_eq!(cc as u32 | (value as u32) << 7, next[source as usize]);
+            next[source as usize] += 1;
+        }
         assert_eq!(next, [EACH; 4]);
-        assert_eq!(rx.dropped(), 0);
+        assert_eq!(collected.lost(), 0);
     }
 }

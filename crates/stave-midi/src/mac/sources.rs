@@ -10,12 +10,15 @@ pub fn sources() -> Vec<Source> {
     // Start the service first so a client created later in the process
     // still notifies on its thread; listing works either way.
     let _ = service();
-    endpoints()
-        .map(|e| Source {
-            id: unique_id(e),
-            name: display_name(e),
-        })
-        .collect()
+    endpoints().map(source).collect()
+}
+
+/// The source at an endpoint, as [`sources`] lists it.
+pub(super) fn source(e: MIDIEndpointRef) -> Source {
+    Source {
+        id: unique_id(e),
+        name: display_name(e),
+    }
 }
 
 /// The endpoint refs of every source.

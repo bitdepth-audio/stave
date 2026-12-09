@@ -1,67 +1,90 @@
-//! The backend → consumer message channel: an SPSC ring behind the
-//! [`Port`] the backend's callbacks share, plus a count of messages
-//! lost on the way and a wake for a consumer that sleeps.
+//! The input → consumer message channel: an SPSC ring, a count of
+//! messages lost on the way, and a wake for a consumer that sleeps.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::thread::Thread;
 
 use bitdepth_engine::ring::{ring, Consumer, Producer};
+use stave_midi::Lost;
 
 use crate::message::Message;
-use crate::port::Port;
 
 /// Messages the ring holds; at 60 Hz draining that is ~245k messages/s
 /// before anything drops, far above a DIN cable's ~1k/s.
 const CAPACITY: usize = 4096;
 
-/// The producing half, which the backend reaches through its [`Port`].
+/// The producing half, which the input's delivery callback owns: its
+/// calls never overlap, as the single-producer ring requires.
 pub(crate) struct Sink {
     ring: Producer<Message>,
-    dropped: Arc<AtomicU64>,
+    full: Arc<AtomicU64>,
+}
+
+/// The consuming half before its input is open.
+pub(crate) struct Unconnected {
+    ring: Consumer<Message>,
+    full: Arc<AtomicU64>,
+    wake: Arc<OnceLock<Thread>>,
 }
 
 /// The consuming half of [`crate::Input`]'s channel.
 pub struct Receiver {
     ring: Consumer<Message>,
-    dropped: Arc<AtomicU64>,
+    /// Messages that found the ring full.
+    full: Arc<AtomicU64>,
+    /// What the input lost before the ring.
+    lost: Lost,
     wake: Arc<OnceLock<Thread>>,
 }
 
-/// A connected port and receiver. The port wakes the receiver's
-/// registered consumer after a call that pushed, once the sink is free
-/// for the next callback.
-pub(crate) fn channel() -> (Port<Sink>, Receiver) {
+/// A sink and the receiver it feeds, which is complete once the input
+/// the sink goes to is open.
+pub(crate) fn channel() -> (Sink, Unconnected) {
     let (p, c) = ring(CAPACITY);
-    let dropped = Arc::new(AtomicU64::new(0));
-    let wake: Arc<OnceLock<Thread>> = Arc::new(OnceLock::new());
+    let full = Arc::new(AtomicU64::new(0));
     let sink = Sink {
         ring: p,
-        dropped: dropped.clone(),
+        full: full.clone(),
     };
-    let consumer = wake.clone();
-    let port = Port::new(sink, dropped.clone(), move || {
-        if let Some(thread) = consumer.get() {
-            thread.unpark();
-        }
-    });
-    let receiver = Receiver {
+    let unconnected = Unconnected {
         ring: c,
-        dropped,
-        wake,
+        full,
+        wake: Arc::new(OnceLock::new()),
     };
-    (port, receiver)
+    (sink, unconnected)
 }
 
 impl Sink {
-    /// Publishes `m` and returns true, or counts it lost when the ring
-    /// is full.
-    pub(crate) fn push(&mut self, m: Message) -> bool {
-        let pushed = self.ring.push(m).is_ok();
-        if !pushed {
-            self.dropped.fetch_add(1, Ordering::Relaxed);
+    /// Publishes `m`, or counts it lost when the ring is full.
+    pub(crate) fn push(&mut self, m: Message) {
+        if self.ring.push(m).is_err() {
+            self.full.fetch_add(1, Ordering::Relaxed);
         }
-        pushed
+    }
+}
+
+impl Unconnected {
+    /// Wakes the receiver's registered consumer, if it has one: what the
+    /// input calls after it delivered, once the sink is free for the
+    /// next callback.
+    pub(crate) fn waker(&self) -> impl Fn() + Send + Sync + 'static {
+        let wake = self.wake.clone();
+        move || {
+            if let Some(thread) = wake.get() {
+                thread.unpark();
+            }
+        }
+    }
+
+    /// The receiver, counting `lost` among its losses.
+    pub(crate) fn receiver(self, lost: Lost) -> Receiver {
+        Receiver {
+            ring: self.ring,
+            full: self.full,
+            lost,
+            wake: self.wake,
+        }
     }
 }
 
@@ -84,12 +107,12 @@ impl Receiver {
     /// - a message that found the ring full (the receiver was not
     ///   drained for a long time);
     /// - macOS: a packet list whose read callback was re-entered;
-    /// - Windows: a message whose callback could not get the ring from
-    ///   another device's within its spin limit;
+    /// - Windows: a message whose callback could not take its turn
+    ///   after another device's within its spin limit;
     /// - Linux: an overflow of the kernel's queue for the input, however
     ///   many events it cost.
     pub fn dropped(&self) -> u64 {
-        self.dropped.load(Ordering::Relaxed)
+        self.full.load(Ordering::Relaxed) + self.lost.count()
     }
 }
 
@@ -98,10 +121,23 @@ mod tests {
     use super::*;
     use crate::message::Kind;
 
+    fn message(time: u64) -> Message {
+        Message {
+            source: 1,
+            time,
+            kind: Kind::Other {
+                status: 0xF6,
+                data: [0; 2],
+            },
+        }
+    }
+
     #[test]
-    fn input_wakes_the_registered_consumer() {
+    fn the_waker_wakes_the_registered_consumer() {
         use std::{sync::mpsc, thread, time::Duration};
-        let (port, mut rx) = channel();
+        let (mut sink, unconnected) = channel();
+        let wake = unconnected.waker();
+        let mut rx = unconnected.receiver(Lost::default());
         let (ready, registered) = mpsc::channel();
         let (done, received) = mpsc::channel();
         let consumer = thread::spawn(move || {
@@ -111,38 +147,25 @@ mod tests {
             rx.drain(|m| done.send(m.time).unwrap());
         });
         registered.recv().unwrap();
-        port.with(0, |sink| {
-            sink.push(Message {
-                source: 1,
-                time: 42,
-                kind: Kind::Other {
-                    status: 0xf6,
-                    data: [0; 2],
-                },
-            })
-        });
+        sink.push(message(42));
+        wake();
         assert_eq!(received.recv_timeout(Duration::from_secs(2)).unwrap(), 42);
         consumer.join().unwrap();
     }
 
     #[test]
+    fn a_waker_with_no_consumer_registered_does_nothing() {
+        let (_sink, unconnected) = channel();
+        (unconnected.waker())();
+    }
+
+    #[test]
     fn drains_in_order_and_counts_overflow() {
-        let (port, mut r) = channel();
-        let m = |t| Message {
-            source: 1,
-            time: t,
-            kind: Kind::Other {
-                status: 0xF6,
-                data: [0; 2],
-            },
-        };
-        port.with(0, |sink| {
-            let pushed = (0..CAPACITY as u64 + 3)
-                .filter(|&t| sink.push(m(t)))
-                .count();
-            assert_eq!(pushed, CAPACITY);
-            true
-        });
+        let (mut s, unconnected) = channel();
+        let mut r = unconnected.receiver(Lost::default());
+        for t in 0..CAPACITY as u64 + 3 {
+            s.push(message(t));
+        }
         let mut times = Vec::new();
         r.drain(|m| times.push(m.time));
         assert_eq!(times, (0..CAPACITY as u64).collect::<Vec<_>>());

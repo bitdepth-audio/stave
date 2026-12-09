@@ -22,6 +22,7 @@ members = [
     "crates/stave-host",
     "crates/stave-macros",
     "crates/stave-measure",
+    "crates/stave-midi",
     "crates/stave-model",
     "crates/stave-raster",
     "crates/stave-standalone",
@@ -107,6 +108,7 @@ stave-test = { path = "crates/stave-test" }
 stave-host = { path = "crates/stave-host" }
 stave-tools = { path = "crates/stave-tools" }
 stave-measure = { path = "crates/stave-measure" }
+stave-midi = { path = "crates/stave-midi" }
 stave-model = { path = "crates/stave-model" }
 stave-alloc-count = { path = "crates/stave-alloc-count" }
 stave-wav = { path = "crates/stave-wav" }

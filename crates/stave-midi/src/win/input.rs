@@ -11,31 +11,35 @@ use std::time::Duration;
 
 use super::devices::devices;
 use super::hub::{Hub, Opener, WinMm};
-use crate::channel::{channel, Receiver};
 use crate::clock::host_now;
+use crate::port::{Deliver, Port, Wanted};
 use crate::source::Source;
 use crate::worker;
 
 /// How often the device list is read.
 const POLL: Duration = Duration::from_secs(1);
 
-/// Live MIDI input from every device. Dropping it closes them and stops
-/// delivery; the [`Receiver`] then just stays empty.
-pub struct Input {
+/// Live MIDI input from every wanted device. Dropping it closes them,
+/// after which nothing more is delivered.
+pub(crate) struct Input {
     /// Dropped to stop the thread: it wakes at once on the disconnect.
     stop: Option<mpsc::Sender<()>>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl Input {
-    /// Opens every current device, and follows hot-plug from then on.
-    pub fn open() -> Result<(Input, Receiver), String> {
+    /// Opens every wanted device there is, and follows hot-plug from
+    /// then on. WinMM shows no client name.
+    pub(crate) fn open(
+        _client: &str,
+        wanted: Wanted,
+        port: Port<Deliver>,
+    ) -> Result<Input, String> {
         // The callbacks stamp against the clock's epoch: set it here,
         // not on a driver thread.
         host_now();
-        let (port, receiver) = channel();
-        let input = Input::follow(WinMm::new(port), devices, POLL)?;
-        Ok((input, receiver))
+        let list = move || only(&wanted, devices());
+        Input::follow(WinMm::new(port), list, POLL)
     }
 
     /// Keeps `opener`'s devices open on a thread of this input's: synced
@@ -48,7 +52,7 @@ impl Input {
         let (stop, stopped) = mpsc::channel::<()>();
         let (opened, ready) = mpsc::channel();
         let thread = std::thread::Builder::new()
-            .name("bitdepth-midi".into())
+            .name("stave-midi".into())
             .spawn(move || {
                 // The hub lives and dies here: device handles stay on
                 // one thread.
@@ -70,6 +74,13 @@ impl Input {
     }
 }
 
+/// The `listed` devices that `wanted` accepts, at their indices.
+fn only(wanted: &Wanted, listed: Vec<(u32, Source)>) -> Vec<(u32, Source)> {
+    let mut listed = listed;
+    listed.retain(|(_, source)| wanted(source));
+    listed
+}
+
 impl Drop for Input {
     fn drop(&mut self) {
         drop(self.stop.take());
@@ -84,6 +95,7 @@ mod tests {
     use super::super::fake::{Did, System};
     use super::*;
     use crate::named::named;
+    use crate::port::collect;
     use std::time::Instant;
 
     /// Longer than any test: a poll that never comes round.
@@ -107,10 +119,24 @@ mod tests {
     #[test]
     fn the_systems_input_opens_and_closes() {
         // Real WinMM, with whatever devices the machine has.
-        let (input, mut rx) = Input::open().expect("open input");
-        rx.drain(|_| {});
-        assert_eq!(rx.dropped(), 0);
+        let (port, collected) = collect::port();
+        let input = Input::open("test", Box::new(|_| true), port).expect("open input");
         drop(input);
+        assert_eq!(collected.lost(), 0);
+    }
+
+    #[test]
+    fn only_wanted_devices_are_listed_and_keep_their_indices() {
+        let system = System::default();
+        for (index, name) in ["Keys", "Pad", "Keys"].into_iter().enumerate() {
+            system.plug(index, name);
+        }
+        let wanted: Wanted = Box::new(|source| source.name == "Keys");
+        let listed = only(&wanted, system.devices());
+        let all = system.devices();
+        assert_eq!(listed, [all[0].clone(), all[2].clone()]);
+        let nothing: Wanted = Box::new(|_| false);
+        assert_eq!(only(&nothing, system.devices()), []);
     }
 
     #[test]

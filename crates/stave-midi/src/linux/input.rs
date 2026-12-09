@@ -1,5 +1,5 @@
 //! [`Input`]: one sequencer client and input port subscribed to every
-//! readable port, read on a thread of its own.
+//! wanted readable port, read on a thread of its own.
 //!
 //! The thread sleeps in `poll` on the client's descriptors and on one
 //! more, which hangs up when the [`Input`] is dropped: that is the one
@@ -14,6 +14,7 @@
 //! can stamp at delivery instead, but only against a running queue, whose
 //! timer then ticks for as long as the input is open.
 
+use std::ffi::CString;
 use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::sync::mpsc;
@@ -27,15 +28,14 @@ use libc::{EAGAIN, EBUSY, EINTR, ENOSPC, ENOTSUP};
 use super::decode::{decoder, messages};
 use super::failed;
 use super::ports::readable;
-use crate::channel::{channel, Receiver, Sink};
 use crate::clock::host_now;
 use crate::hotplug;
-use crate::port::Port;
+use crate::port::{Deliver, Port, Wanted};
 use crate::worker;
 
-/// Live MIDI input from every port. Dropping it closes the client and
-/// stops delivery; the [`Receiver`] then just stays empty.
-pub struct Input {
+/// Live MIDI input from every wanted port. Dropping it closes the
+/// client, after which nothing more is delivered.
+pub(crate) struct Input {
     /// Dropped to stop the thread: the other end, which the thread
     /// polls, then reads as hung up.
     stop: Option<UnixStream>,
@@ -43,18 +43,18 @@ pub struct Input {
 }
 
 impl Input {
-    /// Creates the client and port, subscribes to every current port,
-    /// and follows hot-plug from then on.
-    pub fn open() -> Result<(Input, Receiver), String> {
-        let (port, receiver) = channel();
+    /// Creates the client `client` and its port, subscribes to every
+    /// wanted port there is, and follows hot-plug from then on.
+    pub(crate) fn open(client: &str, wanted: Wanted, port: Port<Deliver>) -> Result<Input, String> {
+        let client = CString::new(client).map_err(|e| format!("client name: {e}"))?;
         let (stop, stopped) =
             UnixStream::pair().map_err(|e| format!("creating the MIDI thread's stop: {e}"))?;
         let (opened, ready) = mpsc::channel();
         let thread = std::thread::Builder::new()
-            .name("bitdepth-midi".into())
+            .name("stave-midi".into())
             // The client lives and dies here: its handle is not `Sync`
             // and its decoder not `Send`.
-            .spawn(move || match Session::open() {
+            .spawn(move || match Session::open(&client, wanted) {
                 Ok(session) => {
                     let _ = opened.send(Ok(()));
                     session.read(port, &stopped);
@@ -67,13 +67,10 @@ impl Input {
         ready
             .recv()
             .map_err(|_| "the MIDI thread exited during setup".to_string())??;
-        Ok((
-            Input {
-                stop: Some(stop),
-                thread: Some(thread),
-            },
-            receiver,
-        ))
+        Ok(Input {
+            stop: Some(stop),
+            thread: Some(thread),
+        })
     }
 }
 
@@ -90,6 +87,7 @@ impl Drop for Input {
 struct Session {
     seq: Seq,
     me: Addr,
+    wanted: Wanted,
     /// Sequencer events back to MIDI bytes, for the shared parser.
     decoder: MidiEvent,
     /// Each subscribed port and the source ID its messages carry, fixed
@@ -98,15 +96,17 @@ struct Session {
 }
 
 impl Session {
-    fn open() -> Result<Session, String> {
+    fn open(client: &CString, wanted: Wanted) -> Result<Session, String> {
         // Non-blocking: the read thread sleeps in `poll`, not in a read.
         let seq = Seq::open(None, Some(Direction::Capture), true)
             .map_err(failed("opening the ALSA sequencer"))?;
-        seq.set_client_name(c"Bitdepth")
+        seq.set_client_name(client)
             .map_err(failed("naming the sequencer client"))?;
+        let port_name = CString::new(format!("{} Input", client.to_string_lossy()))
+            .map_err(|e| format!("port name: {e}"))?;
         let port = seq
             .create_simple_port(
-                c"Bitdepth Input",
+                &port_name,
                 PortCap::WRITE | PortCap::SUBS_WRITE,
                 PortType::MIDI_GENERIC | PortType::APPLICATION,
             )
@@ -119,10 +119,11 @@ impl Session {
             .map_err(failed("subscribing to port announcements"))?;
         let decoder = decoder()?;
         let mut connected = Vec::new();
-        sync(&seq, me, &mut connected);
+        sync(&seq, me, &wanted, &mut connected);
         Ok(Session {
             seq,
             me,
+            wanted,
             decoder,
             connected,
         })
@@ -130,10 +131,11 @@ impl Session {
 
     /// Reads events until `stopped` hangs up, pushing MIDI to `port`:
     /// this thread is its only caller, so it never waits for it.
-    fn read(self, port: Port<Sink>, stopped: &UnixStream) {
+    fn read(self, port: Port<Deliver>, stopped: &UnixStream) {
         let Session {
             seq,
             me,
+            wanted,
             decoder,
             mut connected,
         } = self;
@@ -146,7 +148,12 @@ impl Session {
             // Everything that has arrived: the descriptors only wake
             // for what the kernel still holds.
             loop {
-                match take(&mut input, &port, &decoder, me, &seq, &mut connected) {
+                let subscriber = Subscriber {
+                    seq: &seq,
+                    me,
+                    wanted: &wanted,
+                };
+                match take(&mut input, &port, &decoder, &subscriber, &mut connected) {
                     Took::Event => {}
                     Took::Nothing => break,
                     Took::Failure => return,
@@ -202,15 +209,23 @@ enum Took {
     Failure,
 }
 
+/// What subscribing takes: the client, its port's address, and which
+/// ports it wants.
+struct Subscriber<'a> {
+    seq: &'a Seq,
+    me: Addr,
+    wanted: &'a Wanted,
+}
+
 /// Takes one event from the sequencer, without waiting, and acts on it.
 fn take(
     input: &mut alsa::seq::Input,
-    port: &Port<Sink>,
+    port: &Port<Deliver>,
     decoder: &MidiEvent,
-    me: Addr,
-    seq: &Seq,
+    subscriber: &Subscriber,
     connected: &mut Vec<(Addr, u32)>,
 ) -> Took {
+    let Subscriber { seq, me, wanted } = *subscriber;
     let event = input.event_input();
     let time = host_now();
     let mut event = match event {
@@ -232,28 +247,30 @@ fn take(
         }
     };
     match event.get_type() {
-        EventType::PortStart | EventType::PortChange => sync(seq, me, connected),
+        EventType::PortStart | EventType::PortChange => sync(seq, me, wanted, connected),
         EventType::PortExit => {
             // Its subscription died with it; a port that has
             // already taken its address is subscribed afresh.
             if let Some(gone) = event.get_data::<Addr>() {
                 connected.retain(|(addr, _)| *addr != gone);
             }
-            sync(seq, me, connected);
+            sync(seq, me, wanted, connected);
         }
         _ => {
             let source = source_of(connected, event.get_source());
-            port.with(0, |sink| {
-                let mut pushed = false;
-                messages(decoder, &mut event, source, time, |m| {
-                    pushed |= sink.push(m)
+            port.with(0, |deliver| {
+                let mut delivered = false;
+                messages(decoder, &mut event, |message| {
+                    deliver(source, time, message);
+                    delivered = true;
                 });
-                pushed
+                delivered
             });
         }
     }
     Took::Event
 }
+
 /// The source ID of messages from `sender`. 0: a sender that addressed
 /// the port directly, without a readable port of its own.
 fn source_of(connected: &[(Addr, u32)], sender: Addr) -> u32 {
@@ -263,12 +280,14 @@ fn source_of(connected: &[(Addr, u32)], sender: Addr) -> u32 {
         .map_or(0, |&(_, id)| id)
 }
 
-/// Subscribes `me` to every readable port not yet connected; forgets
-/// departed ones, whose subscriptions the kernel has already removed.
-/// A port that will not subscribe is tried again at the next sync.
-fn sync(seq: &Seq, me: Addr, connected: &mut Vec<(Addr, u32)>) {
+/// Subscribes `me` to every wanted readable port not yet connected;
+/// forgets departed ones, whose subscriptions the kernel has already
+/// removed. A port that will not subscribe is tried again at the next
+/// sync.
+fn sync(seq: &Seq, me: Addr, wanted: &Wanted, connected: &mut Vec<(Addr, u32)>) {
     let present: Vec<(Addr, u32)> = readable(seq)
         .into_iter()
+        .filter(|(_, source)| wanted(source))
         .map(|(addr, source)| (addr, source.id))
         .collect();
     let held: Vec<(Option<Addr>, u32)> = connected

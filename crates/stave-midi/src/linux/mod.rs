@@ -11,7 +11,7 @@ mod ports;
 mod virtual_source;
 
 pub use crate::clock::{host_now, host_to_nanos};
-pub use input::Input;
+pub(crate) use input::Input;
 pub use ports::sources;
 pub use virtual_source::VirtualSource;
 

@@ -1,8 +1,6 @@
 //! Enumerating WinMM input devices.
 
-use windows_sys::Win32::Media::Audio::{midiInGetDevCapsW, midiInGetNumDevs, MIDIINCAPSW};
-use windows_sys::Win32::Media::MMSYSERR_NOERROR;
-
+use super::ffi::{midiInGetDevCapsW, midiInGetNumDevs, MidiInCapsW, NO_ERROR};
 use crate::named::named;
 use crate::source::Source;
 
@@ -21,13 +19,17 @@ pub(super) fn devices() -> Vec<(u32, Source)> {
 
 /// The device's product name, or `None` if it left since the count.
 fn name(index: u32) -> Option<String> {
-    let mut caps = MIDIINCAPSW::default();
-    let size = std::mem::size_of::<MIDIINCAPSW>() as u32;
+    let mut caps = MidiInCapsW {
+        manufacturer: 0,
+        product: 0,
+        driver_version: 0,
+        name: [0; 32],
+        support: 0,
+    };
+    let size = std::mem::size_of::<MidiInCapsW>() as u32;
     // SAFETY: `caps` is a valid out-pointer of the size passed.
     let status = unsafe { midiInGetDevCapsW(index as usize, &mut caps, size) };
-    // Copied out: the struct is packed, so the field cannot be borrowed.
-    let wide = caps.szPname;
-    (status == MMSYSERR_NOERROR).then(|| from_wide(&wide))
+    (status == NO_ERROR).then(|| from_wide(&caps.name))
 }
 
 /// A NUL-terminated UTF-16 buffer as a string.

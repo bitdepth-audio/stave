@@ -1,4 +1,5 @@
-//! [`Input`]: one CoreMIDI client and input port connected to every source.
+//! [`Input`]: one CoreMIDI client and input port connected to every
+//! wanted source.
 //!
 //! API choice: the legacy `MIDIClientCreate` / `MIDIInputPortCreate`
 //! (MIDI 1.0 byte stream in `MIDIPacketList`s). Deprecated since macOS 11
@@ -16,12 +17,11 @@ use super::ffi::midi::*;
 use super::hub::{notify_proc, Hub};
 use super::read_proc::read_proc;
 use super::service::service;
-use crate::channel::{channel, Receiver, Sink};
-use crate::port::Port;
+use crate::port::{Deliver, Port, Wanted};
 
-/// Live MIDI input from every source. Dropping it disconnects and stops
-/// delivery; the [`Receiver`] then just stays empty.
-pub struct Input {
+/// Live MIDI input from every wanted source. Dropping it disconnects
+/// them, after which nothing more is delivered.
+pub(crate) struct Input {
     session: Session,
 }
 
@@ -31,7 +31,7 @@ struct Session {
     client: MIDIClientRef,
     port: MIDIPortRef,
     hub: *mut Hub,
-    port_state: *mut Port<Sink>,
+    port_state: *mut Port<Deliver>,
 }
 
 // SAFETY: the pointers are only dereferenced on the service thread
@@ -39,20 +39,20 @@ struct Session {
 unsafe impl Send for Session {}
 
 impl Input {
-    /// Creates the client and port, connects every current source, and
-    /// follows hot-plug from then on.
-    pub fn open() -> Result<(Input, Receiver), String> {
-        let (port, receiver) = channel();
+    /// Creates the client `client` and its port, connects every wanted
+    /// source there is, and follows hot-plug from then on.
+    pub(crate) fn open(client: &str, wanted: Wanted, port: Port<Deliver>) -> Result<Input, String> {
+        let client = client.to_string();
         let session = service()?.call(move || {
             let port_state = Box::into_raw(Box::new(port));
-            let hub = Box::into_raw(Box::new(Hub::new()));
+            let hub = Box::into_raw(Box::new(Hub::new(wanted)));
             let mut s = Session {
                 client: 0,
                 port: 0,
                 hub,
                 port_state,
             };
-            match create(&mut s) {
+            match create(&mut s, &client) {
                 Ok(()) => {
                     // SAFETY: `hub` is live and only used on this thread.
                     unsafe { (*hub).sync() };
@@ -66,7 +66,7 @@ impl Input {
                 }
             }
         })?;
-        Ok((Input { session }, receiver))
+        Ok(Input { session })
     }
 }
 
@@ -99,10 +99,11 @@ impl Session {
     }
 }
 
-/// Creates the client (notifying `s.hub`) and the input port (pushing via
-/// `s.port_state`), and hands the port to the hub.
-fn create(s: &mut Session) -> Result<(), String> {
-    let name = CfString::new("Bitdepth");
+/// Creates the client named `client` (notifying `s.hub`) and its input
+/// port (delivering through `s.port_state`), and hands the port to the
+/// hub.
+fn create(s: &mut Session, client: &str) -> Result<(), String> {
+    let name = CfString::new(client);
     // SAFETY: `hub` outlives the client (freed only after disposal);
     // `client` is a valid out-pointer.
     let status = unsafe {
@@ -114,7 +115,7 @@ fn create(s: &mut Session) -> Result<(), String> {
         )
     };
     check(status, "MIDIClientCreate")?;
-    let port_name = CfString::new("Bitdepth Input");
+    let port_name = CfString::new(&format!("{client} Input"));
     // SAFETY: `port_state` outlives the port (freed only after disposal);
     // `port` is a valid out-pointer.
     let status = unsafe {

@@ -12,7 +12,7 @@ mod sources;
 mod virtual_source;
 
 pub use host_time::{host_now, host_to_nanos};
-pub use input::Input;
+pub(crate) use input::Input;
 pub use sources::sources;
 pub use virtual_source::VirtualSource;
 

@@ -5,23 +5,13 @@ edition = "2021"
 license = "GPL-3.0-or-later"
 rust-version.workspace = true
 publish = false
-description = "Bitdepth DAW live MIDI input: every source, hot-plug, lock-free delivery (CoreMIDI, WinMM, ALSA sequencer)"
+description = "Bitdepth DAW live MIDI input: stave-midi's input from every source, decoded and delivered through a lock-free ring"
 
-# Hand-written FFI (src/mac/ffi) instead of coremidi-sys: the surface is
-# ~15 functions, and bindgen would add a libclang build dependency.
 [dependencies]
 # Only the SPSC ring; the CoreAudio driver feature is not needed here.
 bitdepth-engine = { path = "../bitdepth-engine", default-features = false }
-
-# The binding cpal already builds on Linux (the same version), and the
-# errno values its errors carry, which differ between architectures.
-[target.'cfg(target_os = "linux")'.dependencies]
-alsa = "0.9"
-libc = { workspace = true }
-
-# The version bitdepth-engine already builds; WinMM is ~7 functions of it.
-[target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Media_Audio"] }
+# The system MIDI backends (MIT, the framework's).
+stave-midi.workspace = true
 
 [lints]
 workspace = true

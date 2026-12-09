@@ -8,16 +8,14 @@
 
 use std::sync::Arc;
 
-use windows_sys::Win32::Media::Audio::{
-    midiInClose, midiInGetID, midiInOpen, midiInReset, midiInStart, CALLBACK_FUNCTION, HMIDIIN,
+use super::ffi::{
+    midiInClose, midiInGetID, midiInOpen, midiInReset, midiInStart, Handle, CALLBACK_FUNCTION,
+    NO_ERROR,
 };
-use windows_sys::Win32::Media::MMSYSERR_NOERROR;
-
 use super::midi_in_proc::{midi_in_proc, DeviceState};
-use crate::channel::Sink;
 use crate::clock::host_now;
 use crate::hotplug;
-use crate::port::Port;
+use crate::port::{Deliver, Port};
 use crate::source::Source;
 
 /// How a [`Hub`] reaches the system's devices.
@@ -98,13 +96,13 @@ impl<O: Opener> Hub<O> {
     }
 }
 
-/// WinMM, delivering to one ring.
+/// WinMM, delivering to one port.
 pub(super) struct WinMm {
-    port: Arc<Port<Sink>>,
+    port: Arc<Port<Deliver>>,
 }
 
 impl WinMm {
-    pub(super) fn new(port: Port<Sink>) -> Self {
+    pub(super) fn new(port: Port<Deliver>) -> Self {
         Self {
             port: Arc::new(port),
         }
@@ -122,19 +120,19 @@ impl Opener for WinMm {
         let mut index = 0;
         // SAFETY: `handle` is open; `index` is a valid out-pointer.
         let status = unsafe { midiInGetID(device.handle, &mut index) };
-        (status == MMSYSERR_NOERROR).then_some(index)
+        (status == NO_ERROR).then_some(index)
     }
 }
 
 /// One started input device; dropping it stops and closes it.
 pub(super) struct Device {
-    handle: HMIDIIN,
+    handle: Handle,
     state: *mut DeviceState,
 }
 
 impl Device {
     /// Opens and starts device `index`, or returns WinMM's error code.
-    fn open(index: u32, id: u32, port: Arc<Port<Sink>>) -> Result<Device, u32> {
+    fn open(index: u32, id: u32, port: Arc<Port<Deliver>>) -> Result<Device, u32> {
         let state = Box::into_raw(Box::new(DeviceState::new(id, port)));
         let mut handle = std::ptr::null_mut();
         // SAFETY: `handle` is a valid out-pointer; `midi_in_proc` has the
@@ -149,7 +147,7 @@ impl Device {
                 CALLBACK_FUNCTION,
             )
         };
-        if status != MMSYSERR_NOERROR {
+        if status != NO_ERROR {
             // SAFETY: no handle refers to `state`; it is freed once.
             drop(unsafe { Box::from_raw(state) });
             return Err(status);
@@ -160,7 +158,7 @@ impl Device {
         unsafe { (*state).started(host_now()) };
         // SAFETY: `handle` is open.
         match unsafe { midiInStart(handle) } {
-            MMSYSERR_NOERROR => Ok(device),
+            NO_ERROR => Ok(device),
             status => Err(status),
         }
     }
@@ -183,8 +181,8 @@ impl Drop for Device {
 mod tests {
     use super::super::fake::{Did, Handle, System};
     use super::*;
-    use crate::channel::channel;
     use crate::named::named;
+    use crate::port::collect;
 
     /// An index no machine has a device at (and not `MIDI_MAPPER`, -1).
     const ABSENT: u32 = 1 << 20;
@@ -201,14 +199,14 @@ mod tests {
 
     #[test]
     fn a_device_that_is_gone_does_not_open() {
-        let (port, _rx) = channel();
+        let (port, _collected) = collect::port();
         // MMSYSERR_BADDEVICEID
         assert_eq!(Device::open(ABSENT, 1, Arc::new(port)).err(), Some(2));
     }
 
     #[test]
     fn sync_keeps_trying_a_device_it_cannot_open() {
-        let (port, rx) = channel();
+        let (port, collected) = collect::port();
         let mut hub = Hub::new(WinMm::new(port));
         let listed = [(
             ABSENT,
@@ -221,7 +219,7 @@ mod tests {
         hub.sync(&listed);
         assert!(hub.open.is_empty());
         hub.sync(&[]);
-        assert_eq!(rx.dropped(), 0);
+        assert_eq!(collected.lost(), 0);
     }
 
     #[test]
@@ -394,7 +392,7 @@ mod tests {
         // system's own account of where each open handle is. A device
         // another program holds may refuse (MMSYSERR_ALLOCATED, 4) and
         // nothing else.
-        let (port, _rx) = channel();
+        let (port, _collected) = collect::port();
         let winmm = WinMm::new(port);
         let listed = super::super::devices::devices();
         assert!(!listed.is_empty(), "no MIDI input device is connected");

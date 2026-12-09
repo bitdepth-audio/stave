@@ -503,10 +503,8 @@ dependencies = [
 name = "bitdepth-midi"
 version = "0.1.0"
 dependencies = [
- "alsa",
  "bitdepth-engine",
- "libc",
- "windows-sys 0.61.2",
+ "stave-midi",
 ]
 
 [[package]]
@@ -3472,6 +3470,14 @@ dependencies = [
  "serde",
  "stave-dsp",
  "thiserror 2.0.18",
+]
+
+[[package]]
+name = "stave-midi"
+version = "0.5.0"
+dependencies = [
+ "alsa",
+ "libc",
 ]
 
 [[package]]

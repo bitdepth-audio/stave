@@ -10,6 +10,15 @@ use std::cell::UnsafeCell;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 
+use crate::source::Source;
+
+/// What an input's port delivers to: `(source, time, message)`, as
+/// [`crate::Input::open`] documents.
+pub(crate) type Deliver = Box<dyn FnMut(u32, u64, [u8; 3]) + Send>;
+
+/// Which sources an input connects.
+pub(crate) type Wanted = Box<dyn Fn(&Source) -> bool + Send>;
+
 /// A `T` shared by callbacks that must not overlap.
 pub(crate) struct Port<T> {
     to: UnsafeCell<T>,
@@ -74,6 +83,47 @@ impl<T> Port<T> {
     /// dropped input).
     pub(crate) fn lose(&self) {
         self.lost.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+/// A port the backends' tests deliver to, and what reached it.
+#[cfg(test)]
+pub(crate) mod collect {
+    use super::*;
+    use std::sync::mpsc;
+
+    /// One delivery: `(source, time, message)`.
+    pub(crate) type Delivered = (u32, u64, [u8; 3]);
+
+    /// The receiving side of [`port`].
+    pub(crate) struct Collected {
+        delivered: mpsc::Receiver<Delivered>,
+        lost: Arc<AtomicU64>,
+    }
+
+    impl Collected {
+        /// Everything delivered since the last call, in order.
+        pub(crate) fn take(&self) -> Vec<Delivered> {
+            self.delivered.try_iter().collect()
+        }
+
+        pub(crate) fn lost(&self) -> u64 {
+            self.lost.load(Ordering::Relaxed)
+        }
+    }
+
+    /// A port whose deliveries are collected.
+    pub(crate) fn port() -> (Port<Deliver>, Collected) {
+        let (deliver, delivered) = mpsc::channel();
+        let lost = Arc::new(AtomicU64::new(0));
+        let deliver: Deliver = Box::new(move |source, time, message| {
+            let _ = deliver.send((source, time, message));
+        });
+        let collected = Collected {
+            delivered,
+            lost: lost.clone(),
+        };
+        (Port::new(deliver, lost, || {}), collected)
     }
 }
 
@@ -197,6 +247,23 @@ mod tests {
         assert_eq!(held(&port), [1, 2]);
         assert_eq!(lost.load(Ordering::Relaxed), 0);
         assert_eq!(signals.load(Ordering::Relaxed), 2);
+    }
+
+    #[test]
+    fn an_inputs_port_delivers_to_its_callback_in_order() {
+        let (port, collected) = collect::port();
+        port.with(0, |deliver| {
+            deliver(7, 100, [0x90, 60, 100]);
+            deliver(7, 101, [0x80, 60, 0]);
+            true
+        });
+        port.lose();
+        assert_eq!(
+            collected.take(),
+            [(7, 100, [0x90, 60, 100]), (7, 101, [0x80, 60, 0])]
+        );
+        assert_eq!(collected.take(), []);
+        assert_eq!(collected.lost(), 1);
     }
 
     #[test]

@@ -1,6 +1,6 @@
 //! Targets with no MIDI backend (wasm): the same API, never an input.
 
-use crate::channel::Receiver;
+use crate::port::{Deliver, Port, Wanted};
 use crate::source::Source;
 
 pub use crate::no_virtual_source::VirtualSource;
@@ -21,13 +21,17 @@ pub fn host_now() -> u64 {
 }
 
 /// Live MIDI input; never opens without a backend.
-pub struct Input {
+pub(crate) struct Input {
     _private: (),
 }
 
 impl Input {
     /// Always an error without a backend.
-    pub fn open() -> Result<(Input, Receiver), String> {
+    pub(crate) fn open(
+        _client: &str,
+        _wanted: Wanted,
+        _port: Port<Deliver>,
+    ) -> Result<Input, String> {
         Err("no MIDI backend for this platform".into())
     }
 }
