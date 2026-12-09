@@ -37,9 +37,22 @@ PROFILER_BIN = os.path.join(SCRIPT_DIR, "mac_profiler")
 BLOOM_BIN = os.path.join(REPO_ROOT, "target", "release", "bitdepth")
 
 ABLETON_APP = "/Applications/Ableton Live 12 Suite.app"
-ABLETON_PREFS_DIR = os.path.expanduser("~/Library/Preferences/Ableton/Live 12.4.16")
+
+
+def ableton_prefs_dir() -> str:
+    """The preferences folder of the installed Live: `Live <version>`, read from the app."""
+    r = subprocess.run(
+        ["defaults", "read", os.path.join(ABLETON_APP, "Contents", "Info"), "CFBundleShortVersionString"],
+        capture_output=True, text=True, check=False,
+    )
+    version = r.stdout.split()[0] if r.stdout.split() else "unknown"
+    return os.path.expanduser(f"~/Library/Preferences/Ableton/Live {version}")
+
+
+ABLETON_PREFS_DIR = ableton_prefs_dir()
 ABLETON_PREFS_CFG = os.path.join(ABLETON_PREFS_DIR, "Preferences.cfg")
 ABLETON_LOG = os.path.join(ABLETON_PREFS_DIR, "Log.txt")
+ABLETON_PROC = "/Ableton Live 12 Suite.app/Contents/MacOS/Live"
 
 DEFAULT_MIDI_PLUGIN = "Serum 2"
 DEFAULT_MIDI_UID = "56534558667350736572756d20320000"
@@ -70,33 +83,6 @@ def set_system_mute(muted: bool) -> None:
     run_cmd(["osascript", "-e", f"set volume {flag}"], check=False)
 
 
-def lookup_ableton_vst3_uid(plugin_name: str) -> str:
-    """Resolve a VST3 plugin's 32-hex UID from Ableton's PluginScanDb.txt by name."""
-    db_path = os.path.join(ABLETON_PREFS_DIR, "PluginScanDb.txt")
-    if not os.path.exists(db_path):
-        raise RuntimeError(f"Ableton PluginScanDb.txt not found at {db_path}")
-    target = plugin_name.lower()
-    best = None
-    with open(db_path, "r", errors="replace") as f:
-        for line in f:
-            if "device:vst3:" not in line:
-                continue
-            # Format: idx,file_idx,"device:vst3:kind:xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx","Name",...
-            parts = line.split('"')
-            if len(parts) < 4:
-                continue
-            dev_uri = parts[1]
-            name = parts[3]
-            if name.lower() == target:
-                uid = dev_uri.split(":")[-1].replace("-", "")
-                return uid
-            if target in name.lower() and best is None:
-                best = dev_uri.split(":")[-1].replace("-", "")
-    if best:
-        return best
-    raise RuntimeError(f"VST3 plugin {plugin_name!r} not found in Ableton PluginScanDb.txt")
-
-
 def ensure_tools_and_assets(sample_rate: int, args: argparse.Namespace) -> dict:
     if not os.path.exists(PROFILER_BIN):
         log("Compiling mac_profiler...")
@@ -105,6 +91,9 @@ def ensure_tools_and_assets(sample_rate: int, args: argparse.Namespace) -> dict:
     assets_dir = os.path.join(WORK_DIR, "assets")
     r = run_cmd([sys.executable, os.path.join(SCRIPT_DIR, "assets.py"), "--out-dir", assets_dir, "--sample-rate", str(sample_rate)])
     assets = json.loads(r.stdout)
+
+    if not args.ableton:
+        return assets
 
     ableton_dir = os.path.join(WORK_DIR, "ableton")
     os.makedirs(ableton_dir, exist_ok=True)
@@ -266,17 +255,16 @@ def ableton_toggle_play() -> None:
     run_cmd(["osascript", "-e", script], check=False)
 
 
-def run_ableton_bench(als_path: str, sample_rate: int, buffer_frames: int, idle_s: float, warmup_s: float, play_s: float, expected_plugins: int) -> dict:
-    kill_ableton()
-    # Remove CrashRecoveryInfo.cfg so Ableton never blocks on a crash-recovery modal
-    crash_rec = os.path.join(ABLETON_PREFS_DIR, "CrashRecoveryInfo.cfg")
-    if os.path.exists(crash_rec):
-        try:
-            os.remove(crash_rec)
-        except OSError:
-            pass
+def run_ableton_bench(als_path: str, sample_rate: int, buffer_frames: int, idle_s: float, warmup_s: float, play_s: float, expected_plugins: int, patch_prefs: bool) -> dict:
+    # Only a Live this bench started is ever quit, and a pending crash recovery is the
+    # owner's unsaved work: both stop the run instead of being cleared away.
+    if find_pid_by_name(ABLETON_PROC) is not None:
+        raise RuntimeError("Ableton Live is already running: quit it by hand, the bench will not")
+    if os.path.exists(os.path.join(ABLETON_PREFS_DIR, "CrashRecoveryInfo.cfg")):
+        raise RuntimeError(f"Ableton has a crash recovery pending in {ABLETON_PREFS_DIR}: resolve it by hand")
 
-    patch_ableton_prefs(sample_rate, buffer_frames)
+    if patch_prefs:
+        patch_ableton_prefs(sample_rate, buffer_frames)
     log_start = os.path.getsize(ABLETON_LOG) if os.path.exists(ABLETON_LOG) else 0
 
     log(f"Launching Ableton Live 12 ({os.path.basename(als_path)}, {buffer_frames} fr @ {sample_rate} Hz, {expected_plugins} plugins)...")
@@ -309,6 +297,10 @@ def run_ableton_bench(als_path: str, sample_rate: int, buffer_frames: int, idle_
     if tail.count("VST3: Restored:") < expected_plugins:
         kill_ableton()
         raise RuntimeError(f"Ableton only restored {tail.count('VST3: Restored:')}/{expected_plugins} plugins!")
+    in_force = (audio_info.get("sample_rate"), audio_info.get("buffer_frames"))
+    if in_force != (sample_rate, buffer_frames):
+        kill_ableton()
+        raise RuntimeError(f"Ableton runs at {in_force}, not the asked {(sample_rate, buffer_frames)}: not the same workload")
 
     # Wait until initial plugin load CPU burst settles
     settle_deadline = time.monotonic() + 15.0
@@ -396,9 +388,31 @@ def resolve_bloom_plugin_id(base: str, plugin_name: str, prefer_format: str = "V
     return matches[0]["id"]
 
 
+def meters_peak_db(meters) -> float | None:
+    """The loudest level anywhere in `/api/meters` (dB), or None when it reports no number."""
+    found: list[float] = []
+
+    def walk(v) -> None:
+        if isinstance(v, dict):
+            for x in v.values():
+                walk(x)
+        elif isinstance(v, list):
+            for x in v:
+                walk(x)
+        elif isinstance(v, (int, float)) and not isinstance(v, bool):
+            found.append(float(v))
+
+    walk(meters)
+    return max(found) if found else None
+
+
 def run_bloom_bench(
     scene: str,
     headless: bool,
+    label: str,
+    bloom_bin: str,
+    port: int,
+    sample_rate: int,
     assets: dict,
     buffer_frames: int,
     idle_s: float,
@@ -409,8 +423,7 @@ def run_bloom_bench(
     midi_tracks_n: int = 5,
     audio_tracks_n: int = 5,
 ) -> dict:
-    mode_name = "bloom-headless" if headless else "bloom-gui"
-    port = 7359
+    mode_name = f"{label}-headless" if headless else f"{label}-gui"
     base = f"http://127.0.0.1:{port}"
 
     tmp_root = tempfile.mkdtemp(prefix=f"bloom-bench-{scene}-")
@@ -420,7 +433,7 @@ def run_bloom_bench(
     os.makedirs(project_dir, exist_ok=True)
 
     cmd = [
-        BLOOM_BIN, "open",
+        bloom_bin, "open",
         "--buffer", str(buffer_frames),
         "--port", str(port),
         "--profile", profile_dir,
@@ -488,6 +501,12 @@ def run_bloom_bench(
             "output_device": dev.get("output", ""),
         }
         log(f"  {mode_name} loaded in {load_s:.2f}s (pid={proc.pid}, audio={audio_info})")
+        in_force = (audio_info["sample_rate"], audio_info["buffer_frames"])
+        if in_force != (sample_rate, buffer_frames):
+            raise RuntimeError(f"{mode_name} runs at {in_force}, not the asked {(sample_rate, buffer_frames)}: not the same workload")
+        plugins_loaded = sum(len(t.get("plugins", [])) for t in st.get("tracks", []))
+        if len(st.get("tracks", [])) != n_midi + n_audio or plugins_loaded != n_midi + n_audio:
+            raise RuntimeError(f"{mode_name} holds {len(st.get('tracks', []))} tracks and {plugins_loaded} plugins, not {n_midi + n_audio} of each")
 
         # 1. Measure Idle (stopped)
         http_req(base, "POST", "/api/perf")
@@ -501,12 +520,19 @@ def run_bloom_bench(
         http_req(base, "POST", "/api/play")
         time.sleep(warmup_s)
         http_req(base, "POST", "/api/perf")
+        pos0 = http_req(base, "GET", "/api/state").get("position")
         play_stats = profile_pid(proc.pid, play_s, 250)
         play_perf = http_req(base, "GET", "/api/perf")
+        after = http_req(base, "GET", "/api/state")
+        peak_db = meters_peak_db(http_req(base, "GET", "/api/meters"))
+        if after.get("busy") != "playing" or after.get("position") == pos0:
+            raise RuntimeError(f"{mode_name} was not playing through the measurement (busy={after.get('busy')!r}, position {pos0} -> {after.get('position')})")
 
         http_req(base, "POST", "/api/stop")
         return {
             "daw": mode_name,
+            "meters_peak_db": peak_db,
+            "error": after.get("error"),
             "load_s": round(load_s, 2),
             "audio": audio_info,
             "idle": idle_stats,
@@ -523,108 +549,99 @@ def run_bloom_bench(
         shutil.rmtree(tmp_root, ignore_errors=True)
 
 
+METRICS = [
+    ("Play total CPU mean %", ["play", "cpu_mean_pct"]),
+    ("Play total CPU p95 %", ["play", "cpu_p95_pct"]),
+    ("Play total CPU max %", ["play", "cpu_max_pct"]),
+    ("RT threads CPU %", ["play", "rt_audio_cpu_pct"]),
+    ("RT hottest thread %", ["play", "rt_max_thread_pct"]),
+    ("Main/UI thread CPU %", ["play", "main_ui_cpu_pct"]),
+    ("Idle (stopped) CPU %", ["idle", "cpu_mean_pct"]),
+    ("Idle main/UI CPU %", ["idle", "main_ui_cpu_pct"]),
+    ("Idle wake-ups /s", ["idle", "pkg_idle_wkups_per_sec"]),
+    ("Memory footprint MB", ["play", "phys_footprint_mb"]),
+    ("RSS MB", ["play", "rss_mb"]),
+    ("Threads", ["play", "thread_count"]),
+    ("Context switches /s", ["play", "csw_per_sec"]),
+    ("Wake-ups /s", ["play", "pkg_idle_wkups_per_sec"]),
+    ("Load time s", ["load_s"]),
+    ("Callback mean % (own)", ["play_perf", "mean"]),
+    ("Callback p99.9 % (own)", ["play_perf", "p999"]),
+    ("Callback max % (own)", ["play_perf", "max"]),
+    ("Late blocks (own)", ["play_perf", "late_blocks"]),
+    ("Meter peak dB (own)", ["meters_peak_db"]),
+]
+
+
+def metric(run: dict, path: list[str]) -> float | None:
+    cur = run
+    for k in path:
+        if not isinstance(cur, dict) or k not in cur:
+            return None
+        cur = cur[k]
+    if not isinstance(cur, (int, float)):
+        return None
+    return float(cur) * (100.0 if path[0] == "play_perf" and path[1] != "late_blocks" else 1.0)
+
+
+def median_spread(vals: list[float]) -> tuple[float, float, float]:
+    v = sorted(vals)
+    n = len(v)
+    med = v[n // 2] if n % 2 else (v[n // 2 - 1] + v[n // 2]) / 2.0
+    return med, v[0], v[-1]
+
+
 def print_comparison_table(results: dict) -> None:
-    print("\n" + "=" * 116)
-    print("  ABLETON LIVE 12 SUITE vs BLOOM — HEAD-TO-HEAD PERFORMANCE BENCHMARK")
-    print("=" * 116)
-
-    for key, entry in results["runs"].items():
-        buf = entry["buffer_frames"]
-        scene = entry["scene"]
+    """Per scene and buffer: each DAW's median over the rounds with its [min..max]."""
+    for entry in results["runs"].values():
         daws = entry["daws"]
-        print(f"\n>>> Scene: {scene.upper()}  |  Buffer: {buf} frames @ {results['sample_rate']} Hz")
-        hdr = f"{'Metric':<28} {'Ableton GUI':>14} {'Bloom GUI':>14} {'Bloom Headless':>15} {'Bloom vs Ableton':>20}"
-        print(hdr)
-        print("-" * len(hdr))
-
-        ab = daws.get("ableton")
-        bg = daws.get("bloom-gui")
-        bh = daws.get("bloom-headless")
-
-        def get_val(d: dict | None, path: list[str]) -> float | None:
-            cur = d
-            for k in path:
-                if not isinstance(cur, dict) or k not in cur:
-                    return None
-                cur = cur[k]
-            return float(cur) if isinstance(cur, (int, float)) else None
-
-        metrics = [
-            ("Play Total CPU mean (%)", ["play", "cpu_mean_pct"], "%", True),
-            ("Play Total CPU p95 (%)", ["play", "cpu_p95_pct"], "%", True),
-            ("Play Total CPU max (%)", ["play", "cpu_max_pct"], "%", True),
-            ("RT Audio Threads CPU (%)", ["play", "rt_audio_cpu_pct"], "%", True),
-            ("RT Hottest Thread CPU (%)", ["play", "rt_max_thread_pct"], "%", True),
-            ("Main / UI Thread CPU (%)", ["play", "main_ui_cpu_pct"], "%", True),
-            ("Idle Stopped CPU (%)", ["idle", "cpu_mean_pct"], "%", True),
-            ("Physical Memory (MB)", ["play", "phys_footprint_mb"], "MB", True),
-            ("RSS Memory (MB)", ["play", "rss_mb"], "MB", True),
-            ("Thread Count", ["play", "thread_count"], "", True),
-            ("Context Switches (/s)", ["play", "csw_per_sec"], "/s", True),
-            ("Pkg Idle Wakeups (/s)", ["play", "pkg_idle_wkups_per_sec"], "/s", True),
-            ("Project Load Time (s)", ["load_s"], "s", True),
-        ]
-
-        for label, path, unit, lower_is_better in metrics:
-            v_ab = get_val(ab, path)
-            v_bg = get_val(bg, path)
-            v_bh = get_val(bh, path)
-
-            def fmt(v: float | None) -> str:
-                if v is None:
-                    return "-"
-                return f"{v:.1f}{unit}" if unit in ("%", "MB", "/s") else (f"{v:.2f}{unit}" if unit == "s" else f"{v:.0f}")
-
-            delta_str = "-"
-            if v_ab is not None and v_bg is not None and v_ab > 0:
-                pct = (v_bg - v_ab) / v_ab * 100.0
-                win = (v_bg < v_ab) if lower_is_better else (v_bg > v_ab)
-                tag = "WIN " if win else "LOSS"
-                delta_str = f"{tag} {pct:+.1f}%"
-            print(f"{label:<28} {fmt(v_ab):>14} {fmt(v_bg):>14} {fmt(v_bh):>15} {delta_str:>20}")
-
-        # Print Bloom internal /api/perf breakdown
-        for label, d in [("Bloom GUI /api/perf", bg), ("Bloom Headless /api/perf", bh)]:
-            if d and isinstance(d.get("play_perf"), dict):
-                p = d["play_perf"]
-                print(
-                    f"  {label}: util mean={p.get('mean', 0)*100:.1f}% p99={p.get('p99', 0)*100:.1f}% "
-                    f"p99.9={p.get('p999', 0)*100:.1f}% max={p.get('max', 0)*100:.1f}%  "
-                    f"late={p.get('late_blocks', 0)}/{p.get('blocks', 0)}  overloads={p.get('overloads', 0)}"
-                )
-
-    print("=" * 116 + "\n")
+        print(f"\n### {entry['scene']} | {entry['buffer_frames']} frames @ {results['sample_rate']} Hz | {results['rounds']} rounds, median [min..max]")
+        print("| metric | " + " | ".join(daws) + " |")
+        print("|---|" + "---|" * len(daws))
+        for label, path in METRICS:
+            cells = []
+            for rounds in daws.values():
+                vals = [m for m in (metric(r, path) for r in rounds) if m is not None]
+                if not vals:
+                    cells.append("-")
+                    continue
+                med, lo, hi = median_spread(vals)
+                cells.append(f"{med:.2f} [{lo:.2f}..{hi:.2f}]")
+            print(f"| {label} | " + " | ".join(cells) + " |")
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="Ableton Live 12 vs Bloom repeatable performance benchmark")
     ap.add_argument("--buffers", type=int, nargs="+", default=[128, 64])
     ap.add_argument("--scenes", choices=["midi5", "audio5", "combined10"], nargs="+", default=["midi5", "audio5", "combined10"])
-    ap.add_argument("--daws", choices=["ableton", "bloom-gui", "bloom-headless"], nargs="+", default=["ableton", "bloom-gui", "bloom-headless"])
+    ap.add_argument("--ableton", action="store_true", help="Measure Ableton Live too")
+    ap.add_argument("--ableton-patch-prefs", action="store_true",
+                    help="Let the bench write the buffer size and sample rate into Live's Preferences.cfg (restored after); "
+                         "without it Live must already be set to them")
+    ap.add_argument("--bloom", action="append", default=[], metavar="LABEL=PATH",
+                    help="A Bloom build to measure (repeatable); default bloom=target/release/bitdepth")
+    ap.add_argument("--modes", choices=["gui", "headless"], nargs="+", default=["gui", "headless"])
+    ap.add_argument("--bloom-port", type=int, default=7359)
+    ap.add_argument("--rounds", type=int, default=3, help="Rounds, each running every DAW once in turn")
     ap.add_argument("--sample-rate", type=int, default=48000)
     ap.add_argument("--idle-seconds", type=float, default=4.0)
     ap.add_argument("--warmup-seconds", type=float, default=3.0)
     ap.add_argument("--play-seconds", type=float, default=10.0)
     ap.add_argument("--midi-plugin", default=DEFAULT_MIDI_PLUGIN)
-    ap.add_argument("--midi-uid", default=None, help="Optional 32-hex VST3 UID (auto-resolved from Ableton PluginScanDb.txt if omitted)")
+    ap.add_argument("--midi-uid", default=DEFAULT_MIDI_UID, help="32-hex VST3 UID of the MIDI plugin (for the Live set)")
     ap.add_argument("--audio-plugin", default=DEFAULT_AUDIO_PLUGIN)
-    ap.add_argument("--audio-uid", default=None, help="Optional 32-hex VST3 UID (auto-resolved from Ableton PluginScanDb.txt if omitted)")
+    ap.add_argument("--audio-uid", default=DEFAULT_AUDIO_UID, help="32-hex VST3 UID of the audio plugin (for the Live set)")
     ap.add_argument("--midi-channels", type=int, default=5, help="Number of independent MIDI channels")
     ap.add_argument("--audio-channels", type=int, default=5, help="Number of independent Audio channels")
     ap.add_argument("--tag", default="run")
     args = ap.parse_args()
 
-    if args.midi_uid is None:
-        args.midi_uid = lookup_ableton_vst3_uid(args.midi_plugin)
-    if args.audio_uid is None:
-        args.audio_uid = lookup_ableton_vst3_uid(args.audio_plugin)
-
+    blooms = dict(b.split("=", 1) for b in args.bloom) or {"bloom": BLOOM_BIN}
     os.makedirs(RESULTS_DIR, exist_ok=True)
     assets = ensure_tools_and_assets(args.sample_rate, args)
 
-    # Back up Ableton Preferences.cfg & system mute state
     prefs_backup = None
-    if "ableton" in args.daws and os.path.exists(ABLETON_PREFS_CFG):
+    if args.ableton and args.ableton_patch_prefs:
         prefs_backup = os.path.join(WORK_DIR, "Preferences.cfg.backup")
         shutil.copy2(ABLETON_PREFS_CFG, prefs_backup)
 
@@ -635,58 +652,50 @@ def main() -> None:
         "timestamp": datetime.datetime.now().isoformat(),
         "tag": args.tag,
         "sample_rate": args.sample_rate,
+        "rounds": args.rounds,
         "midi_plugin": args.midi_plugin,
         "audio_plugin": args.audio_plugin,
+        "blooms": blooms,
         "runs": {},
     }
 
     try:
         for buf in args.buffers:
             for scene in args.scenes:
-                run_key = f"{scene}_{buf}fr"
                 entry = {"scene": scene, "buffer_frames": buf, "daws": {}}
-                results["runs"][run_key] = entry
-
-                if "ableton" in args.daws:
-                    expected_plugins = (
-                        args.midi_channels if scene == "midi5"
-                        else args.audio_channels if scene == "audio5"
-                        else args.midi_channels + args.audio_channels
-                    )
-                    entry["daws"]["ableton"] = run_ableton_bench(
-                        assets["als_files"][scene],
-                        args.sample_rate,
-                        buf,
-                        args.idle_seconds,
-                        args.warmup_seconds,
-                        args.play_seconds,
-                        expected_plugins,
-                    )
-                if "bloom-gui" in args.daws:
-                    entry["daws"]["bloom-gui"] = run_bloom_bench(
-                        scene, False, assets, buf,
-                        args.idle_seconds, args.warmup_seconds, args.play_seconds,
-                        args.midi_plugin, args.audio_plugin,
-                        args.midi_channels, args.audio_channels,
-                    )
-                if "bloom-headless" in args.daws:
-                    entry["daws"]["bloom-headless"] = run_bloom_bench(
-                        scene, True, assets, buf,
-                        args.idle_seconds, args.warmup_seconds, args.play_seconds,
-                        args.midi_plugin, args.audio_plugin,
-                        args.midi_channels, args.audio_channels,
-                    )
+                results["runs"][f"{scene}_{buf}fr"] = entry
+                expected_plugins = (
+                    args.midi_channels if scene == "midi5"
+                    else args.audio_channels if scene == "audio5"
+                    else args.midi_channels + args.audio_channels
+                )
+                for _ in range(args.rounds):
+                    if args.ableton:
+                        entry["daws"].setdefault("ableton", []).append(run_ableton_bench(
+                            assets["als_files"][scene], args.sample_rate, buf,
+                            args.idle_seconds, args.warmup_seconds, args.play_seconds,
+                            expected_plugins, args.ableton_patch_prefs,
+                        ))
+                    for headless in [m == "headless" for m in args.modes]:
+                        for label, path in blooms.items():
+                            run = run_bloom_bench(
+                                scene, headless, label, path, args.bloom_port, args.sample_rate,
+                                assets, buf,
+                                args.idle_seconds, args.warmup_seconds, args.play_seconds,
+                                args.midi_plugin, args.audio_plugin,
+                                args.midi_channels, args.audio_channels,
+                            )
+                            entry["daws"].setdefault(run["daw"], []).append(run)
     finally:
         set_system_mute(was_muted)
         if prefs_backup and os.path.exists(prefs_backup):
             shutil.copy2(prefs_backup, ABLETON_PREFS_CFG)
             log("Restored original Ableton Preferences.cfg")
-
-    ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-    out_json = os.path.join(RESULTS_DIR, f"{ts}_{args.tag}.json")
-    with open(out_json, "w") as f:
-        json.dump(results, f, indent=2)
-    log(f"Saved results to {out_json}")
+        ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+        out_json = os.path.join(RESULTS_DIR, f"{ts}_{args.tag}.json")
+        with open(out_json, "w") as f:
+            json.dump(results, f, indent=2)
+        log(f"Saved results to {out_json}")
     print_comparison_table(results)
     # Every dimension's direction against the run before this one.
     subprocess.run([sys.executable, os.path.join(SCRIPT_DIR, "verdict.py"), out_json], check=False)
