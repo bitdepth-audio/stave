@@ -13,6 +13,8 @@ project load time), plus Bloom's internal CoreAudio callback utilization (/api/p
 At the end, verdict.py gives every dimension's direction against the run before.
 """
 
+from __future__ import annotations
+
 import argparse
 import datetime
 import json
@@ -388,22 +390,33 @@ def resolve_bloom_plugin_id(base: str, plugin_name: str, prefer_format: str = "V
     return matches[0]["id"]
 
 
-def meters_peak_db(meters) -> float | None:
-    """The loudest level anywhere in `/api/meters` (dB), or None when it reports no number."""
-    found: list[float] = []
+def meters_while_playing(base: str, tracks: int) -> dict:
+    """The main meter's peak over a second of `/api/meters` (linear), and how many tracks showed signal."""
+    main, sounding = 0.0, set()
+    for _ in range(10):
+        m = http_req(base, "GET", "/api/meters")
+        main = max(main, float(m.get("main", 0.0)))
+        sounding |= {k for k, v in m.get("tracks", {}).items() if v > 0.0}
+        time.sleep(0.1)
+    if main <= 0.0 or len(sounding) != tracks:
+        raise RuntimeError(f"not making sound: main meter {main}, {len(sounding)} of {tracks} tracks with signal")
+    return {"main": main, "tracks_sounding": len(sounding)}
 
-    def walk(v) -> None:
-        if isinstance(v, dict):
-            for x in v.values():
-                walk(x)
-        elif isinstance(v, list):
-            for x in v:
-                walk(x)
-        elif isinstance(v, (int, float)) and not isinstance(v, bool):
-            found.append(float(v))
 
-    walk(meters)
-    return max(found) if found else None
+def new_track_id(base: str, known: set[int]) -> int:
+    """The id of the track just made: the one `known` does not hold yet (tracks are not listed in order of making)."""
+    st = wait_bloom_not_busy(base)
+    (tid,) = {t["id"] for t in st["tracks"]} - known
+    known.add(tid)
+    return tid
+
+
+def wait_for_quiet(max_load: float, deadline: float) -> None:
+    """Block until the machine's 1-minute load is under `max_load`: a busy machine is not measured."""
+    while os.getloadavg()[0] >= max_load:
+        if time.monotonic() > deadline:
+            raise RuntimeError(f"machine load stayed at or above {max_load} (now {os.getloadavg()[0]:.1f})")
+        time.sleep(10.0)
 
 
 def run_bloom_bench(
@@ -442,7 +455,8 @@ def run_bloom_bench(
     if headless:
         cmd.append("--headless")
 
-    log(f"Launching {mode_name} ({scene}, {buffer_frames} fr)...")
+    load_avg = os.getloadavg()[0]
+    log(f"Launching {mode_name} ({scene}, {buffer_frames} fr, machine load {load_avg:.1f})...")
     t0 = time.monotonic()
     proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
 
@@ -457,8 +471,6 @@ def run_bloom_bench(
         http_req(base, "POST", "/api/mixer?track=main&limiter=off&volume=0")
         http_req(base, "POST", "/api/transport?bpm=120&num=4&den=4&loop=on&loop_start=0&loop_len=32&metronome=off")
 
-        midi_pid = resolve_bloom_plugin_id(base, midi_plugin_name, "Vst3")
-        audio_pid = resolve_bloom_plugin_id(base, audio_plugin_name, "Vst3")
 
         with open(assets["midi_json"]) as f:
             midi_data = json.load(f)
@@ -467,14 +479,16 @@ def run_bloom_bench(
             for n in midi_data["notes"]
         )
 
+        known: set[int] = set()
         n_midi = midi_tracks_n if scene in ("midi5", "combined10") else 0
         n_audio = audio_tracks_n if scene in ("audio5", "combined10") else 0
+        midi_pid = resolve_bloom_plugin_id(base, midi_plugin_name, "Vst3") if n_midi else ""
+        audio_pid = resolve_bloom_plugin_id(base, audio_plugin_name, "Vst3") if n_audio else ""
 
         # Create 5 MIDI tracks + notes + Serum 2 VST3
         for i in range(n_midi):
             http_req(base, "POST", "/api/track?kind=midi")
-            st = wait_bloom_not_busy(base)
-            tid = st["tracks"][-1]["id"]
+            tid = new_track_id(base, known)
             http_req(base, "POST", f"/api/rename?track={tid}&name={urllib.parse.quote(f'MIDI {i+1}')}")
             http_req(base, "POST", f"/api/midi?track={tid}&start=0&beats=32&notes={urllib.parse.quote(notes_param)}")
             http_req(base, "POST", f"/api/plugin?track={tid}&add={urllib.parse.quote(midi_pid)}")
@@ -484,8 +498,7 @@ def run_bloom_bench(
         wav_q = urllib.parse.quote(assets["wav"])
         for i in range(n_audio):
             http_req(base, "POST", "/api/track?kind=audio")
-            st = wait_bloom_not_busy(base)
-            tid = st["tracks"][-1]["id"]
+            tid = new_track_id(base, known)
             http_req(base, "POST", f"/api/rename?track={tid}&name={urllib.parse.quote(f'Audio {i+1}')}")
             http_req(base, "POST", f"/api/import?track={tid}&file={wav_q}&beat=0")
             wait_bloom_not_busy(base)
@@ -504,11 +517,12 @@ def run_bloom_bench(
         in_force = (audio_info["sample_rate"], audio_info["buffer_frames"])
         if in_force != (sample_rate, buffer_frames):
             raise RuntimeError(f"{mode_name} runs at {in_force}, not the asked {(sample_rate, buffer_frames)}: not the same workload")
-        plugins_loaded = sum(len(t.get("plugins", [])) for t in st.get("tracks", []))
+        plugins_loaded = sum(len(t.get("inserts", [])) for t in st.get("tracks", []))
         if len(st.get("tracks", [])) != n_midi + n_audio or plugins_loaded != n_midi + n_audio:
             raise RuntimeError(f"{mode_name} holds {len(st.get('tracks', []))} tracks and {plugins_loaded} plugins, not {n_midi + n_audio} of each")
 
-        # 1. Measure Idle (stopped)
+        # 1. Measure Idle (stopped), once the launch has settled (Live gets the same pause)
+        time.sleep(2.0)
         http_req(base, "POST", "/api/perf")
         log(f"  Measuring {mode_name} idle ({idle_s:.0f}s)...")
         idle_stats = profile_pid(proc.pid, idle_s, 250)
@@ -524,14 +538,15 @@ def run_bloom_bench(
         play_stats = profile_pid(proc.pid, play_s, 250)
         play_perf = http_req(base, "GET", "/api/perf")
         after = http_req(base, "GET", "/api/state")
-        peak_db = meters_peak_db(http_req(base, "GET", "/api/meters"))
+        meters = meters_while_playing(base, n_midi + n_audio)
         if after.get("busy") != "playing" or after.get("position") == pos0:
             raise RuntimeError(f"{mode_name} was not playing through the measurement (busy={after.get('busy')!r}, position {pos0} -> {after.get('position')})")
 
         http_req(base, "POST", "/api/stop")
         return {
             "daw": mode_name,
-            "meters_peak_db": peak_db,
+            "load_avg_1m": load_avg,
+            "meters": meters,
             "error": after.get("error"),
             "load_s": round(load_s, 2),
             "audio": audio_info,
@@ -569,7 +584,8 @@ METRICS = [
     ("Callback p99.9 % (own)", ["play_perf", "p999"]),
     ("Callback max % (own)", ["play_perf", "max"]),
     ("Late blocks (own)", ["play_perf", "late_blocks"]),
-    ("Meter peak dB (own)", ["meters_peak_db"]),
+    ("Main meter peak, linear (own)", ["meters", "main"]),
+    ("Machine load at start", ["load_avg_1m"]),
 ]
 
 
@@ -622,6 +638,8 @@ def main() -> None:
                     help="A Bloom build to measure (repeatable); default bloom=target/release/bitdepth")
     ap.add_argument("--modes", choices=["gui", "headless"], nargs="+", default=["gui", "headless"])
     ap.add_argument("--bloom-port", type=int, default=7359)
+    ap.add_argument("--max-load", type=float, default=3.0, help="Each run waits for the 1-minute load to be under this")
+    ap.add_argument("--load-wait-minutes", type=float, default=60.0, help="How long the whole bench may wait for that, in all")
     ap.add_argument("--rounds", type=int, default=3, help="Rounds, each running every DAW once in turn")
     ap.add_argument("--sample-rate", type=int, default=48000)
     ap.add_argument("--idle-seconds", type=float, default=4.0)
@@ -659,6 +677,7 @@ def main() -> None:
         "runs": {},
     }
 
+    quiet_deadline = time.monotonic() + args.load_wait_minutes * 60.0
     try:
         for buf in args.buffers:
             for scene in args.scenes:
@@ -671,6 +690,7 @@ def main() -> None:
                 )
                 for _ in range(args.rounds):
                     if args.ableton:
+                        wait_for_quiet(args.max_load, quiet_deadline)
                         entry["daws"].setdefault("ableton", []).append(run_ableton_bench(
                             assets["als_files"][scene], args.sample_rate, buf,
                             args.idle_seconds, args.warmup_seconds, args.play_seconds,
@@ -678,14 +698,21 @@ def main() -> None:
                         ))
                     for headless in [m == "headless" for m in args.modes]:
                         for label, path in blooms.items():
-                            run = run_bloom_bench(
-                                scene, headless, label, path, args.bloom_port, args.sample_rate,
-                                assets, buf,
-                                args.idle_seconds, args.warmup_seconds, args.play_seconds,
-                                args.midi_plugin, args.audio_plugin,
-                                args.midi_channels, args.audio_channels,
-                            )
-                            entry["daws"].setdefault(run["daw"], []).append(run)
+                            name = f"{label}-{'headless' if headless else 'gui'}"
+                            try:
+                                wait_for_quiet(args.max_load, quiet_deadline)
+                                run = run_bloom_bench(
+                                    scene, headless, label, path, args.bloom_port, args.sample_rate,
+                                    assets, buf,
+                                    args.idle_seconds, args.warmup_seconds, args.play_seconds,
+                                    args.midi_plugin, args.audio_plugin,
+                                    args.midi_channels, args.audio_channels,
+                                )
+                            except (RuntimeError, urllib.error.URLError) as e:
+                                # A build that cannot run the scene is a result too: it is recorded, not measured.
+                                log(f"  {name} FAILED: {e}")
+                                run = {"daw": name, "failed": str(e)}
+                            entry["daws"].setdefault(name, []).append(run)
     finally:
         set_system_mute(was_muted)
         if prefs_backup and os.path.exists(prefs_backup):
