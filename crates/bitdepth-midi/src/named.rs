@@ -1,4 +1,4 @@
-//! Source IDs where the system has none (WinMM): a
+//! Source IDs where the system has none (WinMM, the ALSA sequencer): a
 //! hash of the display name, so a keyboard keeps its ID across replugs
 //! and reboots although its device index or client number changes.
 

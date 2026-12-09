@@ -7,8 +7,9 @@ pub struct Message {
     pub source: u32,
     /// Host time in [`crate::host_now`]'s ticks. macOS: the packet's
     /// timestamp, or the time the read callback ran when the sender left
-    /// it zero. Windows: the driver's millisecond timestamp. Convert
-    /// with [`crate::host_to_nanos`].
+    /// it zero. Windows: the driver's millisecond timestamp. Linux: the
+    /// time the read thread took the event. Convert with
+    /// [`crate::host_to_nanos`].
     pub time: u64,
     /// What the message says.
     pub kind: Kind,

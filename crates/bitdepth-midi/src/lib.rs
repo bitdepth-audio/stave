@@ -16,13 +16,17 @@
 //! |-|-|-|-|-|
 //! | macOS: CoreMIDI | endpoints | setup notifications | the packet's `mach_absolute_time` stamp | yes |
 //! | Windows: WinMM | `midiIn` devices | the device list, read once a second | the driver's millisecond stamp on the monotonic clock | no (WinMM has none) |
+//! | Linux: ALSA sequencer | readable ports | port announcements | arrival at the read thread, monotonic clock | yes |
 //!
-//! Elsewhere (Linux, wasm) the same items exist; [`sources`] is empty and
+//! Elsewhere (wasm) the same items exist; [`sources`] is empty and
 //! [`Input::open`] / [`VirtualSource::new`] return an error.
 
 // Without a backend the parser and channel still build and test, but
 // only the tests use them.
-#![cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
+#![cfg_attr(
+    not(any(target_os = "macos", target_os = "windows", target_os = "linux")),
+    allow(dead_code)
+)]
 
 mod channel;
 mod message;
@@ -39,17 +43,23 @@ mod win;
 #[cfg(target_os = "windows")]
 use win as platform;
 
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+use linux as platform;
+
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
 mod stub;
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
 use stub as platform;
 
-// What WinMM lacks: a host clock of its own and a stable source ID.
-#[cfg(target_os = "windows")]
+// What WinMM and the ALSA sequencer both lack: a host clock of their
+// own and a stable source ID.
+#[cfg(any(target_os = "windows", target_os = "linux"))]
 mod clock;
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", target_os = "linux"))]
 mod named;
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 mod no_virtual_source;
 
 pub use channel::Receiver;

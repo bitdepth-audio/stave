@@ -5,7 +5,7 @@
 pub struct Source {
     /// Stable across replugs and reboots; the same value as
     /// [`crate::Message::source`]. macOS: `kMIDIPropertyUniqueID`.
-    /// Windows: a hash of the name.
+    /// Windows and Linux: a hash of the name.
     pub id: u32,
     /// The display name, e.g. "Arturia KeyStep 37".
     pub name: String,
