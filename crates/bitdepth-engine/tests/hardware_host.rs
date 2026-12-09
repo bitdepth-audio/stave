@@ -83,6 +83,14 @@ fn driver_runs_the_engine_at_the_device_rate_and_hands_it_back() {
     std::thread::sleep(Duration::from_millis(500));
     h.reset_stats();
     let stream = driver.stream().unwrap();
+    // A sound server may hold the first blocks back (PulseAudio behind
+    // ALSA took about a second): time the rate once blocks are arriving.
+    let arriving = Instant::now() + Duration::from_secs(10);
+    let first = stream.cycles();
+    while stream.cycles() < first + 8 {
+        assert!(Instant::now() < arriving, "the device delivered no blocks");
+        std::thread::sleep(Duration::from_millis(10));
+    }
     let (began, frames0, cycles0) = (
         Instant::now(),
         probe.frames.load(Ordering::Relaxed),
