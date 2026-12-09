@@ -24,6 +24,9 @@ default = ["coreaudio"]
 # Run the engine on CoreAudio through `bitdepth_coreaudio::Driver`.
 coreaudio = ["dep:bitdepth-coreaudio"]
 
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+web-time = "0.2"
+
 [dev-dependencies]
 assert_no_alloc = "1.1"
 

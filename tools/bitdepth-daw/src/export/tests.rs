@@ -197,6 +197,7 @@ fn render_main(
         running: &running,
         meters: &mut meters,
         lanes: &mut lanes,
+        strips: None,
         taps: Some(&mut taps),
     }
     .graph_with_strip(master, None);
@@ -213,11 +214,17 @@ fn render_main(
     ] {
         h.transport(c);
     }
-    run(&mut engine, &taps.made, &latency, plan, &Job::new("test"))
-        .unwrap()
-        .iter()
-        .map(crate::export::Take::load)
-        .collect()
+    run(
+        &mut engine,
+        &taps.made,
+        &latency,
+        plan,
+        &Job::new(crate::export::RenderKind::Test),
+    )
+    .unwrap()
+    .iter()
+    .map(crate::export::Take::load)
+    .collect()
 }
 
 #[test]

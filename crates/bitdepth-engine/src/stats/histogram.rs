@@ -15,6 +15,7 @@ pub struct UtilHistogram {
     sum_ppm: AtomicU64,
     max_ppm: AtomicU64,
     xruns: AtomicU64,
+    ema_ppm: AtomicU64,
 }
 
 /// A summary of the histogram.
@@ -49,6 +50,7 @@ impl UtilHistogram {
             sum_ppm: AtomicU64::new(0),
             max_ppm: AtomicU64::new(0),
             xruns: AtomicU64::new(0),
+            ema_ppm: AtomicU64::new(0),
         }
     }
 
@@ -60,10 +62,22 @@ impl UtilHistogram {
         let ppm = (util * 1e6) as u64;
         self.sum_ppm.fetch_add(ppm, Ordering::Relaxed);
         self.max_ppm.fetch_max(ppm, Ordering::Relaxed);
+        let prev = self.ema_ppm.load(Ordering::Relaxed);
+        let next = if prev == 0 {
+            ppm
+        } else {
+            (prev.saturating_mul(31).saturating_add(ppm)) >> 5
+        };
+        self.ema_ppm.store(next, Ordering::Relaxed);
         if util > 1.0 {
             self.xruns.fetch_add(1, Ordering::Relaxed);
         }
         self.blocks.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Smoothed real-time DSP load (callback wall time / block period, 0.0..1.0+).
+    pub fn current(&self) -> f64 {
+        self.ema_ppm.load(Ordering::Relaxed) as f64 / 1e6
     }
 
     /// Summarise everything recorded so far.

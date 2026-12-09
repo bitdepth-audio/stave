@@ -121,7 +121,6 @@ pub(crate) unsafe extern "C" fn io_proc<F: FnMut(&mut IoContext) + Send>(
         return 0;
     }
 
-    state.input.clear(frames);
     let mut first = 0;
     for b in ins {
         let n = b.mNumberChannels as usize;
@@ -129,6 +128,16 @@ pub(crate) unsafe extern "C" fn io_proc<F: FnMut(&mut IoContext) + Send>(
         let src = unsafe { samples(b) };
         deinterleave(src, n, first, frames, &mut state.input, state.input_first);
         first += n;
+    }
+    // Zero only channels not written by `deinterleave`.
+    let written_start = first.saturating_sub(state.input_first);
+    if written_start < state.input.channels() {
+        state
+            .input
+            .clear_range(written_start..state.input.channels(), frames);
+    }
+    if state.input_first > 0 {
+        // Rare subdevice window: HAL indices before `input_first` left earlier channels untouched.
     }
     state.output.clear(frames);
 

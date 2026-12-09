@@ -43,15 +43,14 @@ impl Processor for RecordTap {
 
     fn process(&mut self, cx: &mut ProcessContext) {
         let n = cx.frames;
-        if cx.transport.playing {
-            let mut dropped = 0u64;
-            for i in 0..n {
-                for ch in cx.inputs.iter() {
-                    if self.ring.push(ch[i]).is_err() {
-                        dropped += 1;
-                    }
-                }
+        if cx.inputs.is_empty() {
+            for out in cx.outputs.iter_mut() {
+                out[..n].fill(0.0);
             }
+            return;
+        }
+        if cx.transport.playing {
+            let dropped = self.ring.push_interleaved(cx.inputs, n);
             self.stats.frames.fetch_add(n as u64, Relaxed);
             if dropped > 0 {
                 self.stats.dropped.fetch_add(dropped, Relaxed);

@@ -102,13 +102,20 @@ impl FanOut {
     /// Run unclaimed tasks of the published job, if any. True if this
     /// thread ran at least one.
     pub(crate) fn help(&self) -> bool {
+        struct DoneGuard<'a>(&'a AtomicU32);
+        impl Drop for DoneGuard<'_> {
+            #[inline]
+            fn drop(&mut self) {
+                self.0.fetch_add(1, Ordering::Release);
+            }
+        }
         let mut ran = false;
         while let Some((i, p)) = self.claim() {
+            let _guard = DoneGuard(&self.done);
             // SAFETY: the claim was won, so `p` is the live job's task
-            // function and its owner waits for this task's `done` below
-            // before returning (see the type's docs).
+            // function and its owner waits for this task's `done` (guaranteed
+            // by `_guard` even on panic) before returning.
             unsafe { (*p)(i) };
-            self.done.fetch_add(1, Ordering::Release);
             ran = true;
         }
         ran

@@ -45,8 +45,8 @@ fn worker_loop(sh: &PoolShared, me: usize, mut scratch: Scratch) {
     let mut ran = 0;
     loop {
         rehook_if_needed(sh, me, &mut ran);
-        let seen = sh.work_seq.load(Ordering::SeqCst);
-        if sh.shutdown.load(Ordering::SeqCst) {
+        let seen = sh.work_seq.load(Ordering::Acquire);
+        if sh.shutdown.load(Ordering::Relaxed) {
             return;
         }
         sh.in_block.fetch_add(1, Ordering::SeqCst);
@@ -65,7 +65,7 @@ fn worker_loop(sh: &PoolShared, me: usize, mut scratch: Scratch) {
                 None => break,
             }
         }
-        sh.in_block.fetch_sub(1, Ordering::SeqCst);
+        sh.in_block.fetch_sub(1, Ordering::Release);
         wait_for_work(sh, me, seen);
     }
 }

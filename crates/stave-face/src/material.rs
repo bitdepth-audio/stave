@@ -18,10 +18,36 @@ use crate::theme::{CapStyle, Coat};
 // ------------------------------------------------------------------ bake
 
 fn workers() -> usize {
-    std::thread::available_parallelism()
-        .map(|n| n.get())
-        .unwrap_or(4)
-        .clamp(1, 16)
+    #[cfg(target_arch = "wasm32")]
+    {
+        1
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(4)
+            .clamp(1, 16)
+    }
+}
+
+fn bake_band(
+    row_offset: usize,
+    pw: usize,
+    scale: f64,
+    f: &(impl Fn(f64, f64) -> (Rgb, f64) + Sync),
+    chunk: &mut [u8],
+) {
+    for (i, out) in chunk.chunks_mut(4).enumerate() {
+        let (xi, yi) = (i % pw, row_offset + i / pw);
+        let (x, y) = ((xi as f64 + 0.5) / scale, (yi as f64 + 0.5) / scale);
+        let (c, a) = f(x, y);
+        let a = a.clamp(0.0, 1.0);
+        out[0] = (f64::from(to_byte(c[0])) * a).round() as u8;
+        out[1] = (f64::from(to_byte(c[1])) * a).round() as u8;
+        out[2] = (f64::from(to_byte(c[2])) * a).round() as u8;
+        out[3] = (a * 255.0).round() as u8;
+    }
 }
 
 /// Run `f` over every pixel of a `w × h` point area at `scale` px/pt,
@@ -33,24 +59,18 @@ pub fn bake_rgba(w: f64, h: f64, scale: f64, f: impl Fn(f64, f64) -> (Rgb, f64) 
         (h * scale).round().max(1.0) as usize,
     );
     let mut px = std::vec![0u8; pw * ph * 4];
-    let rows_per = ph.div_ceil(workers());
-    std::thread::scope(|s| {
-        for (band, chunk) in px.chunks_mut(rows_per * pw * 4).enumerate() {
-            let f = &f;
-            s.spawn(move || {
-                for (i, out) in chunk.chunks_mut(4).enumerate() {
-                    let (xi, yi) = (i % pw, band * rows_per + i / pw);
-                    let (x, y) = ((xi as f64 + 0.5) / scale, (yi as f64 + 0.5) / scale);
-                    let (c, a) = f(x, y);
-                    let a = a.clamp(0.0, 1.0);
-                    out[0] = (f64::from(to_byte(c[0])) * a).round() as u8;
-                    out[1] = (f64::from(to_byte(c[1])) * a).round() as u8;
-                    out[2] = (f64::from(to_byte(c[2])) * a).round() as u8;
-                    out[3] = (a * 255.0).round() as u8;
-                }
-            });
-        }
-    });
+    let n_workers = workers();
+    if n_workers <= 1 {
+        bake_band(0, pw, scale, &f, &mut px);
+    } else {
+        let rows_per = ph.div_ceil(n_workers);
+        std::thread::scope(|s| {
+            for (band, chunk) in px.chunks_mut(rows_per * pw * 4).enumerate() {
+                let f = &f;
+                s.spawn(move || bake_band(band * rows_per, pw, scale, f, chunk));
+            }
+        });
+    }
     Image {
         px_w: pw as u32,
         px_h: ph as u32,

@@ -150,7 +150,7 @@ pub fn remove_insert(st: &Shared, uid: u32) {
     {
         return;
     }
-    if s.busy == "recording"
+    if s.activity.is_recording()
         && s.tracks
             .iter()
             .any(|t| t.plugin_input.is_some_and(|p| p.insert == uid))
@@ -396,7 +396,7 @@ pub fn set_insert_parameter(
     if s.frozen(track) {
         return Err(super::FROZEN.into());
     }
-    if s.busy == super::RENDERING {
+    if s.activity.is_rendering() {
         return Err("Wait for the render to finish before editing its effects".into());
     }
     if !value.is_finite() {
@@ -404,7 +404,7 @@ pub fn set_insert_parameter(
     }
     let param = Param::Plugin { insert: uid, index };
     let key = super::history::key((track, param));
-    let armed = s.auto_arm && matches!(s.busy, "playing" | "recording");
+    let armed = s.auto_arm && s.activity.is_transport();
     let s = &mut *s;
     let plugin = s
         .plugins
@@ -440,7 +440,11 @@ pub fn set_insert_parameter(
     if record {
         s.write(track, param, value as f32);
     } else {
-        s.checkpoint("Change effect parameter", Some(key));
+        s.checkpoint_with(
+            "Change effect parameter",
+            Some(key),
+            super::history::RestorePolicy::ValuesOnly,
+        );
         if let Some(e) = s.tracks[ti]
             .automation
             .iter_mut()

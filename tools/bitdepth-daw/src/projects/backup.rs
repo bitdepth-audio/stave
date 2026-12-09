@@ -76,7 +76,7 @@ pub(crate) fn stamp() -> String {
 
 /// The time now as "2026-11-29 142233.120", in UTC: there is no
 /// `localtime_r` here.
-#[cfg(not(unix))]
+#[cfg(windows)]
 pub(crate) fn stamp() -> String {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -91,6 +91,11 @@ pub(crate) fn stamp() -> String {
         &utc[17..19],
         now.subsec_millis()
     )
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn stamp() -> String {
+    "web-session".into()
 }
 
 #[cfg(test)]

@@ -14,13 +14,19 @@ use super::capture::captures_dir;
 
 /// How a training run is going.
 #[derive(Clone, Debug, Default, Serialize)]
-pub struct TrainState {
-    pub running: bool,
-    /// The trainer's latest line (epoch, ESR).
-    pub line: String,
-    /// The finished model's path, or why it failed.
-    pub model: Option<String>,
-    pub error: Option<String>,
+pub enum TrainState {
+    #[default]
+    Idle,
+    Running {
+        line: String,
+    },
+    Done {
+        model: String,
+        line: String,
+    },
+    Failed {
+        error: String,
+    },
 }
 
 pub type Training = Arc<Mutex<TrainState>>;
@@ -29,18 +35,13 @@ pub type Training = Arc<Mutex<TrainState>>;
 fn trainer_dir() -> Option<PathBuf> {
     std::env::var_os("BITDEPTH_TRAINER")
         .map(PathBuf::from)
-        .or_else(|| {
-            let home = PathBuf::from(std::env::var_os("HOME")?);
-            Some(home.join("projects/stave/tools/replica-train"))
-        })
+        .or_else(|| Some(crate::projects::home().join("projects/stave/tools/replica-train")))
         .filter(|d| d.join("pyproject.toml").exists())
 }
 
 /// `uv`, where Homebrew or the installer put it (apps don't get a shell's PATH).
 fn uv() -> Option<PathBuf> {
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_default();
+    let home = crate::projects::home();
     [
         PathBuf::from("/opt/homebrew/bin/uv"),
         PathBuf::from("/usr/local/bin/uv"),
@@ -58,7 +59,7 @@ pub fn start_training(
     arch: &str,
     minutes: u32,
 ) -> Result<(), String> {
-    if training.lock().unwrap().running {
+    if matches!(*training.lock().unwrap(), TrainState::Running { .. }) {
         return Err("a model is already training".into());
     }
     let dir = trainer_dir()
@@ -88,10 +89,8 @@ pub fn start_training(
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("could not start the trainer: {e}"))?;
-    *training.lock().unwrap() = TrainState {
-        running: true,
+    *training.lock().unwrap() = TrainState::Running {
         line: "Starting…".into(),
-        ..TrainState::default()
     };
     let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
     let t = training.clone();
@@ -109,28 +108,34 @@ pub fn start_training(
                     })
                     .unwrap_or_default()
             });
+            let mut last_line = "Starting…".to_string();
             if let Some(o) = stdout {
                 for line in BufReader::new(o).lines().map_while(Result::ok) {
-                    t.lock().unwrap().line = line;
+                    last_line = line.clone();
+                    if let TrainState::Running { line: cur } = &mut *t.lock().unwrap() {
+                        *cur = line;
+                    }
                 }
             }
             let status = child.wait();
             let err_text = errors.join().unwrap_or_default();
             let mut s = t.lock().unwrap();
-            s.running = false;
-            match status {
-                Ok(st) if st.success() => s.model = Some(out.display().to_string()),
-                Ok(_) => {
-                    s.error = Some(
-                        err_text
-                            .lines()
-                            .last()
-                            .unwrap_or("the trainer failed")
-                            .to_string(),
-                    )
-                }
-                Err(e) => s.error = Some(e.to_string()),
-            }
+            *s = match status {
+                Ok(st) if st.success() => TrainState::Done {
+                    model: out.display().to_string(),
+                    line: last_line,
+                },
+                Ok(_) => TrainState::Failed {
+                    error: err_text
+                        .lines()
+                        .last()
+                        .unwrap_or("the trainer failed")
+                        .to_string(),
+                },
+                Err(e) => TrainState::Failed {
+                    error: e.to_string(),
+                },
+            };
         })
         .map_err(|e| e.to_string())?;
     Ok(())

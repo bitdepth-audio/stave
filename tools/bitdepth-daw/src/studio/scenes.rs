@@ -4,14 +4,14 @@
 
 use std::sync::Arc;
 
-use super::{lock, Shared, Studio, FROZEN, RENDERING};
+use super::{lock, Shared, Studio, FROZEN};
 use crate::session::{Insert, SCENE_NAMES};
 
 fn scene_track(studio: &Studio, track: u32, slot: usize) -> Result<usize, String> {
     if slot >= SCENE_NAMES.len() {
         return Err("Unknown scene".into());
     }
-    if studio.busy == RENDERING {
+    if studio.activity.is_rendering() {
         return Err("Wait for the render to finish before editing effects".into());
     }
     let index = studio
@@ -154,7 +154,11 @@ pub fn recall_scene(st: &Shared, track: u32, slot: usize) -> Result<(), String> 
             }
             if rollback_failed {
                 studio.tracks[index].inserts = before;
-                studio.checkpoint("Recall effects scene", None);
+                studio.checkpoint_with(
+                    "Recall effects scene",
+                    None,
+                    super::history::RestorePolicy::SceneRecall,
+                );
                 // Keep the partial live result in sync with the session and
                 // retain the original as the undo step if a third-party plugin
                 // refuses both the scene state and its own previous state.
@@ -166,7 +170,11 @@ pub fn recall_scene(st: &Shared, track: u32, slot: usize) -> Result<(), String> 
     }
     // Retain the pre-recall state of plugins that expose only parameters for undo.
     studio.tracks[index].inserts = before;
-    studio.checkpoint("Recall effects scene", None);
+    studio.checkpoint_with(
+        "Recall effects scene",
+        None,
+        super::history::RestorePolicy::SceneRecall,
+    );
     let track = &mut studio.tracks[index];
     for (insert, saved) in track.inserts.iter_mut().zip(scene.iter()) {
         insert.state.clone_from(&saved.state);

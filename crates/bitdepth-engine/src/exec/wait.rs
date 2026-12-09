@@ -52,7 +52,7 @@ const YIELD_AFTER: Duration = Duration::from_micros(20);
 
 /// Block worker `me` until the work sequence moves past `seen` or the
 /// pool shuts down.
-pub(crate) fn wait_for_work(sh: &PoolShared, me: usize, seen: u64) {
+pub(crate) fn wait_for_work(sh: &PoolShared, me: usize, seen: u32) {
     let changed =
         || sh.work_seq.load(Ordering::SeqCst) != seen || sh.shutdown.load(Ordering::Relaxed);
     match sh.wait {
@@ -72,10 +72,10 @@ pub(crate) fn wait_for_work(sh: &PoolShared, me: usize, seen: u64) {
             let period = sh.period_ns.load(Ordering::Relaxed) as f64;
             let window = Duration::from_nanos((period * f64::from(spin_fraction.max(0.0))) as u64);
             if !spin_for(window, &changed) {
-                park(sh, me, &changed);
+                park(sh, me, seen, &changed);
             }
         }
-        WaitStrategy::Park => park(sh, me, &changed),
+        WaitStrategy::Park => park(sh, me, seen, &changed),
     }
 }
 
@@ -96,9 +96,27 @@ fn spin_for(window: Duration, changed: &dyn Fn() -> bool) -> bool {
 }
 
 /// Announce sleep, re-check, then park until woken with new work.
-/// Pairs with `PoolShared::signal` (SeqCst on both sides: either the
-/// publisher sees the flag, or this side sees the new sequence).
-fn park(sh: &PoolShared, me: usize, changed: &dyn Fn() -> bool) {
+/// On macOS uses Darwin's 32-bit `__ulock_wait` so `signal` wakes all
+/// sleeping workers in a single lock-free broadcast syscall.
+#[cfg(target_os = "macos")]
+fn park(sh: &PoolShared, _me: usize, seen: u32, changed: &dyn Fn() -> bool) {
+    // Brief spin (~32 iterations) catches back-to-back successor hand-offs
+    // within the same block without a kernel trip.
+    for _ in 0..32 {
+        if changed() {
+            return;
+        }
+        spin_loop();
+    }
+    sh.sleepers.fetch_add(1, Ordering::SeqCst);
+    while !changed() {
+        sh.ulock_wait(seen);
+    }
+    sh.sleepers.fetch_sub(1, Ordering::Relaxed);
+}
+
+#[cfg(not(target_os = "macos"))]
+fn park(sh: &PoolShared, me: usize, _seen: u32, changed: &dyn Fn() -> bool) {
     sh.sleeping[me].store(true, Ordering::SeqCst);
     while !changed() {
         thread::park();

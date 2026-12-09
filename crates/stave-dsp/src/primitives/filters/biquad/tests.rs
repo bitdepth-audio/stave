@@ -75,3 +75,27 @@ fn lowpass_and_peak_match_the_cookbook() {
         }
     }
 }
+
+#[test]
+fn process_is_bit_identical_to_tick() {
+    let spec = FilterSpec::Peak {
+        frequency: Hz::new(1_200.0),
+        gain: Db::new(4.5),
+        q: 1.3,
+    };
+    let (mut single, mut blk) = (Biquad::new(spec), Biquad::new(spec));
+    single.prepare(48_000.0);
+    blk.prepare(48_000.0);
+    let mut expected: Vec<f32> = (0..131)
+        .map(|i| ((i * 73) % 41) as f32 / 20.0 - 1.0)
+        .collect();
+    let mut actual = expected.clone();
+    for s in &mut expected {
+        *s = single.tick(*s);
+    }
+    blk.process(&mut actual);
+    assert_eq!(
+        actual.iter().map(|s| s.to_bits()).collect::<Vec<_>>(),
+        expected.iter().map(|s| s.to_bits()).collect::<Vec<_>>()
+    );
+}

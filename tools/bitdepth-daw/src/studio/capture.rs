@@ -8,10 +8,11 @@ use std::sync::atomic::Ordering::Relaxed;
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 
+#[cfg(not(target_arch = "wasm32"))]
 use bitdepth_capture::{device, ir, write_capture, Capture};
 use serde::Serialize;
 
-use super::{Shared, Studio};
+use super::{Activity, Shared, Studio};
 use crate::processors::ProbeStatus;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -54,9 +55,10 @@ pub(crate) fn captures_dir() -> PathBuf {
 }
 
 fn dirs_home() -> PathBuf {
-    std::env::var_os("HOME").map_or_else(|| PathBuf::from("/tmp"), PathBuf::from)
+    crate::projects::home()
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn plan_ir(sr: u32, level_db: f64) -> Result<ir::Plan, String> {
     ir::Plan::new(
         sr,
@@ -67,6 +69,7 @@ fn plan_ir(sr: u32, level_db: f64) -> Result<ir::Plan, String> {
     )
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn plan_device(sr: u32, level_db: f64) -> Result<device::Plan, String> {
     device::Plan::new(sr)?.with_send_level(level_db)
 }
@@ -98,7 +101,9 @@ impl Studio {
                     ..CaptureState::default()
                 };
             }
-            self.busy = "";
+            if self.activity.is_capturing() {
+                self.activity = Activity::Idle;
+            }
             self.notify();
             self.rebuild();
             return;
@@ -142,6 +147,7 @@ impl Studio {
 
 /// Analyse a recording and save its capture folder; returns the folder
 /// and a one-line verdict.
+#[cfg(not(target_arch = "wasm32"))]
 fn analyse(
     kind: CaptureKind,
     name: &str,
@@ -193,8 +199,20 @@ fn chrono_stamp() -> String {
         .map_or_else(|| "now".into(), |s| s.trim().to_string())
 }
 
+#[cfg(target_arch = "wasm32")]
+fn analyse(
+    _kind: CaptureKind,
+    _name: &str,
+    _sr: u32,
+    _level_db: f64,
+    _rec: &[Vec<f32>],
+) -> Result<(PathBuf, String), String> {
+    Err("Hardware capture is not available in the browser".into())
+}
+
 /// Start a capture: `kind` out of output port `out`, back on input port
 /// `input`, sent at `level_db` dBFS, saved as `name`.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn start_capture(
     st: &Shared,
     kind: CaptureKind,
@@ -204,7 +222,7 @@ pub fn start_capture(
     name: &str,
 ) -> Result<(), String> {
     let mut s = crate::studio::lock(st);
-    if !s.busy.is_empty() || s.capture.is_some() {
+    if !s.activity.is_idle() || s.capture.is_some() {
         return Err("stop playback (and any capture) first".into());
     }
     if !(-60.0..=0.0).contains(&level_db) {
@@ -241,7 +259,7 @@ pub fn start_capture(
         analysis: None,
     });
     s.capture_state = CaptureState::default();
-    s.busy = "capturing";
+    s.activity = Activity::Capturing;
     s.notify();
     s.rebuild();
     Ok(())
@@ -254,7 +272,9 @@ pub fn cancel_capture(st: &Shared) {
         if let Some(rig) = s.rig.as_mut() {
             rig.cancel_probe();
         }
-        s.busy = "";
+        if s.activity.is_capturing() {
+            s.activity = Activity::Idle;
+        }
         s.notify();
         s.rebuild();
     }
@@ -263,4 +283,16 @@ pub fn cancel_capture(st: &Shared) {
 /// The capture's state.
 pub fn capture_state(st: &Shared) -> CaptureState {
     crate::studio::lock(st).capture_now()
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn start_capture(
+    _st: &Shared,
+    _kind: CaptureKind,
+    _out: &str,
+    _input: &str,
+    _level_db: f64,
+    _name: &str,
+) -> Result<(), String> {
+    Err("Hardware capture is not available in the browser".into())
 }

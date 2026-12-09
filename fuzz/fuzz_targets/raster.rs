@@ -12,13 +12,29 @@ use stave_ui::Color;
 
 fuzz_target!(|input: (u8, u8, f64, Vec<(f64, f64)>)| {
     let (w, h, scale, points) = input;
-    let pts: Vec<Pt> = points.into_iter().take(64).map(|(x, y)| Pt { x, y }).collect();
+    let pts: Vec<Pt> = points
+        .into_iter()
+        .take(64)
+        .map(|(x, y)| Pt { x, y })
+        .collect();
     if pts.is_empty() {
         return;
     }
     let mut scene = Scene::new();
-    scene.solid(Path::polyline(&pts).close(), Color::rgba(1.0, 0.5, 0.25, 0.75));
+    scene.solid(
+        Path::polyline(&pts).close(),
+        Color::rgba(1.0, 0.5, 0.25, 0.75),
+    );
     let mut canvas = Canvas::new(usize::from(w % 65), usize::from(h % 65));
     // Any scale a host could hand over, NaN and zero included.
-    render(&scene, if scale.is_finite() { scale.clamp(-8.0, 8.0) } else { scale }, &mut canvas, &mut NoText);
+    render(
+        &scene,
+        if scale.is_finite() {
+            scale.clamp(-8.0, 8.0)
+        } else {
+            scale
+        },
+        &mut canvas,
+        &mut NoText,
+    );
 });

@@ -1,6 +1,6 @@
 //! State shared between worker 0 (the device callback) and pool workers.
 
-use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::Thread;
 use std::time::Duration;
@@ -10,6 +10,64 @@ use crossbeam_utils::CachePadded;
 use super::fan_out::FanOut;
 use super::WaitStrategy;
 use crate::Schedule;
+
+#[cfg(target_os = "macos")]
+mod ulock {
+    use std::ffi::c_void;
+    use std::sync::atomic::AtomicU32;
+
+    /// Darwin `UL_COMPARE_AND_WAIT` (32-bit futex compare-and-wait).
+    const UL_COMPARE_AND_WAIT: u32 = 1;
+    /// Wake all waiters on the address in one kernel call.
+    const ULF_WAKE_ALL: u32 = 0x0000_0100;
+    /// Return negative errno directly instead of touching thread-local `errno`.
+    const ULF_NO_ERRNO: u32 = 0x0100_0000;
+
+    extern "C" {
+        fn __ulock_wait(operation: u32, addr: *const c_void, value: u64, timeout_us: u32) -> i32;
+        fn __ulock_wake(operation: u32, addr: *const c_void, wake_value: u64) -> i32;
+    }
+
+    #[inline]
+    pub(crate) fn wait(word: &AtomicU32, expected: u32) {
+        // SAFETY: `word` is a valid, aligned 32-bit atomic; `__ulock_wait`
+        // performs an atomic 32-bit compare against `expected` and sleeps
+        // until woken if equal.
+        unsafe {
+            __ulock_wait(
+                UL_COMPARE_AND_WAIT | ULF_NO_ERRNO,
+                (word as *const AtomicU32).cast::<c_void>(),
+                u64::from(expected),
+                0,
+            );
+        }
+    }
+
+    #[inline]
+    pub(crate) fn wake_all(word: &AtomicU32) {
+        // SAFETY: `word` is a valid, aligned 32-bit atomic; `__ulock_wake`
+        // wakes every thread currently sleeping in `__ulock_wait` on `word`.
+        unsafe {
+            __ulock_wake(
+                UL_COMPARE_AND_WAIT | ULF_WAKE_ALL | ULF_NO_ERRNO,
+                (word as *const AtomicU32).cast::<c_void>(),
+                0,
+            );
+        }
+    }
+
+    #[inline]
+    pub(crate) fn wake_one(word: &AtomicU32) {
+        // SAFETY: as `wake_all`, waking a single waiter.
+        unsafe {
+            __ulock_wake(
+                UL_COMPARE_AND_WAIT | ULF_NO_ERRNO,
+                (word as *const AtomicU32).cast::<c_void>(),
+                0,
+            );
+        }
+    }
+}
 
 /// The start hook every pool worker runs (see [`super::ThreadHooks`]).
 pub(crate) type Hook = Arc<dyn Fn(usize) + Send + Sync>;
@@ -28,9 +86,12 @@ pub(crate) type Hook = Arc<dyn Fn(usize) + Send + Sync>;
 pub(crate) struct PoolShared {
     pub current: AtomicPtr<Schedule>,
     pub in_block: CachePadded<AtomicUsize>,
-    pub work_seq: CachePadded<AtomicU64>,
+    pub work_seq: CachePadded<AtomicU32>,
+    /// Number of pool workers currently parked (or about to park) on `work_seq`.
+    pub sleepers: CachePadded<AtomicUsize>,
     pub shutdown: AtomicBool,
-    /// Per pool worker: parked (or about to park) waiting for work.
+    /// Per pool worker: parked (or about to park) waiting for work (non-macOS fallback).
+    #[cfg(not(target_os = "macos"))]
     pub sleeping: Box<[CachePadded<AtomicBool>]>,
     /// Per pool worker: its thread handle, for unpark.
     pub threads: Box<[OnceLock<Thread>]>,
@@ -53,8 +114,10 @@ impl PoolShared {
         Self {
             current: AtomicPtr::new(std::ptr::null_mut()),
             in_block: CachePadded::new(AtomicUsize::new(0)),
-            work_seq: CachePadded::new(AtomicU64::new(0)),
+            work_seq: CachePadded::new(AtomicU32::new(0)),
+            sleepers: CachePadded::new(AtomicUsize::new(0)),
             shutdown: AtomicBool::new(false),
+            #[cfg(not(target_os = "macos"))]
             sleeping: (0..workers)
                 .map(|_| CachePadded::new(AtomicBool::new(false)))
                 .collect(),
@@ -66,6 +129,13 @@ impl PoolShared {
             hook_gen: AtomicU64::new(1),
             hooked: AtomicUsize::new(0),
         }
+    }
+
+    /// Park the calling worker on `work_seq` while it still equals `expected`.
+    #[cfg(target_os = "macos")]
+    #[inline]
+    pub(crate) fn ulock_wait(&self, expected: u32) {
+        ulock::wait(&self.work_seq, expected);
     }
 
     /// Whether every worker ran the current start hook.
@@ -91,31 +161,53 @@ impl PoolShared {
         }
     }
 
-    /// Bump the work sequence and unpark every worker.
+    /// Bump the work sequence and wake every worker.
     fn wake_all(&self) {
         self.work_seq.fetch_add(1, Ordering::SeqCst);
-        for t in self.threads.iter().filter_map(OnceLock::get) {
-            t.unpark();
+        #[cfg(target_os = "macos")]
+        {
+            ulock::wake_all(&self.work_seq);
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            for t in self.threads.iter().filter_map(OnceLock::get) {
+                t.unpark();
+            }
         }
     }
 
     /// Announce `n` new ready items: bump the sequence, and with a parking
-    /// strategy wake up to `n` sleeping workers. Never allocates.
+    /// strategy wake sleeping workers in a single broadcast syscall on macOS.
+    /// Never allocates.
+    #[inline]
     pub(crate) fn signal(&self, n: usize) {
         self.work_seq.fetch_add(1, Ordering::SeqCst);
         if !self.wait.parks() {
             return;
         }
-        let mut left = n;
-        for (flag, thread) in self.sleeping.iter().zip(self.threads.iter()) {
-            if left == 0 {
-                break;
-            }
-            if flag.load(Ordering::SeqCst) && flag.swap(false, Ordering::SeqCst) {
-                if let Some(t) = thread.get() {
-                    t.unpark();
+        #[cfg(target_os = "macos")]
+        {
+            if self.sleepers.load(Ordering::SeqCst) > 0 {
+                if n == 1 {
+                    ulock::wake_one(&self.work_seq);
+                } else {
+                    ulock::wake_all(&self.work_seq);
                 }
-                left -= 1;
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let mut left = n;
+            for (flag, thread) in self.sleeping.iter().zip(self.threads.iter()) {
+                if left == 0 {
+                    break;
+                }
+                if flag.load(Ordering::SeqCst) && flag.swap(false, Ordering::SeqCst) {
+                    if let Some(t) = thread.get() {
+                        t.unpark();
+                    }
+                    left -= 1;
+                }
             }
         }
     }

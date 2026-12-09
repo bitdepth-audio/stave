@@ -1,44 +1,47 @@
+use crate::Instant;
 use crate::{
     automation::{self, Param},
-    channel_strip::{Settings, BANDS},
+    channel_strip::{ChannelTarget, Settings, BANDS},
     studio::{self, Shared, Snapshot},
 };
 use eframe::egui::{self, pos2, Align2, Color32, FontId, Sense, Stroke, Vec2};
 
 #[derive(Default)]
 pub(super) struct ChannelWindow {
-    draft: Option<(u32, Settings)>,
-    last_read: Option<std::time::Instant>,
+    draft: Option<(ChannelTarget, Settings)>,
+    last_read: Option<Instant>,
     hz: Option<f64>,
-    target: Option<u32>,
+    target: Option<ChannelTarget>,
 }
 impl ChannelWindow {
     pub fn show(&mut self, ctx: &egui::Context, s: &Snapshot, st: &Shared) {
-        let Some(id) = s.strip_view else {
+        let Some(target) = s.strip_view else {
             self.draft = None;
             self.target = None;
             return;
         };
-        let track = s.tracks.iter().find(|t| t.id == id);
-        if id != u32::MAX && track.is_none() {
+        let track = target
+            .track_id()
+            .and_then(|id| s.tracks.iter().find(|t| t.id == id));
+        if matches!(target, ChannelTarget::Track(_)) && track.is_none() {
             studio::show_strip(st, None);
             return;
         }
         let name = track.map_or("Main", |t| t.name.as_str());
-        if self.target != Some(id) {
+        if self.target != Some(target) {
             self.last_read = None;
             self.hz = None;
-            self.target = Some(id);
+            self.target = Some(target);
             self.draft = None;
         }
         if self.last_read.is_none_or(|t| t.elapsed().as_millis() >= 95) {
             self.hz = studio::strip_pitch(st).and_then(|(sr, feed)| feed.read(sr));
-            self.last_read = Some(std::time::Instant::now());
+            self.last_read = Some(Instant::now());
         }
         let actual = track.map_or(s.main_strip.strip, |t| t.strip);
         let mut settings = self
             .draft
-            .filter(|(target, _)| *target == id)
+            .filter(|(t, _)| *t == target)
             .map_or(actual, |(_, draft)| draft);
         let mut open = true;
         egui::Window::new(format!("Channel strip · {name}"))
@@ -99,10 +102,11 @@ impl ChannelWindow {
                     .add(egui::Slider::new(&mut pan, -1.0..=1.0).text("Pan"))
                     .changed()
                 {
-                    if id == u32::MAX {
-                        studio::set_master_pan(st, pan)
-                    } else {
-                        studio::set_param(st, id, Param::Pan, automation::pan_norm(pan))
+                    match target {
+                        ChannelTarget::Main => studio::set_master_pan(st, pan),
+                        ChannelTarget::Track(id) => {
+                            studio::set_param(st, id, Param::Pan, automation::pan_norm(pan))
+                        }
                     }
                 }
             });
@@ -113,10 +117,10 @@ impl ChannelWindow {
         }
         if settings != actual {
             if ctx.input(|i| i.pointer.primary_down()) {
-                self.draft = Some((id, settings));
+                self.draft = Some((target, settings));
             } else {
                 self.draft = None;
-                studio::set_strip(st, id, settings);
+                studio::set_strip(st, target, settings);
             }
         } else {
             self.draft = None;

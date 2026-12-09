@@ -54,10 +54,17 @@ pub(crate) fn run_block(s: &Schedule, sh: &PoolShared, scratch: &mut Scratch) {
         return;
     }
     s.reset_counters();
-    for &r in s.roots.iter() {
-        let _ = s.queue.push(r);
+    if let Some((&first, rest)) = s.roots.split_first() {
+        for &r in rest {
+            let _ = s.queue.push(r);
+        }
+        if !rest.is_empty() {
+            sh.signal(rest.len());
+        }
+        // Worker 0 runs the heaviest root directly without a queue round-trip.
+        // SAFETY: `first` has zero predecessors and was not pushed to `s.queue`.
+        unsafe { run_chain(s, first, scratch, sh) };
     }
-    sh.signal(s.roots.len());
     loop {
         if let Some(c) = s.queue.pop() {
             // SAFETY: popped from the ready queue.

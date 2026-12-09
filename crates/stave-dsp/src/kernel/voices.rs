@@ -180,7 +180,11 @@ impl<V: Voice, const MAX: usize> VoiceRack<V, MAX> {
                     held: true,
                 };
                 if self.voices[slot].active() && self.fade_len > 0 {
-                    self.fades[slot] = self.fade_len;
+                    // Only start a fresh fade if this slot isn't already fading out;
+                    // resetting `fade_len` mid-fade jumps gain back to 1.0 (audible click).
+                    if self.fades[slot] == 0 {
+                        self.fades[slot] = self.fade_len;
+                    }
                     self.pending[slot] = Some(PendingOn {
                         hz,
                         velocity,
@@ -264,22 +268,24 @@ impl<V: Voice, const MAX: usize> VoiceRack<V, MAX> {
         }
         match self.steal {
             Steal::Quietest => {
-                let mut best = 0;
-                for i in 1..MAX {
-                    if self.voices[i].level() < self.voices[best].level() {
-                        best = i;
-                    }
+                // Prefer un-claimed slots so rapid chords don't overwrite a pending voice.
+                let mut best = (0..MAX)
+                    .filter(|&i| self.pending[i].is_none())
+                    .min_by(|&a, &b| self.voices[a].level().total_cmp(&self.voices[b].level()));
+                if best.is_none() {
+                    best = (0..MAX)
+                        .min_by(|&a, &b| self.voices[a].level().total_cmp(&self.voices[b].level()));
                 }
-                best
+                best.unwrap_or(0)
             }
             Steal::Oldest => {
-                let mut best = 0;
-                for i in 1..MAX {
-                    if self.tags[i].age < self.tags[best].age {
-                        best = i;
-                    }
+                let mut best = (0..MAX)
+                    .filter(|&i| self.pending[i].is_none())
+                    .min_by_key(|&i| self.tags[i].age);
+                if best.is_none() {
+                    best = (0..MAX).min_by_key(|&i| self.tags[i].age);
                 }
-                best
+                best.unwrap_or(0)
             }
         }
     }

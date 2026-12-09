@@ -68,13 +68,13 @@ impl Studio {
         match self.plugins.get() {
             Some(host) => {
                 host.publish(tracks);
-                self.lanes_stale = false;
+                self.dirty.clear(super::DirtyFlags::LANES);
             }
             // The plugins live on the main thread: an edit from the API or
             // MIDI thread could not reach their lanes, and they stayed empty
             // (plugin automation never played). The main thread's poll
             // publishes them.
-            None => self.lanes_stale = true,
+            None => self.dirty.mark(super::DirtyFlags::LANES),
         }
     }
 
@@ -89,7 +89,11 @@ impl Studio {
         {
             Some(i) => i,
             None => {
-                self.checkpoint("Record automation", None);
+                self.checkpoint_with(
+                    "Record automation",
+                    None,
+                    super::history::RestorePolicy::ValuesOnly,
+                );
                 let before = self
                     .tracks
                     .iter()
@@ -166,7 +170,7 @@ impl Studio {
 pub fn set_param(st: &Shared, track: u32, param: Param, norm: f32) {
     let mut s = crate::studio::lock(st);
     let norm = norm.clamp(0.0, 1.0);
-    if s.auto_arm && !s.busy.is_empty() {
+    if s.auto_arm && s.activity.is_transport() {
         s.write(track, param, norm);
     } else if s.tracks.iter().any(|t| t.id == track) {
         // One drag of a control is one step.

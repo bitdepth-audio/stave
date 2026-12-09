@@ -33,7 +33,7 @@ pub fn serve(st: &Shared, listener: TcpListener) -> Result<String, String> {
 fn state_json(st: &Shared) -> String {
     let s = snapshot(st);
     serde_json::json!({
-        "busy": s.busy,
+        "busy": s.activity.as_str(),
         "position": s.position,
         "device": {
             "input": s.device.input, "output": s.device.output,
@@ -171,9 +171,6 @@ fn configure_input(st: &Shared, q: &str) -> Result<serde_json::Value, String> {
 }
 
 fn mixer(st: &Shared, q: &str) -> Result<(), String> {
-    let id: u32 = query(q, "track")
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(u32::MAX);
     let send = query(q, "send").map(|v| {
         // send=RETURN_ID:dB, e.g. send=4:-12
         let (r, db) = v.split_once(':').ok_or("send=RETURN_ID:dB")?;
@@ -198,6 +195,7 @@ fn mixer(st: &Shared, q: &str) -> Result<(), String> {
         set_main_limiter(st, on, ceiling);
         return Ok(());
     }
+    let id = required_id(q, "track")?;
     let solo = query(q, "solo").map(|v| v == "on" || v == "true");
     let monitor = match query(q, "monitor").as_deref() {
         Some("in") => Some(Monitor::In),
@@ -310,8 +308,11 @@ fn strip_query(
 /// POST /api/channel-strip: set a track's (or main's) EQ and compressor.
 fn channel_strip(st: &Shared, q: &str) -> Result<crate::channel_strip::Settings, String> {
     let snap = snapshot(st);
-    let (id, current) = match query(q, "track").as_deref() {
-        Some("main") => (u32::MAX, snap.main_strip.strip),
+    let (target, current) = match query(q, "track").as_deref() {
+        Some("main") => (
+            crate::channel_strip::ChannelTarget::Main,
+            snap.main_strip.strip,
+        ),
         Some(v) => {
             let id: u32 = v
                 .parse()
@@ -321,15 +322,495 @@ fn channel_strip(st: &Shared, q: &str) -> Result<crate::channel_strip::Settings,
                 .iter()
                 .find(|t| t.id == id)
                 .ok_or_else(|| format!("no track {id}"))?;
-            (id, t.strip)
+            (crate::channel_strip::ChannelTarget::Track(id), t.strip)
         }
         None => return Err("channel-strip needs track=ID|main".into()),
     };
     let next = strip_query(current, q)?;
     if next != current {
-        set_strip(st, id, next);
+        set_strip(st, target, next);
     }
     Ok(next)
+}
+
+#[derive(Clone, Copy)]
+struct Query<'a>(&'a str);
+
+impl<'a> Query<'a> {
+    fn get(self, key: &str) -> Option<String> {
+        query(self.0, key)
+    }
+
+    fn num<T: std::str::FromStr + Copy + Into<f64>>(self, key: &str) -> Result<Option<T>, String> {
+        number(self.0, key)
+    }
+
+    fn u32(self, key: &str) -> Option<u32> {
+        self.get(key).and_then(|v| v.parse().ok())
+    }
+
+    fn req_id(self, key: &str) -> Result<u32, String> {
+        required_id(self.0, key)
+    }
+
+    fn flag(self, key: &str) -> Option<bool> {
+        self.get(key).map(|v| v == "on" || v == "true")
+    }
+}
+
+type ApiRes = (&'static str, &'static str, String);
+
+const HELP_TEXT: &str = "Bloom engine API: GET /api/state, /api/plugin-outputs, /api/devices, /api/plugins, /api/meters; POST /api/plugin-outputs?track=SOURCE&insert=UID&mode=six-drums|stereo, /api/plugin-input?track=TARGET&source=SOURCE&insert=UID&bus=ZERO_BASED (source=none disconnects), /api/tuner, /api/record, /api/stop, /api/play, /api/track?kind=audio|midi|return, /api/mixer?track=ID|main&volume=dB&pan=-1..1&solo=on|off&monitor=in|auto|off&input=PORT&output=PORT|(empty=Main)&send=RETURN:dB&pre=on|off (main also: limiter=on|off&ceiling=dBTP, -12..0), /api/channel-strip?track=ID|main&eq=on|off&bands=dB×6 (80,250,630,1600,4000,10000 Hz)&comp=on|off&threshold=dB&ratio=&attack=ms&release=ms (→ the strip), /api/automation?track=ID&param=volume|pan|send:RETURN|plugin:UID:INDEX&points=beat:value[:curve],…, /api/clip?clip=ID&op=move|trim|fade|split|duplicate|crossfade|delete&…, /api/io (JSON body: ports), /api/scan, /api/insert?track=ID&send=PORT&return=PORT[&latency=FRAMES], /api/plugin?track=ID&add=PLUGIN_ID | uid=ID&op=remove|bypass|preset&index=N | uid=ID&op=param&index=N&value=0..1 | track=ID&print=on|off, /api/midi?track=ID&start=BEATS&beats=BEATS&notes=beat:len:key[:vel],… | clip=ID&notes=…, /api/capture?kind=ir|device&out=PORT&in=PORT&level=dBFS&name=… (GET for status; op=cancel), /api/undo, /api/redo, /api/reenable, /api/automation-arm?on=on|off, /api/transport?bpm=&num=&den=&grid=&metronome=on|off&loop=on|off&loop_start=BEATS&loop_len=BEATS, /api/start?beat=BEATS, /api/select|arm|mute|delete|rename?track=ID[&name=], /api/input|output?name=, /api/buffer?frames=N, /api/project/new?template=NAME[&dir=PATH], /api/project/open?dir=PATH, /api/project/save, /api/project/save-as?dir=PATH, /api/project/template?name=NAME, /api/project/recover?on=yes|no, /api/import?track=ID|new&file=PATH&beat=BEATS (→ {clip}), /api/export?range=song|loop|A:B&main=on|off&stems=on|off&format=24|32f&normalize=none|-1[&folder=PATH] (waits; → {files, loudness}), /api/bounce?track=ID, /api/freeze?track=ID[,ID…]&on=on|off (several freeze in one pass), /api/cancel (stops a render), /api/nam?track=ID|new&model=PATH[&ir=PATH][&stack=on] (Replica plays a .nam/.replica.json; → {track, uid, added}); GET /api/models (amp models with metadata, IRs, folders), GET /api/plugin?uid=ID (parameters: index, id, name, unit, value 0..1, display; presets); plugin development: GET /api/develop, /api/develop/job?id=N[&from=LINE]; POST /api/develop/build|validate|bench|reload?uid=ID, /api/develop/tools, /api/develop/cancel?id=N, /api/develop/settings?plugins=PATH&framework=PATH&builds=auto|host|local (state's plugin_latency: each insert's latency, frames)\n";
+
+fn ok_json(body: String) -> ApiRes {
+    ("200 OK", "application/json", body)
+}
+fn conflict(e: String) -> ApiRes {
+    (
+        "409 Conflict",
+        "application/json",
+        serde_json::json!({ "error": e }).to_string(),
+    )
+}
+
+fn json_or_conflict(res: Result<String, String>) -> ApiRes {
+    match res {
+        Ok(body) => ok_json(body),
+        Err(e) => conflict(e),
+    }
+}
+
+fn route_get(st: &Shared, path: &str, q: Query<'_>) -> Option<ApiRes> {
+    let r = match path {
+        "/" => ("200 OK", "text/plain", HELP_TEXT.into()),
+        "/api/channel-strip" => ok_json(r#"{"tuner":true}"#.into()),
+        "/api/plugin-outputs" => ok_json(plugin_outputs(st).to_string()),
+        "/api/state" => ok_json(state_json(st)),
+        "/api/knobs" => ok_json(serde_json::to_string(&crate::studio::knobs(st)).unwrap_or_default()),
+        "/api/meters" => {
+            let m = meters(st);
+            let tracks: serde_json::Map<String, serde_json::Value> = m.tracks.iter().map(|(id, p)| (id.to_string(), serde_json::json!(p))).collect();
+            ok_json(serde_json::json!({ "main": m.main, "input": m.input, "tracks": tracks }).to_string())
+        }
+        "/api/perf" => json_or_conflict(crate::studio::perf::load(st).map(|v| v.to_string()).ok_or_else(|| "no audio device".to_string())),
+        "/api/capture" => ok_json(serde_json::to_string(&capture_state(st)).unwrap_or_default()),
+        "/api/frames" => {
+            let awake = crate::app::AWAKE.load(std::sync::atomic::Ordering::Relaxed);
+            let why: Vec<&str> = crate::app::AWAKE_NAMES.iter().enumerate().filter(|(i, _)| awake & (1 << i) != 0).map(|(_, n)| *n).collect();
+            ok_json(serde_json::json!({ "frames": crate::app::FRAMES.load(std::sync::atomic::Ordering::Relaxed), "full_rate_because": why }).to_string())
+        }
+        "/api/plugins" => ok_json(serde_json::to_string(&installed(st)).unwrap_or_default()),
+        "/api/plugin" => json_or_conflict(q.u32("uid").ok_or_else(|| "plugin needs uid=ID".to_string()).and_then(|uid| plugin_view(st, uid)).map(|v| serde_json::to_string(&*v).unwrap_or_default())),
+        "/api/models" => ok_json(model_listing(st).to_json().to_string()),
+        "/api/devices" => match bitdepth_coreaudio::devices() {
+            Ok(list) => ok_json(serde_json::Value::Array(list.into_iter().map(|d| serde_json::json!({
+                "name": d.name, "uid": d.uid, "inputs": d.input_channels, "outputs": d.output_channels,
+                "sample_rate": d.nominal_sample_rate, "default_input": d.is_default_input, "default_output": d.is_default_output,
+            })).collect()).to_string()),
+            Err(e) => ("500 Error", "text/plain", e.to_string()),
+        },
+        _ => return None,
+    };
+    Some(r)
+}
+
+fn post_knob(st: &Shared, q: Query<'_>) -> Result<(), String> {
+    let frac = |k: &str, d: f32| {
+        q.num::<f32>(k)
+            .ok()
+            .flatten()
+            .map_or(d, |v| v.clamp(0.0, 1.0))
+    };
+    let (lo, hi) = (
+        (frac("lo", 0.0) * 1000.0).round() as u16,
+        (frac("hi", 1.0) * 1000.0).round() as u16,
+    );
+    match (q.u32("cc").filter(|c| *c < 128), q.u32("uid"), q.u32("index"), q.u32("track")) {
+        (Some(cc), _, _, Some(track)) => crate::studio::set_knob_ranged(st, cc as u8, Some(crate::session::Knob { cc: cc as u8, uid: track, index: 0, fader: true, lo, hi })),
+        (Some(cc), Some(uid), Some(index), None) => crate::studio::set_knob_ranged(st, cc as u8, Some(crate::session::Knob { cc: cc as u8, uid, index, fader: false, lo, hi })),
+        (Some(cc), None, _, None) => crate::studio::set_knob(st, cc as u8, None),
+        _ => Err("knob needs cc=0..127 and uid=U&index=I or track=ID (lo/hi optional), or cc alone to clear".into()),
+    }
+}
+
+fn post_transport(st: &Shared, q: Query<'_>) -> Result<(), String> {
+    match (
+        q.num("bpm"),
+        q.num::<f64>("num"),
+        q.num::<f64>("den"),
+        q.num::<f64>("grid"),
+        q.num("loop_start"),
+        q.num("loop_len"),
+    ) {
+        (Ok(bpm), Ok(n), Ok(d), Ok(g), Ok(ls), Ok(ll)) => set_transport(st, |t| {
+            if let Some(v) = bpm {
+                t.tempo = v;
+            }
+            if let Some(v) = n {
+                t.num = v as u32;
+            }
+            if let Some(v) = d {
+                t.den = v as u32;
+            }
+            if let Some(v) = g {
+                t.grid = v as u32;
+            }
+            if let Some(on) = q.flag("metronome") {
+                t.metronome = on;
+            }
+            if let Some(on) = q.flag("loop") {
+                t.looping = on;
+            }
+            if let Some(v) = ls {
+                t.loop_start = v;
+            }
+            if let Some(v) = ll {
+                t.loop_len = v;
+            }
+        }),
+        (Err(e), ..)
+        | (_, Err(e), ..)
+        | (_, _, Err(e), ..)
+        | (_, _, _, Err(e), ..)
+        | (.., Err(e), _)
+        | (.., Err(e)) => Err(e),
+    }
+}
+
+fn post_plugin(st: &Shared, q: Query<'_>) -> Result<(), String> {
+    match (q.u32("track"), q.get("add"), q.u32("uid"), q.get("op").as_deref(), q.get("print").as_deref()) {
+        (Some(t), Some(id), ..) => add_insert(st, t, &id).map(|_| ()),
+        (Some(t), None, _, _, Some(p)) => { set_print(st, t, p == "on"); Ok(()) }
+        (_, _, Some(uid), Some("remove"), _) => { remove_insert(st, uid); Ok(()) }
+        (_, _, Some(uid), Some("bypass"), _) => { toggle_bypass(st, uid); Ok(()) }
+        (_, _, Some(uid), Some("param"), _) => match (q.u32("index"), q.num::<f64>("value")) {
+            (Some(index), Ok(Some(v))) => set_plugin_param(st, uid, index, v),
+            (_, Err(e)) => Err(e),
+            _ => Err("op=param needs index=N&value=0..1".into()),
+        },
+        (_, _, Some(uid), Some("preset"), _) => { apply_plugin_preset(st, uid, q.u32("index").unwrap_or(0) as usize); Ok(()) }
+        _ => Err("track=ID&add=PLUGIN_ID, uid=ID&op=remove|bypass|preset[&index=N], uid=ID&op=param&index=N&value=0..1, or track=ID&print=on|off".into()),
+    }
+}
+
+fn post_midi(st: &Shared, q: Query<'_>) -> Result<(), String> {
+    let notes: Result<Vec<crate::session::Note>, String> = q
+        .get("notes")
+        .unwrap_or_default()
+        .split(',')
+        .filter(|x| !x.is_empty())
+        .map(|x| {
+            let v: Vec<&str> = x.split(':').collect();
+            let f = |i: usize| v.get(i).and_then(|s| finite::<f64>(s));
+            match (f(0), f(1), v.get(2).and_then(|s| s.parse::<u8>().ok())) {
+                (Some(beat), Some(len), Some(key)) => Ok(crate::session::Note {
+                    beat,
+                    len,
+                    key,
+                    velocity: f(3).unwrap_or(0.8) as f32,
+                }),
+                _ => Err(format!("bad note {x:?}: beat:len:key[:velocity]")),
+            }
+        })
+        .collect();
+    let span = q
+        .num::<f64>("start")
+        .and_then(|a| Ok((a.unwrap_or(0.0), q.num::<f64>("beats")?.unwrap_or(4.0))));
+    notes.and_then(|notes| match (q.u32("clip"), q.u32("track")) {
+        (Some(clip), _) => set_notes(st, clip, notes, None),
+        (None, Some(track)) => span
+            .and_then(|(start, beats)| add_midi_clip(st, track, start, beats, notes))
+            .map(|_| ()),
+        _ => Err("track=ID&start=&beats=[&notes=] or clip=ID&notes=".into()),
+    })
+}
+
+fn post_automation(st: &Shared, q: Query<'_>) -> Result<(), String> {
+    let id = q.req_id("track")?;
+    let param = match q.get("param").as_deref() {
+        Some("volume") => Param::Volume,
+        Some("pan") => Param::Pan,
+        Some(p) if p.starts_with("plugin:") => p[7..]
+            .split_once(':')
+            .and_then(|(u, i)| {
+                Some(Param::Plugin {
+                    insert: u.parse().ok()?,
+                    index: i.parse().ok()?,
+                })
+            })
+            .ok_or_else(|| "plugin:UID:INDEX".to_string())?,
+        Some(p) if p.starts_with("send:") => {
+            Param::Send(p[5..].parse().map_err(|_| "send:RETURN_ID".to_string())?)
+        }
+        _ => return Err("param must be volume, pan or send:RETURN_ID".into()),
+    };
+    let points: Vec<Bp> = q
+        .get("points")
+        .unwrap_or_default()
+        .split(',')
+        .filter(|p| !p.is_empty())
+        .map(|p| {
+            let f: Vec<&str> = p.split(':').collect();
+            let n = |i: usize| {
+                f.get(i)
+                    .map(|v| finite::<f64>(v).ok_or_else(|| format!("bad point `{p}`")))
+                    .transpose()
+            };
+            Ok::<_, String>(Bp {
+                beat: n(0)?.ok_or("point needs beat:value")?,
+                value: n(1)?.ok_or("point needs beat:value")? as f32,
+                curve: n(2)?.unwrap_or(0.0) as f32,
+            })
+        })
+        .collect::<Result<_, _>>()?;
+    set_envelope(st, id, param, points, None);
+    Ok(())
+}
+
+fn post_action(st: &Shared, path: &str, q: Query<'_>, body: &[u8]) -> Result<(), String> {
+    match path {
+        "/api/input" => set_input(st, q.get("name").filter(|s| !s.is_empty())),
+        "/api/output" => set_output(st, q.get("name").filter(|s| !s.is_empty())),
+        "/api/low-latency" => match q.flag("on") {
+            Some(on) => crate::studio::set_low_latency(st, on),
+            None => Err("low-latency needs on=on|off".into()),
+        },
+        "/api/buffer" => q
+            .num("frames")
+            .and_then(|n| n.ok_or_else(|| "frames needs a number".into()))
+            .and_then(|n| set_buffer(st, n)),
+        "/api/record" => start_record(st),
+        "/api/play" => start_play(st),
+        "/api/stop" => {
+            stop(st);
+            Ok(())
+        }
+        "/api/start" => match q.num::<f64>("beat")? {
+            Some(b) => {
+                set_start(st, b);
+                Ok(())
+            }
+            None => Err("start needs beat=BEATS".into()),
+        },
+        "/api/transport" => post_transport(st, q),
+        "/api/project/new" => request(
+            st,
+            Op::New(
+                q.get("template").unwrap_or_else(|| "Default".into()),
+                q.get("dir").filter(|d| !d.is_empty()).map(Into::into),
+            ),
+        ),
+        "/api/project/open" => q
+            .get("dir")
+            .ok_or_else(|| "open needs dir=PATH".to_string())
+            .and_then(|d| request(st, Op::Open(d.into()))),
+        "/api/project/save" => request(st, Op::Save),
+        "/api/project/save-as" => q
+            .get("dir")
+            .ok_or_else(|| "save-as needs dir=PATH".to_string())
+            .and_then(|d| request(st, Op::SaveAs(d.into()))),
+        "/api/project/template" => q
+            .get("name")
+            .ok_or_else(|| "template needs name=NAME".to_string())
+            .and_then(|n| request(st, Op::SaveTemplate(n))),
+        "/api/project/recover" => request(
+            st,
+            Op::Recover(
+                q.get("on")
+                    .is_some_and(|v| v == "yes" || v == "on" || v == "true"),
+            ),
+        ),
+        "/api/mixer" => mixer(st, q.0),
+        "/api/io" => serde_json::from_slice::<crate::prefs::IoSetup>(body)
+            .map_err(|e| format!("the I/O setup JSON: {e}"))
+            .and_then(|io| set_io(st, io)),
+        "/api/scan" => start_scan(st),
+        "/api/insert" => {
+            let id = q.req_id("track")?;
+            let insert =
+                q.get("send")
+                    .filter(|s| !s.is_empty())
+                    .map(|send| crate::session::HwInsert {
+                        send,
+                        ret: q.get("return").unwrap_or_default(),
+                        latency: q.num("latency").ok().flatten().unwrap_or(0),
+                    });
+            set_insert(st, id, insert);
+            Ok(())
+        }
+        "/api/plugin" => post_plugin(st, q),
+        "/api/capture" => {
+            if q.get("op").as_deref() == Some("cancel") {
+                cancel_capture(st);
+                Ok(())
+            } else {
+                let kind = if q.get("kind").as_deref() == Some("ir") {
+                    CaptureKind::Ir
+                } else {
+                    CaptureKind::Device
+                };
+                let level = q.num("level").ok().flatten().unwrap_or(-18.0);
+                start_capture(
+                    st,
+                    kind,
+                    &q.get("out").unwrap_or_default(),
+                    &q.get("in").unwrap_or_default(),
+                    level,
+                    &q.get("name").unwrap_or_default(),
+                )
+            }
+        }
+        "/api/midi" => post_midi(st, q),
+        "/api/automation" => post_automation(st, q),
+        "/api/bounce" => bounce(
+            st,
+            q.req_id("track")
+                .map_err(|_| "bounce needs track=ID".to_string())?,
+        )
+        .and_then(|j| j.wait())
+        .map(|_| ()),
+        "/api/freeze" => match q.get("track").map(|v| {
+            v.split(',')
+                .map(|id| id.trim().parse::<u32>())
+                .collect::<Result<Vec<_>, _>>()
+        }) {
+            Some(Ok(ids)) if !ids.is_empty() => {
+                crate::studio::freeze_many(st, &ids, q.flag("on").unwrap_or(true))
+                    .and_then(|j| j.map_or(Ok(()), |j| j.wait().map(|_| ())))
+            }
+            _ => Err("freeze needs track=ID[,ID…]&on=on|off".into()),
+        },
+        "/api/cancel" => {
+            cancel_render(st);
+            Ok(())
+        }
+        "/api/undo" => undo(st)
+            .map(|_| ())
+            .ok_or_else(|| "nothing to undo".to_string()),
+        "/api/redo" => redo(st)
+            .map(|_| ())
+            .ok_or_else(|| "nothing to redo".to_string()),
+        "/api/clip" => clip(st, q.0),
+        "/api/reenable" => {
+            reenable_all(st);
+            Ok(())
+        }
+        "/api/automation-arm" => {
+            set_auto_arm(st, q.flag("on").unwrap_or(false));
+            Ok(())
+        }
+        "/api/track" => match q.get("kind").as_deref() {
+            Some("audio") | None => {
+                new_track(st, Kind::Audio);
+                Ok(())
+            }
+            Some("midi") => {
+                new_track(st, Kind::Midi);
+                Ok(())
+            }
+            Some("return") => {
+                new_track(st, Kind::Return);
+                Ok(())
+            }
+            Some(k) => Err(format!("kind must be audio, midi or return, not `{k}`")),
+        },
+        "/api/select" | "/api/arm" | "/api/mute" | "/api/delete" | "/api/rename" => {
+            let id = q.req_id("track")?;
+            match path {
+                "/api/select" => select(st, id),
+                "/api/arm" => toggle_arm(st, id),
+                "/api/mute" => toggle_mute(st, id),
+                "/api/delete" => delete(st, id),
+                _ => rename(st, id, &q.get("name").unwrap_or_default()),
+            }
+            Ok(())
+        }
+        _ => Err("no such action".into()),
+    }
+}
+
+fn route_post(st: &Shared, path: &str, q: Query<'_>, body: &[u8]) -> ApiRes {
+    match path {
+        "/api/channel-strip" => json_or_conflict(
+            channel_strip(st, q.0).map(|s| serde_json::to_string(&s).unwrap_or_default()),
+        ),
+        "/api/tuner" => match selected_tuner(st) {
+            Ok(target) => {
+                let track = match target {
+                    crate::channel_strip::ChannelTarget::Main => serde_json::json!("main"),
+                    crate::channel_strip::ChannelTarget::Track(id) => serde_json::json!(id),
+                };
+                ok_json(serde_json::json!({"open": true, "track": track}).to_string())
+            }
+            Err(e) => ("409 Conflict", "text/plain", e),
+        },
+        "/api/plugin-outputs" | "/api/plugin-input" => {
+            let res = if path == "/api/plugin-outputs" {
+                configure_outputs(st, q.0)
+            } else {
+                configure_input(st, q.0)
+            };
+            json_or_conflict(res.map(|v| v.to_string()))
+        }
+        "/api/import" => {
+            let track = q
+                .get("track")
+                .filter(|t| t != "new")
+                .map(|t| {
+                    t.parse::<u32>()
+                        .map_err(|_| format!("track must be an id or `new`, not `{t}`"))
+                })
+                .transpose();
+            let beat = q.num::<f64>("beat").map(|b| b.unwrap_or(0.0));
+            let r = match (q.get("file"), track, beat) {
+                (None, ..) => Err("import needs file=PATH".to_string()),
+                (_, Err(e), _) | (_, _, Err(e)) => Err(e),
+                (Some(f), Ok(track), Ok(beat)) => import(st, std::path::Path::new(&f), track, beat),
+            };
+            json_or_conflict(r.map(|clip| serde_json::json!({ "clip": clip }).to_string()))
+        }
+        "/api/knob" => json_or_conflict(
+            post_knob(st, q)
+                .map(|()| serde_json::to_string(&crate::studio::knobs(st)).unwrap_or_default()),
+        ),
+        "/api/perf" => {
+            crate::studio::perf::reset(st);
+            ok_json("{}".into())
+        }
+        "/api/nam" => {
+            let target = match q.get("track").as_deref() {
+                None | Some("new") => Ok(AmpTarget::NewTrack),
+                Some(t) => t
+                    .parse()
+                    .map(AmpTarget::Track)
+                    .map_err(|_| format!("track must be an id or `new`, not `{t}`")),
+            };
+            let (model, ir) = (
+                q.get("model").filter(|m| !m.is_empty()),
+                q.get("ir").filter(|i| !i.is_empty()),
+            );
+            json_or_conflict(
+                target
+                    .and_then(|t| {
+                        play_amp(
+                            st,
+                            t,
+                            model.as_deref().map(std::path::Path::new),
+                            ir.as_deref().map(std::path::Path::new),
+                            q.flag("stack").unwrap_or(false),
+                        )
+                    })
+                    .map(|p| serde_json::to_string(&p).unwrap_or_default()),
+            )
+        }
+        "/api/export" => json_or_conflict(
+            crate::export::Options::parse(&|k| q.get(k))
+                .and_then(|o| export(st, o))
+                .and_then(|j| j.wait())
+                .map(|o| crate::export::outcome_json(&o).to_string()),
+        ),
+        _ => json_or_conflict(post_action(st, path, q, body).map(|()| state_json(st))),
+    }
 }
 
 fn handle(st: &Shared, mut conn: TcpStream) {
@@ -349,333 +830,22 @@ fn handle(st: &Shared, mut conn: TcpStream) {
             length = v.trim().parse().unwrap_or(0);
         }
     }
-    // A JSON body (the I/O setup), at most 1 MB.
     let mut body = vec![0u8; length.min(1 << 20)];
     if std::io::Read::read_exact(&mut reader, &mut body).is_err() {
         body.clear();
     }
     let mut parts = line.split_whitespace();
     let (method, target) = (parts.next().unwrap_or(""), parts.next().unwrap_or("/"));
-    let (path, q) = target.split_once('?').unwrap_or((target, ""));
-    let ok = |body: String| ("200 OK", "application/json", body);
-    let res: (&str, &str, String) = match (method, path) {
-        ("GET", "/") => ("200 OK", "text/plain", "Bloom engine API: GET /api/state, /api/plugin-outputs, /api/devices, /api/plugins, /api/meters; POST /api/plugin-outputs?track=SOURCE&insert=UID&mode=six-drums|stereo, /api/plugin-input?track=TARGET&source=SOURCE&insert=UID&bus=ZERO_BASED (source=none disconnects), /api/tuner, /api/record, /api/stop, /api/play, /api/track?kind=audio|midi|return, /api/mixer?track=ID|main&volume=dB&pan=-1..1&solo=on|off&monitor=in|auto|off&input=PORT&output=PORT|(empty=Main)&send=RETURN:dB&pre=on|off (main also: limiter=on|off&ceiling=dBTP, -12..0), /api/channel-strip?track=ID|main&eq=on|off&bands=dB×6 (80,250,630,1600,4000,10000 Hz)&comp=on|off&threshold=dB&ratio=&attack=ms&release=ms (→ the strip), /api/automation?track=ID&param=volume|pan|send:RETURN|plugin:UID:INDEX&points=beat:value[:curve],…, /api/clip?clip=ID&op=move|trim|fade|split|duplicate|crossfade|delete&…, /api/io (JSON body: ports), /api/scan, /api/insert?track=ID&send=PORT&return=PORT[&latency=FRAMES], /api/plugin?track=ID&add=PLUGIN_ID | uid=ID&op=remove|bypass|preset&index=N | uid=ID&op=param&index=N&value=0..1 | track=ID&print=on|off, /api/midi?track=ID&start=BEATS&beats=BEATS&notes=beat:len:key[:vel],… | clip=ID&notes=…, /api/capture?kind=ir|device&out=PORT&in=PORT&level=dBFS&name=… (GET for status; op=cancel), /api/undo, /api/redo, /api/reenable, /api/automation-arm?on=on|off, /api/transport?bpm=&num=&den=&grid=&metronome=on|off&loop=on|off&loop_start=BEATS&loop_len=BEATS, /api/start?beat=BEATS, /api/select|arm|mute|delete|rename?track=ID[&name=], /api/input|output?name=, /api/buffer?frames=N, /api/project/new?template=NAME[&dir=PATH], /api/project/open?dir=PATH, /api/project/save, /api/project/save-as?dir=PATH, /api/project/template?name=NAME, /api/project/recover?on=yes|no, /api/import?track=ID|new&file=PATH&beat=BEATS (→ {clip}), /api/export?range=song|loop|A:B&main=on|off&stems=on|off&format=24|32f&normalize=none|-1[&folder=PATH] (waits; → {files, loudness}), /api/bounce?track=ID, /api/freeze?track=ID[,ID…]&on=on|off (several freeze in one pass), /api/cancel (stops a render), /api/nam?track=ID|new&model=PATH[&ir=PATH][&stack=on] (Replica plays a .nam/.replica.json; → {track, uid, added}); GET /api/models (amp models with metadata, IRs, folders), GET /api/plugin?uid=ID (parameters: index, id, name, unit, value 0..1, display; presets); plugin development: GET /api/develop, /api/develop/job?id=N[&from=LINE]; POST /api/develop/build|validate|bench|reload?uid=ID, /api/develop/tools, /api/develop/cancel?id=N, /api/develop/settings?plugins=PATH&framework=PATH&builds=auto|host|local (state's plugin_latency: each insert's latency, frames)\n".into()),
-        ("GET", "/api/channel-strip") => ok(r#"{"tuner":true}"#.into()),
-        ("POST", "/api/channel-strip") => match channel_strip(st, q) {
-            Ok(s) => ok(serde_json::to_string(&s).unwrap_or_default()),
-            Err(e) => ("409 Conflict", "application/json", serde_json::json!({ "error": e }).to_string()),
-        },
-        ("POST", "/api/tuner") => match selected_tuner(st) {
-            Ok(id) => ok(serde_json::json!({"open":true,"track":id}).to_string()),
-            Err(e) => ("409 Conflict", "text/plain", e),
-        },
-        ("GET", "/api/plugin-outputs") => ok(plugin_outputs(st).to_string()),
-        ("POST", "/api/plugin-outputs" | "/api/plugin-input") => {
-            let result = if path == "/api/plugin-outputs" { configure_outputs(st, q) } else { configure_input(st, q) };
-            match result {
-                Ok(routes) => ok(routes.to_string()),
-                Err(e) => ("409 Conflict", "application/json", serde_json::json!({ "error": e }).to_string()),
-            }
-        }
-        ("GET", "/api/state") => ok(state_json(st)),
-        ("POST", "/api/import") => {
-            // track=ID|new&file=PATH&beat=BEATS; answers with the new clip's id.
-            let track = query(q, "track").filter(|t| t != "new").map(|t| t.parse::<u32>().map_err(|_| format!("track must be an id or `new`, not `{t}`"))).transpose();
-            let beat = number::<f64>(q, "beat").map(|b| b.unwrap_or(0.0));
-            let r = match (query(q, "file"), track, beat) {
-                (None, ..) => Err("import needs file=PATH".to_string()),
-                (_, Err(e), _) | (_, _, Err(e)) => Err(e),
-                (Some(f), Ok(track), Ok(beat)) => import(st, std::path::Path::new(&f), track, beat),
-            };
-            match r {
-                Ok(clip) => ok(serde_json::json!({ "clip": clip }).to_string()),
-                Err(e) => ("409 Conflict", "application/json", serde_json::json!({ "error": e }).to_string()),
-            }
-        }
-        ("GET", "/api/knobs") => ok(serde_json::to_string(&crate::studio::knobs(st)).unwrap_or_default()),
-        ("POST", "/api/knob") => {
-            // cc=N&uid=U&index=I maps a controller knob to a plugin parameter; cc=N alone clears it.
-            let num = |k: &str| query(q, k).and_then(|v| v.parse::<u32>().ok());
-            // track=ID maps a group fader (the track's volume); lo=&hi= (0..1) limit the travel.
-            let frac = |k: &str, d: f32| number::<f32>(q, k).ok().flatten().map_or(d, |v| v.clamp(0.0, 1.0));
-            let (lo, hi) = ((frac("lo", 0.0) * 1000.0).round() as u16, (frac("hi", 1.0) * 1000.0).round() as u16);
-            let r = match (num("cc").filter(|c| *c < 128), num("uid"), num("index"), num("track")) {
-                (Some(cc), _, _, Some(track)) => crate::studio::set_knob_ranged(st, cc as u8, Some(crate::session::Knob { cc: cc as u8, uid: track, index: 0, fader: true, lo, hi })),
-                (Some(cc), Some(uid), Some(index), None) => crate::studio::set_knob_ranged(st, cc as u8, Some(crate::session::Knob { cc: cc as u8, uid, index, fader: false, lo, hi })),
-                (Some(cc), None, _, None) => crate::studio::set_knob(st, cc as u8, None),
-                _ => Err("knob needs cc=0..127 and uid=U&index=I or track=ID (lo/hi optional), or cc alone to clear".into()),
-            };
-            match r {
-                Ok(()) => ok(serde_json::to_string(&crate::studio::knobs(st)).unwrap_or_default()),
-                Err(e) => ("409 Conflict", "application/json", serde_json::json!({ "error": e }).to_string()),
-            }
-        }
-        ("GET", "/api/meters") => {
-            // Peaks (linear) since the last read; reading resets them (as the window's meters do).
-            let m = meters(st);
-            let tracks: serde_json::Map<String, serde_json::Value> = m.tracks.iter().map(|(id, p)| (id.to_string(), serde_json::json!(p))).collect();
-            ok(serde_json::json!({ "main": m.main, "input": m.input, "tracks": tracks }).to_string())
-        }
-        // The engine's per-block load since the last POST /api/perf (which resets it).
-        ("GET", "/api/perf") => match crate::studio::perf::load(st) {
-            Some(v) => ok(v.to_string()),
-            None => ("409 Conflict", "application/json", serde_json::json!({ "error": "no audio device" }).to_string()),
-        },
-        ("POST", "/api/perf") => {
-            crate::studio::perf::reset(st);
-            ok("{}".into())
-        }
-        ("GET", "/api/capture") => ok(serde_json::to_string(&capture_state(st)).unwrap_or_default()),
-        ("GET", "/api/frames") => {
-            let awake = crate::app::AWAKE.load(std::sync::atomic::Ordering::Relaxed);
-            let why: Vec<&str> = crate::app::AWAKE_NAMES.iter().enumerate().filter(|(i, _)| awake & (1 << i) != 0).map(|(_, n)| *n).collect();
-            ok(serde_json::json!({ "frames": crate::app::FRAMES.load(std::sync::atomic::Ordering::Relaxed), "full_rate_because": why }).to_string())
-        },
-        ("GET", "/api/plugins") => ok(serde_json::to_string(&installed(st)).unwrap_or_default()),
-        // uid=ID: an insert's parameters (index, id, name, unit, normalized
-        // value, display text) and presets, read on the main thread.
-        ("GET", "/api/plugin") => match query(q, "uid").and_then(|v| v.parse::<u32>().ok()).ok_or_else(|| "plugin needs uid=ID".to_string()).and_then(|uid| plugin_view(st, uid)) {
-            Ok(v) => ok(serde_json::to_string(&*v).unwrap_or_default()),
-            Err(e) => ("409 Conflict", "application/json", serde_json::json!({ "error": e }).to_string()),
-        },
-        // Every amp model Bloom finds, described from its header, with the
-        // folders read and the captures' impulse responses (studio/amp.rs).
-        ("GET", "/api/models") => ok(model_listing(st).to_json().to_string()),
-        ("POST", "/api/nam") => {
-            // track=ID|new&model=PATH[&ir=PATH][&stack=on]: Replica plays the
-            // model (and/or IR) there; a track with Replica loads it into its
-            // last one unless stack=on. → {track, uid, added}
-            let target = match query(q, "track").as_deref() {
-                None | Some("new") => Ok(AmpTarget::NewTrack),
-                Some(t) => t.parse().map(AmpTarget::Track).map_err(|_| format!("track must be an id or `new`, not `{t}`")),
-            };
-            let (model, ir) = (query(q, "model").filter(|m| !m.is_empty()), query(q, "ir").filter(|i| !i.is_empty()));
-            let stack = query(q, "stack").is_some_and(|v| v == "on" || v == "true");
-            match target.and_then(|t| play_amp(st, t, model.as_deref().map(std::path::Path::new), ir.as_deref().map(std::path::Path::new), stack)) {
-                Ok(p) => ok(serde_json::to_string(&p).unwrap_or_default()),
-                Err(e) => ("409 Conflict", "application/json", serde_json::json!({ "error": e }).to_string()),
-            }
-        }
-        ("GET", "/api/devices") => match bitdepth_coreaudio::devices() {
-            Ok(list) => ok(serde_json::Value::Array(
-                list.into_iter()
-                    .map(|d| serde_json::json!({
-                        "name": d.name, "uid": d.uid, "inputs": d.input_channels, "outputs": d.output_channels,
-                        "sample_rate": d.nominal_sample_rate, "default_input": d.is_default_input, "default_output": d.is_default_output,
-                    }))
-                    .collect(),
-            )
-            .to_string()),
-            Err(e) => ("500 Error", "text/plain", e.to_string()),
-        },
-        ("POST", "/api/export") => match crate::export::Options::parse(&|k| query(q, k)).and_then(|o| export(st, o)).and_then(|j| j.wait()) {
-            Ok(o) => ok(crate::export::outcome_json(&o).to_string()),
-            Err(e) => ("409 Conflict", "application/json", serde_json::json!({ "error": e }).to_string()),
-        },
-        // Plugin development: builds, reloads, validation and bench (develop/api.rs).
-        (m, p) if p.starts_with("/api/develop") => crate::develop::api::route(st, m, p, &|k| query(q, k)),
-        ("POST", p) => {
-            let r = match p {
-                "/api/input" => set_input(st, query(q, "name").filter(|s| !s.is_empty())),
-                "/api/output" => set_output(st, query(q, "name").filter(|s| !s.is_empty())),
-                "/api/low-latency" => match query(q, "on").as_deref() {
-                    Some("on" | "true") => crate::studio::set_low_latency(st, true),
-                    Some("off" | "false") => crate::studio::set_low_latency(st, false),
-                    _ => Err("low-latency needs on=on|off".into()),
-                },
-                "/api/buffer" => match query(q, "frames").and_then(|v| v.parse().ok()) {
-                    Some(n) => set_buffer(st, n),
-                    None => Err("frames needs a number".into()),
-                },
-                "/api/record" => start_record(st),
-                "/api/project/new" => request(st, Op::New(query(q, "template").unwrap_or_else(|| "Default".into()), query(q, "dir").filter(|d| !d.is_empty()).map(Into::into))),
-                "/api/project/open" => query(q, "dir").ok_or_else(|| "open needs dir=PATH".to_string()).and_then(|d| request(st, Op::Open(d.into()))),
-                "/api/project/save" => request(st, Op::Save),
-                "/api/project/save-as" => query(q, "dir").ok_or_else(|| "save-as needs dir=PATH".to_string()).and_then(|d| request(st, Op::SaveAs(d.into()))),
-                "/api/project/template" => query(q, "name").ok_or_else(|| "template needs name=NAME".to_string()).and_then(|n| request(st, Op::SaveTemplate(n))),
-                "/api/project/recover" => request(st, Op::Recover(query(q, "on").is_some_and(|v| v == "yes" || v == "on" || v == "true"))),
-                "/api/play" => start_play(st),
-                "/api/stop" => {
-                    stop(st);
-                    Ok(())
-                }
-                "/api/start" => match number::<f64>(q, "beat") {
-                    Ok(Some(b)) => { set_start(st, b); Ok(()) }
-                    Ok(None) => Err("start needs beat=BEATS".into()),
-                    Err(e) => Err(e),
-                },
-                "/api/transport" => {
-                    let num = |k: &str| number::<f64>(q, k);
-                    match (num("bpm"), num("num"), num("den"), num("grid"), num("loop_start"), num("loop_len")) {
-                        (Ok(bpm), Ok(n), Ok(d), Ok(g), Ok(ls), Ok(ll)) => set_transport(st, |t| {
-                            if let Some(v) = bpm { t.tempo = v; }
-                            if let Some(v) = n { t.num = v as u32; }
-                            if let Some(v) = d { t.den = v as u32; }
-                            if let Some(v) = g { t.grid = v as u32; }
-                            if let Some(v) = query(q, "metronome") { t.metronome = v == "on" || v == "true"; }
-                            if let Some(v) = query(q, "loop") { t.looping = v == "on" || v == "true"; }
-                            if let Some(v) = ls { t.loop_start = v; }
-                            if let Some(v) = ll { t.loop_len = v; }
-                        }),
-                        (Err(e), ..) | (_, Err(e), ..) | (_, _, Err(e), ..) | (_, _, _, Err(e), ..) | (.., Err(e), _) | (.., Err(e)) => Err(e),
-                    }
-                }
-                "/api/mixer" => mixer(st, q),
-                "/api/io" => serde_json::from_slice::<crate::prefs::IoSetup>(&body).map_err(|e| format!("the I/O setup JSON: {e}")).and_then(|io| set_io(st, io)),
-                "/api/scan" => start_scan(st),
-                "/api/insert" => {
-                    // track=ID&send=PORT&return=PORT[&latency=FRAMES]; no send removes it.
-                    let id: u32 = query(q, "track").and_then(|v| v.parse().ok()).unwrap_or(u32::MAX);
-                    let insert = query(q, "send").filter(|s| !s.is_empty()).map(|send| crate::session::HwInsert {
-                        send,
-                        ret: query(q, "return").unwrap_or_default(),
-                        latency: query(q, "latency").and_then(|v| v.parse().ok()).unwrap_or(0),
-                    });
-                    set_insert(st, id, insert);
-                    Ok(())
-                }
-                "/api/plugin" => {
-                    // track=ID&add=PLUGIN_ID | uid=ID&op=remove|bypass|preset&index=N | uid=ID&op=param&index=N&value=0..1 | track=ID&print=on|off
-                    let num = |k: &str| query(q, k).and_then(|v| v.parse::<u32>().ok());
-                    match (num("track"), query(q, "add"), num("uid"), query(q, "op").as_deref(), query(q, "print").as_deref()) {
-                        (Some(t), Some(id), ..) => add_insert(st, t, &id).map(|_| ()),
-                        (Some(t), None, _, _, Some(p)) => {
-                            set_print(st, t, p == "on");
-                            Ok(())
-                        }
-                        (_, _, Some(uid), Some("remove"), _) => {
-                            remove_insert(st, uid);
-                            Ok(())
-                        }
-                        (_, _, Some(uid), Some("bypass"), _) => {
-                            toggle_bypass(st, uid);
-                            Ok(())
-                        }
-                        (_, _, Some(uid), Some("param"), _) => match (num("index"), number::<f64>(q, "value")) {
-                            (Some(index), Ok(Some(v))) => set_plugin_param(st, uid, index, v),
-                            (_, Err(e)) => Err(e),
-                            _ => Err("op=param needs index=N&value=0..1".into()),
-                        },
-                        (_, _, Some(uid), Some("preset"), _) => {
-                            apply_plugin_preset(st, uid, num("index").unwrap_or(0) as usize);
-                            Ok(())
-                        }
-                        _ => Err("track=ID&add=PLUGIN_ID, uid=ID&op=remove|bypass|preset[&index=N], uid=ID&op=param&index=N&value=0..1, or track=ID&print=on|off".into()),
-                    }
-                }
-                "/api/capture" => {
-                    // kind=ir|device&out=PORT&in=PORT&level=dBFS&name=… (op=cancel stops one)
-                    if query(q, "op").as_deref() == Some("cancel") {
-                        cancel_capture(st);
-                        Ok(())
-                    } else {
-                        let kind = if query(q, "kind").as_deref() == Some("ir") { CaptureKind::Ir } else { CaptureKind::Device };
-                        let level = query(q, "level").and_then(|v| v.parse().ok()).unwrap_or(-18.0);
-                        start_capture(st, kind, &query(q, "out").unwrap_or_default(), &query(q, "in").unwrap_or_default(), level, &query(q, "name").unwrap_or_default())
-                    }
-                }
-                "/api/midi" => {
-                    // track=ID&start=BEATS&beats=BEATS[&notes=…] makes a clip; clip=ID&notes=… replaces its notes.
-                    // notes=beat:len:key[:velocity 0..1],…  (beats from the clip's start)
-                    let notes: Result<Vec<crate::session::Note>, String> = query(q, "notes")
-                        .unwrap_or_default()
-                        .split(',')
-                        .filter(|x| !x.is_empty())
-                        .map(|x| {
-                            let v: Vec<&str> = x.split(':').collect();
-                            let f = |i: usize| v.get(i).and_then(|s| finite::<f64>(s));
-                            match (f(0), f(1), v.get(2).and_then(|s| s.parse::<u8>().ok())) {
-                                (Some(beat), Some(len), Some(key)) => Ok(crate::session::Note { beat, len, key, velocity: f(3).unwrap_or(0.8) as f32 }),
-                                _ => Err(format!("bad note {x:?}: beat:len:key[:velocity]")),
-                            }
-                        })
-                        .collect();
-                    let span = number::<f64>(q, "start").and_then(|a| Ok((a.unwrap_or(0.0), number::<f64>(q, "beats")?.unwrap_or(4.0))));
-                    notes.and_then(|notes| match (query(q, "clip").and_then(|v| v.parse::<u32>().ok()), query(q, "track").and_then(|v| v.parse::<u32>().ok())) {
-                        (Some(clip), _) => set_notes(st, clip, notes, None),
-                        (None, Some(track)) => span.and_then(|(start, beats)| add_midi_clip(st, track, start, beats, notes)).map(|_| ()),
-                        _ => Err("track=ID&start=&beats=[&notes=] or clip=ID&notes=".into()),
-                    })
-                }
-                "/api/automation" => {
-                    // track=ID&param=volume|pan|send:RETURN&points=beat:value[:curve],…  (empty points clears it)
-                    let id: u32 = query(q, "track").and_then(|v| v.parse().ok()).unwrap_or(u32::MAX);
-                    let param = match query(q, "param").as_deref() {
-                        Some("volume") => Ok(Param::Volume),
-                        Some("pan") => Ok(Param::Pan),
-                        Some(p) if p.starts_with("plugin:") => p[7..]
-                            .split_once(':')
-                            .and_then(|(u, i)| Some(Param::Plugin { insert: u.parse().ok()?, index: i.parse().ok()? }))
-                            .ok_or_else(|| "plugin:UID:INDEX".to_string()),
-                        Some(p) if p.starts_with("send:") => p[5..].parse().map(Param::Send).map_err(|_| "send:RETURN_ID".to_string()),
-                        _ => Err("param must be volume, pan or send:RETURN_ID".to_string()),
-                    };
-                    let points: Result<Vec<Bp>, String> = query(q, "points")
-                        .unwrap_or_default()
-                        .split(',')
-                        .filter(|p| !p.is_empty())
-                        .map(|p| {
-                            let f: Vec<&str> = p.split(':').collect();
-                            let n = |i: usize| f.get(i).map(|v| finite::<f64>(v).ok_or_else(|| format!("bad point `{p}`"))).transpose();
-                            Ok(Bp { beat: n(0)?.ok_or("point needs beat:value")?, value: n(1)?.ok_or("point needs beat:value")? as f32, curve: n(2)?.unwrap_or(0.0) as f32 })
-                        })
-                        .collect();
-                    match (param, points) {
-                        (Ok(param), Ok(points)) => {
-                            set_envelope(st, id, param, points, None);
-                            Ok(())
-                        }
-                        (Err(e), _) | (_, Err(e)) => Err(e),
-                    }
-                }
-                "/api/bounce" => match query(q, "track").and_then(|v| v.parse().ok()) {
-                    Some(id) => bounce(st, id).and_then(|j| j.wait()).map(|_| ()),
-                    None => Err("bounce needs track=ID".into()),
-                },
-                "/api/freeze" => match query(q, "track").map(|v| v.split(',').map(|id| id.trim().parse::<u32>()).collect::<Result<Vec<_>, _>>()) {
-                    Some(Ok(ids)) if !ids.is_empty() => crate::studio::freeze_many(st, &ids, query(q, "on").is_none_or(|v| v == "on" || v == "true")).and_then(|j| j.map_or(Ok(()), |j| j.wait().map(|_| ()))),
-                    _ => Err("freeze needs track=ID[,ID…]&on=on|off".into()),
-                },
-                "/api/cancel" => {
-                    cancel_render(st);
-                    Ok(())
-                }
-                "/api/undo" => undo(st).map(|_| ()).ok_or_else(|| "nothing to undo".to_string()),
-                "/api/redo" => redo(st).map(|_| ()).ok_or_else(|| "nothing to redo".to_string()),
-                "/api/clip" => clip(st, q),
-                "/api/reenable" => {
-                    reenable_all(st);
-                    Ok(())
-                }
-                "/api/automation-arm" => {
-                    set_auto_arm(st, query(q, "on").is_some_and(|v| v == "on" || v == "true"));
-                    Ok(())
-                }
-                "/api/track" => match query(q, "kind").as_deref() {
-                    Some("audio") | None => { new_track(st, Kind::Audio); Ok(()) }
-                    Some("midi") => { new_track(st, Kind::Midi); Ok(()) }
-                    Some("return") => { new_track(st, Kind::Return); Ok(()) }
-                    Some(k) => Err(format!("kind must be audio, midi or return, not `{k}`")),
-                },
-                "/api/select" | "/api/arm" | "/api/mute" | "/api/delete" | "/api/rename" => {
-                    let id: u32 = query(q, "track").and_then(|v| v.parse().ok()).unwrap_or(u32::MAX);
-                    match p {
-                        "/api/select" => select(st, id),
-                        "/api/arm" => toggle_arm(st, id),
-                        "/api/mute" => toggle_mute(st, id),
-                        "/api/delete" => delete(st, id),
-                        _ => rename(st, id, &query(q, "name").unwrap_or_default()),
-                    }
-                    Ok(())
-                }
-                _ => Err("no such action".into()),
-            };
-            match r {
-                Ok(()) => ok(state_json(st)),
-                Err(e) => ("409 Conflict", "application/json", serde_json::json!({ "error": e }).to_string()),
-            }
-        }
-        _ => ("404 Not Found", "text/plain", "not found".into()),
+    let (path, raw_q) = target.split_once('?').unwrap_or((target, ""));
+    let q = Query(raw_q);
+    let res = if path.starts_with("/api/develop") {
+        crate::develop::api::route(st, method, path, &|k| q.get(k))
+    } else if method == "GET" {
+        route_get(st, path, q).unwrap_or(("404 Not Found", "text/plain", "not found".into()))
+    } else if method == "POST" {
+        route_post(st, path, q, &body)
+    } else {
+        ("404 Not Found", "text/plain", "not found".into())
     };
     let _ = write!(conn, "HTTP/1.1 {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{}", res.0, res.1, res.2.len(), res.2);
 }
@@ -684,9 +854,7 @@ fn handle(st: &Shared, mut conn: TcpStream) {
 /// | op=fade&in=&out= | op=split&at=BEATS | op=duplicate | op=crossfade | op=delete
 /// | op=pitch&transpose=SEMITONES&detune=CENTS (one not given stays as it is).
 fn clip(st: &Shared, q: &str) -> Result<(), String> {
-    let id: u32 = query(q, "clip")
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(u32::MAX);
+    let id = required_id(q, "clip")?;
     if let Some(e) = ["start", "offset", "length", "in", "out", "at"]
         .into_iter()
         .find_map(|k| number::<f64>(q, k).err())

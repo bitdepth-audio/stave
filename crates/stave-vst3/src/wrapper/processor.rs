@@ -272,14 +272,15 @@ fn process_block<P: Vst3Export>(inst: &Instance<P>, process: &Process<'_>) -> Tr
     let bypassed = bypass.is_some_and(|p| p.value() >= 0.5);
     if bypass.is_some() {
         // SAFETY: `split_for_block` lists are valid for `run` frames.
-        unsafe { gate.feed(io.input, run) };
+        unsafe { gate.feed(bypassed, io.input, run) };
     }
 
     // Skip the plugin when its output cannot be heard: fully bypassed
     // (the dry path is the output), or resting — a silent effect whose
     // output has died away (`stave_core::runtime::Rest`).
     // SAFETY: `split_for_block` lists are valid for `run` frames.
-    let silent = unsafe { stave_core::runtime::inputs_silent(io.input, &io.aux[..n_aux], run) };
+    let (input_peaks, silent) =
+        unsafe { stave_core::runtime::input_peaks_and_silent(io.input, &io.aux[..n_aux], run) };
     // A param written outside the block (a face, a preset, a state
     // load) stirs it as a change in the block does; checked only while
     // the input is silent, the one case it could rest.
@@ -301,7 +302,6 @@ fn process_block<P: Vst3Export>(inst: &Instance<P>, process: &Process<'_>) -> Tr
         // SAFETY: as above.
         *aux = unsafe { InputBuffer::from_raw(ptrs, run) };
     }
-    let input_ptrs = io.input;
 
     let mut block = Block::new(inst.shared.sample_rate(), run, input, output)
         .with_aux(&aux_bufs[..n_aux])
@@ -311,12 +311,6 @@ fn process_block<P: Vst3Export>(inst: &Instance<P>, process: &Process<'_>) -> Tr
             params_dropped,
         ))
         .with_events(&events_buf[..event_count]);
-
-    // Generic I/O level metering (read-only) for the editor's frame
-    // rails, published as taps below: input pre-process, output
-    // post-process.
-    // SAFETY: `split_for_block` lists are valid for `run` frames.
-    let input_peaks = unsafe { stave_core::runtime::peaks(input_ptrs, run) };
 
     let block_id = inst.telemetry.tick_block();
     // Time strictly the plugin's own work (Instant is a wait-free

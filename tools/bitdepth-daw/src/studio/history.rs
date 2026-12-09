@@ -4,7 +4,9 @@
 //! of each other — one fader drag, one breakpoint drag — are one step.
 //! Undo puts a recorded session back and brings the engine in line.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use crate::Instant;
 
 use super::{Shared, Studio};
 use crate::session::{Tracks, Transport};
@@ -25,8 +27,23 @@ pub struct State {
     next_clip: u32,
 }
 
+/// How an undo/redo step restores plugin controls and routing.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(super) enum RestorePolicy {
+    /// Diff plugin state and values normally.
+    #[default]
+    Standard,
+    /// Only replay parameter values (knob/automation edits must not rewind opaque blobs).
+    ValuesOnly,
+    /// Scene recall: restore full state whenever opaque state OR values differ.
+    SceneRecall,
+    /// Multi-output layout change: renegotiate plugin buses before restoring state.
+    OutputLayout,
+}
+
 struct Step {
     label: &'static str,
+    policy: RestorePolicy,
     key: Option<u64>,
     at: Instant,
     state: State,
@@ -71,6 +88,15 @@ impl Studio {
     /// A change with the same `key` as the last one, moments later, joins
     /// that step instead.
     pub(super) fn checkpoint(&mut self, label: &'static str, key: Option<u64>) {
+        self.checkpoint_with(label, key, RestorePolicy::Standard);
+    }
+
+    pub(super) fn checkpoint_with(
+        &mut self,
+        label: &'static str,
+        key: Option<u64>,
+        policy: RestorePolicy,
+    ) {
         if let (Some(k), Some(last)) = (key, self.history.undo.last_mut()) {
             if last.key == Some(k) && last.at.elapsed() < GESTURE {
                 last.at = Instant::now();
@@ -82,6 +108,7 @@ impl Studio {
         h.redo.clear();
         h.undo.push(Step {
             label,
+            policy,
             key,
             at: Instant::now(),
             state,
@@ -93,7 +120,7 @@ impl Studio {
 
     /// Put `state` back: the session, then the engine (graph, faders,
     /// automation, tempo, metronome, loop) and the file.
-    fn restore(&mut self, state: State, label: &'static str) {
+    fn restore(&mut self, state: State, policy: RestorePolicy) {
         // The start marker is where you are, not part of the edit.
         let start = self.transport.start;
         for next in state.tracks.iter().flat_map(|t| &t.inserts) {
@@ -108,9 +135,11 @@ impl Studio {
             // Knob undo follows the same block-boundary path as a live touch.
             // Reloading an older opaque blob here would rewind unrelated controls.
             let values_changed = prior.values != next.values;
-            let full = !matches!(label, "Change effect parameter" | "Record automation")
-                && (prior.state != next.state
-                    || (label == "Recall effects scene" && values_changed));
+            let full = match policy {
+                RestorePolicy::ValuesOnly => false,
+                RestorePolicy::SceneRecall => prior.state != next.state || values_changed,
+                RestorePolicy::Standard | RestorePolicy::OutputLayout => prior.state != next.state,
+            };
             if full || values_changed {
                 *self.history.restore_inserts.entry(next.uid).or_default() |= full;
             }
@@ -171,12 +200,13 @@ impl Studio {
         }
     }
 
-    pub(super) fn next_history_label(&self, back: bool) -> Option<&'static str> {
-        if back {
-            self.history.can_undo()
+    pub(super) fn next_step(&self, back: bool) -> Option<(&'static str, RestorePolicy)> {
+        let step = if back {
+            self.history.undo.last()
         } else {
-            self.history.can_redo()
-        }
+            self.history.redo.last()
+        }?;
+        Some((step.label, step.policy))
     }
 
     pub(super) fn step(&mut self, back: bool) -> Option<&'static str> {
@@ -186,7 +216,8 @@ impl Studio {
             self.history.redo.pop()
         }?;
         let label = step.label;
-        if output_layout_step(label) {
+        let policy = step.policy;
+        if policy == RestorePolicy::OutputLayout {
             if let Err(e) = self.submit_output_layout(&step.state.tracks) {
                 self.error = Some(e);
                 if back {
@@ -199,6 +230,7 @@ impl Studio {
         }
         let now = Step {
             label,
+            policy,
             key: None,
             at: Instant::now(),
             state: self.state(),
@@ -208,25 +240,18 @@ impl Studio {
         } else {
             self.history.undo.push(now)
         }
-        self.restore(step.state, step.label);
+        self.restore(step.state, policy);
         Some(label)
     }
 }
 
-fn output_layout_step(label: &str) -> bool {
-    matches!(
-        label,
-        "Set up instrument outputs" | "Restore stereo instrument"
-    )
-}
-
 fn step(st: &Shared, back: bool) -> Option<&'static str> {
     let mut s = super::lock(st);
-    if s.busy == "recording" || s.busy == super::RENDERING {
+    if s.activity.blocks_edit() {
         return None;
     }
-    let label = s.next_history_label(back)?;
-    if !output_layout_step(label) || s.plugins.get().is_some() {
+    let (label, policy) = s.next_step(back)?;
+    if policy != RestorePolicy::OutputLayout || s.plugins.get().is_some() {
         return s.step(back);
     }
     let dir = s.dir.clone();

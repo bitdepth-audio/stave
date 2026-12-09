@@ -4,6 +4,8 @@
 //! Connections, which finds what is plugged in and turns an outboard loop
 //! into hardware FX on a return track.
 
+use std::sync::mpsc;
+
 use eframe::egui::{self, RichText};
 
 use crate::prefs::{IoSetup, Port};
@@ -13,9 +15,10 @@ use crate::theme::*;
 #[derive(Default)]
 pub struct Settings {
     pub open: bool,
-    /// Device names for the pickers (refreshed when the window opens).
+    /// Device names for the pickers (refreshed in the background when the window opens).
     inputs: Vec<String>,
     outputs: Vec<String>,
+    pending_devices: Option<mpsc::Receiver<(Vec<String>, Vec<String>)>>,
 }
 
 fn short(s: &str) -> String {
@@ -50,21 +53,55 @@ fn channel_choices(n: usize) -> Vec<Vec<usize>> {
 }
 
 impl Settings {
-    /// Open or close; opening re-reads the device list.
+    /// Open or close; opening refreshes the device list on a background thread
+    /// so a slow or blocked CoreAudio HAL call never freezes the UI thread.
     pub fn toggle(&mut self) {
         self.open = !self.open;
         if self.open {
-            let list = bitdepth_coreaudio::devices().unwrap_or_default();
-            self.inputs = list
-                .iter()
-                .filter(|d| d.input_channels > 0)
-                .map(|d| d.name.clone())
-                .collect();
-            self.outputs = list
-                .iter()
-                .filter(|d| d.output_channels > 0)
-                .map(|d| d.name.clone())
-                .collect();
+            let (tx, rx) = mpsc::channel();
+            self.pending_devices = Some(rx);
+            #[cfg(not(target_arch = "wasm32"))]
+            std::thread::Builder::new()
+                .name("bitdepth-list-devices".into())
+                .spawn(move || {
+                    let list = bitdepth_coreaudio::devices().unwrap_or_default();
+                    let inputs = list
+                        .iter()
+                        .filter(|d| d.input_channels > 0)
+                        .map(|d| d.name.clone())
+                        .collect();
+                    let outputs = list
+                        .iter()
+                        .filter(|d| d.output_channels > 0)
+                        .map(|d| d.name.clone())
+                        .collect();
+                    let _ = tx.send((inputs, outputs));
+                })
+                .ok();
+            #[cfg(target_arch = "wasm32")]
+            {
+                let _ = tx.send((
+                    vec!["Web Audio Input".into()],
+                    vec!["Web Audio Output".into()],
+                ));
+            }
+        }
+    }
+
+    fn poll_devices(&mut self) {
+        let Some(rx) = &self.pending_devices else {
+            return;
+        };
+        match rx.try_recv() {
+            Ok((inputs, outputs)) => {
+                self.inputs = inputs;
+                self.outputs = outputs;
+                self.pending_devices = None;
+            }
+            Err(mpsc::TryRecvError::Disconnected) => {
+                self.pending_devices = None;
+            }
+            Err(mpsc::TryRecvError::Empty) => {}
         }
     }
 
@@ -77,6 +114,10 @@ impl Settings {
         api: &str,
         updates: &crate::update::Updates,
     ) -> Option<String> {
+        self.poll_devices();
+        if self.pending_devices.is_some() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(50));
+        }
         let mut open = self.open;
         let mut result: Option<Result<(), String>> = None;
         egui::Window::new("Audio")
@@ -297,7 +338,7 @@ fn scan(ui: &mut egui::Ui, s: &Snapshot, st: &Shared) -> Option<Result<(), Strin
     let mut result = None;
     ui.horizontal(|ui| {
         let running = s.scan.as_ref().is_some_and(|r| r.running);
-        if ui.add_enabled(!running && s.busy.is_empty(), egui::Button::new("Detect connections")).on_hover_text("Measures every input, then plays a short quiet tone out of each pair of line outputs (never Main) to find outboard gear").clicked() {
+        if ui.add_enabled(!running && s.activity.is_idle(), egui::Button::new("Detect connections")).on_hover_text("Measures every input, then plays a short quiet tone out of each pair of line outputs (never Main) to find outboard gear").clicked() {
             result = Some(studio::start_scan(st));
         }
         if let Some(r) = s.scan.as_ref().filter(|r| r.running) {
@@ -357,4 +398,32 @@ fn scan(ui: &mut egui::Ui, s: &Snapshot, st: &Shared) -> Option<Result<(), Strin
         }
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    use crate::Instant;
+
+    #[test]
+    fn toggle_and_show_do_not_block_ui_thread() {
+        let mut settings = Settings::default();
+        let (tx, rx) = mpsc::channel();
+        settings.open = true;
+        settings.pending_devices = Some(rx);
+
+        let start = Instant::now();
+        settings.poll_devices();
+        assert!(start.elapsed() < Duration::from_millis(50));
+        assert!(settings.inputs.is_empty());
+
+        tx.send((vec!["In 1".into()], vec!["Out 1".into()]))
+            .unwrap();
+        settings.poll_devices();
+        assert_eq!(settings.inputs, vec!["In 1"]);
+        assert_eq!(settings.outputs, vec!["Out 1"]);
+        assert!(settings.pending_devices.is_none());
+    }
 }

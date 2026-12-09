@@ -17,7 +17,9 @@ pub mod stream;
 pub mod transcript;
 
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use crate::Instant;
 
 use eframe::egui::{self, Key, Modifiers, RichText, Stroke};
 

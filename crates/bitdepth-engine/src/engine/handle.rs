@@ -110,6 +110,11 @@ impl EngineHandle {
         self.stats.snapshot()
     }
 
+    /// Smoothed real-time DSP load (callback wall time / block period).
+    pub fn dsp_load(&self) -> f64 {
+        self.stats.current()
+    }
+
     /// Clear the utilisation histogram.
     pub fn reset_stats(&self) {
         self.stats.reset()

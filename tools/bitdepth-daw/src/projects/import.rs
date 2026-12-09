@@ -8,6 +8,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+#[cfg(not(target_arch = "wasm32"))]
 use stave_host::wav;
 
 use super::{decode, resample};
@@ -58,13 +59,19 @@ pub fn import(project: &Path, source: &Path, rate: u32) -> Result<Imported, Stri
     let dir = project.join(FOLDER);
     std::fs::create_dir_all(&dir).map_err(|e| format!("could not make {}: {e}", dir.display()))?;
     let dest = free_name(&dir, &name);
-    let tmp = dest.with_extension("wav.part");
-    let audio = wav::Audio {
-        sample_rate: rate,
-        channels,
-    };
-    wav::write(&tmp, &audio).map_err(|e| format!("{e}"))?;
-    std::fs::rename(&tmp, &dest).map_err(|e| format!("could not write {}: {e}", dest.display()))?;
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let tmp = dest.with_extension("wav.part");
+        let audio = wav::Audio {
+            sample_rate: rate,
+            channels,
+        };
+        wav::write(&tmp, &audio).map_err(|e| format!("{e}"))?;
+        std::fs::rename(&tmp, &dest)
+            .map_err(|e| format!("could not write {}: {e}", dest.display()))?;
+    }
+    #[cfg(target_arch = "wasm32")]
+    let _ = (channels, rate);
     let file = session_path(dest.strip_prefix(project).unwrap_or(&dest));
     // Played from the file just written, streamed like any other.
     let media = media::load(project, &file)?;

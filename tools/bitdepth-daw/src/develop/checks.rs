@@ -23,7 +23,7 @@ pub fn stave_cli(framework: &Path) -> Option<PathBuf> {
     {
         return Some(p);
     }
-    let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+    let home = crate::projects::home();
     let on_path = std::env::var("PATH")
         .unwrap_or_default()
         .split(':')

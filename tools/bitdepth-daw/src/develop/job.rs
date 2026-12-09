@@ -195,6 +195,7 @@ impl Job {
     }
 
     /// Run `cmd` now, its output into the log (a step runs this).
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn command(&self, cmd: &Run) -> Result<(), String> {
         self.log(format!("$ {}", cmd.line()));
         let mut c = Command::new(&cmd.program);
@@ -285,9 +286,15 @@ impl Job {
     pub fn cancel(&self) {
         let mut st = self.state();
         st.cancel = true;
+        #[cfg(not(target_arch = "wasm32"))]
         if let Some(g) = st.group {
             terminate(g);
         }
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub fn command(&self, _cmd: &Run) -> Result<(), String> {
+        Err("Plugin development commands are not available in the browser".into())
     }
 
     pub fn status(&self) -> Status {

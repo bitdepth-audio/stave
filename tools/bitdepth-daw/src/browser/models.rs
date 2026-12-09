@@ -159,7 +159,7 @@ impl Browser {
                     .on_hover_text("Read .nam and .replica.json files from another folder too")
                     .clicked()
                 {
-                    if let Some(dir) = rfd::FileDialog::new()
+                    if let Some(dir) = crate::finder::FileDialog::new()
                         .set_title("Add a Folder of Amp Models")
                         .pick_folder()
                     {

@@ -260,7 +260,7 @@ impl PianoRoll {
         }
         // The playhead, when it is inside this clip.
         let now = s.beat - clip.start + skip;
-        if !s.busy.is_empty() && now >= skip && now <= skip + span {
+        if s.activity.is_transport() && now >= skip && now <= skip + span {
             let x = x_of(now);
             p.line_segment(
                 [pos2(x, grid.top()), pos2(x, grid.bottom())],

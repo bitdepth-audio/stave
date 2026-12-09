@@ -20,13 +20,11 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use super::{Shared, Studio};
-use crate::export::{self, Job, Mixdown, Options, Outcome, Plan, Point, Take, Taps};
+use super::{Activity, Shared, Studio};
+use crate::export::{self, Job, Mixdown, Options, Outcome, Plan, Point, RenderKind, Take, Taps};
 use crate::media;
 use crate::session::{Clip, Kind, Track};
 
-/// The studio's busy word while a render has the engine.
-pub const RENDERING: &str = "rendering";
 /// The longest tail rendered after a song or a bounced track, seconds.
 const TAIL_S: f64 = 10.0;
 /// Frames per render block when a UAD-2 plug-in is heard: their DSP runs on
@@ -76,20 +74,20 @@ impl Studio {
     fn begin_render(
         &mut self,
         st: &Shared,
-        what: &'static str,
+        what: RenderKind,
         points: Vec<Point>,
         from: f64,
         plan: Plan,
         then: Then,
     ) -> Result<Arc<Job>, String> {
         // Playback stops for a render; a take, a capture or another render does not.
-        if !self.busy.is_empty() && self.busy != "playing" {
-            return Err(format!("already {}", self.busy));
+        if !self.activity.is_idle() && !self.activity.is_playing() {
+            return Err(format!("already {}", self.activity.as_str()));
         }
         if self.scan.as_ref().is_some_and(|r| r.running) {
             return Err("wait for the connection scan to finish".into());
         }
-        if self.plugins_stale {
+        if self.dirty.has(super::DirtyFlags::PLUGINS) {
             return Err("plugins are still loading: try again in a moment".into());
         }
         // A pitched clip still rendering would be missing from the render.
@@ -126,14 +124,15 @@ impl Studio {
                 let r = recs.and_then(|recs| finish(&shared, &dir, then, &taps, recs, rate));
                 if let Err(e) = &r {
                     if e != "cancelled" {
-                        crate::studio::lock(&shared).error = Some(format!("{what} failed: {e}"));
+                        crate::studio::lock(&shared).error =
+                            Some(format!("{} failed: {e}", what.as_str()));
                     }
                 }
                 j.finish(r);
                 super::lock(&shared).notify();
             })
             .map_err(|e| format!("could not start the render: {e}"))?;
-        if self.busy == "playing" {
+        if self.activity.is_playing() {
             self.halt();
         }
         let io = self.io();
@@ -168,7 +167,7 @@ impl Studio {
         rig.play();
         let latency: Vec<u32> = taps.made.iter().map(|t| rig.arrival(t.node)).collect();
         self.job = Some(job.clone());
-        self.busy = RENDERING;
+        self.activity = Activity::Rendering;
         self.notify();
         self.error = None;
         if let Err(std::sync::mpsc::SendError(back)) = tx.send(Lent {
@@ -188,7 +187,9 @@ impl Studio {
     /// engine returns to the device.
     fn resume(&mut self, rig: crate::rig::Rig, engine: Box<bitdepth_engine::AudioEngine>) {
         self.rig = Some(rig);
-        self.busy = "";
+        if self.activity.is_rendering() {
+            self.activity = Activity::Idle;
+        }
         self.notify();
         self.sync_transport();
         self.rebuild();
@@ -303,7 +304,7 @@ impl Studio {
         &mut self,
         st: &Shared,
         id: u32,
-        what: &'static str,
+        what: RenderKind,
         then: impl FnOnce(f64) -> Then,
     ) -> Result<Arc<Job>, String> {
         self.render_tracks(st, &[id], what, then)
@@ -315,7 +316,7 @@ impl Studio {
         &mut self,
         st: &Shared,
         ids: &[u32],
-        what: &'static str,
+        what: RenderKind,
         then: impl FnOnce(f64) -> Then,
     ) -> Result<Arc<Job>, String> {
         let mut heard = Vec::new();
@@ -530,7 +531,7 @@ pub fn export(st: &Shared, options: Options) -> Result<Arc<Job>, String> {
         .map_or("Bitdepth".into(), |n| n.to_string_lossy().into_owned());
     s.begin_render(
         st,
-        "Export",
+        RenderKind::Export,
         points,
         a,
         plan,
@@ -545,8 +546,10 @@ pub fn export(st: &Shared, options: Options) -> Result<Arc<Job>, String> {
 
 /// Bounce track `id` in place (in the background).
 pub fn bounce(st: &Shared, id: u32) -> Result<Arc<Job>, String> {
-    crate::studio::lock(st)
-        .render_track(st, id, "Bounce", |start| Then::Bounce { track: id, start })
+    crate::studio::lock(st).render_track(st, id, RenderKind::Bounce, |start| Then::Bounce {
+        track: id,
+        start,
+    })
 }
 
 /// Freeze track `id` (in the background), or unfreeze it (at once: `None`).
@@ -573,7 +576,7 @@ pub fn freeze_many(st: &Shared, ids: &[u32], on: bool) -> Result<Option<Arc<Job>
         }
         return Ok(None);
     }
-    s.render_tracks(st, &todo, "Freeze", |start| Then::Freeze {
+    s.render_tracks(st, &todo, RenderKind::Freeze, |start| Then::Freeze {
         tracks: todo.clone(),
         start,
     })

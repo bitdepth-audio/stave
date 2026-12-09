@@ -533,7 +533,7 @@ fn run<P: AuExport>(
     let gated = param_bypass.is_some() || !input.is_empty();
     if gated {
         // SAFETY: `split_for_block` lists are valid for `run` frames.
-        unsafe { gate.feed(io.input, run) };
+        unsafe { gate.feed(bypassed, io.input, run) };
     }
     // Skip the plugin when its output cannot be heard: fully bypassed
     // (the dry path is the output), or resting — a silent effect whose
@@ -541,8 +541,12 @@ fn run<P: AuExport>(
     // writes reach an Audio Unit outside the block (`SetParameter`, a
     // face), so a moved table stirs it as events and scheduled changes do.
     // SAFETY: `split_for_block` lists are valid for `run` frames.
-    let silent = unsafe {
-        stave_core::runtime::inputs_silent(io.input, &io.aux[..aux.len().min(MAX_AUX_PORTS)], run)
+    let (input_peaks, silent) = unsafe {
+        stave_core::runtime::input_peaks_and_silent(
+            io.input,
+            &io.aux[..aux.len().min(MAX_AUX_PORTS)],
+            run,
+        )
     };
     let stirred = !events.is_empty()
         || !changes.is_empty()
@@ -566,8 +570,6 @@ fn run<P: AuExport>(
         .with_transport(transport)
         .with_params(stave_core::ParamBlock::new(changes))
         .with_events(events);
-    // SAFETY: `split_for_block` lists are valid for `run` frames.
-    let input_peaks = unsafe { stave_core::runtime::peaks(io.input, run) };
     let block_id = inst.telemetry.tick_block();
     let started = std::time::Instant::now();
     if skip {

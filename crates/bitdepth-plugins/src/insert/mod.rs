@@ -106,16 +106,23 @@ impl Insert {
             ..HostConfig::default()
         };
         let opened = match buses {
-            Some(count) => {
-                let (crate::Format::Vst3, crate::PluginId::Bundle(path)) = (info.format, &info.id)
-                else {
-                    return Err("Independent output buses require a VST3 plugin".into());
-                };
-                let plugin =
-                    stave_host::plugin::LoadedPlugin::open_stereo_outputs(path, config, count)
-                        .map_err(|e| e.to_string())?;
-                stave_host::opened::Opened::Plugin(Box::new(plugin))
-            }
+            Some(count) => match (info.format, &info.id) {
+                (crate::Format::Vst3, crate::PluginId::Bundle(path)) => {
+                    let plugin =
+                        stave_host::plugin::LoadedPlugin::open_stereo_outputs(path, config, count)
+                            .map_err(|e| e.to_string())?;
+                    stave_host::opened::Opened::Plugin(Box::new(plugin))
+                }
+                (crate::Format::Vst3, crate::PluginId::Vst3Class(path, cid_hex)) => {
+                    let cid = open::parse_cid(cid_hex)?;
+                    let plugin = stave_host::plugin::LoadedPlugin::open_class_stereo_outputs(
+                        path, config, count, cid,
+                    )
+                    .map_err(|e| e.to_string())?;
+                    stave_host::opened::Opened::Plugin(Box::new(plugin))
+                }
+                _ => return Err("Independent output buses require a VST3 plugin".into()),
+            },
             None => open::open(info, config)?,
         };
         let stereo_outputs: Vec<String> = match &opened {

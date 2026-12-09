@@ -10,51 +10,70 @@ use super::Kind;
 /// The category of a class the host instantiates as a plugin.
 const AUDIO_MODULE_CLASS: &str = "Audio Module Class";
 
-/// What the first audio-module class declares.
+/// What an audio-module class declares.
 pub struct ModuleInfo {
     pub name: String,
     pub vendor: String,
     pub kind: Kind,
+    pub cid: Option<String>,
 }
 
-/// The bundle's module info, if it ships one that parses as JSON and
-/// lists an audio-module class. (The SDK permits JSON5; a file using its
-/// extensions reads as absent, and the caller falls back to the plist.)
-pub fn read(bundle: &Path) -> Option<ModuleInfo> {
-    let text = [
+/// Every audio-module class the bundle's `moduleinfo.json` lists, if present.
+pub fn read_all(bundle: &Path) -> Vec<ModuleInfo> {
+    let Some(text) = [
         "Contents/Resources/moduleinfo.json",
         "Contents/moduleinfo.json",
     ]
     .iter()
-    .find_map(|p| std::fs::read_to_string(bundle.join(p)).ok())?;
-    parse(&text)
+    .find_map(|p| std::fs::read_to_string(bundle.join(p)).ok()) else {
+        return Vec::new();
+    };
+    parse_all(&text)
 }
 
-fn parse(text: &str) -> Option<ModuleInfo> {
-    let json: Value = serde_json::from_str(text).ok()?;
-    let class = json
-        .get("Classes")?
-        .as_array()?
-        .iter()
-        .find(|c| c.get("Category").and_then(Value::as_str) == Some(AUDIO_MODULE_CLASS))?;
-    let text_of = |v: Option<&Value>| v.and_then(Value::as_str).unwrap_or_default().to_string();
-    let vendor = match text_of(class.get("Vendor")) {
-        v if v.is_empty() => text_of(json.get("Factory Info").and_then(|f| f.get("Vendor"))),
-        v => v,
+fn parse_all(text: &str) -> Vec<ModuleInfo> {
+    let Ok(json) = serde_json::from_str::<Value>(text) else {
+        return Vec::new();
     };
-    let instrument = class
-        .get("Sub Categories")
-        .and_then(Value::as_array)
-        .is_some_and(|subs| subs.iter().any(|s| s.as_str() == Some("Instrument")));
-    Some(ModuleInfo {
-        name: text_of(class.get("Name")),
-        vendor,
-        kind: if instrument {
-            Kind::Instrument
-        } else {
-            Kind::Effect
-        },
-    })
+    let Some(classes) = json.get("Classes").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let text_of = |v: Option<&Value>| v.and_then(Value::as_str).unwrap_or_default().to_string();
+    let factory_vendor = text_of(json.get("Factory Info").and_then(|f| f.get("Vendor")));
+    classes
+        .iter()
+        .filter(|c| c.get("Category").and_then(Value::as_str) == Some(AUDIO_MODULE_CLASS))
+        .map(|class| {
+            let vendor = match text_of(class.get("Vendor")) {
+                v if v.is_empty() => factory_vendor.clone(),
+                v => v,
+            };
+            let instrument = class
+                .get("Sub Categories")
+                .and_then(Value::as_array)
+                .is_some_and(|subs| subs.iter().any(|s| s.as_str() == Some("Instrument")));
+            let cid = class
+                .get("CID")
+                .and_then(Value::as_str)
+                .filter(|s| s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+                .map(str::to_string);
+            ModuleInfo {
+                name: text_of(class.get("Name")),
+                vendor,
+                kind: if instrument {
+                    Kind::Instrument
+                } else {
+                    Kind::Effect
+                },
+                cid,
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+fn parse(text: &str) -> Option<ModuleInfo> {
+    parse_all(text).into_iter().next()
 }
 
 #[cfg(test)]

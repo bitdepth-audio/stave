@@ -64,7 +64,7 @@ impl Mixer {
             .on_hover_text(&t.name);
         if name.double_clicked() && t.split_instrument().is_none() {
             studio::select(st, t.id);
-            studio::show_strip(st, Some(t.id));
+            studio::show_strip(st, Some(crate::channel_strip::ChannelTarget::Track(t.id)));
         } else if name.clicked() {
             studio::select(st, t.id);
         }
@@ -284,7 +284,7 @@ impl Mixer {
             .iter()
             .find(|(tid, _)| *tid == id)
             .map_or(0.0, |m| m.1);
-        let mut level = self.meter(id, peak, ui.input(|i| i.time));
+        let mut level = self.meter(super::MeterKey::Track(id), peak, ui.input(|i| i.time));
         if t.plugin_input.is_none() && s.rec_tracks.contains(&id) {
             level = level.max(cx.rec_db);
         }

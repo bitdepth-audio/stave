@@ -62,7 +62,7 @@ impl Admin {
         match c {
             Command::ExportSettings => export(st),
             Command::ImportSettings => {
-                let Some(src) = rfd::FileDialog::new()
+                let Some(src) = crate::finder::FileDialog::new()
                     .set_title("Import Settings")
                     .add_filter("Bloom settings", &[EXTENSION])
                     .pick_file()
@@ -188,16 +188,16 @@ impl Admin {
 
 /// Settings changes wait for the transport: a take must not be cut.
 fn busy(s: &Snapshot) -> Result<(), String> {
-    if s.busy.is_empty() {
+    if s.activity.is_idle() {
         Ok(())
     } else {
-        Err(format!("stop first: Bloom is {}", s.busy))
+        Err(format!("stop first: Bloom is {}", s.activity.as_str()))
     }
 }
 
 fn export(st: &Shared) -> Result<Option<String>, String> {
     let current = Bundle::new(&studio::settings(st), settings_file::current_keymap()?);
-    let Some(dest) = rfd::FileDialog::new()
+    let Some(dest) = crate::finder::FileDialog::new()
         .set_title("Export Settings")
         .set_file_name(format!("Bloom Settings.{EXTENSION}"))
         .add_filter("Bloom settings", &[EXTENSION])

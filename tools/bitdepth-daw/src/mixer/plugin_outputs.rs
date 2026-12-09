@@ -48,8 +48,7 @@ impl Mixer {
                 .to_owned()
         };
         let mut choice = None;
-        let available =
-            track.frozen.is_none() && s.busy != studio::RENDERING && s.busy != "recording";
+        let available = track.frozen.is_none() && !s.activity.blocks_edit();
         ui.add_enabled_ui(available, |ui| {
             egui::ComboBox::from_id_source("from")
                 .width(width - 8.0)
@@ -154,7 +153,7 @@ impl Mixer {
             return;
         }
         heading(ui, "Instrument outs");
-        ui.add_enabled_ui(s.busy.is_empty() && track.frozen.is_none(), |ui| {
+        ui.add_enabled_ui(s.activity.is_idle() && track.frozen.is_none(), |ui| {
             egui::ComboBox::from_id_source("instrument-outputs")
                 .width(width - 8.0)
                 .selected_text(if multi { "Six stereo pairs" } else { "Stereo" })

@@ -26,16 +26,72 @@ pub(crate) fn deinterleave(
         return;
     }
     let frames = frames.min(src.len() / src_channels).min(dst.capacity());
+    if frames == 0 {
+        return;
+    }
+    if src_channels == 1 {
+        if let Some(ch) = buffer_first
+            .checked_sub(window_first)
+            .filter(|&c| c < dst.channels())
+        {
+            dst.channel_mut(ch, frames).copy_from_slice(&src[..frames]);
+        }
+        return;
+    }
+    let n_dst = dst.channels();
+    let (data, stride) = dst.raw_mut();
+    #[cfg(target_arch = "aarch64")]
+    if src_channels == 2 && buffer_first == window_first && n_dst >= 2 {
+        use core::arch::aarch64::{vld2q_f32, vst1q_f32};
+        let body = frames & !3;
+        let s_ptr = src.as_ptr();
+        let l_ptr = data.as_mut_ptr();
+        // SAFETY: n_dst >= 2 so channel 1 starts at `stride`; `frames <= dst.capacity() <= stride`.
+        let r_ptr = unsafe { l_ptr.add(stride) };
+        let mut f = 0;
+        while f < body {
+            // SAFETY: `f + 4 <= body <= frames`, so `2 * (f + 4) <= src.len()` and `f + 4 <= stride`.
+            unsafe {
+                let pair = vld2q_f32(s_ptr.add(f * 2));
+                vst1q_f32(l_ptr.add(f), pair.0);
+                vst1q_f32(r_ptr.add(f), pair.1);
+            }
+            f += 4;
+        }
+        while f < frames {
+            data[f] = src[f * 2];
+            data[stride + f] = src[f * 2 + 1];
+            f += 1;
+        }
+        return;
+    }
+    // Single sequential pass over `src` avoids `src_channels` strided cache-line walks.
+    let mut map = [(0usize, 0usize); 64];
+    let mut mapped = 0usize;
     for col in 0..src_channels {
         let Some(ch) = (buffer_first + col).checked_sub(window_first) else {
             continue;
         };
-        if ch >= dst.channels() {
-            continue;
+        if ch < n_dst {
+            if mapped < map.len() {
+                map[mapped] = (col, ch * stride);
+                mapped += 1;
+            } else {
+                for (f, frame) in src[..frames * src_channels]
+                    .chunks_exact(src_channels)
+                    .enumerate()
+                {
+                    data[ch * stride + f] = frame[col];
+                }
+            }
         }
-        let out = dst.channel_mut(ch, frames);
-        for (f, o) in out.iter_mut().enumerate() {
-            *o = src[f * src_channels + col];
+    }
+    for (f, frame) in src[..frames * src_channels]
+        .chunks_exact(src_channels)
+        .enumerate()
+    {
+        for &(col, base) in &map[..mapped] {
+            data[base + f] = frame[col];
         }
     }
 }
@@ -54,25 +110,82 @@ pub(crate) fn interleave(
         return;
     }
     let frames = frames.min(dst.len() / dst_channels);
-    for col in 0..dst_channels {
-        let ch = (buffer_first + col)
+    if frames == 0 {
+        return;
+    }
+    if dst_channels == 1 {
+        match buffer_first
             .checked_sub(window_first)
-            .filter(|&c| c < src.channels());
-        match ch {
+            .filter(|&c| c < src.channels())
+        {
             Some(ch) => {
                 let plane = src.channel(ch, frames);
-                for f in 0..plane.len() {
-                    dst[f * dst_channels + col] = plane[f];
-                }
-                for f in plane.len()..frames {
-                    dst[f * dst_channels + col] = 0.0;
-                }
+                dst[..plane.len()].copy_from_slice(plane);
+                dst[plane.len()..frames].fill(0.0);
             }
-            None => {
-                for f in 0..frames {
-                    dst[f * dst_channels + col] = 0.0;
-                }
+            None => dst[..frames].fill(0.0),
+        }
+        return;
+    }
+    let total = frames * dst_channels;
+    let active_frames = frames.min(src.capacity());
+    let (data, stride) = src.raw();
+    #[cfg(target_arch = "aarch64")]
+    if dst_channels == 2 && buffer_first == window_first && src.channels() >= 2 {
+        use core::arch::aarch64::{float32x4x2_t, vld1q_f32, vst2q_f32};
+        let body = active_frames & !3;
+        let l_ptr = data.as_ptr();
+        // SAFETY: `src.channels() >= 2` so channel 1 starts at `stride`.
+        let r_ptr = unsafe { l_ptr.add(stride) };
+        let d_ptr = dst.as_mut_ptr();
+        let mut f = 0;
+        while f < body {
+            // SAFETY: `f + 4 <= body <= active_frames <= frames`, so `2 * (f + 4) <= dst.len()`.
+            unsafe {
+                let l = vld1q_f32(l_ptr.add(f));
+                let r = vld1q_f32(r_ptr.add(f));
+                vst2q_f32(d_ptr.add(f * 2), float32x4x2_t(l, r));
             }
+            f += 4;
+        }
+        while f < active_frames {
+            dst[f * 2] = data[f];
+            dst[f * 2 + 1] = data[stride + f];
+            f += 1;
+        }
+        if active_frames < frames {
+            dst[active_frames * 2..total].fill(0.0);
+        }
+        return;
+    }
+    dst[..total].fill(0.0);
+    let mut map = [(0usize, 0usize); 64];
+    let mut mapped = 0usize;
+    for col in 0..dst_channels {
+        let Some(ch) = (buffer_first + col)
+            .checked_sub(window_first)
+            .filter(|&c| c < src.channels())
+        else {
+            continue;
+        };
+        if mapped < map.len() {
+            map[mapped] = (col, ch * stride);
+            mapped += 1;
+        } else {
+            for (f, frame) in dst[..active_frames * dst_channels]
+                .chunks_exact_mut(dst_channels)
+                .enumerate()
+            {
+                frame[col] = data[ch * stride + f];
+            }
+        }
+    }
+    for (f, frame) in dst[..active_frames * dst_channels]
+        .chunks_exact_mut(dst_channels)
+        .enumerate()
+    {
+        for &(col, base) in &map[..mapped] {
+            frame[col] = data[base + f];
         }
     }
 }

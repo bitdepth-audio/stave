@@ -42,7 +42,7 @@ impl<E> EngineSlot<E> {
     /// Hand `engine` to the callback. The slot must be empty.
     pub(crate) fn put(&self, engine: Box<E>) {
         let old = self.engine.swap(Box::into_raw(engine), Ordering::SeqCst);
-        debug_assert!(old.is_null(), "engine slot already full");
+        assert!(old.is_null(), "engine slot already full");
     }
 
     /// Take the engine back, waiting for a callback that is using it.

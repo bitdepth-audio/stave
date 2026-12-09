@@ -4,7 +4,8 @@
 use eframe::egui::{self, pos2, Align, Align2, FontId, Layout, Rect, Stroke, Vec2};
 
 use super::controls::*;
-use super::{Ctx, Mixer, Sections};
+use super::{Ctx, MeterKey, Mixer, Sections};
+use crate::channel_strip::ChannelTarget;
 use crate::studio::{self, Shared, Snapshot};
 use crate::theme::*;
 
@@ -31,7 +32,7 @@ impl Mixer {
             Vec2::new(37., 17.),
         );
         if ui.put(button, egui::Button::new("Strip")).clicked() {
-            studio::show_strip(st, Some(u32::MAX));
+            studio::show_strip(st, Some(ChannelTarget::Main));
         }
         if let Some(io) = sec.io {
             let mut c = ui.child_ui(
@@ -60,7 +61,7 @@ impl Mixer {
             );
         }
         if let Some(mix) = sec.mix {
-            let level = self.meter(u32::MAX, cx.meters.main, ui.input(|i| i.time));
+            let level = self.meter(MeterKey::Main, cx.meters.main, ui.input(|i| i.time));
             let inner = mix.shrink2(Vec2::new(6.0, 8.0));
             let left = Rect::from_min_size(inner.min, Vec2::new(48.0, inner.height()));
             let right = Rect::from_min_max(pos2(left.right() + 4.0, inner.top()), inner.max);
@@ -97,7 +98,7 @@ impl Mixer {
         let m = s.main_strip;
         let now = ui.input(|i| i.time);
         let taken = crate::channel_strip::take_main_reduction();
-        let (shown, at) = self.meters.entry(GR_KEY).or_insert((0.0, now));
+        let (shown, at) = self.meters.entry(MeterKey::MainGr).or_insert((0.0, now));
         *shown = taken.max(*shown - 20.0 * (now - *at).max(0.0) as f32);
         *at = now;
         let shown = if m.limiter { *shown } else { 0.0 };
@@ -139,6 +140,3 @@ impl Mixer {
         }
     }
 }
-
-/// The main limiter's displayed reduction in the mixer's meter map.
-pub(super) const GR_KEY: u32 = u32::MAX - 1;

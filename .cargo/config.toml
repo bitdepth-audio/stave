@@ -11,6 +11,10 @@
 [target.aarch64-apple-darwin]
 rustflags = ["-C", "target-cpu=apple-m1"]
 
+# WebAssembly shipping baseline: 128-bit SIMD (Chrome 91+, Firefox 89+, Safari 16.4+).
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "target-feature=+simd128"]
+
 # Plugins built and run by cargo (tests, stave-play) log here, not into
 # the user's log directory.
 [env]

@@ -153,14 +153,15 @@ fn process_block<P: ClapExport>(
     let bypassed = bypass.is_some_and(|p| p.value() >= 0.5);
     if bypass.is_some() {
         // SAFETY: `split_for_block` lists are valid for `run` frames.
-        unsafe { gate.feed(io.input, run) };
+        unsafe { gate.feed(bypassed, io.input, run) };
     }
 
     // Skip the plugin when its output cannot be heard: fully bypassed
     // (the dry path is the output), or resting — a silent effect whose
     // output has died away (`stave_core::runtime::Rest`).
     // SAFETY: `split_for_block` lists are valid for `run` frames.
-    let silent = unsafe { stave_core::runtime::inputs_silent(io.input, &io.aux[..n_aux], run) };
+    let (input_peaks, silent) =
+        unsafe { stave_core::runtime::input_peaks_and_silent(io.input, &io.aux[..n_aux], run) };
     // A param written outside the block (a face, a preset, a state
     // load) stirs it as a change in the block does; checked only while
     // the input is silent, the one case it could rest.
@@ -201,9 +202,6 @@ fn process_block<P: ClapExport>(
         ))
         .with_events(&events_buf[..event_count]);
 
-    // The editor's rails: input peaks before the plugin, output after.
-    // SAFETY: `split_for_block` lists are valid for `run` frames.
-    let input_peaks = unsafe { stave_core::runtime::peaks(io.input, run) };
     let block_id = inst.telemetry.tick_block();
     // The plugin's own work, timed (Instant: no alloc, no lock).
     let started = std::time::Instant::now();

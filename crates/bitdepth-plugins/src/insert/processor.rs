@@ -240,10 +240,15 @@ impl Processor for InsertProcessor {
         }
         let last = self.gather(cx);
         let pool = PoolBridge(cx.pool);
+        let base_info = transport::info(&cx.transport, self.layout.sample_rate, 0);
         let mut start = 0;
         while start < cx.frames {
             let end = (start + self.layout.max_block).min(cx.frames);
-            let info = transport::info(&cx.transport, self.layout.sample_rate, start);
+            let info = if start > 0 && cx.transport.playing {
+                transport::info(&cx.transport, self.layout.sample_rate, start)
+            } else {
+                base_info.clone()
+            };
             let ctx = Block::new(
                 self.notes.window(start, end),
                 self.changes.window(start, end),

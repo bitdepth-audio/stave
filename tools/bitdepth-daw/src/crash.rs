@@ -16,7 +16,9 @@
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use crate::Instant;
 
 use eframe::egui::{self, RichText};
 
@@ -160,7 +162,10 @@ pub fn install() {
         let report = Report {
             version: env!("CARGO_PKG_VERSION").into(),
             build: env!("BITDEPTH_GIT").into(),
+            #[cfg(not(target_arch = "wasm32"))]
             macos: bitdepth_update::macos::version(),
+            #[cfg(target_arch = "wasm32")]
+            macos: "WebAssembly".into(),
             time: SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map_or(0, |d| d.as_secs()),
@@ -247,10 +252,7 @@ pub fn crashed_since() -> Option<SystemTime> {
 
 /// macOS's crash reports for this user.
 pub fn native_reports() -> PathBuf {
-    std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_default()
-        .join("Library/Logs/DiagnosticReports")
+    crate::projects::home().join("Library/Logs/DiagnosticReports")
 }
 
 /// The launch question, while unanswered.

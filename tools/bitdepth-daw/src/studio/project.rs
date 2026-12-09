@@ -146,7 +146,7 @@ impl Studio {
     /// leaves the engine first — its plugins close and its nodes go — so
     /// the new one's ids (which may repeat the old ones) start fresh.
     fn swap(&mut self, dir: PathBuf, file: SessionFile) {
-        if !self.busy.is_empty() {
+        if !self.activity.is_idle() {
             self.halt();
         }
         self.tracks.clear();
@@ -283,7 +283,7 @@ impl Studio {
     fn run(&mut self, op: Op) -> Result<(), String> {
         match op {
             Op::RoutingHistory { dir, back, label } => {
-                if dir != self.dir || self.next_history_label(back) != Some(label) {
+                if dir != self.dir || self.next_step(back).map(|(l, _)| l) != Some(label) {
                     return Err("The project or its edit history changed before undo".into());
                 }
                 self.step(back).map(|_| ()).ok_or_else(|| {

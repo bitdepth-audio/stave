@@ -27,19 +27,28 @@ impl DriverEngine for AudioEngine {
 
     /// One `process` call over the cycle's device channels.
     fn render(&mut self, io: &mut IoContext) {
+        use std::mem::MaybeUninit;
         let frames = io.frames();
         let (ins, mut outs) = io.split();
-        let mut in_refs: [&[f32]; MAX_DEVICE_CHANNELS] = [&[]; MAX_DEVICE_CHANNELS];
         let n_in = ins.channels().min(MAX_DEVICE_CHANNELS);
-        for (c, r) in in_refs.iter_mut().enumerate().take(n_in) {
-            *r = ins.channel(c);
+        let mut in_refs: [MaybeUninit<&[f32]>; MAX_DEVICE_CHANNELS] =
+            [const { MaybeUninit::uninit() }; MAX_DEVICE_CHANNELS];
+        for (c, slot) in in_refs[..n_in].iter_mut().enumerate() {
+            slot.write(ins.channel(c));
         }
-        let mut out_refs: [&mut [f32]; MAX_DEVICE_CHANNELS] =
-            std::array::from_fn(|_| Default::default());
         let n_out = outs.channels().min(MAX_DEVICE_CHANNELS);
-        for (r, ch) in out_refs.iter_mut().zip(outs.each_mut()) {
-            *r = ch;
+        let mut out_refs: [MaybeUninit<&mut [f32]>; MAX_DEVICE_CHANNELS] =
+            [const { MaybeUninit::uninit() }; MAX_DEVICE_CHANNELS];
+        for (slot, ch) in out_refs[..n_out].iter_mut().zip(outs.each_mut()) {
+            slot.write(ch);
         }
-        self.process(&in_refs[..n_in], &mut out_refs[..n_out], frames);
+        // SAFETY: `in_refs[..n_in]` and `out_refs[..n_out]` were initialized immediately above.
+        let (in_slice, out_slice) = unsafe {
+            (
+                std::slice::from_raw_parts(in_refs.as_ptr().cast::<&[f32]>(), n_in),
+                std::slice::from_raw_parts_mut(out_refs.as_mut_ptr().cast::<&mut [f32]>(), n_out),
+            )
+        };
+        self.process(in_slice, out_slice, frames);
     }
 }

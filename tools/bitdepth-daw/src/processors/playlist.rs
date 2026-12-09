@@ -71,27 +71,48 @@ impl Processor for Playlist {
 
     fn process(&mut self, cx: &mut ProcessContext) {
         let n = cx.frames;
-        for out in cx.outputs.iter_mut() {
-            out[..n].fill(0.0);
-        }
         let t = cx.transport;
         // Stopped, the streamer still keeps the start position loaded.
         self.feed.enter(t.position, t.loop_region.map(|l| l.0));
-        if t.playing {
-            let (pos, end) = (t.position, t.position + n as u64);
-            let first = self.regions.partition_point(|r| r.end() <= pos);
-            for r in self.regions[first..].iter().take_while(|r| r.start < end) {
-                let (a, b) = (r.start.max(pos), r.end().min(end));
+        if !t.playing {
+            for out in cx.outputs.iter_mut() {
+                out[..n].fill(0.0);
+            }
+            self.feed.leave();
+            return;
+        }
+        let (pos, end) = (t.position, t.position + n as u64);
+        let first = self.regions.partition_point(|r| r.end() <= pos);
+        // Fast path: a single region covers the whole block outside both fades.
+        if let Some(r) = self.regions.get(first) {
+            if r.start <= pos && r.end() >= end {
+                let k0 = pos - r.start;
+                let no_fade = k0 >= r.fade_in && (r.len - k0 - n as u64) >= r.fade_out;
                 let channels = r.audio.channels();
-                for (c, out) in cx.outputs.iter_mut().enumerate() {
-                    if channels == 0 {
-                        continue;
+                if no_fade && channels > 0 {
+                    for (c, out) in cx.outputs.iter_mut().enumerate() {
+                        r.audio
+                            .copy_unity_into(c % channels, r.offset + k0, &mut out[..n]);
                     }
-                    let k0 = a - r.start;
-                    let out = &mut out[(a - pos) as usize..(b - pos) as usize];
-                    r.audio
-                        .mix_into(c % channels, r.offset + k0, out, |i| r.fade(k0 + i as u64));
+                    self.feed.leave();
+                    return;
                 }
+            }
+        }
+        for out in cx.outputs.iter_mut() {
+            out[..n].fill(0.0);
+        }
+        for r in self.regions[first..].iter().take_while(|r| r.start < end) {
+            let (a, b) = (r.start.max(pos), r.end().min(end));
+            let channels = r.audio.channels();
+            for (c, out) in cx.outputs.iter_mut().enumerate() {
+                if channels == 0 {
+                    continue;
+                }
+                let k0 = a - r.start;
+                let out = &mut out[(a - pos) as usize..(b - pos) as usize];
+                r.audio
+                    .mix_into(c % channels, r.offset + k0, out, |i| r.fade(k0 + i as u64));
             }
         }
         self.feed.leave();

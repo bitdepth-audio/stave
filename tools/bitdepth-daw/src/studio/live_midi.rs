@@ -41,6 +41,7 @@ impl Msg {
     /// A controller's MIDI message as the DAW plays it: notes, control
     /// changes, pitch bend and channel pressure (on any channel; the DAW
     /// plays everything on channel 0); `None` for anything else.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn from_midi(kind: bitdepth_midi::Kind) -> Option<Self> {
         use bitdepth_midi::Kind as K;
         let seven = |v: u8| f32::from(v) / 127.0;
@@ -170,7 +171,7 @@ impl Studio {
     fn midi_in(&mut self, msgs: &[MidiIn], beat_now: f64) -> bool {
         let targets = self.midi_targets();
         let tempo = self.transport.tempo;
-        let recording = self.busy == "recording";
+        let recording = self.activity.is_recording();
         let armed: Vec<u32> = self
             .tracks
             .iter()
@@ -472,7 +473,7 @@ mod tests {
         let track = s.add(Kind::Midi);
         s.tracks.iter_mut().for_each(|t| t.arm = t.id == track);
         s.transport.start = 4.0;
-        s.busy = "recording";
+        s.activity = crate::studio::Activity::Recording;
         s.begin_midi_take();
         let at = |msg| [MidiIn { msg, age: 0.0 }];
         let pedal = |value| Msg::Expr {

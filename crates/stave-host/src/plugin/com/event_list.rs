@@ -38,13 +38,24 @@ impl EventList {
     /// expression list), so expression among the notes is skipped.
     pub fn set(&mut self, events: &[stave_core::Event]) -> usize {
         self.events.clear();
-        let notes = events
-            .iter()
-            .filter_map(|e| e.as_note().map(|n| (e.frame, n)));
-        let total = notes.clone().count();
-        self.events
-            .extend(notes.take(CAPACITY).map(|(frame, n)| to_vst3(frame, n)));
-        total - self.events.len()
+        if events.is_empty() {
+            return 0;
+        }
+        let mut dropped = 0;
+        for e in events {
+            if let Some(n) = e.as_note() {
+                if self.events.len() < CAPACITY {
+                    self.events.push(to_vst3(e.frame, n));
+                } else {
+                    dropped += 1;
+                }
+            }
+        }
+        dropped
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.events.is_empty()
     }
 
     pub fn as_raw(&mut self) -> *mut IEventList {

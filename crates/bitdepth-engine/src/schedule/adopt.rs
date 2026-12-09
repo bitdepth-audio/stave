@@ -24,6 +24,8 @@ impl Schedule {
             };
             ns.processor = os.processor.take();
             ns.quiet = os.quiet;
+            ns.hushed = os.hushed;
+            ns.seen = os.seen;
             for e in os.events.drain(..) {
                 ns.push_event(e);
             }

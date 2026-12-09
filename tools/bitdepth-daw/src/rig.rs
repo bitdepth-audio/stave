@@ -32,6 +32,25 @@ pub struct Finished {
     pub dropped: u64,
 }
 
+pub struct PendingTake {
+    late: f64,
+    writer: DiskWriter,
+    files: Vec<(u32, String)>,
+    stats: Arc<RecordStats>,
+}
+
+impl PendingTake {
+    pub fn finish(self) -> Result<Finished, String> {
+        let dropped = self.stats.dropped.load(Relaxed);
+        self.writer.finish()?;
+        Ok(Finished {
+            files: self.files,
+            late: self.late,
+            dropped,
+        })
+    }
+}
+
 struct Take {
     number: u32,
     /// How late the take's audio is against the timeline (seconds): what the
@@ -57,12 +76,16 @@ pub struct Rig {
     /// every return leave the path (they come back when monitoring stops).
     pub low_latency: bool,
     pub master: crate::channel_strip::Master,
-    pub tuner: Option<(u32, Arc<crate::channel_strip::PitchFeed>)>,
+    pub tuner: Option<(
+        crate::channel_strip::ChannelTarget,
+        Arc<crate::channel_strip::PitchFeed>,
+    )>,
     device: Device,
     handle: EngineHandle,
     running: HashSet<NodeId>,
     meters: HashMap<NodeId, Arc<PeakMeter>>,
     lanes: HashMap<(NodeId, u8), LaneWriter>,
+    strips: HashMap<NodeId, Arc<crate::channel_strip::StripControl>>,
     /// A connection scan in progress.
     scan: Option<Arc<ScanReport>>,
     take: Option<Take>,
@@ -100,6 +123,7 @@ impl Rig {
             tuner: None,
             meters: HashMap::new(),
             lanes: HashMap::new(),
+            strips: HashMap::new(),
             scan: None,
             take: None,
             takes: 0,
@@ -142,15 +166,34 @@ impl Rig {
         self.handle.stats()
     }
 
+    /// Smoothed real-time DSP load (callback wall time / block period).
+    pub fn dsp_load(&self) -> f64 {
+        self.handle.dsp_load()
+    }
+
     /// Start the load statistics afresh.
     pub fn reset_load(&self) {
         self.handle.reset_stats();
     }
 
-    pub fn set_tuner(&mut self, target: Option<u32>) {
+    pub fn set_tuner(&mut self, target: Option<crate::channel_strip::ChannelTarget>) {
         if self.tuner.as_ref().map(|(id, _)| *id) != target {
             self.tuner = target.map(|id| (id, Arc::new(crate::channel_strip::PitchFeed::new())));
         }
+    }
+
+    pub fn set_strip_settings(
+        &mut self,
+        target: crate::channel_strip::ChannelTarget,
+        s: crate::channel_strip::Settings,
+    ) -> bool {
+        let track = target.track_id().unwrap_or(0);
+        let id = crate::graph::strip_node(track);
+        let Some(ctrl) = self.strips.get(&id) else {
+            return false;
+        };
+        ctrl.set(s);
+        true
     }
 
     /// The inserts low-latency monitoring leaves out: those over
@@ -205,6 +248,7 @@ impl Rig {
             running: &self.running,
             meters: &mut self.meters,
             lanes: &mut self.lanes,
+            strips: (taps.is_none()).then_some(&mut self.strips),
             taps,
         }
         .graph_with_strip(self.master, self.tuner.clone());
@@ -216,6 +260,7 @@ impl Rig {
         self.output_latency = report.output_latency;
         self.meters.retain(|id, _| ids.contains(id));
         self.lanes.retain(|(id, _), _| ids.contains(id));
+        self.strips.retain(|id, _| ids.contains(id));
         self.running = ids;
         self.publish(tracks);
         Ok(())
@@ -499,6 +544,21 @@ impl Rig {
     /// Finish the take: returns (track, clip file) for each recorded track,
     /// how late its audio is (seconds; the clip skips that much), and the
     /// samples dropped (0 unless the disk fell behind).
+    pub fn detach_take(&mut self) -> Option<(std::time::Duration, PendingTake)> {
+        let take = self.take.take()?;
+        let period =
+            self.device.status.buffer_frames as f64 / self.device.status.sample_rate.max(1.0);
+        Some((
+            std::time::Duration::from_secs_f64(period * 4.0),
+            PendingTake {
+                late: take.late,
+                writer: take.writer,
+                files: take.files,
+                stats: take.stats,
+            },
+        ))
+    }
+
     pub fn end_take(&mut self) -> Result<Finished, String> {
         let Some(take) = self.take.take() else {
             return Ok(Finished {
@@ -507,13 +567,13 @@ impl Rig {
                 dropped: 0,
             });
         };
-        let dropped = take.stats.dropped.load(Relaxed);
-        take.writer.finish()?;
-        Ok(Finished {
-            files: take.files,
+        PendingTake {
             late: take.late,
-            dropped,
-        })
+            writer: take.writer,
+            files: take.files,
+            stats: take.stats,
+        }
+        .finish()
     }
 
     /// Start a connection scan of these output pairs (it joins the graph
@@ -660,5 +720,14 @@ mod fader_tests {
             !rig.set_fader(graph::fader(0), 1.0, 0.0, 0.0),
             "and is not remembered as sent"
         );
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+impl Rig {
+    pub fn web_engine(
+        &self,
+    ) -> Option<std::sync::Arc<std::sync::Mutex<Option<Box<bitdepth_engine::AudioEngine>>>>> {
+        self.device.web_engine()
     }
 }

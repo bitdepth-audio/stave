@@ -43,6 +43,13 @@ pub enum Detail {
     Clip,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum MeterKey {
+    Track(u32),
+    Main,
+    MainGr,
+}
+
 pub struct Mixer {
     channel: channel::ChannelWindow,
     pub show_io: bool,
@@ -65,8 +72,8 @@ pub struct Mixer {
     /// read it in milliseconds (from the last snapshot).
     latency: HashMap<u32, u32>,
     rate: f64,
-    /// Displayed meter levels (dB, falling), by track; Main under `u32::MAX`.
-    meters: HashMap<u32, (f32, f64)>,
+    /// Displayed meter levels (dB, falling), keyed cleanly by channel or main.
+    meters: HashMap<MeterKey, (f32, f64)>,
 }
 
 impl Default for Mixer {
@@ -203,11 +210,11 @@ impl Mixer {
         self.detail == Detail::Mixer && self.show_mix
             // The limiter's gain reduction shares the map but rests at 0 dB
             // (it repaints itself while reducing): only levels count here.
-            && self.meters.iter().any(|(key, (db, drawn))| *key != main_strip::GR_KEY && *drawn == now && *db > -70.0)
+            && self.meters.iter().any(|(key, (db, drawn))| *key != MeterKey::MainGr && *drawn == now && *db > -70.0)
     }
 
     /// Decay in real time, including when a strip scrolls back into view.
-    fn meter(&mut self, key: u32, peak: f32, now: f64) -> f32 {
+    fn meter(&mut self, key: MeterKey, peak: f32, now: f64) -> f32 {
         let db = if peak > 0.0 {
             20.0 * peak.log10()
         } else {
@@ -269,9 +276,12 @@ impl Mixer {
                 .iter()
                 .find(|t| Some(t.id) == s.selected && t.split_instrument().is_none())
             {
-                crate::studio::show_strip(st, Some(t.id));
+                crate::studio::show_strip(
+                    st,
+                    Some(crate::channel_strip::ChannelTarget::Track(t.id)),
+                );
             } else {
-                crate::studio::show_strip(st, Some(u32::MAX));
+                crate::studio::show_strip(st, Some(crate::channel_strip::ChannelTarget::Main));
             }
         }
         r.add_space(6.0);

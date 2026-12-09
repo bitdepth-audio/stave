@@ -13,8 +13,11 @@
 use std::collections::{HashMap, HashSet};
 use std::ffi::c_void;
 
+#[cfg(not(target_arch = "wasm32"))]
 use bitdepth_editor::{Editor, Rect as At};
 use bitdepth_plugins::EditorOwner;
+#[cfg(target_arch = "wasm32")]
+use editor_web::{Editor, Rect as At};
 use eframe::egui::{self, pos2, Align2, FontId, Rect, Sense, Stroke, Vec2};
 
 use crate::session::Insert;
@@ -34,13 +37,29 @@ pub const MIN_H: f32 = 160.0;
 /// A plugin without a face of its own gets a box this wide.
 const BLANK_W: f32 = 280.0;
 
+enum FaceState {
+    Pending,
+    Open(Editor),
+    Faceless,
+}
+
+struct DockSlot {
+    owner: std::sync::Arc<crate::plugins::Labels>,
+    face: FaceState,
+}
+
+impl DockSlot {
+    fn editor(&self) -> Option<&Editor> {
+        match &self.face {
+            FaceState::Open(e) => Some(e),
+            FaceState::Pending | FaceState::Faceless => None,
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Dock {
-    editors: HashMap<u32, Editor>,
-    // Insert IDs are local to a project. A newly opened host instance gets new labels.
-    owners: crate::plugins::AllLabels,
-    /// Plugins whose editor would not open (not retried).
-    faceless: HashSet<u32>,
+    slots: HashMap<u32, DockSlot>,
     /// The one plugin shown alone at its full size, if one is expanded.
     pub expanded: Option<u32>,
     /// Each shown plugin's left edge in the row (px from its start), for the navigator.
@@ -54,7 +73,11 @@ impl Dock {
     /// full size (header and margins included), if one is expanded.
     pub fn expanded_height(&self) -> Option<f32> {
         let uid = self.expanded?;
-        let (_, h) = self.editors.get(&uid).map(Editor::size)?;
+        let (_, h) = self
+            .slots
+            .get(&uid)
+            .and_then(DockSlot::editor)
+            .map(Editor::size)?;
         Some(h as f32 + HEAD + 2.0 * GAP)
     }
 
@@ -71,16 +94,10 @@ impl Dock {
         covered: bool,
     ) -> Option<String> {
         // Drop native views of retired instances, even when the next project reuses their IDs.
-        self.owners.retain(|uid, owner| {
-            let same = s
-                .plugins
+        self.slots.retain(|uid, slot| {
+            s.plugins
                 .get(uid)
-                .is_some_and(|current| std::sync::Arc::ptr_eq(owner, current));
-            if !same {
-                self.editors.remove(uid);
-                self.faceless.remove(uid);
-            }
-            same
+                .is_some_and(|current| std::sync::Arc::ptr_eq(&slot.owner, current))
         });
         let track = s.tracks.iter().find(|t| Some(t.id) == s.selected);
         let mut shown = HashSet::new();
@@ -177,9 +194,11 @@ impl Dock {
             }
         }
         // Faces not drawn this frame hide (they stay open for a quick return).
-        for (uid, e) in &self.editors {
+        for (uid, slot) in &self.slots {
             if !shown.contains(uid) {
-                e.place(At::new(0.0, 0.0, 1.0, 1.0), None, 1.0, false);
+                if let Some(e) = slot.editor() {
+                    e.place(At::new(0.0, 0.0, 1.0, 1.0), None, 1.0, false);
+                }
             }
         }
         error
@@ -319,14 +338,18 @@ impl Dock {
         visible: bool,
     ) -> Result<(), String> {
         let opened = if let Some(owner) = s.plugins.get(&ins.uid) {
-            self.owners.entry(ins.uid).or_insert_with(|| owner.clone());
+            self.slots.entry(ins.uid).or_insert_with(|| DockSlot {
+                owner: owner.clone(),
+                face: FaceState::Pending,
+            });
             self.editor(frame, st, ins.uid)
         } else {
             Ok(())
         };
         let (nw, nh) = self
-            .editors
+            .slots
             .get(&ins.uid)
+            .and_then(DockSlot::editor)
             .map_or((f64::from(BLANK_W), f64::from(body_h)), Editor::size);
         let scale = (f64::from(body_h) / nh).min(1.0);
         let (w, h) = ((nw * scale) as f32, (nh * scale) as f32);
@@ -492,7 +515,7 @@ impl Dock {
             Vec2::new(rect.width(), body_h),
         );
         let visible = visible && !ui.ctx().memory(|m| m.is_popup_open(preset_popup(ins.uid)));
-        match self.editors.get(&ins.uid) {
+        match self.slots.get(&ins.uid).and_then(DockSlot::editor) {
             Some(e) => {
                 let at = Rect::from_min_size(
                     pos2(body.center().x - w / 2.0, body.top()),
@@ -532,27 +555,41 @@ impl Dock {
 
     /// Open insert `uid`'s editor if it is not open (once; a plugin
     /// whose editor will not open is not asked again).
+    #[cfg(not(target_arch = "wasm32"))]
     fn editor(&mut self, frame: &eframe::Frame, st: &Shared, uid: u32) -> Result<(), String> {
-        if self.editors.contains_key(&uid) || self.faceless.contains(&uid) {
+        let Some(slot) = self.slots.get_mut(&uid) else {
+            return Ok(());
+        };
+        if !matches!(slot.face, FaceState::Pending) {
             return Ok(());
         }
         let Some(parent) = bitdepth_editor::parent_view(frame) else {
             return Ok(());
         };
         let Some(owner) = studio::editor_owner(st, uid) else {
-            self.faceless.insert(uid);
+            slot.face = FaceState::Faceless;
             return Ok(());
         };
         match open(owner, parent) {
             Ok(e) => {
-                self.editors.insert(uid, e);
+                slot.face = FaceState::Open(e);
                 Ok(())
             }
             Err(e) => {
-                self.faceless.insert(uid);
+                slot.face = FaceState::Faceless;
                 Err(format!("could not open the plugin's editor: {e}"))
             }
         }
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn editor(&mut self, _frame: &eframe::Frame, _st: &Shared, uid: u32) -> Result<(), String> {
+        if let Some(slot) = self.slots.get_mut(&uid) {
+            if matches!(slot.face, FaceState::Pending) {
+                slot.face = FaceState::Open(Editor);
+            }
+        }
+        Ok(())
     }
 }
 
@@ -561,6 +598,7 @@ fn preset_popup(uid: u32) -> egui::Id {
     egui::Id::new(("dock-preset-popup", uid))
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn open(owner: EditorOwner, parent: *mut c_void) -> Result<Editor, bitdepth_editor::EditorError> {
     // SAFETY: main thread; the owner comes from a loaded insert's control,
     // which the plugin host keeps alive past this editor (the dock closes
@@ -571,5 +609,28 @@ fn open(owner: EditorOwner, parent: *mut c_void) -> Result<Editor, bitdepth_edit
             EditorOwner::Vst3(o) => Editor::open_vst3(o, parent),
             EditorOwner::Clap(p) => Editor::open_clap(p, parent),
         }
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+mod editor_web {
+    pub struct Rect {
+        pub x: f64,
+        pub y: f64,
+        pub w: f64,
+        pub h: f64,
+    }
+    impl Rect {
+        pub fn new(x: f64, y: f64, w: f64, h: f64) -> Self {
+            Self { x, y, w, h }
+        }
+    }
+    pub struct Editor;
+    impl Editor {
+        pub fn size(&self) -> (f64, f64) {
+            (360.0, 220.0)
+        }
+        pub fn place(&self, _at: Rect, _clip: Option<Rect>, _scale: f64, _visible: bool) {}
+        pub fn hide(&self) {}
     }
 }

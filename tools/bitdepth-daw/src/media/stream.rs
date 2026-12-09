@@ -23,7 +23,9 @@ use std::sync::atomic::{
     Ordering::{Acquire, Relaxed, Release, SeqCst},
 };
 use std::sync::{Arc, Mutex, OnceLock, Weak};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use crate::Instant;
 
 use super::file::Layout;
 
@@ -31,8 +33,8 @@ use super::file::Layout;
 pub const CHUNK: usize = 1 << 15;
 /// How far ahead of a playlist its chunks are loaded, seconds.
 const AHEAD_S: f64 = 4.0;
-/// How often the streamer looks.
-const TICK: Duration = Duration::from_millis(10);
+/// How often the streamer looks (80 checks per 4-second lookahead window).
+const TICK: Duration = Duration::from_millis(50);
 /// A chunk no one wants is dropped after this long (so one wanted again
 /// soon after, a loop's start, say, is not read twice).
 const LINGER: Duration = Duration::from_secs(2);
@@ -204,6 +206,61 @@ impl Audio {
     /// counting from 0), into `out`. Returns false if some of it was not
     /// loaded (that part plays as silence).
     #[inline]
+    /// Copy `out.len()` unity-gain samples directly into `out` (zeroing any
+    /// missing chunk or tail past EOF) without pre-zeroing or per-sample fade math.
+    pub fn copy_unity_into(&self, c: usize, from: u64, out: &mut [f32]) -> bool {
+        let len = out.len();
+        let end = (from + len as u64).min(self.frames);
+        if from >= end {
+            out.fill(0.0);
+            return true;
+        }
+        let filled = (end - from) as usize;
+        let ok = match &self.samples {
+            Samples::Resident(ch) => {
+                out[..filled].copy_from_slice(&ch[c][from as usize..end as usize]);
+                true
+            }
+            Samples::Streamed(s) => {
+                let mut ok = true;
+                let mut at = from;
+                while at < end {
+                    let k = (at / CHUNK as u64) as usize;
+                    let run_end = end.min((k as u64 + 1) * CHUNK as u64);
+                    let run_len = (run_end - at) as usize;
+                    let base = (at - from) as usize;
+                    let mut p = s.slots[k].ptr.load(Acquire);
+                    if p.is_null() && OFFLINE.load(Relaxed) {
+                        if let Ok(chunk) = s.load(k, &mut None, &mut Vec::new()) {
+                            s.install(k, chunk);
+                        }
+                        p = s.slots[k].ptr.load(Acquire);
+                    }
+                    if p.is_null() {
+                        out[base..base + run_len].fill(0.0);
+                        ok = false;
+                    } else {
+                        // SAFETY: a published chunk holds `channels * CHUNK`
+                        // samples and is not freed while this reader is
+                        // inside its block (the epoch protocol above).
+                        let chunk = unsafe { std::slice::from_raw_parts(p.add(c * CHUNK), CHUNK) };
+                        let off = (at % CHUNK as u64) as usize;
+                        out[base..base + run_len].copy_from_slice(&chunk[off..off + run_len]);
+                    }
+                    at = run_end;
+                }
+                if !ok {
+                    MISSES.fetch_add(1, Relaxed);
+                }
+                ok
+            }
+        };
+        if filled < len {
+            out[filled..].fill(0.0);
+        }
+        ok
+    }
+
     pub fn mix_into(
         &self,
         c: usize,

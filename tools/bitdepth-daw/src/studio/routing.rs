@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use super::{lock, request, Op, Shared, Studio, FROZEN, RENDERING};
+use super::{lock, request, Op, Shared, Studio, FROZEN};
 use crate::session::{Kind, Monitor, ParkedPluginInput, PluginInput, Track};
 
 const DRUMS: [&str; 6] = ["Kick", "Snare", "Hats", "Overheads", "Room", "Toms"];
@@ -91,7 +91,7 @@ impl Studio {
         if !split && !layout_change && assigned.iter().all(Option::is_none) {
             return Ok(());
         }
-        if !self.busy.is_empty() {
+        if !self.activity.is_idle() {
             return Err("Stop transport and finish recording or rendering before changing instrument outputs".into());
         }
 
@@ -170,13 +170,14 @@ impl Studio {
             target.stereo_outputs = count;
         }
         self.submit_output_layout(&planned)?;
-        self.checkpoint(
+        self.checkpoint_with(
             if split {
                 "Set up instrument outputs"
             } else {
                 "Restore stereo instrument"
             },
             None,
+            super::history::RestorePolicy::OutputLayout,
         );
         self.tracks = planned;
         self.next = next;
@@ -192,7 +193,7 @@ impl Studio {
     /// A lent engine is absent from the stream, so neither its processor nor its
     /// worker tasks can touch the instrument during VST3 bus negotiation.
     pub(super) fn submit_output_layout(&mut self, planned: &[Track]) -> Result<(), String> {
-        if !self.busy.is_empty() {
+        if !self.activity.is_idle() {
             return Err("Stop transport before changing instrument outputs".into());
         }
         let io = self.io();
@@ -254,7 +255,7 @@ impl Studio {
     }
 
     fn input_track(&self, target: u32) -> Result<usize, String> {
-        if self.busy == "recording" || self.busy == RENDERING {
+        if self.activity.blocks_edit() {
             return Err("Finish recording or rendering before changing track inputs".into());
         }
         let index = self

@@ -56,17 +56,11 @@ pub struct DevelopSettings {
     pub pinned: Vec<String>,
 }
 
-fn home() -> PathBuf {
-    std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_default()
-}
-
 impl DevelopSettings {
     pub fn plugins_dir(&self) -> PathBuf {
         self.plugins
             .clone()
-            .unwrap_or_else(|| home().join("projects/stave-plugins"))
+            .unwrap_or_else(|| crate::projects::home().join("projects/stave-plugins"))
     }
 
     pub fn framework_dir(&self) -> PathBuf {
@@ -78,7 +72,7 @@ impl DevelopSettings {
         if built_from.join("scripts/offload.sh").is_file() {
             return built_from.canonicalize().unwrap_or(built_from);
         }
-        home().join("projects/stave")
+        crate::projects::home().join("projects/stave")
     }
 }
 

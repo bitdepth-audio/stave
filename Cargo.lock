@@ -445,7 +445,9 @@ dependencies = [
  "bitdepth-plugins",
  "bitdepth-update",
  "eframe",
+ "getrandom 0.2.17",
  "hound",
+ "js-sys",
  "libc",
  "objc2 0.6.4",
  "objc2-app-kit",
@@ -453,9 +455,36 @@ dependencies = [
  "rfd",
  "serde",
  "serde_json",
+ "stave",
+ "stave-alnico-vst3",
+ "stave-anvil-vst3",
+ "stave-ballast-vst3",
+ "stave-chime-vst3",
+ "stave-contour-vst3",
+ "stave-core",
  "stave-dsp",
+ "stave-eddy-vst3",
+ "stave-engram-vst3",
+ "stave-forge-vst3",
+ "stave-halo-vst3",
+ "stave-heirloom-vst3",
  "stave-host",
+ "stave-meridian-vst3",
+ "stave-opal-vst3",
+ "stave-revenant-vst3",
+ "stave-ribbon-vst3",
+ "stave-saga-vst3",
+ "stave-shiver-vst3",
+ "stave-smear-vst3",
+ "stave-tolex-vst3",
+ "stave-undertow-vst3",
+ "stave-vault-vst3",
+ "stave-worldline-vst3",
  "symphonia",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+ "web-time",
  "windows-sys 0.61.2",
  "winit",
 ]
@@ -479,6 +508,7 @@ dependencies = [
  "crossbeam-queue",
  "crossbeam-utils",
  "libc",
+ "web-time",
  "windows-sys 0.61.2",
 ]
 
@@ -718,6 +748,15 @@ name = "cfg_aliases"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "613afe47fcd5fac7ccf1db93babcb082c5994d996f20b8b159f2ad1658eb5724"
+
+[[package]]
+name = "cgl"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0ced0551234e87afee12411d535648dd89d2e7f34c78b753395567aff3d447ff"
+dependencies = [
+ "libc",
+]
 
 [[package]]
 name = "clack-common"
@@ -1123,6 +1162,9 @@ dependencies = [
  "egui-wgpu",
  "egui-winit",
  "egui_glow",
+ "glow",
+ "glutin",
+ "glutin-winit",
  "image",
  "js-sys",
  "log",
@@ -1130,6 +1172,7 @@ dependencies = [
  "parking_lot",
  "percent-encoding",
  "pollster",
+ "raw-window-handle 0.5.2",
  "raw-window-handle 0.6.2",
  "static_assertions",
  "thiserror 1.0.69",
@@ -1543,8 +1586,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ff2abc00be7fca6ebc474524697ae276ad847ad0a6b3faa4bcb027e9a4614ad0"
 dependencies = [
  "cfg-if",
+ "js-sys",
  "libc",
  "wasi",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -1592,6 +1637,62 @@ dependencies = [
  "slotmap",
  "wasm-bindgen",
  "web-sys",
+]
+
+[[package]]
+name = "glutin"
+version = "0.31.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "18fcd4ae4e86d991ad1300b8f57166e5be0c95ef1f63f3f5b827f8a164548746"
+dependencies = [
+ "bitflags 2.11.1",
+ "cfg_aliases 0.1.1",
+ "cgl",
+ "core-foundation",
+ "dispatch",
+ "glutin_egl_sys",
+ "glutin_glx_sys",
+ "glutin_wgl_sys",
+ "icrate",
+ "libloading 0.8.9",
+ "objc2 0.4.1",
+ "once_cell",
+ "raw-window-handle 0.5.2",
+ "wayland-sys",
+ "windows-sys 0.48.0",
+ "x11-dl",
+]
+
+[[package]]
+name = "glutin-winit"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1ebcdfba24f73b8412c5181e56f092b5eff16671c514ce896b258a0a64bd7735"
+dependencies = [
+ "cfg_aliases 0.1.1",
+ "glutin",
+ "raw-window-handle 0.5.2",
+ "winit",
+]
+
+[[package]]
+name = "glutin_egl_sys"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "77cc5623f5309ef433c3dd4ca1223195347fe62c413da8e2fdd0eb76db2d9bcd"
+dependencies = [
+ "gl_generator",
+ "windows-sys 0.48.0",
+]
+
+[[package]]
+name = "glutin_glx_sys"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a165fd686c10dcc2d45380b35796e577eacfd43d4660ee741ec8ebe2201b3b4f"
+dependencies = [
+ "gl_generator",
+ "x11-dl",
 ]
 
 [[package]]
@@ -2192,6 +2293,7 @@ dependencies = [
  "log",
  "ndk-sys",
  "num_enum",
+ "raw-window-handle 0.5.2",
  "raw-window-handle 0.6.2",
  "thiserror 1.0.69",
 ]
@@ -3218,6 +3320,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "stave-alnico-vst3"
+version = "0.0.1"
+dependencies = [
+ "stave",
+]
+
+[[package]]
+name = "stave-anvil-vst3"
+version = "0.0.1"
+dependencies = [
+ "stave",
+]
+
+[[package]]
 name = "stave-au"
 version = "0.5.0"
 dependencies = [
@@ -3232,10 +3348,24 @@ name = "stave-au-sys"
 version = "0.5.0"
 
 [[package]]
+name = "stave-ballast-vst3"
+version = "0.0.1"
+dependencies = [
+ "stave",
+]
+
+[[package]]
 name = "stave-bench"
 version = "0.5.0"
 dependencies = [
  "stave-tools",
+]
+
+[[package]]
+name = "stave-chime-vst3"
+version = "0.0.1"
+dependencies = [
+ "stave",
 ]
 
 [[package]]
@@ -3264,6 +3394,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "stave-contour-vst3"
+version = "0.0.1"
+dependencies = [
+ "stave",
+]
+
+[[package]]
 name = "stave-core"
 version = "0.5.0"
 dependencies = [
@@ -3271,6 +3408,7 @@ dependencies = [
  "stave-dsp",
  "stave-macros",
  "stave-telemetry",
+ "web-time",
 ]
 
 [[package]]
@@ -3290,6 +3428,20 @@ name = "stave-dsp"
 version = "0.5.0"
 dependencies = [
  "stave-measure",
+]
+
+[[package]]
+name = "stave-eddy-vst3"
+version = "0.0.1"
+dependencies = [
+ "stave",
+]
+
+[[package]]
+name = "stave-engram-vst3"
+version = "0.0.1"
+dependencies = [
+ "stave",
 ]
 
 [[package]]
@@ -3319,6 +3471,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "stave-forge-vst3"
+version = "0.0.2"
+dependencies = [
+ "stave",
+]
+
+[[package]]
 name = "stave-guide"
 version = "0.5.0"
 dependencies = [
@@ -3335,6 +3494,21 @@ dependencies = [
  "stave-tilt-vst3",
  "stave-tools",
  "stave-ui",
+]
+
+[[package]]
+name = "stave-halo-vst3"
+version = "0.0.1"
+dependencies = [
+ "stave",
+]
+
+[[package]]
+name = "stave-heirloom-vst3"
+version = "0.0.1"
+dependencies = [
+ "stave",
+ "tape-delay-core",
 ]
 
 [[package]]
@@ -3381,8 +3555,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "stave-meridian-vst3"
+version = "0.0.1"
+dependencies = [
+ "stave",
+]
+
+[[package]]
 name = "stave-model"
 version = "0.5.0"
+
+[[package]]
+name = "stave-opal-vst3"
+version = "0.0.1"
+dependencies = [
+ "stave",
+]
 
 [[package]]
 name = "stave-play"
@@ -3422,6 +3610,42 @@ name = "stave-raster"
 version = "0.5.0"
 dependencies = [
  "stave-ui",
+]
+
+[[package]]
+name = "stave-revenant-vst3"
+version = "0.0.1"
+dependencies = [
+ "stave",
+]
+
+[[package]]
+name = "stave-ribbon-vst3"
+version = "0.0.1"
+dependencies = [
+ "stave",
+]
+
+[[package]]
+name = "stave-saga-vst3"
+version = "0.0.1"
+dependencies = [
+ "stave",
+ "tape-delay-core",
+]
+
+[[package]]
+name = "stave-shiver-vst3"
+version = "0.0.1"
+dependencies = [
+ "stave",
+]
+
+[[package]]
+name = "stave-smear-vst3"
+version = "2.0.0"
+dependencies = [
+ "stave",
 ]
 
 [[package]]
@@ -3487,6 +3711,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "stave-tolex-vst3"
+version = "0.0.1"
+dependencies = [
+ "stave",
+]
+
+[[package]]
 name = "stave-tools"
 version = "0.5.0"
 dependencies = [
@@ -3549,6 +3780,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "stave-undertow-vst3"
+version = "0.0.1"
+dependencies = [
+ "stave",
+]
+
+[[package]]
+name = "stave-vault-vst3"
+version = "0.37.1"
+dependencies = [
+ "stave",
+]
+
+[[package]]
 name = "stave-vst3"
 version = "0.5.0"
 dependencies = [
@@ -3565,6 +3810,13 @@ dependencies = [
 [[package]]
 name = "stave-vst3-sys"
 version = "0.5.0"
+
+[[package]]
+name = "stave-worldline-vst3"
+version = "0.0.1"
+dependencies = [
+ "stave",
+]
 
 [[package]]
 name = "str_stack"
@@ -3753,6 +4005,13 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.117",
+]
+
+[[package]]
+name = "tape-delay-core"
+version = "0.0.1"
+dependencies = [
+ "stave",
 ]
 
 [[package]]
@@ -4861,6 +5120,7 @@ dependencies = [
  "once_cell",
  "orbclient",
  "percent-encoding",
+ "raw-window-handle 0.5.2",
  "raw-window-handle 0.6.2",
  "redox_syscall 0.3.5",
  "rustix 0.38.44",

@@ -17,6 +17,7 @@ mod step;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use crossbeam_queue::ArrayQueue;
+use crossbeam_utils::CachePadded;
 
 pub(crate) use arena::Arena;
 pub(crate) use cell::RtCell;
@@ -61,7 +62,7 @@ pub struct Schedule {
     pub(crate) input_bufs: Box<[u32]>,
     /// Buffers copied to the device outputs each block.
     pub(crate) output_bufs: Box<[u32]>,
-    pub(crate) counters: Box<[AtomicU32]>,
+    pub(crate) counters: Box<[CachePadded<AtomicU32>]>,
     pub(crate) remaining: AtomicU32,
     pub(crate) queue: ArrayQueue<u32>,
     pub(crate) block: RtCell<BlockInfo>,

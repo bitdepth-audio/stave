@@ -34,7 +34,7 @@ mod tests;
 
 pub use deliver::{deliver, outcome_json, Mixdown};
 pub use dialog::Dialog;
-pub use job::{Job, Outcome};
+pub use job::{Job, Outcome, RenderKind};
 pub use options::{Normalize, Options, Range};
 pub use render::Plan;
 pub use span::{frozen_region, range_seconds, track_span};

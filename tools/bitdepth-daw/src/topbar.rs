@@ -4,7 +4,9 @@
 //! on the right (draw, follow, loop) and the machine at the far right
 //! (CPU, sample rate, menu).
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use crate::Instant;
 
 use eframe::egui::{
     self, pos2, Align, FontId, Layout, Painter, Rect, RichText, Sense, Shape, Stroke, Vec2,
@@ -147,7 +149,7 @@ impl TopBar {
         centre.add_space(4.0);
         if icon(
             &mut centre,
-            s.busy == "playing",
+            s.activity.is_playing(),
             TEAL,
             "Play / stop (Space)",
             paint_play,
@@ -159,7 +161,7 @@ impl TopBar {
         }
         if icon(
             &mut centre,
-            s.busy == "recording",
+            s.activity.is_recording(),
             RED,
             "Record onto armed tracks (R)",
             paint_record,
@@ -213,10 +215,11 @@ impl TopBar {
             .color(DIM),
         );
         right.add_space(8.0);
-        let pct = self.cpu.read();
+        let proc_pct = self.cpu.read();
+        let pct = crate::studio::perf::dsp_pct(st);
         right
             .label(RichText::new(format!("{pct:>3.0} %")).color(if pct > 80.0 { RED } else { FG }))
-            .on_hover_text("CPU: this process, % of one core");
+            .on_hover_text(format!("DSP load: {pct:.1}% of audio block period\nProcess CPU: {proc_pct:.1}% (sum across cores)"));
         let (bar_r, _) = right.allocate_exact_size(Vec2::new(4.0, 14.0), Sense::hover());
         right.painter().rect_filled(bar_r, 1.0, GROUND);
         let fill = (pct / 100.0).clamp(0.0, 1.0) * bar_r.height();
@@ -225,7 +228,7 @@ impl TopBar {
             1.0,
             if pct > 80.0 { RED } else { AMBER },
         );
-        right.label(RichText::new("CPU").color(DIM));
+        right.label(RichText::new("DSP").color(DIM));
         right.add_space(18.0);
         if icon(&mut right, t.looping, AMBER, "Loop", paint_loop) {
             err = studio::set_transport(st, |t| t.looping = !t.looping).err();
@@ -488,4 +491,9 @@ fn cpu_seconds() -> f64 {
     let ticks =
         |t: FILETIME| (u64::from(t.dwHighDateTime) << 32 | u64::from(t.dwLowDateTime)) as f64;
     (ticks(kernel) + ticks(user)) / 1e7
+}
+
+#[cfg(target_arch = "wasm32")]
+fn cpu_seconds() -> f64 {
+    0.0
 }

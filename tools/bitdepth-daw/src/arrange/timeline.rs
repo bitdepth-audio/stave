@@ -98,7 +98,14 @@ pub fn draw_grid(p: &egui::Painter, area: Rect, view: &View, s: &Snapshot) {
     if (area.left()..=area.right()).contains(&x) {
         p.line_segment(
             [pos2(x, area.top()), pos2(x, area.bottom())],
-            Stroke::new(1.5, if s.busy.is_empty() { DIM } else { AMBER }),
+            Stroke::new(
+                1.5,
+                if s.activity.is_transport() {
+                    AMBER
+                } else {
+                    DIM
+                },
+            ),
         );
     }
 }
@@ -216,7 +223,11 @@ pub fn ruler(ui: &mut egui::Ui, ruler: Rect, view: &View, s: &Snapshot, st: &Sha
 
     let px = view.x_of_sec(s.position);
     if (ruler.left()..=ruler.right()).contains(&px) {
-        let c = if s.busy.is_empty() { DIM } else { AMBER };
+        let c = if s.activity.is_transport() {
+            AMBER
+        } else {
+            DIM
+        };
         p.add(Shape::convex_polygon(
             vec![
                 pos2(px - 5.0, ruler.top() + 3.0 + BRACE_H),

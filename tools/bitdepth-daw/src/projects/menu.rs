@@ -46,6 +46,7 @@ pub fn show(
             let text = format!("{:<26}{}", c.title(), keys.label(c));
             if ui.add(egui::Button::new(text).frame(false)).clicked() {
                 fired.push(c);
+                ui.memory_mut(|m| m.close_popup());
             }
         };
         for &c in ITEMS {
@@ -70,6 +71,7 @@ pub fn show(
                 {
                     ui.ctx()
                         .data_mut(|d| d.insert_temp(egui::Id::new(OPEN_RECENT), dir.clone()));
+                    ui.memory_mut(|m| m.close_popup());
                 }
             }
         }

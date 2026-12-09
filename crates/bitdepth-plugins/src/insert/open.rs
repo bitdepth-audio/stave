@@ -10,8 +10,26 @@ use crate::{PluginId, PluginInfo};
 pub fn open(info: &PluginInfo, config: HostConfig) -> Result<Opened, String> {
     match &info.id {
         PluginId::Bundle(path) => Opened::open(path, config).map_err(|e| chain(&e)),
+        PluginId::Vst3Class(path, cid_hex) => {
+            let cid = parse_cid(cid_hex)?;
+            let plugin = stave_host::plugin::LoadedPlugin::open_class(path, config, cid)
+                .map_err(|e| chain(&e))?;
+            Ok(Opened::Plugin(Box::new(plugin)))
+        }
         PluginId::AudioUnit(codes) => open_au(codes, config),
     }
+}
+
+pub(crate) fn parse_cid(hex: &str) -> Result<[u8; 16], String> {
+    if hex.len() != 32 {
+        return Err(format!("invalid VST3 class ID '{hex}'"));
+    }
+    let mut out = [0u8; 16];
+    for (i, slot) in out.iter_mut().enumerate() {
+        *slot = u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16)
+            .map_err(|_| format!("invalid VST3 class ID '{hex}'"))?;
+    }
+    Ok(out)
 }
 
 #[cfg(target_os = "macos")]

@@ -134,3 +134,7 @@ debug = true
 inherits = "release"
 debug = "line-tables-only"
 strip = "none"
+
+[patch."https://github.com/stave-dsp/stave"]
+stave = { path = "crates/stave" }
+stave-dsp = { path = "crates/stave-dsp" }

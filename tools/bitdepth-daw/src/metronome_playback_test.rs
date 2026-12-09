@@ -57,6 +57,7 @@ pub(crate) fn verify(rate: f64, block: usize, pair: usize) {
         running: &HashSet::new(),
         meters: &mut HashMap::new(),
         lanes: &mut HashMap::new(),
+        strips: None,
         taps: None,
     }
     .graph();

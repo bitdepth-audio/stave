@@ -21,7 +21,7 @@ impl Mixer {
             ui.centered_and_justified(|ui| ui.label("Select a track to edit its effects."));
             return;
         };
-        let editable = track.frozen.is_none() && s.busy != studio::RENDERING;
+        let editable = track.frozen.is_none() && !s.activity.is_rendering();
         ui.push_id((&s.folder, track.id, "effects"), |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().interact_size.y = 22.0;

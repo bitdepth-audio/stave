@@ -10,9 +10,25 @@ use stave_dsp::{
     Stage,
 };
 use std::sync::{
-    atomic::{AtomicU32, AtomicUsize, Ordering},
+    atomic::{fence, AtomicU32, AtomicU64, AtomicUsize, Ordering},
     Arc,
 };
+
+/// Target for channel strip & tuner operations: a track ID or Main.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum ChannelTarget {
+    Track(u32),
+    Main,
+}
+
+impl ChannelTarget {
+    pub const fn track_id(self) -> Option<u32> {
+        match self {
+            Self::Track(id) => Some(id),
+            Self::Main => None,
+        }
+    }
+}
 
 pub const BANDS: [f32; 6] = [80., 250., 630., 1600., 4000., 10000.];
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
@@ -46,53 +62,155 @@ impl Settings {
     pub fn active(&self) -> bool {
         (self.eq && self.bands.iter().any(|v| *v != 0.)) || (self.comp && self.ratio > 1.)
     }
-    pub fn key(&self) -> [u64; 12] {
-        let mut key = [0; 12];
-        for (i, v) in self.bands.iter().enumerate() {
-            key[i] = u64::from(v.to_bits());
+}
+
+/// Wait-free seqlock so slider moves update a live `Strip` without rebuilding the graph or tearing.
+pub struct StripControl {
+    version: AtomicU64,
+    eq_comp: AtomicU32,
+    bands: [AtomicU32; 6],
+    threshold: AtomicU32,
+    ratio: AtomicU32,
+    attack_ms: AtomicU32,
+    release_ms: AtomicU32,
+}
+
+impl StripControl {
+    pub fn new(s: Settings) -> Self {
+        let c = Self {
+            // Even version = settled; odd = writer in progress.
+            version: AtomicU64::new(2),
+            eq_comp: AtomicU32::new(0),
+            bands: std::array::from_fn(|_| AtomicU32::new(0)),
+            threshold: AtomicU32::new(0),
+            ratio: AtomicU32::new(0),
+            attack_ms: AtomicU32::new(0),
+            release_ms: AtomicU32::new(0),
+        };
+        c.write_fields(s);
+        c
+    }
+
+    fn write_fields(&self, s: Settings) {
+        let flags = u32::from(s.eq) | (u32::from(s.comp) << 1);
+        self.eq_comp.store(flags, Ordering::Relaxed);
+        for (a, b) in self.bands.iter().zip(s.bands) {
+            a.store(b.to_bits(), Ordering::Relaxed);
         }
-        key[6] = u64::from(self.eq);
-        key[7] = u64::from(self.comp);
-        for (i, v) in [self.threshold, self.ratio, self.attack_ms, self.release_ms]
-            .iter()
-            .enumerate()
-        {
-            key[8 + i] = u64::from(v.to_bits());
+        self.threshold
+            .store(s.threshold.to_bits(), Ordering::Relaxed);
+        self.ratio.store(s.ratio.to_bits(), Ordering::Relaxed);
+        self.attack_ms
+            .store(s.attack_ms.to_bits(), Ordering::Relaxed);
+        self.release_ms
+            .store(s.release_ms.to_bits(), Ordering::Relaxed);
+    }
+
+    pub fn set(&self, s: Settings) {
+        self.version.fetch_add(1, Ordering::Release);
+        self.write_fields(s);
+        self.version.fetch_add(1, Ordering::Release);
+    }
+
+    /// Wait-free snapshot read on the RT thread; returns `None` if unchanged or a write is mid-flight.
+    fn try_read(&self, last_ver: u64) -> Option<(u64, Settings)> {
+        let v1 = self.version.load(Ordering::Acquire);
+        if v1 == last_ver || (v1 & 1) != 0 {
+            return None;
         }
-        key
+        let flags = self.eq_comp.load(Ordering::Relaxed);
+        let s = Settings {
+            eq: (flags & 1) != 0,
+            comp: (flags & 2) != 0,
+            bands: std::array::from_fn(|i| f32::from_bits(self.bands[i].load(Ordering::Relaxed))),
+            threshold: f32::from_bits(self.threshold.load(Ordering::Relaxed)),
+            ratio: f32::from_bits(self.ratio.load(Ordering::Relaxed)),
+            attack_ms: f32::from_bits(self.attack_ms.load(Ordering::Relaxed)),
+            release_ms: f32::from_bits(self.release_ms.load(Ordering::Relaxed)),
+        };
+        fence(Ordering::Acquire);
+        if self.version.load(Ordering::Relaxed) != v1 {
+            return None;
+        }
+        Some((v1, s))
+    }
+
+    fn read_blocking_non_rt(&self) -> (u64, Settings) {
+        loop {
+            if let Some(got) = self.try_read(0) {
+                return got;
+            }
+            std::hint::spin_loop();
+        }
     }
 }
+
 pub struct Strip {
-    eq: Option<[MinimumPhase; 2]>,
-    compressor: Option<Compressor>,
+    control: Arc<StripControl>,
+    version: u64,
+    eq_active: bool,
+    comp_active: bool,
+    eq: [MinimumPhase; 2],
+    compressor: Compressor,
 }
 impl Strip {
     pub fn new(s: Settings) -> Self {
-        let bands: Vec<_> = BANDS
-            .iter()
-            .zip(s.bands)
-            .filter(|(_, v)| s.eq && *v != 0.)
-            .map(|(&f, v)| Band::Bell {
-                frequency: hz(f),
-                q: 1.0,
-                gain: db(v.clamp(-12., 12.)),
-            })
-            .collect();
-        let eq = (!bands.is_empty()).then(|| std::array::from_fn(|_| MinimumPhase::new(&bands)));
-        let compressor = (s.comp && s.ratio > 1.).then(|| {
-            let mut c = Compressor::new(
+        Self::with_control(Arc::new(StripControl::new(s)))
+    }
+
+    pub fn with_control(control: Arc<StripControl>) -> Self {
+        let initial_bands: [Band; 6] = std::array::from_fn(|i| Band::Bell {
+            frequency: hz(BANDS[i]),
+            q: 1.0,
+            gain: db(0.0),
+        });
+        let (version, s) = control.read_blocking_non_rt();
+        let mut strip = Self {
+            control,
+            version,
+            eq_active: false,
+            comp_active: false,
+            eq: std::array::from_fn(|_| MinimumPhase::new(&initial_bands)),
+            compressor: Compressor::new(
                 GainComputer {
-                    threshold_db: s.threshold.clamp(-60., 0.),
-                    ratio: s.ratio.clamp(1., 20.),
+                    threshold_db: -18.,
+                    ratio: 3.,
                     knee_db: 3.,
                 },
                 Topology::FeedForward,
-            );
-            c.set_attack(ms(f64::from(s.attack_ms.clamp(0.5, 100.))));
-            c.set_release(ms(f64::from(s.release_ms.clamp(10., 1000.))));
-            c
-        });
-        Self { eq, compressor }
+            ),
+        };
+        strip.configure(s);
+        strip
+    }
+
+    /// Update EQ & compressor in place with zero heap allocation.
+    fn configure(&mut self, s: Settings) {
+        self.eq_active = s.eq && s.bands.iter().any(|v| *v != 0.);
+        for (i, (&freq, &gain_db)) in BANDS.iter().zip(&s.bands).enumerate() {
+            let gain = if s.eq { gain_db.clamp(-12., 12.) } else { 0. };
+            let band = Band::Bell {
+                frequency: hz(freq),
+                q: 1.0,
+                gain: db(gain),
+            };
+            self.eq[0].set_band(i, band);
+            self.eq[1].set_band(i, band);
+        }
+        self.comp_active = s.comp && s.ratio > 1.;
+        if self.comp_active {
+            self.compressor.set_computer(GainComputer {
+                threshold_db: s.threshold.clamp(-60., 0.),
+                ratio: s.ratio.clamp(1., 20.),
+                knee_db: 3.,
+            });
+            self.compressor
+                .set_attack(ms(f64::from(s.attack_ms.clamp(0.5, 100.))));
+            self.compressor
+                .set_release(ms(f64::from(s.release_ms.clamp(10., 1000.))));
+        } else {
+            self.compressor.reset();
+        }
     }
 }
 impl Processor for Strip {
@@ -100,25 +218,31 @@ impl Processor for Strip {
         None
     }
     fn prepare(&mut self, rate: f64, _: usize) {
-        if let Some(eq) = &mut self.eq {
-            for band in eq {
-                band.prepare(rate as f32)
-            }
+        for band in &mut self.eq {
+            band.prepare(rate as f32);
         }
-        if let Some(c) = &mut self.compressor {
-            c.prepare(rate as f32)
-        }
+        self.compressor.prepare(rate as f32);
     }
     fn process(&mut self, cx: &mut ProcessContext) {
+        if let Some((ver, s)) = self.control.try_read(self.version) {
+            self.version = ver;
+            self.configure(s);
+        }
+        if !self.eq_active && !self.comp_active {
+            for c in 0..cx.outputs.len().min(cx.inputs.len()) {
+                cx.outputs[c][..cx.frames].copy_from_slice(&cx.inputs[c][..cx.frames]);
+            }
+            return;
+        }
         for i in 0..cx.frames {
             let mut l = cx.inputs[0][i];
             let mut r = cx.inputs[1][i];
-            if let Some(eq) = &mut self.eq {
-                l = eq[0].tick(l);
-                r = eq[1].tick(r);
+            if self.eq_active {
+                l = self.eq[0].tick(l);
+                r = self.eq[1].tick(r);
             }
-            if let Some(c) = &mut self.compressor {
-                let gain = c.tick_keyed(1., l.abs().max(r.abs()));
+            if self.comp_active {
+                let gain = self.compressor.tick_keyed(1., l.abs().max(r.abs()));
                 l *= gain;
                 r *= gain;
             }
@@ -140,6 +264,11 @@ const HIGHEST_HZ: f64 = 1300.;
 pub struct PitchFeed {
     samples: [AtomicU32; WINDOW * 2],
     head: AtomicUsize,
+}
+impl Default for PitchFeed {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 impl PitchFeed {
     pub fn new() -> Self {

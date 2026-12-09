@@ -26,7 +26,7 @@ fn render(
     block: usize,
     tracks: &[Track],
     master: Master,
-    tuner: Option<u32>,
+    tuner: Option<crate::channel_strip::ChannelTarget>,
     hz: f64,
     plugins: &mut HashMap<u32, Box<dyn Processor>>,
 ) -> ([f32; 2], Option<f64>, usize) {
@@ -80,6 +80,7 @@ fn render(
         running: &HashSet::new(),
         meters: &mut HashMap::new(),
         lanes: &mut HashMap::new(),
+        strips: None,
         taps: None,
     }
     .graph_with_strip(master, tuner.map(|id| (id, feed.clone())));
@@ -148,7 +149,7 @@ fn clean_sources(block: usize) {
             block,
             tracks,
             Master::default(),
-            Some(target),
+            Some(crate::channel_strip::ChannelTarget::Track(target)),
             110.,
             &mut plugins,
         );
@@ -227,7 +228,7 @@ fn clean_sources(block: usize) {
             strip: default,
             ..Master::default()
         },
-        Some(u32::MAX),
+        Some(crate::channel_strip::ChannelTarget::Main),
         110.,
         &mut HashMap::new(),
     );
@@ -278,13 +279,24 @@ pub(crate) fn verify() {
             t[0].monitor = Monitor::Off;
             let mut plugins: HashMap<u32, Box<dyn Processor>> = HashMap::new();
             plugins.insert(8, Box::new(Gain::new(0.)));
-            let (signal, detected, _) = render(block, &t, master, Some(1), f, &mut plugins);
+            let (signal, detected, _) = render(
+                block,
+                &t,
+                master,
+                Some(crate::channel_strip::ChannelTarget::Track(1)),
+                f,
+                &mut plugins,
+            );
             let measured = 1200. * (detected.unwrap() / 110.).log2();
             assert!((measured - cents).abs() < 2., "{cents} {measured}");
             assert_eq!(signal[0], 0., "clean tuner cannot monitor into the mix");
             assert_eq!(signal[1], baseline[1]);
         }
-        let (_, detected, _) = render_settings(dry, master, Some(2));
+        let (_, detected, _) = render_settings(
+            dry,
+            master,
+            Some(crate::channel_strip::ChannelTarget::Track(2)),
+        );
         assert!((detected.unwrap() - 330.).abs() < 1.);
         eprintln!("{block} frames: EQ {gain:.2} dB, isolated right {unchanged:.4} RMS; compressor {after:.4}/{before:.4} RMS; sharp, centered and flat clean-input pitches passed",unchanged=raised[1],after=reduced[0],before=baseline[0]);
     }

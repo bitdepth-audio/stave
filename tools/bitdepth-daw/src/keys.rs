@@ -410,8 +410,14 @@ impl Keymap {
     }
 
     /// This Mac's keymap: its file's, else the defaults.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn load() -> (Keymap, Option<String>) {
         Self::load_from(&path())
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub fn load() -> (Keymap, Option<String>) {
+        (Keymap::defaults(), None)
     }
 
     /// The keymap in the file at `path`, else the defaults. A file that

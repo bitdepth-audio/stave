@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering::Relaxed};
 use std::sync::{mpsc, Arc};
 
+#[cfg(not(target_arch = "wasm32"))]
 use bitdepth_coreaudio::{Stream, StreamConfig};
 
 use crate::projects::{decode, resample};
@@ -57,12 +58,22 @@ impl Voice {
 }
 
 #[derive(Default)]
+enum PreviewState {
+    #[default]
+    Idle,
+    Loading(mpsc::Receiver<Loaded>),
+    Playing {
+        voice: Arc<Voice>,
+        #[cfg(not(target_arch = "wasm32"))]
+        _stream: Stream,
+    },
+}
+
+#[derive(Default)]
 pub struct Preview {
     /// The file playing, or loading to play.
     pub file: Option<PathBuf>,
-    loading: Option<mpsc::Receiver<Loaded>>,
-    voice: Option<Arc<Voice>>,
-    stream: Option<Stream>,
+    state: PreviewState,
 }
 
 impl Preview {
@@ -82,13 +93,11 @@ impl Preview {
             let _ = tx.send(r);
         });
         self.file = Some(path.to_path_buf());
-        self.loading = Some(rx);
+        self.state = PreviewState::Loading(rx);
     }
 
     pub fn stop(&mut self) {
-        self.stream = None;
-        self.voice = None;
-        self.loading = None;
+        self.state = PreviewState::Idle;
         self.file = None;
     }
 
@@ -96,63 +105,73 @@ impl Preview {
     /// stream when the file ends. Returns an error to show.
     pub fn poll(&mut self, s: &Snapshot, level_db: f32) -> Option<String> {
         let level = gain(level_db) * gain(s.main_db);
-        if let Some(v) = &self.voice {
-            v.gain.store(level.to_bits(), Relaxed);
-            if v.done.load(Relaxed) {
-                self.stop();
+        match &self.state {
+            PreviewState::Playing { voice, .. } => {
+                voice.gain.store(level.to_bits(), Relaxed);
+                if voice.done.load(Relaxed) {
+                    self.stop();
+                }
+                None
             }
+            PreviewState::Loading(rx) => {
+                let loaded = rx.try_recv().ok()?;
+                self.state = PreviewState::Idle;
+                let r = loaded.and_then(|channels| self.start(channels, s, level));
+                if r.is_err() {
+                    self.stop();
+                }
+                r.err()
+            }
+            PreviewState::Idle => None,
         }
-        let loaded = self.loading.as_ref().and_then(|rx| rx.try_recv().ok())?;
-        self.loading = None;
-        let r = loaded.and_then(|channels| self.start(channels, s, level));
-        if r.is_err() {
-            self.stop();
-        }
-        r.err()
     }
 
     fn start(&mut self, channels: Vec<Vec<f32>>, s: &Snapshot, level: f32) -> Result<(), String> {
         if channels.first().is_none_or(Vec::is_empty) {
             return Err("the file has no audio".into());
         }
-        let device = bitdepth_coreaudio::devices()
-            .map_err(|e| e.to_string())?
-            .into_iter()
-            .find(|d| d.name == s.device.output && d.output_channels > 0)
-            .ok_or("no audio device to preview on")?;
-        let voice = Arc::new(Voice {
-            channels,
-            at: AtomicUsize::new(0),
-            gain: AtomicU32::new(level.to_bits()),
-            fade: (FADE * s.device.sample_rate) as usize,
-            done: AtomicBool::new(false),
-        });
-        // Main's outputs: its first two channels (one, if Main is mono).
-        let left = *s.io.main.first().ok_or("Main has no outputs")?;
-        let right = s.io.main.get(1).copied().unwrap_or(left);
-        let v = voice.clone();
-        let config = StreamConfig {
-            input: None,
-            output: device.id,
-            sample_rate: Some(s.device.sample_rate),
-            buffer_frames: s.device.buffer_frames,
-        };
-        let stream = Stream::open(config, move |io| {
-            let frames = io.frames();
-            let at = v.at.load(Relaxed);
-            let (_, mut outs) = io.split();
-            for (c, out) in outs.each_mut().enumerate() {
-                if c == left {
-                    v.render(0, at, out);
-                } else if c == right {
-                    v.render(1, at, out);
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let device = bitdepth_coreaudio::devices()
+                .map_err(|e| e.to_string())?
+                .into_iter()
+                .find(|d| d.name == s.device.output && d.output_channels > 0)
+                .ok_or("no audio device to preview on")?;
+            let voice = Arc::new(Voice {
+                channels,
+                at: AtomicUsize::new(0),
+                gain: AtomicU32::new(level.to_bits()),
+                fade: (FADE * s.device.sample_rate) as usize,
+                done: AtomicBool::new(false),
+            });
+            // Main's outputs: its first two channels (one, if Main is mono).
+            let left = *s.io.main.first().ok_or("Main has no outputs")?;
+            let right = s.io.main.get(1).copied().unwrap_or(left);
+            let v = voice.clone();
+            let config = StreamConfig {
+                input: None,
+                output: device.id,
+                sample_rate: Some(s.device.sample_rate),
+                buffer_frames: s.device.buffer_frames,
+            };
+            let _stream = Stream::open(config, move |io| {
+                let frames = io.frames();
+                let at = v.at.load(Relaxed);
+                let (_, mut outs) = io.split();
+                for (c, out) in outs.each_mut().enumerate() {
+                    if c == left {
+                        v.render(0, at, out);
+                    } else if c == right {
+                        v.render(1, at, out);
+                    }
                 }
-            }
-            v.advance(at, frames);
-        })
-        .map_err(|e| format!("could not start the preview: {e}"))?;
-        self.voice = Some(voice);
-        self.stream = Some(stream);
+                v.advance(at, frames);
+            })
+            .map_err(|e| format!("could not start the preview: {e}"))?;
+            self.state = PreviewState::Playing { voice, _stream };
+        }
+        #[cfg(target_arch = "wasm32")]
+        let _ = (channels, s, level);
         Ok(())
     }
 }

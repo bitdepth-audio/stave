@@ -190,10 +190,17 @@ impl<E: DriverEngine> Driver<E> {
     /// Give back the engine [`Driver::lend`] handed out: the stream (if
     /// one runs) plays it from its next cycle.
     pub fn restore(&mut self, engine: Box<E>) {
+        assert!(self.lent, "Driver::restore called while engine is not lent");
         self.lent = false;
         match self.stream {
             Some(_) => self.slot.put(engine),
-            None => self.engine = Some(engine),
+            None => {
+                assert!(
+                    self.engine.is_none(),
+                    "Driver::restore called with engine already present"
+                );
+                self.engine = Some(engine);
+            }
         }
     }
 

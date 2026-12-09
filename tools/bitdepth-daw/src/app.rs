@@ -139,16 +139,20 @@ impl Studio {
                 studio::new_track(&self.st, Kind::Return);
                 Ok(())
             }
-            Command::PlayStop => {
-                if s.busy.is_empty() {
-                    studio::start_play(&self.st)
-                } else {
+            Command::PlayStop => match s.activity {
+                studio::Activity::Idle => studio::start_play(&self.st),
+                studio::Activity::Playing | studio::Activity::Recording => {
                     studio::stop(&self.st);
                     Ok(())
                 }
-            }
+                studio::Activity::Capturing => {
+                    studio::cancel_capture(&self.st);
+                    Ok(())
+                }
+                studio::Activity::Rendering => Err("wait for the render to finish".into()),
+            },
             Command::Record => {
-                if s.busy == "recording" {
+                if s.activity.is_recording() {
                     studio::stop(&self.st);
                     Ok(())
                 } else {
@@ -291,7 +295,7 @@ impl Studio {
     /// track at the start marker (the first; the rest, or all when no
     /// audio track is selected, onto new tracks), as a drop from Finder does.
     fn import_audio(&mut self, s: &Snapshot) {
-        let Some(files) = rfd::FileDialog::new()
+        let Some(files) = crate::finder::FileDialog::new()
             .set_title("Import Audio")
             .add_filter("Audio", crate::projects::decode::EXTENSIONS)
             .pick_files()
@@ -315,8 +319,8 @@ impl Studio {
         crate::menubar::State {
             undo: s.can_undo,
             redo: s.can_redo,
-            playing: s.busy == "playing",
-            recording: s.busy == "recording",
+            playing: s.activity.is_playing(),
+            recording: s.activity.is_recording(),
             looping: s.transport.looping,
             metronome: s.transport.metronome,
             mixer: self.mixer.show_mix,
@@ -529,11 +533,15 @@ impl eframe::App for Studio {
         // The device dock takes the panel's body when Devices is on; its
         // native faces hide under egui overlays.
         let covered = self.settings.open
+            || self.export.open
+            || self.capture.open
+            || self.about.open
             || self.mixer.picking()
             || self.projects.asking()
             || self.chat.covers()
             || self.admin.asking()
-            || self.develop.open;
+            || self.develop.open
+            || s.strip_view.is_some();
         let docked = panel
             .show(ctx, |ui| {
                 self.mixer.show(ui, &s, &self.st, &cx);
@@ -607,53 +615,58 @@ impl eframe::App for Studio {
         // Stopped, an open Devices/Effects view only follows edits made in a
         // plugin's own window: 10 fps is plenty (input repaints at once).
         let watching =
-            s.busy.is_empty() && matches!(self.mixer.detail, Detail::Devices | Detail::Effects);
-        let reasons = [
-            ("busy", !s.busy.is_empty()),
-            ("capture", self.capture.open),
-            ("settings", self.settings.open),
-            (
-                "meter tail",
-                self.mixer.has_visible_meter_tail(ctx.input(|i| i.time)),
-            ),
-            ("main signal", m.main > 0.00003),
-            (
-                "track signal",
-                m.tracks.iter().any(|(_, peak)| *peak > 0.00003),
-            ),
-            (
-                "monitoring",
-                s.tracks.iter().any(|t| {
-                    t.kind == Kind::Audio
-                        && t.plugin_input.is_none()
-                        && t.monitor == crate::session::Monitor::In
-                        && t.frozen.is_none()
-                }),
-            ),
-        ];
-        let awake = reasons
-            .iter()
-            .enumerate()
-            .fold(0u32, |b, (i, (_, on))| b | (u32::from(*on) << i));
+            s.activity.is_idle() && matches!(self.mixer.detail, Detail::Devices | Detail::Effects);
+        #[repr(u32)]
+        enum AwakeReason {
+            Busy = 1 << 0,
+            Capture = 1 << 1,
+            Settings = 1 << 2,
+            MeterTail = 1 << 3,
+            MainSignal = 1 << 4,
+            TrackSignal = 1 << 5,
+            Monitoring = 1 << 6,
+        }
+        let monitoring = s.tracks.iter().any(|t| {
+            t.kind == Kind::Audio
+                && t.plugin_input.is_none()
+                && t.monitor == crate::session::Monitor::In
+                && t.frozen.is_none()
+        });
+        let awake = (u32::from(!s.activity.is_idle()) * AwakeReason::Busy as u32)
+            | (u32::from(self.capture.open) * AwakeReason::Capture as u32)
+            | (u32::from(self.settings.open) * AwakeReason::Settings as u32)
+            | (u32::from(self.mixer.has_visible_meter_tail(ctx.input(|i| i.time)))
+                * AwakeReason::MeterTail as u32)
+            | (u32::from(m.main > 0.00003) * AwakeReason::MainSignal as u32)
+            | (u32::from(m.tracks.iter().any(|(_, peak)| *peak > 0.00003))
+                * AwakeReason::TrackSignal as u32)
+            | (u32::from(monitoring) * AwakeReason::Monitoring as u32);
         AWAKE.store(awake, std::sync::atomic::Ordering::Relaxed);
         let active = awake != 0;
         ctx.request_repaint_after(std::time::Duration::from_millis(if active {
-            30
+            45
         } else if watching {
-            100
+            120
         } else {
-            200
+            250
         }));
     }
 
     /// A clean quit (no recovery offered next launch).
+    #[cfg(not(target_arch = "wasm32"))]
     fn on_exit(&mut self) {
         studio::close(&self.st, true);
         self.updates.finish();
         crate::quit::now();
     }
+
+    #[cfg(target_arch = "wasm32")]
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        studio::close(&self.st, true);
+    }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub fn run(st: Shared, api: String, crashed: Option<std::path::PathBuf>) -> Result<(), String> {
     crate::quit::on_terminate(&st);
     let mut viewport = egui::ViewportBuilder::default()
@@ -689,4 +702,16 @@ pub fn run(st: Shared, api: String, crashed: Option<std::path::PathBuf>) -> Resu
         Box::new(move |cc| Box::new(Studio::new(cc, st, api, crashed))),
     )
     .map_err(|e| e.to_string())
+}
+
+#[cfg(target_arch = "wasm32")]
+pub async fn start_web(canvas_id: &str, st: Shared) -> Result<(), eframe::wasm_bindgen::JsValue> {
+    let options = eframe::WebOptions::default();
+    eframe::WebRunner::new()
+        .start(
+            canvas_id,
+            options,
+            Box::new(move |cc| Box::new(Studio::new(cc, st, String::new(), None))),
+        )
+        .await
 }

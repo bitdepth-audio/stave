@@ -125,7 +125,7 @@ impl Studio {
     /// Start a connection scan: quiet test tones on each pair of line
     /// outputs (never Main), listening on every input.
     fn begin_scan(&mut self) -> Result<(), String> {
-        if !self.busy.is_empty() {
+        if !self.activity.is_idle() {
             return Err("stop playback before scanning connections".into());
         }
         let io = self.io();

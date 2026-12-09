@@ -196,7 +196,7 @@ impl Browser {
                         .on_hover_text("Add a sample folder to the places")
                         .clicked()
                 {
-                    if let Some(dir) = rfd::FileDialog::new()
+                    if let Some(dir) = crate::finder::FileDialog::new()
                         .set_title("Add a Folder to the Browser")
                         .pick_folder()
                     {

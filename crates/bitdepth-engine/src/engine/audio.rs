@@ -3,7 +3,10 @@
 use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
 use std::thread::JoinHandle;
+#[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
+#[cfg(target_arch = "wasm32")]
+use web_time::Instant;
 
 use super::collector::Collector;
 use super::command::Command;
@@ -149,10 +152,12 @@ impl AudioEngine {
         match &self.pool {
             None => run_serial(s, &mut self.scratch),
             Some(p) => {
-                let period = (n as f64 / self.sample_rate * 1e9) as u64;
-                p.shared
-                    .period_ns
-                    .store(period, std::sync::atomic::Ordering::Relaxed);
+                if matches!(p.shared.wait, crate::WaitStrategy::SpinThenPark { .. }) {
+                    let period = (n as f64 / self.sample_rate * 1e9) as u64;
+                    p.shared
+                        .period_ns
+                        .store(period, std::sync::atomic::Ordering::Relaxed);
+                }
                 run_parallel(s, &p.shared, &mut self.scratch)
             }
         }

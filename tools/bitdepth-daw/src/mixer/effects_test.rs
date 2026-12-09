@@ -296,7 +296,10 @@ fn channel_strip_pointer_controls_follow_selection_and_save() {
     };
     w.frame(vec![]);
     w.click_label("Strip");
-    assert_eq!(studio::snapshot(&w.st).strip_view, Some(a));
+    assert_eq!(
+        studio::snapshot(&w.st).strip_view,
+        Some(crate::channel_strip::ChannelTarget::Track(a))
+    );
     w.frame(vec![]);
     w.label("Channel strip · Clean guitar");
     w.label("Waiting for pitch");
@@ -313,7 +316,10 @@ fn channel_strip_pointer_controls_follow_selection_and_save() {
     studio::select(&w.st, b);
     w.frame(vec![]);
     w.label("Channel strip · Drum bus");
-    assert_eq!(studio::selected_tuner(&w.st).unwrap(), b);
+    assert_eq!(
+        studio::selected_tuner(&w.st).unwrap(),
+        crate::channel_strip::ChannelTarget::Track(b)
+    );
     studio::request(&w.st, studio::Op::Save).unwrap();
     let restored = crate::projects::read(&dir).unwrap();
     assert_eq!(

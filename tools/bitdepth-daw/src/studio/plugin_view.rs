@@ -6,8 +6,9 @@
 //! changes from the API queue the same way.
 
 use std::collections::HashMap;
+use std::sync::mpsc::{sync_channel, SyncSender};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde::Serialize;
 
@@ -49,6 +50,8 @@ pub struct PluginView {
     pub preset: Option<usize>,
 }
 
+type ViewWaiters = Vec<(u64, SyncSender<Result<Arc<PluginView>, String>>)>;
+
 /// The cache and the work asked of the main thread.
 #[derive(Default)]
 pub(super) struct Views {
@@ -57,19 +60,35 @@ pub(super) struct Views {
     read: HashMap<u32, (u64, Result<Arc<PluginView>, String>)>,
     /// Plugins to read at the next poll, with the newest ticket asked.
     wanted: HashMap<u32, u64>,
+    /// One-shot waiters notified directly by `serve_plugin_views` (replaces polling).
+    waiters: HashMap<u32, ViewWaiters>,
     /// Parameter changes asked for: (uid, index, normalized).
     pub(super) sets: Vec<(u32, u32, f64)>,
     ticket: u64,
 }
 
 impl Views {
+    #[cfg(test)]
     fn ask(&mut self, uid: u32) -> u64 {
         self.ticket += 1;
         self.wanted.insert(uid, self.ticket);
         self.ticket
     }
 
+    fn ask_channel(
+        &mut self,
+        uid: u32,
+    ) -> std::sync::mpsc::Receiver<Result<Arc<PluginView>, String>> {
+        self.ticket += 1;
+        let ticket = self.ticket;
+        self.wanted.insert(uid, ticket);
+        let (tx, rx) = sync_channel(1);
+        self.waiters.entry(uid).or_default().push((ticket, tx));
+        rx
+    }
+
     /// The reading of `uid` that answers `ticket`, once there is one.
+    #[cfg(test)]
     fn answer(&self, uid: u32, ticket: u64) -> Option<Result<Arc<PluginView>, String>> {
         self.read
             .get(&uid)
@@ -153,7 +172,21 @@ impl Studio {
                     "plugin {uid} is not loaded (not installed, or it failed to open)"
                 )),
             };
-            self.views.read.insert(uid, (ticket, r));
+            self.views.read.insert(uid, (ticket, r.clone()));
+            if let Some(waiters) = self.views.waiters.get_mut(&uid) {
+                let mut keep = Vec::new();
+                for (t, tx) in waiters.drain(..) {
+                    if t <= ticket {
+                        let _ = tx.try_send(r.clone());
+                    } else {
+                        keep.push((t, tx));
+                    }
+                }
+                *waiters = keep;
+                if waiters.is_empty() {
+                    self.views.waiters.remove(&uid);
+                }
+            }
         }
         if let Some(e) = problems.pop() {
             self.error = Some(e);
@@ -176,25 +209,20 @@ impl Studio {
 /// Insert `uid`'s parameters and presets, read on the main thread for
 /// this request (waits for its next poll, at most a few seconds).
 pub fn plugin_view(st: &Shared, uid: u32) -> Result<Arc<PluginView>, String> {
-    let ticket = {
+    let rx = {
         let mut s = lock(st);
         if !s.has_insert(uid) {
             return Err(format!("no plugin {uid}"));
         }
-        let t = s.views.ask(uid);
+        let rx = s.views.ask_channel(uid);
+        s.notify();
         // On the main thread (a test, or the window), answer at once.
         s.serve_plugin_views();
-        t
+        rx
     };
-    let began = Instant::now();
-    loop {
-        if let Some(r) = lock(st).views.answer(uid, ticket) {
-            return r;
-        }
-        if began.elapsed() > WAIT {
-            return Err("Bloom's main thread did not read the plugin in time".into());
-        }
-        std::thread::sleep(Duration::from_millis(10));
+    match rx.recv_timeout(WAIT) {
+        Ok(r) => r,
+        Err(_) => Err("Bloom's main thread did not read the plugin in time".into()),
     }
 }
 

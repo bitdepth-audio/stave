@@ -80,6 +80,7 @@ fn folder() -> PathBuf {
 
 /// Remove spools left by Bloom processes that are no longer running (a
 /// crash mid-render leaves its files behind).
+#[cfg(not(target_arch = "wasm32"))]
 pub fn sweep() {
     let Ok(dir) = std::fs::read_dir(folder()) else {
         return;
@@ -125,6 +126,9 @@ fn running(pid: u32) -> bool {
     unsafe { CloseHandle(process) };
     asked != 0 && code == STILL_ACTIVE as u32
 }
+
+#[cfg(target_arch = "wasm32")]
+pub fn sweep() {}
 
 /// One tap's growing recording.
 pub struct Spool {

@@ -7,49 +7,7 @@
 //!   that folder (a new project if it is empty or missing).
 //! * `bitdepth devices [--json]` — audio devices, defaults marked.
 
-mod about;
-mod api;
-mod app;
-mod arrange;
-mod audio_clip;
-mod automation;
-mod browser;
-mod bundled_plugins;
-mod capture_window;
-mod channel_strip;
-#[cfg(test)]
-mod channel_strip_test;
-mod chat;
-mod crash;
-mod develop;
-mod device;
-mod dock;
-mod export;
-mod finder;
-mod fonts;
-mod graph;
-mod keys;
-mod media;
-mod menubar;
-mod mixer;
-mod models;
-mod offline;
-mod piano;
-mod plugin_blurbs;
-mod plugins;
-mod prefs;
-mod processors;
-mod projects;
-mod quit;
-mod rig;
-mod safe_mode;
-mod session;
-mod settings;
-mod settings_file;
-mod studio;
-mod theme;
-mod topbar;
-mod update;
+use bitdepth_daw::{api, app, bundled_plugins, crash, device, export, plugins, projects, studio};
 
 use std::process::ExitCode;
 

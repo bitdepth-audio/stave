@@ -7,6 +7,11 @@ rust-version.workspace = true
 description = "Bitdepth DAW: an audio engine with a CLI and MCP front door (proto)."
 publish = false
 
+[lib]
+name = "bitdepth_daw"
+path = "src/lib.rs"
+crate-type = ["cdylib", "rlib"]
+
 [[bin]]
 name = "bitdepth"
 path = "src/main.rs"
@@ -23,24 +28,57 @@ required-features = ["sd3-native-tests"]
 
 [dependencies]
 stave-dsp = { path = "../../crates/stave-dsp" }
-eframe = { version = "0.27", default-features = false, features = ["default_fonts", "wgpu"] }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
+bitdepth-engine = { path = "../../crates/bitdepth-engine", default-features = false }
+bitdepth-plugins = { path = "../../crates/bitdepth-plugins" }
+# Audio import: decoding WAV, AIFF, FLAC, MP3 and M4A/AAC.
+symphonia = { version = "0.5", default-features = false, features = ["wav", "aiff", "flac", "mp3", "aac", "isomp4", "pcm"] }
+rfd = "0.14"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+eframe = { version = "0.27", default-features = false, features = ["default_fonts", "wgpu"] }
 libc = "0.2"
 stave-host = { path = "../../crates/stave-host" }
 bitdepth-engine = { path = "../../crates/bitdepth-engine" }
-bitdepth-plugins = { path = "../../crates/bitdepth-plugins" }
 bitdepth-editor = { path = "../../crates/bitdepth-editor" }
 bitdepth-midi = { path = "../../crates/bitdepth-midi" }
 bitdepth-capture = { path = "../../crates/bitdepth-capture" }
-# The event loop, to leave out its default macOS menu (so ⌘Q reaches the app).
 winit = "0.29"
 bitdepth-coreaudio = { path = "../../crates/bitdepth-coreaudio" }
 bitdepth-update = { path = "../../crates/bitdepth-update" }
-# Audio import: decoding WAV, AIFF, FLAC, MP3 and M4A/AAC.
-symphonia = { version = "0.5", default-features = false, features = ["wav", "aiff", "flac", "mp3", "aac", "isomp4", "pcm"] }
-# The native macOS open and save panels.
-rfd = "0.14"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+eframe = { version = "0.27", default-features = false, features = ["default_fonts", "glow"] }
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = ["Window", "Document", "HtmlCanvasElement", "AudioContext", "AudioContextState", "AudioDestinationNode", "ScriptProcessorNode", "AudioProcessingEvent", "AudioBuffer", "console"] }
+js-sys = "0.3"
+getrandom = { version = "0.2", features = ["js"] }
+web-time = "0.2"
+stave = { path = "../../crates/stave" }
+stave-core = { path = "../../crates/stave-core" }
+stave-alnico-vst3 = { path = "../../../stave-plugins/plugins/alnico" }
+stave-opal-vst3 = { path = "../../../stave-plugins/plugins/opal" }
+stave-chime-vst3 = { path = "../../../stave-plugins/plugins/chime" }
+stave-halo-vst3 = { path = "../../../stave-plugins/plugins/halo" }
+stave-anvil-vst3 = { path = "../../../stave-plugins/plugins/anvil" }
+stave-ballast-vst3 = { path = "../../../stave-plugins/plugins/ballast" }
+stave-engram-vst3 = { path = "../../../stave-plugins/plugins/engram" }
+stave-tolex-vst3 = { path = "../../../stave-plugins/plugins/tolex" }
+stave-ribbon-vst3 = { path = "../../../stave-plugins/plugins/ribbon" }
+stave-saga-vst3 = { path = "../../../stave-plugins/plugins/saga" }
+stave-vault-vst3 = { path = "../../../stave-plugins/plugins/vault" }
+stave-worldline-vst3 = { path = "../../../stave-plugins/plugins/worldline" }
+stave-revenant-vst3 = { path = "../../../stave-plugins/plugins/revenant" }
+stave-contour-vst3 = { path = "../../../stave-plugins/plugins/contour" }
+stave-undertow-vst3 = { path = "../../../stave-plugins/plugins/undertow" }
+stave-heirloom-vst3 = { path = "../../../stave-plugins/plugins/heirloom" }
+stave-meridian-vst3 = { path = "../../../stave-plugins/plugins/meridian" }
+stave-smear-vst3 = { path = "../../../stave-plugins/plugins/smear" }
+stave-shiver-vst3 = { path = "../../../stave-plugins/plugins/shiver" }
+stave-forge-vst3 = { path = "../../../stave-plugins/plugins/forge" }
+stave-eddy-vst3 = { path = "../../../stave-plugins/plugins/eddy" }
 
 # The menu bar (menubar/mac.rs): AppKit's NSMenu, through the objc2
 # crates eframe's clipboard already builds.
@@ -57,3 +95,6 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage
 [dev-dependencies]
 # Writing test WAVs in every sample format.
 hound = "3"
+
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = false

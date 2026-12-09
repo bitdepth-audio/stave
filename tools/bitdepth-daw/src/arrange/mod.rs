@@ -79,15 +79,15 @@ impl Arrange {
         st: &Shared,
         cx: &Ctx,
     ) -> Option<Command> {
-        if s.busy == "recording" {
+        if s.activity.is_recording() {
             if !self.was_recording {
                 self.rec_peaks.clear();
             }
             self.rec_peaks.push(cx.input_peak);
         }
-        self.was_recording = s.busy == "recording";
+        self.was_recording = s.activity.is_recording();
         // The view spans at least 16 bars, and always the longest clip.
-        let rec_len = if s.busy == "recording" {
+        let rec_len = if s.activity.is_recording() {
             s.position * 1.1 + 2.0
         } else {
             0.0
@@ -119,7 +119,7 @@ impl Arrange {
             } else if dx != 0.0 {
                 self.start =
                     (self.start - f64::from(dx) / f64::from(lanes_x.span()) * span).max(0.0);
-                if cx.follow && !s.busy.is_empty() {
+                if cx.follow && s.activity.is_transport() {
                     self.stop_following = true;
                 }
             }
@@ -127,7 +127,7 @@ impl Arrange {
         // Follow: page along so the playhead stays on screen.
         if cx.follow
             && !self.stop_following
-            && !s.busy.is_empty()
+            && s.activity.is_transport()
             && (s.position >= self.start + span || s.position < self.start)
         {
             self.start = (s.position - span * 0.02).max(0.0);
