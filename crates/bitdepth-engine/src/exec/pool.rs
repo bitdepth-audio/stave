@@ -2,7 +2,7 @@
 
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crossbeam_utils::CachePadded;
 
@@ -97,15 +97,18 @@ impl PoolShared {
     }
 
     fn wait_hooked(&self, within: Duration) {
-        let give_up = Instant::now() + within;
+        const STEP: Duration = Duration::from_micros(200);
+        // Slept time, not a clock: at least `within` has passed at the panic.
+        let mut waited = Duration::ZERO;
         while !self.hooks_done() {
             assert!(
-                Instant::now() < give_up,
+                waited < within,
                 "{} of {} engine workers ran their start hook within {within:?}",
                 self.hooked.load(Ordering::Acquire),
                 self.workers,
             );
-            std::thread::sleep(Duration::from_micros(200));
+            std::thread::sleep(STEP);
+            waited += STEP;
         }
     }
 
