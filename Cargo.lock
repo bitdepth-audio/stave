@@ -455,31 +455,8 @@ dependencies = [
  "rfd",
  "serde",
  "serde_json",
- "stave",
- "stave-alnico-vst3",
- "stave-anvil-vst3",
- "stave-ballast-vst3",
- "stave-chime-vst3",
- "stave-contour-vst3",
- "stave-core",
  "stave-dsp",
- "stave-eddy-vst3",
- "stave-engram-vst3",
- "stave-forge-vst3",
- "stave-halo-vst3",
- "stave-heirloom-vst3",
  "stave-host",
- "stave-meridian-vst3",
- "stave-opal-vst3",
- "stave-revenant-vst3",
- "stave-ribbon-vst3",
- "stave-saga-vst3",
- "stave-shiver-vst3",
- "stave-smear-vst3",
- "stave-tolex-vst3",
- "stave-undertow-vst3",
- "stave-vault-vst3",
- "stave-worldline-vst3",
  "symphonia",
  "wasm-bindgen",
  "wasm-bindgen-futures",
@@ -3320,20 +3297,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "stave-alnico-vst3"
-version = "0.0.1"
-dependencies = [
- "stave",
-]
-
-[[package]]
-name = "stave-anvil-vst3"
-version = "0.0.1"
-dependencies = [
- "stave",
-]
-
-[[package]]
 name = "stave-au"
 version = "0.5.0"
 dependencies = [
@@ -3348,24 +3311,10 @@ name = "stave-au-sys"
 version = "0.5.0"
 
 [[package]]
-name = "stave-ballast-vst3"
-version = "0.0.1"
-dependencies = [
- "stave",
-]
-
-[[package]]
 name = "stave-bench"
 version = "0.5.0"
 dependencies = [
  "stave-tools",
-]
-
-[[package]]
-name = "stave-chime-vst3"
-version = "0.0.1"
-dependencies = [
- "stave",
 ]
 
 [[package]]
@@ -3391,13 +3340,6 @@ version = "0.5.0"
 dependencies = [
  "serde_json",
  "stave-tools",
-]
-
-[[package]]
-name = "stave-contour-vst3"
-version = "0.0.1"
-dependencies = [
- "stave",
 ]
 
 [[package]]
@@ -3431,20 +3373,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "stave-eddy-vst3"
-version = "0.0.1"
-dependencies = [
- "stave",
-]
-
-[[package]]
-name = "stave-engram-vst3"
-version = "0.0.1"
-dependencies = [
- "stave",
-]
-
-[[package]]
 name = "stave-face"
 version = "0.5.0"
 dependencies = [
@@ -3471,13 +3399,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "stave-forge-vst3"
-version = "0.0.2"
-dependencies = [
- "stave",
-]
-
-[[package]]
 name = "stave-guide"
 version = "0.5.0"
 dependencies = [
@@ -3494,21 +3415,6 @@ dependencies = [
  "stave-tilt-vst3",
  "stave-tools",
  "stave-ui",
-]
-
-[[package]]
-name = "stave-halo-vst3"
-version = "0.0.1"
-dependencies = [
- "stave",
-]
-
-[[package]]
-name = "stave-heirloom-vst3"
-version = "0.0.1"
-dependencies = [
- "stave",
- "tape-delay-core",
 ]
 
 [[package]]
@@ -3555,22 +3461,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "stave-meridian-vst3"
-version = "0.0.1"
-dependencies = [
- "stave",
-]
-
-[[package]]
 name = "stave-model"
 version = "0.5.0"
-
-[[package]]
-name = "stave-opal-vst3"
-version = "0.0.1"
-dependencies = [
- "stave",
-]
 
 [[package]]
 name = "stave-play"
@@ -3610,42 +3502,6 @@ name = "stave-raster"
 version = "0.5.0"
 dependencies = [
  "stave-ui",
-]
-
-[[package]]
-name = "stave-revenant-vst3"
-version = "0.0.1"
-dependencies = [
- "stave",
-]
-
-[[package]]
-name = "stave-ribbon-vst3"
-version = "0.0.1"
-dependencies = [
- "stave",
-]
-
-[[package]]
-name = "stave-saga-vst3"
-version = "0.0.1"
-dependencies = [
- "stave",
- "tape-delay-core",
-]
-
-[[package]]
-name = "stave-shiver-vst3"
-version = "0.0.1"
-dependencies = [
- "stave",
-]
-
-[[package]]
-name = "stave-smear-vst3"
-version = "2.0.0"
-dependencies = [
- "stave",
 ]
 
 [[package]]
@@ -3711,13 +3567,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "stave-tolex-vst3"
-version = "0.0.1"
-dependencies = [
- "stave",
-]
-
-[[package]]
 name = "stave-tools"
 version = "0.5.0"
 dependencies = [
@@ -3780,20 +3629,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "stave-undertow-vst3"
-version = "0.0.1"
-dependencies = [
- "stave",
-]
-
-[[package]]
-name = "stave-vault-vst3"
-version = "0.37.1"
-dependencies = [
- "stave",
-]
-
-[[package]]
 name = "stave-vst3"
 version = "0.5.0"
 dependencies = [
@@ -3810,13 +3645,6 @@ dependencies = [
 [[package]]
 name = "stave-vst3-sys"
 version = "0.5.0"
-
-[[package]]
-name = "stave-worldline-vst3"
-version = "0.0.1"
-dependencies = [
- "stave",
-]
 
 [[package]]
 name = "str_stack"
@@ -4005,13 +3833,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.117",
-]
-
-[[package]]
-name = "tape-delay-core"
-version = "0.0.1"
-dependencies = [
- "stave",
 ]
 
 [[package]]

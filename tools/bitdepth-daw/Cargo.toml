@@ -10,7 +10,6 @@ publish = false
 [lib]
 name = "bitdepth_daw"
 path = "src/lib.rs"
-crate-type = ["cdylib", "rlib"]
 
 [[bin]]
 name = "bitdepth"
@@ -56,29 +55,6 @@ web-sys = { version = "0.3", features = ["Window", "Document", "HtmlCanvasElemen
 js-sys = "0.3"
 getrandom = { version = "0.2", features = ["js"] }
 web-time = "0.2"
-stave = { path = "../../crates/stave" }
-stave-core = { path = "../../crates/stave-core" }
-stave-alnico-vst3 = { path = "../../../stave-plugins/plugins/alnico" }
-stave-opal-vst3 = { path = "../../../stave-plugins/plugins/opal" }
-stave-chime-vst3 = { path = "../../../stave-plugins/plugins/chime" }
-stave-halo-vst3 = { path = "../../../stave-plugins/plugins/halo" }
-stave-anvil-vst3 = { path = "../../../stave-plugins/plugins/anvil" }
-stave-ballast-vst3 = { path = "../../../stave-plugins/plugins/ballast" }
-stave-engram-vst3 = { path = "../../../stave-plugins/plugins/engram" }
-stave-tolex-vst3 = { path = "../../../stave-plugins/plugins/tolex" }
-stave-ribbon-vst3 = { path = "../../../stave-plugins/plugins/ribbon" }
-stave-saga-vst3 = { path = "../../../stave-plugins/plugins/saga" }
-stave-vault-vst3 = { path = "../../../stave-plugins/plugins/vault" }
-stave-worldline-vst3 = { path = "../../../stave-plugins/plugins/worldline" }
-stave-revenant-vst3 = { path = "../../../stave-plugins/plugins/revenant" }
-stave-contour-vst3 = { path = "../../../stave-plugins/plugins/contour" }
-stave-undertow-vst3 = { path = "../../../stave-plugins/plugins/undertow" }
-stave-heirloom-vst3 = { path = "../../../stave-plugins/plugins/heirloom" }
-stave-meridian-vst3 = { path = "../../../stave-plugins/plugins/meridian" }
-stave-smear-vst3 = { path = "../../../stave-plugins/plugins/smear" }
-stave-shiver-vst3 = { path = "../../../stave-plugins/plugins/shiver" }
-stave-forge-vst3 = { path = "../../../stave-plugins/plugins/forge" }
-stave-eddy-vst3 = { path = "../../../stave-plugins/plugins/eddy" }
 
 # The menu bar (menubar/mac.rs): AppKit's NSMenu, through the objc2
 # crates eframe's clipboard already builds.
@@ -95,6 +71,3 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage
 [dev-dependencies]
 # Writing test WAVs in every sample format.
 hound = "3"
-
-[package.metadata.wasm-pack.profile.release]
-wasm-opt = false

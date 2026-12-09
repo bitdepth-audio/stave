@@ -5,6 +5,8 @@
 # dependency (home, through stave-play's webbrowser) moved to a release
 # needing 1.88 while the macOS MSRV check, which never builds it, passed.
 resolver = "3"
+# Bloom for the browser links stave-plugins from a sibling checkout.
+exclude = ["tools/bloom-web"]
 members = [
     "crates/stave",
     "crates/stave-au",
@@ -134,7 +136,3 @@ debug = true
 inherits = "release"
 debug = "line-tables-only"
 strip = "none"
-
-[patch."https://github.com/stave-dsp/stave"]
-stave = { path = "crates/stave" }
-stave-dsp = { path = "crates/stave-dsp" }
