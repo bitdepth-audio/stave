@@ -169,9 +169,6 @@ jobs:
         run: |
           # shellcheck disable=SC2086 # affected.sh emits separate cargo flags
           cargo +1.86.0 check --all-targets --locked $AFFECTED_PACKAGES
-      # Bloom's browser build: the wasm32 arms no other build reaches.
-      - if: env.AFFECTED_SCOPE != 'none'
-        run: scripts/check-wasm.sh
 
   validators:
     # The industry's own suites against every plugin: clap-validator and
@@ -390,7 +387,8 @@ jobs:
 
   portable:
     # The portable crates never grow platform assumptions: check them on
-    # x86_64 Linux, and run their loom models here too.
+    # x86_64 Linux, run their loom models here too, and check Bloom's
+    # library for the browser.
     name: portable check + loom (Linux)
     timeout-minutes: 10
     runs-on: ubuntu-latest
@@ -416,6 +414,9 @@ jobs:
         run: cargo test -p stave-core -p stave-telemetry --test loom --release --locked
         env:
           RUSTFLAGS: --cfg loom
+      # Bloom's browser build: the wasm32 arms no other build reaches.
+      - if: env.AFFECTED_SCOPE != 'none'
+        run: scripts/check-wasm.sh
 
   test:
     name: test (macOS)
