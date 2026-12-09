@@ -19,6 +19,7 @@ use stave_dsp::circuit::methods::adaa::Antialiasing;
 use stave_dsp::circuit::methods::dk::{Dk, Health};
 use stave_dsp::circuit::netlist::Netlist;
 use stave_dsp::circuit::Circuit;
+use stave_test::characterise::without_charge;
 use stave_test::reference::{Case, Metric, Reference};
 
 fn deck(name: &str) -> Netlist {
@@ -159,24 +160,6 @@ fn wdf_diode_clipper_with_adaa_matches_ngspice() {
 }
 /// Measured 6.9e-4 (Newton) under ADAA.
 const WDF_BUDGET: f64 = 9e-4;
-
-/// `netlist` with its diodes' stored charge (depletion and transit
-/// time) taken out.
-fn without_charge(netlist: &Netlist) -> Netlist {
-    use stave_dsp::circuit::netlist::ElementKind;
-    let mut out = netlist.clone();
-    let names: Vec<String> = netlist.elements().iter().map(|e| e.name.clone()).collect();
-    for name in names {
-        let mut kind = out.element(&name).unwrap().kind.clone();
-        if let ElementKind::Diode { diode, .. } = &mut kind {
-            diode.capacitance.zero_bias_farads = 0.0;
-            diode.transit_seconds = 0.0;
-            out.remove(&name);
-            out.add(&name, kind).unwrap();
-        }
-    }
-    out
-}
 
 /// `netlist` at `oversample` × 48 kHz, plain or under ADAA, read at the
 /// reference's instants (an ADAA run midpoint-aligned as in

@@ -55,7 +55,8 @@ pub mod table;
 
 use std::fmt;
 
-use stave_dsp::circuit::netlist::Netlist;
+use stave_dsp::circuit::devices::{pentode, triode};
+use stave_dsp::circuit::netlist::{ElementKind, Netlist};
 use stave_measure::suite::period::SHIPPING_RATES;
 
 pub use audibility::Audibility;
@@ -489,6 +490,50 @@ pub fn deck(name: &str) -> Netlist {
     let path = fixtures().join(format!("spice/{name}.cir"));
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     Netlist::parse_spice(&text).unwrap_or_else(|e| panic!("{}: {e:?}", path.display()))
+}
+
+/// `netlist` with every device's stored charge taken out (junction and
+/// overlap capacitances, transit times, interelectrode capacitances, and
+/// the capacitors a deck names `cg…` or `cp…` for a tube's): the static
+/// circuit, for showing that a reference is one the charge decides.
+pub fn without_charge(netlist: &Netlist) -> Netlist {
+    let mut out = netlist.clone();
+    let names: Vec<String> = netlist.elements().iter().map(|e| e.name.clone()).collect();
+    for name in names {
+        let mut kind = out.element(&name).unwrap().kind.clone();
+        match &mut kind {
+            ElementKind::Diode { diode, .. } => {
+                diode.capacitance.zero_bias_farads = 0.0;
+                diode.transit_seconds = 0.0;
+            }
+            ElementKind::Bjt { bjt, .. } => *bjt = bjt.without_charge(),
+            ElementKind::Jfet { jfet, .. } => {
+                jfet.gate_source_capacitance.zero_bias_farads = 0.0;
+                jfet.gate_drain_capacitance.zero_bias_farads = 0.0;
+            }
+            ElementKind::Mosfet { mosfet, .. } => {
+                mosfet.gate_source_overlap_farads = 0.0;
+                mosfet.gate_drain_overlap_farads = 0.0;
+                mosfet.gate_bulk_overlap_farads = 0.0;
+                mosfet.bulk_drain_capacitance.zero_bias_farads = 0.0;
+                mosfet.bulk_source_capacitance.zero_bias_farads = 0.0;
+            }
+            ElementKind::Triode { capacitances, .. } => {
+                *capacitances = triode::Interelectrode::NONE
+            }
+            ElementKind::Pentode { capacitances, .. } => {
+                *capacitances = pentode::Interelectrode::NONE
+            }
+            ElementKind::Capacitor { .. } if name.starts_with("cg") || name.starts_with("cp") => {
+                out.remove(&name);
+                continue;
+            }
+            _ => continue,
+        }
+        out.remove(&name);
+        out.add(&name, kind).unwrap();
+    }
+    out
 }
 
 /// One check at one rate, against its budget.
