@@ -8,8 +8,6 @@ use super::realtime;
 use super::shared::Shared;
 use crate::io_context::{IoContext, Timestamp};
 use crate::planar::Planar;
-use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -70,7 +68,7 @@ impl<F: FnMut(&mut IoContext) + Send> Render<F> {
 
         for piece in data.chunks_mut(self.block * channels) {
             let frames = piece.len() / channels;
-            if shared.panicked.load(Ordering::Relaxed) || shared.is_lost() {
+            if shared.silenced() {
                 piece.fill(T::EQUILIBRIUM);
                 continue;
             }
@@ -78,7 +76,6 @@ impl<F: FnMut(&mut IoContext) + Send> Render<F> {
                 Some(reader) => reader.read(&mut self.input, frames, shared),
                 None => self.input.clear(frames),
             }
-            self.output.clear(frames);
             let now = Timestamp {
                 sample_time: self.position as f64,
                 host_time,
@@ -87,12 +84,8 @@ impl<F: FnMut(&mut IoContext) + Send> Render<F> {
                 sample_time: now.sample_time + delay * self.rate,
                 host_time: host_time + (delay * 1e9) as u64,
             };
-            let mut ctx = IoContext::new(frames, &self.input, &mut self.output, now, now, played);
-            let callback = &mut self.callback;
-            if catch_unwind(AssertUnwindSafe(|| callback(&mut ctx))).is_err() {
-                shared.panicked.store(true, Ordering::Relaxed);
-                self.output.clear(frames);
-            }
+            let (input, output) = (&self.input, &mut self.output);
+            shared.cycle(&mut self.callback, frames, input, output, now, now, played);
             let (planes, stride) = self.output.raw();
             for (f, frame) in piece.chunks_exact_mut(channels).enumerate() {
                 for (ch, sample) in frame.iter_mut().enumerate() {
@@ -100,7 +93,6 @@ impl<F: FnMut(&mut IoContext) + Send> Render<F> {
                 }
             }
             self.position += frames as u64;
-            shared.cycles.fetch_add(1, Ordering::Release);
         }
 
         let period = (data.len() / channels) as f64 / self.rate;
@@ -113,6 +105,7 @@ impl<F: FnMut(&mut IoContext) + Send> Render<F> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::Ordering;
 
     fn render<F: FnMut(&mut IoContext) + Send>(block: usize, callback: F) -> Render<F> {
         Render {

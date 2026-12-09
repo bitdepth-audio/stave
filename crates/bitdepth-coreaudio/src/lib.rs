@@ -36,6 +36,7 @@ mod interleave;
 mod io_context;
 mod latency;
 mod planar;
+mod stream_state;
 mod time_constraint;
 mod worker_status;
 

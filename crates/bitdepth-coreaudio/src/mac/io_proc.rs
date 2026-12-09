@@ -3,35 +3,19 @@
 //! allocation, takes no locks, and makes no syscalls beyond the HAL's own.
 
 use super::ffi::hal::*;
-use crate::device_event::EventQueue;
 use crate::interleave::{deinterleave_list, interleave};
 use crate::io_context::{IoContext, Timestamp};
 use crate::planar::Planar;
+use crate::stream_state::StreamState;
 use std::ffi::c_void;
-use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
-
-/// Counters shared between the IO thread, the HAL's notification thread
-/// and the [`Stream`](crate::Stream) owner.
-#[derive(Default)]
-pub(crate) struct Shared {
-    pub(crate) cycles: AtomicU64,
-    pub(crate) overloads: AtomicU64,
-    /// Cycles larger than the scratch (played as silence).
-    pub(crate) oversize: AtomicU64,
-    /// The callback panicked; output is silence from then on.
-    pub(crate) panicked: AtomicBool,
-    /// A device the stream depends on died; output is silence from then
-    /// on and the callback is no longer called.
-    pub(crate) lost: AtomicBool,
-    /// Device events about this stream (loss, rate moves).
-    pub(crate) events: EventQueue,
-}
 
 pub(crate) struct IoState<F> {
     pub(crate) callback: F,
-    pub(crate) shared: Arc<Shared>,
+    /// Shared with the HAL's notification thread and the
+    /// [`Stream`](crate::Stream) owner.
+    pub(crate) shared: Arc<StreamState>,
     pub(crate) input: Planar,
     pub(crate) output: Planar,
     /// Global channel index of our first input / output channel.
@@ -107,11 +91,9 @@ pub(crate) unsafe extern "C" fn io_proc<F: FnMut(&mut IoContext) + Send>(
     };
 
     let shared = &*state.shared;
-    let ok = frames <= state.output.capacity()
-        && !shared.panicked.load(Ordering::Relaxed)
-        && !shared.lost.load(Ordering::Acquire);
-    if !ok {
-        if frames > state.output.capacity() {
+    let oversize = frames > state.output.capacity();
+    if oversize || shared.silenced() {
+        if oversize {
             shared.oversize.fetch_add(1, Ordering::Relaxed);
         }
         for b in outs {
@@ -127,9 +109,8 @@ pub(crate) unsafe extern "C" fn io_proc<F: FnMut(&mut IoContext) + Send>(
         (src, b.mNumberChannels as usize)
     });
     deinterleave_list(sources, frames, &mut state.input, state.input_first);
-    state.output.clear(frames);
-
-    let mut ctx = IoContext::new(
+    shared.cycle(
+        &mut state.callback,
         frames,
         &state.input,
         &mut state.output,
@@ -137,11 +118,6 @@ pub(crate) unsafe extern "C" fn io_proc<F: FnMut(&mut IoContext) + Send>(
         stamp(input_time),
         stamp(output_time),
     );
-    let callback = &mut state.callback;
-    if catch_unwind(AssertUnwindSafe(|| callback(&mut ctx))).is_err() {
-        shared.panicked.store(true, Ordering::Relaxed);
-        state.output.clear(frames);
-    }
 
     let mut first = 0;
     for b in outs {
@@ -151,7 +127,6 @@ pub(crate) unsafe extern "C" fn io_proc<F: FnMut(&mut IoContext) + Send>(
         interleave(&state.output, state.output_first, dst, n, first, frames);
         first += n;
     }
-    shared.cycles.fetch_add(1, Ordering::Release);
     0
 }
 

@@ -1,9 +1,11 @@
 //! What a stream's callbacks, its error callbacks and its owner share:
-//! counters and flags, all atomics.
+//! the state every backend's stream has, and each direction's
+//! measurements. All atomics.
 
-use crate::device_event::{DeviceEvent, EventQueue};
+use crate::device_event::DeviceEvent;
 use crate::device_info::DeviceId;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use crate::stream_state::StreamState;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 /// WASAPI's stream thread exits after reporting any error, so there one
 /// error ends the stream. ALSA's keeps running (an xrun is an error it
@@ -37,30 +39,27 @@ impl Direction {
     }
 }
 
+/// The stream's state (its overloads count device blocks the callback
+/// took longer than their own duration to fill, bridge underruns and
+/// overruns, and stream errors) and what each direction measured.
 #[derive(Default)]
 pub(crate) struct Shared {
-    /// Callback invocations completed.
-    pub(crate) cycles: AtomicU64,
-    /// Dropouts: device blocks the callback took longer than their own
-    /// duration to fill, bridge underruns and overruns, stream errors.
-    pub(crate) overloads: AtomicU64,
-    /// The callback panicked; output is silence from then on.
-    pub(crate) panicked: AtomicBool,
-    /// A device the stream depends on died; output is silence from then
-    /// on and the callback is no longer called.
-    pub(crate) lost: AtomicBool,
-    pub(crate) events: EventQueue,
+    state: StreamState,
     pub(crate) input: Direction,
     pub(crate) output: Direction,
+}
+
+impl std::ops::Deref for Shared {
+    type Target = StreamState;
+
+    fn deref(&self) -> &StreamState {
+        &self.state
+    }
 }
 
 impl Shared {
     pub(crate) fn overload(&self) {
         self.overloads.fetch_add(1, Ordering::Relaxed);
-    }
-
-    pub(crate) fn is_lost(&self) -> bool {
-        self.lost.load(Ordering::Acquire)
     }
 
     /// The stream on `device` reported `error` (from its stream thread).
