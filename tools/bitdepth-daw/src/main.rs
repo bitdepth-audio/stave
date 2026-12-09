@@ -6,6 +6,12 @@
 //!   `--profile` keeps settings apart from the window's; `--project` opens
 //!   that folder (a new project if it is empty or missing).
 //! * `bitdepth devices [--json]` — audio devices, defaults marked.
+//!
+//! On Windows this is a GUI-subsystem program (no console window when it
+//! is double-clicked) that prints to the terminal it was started from
+//! (`console.rs`).
+
+#![cfg_attr(windows, windows_subsystem = "windows")]
 
 use bitdepth_daw::{api, app, bundled_plugins, crash, device, export, plugins, projects, studio};
 
@@ -142,6 +148,7 @@ fn run() -> Result<(), String> {
 }
 
 fn main() -> ExitCode {
+    bitdepth_daw::console::attach();
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

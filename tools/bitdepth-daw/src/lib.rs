@@ -20,6 +20,8 @@ pub mod channel_strip;
 #[cfg(test)]
 mod channel_strip_test;
 pub mod chat;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod console;
 pub mod crash;
 pub mod develop;
 pub mod device;
