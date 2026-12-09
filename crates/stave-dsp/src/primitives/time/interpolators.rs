@@ -22,6 +22,7 @@
 use core::fmt::Debug;
 
 use crate::kernel::denormal;
+use crate::kernel::sinc::bessel_i0;
 
 /// The most taps an interpolator may read (the window [`DelayLine`]
 /// gathers on the stack).
@@ -455,21 +456,6 @@ impl<const N: usize> Sinc<N> {
         let p = (pos as usize).min(SINC_PHASES - 1);
         (p, pos - p as f32)
     }
-}
-
-/// The zeroth-order modified Bessel function of the first kind, by its
-/// power series (converges for every real argument; the Kaiser window's
-/// arguments stay below 10).
-fn bessel_i0(x: f64) -> f64 {
-    let (mut sum, mut term, q) = (1.0, 1.0, x * x / 4.0);
-    for k in 1..64 {
-        term *= q / (k * k) as f64;
-        sum += term;
-        if term < sum * 1e-17 {
-            break;
-        }
-    }
-    sum
 }
 
 impl<const N: usize> Interpolator for Sinc<N> {

@@ -83,7 +83,10 @@ pub const SHIFT_HALF_WIDTH: usize = 16;
 /// Its Kaiser window's β.
 const SHIFT_BETA: f64 = 8.0;
 
-/// The zeroth-order modified Bessel function of the first kind.
+/// The zeroth-order modified Bessel function of the first kind, summed
+/// to `1e-17` of the total: tighter than the filter designs' series
+/// (`kernel::sinc::bessel_i0`), and [`shift`]'s f64 weights depend on
+/// its last bit, so the two stay apart.
 fn bessel_i0(x: f64) -> f64 {
     let (mut sum, mut term, q) = (1.0, 1.0, x * x / 4.0);
     for k in 1..64 {

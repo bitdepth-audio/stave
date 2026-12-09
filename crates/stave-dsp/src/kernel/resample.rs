@@ -10,6 +10,7 @@ pub(crate) mod allpass;
 pub(crate) mod polyphase;
 
 use crate::kernel::simd::Lanes;
+use crate::kernel::sinc;
 
 // ===== Linear-phase FIR half-band oversampler =====
 //
@@ -52,23 +53,6 @@ const HB_RING: usize = 256;
 /// Kaiser β for ~96 dB stopband: β = 0.1102·(A − 8.7), A = 96.
 pub(crate) const HB_BETA: f64 = 9.62;
 
-/// Zeroth-order modified Bessel function of the first kind (series;
-/// converges fast for the β range used here).
-pub(crate) fn bessel_i0(x: f64) -> f64 {
-    let mut sum = 1.0f64;
-    let mut term = 1.0f64;
-    let half = 0.5 * x;
-    let mut k = 1.0f64;
-    loop {
-        term *= (half / k) * (half / k);
-        sum += term;
-        if term < sum * 1e-14 {
-            return sum;
-        }
-        k += 1.0;
-    }
-}
-
 /// Inner-stage tap count: the inner
 /// 2× of a nested 4× stack decimates 4fs → 2fs, where the protected band
 /// (≤ 20 kHz) is only ~0.42 of ITS outer Nyquist — a transition ~4×
@@ -77,35 +61,22 @@ pub(crate) fn bessel_i0(x: f64) -> f64 {
 /// the outer filter's cost.
 pub(crate) const HB_TAPS_INNER: usize = 73;
 
-/// The same taps as `primitives::spectral::Fir::windowed_sinc` with a
-/// quarter-rate lowpass and `Window::Kaiser { beta: HB_BETA }`, bit for
-/// bit (pinned by `the_oversampler_half_bands_are_kaiser_designs`); the
-/// kernel sits below `primitives`, so it keeps its own copy.
-///
-/// Compute the nonzero half-band coefficients for a given tap count:
+/// The nonzero coefficients of the Kaiser half-band of length `taps`
+/// (the quarter-rate lowpass through [`HB_BETA`], unity gain at DC):
 /// `(center, side[j])`, `side[j]` multiplying the symmetric pair at odd
-/// offset `2j+1`. Normalised so the DC gain is exactly 1.
+/// offset `2j+1`. Half-band symmetry puts an exact zero at every even
+/// offset (`the_oversampler_half_bands_are_kaiser_designs`).
 pub(crate) fn halfband_coeffs_n(taps: usize) -> (f64, [f64; HB_HALF]) {
-    let m = ((taps - 1) / 2) as f64;
-    let n_side = (taps - 1) / 4;
-    let inv_i0 = 1.0 / bessel_i0(HB_BETA);
+    let mut h = [0.0f64; HB_TAPS];
+    let h = &mut h[..taps];
+    let quarter = |k| sinc::ideal(0.25, k);
+    sinc::windowed(h, 0.5, quarter, |k, m| sinc::kaiser(HB_BETA, k, m), 0.0);
+    let m = (taps - 1) / 2;
     let mut side = [0.0f64; HB_HALF];
-    for (j, s) in side.iter_mut().take(n_side).enumerate() {
-        let k = (2 * j + 1) as f64; // odd offset from center
-                                    // Ideal half-band lowpass: h[k] = sin(πk/2)/(πk), k odd.
-        let ideal = (core::f64::consts::FRAC_PI_2 * k).sin() / (core::f64::consts::PI * k);
-        let r = k / m;
-        let w = bessel_i0(HB_BETA * (1.0 - r * r).max(0.0).sqrt()) * inv_i0;
-        *s = ideal * w;
+    for (j, s) in side.iter_mut().take((taps - 1) / 4).enumerate() {
+        *s = h[m + 2 * j + 1];
     }
-    let mut center = 0.5f64;
-    let dc = center + 2.0 * side[..n_side].iter().sum::<f64>();
-    let g = 1.0 / dc;
-    center *= g;
-    for s in side.iter_mut() {
-        *s *= g;
-    }
-    (center, side)
+    (h[m], side)
 }
 
 /// Outputs a half-band computes at once in a block: eight `f64`

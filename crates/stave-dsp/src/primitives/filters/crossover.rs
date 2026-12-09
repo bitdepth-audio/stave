@@ -4,6 +4,7 @@
 //! and any band-wise processing.
 
 use crate::kernel::node::{Stage, Tail};
+use crate::kernel::sinc;
 use crate::primitives::spectral::{Convolver, Fir, Head, Passband, Window};
 use crate::units::{Db, Hz};
 
@@ -308,7 +309,7 @@ impl<const N: usize> Linear<N> {
     fn design(&mut self, corners: &[f32; N], rate: f32) {
         let df = f64::from(self.transition) / f64::from(rate);
         let a = f64::from(self.attenuation);
-        let taps = (((a - 7.95) / (14.36 * df)).ceil().max(0.0) as usize + 1) | 1;
+        let taps = (sinc::kaiser_order(a, df).ceil().max(0.0) as usize + 1) | 1;
         let window = Window::kaiser_for(Db::new(self.attenuation));
         let largest = (taps / 4).next_power_of_two().clamp(64, 8_192);
         self.lowpass = corners[..N - 1]

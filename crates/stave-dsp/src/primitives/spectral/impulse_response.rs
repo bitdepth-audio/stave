@@ -11,7 +11,8 @@
 //! lives above this crate.
 
 use super::cepstrum;
-use super::window::{bessel_i0, Window};
+use super::window::Window;
+use crate::kernel::sinc::{bessel_i0, kaiser_order};
 use crate::units::Db;
 use crate::units::SampleRate;
 use core::f64::consts::PI;
@@ -348,7 +349,7 @@ impl Kernel {
         let scale = (to / from).min(1.0);
         let cutoff = 0.475 * scale;
         let transition = 0.05 * scale;
-        let half = ((Self::ATTENUATION - 7.95) / (14.36 * transition) / 2.0).ceil();
+        let half = (kaiser_order(Self::ATTENUATION, transition) / 2.0).ceil();
         let Window::Kaiser { beta } = Window::kaiser_for(Db::new(Self::ATTENUATION as f32)) else {
             unreachable!("kaiser_for returns a Kaiser window")
         };
