@@ -163,18 +163,18 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn a_mac_scans_the_users_and_the_systems_plug_ins() {
-        let e = env(&[("HOME", "/Users/a")]);
+        let e = env(&[("HOME", "/u/a")]);
         assert_eq!(
             roots(Format::Vst3, &e),
             paths(&[
-                "/Users/a/Library/Audio/Plug-Ins/VST3",
+                "/u/a/Library/Audio/Plug-Ins/VST3",
                 "/Library/Audio/Plug-Ins/VST3"
             ])
         );
         assert_eq!(
             roots(Format::Clap, &e),
             paths(&[
-                "/Users/a/Library/Audio/Plug-Ins/CLAP",
+                "/u/a/Library/Audio/Plug-Ins/CLAP",
                 "/Library/Audio/Plug-Ins/CLAP"
             ])
         );
@@ -184,7 +184,7 @@ mod tests {
         );
         assert_eq!(
             user_plugins(&e),
-            Some(PathBuf::from("/Users/a/Library/Audio/Plug-Ins"))
+            Some(PathBuf::from("/u/a/Library/Audio/Plug-Ins"))
         );
     }
 
@@ -226,20 +226,20 @@ mod tests {
     #[cfg(not(any(target_os = "macos", windows)))]
     #[test]
     fn linux_scans_the_home_dot_folders_and_usr_lib() {
-        let e = env(&[("HOME", "/home/a")]);
+        let e = env(&[("HOME", "/h/a")]);
         assert_eq!(
             roots(Format::Vst3, &e),
-            paths(&["/home/a/.vst3", "/usr/lib/vst3", "/usr/local/lib/vst3"])
+            paths(&["/h/a/.vst3", "/usr/lib/vst3", "/usr/local/lib/vst3"])
         );
         assert_eq!(
             roots(Format::Clap, &e),
-            paths(&["/home/a/.clap", "/usr/lib/clap"])
+            paths(&["/h/a/.clap", "/usr/lib/clap"])
         );
         assert_eq!(
             user_folder(Format::Clap, &e),
-            Some(PathBuf::from("/home/a/.clap"))
+            Some(PathBuf::from("/h/a/.clap"))
         );
-        assert_eq!(user_plugins(&e), Some(PathBuf::from("/home/a/.vst3")));
+        assert_eq!(user_plugins(&e), Some(PathBuf::from("/h/a/.vst3")));
     }
 
     #[test]

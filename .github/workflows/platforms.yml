@@ -126,17 +126,22 @@ jobs:
           # shellcheck disable=SC2086
           cargo build --all-targets --locked $PACKAGES
       # bitdepth-midi's loopback test goes through the ALSA sequencer, a
-      # kernel module the runner does not load (STAVE_REQUIRE_ALSA_SEQ
-      # makes a missing sequencer a failure, not a skip).
+      # kernel module. Where the runner's kernel has it, a missing
+      # sequencer is then a failure (STAVE_REQUIRE_ALSA_SEQ); where its
+      # image ships no such module the test skips, and this step says so.
       - name: ALSA sequencer
-        if: runner.os == 'Linux' && contains(env.PACKAGES, 'bitdepth-midi')
+        if: runner.os == 'Linux' && matrix.group == 'bloom' && env.PACKAGES != ''
         run: |
-          sudo modprobe snd-seq || {
-            sudo apt-get install -y -qq --no-install-recommends "linux-modules-extra-$(uname -r)"
-            sudo modprobe snd-seq
-          }
-          sudo chmod a+rw /dev/snd/seq
-          echo STAVE_REQUIRE_ALSA_SEQ=1 >> "$GITHUB_ENV"
+          sudo modprobe snd-seq 2>/dev/null \
+            || { sudo apt-get install -y -qq --no-install-recommends "linux-modules-extra-$(uname -r)" && sudo modprobe snd-seq; } \
+            || true
+          if [[ -e /dev/snd/seq ]]; then
+            sudo chmod a+rw /dev/snd/seq
+            echo STAVE_REQUIRE_ALSA_SEQ=1 >> "$GITHUB_ENV"
+          else
+            echo "::warning::no ALSA sequencer for kernel $(uname -r): bitdepth-midi's loopback test skips"
+            apt-cache search --names-only "linux-modules.*$(uname -r | sed 's/-[a-z]*$//')" || true
+          fi
       - name: cargo nextest run
         if: env.PACKAGES != ''
         run: |

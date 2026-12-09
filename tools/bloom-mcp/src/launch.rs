@@ -299,8 +299,8 @@ mod tests {
         };
         #[cfg(target_os = "macos")]
         assert_eq!(
-            profile_in(env(&[("HOME", "/Users/a")])),
-            PathBuf::from("/Users/a/Library/Application Support/Bitdepth/Headless")
+            profile_in(env(&[("HOME", "/u/a")])),
+            PathBuf::from("/u/a/Library/Application Support/Bitdepth/Headless")
         );
         #[cfg(windows)]
         assert_eq!(
@@ -313,12 +313,12 @@ mod tests {
         #[cfg(not(any(target_os = "macos", windows)))]
         {
             assert_eq!(
-                profile_in(env(&[("HOME", "/home/a"), ("XDG_CONFIG_HOME", "/cfg")])),
+                profile_in(env(&[("HOME", "/h/a"), ("XDG_CONFIG_HOME", "/cfg")])),
                 PathBuf::from("/cfg/bitdepth/Headless")
             );
             assert_eq!(
-                profile_in(env(&[("HOME", "/home/a")])),
-                PathBuf::from("/home/a/.config/bitdepth/Headless")
+                profile_in(env(&[("HOME", "/h/a")])),
+                PathBuf::from("/h/a/.config/bitdepth/Headless")
             );
         }
     }

@@ -95,11 +95,11 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn a_mac_keeps_settings_in_application_support() {
-        let e = env(&[("HOME", "/Users/a")]);
-        assert_eq!(home(&e), PathBuf::from("/Users/a"));
+        let e = env(&[("HOME", "/u/a")]);
+        assert_eq!(home(&e), PathBuf::from("/u/a"));
         assert_eq!(
             support(&e),
-            PathBuf::from("/Users/a/Library/Application Support/Bitdepth")
+            PathBuf::from("/u/a/Library/Application Support/Bitdepth")
         );
     }
 
@@ -123,15 +123,15 @@ mod tests {
     #[cfg(not(any(target_os = "macos", windows)))]
     #[test]
     fn settings_follow_the_xdg_base_directory() {
-        let e = env(&[("HOME", "/home/a"), ("XDG_CONFIG_HOME", "/cfg")]);
-        assert_eq!(home(&e), PathBuf::from("/home/a"));
+        let e = env(&[("HOME", "/h/a"), ("XDG_CONFIG_HOME", "/cfg")]);
+        assert_eq!(home(&e), PathBuf::from("/h/a"));
         assert_eq!(support(&e), PathBuf::from("/cfg/bitdepth"));
         for unset in [
-            env(&[("HOME", "/home/a")]),
-            env(&[("HOME", "/home/a"), ("XDG_CONFIG_HOME", "relative")]),
-            env(&[("HOME", "/home/a"), ("XDG_CONFIG_HOME", "")]),
+            env(&[("HOME", "/h/a")]),
+            env(&[("HOME", "/h/a"), ("XDG_CONFIG_HOME", "relative")]),
+            env(&[("HOME", "/h/a"), ("XDG_CONFIG_HOME", "")]),
         ] {
-            assert_eq!(support(&unset), PathBuf::from("/home/a/.config/bitdepth"));
+            assert_eq!(support(&unset), PathBuf::from("/h/a/.config/bitdepth"));
         }
     }
 }
