@@ -47,44 +47,85 @@ fn replace(from: &Path, to: &Path, dir: &Path) -> std::io::Result<()> {
 ///
 /// Windows refuses the rename while another program holds `to` open
 /// without sharing it for deletion, as virus scanners and indexers do
-/// for a moment after a file is written: that refusal is waited out for
-/// up to [`BUSY`], then reported.
+/// for a moment after a file is written. That refusal, and only that
+/// one ([`held`]), is waited out: up to [`WAITS`] waits of [`WAIT`],
+/// then it is reported. A save runs on the main thread, so a refusal
+/// that waiting cannot cure (a read-only file) is reported at once.
 #[cfg(windows)]
 fn replace(from: &Path, to: &Path, _dir: &Path) -> std::io::Result<()> {
+    replace_waiting(from, to, || std::thread::sleep(WAIT))
+}
+
+/// [`replace`], waiting by `wait` between tries.
+#[cfg(windows)]
+fn replace_waiting(from: &Path, to: &Path, mut wait: impl FnMut()) -> std::io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION};
     use windows_sys::Win32::Storage::FileSystem::{
         MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
     };
     let wide = |p: &Path| -> Vec<u16> { p.as_os_str().encode_wide().chain([0]).collect() };
-    let (from, to) = (wide(from), wide(to));
-    let began = std::time::Instant::now();
+    let (source, target) = (wide(from), wide(to));
+    let mut waited = 0;
     loop {
         // SAFETY: both are NUL-terminated wide strings that outlive the call.
         let moved = unsafe {
             MoveFileExW(
-                from.as_ptr(),
-                to.as_ptr(),
+                source.as_ptr(),
+                target.as_ptr(),
                 MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
             )
         };
         if moved != 0 {
             return Ok(());
         }
-        let e = std::io::Error::last_os_error();
-        let held = [ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION]
-            .iter()
-            .any(|code| e.raw_os_error() == Some(*code as i32));
-        if !held || began.elapsed() >= BUSY {
-            return Err(e);
+        let refusal = std::io::Error::last_os_error();
+        if waited == WAITS || !held(&refusal, to) {
+            return Err(refusal);
         }
-        std::thread::sleep(std::time::Duration::from_millis(20));
+        wait();
+        waited += 1;
     }
 }
 
-/// How long a save waits for another program to let go of the file it replaces.
+/// Whether `refusal` of a rename over `to` is another program holding
+/// `to` open, which passes, and not something waiting cannot cure.
+///
+/// A sharing violation is always a hold. "Access denied" is what Windows
+/// says for a held file too, and also for a read-only file, a folder in
+/// the way and a file this user may not replace: it is a hold only when
+/// `to` is a file that is not read-only and asking for the right to
+/// delete it (sharing everything) is itself refused as a sharing
+/// violation, or is no longer refused (the holder just let go).
 #[cfg(windows)]
-const BUSY: std::time::Duration = std::time::Duration::from_secs(2);
+fn held(refusal: &std::io::Error, to: &Path) -> bool {
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION};
+    use windows_sys::Win32::Storage::FileSystem::{
+        DELETE, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
+    };
+    let is = |e: &std::io::Error, code: u32| e.raw_os_error() == i32::try_from(code).ok();
+    if is(refusal, ERROR_SHARING_VIOLATION) {
+        return true;
+    }
+    if !is(refusal, ERROR_ACCESS_DENIED) {
+        return false;
+    }
+    let replaceable = std::fs::metadata(to)
+        .is_ok_and(|target| target.is_file() && !target.permissions().readonly());
+    replaceable
+        && std::fs::OpenOptions::new()
+            .access_mode(DELETE)
+            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+            .open(to)
+            .map_or_else(|e| is(&e, ERROR_SHARING_VIOLATION), |_| true)
+}
+
+/// How long a save waits between tries for another program to let go of
+/// the file it replaces, and how many times (2 s in all).
+#[cfg(windows)]
+const WAIT: std::time::Duration = std::time::Duration::from_millis(20);
+#[cfg(windows)]
+const WAITS: u32 = 100;
 
 /// Push a file's data (or a folder's entries) all the way to the disk.
 fn flush(f: &File) -> std::io::Result<()> {
@@ -118,29 +159,88 @@ mod tests {
         assert_eq!(names, vec!["session.json".to_string()]);
     }
 
-    /// A virus scanner or an indexer opens a file that was just written,
-    /// for a moment and without sharing it for deletion; a save that
-    /// lands in that moment must still replace the file.
+    /// A file as a virus scanner or an indexer holds one that was just
+    /// written: open for reading, not shared for deletion.
+    #[cfg(windows)]
+    fn hold(path: &Path) -> File {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 1;
+        std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ)
+            .open(path)
+            .unwrap()
+    }
+
+    /// A save that lands while another program holds the file must
+    /// still replace it once that program lets go.
     #[cfg(windows)]
     #[test]
     fn a_write_waits_out_a_reader_that_does_not_share_the_file() {
-        use std::os::windows::fs::OpenOptionsExt;
-        const FILE_SHARE_READ: u32 = 1;
         let dir = crate::projects::scratch("atomic-shared");
-        let p = dir.join("session.json");
+        let (p, new) = (dir.join("session.json"), dir.join("new"));
         write(&p, b"old").unwrap();
-        let held = std::fs::OpenOptions::new()
-            .read(true)
-            .share_mode(FILE_SHARE_READ)
-            .open(&p)
-            .unwrap();
-        let scanner = std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(200));
-            drop(held);
-        });
-        write(&p, b"new").unwrap();
-        scanner.join().unwrap();
+        std::fs::write(&new, b"new").unwrap();
+        let mut holder = Some(hold(&p));
+        let mut waits = 0;
+        // The holder lets go during the first wait: no clock decides
+        // whether the save met the hold.
+        replace_waiting(&new, &p, || {
+            waits += 1;
+            holder.take();
+        })
+        .unwrap();
+        assert_eq!(waits, 1, "refused once while held, then let through");
         assert_eq!(std::fs::read(&p).unwrap(), b"new");
+        assert!(!new.exists(), "the new file was renamed, not copied");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_write_gives_up_on_a_reader_that_never_lets_go() {
+        let dir = crate::projects::scratch("atomic-held");
+        let (p, new) = (dir.join("session.json"), dir.join("new"));
+        write(&p, b"old").unwrap();
+        std::fs::write(&new, b"new").unwrap();
+        let _holder = hold(&p);
+        let mut waits = 0;
+        let refused = replace_waiting(&new, &p, || waits += 1).unwrap_err();
+        assert_eq!(waits, WAITS, "every wait was used: {refused}");
+        assert_eq!(std::fs::read(&p).unwrap(), b"old");
+    }
+
+    /// Windows answers "access denied" for a held file and for a
+    /// read-only one alike; only the first is worth waiting for.
+    #[cfg(windows)]
+    #[test]
+    fn a_write_to_a_read_only_file_or_over_a_folder_fails_without_waiting() {
+        let dir = crate::projects::scratch("atomic-read-only");
+        let (p, new) = (dir.join("session.json"), dir.join("new"));
+        write(&p, b"old").unwrap();
+        let read_only = |on: bool| {
+            let mut permissions = std::fs::metadata(&p).unwrap().permissions();
+            permissions.set_readonly(on);
+            std::fs::set_permissions(&p, permissions).unwrap();
+        };
+        read_only(true);
+        std::fs::write(&new, b"new").unwrap();
+        let no_wait = || panic!("waited for a refusal that waiting cannot cure");
+        let refused = replace_waiting(&new, &p, no_wait).unwrap_err();
+        assert_eq!(refused.kind(), std::io::ErrorKind::PermissionDenied);
+        // And through `write`: the old file stays, no temporary is left.
+        assert!(write(&p, b"newer").is_err());
+        assert_eq!(std::fs::read(&p).unwrap(), b"old");
+        read_only(false);
+        let folder = dir.join("folder");
+        std::fs::create_dir_all(folder.join("inner")).unwrap();
+        let refused = replace_waiting(&new, &folder, no_wait).unwrap_err();
+        assert_eq!(refused.kind(), std::io::ErrorKind::PermissionDenied);
+        let mut names: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["folder", "new", "session.json"]);
     }
 
     #[test]
