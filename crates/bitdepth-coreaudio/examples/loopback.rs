@@ -1,8 +1,9 @@
 //! A self-check that what the stream renders is what the device plays:
 //! opens the default output, plays a 1 kHz sine at -20 dBFS for a few
 //! seconds, records what was rendered, and fails (exit 1) unless the
-//! recording is that tone at a sane level and the stream's counters
-//! moved as they should.
+//! recording is that tone at a sane level, the stream rendered the
+//! device's frames at the device's rate, and nothing overloaded once
+//! the streams had settled.
 //!
 //!     cargo run -p bitdepth-coreaudio --example loopback -- [--capture loopback|input]
 //!         [--seconds N] [--buffer FRAMES]
@@ -16,15 +17,16 @@
 use bitdepth_coreaudio::{default_device, devices, Stream, StreamConfig};
 use std::f64::consts::TAU;
 use std::process::ExitCode;
-use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const TONE_HZ: f64 = 1000.0;
 const TONE_PEAK: f32 = 0.1;
 /// The recording is judged in windows of this many seconds.
 const WINDOW: f64 = 0.1;
-/// The start of the recording is not judged (streams starting up).
+/// The start of the run is not judged (streams starting up): not the
+/// recording's, and not the stream's overloads or its frame rate.
 const SETTLE: f64 = 1.0;
 
 /// A recording the audio threads write without locking or allocating.
@@ -231,10 +233,12 @@ fn run(args: &Args) -> Result<Vec<String>, String> {
     let (recorder, step) = (tape.clone(), TAU * TONE_HZ / nominal);
     let mut phase = 0.0f64;
     let largest = Arc::new(AtomicUsize::new(0));
-    let seen = largest.clone();
+    let rendered = Arc::new(AtomicU64::new(0));
+    let (seen, counted) = (largest.clone(), rendered.clone());
     let stream = Stream::open(config, move |io| {
         let frames = io.frames();
         seen.fetch_max(frames, Ordering::Relaxed);
+        counted.fetch_add(frames as u64, Ordering::Relaxed);
         if io.input_channels() > 0 {
             recorder.record(io.input(0).iter().copied());
         }
@@ -258,10 +262,17 @@ fn run(args: &Args) -> Result<Vec<String>, String> {
         stream.is_aggregate(),
     );
 
-    std::thread::sleep(Duration::from_secs_f64(args.seconds / 2.0));
-    let halfway = stream.cycles();
-    std::thread::sleep(Duration::from_secs_f64(args.seconds / 2.0));
+    std::thread::sleep(Duration::from_secs_f64(SETTLE));
+    let settled = (
+        Instant::now(),
+        rendered.load(Ordering::Relaxed),
+        stream.overloads(),
+    );
+    std::thread::sleep(Duration::from_secs_f64((args.seconds - SETTLE).max(0.0)));
+    let frames_per_second =
+        (rendered.load(Ordering::Relaxed) - settled.1) as f64 / settled.0.elapsed().as_secs_f64();
     let (cycles, overloads, latency) = (stream.cycles(), stream.overloads(), stream.latency());
+    let late_overloads = overloads - settled.2;
     let (panicked, alive, event) = (stream.panicked(), stream.is_alive(), stream.poll_event());
     drop(stream);
 
@@ -277,7 +288,7 @@ fn run(args: &Args) -> Result<Vec<String>, String> {
     let purity = median(heard.iter().map(|h| h.purity).collect());
     let crossings = median(heard.iter().map(|h| h.crossings_hz).collect());
     println!(
-        "counters: cycles {cycles} ({halfway} halfway), overloads {overloads}, largest callback block {} frames, panicked {panicked}, alive {alive}, event {event:?}",
+        "counters: cycles {cycles}, {frames_per_second:.0} frames/s and {late_overloads} overloads after {SETTLE} s ({overloads} in all), largest callback block {} frames, panicked {panicked}, alive {alive}, event {event:?}",
         largest.load(Ordering::Relaxed),
     );
     println!(
@@ -310,16 +321,12 @@ fn run(args: &Args) -> Result<Vec<String>, String> {
         format!("the stream lost its device: {event:?}"),
     );
     check(
-        cycles > halfway && halfway > 0,
-        format!("cycles did not advance: {halfway} then {cycles}"),
+        (frames_per_second - rate).abs() < 0.05 * rate,
+        format!("rendered {frames_per_second:.0} frames/s on a {rate} Hz device"),
     );
-    let least = (0.8 * args.seconds * rate / f64::from(args.buffer)) as u64;
     check(
-        cycles >= least,
-        format!(
-            "{cycles} cycles in {} s; at least {least} expected",
-            args.seconds
-        ),
+        late_overloads == 0,
+        format!("{late_overloads} overloads after the first {SETTLE} s"),
     );
     check(
         largest.load(Ordering::Relaxed) <= args.buffer as usize,
