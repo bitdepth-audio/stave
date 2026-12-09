@@ -1398,3 +1398,33 @@ fn with_tube_is_new_then_set_tube() {
         assert_same_stage(&mut Triode::with_tube(tube), &mut swapped, tube.name);
     }
 }
+
+/// Under cathode bias the plate-swing and cathode-current tables are
+/// built in one pass, each node solved once: the tables two passes over
+/// the same grid built, every lookup the same bits at the nodes and
+/// between them.
+#[test]
+fn the_cathode_tables_are_the_two_passes_bit_for_bit() {
+    for tube in Koren::ALL {
+        let mut t = Triode::with_tube(tube);
+        self_biased(&mut t, 20.0);
+        let (p, vpk0) = (t.seen(), t.vpk0);
+        let mut passes = [Curve::flat(), Curve::flat()];
+        passes[0].rebuild_hermite(VG_MIN, VG_MAX, p.grid_bias, |vg| {
+            stage_point(&p, vpk0, vg).swing
+        });
+        passes[1].rebuild_hermite(VG_MIN, VG_MAX, p.grid_bias, |vg| {
+            stage_point(&p, vpk0, vg).cathode_amps
+        });
+        for (k, (pass, table)) in passes.iter().zip([&t.curve, &t.cathode_amps]).enumerate() {
+            for i in -8..=4 * 1024 + 8 {
+                let x = VG_MIN + (VG_MAX - VG_MIN) * f64::from(i) / (4.0 * 1023.0);
+                let read = |c: &Curve| {
+                    let (f, slope) = c.f_and_slope_at(x);
+                    [c.f_at(x), f, slope, c.g1_at(x), c.g2_at(x)].map(f64::to_bits)
+                };
+                assert_eq!(read(pass), read(table), "{} table {k} at {x}", tube.name);
+            }
+        }
+    }
+}

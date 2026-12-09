@@ -213,6 +213,15 @@ impl Half {
         self.pentode.map_or(self.grid.grid_bias, |t| t.grid_bias)
     }
 
+    /// A solved point's plate current and its slope per input volt.
+    fn plate_amps(&self, h: &HalfPoint) -> (f64, f64) {
+        let load = self.load();
+        (
+            (self.supply() - h.plate_volts) / load,
+            -h.plate_volts_slope / load,
+        )
+    }
+
     /// The half at a source-side grid voltage `input` (plate volts to
     /// the cathode), slopes by implicit differentiation of the grid's,
     /// screen's and plate's equations at the solution.
@@ -670,7 +679,9 @@ impl PushPull {
         self.half.f_at(b + x) - (1.0 + self.imbalance) * self.half.f_at(b - x)
     }
 
-    fn rebuild(&mut self) {
+    /// The half the tables are built from, its class point and its
+    /// plate's volts there.
+    fn rest_point(&self) -> (Half, f64, f64) {
         let mut half = Half {
             grid: self.p,
             pentode: self.pentode,
@@ -680,25 +691,41 @@ impl PushPull {
         if let Bias::Cathode { .. } = self.bias {
             half.cathode = -vq;
         }
+        let vpk0 = half.point(vq, half.supply() * 0.7).plate_volts;
+        (half, vq, vpk0)
+    }
+
+    /// The three tables, each node solved once for them all, then the
+    /// pair [`normalize`](Self::normalize)d on them.
+    fn rebuild(&mut self) {
+        let (half, vq, vpk0) = self.rest_point();
         self.class_point = vq;
-        let (vg_min, vg_max, x_span) = half.domain(vq);
-        let (supply, load) = (half.supply(), half.load());
-        let vpk0 = half.point(vq, supply * 0.7).plate_volts;
-        self.half.rebuild_hermite(vg_min, vg_max, vq, |vg| {
-            let h = half.point(vg, vpk0);
-            (vpk0 - h.plate_volts, -h.plate_volts_slope)
-        });
-        let plate = |h: &HalfPoint| ((supply - h.plate_volts) / load, -h.plate_volts_slope / load);
-        self.plate_amps
-            .rebuild_hermite(vg_min, vg_max, vq, |vg| plate(&half.point(vg, vpk0)));
-        self.cathode_amps.rebuild_hermite(vg_min, vg_max, vq, |vg| {
-            let h = half.point(vg, vpk0);
-            let (ip, dip) = plate(&h);
-            (
-                ip + h.screen_amps + h.grid_amps,
-                dip + h.screen_amps_slope + h.grid_amps_slope,
-            )
-        });
+        let (vg_min, vg_max, _) = half.domain(vq);
+        Curve::rebuild_hermite_each(
+            [&mut self.half, &mut self.plate_amps, &mut self.cathode_amps],
+            vg_min,
+            vg_max,
+            vq,
+            |vg| {
+                let h = half.point(vg, vpk0);
+                let (ip, dip) = half.plate_amps(&h);
+                [
+                    (vpk0 - h.plate_volts, -h.plate_volts_slope),
+                    (ip, dip),
+                    (
+                        ip + h.screen_amps + h.grid_amps,
+                        dip + h.screen_amps_slope + h.grid_amps_slope,
+                    ),
+                ]
+            },
+        );
+        self.normalize((half, vq, vpk0));
+    }
+
+    /// The pair's scale, reported gain, idle draw and cathode resistor
+    /// from the tables as they stand, and the pair at rest.
+    fn normalize(&mut self, (half, vq, vpk0): (Half, f64, f64)) {
+        let (_, _, x_span) = half.domain(vq);
         // Normalize the ceiling to 0 dBFS at stiff supply.
         let span = |i: usize| -x_span + 2.0 * x_span * i as f64 / 256.0;
         let m = (0..=256)
@@ -720,7 +747,7 @@ impl PushPull {
         // The idle point solved, not read between table nodes: Rk then
         // rests the circuit exactly at the class point.
         let idle = half.point(vq, vpk0);
-        let (idle_plate, _) = plate(&idle);
+        let (idle_plate, _) = half.plate_amps(&idle);
         self.idle_plate_amps = 2.0 * idle_plate.max(1e-12);
         // The shared cathode makes the class point: Rk carries both
         // halves' idle cathode current.
@@ -1193,6 +1220,73 @@ mod tests {
         assert!(line.abs() < 1e-12, "the load line at rest: {line:e} A");
         let cathode = pp.cathode_ohms() * 2.0 * (ip + rest.grid_amps) - vk;
         assert!(cathode.abs() < 1e-9, "the cathode at rest: {cathode:e} V");
+    }
+
+    /// The pairs the bit-for-bit tests run: triode and pentode halves,
+    /// fixed and cathode-biased, off their defaults.
+    fn varied_pairs() -> Vec<PushPull> {
+        let mut pairs = Vec::new();
+        for pentode in [None, Some(PentodePair::EL34), Some(PentodePair::EL84)] {
+            for bias in [
+                Bias::Fixed,
+                Bias::Cathode {
+                    bypass_farads: 47e-6,
+                },
+            ] {
+                let mut pp = PushPull::new();
+                if let Some(pair) = pentode {
+                    pp.set_pentode(pair);
+                }
+                pp.set_bias(bias);
+                pp.set_class_ab(1.5);
+                pp.set_drive(db(18.0));
+                pp.set_feedback(db(6.0));
+                pp.prepare(48_000.0);
+                pairs.push(pp);
+            }
+        }
+        pairs
+    }
+
+    /// The three tables built in one pass, each node solved once, are the
+    /// tables three passes over the same grid built: every lookup `tick`
+    /// and the feedback solve make of them, the same bits at the nodes
+    /// and between them.
+    #[test]
+    fn the_tables_are_the_three_passes_bit_for_bit() {
+        for (k, pp) in varied_pairs().into_iter().enumerate() {
+            let (half, vq, vpk0) = pp.rest_point();
+            let (lo, hi, _) = half.domain(vq);
+            let mut passes = [Curve::flat(), Curve::flat(), Curve::flat()];
+            passes[0].rebuild_hermite(lo, hi, vq, |vg| {
+                let h = half.point(vg, vpk0);
+                (vpk0 - h.plate_volts, -h.plate_volts_slope)
+            });
+            let (supply, load) = (half.supply(), half.load());
+            let plate =
+                |h: &HalfPoint| ((supply - h.plate_volts) / load, -h.plate_volts_slope / load);
+            passes[1].rebuild_hermite(lo, hi, vq, |vg| plate(&half.point(vg, vpk0)));
+            passes[2].rebuild_hermite(lo, hi, vq, |vg| {
+                let h = half.point(vg, vpk0);
+                let (ip, dip) = plate(&h);
+                (
+                    ip + h.screen_amps + h.grid_amps,
+                    dip + h.screen_amps_slope + h.grid_amps_slope,
+                )
+            });
+            let built = [&pp.half, &pp.plate_amps, &pp.cathode_amps];
+            for (t, (pass, table)) in passes.iter().zip(built).enumerate() {
+                // Past both edges, every node, and three points a cell.
+                for i in -8..=4 * 1024 + 8 {
+                    let x = lo + (hi - lo) * f64::from(i) / (4.0 * 1023.0);
+                    let read = |c: &Curve| {
+                        let (f, slope) = c.f_and_slope_at(x);
+                        [c.f_at(x), f, slope, c.g1_at(x), c.g2_at(x)].map(f64::to_bits)
+                    };
+                    assert_eq!(read(pass), read(table), "pair {k} table {t} at {x}");
+                }
+            }
+        }
     }
 
     /// THE REPORT IS THE TRUTH — small-signal gain and ceiling.

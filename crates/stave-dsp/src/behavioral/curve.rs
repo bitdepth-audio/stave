@@ -190,19 +190,41 @@ impl Curve {
         ref_x: f64,
         mut source: impl FnMut(f64) -> (f64, f64),
     ) {
+        Self::rebuild_hermite_each([self], x_min, x_max, ref_x, |x| [source(x)]);
+    }
+
+    /// [`Curve::rebuild_hermite`] of `N` curves on one grid from one
+    /// source, each curve's `(f(x), df/dx)` in its place: observables of
+    /// one solved point (a stage's plate swing and its currents) cost
+    /// that solve once a node, CURVE_N evaluations for them all.
+    pub fn rebuild_hermite_each<const N: usize>(
+        curves: [&mut Self; N],
+        x_min: f64,
+        x_max: f64,
+        ref_x: f64,
+        mut source: impl FnMut(f64) -> [(f64, f64); N],
+    ) {
         debug_assert!(x_max > x_min);
-        self.x_min = x_min;
-        self.x_max = x_max;
         let step = (x_max - x_min) / ((CURVE_N - 1) as f64);
-        self.inv_step = 1.0 / step;
-        self.cell_step = 1.0 / self.inv_step;
-        let t = Arc::make_mut(&mut self.t);
-        for k in 0..CURVE_N {
-            (t.f[k], t.d[k]) = source(x_min + k as f64 * step);
+        let mut curves = curves;
+        {
+            let mut tables = curves.each_mut().map(|c| Arc::make_mut(&mut c.t));
+            for k in 0..CURVE_N {
+                let at = source(x_min + k as f64 * step);
+                for (t, (f, d)) in tables.iter_mut().zip(at) {
+                    (t.f[k], t.d[k]) = (f, d);
+                }
+            }
         }
-        self.has_sense = false;
-        self.hermite = true;
-        self.integrate_hermite(ref_x, step);
+        for c in curves {
+            c.x_min = x_min;
+            c.x_max = x_max;
+            c.inv_step = 1.0 / step;
+            c.cell_step = 1.0 / c.inv_step;
+            c.has_sense = false;
+            c.hermite = true;
+            c.integrate_hermite(ref_x, step);
+        }
     }
 
     /// [`Curve::rebuild_hermite`] with a sense column (Catmull-Rom).
@@ -570,6 +592,45 @@ mod tests {
         let mut c = Curve::flat();
         c.rebuild(-8.0, 8.0, 0.0, |x| x.tanh());
         c
+    }
+
+    /// Curves built together on one grid are the curves built one at a
+    /// time, every table and frame field the same bits, and their source
+    /// ran once a node.
+    #[test]
+    fn curves_built_together_are_the_curves_built_apart() {
+        let sources: [fn(f64) -> (f64, f64); 3] = [
+            |x| (x.tanh(), 1.0 - x.tanh().powi(2)),
+            |x| ((0.7 * x).exp() - 1.3, 0.7 * (0.7 * x).exp()),
+            |x| (x * x * x - 0.2 * x, 3.0 * x * x - 0.2),
+        ];
+        let (lo, hi, at) = (-3.7, 5.1, 0.4);
+        let apart = sources.map(|f| {
+            let mut c = Curve::flat();
+            c.rebuild_hermite(lo, hi, at, f);
+            c
+        });
+        let mut together = [Curve::flat(), Curve::flat(), Curve::flat()];
+        let mut calls = 0;
+        Curve::rebuild_hermite_each(together.each_mut(), lo, hi, at, |x| {
+            calls += 1;
+            sources.map(|f| f(x))
+        });
+        assert_eq!(calls, CURVE_N);
+        let bits = |c: &Curve| {
+            let columns = [&c.t.f, &c.t.d, &c.t.g1, &c.t.g2];
+            let frame = [c.x_min, c.x_max, c.inv_step, c.cell_step];
+            let table: Vec<u64> = columns
+                .iter()
+                .flat_map(|col| col.iter())
+                .chain(&frame)
+                .map(|v| v.to_bits())
+                .collect();
+            (table, c.hermite, c.has_sense)
+        };
+        for (a, b) in apart.iter().zip(&together) {
+            assert!(bits(a) == bits(b));
+        }
     }
 
     #[test]

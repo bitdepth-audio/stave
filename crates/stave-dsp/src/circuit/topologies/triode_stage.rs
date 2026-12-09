@@ -383,15 +383,23 @@ impl Triode {
         // its slope, antiderivatives referenced to the quiescent bias.
         let p = self.seen();
         let vpk0 = self.vpk0;
-        self.curve
-            .rebuild_hermite(VG_MIN, VG_MAX, p.grid_bias, |vg| {
-                stage_point(&p, vpk0, vg).swing
-            });
-        if let Bias::Cathode { .. } = self.bias {
-            self.cathode_amps
+        match self.bias {
+            Bias::Fixed => self
+                .curve
                 .rebuild_hermite(VG_MIN, VG_MAX, p.grid_bias, |vg| {
-                    stage_point(&p, vpk0, vg).cathode_amps
-                });
+                    stage_point(&p, vpk0, vg).swing
+                }),
+            // Both tables from each node's one solve.
+            Bias::Cathode { .. } => Curve::rebuild_hermite_each(
+                [&mut self.curve, &mut self.cathode_amps],
+                VG_MIN,
+                VG_MAX,
+                p.grid_bias,
+                |vg| {
+                    let point = stage_point(&p, vpk0, vg);
+                    [point.swing, point.cathode_amps]
+                },
+            ),
         }
         // The raw output ceiling: max |plate swing| over the table —
         // behind `ceiling`, the third reported quantity (gain +
