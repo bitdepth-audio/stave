@@ -39,7 +39,7 @@ pub struct Layout {
     pub sample: Sample,
     /// Byte offset of the first sample.
     data: u64,
-    /// Bytes a frame.
+    /// Bytes a frame: the header's block align, where it holds the samples.
     align: usize,
     /// A sparse file's spans (see [`Span`]).
     pub spans: Option<Vec<Span>>,
@@ -129,7 +129,15 @@ impl Layout {
         if channels == 0 {
             return Err(fail("no channels".into()));
         }
-        let align = channels * usize::from(bits / 8);
+        // A frame is as long as the header's block align says: a sample
+        // may sit in the low bytes of a wider slot (24 bits in four bytes).
+        // An align too small for the samples (some writers leave it 0), or
+        // one that is not a slot of up to eight bytes a channel, is not
+        // believed: the samples are taken as packed.
+        let packed = channels * usize::from(bits / 8);
+        let stated = usize::from(u16_at(&fmt, 12));
+        let slots = stated > packed && stated <= channels * 8 && stated % channels == 0;
+        let align = if slots { stated } else { packed };
         Ok(Layout {
             path: path.to_path_buf(),
             rate,
@@ -164,25 +172,26 @@ impl Layout {
         file.seek(SeekFrom::Start(self.data + from * self.align as u64))
             .and_then(|_| file.read_exact(scratch))
             .map_err(|e| format!("{}: {e}", self.path.display()))?;
-        let ch = self.channels;
+        // Each sample's slot: its bytes are the slot's first ones.
+        let (ch, width) = (self.channels, self.align / self.channels);
         match self.sample {
-            Sample::Float32 => decode(scratch, out, ch, n, 4, |b| {
+            Sample::Float32 => decode(scratch, out, ch, n, width, |b| {
                 f32::from_le_bytes([b[0], b[1], b[2], b[3]])
             }),
             Sample::Int(bits) => {
                 // As hound decodes, then `stave_host::wav` scales.
                 let scale = 1.0 / (1i64 << (bits - 1)) as f32;
                 match bits {
-                    8 => decode(scratch, out, ch, n, 1, |b| {
+                    8 => decode(scratch, out, ch, n, width, |b| {
                         (i32::from(b[0]) - 128) as f32 * scale
                     }),
-                    16 => decode(scratch, out, ch, n, 2, |b| {
+                    16 => decode(scratch, out, ch, n, width, |b| {
                         i32::from(i16::from_le_bytes([b[0], b[1]])) as f32 * scale
                     }),
-                    24 => decode(scratch, out, ch, n, 3, |b| {
+                    24 => decode(scratch, out, ch, n, width, |b| {
                         (i32::from_le_bytes([0, b[0], b[1], b[2]]) >> 8) as f32 * scale
                     }),
-                    _ => decode(scratch, out, ch, n, 4, |b| {
+                    _ => decode(scratch, out, ch, n, width, |b| {
                         i32::from_le_bytes([b[0], b[1], b[2], b[3]]) as f32 * scale
                     }),
                 }
@@ -202,7 +211,7 @@ impl Layout {
     }
 }
 
-/// Deinterleave `n` frames of `width`-byte samples.
+/// Deinterleave `n` frames of samples in `width`-byte slots.
 #[inline]
 fn decode(
     raw: &[u8],
@@ -475,20 +484,26 @@ mod tests {
                 )),
                 pieces: Some(scaled(24, &I24)),
             },
-            // A 24-bit header with four-byte frames: read there; read
-            // here three bytes at a time, across the frames.
-            Case {
-                name: "24-bit in four-byte frames",
-                file: riff(&[(b"fmt ", format(1, 24, 4)), (b"data", low_three.clone())]),
-                whole: Some(scaled(24, &I24)),
-                pieces: Some(scaled(
-                    24,
-                    &low_three
-                        .chunks_exact(3)
-                        .map(|b| i32::from_le_bytes([0, b[0], b[1], b[2]]) >> 8)
-                        .collect::<Vec<_>>(),
-                )),
-            },
+            // A 24-bit header with four-byte frames. (Read here three
+            // bytes at a time, across the frames, it played as noise.)
+            both(
+                "24-bit in four-byte frames",
+                riff(&[(b"fmt ", format(1, 24, 4)), (b"data", low_three.clone())]),
+                scaled(24, &I24),
+            ),
+            pieces_only(
+                "16-bit in four-byte frames",
+                riff(&[
+                    (b"fmt ", format(1, 16, 4)),
+                    (
+                        b"data",
+                        I16.iter()
+                            .flat_map(|v| (*v as u16 as u32).to_le_bytes())
+                            .collect(),
+                    ),
+                ]),
+                sixteen.clone(),
+            ),
             pieces_only(
                 "the format after the samples",
                 riff(&[(b"data", integers(2, &I16)), (b"fmt ", format(1, 16, 2))]),
@@ -536,6 +551,44 @@ mod tests {
                 patched(pcm16(format(1, 16, 2)), channels, &[0, 0]),
             ),
         ]
+    }
+
+    /// Samples in frames wider than they need decode to the bit as the
+    /// same samples packed, whole and in pieces from any frame.
+    #[test]
+    fn samples_in_wider_frames_decode_as_the_packed_ones_do() {
+        let dir = std::env::temp_dir().join(format!("bitdepth-wav-align-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let slots: Vec<u8> = I24
+            .iter()
+            .flat_map(|v| (*v as u32 & 0x00FF_FFFF).to_le_bytes())
+            .collect();
+        let files = [
+            ("packed", format(1, 24, 3), integers(3, &I24)),
+            ("wide", format(1, 24, 4), slots),
+        ];
+        let [packed, wide] = files.map(|(name, format, data)| {
+            let p = dir.join(format!("{name}.wav"));
+            std::fs::write(&p, riff(&[(b"fmt ", format), (b"data", data)])).unwrap();
+            Layout::open(&p).unwrap()
+        });
+        assert_eq!((wide.channels, wide.frames, wide.rate), (2, 3, 44_100));
+        let whole = wide.read_all().unwrap();
+        assert_eq!(whole, packed.read_all().unwrap());
+        let (left, right): (Vec<i32>, Vec<i32>) = (
+            I24.iter().copied().step_by(2).collect(),
+            I24.iter().copied().skip(1).step_by(2).collect(),
+        );
+        assert_eq!(whole, [scaled(24, &left), scaled(24, &right)]);
+        assert_eq!(whole, stave_host::wav::read(&wide.path).unwrap().channels);
+        // From the second frame, and past the end.
+        let mut f = File::open(&wide.path).unwrap();
+        let (mut a, mut b) = (vec![9.0; 3], vec![9.0; 3]);
+        wide.read_into(&mut f, 1, &mut [&mut a, &mut b], &mut Vec::new())
+            .unwrap();
+        assert_eq!(a, [whole[0][1], whole[0][2], 0.0]);
+        assert_eq!(b, [whole[1][1], whole[1][2], 0.0]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The formats each reader reads, and where they part: the union is

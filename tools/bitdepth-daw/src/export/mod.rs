@@ -40,4 +40,4 @@ pub use render::Plan;
 pub use span::{frozen_region, range_seconds, track_span};
 pub use spool::{sweep, Take};
 pub use taps::{Point, Taps};
-pub use wav::Format;
+pub use wav::{Format, Writer};

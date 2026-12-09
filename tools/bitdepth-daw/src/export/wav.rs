@@ -201,6 +201,50 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// What is written reads back to the bit through the reader the
+    /// session plays files with: float samples as they are (beyond full
+    /// scale too), 24-bit ones as the codes written over 2^23.
+    #[test]
+    fn what_is_written_reads_back_to_the_bit() {
+        let dir = std::env::temp_dir().join(format!("bitdepth-wav-trip-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let chans = [
+            vec![0.0, 0.5, -0.25, 1.5, 1.0e-7, f32::MIN_POSITIVE],
+            vec![-1.0, 0.125, -0.0, -2.0, 0.999_999_9, -0.333_333_34],
+        ];
+        for format in [Format::Float32, Format::Pcm24] {
+            let p = dir.join(format!("{format:?}.wav"));
+            let mut w = Writer::create(&p, 2, 6, 48_000, format).unwrap();
+            w.put(&[&chans[0][..4], &chans[1][..4]], 1.0).unwrap();
+            w.put(&[&chans[0][4..], &chans[1][4..]], 1.0).unwrap();
+            w.finish().unwrap();
+            let read = crate::media::file::Layout::open(&p)
+                .and_then(|l| l.read_all())
+                .unwrap();
+            let bits = |c: &[Vec<f32>]| -> Vec<Vec<u32>> {
+                c.iter()
+                    .map(|c| c.iter().map(|x| x.to_bits()).collect())
+                    .collect()
+            };
+            let want: Vec<Vec<f32>> = match format {
+                Format::Float32 => chans.to_vec(),
+                Format::Pcm24 => chans
+                    .iter()
+                    .map(|c| {
+                        c.iter()
+                            .map(|x| {
+                                let code = (f64::from(*x).clamp(-1.0, 1.0) * 8_388_607.0).round();
+                                code as i32 as f32 / 8_388_608.0
+                            })
+                            .collect()
+                    })
+                    .collect(),
+            };
+            assert_eq!(bits(&read), bits(&want), "{format:?}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// A float file from here and one from `stave_host::wav::write` hold
     /// the same samples under different headers: plain here, extensible
     /// (hound's choice for more than 16 bits) there.
