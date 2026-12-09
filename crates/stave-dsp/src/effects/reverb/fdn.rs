@@ -214,6 +214,8 @@ pub struct Fdn {
 
 /// Samples between Kronecker angle updates while modulating.
 const ANGLE_UPDATE: u32 = 16;
+/// Where each level's angle LFO starts, in cycles.
+const ANGLE_PHASES: [f32; Kronecker::LEVELS] = [0.0, 0.33, 0.67];
 
 /// Each level's share of the angle LFO rate: unrelated, so the levels
 /// never move together.
@@ -258,7 +260,7 @@ impl Fdn {
             lfo_step: [(0.0, 1.0); LINES],
             angle_depth: 0.0,
             angle_base: [0.0; Kronecker::LEVELS],
-            angle_phase: [0.0, 0.33, 0.67],
+            angle_phase: ANGLE_PHASES,
             angle_step: [0.0; Kronecker::LEVELS],
             angle_rate: Hz::new(0.0),
             countdown: 0,
@@ -545,6 +547,13 @@ impl Stage for Fdn {
         self.damped = [0.0; LINES];
         for eq in &mut self.eq {
             eq.reset();
+        }
+        self.angle_phase = ANGLE_PHASES;
+        self.countdown = 0;
+        if let Some(matrix) = self.kronecker.as_mut() {
+            for level in 0..Kronecker::LEVELS {
+                matrix.set_angle(level, self.angle_base[level]);
+            }
         }
         if self.frozen {
             // Re-take the held read points from the reset LFOs.

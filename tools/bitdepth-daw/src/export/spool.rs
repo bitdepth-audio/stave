@@ -298,8 +298,8 @@ impl Take {
     }
 
     /// Write the take to `path` as a float WAV keeping only what is heard:
-    /// stretches of at least [`GAP`] frames where no sample exceeds
-    /// [`HUSH`] are left out, and a [`SPANS`](crate::media::file::SPANS)
+    /// stretches of at least `GAP` frames where no sample exceeds
+    /// `HUSH` are left out, and a [`SPANS`](crate::media::file::SPANS)
     /// chunk says where each kept stretch plays (frames from the take's
     /// start). Returns the spans.
     pub fn write_sparse_wav(&self, path: &Path, rate: u32) -> Result<Vec<Span>, String> {

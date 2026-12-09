@@ -29,7 +29,18 @@ enum Law {
 }
 
 /// `(entry name, law, why it does not hold)`.
-const EXEMPT: &[(&str, Law, &str)] = &[];
+const EXEMPT: &[(&str, Law, &str)] = &[
+    (
+        "Radiator (horn, tremolo)",
+        Law::ResetIsFresh,
+        "reset keeps the rotor's speed: a motor does not stop for a transport restart",
+    ),
+    (
+        "OptoCompressor (VTL5C3)",
+        Law::ResetIsFresh,
+        "reset keeps the vactrol's light history, which a real cell holds for hours",
+    ),
+];
 
 /// The entry's working drive: noise at its hot level about its bias.
 fn drive(entry: &Entry, n: usize, mut state: u32) -> Vec<f32> {
