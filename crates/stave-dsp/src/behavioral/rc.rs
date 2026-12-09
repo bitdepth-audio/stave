@@ -89,8 +89,31 @@ pub struct NonlinearRc {
     stats: NewtonStats,
 }
 
+/// The most Newton steps a series solve takes.
 const SERIES_ITERATIONS: u32 = 8;
+/// A step under this ends a solve at once.
 const CONVERGED_STEP: f64 = 1e-7;
+/// The steps after which a series solve may stop at [`SETTLED_STEP`]:
+/// Newton capped at two iterations wherever two are enough.
+///
+/// Measured (M1, the bench's diode clipper, τ 0.35 ms): 2.82 steps a
+/// sample became 2, 267 cycles became 185, and the output moved
+/// on 513 of 252 000 samples by at most −136.5 dB of the signal's RMS
+/// (sines at 220 Hz and 3 kHz and noise, −40 to +12 dBFS). A bare cap
+/// of two is not safe across the stage's range: at τ 0.05 ms it left
+/// −66 dB. So the cap is taken only where the second step shows the
+/// solve has settled; a stiffer setting iterates on as before. (The
+/// catalog's stiffest corner, τ 0.01 ms with threshold 0.01 and
+/// hardness 8, runs out of [`SERIES_ITERATIONS`] with or without this.)
+/// `tests::two_steps_stay_within_the_bound_of_the_full_solve` holds the
+/// deviation under −130 dB over that sweep at five settings.
+const SETTLED_AFTER: u32 = 2;
+/// The second or a later step ends the solve when it is under this and
+/// shrinking fast enough that the next (about this step times its ratio
+/// to the one before) would be under [`CONVERGED_STEP`]: Newton is
+/// quadratic here (measured: at most 2.2e-11 not taken after a 5.7e-5
+/// step).
+const SETTLED_STEP: f64 = 1e-4;
 
 impl NonlinearRc {
     pub fn stats(&self) -> NewtonStats {
@@ -210,6 +233,36 @@ impl NonlinearRc {
         }
     }
 
+    /// The series stage's backward-Euler state for input `x` from the
+    /// state `v0`: Newton from `v0` on `F(v) = v − v0 − k·i(x − v)`
+    /// (`F′ = 1 + k·i′ ≥ 1`), at most [`SERIES_ITERATIONS`] steps,
+    /// ending at a step under [`CONVERGED_STEP`], or from the
+    /// [`SETTLED_AFTER`]th on at one under `settled` (the stage passes
+    /// [`SETTLED_STEP`]; the tests' full solve passes 0). Returns the
+    /// state, the steps taken and the last step.
+    #[inline]
+    fn series(&self, x: f64, v0: f64, settled: f64) -> (f64, u32, f64) {
+        let (mut v, mut iterations, mut step) = (v0, 0, 0.0);
+        let mut before = f64::INFINITY;
+        while iterations < SERIES_ITERATIONS {
+            let (i, di) = self.i_and_slope(x - v);
+            let f = v - v0 - self.k * i;
+            let fp = 1.0 + self.k * di;
+            step = f / fp;
+            v -= step;
+            iterations += 1;
+            let size = step.abs();
+            // Settled: this step is small, and by how fast the steps are
+            // shrinking the next would be under the converged size.
+            let settled = size < settled && size * size < CONVERGED_STEP * before;
+            if size < CONVERGED_STEP || (iterations >= SETTLED_AFTER && settled) {
+                break;
+            }
+            before = size;
+        }
+        (v, iterations, step)
+    }
+
     #[inline]
     fn i_and_slope(&self, u: f64) -> (f64, f64) {
         // The segment's ANALYTIC derivative, from the same fetch as
@@ -239,25 +292,14 @@ impl Stage for NonlinearRc {
     fn tick(&mut self, x: f32) -> f32 {
         let x = x as f64;
         let v0 = self.v;
-        let mut v = v0; // warm start
+        let mut v = v0;
         match self.topology {
             // Backward Euler: v = v0 + k·i(x − v); Newton on
             // F(v) = v − v0 − k·i(x − v), F′(v) = 1 + k·i′ ≥ 1.
             RcTopology::Series => {
-                let (mut iterations, mut step) = (0, 0.0);
-                while iterations < SERIES_ITERATIONS {
-                    let (i, di) = self.i_and_slope(x - v);
-                    let f = v - v0 - self.k * i;
-                    let fp = 1.0 + self.k * di;
-                    step = f / fp;
-                    v -= step;
-                    iterations += 1;
-                    if step.abs() < CONVERGED_STEP {
-                        break;
-                    }
-                }
+                let (v, iterations, step) = self.series(x, v0, SETTLED_STEP);
                 self.stats
-                    .record(iterations, step.abs() < CONVERGED_STEP, step);
+                    .record(iterations, step.abs() < SETTLED_STEP, step);
                 self.v = v;
                 (x - v) as f32
             }
