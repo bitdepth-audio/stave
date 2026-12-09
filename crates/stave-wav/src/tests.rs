@@ -347,7 +347,7 @@ fn twenty_four_bits_in_four_byte_frames() {
 fn a_block_align_that_cannot_hold_the_frame_is_not_believed() {
     let plain = riff(&[(b"fmt ", format(1, 16, 2)), (b"data", integers(2, &I16))]);
     // Offset 32 is the block align, 28 the byte rate.
-    for align in [0u16, 2, 5, 18] {
+    for align in [0u16, 2, 5, 7, 18] {
         let mut file = plain.clone();
         file[32..34].copy_from_slice(&align.to_le_bytes());
         file[28..32].copy_from_slice(&[1, 0, 0, 0]);
