@@ -67,6 +67,7 @@ fn the_windows_fader_is_one_step_a_drag_and_overrides_the_automation() {
     assert!(set_param(&st, 9, Param::Volume, 0.5).is_err());
     assert_eq!(test_trace(&st), "|0|", "no such track");
     // A send at the bottom is off, as a track edit leaves it.
+    set_param(&st, 1, Param::Send(3), 0.5).unwrap();
     set_param(&st, 1, Param::Send(3), 0.0).unwrap();
     assert!(snapshot(&st).tracks[0].sends.is_empty());
 }
