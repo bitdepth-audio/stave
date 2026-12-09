@@ -73,18 +73,28 @@ impl Capture {
         T: cpal::SizedSample,
         f32: cpal::FromSample<T>,
     {
-        if !self.raised {
-            self.raised = true;
-            realtime::raise(0);
-        }
         let stamp = info.timestamp();
         let delay = stamp
             .callback
             .duration_since(&stamp.capture)
-            .map_or(0, |d| (d.as_secs_f64() * self.rate) as u32);
+            .map_or(0.0, |d| d.as_secs_f64());
+        self.write(data, delay);
+    }
+
+    /// [`Self::run`] for a block the host says was captured `delay`
+    /// seconds ago.
+    fn write<T>(&mut self, data: &[T], delay: f64)
+    where
+        T: cpal::SizedSample,
+        f32: cpal::FromSample<T>,
+    {
+        if !self.raised {
+            self.raised = true;
+            realtime::raise(0);
+        }
         self.shared
             .input
-            .delivered(data.len() / self.channels, delay);
+            .delivered(data.len() / self.channels, (delay * self.rate) as u32);
         if self.ring.free() < data.len() {
             self.shared.overload();
             return;
@@ -137,10 +147,47 @@ mod tests {
                 .flat_map(|f| [(*next + f as u32) as f32, -1.0])
                 .collect();
             *next += frames as u32;
-            capture.shared.input.delivered(frames, 0);
-            assert!(capture.ring.free() >= block.len());
-            capture.ring.push(block.into_iter());
+            capture.write(&block, 0.0);
         }
+    }
+
+    #[test]
+    fn a_capture_block_is_measured_and_converted_into_the_ring() {
+        let shared = Arc::new(Shared::default());
+        let (mut capture, mut reader) = bridge(2, 4, 48_000.0, &shared);
+        // Captured 10 ms before its callback.
+        capture.write(&[-(1i16 << 14), 0, i16::MIN, 1 << 14], 0.01);
+        assert_eq!(shared.input.largest_block.load(Ordering::Relaxed), 2);
+        assert_eq!(shared.input.delay.load(Ordering::Relaxed), 480);
+        let mut got = Vec::new();
+        reader.ring.pop(4, |_, s| got.push(s));
+        assert_eq!(got, [-0.5, 0.0, -1.0, 0.5]);
+    }
+
+    #[test]
+    fn a_block_the_ring_has_no_room_for_is_dropped_whole_and_counted() {
+        let shared = Arc::new(Shared::default());
+        // Three channels in a power-of-two ring: a whole number of
+        // frames never fills it exactly.
+        let (mut capture, mut reader) = bridge(3, 4, 48_000.0, &shared);
+        let room = capture.ring.free();
+        assert_eq!(room % 3, 1);
+        let frame = [1.0f32, 2.0, 3.0];
+        for _ in 0..room / 3 {
+            capture.write(&frame, 0.0);
+        }
+        assert_eq!((capture.ring.free(), reader.ring.len()), (1, room - 1));
+        assert_eq!(shared.overloads.load(Ordering::Relaxed), 0);
+        // One sample of room: none of the next frame goes in.
+        capture.write(&[7.0f32, 8.0, 9.0], 0.0);
+        assert_eq!((capture.ring.free(), reader.ring.len()), (1, room - 1));
+        assert_eq!(shared.overloads.load(Ordering::Relaxed), 1);
+        // So the channels are still in step once there is room again.
+        reader.ring.skip(room - 4);
+        capture.write(&[7.0f32, 8.0, 9.0], 0.0);
+        let mut got = Vec::new();
+        reader.ring.pop(6, |_, s| got.push(s));
+        assert_eq!(got, [1.0, 2.0, 3.0, 7.0, 8.0, 9.0]);
     }
 
     #[test]
