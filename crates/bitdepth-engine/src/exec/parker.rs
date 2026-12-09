@@ -10,32 +10,30 @@
 //! this file and nowhere else: Darwin's `__ulock` on macOS, where one
 //! syscall wakes every sleeper, and `std::thread::park` everywhere else.
 
-use std::sync::atomic::{AtomicU32, Ordering};
-
-use crossbeam_utils::CachePadded;
-
 #[cfg(target_os = "macos")]
 use ulock::Ulock as Native;
 #[cfg(not(target_os = "macos"))]
 use unpark::Unpark as Native;
 
-/// Where waiting workers sleep and how they are woken. `seq` is the
-/// [`Parker`]'s sequence, which the caller has already moved before any
-/// wake.
+/// A work sequence and the threads asleep on it.
 ///
-/// No wake-up is lost: a waiter announces itself and then reads `seq`; a
-/// waker moves `seq` and then looks for announced waiters, every one of
-/// those four operations `SeqCst`. So either the waiter sees the new
-/// sequence and does not sleep, or the waker sees the waiter and wakes it.
+/// No wake-up is lost: a waiter announces itself and then reads the
+/// sequence; a waker moves the sequence and then looks for announced
+/// waiters, every one of those four operations `SeqCst`. So either the
+/// waiter sees the new sequence and does not sleep, or the waker sees the
+/// waiter and wakes it.
 pub(crate) trait Sleep {
     /// For at most `workers` waiting threads.
     fn new(workers: usize) -> Self;
-    /// Sleep while `seq` still reads `seen`.
-    fn wait(&self, seq: &AtomicU32, seen: u32);
-    /// Wake up to `n` sleepers (more is allowed). Never allocates.
-    fn wake(&self, seq: &AtomicU32, n: usize);
-    /// Wake every sleeper.
-    fn wake_all(&self, seq: &AtomicU32);
+    /// The sequence now.
+    fn seq(&self) -> u32;
+    /// Sleep while the sequence still reads `seen`.
+    fn wait(&self, seen: u32);
+    /// Move the sequence and wake up to `n` sleepers (more is allowed).
+    /// Never allocates.
+    fn wake(&self, n: usize);
+    /// Move the sequence and wake every sleeper.
+    fn wake_all(&self);
 }
 
 /// The pool's work sequence and the workers asleep on it.
@@ -44,45 +42,37 @@ pub(crate) trait Sleep {
 /// [`wait`](Self::wait)s for the sequence to move past what it read. Whoever
 /// publishes work moves it and wakes sleepers in one call, [`wake`](Self::wake)
 /// or [`wake_all`](Self::wake_all).
-pub(crate) struct Parker<S = Native> {
-    seq: CachePadded<AtomicU32>,
-    sleep: S,
-}
+pub(crate) struct Parker<S = Native>(S);
 
 impl<S: Sleep> Parker<S> {
     /// A parker for `workers` waiting threads.
     pub(crate) fn new(workers: usize) -> Self {
-        Self {
-            seq: CachePadded::new(AtomicU32::new(0)),
-            sleep: S::new(workers),
-        }
+        Self(S::new(workers))
     }
 
     /// The sequence now: what to hand [`wait`](Self::wait) after finding
     /// no work.
     #[inline]
     pub(crate) fn seq(&self) -> u32 {
-        self.seq.load(Ordering::Acquire)
+        self.0.seq()
     }
 
     /// Block the calling worker until the sequence has moved past `seen`.
     #[inline]
     pub(crate) fn wait(&self, seen: u32) {
-        self.sleep.wait(&self.seq, seen);
+        self.0.wait(seen);
     }
 
     /// Announce `n` new pieces of work: move the sequence and wake up to
     /// `n` sleeping workers. Never allocates.
     #[inline]
     pub(crate) fn wake(&self, n: usize) {
-        self.seq.fetch_add(1, Ordering::SeqCst);
-        self.sleep.wake(&self.seq, n);
+        self.0.wake(n);
     }
 
     /// Move the sequence and wake every worker.
     pub(crate) fn wake_all(&self) {
-        self.seq.fetch_add(1, Ordering::SeqCst);
-        self.sleep.wake_all(&self.seq);
+        self.0.wake_all();
     }
 }
 
@@ -123,20 +113,29 @@ mod ulock {
     }
 
     pub(crate) struct Ulock {
+        /// The sequence: the word the kernel compares and sleeps on.
+        seq: CachePadded<AtomicU32>,
         /// Workers asleep (or about to sleep) on the sequence.
         sleepers: CachePadded<AtomicUsize>,
     }
 
     impl super::Sleep for Ulock {
+        /// The kernel keeps the queue, whatever its length.
         fn new(_workers: usize) -> Self {
             Self {
+                seq: CachePadded::new(AtomicU32::new(0)),
                 sleepers: CachePadded::new(AtomicUsize::new(0)),
             }
         }
 
         #[inline]
-        fn wait(&self, seq: &AtomicU32, seen: u32) {
-            let moved = || seq.load(Ordering::SeqCst) != seen;
+        fn seq(&self) -> u32 {
+            self.seq.load(Ordering::Acquire)
+        }
+
+        #[inline]
+        fn wait(&self, seen: u32) {
+            let moved = || self.seq.load(Ordering::SeqCst) != seen;
             // A brief spin catches back-to-back successor hand-offs within
             // the same block without a kernel trip.
             for _ in 0..32 {
@@ -153,7 +152,7 @@ mod ulock {
                 unsafe {
                     __ulock_wait(
                         UL_COMPARE_AND_WAIT | ULF_NO_ERRNO,
-                        std::ptr::from_ref(seq).cast::<c_void>(),
+                        std::ptr::from_ref::<AtomicU32>(&self.seq).cast::<c_void>(),
                         u64::from(seen),
                         0,
                     );
@@ -163,14 +162,16 @@ mod ulock {
         }
 
         #[inline]
-        fn wake(&self, seq: &AtomicU32, n: usize) {
+        fn wake(&self, n: usize) {
+            self.seq.fetch_add(1, Ordering::SeqCst);
             if self.sleepers.load(Ordering::SeqCst) > 0 {
-                wake(seq, if n == 1 { 0 } else { ULF_WAKE_ALL });
+                wake(&self.seq, if n == 1 { 0 } else { ULF_WAKE_ALL });
             }
         }
 
-        fn wake_all(&self, seq: &AtomicU32) {
-            wake(seq, ULF_WAKE_ALL);
+        fn wake_all(&self) {
+            self.seq.fetch_add(1, Ordering::SeqCst);
+            wake(&self.seq, ULF_WAKE_ALL);
         }
     }
 }
@@ -194,6 +195,7 @@ mod unpark {
     }
 
     pub(crate) struct Unpark {
+        seq: CachePadded<AtomicU32>,
         slots: Box<[CachePadded<Slot>]>,
     }
 
@@ -212,19 +214,24 @@ mod unpark {
     impl super::Sleep for Unpark {
         fn new(workers: usize) -> Self {
             Self {
+                seq: CachePadded::new(AtomicU32::new(0)),
                 slots: (0..workers).map(|_| CachePadded::default()).collect(),
             }
+        }
+
+        fn seq(&self) -> u32 {
+            self.seq.load(Ordering::Acquire)
         }
 
         /// Announces before every park, not once: a waker still walking
         /// the slots for the move this waiter already read (`seen`) may
         /// lower its flag and unpark it, and it then parks again for the
         /// next move, which must find the flag up.
-        fn wait(&self, seq: &AtomicU32, seen: u32) {
+        fn wait(&self, seen: u32) {
             let slot = self.slot();
             loop {
                 slot.sleeping.store(true, Ordering::SeqCst);
-                if seq.load(Ordering::SeqCst) != seen {
+                if self.seq.load(Ordering::SeqCst) != seen {
                     break;
                 }
                 thread::park();
@@ -232,7 +239,8 @@ mod unpark {
             slot.sleeping.store(false, Ordering::SeqCst);
         }
 
-        fn wake(&self, _seq: &AtomicU32, n: usize) {
+        fn wake(&self, n: usize) {
+            self.seq.fetch_add(1, Ordering::SeqCst);
             let mut left = n;
             for slot in self.slots.iter() {
                 if left == 0 {
@@ -249,14 +257,14 @@ mod unpark {
             }
         }
 
-        fn wake_all(&self, seq: &AtomicU32) {
-            self.wake(seq, usize::MAX);
+        fn wake_all(&self) {
+            self.wake(usize::MAX);
         }
     }
 
     #[cfg(test)]
     mod tests {
-        use std::sync::atomic::{AtomicU32, Ordering};
+        use std::sync::atomic::Ordering;
         use std::sync::Arc;
 
         use super::Unpark;
@@ -269,18 +277,21 @@ mod unpark {
         #[test]
         fn a_waiter_unparked_for_a_move_it_already_saw_hears_the_next_one() {
             let sleep = Arc::new(Unpark::new(1));
-            let seq = Arc::new(AtomicU32::new(0));
+            // The waiter read the sequence after its first move.
+            sleep.seq.store(1, Ordering::SeqCst);
             let waiter = {
-                let (sleep, seq) = (sleep.clone(), seq.clone());
-                std::thread::spawn(move || sleep.wait(&seq, 0))
+                let sleep = sleep.clone();
+                std::thread::spawn(move || sleep.wait(1))
             };
             let asleep = || sleep.slots[0].sleeping.load(Ordering::SeqCst);
             until("the waiter never announced itself", asleep);
-            // The late waker: the sequence still reads what the waiter saw.
-            sleep.wake(&seq, 1);
+            // The first move's waker, still walking the slots: it lowers
+            // the flag and unparks, with the sequence where the waiter
+            // saw it.
+            assert!(sleep.slots[0].sleeping.swap(false, Ordering::SeqCst));
+            sleep.slots[0].thread.get().expect("claimed").unpark();
             until("the waiter parked again unannounced", asleep);
-            seq.store(1, Ordering::SeqCst);
-            sleep.wake(&seq, 1);
+            sleep.wake(1);
             waiter.join().unwrap();
         }
     }
