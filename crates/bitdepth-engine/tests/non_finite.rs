@@ -1,6 +1,6 @@
-//! A NaN or an infinity never leaves the node that made it, and never
-//! enters from the device: the engine plays zeros for that block, counts
-//! it, and the node keeps running.
+//! A NaN or an infinity never leaves the node or the sum that made it,
+//! and never enters from the device: the engine plays zeros for that
+//! block, counts it, and the node keeps running.
 
 use crate::common::OnePole;
 use bitdepth_engine::{
@@ -150,6 +150,53 @@ fn a_non_finite_block_from_the_device_is_zeros_and_is_counted() {
                 assert_eq!(bits(&out), bits(&zeros), "{what}");
                 assert_eq!(h.stats().non_finite_inputs, 1, "{what}");
                 assert_eq!(h.layout().meter(POLE).unwrap().non_finite(), 0, "{what}");
+            }
+        }
+    }
+}
+
+const OTHER: NodeId = NodeId(3);
+/// Finite, and twice it is not.
+const HUGE: f32 = 2.5e38;
+
+/// Two sources summed into a one-pole (recursive), the output.
+fn render_a_sum(exec: ExecMode, frames: usize, fault: Fault) -> (Vec<f32>, EngineHandle) {
+    let (mut h, mut a) = Engine::new(EngineConfig::new(48_000.0, 64).with_exec(exec));
+    let mut g = GraphDesc::new();
+    g.add(SOURCE, 0, 2, Glitch { block: 0, fault })
+        .add(OTHER, 0, 2, Glitch { block: 0, fault })
+        .add(POLE, 2, 2, OnePole::new(0.2, 2))
+        .connect(SOURCE, POLE)
+        .connect(OTHER, POLE)
+        .set_output(POLE);
+    h.submit(g).unwrap();
+    let out = crate::common::render(&mut a, BLOCKS as usize, frames, 2).concat();
+    (out, h)
+}
+
+/// Two sources, each finite, whose sum is not: the node the sum was for
+/// is given zeros for that block, as if both sources had been silent in
+/// it (bit for bit, so its state never saw the infinity), and its meter
+/// counts the block. Neither source made a bad sample; neither counts.
+#[test]
+fn two_finite_sources_that_sum_to_an_infinity_are_zeros_and_are_counted() {
+    assert!(HUGE.is_finite() && (HUGE + HUGE).is_infinite());
+    for exec in MODES {
+        for frames in [64, 63, 1] {
+            let (zeros, h) = render_a_sum(exec, frames, Fault::Zeros);
+            assert!(zeros.iter().rev().take(frames).all(|&x| x > 0.25));
+            assert_eq!(h.layout().meter(POLE).unwrap().non_finite(), 0);
+            for huge in [HUGE, -HUGE] {
+                let what = format!("{exec:?}, {frames} frames, {huge}");
+                let (out, h) = render_a_sum(exec, frames, Fault::Sample(huge));
+                assert!(out.iter().all(|x| x.is_finite()), "{what}: finite");
+                assert_eq!(bits(&out), bits(&zeros), "{what}");
+                let count = |id| h.layout().meter(id).unwrap().non_finite();
+                assert_eq!(
+                    [count(SOURCE), count(OTHER), count(POLE)],
+                    [0, 0, 1],
+                    "{what}: counted on the node the sum was for"
+                );
             }
         }
     }

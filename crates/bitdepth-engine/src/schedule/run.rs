@@ -60,14 +60,22 @@ unsafe fn run_steps(s: &Schedule, c: usize, scratch: &mut Scratch, pool: &dyn Ta
     // SAFETY: written by worker 0 before the block was published.
     let info = unsafe { *s.block.ptr() };
     let (a, b) = s.clusters[c].steps;
+    // A mix is the input of the node step after it: a sum that was not
+    // finite is counted on that node's meter.
+    let mut overflowed = false;
     for step in &s.steps[a as usize..b as usize] {
         // SAFETY: steps of `c` touch only buffers and slots the compiler
         // assigned to `c` or to its finished predecessors (caller contract).
         unsafe {
             match *step {
-                Step::Mix { dst, srcs } => mix(s, dst, srcs, info.frames),
+                Step::Mix { dst, srcs } => overflowed |= !mix(s, dst, srcs, info.frames),
                 Step::Delay { slot, src, dst } => delay(s, slot, src, dst, info.frames, scratch),
-                Step::Node { slot, ins, outs } => node(s, slot, ins, outs, info, scratch, pool),
+                Step::Node { slot, ins, outs } => {
+                    if std::mem::take(&mut overflowed) {
+                        (*s.slots[slot as usize].ptr()).meter.record_non_finite();
+                    }
+                    node(s, slot, ins, outs, info, scratch, pool);
+                }
             }
         }
     }
@@ -91,8 +99,9 @@ unsafe fn zero(s: &Schedule, bufs: &[u32], frames: usize) {
 
 /// Mark each buffer's silence from its peak; returns the largest peak.
 /// If that is not finite (a buffer holds a NaN or an infinity) every
-/// buffer is zeroed, so the sample never leaves the node that made it,
-/// and the non-finite peak is still returned for the caller to count.
+/// buffer is zeroed, so the sample never leaves the node or delay that
+/// made it (`mix` does the same for a sum), and the non-finite peak is
+/// still returned for the caller to count.
 ///
 /// # Safety
 /// As `zero`.
@@ -116,14 +125,23 @@ unsafe fn settle(s: &Schedule, bufs: &[u32], frames: usize) -> f32 {
     peak
 }
 
+/// Sum the sources into `dst`. False if a sum was not finite (two finite
+/// sources can add up to an infinity): every `dst` buffer is then zeroed,
+/// so the sum never reaches the node it was for. Only a channel that
+/// more than one source was added into is scanned; a lone source was
+/// settled by whatever made it.
+///
 /// # Safety
 /// As `run_cluster`.
-unsafe fn mix(s: &Schedule, dst: BufList, srcs: BufList, frames: usize) {
+unsafe fn mix(s: &Schedule, dst: BufList, srcs: BufList, frames: usize) -> bool {
     let sources = &s.mix_srcs[srcs.start as usize..(srcs.start + srcs.len) as usize];
-    for (c, &db) in s.list(dst).iter().enumerate() {
+    let dst = s.list(dst);
+    let mut finite = true;
+    for (c, &db) in dst.iter().enumerate() {
         // SAFETY: dst buffers belong to this cluster; sources are finished.
         unsafe {
             let mut d: Option<&mut [f32]> = None;
+            let mut summed = false;
             for &l in sources {
                 let src = s.list(l);
                 let sb = src[c % src.len()];
@@ -138,16 +156,26 @@ unsafe fn mix(s: &Schedule, dst: BufList, srcs: BufList, frames: usize) {
                             w
                         })
                     }
-                    Some(w) => simd::add(w, s.arena.read(sb, frames)),
+                    Some(w) => {
+                        simd::add(w, s.arena.read(sb, frames));
+                        summed = true;
+                    }
                 }
             }
-            if d.is_some() {
-                s.arena.set_silent(db, false);
-            } else {
-                s.arena.clear(db, frames);
+            match d {
+                Some(w) => {
+                    finite &= !summed || simd::peak(w).is_finite();
+                    s.arena.set_silent(db, false);
+                }
+                None => s.arena.clear(db, frames),
             }
         }
     }
+    if !finite {
+        // SAFETY: caller contract.
+        unsafe { zero(s, dst, frames) };
+    }
+    finite
 }
 
 /// # Safety

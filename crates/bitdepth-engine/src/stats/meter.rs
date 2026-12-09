@@ -2,8 +2,9 @@
 
 use std::sync::atomic::{AtomicU32, Ordering};
 
-/// What the engine saw of one node's output: the largest absolute sample
-/// since the UI last took it, and how many of its blocks were not finite.
+/// What the engine saw of one node: the largest absolute sample of its
+/// output since the UI last took it, and how many of its blocks were not
+/// finite (its output, or the sum of its inputs).
 ///
 /// Non-negative finite `f32` bit patterns order the same as the floats,
 /// so recording is an integer `fetch_max`.
@@ -36,8 +37,9 @@ impl PeakMeter {
         f32::from_bits(self.peak.swap(0, Ordering::Relaxed))
     }
 
-    /// Count one block that held a NaN or an infinity (the engine played
-    /// zeros for it). Lock-free, never allocates.
+    /// Count one block whose output, or whose summed input, held a NaN or
+    /// an infinity (the engine played zeros for it). Lock-free, never
+    /// allocates.
     #[inline]
     pub fn record_non_finite(&self) {
         self.non_finite.fetch_add(1, Ordering::Relaxed);
