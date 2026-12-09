@@ -5,8 +5,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::fs;
-use std::path::Path;
-use std::process::Command;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::Arc;
 
 use stave_core::params::Unit;
@@ -754,23 +754,65 @@ pub fn catalogue_page(cx: &Ctx<'_>) -> Result<(Generated, usize)> {
 
 // --------------------------------------------------------------- CLI
 
+/// Every binary of the workspace, built by one cargo invocation (so they
+/// compile side by side, their dependencies once): where each landed, by
+/// package directory and name, from cargo's own artifact messages.
+fn binaries(cx: &Ctx<'_>) -> Result<BTreeMap<(PathBuf, String), PathBuf>> {
+    let mut cmd = Command::new(env!("CARGO"));
+    cmd.args(["build", "--locked", "--message-format=json"]);
+    let mut features = Vec::new();
+    for p in cx.ws.packages.iter().filter(|p| !p.bins.is_empty()) {
+        cmd.args(["-p", &p.name]);
+        for (bin, required) in p.bins.iter().zip(&p.bin_features) {
+            cmd.args(["--bin", bin]);
+            features.extend(required.iter().map(|f| format!("{}/{f}", p.name)));
+        }
+    }
+    if !features.is_empty() {
+        cmd.args(["--features", &features.join(",")]);
+    }
+    let out = cmd.current_dir(cx.repo).stderr(Stdio::inherit()).output()?;
+    let mut built = BTreeMap::new();
+    for line in String::from_utf8(out.stdout)?.lines() {
+        let m: serde_json::Value = serde_json::from_str(line)?;
+        // The compiler's diagnostics arrive as messages too.
+        if let Some(diagnostic) = m["message"]["rendered"].as_str() {
+            eprint!("{diagnostic}");
+        }
+        let (Some(exe), Some(name), Some(manifest)) = (
+            m["executable"].as_str(),
+            m["target"]["name"].as_str(),
+            m["manifest_path"].as_str(),
+        ) else {
+            continue;
+        };
+        let is_bin = m["target"]["kind"]
+            .as_array()
+            .is_some_and(|k| k.iter().any(|k| k == "bin"));
+        if let (true, Some(dir)) = (is_bin, Path::new(manifest).parent()) {
+            built.insert((dir.to_path_buf(), name.to_string()), PathBuf::from(exe));
+        }
+    }
+    if !out.status.success() {
+        return Err("building the workspace's binaries failed".into());
+    }
+    Ok(built)
+}
+
 pub fn cli(cx: &Ctx<'_>) -> Result<Generated> {
     const PATH: &str = "reference/cli/index.html";
     let mut body = String::from("<p>Every binary in the workspace, and its own <code>--help</code>, captured by running it when this page was built.</p>");
+    let built = binaries(cx)?;
     let mut n = 0;
     for p in &cx.ws.packages {
-        for (i, bin) in p.bins.iter().enumerate() {
-            let features = p
-                .bin_features
-                .get(i)
-                .map(|f| f.join(","))
-                .unwrap_or_default();
-            let mut cmd = Command::new(env!("CARGO"));
-            cmd.args(["run", "-q", "--locked", "-p", &p.name, "--bin", bin]);
-            if !features.is_empty() {
-                cmd.args(["--features", &features]);
-            }
-            let out = cmd.args(["--", "--help"]).current_dir(cx.repo).output()?;
+        for bin in &p.bins {
+            let exe = built
+                .get(&(cx.repo.join(&p.dir), bin.clone()))
+                .ok_or_else(|| format!("cargo built no `{bin}` for {}", p.name))?;
+            let out = Command::new(exe)
+                .arg("--help")
+                .current_dir(cx.repo)
+                .output()?;
             if !out.status.success() {
                 return Err(format!(
                     "`{bin} --help` failed: {}",
@@ -792,7 +834,7 @@ pub fn cli(cx: &Ctx<'_>) -> Result<Generated> {
                 esc(help.trim_end())
             );
             if bin == "stave" {
-                subcommands(cx, &p.name, &mut body)?;
+                subcommands(cx, exe, &mut body)?;
             }
         }
     }
@@ -811,16 +853,9 @@ pub fn cli(cx: &Ctx<'_>) -> Result<Generated> {
 
 /// Each `stave` command's own help (`stave commands` lists them; `stave
 /// help WORDS` prints one), as a section under the binary's.
-fn subcommands(cx: &Ctx<'_>, package: &str, body: &mut String) -> Result<()> {
+fn subcommands(cx: &Ctx<'_>, exe: &Path, body: &mut String) -> Result<()> {
     let stave = |args: &[&str]| -> Result<String> {
-        let mut all = vec![
-            "run", "-q", "--locked", "-p", package, "--bin", "stave", "--",
-        ];
-        all.extend_from_slice(args);
-        let out = Command::new(env!("CARGO"))
-            .args(&all)
-            .current_dir(cx.repo)
-            .output()?;
+        let out = Command::new(exe).args(args).current_dir(cx.repo).output()?;
         if !out.status.success() {
             return Err(format!(
                 "`stave {}` failed: {}",
