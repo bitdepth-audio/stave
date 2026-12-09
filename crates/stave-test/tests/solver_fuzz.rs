@@ -1,5 +1,5 @@
 //! DSP.md R7 in CI: the solver fuzzer's rules (`stave_test::solver_fuzz`)
-//! over a seeded corpus — every deck, both methods and DK with ADAA,
+//! over a seeded corpus — every deck, DK with and without ADAA,
 //! units drawn up to ±50 % off their values, controls anywhere, rates
 //! from 8 to 768 kHz, sines, squares, the Nyquist tone, impulses, steps
 //! and noise from a tenth to ten times each deck's hot level — and the

@@ -1,7 +1,7 @@
 //! The library as one list (DSP.md R6): every catalogued stage — the
 //! stave-host catalog and its reference models, the circuits (each
-//! hand topology, each deck and classic topology on `Circuit<Dk>` and
-//! `Circuit<Wdf>`), learned, physical, effects and the primitives they
+//! hand topology, each deck and classic topology on `Circuit<Dk>`),
+//! learned, physical, effects and the primitives they
 //! are built from — at a setting it is documented at, with the drive it
 //! works at and how its rate invariance is read.
 //!
@@ -9,7 +9,6 @@
 //! state never leaks into another's.
 
 use stave_dsp::circuit::methods::dk::Dk;
-use stave_dsp::circuit::methods::wdf::Wdf;
 use stave_dsp::circuit::Circuit;
 use stave_dsp::learned::{nam, Gru, LoadError, RateMismatch, RatePolicy};
 use stave_dsp::units::{db, hz, ms, seconds, semitones};
@@ -97,8 +96,8 @@ pub struct Entry {
     pub refuses: Refuses,
     /// Its invariance is read at T1 only: a netlist that costs tens of
     /// microseconds a sample unoptimised, or the same netlist as an entry
-    /// T0 reads (a deck on `Circuit<Wdf>` beside `Circuit<Dk>`, a
-    /// reference model beside its topology). T0 still sweeps its rates.
+    /// T0 reads (a reference model beside its topology). T0 still sweeps
+    /// its rates.
     pub heavy: bool,
 }
 
@@ -423,20 +422,6 @@ fn circuits(out: &mut Vec<Entry>) {
         } else {
             dk
         });
-        out.push(
-            drive(Entry::new(
-                F,
-                format!("Circuit<Wdf> {}", deck.name),
-                Measure::Response,
-                move || {
-                    let d = &DECKS[i];
-                    let mut c = Circuit::<Wdf>::new(&(d.netlist)([0.5; 3])).unwrap();
-                    c.drive(d.source).unwrap();
-                    plain(c)
-                },
-            ))
-            .heavy(),
-        );
     }
 }
 

@@ -1,5 +1,5 @@
 //! The circuit solvers under fuzzing (DSP.md R7): the bytes pick a deck,
-//! a method (DK, DK with ADAA, WDF), a rate from 8 to 768 kHz, a drawn
+//! a method (DK, DK with ADAA), a rate from 8 to 768 kHz, a drawn
 //! unit of its parts (E10's tolerances, up to ±50 %), control positions
 //! and a hot or odd drive — `stave_test::solver_fuzz::Case::from_bytes`.
 //! A case must not panic, must stay finite, and must report every cap

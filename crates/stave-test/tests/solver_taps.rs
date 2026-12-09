@@ -1,6 +1,5 @@
 //! N8: every solver's health reaches telemetry. Each topology — the
-//! hand-derived ones, and every deck through `Circuit<Dk>` and
-//! `Circuit<Wdf>` — runs a hot signal at the host rate in 64-sample
+//! hand-derived ones, and every deck through `Circuit<Dk>` — runs a hot signal at the host rate in 64-sample
 //! blocks, publishing each block's account through stave-core's
 //! `SolverTaps`, the path a plugin uses; then the telemetry block, read
 //! as a tool reads it, must show solves on every tap and not one cap hit
@@ -12,9 +11,8 @@ use stave_core::solver_taps::{SolverTapIds, SolverTaps};
 use stave_core::telemetry::Telemetry;
 use stave_dsp::circuit::methods::dk::{Dk, Health};
 use stave_dsp::circuit::methods::newton::NewtonStats;
-use stave_dsp::circuit::methods::wdf::Wdf;
 use stave_dsp::circuit::netlist::Netlist;
-use stave_dsp::circuit::{Circuit, Method};
+use stave_dsp::circuit::Circuit;
 use stave_dsp::units::db;
 use stave_dsp::units::Db;
 use stave_dsp::{
@@ -94,45 +92,19 @@ fn deck(name: &str) -> String {
 }
 
 /// A netlist circuit, each block's `take_health` published.
-fn circuit<M: Method>(name: &str, netlist: &Netlist, source: &str, input: impl Fn(usize) -> f64)
-where
-    Circuit<M>: Drivable,
-{
+fn circuit(name: &str, netlist: &Netlist, source: &str, input: impl Fn(usize) -> f64) {
     let telemetry = Telemetry::new();
     let taps = SolverTaps::new(&telemetry, SolverTapIds::DEFAULT);
-    let mut c = Circuit::<M>::new(netlist).unwrap();
-    c.drive_named(source);
+    let mut c = Circuit::<Dk>::new(netlist).unwrap();
+    c.drive(source).unwrap();
     c.prepare(RATE as f32);
     for start in (0..SAMPLES).step_by(BLOCK) {
         for n in start..start + BLOCK {
             assert!(c.tick_f64(input(n)).is_finite(), "{name}: sample {n}");
         }
-        taps.publish(&c.window());
+        taps.publish(&c.take_health());
     }
     read(&telemetry, name);
-}
-
-trait Drivable {
-    fn drive_named(&mut self, source: &str);
-    fn window(&mut self) -> Health;
-}
-
-impl Drivable for Circuit<Dk> {
-    fn drive_named(&mut self, source: &str) {
-        self.drive(source).unwrap();
-    }
-    fn window(&mut self) -> Health {
-        self.take_health()
-    }
-}
-
-impl Drivable for Circuit<Wdf> {
-    fn drive_named(&mut self, source: &str) {
-        self.drive(source).unwrap();
-    }
-    fn window(&mut self) -> Health {
-        self.take_health()
-    }
 }
 
 #[test]
@@ -322,14 +294,6 @@ fn decks() -> Vec<Deck> {
 fn every_deck_on_dk_publishes_no_cap_hits() {
     for (name, text, source, input) in decks() {
         let netlist = Netlist::parse_spice(&text).unwrap();
-        circuit::<Dk>(&format!("{name} (DK)"), &netlist, source, input);
-    }
-}
-
-#[test]
-fn every_deck_on_wdf_publishes_no_cap_hits() {
-    for (name, text, source, input) in decks() {
-        let netlist = Netlist::parse_spice(&text).unwrap();
-        circuit::<Wdf>(&format!("{name} (WDF)"), &netlist, source, input);
+        circuit(&format!("{name} (DK)"), &netlist, source, input);
     }
 }

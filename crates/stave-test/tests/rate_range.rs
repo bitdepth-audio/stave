@@ -1,8 +1,8 @@
 //! DSP.md R6: the whole library across the rates a host may pick, one
 //! sweep over every catalogued stage (`library/mod.rs`: the stave-host
 //! catalog and its reference models, the circuits — hand topologies and
-//! every deck and classic on `Circuit<Dk>` and `Circuit<Wdf>` — learned,
-//! physical, effects and primitives).
+//! every deck and classic on `Circuit<Dk>` — learned, physical, effects
+//! and primitives).
 //!
 //! - **Robust**, 8 kHz to 768 kHz: prepared at the rate, each stage takes
 //!   silence (its rest input), a hot 1 kHz sine, DC and an impulse, a
@@ -22,8 +22,7 @@
 //!
 //! T0 (every run, about 30 s on three cores unoptimised): robustness at
 //! 8, 44.1 and 768 kHz, and invariance at 44.1 kHz for every entry but
-//! the heavy netlists (the costliest decks, the WDF twins of the DK
-//! decks, the reference models). T1 (`cargo test -p stave-test --test
+//! the heavy netlists (the costliest decks, the reference models). T1 (`cargo test -p stave-test --test
 //! rate_range -- --ignored`, deep.yml's rate-range job, about eleven
 //! minutes): robustness at fifteen rates from 8 to 768 kHz and
 //! invariance at 44.1, 48, 88.2, 96, 176.4 and 192 kHz. Both read the
@@ -451,57 +450,31 @@ const BUDGETS: &[(&str, f64, f64, f64)] = &[
     ("Converter (SP-1200)", 0.061, 2.97, 0.005),
     ("Digital delay (SP-1200 word)", 0.123, 1.0, 0.005),
     ("Circuit<Dk> diode clipper", 0.15, 1.0, 0.005),
-    ("Circuit<Wdf> diode clipper", 0.15, 1.0, 0.005),
     ("Circuit<Dk> op-amp clipper", 0.055, 1.0, 0.005),
-    ("Circuit<Wdf> op-amp clipper", 0.055, 1.0, 0.005),
     ("Circuit<Dk> common cathode", 0.05, 1.0, 0.005),
-    ("Circuit<Wdf> common cathode", 0.05, 1.0, 0.005),
     ("Circuit<Dk> Tube Screamer", 0.239, 1.0, 0.005),
-    ("Circuit<Wdf> Tube Screamer", 0.239, 1.0, 0.005),
     ("Circuit<Dk> op-amp slew", 0.05, 1.0, 0.005),
-    ("Circuit<Wdf> op-amp slew", 0.05, 1.0, 0.005),
     ("Circuit<Dk> OTA VCA", 0.05, 1.0, 0.005),
-    ("Circuit<Wdf> OTA VCA", 0.05, 1.0, 0.005),
     ("Circuit<Dk> EL34 push-pull", 0.05, 1.0, 0.005),
-    ("Circuit<Wdf> EL34 push-pull", 0.05, 1.0, 0.005),
     ("Circuit<Dk> power supply", 1.941, 1.01, 0.005),
-    ("Circuit<Wdf> power supply", 1.941, 1.01, 0.005),
     ("Circuit<Dk> fuzz face", 0.12, 1.02, 0.005),
-    ("Circuit<Wdf> fuzz face", 0.141, 1.02, 0.005),
     ("Circuit<Dk> rangemaster", 0.088, 1.0, 0.005),
-    ("Circuit<Wdf> rangemaster", 0.098, 1.0, 0.005),
     ("Circuit<Dk> CE stage", 0.05, 1.0, 0.005),
-    ("Circuit<Wdf> CE stage", 0.05, 1.0, 0.005),
     ("Circuit<Dk> JFET booster", 0.05, 1.0, 0.005),
-    ("Circuit<Wdf> JFET booster", 0.05, 1.0, 0.005),
     ("Circuit<Dk> MOSFET booster", 0.05, 1.0, 0.005),
-    ("Circuit<Wdf> MOSFET booster", 0.05, 1.0, 0.005),
     ("Circuit<Dk> Big Muff", 0.684, 1.0, 0.005),
-    ("Circuit<Wdf> Big Muff", 0.684, 1.0, 0.005),
     ("Circuit<Dk> TS-808", 0.669, 1.0, 0.005),
-    ("Circuit<Wdf> TS-808", 0.669, 1.0, 0.005),
     ("Circuit<Dk> ProCo RAT", 0.462, 1.0, 0.005),
-    ("Circuit<Wdf> ProCo RAT", 0.462, 1.0, 0.005),
     ("Circuit<Dk> Boss DS-1", 2.526, 1.08, 0.005),
-    ("Circuit<Wdf> Boss DS-1", 2.526, 1.08, 0.005),
     ("Circuit<Dk> JCM800 2203", 4.245, 1.0, 0.005),
-    ("Circuit<Wdf> JCM800 2203", 4.245, 1.0, 0.005),
     ("Circuit<Dk> Klon Centaur", 0.627, 1.0, 0.005),
-    ("Circuit<Wdf> Klon Centaur", 0.627, 1.0, 0.005),
     ("Circuit<Dk> Moog 904-A", 1.572, 1.0, 0.005),
-    ("Circuit<Wdf> Moog 904-A", 1.572, 1.0, 0.005),
     ("Circuit<Dk> MXR Phase 90", 0.055, 1.0, 0.005),
-    ("Circuit<Wdf> MXR Phase 90", 0.055, 1.0, 0.005),
     ("Circuit<Dk> CE-2 filters", 0.404, 1.0, 0.005),
-    ("Circuit<Wdf> CE-2 filters", 0.404, 1.0, 0.005),
     ("Circuit<Dk> Big Muff tone", 0.091, 1.0, 0.005),
-    ("Circuit<Wdf> Big Muff tone", 0.091, 1.0, 0.005),
     ("Circuit<Dk> AB763 tone stack", 0.11, 1.0, 0.005),
-    ("Circuit<Wdf> AB763 tone stack", 0.11, 1.0, 0.005),
     ("Circuit<Dk> transistor ladder", 1.722, 1.02, 0.005),
-    ("Circuit<Wdf> transistor ladder", 1.722, 1.02, 0.005),
     ("Circuit<Dk> diode ladder", 1.5, 1.0, 0.005),
-    ("Circuit<Wdf> diode ladder", 1.5, 1.0, 0.005),
     // learned
     ("LSTM (NAM 1 x 16, interpolated)", 0.077, 1.0, 0.005),
     ("GRU (1 x 16, interpolated)", 0.106, 1.0, 0.005),

@@ -287,13 +287,6 @@ impl Dk {
         Ok(dk)
     }
 
-    /// The MNA structure alone — no operating point, no discretisation —
-    /// for a method that solves the same stamps its own way (`Wdf`).
-    pub(crate) fn assemble(netlist: &Netlist, settings: Settings) -> Result<Self, NetlistError> {
-        let probe = netlist.probe.ok_or(NetlistError::NoProbe)?;
-        Builder::new(netlist).build(probe, settings)
-    }
-
     /// Drive the named independent source from [`step`](Self::step)'s
     /// input (its own signal no longer applies). Undriven, the netlist's
     /// own stimulus runs on the circuit's clock and the input is ignored.
