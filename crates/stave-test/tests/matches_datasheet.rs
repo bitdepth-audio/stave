@@ -32,9 +32,7 @@
 //! it is no worse than the error measured when the gap was recorded. The
 //! gaps are the refit list in DSP.md.
 
-mod bench;
-
-use bench::{bisect, bjt, diode_volts, nearest, opamp};
+use crate::bench::{bisect, bjt, diode_volts, nearest, opamp};
 use stave_test::reference::{Case, Curve, Datasheet, Metric, Outcome, Uncertainty};
 
 /// Model tolerance on a linear axis, as a fraction of the table's peak

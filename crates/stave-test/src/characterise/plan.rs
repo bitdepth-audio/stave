@@ -416,7 +416,7 @@ impl Plan {
         let _ = writeln!(
             s,
             "# stave characterisation plan v1: {}\n\
-             # Written by stave-test (STAVE_BLESS=1 cargo test -p stave-test --test characterise),\n\
+             # Written by stave-test (STAVE_BLESS=1 cargo test -p stave-test --test it characterise::),\n\
              # simulated by scripts/ngspice-simulate.py into {}.table. One run a line:\n\
              # run <id> <tier> <kind…> settle <periods> measure <periods> bins <k…> | <excitation>",
             self.circuit, self.circuit

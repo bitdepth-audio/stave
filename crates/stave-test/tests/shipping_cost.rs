@@ -11,19 +11,16 @@
 //! Ignored by default; measure on the reference machine, alone:
 //!
 //! ```text
-//! cargo test --release -p stave-test --test shipping_cost -- --ignored --nocapture
+//! cargo test --release -p stave-test --test it shipping_cost:: -- --ignored --nocapture
 //! ```
 //!
 //! With `STAVE_SHIPPING_CONFIGS` (`1,2,4,8,4a`: a factor, `a` for ADAA)
 //! each circuit named in `STAVE_SHIPPING_ONLY` runs in each of those
 //! instead of its default.
 
-#[allow(dead_code)]
-mod circuits;
-
 use std::time::Instant;
 
-use circuits::{shipped_circuit, CIRCUITS, SHIPPING};
+use crate::circuits::{self, shipped_circuit, CIRCUITS, SHIPPING};
 use stave_dsp::{Oversampled, Stage};
 use stave_test::characterise::Shipping;
 

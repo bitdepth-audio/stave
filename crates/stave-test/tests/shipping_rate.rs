@@ -9,7 +9,7 @@
 //! from. Ignored by default (about a minute a configuration):
 //!
 //! ```text
-//! cargo test --release -p stave-test --test shipping_rate -- --ignored --nocapture
+//! cargo test --release -p stave-test --test it shipping_rate:: -- --ignored --nocapture
 //! ```
 //!
 //! **The implicit midpoint rule.** For a circuit whose nonlinear devices
@@ -29,10 +29,7 @@
 //! magnitudes only (the half sample is a phase ramp, not an error the
 //! circuit makes).
 
-#[allow(dead_code)]
-mod circuits;
-
-use circuits::{oversample, shipping, CIRCUITS};
+use crate::circuits::{self, oversample, shipping, CIRCUITS};
 use stave_test::characterise::model::circuit;
 use stave_test::characterise::{
     deck, Characterisation, Characterise, Check, Plan, Rates, Shipping, Tier,

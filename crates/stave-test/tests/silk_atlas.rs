@@ -6,7 +6,7 @@
 //! numbers are the plugin's numbers, not a model's.
 //!
 //! Run:
-//!   cargo test -p stave-test --release --test silk_atlas -- --ignored --nocapture
+//!   cargo test -p stave-test --release --test it silk_atlas:: -- --ignored --nocapture
 //!   python3 scripts/plot_silk_atlas.py     # → $TMPDIR/silk_atlas/*.png
 //!
 //! SILK_ATLAS_DIR overrides the output directory (both sides read it).

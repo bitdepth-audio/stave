@@ -18,7 +18,7 @@ so a new crate is tested without being listed here.
 import sys
 
 GROUPS = {
-    # The DSP conformance suites: the costliest tests and 61 test binaries.
+    # The DSP conformance suites: the costliest tests.
     'suites': ['stave-test'],
     'dsp': ['stave-dsp', 'stave-measure'],
     # Bloom and its engine crates.

@@ -5,7 +5,7 @@
 //! (or all) and paste the printed constant:
 //!
 //! ```text
-//! cargo test --release -p stave-test --test fit_datasheet -- --ignored --nocapture [name]
+//! cargo test --release -p stave-test --test it -- --ignored --nocapture fit_datasheet::[name]
 //! ```
 //!
 //! **Method.** Levenberg–Marquardt on weighted residuals, every
@@ -34,9 +34,7 @@
 //! Each fit prints its parameters, the mean squared residual and the
 //! worst residual (in budgets); `matches_datasheet.rs` is the judge.
 
-mod bench;
-
-use bench::{bisect, bjt, diode_volts, nearest, opamp};
+use crate::bench::{bisect, bjt, diode_volts, nearest, opamp};
 use stave_dsp::circuit::devices::bjt::GummelPoon;
 use stave_dsp::circuit::devices::diode::Shockley;
 use stave_dsp::circuit::devices::opamp::Macromodel;

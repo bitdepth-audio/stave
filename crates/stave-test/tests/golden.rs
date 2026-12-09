@@ -11,7 +11,7 @@
 //! what moved, until it is re-blessed on purpose:
 //!
 //! ```text
-//! STAVE_BLESS=1 cargo test -p stave-test --test golden
+//! STAVE_BLESS=1 cargo test -p stave-test --test it golden::
 //! ```
 
 use stave_dsp::circuit::devices::photocell::{Najnudel, Vactrol};

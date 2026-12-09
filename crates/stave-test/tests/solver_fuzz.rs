@@ -125,7 +125,7 @@ fn a_starved_solver_reports_its_caps() {
 }
 
 /// A tool, not a check: `STAVE_FUZZ_REPLAY='<file>;[76,76];…' cargo
-/// test -p stave-test --test solver_fuzz -- --ignored replay
+/// test -p stave-test --test it -- --ignored solver_fuzz::replay
 /// --nocapture` runs each fuzz input (a file, or its bytes as a list) —
 /// a crash, or a slow unit — and prints its case, its report and how
 /// long it took.

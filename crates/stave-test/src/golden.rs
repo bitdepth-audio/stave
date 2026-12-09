@@ -48,7 +48,7 @@
 //! between frames or bands.
 //!
 //! **Re-blessing**: `STAVE_BLESS=1` writes the digest instead of
-//! comparing (`STAVE_BLESS=1 cargo test -p stave-test --test golden`),
+//! comparing (`STAVE_BLESS=1 cargo test -p stave-test --test it golden::`),
 //! and the diff of the committed file is the review.
 
 use std::fmt::Write as _;

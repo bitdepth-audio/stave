@@ -210,7 +210,7 @@ impl Characterise {
         let plan_path = fixtures().join(format!("spice/{name}.plan"));
         let text = std::fs::read_to_string(&plan_path).unwrap_or_else(|e| {
             panic!(
-                "{}: {e} (write it with STAVE_BLESS=1 cargo test -p stave-test --test characterise)",
+                "{}: {e} (write it with STAVE_BLESS=1 cargo test -p stave-test --test it characterise::)",
                 plan_path.display()
             )
         });

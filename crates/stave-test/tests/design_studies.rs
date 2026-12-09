@@ -7,7 +7,7 @@
 //! numbers fails until it is re-blessed on purpose:
 //!
 //! ```text
-//! STAVE_BLESS=1 cargo test -p stave-test --test design_studies
+//! STAVE_BLESS=1 cargo test -p stave-test --test it design_studies::
 //! ```
 //!
 //! Numbers compare within 1e-6 (relative, with a 1e-9 floor): one

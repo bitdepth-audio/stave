@@ -58,7 +58,7 @@ like. If the knee itself moves, that is reported too.
 
 ## How CI diffs one
 
-`cargo test -p stave-test --test characterise --test fingerprints`
+`cargo test -p stave-test --test it -- characterise:: fingerprints::`
 measures each model again and compares its tables with the committed
 ones, characteristic by characteristic. The comparison is the
 characterisation's own, with the committed table taken as the
@@ -80,7 +80,7 @@ If the change was intended, re-bless the fingerprints and review the
 diff like any other change to the sound:
 
 ```sh
-STAVE_BLESS=1 cargo test -p stave-test --test characterise --test fingerprints -- --skip plans
+STAVE_BLESS=1 cargo test -p stave-test --test it -- characterise:: fingerprints:: --skip plans
 ```
 
 The metrics are derived from the tables, so the per-commit diff needs
@@ -125,7 +125,7 @@ absolute error 100 dB below the digest's loudest band; macOS on aarch64
 and Linux on x86_64 agree to the written 0.001 dB within 60 dB of the
 loudest band. A failure lists each frame (as times) and band (as
 frequencies) that moved, by how much and against what tolerance, largest
-first. Re-bless with `STAVE_BLESS=1 cargo test -p stave-test --test golden`
+first. Re-bless with `STAVE_BLESS=1 cargo test -p stave-test --test it golden::`
 and review the diff.
 
 The nonlinear learned and physical stages (the NAM WaveNet and LSTM, the

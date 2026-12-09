@@ -8,8 +8,8 @@
 //! 96 kHz too, is `characterise_t1.rs`, run by the references job.
 //!
 //! The plans (`spice/<name>.plan`) are written here from the circuits in
-//! `circuits/`: `STAVE_BLESS=1 cargo test -p stave-test --test
-//! characterise plans` finds each knee and settling time on
+//! `circuits/`: `STAVE_BLESS=1 cargo test -p stave-test --test it
+//! characterise::plans` finds each knee and settling time on
 //! `Circuit<Dk>` and rewrites them; then `scripts/ngspice-simulate.py`
 //! simulates them into `spice/<name>.table`.
 //!
@@ -18,10 +18,7 @@
 //! outright; those are recorded at the measured value with the finding
 //! beside them (DSP.md R17).
 
-#[allow(dead_code)]
-mod circuits;
-
-use circuits::{budgets, model, CIRCUITS};
+use crate::circuits::{self, budgets, model, CIRCUITS};
 use stave_test::characterise::kernels::KernelPlan;
 use stave_test::characterise::model::{knee, settle_seconds};
 use stave_test::characterise::{deck, Plan, Tier};
@@ -76,8 +73,8 @@ fn plans_are_current() {
     }
     assert!(
         stale.is_empty(),
-        "stale plans: {stale:?} (STAVE_BLESS=1 cargo test -p stave-test --test characterise \
-         plans, then scripts/ngspice-simulate.py)"
+        "stale plans: {stale:?} (STAVE_BLESS=1 cargo test -p stave-test --test it \
+         characterise::plans, then scripts/ngspice-simulate.py)"
     );
 }
 
