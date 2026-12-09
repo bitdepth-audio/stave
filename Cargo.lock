@@ -505,6 +505,7 @@ version = "0.1.0"
 dependencies = [
  "alsa",
  "bitdepth-engine",
+ "libc",
  "windows-sys 0.61.2",
 ]
 

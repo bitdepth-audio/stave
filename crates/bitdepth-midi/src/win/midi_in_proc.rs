@@ -66,11 +66,18 @@ impl Stamps {
     fn at(&self, ms: u32) -> u64 {
         const WRAP: u64 = 1 << 32;
         let last = self.last_ms.load(Ordering::Relaxed);
-        let mut full = (last & !(WRAP - 1)) | ms as u64;
-        // Far behind the latest stamp: the counter wrapped. Slightly
-        // behind (a driver delivering out of order) is left as it is.
+        // The count that reads `ms` nearest the latest stamp: in its
+        // epoch of the counter, in the next (the counter wrapped), or in
+        // the one before (a stamp from before the wrap, delivered
+        // slightly late). Slightly behind within an epoch is left as it
+        // is, and nothing is before the first. A device silent for more
+        // than half the counter's range (24.8 days) is beyond telling.
+        let epoch = last & !(WRAP - 1);
+        let mut full = epoch | ms as u64;
         if full + WRAP / 2 < last {
             full += WRAP;
+        } else if full > last + WRAP / 2 && epoch != 0 {
+            full -= WRAP;
         }
         self.last_ms.store(full.max(last), Ordering::Relaxed);
         self.start.load(Ordering::Relaxed) + full * 1_000_000
@@ -242,7 +249,9 @@ mod tests {
         // 3 ms later the counter has wrapped to 1.
         assert_eq!(s.at(1), ((1u64 << 32) + 1) * 1_000_000);
         assert_eq!(s.at(40), ((1u64 << 32) + 40) * 1_000_000);
-        // And again, 49.7 days on.
+        // And again, 49.7 days on (by way of a stamp in between: a
+        // stamp is read as the time nearest the one before it).
+        assert_eq!(s.at(1 << 31), (3u64 << 31) * 1_000_000);
         assert_eq!(s.at(u32::MAX), ((1u64 << 32) + u32::MAX as u64) * 1_000_000);
         assert_eq!(s.at(0), (2u64 << 32) * 1_000_000);
     }
@@ -253,6 +262,24 @@ mod tests {
         assert_eq!(s.at(1_000), 1_000_000_000);
         assert_eq!(s.at(998), 998_000_000);
         assert_eq!(s.at(1_001), 1_001_000_000);
+    }
+
+    #[test]
+    fn a_late_stamp_from_before_the_wrap_stays_before_it() {
+        const MS: u64 = 1_000_000;
+        let s = Stamps::default();
+        assert_eq!(s.at(u32::MAX - 5), (u32::MAX as u64 - 5) * MS);
+        // The counter wraps...
+        assert_eq!(s.at(1), ((1u64 << 32) + 1) * MS);
+        // ...and a message stamped just before that arrives after it:
+        // 3 ms earlier, not 49.7 days later.
+        assert_eq!(s.at(u32::MAX - 1), (u32::MAX as u64 - 1) * MS);
+        // The latest stamp is still the one after the wrap.
+        assert_eq!(s.at(2), ((1u64 << 32) + 2) * MS);
+        // In the first epoch there is no earlier one to fall back to.
+        let s = Stamps::default();
+        assert_eq!(s.at(5), 5 * MS);
+        assert_eq!(s.at(u32::MAX - 1), (u32::MAX as u64 - 1) * MS);
     }
 
     #[test]

@@ -3,7 +3,8 @@
 //!
 //!     cargo run -p bitdepth-midi --example sources -- --listen 20
 //!
-//! Exits non-zero if the input does not open.
+//! Exits non-zero if the input does not open, and 2 with the usage for
+//! any other arguments.
 
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
@@ -20,12 +21,13 @@ fn list(found: &[Source]) {
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let seconds = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
-        [] => None,
-        ["--listen", n] => n.parse::<u64>().ok(),
-        _ => {
-            eprintln!("usage: sources [--listen SECONDS]");
-            return ExitCode::from(2);
-        }
+        [] => Ok(None),
+        ["--listen", n] => n.parse::<u64>().map(Some).map_err(drop),
+        _ => Err(()),
+    };
+    let Ok(seconds) = seconds else {
+        eprintln!("usage: sources [--listen SECONDS]");
+        return ExitCode::from(2);
     };
     let mut found = sources();
     list(&found);

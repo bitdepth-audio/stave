@@ -80,8 +80,14 @@ impl Receiver {
         }
     }
 
-    /// Messages lost so far because the ring was full (the receiver was
-    /// not drained for a long time) or the read callback was re-entered.
+    /// Losses so far. Each of these counts one:
+    /// - a message that found the ring full (the receiver was not
+    ///   drained for a long time);
+    /// - macOS: a packet list whose read callback was re-entered;
+    /// - Windows: a message whose callback could not get the ring from
+    ///   another device's within its spin limit;
+    /// - Linux: an overflow of the kernel's queue for the input, however
+    ///   many events it cost.
     pub fn dropped(&self) -> u64 {
         self.dropped.load(Ordering::Relaxed)
     }

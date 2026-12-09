@@ -22,6 +22,7 @@ use std::thread::JoinHandle;
 use alsa::poll::{poll, pollfd, Descriptors, Flags};
 use alsa::seq::{Addr, EventType, MidiEvent, PortCap, PortSubscribe, PortType, Seq};
 use alsa::Direction;
+use libc::{EAGAIN, EBUSY, EINTR, ENOSPC, ENOTSUP};
 
 use super::decode::{decoder, messages};
 use super::failed;
@@ -31,13 +32,6 @@ use crate::clock::host_now;
 use crate::hotplug;
 use crate::port::Port;
 use crate::worker;
-
-// errno values, the same on every Linux architecture.
-const EINTR: i32 = 4;
-const EAGAIN: i32 = 11;
-const EBUSY: i32 = 16;
-const ENOSPC: i32 = 28;
-const ENOTSUP: i32 = 95;
 
 /// Live MIDI input from every port. Dropping it closes the client and
 /// stops delivery; the [`Receiver`] then just stays empty.

@@ -13,9 +13,11 @@ description = "Bitdepth DAW live MIDI input: every source, hot-plug, lock-free d
 # Only the SPSC ring; the CoreAudio driver feature is not needed here.
 bitdepth-engine = { path = "../bitdepth-engine", default-features = false }
 
-# The binding cpal already builds on Linux (the same version).
+# The binding cpal already builds on Linux (the same version), and the
+# errno values its errors carry, which differ between architectures.
 [target.'cfg(target_os = "linux")'.dependencies]
 alsa = "0.9"
+libc = { workspace = true }
 
 # The version bitdepth-engine already builds; WinMM is ~7 functions of it.
 [target.'cfg(windows)'.dependencies]

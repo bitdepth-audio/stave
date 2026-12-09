@@ -155,7 +155,8 @@ impl Device {
             return Err(status);
         }
         let device = Device { handle, state };
-        // SAFETY: `state` is live; the callback only reads it.
+        // SAFETY: `state` is live. No callback runs yet (the device is
+        // not started), and both sides only touch its atomics.
         unsafe { (*state).started(host_now()) };
         // SAFETY: `handle` is open.
         match unsafe { midiInStart(handle) } {
