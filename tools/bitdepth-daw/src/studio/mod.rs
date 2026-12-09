@@ -1500,8 +1500,13 @@ pub fn set_main_limiter(st: &Shared, on: Option<bool>, ceiling_db: Option<f32>) 
 }
 pub fn set_master_pan(st: &Shared, pan: f32) {
     let mut s = lock(st);
-    s.checkpoint("Main balance", None);
-    s.session.main_strip.pan = pan.clamp(-1., 1.);
+    let pan = pan.clamp(-1., 1.);
+    if pan == s.session.main_strip.pan {
+        return;
+    }
+    // One drag of the slider is one step.
+    s.checkpoint("Main balance", Some(history::key("main pan")));
+    s.session.main_strip.pan = pan;
     s.save();
     s.push_faders();
 }

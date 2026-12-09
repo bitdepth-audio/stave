@@ -98,8 +98,9 @@ fn the_mixer_route_for_main_is_volume_balance_and_limiter() {
     );
     assert_eq!(
         posted(&st, "/api/mixer", "track=main&pan=0.3"),
-        "Main balance|1|faders"
+        "~|1|faders"
     );
+    assert_eq!(posted(&st, "/api/mixer", "track=main&pan=0.3"), "|0|");
     let on = snapshot(&st).main_strip.limiter;
     let flip = if on { "off" } else { "on" };
     assert_eq!(

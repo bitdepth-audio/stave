@@ -197,7 +197,7 @@ fn a_tracks_input_is_a_step_only_when_it_changes() {
 }
 
 #[test]
-fn main_volume_is_one_step_a_drag_and_balance_and_limiter_a_step_each() {
+fn main_volume_and_balance_are_one_step_a_drag_and_the_limiter_a_step_a_change() {
     let st = mix();
     set_main_volume(&st, -3.0);
     set_main_volume(&st, -90.0);
@@ -205,7 +205,8 @@ fn main_volume_is_one_step_a_drag_and_balance_and_limiter_a_step_each() {
     assert_eq!(snapshot(&st).main_db, -70.0);
     set_master_pan(&st, 0.5);
     set_master_pan(&st, 4.0);
-    assert_eq!(test_trace(&st), "Main balance+Main balance|2|faders,faders");
+    set_master_pan(&st, 1.0);
+    assert_eq!(test_trace(&st), "Main balance+~|2|faders,faders");
     assert_eq!(snapshot(&st).main_strip.pan, 1.0);
     let on = snapshot(&st).main_strip.limiter;
     set_main_limiter(&st, Some(!on), Some(-40.0));
