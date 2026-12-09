@@ -276,7 +276,7 @@ impl Compressor {
         } else {
             self.release
         } / loop_gain;
-        self.reduction_db = denormal::flush(self.reduction_db + (target - self.reduction_db) * k);
+        self.reduction_db = denormal::feedback(self.reduction_db + (target - self.reduction_db) * k);
         let y = x * db_to_amp(-self.reduction_db);
         self.last_output = denormal::finite_or_zero(y);
         y * self.makeup
