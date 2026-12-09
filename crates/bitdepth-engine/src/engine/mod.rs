@@ -6,6 +6,7 @@ mod collector;
 mod command;
 mod compile_env;
 mod config;
+mod fault;
 mod handle;
 mod intake;
 mod reconfigure;
@@ -16,6 +17,8 @@ use std::sync::Arc;
 pub use audio::AudioEngine;
 pub use command::TransportCommand;
 pub use config::{EngineConfig, ExecMode};
+pub use fault::Fault;
+pub(crate) use fault::FaultCell;
 pub use handle::{EngineHandle, SubmitError};
 
 use crate::ring::ring;
@@ -38,8 +41,16 @@ impl Engine {
         let stats = Arc::new(UtilHistogram::new());
         let shared = Arc::new(SharedEnv::new(cfg.compile_env()));
         let position = Arc::new(AtomicU64::new(0));
-        let handle = EngineHandle::new(cmd_tx, stats.clone(), shared.clone(), position.clone());
-        let audio = AudioEngine::new(&cfg, cmd_rx, retire_tx, retire_rx, stats, shared, position);
+        let audio = AudioEngine::new(
+            &cfg,
+            cmd_rx,
+            retire_tx,
+            retire_rx,
+            stats.clone(),
+            shared.clone(),
+            position.clone(),
+        );
+        let handle = EngineHandle::new(cmd_tx, stats, shared, position, audio.fault.clone());
         (handle, audio)
     }
 }

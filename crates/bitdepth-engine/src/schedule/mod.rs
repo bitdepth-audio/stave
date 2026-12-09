@@ -88,6 +88,11 @@ impl Schedule {
             .map(|i| self.index[i].1)
     }
 
+    /// The node in slot `slot`.
+    pub(crate) fn node_of(&self, slot: u32) -> Option<NodeId> {
+        self.index.iter().find(|e| e.1 == slot).map(|e| e.0)
+    }
+
     /// The buffer indices a list names.
     #[inline]
     pub(crate) fn list(&self, l: BufList) -> &[u32] {

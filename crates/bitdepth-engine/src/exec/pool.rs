@@ -8,6 +8,7 @@ use crossbeam_utils::CachePadded;
 
 use super::fan_out::FanOut;
 use super::parker::Parker;
+use crate::engine::FaultCell;
 use crate::Schedule;
 
 /// How long [`PoolShared::rehook`] gives the workers to run a start hook
@@ -36,8 +37,9 @@ pub(crate) struct PoolShared {
     /// Pool threads, not counting worker 0.
     pub workers: usize,
     pub shutdown: AtomicBool,
-    /// A processor panicked on some worker: the engine plays silence from then on.
-    pub faulted: AtomicBool,
+    /// The engine's fault: raised by the worker that catches a panic,
+    /// read by every worker before it runs a cluster.
+    pub fault: Arc<FaultCell>,
     /// The fan-out job slot processors' `TaskPool::run` publishes into.
     pub fan: FanOut,
     /// The current start hook. Locked only off the audio path: by
@@ -50,14 +52,14 @@ pub(crate) struct PoolShared {
 
 impl PoolShared {
     /// Control block for `workers` pool threads (not counting worker 0).
-    pub(crate) fn new(workers: usize, hook: Hook) -> Self {
+    pub(crate) fn new(workers: usize, hook: Hook, fault: Arc<FaultCell>) -> Self {
         Self {
             current: AtomicPtr::new(std::ptr::null_mut()),
             in_block: CachePadded::new(AtomicUsize::new(0)),
             parker: Parker::new(workers),
             workers,
             shutdown: AtomicBool::new(false),
-            faulted: AtomicBool::new(false),
+            fault,
             fan: FanOut::new(),
             hook: Mutex::new(hook),
             hook_gen: AtomicU64::new(1),
@@ -128,11 +130,13 @@ mod tests {
     use std::time::Duration;
 
     use super::PoolShared;
+    use crate::engine::FaultCell;
 
     /// One worker that never starts: the wait says so instead of hanging.
     #[test]
     #[should_panic(expected = "0 of 1 engine workers ran their start hook within 20ms")]
     fn waiting_for_hooks_that_never_run_panics() {
-        PoolShared::new(1, Arc::new(|_| {})).wait_hooked(Duration::from_millis(20));
+        PoolShared::new(1, Arc::new(|_| {}), Arc::new(FaultCell::new()))
+            .wait_hooked(Duration::from_millis(20));
     }
 }

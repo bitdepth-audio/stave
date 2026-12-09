@@ -82,6 +82,7 @@ mod tests {
     use std::time::Duration;
 
     use super::{spawn, PoolShared};
+    use crate::engine::FaultCell;
 
     /// A generation installed after a worker read the generation and
     /// before it parks is run. The first hook is that window held open:
@@ -98,7 +99,7 @@ mod tests {
                 let second = move |_| ran.send(()).expect("the test waits for this");
                 sh.upgrade().expect("the pool").install(Arc::new(second));
             };
-            PoolShared::new(1, Arc::new(first))
+            PoolShared::new(1, Arc::new(first), Arc::new(FaultCell::new()))
         });
         let workers = spawn(&sh, 2);
         let heard = second_ran.recv_timeout(Duration::from_secs(20));

@@ -50,7 +50,7 @@ pub mod triple;
 /// Measured on a 61-track session: renders stop getting faster above 512.
 pub const RENDER_BLOCK: usize = 1024;
 pub use engine::{
-    AudioEngine, Engine, EngineConfig, EngineHandle, ExecMode, SubmitError, TransportCommand,
+    AudioEngine, Engine, EngineConfig, EngineHandle, ExecMode, Fault, SubmitError, TransportCommand,
 };
 pub use event::{Event, EventKind};
 pub use exec::ThreadHooks;

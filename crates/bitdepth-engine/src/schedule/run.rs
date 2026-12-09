@@ -1,10 +1,15 @@
 //! Running one cluster: mix, delay and node steps, with idle-skip.
 
-use super::{BlockInfo, BufList, Schedule, Scratch, Step};
-use crate::{simd, ProcessContext, TaskPool};
+use std::panic::{catch_unwind, AssertUnwindSafe};
 
-/// Run every step of cluster `c` for the current block. Processors get
-/// `pool` to fan work out to.
+use super::{BlockInfo, BufList, Schedule, Scratch, Step};
+use crate::engine::FaultCell;
+use crate::{simd, Fault, ProcessContext, TaskPool};
+
+/// Run every step of cluster `c` for the current block, unless a fault
+/// stands. Processors get `pool` to fan work out to. A panic in the
+/// cluster stops it there and raises `fault`, blamed on the node whose
+/// processor was running.
 ///
 /// # Safety
 /// The caller has the exclusive right to run `c` this block: every
@@ -16,7 +21,42 @@ pub(crate) unsafe fn run_cluster(
     c: usize,
     scratch: &mut Scratch,
     pool: &dyn TaskPool,
+    fault: &FaultCell,
 ) {
+    if fault.raised() {
+        return;
+    }
+    // SAFETY: caller contract.
+    let ran = catch_unwind(AssertUnwindSafe(|| unsafe {
+        run_steps(s, c, scratch, pool)
+    }));
+    if ran.is_err() {
+        // SAFETY: caller contract: the cluster's slots are this thread's.
+        fault.raise(unsafe { blame(s, c) });
+    }
+}
+
+/// The node of cluster `c` whose processor did not return from `process`.
+///
+/// # Safety
+/// As `run_cluster`.
+unsafe fn blame(s: &Schedule, c: usize) -> Fault {
+    let (a, b) = s.clusters[c].steps;
+    s.steps[a as usize..b as usize]
+        .iter()
+        .find_map(|step| match *step {
+            // SAFETY: caller contract.
+            Step::Node { slot, .. } if unsafe { (*s.slots[slot as usize].ptr()).faulted } => {
+                s.node_of(slot)
+            }
+            _ => None,
+        })
+        .map_or(Fault::Engine, Fault::Node)
+}
+
+/// # Safety
+/// As `run_cluster`.
+unsafe fn run_steps(s: &Schedule, c: usize, scratch: &mut Scratch, pool: &dyn TaskPool) {
     // SAFETY: written by worker 0 before the block was published.
     let info = unsafe { *s.block.ptr() };
     let (a, b) = s.clusters[c].steps;
@@ -215,6 +255,8 @@ unsafe fn node(
             return;
         }
     };
+    // Up for the length of the call: a panic leaves it up (see `blame`).
+    ns.faulted = true;
     {
         // SAFETY: ins/outs are distinct buffers (outputs are acquired while
         // inputs are still held) and owned as the caller contract states.
@@ -230,6 +272,7 @@ unsafe fn node(
         };
         processor.process(&mut cx);
     }
+    ns.faulted = false;
     // SAFETY: caller contract.
     let peak = unsafe { settle(s, outs, frames) };
     if peak.is_finite() {

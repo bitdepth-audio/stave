@@ -154,6 +154,7 @@ pub(crate) fn assemble(p: Parts) -> Compiled {
                 latency: latency[i],
                 parked: n.parked,
                 meter,
+                faulted: false,
             })
         })
         .collect();

@@ -26,6 +26,10 @@ pub(crate) struct NodeSlot {
     /// would start if nothing moved it.
     pub seen: (bool, u64),
     pub meter: Arc<PeakMeter>,
+    /// Raised before every `process` call and lowered when it returns, so
+    /// it stays up on the processor that panicked: that one is never
+    /// called again, and the fault it raised is blamed on its node.
+    pub faulted: bool,
 }
 
 impl NodeSlot {

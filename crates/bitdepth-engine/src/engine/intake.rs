@@ -2,7 +2,7 @@
 
 use super::command::{Command, TransportCommand};
 use super::AudioEngine;
-use crate::{Event, NodeId, Schedule};
+use crate::{Event, Fault, NodeId, Schedule};
 
 impl AudioEngine {
     /// Apply every queued command, in order. Event frames are clamped
@@ -34,6 +34,8 @@ impl AudioEngine {
 
     /// Swap in `new`: publish it, wait for workers to leave the old one,
     /// hand processors across, and send the old one to the collector.
+    /// A standing fault is lowered, or moved to a processor that has
+    /// panicked and was handed to `new`.
     fn adopt(&mut self, new: Box<Schedule>) {
         if let Some(p) = &self.pool {
             p.shared
@@ -44,9 +46,12 @@ impl AudioEngine {
         let Some(old) = old else {
             return;
         };
-        if cur.prev_generation == old.generation {
+        let faulted = (cur.prev_generation == old.generation)
             // SAFETY: between blocks, after `publish` saw no worker inside.
-            unsafe { cur.adopt_from(&old) };
+            .then(|| unsafe { cur.adopt_from(&old) })
+            .flatten();
+        if self.fault.raised() {
+            self.fault.put(faulted.map(Fault::Node));
         }
         if let Err(old) = self.retire.push(old) {
             // Unreachable: intake checks for room first. Leak rather than

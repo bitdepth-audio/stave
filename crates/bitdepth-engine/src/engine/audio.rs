@@ -1,6 +1,5 @@
 //! The device side: `process` runs one callback's worth of audio.
 
-use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
 use std::thread::JoinHandle;
@@ -12,7 +11,7 @@ use web_time::Instant;
 use super::collector::Collector;
 use super::command::Command;
 use super::compile_env::SharedEnv;
-use super::{EngineConfig, ExecMode};
+use super::{EngineConfig, ExecMode, Fault, FaultCell};
 use crate::exec::{run_parallel, run_serial, spawn_workers, PoolShared};
 use crate::ftz::FlushToZero;
 use crate::ring::{Consumer, Producer};
@@ -40,7 +39,7 @@ pub struct AudioEngine {
     pub(super) scratch: Scratch,
     pub(super) transport: Transport,
     pub(super) notes_off: bool,
-    faulted: bool,
+    pub(super) fault: Arc<FaultCell>,
     /// The transport position after the last callback, for the handle.
     pub(super) position: Arc<AtomicU64>,
     pub(super) compile_env: Arc<SharedEnv>,
@@ -58,12 +57,14 @@ impl AudioEngine {
         compile_env: Arc<SharedEnv>,
         position: Arc<AtomicU64>,
     ) -> Self {
+        let fault = Arc::new(FaultCell::new());
         let pool = match cfg.exec {
             ExecMode::Serial => None,
             ExecMode::Parallel { workers } => {
                 let shared = Arc::new(PoolShared::new(
                     workers.max(1) - 1,
                     cfg.hooks.on_worker_start.clone(),
+                    fault.clone(),
                 ));
                 let workers = spawn_workers(&shared, cfg.max_channels);
                 Some(Pool { shared, workers })
@@ -79,7 +80,7 @@ impl AudioEngine {
             scratch: Scratch::new(cfg.max_channels),
             transport: Transport::default(),
             notes_off: false,
-            faulted: false,
+            fault,
             position,
             compile_env,
             stats,
@@ -132,14 +133,14 @@ impl AudioEngine {
         self.current.as_ref().map_or(0, |s| s.generation)
     }
 
-    /// Whether a processor has panicked. The engine then plays silence:
-    /// the processor's state is unknown, and so is everything downstream.
-    pub fn faulted(&self) -> bool {
-        self.faulted
+    /// Why the engine plays silence, if a processor has panicked: see
+    /// [`Fault`]. The same answer as [`super::EngineHandle::fault`].
+    pub fn fault(&self) -> Option<Fault> {
+        self.fault.get()
     }
 
     fn block(&mut self, inputs: &[&[f32]], outputs: &mut [&mut [f32]], offset: usize, n: usize) {
-        let Some(s) = self.current.as_deref().filter(|_| !self.faulted) else {
+        let Some(s) = self.current.as_deref().filter(|_| !self.fault.raised()) else {
             for out in outputs.iter_mut() {
                 if let Some(out) = out.get_mut(offset..offset + n) {
                     out.fill(0.0);
@@ -175,16 +176,12 @@ impl AudioEngine {
                 self.stats.record_non_finite_input();
             }
         }
-        let faulted = match &self.pool {
-            None => {
-                let scratch = &mut self.scratch;
-                catch_unwind(AssertUnwindSafe(|| run_serial(s, scratch))).is_err()
-            }
-            Some(p) => {
-                run_parallel(s, &p.shared, &mut self.scratch);
-                p.shared.faulted.load(std::sync::atomic::Ordering::Acquire)
-            }
-        };
+        match &self.pool {
+            None => run_serial(s, &mut self.scratch, &self.fault),
+            Some(p) => run_parallel(s, &p.shared, &mut self.scratch),
+        }
+        // A panic in this block: what the buffers hold is not to be played.
+        let faulted = self.fault.raised();
         for (k, out) in outputs.iter_mut().enumerate() {
             let Some(out) = out.get_mut(offset..offset + n) else {
                 continue;
@@ -195,7 +192,6 @@ impl AudioEngine {
                 None => out.fill(0.0),
             }
         }
-        self.faulted = faulted;
         self.advance(n);
     }
 }
