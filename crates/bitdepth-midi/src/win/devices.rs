@@ -57,12 +57,15 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "needs a connected MIDI input device: with none the listing is empty and nothing is checked"]
     fn listing_agrees_with_the_device_count() {
         // SAFETY: no preconditions.
         let count = unsafe { midiInGetNumDevs() } as usize;
         let listed = devices();
+        assert!(!listed.is_empty(), "no MIDI input device is connected");
         assert!(listed.len() <= count);
         assert!(listed.iter().all(|(i, _)| (*i as usize) < count));
+        assert!(listed.iter().all(|(_, source)| !source.name.is_empty()));
         assert_eq!(sources().len(), listed.len());
     }
 }

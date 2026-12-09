@@ -387,15 +387,19 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "needs a connected MIDI input device: with none nothing is opened"]
     fn every_listed_device_opens_starts_and_closes() {
-        // Vacuous on a machine with no MIDI input; with devices, the
-        // real open, start, reset and close of each. A device another
-        // program holds may refuse (MMSYSERR_ALLOCATED, 4) and nothing else.
+        // The real open, start, reset and close of each device, and the
+        // system's own account of where each open handle is. A device
+        // another program holds may refuse (MMSYSERR_ALLOCATED, 4) and
+        // nothing else.
         let (sink, _rx) = channel();
-        let port = Arc::new(PortState::new(sink));
-        for (index, source) in super::super::devices::devices() {
-            match Device::open(index, source.id, port.clone()) {
-                Ok(device) => drop(device),
+        let winmm = WinMm::new(sink);
+        let listed = super::super::devices::devices();
+        assert!(!listed.is_empty(), "no MIDI input device is connected");
+        for (index, source) in listed {
+            match winmm.open(index, source.id) {
+                Ok(device) => assert_eq!(winmm.index(&device), Some(index), "{}", source.name),
                 Err(status) => assert_eq!(status, 4, "{}", source.name),
             }
         }

@@ -24,6 +24,7 @@ use super::ports::readable;
 use crate::channel::{channel, Receiver, Sink};
 use crate::clock::host_now;
 use crate::hotplug;
+use crate::worker;
 
 // errno values, the same on every Linux architecture.
 const EINTR: i32 = 4;
@@ -79,7 +80,7 @@ impl Drop for Input {
         // next event instead of being waited for.
         if Seq::open(None, Some(Direction::Capture), false).is_ok() {
             if let Some(thread) = self.thread.take() {
-                let _ = thread.join();
+                worker::join(thread);
             }
         }
     }

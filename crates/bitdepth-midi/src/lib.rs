@@ -55,13 +55,15 @@ mod stub;
 use stub as platform;
 
 // What WinMM and the ALSA sequencer both lack: a host clock of their
-// own and a stable source ID.
+// own, a stable source ID, and a thread that delivers.
 #[cfg(any(target_os = "windows", target_os = "linux"))]
 mod clock;
 #[cfg(any(target_os = "windows", target_os = "linux"))]
 mod named;
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 mod no_virtual_source;
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+mod worker;
 
 pub use channel::Receiver;
 pub use message::{Kind, Message};

@@ -10,9 +10,11 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use super::devices::devices;
-use super::hub::{Hub, WinMm};
+use super::hub::{Hub, Opener, WinMm};
 use crate::channel::{channel, Receiver};
 use crate::clock::host_now;
+use crate::source::Source;
+use crate::worker;
 
 /// How often the device list is read.
 const POLL: Duration = Duration::from_secs(1);
@@ -32,6 +34,17 @@ impl Input {
         // not on a driver thread.
         host_now();
         let (sink, receiver) = channel();
+        let input = Input::follow(WinMm::new(sink), devices, POLL)?;
+        Ok((input, receiver))
+    }
+
+    /// Keeps `opener`'s devices open on a thread of this input's: synced
+    /// to `list` before this returns, then again every `poll`.
+    fn follow<O: Opener + Send + 'static>(
+        opener: O,
+        mut list: impl FnMut() -> Vec<(u32, Source)> + Send + 'static,
+        poll: Duration,
+    ) -> Result<Input, String> {
         let (stop, stopped) = mpsc::channel::<()>();
         let (opened, ready) = mpsc::channel();
         let thread = std::thread::Builder::new()
@@ -39,24 +52,21 @@ impl Input {
             .spawn(move || {
                 // The hub lives and dies here: device handles stay on
                 // one thread.
-                let mut hub = Hub::new(WinMm::new(sink));
-                hub.sync(&devices());
+                let mut hub = Hub::new(opener);
+                hub.sync(&list());
                 let _ = opened.send(());
-                while stopped.recv_timeout(POLL) == Err(RecvTimeoutError::Timeout) {
-                    hub.sync(&devices());
+                while stopped.recv_timeout(poll) == Err(RecvTimeoutError::Timeout) {
+                    hub.sync(&list());
                 }
             })
             .map_err(|e| format!("spawning the MIDI thread: {e}"))?;
         ready
             .recv()
             .map_err(|_| "the MIDI thread exited during setup".to_string())?;
-        Ok((
-            Input {
-                stop: Some(stop),
-                thread: Some(thread),
-            },
-            receiver,
-        ))
+        Ok(Input {
+            stop: Some(stop),
+            thread: Some(thread),
+        })
     }
 }
 
@@ -64,35 +74,113 @@ impl Drop for Input {
     fn drop(&mut self) {
         drop(self.stop.take());
         if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
+            worker::join(thread);
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::fake::{Did, System};
     use super::*;
+    use crate::named::named;
     use std::time::Instant;
 
-    #[test]
-    fn opens_and_closes_without_waiting_for_the_poll() {
-        let began = Instant::now();
-        for _ in 0..3 {
-            let (input, mut rx) = Input::open().expect("open input");
-            rx.drain(|_| {});
-            assert_eq!(rx.dropped(), 0);
-            drop(input);
+    /// Longer than any test: a poll that never comes round.
+    const NEVER: Duration = Duration::from_secs(3600);
+
+    /// An input following `system`'s devices.
+    fn follow(system: &System, poll: Duration) -> Input {
+        let listed = system.clone();
+        Input::follow(system.clone(), move || listed.devices(), poll).expect("start the input")
+    }
+
+    /// Waits for `done`, within a time no working input needs.
+    fn eventually(what: &str, mut done: impl FnMut() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !done() {
+            assert!(Instant::now() < deadline, "{what}: not within 20 s");
+            std::thread::sleep(Duration::from_millis(1));
         }
-        // Three opens and closes; a close that waited out its poll would
-        // take a second each.
-        assert!(began.elapsed() < POLL, "{:?}", began.elapsed());
     }
 
     #[test]
-    fn stays_open_across_device_list_reads() {
-        let (input, rx) = Input::open().expect("open input");
-        std::thread::sleep(POLL + POLL / 2);
+    fn the_systems_input_opens_and_closes() {
+        // Real WinMM, with whatever devices the machine has.
+        let (input, mut rx) = Input::open().expect("open input");
+        rx.drain(|_| {});
         assert_eq!(rx.dropped(), 0);
         drop(input);
+    }
+
+    #[test]
+    fn devices_present_at_the_start_are_open_when_the_input_is() {
+        let system = System::default();
+        let keys = system.plug(0, "Keys");
+        let input = follow(&system, NEVER);
+        let id = named(vec![((), "Keys".to_string())])[0].1.id;
+        assert_eq!(system.did(), [Did::Opened { device: keys, id }]);
+        drop(input);
+        assert_eq!(system.did(), [Did::Closed { device: keys }]);
+    }
+
+    #[test]
+    fn a_device_plugged_in_later_is_opened_at_a_poll() {
+        let system = System::default();
+        let input = follow(&system, Duration::from_millis(2));
+        assert_eq!(system.did(), []);
+        let pad = system.plug(0, "Pad");
+        let mut did = Vec::new();
+        eventually("the plugged device opens", || {
+            did.extend(system.did());
+            !did.is_empty()
+        });
+        let id = named(vec![((), "Pad".to_string())])[0].1.id;
+        assert_eq!(did, [Did::Opened { device: pad, id }]);
+        system.unplug(pad);
+        eventually("the unplugged device closes", || {
+            did.extend(system.did());
+            did.len() > 1
+        });
+        assert_eq!(did[1], Did::Closed { device: pad });
+        drop(input);
+        assert_eq!(system.did(), []);
+    }
+
+    #[test]
+    fn dropping_the_input_stops_its_thread_without_waiting_for_the_poll() {
+        let system = System::default();
+        let keys = system.plug(0, "Keys");
+        let input = follow(&system, NEVER);
+        system.did();
+        let (dropped, done) = mpsc::channel();
+        std::thread::spawn(move || {
+            drop(input);
+            let _ = dropped.send(());
+        });
+        // A drop that waited out its poll would take an hour.
+        done.recv_timeout(Duration::from_secs(20))
+            .expect("the drop is still waiting");
+        assert_eq!(system.did(), [Did::Closed { device: keys }]);
+    }
+
+    #[test]
+    fn a_panic_on_the_input_thread_surfaces_when_the_input_is_dropped() {
+        let mut reads = 0;
+        let list = move || {
+            reads += 1;
+            assert!(reads < 2, "the device list could not be read");
+            Vec::new()
+        };
+        let input = Input::follow(System::default(), list, Duration::from_millis(1)).unwrap();
+        eventually("the thread panics at its second read", || {
+            input.thread.as_ref().is_some_and(|t| t.is_finished())
+        });
+        let dropping = std::panic::AssertUnwindSafe(|| drop(input));
+        let panic = std::panic::catch_unwind(dropping).expect_err("the panic was swallowed");
+        assert_eq!(
+            panic.downcast_ref::<&str>(),
+            Some(&"the device list could not be read")
+        );
     }
 }
