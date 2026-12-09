@@ -4,7 +4,6 @@
 //! add and hide).
 
 use crate::plugins::AllLabels;
-use std::collections::HashMap;
 
 use eframe::egui::{self, pos2, Align, Align2, FontId, Layout, Rect, Sense, Shape, Stroke, Vec2};
 
@@ -73,6 +72,20 @@ fn square_button(
     resp.clicked()
 }
 
+/// A track name being typed. It exists only while its field has focus:
+/// every other frame the header shows the track's name as it is.
+pub struct Naming {
+    track: u32,
+    text: String,
+    /// The track's name as the field last showed it unedited.
+    was: String,
+}
+
+/// The name field of track `id`.
+fn name_id(id: u32) -> egui::Id {
+    egui::Id::new(("track name", id))
+}
+
 /// A track's header, one compact row as in Ableton: colour strip, fold
 /// (automation lanes), name, then mute, solo and arm on the right; under
 /// it, what feeds the track (its input, or a MIDI track's instrument).
@@ -83,7 +96,7 @@ pub fn track(
     t: &Track,
     letter: Option<char>,
     selected: bool,
-    names: &mut HashMap<u32, String>,
+    naming: &mut Option<Naming>,
     st: &Shared,
     acts: &mut Vec<Act>,
 ) {
@@ -235,9 +248,21 @@ pub fn track(
         pos2(r.left() - 6.0, row + 9.0),
     );
     let mut child = ui.child_ui(name_r, Layout::left_to_right(Align::Center));
-    let name = names.entry(t.id).or_insert_with(|| t.name.clone());
+    let mut name = naming
+        .take_if(|n| n.track == t.id)
+        .unwrap_or_else(|| Naming {
+            track: t.id,
+            text: t.name.clone(),
+            was: t.name.clone(),
+        });
+    // Renamed elsewhere (the API, undo) before anything was typed: follow it.
+    if name.text == name.was && name.was != t.name {
+        name.text.clone_from(&t.name);
+        name.was.clone_from(&t.name);
+    }
     let edit = child.add(
-        egui::TextEdit::singleline(name)
+        egui::TextEdit::singleline(&mut name.text)
+            .id(name_id(t.id))
             .frame(false)
             .font(FontId::proportional(12.5))
             .desired_width(name_r.width())
@@ -246,8 +271,10 @@ pub fn track(
     if edit.gained_focus() {
         acts.push(Act::Select(t.id));
     }
-    if edit.lost_focus() && *name != t.name {
-        studio::rename(st, t.id, name);
+    if edit.has_focus() {
+        *naming = Some(name);
+    } else if edit.lost_focus() && name.text != name.was {
+        studio::rename(st, t.id, &name.text);
     }
     // What feeds it, small and dim, if the row is tall enough.
     if head.height() >= 40.0 {
@@ -475,4 +502,128 @@ pub fn lane(
         FontId::monospace(10.5),
         state,
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::studio::{rename, snapshot, test_shared, undo};
+
+    /// One track's header across frames, as the arrangement draws it.
+    struct Header {
+        ctx: egui::Context,
+        st: Shared,
+        naming: Option<Naming>,
+    }
+
+    impl Header {
+        fn new() -> Header {
+            Header {
+                ctx: egui::Context::default(),
+                st: test_shared(vec![Track::new(1, Kind::Audio, "Guitar".into())]),
+                naming: None,
+            }
+        }
+
+        /// Draw a frame with `events` arriving; the text it painted.
+        fn frame(&mut self, events: Vec<egui::Event>) -> Vec<String> {
+            let s = snapshot(&self.st);
+            let input = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            let out = self.ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let head = Rect::from_min_size(pos2(0.0, 0.0), Vec2::new(188.0, 56.0));
+                    let t = &s.tracks[0];
+                    track(
+                        ui,
+                        head,
+                        t,
+                        None,
+                        false,
+                        &mut self.naming,
+                        &self.st,
+                        &mut Vec::new(),
+                    );
+                });
+            });
+            let mut texts = Vec::new();
+            for clipped in &out.shapes {
+                painted(&clipped.shape, &mut texts);
+            }
+            texts
+        }
+
+        fn focus(&mut self) {
+            self.ctx.memory_mut(|m| m.request_focus(name_id(1)));
+            self.frame(Vec::new());
+        }
+
+        fn press_enter(&mut self) {
+            self.frame(vec![egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }]);
+        }
+
+        fn name(&self) -> String {
+            snapshot(&self.st).tracks[0].name.clone()
+        }
+    }
+
+    fn painted(shape: &Shape, texts: &mut Vec<String>) {
+        match shape {
+            Shape::Text(t) => texts.push(t.galley.text().to_owned()),
+            Shape::Vec(shapes) => shapes.iter().for_each(|s| painted(s, texts)),
+            _ => {}
+        }
+    }
+
+    #[test]
+    fn a_rename_from_outside_the_header_shows_in_it() {
+        let mut h = Header::new();
+        assert!(h.frame(Vec::new()).contains(&"Guitar".to_string()));
+        rename(&h.st, 1, "Bass");
+        let texts = h.frame(Vec::new());
+        assert!(texts.contains(&"Bass".to_string()), "{texts:?}");
+        assert!(!texts.contains(&"Guitar".to_string()), "{texts:?}");
+        undo(&h.st);
+        let texts = h.frame(Vec::new());
+        assert!(texts.contains(&"Guitar".to_string()), "{texts:?}");
+    }
+
+    #[test]
+    fn leaving_the_name_field_untouched_keeps_a_rename_from_outside() {
+        let mut h = Header::new();
+        h.frame(Vec::new());
+        rename(&h.st, 1, "Bass");
+        h.focus();
+        h.press_enter();
+        assert_eq!(h.name(), "Bass");
+    }
+
+    #[test]
+    fn a_rename_from_outside_while_the_field_has_focus_is_not_written_over() {
+        let mut h = Header::new();
+        h.focus();
+        rename(&h.st, 1, "Bass");
+        h.frame(Vec::new());
+        h.press_enter();
+        assert_eq!(h.name(), "Bass");
+    }
+
+    #[test]
+    fn typing_in_the_name_field_renames_the_track_when_it_is_left() {
+        let mut h = Header::new();
+        h.focus();
+        h.frame(vec![egui::Event::Text("s".into())]);
+        assert_eq!(h.name(), "Guitar", "not before the field is left");
+        h.press_enter();
+        assert_eq!(h.name(), "Guitars");
+        assert!(h.frame(Vec::new()).contains(&"Guitars".to_string()));
+    }
 }

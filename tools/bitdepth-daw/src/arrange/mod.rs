@@ -8,8 +8,6 @@ mod lane;
 mod timeline;
 mod view;
 
-use std::collections::HashMap;
-
 use eframe::egui::{self, Rect, RichText, Sense, Stroke, Vec2};
 
 use crate::keys::{Command, Keymap};
@@ -28,8 +26,8 @@ const RULER_H: f32 = 22.0;
 
 #[derive(Default)]
 pub struct Arrange {
-    /// Track names being edited, by track.
-    names: HashMap<u32, String>,
+    /// The track name being typed, while its field has focus.
+    naming: Option<header::Naming>,
     /// The take being recorded, drawn from the input level.
     rec_peaks: Vec<f32>,
     was_recording: bool,
@@ -184,7 +182,7 @@ impl Arrange {
                             t,
                             letter,
                             s.selected == Some(t.id),
-                            &mut self.names,
+                            &mut self.naming,
                             st,
                             &mut acts,
                         );
