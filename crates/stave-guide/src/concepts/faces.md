@@ -269,7 +269,7 @@ wrappers (VST3 and CLAP) embed it in the window the host gives them:
 | platform | crate | text | notes |
 |---|---|---|---|
 | macOS | `stave-ui-cocoa` | CoreText | an `NSView`; the storybook and both format wrappers use it |
-| Windows | `stave-ui-win32` | `stave-font` | an `HWND` child window at the parent's DPI, with its own repaint timer |
+| Windows | `stave-ui-win32` | `stave-font` | an `HWND` child window at the scale the host says (CLAP `set_scale`, VST3 `IPlugViewContentScaleSupport`), else the parent's DPI, with its own repaint timer |
 | Linux and the BSDs | `stave-ui-x11` | `stave-font` | an X11 child window, pumped by the host's run loop (it has no loop of its own) |
 
 `stave-ui-shell` is what the Windows and Linux views share: a face

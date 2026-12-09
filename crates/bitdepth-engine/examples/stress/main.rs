@@ -7,6 +7,7 @@
 //!
 //! Run via `scripts/bitdepth-stress.sh`, or directly:
 //! `cargo run --release -p bitdepth-engine --example stress -- --tracks 100 --frames 64`
+//! With `--tracks 0 --play N` nothing records and no input is opened.
 
 mod plugin;
 
@@ -138,7 +139,12 @@ fn run() -> Result<(), String> {
     cfg.command_capacity = 64;
     let (mut handle, engine) = Engine::new(cfg);
     let mut driver = Driver::new(engine).map_err(|e| e.to_string())?;
-    let input = Some(default_device(true).map_err(|e| e.to_string())?);
+    // Only armed tracks hear the input: a playback-only run (`--tracks 0`)
+    // opens the output alone, so it runs on a machine with no input.
+    let input = match a.tracks {
+        0 => None,
+        _ => Some(default_device(true).map_err(|e| e.to_string())?),
+    };
     let output = default_device(false).map_err(|e| e.to_string())?;
     driver
         .open(StreamConfig {
@@ -208,7 +214,7 @@ fn run() -> Result<(), String> {
     if !events.is_empty() {
         eprintln!("device events during the run: {events:?}");
     }
-    if dropped > 0 || pushed == 0 {
+    if dropped > 0 || (pushed == 0 && a.tracks > 0) {
         eprintln!("warning: {dropped} samples dropped, {pushed} frames recorded across taps (expected about {})", expected * a.tracks as u64);
     }
     Ok(())

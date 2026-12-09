@@ -1,11 +1,12 @@
 //! Embed hosted plugins' own editors — a VST3 `IPlugView`, a CLAP
-//! `clap.gui` — inside an app window (eframe/egui), on macOS.
+//! `clap.gui` — inside an app window (eframe/egui), on macOS and Windows.
 //!
-//! The editor is a native NSView floated over the app's surface; the
-//! app reserves a rect for it and calls [`Editor::place`] every frame.
-//! Several editors can sit side by side in a scrolling dock: `place`
-//! takes a clip rect, and the part outside it is cut away (a clipping
-//! container view, `masksToBounds`), not drawn over the app.
+//! The editor is a native child of the app's window (an NSView, an
+//! HWND) over the app's surface; the app reserves a rect for it and
+//! calls [`Editor::place`] every frame. Several editors can sit side by
+//! side in a scrolling dock: `place` takes a clip rect, and the part
+//! outside it is cut away (a clipping container), not drawn over the
+//! app.
 //!
 //! ```ignore
 //! // Once, after the plugin is up (stave-host's split Controller):
@@ -22,35 +23,53 @@
 //! editor.place(at, Some(dock), ctx.screen_rect().height() as f64, true);
 //! ```
 //!
-//! **Main thread only.** AppKit and both plugin formats pin GUI calls to
-//! the main thread; [`Editor`] is not `Send`.
+//! **Main thread only.** AppKit, a window's own thread on Windows, and
+//! both plugin formats pin GUI calls to the main thread; [`Editor`] is
+//! not `Send`.
 //!
 //! **Teardown.** Dropping an [`Editor`] detaches and releases the
 //! plugin's view in spec order; drop it before the plugin instance.
 //!
-//! Off macOS every `open_*` returns [`EditorError::Unsupported`].
+//! Elsewhere (Linux) every `open_*` returns
+//! [`EditorError::Unsupported`]: an X11 editor lives on the host's run
+//! loop (VST3 `IRunLoop`, CLAP `timer-support` and `posix-fd-support`),
+//! which no host here offers yet.
 //!
 //! ```text
-//! geometry.rs     Rect, fit_centered, and the clip/view frame math
-//! parent.rs       parent_view: the window's root NSView
+//! editor.rs       Editor: open, size, place, teardown order
+//! plugin/         the format's half: a VST3 view, a CLAP GUI
+//! surface.rs      Surface: the platform's half, one of
+//!   macos/          Views: two NSViews
+//!   windows/        ChildWindows: two child windows, and the scale
+//!   unsupported.rs  Nowhere: nothing embeds
+//! geometry.rs     Rect, fit_centered, the placement and scale math
+//! parent.rs       parent_view: the window's root NSView, or its HWND
 //! error.rs        EditorError
-//! macos/          Editor: the NSViews, VST3 and CLAP
-//! unsupported.rs  Editor elsewhere: never opens
 //! ```
 
+mod editor;
 mod error;
 mod geometry;
 mod parent;
+mod plugin;
+mod surface;
 
 #[cfg(target_os = "macos")]
 mod macos;
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 mod unsupported;
+#[cfg(windows)]
+mod windows;
 
+/// This platform's [`Surface`](surface::Surface).
+#[cfg(target_os = "macos")]
+type Native = macos::Views;
+#[cfg(windows)]
+type Native = windows::ChildWindows;
+#[cfg(not(any(target_os = "macos", windows)))]
+type Native = unsupported::Nowhere;
+
+pub use editor::Editor;
 pub use error::EditorError;
 pub use geometry::{fit_centered, Rect};
-#[cfg(target_os = "macos")]
-pub use macos::Editor;
 pub use parent::parent_view;
-#[cfg(not(target_os = "macos"))]
-pub use unsupported::Editor;

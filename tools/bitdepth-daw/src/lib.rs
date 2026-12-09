@@ -20,6 +20,7 @@ pub mod channel_strip;
 #[cfg(test)]
 mod channel_strip_test;
 pub mod chat;
+pub mod console;
 pub mod crash;
 pub mod develop;
 pub mod device;
@@ -44,6 +45,7 @@ pub mod processors;
 pub mod projects;
 pub mod quit;
 pub mod rig;
+pub mod run_loop;
 pub mod safe_mode;
 pub mod session;
 pub mod settings;

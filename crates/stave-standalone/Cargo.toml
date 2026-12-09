@@ -14,10 +14,12 @@ description = "Run a stave plugin as its own app: audio device I/O, MIDI input, 
 [dependencies]
 stave-core.workspace = true
 stave-face.workspace = true
+# MIDI input on each system's own API: the framework's code.
+stave-midi.workspace = true
 # Audio device I/O on CoreAudio, WASAPI and ALSA (PipeWire and JACK
 # through their ALSA plugins): three backends of thousands of lines each,
 # already the workspace's audio layer (stave-play). The one dependency
-# the standalone takes; MIDI input is our own code (src/midi).
+# the standalone takes from outside the workspace.
 cpal = "0.15"
 
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -28,9 +30,6 @@ stave-ui-win32.workspace = true
 
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 stave-ui-x11.workspace = true
-# ALSA sequencer MIDI input: the binding cpal already builds on Linux
-# (the same version), not a new dependency.
-alsa = "0.9"
 
 [lints]
 workspace = true

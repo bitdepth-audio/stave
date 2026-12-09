@@ -150,6 +150,14 @@ PLIST
   codesign --sign - --force --deep --timestamp=none "$path" >/dev/null 2>&1 || true
 }
 
+# windows_sign <file>: Authenticode-sign it with the .pfx STAVE_WIN_SIGN_CERT
+# names (its password in STAVE_WIN_SIGN_PASSWORD), timestamped so the
+# signature outlives the certificate. signtool must be on PATH.
+windows_sign() {
+  signtool sign /fd sha256 /tr http://timestamp.digicert.com /td sha256 \
+    /f "$STAVE_WIN_SIGN_CERT" /p "${STAVE_WIN_SIGN_PASSWORD:-}" "$1"
+}
+
 # fresh_install <bundle> <dest-dir>: remove, then copy. Never cp -R over
 # an installed bundle — a running host that has it mapped gets its vnode
 # poisoned and macOS SIGKILLs every later loader (exit 137).

@@ -1,56 +1,61 @@
-//! [`Editor`] off macOS: never opens. Embedding there waits on a native
-//! child window of the app's surface (an HWND, an X11 window); the API
-//! is the same, so apps build everywhere and show no editor.
+//! The [`Surface`] where embedding is not built (Linux): there is none.
+//! An X11 editor lives on the host's run loop (VST3 `IRunLoop`, CLAP
+//! `timer-support` and `posix-fd-support`), which no host here offers
+//! yet; [`Editor`](crate::Editor) is the same type, so apps build
+//! everywhere and its `open_*` say [`EditorError::Unsupported`].
 
+use std::cell::Cell;
+use std::convert::Infallible;
 use std::ffi::c_void;
 
-use stave_vst3_sys::FUnknown;
-
+use crate::plugin::Plugin;
+use crate::surface::{Embedding, Surface};
 use crate::{EditorError, Rect};
 
-/// Never constructed off macOS (see the macOS docs for the API).
-pub struct Editor {
-    _never: std::convert::Infallible,
-    /// Not `Send`, as on macOS.
-    _main_thread: std::marker::PhantomData<*mut ()>,
-}
+/// Never made.
+pub(crate) struct Nowhere(Infallible);
 
-impl Editor {
-    /// Always [`EditorError::Unsupported`].
-    ///
-    /// # Safety
-    /// None needed; the contract matches macOS's.
-    pub unsafe fn open_vst3(
-        _owner: *mut FUnknown,
-        _parent: *mut c_void,
-    ) -> Result<Editor, EditorError> {
+impl Surface for Nowhere {
+    const EMBEDDING: Option<Embedding> = None;
+
+    type Placement = Infallible;
+
+    unsafe fn new(_parent: *mut c_void, _plugin: &Plugin) -> Result<Self, EditorError> {
         Err(EditorError::Unsupported)
     }
 
-    /// Always [`EditorError::Unsupported`].
-    ///
-    /// # Safety
-    /// None needed; the contract matches macOS's.
-    pub unsafe fn open_clap(
-        _plugin: *const clap_sys::plugin::clap_plugin,
-        _parent: *mut c_void,
-    ) -> Result<Editor, EditorError> {
-        Err(EditorError::Unsupported)
+    fn host(&self) -> *mut c_void {
+        match self.0 {}
     }
 
-    pub fn size(&self) -> (f64, f64) {
-        match self._never {}
+    fn attached(&self, _plugin: &Plugin) {
+        match self.0 {}
     }
 
-    pub fn take_resize(&self) -> Option<(f64, f64)> {
-        match self._never {}
+    fn points(&self, _plugin: &Plugin) -> (f64, f64) {
+        match self.0 {}
     }
 
-    pub fn place(&self, _at: Rect, _clip: Option<Rect>, _window_height: f64, _visible: bool) {
-        match self._never {}
+    fn placement(
+        &self,
+        _plugin: &Plugin,
+        _natural: &Cell<(f64, f64)>,
+        _at: Rect,
+        _clip: Option<Rect>,
+        _window_height: f64,
+    ) -> Option<Infallible> {
+        match self.0 {}
     }
 
-    pub fn screen_rect(&self) -> Option<Rect> {
-        match self._never {}
+    fn apply(&self, placement: Infallible) {
+        match placement {}
+    }
+
+    fn set_hidden(&self, _hidden: bool) {
+        match self.0 {}
+    }
+
+    fn screen_rect(&self) -> Option<Rect> {
+        match self.0 {}
     }
 }

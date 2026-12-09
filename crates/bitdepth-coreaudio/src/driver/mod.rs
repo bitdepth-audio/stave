@@ -72,14 +72,18 @@ impl<E: DriverEngine> Driver<E> {
         })
     }
 
-    /// Stop any running stream and start one with exactly `config`. On
-    /// error the driver is stopped and keeps the engine.
+    /// Stop any running stream and start one with `config`, or with as
+    /// much of it as the devices accept: the output's own rate where it
+    /// refuses `config`'s, the nearest buffer size it supports, and no
+    /// input where the input cannot run at the output's rate (compare
+    /// [`Driver::status`] with [`Driver::wanted`] to see what was given
+    /// up). On error the driver is stopped and keeps the engine.
     pub fn open(&mut self, config: StreamConfig) -> Result<()> {
         if self.lent {
             return Err(Error::EngineLent);
         }
         self.wanted = Some(config);
-        self.start(config)
+        self.start_adjusted(config)
     }
 
     /// Stop the stream (if any) and take the engine back. Every device
@@ -122,7 +126,9 @@ impl<E: DriverEngine> Driver<E> {
     ///
     /// Re-selecting a specific device when it is plugged back in is the
     /// app's call (watch for `DevicesChanged` and match
-    /// [`DeviceInfo::uid`](crate::DeviceInfo::uid)).
+    /// [`DeviceInfo::uid`](crate::DeviceInfo::uid), which on Windows and
+    /// Linux is the device's name: one of two identical interfaces
+    /// cannot be told from the other there).
     pub fn poll_events(&mut self) -> Vec<DeviceEvent> {
         if self.lent {
             return Vec::new();
@@ -209,6 +215,13 @@ impl<E: DriverEngine> Driver<E> {
         &self.status
     }
 
+    /// The configuration last asked for with `open` or `switch` (its
+    /// rate following the clock's since), which the running one may
+    /// differ from: see [`Driver::open`]. `None` once closed.
+    pub fn wanted(&self) -> Option<&StreamConfig> {
+        self.wanted.as_ref()
+    }
+
     /// The running stream (for its latency, overloads and channels).
     pub fn stream(&self) -> Option<&Stream> {
         self.stream.as_ref()
@@ -237,8 +250,8 @@ impl<E: DriverEngine> Driver<E> {
         Ok(())
     }
 
-    /// `start`, retrying with the device's own rate or a buffer size it
-    /// supports when it refuses `config`'s.
+    /// `start`, retrying with what `adjust` gives up each time the
+    /// devices refuse.
     fn start_adjusted(&mut self, mut config: StreamConfig) -> Result<()> {
         loop {
             match self.start(config) {

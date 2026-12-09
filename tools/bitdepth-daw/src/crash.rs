@@ -394,15 +394,7 @@ impl Offer {
         if !send {
             return None;
         }
-        let shown = std::process::Command::new("/usr/bin/open")
-            .arg("-R")
-            .arg(&path)
-            .status();
-        match shown {
-            Ok(s) if s.success() => None,
-            Ok(s) => Some(format!("could not show {} ({s})", path.display())),
-            Err(e) => Some(format!("could not show {}: {e}", path.display())),
-        }
+        crate::finder::reveal(&path).err()
     }
 }
 

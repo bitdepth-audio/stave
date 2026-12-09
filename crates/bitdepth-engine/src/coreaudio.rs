@@ -13,8 +13,8 @@ const MAX_DEVICE_CHANNELS: usize = 64;
 
 impl DriverEngine for AudioEngine {
     /// Reconfigure to the stream's rate and buffer size (blocks prepared
-    /// up to at least `RENDER_BLOCK`, for renders), then move every
-    /// worker into the stream's workgroup with its realtime policy.
+    /// up to at least `RENDER_BLOCK`, for renders), then make every
+    /// worker realtime the stream's way (on macOS, in its workgroup).
     fn attach(&mut self, stream: &Stream) {
         self.reconfigure(
             stream.sample_rate(),

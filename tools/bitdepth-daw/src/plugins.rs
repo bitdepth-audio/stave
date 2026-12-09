@@ -24,29 +24,6 @@ use bitdepth_plugins::{EditorOwner, Insert as Loaded, InsertControl, PluginInfo}
 use crate::processors::{NotesWriter, Sequenced, Timed, TimedExpr};
 use crate::session::{ExprKind, Insert, Kind, Track};
 
-/// Keep asynchronous plugin loaders moving when the studio runs without a window.
-pub fn service_run_loop(period: Duration) {
-    let start = Instant::now();
-    #[cfg(target_os = "macos")]
-    {
-        #[link(name = "CoreFoundation", kind = "framework")]
-        unsafe extern "C" {
-            static kCFRunLoopDefaultMode: *const std::ffi::c_void;
-            fn CFRunLoopRunInMode(
-                mode: *const std::ffi::c_void,
-                seconds: f64,
-                return_after_source: u8,
-            ) -> i32;
-        }
-        // SAFETY: the CLI owner thread services its own run loop using CoreFoundation's static mode.
-        unsafe {
-            CFRunLoopRunInMode(kCFRunLoopDefaultMode, period.as_secs_f64(), 0);
-        }
-    }
-    // A run loop without sources may return immediately.
-    thread::sleep(period.saturating_sub(start.elapsed()));
-}
-
 /// Plugin parameters a lane can automate (each one costs a lane).
 pub const AUTOMATABLE: usize = 256;
 /// How long a removed plugin's control outlives its processor's retirement.
@@ -343,7 +320,7 @@ impl PluginHost {
         let installed = catalog
             .iter()
             .find(|p| id.as_ref() == Ok(&p.id))
-            .ok_or("not installed on this Mac")?;
+            .ok_or("not installed on this computer")?;
         let build = from.map(|b| PluginInfo {
             id: bitdepth_plugins::PluginId::Bundle(b.to_path_buf()),
             ..installed.clone()

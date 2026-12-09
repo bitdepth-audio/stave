@@ -9,15 +9,44 @@ use crate::session::{Kind, Monitor, PluginInput};
 use crate::studio::*;
 
 /// Claim the studio's port before touching its most recent project or opening an audio device.
+/// Port 0 asks the system for a free one ([`announcement`] says which).
 pub fn listen(port: u16) -> Result<TcpListener, String> {
     TcpListener::bind(("127.0.0.1", port))
         .map_err(|e| format!("could not listen on 127.0.0.1:{port}: {e}"))
 }
 
+/// The API's address on this machine, up to the port.
+const LOCAL: &str = "http://127.0.0.1:";
+/// What a Bloom prints, on a line of its own, once its API answers: the
+/// address follows.
+const ANNOUNCEMENT: &str = "Bloom engine API at ";
+
+/// The line that says the API answers at `addr` ([`serve`]'s). With
+/// `--port 0` the system picks the port, and this line is how whoever
+/// started Bloom learns it ([`announced_port`]).
+pub fn announcement(addr: &str) -> String {
+    format!("{ANNOUNCEMENT}{addr}")
+}
+
+/// The port a starting Bloom has said its API answers at, from what it
+/// has printed so far: `None` until that whole line is there. A parent
+/// that reads this from its own child's output, and sees the child still
+/// running, knows the port is that child's and that it is serving.
+pub fn announced_port(printed: &str) -> Option<u16> {
+    let whole = &printed[..=printed.rfind('\n')?];
+    whole.lines().find_map(|line| {
+        line.trim_end()
+            .strip_prefix(ANNOUNCEMENT)?
+            .strip_prefix(LOCAL)?
+            .parse()
+            .ok()
+    })
+}
+
 /// Serve the API in the background on the listener reserved at launch; returns its address.
 pub fn serve(st: &Shared, listener: TcpListener) -> Result<String, String> {
     let addr = format!(
-        "http://127.0.0.1:{}",
+        "{LOCAL}{}",
         listener.local_addr().map_err(|e| e.to_string())?.port()
     );
     let api = st.clone();
@@ -946,6 +975,32 @@ fn clip(st: &Shared, q: Query<'_>) -> Result<(), Refusal> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_parent_reads_the_port_from_the_whole_announcement_line_only() {
+        let listener = listen(0).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        assert_ne!(port, 0, "port 0 asks the system for a free one");
+        let line = announcement(&format!("{LOCAL}{port}"));
+        assert_eq!(line, format!("Bloom engine API at http://127.0.0.1:{port}"));
+        let printed = format!("installed 3 Bitdepth plugins\n{line}");
+        assert_eq!(
+            announced_port(&printed),
+            None,
+            "the line is still being written"
+        );
+        assert_eq!(announced_port(&format!("{printed}\n")), Some(port));
+        assert_eq!(announced_port(&format!("{printed}\r\nmore")), Some(port));
+        assert_eq!(announced_port(""), None);
+        assert_eq!(
+            announced_port("Bloom engine API at http://127.0.0.1:x\n"),
+            None
+        );
+        assert_eq!(
+            announced_port("error: could not listen on 127.0.0.1:7350\n"),
+            None
+        );
+    }
 
     #[test]
     fn a_web_page_is_not_a_local_caller() {

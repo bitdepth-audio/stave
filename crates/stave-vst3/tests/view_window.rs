@@ -4,7 +4,9 @@
 //! frame's `IRunLoop` with a descriptor handler and a timer, the host's
 //! timer pumps it, and `removed` leaves the loop and the window; on
 //! Windows `attached` with an `HWND` makes a child window and `removed`
-//! destroys it. (macOS: the Cocoa real-window tests.)
+//! destroys it, and a host that says the content scale gets a view (and
+//! a window) of the new size, asked for through its frame. (macOS: the
+//! Cocoa real-window tests.)
 //!
 //! Without `DISPLAY` the Linux test passes vacuously, unless
 //! `STAVE_REQUIRE_DISPLAY` is set (CI sets it).
@@ -485,6 +487,119 @@ mod win32 {
                 GetWindow(parent, GW_CHILD).is_null(),
                 "the face's window is gone"
             );
+            rig.release();
+            DestroyWindow(parent);
+        }
+    }
+
+    /// A host frame that records the size a view asks it for.
+    #[repr(C)]
+    struct Frame {
+        vtbl: *const IPlugFrameVtbl,
+        asked: std::cell::Cell<Option<(i32, i32)>>,
+    }
+
+    unsafe extern "C" fn frame_query_interface(
+        _this: *mut FUnknown,
+        _iid: *const Tuid,
+        obj: *mut *mut c_void,
+    ) -> Tresult {
+        unsafe { *obj = ptr::null_mut() };
+        K_NO_INTERFACE
+    }
+
+    unsafe extern "C" fn frame_count(_this: *mut FUnknown) -> u32 {
+        1
+    }
+
+    unsafe extern "C" fn frame_resize_view(
+        this: *mut FUnknown,
+        _view: *mut FUnknown,
+        size: *mut ViewRect,
+    ) -> Tresult {
+        unsafe {
+            let r = &*size;
+            (*this.cast::<Frame>())
+                .asked
+                .set(Some((r.right - r.left, r.bottom - r.top)));
+        }
+        K_RESULT_OK
+    }
+
+    static FRAME_VTBL: IPlugFrameVtbl = IPlugFrameVtbl {
+        query_interface: frame_query_interface,
+        add_ref: frame_count,
+        release: frame_count,
+        resize_view: frame_resize_view,
+    };
+
+    #[test]
+    fn a_view_paints_at_the_content_scale_its_host_says() {
+        unsafe {
+            let class = wide("STATIC");
+            let parent = CreateWindowExW(
+                0,
+                class.as_ptr(),
+                ptr::null(),
+                WS_OVERLAPPEDWINDOW,
+                0,
+                0,
+                800,
+                800,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+            );
+            assert!(!parent.is_null());
+            let rig = Rig::new();
+            let vt = rig.vt();
+            let frame = Frame {
+                vtbl: &FRAME_VTBL,
+                asked: std::cell::Cell::new(None),
+            };
+            let frame_ptr = (&raw const frame).cast_mut().cast::<FUnknown>();
+            assert_eq!((vt.set_frame)(rig.view, frame_ptr), K_RESULT_OK);
+
+            let mut scale: *mut c_void = ptr::null_mut();
+            assert_eq!(
+                (vt.query_interface)(rig.view, &IID_IPLUG_VIEW_CONTENT_SCALE_SUPPORT, &mut scale),
+                K_RESULT_OK,
+                "the view supports a content scale"
+            );
+            let scale = scale.cast::<FUnknown>();
+            let svt = &*(*scale.cast::<RawObj<IPlugViewContentScaleSupportVtbl>>()).vtbl;
+            let mut back: *mut c_void = ptr::null_mut();
+            assert_eq!(
+                (svt.query_interface)(scale, &IID_IPLUG_VIEW, &mut back),
+                K_RESULT_OK
+            );
+            assert_eq!(back.cast(), rig.view, "one object, two interfaces");
+            (vt.release)(rig.view);
+
+            assert_eq!((svt.set_content_scale_factor)(scale, 1.0), K_RESULT_OK);
+            let natural = rig.size();
+            assert_eq!(frame.asked.take(), Some(natural));
+            assert_eq!(
+                (vt.attached)(rig.view, parent, c"HWND".as_ptr()),
+                K_RESULT_OK
+            );
+            assert_eq!((svt.set_content_scale_factor)(scale, 2.0), K_RESULT_OK);
+            let doubled = (natural.0 * 2, natural.1 * 2);
+            assert_eq!(rig.size(), doubled, "twice the pixels per point");
+            assert_eq!(frame.asked.take(), Some(doubled), "asked of the frame");
+            let mut r = RECT::default();
+            GetClientRect(GetWindow(parent, GW_CHILD), &mut r);
+            assert_eq!((r.right, r.bottom), doubled, "the window follows");
+            assert_eq!(
+                (svt.set_content_scale_factor)(scale, 0.0),
+                K_INVALID_ARGUMENT
+            );
+            assert_eq!(frame.asked.take(), None);
+
+            assert_eq!((vt.removed)(rig.view), K_RESULT_OK);
+            assert_eq!((vt.set_frame)(rig.view, ptr::null_mut()), K_RESULT_OK);
+            assert_eq!((svt.release)(scale), 1, "the view's own reference is left");
             rig.release();
             DestroyWindow(parent);
         }
