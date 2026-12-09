@@ -7,6 +7,31 @@
 //! the state forever (until `reset`). Finite values are untouched
 //! bit-for-bit — the check is the same two compares, arranged so a NaN
 //! fails them.
+//!
+//! **Which form a site takes.** [`flush`] and [`feedback`] (and their
+//! f64 twins) return the same value for every input; they differ in what
+//! the processor waits for. `flush` is a select: the value is not ready
+//! until both compares are, about 9 cycles on Apple Silicon. `feedback`
+//! is a branch predicted "kept": the value goes straight on, for a few
+//! more instructions. So the form is chosen by what the flushed value
+//! feeds:
+//!
+//! * [`feedback`] where the value is what the loop waits on: a state
+//!   that returns into itself within a few operations (a biquad's, a
+//!   one-pole's, an SVF's: the stage *is* that recursion and costs its
+//!   latency), the output of one section into the next of a series, or
+//!   a value that decides a data-dependent branch downstream (a section
+//!   in front of `tanh`).
+//! * [`flush`] everywhere else: where something longer bounds the loop
+//!   (a section after a `tanh` and a polynomial: its extra instructions
+//!   buy nothing), behind a delay line, and in any loop the compiler
+//!   vectorises across independent values (a call in the body stops it).
+//!
+//! Measured on an M1, cycles a sample, select against branch: a biquad
+//! 22.2 against 13.5, a one-pole 18.2 against 10.2, six bells in series
+//! 63.4 against 49.2; SmoothSat's two sections after its shaper 75.8
+//! against 84.9 the other way. A type used both ways offers both
+//! (`Biquad::tick` and `Biquad::tick_select`).
 
 /// If `|x|` is below this, treat as zero. about −400 dB — far below any audible or measurable floor — well below
 /// audible.
@@ -21,6 +46,44 @@ pub fn flush(x: f32) -> f32 {
         x
     } else {
         0.0
+    }
+}
+
+/// The zero a flushed value becomes, out of line and marked cold: the
+/// call keeps [`feedback`]'s test a branch the processor predicts.
+#[cold]
+#[inline(never)]
+fn flushed<T: Default>() -> T {
+    T::default()
+}
+
+/// [`flush`] for a value on a scalar feedback path (a filter's state
+/// from one sample to the next): the same value for every `x`, with
+/// the test a predicted branch instead of a select. A select waits for
+/// both compares before the state can feed the next sample, which adds
+/// their latency to a recursion that is nothing but latency; a branch
+/// predicted "kept" lets the state through at once and is wrong only
+/// when a tail crosses the floor. Not for a loop the compiler
+/// vectorises across independent values ([`flush`] there: a call in the
+/// loop body would stop it).
+#[inline]
+pub fn feedback(x: f32) -> f32 {
+    let a = x.abs();
+    if (DENORMAL_FLOOR..=f32::MAX).contains(&a) {
+        x
+    } else {
+        flushed()
+    }
+}
+
+/// [`feedback`]'s f64 twin, at [`flush64`]'s floor.
+#[inline]
+pub fn feedback64(x: f64) -> f64 {
+    let a = x.abs();
+    if (1.0e-30..=f64::MAX).contains(&a) {
+        x
+    } else {
+        flushed()
     }
 }
 
@@ -83,6 +146,42 @@ pub fn flush64(x: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The feedback forms are the flushes, bit for bit: across the
+    /// floor, at both zeros, at the ends of the scale and where the
+    /// value is not a number.
+    #[test]
+    fn feedback_is_flush_to_the_bit() {
+        let mut values = vec![0.0f64, -0.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY];
+        for floor in [f64::from(DENORMAL_FLOOR), 1.0e-30] {
+            for step in -4..=4 {
+                // The floor and its neighbours, either side and sign.
+                let near = f64::from_bits((floor.to_bits() as i64 + step) as u64);
+                values.extend([near, -near]);
+            }
+        }
+        values.extend([f64::from(f32::MAX), f64::MAX, f64::MIN_POSITIVE, 5e-324]);
+        let mut x = 1.0e-45f64;
+        while x < 1.0e40 {
+            values.extend([x, -x]);
+            x *= 1.7;
+        }
+        for x in values {
+            assert_eq!(feedback64(x).to_bits(), flush64(x).to_bits(), "{x:e}");
+            let narrow = x as f32;
+            assert_eq!(
+                feedback(narrow).to_bits(),
+                flush(narrow).to_bits(),
+                "{narrow:e}"
+            );
+        }
+        let floor = DENORMAL_FLOOR.to_bits();
+        for bits in floor - 4..=floor + 4 {
+            let x = f32::from_bits(bits);
+            assert_eq!(feedback(x).to_bits(), flush(x).to_bits(), "{x:e}");
+            assert_eq!(feedback(-x).to_bits(), flush(-x).to_bits(), "{x:e}");
+        }
+    }
 
     #[test]
     fn flush_zeroes_tiny_and_non_finite_and_keeps_the_rest_bit_exact() {

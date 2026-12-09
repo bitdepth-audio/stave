@@ -48,6 +48,9 @@ pub(crate) struct PoolShared {
     pub hook_gen: AtomicU64,
     /// Workers that ran the current generation's hook.
     pub hooked: AtomicUsize,
+    /// Nanoseconds the pool threads spent taking work since worker 0
+    /// last asked ([`Self::take_busy`]).
+    pub busy: CachePadded<AtomicU64>,
 }
 
 impl PoolShared {
@@ -64,7 +67,15 @@ impl PoolShared {
             hook: Mutex::new(hook),
             hook_gen: AtomicU64::new(1),
             hooked: AtomicUsize::new(0),
+            busy: CachePadded::new(AtomicU64::new(0)),
         }
+    }
+
+    /// The time the pool threads spent taking work since the last call
+    /// (a worker adds a stretch when it runs out of work, so one that
+    /// ends as the block does may be counted with the next).
+    pub(crate) fn take_busy(&self) -> Duration {
+        Duration::from_nanos(self.busy.swap(0, Ordering::Relaxed))
     }
 
     /// Whether every worker ran the current start hook.

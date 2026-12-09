@@ -67,10 +67,16 @@ objc2-app-kit = { version = "0.3", default-features = false, features = ["std", 
 
 # Windows: the atomic save's write-through rename, process liveness for
 # spool sweeping, the top bar's process CPU time, the local time in
-# backup names, the terminal a windowed program prints to and the
-# message queue a windowless run serves plugins from.
+# backup names, the terminal a windowed program prints to, the message
+# queue a windowless run serves plugins from, and the cores by kind.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
+
+# What the fader and the playlist cost a block (`cargo bench`, or `count`
+# under an instruction counter).
+[[bench]]
+name = "processors"
+harness = false
 
 [dev-dependencies]
 # The sequencer's blocks never allocate (tests/sequencer_blocks.rs).

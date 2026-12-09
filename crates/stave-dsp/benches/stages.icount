@@ -1,27 +1,50 @@
-# Instructions per sample of each stage in crates/stave-dsp/benches/stages.rs,
+# Instructions per sample of each entry in crates/stave-dsp/benches/stages.rs,
 # counted by scripts/icount.sh (cachegrind; 32768 minus 16384 samples).
 # Bless on x86_64 Ubuntu 24.04 (CI's runner, or a matching Linux host):
 #   scripts/icount.sh bless
 # valgrind-3.22.0 · glibc 2.39 · rustc 1.96.0 · x86_64
-biquad	38.66
-svf	28.64
-svf-swept	122.78
-oversampled2x	344.09
-oversampled4x	746.52
-oversampled8x	1081.96
-oversampled16x	1601.90
+biquad	40.68
+svf	34.65
+svf-swept	126.79
+oversampled2x	344.23
+oversampled4x	746.90
+oversampled8x	1083.01
+oversampled16x	1604.09
 fft-complex-1024	157.73
 fft-real-4096	112.53
 convolver-1k	278.02
 convolver-16k	625.13
 convolver-1k-direct	562.72
 convolver-96k	2424.32
-triode	219.78
+triode	194.78
 diode-clipper-newton	560.66
 diode-clipper-omega	392.36
-amp-chain	1573.47
-tape	24814.20
-boss-ds1	115990.02
-mxr-phase90	86808.65
+amp-chain	1475.49
+tape	24821.24
+boss-ds1	115459.49
+mxr-phase90	86787.82
 wavenet	40878.33
-moog-904a	296510.89
+moog-904a	294178.56
+strip	758.69
+main-limiter	922.64
+eq-6-bells	243.65
+eq-6-bells-silent	250.00
+compressor	235.66
+limiter-sample-peak	176.31
+lr4-pair	148.86
+delay-line	132.75
+envelope	40.66
+lag	18.64
+slew	10.18
+hysteresis	152.62
+smooth-sat	278.80
+nonlinear-rc	330.37
+triode-coupled	214.85
+one-pole	13.17
+delay-allpass	27.68
+noise	17.65
+tone-stack	36.67
+push-pull	412.94
+fdn	1813.69
+osc-saw	39.74
+adsr	17.65

@@ -127,8 +127,8 @@ impl Svf {
         let v3 = x - ic2;
         let v1 = self.a1 * ic1 + self.a2 * v3;
         let v2 = ic2 + self.a2 * ic1 + self.a3 * v3;
-        self.ic1eq = denormal::flush(2.0 * v1 - ic1);
-        self.ic2eq = denormal::flush(2.0 * v2 - ic2);
+        self.ic1eq = denormal::feedback(2.0 * v1 - ic1);
+        self.ic2eq = denormal::feedback(2.0 * v2 - ic2);
         (v1, v2)
     }
 }
@@ -156,8 +156,8 @@ impl Stage for Svf {
             let v3 = *s - ic2;
             let v1 = a1 * ic1 + a2 * v3;
             let v2 = ic2 + a2 * ic1 + a3 * v3;
-            ic1 = denormal::flush(2.0 * v1 - ic1);
-            ic2 = denormal::flush(2.0 * v2 - ic2);
+            ic1 = denormal::feedback(2.0 * v1 - ic1);
+            ic2 = denormal::feedback(2.0 * v2 - ic2);
             *s = v2;
         }
         self.ic1eq = ic1;

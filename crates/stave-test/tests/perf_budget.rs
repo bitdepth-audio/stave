@@ -3,8 +3,16 @@
 //! stage its cost taps say took the time; undeclared, it measures and
 //! never fails. Runs in any build through `perf::measure` (the mounted
 //! check skips debug builds), with budgets no build can meet or miss.
+//!
+//! These tests hold the report's logic, not this machine's speed: the
+//! clock they measure by (`PerfConfig::clock`) is the count of steps the
+//! plugin has burnt on this thread, a nanosecond a step. Timed by the
+//! machine, a busy one could make the half-way knob's short scan cost
+//! more than the full one's and the search keep the wrong value.
 
+use std::cell::Cell;
 use std::hint::black_box;
+use std::time::Duration;
 
 use stave::prelude::*;
 use stave_test::perf::{measure, PerfCase, PerfConfig, WORST_KNOBS};
@@ -24,6 +32,16 @@ impl Default for WorkParams {
             mix: FloatParam::new(ParamId(2), "Mix", Range::linear(0.0, 1.0)).default(1.0),
         }
     }
+}
+
+thread_local! {
+    /// Steps burnt on this thread: the tests' clock.
+    static STEPS: Cell<u64> = const { Cell::new(0) };
+}
+
+/// A nanosecond for every step burnt on this thread.
+fn steps_clock() -> Duration {
+    Duration::from_nanos(STEPS.with(Cell::get))
 }
 
 /// Burns `1 + 399 × work` steps a sample inside a stage called `burn`.
@@ -70,6 +88,7 @@ impl<const DECLARED: bool> Plugin for Burner<DECLARED> {
                     }
                     *y = acc;
                 }
+                STEPS.with(|s| s.set(s.get() + u64::from(steps) * frames as u64));
             }
         });
     }
@@ -83,6 +102,7 @@ fn quick() -> PerfConfig {
         scan_warmup_blocks: 1,
         scan_seconds: 0.03,
         stage_seconds: 0.03,
+        clock: steps_clock,
         ..PerfConfig::default()
     }
 }
@@ -110,16 +130,20 @@ fn over_budget_names_the_case_the_worst_knobs_and_the_hotspot() {
         "{:?}",
         worst.set
     );
-    assert!(worst.ns_per_sample_per_channel > report.rows[0].ns_per_sample_per_channel);
+    // A step is a nanosecond: one a sample at the defaults, 400 at the
+    // worst knobs, the same on every repeat.
+    assert_eq!(report.rows[0].ns_per_sample_per_channel, 1.0);
+    assert_eq!(report.rows[0].ns_per_frame, 2.0);
+    assert_eq!(worst.ns_per_sample_per_channel, 400.0);
+    assert_eq!(worst.spread_percent, 0.0);
     assert_eq!(worst.stages.first().map(|s| s.name.as_str()), Some("burn"));
     let verdict = report
         .verdict()
         .expect("0.001 ns a sample is over any machine");
     for needle in [
         "over its CPU budget",
-        "DEFAULTS",
-        WORST_KNOBS,
-        "Work=1",
+        "DEFAULTS costs 1.0 ns (100000% of budget, spread 0%)",
+        "WORST KNOBS costs 400.0 ns (40000000% of budget, spread 0%) at Work=1",
         "hotspot: burn",
     ] {
         assert!(
@@ -150,9 +174,11 @@ fn undeclared_reports_and_never_fails() {
         }],
         &quick(),
     );
-    assert!(report
+    let cost: Vec<(&str, f64)> = report
         .rows
         .iter()
-        .all(|r| r.ns_per_sample_per_channel > 0.0));
+        .map(|r| (r.name.as_str(), r.ns_per_sample_per_channel))
+        .collect();
+    assert_eq!(cost, [("HOT", 400.0), (WORST_KNOBS, 400.0)]);
     assert!(report.verdict().is_none(), "no budget, no failure");
 }
