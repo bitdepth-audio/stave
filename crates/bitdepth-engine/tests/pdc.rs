@@ -3,7 +3,7 @@
 
 mod common;
 
-use bitdepth_engine::{Engine, EngineConfig, ExecMode, Gain, GraphDesc, NodeId, WaitStrategy};
+use bitdepth_engine::{Engine, EngineConfig, ExecMode, Gain, GraphDesc, NodeId};
 use common::{render, Latent, Noise};
 
 /// src → latent(L) → sum;  src → gain(-1) → sum.
@@ -47,13 +47,7 @@ fn null_across_blocks() {
 
 #[test]
 fn null_parallel() {
-    null_test(
-        ExecMode::Parallel {
-            workers: 3,
-            wait: WaitStrategy::Spin,
-        },
-        129,
-    );
+    null_test(ExecMode::Parallel { workers: 3 }, 129);
 }
 
 #[test]

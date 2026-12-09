@@ -8,7 +8,6 @@ use std::time::Duration;
 use crossbeam_utils::CachePadded;
 
 use super::fan_out::FanOut;
-use super::WaitStrategy;
 use crate::Schedule;
 
 #[cfg(target_os = "macos")]
@@ -98,9 +97,6 @@ pub(crate) struct PoolShared {
     pub sleeping: Box<[CachePadded<AtomicBool>]>,
     /// Per pool worker: its thread handle, for unpark.
     pub threads: Box<[OnceLock<Thread>]>,
-    pub wait: WaitStrategy,
-    /// Last block period in nanoseconds (scales spin windows).
-    pub period_ns: AtomicU64,
     /// The fan-out job slot processors' `TaskPool::run` publishes into.
     pub fan: FanOut,
     /// The current start hook. Locked only off the audio path: by
@@ -113,7 +109,7 @@ pub(crate) struct PoolShared {
 
 impl PoolShared {
     /// Control block for `workers` pool threads (not counting worker 0).
-    pub(crate) fn new(workers: usize, wait: WaitStrategy, hook: Hook) -> Self {
+    pub(crate) fn new(workers: usize, hook: Hook) -> Self {
         Self {
             current: AtomicPtr::new(std::ptr::null_mut()),
             in_block: CachePadded::new(AtomicUsize::new(0)),
@@ -127,8 +123,6 @@ impl PoolShared {
                 .map(|_| CachePadded::new(AtomicBool::new(false)))
                 .collect(),
             threads: (0..workers).map(|_| OnceLock::new()).collect(),
-            wait,
-            period_ns: AtomicU64::new(0),
             fan: FanOut::new(),
             hook: Mutex::new(hook),
             hook_gen: AtomicU64::new(1),
@@ -181,15 +175,12 @@ impl PoolShared {
         }
     }
 
-    /// Announce `n` new ready items: bump the sequence, and with a parking
-    /// strategy wake sleeping workers in a single broadcast syscall on macOS.
+    /// Announce `n` new ready items: bump the sequence and wake sleeping
+    /// workers, in a single broadcast syscall on macOS.
     /// Never allocates.
     #[inline]
     pub(crate) fn signal(&self, n: usize) {
         self.work_seq.fetch_add(1, Ordering::SeqCst);
-        if !self.wait.parks() {
-            return;
-        }
         #[cfg(target_os = "macos")]
         {
             if self.sleepers.load(Ordering::SeqCst) > 0 {

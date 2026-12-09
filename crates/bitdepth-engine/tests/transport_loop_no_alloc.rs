@@ -8,7 +8,7 @@ use assert_no_alloc::{assert_no_alloc, AllocDisabler};
 use bitdepth_engine::automation::{Lane, Point};
 use bitdepth_engine::{
     AudioEngine, ClipPlayer, Engine, EngineConfig, Event, EventKind, ExecMode, Gain, GraphDesc,
-    NodeId, TransportCommand, WaitStrategy,
+    NodeId, TransportCommand,
 };
 use common::ramp;
 
@@ -77,12 +77,6 @@ fn run(exec: ExecMode) {
 #[test]
 fn looping_never_allocates() {
     run(ExecMode::Serial);
-    run(ExecMode::Parallel {
-        workers: 4,
-        wait: WaitStrategy::Spin,
-    });
-    run(ExecMode::Parallel {
-        workers: 3,
-        wait: WaitStrategy::Park,
-    });
+    run(ExecMode::Parallel { workers: 4 });
+    run(ExecMode::Parallel { workers: 3 });
 }

@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use bitdepth_engine::automation::{Lane, Point};
 use bitdepth_engine::{
     AudioEngine, ClipPlayer, Engine, EngineConfig, EngineHandle, Event, EventKind, ExecMode, Gain,
-    GraphDesc, NodeId, ProcessContext, Processor, TransportCommand, WaitStrategy,
+    GraphDesc, NodeId, ProcessContext, Processor, TransportCommand,
 };
 use common::{looped_positions, ramp};
 
@@ -305,14 +305,14 @@ fn mixed_run(exec: ExecMode) -> Vec<f32> {
 fn parallel_equals_serial_while_looping() {
     let serial = mixed_run(ExecMode::Serial);
     assert!(serial.iter().any(|x| *x != 0.0));
-    for wait in [WaitStrategy::Spin, WaitStrategy::Park] {
-        let parallel = mixed_run(ExecMode::Parallel { workers: 4, wait });
+    for workers in [2, 4] {
+        let parallel = mixed_run(ExecMode::Parallel { workers });
         assert!(
             serial
                 .iter()
                 .zip(&parallel)
                 .all(|(a, b)| a.to_bits() == b.to_bits()),
-            "{wait:?}"
+            "{workers} workers"
         );
     }
 }

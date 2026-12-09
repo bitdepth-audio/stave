@@ -51,7 +51,7 @@ pub use engine::{
     AudioEngine, Engine, EngineConfig, EngineHandle, ExecMode, SubmitError, TransportCommand,
 };
 pub use event::{Event, EventKind};
-pub use exec::{ThreadHooks, WaitStrategy};
+pub use exec::ThreadHooks;
 pub use graph::{
     compile, CompileEnv, CompileError, CompileReport, Compiled, Edge, GraphDesc, Layout, NodeDesc,
     NodeId,

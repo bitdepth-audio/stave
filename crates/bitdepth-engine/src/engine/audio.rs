@@ -28,7 +28,7 @@ pub(super) struct Pool {
 ///
 /// The thread calling [`AudioEngine::process`] is worker 0. In steady
 /// state `process` does not allocate, free, lock or make syscalls (except
-/// waking parked workers under a parking [`crate::WaitStrategy`]).
+/// waking parked workers in [`ExecMode::Parallel`]).
 pub struct AudioEngine {
     pub(super) sample_rate: f64,
     pub(super) max_block: usize,
@@ -59,10 +59,9 @@ impl AudioEngine {
     ) -> Self {
         let pool = match cfg.exec {
             ExecMode::Serial => None,
-            ExecMode::Parallel { workers, wait } => {
+            ExecMode::Parallel { workers } => {
                 let shared = Arc::new(PoolShared::new(
                     workers.max(1) - 1,
-                    wait,
                     cfg.hooks.on_worker_start.clone(),
                 ));
                 let workers = spawn_workers(&shared, cfg.max_channels);
@@ -164,12 +163,6 @@ impl AudioEngine {
                 catch_unwind(AssertUnwindSafe(|| run_serial(s, scratch))).is_err()
             }
             Some(p) => {
-                if matches!(p.shared.wait, crate::WaitStrategy::SpinThenPark { .. }) {
-                    let period = (n as f64 / self.sample_rate * 1e9) as u64;
-                    p.shared
-                        .period_ns
-                        .store(period, std::sync::atomic::Ordering::Relaxed);
-                }
                 run_parallel(s, &p.shared, &mut self.scratch);
                 p.shared.faulted.load(std::sync::atomic::Ordering::Acquire)
             }

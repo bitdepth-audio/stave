@@ -17,8 +17,6 @@ use crate::prefs::DeviceChoice;
 use bitdepth_coreaudio::{
     default_device, devices, DeviceEvent, DeviceInfo, Driver, DriverStatus, StreamConfig,
 };
-#[cfg(not(target_arch = "wasm32"))]
-use bitdepth_engine::WaitStrategy;
 use bitdepth_engine::{AudioEngine, Engine, EngineConfig, EngineHandle, ExecMode};
 
 /// `--no-audio`: every device this run opens is the silent offline clock.
@@ -137,10 +135,7 @@ impl Device {
             cpus.clamp(1, 4)
         };
         let exec = if workers > 1 {
-            ExecMode::Parallel {
-                workers,
-                wait: WaitStrategy::Park,
-            }
+            ExecMode::Parallel { workers }
         } else {
             ExecMode::Serial
         };

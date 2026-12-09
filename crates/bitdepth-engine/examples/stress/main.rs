@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 use bitdepth_coreaudio::{default_device, Driver, DriverStatus, StreamConfig};
 use bitdepth_engine::{
     ring, AudioEngine, ClipPlayer, DiskWriter, Engine, EngineConfig, ExecMode, Gain, GraphDesc,
-    MeterTap, NodeId, PeakMeter, RecordStats, RecordTap, TakeFile, TransportCommand, WaitStrategy,
+    MeterTap, NodeId, PeakMeter, RecordStats, RecordTap, TakeFile, TransportCommand,
 };
 
 use plugin::Strip;
@@ -41,7 +41,7 @@ fn args() -> Result<Args, String> {
         frames: 64,
         seconds: 20.0,
         stages: 4,
-        mode: "spin-yield".into(),
+        mode: "parallel".into(),
         workers: 4,
         out: std::env::temp_dir().join("bitdepth-stress"),
         monitor: 0.0,
@@ -60,7 +60,7 @@ fn args() -> Result<Args, String> {
             "--out" => a.out = v()?.into(),
             "--monitor" => a.monitor = v()?.parse().map_err(|_| "--monitor: gain")?,
             "-h" | "--help" => {
-                println!("stress [--tracks 100] [--play 0] [--frames 64] [--seconds 20] [--stages 4] [--mode serial|spin|spin-yield|hybrid|park] [--workers 4] [--out DIR] [--monitor 0.0]");
+                println!("stress [--tracks 100] [--play 0] [--frames 64] [--seconds 20] [--stages 4] [--mode serial|parallel] [--workers 4] [--out DIR] [--monitor 0.0]");
                 std::process::exit(0);
             }
             other => return Err(format!("unknown argument {other}")),
@@ -70,18 +70,13 @@ fn args() -> Result<Args, String> {
 }
 
 fn exec(a: &Args) -> Result<ExecMode, String> {
-    let wait = match a.mode.as_str() {
-        "serial" => return Ok(ExecMode::Serial),
-        "spin" => WaitStrategy::Spin,
-        "spin-yield" => WaitStrategy::SpinYield,
-        "hybrid" => WaitStrategy::HYBRID,
-        "park" => WaitStrategy::Park,
-        m => return Err(format!("unknown --mode {m}")),
-    };
-    Ok(ExecMode::Parallel {
-        workers: a.workers.max(1),
-        wait,
-    })
+    match a.mode.as_str() {
+        "serial" => Ok(ExecMode::Serial),
+        "parallel" => Ok(ExecMode::Parallel {
+            workers: a.workers.max(1),
+        }),
+        m => Err(format!("unknown --mode {m}")),
+    }
 }
 
 /// The session: input → per track (record → strip → meter) → master → out,

@@ -6,7 +6,7 @@
 //! CoreAudio output device through `bitdepth_coreaudio::Driver`.
 //!
 //! Example:
-//! `cargo run --release -p bitdepth-daw --example plugin_stress -- --plugin "Archetype Nolly X" --tracks 100 --frames 128 --mode hybrid`
+//! `cargo run --release -p bitdepth-daw --example plugin_stress -- --plugin "Archetype Nolly X" --tracks 100 --frames 128`
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -15,7 +15,7 @@ use bitdepth_coreaudio::{default_device, Driver, DriverStatus, StreamConfig};
 use bitdepth_daw::plugins::service_run_loop;
 use bitdepth_engine::{
     AudioEngine, ClipPlayer, Engine, EngineConfig, ExecMode, Gain, GraphDesc, NodeId,
-    TransportCommand, WaitStrategy,
+    TransportCommand,
 };
 use bitdepth_plugins::{scan, Format, Insert, InsertControl, Kind, PluginId, PluginInfo};
 
@@ -41,7 +41,7 @@ fn parse_args() -> Result<Args, String> {
         chain: 1,
         frames: 128,
         seconds: 10.0,
-        mode: "park".into(),
+        mode: "parallel".into(),
         workers: 4,
         gain: 0.0,
     };
@@ -62,7 +62,7 @@ fn parse_args() -> Result<Args, String> {
             "-h" | "--help" => {
                 println!(
                     "plugin_stress [--plugin NAME | --bundle PATH | --list] [--tracks 100] [--chain 1] \
-                     [--frames 128] [--seconds 10] [--mode park|hybrid|spin-yield|spin|serial] [--workers 4] [--gain 0.0]"
+                     [--frames 128] [--seconds 10] [--mode parallel|serial] [--workers 4] [--gain 0.0]"
                 );
                 std::process::exit(0);
             }
@@ -73,18 +73,13 @@ fn parse_args() -> Result<Args, String> {
 }
 
 fn exec_mode(a: &Args) -> Result<ExecMode, String> {
-    let wait = match a.mode.as_str() {
-        "serial" => return Ok(ExecMode::Serial),
-        "spin" => WaitStrategy::Spin,
-        "spin-yield" => WaitStrategy::SpinYield,
-        "hybrid" => WaitStrategy::HYBRID,
-        "park" => WaitStrategy::Park,
-        m => return Err(format!("unknown --mode {m}")),
-    };
-    Ok(ExecMode::Parallel {
-        workers: a.workers.max(1),
-        wait,
-    })
+    match a.mode.as_str() {
+        "serial" => Ok(ExecMode::Serial),
+        "parallel" => Ok(ExecMode::Parallel {
+            workers: a.workers.max(1),
+        }),
+        m => Err(format!("unknown --mode {m}")),
+    }
 }
 
 fn resolve_plugin(a: &Args) -> Result<PluginInfo, String> {

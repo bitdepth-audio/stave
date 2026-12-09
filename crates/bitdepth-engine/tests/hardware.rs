@@ -13,7 +13,7 @@ use bitdepth_coreaudio::{
 };
 use bitdepth_engine::{
     Engine, EngineConfig, EngineHandle, ExecMode, Gain, GraphDesc, NodeId, ProcessContext,
-    Processor, WaitStrategy,
+    Processor,
 };
 
 /// Counts blocks, remembers the rate it was prepared at, and fans out
@@ -132,10 +132,7 @@ fn driver_switches_devices_and_rates() {
     );
     let original = info.nominal_sample_rate;
 
-    let exec = ExecMode::Parallel {
-        workers: 3,
-        wait: WaitStrategy::HYBRID,
-    };
+    let exec = ExecMode::Parallel { workers: 3 };
     let (mut h, engine) = Engine::new(EngineConfig::new(48_000.0, 128).with_exec(exec));
     let mut driver = Driver::new(engine).unwrap();
 

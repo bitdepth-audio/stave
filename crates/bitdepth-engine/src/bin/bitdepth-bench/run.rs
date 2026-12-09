@@ -13,7 +13,7 @@ const WARMUP_BLOCKS: usize = 50;
 pub struct Row {
     pub graph: String,
     pub frames: usize,
-    pub mode: String,
+    pub mode: &'static str,
     pub workers: usize,
     pub stats: UtilStats,
     /// Process CPU time (all threads, user + system) per block, µs.
@@ -92,8 +92,8 @@ pub fn run(shape: Shape, frames: usize, exec: ExecMode, seconds: f64) -> Row {
     let cpu = cpu_time() - cpu0;
     let stats = h.stats();
     let (mode, workers) = match exec {
-        ExecMode::Serial => ("serial".to_string(), 1),
-        ExecMode::Parallel { workers, wait } => (wait.label().to_string(), workers),
+        ExecMode::Serial => ("serial", 1),
+        ExecMode::Parallel { workers } => ("parallel", workers),
     };
     Row {
         graph: shape.name(),

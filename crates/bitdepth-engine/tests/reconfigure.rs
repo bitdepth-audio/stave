@@ -10,7 +10,6 @@ use std::sync::{Arc, Mutex};
 
 use bitdepth_engine::{
     Engine, EngineConfig, ExecMode, GraphDesc, NodeId, ProcessContext, Processor, ThreadHooks,
-    WaitStrategy,
 };
 use common::{render, thread_tag, Fan, Noise};
 
@@ -78,13 +77,7 @@ fn graph(watch: Option<Watch>) -> GraphDesc {
 
 #[test]
 fn reconfigure_reprepares_resizes_and_reaches_compiles() {
-    for exec in [
-        ExecMode::Serial,
-        ExecMode::Parallel {
-            workers: 3,
-            wait: WaitStrategy::Park,
-        },
-    ] {
+    for exec in [ExecMode::Serial, ExecMode::Parallel { workers: 3 }] {
         let (mut h, mut a) = Engine::new(EngineConfig::new(44_100.0, 64).with_exec(exec));
         let (watch, seen) = Watch::new();
         assert_eq!(h.submit(graph(Some(watch))).unwrap().output_latency, 44);
@@ -148,10 +141,7 @@ fn reconfigure_adopts_pending_schedules_first() {
 fn rehook_runs_the_new_hook_once_on_every_worker() {
     let first = Arc::new(Mutex::new(Vec::new()));
     let f = first.clone();
-    let mut cfg = EngineConfig::new(48_000.0, 64).with_exec(ExecMode::Parallel {
-        workers: 4,
-        wait: WaitStrategy::Park,
-    });
+    let mut cfg = EngineConfig::new(48_000.0, 64).with_exec(ExecMode::Parallel { workers: 4 });
     cfg.hooks = ThreadHooks {
         on_worker_start: Arc::new(move |i| f.lock().unwrap().push((i, thread_tag()))),
     };

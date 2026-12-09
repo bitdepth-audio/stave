@@ -9,7 +9,7 @@ mod common;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use bitdepth_engine::{Engine, EngineConfig, ExecMode, Gain, GraphDesc, NodeId, WaitStrategy};
+use bitdepth_engine::{Engine, EngineConfig, ExecMode, Gain, GraphDesc, NodeId};
 use common::{Fan, Noise, OnePole};
 
 struct Counting;
@@ -37,14 +37,8 @@ static C: Counting = Counting;
 
 #[test]
 fn workers_do_not_allocate() {
-    for wait in [
-        WaitStrategy::Spin,
-        WaitStrategy::Park,
-        WaitStrategy::HYBRID,
-        WaitStrategy::SpinYield,
-    ] {
-        let cfg =
-            EngineConfig::new(48_000.0, 64).with_exec(ExecMode::Parallel { workers: 4, wait });
+    for workers in [2, 4] {
+        let cfg = EngineConfig::new(48_000.0, 64).with_exec(ExecMode::Parallel { workers });
         let (mut h, mut a) = Engine::new(cfg);
         let mut g = GraphDesc::new();
         for t in 0..32u64 {
@@ -77,7 +71,7 @@ fn workers_do_not_allocate() {
         assert_eq!(
             ALLOCS.load(Ordering::SeqCst),
             0,
-            "{wait:?}: allocations during steady state"
+            "{workers} workers: allocations during steady state"
         );
         drop((h, a));
     }

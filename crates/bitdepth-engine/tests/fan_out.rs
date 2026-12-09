@@ -12,30 +12,15 @@ use std::time::Duration;
 use assert_no_alloc::{assert_no_alloc, AllocDisabler};
 use bitdepth_engine::{
     AudioEngine, Engine, EngineConfig, EngineHandle, ExecMode, Gain, GraphDesc, NodeId,
-    WaitStrategy,
 };
 use common::{Fan, Noise};
 
 #[global_allocator]
 static A: AllocDisabler = AllocDisabler;
 
-const PARALLEL: [ExecMode; 4] = [
-    ExecMode::Parallel {
-        workers: 4,
-        wait: WaitStrategy::Spin,
-    },
-    ExecMode::Parallel {
-        workers: 4,
-        wait: WaitStrategy::SpinYield,
-    },
-    ExecMode::Parallel {
-        workers: 4,
-        wait: WaitStrategy::HYBRID,
-    },
-    ExecMode::Parallel {
-        workers: 3,
-        wait: WaitStrategy::Park,
-    },
+const PARALLEL: [ExecMode; 2] = [
+    ExecMode::Parallel { workers: 4 },
+    ExecMode::Parallel { workers: 3 },
 ];
 
 /// `tracks` chains of noise → `fans[t]` → master (node 1, the output).
@@ -76,13 +61,7 @@ fn blocks(a: &mut AudioEngine, n: usize, mut bits: Option<&mut Vec<u32>>) {
 
 #[test]
 fn every_task_runs_once_per_call() {
-    let modes = [
-        ExecMode::Serial,
-        ExecMode::Parallel {
-            workers: 1,
-            wait: WaitStrategy::Spin,
-        },
-    ];
+    let modes = [ExecMode::Serial, ExecMode::Parallel { workers: 1 }];
     for exec in modes.into_iter().chain(PARALLEL) {
         let fan = Fan::new(16, 0);
         let hits = fan.hits.clone();

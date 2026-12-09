@@ -6,7 +6,7 @@ mod common;
 use assert_no_alloc::{assert_no_alloc, AllocDisabler};
 use bitdepth_engine::{
     AudioEngine, Engine, EngineConfig, EngineHandle, Event, EventKind, ExecMode, Gain, GraphDesc,
-    NodeId, TransportCommand, WaitStrategy,
+    NodeId, TransportCommand,
 };
 use common::{Latent, Noise, OnePole};
 
@@ -71,16 +71,6 @@ fn run(exec: ExecMode) {
 #[test]
 fn no_alloc_serial_and_parallel() {
     run(ExecMode::Serial);
-    run(ExecMode::Parallel {
-        workers: 4,
-        wait: WaitStrategy::Spin,
-    });
-    run(ExecMode::Parallel {
-        workers: 3,
-        wait: WaitStrategy::Park,
-    });
-    run(ExecMode::Parallel {
-        workers: 3,
-        wait: WaitStrategy::HYBRID,
-    });
+    run(ExecMode::Parallel { workers: 4 });
+    run(ExecMode::Parallel { workers: 3 });
 }

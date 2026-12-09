@@ -6,9 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread;
 
-use bitdepth_engine::{
-    Engine, EngineConfig, ExecMode, Gain, GraphDesc, NodeId, SubmitError, WaitStrategy,
-};
+use bitdepth_engine::{Engine, EngineConfig, ExecMode, Gain, GraphDesc, NodeId, SubmitError};
 use common::Counter;
 
 /// The counter is always kept; the variant changes what sits after it.
@@ -95,17 +93,7 @@ fn swap_serial() {
 }
 
 #[test]
-fn swap_parallel_spin() {
-    swap_while_processing(ExecMode::Parallel {
-        workers: 4,
-        wait: WaitStrategy::Spin,
-    });
-}
-
-#[test]
-fn swap_parallel_park() {
-    swap_while_processing(ExecMode::Parallel {
-        workers: 3,
-        wait: WaitStrategy::Park,
-    });
+fn swap_parallel() {
+    swap_while_processing(ExecMode::Parallel { workers: 4 });
+    swap_while_processing(ExecMode::Parallel { workers: 3 });
 }

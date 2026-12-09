@@ -10,7 +10,6 @@ mod wait;
 mod worker;
 
 pub use hooks::ThreadHooks;
-pub use wait::WaitStrategy;
 
 pub(crate) use parallel::run_block as run_parallel;
 pub(crate) use pool::PoolShared;

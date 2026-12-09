@@ -9,21 +9,16 @@ mod report;
 mod run;
 mod spin;
 
-use bitdepth_engine::{ExecMode, WaitStrategy};
+use bitdepth_engine::ExecMode;
 
 fn main() {
     let a = args::parse();
     let mut modes = vec![ExecMode::Serial];
-    for wait in [
-        WaitStrategy::Spin,
-        WaitStrategy::SpinYield,
-        WaitStrategy::HYBRID,
-        WaitStrategy::Park,
-    ] {
-        for &workers in &a.workers {
-            modes.push(ExecMode::Parallel { workers, wait });
-        }
-    }
+    modes.extend(
+        a.workers
+            .iter()
+            .map(|&workers| ExecMode::Parallel { workers }),
+    );
     if !a.json {
         report::header();
     }

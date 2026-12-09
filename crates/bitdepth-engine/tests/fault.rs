@@ -8,7 +8,6 @@ use std::time::Duration;
 
 use bitdepth_engine::{
     Engine, EngineConfig, ExecMode, Gain, GraphDesc, NodeId, ProcessContext, Processor,
-    WaitStrategy,
 };
 use common::Noise;
 
@@ -47,14 +46,8 @@ fn graph() -> GraphDesc {
 fn a_panicking_processor_silences_the_engine_and_never_hangs_it() {
     for exec in [
         ExecMode::Serial,
-        ExecMode::Parallel {
-            workers: 2,
-            wait: WaitStrategy::Park,
-        },
-        ExecMode::Parallel {
-            workers: 4,
-            wait: WaitStrategy::Park,
-        },
+        ExecMode::Parallel { workers: 2 },
+        ExecMode::Parallel { workers: 4 },
     ] {
         let (done, finished) = mpsc::channel();
         std::thread::spawn(move || {
