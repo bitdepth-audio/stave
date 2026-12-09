@@ -2,7 +2,7 @@
 
 /// Runs `tasks` independent tasks, calling `f(i)` once for each `i` in
 /// `0..tasks`, and returns when all are done. The calling worker
-/// participates. Returns `false` if the pool could not run them.
+/// participates.
 ///
 /// Processors reach a pool only through [`crate::ProcessContext::pool`].
 /// On a parallel engine idle workers help; a fan-out made while another
@@ -11,7 +11,7 @@
 /// inline. Tasks run concurrently and in no particular order.
 pub trait TaskPool: Sync {
     /// Run `f(0..tasks)` and wait for completion.
-    fn run(&self, tasks: u32, f: &(dyn Fn(u32) + Sync)) -> bool;
+    fn run(&self, tasks: u32, f: &(dyn Fn(u32) + Sync));
 }
 
 /// A pool that runs every task inline on the calling worker, in order:
@@ -20,10 +20,7 @@ pub trait TaskPool: Sync {
 pub struct InlinePool;
 
 impl TaskPool for InlinePool {
-    fn run(&self, tasks: u32, f: &(dyn Fn(u32) + Sync)) -> bool {
-        for i in 0..tasks {
-            f(i);
-        }
-        true
+    fn run(&self, tasks: u32, f: &(dyn Fn(u32) + Sync)) {
+        (0..tasks).for_each(f);
     }
 }

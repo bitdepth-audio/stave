@@ -243,7 +243,7 @@ impl Processor for Fan {
                     *p = x / (1.0 + x.abs());
                 }
                 if nested {
-                    assert!(pool.run(2, &|_| {}));
+                    pool.run(2, &|_| {});
                 }
                 hits[t as usize].fetch_add(1, Ordering::Relaxed);
                 threads[t as usize].store(thread_tag(), Ordering::Relaxed);
@@ -251,7 +251,7 @@ impl Processor for Fan {
                     std::hint::spin_loop();
                 }
             };
-            assert!(pool.run(tasks, &task));
+            pool.run(tasks, &task);
             let out = &mut cx.outputs[c][..n];
             out.fill(0.0);
             for t in 0..tasks as usize {

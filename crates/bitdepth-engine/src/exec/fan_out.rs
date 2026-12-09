@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicU64, Ordering};
 use crossbeam_utils::CachePadded;
 
 use super::PoolShared;
-use crate::TaskPool;
+use crate::{InlinePool, TaskPool};
 
 /// The task function as a caller passes it to `run`.
 type TaskFn<'a> = &'a (dyn Fn(u32) + Sync + 'a);
@@ -90,7 +90,7 @@ impl FanOut {
                 .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
                 .is_err()
         {
-            inline(tasks, f);
+            InlinePool.run(tasks, f);
             return;
         }
         let local: TaskFn = f;
@@ -159,12 +159,6 @@ impl FanOut {
     }
 }
 
-fn inline(tasks: u32, f: &(dyn Fn(u32) + Sync)) {
-    for i in 0..tasks {
-        f(i);
-    }
-}
-
 /// The [`TaskPool`] processors see when running on a parallel engine:
 /// fan-outs go to the pool's job slot. With no pool workers (a 1-worker
 /// engine) every task runs inline.
@@ -175,14 +169,13 @@ fn inline(tasks: u32, f: &(dyn Fn(u32) + Sync)) {
 pub(crate) struct WorkerPool<'a>(pub &'a PoolShared);
 
 impl TaskPool for WorkerPool<'_> {
-    fn run(&self, tasks: u32, f: &(dyn Fn(u32) + Sync)) -> bool {
+    fn run(&self, tasks: u32, f: &(dyn Fn(u32) + Sync)) {
         let sh = self.0;
         if sh.workers == 0 {
-            inline(tasks, f);
+            InlinePool.run(tasks, f);
         } else {
             sh.fan.run(tasks, f, |n| sh.parker.wake(n.min(sh.workers)));
         }
-        true
     }
 }
 
