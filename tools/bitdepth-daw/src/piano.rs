@@ -8,12 +8,13 @@
 //! release, as one undo step. A recorded sustain pedal shows as a bar
 //! along the foot of the notes (not editable yet).
 
-use eframe::egui::{self, pos2, Align2, CursorIcon, FontId, Rect, Sense, Stroke, Vec2};
+use eframe::egui::{self, pos2, Align2, CursorIcon, Rect, Sense, Stroke, Vec2};
 
 use crate::keys::{Command, Keymap};
 use crate::session::{Clip, Note, SharedVec, Track, Transport};
 use crate::studio::{self, Shared, Snapshot};
 use crate::theme::*;
+use crate::widgets::rule;
 
 const HEAD: f32 = 24.0;
 const KEYS_W: f32 = 46.0;
@@ -116,7 +117,7 @@ impl PianoRoll {
                 area.center(),
                 Align2::CENTER_CENTER,
                 "Double-click a clip: a MIDI clip's notes, an audio clip's pitch",
-                FontId::proportional(12.0),
+                sans(TITLE),
                 DIM,
             );
             return None;
@@ -134,22 +135,19 @@ impl PianoRoll {
         // Header: what is open.
         let head = Rect::from_min_size(area.min, Vec2::new(area.width(), HEAD));
         p.rect_filled(head, 0.0, PANEL);
-        p.line_segment(
-            [head.left_bottom(), head.right_bottom()],
-            Stroke::new(1.0, LINE),
-        );
+        rule(&p, head.left_bottom(), head.right_bottom());
         p.text(
             head.left_center() + Vec2::new(10.0, 0.0),
             Align2::LEFT_CENTER,
             format!("{}  ·  {}", track.name, clip.name),
-            FontId::proportional(12.0),
+            sans(TITLE),
             FG,
         );
         p.text(
             head.right_center() - Vec2::new(96.0, 0.0),
             Align2::RIGHT_CENTER,
             summary(notes.len(), span / bar),
-            FontId::proportional(11.0),
+            sans(BODY),
             DIM,
         );
         // Quantize: note starts to the grid (the selection, or every note).
@@ -160,7 +158,7 @@ impl PianoRoll {
         let qr = ui
             .put(
                 q,
-                egui::Button::new(egui::RichText::new("Quantize").size(11.0)),
+                egui::Button::new(egui::RichText::new("Quantize").size(BODY)),
             )
             .on_hover_text(keys.tip("Snap note starts to the grid", Command::Quantize));
         let fired = qr.clicked().then_some(Command::Quantize);
@@ -228,15 +226,12 @@ impl PianoRoll {
                 }
             }
             if key % 12 == 0 {
-                p.line_segment(
-                    [pos2(keys.left(), y + ROW), pos2(grid.right(), y + ROW)],
-                    Stroke::new(1.0, LINE),
-                );
+                rule(&p, pos2(keys.left(), y + ROW), pos2(grid.right(), y + ROW));
                 p.text(
                     k.right_center() - Vec2::new(4.0, 0.0),
                     Align2::RIGHT_CENTER,
                     format!("{}{}", NAMES[0], i32::from(key / 12) - 2),
-                    FontId::proportional(9.5),
+                    sans(TINY),
                     GROUND,
                 );
             }
@@ -389,12 +384,10 @@ impl PianoRoll {
                 }
             }
         }
-        p.line_segment(
-            [
-                pos2(keys.right(), body.top()),
-                pos2(keys.right(), body.bottom()),
-            ],
-            Stroke::new(1.0, LINE),
+        rule(
+            &p,
+            pos2(keys.right(), body.top()),
+            pos2(keys.right(), body.bottom()),
         );
         self.velocities(ui, lane, st, clip, &notes, &x_of, col);
         fired
@@ -417,15 +410,16 @@ impl PianoRoll {
             .painter()
             .with_clip_rect(lane.expand2(Vec2::new(KEYS_W, 0.0)));
         p.rect_filled(lane, 0.0, PANEL);
-        p.line_segment(
-            [lane.left_top() - Vec2::new(KEYS_W, 0.0), lane.right_top()],
-            Stroke::new(1.0, LINE),
+        rule(
+            &p,
+            lane.left_top() - Vec2::new(KEYS_W, 0.0),
+            lane.right_top(),
         );
         p.text(
             pos2(lane.left() - KEYS_W + 6.0, lane.top() + 4.0),
             Align2::LEFT_TOP,
             "Velocity",
-            FontId::proportional(9.5),
+            sans(TINY),
             DIM,
         );
         let inner = lane.shrink2(Vec2::new(0.0, 6.0));

@@ -18,11 +18,12 @@ use bitdepth_editor::{Editor, Rect as At};
 use bitdepth_plugins::EditorOwner;
 #[cfg(target_arch = "wasm32")]
 use editor_web::{Editor, Rect as At};
-use eframe::egui::{self, pos2, Align2, FontId, Rect, Sense, Stroke, Vec2};
+use eframe::egui::{self, pos2, Align2, Rect, Sense, Stroke, Vec2};
 
 use crate::session::Insert;
 use crate::studio::{self, Shared, Snapshot};
 use crate::theme::*;
+use crate::widgets;
 
 /// Height kept clear under the faces for the horizontal scrollbar, px.
 const SCROLL_STRIP: f32 = 14.0;
@@ -241,7 +242,7 @@ impl Dock {
                 r.center(),
                 Align2::CENTER_CENTER,
                 label,
-                FontId::proportional(14.0),
+                sans(VALUE),
                 if resp.hovered() { FG } else { DIM },
             );
             if resp.clicked() {
@@ -264,16 +265,16 @@ impl Dock {
             };
             let right = next_x(ins.uid).unwrap_or(at + BLANK_W);
             let in_view = right > scroll + 1.0 && at < scroll + view_w - 1.0;
-            let galley =
-                ui.painter()
-                    .layout_no_wrap(ins.name.clone(), FontId::proportional(11.0), FG);
+            let galley = ui
+                .painter()
+                .layout_no_wrap(ins.name.clone(), sans(BODY), FG);
             let w = galley.size().x + 16.0;
             if x + w > strip.right() - 28.0 {
                 p.text(
                     pos2(x, strip.center().y),
                     Align2::LEFT_CENTER,
                     "…",
-                    FontId::proportional(12.0),
+                    sans(TITLE),
                     DIM,
                 );
                 break;
@@ -309,7 +310,7 @@ impl Dock {
                 r.center(),
                 Align2::CENTER_CENTER,
                 &ins.name,
-                FontId::proportional(11.0),
+                sans(BODY),
                 ink,
             );
             if resp.clicked() {
@@ -374,14 +375,9 @@ impl Dock {
         // Power light.
         let power =
             Rect::from_center_size(pos2(head.left() + 12.0, head.center().y), Vec2::splat(14.0));
-        if ui
-            .interact(power, ui.id().with(("dock-power", ins.uid)), Sense::click())
-            .on_hover_text(if ins.bypass { "Turn on" } else { "Bypass" })
-            .clicked()
-        {
+        if widgets::power(ui, power, ("dock-power", ins.uid), ins.bypass, 4.0) {
             studio::toggle_bypass(st, ins.uid);
         }
-        p.circle_filled(power.center(), 4.0, if ins.bypass { LINE } else { AMBER });
         // Name (click to focus).
         let name = Rect::from_min_max(
             pos2(power.right() + 4.0, head.top()),
@@ -401,7 +397,7 @@ impl Dock {
             name.left_center(),
             Align2::LEFT_CENTER,
             &ins.name,
-            FontId::proportional(12.0),
+            sans(TITLE),
             if ins.bypass { DIM } else { FG },
         );
         // Presets.
@@ -416,11 +412,11 @@ impl Dock {
                 Vec2::new(120.0, HEAD - 6.0),
             );
             let mut c = ui.child_ui(r, egui::Layout::left_to_right(egui::Align::Center));
-            c.style_mut().override_font_id = Some(FontId::proportional(11.0));
+            c.style_mut().override_font_id = Some(sans(BODY));
             let id = preset_popup(ins.uid);
             let button = c.add_sized(
                 r.size(),
-                egui::Button::new(egui::RichText::new("Presets  ▾").size(11.0)),
+                egui::Button::new(egui::RichText::new("Presets  ▾").size(BODY)),
             );
             if button.clicked() {
                 c.memory_mut(|m| m.toggle_popup(id));
@@ -483,7 +479,7 @@ impl Dock {
             pos2(ex.left() + 21.0, ex.center().y),
             Align2::LEFT_CENTER,
             if is_expanded { "Shrink" } else { "Expand" },
-            FontId::proportional(11.0),
+            sans(BODY),
             ink,
         );
         if er.clicked() {
@@ -497,15 +493,8 @@ impl Dock {
         let xr = ui
             .interact(x, ui.id().with(("dock-del", ins.uid)), Sense::click())
             .on_hover_text("Remove");
-        let (c, k, ink) = (x.center(), 3.5, if xr.hovered() { RED } else { DIM });
-        p.line_segment(
-            [c + Vec2::new(-k, -k), c + Vec2::new(k, k)],
-            Stroke::new(1.3, ink),
-        );
-        p.line_segment(
-            [c + Vec2::new(-k, k), c + Vec2::new(k, -k)],
-            Stroke::new(1.3, ink),
-        );
+        let ink = if xr.hovered() { RED } else { DIM };
+        widgets::cross(&p, x.center(), 3.5, Stroke::new(1.3, ink));
         if xr.clicked() {
             studio::remove_insert(st, ins.uid);
         }
@@ -545,7 +534,7 @@ impl Dock {
                     body.center(),
                     Align2::CENTER_CENTER,
                     format!("No editor\n{n} parameters — automate them in the track's lanes"),
-                    FontId::proportional(11.0),
+                    sans(BODY),
                     DIM,
                 );
             }

@@ -1,13 +1,14 @@
 //! The Main strip, pinned at the right: the output device, the safety
 //! limiter, the main level and its meter.
 
-use eframe::egui::{self, pos2, Align, Align2, FontId, Layout, Rect, Stroke, Vec2};
+use eframe::egui::{self, pos2, Align, Align2, Layout, Rect, Vec2};
 
 use super::controls::*;
 use super::{Ctx, MeterKey, Mixer, Sections};
 use crate::channel_strip::ChannelTarget;
 use crate::studio::{self, Shared, Snapshot};
 use crate::theme::*;
+use crate::widgets::{rule, Falling};
 
 impl Mixer {
     pub(super) fn main_strip(
@@ -24,7 +25,7 @@ impl Mixer {
             rect.min + Vec2::new(5.0, 4.0),
             Align2::LEFT_TOP,
             "Main",
-            FontId::proportional(11.5),
+            sans(CONTROL),
             FG,
         );
         let button = Rect::from_min_size(
@@ -42,23 +43,14 @@ impl Mixer {
             c.spacing_mut().item_spacing.y = 2.0;
             heading(&mut c, "Main Out");
             fixed_combo(&mut c, "main-out", io.width() - 28.0, cx.output);
-            ui.painter().line_segment(
-                [io.left_bottom(), io.right_bottom()],
-                Stroke::new(1.0, LINE),
-            );
+            rule(ui.painter(), io.left_bottom(), io.right_bottom());
         }
         if let Some(ins) = sec.inserts {
             self.limiter(ui, ins, s, st);
-            ui.painter().line_segment(
-                [ins.left_bottom(), ins.right_bottom()],
-                Stroke::new(1.0, LINE),
-            );
+            rule(ui.painter(), ins.left_bottom(), ins.right_bottom());
         }
         if let Some(sends) = sec.sends {
-            ui.painter().line_segment(
-                [sends.left_bottom(), sends.right_bottom()],
-                Stroke::new(1.0, LINE),
-            );
+            rule(ui.painter(), sends.left_bottom(), sends.right_bottom());
         }
         if let Some(mix) = sec.mix {
             let level = self.meter(MeterKey::Main, cx.meters.main, ui.input(|i| i.time));
@@ -82,7 +74,7 @@ impl Mixer {
                 label.center(),
                 Align2::CENTER_CENTER,
                 "Main",
-                FontId::proportional(12.0),
+                sans(TITLE),
                 GROUND,
             );
             let mut vol = s.main_db;
@@ -98,10 +90,13 @@ impl Mixer {
         let m = s.main_strip;
         let now = ui.input(|i| i.time);
         let taken = crate::channel_strip::take_main_reduction();
-        let (shown, at) = self.meters.entry(MeterKey::MainGr).or_insert((0.0, now));
-        *shown = taken.max(*shown - 20.0 * (now - *at).max(0.0) as f32);
-        *at = now;
-        let shown = if m.limiter { *shown } else { 0.0 };
+        let rest = Falling {
+            value: 0.0,
+            at: now,
+        };
+        let held = self.meters.entry(MeterKey::MainGr).or_insert(rest);
+        let held = held.show(taken, now, 20.0);
+        let shown = if m.limiter { held } else { 0.0 };
         let mut c = ui.child_ui(
             area.shrink2(Vec2::new(6.0, 6.0)),
             Layout::top_down(Align::Min),

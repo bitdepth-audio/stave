@@ -1,6 +1,7 @@
-//! The studio palette: blue-black ground, flat panels, neon accents.
+//! The studio palette and type scale: blue-black ground, flat panels,
+//! neon accents, twelve text sizes.
 
-use eframe::egui::Color32;
+use eframe::egui::{Color32, FontId};
 
 pub const GROUND: Color32 = Color32::from_rgb(7, 9, 15);
 pub const PANEL: Color32 = Color32::from_rgb(14, 19, 29);
@@ -18,6 +19,31 @@ pub const BLUE: Color32 = Color32::from_rgb(86, 132, 255);
 pub const LIT: Color32 = Color32::from_rgb(168, 176, 196);
 /// Return tracks.
 pub const ROSE: Color32 = Color32::from_rgb(244, 114, 182);
+
+/// The type scale, in points: every size text is drawn at. Each step keeps
+/// the size its views drew before they shared a scale.
+pub const MICRO: f32 = 9.0;
+pub const TINY: f32 = 9.5;
+pub const MARK: f32 = 10.0;
+pub const SMALL: f32 = 10.5;
+pub const BODY: f32 = 11.0;
+pub const CONTROL: f32 = 11.5;
+pub const TITLE: f32 = 12.0;
+pub const NAME: f32 = 12.5;
+pub const GLYPH: f32 = 13.0;
+pub const VALUE: f32 = 14.0;
+pub const DEVICE: f32 = 16.0;
+pub const WORDMARK: f32 = 22.0;
+
+/// The proportional face at `size`.
+pub const fn sans(size: f32) -> FontId {
+    FontId::proportional(size)
+}
+
+/// The fixed-width face at `size` (numbers that must not jitter).
+pub const fn mono(size: f32) -> FontId {
+    FontId::monospace(size)
+}
 
 /// Each kind of track's colour (header stripe, strip top, badge).
 pub fn kind_color(kind: crate::session::Kind) -> Color32 {

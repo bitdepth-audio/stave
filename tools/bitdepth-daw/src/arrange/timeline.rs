@@ -3,11 +3,12 @@
 //! drags to move or resize the loop and clicks to switch it), the
 //! playhead, and clip waveforms.
 
-use eframe::egui::{self, pos2, Color32, FontId, Rect, Sense, Shape, Stroke, Vec2};
+use eframe::egui::{self, pos2, Color32, Rect, Sense, Shape, Stroke, Vec2};
 
 use super::view::View;
 use crate::studio::{self, Shared, Snapshot};
 use crate::theme::*;
+use crate::widgets::rule;
 
 /// The loop brace's height at the top of the ruler.
 const BRACE_H: f32 = 8.0;
@@ -115,10 +116,7 @@ pub fn draw_grid(p: &egui::Painter, area: Rect, view: &View, s: &Snapshot) {
 pub fn ruler(ui: &mut egui::Ui, ruler: Rect, view: &View, s: &Snapshot, st: &Shared) {
     let p = ui.painter_at(ruler);
     p.rect_filled(ruler, 0.0, PANEL);
-    p.line_segment(
-        [ruler.left_bottom(), ruler.right_bottom()],
-        Stroke::new(1.0, LINE),
-    );
+    rule(&p, ruler.left_bottom(), ruler.right_bottom());
     let t = &s.transport;
     let bar_s = t.bar_seconds();
     let bar_px = (bar_s / view.span) as f32 * view.width;
@@ -142,7 +140,7 @@ pub fn ruler(ui: &mut egui::Ui, ruler: Rect, view: &View, s: &Snapshot, st: &Sha
                 pos2(bx + 3.0, ruler.center().y + 2.0),
                 egui::Align2::LEFT_CENTER,
                 (bar + 1).to_string(),
-                FontId::monospace(10.5),
+                mono(SMALL),
                 DIM,
             );
         }

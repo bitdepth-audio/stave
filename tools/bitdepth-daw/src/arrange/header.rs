@@ -5,13 +5,14 @@
 
 use crate::plugins::AllLabels;
 
-use eframe::egui::{self, pos2, Align, Align2, FontId, Layout, Rect, Sense, Shape, Stroke, Vec2};
+use eframe::egui::{self, pos2, Align, Align2, Layout, Rect, Sense, Shape, Stroke, Vec2};
 
 use crate::automation::Param;
 use crate::keys::{Command, Keymap};
 use crate::session::{Kind, Track};
 use crate::studio::{self, Shared};
 use crate::theme::*;
+use crate::widgets::{button, cross, rule, Look};
 
 /// What a header asked for (applied after the rows are drawn).
 pub enum Act {
@@ -41,36 +42,6 @@ fn fold_triangle(p: &egui::Painter, c: egui::Pos2, open: bool, col: egui::Color3
         ]
     };
     p.add(Shape::convex_polygon(pts, col, Stroke::NONE));
-}
-
-/// A small square header button (Ableton's): `lit` fills it with `on`.
-fn square_button(
-    ui: &mut egui::Ui,
-    r: Rect,
-    id: (&str, u32),
-    lit: bool,
-    on: egui::Color32,
-    tip: &str,
-    draw: impl FnOnce(&egui::Painter, Rect, egui::Color32),
-) -> bool {
-    let resp = ui
-        .interact(r, ui.id().with(id), Sense::click())
-        .on_hover_text(tip);
-    let p = ui.painter();
-    p.rect_filled(
-        r,
-        2.0,
-        if lit {
-            on
-        } else if resp.hovered() {
-            HOVER
-        } else {
-            RAISE
-        },
-    );
-    p.rect_stroke(r, 2.0, Stroke::new(1.0, if lit { on } else { LINE }));
-    draw(p, r, if lit { GROUND } else { DIM });
-    resp.clicked()
 }
 
 /// A track name being typed. It exists only while its field has focus:
@@ -170,14 +141,8 @@ pub fn track(
             col.gamma_multiply(0.55)
         },
     );
-    p.line_segment(
-        [head.left_bottom(), head.right_bottom()],
-        Stroke::new(1.0, LINE),
-    );
-    p.line_segment(
-        [head.right_top(), head.right_bottom()],
-        Stroke::new(1.0, LINE),
-    );
+    rule(&p, head.left_bottom(), head.right_bottom());
+    rule(&p, head.right_top(), head.right_bottom());
     let row = head.top() + 14.0;
     let fold = Rect::from_center_size(pos2(head.left() + 14.0, row), Vec2::splat(14.0));
     let r = ui
@@ -197,58 +162,31 @@ pub fn track(
     let mut x = head.right() - 8.0 - B.x / 2.0;
     if t.kind != Kind::Return {
         let r = Rect::from_center_size(pos2(x, row), B);
-        if square_button(
-            ui,
-            r,
-            ("arm", t.id),
-            t.arm,
-            RED,
-            "Record arm",
-            |p, r, ink| {
-                p.circle_filled(
-                    r.center(),
-                    3.5,
-                    if ink == DIM {
-                        RED.gamma_multiply(0.7)
-                    } else {
-                        ink
-                    },
-                );
-            },
-        ) {
+        let (hit, ink) = button(ui, r, ("arm", t.id), t.arm, RED, "Record arm", Look::HEADER);
+        let dot = if t.arm { ink } else { RED.gamma_multiply(0.7) };
+        ui.painter().circle_filled(r.center(), 3.5, dot);
+        if hit {
             acts.push(Act::Arm(t.id));
         }
         x -= B.x + 3.0;
     }
-    let r = Rect::from_center_size(pos2(x, row), B);
-    if square_button(ui, r, ("solo", t.id), t.solo, BLUE, "Solo", |p, r, ink| {
-        p.text(
-            r.center(),
-            Align2::CENTER_CENTER,
-            "S",
-            FontId::proportional(10.5),
-            ink,
-        );
-    }) {
-        acts.push(Act::Solo(t.id));
-    }
-    x -= B.x + 3.0;
-    let r = Rect::from_center_size(pos2(x, row), B);
-    if square_button(ui, r, ("mute", t.id), t.mute, AMBER, "Mute", |p, r, ink| {
-        p.text(
-            r.center(),
-            Align2::CENTER_CENTER,
-            "M",
-            FontId::proportional(10.5),
-            ink,
-        );
-    }) {
-        acts.push(Act::Mute(t.id));
+    for (glyph, id, on, lit, tip, act) in [
+        ("S", "solo", t.solo, BLUE, "Solo", Act::Solo(t.id)),
+        ("M", "mute", t.mute, AMBER, "Mute", Act::Mute(t.id)),
+    ] {
+        let r = Rect::from_center_size(pos2(x, row), B);
+        let (hit, ink) = button(ui, r, (id, t.id), on, lit, tip, Look::HEADER);
+        ui.painter()
+            .text(r.center(), Align2::CENTER_CENTER, glyph, sans(SMALL), ink);
+        if hit {
+            acts.push(act);
+        }
+        x -= B.x + 3.0;
     }
     // The name, editable in place.
     let name_r = Rect::from_min_max(
         pos2(fold.right() + 2.0, row - 9.0),
-        pos2(r.left() - 6.0, row + 9.0),
+        pos2(x + 3.0 + B.x / 2.0 - 6.0, row + 9.0),
     );
     let mut child = ui.child_ui(name_r, Layout::left_to_right(Align::Center));
     let mut name = naming
@@ -267,7 +205,7 @@ pub fn track(
         egui::TextEdit::singleline(&mut name.text)
             .id(name_id(t.id))
             .frame(false)
-            .font(FontId::proportional(12.5))
+            .font(sans(NAME))
             .desired_width(name_r.width())
             .margin(Vec2::ZERO),
     );
@@ -301,23 +239,12 @@ pub fn track(
             Kind::Return => format!("Return {}", letter.unwrap_or('?')),
         };
         let fx = Rect::from_min_size(pos2(head.right() - 35.0, row + 10.0), Vec2::new(27.0, 16.0));
-        if square_button(
-            ui,
-            fx,
-            ("effects", t.id),
-            false,
-            TEAL,
-            "Open this track’s effects",
-            |p, r, _| {
-                p.text(
-                    r.center(),
-                    Align2::CENTER_CENTER,
-                    "FX",
-                    FontId::proportional(10.5),
-                    if t.inserts.is_empty() { DIM } else { TEAL },
-                );
-            },
-        ) {
+        let tip = "Open this track’s effects";
+        let (hit, _) = button(ui, fx, ("effects", t.id), false, TEAL, tip, Look::HEADER);
+        let ink = if t.inserts.is_empty() { DIM } else { TEAL };
+        ui.painter()
+            .text(fx.center(), Align2::CENTER_CENTER, "FX", sans(SMALL), ink);
+        if hit {
             acts.push(Act::Effects(t.id));
         }
         // Monitoring, beside FX on audio tracks: click to cycle In, Auto, Off.
@@ -331,16 +258,11 @@ pub fn track(
                 Monitor::Auto => ("AUTO", "Monitor: Auto. Hear the input when armed (stopped or recording); hear your takes on playback. Click for Off.", Monitor::Off),
                 Monitor::Off => ("OFF", "Monitor: Off. Never hear the input. Click for In.", Monitor::In),
             };
-            let on = t.monitor != Monitor::Off;
-            if square_button(ui, mon, ("monitor", t.id), false, TEAL, tip, |p, r, _| {
-                p.text(
-                    r.center(),
-                    Align2::CENTER_CENTER,
-                    label,
-                    FontId::proportional(9.5),
-                    if on { TEAL } else { DIM },
-                );
-            }) {
+            let ink = if t.monitor == Monitor::Off { DIM } else { TEAL };
+            let (hit, _) = button(ui, mon, ("monitor", t.id), false, TEAL, tip, Look::HEADER);
+            ui.painter()
+                .text(mon.center(), Align2::CENTER_CENTER, label, sans(TINY), ink);
+            if hit {
                 let id = t.id;
                 studio::edit_track(st, id, move |t| t.monitor = next);
             }
@@ -374,7 +296,7 @@ pub fn track(
             at.left_center(),
             Align2::LEFT_CENTER,
             feed,
-            FontId::proportional(10.5),
+            sans(SMALL),
             DIM,
         );
     }
@@ -418,20 +340,14 @@ pub fn lane(
         0.0,
         track_color(t).gamma_multiply(0.25),
     );
-    p.line_segment(
-        [head.left_bottom(), head.right_bottom()],
-        Stroke::new(1.0, LINE),
-    );
-    p.line_segment(
-        [head.right_top(), head.right_bottom()],
-        Stroke::new(1.0, LINE),
-    );
+    rule(p, head.left_bottom(), head.right_bottom());
+    rule(p, head.right_top(), head.right_bottom());
     let area = Rect::from_min_max(
         head.min + Vec2::new(28.0, 6.0),
         head.max - Vec2::new(10.0, 6.0),
     );
     let mut c = ui.child_ui(area, Layout::left_to_right(Align::Min));
-    c.style_mut().override_font_id = Some(FontId::proportional(11.5));
+    c.style_mut().override_font_id = Some(sans(CONTROL));
     let mut pick = None;
     egui::ComboBox::from_id_source(("lane-param", t.id, index))
         .selected_text(label(param))
@@ -462,14 +378,7 @@ pub fn lane(
         let ink = if resp.hovered() { FG } else { DIM };
         let (cx, s) = (r.center(), 4.0);
         if k == 0 {
-            ui.painter().line_segment(
-                [cx + Vec2::new(-s, -s), cx + Vec2::new(s, s)],
-                Stroke::new(1.4, ink),
-            );
-            ui.painter().line_segment(
-                [cx + Vec2::new(-s, s), cx + Vec2::new(s, -s)],
-                Stroke::new(1.4, ink),
-            );
+            cross(ui.painter(), cx, s, Stroke::new(1.4, ink));
         } else {
             ui.painter().line_segment(
                 [cx + Vec2::new(-s, 0.0), cx + Vec2::new(s, 0.0)],
@@ -502,7 +411,7 @@ pub fn lane(
         pos2(area.left(), head.bottom() - 10.0),
         Align2::LEFT_BOTTOM,
         text,
-        FontId::monospace(10.5),
+        mono(SMALL),
         state,
     );
 }

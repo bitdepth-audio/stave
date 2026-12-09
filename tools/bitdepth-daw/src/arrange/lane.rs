@@ -14,13 +14,14 @@
 //! Every edit replaces the envelope in the studio, which saves it and
 //! hands it to the engine.
 
-use eframe::egui::{self, pos2, Align2, FontId, Rect, Sense, Shape, Stroke};
+use eframe::egui::{self, pos2, Align2, Rect, Sense, Shape, Stroke};
 
 use super::view::View;
 use crate::automation::{Bp, Envelope, Param};
 use crate::session::Track;
 use crate::studio::{self, Shared, Snapshot};
 use crate::theme::*;
+use crate::widgets::rule;
 
 const PAD: f32 = 6.0;
 /// Pick distance for a breakpoint, px.
@@ -355,10 +356,7 @@ impl LaneEdit {
     ) {
         let p = ui.painter_at(rect);
         p.rect_filled(rect, 0.0, RAISE.gamma_multiply(0.35));
-        p.line_segment(
-            [rect.left_bottom(), rect.right_bottom()],
-            Stroke::new(1.0, LINE),
-        );
+        rule(&p, rect.left_bottom(), rect.right_bottom());
         let col = if env.enabled { RED } else { DIM };
         if env.points.is_empty() {
             // No automation yet: the parameter's value, dashed.
@@ -398,7 +396,7 @@ impl LaneEdit {
                 pt + egui::vec2(10.0, -10.0),
                 Align2::LEFT_BOTTOM,
                 param.display(v),
-                FontId::monospace(10.5),
+                mono(SMALL),
                 FG,
             );
         }

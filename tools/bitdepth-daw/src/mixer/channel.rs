@@ -3,8 +3,9 @@ use crate::{
     automation::{self, Param},
     channel_strip::{ChannelTarget, Settings, BANDS},
     studio::{self, Shared, Snapshot},
+    theme::{mono, MARK},
 };
-use eframe::egui::{self, pos2, Align2, Color32, FontId, Sense, Stroke, Vec2};
+use eframe::egui::{self, pos2, Align2, Color32, Sense, Stroke, Vec2};
 
 #[derive(Default)]
 pub(super) struct ChannelWindow {
@@ -171,7 +172,7 @@ fn gauge(ui: &mut egui::Ui, hz: Option<f64>) {
             pos2(xx, bar.bottom() + 4.),
             Align2::CENTER_TOP,
             format!("{cents:+}"),
-            FontId::monospace(10.),
+            mono(MARK),
             Color32::LIGHT_GRAY,
         );
     }

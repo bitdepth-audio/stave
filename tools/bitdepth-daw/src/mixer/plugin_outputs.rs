@@ -4,7 +4,7 @@ use super::controls::{heading, short};
 use super::Mixer;
 use crate::session::{PluginInput, Track};
 use crate::studio::{self, Shared, Snapshot};
-use crate::theme::DIM;
+use crate::theme::{DIM, SMALL};
 use eframe::egui::{self, RichText};
 
 /// Plugin bus zero is the first stereo pair on the instrument's mixer.
@@ -189,5 +189,5 @@ impl Mixer {
 
 /// The source stays as an editable MIDI lane when its audio is mixed on destination strips.
 pub(super) fn split_destination(ui: &mut egui::Ui) {
-    ui.label(RichText::new("Output channels").size(10.5).color(DIM));
+    ui.label(RichText::new("Output channels").size(SMALL).color(DIM));
 }

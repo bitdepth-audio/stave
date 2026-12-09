@@ -16,11 +16,12 @@ mod strip;
 
 use std::collections::HashMap;
 
-use eframe::egui::{self, pos2, Align, FontId, Layout, Rect, RichText, Sense, Stroke, Vec2};
+use eframe::egui::{self, pos2, Align, Layout, Rect, RichText, Sense, Vec2};
 
 use crate::keys::{Command, Keymap};
 use crate::studio::{Meters, Shared, Snapshot};
 use crate::theme::*;
+use crate::widgets::{self, rule, Falling};
 use controls::toggle;
 
 pub const BAR_H: f32 = 22.0;
@@ -74,7 +75,7 @@ pub struct Mixer {
     latency: HashMap<u32, u32>,
     rate: f64,
     /// Displayed meter levels (dB, falling), keyed cleanly by channel or main.
-    meters: HashMap<MeterKey, (f32, f64)>,
+    meters: HashMap<MeterKey, Falling>,
 }
 
 impl Default for Mixer {
@@ -212,35 +213,29 @@ impl Mixer {
         self.detail == Detail::Mixer && self.show_mix
             // The limiter's gain reduction shares the map but rests at 0 dB
             // (it repaints itself while reducing): only levels count here.
-            && self.meters.iter().any(|(key, (db, drawn))| *key != MeterKey::MainGr && *drawn == now && *db > -70.0)
+            && self.meters.iter().any(|(key, level)| *key != MeterKey::MainGr && level.at == now && level.value > -70.0)
     }
 
     /// Decay in real time, including when a strip scrolls back into view.
     fn meter(&mut self, key: MeterKey, peak: f32, now: f64) -> f32 {
-        let db = if peak > 0.0 {
-            20.0 * peak.log10()
-        } else {
-            -120.0
+        let silent = Falling {
+            value: -120.0,
+            at: now,
         };
-        let (last, at) = self.meters.entry(key).or_insert((-120.0, now));
-        *last = db.max(*last - 40.0 * (now - *at).max(0.0) as f32);
-        *at = now;
-        *last
+        let level = self.meters.entry(key).or_insert(silent);
+        level.show(widgets::db(peak), now, 40.0)
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, s: &Snapshot, st: &Shared, cx: &Ctx) {
         self.blocked.clone_from(&s.blocked);
         self.latency.clone_from(&s.latency);
         self.rate = s.device.sample_rate;
-        ui.style_mut().override_font_id = Some(FontId::proportional(11.5));
+        ui.style_mut().override_font_id = Some(sans(CONTROL));
         ui.style_mut().spacing.interact_size.y = 18.0;
         ui.style_mut().spacing.button_padding = Vec2::new(4.0, 1.0);
         let full = ui.max_rect();
         let bar = Rect::from_min_size(full.min, Vec2::new(full.width(), BAR_H));
-        ui.painter().line_segment(
-            [bar.left_bottom(), bar.right_bottom()],
-            Stroke::new(1.0, LINE),
-        );
+        rule(ui.painter(), bar.left_bottom(), bar.right_bottom());
         let mut r = ui.child_ui(
             bar.shrink2(Vec2::new(8.0, 2.0)),
             Layout::right_to_left(Align::Center),
@@ -348,9 +343,10 @@ impl Mixer {
                 for t in &s.tracks {
                     if t.is_return() && !returns.is_empty() && t.id == returns[0].id {
                         // A gap and a rule between the tracks and the returns.
-                        ui.painter().line_segment(
-                            [pos2(x + 2.0, row.top()), pos2(x + 2.0, row.bottom())],
-                            Stroke::new(1.0, LINE),
+                        rule(
+                            ui.painter(),
+                            pos2(x + 2.0, row.top()),
+                            pos2(x + 2.0, row.bottom()),
                         );
                         x += 6.0;
                     }
@@ -375,12 +371,10 @@ impl Mixer {
                     x += STRIP_W + 1.0;
                 }
             });
-        ui.painter().line_segment(
-            [
-                pos2(main_rect.left() - 3.0, body.top()),
-                pos2(main_rect.left() - 3.0, body.bottom()),
-            ],
-            Stroke::new(1.0, LINE),
+        rule(
+            ui.painter(),
+            pos2(main_rect.left() - 3.0, body.top()),
+            pos2(main_rect.left() - 3.0, body.bottom()),
         );
         let at = |r: Option<Rect>| {
             r.map(|r| r.translate(Vec2::new(main_rect.left() - body.left(), 0.0)))

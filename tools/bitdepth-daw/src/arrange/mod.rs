@@ -8,12 +8,13 @@ mod lane;
 mod timeline;
 mod view;
 
-use eframe::egui::{self, Rect, RichText, Sense, Stroke, Vec2};
+use eframe::egui::{self, Rect, RichText, Sense, Vec2};
 
 use crate::keys::{Command, Keymap};
 use crate::session::return_letters;
 use crate::studio::{self, Shared, Snapshot};
 use crate::theme::*;
+use crate::widgets::{self, rule};
 use clips::ClipEdit;
 use header::Act;
 use lane::LaneEdit;
@@ -138,12 +139,10 @@ impl Arrange {
             0.0,
             PANEL,
         );
-        p.line_segment(
-            [
-                egui::pos2(lanes_x.min, body.top()),
-                egui::pos2(lanes_x.min, body.bottom()),
-            ],
-            Stroke::new(1.0, LINE),
+        rule(
+            p,
+            egui::pos2(lanes_x.min, body.top()),
+            egui::pos2(lanes_x.min, body.bottom()),
         );
         timeline::draw_grid(p, Rect::from_x_y_ranges(lanes_x, body.y_range()), &view, s);
         timeline::ruler(
@@ -188,10 +187,7 @@ impl Arrange {
                             &mut acts,
                         );
                     }
-                    ui.painter().line_segment(
-                        [row.left_bottom(), row.right_bottom()],
-                        Stroke::new(1.0, LINE),
-                    );
+                    rule(ui.painter(), row.left_bottom(), row.right_bottom());
                     // The shared device meter describes hardware inputs. Plugin inputs have their own mixer meters.
                     if t.plugin_input.is_none() && s.rec_tracks.contains(&t.id) {
                         // Input meter down the header's right edge while recording.
@@ -199,20 +195,8 @@ impl Arrange {
                             egui::pos2(head.right() - 7.0, head.top() + 8.0),
                             egui::pos2(head.right() - 3.0, head.bottom() - 8.0),
                         );
-                        ui.painter().rect_filled(m, 1.0, GROUND);
-                        let f = ((cx.rec_db + 60.0) / 60.0).clamp(0.0, 1.0) * m.height();
-                        let col = if cx.rec_db > -3.0 {
-                            RED
-                        } else if cx.rec_db > -12.0 {
-                            AMBER
-                        } else {
-                            TEAL
-                        };
-                        ui.painter().rect_filled(
-                            Rect::from_min_max(egui::pos2(m.left(), m.bottom() - f), m.max),
-                            1.0,
-                            col,
-                        );
+                        let level = widgets::level_colour(cx.rec_db, -3.0);
+                        widgets::bar(ui.painter(), m, (cx.rec_db + 60.0) / 60.0, level);
                         let from = s.transport.seconds(s.transport.start);
                         timeline::draw_wave(
                             ui.painter(),

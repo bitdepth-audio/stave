@@ -17,9 +17,7 @@
 //!
 //! Drags are previewed and applied once, on release: one undo step each.
 
-use eframe::egui::{
-    self, pos2, Align2, Color32, CursorIcon, FontId, Rect, Sense, Shape, Stroke, Vec2,
-};
+use eframe::egui::{self, pos2, Align2, Color32, CursorIcon, Rect, Sense, Shape, Stroke, Vec2};
 
 use super::view::View;
 use crate::media::{
@@ -268,7 +266,7 @@ fn paint_clip(
             name.left_center() + Vec2::new(5.0, 0.0),
             Align2::LEFT_CENTER,
             &c.name,
-            FontId::proportional(10.5),
+            sans(SMALL),
             if selected { GROUND } else { FG },
         );
     if let Some((m, peaks)) = media
@@ -380,7 +378,7 @@ fn paint_clip(
     if let Some(label) = crate::audio_clip::pitch_label(c) {
         let ready = media.contains_key(c.source().as_ref()) || !media.contains_key(&c.file);
         let text = if ready { label } else { format!("{label} …") };
-        let font = FontId::monospace(9.5);
+        let font = mono(TINY);
         let w = p.layout_no_wrap(text.clone(), font.clone(), FG).size().x + 8.0;
         if w + 24.0 < name.width() {
             let badge = Rect::from_min_max(

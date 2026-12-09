@@ -23,13 +23,15 @@ use crate::settings::Settings;
 use crate::studio::{self, Activity, Meters, Shared, Snapshot};
 use crate::theme::*;
 use crate::topbar::{self, TopBar};
+use crate::widgets::{self, Falling};
 
 pub struct Studio {
     st: Shared,
     api: String,
     mixer: Mixer,
     arrange: Arrange,
-    meter: f32,
+    /// The input level, dB, falling.
+    meter: Falling,
     flash: Option<String>,
     /// The studio's error as last seen.
     studio_error: Option<String>,
@@ -88,7 +90,10 @@ impl Studio {
             api,
             mixer: Mixer::default(),
             arrange: Arrange::default(),
-            meter: -60.0,
+            meter: Falling {
+                value: -60.0,
+                at: 0.0,
+            },
             flash: keys_problem,
             studio_error: None,
             keys,
@@ -299,13 +304,9 @@ impl eframe::App for Studio {
         }
         let s = studio::snapshot(&self.st);
         let m: Meters = studio::meters(&self.st);
-        let db = if m.input > 0.0 {
-            20.0 * m.input.log10()
-        } else {
-            -120.0
-        };
-        let elapsed = ctx.input(|i| i.unstable_dt).clamp(0.0, 0.5);
-        self.meter = db.max(self.meter - 50.0 * elapsed);
+        let rec_db = self
+            .meter
+            .show(widgets::db(m.input), ctx.input(|i| i.time), 50.0);
         // The studio's standing error shows until it clears (then its flash goes too).
         if s.error != self.studio_error {
             if s.error.is_some() || self.flash == self.studio_error {
@@ -408,7 +409,7 @@ impl eframe::App for Studio {
         let cx = mixer::Ctx {
             io: &s.io,
             output: &s.device.output,
-            rec_db: self.meter,
+            rec_db,
             meters: &m,
             flash: self.flash.as_deref(),
             keys: &self.keys,
@@ -494,7 +495,7 @@ impl eframe::App for Studio {
             self.flash = Some(e);
         }
         let acx = arrange::Ctx {
-            rec_db: self.meter,
+            rec_db,
             input_peak: m.input,
             draw_mode: self.bar.draw,
             follow: self.bar.follow,

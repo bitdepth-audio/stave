@@ -1,13 +1,11 @@
 //! The mixer's controls: section headings, routing combos, toggles, the
-//! level readout, knobs, square buttons and the meter-with-fader.
+//! level readout, knobs and the meter-with-fader.
 
-use eframe::egui::{
-    self, pos2, Align2, FontId, Painter, Rect, RichText, Sense, Shape, Stroke, Vec2,
-};
+use eframe::egui::{self, pos2, Align2, Painter, Rect, RichText, Sense, Shape, Stroke, Vec2};
 
 use crate::theme::*;
+use crate::widgets;
 
-pub const SMALL: f32 = 10.5;
 /// The fader's top, dB.
 const CEIL: f32 = 6.0;
 
@@ -140,13 +138,8 @@ pub fn db_box(ui: &mut egui::Ui, rect: Rect, db: &mut f32) -> bool {
     } else {
         format!("{:.1}", db)
     };
-    ui.painter().text(
-        rect.center(),
-        Align2::CENTER_CENTER,
-        text,
-        FontId::monospace(10.5),
-        FG,
-    );
+    ui.painter()
+        .text(rect.center(), Align2::CENTER_CENTER, text, mono(SMALL), FG);
     changed
 }
 
@@ -254,34 +247,6 @@ pub fn p_line(p: &Painter, pts: Vec<egui::Pos2>, s: Stroke) {
     p.add(Shape::line(pts, s));
 }
 
-pub fn square(
-    ui: &mut egui::Ui,
-    rect: Rect,
-    id: &str,
-    on: bool,
-    col: egui::Color32,
-    tip: &str,
-    paint: impl Fn(&Painter, Rect, egui::Color32),
-) -> bool {
-    let r = ui
-        .interact(rect, ui.id().with(id), Sense::click())
-        .on_hover_text(tip);
-    ui.painter().rect_filled(
-        rect,
-        2.0,
-        if on {
-            col
-        } else if r.hovered() {
-            HOVER
-        } else {
-            RAISE
-        },
-    );
-    ui.painter().rect_stroke(rect, 2.0, Stroke::new(1.0, LINE));
-    paint(ui.painter(), rect, if on { GROUND } else { FG });
-    r.clicked()
-}
-
 /// Meter, dB scale and fader arrow. Drag anywhere on it to set the
 /// volume; double-click for 0 dB. `dotted`: a MIDI track (no audio yet).
 pub fn fader(ui: &mut egui::Ui, rect: Rect, level_db: f32, db: &mut f32, dotted: bool) -> bool {
@@ -317,20 +282,13 @@ pub fn fader(ui: &mut egui::Ui, rect: Rect, level_db: f32, db: &mut f32, dotted:
         p.rect_stroke(track, 1.0, Stroke::new(1.0, LINE));
         let f = frac(level_db);
         if f > 0.0 {
-            let col = if level_db > 0.0 {
-                RED
-            } else if level_db > -12.0 {
-                AMBER
-            } else {
-                TEAL
-            };
             p.rect_filled(
                 Rect::from_min_max(
                     pos2(track.left() + 1.0, y_of(f)),
                     pos2(track.right() - 1.0, track.bottom() - 1.0),
                 ),
                 0.0,
-                col,
+                widgets::level_colour(level_db, 0.0),
             );
         }
     }
@@ -340,7 +298,7 @@ pub fn fader(ui: &mut egui::Ui, rect: Rect, level_db: f32, db: &mut f32, dotted:
             pos2(track.right() + 6.0, y),
             Align2::LEFT_CENTER,
             (-mark).to_string(),
-            FontId::proportional(10.0),
+            sans(MARK),
             DIM,
         );
     }

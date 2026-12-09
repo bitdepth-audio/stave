@@ -307,7 +307,7 @@ impl Browser {
                 DIM
             });
         if !e.dir {
-            text = text.monospace().size(11.5);
+            text = text.monospace().size(CONTROL);
         }
         // Rows keep one height, so a long search result list scrolls by row.
         let r = ui

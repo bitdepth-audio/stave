@@ -9,13 +9,14 @@ use std::time::Duration;
 use crate::Instant;
 
 use eframe::egui::{
-    self, pos2, Align, FontId, Layout, Painter, Rect, RichText, Sense, Shape, Stroke, Vec2,
+    self, pos2, Align, Layout, Painter, Rect, RichText, Sense, Shape, Stroke, Vec2,
 };
 
 use crate::keys::{Command, Keymap};
 use crate::menubar::Action::{self, Run};
 use crate::studio::{self, Shared, Snapshot};
 use crate::theme::*;
+use crate::widgets;
 
 pub const HEIGHT: f32 = 30.0;
 const H: f32 = 20.0;
@@ -61,7 +62,7 @@ impl TopBar {
         let mut err = None;
         {
             let style = ui.style_mut();
-            style.override_font_id = Some(FontId::monospace(11.5));
+            style.override_font_id = Some(mono(CONTROL));
             style.spacing.button_padding = Vec2::new(7.0, 2.0);
             style.spacing.interact_size.y = H;
             style.spacing.item_spacing = Vec2::new(4.0, 0.0);
@@ -144,7 +145,7 @@ impl TopBar {
             pos.center(),
             egui::Align2::CENTER_CENTER,
             format!("{bar:>3}. {beat}. {six}"),
-            FontId::monospace(12.5),
+            mono(NAME),
             FG,
         );
         centre.add_space(4.0);
@@ -222,13 +223,8 @@ impl TopBar {
             .label(RichText::new(format!("{pct:>3.0} %")).color(if pct > 80.0 { RED } else { FG }))
             .on_hover_text(format!("DSP load: {pct:.1}% of audio block period\nProcess CPU: {proc_pct:.1}% (sum across cores)"));
         let (bar_r, _) = right.allocate_exact_size(Vec2::new(4.0, 14.0), Sense::hover());
-        right.painter().rect_filled(bar_r, 1.0, GROUND);
-        let fill = (pct / 100.0).clamp(0.0, 1.0) * bar_r.height();
-        right.painter().rect_filled(
-            Rect::from_min_max(pos2(bar_r.min.x, bar_r.max.y - fill), bar_r.max),
-            1.0,
-            if pct > 80.0 { RED } else { AMBER },
-        );
+        let load = if pct > 80.0 { RED } else { AMBER };
+        widgets::bar(right.painter(), bar_r, pct / 100.0, load);
         right.label(RichText::new("DSP").color(DIM));
         right.add_space(18.0);
         if icon(&mut right, t.looping, AMBER, "Loop", paint_loop) {
@@ -291,18 +287,10 @@ fn icon(
     tip: &str,
     paint: fn(&Painter, Rect, egui::Color32, bool),
 ) -> bool {
-    let (r, resp) = ui.allocate_exact_size(Vec2::new(26.0, H), Sense::click());
-    let bg = if on {
-        on_col
-    } else if resp.hovered() {
-        HOVER
-    } else {
-        RAISE
-    };
-    ui.painter().rect_filled(r, 3.0, bg);
-    let ink = if on { GROUND } else { FG };
+    let (r, _) = ui.allocate_exact_size(Vec2::new(26.0, H), Sense::hover());
+    let (hit, ink) = widgets::button(ui, r, tip, on, on_col, tip, widgets::Look::TOOL);
     paint(ui.painter(), r.shrink2(Vec2::new(8.0, 5.0)), ink, on);
-    resp.on_hover_text(tip).clicked()
+    hit
 }
 
 fn paint_play(p: &Painter, r: Rect, ink: egui::Color32, _: bool) {
