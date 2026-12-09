@@ -17,10 +17,12 @@
 //! build): `BLOOM_BIN=dist/Bloom/bitdepth.exe cargo nextest run -p
 //! bitdepth-daw --test headless`.
 
+use std::cell::RefCell;
 use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
@@ -134,58 +136,72 @@ impl User {
 
 /// A running headless Bloom; killed when dropped.
 struct Bloom {
-    child: Child,
+    child: RefCell<Child>,
     port: u16,
     log: PathBuf,
 }
 
 impl Bloom {
     /// Start `bitdepth open --headless --no-audio` with `extra` flags, in
-    /// working directory `cwd`, and wait for its API.
+    /// working directory `cwd`, on a port the system picks, and wait for
+    /// it to say its API answers there. The port is read from this
+    /// child's own output, so it is this child's and no other Bloom's.
     fn start(user: &User, cwd: &Path, extra: &[(&str, &Path)]) -> Bloom {
-        let port = TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
-        let log = cwd.join(format!("bloom-{port}.log"));
+        static STARTED: AtomicU32 = AtomicU32::new(0);
+        let log = cwd.join(format!(
+            "bloom-{}.log",
+            STARTED.fetch_add(1, Ordering::Relaxed)
+        ));
         let out = std::fs::File::create(&log).unwrap();
         let mut cmd = Command::new(bloom_bin());
-        cmd.args(["open", "--headless", "--no-audio", "--port"])
-            .arg(port.to_string());
+        cmd.args(["open", "--headless", "--no-audio", "--port", "0"]);
         for (flag, value) in extra {
             cmd.arg(flag).arg(value);
         }
         user.apply(&mut cmd);
-        let child = cmd
+        let mut child = cmd
             .current_dir(cwd)
             .stdin(Stdio::null())
             .stdout(out.try_clone().unwrap())
             .stderr(out)
             .spawn()
             .unwrap_or_else(|e| panic!("could not start {}: {e}", bloom_bin().display()));
-        let mut bloom = Bloom { child, port, log };
+        let said = || std::fs::read_to_string(&log).unwrap_or_default();
         let began = Instant::now();
-        while bloom.request("GET", "/api/state").is_none() {
-            if let Some(status) = bloom.child.try_wait().unwrap() {
-                panic!("Bloom exited while starting ({status}): {}", bloom.log());
+        let port = loop {
+            // A child that is gone answers nothing, whatever it printed.
+            if let Some(status) = child.try_wait().unwrap() {
+                panic!("Bloom exited while starting ({status}): {}", said());
             }
-            assert!(
-                began.elapsed() < Duration::from_secs(120),
-                "Bloom did not answer within 120 s: {}",
-                bloom.log()
-            );
-            std::thread::sleep(Duration::from_millis(100));
+            if let Some(port) = bitdepth_daw::api::announced_port(&said()) {
+                break port;
+            }
+            if began.elapsed() > Duration::from_secs(120) {
+                let _ = child.kill();
+                panic!("Bloom did not say its API answers within 120 s: {}", said());
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        Bloom {
+            child: RefCell::new(child),
+            port,
+            log,
         }
-        bloom
     }
 
     fn log(&self) -> String {
         std::fs::read_to_string(&self.log).unwrap_or_default()
     }
 
-    /// One request; `None` while nothing listens.
+    /// One request; `None` when it got no answer. A Bloom that has
+    /// exited no longer holds its port, so nothing answering there is it.
     fn request(&self, method: &str, target: &str) -> Option<(u16, String)> {
+        if let Some(status) = self.child.borrow_mut().try_wait().unwrap() {
+            panic!(
+                "Bloom exited ({status}) before {method} {target}: {}",
+                self.log()
+            );
+        }
         let addr = SocketAddr::from(([127, 0, 0, 1], self.port));
         let mut conn = TcpStream::connect_timeout(&addr, Duration::from_secs(2)).ok()?;
         conn.set_read_timeout(Some(Duration::from_secs(300)))
@@ -267,16 +283,18 @@ impl Bloom {
     }
 
     /// Stop it the way a crash or a forced quit does.
-    fn kill(mut self) {
-        self.child.kill().unwrap();
-        self.child.wait().unwrap();
+    fn kill(self) {
+        let mut child = self.child.borrow_mut();
+        child.kill().unwrap();
+        child.wait().unwrap();
     }
 }
 
 impl Drop for Bloom {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        let child = self.child.get_mut();
+        let _ = child.kill();
+        let _ = child.wait();
     }
 }
 

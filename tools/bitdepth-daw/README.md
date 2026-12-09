@@ -32,8 +32,10 @@ is `bitdepth`; the app is `Bloom.app`.
   allocate on the audio thread, with parallel workers and device hot-plug
   (`crates/bitdepth-engine`, `crates/bitdepth-coreaudio`).
 - **HTTP API:** the studio serves a local JSON API on
-  `http://127.0.0.1:7350` (`--port` changes it). Everything the window
-  does can be driven from it.
+  `http://127.0.0.1:7350` (`--port` changes it; `--port 0` takes a free
+  port, and the line `Bloom engine API at http://127.0.0.1:PORT`, printed
+  once the API answers, says which). Everything the window does can be
+  driven from it.
 - **Headless:** `--headless` runs the studio without a window, and
   `--no-audio` without an audio device (silent; offline renders still
   work).

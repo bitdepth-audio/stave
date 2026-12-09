@@ -1,7 +1,9 @@
 //! `bitdepth` — the Bitdepth DAW.
 //!
 //! * `bitdepth [open] [--buffer N] [--port N] [--headless] [--no-audio] [--profile DIR] [--project DIR]`
-//!   — the studio (and its local API). `--headless` runs without a window;
+//!   — the studio (and its local API, on port 7350; `--port 0` takes a
+//!   free port and the line `Bloom engine API at http://127.0.0.1:PORT`,
+//!   printed once the API answers, says which). `--headless` runs without a window;
 //!   `--no-audio` without an audio device (silent; offline renders work);
 //!   `--profile` keeps settings apart from the window's; `--project` opens
 //!   that folder (a new project if it is empty or missing).
@@ -22,7 +24,9 @@ fn usage() -> &'static str {
      usage:\n  \
      bitdepth open [--buffer N] [--port N] [--headless]   the studio (and its local API)\n    \
                    [--no-audio] [--profile DIR] [--project DIR]\n  \
-     bitdepth devices [--json]\n"
+     bitdepth devices [--json]\n\n\
+     --port 0 takes a free port; the line \"Bloom engine API at http://127.0.0.1:PORT\",\n\
+     printed once the API answers, says which.\n"
 }
 
 struct Args {
@@ -92,12 +96,14 @@ fn run() -> Result<(), String> {
             Ok(())
         }
         "open" => {
-            let num = |v: Option<String>, flag: &str, default: u32| -> Result<u32, String> {
-                v.map(|s| s.parse().map_err(|_| format!("{flag} needs a number")))
-                    .transpose()
-                    .map(|v| v.unwrap_or(default))
-            };
-            let port = num(a.value("--port")?, "--port", 7350)? as u16;
+            let port = a
+                .value("--port")?
+                .map(|v| {
+                    v.parse::<u16>()
+                        .map_err(|_| "--port needs a number from 0 to 65535".to_string())
+                })
+                .transpose()?
+                .unwrap_or(7350);
             let buffer = a
                 .value("--buffer")?
                 .map(|v| {
@@ -134,7 +140,7 @@ fn run() -> Result<(), String> {
             );
             let st = studio::load(buffer, project)?;
             let api = api::serve(&st, listener)?;
-            println!("Bloom engine API at {api}");
+            println!("{}", api::announcement(&api));
             if headless {
                 loop {
                     studio::poll(&st);
