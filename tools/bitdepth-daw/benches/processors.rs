@@ -1,6 +1,8 @@
 //! What Bloom's own processors cost a block: the channel fader on each of
 //! its paths (a manual value; an automation lane held while stopped, flat
-//! while playing, and ramping) and a playlist reading one clip. One
+//! while playing, and ramping), a playlist reading one clip, the channel
+//! strip (EQ with two of its six bands set, alone and with the
+//! compressor) and the main limiter under its ceiling. One
 //! thread, 64-frame blocks, no clock in the work, so a run executes the
 //! same instructions every time.
 //!
@@ -13,6 +15,7 @@ use std::hint::black_box;
 use std::process::ExitCode;
 use std::time::Instant;
 
+use bitdepth_daw::channel_strip::{MainLimiter, Settings, Strip, CEILING_DB};
 use bitdepth_daw::media::Audio;
 use bitdepth_daw::processors::{Fader, Law, Playlist, Region};
 use bitdepth_engine::automation::{Lane, Point};
@@ -66,12 +69,30 @@ fn fader(points: &[Point], playing: bool) -> Box<dyn FnMut(u64)> {
         drop(writer);
         reader
     });
-    let tone = (0..N).map(|i| (i as f32 * 0.37).sin() * 0.5).collect();
     runner(
         Fader::new(0.7, 0.1, 1.0, Law::Volume).automated(lane, None),
-        tone,
+        tone(),
         playing,
     )
+}
+
+/// A strip over a tone with the EQ on (two bands of six set) and the
+/// compressor as `comp` says.
+fn strip(comp: bool) -> Box<dyn FnMut(u64)> {
+    let (strip, control) = Strip::new(Settings {
+        eq: true,
+        bands: [0., 3., 0., 0., -4., 0.],
+        comp,
+        ..Settings::default()
+    });
+    // Nothing is set while it runs.
+    drop(control);
+    runner(strip, tone(), true)
+}
+
+/// The tone every effect here is fed.
+fn tone() -> Vec<f32> {
+    (0..N).map(|i| (i as f32 * 0.37).sin() * 0.5).collect()
 }
 
 /// A ramp a beat, up and down, for longer than any run.
@@ -120,6 +141,21 @@ const PROCESSORS: &[Entry] = &[
             // Stay inside the clip: 1,000 blocks of it, over and over.
             Box::new(move |k| run(k % 1000))
         },
+    },
+    Entry {
+        id: "strip-eq",
+        what: "a channel strip: EQ with two of its six bands set",
+        build: || strip(false),
+    },
+    Entry {
+        id: "strip-eq-comp",
+        what: "a channel strip: the same EQ and the compressor",
+        build: || strip(true),
+    },
+    Entry {
+        id: "limiter",
+        what: "the main limiter over a tone under its ceiling",
+        build: || runner(MainLimiter::new(CEILING_DB, false), tone(), true),
     },
 ];
 
