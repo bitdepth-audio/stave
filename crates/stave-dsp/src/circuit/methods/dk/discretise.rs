@@ -1,12 +1,15 @@
 //! The DK matrices for a sample rate, the operating point, and the
 //! small-signal view of both (frequency response, tail).
 
+use super::eigen;
 use super::matrix::{complex_solve, product, solve_columns, Phasor};
 use super::{read, Dk, Pin};
 use crate::circuit::methods::adaa::Antialiasing;
 use crate::circuit::methods::newton::NewtonSettings;
 use crate::circuit::netlist::NetlistError;
+use crate::kernel::decay;
 use crate::kernel::node::Tail;
+use crate::units::Seconds;
 
 /// Rows `M[a] − M[b]` (scaled) of an `n`×`cols` matrix.
 fn difference_row(m: &[f64], cols: usize, a: Pin, b: Pin, scale: f64, out: &mut [f64]) {
@@ -354,44 +357,78 @@ impl Dk {
         Some(Phasor::new(scale * h.re, scale * h.im))
     }
 
-    /// The linearised state matrix's spectral radius, by power iteration
-    /// (the norm's mean growth, so a complex pair reads its modulus).
+    /// How long the circuit rings, from its linearisation at the
+    /// operating point: the longer of
+    ///
+    /// - the ring at the probe after an impulse at the input
+    ///   ([`decay::linear_tail`]: the whole response, so a gain stage's
+    ///   longer ring above the floor and poles that coincide are
+    ///   counted), and
+    /// - the decay of the circuit's slowest pole ([`slowest_pole`]),
+    ///   which a loud signal reaches through the devices where a small
+    ///   one does not (a coupling capacitor charged by clipping recovers
+    ///   at the bias network's pace).
+    ///
+    /// A circuit with no input has the pole's decay alone.
     fn estimate_tail(&self) -> Tail {
         let nx = self.x.len();
         if nx == 0 {
             return Tail::None;
         }
-        let input = self.response_input().map_or(0, |(k, _)| k);
-        let a = if self.inputs.is_empty() {
-            self.ax.clone()
+        let (a, response) = if self.inputs.is_empty() {
+            (self.ax.clone(), Tail::None)
         } else {
-            self.linearised(input).0
+            let input = self.response_input().map_or(0, |(k, _)| k);
+            let (a, b, c, _) = self.linearised(input);
+            let mut scratch = vec![0.0; decay::scratch_len(nx)];
+            let response = decay::linear_tail(&a, &b, &c, nx, &mut scratch);
+            (a, response)
         };
-        let mut v: Vec<f64> = (0..nx).map(|i| 1.0 + 0.1 * i as f64).collect();
-        let (mut log_growth, mut counted) = (0.0, 0);
-        for iteration in 0..512u32 {
-            let next = product(&a, &v, nx, nx, 1);
-            let norm = next.iter().map(|x| x * x).sum::<f64>().sqrt();
-            if norm == 0.0 {
-                return Tail::samples(iteration + 1);
+        // A step of the recursion is the design step: 1.5 samples under
+        // ADAA, whose kernel then holds the output one sample more.
+        match (response.max(slowest_pole(&a, nx)), self.antialiasing) {
+            (Tail::Samples(n), Antialiasing::Adaa) => {
+                let scale = self.antialiasing.design_step_scale();
+                Tail::samples((f64::from(n) * scale).ceil() as u32).plus(1)
             }
-            if !norm.is_finite() {
-                return Tail::Infinite;
-            }
-            if iteration >= 256 {
-                log_growth += norm.ln();
-                counted += 1;
-            }
-            v = next.into_iter().map(|x| x / norm).collect();
+            (steps, _) => steps,
         }
-        // A pole per design step of 1.5·T under ADAA is its 1/1.5 power
-        // per sample.
-        let per_sample = log_growth / f64::from(counted) / self.antialiasing.design_step_scale();
-        Tail::from_pole(per_sample.exp())
     }
 
     /// The probe at the operating point.
     pub(super) fn operating_output(&self) -> f64 {
         read(&self.dc_w, self.probe.0) - read(&self.dc_w, self.probe.1)
     }
+}
+
+/// The decay of the slowest pole of the circuit whose state matrix,
+/// through the bilinear transform, is `a` (row-major, `n`×`n`), in
+/// steps. An eigenvalue `z` is the analog pole `s·T = 2·(z − 1)/(z + 1)`,
+/// which decays by `e^(Re s·T)` a step: `Re s·T = −2·(1 − |z|²)/|1 + z|²`.
+/// Read so, and not by `|z|`, because a pole much faster than the step
+/// (a junction capacitance behind its series resistance) lands just
+/// inside `z = −1`: a radius within a millionth of one for a decay the
+/// circuit finishes within the sample. [`Tail::Infinite`] when a pole
+/// does not decay or the eigenvalues cannot be found.
+fn slowest_pole(a: &[f64], n: usize) -> Tail {
+    let Some(poles) = eigen::eigenvalues(a, n) else {
+        return Tail::Infinite;
+    };
+    let mut slowest = Tail::None;
+    for z in poles {
+        let inside = 1.0 - (z.re * z.re + z.im * z.im);
+        let from_minus_one = (1.0 + z.re) * (1.0 + z.re) + z.im * z.im;
+        let tail = if inside > 0.0 {
+            let decay = 2.0 * inside / from_minus_one;
+            Tail::from_time_constant(Seconds::new(1.0 / decay), 1.0)
+        } else if from_minus_one < 1e-12 {
+            // At −1 to rounding: a loop of capacitors, an analog pole
+            // at infinity.
+            Tail::None
+        } else {
+            Tail::Infinite
+        };
+        slowest = slowest.max(tail);
+    }
+    slowest
 }

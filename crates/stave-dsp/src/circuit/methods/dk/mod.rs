@@ -616,7 +616,11 @@ impl Dk {
         y[0]
     }
 
-    /// How long the linearised circuit rings, from its slowest pole.
+    /// How long the circuit rings, read from its linearisation at the
+    /// operating point (the driven source at rest): the longer of its
+    /// response's ring at the probe and its slowest pole's decay. A
+    /// bound for a small signal; a large one that cuts a device off can
+    /// recover more slowly than any pole of the linearisation.
     pub fn tail(&self) -> Tail {
         self.tail
     }
@@ -641,6 +645,7 @@ impl Dk {
 
 mod build;
 mod discretise;
+mod eigen;
 
 use build::Builder;
 

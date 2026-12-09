@@ -52,9 +52,15 @@ enum Law {
     LatencyIsThePeak,
 }
 
-const DK_TAIL: &str = "defect: Circuit<Dk> estimates its tail by 512 power iterations on the \
-    linearised state matrix, and the estimate is not the output's ring: short for a deck whose \
-    slow poles lie close together, long where the slowest pole does not reach the output";
+const DK_BOUND: &str = "its tail is no shorter than the decay of its slowest pole, linearised \
+    at the operating point: an upper bound, and here that pole is far slower than the ring \
+    measured at the output";
+const DK_HOT: &str = "the ring after a hot impulse outlasts both the response and the slowest \
+    pole of the circuit linearised at its operating point: its recovery from a large signal is \
+    slower than the small-signal circuit, and no tail read from the linearisation bounds it";
+const DK_REST: &str = "its tail is read where `Dk::drive` rests the driven source, at zero, \
+    and this entry rests it at its bias (4.5 V, 50 mA): the circuit at zero has a far slower \
+    pole than the one measured here";
 const SERIES_BOUND: &str = "its tail is its sections' tails in series (`Tail::then`), each from \
     full level: an upper bound, since they decay together";
 const TAPE_BOUND: &str = "its tail is a round bound: twice its latency and 4,096 samples";
@@ -73,24 +79,17 @@ const EXEMPT: &[(&str, Law, &str)] = &[
         Law::ResetIsFresh,
         "reset keeps the vactrol's light history, which a real cell holds for hours",
     ),
-    ("Circuit<Dk> fuzz face", Law::TailCovers, DK_TAIL),
-    ("Circuit<Dk> CE stage", Law::TailCovers, DK_TAIL),
-    ("Circuit<Dk> Big Muff", Law::TailCovers, DK_TAIL),
-    ("Circuit<Dk> TS-808", Law::TailCovers, DK_TAIL),
-    ("Circuit<Dk> ProCo RAT", Law::TailCovers, DK_TAIL),
-    ("Circuit<Dk> Boss DS-1", Law::TailCovers, DK_TAIL),
-    ("Circuit<Dk> JCM800 2203", Law::TailCovers, DK_TAIL),
-    ("Circuit<Dk> Klon Centaur", Law::TailCovers, DK_TAIL),
-    ("circuit/ts808", Law::TailCovers, DK_TAIL),
-    ("circuit/klon_centaur", Law::TailCovers, DK_TAIL),
-    ("circuit/boss_ds1", Law::TailCovers, DK_TAIL),
-    ("circuit/proco_rat", Law::TailCovers, DK_TAIL),
-    ("circuit/big_muff", Law::TailCovers, DK_TAIL),
-    ("circuit/fuzz_face", Law::TailCovers, DK_TAIL),
-    ("circuit/jcm800_2203", Law::TailCovers, DK_TAIL),
-    ("circuit/moog_904a", Law::TailCovers, DK_TAIL),
-    ("Circuit<Dk> diode clipper", Law::TailIsTight, DK_TAIL),
-    ("Circuit<Dk> MXR Phase 90", Law::TailIsTight, DK_TAIL),
+    ("Circuit<Dk> fuzz face", Law::TailCovers, DK_HOT),
+    ("circuit/fuzz_face", Law::TailCovers, DK_HOT),
+    ("Circuit<Dk> Big Muff", Law::TailIsTight, DK_BOUND),
+    ("Circuit<Dk> Klon Centaur", Law::TailIsTight, DK_BOUND),
+    ("Circuit<Dk> ProCo RAT", Law::TailIsTight, DK_BOUND),
+    ("circuit/big_muff", Law::TailIsTight, DK_BOUND),
+    ("circuit/klon_centaur", Law::TailIsTight, DK_BOUND),
+    ("circuit/proco_rat", Law::TailIsTight, DK_BOUND),
+    ("circuit/mxr_distortion_plus", Law::TailIsTight, DK_BOUND),
+    ("Circuit<Dk> Tube Screamer", Law::TailIsTight, DK_REST),
+    ("Circuit<Dk> power supply", Law::TailIsTight, DK_REST),
     (
         "Tube (clarinet, reed, blown)",
         Law::TailCovers,
