@@ -3,7 +3,7 @@
 
 use stave_dsp::circuit::netlist::Netlist;
 use stave_dsp::circuit::topologies;
-use stave_measure::budget::{self, decimals, hold, significant, up_125, Cell, Rule, Sheet};
+use stave_measure::budget::{self, decimals_up, hold, significant_up, up_125, Cell, Rule, Sheet};
 use stave_measure::perceptual::nmr::AUDIBLE_ANMR_DB;
 use stave_measure::suite::levels::Knee;
 use stave_test::characterise::{
@@ -384,8 +384,8 @@ pub fn shipping(case: &str) -> Shipping {
 /// record, rounded up to 1-2-5, and never under 1e-9 (the arithmetic's
 /// own floor).
 fn rule(check: Check) -> Rule {
-    let tenths: fn(f64) -> f64 = |db| decimals(db, 1);
-    let figures: fn(f64) -> f64 = |error| significant(error, 3);
+    let tenths: fn(f64) -> f64 = |db| decimals_up(db, 1);
+    let figures: fn(f64) -> f64 = |error| significant_up(error, 3);
     match check {
         Check::Audibility => Rule {
             round: tenths,

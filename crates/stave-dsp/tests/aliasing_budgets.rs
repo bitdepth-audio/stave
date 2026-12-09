@@ -72,21 +72,21 @@ use stave_dsp::{
     PairSolver, Shockley, SmoothSat, Stage, Triode, Waveform, Wavetable,
 };
 use stave_measure::aliasing::{Aliasing, AnmrSweep, SteppedTone};
-use stave_measure::budget::{self, cell, decimals, hold, Rule, Sheet};
+use stave_measure::budget::{self, cell, decimals, decimals_up, hold, Rule, Sheet};
 use stave_measure::perceptual::nmr::AUDIBLE_ANMR_DB;
 use stave_measure::system::System;
 
 /// A row's budget on its audible inharmonic energy: 2 dB above the
 /// record, rounded up to a whole dB.
 const AUDIBLE: Rule = Rule {
-    round: |db| decimals(db, 1),
+    round: |db| decimals_up(db, 1),
     budget: |db| (db + 2.0).ceil(),
 };
 
 /// A row's ANMR budget: −10 dB (inaudible, Kahles et al. 2019), or for
 /// a finding — a record above it — 3 dB above the record.
 const ANMR: Rule = Rule {
-    round: |db| decimals(db, 1),
+    round: |db| decimals_up(db, 1),
     budget: |db| {
         if db <= AUDIBLE_ANMR_DB {
             AUDIBLE_ANMR_DB

@@ -50,10 +50,14 @@ fn blesses(stave_bless: Option<&OsStr>, ci: bool) -> Result<bool, &'static str> 
     }
 }
 
-/// How a column's records become budgets.
+/// How a column's records become budgets. A measurement holds the
+/// budget of its own record: [`hold`] records none that would not.
 #[derive(Copy, Clone)]
 pub struct Rule {
-    /// A measurement as it is recorded (its precision in the sheet).
+    /// A measurement as it is recorded: at its precision in the sheet,
+    /// and never under the measurement ([`decimals_up`],
+    /// [`significant_up`]) — rounded down, a record could sit on the
+    /// better side of a line the measurement is over.
     pub round: fn(f64) -> f64,
     /// The budget of a recorded measurement.
     pub budget: fn(f64) -> f64,
@@ -121,10 +125,12 @@ pub fn text(cell: Cell) -> String {
 
 /// Hold `measured` to its cell: its budget, or why it fails (over the
 /// budget, not a number, or no record). Blessing first records the
-/// measurement where the cell has none or its budget would tighten.
+/// measurement where the cell has none or its budget would tighten —
+/// and only a record whose budget the measurement holds.
 pub fn hold(cell: &mut Cell, measured: f64, rule: Rule, bless: bool) -> Result<f64, String> {
     let rounded = (rule.round)(measured);
-    if bless && cell.is_none_or(|r| (rule.budget)(rounded) < r.budget(rule)) && rounded.is_finite()
+    let own = (rule.budget)(rounded);
+    if bless && rounded.is_finite() && measured <= own && cell.is_none_or(|r| own < r.budget(rule))
     {
         *cell = Some(Record {
             measured: rounded,
@@ -132,7 +138,15 @@ pub fn hold(cell: &mut Cell, measured: f64, rule: Rule, bless: bool) -> Result<f
         });
     }
     let Some(record) = *cell else {
-        return Err("no record: STAVE_BLESS=1 writes it".into());
+        return Err(if bless {
+            format!(
+                "{} is no record: over the budget {} it would set",
+                significant(measured, 4),
+                significant(own, 4)
+            )
+        } else {
+            "no record: STAVE_BLESS=1 writes it".into()
+        });
     };
     let budget = record.budget(rule);
     if measured <= budget {
@@ -165,10 +179,36 @@ pub fn significant(x: f64, figures: usize) -> f64 {
     format!("{x:.*e}", figures - 1).parse().unwrap_or(x)
 }
 
+/// `x` to `figures` significant figures, never under it: the nearest,
+/// or one of the last figure more.
+pub fn significant_up(x: f64, figures: usize) -> f64 {
+    let nearest = significant(x, figures);
+    if nearest >= x || !x.is_finite() {
+        return nearest;
+    }
+    let digits = format!("{nearest:e}");
+    let exponent: i32 = digits
+        .split_once('e')
+        .and_then(|(_, e)| e.parse().ok())
+        .unwrap_or(0);
+    significant(nearest + 10f64.powi(exponent + 1 - figures as i32), figures)
+}
+
 /// `x` to `places` decimal places.
 pub fn decimals(x: f64, places: i32) -> f64 {
     let scale = 10f64.powi(places);
     (x * scale).round() / scale
+}
+
+/// `x` to `places` decimal places, never under it: the nearest, or one
+/// of the last place more.
+pub fn decimals_up(x: f64, places: i32) -> f64 {
+    let nearest = decimals(x, places);
+    if nearest >= x {
+        nearest
+    } else {
+        decimals(nearest + 10f64.powi(-places), places)
+    }
 }
 
 /// `x` rounded up to the next 1, 2 or 5 of its decade, as the decimal
@@ -256,8 +296,21 @@ mod tests {
 
     /// Three times the measurement, to three figures.
     const RULE: Rule = Rule {
-        round: |x| significant(x, 3),
+        round: |x| significant_up(x, 3),
         budget: |x| up_125(3.0 * x),
+    };
+
+    /// A line at −10 with no margin of its own; a record over it is
+    /// held 3 above itself.
+    const LINE: Rule = Rule {
+        round: |x| decimals_up(x, 1),
+        budget: |x| {
+            if x <= -10.0 {
+                -10.0
+            } else {
+                decimals(x + 3.0, 1)
+            }
+        },
     };
 
     #[test]
@@ -307,6 +360,31 @@ mod tests {
         }
         assert_eq!(significant(0.012_349, 3), 0.0123);
         assert_eq!(decimals(-43.26, 1), -43.3);
+        // Up: the same where the nearest is not under, one of the last
+        // place more where it is; a typed decimal stays itself.
+        for (x, places, up) in [
+            (-43.26, 1, -43.2),
+            (-9.96, 1, -9.9),
+            (-10.04, 1, -10.0),
+            (0.3, 1, 0.3),
+            (0.300_000_1, 1, 0.4),
+            (0.017, 3, 0.017),
+            (0.0, 2, 0.0),
+        ] {
+            assert_eq!(decimals_up(x, places), up, "{x}");
+        }
+        for (x, figures, up) in [
+            (0.012_349, 3, 0.0124),
+            (0.0123, 3, 0.0123),
+            (0.012_351, 3, 0.0124),
+            (9.991e-5, 3, 1e-4),
+            (3.65e-10, 3, 3.65e-10),
+            (-0.012_349, 3, -0.0123),
+            (0.0, 3, 0.0),
+        ] {
+            assert_eq!(significant_up(x, figures), up, "{x}");
+        }
+        assert!(decimals_up(f64::NAN, 1).is_nan() && significant_up(f64::NAN, 3).is_nan());
         let mut c = cell("0.0414").unwrap();
         assert_eq!(hold(&mut c, 0.06, RULE, false), Ok(0.2));
         assert!(hold(&mut c, 0.21, RULE, false).is_err());
@@ -338,7 +416,7 @@ mod tests {
         assert_eq!(text(c), "0.0414");
         // A better measurement tightens, and takes a hand-set budget's place.
         assert_eq!(hold(&mut c, 0.01234, RULE, true), Ok(0.05));
-        assert_eq!(text(c), "0.0123");
+        assert_eq!(text(c), "0.0124");
         let mut set = cell("0.0414=0.1").unwrap();
         assert_eq!(hold(&mut set, 0.02, RULE, true), Ok(0.1));
         assert_eq!(text(set), "0.0414=0.1");
@@ -346,12 +424,52 @@ mod tests {
         assert_eq!(text(set), "0.01");
         // A worse one fails, blessing or not, and the record stays.
         assert!(hold(&mut c, 0.06, RULE, true).is_err());
-        assert_eq!(text(c), "0.0123");
+        assert_eq!(text(c), "0.0124");
         // No record: a failure until blessed; never a NaN's.
         let mut unset = None;
         assert!(hold(&mut unset, 0.3, RULE, false).is_err());
         assert!(hold(&mut unset, f64::NAN, RULE, true).is_err());
         assert_eq!(hold(&mut unset, 0.3, RULE, true), Ok(1.0));
         assert_eq!(text(unset), "0.3");
+    }
+
+    #[test]
+    fn a_record_holds_its_own_measurement_at_a_line() {
+        // Just over the line: recorded on its side of it, a finding it
+        // holds — to the nearest tenth it would read −10, inside the line
+        // its measurement is over.
+        let mut over = None;
+        assert_eq!(hold(&mut over, -9.96, LINE, true), Ok(-6.9));
+        assert_eq!(text(over), "-9.9");
+        assert_eq!(hold(&mut over, -9.96, LINE, false), Ok(-6.9));
+        // On it, and just under.
+        for (measured, record) in [(-10.0, "-10"), (-10.04, "-10"), (-10.06, "-10")] {
+            let mut under = None;
+            assert_eq!(hold(&mut under, measured, LINE, true), Ok(-10.0));
+            assert_eq!(text(under), record);
+        }
+        // An inaudible record does not hold a measurement over the line,
+        // blessing or not, and stays.
+        let mut c = cell("-10").unwrap();
+        assert!(hold(&mut c, -9.96, LINE, true).is_err());
+        assert!(hold(&mut c, -9.96, LINE, false).is_err());
+        assert_eq!(text(c), "-10");
+        // Whatever the rule, a bless records nothing its measurement fails.
+        let flat = Rule {
+            round: |x| significant_up(x, 3),
+            budget: |_| 2e-4,
+        };
+        let mut unset = None;
+        assert!(hold(&mut unset, 3e-4, flat, true).is_err());
+        assert_eq!(unset, None);
+        assert_eq!(hold(&mut unset, 1.234e-4, flat, true), Ok(2e-4));
+        assert_eq!(text(unset), "0.000124");
+        let nearest = Rule {
+            round: |x| decimals(x, 1),
+            ..LINE
+        };
+        let mut crossed = None;
+        assert!(hold(&mut crossed, -9.96, nearest, true).is_err());
+        assert_eq!(crossed, None);
     }
 }

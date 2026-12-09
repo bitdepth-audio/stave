@@ -36,7 +36,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
-use stave_measure::budget::{self, cell, decimals, hold, Rule, Sheet};
+use stave_measure::budget::{self, cell, decimals, decimals_up, hold, Rule, Sheet};
 use stave_measure::level::db;
 use stave_measure::spectrum::goertzel;
 use stave_test::library::{library, Entry, Measure};
@@ -437,15 +437,15 @@ fn spread(reference: &Reading, readings: &[Reading]) -> Spread {
 /// - random processes (OU 2.6, Wiener 3.3 dB): one realisation a rate.
 const RULES: [Rule; 3] = [
     Rule {
-        round: |db| decimals(db, 3),
+        round: |db| decimals_up(db, 3),
         budget: |db| decimals((1.5 * db).max(db + 0.05), 4),
     },
     Rule {
-        round: |db| decimals(db, 2),
+        round: |db| decimals_up(db, 2),
         budget: |db| decimals((1.5 * db).max(db + 1.0), 3),
     },
     Rule {
-        round: |fraction| decimals(fraction, 4),
+        round: |fraction| decimals_up(fraction, 4),
         budget: |fraction| decimals((1.5 * fraction).max(fraction + 0.005), 5),
     },
 ];
