@@ -31,12 +31,12 @@ fn deck(name: &str) -> Netlist {
 /// The tone stack's `mid` deck with its pots declared: treble and mid
 /// (the leg to the wiper's lower side grows), bass a rheostat on a 1 M
 /// track.
-fn tone_stack(end_ohms: f64) -> Netlist {
+fn tone_stack() -> Netlist {
     let mut n = deck("tone_stack_duncan_fender_mid");
-    let pot = |name, legs| Variable::pot(name, legs, Taper::Linear).with_end_ohms(end_ohms);
+    let pot = |name, legs| Variable::pot(name, legs, Taper::Linear);
     n.add_variable(pot("treble", ["rt2", "rt1"])).unwrap();
     n.add_variable(pot("mid", ["rm2", "rm1"])).unwrap();
-    n.add_variable(Variable::rheostat("rb", 1e6 - end_ohms, Taper::Linear).with_end_ohms(end_ohms))
+    n.add_variable(Variable::rheostat("rb", 1e6, Taper::Linear))
         .unwrap();
     n
 }
@@ -52,7 +52,7 @@ const TONE_STACK_DECKS: [(&str, [f64; 3]); 3] = [
 /// turned pots are the decks' resistors exactly.
 #[test]
 fn tone_stack_pots_track_ngspice_on_dk() {
-    let mut circuit = Circuit::<Dk>::new(&tone_stack(0.0)).unwrap();
+    let mut circuit = Circuit::<Dk>::new(&tone_stack()).unwrap();
     let [treble, bass, mid] = ["treble", "rb", "mid"].map(|n| circuit.pot(n).unwrap());
     for (name, [t, b, m]) in TONE_STACK_DECKS {
         circuit.set_position(treble, t);
@@ -121,7 +121,7 @@ fn sweep_spray(smoothing: Smoothing, block: usize) -> (f64, f64) {
     const RATE: f64 = 48_000.0;
     const N: usize = 1 << 15;
     let carrier_bin = 683; // 1000.5 Hz
-    let mut circuit = Circuit::<Dk>::new(&tone_stack(1e-3)).unwrap();
+    let mut circuit = Circuit::<Dk>::new(&tone_stack()).unwrap();
     circuit.drive("vi").unwrap();
     stave_dsp::Stage::prepare(&mut circuit, RATE as f32);
     circuit.set_smoothing(smoothing);
