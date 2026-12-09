@@ -50,14 +50,15 @@ impl Default for TopBar {
 }
 
 impl TopBar {
-    /// Draw the bar; returns what its buttons and menu asked for.
+    /// Draw the bar; returns what its buttons and menu asked for, and an
+    /// error to show.
     pub fn show(
         &mut self,
         ui: &mut egui::Ui,
         s: &Snapshot,
         st: &Shared,
         keys: &Keymap,
-    ) -> Vec<Action> {
+    ) -> (Vec<Action>, Option<String>) {
         let mut fired = Vec::new();
         let mut err = None;
         {
@@ -248,12 +249,7 @@ impl TopBar {
         ) {
             fired.push(Run(Command::DrawMode));
         }
-
-        if let Some(e) = err {
-            ui.ctx()
-                .data_mut(|d| d.insert_temp(egui::Id::new("topbar.error"), e));
-        }
-        fired
+        (fired, err)
     }
 
     /// Tap tempo: the mean of the recent taps' intervals (taps more than

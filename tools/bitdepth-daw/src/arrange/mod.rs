@@ -70,14 +70,15 @@ pub struct Ctx<'a> {
 }
 
 impl Arrange {
-    /// Draw the arrangement; returns a command a "+ track" button fired.
+    /// Draw the arrangement; returns a command a "+ track" button fired
+    /// and an error to show.
     pub fn show(
         &mut self,
         ui: &mut egui::Ui,
         s: &Snapshot,
         st: &Shared,
         cx: &Ctx,
-    ) -> Option<Command> {
+    ) -> (Option<Command>, Option<String>) {
         if s.activity.is_recording() {
             if !self.was_recording {
                 self.rec_peaks.clear();
@@ -154,7 +155,7 @@ impl Arrange {
         );
         ui.allocate_exact_size(Vec2::new(full.width(), RULER_H), Sense::hover());
 
-        let mut fired = None;
+        let (mut fired, mut failed) = (None, None);
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
             .show(ui, |ui| {
@@ -280,11 +281,14 @@ impl Arrange {
                         Act::AddLane(id) => studio::add_lane(st, id),
                         Act::HideLane(id, i) => studio::remove_lane(st, id, i),
                         Act::SetLane(id, i, p) => studio::set_lane(st, id, i, p),
+                        Act::Duplicate(id) => failed = studio::duplicate_track(st, id).err(),
+                        Act::Bounce(id) => failed = studio::bounce(st, id).err(),
+                        Act::Freeze(id, on) => failed = studio::freeze(st, id, on).err(),
                     }
                 }
             });
         self.clips.finish_frame(ui.ctx());
-        fired
+        (fired, failed)
     }
 
     /// Where something dropped at `pos` lands (None outside the tracks' area).

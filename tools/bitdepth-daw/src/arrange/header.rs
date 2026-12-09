@@ -25,6 +25,10 @@ pub enum Act {
     AddLane(u32),
     HideLane(u32, usize),
     SetLane(u32, usize, Param),
+    Duplicate(u32),
+    Bounce(u32),
+    /// Freeze (or unfreeze) a track.
+    Freeze(u32, bool),
 }
 
 fn fold_triangle(p: &egui::Painter, c: egui::Pos2, open: bool, col: egui::Color32) {
@@ -96,39 +100,26 @@ pub fn track(
                 }
             }
         });
-        if ui.button("Duplicate track").clicked() {
-            let _ = studio::duplicate_track(st, t.id);
-            ui.close_menu();
-        }
+        let mut pick = |ui: &mut egui::Ui, label: &str, act: Act| {
+            if ui.button(label).clicked() {
+                acts.push(act);
+                ui.close_menu();
+            }
+        };
+        pick(ui, "Duplicate track", Act::Duplicate(t.id));
         if t.is_return() {
             return;
         }
         ui.separator();
-        {
-            // Bounce in place and freeze render on their own thread; a refusal shows in the flash.
-            let bounce = keys.tip("Bounce in place", Command::BounceTrack);
-            let r = if ui.button(bounce).clicked() {
-                Some(studio::bounce(st, t.id).map(|_| ()))
-            } else if ui
-                .button(if t.frozen.is_some() {
-                    "Unfreeze"
-                } else {
-                    "Freeze"
-                })
-                .clicked()
-            {
-                Some(studio::freeze(st, t.id, t.frozen.is_none()).map(|_| ()))
-            } else {
-                None
-            };
-            if let Some(r) = r {
-                ui.close_menu();
-                if let Err(e) = r {
-                    ui.ctx()
-                        .data_mut(|d| d.insert_temp(egui::Id::new("topbar.error"), e));
-                }
-            }
-        }
+        // Bounce in place and freeze render on their own thread.
+        let bounce = keys.tip("Bounce in place", Command::BounceTrack);
+        pick(ui, &bounce, Act::Bounce(t.id));
+        let freeze = if t.frozen.is_some() {
+            "Unfreeze"
+        } else {
+            "Freeze"
+        };
+        pick(ui, freeze, Act::Freeze(t.id, t.frozen.is_none()));
     });
     let p = ui.painter().clone();
     p.rect_filled(head, 0.0, if selected { RAISE } else { PANEL });

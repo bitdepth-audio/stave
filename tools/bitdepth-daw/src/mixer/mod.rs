@@ -64,8 +64,8 @@ pub struct Mixer {
     /// An insert asked for at full size (taken by the dock).
     pub expand: Option<u32>,
     picker: Option<inserts::Picker>,
-    /// A failed action to report (the window shows it).
-    pub error: Option<String>,
+    /// What a control refused since the mixer was last drawn.
+    error: Option<String>,
     /// Plugins safe mode keeps off (from the last snapshot).
     blocked: Vec<String>,
     /// The Effects view's parameter filter (empty: grouped sections).
@@ -226,7 +226,16 @@ impl Mixer {
         level.show(widgets::db(peak), now, 40.0)
     }
 
-    pub fn show(&mut self, ui: &mut egui::Ui, s: &Snapshot, st: &Shared, cx: &Ctx) {
+    /// Draw the mixer; returns what its controls (the Effects view's and
+    /// the plugin picker's too) refused since it was last drawn.
+    pub fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        s: &Snapshot,
+        st: &Shared,
+        cx: &Ctx,
+    ) -> Option<String> {
+        let failed = self.error.take();
         self.blocked.clone_from(&s.blocked);
         self.latency.clone_from(&s.latency);
         self.rate = s.device.sample_rate;
@@ -303,7 +312,7 @@ impl Mixer {
                 }
             }
         }
-        if let Some(e) = cx.flash {
+        if let Some(e) = failed.as_deref().or(cx.flash) {
             let free = r.available_rect_before_wrap();
             if free.width() > 24.0 {
                 let mut b = ui.child_ui(free, Layout::left_to_right(Align::Center));
@@ -315,7 +324,7 @@ impl Mixer {
             self.detail = Detail::Mixer;
         }
         if devices || !self.open() {
-            return;
+            return failed;
         }
 
         let returns: Vec<&crate::session::Track> =
@@ -386,5 +395,45 @@ impl Mixer {
             mix: at(layout.mix),
         };
         self.main_strip(ui, main_rect, sections, s, st, cx);
+        failed
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_a_control_refused_is_drawn_in_the_bar_and_returned_once() {
+        let st = crate::studio::test_shared(Vec::new());
+        let (s, keys) = (crate::studio::snapshot(&st), Keymap::defaults());
+        let mut mixer = Mixer {
+            error: Some("no such plugin".into()),
+            ..Mixer::default()
+        };
+        let mut frame = || {
+            let (mut said, mut drew) = (None, false);
+            let out = egui::Context::default().run(Default::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let cx = Ctx {
+                        io: &s.io,
+                        output: &s.device.output,
+                        rec_db: -60.0,
+                        meters: &crate::studio::meters(&st),
+                        flash: None,
+                        keys: &keys,
+                    };
+                    said = mixer.show(ui, &s, &st, &cx);
+                });
+            });
+            for clipped in &out.shapes {
+                if let egui::Shape::Text(t) = &clipped.shape {
+                    drew |= t.galley.text() == "no such plugin";
+                }
+            }
+            (said, drew)
+        };
+        assert_eq!(frame(), (Some("no such plugin".to_string()), true));
+        assert_eq!(frame(), (None, false));
     }
 }

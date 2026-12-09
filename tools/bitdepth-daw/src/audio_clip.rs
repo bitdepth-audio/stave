@@ -35,8 +35,16 @@ pub fn rendering(c: &Clip, s: &Snapshot) -> bool {
         && !s.media.contains_key(c.source().as_ref())
 }
 
-/// Show `clip` (an audio clip on `track`) in `area`, the panel's body.
-pub fn show(ui: &mut egui::Ui, area: Rect, track: &Track, clip: &Clip, s: &Snapshot, st: &Shared) {
+/// Show `clip` (an audio clip on `track`) in `area`, the panel's body;
+/// returns an error to show.
+pub fn show(
+    ui: &mut egui::Ui,
+    area: Rect,
+    track: &Track,
+    clip: &Clip,
+    s: &Snapshot,
+    st: &Shared,
+) -> Option<String> {
     let p = ui.painter().clone();
     let head = Rect::from_min_size(area.min, Vec2::new(area.width(), HEAD));
     p.rect_filled(head, 0.0, PANEL);
@@ -141,17 +149,9 @@ pub fn show(ui: &mut egui::Ui, area: Rect, track: &Track, clip: &Clip, s: &Snaps
             FG,
         );
     }
-    if changed {
-        if let Err(e) = studio::set_pitch(st, clip.id, transpose, detune) {
-            p.text(
-                pos2(bx.right() + 14.0, bx.top() + 10.0),
-                Align2::LEFT_CENTER,
-                e,
-                sans(BODY),
-                RED,
-            );
-        }
-    }
+    let failed = changed
+        .then(|| studio::set_pitch(st, clip.id, transpose, detune).err())
+        .flatten();
     let note = if frozen {
         (
             "The track is frozen: unfreeze it to change the pitch".to_string(),
@@ -183,6 +183,7 @@ pub fn show(ui: &mut egui::Ui, area: Rect, track: &Track, clip: &Clip, s: &Snaps
         sans(BODY),
         note.1,
     );
+    failed
 }
 
 #[cfg(test)]

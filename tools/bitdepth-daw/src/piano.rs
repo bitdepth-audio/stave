@@ -103,7 +103,8 @@ impl PianoRoll {
         };
     }
 
-    /// Draw the open clip; returns a command its buttons fired.
+    /// Draw the open clip; returns a command its buttons fired and an
+    /// error to show.
     pub fn show(
         &mut self,
         ui: &mut egui::Ui,
@@ -111,7 +112,7 @@ impl PianoRoll {
         s: &Snapshot,
         st: &Shared,
         keys: &Keymap,
-    ) -> Option<Command> {
+    ) -> (Option<Command>, Option<String>) {
         let Some((track, clip)) = self.open_clip(s) else {
             ui.painter().text(
                 area.center(),
@@ -120,11 +121,10 @@ impl PianoRoll {
                 sans(TITLE),
                 DIM,
             );
-            return None;
+            return (None, None);
         };
         if !clip.is_midi() {
-            crate::audio_clip::show(ui, area, track, clip, s, st);
-            return None;
+            return (None, crate::audio_clip::show(ui, area, track, clip, s, st));
         }
         let tempo = s.transport.tempo;
         let (skip, span) = (clip.skip(tempo), clip.span(tempo));
@@ -390,7 +390,7 @@ impl PianoRoll {
             pos2(keys.right(), body.bottom()),
         );
         self.velocities(ui, lane, st, clip, &notes, &x_of, col);
-        fired
+        (fired, None)
     }
 
     /// The velocity lane: a stem per note, its height the velocity; drag

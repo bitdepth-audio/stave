@@ -323,7 +323,7 @@ impl eframe::App for Studio {
         for a in crate::menubar::take() {
             self.pick(a, &s);
         }
-        let mut fired = Vec::new();
+        let mut asked = (Vec::new(), None);
         egui::TopBottomPanel::top("bar")
             .exact_height(topbar::HEIGHT)
             .frame(
@@ -333,78 +333,45 @@ impl eframe::App for Studio {
                     .stroke(Stroke::new(1.0, LINE)),
             )
             .show(ctx, |ui| {
-                fired = self.bar.show(ui, &s, &self.st, &self.keys);
+                asked = self.bar.show(ui, &s, &self.st, &self.keys);
             });
-        for a in fired {
+        for a in asked.0 {
             self.pick(a, &s);
         }
-        if let Some(e) = ctx.data_mut(|d| d.remove_temp::<String>(egui::Id::new("topbar.error"))) {
-            self.flash = Some(e);
-        }
-        if let Some(e) = self.projects.show(ctx, &s, &self.st, &self.keys) {
-            self.flash = Some(e);
-        }
-        if let Some(n) = self.admin.poll(&self.st, &mut self.browser) {
-            self.flash = Some(n);
-        }
-        if let Some(n) = self.admin.show(
-            ctx,
-            &s,
-            &self.st,
-            admin::Held {
-                keys: &mut self.keys,
-                browser: &mut self.browser,
-            },
-        ) {
-            self.flash = Some(n);
-        }
+        // What the windows and panels report this frame: the last to speak is shown.
+        let mut said = asked.1;
+        said = self.projects.show(ctx, &s, &self.st, &self.keys).or(said);
+        said = self.admin.poll(&self.st, &mut self.browser).or(said);
+        let held = admin::Held {
+            keys: &mut self.keys,
+            browser: &mut self.browser,
+        };
+        said = self.admin.show(ctx, &s, &self.st, held).or(said);
         crate::crash::note_plugins(&s.tracks);
         self.updates.tick();
         self.about.show(ctx);
-        if let Some(e) = self.chat.show(ctx, &self.st, &s.folder, &self.api) {
-            self.flash = Some(e);
-        }
-        if let Some(e) = self.updates.show(ctx) {
-            self.flash = Some(e);
-        }
-        if let Some(e) = self.crash.show(ctx) {
-            self.flash = Some(e);
-        }
+        said = self.chat.show(ctx, &self.st, &s.folder, &self.api).or(said);
+        said = self.updates.show(ctx).or(said);
+        said = self.crash.show(ctx).or(said);
         // The browser runs down the left, beside the arrangement and the mixer.
-        if let Some(e) = self.browser.poll(&s) {
-            self.flash = Some(e);
-        }
+        said = self.browser.poll(&s).or(said);
         if self.browser.open {
-            if let Some(e) = self.browser.show(ctx, &s, &self.st) {
-                self.flash = Some(e);
-            }
+            said = self.browser.show(ctx, &s, &self.st).or(said);
         }
         if self.settings.open {
-            if let Some(e) = self
-                .settings
-                .show(ctx, &s, &self.st, &self.api, &self.updates)
-            {
-                self.flash = Some(e);
-            }
+            let (api, updates) = (&self.api, &self.updates);
+            said = self.settings.show(ctx, &s, &self.st, api, updates).or(said);
         }
         if self.capture.open {
-            if let Some(e) = self.capture.show(ctx, &s, &self.st) {
-                self.flash = Some(e);
-            }
+            said = self.capture.show(ctx, &s, &self.st).or(said);
         }
         if self.develop.open {
-            if let Some(e) = self.develop.show(ctx, &s, &self.st) {
-                self.flash = Some(e);
-            }
+            said = self.develop.show(ctx, &s, &self.st).or(said);
         }
-        if let Some(e) = self
-            .export
-            .show(ctx, &s, &self.st, &self.arrange.clips.selected)
-        {
-            self.flash = Some(e);
-        }
-        if let Some(e) = self.mixer.error.take() {
-            self.flash = Some(e);
+        let picked = &self.arrange.clips.selected;
+        said = self.export.show(ctx, &s, &self.st, picked).or(said);
+        if said.is_some() {
+            self.flash = said;
         }
         let cx = mixer::Ctx {
             io: &s.io,
@@ -471,14 +438,18 @@ impl eframe::App for Studio {
         let mut fired = None;
         let docked = panel
             .show(ctx, |ui| {
-                self.mixer.show(ui, &s, &self.st, &cx);
+                let mut said = self.mixer.show(ui, &s, &self.st, &cx);
                 let full = ui.max_rect();
                 let body = egui::Rect::from_min_max(
                     egui::pos2(full.left(), full.top() + mixer::BAR_H),
                     full.max,
                 );
                 match self.mixer.detail {
-                    Detail::Clip => fired = self.piano.show(ui, body, &s, &self.st, &self.keys),
+                    Detail::Clip => {
+                        let (command, failed) = self.piano.show(ui, body, &s, &self.st, &self.keys);
+                        fired = command;
+                        said = failed.or(said);
+                    }
                     Detail::Effects => self.mixer.effects(ui, body, &s, &self.st),
                     _ => {}
                 }
@@ -489,6 +460,7 @@ impl eframe::App for Studio {
                 let area = (self.mixer.detail == Detail::Devices).then_some((ui, body));
                 self.dock
                     .show(area, frame, &s, &self.st, &mut self.mixer.focus, covered)
+                    .or(said)
             })
             .inner;
         if let Some(e) = docked {
@@ -501,12 +473,15 @@ impl eframe::App for Studio {
             follow: self.bar.follow,
             keys: &self.keys,
         };
-        let added = egui::CentralPanel::default()
+        let (added, failed) = egui::CentralPanel::default()
             .frame(egui::Frame::none().fill(GROUND))
             .show(ctx, |ui| self.arrange.show(ui, &s, &self.st, &acx))
             .inner;
         for c in fired.into_iter().chain(added) {
             self.run(c, &s);
+        }
+        if let Some(e) = failed {
+            self.flash = Some(e);
         }
         if std::mem::take(&mut self.arrange.stop_following) {
             self.bar.follow = false;
