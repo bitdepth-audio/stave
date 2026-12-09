@@ -17,6 +17,8 @@ mod develop;
 mod edits_test;
 #[cfg(test)]
 pub(crate) mod effects_test;
+#[cfg(test)]
+mod engine_trouble_test;
 mod export;
 mod history;
 mod inserts;

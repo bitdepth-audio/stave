@@ -184,6 +184,15 @@ impl Rig {
         }
     }
 
+    /// Replace the graph with one node, `id`, run by `processor`: what a
+    /// test of a broken processor plays.
+    #[cfg(test)]
+    pub fn play_only(&mut self, id: NodeId, processor: impl bitdepth_engine::Processor + 'static) {
+        let mut g = bitdepth_engine::GraphDesc::new();
+        g.add(id, 0, 1, processor).set_output(id);
+        self.handle.submit(g).unwrap();
+    }
+
     /// The engine's trouble the user has not been told of yet, one at a
     /// time: a processor that crashed, then each node whose count of
     /// blocks that were not a number has moved.
@@ -784,13 +793,13 @@ mod low_latency_tests {
 }
 
 #[cfg(test)]
-mod engine_trouble_tests {
+pub(crate) mod engine_trouble_tests {
     use super::*;
-    use bitdepth_engine::{GraphDesc, ProcessContext, Processor};
+    use bitdepth_engine::{ProcessContext, Processor};
 
     /// Puts out `first` for one block, then panics.
-    struct Breaks {
-        first: Option<f32>,
+    pub(crate) struct Breaks {
+        pub first: Option<f32>,
     }
 
     impl Processor for Breaks {
@@ -804,11 +813,12 @@ mod engine_trouble_tests {
         }
     }
 
-    fn render(rig: &mut Rig) -> Vec<f32> {
-        let mut engine = rig.device.lend().unwrap();
+    /// One block of 128 frames from the rig's engine.
+    pub(crate) fn render(rig: &mut Rig) -> Vec<f32> {
+        let mut engine = rig.lend().unwrap();
         let mut out = vec![0.0f32; 128];
         engine.process(&[], &mut [&mut out[..]], 128);
-        rig.device.restore(engine);
+        rig.restore(engine);
         out
     }
 
@@ -816,12 +826,12 @@ mod engine_trouble_tests {
     fn each_trouble_is_told_once_and_a_fault_again_after_it_clears() {
         let mut rig = Rig::without_stream().unwrap();
         let bad = graph::plugin(7);
-        let graph_with = |first| {
-            let mut g = GraphDesc::new();
-            g.add(bad, 0, 1, Breaks { first }).set_output(bad);
-            g
-        };
-        rig.handle.submit(graph_with(Some(f32::NAN))).unwrap();
+        rig.play_only(
+            bad,
+            Breaks {
+                first: Some(f32::NAN),
+            },
+        );
         assert_eq!(rig.engine_trouble(), None, "nothing has run");
         assert_eq!(render(&mut rig), [0.0; 128], "the NaN block is silence");
         assert_eq!(rig.engine_trouble(), Some(EngineTrouble::NotANumber(bad)));
@@ -831,7 +841,7 @@ mod engine_trouble_tests {
         assert_eq!(rig.engine_trouble(), crashed);
         assert_eq!(rig.engine_trouble(), None, "told once");
         // A new processor in its place: sound, then the same fault again.
-        rig.handle.submit(graph_with(Some(0.5))).unwrap();
+        rig.play_only(bad, Breaks { first: Some(0.5) });
         assert_eq!(render(&mut rig), [0.5; 128]);
         assert_eq!(rig.engine_trouble(), None, "the fault cleared");
         render(&mut rig);
