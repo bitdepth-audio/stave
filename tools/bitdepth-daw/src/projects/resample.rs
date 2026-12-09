@@ -8,6 +8,8 @@
 
 use std::sync::OnceLock;
 
+use stave_dsp::primitives::spectral::Window;
+
 /// Zero crossings each side of the kernel's centre.
 const ZEROS: usize = 64;
 /// Table entries per zero crossing.
@@ -21,16 +23,15 @@ fn table() -> &'static [f32] {
     static TABLE: OnceLock<Vec<f32>> = OnceLock::new();
     TABLE.get_or_init(|| {
         let n = ZEROS * STEPS;
+        let window = Window::Kaiser { beta: BETA }.symmetric(2 * n + 1);
         (0..=n + 1)
             .map(|i| {
-                let u = i as f64 / STEPS as f64;
-                if u >= ZEROS as f64 {
+                if i >= n {
                     return 0.0;
                 }
-                let x = std::f64::consts::PI * u;
+                let x = std::f64::consts::PI * (i as f64 / STEPS as f64);
                 let sinc = if i == 0 { 1.0 } else { x.sin() / x };
-                let w = u / ZEROS as f64;
-                (sinc * bessel_i0(BETA * (1.0 - w * w).sqrt()) / bessel_i0(BETA)) as f32
+                (sinc * window[n + i]) as f32
             })
             .collect()
     })
@@ -45,20 +46,6 @@ fn kernel(table: &[f32], u: f64) -> f32 {
     }
     let frac = (pos - i as f64) as f32;
     table[i] + (table[i + 1] - table[i]) * frac
-}
-
-/// The modified Bessel function of the first kind, order zero (its series).
-fn bessel_i0(x: f64) -> f64 {
-    let (mut sum, mut term) = (1.0, 1.0);
-    let q = x * x / 4.0;
-    for k in 1..64 {
-        term *= q / (k * k) as f64;
-        sum += term;
-        if term < sum * 1e-17 {
-            break;
-        }
-    }
-    sum
 }
 
 /// The length of `frames` at `from` Hz once converted to `to` Hz.
@@ -132,23 +119,5 @@ mod tests {
             / (out.len() - 2000) as f32)
             .sqrt();
         assert!(rms < 1e-3, "aliased energy {rms}");
-    }
-
-    /// The table's window is stave-dsp's Kaiser window, bit for bit: the
-    /// two Bessel series stop at different terms (1e-17 here, 1e-14
-    /// there), which no f32 entry sees.
-    #[test]
-    fn the_kernel_is_a_sinc_under_stave_dsps_kaiser_window() {
-        let n = ZEROS * STEPS;
-        let window = stave_dsp::primitives::spectral::Window::Kaiser { beta: BETA };
-        let window = window.symmetric(2 * n + 1);
-        let table = table();
-        for i in 0..n {
-            let x = std::f64::consts::PI * i as f64 / STEPS as f64;
-            let sinc = if i == 0 { 1.0 } else { x.sin() / x };
-            let shared = (sinc * window[n + i]) as f32;
-            assert_eq!(shared.to_bits(), table[i].to_bits(), "entry {i}");
-        }
-        assert_eq!(table[n..], [0.0, 0.0]);
     }
 }
