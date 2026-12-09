@@ -151,6 +151,64 @@ fn alias_report_is_classify_without_the_nyquist_bin() {
     eprintln!("alias_report against classify less the Nyquist bin: worst relative error {worst:e}");
 }
 
+/// One case whose every figure has a formula. `x + s·x² + c·x³` on a
+/// tone of amplitude `A` puts out the fundamental at `A + ¾·c·A³`, a
+/// second harmonic of `½·s·A²` and a third of `¼·c·A³` (and DC). At bin
+/// 819 of 4096 the second harmonic is bin 1638, below Nyquist, and the
+/// third is bin 2457, above it: it folds onto bin 4096 − 2457 = 1639,
+/// the bin beside the second harmonic and no multiple of 819. So the
+/// harmonics are the second alone and the aliasing is the third alone,
+/// at 19.2 kHz (audible) at 48 kHz and at 20.01 kHz (not) at 50 kHz.
+#[test]
+fn a_cubic_on_a_tone_folds_its_third_harmonic_by_the_formula() {
+    let (bin, window) = (819usize, 4096usize);
+    let (a, s, c) = (0.8f64, 0.3f64, 0.4f64);
+    let capture: Vec<f64> = (0..window)
+        .map(|i| {
+            let x = a * (std::f64::consts::TAU * (bin * i) as f64 / window as f64).sin();
+            x + s * x * x + c * x * x * x
+        })
+        .collect();
+    let fundamental = a + 0.75 * c * a.powi(3);
+    let second = 0.5 * s * a * a;
+    let third = 0.25 * c * a.powi(3);
+    let db = |amplitude: f64| 20.0 * amplitude.log10();
+    let asr = third * third / (fundamental * fundamental + second * second);
+    let close = |got: f64, want: f64, what: &str| {
+        assert!((got - want).abs() < 1e-6, "{what}: {got} against {want}");
+    };
+    for (rate, audible) in [(48_000.0, true), (50_000.0, false)] {
+        let fold_hz = 1_639.0 * rate / window as f64;
+        assert_eq!(fold_hz <= AUDIBLE_MAX_HZ, audible);
+        let point = classify(&capture, bin, rate);
+        close(point.hz, bin as f64 * rate / window as f64, "tone");
+        close(point.fundamental_db, db(fundamental), "fundamental");
+        close(point.harmonics_db, db(second / fundamental), "harmonics");
+        close(point.inharmonic_db, db(third / fundamental), "inharmonic");
+        close(point.worst_db, db(third / fundamental), "worst bin");
+        close(point.worst_hz, fold_hz, "worst bin's frequency");
+        assert!((point.asr / asr - 1.0).abs() < 1e-9, "asr {}", point.asr);
+        let report = alias_report(&capture, bin, rate);
+        close(
+            report.full_db,
+            10.0 * asr.log10(),
+            "alias_report, full band",
+        );
+        if audible {
+            close(point.audible_db, db(third / fundamental), "audible");
+            close(
+                report.audible_db,
+                10.0 * asr.log10(),
+                "alias_report, audible",
+            );
+        } else {
+            // Nothing but rounding is left below 20 kHz.
+            assert!(point.audible_db < -250.0, "{}", point.audible_db);
+            assert!(report.audible_db < -250.0, "{}", report.audible_db);
+        }
+    }
+}
+
 #[test]
 fn thd_is_one_number_in_every_analysis() {
     let mut random = Random(11);

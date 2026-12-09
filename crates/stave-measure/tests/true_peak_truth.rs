@@ -276,6 +276,17 @@ fn both_meters_read_tones_within_their_grids() {
     holds_tones_to_its_grid(TruePeak::FINE);
 }
 
+/// How far outside its measured span a meter's white-noise reading may
+/// fall, dB. The spans below are the readings printed on aarch64 macOS
+/// (the lowest and highest of the four seeds). The noise is integer
+/// arithmetic, the same samples on every platform, so a reading moves
+/// between platforms only through `sin` and `cos` in the two kernels
+/// (the meter's and the reference's): a last bit of a tap, far below a
+/// millionth of a dB. The margin is there for that and for a change of
+/// kernel that is no change of sound; 0.02 dB is the margin the tone
+/// and impulse rows above already keep.
+const NOISE_MARGIN: f64 = 0.02;
+
 #[test]
 fn the_bs1770_meter_reads_broadband_peaks_within_its_measured_bounds() {
     // Its 32 taps roll off from 0.41 fs: content above reads low, and
@@ -288,7 +299,7 @@ fn the_bs1770_meter_reads_broadband_peaks_within_its_measured_bounds() {
             (-0.16, 0.002),
             (-0.18, 0.002),
             (-0.27, 0.14),
-            (-1.1, 0.0),
+            (-1.014 - NOISE_MARGIN, -0.194 + NOISE_MARGIN),
         ],
     );
 }
@@ -303,7 +314,7 @@ fn the_fine_meter_reads_broadband_peaks_within_its_measured_bounds() {
             (-0.01, 0.002),
             (-0.015, 0.002),
             (-0.04, 0.02),
-            (-0.55, 0.0),
+            (-0.502 - NOISE_MARGIN, -0.117 + NOISE_MARGIN),
         ],
     );
 }
