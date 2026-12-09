@@ -10,6 +10,7 @@
 //! when two fan-outs overlap.
 
 use std::hint::spin_loop;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicU64, Ordering};
 
 use crossbeam_utils::CachePadded;
@@ -41,6 +42,11 @@ fn tasks_next(ctl: u64) -> (u32, u32) {
 /// drop its task function) until every claimed task reports done. So a
 /// thread that wins a claim holds a task function that stays alive until
 /// it reports that task done.
+///
+/// A task that panics is caught where it ran and still counted, so no
+/// helper dies of it and the owner never unwinds past a task function
+/// helpers still hold; once every task is done the owner's `run` panics
+/// in its place, inside the `process` call that asked for the fan-out.
 pub(crate) struct FanOut {
     /// Held by the worker whose job is in the slot.
     owner: CachePadded<AtomicBool>,
@@ -50,6 +56,8 @@ pub(crate) struct FanOut {
     func: AtomicPtr<TaskFn<'static>>,
     /// Tasks finished by helpers, plus the owner's own count at the end.
     done: CachePadded<AtomicU32>,
+    /// A task of the job in the slot panicked.
+    panicked: AtomicBool,
 }
 
 impl FanOut {
@@ -59,12 +67,21 @@ impl FanOut {
             ctl: CachePadded::new(AtomicU64::new(0)),
             func: AtomicPtr::new(std::ptr::null_mut()),
             done: CachePadded::new(AtomicU32::new(0)),
+            panicked: AtomicBool::new(false),
+        }
+    }
+
+    /// Run one task of the job in the slot, keeping its panic for the owner.
+    fn task(&self, task: impl FnOnce()) {
+        if catch_unwind(AssertUnwindSafe(task)).is_err() {
+            self.panicked.store(true, Ordering::Release);
         }
     }
 
     /// Run `f(0..tasks)` with help from other workers, calling `wake(n)`
     /// once the job is published so up to `n` waiting workers come and
-    /// help. Returns when every task is done. Never allocates or locks.
+    /// help. Returns when every task is done, or panics then if one of
+    /// them did. Never allocates or locks.
     pub(crate) fn run(&self, tasks: u32, f: &(dyn Fn(u32) + Sync), wake: impl FnOnce(usize)) {
         if tasks <= 1
             || tasks > MAX_TASKS
@@ -89,33 +106,28 @@ impl FanOut {
         wake(tasks as usize - 1);
         let mut mine = 0;
         while let Some((i, _)) = self.claim() {
-            f(i);
+            self.task(|| f(i));
             mine += 1;
         }
         self.done.fetch_add(mine, Ordering::AcqRel);
         while self.done.load(Ordering::Acquire) != tasks {
             spin_loop();
         }
+        let panicked = self.panicked.swap(false, Ordering::AcqRel);
         self.owner.store(false, Ordering::Release);
+        assert!(!panicked, "a fan-out task panicked");
     }
 
     /// Run unclaimed tasks of the published job, if any. True if this
     /// thread ran at least one.
     pub(crate) fn help(&self) -> bool {
-        struct DoneGuard<'a>(&'a AtomicU32);
-        impl Drop for DoneGuard<'_> {
-            #[inline]
-            fn drop(&mut self) {
-                self.0.fetch_add(1, Ordering::Release);
-            }
-        }
         let mut ran = false;
         while let Some((i, p)) = self.claim() {
-            let _guard = DoneGuard(&self.done);
             // SAFETY: the claim was won, so `p` is the live job's task
-            // function and its owner waits for this task's `done` (guaranteed
-            // by `_guard` even on panic) before returning.
-            unsafe { (*p)(i) };
+            // function and its owner waits for this task's `done` (counted
+            // below, panic or not) before returning.
+            self.task(|| unsafe { (*p)(i) });
+            self.done.fetch_add(1, Ordering::Release);
             ran = true;
         }
         ran
@@ -218,5 +230,53 @@ mod tests {
             h.join().unwrap();
         }
         assert!(hits.iter().all(|h| h.load(Ordering::Relaxed) == 2000));
+    }
+
+    /// A task that panics on a helper: the helper lives, every task is
+    /// counted, the owner's `run` panics once all are done (inside its
+    /// processor's `process`, where the engine's fault guard is), and
+    /// the slot is free for the next job.
+    #[test]
+    fn a_task_that_panics_on_a_helper_panics_the_owners_run_after_every_task_is_done() {
+        use std::panic::{catch_unwind, AssertUnwindSafe};
+        let fan = Arc::new(FanOut::new());
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let helpers: Vec<_> = (0..3)
+            .map(|_| {
+                let (fan, stop) = (fan.clone(), stop.clone());
+                std::thread::spawn(move || {
+                    while !stop.load(Ordering::Relaxed) {
+                        fan.help();
+                    }
+                })
+            })
+            .collect();
+        let owner = std::thread::current().id();
+        let ran = AtomicU32::new(0);
+        let job = |_| {
+            ran.fetch_add(1, Ordering::Relaxed);
+            if std::thread::current().id() == owner {
+                // Long enough that the helpers take some.
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            } else {
+                panic!("the test's task panics on a helper");
+            }
+        };
+        let result = catch_unwind(AssertUnwindSafe(|| fan.run(64, &job, |_| {})));
+        assert!(result.is_err(), "the owner never heard of the panic");
+        assert_eq!(ran.load(Ordering::Relaxed), 64);
+        let again = AtomicU32::new(0);
+        fan.run(
+            64,
+            &|_| {
+                again.fetch_add(1, Ordering::Relaxed);
+            },
+            |_| {},
+        );
+        assert_eq!(again.load(Ordering::Relaxed), 64);
+        stop.store(true, Ordering::Relaxed);
+        for h in helpers {
+            h.join().expect("a helper died of a task's panic");
+        }
     }
 }
