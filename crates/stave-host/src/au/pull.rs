@@ -130,6 +130,8 @@ fn note_bytes(e: &Event) -> Option<[u8; 3]> {
     let n = match e.kind {
         EventKind::Note(n) => n,
         EventKind::Expression(x) => return Some(x.to_midi()),
+        // Per-note expression has no plain MIDI 1.0 carrier.
+        _ => return None,
     };
     let (status, velocity) = match n.kind {
         NoteKind::On => (0x90, (n.velocity * 127.0).round().clamp(1.0, 127.0) as u8),

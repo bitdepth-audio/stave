@@ -66,6 +66,7 @@ fn process_block<P: ClapExport>(
             channel: -1,
             velocity: 0.0,
             note_id: -1,
+            tuning: 0.0,
         }),
     }; 256];
     let mut param_buf = [stave_core::ParamChange {
@@ -286,6 +287,7 @@ pub(super) fn translate_input_events(events: &InputEvents<'_>, dst: &mut [Event]
                     channel: note.channel,
                     velocity: note.velocity,
                     note_id: note.note_id,
+                    tuning: 0.0,
                 }),
             },
             CoreEvent::Midi(midi) => {

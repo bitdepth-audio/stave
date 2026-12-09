@@ -250,6 +250,7 @@ impl Feed {
                     channel: 0,
                     velocity: config.velocity,
                     note_id: i as i32,
+                    tuning: 0.0,
                 }),
             })
         };

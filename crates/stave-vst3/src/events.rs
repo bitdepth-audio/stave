@@ -103,6 +103,8 @@ pub(crate) fn translate_input_events(
                     channel: n.channel,
                     velocity: n.velocity as f64,
                     note_id: n.note_id,
+                    // VST3 tunes in cents.
+                    tuning: n.tuning / 100.0,
                 })
             }
             EVENT_NOTE_OFF => {
@@ -114,6 +116,7 @@ pub(crate) fn translate_input_events(
                     channel: n.channel,
                     velocity: n.velocity as f64,
                     note_id: n.note_id,
+                    tuning: 0.0,
                 })
             }
             _ => continue,
