@@ -201,11 +201,6 @@ impl Audio {
         }
     }
 
-    /// On a playlist's block (inside [`Feed::enter`]): add frames
-    /// `from..from + out.len()` of channel `c`, each times `gain(i)` (i
-    /// counting from 0), into `out`. Returns false if some of it was not
-    /// loaded (that part plays as silence).
-    #[inline]
     /// Copy `out.len()` unity-gain samples directly into `out` (zeroing any
     /// missing chunk or tail past EOF) without pre-zeroing or per-sample fade math.
     pub fn copy_unity_into(&self, c: usize, from: u64, out: &mut [f32]) -> bool {
@@ -261,6 +256,11 @@ impl Audio {
         ok
     }
 
+    /// On a playlist's block (inside [`Feed::enter`]): add frames
+    /// `from..from + out.len()` of channel `c`, each times `gain(i)` (i
+    /// counting from 0), into `out`. Returns false if some of it was not
+    /// loaded (that part plays as silence).
+    #[inline]
     pub fn mix_into(
         &self,
         c: usize,

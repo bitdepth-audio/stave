@@ -40,6 +40,9 @@ pub struct PendingTake {
 }
 
 impl PendingTake {
+    /// Finish the take: (track, clip file) for each recorded track, how
+    /// late its audio is (seconds; the clip skips that much), and the
+    /// samples dropped (0 unless the disk fell behind).
     pub fn finish(self) -> Result<Finished, String> {
         let dropped = self.stats.dropped.load(Relaxed);
         self.writer.finish()?;
@@ -634,9 +637,8 @@ impl Rig {
         (st.latency_ms.0 + st.latency_ms.1) / 1000.0 + f64::from(self.output_latency) / rate
     }
 
-    /// Finish the take: returns (track, clip file) for each recorded track,
-    /// how late its audio is (seconds; the clip skips that much), and the
-    /// samples dropped (0 unless the disk fell behind).
+    /// Take the running take off the graph: how long to wait for its last
+    /// blocks to reach the writer, and the take to finish then.
     pub fn detach_take(&mut self) -> Option<(std::time::Duration, PendingTake)> {
         let take = self.take.take()?;
         let period =
@@ -650,23 +652,6 @@ impl Rig {
                 stats: take.stats,
             },
         ))
-    }
-
-    pub fn end_take(&mut self) -> Result<Finished, String> {
-        let Some(take) = self.take.take() else {
-            return Ok(Finished {
-                files: Vec::new(),
-                late: 0.0,
-                dropped: 0,
-            });
-        };
-        PendingTake {
-            late: take.late,
-            writer: take.writer,
-            files: take.files,
-            stats: take.stats,
-        }
-        .finish()
     }
 
     /// Start a connection scan of these output pairs (it joins the graph
