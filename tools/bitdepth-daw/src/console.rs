@@ -5,6 +5,11 @@
 //! headless run print there. Streams the caller redirected (a pipe, a
 //! file) are inherited either way and are left as they are. Elsewhere a
 //! program always has its caller's streams.
+//!
+//! A console program such a process starts (curl, a build tool) would
+//! open a console window of its own: [`quiet`] starts it without one.
+
+use std::process::Command;
 
 /// Write to the console this process was started from, if there is one.
 #[cfg(windows)]
@@ -19,3 +24,20 @@ pub fn attach() {
 
 #[cfg(not(windows))]
 pub fn attach() {}
+
+/// `program`, to be started without a console window of its own (its
+/// output is read through pipes).
+#[cfg(windows)]
+pub fn quiet(program: impl AsRef<std::ffi::OsStr>) -> Command {
+    use std::os::windows::process::CommandExt;
+    use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+    let mut command = Command::new(program);
+    command.creation_flags(CREATE_NO_WINDOW);
+    command
+}
+
+/// `program`: only Windows gives a child a console window.
+#[cfg(not(windows))]
+pub fn quiet(program: impl AsRef<std::ffi::OsStr>) -> Command {
+    Command::new(program)
+}

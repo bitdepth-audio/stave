@@ -5,7 +5,7 @@
 
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
@@ -67,7 +67,7 @@ pub fn start_training(
         .file_name()
         .map_or("model".into(), |n| n.to_string_lossy().into_owned());
     let out = crate::projects::captures().join(format!("{name}.replica.json"));
-    let mut child = Command::new(uv)
+    let mut child = crate::console::quiet(uv)
         .arg("run")
         .arg("--project")
         .arg(&dir)

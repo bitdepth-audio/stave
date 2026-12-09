@@ -73,6 +73,17 @@ scripts/bundle-bitdepth-app.sh            # → build/Bloom.app
 scripts/bundle-bitdepth-app.sh --open     # … and launch it
 ```
 
+On Windows (under Git Bash) the download is a zip of `Bloom.exe`,
+`bloom-mcp.exe` and the license, with no installer:
+
+```sh
+scripts/ship/windows-zip.sh               # → build/Bloom-<version>-windows-x86_64.zip
+```
+
+`Bloom.exe` is a GUI program: double-clicking it opens no console
+window, and started from a terminal it prints there (`--help`,
+`devices`, a headless run) without the terminal waiting for it.
+
 The MCP server builds the same way: `cargo build --release -p bloom-mcp`
 gives `target/release/bloom-mcp`.
 

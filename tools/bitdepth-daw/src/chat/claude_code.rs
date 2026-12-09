@@ -242,7 +242,7 @@ pub fn run(req: &Request, cfg: &Config, out: &Out, stop: &Stop) {
 fn attempt(req: &Request, cfg: &Config, out: &Out, stop: &Stop) -> Result<(), String> {
     let bin = binary(&cfg.binary)?;
     let system = bloom_tool::system_prompt(&req.api, &bloom_tool::help(&req.api), Via::Curl);
-    let mut cmd = Command::new(&bin);
+    let mut cmd = crate::console::quiet(&bin);
     cmd.args(args(
         req.thread.session.as_deref(),
         &cfg.model,
