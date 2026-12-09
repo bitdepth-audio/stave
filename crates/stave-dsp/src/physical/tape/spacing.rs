@@ -6,6 +6,7 @@ use super::Machine;
 use crate::kernel::node::{Stage, Tail};
 use crate::primitives::control::drift::Wiener;
 use crate::primitives::random::SplitMix64;
+use crate::primitives::time::history::History;
 
 /// The filter's half span: 5 ms at every rate (the spacing loss's kernel
 /// falls as `1/t²`; this span holds it within 0.5 dB of the law to
@@ -193,8 +194,7 @@ pub struct Spacing {
     rate: f64,
     half: usize,
     window: Vec<f64>,
-    history: Vec<f64>,
-    hpos: usize,
+    history: History,
     from: Vec<f64>,
     to: Vec<f64>,
     c_from: f64,
@@ -227,8 +227,7 @@ impl Spacing {
             rate: 0.0,
             half: 0,
             window: Vec::new(),
-            history: Vec::new(),
-            hpos: 0,
+            history: History::default(),
             from: Vec::new(),
             to: Vec::new(),
             c_from: 0.0,
@@ -425,7 +424,7 @@ impl Stage for Spacing {
                     0.42 - 0.5 * x.cos() + 0.08 * (2.0 * x).cos()
                 })
                 .collect();
-            self.history = vec![0.0; 2 * n];
+            self.history = History::new(n);
             self.from = vec![0.0; n];
             self.to = vec![0.0; n];
         }
@@ -438,8 +437,7 @@ impl Stage for Spacing {
         if !self.enabled {
             return;
         }
-        self.history.iter_mut().for_each(|h| *h = 0.0);
-        self.hpos = 0;
+        self.history.fill(0.0);
         self.rng = SplitMix64::new(self.seed ^ 0xd809_0075);
         self.noise = SplitMix64::new(self.seed ^ 0x4155_0001);
         self.events = [None; EVENTS];
@@ -479,12 +477,9 @@ impl Stage for Spacing {
         if self.hiss > 0.0 {
             x += self.hiss * self.noise.next_normal();
         }
-        let n = self.from.len();
-        self.history[self.hpos] = x;
-        self.history[self.hpos + n] = x;
-        let recent = &self.history[self.hpos + 1..=self.hpos + n];
+        let recent = self.history.push(x);
         let y = if self.c_from == 0.0 && self.c_to == 0.0 {
-            recent[n - 1 - self.half]
+            recent[recent.len() - 1 - self.half]
         } else if self.c_from == self.c_to {
             dot(recent, &self.to)
         } else {
@@ -492,10 +487,6 @@ impl Stage for Spacing {
             let a = dot(recent, &self.from);
             a + t * (dot(recent, &self.to) - a)
         };
-        self.hpos += 1;
-        if self.hpos == n {
-            self.hpos = 0;
-        }
         self.phase += 1;
         if self.phase == self.period {
             self.phase = 0;

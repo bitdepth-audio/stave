@@ -4,6 +4,7 @@
 
 use crate::kernel::node::Tail;
 use crate::primitives::spectral::Complex;
+use crate::primitives::time::history::History;
 
 /// One section `(b0 + b1·z⁻¹ + b2·z⁻²) / (1 + a1·z⁻¹ + a2·z⁻²)`; a
 /// first-order section has `b2 = a2 = 0`.
@@ -173,7 +174,7 @@ impl Linear {
 }
 
 /// A linear block running: its sections at the prepared rate and their
-/// states, or the taps and a doubled history line. Sized when built;
+/// states, or the taps and the history they run down. Sized when built;
 /// `prepare`, `reset` and `tick` never allocate.
 #[derive(Clone, Debug)]
 pub(crate) struct Running {
@@ -181,10 +182,8 @@ pub(crate) struct Running {
     sections: Vec<Section>,
     state: Vec<[f64; 2]>,
     taps: Vec<f64>,
-    /// The last `taps.len()` inputs twice over, so one contiguous slice
-    /// is always the whole history.
-    line: Vec<f64>,
-    at: usize,
+    /// The last `taps.len()` inputs.
+    line: History,
 }
 
 impl Running {
@@ -195,8 +194,7 @@ impl Running {
                 sections: sections.clone(),
                 state: vec![[0.0; 2]; sections.len()],
                 taps: Vec::new(),
-                line: Vec::new(),
-                at: 0,
+                line: History::default(),
             },
             Linear::Fir(taps) => Self {
                 fitted: Vec::new(),
@@ -204,8 +202,7 @@ impl Running {
                 state: Vec::new(),
                 // Reversed, so the dot product walks both forwards.
                 taps: taps.iter().rev().copied().collect(),
-                line: vec![0.0; 2 * taps.len()],
-                at: 0,
+                line: History::new(taps.len()),
             },
         }
     }
@@ -220,8 +217,7 @@ impl Running {
 
     pub(crate) fn reset(&mut self) {
         self.state.iter_mut().for_each(|s| *s = [0.0; 2]);
-        self.line.iter_mut().for_each(|v| *v = 0.0);
-        self.at = 0;
+        self.line.fill(0.0);
     }
 
     /// Put the block at rest under a constant input `v` (its steady
@@ -239,8 +235,7 @@ impl Running {
             }
             x
         } else {
-            self.line.iter_mut().for_each(|h| *h = v);
-            self.at = 0;
+            self.line.fill(v);
             v * self.taps.iter().sum::<f64>()
         }
     }
@@ -269,13 +264,10 @@ impl Running {
             }
             v
         } else {
-            let n = self.taps.len();
-            self.line[self.at] = x;
-            self.line[self.at + n] = x;
-            self.at = if self.at + 1 == n { 0 } else { self.at + 1 };
-            // line[at..at + n] is the history oldest first; the taps are
-            // reversed to match.
-            self.line[self.at..self.at + n]
+            // The history comes oldest first; the taps are reversed to
+            // match.
+            self.line
+                .push(x)
                 .iter()
                 .zip(&self.taps)
                 .map(|(a, b)| a * b)

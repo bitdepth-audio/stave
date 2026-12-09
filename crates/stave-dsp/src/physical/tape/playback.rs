@@ -3,6 +3,7 @@
 use super::PlayHead;
 use crate::kernel::node::{Stage, Tail};
 use crate::primitives::spectral::{Complex, Fft};
+use crate::primitives::time::history::History;
 
 /// The filter's span: 10.7 ms each side of its centre at every rate,
 /// enough for the thickness loss's cusp at DC (the response within
@@ -70,8 +71,7 @@ pub struct Playback {
     len: usize,
     /// The taps, reversed (oldest sample first).
     taps: Vec<f64>,
-    history: Vec<f64>,
-    pos: usize,
+    history: History,
     fft: Fft<f64>,
     work: Vec<Complex<f64>>,
 }
@@ -87,8 +87,7 @@ impl Playback {
             rate: 0.0,
             len: 0,
             taps: Vec::new(),
-            history: Vec::new(),
-            pos: 0,
+            history: History::default(),
             fft: Fft::new(2),
             work: Vec::new(),
         };
@@ -219,28 +218,17 @@ impl Stage for Playback {
         if n != self.len || m != self.work.len() {
             self.len = n;
             self.taps = vec![0.0; n];
-            self.history = vec![0.0; 2 * n];
+            self.history = History::new(n);
             self.work = vec![Complex::new(0.0, 0.0); m];
             self.fft = Fft::new(m);
-            self.pos = 0;
         }
         self.design();
     }
     fn reset(&mut self) {
-        self.history.iter_mut().for_each(|h| *h = 0.0);
-        self.pos = 0;
+        self.history.fill(0.0);
     }
     fn tick(&mut self, x: f32) -> f32 {
-        let n = self.len;
-        let x = f64::from(x);
-        self.history[self.pos] = x;
-        self.history[self.pos + n] = x;
-        let y = dot(&self.history[self.pos + 1..=self.pos + n], &self.taps);
-        self.pos += 1;
-        if self.pos == n {
-            self.pos = 0;
-        }
-        y as f32
+        dot(self.history.push(f64::from(x)), &self.taps) as f32
     }
     fn latency(&self) -> u32 {
         match self.phase {
