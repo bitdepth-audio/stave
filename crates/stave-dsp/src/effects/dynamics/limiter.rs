@@ -26,7 +26,8 @@ const POINTS: usize = 4;
 /// The interpolator, tap by tap: lane `p` of tap `k` is tap `k` of the
 /// kernel of fraction `(p + 1)/OVERSAMPLING`.
 type Kernels = [Lanes<f32, POINTS>; 2 * HALF_TAPS];
-/// Taps the detector reads from the history in one run.
+/// Taps the detector reads from the history in one run, and the partial
+/// sums each point is added in.
 const STEP: usize = 4;
 const _: () = assert!((2 * HALF_TAPS) % STEP == 0);
 /// The shortest ramp (samples) in true-peak mode: twice the
@@ -224,23 +225,27 @@ impl Limiter {
     /// The largest magnitude of the reconstructed points strictly
     /// between the sample `HALF_TAPS` back and the one after it.
     ///
-    /// The points are summed side by side, a tap at a time: each lane
-    /// adds its own kernel's products in tap order, so every point is
-    /// the value its kernel's sum alone gives, bit for bit
-    /// (`tests::the_detector_is_each_kernels_sum_in_tap_order`). One
-    /// point's sum is a chain of `2·HALF_TAPS` adds; three in the lanes
-    /// of one vector cost the chain once, and the few instructions a
-    /// sample leave the processor room to run the next sample's chain
-    /// beside this one's.
+    /// The points are summed side by side, a lane a point, and each
+    /// point's sum in [`STEP`] partial sums (taps `k`, `k + STEP`, … in
+    /// partial `k mod STEP`), added pairwise at the end. One sum in tap
+    /// order was a chain of `2·HALF_TAPS` adds a sample, and the
+    /// detector's whole cost was that chain's latency; four partials are
+    /// four chains a quarter as long, side by side. The order of the
+    /// adds changes the rounding: against the sum in tap order a point
+    /// moves by at most a few parts in 10⁷ of the largest input in its
+    /// window (`tests::the_detector_is_the_in_order_sum_within_rounding`
+    /// holds 2e-6; the limiter's output moved by at most −124 dB of the
+    /// signal). `stave_measure`'s true-peak meter sums for itself, in
+    /// order: a measurement stays exact.
     #[inline]
     fn interval_peak(&self) -> f32 {
         // taps cover history[frame − 2·HALF + 1 ..= frame].
         let mut at = (self.frame + HISTORY - (2 * HALF_TAPS - 1)) % HISTORY;
-        let mut points = Lanes::<f32, POINTS>::default();
+        let mut parts = [Lanes::<f32, POINTS>::default(); STEP];
         for taps in self.kernels.chunks_exact(STEP) {
             let x = &self.history[at..at + STEP];
-            for (taps, x) in taps.iter().zip(x) {
-                points = points.mul_add(*taps, Lanes::splat(*x));
+            for ((taps, x), part) in taps.iter().zip(x).zip(&mut parts) {
+                *part = part.mul_add(*taps, Lanes::splat(*x));
             }
             // The ring walked by a step and a wrap. (Indexed `(start + k)
             // % HISTORY`, or read as one run, the compiler vectorises the
@@ -254,6 +259,7 @@ impl Limiter {
         // Every lane, the padding too: its taps are zeros, so its sum is
         // a zero and never the peak; read, it keeps the four sums one
         // vector.
+        let points = (parts[0] + parts[1]) + (parts[2] + parts[3]);
         points.0.iter().fold(0.0f32, |peak, y| peak.max(y.abs()))
     }
 }
@@ -424,17 +430,27 @@ mod tests {
         }
     }
 
-    /// The detector's points are summed side by side; each must still be
-    /// its own kernel's sum, taps in order, to the bit.
+    /// The detector adds each point in four partial sums. Against the
+    /// same kernel's sum in tap order it moves only by rounding: within
+    /// 2e-6 of the largest input in the window (measured worst 4.8e-7),
+    /// from full scale down to denormal-sized inputs.
     #[test]
-    fn the_detector_is_each_kernels_sum_in_tap_order() {
+    fn the_detector_is_the_in_order_sum_within_rounding() {
+        const LIMIT: f64 = 2e-6;
         let mut limiter = Limiter::new(Peaks::True, Db::new(-1.0));
         limiter.prepare(48_000.0);
         let mut noise = lcg(3);
-        for n in 0..4 * HISTORY {
-            // Full scale, then small and denormal-sized values.
-            let scale = [4.0, 1.0, 1e-3, 1e-38][n / HISTORY];
-            limiter.remember(scale * noise());
+        let mut worst = 0.0f64;
+        for n in 0..400 * HISTORY {
+            let scale = [4.0, 1.0, 1e-3, 1e-38][(n / (100 * HISTORY)) % 4];
+            // Noise, with runs of one sign (the sums' worst case is all
+            // products adding).
+            let x = if (n / 97) % 3 == 0 {
+                noise().abs()
+            } else {
+                noise()
+            };
+            limiter.remember(scale * x);
             let mut peak = 0.0f32;
             for p in 0..OVERSAMPLING - 1 {
                 let mut taps = [0.0f64; 2 * HALF_TAPS];
@@ -446,12 +462,19 @@ mod tests {
                 }
                 peak = peak.max(y.abs());
             }
-            assert_eq!(
-                limiter.interval_peak().to_bits(),
-                peak.to_bits(),
-                "sample {n}"
+            let largest = limiter.history[..HISTORY]
+                .iter()
+                .fold(0.0f32, |m, v| m.max(v.abs()));
+            let off = f64::from((limiter.interval_peak() - peak).abs());
+            if largest > 0.0 {
+                worst = worst.max(off / f64::from(largest));
+            }
+            assert!(
+                off <= LIMIT * f64::from(largest),
+                "sample {n}: {off:e} of {largest:e}"
             );
         }
+        println!("detector: worst {worst:.3e} of the window's largest input");
     }
 
     /// The running minimum is the least of the last `window` values,
