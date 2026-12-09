@@ -2,7 +2,8 @@
 //! into its callback for duplex.
 
 use super::bridge::bridge;
-use super::devices::{default_config, endpoint, failed, ranges, rates, Endpoint};
+use super::devices::{default_config, endpoint, failed, ranges, Endpoint};
+use super::negotiate::{self, Request};
 use super::realtime;
 use super::registry;
 use super::render::Render;
@@ -12,7 +13,7 @@ use crate::device_event::DeviceEvent;
 use crate::device_info::{DeviceId, DeviceInfo};
 use crate::error::{Error, Result};
 use crate::io_context::IoContext;
-use crate::latency::{DirectionLatency, Latencies};
+use crate::latency::Latencies;
 use crate::no_workgroup::Workgroup;
 use crate::planar::Planar;
 use cpal::traits::{DeviceTrait, StreamTrait};
@@ -48,58 +49,15 @@ struct Opened {
     output_channels: usize,
 }
 
-/// One direction's stream as it will be asked for.
-struct Request {
-    config: cpal::StreamConfig,
-    format: cpal::SampleFormat,
-}
-
-/// The sample formats the callbacks convert, best first.
-const FORMATS: [cpal::SampleFormat; 3] = [
-    cpal::SampleFormat::F32,
-    cpal::SampleFormat::I32,
-    cpal::SampleFormat::I16,
-];
-
 /// How one direction of `e` runs at `rate` (the device's own if `None`)
 /// with blocks of `frames`.
 fn request(e: &Endpoint, input: bool, rate: Option<f64>, frames: u32) -> Result<Request> {
-    let no_channels = Error::NoChannels {
+    let default = default_config(&e.device, input).ok_or(Error::NoChannels {
         device: e.id,
         input,
-    };
-    let default = default_config(&e.device, input).ok_or(no_channels)?;
-    let channels = default.channels();
-    let wanted = rate.map_or(default.sample_rate().0, |r| r.round() as u32);
-    let at_rate: Vec<cpal::SampleFormat> = ranges(&e.device, input)
-        .iter()
-        .filter(|r| r.channels() == channels)
-        .filter(|r| (r.min_sample_rate().0..=r.max_sample_rate().0).contains(&wanted))
-        .map(|r| r.sample_format())
-        .collect();
-    if at_rate.is_empty() {
-        return Err(Error::SampleRateUnsupported {
-            device: e.id,
-            requested: f64::from(wanted),
-            available: rates(&e.device, input, channels),
-        });
-    }
-    let format = FORMATS
-        .into_iter()
-        .find(|f| at_rate.contains(f))
-        .ok_or_else(|| Error::UnsupportedFormat {
-            device: e.id,
-            input,
-            found: format!("{at_rate:?}"),
-        })?;
-    Ok(Request {
-        config: cpal::StreamConfig {
-            channels,
-            sample_rate: cpal::SampleRate(wanted),
-            buffer_size: cpal::BufferSize::Fixed(frames),
-        },
-        format,
-    })
+    })?;
+    let ranges = ranges(&e.device, input);
+    negotiate::request(e.id, input, &default, &ranges, rate, frames)
 }
 
 fn check_buffer(info: &DeviceInfo, frames: u32) -> Result<()> {
@@ -293,19 +251,12 @@ impl Stream {
     /// Latency per direction, estimated from what the streams have done
     /// so far: what each part holds is in the `host` module's docs.
     pub fn latency(&self) -> Latencies {
-        let measured = |d: &Direction, bridge: u32| {
-            let block = d.largest_block.load(Ordering::Relaxed);
-            let buffer = if block == 0 {
-                self.buffer_frames
-            } else {
-                block
+        let measured = |d: &Direction, cushion: u32| {
+            let block = match d.largest_block.load(Ordering::Relaxed) {
+                0 => self.buffer_frames,
+                block => block,
             };
-            DirectionLatency {
-                device: d.delay.load(Ordering::Relaxed).saturating_sub(buffer),
-                safety_offset: bridge,
-                buffer,
-                stream: 0,
-            }
+            negotiate::direction_latency(block, d.delay.load(Ordering::Relaxed), cushion)
         };
         let cushion = self.shared.input.largest_block.load(Ordering::Relaxed);
         Latencies {

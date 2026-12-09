@@ -43,6 +43,7 @@ mod bridge;
 mod com;
 mod device_watcher;
 mod devices;
+mod negotiate;
 mod realtime;
 mod registry;
 mod render;
