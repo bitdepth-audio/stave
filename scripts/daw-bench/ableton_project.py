@@ -386,6 +386,14 @@ def build_audio_track(
             ofs = fref.find("OriginalFileSize")
             if ofs is not None:
                 ofs.set("Value", str(file_size))
+            # The template's checksum is another file's: 0 is "not known", so Live does not take the
+            # file for a changed one and amend the set (which makes quitting ask to save).
+            crc = fref.find("OriginalCrc")
+            if crc is not None:
+                crc.set("Value", "0")
+        lmd = sref.find("LastModDate")
+        if lmd is not None:
+            lmd.set("Value", str(int(os.path.getmtime(abs_wav))))
         dd = sref.find("DefaultDuration")
         if dd is not None:
             dd.set("Value", str(num_frames))

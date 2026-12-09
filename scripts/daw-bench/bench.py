@@ -166,7 +166,7 @@ def find_pid_by_name(substr: str) -> int | None:
 
 def kill_ableton() -> None:
     # Try graceful quit first, then SIGTERM/SIGKILL
-    run_cmd(["osascript", "-e", 'with timeout of 10 seconds', "-e", 'tell application "Ableton Live 12 Suite" to quit', "-e", "end timeout"], check=False)
+    run_cmd(["osascript", "-e", 'with timeout of 10 seconds', "-e", 'tell application "Ableton Live 12 Suite" to quit saving no', "-e", "end timeout"], check=False)
     for _ in range(60):
         pid = find_pid_by_name("/Ableton Live 12 Suite.app/Contents/MacOS/Live")
         if pid is None:
@@ -258,6 +258,14 @@ def parse_ableton_audio_settings(log_text: str) -> dict:
 
 
 def run_ableton_bench(als_path: str, sample_rate: int, buffer_frames: int, idle_s: float, warmup_s: float, play_s: float, expected_plugins: int, patch_prefs: bool, device: str) -> dict:
+    reports = live_transport.Reports()
+    try:
+        return measure_ableton(reports, als_path, sample_rate, buffer_frames, idle_s, warmup_s, play_s, expected_plugins, patch_prefs, device)
+    finally:
+        reports.close()
+
+
+def measure_ableton(reports, als_path: str, sample_rate: int, buffer_frames: int, idle_s: float, warmup_s: float, play_s: float, expected_plugins: int, patch_prefs: bool, device: str) -> dict:
     # Only a Live this bench started is ever quit, and a pending crash recovery is the
     # owner's unsaved work: both stop the run instead of being cleared away.
     if find_pid_by_name(ABLETON_PROC) is not None:
@@ -268,6 +276,7 @@ def run_ableton_bench(als_path: str, sample_rate: int, buffer_frames: int, idle_
     if patch_prefs:
         patch_ableton_prefs(sample_rate, buffer_frames)
     log_start = datetime.datetime.now().replace(microsecond=0)
+    load_avg = os.getloadavg()[0]
 
     log(f"Launching Ableton Live 12 ({os.path.basename(als_path)}, {buffer_frames} fr @ {sample_rate} Hz, {expected_plugins} plugins)...")
     t0 = time.monotonic()
@@ -323,24 +332,26 @@ def run_ableton_bench(als_path: str, sample_rate: int, buffer_frames: int, idle_
     log(f"  Measuring Ableton idle ({idle_s:.0f}s)...")
     idle_stats = profile_pid(pid, idle_s, 250)
 
-    # 2. Play through the set's transport device. Live's meters cannot be read from outside, so playing is
-    # shown by its audio threads' work: the plugins rendering notes and audio cost several times what they
-    # cost stopped. The device may still be starting: the message is sent until that shows.
+    # 2. Play through the set's transport device, which reports back the transport state and the main
+    # track's level: Live plays only once it says so, and the run counts only if the main track sounded.
     log(f"  Starting Ableton playback (warmup {warmup_s:.0f}s + measure {play_s:.0f}s)...")
-    playing = False
-    for _ in range(20):
+    for _ in range(40):
         live_transport.send("/play")
-        if profile_pid(pid, 1.0, 250)["rt_audio_cpu_pct"] >= idle_stats["rt_audio_cpu_pct"] + 2.0:
-            playing = True
+        time.sleep(0.5)
+        reports.drain()
+        if reports.playing:
             break
-    if not playing:
+    if not reports.playing:
         kill_ableton()
-        raise RuntimeError(f"Ableton's audio threads did no more work after /play than stopped ({idle_stats['rt_audio_cpu_pct']}%): not playing")
-    time.sleep(max(0.0, warmup_s - 1.0))
+        raise RuntimeError("Ableton never reported playing after /play")
+    time.sleep(warmup_s)
+    reports.reset_peak()
     play_stats = profile_pid(pid, play_s, 250)
-    if play_stats["rt_audio_cpu_pct"] < idle_stats["rt_audio_cpu_pct"] + 2.0:
+    reports.drain()
+    if not reports.playing or reports.peak <= 0.0:
         kill_ableton()
-        raise RuntimeError(f"Ableton's audio threads did no more work playing ({play_stats['rt_audio_cpu_pct']}%) than stopped ({idle_stats['rt_audio_cpu_pct']}%): not playing")
+        raise RuntimeError(f"Ableton was not playing and sounding through the measurement (playing={reports.playing}, main peak {reports.peak})")
+    meters = {"main": reports.peak}
 
     live_transport.send("/stop")
     time.sleep(0.3)
@@ -349,6 +360,8 @@ def run_ableton_bench(als_path: str, sample_rate: int, buffer_frames: int, idle_
 
     return {
         "daw": "ableton",
+        "load_avg_1m": load_avg,
+        "meters": meters,
         "load_s": round(load_s, 2),
         "audio": audio_info,
         "idle": idle_stats,
@@ -632,7 +645,7 @@ METRICS = [
     ("Callback p99.9 % (own)", ["play_perf", "p999"]),
     ("Callback max % (own)", ["play_perf", "max"]),
     ("Late blocks (own)", ["play_perf", "late_blocks"]),
-    ("Main meter peak, linear (own)", ["meters", "main"]),
+    ("Main peak, linear (Bloom: main meter; Live: left channel at the main track's end)", ["meters", "main"]),
     ("Machine load at start", ["load_avg_1m"]),
 ]
 
