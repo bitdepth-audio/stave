@@ -67,8 +67,7 @@ mod tests {
             support: 0,
         };
         let size = std::mem::size_of::<MidiInCapsW>() as u32;
-        // One past the last device: MMSYSERR_BADDEVICEID (2), which
-        // WinMM only returns once it has accepted the size it was given.
+        // One past the last device: MMSYSERR_BADDEVICEID (2).
         // SAFETY: `caps` is a valid out-pointer of the size passed.
         let status = unsafe { midiInGetDevCapsW(count as usize, &mut caps, size) };
         assert_eq!(status, 2);
