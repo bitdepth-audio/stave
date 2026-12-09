@@ -18,7 +18,10 @@ use cpal::traits::{DeviceTrait, StreamTrait};
 use std::sync::atomic::Ordering;
 use std::sync::{mpsc, Arc};
 use std::thread::JoinHandle;
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+/// How long `open` waits for the streams' first blocks.
+const FIRST_BLOCK_TIMEOUT: Duration = Duration::from_millis(500);
 
 /// An open, started device. If a device it depends on dies the stream
 /// stops calling the callback, plays silence and reports
@@ -226,7 +229,7 @@ impl Stream {
             Ok(Err(e)) => return Err(e),
             Err(_) => return Err(failed("open", "the stream's thread died")),
         };
-        Ok(Stream {
+        let stream = Stream {
             output: config.output,
             bridged: config.input.is_some_and(|i| i != config.output),
             sample_rate: facts.sample_rate,
@@ -236,7 +239,24 @@ impl Stream {
             shared,
             stop: Some(stop),
             owner: Some(owner),
-        })
+        };
+        stream.await_first_blocks();
+        Ok(stream)
+    }
+
+    /// Wait (up to `FIRST_BLOCK_TIMEOUT`) until each direction has
+    /// delivered a block, so [`Stream::latency`] is measured from the
+    /// start. A host's first block is its whole buffer.
+    fn await_first_blocks(&self) {
+        let pending = |d: &Direction| d.largest_block.load(Ordering::Relaxed) == 0;
+        let deadline = Instant::now() + FIRST_BLOCK_TIMEOUT;
+        while (pending(&self.shared.output)
+            || (self.input_channels > 0 && pending(&self.shared.input)))
+            && self.is_alive()
+            && Instant::now() < deadline
+        {
+            std::thread::sleep(Duration::from_millis(1));
+        }
     }
 
     /// The device the callback's clock is: the output.
@@ -269,8 +289,7 @@ impl Stream {
     }
 
     /// Latency per direction, estimated from what the streams have done
-    /// so far (see the [module docs](super)); it settles after the first
-    /// few blocks.
+    /// so far: what each part holds is in the `host` module's docs.
     pub fn latency(&self) -> Latencies {
         let measured = |d: &Direction, bridge: u32| {
             let block = d.largest_block.load(Ordering::Relaxed);
