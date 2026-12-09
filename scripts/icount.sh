@@ -197,7 +197,7 @@ base_env="$(grep -E '^# (valgrind|macOS)' "$BASELINE" || true)"
 all=$(($# == 0))
 awk -F'\t' -v threshold="$THRESHOLD" -v all="$all" '
   /^#/ { next }
-  FNR == NR { base[$1] = $2; next }
+  FNR == NR { base[$1] = $2; cycles[$1] = $3; next }
   {
     seen[$1] = 1
     if (!($1 in base)) { printf "  %-22s %10s %10.2f   NEW — not in the baseline\n", $1, "-", $2; bad = 1; next }
@@ -205,7 +205,10 @@ awk -F'\t' -v threshold="$THRESHOLD" -v all="$all" '
     flag = ""
     if (d > threshold) { flag = "   REGRESSED"; bad = 1 }
     else if (d < -threshold) { flag = "   improved (bless to lock it in)" }
-    printf "  %-22s %10.2f %10.2f %+7.2f%%%s\n", $1, base[$1], $2, d, flag
+    # Cycles (macOS), for the reader: never part of the verdict.
+    time = ""
+    if (cycles[$1] > 0 && $3 > 0) time = sprintf("   cycles %.2f -> %.2f (%+.1f%%)", cycles[$1], $3, ($3 - cycles[$1]) / cycles[$1] * 100)
+    printf "  %-22s %10.2f %10.2f %+7.2f%%%s%s\n", $1, base[$1], $2, d, time, flag
   }
   END {
     if (all) for (s in base) if (!(s in seen)) { printf "  %-22s %10.2f %10s   GONE — still in the baseline\n", s, base[s], "-"; bad = 1 }
