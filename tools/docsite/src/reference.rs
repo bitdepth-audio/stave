@@ -341,21 +341,28 @@ pub fn platforms(cx: &Ctx<'_>) -> Result<Generated> {
         return Err("no platform-gated dependencies found".into());
     }
     // Formats: the umbrella exports both from one cdylib.
+    // Every target a plugin host runs on.
+    const NATIVE: &str = r#"cfg(not(target_arch = "wasm32"))"#;
     let stave = pkgs
         .iter()
         .find(|p| p.name == "stave")
         .ok_or("no stave package")?;
     let formats: Vec<&str> = ["stave-vst3", "stave-clap"]
         .into_iter()
-        .filter(|f| stave.deps.iter().any(|(d, c)| d == f && c.is_none()))
+        .filter(|f| {
+            stave
+                .deps
+                .iter()
+                .any(|(d, c)| d == f && c.as_deref() == Some(NATIVE))
+        })
         .collect();
     let _ = write!(
         body,
-        "<h2 id=\"formats\">Formats</h2><p><code>stave</code> depends on {} on every platform, so <code>stave::export!</code> makes one cdylib both a VST3 and a CLAP plugin wherever it builds.</p>",
+        "<h2 id=\"formats\">Formats</h2><p><code>stave</code> depends on {} on every native platform (all but the browser build, <code>wasm32</code>, which hosts plugins itself), so <code>stave::export!</code> makes one cdylib both a VST3 and a CLAP plugin wherever a host can load one.</p>",
         formats.iter().map(|f| format!("<a href=\"{}#{f}\"><code>{f}</code></a>", rel(PATH, "reference/crates/index.html"))).collect::<Vec<_>>().join(" and ")
     );
     if formats.len() != 2 {
-        return Err("stave no longer depends on both format crates unconditionally; the platform page needs a new reading".into());
+        return Err("stave no longer depends on both format crates on every native target; the platform page needs a new reading".into());
     }
     // CI.
     let jobs = meta::jobs(cx.repo)?;
