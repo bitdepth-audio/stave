@@ -24,6 +24,7 @@
 //! suite       the measurement design: coherent stimuli and their analysers
 //! nonlinear   gain surfaces, hysteresis
 //! aliasing    a stepped tone's inharmonic energy, harmonics apart (DSP.md A4)
+//! budget      blessed budgets: recorded measurements, each budget a rule of its record
 //! dynamics    gain trajectories, time constants, residuals, decay
 //! modulation  sidebands, subharmonics, period multiplication
 //! zipper      parameter-ramp spray
@@ -64,6 +65,7 @@ pub const AUDIBLE_MIN_HZ: f64 = 20.0;
 pub const AUDIBLE_MAX_HZ: f64 = 20_000.0;
 
 pub mod aliasing;
+pub mod budget;
 pub mod compare;
 pub mod design;
 pub mod dynamics;
