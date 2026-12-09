@@ -40,6 +40,10 @@ stave-shiver-vst3 = { path = "../../../stave-plugins/plugins/shiver" }
 stave-forge-vst3 = { path = "../../../stave-plugins/plugins/forge" }
 stave-eddy-vst3 = { path = "../../../stave-plugins/plugins/eddy" }
 
+# `#[wasm_bindgen]` on an async fn expands to a call into wasm-bindgen-futures.
+[package.metadata.cargo-machete]
+ignored = ["wasm-bindgen-futures"]
+
 [package.metadata.wasm-pack.profile.release]
 wasm-opt = false
 

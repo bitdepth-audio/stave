@@ -534,10 +534,10 @@ macro_rules! export {
     };
     (@entries $plugin:ty) => {
         #[cfg(not(target_arch = "wasm32"))]
-        const _: () = {
-            $crate::__export::vst3::export_vst3!($crate::__export::Shell<$plugin>);
-            $crate::__export::clap::export_clap!($crate::__export::Shell<$plugin>);
-            $crate::__export::au::export_au!($crate::__export::Shell<$plugin>);
-        };
+        $crate::__export::vst3::export_vst3!($crate::__export::Shell<$plugin>);
+        #[cfg(not(target_arch = "wasm32"))]
+        $crate::__export::clap::export_clap!($crate::__export::Shell<$plugin>);
+        #[cfg(not(target_arch = "wasm32"))]
+        $crate::__export::au::export_au!($crate::__export::Shell<$plugin>);
     };
 }

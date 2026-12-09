@@ -88,6 +88,7 @@ pub(crate) struct PoolShared {
     pub in_block: CachePadded<AtomicUsize>,
     pub work_seq: CachePadded<AtomicU32>,
     /// Number of pool workers currently parked (or about to park) on `work_seq`.
+    #[cfg(target_os = "macos")]
     pub sleepers: CachePadded<AtomicUsize>,
     pub shutdown: AtomicBool,
     /// Per pool worker: parked (or about to park) waiting for work (non-macOS fallback).
@@ -115,6 +116,7 @@ impl PoolShared {
             current: AtomicPtr::new(std::ptr::null_mut()),
             in_block: CachePadded::new(AtomicUsize::new(0)),
             work_seq: CachePadded::new(AtomicU32::new(0)),
+            #[cfg(target_os = "macos")]
             sleepers: CachePadded::new(AtomicUsize::new(0)),
             shutdown: AtomicBool::new(false),
             #[cfg(not(target_os = "macos"))]
