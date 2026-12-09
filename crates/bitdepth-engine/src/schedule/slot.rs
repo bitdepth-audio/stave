@@ -47,6 +47,10 @@ impl NodeSlot {
     /// Drop the first `due` events (the ones a block of `frames` frames
     /// consumed) and offset the rest to the next block. Never allocates.
     pub(crate) fn take_events(&mut self, due: usize, frames: usize) {
+        // Most nodes have none in most blocks.
+        if self.events.is_empty() {
+            return;
+        }
         self.events.drain(..due);
         for e in &mut self.events {
             e.frame -= frames as u32;
