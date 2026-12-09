@@ -4,7 +4,7 @@
 
 use super::ffi::hal::*;
 use crate::device_event::EventQueue;
-use crate::interleave::{deinterleave, interleave};
+use crate::interleave::{deinterleave_list, interleave};
 use crate::io_context::{IoContext, Timestamp};
 use crate::planar::Planar;
 use std::ffi::c_void;
@@ -121,24 +121,12 @@ pub(crate) unsafe extern "C" fn io_proc<F: FnMut(&mut IoContext) + Send>(
         return 0;
     }
 
-    let mut first = 0;
-    for b in ins {
-        let n = b.mNumberChannels as usize;
+    let sources = ins.iter().map(|b| {
         // SAFETY: input buffers are valid for reading this cycle.
-        let src = unsafe { samples(b) };
-        deinterleave(src, n, first, frames, &mut state.input, state.input_first);
-        first += n;
-    }
-    // Zero only channels not written by `deinterleave`.
-    let written_start = first.saturating_sub(state.input_first);
-    if written_start < state.input.channels() {
-        state
-            .input
-            .clear_range(written_start..state.input.channels(), frames);
-    }
-    if state.input_first > 0 {
-        // Rare subdevice window: HAL indices before `input_first` left earlier channels untouched.
-    }
+        let src: &[f32] = unsafe { samples(b) };
+        (src, b.mNumberChannels as usize)
+    });
+    deinterleave_list(sources, frames, &mut state.input, state.input_first);
     state.output.clear(frames);
 
     let mut ctx = IoContext::new(
