@@ -1,10 +1,11 @@
-//! What the nonlinear zero-delay-feedback filters share: the knobs every
-//! one of them takes, a small dense Newton step, and the tail of the
-//! linearised filter. Each filter integrates its own nonlinear ODE by
+//! What the nonlinear zero-delay-feedback filters share: [`Zdf`], the
+//! shell that holds the knobs every one of them takes, around a
+//! [`Circuit`]; a small dense Newton step; and the tail of the
+//! linearised filter. Each circuit integrates its own nonlinear ODE by
 //! the trapezoidal rule (Zavalishin's topology-preserving transform),
 //! solving the implicit step by Newton — no unit delay in any loop.
 
-use crate::kernel::node::Tail;
+use crate::kernel::node::{Stage, Tail};
 use crate::primitives::solve::NewtonStats;
 use crate::units::{Db, Hz};
 
@@ -22,16 +23,16 @@ pub(crate) const MAX_STEP: f64 = 4.0;
 
 /// The knobs every nonlinear filter takes, and the rate it is prepared at.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Knobs {
-    pub sample_rate: f32,
-    pub cutoff: Hz,
-    pub resonance: f32,
+struct Knobs {
+    sample_rate: f32,
+    cutoff: Hz,
+    resonance: f32,
     /// Linear gain into the saturators; the output is divided by it.
-    pub drive: f64,
+    drive: f64,
 }
 
 impl Knobs {
-    pub fn new(cutoff: Hz, resonance: f32) -> Self {
+    fn new(cutoff: Hz, resonance: f32) -> Self {
         Self {
             sample_rate: 48_000.0,
             cutoff,
@@ -43,18 +44,124 @@ impl Knobs {
     /// `tan(π·f/fs)`, the cutoff held inside (1 Hz, 0.49·fs): the
     /// trapezoidal integrator's gain, prewarped so the filter's
     /// characteristic frequency lands exactly.
-    pub fn warped(&self) -> f64 {
+    fn warped(&self) -> f64 {
         let fs = f64::from(self.sample_rate);
         let f = f64::from(self.cutoff.get()).clamp(1.0, 0.49 * fs);
         (core::f64::consts::PI * f / fs).tan()
     }
 
-    pub fn set_drive(&mut self, drive: Db) {
+    fn set_drive(&mut self, drive: Db) {
         self.drive = f64::from(drive.to_gain().get()).max(1e-6);
     }
 
-    pub fn resonance(&self) -> f64 {
+    fn resonance(&self) -> f64 {
         f64::from(self.resonance.max(0.0))
+    }
+}
+
+/// The circuit inside a [`Zdf`] filter: its capacitor states (at rest
+/// by `Default`), the implicit step that advances them, and its
+/// linearised poles.
+pub trait Circuit: Clone + core::fmt::Debug + Default {
+    /// The trapezoidal integrator's gain for the prewarped
+    /// `tan(π·f/fs)`.
+    fn gain(warped: f64) -> f64 {
+        warped
+    }
+
+    /// One sample in f64 at integrator gain `g`, `resonance ≥ 0` and
+    /// linear `drive` (into the saturators; the output is divided by
+    /// it). The solve's iterations go to `stats`.
+    fn tick(
+        &mut self,
+        input: f64,
+        g: f64,
+        resonance: f64,
+        drive: f64,
+        stats: &mut NewtonStats,
+    ) -> f64;
+
+    /// The tail of the linearised circuit at `resonance` and gain `g`.
+    fn tail(resonance: f64, g: f64) -> Tail;
+}
+
+/// A nonlinear zero-delay-feedback filter: the cutoff, resonance, drive
+/// and Newton counters every one of them carries, around the
+/// [`Circuit`] that makes it a ladder or a Sallen–Key. The filters are
+/// its aliases ([`Huovilainen`](super::ladder::Huovilainen),
+/// [`Stinchcombe`](super::ladder::Stinchcombe),
+/// [`Korg35`](super::korg35::Korg35),
+/// [`SallenKey`](super::sallen_key::SallenKey)), and each documents its
+/// model there.
+#[derive(Clone, Debug)]
+pub struct Zdf<C> {
+    knobs: Knobs,
+    g: f64,
+    circuit: C,
+    stats: NewtonStats,
+}
+
+impl<C: Circuit> Zdf<C> {
+    /// A filter at `cutoff` (where it sings once `resonance` reaches 1,
+    /// the onset of self-oscillation), drive 0 dB.
+    pub fn new(cutoff: Hz, resonance: f32) -> Self {
+        let knobs = Knobs::new(cutoff, resonance);
+        Self {
+            g: C::gain(knobs.warped()),
+            knobs,
+            circuit: C::default(),
+            stats: NewtonStats::default(),
+        }
+    }
+
+    /// Retune, state kept; cheap enough per sample (one `tan`).
+    pub fn set_cutoff(&mut self, cutoff: Hz) {
+        self.knobs.cutoff = cutoff;
+        self.g = C::gain(self.knobs.warped());
+    }
+
+    /// 0 is the circuit without feedback, 1 the onset of
+    /// self-oscillation.
+    pub fn set_resonance(&mut self, resonance: f32) {
+        self.knobs.resonance = resonance;
+    }
+
+    /// Gain into the circuit's saturators (0 dB: they bend at full
+    /// scale); the output is divided by it.
+    pub fn set_drive(&mut self, drive: Db) {
+        self.knobs.set_drive(drive);
+    }
+
+    /// Newton's work and cap hits since `prepare`.
+    pub fn stats(&self) -> NewtonStats {
+        self.stats
+    }
+
+    /// One sample in f64.
+    pub fn tick_f64(&mut self, input: f64) -> f64 {
+        let (resonance, drive) = (self.knobs.resonance(), self.knobs.drive);
+        self.circuit
+            .tick(input, self.g, resonance, drive, &mut self.stats)
+    }
+}
+
+impl<C: Circuit> Stage for Zdf<C> {
+    fn prepare(&mut self, sample_rate: f32) {
+        debug_assert!(sample_rate > 0.0, "sample rate must be positive");
+        self.knobs.sample_rate = sample_rate;
+        self.g = C::gain(self.knobs.warped());
+        self.reset();
+        self.stats = NewtonStats::default();
+    }
+    fn reset(&mut self) {
+        self.circuit = C::default();
+    }
+    #[inline]
+    fn tick(&mut self, x: f32) -> f32 {
+        self.tick_f64(f64::from(x)) as f32
+    }
+    fn tail(&self) -> Tail {
+        C::tail(self.knobs.resonance(), self.g)
     }
 }
 

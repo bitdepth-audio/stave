@@ -23,5 +23,7 @@ pub mod sallen_key;
 pub mod svf;
 mod zdf;
 
+pub use zdf::{Circuit, Zdf};
+
 #[cfg(test)]
 pub(crate) mod probe;
