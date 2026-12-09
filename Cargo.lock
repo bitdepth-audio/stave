@@ -458,6 +458,7 @@ dependencies = [
  "serde_json",
  "stave-dsp",
  "stave-host",
+ "stave-measure",
  "symphonia",
  "wasm-bindgen",
  "wasm-bindgen-futures",

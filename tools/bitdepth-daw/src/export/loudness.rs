@@ -348,4 +348,92 @@ mod tests {
             "true peak {tp:.2} dBTP, sample peak {sample_peak:.2} dBFS"
         );
     }
+
+    /// Uniform in [−0.5, 0.5), seeded.
+    struct Random(u64);
+
+    impl Random {
+        fn next(&mut self) -> f64 {
+            self.0 = self
+                .0
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (self.0 >> 11) as f64 / (1u64 << 53) as f64 - 0.5
+        }
+    }
+
+    /// Stereo material at `fs`: noise whose level moves through both
+    /// gates, tones from 55 Hz to near Nyquist, a clipped mix, impulses.
+    fn material(fs: f64) -> Vec<(String, Vec<Vec<f32>>)> {
+        let n = (fs * 12.0) as usize;
+        let mut random = Random(fs as u64);
+        let level = |i: usize| {
+            let t = i as f64 / fs;
+            10f64.powf((-50.0 + 44.0 * (0.5 + 0.5 * (t * 0.9).sin())) / 20.0)
+        };
+        let mut noise = || -> Vec<f32> {
+            (0..n)
+                .map(|i| (level(i) * 2.0 * random.next()) as f32)
+                .collect()
+        };
+        let mut cases = vec![("noise".to_string(), vec![noise(), noise()])];
+        for hz in [55.0, 997.0, 6_300.0, 0.25 * fs, 0.45 * fs] {
+            let x: Vec<f32> = (0..n)
+                .map(|i| {
+                    let t = i as f64 / fs;
+                    (0.7 * level(i).sqrt() * (2.0 * PI * hz * t + 0.785).sin()) as f32
+                })
+                .collect();
+            cases.push((format!("{hz} Hz"), vec![x.clone(), x]));
+        }
+        let clipped: Vec<f32> = (0..n)
+            .map(|i| {
+                let t = i as f64 / fs;
+                (3.0 * (2.0 * PI * 220.0 * t).sin() + 0.8 * (2.0 * PI * 3_100.0 * t).sin())
+                    .clamp(-0.9, 0.9) as f32
+            })
+            .collect();
+        let reversed: Vec<f32> = clipped.iter().rev().copied().collect();
+        cases.push(("clipped".into(), vec![clipped, reversed]));
+        let mut impulses = vec![0.0f32; n];
+        for k in (0..n).step_by(1_733) {
+            impulses[k] = if (k / 1_733) % 2 == 0 { 0.8 } else { -0.6 };
+        }
+        cases.push(("impulses".into(), vec![impulses.clone(), impulses]));
+        cases
+    }
+
+    /// The integrated loudness here and `stave_measure`'s are one
+    /// measure: the same K-weighting coefficients, hops, blocks and
+    /// gates. They differ in the biquad's form (direct form I here,
+    /// transposed II there) and in whether a frame's channels are summed
+    /// before or after the hop, so in rounding alone: under 1e-9 LU, and
+    /// never in the hundredth the API reports.
+    #[test]
+    fn integrated_loudness_is_stave_measures() {
+        use stave_measure::loudness::{LevelMeasure, Lufs};
+        let mut cases: Vec<(String, f64, Vec<Vec<f32>>)> = Vec::new();
+        for fs in [44_100.0, 48_000.0, 96_000.0] {
+            cases.extend(material(fs).into_iter().map(|(name, ch)| (name, fs, ch)));
+        }
+        let ebu = stereo(&[(-36.0, 10.0), (-23.0, 60.0), (-36.0, 10.0)]);
+        cases.push(("EBU 3341 case 3".into(), FS, ebu));
+        let mix = stereo(&[(-30.0, 3.0), (-12.0, 4.0), (-40.0, 2.0)]);
+        cases.push(("three levels".into(), FS, mix));
+        cases.push(("silence".into(), FS, vec![vec![0.0; 96_000]; 2]));
+        cases.push(("too short".into(), FS, vec![vec![0.5; 9_000]; 2]));
+        let reported = |v: f64| v.is_finite().then_some((v * 100.0).round() / 100.0);
+        for (name, fs, channels) in &cases {
+            let ours = integrated(channels, *fs);
+            let planes: Vec<&[f32]> = channels.iter().map(Vec::as_slice).collect();
+            let theirs = Lufs::integrated()
+                .measure(&planes, *fs)
+                .unwrap_or(f64::NEG_INFINITY);
+            assert_eq!(reported(ours), reported(theirs), "{name} at {fs} Hz");
+            assert!(
+                ours == theirs || (ours - theirs).abs() < 1e-9,
+                "{name} at {fs} Hz: {ours} here, {theirs} there"
+            );
+        }
+    }
 }
