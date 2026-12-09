@@ -99,3 +99,49 @@ fn process_is_bit_identical_to_tick() {
         expected.iter().map(|s| s.to_bits()).collect::<Vec<_>>()
     );
 }
+
+/// `tick` flushes by a predicted branch and `tick_select` by a select:
+/// one filter, the same bits, through full scale, a decay across the
+/// denormal floor, silence and a non-number.
+#[test]
+fn both_flush_forms_are_one_filter() {
+    for spec in [
+        FilterSpec::Lowpass {
+            frequency: Hz::new(1_000.0),
+            q: 0.707,
+        },
+        FilterSpec::Highpass {
+            frequency: Hz::new(5.0),
+            q: 0.707,
+        },
+        FilterSpec::Peak {
+            frequency: Hz::new(3_000.0),
+            gain: Db::new(9.0),
+            q: 4.0,
+        },
+        FilterSpec::HighShelf {
+            frequency: Hz::new(2_500.0),
+            gain: Db::new(-4.0),
+        },
+    ] {
+        let (mut branch, mut select) = (Biquad::new(spec), Biquad::new(spec));
+        branch.prepare(48_000.0);
+        select.prepare(48_000.0);
+        let mut lcg = 9u32;
+        for n in 0..400_000usize {
+            lcg = lcg.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let noise = (lcg >> 8) as f32 / (1u32 << 23) as f32 - 1.0;
+            // Noise, then silence long enough for the state to fall
+            // through the floor, a subnormal, a non-number, noise again.
+            let x = match n / 50_000 {
+                0 | 7 => noise,
+                1 => 1e-18 * noise,
+                5 => 1e-41,
+                6 if n % 50_000 == 0 => f32::NAN,
+                _ => 0.0,
+            };
+            let (a, b) = (branch.tick(x), select.tick_select(x));
+            assert_eq!(a.to_bits(), b.to_bits(), "{spec:?}, sample {n}");
+        }
+    }
+}

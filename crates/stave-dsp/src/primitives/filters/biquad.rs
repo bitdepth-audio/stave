@@ -312,6 +312,26 @@ impl Biquad {
         ([self.b0, self.b1, self.b2], [self.a1, self.a2])
     }
 
+    /// One sample through the section, its two states flushed by
+    /// `state` and its output by `output`: the two forms of the same
+    /// flush (`kernel::denormal`'s rule says which a site takes).
+    #[inline(always)]
+    fn step(&mut self, x: f32, state: fn(f64) -> f64, output: fn(f32) -> f32) -> f32 {
+        let x = f64::from(x);
+        let y = self.b0 * x + self.z1;
+        self.z1 = state(self.b1 * x - self.a1 * y + self.z2);
+        self.z2 = state(self.b2 * x - self.a2 * y);
+        output(y as f32)
+    }
+
+    /// [`tick`](Stage::tick) with the flushes as selects: the same
+    /// output to the bit (`tests::both_flush_forms_are_one_filter`), for
+    /// a section that is not what its loop waits on.
+    #[inline]
+    pub(crate) fn tick_select(&mut self, x: f32) -> f32 {
+        self.step(x, denormal::flush64, denormal::flush)
+    }
+
     /// |H(e^{jω})| — see [`response_at`](Self::response_at).
     pub fn magnitude_at(&self, frequency: Hz) -> f32 {
         let (re, im) = self.response_at(frequency);
@@ -332,11 +352,7 @@ impl Stage for Biquad {
     }
     #[inline]
     fn tick(&mut self, x: f32) -> f32 {
-        let x = f64::from(x);
-        let y = self.b0 * x + self.z1;
-        self.z1 = denormal::feedback64(self.b1 * x - self.a1 * y + self.z2);
-        self.z2 = denormal::feedback64(self.b2 * x - self.a2 * y);
-        denormal::feedback(y as f32)
+        self.step(x, denormal::feedback64, denormal::feedback)
     }
     fn process(&mut self, block: &mut [f32]) {
         let (b0, b1, b2, a1, a2) = (self.b0, self.b1, self.b2, self.a1, self.a2);

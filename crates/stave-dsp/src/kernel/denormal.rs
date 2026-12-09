@@ -7,6 +7,31 @@
 //! the state forever (until `reset`). Finite values are untouched
 //! bit-for-bit — the check is the same two compares, arranged so a NaN
 //! fails them.
+//!
+//! **Which form a site takes.** [`flush`] and [`feedback`] (and their
+//! f64 twins) return the same value for every input; they differ in what
+//! the processor waits for. `flush` is a select: the value is not ready
+//! until both compares are, about 9 cycles on Apple Silicon. `feedback`
+//! is a branch predicted "kept": the value goes straight on, for a few
+//! more instructions. So the form is chosen by what the flushed value
+//! feeds:
+//!
+//! * [`feedback`] where the value is what the loop waits on: a state
+//!   that returns into itself within a few operations (a biquad's, a
+//!   one-pole's, an SVF's: the stage *is* that recursion and costs its
+//!   latency), the output of one section into the next of a series, or
+//!   a value that decides a data-dependent branch downstream (a section
+//!   in front of `tanh`).
+//! * [`flush`] everywhere else: where something longer bounds the loop
+//!   (a section after a `tanh` and a polynomial: its extra instructions
+//!   buy nothing), behind a delay line, and in any loop the compiler
+//!   vectorises across independent values (a call in the body stops it).
+//!
+//! Measured on an M1, cycles a sample, select against branch: a biquad
+//! 22.2 against 13.5, a one-pole 18.2 against 10.2, six bells in series
+//! 63.4 against 49.2; SmoothSat's two sections after its shaper 75.8
+//! against 84.9 the other way. A type used both ways offers both
+//! (`Biquad::tick` and `Biquad::tick_select`).
 
 /// If `|x|` is below this, treat as zero. about −400 dB — far below any audible or measurable floor — well below
 /// audible.
