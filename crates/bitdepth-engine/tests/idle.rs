@@ -315,3 +315,68 @@ fn stopped_effects_fed_silence_sleep_even_when_audible_and_wake_on_play() {
         "playing: wakes and never sleeps on this rule"
     );
 }
+
+/// Fills its output with one value.
+struct Fills(f32);
+
+impl Processor for Fills {
+    fn prepare(&mut self, _: f64, _: usize) {}
+    fn tail(&self) -> Option<u32> {
+        None
+    }
+    fn process(&mut self, cx: &mut ProcessContext) {
+        for out in cx.outputs.iter_mut() {
+            out[..cx.frames].fill(self.0);
+        }
+    }
+}
+
+/// A buffer of NaN or infinity is not silence: the node after it runs on
+/// it and the device hears it, from a node and from a device input, at a
+/// block length that is a multiple of eight and at ones that are not.
+#[test]
+fn a_non_finite_buffer_is_not_silence() {
+    for value in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        for frames in [64usize, 63, 8, 1] {
+            let same = |out: &[f32]| out.iter().all(|x| x.to_bits() == value.to_bits());
+            let what = format!("{value} over {frames} frames");
+
+            let (mut h, mut a) = Engine::new(EngineConfig::new(48_000.0, 64));
+            let calls = Arc::new(AtomicU32::new(0));
+            let mut g = GraphDesc::new();
+            let probe = Probe {
+                calls: calls.clone(),
+            };
+            g.add(NodeId(1), 0, 1, Fills(value))
+                .add(NodeId(2), 1, 1, probe)
+                .connect(NodeId(1), NodeId(2))
+                .set_output(NodeId(2));
+            h.submit(g).unwrap();
+            let out = render(&mut a, 4, frames, 1);
+            assert_eq!(calls.load(Ordering::Relaxed), 4, "{what}: from a node");
+            assert!(same(&out[0]), "{what}: from a node");
+
+            let (mut h, mut a) = Engine::new(EngineConfig::new(48_000.0, 64));
+            let calls = Arc::new(AtomicU32::new(0));
+            let mut g = GraphDesc::new();
+            let probe = Probe {
+                calls: calls.clone(),
+            };
+            g.add(NodeId(1), 1, 1, probe)
+                .set_input(NodeId(1))
+                .set_output(NodeId(1));
+            h.submit(g).unwrap();
+            let input = vec![value; frames];
+            let mut out = vec![0.0f32; frames];
+            for _ in 0..4 {
+                a.process(&[&input], &mut [&mut out], frames);
+                assert!(same(&out), "{what}: from a device input");
+            }
+            assert_eq!(
+                calls.load(Ordering::Relaxed),
+                4,
+                "{what}: from a device input"
+            );
+        }
+    }
+}

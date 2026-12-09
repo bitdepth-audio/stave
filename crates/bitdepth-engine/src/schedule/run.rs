@@ -49,7 +49,8 @@ unsafe fn zero(s: &Schedule, bufs: &[u32], frames: usize) {
     }
 }
 
-/// Mark each buffer's silence from its peak; returns the largest peak.
+/// Mark each buffer's silence from its peak; returns the largest peak
+/// (NaN if a buffer holds one, as [`simd::peak`] reads it).
 ///
 /// # Safety
 /// As `zero`.
@@ -60,7 +61,9 @@ unsafe fn settle(s: &Schedule, bufs: &[u32], frames: usize) -> f32 {
         unsafe {
             let p = simd::peak(s.arena.read(b, frames));
             s.arena.set_silent(b, p == 0.0);
-            peak = peak.max(p);
+            if p > peak || p.is_nan() {
+                peak = p;
+            }
         }
     }
     peak
