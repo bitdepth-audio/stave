@@ -11,7 +11,8 @@ use crate::NodeId;
 /// downstream of it: from the first one, nothing of the schedule runs.
 /// The fault stands until a schedule that no longer holds the faulted
 /// processor is adopted (its node gone from the graph, or given a new
-/// processor).
+/// processor). Events sent meanwhile are kept for the nodes that remain,
+/// except note-ons, and every node is then sent `AllNotesOff`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fault {
     /// This node's processor panicked in `process`.

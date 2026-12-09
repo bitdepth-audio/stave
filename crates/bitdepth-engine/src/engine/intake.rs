@@ -2,7 +2,7 @@
 
 use super::command::{Command, TransportCommand};
 use super::AudioEngine;
-use crate::{Event, Fault, NodeId, Schedule};
+use crate::{Event, EventKind, Fault, NodeId, Schedule};
 
 impl AudioEngine {
     /// Apply every queued command, in order. Event frames are clamped
@@ -35,7 +35,10 @@ impl AudioEngine {
     /// Swap in `new`: publish it, wait for workers to leave the old one,
     /// hand processors across, and send the old one to the collector.
     /// A standing fault is lowered, or moved to a processor that has
-    /// panicked and was handed to `new`.
+    /// panicked and was handed to `new`. When it is lowered, the notes
+    /// sent while nothing ran are dropped (they would all start at once)
+    /// and the ones left sounding are stopped; other events, parameter
+    /// changes among them, are kept.
     fn adopt(&mut self, new: Box<Schedule>) {
         if let Some(p) = &self.pool {
             p.shared
@@ -51,6 +54,14 @@ impl AudioEngine {
             .then(|| unsafe { cur.adopt_from(&old) })
             .flatten();
         if self.fault.raised() {
+            if faulted.is_none() {
+                for slot in cur.slots.iter() {
+                    // SAFETY: between blocks worker 0 owns every slot.
+                    let events = unsafe { &mut (*slot.ptr()).events };
+                    events.retain(|e| !matches!(e.kind, EventKind::NoteOn { .. }));
+                }
+                self.notes_off = true;
+            }
             self.fault.put(faulted.map(Fault::Node));
         }
         if let Err(old) = self.retire.push(old) {
