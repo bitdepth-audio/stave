@@ -14,7 +14,7 @@
 //!
 //! **The implicit midpoint rule.** For a circuit whose nonlinear devices
 //! are resistive and whose reactances are linear — every netlist the DK
-//! and wave-digital methods take — the midpoint rule's update is the
+//! method takes — the midpoint rule's update is the
 //! trapezoidal rule's with the input averaged, `½(u[n] + u[n−1])`, and
 //! its solved voltages are those at `t − T/2` (Germain 2017, §4.2: the
 //! two rules are conjugate). The companions are the same `2C/T`

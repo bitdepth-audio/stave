@@ -1,6 +1,5 @@
 use super::*;
 use crate::circuit::methods::dk::Dk;
-use crate::circuit::methods::wdf::Wdf;
 use crate::circuit::netlist::{ElementKind, Netlist, Taper, Variable};
 use crate::units::Farads;
 
@@ -129,47 +128,15 @@ fn a_pot_reads_its_position_back_from_its_legs() {
     assert!(dk.pot("nothing").is_err());
 }
 
-fn moves(dk_or_wdf: &mut impl Knobs) {
-    let treble = dk_or_wdf.pot_of("treble");
-    let mid = dk_or_wdf.pot_of("mid");
-    let bass = dk_or_wdf.pot_of("rb");
-    dk_or_wdf.position(treble, 0.93);
-    dk_or_wdf.position(mid, 0.12);
-    dk_or_wdf.position(bass, 0.71);
-    dk_or_wdf.farads("c3", 22e-9);
-}
-
-/// What the two methods share, for one test body.
-trait Knobs {
-    fn pot_of(&self, name: &str) -> Pot;
-    fn position(&mut self, pot: Pot, x: f64);
-    fn farads(&mut self, name: &str, f: f64);
-}
-
-impl Knobs for Dk {
-    fn pot_of(&self, name: &str) -> Pot {
-        self.pot(name).unwrap()
-    }
-    fn position(&mut self, pot: Pot, x: f64) {
-        self.set_position(pot, x);
-    }
-    fn farads(&mut self, name: &str, f: f64) {
-        let c = self.variable_capacitor(name).unwrap();
-        self.set_farads(c, Farads::new(f));
-    }
-}
-
-impl Knobs for Wdf {
-    fn pot_of(&self, name: &str) -> Pot {
-        self.pot(name).unwrap()
-    }
-    fn position(&mut self, pot: Pot, x: f64) {
-        self.set_position(pot, x);
-    }
-    fn farads(&mut self, name: &str, f: f64) {
-        let c = self.variable_capacitor(name).unwrap();
-        self.set_farads(c, Farads::new(f));
-    }
+fn moves(dk: &mut Dk) {
+    let treble = dk.pot("treble").unwrap();
+    let mid = dk.pot("mid").unwrap();
+    let bass = dk.pot("rb").unwrap();
+    dk.set_position(treble, 0.93);
+    dk.set_position(mid, 0.12);
+    dk.set_position(bass, 0.71);
+    let c3 = dk.variable_capacitor("c3").unwrap();
+    dk.set_farads(c3, Farads::new(22e-9));
 }
 
 #[test]
@@ -198,32 +165,6 @@ fn dk_updated_equals_dk_rebuilt() {
 }
 
 #[test]
-fn wdf_updated_equals_wdf_rebuilt() {
-    let netlist = tone_stack(1.0);
-    let mut wdf = Wdf::new(&netlist).unwrap();
-    assert!(!wdf.structure().is_tree());
-    wdf.drive("vi").unwrap();
-    wdf.prepare(48_000.0);
-    moves(&mut wdf);
-    wdf.settle();
-    let mut fresh = Wdf::new(&at_values(&netlist, &wdf.varying.variables)).unwrap();
-    fresh.drive("vi").unwrap();
-    fresh.prepare(48_000.0);
-    let (a, b) = (wdf.matrices(), fresh.matrices());
-    let e = worst(a.iter().map(Vec::as_slice), b.iter().map(Vec::as_slice));
-    println!("WDF tone stack, update vs rebuild: {e:.1e}");
-    assert!(e < 1e-11, "{e}");
-    wdf.reset();
-    fresh.reset();
-    let mut largest = 0.0f64;
-    for n in 0..2_000 {
-        let x = (n as f64 * 0.05).sin();
-        largest = largest.max((wdf.step(x) - fresh.step(x)).abs());
-    }
-    assert!(largest < 1e-11, "{largest}");
-}
-
-#[test]
 fn nonlinear_circuits_update_to_their_rebuilds() {
     let netlist = screamer();
     for x in [0.0, 0.25, 0.8, 1.0] {
@@ -235,15 +176,6 @@ fn nonlinear_circuits_update_to_their_rebuilds() {
         let e = worst(dk.matrices(), fresh.matrices());
         println!("DK Tube Screamer drive {x}: {e:.1e}");
         assert!(e < 1e-10, "DK at {x}: {e}");
-        let mut wdf = Wdf::new(&netlist).unwrap();
-        let drive = wdf.pot("rd").unwrap();
-        wdf.set_position(drive, x);
-        wdf.settle();
-        let fresh = Wdf::new(&at_values(&netlist, &wdf.varying.variables)).unwrap();
-        let (a, b) = (wdf.matrices(), fresh.matrices());
-        let e = worst(a.iter().map(Vec::as_slice), b.iter().map(Vec::as_slice));
-        println!("WDF Tube Screamer drive {x}: {e:.1e}");
-        assert!(e < 1e-10, "WDF at {x}: {e}");
     }
 }
 

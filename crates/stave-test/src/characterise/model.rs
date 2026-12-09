@@ -3,9 +3,7 @@
 //! [`Table`] of the same measurements the reference holds.
 
 use stave_dsp::circuit::methods::adaa::Antialiasing;
-use stave_dsp::circuit::methods::dk::{Dk, Phasor};
-use stave_dsp::circuit::methods::newton::NewtonStats;
-use stave_dsp::circuit::methods::wdf::Wdf;
+use stave_dsp::circuit::methods::dk::Dk;
 use stave_dsp::circuit::netlist::{ElementKind, Netlist, Probe, Source};
 use stave_dsp::circuit::Circuit;
 use stave_dsp::kernel::node::Tail;
@@ -89,91 +87,11 @@ pub fn split(deck: &Netlist, input: &Input) -> (Netlist, String) {
 
 /// `Circuit<Dk>` on the split deck, driven, at `rate`.
 pub fn circuit(deck: &Netlist, input: &Input, rate: f64) -> Circuit<Dk> {
-    <Circuit<Dk> as Solver>::on(deck, input, rate)
-}
-
-/// `Circuit<Wdf>` on the split deck, driven, at `rate` (its devices
-/// solved statically: compare it with DK on `deck.without_charge()`).
-pub fn wdf_circuit(deck: &Netlist, input: &Input, rate: f64) -> Circuit<Wdf> {
-    <Circuit<Wdf> as Solver>::on(deck, input, rate)
-}
-
-/// A circuit method a plan runs a netlist through.
-trait Solver: Clone {
-    fn on(deck: &Netlist, input: &Input, rate: f64) -> Self;
-    fn output(&self) -> f64;
-    fn tick(&mut self, x: f64) -> f64;
-    fn stats(&self) -> NewtonStats;
-    /// The small-signal response at `hz`: analog (prewarped) or discrete.
-    fn response(&self, hz: f64, analog: bool) -> Option<Phasor>;
-    /// Prewarp every reactance to `hz` (R12).
-    fn set_prewarp(&mut self, hz: Option<f64>);
-    /// Stateful ADAA in the solve (A1).
-    fn set_antialiasing(&mut self, a: Antialiasing);
-}
-
-impl Solver for Circuit<Dk> {
-    fn on(deck: &Netlist, input: &Input, rate: f64) -> Self {
-        let (netlist, driven) = split(deck, input);
-        let mut c = Circuit::<Dk>::new(&netlist).unwrap_or_else(|e| panic!("{e:?}"));
-        c.drive(&driven).unwrap();
-        c.prepare(rate as f32);
-        c
-    }
-    fn output(&self) -> f64 {
-        Dk::output(self)
-    }
-    fn tick(&mut self, x: f64) -> f64 {
-        self.tick_f64(x)
-    }
-    fn stats(&self) -> NewtonStats {
-        Dk::stats(self)
-    }
-    fn set_prewarp(&mut self, hz: Option<f64>) {
-        Dk::set_prewarp(self, hz);
-    }
-    fn set_antialiasing(&mut self, a: Antialiasing) {
-        Dk::set_antialiasing(self, a);
-    }
-    fn response(&self, hz: f64, analog: bool) -> Option<Phasor> {
-        if analog {
-            self.analog_response(hz)
-        } else {
-            self.frequency_response(hz)
-        }
-    }
-}
-
-impl Solver for Circuit<Wdf> {
-    fn on(deck: &Netlist, input: &Input, rate: f64) -> Self {
-        let (netlist, driven) = split(deck, input);
-        let mut c = Circuit::<Wdf>::new(&netlist).unwrap_or_else(|e| panic!("{e:?}"));
-        c.drive(&driven).unwrap();
-        c.prepare(rate as f32);
-        c
-    }
-    fn output(&self) -> f64 {
-        Wdf::output(self)
-    }
-    fn tick(&mut self, x: f64) -> f64 {
-        self.tick_f64(x)
-    }
-    fn stats(&self) -> NewtonStats {
-        Wdf::stats(self)
-    }
-    fn set_prewarp(&mut self, hz: Option<f64>) {
-        Wdf::set_prewarp(self, hz);
-    }
-    fn set_antialiasing(&mut self, a: Antialiasing) {
-        Wdf::set_antialiasing(self, a);
-    }
-    fn response(&self, hz: f64, analog: bool) -> Option<Phasor> {
-        if analog {
-            self.analog_response(hz)
-        } else {
-            self.frequency_response(hz)
-        }
-    }
+    let (netlist, driven) = split(deck, input);
+    let mut c = Circuit::<Dk>::new(&netlist).unwrap_or_else(|e| panic!("{e:?}"));
+    c.drive(&driven).unwrap();
+    c.prepare(rate as f32);
+    c
 }
 
 /// A fresh ticking model: the stimulus at `i / rate` in, the output then out.
@@ -184,9 +102,6 @@ pub enum Model {
     /// `Circuit<Dk>` on a netlist (the deck, or the deck with stave's
     /// devices in), split by the plan's input.
     Circuit(Netlist),
-    /// `Circuit<Wdf>` on a netlist, split the same way; its operating
-    /// point is the DK method's DC analysis of the same netlist.
-    Wdf(Netlist),
     /// A hand topology: `make(rate)` returns a fresh ticker, called with
     /// the stimulus at `i / rate` for `i = 0, 1, …` and returning the
     /// output then; `operating_point` lists the node voltages it knows.
@@ -315,20 +230,7 @@ impl Model {
         let mut health = Health::default();
         match self {
             Model::Circuit(netlist) => {
-                measure_circuit::<Circuit<Dk>>(
-                    netlist,
-                    plan,
-                    tier,
-                    rate,
-                    oversampled,
-                    config,
-                    nodes,
-                    &mut table,
-                    &mut health,
-                );
-            }
-            Model::Wdf(netlist) => {
-                measure_circuit::<Circuit<Wdf>>(
+                measure_circuit(
                     netlist,
                     plan,
                     tier,
@@ -382,18 +284,11 @@ impl Model {
     /// a delayed one fed its delay further. For stimuli that are not a
     /// plan's runs (C12's sweeps, [`super::kernels`]).
     pub fn respond(&self, plan: &Plan, rate: f64, input: &[f64]) -> Vec<f64> {
-        fn through<S: Solver>(
-            netlist: &Netlist,
-            plan: &Plan,
-            rate: f64,
-            input: &[f64],
-        ) -> Vec<f64> {
-            let mut c = S::on(netlist, &plan.input, rate);
-            input.iter().map(|&x| c.tick(x)).collect()
-        }
         match self {
-            Model::Circuit(netlist) => through::<Circuit<Dk>>(netlist, plan, rate, input),
-            Model::Wdf(netlist) => through::<Circuit<Wdf>>(netlist, plan, rate, input),
+            Model::Circuit(netlist) => {
+                let mut c = circuit(netlist, &plan.input, rate);
+                input.iter().map(|&x| c.tick_f64(x)).collect()
+            }
             Model::Stage { make, .. } => {
                 let mut tick = make(rate);
                 input.iter().map(|&x| tick(x)).collect()
@@ -418,11 +313,11 @@ fn black_box_response(plan: &Plan, tier: Tier, table: &mut Table) {
     }
 }
 
-/// `netlist` through `plan` on the method `S`: the operating point (the
-/// DK method's DC analysis, which every method starts from), the
-/// small-signal response, and every run.
+/// `netlist` through `plan` on `Circuit<Dk>`: the operating point (its
+/// DC analysis), the small-signal response (analog, so prewarped, when
+/// `oversampled`; else discrete), and every run.
 #[allow(clippy::too_many_arguments)]
-fn measure_circuit<S: Solver>(
+fn measure_circuit(
     netlist: &Netlist,
     plan: &Plan,
     tier: Tier,
@@ -433,7 +328,7 @@ fn measure_circuit<S: Solver>(
     table: &mut Table,
     health: &mut Health,
 ) {
-    let mut base = S::on(netlist, &plan.input, rate);
+    let mut base = circuit(netlist, &plan.input, rate);
     if config.prewarp.is_some() {
         base.set_prewarp(config.prewarp);
     }
@@ -464,7 +359,12 @@ fn measure_circuit<S: Solver>(
     };
     for &hz in &plan.response_hz {
         if hz < rate / 2.0 {
-            if let Some(r) = base.response(hz, oversampled) {
+            let response = if oversampled {
+                base.analog_response(hz)
+            } else {
+                base.frequency_response(hz)
+            };
+            if let Some(r) = response {
                 table.ac.push((hz, advance(hz, Complex::new(r.re, r.im))));
             }
         }
@@ -476,7 +376,7 @@ fn measure_circuit<S: Solver>(
             if std::mem::take(&mut first) {
                 c.output()
             } else {
-                c.tick(x)
+                c.tick_f64(x)
             }
         };
         let periods = simulate(run, rate, &mut tick);

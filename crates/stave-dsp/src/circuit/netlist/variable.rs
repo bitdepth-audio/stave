@@ -137,8 +137,7 @@ pub enum Variable {
         legs: [String; 2],
         taper: Taper,
         /// The resistance each leg keeps at its end stop (the wiper's
-        /// contact and the track's termination). A wave digital filter
-        /// needs it positive: a port's resistance must never reach zero.
+        /// contact and the track's termination).
         end_ohms: f64,
         /// This gang's deviation from the law (H6; [`Tracking::EXACT`]
         /// for a single pot or the reference gang).
@@ -175,8 +174,8 @@ pub enum Variable {
 }
 
 impl Variable {
-    /// A pot with no end resistance (a DK circuit takes it; a wave
-    /// digital one wants [`with_end_ohms`](Self::with_end_ohms)).
+    /// A pot with no end resistance
+    /// ([`with_end_ohms`](Self::with_end_ohms) adds one).
     pub fn pot(name: &str, legs: [&str; 2], taper: Taper) -> Self {
         Self::Pot {
             name: name.to_ascii_lowercase(),

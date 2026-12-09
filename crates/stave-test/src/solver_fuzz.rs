@@ -1,12 +1,11 @@
 //! Fuzzing the circuit solvers (DSP.md R7): a [`Case`] is one built unit
 //! of a deck — its parts drawn inside their tolerances by E10's
 //! [`Tolerances`], its controls at random positions — solved by
-//! `Circuit<Dk>` or `Circuit<Wdf>` at a host rate, driven by a hot or odd
-//! signal. [`run`] holds it to three things:
+//! `Circuit<Dk>` at a host rate, driven by a hot or odd signal. [`run`] holds it to three things:
 //!
 //! - **finite**: every output sample is finite and within
 //!   [`GARBAGE_VOLTS`] (no circuit here reaches a kilovolt);
-//! - **reported**: each 64-sample block's [`Health`] (N8's account, what
+//! - **reported**: each 64-sample block's [`Health`](stave_dsp::circuit::methods::dk::Health) (N8's account, what
 //!   a plugin publishes through `SolverTaps`) is complete — a block that
 //!   reports no cap hit ended every solve on a residual inside the
 //!   solver's own convergence test, and a non-finite residual is a cap
@@ -23,9 +22,8 @@
 use std::fmt;
 
 use stave_dsp::circuit::methods::adaa::Antialiasing;
-use stave_dsp::circuit::methods::dk::{Dk, Health, Settings};
+use stave_dsp::circuit::methods::dk::{Dk, Settings};
 use stave_dsp::circuit::methods::newton::NewtonSettings;
-use stave_dsp::circuit::methods::wdf::Wdf;
 use stave_dsp::circuit::netlist::tolerance::{Tolerance, Tolerances};
 use stave_dsp::circuit::netlist::{Netlist, Variable};
 use stave_dsp::circuit::topologies::{
@@ -272,7 +270,6 @@ pub enum Method {
     Dk,
     /// `Circuit<Dk>` with first-order stateful ADAA.
     DkAdaa,
-    Wdf,
 }
 
 /// What drives the circuit, about its bias, in units of the deck's hot
@@ -345,7 +342,7 @@ impl Case {
     pub fn from_bytes(data: &[u8]) -> Self {
         let mut b = Bytes(data);
         let deck = usize::from(b.u8()) % DECKS.len();
-        let method = [Method::Dk, Method::DkAdaa, Method::Wdf][usize::from(b.u8()) % 3];
+        let method = [Method::Dk, Method::DkAdaa][usize::from(b.u8()) % 2];
         let rate = RATES[usize::from(b.u8()) % RATES.len()];
         let kind = b.u8();
         // 10 Hz to 40 kHz, logarithmically.
@@ -455,8 +452,7 @@ impl Case {
 /// What a case did: its solves, and what the health taps showed.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Report {
-    /// The method refused the netlist (a WDF cannot adapt every
-    /// circuit): nothing ran.
+    /// The method refused the netlist: nothing ran.
     pub refused: Option<String>,
     pub solves: u64,
     /// Cap hits the taps reported (each a sample whose solve ended
@@ -489,69 +485,26 @@ impl fmt::Display for Failure {
     }
 }
 
-/// A circuit under either method, health read per block.
-enum Solver {
-    Dk(Box<Circuit<Dk>>),
-    Wdf(Box<Circuit<Wdf>>),
-}
-
-impl Solver {
-    fn build(case: &Case, netlist: &Netlist, settings: Settings) -> Result<Self, String> {
-        let deck = &DECKS[case.deck];
-        let mut s = match case.method {
-            Method::Dk | Method::DkAdaa => {
-                let mut c = Circuit::<Dk>::new(netlist).map_err(|e| format!("{e:?}"))?;
-                c.set_settings(settings);
-                c.drive(deck.source).map_err(|e| format!("{e:?}"))?;
-                if case.method == Method::DkAdaa {
-                    c.set_antialiasing(Antialiasing::Adaa);
-                }
-                Self::Dk(Box::new(c))
-            }
-            Method::Wdf => {
-                let mut c = Circuit::<Wdf>::new(netlist).map_err(|e| format!("{e:?}"))?;
-                c.set_settings(settings);
-                c.drive(deck.source).map_err(|e| format!("{e:?}"))?;
-                Self::Wdf(Box::new(c))
-            }
-        };
-        // Declared pots and rheostats at the case's positions, the
-        // first one's after the topology's own controls.
-        for (i, v) in netlist.variables().iter().enumerate() {
-            if matches!(v, Variable::Pot { .. } | Variable::Rheostat { .. }) {
-                let position = case.controls[(i + 1) % 3];
-                match &mut s {
-                    Self::Dk(c) => {
-                        let pot = c.pot(v.name()).map_err(|e| format!("{e:?}"))?;
-                        c.set_position(pot, position);
-                    }
-                    Self::Wdf(c) => {
-                        let pot = c.pot(v.name()).map_err(|e| format!("{e:?}"))?;
-                        c.set_position(pot, position);
-                    }
-                }
-            }
-        }
-        match &mut s {
-            Self::Dk(c) => c.prepare(case.rate),
-            Self::Wdf(c) => c.prepare(case.rate),
-        }
-        Ok(s)
+/// The case's circuit, its pots at the case's positions, prepared.
+fn build(case: &Case, netlist: &Netlist, settings: Settings) -> Result<Circuit<Dk>, String> {
+    let deck = &DECKS[case.deck];
+    let mut c = Circuit::<Dk>::new(netlist).map_err(|e| format!("{e:?}"))?;
+    c.set_settings(settings);
+    c.drive(deck.source).map_err(|e| format!("{e:?}"))?;
+    if case.method == Method::DkAdaa {
+        c.set_antialiasing(Antialiasing::Adaa);
     }
-
-    fn tick(&mut self, x: f64) -> f64 {
-        match self {
-            Self::Dk(c) => c.tick_f64(x),
-            Self::Wdf(c) => c.tick_f64(x),
+    // Declared pots and rheostats at the case's positions, the
+    // first one's after the topology's own controls.
+    for (i, v) in netlist.variables().iter().enumerate() {
+        if matches!(v, Variable::Pot { .. } | Variable::Rheostat { .. }) {
+            let position = case.controls[(i + 1) % 3];
+            let pot = c.pot(v.name()).map_err(|e| format!("{e:?}"))?;
+            c.set_position(pot, position);
         }
     }
-
-    fn take_health(&mut self) -> Health {
-        match self {
-            Self::Dk(c) => c.take_health(),
-            Self::Wdf(c) => c.take_health(),
-        }
-    }
+    c.prepare(case.rate);
+    Ok(c)
 }
 
 /// Settings far harder than the default: eight times the iterations and
@@ -592,7 +545,7 @@ pub fn run(case: &Case) -> Result<Report, Box<Failure>> {
     let netlist = case
         .netlist()
         .map_err(|e| fail("builds", format!("the unit does not build: {e}")))?;
-    let mut solver = match Solver::build(case, &netlist, Settings::DEFAULT) {
+    let mut solver = match build(case, &netlist, Settings::DEFAULT) {
         Ok(s) => s,
         // A method may refuse a netlist; the solver itself built it in
         // the deck's nominal values, so a drawn unit it refuses is a
@@ -604,7 +557,7 @@ pub fn run(case: &Case) -> Result<Report, Box<Failure>> {
             })
         }
     };
-    let mut hard = Solver::build(case, &netlist, HARD).ok();
+    let mut hard = build(case, &netlist, HARD).ok();
     let mut report = Report::default();
     let mut comparing = hard.is_some();
     let mut out = vec![0.0f64; BLOCK];
@@ -612,7 +565,7 @@ pub fn run(case: &Case) -> Result<Report, Box<Failure>> {
         let len = BLOCK.min(case.samples - start);
         for (i, y) in out[..len].iter_mut().enumerate() {
             let n = start + i;
-            *y = solver.tick(case.input(n));
+            *y = solver.tick_f64(case.input(n));
             if !y.is_finite() || y.abs() > GARBAGE_VOLTS {
                 return Err(fail("finite", format!("sample {n} is {y:e} V")));
             }
@@ -636,7 +589,7 @@ pub fn run(case: &Case) -> Result<Report, Box<Failure>> {
         if let (true, Some(h)) = (comparing, hard.as_mut()) {
             let mut worst = 0.0f64;
             for (i, y) in out[..len].iter().enumerate() {
-                worst = worst.max((h.tick(case.input(start + i)) - y).abs());
+                worst = worst.max((h.tick_f64(case.input(start + i)) - y).abs());
             }
             if h.take_health().newton.capped > 0 || health.newton.capped > 0 {
                 comparing = false;

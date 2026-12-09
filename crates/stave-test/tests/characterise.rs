@@ -24,7 +24,7 @@ mod circuits;
 use circuits::{budgets, model, CIRCUITS};
 use stave_test::characterise::kernels::KernelPlan;
 use stave_test::characterise::model::{knee, settle_seconds};
-use stave_test::characterise::{deck, Characterise, Plan, Tier};
+use stave_test::characterise::{deck, Plan, Tier};
 
 fn bless() -> bool {
     std::env::var_os("STAVE_BLESS").is_some()
@@ -243,39 +243,6 @@ fn push_pull_cathode() {
 #[test]
 fn grid_blocking() {
     circuit("grid_blocking");
-}
-
-/// `Circuit<Wdf>` on every circuit's plan at `Circuit<Dk>`'s T0
-/// budgets: the wave digital method (trees under an R-type root, the
-/// devices a K-method root) held to ngspice on the whole matrix — both
-/// methods discretise by the bilinear transform, so the same budgets hold.
-#[test]
-fn every_circuit_on_wdf() {
-    // WDF solves its devices statically (DSP.md R11): the transistor decks
-    // whose cards' charge moves the matrix run as their `*_static` twins.
-    // The diode clipper's 4 pF beside its 10 nF moves nothing it measures.
-    const CHARGED: [&str; 5] = [
-        "fuzz_face",
-        "rangemaster",
-        "ce_stage",
-        "jfet_booster",
-        "mosfet_booster",
-    ];
-    // The classics run on `Circuit<Dk>` only: at their 8–32× grids they
-    // would make this the slowest test of the tier.
-    for c in CIRCUITS
-        .iter()
-        .filter(|c| !CHARGED.contains(&c.name) && c.classic.is_none())
-    {
-        budgets(
-            c.name,
-            Tier::T0,
-            Characterise::ngspice(c.name).tier(Tier::T0).wdf(),
-        )
-        .named(format!("{}/wdf", c.name))
-        .run()
-        .assert();
-    }
 }
 
 // The transistor decks on their cards' DC part, as before device

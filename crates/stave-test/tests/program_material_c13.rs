@@ -4,14 +4,10 @@
 //! audio is never committed; without the library (or a role's material)
 //! each case prints why it skipped and passes.
 //!
-//! Two comparisons on the diode clipper driven 6 dB past its knee:
-//!
-//! - `Circuit<Wdf>` against `Circuit<Dk>` at the material's rate: the
-//!   same equations, so on real material too the residual must sit far
-//!   under the mask (held: NMR ≤ −20 dB).
-//! - `Circuit<Dk>` at the material's rate against itself at 4×,
-//!   band-limited: what the shipping rate costs on real material
-//!   (bilinear warping, aliasing), printed as a finding.
+//! The diode clipper driven 6 dB past its knee: `Circuit<Dk>` at the
+//! material's rate against itself at 4×, band-limited — what the
+//! shipping rate costs on real material (bilinear warping, aliasing),
+//! printed as a finding.
 
 use std::path::Path;
 
@@ -75,7 +71,7 @@ fn program_material_through_the_diode_clipper() {
     .unwrap();
     let plan = Plan::parse(&text).unwrap();
     let knee = plan.knee.expect("the plan's knee").amplitude;
-    let deck = characterise::deck(DECK).without_charge();
+    let deck = characterise::deck(DECK);
     for role in ROLES {
         let Some(m) = first(&corpus, role) else {
             continue;
@@ -83,14 +79,8 @@ fn program_material_through_the_diode_clipper() {
         let rate = f64::from(m.rate);
         let x = excerpt(&m, 2.0 * knee);
         let mut dk = model::circuit(&deck, &plan.input, rate);
-        let mut wdf = model::wdf_circuit(&deck, &plan.input, rate);
         let y_dk: Vec<f64> = x.iter().map(|&v| dk.tick_f64(v)).collect();
-        let y_wdf: Vec<f64> = x.iter().map(|&v| wdf.tick_f64(v)).collect();
-        assert!(
-            y_dk.iter().chain(&y_wdf).all(|y| y.is_finite()),
-            "{role}: not finite"
-        );
-        let methods = NullNmr::of(&y_dk, &y_wdf, rate);
+        assert!(y_dk.iter().all(|y| y.is_finite()), "{role}: not finite");
         let mut fine = model::circuit(&deck, &plan.input, 4.0 * rate);
         let up: Vec<f64> = resample(&x, 4 * LEN)
             .iter()
@@ -98,12 +88,6 @@ fn program_material_through_the_diode_clipper() {
             .collect();
         let shipping = NullNmr::of(&resample(&up, LEN), &y_dk, rate);
         println!("{role}: {}", m.describe());
-        println!("  WDF vs DK at {rate} Hz: {}", methods.describe());
         println!("  FINDING DK at {rate} Hz vs 4x: {}", shipping.describe());
-        assert!(
-            methods.masked(-20.0),
-            "{role}: WDF and DK part on program material: {}",
-            methods.describe()
-        );
     }
 }
