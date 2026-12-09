@@ -31,9 +31,4 @@ impl PeakMeter {
     pub fn take(&self) -> f32 {
         f32::from_bits(self.0.swap(0, Ordering::Relaxed))
     }
-
-    /// Read the peak without resetting it.
-    pub fn peek(&self) -> f32 {
-        f32::from_bits(self.0.load(Ordering::Relaxed))
-    }
 }

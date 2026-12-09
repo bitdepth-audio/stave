@@ -4,7 +4,8 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 
-use bitdepth_engine::{AudioEngine, Delay, ProcessContext, Processor};
+use bitdepth_engine::automation::{Automated, LaneReader};
+use bitdepth_engine::{AudioEngine, Delay, EventKind, Gain, ProcessContext, Processor};
 
 /// Deterministic noise source (xorshift), one stream per seed.
 pub struct Noise {
@@ -262,8 +263,122 @@ impl Processor for Fan {
     }
 }
 
-/// Channel data whose sample `i` is `i` (exact in f32 up to 2^24): a clip
-/// player over it at timeline 0 outputs its own transport position.
+/// Outputs zeros and ignores its inputs.
+pub struct Silence;
+
+impl Processor for Silence {
+    fn prepare(&mut self, _: f64, _: usize) {}
+    fn tail(&self) -> Option<u32> {
+        Some(0)
+    }
+    fn process(&mut self, cx: &mut ProcessContext) {
+        for out in cx.outputs.iter_mut() {
+            out[..cx.frames].fill(0.0);
+        }
+    }
+}
+
+/// Plays `data` (one `Vec` per channel) so that sample 0 sounds at
+/// timeline sample `start`, following the transport. Silent while stopped
+/// and outside the clip; outputs past `data`'s channels are zeroed.
+pub struct Clip {
+    data: Arc<[Vec<f32>]>,
+    start: u64,
+}
+
+impl Clip {
+    pub fn new(data: Arc<[Vec<f32>]>, start: u64) -> Self {
+        Self { data, start }
+    }
+}
+
+impl Processor for Clip {
+    fn prepare(&mut self, _: f64, _: usize) {}
+    fn tail(&self) -> Option<u32> {
+        None
+    }
+    fn process(&mut self, cx: &mut ProcessContext) {
+        let (frames, pos) = (cx.frames, cx.transport.position);
+        for (c, out) in cx.outputs.iter_mut().enumerate() {
+            let out = &mut out[..frames];
+            out.fill(0.0);
+            let Some(src) = self.data.get(c).filter(|_| cx.transport.playing) else {
+                continue;
+            };
+            // Overlap of [pos, pos+frames) with [start, start+len).
+            let lo = pos.max(self.start);
+            let hi = (pos + frames as u64).min(self.start + src.len() as u64);
+            if lo < hi {
+                let (o, s, n) = (
+                    (lo - pos) as usize,
+                    (lo - self.start) as usize,
+                    (hi - lo) as usize,
+                );
+                out[o..o + n].copy_from_slice(&src[s..s + n]);
+            }
+        }
+    }
+}
+
+/// A gain that follows an automation lane per sample while the transport
+/// plays and the lane is active, the lane's normalized value going through
+/// `map` to a linear gain. Otherwise it applies its manual gain, which a
+/// [`Gain::PARAM_GAIN`] event sets for the block and which stays at the
+/// last automated value when automation stops applying.
+pub struct AutoGain {
+    gain: f32,
+    values: Automated,
+    map: fn(f32) -> f32,
+    sample_rate: f64,
+}
+
+impl AutoGain {
+    pub fn new(gain: f32, lane: LaneReader, map: fn(f32) -> f32) -> Self {
+        Self {
+            gain,
+            values: Automated::new(lane),
+            map,
+            sample_rate: 0.0,
+        }
+    }
+}
+
+impl Processor for AutoGain {
+    fn prepare(&mut self, sample_rate: f64, max_block: usize) {
+        self.sample_rate = sample_rate;
+        self.values.prepare(max_block);
+    }
+    fn tail(&self) -> Option<u32> {
+        Some(0)
+    }
+    fn process(&mut self, cx: &mut ProcessContext) {
+        let frames = cx.frames;
+        let curve = self.values.block(&cx.transport, self.sample_rate, frames);
+        if curve.is_none() {
+            for ev in cx.events {
+                if let EventKind::Param {
+                    index: Gain::PARAM_GAIN,
+                    value,
+                } = ev.kind
+                {
+                    self.gain = value as f32;
+                }
+            }
+        }
+        for (c, out) in cx.outputs.iter_mut().enumerate() {
+            for (i, o) in out[..frames].iter_mut().enumerate() {
+                let g = curve.map_or(self.gain, |v| (self.map)(v[i]));
+                *o = cx.inputs.get(c).map_or(0.0, |x| x[i]) * g;
+            }
+        }
+        if let Some(&last) = curve.and_then(|v| v.last()) {
+            self.gain = (self.map)(last);
+        }
+    }
+}
+
+/// Channel data whose sample `i` is `i` (exact in f32 up to 2^24): a
+/// [`Clip`] over it at timeline 0 outputs its own transport position.
 pub fn ramp(len: usize) -> std::sync::Arc<[Vec<f32>]> {
     vec![(0..len).map(|i| i as f32).collect::<Vec<f32>>()].into()
 }

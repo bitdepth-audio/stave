@@ -75,12 +75,6 @@ impl Schedule {
         self.generation
     }
 
-    /// Whether cluster `c` is on the live path (the render-ahead seam:
-    /// non-live clusters may later be rendered ahead of the deadline).
-    pub fn is_live(&self, c: usize) -> bool {
-        self.clusters[c].live
-    }
-
     /// Latency at the output node, in samples (what to report to the device).
     pub fn output_latency(&self) -> u32 {
         self.output_latency

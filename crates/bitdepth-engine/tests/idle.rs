@@ -6,10 +6,10 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 
 use bitdepth_engine::{
-    ClipPlayer, Engine, EngineConfig, Event, EventKind, Gain, GraphDesc, NodeId, ProcessContext,
-    Processor, Silence, TransportCommand,
+    Engine, EngineConfig, Event, EventKind, Gain, GraphDesc, NodeId, ProcessContext, Processor,
+    TransportCommand,
 };
-use common::{render, Probe};
+use common::{render, Clip, Probe, Silence};
 
 #[test]
 fn silent_chain_is_skipped_until_events() {
@@ -138,7 +138,7 @@ fn clip_follows_transport_and_meters_peak() {
     let (mut h, mut a) = Engine::new(EngineConfig::new(48_000.0, 64));
     let clip: Arc<[Vec<f32>]> = vec![vec![0.5f32; 100]].into();
     let mut g = GraphDesc::new();
-    g.add(NodeId(1), 0, 1, ClipPlayer::new(clip, 32))
+    g.add(NodeId(1), 0, 1, Clip::new(clip, 32))
         .add(NodeId(2), 1, 1, Gain::new(1.0))
         .connect(NodeId(1), NodeId(2))
         .set_output(NodeId(2));
@@ -155,8 +155,9 @@ fn clip_follows_transport_and_meters_peak() {
     assert_eq!(out[0][32], 0.5);
     assert_eq!(out[0][131], 0.5);
     assert_eq!(out[0][132], 0.0);
-    assert_eq!(h.take_peak(NodeId(2)), Some(0.5));
-    assert_eq!(h.take_peak(NodeId(2)), Some(0.0), "take resets");
+    let meter = h.layout().meter(NodeId(2)).expect("node 2 is metered");
+    assert_eq!(meter.take(), 0.5);
+    assert_eq!(meter.take(), 0.0, "take resets");
     assert!(h.stats().blocks >= 5);
 }
 

@@ -1,7 +1,7 @@
 //! Real-device CoreAudio stress benchmark for N instances of any installed
 //! VST3/CLAP/AU plugin.
 //!
-//! Each track plays a continuous quiet stereo noise clip through `chain`
+//! Each track plays continuous quiet stereo noise through `chain`
 //! instances of the chosen plugin into a muted master bus, driving the real
 //! CoreAudio output device through `bitdepth_coreaudio::Driver`.
 //!
@@ -14,8 +14,8 @@ use std::time::{Duration, Instant};
 use bitdepth_coreaudio::{default_device, Driver, DriverStatus, StreamConfig};
 use bitdepth_daw::plugins::service_run_loop;
 use bitdepth_engine::{
-    AudioEngine, ClipPlayer, Engine, EngineConfig, ExecMode, Gain, GraphDesc, NodeId,
-    TransportCommand,
+    AudioEngine, Engine, EngineConfig, ExecMode, Gain, GraphDesc, NodeId, ProcessContext,
+    Processor, TransportCommand,
 };
 use bitdepth_plugins::{scan, Format, Insert, InsertControl, Kind, PluginId, PluginInfo};
 
@@ -127,18 +127,33 @@ fn resolve_plugin(a: &Args) -> Result<PluginInfo, String> {
         .ok_or_else(|| format!("no installed plugin matched {query:?} (try --list)"))
 }
 
-fn noise_clip(rate: f64, seconds: f64) -> std::sync::Arc<[Vec<f32>]> {
-    let len = ((seconds + 5.0) * rate) as usize;
-    let mut x = 0x9e37_79b9u32;
-    let mut next = || {
-        x ^= x << 13;
-        x ^= x >> 17;
-        x ^= x << 5;
-        (x as f32 / u32::MAX as f32 - 0.5) * 0.02
-    };
-    let left: Vec<f32> = (0..len).map(|_| next()).collect();
-    let right: Vec<f32> = (0..len).map(|_| next()).collect();
-    std::sync::Arc::from(vec![left, right])
+/// Quiet white noise (xorshift), a fresh sample per frame and channel:
+/// the signal each track feeds its plugin chain.
+struct Noise(u32);
+
+impl Default for Noise {
+    fn default() -> Self {
+        Noise(0x9e37_79b9)
+    }
+}
+
+impl Processor for Noise {
+    fn prepare(&mut self, _sample_rate: f64, _max_block: usize) {}
+
+    fn tail(&self) -> Option<u32> {
+        None
+    }
+
+    fn process(&mut self, cx: &mut ProcessContext) {
+        for i in 0..cx.frames {
+            for out in cx.outputs.iter_mut() {
+                self.0 ^= self.0 << 13;
+                self.0 ^= self.0 >> 17;
+                self.0 ^= self.0 << 5;
+                out[i] = (self.0 as f32 / u32::MAX as f32 - 0.5) * 0.02;
+            }
+        }
+    }
 }
 
 fn run() -> Result<(), String> {
@@ -166,7 +181,6 @@ fn run() -> Result<(), String> {
     let rate = handle.compile_env().sample_rate;
 
     let t_load = Instant::now();
-    let clip = noise_clip(rate, a.seconds);
     let mut g = GraphDesc::new();
     let master = NodeId(1);
     g.add(master, 2, 2, Gain::new(a.gain)).set_output(master);
@@ -176,7 +190,7 @@ fn run() -> Result<(), String> {
     for _ in 0..a.tracks {
         let src = NodeId(next_id);
         next_id += 1;
-        g.add(src, 0, 2, ClipPlayer::new(clip.clone(), 0));
+        g.add(src, 0, 2, Noise::default());
         let mut prev = src;
         for _ in 0..a.chain {
             let (proc, ctrl) = Insert::open(&info, rate, a.frames as usize)?;
@@ -223,7 +237,7 @@ fn run() -> Result<(), String> {
 
     let u = handle.stats();
     let overloads = overloads_now(&driver) - over0;
-    drop(driver.into_engine());
+    drop(driver);
     drop(controls);
 
     let period_us = a.frames as f64 / rate * 1e6;

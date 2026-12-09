@@ -135,5 +135,4 @@ fn live_propagates_and_splits_clusters() {
     // [1] ahead, [2,3] live.
     assert_eq!(c.report.clusters, 2);
     assert_eq!(c.report.live_clusters, 1);
-    assert!(!c.schedule.is_live(0) && c.schedule.is_live(1));
 }

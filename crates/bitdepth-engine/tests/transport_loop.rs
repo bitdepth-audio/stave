@@ -8,10 +8,10 @@ use std::sync::{Arc, Mutex};
 
 use bitdepth_engine::automation::{Lane, Point};
 use bitdepth_engine::{
-    AudioEngine, ClipPlayer, Engine, EngineConfig, EngineHandle, Event, EventKind, ExecMode, Gain,
-    GraphDesc, NodeId, ProcessContext, Processor, TransportCommand,
+    AudioEngine, Engine, EngineConfig, EngineHandle, Event, EventKind, ExecMode, Gain, GraphDesc,
+    NodeId, ProcessContext, Processor, TransportCommand,
 };
-use common::{looped_positions, ramp};
+use common::{looped_positions, ramp, AutoGain, Clip};
 
 const RATE: f64 = 48_000.0;
 const MAX_BLOCK: usize = 64;
@@ -64,7 +64,7 @@ fn engine(exec: ExecMode) -> (EngineHandle, AudioEngine) {
 fn ramp_engine(len: usize) -> (EngineHandle, AudioEngine) {
     let (mut h, a) = engine(ExecMode::Serial);
     let mut g = GraphDesc::new();
-    g.add(NodeId(1), 0, 1, ClipPlayer::new(ramp(len), 0))
+    g.add(NodeId(1), 0, 1, Clip::new(ramp(len), 0))
         .set_output(NodeId(1));
     h.submit(g).unwrap();
     (h, a)
@@ -192,7 +192,7 @@ fn automation_across_the_wrap_equals_pointwise() {
     let (mut h, mut a) = engine(ExecMode::Serial);
     let mut g = GraphDesc::new();
     g.add(NodeId(1), 0, 1, Ones)
-        .add(NodeId(2), 1, 1, Gain::with_automation(0.0, r, |v| v))
+        .add(NodeId(2), 1, 1, AutoGain::new(0.0, r, |v| v))
         .connect(NodeId(1), NodeId(2))
         .set_output(NodeId(2));
     h.submit(g).unwrap();
@@ -265,12 +265,12 @@ fn mixed_run(exec: ExecMode) -> Vec<f32> {
             clip,
             0,
             2,
-            ClipPlayer::new(
+            Clip::new(
                 vec![ramp(30_000)[0].clone(), ramp(30_000)[0].clone()].into(),
                 t * 77,
             ),
         )
-        .add(gain, 2, 2, Gain::with_automation(0.5, r, |v| v))
+        .add(gain, 2, 2, AutoGain::new(0.5, r, |v| v))
         .connect(clip, gain)
         .connect(gain, NodeId(1));
     }

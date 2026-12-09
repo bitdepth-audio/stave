@@ -6,8 +6,8 @@
 //!   counts, a live flag and a [`Processor`], plus edges.
 //! - **Compiler**: [`compile`] — runs off the audio thread and turns a
 //!   description into an immutable [`Schedule`]: topological order, track
-//!   clusters, buffer assignment with reuse, inserted sums and PDC delays,
-//!   live/ahead tags.
+//!   clusters split at live/ahead boundaries, buffer assignment with
+//!   reuse, inserted sums and PDC delays.
 //! - **Executor**: [`AudioEngine::process`], called from the device
 //!   callback. It adopts new schedules with one swap at a block boundary
 //!   and runs clusters serially or on a dependency-counted worker pool.
@@ -57,9 +57,7 @@ pub use graph::{
     NodeId,
 };
 pub use processor::{ProcessContext, Processor};
-pub use processors::{
-    ClipPlayer, Delay, DiskWriter, Gain, MeterTap, RecordStats, RecordTap, Silence, TakeFile,
-};
+pub use processors::{Delay, DiskWriter, Gain, MeterTap, RecordStats, RecordTap, TakeFile};
 pub use schedule::Schedule;
 pub use stats::{PeakMeter, UtilHistogram, UtilStats};
 pub use task_pool::{InlinePool, TaskPool};

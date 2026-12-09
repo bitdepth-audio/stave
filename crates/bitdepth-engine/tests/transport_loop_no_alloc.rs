@@ -7,10 +7,10 @@ mod common;
 use assert_no_alloc::{assert_no_alloc, AllocDisabler};
 use bitdepth_engine::automation::{Lane, Point};
 use bitdepth_engine::{
-    AudioEngine, ClipPlayer, Engine, EngineConfig, Event, EventKind, ExecMode, Gain, GraphDesc,
-    NodeId, TransportCommand,
+    AudioEngine, Engine, EngineConfig, Event, EventKind, ExecMode, Gain, GraphDesc, NodeId,
+    TransportCommand,
 };
-use common::ramp;
+use common::{ramp, AutoGain, Clip};
 
 #[global_allocator]
 static A: AllocDisabler = AllocDisabler;
@@ -28,8 +28,8 @@ fn run(exec: ExecMode) {
     w.publish(&[Point::linear(0.0, 0.0), Point::curved(0.1, 1.0, 0.7)])
         .unwrap();
     let mut g = GraphDesc::new();
-    g.add(NodeId(1), 0, 1, ClipPlayer::new(ramp(10_000), 0))
-        .add(NodeId(2), 1, 1, Gain::with_automation(1.0, r, |v| v))
+    g.add(NodeId(1), 0, 1, Clip::new(ramp(10_000), 0))
+        .add(NodeId(2), 1, 1, AutoGain::new(1.0, r, |v| v))
         .add(NodeId(3), 1, 1, Gain::new(0.5))
         .connect(NodeId(1), NodeId(2))
         .connect(NodeId(2), NodeId(3))

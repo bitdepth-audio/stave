@@ -120,11 +120,6 @@ impl EngineHandle {
         self.stats.reset()
     }
 
-    /// Node `id`'s peak since the last call (and reset it).
-    pub fn take_peak(&self, id: NodeId) -> Option<f32> {
-        self.layout.meter(id).map(|m| m.take())
-    }
-
     /// The compiler's view of the last submitted schedule.
     pub fn layout(&self) -> &Layout {
         &self.layout

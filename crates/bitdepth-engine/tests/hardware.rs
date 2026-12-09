@@ -182,7 +182,7 @@ fn driver_switches_devices_and_rates() {
     );
 
     // Closing puts the device back at the rate it had before the test.
-    drop(driver.into_engine());
+    drop(driver);
     std::thread::sleep(Duration::from_millis(200));
     let now = devices()
         .unwrap()

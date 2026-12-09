@@ -1,12 +1,9 @@
 //! Delay: a multichannel integer-sample delay line (what PDC inserts).
 
-use crate::{ProcessContext, Processor};
-
 /// Delays each channel by a whole number of samples.
 ///
 /// The ring is sized at construction; `set_delay` changes the amount
-/// without allocating, up to `capacity()`. It reports zero latency: as a
-/// PDC node its delay is the compensation, not a new latency.
+/// without allocating, up to `capacity()`.
 pub struct Delay {
     buf: Vec<f32>,
     channels: usize,
@@ -94,18 +91,6 @@ impl Delay {
             }
         }
         self.write = (w + frames) & mask;
-    }
-}
-
-impl Processor for Delay {
-    fn prepare(&mut self, _sample_rate: f64, _max_block: usize) {}
-
-    fn tail(&self) -> Option<u32> {
-        Some(self.delay as u32)
-    }
-
-    fn process(&mut self, cx: &mut ProcessContext) {
-        self.run(cx.inputs, cx.outputs, cx.frames);
     }
 }
 

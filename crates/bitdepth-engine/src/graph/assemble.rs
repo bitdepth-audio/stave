@@ -100,7 +100,6 @@ pub(crate) fn assemble(p: Parts) -> Compiled {
                     len: clusters.succs[c].len() as u32,
                 },
                 preds: clusters.preds[c].len() as u32,
-                live: clusters.live[c],
             }
         })
         .collect();

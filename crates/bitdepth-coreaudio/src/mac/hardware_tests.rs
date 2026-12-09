@@ -114,8 +114,7 @@ fn driver_falls_back_to_the_default_output_when_its_device_dies() {
         wait_for(|| renders.load(Ordering::Relaxed) > before + 10),
         "engine silent after recovery"
     );
-    let engine = driver.into_engine();
-    assert!(engine.renders.load(Ordering::Relaxed) > 0);
+    drop(driver);
 }
 
 #[test]
