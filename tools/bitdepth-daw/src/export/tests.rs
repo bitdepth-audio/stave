@@ -195,6 +195,7 @@ fn render_main(
         take: None,
         playback: false,
         running: &running,
+        ids: &mut Default::default(),
         meters: &mut meters,
         lanes: &mut lanes,
         strips: None,

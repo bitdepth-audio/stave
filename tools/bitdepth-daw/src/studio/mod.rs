@@ -482,14 +482,10 @@ impl Studio {
                 gain(t.volume_db),
                 t.pan,
                 solo.fader_gate(t),
-            ) && returns.iter().skip(own.map_or(0, |i| i + 1)).all(|&r| {
-                rig.set_fader(
-                    graph::send(t.id, r),
-                    gain(t.send_db(r)),
-                    0.0,
-                    solo.send_gate(t),
-                )
-            });
+            ) && returns
+                .iter()
+                .skip(own.map_or(0, |i| i + 1))
+                .all(|&r| rig.set_send(t.id, r, gain(t.send_db(r)), solo.send_gate(t)));
             if !ok {
                 self.dirty.mark(DirtyFlags::FADERS);
                 return;

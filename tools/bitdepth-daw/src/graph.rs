@@ -10,10 +10,12 @@
 //! metronome → main fader;  connection scanner (while it runs) ┘
 //! ```
 //!
-//! Node ids are stable (track id + role, plus the channels or latency a
-//! processor was built with), so a rebuild keeps each running processor —
-//! fader glide, clip position, plugin state — and only new or changed
-//! nodes get fresh processors.
+//! Node ids are stable, so a rebuild keeps each running processor (fader
+//! glide, clip position, plugin state) and only new or changed nodes get
+//! fresh processors. A node that is one per track has a fixed id (track
+//! id + role); a node whose processor is built from more than that (its
+//! channels, its latency, its clips) is named by a key holding them and gets
+//! its id from [`Ids`], so different content is always a different node.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -29,93 +31,11 @@ use crate::processors::{
 };
 use crate::session::{gain, Kind, Monitor, PluginInput, Track};
 
-pub const INPUT: NodeId = NodeId(1);
-pub const INPUT_METER: NodeId = NodeId(3);
-pub const MAIN: NodeId = NodeId(4);
-pub const MAIN_METER: NodeId = NodeId(5);
-pub const METRONOME: NodeId = NodeId(6);
-/// The device output bus (every output channel).
-pub const OUTPUT: NodeId = NodeId(7);
-pub const SCANNER: NodeId = NodeId(8);
-pub const PROBE: NodeId = NodeId(9);
+mod ids;
 
-fn node(track: u32, role: u32) -> NodeId {
-    NodeId((u64::from(track) << 32) | u64::from(role))
-}
-pub fn fader(track: u32) -> NodeId {
-    node(track, 1)
-}
-pub fn strip_node(track: u32) -> NodeId {
-    node(track, 0x0c)
-}
-pub fn meter(track: u32) -> NodeId {
-    node(track, 2)
-}
-/// A node whose processor depends on `parts` (channels, latency): when
-/// they change it is a new node, so a fresh processor replaces the old.
-fn keyed(track: u32, role: u32, parts: &[u64]) -> NodeId {
-    let h = parts.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, v| {
-        (h ^ v).wrapping_mul(0x0100_0000_01b3)
-    });
-    node(track, (role << 24) | (h as u32 & 0x00ff_ffff))
-}
-fn chans(c: &[usize]) -> Vec<u64> {
-    c.iter().map(|&x| x as u64).collect()
-}
-/// Picks `channels` of the device input for recording and monitoring.
-fn pick(track: u32, channels: &[usize]) -> NodeId {
-    keyed(track, 0x05, &chans(channels))
-}
-/// Places `channels` on the device output (a track's own output port, or
-/// an insert's send).
-fn place(track: u32, role: u32, channels: &[usize]) -> NodeId {
-    keyed(track, role, &chans(channels))
-}
-/// A plugin insert, by its uid (unique in the session).
-pub fn plugin(uid: u32) -> NodeId {
-    NodeId(0x9000_0000_0000_0000 | u64::from(uid))
-}
-
-fn pair_node(input: PluginInput) -> NodeId {
-    NodeId(0xb000_0000_0000_0000 | (u64::from(input.bus) << 32) | u64::from(input.insert))
-}
-
-/// The return of a track's hardware insert.
-fn insert_return(track: u32, channels: &[usize], latency: u32) -> NodeId {
-    let mut parts = chans(channels);
-    parts.push(u64::from(latency));
-    keyed(track, 0x08, &parts)
-}
-/// The track's input junction: everything before its fader (pre-fader
-/// sends tap here).
-fn junction(track: u32) -> NodeId {
-    node(track, 4)
-}
-/// `track`'s send into return `ret`.
-pub fn send(track: u32, ret: u32) -> NodeId {
-    node(track, 0x3000_0000 | (ret & 0x0fff_ffff))
-}
-/// The record tap of take `take` (a new take is a new processor).
-fn tap(track: u32, take: u32) -> NodeId {
-    node(track, 0x2000_0000 | (take & 0x0fff_ffff))
-}
-/// A track's playlist: any change to its clips makes a new processor.
-fn playlist(track: u32, regions: &[Region]) -> NodeId {
-    let mut h = 0xcbf2_9ce4_8422_2325u64;
-    for r in regions {
-        for v in [
-            r.start,
-            r.offset,
-            r.len,
-            r.fade_in,
-            r.fade_out,
-            Arc::as_ptr(&r.audio) as *const u8 as u64,
-        ] {
-            h = (h ^ v).wrapping_mul(0x0100_0000_01b3);
-        }
-    }
-    node(track, 0x1000_0000 | (h as u32 & 0x0fff_ffff))
-}
+pub use ids::{fader, meter, plugin, strip_node, Ids};
+use ids::{junction, node, pair_node, Made};
+pub use ids::{INPUT, INPUT_METER, MAIN, MAIN_METER, METRONOME, OUTPUT, PROBE, SCANNER};
 
 /// Everything a rebuild reads.
 pub struct Build<'a> {
@@ -150,6 +70,8 @@ pub struct Build<'a> {
     pub playback: bool,
     /// Nodes already running in the engine (kept, not replaced).
     pub running: &'a HashSet<NodeId>,
+    /// The ids of the nodes named by what they are built from.
+    pub ids: &'a mut Ids,
     /// Meters by node, filled for new meter nodes.
     pub meters: &'a mut HashMap<NodeId, Arc<PeakMeter>>,
     /// Automation lane writers by (fader node, 0 = gain / 1 = pan), filled
@@ -371,7 +293,7 @@ impl Build<'_> {
         take: u32,
         width: usize,
     ) -> Option<NodeId> {
-        let id = tap(track, take);
+        let id = self.ids.id(Made::Tap { track, take });
         if self.running.contains(&id) {
             g.keep(id, width, width);
         } else {
@@ -460,19 +382,12 @@ impl Build<'_> {
         width: usize,
         channels: [usize; 2],
     ) {
-        let tag = match target {
-            crate::channel_strip::ChannelTarget::Main => 0x1_0000_0000u64,
-            crate::channel_strip::ChannelTarget::Track(id) => u64::from(id),
-        };
-        let parts = [
-            Arc::as_ptr(feed) as usize as u64,
-            width as u64,
-            channels[0] as u64,
-            channels[1] as u64,
-            tag,
-        ];
-        let track = target.track_id().unwrap_or(0);
-        let id = keyed(track, 0x0d, &parts);
+        let id = self.ids.id(Made::PitchTap {
+            target,
+            feed: Arc::as_ptr(feed) as usize,
+            width,
+            channels,
+        });
         self.put(g, id, width, 1, |_| {
             Box::new(crate::channel_strip::PitchTap::new(feed.clone(), channels))
         });
@@ -498,17 +413,18 @@ impl Build<'_> {
         });
         self.meter(g, MAIN_METER, 2);
         let main_out = self.io.main.clone();
-        let mp = place(0, 0x06, &main_out);
+        let mp = self.ids.id(Made::MainOut {
+            channels: main_out.clone(),
+        });
         self.put(g, mp, 2, n_out, |_| Box::new(Place::new(main_out)));
         let rendering = self.taps.is_some();
         // The safety limiter sits after the main fader, before the meter, the
         // device and the export tap, so all three see what it lets through.
         let limited = if master.limiter {
-            let id = keyed(
-                0,
-                0x0e,
-                &[u64::from(master.ceiling_db.to_bits()), u64::from(rendering)],
-            );
+            let id = self.ids.id(Made::Limiter {
+                ceiling_db: master.ceiling_db.to_bits(),
+                rendering,
+            });
             let ceiling = master.ceiling_db;
             self.put(g, id, 2, 2, |_| {
                 Box::new(crate::channel_strip::MainLimiter::new(ceiling, !rendering))
@@ -679,7 +595,10 @@ impl Build<'_> {
         } else if listen || take.is_some() {
             let picked = input_channels(t, self.io, self.input_channels);
             let width = picked.len().max(1);
-            let p = pick(t.id, &picked);
+            let p = self.ids.id(Made::Pick {
+                track: t.id,
+                channels: picked.clone(),
+            });
             self.put(g, p, n_in, width, |_| Box::new(Pick::new(picked)));
             g.connect(INPUT, p).set_live(p, true);
             let mut from = p;
@@ -698,7 +617,7 @@ impl Build<'_> {
         }
         if !t.clips.is_empty() && !listen {
             let regions = self.regions(t);
-            let id = playlist(t.id, &regions);
+            let id = self.ids.id(Made::playlist(t.id, &regions));
             self.put(g, id, 0, 2, |_| Box::new(Playlist::new(regions)));
             g.connect(id, j);
         }
@@ -747,8 +666,11 @@ impl Build<'_> {
             let frozen = crate::export::frozen_region(t, self.media, self.sample_rate, self.tempo);
             match t.output.as_deref().and_then(|n| self.io.output(n)) {
                 Some(port) => {
-                    let id = place(t.id, 0x06, &port.channels);
                     let ch = port.channels.clone();
+                    let id = self.ids.id(Made::TrackOut {
+                        track: t.id,
+                        channels: ch.clone(),
+                    });
                     self.put(&mut g, id, 2, n_out, |_| Box::new(Place::new(ch)));
                     g.connect(m, id).connect(id, OUTPUT);
                 }
@@ -772,7 +694,7 @@ impl Build<'_> {
                 }
             }
             if let Some(r) = frozen.clone() {
-                let id = playlist(t.id, &r);
+                let id = self.ids.id(Made::playlist(t.id, &r));
                 self.put(&mut g, id, 0, 2, |_| Box::new(Playlist::new(r)));
                 last = id;
                 clean = id;
@@ -821,9 +743,16 @@ impl Build<'_> {
                     } else {
                         self.round_trip
                     };
-                    let out = place(t.id, 0x07, &send_ch);
+                    let out = self.ids.id(Made::InsertSend {
+                        track: t.id,
+                        channels: send_ch.clone(),
+                    });
                     self.put(&mut g, out, 2, n_out, |_| Box::new(Place::new(send_ch)));
-                    let back = insert_return(t.id, &ret_ch, latency);
+                    let back = self.ids.id(Made::InsertReturn {
+                        track: t.id,
+                        channels: ret_ch.clone(),
+                        latency,
+                    });
                     let width = ret_ch.len().max(1);
                     self.put(&mut g, back, n_in, width, |_| {
                         Box::new(Pick::returning(ret_ch, latency))
@@ -840,7 +769,7 @@ impl Build<'_> {
             }
             let own = returns.iter().position(|r| r.0 == t.id);
             for &(ret, pre) in returns.iter().skip(own.map_or(0, |i| i + 1)) {
-                let id = send(t.id, ret);
+                let id = self.ids.id(Made::Send { track: t.id, ret });
                 let (amount, gate) = (gain(t.send_db(ret)), solo.send_gate(t));
                 self.put(&mut g, id, 2, 2, |b| {
                     Box::new(

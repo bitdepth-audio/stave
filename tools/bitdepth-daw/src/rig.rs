@@ -83,6 +83,7 @@ pub struct Rig {
     device: Device,
     handle: EngineHandle,
     running: HashSet<NodeId>,
+    ids: graph::Ids,
     meters: HashMap<NodeId, Arc<PeakMeter>>,
     lanes: HashMap<(NodeId, u8), LaneWriter>,
     strips: HashMap<NodeId, Arc<crate::channel_strip::StripControl>>,
@@ -119,6 +120,7 @@ impl Rig {
             device,
             handle,
             running: HashSet::new(),
+            ids: graph::Ids::default(),
             master: Default::default(),
             tuner: None,
             meters: HashMap::new(),
@@ -246,6 +248,7 @@ impl Rig {
             playback,
             take: self.take.as_mut().map(|t| (t.number, &mut t.taps)),
             running: &self.running,
+            ids: &mut self.ids,
             meters: &mut self.meters,
             lanes: &mut self.lanes,
             strips: (taps.is_none()).then_some(&mut self.strips),
@@ -261,6 +264,8 @@ impl Rig {
         self.meters.retain(|id, _| ids.contains(id));
         self.lanes.retain(|(id, _), _| ids.contains(id));
         self.strips.retain(|id, _| ids.contains(id));
+        self.ids.retain(&ids);
+        self.faders.retain(|id, _| ids.contains(id));
         self.running = ids;
         self.publish(tracks);
         Ok(())
@@ -282,7 +287,7 @@ impl Rig {
             slots.extend(
                 returns
                     .iter()
-                    .map(|r| ((graph::send(t.id, *r), 0), Param::Send(*r))),
+                    .filter_map(|r| Some(((self.ids.send(t.id, *r)?, 0), Param::Send(*r)))),
             );
             for (key, param) in slots {
                 let Some(w) = self.lanes.get_mut(&key) else {
@@ -400,6 +405,16 @@ impl Rig {
         }
         self.faders.insert(id, (level, pan, gate));
         true
+    }
+
+    /// Set `track`'s send into return `ret` (see [`Rig::set_fader`]). A
+    /// send the graph does not have yet has nothing to set: it is built
+    /// with the session's values.
+    pub fn set_send(&mut self, track: u32, ret: u32, level: f32, gate: f32) -> bool {
+        match self.ids.send(track, ret) {
+            Some(id) => self.set_fader(id, level, 0.0, gate),
+            None => true,
+        }
     }
 
     /// Play a controller note on plugin insert `uid` (its instrument), now.
