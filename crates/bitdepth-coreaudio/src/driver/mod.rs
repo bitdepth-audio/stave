@@ -126,7 +126,9 @@ impl<E: DriverEngine> Driver<E> {
     ///
     /// Re-selecting a specific device when it is plugged back in is the
     /// app's call (watch for `DevicesChanged` and match
-    /// [`DeviceInfo::uid`](crate::DeviceInfo::uid)).
+    /// [`DeviceInfo::uid`](crate::DeviceInfo::uid), which on Windows and
+    /// Linux is the device's name: one of two identical interfaces
+    /// cannot be told from the other there).
     pub fn poll_events(&mut self) -> Vec<DeviceEvent> {
         if self.lent {
             return Vec::new();

@@ -5,10 +5,11 @@ edition = "2021"
 license = "GPL-3.0-or-later"
 rust-version.workspace = true
 publish = false
-description = "Bitdepth DAW CoreAudio HAL layer: IOProc, aggregate devices, workgroups, realtime threads"
+description = "Bitdepth DAW audio device layer: CoreAudio HAL on macOS (IOProc, aggregate devices, workgroups), WASAPI and ALSA through cpal on Windows and Linux"
 
-# Hand-written FFI (src/mac/ffi) instead of coreaudio-sys: the surface is
-# ~25 functions, and bindgen would add a libclang build dependency.
+# macOS: hand-written FFI (src/mac/ffi) instead of coreaudio-sys: the
+# surface is ~25 functions, and bindgen would add a libclang build
+# dependency.
 [dependencies]
 # The lock-free queue HAL notification threads post device events into.
 crossbeam-queue = "0.3"

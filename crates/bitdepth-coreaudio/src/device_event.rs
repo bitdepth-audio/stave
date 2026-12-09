@@ -1,5 +1,5 @@
-//! Device notifications: what changed, and the lock-free queue the HAL's
-//! notification thread posts them into for the app to poll.
+//! Device notifications: what changed, and the lock-free queue the
+//! backend's notification threads post them into for the app to poll.
 
 use crate::device_info::DeviceId;
 use crossbeam_queue::ArrayQueue;
@@ -18,15 +18,16 @@ pub enum DeviceEvent {
     /// aggregate's sub-device went away). The stream now plays silence.
     DeviceLost(DeviceId),
     /// A device a stream runs on moved to a nominal rate other than the
-    /// stream's (changed by another app or Audio MIDI Setup).
+    /// stream's (changed by another app or Audio MIDI Setup). macOS
+    /// only: on Windows and Linux a rate changed elsewhere is not seen.
     RateChanged { device: DeviceId, rate: f64 },
 }
 
 /// How many events a queue holds before it drops new ones.
 const CAPACITY: usize = 256;
 
-/// A bounded, lock-free queue of [`DeviceEvent`]s. HAL listener threads
-/// push; the owner pops from any thread. Never blocks either side.
+/// A bounded, lock-free queue of [`DeviceEvent`]s. Notification threads
+/// (the HAL's listeners, the hosts' watcher and stream threads) push; the owner pops from any thread. Never blocks either side.
 pub(crate) struct EventQueue {
     queue: ArrayQueue<DeviceEvent>,
     dropped: AtomicU64,

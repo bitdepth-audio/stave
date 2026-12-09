@@ -1,14 +1,18 @@
-//! Bitdepth's CoreAudio HAL layer.
+//! Bitdepth's audio device layer: one API over the CoreAudio HAL
+//! (macOS), WASAPI (Windows) and ALSA (Linux). The crate is named for
+//! the first of them.
 //!
-//! Opens devices with an IOProc (not an AUHAL), so the engine controls
-//! the buffer size, gets the IO thread's `os_workgroup`, and can join its
-//! own realtime workers to it. Apple Silicon schedules unjoined threads
-//! as unrelated to the audio deadline (WWDC20 10224); cpal exposes none
-//! of this. See `reports/DAW audio engine low latency.md`.
+//! On macOS it opens devices with an IOProc (not an AUHAL), so the
+//! engine controls the buffer size, gets the IO thread's `os_workgroup`,
+//! and can join its own realtime workers to it. Apple Silicon schedules
+//! unjoined threads as unrelated to the audio deadline (WWDC20 10224);
+//! cpal exposes none of this. See `reports/DAW audio engine low
+//! latency.md`.
 //!
-//! - [`devices`]: enumerate the HAL's devices.
-//! - [`Stream::open`]: run a callback on one device, or on a private
-//!   aggregate when input and output are different devices.
+//! - [`devices`]: enumerate the system's devices.
+//! - [`Stream::open`]: run a callback on one device, or on two joined
+//!   (macOS: a private aggregate; elsewhere a ring between two streams)
+//!   when input and output are different devices.
 //! - [`Stream::workgroup`], [`Workgroup::join`], [`set_realtime_policy`],
 //!   [`Stream::worker_setup`]: realtime worker threads.
 //! - [`DeviceWatcher`], [`Stream::poll_event`]: device-list, default-device,
@@ -16,10 +20,15 @@
 //! - [`Driver`]: an engine handed from stream to stream across device
 //!   switches, losses and rate changes.
 //!
-//! On Windows and Linux the same items run on WASAPI and ALSA (`host`,
-//! which says how each maps): there are no workgroups, and realtime is
-//! the host's priority for audio threads. On any other target [`devices`] is
-//! empty and [`Stream::open`] returns [`Error::Unsupported`].
+//! On Windows and Linux the same items run on WASAPI and ALSA through
+//! cpal (`host`, which says what each means there): there are no
+//! workgroups, and realtime is the host's priority for audio threads.
+//! What differs for a caller: a [`DeviceInfo::uid`] is only a name
+//! there, [`Stream::buffer_frames`] is the most the callback sees and
+//! not every cycle's size, [`Stream::device`] is the output (not an
+//! aggregate), and the stream's own callback threads report a
+//! [`WorkerStatus`]. On any other target [`devices`] is empty and
+//! [`Stream::open`] returns [`Error::Unsupported`].
 
 // Off macOS the pure helpers (parsing, interleaving) still build and
 // test, but nothing calls them.

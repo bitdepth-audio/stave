@@ -17,8 +17,9 @@
 //!   their clocks' drift; the ring running dry or over is an overload.
 //! - **Overloads** count device blocks the callback took longer than
 //!   their own duration to fill, the ring's underruns and overruns, and
-//!   stream errors. A dropout the host hides (WASAPI reports none) is
-//!   seen only if the callback itself was late.
+//!   stream errors. A dropout the host hides (WASAPI reports none, and
+//!   cpal 0.15 recovers from an ALSA xrun without reporting it) is seen
+//!   only if the callback itself was late.
 //! - **Latency** is measured once, from each direction's first block
 //!   (`open` waits for them, and fails if a direction delivers none),
 //!   and is that for the life of the stream, as on macOS: a recording is

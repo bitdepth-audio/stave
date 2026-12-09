@@ -1,6 +1,6 @@
 //! Preallocated deinterleaved scratch: one contiguous allocation, channel
 //! `c` at `[c * capacity, c * capacity + frames)`. Sized once at open so
-//! the IOProc never allocates.
+//! the stream's callback thread never allocates.
 
 #[derive(Debug)]
 pub(crate) struct Planar {

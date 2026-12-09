@@ -291,7 +291,8 @@ impl Stream {
 
     /// Dropouts since open: device blocks the callback took longer than
     /// their own duration to fill, bridge underruns and overruns, and
-    /// stream errors (an ALSA xrun the host reports).
+    /// stream errors. Not the host's own xruns: WASAPI reports none, and
+    /// cpal 0.15 recovers from an ALSA xrun without reporting it.
     pub fn overloads(&self) -> u64 {
         self.shared.overloads.load(Ordering::Relaxed)
     }

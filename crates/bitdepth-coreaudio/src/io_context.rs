@@ -55,7 +55,8 @@ impl<'a> IoContext<'a> {
         self.now
     }
 
-    /// When the input samples were captured (at the converter).
+    /// When the input samples were captured (at the converter). Windows,
+    /// Linux: the cycle's own time, as the input crosses a ring.
     pub fn input_time(&self) -> Timestamp {
         self.input_time
     }
