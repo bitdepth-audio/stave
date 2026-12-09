@@ -410,7 +410,6 @@ impl Triode {
             m = m.max(self.curve.f_at(vg).abs());
         }
         self.curve_max_f = m.max(1e-9);
-        self.calibrate_output();
         // Cathode self-bias operating point: pick Rk so the quiescent
         // cathode voltage equals the design grid bias (vk0 = −grid_bias),
         // i.e. the cathode resistor *creates* the bias from the idle
@@ -425,6 +424,9 @@ impl Triode {
         self.vk0 = -self.p.grid_bias;
         self.rk = self.vk0 / i_op;
         self.rest();
+        // After the cathode rests: the output is calibrated at the bias
+        // the stage rests at, not at the drift the last signal left.
+        self.calibrate_output();
     }
 
     /// The cathode at its quiescent voltage and the ADAA history cleared,
@@ -782,13 +784,15 @@ pub(crate) fn grid_at(p: &TriodeParams, input: f64) -> GridPoint {
 impl Stage for Triode {
     /// The tables and the operating point are the circuit's, whatever the
     /// rate, and every setter that moves them rebuilds them: only the
-    /// cathode's coefficient is the rate's. The output is recalibrated at
-    /// the bias the stage is prepared under, then the cathode rests.
+    /// cathode's coefficient is the rate's. The cathode rests, then the
+    /// output is recalibrated at the bias it rests at (the sidechain's,
+    /// which stays), so a stage prepared mid-drift is the stage prepared
+    /// from rest.
     fn prepare(&mut self, sample_rate: f32) {
         debug_assert!(sample_rate > 0.0, "sample rate must be positive");
         self.sample_rate = sample_rate as f64;
-        self.calibrate_output();
         self.rest();
+        self.calibrate_output();
     }
 
     fn reset(&mut self) {

@@ -1388,6 +1388,46 @@ fn prepare_is_the_full_rebuild_bit_for_bit() {
     }
 }
 
+/// A stage prepared (or given another tube) while its cathode is away
+/// from rest is the stage prepared from rest: the output is calibrated
+/// at the bias the cathode rests at, not at the drift the last signal
+/// left. Each tube, with and without a held sidechain bias.
+#[test]
+fn a_drifted_cathode_does_not_move_the_calibration() {
+    for tube in Koren::ALL {
+        for held in [0.0, 0.3] {
+            let stage = |tube| {
+                let mut t = Triode::with_tube(tube);
+                self_biased(&mut t, 20.0);
+                t.set_grid_drive(knob(14.0));
+                t.set_grid_bias_direct(held);
+                t.prepare(48_000.0);
+                t
+            };
+            let what = format!("{} holding {held} V", tube.name);
+
+            let mut drifted = stage(tube);
+            run_sine(&mut drifted, 220.0, 48_000.0, 4.0, 3_000);
+            assert!(drifted.cathode_shift().abs() > 1e-3, "{what}: no drift");
+            drifted.prepare(48_000.0);
+            assert_same_stage(&mut drifted, &mut stage(tube), &format!("{what}, prepared"));
+
+            let other = if tube == Koren::T12AX7 {
+                Koren::T12AT7
+            } else {
+                Koren::T12AX7
+            };
+            let mut drifted = stage(other);
+            run_sine(&mut drifted, 220.0, 48_000.0, 4.0, 3_000);
+            assert!(drifted.cathode_shift().abs() > 1e-3, "{what}: no drift");
+            drifted.set_tube(tube);
+            let mut rested = stage(other);
+            rested.set_tube(tube);
+            assert_same_stage(&mut drifted, &mut rested, &format!("{what}, tube swapped"));
+        }
+    }
+}
+
 /// `with_tube` builds its tables once; the stage is the one `new` then
 /// `set_tube` made with two builds.
 #[test]
