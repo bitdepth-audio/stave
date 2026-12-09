@@ -138,10 +138,10 @@ unsafe fn delay(
     };
     {
         // SAFETY: src and dst are distinct (compiler) and owned as stated.
-        let (ins, outs) = unsafe { scratch.bind(&s.arena, src, dst, frames) };
+        let mut bound = unsafe { scratch.bind(&s.arena, src, dst, frames) };
+        let (ins, outs) = bound.io();
         line.run(ins, outs, frames);
     }
-    scratch.unbind(src.len(), dst.len());
     // SAFETY: caller contract.
     unsafe { settle(s, dst, frames) };
 }
@@ -218,7 +218,8 @@ unsafe fn node(
     {
         // SAFETY: ins/outs are distinct buffers (outputs are acquired while
         // inputs are still held) and owned as the caller contract states.
-        let (inputs, outputs) = unsafe { scratch.bind(&s.arena, ins, outs, frames) };
+        let mut bound = unsafe { scratch.bind(&s.arena, ins, outs, frames) };
+        let (inputs, outputs) = bound.io();
         let mut cx = ProcessContext {
             inputs,
             outputs,
@@ -229,7 +230,6 @@ unsafe fn node(
         };
         processor.process(&mut cx);
     }
-    scratch.unbind(ins.len(), outs.len());
     // SAFETY: caller contract.
     let peak = unsafe { settle(s, outs, frames) };
     if peak.is_finite() {
