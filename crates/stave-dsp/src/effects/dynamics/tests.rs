@@ -135,6 +135,65 @@ fn static_curves_match_the_formulas() {
     );
 }
 
+/// A sample out is the sample in times the gain of the reduction
+/// [`Compressor::reduction`] reports, times the make-up gain: those
+/// bits, in both topologies, keyed and not, as the make-up, the curve
+/// and the rate move under it.
+#[test]
+fn the_output_is_the_input_times_the_reduction_and_the_makeup() {
+    use crate::primitives::gain::db_to_amp;
+    use crate::primitives::random::Xorshift32;
+    for topology in [Topology::FeedForward, Topology::Feedback] {
+        let mut c = Compressor::new(
+            GainComputer {
+                threshold_db: -20.0,
+                ratio: 4.0,
+                knee_db: 6.0,
+            },
+            topology,
+        );
+        // Before any `set_makeup`: none.
+        assert_eq!(c.tick(0.01).to_bits(), 0.01f32.to_bits());
+        c.prepare(44_100.0);
+        let mut rng = Xorshift32::new(0x5eed);
+        let mut makeup = 0.0f32;
+        for i in 0..200_000usize {
+            // Noise at a level that steps every 4 096 samples, a held
+            // step, silence and a subnormal among them.
+            let x = match (i / 4_096) % 6 {
+                0 => 0.05 * rng.next_bipolar(),
+                1 => 2.0 * rng.next_bipolar(),
+                2 => 0.8,
+                3 => 0.0,
+                4 => 1e-40,
+                _ => 0.4 * rng.next_bipolar() - 0.3,
+            };
+            if i % 3_001 == 0 {
+                makeup = (i / 3_001) as f32 * 1.7 % 24.0 - 12.0;
+                c.set_makeup(Db::new(makeup));
+            }
+            if i % 7_919 == 0 {
+                let k = (i / 7_919) as f32;
+                c.set_computer(GainComputer {
+                    threshold_db: -40.0 + k * 3.3 % 36.0,
+                    ratio: 1.5 + k * 0.9 % 18.0,
+                    knee_db: k * 1.3 % 12.0,
+                });
+            }
+            if i == 120_000 {
+                c.prepare(96_000.0);
+            }
+            let y = if i % 2 == 0 {
+                c.tick(x)
+            } else {
+                c.tick_keyed(x, 1.5 * rng.next_bipolar())
+            };
+            let expected = x * db_to_amp(-c.reduction().get()) * db_to_amp(makeup);
+            assert_eq!(y.to_bits(), expected.to_bits(), "{topology:?}, sample {i}");
+        }
+    }
+}
+
 /// Samples until `values` first crosses `target` (rising or falling).
 fn crossing(values: &[f32], target: f32) -> usize {
     let rising = values.last().unwrap() > values.first().unwrap();
