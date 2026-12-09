@@ -46,6 +46,12 @@ path = "tests/it.rs"
 name = "no_alloc_workers"
 path = "tests/no_alloc_workers.rs"
 
+# The engine's instructions per block, for scripts/icount.sh (suite
+# `blocks`); `cargo bench` prints a rough ns/block.
+[[bench]]
+name = "blocks"
+harness = false
+
 [[example]]
 name = "stress"
 path = "examples/stress/main.rs"

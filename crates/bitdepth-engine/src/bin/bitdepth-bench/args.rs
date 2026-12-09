@@ -1,6 +1,7 @@
 //! Command-line options.
 
 use crate::graphs::Shape;
+use crate::run::Clock;
 
 /// What to run.
 pub struct Args {
@@ -9,11 +10,14 @@ pub struct Args {
     pub json: bool,
     pub frames: Vec<usize>,
     pub shapes: Vec<Shape>,
-    /// Worker counts for the parallel modes.
+    /// Worker counts: 0 is the serial executor, `n` the parallel one on
+    /// `n` threads.
     pub workers: Vec<usize>,
+    pub clock: Clock,
 }
 
-const USAGE: &str = "bitdepth-bench [--seconds S] [--json] [--frames 32,64,128] [--graphs wide64,wide128,wide256,deep,skewed,bus,fan,fanwide] [--workers 1,2,4,max]";
+const USAGE: &str = "bitdepth-bench [--seconds S] [--json] [--frames 32,64,128] [--graphs wide64,wide128,wide256,deep,skewed,bus,fan,fanwide,session32,session64,bare32,bare64] [--workers 0,1,2,4,max] [--clock device|free]
+  --workers 0 is the serial executor; --clock free runs blocks back to back";
 
 fn list<T>(v: &str, f: impl Fn(&str) -> Option<T>) -> Vec<T> {
     v.split(',')
@@ -28,7 +32,8 @@ pub fn parse() -> Args {
         json: false,
         frames: vec![32, 64, 128],
         shapes: Shape::ALL.to_vec(),
-        workers: vec![1, 2, 4, max],
+        workers: vec![0, 1, 2, 4, max],
+        clock: Clock::Device,
     };
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {
@@ -51,6 +56,13 @@ pub fn parse() -> Args {
                         s.parse().ok()
                     }
                 })
+            }
+            "--clock" => {
+                a.clock = match val().as_str() {
+                    "device" => Clock::Device,
+                    "free" => Clock::Free,
+                    other => panic!("unknown clock {other}\n{USAGE}"),
+                }
             }
             "-h" | "--help" => {
                 println!("{USAGE}");
