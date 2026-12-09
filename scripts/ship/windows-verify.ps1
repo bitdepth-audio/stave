@@ -32,7 +32,7 @@ $env:BLOOM_BIN = $exe
 $ErrorActionPreference = 'Continue'
 cargo nextest run --locked --profile ci -p bitdepth-daw --test headless --test windows_exe
 if ($LASTEXITCODE -ne 0) { "FAIL: the headless tests against the packaged Bloom.exe"; exit 1 }
-if ($NoDevice) { "PASS (no device run)"; exit 0 }
+if ($NoDevice) { Remove-Item -Recurse -Force $fresh; "PASS (no device run)"; exit 0 }
 
 # On the real device: the engine's blocks advance at the device's rate.
 $ErrorActionPreference = 'Stop'
@@ -90,4 +90,7 @@ try {
 if ($failed) { "FAIL: $failed"; exit 1 }
 if ($null -ne $state.error -and $state.error -ne '') { "FAIL: $($state.error)"; exit 1 }
 if ($rate -lt 0.9 * $want) { "FAIL: blocks do not advance at the device's rate"; exit 1 }
+# A failed run leaves its folder (the unzipped download and Bloom's logs) to look at.
+Wait-Process -Id $p.Id -Timeout 10 -ErrorAction SilentlyContinue
+Remove-Item -Recurse -Force $fresh
 "PASS"
