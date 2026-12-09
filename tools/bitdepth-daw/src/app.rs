@@ -199,7 +199,9 @@ impl Studio {
             Command::RevealKeyCommands => note = admin::reveal_key_commands(),
             Command::RescanPlugins => note = self.admin.rescan(),
             Command::RevealPlugins => {
-                r = open_folder(&crate::projects::home().join("Library/Audio/Plug-Ins"));
+                r = bitdepth_plugins::user_plugins()
+                    .ok_or_else(|| "this user has no plug-in folder".to_string())
+                    .and_then(|dir| open_folder(&dir));
             }
             Command::Help => r = open_url(crate::menubar::HELP_URL),
             Command::ReportProblem => r = open_url(crate::menubar::REPORT_URL),

@@ -343,7 +343,7 @@ impl PluginHost {
         let installed = catalog
             .iter()
             .find(|p| id.as_ref() == Ok(&p.id))
-            .ok_or("not installed on this Mac")?;
+            .ok_or("not installed on this computer")?;
         let build = from.map(|b| PluginInfo {
             id: bitdepth_plugins::PluginId::Bundle(b.to_path_buf()),
             ..installed.clone()

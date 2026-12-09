@@ -22,6 +22,8 @@ mod web;
 
 pub use catalog::{scan, ClassId, Format, Kind, PluginId, PluginInfo};
 #[cfg(not(target_arch = "wasm32"))]
+pub use catalog::{user_folder, user_plugins};
+#[cfg(not(target_arch = "wasm32"))]
 pub use insert::{Insert, InsertControl, InsertProcessor, MAX_CHANNELS};
 #[cfg(not(target_arch = "wasm32"))]
 pub use stave_host::realtime::{EditorOwner, Notices, ParamInfo};
