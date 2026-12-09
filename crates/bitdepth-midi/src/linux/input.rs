@@ -3,13 +3,13 @@
 //!
 //! Hot-plug: the port is also subscribed to the kernel's announce port,
 //! so a port starting or exiting arrives as an event on the same thread,
-//! which then subscribes to what appeared and forgets what left.
+//! which then subscribes to what appeared and forgets what left
+//! ([`hotplug::diff`]).
 //!
 //! Time: an event is stamped when the read thread takes it. The kernel
 //! can stamp at delivery instead, but only against a running queue, whose
 //! timer then ticks for as long as the input is open.
 
-use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::Arc;
@@ -22,6 +22,7 @@ use super::failed;
 use super::ports::readable;
 use crate::channel::{channel, Receiver, Sink};
 use crate::clock::host_now;
+use crate::hotplug;
 use crate::message::Message;
 use crate::parser::Parser;
 
@@ -91,8 +92,9 @@ struct Session {
     me: Addr,
     /// Sequencer events back to MIDI bytes, for the shared parser.
     decoder: MidiEvent,
-    /// Each subscribed port's [`crate::Source::id`].
-    connected: HashMap<Addr, u32>,
+    /// Each subscribed port and the source ID its messages carry, fixed
+    /// when it was subscribed.
+    connected: Vec<(Addr, u32)>,
 }
 
 impl Session {
@@ -117,7 +119,7 @@ impl Session {
         let decoder = MidiEvent::new(0).map_err(failed("creating the MIDI decoder"))?;
         // Every decoded message carries its status byte.
         decoder.enable_running_status(false);
-        let mut connected = HashMap::new();
+        let mut connected = Vec::new();
         sync(&seq, me, &mut connected);
         Ok(Session {
             seq,
@@ -163,14 +165,18 @@ impl Session {
                     // Its subscription died with it; a port that has
                     // already taken its address is subscribed afresh.
                     if let Some(gone) = event.get_data::<Addr>() {
-                        connected.remove(&gone);
+                        connected.retain(|(addr, _)| *addr != gone);
                     }
                     sync(&seq, me, &mut connected);
                 }
                 _ => {
                     // 0: a sender that addressed the port directly,
                     // without a readable port of its own.
-                    let source = connected.get(&event.get_source()).copied().unwrap_or(0);
+                    let sender = event.get_source();
+                    let source = connected
+                        .iter()
+                        .find(|(addr, _)| *addr == sender)
+                        .map_or(0, |&(_, id)| id);
                     // Channel and system common messages are at most 3
                     // bytes each, a 14-bit controller event four of them.
                     // What does not decode is not MIDI the parser keeps
@@ -191,15 +197,27 @@ impl Session {
 }
 
 /// Subscribes `me` to every readable port not yet connected; forgets
-/// departed ones.
-fn sync(seq: &Seq, me: Addr, connected: &mut HashMap<Addr, u32>) {
-    let mut present = HashMap::new();
-    for (addr, source) in readable(seq) {
-        if connected.contains_key(&addr) || subscribe(seq, addr, me).is_ok() {
-            present.insert(addr, source.id);
+/// departed ones, whose subscriptions the kernel has already removed.
+/// A port that will not subscribe is tried again at the next sync.
+fn sync(seq: &Seq, me: Addr, connected: &mut Vec<(Addr, u32)>) {
+    let present: Vec<(Addr, u32)> = readable(seq)
+        .into_iter()
+        .map(|(addr, source)| (addr, source.id))
+        .collect();
+    let held: Vec<(Option<Addr>, u32)> = connected
+        .iter()
+        .map(|&(addr, id)| (Some(addr), id))
+        .collect();
+    let plan = hotplug::diff(&present, &held);
+    for &n in plan.close.iter().rev() {
+        connected.remove(n);
+    }
+    for (n, id) in plan.open {
+        let addr = present[n].0;
+        if subscribe(seq, addr, me).is_ok() {
+            connected.push((addr, id));
         }
     }
-    *connected = present;
 }
 
 /// Routes `sender`'s events to `dest`. Already routed counts as done.

@@ -10,7 +10,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use super::devices::devices;
-use super::hub::Hub;
+use super::hub::{Hub, WinMm};
 use crate::channel::{channel, Receiver};
 use crate::clock::host_now;
 
@@ -39,7 +39,7 @@ impl Input {
             .spawn(move || {
                 // The hub lives and dies here: device handles stay on
                 // one thread.
-                let mut hub = Hub::new(sink);
+                let mut hub = Hub::new(WinMm::new(sink));
                 hub.sync(&devices());
                 let _ = opened.send(());
                 while stopped.recv_timeout(POLL) == Err(RecvTimeoutError::Timeout) {

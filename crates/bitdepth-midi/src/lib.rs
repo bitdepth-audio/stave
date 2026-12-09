@@ -29,6 +29,7 @@
 )]
 
 mod channel;
+mod hotplug;
 mod message;
 mod parser;
 mod source;

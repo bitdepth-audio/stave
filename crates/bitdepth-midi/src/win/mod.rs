@@ -8,6 +8,8 @@
 //! COM activation this crate would have to hand-write.
 
 mod devices;
+#[cfg(test)]
+mod fake;
 mod hub;
 mod input;
 mod midi_in_proc;

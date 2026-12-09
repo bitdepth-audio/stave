@@ -2,14 +2,15 @@
 //!
 //! Lives on the service thread (`service.rs`): CoreMIDI calls
 //! `notify_proc` there on setup changes, and `sync` connects sources that appeared and
-//! forgets ones that left, so a replugged keyboard connects again.
+//! forgets ones that left ([`hotplug::diff`]), so a replugged keyboard connects again.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::ffi::c_void;
 
 use super::ffi::midi::*;
 use super::read_proc::SourceState;
 use super::sources::{endpoints, unique_id};
+use crate::hotplug;
 
 /// The client's notify refcon.
 pub(super) struct Hub {
@@ -18,7 +19,8 @@ pub(super) struct Hub {
     /// when a source leaves: the read thread may still hold its pointer,
     /// and a replug reuses it. Freed with the hub, after the port is gone.
     states: HashMap<u32, Box<SourceState>>,
-    connected: HashSet<u32>,
+    /// The unique ID of each connected source: its key and its source ID.
+    connected: Vec<u32>,
 }
 
 impl Hub {
@@ -26,7 +28,7 @@ impl Hub {
         Self {
             port: 0,
             states: HashMap::new(),
-            connected: HashSet::new(),
+            connected: Vec::new(),
         }
     }
 
@@ -34,15 +36,24 @@ impl Hub {
         self.port = port;
     }
 
-    /// Connects every source not yet connected; forgets departed ones.
+    /// Connects every source not yet connected; forgets departed ones
+    /// (CoreMIDI has already dropped their connections). A source that
+    /// will not connect is tried again at the next sync.
     pub(super) fn sync(&mut self) {
-        let present: Vec<(MIDIEndpointRef, u32)> = endpoints().map(|e| (e, unique_id(e))).collect();
-        self.connected
-            .retain(|id| present.iter().any(|&(_, p)| p == *id));
-        for (e, id) in present {
-            if self.connected.contains(&id) {
-                continue;
-            }
+        let endpoints: Vec<MIDIEndpointRef> = endpoints().collect();
+        let present: Vec<(u32, u32)> = endpoints
+            .iter()
+            .map(|&e| unique_id(e))
+            .map(|id| (id, id))
+            .collect();
+        let held: Vec<(Option<u32>, u32)> =
+            self.connected.iter().map(|&id| (Some(id), id)).collect();
+        let plan = hotplug::diff(&present, &held);
+        for &n in plan.close.iter().rev() {
+            self.connected.remove(n);
+        }
+        for (n, id) in plan.open {
+            let e = endpoints[n];
             let state = self
                 .states
                 .entry(id)
@@ -56,7 +67,7 @@ impl Hub {
                 MIDIPortConnectSource(self.port, e, refcon)
             };
             if status == 0 {
-                self.connected.insert(id);
+                self.connected.push(id);
             }
         }
     }
