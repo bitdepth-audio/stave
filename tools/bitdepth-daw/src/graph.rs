@@ -33,7 +33,7 @@ use crate::session::{gain, Kind, Monitor, PluginInput, Track};
 
 mod ids;
 
-pub use ids::{fader, meter, plugin, strip_node, Ids};
+pub use ids::{fader, meter, plugin, strip_node, track_of, Ids};
 use ids::{junction, node, pair_node, Made};
 pub use ids::{INPUT, INPUT_METER, MAIN, MAIN_METER, METRONOME, OUTPUT, PROBE, SCANNER};
 

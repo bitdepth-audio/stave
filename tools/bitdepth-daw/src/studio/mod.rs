@@ -835,6 +835,11 @@ pub fn poll(st: &Shared) {
         s.rebuild();
         s.notify();
     }
+    // A processor that crashed, or put out something that is not a number.
+    if let Some(trouble) = s.rig.as_mut().and_then(Rig::engine_trouble) {
+        s.error = Some(trouble.text(&s.session.tracks));
+        s.notify();
+    }
 }
 
 /// The loop region in seconds, when looping is on.

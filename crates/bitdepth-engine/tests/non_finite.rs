@@ -128,6 +128,11 @@ fn a_non_finite_block_from_a_node_is_zeros_and_is_counted() {
                     [1, 0, 0],
                     "{what}: counted on the node that made it"
                 );
+                assert_eq!(
+                    h.layout().non_finite().collect::<Vec<_>>(),
+                    [(SOURCE, 1)],
+                    "{what}: and listed"
+                );
                 assert_eq!(h.stats().non_finite_inputs, 0, "{what}");
             }
         }

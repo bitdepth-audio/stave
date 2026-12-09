@@ -10,8 +10,8 @@ use std::sync::Arc;
 
 use bitdepth_engine::automation::LaneWriter;
 use bitdepth_engine::{
-    ring, DiskWriter, EngineHandle, Event, EventKind, NodeId, PeakMeter, RecordStats, RecordTap,
-    TakeFile, TransportCommand,
+    ring, DiskWriter, EngineHandle, Event, EventKind, Fault, NodeId, PeakMeter, RecordStats,
+    RecordTap, TakeFile, TransportCommand,
 };
 
 use crate::automation::Param;
@@ -63,6 +63,48 @@ struct Take {
     stats: Arc<RecordStats>,
 }
 
+/// Trouble in the engine that the user is told of (see `Rig::engine_trouble`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EngineTrouble {
+    /// A processor panicked: the engine is silent until it leaves the graph.
+    Crashed(Fault),
+    /// A node's output (or the sum of its inputs) was not a number, and
+    /// was played as silence for that block.
+    NotANumber(NodeId),
+}
+
+impl EngineTrouble {
+    /// The trouble in the session's words: the insert or track the node is of.
+    pub fn text(self, tracks: &[Track]) -> String {
+        let owner = |id: NodeId| {
+            let insert = tracks.iter().find_map(|t| {
+                let i = t.inserts.iter().find(|i| graph::plugin(i.uid) == id)?;
+                Some(format!("{} on {}", i.name, t.name))
+            });
+            let track = || tracks.iter().find(|t| t.id == graph::track_of(id));
+            insert.or_else(|| track().map(|t| t.name.clone()))
+        };
+        match self {
+            Self::Crashed(Fault::Node(id)) => {
+                match owner(id) {
+                    Some(owner) => {
+                        format!("{owner} crashed, so the sound is off: remove it to bring the sound back")
+                    }
+                    None => "a part of the session crashed, so the sound is off".to_string(),
+                }
+            }
+            Self::Crashed(Fault::Engine) => {
+                "the audio engine hit an error, so the sound is off until the session changes"
+                    .to_string()
+            }
+            Self::NotANumber(id) => format!(
+                "{} put out a signal that is not a number, so it was silenced for a moment",
+                owner(id).unwrap_or_else(|| "a part of the session".to_string())
+            ),
+        }
+    }
+}
+
 /// Plugins reporting more latency than this (frames) leave the path of live
 /// monitoring while low-latency monitoring is on (lookahead EQs, linear-phase
 /// splitters); small latencies (oversampling, a few ms) stay.
@@ -99,6 +141,10 @@ pub struct Rig {
     /// its result (the recording comes back through it).
     probe: Option<crate::processors::Probe>,
     capture: Option<crate::processors::ProbeResult>,
+    /// The engine fault and the non-finite block counts the user has been
+    /// told of (see `engine_trouble`).
+    fault_told: Option<Fault>,
+    non_finite_told: HashMap<NodeId, u32>,
 }
 
 impl Rig {
@@ -133,7 +179,30 @@ impl Rig {
             playing: false,
             probe: None,
             capture: None,
+            fault_told: None,
+            non_finite_told: HashMap::new(),
         }
+    }
+
+    /// The engine's trouble the user has not been told of yet, one at a
+    /// time: a processor that crashed, then each node whose count of
+    /// blocks that were not a number has moved.
+    pub fn engine_trouble(&mut self) -> Option<EngineTrouble> {
+        let fault = self.handle.fault();
+        if std::mem::replace(&mut self.fault_told, fault) != fault {
+            if let Some(fault) = fault {
+                return Some(EngineTrouble::Crashed(fault));
+            }
+        }
+        let told = &self.non_finite_told;
+        let (id, blocks) = self
+            .handle
+            .layout()
+            .non_finite()
+            .filter(|(id, blocks)| told.get(id) != Some(blocks))
+            .min_by_key(|(id, _)| id.0)?;
+        self.non_finite_told.insert(id, blocks);
+        Some(EngineTrouble::NotANumber(id))
     }
 
     /// The engine's block size and rate, which plugins open at.
@@ -711,6 +780,89 @@ mod low_latency_tests {
         vocal.monitor = Monitor::In;
         let skip = latent_in_monitoring(&[vocal, other, bus], false, lat);
         assert_eq!(skip, HashSet::from([1, 3]), "the monitored track's 2047 and the return's 1023 leave; 93 stays; the other track is untouched");
+    }
+}
+
+#[cfg(test)]
+mod engine_trouble_tests {
+    use super::*;
+    use bitdepth_engine::{GraphDesc, ProcessContext, Processor};
+
+    /// Puts out `first` for one block, then panics.
+    struct Breaks {
+        first: Option<f32>,
+    }
+
+    impl Processor for Breaks {
+        fn prepare(&mut self, _: f64, _: usize) {}
+        fn tail(&self) -> Option<u32> {
+            None
+        }
+        fn process(&mut self, cx: &mut ProcessContext) {
+            let value = self.first.take().expect("the test's processor panics");
+            cx.outputs[0][..cx.frames].fill(value);
+        }
+    }
+
+    fn render(rig: &mut Rig) -> Vec<f32> {
+        let mut engine = rig.device.lend().unwrap();
+        let mut out = vec![0.0f32; 128];
+        engine.process(&[], &mut [&mut out[..]], 128);
+        rig.device.restore(engine);
+        out
+    }
+
+    #[test]
+    fn each_trouble_is_told_once_and_a_fault_again_after_it_clears() {
+        let mut rig = Rig::without_stream().unwrap();
+        let bad = graph::plugin(7);
+        let graph_with = |first| {
+            let mut g = GraphDesc::new();
+            g.add(bad, 0, 1, Breaks { first }).set_output(bad);
+            g
+        };
+        rig.handle.submit(graph_with(Some(f32::NAN))).unwrap();
+        assert_eq!(rig.engine_trouble(), None, "nothing has run");
+        assert_eq!(render(&mut rig), [0.0; 128], "the NaN block is silence");
+        assert_eq!(rig.engine_trouble(), Some(EngineTrouble::NotANumber(bad)));
+        assert_eq!(rig.engine_trouble(), None, "told once");
+        render(&mut rig);
+        let crashed = Some(EngineTrouble::Crashed(Fault::Node(bad)));
+        assert_eq!(rig.engine_trouble(), crashed);
+        assert_eq!(rig.engine_trouble(), None, "told once");
+        // A new processor in its place: sound, then the same fault again.
+        rig.handle.submit(graph_with(Some(0.5))).unwrap();
+        assert_eq!(render(&mut rig), [0.5; 128]);
+        assert_eq!(rig.engine_trouble(), None, "the fault cleared");
+        render(&mut rig);
+        assert_eq!(rig.engine_trouble(), crashed, "told again");
+    }
+
+    #[test]
+    fn trouble_names_the_insert_or_the_track_its_node_is_of() {
+        let mut track: Track = serde_json::from_value(
+            serde_json::json!({"id": 3, "name": "Vocal", "kind": Kind::Audio}),
+        )
+        .unwrap();
+        track.inserts = vec![serde_json::from_value(serde_json::json!(
+            {"uid": 7, "plugin": "x", "name": "Fuzz", "vendor": "", "bypass": false}
+        ))
+        .unwrap()];
+        let tracks = [track];
+        let text = |t: EngineTrouble| t.text(&tracks);
+        assert_eq!(
+            text(EngineTrouble::Crashed(Fault::Node(graph::plugin(7)))),
+            "Fuzz on Vocal crashed, so the sound is off: remove it to bring the sound back"
+        );
+        assert_eq!(
+            text(EngineTrouble::NotANumber(graph::fader(3))),
+            "Vocal put out a signal that is not a number, so it was silenced for a moment"
+        );
+        assert_eq!(
+            text(EngineTrouble::NotANumber(graph::MAIN)),
+            "a part of the session put out a signal that is not a number, so it was silenced for a moment"
+        );
+        assert!(text(EngineTrouble::Crashed(Fault::Engine)).contains("audio engine"));
     }
 }
 

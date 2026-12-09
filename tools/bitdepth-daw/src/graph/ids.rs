@@ -26,6 +26,15 @@ pub const PROBE: NodeId = NodeId(9);
 pub(super) fn node(track: u32, role: u32) -> NodeId {
     NodeId((u64::from(track) << 32) | u64::from(role))
 }
+/// The track a fixed id is of: 0 for the session's own nodes and for an
+/// id of the plugin, capture, pair or allocated range.
+pub fn track_of(id: NodeId) -> u32 {
+    if id.0 >> 60 >= 9 {
+        0
+    } else {
+        (id.0 >> 32) as u32
+    }
+}
 pub fn fader(track: u32) -> NodeId {
     node(track, 1)
 }
