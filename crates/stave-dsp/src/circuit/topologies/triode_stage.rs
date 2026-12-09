@@ -410,6 +410,12 @@ impl Triode {
             .max(1e-9);
         self.vk0 = -self.p.grid_bias;
         self.rk = self.vk0 / i_op;
+        self.rest();
+    }
+
+    /// The cathode at its quiescent voltage and the ADAA history cleared,
+    /// at the current rate; the sidechain's bias stays.
+    fn rest(&mut self) {
         self.vk = self.vk0;
         self.cathode_shift = 0.0;
         self.extra_bias = self.external_bias;
@@ -766,10 +772,15 @@ pub(crate) fn grid_at(p: &TriodeParams, input: f64) -> GridPoint {
 }
 
 impl Stage for Triode {
+    /// The tables and the operating point are the circuit's, whatever the
+    /// rate, and every setter that moves them rebuilds them: only the
+    /// cathode's coefficient is the rate's. The output is recalibrated at
+    /// the bias the stage is prepared under, then the cathode rests.
     fn prepare(&mut self, sample_rate: f32) {
         debug_assert!(sample_rate > 0.0, "sample rate must be positive");
         self.sample_rate = sample_rate as f64;
-        self.recompute_operating_point();
+        self.calibrate_output();
+        self.rest();
     }
 
     fn reset(&mut self) {

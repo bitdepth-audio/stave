@@ -1305,3 +1305,85 @@ fn the_table_is_the_solved_stage() {
         "the cathode at rest"
     );
 }
+
+/// Two stages that must be one: every reported quantity and slow state
+/// the same bits, then every sample of a long drive through them (noise
+/// whose level steps from a whisper to grid conduction, a held step,
+/// silence), the sidechain's bias moving under it.
+fn assert_same_stage(a: &mut Triode, b: &mut Triode, what: &str) {
+    let state = |t: &Triode| {
+        [
+            t.vpk0,
+            t.vk0,
+            t.vk,
+            t.rk,
+            t.cathode_coeff,
+            t.cathode_shift,
+            t.extra_bias,
+            t.external_bias,
+            t.gain_q,
+            t.output_scale,
+            t.curve_max_f,
+            t.sample_rate,
+        ]
+        .map(f64::to_bits)
+    };
+    assert_eq!(state(a), state(b), "{what}: state");
+    let mut rng = crate::primitives::random::Xorshift32::new(0x7a1e);
+    for i in 0..60_000usize {
+        let x = match (i / 2_048) % 5 {
+            0 => 0.01 * rng.next_bipolar(),
+            1 => 0.5 * rng.next_bipolar(),
+            2 => 6.0 * rng.next_bipolar(),
+            3 => 0.7,
+            _ => 0.0,
+        };
+        if i % 5_003 == 0 {
+            let bias = (i / 5_003 % 4) as f64 * 0.4;
+            a.set_dynamic_grid_bias(bias);
+            b.set_dynamic_grid_bias(bias);
+        }
+        assert_eq!(
+            a.tick(x).to_bits(),
+            b.tick(x).to_bits(),
+            "{what}: sample {i}"
+        );
+    }
+    assert_eq!(state(a), state(b), "{what}: state after the drive");
+}
+
+/// `prepare` keeps the tables (they are the circuit's, not the rate's):
+/// against the full rebuild at the new rate it used to run, the stage is
+/// the same bits — each tube, fixed and cathode-biased, prepared at rest
+/// and mid-drift with a sidechain bias held, ADAA on and off.
+#[test]
+fn prepare_is_the_full_rebuild_bit_for_bit() {
+    for tube in Koren::ALL {
+        for cathode in [false, true] {
+            let mut t = Triode::with_tube(tube);
+            if cathode {
+                self_biased(&mut t, 20.0);
+            }
+            t.set_grid_drive(knob(14.0));
+            for (step, rate) in [44_100.0f32, 96_000.0, 48_000.0, 192_000.0]
+                .into_iter()
+                .enumerate()
+            {
+                // Drift the cathode and hold a sidechain bias, so the
+                // stage is prepared away from rest.
+                run_sine(&mut t, 220.0, 48_000.0, 4.0, 3_000);
+                t.set_dynamic_grid_bias(0.3 * step as f64);
+                t.set_adaa(step != 2);
+                let mut rebuilt = t.clone();
+                rebuilt.sample_rate = f64::from(rate);
+                rebuilt.recompute_operating_point();
+                t.prepare(rate);
+                assert_same_stage(
+                    &mut t,
+                    &mut rebuilt,
+                    &format!("{} cathode {cathode} at {rate}", tube.name),
+                );
+            }
+        }
+    }
+}
