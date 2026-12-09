@@ -205,3 +205,39 @@ impl Editor {
         self.surface.screen_rect()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::ptr::{self, NonNull};
+
+    use super::*;
+
+    /// What cannot open is refused before the plugin is asked for
+    /// anything: the handles here point at no plugin at all.
+    #[test]
+    fn an_editor_that_cannot_open_never_touches_the_plugin() {
+        let owner = NonNull::<FUnknown>::dangling().as_ptr();
+        let plugin = NonNull::<clap_sys::plugin::clap_plugin>::dangling()
+            .as_ptr()
+            .cast_const();
+        let parent = NonNull::<c_void>::dangling().as_ptr();
+        let open = |parent: *mut c_void| {
+            // SAFETY: neither handle is used: every call below is
+            // refused first (no parent, or a platform that embeds
+            // nothing), which is what this test is for.
+            unsafe {
+                [
+                    Editor::open_vst3(owner, parent).err(),
+                    Editor::open_clap(plugin, parent).err(),
+                ]
+            }
+        };
+        let both = |e: EditorError| [Some(e.clone()), Some(e)];
+        if Native::EMBEDDING.is_some() {
+            assert_eq!(open(ptr::null_mut()), both(EditorError::Null));
+        } else {
+            assert_eq!(open(ptr::null_mut()), both(EditorError::Unsupported));
+            assert_eq!(open(parent), both(EditorError::Unsupported));
+        }
+    }
+}
