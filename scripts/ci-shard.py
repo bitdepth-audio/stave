@@ -24,12 +24,12 @@ GROUPS = {
     # Bloom and its engine crates.
     'bloom': [
         'bitdepth-capture', 'bitdepth-capture-cli', 'bitdepth-coreaudio', 'bitdepth-daw',
-        'bitdepth-editor', 'bitdepth-engine', 'bitdepth-midi', 'bitdepth-plugins',
-        'bitdepth-update', 'bloom-mcp',
+        'bitdepth-engine', 'bitdepth-midi', 'bitdepth-plugins', 'bitdepth-update', 'bloom-mcp',
     ],
     # The one other package on the window stack (eframe, wgpu, winit): five
-    # times the dependencies of anything left in `rest`.
-    'play': ['stave-play'],
+    # times the dependencies of anything left in `rest`. With the editor
+    # crate it hosts: a group's doctest call needs a package with a library.
+    'play': ['bitdepth-editor', 'stave-play'],
 }
 REST = 'rest'
 NAMED = sorted(p for packages in GROUPS.values() for p in packages)

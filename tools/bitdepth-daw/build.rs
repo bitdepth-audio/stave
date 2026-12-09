@@ -17,8 +17,8 @@ fn git(args: &[&str]) -> Option<String> {
 }
 
 fn main() {
-    // `git describe --dirty` refreshes the index whatever the locks say;
-    // `git status` honours them.
+    // `git status` honours the lock option; `git describe --dirty`
+    // refreshes the index first.
     let dirty = git(&["status", "--porcelain", "--untracked-files=no"])
         .is_some_and(|changes| !changes.is_empty());
     let describe = git(&["describe", "--always", "--tags"]).unwrap_or_else(|| "unknown".into());
@@ -33,7 +33,11 @@ fn main() {
     // Describe again when the checked-out commit, a tag or the index moves.
     if let Some(dir) = git(&["rev-parse", "--absolute-git-dir"]) {
         for f in ["HEAD", "index", "packed-refs", "refs/tags"] {
-            println!("cargo:rerun-if-changed={dir}/{f}");
+            // Only what exists: cargo takes a watched path that is missing
+            // (a fresh clone has no packed-refs) as changed on every call.
+            if std::path::Path::new(&dir).join(f).exists() {
+                println!("cargo:rerun-if-changed={dir}/{f}");
+            }
         }
     }
     println!("cargo:rerun-if-changed=build.rs");
