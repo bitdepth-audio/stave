@@ -32,34 +32,46 @@ const CLASS: &[u16] = &{
     wide
 };
 
+/// The system refused `call`: its name, and this thread's last error.
+fn refused(call: &'static str) -> EditorError {
+    // SAFETY: reads this thread's last error.
+    let code = unsafe { GetLastError() };
+    EditorError::Refused {
+        call,
+        // A Win32 error code is a DWORD; `result` carries its bits.
+        result: i32::from_ne_bytes(code.to_ne_bytes()),
+    }
+}
+
 /// Register [`CLASS`] once for the process (an app never unloads, so it
-/// is never unregistered). The Win32 error when the system refuses.
-fn class() -> Result<(), u32> {
-    static REGISTERED: OnceLock<Result<(), u32>> = OnceLock::new();
-    *REGISTERED.get_or_init(|| {
-        let class = WNDCLASSEXW {
-            cbSize: size_of::<WNDCLASSEXW>() as u32,
-            style: 0,
-            lpfnWndProc: Some(DefWindowProcW),
-            cbClsExtra: 0,
-            cbWndExtra: 0,
-            // SAFETY: a null name asks for the process's own module.
-            hInstance: unsafe { GetModuleHandleW(ptr::null()) },
-            hIcon: ptr::null_mut(),
-            hCursor: ptr::null_mut(),
-            // No brush: the container never erases over the plugin.
-            hbrBackground: ptr::null_mut(),
-            lpszMenuName: ptr::null(),
-            lpszClassName: CLASS.as_ptr(),
-            hIconSm: ptr::null_mut(),
-        };
-        // SAFETY: a filled class description whose name is a static.
-        if unsafe { RegisterClassExW(&class) } == 0 {
-            // SAFETY: reads this thread's last error.
-            return Err(unsafe { GetLastError() });
-        }
-        Ok(())
-    })
+/// is never unregistered).
+fn class() -> Result<(), EditorError> {
+    static REGISTERED: OnceLock<Result<(), EditorError>> = OnceLock::new();
+    REGISTERED
+        .get_or_init(|| {
+            let class = WNDCLASSEXW {
+                cbSize: size_of::<WNDCLASSEXW>() as u32,
+                style: 0,
+                lpfnWndProc: Some(DefWindowProcW),
+                cbClsExtra: 0,
+                cbWndExtra: 0,
+                // SAFETY: a null name asks for the process's own module.
+                hInstance: unsafe { GetModuleHandleW(ptr::null()) },
+                hIcon: ptr::null_mut(),
+                hCursor: ptr::null_mut(),
+                // No brush: the container never erases over the plugin.
+                hbrBackground: ptr::null_mut(),
+                lpszMenuName: ptr::null(),
+                lpszClassName: CLASS.as_ptr(),
+                hIconSm: ptr::null_mut(),
+            };
+            // SAFETY: a filled class description whose name is a static.
+            if unsafe { RegisterClassExW(&class) } == 0 {
+                return Err(refused("RegisterClassExW"));
+            }
+            Ok(())
+        })
+        .clone()
 }
 
 /// One child window this crate made. Dropping it destroys it (and any
@@ -76,11 +88,7 @@ impl Window {
     /// # Safety
     /// `parent` is a live window of this thread.
     pub unsafe fn new(parent: HWND, (w, h): (i32, i32), shown: bool) -> Result<Self, EditorError> {
-        let refused = |result: u32| EditorError::Refused {
-            call: "CreateWindowExW",
-            result: result as i32,
-        };
-        class().map_err(refused)?;
+        class()?;
         let style = WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS;
         let style = if shown { style | WS_VISIBLE } else { style };
         // SAFETY: the registered class; a live parent (the caller's
@@ -102,8 +110,7 @@ impl Window {
             )
         };
         if hwnd.is_null() {
-            // SAFETY: reads this thread's last error.
-            return Err(refused(unsafe { GetLastError() }));
+            return Err(refused("CreateWindowExW"));
         }
         Ok(Window(hwnd))
     }

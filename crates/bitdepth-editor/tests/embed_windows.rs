@@ -20,7 +20,7 @@ use std::path::PathBuf;
 use std::ptr;
 use std::time::{Duration, Instant};
 
-use bitdepth_editor::{Editor, Rect};
+use bitdepth_editor::{Editor, EditorError, Rect};
 use stave_host::config::HostConfig;
 use stave_host::opened::Opened;
 use stave_host::realtime::{Block, Controller, EditorOwner, Processor};
@@ -511,6 +511,46 @@ fn opens_and_closes_twenty_times(format: Format) {
         empty,
         "twenty opens and closes changed this thread's window count"
     );
+}
+
+/// A window the system will not make is reported as the call that
+/// failed with the system's error, and nothing is left of the editor.
+fn is_refused_under_a_window_that_is_gone(format: Format) {
+    let parent = Parent::new();
+    let hosted = Hosted::open(format, "refused");
+    let gone = Parent::new().0;
+    assert!(!gone.is_null());
+    let owner = hosted.controller.editor_owner().unwrap();
+    // SAFETY: the controller outlives the call; `gone` is a handle of
+    // this thread's that names no window any more.
+    let refused = unsafe {
+        match owner {
+            EditorOwner::Vst3(owner) => Editor::open_vst3(owner, gone),
+            EditorOwner::Clap(plugin) => Editor::open_clap(plugin, gone),
+        }
+    }
+    .err();
+    const ERROR_INVALID_WINDOW_HANDLE: i32 = 1400;
+    assert_eq!(
+        refused,
+        Some(EditorError::Refused {
+            call: "CreateWindowExW",
+            result: ERROR_INVALID_WINDOW_HANDLE
+        })
+    );
+    // The plugin's editor was let go: it opens under a live window.
+    drop(hosted.editor(&parent));
+    assert!(parent.descendants().is_empty());
+}
+
+#[test]
+fn a_vst3_editor_is_refused_under_a_window_that_is_gone() {
+    is_refused_under_a_window_that_is_gone(Format::Vst3);
+}
+
+#[test]
+fn a_clap_editor_is_refused_under_a_window_that_is_gone() {
+    is_refused_under_a_window_that_is_gone(Format::Clap);
 }
 
 #[test]
