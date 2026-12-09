@@ -5,6 +5,7 @@
 //! running processors — and is journalled until the project is saved
 //! (see `project.rs`).
 
+mod activity;
 mod amp;
 mod automation;
 mod capture;
@@ -34,6 +35,7 @@ pub(crate) mod sd3_test;
 mod tempo_cost;
 mod train;
 
+pub use activity::Activity;
 pub use amp::{has_replica, model_folders, model_listing, play_amp, set_model_folders, AmpTarget};
 pub use automation::*;
 pub use capture::{cancel_capture, capture_state, start_capture, CaptureKind, CaptureState};
@@ -91,51 +93,6 @@ impl DirtyFlags {
         let was = self.has(flag);
         self.clear(flag);
         was
-    }
-}
-
-/// Single mutually-exclusive session activity (transport, capture, or render).
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub enum Activity {
-    #[default]
-    Idle,
-    Playing,
-    Recording,
-    Capturing,
-    Rendering,
-}
-
-impl Activity {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Idle => "",
-            Self::Playing => "playing",
-            Self::Recording => "recording",
-            Self::Capturing => "capturing",
-            Self::Rendering => "rendering",
-        }
-    }
-
-    pub const fn is_idle(self) -> bool {
-        matches!(self, Self::Idle)
-    }
-    pub const fn is_playing(self) -> bool {
-        matches!(self, Self::Playing)
-    }
-    pub const fn is_recording(self) -> bool {
-        matches!(self, Self::Recording)
-    }
-    pub const fn is_capturing(self) -> bool {
-        matches!(self, Self::Capturing)
-    }
-    pub const fn is_rendering(self) -> bool {
-        matches!(self, Self::Rendering)
-    }
-    pub const fn is_transport(self) -> bool {
-        matches!(self, Self::Playing | Self::Recording)
-    }
-    pub const fn blocks_edit(self) -> bool {
-        matches!(self, Self::Recording | Self::Rendering | Self::Capturing)
     }
 }
 
@@ -322,6 +279,17 @@ impl Studio {
 
     pub fn tracks(&self) -> &[Track] {
         &self.tracks
+    }
+
+    /// The one place the activity changes (see [`Activity::can_become`]).
+    fn set_activity(&mut self, next: Activity) {
+        debug_assert!(
+            self.activity.can_become(next),
+            "{:?} cannot become {next:?}",
+            self.activity
+        );
+        self.activity = next;
+        self.notify();
     }
 
     /// A studio with an empty session in `dir` and no device.
@@ -682,10 +650,12 @@ impl Studio {
             self.rebuild();
         }
         let was_playing = self.activity.is_playing();
-        let was_busy = !self.activity.is_idle() && !self.activity.is_rendering();
-        if was_busy {
-            self.activity = Activity::Idle;
-            self.notify();
+        match self.activity {
+            Activity::Playing | Activity::Recording | Activity::Capturing => {
+                self.set_activity(Activity::Idle);
+            }
+            // A render ends when its thread hands the rig back (see `resume`).
+            Activity::Idle | Activity::Rendering => {}
         }
         let start = self.transport.seconds(self.transport.start);
         let auto_armed = self.auto_input_armed();
@@ -928,8 +898,7 @@ pub fn start_play(st: &Shared) -> Result<(), String> {
     if s.auto_input_armed() {
         s.rebuild();
     }
-    s.activity = Activity::Playing;
-    s.notify();
+    s.set_activity(Activity::Playing);
     s.error = None;
     Ok(())
 }
@@ -969,8 +938,7 @@ pub fn start_record(st: &Shared) -> Result<(), String> {
     let rig = s.rig()?;
     rig.locate(start);
     rig.play();
-    s.activity = Activity::Recording;
-    s.notify();
+    s.set_activity(Activity::Recording);
     s.error = None;
     Ok(())
 }

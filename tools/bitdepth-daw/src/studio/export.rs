@@ -81,8 +81,11 @@ impl Studio {
         then: Then,
     ) -> Result<Arc<Job>, String> {
         // Playback stops for a render; a take, a capture or another render does not.
-        if !self.activity.is_idle() && !self.activity.is_playing() {
-            return Err(format!("already {}", self.activity.as_str()));
+        match self.activity {
+            Activity::Idle | Activity::Playing => {}
+            busy @ (Activity::Recording | Activity::Capturing | Activity::Rendering) => {
+                return Err(format!("already {}", busy.as_str()));
+            }
         }
         if self.scan.as_ref().is_some_and(|r| r.running) {
             return Err("wait for the connection scan to finish".into());
@@ -167,8 +170,7 @@ impl Studio {
         rig.play();
         let latency: Vec<u32> = taps.made.iter().map(|t| rig.arrival(t.node)).collect();
         self.job = Some(job.clone());
-        self.activity = Activity::Rendering;
-        self.notify();
+        self.set_activity(Activity::Rendering);
         self.error = None;
         if let Err(std::sync::mpsc::SendError(back)) = tx.send(Lent {
             rig,
@@ -188,7 +190,7 @@ impl Studio {
     fn resume(&mut self, rig: crate::rig::Rig, engine: Box<bitdepth_engine::AudioEngine>) {
         self.rig = Some(rig);
         if self.activity.is_rendering() {
-            self.activity = Activity::Idle;
+            self.set_activity(Activity::Idle);
         }
         self.notify();
         self.sync_transport();

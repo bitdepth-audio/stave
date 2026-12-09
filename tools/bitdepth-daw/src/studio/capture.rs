@@ -102,7 +102,7 @@ impl Studio {
                 };
             }
             if self.activity.is_capturing() {
-                self.activity = Activity::Idle;
+                self.set_activity(Activity::Idle);
             }
             self.notify();
             self.rebuild();
@@ -259,8 +259,7 @@ pub fn start_capture(
         analysis: None,
     });
     s.capture_state = CaptureState::default();
-    s.activity = Activity::Capturing;
-    s.notify();
+    s.set_activity(Activity::Capturing);
     s.rebuild();
     Ok(())
 }
@@ -273,7 +272,7 @@ pub fn cancel_capture(st: &Shared) {
             rig.cancel_probe();
         }
         if s.activity.is_capturing() {
-            s.activity = Activity::Idle;
+            s.set_activity(Activity::Idle);
         }
         s.notify();
         s.rebuild();
