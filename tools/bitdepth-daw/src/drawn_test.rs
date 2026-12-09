@@ -151,7 +151,12 @@ fn frame(
     })
 }
 
+/// The kept drawings are the Mac's: a shortcut's label is ⌘T there and
+/// Ctrl+T elsewhere, where the views are still drawn but not compared.
 fn same(name: &str, actual: &str, kept: &str) {
+    if !cfg!(target_os = "macos") {
+        return;
+    }
     assert!(actual == kept, "{name} now draws:\n<<<{name}\n{actual}>>>");
 }
 
