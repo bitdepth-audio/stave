@@ -66,9 +66,15 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSCell", "NSEvent", "NSMenu", "NSMenuItem", "NSResponder", "NSWindow"] }
 
 # Windows: the atomic save's write-through rename, process liveness for
-# spool sweeping and the top bar's process CPU time.
+# spool sweeping, the top bar's process CPU time and the cores by kind.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Threading"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_SystemInformation", "Win32_System_Threading"] }
+
+# What the fader and the playlist cost a block (`cargo bench`, or `count`
+# under an instruction counter).
+[[bench]]
+name = "processors"
+harness = false
 
 [dev-dependencies]
 # The sequencer's blocks never allocate (tests/sequencer_blocks.rs).

@@ -39,6 +39,7 @@ on:
     paths:
       - crates/stave-dsp/**
       - crates/stave-core/**
+      - crates/bitdepth-engine/**
       - Cargo.lock
       - Cargo.toml
       - rust-toolchain.toml
@@ -49,6 +50,7 @@ on:
     paths:
       - crates/stave-dsp/**
       - crates/stave-core/**
+      - crates/bitdepth-engine/**
       - Cargo.lock
       - Cargo.toml
       - rust-toolchain.toml
@@ -142,5 +144,47 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: icount-macos
+          path: target/icount
+          if-no-files-found: ignore
+
+  # The engine's own cost: instructions per block of a Bloom-shaped
+  # session and of a chain and a fan-in, with processors that do next to
+  # nothing, on one thread (crates/bitdepth-engine/benches/blocks.rs),
+  # held to crates/bitdepth-engine/benches/blocks.icount. What it cannot
+  # see (wake-ups, parking, the worst block) is measured on the reference
+  # machine: scripts/bitdepth-bench-history.py.
+  blocks:
+    name: engine instruction counts (cachegrind)
+    timeout-minutes: 10
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install valgrind (${{ env.VALGRIND_VERSION }})
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends valgrind
+          test "$(valgrind --version)" = "$VALGRIND_VERSION" || { echo "::error::valgrind is $(valgrind --version), the baseline is $VALGRIND_VERSION's: re-bless"; exit 1; }
+      - run: rustup toolchain install   # the pinned toolchain from rust-toolchain.toml
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          cache-bin: "${{ runner.environment == 'github-hosted' }}"
+          shared-key: icount-blocks
+          save-if: "${{ github.ref == 'refs/heads/main' }}"
+      - name: Every graph within +5% of the baseline
+        run: ICOUNT_SUITE=blocks scripts/icount.sh check
+      - name: A 10% regression fails the check
+        run: |
+          awk -F'\t' -v OFS='\t' '$1 == "session64" { $2 = $2 * 0.9 } 1' crates/bitdepth-engine/benches/blocks.icount > target/icount/perturbed
+          cp target/icount/perturbed crates/bitdepth-engine/benches/blocks.icount
+          if ICOUNT_SUITE=blocks ICOUNT_OUT=target/icount-perturbed scripts/icount.sh check session64; then
+            echo "::error::a 10% regression passed the check"
+            exit 1
+          fi
+          git checkout crates/bitdepth-engine/benches/blocks.icount
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: icount-blocks
+          name: icount-blocks
           path: target/icount
           if-no-files-found: ignore

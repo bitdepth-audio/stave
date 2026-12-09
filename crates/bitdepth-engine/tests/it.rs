@@ -30,6 +30,7 @@ mod hardware;
 mod idle;
 mod no_alloc;
 mod non_finite;
+mod pace;
 mod parallel;
 mod park;
 mod pdc;

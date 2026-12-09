@@ -1,8 +1,10 @@
 //! The benchmark graph matrix.
 
+use bitdepth_engine::automation::LaneWriter;
 use bitdepth_engine::{GraphDesc, NodeId};
 
 use crate::fan::FanNode;
+use crate::session::Session;
 use crate::spin::SpinNode;
 
 /// One graph shape of the matrix.
@@ -20,10 +22,19 @@ pub enum Shape {
     Fan,
     /// 4 such fanning nodes in parallel: busy workers fanning out at once.
     FanWide,
+    /// A Bloom-shaped session of `n` tracks ([`Session`]): loaded with
+    /// inserts of [`LIGHT`] and [`HEAVY`] stages, or bare (every insert a
+    /// copy, so what is measured is the engine).
+    Session { tracks: usize, loaded: bool },
 }
 
+/// One-pole stages of a light insert: about 2.7 µs a 64-frame block on an M1.
+const LIGHT: usize = 8;
+/// One-pole stages of a heavy insert: about 64 µs a 64-frame block.
+const HEAVY: usize = 192;
+
 impl Shape {
-    pub const ALL: [Shape; 8] = [
+    pub const ALL: [Shape; 12] = [
         Shape::Wide(64),
         Shape::Wide(128),
         Shape::Wide(256),
@@ -32,6 +43,22 @@ impl Shape {
         Shape::Bus,
         Shape::Fan,
         Shape::FanWide,
+        Shape::Session {
+            tracks: 32,
+            loaded: true,
+        },
+        Shape::Session {
+            tracks: 64,
+            loaded: true,
+        },
+        Shape::Session {
+            tracks: 32,
+            loaded: false,
+        },
+        Shape::Session {
+            tracks: 64,
+            loaded: false,
+        },
     ];
 
     pub fn name(self) -> String {
@@ -42,11 +69,24 @@ impl Shape {
             Shape::Bus => "bus".into(),
             Shape::Fan => "fan".into(),
             Shape::FanWide => "fanwide".into(),
+            Shape::Session {
+                tracks,
+                loaded: true,
+            } => format!("session{tracks}"),
+            Shape::Session {
+                tracks,
+                loaded: false,
+            } => format!("bare{tracks}"),
         }
     }
 
-    /// Build the graph. Node 1 is the master and the output.
-    pub fn build(self) -> GraphDesc {
+    /// Build the graph, and the writers of its automation lanes. Node 1
+    /// is the master and the output.
+    pub fn build(self) -> (GraphDesc, Vec<LaneWriter>) {
+        if let Shape::Session { tracks, loaded } = self {
+            let (light, heavy) = if loaded { (LIGHT, HEAVY) } else { (0, 0) };
+            return Session::new(tracks, light, heavy).build();
+        }
         let mut g = GraphDesc::new();
         let master = NodeId(1);
         let mut next = 10u64;
@@ -107,8 +147,9 @@ impl Shape {
                 }
                 g.add(master, 2, 2, SpinNode::us(10));
             }
+            Shape::Session { .. } => unreachable!("built above"),
         }
         g.set_output(master);
-        g
+        (g, Vec::new())
     }
 }
