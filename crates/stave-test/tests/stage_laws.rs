@@ -16,6 +16,10 @@
 //!   stage that ignores its input reports `Tail::Infinite`).
 //! - **The tail is tight.** A reported tail is no more than four times
 //!   the measured ring and 64 samples: a bound, not a guess.
+//! - **The latency is the peak.** A stage that reports latency answers a
+//!   small impulse with its peak that many samples later. (One that
+//!   reports none may still delay — a delay line's delay is its effect —
+//!   so nothing is read from it.)
 //!
 //! An entry in [`EXEMPT`] is a stage that breaks a law by design, with
 //! the reason, or by a known defect, the reason saying so; an exemption
@@ -26,6 +30,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 use stave_dsp::Tail;
+use stave_measure::latency::impulse_latency;
 use stave_test::library::{library, Entry};
 
 const RATE: f32 = 48_000.0;
@@ -43,6 +48,7 @@ enum Law {
     ResetIsFresh,
     TailCovers,
     TailIsTight,
+    LatencyIsThePeak,
 }
 
 const DK_TAIL: &str = "defect: Circuit<Dk> estimates its tail by 512 power iterations on the \
@@ -134,6 +140,33 @@ const EXEMPT: &[(&str, Law, &str)] = &[
         Law::TailIsTight,
         FIRST_FRAME,
     ),
+    (
+        "PhaseVocoder +7 st (Prusa)",
+        Law::LatencyIsThePeak,
+        FIRST_FRAME,
+    ),
+    (
+        "PhaseVocoder +7 st (Laroche-Dolson)",
+        Law::LatencyIsThePeak,
+        FIRST_FRAME,
+    ),
+    (
+        "Digital delay (SP-1200 word)",
+        Law::LatencyIsThePeak,
+        "a delay line: the impulse arrives its 0.3 s later, past the converters' latency it \
+         reports",
+    ),
+    (
+        "Flutter (Akai 4000D)",
+        Law::LatencyIsThePeak,
+        "its delay swings about the reported centre with the transport's wow and flutter",
+    ),
+    (
+        "Oversampled 2x (SmoothSat, minimum)",
+        Law::LatencyIsThePeak,
+        "minimum-phase filters have no single arrival: it reports their delay at low \
+         frequencies, and the impulse response peaks a sample later",
+    ),
 ];
 
 /// The entry's working drive: noise at its hot level about its bias.
@@ -186,7 +219,7 @@ fn impulse_response(entry: &Entry, amplitude: f32, n: usize) -> Vec<f64> {
 fn reports(entry: &Entry, out: &mut Vec<(Law, String)>) {
     let mut subject = (entry.build)();
     subject.stage().prepare(RATE);
-    let tail = subject.stage().tail();
+    let (tail, latency) = (subject.stage().tail(), subject.stage().latency() as usize);
     drop(subject);
     if entry.hot == 0.0 {
         // A generator: no input to stop, so nothing to measure.
@@ -219,6 +252,26 @@ fn reports(entry: &Entry, out: &mut Vec<(Law, String)>) {
                 Law::TailIsTight,
                 format!("reports {reported} samples for a {rang}-sample ring"),
             ));
+        }
+    }
+    if latency > 0 {
+        let h: Vec<f32> = impulse_response(entry, entry.small, latency + 4_096)
+            .into_iter()
+            .map(|v| v as f32)
+            .collect();
+        match impulse_latency(&h) {
+            Some(l) if l.peak == latency => {}
+            Some(l) => out.push((
+                Law::LatencyIsThePeak,
+                format!(
+                    "reports {latency} samples, its impulse response peaks at {}",
+                    l.peak
+                ),
+            )),
+            None => out.push((
+                Law::LatencyIsThePeak,
+                format!("reports {latency} samples, and an impulse brings nothing out"),
+            )),
         }
     }
 }
