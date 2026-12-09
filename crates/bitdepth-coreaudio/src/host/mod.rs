@@ -39,6 +39,8 @@
 //!   says which happened.
 
 mod bridge;
+#[cfg(windows)]
+mod com;
 mod device_watcher;
 mod devices;
 mod realtime;

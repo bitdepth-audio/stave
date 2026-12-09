@@ -34,10 +34,17 @@ fn uid(name: &str, nth: usize) -> String {
     }
 }
 
+/// cpal's host for this platform.
+fn host() -> cpal::Host {
+    #[cfg(windows)]
+    super::com::keep();
+    cpal::default_host()
+}
+
 /// Every device the host lists, then the defaults if the list lacks them
 /// (ALSA's `default` is not always a listed name).
 pub(crate) fn endpoints() -> Result<Vec<Endpoint>> {
-    let host = cpal::default_host();
+    let host = host();
     let listed = host.devices().map_err(|e| failed("devices", e))?;
     let defaults = [host.default_output_device(), host.default_input_device()];
     let mut found: Vec<Endpoint> = Vec::new();
@@ -155,7 +162,7 @@ pub(crate) fn describe(e: &Endpoint) -> Option<DeviceInfo> {
 
 /// The listed device the host calls its default for a direction.
 fn default_of(list: &[DeviceInfo], input: bool) -> Option<DeviceId> {
-    let host = cpal::default_host();
+    let host = host();
     let name = if input {
         host.default_input_device()
     } else {
@@ -230,7 +237,7 @@ pub(crate) fn census() -> Result<Census> {
     );
     uids.sort_unstable();
     uids.dedup();
-    let host = cpal::default_host();
+    let host = host();
     let name = |d: Option<cpal::Device>| d.and_then(|d| d.name().ok());
     Ok((
         uids,
