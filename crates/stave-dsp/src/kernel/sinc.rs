@@ -83,10 +83,11 @@ pub(crate) fn fractional(taps: &mut [f64], frac: f64, weight: impl Fn(f64, f64) 
 
 /// Fill `taps` with the true-peak interpolator of ITU-R BS.1770-4
 /// annex 2 for the point `fraction` of the way from one sample to the
-/// next: [`fractional`] weights under a Blackman window, `taps.len()/2`
-/// samples on each side of the point, oldest sample first. The limiter
-/// (`effects::dynamics::Limiter`) and `stave_measure`'s true-peak meter
-/// both reconstruct with it, so the one holds what the other reads.
+/// next: fractional windowed-sinc weights under a Blackman window,
+/// `taps.len()/2` samples on each side of the point, oldest sample
+/// first. The limiter (`effects::dynamics::Limiter`) and
+/// `stave_measure`'s true-peak meter both reconstruct with it, so the
+/// one holds what the other reads.
 pub fn true_peak(taps: &mut [f64], fraction: f64) {
     fractional(taps, fraction, blackman);
 }
