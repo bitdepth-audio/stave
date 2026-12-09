@@ -36,6 +36,7 @@ impl Window {
                         rec_db: -60.0,
                         meters: &meters,
                         flash: None,
+                        keys: &crate::keys::Keymap::defaults(),
                     };
                     self.mixer.show(ui, &s, &self.st, &cx);
                     if self.mixer.detail == Detail::Effects {

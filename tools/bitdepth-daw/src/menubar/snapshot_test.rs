@@ -184,4 +184,5 @@ cmd+b = BounceTrack
 cmd+shift+f = FreezeTrack
 cmd+q = Quit
 cmd+alt+d = Develop
+cmd+u = Quantize
 ";

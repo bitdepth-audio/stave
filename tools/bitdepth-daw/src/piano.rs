@@ -8,9 +8,10 @@
 //! release, as one undo step. A recorded sustain pedal shows as a bar
 //! along the foot of the notes (not editable yet).
 
-use eframe::egui::{self, pos2, Align2, CursorIcon, FontId, Key, Rect, Sense, Stroke, Vec2};
+use eframe::egui::{self, pos2, Align2, CursorIcon, FontId, Rect, Sense, Stroke, Vec2};
 
-use crate::session::{Clip, Note, SharedVec};
+use crate::keys::{Command, Keymap};
+use crate::session::{Clip, Note, SharedVec, Track, Transport};
 use crate::studio::{self, Shared, Snapshot};
 use crate::theme::*;
 
@@ -59,20 +60,38 @@ impl PianoRoll {
     /// then the key belongs to the notes, not to the arrangement's
     /// selected clip — the clip being edited is usually selected too.
     pub fn delete_selection(&mut self, st: &Shared, s: &Snapshot) -> bool {
-        let Some(clip) = self.clip.and_then(|id| {
-            s.tracks
-                .iter()
-                .flat_map(|t| t.clips.iter())
-                .find(|c| c.id == id)
-        }) else {
+        let Some((_, clip)) = self.open_clip(s).filter(|_| !self.selected.is_empty()) else {
             return false;
         };
-        if self.selected.is_empty() {
-            return false;
-        }
         let next = without(&clip.notes, &self.selected);
         self.commit(st, clip, next);
         true
+    }
+
+    /// Snap note starts to the grid: the selected notes', or every note's.
+    pub fn quantize(&mut self, st: &Shared, s: &Snapshot) {
+        let Some((_, clip)) = self.open_clip(s).filter(|(_, c)| c.is_midi()) else {
+            return;
+        };
+        let (_, step) = grid(&s.transport);
+        let snapped = |(i, n): (usize, &Note)| Note {
+            beat: if self.selected.is_empty() || self.selected.contains(&i) {
+                ((n.beat / step).round() * step).max(0.0)
+            } else {
+                n.beat
+            },
+            ..*n
+        };
+        let next = clip.notes.iter().enumerate().map(snapped).collect();
+        self.commit(st, clip, next);
+    }
+
+    /// The clip shown and its track, while it is still in the session.
+    fn open_clip<'a>(&self, s: &'a Snapshot) -> Option<(&'a Track, &'a Clip)> {
+        let id = self.clip?;
+        s.tracks
+            .iter()
+            .find_map(|t| t.clips.iter().find(|c| c.id == id).map(|c| (t, c)))
     }
 
     /// Open clip `id` (centred on its notes).
@@ -83,13 +102,16 @@ impl PianoRoll {
         };
     }
 
-    pub fn show(&mut self, ui: &mut egui::Ui, area: Rect, s: &Snapshot, st: &Shared) {
-        let found = self.clip.and_then(|id| {
-            s.tracks
-                .iter()
-                .find_map(|t| t.clips.iter().find(|c| c.id == id).map(|c| (t, c)))
-        });
-        let Some((track, clip)) = found else {
+    /// Draw the open clip; returns a command its buttons fired.
+    pub fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        area: Rect,
+        s: &Snapshot,
+        st: &Shared,
+        keys: &Keymap,
+    ) -> Option<Command> {
+        let Some((track, clip)) = self.open_clip(s) else {
             ui.painter().text(
                 area.center(),
                 Align2::CENTER_CENTER,
@@ -97,20 +119,15 @@ impl PianoRoll {
                 FontId::proportional(12.0),
                 DIM,
             );
-            return;
+            return None;
         };
         if !clip.is_midi() {
             crate::audio_clip::show(ui, area, track, clip, s, st);
-            return;
+            return None;
         }
         let tempo = s.transport.tempo;
         let (skip, span) = (clip.skip(tempo), clip.span(tempo));
-        let bar = f64::from(s.transport.num) * 4.0 / f64::from(s.transport.den);
-        let step = match s.transport.grid {
-            0 => 0.25,
-            1 => bar,
-            g => 4.0 / f64::from(g),
-        };
+        let (bar, step) = grid(&s.transport);
         let notes = self.work.clone().unwrap_or_else(|| clip.notes.clone());
         let p = ui.painter().clone();
 
@@ -135,7 +152,7 @@ impl PianoRoll {
             FontId::proportional(11.0),
             DIM,
         );
-        // Quantize: note starts to the grid (the selection, or every note), ⌘U.
+        // Quantize: note starts to the grid (the selection, or every note).
         let q = Rect::from_min_size(
             pos2(head.right() - 86.0, head.top() + 3.0),
             Vec2::new(78.0, HEAD - 6.0),
@@ -145,24 +162,8 @@ impl PianoRoll {
                 q,
                 egui::Button::new(egui::RichText::new("Quantize").size(11.0)),
             )
-            .on_hover_text("Snap note starts to the grid (⌘U)");
-        if qr.clicked() || ui.input(|i| i.modifiers.command && i.key_pressed(Key::U)) {
-            let next: Vec<Note> = notes
-                .iter()
-                .enumerate()
-                .map(|(i, n)| {
-                    if self.selected.is_empty() || self.selected.contains(&i) {
-                        Note {
-                            beat: ((n.beat / step).round() * step).max(0.0),
-                            ..*n
-                        }
-                    } else {
-                        *n
-                    }
-                })
-                .collect();
-            self.commit(st, clip, next);
-        }
+            .on_hover_text(keys.tip("Snap note starts to the grid", Command::Quantize));
+        let fired = qr.clicked().then_some(Command::Quantize);
 
         let all = Rect::from_min_max(pos2(area.left(), head.bottom()), area.max);
         let body = Rect::from_min_max(all.min, pos2(all.right(), all.bottom() - VEL_H));
@@ -396,6 +397,7 @@ impl PianoRoll {
             Stroke::new(1.0, LINE),
         );
         self.velocities(ui, lane, st, clip, &notes, &x_of, col);
+        fired
     }
 
     /// The velocity lane: a stem per note, its height the velocity; drag
@@ -485,6 +487,17 @@ impl PianoRoll {
     }
 }
 
+/// A bar and a grid step, in beats.
+fn grid(t: &Transport) -> (f64, f64) {
+    let bar = f64::from(t.num) * 4.0 / f64::from(t.den);
+    let step = match t.grid {
+        0 => 0.25,
+        1 => bar,
+        g => 4.0 / f64::from(g),
+    };
+    (bar, step)
+}
+
 /// The note editor's header count: "1 note  ·  1.5 bars" (a bar count to
 /// a hundredth, so a clip trimmed off the bar line does not read whole).
 fn summary(notes: usize, bars: f64) -> String {
@@ -518,19 +531,21 @@ fn without(notes: &[Note], selected: &[usize]) -> Vec<Note> {
 }
 
 #[cfg(test)]
-mod delete_tests {
+mod edit_tests {
     use super::*;
 
-    #[test]
-    fn delete_takes_the_selected_notes_and_leaves_the_clip_alone_when_it_has_any() {
-        let n = |beat| Note {
+    fn note(beat: f64) -> Note {
+        Note {
             beat,
             len: 1.0,
             key: 60,
             velocity: 0.8,
-        };
-        assert_eq!(without(&[n(0.0), n(1.0), n(2.0)], &[0, 2]), vec![n(1.0)]);
-        let mut track = crate::session::Track::new(1, crate::session::Kind::Midi, "Keys".into());
+        }
+    }
+
+    /// A studio whose one MIDI clip (5) holds `notes`, and the roll open on it.
+    fn roll(notes: Vec<Note>) -> (Shared, PianoRoll) {
+        let mut track = Track::new(1, crate::session::Kind::Midi, "Keys".into());
         track.clips.push(Clip {
             id: 5,
             name: String::new(),
@@ -540,14 +555,27 @@ mod delete_tests {
             length: 4.0,
             fade_in: 0.0,
             fade_out: 0.0,
-            notes: vec![n(0.0), n(1.0)].into(),
+            notes: notes.into(),
             expression: Vec::new(),
             transpose: 0,
             detune: 0,
         });
-        let st = studio::test_shared(vec![track]);
         let mut roll = PianoRoll::default();
         roll.open(5);
+        (studio::test_shared(vec![track]), roll)
+    }
+
+    fn notes(st: &Shared) -> Vec<Note> {
+        studio::snapshot(st).tracks[0].clips[0].notes.to_vec()
+    }
+
+    #[test]
+    fn delete_takes_the_selected_notes_and_leaves_the_clip_alone_when_it_has_any() {
+        assert_eq!(
+            without(&[note(0.0), note(1.0), note(2.0)], &[0, 2]),
+            vec![note(1.0)]
+        );
+        let (st, mut roll) = roll(vec![note(0.0), note(1.0)]);
         assert!(
             !roll.delete_selection(&st, &studio::snapshot(&st)),
             "nothing selected: the arrangement's Delete runs"
@@ -557,11 +585,36 @@ mod delete_tests {
             roll.delete_selection(&st, &studio::snapshot(&st)),
             "notes selected: Delete is theirs"
         );
-        let s = studio::snapshot(&st);
         assert_eq!(
-            *s.tracks[0].clips[0].notes,
-            vec![n(0.0)],
+            notes(&st),
+            vec![note(0.0)],
             "only the selected note went; the clip stays"
         );
+    }
+
+    #[test]
+    fn quantize_is_a_command_that_snaps_the_selected_notes_or_every_note() {
+        use eframe::egui::{Event, InputState, Key, Modifiers};
+        let mut input = InputState::default();
+        input.events.push(Event::Key {
+            key: Key::U,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::COMMAND,
+        });
+        assert_eq!(
+            Keymap::defaults().pressed(&input, false),
+            vec![Command::Quantize],
+            "its chord is the keymap's, so it can be rebound"
+        );
+        let (st, mut roll) = roll(vec![note(0.1), note(1.3)]);
+        let (_, step) = grid(&studio::snapshot(&st).transport);
+        assert_eq!(step, 1.0);
+        roll.selected = vec![1];
+        roll.quantize(&st, &studio::snapshot(&st));
+        assert_eq!(notes(&st), vec![note(0.1), note(1.0)]);
+        roll.quantize(&st, &studio::snapshot(&st));
+        assert_eq!(notes(&st), vec![note(0.0), note(1.0)]);
     }
 }

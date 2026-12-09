@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use eframe::egui::{self, RichText};
 
 use super::{menu, template};
+use crate::keys::{Command, Keymap};
 use crate::studio::{self, Op, Shared, Snapshot};
 use crate::theme::*;
 
@@ -141,7 +142,13 @@ impl ProjectUi {
 
     /// Draw whatever dialog is open, follow the window's close button and
     /// keep the title current; returns an error to show.
-    pub fn show(&mut self, ctx: &egui::Context, s: &Snapshot, st: &Shared) -> Option<String> {
+    pub fn show(
+        &mut self,
+        ctx: &egui::Context,
+        s: &Snapshot,
+        st: &Shared,
+        keys: &Keymap,
+    ) -> Option<String> {
         let mut result = Ok(());
         let title = menu::title(&s.folder, s.dirty);
         if title != self.title {
@@ -196,7 +203,8 @@ impl ProjectUi {
             Some(ProjectDialog::SaveTemplate(mut name)) => {
                 let mut keep = true;
                 modal(ctx, "Save as Template", |ui| {
-                    ui.label(RichText::new("New projects can start from it (⌘N).").color(DIM));
+                    let from = keys.tip("New projects can start from it", Command::NewProject);
+                    ui.label(RichText::new(from + ".").color(DIM));
                     let field = ui.text_edit_singleline(&mut name);
                     field.request_focus();
                     let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));

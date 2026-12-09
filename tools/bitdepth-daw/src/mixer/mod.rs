@@ -18,6 +18,7 @@ use std::collections::HashMap;
 
 use eframe::egui::{self, pos2, Align, FontId, Layout, Rect, RichText, Sense, Stroke, Vec2};
 
+use crate::keys::{Command, Keymap};
 use crate::studio::{Meters, Shared, Snapshot};
 use crate::theme::*;
 use controls::toggle;
@@ -108,6 +109,7 @@ pub struct Ctx<'a> {
     /// Engine meters (post-fader peaks since the last frame).
     pub meters: &'a Meters,
     pub flash: Option<&'a str>,
+    pub keys: &'a Keymap,
 }
 
 /// Where each section of a strip sits.
@@ -287,8 +289,9 @@ impl Mixer {
         r.add_space(6.0);
         let devices = self.detail != Detail::Mixer;
         let mut back = false;
+        let faders = cx.keys.tip("Faders", Command::ToggleMixer);
         for (label, tip, flag) in [
-            ("Mixer", "Faders (⌘⌥M)", &mut self.show_mix),
+            ("Mixer", faders.as_str(), &mut self.show_mix),
             ("Sends", "Send levels", &mut self.show_sends),
             ("Inserts", "Plugin chains", &mut self.show_inserts),
             ("I/O", "In/out routing", &mut self.show_io),

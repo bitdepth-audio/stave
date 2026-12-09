@@ -184,6 +184,7 @@ impl Arrange {
                             s.selected == Some(t.id),
                             &mut self.naming,
                             st,
+                            cx.keys,
                             &mut acts,
                         );
                     }

@@ -8,6 +8,7 @@ use crate::plugins::AllLabels;
 use eframe::egui::{self, pos2, Align, Align2, FontId, Layout, Rect, Sense, Shape, Stroke, Vec2};
 
 use crate::automation::Param;
+use crate::keys::{Command, Keymap};
 use crate::session::{Kind, Track};
 use crate::studio::{self, Shared};
 use crate::theme::*;
@@ -98,6 +99,7 @@ pub fn track(
     selected: bool,
     naming: &mut Option<Naming>,
     st: &Shared,
+    keys: &Keymap,
     acts: &mut Vec<Act>,
 ) {
     let col = track_color(t);
@@ -133,7 +135,8 @@ pub fn track(
         ui.separator();
         {
             // Bounce in place and freeze render on their own thread; a refusal shows in the flash.
-            let r = if ui.button("Bounce in place (⌘B)").clicked() {
+            let bounce = keys.tip("Bounce in place", Command::BounceTrack);
+            let r = if ui.button(bounce).clicked() {
                 Some(studio::bounce(st, t.id).map(|_| ()))
             } else if ui
                 .button(if t.frozen.is_some() {
@@ -544,6 +547,7 @@ mod tests {
                         false,
                         &mut self.naming,
                         &self.st,
+                        &Keymap::defaults(),
                         &mut Vec::new(),
                     );
                 });

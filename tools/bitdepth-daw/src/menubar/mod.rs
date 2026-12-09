@@ -472,9 +472,11 @@ mod tests {
     fn every_command_has_exactly_one_menu_item() {
         let listed = commands(&tree());
         for (c, ..) in ALL {
-            assert_eq!(listed.iter().filter(|x| *x == c).count(), 1, "{c:?}");
+            // Quantize is the piano roll's own button, in no menu.
+            let items = usize::from(*c != Command::Quantize);
+            assert_eq!(listed.iter().filter(|x| *x == c).count(), items, "{c:?}");
         }
-        assert_eq!(listed.len(), ALL.len());
+        assert_eq!(listed.len(), ALL.len() - 1);
     }
 
     #[test]

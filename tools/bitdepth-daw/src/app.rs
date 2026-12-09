@@ -204,6 +204,8 @@ impl Studio {
             Command::About => self.about.open = !self.about.open,
             Command::Chat => self.chat.toggle(),
             Command::CheckForUpdates => self.updates.check_now(),
+            Command::Quantize if self.mixer.detail == Detail::Clip => self.piano.quantize(st, s),
+            Command::Quantize => {}
             Command::BounceTrack => {
                 r = selected
                     .ok_or_else(|| "select a track to bounce".to_string())
@@ -338,7 +340,7 @@ impl eframe::App for Studio {
         if let Some(e) = ctx.data_mut(|d| d.remove_temp::<String>(egui::Id::new("topbar.error"))) {
             self.flash = Some(e);
         }
-        if let Some(e) = self.projects.show(ctx, &s, &self.st) {
+        if let Some(e) = self.projects.show(ctx, &s, &self.st, &self.keys) {
             self.flash = Some(e);
         }
         if let Some(n) = self.admin.poll(&self.st, &mut self.browser) {
@@ -409,6 +411,7 @@ impl eframe::App for Studio {
             rec_db: self.meter,
             meters: &m,
             flash: self.flash.as_deref(),
+            keys: &self.keys,
         };
         // Drag the mixer's top edge to resize it (only the bar shows when every section is closed).
         let returns = s.tracks.iter().filter(|t| t.is_return()).count();
@@ -464,6 +467,7 @@ impl eframe::App for Studio {
             || self.admin.asking()
             || self.develop.open
             || s.strip_view.is_some();
+        let mut fired = None;
         let docked = panel
             .show(ctx, |ui| {
                 self.mixer.show(ui, &s, &self.st, &cx);
@@ -473,7 +477,7 @@ impl eframe::App for Studio {
                     full.max,
                 );
                 match self.mixer.detail {
-                    Detail::Clip => self.piano.show(ui, body, &s, &self.st),
+                    Detail::Clip => fired = self.piano.show(ui, body, &s, &self.st, &self.keys),
                     Detail::Effects => self.mixer.effects(ui, body, &s, &self.st),
                     _ => {}
                 }
@@ -500,7 +504,7 @@ impl eframe::App for Studio {
             .frame(egui::Frame::none().fill(GROUND))
             .show(ctx, |ui| self.arrange.show(ui, &s, &self.st, &acx))
             .inner;
-        if let Some(c) = added {
+        for c in fired.into_iter().chain(added) {
             self.run(c, &s);
         }
         if std::mem::take(&mut self.arrange.stop_following) {

@@ -152,7 +152,7 @@ impl TopBar {
             &mut centre,
             s.activity.is_playing(),
             TEAL,
-            "Play / stop (Space)",
+            &keys.tip("Play / stop", Command::PlayStop),
             paint_play,
         ) {
             fired.push(Run(Command::PlayStop));
@@ -164,7 +164,7 @@ impl TopBar {
             &mut centre,
             s.activity.is_recording(),
             RED,
-            "Record onto armed tracks (R)",
+            &keys.tip("Record onto armed tracks", Command::Record),
             paint_record,
         ) {
             fired.push(Run(Command::Record));
@@ -247,7 +247,7 @@ impl TopBar {
             &mut right,
             self.draw,
             AMBER,
-            "Draw mode (B): paint automation steps on the grid",
+            &(keys.tip("Draw mode", Command::DrawMode) + ": paint automation steps on the grid"),
             paint_pencil,
         ) {
             fired.push(Run(Command::DrawMode));

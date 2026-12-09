@@ -61,6 +61,7 @@ commands! {
     FreezeTrack "Freeze Track" "cmd+shift+f";
     Quit "Quit Bloom" "cmd+q";
     Develop "Develop plugins…" "cmd+alt+d";
+    Quantize "Quantize" "cmd+u";
     AutomationArm "Automation Arm";
     ReenableAutomation "Re-enable Automation";
     SaveAsTemplate "Save as Template…";
@@ -310,6 +311,14 @@ impl Keymap {
     /// The first binding for `command`, if it has one.
     pub fn binding(&self, command: Command) -> Option<&Binding> {
         self.bindings.iter().find(|b| b.command == command)
+    }
+
+    /// `text` with `command`'s chord after it, for a tooltip: "Solo (S)".
+    pub fn tip(&self, text: &str, command: Command) -> String {
+        match self.binding(command) {
+            Some(b) => format!("{text} ({})", b.label()),
+            None => text.to_string(),
+        }
     }
 
     pub fn label(&self, command: Command) -> String {
