@@ -57,3 +57,15 @@ fn the_reference_adds_in_four_partials() {
     assert_eq!(portable::dot4(&x, &taps).to_bits(), expected.to_bits());
     assert_eq!(portable::dot4(&[], &[]).to_bits(), 0.0f32.to_bits());
 }
+
+/// A level runs its closure, and the baseline is the baseline.
+#[test]
+fn levels_run_their_closure() {
+    let x = values(5, 64);
+    let sum = |level: Level| level.run(|| x.iter().map(|v| v * 3.0).sum::<f32>());
+    let wide = Level::detect();
+    assert_eq!(sum(wide).to_bits(), sum(Level::BASELINE).to_bits());
+    assert!(!Level::BASELINE.is_wide());
+    #[cfg(not(target_arch = "x86_64"))]
+    assert!(!wide.is_wide());
+}
