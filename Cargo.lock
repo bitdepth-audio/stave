@@ -479,7 +479,9 @@ dependencies = [
  "clap-sys",
  "raw-window-handle 0.6.2",
  "stave-host",
+ "stave-tilt-vst3",
  "stave-vst3-sys",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

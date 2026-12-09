@@ -1,5 +1,6 @@
 //! A CLAP editor through the plugin's `clap.gui` extension: `create`
-//! (embedded, `cocoa`), `get_size`, `set_parent`, then `show`/`hide` as
+//! (embedded, through the platform's window API), `get_size`,
+//! `set_parent`, then `show`/`hide` as
 //! it becomes visible, and `destroy` on teardown — before the plugin
 //! instance goes (the [`Editor`](crate::Editor)'s owner keeps it alive
 //! past it).
@@ -9,14 +10,12 @@
 //! editor keeps the size it opened at.
 
 use std::cell::Cell;
+use std::ffi::CStr;
 use std::ptr;
 
-use clap_sys::ext::gui::{
-    clap_plugin_gui, clap_window, clap_window_handle, CLAP_EXT_GUI, CLAP_WINDOW_API_COCOA,
-};
+use clap_sys::ext::gui::{clap_plugin_gui, clap_window, CLAP_EXT_GUI};
 use clap_sys::plugin::clap_plugin;
 
-use super::appkit::Id;
 use crate::EditorError;
 
 /// A plugin's created GUI (see the module).
@@ -24,7 +23,7 @@ pub(crate) struct ClapGui {
     plugin: *const clap_plugin,
     /// The plugin's `clap.gui`, alive as long as the plugin.
     gui: *const clap_plugin_gui,
-    size: (f64, f64),
+    size: Cell<(f64, f64)>,
     shown: Cell<bool>,
 }
 
@@ -39,12 +38,17 @@ macro_rules! entry {
 }
 
 impl ClapGui {
-    /// Create `plugin`'s embedded `cocoa` GUI and read its size.
+    /// Create `plugin`'s GUI, embedded through window API `api`
+    /// (`CLAP_WINDOW_API_COCOA`, `CLAP_WINDOW_API_WIN32`), and read its
+    /// size.
     ///
     /// # Safety
     /// `plugin` is a live, initialised CLAP plugin; main thread only
     /// (the thread the host's `thread-check` calls main).
-    pub unsafe fn create(plugin: *const clap_plugin) -> Result<Self, EditorError> {
+    pub unsafe fn create(
+        plugin: *const clap_plugin,
+        api: &'static CStr,
+    ) -> Result<Self, EditorError> {
         if plugin.is_null() {
             return Err(EditorError::Null);
         }
@@ -56,12 +60,12 @@ impl ClapGui {
         };
         // SAFETY: as above: null or a live struct.
         let gui = unsafe { gui.as_ref() }.ok_or(EditorError::NoEditor)?;
-        let api = CLAP_WINDOW_API_COCOA.as_ptr();
+        let api = api.as_ptr();
         // SAFETY: the plugin's own GUI calls, on the main thread, with
         // a nul-terminated API name.
         unsafe {
             if !entry!(gui, is_api_supported)?(plugin, api, false) {
-                return Err(EditorError::NoCocoa);
+                return Err(EditorError::NoEmbedding);
             }
             if !entry!(gui, create)?(plugin, api, false) {
                 return Err(EditorError::Refused {
@@ -71,19 +75,15 @@ impl ClapGui {
             }
         }
         // From here `Drop` destroys what `create` made.
-        let mut editor = ClapGui {
+        let editor = ClapGui {
             plugin,
             gui: ptr::from_ref(gui),
-            size: (0.0, 0.0),
+            size: Cell::new((0.0, 0.0)),
             shown: Cell::new(false),
         };
-        let (mut w, mut h) = (0u32, 0u32);
-        // SAFETY: the created GUI; valid out-params.
-        let sized = unsafe { entry!(gui, get_size)?(plugin, &mut w, &mut h) };
-        if !sized || w == 0 || h == 0 {
+        if !editor.measure() {
             return Err(EditorError::EmptySize);
         }
-        editor.size = (f64::from(w), f64::from(h));
         Ok(editor)
     }
 
@@ -93,27 +93,39 @@ impl ClapGui {
         unsafe { &*self.gui }
     }
 
-    /// Embed the GUI in `parent`.
+    /// The size the GUI reports now, kept as the editor's size. False
+    /// (and the size kept) when it reports none.
+    pub fn measure(&self) -> bool {
+        let Some(get_size) = self.gui().get_size else {
+            return false;
+        };
+        let (mut w, mut h) = (0u32, 0u32);
+        // SAFETY: the created GUI; valid out-params; main thread.
+        let sized = unsafe { get_size(self.plugin, &mut w, &mut h) };
+        if !sized || w == 0 || h == 0 {
+            return false;
+        }
+        self.size.set((f64::from(w), f64::from(h)));
+        true
+    }
+
+    /// Embed the GUI in `window`'s parent.
     ///
     /// # Safety
-    /// `parent` is a live NSView that outlives this value; main thread.
-    pub unsafe fn attach(&self, parent: Id) -> Result<(), EditorError> {
-        let window = clap_window {
-            api: CLAP_WINDOW_API_COCOA.as_ptr(),
-            specific: clap_window_handle { cocoa: parent },
-        };
-        // SAFETY: the created GUI; a `cocoa` window carrying the
-        // caller's live NSView.
-        let ok = unsafe { entry!(self.gui(), set_parent)?(self.plugin, &window) };
+    /// `window` carries a live native parent of the API the GUI was
+    /// created for, which outlives this value; main thread.
+    pub unsafe fn attach(&self, window: &clap_window) -> Result<(), EditorError> {
+        // SAFETY: the created GUI; the caller's live parent.
+        let ok = unsafe { entry!(self.gui(), set_parent)?(self.plugin, window) };
         ok.then_some(()).ok_or(EditorError::Refused {
             call: "clap.gui.set_parent",
             result: 0,
         })
     }
 
-    /// Points, as `get_size` reported at open.
+    /// The host's unit, as `get_size` last reported.
     pub fn size(&self) -> (f64, f64) {
-        self.size
+        self.size.get()
     }
 
     /// `show` / `hide` on a change, so a hidden GUI can stop drawing.
@@ -130,6 +142,24 @@ impl ClapGui {
             // SAFETY: the created, parented GUI; main thread.
             unsafe { call(self.plugin) };
         }
+    }
+}
+
+#[cfg(windows)]
+impl ClapGui {
+    /// Ask the GUI to draw at `scale` device pixels per point
+    /// (`set_scale`) and take the size it then reports. False when it
+    /// refuses (a GUI that reads the system's scale itself).
+    pub fn set_scale(&self, scale: f64) -> bool {
+        let Some(set_scale) = self.gui().set_scale else {
+            return false;
+        };
+        // SAFETY: the created GUI; main thread.
+        if !unsafe { set_scale(self.plugin, scale) } {
+            return false;
+        }
+        self.measure();
+        true
     }
 }
 

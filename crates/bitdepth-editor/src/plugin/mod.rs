@@ -1,0 +1,76 @@
+//! The plugin's half of an editor, the same on every platform that
+//! embeds: a VST3 `IPlugView` or a CLAP `clap.gui`, created, attached to
+//! a native parent the platform's [`Editor`](crate::Editor) owns, and
+//! torn down in the format's order when dropped.
+//!
+//! Sizes are in the host's unit for the platform: points on macOS,
+//! device pixels on Windows (both formats say so).
+//!
+//! ```text
+//! vst3.rs  IEditController → IPlugView, and the host's IPlugFrame
+//! clap.rs  clap.gui: create / set_parent / show / hide / destroy
+//! ```
+
+mod clap;
+mod vst3;
+
+pub(crate) use self::clap::ClapGui;
+pub(crate) use self::vst3::Vst3View;
+
+/// A created editor of either format; dropping it detaches it from its
+/// parent, so it goes before the parent does.
+pub(crate) enum Plugin {
+    Vst3(Vst3View),
+    Clap(ClapGui),
+}
+
+impl Plugin {
+    /// The editor's size now, in the host's unit.
+    pub fn size(&self) -> (f64, f64) {
+        match self {
+            Plugin::Vst3(v) => v.size(),
+            Plugin::Clap(c) => c.size(),
+        }
+    }
+
+    /// Whether the plugin resized itself since the last call (VST3
+    /// `IPlugFrame::resizeView`; a CLAP editor keeps its size).
+    pub fn take_resized(&self) -> bool {
+        match self {
+            Plugin::Vst3(v) => v.take_resized(),
+            Plugin::Clap(_) => false,
+        }
+    }
+
+    /// Tell a CLAP GUI it is shown or hidden (a VST3 view follows its
+    /// parent).
+    pub fn set_shown(&self, shown: bool) {
+        if let Plugin::Clap(gui) = self {
+            gui.set_shown(shown);
+        }
+    }
+}
+
+/// Where sizes are device pixels the host says the scale: the plugin
+/// draws at it and its size follows.
+#[cfg(windows)]
+impl Plugin {
+    /// Ask the plugin to draw at `scale` device pixels per point (VST3
+    /// `IPlugViewContentScaleSupport`, CLAP `set_scale`). False when it
+    /// has no such call or refuses: it keeps its own scale.
+    pub fn set_scale(&self, scale: f64) -> bool {
+        match self {
+            Plugin::Vst3(v) => v.set_scale(scale),
+            Plugin::Clap(c) => c.set_scale(scale),
+        }
+    }
+
+    /// Read the size again from the plugin (it may follow a scale or the
+    /// parent it was attached to). False when it reports none.
+    pub fn measure(&self) -> bool {
+        match self {
+            Plugin::Vst3(v) => v.measure(),
+            Plugin::Clap(c) => c.measure(),
+        }
+    }
+}

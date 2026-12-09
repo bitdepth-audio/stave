@@ -1,13 +1,13 @@
-//! A VST3 editor: `IEditController::createView("editor")`, attached as
-//! an `NSView` child, with a host [`PlugFrame`] so the plugin can ask to
-//! resize.
+//! A VST3 editor: `IEditController::createView("editor")`, attached to
+//! a native parent of the platform's type (`NSView`, `HWND`), with a
+//! host [`PlugFrame`] so the plugin can ask to resize.
 //!
 //! Spec order: `setFrame` before `attached`; on teardown `removed`,
 //! `setFrame(null)`, then the view and controller references go. All
 //! of it runs before the plugin instance is released (the
 //! [`Editor`](crate::Editor)'s owner keeps the instance alive past it).
 
-use std::ffi::c_void;
+use std::ffi::{c_void, CStr};
 use std::ptr;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
@@ -17,7 +17,6 @@ use stave_vst3_sys::{
     K_RESULT_OK, K_RESULT_TRUE,
 };
 
-use super::appkit::Id;
 use crate::EditorError;
 
 /// The `FUnknown` prefix every VST3 vtable starts with.
@@ -97,20 +96,9 @@ impl Vst3View {
             frame: PlugFrame::new(),
             attached: false,
         };
-        let mut rect = ViewRect {
-            left: 0,
-            top: 0,
-            right: 0,
-            bottom: 0,
-        };
-        // SAFETY: `createView` returns an `IPlugView` it handed us one
-        // reference to; `rect` is a valid out-param.
-        unsafe { (editor.view_vtbl().get_size)(view, &mut rect) };
-        let (w, h) = size_of(&rect);
-        if w <= 0 || h <= 0 {
+        if !editor.measure() {
             return Err(EditorError::EmptySize);
         }
-        editor.frame().store(w, h);
         // SAFETY: the live view; the frame outlives the view's use of it
         // (it is refcounted, and `Drop` clears it before releasing ours).
         let res = unsafe { (editor.view_vtbl().set_frame)(view, editor.frame.cast()) };
@@ -133,13 +121,39 @@ impl Vst3View {
         unsafe { &*self.frame }
     }
 
-    /// Attach the view into `parent`.
+    /// The size the view reports now, kept as the editor's size. False
+    /// (and the size kept) when it reports none.
+    pub fn measure(&self) -> bool {
+        let mut rect = ViewRect {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
+        // SAFETY: the live `IPlugView` this owns a reference to; `rect`
+        // is a valid out-param.
+        unsafe { (self.view_vtbl().get_size)(self.view, &mut rect) };
+        let (w, h) = size_of(&rect);
+        if w <= 0 || h <= 0 {
+            return false;
+        }
+        self.frame().store(w, h);
+        true
+    }
+
+    /// Attach the view into `parent`, a native view of type `platform`
+    /// (`kPlatformTypeNSView`, `kPlatformTypeHWND`).
     ///
     /// # Safety
-    /// `parent` is a live NSView that outlives this value; main thread.
-    pub unsafe fn attach(&mut self, parent: Id) -> Result<(), EditorError> {
-        // SAFETY: the live view; the caller's live NSView.
-        let res = unsafe { (self.view_vtbl().attached)(self.view, parent, c"NSView".as_ptr()) };
+    /// `parent` is a live view of that type that outlives this value;
+    /// main thread.
+    pub unsafe fn attach(
+        &mut self,
+        parent: *mut c_void,
+        platform: &'static CStr,
+    ) -> Result<(), EditorError> {
+        // SAFETY: the live view; the caller's live parent of this type.
+        let res = unsafe { (self.view_vtbl().attached)(self.view, parent, platform.as_ptr()) };
         if res != K_RESULT_OK {
             return Err(EditorError::Refused {
                 call: "IPlugView::attached",
@@ -150,8 +164,8 @@ impl Vst3View {
         Ok(())
     }
 
-    /// The view's size in points (its latest `resizeView`, else
-    /// `getSize` at open).
+    /// The view's size in the host's unit (its latest `resizeView`,
+    /// else the last `getSize`).
     pub fn size(&self) -> (f64, f64) {
         let (w, h) = self.frame().load();
         (f64::from(w), f64::from(h))
@@ -160,6 +174,47 @@ impl Vst3View {
     /// Whether the plugin resized itself since the last call.
     pub fn take_resized(&self) -> bool {
         self.frame().resized.swap(false, Ordering::Relaxed)
+    }
+}
+
+#[cfg(windows)]
+impl Vst3View {
+    /// Ask the view to draw at `scale` device pixels per point
+    /// (`IPlugViewContentScaleSupport`), and take the size it then
+    /// reports as the editor's (not as a resize of the plugin's own).
+    /// False when the view has no such interface or refuses.
+    pub fn set_scale(&self, scale: f64) -> bool {
+        use stave_vst3_sys::{
+            IPlugViewContentScaleSupportVtbl, IID_IPLUG_VIEW_CONTENT_SCALE_SUPPORT,
+        };
+        let mut support: *mut c_void = ptr::null_mut();
+        // SAFETY: the live view's own `queryInterface`.
+        let found = unsafe {
+            (vtbl::<UnknownVtbl>(self.view).query_interface)(
+                self.view,
+                &IID_IPLUG_VIEW_CONTENT_SCALE_SUPPORT,
+                &mut support,
+            )
+        };
+        if found != K_RESULT_OK || support.is_null() {
+            return false;
+        }
+        let support = support.cast::<FUnknown>();
+        // SAFETY: a successful query hands over one reference to an
+        // `IPlugViewContentScaleSupport`, released after the call.
+        let res =
+            unsafe {
+                let res = (vtbl::<IPlugViewContentScaleSupportVtbl>(support)
+                    .set_content_scale_factor)(support, scale as f32);
+                release(support);
+                res
+            };
+        if res != K_RESULT_OK {
+            return false;
+        }
+        self.measure();
+        self.frame().resized.store(false, Ordering::Relaxed);
+        true
     }
 }
 
@@ -314,6 +369,118 @@ mod tests {
             );
             assert!(out.is_null());
             assert_eq!(frame_release(unknown), 1, "the query's reference");
+            assert_eq!(frame_release(unknown), 0, "freed");
+        }
+    }
+
+    /// A view that only records the `onSize` its frame answers with.
+    #[repr(C)]
+    struct SizedView {
+        vtbl: *const IPlugViewVtbl,
+        sized: std::cell::Cell<Option<(i32, i32)>>,
+    }
+
+    unsafe extern "C" fn no_interface(
+        _: *mut FUnknown,
+        _: *const Tuid,
+        _: *mut *mut c_void,
+    ) -> Tresult {
+        K_NO_INTERFACE
+    }
+    unsafe extern "C" fn one(_: *mut FUnknown) -> u32 {
+        1
+    }
+    unsafe extern "C" fn ok(_: *mut FUnknown) -> Tresult {
+        K_RESULT_OK
+    }
+    unsafe extern "C" fn ok_type(_: *mut FUnknown, _: stave_vst3_sys::FidString) -> Tresult {
+        K_RESULT_OK
+    }
+    unsafe extern "C" fn ok_parent(
+        _: *mut FUnknown,
+        _: *mut c_void,
+        _: stave_vst3_sys::FidString,
+    ) -> Tresult {
+        K_RESULT_OK
+    }
+    unsafe extern "C" fn ok_wheel(_: *mut FUnknown, _: f32) -> Tresult {
+        K_RESULT_OK
+    }
+    unsafe extern "C" fn ok_key(_: *mut FUnknown, _: i16, _: i16, _: i16) -> Tresult {
+        K_RESULT_OK
+    }
+    unsafe extern "C" fn ok_rect(_: *mut FUnknown, _: *mut ViewRect) -> Tresult {
+        K_RESULT_OK
+    }
+    unsafe extern "C" fn ok_focus(_: *mut FUnknown, _: stave_vst3_sys::TBool) -> Tresult {
+        K_RESULT_OK
+    }
+    unsafe extern "C" fn ok_frame(_: *mut FUnknown, _: *mut FUnknown) -> Tresult {
+        K_RESULT_OK
+    }
+    unsafe extern "C" fn record_size(this: *mut FUnknown, size: *mut ViewRect) -> Tresult {
+        // SAFETY: `this` is the test's `SizedView`; `size` the frame's rect.
+        unsafe { (*this.cast::<SizedView>()).sized.set(Some(size_of(&*size))) };
+        K_RESULT_OK
+    }
+
+    static SIZED_VIEW_VTBL: IPlugViewVtbl = IPlugViewVtbl {
+        query_interface: no_interface,
+        add_ref: one,
+        release: one,
+        is_platform_type_supported: ok_type,
+        attached: ok_parent,
+        removed: ok,
+        on_wheel: ok_wheel,
+        on_key_down: ok_key,
+        on_key_up: ok_key,
+        get_size: ok_rect,
+        on_size: record_size,
+        on_focus: ok_focus,
+        set_frame: ok_frame,
+        can_resize: ok,
+        check_size_constraint: ok_rect,
+    };
+
+    #[test]
+    fn a_view_that_asks_for_a_size_gets_it_and_the_app_hears_once() {
+        let view = SizedView {
+            vtbl: &SIZED_VIEW_VTBL,
+            sized: std::cell::Cell::new(None),
+        };
+        let view_ptr = ptr::from_ref(&view).cast_mut().cast::<FUnknown>();
+        let f = PlugFrame::new();
+        let unknown = f.cast::<FUnknown>();
+        let rect = |w, h| ViewRect {
+            left: 10,
+            top: 20,
+            right: 10 + w,
+            bottom: 20 + h,
+        };
+        // SAFETY: the frame we just made, one reference held; a live view.
+        unsafe {
+            (*f).store(400, 300);
+            assert_eq!(
+                frame_resize_view(unknown, view_ptr, &mut rect(640, 480)),
+                K_RESULT_TRUE
+            );
+            assert_eq!(
+                (*f).load(),
+                (640, 480),
+                "the editor's size is the asked one"
+            );
+            assert_eq!(view.sized.take(), Some((640, 480)), "answered with onSize");
+            assert!((*f).resized.swap(false, Ordering::Relaxed), "told once");
+            assert!(!(*f).resized.load(Ordering::Relaxed));
+
+            assert_eq!(
+                frame_resize_view(unknown, view_ptr, &mut rect(0, 480)),
+                K_INVALID_ARGUMENT,
+                "an empty size is refused"
+            );
+            assert_eq!((*f).load(), (640, 480));
+            assert_eq!(view.sized.take(), None);
+            assert!(!(*f).resized.load(Ordering::Relaxed));
             assert_eq!(frame_release(unknown), 0, "freed");
         }
     }

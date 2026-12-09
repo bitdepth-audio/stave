@@ -1,7 +1,9 @@
-//! The placement math, pure (no AppKit): where the clip container and
-//! the plugin's view go for a requested rect, a clip rect and the
-//! window's height. Apps work top-left and y down (egui); AppKit's
-//! default (unflipped) views put the origin bottom-left, y up.
+//! The placement math, pure (no AppKit, no Win32): where the clip
+//! container and the plugin's view go for a requested rect, a clip rect
+//! and the window's height. Apps work in points, top-left and y down
+//! (egui); AppKit's default (unflipped) views put the origin
+//! bottom-left, y up; Win32 child windows keep the top-left origin and
+//! are placed in device pixels.
 
 /// A rectangle in points. Unless a doc says otherwise it is in window
 /// coordinates as apps use them: origin at the window content's
@@ -101,9 +103,135 @@ pub(crate) fn frames(at: Rect, clip: Option<Rect>, window_h: f64) -> Option<Fram
     })
 }
 
+/// A rectangle in device pixels, top-left origin, y down.
+#[cfg(any(windows, test))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct PixelRect {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+}
+
+/// The two Win32 child windows one placement sets (only the Windows
+/// editor places windows).
+#[cfg(any(windows, test))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Windows {
+    /// The clip container in the parent's client area: the visible part.
+    pub clip: PixelRect,
+    /// The plugin's host window inside the clip container, at the
+    /// plugin's own size (so it is offset by whatever is cut away).
+    pub view: PixelRect,
+}
+
+/// Where the clip container and the host window go to show an editor
+/// `size` device pixels large at `at`, cut to `clip` (`None`: uncut), in
+/// a window drawn at `scale` device pixels per point. `None` when
+/// nothing of it is visible.
+#[cfg(any(windows, test))]
+pub(crate) fn windows(
+    at: Rect,
+    clip: Option<Rect>,
+    scale: f64,
+    size: (i32, i32),
+) -> Option<Windows> {
+    let visible = at.intersect(clip.unwrap_or(at))?;
+    let px = |points: f64| (points * scale).round() as i32;
+    let (left, top) = (px(visible.x), px(visible.y));
+    let (w, h) = (px(visible.right()) - left, px(visible.bottom()) - top);
+    (w > 0 && h > 0).then_some(Windows {
+        clip: PixelRect {
+            x: left,
+            y: top,
+            w,
+            h,
+        },
+        view: PixelRect {
+            x: px(at.x) - left,
+            y: px(at.y) - top,
+            w: size.0,
+            h: size.1,
+        },
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn windows_are_placed_in_device_pixels_from_the_top_left() {
+        let w = windows(Rect::new(10.0, 20.0, 400.0, 300.0), None, 1.5, (600, 450)).unwrap();
+        assert_eq!(
+            w.clip,
+            PixelRect {
+                x: 15,
+                y: 30,
+                w: 600,
+                h: 450
+            }
+        );
+        assert_eq!(
+            w.view,
+            PixelRect {
+                x: 0,
+                y: 0,
+                w: 600,
+                h: 450
+            }
+        );
+    }
+
+    #[test]
+    fn a_window_cut_on_the_left_and_top_shifts_inside_its_container() {
+        // A dock from (100, 150); the view starts 150 points left of it
+        // and 50 above.
+        let dock = Rect::new(100.0, 150.0, 800.0, 500.0);
+        let w = windows(
+            Rect::new(-50.0, 100.0, 400.0, 300.0),
+            Some(dock),
+            2.0,
+            (800, 600),
+        )
+        .unwrap();
+        assert_eq!(
+            w.clip,
+            PixelRect {
+                x: 200,
+                y: 300,
+                w: 500,
+                h: 500
+            }
+        );
+        assert_eq!(
+            w.view,
+            PixelRect {
+                x: -300,
+                y: -100,
+                w: 800,
+                h: 600
+            }
+        );
+    }
+
+    #[test]
+    fn a_window_larger_than_its_placement_is_cut_to_the_placement() {
+        // A plugin that keeps its own scale: 400 × 300 pixels shown in a
+        // 200 × 150 point placement at 1 px/pt.
+        let w = windows(Rect::new(0.0, 0.0, 200.0, 150.0), None, 1.0, (400, 300)).unwrap();
+        assert_eq!((w.clip.w, w.clip.h), (200, 150));
+        assert_eq!((w.view.w, w.view.h), (400, 300));
+    }
+
+    #[test]
+    fn a_window_outside_the_clip_or_under_a_pixel_is_not_placed() {
+        let dock = Rect::new(0.0, 0.0, 300.0, 300.0);
+        let out = Rect::new(400.0, 0.0, 100.0, 100.0);
+        assert_eq!(windows(out, Some(dock), 1.0, (100, 100)), None);
+        let sliver = Rect::new(0.0, 0.0, 0.2, 100.0);
+        assert_eq!(windows(sliver, None, 1.0, (100, 100)), None);
+    }
 
     #[test]
     fn intersect_is_the_overlap_or_nothing() {

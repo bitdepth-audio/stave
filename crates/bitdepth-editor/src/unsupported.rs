@@ -1,6 +1,6 @@
-//! [`Editor`] off macOS: never opens. Embedding there waits on a native
-//! child window of the app's surface (an HWND, an X11 window); the API
-//! is the same, so apps build everywhere and show no editor.
+//! [`Editor`] where embedding is not built (Linux): never opens. An X11
+//! editor lives on the host's run loop, which no host here offers yet;
+//! the API is the same, so apps build everywhere and show no editor.
 
 use std::ffi::c_void;
 
@@ -8,10 +8,10 @@ use stave_vst3_sys::FUnknown;
 
 use crate::{EditorError, Rect};
 
-/// Never constructed off macOS (see the macOS docs for the API).
+/// Never constructed here (see the macOS docs for the API).
 pub struct Editor {
     _never: std::convert::Infallible,
-    /// Not `Send`, as on macOS.
+    /// Not `Send`, as where it opens.
     _main_thread: std::marker::PhantomData<*mut ()>,
 }
 

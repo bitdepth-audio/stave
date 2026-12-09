@@ -13,39 +13,20 @@
 //!
 //! ```text
 //! appkit.rs  the typed objc_msgSend calls; View, one owned NSView
-//! vst3.rs    IEditController → IPlugView, and the host's IPlugFrame
-//! clap.rs    clap.gui: create / set_parent / show / hide / destroy
 //! ```
 
 mod appkit;
-mod clap;
-mod vst3;
 
 use std::cell::Cell;
 use std::ffi::c_void;
 
+use clap_sys::ext::gui::{clap_window, clap_window_handle, CLAP_WINDOW_API_COCOA};
 use stave_vst3_sys::FUnknown;
 
 use self::appkit::View;
-use self::clap::ClapGui;
-use self::vst3::Vst3View;
 use crate::geometry::{self, Frames, Rect};
+use crate::plugin::{ClapGui, Plugin, Vst3View};
 use crate::EditorError;
-
-/// The plugin's half of an editor; dropped first (see [`Editor`]).
-enum Plugin {
-    Vst3(Vst3View),
-    Clap(ClapGui),
-}
-
-impl Plugin {
-    fn size(&self) -> (f64, f64) {
-        match self {
-            Plugin::Vst3(v) => v.size(),
-            Plugin::Clap(c) => c.size(),
-        }
-    }
-}
 
 /// A hosted plugin's own editor, embedded in an app window.
 ///
@@ -91,7 +72,7 @@ impl Editor {
         // SAFETY: the caller's contract.
         let (host, clip) = unsafe { Self::views(parent, view.size()) };
         // SAFETY: `host` lives as long as the editor (field order).
-        unsafe { view.attach(host.as_ptr())? };
+        unsafe { view.attach(host.as_ptr(), c"NSView")? };
         Ok(Self::new(Plugin::Vst3(view), host, clip))
     }
 
@@ -114,11 +95,17 @@ impl Editor {
             return Err(EditorError::Null);
         }
         // SAFETY: the caller's contract.
-        let gui = unsafe { ClapGui::create(plugin)? };
+        let gui = unsafe { ClapGui::create(plugin, CLAP_WINDOW_API_COCOA)? };
         // SAFETY: the caller's contract.
         let (host, clip) = unsafe { Self::views(parent, gui.size()) };
+        let window = clap_window {
+            api: CLAP_WINDOW_API_COCOA.as_ptr(),
+            specific: clap_window_handle {
+                cocoa: host.as_ptr(),
+            },
+        };
         // SAFETY: `host` lives as long as the editor (field order).
-        unsafe { gui.attach(host.as_ptr())? };
+        unsafe { gui.attach(&window)? };
         Ok(Self::new(Plugin::Clap(gui), host, clip))
     }
 
@@ -160,10 +147,7 @@ impl Editor {
     /// `IPlugFrame::resizeView`), so an app can re-lay out; `None`
     /// otherwise. [`size`](Self::size) always has the current size.
     pub fn take_resize(&self) -> Option<(f64, f64)> {
-        match &self.plugin {
-            Plugin::Vst3(v) => v.take_resized().then(|| v.size()),
-            Plugin::Clap(_) => None,
-        }
+        self.plugin.take_resized().then(|| self.plugin.size())
     }
 
     /// Show the editor at `at` (window points, top-left origin, y down
@@ -192,7 +176,7 @@ impl Editor {
             if self.placed.take().is_some() {
                 self.clip.set_hidden(true);
             }
-            self.show(false);
+            self.plugin.set_shown(false);
             return;
         };
         let size = self.size();
@@ -206,13 +190,7 @@ impl Editor {
             self.host.set_bounds_size(size);
             self.placed.set(placed);
         }
-        self.show(true);
-    }
-
-    fn show(&self, shown: bool) {
-        if let Plugin::Clap(gui) = &self.plugin {
-            gui.set_shown(shown);
-        }
+        self.plugin.set_shown(true);
     }
 
     /// The visible part of the editor on screen, in global points from
