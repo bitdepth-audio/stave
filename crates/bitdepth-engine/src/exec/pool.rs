@@ -2,13 +2,17 @@
 
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crossbeam_utils::CachePadded;
 
 use super::fan_out::FanOut;
 use super::parker::Parker;
 use crate::Schedule;
+
+/// How long [`PoolShared::rehook`] gives the workers to run a start hook
+/// (thread policy and workgroup calls: microseconds) before it panics.
+const HOOKS_WITHIN: Duration = Duration::from_secs(10);
 
 /// The start hook every pool worker runs (see [`super::ThreadHooks`]).
 pub(crate) type Hook = Arc<dyn Fn(usize) + Send + Sync>;
@@ -69,17 +73,36 @@ impl PoolShared {
     /// Install `hook` as a new generation, wake every worker and wait
     /// until each has run it. Call only while no block runs. Waits for
     /// the previous generation first, so `hooked` counts one generation.
+    ///
+    /// # Panics
+    /// If the workers have not all run a generation's hook within
+    /// [`HOOKS_WITHIN`]: one of them is stuck or dead, and waiting longer
+    /// would hang the device switch without a word.
     pub(crate) fn rehook(&self, hook: Hook) {
-        self.wait_hooked();
+        self.wait_hooked(HOOKS_WITHIN);
+        self.install(hook);
+        self.wait_hooked(HOOKS_WITHIN);
+    }
+
+    /// Make `hook` the next generation and wake every worker. The
+    /// generation moves before the sequence: a worker reads them in the
+    /// other order (see `worker_loop`), so it cannot sleep through one.
+    pub(super) fn install(&self, hook: Hook) {
         *self.hook.lock().unwrap_or_else(|e| e.into_inner()) = hook;
         self.hooked.store(0, Ordering::SeqCst);
         self.hook_gen.fetch_add(1, Ordering::SeqCst);
         self.parker.wake_all();
-        self.wait_hooked();
     }
 
-    fn wait_hooked(&self) {
+    fn wait_hooked(&self, within: Duration) {
+        let give_up = Instant::now() + within;
         while !self.hooks_done() {
+            assert!(
+                Instant::now() < give_up,
+                "{} of {} engine workers ran their start hook within {within:?}",
+                self.hooked.load(Ordering::Acquire),
+                self.workers,
+            );
             std::thread::sleep(Duration::from_micros(200));
         }
     }
@@ -96,5 +119,20 @@ impl PoolShared {
         while self.in_block.load(Ordering::SeqCst) != 0 {
             std::hint::spin_loop();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use super::PoolShared;
+
+    /// One worker that never starts: the wait says so instead of hanging.
+    #[test]
+    #[should_panic(expected = "0 of 1 engine workers ran their start hook within 20ms")]
+    fn waiting_for_hooks_that_never_run_panics() {
+        PoolShared::new(1, Arc::new(|_| {})).wait_hooked(Duration::from_millis(20));
     }
 }

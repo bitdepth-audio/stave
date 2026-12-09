@@ -45,8 +45,12 @@ fn worker_loop(sh: &PoolShared, me: usize, mut scratch: Scratch) {
     let _ftz = FlushToZero::engage();
     let mut ran = 0;
     loop {
-        rehook_if_needed(sh, me, &mut ran);
+        // The sequence before the hook generation: `install` moves the
+        // generation and then the sequence. Read the other way round, a
+        // new generation landing between the two reads was missed (old
+        // generation, new sequence) and the worker slept on it.
         let seen = sh.parker.seq();
+        rehook_if_needed(sh, me, &mut ran);
         if sh.shutdown.load(Ordering::Relaxed) {
             return;
         }
@@ -68,5 +72,40 @@ fn worker_loop(sh: &PoolShared, me: usize, mut scratch: Scratch) {
         }
         sh.in_block.fetch_sub(1, Ordering::Release);
         sh.parker.wait(seen);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc;
+    use std::sync::{Arc, Weak};
+    use std::time::Duration;
+
+    use super::{spawn, PoolShared};
+
+    /// A generation installed after a worker read the generation and
+    /// before it parks is run. The first hook is that window held open:
+    /// it runs on the worker, after the worker's read of the generation,
+    /// and installs the second (as `rehook` does, but without waiting for
+    /// the hook it is called from).
+    #[test]
+    fn a_hook_installed_while_a_worker_is_between_its_reads_is_run() {
+        let (ran, second_ran) = mpsc::channel();
+        let sh = Arc::new_cyclic(|sh: &Weak<PoolShared>| {
+            let sh = sh.clone();
+            let first = move |_| {
+                let ran = ran.clone();
+                let second = move |_| ran.send(()).expect("the test waits for this");
+                sh.upgrade().expect("the pool").install(Arc::new(second));
+            };
+            PoolShared::new(1, Arc::new(first))
+        });
+        let workers = spawn(&sh, 2);
+        let heard = second_ran.recv_timeout(Duration::from_secs(20));
+        sh.stop();
+        heard.expect("the worker slept through the second hook");
+        for w in workers {
+            w.join().unwrap();
+        }
     }
 }
