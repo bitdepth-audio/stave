@@ -6,10 +6,13 @@ use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::Arc;
 
 /// Samples as bits in atomics, so both ends are safe code. `head` and
-/// `tail` count samples written and read since the start (wrapping); the
-/// slot of count `n` is `n % capacity`.
+/// `tail` count samples written and read since the start, wrapping at
+/// `usize::MAX`. The slot of count `n` is `n & mask`: the capacity is a
+/// power of two, so slots stay in order across that wrap.
 struct Ring {
     slots: Box<[AtomicU32]>,
+    /// `slots.len() - 1`.
+    mask: usize,
     head: AtomicUsize,
     tail: AtomicUsize,
 }
@@ -20,12 +23,19 @@ pub(crate) struct Producer(Arc<Ring>);
 /// The reading end (the render callback).
 pub(crate) struct Consumer(Arc<Ring>);
 
-/// A ring holding `capacity` samples.
+/// A ring holding at least `capacity` samples (the next power of two).
 pub(crate) fn ring(capacity: usize) -> (Producer, Consumer) {
+    ring_from(capacity, 0)
+}
+
+/// [`ring`] whose counts start at `start`.
+fn ring_from(capacity: usize, start: usize) -> (Producer, Consumer) {
+    let slots = capacity.max(1).next_power_of_two();
     let ring = Arc::new(Ring {
-        slots: (0..capacity.max(1)).map(|_| AtomicU32::new(0)).collect(),
-        head: AtomicUsize::new(0),
-        tail: AtomicUsize::new(0),
+        slots: (0..slots).map(|_| AtomicU32::new(0)).collect(),
+        mask: slots - 1,
+        head: AtomicUsize::new(start),
+        tail: AtomicUsize::new(start),
     });
     (Producer(ring.clone()), Consumer(ring))
 }
@@ -51,8 +61,7 @@ impl Producer {
         let head = ring.head.load(Ordering::Relaxed);
         let mut n = 0;
         for s in samples.take(self.free()) {
-            ring.slots[head.wrapping_add(n) % ring.slots.len()]
-                .store(s.to_bits(), Ordering::Relaxed);
+            ring.slots[head.wrapping_add(n) & ring.mask].store(s.to_bits(), Ordering::Relaxed);
             n += 1;
         }
         ring.head.store(head.wrapping_add(n), Ordering::Release);
@@ -80,7 +89,7 @@ impl Consumer {
         let n = n.min(self.len());
         let tail = ring.tail.load(Ordering::Relaxed);
         for i in 0..n {
-            let bits = ring.slots[tail.wrapping_add(i) % ring.slots.len()].load(Ordering::Relaxed);
+            let bits = ring.slots[tail.wrapping_add(i) & ring.mask].load(Ordering::Relaxed);
             sink(i, f32::from_bits(bits));
         }
         ring.tail.store(tail.wrapping_add(n), Ordering::Release);
@@ -105,6 +114,32 @@ mod tests {
         rx.pop(99, |i, s| got.push(s + i as f32 * 100.0));
         assert_eq!(got, [1.0, 2.0, 4.0, 105.0, 206.0]);
         assert_eq!(rx.len(), 0);
+    }
+
+    #[test]
+    fn capacity_is_the_next_power_of_two() {
+        // Six channels' worth is not a power of two.
+        assert_eq!(ring(6).0.free(), 8);
+        assert_eq!(ring(8).0.free(), 8);
+        assert_eq!(ring(0).0.free(), 1);
+    }
+
+    #[test]
+    fn order_holds_where_the_counts_wrap() {
+        // Three samples before the counts pass `usize::MAX`.
+        let (mut tx, mut rx) = ring_from(6, usize::MAX - 2);
+        let mut got = Vec::new();
+        for round in 0..4 {
+            let base = round as f32 * 10.0;
+            tx.push((0..5).map(|i| base + i as f32));
+            assert_eq!(rx.len(), 5);
+            rx.pop(5, |_, s| got.push(s));
+            assert_eq!((rx.len(), tx.free()), (0, 8));
+        }
+        let expected: Vec<f32> = (0..4)
+            .flat_map(|round| (0..5).map(move |i| round as f32 * 10.0 + i as f32))
+            .collect();
+        assert_eq!(got, expected);
     }
 
     #[test]
