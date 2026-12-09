@@ -32,6 +32,10 @@
 //! 63.4 against 49.2; SmoothSat's two sections after its shaper 75.8
 //! against 84.9 the other way. A type used both ways offers both
 //! (`Biquad::tick` and `Biquad::tick_select`).
+//!
+//! The test `feedback` branches on takes the form each target branches
+//! on fastest (`kept`: one integer compare on x86_64, two float compares
+//! elsewhere), the same predicate either way.
 
 /// If `|x|` is below this, treat as zero. about −400 dB — far below any audible or measurable floor — well below
 /// audible.
@@ -68,8 +72,7 @@ fn flushed<T: Default>() -> T {
 /// loop body would stop it).
 #[inline]
 pub fn feedback(x: f32) -> f32 {
-    let a = x.abs();
-    if (DENORMAL_FLOOR..=f32::MAX).contains(&a) {
+    if kept(x) {
         x
     } else {
         flushed()
@@ -79,12 +82,88 @@ pub fn feedback(x: f32) -> f32 {
 /// [`feedback`]'s f64 twin, at [`flush64`]'s floor.
 #[inline]
 pub fn feedback64(x: f64) -> f64 {
-    let a = x.abs();
-    if (1.0e-30..=f64::MAX).contains(&a) {
+    if kept64(x) {
         x
     } else {
         flushed()
     }
+}
+
+/// Whether [`feedback`] keeps `x` (`DENORMAL_FLOOR ≤ |x| ≤ f32::MAX`;
+/// never a NaN), in the form each target branches on fastest; both
+/// forms are the same predicate (`tests::the_kept_tests_agree`).
+///
+/// * x86_64: `kept_by_bits`, one integer compare and one fused jump.
+///   The two float compares are two `ucomiss` and two jumps, which do
+///   not fuse: where a loop is bound by throughput rather than by its
+///   recursion the extra jumps cost more than the select they replace.
+///   i9-9900, ms for the same samples, main's select / two compares /
+///   one compare: an Svf retuned every sample 461 / 499 / 485, two LR4
+///   crossovers 415 / 521 / 455, six bells 653 / 562 / 513, Bloom's
+///   strip 865 / 763 / 731; a biquad 276 / 178 / 181.
+/// * elsewhere: `kept_by_compares`. On Apple Silicon the integer form
+///   cost a biquad 13.6 -> 26.2 cycles a sample and a one-pole 10.2 ->
+///   23.1.
+#[inline(always)]
+fn kept(x: f32) -> bool {
+    #[cfg(target_arch = "x86_64")]
+    {
+        kept_by_bits(x)
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    {
+        kept_by_compares(x)
+    }
+}
+
+/// [`kept`] for f64, at [`flush64`]'s floor, in the same form.
+#[inline(always)]
+fn kept64(x: f64) -> bool {
+    #[cfg(target_arch = "x86_64")]
+    {
+        kept64_by_bits(x)
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    {
+        kept64_by_compares(x)
+    }
+}
+
+/// [`kept`] as two float compares, as [`flush`] tests (a NaN fails
+/// both, ±inf the second).
+#[cfg(any(test, not(target_arch = "x86_64")))]
+#[inline(always)]
+fn kept_by_compares(x: f32) -> bool {
+    (DENORMAL_FLOOR..=f32::MAX).contains(&x.abs())
+}
+
+/// [`kept64`] as two float compares.
+#[cfg(any(test, not(target_arch = "x86_64")))]
+#[inline(always)]
+fn kept64_by_compares(x: f64) -> bool {
+    (FLUSH64_FLOOR..=f64::MAX).contains(&x.abs())
+}
+
+/// [`kept`] as one integer compare on the magnitude's bits: finite
+/// non-negative floats order as their bits do, and the infinity and
+/// every NaN lie above `f32::MAX`'s, so `FLOOR ≤ |x| ≤ MAX` is
+/// `bits(|x|) − bits(FLOOR) ≤ bits(MAX) − bits(FLOOR)` in wrapping
+/// unsigned arithmetic (a magnitude under the floor wraps high).
+#[cfg(any(test, target_arch = "x86_64"))]
+#[inline(always)]
+fn kept_by_bits(x: f32) -> bool {
+    const FLOOR: u32 = DENORMAL_FLOOR.to_bits();
+    let magnitude = x.to_bits() & !(1 << 31);
+    magnitude.wrapping_sub(FLOOR) <= f32::MAX.to_bits() - FLOOR
+}
+
+/// [`kept64`] as one integer compare, as [`kept_by_bits`].
+#[cfg(any(test, target_arch = "x86_64"))]
+#[inline(always)]
+fn kept64_by_bits(x: f64) -> bool {
+    const FLOOR: u64 = FLUSH64_FLOOR.to_bits();
+    let magnitude = x.to_bits() & !(1 << 63);
+    magnitude.wrapping_sub(FLOOR) <= f64::MAX.to_bits() - FLOOR
 }
 
 /// `x` if finite, else `0.0` — the guard for recursive paths that must
@@ -129,6 +208,9 @@ pub fn flush_slice(buf: &mut [f32]) {
     }
 }
 
+/// [`flush64`]'s floor.
+const FLUSH64_FLOOR: f64 = 1.0e-30;
+
 /// f64 twin, for the f64-state LF one-poles: their whole point
 /// is precision near unity poles, so they keep their own state class.
 /// 1e-30 ≈ −600 dB — far below the f64 recursion's own error floor.
@@ -136,7 +218,7 @@ pub fn flush_slice(buf: &mut [f32]) {
 #[inline]
 pub fn flush64(x: f64) -> f64 {
     let a = x.abs();
-    if (1.0e-30..=f64::MAX).contains(&a) {
+    if (FLUSH64_FLOOR..=f64::MAX).contains(&a) {
         x
     } else {
         0.0
@@ -180,6 +262,41 @@ mod tests {
             let x = f32::from_bits(bits);
             assert_eq!(feedback(x).to_bits(), flush(x).to_bits(), "{x:e}");
             assert_eq!(feedback(-x).to_bits(), flush(-x).to_bits(), "{x:e}");
+        }
+    }
+
+    /// Both forms of the kept test are one predicate, whichever this
+    /// target uses: bit patterns across the whole of f32 (NaNs and both
+    /// signs included), f64 in the same steps of its top bits, and each
+    /// floor and its neighbours.
+    #[test]
+    fn the_kept_tests_agree() {
+        let mut patterns: Vec<u32> = (0..=u32::MAX).step_by(4_099).collect();
+        for edge in [
+            DENORMAL_FLOOR.to_bits(),
+            f32::MAX.to_bits(),
+            f32::INFINITY.to_bits(),
+        ] {
+            for bits in edge - 2..=edge + 2 {
+                patterns.extend([bits, bits | 1 << 31]);
+            }
+        }
+        for bits in patterns {
+            let x = f32::from_bits(bits);
+            assert_eq!(kept_by_bits(x), kept_by_compares(x), "{bits:#x}");
+            let wide = f64::from_bits(u64::from(bits) << 32 | u64::from(bits));
+            assert_eq!(kept64_by_bits(wide), kept64_by_compares(wide), "{bits:#x}");
+        }
+        for edge in [
+            FLUSH64_FLOOR.to_bits(),
+            f64::MAX.to_bits(),
+            f64::INFINITY.to_bits(),
+        ] {
+            for bits in edge - 2..=edge + 2 {
+                for x in [f64::from_bits(bits), -f64::from_bits(bits)] {
+                    assert_eq!(kept64_by_bits(x), kept64_by_compares(x), "{x:e}");
+                }
+            }
         }
     }
 
