@@ -439,6 +439,166 @@ mod tests {
         check_size_constraint: ok_rect,
     };
 
+    /// A view that draws at the scale its host says, twice the size
+    /// per unit of scale, and asks its frame for that size (as the
+    /// interface has it), or refuses every scale.
+    #[repr(C)]
+    struct ScaledView {
+        vtbl: *const IPlugViewVtbl,
+        /// The same object as its own `IPlugViewContentScaleSupport`.
+        support: *const IPlugViewContentScaleSupportVtbl,
+        frame: std::cell::Cell<*mut FUnknown>,
+        scale: std::cell::Cell<f32>,
+        takes_a_scale: bool,
+    }
+
+    impl ScaledView {
+        const BASE: (i32, i32) = (400, 300);
+
+        fn rect(&self) -> ViewRect {
+            let px = |points: i32| (points as f32 * self.scale.get()).round() as i32;
+            ViewRect {
+                left: 0,
+                top: 0,
+                right: px(Self::BASE.0),
+                bottom: px(Self::BASE.1),
+            }
+        }
+    }
+
+    unsafe extern "C" fn scaled_query(
+        this: *mut FUnknown,
+        iid: *const Tuid,
+        obj: *mut *mut c_void,
+    ) -> Tresult {
+        // SAFETY: `this` is the test's `ScaledView`; valid pointers.
+        unsafe {
+            if *iid == IID_IPLUG_VIEW_CONTENT_SCALE_SUPPORT {
+                *obj = (&raw const (*this.cast::<ScaledView>()).support)
+                    .cast_mut()
+                    .cast();
+                K_RESULT_OK
+            } else {
+                *obj = ptr::null_mut();
+                K_NO_INTERFACE
+            }
+        }
+    }
+    unsafe extern "C" fn scaled_size(this: *mut FUnknown, size: *mut ViewRect) -> Tresult {
+        // SAFETY: `this` is the test's `ScaledView`; `size` an out-param.
+        unsafe { *size = (*this.cast::<ScaledView>()).rect() };
+        K_RESULT_OK
+    }
+    unsafe extern "C" fn scaled_frame(this: *mut FUnknown, frame: *mut FUnknown) -> Tresult {
+        // SAFETY: `this` is the test's `ScaledView`.
+        unsafe { (*this.cast::<ScaledView>()).frame.set(frame) };
+        K_RESULT_OK
+    }
+    unsafe extern "C" fn scaled_set(support: *mut FUnknown, factor: f32) -> Tresult {
+        // SAFETY: `support` points at the `support` field of the test's
+        // `ScaledView`, one pointer after its start; its frame is the
+        // live one `setFrame` gave it.
+        unsafe {
+            let view = support.cast::<*const c_void>().sub(1).cast::<ScaledView>();
+            if !(*view).takes_a_scale {
+                return stave_vst3_sys::K_RESULT_FALSE;
+            }
+            (*view).scale.set(factor);
+            let frame = (*view).frame.get();
+            let mut rect = (*view).rect();
+            (vtbl::<IPlugFrameVtbl>(frame).resize_view)(frame, view.cast(), &mut rect)
+        };
+        K_RESULT_OK
+    }
+
+    static SCALED_VIEW_VTBL: IPlugViewVtbl = IPlugViewVtbl {
+        query_interface: scaled_query,
+        get_size: scaled_size,
+        on_size: ok_rect,
+        set_frame: scaled_frame,
+        ..SIZED_VIEW_VTBL
+    };
+    static SCALE_SUPPORT_VTBL: IPlugViewContentScaleSupportVtbl =
+        IPlugViewContentScaleSupportVtbl {
+            query_interface: no_interface,
+            add_ref: one,
+            release: one,
+            set_content_scale_factor: scaled_set,
+        };
+
+    /// A `Vst3View` around `view` (which also stands in for its
+    /// controller: only `release` is ever called on that).
+    fn hosted(view: &ScaledView) -> Vst3View {
+        let unknown = ptr::from_ref(view).cast_mut().cast::<FUnknown>();
+        let hosted = Vst3View {
+            controller: unknown,
+            view: unknown,
+            frame: PlugFrame::new(),
+            attached: false,
+        };
+        assert!(hosted.measure());
+        // SAFETY: the live mock view and the frame `hosted` owns.
+        unsafe { (hosted.view_vtbl().set_frame)(unknown, hosted.frame.cast()) };
+        hosted
+    }
+
+    #[test]
+    fn a_scale_the_host_says_changes_the_size_and_is_no_resize_of_the_plugins_own() {
+        let view = ScaledView {
+            vtbl: &SCALED_VIEW_VTBL,
+            support: &SCALE_SUPPORT_VTBL,
+            frame: std::cell::Cell::new(ptr::null_mut()),
+            scale: std::cell::Cell::new(1.0),
+            takes_a_scale: true,
+        };
+        let hosted = hosted(&view);
+        assert_eq!(hosted.size(), (400.0, 300.0));
+        assert!(hosted.set_scale(1.5), "the view takes the scale");
+        assert_eq!(view.scale.get(), 1.5);
+        assert_eq!(hosted.size(), (600.0, 450.0), "its size follows");
+        assert!(
+            !hosted.take_resized(),
+            "the view asked its frame for the size, but the host began it"
+        );
+        // A resize the plugin begins is still heard.
+        let mut asked = ViewRect {
+            left: 0,
+            top: 0,
+            right: 640,
+            bottom: 480,
+        };
+        // SAFETY: the live frame and the mock view.
+        unsafe { frame_resize_view(hosted.frame.cast(), hosted.view, &mut asked) };
+        assert!(hosted.take_resized());
+    }
+
+    #[test]
+    fn a_view_that_refuses_a_scale_keeps_its_size() {
+        let view = ScaledView {
+            vtbl: &SCALED_VIEW_VTBL,
+            support: &SCALE_SUPPORT_VTBL,
+            frame: std::cell::Cell::new(ptr::null_mut()),
+            scale: std::cell::Cell::new(1.0),
+            takes_a_scale: false,
+        };
+        let hosted = hosted(&view);
+        assert!(!hosted.set_scale(2.0));
+        assert_eq!(hosted.size(), (400.0, 300.0));
+        // A view with no such interface at all.
+        let plain = SizedView {
+            vtbl: &SIZED_VIEW_VTBL,
+            sized: std::cell::Cell::new(None),
+        };
+        let unknown = ptr::from_ref(&plain).cast_mut().cast::<FUnknown>();
+        let hosted = Vst3View {
+            controller: unknown,
+            view: unknown,
+            frame: PlugFrame::new(),
+            attached: false,
+        };
+        assert!(!hosted.set_scale(2.0), "no IPlugViewContentScaleSupport");
+    }
+
     #[test]
     fn a_view_that_asks_for_a_size_gets_it_and_the_app_hears_once() {
         let view = SizedView {
