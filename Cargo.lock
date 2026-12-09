@@ -3528,10 +3528,10 @@ dependencies = [
 name = "stave-standalone"
 version = "0.5.0"
 dependencies = [
- "alsa",
  "cpal",
  "stave-core",
  "stave-face",
+ "stave-midi",
  "stave-ui-cocoa",
  "stave-ui-win32",
  "stave-ui-x11",
