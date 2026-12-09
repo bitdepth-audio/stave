@@ -813,6 +813,18 @@ fn route_post(st: &Shared, path: &str, q: Query<'_>, body: &[u8]) -> ApiRes {
     }
 }
 
+/// Whether a request comes from a program on this machine and not from a
+/// web page: a browser names the page in `Origin` on every request that can
+/// change anything, and a page that points its own name at 127.0.0.1 (DNS
+/// rebinding) still sends that name as `Host`.
+fn local_caller(origin: bool, host: Option<&str>) -> bool {
+    let named_local = host.is_none_or(|h| {
+        let name = h.rsplit_once(':').map_or(h, |(name, _port)| name);
+        matches!(name, "127.0.0.1" | "localhost")
+    });
+    !origin && named_local
+}
+
 fn handle(st: &Shared, mut conn: TcpStream) {
     let Ok(read) = conn.try_clone() else { return };
     let mut reader = BufReader::new(read);
@@ -821,14 +833,27 @@ fn handle(st: &Shared, mut conn: TcpStream) {
         return;
     }
     let mut length = 0usize;
+    let (mut origin, mut host) = (false, None);
     loop {
         let mut h = String::new();
         if reader.read_line(&mut h).map_or(true, |n| n == 0) || h == "\r\n" {
             break;
         }
-        if let Some(v) = h.to_ascii_lowercase().strip_prefix("content-length:") {
+        let h = h.to_ascii_lowercase();
+        if let Some(v) = h.strip_prefix("content-length:") {
             length = v.trim().parse().unwrap_or(0);
+        } else if h.starts_with("origin:") {
+            origin = true;
+        } else if let Some(v) = h.strip_prefix("host:") {
+            host = Some(v.trim().to_string());
         }
+    }
+    if !local_caller(origin, host.as_deref()) {
+        let _ = write!(
+            conn,
+            "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        );
+        return;
     }
     let mut body = vec![0u8; length.min(1 << 20)];
     if std::io::Read::read_exact(&mut reader, &mut body).is_err() {
@@ -937,6 +962,19 @@ fn clip(st: &Shared, q: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_web_page_is_not_a_local_caller() {
+        // curl, the MCP server, the CLI: no Origin, Host is this machine.
+        assert!(local_caller(false, Some("127.0.0.1:7878")));
+        assert!(local_caller(false, Some("localhost:7878")));
+        assert!(local_caller(false, None));
+        // A page in a browser, wherever it is served from.
+        assert!(!local_caller(true, Some("127.0.0.1:7878")));
+        // A page whose name resolves to this machine.
+        assert!(!local_caller(false, Some("evil.example:7878")));
+        assert!(!local_caller(false, Some("127.0.0.1.evil.example")));
+    }
 
     #[test]
     fn numbers_from_the_query_are_finite_or_refused() {
