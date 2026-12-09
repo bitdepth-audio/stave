@@ -40,6 +40,7 @@ pub struct EngineHandle {
     layout: Layout,
     stats: Arc<UtilHistogram>,
     position: Arc<AtomicU64>,
+    clock: Arc<crate::clock::Clock>,
 }
 
 impl EngineHandle {
@@ -55,7 +56,20 @@ impl EngineHandle {
             layout: Layout::default(),
             stats,
             position,
+            clock: Arc::default(),
         }
+    }
+
+    pub(crate) fn with_clock(mut self, clock: Arc<crate::clock::Clock>) -> Self {
+        self.clock = clock;
+        self
+    }
+
+    /// The song frame and host time of the audio side's latest device
+    /// cycle (see [`crate::clock`]): where a timestamped controller
+    /// message belongs.
+    pub fn clock(&self) -> Arc<crate::clock::Clock> {
+        self.clock.clone()
     }
 
     /// Compile `desc` against the last submitted schedule and send it.

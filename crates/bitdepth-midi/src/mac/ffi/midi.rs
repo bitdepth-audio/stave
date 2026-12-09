@@ -1,8 +1,9 @@
 //! CoreMIDI declarations (MIDIServices.h). No logic.
 //!
-//! The legacy `MIDIPacketList` API: its client and port callbacks are
-//! plain C function pointers, where the UMP (`...WithProtocol`) API
-//! takes Objective-C blocks. See `mac/input.rs` for the choice.
+//! Input is the UMP API (`MIDIInputPortCreateWithProtocol`, macOS 11),
+//! whose receive callback is an Objective-C block (`mac/block.rs`);
+//! virtual sources send with the MIDI 1.0 `MIDIPacketList` API, as a
+//! hardware MIDI 1.0 controller would.
 
 #![allow(non_snake_case, non_upper_case_globals)]
 
@@ -41,13 +42,32 @@ pub const kMIDIMsgSetupChanged: i32 = 1;
 pub const kMIDIMsgObjectAdded: i32 = 2;
 pub const kMIDIMsgObjectRemoved: i32 = 3;
 
-pub type MIDINotifyProc = extern "C" fn(message: *const MIDINotification, refCon: *mut c_void);
-pub type MIDIReadProc = extern "C" fn(
-    pktlist: *const MIDIPacketList,
-    readProcRefCon: *mut c_void,
-    srcConnRefCon: *mut c_void,
-);
+/// `MIDIProtocolID`.
+pub type MIDIProtocolID = i32;
+/// MIDI 2.0: every source's messages arrive as MIDI 2.0 channel voice
+/// UMPs (a MIDI 1.0 source's upconverted by CoreMIDI).
+pub const kMIDIProtocol_2_0: MIDIProtocolID = 2;
 
+/// `MIDIEventPacket` (`#pragma pack(4)`): a timestamp and up to 64
+/// words, of which `wordCount` are used; the next packet follows the
+/// last used word (`MIDIEventPacketNext`).
+#[repr(C, packed(4))]
+pub struct MIDIEventPacket {
+    pub timeStamp: u64,
+    pub wordCount: u32,
+    pub words: [u32; 64],
+}
+
+/// `MIDIEventList` (`#pragma pack(4)`): the protocol, then `numPackets`
+/// packets laid end to end from `packet`.
+#[repr(C, packed(4))]
+pub struct MIDIEventList {
+    pub protocol: MIDIProtocolID,
+    pub numPackets: u32,
+    pub packet: [MIDIEventPacket; 1],
+}
+
+pub type MIDINotifyProc = extern "C" fn(message: *const MIDINotification, refCon: *mut c_void);
 #[link(name = "CoreMIDI", kind = "framework")]
 extern "C" {
     pub static kMIDIPropertyUniqueID: CFStringRef;
@@ -60,12 +80,14 @@ extern "C" {
         outClient: *mut MIDIClientRef,
     ) -> OSStatus;
     pub fn MIDIClientDispose(client: MIDIClientRef) -> OSStatus;
-    pub fn MIDIInputPortCreate(
+    /// `receiveBlock` is a `MIDIReceiveBlock`:
+    /// `void (^)(const MIDIEventList *evtlist, void *srcConnRefCon)`.
+    pub fn MIDIInputPortCreateWithProtocol(
         client: MIDIClientRef,
         portName: CFStringRef,
-        readProc: MIDIReadProc,
-        refCon: *mut c_void,
+        protocol: MIDIProtocolID,
         outPort: *mut MIDIPortRef,
+        receiveBlock: *const c_void,
     ) -> OSStatus;
     pub fn MIDIPortDispose(port: MIDIPortRef) -> OSStatus;
     pub fn MIDIPortConnectSource(

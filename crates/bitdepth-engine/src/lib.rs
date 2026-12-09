@@ -26,6 +26,7 @@
 //! and rate changes.
 
 pub mod automation;
+pub mod clock;
 #[cfg(feature = "coreaudio")]
 mod coreaudio;
 pub mod engine;

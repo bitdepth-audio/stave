@@ -135,6 +135,7 @@ fn process_block<P: Vst3Export>(inst: &Instance<P>, process: &Process<'_>) -> Tr
             channel: -1,
             velocity: 0.0,
             note_id: -1,
+            tuning: 0.0,
         }),
     }; 256];
     let mut expression_count = 0;
@@ -169,12 +170,15 @@ fn process_block<P: Vst3Export>(inst: &Instance<P>, process: &Process<'_>) -> Tr
 
     // Notes after the expression, then both in frame order.
     let note_count = if let Some(events) = process.events() {
-        let (written, dropped) =
-            events::translate_input_events(&events, &mut events_buf[expression_count..]);
-        inst.diagnostics
-            .faults
-            .record(ProcessFault::EventsDropped, dropped);
-        written
+        let mut out = stave_core::runtime::EventWriter::new(
+            &mut events_buf[expression_count..],
+            P::NOTE_EXPRESSIONS,
+        );
+        events::translate_input_events(&events, &mut out);
+        let faults = &inst.diagnostics.faults;
+        faults.record(ProcessFault::EventsDropped, out.dropped);
+        faults.record(ProcessFault::UndeclaredExpression, out.undeclared);
+        out.len()
     } else {
         0
     };
