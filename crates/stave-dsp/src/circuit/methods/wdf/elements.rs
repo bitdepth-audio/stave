@@ -30,63 +30,59 @@ impl OnePort for ResistiveSource {
     fn incident(&mut self, _: f64) {}
 }
 
-/// A reactance discretised by the bilinear transform: its port
-/// resistance for a sample rate, and the wave it stored last sample.
+/// A capacitor by the bilinear transform: `R = T/2C` at its sample
+/// rate, `β[n] = α[n−1]` (the wave it stored last sample).
 #[derive(Clone, Debug)]
-struct Reactance {
-    value: f64,
+pub struct Capacitor {
+    farads: f64,
     sample_rate: f64,
     ohms: f64,
     state: f64,
 }
 
-/// A capacitor by the bilinear transform: `R = T/2C`, `β[n] = α[n−1]`.
-#[derive(Clone, Debug)]
-pub struct Capacitor(Reactance);
-
 impl Capacitor {
     pub fn new(farads: f64) -> Self {
-        let mut c = Self(Reactance {
-            value: farads,
+        let mut c = Self {
+            farads,
             sample_rate: 1.0,
             ohms: 1.0,
             state: 0.0,
-        });
+        };
         c.set_farads(farads);
         c
     }
 
     /// Re-derive the port resistance for `sample_rate`; clears state.
     pub fn prepare(&mut self, sample_rate: f32) {
-        self.0.sample_rate = f64::from(sample_rate);
-        self.set_farads(self.0.value);
+        self.sample_rate = f64::from(sample_rate);
+        self.set_farads(self.farads);
         self.reset();
     }
 
     pub const fn farads(&self) -> f64 {
-        self.0.value
+        self.farads
     }
 
     /// A value change keeps the stored wave: no allocation, no reset.
     pub fn set_farads(&mut self, farads: f64) {
-        self.0.value = farads;
-        self.0.ohms = 1.0 / (2.0 * farads * self.0.sample_rate);
+        self.farads = farads;
+        self.ohms = 1.0 / (2.0 * farads * self.sample_rate);
     }
 
     pub fn reset(&mut self) {
-        self.0.state = 0.0;
+        self.state = 0.0;
     }
 }
 
 impl OnePort for Capacitor {
     fn resistance(&self) -> f64 {
-        self.0.ohms
+        self.ohms
     }
     fn reflected(&mut self) -> f64 {
-        self.0.state
+        self.state
     }
     fn incident(&mut self, wave: f64) {
-        self.0.state = wave;
+        self.state = wave;
     }
     fn prepare(&mut self, sample_rate: f32) {
         Capacitor::prepare(self, sample_rate);
@@ -115,9 +111,18 @@ impl<A: OnePort, B: OnePort> Parallel<A, B> {
         }
     }
 
-    fn left_share(&self) -> f64 {
+    /// The wave the adaptor sends up when its children send `left` and
+    /// `right`: `β = Σ (Gₖ/G)·βₖ`.
+    pub fn up(&self, left: f64, right: f64) -> f64 {
         let (gl, gr) = (1.0 / self.left.resistance(), 1.0 / self.right.resistance());
-        gl / (gl + gr)
+        let share = gl / (gl + gr);
+        share * left + (1.0 - share) * right
+    }
+
+    /// The wave a child that sent `own` gets back, the adaptor having
+    /// sent `up` and received `down`: `αₖ = α + β − βₖ`.
+    pub fn to_child(down: f64, up: f64, own: f64) -> f64 {
+        down + up - own
     }
 }
 
@@ -129,13 +134,14 @@ impl<A: OnePort, B: OnePort> OnePort for Parallel<A, B> {
     fn reflected(&mut self) -> f64 {
         self.left_wave = self.left.reflected();
         self.right_wave = self.right.reflected();
-        let share = self.left_share();
-        self.up_wave = share * self.left_wave + (1.0 - share) * self.right_wave;
+        self.up_wave = self.up(self.left_wave, self.right_wave);
         self.up_wave
     }
     fn incident(&mut self, wave: f64) {
-        self.left.incident(wave + self.up_wave - self.left_wave);
-        self.right.incident(wave + self.up_wave - self.right_wave);
+        self.left
+            .incident(Self::to_child(wave, self.up_wave, self.left_wave));
+        self.right
+            .incident(Self::to_child(wave, self.up_wave, self.right_wave));
     }
     fn prepare(&mut self, sample_rate: f32) {
         self.left.prepare(sample_rate);
