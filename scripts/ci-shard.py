@@ -18,7 +18,7 @@ import sys
 GROUPS = {
     # The DSP conformance suites: the costliest tests.
     'suites': ['stave-test'],
-    'dsp': ['stave-dsp', 'stave-measure'],
+    'dsp': ['stave-dsp', 'stave-measure', 'stave-simd'],
     # Bloom and its engine crates.
     'bloom': [
         'bitdepth-capture', 'bitdepth-capture-cli', 'bitdepth-coreaudio', 'bitdepth-daw',
