@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use crate::common::{render, thread_tag};
+use crate::common::{render, render_until_helped, thread_tag};
 use bitdepth_engine::ftz::FlushToZero;
 use bitdepth_engine::{
     Engine, EngineConfig, ExecMode, Gain, GraphDesc, NodeId, ProcessContext, Processor, ThreadHooks,
@@ -117,11 +117,10 @@ fn every_pool_worker_runs_flushed_to_zero() {
 
     let seen = Arc::new(Seen::default());
     h.submit(graph(&seen, Duration::from_micros(100))).unwrap();
-    render(&mut a, 32, 64, 2);
-    assert_eq!(seen.on.load(Ordering::Relaxed), 32 * 8);
+    // Until the workers have run some of the processors.
+    let blocks = render_until_helped(&mut a, |threads| {
+        threads.extend(seen.threads.lock().unwrap().iter());
+    });
+    assert_eq!(seen.on.load(Ordering::Relaxed) as usize, blocks * 8);
     assert_eq!(seen.off.load(Ordering::Relaxed), 0);
-    assert!(
-        seen.threads.lock().unwrap().len() > 1,
-        "the workers ran some of the processors"
-    );
 }

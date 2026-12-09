@@ -98,29 +98,35 @@ impl Delay {
 mod tests {
     use super::Delay;
 
+    /// Against a plain history of the input, over lines of 16 and of 4
+    /// samples and blocks shorter than the line, as long, and several
+    /// times longer (what PDC runs: a few samples of delay at a device
+    /// block of 64).
     #[test]
     fn delay_matches_reference_across_delays_and_block_sizes() {
-        for delay in [0usize, 1, 3, 7, 8] {
-            for frames in [1usize, 3, 5, 8, 12] {
-                let mut d = Delay::new(2, 8);
-                d.set_delay(delay);
-                let mut hist = Vec::new();
-                for blk in 0..4usize {
-                    let in_l: Vec<f32> =
-                        (0..frames).map(|i| (blk * frames + i + 1) as f32).collect();
-                    let in_r: Vec<f32> = in_l.iter().map(|v| -v).collect();
-                    let mut out_l = vec![0.0f32; frames];
-                    let mut out_r = vec![0.0f32; frames];
-                    d.run(&[&in_l, &in_r], &mut [&mut out_l, &mut out_r], frames);
-                    for i in 0..frames {
-                        hist.push(in_l[i]);
-                        let idx = hist.len().checked_sub(1 + delay);
-                        let expected = idx.map_or(0.0, |k| hist[k]);
-                        assert_eq!(
-                            out_l[i], expected,
-                            "delay={delay} frames={frames} blk={blk} i={i}"
-                        );
-                        assert_eq!(out_r[i], -expected);
+        for (capacity, delays) in [(8usize, &[0usize, 1, 3, 7, 8][..]), (3, &[0, 1, 2, 3])] {
+            for &delay in delays {
+                for frames in [1usize, 3, 4, 5, 8, 12, 16, 17, 64] {
+                    let mut d = Delay::new(2, capacity);
+                    d.set_delay(delay);
+                    let mut hist = Vec::new();
+                    for blk in 0..4usize {
+                        let in_l: Vec<f32> =
+                            (0..frames).map(|i| (blk * frames + i + 1) as f32).collect();
+                        let in_r: Vec<f32> = in_l.iter().map(|v| -v).collect();
+                        let mut out_l = vec![0.0f32; frames];
+                        let mut out_r = vec![0.0f32; frames];
+                        d.run(&[&in_l, &in_r], &mut [&mut out_l, &mut out_r], frames);
+                        for i in 0..frames {
+                            hist.push(in_l[i]);
+                            let idx = hist.len().checked_sub(1 + delay);
+                            let expected = idx.map_or(0.0, |k| hist[k]);
+                            assert_eq!(
+                                out_l[i], expected,
+                                "capacity={capacity} delay={delay} frames={frames} blk={blk} i={i}"
+                            );
+                            assert_eq!(out_r[i], -expected);
+                        }
                     }
                 }
             }
@@ -139,6 +145,28 @@ mod proofs {
         let frames: usize = kani::any();
         kani::assume(delay <= 8 && frames <= 16);
         let mut d = Delay::new(1, 8);
+        d.set_delay(delay);
+        let mut src = [0.0f32; 16];
+        for i in 0..frames {
+            src[i] = (i + 1) as f32;
+        }
+        let mut out = [0.0f32; 16];
+        d.run(&[&src[..frames]], &mut [&mut out[..frames]], frames);
+        for i in 0..frames {
+            let expected = if i >= delay { src[i - delay] } else { 0.0 };
+            assert!(out[i] == expected);
+        }
+    }
+
+    /// The same over a line of 4 samples, so a block of up to 16 is up to
+    /// four times longer than the line and only its tail is kept.
+    #[kani::proof]
+    #[kani::unwind(18)]
+    fn delay_run_longer_than_its_line_matches_exact_sample_shift() {
+        let delay: usize = kani::any();
+        let frames: usize = kani::any();
+        kani::assume(delay <= 3 && frames <= 16);
+        let mut d = Delay::new(1, 3);
         d.set_delay(delay);
         let mut src = [0.0f32; 16];
         for i in 0..frames {

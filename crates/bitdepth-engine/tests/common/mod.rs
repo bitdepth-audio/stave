@@ -1,8 +1,10 @@
 //! Test processors and helpers shared by the integration tests.
 #![allow(dead_code)]
 
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use bitdepth_engine::automation::{Automated, LaneReader};
 use bitdepth_engine::{AudioEngine, Delay, EventKind, Gain, ProcessContext, Processor};
@@ -155,6 +157,34 @@ pub fn render(
         }
     }
     all
+}
+
+/// Render 64-frame stereo blocks until a pool worker has run some of the
+/// graph's work, and return how many blocks that took. After each block
+/// `note` adds the [`thread_tag`]s of the threads the work ran on; a
+/// second tag is a worker's.
+///
+/// Whether a worker takes a piece of any one block is the scheduler's
+/// call (on a loaded machine the audio thread can finish a block alone),
+/// so no fixed number of blocks proves or disproves that workers help.
+/// Ten seconds of blocks with none helping does: that panics.
+pub fn render_until_helped(
+    audio: &mut AudioEngine,
+    mut note: impl FnMut(&mut HashSet<usize>),
+) -> usize {
+    let give_up = Instant::now() + Duration::from_secs(10);
+    let mut threads = HashSet::new();
+    let mut blocks = 0;
+    while threads.len() < 2 {
+        assert!(
+            Instant::now() < give_up,
+            "no pool worker ran any of the graph in {blocks} blocks"
+        );
+        render(audio, 1, 64, 2);
+        blocks += 1;
+        note(&mut threads);
+    }
+    blocks
 }
 
 thread_local! {

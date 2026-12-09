@@ -2,12 +2,11 @@
 //! task runs once, idle workers help, concurrent and nested fan-outs
 //! finish, nothing allocates, and output matches serial bit for bit.
 
-use std::collections::HashSet;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc;
 use std::time::Duration;
 
-use crate::common::{Fan, Noise};
+use crate::common::{render_until_helped, Fan, Noise};
 use assert_no_alloc::assert_no_alloc;
 use bitdepth_engine::{
     AudioEngine, Engine, EngineConfig, EngineHandle, ExecMode, Gain, GraphDesc, NodeId,
@@ -78,12 +77,9 @@ fn idle_workers_help() {
         let threads = fan.threads.clone();
         let (mut h, mut a) = engine(exec);
         h.submit(graph(vec![fan])).unwrap();
-        let mut seen = HashSet::new();
-        for _ in 0..20 {
-            blocks(&mut a, 1, None);
+        render_until_helped(&mut a, |seen| {
             seen.extend(threads.iter().map(|t| t.load(Ordering::Relaxed)));
-        }
-        assert!(seen.len() > 1, "{exec:?}: every task ran on one thread");
+        });
     }
 }
 
