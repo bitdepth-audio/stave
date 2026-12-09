@@ -195,7 +195,9 @@ pub struct Compressor {
     topology: Topology,
     attack_ms: f32,
     release_ms: f32,
-    makeup_db: f32,
+    /// The make-up as a gain: `db_to_amp` of the setting, taken when it
+    /// is set (per sample it was a power of ten a sample for a constant).
+    makeup: f32,
     sample_rate: f32,
     attack: f32,
     release: f32,
@@ -212,7 +214,7 @@ impl Compressor {
             topology,
             attack_ms: 10.0,
             release_ms: 100.0,
-            makeup_db: 0.0,
+            makeup: db_to_amp(0.0),
             sample_rate: 48_000.0,
             attack: 1.0,
             release: 1.0,
@@ -243,8 +245,7 @@ impl Compressor {
     }
 
     pub fn set_makeup(&mut self, makeup: Db) {
-        let db = makeup.get();
-        self.makeup_db = db;
+        self.makeup = db_to_amp(makeup.get());
     }
 
     /// The current gain reduction (≥ 0 dB), for a meter.
@@ -278,7 +279,7 @@ impl Compressor {
         self.reduction_db = denormal::flush(self.reduction_db + (target - self.reduction_db) * k);
         let y = x * db_to_amp(-self.reduction_db);
         self.last_output = denormal::finite_or_zero(y);
-        y * db_to_amp(self.makeup_db)
+        y * self.makeup
     }
 
     fn update(&mut self) {
