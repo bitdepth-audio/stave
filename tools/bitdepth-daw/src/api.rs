@@ -411,7 +411,7 @@ fn route_get(st: &Shared, path: &str, q: Query<'_>) -> Option<ApiRes> {
         "/api/capture" => ok_json(to_json(&capture_state(st))),
         "/api/frames" => {
             let awake = crate::app::AWAKE.load(std::sync::atomic::Ordering::Relaxed);
-            let why: Vec<&str> = crate::app::AWAKE_NAMES.iter().enumerate().filter(|(i, _)| awake & (1 << i) != 0).map(|(_, n)| *n).collect();
+            let why: Vec<&str> = crate::app::AwakeReason::ALL.into_iter().filter(|r| awake & r.bit() != 0).map(|r| r.name()).collect();
             ok_json(serde_json::json!({ "frames": crate::app::FRAMES.load(std::sync::atomic::Ordering::Relaxed), "full_rate_because": why }).to_string())
         }
         "/api/plugins" => ok_json(to_json(&installed(st))),

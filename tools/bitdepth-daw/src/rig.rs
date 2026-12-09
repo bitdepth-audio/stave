@@ -270,8 +270,7 @@ impl Rig {
         target: crate::channel_strip::ChannelTarget,
         s: crate::channel_strip::Settings,
     ) -> bool {
-        let track = target.track_id().unwrap_or(0);
-        let id = crate::graph::strip_node(track);
+        let id = crate::graph::strip_node(target);
         let Some(ctrl) = self.strips.get_mut(&id) else {
             return false;
         };

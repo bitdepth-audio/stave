@@ -277,17 +277,51 @@ impl Studio {
 /// Frames the window has drawn since launch (GET /api/frames): the GUI's
 /// frame rate, which sets most of its idle CPU.
 pub static FRAMES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-/// Why the last frame asked for the full frame rate (bits in [`AWAKE_NAMES`] order).
+/// Why the last frame asked for the full frame rate: a bit a reason
+/// ([`AwakeReason::bit`]).
 pub static AWAKE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-pub const AWAKE_NAMES: [&str; 7] = [
-    "busy",
-    "capture",
-    "settings",
-    "meter tail",
-    "main signal",
-    "track signal",
-    "monitoring",
-];
+
+/// Why a frame asks for the full frame rate.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum AwakeReason {
+    Busy,
+    Capture,
+    Settings,
+    MeterTail,
+    MainSignal,
+    TrackSignal,
+    Monitoring,
+}
+
+impl AwakeReason {
+    pub const ALL: [AwakeReason; 7] = [
+        Self::Busy,
+        Self::Capture,
+        Self::Settings,
+        Self::MeterTail,
+        Self::MainSignal,
+        Self::TrackSignal,
+        Self::Monitoring,
+    ];
+
+    /// Its bit in [`AWAKE`].
+    pub fn bit(self) -> u32 {
+        1 << self as u32
+    }
+
+    /// As GET /api/frames names it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Busy => "busy",
+            Self::Capture => "capture",
+            Self::Settings => "settings",
+            Self::MeterTail => "meter tail",
+            Self::MainSignal => "main signal",
+            Self::TrackSignal => "track signal",
+            Self::Monitoring => "monitoring",
+        }
+    }
+}
 
 impl eframe::App for Studio {
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
@@ -518,31 +552,25 @@ impl eframe::App for Studio {
         // plugin's own window: 10 fps is plenty (input repaints at once).
         let watching =
             s.activity.is_idle() && matches!(self.mixer.detail, Detail::Devices | Detail::Effects);
-        #[repr(u32)]
-        enum AwakeReason {
-            Busy = 1 << 0,
-            Capture = 1 << 1,
-            Settings = 1 << 2,
-            MeterTail = 1 << 3,
-            MainSignal = 1 << 4,
-            TrackSignal = 1 << 5,
-            Monitoring = 1 << 6,
-        }
         let monitoring = s.tracks.iter().any(|t| {
             t.kind == Kind::Audio
                 && t.plugin_input.is_none()
                 && t.monitor == crate::session::Monitor::In
                 && t.frozen.is_none()
         });
-        let awake = (u32::from(!s.activity.is_idle()) * AwakeReason::Busy as u32)
-            | (u32::from(self.capture.open) * AwakeReason::Capture as u32)
-            | (u32::from(self.settings.open) * AwakeReason::Settings as u32)
-            | (u32::from(self.mixer.has_visible_meter_tail(ctx.input(|i| i.time)))
-                * AwakeReason::MeterTail as u32)
-            | (u32::from(m.main > 0.00003) * AwakeReason::MainSignal as u32)
-            | (u32::from(m.tracks.iter().any(|(_, peak)| *peak > 0.00003))
-                * AwakeReason::TrackSignal as u32)
-            | (u32::from(monitoring) * AwakeReason::Monitoring as u32);
+        let meter_tail = self.mixer.has_visible_meter_tail(ctx.input(|i| i.time));
+        let awake = AwakeReason::ALL
+            .into_iter()
+            .filter(|reason| match reason {
+                AwakeReason::Busy => !s.activity.is_idle(),
+                AwakeReason::Capture => self.capture.open,
+                AwakeReason::Settings => self.settings.open,
+                AwakeReason::MeterTail => meter_tail,
+                AwakeReason::MainSignal => m.main > 0.00003,
+                AwakeReason::TrackSignal => m.tracks.iter().any(|(_, peak)| *peak > 0.00003),
+                AwakeReason::Monitoring => monitoring,
+            })
+            .fold(0, |bits, reason| bits | reason.bit());
         AWAKE.store(awake, std::sync::atomic::Ordering::Relaxed);
         let active = awake != 0;
         ctx.request_repaint_after(std::time::Duration::from_millis(if active {
@@ -616,4 +644,31 @@ pub async fn start_web(canvas_id: &str, st: Shared) -> Result<(), eframe::wasm_b
             Box::new(move |cc| Box::new(Studio::new(cc, st, String::new(), None))),
         )
         .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::AwakeReason;
+
+    /// GET /api/frames names each reason by its bit: the bits and names
+    /// its callers have always read.
+    #[test]
+    fn every_awake_reason_has_its_own_bit_and_name() {
+        let named: Vec<(u32, &str)> = AwakeReason::ALL
+            .iter()
+            .map(|r| (r.bit(), r.name()))
+            .collect();
+        assert_eq!(
+            named,
+            [
+                (1, "busy"),
+                (2, "capture"),
+                (4, "settings"),
+                (8, "meter tail"),
+                (16, "main signal"),
+                (32, "track signal"),
+                (64, "monitoring"),
+            ]
+        );
+    }
 }

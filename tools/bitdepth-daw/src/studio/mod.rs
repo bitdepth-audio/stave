@@ -1460,16 +1460,7 @@ pub fn set_strip(
             }
         }
     };
-    s.checkpoint(
-        "Channel strip",
-        Some(history::key((
-            "strip",
-            match target {
-                crate::channel_strip::ChannelTarget::Main => u32::MAX,
-                crate::channel_strip::ChannelTarget::Track(id) => id,
-            },
-        ))),
-    );
+    s.checkpoint("Channel strip", Some(history::key(("strip", target))));
     match target {
         crate::channel_strip::ChannelTarget::Main => s.session.main_strip.strip = settings,
         crate::channel_strip::ChannelTarget::Track(id) => {

@@ -34,7 +34,7 @@ use crate::session::{gain, Kind, Monitor, PluginInput, Track};
 mod ids;
 
 pub use ids::{fader, meter, plugin, strip_node, track_of, Ids};
-use ids::{junction, node, pair_node, Made};
+use ids::{junction, main_mix, pair_node, Made};
 pub use ids::{INPUT, INPUT_METER, MAIN, MAIN_METER, METRONOME, OUTPUT, PROBE, SCANNER};
 
 /// Everything a rebuild reads.
@@ -346,14 +346,14 @@ impl Build<'_> {
     fn strip(
         &mut self,
         g: &mut GraphDesc,
-        track: u32,
+        target: crate::channel_strip::ChannelTarget,
         s: crate::channel_strip::Settings,
         from: NodeId,
     ) -> NodeId {
         if !s.active() {
             return from;
         }
-        let id = node(track, 0x0c);
+        let id = strip_node(target);
         let mut live = self.strips.as_deref_mut();
         // The running strip stays and, in the live graph, takes the settings
         // through its control (an offline render plays what is running).
@@ -443,9 +443,10 @@ impl Build<'_> {
             Box::new(Metronome::new(on, per_bar, note))
         });
         let main_input = if master.strip.active() || main_tuner.is_some() {
-            let mix = node(0, 11);
+            let mix = main_mix();
             self.put(g, mix, 2, 2, |_| Box::new(Gain::new(1.0)));
-            let processed = self.strip(g, 0, master.strip, mix);
+            let main = crate::channel_strip::ChannelTarget::Main;
+            let processed = self.strip(g, main, master.strip, mix);
             g.connect(processed, MAIN);
             if let Some(feed) = main_tuner {
                 self.pitch_tap(
@@ -728,7 +729,8 @@ impl Build<'_> {
                     );
                 }
             }
-            last = self.strip(&mut g, t.id, t.strip, last);
+            let target = crate::channel_strip::ChannelTarget::Track(t.id);
+            last = self.strip(&mut g, target, t.strip, last);
             let insert = t.insert.as_ref().and_then(|i| {
                 Some((
                     self.io.output(&i.send)?.channels.clone(),

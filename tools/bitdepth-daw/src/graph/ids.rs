@@ -19,12 +19,31 @@ pub const OUTPUT: NodeId = NodeId(7);
 pub const SCANNER: NodeId = NodeId(8);
 pub const PROBE: NodeId = NodeId(9);
 
-/// A fixed id: the track in the high half (0: the session's own nodes,
-/// the constants above among them), the role in the low. Tracks count up
-/// from 1 (`Session::next`), under the top digits of the plugin (9),
-/// capture (a), pair (b) and allocated (c) ranges.
-pub(super) fn node(track: u32, role: u32) -> NodeId {
-    NodeId((u64::from(track) << 32) | u64::from(role))
+/// The track half of the session's own nodes: the constants above, and
+/// Main's mix and strip. Tracks count up from 1 (`Session::next`).
+const MAIN_TRACK: u32 = 0;
+
+/// What a fixed node is to its track: the low half of its id. Main has a
+/// mix and a strip, above the numbers the session's own nodes take (1 to
+/// 9, the constants above).
+#[derive(Clone, Copy, Debug)]
+#[repr(u32)]
+enum Role {
+    Fader = 1,
+    Meter = 2,
+    /// Everything before the fader (pre-fader sends tap here).
+    Junction = 4,
+    /// Main's input mix, ahead of its strip and tuner tap.
+    Mix = 11,
+    /// The channel strip (EQ and compressor).
+    Strip = 12,
+}
+
+/// A fixed id: the track in the high half, the role in the low, under
+/// the top digits of the plugin (9), capture (a), pair (b) and allocated
+/// (c) ranges.
+fn node(track: u32, role: Role) -> NodeId {
+    NodeId((u64::from(track) << 32) | u64::from(role as u32))
 }
 /// The track a fixed id is of: 0 for the session's own nodes and for an
 /// id of the plugin, capture, pair or allocated range.
@@ -36,13 +55,18 @@ pub fn track_of(id: NodeId) -> u32 {
     }
 }
 pub fn fader(track: u32) -> NodeId {
-    node(track, 1)
+    node(track, Role::Fader)
 }
-pub fn strip_node(track: u32) -> NodeId {
-    node(track, 0x0c)
+/// The channel strip of a track or of Main.
+pub fn strip_node(target: crate::channel_strip::ChannelTarget) -> NodeId {
+    node(target.track_id().unwrap_or(MAIN_TRACK), Role::Strip)
+}
+/// Main's input mix.
+pub(super) fn main_mix() -> NodeId {
+    node(MAIN_TRACK, Role::Mix)
 }
 pub fn meter(track: u32) -> NodeId {
-    node(track, 2)
+    node(track, Role::Meter)
 }
 /// A plugin insert, by its uid (unique in the session).
 pub fn plugin(uid: u32) -> NodeId {
@@ -56,7 +80,7 @@ pub(super) fn pair_node(input: PluginInput) -> NodeId {
 /// The track's input junction: everything before its fader (pre-fader
 /// sends tap here).
 pub(super) fn junction(track: u32) -> NodeId {
-    node(track, 4)
+    node(track, Role::Junction)
 }
 
 /// A node whose processor is built from what its key holds: when any of
@@ -147,6 +171,7 @@ impl Ids {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::channel_strip::ChannelTarget;
     use crate::graph::Build;
     use crate::prefs::IoSetup;
     use crate::session::{Kind, Track};
@@ -228,7 +253,11 @@ mod tests {
         };
         let (mut ids, mut strips) = (Ids::default(), HashMap::new());
         let fresh = |g: &GraphDesc| {
-            let strip = g.nodes.iter().find(|n| n.id == strip_node(1)).unwrap();
+            let strip = g
+                .nodes
+                .iter()
+                .find(|n| n.id == strip_node(ChannelTarget::Track(1)))
+                .unwrap();
             strip.processor.is_some()
         };
         let first = graph_of(
@@ -238,7 +267,7 @@ mod tests {
             &mut ids,
             Some(&mut strips),
         );
-        assert!(fresh(&first) && strips.contains_key(&strip_node(1)));
+        assert!(fresh(&first) && strips.contains_key(&strip_node(ChannelTarget::Track(1))));
         let running: HashSet<NodeId> = first.nodes.iter().map(|n| n.id).collect();
         let mut again = |strips: Option<&mut HashMap<NodeId, _>>| {
             fresh(&graph_of(
@@ -253,7 +282,7 @@ mod tests {
         assert!(!again(None), "an offline render plays the running strip");
         strips.clear();
         assert!(again(Some(&mut strips)), "nothing could set it: replaced");
-        assert!(strips.contains_key(&strip_node(1)));
+        assert!(strips.contains_key(&strip_node(ChannelTarget::Track(1))));
     }
 
     /// Opening a session whose track 1 returns its insert on other
@@ -281,6 +310,39 @@ mod tests {
         assert!(
             third.nodes.iter().all(|n| n.processor.is_none()),
             "the same content keeps every processor"
+        );
+    }
+
+    /// No two fixed nodes share an id: the session's own, Main's mix and
+    /// strip, and a track's.
+    #[test]
+    fn fixed_ids_are_distinct() {
+        let fixed = [
+            INPUT,
+            INPUT_METER,
+            MAIN,
+            MAIN_METER,
+            METRONOME,
+            OUTPUT,
+            SCANNER,
+            PROBE,
+            main_mix(),
+            strip_node(ChannelTarget::Main),
+            fader(1),
+            meter(1),
+            junction(1),
+            strip_node(ChannelTarget::Track(1)),
+            fader(2),
+        ];
+        let distinct: HashSet<NodeId> = fixed.into_iter().collect();
+        assert_eq!(distinct.len(), fixed.len());
+        // The numbers the graph has always used.
+        assert_eq!(main_mix(), NodeId(11));
+        assert_eq!(strip_node(ChannelTarget::Main), NodeId(12));
+        assert_eq!(strip_node(ChannelTarget::Track(3)), NodeId((3 << 32) | 12));
+        assert_eq!(
+            [fader(3), meter(3), junction(3)],
+            [1, 2, 4].map(|role| NodeId((3 << 32) | role))
         );
     }
 
