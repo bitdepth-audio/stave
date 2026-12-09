@@ -3,7 +3,7 @@
 # server with no hardware: PulseAudio with a null sink, ALSA's default
 # device routed to it, the sink's monitor as the default input. Then the
 # loopback self-check (a tone played through the backend must come back
-# through its input) and the engine's device test.
+# through its input) and the engine's device tests.
 #
 # Needs: pulseaudio pulseaudio-utils libasound2-plugins, and the
 # workspace's examples built. Touches nothing outside a temp directory
@@ -61,6 +61,6 @@ echo "--- loopback: tone out through ALSA, back in from the sink's monitor"
 cargo run --locked -p bitdepth-coreaudio --example loopback -- \
   --capture input --seconds 6 --buffer 1024
 
-echo "--- the engine on the device"
+echo "--- the engine on the device, and what its threads got for realtime priority"
 cargo nextest run --locked --profile ci -p bitdepth-engine --run-ignored ignored-only \
-  --no-capture -E 'test(/^hardware_host::/)'
+  --no-capture -E 'test(/^hardware_host(_realtime)?::/)'
