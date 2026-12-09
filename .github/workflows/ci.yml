@@ -68,10 +68,26 @@ jobs:
           scripts/affected.sh --outputs $AFFECTED_ARGS >> "$GITHUB_ENV"
       - name: This shard's share of it
         run: |
+          # Each list is assigned alone: a failing ci-shard.py fails the
+          # step (as an argument of `echo` its exit status is lost).
           # shellcheck disable=SC2086 # separate cargo flags
+          packages="$(scripts/ci-shard.py ${{ matrix.group }} $AFFECTED_PACKAGES)"
+          # shellcheck disable=SC2086 # separate cargo flags
+          lib_packages="$(scripts/ci-shard.py ${{ matrix.group }} $AFFECTED_LIB_PACKAGES)"
+          # Of the whole workspace every shard has packages, and they
+          # have tests; of a change, a shard may have neither.
+          no_tests=pass
+          if [[ "$AFFECTED_SCOPE" == workspace ]]; then
+            no_tests=fail
+            if [[ -z "$packages" ]]; then
+              echo "::error::the ${{ matrix.group }} shard selects no package of the whole workspace"
+              exit 1
+            fi
+          fi
           {
-            echo "SHARD_PACKAGES=$(scripts/ci-shard.py ${{ matrix.group }} $AFFECTED_PACKAGES)"
-            echo "SHARD_LIB_PACKAGES=$(scripts/ci-shard.py ${{ matrix.group }} $AFFECTED_LIB_PACKAGES)"
+            echo "SHARD_PACKAGES=$packages"
+            echo "SHARD_LIB_PACKAGES=$lib_packages"
+            echo "SHARD_NO_TESTS=$no_tests"
           } >> "$GITHUB_ENV"
       - if: env.SHARD_PACKAGES != ''
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
@@ -85,7 +101,7 @@ jobs:
       - if: env.SHARD_PACKAGES != ''
         run: |
           # shellcheck disable=SC2086 # separate cargo flags
-          cargo nextest run --locked --profile ci --no-tests=pass $SHARD_PACKAGES
+          cargo nextest run --locked --profile ci --no-tests="$SHARD_NO_TESTS" $SHARD_PACKAGES
       - if: env.SHARD_LIB_PACKAGES != ''
         run: |
           # shellcheck disable=SC2086 # separate cargo flags

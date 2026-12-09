@@ -70,6 +70,7 @@ jobs:
     if: needs.changes.outputs.scope != 'none'
     runs-on: ${{ matrix.os }}
     env:
+      AFFECTED_SCOPE: ${{ needs.changes.outputs.scope }}
       PACKAGES: ${{ needs.changes.outputs.packages }}
       LIB_PACKAGES: ${{ needs.changes.outputs.lib-packages }}
     strategy:
@@ -81,10 +82,26 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: This shard's share of the change
         run: |
+          # Each list is assigned alone: a failing ci-shard.py fails the
+          # step (as an argument of `echo` its exit status is lost).
           # shellcheck disable=SC2086 # separate cargo flags
+          packages="$(python3 scripts/ci-shard.py ${{ matrix.group }} $PACKAGES)"
+          # shellcheck disable=SC2086 # separate cargo flags
+          lib_packages="$(python3 scripts/ci-shard.py ${{ matrix.group }} $LIB_PACKAGES)"
+          # Of the whole workspace every shard has packages, and they
+          # have tests; of a change, a shard may have neither.
+          no_tests=pass
+          if [[ "$AFFECTED_SCOPE" == workspace ]]; then
+            no_tests=fail
+            if [[ -z "$packages" ]]; then
+              echo "::error::the ${{ matrix.group }} shard selects no package of the whole workspace"
+              exit 1
+            fi
+          fi
           {
-            echo "PACKAGES=$(python3 scripts/ci-shard.py ${{ matrix.group }} $PACKAGES)"
-            echo "LIB_PACKAGES=$(python3 scripts/ci-shard.py ${{ matrix.group }} $LIB_PACKAGES)"
+            echo "PACKAGES=$packages"
+            echo "LIB_PACKAGES=$lib_packages"
+            echo "NO_TESTS=$no_tests"
           } >> "$GITHUB_ENV"
       - if: runner.os == 'Linux' && env.PACKAGES != ''
         run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libasound2-dev xvfb
@@ -113,10 +130,10 @@ jobs:
           if [[ "$RUNNER_OS" == Linux ]]; then
             export STAVE_REQUIRE_DISPLAY=1
             # shellcheck disable=SC2086
-            xvfb-run -a -s "-screen 0 1280x1024x24" cargo nextest run --locked --profile ci --no-tests=pass $PACKAGES
+            xvfb-run -a -s "-screen 0 1280x1024x24" cargo nextest run --locked --profile ci --no-tests="$NO_TESTS" $PACKAGES
           else
             # shellcheck disable=SC2086
-            cargo nextest run --locked --profile ci --no-tests=pass $PACKAGES
+            cargo nextest run --locked --profile ci --no-tests="$NO_TESTS" $PACKAGES
           fi
       - if: env.LIB_PACKAGES != ''
         run: |
