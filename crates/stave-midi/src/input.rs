@@ -40,7 +40,7 @@ impl Input {
     /// - `wanted`: asked about a source when it could be connected.
     /// - `deliver(source, time, message)`: one complete channel or
     ///   system common message. `source` is the [`Source::id`] the
-    ///   source had when it was connected, `time` is in [`host_now`]'s
+    ///   source had when it was connected, `time` is in [`crate::host_now`]'s
     ///   ticks (see the table in the crate's documentation), `message`
     ///   is the status byte and its data bytes as sent, unused ones 0.
     ///   Running status is resolved; realtime bytes and system

@@ -52,18 +52,24 @@ fn wanted_sources_deliver_their_bytes_and_others_are_not_connected() {
     if !midi_present() {
         return;
     }
-    let keys = VirtualSource::new("stave-midi test keys").expect("virtual source");
-    let other = VirtualSource::new("stave-midi test other").expect("virtual source");
+    // Named for this process: other tests publish sources meanwhile.
+    let name = |what: &str| format!("stave-midi test {what} {}", std::process::id());
+    let (keys_name, late_name) = (name("keys"), name("late"));
+    let keys = VirtualSource::new(&keys_name).expect("virtual source");
+    let other = VirtualSource::new(&name("other")).expect("virtual source");
     assert!(sources()
         .iter()
-        .any(|s| s.id == keys.id() && s.name.contains("test keys")));
+        .any(|s| s.id == keys.id() && s.name.contains(&keys_name)));
 
     let (deliver, delivered) = mpsc::channel();
     let wakes = Arc::new(AtomicU32::new(0));
     let woken = wakes.clone();
     let input = Input::open(
         "stave-midi test",
-        |source| source.name.contains("test keys") || source.name.contains("test late"),
+        {
+            let wanted = [keys_name, late_name.clone()];
+            move |source| wanted.iter().any(|name| source.name.contains(name))
+        },
         move |source, time, message| {
             let _ = deliver.send((source, time, message));
         },
@@ -90,8 +96,8 @@ fn wanted_sources_deliver_their_bytes_and_others_are_not_connected() {
     assert!(wakes.load(Ordering::Relaxed) >= 1);
 
     // Plugged in later: connected by the hot-plug path, if wanted.
-    let late_other = VirtualSource::new("stave-midi test other, later").expect("virtual source");
-    let late = VirtualSource::new("stave-midi test late").expect("virtual source");
+    let late_other = VirtualSource::new(&name("other, later")).expect("virtual source");
+    let late = VirtualSource::new(&late_name).expect("virtual source");
     let deadline = Instant::now() + Duration::from_secs(2);
     let mut got = Vec::new();
     while got.is_empty() {

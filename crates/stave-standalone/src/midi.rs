@@ -87,17 +87,18 @@ mod tests {
         // Sources this process publishes, where the system lets it
         // (not WinMM; not Linux without the sequencer, which CI makes a
         // failure with STAVE_REQUIRE_ALSA_SEQ once it has loaded one).
-        let Ok(keys) = stave_midi::VirtualSource::new("stave-standalone test keys") else {
+        // Named for this process: other tests publish sources meanwhile.
+        let name = |what: &str| format!("stave-standalone test {what} {}", std::process::id());
+        let Ok(keys) = stave_midi::VirtualSource::new(&name("keys")) else {
             assert!(std::env::var_os("STAVE_REQUIRE_ALSA_SEQ").is_none());
             eprintln!("no virtual MIDI source here: the loopback is not tested");
             return;
         };
-        let other = stave_midi::VirtualSource::new("stave-standalone test other").unwrap();
-        assert!(sources().iter().any(|n| n.contains("test keys")));
+        let other = stave_midi::VirtualSource::new(&name("other")).unwrap();
         let chosen = sources()
             .into_iter()
-            .find(|n| n.contains("test keys"))
-            .unwrap();
+            .find(|n| n.contains(&name("keys")))
+            .expect("the published source is listed");
         let (deliver, delivered) = mpsc::channel();
         let input = open(&Midi::Named(chosen), "stave-standalone test", move |m| {
             let _ = deliver.send(m);
