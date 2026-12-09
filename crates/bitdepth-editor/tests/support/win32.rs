@@ -2,11 +2,12 @@
 //! messages and its drawing back. Nothing here needs a visible desktop,
 //! so it holds in a session nobody is logged in to.
 
+use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::ptr;
 use std::time::{Duration, Instant};
 
-use windows_sys::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
     CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, MapWindowPoints, SelectObject,
     BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
@@ -14,11 +15,11 @@ use windows_sys::Win32::Graphics::Gdi::{
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, DispatchMessageW, EnumChildWindows, EnumThreadWindows,
-    GetClientRect, GetParent, GetWindow, GetWindowLongW, IsWindowVisible, PeekMessageW,
-    SendMessageW, SetWindowPos, TranslateMessage, GWL_STYLE, GW_CHILD, MSG, PM_REMOVE, PRF_CLIENT,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, WM_PRINTCLIENT,
-    WS_CLIPCHILDREN, WS_POPUP, WS_VISIBLE,
+    CallWindowProcW, CreateWindowExW, DestroyWindow, DispatchMessageW, EnumChildWindows,
+    EnumThreadWindows, GetClientRect, GetParent, GetWindow, GetWindowLongW, IsWindowVisible,
+    PeekMessageW, SendMessageW, SetWindowLongPtrW, SetWindowPos, TranslateMessage, GWLP_WNDPROC,
+    GWL_STYLE, GW_CHILD, MSG, PM_REMOVE, PRF_CLIENT, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_NOZORDER, SWP_SHOWWINDOW, WM_PRINTCLIENT, WNDPROC, WS_CLIPCHILDREN, WS_POPUP, WS_VISIBLE,
 };
 
 /// The parent's client area, device pixels.
@@ -227,5 +228,55 @@ pub fn drawn(window: HWND) -> Vec<u8> {
         DeleteObject(bitmap);
         DeleteDC(dc);
         pixels
+    }
+}
+
+thread_local! {
+    /// The procedure of the window this thread watches (0: none).
+    static WATCHED: Cell<isize> = const { Cell::new(0) };
+    /// The messages that reached it since they were last taken.
+    static REACHED: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Every message that reaches one window's procedure, recorded: a
+/// queued message (a timer, a paint) reaches it only when the thread's
+/// loop dispatches it, so this tells a loop that serves the window from
+/// one that does not. One per thread at a time; drop it before the
+/// window goes.
+pub struct Watch(HWND);
+
+impl Watch {
+    pub fn new(window: HWND) -> Watch {
+        assert_eq!(WATCHED.get(), 0, "this thread already watches a window");
+        // SAFETY: a live window of this thread; `record` passes every
+        // message on to the procedure it replaces.
+        let previous =
+            unsafe { SetWindowLongPtrW(window, GWLP_WNDPROC, record as *const () as isize) };
+        assert_ne!(previous, 0, "{}", std::io::Error::last_os_error());
+        WATCHED.set(previous);
+        REACHED.take();
+        Watch(window)
+    }
+
+    /// The messages that reached the window since the last call, in order.
+    pub fn take(&self) -> Vec<u32> {
+        REACHED.take()
+    }
+}
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        // SAFETY: the live window `new` took, given its own procedure back.
+        unsafe { SetWindowLongPtrW(self.0, GWLP_WNDPROC, WATCHED.replace(0)) };
+    }
+}
+
+unsafe extern "system" fn record(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    REACHED.with_borrow_mut(|reached| reached.push(message));
+    // SAFETY: the window's own procedure (a `Watch` is installed), with
+    // the message as it arrived.
+    unsafe {
+        let previous = std::mem::transmute::<isize, WNDPROC>(WATCHED.get());
+        CallWindowProcW(previous, hwnd, message, w, l)
     }
 }

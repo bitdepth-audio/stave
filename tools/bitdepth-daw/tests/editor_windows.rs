@@ -4,12 +4,14 @@
 //! Bloom insert from its VST3 and from its CLAP, its editor opened the
 //! way the dock opens one under a window this test makes, and the thread
 //! then runs only Bloom's windowless loop (`run_loop::service`, as
-//! `bitdepth open --headless` does): the loop must serve the plugin's
-//! window (a timer of the thread's fires, and a parameter set through
-//! the insert's control shows on the face the plugin draws).
+//! `bitdepth open --headless` does). The loop must serve the plugin's
+//! window: its queued messages (the face's repaint timer; a repaint,
+//! where a desktop shows windows) must reach the face's own window
+//! procedure, which only a loop that dispatches them does; and a
+//! parameter set through the insert's control shows on the face.
 //!
-//! Nothing here needs a visible desktop: the face is read through
-//! `WM_PRINTCLIENT`, the plugin's own drawing into a bitmap.
+//! Nothing here needs a visible desktop: the face's messages are read
+//! at its window procedure and its drawing through `WM_PRINTCLIENT`.
 
 #![cfg(windows)]
 
@@ -25,10 +27,10 @@ use bitdepth_editor::{Editor, Rect};
 use bitdepth_engine::{InlinePool, ProcessContext, Processor, Transport};
 use bitdepth_plugins::{EditorOwner, Format, Insert, Kind, PluginId, PluginInfo};
 use windows_sys::Win32::Foundation::HWND;
-use windows_sys::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer};
+use windows_sys::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer, WM_PAINT, WM_TIMER};
 
 use support::tilt;
-use support::win32::{drawn, Parent};
+use support::win32::{drawn, Parent, Watch};
 
 const RATE: f64 = 48_000.0;
 const BLOCK: usize = 256;
@@ -61,6 +63,21 @@ fn the_windowless_loop_serves_the_threads_messages_for_its_period() {
     );
 }
 
+/// Run Bloom's windowless loop until `message` has reached the watched
+/// window's procedure, for at most `limit`. Whether it did.
+fn served(watch: &Watch, message: u32, limit: Duration) -> bool {
+    let began = Instant::now();
+    loop {
+        run_loop::service(Duration::from_millis(10));
+        if watch.take().contains(&message) {
+            return true;
+        }
+        if began.elapsed() >= limit {
+            return false;
+        }
+    }
+}
+
 fn an_inserts_editor_lives_on_the_windowless_loop(format: Format) {
     let installed = tilt::install_in_scratch(&format!("bloom-editor-{format:?}"));
     let info = PluginInfo {
@@ -91,8 +108,28 @@ fn an_inserts_editor_lives_on_the_windowless_loop(format: Format) {
     assert!(w > 0.0 && h > 0.0, "preferred size {w} × {h}");
     editor.place(Rect::new(0.0, 0.0, w, h), None, parent.height(), true);
     let (_, _, face) = parent.tree();
+    let watch = Watch::new(face);
 
-    run_loop::service(Duration::from_millis(300));
+    // The face's repaint timer is a queued message. With nothing serving
+    // the thread's queue it never reaches the face...
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(
+        !watch.take().contains(&WM_TIMER),
+        "a timer reached the face with no loop running: the check below would prove nothing"
+    );
+    // ...and Bloom's windowless loop delivers it.
+    assert!(
+        served(&watch, WM_TIMER, Duration::from_secs(5)),
+        "5 s of Bloom's windowless loop delivered no WM_TIMER to the plugin's face"
+    );
+    // Let it settle: no repaint pending.
+    let settling = Instant::now();
+    while served(&watch, WM_PAINT, Duration::from_millis(300)) {
+        assert!(
+            settling.elapsed() < Duration::from_secs(10),
+            "the face never stops repainting"
+        );
+    }
     let before = drawn(face);
     assert!(
         before.chunks_exact(4).any(|p| p[..3] != before[..3]),
@@ -114,13 +151,29 @@ fn an_inserts_editor_lives_on_the_windowless_loop(format: Format) {
         pool: &InlinePool,
     });
     control.poll();
-    run_loop::service(Duration::from_millis(300));
+    watch.take();
+    // Where a desktop shows windows the face asks for its own repaint
+    // at its next timer, and the loop delivers that too; a session
+    // without one never paints, and there the timer is the evidence.
+    let (message, name) = if parent.on_a_desktop() {
+        (WM_PAINT, "WM_PAINT")
+    } else {
+        println!(
+            "no desktop in this session: windows are never painted, the repaint is not checked"
+        );
+        (WM_TIMER, "WM_TIMER")
+    };
+    assert!(
+        served(&watch, message, Duration::from_secs(5)),
+        "Bloom's windowless loop delivered no {name} to the face after its parameter changed"
+    );
     assert_ne!(
         before,
         drawn(face),
         "the face does not show the parameter Bloom set"
     );
 
+    drop(watch);
     drop(editor);
     assert!(
         parent.descendants().is_empty(),
