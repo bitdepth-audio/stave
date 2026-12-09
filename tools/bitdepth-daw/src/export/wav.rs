@@ -155,4 +155,84 @@ mod tests {
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    /// The header is the plain 44 bytes, whatever the format: these are
+    /// the bytes an export has always opened with.
+    #[test]
+    fn the_header_is_the_plain_44_bytes() {
+        let dir = std::env::temp_dir().join(format!("bitdepth-wav-head-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (format, tag, bytes) in [(Format::Float32, 3u16, 4u16), (Format::Pcm24, 1, 3)] {
+            let p = dir.join(format!("{format:?}.wav"));
+            let mut w = Writer::create(&p, 2, 3, 48_000, format).unwrap();
+            w.put(&[&[0.0, 0.5, -0.5], &[1.0, -1.0, 0.25]], 1.0)
+                .unwrap();
+            w.finish().unwrap();
+            let file = std::fs::read(&p).unwrap();
+            let data = 3 * 2 * u32::from(bytes);
+            let mut head = b"RIFF".to_vec();
+            head.extend_from_slice(&(36 + data).to_le_bytes());
+            head.extend_from_slice(b"WAVEfmt ");
+            head.extend_from_slice(&16u32.to_le_bytes());
+            head.extend_from_slice(&tag.to_le_bytes());
+            head.extend_from_slice(&2u16.to_le_bytes());
+            head.extend_from_slice(&48_000u32.to_le_bytes());
+            head.extend_from_slice(&(48_000 * 2 * u32::from(bytes)).to_le_bytes());
+            head.extend_from_slice(&(2 * bytes).to_le_bytes());
+            head.extend_from_slice(&(8 * bytes).to_le_bytes());
+            head.extend_from_slice(b"data");
+            head.extend_from_slice(&data.to_le_bytes());
+            assert_eq!(file[..44], head[..], "{format:?}");
+            assert_eq!(file.len(), 44 + data as usize);
+            let samples: Vec<u8> = match format {
+                Format::Float32 => [0.0f32, 1.0, 0.5, -1.0, -0.5, 0.25]
+                    .iter()
+                    .flat_map(|x| x.to_le_bytes())
+                    .collect(),
+                Format::Pcm24 => [
+                    0i32, 8_388_607, 4_194_304, -8_388_607, -4_194_304, 2_097_152,
+                ]
+                .iter()
+                .flat_map(|v| v.to_le_bytes()[..3].to_vec())
+                .collect(),
+            };
+            assert_eq!(file[44..], samples[..], "{format:?}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A float file from here and one from `stave_host::wav::write` hold
+    /// the same samples under different headers: plain here, extensible
+    /// (hound's choice for more than 16 bits) there.
+    #[test]
+    fn stave_hosts_writer_writes_the_same_samples() {
+        let dir = std::env::temp_dir().join(format!("bitdepth-wav-two-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let channels: Vec<Vec<f32>> = (0..2)
+            .map(|c| {
+                (0..500)
+                    .map(|i| ((i * (c + 3)) as f32 * 0.01).sin() * 1.5)
+                    .collect()
+            })
+            .collect();
+        let (ours, theirs) = (dir.join("ours.wav"), dir.join("theirs.wav"));
+        let mut w = Writer::create(&ours, 2, 500, 44_100, Format::Float32).unwrap();
+        w.put(&[&channels[0], &channels[1]], 1.0).unwrap();
+        w.finish().unwrap();
+        let audio = stave_host::wav::Audio {
+            sample_rate: 44_100,
+            channels: channels.clone(),
+        };
+        stave_host::wav::write(&theirs, &audio).unwrap();
+        assert_eq!(stave_host::wav::read(&ours).unwrap(), audio);
+        assert_eq!(stave_host::wav::read(&theirs).unwrap(), audio);
+        let (ours, theirs) = (
+            std::fs::read(&ours).unwrap(),
+            std::fs::read(&theirs).unwrap(),
+        );
+        assert_eq!(ours.len(), 44 + 500 * 8);
+        assert_eq!(ours[44..], theirs[theirs.len() - 500 * 8..]);
+        assert_eq!(theirs[20..22], 0xFFFEu16.to_le_bytes(), "extensible");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

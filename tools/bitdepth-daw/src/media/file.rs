@@ -288,4 +288,280 @@ mod tests {
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    /// A RIFF/WAVE file of `chunks`, in order (odd bodies padded).
+    fn riff(chunks: &[(&[u8; 4], Vec<u8>)]) -> Vec<u8> {
+        let mut body = b"WAVE".to_vec();
+        for (id, b) in chunks {
+            body.extend_from_slice(*id);
+            body.extend_from_slice(&(b.len() as u32).to_le_bytes());
+            body.extend_from_slice(b);
+            body.resize(body.len() + b.len() % 2, 0);
+        }
+        let mut out = b"RIFF".to_vec();
+        out.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        out.extend_from_slice(&body);
+        out
+    }
+
+    /// A 16-byte format chunk: two channels at 44.1 kHz, `bits` a sample
+    /// in frames of `bytes` bytes a channel.
+    fn format(tag: u16, bits: u16, bytes: u16) -> Vec<u8> {
+        let mut f = Vec::new();
+        f.extend_from_slice(&tag.to_le_bytes());
+        f.extend_from_slice(&2u16.to_le_bytes());
+        f.extend_from_slice(&44_100u32.to_le_bytes());
+        f.extend_from_slice(&(44_100 * 2 * u32::from(bytes)).to_le_bytes());
+        f.extend_from_slice(&(2 * bytes).to_le_bytes());
+        f.extend_from_slice(&bits.to_le_bytes());
+        f
+    }
+
+    /// `WAVE_FORMAT_EXTENSIBLE` for sub-format `tag`: `valid` bits of a
+    /// `bits`-bit container.
+    fn extensible(tag: u16, bits: u16, valid: u16) -> Vec<u8> {
+        let mut f = format(0xFFFE, bits, bits / 8);
+        f.extend_from_slice(&22u16.to_le_bytes());
+        f.extend_from_slice(&valid.to_le_bytes());
+        f.extend_from_slice(&3u32.to_le_bytes());
+        f.extend_from_slice(&tag.to_le_bytes());
+        f.extend_from_slice(&[0, 0, 0, 0, 0x10, 0, 0x80, 0, 0, 0xAA, 0, 0x38, 0x9B, 0x71]);
+        f
+    }
+
+    /// `values` as little-endian integers of `bytes` bytes (one byte:
+    /// unsigned).
+    fn integers(bytes: usize, values: &[i32]) -> Vec<u8> {
+        values
+            .iter()
+            .flat_map(|&v| {
+                let v = if bytes == 1 { v + 128 } else { v };
+                v.to_le_bytes()[..bytes].to_vec()
+            })
+            .collect()
+    }
+
+    fn floats(values: &[f32]) -> Vec<u8> {
+        values.iter().flat_map(|v| v.to_le_bytes()).collect()
+    }
+
+    /// `values` over 2^(`bits` − 1).
+    fn scaled(bits: u32, values: &[i32]) -> Vec<f32> {
+        let scale = 1.0 / (1i64 << (bits - 1)) as f32;
+        values.iter().map(|&v| v as f32 * scale).collect()
+    }
+
+    const I8: [i32; 6] = [0, 1, -1, 127, -128, 64];
+    const I16: [i32; 6] = [0, 1000, -1000, 32_767, -32_768, 12_345];
+    const I24: [i32; 6] = [0, 1, -1, 8_388_607, -8_388_608, 1_234_567];
+    const I32: [i32; 6] = [0, 256, -256, i32::MAX, i32::MIN, 123_456_789];
+    const F32: [f32; 6] = [0.0, 0.5, -1.0, 1.5, -0.25, 1.0e-3];
+
+    /// 16-bit PCM under `format`.
+    fn pcm16(format: Vec<u8>) -> Vec<u8> {
+        riff(&[(b"fmt ", format), (b"data", integers(2, &I16))])
+    }
+
+    /// `file` with `bytes` written over offset `at`.
+    fn patched(mut file: Vec<u8>, at: usize, bytes: &[u8]) -> Vec<u8> {
+        file[at..at + bytes.len()].copy_from_slice(bytes);
+        file
+    }
+
+    /// One kind of file and what each reader makes of it: the samples
+    /// (interleaved), or `None` where it refuses the file.
+    struct Case {
+        name: &'static str,
+        file: Vec<u8>,
+        /// `stave_host::wav::read`.
+        whole: Option<Vec<f32>>,
+        /// [`Layout`].
+        pieces: Option<Vec<f32>>,
+    }
+
+    fn cases() -> Vec<Case> {
+        let both = |name, file, samples: Vec<f32>| Case {
+            name,
+            file,
+            whole: Some(samples.clone()),
+            pieces: Some(samples),
+        };
+        let pieces_only = |name, file, samples: Vec<f32>| Case {
+            name,
+            file,
+            whole: None,
+            pieces: Some(samples),
+        };
+        let neither = |name, file| Case {
+            name,
+            file,
+            whole: None,
+            pieces: None,
+        };
+        let plain = |tag: u16, bits: u16, data: Vec<u8>| {
+            riff(&[(b"fmt ", format(tag, bits, bits / 8)), (b"data", data)])
+        };
+        let wide = |tag: u16, bits: u16, valid: u16, data: Vec<u8>| {
+            riff(&[(b"fmt ", extensible(tag, bits, valid)), (b"data", data)])
+        };
+        let sixteen = scaled(16, &I16);
+        // Byte offsets in a file that opens with a 16-byte format chunk.
+        let (channels, byte_rate, frame, data_size) = (22, 28, 32, 40);
+        let left_justified: Vec<i32> = I24.iter().map(|v| v << 8).collect();
+        let low_three: Vec<u8> = I24
+            .iter()
+            .flat_map(|v| (*v as u32 & 0x00FF_FFFF).to_le_bytes())
+            .collect();
+        vec![
+            both("8-bit", plain(1, 8, integers(1, &I8)), scaled(8, &I8)),
+            both("16-bit", plain(1, 16, integers(2, &I16)), sixteen.clone()),
+            both("24-bit", plain(1, 24, integers(3, &I24)), scaled(24, &I24)),
+            both("32-bit", plain(1, 32, integers(4, &I32)), scaled(32, &I32)),
+            both("float", plain(3, 32, floats(&F32)), F32.to_vec()),
+            both(
+                "16-bit, WAVEFORMATEX",
+                pcm16([format(1, 16, 2), vec![0, 0]].concat()),
+                sixteen.clone(),
+            ),
+            both(
+                "float, WAVEFORMATEX",
+                riff(&[
+                    (b"fmt ", [format(3, 32, 4), vec![0, 0]].concat()),
+                    (b"data", floats(&F32)),
+                ]),
+                F32.to_vec(),
+            ),
+            both(
+                "16-bit, extensible",
+                wide(1, 16, 16, integers(2, &I16)),
+                sixteen.clone(),
+            ),
+            both(
+                "24-bit, extensible",
+                wide(1, 24, 24, integers(3, &I24)),
+                scaled(24, &I24),
+            ),
+            both(
+                "32-bit, extensible",
+                wide(1, 32, 32, integers(4, &I32)),
+                scaled(32, &I32),
+            ),
+            both(
+                "float, extensible",
+                wide(3, 32, 32, floats(&F32)),
+                F32.to_vec(),
+            ),
+            both(
+                "a chunk after the samples",
+                riff(&[
+                    (b"fmt ", format(1, 16, 2)),
+                    (b"data", integers(2, &I16)),
+                    (b"note", vec![1, 2, 3]),
+                ]),
+                sixteen.clone(),
+            ),
+            // The two disagree: 24 valid bits at the top of a 32-bit
+            // container (where the format puts them) read whole here,
+            // and as the low three bytes there.
+            Case {
+                name: "24 valid bits of 32, extensible",
+                file: wide(1, 32, 24, integers(4, &left_justified)),
+                whole: Some(scaled(
+                    24,
+                    &left_justified
+                        .iter()
+                        .map(|v| (v << 8) >> 8)
+                        .collect::<Vec<_>>(),
+                )),
+                pieces: Some(scaled(24, &I24)),
+            },
+            // A 24-bit header with four-byte frames: read there; read
+            // here three bytes at a time, across the frames.
+            Case {
+                name: "24-bit in four-byte frames",
+                file: riff(&[(b"fmt ", format(1, 24, 4)), (b"data", low_three.clone())]),
+                whole: Some(scaled(24, &I24)),
+                pieces: Some(scaled(
+                    24,
+                    &low_three
+                        .chunks_exact(3)
+                        .map(|b| i32::from_le_bytes([0, b[0], b[1], b[2]]) >> 8)
+                        .collect::<Vec<_>>(),
+                )),
+            },
+            pieces_only(
+                "the format after the samples",
+                riff(&[(b"data", integers(2, &I16)), (b"fmt ", format(1, 16, 2))]),
+                sixteen.clone(),
+            ),
+            pieces_only(
+                "an odd chunk first",
+                riff(&[
+                    (b"note", vec![1, 2, 3]),
+                    (b"fmt ", format(1, 16, 2)),
+                    (b"data", integers(2, &I16)),
+                ]),
+                sixteen.clone(),
+            ),
+            pieces_only(
+                "a 20-byte format chunk",
+                pcm16([format(1, 16, 2), vec![0; 4]].concat()),
+                sixteen.clone(),
+            ),
+            pieces_only(
+                "a data size never filled in",
+                patched(pcm16(format(1, 16, 2)), data_size, &[0xFF; 4]),
+                sixteen.clone(),
+            ),
+            pieces_only(
+                "cut short",
+                pcm16(format(1, 16, 2))[..44 + 8].to_vec(),
+                sixteen[..4].to_vec(),
+            ),
+            pieces_only(
+                "no frame size",
+                patched(pcm16(format(1, 16, 2)), frame, &[0, 0]),
+                sixteen.clone(),
+            ),
+            pieces_only(
+                "a wrong byte rate",
+                patched(pcm16(format(1, 16, 2)), byte_rate, &[1, 0, 0, 0]),
+                sixteen,
+            ),
+            neither("64-bit float", plain(3, 64, vec![0; 16])),
+            neither("ADPCM", plain(2, 16, vec![0; 8])),
+            neither("RF64", patched(pcm16(format(1, 16, 2)), 0, b"RF64")),
+            neither(
+                "no channels",
+                patched(pcm16(format(1, 16, 2)), channels, &[0, 0]),
+            ),
+        ]
+    }
+
+    /// The formats each reader reads, and where they part: the union is
+    /// what one reader for both has to read.
+    #[test]
+    fn what_each_reader_reads() {
+        let dir = std::env::temp_dir().join(format!("bitdepth-wav-readers-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let interleaved = |channels: Vec<Vec<f32>>| -> Vec<f32> {
+            (0..channels[0].len())
+                .flat_map(|i| channels.iter().map(move |c| c[i]))
+                .collect()
+        };
+        for case in cases() {
+            let p = dir.join("case.wav");
+            std::fs::write(&p, &case.file).unwrap();
+            let whole = stave_host::wav::read(&p)
+                .ok()
+                .map(|a| interleaved(a.channels));
+            let pieces = Layout::open(&p)
+                .and_then(|l| l.read_all())
+                .ok()
+                .map(interleaved);
+            assert_eq!(whole, case.whole, "{}: stave_host::wav::read", case.name);
+            assert_eq!(pieces, case.pieces, "{}: Layout", case.name);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
