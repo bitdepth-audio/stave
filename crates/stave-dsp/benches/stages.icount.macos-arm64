@@ -27,11 +27,11 @@ mxr-phase90	73875.10	15680.28
 wavenet	26981.05	6118.79
 moog-904a	239951.08	55206.07
 strip	586.30	169.26
-main-limiter	736.36	192.32
+main-limiter	758.32	140.90
 eq-6-bells	206.01	51.02
 eq-6-bells-silent	224.43	44.30
 compressor	156.00	41.87
-limiter-sample-peak	154.72	32.29
+limiter-sample-peak	153.69	30.47
 lr4-pair	122.09	29.61
 delay-line	70.04	12.24
 envelope	30.00	17.74
@@ -39,7 +39,7 @@ lag	15.96	17.34
 slew	10.95	14.19
 hysteresis	75.77	19.81
 smooth-sat	189.57	82.13
-nonlinear-rc	227.95	263.64
+nonlinear-rc	173.14	182.26
 triode-coupled	180.24	55.06
 one-pole	12.95	10.24
 delay-allpass	26.00	3.64
