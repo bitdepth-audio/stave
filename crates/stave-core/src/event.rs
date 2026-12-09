@@ -5,12 +5,20 @@ pub struct Event {
     pub kind: EventKind,
 }
 
+use crate::note_expression::{NoteExpressionEvent, NoteExpressionKind, NoteRef};
+
+/// What an [`Event`] is. More kinds may come, so a match over it needs a
+/// `_` arm (an event an instrument does not play is one it ignores).
 #[derive(Copy, Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub enum EventKind {
     Note(NoteEvent),
     /// A channel controller moved: a control change, pitch bend or
     /// channel pressure, at its frame like a note.
     Expression(ExpressionEvent),
+    /// One note's expression moved (see
+    /// [`note_expression`](crate::note_expression)).
+    NoteExpression(NoteExpressionEvent),
 }
 
 impl Event {
@@ -30,6 +38,20 @@ impl Event {
         }
     }
 
+    /// `kind` of the note(s) `note` names to `value`, `frame` frames into
+    /// its block.
+    pub fn note_expression(
+        frame: usize,
+        note: NoteRef,
+        kind: NoteExpressionKind,
+        value: f32,
+    ) -> Self {
+        Self {
+            frame,
+            kind: EventKind::NoteExpression(NoteExpressionEvent::new(note, kind, value)),
+        }
+    }
+
     /// From a MIDI 1.0 channel message at `frame`: a note (see
     /// [`NoteEvent::from_midi`]) or expression
     /// ([`ExpressionEvent::from_midi`]); anything else is no event.
@@ -45,7 +67,7 @@ impl Event {
     pub fn as_note(&self) -> Option<&NoteEvent> {
         match &self.kind {
             EventKind::Note(n) => Some(n),
-            EventKind::Expression(_) => None,
+            EventKind::Expression(_) | EventKind::NoteExpression(_) => None,
         }
     }
 }
@@ -128,8 +150,13 @@ pub struct NoteEvent {
     /// 0..=127, or -1 for "no key" (use note_id instead)
     pub key: i16,
     pub channel: i16,
+    /// 0..=1, exact to MIDI 2.0's 16 bits (v / 65535).
     pub velocity: f64,
     pub note_id: i32,
+    /// Semitones from `key` the note starts at (on a note on; 0
+    /// otherwise): MIDI 2.0's pitch 7.9 attribute, VST3's note-on
+    /// tuning. Per-note [`Pitch`](NoteExpressionKind::Pitch) adds to it.
+    pub tuning: f32,
 }
 
 impl NoteEvent {
@@ -141,6 +168,31 @@ impl NoteEvent {
             channel: 0,
             velocity,
             note_id: -1,
+            tuning: 0.0,
+        }
+    }
+
+    /// This note with host id `note_id`.
+    pub fn with_id(self, note_id: i32) -> Self {
+        Self { note_id, ..self }
+    }
+
+    /// This note on `channel`.
+    pub fn with_channel(self, channel: i16) -> Self {
+        Self { channel, ..self }
+    }
+
+    /// This note on, starting `tuning` semitones from its key.
+    pub fn with_tuning(self, tuning: f32) -> Self {
+        Self { tuning, ..self }
+    }
+
+    /// The note this event names.
+    pub fn note_ref(&self) -> NoteRef {
+        NoteRef {
+            note_id: self.note_id,
+            channel: self.channel,
+            key: self.key,
         }
     }
 
@@ -160,6 +212,7 @@ impl NoteEvent {
                     channel,
                     velocity: 0.0,
                     note_id: -1,
+                    tuning: 0.0,
                 });
             }
             _ => return None,
@@ -170,6 +223,7 @@ impl NoteEvent {
             channel,
             velocity,
             note_id: -1,
+            tuning: 0.0,
         })
     }
 
@@ -225,8 +279,16 @@ mod tests {
                 channel: 0,
                 velocity: 0.5,
                 note_id: -1,
+                tuning: 0.0,
             }),
         }
+    }
+
+    #[test]
+    fn an_event_stays_40_bytes() {
+        // The wrappers keep 256 of them on the stack per block; per-note
+        // expression fits beside the note without growing it.
+        assert_eq!(core::mem::size_of::<Event>(), 40);
     }
 
     #[test]

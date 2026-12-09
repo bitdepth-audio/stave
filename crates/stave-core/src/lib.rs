@@ -21,6 +21,8 @@ pub mod event;
 pub mod expression;
 pub mod info;
 pub mod latency;
+pub mod mpe;
+pub mod note_expression;
 pub mod params;
 pub mod preset;
 pub mod process;
@@ -28,6 +30,7 @@ pub mod process;
 pub mod runtime;
 pub mod solver_taps;
 pub mod state;
+pub mod ump;
 pub mod units;
 pub mod workers;
 
@@ -42,6 +45,7 @@ pub use event::{
 };
 pub use expression::{Expression, Sustain};
 pub use info::{AuCodes, Aux, Channels, Feature, Info, Layout};
+pub use note_expression::{NoteExpressionEvent, NoteExpressionKind, NoteExpressions, NoteRef};
 pub use params::ParamId;
 pub use preset::Preset;
 pub use process::{Block, ParamBlock, ParamChange, ParamChangeKind, Transport};

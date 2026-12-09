@@ -30,6 +30,8 @@ mod taps;
 mod wav;
 
 #[cfg(test)]
+mod expressive_tests;
+#[cfg(test)]
 mod tests;
 
 pub use deliver::{deliver, outcome_json, Mixdown};

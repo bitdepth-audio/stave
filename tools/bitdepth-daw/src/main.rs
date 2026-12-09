@@ -8,6 +8,8 @@
 //! * `bitdepth devices [--json]` — audio devices, defaults marked.
 
 mod about;
+#[cfg(test)]
+mod alloc_guard;
 mod api;
 mod app;
 mod arrange;
@@ -31,10 +33,13 @@ mod graph;
 mod keys;
 mod media;
 mod menubar;
+mod midi_prefs;
 mod mixer;
 mod models;
+mod note_expr;
 mod offline;
 mod piano;
+mod piano_expr;
 mod plugin_blurbs;
 mod plugins;
 mod prefs;
@@ -46,6 +51,7 @@ mod safe_mode;
 mod session;
 mod settings;
 mod settings_file;
+mod settings_midi;
 mod studio;
 mod theme;
 mod topbar;

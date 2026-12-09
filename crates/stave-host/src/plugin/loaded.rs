@@ -60,6 +60,9 @@ pub struct HostStats {
     pub unmapped_expression: u64,
     /// Controller edits past the edit queue's capacity.
     pub dropped_edits: u64,
+    /// Per-note expression the plugin has no way to take: a kind it
+    /// does not declare, or one MPE cannot carry.
+    pub uncarried_note_expression: u64,
 }
 
 /// Audio buffers the plugin reads and writes through raw pointers.
@@ -188,7 +191,9 @@ impl LoadedPlugin {
                 }
             }
         }
-        self.stats.dropped_events += self.events.set(&self.chunk_events) as u64;
+        let unsent = self.events.set(&self.chunk_events);
+        self.stats.dropped_events += unsent.dropped as u64;
+        self.stats.uncarried_note_expression += unsent.uncarried as u64;
         let context = self.transport.next_block(frames);
         // SAFETY: the pointers in `io` are set for `frames` frames (the
         // caller's contract) and `context` is the transport's, live.

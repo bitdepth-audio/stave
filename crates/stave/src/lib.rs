@@ -107,14 +107,15 @@ mod voice;
 
 pub use stave_core::{
     block, budget, buffer, controller, cost_taps, diagnostics, environment, event, expression,
-    info, params, preset, process, solver_taps, state, telemetry, units,
+    info, mpe, note_expression, params, preset, process, solver_taps, state, telemetry, ump, units,
 };
 pub use stave_core::{brk_if, cost_tap_ids, param_enum, probe, solver_tap_ids};
 pub use stave_core::{
     AuCodes, Aux, Block, Budget, Channels, Controller, CostTapIds, CostTaps, Environment, Event,
     EventCursor, EventKind, Expression, ExpressionEvent, ExpressionKind, Feature, Info,
-    InputBuffer, LaneFrame, Lanes, Layout, Normalized, NoteEvent, NoteKind, OutputBuffer, ParamId,
-    Peaks, Preset, SolverTapIds, SolverTaps, Tail, Tap, TapId, Telemetry, Transport,
+    InputBuffer, LaneFrame, Lanes, Layout, Normalized, NoteEvent, NoteExpressionEvent,
+    NoteExpressionKind, NoteExpressions, NoteKind, NoteRef, OutputBuffer, ParamId, Peaks, Preset,
+    SolverTapIds, SolverTaps, Tail, Tap, TapId, Telemetry, Transport,
 };
 /// `#[derive(Params)]`: the parameter table of a struct of params.
 pub use stave_macros::StaveParams as Params;
@@ -155,7 +156,7 @@ pub use stave_macros::StaveParams as Params;
 pub use stave_macros::StaveSmoothers as Smoothers;
 /// `#[derive(Taps)]`: a telemetry table of a struct of taps.
 pub use stave_macros::StaveTaps as Taps;
-pub use voice::{play, ToVoiceEvent};
+pub use voice::{expression_event, play, ToVoiceEvent};
 
 /// The DSP library: stages, filters, delays, oscillators, circuits.
 pub use stave_dsp as dsp;
@@ -183,6 +184,11 @@ pub trait Plugin: Sized + Send + 'static {
     /// ([`Budget`]); `plugin_checks!`'s release perf check fails over it.
     /// Undeclared, the check measures and reports and never fails.
     const CPU_BUDGET: Budget = Budget::UNDECLARED;
+    /// The per-note expressions the plugin plays
+    /// ([`NoteExpressionKind`]); empty, the default, for one that plays
+    /// none. The wrappers declare exactly these to the host, and a test
+    /// harness fails on any other kind reaching `process`.
+    const NOTE_EXPRESSIONS: &'static [NoteExpressionKind] = &[];
     /// The parameter table (`#[derive(Params)]`), built by its `Default`.
     type Params: ParamTable + Default + 'static;
 
@@ -243,8 +249,9 @@ pub mod prelude {
     pub use crate::{
         Aux, Block, Budget, Channels, CostTapIds, CostTaps, Environment, Event, EventCursor,
         EventKind, Expression, ExpressionEvent, ExpressionKind, Face, Feature, Info, Layout,
-        NoteEvent, NoteKind, ParamId, Params, Plugin, Preset, Smoothers, Tail, Tap, TapId, Taps,
-        Telemetry, ToVoiceEvent, Transport,
+        NoteEvent, NoteExpressionEvent, NoteExpressionKind, NoteExpressions, NoteKind, NoteRef,
+        ParamId, Params, Plugin, Preset, Smoothers, Tail, Tap, TapId, Taps, Telemetry,
+        ToVoiceEvent, Transport,
     };
     /// The table trait (`table.by_name(..)`), beside the derive.
     pub use stave_core::params::Params;
@@ -356,6 +363,7 @@ pub mod __export {
         const INFO: Info = P::INFO;
         const LAYOUTS: &'static [Layout] = P::LAYOUTS;
         const STATE_VERSION: u32 = P::STATE_VERSION;
+        const NOTE_EXPRESSIONS: &'static [NoteExpressionKind] = P::NOTE_EXPRESSIONS;
 
         fn new(telemetry: &Telemetry) -> Self {
             let params = Arc::new(P::Params::default());

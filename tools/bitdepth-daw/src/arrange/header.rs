@@ -290,9 +290,9 @@ pub fn track(
         ) {
             acts.push(Act::Effects(t.id));
         }
-        // Monitoring, beside FX on audio tracks: click to cycle In, Auto, Off.
+        // Monitoring, beside FX on audio and MIDI tracks: click to cycle In, Auto, Off.
         let mut left = fx.left();
-        if t.kind == Kind::Audio && t.parked_plugin_input.is_none() {
+        if matches!(t.kind, Kind::Audio | Kind::Midi) && t.parked_plugin_input.is_none() {
             use crate::session::Monitor;
             let mon =
                 Rect::from_min_size(pos2(fx.left() - 41.0, row + 10.0), Vec2::new(38.0, 16.0));

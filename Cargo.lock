@@ -453,6 +453,7 @@ dependencies = [
  "rfd",
  "serde",
  "serde_json",
+ "stave-core",
  "stave-dsp",
  "stave-host",
  "symphonia",
@@ -486,7 +487,9 @@ dependencies = [
 name = "bitdepth-midi"
 version = "0.1.0"
 dependencies = [
+ "bitdepth-coreaudio",
  "bitdepth-engine",
+ "stave-core",
 ]
 
 [[package]]

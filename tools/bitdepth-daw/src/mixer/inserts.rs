@@ -103,18 +103,26 @@ impl Mixer {
                 );
             }
             let blocked = self.blocked.contains(&ins.plugin);
-            let ink = if blocked {
+            let ink = if blocked || self.uncarried.contains_key(&ins.uid) {
                 RED.gamma_multiply(0.7)
             } else if ins.bypass {
                 DIM
             } else {
                 FG
             };
+            let lost = self.uncarried.get(&ins.uid).copied();
             let label = if blocked {
                 format!("{} (off)", ins.name)
+            } else if lost.is_some() {
+                format!("{} ⚠", ins.name)
             } else {
                 ins.name.clone()
             };
+            if let Some(n) = lost {
+                nr.clone().on_hover_text(format!(
+                    "This plugin takes no per-note expression and no MIDI: {n} pitch, timbre or pressure moves could not reach it (its notes still play)."
+                ));
+            }
             p.with_clip_rect(name_r).text(
                 name_r.left_center(),
                 Align2::LEFT_CENTER,

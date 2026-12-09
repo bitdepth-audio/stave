@@ -24,6 +24,9 @@ pub trait Erased: Send + Sized + 'static {
     const LAYOUTS: &'static [Layout] = &[Layout::STEREO];
     /// Written into every state chunk; `migrations` maps older versions.
     const STATE_VERSION: u32 = 0;
+    /// The per-note expressions the plugin plays; the wrappers declare
+    /// these and deliver no other kind.
+    const NOTE_EXPRESSIONS: &'static [crate::note_expression::NoteExpressionKind] = &[];
 
     /// A fresh instance, publishing its taps on `telemetry`.
     fn new(telemetry: &Telemetry) -> Self;

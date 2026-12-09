@@ -9,8 +9,11 @@
 //! EventKind::Expression(x)   → expression.apply(&x, |key| release it)
 //! ```
 //!
-//! Channels are not told apart: the instruments are not per-note
-//! (MPE) instruments, so every channel's controllers move the one state.
+//! Channels are not told apart: every channel's controllers move the one
+//! state. Per-note expression (MPE, MIDI 2.0, CLAP and VST3 note
+//! expression) is [`note_expression`](crate::note_expression)'s, and
+//! adds to this: a note's pitch bend sums with the channel's, as MPE's
+//! master and member channels do.
 
 use crate::event::{ExpressionEvent, ExpressionKind};
 
@@ -111,7 +114,15 @@ pub struct Expression {
     /// Channel pressure (aftertouch), 0..=1.
     pub pressure: f64,
     pub sustain: Sustain,
+    /// The bend range RPN 0 set, in semitones; `None` until one comes
+    /// (the instrument's own range applies).
+    pub rpn_bend_range: Option<f64>,
+    /// The RPN selected (CC 101, 100), MSB and LSB; 127/127 is none.
+    rpn: [u8; 2],
+    rpn_msb: u8,
 }
+
+const NO_RPN: [u8; 2] = [127, 127];
 
 impl Default for Expression {
     fn default() -> Self {
@@ -127,6 +138,9 @@ impl Expression {
             mod_wheel: 0.0,
             pressure: 0.0,
             sustain: Sustain::new(),
+            rpn_bend_range: None,
+            rpn: NO_RPN,
+            rpn_msb: 0,
         }
     }
 
@@ -159,18 +173,38 @@ impl Expression {
                 cc: MOD_WHEEL_CC,
                 value,
             } => self.mod_wheel = value.clamp(0.0, 1.0),
+            // RPN 0, the bend range: select (101, 100), then data entry
+            // (6 semitones, 38 cents). An NRPN select (99, 98) deselects.
+            ExpressionKind::Cc { cc: 101, value } => self.rpn[0] = seven(value),
+            ExpressionKind::Cc { cc: 100, value } => self.rpn[1] = seven(value),
+            ExpressionKind::Cc { cc: 98 | 99, .. } => self.rpn = NO_RPN,
+            ExpressionKind::Cc { cc: 6, value } if self.rpn == [0, 0] => {
+                self.rpn_msb = seven(value);
+                self.rpn_bend_range = Some(f64::from(self.rpn_msb));
+            }
+            ExpressionKind::Cc { cc: 38, value } if self.rpn == [0, 0] => {
+                self.rpn_bend_range =
+                    Some(f64::from(self.rpn_msb) + f64::from(seven(value)) / 100.0);
+            }
             ExpressionKind::Cc { .. } => {}
             ExpressionKind::PitchBend(v) => self.bend = v.clamp(-1.0, 1.0),
             ExpressionKind::Pressure(v) => self.pressure = v.clamp(0.0, 1.0),
         }
     }
 
-    /// The bend in semitones over a ±`range` semitone bend.
-    pub fn bend_semitones(&self, range: f64) -> f64 {
-        self.bend * range
+    /// The bend range RPN 0 set, semitones, if one has.
+    pub fn bend_range(&self) -> Option<f64> {
+        self.rpn_bend_range
     }
 
-    /// The bend as a frequency ratio over a ±`range` semitone bend.
+    /// The bend in semitones: over RPN 0's range once one is sent,
+    /// otherwise over the instrument's ±`range`.
+    pub fn bend_semitones(&self, range: f64) -> f64 {
+        self.bend * self.rpn_bend_range.unwrap_or(range)
+    }
+
+    /// The bend as a frequency ratio (see
+    /// [`bend_semitones`](Self::bend_semitones)).
     pub fn bend_ratio(&self, range: f64) -> f64 {
         (self.bend_semitones(range) / 12.0).exp2()
     }
@@ -179,6 +213,10 @@ impl Expression {
     pub fn reset(&mut self) {
         *self = Self::new();
     }
+}
+
+fn seven(value: f64) -> u8 {
+    (value.clamp(0.0, 1.0) * 127.0).round() as u8
 }
 
 #[cfg(test)]
@@ -260,5 +298,25 @@ mod tests {
         assert_eq!((x.mod_wheel, x.pressure), (0.25, 0.5));
         x.reset();
         assert_eq!(x, Expression::new());
+    }
+
+    #[test]
+    fn rpn_0_sets_the_bend_range() {
+        let mut x = Expression::new();
+        released(&mut x, ExpressionEvent::new(ExpressionKind::PitchBend(1.0)));
+        assert_eq!(
+            x.bend_semitones(2.0),
+            2.0,
+            "the instrument's range until RPN 0"
+        );
+        for (c, v) in [(101, 0), (100, 0), (6, 12), (38, 50)] {
+            released(&mut x, cc(c, f64::from(v) / 127.0));
+        }
+        assert_eq!((x.bend_range(), x.bend_semitones(2.0)), (Some(12.5), 12.5));
+        // Another RPN's data entry, or an NRPN's, leaves it.
+        for (c, v) in [(101, 0), (100, 1), (6, 3), (99, 0), (98, 0), (6, 9)] {
+            released(&mut x, cc(c, f64::from(v) / 127.0));
+        }
+        assert_eq!(x.bend_range(), Some(12.5));
     }
 }

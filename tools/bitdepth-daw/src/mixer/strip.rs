@@ -123,7 +123,27 @@ impl Mixer {
             }
             Kind::Midi => {
                 heading(&mut c, "MIDI From");
-                fixed_combo(&mut c, "from", w, "All Ins");
+                let sources: Vec<&str> = s.midi_sources.iter().map(|m| m.name.as_str()).collect();
+                let current = t.midi_input.as_deref().unwrap_or("All Ins");
+                if let Some(pick) =
+                    port_combo(&mut c, "midi-from", w, current, &sources, Some("All Ins"))
+                {
+                    // Only a MIDI track that exists gets here: nothing to refuse.
+                    let _ = studio::set_midi_input(st, id, pick);
+                }
+                heading(&mut c, "Monitor");
+                c.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                    for (m, label, tip) in [
+                        (Monitor::In, "In", "Always play what the controller plays"),
+                        (Monitor::Auto, "Auto", "Play the controller while armed (or selected, with no MIDI track armed)"),
+                        (Monitor::Off, "Off", "Never play the controller"),
+                    ] {
+                        if toggle(ui, label, t.monitor == m).on_hover_text(tip).clicked() {
+                            studio::edit_track(st, id, |t| t.monitor = m);
+                        }
+                    }
+                });
                 self.instrument_outputs(&mut c, t, s, st, w);
             }
             Kind::Return => {

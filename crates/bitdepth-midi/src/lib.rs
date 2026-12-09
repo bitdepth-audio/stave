@@ -1,9 +1,14 @@
 //! Live MIDI input for the Bitdepth DAW.
 //!
 //! - [`sources`]: every MIDI source in the system, with display names.
-//! - [`Input::open`]: one CoreMIDI client and input port connected to all
-//!   sources, following hot-plug so a newly plugged keyboard connects
-//!   without a reopen. Messages arrive through a lock-free ring.
+//! - [`Input::open`]: one CoreMIDI client and a MIDI 2.0 (UMP) input
+//!   port connected to all sources, following hot-plug so a newly
+//!   plugged keyboard connects without a reopen. CoreMIDI hands every
+//!   source over as Universal MIDI Packets (a MIDI 1.0 keyboard's
+//!   upconverted); each source's own `stave_core::mpe::Decoder` reads
+//!   them (MPE zones from the controller's configuration message, or
+//!   forced with [`Input::set_mpe`]), and events arrive through a
+//!   lock-free ring.
 //! - [`Receiver::drain`]: drains controller events, optionally waking a dedicated consumer.
 //! - [`host_to_nanos`], [`host_now`]: place a [`Message::time`] (host
 //!   ticks, `mach_absolute_time`) on the DAW's clock.
@@ -19,7 +24,6 @@
 
 mod channel;
 mod message;
-mod parser;
 mod source;
 
 #[cfg(target_os = "macos")]
@@ -33,6 +37,6 @@ mod stub;
 use stub as platform;
 
 pub use channel::Receiver;
-pub use message::{Kind, Message};
+pub use message::Message;
 pub use platform::{host_now, host_to_nanos, sources, Input, VirtualSource};
-pub use source::Source;
+pub use source::{Source, SourceStatus};
