@@ -18,6 +18,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 
 use super::Format;
+use crate::environment::folder;
 
 #[cfg(target_os = "macos")]
 use mac as os;
@@ -25,11 +26,6 @@ use mac as os;
 use windows as os;
 #[cfg(not(any(target_os = "macos", windows)))]
 use xdg as os;
-
-/// A set variable that names a folder (an empty one names none).
-fn folder(var: &impl Fn(&str) -> Option<OsString>, name: &str) -> Option<PathBuf> {
-    var(name).filter(|v| !v.is_empty()).map(PathBuf::from)
-}
 
 /// The user's own folder for `format`'s plugins, if the environment names one.
 pub fn user_folder(format: Format, var: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {

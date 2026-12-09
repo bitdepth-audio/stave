@@ -10,11 +10,13 @@
 //!   notifications, the editor handle).
 //!
 //! ```text
-//! catalog/   scan(): PluginInfo per installed plugin, by format
-//! insert/    Insert::open → InsertProcessor + InsertControl
+//! catalog/        scan(): PluginInfo per installed plugin, by format
+//! environment.rs  folders named by environment variables
+//! insert/         Insert::open → InsertProcessor + InsertControl
 //! ```
 
 mod catalog;
+pub mod environment;
 #[cfg(not(target_arch = "wasm32"))]
 mod insert;
 #[cfg(target_arch = "wasm32")]
