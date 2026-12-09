@@ -236,7 +236,7 @@ impl Rig {
             io,
             round_trip,
             scan: self.scan.clone(),
-            probing: self.capture.is_some(),
+            probing: self.probing(),
             probe: self.probe.take(),
             plugins,
             sample_rate: st.sample_rate,
@@ -612,6 +612,11 @@ impl Rig {
     pub fn cancel_probe(&mut self) {
         self.probe = None;
         self.capture = None;
+    }
+
+    /// Whether a capture's probe is in the graph, or joins it on the next rebuild.
+    pub fn probing(&self) -> bool {
+        self.capture.is_some()
     }
 
     /// The scan, if one is running or finished but not yet cleared.

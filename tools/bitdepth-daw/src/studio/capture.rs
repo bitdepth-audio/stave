@@ -101,11 +101,8 @@ impl Studio {
                     ..CaptureState::default()
                 };
             }
-            if self.activity.is_capturing() {
-                self.set_activity(Activity::Idle);
-            }
-            self.notify();
-            self.rebuild();
+            // The recording is in: the probe leaves the graph as capturing ends.
+            self.set_activity(Activity::Idle);
             return;
         }
         let Some(done) = run.analysis.as_ref().and_then(|rx| rx.try_recv().ok()) else {
@@ -128,6 +125,19 @@ impl Studio {
                 }
             }
         }
+    }
+
+    /// Capturing ended (see `set_activity`): the probe leaves the rig and
+    /// the graph, and a run still waiting for its recording goes with it
+    /// (one being analysed stays until its result is in).
+    pub(super) fn release_probe(&mut self) {
+        if self.capture.as_ref().is_some_and(|r| r.analysis.is_none()) {
+            self.capture = None;
+        }
+        if let Some(rig) = self.rig.as_mut() {
+            rig.cancel_probe();
+        }
+        self.rebuild();
     }
 
     /// The capture's state now.
@@ -267,15 +277,11 @@ pub fn start_capture(
 /// Stop a capture in progress (nothing is saved).
 pub fn cancel_capture(st: &Shared) {
     let mut s = crate::studio::lock(st);
-    if s.capture.take().is_some() {
-        if let Some(rig) = s.rig.as_mut() {
-            rig.cancel_probe();
-        }
-        if s.activity.is_capturing() {
-            s.set_activity(Activity::Idle);
-        }
+    if s.activity.is_capturing() {
+        s.set_activity(Activity::Idle);
+    } else if s.capture.take().is_some() {
+        // Its recording is being analysed: the result is dropped.
         s.notify();
-        s.rebuild();
     }
 }
 
@@ -294,4 +300,73 @@ pub fn start_capture(
     _name: &str,
 ) -> Result<(), String> {
     Err("Hardware capture is not available in the browser".into())
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+    use crate::prefs::IoSetup;
+    use crate::studio::{lock, start_play, stop, test_shared};
+
+    /// A studio on a rig without a hardware stream, with a capture playing.
+    fn capturing() -> Shared {
+        let st = test_shared(Vec::new());
+        {
+            let mut s = lock(&st);
+            s.attach(crate::rig::Rig::without_stream().unwrap());
+            let device = s.rig.as_ref().unwrap().status().output.clone();
+            let ports = IoSetup::from_channels(&["Return".into()], &["L".into(), "R".into()]);
+            s.prefs.io.insert(device, ports);
+        }
+        start_capture(&st, CaptureKind::Ir, "L + R", "Return", -12.0, "test").unwrap();
+        {
+            let s = lock(&st);
+            assert_eq!(s.activity, Activity::Capturing);
+            assert!(s.rig.as_ref().unwrap().probing());
+            assert!(s.capture_now().running);
+        }
+        st
+    }
+
+    #[test]
+    fn however_a_capture_ends_its_probe_leaves_the_rig() {
+        type End = fn(&Shared);
+        let routes: [(&str, End); 4] = [
+            ("Stop", stop),
+            ("cancel", cancel_capture),
+            ("a halt (a device or project change)", |st| lock(st).halt()),
+            ("the activity ending", |st| {
+                lock(st).set_activity(Activity::Idle);
+            }),
+        ];
+        for (route, end) in routes {
+            let st = capturing();
+            end(&st);
+            let s = lock(&st);
+            assert_eq!(s.activity, Activity::Idle, "{route}");
+            assert!(!s.rig.as_ref().unwrap().probing(), "{route}");
+            assert!(s.capture.is_none(), "{route}");
+            assert!(!s.capture_now().running, "{route}");
+        }
+    }
+
+    #[test]
+    fn after_stop_ends_a_capture_playback_and_the_next_capture_start() {
+        let st = capturing();
+        stop(&st);
+        start_play(&st).unwrap();
+        stop(&st);
+        start_capture(&st, CaptureKind::Ir, "L + R", "Return", -12.0, "again").unwrap();
+        assert!(lock(&st).rig.as_ref().unwrap().probing());
+    }
+
+    #[test]
+    fn a_capture_refuses_to_start_over_another_activity() {
+        let st = capturing();
+        stop(&st);
+        start_play(&st).unwrap();
+        let refused = start_capture(&st, CaptureKind::Ir, "L + R", "Return", -12.0, "late");
+        assert_eq!(refused, Err("stop playback (and any capture) first".into()));
+        assert!(!lock(&st).rig.as_ref().unwrap().probing());
+    }
 }

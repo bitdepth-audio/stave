@@ -282,13 +282,19 @@ impl Studio {
     }
 
     /// The one place the activity changes (see [`Activity::can_become`]).
+    /// What an activity holds in the engine goes as it ends, whichever way
+    /// it ends: a capture's probe cannot outlive `Capturing`.
     fn set_activity(&mut self, next: Activity) {
         debug_assert!(
             self.activity.can_become(next),
             "{:?} cannot become {next:?}",
             self.activity
         );
-        self.activity = next;
+        let was = std::mem::replace(&mut self.activity, next);
+        match was {
+            Activity::Capturing => self.release_probe(),
+            Activity::Idle | Activity::Playing | Activity::Recording | Activity::Rendering => {}
+        }
         self.notify();
     }
 
@@ -640,13 +646,6 @@ impl Studio {
             self.checkpoint("Record MIDI", None);
             self.end_midi_take(stop);
             self.save();
-            self.rebuild();
-        }
-        if self.activity.is_capturing() {
-            self.capture = None;
-            if let Some(rig) = self.rig.as_mut() {
-                rig.cancel_probe();
-            }
             self.rebuild();
         }
         let was_playing = self.activity.is_playing();
