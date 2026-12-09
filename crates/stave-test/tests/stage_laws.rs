@@ -37,8 +37,9 @@ const RATE: f32 = 48_000.0;
 /// The level a tail is read down to, against the impulse: −120 dB,
 /// `Tail`'s own floor.
 const FLOOR: f64 = 1e-6;
-/// The most samples read past a reported tail (a second), and over a
-/// tail in all (ten).
+/// The samples read past every reported tail, `Tail::None` included (a
+/// second: what arrives later than its stage says is seen), and the
+/// most read over a tail in all (ten).
 const PAST: usize = 48_000;
 const LONGEST: usize = 480_000;
 
@@ -232,7 +233,7 @@ fn reports(entry: &Entry, out: &mut Vec<(Law, String)>) {
         Tail::Infinite => None,
     };
     if let Some(reported) = reported {
-        let n = (reported + (3 * reported + 64).min(PAST)).min(LONGEST);
+        let n = (reported + PAST).min(LONGEST);
         let h = impulse_response(entry, entry.hot, n);
         let rang = h.iter().rposition(|v| v.abs() > FLOOR).unwrap_or(0);
         if rang > reported {
