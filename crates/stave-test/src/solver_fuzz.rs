@@ -452,8 +452,6 @@ impl Case {
 /// What a case did: its solves, and what the health taps showed.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Report {
-    /// The method refused the netlist: nothing ran.
-    pub refused: Option<String>,
     pub solves: u64,
     /// Cap hits the taps reported (each a sample whose solve ended
     /// unconverged, said so).
@@ -545,21 +543,16 @@ pub fn run(case: &Case) -> Result<Report, Box<Failure>> {
     let netlist = case
         .netlist()
         .map_err(|e| fail("builds", format!("the unit does not build: {e}")))?;
-    let mut solver = match build(case, &netlist, Settings::DEFAULT) {
-        Ok(s) => s,
-        // A method may refuse a netlist; the solver itself built it in
-        // the deck's nominal values, so a drawn unit it refuses is a
-        // refusal too, not a failure.
-        Err(e) => {
-            return Ok(Report {
-                refused: Some(e),
-                ..Report::default()
-            })
-        }
+    // Both build or the case fails: DK takes every deck at its nominal
+    // values, so a drawn unit it cannot build is a defect to look at.
+    let built = |settings, which: &str| {
+        build(case, &netlist, settings)
+            .map_err(|e| fail("builds", format!("the {which} solver does not build: {e}")))
     };
-    let mut hard = build(case, &netlist, HARD).ok();
+    let mut solver = built(Settings::DEFAULT, "default")?;
+    let mut hard = built(HARD, "harder")?;
     let mut report = Report::default();
-    let mut comparing = hard.is_some();
+    let mut comparing = true;
     let mut out = vec![0.0f64; BLOCK];
     for start in (0..case.samples).step_by(BLOCK) {
         let len = BLOCK.min(case.samples - start);
@@ -586,12 +579,12 @@ pub fn run(case: &Case) -> Result<Report, Box<Failure>> {
                 ),
             ));
         }
-        if let (true, Some(h)) = (comparing, hard.as_mut()) {
+        if comparing {
             let mut worst = 0.0f64;
             for (i, y) in out[..len].iter().enumerate() {
-                worst = worst.max((h.tick_f64(case.input(start + i)) - y).abs());
+                worst = worst.max((hard.tick_f64(case.input(start + i)) - y).abs());
             }
-            if h.take_health().newton.capped > 0 || health.newton.capped > 0 {
+            if hard.take_health().newton.capped > 0 || health.newton.capped > 0 {
                 comparing = false;
             } else {
                 report.compared += len;

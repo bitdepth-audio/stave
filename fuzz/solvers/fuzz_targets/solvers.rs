@@ -4,8 +4,9 @@
 //! and a hot or odd drive — `stave_test::solver_fuzz::Case::from_bytes`.
 //! A case must not panic, must stay finite, and must report every cap
 //! hit through N8's health account (and agree with a harder solve while
-//! it reports none). A crash's input goes into
-//! `crates/stave-test/tests/solver_fuzz.rs`'s `REGRESSIONS`.
+//! it reports none). A crash's input becomes a test in
+//! `crates/stave-test/tests/solver_fuzz.rs`, read with
+//! `Case::from_bytes`.
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
