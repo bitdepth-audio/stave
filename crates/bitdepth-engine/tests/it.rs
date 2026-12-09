@@ -29,6 +29,7 @@ mod ftz;
 mod hardware;
 mod idle;
 mod no_alloc;
+mod non_finite;
 mod parallel;
 mod park;
 mod pdc;

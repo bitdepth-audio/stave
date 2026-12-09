@@ -316,67 +316,68 @@ fn stopped_effects_fed_silence_sleep_even_when_audible_and_wake_on_play() {
     );
 }
 
-/// Fills its output with one value.
-struct Fills(f32);
+/// Fills its output with one value, counts its calls, and says it may
+/// sleep.
+struct Fills {
+    value: f32,
+    calls: Arc<AtomicU32>,
+}
 
 impl Processor for Fills {
     fn prepare(&mut self, _: f64, _: usize) {}
     fn tail(&self) -> Option<u32> {
         None
     }
+    fn may_sleep(&self, _: &bitdepth_engine::Transport) -> bool {
+        true
+    }
     fn process(&mut self, cx: &mut ProcessContext) {
+        self.calls.fetch_add(1, Ordering::Relaxed);
         for out in cx.outputs.iter_mut() {
-            out[..cx.frames].fill(self.0);
+            out[..cx.frames].fill(self.value);
         }
     }
 }
 
-/// A buffer of NaN or infinity is not silence: the node after it runs on
-/// it and the device hears it, from a node and from a device input, at a
-/// block length that is a multiple of eight and at ones that are not.
+/// A node whose every block is NaN or infinity is heard as silence (the
+/// node after it is not run, the device gets zeros), has every block
+/// counted, and is not put to sleep as an inaudible node would be: it
+/// runs on, well past the time a quiet sleeper is given, so it can
+/// recover. At a block length that is a multiple of eight and at ones
+/// that are not.
 #[test]
-fn a_non_finite_buffer_is_not_silence() {
+fn a_node_that_is_never_finite_is_silence_downstream_and_stays_awake() {
     for value in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
-        for frames in [64usize, 63, 8, 1] {
-            let same = |out: &[f32]| out.iter().all(|x| x.to_bits() == value.to_bits());
+        for frames in [64usize, 63, 8] {
             let what = format!("{value} over {frames} frames");
-
+            // Past `SLEEP_AFTER` (2^17 frames) of inaudible output.
+            let blocks = (1usize << 17) / frames + 16;
             let (mut h, mut a) = Engine::new(EngineConfig::new(48_000.0, 64));
-            let calls = Arc::new(AtomicU32::new(0));
+            let (made, heard) = (Arc::new(AtomicU32::new(0)), Arc::new(AtomicU32::new(0)));
             let mut g = GraphDesc::new();
-            let probe = Probe {
-                calls: calls.clone(),
+            let fills = Fills {
+                value,
+                calls: made.clone(),
             };
-            g.add(NodeId(1), 0, 1, Fills(value))
+            let probe = Probe {
+                calls: heard.clone(),
+            };
+            g.add(NodeId(1), 0, 1, fills)
                 .add(NodeId(2), 1, 1, probe)
                 .connect(NodeId(1), NodeId(2))
                 .set_output(NodeId(2));
             h.submit(g).unwrap();
-            let out = render(&mut a, 4, frames, 1);
-            assert_eq!(calls.load(Ordering::Relaxed), 4, "{what}: from a node");
-            assert!(same(&out[0]), "{what}: from a node");
-
-            let (mut h, mut a) = Engine::new(EngineConfig::new(48_000.0, 64));
-            let calls = Arc::new(AtomicU32::new(0));
-            let mut g = GraphDesc::new();
-            let probe = Probe {
-                calls: calls.clone(),
-            };
-            g.add(NodeId(1), 1, 1, probe)
-                .set_input(NodeId(1))
-                .set_output(NodeId(1));
-            h.submit(g).unwrap();
-            let input = vec![value; frames];
-            let mut out = vec![0.0f32; frames];
-            for _ in 0..4 {
-                a.process(&[&input], &mut [&mut out], frames);
-                assert!(same(&out), "{what}: from a device input");
-            }
+            let out = render(&mut a, blocks, frames, 1);
+            assert!(out[0].iter().all(|x| x.to_bits() == 0), "{what}: zeros out");
+            assert_eq!(heard.load(Ordering::Relaxed), 0, "{what}: silence after it");
             assert_eq!(
-                calls.load(Ordering::Relaxed),
-                4,
-                "{what}: from a device input"
+                made.load(Ordering::Relaxed) as usize,
+                blocks,
+                "{what}: awake"
             );
+            let meter = h.layout().meter(NodeId(1)).unwrap();
+            assert_eq!(meter.non_finite() as usize, blocks, "{what}: counted");
+            assert_eq!(meter.take(), 0.0, "{what}: no peak");
         }
     }
 }

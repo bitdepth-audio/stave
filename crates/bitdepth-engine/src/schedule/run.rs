@@ -49,8 +49,10 @@ unsafe fn zero(s: &Schedule, bufs: &[u32], frames: usize) {
     }
 }
 
-/// Mark each buffer's silence from its peak; returns the largest peak
-/// (NaN if a buffer holds one, as [`simd::peak`] reads it).
+/// Mark each buffer's silence from its peak; returns the largest peak.
+/// If that is not finite (a buffer holds a NaN or an infinity) every
+/// buffer is zeroed, so the sample never leaves the node that made it,
+/// and the non-finite peak is still returned for the caller to count.
 ///
 /// # Safety
 /// As `zero`.
@@ -61,10 +63,15 @@ unsafe fn settle(s: &Schedule, bufs: &[u32], frames: usize) -> f32 {
         unsafe {
             let p = simd::peak(s.arena.read(b, frames));
             s.arena.set_silent(b, p == 0.0);
+            // Keeps a NaN, which `f32::max` would drop.
             if p > peak || p.is_nan() {
                 peak = p;
             }
         }
+    }
+    if !peak.is_finite() {
+        // SAFETY: caller contract.
+        unsafe { zero(s, bufs, frames) };
     }
     peak
 }
@@ -225,7 +232,13 @@ unsafe fn node(
     scratch.unbind(ins.len(), outs.len());
     // SAFETY: caller contract.
     let peak = unsafe { settle(s, outs, frames) };
-    ns.meter.record(peak);
+    if peak.is_finite() {
+        ns.meter.record(peak);
+    } else {
+        ns.meter.record_non_finite();
+    }
+    // A non-finite peak is not below the floor: the node is heard as
+    // silence but is not hushed, so it runs on and can recover.
     ns.hushed = if quiet && peak < INAUDIBLE {
         ns.hushed.saturating_add(frames as u32)
     } else {

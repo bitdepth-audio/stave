@@ -16,6 +16,7 @@ pub struct UtilHistogram {
     max_ppm: AtomicU64,
     xruns: AtomicU64,
     ema_ppm: AtomicU64,
+    non_finite_inputs: AtomicU64,
 }
 
 /// A summary of the histogram.
@@ -33,6 +34,9 @@ pub struct UtilStats {
     pub max: f64,
     /// Blocks whose utilisation exceeded 1.0 (missed the deadline).
     pub xruns: u64,
+    /// Blocks in which a device input held a NaN or an infinity (the
+    /// graph was given zeros for that channel).
+    pub non_finite_inputs: u64,
 }
 
 impl Default for UtilHistogram {
@@ -51,6 +55,7 @@ impl UtilHistogram {
             max_ppm: AtomicU64::new(0),
             xruns: AtomicU64::new(0),
             ema_ppm: AtomicU64::new(0),
+            non_finite_inputs: AtomicU64::new(0),
         }
     }
 
@@ -73,6 +78,13 @@ impl UtilHistogram {
             self.xruns.fetch_add(1, Ordering::Relaxed);
         }
         self.blocks.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Count one block whose device input was not finite. Lock-free,
+    /// never allocates.
+    #[inline]
+    pub fn record_non_finite_input(&self) {
+        self.non_finite_inputs.fetch_add(1, Ordering::Relaxed);
     }
 
     /// Smoothed real-time DSP load (callback wall time / block period, 0.0..1.0+).
@@ -114,6 +126,7 @@ impl UtilHistogram {
             p999: pct(0.999),
             max,
             xruns: self.xruns.load(Ordering::Relaxed),
+            non_finite_inputs: self.non_finite_inputs.load(Ordering::Relaxed),
         }
     }
 
@@ -122,7 +135,13 @@ impl UtilHistogram {
         for b in self.buckets.iter() {
             b.store(0, Ordering::Relaxed);
         }
-        for a in [&self.blocks, &self.sum_ppm, &self.max_ppm, &self.xruns] {
+        for a in [
+            &self.blocks,
+            &self.sum_ppm,
+            &self.max_ppm,
+            &self.xruns,
+            &self.non_finite_inputs,
+        ] {
             a.store(0, Ordering::Relaxed);
         }
     }

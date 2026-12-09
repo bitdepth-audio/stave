@@ -153,13 +153,24 @@ impl AudioEngine {
                 frames: n,
                 transport: self.transport,
             };
+            let mut finite = true;
             for (k, &b) in s.input_bufs.iter().enumerate() {
                 let dst = s.arena.write(b, n);
                 match inputs.get(k).and_then(|x| x.get(offset..offset + n)) {
                     Some(src) => dst.copy_from_slice(src),
                     None => dst.fill(0.0),
                 }
-                s.arena.set_silent(b, simd::peak(dst) == 0.0);
+                let peak = simd::peak(dst);
+                if peak.is_finite() {
+                    s.arena.set_silent(b, peak == 0.0);
+                } else {
+                    // A NaN or an infinity from the device enters as zeros.
+                    s.arena.clear(b, n);
+                    finite = false;
+                }
+            }
+            if !finite {
+                self.stats.record_non_finite_input();
             }
         }
         let faulted = match &self.pool {
