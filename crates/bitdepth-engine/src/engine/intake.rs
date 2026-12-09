@@ -40,6 +40,7 @@ impl AudioEngine {
     /// and the ones left sounding are stopped; other events, parameter
     /// changes among them, are kept.
     fn adopt(&mut self, new: Box<Schedule>) {
+        self.pace.restart();
         if let Some(p) = &self.pool {
             p.shared
                 .publish(std::ptr::from_ref::<Schedule>(&new).cast_mut());
@@ -82,6 +83,7 @@ impl AudioEngine {
     }
 
     fn apply_transport(&mut self, t: TransportCommand) {
+        self.pace.restart();
         match t {
             TransportCommand::Play => self.transport.playing = true,
             TransportCommand::Stop => {

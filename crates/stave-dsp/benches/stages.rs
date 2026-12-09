@@ -7,6 +7,12 @@
 //! standard WaveNet, each run
 //! block by block over the same seeded noise.
 //!
+//! After those come the stages real use runs every sample: Bloom's
+//! channel strip and main limiter as `tools/bitdepth-daw` builds them,
+//! and the shared stages the shipped plugins hold in their sample loops
+//! (delay reads, followers, crossovers, saturators, reverbs, the voice
+//! primitives), each configured as a plugin configures it.
+//!
 //! ```text
 //! stages list                   the stage ids, one per line, with what each is
 //! stages count ID SAMPLES       run exactly SAMPLES samples (scripts/icount.sh)
@@ -25,16 +31,23 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use stave_dsp::circuit::methods::dk::Dk;
+use stave_dsp::circuit::topologies::push_pull::PentodePair;
 use stave_dsp::circuit::{topologies, Circuit, Netlist};
+use stave_dsp::effects::dynamics::{Compressor, GainComputer, Limiter, Peaks, Topology};
+use stave_dsp::effects::eq::{Band, MinimumPhase};
+use stave_dsp::effects::reverb::{Fdn, Mixing};
 use stave_dsp::learned::nam;
 use stave_dsp::physical::tape::{Chowdhury, Machine};
 use stave_dsp::primitives::spectral::{Complex, Head};
-use stave_dsp::units::hz;
 use stave_dsp::units::Hz;
+use stave_dsp::units::{db, hz, ms, seconds};
 use stave_dsp::{
-    Biquad, Convolver, DiodeClipper, DiodeClipperConfig, Fft, FilterSpec, ImpulseResponse,
-    Oversampled, Oversampled2x, PairSolver, PassiveToneControlPositions, PassiveToneStack,
-    PassiveToneStackComponents, Serial, Shockley, Stage, Svf, Triode,
+    Adsr, AdsrConfig, Biquad, Convolver, Coupler, DelayAllpass, DelayLine, DiodeClipper,
+    DiodeClipperConfig, EnvelopeFollower, EnvelopeTimes, Fft, FilterSpec, Hysteresis,
+    ImpulseResponse, Lag, LinkwitzRiley4, NonlinearRc, OnePole, Osc, Oversampled, Oversampled2x,
+    PairSolver, PassiveToneControlPositions, PassiveToneStack, PassiveToneStackComponents,
+    PushPull, RcClipperConfig, Serial, Shockley, Slew, SmoothSat, Stage, Svf, Triode, Waveform,
+    Xorshift32,
 };
 
 const RATE: f32 = 48_000.0;
@@ -164,6 +177,89 @@ fn svf_swept(svf: &mut Svf, phase: &mut f32, block: &mut [f32]) {
         svf.set(Hz::new(200.0 + 4_000.0 * *phase), 0.707);
         *x = svf.tick(*x);
     }
+}
+
+/// Bloom's channel strip (`tools/bitdepth-daw/src/channel_strip.rs`,
+/// `Strip::process`): six bells on each side, then one feed-forward
+/// compressor keyed by the louder side. The block is both sides; the
+/// count is per stereo frame.
+fn strip() -> Process {
+    const BANDS: [f32; 6] = [60.0, 150.0, 400.0, 1_000.0, 3_000.0, 8_000.0];
+    const GAINS: [f32; 6] = [3.0, -2.0, 1.5, -4.0, 2.5, 6.0];
+    let bands: [Band; 6] = std::array::from_fn(|i| Band::Bell {
+        frequency: hz(BANDS[i]),
+        q: 1.0,
+        gain: db(GAINS[i]),
+    });
+    let mut eq = [MinimumPhase::new(&bands), MinimumPhase::new(&bands)];
+    let mut compressor = Compressor::new(
+        GainComputer {
+            threshold_db: -18.0,
+            ratio: 3.0,
+            knee_db: 3.0,
+        },
+        Topology::FeedForward,
+    );
+    compressor.set_attack(ms(10.0));
+    compressor.set_release(ms(120.0));
+    for side in &mut eq {
+        side.prepare(RATE);
+    }
+    compressor.prepare(RATE);
+    Box::new(move |block| {
+        for x in block {
+            let l = eq[0].tick(*x);
+            let r = eq[1].tick(-*x);
+            let gain = compressor.tick_keyed(1.0, l.abs().max(r.abs()));
+            *x = l * gain + r * gain;
+        }
+    })
+}
+
+/// Bloom's main limiter (`MainLimiter::process`): a true-peak limiter a
+/// side at −1 dBTP, 1 ms lookahead, 100 ms release, both sides taking
+/// the smaller gain. The input is raised 12 dB so the ceiling is met.
+fn main_limiter() -> Process {
+    let side = || {
+        let mut l = Limiter::new(Peaks::True, db(-1.0));
+        l.set_lookahead(ms(1.0));
+        l.set_release(ms(100.0));
+        l.prepare(RATE);
+        l
+    };
+    let (mut a, mut b) = (side(), side());
+    Box::new(move |block| {
+        for x in block {
+            let l = a.tick(*x * 4.0);
+            let r = b.tick(*x * -3.0);
+            let (ga, gb) = (a.gain(), b.gain());
+            let g = ga.min(gb);
+            let l = if ga > 0.0 { l * (g / ga).min(1.0) } else { 0.0 };
+            let r = if gb > 0.0 { r * (g / gb).min(1.0) } else { 0.0 };
+            *x = l + r;
+        }
+    })
+}
+
+/// A delay line as the delay, reverb and chorus plugins read it: a
+/// write, a cubic read at a gliding fractional delay, an integer tap.
+fn delay_line() -> Process {
+    let mut line = DelayLine::new();
+    line.allocate(48_000);
+    let mut phase = 0.0f32;
+    Box::new(move |block| {
+        for x in block {
+            phase = if phase >= 1.0 {
+                0.0
+            } else {
+                phase + 1.0 / 8_192.0
+            };
+            line.write(*x);
+            let wet = line.read_cubic(9_600.5 + 480.0 * phase) + line.read_int(4_801);
+            line.advance();
+            *x = wet;
+        }
+    })
 }
 
 const STAGES: &[Entry] = &[
@@ -339,6 +435,240 @@ const STAGES: &[Entry] = &[
         what: "Circuit<Dk> Moog 904-A ladder core (k = 3), the whole netlist",
         block: BLOCK,
         build: || driven(topologies::moog_ladder_904a(3.0)),
+    },
+    Entry {
+        id: "strip",
+        what: "Bloom's channel strip: 6 bells a side, one keyed compressor (per stereo frame)",
+        block: BLOCK,
+        build: strip,
+    },
+    Entry {
+        id: "main-limiter",
+        what: "Bloom's main limiter: true peak, 1 ms lookahead, both sides (per stereo frame)",
+        block: BLOCK,
+        build: main_limiter,
+    },
+    Entry {
+        id: "eq-6-bells",
+        what: "MinimumPhase EQ, six bells (one side of a strip)",
+        block: BLOCK,
+        build: || {
+            let bands: [Band; 6] = std::array::from_fn(|i| Band::Bell {
+                frequency: hz(60.0 * 2.7f32.powi(i as i32)),
+                q: 1.0,
+                gain: db(3.0),
+            });
+            stage(MinimumPhase::new(&bands))
+        },
+    },
+    Entry {
+        id: "eq-6-bells-silent",
+        what: "MinimumPhase EQ, six bells, on silence (state at rest: the flushed path)",
+        block: BLOCK,
+        build: || {
+            let bands: [Band; 6] = std::array::from_fn(|i| Band::Bell {
+                frequency: hz(60.0 * 2.7f32.powi(i as i32)),
+                q: 1.0,
+                gain: db(3.0),
+            });
+            let mut eq = MinimumPhase::new(&bands);
+            eq.prepare(RATE);
+            Box::new(move |block| {
+                block.fill(0.0);
+                eq.process(block);
+            })
+        },
+    },
+    Entry {
+        id: "compressor",
+        what: "Compressor, feed-forward, -20 dB 4:1, soft knee",
+        block: BLOCK,
+        build: || {
+            stage(Compressor::new(
+                GainComputer {
+                    threshold_db: -20.0,
+                    ratio: 4.0,
+                    knee_db: 6.0,
+                },
+                Topology::FeedForward,
+            ))
+        },
+    },
+    Entry {
+        id: "limiter-sample-peak",
+        what: "Limiter, sample peak, -12 dB ceiling (the hold, release and ramp alone)",
+        block: BLOCK,
+        build: || stage(Limiter::new(Peaks::Sample, db(-12.0))),
+    },
+    Entry {
+        id: "lr4-pair",
+        what: "LinkwitzRiley4 lowpass and highpass at 800 Hz, summed (one split)",
+        block: BLOCK,
+        build: || {
+            let mut low = LinkwitzRiley4::lowpass(hz(800.0));
+            let mut high = LinkwitzRiley4::highpass(hz(800.0));
+            low.prepare(RATE);
+            high.prepare(RATE);
+            Box::new(move |block| {
+                for x in block {
+                    *x = low.tick(*x) + high.tick(*x);
+                }
+            })
+        },
+    },
+    Entry {
+        id: "delay-line",
+        what: "DelayLine: write, read_cubic at a gliding delay, read_int",
+        block: BLOCK,
+        build: delay_line,
+    },
+    Entry {
+        id: "envelope",
+        what: "EnvelopeFollower (5 ms, 80 ms, slow release 600 ms) on the rectified input",
+        block: BLOCK,
+        build: || {
+            let mut follower = EnvelopeFollower::new(EnvelopeTimes {
+                attack_ms: 5.0,
+                release_ms: 80.0,
+                slow_release_ms: Some(600.0),
+            });
+            follower.prepare(RATE);
+            Box::new(move |block| {
+                for x in block {
+                    *x = follower.tick(x.abs());
+                }
+            })
+        },
+    },
+    Entry {
+        id: "lag",
+        what: "Lag, 50 ms both ways (a smoothed parameter)",
+        block: BLOCK,
+        build: || stage(Lag::new(ms(50.0), ms(50.0))),
+    },
+    Entry {
+        id: "slew",
+        what: "Slew, 120 V/s both ways",
+        block: BLOCK,
+        build: || stage(Slew::new(120.0, 120.0)),
+    },
+    Entry {
+        id: "hysteresis",
+        what: "Hysteresis",
+        block: BLOCK,
+        build: || stage(Hysteresis::new(2.2, 0.5)),
+    },
+    Entry {
+        id: "smooth-sat",
+        what: "SmoothSat at drive 4 (pre-emphasis, shaper, de-emphasis, DC)",
+        block: BLOCK,
+        build: || {
+            let mut sat = SmoothSat::new();
+            sat.set_drive(4.0);
+            stage(sat)
+        },
+    },
+    Entry {
+        id: "nonlinear-rc",
+        what: "NonlinearRc diode clipper (Newton per sample)",
+        block: BLOCK,
+        build: || {
+            stage(NonlinearRc::diode_clipper(&RcClipperConfig {
+                tau_ms: 0.35,
+                threshold: 0.5,
+                hardness: 2.0,
+            }))
+        },
+    },
+    Entry {
+        id: "triode-coupled",
+        what: "Coupler into a Triode (a coupled gain stage, as the amp plugins chain them)",
+        block: BLOCK,
+        build: || stage(Serial((Coupler::new(hz(30.0)), Triode::new()))),
+    },
+    Entry {
+        id: "one-pole",
+        what: "OnePole lowpass, 5 kHz",
+        block: BLOCK,
+        build: || stage(OnePole::lowpass(hz(5_000.0))),
+    },
+    Entry {
+        id: "delay-allpass",
+        what: "DelayAllpass (a reverb's diffuser), 7 ms, g = 0.6",
+        block: BLOCK,
+        build: || stage(DelayAllpass::new(ms(20.0), ms(7.0), 0.6)),
+    },
+    Entry {
+        id: "noise",
+        what: "Xorshift32 white noise added to the input",
+        block: BLOCK,
+        build: || {
+            let mut rng = Xorshift32::new(7);
+            Box::new(move |block| {
+                for x in block {
+                    *x += rng.next_bipolar();
+                }
+            })
+        },
+    },
+    Entry {
+        id: "tone-stack",
+        what: "PassiveToneStack at noon",
+        block: BLOCK,
+        build: || stage(tone_stack()),
+    },
+    Entry {
+        id: "push-pull",
+        what: "PushPull (EL34 pair), driven 40 dB up",
+        block: BLOCK,
+        build: || {
+            let mut pair = PushPull::new();
+            pair.set_pentode(PentodePair::EL34);
+            pair.prepare(RATE);
+            Box::new(move |block| {
+                for x in block {
+                    *x = pair.tick(100.0 * *x);
+                }
+            })
+        },
+    },
+    Entry {
+        id: "fdn",
+        what: "Fdn, 8 lines, Householder, T60 2 s",
+        block: BLOCK,
+        build: || {
+            let mut fdn = Fdn::new(Mixing::Householder);
+            fdn.set_decay(seconds(2.0));
+            stage(fdn)
+        },
+    },
+    Entry {
+        id: "osc-saw",
+        what: "Osc saw (polyBLEP), 220 Hz",
+        block: BLOCK,
+        build: || {
+            let mut osc = Osc::new(Waveform::Saw);
+            osc.prepare(RATE);
+            osc.set_frequency(hz(220.0));
+            Box::new(move |block| osc.process(block))
+        },
+    },
+    Entry {
+        id: "adsr",
+        what: "Adsr, gate held (attack, decay, sustain)",
+        block: BLOCK,
+        build: || {
+            let mut adsr = Adsr::new();
+            adsr.prepare(RATE);
+            adsr.set(&AdsrConfig {
+                attack_ms: 2.0,
+                decay_ms: 50.0,
+                sustain: 0.7,
+                release_ms: 100.0,
+            });
+            adsr.gate_on();
+            Box::new(move |block| adsr.process(block))
+        },
     },
 ];
 

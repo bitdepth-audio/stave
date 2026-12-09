@@ -4,11 +4,12 @@ use bitdepth_engine::{ProcessContext, Processor};
 use serde::{Deserialize, Serialize};
 use stave_dsp::effects::{
     dynamics::{Compressor, GainComputer, Topology},
-    eq::{Band, MinimumPhase},
+    eq::Band,
 };
 use stave_dsp::{
+    kernel::denormal,
     units::{db, hz, ms},
-    Stage,
+    Biquad, FilterSpec, Stage,
 };
 use std::sync::{
     atomic::{AtomicU32, AtomicUsize, Ordering},
@@ -82,8 +83,22 @@ pub struct Strip {
     settings: ReadEnd<Settings>,
     eq_active: bool,
     comp_active: bool,
-    eq: [MinimumPhase; 2],
+    /// The EQ: a bell per band on each side, in series (the sections of a
+    /// `MinimumPhase` EQ of the six bands).
+    eq: [[Biquad; 6]; 2],
+    /// The bands whose bells run. A bell at 0 dB that holds no state is
+    /// the identity, but for the flush of a denormal or non-finite sample
+    /// at its output, and leaves its state at zero: such a band is not
+    /// run. A band runs from the moment it is set off 0 dB, and goes on
+    /// running when it comes back (what it holds rings on, and when that
+    /// ends cannot be seen from here), until `prepare` clears every state.
+    runs: [bool; 6],
     compressor: Compressor,
+}
+
+/// Whether `bell` is set to 0 dB.
+fn flat(bell: &Biquad) -> bool {
+    matches!(bell.spec(), Some(FilterSpec::Peak { gain, .. }) if gain.get() == 0.0)
 }
 impl Strip {
     /// A strip set to `s`, and the end that sets it while it runs.
@@ -98,7 +113,8 @@ impl Strip {
             settings,
             eq_active: false,
             comp_active: false,
-            eq: std::array::from_fn(|_| MinimumPhase::new(&initial_bands)),
+            eq: [initial_bands.map(|b| Biquad::new(b.spec())); 2],
+            runs: [false; 6],
             compressor: Compressor::new(
                 GainComputer {
                     threshold_db: -18.,
@@ -122,8 +138,10 @@ impl Strip {
                 q: 1.0,
                 gain: db(gain),
             };
-            self.eq[0].set_band(i, band);
-            self.eq[1].set_band(i, band);
+            for side in &mut self.eq {
+                side[i].set(band.spec());
+            }
+            self.runs[i] |= !flat(&self.eq[0][i]);
         }
         self.comp_active = s.comp && s.ratio > 1.;
         if self.comp_active {
@@ -146,9 +164,11 @@ impl Processor for Strip {
         None
     }
     fn prepare(&mut self, rate: f64, _: usize) {
-        for band in &mut self.eq {
-            band.prepare(rate as f32);
+        for bell in self.eq.iter_mut().flatten() {
+            bell.prepare(rate as f32);
         }
+        // Every state is clear: only the bands off 0 dB hold one from here.
+        self.runs = std::array::from_fn(|i| !flat(&self.eq[0][i]));
         self.compressor.prepare(rate as f32);
     }
     fn process(&mut self, cx: &mut ProcessContext) {
@@ -166,8 +186,16 @@ impl Processor for Strip {
             let mut l = cx.inputs[0][i];
             let mut r = cx.inputs[1][i];
             if self.eq_active {
-                l = self.eq[0].tick(l);
-                r = self.eq[1].tick(r);
+                let [left, right] = &mut self.eq;
+                for (band, &runs) in self.runs.iter().enumerate() {
+                    if runs {
+                        l = left[band].tick(l);
+                        r = right[band].tick(r);
+                    } else {
+                        l = denormal::flush(l);
+                        r = denormal::flush(r);
+                    }
+                }
             }
             if self.comp_active {
                 let gain = self.compressor.tick_keyed(1., l.abs().max(r.abs()));
@@ -423,6 +451,114 @@ mod control_tests {
             });
         }
         l[63]
+    }
+
+    /// One block of `input` on both sides through `strip`, as bits.
+    fn bits(strip: &mut Strip, input: &[f32]) -> Vec<u32> {
+        let (mut l, mut r) = (vec![0.0f32; input.len()], vec![0.0f32; input.len()]);
+        let mut outs: [&mut [f32]; 2] = [&mut l, &mut r];
+        strip.process(&mut ProcessContext {
+            inputs: &[input, input],
+            outputs: &mut outs,
+            frames: input.len(),
+            events: &[],
+            transport: Transport::default(),
+            pool: &InlinePool,
+        });
+        l.iter().chain(&r).map(|x| x.to_bits()).collect()
+    }
+
+    /// The strip runs only the bands that may hold state. Against a
+    /// `MinimumPhase` EQ of all six bands, every sample of every block is
+    /// the same bits: with bands never touched (not run), a band set, the
+    /// band taken back to 0 dB while it rings (it must ring out, so it
+    /// still runs) and set again, another band joining, and after a
+    /// `prepare` that clears the states with one band left off 0 dB.
+    /// The input holds a negative zero, a denormal and a value under the
+    /// flush floor, which a stateless 0 dB bell turns into zeros.
+    #[test]
+    fn the_strip_eq_is_all_six_bells_bit_for_bit_whichever_bands_it_runs() {
+        use stave_dsp::effects::eq::MinimumPhase;
+        const N: usize = 64;
+        let eq_bands = |gains: [f32; 6]| -> [Band; 6] {
+            std::array::from_fn(|i| Band::Bell {
+                frequency: hz(BANDS[i]),
+                q: 1.0,
+                gain: db(gains[i]),
+            })
+        };
+        let settings = |bands: [f32; 6]| Settings {
+            eq: true,
+            bands,
+            ..Settings::default()
+        };
+        let input = |block: usize| -> Vec<f32> {
+            (0..N)
+                .map(|k| match (block * N + k) % 23 {
+                    5 => -0.0,
+                    11 => 1.0e-39,
+                    17 => -3.0e-21,
+                    j => ((block * N + k) as f32 * 0.21).sin() * 0.6 + j as f32 * 0.01,
+                })
+                .collect()
+        };
+        let first = [0., 4.5, 0., 0., 0., 0.];
+        let (mut strip, mut control) = Strip::new(settings(first));
+        let mut reference = MinimumPhase::new(&eq_bands(first));
+        strip.prepare(48_000., N);
+        reference.prepare(48_000.);
+        assert_eq!(strip.runs, [false, true, false, false, false, false]);
+        let mut block = 0;
+        let same = |strip: &mut Strip, reference: &mut MinimumPhase, block: &mut usize| {
+            for _ in 0..8 {
+                let x = input(*block);
+                // Both sides hear the same input, so one reference serves.
+                let want: Vec<u32> = x.iter().map(|&v| reference.tick(v).to_bits()).collect();
+                let got = bits(strip, &x);
+                assert_eq!(got[..N], want[..], "left, block {block}");
+                assert_eq!(got[N..], want[..], "right, block {block}");
+                *block += 1;
+            }
+        };
+        same(&mut strip, &mut reference, &mut block);
+        let steps = [
+            // Band 1 back to 0 dB while it rings, band 4 keeping the EQ on.
+            (
+                [0., 0., 0., 0., -6., 0.],
+                [false, true, false, false, true, false],
+            ),
+            // And set again, with band 0 joining.
+            (
+                [2., 3., 0., 0., -6., 0.],
+                [true, true, false, false, true, false],
+            ),
+        ];
+        for (gains, runs) in steps {
+            control.set(settings(gains));
+            for (i, band) in eq_bands(gains).into_iter().enumerate() {
+                reference.set_band(i, band);
+            }
+            same(&mut strip, &mut reference, &mut block);
+            assert_eq!(strip.runs, runs);
+        }
+        // A band still ringing at 0 dB is heard: skipping it would not be.
+        control.set(settings([0., 0., 0., 0., -6., 0.]));
+        for (i, band) in eq_bands([0., 0., 0., 0., -6., 0.]).into_iter().enumerate() {
+            reference.set_band(i, band);
+        }
+        let mut fresh = MinimumPhase::new(&eq_bands([0., 0., 0., 0., -6., 0.]));
+        fresh.prepare(48_000.);
+        let x = input(block);
+        let mut ringing = reference.clone();
+        let rung: Vec<u32> = x.iter().map(|&v| ringing.tick(v).to_bits()).collect();
+        let unrung: Vec<u32> = x.iter().map(|&v| fresh.tick(v).to_bits()).collect();
+        assert_ne!(rung, unrung, "the test's band never rang");
+        same(&mut strip, &mut reference, &mut block);
+        // `prepare` clears the states: only the band off 0 dB runs again.
+        strip.prepare(48_000., N);
+        reference.prepare(48_000.);
+        assert_eq!(strip.runs, [false, false, false, false, true, false]);
+        same(&mut strip, &mut reference, &mut block);
     }
 
     #[test]

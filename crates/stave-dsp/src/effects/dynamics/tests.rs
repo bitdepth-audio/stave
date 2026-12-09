@@ -34,6 +34,53 @@ fn settled(c: &mut Compressor, level_db: f32) -> f32 {
     db(y)
 }
 
+#[test]
+fn the_curve_is_its_three_pieces_to_the_bit() {
+    // The curve as its definition branches: nothing below the knee, the
+    // parabola inside it, the line above. The computer evaluates both
+    // and chooses; every value must be the branch's own.
+    let pieces = |c: &GainComputer, level_db: f32| {
+        let slope = 1.0 / c.ratio - 1.0;
+        let over = level_db - c.threshold_db;
+        let w = c.knee_db;
+        if 2.0 * over <= -w {
+            0.0
+        } else if 2.0 * over.abs() <= w && w > 0.0 {
+            let k = over + 0.5 * w;
+            slope * k * k / (2.0 * w)
+        } else {
+            slope * over
+        }
+    };
+    for ratio in [1.0, 1.5, 4.0, 20.0, f32::INFINITY] {
+        for knee_db in [0.0, 0.5, 3.0, 6.0, 24.0] {
+            for threshold_db in [-60.0, -18.0, -3.3, 0.0] {
+                let c = GainComputer {
+                    threshold_db,
+                    ratio,
+                    knee_db,
+                };
+                let grid = (0..=3_200).map(|k| -180.0 + 0.0625 * k as f32);
+                // The knee's edges and centre, and the ends of the scale.
+                let edges = [
+                    threshold_db - 0.5 * knee_db,
+                    threshold_db,
+                    threshold_db + 0.5 * knee_db,
+                    f32::MIN,
+                    f32::MAX,
+                ];
+                for level in grid.chain(edges) {
+                    assert_eq!(
+                        c.gain(Db::new(level)).get().to_bits(),
+                        pieces(&c, level).to_bits(),
+                        "ratio {ratio}, knee {knee_db}, threshold {threshold_db} at {level}"
+                    );
+                }
+            }
+        }
+    }
+}
+
 /// The feed-forward and the feedback gain are one curve of the level
 /// over the threshold, the knee and a slope (`1/R − 1` forward, `1 − R`
 /// back): where the two slopes are the same number, the gains are the

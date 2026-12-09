@@ -11,6 +11,16 @@ pub enum ExecMode {
     /// callback thread included (so `workers - 1` are spawned). An idle
     /// worker parks until the thread that publishes work wakes it.
     Parallel { workers: usize },
+    /// As [`ExecMode::Parallel`] while blocks need the workers, and on
+    /// the callback thread alone while they are light: waking the pool
+    /// costs more than a light block does. The workers are left asleep
+    /// once the time all threads spend on a block adds up to two thirds
+    /// of the period or less (one thread then has it done in that); a
+    /// graph change, a transport command or a block that takes more than
+    /// half the period alone brings them back
+    /// ([`AudioEngine::alone`](crate::AudioEngine::alone)). The output is
+    /// the same bits in every mode.
+    Auto { workers: usize },
 }
 
 /// Everything fixed for an engine's lifetime.

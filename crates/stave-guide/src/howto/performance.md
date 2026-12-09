@@ -199,29 +199,54 @@ scripts/datasheet.sh local    # on this machine, to explore (don't commit those 
 
 Wall clock on a shared runner cannot see a 5% regression, but an
 instruction count can, because it is the same on every run.
-`crates/stave-dsp/benches/stages.rs` is a harness of representative
-stages: the biquad, the SVF, the oversampler, the FFT, three
-convolvers, the triode stage, the diode clipper and a plugin-sized amp
-chain. `scripts/icount.sh` runs each under valgrind's cachegrind for two
-lengths and takes the difference, so set-up cancels and what is left is
-the per-sample cost. CI's `perf` workflow runs it on every change to
-stave-dsp or stave-core and fails when a stage costs more than 5% over
-the committed baseline, `crates/stave-dsp/benches/stages.icount`.
-The workflow is path-filtered, so it is not a required check.
+`crates/stave-dsp/benches/stages.rs` is a harness of the stages real use
+runs: the filters, the oversampler, the FFT and the convolvers, the
+circuit stages and models, Bloom's channel strip and main limiter as
+the DAW builds them, and the primitives the shipped plugins hold in
+their sample loops (delay reads, followers, crossovers, saturators, the
+voice primitives). `scripts/icount.sh` counts the instructions each
+executes a sample and holds them to a committed baseline, on two
+platforms:
+
+| Where | Counter | Baseline | Fails at |
+|---|---|---|---|
+| x86_64 Linux (CI's `ubuntu-24.04`) | valgrind's cachegrind | `benches/stages.icount` | +5% |
+| macOS on Apple Silicon (the reference Mac) | the instructions the process retired (`/usr/bin/time -l`) | `benches/stages.icount.macos-arm64` | +2% |
+
+Each stage runs at two lengths and the difference is taken, so set-up
+cancels and what is left is the per-sample cost. Cachegrind's count is
+exact. The Mac's includes what the kernel ran for the process, so each
+length runs five times and the least is kept, and a stage runs long
+enough to retire about 10^9 instructions: the same binary counted again
+differs by at most 0.5% on a machine busy with other builds. The Mac's
+file also records the cycles a sample; they are not gated (they move
+5 to 15% with the core and the load), but an instruction count is not
+time, and a change is judged on both: a gain computer that computes
+both sides of its knee and chooses costs 4% more instructions and 28%
+fewer cycles, because the branch it replaced was mispredicted.
+
+CI's `perf` workflow runs both on every change to stave-dsp or
+stave-core. The workflow is path-filtered, so it is not a required
+check.
 
 ```sh
-scripts/icount.sh                  # check against the baseline (Linux, valgrind)
+scripts/icount.sh                  # check against this platform's baseline
 scripts/icount.sh check triode     # one stage
 scripts/icount.sh bless            # move the baseline, on purpose
+scripts/icount.sh bless strip      # only these stages' lines
+ICOUNT_BIN=old/stages scripts/icount.sh measure strip   # a bench built earlier: an A/B's other side
 ```
 
-The counts depend on rustc, valgrind, glibc and the CPU family, so bless
-where CI counts: x86_64 Ubuntu 24.04 with valgrind 3.22 (the stave-dsp
-build container matches). Every CI run uploads its counts as the
-`icount` artifact, a baseline ready to commit. Bless when a stage is
-meant to cost more, and when the check reports a drop beyond the
-threshold, so the gain is locked in. To cover a new stage, add an
-`Entry` to the harness and bless.
+The counts depend on rustc, the counter, libm and the CPU family, so
+bless where the baseline is counted: x86_64 Ubuntu 24.04 with valgrind
+3.22 (the stave-dsp build container matches), and the reference Mac.
+Every CI run uploads its counts as the `icount` and `icount-macos`
+artifacts, baselines ready to commit. Bless when a stage is meant to
+cost more, and when a fix makes one cheaper (the check reports a drop
+beyond the threshold), so the gain is locked in. A bless on the Mac
+appends what it measured to `stages.icount.macos-arm64.history`: the
+record of every move of the baseline, with the cycles. To cover a new
+stage, add an `Entry` to the harness and bless on both.
 
 ## Profile
 
