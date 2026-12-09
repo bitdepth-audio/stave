@@ -44,7 +44,8 @@ def measure(args):
         ["cargo", "build", "--release", "--locked", "-q", "-p", "bitdepth-engine", "--bin", "bitdepth-bench"],
         cwd=ROOT, check=True)
     bench = [os.path.join(ROOT, "target/release/bitdepth-bench"), "--json", "--graphs", args.graphs,
-             "--frames", args.frames, "--workers", args.workers, "--seconds", str(args.seconds)]
+             "--frames", args.frames, "--workers", args.workers, "--seconds", str(args.seconds),
+             "--pool", "both"]
     before, rounds = os.getloadavg(), {}
     for _ in range(args.rounds):
         for row in json.loads(subprocess.run(bench, capture_output=True, text=True, check=True).stdout):
