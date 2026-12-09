@@ -334,9 +334,9 @@ impl Stage for Biquad {
     fn tick(&mut self, x: f32) -> f32 {
         let x = f64::from(x);
         let y = self.b0 * x + self.z1;
-        self.z1 = denormal::flush64(self.b1 * x - self.a1 * y + self.z2);
-        self.z2 = denormal::flush64(self.b2 * x - self.a2 * y);
-        denormal::flush(y as f32)
+        self.z1 = denormal::feedback64(self.b1 * x - self.a1 * y + self.z2);
+        self.z2 = denormal::feedback64(self.b2 * x - self.a2 * y);
+        denormal::feedback(y as f32)
     }
     fn process(&mut self, block: &mut [f32]) {
         let (b0, b1, b2, a1, a2) = (self.b0, self.b1, self.b2, self.a1, self.a2);
@@ -344,9 +344,9 @@ impl Stage for Biquad {
         for s in block {
             let x = f64::from(*s);
             let y = b0 * x + z1;
-            z1 = denormal::flush64(b1 * x - a1 * y + z2);
-            z2 = denormal::flush64(b2 * x - a2 * y);
-            *s = denormal::flush(y as f32);
+            z1 = denormal::feedback64(b1 * x - a1 * y + z2);
+            z2 = denormal::feedback64(b2 * x - a2 * y);
+            *s = denormal::feedback(y as f32);
         }
         self.z1 = z1;
         self.z2 = z2;

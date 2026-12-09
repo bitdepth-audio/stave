@@ -462,6 +462,24 @@ const STAGES: &[Entry] = &[
         },
     },
     Entry {
+        id: "eq-6-bells-silent",
+        what: "MinimumPhase EQ, six bells, on silence (state at rest: the flushed path)",
+        block: BLOCK,
+        build: || {
+            let bands: [Band; 6] = std::array::from_fn(|i| Band::Bell {
+                frequency: hz(60.0 * 2.7f32.powi(i as i32)),
+                q: 1.0,
+                gain: db(3.0),
+            });
+            let mut eq = MinimumPhase::new(&bands);
+            eq.prepare(RATE);
+            Box::new(move |block| {
+                block.fill(0.0);
+                eq.process(block);
+            })
+        },
+    },
+    Entry {
         id: "compressor",
         what: "Compressor, feed-forward, -20 dB 4:1, soft knee",
         block: BLOCK,
