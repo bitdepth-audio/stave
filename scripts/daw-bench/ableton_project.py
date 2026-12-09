@@ -17,7 +17,8 @@ import wave
 import xml.etree.ElementTree as ET
 
 
-TEMPLATE_ALS = "/Users/ryanbahan/Music/Ableton/Folk Stomp 3-4 Project/patience.als"
+# An Ableton Live set to take track and device templates from.
+TEMPLATE_ALS = os.environ["DAW_BENCH_TEMPLATE_ALS"]
 
 # Default VST3 plugins (from Ableton PluginScanDb.txt / moduleinfo.json)
 DEFAULT_MIDI_PLUGIN = ("Serum 2", "56534558667350736572756d20320000")
