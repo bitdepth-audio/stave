@@ -1,6 +1,7 @@
 //! The dependency-counted block: counters, ready queue, chain hand-off.
 
 use std::hint::spin_loop;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::Ordering;
 
 use super::fan_out::WorkerPool;
@@ -19,8 +20,16 @@ pub(crate) unsafe fn run_chain(s: &Schedule, first: u32, scratch: &mut Scratch, 
     let mut c = first as usize;
     let pool = WorkerPool(sh);
     loop {
-        // SAFETY: caller contract / successor hand-off below.
-        unsafe { run_cluster(s, c, scratch, &pool) };
+        // A panicking processor must not take the block's bookkeeping with
+        // it: a cluster that never counts down leaves worker 0 waiting in
+        // the device callback for ever.
+        let ran = catch_unwind(AssertUnwindSafe(|| {
+            // SAFETY: caller contract / successor hand-off below.
+            unsafe { run_cluster(s, c, scratch, &pool) }
+        }));
+        if ran.is_err() {
+            sh.faulted.store(true, Ordering::Release);
+        }
         let succ = s.clusters[c].succs;
         let mut next = None;
         let mut pushed = 0;

@@ -91,6 +91,8 @@ pub(crate) struct PoolShared {
     #[cfg(target_os = "macos")]
     pub sleepers: CachePadded<AtomicUsize>,
     pub shutdown: AtomicBool,
+    /// A processor panicked on some worker: the engine plays silence from then on.
+    pub faulted: AtomicBool,
     /// Per pool worker: parked (or about to park) waiting for work (non-macOS fallback).
     #[cfg(not(target_os = "macos"))]
     pub sleeping: Box<[CachePadded<AtomicBool>]>,
@@ -119,6 +121,7 @@ impl PoolShared {
             #[cfg(target_os = "macos")]
             sleepers: CachePadded::new(AtomicUsize::new(0)),
             shutdown: AtomicBool::new(false),
+            faulted: AtomicBool::new(false),
             #[cfg(not(target_os = "macos"))]
             sleeping: (0..workers)
                 .map(|_| CachePadded::new(AtomicBool::new(false)))

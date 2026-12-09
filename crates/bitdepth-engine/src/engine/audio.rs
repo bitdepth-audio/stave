@@ -1,5 +1,6 @@
 //! The device side: `process` runs one callback's worth of audio.
 
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
 use std::thread::JoinHandle;
@@ -38,6 +39,7 @@ pub struct AudioEngine {
     pub(super) scratch: Scratch,
     pub(super) transport: Transport,
     pub(super) notes_off: bool,
+    faulted: bool,
     /// The transport position after the last callback, for the handle.
     pub(super) position: Arc<AtomicU64>,
     pub(super) compile_env: Arc<SharedEnv>,
@@ -77,6 +79,7 @@ impl AudioEngine {
             scratch: Scratch::new(cfg.max_channels),
             transport: Transport::default(),
             notes_off: false,
+            faulted: false,
             position,
             compile_env,
             stats,
@@ -125,8 +128,14 @@ impl AudioEngine {
         self.current.as_ref().map_or(0, |s| s.generation)
     }
 
+    /// Whether a processor has panicked. The engine then plays silence:
+    /// the processor's state is unknown, and so is everything downstream.
+    pub fn faulted(&self) -> bool {
+        self.faulted
+    }
+
     fn block(&mut self, inputs: &[&[f32]], outputs: &mut [&mut [f32]], offset: usize, n: usize) {
-        let Some(s) = self.current.as_deref() else {
+        let Some(s) = self.current.as_deref().filter(|_| !self.faulted) else {
             for out in outputs.iter_mut() {
                 out[offset..offset + n].fill(0.0);
             }
@@ -149,8 +158,11 @@ impl AudioEngine {
                 s.arena.set_silent(b, simd::peak(dst) == 0.0);
             }
         }
-        match &self.pool {
-            None => run_serial(s, &mut self.scratch),
+        let faulted = match &self.pool {
+            None => {
+                let scratch = &mut self.scratch;
+                catch_unwind(AssertUnwindSafe(|| run_serial(s, scratch))).is_err()
+            }
             Some(p) => {
                 if matches!(p.shared.wait, crate::WaitStrategy::SpinThenPark { .. }) {
                     let period = (n as f64 / self.sample_rate * 1e9) as u64;
@@ -158,19 +170,21 @@ impl AudioEngine {
                         .period_ns
                         .store(period, std::sync::atomic::Ordering::Relaxed);
                 }
-                run_parallel(s, &p.shared, &mut self.scratch)
+                run_parallel(s, &p.shared, &mut self.scratch);
+                p.shared.faulted.load(std::sync::atomic::Ordering::Acquire)
             }
-        }
+        };
         for (k, out) in outputs.iter_mut().enumerate() {
             let Some(out) = out.get_mut(offset..offset + n) else {
                 continue;
             };
-            match s.output_bufs.get(k) {
+            match s.output_bufs.get(k).filter(|_| !faulted) {
                 // SAFETY: every cluster finished (Acquire on `remaining`).
                 Some(&b) => out.copy_from_slice(unsafe { s.arena.read(b, n) }),
                 None => out.fill(0.0),
             }
         }
+        self.faulted = faulted;
         self.advance(n);
     }
 }
