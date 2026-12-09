@@ -301,7 +301,10 @@ These budgets, the characterisation's and the rate range's are blessed
 data: a sheet of recorded measurements (`crates/stave-dsp/tests/aliasing_budgets/`,
 `crates/stave-test/budgets/`), each budget one rule of its record
 (`stave_measure::budget`: the record with the test's margin). A test run
-compares. `STAVE_BLESS=1` records a measurement only where that tightens
+compares, and fails a sheet that does not name what the test measures: a
+row nothing measures, a measurement with no row, a sheet no test opens.
+`STAVE_BLESS=1` (that value alone, and never under `CI`) gives a new
+measurement its row and records a measurement only where that tightens
 its budget; a measurement over its budget fails either way, and a looser
 budget is an edit of the sheet (a cell back to `?`, or a budget set by
 hand as `measured=budget`), which the diff shows. A record within 1 dB

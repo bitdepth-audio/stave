@@ -7,7 +7,8 @@ use stave_measure::budget::{self, decimals_up, hold, significant_up, up_125, Cel
 use stave_measure::perceptual::nmr::AUDIBLE_ANMR_DB;
 use stave_measure::suite::levels::Knee;
 use stave_test::characterise::{
-    Budget, Characterisation, Characterise, Check, Input, Measurement, Plan, Rates, Shipping, Tier,
+    Budget, Characterisation, Characterise, Check, Input, Measurement, Plan, Rates, Row, Shipping,
+    Tier,
 };
 
 pub struct Circuit {
@@ -420,10 +421,12 @@ fn rule(check: Check) -> Rule {
 /// probe level for dynamics, `-` where the row holds none) and [`rule`]
 /// their budgets. Errors at shipping rates are the model as it ships
 /// (DSP.md R12, [`SHIPPING`]): run at its oversampling and read through
-/// an ideal decimator. `STAVE_BLESS=1` records the rows that tightened.
+/// an ideal decimator. The sheet's rows are the checks the matrix
+/// measures, each class of rates once: a row nothing measures fails, and
+/// so does a measurement with no row. `STAVE_BLESS=1` gives such a
+/// measurement its row, and records the rows that tightened.
 pub fn run(case: &str, tier: Tier, c: Characterise) -> Characterisation {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("budgets")
+    let path = budgets()
         .join(format!("{tier:?}").to_lowercase())
         .join(format!("{case}.tsv"));
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
@@ -473,6 +476,35 @@ pub fn run(case: &str, tier: Tier, c: Characterise) -> Characterisation {
         };
     }
     let done = c.run();
+    let class = |r: &Row| format!("{:?} {:?}", r.check, r.class);
+    let rows = |sheet: &Sheet| -> Vec<String> {
+        sheet
+            .rows()
+            .map(|row| row[..row.len().min(2)].join(" "))
+            .collect()
+    };
+    if bless {
+        for r in &done.rows {
+            if !rows(&sheet).contains(&class(r)) {
+                let second = r.check.second_unit().map_or("-", |_| "?");
+                sheet.push(vec![
+                    format!("{:?}", r.check),
+                    format!("{:?}", r.class),
+                    "?".into(),
+                    second.into(),
+                ]);
+            }
+        }
+    }
+    if let Err(e) = budget::agree(rows(&sheet), done.rows.iter().map(class)) {
+        panic!(
+            "{}: {e}{}",
+            path.display(),
+            done.skipped
+                .as_ref()
+                .map_or(String::new(), |skip| format!(" (nothing ran: {skip})"))
+        );
+    }
     if bless {
         for row in sheet.rows_mut() {
             let (check, rates, mut first, second) = read(row);
@@ -500,6 +532,11 @@ pub fn run(case: &str, tier: Tier, c: Characterise) -> Characterisation {
         }
     }
     done
+}
+
+/// Where the sheets are: `budgets/`.
+pub fn budgets() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("budgets")
 }
 
 /// The threads a sweep may use: `RAYON_NUM_THREADS` (which

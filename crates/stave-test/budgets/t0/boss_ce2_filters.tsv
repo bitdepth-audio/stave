@@ -19,3 +19,4 @@ Response	Oversampled	5.49e-7	3.86e-6
 Response	Shipping	0.077	0.153	R12: shipped oversampled at 16× (at 1× the bilinear map left its stopband 28 dB shallow)
 ThdN	Oversampled	0.00264	-
 ThdN	Shipping	0.000172	-
+Anmr	Shipping	-38.1	-

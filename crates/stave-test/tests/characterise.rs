@@ -74,6 +74,44 @@ fn plans_are_current() {
     );
 }
 
+/// Every sheet under `budgets/` is a test's: the rate range's, or a
+/// case's at a tier, named by a test of that tier (here; T1's in
+/// `characterise_t1.rs`). A `.tsv` no test opens holds nothing.
+#[test]
+fn every_budget_sheet_has_its_test() {
+    let root = circuits::budgets();
+    let mut files = Vec::new();
+    let mut dirs = vec![root.clone()];
+    while let Some(dir) = dirs.pop() {
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                dirs.push(path);
+            } else {
+                let sheet = path.strip_prefix(&root).unwrap();
+                files.push(sheet.to_str().unwrap().replace('\\', "/"));
+            }
+        }
+    }
+    assert!(files.len() >= 81, "{} sheets", files.len());
+    // A case is named whole, as a word of the source: `jfet_booster` is
+    // not `jfet_booster_static`, nor `diode_clipper` `diode_clipper/hand`.
+    let names = |source: &'static str, case: &str| {
+        source
+            .split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '/'))
+            .any(|word| word == case)
+    };
+    let opened = files.iter().filter(|sheet| {
+        let case = |tier: &str| sheet.strip_prefix(tier)?.strip_suffix(".tsv");
+        *sheet == "rate_range.tsv"
+            || case("t0/").is_some_and(|c| names(include_str!("characterise.rs"), c))
+            || case("t1/").is_some_and(|c| names(include_str!("characterise_t1.rs"), c))
+    });
+    if let Err(e) = stave_measure::budget::agree(files.iter(), opened) {
+        panic!("{}: no test opens it: {e}", root.display());
+    }
+}
+
 /// The circuits whose fingerprints keep their nonlinear kernels too (C12,
 /// DSP.md M6): drawn on the model catalogue, and held to their R17 tones
 /// by `kernels.rs`.
