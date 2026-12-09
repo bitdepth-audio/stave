@@ -7,7 +7,7 @@
 //! [`kaiser_length`].
 
 use super::HB_BETA;
-use crate::kernel::sinc::{self, bessel_i0};
+use crate::kernel::sinc;
 
 /// The protected band as a fraction of the base (host) rate: 20 kHz at
 /// 44.1 kHz, the tightest rate the designs hold (at 48 kHz the same
@@ -52,12 +52,10 @@ pub(crate) fn design(p: usize, r: usize) -> Vec<f64> {
     let step = p * r;
     let len = ((kaiser_length(width) - 1.0) / step as f64).ceil() as usize * step + 1;
     let m = ((len - 1) / 2) as f64;
-    let inv_i0 = 1.0 / bessel_i0(HB_BETA);
     let mut taps: Vec<f64> = (0..len)
         .map(|i| {
             let k = i as f64 - m;
-            let x = k / m;
-            sinc::ideal(cutoff, k) * bessel_i0(HB_BETA * (1.0 - x * x).max(0.0).sqrt()) * inv_i0
+            sinc::ideal(cutoff, k) * sinc::kaiser(HB_BETA, k, m)
         })
         .collect();
     let dc: f64 = taps.iter().sum();
@@ -255,44 +253,5 @@ mod proofs {
         if a != b {
             assert_ne!(slot(at, a, mask), slot(at, b, mask));
         }
-    }
-}
-
-#[cfg(test)]
-mod dedupe_proof {
-    use super::*;
-
-    #[test]
-    fn the_shared_kaiser_against_the_inline_one() {
-        let (mut differing, mut worst, mut total) = (0, 0.0f64, 0);
-        for p in 2..=8 {
-            for r in [1, 2, 4, 8, 16] {
-                let old = design(p, r);
-                let (pass, stop) = edges(r);
-                let rate = (p * r) as f64;
-                let cutoff = 0.5 * (pass + stop) / rate;
-                let len = old.len();
-                let m = ((len - 1) / 2) as f64;
-                let mut new: Vec<f64> = (0..len)
-                    .map(|i| {
-                        let k = i as f64 - m;
-                        sinc::ideal(cutoff, k) * sinc::kaiser(HB_BETA, k, m)
-                    })
-                    .collect();
-                let dc: f64 = new.iter().sum();
-                for t in &mut new {
-                    *t /= dc;
-                }
-                for (a, b) in old.iter().zip(new) {
-                    total += 1;
-                    if a.to_bits() != b.to_bits() {
-                        differing += 1;
-                        worst = worst.max((a - b).abs());
-                    }
-                }
-            }
-        }
-        println!("DEDUPE polyphase design: {differing} of {total} taps differ, worst {worst:e}");
-        assert!(worst < 1e-12);
     }
 }
