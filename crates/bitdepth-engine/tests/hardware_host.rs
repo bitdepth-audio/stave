@@ -10,6 +10,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bitdepth_coreaudio::{default_device, Driver, DriverStatus, StreamConfig};
+#[cfg(target_os = "linux")]
+use bitdepth_coreaudio::{DeviceEvent, Stream};
 use bitdepth_engine::{
     Engine, EngineConfig, ExecMode, Gain, GraphDesc, NodeId, ProcessContext, Processor,
 };
@@ -144,4 +146,79 @@ fn driver_runs_the_engine_at_the_device_rate_and_hands_it_back() {
         assert!(Instant::now() < reopened, "not rendering after reopen");
         std::thread::sleep(Duration::from_millis(10));
     }
+}
+
+/// CPU time this process has used, seconds.
+#[cfg(target_os = "linux")]
+fn cpu_seconds() -> f64 {
+    let mut used = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: `used` is a live timespec to write to.
+    let failed = unsafe { libc::clock_gettime(libc::CLOCK_PROCESS_CPUTIME_ID, &mut used) };
+    assert_eq!(failed, 0);
+    used.tv_sec as f64 + used.tv_nsec as f64 / 1e9
+}
+
+/// A device that goes away under a running stream: the stream says so
+/// and gives up the host's stream while it is itself still held. cpal's
+/// ALSA thread reports a dead device's error and tries again at once,
+/// for as long as its stream exists, on a thread the callback made
+/// realtime; a stream that only flagged the loss left it spinning until
+/// someone dropped the stream.
+///
+/// Takes the default output away with the shell command in
+/// `BITDEPTH_TEST_UNPLUG` (a sound server's sink can be unloaded; real
+/// hardware has to be pulled by hand), and checks nothing without it.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs audio hardware"]
+fn a_lost_device_ends_the_host_stream_while_the_stream_is_still_held() {
+    let Ok(unplug) = std::env::var("BITDEPTH_TEST_UNPLUG") else {
+        println!("BITDEPTH_TEST_UNPLUG is not set: nothing takes the device away, nothing checked");
+        return;
+    };
+    let output = default_device(false).unwrap();
+    let config = StreamConfig {
+        input: None,
+        output,
+        sample_rate: None,
+        buffer_frames: BUFFER,
+    };
+    let stream = Stream::open(config, |_| {}).unwrap();
+    assert!(stream.is_alive());
+    let quiet = {
+        let (began, used) = (Instant::now(), cpu_seconds());
+        std::thread::sleep(Duration::from_secs(1));
+        (cpu_seconds() - used) / began.elapsed().as_secs_f64()
+    };
+
+    let status = std::process::Command::new("sh")
+        .args(["-c", &unplug])
+        .status()
+        .unwrap();
+    assert!(status.success(), "`{unplug}`: {status}");
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while stream.is_alive() {
+        assert!(
+            Instant::now() < deadline,
+            "`{unplug}` ran, but the stream still has its device 15 s later"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(stream.poll_event(), Some(DeviceEvent::DeviceLost(output)));
+
+    // The stream is still held. Its host thread must be gone, not
+    // spinning: a spinning thread uses a whole core.
+    std::thread::sleep(Duration::from_millis(500));
+    let (began, used) = (Instant::now(), cpu_seconds());
+    std::thread::sleep(Duration::from_secs(1));
+    let busy = (cpu_seconds() - used) / began.elapsed().as_secs_f64();
+    println!("cores in use: {quiet:.3} while streaming, {busy:.3} after the device was lost");
+    assert!(
+        busy < 0.25,
+        "{busy:.3} cores in use after the device was lost: a host thread is still running"
+    );
+    assert!(!stream.is_alive() && !stream.panicked());
 }

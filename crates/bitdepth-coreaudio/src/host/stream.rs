@@ -28,9 +28,9 @@ use std::time::{Duration, Instant};
 const FIRST_BLOCK_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// An open, started device. If a device it depends on dies the stream
-/// stops calling the callback, plays silence and reports
-/// [`DeviceEvent::DeviceLost`] (see [`Stream::poll_event`]). On drop it
-/// stops; no callback runs once the drop returns.
+/// stops calling the callback, reports [`DeviceEvent::DeviceLost`] (see
+/// [`Stream::poll_event`]) and closes the host's streams, whose threads
+/// end. On drop it stops; no callback runs once the drop returns.
 pub struct Stream {
     output: DeviceId,
     bridged: bool,
@@ -41,8 +41,7 @@ pub struct Stream {
     /// Measured from the first blocks, before `open` returned.
     latency: Latencies,
     shared: Arc<Shared>,
-    /// Dropping this tells the owner thread to drop the host's streams.
-    stop: Option<mpsc::Sender<()>>,
+    /// The thread that holds the host's streams (`Shared::hold`).
     owner: Option<JoinHandle<()>>,
 }
 
@@ -190,20 +189,20 @@ impl Stream {
         // the system for the counter's frequency, so it happens here.
         host_time_now();
         let shared = Arc::new(Shared::default());
-        let (stop, stopped) = mpsc::channel::<()>();
         let (report, opened) = mpsc::channel();
         let state = shared.clone();
         let owner = std::thread::Builder::new()
             .name("bitdepth-audio-stream".into())
-            .spawn(move || match start(config, callback, &state) {
-                Ok((streams, facts)) => {
-                    let _ = report.send(Ok(facts));
-                    // Until the `Stream` drops its sender.
-                    let _ = stopped.recv();
-                    drop(streams);
-                }
-                Err(e) => {
-                    let _ = report.send(Err(e));
+            .spawn(move || {
+                state.own();
+                match start(config, callback, &state) {
+                    Ok((streams, facts)) => {
+                        let _ = report.send(Ok(facts));
+                        state.hold(streams);
+                    }
+                    Err(e) => {
+                        let _ = report.send(Err(e));
+                    }
                 }
             })
             .map_err(|e| failed("spawn the stream's thread", e))?;
@@ -225,7 +224,6 @@ impl Stream {
                 output: DirectionLatency::default(),
             },
             shared,
-            stop: Some(stop),
             owner: Some(owner),
         };
         stream.latency = stream.await_first_blocks()?;
@@ -343,7 +341,7 @@ impl Stream {
 
 impl Drop for Stream {
     fn drop(&mut self) {
-        self.stop.take();
+        self.shared.stop();
         if let Some(owner) = self.owner.take() {
             // The host joins its stream threads as the streams drop.
             let _ = owner.join();
