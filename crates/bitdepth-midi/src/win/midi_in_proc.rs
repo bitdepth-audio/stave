@@ -1,11 +1,14 @@
 //! The WinMM input callback: decode the packed message, stamp it and
 //! push it to the ring.
 //!
-//! Runs on a thread of the driver's, one per device, so it never
-//! allocates, locks or blocks.
+//! Runs on a thread of the driver's, one per device. It never
+//! allocates and never sleeps on a lock. It can spin: devices share the
+//! one ring through a [`Port`], and a callback that finds another
+//! device's inside its push tries again up to [`SPINS`] times before it
+//! gives its message up for lost. The consumer's wake, a system call
+//! when the consumer sleeps, is made after the ring is released.
 
-use std::cell::UnsafeCell;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use windows_sys::Win32::Media::Audio::HMIDIIN;
@@ -14,63 +17,24 @@ use windows_sys::Win32::Media::MM_MIM_DATA;
 use crate::channel::Sink;
 use crate::message::{Kind, Message};
 use crate::parser::Parser;
+use crate::port::Port;
 
-/// Tries a callback makes for the ring before it drops its message:
-/// tens of milliseconds, about a scheduler quantum. The holder is
-/// another device's callback inside a ring push (well under a
-/// microsecond), so a callback waits at all only if that thread was
-/// descheduled mid-push, and gives up only if it stayed so.
+/// Tries a callback makes for the ring before it drops its message: a
+/// few milliseconds of spinning. The holder is another device's callback
+/// inside a ring push (well under a microsecond), so a callback waits
+/// this long only if that thread was descheduled mid-push, and gives up
+/// only if it stayed so; a note off is worth that wait.
 const SPINS: u32 = 1 << 20;
-
-/// The ring's producing end, shared by every device's callback.
-pub(super) struct PortState {
-    sink: UnsafeCell<Sink>,
-    /// Held while a callback pushes. The ring is single-producer and
-    /// devices call back on separate threads, so they take turns: a
-    /// callback spins for the other's push to end rather than lose a
-    /// note off, and drops its message (counted) if that never comes.
-    busy: AtomicBool,
-    dropped: Arc<AtomicU64>,
-}
-
-// SAFETY: `sink` is only touched while `busy` is held.
-unsafe impl Sync for PortState {}
-// SAFETY: as above; nothing in it is tied to a thread.
-unsafe impl Send for PortState {}
-
-impl PortState {
-    pub(super) fn new(sink: Sink) -> Self {
-        let dropped = sink.dropped_counter();
-        Self {
-            sink: UnsafeCell::new(sink),
-            busy: AtomicBool::new(false),
-            dropped,
-        }
-    }
-
-    fn push(&self, m: Message) {
-        for _ in 0..SPINS {
-            if !self.busy.swap(true, Ordering::Acquire) {
-                // SAFETY: `busy` gives this call exclusive use of the sink.
-                unsafe { (*self.sink.get()).push(m) };
-                self.busy.store(false, Ordering::Release);
-                return;
-            }
-            std::hint::spin_loop();
-        }
-        self.dropped.fetch_add(1, Ordering::Relaxed);
-    }
-}
 
 /// One open device's callback instance.
 pub(super) struct DeviceState {
     id: u32,
     stamps: Stamps,
-    port: Arc<PortState>,
+    port: Arc<Port<Sink>>,
 }
 
 impl DeviceState {
-    pub(super) fn new(id: u32, port: Arc<PortState>) -> Self {
+    pub(super) fn new(id: u32, port: Arc<Port<Sink>>) -> Self {
         Self {
             id,
             stamps: Stamps::default(),
@@ -151,11 +115,12 @@ pub(super) unsafe extern "system" fn midi_in_proc(
     // outlives the handle (`hub.rs` frees it only after closing).
     let device = unsafe { &*(instance as *const DeviceState) };
     if let Some(kind) = short_message(packed as u32) {
-        device.port.push(Message {
+        let message = Message {
             source: device.id,
             time: device.stamps.at(ms as u32),
             kind,
-        });
+        };
+        device.port.with(SPINS, |sink| sink.push(message));
     }
 }
 
@@ -292,8 +257,8 @@ mod tests {
 
     #[test]
     fn the_callback_pushes_stamped_messages_from_its_device() {
-        let (sink, mut rx) = channel();
-        let port = Arc::new(PortState::new(sink));
+        let (port, mut rx) = channel();
+        let port = Arc::new(port);
         let device = DeviceState::new(77, port.clone());
         device.started(9_000);
         let instance = &device as *const DeviceState as usize;
@@ -334,10 +299,29 @@ mod tests {
     }
 
     #[test]
+    fn a_callback_kept_from_the_ring_gives_its_message_up_and_counts_it() {
+        let (port, mut rx) = channel();
+        let port = Arc::new(port);
+        let device = DeviceState::new(77, port.clone());
+        let instance = &device as *const DeviceState as usize;
+        // Another device's callback holds the ring for as long as this
+        // one is willing to spin.
+        port.with(0, |_| {
+            let packed = word(0x80, 60, 0) as usize;
+            // SAFETY: `instance` is a live `DeviceState`.
+            unsafe { midi_in_proc(std::ptr::null_mut(), MM_MIM_DATA, instance, packed, 0) };
+            false
+        });
+        let mut got = 0;
+        rx.drain(|_| got += 1);
+        assert_eq!((got, rx.dropped()), (0, 1));
+    }
+
+    #[test]
     fn devices_calling_back_at_once_lose_nothing() {
         const EACH: u32 = 1_000;
-        let (sink, mut rx) = channel();
-        let port = Arc::new(PortState::new(sink));
+        let (port, mut rx) = channel();
+        let port = Arc::new(port);
         let threads: Vec<_> = (0..4u32)
             .map(|id| {
                 let device = DeviceState::new(id, port.clone());

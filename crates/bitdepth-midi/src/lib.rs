@@ -32,6 +32,7 @@ mod channel;
 mod hotplug;
 mod message;
 mod parser;
+mod port;
 mod source;
 
 #[cfg(target_os = "macos")]

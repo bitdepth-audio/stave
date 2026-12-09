@@ -33,8 +33,8 @@ impl Input {
         // The callbacks stamp against the clock's epoch: set it here,
         // not on a driver thread.
         host_now();
-        let (sink, receiver) = channel();
-        let input = Input::follow(WinMm::new(sink), devices, POLL)?;
+        let (port, receiver) = channel();
+        let input = Input::follow(WinMm::new(port), devices, POLL)?;
         Ok((input, receiver))
     }
 

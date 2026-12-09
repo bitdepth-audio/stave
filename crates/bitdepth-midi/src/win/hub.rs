@@ -13,10 +13,11 @@ use windows_sys::Win32::Media::Audio::{
 };
 use windows_sys::Win32::Media::MMSYSERR_NOERROR;
 
-use super::midi_in_proc::{midi_in_proc, DeviceState, PortState};
+use super::midi_in_proc::{midi_in_proc, DeviceState};
 use crate::channel::Sink;
 use crate::clock::host_now;
 use crate::hotplug;
+use crate::port::Port;
 use crate::source::Source;
 
 /// How a [`Hub`] reaches the system's devices.
@@ -99,13 +100,13 @@ impl<O: Opener> Hub<O> {
 
 /// WinMM, delivering to one ring.
 pub(super) struct WinMm {
-    port: Arc<PortState>,
+    port: Arc<Port<Sink>>,
 }
 
 impl WinMm {
-    pub(super) fn new(sink: Sink) -> Self {
+    pub(super) fn new(port: Port<Sink>) -> Self {
         Self {
-            port: Arc::new(PortState::new(sink)),
+            port: Arc::new(port),
         }
     }
 }
@@ -133,7 +134,7 @@ pub(super) struct Device {
 
 impl Device {
     /// Opens and starts device `index`, or returns WinMM's error code.
-    fn open(index: u32, id: u32, port: Arc<PortState>) -> Result<Device, u32> {
+    fn open(index: u32, id: u32, port: Arc<Port<Sink>>) -> Result<Device, u32> {
         let state = Box::into_raw(Box::new(DeviceState::new(id, port)));
         let mut handle = std::ptr::null_mut();
         // SAFETY: `handle` is a valid out-pointer; `midi_in_proc` has the
@@ -199,16 +200,15 @@ mod tests {
 
     #[test]
     fn a_device_that_is_gone_does_not_open() {
-        let (sink, _rx) = channel();
-        let port = Arc::new(PortState::new(sink));
+        let (port, _rx) = channel();
         // MMSYSERR_BADDEVICEID
-        assert_eq!(Device::open(ABSENT, 1, port).err(), Some(2));
+        assert_eq!(Device::open(ABSENT, 1, Arc::new(port)).err(), Some(2));
     }
 
     #[test]
     fn sync_keeps_trying_a_device_it_cannot_open() {
-        let (sink, rx) = channel();
-        let mut hub = Hub::new(WinMm::new(sink));
+        let (port, rx) = channel();
+        let mut hub = Hub::new(WinMm::new(port));
         let listed = [(
             ABSENT,
             Source {
@@ -393,8 +393,8 @@ mod tests {
         // system's own account of where each open handle is. A device
         // another program holds may refuse (MMSYSERR_ALLOCATED, 4) and
         // nothing else.
-        let (sink, _rx) = channel();
-        let winmm = WinMm::new(sink);
+        let (port, _rx) = channel();
+        let winmm = WinMm::new(port);
         let listed = super::super::devices::devices();
         assert!(!listed.is_empty(), "no MIDI input device is connected");
         for (index, source) in listed {

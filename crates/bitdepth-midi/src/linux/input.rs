@@ -24,6 +24,7 @@ use super::ports::readable;
 use crate::channel::{channel, Receiver, Sink};
 use crate::clock::host_now;
 use crate::hotplug;
+use crate::port::Port;
 use crate::worker;
 
 // errno values, the same on every Linux architecture.
@@ -43,7 +44,7 @@ impl Input {
     /// Creates the client and port, subscribes to every current port,
     /// and follows hot-plug from then on.
     pub fn open() -> Result<(Input, Receiver), String> {
-        let (sink, receiver) = channel();
+        let (port, receiver) = channel();
         let stop = Arc::new(AtomicBool::new(false));
         let (opened, ready) = mpsc::channel();
         let thread = std::thread::Builder::new()
@@ -55,7 +56,7 @@ impl Input {
                 move || match Session::open() {
                     Ok(session) => {
                         let _ = opened.send(Ok(()));
-                        session.read(sink, &stop);
+                        session.read(port, &stop);
                     }
                     Err(e) => {
                         let _ = opened.send(Err(e));
@@ -127,15 +128,15 @@ impl Session {
         })
     }
 
-    /// Reads events until `stop`, pushing MIDI to `sink`.
-    fn read(self, mut sink: Sink, stop: &AtomicBool) {
+    /// Reads events until `stop`, pushing MIDI to `port`: this thread is
+    /// its only caller, so it never waits for it.
+    fn read(self, port: Port<Sink>, stop: &AtomicBool) {
         let Session {
             seq,
             me,
             decoder,
             mut connected,
         } = self;
-        let dropped = sink.dropped_counter();
         let mut input = seq.input();
         loop {
             let event = input.event_input();
@@ -148,7 +149,7 @@ impl Session {
                 // The kernel's queue for this client overflowed: events
                 // were lost, how many is not said.
                 Err(e) if e.errno() == ENOSPC => {
-                    dropped.fetch_add(1, Ordering::Relaxed);
+                    port.lose();
                     continue;
                 }
                 // Interrupted, or an event of a type the binding does not
@@ -169,7 +170,13 @@ impl Session {
                 }
                 _ => {
                     let source = source_of(&connected, event.get_source());
-                    messages(&decoder, &mut event, source, time, |m| sink.push(m));
+                    port.with(0, |sink| {
+                        let mut pushed = false;
+                        messages(&decoder, &mut event, source, time, |m| {
+                            pushed |= sink.push(m)
+                        });
+                        pushed
+                    });
                 }
             }
         }

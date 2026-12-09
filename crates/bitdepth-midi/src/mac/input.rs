@@ -14,9 +14,10 @@ use super::cf_string::CfString;
 use super::check;
 use super::ffi::midi::*;
 use super::hub::{notify_proc, Hub};
-use super::read_proc::{read_proc, PortState};
+use super::read_proc::read_proc;
 use super::service::service;
-use crate::channel::{channel, Receiver};
+use crate::channel::{channel, Receiver, Sink};
+use crate::port::Port;
 
 /// Live MIDI input from every source. Dropping it disconnects and stops
 /// delivery; the [`Receiver`] then just stays empty.
@@ -30,7 +31,7 @@ struct Session {
     client: MIDIClientRef,
     port: MIDIPortRef,
     hub: *mut Hub,
-    port_state: *mut PortState,
+    port_state: *mut Port<Sink>,
 }
 
 // SAFETY: the pointers are only dereferenced on the service thread
@@ -41,9 +42,9 @@ impl Input {
     /// Creates the client and port, connects every current source, and
     /// follows hot-plug from then on.
     pub fn open() -> Result<(Input, Receiver), String> {
-        let (sink, receiver) = channel();
+        let (port, receiver) = channel();
         let session = service()?.call(move || {
-            let port_state = Box::into_raw(Box::new(PortState::new(sink)));
+            let port_state = Box::into_raw(Box::new(port));
             let hub = Box::into_raw(Box::new(Hub::new()));
             let mut s = Session {
                 client: 0,
