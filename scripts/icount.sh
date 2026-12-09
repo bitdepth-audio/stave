@@ -9,6 +9,7 @@
 #   scripts/icount.sh check biquad triode    # only these stages
 #   scripts/icount.sh bless        # rewrite the baseline from this machine
 #   ICOUNT_THRESHOLD=2 scripts/icount.sh     # a tighter threshold (percent)
+#   ICOUNT_SUITE=blocks scripts/icount.sh    # the engine's graphs, per block
 #
 # Each stage runs twice, for 16384 and 32768 samples; the difference over
 # 16384 is its per-sample count, so construction, prepare and process
@@ -33,10 +34,19 @@ MODE="${1:-check}"
 case "$MODE" in check | bless | measure) ;; *)
   echo "usage: $0 [check|bless|measure] [STAGE...]" >&2; exit 2 ;;
 esac
-BASELINE=crates/stave-dsp/benches/stages.icount
+# A suite is a bench target that lists its entries (`list`) and runs one
+# for a count (`count ID N`), with its baseline beside it: the DSP stages
+# per sample, or the engine's graphs per block (ICOUNT_SUITE=blocks:
+# crates/bitdepth-engine/benches/blocks.rs, engine overhead on graphs
+# whose processors do next to nothing).
+SUITE="${ICOUNT_SUITE:-stages}"
+case "$SUITE" in
+  stages) PKG=stave-dsp UNIT=sample SHORT=16384 LONG=32768 ;;
+  blocks) PKG=bitdepth-engine UNIT=block SHORT=256 LONG=512 ;;
+  *) echo "icount: no suite $SUITE (stages, blocks)" >&2; exit 2 ;;
+esac
+BASELINE=crates/$PKG/benches/$SUITE.icount
 THRESHOLD="${ICOUNT_THRESHOLD:-5}"
-SHORT=16384
-LONG=32768
 OUT="${ICOUNT_OUT:-target/icount}"
 command -v valgrind >/dev/null || {
   echo "icount: needs valgrind on Linux (on a Mac: scripts/offload.sh linux -- scripts/icount.sh)" >&2
@@ -45,11 +55,11 @@ command -v valgrind >/dev/null || {
 
 # The shipping profile (bench inherits release: fat LTO, one codegen unit).
 # Its path is cargo's "Executable … (PATH)" line.
-BIN="$(cargo bench --locked --color never -p stave-dsp --bench stages --no-run 2>&1 \
+BIN="$(cargo bench --locked --color never -p "$PKG" --bench "$SUITE" --no-run 2>&1 \
   | tee /dev/stderr | sed -n 's/^ *Executable .*(\(.*\))$/\1/p' | tail -1)"
-[[ -x "$BIN" ]] || { echo "icount: could not build the stages bench" >&2; exit 1; }
+[[ -x "$BIN" ]] || { echo "icount: could not build the $SUITE bench" >&2; exit 1; }
 
-refs() { # the instructions executed by `stages count ID N`
+refs() { # the instructions executed by `$SUITE count ID N`
   valgrind --tool=cachegrind --cache-sim=no --cachegrind-out-file=/dev/null \
     "$BIN" count "$1" "$2" 2>&1 >/dev/null | awk '/I *refs:/ { gsub(",", "", $NF); print $NF }'
 }
@@ -57,12 +67,12 @@ refs() { # the instructions executed by `stages count ID N`
 mkdir -p "$OUT"
 ENVLINE="# $(valgrind --version) · glibc $(getconf GNU_LIBC_VERSION | cut -d" " -f2) · $(rustc --version | cut -d' ' -f1-2) · $(uname -m)"
 {
-  echo "# Instructions per sample of each stage in crates/stave-dsp/benches/stages.rs,"
-  echo "# counted by scripts/icount.sh (cachegrind; $LONG minus $SHORT samples)."
+  echo "# Instructions per $UNIT of each entry in crates/$PKG/benches/$SUITE.rs,"
+  echo "# counted by scripts/icount.sh (cachegrind; $LONG minus $SHORT ${UNIT}s)."
   echo "# Bless on x86_64 Ubuntu 24.04 (CI's runner, or a matching Linux host):"
-  echo "#   scripts/icount.sh bless"
+  echo "#   ${ICOUNT_SUITE:+ICOUNT_SUITE=$SUITE }scripts/icount.sh bless"
   echo "$ENVLINE"
-} > "$OUT/stages.icount"
+} > "$OUT/$SUITE.icount"
 
 STAGES=("$@")
 if ((${#STAGES[@]} == 0)); then
@@ -72,21 +82,21 @@ for id in "${STAGES[@]}"; do
   a="$(refs "$id" "$SHORT")"
   b="$(refs "$id" "$LONG")"
   [[ -n "$a" && -n "$b" ]] || { echo "icount: $id did not run under valgrind" >&2; exit 1; }
-  awk -v id="$id" -v a="$a" -v b="$b" -v n=$((LONG - SHORT)) 'BEGIN { printf "%s\t%.2f\n", id, (b - a) / n }' >> "$OUT/stages.icount"
+  awk -v id="$id" -v a="$a" -v b="$b" -v n=$((LONG - SHORT)) 'BEGIN { printf "%s\t%.2f\n", id, (b - a) / n }' >> "$OUT/$SUITE.icount"
 done
 
 if [[ "$MODE" == bless ]]; then
-  cp "$OUT/stages.icount" "$BASELINE"
+  cp "$OUT/$SUITE.icount" "$BASELINE"
   echo "icount: blessed $BASELINE"
   grep -v '^#' "$BASELINE"
   exit 0
 fi
 if [[ "$MODE" == measure ]]; then
-  grep -v '^#' "$OUT/stages.icount"
+  grep -v '^#' "$OUT/$SUITE.icount"
   exit 0
 fi
 
-[[ -f "$BASELINE" ]] || { echo "icount: no $BASELINE yet: scripts/icount.sh bless"; exit 1; }
+[[ -f "$BASELINE" ]] || { echo "icount: no $BASELINE yet: ${ICOUNT_SUITE:+ICOUNT_SUITE=$SUITE }scripts/icount.sh bless"; exit 1; }
 # check: every stage measured against the baseline; with no stages
 # named, the two must also hold the same stages.
 base_env="$(grep '^# valgrind' "$BASELINE" || true)"
@@ -108,12 +118,12 @@ awk -F'\t' -v threshold="$THRESHOLD" -v all="$all" '
     if (all) for (s in base) if (!(s in seen)) { printf "  %-22s %10.2f %10s   GONE — still in the baseline\n", s, base[s], "-"; bad = 1 }
     exit bad
   }
-' "$BASELINE" "$OUT/stages.icount" > "$OUT/report.txt" && status=0 || status=$?
+' "$BASELINE" "$OUT/$SUITE.icount" > "$OUT/report.txt" && status=0 || status=$?
 printf "  %-22s %10s %10s %8s\n" stage baseline now change
 cat "$OUT/report.txt"
 if ((status)); then
-  echo "icount: a stage regressed more than +$THRESHOLD% instructions/sample, or the stages and the baseline differ."
-  echo "If the change is intended: scripts/icount.sh bless (on x86_64 Ubuntu 24.04) and commit $BASELINE."
+  echo "icount: a stage regressed more than +$THRESHOLD% instructions/$UNIT, or the stages and the baseline differ."
+  echo "If the change is intended: ${ICOUNT_SUITE:+ICOUNT_SUITE=$SUITE }scripts/icount.sh bless (on x86_64 Ubuntu 24.04) and commit $BASELINE."
   exit 1
 fi
 echo "icount: every stage within +$THRESHOLD% of the baseline"
