@@ -1,5 +1,5 @@
 //! Laws every stage keeps, proved over the whole library
-//! (`library/mod.rs`) instead of case by case:
+//! (`stave_test::library`) instead of case by case:
 //!
 //! - **Block is tick.** `process` over blocks of any sizes gives, bit for
 //!   bit, what `tick` gives a sample at a time (`Stage::process`'s
@@ -13,12 +13,9 @@
 //! An entry in [`EXEMPT`] is a stage that breaks a law by design, with
 //! the reason; an exemption that no longer fails is itself a failure.
 
-#[allow(dead_code)]
-mod library;
-
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
-use library::{library, Entry};
+use stave_test::library::{library, Entry};
 
 const RATE: f32 = 48_000.0;
 

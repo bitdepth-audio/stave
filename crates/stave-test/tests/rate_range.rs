@@ -1,5 +1,5 @@
 //! DSP.md R6: the whole library across the rates a host may pick, one
-//! sweep over every catalogued stage (`library/mod.rs`: the stave-host
+//! sweep over every catalogued stage (`stave_test::library`: the stave-host
 //! catalog and its reference models, the circuits — hand topologies and
 //! every deck and classic on `Circuit<Dk>` — learned, physical, effects
 //! and primitives).
@@ -29,17 +29,15 @@
 //! same signals over the same seconds, so a budget derived from T1's
 //! spread holds T0's. Entries run on `stave_test::threads()`.
 
-mod library;
-
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
-use library::{library, Entry, Measure};
 use stave_measure::level::db;
 use stave_measure::spectrum::goertzel;
+use stave_test::library::{library, Entry, Measure};
 
 struct Counting;
 
