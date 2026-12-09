@@ -22,6 +22,8 @@ impl Planar {
         self.channels
     }
 
+    /// (Off macOS only the HAL helpers' tests ask.)
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn capacity(&self) -> usize {
         self.capacity
     }

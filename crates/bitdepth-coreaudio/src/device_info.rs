@@ -53,7 +53,8 @@ pub(crate) fn same_rate(a: f64, b: f64) -> bool {
 
 /// Whether `rate` falls in any `(min, max)` range (with 0.5 Hz slack for
 /// rates the HAL reports as e.g. 44099.99).
-pub fn rate_supported(ranges: &[(f64, f64)], rate: f64) -> bool {
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn rate_supported(ranges: &[(f64, f64)], rate: f64) -> bool {
     ranges
         .iter()
         .any(|&(lo, hi)| rate >= lo - 0.5 && rate <= hi + 0.5)

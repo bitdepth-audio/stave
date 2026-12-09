@@ -298,9 +298,9 @@ impl Stream {
     }
 
     /// Always 0: a device block larger than the scratch is rendered in
-    /// pieces.
+    /// pieces, so nothing ever counts one.
     pub fn oversize_cycles(&self) -> u64 {
-        0
+        self.shared.oversize.load(Ordering::Relaxed)
     }
 
     /// The callback panicked; the stream now plays silence.

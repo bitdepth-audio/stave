@@ -30,10 +30,16 @@
 //! [`WorkerStatus`]. On any other target [`devices`] is empty and
 //! [`Stream::open`] returns [`Error::Unsupported`].
 
-// Off macOS the pure helpers (parsing, interleaving) still build and
-// test, but nothing calls them.
-#![cfg_attr(not(target_os = "macos"), allow(dead_code))]
+// On a target with no audio host the whole API is there with nothing
+// behind it (`stub`): what the backends share builds and is not called.
+#![cfg_attr(
+    not(any(target_os = "macos", windows, target_os = "linux")),
+    allow(dead_code)
+)]
 
+// The HAL's buffer layouts are parsed and filled only on macOS; off it
+// these two still build and run their tests.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod buffer_list;
 mod config;
 mod device_event;
@@ -41,6 +47,7 @@ mod device_info;
 mod driver;
 mod error;
 pub mod fourcc;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod interleave;
 mod io_context;
 mod latency;
