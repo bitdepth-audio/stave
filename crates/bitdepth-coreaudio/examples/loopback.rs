@@ -301,7 +301,9 @@ fn run(args: &Args) -> Result<Vec<String>, String> {
             failures.push(what);
         }
     };
-    let wanted_windows = ((args.seconds - SETTLE - 1.0) / WINDOW).max(1.0) as usize;
+    // A sound server may take over a second to start the capture (PulseAudio
+    // behind ALSA: 1.2 s), so two seconds of the run may go unrecorded.
+    let wanted_windows = ((args.seconds - SETTLE - 2.0) / WINDOW).max(1.0) as usize;
     check(!panicked, "the callback panicked".into());
     check(
         alive && event.is_none(),
