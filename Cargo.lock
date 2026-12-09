@@ -488,6 +488,7 @@ dependencies = [
  "crossbeam-utils",
  "libc",
  "stave-alloc-count",
+ "stave-wav",
  "web-time",
  "windows-sys 0.61.2",
 ]
