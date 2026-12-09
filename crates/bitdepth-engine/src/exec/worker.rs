@@ -5,21 +5,19 @@ use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 
 use super::parallel::run_chain;
-use super::wait::wait_for_work;
 use super::PoolShared;
 use crate::ftz::FlushToZero;
 use crate::schedule::Scratch;
 
-/// Spawn one thread per entry of `sh.threads`. Each runs the current
+/// Spawn `sh.workers` threads. Each runs the current
 /// start hook before taking any work.
 pub(crate) fn spawn(sh: &Arc<PoolShared>, max_channels: usize) -> Vec<JoinHandle<()>> {
-    (0..sh.threads.len())
+    (0..sh.workers)
         .map(|i| {
             let sh = sh.clone();
             thread::Builder::new()
                 .name(format!("bitdepth-worker-{}", i + 1))
                 .spawn(move || {
-                    let _ = sh.threads[i].set(thread::current());
                     worker_loop(&sh, i, Scratch::new(max_channels));
                 })
                 .expect("spawn engine worker")
@@ -48,7 +46,7 @@ fn worker_loop(sh: &PoolShared, me: usize, mut scratch: Scratch) {
     let mut ran = 0;
     loop {
         rehook_if_needed(sh, me, &mut ran);
-        let seen = sh.work_seq.load(Ordering::Acquire);
+        let seen = sh.parker.seq();
         if sh.shutdown.load(Ordering::Relaxed) {
             return;
         }
@@ -69,6 +67,6 @@ fn worker_loop(sh: &PoolShared, me: usize, mut scratch: Scratch) {
             }
         }
         sh.in_block.fetch_sub(1, Ordering::Release);
-        wait_for_work(sh, me, seen);
+        sh.parker.wait(seen);
     }
 }

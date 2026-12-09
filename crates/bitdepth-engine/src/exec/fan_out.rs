@@ -177,10 +177,10 @@ pub(crate) struct WorkerPool<'a>(pub &'a PoolShared);
 impl TaskPool for WorkerPool<'_> {
     fn run(&self, tasks: u32, f: &(dyn Fn(u32) + Sync)) -> bool {
         let sh = self.0;
-        if sh.threads.is_empty() {
+        if sh.workers == 0 {
             inline(tasks, f);
         } else {
-            sh.fan.run(tasks, f, |n| sh.signal(n.min(sh.threads.len())));
+            sh.fan.run(tasks, f, |n| sh.parker.wake(n.min(sh.workers)));
         }
         true
     }

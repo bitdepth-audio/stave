@@ -45,7 +45,7 @@ pub(crate) unsafe fn run_chain(s: &Schedule, first: u32, scratch: &mut Scratch, 
             }
         }
         if pushed > 0 {
-            sh.signal(pushed);
+            sh.parker.wake(pushed);
         }
         s.remaining.fetch_sub(1, Ordering::AcqRel);
         match next {
@@ -68,7 +68,7 @@ pub(crate) fn run_block(s: &Schedule, sh: &PoolShared, scratch: &mut Scratch) {
             let _ = s.queue.push(r);
         }
         if !rest.is_empty() {
-            sh.signal(rest.len());
+            sh.parker.wake(rest.len());
         }
         // Worker 0 runs the heaviest root directly without a queue round-trip.
         // SAFETY: `first` has zero predecessors and was not pushed to `s.queue`.

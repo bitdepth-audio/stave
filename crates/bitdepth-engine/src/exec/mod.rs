@@ -4,9 +4,9 @@
 mod fan_out;
 mod hooks;
 mod parallel;
+mod parker;
 mod pool;
 mod serial;
-mod wait;
 mod worker;
 
 pub use hooks::ThreadHooks;
