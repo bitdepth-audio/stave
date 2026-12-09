@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::job::Stop;
 
-#[cfg(unix)]
+#[cfg(not(windows))]
 const CURL: &str = "/usr/bin/curl";
 /// Windows 10 and later ship it on PATH.
 #[cfg(windows)]

@@ -2,6 +2,8 @@
 //! page opened (`open`, which returns at once).
 
 use std::path::Path;
+#[cfg(target_arch = "wasm32")]
+use std::path::PathBuf;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use rfd::FileDialog;

@@ -53,10 +53,6 @@ pub trait WebDsp: Send {
     }
     fn process(&mut self, ctx: &mut ProcessContext<'_>, sets: &[(u32, f64)]);
     fn set_param(&mut self, index: u32, normalized: f64);
-    fn save_state(&mut self) -> Vec<u8> {
-        Vec::new()
-    }
-    fn load_state(&mut self, _bytes: &[u8]) {}
 }
 
 pub trait WebUi: Send {
@@ -102,24 +98,6 @@ impl Insert {
         sample_rate: f64,
         max_block: usize,
     ) -> Result<(InsertProcessor, InsertControl), String> {
-        Self::open_outputs(info, sample_rate, max_block, None)
-    }
-
-    pub fn open_stereo_outputs(
-        info: &PluginInfo,
-        sample_rate: f64,
-        max_block: usize,
-        _buses: usize,
-    ) -> Result<(InsertProcessor, InsertControl), String> {
-        Self::open_outputs(info, sample_rate, max_block, None)
-    }
-
-    pub fn open_outputs(
-        info: &PluginInfo,
-        sample_rate: f64,
-        max_block: usize,
-        _outputs: Option<usize>,
-    ) -> Result<(InsertProcessor, InsertControl), String> {
         let reg = REGISTRY
             .get()
             .ok_or_else(|| "no web plugins registered".to_string())?;
@@ -136,32 +114,58 @@ impl Insert {
             set_rx,
             scratch: Vec::with_capacity(64),
             lanes: Vec::new(),
+            sample_rate,
         };
         let ctrl = InsertControl { ui, set_tx };
         Ok((proc, ctrl))
     }
+
+    /// The browser's plugins have one stereo output: refused.
+    pub fn open_stereo_outputs(
+        info: &PluginInfo,
+        _sample_rate: f64,
+        _max_block: usize,
+        _buses: usize,
+    ) -> Result<(InsertProcessor, InsertControl), String> {
+        Err(no_output_buses(&info.name))
+    }
+}
+
+fn no_output_buses(name: &str) -> String {
+    format!("{name} has one stereo output in the browser")
+}
+
+/// One parameter's lane and the value it last set (`None` while the lane
+/// does not drive the parameter).
+struct ParamLane {
+    index: u32,
+    lane: LaneReader,
+    last: Option<f32>,
 }
 
 pub struct InsertProcessor {
     dsp: Box<dyn WebDsp>,
     set_rx: Consumer<(u32, f64)>,
     scratch: Vec<(u32, f64)>,
-    lanes: Vec<(u32, LaneReader)>,
+    lanes: Vec<ParamLane>,
+    sample_rate: f64,
 }
 
 impl InsertProcessor {
     pub fn automate(&mut self, index: u32, lane: LaneReader) -> Result<(), String> {
-        if let Some(slot) = self.lanes.iter_mut().find(|(i, _)| *i == index) {
-            slot.1 = lane;
-        } else {
-            self.lanes.push((index, lane));
-        }
+        self.lanes.retain(|l| l.index != index);
+        self.lanes.push(ParamLane {
+            index,
+            lane,
+            last: None,
+        });
         Ok(())
     }
 }
 
 impl Processor for InsertProcessor {
     fn prepare(&mut self, sample_rate: f64, max_block: usize) {
+        self.sample_rate = sample_rate;
         self.dsp.prepare(sample_rate, max_block);
     }
 
@@ -180,6 +184,16 @@ impl Processor for InsertProcessor {
                 self.scratch.push(pair);
             }
             self.dsp.set_param(pair.0, pair.1);
+        }
+        // Each playing lane sets its parameter to the value at the block's
+        // first frame, when that moved: a block is this build's resolution.
+        let beat = ctx.transport.beat(self.sample_rate);
+        for l in &mut self.lanes {
+            let value = l.lane.value_at(beat).filter(|_| ctx.transport.playing);
+            if let Some(v) = value.filter(|v| l.last != Some(*v)) {
+                self.dsp.set_param(l.index, f64::from(v));
+            }
+            l.last = value;
         }
         self.dsp.process(ctx, &self.scratch);
     }
@@ -263,8 +277,9 @@ impl InsertControl {
     pub fn reactivate(&mut self) -> Result<(), String> {
         Ok(())
     }
+    /// The browser's plugins have one stereo output: refused.
     pub fn reconfigure_stereo_outputs(&mut self, _buses: usize) -> Result<(), String> {
-        Ok(())
+        Err(no_output_buses(self.ui.name()))
     }
     pub fn editor_owner(&self) -> Option<EditorOwner> {
         Some(EditorOwner::Web)
