@@ -95,7 +95,7 @@ pub fn track(
                         .rect_stroke(r.expand(1.5), 3.0, Stroke::new(1.5, FG));
                 }
                 if resp.clicked() {
-                    studio::edit_track(st, t.id, |t| t.color = Some(i as u8));
+                    let _ = studio::edit_track(st, t.id, |t| t.color = Some(i as u8));
                     ui.close_menu();
                 }
             }
@@ -206,7 +206,7 @@ pub fn track(
     if edit.has_focus() {
         *naming = Some(name);
     } else if edit.lost_focus() && name.text != name.was {
-        studio::rename(st, t.id, &name.text);
+        let _ = studio::rename(st, t.id, &name.text);
     }
     // What feeds it, small and dim, if the row is tall enough.
     if head.height() >= 40.0 {
@@ -255,7 +255,7 @@ pub fn track(
                 .text(mon.center(), Align2::CENTER_CENTER, label, sans(TINY), ink);
             if hit {
                 let id = t.id;
-                studio::edit_track(st, id, move |t| t.monitor = next);
+                let _ = studio::edit_track(st, id, move |t| t.monitor = next);
             }
             left = mon.left();
         }
@@ -275,7 +275,7 @@ pub fn track(
                 0.0,
                 &tip,
             ) {
-                studio::set_param(st, t.id, Param::Pan, crate::automation::pan_norm(pan));
+                let _ = studio::set_param(st, t.id, Param::Pan, crate::automation::pan_norm(pan));
             }
             left = pan_r.left() - 2.0;
         }
@@ -491,7 +491,7 @@ mod tests {
     fn a_rename_from_outside_the_header_shows_in_it() {
         let mut h = Header::new();
         assert!(h.frame(Vec::new()).contains(&"Guitar".to_string()));
-        rename(&h.st, 1, "Bass");
+        rename(&h.st, 1, "Bass").unwrap();
         let texts = h.frame(Vec::new());
         assert!(texts.contains(&"Bass".to_string()), "{texts:?}");
         assert!(!texts.contains(&"Guitar".to_string()), "{texts:?}");
@@ -504,7 +504,7 @@ mod tests {
     fn leaving_the_name_field_untouched_keeps_a_rename_from_outside() {
         let mut h = Header::new();
         h.frame(Vec::new());
-        rename(&h.st, 1, "Bass");
+        rename(&h.st, 1, "Bass").unwrap();
         h.focus();
         h.press_enter();
         assert_eq!(h.name(), "Bass");
@@ -514,7 +514,7 @@ mod tests {
     fn a_rename_from_outside_while_the_field_has_focus_is_not_written_over() {
         let mut h = Header::new();
         h.focus();
-        rename(&h.st, 1, "Bass");
+        rename(&h.st, 1, "Bass").unwrap();
         h.frame(Vec::new());
         h.press_enter();
         assert_eq!(h.name(), "Bass");

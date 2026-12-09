@@ -48,7 +48,7 @@ impl Mixer {
                 .on_hover_text("Record through the plugins (print them into the take)")
                 .clicked()
             {
-                studio::set_print(st, t.id, !t.print);
+                let _ = studio::set_print(st, t.id, !t.print);
             }
         }
         let mut y = area.top() + HEAD;

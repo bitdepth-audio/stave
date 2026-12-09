@@ -292,8 +292,8 @@ pub fn start_scan(st: &Shared) -> Result<(), String> {
 }
 
 /// Patch outboard gear into a track (`None` takes it out).
-pub fn set_insert(st: &Shared, track: u32, insert: Option<HwInsert>) {
-    super::edit_track(st, track, |t| t.insert = insert);
+pub fn set_insert(st: &Shared, track: u32, insert: Option<HwInsert>) -> Result<(), String> {
+    super::edit_track(st, track, |t| t.insert = insert)
 }
 
 /// From the last scan: put the first outboard loop it found on return
@@ -333,6 +333,5 @@ pub fn insert_from_scan(st: &Shared, track: u32, name: &str) -> Result<(), Strin
             ret,
             latency: lp.latency.unwrap_or(0),
         }),
-    );
-    Ok(())
+    )
 }

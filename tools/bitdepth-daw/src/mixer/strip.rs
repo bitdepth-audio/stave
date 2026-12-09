@@ -117,7 +117,7 @@ impl Mixer {
                         (Monitor::Off, "Off", "Never hear the input"),
                     ] {
                         if toggle(ui, label, t.monitor == m).on_hover_text(tip).clicked() {
-                            studio::edit_track(st, id, |t| t.monitor = m);
+                            let _ = studio::edit_track(st, id, |t| t.monitor = m);
                         }
                     }
                 });
@@ -138,7 +138,7 @@ impl Mixer {
                         .map(|i| i.ret.clone())
                         .or_else(|| inputs.first().map(|s| s.to_string()))
                         .unwrap_or_default();
-                    studio::set_insert(
+                    let _ = studio::set_insert(
                         st,
                         id,
                         p.map(|send| HwInsert {
@@ -153,7 +153,7 @@ impl Mixer {
                     if let Some(Some(ret)) =
                         port_combo(&mut c, "fx-return", w, &i.ret, &inputs, None)
                     {
-                        studio::set_insert(st, id, Some(HwInsert { ret, ..i.clone() }));
+                        let _ = studio::set_insert(st, id, Some(HwInsert { ret, ..i.clone() }));
                     }
                 }
             }
@@ -165,7 +165,7 @@ impl Mixer {
         }
         let current = t.output.clone().unwrap_or_else(|| "Main".to_string());
         if let Some(p) = port_combo(&mut c, "to", w, &current, &outputs, Some("Main")) {
-            studio::edit_track(st, id, |t| t.output = p);
+            let _ = studio::edit_track(st, id, |t| t.output = p);
         }
         rule(ui.painter(), io.left_bottom(), io.right_bottom());
     }
@@ -216,7 +216,7 @@ impl Mixer {
                     .on_hover_text(tip)
                     .clicked()
                 {
-                    studio::edit_track(st, id, |t| t.pre = pre);
+                    let _ = studio::edit_track(st, id, |t| t.pre = pre);
                 }
             }
         }
@@ -241,7 +241,7 @@ impl Mixer {
                 db_text(db)
             );
             if knob(ui, knob_r, &mut pos, Range::Unipolar, 0.0, &tip) {
-                studio::set_param(st, id, param, pos);
+                let _ = studio::set_param(st, id, param, pos);
             }
             Auto::of(t, param).paint(&p, knob_r.right_top());
             p.text(
@@ -306,12 +306,12 @@ impl Mixer {
             );
         } else {
             if db_box(ui, db_r, &mut vol) {
-                studio::set_param(st, id, Param::Volume, automation::volume_norm(vol));
+                let _ = studio::set_param(st, id, Param::Volume, automation::volume_norm(vol));
             }
             let mut pan = automation::pan_value(t.value(Param::Pan, beat));
             let tip = format!("Pan {} (drag; double-click to centre)", pan_label(pan));
             if knob(ui, knob_r, &mut pan, Range::Bipolar, 0.0, &tip) {
-                studio::set_param(st, id, Param::Pan, automation::pan_norm(pan));
+                let _ = studio::set_param(st, id, Param::Pan, automation::pan_norm(pan));
             }
             Auto::of(t, Param::Pan).paint(ui.painter(), knob_r.right_top());
         }
@@ -336,7 +336,7 @@ impl Mixer {
         ui.painter()
             .text(num.center(), Align2::CENTER_CENTER, label, sans(GLYPH), ink);
         if hit {
-            studio::toggle_mute(st, id);
+            let _ = studio::toggle_mute(st, id);
         }
         let half = (left.width() - 6.0) / 2.0;
         let solo = Rect::from_min_size(
@@ -355,7 +355,7 @@ impl Mixer {
         ui.painter()
             .text(solo.center(), Align2::CENTER_CENTER, "S", sans(BODY), ink);
         if hit {
-            studio::edit_track(st, id, |t| t.solo = !t.solo);
+            let _ = studio::edit_track(st, id, |t| t.solo = !t.solo);
         }
         if t.kind != Kind::Return {
             let arm =
@@ -363,7 +363,7 @@ impl Mixer {
             let (hit, ink) = button(ui, arm, "arm", t.arm, RED, "Record arm", Look::MIXER);
             ui.painter().circle_filled(arm.center(), 3.5, ink);
             if hit {
-                studio::toggle_arm(st, id);
+                let _ = studio::toggle_arm(st, id);
             }
         }
         if split.is_some() {
@@ -371,7 +371,7 @@ impl Mixer {
         }
         let mut vol = shown_db;
         if fader(ui, right, level, &mut vol, false) {
-            studio::set_param(st, id, Param::Volume, automation::volume_norm(vol));
+            let _ = studio::set_param(st, id, Param::Volume, automation::volume_norm(vol));
         }
         Auto::of(t, Param::Volume).paint(ui.painter(), db_r.right_top() + Vec2::new(-3.0, 3.0));
     }

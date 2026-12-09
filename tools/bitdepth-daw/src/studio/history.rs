@@ -263,7 +263,7 @@ mod tests {
     #[test]
     fn undo_and_redo_keep_a_knob_mapped_since_the_step() {
         let st = test_shared(vec![Track::new(1, Kind::Audio, "Gtr".into())]);
-        rename(&st, 1, "Bass");
+        rename(&st, 1, "Bass").unwrap();
         let knob = Knob {
             cc: 20,
             uid: 1,

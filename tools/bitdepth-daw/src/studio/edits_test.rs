@@ -38,15 +38,17 @@ fn cc(cc: u8, value: f32) -> MidiIn {
 #[test]
 fn the_windows_fader_is_one_step_a_drag_and_overrides_the_automation() {
     let st = mix();
-    set_envelope(&st, 1, Param::Volume, point(0.5), None);
+    set_envelope(&st, 1, Param::Volume, point(0.5), None).unwrap();
     assert_eq!(test_trace(&st), "Edit automation|1|lanes");
-    set_param(&st, 1, Param::Volume, volume_norm(-6.0));
+    set_param(&st, 1, Param::Volume, volume_norm(-6.0)).unwrap();
     assert_eq!(test_trace(&st), "Change parameter|1|lanes,faders");
-    set_param(&st, 1, Param::Volume, volume_norm(-12.0));
+    set_param(&st, 1, Param::Volume, volume_norm(-12.0)).unwrap();
     assert_eq!(test_trace(&st), "~|1|lanes,faders", "the same drag");
-    set_param(&st, 1, Param::Pan, 0.25);
+    set_param(&st, 1, Param::Pan, 0.25).unwrap();
     assert_eq!(test_trace(&st), "Change parameter|1|lanes,faders");
-    set_param(&st, 1, Param::Send(3), 0.5);
+    set_param(&st, 1, Param::Pan, 0.25).unwrap();
+    assert_eq!(test_trace(&st), "|0|", "where it is already: no step");
+    set_param(&st, 1, Param::Send(3), 0.5).unwrap();
     assert_eq!(test_trace(&st), "Change parameter|1|lanes,faders");
     let s = snapshot(&st);
     assert!((s.tracks[0].volume_db + 12.0).abs() < 1e-4);
@@ -62,8 +64,11 @@ fn the_windows_fader_is_one_step_a_drag_and_overrides_the_automation() {
     assert!(!s.overridden, "and plays again once the drag is undone");
     assert_eq!(s.can_undo, Some("Edit automation"));
     test_trace(&st);
-    set_param(&st, 9, Param::Volume, 0.5);
-    assert_eq!(test_trace(&st), "|0|faders", "no such track");
+    assert!(set_param(&st, 9, Param::Volume, 0.5).is_err());
+    assert_eq!(test_trace(&st), "|0|", "no such track");
+    // A send at the bottom is off, as a track edit leaves it.
+    set_param(&st, 1, Param::Send(3), 0.0).unwrap();
+    assert!(snapshot(&st).tracks[0].sends.is_empty());
 }
 
 #[test]
@@ -74,9 +79,9 @@ fn the_windows_fader_writes_automation_while_armed_and_playing() {
         s.auto_arm = true;
         s.activity = Activity::Playing;
     }
-    set_param(&st, 1, Param::Volume, 0.5);
+    set_param(&st, 1, Param::Volume, 0.5).unwrap();
     assert_eq!(test_trace(&st), "Record automation|0|lanes,faders");
-    set_param(&st, 1, Param::Volume, 0.75);
+    set_param(&st, 1, Param::Volume, 0.75).unwrap();
     assert_eq!(test_trace(&st), "|0|lanes,faders", "the same touch");
     let s = snapshot(&st);
     assert_eq!(s.tracks[0].automation[0].points, point(0.75));
@@ -92,7 +97,7 @@ fn the_windows_fader_writes_automation_while_armed_and_playing() {
 #[test]
 fn a_controller_fader_is_no_step_and_leaves_the_automation_playing() {
     let st = mix();
-    set_envelope(&st, 1, Param::Volume, point(0.5), None);
+    set_envelope(&st, 1, Param::Volume, point(0.5), None).unwrap();
     set_knob_ranged(
         &st,
         7,
@@ -116,17 +121,13 @@ fn a_controller_fader_is_no_step_and_leaves_the_automation_playing() {
 }
 
 #[test]
-fn a_track_edit_is_a_step_each_time_and_rebuilds_for_arm_monitor_input_and_pre() {
+fn a_track_edit_is_a_step_when_it_changes_the_track_and_rebuilds_for_arm_monitor_input_and_pre() {
     let st = mix();
     type Change = fn(&mut Track);
     let edits: [(&str, Change, &str); 11] = [
         ("volume", |t| t.volume_db = -6.0, "Edit track|1|faders"),
-        (
-            "the same volume",
-            |t| t.volume_db = -6.0,
-            "Edit track|1|faders",
-        ),
-        ("nothing", |_| {}, "Edit track|1|faders"),
+        ("the same volume", |t| t.volume_db = -6.0, "|0|"),
+        ("nothing", |_| {}, "|0|"),
         ("solo", |t| t.solo = true, "Edit track|1|faders"),
         ("colour", |t| t.color = Some(2), "Edit track|1|faders"),
         (
@@ -149,7 +150,7 @@ fn a_track_edit_is_a_step_each_time_and_rebuilds_for_arm_monitor_input_and_pre()
         ),
     ];
     for (what, edit, trace) in edits {
-        edit_track(&st, 1, edit);
+        edit_track(&st, 1, edit).unwrap();
         assert_eq!(test_trace(&st), trace, "{what}");
     }
     edit_track(&st, 1, |t| {
@@ -157,31 +158,39 @@ fn a_track_edit_is_a_step_each_time_and_rebuilds_for_arm_monitor_input_and_pre()
         t.pan = -3.0;
         t.sends.insert(3, 9.0);
         t.sends.insert(2, -70.0);
-    });
+    })
+    .unwrap();
     let s = snapshot(&st);
     let t = &s.tracks[0];
     assert_eq!((t.volume_db, t.pan), (6.0, -1.0), "clamped");
     assert_eq!(t.sends.get(&3), Some(&6.0));
     assert!(!t.sends.contains_key(&2), "a send at the bottom is off");
     test_trace(&st);
-    edit_track(&st, 9, |t| t.mute = true);
+    assert_eq!(
+        edit_track(&st, 9, |t| t.mute = true),
+        Err("no such track".into())
+    );
     assert_eq!(test_trace(&st), "|0|", "no such track");
-    type Toggle = fn(&Shared, u32);
+    type Toggle = fn(&Shared, u32) -> Result<(), String>;
     let toggles: [(Toggle, &str); 2] = [
         (toggle_mute, "Edit track|1|faders"),
         (toggle_arm, "Edit track|1|graph,faders"),
     ];
     for (toggle, trace) in toggles {
-        toggle(&st, 2);
+        toggle(&st, 2).unwrap();
         assert_eq!(test_trace(&st), trace);
     }
-    rename(&st, 2, "Rhodes");
-    set_print(&st, 2, true);
-    set_insert(&st, 2, None);
+    rename(&st, 2, "Rhodes").unwrap();
+    set_print(&st, 2, true).unwrap();
+    set_insert(&st, 2, None).unwrap();
     assert_eq!(
         test_trace(&st),
-        "Edit track+Edit track+Edit track|3|faders,faders,faders"
+        "Edit track+Edit track|2|faders,faders",
+        "it had no insert to take out"
     );
+    assert!(toggle_mute(&st, 9).is_err() && rename(&st, 9, "x").is_err());
+    assert!(set_print(&st, 9, true).is_err() && set_insert(&st, 9, None).is_err());
+    assert_eq!(test_trace(&st), "|0|");
 }
 
 #[test]
@@ -251,17 +260,23 @@ fn a_channel_strip_is_one_step_a_drag_and_rebuilds_without_a_live_strip() {
 }
 
 #[test]
-fn envelope_edits_are_steps_even_when_nothing_changes() {
+fn an_envelope_edit_is_a_step_when_it_changes_the_envelope() {
     let st = mix();
     let drag = Some(gesture("drag"));
-    set_envelope(&st, 1, Param::Pan, point(0.2), drag);
-    set_envelope(&st, 1, Param::Pan, point(0.3), drag);
+    set_envelope(&st, 1, Param::Pan, point(0.2), drag).unwrap();
+    set_envelope(&st, 1, Param::Pan, point(0.3), drag).unwrap();
     assert_eq!(test_trace(&st), "Edit automation+~|2|lanes,lanes");
-    set_envelope(&st, 9, Param::Pan, point(0.3), None);
-    assert_eq!(test_trace(&st), "Edit automation|1|lanes", "no such track");
-    set_envelope(&st, 1, Param::Pan, Vec::new(), None);
+    set_envelope(&st, 1, Param::Pan, point(0.3), None).unwrap();
+    set_envelope(&st, 1, Param::Volume, Vec::new(), None).unwrap();
+    assert_eq!(test_trace(&st), "|0|", "the envelopes are as they were");
+    assert_eq!(
+        set_envelope(&st, 9, Param::Pan, point(0.3), None),
+        Err("no such track".into())
+    );
+    assert_eq!(test_trace(&st), "|0|", "no such track");
+    set_envelope(&st, 1, Param::Pan, Vec::new(), None).unwrap();
     assert!(snapshot(&st).tracks[0].automation.is_empty());
-    test_trace(&st);
+    assert_eq!(test_trace(&st), "Edit automation|1|lanes");
     reenable_all(&st);
     assert_eq!(test_trace(&st), "Re-enable automation|1|lanes");
 }

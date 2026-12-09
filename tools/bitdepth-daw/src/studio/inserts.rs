@@ -23,10 +23,6 @@ pub struct Installed {
 }
 
 impl Studio {
-    fn track_index(&self, track: u32) -> Option<usize> {
-        self.session.tracks.iter().position(|t| t.id == track)
-    }
-
     /// Save, then bring the engine (and the plugins) in line.
     pub(super) fn inserts_changed(&mut self) {
         self.save();
@@ -82,7 +78,7 @@ pub fn installed(st: &Shared) -> Vec<Installed> {
 /// Put plugin `id` at the end of `track`'s chain; returns the insert's uid.
 pub fn add_insert(st: &Shared, track: u32, id: &str) -> Result<u32, String> {
     let mut s = crate::studio::lock(st);
-    let ti = s.track_index(track).ok_or("no such track")?;
+    let ti = s.track_index(track)?;
     if s.frozen(track) {
         return Err(super::FROZEN.into());
     }
@@ -204,8 +200,8 @@ pub fn toggle_bypass(st: &Shared, uid: u32) {
 }
 
 /// Record `track` through its plugin chain (print it), or dry.
-pub fn set_print(st: &Shared, track: u32, print: bool) {
-    super::edit_track(st, track, |t| t.print = print);
+pub fn set_print(st: &Shared, track: u32, print: bool) -> Result<(), String> {
+    super::edit_track(st, track, |t| t.print = print)
 }
 
 /// Let a plugin safe mode blocked load again (it loads at the next rebuild).
@@ -391,7 +387,7 @@ pub fn set_insert_parameter(
     use crate::automation::Param;
 
     let mut s = crate::studio::lock(st);
-    let ti = s.track_index(track).ok_or("No such track")?;
+    let ti = s.track_index(track)?;
     let ii = s.session.tracks[ti]
         .inserts
         .iter()

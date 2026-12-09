@@ -274,9 +274,9 @@ impl Arrange {
                             studio::select(st, id);
                             self.open_effects = true;
                         }
-                        Act::Mute(id) => studio::toggle_mute(st, id),
-                        Act::Solo(id) => studio::edit_track(st, id, |t| t.solo = !t.solo),
-                        Act::Arm(id) => studio::toggle_arm(st, id),
+                        Act::Mute(id) => _ = studio::toggle_mute(st, id),
+                        Act::Solo(id) => _ = studio::edit_track(st, id, |t| t.solo = !t.solo),
+                        Act::Arm(id) => _ = studio::toggle_arm(st, id),
                         Act::Fold(id) => studio::toggle_lanes(st, id),
                         Act::AddLane(id) => studio::add_lane(st, id),
                         Act::HideLane(id, i) => studio::remove_lane(st, id, i),

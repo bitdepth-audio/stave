@@ -636,7 +636,7 @@ mod tests {
         assert!(Arc::ptr_eq(&initial.plugins, &idle.plugins));
         assert_eq!(idle.selected, Some(2));
 
-        edit_track(&st, 1, |track| track.volume_db = -6.0);
+        edit_track(&st, 1, |track| track.volume_db = -6.0).unwrap();
         let mixer = snapshot(&st);
         assert!(!initial.tracks.same_version(&mixer.tracks));
         assert!(initial.tracks[1].same_version(&mixer.tracks[1]));
@@ -665,9 +665,10 @@ mod tests {
                 curve: 0.0,
             }],
             None,
-        );
+        )
+        .unwrap();
         assert!(!snapshot(&st).overridden);
-        set_param(&st, 1, Param::Pan, 0.7);
+        set_param(&st, 1, Param::Pan, 0.7).unwrap();
         let overridden = snapshot(&st);
         assert!(overridden.overridden);
         lock(&st).save_project().unwrap();
@@ -719,7 +720,7 @@ mod tests {
         woke();
         stop(&st);
         assert!(seen.try_recv().is_err());
-        crate::studio::toggle_mute(&st, 1);
+        crate::studio::toggle_mute(&st, 1).unwrap();
         woke();
         let other = st.clone();
         let saved = std::thread::spawn(move || request(&other, Op::Save));

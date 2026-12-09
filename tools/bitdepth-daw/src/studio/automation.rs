@@ -168,31 +168,35 @@ impl Studio {
 }
 
 /// A control moved to `norm` (0…1): written as automation while armed
-/// and playing; otherwise the manual value, overriding any automation.
-pub fn set_param(st: &Shared, track: u32, param: Param, norm: f32) {
+/// and playing; otherwise the manual value, overriding any automation
+/// (an undo step if that changes anything).
+pub fn set_param(st: &Shared, track: u32, param: Param, norm: f32) -> Result<(), String> {
     let mut s = crate::studio::lock(st);
+    let i = s.track_index(track)?;
     let norm = norm.clamp(0.0, 1.0);
     if s.auto_arm && s.activity.is_transport() {
         s.write(track, param, norm);
-    } else if s.session.tracks.iter().any(|t| t.id == track) {
+    } else {
+        let t = &s.session.tracks[i];
+        let plays = |e: &crate::automation::Envelope| e.param == param && e.plays();
+        if t.manual_is(param, norm) && !t.automation.iter().any(plays) {
+            return Ok(());
+        }
         // One drag of a control is one step.
         s.checkpoint(
             "Change parameter",
             Some(super::history::key((track, param))),
         );
-        let t = s.track_mut(track).expect("checked");
+        let t = &mut s.session.tracks[i];
         t.set_manual(param, norm);
-        if let Some(e) = t
-            .automation
-            .iter_mut()
-            .find(|e| e.param == param && e.plays())
-        {
+        if let Some(e) = t.automation.iter_mut().find(|e| plays(e)) {
             e.enabled = false;
         }
         s.save();
         s.publish();
     }
     s.push_faders();
+    Ok(())
 }
 
 /// Called once per frame: touches that did not move since the last call
@@ -212,21 +216,40 @@ pub fn end_frame(st: &Shared) {
 }
 
 /// Replace `param`'s breakpoints (an edit in its lane); it plays again.
-/// Edits with the same `gesture` (one drag) are one undo step.
-pub fn set_envelope(st: &Shared, track: u32, param: Param, points: Vec<Bp>, gesture: Option<u64>) {
+/// An undo step if that changes the envelope; edits with the same
+/// `gesture` (one drag) are one step.
+pub fn set_envelope(
+    st: &Shared,
+    track: u32,
+    param: Param,
+    points: Vec<Bp>,
+    gesture: Option<u64>,
+) -> Result<(), String> {
     let mut s = crate::studio::lock(st);
+    let i = s.track_index(track)?;
+    let mut next = crate::automation::Envelope {
+        param,
+        points,
+        enabled: true,
+    };
+    next.tidy();
+    let unchanged = match s.session.tracks[i].envelope(param) {
+        Some(now) => *now == next,
+        None => next.points.is_empty(),
+    };
+    if unchanged {
+        return Ok(());
+    }
     s.checkpoint("Edit automation", gesture);
-    if let Some(t) = s.track_mut(track) {
-        let e = t.envelope_mut(param);
-        e.points = points;
-        e.enabled = true;
-        e.tidy();
-        if e.points.is_empty() {
-            t.automation.retain(|e| e.param != param);
-        }
+    let t = &mut s.session.tracks[i];
+    if next.points.is_empty() {
+        t.automation.retain(|e| e.param != param);
+    } else {
+        *t.envelope_mut(param) = next;
     }
     s.save();
     s.publish();
+    Ok(())
 }
 
 /// Re-Enable Automation: every overridden envelope plays again.

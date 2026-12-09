@@ -101,9 +101,9 @@ fn mixer_opens_insert_on_its_own_track_and_edits_the_real_controls() {
     let dir = crate::projects::scratch("effects-pointer");
     let st = studio::effects_test::open_studio(&dir);
     let guitar = studio::new_track(&st, Kind::Audio);
-    studio::rename(&st, guitar, "Clean electric");
+    studio::rename(&st, guitar, "Clean electric").unwrap();
     let guitar_return = studio::new_track(&st, Kind::Return);
-    studio::rename(&st, guitar_return, "Guitar return");
+    studio::rename(&st, guitar_return, "Guitar return").unwrap();
     let plugins = studio::installed(&st);
     let mut chain = Vec::new();
     for name in ["Heirloom", "Shiver", "Ribbon"] {
@@ -287,8 +287,8 @@ fn channel_strip_pointer_controls_follow_selection_and_save() {
     let st = studio::effects_test::open_studio(&dir);
     let a = studio::new_track(&st, Kind::Audio);
     let b = studio::new_track(&st, Kind::Return);
-    studio::rename(&st, a, "Clean guitar");
-    studio::rename(&st, b, "Drum bus");
+    studio::rename(&st, a, "Clean guitar").unwrap();
+    studio::rename(&st, b, "Drum bus").unwrap();
     studio::select(&st, a);
     let mut w = Window {
         ctx: Default::default(),

@@ -235,7 +235,7 @@ impl LaneEdit {
                 .drag
                 .is_some()
                 .then(|| studio::gesture((t.id, param, "lane")));
-            studio::set_envelope(st, t.id, param, pts.clone(), gesture);
+            let _ = studio::set_envelope(st, t.id, param, pts.clone(), gesture);
         }
         let marquee = match (&self.drag, pointer) {
             (Some(Drag::Marquee { from }), Some(p)) => Some(Rect::from_two_pos(*from, p)),
@@ -295,7 +295,7 @@ impl LaneEdit {
         for i in sel.into_iter().rev().filter(|i| *i < n) {
             pts.remove(i);
         }
-        studio::set_envelope(st, track, param, pts, None);
+        let _ = studio::set_envelope(st, track, param, pts, None);
     }
 
     /// Copy the selected breakpoints.
@@ -340,7 +340,7 @@ impl LaneEdit {
         }));
         out.sort_by(|a, b| a.beat.total_cmp(&b.beat));
         self.selected.clear();
-        studio::set_envelope(st, track, param, out, None);
+        let _ = studio::set_envelope(st, track, param, out, None);
     }
 
     #[allow(clippy::too_many_arguments)]

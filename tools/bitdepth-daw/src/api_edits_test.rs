@@ -30,55 +30,121 @@ fn posted(st: &Shared, path: &str, q: &str) -> String {
     test_trace(st)
 }
 
+/// The faders move as the window's do (it used to return 200 with the
+/// envelope still playing over the new level, a step a call), and the
+/// rest of the track is edited only where it changes.
 #[test]
-fn the_mixer_route_is_a_step_a_call_and_leaves_the_automation_playing() {
+fn the_mixer_route_moves_the_faders_as_the_window_does_and_edits_the_rest_on_change() {
     let st = mix();
     assert_eq!(
         posted(&st, "/api/mixer", "track=1&volume=-6"),
-        "Edit track|1|faders"
+        "Change parameter|1|lanes,faders"
     );
     assert_eq!(
         posted(&st, "/api/mixer", "track=1&volume=-12"),
-        "Edit track|1|faders"
+        "~|1|lanes,faders",
+        "a run of calls is one step"
     );
+    assert_eq!(posted(&st, "/api/mixer", "track=1&volume=-12"), "|0|");
     let s = snapshot(&st);
-    assert_eq!(s.tracks[0].volume_db, -12.0);
-    assert!(!s.overridden, "the envelope still plays over the new level");
+    assert!((s.tracks[0].volume_db + 12.0).abs() < 1e-4);
+    assert!(s.overridden, "the level moves: the envelope stops playing");
     for (q, trace) in [
-        ("track=1", "Edit track|1|faders"),
+        ("track=1", "|0|"),
         (
             "track=1&pan=0.5&solo=on&send=2:-12&output=Out+3-4",
-            "Edit track|1|faders",
+            "Change parameter+Change parameter+Edit track|3|lanes,faders,lanes,faders,faders",
         ),
+        ("track=1&solo=true&output=Out+3-4", "|0|"),
         ("track=1&monitor=in", "Edit track|1|graph,faders"),
         ("track=1&pre=on", "Edit track|1|graph,faders"),
         ("track=1&input=In+1", "Set hardware input|1|graph,faders"),
         ("track=1&input=In+1", "|0|"),
         (
             "track=1&input=In+2&volume=3",
-            "Set hardware input+Edit track|2|graph,faders,faders",
+            "Set hardware input+Change parameter|2|graph,faders,lanes,faders",
         ),
-        ("track=9&volume=3", "|0|"),
     ] {
         assert_eq!(posted(&st, "/api/mixer", q), trace, "{q}");
     }
     let s = snapshot(&st);
     let t = &s.tracks[0];
-    assert_eq!((t.pan, t.solo, t.pre, t.volume_db), (0.5, true, true, 3.0));
-    assert_eq!(t.sends.get(&2), Some(&-12.0));
+    assert_eq!((t.pan, t.solo, t.pre), (0.5, true, true));
+    assert!((t.volume_db - 3.0).abs() < 1e-4);
+    assert!((t.sends[&2] + 12.0).abs() < 1e-4);
     assert_eq!(t.output.as_deref(), Some("Out 3-4"));
     assert_eq!(t.input.as_deref(), Some("In 2"));
+    // The fader's law: above its top is its top; a send at its bottom is off.
     assert_eq!(
-        posted(&st, "/api/mixer", "track=1&send=2:-70&volume=40&solo=maybe"),
-        "Edit track|1|faders"
+        posted(&st, "/api/mixer", "track=1&send=2:-70&volume=40"),
+        "~+Change parameter|2|lanes,faders,lanes,faders"
     );
     let s = snapshot(&st);
-    assert!(s.tracks[0].sends.is_empty() && !s.tracks[0].solo);
+    assert!(s.tracks[0].sends.is_empty() && s.tracks[0].solo);
     assert_eq!(s.tracks[0].volume_db, 6.0);
-    for bad in ["volume=-6", "track=1&volume=loud", "track=1&send=2"] {
-        assert_eq!(post(&st, "/api/mixer", bad), "409 Conflict", "{bad}");
+    for bad in [
+        "volume=-6",
+        "track=1&volume=loud",
+        "track=1&send=2",
+        "track=1&solo=maybe",
+        "track=1&monitor=sometimes",
+        "track=x&volume=3",
+    ] {
+        assert_eq!(post(&st, "/api/mixer", bad), "400 Bad Request", "{bad}");
         assert_eq!(test_trace(&st), "|0|", "{bad}");
     }
+    for missing in ["track=9&volume=3", "track=9&solo=on", "track=9"] {
+        assert_eq!(post(&st, "/api/mixer", missing), "409 Conflict");
+        assert_eq!(test_trace(&st), "|0|", "{missing}");
+    }
+}
+
+/// A value that is given and cannot be read is refused before anything
+/// changes. (`metronome=yes` turned the metronome off, `latency=abc` was
+/// 0 frames, `level=loud` captured at -18 dBFS, `print=true` was off.)
+#[test]
+fn a_value_that_cannot_be_read_is_a_bad_request_and_changes_nothing() {
+    let st = mix();
+    let before = serde_json::to_string(&snapshot(&st).tracks).unwrap();
+    for (path, q) in [
+        ("/api/transport", "metronome=maybe"),
+        ("/api/transport", "loop=2"),
+        ("/api/transport", "num=4.5"),
+        ("/api/transport", "bpm=fast"),
+        ("/api/insert", "track=1&send=Out+3&return=In+3&latency=abc"),
+        ("/api/capture", "level=loud"),
+        ("/api/capture", "kind=amp"),
+        ("/api/plugin", "track=1&print=loud"),
+        ("/api/plugin", "uid=7&op=preset&index=first"),
+        ("/api/plugin", "uid=7&op=param&index=0&value=half"),
+        ("/api/plugin", "uid=seven&op=bypass"),
+        ("/api/knob", "cc=20&uid=7&index=0&lo=low"),
+        ("/api/midi", "track=1&start=0&beats=4&notes=0:1:60:loud"),
+        ("/api/midi", "track=1&start=0&beats=4&notes=0:1:60:0.8:9"),
+        ("/api/automation-arm", ""),
+        ("/api/automation-arm", "on=1"),
+        ("/api/project/recover", ""),
+        ("/api/low-latency", "on=1"),
+        ("/api/freeze", "track=1&on=maybe"),
+        ("/api/nam", "stack=maybe"),
+        ("/api/clip", "clip=1&op=move&track=x&start=0"),
+        ("/api/clip", "clip=1&op=fade&in=long"),
+        ("/api/buffer", "frames=many"),
+        ("/api/start", "beat=nan"),
+        ("/api/import", "file=x.wav&beat=soon"),
+    ] {
+        assert_eq!(post(&st, path, q), "400 Bad Request", "{path}?{q}");
+        assert_eq!(test_trace(&st), "|0|", "{path}?{q}");
+    }
+    assert_eq!(
+        serde_json::to_string(&snapshot(&st).tracks).unwrap(),
+        before
+    );
+    assert!(!snapshot(&st).transport.metronome);
+    assert_eq!(post(&st, "/api/transport", "metronome=yes"), "200 OK");
+    assert!(snapshot(&st).transport.metronome);
+    assert_eq!(post(&st, "/api/plugin", "track=1&print=true"), "200 OK");
+    assert!(snapshot(&st).tracks[0].print);
 }
 
 #[test]
@@ -127,15 +193,25 @@ fn the_track_routes_are_track_edits() {
         ("/api/mute", "track=1", "Edit track|1|faders"),
         ("/api/arm", "track=1", "Edit track|1|graph,faders"),
         ("/api/rename", "track=1&name=Lead", "Edit track|1|faders"),
+        ("/api/rename", "track=1&name=Lead", "|0|"),
         (
             "/api/insert",
             "track=1&send=Out+3&return=In+3&latency=64",
             "Edit track|1|faders",
         ),
         ("/api/plugin", "track=1&print=on", "Edit track|1|faders"),
-        ("/api/mute", "track=9", "|0|"),
     ] {
         assert_eq!(posted(&st, path, q), trace, "{path}?{q}");
+    }
+    for (path, q) in [
+        ("/api/mute", "track=9"),
+        ("/api/arm", "track=9"),
+        ("/api/rename", "track=9&name=Lead"),
+        ("/api/insert", "track=9&send=Out+3&return=In+3"),
+        ("/api/plugin", "track=9&print=on"),
+    ] {
+        assert_eq!(post(&st, path, q), "409 Conflict", "{path}?{q}");
+        assert_eq!(test_trace(&st), "|0|", "{path}?{q}");
     }
     let s = snapshot(&st);
     let t = &s.tracks[0];
@@ -168,7 +244,7 @@ fn the_channel_strip_route_is_a_step_only_when_the_strip_changes() {
 }
 
 #[test]
-fn the_automation_routes_are_steps_even_when_nothing_changes() {
+fn an_automation_route_is_a_step_when_the_envelope_changes() {
     let st = mix();
     for (path, q, trace) in [
         (
@@ -178,15 +254,25 @@ fn the_automation_routes_are_steps_even_when_nothing_changes() {
         ),
         (
             "/api/automation",
-            "track=9&param=pan&points=",
-            "Edit automation|1|lanes",
+            "track=1&param=send:2&points=0:0.5,4:1:0.5",
+            "|0|",
         ),
+        ("/api/automation", "track=1&param=pan&points=", "|0|"),
         ("/api/reenable", "", "Re-enable automation|1|lanes"),
         ("/api/automation-arm", "on=on", "|0|"),
     ] {
         assert_eq!(posted(&st, path, q), trace, "{path}?{q}");
     }
     assert_eq!(snapshot(&st).tracks[0].automation.len(), 2);
+    assert_eq!(
+        post(&st, "/api/automation", "track=9&param=pan&points="),
+        "409 Conflict"
+    );
+    assert_eq!(test_trace(&st), "|0|");
+    assert_eq!(
+        post(&st, "/api/automation", "track=1&param=tempo&points=0:1"),
+        "400 Bad Request"
+    );
 }
 
 #[test]

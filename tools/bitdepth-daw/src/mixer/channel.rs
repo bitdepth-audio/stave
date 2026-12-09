@@ -106,7 +106,8 @@ impl ChannelWindow {
                     match target {
                         ChannelTarget::Main => studio::set_master_pan(st, pan),
                         ChannelTarget::Track(id) => {
-                            studio::set_param(st, id, Param::Pan, automation::pan_norm(pan))
+                            let _ =
+                                studio::set_param(st, id, Param::Pan, automation::pan_norm(pan));
                         }
                     }
                 }

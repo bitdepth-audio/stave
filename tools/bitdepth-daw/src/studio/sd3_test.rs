@@ -220,11 +220,12 @@ pub(crate) fn sd3_six_stereo_outputs_play_mix_freeze_export_and_reopen() {
     }
     // Dry and printed virtual inputs must make independent stereo takes, even
     // with no hardware input device. Restore the working session afterwards.
-    edit_track(&st, receivers[0], |t| t.arm = true);
+    edit_track(&st, receivers[0], |t| t.arm = true).unwrap();
     edit_track(&st, receivers[1], |t| {
         t.arm = true;
         t.print = true;
-    });
+    })
+    .unwrap();
     start_record(&st).unwrap();
     pump(&st, 900);
     stop(&st);
@@ -246,13 +247,14 @@ pub(crate) fn sd3_six_stereo_outputs_play_mix_freeze_export_and_reopen() {
         );
     }
     assert_eq!(undo(&st), Some("Record"));
-    edit_track(&st, receivers[0], |t| t.arm = false);
+    edit_track(&st, receivers[0], |t| t.arm = false).unwrap();
     edit_track(&st, receivers[1], |t| {
         t.arm = false;
         t.print = false;
-    });
+    })
+    .unwrap();
     for (i, &id) in receivers.iter().enumerate() {
-        edit_track(&st, id, |t| t.solo = true);
+        edit_track(&st, id, |t| t.solo = true).unwrap();
         let (main, solo) = export_mix(&st, &dir);
         assert!(peak(&solo[i], 12000, 288000) > 0.0001);
         assert!(sum_error(&main, &solo) < 2.0e-5);
@@ -267,18 +269,20 @@ pub(crate) fn sd3_six_stereo_outputs_play_mix_freeze_export_and_reopen() {
         edit_track(&st, id, |t| {
             t.solo = false;
             t.mute = true
-        });
+        })
+        .unwrap();
         let (_, muted) = export_mix(&st, &dir);
         assert!(peak(&muted[i], 12000, 288000) < 1.0e-6);
         assert!(peak(&muted[(i + 1) % 6], 12000, 288000) > 0.0001);
         edit_track(&st, id, |t| {
             t.mute = false;
             t.volume_db = -70.0;
-        });
+        })
+        .unwrap();
         let (_, fader_down) = export_mix(&st, &dir);
         assert!(peak(&fader_down[i], 12000, 288000) < 1.0e-6);
         assert!(peak(&fader_down[(i + 1) % 6], 12000, 288000) > 0.0001);
-        edit_track(&st, id, |t| t.volume_db = 0.0);
+        edit_track(&st, id, |t| t.volume_db = 0.0).unwrap();
     }
     assert!(
         freeze(&st, SOURCE, true).is_err(),
@@ -291,7 +295,7 @@ pub(crate) fn sd3_six_stereo_outputs_play_mix_freeze_export_and_reopen() {
         .wait()
         .unwrap();
     let (_, frozen) = export_mix(&st, &dir);
-    edit_track(&st, receivers[0], |t| t.volume_db = -12.0);
+    edit_track(&st, receivers[0], |t| t.volume_db = -12.0).unwrap();
     let (_, attenuated) = export_mix(&st, &dir);
     let ratio = peak(&attenuated[0], 12000, 288000) / peak(&frozen[0], 12000, 288000);
     assert!(

@@ -119,7 +119,7 @@ pub type Tracks = SharedVec<Track>;
 
 /// Per-track sharing keeps edits to one track independent of the size of the
 /// rest of the project. A fader edit also shares this track's clip collection.
-#[derive(Serialize, Deserialize, Clone)]
+#[derive(Serialize, Deserialize, Clone, PartialEq)]
 #[serde(transparent)]
 pub struct Track(Arc<TrackData>);
 
@@ -136,7 +136,7 @@ impl DerefMut for Track {
     }
 }
 
-#[derive(Serialize, Deserialize, Clone)]
+#[derive(Serialize, Deserialize, Clone, PartialEq)]
 pub struct TrackData {
     pub id: u32,
     pub kind: Kind,
@@ -635,20 +635,49 @@ impl Track {
 
     /// Set the parameter's manual value from 0…1.
     pub fn set_manual(&mut self, param: Param, norm: f32) {
+        let Some(level) = level(param, norm) else {
+            return;
+        };
         match param {
-            Param::Volume => self.volume_db = automation::volume_db(norm),
-            Param::Pan => self.pan = automation::pan_value(norm),
-            Param::Send(r) => {
-                self.sends.insert(r, automation::send_db(norm));
+            Param::Volume => self.volume_db = level,
+            Param::Pan => self.pan = level,
+            // A send at the bottom is off: it has no entry.
+            Param::Send(r) if level > -70.0 => {
+                self.sends.insert(r, level);
             }
-            // A plugin parameter's manual value lives in the plugin (its state).
+            Param::Send(r) => {
+                self.sends.remove(&r);
+            }
             Param::Plugin { .. } => {}
         }
+    }
+
+    /// Whether [`Self::set_manual`] with these would change nothing.
+    pub fn manual_is(&self, param: Param, norm: f32) -> bool {
+        let now = match param {
+            Param::Volume => self.volume_db,
+            Param::Pan => self.pan,
+            Param::Send(r) => self.send_db(r),
+            Param::Plugin { .. } => return true,
+        };
+        level(param, norm) == Some(now)
     }
 
     /// The send level to `ret`, dB (−70 = off).
     pub fn send_db(&self, ret: u32) -> f32 {
         self.sends.get(&ret).copied().unwrap_or(-70.0)
+    }
+}
+
+/// `norm` (0…1) as the parameter's manual value in the session: dB (−70 is
+/// off) or a balance. A plugin parameter has none here: its manual value
+/// lives in the plugin (its state).
+fn level(param: Param, norm: f32) -> Option<f32> {
+    match param {
+        Param::Volume => Some(automation::volume_db(norm)),
+        Param::Pan => Some(automation::pan_value(norm)),
+        Param::Send(_) => Some(automation::send_db(norm)),
+        Param::Plugin { .. } => None,
     }
 }
 

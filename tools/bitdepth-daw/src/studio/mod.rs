@@ -392,6 +392,12 @@ impl Studio {
         }
     }
 
+    /// Where track `id` is in the session.
+    fn track_index(&self, id: u32) -> Result<usize, String> {
+        let at = self.session.tracks.iter().position(|t| t.id == id);
+        at.ok_or_else(|| "no such track".to_string())
+    }
+
     fn rig(&mut self) -> Result<&mut Rig, String> {
         self.rig
             .as_mut()
@@ -1203,19 +1209,14 @@ pub fn set_start(st: &Shared, beat: f64) {
     s.save();
 }
 
-/// Change one track (an undo step). Mute and solo go to the faders; arm,
-/// monitoring, input and pre/post changes rebuild the graph.
-pub fn edit_track(st: &Shared, id: u32, f: impl FnOnce(&mut Track)) {
+/// Change one track: an undo step if it changes anything. Mute and solo
+/// go to the faders; arm, monitoring, input and pre/post changes rebuild
+/// the graph.
+pub fn edit_track(st: &Shared, id: u32, f: impl FnOnce(&mut Track)) -> Result<(), String> {
     let mut s = lock(st);
-    if !s.session.tracks.iter().any(|t| t.id == id) {
-        return;
-    }
-    s.checkpoint("Edit track", None);
-    let Some(t) = s.session.tracks.iter_mut().find(|t| t.id == id) else {
-        return;
-    };
-    let before = (t.arm, t.monitor, t.input.clone(), t.pre);
-    f(t);
+    let i = s.track_index(id)?;
+    let mut t = s.session.tracks[i].clone();
+    f(&mut t);
     if t.parked_plugin_input.is_some() {
         t.arm = false;
         t.monitor = crate::session::Monitor::Off;
@@ -1226,12 +1227,20 @@ pub fn edit_track(st: &Shared, id: u32, f: impl FnOnce(&mut Track)) {
         *v = v.clamp(-70.0, 6.0);
     }
     t.sends.retain(|_, v| *v > -70.0);
-    let routing = before != (t.arm, t.monitor, t.input.clone(), t.pre);
+    let was = &s.session.tracks[i];
+    if t == *was {
+        return Ok(());
+    }
+    let routing =
+        (was.arm, was.monitor, &was.input, was.pre) != (t.arm, t.monitor, &t.input, t.pre);
+    s.checkpoint("Edit track", None);
+    s.session.tracks[i] = t;
     s.save();
     if routing {
         s.rebuild();
     }
     s.push_faders();
+    Ok(())
 }
 
 pub fn set_main_volume(st: &Shared, db: f32) {
@@ -1241,14 +1250,14 @@ pub fn set_main_volume(st: &Shared, db: f32) {
     s.save();
     s.push_faders();
 }
-pub fn toggle_arm(st: &Shared, id: u32) {
-    edit_track(st, id, |t| t.arm = !t.arm);
+pub fn toggle_arm(st: &Shared, id: u32) -> Result<(), String> {
+    edit_track(st, id, |t| t.arm = !t.arm)
 }
-pub fn toggle_mute(st: &Shared, id: u32) {
-    edit_track(st, id, |t| t.mute = !t.mute);
+pub fn toggle_mute(st: &Shared, id: u32) -> Result<(), String> {
+    edit_track(st, id, |t| t.mute = !t.mute)
 }
-pub fn rename(st: &Shared, id: u32, name: &str) {
-    edit_track(st, id, |t| t.name = name.to_string());
+pub fn rename(st: &Shared, id: u32, name: &str) -> Result<(), String> {
+    edit_track(st, id, |t| t.name = name.to_string())
 }
 
 pub fn delete(st: &Shared, id: u32) {
