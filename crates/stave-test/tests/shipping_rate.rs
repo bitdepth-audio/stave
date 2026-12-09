@@ -5,7 +5,7 @@
 //! against the same ngspice tables, with C2 (response), C5 (harmonics)
 //! and C10 (aliasing) side by side, and the configuration each case
 //! ships in (`circuits::SHIPPING`). The defaults' budgets are T0's and
-//! T1's own (`circuits/budgets.rs`); this prints what they were chosen
+//! T1's own (`budgets/`, `circuits::run`); this prints what they were chosen
 //! from. Ignored by default (about a minute a configuration):
 //!
 //! ```text

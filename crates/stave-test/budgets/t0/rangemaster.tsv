@@ -1,0 +1,22 @@
+# check	rates	first	second	note (the rules and the bless: tests/circuits/mod.rs)
+Aliasing	Oversampled	-120	-
+Aliasing	Shipping	-120	-
+Anmr	Shipping	-52.4	-
+Audibility	Oversampled	-68.8	-56.6
+Audibility	Shipping	-57.2	-45.9
+Bla	Oversampled	0.00421	0.186
+Bla	Shipping	0.0137	0.762
+Compression	Oversampled	0.00058	0.00255
+Compression	Shipping	0.00232	0.0102
+Detection	Oversampled	0.00327	-
+Detection	Shipping	0.0135	-
+GroupDelay	Oversampled	1.47e-11	-
+GroupDelay	Shipping	1.32e-7	-
+Harmonics	Oversampled	0.00311	0.0461
+Harmonics	Shipping	0.0101	0.187
+OperatingPoint	Oversampled	9.19e-8	-	R12: closed (was 3.9 mV: the reference had dropped the deck's temp)
+OperatingPoint	Shipping	9.19e-8	-
+Response	Oversampled	2.84e-6	6.54e-6	R12: closed with the operating point (was 0.13 dB)
+Response	Shipping	0.0112	0.738
+ThdN	Oversampled	0.00194	-
+ThdN	Shipping	0.00775	-

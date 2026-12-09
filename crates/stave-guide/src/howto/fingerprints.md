@@ -297,6 +297,15 @@ covers the first-order ADAA curves at 44.1 kHz, the triode at 1×, and two
 learned fixtures. The older budgets in dB below the fundamental stay
 beside them as a second check.
 
+These budgets, the characterisation's and the rate range's are blessed
+data: a sheet of recorded measurements (`crates/stave-dsp/tests/aliasing_budgets/`,
+`crates/stave-test/budgets/`), each budget one rule of its record
+(`stave_measure::budget`: the record with the test's margin). A test run
+compares. `STAVE_BLESS=1` records a measurement only where that tightens
+its budget; a measurement over its budget fails either way, and a looser
+budget is an edit of the sheet (a cell back to `?`, or a budget set by
+hand as `measured=budget`), which the diff shows.
+
 The characterisation's T0 carries an ANMR check at 48 kHz for every
 circuit (the 1 kHz tone at −20, 0 and +12 dB re its knee). T1 sweeps
 every semitone of the piano at +12 and +20 dB re the knee at 44.1 kHz.

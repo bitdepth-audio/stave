@@ -1,0 +1,26 @@
+# check	rates	first	second	note (the rules and the bless: tests/circuits/mod.rs)
+Aliasing	Oversampled	-63.7	-
+Aliasing	Shipping	-72.1	-
+Anmr	Shipping	2.6	-	FINDING: above −10 dB as it ships, on the grid's hottest tones (to 8 kHz at +20 dB; R12 chose its factor on the piano, to 4.2 kHz)
+Audibility	Oversampled	-66.4	-49.1
+Audibility	Shipping	-66.4	-49.1
+Bla	Oversampled	0.00112	0.0061
+Bla	Shipping	0.00105	0.00165
+Compression	Oversampled	0.000426	0.000146
+Compression	Shipping	0.000426	0.000146
+Detection	Oversampled	0.00217	-
+Detection	Shipping	0.00146	-
+Dynamics	Oversampled	5.19e-5	3.92e-5
+Dynamics	Shipping	5.19e-5	3.25e-5
+GroupDelay	Oversampled	0	-
+GroupDelay	Shipping	0	-
+Harmonics	Oversampled	0.346	0.171
+Harmonics	Shipping	0.0808	0.0322
+Intermodulation	Oversampled	0.0372	0.0235
+Intermodulation	Shipping	0.0283	0.00381
+OperatingPoint	Oversampled	2.97e-8	-
+OperatingPoint	Shipping	2.97e-8	-
+Response	Oversampled	3.87e-10	-
+Response	Shipping	3.87e-10	-
+ThdN	Oversampled	52.6	-
+ThdN	Shipping	44.2	-

@@ -1,0 +1,24 @@
+# check	rates	first	second	note (the rules and the bless: tests/circuits/mod.rs)
+Audibility	Oversampled	-32.4	-14.8
+Audibility	Shipping	-38.4	-20.2
+Aliasing	Oversampled	-86.9	-
+Aliasing	Shipping	-86.8	-
+Anmr	Shipping	-31.4	-
+Bla	Oversampled	0.313	15.2
+Bla	Shipping	0.0762	7.62
+Compression	Oversampled	0.0127	0.894
+Compression	Shipping	0.0145	0.449
+Detection	Oversampled	0.398	-
+Detection	Shipping	0.387	-
+Dynamics	Oversampled	0.0418	0.321
+Dynamics	Shipping	0.0431	0.323
+GroupDelay	Oversampled	2.61e-6	-
+GroupDelay	Shipping	1.31e-6	-
+Harmonics	Oversampled	0.621	0.445	the Hermite tables: 74.8 dB before (H5 −45 dBc at −20 dB re knee, the circuit −169)
+Harmonics	Shipping	0.629	0.469
+OperatingPoint	Oversampled	5.92e-7	-	R15's bias finding closed: the shared cathode rests at 3.5 V in both (0.0418 V before)
+OperatingPoint	Shipping	5.92e-7	-
+Response	Oversampled	0.311	15.2	FINDING: ADAA's half-sample delay and roll-off
+Response	Shipping	0.0772	7.62
+ThdN	Oversampled	0.0395	-
+ThdN	Shipping	0.0376	-

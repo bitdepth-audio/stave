@@ -12,15 +12,13 @@
 #[allow(dead_code)]
 mod circuits;
 
-use circuits::{budgets, model, par_map, piano_anmr, shipping, CIRCUITS};
+use circuits::{model, par_map, piano_anmr, run, shipping, CIRCUITS};
 use stave_measure::perceptual::nmr::AUDIBLE_ANMR_DB;
 use stave_test::characterise::model::knee;
 use stave_test::characterise::{deck, Plan, Tier};
 
 fn circuit(name: &str) {
-    budgets(name, Tier::T1, model(name, Tier::T1))
-        .run()
-        .assert();
+    run(name, Tier::T1, model(name, Tier::T1)).assert();
 }
 
 /// The knees the plans were built at are still the circuits' knees,

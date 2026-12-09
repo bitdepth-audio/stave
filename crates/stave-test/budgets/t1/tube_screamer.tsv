@@ -1,0 +1,26 @@
+# check	rates	first	second	note (the rules and the bless: tests/circuits/mod.rs)
+Aliasing	Oversampled	-120	-
+Aliasing	Shipping	-90.6	-
+Anmr	Shipping	-17.4	-
+Audibility	Oversampled	-62.2	-44.5
+Audibility	Shipping	-35.3	-17.6
+Bla	Oversampled	0.0101	0.0265
+Bla	Shipping	0.226	0.54	R12: shipped oversampled (bilinear warping at 1× read 0.7–5.6 dB at 16 kHz)
+Compression	Oversampled	0.00198	0.0115
+Compression	Shipping	0.0448	0.232
+Detection	Oversampled	0.000942	-
+Detection	Shipping	0.0205	-
+Dynamics	Oversampled	1.33e-5	0.0224
+Dynamics	Shipping	3.13e-5	0.0593
+GroupDelay	Oversampled	8.79e-13	-
+GroupDelay	Shipping	6.5e-8	-
+Harmonics	Oversampled	0.699	3.53
+Harmonics	Shipping	0.511	1.85
+Intermodulation	Oversampled	0.207	0.203
+Intermodulation	Shipping	1.48	1.33
+OperatingPoint	Oversampled	5.31e-10	-
+OperatingPoint	Shipping	5.31e-10	-
+Response	Oversampled	1.69e-7	5.78e-7
+Response	Shipping	0.228	0.476	R12: shipped oversampled (bilinear warping at 1× read 0.7–5.6 dB at 16 kHz)
+ThdN	Oversampled	0.0249	-
+ThdN	Shipping	29.4	-

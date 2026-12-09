@@ -18,7 +18,7 @@
 //! outright; those are recorded at the measured value with the finding
 //! beside them (DSP.md R17).
 
-use crate::circuits::{self, budgets, model, CIRCUITS};
+use crate::circuits::{self, model, run, CIRCUITS};
 use stave_test::characterise::kernels::KernelPlan;
 use stave_test::characterise::model::{knee, settle_seconds};
 use stave_test::characterise::{deck, Plan, Tier};
@@ -92,7 +92,7 @@ fn circuit(name: &str) {
     } else {
         c
     };
-    budgets(name, Tier::T0, c).run().pinned().assert();
+    run(name, Tier::T0, c).pinned().assert();
 }
 
 #[test]
