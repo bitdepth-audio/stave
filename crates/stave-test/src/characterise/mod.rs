@@ -552,15 +552,6 @@ impl Characterisation {
             .find(|r| r.check == check && r.rate == rate)
     }
 
-    /// The worst first error of `check` over a class of rates.
-    pub fn worst(&self, check: Check, class: Rates) -> Option<f64> {
-        self.rows
-            .iter()
-            .filter(|r| r.check == check && r.class == class)
-            .map(|r| r.measurement.first.error)
-            .reduce(f64::max)
-    }
-
     /// The model's T0 tables as its fingerprint (DSP.md R18): the first
     /// table is the oversampled rate's (both, when the model ran at one
     /// rate), the rest the shipping rates'. Metrics and plots are not

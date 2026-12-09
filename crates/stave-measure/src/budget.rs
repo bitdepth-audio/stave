@@ -147,6 +147,19 @@ pub fn hold(cell: &mut Cell, measured: f64, rule: Rule, bless: bool) -> Result<f
     }
 }
 
+/// The worst (largest) of `readings`, and not a number if any is:
+/// `f64::max` alone drops a NaN, which would then pass as the others'
+/// worst. `None` of no readings.
+pub fn worst(readings: impl IntoIterator<Item = f64>) -> Option<f64> {
+    readings.into_iter().reduce(|a, b| {
+        if a.is_nan() || b.is_nan() {
+            f64::NAN
+        } else {
+            a.max(b)
+        }
+    })
+}
+
 /// `x` to `figures` significant figures.
 pub fn significant(x: f64, figures: usize) -> f64 {
     format!("{x:.*e}", figures - 1).parse().unwrap_or(x)
@@ -298,6 +311,23 @@ mod tests {
         assert_eq!(hold(&mut c, 0.06, RULE, false), Ok(0.2));
         assert!(hold(&mut c, 0.21, RULE, false).is_err());
         assert!(hold(&mut c, f64::NAN, RULE, false).is_err());
+    }
+
+    #[test]
+    fn the_worst_reading_is_not_a_number_if_any_is() {
+        assert_eq!(worst([0.1, 0.3, -2.0]), Some(0.3));
+        assert_eq!(worst([f64::NEG_INFINITY]), Some(f64::NEG_INFINITY));
+        assert_eq!(worst([]), None);
+        for readings in [
+            [f64::NAN, 0.3, 0.1],
+            [0.1, f64::NAN, 0.3],
+            [0.1, 0.3, f64::NAN],
+        ] {
+            assert!(worst(readings).unwrap().is_nan(), "{readings:?}");
+            // And held, it fails.
+            let mut c = cell("0.0414").unwrap();
+            assert!(hold(&mut c, worst(readings).unwrap(), RULE, false).is_err());
+        }
     }
 
     #[test]

@@ -486,20 +486,14 @@ pub fn run(case: &str, tier: Tier, c: Characterise) -> Characterisation {
     if bless {
         for row in sheet.rows_mut() {
             let (check, rates, mut first, second) = read(row);
-            // The class's worst error over its rates; not a number if any is
-            // (`f64::max` alone would drop one).
+            // The class's worst error over its rates.
             let worst = |error: fn(&Measurement) -> f64| {
-                done.rows
-                    .iter()
-                    .filter(|r| r.check == check && r.class == rates)
-                    .map(|r| error(&r.measurement))
-                    .reduce(|a, b| {
-                        if a.is_nan() || b.is_nan() {
-                            f64::NAN
-                        } else {
-                            a.max(b)
-                        }
-                    })
+                budget::worst(
+                    done.rows
+                        .iter()
+                        .filter(|r| r.check == check && r.class == rates)
+                        .map(|r| error(&r.measurement)),
+                )
             };
             // Over-budget rows are the run's to report (`assert`).
             if let Some(measured) = worst(|m| m.first.error) {

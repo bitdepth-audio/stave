@@ -262,6 +262,12 @@ fn capture(entry: &Entry, rate: f32, seconds: f64, input: impl Fn(f64) -> f64) -
     for block in buf.chunks_mut(BLOCK) {
         stage.process(block);
     }
+    // Every reading floors its level: a sample that is not a number
+    // would read as silence.
+    assert!(
+        buf.iter().all(|v| v.is_finite()),
+        "a non-finite sample at {rate} Hz"
+    );
     buf.split_off(warm)
 }
 
@@ -372,19 +378,40 @@ struct Spread {
 }
 
 fn spread(reference: &Reading, readings: &[Reading]) -> Spread {
-    let mut s = Spread::default();
-    for r in readings {
-        for (a, b) in r.gains.iter().zip(&reference.gains) {
-            s.response = s.response.max((a - b).abs());
-        }
-        s.response = s.response.max((r.level - reference.level).abs());
-        s.harmonic = s.harmonic.max((r.harmonic - reference.harmonic).abs());
+    // The widest change, not a number if any reading's is; none of no
+    // readings.
+    let widest = |changes: Vec<f64>| budget::worst(changes).unwrap_or(0.0);
+    Spread {
+        response: widest(
+            readings
+                .iter()
+                .flat_map(|r| {
+                    r.gains
+                        .iter()
+                        .zip(&reference.gains)
+                        .map(|(a, b)| (a - b).abs())
+                        .chain([(r.level - reference.level).abs()])
+                })
+                .collect(),
+        ),
+        harmonic: widest(
+            readings
+                .iter()
+                .map(|r| (r.harmonic - reference.harmonic).abs())
+                .collect(),
+        ),
         // A pitch is read where it crosses often enough to count.
-        if reference.crossings >= 20.0 {
-            s.pitch = s.pitch.max((r.crossings / reference.crossings - 1.0).abs());
-        }
+        pitch: if reference.crossings >= 20.0 {
+            widest(
+                readings
+                    .iter()
+                    .map(|r| (r.crossings / reference.crossings - 1.0).abs())
+                    .collect(),
+            )
+        } else {
+            0.0
+        },
     }
-    s
 }
 
 /// How each of an entry's spreads becomes its budget
@@ -668,6 +695,49 @@ fn every_stage_is_robust_from_8_to_768_khz() {
 #[ignore = "T1: deep.yml's rate-range job runs it"]
 fn every_stage_is_rate_invariant_from_44_1_to_192_khz() {
     invariance(&T1_INVARIANT, Tier::T1);
+}
+
+/// A reading that is not a number at one rate spreads as not a number,
+/// which no budget holds.
+#[test]
+fn a_reading_that_is_not_a_number_fails_its_budget() {
+    let reference = Reading {
+        gains: vec![0.0; 3],
+        crossings: 440.0,
+        ..Reading::default()
+    };
+    let lost = [
+        Reading {
+            gains: vec![0.0, f64::NAN, 0.0],
+            ..reference.clone()
+        },
+        Reading {
+            level: f64::NAN,
+            ..reference.clone()
+        },
+        Reading {
+            harmonic: f64::NAN,
+            ..reference.clone()
+        },
+        Reading {
+            crossings: f64::NAN,
+            ..reference.clone()
+        },
+    ];
+    for (i, reading) in lost.into_iter().enumerate() {
+        // Between two good readings: neither neighbour hides it.
+        let s = spread(&reference, &[reference.clone(), reading, reference.clone()]);
+        let spreads = [s.response, s.harmonic, s.pitch];
+        let which = [0, 0, 1, 2][i];
+        assert!(spreads[which].is_nan(), "{s:?}");
+        let mut zero = cell("0").unwrap();
+        assert!(hold(&mut zero, spreads[which], RULES[which], false).is_err());
+    }
+    assert_eq!(
+        spread(&reference, std::slice::from_ref(&reference)),
+        Spread::default()
+    );
+    assert_eq!(spread(&reference, &[]), Spread::default());
 }
 
 /// Every entry has a budget and every budget an entry: a stage added to
