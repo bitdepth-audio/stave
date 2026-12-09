@@ -3,6 +3,7 @@
 //! folder, a scratch project, no audio device), waiting until its API
 //! answers, and stopping it — only ever the one this process started.
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicI32, Ordering};
@@ -20,20 +21,22 @@ static CHILD: AtomicI32 = AtomicI32::new(0);
 pub struct Launch {
     /// The binary (`--bloom`), else found (see [`find`]).
     pub binary: Option<PathBuf>,
-    /// Its settings folder (`--profile`), else `~/Library/Application Support/Bitdepth/Headless`.
+    /// Its settings folder (`--profile`), else `Headless` in Bloom's own ([`default_profile`]).
     pub profile: Option<PathBuf>,
     /// Use the Mac's audio device (`--with-audio`); by default it has none.
     pub audio: bool,
 }
 
 /// Where Bloom might be, in order: the app this binary ships inside
-/// (`Bloom.app/Contents/MacOS/bloom-mcp` next to `Bloom`), the installed
-/// app, then a development build (`bitdepth` beside this binary or in
-/// this workspace's target folder).
+/// (`Bloom.app/Contents/MacOS/bloom-mcp` next to `Bloom`; on Windows
+/// `bloom-mcp.exe` next to `Bloom.exe`), the installed app, then a
+/// development build (`bitdepth` beside this binary or in this
+/// workspace's target folder).
 pub fn candidates(exe: Option<&Path>, home: Option<&Path>) -> Vec<PathBuf> {
+    let program = |name: &str| format!("{name}{}", std::env::consts::EXE_SUFFIX);
     let mut c = Vec::new();
     if let Some(dir) = exe.and_then(Path::parent) {
-        c.push(dir.join("Bloom"));
+        c.push(dir.join(program("Bloom")));
     }
     c.push(PathBuf::from(
         "/Applications/Bloom.app/Contents/MacOS/Bloom",
@@ -42,11 +45,11 @@ pub fn candidates(exe: Option<&Path>, home: Option<&Path>) -> Vec<PathBuf> {
         c.push(h.join("Applications/Bloom.app/Contents/MacOS/Bloom"));
     }
     if let Some(dir) = exe.and_then(Path::parent) {
-        c.push(dir.join("bitdepth"));
+        c.push(dir.join(program("bitdepth")));
     }
     let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
-    c.push(workspace.join("release/bitdepth"));
-    c.push(workspace.join("debug/bitdepth"));
+    c.push(workspace.join("release").join(program("bitdepth")));
+    c.push(workspace.join("debug").join(program("bitdepth")));
     c
 }
 
@@ -60,7 +63,7 @@ pub fn find(given: Option<&Path>) -> Result<PathBuf, String> {
         };
     }
     let exe = std::env::current_exe().ok();
-    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let home = std::env::var_os(HOME).map(PathBuf::from);
     let list = candidates(exe.as_deref(), home.as_deref());
     list.iter().find(|p| p.is_file()).cloned().ok_or_else(|| {
         let tried: Vec<String> = list.iter().map(|p| p.display().to_string()).collect();
@@ -68,12 +71,45 @@ pub fn find(given: Option<&Path>) -> Result<PathBuf, String> {
     })
 }
 
-/// The default headless settings folder.
+/// The variable that names the user's home folder.
+const HOME: &str = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+
+/// The default headless settings folder: `Headless` inside Bloom's own
+/// settings folder (`tools/bitdepth-daw/src/projects/dirs.rs` has the
+/// same table), so a headless Bloom never shares the window's settings.
 pub fn default_profile() -> PathBuf {
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir);
-    home.join("Library/Application Support/Bitdepth/Headless")
+    profile_in(|v| std::env::var_os(v))
+}
+
+/// A set variable that names a folder (an empty one names none).
+fn folder(var: &impl Fn(&str) -> Option<OsString>, name: &str) -> Option<PathBuf> {
+    var(name).filter(|v| !v.is_empty()).map(PathBuf::from)
+}
+
+fn home_in(var: &impl Fn(&str) -> Option<OsString>) -> PathBuf {
+    folder(var, HOME).unwrap_or_else(std::env::temp_dir)
+}
+
+#[cfg(target_os = "macos")]
+fn profile_in(var: impl Fn(&str) -> Option<OsString>) -> PathBuf {
+    home_in(&var).join("Library/Application Support/Bitdepth/Headless")
+}
+
+#[cfg(windows)]
+fn profile_in(var: impl Fn(&str) -> Option<OsString>) -> PathBuf {
+    folder(&var, "APPDATA")
+        .unwrap_or_else(|| home_in(&var).join("AppData").join("Roaming"))
+        .join("Bitdepth")
+        .join("Headless")
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+fn profile_in(var: impl Fn(&str) -> Option<OsString>) -> PathBuf {
+    folder(&var, "XDG_CONFIG_HOME")
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| home_in(&var).join(".config"))
+        .join("bitdepth")
+        .join("Headless")
 }
 
 /// A new scratch project folder (missing until Bloom makes it).
@@ -240,16 +276,51 @@ mod tests {
         );
         assert_eq!(
             c[0],
-            PathBuf::from("/Applications/Bloom.app/Contents/MacOS/Bloom")
+            Path::new("/Applications/Bloom.app/Contents/MacOS")
+                .join(format!("Bloom{}", std::env::consts::EXE_SUFFIX))
         );
         assert_eq!(
             c[2],
             PathBuf::from("/var/home-x/Applications/Bloom.app/Contents/MacOS/Bloom")
         );
-        assert!(
-            c.iter().any(|p| p.ends_with("release/bitdepth")),
-            "then the dev build"
+        let dev = Path::new("release").join(format!("bitdepth{}", std::env::consts::EXE_SUFFIX));
+        assert!(c.iter().any(|p| p.ends_with(&dev)), "then the dev build");
+    }
+
+    #[test]
+    fn the_headless_profile_is_inside_blooms_settings_folder() {
+        let env = |pairs: &'static [(&'static str, &'static str)]| {
+            move |name: &str| {
+                pairs
+                    .iter()
+                    .find(|(k, _)| *k == name)
+                    .map(|(_, v)| OsString::from(v))
+            }
+        };
+        #[cfg(target_os = "macos")]
+        assert_eq!(
+            profile_in(env(&[("HOME", "/Users/a")])),
+            PathBuf::from("/Users/a/Library/Application Support/Bitdepth/Headless")
         );
+        #[cfg(windows)]
+        assert_eq!(
+            profile_in(env(&[
+                ("HOME", r"C:\never"),
+                ("APPDATA", r"C:\Users\a\AppData\Roaming")
+            ])),
+            PathBuf::from(r"C:\Users\a\AppData\Roaming\Bitdepth\Headless")
+        );
+        #[cfg(not(any(target_os = "macos", windows)))]
+        {
+            assert_eq!(
+                profile_in(env(&[("HOME", "/home/a"), ("XDG_CONFIG_HOME", "/cfg")])),
+                PathBuf::from("/cfg/bitdepth/Headless")
+            );
+            assert_eq!(
+                profile_in(env(&[("HOME", "/home/a")])),
+                PathBuf::from("/home/a/.config/bitdepth/Headless")
+            );
+        }
     }
 
     #[test]
