@@ -430,10 +430,7 @@ dependencies = [
 name = "bitdepth-coreaudio"
 version = "0.1.0"
 dependencies = [
- "cpal",
  "crossbeam-queue",
- "libc",
- "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -461,7 +458,6 @@ dependencies = [
  "stave-dsp",
  "stave-host",
  "stave-measure",
- "stave-tilt-vst3",
  "stave-wav",
  "symphonia",
  "wasm-bindgen",
@@ -479,9 +475,7 @@ dependencies = [
  "clap-sys",
  "raw-window-handle 0.6.2",
  "stave-host",
- "stave-tilt-vst3",
  "stave-vst3-sys",
- "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -504,7 +498,6 @@ name = "bitdepth-midi"
 version = "0.1.0"
 dependencies = [
  "bitdepth-engine",
- "stave-midi",
 ]
 
 [[package]]
@@ -3473,14 +3466,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "stave-midi"
-version = "0.5.0"
-dependencies = [
- "alsa",
- "libc",
-]
-
-[[package]]
 name = "stave-model"
 version = "0.5.0"
 
@@ -3528,10 +3513,10 @@ dependencies = [
 name = "stave-standalone"
 version = "0.5.0"
 dependencies = [
+ "alsa",
  "cpal",
  "stave-core",
  "stave-face",
- "stave-midi",
  "stave-ui-cocoa",
  "stave-ui-win32",
  "stave-ui-x11",

@@ -1,5 +1,4 @@
-//! Targets with no audio host (wasm among them): the same API surface,
-//! with nothing to open.
+//! Non-macOS: the same API surface, with nothing to open.
 
 use crate::config::StreamConfig;
 use crate::device_event::DeviceEvent;
@@ -7,32 +6,9 @@ use crate::device_info::{DeviceId, DeviceInfo};
 use crate::error::{Error, Result};
 use crate::io_context::IoContext;
 use crate::latency::Latencies;
-
-pub use crate::no_workgroup::{set_time_constraint, JoinToken, Workgroup};
-use crate::worker_status::WorkerStatus;
+use crate::time_constraint::TimeConstraint;
 
 enum Never {}
-
-/// With no host there is no realtime priority to ask for.
-pub fn set_realtime_policy(_period_frames: u32, _sample_rate: f64) -> Result<()> {
-    Err(Error::Unsupported)
-}
-
-/// No stream ever runs a worker hook here.
-pub fn current_worker_status() -> Option<WorkerStatus> {
-    None
-}
-
-/// No stream ever stamps a cycle here, and some of these targets have
-/// no clock: always 0.
-pub fn host_time_now() -> u64 {
-    0
-}
-
-/// There is no system counter to convert: `ticks` as it is.
-pub fn host_time_to_nanos(ticks: u64) -> u64 {
-    ticks
-}
 
 pub fn devices() -> Result<Vec<DeviceInfo>> {
     Ok(Vec::new())
@@ -46,7 +22,7 @@ pub fn device_alive(_id: DeviceId) -> bool {
     false
 }
 
-/// With no devices nothing ever changes.
+/// Off macOS nothing ever changes.
 pub struct DeviceWatcher;
 
 impl DeviceWatcher {
@@ -63,7 +39,42 @@ impl DeviceWatcher {
     }
 }
 
-/// Uninhabited: [`Stream::open`] always fails.
+pub fn set_realtime_policy(_period_frames: u32, _sample_rate: f64) -> Result<()> {
+    Err(Error::Unsupported)
+}
+
+pub fn set_time_constraint(_tc: TimeConstraint, _period_frames: u32, _rate: f64) -> Result<()> {
+    Err(Error::Unsupported)
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct WorkerStatus {
+    pub index: usize,
+    pub policy: Result<()>,
+    pub join: Result<()>,
+}
+
+pub fn current_worker_status() -> Option<WorkerStatus> {
+    None
+}
+
+/// Uninhabited off macOS.
+pub struct Workgroup(Never);
+
+impl Workgroup {
+    pub fn join(&self) -> Result<JoinToken> {
+        match self.0 {}
+    }
+
+    pub fn max_parallel_threads(&self) -> usize {
+        match self.0 {}
+    }
+}
+
+/// Uninhabited off macOS.
+pub struct JoinToken(Never);
+
+/// Uninhabited off macOS: [`Stream::open`] always fails.
 pub struct Stream(Never);
 
 impl Stream {

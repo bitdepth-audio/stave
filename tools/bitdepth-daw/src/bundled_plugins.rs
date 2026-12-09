@@ -36,18 +36,18 @@ fn version(bundle: &Path) -> Option<String> {
     ))
 }
 
-/// Install the app's plugins into the user's plugin folders; returns how
+/// Install the app's plugins into `~/Library/Audio/Plug-Ins`; returns how
 /// many were copied (0 when all were current or this is not an app).
 pub fn install() -> Result<usize, String> {
     let Some(src) = bundled() else { return Ok(0) };
+    let home = PathBuf::from(std::env::var_os("HOME").ok_or("no home folder")?);
     let mut copied = 0;
     let developed = crate::develop::install::developed();
-    use bitdepth_plugins::Format;
-    for (kind, format) in [("VST3", Format::Vst3), ("CLAP", Format::Clap)] {
+    for kind in ["VST3", "CLAP"] {
         let Ok(entries) = std::fs::read_dir(src.join(kind)) else {
             continue;
         };
-        let dest_dir = bitdepth_plugins::user_folder(format).ok_or("no home folder")?;
+        let dest_dir = home.join("Library/Audio/Plug-Ins").join(kind);
         std::fs::create_dir_all(&dest_dir).map_err(|e| format!("{}: {e}", dest_dir.display()))?;
         for entry in entries.flatten() {
             let from = entry.path();

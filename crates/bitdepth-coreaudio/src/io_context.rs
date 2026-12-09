@@ -1,18 +1,12 @@
-//! What the stream's callback sees each cycle: deinterleaved input,
-//! output to fill, and the cycle's timestamps.
+//! What the IOProc callback sees each cycle: deinterleaved input, output
+//! to fill, and the cycle's timestamps.
 
 use crate::planar::Planar;
 
-/// A position in the stream and the host time it maps to, the same pair
-/// on every backend.
+/// A HAL timestamp: sample position and the `mach_absolute_time` it maps to.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Timestamp {
-    /// Frames on the device's sample clock (macOS), or since the stream
-    /// opened (Windows, Linux). Either way it advances by a cycle's
-    /// frames from one cycle to the next.
     pub sample_time: f64,
-    /// Nanoseconds on the host clock, the system's monotonic one, which
-    /// [`host_time_now`](crate::host_time_now) reads.
     pub host_time: u64,
 }
 
@@ -50,13 +44,12 @@ impl<'a> IoContext<'a> {
         self.frames
     }
 
-    /// When the device called for this cycle.
+    /// When the HAL called the IOProc.
     pub fn now(&self) -> Timestamp {
         self.now
     }
 
-    /// When the input samples were captured (at the converter). Windows,
-    /// Linux: the cycle's own time, as the input crosses a ring.
+    /// When the input samples were captured (at the converter).
     pub fn input_time(&self) -> Timestamp {
         self.input_time
     }
@@ -138,26 +131,6 @@ impl Outputs<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
-    #[test]
-    fn host_time_is_nanoseconds_on_a_clock_that_tracks_the_wall_clock() {
-        use std::time::{Duration, Instant};
-        let (host, wall) = (crate::host_time_now(), Instant::now());
-        std::thread::sleep(Duration::from_millis(50));
-        let (host, wall) = (
-            crate::host_time_now() - host,
-            wall.elapsed().as_nanos() as u64,
-        );
-        assert!(
-            host.abs_diff(wall) < 5_000_000,
-            "host {host} ns, wall {wall} ns"
-        );
-        // The system's counter converts in proportion.
-        let million = crate::host_time_to_nanos(1_000_000);
-        assert!(million > 0);
-        assert!(crate::host_time_to_nanos(3_000_000).abs_diff(3 * million) <= 3);
-    }
 
     #[test]
     fn split_passthrough() {

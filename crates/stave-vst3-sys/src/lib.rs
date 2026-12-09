@@ -212,10 +212,6 @@ pub const IID_IPLUG_VIEW: Tuid = make_tuid(0x5BC32507, 0xD06049EA, 0xA6151B52, 0
 pub const IID_IHOST_APPLICATION: Tuid = make_tuid(0x58E595CC, 0xDB2D4969, 0x8B6AAF8C, 0x36A664E5);
 pub const IID_ICONNECTION_POINT: Tuid = make_tuid(0x70A4156F, 0x6E6E4026, 0x989148BF, 0xAA60D8D1);
 pub const IID_IPLUG_FRAME: Tuid = make_tuid(0x367FAF01, 0xAFA94693, 0x8D4DA2A0, 0xED0882A3);
-/// A view that draws at the scale its host says (Windows and Linux, where
-/// sizes are device pixels).
-pub const IID_IPLUG_VIEW_CONTENT_SCALE_SUPPORT: Tuid =
-    make_tuid(0x65ED9690, 0x8AC44525, 0x8AADEF7A, 0x72EA703F);
 /// Linux only (pluginterfaces/gui/iplugview.h): the host's run loop.
 pub const IID_IRUN_LOOP: Tuid = make_tuid(0x18C35366, 0x97764F1A, 0x9C5B8385, 0x7A871389);
 pub const IID_IEVENT_HANDLER: Tuid = make_tuid(0x561E65C9, 0x13A0496F, 0x813A2C35, 0x654D7983);
@@ -315,21 +311,6 @@ pub struct IPlugViewVtbl {
     pub can_resize: unsafe extern "C" fn(this: *mut FUnknown) -> Tresult,
     pub check_size_constraint:
         unsafe extern "C" fn(this: *mut FUnknown, rect: *mut ViewRect) -> Tresult,
-}
-
-/// `IPlugViewContentScaleSupport`: the host tells a view the device
-/// pixels per point of the display it is on; the view answers by asking
-/// its frame for the new size.
-#[repr(C)]
-pub struct IPlugViewContentScaleSupportVtbl {
-    pub query_interface: unsafe extern "C" fn(
-        this: *mut FUnknown,
-        iid: *const Tuid,
-        obj: *mut *mut c_void,
-    ) -> Tresult,
-    pub add_ref: unsafe extern "C" fn(this: *mut FUnknown) -> u32,
-    pub release: unsafe extern "C" fn(this: *mut FUnknown) -> u32,
-    pub set_content_scale_factor: unsafe extern "C" fn(this: *mut FUnknown, factor: f32) -> Tresult,
 }
 
 /// `IPlugFrame`: the host's side of an embedded view. A view asks it for a

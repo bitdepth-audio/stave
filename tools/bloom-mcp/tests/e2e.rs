@@ -89,8 +89,7 @@ fn bloom_bin() -> PathBuf {
     if let Some(p) = std::env::var_os("BLOOM_BIN") {
         return PathBuf::from(p);
     }
-    let here = Path::new(env!("CARGO_BIN_EXE_bloom-mcp"))
-        .with_file_name(format!("bitdepth{}", std::env::consts::EXE_SUFFIX));
+    let here = Path::new(env!("CARGO_BIN_EXE_bloom-mcp")).with_file_name("bitdepth");
     assert!(
         here.is_file(),
         "no Bloom at {} — run `cargo build -p bitdepth-daw` first, or set BLOOM_BIN",

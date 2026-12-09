@@ -65,20 +65,8 @@ enum PreviewState {
     Playing {
         voice: Arc<Voice>,
         #[cfg(not(target_arch = "wasm32"))]
-        stream: Stream,
+        _stream: Stream,
     },
-}
-
-impl PreviewState {
-    /// The device the preview plays on went away: its stream is silent
-    /// for good and the file will never end.
-    fn lost(&self) -> bool {
-        #[cfg(not(target_arch = "wasm32"))]
-        if let PreviewState::Playing { stream, .. } = self {
-            return !stream.is_alive();
-        }
-        false
-    }
 }
 
 #[derive(Default)]
@@ -114,13 +102,13 @@ impl Preview {
     }
 
     /// Once a frame: start a loaded file, follow the level, and close the
-    /// stream when the file ends or its device goes away. Returns an error to show.
+    /// stream when the file ends. Returns an error to show.
     pub fn poll(&mut self, s: &Snapshot, level_db: f32) -> Option<String> {
         let level = gain(level_db) * gain(s.main_db);
         match &self.state {
             PreviewState::Playing { voice, .. } => {
                 voice.gain.store(level.to_bits(), Relaxed);
-                if voice.done.load(Relaxed) || self.state.lost() {
+                if voice.done.load(Relaxed) {
                     self.stop();
                 }
                 None
@@ -166,7 +154,7 @@ impl Preview {
                 sample_rate: Some(s.device.sample_rate),
                 buffer_frames: s.device.buffer_frames,
             };
-            let stream = Stream::open(config, move |io| {
+            let _stream = Stream::open(config, move |io| {
                 let frames = io.frames();
                 let at = v.at.load(Relaxed);
                 let (_, mut outs) = io.split();
@@ -180,7 +168,7 @@ impl Preview {
                 v.advance(at, frames);
             })
             .map_err(|e| format!("could not start the preview: {e}"))?;
-            self.state = PreviewState::Playing { voice, stream };
+            self.state = PreviewState::Playing { voice, _stream };
         }
         #[cfg(target_arch = "wasm32")]
         let _ = (channels, s, level);

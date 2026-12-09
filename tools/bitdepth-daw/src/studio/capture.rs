@@ -190,13 +190,14 @@ fn analyse(
     Ok((dir, summary))
 }
 
-/// Local date and time to the minute for folder names: "2026-11-29 14.22".
+/// Local date and time for folder names, without a date crate.
 fn chrono_stamp() -> String {
-    let s = crate::projects::backup::stamp();
-    match (s.get(..10), s.get(11..13), s.get(13..15)) {
-        (Some(date), Some(hour), Some(minute)) => format!("{date} {hour}.{minute}"),
-        _ => "now".into(),
-    }
+    std::process::Command::new("date")
+        .arg("+%Y-%m-%d %H.%M")
+        .output()
+        .ok()
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .map_or_else(|| "now".into(), |s| s.trim().to_string())
 }
 
 #[cfg(target_arch = "wasm32")]

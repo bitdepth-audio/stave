@@ -5,7 +5,7 @@
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
-use std::process::Stdio;
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::job::Stop;
@@ -77,7 +77,7 @@ pub fn stream(
     mut line: impl FnMut(&str),
 ) -> Result<(), String> {
     let file = BodyFile::new(body)?;
-    let mut child = crate::console::quiet(CURL)
+    let mut child = Command::new(CURL)
         .args([
             "-sS",
             "-N",
@@ -152,7 +152,7 @@ fn curl_error(url: &str, stderr: &str) -> String {
 /// A plain request to Bloom's own API (nothing secret): the response
 /// body, whatever its status (errors explain themselves there).
 pub fn call(method: &str, url: &str, body: Option<&str>) -> Result<String, String> {
-    let mut cmd = crate::console::quiet(CURL);
+    let mut cmd = Command::new(CURL);
     cmd.args(["-sS", "--max-time", "300", "-X", method]);
     if body.is_some() {
         cmd.args([

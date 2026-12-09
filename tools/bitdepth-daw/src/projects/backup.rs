@@ -74,19 +74,22 @@ pub(crate) fn stamp() -> String {
     )
 }
 
-/// The local time now as "2026-11-29 142233.120".
+/// The time now as "2026-11-29 142233.120", in UTC: there is no
+/// `localtime_r` here.
 #[cfg(windows)]
 pub(crate) fn stamp() -> String {
-    use windows_sys::Win32::System::SystemInformation::GetLocalTime;
-    // SAFETY: GetLocalTime fills the SYSTEMTIME it is given; zeroed is a valid one.
-    let t = unsafe {
-        let mut t: windows_sys::Win32::Foundation::SYSTEMTIME = std::mem::zeroed();
-        GetLocalTime(&mut t);
-        t
-    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
+    // "2026-11-29 14:22:33 UTC"
+    let utc = crate::crash::utc(now.as_secs());
     format!(
-        "{:04}-{:02}-{:02} {:02}{:02}{:02}.{:03}",
-        t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, t.wMilliseconds
+        "{} {}{}{}.{:03}",
+        &utc[..10],
+        &utc[11..13],
+        &utc[14..16],
+        &utc[17..19],
+        now.subsec_millis()
     )
 }
 
@@ -98,32 +101,6 @@ pub(crate) fn stamp() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_stamp_is_a_date_and_a_time_of_day_that_sort_as_text() {
-        let s = stamp();
-        let shape: String = s
-            .chars()
-            .map(|c| if c.is_ascii_digit() { '0' } else { c })
-            .collect();
-        assert_eq!(shape, "0000-00-00 000000.000", "{s}");
-        let field = |r: std::ops::Range<usize>| s[r].parse::<u32>().unwrap();
-        assert!(field(0..4) >= 2026 && (1..=12).contains(&field(5..7)) && field(11..13) < 24);
-        // Local time, not UTC: within a day of the clock, and on the same
-        // minute boundary as it for every time zone (offsets are whole
-        // quarter hours).
-        let utc_minute = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_secs()
-            / 60
-            % 15;
-        let local_minute = u64::from(field(13..15)) % 15;
-        assert!(
-            local_minute == utc_minute || local_minute == (utc_minute + 14) % 15,
-            "{s}"
-        );
-    }
 
     #[test]
     fn only_the_newest_ten_saves_are_kept() {

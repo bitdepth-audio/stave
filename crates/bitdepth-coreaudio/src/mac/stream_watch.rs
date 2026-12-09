@@ -3,11 +3,11 @@
 
 use super::devices::{device_alive, nominal_rate};
 use super::ffi::hal::*;
+use super::io_proc::Shared;
 use super::listener::PropertyListener;
 use crate::device_event::DeviceEvent;
 use crate::device_info::{same_rate, DeviceId};
 use crate::error::Result;
-use crate::stream_state::StreamState;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
@@ -21,7 +21,7 @@ pub(crate) fn watch(
     alive: &[DeviceId],
     clock: &[DeviceId],
     rate: f64,
-    shared: &Arc<StreamState>,
+    shared: &Arc<Shared>,
 ) -> Result<Vec<PropertyListener>> {
     let mut listeners = Vec::with_capacity(alive.len() + clock.len());
     for &id in alive {

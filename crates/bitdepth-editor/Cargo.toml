@@ -6,30 +6,19 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 rust-version.workspace = true
-description = "Embed hosted plugins' own editors (VST3, CLAP) in an app window (macOS, Windows)"
+description = "Embed hosted plugins' own editors (VST3, CLAP) in an app window (macOS)"
 publish = false
 
 [dependencies]
 stave-vst3-sys.workspace = true
 # The CLAP ABI stave-host's clack is written against (`clap.gui`).
 clap-sys = "0.5"
-# eframe 0.27's window handle: the parent NSView or HWND.
+# eframe 0.27's window handle: the parent NSView.
 raw-window-handle = "0.6"
 
-# The child windows an editor sits in (windows/win32.rs).
-[target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_UI_HiDpi", "Win32_UI_WindowsAndMessaging"] }
-
 [dev-dependencies]
-# Opens the real plugins the window tests embed.
+# Opens the real plugins the window test embeds.
 stave-host.workspace = true
-# A real stave plugin, built beside the tests: tests/embed_windows.rs
-# hosts its library as a VST3 and as a CLAP.
-stave-tilt-vst3 = { path = "../../examples/tilt" }
-
-# Reading the window tree back (tests/embed_windows.rs).
-[target.'cfg(windows)'.dev-dependencies]
-windows-sys = { version = "0.61", features = ["Win32_System_Threading"] }
 
 [lints]
 workspace = true

@@ -23,7 +23,7 @@ fn pump(st: &Shared, blocks: usize) {
         engine
     });
     while !audio.is_finished() {
-        crate::run_loop::service(Duration::from_millis(10));
+        crate::plugins::service_run_loop(Duration::from_millis(10));
     }
     lock(st)
         .rig

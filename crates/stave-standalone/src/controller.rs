@@ -238,7 +238,7 @@ impl Window {
         drop(self.midi.borrow_mut().take());
         let instance = self.instance.clone();
         let choice = self.settings.borrow().midi.clone();
-        match midi::open(&choice, self.name, move |m| instance.midi(m)) {
+        match midi::open(&choice, self.name, Box::new(move |m| instance.midi(m))) {
             Ok(input) => *self.midi.borrow_mut() = input,
             Err(e) => eprintln!("{}: MIDI: {e}", self.name),
         }

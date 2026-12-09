@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use bitdepth_coreaudio::{default_device, Driver, DriverStatus, StreamConfig};
-use bitdepth_daw::run_loop;
+use bitdepth_daw::plugins::service_run_loop;
 use bitdepth_engine::{
     AudioEngine, Engine, EngineConfig, ExecMode, Gain, GraphDesc, NodeId, ProcessContext,
     Processor, TransportCommand,
@@ -210,7 +210,7 @@ fn run() -> Result<(), String> {
 
     // Warm up and service CFRunLoop so plugins finish any async init.
     for _ in 0..10 {
-        run_loop::service(Duration::from_millis(50));
+        service_run_loop(Duration::from_millis(50));
         for c in &mut controls {
             c.poll();
         }
@@ -222,7 +222,7 @@ fn run() -> Result<(), String> {
     let start = Instant::now();
     let mut events = Vec::new();
     while start.elapsed().as_secs_f64() < a.seconds {
-        run_loop::service(Duration::from_millis(50).min(Duration::from_secs_f64(a.seconds)));
+        service_run_loop(Duration::from_millis(50).min(Duration::from_secs_f64(a.seconds)));
         for c in &mut controls {
             c.poll();
         }

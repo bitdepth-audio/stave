@@ -26,5 +26,5 @@ pub use devices::{default_device, device_alive, devices};
 pub use host_time::{host_time_now, host_time_to_nanos};
 pub use stream::Stream;
 pub use thread_policy::{set_realtime_policy, set_time_constraint};
-pub use worker_setup::current_worker_status;
+pub use worker_setup::{current_worker_status, WorkerStatus};
 pub use workgroup::{JoinToken, Workgroup};

@@ -4,8 +4,7 @@ use super::aggregate::{windows, Aggregate, Windows};
 use super::devices::{buffer_range, device_info};
 use super::ffi::hal::*;
 use super::format::ensure_float32;
-use super::host_time::host_time_now;
-use super::io_proc::{drop_state, io_proc, IoState};
+use super::io_proc::{drop_state, io_proc, IoState, Shared};
 use super::latency_query::direction_latency;
 use super::listener::{hal_notifications_on_own_thread, PropertyListener};
 use super::negotiate::{ensure_buffer, ensure_rate, RateGuard};
@@ -21,7 +20,6 @@ use crate::error::{Error, Result};
 use crate::io_context::IoContext;
 use crate::latency::Latencies;
 use crate::planar::Planar;
-use crate::stream_state::StreamState;
 use std::ffi::c_void;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, OnceLock};
@@ -41,7 +39,7 @@ pub struct Stream {
     state: *mut c_void,
     drop_state: unsafe fn(*mut c_void),
     started: bool,
-    shared: Arc<StreamState>,
+    shared: Arc<Shared>,
     /// Overload counter and device watch; removed before teardown.
     listeners: Vec<PropertyListener>,
     aggregate: Option<Aggregate>,
@@ -84,9 +82,6 @@ impl Stream {
         F: FnMut(&mut IoContext) + Send + 'static,
     {
         hal_notifications_on_own_thread();
-        // The IOProc converts its timestamps; the first conversion asks
-        // the kernel for the timebase, so it happens here.
-        host_time_now();
         let out = require(device_info(config.output)?, false)?;
         let input = match config.input {
             None => None,
@@ -131,7 +126,7 @@ impl Stream {
         let input_channels = input.as_ref().map_or(0, |i| i.input_channels) as usize;
         let output_channels = out.output_channels as usize;
         let capacity = buffer_range(device)?.max.max(frames) as usize;
-        let shared = Arc::new(StreamState::default());
+        let shared = Arc::new(Shared::default());
         let state = Box::new(IoState {
             callback,
             shared: shared.clone(),
@@ -238,7 +233,7 @@ impl Stream {
     /// silence and never calls the callback again. Drop it and open
     /// another.
     pub fn is_alive(&self) -> bool {
-        !self.shared.is_lost()
+        !self.shared.lost.load(Ordering::Acquire)
     }
 
     /// The oldest unpolled event about this stream's devices:

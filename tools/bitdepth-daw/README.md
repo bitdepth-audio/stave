@@ -32,10 +32,8 @@ is `bitdepth`; the app is `Bloom.app`.
   allocate on the audio thread, with parallel workers and device hot-plug
   (`crates/bitdepth-engine`, `crates/bitdepth-coreaudio`).
 - **HTTP API:** the studio serves a local JSON API on
-  `http://127.0.0.1:7350` (`--port` changes it; `--port 0` takes a free
-  port, and the line `Bloom engine API at http://127.0.0.1:PORT`, printed
-  once the API answers, says which). Everything the window does can be
-  driven from it.
+  `http://127.0.0.1:7350` (`--port` changes it). Everything the window
+  does can be driven from it.
 - **Headless:** `--headless` runs the studio without a window, and
   `--no-audio` without an audio device (silent; offline renders still
   work).
@@ -74,28 +72,6 @@ To build `Bloom.app` (ad-hoc signed, in `build/`):
 scripts/bundle-bitdepth-app.sh            # → build/Bloom.app
 scripts/bundle-bitdepth-app.sh --open     # … and launch it
 ```
-
-On Windows (under Git Bash) the download is a zip of `Bloom.exe`,
-`bloom-mcp.exe` and the license, with no installer:
-
-```sh
-scripts/ship/windows-zip.sh               # → build/Bloom-<version>-windows-x86_64.zip
-```
-
-`scripts\ship\windows-verify.ps1 -Zip <that zip>` (PowerShell) unzips it
-and checks the `Bloom.exe` inside end to end.
-
-`Bloom.exe` is a GUI program: double-clicking it opens no console
-window, and started from a terminal it prints there (`--help`,
-`devices`, a headless run). cmd and PowerShell do not wait for a GUI
-program: the prompt returns at once, Bloom's output lands after it, and
-its exit code is not the shell's. To wait for it and get its exit code,
-start it with `start /wait Bloom.exe open --headless` in cmd (then
-`%errorlevel%`), or give it a pipe (`Bloom.exe --help | Out-Host` in
-PowerShell; a script or Git Bash does already). A headless run started
-from a terminal is still one of that terminal's programs: a Ctrl+C the
-terminal sends them ends it. Where the terminal keeps the key to itself,
-stop it with `taskkill /im Bloom.exe`.
 
 The MCP server builds the same way: `cargo build --release -p bloom-mcp`
 gives `target/release/bloom-mcp`.

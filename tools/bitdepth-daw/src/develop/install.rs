@@ -37,7 +37,7 @@ pub fn support() -> PathBuf {
 
 /// The user's VST3 folder.
 pub fn vst3_dir() -> PathBuf {
-    bitdepth_plugins::user_folder(bitdepth_plugins::Format::Vst3).unwrap_or_default()
+    crate::projects::home().join("Library/Audio/Plug-Ins/VST3")
 }
 
 /// The bundles a development build replaced, by file name: an app update

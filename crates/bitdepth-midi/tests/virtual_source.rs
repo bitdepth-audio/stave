@@ -1,15 +1,11 @@
-//! Loopback through the system's MIDI: virtual sources → `Input` →
-//! `Receiver`. One test, so the phases run in a fixed order in one
-//! process.
+//! Loopback through CoreMIDI: virtual sources → `Input` → `Receiver`.
 //!
-//! macOS needs a running MIDI server (any logged-in session; also CI
-//! runners). Linux needs the ALSA sequencer (`/dev/snd/seq`, the
-//! `snd-seq` module): where it is absent the test passes vacuously,
-//! unless `STAVE_REQUIRE_ALSA_SEQ` is set (CI sets it, so a missing
-//! sequencer fails there). Windows cannot publish a source (see
-//! `VirtualSource`).
+//! Needs a running MIDI server (any logged-in macOS session; also CI
+//! runners). Virtual sources need nothing special: `MIDISourceCreate`
+//! on any client, `MIDIReceived` to send. One test, so the phases run in
+//! a fixed order in one process.
 
-#![cfg(any(target_os = "macos", target_os = "linux"))]
+#![cfg(target_os = "macos")]
 
 use std::time::{Duration, Instant};
 
@@ -54,24 +50,8 @@ fn collect_quick(rx: &mut Receiver, source: u32) -> Vec<Message> {
     got
 }
 
-/// Whether the system's MIDI is there to loop through.
-fn midi_present() -> bool {
-    if cfg!(target_os = "macos") || std::path::Path::new("/dev/snd/seq").exists() {
-        return true;
-    }
-    assert!(
-        std::env::var_os("STAVE_REQUIRE_ALSA_SEQ").is_none(),
-        "STAVE_REQUIRE_ALSA_SEQ is set but /dev/snd/seq is not there"
-    );
-    eprintln!("no /dev/snd/seq: the MIDI loopback test passes vacuously");
-    false
-}
-
 #[test]
 fn notes_arrive_from_existing_and_hot_plugged_sources() {
-    if !midi_present() {
-        return;
-    }
     let (input, mut rx) = Input::open().expect("open input");
     let early = VirtualSource::new("bitdepth-midi test A").expect("virtual source");
     assert!(sources()

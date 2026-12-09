@@ -9,9 +9,8 @@ use std::sync::Arc;
 /// thread is worker 0 and is the device layer's own) before it takes any
 /// work, and again before its next block after
 /// [`AudioEngine::rehook`](crate::AudioEngine::rehook) installs new hooks.
-/// The device layer uses it to make the worker realtime: on macOS the
-/// Mach time-constraint policy and the device's workgroup (leaving the
-/// previous one first), on Windows and Linux the host's realtime priority.
+/// The CoreAudio layer uses it to set the Mach time-constraint policy and
+/// join the device's workgroup (leaving the previous one first).
 #[derive(Clone)]
 pub struct ThreadHooks {
     pub on_worker_start: Arc<dyn Fn(usize) + Send + Sync>,

@@ -32,7 +32,7 @@ usage: bloom-mcp [--port N] [--launch-port N] [--attach] [--bloom PATH] [--profi
   --bloom PATH     the Bloom binary to start (default: the app this ships in,
                    /Applications/Bloom.app, then a development build)
   --profile DIR    the headless Bloom's settings folder
-                   (default: Headless in Bloom's settings folder)
+                   (default ~/Library/Application Support/Bitdepth/Headless)
   --with-audio     let the headless Bloom open the Mac's audio device (default: none)
   --print-config   print the settings that add this server to Claude Desktop and Claude Code
 ";

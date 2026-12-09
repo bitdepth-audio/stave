@@ -66,21 +66,10 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSCell", "NSEvent", "NSMenu", "NSMenuItem", "NSResponder", "NSWindow"] }
 
 # Windows: the atomic save's write-through rename, process liveness for
-# spool sweeping, the top bar's process CPU time, the local time in
-# backup names, the terminal a windowed program prints to and the
-# message queue a windowless run serves plugins from.
+# spool sweeping and the top bar's process CPU time.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Threading"] }
 
 [dev-dependencies]
 # The sequencer's blocks never allocate (tests/sequencer_blocks.rs).
 assert_no_alloc = "1.1"
-# A real stave plugin, built beside the tests: tests/headless.rs installs
-# its library as a VST3 and a CLAP and hosts both through the binary.
-stave-tilt-vst3 = { path = "../../examples/tilt" }
-
-# Windows reading the executable's resources back (tests/windows_exe.rs)
-# and a plugin editor's windows and drawing (tests/editor_windows.rs,
-# through bitdepth-editor's test support).
-[target.'cfg(windows)'.dev-dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Graphics_Gdi", "Win32_Security", "Win32_System_LibraryLoader", "Win32_UI_HiDpi"] }

@@ -1,8 +1,4 @@
-//! Reported IO latency per direction, fixed for the life of a stream.
-//!
-//! The fields are named for the HAL's properties, which macOS reports.
-//! On Windows and Linux they hold what the stream measured as it opened
-//! (the `host` module says how); the sum means the same.
+//! Reported IO latency per direction.
 //!
 //! Apple's HAL timing: `IOProc time + safety offset + buffer + device
 //! latency (+ stream latency) = DAC time` for output, mirrored for input.
@@ -14,16 +10,13 @@
 /// One direction's latency, all in frames at the stream's rate.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DirectionLatency {
-    /// macOS: `kAudioDevicePropertyLatency` for this scope. Windows,
-    /// Linux: what the host's timestamps add to the block.
+    /// `kAudioDevicePropertyLatency` for this scope.
     pub device: u32,
-    /// macOS: `kAudioDevicePropertySafetyOffset` for this scope.
-    /// Windows, Linux: the cushion the input's ring is held at.
+    /// `kAudioDevicePropertySafetyOffset` for this scope.
     pub safety_offset: u32,
-    /// The IO buffer (Windows, Linux: the device's own block).
+    /// The IO buffer.
     pub buffer: u32,
-    /// macOS: `kAudioStreamPropertyLatency` of the scope's first
-    /// stream. Windows, Linux: 0.
+    /// `kAudioStreamPropertyLatency` of the scope's first stream.
     pub stream: u32,
 }
 

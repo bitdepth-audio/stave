@@ -5,49 +5,35 @@ use eframe::egui::Context;
 
 /// macOS's symbols font (under 1 MB), present on every Mac.
 #[cfg(target_os = "macos")]
-fn symbols() -> Option<std::path::PathBuf> {
-    Some("/System/Library/Fonts/Apple Symbols.ttf".into())
-}
-
-/// Segoe UI Symbol (about 2 MB), part of every Windows since 7.
-#[cfg(windows)]
-fn symbols() -> Option<std::path::PathBuf> {
-    let windows = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
-    Some(
-        std::path::Path::new(&windows)
-            .join("Fonts")
-            .join("seguisym.ttf"),
-    )
-}
-
-/// No symbols font is part of every other system.
-#[cfg(not(any(target_os = "macos", windows)))]
-fn symbols() -> Option<std::path::PathBuf> {
-    None
-}
+const SYMBOLS: &str = "/System/Library/Fonts/Apple Symbols.ttf";
 
 /// Add the system symbols font after egui's own fonts in every family, so
 /// it only supplies glyphs they lack. Without the file nothing changes.
 pub fn install(ctx: &Context) {
-    use eframe::egui::{FontData, FontDefinitions, FontFamily};
-    let Some(bytes) = symbols().and_then(|path| std::fs::read(path).ok()) else {
-        return;
-    };
-    let mut fonts = FontDefinitions::default();
-    fonts
-        .font_data
-        .insert("symbols".into(), FontData::from_owned(bytes));
-    for family in [FontFamily::Proportional, FontFamily::Monospace] {
+    #[cfg(target_os = "macos")]
+    {
+        use eframe::egui::{FontData, FontDefinitions, FontFamily};
+        let Ok(bytes) = std::fs::read(SYMBOLS) else {
+            return;
+        };
+        let mut fonts = FontDefinitions::default();
         fonts
-            .families
-            .entry(family)
-            .or_default()
-            .push("symbols".into());
+            .font_data
+            .insert("symbols".into(), FontData::from_owned(bytes));
+        for family in [FontFamily::Proportional, FontFamily::Monospace] {
+            fonts
+                .families
+                .entry(family)
+                .or_default()
+                .push("symbols".into());
+        }
+        ctx.set_fonts(fonts);
     }
-    ctx.set_fonts(fonts);
+    #[cfg(not(target_os = "macos"))]
+    let _ = ctx;
 }
 
-#[cfg(all(test, any(target_os = "macos", windows)))]
+#[cfg(all(test, target_os = "macos"))]
 mod tests {
     use eframe::egui::Context;
 

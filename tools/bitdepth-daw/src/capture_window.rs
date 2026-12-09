@@ -103,7 +103,7 @@ impl CaptureWindow {
                 if let (Some(dir), Some(summary)) = (&state.saved, &state.summary) {
                     ui.label(RichText::new(summary).color(FG));
                     if ui.link(RichText::new(dir).small()).on_hover_text("Show in Finder").clicked() {
-                        let _ = crate::finder::reveal(std::path::Path::new(dir));
+                        let _ = std::process::Command::new("open").arg("-R").arg(dir).spawn();
                     }
                 }
                 if let Some(e) = &state.error {

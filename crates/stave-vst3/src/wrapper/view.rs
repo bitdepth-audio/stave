@@ -6,10 +6,6 @@
 //! connection's descriptor and a repaint timer, each a small COM object
 //! inside the box that pumps the view; `removed` unregisters them.
 //!
-//! Where sizes are device pixels (Windows, Linux) the view also answers
-//! `IPlugViewContentScaleSupport`: the host says the pixels per point,
-//! the view paints at it and asks its frame for the new size.
-//!
 //! Lifetime: `createView` returns a fresh `EditorBox` with one reference,
 //! which itself holds one reference on the `Instance`; `sv_release` at
 //! zero frees the box and then drops that instance reference. Every
@@ -49,20 +45,8 @@ pub struct EditorBox<P: Vst3Export> {
     /// The host's `IPlugFrame` (`setFrame`), unowned: valid until the
     /// next `setFrame` (SDK).
     frame: Cell<*mut FUnknown>,
-    #[cfg(not(target_os = "macos"))]
-    content_scale: content_scale::Link,
     #[cfg(all(unix, not(target_os = "macos")))]
     run_loop: run_loop::Link,
-}
-
-/// One more interface of a view's box: a COM object inside the box
-/// whose references are the view's own.
-#[cfg(not(target_os = "macos"))]
-#[repr(C)]
-struct Handler {
-    vtbl: *const c_void,
-    /// The box it belongs to.
-    owner: *mut FUnknown,
 }
 
 /// The platform type a view attaches to (`isPlatformTypeSupported`).
@@ -141,17 +125,9 @@ pub(super) fn new_view<P: Vst3Export>(
         inst: inst_ptr,
         view,
         frame: Cell::new(ptr::null_mut()),
-        #[cfg(not(target_os = "macos"))]
-        content_scale: content_scale::Link::new::<P>(),
         #[cfg(all(unix, not(target_os = "macos")))]
         run_loop: run_loop::Link::new::<P>(),
     }));
-    #[cfg(not(target_os = "macos"))]
-    // SAFETY: `raw` is the live box just made; its interface points back
-    // at it, and the box never moves.
-    unsafe {
-        content_scale::Link::bind(raw)
-    };
     #[cfg(all(unix, not(target_os = "macos")))]
     // SAFETY: `raw` is the live box just made; its handlers point back at
     // it, and the box never moves.
@@ -176,19 +152,11 @@ pub(super) unsafe extern "C" fn sv_query_interface<P: Vst3Export>(
         *obj = this.cast();
         // SAFETY: `this` is a live view (host contract).
         unsafe { sv_add_ref::<P>(this) };
-        return K_RESULT_OK;
+        K_RESULT_OK
+    } else {
+        *obj = ptr::null_mut();
+        K_NO_INTERFACE
     }
-    #[cfg(not(target_os = "macos"))]
-    if requested == IID_IPLUG_VIEW_CONTENT_SCALE_SUPPORT {
-        // SAFETY: `this` is a live view (host contract).
-        unsafe {
-            *obj = view_box::<P>(this).content_scale.as_unknown().cast();
-            sv_add_ref::<P>(this);
-        }
-        return K_RESULT_OK;
-    }
-    *obj = ptr::null_mut();
-    K_NO_INTERFACE
 }
 
 pub(super) unsafe extern "C" fn sv_add_ref<P: Vst3Export>(this: *mut FUnknown) -> u32 {
@@ -425,129 +393,6 @@ pub(super) const fn build_view_vtbl<P: Vst3Export>() -> IPlugViewVtbl {
     }
 }
 
-/// `IPlugViewContentScaleSupport` (Windows and Linux, where a view is
-/// sized in device pixels): the host says the pixels per point, the
-/// view paints at it, and the frame is asked for the size that makes.
-#[cfg(not(target_os = "macos"))]
-mod content_scale {
-    use super::*;
-
-    /// The interface object and its vtable (by value: no per-plugin
-    /// statics).
-    pub(in crate::wrapper) struct Link {
-        object: Handler,
-        vtbl: IPlugViewContentScaleSupportVtbl,
-    }
-
-    impl Link {
-        pub(super) fn new<P: Vst3Export>() -> Self {
-            Link {
-                object: Handler {
-                    vtbl: ptr::null(),
-                    owner: ptr::null_mut(),
-                },
-                vtbl: IPlugViewContentScaleSupportVtbl {
-                    query_interface: query_interface::<P>,
-                    add_ref: add_ref::<P>,
-                    release: release::<P>,
-                    set_content_scale_factor: set_content_scale_factor::<P>,
-                },
-            }
-        }
-
-        /// Point the object at its vtable and its box.
-        ///
-        /// # Safety
-        /// `editor` is a live box, not yet shared with the host.
-        pub(super) unsafe fn bind<P: Vst3Export>(editor: *mut EditorBox<P>) {
-            // SAFETY: this function's contract: we hold the only pointer.
-            let link = unsafe { &mut (*editor).content_scale };
-            link.object.vtbl = ptr::addr_of!(link.vtbl).cast();
-            link.object.owner = editor.cast();
-        }
-
-        /// The interface pointer a host is handed.
-        pub(super) fn as_unknown(&self) -> *mut FUnknown {
-            ptr::addr_of!(self.object).cast_mut().cast()
-        }
-    }
-
-    /// The view an interface pointer belongs to.
-    ///
-    /// # Safety
-    /// `this` is a live box's content-scale interface.
-    unsafe fn owner(this: *mut FUnknown) -> *mut FUnknown {
-        // SAFETY: this function's contract; `owner` is the box (`bind`).
-        unsafe { (*this.cast::<Handler>()).owner }
-    }
-
-    unsafe extern "C" fn query_interface<P: Vst3Export>(
-        this: *mut FUnknown,
-        iid: *const Tuid,
-        obj: *mut *mut c_void,
-    ) -> Tresult {
-        // SAFETY: host contract: `this` is a live interface of a view,
-        // which answers for all of its interfaces.
-        unsafe { sv_query_interface::<P>(owner(this), iid, obj) }
-    }
-
-    unsafe extern "C" fn add_ref<P: Vst3Export>(this: *mut FUnknown) -> u32 {
-        // SAFETY: host contract: a live interface; its references are
-        // its view's.
-        unsafe { sv_add_ref::<P>(owner(this)) }
-    }
-
-    unsafe extern "C" fn release<P: Vst3Export>(this: *mut FUnknown) -> u32 {
-        // SAFETY: as in `add_ref`.
-        unsafe { sv_release::<P>(owner(this)) }
-    }
-
-    unsafe extern "C" fn set_content_scale_factor<P: Vst3Export>(
-        this: *mut FUnknown,
-        factor: f32,
-    ) -> Tresult {
-        // SAFETY: host contract: a live interface of a live view.
-        let (view, inst) = unsafe { (owner(this), view_instance::<P>(owner(this))) };
-        let resized = inst.guarded(
-            "IPlugViewContentScaleSupport::setContentScaleFactor",
-            || None,
-            || {
-                if !factor.is_finite() || factor <= 0.0 {
-                    return None;
-                }
-                // SAFETY: as in `sv_attached`: view calls are main-thread
-                // only, so this `&mut` is unique.
-                let editor = unsafe { &mut *view.cast::<EditorBox<P>>() };
-                editor.view.set_scale(f64::from(factor));
-                let (w, h) = host_size(&editor.view);
-                Some((
-                    editor.frame.get(),
-                    ViewRect {
-                        left: 0,
-                        top: 0,
-                        right: w,
-                        bottom: h,
-                    },
-                ))
-            },
-        );
-        let Some((frame, mut size)) = resized else {
-            return K_INVALID_ARGUMENT;
-        };
-        if !frame.is_null() {
-            // Outside the guard: the host answers by calling the view
-            // back (`onSize`, `getSize`).
-            // SAFETY: the host's live frame (until the next `setFrame`);
-            // `view` is the live `IPlugView` asking.
-            unsafe {
-                let frame_vtbl = &*(*frame).vtbl.cast::<IPlugFrameVtbl>();
-                (frame_vtbl.resize_view)(frame, view, &mut size);
-            }
-        }
-        K_RESULT_OK
-    }
-}
-
 /// The Linux view on the host's `IRunLoop`: two COM objects inside the
 /// view's box — an `IEventHandler` for the display connection's
 /// descriptor and an `ITimerHandler` for repaints — whose references are
@@ -562,6 +407,13 @@ mod run_loop {
 
     /// Repaint and input latency: about 60 Hz.
     const PERIOD_MS: u64 = 16;
+
+    /// One handler object: its vtable, and the box it belongs to.
+    #[repr(C)]
+    pub(super) struct Handler {
+        vtbl: *const c_void,
+        owner: *mut FUnknown,
+    }
 
     /// The handlers, their vtables (by value: no per-plugin statics), and
     /// the run loop while joined (one reference, from queryInterface).

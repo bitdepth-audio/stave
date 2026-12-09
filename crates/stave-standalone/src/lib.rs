@@ -10,7 +10,7 @@
 //! session     the plugin instance on stave-core's runtime (as a format
 //!             wrapper runs it), behind the erased `Instance`
 //! audio       cpal: devices, rate, buffer; input FIFO; the callback
-//! midi        stave-midi's input, from the sources the settings choose
+//! midi/       MIDI input on CoreMIDI, WinMM, the ALSA sequencer
 //! controller  the window's Controller: plugin params + audio settings
 //! settings    settings.txt + state.bin in the per-user settings folder
 //! ```

@@ -91,28 +91,17 @@ pub(crate) fn fallback(
     })
 }
 
-/// A configuration the devices may accept after they refused `cfg`
-/// with `err`: the output's own rate; then, if it is the input that
-/// cannot run at that rate, no input (one clock drives both, and nothing
-/// resamples); or the nearest buffer size the device supports. Each
-/// step gives something up for good, so a run of them ends.
+/// A configuration the device may accept after it refused `cfg` with
+/// `err`: the device's own rate, or the nearest buffer size it supports.
 pub(crate) fn adjust(cfg: &StreamConfig, err: &Error) -> Option<StreamConfig> {
     match err {
-        Error::SampleRateUnsupported { device, .. }
-        | Error::SampleRateNotApplied { device, .. } => {
-            if cfg.sample_rate.is_some() {
-                Some(StreamConfig {
-                    sample_rate: None,
-                    ..*cfg
-                })
-            } else if cfg.input == Some(*device) {
-                Some(StreamConfig {
-                    input: None,
-                    ..*cfg
-                })
-            } else {
-                None
-            }
+        Error::SampleRateUnsupported { .. } | Error::SampleRateNotApplied { .. }
+            if cfg.sample_rate.is_some() =>
+        {
+            Some(StreamConfig {
+                sample_rate: None,
+                ..*cfg
+            })
         }
         Error::BufferSizeOutOfRange { min, max, .. } => {
             let frames = cfg.buffer_frames.clamp(*min, *max);
@@ -264,7 +253,6 @@ mod tests {
             ..cfg()
         };
         assert_eq!(adjust(&no_rate, &rate_err), None);
-        assert_eq!(adjust(&cfg(), &rate_err).unwrap().input, Some(IN));
         let buf_err = Error::BufferSizeOutOfRange {
             device: OUT,
             requested: 64,
@@ -273,82 +261,5 @@ mod tests {
         };
         assert_eq!(adjust(&cfg(), &buf_err).unwrap().buffer_frames, 128);
         assert_eq!(adjust(&cfg(), &Error::NotRunning), None);
-    }
-
-    /// A 16 kHz microphone beside 48 kHz speakers, as WASAPI shared mode
-    /// has them: each endpoint runs at its own mix rate and no other.
-    #[test]
-    fn an_input_that_cannot_run_at_the_outputs_rate_is_dropped() {
-        let refused = |device| Error::SampleRateUnsupported {
-            device,
-            requested: 48_000.0,
-            available: vec![(16_000.0, 16_000.0)],
-        };
-        // A rate that was asked for goes first: the output's own may suit both.
-        let own = adjust(&cfg(), &refused(IN)).unwrap();
-        assert_eq!((own.sample_rate, own.input), (None, Some(IN)));
-        // Refused again at the output's own rate, the input goes.
-        let alone = adjust(&own, &refused(IN)).unwrap();
-        assert_eq!(
-            alone,
-            StreamConfig {
-                input: None,
-                sample_rate: None,
-                ..cfg()
-            }
-        );
-        // And then nothing is left to give up.
-        assert_eq!(adjust(&alone, &refused(OUT)), None);
-        assert_eq!(adjust(&alone, &refused(IN)), None);
-        // The output refusing its own rate is not the input's doing.
-        assert_eq!(adjust(&own, &refused(OUT)), None);
-        // A rate that was set and did not take is the same refusal.
-        let unapplied = Error::SampleRateNotApplied {
-            device: IN,
-            requested: 48_000.0,
-            actual: 44_100.0,
-        };
-        assert_eq!(adjust(&own, &unapplied), Some(alone));
-        // One device serving both directions, whose input side refuses.
-        let one = StreamConfig {
-            input: Some(OUT),
-            sample_rate: None,
-            ..cfg()
-        };
-        assert_eq!(adjust(&one, &refused(OUT)).unwrap().input, None);
-    }
-
-    #[test]
-    fn adjusting_ends_whatever_the_devices_refuse() {
-        let errors = [
-            Error::SampleRateUnsupported {
-                device: IN,
-                requested: 48_000.0,
-                available: Vec::new(),
-            },
-            Error::SampleRateNotApplied {
-                device: OUT,
-                requested: 48_000.0,
-                actual: 44_100.0,
-            },
-            Error::BufferSizeOutOfRange {
-                device: OUT,
-                requested: 64,
-                min: 128,
-                max: 4096,
-            },
-        ];
-        // Whichever error each attempt meets, there is no fourth adjustment.
-        for first in &errors {
-            for second in &errors {
-                for third in &errors {
-                    let mut config = Some(cfg());
-                    for error in [first, second, third, first, second, third] {
-                        config = config.and_then(|c| adjust(&c, error));
-                    }
-                    assert_eq!(config, None, "{first:?}, {second:?}, {third:?}");
-                }
-            }
-        }
     }
 }

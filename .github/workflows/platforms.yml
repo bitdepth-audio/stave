@@ -63,8 +63,7 @@ jobs:
   test:
     # Every target builds (bins, examples, benches); every test runs —
     # the X11 shell's in a real window on Xvfb (STAVE_REQUIRE_DISPLAY
-    # makes a missing server a failure, not a skip), the MIDI loopbacks
-    # through the ALSA sequencer. A shard is a group of
+    # makes a missing server a failure, not a skip). A shard is a group of
     # packages (scripts/ci-shard.py): it builds and tests only those.
     name: build + test (${{ matrix.os }}, ${{ matrix.group }})
     needs: changes
@@ -125,24 +124,6 @@ jobs:
         run: |
           # shellcheck disable=SC2086
           cargo build --all-targets --locked $PACKAGES
-      # The MIDI loopback tests (stave-midi's and stave-standalone's in
-      # `rest`, bitdepth-midi's in `bloom`) go through the ALSA sequencer,
-      # a kernel module. Where the runner's kernel has it, a missing
-      # sequencer is then a failure (STAVE_REQUIRE_ALSA_SEQ); where its
-      # image ships no such module the tests skip, and this step says so.
-      - name: ALSA sequencer
-        if: runner.os == 'Linux' && (matrix.group == 'bloom' || matrix.group == 'rest') && env.PACKAGES != ''
-        run: |
-          sudo modprobe snd-seq 2>/dev/null \
-            || { sudo apt-get install -y -qq --no-install-recommends "linux-modules-extra-$(uname -r)" && sudo modprobe snd-seq; } \
-            || true
-          if [[ -e /dev/snd/seq ]]; then
-            sudo chmod a+rw /dev/snd/seq
-            echo STAVE_REQUIRE_ALSA_SEQ=1 >> "$GITHUB_ENV"
-          else
-            echo "::warning::no ALSA sequencer for kernel $(uname -r): the MIDI loopback tests skip"
-            apt-cache search --names-only "linux-modules.*$(uname -r | sed 's/-[a-z]*$//')" || true
-          fi
       - name: cargo nextest run
         if: env.PACKAGES != ''
         run: |
@@ -158,13 +139,6 @@ jobs:
         run: |
           # shellcheck disable=SC2086
           cargo test --doc --locked $LIB_PACKAGES
-      # Bloom's audio backend on a sound server with no hardware: a tone
-      # played through ALSA must come back from a null sink's monitor.
-      - name: Audio loopback (PulseAudio null sink)
-        if: runner.os == 'Linux' && matrix.group == 'bloom' && contains(env.PACKAGES, 'bitdepth-coreaudio')
-        run: |
-          sudo apt-get install -y -qq --no-install-recommends pulseaudio pulseaudio-utils libasound2-plugins alsa-utils
-          scripts/ci-audio-loopback.sh
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

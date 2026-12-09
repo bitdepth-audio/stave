@@ -559,12 +559,7 @@ impl Dock {
             slot.face = FaceState::Faceless;
             return Ok(());
         };
-        // SAFETY: main thread (the window's frame); the owner comes from a
-        // loaded insert's control, which the plugin host keeps alive past
-        // this editor (the dock closes an editor the frame its insert
-        // leaves the session, the host drops a removed control seconds
-        // later); the parent is this frame's window.
-        match unsafe { open(owner, parent) } {
+        match open(owner, parent) {
             Ok(e) => {
                 slot.face = FaceState::Open(e);
                 Ok(())
@@ -592,18 +587,12 @@ fn preset_popup(uid: u32) -> egui::Id {
     egui::Id::new(("dock-preset-popup", uid))
 }
 
-/// A plugin's own editor from `owner`, embedded in the window `parent`
-/// (`bitdepth_editor::parent_view`).
-///
-/// # Safety
-/// Main thread; `owner` comes from a loaded insert's control and
-/// `parent` is the live window's, both outliving the editor.
 #[cfg(not(target_arch = "wasm32"))]
-unsafe fn open(
-    owner: EditorOwner,
-    parent: *mut c_void,
-) -> Result<Editor, bitdepth_editor::EditorError> {
-    // SAFETY: the caller's contract.
+fn open(owner: EditorOwner, parent: *mut c_void) -> Result<Editor, bitdepth_editor::EditorError> {
+    // SAFETY: main thread; the owner comes from a loaded insert's control,
+    // which the plugin host keeps alive past this editor (the dock closes
+    // an editor the frame its insert leaves the session, the host drops a
+    // removed control seconds later).
     unsafe {
         match owner {
             EditorOwner::Vst3(o) => Editor::open_vst3(o, parent),

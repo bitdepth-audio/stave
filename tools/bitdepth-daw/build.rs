@@ -4,36 +4,9 @@
 //! again whenever any file in the tree changes). Git is only read:
 //! `--no-optional-locks` keeps it from rewriting anything this script
 //! watches, which made every second cargo call rebuild the crate.
-//!
-//! For Windows (MSVC) the binary also gets its icon and version
-//! information (`windows/resource.rs`).
 
 use std::path::PathBuf;
 use std::process::Command;
-
-#[path = "windows/resource.rs"]
-mod resource;
-
-/// Link the icon and the version information into this package's binaries.
-fn windows_resources() {
-    let ico = "windows/bloom.ico";
-    println!("cargo:rerun-if-changed={ico}");
-    println!("cargo:rerun-if-changed=windows/resource.rs");
-    let version = resource::Version {
-        version: env!("CARGO_PKG_VERSION"),
-        product: "Bloom",
-        company: "Bitdepth Audio",
-        file_name: "Bloom.exe",
-    };
-    let res = std::fs::read(ico)
-        .map_err(|e| format!("{ico}: {e}"))
-        .and_then(|ico| resource::compile(&ico, &version))
-        .expect("the Windows resources compile");
-    let out = std::path::Path::new(&std::env::var("OUT_DIR").expect("cargo sets OUT_DIR"))
-        .join("bloom.res");
-    std::fs::write(&out, res).expect("OUT_DIR is writable");
-    println!("cargo:rustc-link-arg-bins={}", out.display());
-}
 
 fn git(args: &[&str]) -> Option<String> {
     let out = Command::new("git")
@@ -84,8 +57,4 @@ fn main() {
         println!("cargo:rerun-if-changed={}", path.display());
     }
     println!("cargo:rerun-if-changed=build.rs");
-    let target = |key: &str| std::env::var(format!("CARGO_CFG_TARGET_{key}")).unwrap_or_default();
-    if target("OS") == "windows" && target("ENV") == "msvc" {
-        windows_resources();
-    }
 }

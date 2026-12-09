@@ -9,7 +9,7 @@
 
 use std::io::{BufRead, BufReader, Read};
 use std::path::PathBuf;
-use std::process::Stdio;
+use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -198,7 +198,7 @@ impl Job {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn command(&self, cmd: &Run) -> Result<(), String> {
         self.log(format!("$ {}", cmd.line()));
-        let mut c = crate::console::quiet(&cmd.program);
+        let mut c = Command::new(&cmd.program);
         c.args(&cmd.args)
             .current_dir(&cmd.dir)
             .stdin(Stdio::null())
@@ -379,7 +379,7 @@ fn terminate(group: i32) {
 /// Stop the command `group` (its pid) and its process tree.
 #[cfg(windows)]
 fn terminate(group: i32) {
-    let _ = crate::console::quiet("taskkill")
+    let _ = Command::new("taskkill")
         .args(["/T", "/F", "/PID", &group.to_string()])
         .stdout(Stdio::null())
         .stderr(Stdio::null())

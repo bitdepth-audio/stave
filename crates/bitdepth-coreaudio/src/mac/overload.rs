@@ -2,19 +2,16 @@
 //! one each time the IO cycle misses its deadline.
 
 use super::ffi::hal::*;
+use super::io_proc::Shared;
 use super::listener::PropertyListener;
 use crate::device_info::DeviceId;
 use crate::error::Result;
-use crate::stream_state::StreamState;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 /// Count `device`'s overloads into `shared.overloads` while the returned
 /// listener lives.
-pub(crate) fn listen_overloads(
-    device: DeviceId,
-    shared: Arc<StreamState>,
-) -> Result<PropertyListener> {
+pub(crate) fn listen_overloads(device: DeviceId, shared: Arc<Shared>) -> Result<PropertyListener> {
     PropertyListener::add(
         device.0,
         kAudioDeviceProcessorOverload,

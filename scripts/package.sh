@@ -256,7 +256,8 @@ sign() {
         local f
         for f in "$BUNDLES/$(exe "$NAME")" "$BUNDLES/$NAME.clap" "$BUNDLES"/"$NAME".vst3/Contents/*/"$NAME".vst3; do
           [[ -f "$f" ]] || continue
-          windows_sign "$f"
+          signtool sign /fd sha256 /tr http://timestamp.digicert.com /td sha256 \
+            /f "$STAVE_WIN_SIGN_CERT" /p "${STAVE_WIN_SIGN_PASSWORD:-}" "$f"
         done
       else
         echo "note: not Authenticode-signed (no STAVE_WIN_SIGN_CERT): SmartScreen warns on first run" >&2
@@ -322,7 +323,8 @@ ISS
   fi
   iscc "$(cygpath -w "$iss" 2>/dev/null || echo "$iss")"
   if [[ -n "${STAVE_WIN_SIGN_CERT:-}" ]]; then
-    windows_sign "$base-setup.exe"
+    signtool sign /fd sha256 /tr http://timestamp.digicert.com /td sha256 \
+      /f "$STAVE_WIN_SIGN_CERT" /p "${STAVE_WIN_SIGN_PASSWORD:-}" "$base-setup.exe"
   fi
 }
 
