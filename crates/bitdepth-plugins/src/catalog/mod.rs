@@ -4,7 +4,7 @@
 //!
 //! ```text
 //! info.rs        PluginInfo, Format, Kind
-//! id.rs          PluginId: a bundle path or an AU component triple
+//! id.rs          PluginId: a bundle path, a class in one, or an AU component triple
 //! roots.rs       the Plug-Ins folders searched
 //! bundles.rs     walking a folder for bundles of one extension
 //! plist.rs       one string from an XML Info.plist
@@ -34,7 +34,7 @@ mod roots;
 #[cfg(not(target_arch = "wasm32"))]
 mod vst3;
 
-pub use id::PluginId;
+pub use id::{ClassId, PluginId};
 pub use info::{Format, Kind, PluginInfo};
 
 /// Every installed plugin: VST3 and CLAP bundles under the user's and

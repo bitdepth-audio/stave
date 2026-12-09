@@ -5,6 +5,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
+use super::id::ClassId;
 use super::Kind;
 
 /// The category of a class the host instantiates as a plugin.
@@ -15,7 +16,8 @@ pub struct ModuleInfo {
     pub name: String,
     pub vendor: String,
     pub kind: Kind,
-    pub cid: Option<String>,
+    /// Its class id, if it gives a well-formed one.
+    pub class: Option<ClassId>,
 }
 
 /// Every audio-module class the bundle's `moduleinfo.json` lists, if present.
@@ -31,7 +33,7 @@ pub fn read_all(bundle: &Path) -> Vec<ModuleInfo> {
     parse_all(&text)
 }
 
-fn parse_all(text: &str) -> Vec<ModuleInfo> {
+pub(super) fn parse_all(text: &str) -> Vec<ModuleInfo> {
     let Ok(json) = serde_json::from_str::<Value>(text) else {
         return Vec::new();
     };
@@ -52,11 +54,10 @@ fn parse_all(text: &str) -> Vec<ModuleInfo> {
                 .get("Sub Categories")
                 .and_then(Value::as_array)
                 .is_some_and(|subs| subs.iter().any(|s| s.as_str() == Some("Instrument")));
-            let cid = class
+            let id = class
                 .get("CID")
                 .and_then(Value::as_str)
-                .filter(|s| s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit()))
-                .map(str::to_string);
+                .and_then(|s| s.parse().ok());
             ModuleInfo {
                 name: text_of(class.get("Name")),
                 vendor,
@@ -65,7 +66,7 @@ fn parse_all(text: &str) -> Vec<ModuleInfo> {
                 } else {
                     Kind::Effect
                 },
-                cid,
+                class: id,
             }
         })
         .collect()

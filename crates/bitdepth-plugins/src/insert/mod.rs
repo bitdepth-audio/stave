@@ -105,26 +105,7 @@ impl Insert {
             max_block: NonZeroUsize::new(max_block).ok_or("the block size must not be zero")?,
             ..HostConfig::default()
         };
-        let opened = match buses {
-            Some(count) => match (info.format, &info.id) {
-                (crate::Format::Vst3, crate::PluginId::Bundle(path)) => {
-                    let plugin =
-                        stave_host::plugin::LoadedPlugin::open_stereo_outputs(path, config, count)
-                            .map_err(|e| e.to_string())?;
-                    stave_host::opened::Opened::Plugin(Box::new(plugin))
-                }
-                (crate::Format::Vst3, crate::PluginId::Vst3Class(path, cid_hex)) => {
-                    let cid = open::parse_cid(cid_hex)?;
-                    let plugin = stave_host::plugin::LoadedPlugin::open_class_stereo_outputs(
-                        path, config, count, cid,
-                    )
-                    .map_err(|e| e.to_string())?;
-                    stave_host::opened::Opened::Plugin(Box::new(plugin))
-                }
-                _ => return Err("Independent output buses require a VST3 plugin".into()),
-            },
-            None => open::open(info, config)?,
-        };
+        let opened = open::open(info, config, buses)?;
         let stereo_outputs: Vec<String> = match &opened {
             stave_host::opened::Opened::Plugin(p) => p
                 .info()

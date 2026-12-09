@@ -2,34 +2,33 @@
 
 use stave_host::config::HostConfig;
 use stave_host::opened::Opened;
+use stave_host::plugin::{HostError, LoadedPlugin};
 
-use crate::{PluginId, PluginInfo};
+use crate::{Format, PluginId, PluginInfo};
 
-/// `info`'s plugin, opened at `config`: a bundle by its path, an Audio
-/// Unit by its component triple in the system registry.
-pub fn open(info: &PluginInfo, config: HostConfig) -> Result<Opened, String> {
-    match &info.id {
-        PluginId::Bundle(path) => Opened::open(path, config).map_err(|e| chain(&e)),
-        PluginId::Vst3Class(path, cid_hex) => {
-            let cid = parse_cid(cid_hex)?;
-            let plugin = stave_host::plugin::LoadedPlugin::open_class(path, config, cid)
-                .map_err(|e| chain(&e))?;
-            Ok(Opened::Plugin(Box::new(plugin)))
+/// `info`'s plugin, opened at `config`: a bundle by its path (one class
+/// of it by its class id), an Audio Unit by its component triple in the
+/// system registry. With `buses`, a VST3's first that many outputs open
+/// as independent stereo pairs.
+pub fn open(info: &PluginInfo, config: HostConfig, buses: Option<usize>) -> Result<Opened, String> {
+    let vst3 = |opened: Result<LoadedPlugin, HostError>| match opened {
+        Ok(plugin) => Ok(Opened::Plugin(Box::new(plugin))),
+        Err(e) => Err(chain(&e)),
+    };
+    match (&info.id, buses) {
+        (PluginId::Bundle(path), None) => Opened::open(path, config).map_err(|e| chain(&e)),
+        (PluginId::Bundle(path), Some(buses)) if info.format == Format::Vst3 => {
+            vst3(LoadedPlugin::open_stereo_outputs(path, config, buses))
         }
-        PluginId::AudioUnit(codes) => open_au(codes, config),
+        (PluginId::Vst3Class(path, class), None) => {
+            vst3(LoadedPlugin::open_class(path, config, class.0))
+        }
+        (PluginId::Vst3Class(path, class), Some(buses)) => vst3(
+            LoadedPlugin::open_class_stereo_outputs(path, config, buses, class.0),
+        ),
+        (PluginId::AudioUnit(codes), None) => open_au(codes, config),
+        (_, Some(_)) => Err("Independent output buses require a VST3 plugin".into()),
     }
-}
-
-pub(crate) fn parse_cid(hex: &str) -> Result<[u8; 16], String> {
-    if hex.len() != 32 {
-        return Err(format!("invalid VST3 class ID '{hex}'"));
-    }
-    let mut out = [0u8; 16];
-    for (i, slot) in out.iter_mut().enumerate() {
-        *slot = u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16)
-            .map_err(|_| format!("invalid VST3 class ID '{hex}'"))?;
-    }
-    Ok(out)
 }
 
 #[cfg(target_os = "macos")]
