@@ -2,7 +2,7 @@
 //! into its callback for duplex.
 
 use super::bridge::bridge;
-use super::devices::{default_config, endpoint, failed, ranges, Endpoint};
+use super::devices::{default_config, failed, listing, ranges, Endpoint};
 use super::host_time::host_time_now;
 use super::negotiate::{self, Request};
 use super::realtime;
@@ -87,10 +87,13 @@ where
     F: FnMut(&mut IoContext) + Send + 'static,
 {
     let frames = config.buffer_frames;
-    let out = endpoint(config.output)?;
-    let described = super::devices::describe(&out).ok_or(Error::DeviceNotFound(out.id))?;
+    // Kept until the streams are registered: see `Listing`.
+    let used: Vec<DeviceId> = std::iter::once(config.output).chain(config.input).collect();
+    let listing = listing()?.only(&used);
+    let out = listing.find(config.output)?;
+    let described = super::devices::describe(out).ok_or(Error::DeviceNotFound(out.id))?;
     check_buffer(&described, frames)?;
-    let render = request(&out, false, config.sample_rate, frames)?;
+    let render = request(out, false, config.sample_rate, frames)?;
     let rate = f64::from(render.config.sample_rate.0);
     let block = frames as usize;
     let mut streams = Vec::new();
@@ -98,12 +101,7 @@ where
     let (reader, input_channels) = match config.input {
         None => (None, 0),
         Some(id) => {
-            let inp = if id == out.id {
-                None
-            } else {
-                Some(endpoint(id)?)
-            };
-            let inp = inp.as_ref().unwrap_or(&out);
+            let inp = listing.find(id)?;
             let capture = request(inp, true, Some(rate), frames)?;
             let channels = usize::from(capture.config.channels);
             let (mut writer, reader) = bridge(channels, block, rate, shared);

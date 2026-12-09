@@ -5,6 +5,7 @@ use super::registry;
 use crate::device_info::{DeviceId, DeviceInfo};
 use crate::error::{Error, Result};
 use cpal::traits::{DeviceTrait, HostTrait};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 /// A host call's failure as this crate's error.
 pub(crate) fn failed(call: &'static str, error: impl std::fmt::Display) -> Error {
@@ -29,9 +30,52 @@ fn host() -> cpal::Host {
     cpal::default_host()
 }
 
+/// Held by the one thread that is listing devices or opening streams on
+/// listed ones.
+static LISTING: Mutex<()> = Mutex::new(());
+
+fn exclusive() -> MutexGuard<'static, ()> {
+    LISTING.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The host's devices, to this thread alone until it drops them. ALSA
+/// lists by opening every device in both directions, leaves out any it
+/// cannot open, and keeps the ones it lists open: two listings at once
+/// (the watcher's and an open's) can each hide an exclusive hardware
+/// device from the other, and so can a listing beside a stream that is
+/// still being built. So there is one at a time, process-wide, and an
+/// open keeps its listing until its streams are registered.
+pub(crate) struct Listing {
+    // Dropped (closing the devices) before the lock is released.
+    endpoints: Vec<Endpoint>,
+    _exclusive: MutexGuard<'static, ()>,
+}
+
+impl Listing {
+    pub(crate) fn endpoints(&self) -> &[Endpoint] {
+        &self.endpoints
+    }
+
+    /// The listing with only the devices of `ids` still open (an ALSA
+    /// device left open here could be the hardware behind one of them).
+    pub(crate) fn only(mut self, ids: &[DeviceId]) -> Self {
+        self.endpoints.retain(|e| ids.contains(&e.id));
+        self
+    }
+
+    /// The listed device with this id.
+    pub(crate) fn find(&self, id: DeviceId) -> Result<&Endpoint> {
+        self.endpoints
+            .iter()
+            .find(|e| e.id == id)
+            .ok_or(Error::DeviceNotFound(id))
+    }
+}
+
 /// Every device the host lists, then the defaults if the list lacks them
 /// (ALSA's `default` is not always a listed name).
-pub(crate) fn endpoints() -> Result<Vec<Endpoint>> {
+pub(crate) fn listing() -> Result<Listing> {
+    let exclusive = exclusive();
     let host = host();
     let listed = host.devices().map_err(|e| failed("devices", e))?;
     let defaults = [host.default_output_device(), host.default_input_device()];
@@ -55,15 +99,10 @@ pub(crate) fn endpoints() -> Result<Vec<Endpoint>> {
                 device,
             })
         });
-    Ok(found.collect())
-}
-
-/// The listed device with this id.
-pub(crate) fn endpoint(id: DeviceId) -> Result<Endpoint> {
-    endpoints()?
-        .into_iter()
-        .find(|e| e.id == id)
-        .ok_or(Error::DeviceNotFound(id))
+    Ok(Listing {
+        endpoints: found.collect(),
+        _exclusive: exclusive,
+    })
 }
 
 /// Every configuration range of one direction.
@@ -134,7 +173,8 @@ fn default_of(list: &[DeviceInfo], input: bool) -> Option<DeviceId> {
 /// ones, and any this process has a stream on that the host leaves out
 /// of its list meanwhile.
 pub fn devices() -> Result<Vec<DeviceInfo>> {
-    let mut list: Vec<DeviceInfo> = endpoints()?.iter().filter_map(describe).collect();
+    let listing = listing()?;
+    let mut list: Vec<DeviceInfo> = listing.endpoints().iter().filter_map(describe).collect();
     for id in registry::streaming() {
         if !list.iter().any(|d| d.id == id) {
             list.extend(registry::recall(id));
@@ -166,8 +206,7 @@ pub fn default_device(input: bool) -> Result<DeviceId> {
 /// Whether `id` names a device that is listed, or one this process has a
 /// running stream on (a stream reports its own device's loss).
 pub fn device_alive(id: DeviceId) -> bool {
-    registry::streaming().contains(&id)
-        || endpoints().is_ok_and(|list| list.iter().any(|e| e.id == id))
+    registry::streaming().contains(&id) || listing().is_ok_and(|l| l.find(id).is_ok())
 }
 
 /// The names of what is there now, for noticing changes: every device's
@@ -175,7 +214,8 @@ pub fn device_alive(id: DeviceId) -> bool {
 pub(crate) type Census = (Vec<String>, Option<String>, Option<String>);
 
 pub(crate) fn census() -> Result<Census> {
-    let listed: Vec<String> = endpoints()?.into_iter().map(|e| e.uid).collect();
+    let listing = listing()?;
+    let listed: Vec<String> = listing.endpoints().iter().map(|e| e.uid.clone()).collect();
     let streaming = registry::streaming()
         .into_iter()
         .filter_map(registry::uid_of)
@@ -193,6 +233,30 @@ pub(crate) fn census() -> Result<Census> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    /// With or without audio devices: a census (the watcher's look) does
+    /// not start while another thread holds a listing.
+    #[test]
+    fn a_listing_waits_for_the_one_before_it() {
+        let held = exclusive();
+        let done = Arc::new(AtomicBool::new(false));
+        let flag = done.clone();
+        let looking = std::thread::spawn(move || {
+            let _ = census();
+            flag.store(true, Ordering::Release);
+        });
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(
+            !done.load(Ordering::Acquire),
+            "listed beside a held listing"
+        );
+        drop(held);
+        looking.join().unwrap();
+        assert!(done.load(Ordering::Acquire));
+    }
 
     /// Runs with or without audio devices: whatever is listed can serve
     /// a direction and is known to the registry by its uid. (The rules
