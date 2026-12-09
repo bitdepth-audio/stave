@@ -62,17 +62,25 @@ impl GainComputer {
     /// The gain for a level through the knee, falling `slope` dB per dB
     /// above it: nothing below the knee, the parabola that joins the two
     /// lines inside it.
+    ///
+    /// Both the parabola and the line are computed and one is chosen: a
+    /// level at audio rate crosses the knee's edges many times a cycle,
+    /// and a branch on it is mispredicted about as often (measured: half
+    /// the feed-forward compressor's time). The values are the branches'.
     #[inline]
     fn curve(&self, level_db: f32, slope: f32) -> f32 {
         let over = level_db - self.threshold_db;
         let w = self.knee_db;
-        if 2.0 * over <= -w {
+        let k = over + 0.5 * w;
+        let parabola = slope * k * k / (2.0 * w);
+        let line = slope * over;
+        let below = 2.0 * over <= -w;
+        let inside = (2.0 * over.abs() <= w) & (w > 0.0);
+        let above = if inside { parabola } else { line };
+        if below {
             0.0
-        } else if 2.0 * over.abs() <= w && w > 0.0 {
-            let k = over + 0.5 * w;
-            slope * k * k / (2.0 * w)
         } else {
-            slope * over
+            above
         }
     }
 
