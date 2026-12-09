@@ -2,9 +2,13 @@
 //! into a ring and the render callback reads its input from it.
 //!
 //! The two streams have their own block sizes and, on different devices,
-//! their own clocks; nothing resamples. The reader keeps a cushion of one
-//! capture block in the ring. When the capture clock falls behind, the
-//! ring runs dry: the callback gets silence and the reader waits for the
+//! their own clocks; nothing resamples. Supply and demand both come a
+//! device block at a time, in no fixed order, however small the pieces
+//! the callback sees. So the reader starts a render block only with that
+//! whole block and a cushion of one capture block waiting: the capture
+//! callback may then run a block late without the ring running dry.
+//! When the capture clock falls further behind, the ring does run dry:
+//! the callback gets silence and the reader waits for the block and
 //! cushion again. When it runs ahead, the reader drops the surplus. Both
 //! are counted as overloads.
 
@@ -18,8 +22,8 @@ use std::sync::Arc;
 /// The ring holds this many render blocks, and at least `MIN_FRAMES`.
 const BLOCKS: usize = 8;
 const MIN_FRAMES: usize = 16_384;
-/// The reader drops down to the cushion once this many blocks beyond it
-/// are waiting.
+/// The reader drops down to a render block and the cushion once this
+/// many blocks beyond them are waiting.
 const SURPLUS_BLOCKS: usize = 4;
 
 /// The capture callback's end.
@@ -36,7 +40,8 @@ pub(crate) struct Capture {
 pub(crate) struct Reader {
     ring: Consumer,
     channels: usize,
-    /// The cushion has been reached since the last time the ring ran dry.
+    /// A render block and the cushion were waiting at the start of some
+    /// render block since the ring last ran dry.
     primed: bool,
 }
 
@@ -105,27 +110,40 @@ impl Capture {
 }
 
 impl Reader {
-    /// Fill `input`'s first `frames` from the ring, or with silence while
-    /// the ring has too little.
-    pub(crate) fn read(&mut self, input: &mut Planar, frames: usize, shared: &Shared) {
+    /// The render device is about to be given a block of `device_frames`
+    /// (read in pieces with [`Self::read`]). Starts reading once that
+    /// block and the cushion are waiting, and drops a surplus down to
+    /// them: after the block is read, the cushion is what is left.
+    pub(crate) fn begin_block(&mut self, device_frames: usize, shared: &Shared) {
         let waiting = self.ring.len() / self.channels;
         let cushion = shared.input.largest_block.load(Ordering::Relaxed) as usize;
-        let keep = frames + cushion;
+        let keep = device_frames + cushion;
         if !self.primed {
             if waiting < keep {
-                input.clear(frames);
                 return;
             }
             self.primed = true;
-            self.ring.skip((waiting - keep) * self.channels);
-        } else if waiting < frames {
+        } else if waiting <= keep + SURPLUS_BLOCKS * cushion.max(device_frames) {
+            return;
+        } else {
+            shared.overload();
+        }
+        self.ring.skip((waiting - keep) * self.channels);
+    }
+
+    /// Fill `input`'s first `frames`, one piece of the render block, from
+    /// the ring: silence until [`Self::begin_block`] starts reading, and
+    /// again (an overload) from the piece the ring cannot supply.
+    pub(crate) fn read(&mut self, input: &mut Planar, frames: usize, shared: &Shared) {
+        if !self.primed {
+            input.clear(frames);
+            return;
+        }
+        if self.ring.len() / self.channels < frames {
             shared.overload();
             self.primed = false;
             input.clear(frames);
             return;
-        } else if waiting > keep + SURPLUS_BLOCKS * cushion.max(frames) {
-            shared.overload();
-            self.ring.skip((waiting - keep) * self.channels);
         }
         let channels = self.channels;
         let (data, stride) = input.raw_mut();
@@ -149,6 +167,49 @@ mod tests {
             *next += frames as u32;
             capture.write(&block, 0.0);
         }
+    }
+
+    /// Read a device block of four frames in one piece.
+    fn read(reader: &mut Reader, input: &mut Planar, shared: &Shared) {
+        reader.begin_block(4, shared);
+        reader.read(input, 4, shared);
+    }
+
+    /// Read one device block of `device` frames in pieces of at most
+    /// `block`, as the render callback does; the left channel.
+    fn read_block(reader: &mut Reader, shared: &Shared, device: usize, block: usize) -> Vec<f32> {
+        let mut input = Planar::new(2, block);
+        let mut left = Vec::new();
+        reader.begin_block(device, shared);
+        while left.len() < device {
+            let frames = block.min(device - left.len());
+            reader.read(&mut input, frames, shared);
+            left.extend_from_slice(input.channel(0, frames));
+        }
+        left
+    }
+
+    /// WASAPI shared mode: 480-frame capture and render blocks whatever
+    /// was asked for (64 here), and no order between the two callbacks.
+    #[test]
+    fn a_device_block_read_in_pieces_survives_reordered_callbacks() {
+        let shared = Arc::new(Shared::default());
+        let (mut capture, mut reader) = bridge(2, 64, 48_000.0, &shared);
+        let mut next = 0;
+        feed(&mut capture, &mut next, 2, 480);
+        let mut heard = read_block(&mut reader, &shared, 480, 64);
+        for _ in 0..50 {
+            // The render callback before the capture callback it follows.
+            heard.extend(read_block(&mut reader, &shared, 480, 64));
+            feed(&mut capture, &mut next, 1, 480);
+        }
+        assert_eq!(shared.overloads.load(Ordering::Relaxed), 0);
+        let first = heard[0];
+        let gap = heard
+            .iter()
+            .enumerate()
+            .find(|(i, s)| **s != first + *i as f32);
+        assert_eq!(gap, None, "the input is not continuous");
     }
 
     #[test]
@@ -198,13 +259,13 @@ mod tests {
         let mut next = 0;
         feed(&mut capture, &mut next, 1, 4);
         // One capture block waiting: not yet a block plus the cushion.
-        reader.read(&mut input, 4, &shared);
+        read(&mut reader, &mut input, &shared);
         assert_eq!(input.channel(0, 4), &[0.0; 4]);
         feed(&mut capture, &mut next, 1, 4);
-        reader.read(&mut input, 4, &shared);
+        read(&mut reader, &mut input, &shared);
         assert_eq!(input.channel(0, 4), &[0.0, 1.0, 2.0, 3.0]);
         assert_eq!(input.channel(1, 4), &[-1.0; 4]);
-        reader.read(&mut input, 4, &shared);
+        read(&mut reader, &mut input, &shared);
         assert_eq!(input.channel(0, 4), &[4.0, 5.0, 6.0, 7.0]);
         assert_eq!(shared.overloads.load(Ordering::Relaxed), 0);
     }
@@ -216,17 +277,17 @@ mod tests {
         let mut input = Planar::new(2, 4);
         let mut next = 0;
         feed(&mut capture, &mut next, 2, 4);
-        reader.read(&mut input, 4, &shared);
-        reader.read(&mut input, 4, &shared);
-        reader.read(&mut input, 4, &shared);
+        read(&mut reader, &mut input, &shared);
+        read(&mut reader, &mut input, &shared);
+        read(&mut reader, &mut input, &shared);
         assert_eq!(input.channel(0, 4), &[0.0; 4]);
         assert_eq!(shared.overloads.load(Ordering::Relaxed), 1);
         feed(&mut capture, &mut next, 1, 4);
-        reader.read(&mut input, 4, &shared);
+        read(&mut reader, &mut input, &shared);
         assert_eq!(input.channel(0, 4), &[0.0; 4]);
         assert_eq!(shared.overloads.load(Ordering::Relaxed), 1);
         feed(&mut capture, &mut next, 1, 4);
-        reader.read(&mut input, 4, &shared);
+        read(&mut reader, &mut input, &shared);
         assert_eq!(input.channel(0, 4), &[8.0, 9.0, 10.0, 11.0]);
     }
 
@@ -237,10 +298,10 @@ mod tests {
         let mut input = Planar::new(2, 4);
         let mut next = 0;
         feed(&mut capture, &mut next, 2, 4);
-        reader.read(&mut input, 4, &shared);
+        read(&mut reader, &mut input, &shared);
         // 4 waiting; 28 more is beyond block + cushion + 4 blocks.
         feed(&mut capture, &mut next, 7, 4);
-        reader.read(&mut input, 4, &shared);
+        read(&mut reader, &mut input, &shared);
         assert_eq!(shared.overloads.load(Ordering::Relaxed), 1);
         // 32 were waiting; the newest 8 are kept and the first 4 of them read.
         assert_eq!(input.channel(0, 4), &[28.0, 29.0, 30.0, 31.0]);

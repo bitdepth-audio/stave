@@ -64,6 +64,9 @@ impl<F: FnMut(&mut IoContext) + Send> Render<F> {
         shared
             .output
             .delivered(data.len() / channels, (delay * self.rate) as u32);
+        if let Some(reader) = &mut self.reader {
+            reader.begin_block(data.len() / channels, shared);
+        }
         let host_time = began.duration_since(self.opened).as_nanos() as u64;
 
         for piece in data.chunks_mut(self.block * channels) {
