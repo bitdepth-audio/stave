@@ -1,7 +1,7 @@
 //! The Sallen–Key lowpass with a saturating amplifier, zero-delay.
 
 use crate::kernel::node::Tail;
-use crate::primitives::filters::zdf::{self, Circuit, Zdf};
+use crate::primitives::filters::zdf::{self, Zdf, ZdfCircuit};
 use crate::primitives::solve::NewtonStats;
 
 /// The two-pole Sallen–Key lowpass (equal resistors, equal capacitors)
@@ -51,18 +51,18 @@ use crate::primitives::solve::NewtonStats;
 /// The cutoff may move every sample, at audio rate: swept 50 Hz–15 kHz
 /// at 1.7 kHz it stays bounded and converged
 /// (`crates/stave-dsp/src/primitives/filters/sallen_key/tests.rs::stays_bounded_under_audio_rate_modulation`).
-pub type SallenKey = Zdf<Core>;
+pub type SallenKey = Zdf<SallenKeyCore>;
 
 /// The two capacitors' trapezoidal states and voltages. Resonance 0 is
 /// a Q of 0.5 (unity gain), 1 the onset (gain 3); drive 0 dB clips the
 /// amplifier at full scale.
 #[derive(Clone, Debug, Default)]
-pub struct Core {
+pub struct SallenKeyCore {
     s: [f64; 2],
     q: [f64; 2],
 }
 
-impl Core {
+impl SallenKeyCore {
     #[inline]
     fn slopes(x: f64, gain: f64, q: &[f64; 2]) -> ([f64; 2], f64, f64) {
         let y = zdf::tanh(gain * q[1]);
@@ -71,7 +71,7 @@ impl Core {
     }
 }
 
-impl Circuit for Core {
+impl ZdfCircuit for SallenKeyCore {
     #[inline]
     fn tick(&mut self, input: f64, g: f64, resonance: f64, d: f64, stats: &mut NewtonStats) -> f64 {
         let gain = 1.0 + 2.0 * resonance;

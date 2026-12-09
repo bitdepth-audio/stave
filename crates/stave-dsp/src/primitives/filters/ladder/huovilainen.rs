@@ -1,5 +1,5 @@
 use crate::kernel::node::Tail;
-use crate::primitives::filters::zdf::{self, Circuit, Zdf};
+use crate::primitives::filters::zdf::{self, Zdf, ZdfCircuit};
 use crate::primitives::solve::NewtonStats;
 
 /// The transistor (Moog) ladder lowpass in Huovilainen's model: four
@@ -61,18 +61,18 @@ use crate::primitives::solve::NewtonStats;
 /// The cutoff may move every sample, at audio rate: swept 50 Hz–15 kHz
 /// at 1.7 kHz it stays bounded and converged
 /// (`crates/stave-dsp/src/primitives/filters/ladder/tests.rs::ladders_stay_bounded_under_audio_rate_modulation`).
-pub type Huovilainen = Zdf<Rungs>;
+pub type Huovilainen = Zdf<HuovilainenRungs>;
 
 /// The four stages' trapezoidal states and their outputs. Resonance 0
 /// is a plain four-pole lowpass; 1 is a feedback gain of 4. Drive 0 dB
 /// puts full scale at `2·Vt`, where `tanh` bends.
 #[derive(Clone, Debug, Default)]
-pub struct Rungs {
+pub struct HuovilainenRungs {
     s: [f64; 4],
     y: [f64; 4],
 }
 
-impl Circuit for Rungs {
+impl ZdfCircuit for HuovilainenRungs {
     #[inline]
     fn tick(&mut self, input: f64, g: f64, resonance: f64, d: f64, stats: &mut NewtonStats) -> f64 {
         let k = 4.0 * resonance;

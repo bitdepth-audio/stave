@@ -1,5 +1,5 @@
 use crate::kernel::node::Tail;
-use crate::primitives::filters::zdf::{self, Circuit, Zdf};
+use crate::primitives::filters::zdf::{self, Zdf, ZdfCircuit};
 use crate::primitives::solve::NewtonStats;
 
 /// The diode (TB-303) ladder lowpass in Stinchcombe's analysis: four
@@ -58,7 +58,7 @@ use crate::primitives::solve::NewtonStats;
 /// The cutoff may move every sample, at audio rate: swept 50 Hz–15 kHz
 /// at 1.7 kHz it stays bounded and converged
 /// (`crates/stave-dsp/src/primitives/filters/ladder/tests.rs::ladders_stay_bounded_under_audio_rate_modulation`).
-pub type Stinchcombe = Zdf<Rungs>;
+pub type Stinchcombe = Zdf<StinchcombeRungs>;
 
 /// The feedback gain at which the linear diode ladder self-oscillates.
 const ONSET: f64 = 17.0;
@@ -67,12 +67,12 @@ const ONSET: f64 = 17.0;
 /// is a plain four-pole lowpass; 1 is a feedback gain of 17. Drive
 /// 0 dB puts full scale at `2·Vt`.
 #[derive(Clone, Debug, Default)]
-pub struct Rungs {
+pub struct StinchcombeRungs {
     s: [f64; 4],
     y: [f64; 4],
 }
 
-impl Rungs {
+impl StinchcombeRungs {
     /// The five rung currents (driven pair, three rungs, top pair) for
     /// capacitor voltages `y`.
     #[inline]
@@ -87,7 +87,7 @@ impl Rungs {
     }
 }
 
-impl Circuit for Rungs {
+impl ZdfCircuit for StinchcombeRungs {
     fn gain(warped: f64) -> f64 {
         warped / core::f64::consts::SQRT_2
     }

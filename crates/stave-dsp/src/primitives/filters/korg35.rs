@@ -1,7 +1,7 @@
 //! The Korg35 (MS-20) lowpass, zero-delay, its resonance saturating.
 
 use crate::kernel::node::Tail;
-use crate::primitives::filters::zdf::{self, Circuit, Zdf};
+use crate::primitives::filters::zdf::{self, Zdf, ZdfCircuit};
 use crate::primitives::solve::NewtonStats;
 
 /// The Korg35 lowpass of the MS-20: two one-pole lowpasses with the
@@ -49,7 +49,7 @@ use crate::primitives::solve::NewtonStats;
 /// The cutoff may move every sample, at audio rate: swept 50 Hz–15 kHz
 /// at 1.7 kHz it stays bounded and converged
 /// (`crates/stave-dsp/src/primitives/filters/korg35/tests.rs::stays_bounded_under_audio_rate_modulation`).
-pub type Korg35 = Zdf<Core>;
+pub type Korg35 = Zdf<Korg35Core>;
 
 /// The largest resonance: `k = 3`, where the step's slope stays positive.
 const MAX_RESONANCE: f64 = 1.5;
@@ -58,7 +58,7 @@ const MAX_RESONANCE: f64 = 1.5;
 /// highpass's lowpass) and the output. Resonance 0 is two plain poles;
 /// drive 0 dB saturates the feedback at full scale.
 #[derive(Clone, Debug, Default)]
-pub struct Core {
+pub struct Korg35Core {
     s: [f64; 3],
     y: f64,
 }
@@ -68,7 +68,7 @@ fn feedback(resonance: f64) -> f64 {
     2.0 * resonance.min(MAX_RESONANCE)
 }
 
-impl Circuit for Core {
+impl ZdfCircuit for Korg35Core {
     #[inline]
     fn tick(&mut self, input: f64, g: f64, resonance: f64, d: f64, stats: &mut NewtonStats) -> f64 {
         let k = feedback(resonance);

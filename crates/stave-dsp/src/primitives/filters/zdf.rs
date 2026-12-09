@@ -1,6 +1,6 @@
 //! What the nonlinear zero-delay-feedback filters share: [`Zdf`], the
 //! shell that holds the knobs every one of them takes, around a
-//! [`Circuit`]; a small dense Newton step; and the tail of the
+//! [`ZdfCircuit`]; a small dense Newton step; and the tail of the
 //! linearised filter. Each circuit integrates its own nonlinear ODE by
 //! the trapezoidal rule (Zavalishin's topology-preserving transform),
 //! solving the implicit step by Newton — no unit delay in any loop.
@@ -62,7 +62,7 @@ impl Knobs {
 /// The circuit inside a [`Zdf`] filter: its capacitor states (at rest
 /// by `Default`), the implicit step that advances them, and its
 /// linearised poles.
-pub trait Circuit: Clone + core::fmt::Debug + Default {
+pub trait ZdfCircuit: Clone + core::fmt::Debug + Default {
     /// The trapezoidal integrator's gain for the prewarped
     /// `tan(π·f/fs)`.
     fn gain(warped: f64) -> f64 {
@@ -87,7 +87,7 @@ pub trait Circuit: Clone + core::fmt::Debug + Default {
 
 /// A nonlinear zero-delay-feedback filter: the cutoff, resonance, drive
 /// and Newton counters every one of them carries, around the
-/// [`Circuit`] that makes it a ladder or a Sallen–Key. The filters are
+/// [`ZdfCircuit`] that makes it a ladder or a Sallen–Key. The filters are
 /// its aliases ([`Huovilainen`](super::ladder::Huovilainen),
 /// [`Stinchcombe`](super::ladder::Stinchcombe),
 /// [`Korg35`](super::korg35::Korg35),
@@ -101,7 +101,7 @@ pub struct Zdf<C> {
     stats: NewtonStats,
 }
 
-impl<C: Circuit> Zdf<C> {
+impl<C: ZdfCircuit> Zdf<C> {
     /// A filter at `cutoff` (where it sings once `resonance` reaches 1,
     /// the onset of self-oscillation), drive 0 dB.
     pub fn new(cutoff: Hz, resonance: f32) -> Self {
@@ -145,7 +145,7 @@ impl<C: Circuit> Zdf<C> {
     }
 }
 
-impl<C: Circuit> Stage for Zdf<C> {
+impl<C: ZdfCircuit> Stage for Zdf<C> {
     fn prepare(&mut self, sample_rate: f32) {
         debug_assert!(sample_rate > 0.0, "sample rate must be positive");
         self.knobs.sample_rate = sample_rate;
