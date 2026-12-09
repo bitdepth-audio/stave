@@ -88,7 +88,7 @@ impl Capture {
 
     /// [`Self::run`] for a block the host says was captured `delay`
     /// seconds ago.
-    fn write<T>(&mut self, data: &[T], delay: f64)
+    pub(crate) fn write<T>(&mut self, data: &[T], delay: f64)
     where
         T: cpal::SizedSample,
         f32: cpal::FromSample<T>,

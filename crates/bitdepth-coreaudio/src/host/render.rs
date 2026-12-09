@@ -187,6 +187,36 @@ mod tests {
         assert_eq!(fourth, third + 4_000_000);
     }
 
+    /// WASAPI's shape: 8-frame device blocks both ways, 4 asked for.
+    #[test]
+    fn a_duplex_block_hears_the_bridge_from_its_first_piece_to_its_last() {
+        let mut r = render(4, |io: &mut IoContext| {
+            let (input, mut output) = io.split();
+            output.channel(0).copy_from_slice(input.channel(0));
+        });
+        let (mut capture, reader) = crate::host::bridge::bridge(1, 4, 1.0, &r.shared);
+        (r.reader, r.input) = (Some(reader), Planar::new(1, 4));
+        let captured: Vec<f32> = (1..=24).map(|n| n as f32).collect();
+        // Nothing captured yet: silence. Then two capture blocks wait
+        // (a render block and the cushion), and the render callback
+        // runs twice before the capture callback runs again.
+        let mut heard = [9.0f32; 16];
+        r.fill(&mut heard, 0.0);
+        assert_eq!(heard, [0.0; 16]);
+        capture.write(&captured[..8], 0.0);
+        capture.write(&captured[8..16], 0.0);
+        let mut left = Vec::new();
+        for _ in 0..2 {
+            r.fill(&mut heard, 0.0);
+            left.extend(heard.iter().step_by(2).copied());
+        }
+        capture.write(&captured[16..], 0.0);
+        r.fill(&mut heard, 0.0);
+        left.extend(heard.iter().step_by(2).copied());
+        assert_eq!(left, captured);
+        assert_eq!(r.shared.overloads.load(Ordering::Relaxed), 0);
+    }
+
     /// Refused (a Linux session with no realtime limit) or not, the
     /// thread says what it got and the block is rendered.
     #[test]
