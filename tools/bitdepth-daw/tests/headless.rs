@@ -17,6 +17,9 @@
 //! build): `BLOOM_BIN=dist/Bloom/bitdepth.exe cargo nextest run -p
 //! bitdepth-daw --test headless`.
 
+#[path = "../../../crates/bitdepth-editor/tests/support/mod.rs"]
+mod support;
+
 use std::cell::RefCell;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
@@ -480,68 +483,12 @@ fn settings_and_projects_go_to_the_users_folders() {
     );
 }
 
-/// The Tilt plugin's library, built beside this test (a dev-dependency).
-fn tilt_library() -> PathBuf {
-    let deps = std::env::current_exe().unwrap();
-    let lib = deps.parent().unwrap().join(format!(
-        "{}stave_tilt_vst3{}",
-        std::env::consts::DLL_PREFIX,
-        std::env::consts::DLL_SUFFIX
-    ));
-    assert!(lib.is_file(), "no plugin library at {}", lib.display());
-    lib
-}
-
-/// Install `lib` as `StaveTilt` in the VST3 folder and the CLAP folder,
-/// laid out as this platform's hosts expect.
-fn install_tilt(lib: &Path, vst3: &Path, clap: &Path) {
-    let copy = |to: PathBuf| {
-        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
-        std::fs::copy(lib, &to).unwrap();
-    };
-    if cfg!(target_os = "macos") {
-        for (folder, ext) in [(vst3, "vst3"), (clap, "clap")] {
-            let contents = folder.join(format!("StaveTilt.{ext}")).join("Contents");
-            copy(contents.join("MacOS").join("StaveTilt"));
-            std::fs::write(
-                contents.join("Info.plist"),
-                format!(
-                    r#"<?xml version="1.0" encoding="UTF-8"?>
-<plist version="1.0"><dict>
-<key>CFBundleExecutable</key><string>StaveTilt</string>
-<key>CFBundleIdentifier</key><string>test.stave.tilt.{ext}</string>
-<key>CFBundlePackageType</key><string>BNDL</string>
-</dict></plist>"#
-                ),
-            )
-            .unwrap();
-        }
-    } else {
-        let (os, binary) = if cfg!(windows) {
-            ("win", "StaveTilt.vst3")
-        } else {
-            ("linux", "StaveTilt.so")
-        };
-        let arch = match std::env::consts::ARCH {
-            "aarch64" if cfg!(windows) => "arm64",
-            arch => arch,
-        };
-        copy(
-            vst3.join("StaveTilt.vst3")
-                .join("Contents")
-                .join(format!("{arch}-{os}"))
-                .join(binary),
-        );
-        copy(clap.join("StaveTilt.clap"));
-    }
-}
-
 #[test]
 fn an_installed_plugin_is_scanned_inserted_and_heard_in_both_formats() {
     let work = scratch("plugins");
     let user = User::new(&work);
     let (vst3, clap) = user.plugin_folders();
-    install_tilt(&tilt_library(), &vst3, &clap);
+    support::tilt::install(&vst3, &clap);
     let (profile, project) = (work.join("profile"), work.join("Plugged"));
     let flags: [(&str, &Path); 2] = [("--profile", &profile), ("--project", &project)];
 

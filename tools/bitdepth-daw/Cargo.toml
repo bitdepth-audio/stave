@@ -80,6 +80,7 @@ assert_no_alloc = "1.1"
 stave-tilt-vst3 = { path = "../../examples/tilt" }
 
 # Windows reading the executable's resources back (tests/windows_exe.rs)
-# and a plugin editor's windows and drawing (tests/editor_windows.rs).
+# and a plugin editor's windows and drawing (tests/editor_windows.rs,
+# through bitdepth-editor's test support).
 [target.'cfg(windows)'.dev-dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Graphics_Gdi", "Win32_System_LibraryLoader"] }
+windows-sys = { version = "0.61", features = ["Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_UI_HiDpi"] }

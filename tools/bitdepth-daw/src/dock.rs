@@ -599,7 +599,7 @@ fn preset_popup(uid: u32) -> egui::Id {
 /// Main thread; `owner` comes from a loaded insert's control and
 /// `parent` is the live window's, both outliving the editor.
 #[cfg(not(target_arch = "wasm32"))]
-pub unsafe fn open(
+unsafe fn open(
     owner: EditorOwner,
     parent: *mut c_void,
 ) -> Result<Editor, bitdepth_editor::EditorError> {
