@@ -71,8 +71,8 @@ impl MinBlep {
     /// The tables, as compile-time constants: no allocation, no global
     /// state, the same on every platform.
     pub const TABLES: MinBlep = MinBlep {
-        step: tables::STEP,
-        ramp: tables::RAMP,
+        step: &tables::STEP,
+        ramp: &tables::RAMP,
         delay: tables::DELAY,
         len: tables::LEN,
     };
