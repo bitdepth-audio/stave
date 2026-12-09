@@ -11,8 +11,12 @@ pub type Result<T> = std::result::Result<T, Error>;
 /// Everything that can go wrong opening or driving a device.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Error {
-    /// This target has no CoreAudio (non-macOS build).
+    /// This platform has no such thing (workgroups off macOS, any device
+    /// on a target with no audio host).
     Unsupported,
+    /// A call into the audio host (WASAPI, ALSA) failed; `message` is the
+    /// host's own.
+    Host { call: &'static str, message: String },
     /// A HAL / CoreFoundation call returned a non-zero `OSStatus`.
     Os { call: &'static str, status: i32 },
     /// A property returned a size other than the type it should hold.
@@ -84,7 +88,8 @@ impl fmt::Display for Error {
         use Error::*;
         let dir = |input: &bool| if *input { "input" } else { "output" };
         match self {
-            Unsupported => write!(f, "CoreAudio is only available on macOS"),
+            Unsupported => write!(f, "not supported on this platform"),
+            Host { call, message } => write!(f, "{call} failed: {message}"),
             Os { call, status } => {
                 write!(f, "{call} failed: OSStatus {}", fourcc::describe(*status))
             }

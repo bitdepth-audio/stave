@@ -13,5 +13,10 @@ description = "Bitdepth DAW CoreAudio HAL layer: IOProc, aggregate devices, work
 # The lock-free queue HAL notification threads post device events into.
 crossbeam-queue = "0.3"
 
+# The audio host off macOS: WASAPI on Windows, ALSA on Linux. Not on
+# wasm, where this crate builds for bloom-web with nothing to open.
+[target.'cfg(any(windows, target_os = "linux"))'.dependencies]
+cpal = "0.15"
+
 [lints]
 workspace = true

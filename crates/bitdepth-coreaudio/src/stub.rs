@@ -1,4 +1,5 @@
-//! Non-macOS: the same API surface, with nothing to open.
+//! Targets with no audio host (wasm among them): the same API surface,
+//! with nothing to open.
 
 use crate::config::StreamConfig;
 use crate::device_event::DeviceEvent;
@@ -6,7 +7,11 @@ use crate::device_info::{DeviceId, DeviceInfo};
 use crate::error::{Error, Result};
 use crate::io_context::IoContext;
 use crate::latency::Latencies;
-use crate::time_constraint::TimeConstraint;
+
+pub use crate::no_realtime::{
+    current_worker_status, set_realtime_policy, set_time_constraint, JoinToken, WorkerStatus,
+    Workgroup,
+};
 
 enum Never {}
 
@@ -22,7 +27,7 @@ pub fn device_alive(_id: DeviceId) -> bool {
     false
 }
 
-/// Off macOS nothing ever changes.
+/// With no devices nothing ever changes.
 pub struct DeviceWatcher;
 
 impl DeviceWatcher {
@@ -39,42 +44,7 @@ impl DeviceWatcher {
     }
 }
 
-pub fn set_realtime_policy(_period_frames: u32, _sample_rate: f64) -> Result<()> {
-    Err(Error::Unsupported)
-}
-
-pub fn set_time_constraint(_tc: TimeConstraint, _period_frames: u32, _rate: f64) -> Result<()> {
-    Err(Error::Unsupported)
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct WorkerStatus {
-    pub index: usize,
-    pub policy: Result<()>,
-    pub join: Result<()>,
-}
-
-pub fn current_worker_status() -> Option<WorkerStatus> {
-    None
-}
-
-/// Uninhabited off macOS.
-pub struct Workgroup(Never);
-
-impl Workgroup {
-    pub fn join(&self) -> Result<JoinToken> {
-        match self.0 {}
-    }
-
-    pub fn max_parallel_threads(&self) -> usize {
-        match self.0 {}
-    }
-}
-
-/// Uninhabited off macOS.
-pub struct JoinToken(Never);
-
-/// Uninhabited off macOS: [`Stream::open`] always fails.
+/// Uninhabited: [`Stream::open`] always fails.
 pub struct Stream(Never);
 
 impl Stream {

@@ -16,8 +16,10 @@
 //! - [`Driver`]: an engine handed from stream to stream across device
 //!   switches, losses and rate changes.
 //!
-//! Off macOS the same items exist; [`devices`] is empty and
-//! [`Stream::open`] returns [`Error::Unsupported`].
+//! On Windows and Linux the same items run on WASAPI and ALSA (`host`,
+//! which says how each maps); the workgroup and realtime-policy items
+//! return [`Error::Unsupported`]. On any other target [`devices`] is
+//! empty and [`Stream::open`] returns [`Error::Unsupported`].
 
 // Off macOS the pure helpers (parsing, interleaving) still build and
 // test, but nothing calls them.
@@ -42,8 +44,16 @@ mod mac;
 use mac as platform;
 
 #[cfg(not(target_os = "macos"))]
+mod no_realtime;
+
+#[cfg(any(windows, target_os = "linux"))]
+mod host;
+#[cfg(any(windows, target_os = "linux"))]
+use host as platform;
+
+#[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
 mod stub;
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
 use stub as platform;
 
 pub use config::StreamConfig;
