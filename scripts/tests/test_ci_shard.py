@@ -1,9 +1,10 @@
 import importlib.util
 import pathlib
+import re
 import unittest
 
-spec = importlib.util.spec_from_file_location(
-    'ci_shard', pathlib.Path(__file__).resolve().parents[1] / 'ci-shard.py')
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+spec = importlib.util.spec_from_file_location('ci_shard', ROOT / 'scripts' / 'ci-shard.py')
 ci_shard = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ci_shard)
 GROUPS = [*ci_shard.GROUPS, ci_shard.REST]
@@ -34,6 +35,16 @@ class Shards(unittest.TestCase):
             ci_shard.share('nope', ['--workspace'])
         with self.assertRaises(SystemExit):
             ci_shard.share('dsp', ['--all'])
+
+    def test_every_named_package_is_in_the_workspace(self):
+        manifest = (ROOT / 'Cargo.toml').read_text()
+        members = re.findall(r'"([^"]+)"', re.search(r'^members = \[(.*?)^\]', manifest, re.S | re.M)[1])
+        names = {re.search(r'^\[package\]\nname = "([^"]+)"', (ROOT / m / 'Cargo.toml').read_text(), re.M)[1]
+                 for m in members}
+        self.assertGreater(len(names), len(ci_shard.NAMED))
+        self.assertEqual(sorted(set(ci_shard.NAMED) - names), [])
+        for group, packages in ci_shard.GROUPS.items():
+            self.assertTrue(packages, group)
 
 
 if __name__ == '__main__':
