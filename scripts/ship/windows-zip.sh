@@ -9,7 +9,9 @@
 #                   beside it
 #   LICENSE.txt     the GPL
 #
-# There is no installer: unzip anywhere and run Bloom.exe.
+# There is no installer: unzip anywhere and run Bloom.exe. The last line
+# printed is the zip's path, which scripts/ship/windows-verify.ps1 takes
+# as -Zip.
 #
 #   scripts/ship/windows-zip.sh [--dry-run]
 #

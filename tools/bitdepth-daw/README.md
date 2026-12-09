@@ -82,6 +82,9 @@ On Windows (under Git Bash) the download is a zip of `Bloom.exe`,
 scripts/ship/windows-zip.sh               # → build/Bloom-<version>-windows-x86_64.zip
 ```
 
+`scripts\ship\windows-verify.ps1 -Zip <that zip>` (PowerShell) unzips it
+and checks the `Bloom.exe` inside end to end.
+
 `Bloom.exe` is a GUI program: double-clicking it opens no console
 window, and started from a terminal it prints there (`--help`,
 `devices`, a headless run) without the terminal waiting for it.
