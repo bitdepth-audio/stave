@@ -1,6 +1,10 @@
 //! [`Input`]: one sequencer client and input port subscribed to every
 //! readable port, read on a thread of its own.
 //!
+//! The thread sleeps in `poll` on the client's descriptors and on one
+//! more, which hangs up when the [`Input`] is dropped: that is the one
+//! way it is stopped, and it needs nothing from the sequencer.
+//!
 //! Hot-plug: the port is also subscribed to the kernel's announce port,
 //! so a port starting or exiting arrives as an event on the same thread,
 //! which then subscribes to what appeared and forgets what left
@@ -10,11 +14,12 @@
 //! can stamp at delivery instead, but only against a running queue, whose
 //! timer then ticks for as long as the input is open.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::os::fd::AsRawFd;
+use std::os::unix::net::UnixStream;
 use std::sync::mpsc;
-use std::sync::Arc;
 use std::thread::JoinHandle;
 
+use alsa::poll::{poll, pollfd, Descriptors, Flags};
 use alsa::seq::{Addr, EventType, MidiEvent, PortCap, PortSubscribe, PortType, Seq};
 use alsa::Direction;
 
@@ -29,6 +34,7 @@ use crate::worker;
 
 // errno values, the same on every Linux architecture.
 const EINTR: i32 = 4;
+const EAGAIN: i32 = 11;
 const EBUSY: i32 = 16;
 const ENOSPC: i32 = 28;
 const ENOTSUP: i32 = 95;
@@ -36,7 +42,9 @@ const ENOTSUP: i32 = 95;
 /// Live MIDI input from every port. Dropping it closes the client and
 /// stops delivery; the [`Receiver`] then just stays empty.
 pub struct Input {
-    stop: Arc<AtomicBool>,
+    /// Dropped to stop the thread: the other end, which the thread
+    /// polls, then reads as hung up.
+    stop: Option<UnixStream>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -45,44 +53,41 @@ impl Input {
     /// and follows hot-plug from then on.
     pub fn open() -> Result<(Input, Receiver), String> {
         let (port, receiver) = channel();
-        let stop = Arc::new(AtomicBool::new(false));
+        let (stop, stopped) =
+            UnixStream::pair().map_err(|e| format!("creating the MIDI thread's stop: {e}"))?;
         let (opened, ready) = mpsc::channel();
         let thread = std::thread::Builder::new()
             .name("bitdepth-midi".into())
-            .spawn({
-                let stop = stop.clone();
-                // The client lives and dies here: its handle is not `Sync`
-                // and its decoder not `Send`.
-                move || match Session::open() {
-                    Ok(session) => {
-                        let _ = opened.send(Ok(()));
-                        session.read(port, &stop);
-                    }
-                    Err(e) => {
-                        let _ = opened.send(Err(e));
-                    }
+            // The client lives and dies here: its handle is not `Sync`
+            // and its decoder not `Send`.
+            .spawn(move || match Session::open() {
+                Ok(session) => {
+                    let _ = opened.send(Ok(()));
+                    session.read(port, &stopped);
+                }
+                Err(e) => {
+                    let _ = opened.send(Err(e));
                 }
             })
             .map_err(|e| format!("spawning the MIDI thread: {e}"))?;
         ready
             .recv()
             .map_err(|_| "the MIDI thread exited during setup".to_string())??;
-        let thread = Some(thread);
-        Ok((Input { stop, thread }, receiver))
+        Ok((
+            Input {
+                stop: Some(stop),
+                thread: Some(thread),
+            },
+            receiver,
+        ))
     }
 }
 
 impl Drop for Input {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::Release);
-        // The read thread sleeps in a blocking read. Any client opening
-        // is announced to it, which wakes it to see `stop`. Should the
-        // sequencer refuse even that, the thread is left to end at its
-        // next event instead of being waited for.
-        if Seq::open(None, Some(Direction::Capture), false).is_ok() {
-            if let Some(thread) = self.thread.take() {
-                worker::join(thread);
-            }
+        drop(self.stop.take());
+        if let Some(thread) = self.thread.take() {
+            worker::join(thread);
         }
     }
 }
@@ -100,7 +105,8 @@ struct Session {
 
 impl Session {
     fn open() -> Result<Session, String> {
-        let seq = Seq::open(None, Some(Direction::Capture), false)
+        // Non-blocking: the read thread sleeps in `poll`, not in a read.
+        let seq = Seq::open(None, Some(Direction::Capture), true)
             .map_err(failed("opening the ALSA sequencer"))?;
         seq.set_client_name(c"Bitdepth")
             .map_err(failed("naming the sequencer client"))?;
@@ -128,61 +134,132 @@ impl Session {
         })
     }
 
-    /// Reads events until `stop`, pushing MIDI to `port`: this thread is
-    /// its only caller, so it never waits for it.
-    fn read(self, port: Port<Sink>, stop: &AtomicBool) {
+    /// Reads events until `stopped` hangs up, pushing MIDI to `port`:
+    /// this thread is its only caller, so it never waits for it.
+    fn read(self, port: Port<Sink>, stopped: &UnixStream) {
         let Session {
             seq,
             me,
             decoder,
             mut connected,
         } = self;
+        let Ok(mut fds) = (&seq, Some(Direction::Capture)).get() else {
+            return;
+        };
+        fds.push(readable_or_hung_up(stopped));
         let mut input = seq.input();
-        loop {
-            let event = input.event_input();
-            if stop.load(Ordering::Acquire) {
-                return;
-            }
-            let time = host_now();
-            let mut event = match event {
-                Ok(event) => event,
-                // The kernel's queue for this client overflowed: events
-                // were lost, how many is not said.
-                Err(e) if e.errno() == ENOSPC => {
-                    port.lose();
-                    continue;
-                }
-                // Interrupted, or an event of a type the binding does not
-                // know (it reports those as ENOTSUP): not MIDI either way.
-                Err(e) if [EINTR, ENOTSUP].contains(&e.errno()) => continue,
-                // The sequencer is gone.
-                Err(_) => return,
-            };
-            match event.get_type() {
-                EventType::PortStart | EventType::PortChange => sync(&seq, me, &mut connected),
-                EventType::PortExit => {
-                    // Its subscription died with it; a port that has
-                    // already taken its address is subscribed afresh.
-                    if let Some(gone) = event.get_data::<Addr>() {
-                        connected.retain(|(addr, _)| *addr != gone);
-                    }
-                    sync(&seq, me, &mut connected);
-                }
-                _ => {
-                    let source = source_of(&connected, event.get_source());
-                    port.with(0, |sink| {
-                        let mut pushed = false;
-                        messages(&decoder, &mut event, source, time, |m| {
-                            pushed |= sink.push(m)
-                        });
-                        pushed
-                    });
+        while wait(&mut fds) == Woke::Input {
+            // Everything that has arrived: the descriptors only wake
+            // for what the kernel still holds.
+            loop {
+                match take(&mut input, &port, &decoder, me, &seq, &mut connected) {
+                    Took::Event => {}
+                    Took::Nothing => break,
+                    Took::Failure => return,
                 }
             }
         }
     }
 }
 
+/// Why a [`wait`] ended.
+#[derive(Debug, PartialEq, Eq)]
+enum Woke {
+    /// A descriptor other than the last is ready.
+    Input,
+    /// The last descriptor is ready (it hung up), or polling failed:
+    /// either way the thread is done.
+    Stop,
+}
+
+/// The entry that wakes a poll when `stream` has data or its other end
+/// is dropped.
+fn readable_or_hung_up(stream: &UnixStream) -> pollfd {
+    pollfd {
+        fd: stream.as_raw_fd(),
+        events: Flags::IN.bits(),
+        revents: 0,
+    }
+}
+
+/// Sleeps until one of `fds` is ready. The last is the stop, which
+/// wins over input that arrived with it.
+fn wait(fds: &mut [pollfd]) -> Woke {
+    loop {
+        match poll(fds, -1) {
+            Ok(_) => {}
+            Err(e) if e.errno() == EINTR => continue,
+            Err(_) => return Woke::Stop,
+        }
+        return match fds.last() {
+            Some(stop) if stop.revents == 0 => Woke::Input,
+            _ => Woke::Stop,
+        };
+    }
+}
+
+/// What a [`take`] found.
+enum Took {
+    /// An event, acted on (or lost, and counted); there may be more.
+    Event,
+    /// No event is waiting.
+    Nothing,
+    /// The sequencer is gone.
+    Failure,
+}
+
+/// Takes one event from the sequencer, without waiting, and acts on it.
+fn take(
+    input: &mut alsa::seq::Input,
+    port: &Port<Sink>,
+    decoder: &MidiEvent,
+    me: Addr,
+    seq: &Seq,
+    connected: &mut Vec<(Addr, u32)>,
+) -> Took {
+    let event = input.event_input();
+    let time = host_now();
+    let mut event = match event {
+        Ok(event) => event,
+        Err(e) => {
+            return match e.errno() {
+                // The kernel's queue for this client overflowed: events
+                // were lost, how many is not said.
+                ENOSPC => {
+                    port.lose();
+                    Took::Event
+                }
+                // Interrupted, or an event of a type the binding does not
+                // know (it reports those as ENOTSUP): not MIDI either way.
+                EINTR | ENOTSUP => Took::Event,
+                EAGAIN => Took::Nothing,
+                _ => Took::Failure,
+            };
+        }
+    };
+    match event.get_type() {
+        EventType::PortStart | EventType::PortChange => sync(seq, me, connected),
+        EventType::PortExit => {
+            // Its subscription died with it; a port that has
+            // already taken its address is subscribed afresh.
+            if let Some(gone) = event.get_data::<Addr>() {
+                connected.retain(|(addr, _)| *addr != gone);
+            }
+            sync(seq, me, connected);
+        }
+        _ => {
+            let source = source_of(connected, event.get_source());
+            port.with(0, |sink| {
+                let mut pushed = false;
+                messages(decoder, &mut event, source, time, |m| {
+                    pushed |= sink.push(m)
+                });
+                pushed
+            });
+        }
+    }
+    Took::Event
+}
 /// The source ID of messages from `sender`. 0: a sender that addressed
 /// the port directly, without a readable port of its own.
 fn source_of(connected: &[(Addr, u32)], sender: Addr) -> u32 {
@@ -230,6 +307,48 @@ fn subscribe(seq: &Seq, sender: Addr, dest: Addr) -> alsa::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A stand-in for the sequencer's descriptor and the stop's, with
+    /// the ends a test writes to or drops.
+    fn descriptors() -> ([pollfd; 2], UnixStream, UnixStream, [UnixStream; 2]) {
+        let (sender, sequencer) = UnixStream::pair().unwrap();
+        let (stop, stopped) = UnixStream::pair().unwrap();
+        let fds = [
+            readable_or_hung_up(&sequencer),
+            readable_or_hung_up(&stopped),
+        ];
+        (fds, sender, stop, [sequencer, stopped])
+    }
+
+    #[test]
+    fn a_wait_ends_for_input_and_leaves_the_stop_alone() {
+        use std::io::Write;
+        let (mut fds, mut sender, _stop, _polled) = descriptors();
+        sender.write_all(&[1]).unwrap();
+        assert_eq!(wait(&mut fds), Woke::Input);
+        // Still unread: the next wait ends for it again.
+        assert_eq!(wait(&mut fds), Woke::Input);
+    }
+
+    #[test]
+    fn dropping_the_stop_ends_a_wait_that_is_already_sleeping() {
+        let (mut fds, _sender, stop, _polled) = descriptors();
+        let waiter = std::thread::spawn(move || wait(&mut fds));
+        // No input ever comes: only the drop can end the wait.
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        assert!(!waiter.is_finished());
+        drop(stop);
+        assert_eq!(waiter.join().unwrap(), Woke::Stop);
+    }
+
+    #[test]
+    fn the_stop_wins_over_input_that_came_with_it() {
+        use std::io::Write;
+        let (mut fds, mut sender, stop, _polled) = descriptors();
+        sender.write_all(&[1]).unwrap();
+        drop(stop);
+        assert_eq!(wait(&mut fds), Woke::Stop);
+    }
 
     #[test]
     fn messages_carry_the_id_their_port_was_subscribed_under() {
