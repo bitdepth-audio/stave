@@ -133,4 +133,22 @@ mod tests {
             .sqrt();
         assert!(rms < 1e-3, "aliased energy {rms}");
     }
+
+    /// The table's window is stave-dsp's Kaiser window, bit for bit: the
+    /// two Bessel series stop at different terms (1e-17 here, 1e-14
+    /// there), which no f32 entry sees.
+    #[test]
+    fn the_kernel_is_a_sinc_under_stave_dsps_kaiser_window() {
+        let n = ZEROS * STEPS;
+        let window = stave_dsp::primitives::spectral::Window::Kaiser { beta: BETA };
+        let window = window.symmetric(2 * n + 1);
+        let table = table();
+        for i in 0..n {
+            let x = std::f64::consts::PI * i as f64 / STEPS as f64;
+            let sinc = if i == 0 { 1.0 } else { x.sin() / x };
+            let shared = (sinc * window[n + i]) as f32;
+            assert_eq!(shared.to_bits(), table[i].to_bits(), "entry {i}");
+        }
+        assert_eq!(table[n..], [0.0, 0.0]);
+    }
 }
