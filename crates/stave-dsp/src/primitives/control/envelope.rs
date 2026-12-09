@@ -8,9 +8,8 @@
 //! then a long tail.
 
 use crate::kernel::control::Source;
-use crate::kernel::denormal::flush;
 use crate::kernel::node::{Stage, Tail};
-use crate::primitives::filters::one_pole::tau_coeff;
+use crate::primitives::control::lag::Lag;
 use crate::units::{ms, Seconds};
 
 #[derive(Copy, Clone, Debug, PartialEq)]
@@ -20,15 +19,15 @@ pub struct EnvelopeTimes {
     pub slow_release_ms: Option<f32>,
 }
 
+/// Two [`Lag`]s on one input: the fast stage rises at the attack and
+/// falls at the release; the slow stage, when there is one, shares the
+/// attack and falls at the slow release.
 #[derive(Copy, Clone, Debug)]
 pub struct EnvelopeFollower {
     times: EnvelopeTimes,
     sample_rate: f32,
-    attack: f32,
-    release: f32,
-    slow_release: f32,
-    state: f32,
-    slow: f32,
+    fast: Lag,
+    slow: Option<Lag>,
 }
 
 impl EnvelopeFollower {
@@ -37,11 +36,8 @@ impl EnvelopeFollower {
         let mut f = Self {
             times,
             sample_rate: 48_000.0,
-            attack: 1.0,
-            release: 1.0,
-            slow_release: 1.0,
-            state: 0.0,
-            slow: 0.0,
+            fast: Lag::new(ms(0.0), ms(0.0)),
+            slow: None,
         };
         f.set_times(times);
         f
@@ -59,32 +55,48 @@ impl EnvelopeFollower {
     }
 
     pub fn set_attack(&mut self, attack: Seconds) {
-        let ms = attack.to_ms() as f32;
-        self.times.attack_ms = ms;
-        self.attack = self.coefficient(ms);
+        self.times.attack_ms = Self::held(attack);
+        self.retime();
     }
 
     pub fn set_release(&mut self, release: Seconds) {
-        let ms = release.to_ms() as f32;
-        self.times.release_ms = ms;
-        self.release = self.coefficient(ms);
+        self.times.release_ms = Self::held(release);
+        self.retime();
     }
 
     /// `None` switches the slow stage off.
     pub fn set_slow_release(&mut self, slow_release: Option<Seconds>) {
-        let ms = slow_release.map(|t| t.to_ms() as f32);
-        self.times.slow_release_ms = ms;
-        match ms {
-            Some(ms) => self.slow_release = self.coefficient(ms),
-            None => self.slow = 0.0,
+        self.times.slow_release_ms = slow_release.map(Self::held);
+        match self.slow {
+            Some(_) if slow_release.is_some() => {}
+            _ => self.slow = slow_release.map(|_| self.stage()),
         }
+        self.retime();
     }
 
-    /// The one-pole step toward the input per sample for time constant
-    /// `ms`. Zero follows instantly.
-    fn coefficient(&self, ms: f32) -> f32 {
+    /// A time constant as the follower holds it, in f32 milliseconds.
+    /// Zero follows instantly.
+    fn held(time: Seconds) -> f32 {
+        let ms = time.to_ms() as f32;
         debug_assert!(ms >= 0.0, "time constant {ms} ms");
-        tau_coeff(Seconds::new(f64::from(ms * 0.001)), self.sample_rate)
+        ms
+    }
+
+    /// A stage at rest at the follower's rate.
+    fn stage(&self) -> Lag {
+        let mut lag = Lag::new(ms(0.0), ms(0.0));
+        lag.prepare(self.sample_rate);
+        lag
+    }
+
+    /// Both stages' coefficients from the held times (state kept).
+    fn retime(&mut self) {
+        let attack = ms(f64::from(self.times.attack_ms));
+        self.fast
+            .set_times(attack, ms(f64::from(self.times.release_ms)));
+        if let (Some(slow), Some(release)) = (&mut self.slow, self.times.slow_release_ms) {
+            slow.set_times(attack, ms(f64::from(release)));
+        }
     }
 }
 
@@ -93,39 +105,33 @@ impl Stage for EnvelopeFollower {
     fn prepare(&mut self, sample_rate: f32) {
         debug_assert!(sample_rate > 0.0, "sample rate must be positive");
         self.sample_rate = sample_rate;
-        self.set_times(self.times);
-        self.reset();
+        self.fast.prepare(sample_rate);
+        if let Some(slow) = &mut self.slow {
+            slow.prepare(sample_rate);
+        }
     }
 
     fn reset(&mut self) {
-        self.state = 0.0;
-        self.slow = 0.0;
+        self.fast.reset();
+        if let Some(slow) = &mut self.slow {
+            slow.reset();
+        }
     }
 
     #[inline]
     fn tick(&mut self, x: f32) -> f32 {
-        let k = if x > self.state {
-            self.attack
-        } else {
-            self.release
-        };
-        self.state = flush(self.state + (x - self.state) * k);
-        if self.times.slow_release_ms.is_some() {
-            let k = if x > self.slow {
-                self.attack
-            } else {
-                self.slow_release
-            };
-            self.slow = flush(self.slow + (x - self.slow) * k);
+        let fast = self.fast.tick(x);
+        match &mut self.slow {
+            Some(slow) => fast.max(slow.tick(x)),
+            None => fast,
         }
-        self.state()
     }
 
     /// The slowest release, to −120 dB.
     fn tail(&self) -> Tail {
-        let release = Tail::from_pole(f64::from(1.0 - self.release));
-        match self.times.slow_release_ms {
-            Some(_) => release.max(Tail::from_pole(f64::from(1.0 - self.slow_release))),
+        let release = self.fast.fall_tail();
+        match &self.slow {
+            Some(slow) => release.max(slow.fall_tail()),
             None => release,
         }
     }
@@ -133,9 +139,9 @@ impl Stage for EnvelopeFollower {
 
 impl Source for EnvelopeFollower {
     fn state(&self) -> f32 {
-        match self.times.slow_release_ms {
-            Some(_) => self.state.max(self.slow),
-            None => self.state,
+        match &self.slow {
+            Some(slow) => self.fast.state().max(slow.state()),
+            None => self.fast.state(),
         }
     }
 }
@@ -191,5 +197,61 @@ mod tests {
             single.state()
         );
         assert!(dual.state() > 0.7, "{}", dual.state());
+    }
+
+    /// Each stage is a [`Lag`] (attack its rise, release its fall), bit
+    /// for bit: the fast stage alone without a slow release, the larger
+    /// of the two with one. Signed and tiny inputs, instant and long
+    /// times, every rate, and a release moved mid-stream.
+    #[test]
+    fn each_stage_is_a_lag_bit_for_bit() {
+        use crate::primitives::control::lag::Lag;
+        use crate::primitives::random::Xorshift32;
+        let mut rng = Xorshift32::new(0x1a6);
+        for case in 0..300 {
+            let mut time = || match rng.next_u32() % 4 {
+                0 => 0.0,
+                _ => 10f32.powf(4.0 * rng.next_unit() - 1.0),
+            };
+            let (attack, release, slow, moved) = (time(), time(), time(), time());
+            let rate = [8_000.0, 44_100.0, 48_000.0, 96_000.0, 192_000.0][case % 5];
+            let lag = |rise: f32, fall: f32| Lag::new(ms(f64::from(rise)), ms(f64::from(fall)));
+            let mut single = follower(attack, release, None);
+            let mut dual = follower(attack, release, Some(slow));
+            let (mut fast, mut tail) = (lag(attack, release), lag(attack, slow));
+            for s in [
+                &mut single as &mut dyn Stage,
+                &mut dual,
+                &mut fast,
+                &mut tail,
+            ] {
+                s.prepare(rate);
+            }
+            for i in 0..1_500 {
+                if i == 700 {
+                    single.set_release(ms(f64::from(moved)));
+                    dual.set_release(ms(f64::from(moved)));
+                    fast.set_times(ms(f64::from(attack)), ms(f64::from(moved)));
+                }
+                let x = match (i / 100) % 4 {
+                    0 => rng.next_bipolar(),
+                    1 => rng.next_unit(),
+                    2 => 0.0,
+                    _ => rng.next_bipolar() * 1e-30,
+                };
+                let (f, t) = (fast.tick(x), tail.tick(x));
+                assert_eq!(
+                    single.tick(x).to_bits(),
+                    f.to_bits(),
+                    "case {case}, sample {i}"
+                );
+                assert_eq!(
+                    dual.tick(x).to_bits(),
+                    f.max(t).to_bits(),
+                    "case {case}, sample {i}"
+                );
+                assert_eq!(single.state().to_bits(), fast.state().to_bits());
+            }
+        }
     }
 }

@@ -72,6 +72,13 @@ impl Stage for Lag {
     }
 }
 
+impl Lag {
+    /// The fall alone, to −120 dB: the release of an envelope.
+    pub(crate) fn fall_tail(&self) -> Tail {
+        Tail::from_pole(f64::from(1.0 - self.fall))
+    }
+}
+
 impl Source for Lag {
     fn state(&self) -> f32 {
         self.y
