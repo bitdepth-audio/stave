@@ -56,8 +56,15 @@ impl GainComputer {
     /// [`gain`](Self::gain) on the bare dB scalar: the detector loop's form.
     #[inline]
     fn gain_at(&self, level_db: f32) -> f32 {
+        self.curve(level_db, 1.0 / self.ratio - 1.0)
+    }
+
+    /// The gain for a level through the knee, falling `slope` dB per dB
+    /// above it: nothing below the knee, the parabola that joins the two
+    /// lines inside it.
+    #[inline]
+    fn curve(&self, level_db: f32, slope: f32) -> f32 {
         let over = level_db - self.threshold_db;
-        let slope = 1.0 / self.ratio - 1.0;
         let w = self.knee_db;
         if 2.0 * over <= -w {
             0.0
@@ -101,17 +108,7 @@ impl GainComputer {
     /// [`feedback_gain`](Self::feedback_gain) on the bare dB scalar.
     #[inline]
     fn feedback_gain_at(&self, output_db: f32) -> f32 {
-        let over = output_db - self.threshold_db;
-        let slope = 1.0 - self.ratio;
-        let w = self.knee_db;
-        if 2.0 * over <= -w {
-            0.0
-        } else if 2.0 * over.abs() <= w && w > 0.0 {
-            let k = over + 0.5 * w;
-            slope * k * k / (2.0 * w)
-        } else {
-            slope * over
-        }
+        self.curve(output_db, 1.0 - self.ratio)
     }
 }
 

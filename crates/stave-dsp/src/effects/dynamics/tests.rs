@@ -34,6 +34,35 @@ fn settled(c: &mut Compressor, level_db: f32) -> f32 {
     db(y)
 }
 
+/// The feed-forward and the feedback gain are one curve of the level
+/// over the threshold, the knee and a slope (`1/R − 1` forward, `1 − R`
+/// back): where the two slopes are the same number, the gains are the
+/// same bits at every level and knee.
+#[test]
+fn forward_and_feedback_gains_are_one_curve_of_the_slope() {
+    // (forward ratio, feedback ratio) with 1/R − 1 == 1 − R' exactly.
+    for (forward, feedback) in [(1.0, 1.0), (2.0, 1.5), (4.0, 1.75), (8.0, 1.875)] {
+        assert_eq!(1.0 / forward - 1.0, 1.0 - feedback);
+        for knee_db in [0.0, 0.5, 6.0, 10.0, 24.0] {
+            for threshold_db in [-40.0, -20.0, -3.3, 0.0] {
+                let curve = |ratio| GainComputer {
+                    threshold_db,
+                    ratio,
+                    knee_db,
+                };
+                for k in 0..=1_600 {
+                    let level = Db::new(-80.0 + 0.0625 * k as f32);
+                    assert_eq!(
+                        curve(forward).gain(level).get().to_bits(),
+                        curve(feedback).feedback_gain(level).get().to_bits(),
+                        "ratio {forward}, knee {knee_db}, threshold {threshold_db} at {level:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
 #[test]
 #[cfg_attr(miri, ignore)]
 fn static_curves_match_the_formulas() {
