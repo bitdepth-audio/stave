@@ -8,6 +8,7 @@ mod args;
 mod counters;
 mod fan;
 mod graphs;
+mod priority;
 mod report;
 mod run;
 mod session;
@@ -17,6 +18,7 @@ use bitdepth_engine::ExecMode;
 
 fn main() {
     let a = args::parse();
+    priority::interactive();
     let modes: Vec<ExecMode> = a
         .workers
         .iter()

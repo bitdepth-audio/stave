@@ -1,11 +1,13 @@
 //! Running one configuration against a fake device clock.
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bitdepth_engine::{CompileReport, Engine, EngineConfig, ExecMode, TransportCommand, UtilStats};
 
 use crate::counters::Counters;
 use crate::graphs::Shape;
+use crate::priority;
 
 pub const SAMPLE_RATE: f64 = 48_000.0;
 const WARMUP_BLOCKS: usize = 50;
@@ -37,7 +39,9 @@ pub struct Row {
 
 /// Run `shape` at `frames` under `exec` for `seconds` of audio, playing.
 pub fn run(shape: Shape, frames: usize, exec: ExecMode, seconds: f64, clock: Clock) -> Row {
-    let (mut h, mut a) = Engine::new(EngineConfig::new(SAMPLE_RATE, frames).with_exec(exec));
+    let mut config = EngineConfig::new(SAMPLE_RATE, frames).with_exec(exec);
+    config.hooks.on_worker_start = Arc::new(|_| priority::interactive());
+    let (mut h, mut a) = Engine::new(config);
     let (graph, _lanes) = shape.build();
     let compiled = h.submit(graph).expect("bench graph compiles");
     h.transport(TransportCommand::Play);
