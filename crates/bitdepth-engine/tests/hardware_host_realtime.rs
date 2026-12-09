@@ -63,21 +63,14 @@ fn consistent(raised: bool, scheduling: i32) -> bool {
 
 /// How a thread's recorded status is kept in an atomic.
 const UNSEEN: i32 = i32::MIN;
-const NO_STATUS: i32 = i32::MIN + 1;
 const RAISED: i32 = 0;
 
-fn encode(status: Option<WorkerStatus>) -> (usize, i32) {
-    match status {
-        None => (0, NO_STATUS),
-        Some(s) => {
-            assert_eq!(s.join, Err(Error::Unsupported));
-            let policy = match s.policy {
-                Ok(()) => RAISED,
-                Err(Error::ThreadPriority { code, .. }) => code.max(1),
-                Err(e) => panic!("{e}"),
-            };
-            (s.index, policy)
-        }
+fn encode(status: &WorkerStatus) -> i32 {
+    assert_eq!(status.join, Err(Error::Unsupported));
+    match &status.policy {
+        Ok(()) => RAISED,
+        Err(Error::ThreadPriority { code, .. }) => (*code).max(1),
+        Err(e) => panic!("{e}"),
     }
 }
 
@@ -86,15 +79,20 @@ fn encode(status: Option<WorkerStatus>) -> (usize, i32) {
 struct Seen {
     policy: [AtomicI32; THREADS],
     scheduling: [AtomicI32; THREADS],
+    /// Reports from threads the device layer recorded nothing for.
+    unreported: AtomicU64,
     blocks: AtomicU64,
 }
 
 impl Seen {
     /// Record the calling thread.
     fn record(&self) {
-        let (index, policy) = encode(current_worker_status());
-        self.policy[index].store(policy, Ordering::Relaxed);
-        self.scheduling[index].store(scheduling(), Ordering::Relaxed);
+        let Some(status) = current_worker_status() else {
+            self.unreported.fetch_add(1, Ordering::Relaxed);
+            return;
+        };
+        self.policy[status.index].store(encode(&status), Ordering::Relaxed);
+        self.scheduling[status.index].store(scheduling(), Ordering::Relaxed);
     }
 }
 
@@ -164,22 +162,23 @@ fn the_callback_thread_and_every_worker_report_their_realtime_priority() {
     assert!(stream.is_alive() && !stream.panicked());
     let blocks = seen.blocks.load(Ordering::Relaxed);
     assert!(blocks > 10, "{blocks} blocks rendered");
+    let unreported = seen.unreported.load(Ordering::Relaxed);
+    assert_eq!(
+        unreported, 0,
+        "{unreported} reports from render threads with no realtime status"
+    );
 
     for t in 0..THREADS {
         let policy = seen.policy[t].load(Ordering::Relaxed);
         let scheduling = seen.scheduling[t].load(Ordering::Relaxed);
         let name = if t == 0 { "callback" } else { "worker" };
         let reported = match policy {
-            UNSEEN => "never ran".to_string(),
-            NO_STATUS => "no status".to_string(),
+            UNSEEN => "never reported".to_string(),
             RAISED => "raised".to_string(),
             code => format!("refused, error {code}"),
         };
         println!("{name} {t}: {reported}; the system says {scheduling}");
-        assert!(
-            policy != UNSEEN && policy != NO_STATUS,
-            "{name} {t}: {reported}"
-        );
+        assert!(policy != UNSEEN, "{name} {t}: {reported}");
         assert!(
             consistent(policy == RAISED, scheduling),
             "{name} {t}: {reported}, but the system says {scheduling}"
