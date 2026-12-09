@@ -22,8 +22,7 @@ stave-measure.workspace = true
 name = "it"
 path = "tests/it.rs"
 
-# Run by name: scripts/datasheet.sh times every stage with it, and
-# scripts/docsite.sh checks the committed datasheet against it.
+# Run by name: scripts/datasheet.sh times every stage with it.
 [[test]]
 name = "datasheet"
 path = "tests/datasheet.rs"

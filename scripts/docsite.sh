@@ -36,8 +36,10 @@ for pair in stave-ui-win32:x86_64-pc-windows-msvc stave-ui-x11:x86_64-unknown-li
   done
 done
 unset RUSTDOCFLAGS
-# The Cost page shows crates/stave-dsp/datasheet.json: the datasheet
-# test (a debug build names every stage without timing) fails when the
-# stages it benches and the committed data differ.
-cargo test --locked -p stave-dsp --test datasheet --quiet
+# The site's own program and the binaries it runs for their --help are
+# built to run once: unoptimised, they compile sooner than they run later.
+export CARGO_PROFILE_DEV_OPT_LEVEL=0
+# The Cost page shows crates/stave-dsp/datasheet.json; the datasheet test,
+# run with stave-dsp's own (ci.yml's `dsp` shard), fails when the stages
+# it benches and that file differ.
 cargo run --locked -p stave-docsite -- --doc "$CARGO_TARGET_DIR/doc" --out "$OUT"

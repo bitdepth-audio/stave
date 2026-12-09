@@ -27,6 +27,9 @@ GROUPS = {
         'bitdepth-editor', 'bitdepth-engine', 'bitdepth-midi', 'bitdepth-plugins',
         'bitdepth-update', 'bloom-mcp',
     ],
+    # The one other package on the window stack (eframe, wgpu, winit): five
+    # times the dependencies of anything left in `rest`.
+    'play': ['stave-play'],
 }
 REST = 'rest'
 NAMED = sorted(p for packages in GROUPS.values() for p in packages)
