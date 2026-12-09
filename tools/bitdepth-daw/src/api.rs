@@ -50,6 +50,7 @@ fn state_json(st: &Shared) -> String {
         "redo": s.can_redo,
         "transport": s.transport,
         "main_db": s.main_db,
+        "knobs": s.knobs,
         "main_limiter": { "on": s.main_strip.limiter, "ceiling_db": s.main_strip.ceiling_db },
         "main_strip": s.main_strip.strip,
         "recording_tracks": s.rec_tracks,

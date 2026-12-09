@@ -24,6 +24,7 @@ impl Studio {
         from: Option<PathBuf>,
     ) -> Result<usize, String> {
         let plugin = self
+            .session
             .tracks
             .iter()
             .flat_map(|t| t.inserts.iter())
@@ -42,9 +43,9 @@ impl Studio {
             .ok_or("plugins reload on the window's thread")?;
         // Each insert's state as it plays now: what the new build restores.
         let mut uids = Vec::new();
-        for ti in 0..self.tracks.len() {
-            for ii in 0..self.tracks[ti].inserts.len() {
-                let current = &self.tracks[ti].inserts[ii];
+        for ti in 0..self.session.tracks.len() {
+            for ii in 0..self.session.tracks[ti].inserts.len() {
+                let current = &self.session.tracks[ti].inserts[ii];
                 if current.plugin != plugin {
                     continue;
                 }
@@ -53,7 +54,7 @@ impl Studio {
                     let mut captured = current.clone();
                     p.capture(&mut captured);
                     if captured != *current {
-                        self.tracks[ti].inserts[ii] = captured;
+                        self.session.tracks[ti].inserts[ii] = captured;
                     }
                 }
             }

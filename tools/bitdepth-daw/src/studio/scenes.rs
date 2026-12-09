@@ -15,11 +15,12 @@ fn scene_track(studio: &Studio, track: u32, slot: usize) -> Result<usize, String
         return Err("Wait for the render to finish before editing effects".into());
     }
     let index = studio
+        .session
         .tracks
         .iter()
         .position(|t| t.id == track)
         .ok_or("No such track")?;
-    let track = &studio.tracks[index];
+    let track = &studio.session.tracks[index];
     if track.frozen.is_some() {
         return Err(FROZEN.into());
     }
@@ -44,7 +45,7 @@ fn capture(studio: &mut Studio, index: usize) -> Result<Vec<Insert>, String> {
         .plugins
         .get()
         .ok_or("Open the effects editor to use scenes")?;
-    let mut chain = studio.tracks[index].inserts.clone();
+    let mut chain = studio.session.tracks[index].inserts.clone();
     for insert in &mut chain {
         let plugin = host
             .loaded
@@ -80,13 +81,13 @@ pub fn store_scene(st: &Shared, track: u32, slot: usize) -> Result<(), String> {
     let mut studio = lock(st);
     let index = scene_track(&studio, track, slot)?;
     let chain = capture(&mut studio, index)?;
-    let track = &studio.tracks[index];
+    let track = &studio.session.tracks[index];
     if track.last_scene == Some(slot) && track.fx_scenes[slot].as_deref() == Some(&chain) {
         return Ok(());
     }
-    studio.tracks[index].inserts.clone_from(&chain);
+    studio.session.tracks[index].inserts.clone_from(&chain);
     studio.checkpoint("Store effects scene", None);
-    let track = &mut studio.tracks[index];
+    let track = &mut studio.session.tracks[index];
     track.fx_scenes[slot] = Some(Arc::new(chain));
     track.last_scene = Some(slot);
     studio.save();
@@ -98,7 +99,7 @@ pub fn store_scene(st: &Shared, track: u32, slot: usize) -> Result<(), String> {
 pub fn recall_scene(st: &Shared, track: u32, slot: usize) -> Result<(), String> {
     let mut studio = lock(st);
     let index = scene_track(&studio, track, slot)?;
-    let target = &studio.tracks[index];
+    let target = &studio.session.tracks[index];
     let scene = target.fx_scenes[slot]
         .clone()
         .ok_or("Store this scene first")?;
@@ -108,7 +109,7 @@ pub fn recall_scene(st: &Shared, track: u32, slot: usize) -> Result<(), String> 
         );
     }
     let before = capture(&mut studio, index)?;
-    if studio.tracks[index].last_scene == Some(slot) && before == *scene {
+    if studio.session.tracks[index].last_scene == Some(slot) && before == *scene {
         return Ok(());
     }
     let routing_changed = before
@@ -153,7 +154,7 @@ pub fn recall_scene(st: &Shared, track: u32, slot: usize) -> Result<(), String> 
                 }
             }
             if rollback_failed {
-                studio.tracks[index].inserts = before;
+                studio.session.tracks[index].inserts = before;
                 studio.checkpoint_with(
                     "Recall effects scene",
                     None,
@@ -169,13 +170,13 @@ pub fn recall_scene(st: &Shared, track: u32, slot: usize) -> Result<(), String> 
         }
     }
     // Retain the pre-recall state of plugins that expose only parameters for undo.
-    studio.tracks[index].inserts = before;
+    studio.session.tracks[index].inserts = before;
     studio.checkpoint_with(
         "Recall effects scene",
         None,
         super::history::RestorePolicy::SceneRecall,
     );
-    let track = &mut studio.tracks[index];
+    let track = &mut studio.session.tracks[index];
     for (insert, saved) in track.inserts.iter_mut().zip(scene.iter()) {
         insert.state.clone_from(&saved.state);
         insert.values.clone_from(&saved.values);

@@ -17,7 +17,7 @@ pub mod template;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use crate::session::{SessionFile, SESSION};
+use crate::session::{Session, SESSION};
 
 pub fn home() -> PathBuf {
     std::env::var_os("HOME")
@@ -93,11 +93,11 @@ pub fn untitled(root: &Path) -> PathBuf {
 }
 
 /// The project in `dir` (an empty one if it has no file yet).
-pub fn read(dir: &Path) -> Result<SessionFile, String> {
+pub fn read(dir: &Path) -> Result<Session, String> {
     let path = dir.join(SESSION);
     match std::fs::read(&path) {
-        Ok(b) => SessionFile::parse(&b).map_err(|e| format!("{}: {e}", path.display())),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(SessionFile {
+        Ok(b) => Session::parse(&b).map_err(|e| format!("{}: {e}", path.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Session {
             next: 1,
             ..Default::default()
         }),
@@ -108,7 +108,7 @@ pub fn read(dir: &Path) -> Result<SessionFile, String> {
 /// Save `file` as the project in `dir`: the previous save goes to the
 /// backups, the new one is written atomically, and the recovery journal
 /// (now behind the saved file) is removed.
-pub fn write(dir: &Path, file: &SessionFile) -> Result<(), String> {
+pub fn write(dir: &Path, file: &Session) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("could not make {}: {e}", dir.display()))?;
     let bytes = serde_json::to_vec_pretty(file).map_err(|e| e.to_string())?;
     backup::rotate(dir)?;
@@ -119,7 +119,7 @@ pub fn write(dir: &Path, file: &SessionFile) -> Result<(), String> {
 
 /// Copy every audio file `file`'s clips play from `from` into `to`, at
 /// the same place inside the folder.
-pub fn copy_media(file: &SessionFile, from: &Path, to: &Path) -> Result<(), String> {
+pub fn copy_media(file: &Session, from: &Path, to: &Path) -> Result<(), String> {
     let mut names: Vec<&str> = file
         .tracks
         .iter()
@@ -186,10 +186,10 @@ mod tests {
             transpose: 0,
             detune: 0,
         });
-        let file = SessionFile {
+        let file = Session {
             next: 2,
             next_clip: 1,
-            tracks: vec![t],
+            tracks: vec![t].into(),
             ..Default::default()
         };
         write(&a, &file).unwrap();

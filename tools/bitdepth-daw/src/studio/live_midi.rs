@@ -89,6 +89,7 @@ impl Studio {
     fn midi_targets(&self) -> Vec<(u32, bitdepth_engine::NodeId)> {
         let playable = |t: &&crate::session::Track| t.kind == Kind::Midi && !t.inserts.is_empty();
         let armed: Vec<(u32, bitdepth_engine::NodeId)> = self
+            .session
             .tracks
             .iter()
             .filter(playable)
@@ -98,7 +99,8 @@ impl Studio {
         if !armed.is_empty() {
             return armed;
         }
-        self.tracks
+        self.session
+            .tracks
             .iter()
             .filter(playable)
             .filter(|t| Some(t.id) == self.selected)
@@ -109,7 +111,7 @@ impl Studio {
     /// Start a MIDI take (with the transport, when recording starts).
     pub(super) fn begin_midi_take(&mut self) {
         self.midi_take = Some(MidiTake {
-            start: self.transport.start,
+            start: self.session.transport.start,
             ..MidiTake::default()
         });
     }
@@ -139,14 +141,14 @@ impl Studio {
             .collect();
         tracks.sort_unstable();
         for track in tracks {
-            let Some(ti) = self.tracks.iter().position(|t| t.id == track) else {
+            let Some(ti) = self.session.tracks.iter().position(|t| t.id == track) else {
                 continue;
             };
-            self.next_clip += 1;
-            let n = self.tracks[ti].clips.len() + 1;
-            let name = format!("{} {n}", self.tracks[ti].name);
+            self.session.next_clip += 1;
+            let n = self.session.tracks[ti].clips.len() + 1;
+            let name = format!("{} {n}", self.session.tracks[ti].name);
             let clip = crate::session::Clip {
-                id: self.next_clip,
+                id: self.session.next_clip,
                 name,
                 file: String::new(),
                 start: take.start,
@@ -170,9 +172,10 @@ impl Studio {
     /// Play, record and route controller messages; true if a mapped knob turned.
     fn midi_in(&mut self, msgs: &[MidiIn], beat_now: f64) -> bool {
         let targets = self.midi_targets();
-        let tempo = self.transport.tempo;
+        let tempo = self.session.transport.tempo;
         let recording = self.activity.is_recording();
         let armed: Vec<u32> = self
+            .session
             .tracks
             .iter()
             .filter(|t| t.kind == Kind::Midi && t.arm)
@@ -185,13 +188,20 @@ impl Studio {
                 value,
             } = m.msg
             {
-                let mapped: Vec<_> = self.knobs.iter().filter(|k| k.cc == cc).copied().collect();
+                let mapped: Vec<_> = self
+                    .session
+                    .knobs
+                    .iter()
+                    .filter(|k| k.cc == cc)
+                    .copied()
+                    .collect();
                 if !mapped.is_empty() {
                     let mut moved = Vec::new();
                     for k in mapped {
                         if k.fader {
                             // A group fader: the track's own volume (no undo step per tick).
-                            if let Some(t) = self.tracks.iter_mut().find(|t| t.id == k.uid) {
+                            if let Some(t) = self.session.tracks.iter_mut().find(|t| t.id == k.uid)
+                            {
                                 t.volume_db = crate::automation::volume_db(k.value(value));
                                 moved.push(k.uid);
                             }
@@ -298,7 +308,7 @@ pub fn set_knob_ranged(
     match knob {
         Some(k) => {
             let exists = if k.fader {
-                s.tracks.iter().any(|t| t.id == k.uid)
+                s.session.tracks.iter().any(|t| t.id == k.uid)
             } else {
                 s.has_insert(k.uid)
             };
@@ -309,12 +319,12 @@ pub fn set_knob_ranged(
                     k.uid
                 ));
             }
-            s.knobs.retain(|o| {
+            s.session.knobs.retain(|o| {
                 !(o.cc == k.cc && o.uid == k.uid && o.index == k.index && o.fader == k.fader)
             });
-            s.knobs.push(k);
+            s.session.knobs.push(k);
         }
-        None => s.knobs.retain(|k| k.cc != cc),
+        None => s.session.knobs.retain(|k| k.cc != cc),
     }
     s.save();
     Ok(())
@@ -322,7 +332,7 @@ pub fn set_knob_ranged(
 
 /// The knob map, for the API.
 pub fn knobs(st: &Shared) -> Vec<crate::session::Knob> {
-    crate::studio::lock(st).knobs.clone()
+    crate::studio::lock(st).session.knobs.clone()
 }
 
 #[cfg(test)]
@@ -331,7 +341,7 @@ mod tests {
     #[test]
     fn a_mapped_knob_sets_its_parameter_and_is_not_played() {
         let mut s = crate::studio::Studio::empty(std::env::temp_dir());
-        s.knobs.push(crate::session::Knob {
+        s.session.knobs.push(crate::session::Knob {
             cc: 13,
             uid: 7,
             index: 2,
@@ -369,7 +379,7 @@ mod tests {
         let mut s = crate::studio::Studio::empty(std::env::temp_dir());
         let id = s.add(crate::session::Kind::Return);
         // lo 0 (silence) .. hi 0.909 (0 dB): a fader that tops out at unity.
-        s.knobs.push(crate::session::Knob {
+        s.session.knobs.push(crate::session::Knob {
             cc: 77,
             uid: id,
             index: 0,
@@ -377,7 +387,7 @@ mod tests {
             lo: 0,
             hi: 909,
         });
-        s.knobs.push(crate::session::Knob {
+        s.session.knobs.push(crate::session::Knob {
             cc: 49,
             uid: 7,
             index: 1,
@@ -393,11 +403,23 @@ mod tests {
             age: 0.0,
         };
         assert!(s.midi_in(&[cc(77, 1.0)], 0.0));
-        let db = s.tracks.iter().find(|t| t.id == id).unwrap().volume_db;
+        let db = s
+            .session
+            .tracks
+            .iter()
+            .find(|t| t.id == id)
+            .unwrap()
+            .volume_db;
         assert!(db.abs() < 0.1, "top of the fader is 0 dB, got {db}");
         s.midi_in(&[cc(77, 0.0)], 0.0);
         assert!(
-            s.tracks.iter().find(|t| t.id == id).unwrap().volume_db <= -60.0,
+            s.session
+                .tracks
+                .iter()
+                .find(|t| t.id == id)
+                .unwrap()
+                .volume_db
+                <= -60.0,
             "bottom is silence"
         );
         s.midi_in(&[cc(49, 0.5)], 0.0);
@@ -471,8 +493,11 @@ mod tests {
             std::env::temp_dir().join(format!("bitdepth-midi-take-{}", std::process::id())),
         );
         let track = s.add(Kind::Midi);
-        s.tracks.iter_mut().for_each(|t| t.arm = t.id == track);
-        s.transport.start = 4.0;
+        s.session
+            .tracks
+            .iter_mut()
+            .for_each(|t| t.arm = t.id == track);
+        s.session.transport.start = 4.0;
         s.set_activity(crate::studio::Activity::Recording);
         s.begin_midi_take();
         let at = |msg| [MidiIn { msg, age: 0.0 }];
@@ -514,6 +539,7 @@ mod tests {
         s.midi_in(&at(pedal(0.0)), 7.0);
         s.end_midi_take(8.0);
         let clip = s
+            .session
             .tracks
             .iter()
             .find(|t| t.id == track)

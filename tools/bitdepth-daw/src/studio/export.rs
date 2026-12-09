@@ -66,7 +66,10 @@ enum Then {
 impl Studio {
     /// Whether track `id` is frozen (its clips and plugins locked).
     pub(super) fn frozen(&self, id: u32) -> bool {
-        self.tracks.iter().any(|t| t.id == id && t.frozen.is_some())
+        self.session
+            .tracks
+            .iter()
+            .any(|t| t.id == id && t.frozen.is_some())
     }
 
     /// Start rendering `points` from `from` seconds per `plan`; the result
@@ -94,11 +97,17 @@ impl Studio {
             return Err("plugins are still loading: try again in a moment".into());
         }
         // A pitched clip still rendering would be missing from the render.
-        if self.tracks.iter().flat_map(|t| t.clips.iter()).any(|c| {
-            c.pitch_cents() != 0
-                && self.media.contains_key(&c.file)
-                && !self.media.contains_key(c.source().as_ref())
-        }) {
+        if self
+            .session
+            .tracks
+            .iter()
+            .flat_map(|t| t.clips.iter())
+            .any(|c| {
+                c.pitch_cents() != 0
+                    && self.media.contains_key(&c.file)
+                    && !self.media.contains_key(c.source().as_ref())
+            })
+        {
             return Err("pitched clips are still rendering: try again in a moment".into());
         }
         // The thread first: if it cannot start, nothing has been taken.
@@ -153,9 +162,9 @@ impl Studio {
         };
         let mut taps = Taps::new(points);
         if let Err(e) = rig.rebuild(
-            &self.tracks,
-            self.main_db,
-            &self.transport,
+            &self.session.tracks,
+            self.session.main_db,
+            &self.session.transport,
             &self.media,
             &io,
             &mut HashMap::new(),
@@ -196,7 +205,7 @@ impl Studio {
         self.sync_transport();
         self.rebuild();
         self.push_faders();
-        let start = self.transport.seconds(self.transport.start);
+        let start = self.session.transport.seconds(self.session.transport.start);
         if let Some(rig) = self.rig.as_mut() {
             rig.stop(start);
             rig.restore(engine);
@@ -224,16 +233,17 @@ impl Studio {
     /// new audio track below it instead and the original is muted.
     pub(super) fn apply_bounce(&mut self, id: u32, file: String, start: f64) -> Result<(), String> {
         let ti = self
+            .session
             .tracks
             .iter()
             .position(|t| t.id == id)
             .ok_or("the track is gone")?;
         let length = self.media.get(&file).map_or(0.0, |m| m.seconds);
         self.checkpoint("Bounce track", None);
-        self.next_clip += 1;
-        let t = &self.tracks[ti];
+        self.session.next_clip += 1;
+        let t = &self.session.tracks[ti];
         let clip = Clip {
-            id: self.next_clip,
+            id: self.session.next_clip,
             name: format!("{} (bounced)", t.name),
             file,
             start,
@@ -247,16 +257,20 @@ impl Studio {
             detune: 0,
         };
         if t.kind == Kind::Midi {
-            let mut b = Track::new(self.next, Kind::Audio, format!("{} (bounced)", t.name));
-            self.next += 1;
+            let mut b = Track::new(
+                self.session.next,
+                Kind::Audio,
+                format!("{} (bounced)", t.name),
+            );
+            self.session.next += 1;
             (b.volume_db, b.pan, b.sends, b.output) =
                 (t.volume_db, t.pan, t.sends.clone(), t.output.clone());
             b.clips = vec![clip].into();
-            self.tracks[ti].mute = true;
+            self.session.tracks[ti].mute = true;
             self.selected = Some(b.id);
-            self.tracks.insert(ti + 1, b);
+            self.session.tracks.insert(ti + 1, b);
         } else {
-            let t = &mut self.tracks[ti];
+            let t = &mut self.session.tracks[ti];
             let uids: Vec<u32> = t.inserts.drain(..).map(|i| i.uid).collect();
             t.automation.retain(|e| !matches!(e.param, crate::automation::Param::Plugin { insert, .. } if uids.contains(&insert)));
             t.lanes.retain(|p| !matches!(p, crate::automation::Param::Plugin { insert, .. } if uids.contains(insert)));
@@ -281,6 +295,7 @@ impl Studio {
         start: Option<f64>,
     ) -> Result<(), String> {
         let ti = self
+            .session
             .tracks
             .iter()
             .position(|t| t.id == id)
@@ -293,8 +308,8 @@ impl Studio {
             },
             None,
         );
-        self.tracks[ti].frozen_start = start;
-        self.tracks[ti].frozen = file;
+        self.session.tracks[ti].frozen_start = start;
+        self.session.tracks[ti].frozen = file;
         self.save();
         self.rebuild();
         self.push_faders();
@@ -325,7 +340,7 @@ impl Studio {
         let mut span: Option<(f64, f64)> = None;
         for &id in ids {
             let (t, playing) = self.renderable(id)?;
-            let (a, b) = export::track_span(playing, self.transport.tempo)
+            let (a, b) = export::track_span(playing, self.session.transport.tempo)
                 .ok_or("the track has no clips to render")?;
             span = Some(span.map_or((a, b), |(x, y)| (x.min(a), y.max(b))));
             heard.extend([t, playing]);
@@ -342,7 +357,7 @@ impl Studio {
             tail: (TAIL_S * rate) as u64,
             block: render_block(heard),
         };
-        let start = a * self.transport.tempo / 60.0;
+        let start = a * self.session.transport.tempo / 60.0;
         self.begin_render(
             st,
             what,
@@ -357,6 +372,7 @@ impl Studio {
     /// instrument feeding it), if it can be rendered after its plugins.
     fn renderable(&self, id: u32) -> Result<(&Track, &Track), String> {
         let t = self
+            .session
             .tracks
             .iter()
             .find(|t| t.id == id)
@@ -375,7 +391,8 @@ impl Studio {
         }
         let playing = if t.hears_plugin_input(false) {
             let input = t.plugin_input.unwrap();
-            self.tracks
+            self.session
+                .tracks
                 .iter()
                 .find(|s| {
                     s.id == input.track
@@ -504,7 +521,7 @@ pub fn export(st: &Shared, options: Options) -> Result<Arc<Job>, String> {
         .ok_or("no audio device: pick one in Audio settings (⌘,)")?
         .status()
         .sample_rate;
-    let (a, b) = export::range_seconds(options.range, &s.transport, &s.tracks)?;
+    let (a, b) = export::range_seconds(options.range, &s.session.transport, &s.session.tracks)?;
     let tail = if options.range == export::Range::Song {
         (TAIL_S * rate) as u64
     } else {
@@ -513,12 +530,12 @@ pub fn export(st: &Shared, options: Options) -> Result<Arc<Job>, String> {
     let plan = Plan {
         frames: ((b - a) * rate).round() as u64,
         tail,
-        block: render_block(s.tracks.iter().filter(|t| !t.mute)),
+        block: render_block(s.session.tracks.iter().filter(|t| !t.mute)),
     };
     let mut points = vec![Point::Main];
     let mut stems = Vec::new();
     if options.stems {
-        for t in &s.tracks {
+        for t in &s.session.tracks {
             points.push(Point::Stem(t.id));
             stems.push(t.name.clone());
         }
@@ -636,8 +653,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let mut s = Studio::empty(dir.clone());
-        s.next = 10;
-        s.next_clip = 5;
+        s.session.next = 10;
+        s.session.next_clip = 5;
         (s, dir)
     }
 
@@ -685,11 +702,11 @@ mod tests {
             }),
             Envelope::new(Param::Volume),
         ];
-        s.tracks = vec![t].into();
-        let before = s.tracks[0].clone();
+        s.session.tracks = vec![t].into();
+        let before = s.session.tracks[0].clone();
         let file = s.add_render(&dir, "bounce-1", &render()).unwrap();
         s.apply_bounce(1, file.clone(), 2.0).unwrap();
-        let t = &s.tracks[0];
+        let t = &s.session.tracks[0];
         assert_eq!(t.clips.len(), 1);
         assert_eq!(
             (
@@ -716,9 +733,9 @@ mod tests {
             "one undo step"
         );
         let s = crate::studio::lock(&st);
-        assert_eq!(s.tracks[0].clips, before.clips);
-        assert_eq!(s.tracks[0].inserts, before.inserts);
-        assert_eq!(s.tracks[0].automation.len(), 2);
+        assert_eq!(s.session.tracks[0].clips, before.clips);
+        assert_eq!(s.session.tracks[0].inserts, before.inserts);
+        assert_eq!(s.session.tracks[0].automation.len(), 2);
         drop(s);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -739,10 +756,11 @@ mod tests {
             values: Default::default(),
         }];
         t.volume_db = -3.0;
-        s.tracks = vec![t, Track::new(2, Kind::Return, "A".into())].into();
+        s.session.tracks = vec![t, Track::new(2, Kind::Return, "A".into())].into();
         let file = s.add_render(&dir, "bounce-1", &render()).unwrap();
         s.apply_bounce(1, file, 0.0).unwrap();
         let names: Vec<(&str, Kind, bool)> = s
+            .session
             .tracks
             .iter()
             .map(|t| (t.name.as_str(), t.kind, t.mute))
@@ -756,17 +774,17 @@ mod tests {
             ]
         );
         assert_eq!(
-            s.tracks[0].inserts.len(),
+            s.session.tracks[0].inserts.len(),
             1,
             "the original keeps its instrument"
         );
         assert_eq!(
-            s.tracks[1].volume_db, -3.0,
+            s.session.tracks[1].volume_db, -3.0,
             "the render is pre-fader, so the fader comes along"
         );
         let st: Shared = Arc::new(Mutex::new(s));
         crate::studio::undo(&st);
-        assert_eq!(crate::studio::lock(&st).tracks.len(), 2);
+        assert_eq!(crate::studio::lock(&st).tracks().len(), 2);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -775,7 +793,7 @@ mod tests {
         let (mut s, dir) = studio("freeze");
         let mut t = Track::new(1, Kind::Audio, "Gtr".into());
         t.clips = vec![clip(1, 0.0)].into();
-        s.tracks = vec![t].into();
+        s.session.tracks = vec![t].into();
         let file = s.add_render(&dir, "freeze-1", &render()).unwrap();
         s.apply_freeze(1, Some(file), Some(0.0)).unwrap();
         let st: Shared = Arc::new(Mutex::new(s));
@@ -788,7 +806,7 @@ mod tests {
             Ok(true),
             "unfreezing needs no render"
         );
-        assert!(crate::studio::lock(&st).tracks[0].frozen.is_none());
+        assert!(crate::studio::lock(&st).tracks()[0].frozen.is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

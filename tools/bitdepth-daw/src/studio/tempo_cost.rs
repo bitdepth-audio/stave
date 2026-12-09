@@ -19,7 +19,7 @@ fn session() -> Shared {
         let kind = if i % 2 == 0 { Kind::Midi } else { Kind::Audio };
         let id = s.add(kind);
         if kind == Kind::Midi {
-            let t = s.tracks.iter_mut().find(|t| t.id == id).unwrap();
+            let t = s.session.tracks.iter_mut().find(|t| t.id == id).unwrap();
             for c in 0..8u32 {
                 let notes = (0..64)
                     .map(|n| Note {

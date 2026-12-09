@@ -3,7 +3,7 @@
 use super::*;
 use crate::export::{Format, Options, Range};
 use crate::projects;
-use crate::session::{Insert, Note, SessionFile};
+use crate::session::{Insert, Note, Session};
 use stave_host::wav::{self, Audio};
 use std::path::Path;
 
@@ -90,7 +90,7 @@ pub(crate) fn sd3_six_stereo_outputs_play_mix_freeze_export_and_reopen() {
     });
     projects::write(
         &dir,
-        &SessionFile {
+        &Session {
             next: UID + 1,
             tracks: vec![t],
             ..Default::default()

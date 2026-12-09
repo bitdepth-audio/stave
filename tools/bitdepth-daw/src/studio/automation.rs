@@ -56,12 +56,12 @@ pub fn choices(t: &Track, tracks: &[Track], plugins: &AllLabels) -> Vec<Param> {
 
 impl Studio {
     fn track_mut(&mut self, id: u32) -> Option<&mut Track> {
-        self.tracks.iter_mut().find(|t| t.id == id)
+        self.session.tracks.iter_mut().find(|t| t.id == id)
     }
 
     /// Hand the envelopes to the engine, plugin parameters' included.
     pub(super) fn publish(&mut self) {
-        let tracks = &self.tracks;
+        let tracks = &self.session.tracks;
         if let Some(rig) = self.rig.as_mut() {
             rig.publish(tracks);
         }
@@ -95,6 +95,7 @@ impl Studio {
                     super::history::RestorePolicy::ValuesOnly,
                 );
                 let before = self
+                    .session
                     .tracks
                     .iter()
                     .find(|t| t.id == track)
@@ -138,7 +139,7 @@ impl Studio {
 
     /// Release a touch: glide back to the envelope as it was, and save.
     fn release(&mut self, w: Touch) {
-        let back = self.beat() + GLIDE_BACK * self.transport.tempo / 60.0;
+        let back = self.beat() + GLIDE_BACK * self.session.transport.tempo / 60.0;
         let span = (w.start, w.written.last().map_or(w.start, |b| b.beat));
         let Some(t) = self.track_mut(w.track) else {
             return;
@@ -172,7 +173,7 @@ pub fn set_param(st: &Shared, track: u32, param: Param, norm: f32) {
     let norm = norm.clamp(0.0, 1.0);
     if s.auto_arm && s.activity.is_transport() {
         s.write(track, param, norm);
-    } else if s.tracks.iter().any(|t| t.id == track) {
+    } else if s.session.tracks.iter().any(|t| t.id == track) {
         // One drag of a control is one step.
         s.checkpoint(
             "Change parameter",
@@ -231,7 +232,7 @@ pub fn set_envelope(st: &Shared, track: u32, param: Param, points: Vec<Bp>, gest
 pub fn reenable_all(st: &Shared) {
     let mut s = crate::studio::lock(st);
     s.checkpoint("Re-enable automation", None);
-    for t in &mut s.tracks {
+    for t in &mut s.session.tracks {
         if t.automation.iter().all(|e| e.enabled) {
             continue;
         }
@@ -266,7 +267,7 @@ pub fn toggle_lanes(st: &Shared, track: u32) {
 /// Show another lane: the first parameter without one.
 pub fn add_lane(st: &Shared, track: u32) {
     let mut s = crate::studio::lock(st);
-    let all = s.tracks.clone();
+    let all = s.session.tracks.clone();
     let labels = s.plugins.get().map(|h| h.labels()).unwrap_or_default();
     if let Some(t) = s.track_mut(track) {
         if let Some(p) = choices(t, &all, &labels)

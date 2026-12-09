@@ -237,6 +237,7 @@ impl Studio {
         for p in io.inputs.clone() {
             if p.name == "Eventide Return"
                 || self
+                    .session
                     .tracks
                     .iter()
                     .any(|t| t.input.as_deref() == Some(&p.name))
@@ -244,13 +245,14 @@ impl Studio {
                 continue;
             }
             let id = self.add(Kind::Audio);
-            if let Some(t) = self.tracks.iter_mut().find(|t| t.id == id) {
+            if let Some(t) = self.session.tracks.iter_mut().find(|t| t.id == id) {
                 t.name = p.name.split(" (").next().unwrap_or(&p.name).to_string();
                 t.input = Some(p.name.clone());
                 t.arm = false;
             }
         }
-        if let (Some(l), Some(ret)) = (&lp, self.tracks.iter_mut().find(|t| t.is_return())) {
+        if let (Some(l), Some(ret)) = (&lp, self.session.tracks.iter_mut().find(|t| t.is_return()))
+        {
             ret.name = "Eventide".into();
             ret.insert = Some(HwInsert {
                 send: "Eventide Send".into(),

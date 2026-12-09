@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use crate::Instant;
 
-use crate::session::{SessionFile, SESSION};
+use crate::session::{Session, SESSION};
 
 /// The journal, inside the project folder.
 pub const FILE: &str = ".recovery.json";
@@ -49,7 +49,7 @@ impl Journal {
     }
 }
 
-pub fn write(project: &Path, file: &SessionFile) -> Result<(), String> {
+pub fn write(project: &Path, file: &Session) -> Result<(), String> {
     let mut journals = journals();
     journals
         .entry(project.to_path_buf())
@@ -58,7 +58,7 @@ pub fn write(project: &Path, file: &SessionFile) -> Result<(), String> {
     store(project, file)
 }
 
-fn store(project: &Path, file: &SessionFile) -> Result<(), String> {
+fn store(project: &Path, file: &Session) -> Result<(), String> {
     let bytes = serde_json::to_vec(file).map_err(|e| e.to_string())?;
     super::atomic::write(&project.join(FILE), &bytes)
 }
@@ -107,7 +107,7 @@ fn journals() -> Journals {
 /// the window (and of MIDI control) every journal interval when done on
 /// it. False when this project's last write is still in flight (try again
 /// later). A save, clear or synchronous write after this call wins over it.
-pub fn write_in_background(project: PathBuf, file: SessionFile) -> bool {
+pub fn write_in_background(project: PathBuf, file: Session) -> bool {
     let Some(generation) = begin(&project) else {
         return false;
     };
@@ -139,7 +139,7 @@ fn begin(project: &Path) -> Option<u64> {
 
 /// Write the journal begun at `generation` unless a write or clear came
 /// after it, and mark the project's background write done.
-fn finish(project: &Path, file: &SessionFile, generation: u64) {
+fn finish(project: &Path, file: &Session, generation: u64) {
     let mut journals = journals();
     if journals
         .get(project)
@@ -173,7 +173,7 @@ pub fn settle(project: &Path) {
 }
 
 /// The project's journal, if it holds work newer than the saved file.
-pub fn pending(project: &Path) -> Option<SessionFile> {
+pub fn pending(project: &Path) -> Option<Session> {
     let journal = project.join(FILE);
     let modified = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
     if let (Some(j), Some(saved)) = (modified(&journal), modified(&project.join(SESSION))) {
@@ -181,7 +181,7 @@ pub fn pending(project: &Path) -> Option<SessionFile> {
             return None;
         }
     }
-    SessionFile::parse(&std::fs::read(journal).ok()?).ok()
+    Session::parse(&std::fs::read(journal).ok()?).ok()
 }
 
 pub fn clear(project: &Path) {
@@ -217,8 +217,8 @@ pub fn unmark(marker: &Path) {
 #[cfg(test)]
 mod tests {
 
-    fn file() -> SessionFile {
-        let mut f = SessionFile::default();
+    fn file() -> Session {
+        let mut f = Session::default();
         f.transport.tempo = 131.0;
         f
     }
@@ -264,7 +264,7 @@ mod tests {
     fn only_a_journal_newer_than_the_saved_file_is_offered() {
         let dir = crate::projects::scratch("recovery");
         assert!(pending(&dir).is_none());
-        let file = SessionFile {
+        let file = Session {
             next: 7,
             ..Default::default()
         };

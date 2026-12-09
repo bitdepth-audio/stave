@@ -98,7 +98,7 @@ pub fn play_amp(
     )?;
     let track = match target {
         AmpTarget::Track(id) => {
-            if !s.tracks.iter().any(|t| t.id == id) {
+            if !s.session.tracks.iter().any(|t| t.id == id) {
                 return Err("no such track".into());
             }
             if s.frozen(id) {
@@ -109,6 +109,7 @@ pub fn play_amp(
         AmpTarget::NewTrack => {
             let id = s.add(Kind::Audio);
             if let Some(t) = s
+                .session
                 .tracks
                 .iter_mut()
                 .find(|t| t.id == id)
@@ -120,6 +121,7 @@ pub fn play_amp(
         }
     };
     let ti = s
+        .session
         .tracks
         .iter()
         .position(|t| t.id == track)
@@ -127,7 +129,7 @@ pub fn play_amp(
     let existing = if stack {
         None
     } else {
-        s.tracks[ti]
+        s.session.tracks[ti]
             .inserts
             .iter()
             .rev()
@@ -161,7 +163,8 @@ pub fn play_amp(
 /// Whether track `id` has a Replica (an IR dropped on it loads there).
 pub fn has_replica(st: &Shared, id: u32) -> bool {
     let s = lock(st);
-    s.tracks
+    s.session
+        .tracks
         .iter()
         .filter(|t| t.id == id)
         .flat_map(|t| t.inserts.iter())
@@ -188,6 +191,7 @@ impl Studio {
                     Err(e) => self.error = Some(format!("the plugin did not take the file: {e}")),
                 },
                 None if self
+                    .session
                     .tracks
                     .iter()
                     .any(|t| t.inserts.iter().any(|i| i.uid == uid)) =>
@@ -264,7 +268,7 @@ mod tests {
         assert_eq!((first.track, first.added), (1, true));
         {
             let s = lock(&st);
-            let ins = &s.tracks[0].inserts[0];
+            let ins = &s.session.tracks[0].inserts[0];
             assert_eq!(
                 (ins.uid, ins.name.as_str(), ins.plugin.as_str()),
                 (first.uid, "Replica", "/P/BitdepthReplica.vst3")
@@ -299,7 +303,7 @@ mod tests {
         // Stacking adds a second Replica.
         let stacked = play_amp(&st, AmpTarget::Track(1), Some(&other), None, true).unwrap();
         assert!(stacked.added && stacked.uid != first.uid);
-        assert_eq!(lock(&st).tracks[0].inserts.len(), 2);
+        assert_eq!(lock(&st).tracks()[0].inserts.len(), 2);
     }
 
     #[test]
@@ -308,7 +312,7 @@ mod tests {
         let model = nam(&dir);
         let p = play_amp(&st, AmpTarget::NewTrack, Some(&model), None, false).unwrap();
         let s = lock(&st);
-        let t = s.tracks.iter().find(|t| t.id == p.track).unwrap();
+        let t = s.session.tracks.iter().find(|t| t.id == p.track).unwrap();
         assert_eq!(
             (t.name.as_str(), t.inserts.len(), s.selected),
             ("Plexi Crunch", 1, Some(p.track))
@@ -342,6 +346,6 @@ mod tests {
                 .unwrap_err()
                 .contains("not installed")
         );
-        assert!(lock(&st).tracks[0].inserts.is_empty());
+        assert!(lock(&st).tracks()[0].inserts.is_empty());
     }
 }

@@ -42,7 +42,7 @@ pub fn setup_drum_outputs(st: &Shared, track: u32, uid: u32) -> Result<Vec<u32>,
     if s.dir != dir {
         return Err("The project changed after output setup".into());
     }
-    receivers(&s.tracks, track, uid)?
+    receivers(&s.session.tracks, track, uid)?
         .into_iter()
         .collect::<Option<Vec<_>>>()
         .ok_or_else(|| "The output assignments changed during setup".into())
@@ -69,11 +69,12 @@ impl Studio {
         split: bool,
     ) -> Result<(), String> {
         let si = self
+            .session
             .tracks
             .iter()
             .position(|t| t.id == source && t.kind == Kind::Midi)
             .ok_or("Select a MIDI instrument track")?;
-        let track = &self.tracks[si];
+        let track = &self.session.tracks[si];
         if track.frozen.is_some() {
             return Err(FROZEN.into());
         }
@@ -87,7 +88,7 @@ impl Studio {
         }
         let count = if split { DRUMS.len() as u8 } else { 1 };
         let layout_change = ins.stereo_outputs != count;
-        let assigned = receivers(&self.tracks, source, uid)?;
+        let assigned = receivers(&self.session.tracks, source, uid)?;
         if !split && !layout_change && assigned.iter().all(Option::is_none) {
             return Ok(());
         }
@@ -117,8 +118,8 @@ impl Studio {
             return Ok(());
         }
 
-        let mut planned = self.tracks.clone();
-        let mut next = self.next;
+        let mut planned = self.session.tracks.clone();
+        let mut next = self.session.next;
         if split {
             let mut insert_at = si + 1;
             for (bus, slot) in assigned.iter().enumerate() {
@@ -161,7 +162,7 @@ impl Studio {
         }
 
         if layout_change {
-            let current = &mut self.tracks[si].inserts[0];
+            let current = &mut self.session.tracks[si].inserts[0];
             if !loaded.capture(current) || current.state.is_empty() {
                 return Err("Could not capture the instrument's current kit before changing its output layout".into());
             }
@@ -179,10 +180,10 @@ impl Studio {
             None,
             super::history::RestorePolicy::OutputLayout,
         );
-        self.tracks = planned;
-        self.next = next;
+        self.session.tracks = planned;
+        self.session.next = next;
         let host = self.plugins.get().unwrap();
-        host.publish_notes(&self.tracks, self.transport.tempo, block.0);
+        host.publish_notes(&self.session.tracks, self.session.transport.tempo, block.0);
         self.push_faders();
         self.publish();
         self.save();
@@ -227,8 +228,8 @@ impl Studio {
             }
             rig.rebuild(
                 planned,
-                self.main_db,
-                &self.transport,
+                self.session.main_db,
+                &self.session.transport,
                 &self.media,
                 &io,
                 &mut HashMap::new(),
@@ -259,11 +260,12 @@ impl Studio {
             return Err("Finish recording or rendering before changing track inputs".into());
         }
         let index = self
+            .session
             .tracks
             .iter()
             .position(|t| t.id == target && t.kind == Kind::Audio)
             .ok_or("Select an audio track")?;
-        if self.tracks[index].frozen.is_some() {
+        if self.session.tracks[index].frozen.is_some() {
             return Err(FROZEN.into());
         }
         Ok(index)
@@ -277,11 +279,14 @@ pub fn set_plugin_input(
 ) -> Result<(), String> {
     let mut s = lock(st);
     let ti = s.input_track(target)?;
-    if s.tracks[ti].plugin_input == input && s.tracks[ti].parked_plugin_input.is_none() {
+    if s.session.tracks[ti].plugin_input == input
+        && s.session.tracks[ti].parked_plugin_input.is_none()
+    {
         return Ok(());
     }
     if let Some(p) = input {
         let source = s
+            .session
             .tracks
             .iter()
             .find(|t| t.id == p.track)
@@ -289,7 +294,8 @@ pub fn set_plugin_input(
         if !source.is_some_and(|ins| ins.uid == p.insert && p.bus < ins.stereo_outputs) {
             return Err("The selected instrument output is unavailable".into());
         }
-        if s.tracks
+        if s.session
+            .tracks
             .iter()
             .any(|t| t.id != target && t.plugin_input == input)
         {
@@ -300,14 +306,14 @@ pub fn set_plugin_input(
     }
     s.checkpoint("Set instrument input", None);
     if input.is_some() {
-        s.tracks[ti].input = None;
-        s.tracks[ti].parked_plugin_input = None;
-        s.tracks[ti].plugin_input = input;
-        if s.tracks[ti].monitor == Monitor::Off {
-            s.tracks[ti].monitor = Monitor::Auto;
+        s.session.tracks[ti].input = None;
+        s.session.tracks[ti].parked_plugin_input = None;
+        s.session.tracks[ti].plugin_input = input;
+        if s.session.tracks[ti].monitor == Monitor::Off {
+            s.session.tracks[ti].monitor = Monitor::Auto;
         }
     } else {
-        s.tracks[ti].disconnect_plugin_input();
+        s.session.tracks[ti].disconnect_plugin_input();
     }
     s.rebuild();
     s.push_faders();
@@ -318,14 +324,14 @@ pub fn set_plugin_input(
 pub fn set_hardware_input(st: &Shared, target: u32, port: Option<String>) -> Result<(), String> {
     let mut s = lock(st);
     let ti = s.input_track(target)?;
-    if s.tracks[ti].plugin_input.is_none()
-        && s.tracks[ti].parked_plugin_input.is_none()
-        && s.tracks[ti].input == port
+    if s.session.tracks[ti].plugin_input.is_none()
+        && s.session.tracks[ti].parked_plugin_input.is_none()
+        && s.session.tracks[ti].input == port
     {
         return Ok(());
     }
     s.checkpoint("Set hardware input", None);
-    let track = &mut s.tracks[ti];
+    let track = &mut s.session.tracks[ti];
     track.plugin_input = None;
     track.parked_plugin_input = None;
     track.input = port;

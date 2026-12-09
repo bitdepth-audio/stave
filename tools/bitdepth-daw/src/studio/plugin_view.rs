@@ -136,7 +136,8 @@ pub(crate) fn read(uid: u32, control: &mut bitdepth_plugins::InsertControl) -> P
 
 impl Studio {
     pub(super) fn has_insert(&self, uid: u32) -> bool {
-        self.tracks
+        self.session
+            .tracks
             .iter()
             .any(|t| t.inserts.iter().any(|i| i.uid == uid))
     }

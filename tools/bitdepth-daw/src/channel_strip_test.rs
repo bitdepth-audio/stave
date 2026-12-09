@@ -3,7 +3,7 @@ use crate::{
     channel_strip::{Master, PitchFeed, Settings},
     graph::Build,
     prefs::{IoSetup, Port},
-    session::{Kind, Monitor, SessionFile, Track},
+    session::{Kind, Monitor, Session, Track},
 };
 use bitdepth_engine::{Engine, EngineConfig, Gain, ProcessContext, Processor, TransportCommand};
 use std::{
@@ -300,7 +300,7 @@ pub(crate) fn verify() {
         assert!((detected.unwrap() - 330.).abs() < 1.);
         eprintln!("{block} frames: EQ {gain:.2} dB, isolated right {unchanged:.4} RMS; compressor {after:.4}/{before:.4} RMS; sharp, centered and flat clean-input pitches passed",unchanged=raised[1],after=reduced[0],before=baseline[0]);
     }
-    let mut old: SessionFile =
+    let mut old: Session =
         serde_json::from_str(r#"{"next":4,"tracks":[{"id":1,"name":"old","kind":"audio"}]}"#)
             .unwrap();
     assert!(old.main_strip.neutral() && old.tracks[0].strip.neutral());
@@ -308,7 +308,7 @@ pub(crate) fn verify() {
         old.main_strip.limiter && old.main_strip.ceiling_db == -1.0,
         "a project from before the limiter opens with it on"
     );
-    let off: SessionFile = serde_json::from_str(
+    let off: Session = serde_json::from_str(
         r#"{"next":1,"main_strip":{"limiter":false,"ceiling_db":-3.0},"tracks":[]}"#,
     )
     .unwrap();

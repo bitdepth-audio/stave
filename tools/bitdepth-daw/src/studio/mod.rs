@@ -69,7 +69,7 @@ use crate::media::{self, Library};
 use crate::plugins::{MainThread, PluginHost};
 use crate::prefs::{IoSetup, Prefs};
 use crate::rig::Rig;
-use crate::session::{gain, Clip, Kind, Track, Tracks, Transport};
+use crate::session::{gain, Clip, Kind, Session, Track, Tracks, Transport};
 
 #[derive(Clone, Copy, Default)]
 pub(super) struct DirtyFlags(u8);
@@ -98,9 +98,8 @@ impl DirtyFlags {
 
 pub struct Studio {
     dir: PathBuf,
-    next: u32,
-    /// The last clip id handed out.
-    next_clip: u32,
+    /// What is being edited: everything a project file holds.
+    session: Session,
     /// The audio files the clips play (and pitched clips' renders).
     media: Arc<Library>,
     /// Renders pitched clips' audio off the audio and main threads.
@@ -109,14 +108,8 @@ pub struct Studio {
     /// The GUI event-loop wake is dispatched after the current edit unlocks.
     on_change: Option<Arc<dyn Fn() + Send + Sync>>,
     dirty: DirtyFlags,
-    tracks: Tracks,
     /// Cached until an edit, undo or project load changes the arrangement.
     overridden: Option<(Tracks, bool)>,
-    transport: Transport,
-    main_db: f32,
-    /// Controller knobs mapped to plugin parameters (saved with the session).
-    knobs: Vec<crate::session::Knob>,
-    main_strip: crate::channel_strip::Master,
     selected: Option<u32>,
     strip_view: Option<crate::channel_strip::ChannelTarget>,
     activity: Activity,
@@ -223,6 +216,8 @@ pub struct Snapshot {
     pub transport: Transport,
     pub main_db: f32,
     pub main_strip: crate::channel_strip::Master,
+    /// Controller knobs mapped to plugin parameters and faders.
+    pub knobs: Vec<crate::session::Knob>,
     pub strip_view: Option<crate::channel_strip::ChannelTarget>,
     pub selected: Option<u32>,
     pub rec_tracks: Vec<u32>,
@@ -264,21 +259,21 @@ pub struct Meters {
 impl Studio {
     fn automation_overridden(&mut self) -> bool {
         if let Some((tracks, value)) = &self.overridden {
-            if tracks.same_version(&self.tracks) {
+            if tracks.same_version(&self.session.tracks) {
                 return *value;
             }
         }
-        let value = self.tracks.iter().any(|t| {
+        let value = self.session.tracks.iter().any(|t| {
             t.automation
                 .iter()
                 .any(|e| !e.enabled && !e.points.is_empty())
         });
-        self.overridden = Some((self.tracks.clone(), value));
+        self.overridden = Some((self.session.tracks.clone(), value));
         value
     }
 
     pub fn tracks(&self) -> &[Track] {
-        &self.tracks
+        &self.session.tracks
     }
 
     /// The one place the activity changes (see [`Activity::can_become`]).
@@ -302,19 +297,16 @@ impl Studio {
     fn empty(dir: PathBuf) -> Studio {
         Studio {
             dir,
-            next: 1,
-            next_clip: 0,
+            session: Session {
+                next: 1,
+                ..Session::default()
+            },
             media: Arc::new(Library::new()),
             pitch: Default::default(),
             history: history::History::default(),
             on_change: None,
             dirty: DirtyFlags::default(),
-            tracks: Tracks::default(),
             overridden: None,
-            transport: Transport::default(),
-            main_db: 0.0,
-            main_strip: Default::default(),
-            knobs: Vec::new(),
             strip_view: None,
             selected: None,
             activity: Activity::Idle,
@@ -373,7 +365,7 @@ impl Studio {
         match (self.plugins.get(), block) {
             (Some(host), Some((rate, max))) => {
                 let mut errors = Vec::new();
-                fresh = host.sync(&self.tracks, &self.catalog, rate, max, &mut errors);
+                fresh = host.sync(&self.session.tracks, &self.catalog, rate, max, &mut errors);
                 if let Some(e) = errors.pop() {
                     self.error = Some(format!("could not load a plugin: {e}"));
                 }
@@ -384,13 +376,17 @@ impl Studio {
         if let (Some(host), Some((rate, _))) = (self.plugins.get(), block) {
             // Freshly loaded plugins start with empty lanes: hand them their
             // envelopes (as they get their notes).
-            host.publish(&self.tracks);
-            host.publish_notes(&self.tracks, self.transport.tempo, rate);
+            host.publish(&self.session.tracks);
+            host.publish_notes(&self.session.tracks, self.session.transport.tempo, rate);
         }
-        let (tracks, main_db, transport, media) =
-            (&self.tracks, self.main_db, &self.transport, &self.media);
+        let (tracks, main_db, transport, media) = (
+            &self.session.tracks,
+            self.session.main_db,
+            &self.session.transport,
+            &self.media,
+        );
         if let Some(rig) = self.rig.as_mut() {
-            rig.master = self.main_strip;
+            rig.master = self.session.main_strip;
             rig.set_tuner(self.strip_view);
             rig.low_latency = self.prefs.low_latency_monitoring;
             if let Err(e) = rig.rebuild(tracks, main_db, transport, media, &io, &mut fresh, None) {
@@ -403,9 +399,9 @@ impl Studio {
     /// all of them).
     /// Push just these tracks' faders to the engine.
     fn push_track_faders(&mut self, ids: &[u32]) {
-        let solo = Solo::of(&self.tracks);
+        let solo = Solo::of(&self.session.tracks);
         let Some(rig) = self.rig.as_mut() else { return };
-        for t in self.tracks.iter().filter(|t| ids.contains(&t.id)) {
+        for t in self.session.tracks.iter().filter(|t| ids.contains(&t.id)) {
             if !rig.set_fader(
                 graph::fader(t.id),
                 gain(t.volume_db),
@@ -423,15 +419,16 @@ impl Studio {
     /// for the next poll.
     fn push_faders(&mut self) {
         self.dirty.clear(DirtyFlags::FADERS);
-        let solo = Solo::of(&self.tracks);
+        let solo = Solo::of(&self.session.tracks);
         let returns: Vec<u32> = self
+            .session
             .tracks
             .iter()
             .filter(|t| t.is_return())
             .map(|t| t.id)
             .collect();
         let Some(rig) = self.rig.as_mut() else { return };
-        for t in &self.tracks {
+        for t in &self.session.tracks {
             // Sends exist only into the returns after this track.
             let own = returns.iter().position(|r| *r == t.id);
             let ok = rig.set_fader(
@@ -452,7 +449,12 @@ impl Studio {
                 return;
             }
         }
-        if !rig.set_fader(graph::MAIN, gain(self.main_db), self.main_strip.pan, 1.0) {
+        if !rig.set_fader(
+            graph::MAIN,
+            gain(self.session.main_db),
+            self.session.main_strip.pan,
+            1.0,
+        ) {
             self.dirty.mark(DirtyFlags::FADERS);
         }
     }
@@ -461,6 +463,7 @@ impl Studio {
     fn load_media(&mut self) {
         // Clip repetitions and splits often share an audio file. Decode each distinct file once.
         let missing: std::collections::BTreeSet<_> = self
+            .session
             .tracks
             .iter()
             .flat_map(|t| t.clips.iter().map(|c| &c.file).chain(t.frozen.iter()))
@@ -483,6 +486,7 @@ impl Studio {
         let mut playing = std::collections::BTreeSet::new();
         let mut jobs: Vec<media::pitch::Job> = Vec::new();
         for c in self
+            .session
             .tracks
             .iter()
             .flat_map(|t| t.clips.iter())
@@ -526,6 +530,7 @@ impl Studio {
                 .get(file)
                 .is_some_and(|m| Arc::ptr_eq(m, &d.source));
             let wanted = self
+                .session
                 .tracks
                 .iter()
                 .flat_map(|t| t.clips.iter())
@@ -543,7 +548,7 @@ impl Studio {
 
     /// Tell the engine the tempo, metronome and loop.
     fn sync_transport(&mut self) {
-        let t = self.transport.clone();
+        let t = self.session.transport.clone();
         if let Some(rig) = self.rig.as_mut() {
             rig.set_tempo(t.tempo);
             rig.set_metronome(t.metronome, t.num, t.den);
@@ -554,7 +559,7 @@ impl Studio {
     /// The playhead in beats.
     fn beat(&self) -> f64 {
         let seconds = self.rig.as_ref().map_or(0.0, Rig::position);
-        seconds * self.transport.tempo / 60.0
+        seconds * self.session.transport.tempo / 60.0
     }
 
     /// Use the chosen devices: move the running engine there, or open one.
@@ -598,9 +603,15 @@ impl Studio {
 
     fn add(&mut self, kind: Kind) -> u32 {
         self.checkpoint("Add track", None);
-        let id = self.next;
-        self.next += 1;
-        let n = self.tracks.iter().filter(|t| t.kind == kind).count() + 1;
+        let id = self.session.next;
+        self.session.next += 1;
+        let n = self
+            .session
+            .tracks
+            .iter()
+            .filter(|t| t.kind == kind)
+            .count()
+            + 1;
         let name = match kind {
             Kind::Audio => format!("Audio {n}"),
             Kind::Midi => format!("MIDI {n}"),
@@ -609,21 +620,22 @@ impl Studio {
         // Returns stay after every other track; a new track goes below the
         // selected one (but above the returns), as in most DAWs.
         let first_return = self
+            .session
             .tracks
             .iter()
             .position(Track::is_return)
-            .unwrap_or(self.tracks.len());
+            .unwrap_or(self.session.tracks.len());
         let at = match kind {
-            Kind::Return => self.tracks.len(),
+            Kind::Return => self.session.tracks.len(),
             _ => self
                 .selected
-                .and_then(|s| self.tracks.iter().position(|t| t.id == s))
+                .and_then(|s| self.session.tracks.iter().position(|t| t.id == s))
                 .map_or(first_return, |i| (i + 1).min(first_return)),
         };
         let mut t = Track::new(id, kind, name);
         // A new audio track arms itself when nothing else is armed, so Record just works.
-        t.arm = kind != Kind::Return && !self.tracks.iter().any(|t| t.arm);
-        self.tracks.insert(at, t);
+        t.arm = kind != Kind::Return && !self.session.tracks.iter().any(|t| t.arm);
+        self.session.tracks.insert(at, t);
         self.selected = Some(id);
         self.save();
         self.rebuild();
@@ -635,7 +647,8 @@ impl Studio {
     /// Whether an armed audio track on Auto monitoring exists (its input
     /// and its clips trade places as playback starts and stops).
     fn auto_input_armed(&self) -> bool {
-        self.tracks
+        self.session
+            .tracks
             .iter()
             .any(|t| t.arm && t.kind == Kind::Audio && t.monitor == crate::session::Monitor::Auto)
     }
@@ -656,7 +669,7 @@ impl Studio {
             // A render ends when its thread hands the rig back (see `resume`).
             Activity::Idle | Activity::Rendering => {}
         }
-        let start = self.transport.seconds(self.transport.start);
+        let start = self.session.transport.seconds(self.session.transport.start);
         let auto_armed = self.auto_input_armed();
         let rig = self.rig.as_mut()?;
         rig.stop(start);
@@ -706,7 +719,7 @@ impl Studio {
     /// skipping the first `late` seconds: the audio lines up with what was
     /// played against.
     fn add_take(&mut self, id: u32, file: String, late: f64) {
-        let Some(ti) = self.tracks.iter().position(|t| t.id == id) else {
+        let Some(ti) = self.session.tracks.iter().position(|t| t.id == id) else {
             return;
         };
         let m = match media::load(&self.dir, &file) {
@@ -716,13 +729,13 @@ impl Studio {
                 return;
             }
         };
-        self.next_clip += 1;
-        let n = self.tracks[ti].clips.len() + 1;
+        self.session.next_clip += 1;
+        let n = self.session.tracks[ti].clips.len() + 1;
         let clip = Clip {
-            id: self.next_clip,
+            id: self.session.next_clip,
             name: format!("Take {n}"),
             file: file.clone(),
-            start: self.transport.start,
+            start: self.session.transport.start,
             offset: late.clamp(0.0, m.seconds),
             length: (m.seconds - late).max(0.0),
             fade_in: 0.0,
@@ -797,7 +810,7 @@ fn loop_region(t: &Transport) -> Option<(f64, f64)> {
 pub fn test_shared(tracks: Vec<Track>) -> Shared {
     let mut s =
         Studio::empty(std::env::temp_dir().join(format!("bitdepth-test-{}", std::process::id())));
-    s.tracks = tracks.into();
+    s.session.tracks = tracks.into();
     Arc::new(Mutex::new(s))
 }
 
@@ -811,6 +824,7 @@ pub fn snapshot(st: &Shared) -> Snapshot {
         .unwrap_or_default();
     let latency = match &s.rig {
         Some(r) => s
+            .session
             .tracks
             .iter()
             .flat_map(|t| &t.inserts)
@@ -828,10 +842,11 @@ pub fn snapshot(st: &Shared) -> Snapshot {
         device,
         overloads,
         folder: s.dir.display().to_string(),
-        tracks: s.tracks.clone(),
-        transport: s.transport.clone(),
-        main_db: s.main_db,
-        main_strip: s.main_strip,
+        tracks: s.session.tracks.clone(),
+        transport: s.session.transport.clone(),
+        main_db: s.session.main_db,
+        main_strip: s.session.main_strip,
+        knobs: s.session.knobs.clone(),
         strip_view: s.strip_view,
         selected: s.selected,
         rec_tracks: s.rec_tracks.clone(),
@@ -859,6 +874,7 @@ pub fn meters(st: &Shared) -> Meters {
     match &s.rig {
         Some(r) => Meters {
             tracks: s
+                .session
                 .tracks
                 .iter()
                 .map(|t| (t.id, r.track_peak(t.id)))
@@ -889,7 +905,7 @@ pub fn start_play(st: &Shared) -> Result<(), String> {
     if !s.activity.is_idle() {
         return Err(format!("already {}", s.activity.as_str()));
     }
-    let start = s.transport.seconds(s.transport.start);
+    let start = s.session.transport.seconds(s.session.transport.start);
     let rig = s.rig()?;
     rig.locate(start);
     rig.play();
@@ -910,15 +926,15 @@ pub fn start_record(st: &Shared) -> Result<(), String> {
     if s.activity.is_playing() {
         let here = s.beat();
         s.halt();
-        s.transport.start = here;
+        s.session.transport.start = here;
     }
     if !s.activity.is_idle() {
         return Err(format!("already {}", s.activity.as_str()));
     }
-    if s.tracks.is_empty() {
+    if s.session.tracks.is_empty() {
         s.add(Kind::Audio);
     }
-    let (dir, tracks) = (s.dir.clone(), s.tracks.clone());
+    let (dir, tracks) = (s.dir.clone(), s.session.tracks.clone());
     let io = s.io();
     let audio = tracks.iter().any(|t| t.arm && t.kind == Kind::Audio);
     let midi = tracks.iter().any(|t| t.arm && t.kind == Kind::Midi);
@@ -933,7 +949,7 @@ pub fn start_record(st: &Shared) -> Result<(), String> {
         s.begin_midi_take();
     }
     s.rebuild();
-    let start = s.transport.seconds(s.transport.start);
+    let start = s.session.transport.seconds(s.session.transport.start);
     let rig = s.rig()?;
     rig.locate(start);
     rig.play();
@@ -1015,21 +1031,22 @@ pub fn set_buffer(st: &Shared, frames: u32) -> Result<(), String> {
 pub fn duplicate_track(st: &Shared, id: u32) -> Result<u32, String> {
     let mut s = lock(st);
     let at = s
+        .session
         .tracks
         .iter()
         .position(|t| t.id == id)
         .ok_or("no such track")?;
     s.checkpoint("Duplicate track", None);
-    let mut t = s.tracks[at].clone();
-    t.id = s.next;
-    s.next += 1;
+    let mut t = s.session.tracks[at].clone();
+    t.id = s.session.next;
+    s.session.next += 1;
     t.name = format!("{} copy", t.name);
     t.arm = false;
     t.solo = false;
     let mut uids = std::collections::HashMap::new();
     for ins in &mut t.inserts {
-        let uid = s.next;
-        s.next += 1;
+        let uid = s.session.next;
+        s.session.next += 1;
         uids.insert(ins.uid, uid);
         ins.uid = uid;
     }
@@ -1048,12 +1065,12 @@ pub fn duplicate_track(st: &Shared, id: u32) -> Result<u32, String> {
     }
     let mut clips: Vec<crate::session::Clip> = t.clips.iter().cloned().collect();
     for c in &mut clips {
-        s.next_clip += 1;
-        c.id = s.next_clip;
+        s.session.next_clip += 1;
+        c.id = s.session.next_clip;
     }
     t.clips = clips.into();
     let new = t.id;
-    s.tracks.insert(at + 1, t);
+    s.session.tracks.insert(at + 1, t);
     s.selected = Some(new);
     s.save();
     s.rebuild();
@@ -1068,12 +1085,13 @@ pub fn new_track(st: &Shared, kind: Kind) -> u32 {
 
 pub fn select(st: &Shared, id: u32) {
     let mut s = lock(st);
-    if s.selected != Some(id) && s.tracks.iter().any(|t| t.id == id) {
+    if s.selected != Some(id) && s.session.tracks.iter().any(|t| t.id == id) {
         s.selected = Some(id);
         if s.strip_view.is_some()
             && s.strip_view != Some(crate::channel_strip::ChannelTarget::Track(id))
         {
             let has_audio = s
+                .session
                 .tracks
                 .iter()
                 .any(|t| t.id == id && t.split_instrument().is_none());
@@ -1087,23 +1105,23 @@ pub fn select(st: &Shared, id: u32) {
 /// Change the transport; an invalid result is refused and nothing changes.
 pub fn set_transport(st: &Shared, f: impl FnOnce(&mut Transport)) -> Result<(), String> {
     let mut s = lock(st);
-    let mut t = s.transport.clone();
+    let mut t = s.session.transport.clone();
     f(&mut t);
     t.check()?;
-    if t != s.transport {
+    if t != s.session.transport {
         // Dragging the tempo or the loop is one step; the start marker is
         // where you are, not an edit.
         if (Transport {
-            start: s.transport.start,
+            start: s.session.transport.start,
             ..t.clone()
-        }) != s.transport
+        }) != s.session.transport
         {
             s.checkpoint(
                 "Change tempo, meter or loop",
                 Some(history::key("transport")),
             );
         }
-        let tempo_changed = t.tempo != s.transport.tempo;
+        let tempo_changed = t.tempo != s.session.transport.tempo;
         if let Some(rig) = s.rig.as_mut() {
             if tempo_changed {
                 rig.set_tempo(t.tempo);
@@ -1111,7 +1129,7 @@ pub fn set_transport(st: &Shared, f: impl FnOnce(&mut Transport)) -> Result<(), 
             rig.set_metronome(t.metronome, t.num, t.den);
             rig.set_loop(loop_region(&t));
         }
-        s.transport = t;
+        s.session.transport = t;
         s.save();
         // Clips sit in beats and notes play in frames: a new tempo re-times
         // the MIDI notes and the audio clips' song positions.
@@ -1125,8 +1143,8 @@ pub fn set_transport(st: &Shared, f: impl FnOnce(&mut Transport)) -> Result<(), 
 /// Set the start marker (beats); while playing, jump there.
 pub fn set_start(st: &Shared, beat: f64) {
     let mut s = lock(st);
-    s.transport.start = beat.max(0.0);
-    let at = s.transport.seconds(s.transport.start);
+    s.session.transport.start = beat.max(0.0);
+    let at = s.session.transport.seconds(s.session.transport.start);
     if let Some(rig) = s.rig.as_mut() {
         rig.locate(at);
     }
@@ -1137,11 +1155,11 @@ pub fn set_start(st: &Shared, beat: f64) {
 /// monitoring, input and pre/post changes rebuild the graph.
 pub fn edit_track(st: &Shared, id: u32, f: impl FnOnce(&mut Track)) {
     let mut s = lock(st);
-    if !s.tracks.iter().any(|t| t.id == id) {
+    if !s.session.tracks.iter().any(|t| t.id == id) {
         return;
     }
     s.checkpoint("Edit track", None);
-    let Some(t) = s.tracks.iter_mut().find(|t| t.id == id) else {
+    let Some(t) = s.session.tracks.iter_mut().find(|t| t.id == id) else {
         return;
     };
     let before = (t.arm, t.monitor, t.input.clone(), t.pre);
@@ -1167,7 +1185,7 @@ pub fn edit_track(st: &Shared, id: u32, f: impl FnOnce(&mut Track)) {
 pub fn set_main_volume(st: &Shared, db: f32) {
     let mut s = lock(st);
     s.checkpoint("Main volume", Some(history::key("main")));
-    s.main_db = db.clamp(-70.0, 6.0);
+    s.session.main_db = db.clamp(-70.0, 6.0);
     s.save();
     s.push_faders();
 }
@@ -1183,19 +1201,20 @@ pub fn rename(st: &Shared, id: u32, name: &str) {
 
 pub fn delete(st: &Shared, id: u32) {
     let mut s = lock(st);
-    let Some(i) = s.tracks.iter().position(|t| t.id == id) else {
+    let Some(i) = s.session.tracks.iter().position(|t| t.id == id) else {
         return;
     };
     if s.activity.is_recording()
-        && s.tracks
+        && s.session
+            .tracks
             .iter()
             .any(|t| t.plugin_input.is_some_and(|p| p.track == id))
     {
         return;
     }
     s.checkpoint("Delete track", None);
-    s.tracks.remove(i);
-    for t in &mut s.tracks {
+    s.session.tracks.remove(i);
+    for t in &mut s.session.tracks {
         if t.plugin_input.is_some_and(|p| p.track == id)
             || t.parked_plugin_input.is_some_and(|p| p.input.track == id)
         {
@@ -1213,7 +1232,12 @@ pub fn delete(st: &Shared, id: u32) {
         }
     }
     if s.selected == Some(id) {
-        s.selected = s.tracks.get(i).or(s.tracks.last()).map(|t| t.id);
+        s.selected = s
+            .session
+            .tracks
+            .get(i)
+            .or(s.session.tracks.last())
+            .map(|t| t.id);
     }
     s.save();
     s.rebuild();
@@ -1299,7 +1323,7 @@ fn open_in_background(st: Shared, choice: crate::prefs::DeviceChoice) -> Result<
 
 #[cfg(target_arch = "wasm32")]
 pub fn load_web(
-    file: crate::session::SessionFile,
+    file: crate::session::Session,
 ) -> Result<
     (
         Shared,
@@ -1337,6 +1361,7 @@ pub fn selected_tuner(st: &Shared) -> Result<crate::channel_strip::ChannelTarget
         .unwrap_or(crate::channel_strip::ChannelTarget::Main);
     if let crate::channel_strip::ChannelTarget::Track(id) = target {
         let t = s
+            .session
             .tracks
             .iter()
             .find(|t| t.id == id)
@@ -1366,9 +1391,9 @@ pub fn set_strip(
 ) {
     let mut s = lock(st);
     let was_active = match target {
-        crate::channel_strip::ChannelTarget::Main => s.main_strip.strip.active(),
+        crate::channel_strip::ChannelTarget::Main => s.session.main_strip.strip.active(),
         crate::channel_strip::ChannelTarget::Track(id) => {
-            match s.tracks.iter().find(|t| t.id == id) {
+            match s.session.tracks.iter().find(|t| t.id == id) {
                 Some(t) => t.strip.active(),
                 None => return,
             }
@@ -1385,9 +1410,9 @@ pub fn set_strip(
         ))),
     );
     match target {
-        crate::channel_strip::ChannelTarget::Main => s.main_strip.strip = settings,
+        crate::channel_strip::ChannelTarget::Main => s.session.main_strip.strip = settings,
         crate::channel_strip::ChannelTarget::Track(id) => {
-            let Some(t) = s.tracks.iter_mut().find(|t| t.id == id) else {
+            let Some(t) = s.session.tracks.iter_mut().find(|t| t.id == id) else {
                 return;
             };
             t.strip = settings;
@@ -1406,7 +1431,7 @@ pub fn set_strip(
 /// The main limiter: on/off and its ceiling (dBTP, clamped to the accepted range).
 pub fn set_main_limiter(st: &Shared, on: Option<bool>, ceiling_db: Option<f32>) {
     let mut s = lock(st);
-    let mut m = s.main_strip;
+    let mut m = s.session.main_strip;
     if let Some(v) = on {
         m.limiter = v;
     }
@@ -1416,18 +1441,18 @@ pub fn set_main_limiter(st: &Shared, on: Option<bool>, ceiling_db: Option<f32>) 
             *crate::channel_strip::CEILING_RANGE.end(),
         );
     }
-    if m == s.main_strip {
+    if m == s.session.main_strip {
         return;
     }
     s.checkpoint("Main limiter", None);
-    s.main_strip = m;
+    s.session.main_strip = m;
     s.save();
     s.rebuild();
 }
 pub fn set_master_pan(st: &Shared, pan: f32) {
     let mut s = lock(st);
     s.checkpoint("Main balance", None);
-    s.main_strip.pan = pan.clamp(-1., 1.);
+    s.session.main_strip.pan = pan.clamp(-1., 1.);
     s.save();
     s.push_faders();
 }

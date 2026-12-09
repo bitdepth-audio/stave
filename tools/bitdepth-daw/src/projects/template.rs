@@ -6,7 +6,7 @@
 use std::path::Path;
 
 use crate::prefs::IoSetup;
-use crate::session::{Kind, SessionFile, Track, SESSION};
+use crate::session::{Kind, Session, Track, SESSION};
 
 pub const DEFAULT: &str = "Default";
 /// Audio tracks in the built-in template.
@@ -30,7 +30,7 @@ pub fn list(dir: &Path) -> Vec<String> {
 
 /// The built-in template: audio tracks on the rig's inputs in turn (the
 /// first one armed, so Record just works) and the returns.
-pub fn default(io: &IoSetup) -> SessionFile {
+pub fn default(io: &IoSetup) -> Session {
     let mut tracks = Vec::new();
     for i in 0..AUDIO_TRACKS {
         let mut t = Track::new(i as u32 + 1, Kind::Audio, format!("Audio {}", i + 1));
@@ -45,9 +45,9 @@ pub fn default(io: &IoSetup) -> SessionFile {
             "Return".into(),
         ));
     }
-    SessionFile {
+    Session {
         next: tracks.len() as u32 + 1,
-        tracks,
+        tracks: tracks.into(),
         ..Default::default()
     }
 }

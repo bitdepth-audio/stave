@@ -68,9 +68,9 @@ pub async fn start(canvas_id: String, session_json: Option<String>) -> Result<()
     std::panic::set_hook(Box::new(|info| {
         web_sys::console::error_1(&JsValue::from_str(&format!("BLOOM PANIC: {info}")));
     }));
-    let file: crate::session::SessionFile = match session_json {
+    let file: crate::session::Session = match session_json {
         Some(raw) => serde_json::from_str(&raw).map_err(|e| JsValue::from_str(&e.to_string()))?,
-        None => crate::session::SessionFile::default(),
+        None => crate::session::Session::default(),
     };
     let (st, engine) = crate::studio::load_web(file).map_err(|e| JsValue::from_str(&e))?;
     if let Some(slot) = engine {
