@@ -8,9 +8,6 @@
 //! a downward shift, the tape transport). A counting global allocator,
 //! armed per thread, watches.
 
-use std::alloc::{GlobalAlloc, Layout, System};
-use std::cell::Cell;
-
 use stave_dsp::effects::dynamics::{Compressor, GainComputer, Link, Multiband, Topology};
 use stave_dsp::effects::reverb::{Fdn, Kronecker, Mixing, T60};
 use stave_dsp::primitives::filters::crossover::{Crossover, Order};
@@ -23,50 +20,7 @@ use stave_dsp::units::Seconds;
 use stave_dsp::units::{db, hz, seconds};
 use stave_dsp::Stage;
 
-struct Counting;
-
-thread_local! {
-    static ARMED: Cell<bool> = const { Cell::new(false) };
-    static COUNT: Cell<usize> = const { Cell::new(0) };
-}
-
-fn count() {
-    let _ = ARMED.try_with(|armed| {
-        if armed.get() {
-            COUNT.with(|c| c.set(c.get() + 1));
-        }
-    });
-}
-
-// SAFETY: every method forwards to `System` with the caller's arguments,
-// unchanged; counting touches only thread-local cells.
-unsafe impl GlobalAlloc for Counting {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        count();
-        // SAFETY: the caller's contract for `alloc`, passed through.
-        unsafe { System.alloc(layout) }
-    }
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        // SAFETY: `ptr` came from `System` via `alloc`/`realloc` above.
-        unsafe { System.dealloc(ptr, layout) }
-    }
-    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        count();
-        // SAFETY: the caller's contract for `realloc`, passed through.
-        unsafe { System.realloc(ptr, layout, new_size) }
-    }
-}
-
-#[global_allocator]
-static ALLOC: Counting = Counting;
-
-fn allocations_in(f: impl FnOnce()) -> usize {
-    COUNT.with(|c| c.set(0));
-    ARMED.with(|a| a.set(true));
-    f();
-    ARMED.with(|a| a.set(false));
-    COUNT.with(Cell::get)
-}
+use crate::allocations_in;
 
 /// Prepare `stage`, then run, reset and run again with counting armed.
 fn no_allocation(name: &str, stage: &mut dyn Stage) {

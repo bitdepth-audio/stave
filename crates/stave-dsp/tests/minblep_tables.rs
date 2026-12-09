@@ -2,7 +2,7 @@
 //! from their design:
 //!
 //! ```sh
-//! STAVE_BLESS=1 cargo test -p stave-dsp --test minblep_tables
+//! STAVE_BLESS=1 cargo test -p stave-dsp --test it minblep_tables::
 //! ```
 //!
 //! Without `STAVE_BLESS` it does nothing; the library's own

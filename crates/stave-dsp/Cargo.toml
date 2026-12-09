@@ -7,6 +7,7 @@ authors.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 description = "Shared DSP primitives for stave plugins — no_std friendly, no audio-thread allocations"
+autotests = false
 
 [lints]
 workspace = true
@@ -15,6 +16,17 @@ workspace = true
 # Tests measure through the shared metrics (T60, true peak); never a
 # runtime dependency.
 stave-measure.workspace = true
+
+# One test binary (tests/it.rs names each file as a module).
+[[test]]
+name = "it"
+path = "tests/it.rs"
+
+# Run by name: scripts/datasheet.sh times every stage with it, and
+# scripts/docsite.sh checks the committed datasheet against it.
+[[test]]
+name = "datasheet"
+path = "tests/datasheet.rs"
 
 # The stage harness for instruction counts (scripts/icount.sh) and
 # profiles (scripts/profile.sh); `cargo bench` prints a rough ns/sample.

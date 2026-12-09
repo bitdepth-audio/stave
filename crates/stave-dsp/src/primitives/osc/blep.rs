@@ -183,7 +183,7 @@ mod tests {
         assert_eq!(
             (t.delay, t.len, t.step.len()),
             (delay, len, step.len()),
-            "regenerate: STAVE_BLESS=1 cargo test -p stave-dsp --test minblep_tables"
+            "regenerate: STAVE_BLESS=1 cargo test -p stave-dsp --test it minblep_tables::"
         );
         for (i, (a, b)) in t
             .step

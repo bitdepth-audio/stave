@@ -1,7 +1,7 @@
 //! The minBLEP step and ramp residuals: `tables.bin` holds the step then
 //! the ramp as little-endian `f64`. `tables_match_their_design` holds the
 //! file to [`super::MinBlep::design`];
-//! `STAVE_BLESS=1 cargo test -p stave-dsp --test minblep_tables` rewrites it.
+//! `STAVE_BLESS=1 cargo test -p stave-dsp --test it minblep_tables::` rewrites it.
 
 pub(super) const DELAY: usize = 3;
 pub(super) const LEN: usize = 65;
