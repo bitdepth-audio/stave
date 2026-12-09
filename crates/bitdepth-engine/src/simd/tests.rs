@@ -29,18 +29,6 @@ fn add_matches_scalar() {
 }
 
 #[test]
-fn gain_add_matches_scalar() {
-    for (k, &n) in LENS.iter().enumerate() {
-        let src = signal(n, k as u32 + 7);
-        let mut a = signal(n, k as u32 + 200);
-        let mut b = a.clone();
-        neon::gain_add(&mut a, &src, 0.731);
-        scalar::gain_add(&mut b, &src, 0.731);
-        assert_eq!(bits(&a), bits(&b), "len {n}");
-    }
-}
-
-#[test]
 fn gain_matches_scalar() {
     for (k, &n) in LENS.iter().enumerate() {
         let src = signal(n, k as u32 + 9);

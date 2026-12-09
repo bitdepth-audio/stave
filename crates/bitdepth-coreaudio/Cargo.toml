@@ -13,9 +13,5 @@ description = "Bitdepth DAW CoreAudio HAL layer: IOProc, aggregate devices, work
 # The lock-free queue HAL notification threads post device events into.
 crossbeam-queue = "0.3"
 
-[[bin]]
-name = "ca-probe"
-path = "src/bin/ca-probe/main.rs"
-
 [lints]
 workspace = true

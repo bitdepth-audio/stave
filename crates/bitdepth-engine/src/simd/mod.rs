@@ -20,12 +20,6 @@ pub fn add(dst: &mut [f32], src: &[f32]) {
     imp::add(dst, src)
 }
 
-/// `dst[i] += src[i] * gain` over the shorter length.
-#[inline]
-pub fn gain_add(dst: &mut [f32], src: &[f32], gain: f32) {
-    imp::gain_add(dst, src, gain)
-}
-
 /// `dst[i] = src[i] * gain` over the shorter length.
 #[inline]
 pub fn gain(dst: &mut [f32], src: &[f32], gain: f32) {

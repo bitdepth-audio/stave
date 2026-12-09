@@ -24,28 +24,6 @@ pub fn add(dst: &mut [f32], src: &[f32]) {
     scalar::add(&mut dst[body..n], &src[body..n]);
 }
 
-/// `dst[i] += src[i] * gain` (unfused, to match the scalar path bit for bit).
-pub fn gain_add(dst: &mut [f32], src: &[f32], gain: f32) {
-    let n = dst.len().min(src.len());
-    let body = n - n % 8;
-    let (d, s) = (dst.as_mut_ptr(), src.as_ptr());
-    let mut i = 0;
-    while i < body {
-        // SAFETY: i + 8 <= body <= n and both slices hold at least n floats.
-        unsafe {
-            let g = vdupq_n_f32(gain);
-            let a0 = vld1q_f32(d.add(i));
-            let a1 = vld1q_f32(d.add(i + 4));
-            let b0 = vmulq_f32(vld1q_f32(s.add(i)), g);
-            let b1 = vmulq_f32(vld1q_f32(s.add(i + 4)), g);
-            vst1q_f32(d.add(i), vaddq_f32(a0, b0));
-            vst1q_f32(d.add(i + 4), vaddq_f32(a1, b1));
-        }
-        i += 8;
-    }
-    scalar::gain_add(&mut dst[body..n], &src[body..n], gain);
-}
-
 /// `dst[i] = src[i] * gain`.
 pub fn gain(dst: &mut [f32], src: &[f32], gain: f32) {
     let n = dst.len().min(src.len());

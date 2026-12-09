@@ -58,7 +58,7 @@ pub use graph::{
 };
 pub use processor::{ProcessContext, Processor};
 pub use processors::{
-    ClipPlayer, Delay, DiskWriter, Gain, MeterTap, RecordStats, RecordTap, Silence, Sum, TakeFile,
+    ClipPlayer, Delay, DiskWriter, Gain, MeterTap, RecordStats, RecordTap, Silence, TakeFile,
 };
 pub use schedule::Schedule;
 pub use stats::{PeakMeter, UtilHistogram, UtilStats};

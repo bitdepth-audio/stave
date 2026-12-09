@@ -75,25 +75,10 @@ impl Schedule {
         self.generation
     }
 
-    /// Number of schedulable clusters.
-    pub fn cluster_count(&self) -> usize {
-        self.clusters.len()
-    }
-
     /// Whether cluster `c` is on the live path (the render-ahead seam:
     /// non-live clusters may later be rendered ahead of the deadline).
     pub fn is_live(&self, c: usize) -> bool {
         self.clusters[c].live
-    }
-
-    /// Number of clusters on the live path.
-    pub fn live_cluster_count(&self) -> usize {
-        self.clusters.iter().filter(|c| c.live).count()
-    }
-
-    /// Number of channel buffers in the arena after reuse.
-    pub fn buffer_count(&self) -> usize {
-        self.arena.buffers()
     }
 
     /// Latency at the output node, in samples (what to report to the device).
