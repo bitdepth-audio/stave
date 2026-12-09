@@ -74,6 +74,9 @@ pub enum EngineTrouble {
     /// A node's output (or the sum of its inputs) was not a number, and
     /// was played as silence for that block.
     NotANumber(NodeId),
+    /// The device's input was not a number, and was taken as silence for
+    /// that block.
+    InputNotANumber,
 }
 
 impl EngineTrouble {
@@ -98,6 +101,10 @@ impl EngineTrouble {
             }
             Self::Crashed(Fault::Engine) => {
                 "the audio engine hit an error, so the sound is off until the session changes"
+                    .to_string()
+            }
+            Self::InputNotANumber => {
+                "the audio input sent a signal that is not a number, so it was silenced for a moment"
                     .to_string()
             }
             Self::NotANumber(id) => format!(
@@ -148,6 +155,7 @@ pub struct Rig {
     /// told of (see `engine_trouble`).
     fault_told: Option<Fault>,
     non_finite_told: HashMap<NodeId, u32>,
+    non_finite_inputs_told: u64,
 }
 
 impl Rig {
@@ -184,6 +192,7 @@ impl Rig {
             capture: None,
             fault_told: None,
             non_finite_told: HashMap::new(),
+            non_finite_inputs_told: 0,
         }
     }
 
@@ -197,14 +206,18 @@ impl Rig {
     }
 
     /// The engine's trouble the user has not been told of yet, one at a
-    /// time: a processor that crashed, then each node whose count of
-    /// blocks that were not a number has moved.
+    /// time: a processor that crashed, then the device's input and each
+    /// node whose count of blocks that were not a number has moved.
     pub fn engine_trouble(&mut self) -> Option<EngineTrouble> {
         let fault = self.handle.fault();
         if std::mem::replace(&mut self.fault_told, fault) != fault {
             if let Some(fault) = fault {
                 return Some(EngineTrouble::Crashed(fault));
             }
+        }
+        let inputs = self.handle.stats().non_finite_inputs;
+        if std::mem::replace(&mut self.non_finite_inputs_told, inputs) != inputs {
+            return Some(EngineTrouble::InputNotANumber);
         }
         let told = &self.non_finite_told;
         let (id, blocks) = self
@@ -804,6 +817,39 @@ pub(crate) mod engine_trouble_tests {
         engine.process(&[], &mut [&mut out[..]], 128);
         rig.restore(engine);
         out
+    }
+
+    #[test]
+    fn a_device_input_that_is_not_a_number_is_told_once_a_block() {
+        struct Through;
+        impl Processor for Through {
+            fn prepare(&mut self, _: f64, _: usize) {}
+            fn tail(&self) -> Option<u32> {
+                None
+            }
+            fn process(&mut self, cx: &mut ProcessContext) {
+                cx.outputs[0][..cx.frames].copy_from_slice(&cx.inputs[0][..cx.frames]);
+            }
+        }
+        let mut rig = Rig::without_stream().unwrap();
+        let mut g = bitdepth_engine::GraphDesc::new();
+        g.add(graph::INPUT, 1, 1, Through)
+            .set_input(graph::INPUT)
+            .set_output(graph::INPUT);
+        rig.handle.submit(g).unwrap();
+        let block = |rig: &mut Rig, input: f32| {
+            let mut engine = rig.lend().unwrap();
+            let mut out = vec![0.0f32; 128];
+            engine.process(&[&[input; 128][..]], &mut [&mut out[..]], 128);
+            rig.restore(engine);
+        };
+        block(&mut rig, 0.25);
+        assert_eq!(rig.engine_trouble(), None, "a finite input is no trouble");
+        block(&mut rig, f32::NAN);
+        assert_eq!(rig.engine_trouble(), Some(EngineTrouble::InputNotANumber));
+        assert_eq!(rig.engine_trouble(), None, "told once");
+        block(&mut rig, f32::INFINITY);
+        assert_eq!(rig.engine_trouble(), Some(EngineTrouble::InputNotANumber));
     }
 
     #[test]

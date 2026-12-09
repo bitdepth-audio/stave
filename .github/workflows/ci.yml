@@ -169,6 +169,9 @@ jobs:
         run: |
           # shellcheck disable=SC2086 # affected.sh emits separate cargo flags
           cargo +1.86.0 check --all-targets --locked $AFFECTED_PACKAGES
+      # Bloom's browser build: the wasm32 arms no other build reaches.
+      - if: env.AFFECTED_SCOPE != 'none'
+        run: scripts/check-wasm.sh
 
   validators:
     # The industry's own suites against every plugin: clap-validator and

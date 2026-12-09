@@ -21,11 +21,11 @@ pub fn tools() -> Vec<Tool> {
         Tool::new(
             "set_mixer",
             "Set mixer",
-            "Set a track's fader (volume_db, -70 = silent … +6), pan (-1 left … 1 right), mute, solo and send levels to return tracks; only the fields given change. track \"main\" sets the main output fader (volume_db only).",
+            "Set a track's fader (volume_db, -60 = silent … +6), pan (-1 left … 1 right), mute, solo and send levels to return tracks; only the fields given change. track \"main\" sets the main output fader (volume_db only).",
             object(
                 &[
                     ("track", schema::track("The track, or \"main\" for the main output.")),
-                    ("volume_db", json!({ "type": "number", "maximum": 6, "description": "Fader level in dB: 0 is unity, +6 the top; -70 and below is silence." })),
+                    ("volume_db", json!({ "type": "number", "maximum": 6, "description": "Fader level in dB: 0 is unity, +6 the top; -60 and below is silence." })),
                     ("pan", number_in("Pan: -1 hard left, 0 centre, 1 hard right.", -1.0, 1.0)),
                     ("mute", boolean("Mute the track.")),
                     ("solo", boolean("Solo the track.")),
@@ -33,10 +33,10 @@ pub fn tools() -> Vec<Tool> {
                         "sends",
                         json!({
                             "type": "array",
-                            "description": "Send levels into return tracks: each {return, db}; db -70 (or null) turns the send off.",
+                            "description": "Send levels into return tracks: each {return, db}; db -60 or below (or null) turns the send off.",
                             "items": { "type": "object", "properties": {
                                 "return": { "type": ["integer", "string"], "description": "The return track (id or name)." },
-                                "db": { "type": ["number", "null"], "minimum": -70, "maximum": 6, "description": "Send level in dB (0 = unity)." }
+                                "db": { "type": ["number", "null"], "minimum": -70, "maximum": 0, "description": "Send level in dB (0 = unity, the top)." }
                             }, "required": ["return"], "additionalProperties": false }
                         }),
                     ),

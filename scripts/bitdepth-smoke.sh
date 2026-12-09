@@ -66,11 +66,12 @@ post() {
   [[ $code == 200 ]] || fail "POST $1 answered $code"
 }
 
-# refuse PATH [WORDS]: must answer 409 (with WORDS in the error, if given).
+# refuse PATH [WORDS]: must be refused, 400 for a request that cannot be read and
+# 409 for one the session cannot carry out (with WORDS in the error, if given).
 refuse() {
   local code
   code=$(req POST "$1")
-  [[ $code == 409 ]] || fail "POST $1 should be refused (409), answered $code"
+  [[ $code == 409 || $code == 400 ]] || fail "POST $1 should be refused (400 or 409), answered $code"
   if [[ -n "${2:-}" ]]; then grep -qi -- "$2" "$WORK/body" || fail "POST $1: the error should mention \"$2\""; fi
 }
 
