@@ -29,7 +29,6 @@ mod moduleinfo;
 mod order;
 #[cfg(not(target_arch = "wasm32"))]
 mod plist;
-#[cfg(not(target_arch = "wasm32"))]
 mod roots;
 #[cfg(not(target_arch = "wasm32"))]
 mod vst3;
@@ -61,14 +60,12 @@ pub fn scan() -> Vec<PluginInfo> {
 }
 
 /// The user's own folder for `format`'s plugins (none for Audio Units,
-/// or when the environment names no user folder).
-#[cfg(not(target_arch = "wasm32"))]
+/// or when the environment names no user folder, as in a browser).
 pub fn user_folder(format: Format) -> Option<std::path::PathBuf> {
     roots::user_folder(format, |v| std::env::var_os(v))
 }
 
 /// The folder to show a person looking for their plugins.
-#[cfg(not(target_arch = "wasm32"))]
 pub fn user_plugins() -> Option<std::path::PathBuf> {
     roots::user_plugins(|v| std::env::var_os(v))
 }

@@ -37,10 +37,18 @@ mod tests {
 
     #[test]
     fn tracks_wall_clock() {
-        let (t0, w0) = (host_now(), std::time::Instant::now());
-        std::thread::sleep(std::time::Duration::from_millis(20));
-        let host = host_to_nanos(host_now() - t0) as f64;
-        let wall = w0.elapsed().as_nanos() as f64;
-        assert!((host / wall - 1.0).abs() < 0.05, "host {host} wall {wall}");
+        use std::time::{Duration, Instant};
+        // Each host reading sits between two wall readings, so the span it
+        // measures is bounded by them however the thread is scheduled.
+        let (before0, t0, after0) = (Instant::now(), host_now(), Instant::now());
+        std::thread::sleep(Duration::from_millis(20));
+        let (before1, t1, after1) = (Instant::now(), host_now(), Instant::now());
+        let host = Duration::from_nanos(host_to_nanos(t1 - t0));
+        let slack = Duration::from_micros(200); // tick-to-nanosecond rounding
+        let (least, most) = (before1 - after0, after1 - before0);
+        assert!(
+            least <= host + slack && host <= most + slack,
+            "host {host:?} outside {least:?}..{most:?}"
+        );
     }
 }

@@ -87,14 +87,14 @@ mod os {
                 (c.get_program().to_string_lossy().into_owned(), args)
             };
             assert_eq!(
-                said(open("/Users/a/My Songs".as_ref())),
-                ("open".into(), vec!["/Users/a/My Songs".to_string()])
+                said(open("/Volumes/a/My Songs".as_ref())),
+                ("open".into(), vec!["/Volumes/a/My Songs".to_string()])
             );
             assert_eq!(
-                said(reveal(Path::new("/Users/a/My Songs/take 1.wav"))),
+                said(reveal(Path::new("/Volumes/a/My Songs/take 1.wav"))),
                 (
                     "open".into(),
-                    vec!["-R".to_string(), "/Users/a/My Songs/take 1.wav".into()]
+                    vec!["-R".to_string(), "/Volumes/a/My Songs/take 1.wav".into()]
                 )
             );
         }
@@ -254,12 +254,12 @@ mod os {
                 (c.get_program().to_string_lossy().into_owned(), args)
             };
             assert_eq!(
-                said(open("/home/a/My Songs".as_ref())),
-                ("xdg-open".into(), vec!["/home/a/My Songs".to_string()])
+                said(open("/mnt/a/My Songs".as_ref())),
+                ("xdg-open".into(), vec!["/mnt/a/My Songs".to_string()])
             );
             assert_eq!(
-                said(reveal(Path::new("/home/a/My Songs/take 1.wav"))),
-                ("xdg-open".into(), vec!["/home/a/My Songs".to_string()])
+                said(reveal(Path::new("/mnt/a/My Songs/take 1.wav"))),
+                ("xdg-open".into(), vec!["/mnt/a/My Songs".to_string()])
             );
             assert_eq!(
                 said(reveal(Path::new("/"))),
