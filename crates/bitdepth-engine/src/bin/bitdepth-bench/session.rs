@@ -1,6 +1,6 @@
 //! A session shaped like the ones Bloom builds (`tools/bitdepth-daw`'s
 //! graph): per track a clip into a junction, two inserts, a strip, an
-//! automated fader and a meter; a send fader per track and return; sub
+//! automated fader and a meter; a send fader for each send that is up; sub
 //! buses and returns with their own chains; a main bus with a strip, a
 //! look-ahead limiter and a meter. One insert in eight reports latency,
 //! so delay compensation is in play on every other path.
@@ -76,11 +76,14 @@ impl Session {
                 _ => main.junction,
             };
             b.g.connect(c.out, to);
-            // A send per return, as Bloom wires them: one in four is up.
+            // The sends that are up, one in four: as in Bloom's graph, a
+            // send that is off is no node.
             for (r, ret) in returns.iter().enumerate() {
+                if (t + r) % 4 != 0 {
+                    continue;
+                }
                 let send = b.id();
-                let level = if (t + r) % 4 == 0 { 0.5 } else { 0.0 };
-                b.g.add(send, 2, 2, Fader::new(level, None));
+                b.g.add(send, 2, 2, Fader::new(0.5, None));
                 b.g.connect(c.fader, send).connect(send, ret.junction);
             }
         }
