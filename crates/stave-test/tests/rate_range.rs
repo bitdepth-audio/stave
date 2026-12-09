@@ -7,8 +7,9 @@
 //! - **Robust**, 8 kHz to 768 kHz: prepared at the rate, each stage takes
 //!   silence (its rest input), a hot 1 kHz sine, DC and an impulse, a
 //!   reset between: no panic, every sample finite, never subnormal, and
-//!   inside the entry's bound; nothing allocates after `prepare` (a
-//!   counting allocator, armed per thread). A learned model's rate
+//!   inside the entry's bound; nothing allocates after `prepare`, in
+//!   blocks, across a reset, or ticked a sample at a time (a counting
+//!   allocator, armed per thread). A learned model's rate
 //!   policy refusing a rate is an expected refusal — it must say so
 //!   (`rate_mismatch`) and output silence — not a failure.
 //! - **Invariant**, 44.1 to 192 kHz: the same response as at 48 kHz
@@ -112,6 +113,9 @@ const WARM_SECONDS: f64 = 0.5;
 const RESPONSE_SECONDS: f64 = 0.2;
 const LEVEL_SECONDS: f64 = 1.0;
 const BLOCK: usize = 64;
+/// Samples ticked one at a time under the allocation count, after the
+/// blocks: a broadband pattern at the stimuli's level.
+const TICKED: usize = 4_096;
 
 /// What one rate did to one entry.
 #[derive(Default)]
@@ -183,6 +187,12 @@ fn robust(entry: &Entry, rate: f32) -> Robust {
                     }
                 }
             }
+        }
+        // A sample at a time, the path a block override does not take.
+        subject.stage().reset();
+        for i in 0..TICKED {
+            let x = bias + hot * (((i * 37) % 101) as f32 / 50.0 - 1.0);
+            std::hint::black_box(subject.stage().tick(x));
         }
     });
     if allocations > 0 {
