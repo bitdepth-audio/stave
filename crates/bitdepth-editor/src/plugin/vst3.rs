@@ -12,9 +12,10 @@ use std::ptr;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use stave_vst3_sys::{
-    FUnknown, IEditControllerVtbl, IPlugFrameVtbl, IPlugViewVtbl, Tresult, Tuid, ViewRect,
-    IID_FUNKNOWN, IID_IEDIT_CONTROLLER, IID_IPLUG_FRAME, K_INVALID_ARGUMENT, K_NO_INTERFACE,
-    K_RESULT_OK, K_RESULT_TRUE,
+    FUnknown, IEditControllerVtbl, IPlugFrameVtbl, IPlugViewContentScaleSupportVtbl, IPlugViewVtbl,
+    Tresult, Tuid, ViewRect, IID_FUNKNOWN, IID_IEDIT_CONTROLLER, IID_IPLUG_FRAME,
+    IID_IPLUG_VIEW_CONTENT_SCALE_SUPPORT, K_INVALID_ARGUMENT, K_NO_INTERFACE, K_RESULT_OK,
+    K_RESULT_TRUE,
 };
 
 use crate::EditorError;
@@ -177,16 +178,12 @@ impl Vst3View {
     }
 }
 
-#[cfg(windows)]
 impl Vst3View {
     /// Ask the view to draw at `scale` device pixels per point
     /// (`IPlugViewContentScaleSupport`), and take the size it then
     /// reports as the editor's (not as a resize of the plugin's own).
     /// False when the view has no such interface or refuses.
     pub fn set_scale(&self, scale: f64) -> bool {
-        use stave_vst3_sys::{
-            IPlugViewContentScaleSupportVtbl, IID_IPLUG_VIEW_CONTENT_SCALE_SUPPORT,
-        };
         let mut support: *mut c_void = ptr::null_mut();
         // SAFETY: the live view's own `queryInterface`.
         let found = unsafe {

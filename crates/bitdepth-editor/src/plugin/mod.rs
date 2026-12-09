@@ -1,6 +1,6 @@
-//! The plugin's half of an editor, the same on every platform that
-//! embeds: a VST3 `IPlugView` or a CLAP `clap.gui`, created, attached to
-//! a native parent the platform's [`Editor`](crate::Editor) owns, and
+//! The plugin's half of an editor, the same on every platform: a VST3
+//! `IPlugView` or a CLAP `clap.gui`, created, attached to a native
+//! parent the platform's [`Surface`](crate::surface::Surface) owns, and
 //! torn down in the format's order when dropped.
 //!
 //! Sizes are in the host's unit for the platform: points on macOS,
@@ -14,8 +14,12 @@
 mod clap;
 mod vst3;
 
+use std::ffi::c_void;
+
 pub(crate) use self::clap::ClapGui;
 pub(crate) use self::vst3::Vst3View;
+use crate::surface::Embedding;
+use crate::EditorError;
 
 /// A created editor of either format; dropping it detaches it from its
 /// parent, so it goes before the parent does.
@@ -25,11 +29,23 @@ pub(crate) enum Plugin {
 }
 
 impl Plugin {
-    /// The editor's size now, in the host's unit.
-    pub fn size(&self) -> (f64, f64) {
-        match self {
-            Plugin::Vst3(v) => v.size(),
-            Plugin::Clap(c) => c.size(),
+    /// Attach the editor into `parent`, a native parent of the type
+    /// `embedding` names.
+    ///
+    /// # Safety
+    /// `parent` is a live native parent of that type which outlives
+    /// this value; main thread.
+    pub unsafe fn attach(
+        &mut self,
+        parent: *mut c_void,
+        embedding: &Embedding,
+    ) -> Result<(), EditorError> {
+        // SAFETY: the caller's contract.
+        unsafe {
+            match self {
+                Plugin::Vst3(v) => v.attach(parent, embedding.vst3),
+                Plugin::Clap(c) => c.attach(parent),
+            }
         }
     }
 
@@ -51,10 +67,19 @@ impl Plugin {
     }
 }
 
-/// Where sizes are device pixels the host says the scale: the plugin
-/// draws at it and its size follows.
-#[cfg(windows)]
+/// What a surface asks. Not every surface asks all of it: only one
+/// that places editors in device pixels says a scale, and the one where
+/// nothing embeds asks nothing.
+#[allow(dead_code)]
 impl Plugin {
+    /// The editor's size now, in the host's unit.
+    pub fn size(&self) -> (f64, f64) {
+        match self {
+            Plugin::Vst3(v) => v.size(),
+            Plugin::Clap(c) => c.size(),
+        }
+    }
+
     /// Ask the plugin to draw at `scale` device pixels per point (VST3
     /// `IPlugViewContentScaleSupport`, CLAP `set_scale`). False when it
     /// has no such call or refuses: it keeps its own scale.

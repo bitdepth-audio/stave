@@ -36,34 +36,40 @@
 //! which no host here offers yet.
 //!
 //! ```text
-//! geometry.rs     Rect, fit_centered, and the clip/view placement math
+//! editor.rs       Editor: open, size, place, teardown order
+//! plugin/         the format's half: a VST3 view, a CLAP GUI
+//! surface.rs      Surface: the platform's half, one of
+//!   macos/          Views: two NSViews
+//!   windows/        ChildWindows: two child windows, and the scale
+//!   unsupported.rs  Nowhere: nothing embeds
+//! geometry.rs     Rect, fit_centered, the placement and scale math
 //! parent.rs       parent_view: the window's root NSView, or its HWND
 //! error.rs        EditorError
-//! plugin/         the format's half: a VST3 view, a CLAP GUI
-//! macos/          Editor: the NSViews
-//! windows/        Editor: the child windows
-//! unsupported.rs  Editor elsewhere: never opens
 //! ```
 
+mod editor;
 mod error;
 mod geometry;
 mod parent;
+mod plugin;
+mod surface;
 
 #[cfg(target_os = "macos")]
 mod macos;
-#[cfg(any(target_os = "macos", windows))]
-mod plugin;
 #[cfg(not(any(target_os = "macos", windows)))]
 mod unsupported;
 #[cfg(windows)]
 mod windows;
 
+/// This platform's [`Surface`](surface::Surface).
+#[cfg(target_os = "macos")]
+type Native = macos::Views;
+#[cfg(windows)]
+type Native = windows::ChildWindows;
+#[cfg(not(any(target_os = "macos", windows)))]
+type Native = unsupported::Nowhere;
+
+pub use editor::Editor;
 pub use error::EditorError;
 pub use geometry::{fit_centered, Rect};
-#[cfg(target_os = "macos")]
-pub use macos::Editor;
 pub use parent::parent_view;
-#[cfg(not(any(target_os = "macos", windows)))]
-pub use unsupported::Editor;
-#[cfg(windows)]
-pub use windows::Editor;

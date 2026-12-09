@@ -10,10 +10,10 @@
 //! editor's size changes only with the scale its host says.
 
 use std::cell::Cell;
-use std::ffi::CStr;
+use std::ffi::{c_void, CStr};
 use std::ptr;
 
-use clap_sys::ext::gui::{clap_plugin_gui, clap_window, CLAP_EXT_GUI};
+use clap_sys::ext::gui::{clap_plugin_gui, clap_window, clap_window_handle, CLAP_EXT_GUI};
 use clap_sys::plugin::clap_plugin;
 
 use crate::EditorError;
@@ -23,6 +23,8 @@ pub(crate) struct ClapGui {
     plugin: *const clap_plugin,
     /// The plugin's `clap.gui`, alive as long as the plugin.
     gui: *const clap_plugin_gui,
+    /// The window API the GUI was created for.
+    api: &'static CStr,
     size: Cell<(f64, f64)>,
     shown: Cell<bool>,
 }
@@ -60,14 +62,13 @@ impl ClapGui {
         };
         // SAFETY: as above: null or a live struct.
         let gui = unsafe { gui.as_ref() }.ok_or(EditorError::NoEditor)?;
-        let api = api.as_ptr();
         // SAFETY: the plugin's own GUI calls, on the main thread, with
         // a nul-terminated API name.
         unsafe {
-            if !entry!(gui, is_api_supported)?(plugin, api, false) {
+            if !entry!(gui, is_api_supported)?(plugin, api.as_ptr(), false) {
                 return Err(EditorError::NoEmbedding);
             }
-            if !entry!(gui, create)?(plugin, api, false) {
+            if !entry!(gui, create)?(plugin, api.as_ptr(), false) {
                 return Err(EditorError::Refused {
                     call: "clap.gui.create",
                     result: 0,
@@ -78,6 +79,7 @@ impl ClapGui {
         let editor = ClapGui {
             plugin,
             gui: ptr::from_ref(gui),
+            api,
             size: Cell::new((0.0, 0.0)),
             shown: Cell::new(false),
         };
@@ -109,14 +111,20 @@ impl ClapGui {
         true
     }
 
-    /// Embed the GUI in `window`'s parent.
+    /// Embed the GUI in `parent`.
     ///
     /// # Safety
-    /// `window` carries a live native parent of the API the GUI was
-    /// created for, which outlives this value; main thread.
-    pub unsafe fn attach(&self, window: &clap_window) -> Result<(), EditorError> {
+    /// `parent` is a live native parent of the API the GUI was created
+    /// for (an NSView for `cocoa`, an HWND for `win32`), which outlives
+    /// this value; main thread.
+    pub unsafe fn attach(&self, parent: *mut c_void) -> Result<(), EditorError> {
+        let window = clap_window {
+            api: self.api.as_ptr(),
+            // Every handle that is a pointer shares the union's `ptr`.
+            specific: clap_window_handle { ptr: parent },
+        };
         // SAFETY: the created GUI; the caller's live parent.
-        let ok = unsafe { entry!(self.gui(), set_parent)?(self.plugin, window) };
+        let ok = unsafe { entry!(self.gui(), set_parent)?(self.plugin, &window) };
         ok.then_some(()).ok_or(EditorError::Refused {
             call: "clap.gui.set_parent",
             result: 0,
@@ -145,7 +153,6 @@ impl ClapGui {
     }
 }
 
-#[cfg(windows)]
 impl ClapGui {
     /// Ask the GUI to draw at `scale` device pixels per point
     /// (`set_scale`) and take the size it then reports. False when it
