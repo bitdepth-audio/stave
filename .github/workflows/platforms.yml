@@ -63,7 +63,8 @@ jobs:
   test:
     # Every target builds (bins, examples, benches); every test runs —
     # the X11 shell's in a real window on Xvfb (STAVE_REQUIRE_DISPLAY
-    # makes a missing server a failure, not a skip). A shard is a group of
+    # makes a missing server a failure, not a skip), bitdepth-midi's
+    # through the ALSA sequencer. A shard is a group of
     # packages (scripts/ci-shard.py): it builds and tests only those.
     name: build + test (${{ matrix.os }}, ${{ matrix.group }})
     needs: changes
@@ -124,6 +125,18 @@ jobs:
         run: |
           # shellcheck disable=SC2086
           cargo build --all-targets --locked $PACKAGES
+      # bitdepth-midi's loopback test goes through the ALSA sequencer, a
+      # kernel module the runner does not load (STAVE_REQUIRE_ALSA_SEQ
+      # makes a missing sequencer a failure, not a skip).
+      - name: ALSA sequencer
+        if: runner.os == 'Linux' && contains(env.PACKAGES, 'bitdepth-midi')
+        run: |
+          sudo modprobe snd-seq || {
+            sudo apt-get install -y -qq --no-install-recommends "linux-modules-extra-$(uname -r)"
+            sudo modprobe snd-seq
+          }
+          sudo chmod a+rw /dev/snd/seq
+          echo STAVE_REQUIRE_ALSA_SEQ=1 >> "$GITHUB_ENV"
       - name: cargo nextest run
         if: env.PACKAGES != ''
         run: |
