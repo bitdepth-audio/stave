@@ -25,7 +25,7 @@ pub fn read<R: Read + Seek>(r: &mut R) -> Result<Audio, Error> {
 
 /// How many channels `channels` are and how many frames each holds, where
 /// a WAV can hold them: at least one channel, at most a header's count,
-/// all of one length. [`write`] refuses the rest; a caller that makes a
+/// all of one length. [`write()`] refuses the rest; a caller that makes a
 /// file to write into asks first.
 pub fn shape(channels: &[impl AsRef<[f32]>]) -> Result<(u16, usize), Error> {
     let lengths: Vec<usize> = channels.iter().map(|c| c.as_ref().len()).collect();
