@@ -10,7 +10,7 @@
 # success, so every required check reports on every change. Main,
 # release branches and a dispatched run gate everything. Builds are --locked against the committed
 # Cargo.lock; every tool is pinned. macOS runners only where macOS is
-# needed (Cocoa, bundles, the validators, auval): three test shards plus
+# needed (Cocoa, bundles, the validators, auval): five test shards plus
 # lint and two validator jobs. Two macOS jobs run on a self-hosted runner
 # for trusted events (a push, a merge
 # group, a pull request from a branch here) and on GitHub's for a fork's

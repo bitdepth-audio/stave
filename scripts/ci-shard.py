@@ -8,9 +8,7 @@ Prints the part of it that GROUP owns, as cargo flags; nothing when the
 selection holds none of the group's packages (the shard then has no work).
 
 A shard builds only its own packages and what they depend on, so the test
-jobs split the compile as well as the tests: sharding by test hash made
-every shard build every test binary of the workspace before running a
-third of them.
+jobs split the compile as well as the tests.
 
 The groups are disjoint and `rest` is every package no other group names,
 so a new crate is tested without being listed here.
