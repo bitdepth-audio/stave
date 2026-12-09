@@ -30,22 +30,26 @@
 //!   reports an error it does not recover from. The watcher compares the
 //!   device list every two seconds. A rate change made elsewhere is not
 //!   noticed.
-//! - **Realtime.** No workgroups and no time-constraint policy; engine
-//!   workers keep the priority they start with.
+//! - **Realtime.** No workgroups and no time-constraint policy. The
+//!   stream's callback threads (in their first block) and each engine
+//!   worker ([`Stream::worker_setup`]) ask for the host's realtime
+//!   priority (`realtime`: MMCSS "Pro Audio" on Windows, `SCHED_FIFO` on
+//!   Linux) and keep it until they exit. A thread that is refused runs
+//!   on at normal priority; [`current_worker_status`] on that thread
+//!   says which happened.
 
 mod bridge;
 mod device_watcher;
 mod devices;
+mod realtime;
 mod registry;
 mod render;
 mod ring;
 mod shared;
 mod stream;
 
-pub use crate::no_realtime::{
-    current_worker_status, set_realtime_policy, set_time_constraint, JoinToken, WorkerStatus,
-    Workgroup,
-};
+pub use crate::no_realtime::{set_time_constraint, JoinToken, WorkerStatus, Workgroup};
 pub use device_watcher::DeviceWatcher;
 pub use devices::{default_device, device_alive, devices};
+pub use realtime::{current_worker_status, set_realtime_policy};
 pub use stream::Stream;

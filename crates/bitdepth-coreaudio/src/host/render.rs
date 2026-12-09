@@ -1,8 +1,10 @@
 //! The render stream's data callback: device block -> planar scratch ->
 //! user callback -> device block. Runs on the host's stream thread, so
-//! it allocates nothing, takes no locks and never waits.
+//! it allocates nothing, takes no locks and never waits, except in its
+//! first block, where the thread asks for realtime priority.
 
 use super::bridge::Reader;
+use super::realtime;
 use super::shared::Shared;
 use crate::io_context::{IoContext, Timestamp};
 use crate::planar::Planar;
@@ -25,6 +27,8 @@ pub(crate) struct Render<F> {
     /// Frames rendered since the stream opened.
     pub(crate) position: u64,
     pub(crate) opened: Instant,
+    /// The stream thread has asked for realtime priority.
+    pub(crate) raised: bool,
 }
 
 impl<F: FnMut(&mut IoContext) + Send> Render<F> {
@@ -51,6 +55,10 @@ impl<F: FnMut(&mut IoContext) + Send> Render<F> {
     {
         if data.is_empty() {
             return;
+        }
+        if !self.raised {
+            self.raised = true;
+            realtime::raise(0);
         }
         let began = Instant::now();
         let channels = self.output.channels();
@@ -118,6 +126,7 @@ mod tests {
             rate: 1.0,
             position: 0,
             opened: Instant::now(),
+            raised: false,
         }
     }
 
@@ -142,6 +151,28 @@ mod tests {
         assert_eq!(r.shared.cycles.load(Ordering::Relaxed), 3);
         assert_eq!(r.shared.overloads.load(Ordering::Relaxed), 0);
         assert_eq!(r.position, 10);
+    }
+
+    /// Refused (a Linux session with no realtime limit) or not, the
+    /// thread says what it got and the block is rendered.
+    #[test]
+    fn the_first_block_asks_for_realtime_priority_and_renders_whatever_the_answer() {
+        let status = std::thread::spawn(|| {
+            let mut r = render(4, |io: &mut IoContext| io.output(0).fill(0.5));
+            assert_eq!(realtime::current_worker_status(), None);
+            let mut data = [9.0f32; 8];
+            r.fill(&mut data, 0.0);
+            assert_eq!(data, [0.5, 0.0, 0.5, 0.0, 0.5, 0.0, 0.5, 0.0]);
+            let status = realtime::current_worker_status().expect("the block asked");
+            r.fill(&mut data, 0.0);
+            assert_eq!(realtime::current_worker_status(), Some(status.clone()));
+            assert_eq!(r.shared.cycles.load(Ordering::Relaxed), 2);
+            status
+        })
+        .join()
+        .unwrap();
+        println!("the render thread's realtime priority: {:?}", status.policy);
+        assert_eq!(status.index, 0);
     }
 
     #[test]

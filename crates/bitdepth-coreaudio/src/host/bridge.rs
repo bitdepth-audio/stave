@@ -8,6 +8,7 @@
 //! cushion again. When it runs ahead, the reader drops the surplus. Both
 //! are counted as overloads.
 
+use super::realtime;
 use super::ring::{ring, Consumer, Producer};
 use super::shared::Shared;
 use crate::planar::Planar;
@@ -27,6 +28,8 @@ pub(crate) struct Capture {
     shared: Arc<Shared>,
     channels: usize,
     rate: f64,
+    /// The stream thread has asked for realtime priority.
+    raised: bool,
 }
 
 /// The render callback's end.
@@ -52,6 +55,7 @@ pub(crate) fn bridge(
         shared: shared.clone(),
         channels,
         rate,
+        raised: false,
     };
     let reader = Reader {
         ring: consumer,
@@ -69,6 +73,10 @@ impl Capture {
         T: cpal::SizedSample,
         f32: cpal::FromSample<T>,
     {
+        if !self.raised {
+            self.raised = true;
+            realtime::raise(0);
+        }
         let stamp = info.timestamp();
         let delay = stamp
             .callback

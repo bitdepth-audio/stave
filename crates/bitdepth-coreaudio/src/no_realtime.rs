@@ -1,5 +1,7 @@
-//! Off macOS: the realtime-thread items exist and do nothing. There are
-//! no workgroups and no Mach time-constraint policy.
+//! Off macOS there are no workgroups and no Mach time-constraint policy:
+//! those items exist and do nothing. On a target with no audio host the
+//! same goes for realtime priority; Windows and Linux have their own
+//! (`host::realtime`).
 
 use crate::error::{Error, Result};
 use crate::time_constraint::TimeConstraint;

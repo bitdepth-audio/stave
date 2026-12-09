@@ -17,8 +17,8 @@
 //!   switches, losses and rate changes.
 //!
 //! On Windows and Linux the same items run on WASAPI and ALSA (`host`,
-//! which says how each maps); the workgroup and realtime-policy items
-//! return [`Error::Unsupported`]. On any other target [`devices`] is
+//! which says how each maps): there are no workgroups, and realtime is
+//! the host's priority for audio threads. On any other target [`devices`] is
 //! empty and [`Stream::open`] returns [`Error::Unsupported`].
 
 // Off macOS the pure helpers (parsing, interleaving) still build and

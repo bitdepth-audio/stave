@@ -3,6 +3,7 @@
 
 use super::bridge::bridge;
 use super::devices::{default_config, endpoint, failed, ranges, rates, Endpoint};
+use super::realtime;
 use super::registry;
 use super::render::Render;
 use super::shared::{Direction, Shared};
@@ -173,6 +174,7 @@ where
         rate,
         position: 0,
         opened: Instant::now(),
+        raised: false,
     };
     let (lost, device) = (shared.clone(), out.id);
     let on_error = move |e: cpal::StreamError| lost.stream_error(device, false, &e);
@@ -358,10 +360,13 @@ impl Stream {
         Err(Error::Unsupported)
     }
 
-    /// A worker-thread start hook that does nothing: workers keep the
-    /// priority they start with.
+    /// A worker-thread start hook: the thread asks for the host's
+    /// realtime priority, and [`current_worker_status`] on it then says
+    /// what it got.
+    ///
+    /// [`current_worker_status`]: crate::current_worker_status
     pub fn worker_setup(&self) -> impl Fn(usize) + Send + Sync + 'static {
-        |_| {}
+        realtime::raise
     }
 }
 

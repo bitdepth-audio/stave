@@ -79,6 +79,9 @@ pub enum Error {
     InvalidPolicy(String),
     /// `thread_policy_set` returned this `kern_return_t`.
     ThreadPolicy { kern: i32 },
+    /// The host refused the calling thread realtime priority: `call`
+    /// failed with this system error (a Win32 error code, an errno).
+    ThreadPriority { call: &'static str, code: i32 },
     /// The driver's engine is lent out (an offline render) until restored.
     EngineLent,
 }
@@ -167,6 +170,7 @@ impl fmt::Display for Error {
             Workgroup { call, errno } => write!(f, "{call} failed: errno {errno}"),
             InvalidPolicy(why) => write!(f, "invalid time-constraint policy: {why}"),
             ThreadPolicy { kern } => write!(f, "thread_policy_set failed: kern_return_t {kern}"),
+            ThreadPriority { call, code } => write!(f, "{call} failed: error {code}"),
             EngineLent => write!(f, "the engine is lent out for an offline render"),
         }
     }
