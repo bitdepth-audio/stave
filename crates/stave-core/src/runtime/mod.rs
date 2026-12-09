@@ -31,6 +31,7 @@ mod erased;
 mod ftz;
 mod gesture;
 mod metrics;
+pub mod notes;
 mod panic_guard;
 #[cfg(kani)]
 mod proofs;
@@ -43,6 +44,7 @@ pub use erased::{tail_wire, Erased};
 pub use ftz::ScopedFtz;
 pub use gesture::{GestureEvent, GestureQueue};
 pub use metrics::peaks;
+pub use notes::{EventWriter, MidiQueue};
 pub use panic_guard::PanicGuard;
 pub use rest::{fingerprint, inputs_silent, Rest};
 pub use taps::WrapperTaps;
@@ -130,6 +132,9 @@ pub struct ProcessorState<P: Erased> {
     pub bypass: BypassGate,
     /// Whether the plugin may skip a silent block.
     pub rest: Rest,
+    /// MIDI (1.0 and UMP, MPE included) into note events; reset at
+    /// every prepare.
+    pub midi: Box<crate::mpe::Decoder>,
     /// Scratch channels, `scratch_frames` samples each, back to back:
     /// staged in-place inputs and stand-ins for null host channels.
     /// Sized at prepare; the audio thread never resizes it.
@@ -189,6 +194,7 @@ impl<P: Erased> ProcessorState<P> {
             prepared: false,
             bypass: BypassGate::new(),
             rest: Rest::new(),
+            midi: Box::new(crate::mpe::Decoder::new()),
             scratch: Box::default(),
             scratch_frames: 0,
             ptrs: Box::default(),
@@ -220,6 +226,7 @@ impl<P: Erased> ProcessorState<P> {
         self.bypass
             .prepare(in_channels, latency as usize, max_frames, env.sample_rate);
         self.rest.prepare(env.sample_rate);
+        self.midi.reset();
         self.prepared = true;
         latency
     }

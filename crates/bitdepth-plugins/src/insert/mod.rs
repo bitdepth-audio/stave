@@ -57,6 +57,11 @@ struct Delivery {
     processed: AtomicU64,
     /// Tickets queued before the most recent state restore.
     discarded: AtomicU64,
+    /// Per-note expression as MPE: 0 for off, else the member bend
+    /// range's `f32` bits (see [`InsertControl::set_mpe`]).
+    mpe: std::sync::atomic::AtomicU32,
+    /// Per-note expression the plugin could not be sent, since open.
+    uncarried: AtomicU64,
 }
 
 /// Automation values the processor may report between two control polls.

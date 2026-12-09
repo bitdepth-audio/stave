@@ -54,6 +54,10 @@ pub struct InsertProcessor {
     channels: Channels,
     /// The engine block size `prepare` last gave; 0 before it.
     engine_block: usize,
+    /// The MPE setting last handed the plugin (as [`Delivery`]'s `mpe`).
+    mpe: u32,
+    /// The plugin's uncarried count as last read (it may restart).
+    uncarried: u64,
     /// Prepared at a rate other than the plugin was opened at: output is
     /// silence until the insert is reopened (shared with the control).
     stale: Arc<AtomicBool>,
@@ -103,6 +107,8 @@ impl InsertProcessor {
             expression: Timeline::new(),
             held: HeldNotes::default(),
             engine_block: 0,
+            mpe: 0,
+            uncarried: 0,
             stale,
         }
     }
@@ -238,6 +244,7 @@ impl Processor for InsertProcessor {
             }
             return;
         }
+        self.follow_mpe();
         let last = self.gather(cx);
         let pool = PoolBridge(cx.pool);
         let mut start = 0;
@@ -262,5 +269,138 @@ impl Processor for InsertProcessor {
         if let Some(ticket) = last {
             self.delivery.processed.store(ticket, Ordering::Release);
         }
+        let uncarried = self.plugin.uncarried_note_expression();
+        if uncarried != self.uncarried {
+            let new = uncarried.checked_sub(self.uncarried).unwrap_or(uncarried);
+            self.delivery.uncarried.fetch_add(new, Ordering::Relaxed);
+            self.uncarried = uncarried;
+        }
+    }
+}
+
+impl InsertProcessor {
+    /// Take the control's MPE setting once no note is held (a note
+    /// sounding across the switch would not be released the other way).
+    fn follow_mpe(&mut self) {
+        let want = self.delivery.mpe.load(Ordering::Acquire);
+        if want == self.mpe || !self.held.idle() {
+            return;
+        }
+        self.mpe = want;
+        self.plugin
+            .set_mpe((want != 0).then(|| stave_core::mpe::EncoderConfig {
+                bend_range: f32::from_bits(want),
+                ..stave_core::mpe::EncoderConfig::default()
+            }));
+        self.uncarried = self.plugin.uncarried_note_expression();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bitdepth_engine::ring::ring;
+    use std::sync::Mutex;
+
+    /// An instrument that takes nothing per-note: it counts every
+    /// note expression it is given as uncarried, and records its MPE
+    /// settings.
+    struct Flat {
+        uncarried: u64,
+        mpe: Arc<Mutex<Vec<Option<f32>>>>,
+    }
+
+    impl host::Processor for Flat {
+        fn layout(&self) -> Layout {
+            Layout {
+                inputs: 0,
+                outputs: 2,
+                sample_rate: 48_000.0,
+                max_block: 64,
+            }
+        }
+        fn latency(&self) -> u32 {
+            0
+        }
+        fn tail(&self) -> Tail {
+            Tail::Samples(0)
+        }
+        fn process(&mut self, _: &[&[f32]], _: &mut [&mut [f32]], cx: &Block<'_>) {
+            self.uncarried += cx
+                .events
+                .iter()
+                .filter(|e| matches!(e.kind, stave_core::EventKind::NoteExpression(_)))
+                .count() as u64;
+        }
+        fn set_mpe(&mut self, mpe: Option<stave_core::mpe::EncoderConfig>) {
+            self.mpe.lock().unwrap().push(mpe.map(|c| c.bend_range));
+            self.uncarried = 0;
+        }
+        fn uncarried_note_expression(&self) -> u64 {
+            self.uncarried
+        }
+    }
+
+    fn block(p: &mut InsertProcessor, events: &[bitdepth_engine::Event]) {
+        let (mut l, mut r) = ([0.0f32; 64], [0.0f32; 64]);
+        let mut outputs: [&mut [f32]; 2] = [&mut l, &mut r];
+        let mut cx = ProcessContext {
+            inputs: &[],
+            outputs: &mut outputs,
+            frames: 64,
+            events,
+            transport: bitdepth_engine::Transport::default(),
+            pool: &bitdepth_engine::InlinePool,
+        };
+        p.process(&mut cx);
+    }
+
+    #[test]
+    fn mpe_waits_for_no_held_note_and_uncarried_expression_is_reported() {
+        use bitdepth_engine::event::note_expr;
+        use bitdepth_engine::Event as E;
+        let mpe = Arc::new(Mutex::new(Vec::new()));
+        let (_sets_tx, sets) = ring(4);
+        let (echo, _echo_rx) = ring(4);
+        let delivery = Arc::new(Delivery::default());
+        let links = Links {
+            sets,
+            echo,
+            delivery: delivery.clone(),
+            stale: Arc::new(AtomicBool::new(false)),
+        };
+        let flat = Flat {
+            uncarried: 0,
+            mpe: mpe.clone(),
+        };
+        let mut p = InsertProcessor::new(Box::new(flat), 0, 2, false, links);
+        p.prepare(48_000.0, 64);
+        let on = EventKind::NoteOn {
+            channel: 0,
+            key: 60,
+            velocity: 1.0,
+            tuning: 0.0,
+            id: 3,
+        };
+        let bend = EventKind::NoteExpr {
+            id: 3,
+            channel: 0,
+            key: 60,
+            kind: note_expr::PITCH,
+            value: 1.0,
+        };
+        block(&mut p, &[E::new(0, on), E::new(1, bend), E::new(2, bend)]);
+        assert_eq!(delivery.uncarried.load(Ordering::Relaxed), 2, "reported");
+        // Asked for MPE while the note is held: it waits.
+        delivery.mpe.store(48f32.to_bits(), Ordering::Release);
+        block(&mut p, &[E::new(0, bend)]);
+        assert!(mpe.lock().unwrap().is_empty());
+        assert_eq!(delivery.uncarried.load(Ordering::Relaxed), 3);
+        block(&mut p, &[E::new(0, EventKind::AllNotesOff)]);
+        block(&mut p, &[]);
+        assert_eq!(*mpe.lock().unwrap(), [Some(48.0)]);
+        // The plugin's restarted count does not lose the total.
+        block(&mut p, &[E::new(0, on), E::new(1, bend)]);
+        assert_eq!(delivery.uncarried.load(Ordering::Relaxed), 4);
     }
 }

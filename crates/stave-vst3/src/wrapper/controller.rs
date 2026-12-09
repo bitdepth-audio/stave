@@ -331,6 +331,167 @@ pub(super) unsafe extern "C" fn ec_get_midi_controller_assignment<P: Vst3Export>
     }
 }
 
+/// The declared kind at `index` on the one event bus (any channel).
+fn declared_kind<P: Vst3Export>(
+    bus_index: i32,
+    index: i32,
+) -> Option<stave_core::NoteExpressionKind> {
+    (bus_index == 0)
+        .then(|| {
+            usize::try_from(index)
+                .ok()
+                .and_then(|i| P::NOTE_EXPRESSIONS.get(i).copied())
+        })
+        .flatten()
+}
+
+/// The declared kind VST3 type `id` is, on the one event bus.
+fn declared_type<P: Vst3Export>(bus_index: i32, id: u32) -> Option<stave_core::NoteExpressionKind> {
+    crate::note_expression::kind_of(id)
+        .filter(|k| bus_index == 0 && P::NOTE_EXPRESSIONS.contains(k))
+}
+
+/// `INoteExpressionController::getNoteExpressionCount`: the plugin's
+/// declared kinds, on the one event bus. Constants; cannot panic.
+pub(super) unsafe extern "C" fn ec_get_note_expression_count<P: Vst3Export>(
+    _this: *mut FUnknown,
+    bus_index: i32,
+    _channel: i16,
+) -> i32 {
+    if bus_index == 0 {
+        P::NOTE_EXPRESSIONS.len() as i32
+    } else {
+        0
+    }
+}
+
+pub(super) unsafe extern "C" fn ec_get_note_expression_info<P: Vst3Export>(
+    _this: *mut FUnknown,
+    bus_index: i32,
+    _channel: i16,
+    index: i32,
+    info: *mut NoteExpressionTypeInfo,
+) -> Tresult {
+    // SAFETY: host contract: `info` is null or writable.
+    let Ok(info) = (unsafe { out_param(info, "info") }) else {
+        return K_INVALID_ARGUMENT;
+    };
+    let Some(kind) = declared_kind::<P>(bus_index, index) else {
+        return K_INVALID_ARGUMENT;
+    };
+    let (title, short, units, default, flags) = crate::note_expression::info(kind);
+    let mut out = NoteExpressionTypeInfo {
+        type_id: crate::note_expression::type_id(kind),
+        title: [0; 128],
+        short_title: [0; 128],
+        units: [0; 128],
+        unit_id: -1,
+        value_desc: NoteExpressionValueDescription {
+            default_value: default,
+            minimum: 0.0,
+            maximum: 1.0,
+            step_count: 0,
+        },
+        associated_parameter_id: 0,
+        flags,
+    };
+    crate::wire_strings::write_utf16_name(&mut out.title, title);
+    crate::wire_strings::write_utf16_name(&mut out.short_title, short);
+    crate::wire_strings::write_utf16_name(&mut out.units, units);
+    *info = out;
+    K_RESULT_OK
+}
+
+pub(super) unsafe extern "C" fn ec_get_note_expression_string_by_value<P: Vst3Export>(
+    this: *mut FUnknown,
+    bus_index: i32,
+    _channel: i16,
+    id: u32,
+    value: f64,
+    string: *mut String128,
+) -> Tresult {
+    // SAFETY: host contract (see `crate::host`); `string` is null or writable.
+    let (inst, string) = unsafe { (parent_ref::<P>(this), out_param(string, "string")) };
+    let Ok(string) = string else {
+        return K_INVALID_ARGUMENT;
+    };
+    let Some(kind) = declared_type::<P>(bus_index, id) else {
+        return K_INVALID_ARGUMENT;
+    };
+    // Formatting allocates: a main-thread call, behind the instance guard.
+    inst.guarded(
+        "getNoteExpressionStringByValue",
+        || K_INTERNAL_ERROR,
+        || {
+            crate::wire_strings::write_utf16_name(
+                string,
+                &crate::note_expression::text(kind, value),
+            );
+            K_RESULT_OK
+        },
+    )
+}
+
+pub(super) unsafe extern "C" fn ec_get_note_expression_value_by_string<P: Vst3Export>(
+    this: *mut FUnknown,
+    bus_index: i32,
+    _channel: i16,
+    id: u32,
+    string: *const u16,
+    value: *mut f64,
+) -> Tresult {
+    // SAFETY: host contract (see `crate::host`): `value` is null or
+    // writable, `string` null or a NUL-terminated UTF-16 string.
+    let (inst, value, string) = unsafe {
+        (
+            parent_ref::<P>(this),
+            out_param(value, "value"),
+            tchar_str(string, 127, "string"),
+        )
+    };
+    let (Ok(value), Ok(string)) = (value, string) else {
+        return K_INVALID_ARGUMENT;
+    };
+    let Some(kind) = declared_type::<P>(bus_index, id) else {
+        return K_INVALID_ARGUMENT;
+    };
+    inst.guarded(
+        "getNoteExpressionValueByString",
+        || K_INTERNAL_ERROR,
+        || match crate::note_expression::parse(kind, &String::from_utf16_lossy(string)) {
+            Some(v) => {
+                *value = v;
+                K_RESULT_OK
+            }
+            None => K_RESULT_FALSE,
+        },
+    )
+}
+
+/// `INoteExpressionPhysicalUIMapping::getPhysicalUIMapping`: X is
+/// tuning, Y brightness, pressure pressure, each if declared.
+pub(super) unsafe extern "C" fn ec_get_physical_ui_mapping<P: Vst3Export>(
+    _this: *mut FUnknown,
+    bus_index: i32,
+    _channel: i16,
+    list: *mut PhysicalUiMapList,
+) -> Tresult {
+    // SAFETY: host contract: `list` is null or the host's list.
+    let Some(list) = (unsafe { list.as_ref() }) else {
+        return K_INVALID_ARGUMENT;
+    };
+    if bus_index != 0 || list.map.is_null() {
+        return K_INVALID_ARGUMENT;
+    }
+    for i in 0..list.count as usize {
+        // SAFETY: host contract: `map` holds `count` entries.
+        let entry = unsafe { &mut *list.map.add(i) };
+        entry.note_expression_type_id =
+            crate::note_expression::physical(entry.physical_ui_type_id, P::NOTE_EXPRESSIONS);
+    }
+    K_RESULT_OK
+}
+
 pub(super) unsafe extern "C" fn ec_set_component_handler<P: Vst3Export>(
     this: *mut FUnknown,
     handler: *mut FUnknown,

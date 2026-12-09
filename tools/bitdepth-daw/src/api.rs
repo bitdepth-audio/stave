@@ -585,7 +585,7 @@ fn handle(st: &Shared, mut conn: TcpStream) {
                             let v: Vec<&str> = x.split(':').collect();
                             let f = |i: usize| v.get(i).and_then(|s| finite::<f64>(s));
                             match (f(0), f(1), v.get(2).and_then(|s| s.parse::<u8>().ok())) {
-                                (Some(beat), Some(len), Some(key)) => Ok(crate::session::Note { beat, len, key, velocity: f(3).unwrap_or(0.8) as f32 }),
+                                (Some(beat), Some(len), Some(key)) => Ok(crate::session::Note { beat, len, key, velocity: f(3).unwrap_or(0.8) as f32, ..Default::default() }),
                                 _ => Err(format!("bad note {x:?}: beat:len:key[:velocity]")),
                             }
                         })

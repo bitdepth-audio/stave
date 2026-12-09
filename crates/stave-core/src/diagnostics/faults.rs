@@ -33,10 +33,16 @@ pub enum ProcessFault {
     /// A process call before the plugin was prepared (VST3 setActive,
     /// CLAP activate), or after it was deactivated: silenced.
     Unprepared,
+    /// A per-note expression of a kind the plugin does not declare
+    /// (`Plugin::NOTE_EXPRESSIONS`): not delivered.
+    UndeclaredExpression,
+    /// MIDI the note model has no place for (an NRPN or per-note
+    /// controller in MIDI 2.0, an unknown RPN): not delivered.
+    UnplayableMidi,
 }
 
 impl ProcessFault {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 11] = [
         Self::ConcurrentProcess,
         Self::MissingProcessData,
         Self::BlockTooLong,
@@ -46,6 +52,8 @@ impl ProcessFault {
         Self::EventsDropped,
         Self::BlockTruncated,
         Self::Unprepared,
+        Self::UndeclaredExpression,
+        Self::UnplayableMidi,
     ];
 
     pub fn severity(self) -> Severity {
@@ -56,9 +64,11 @@ impl ProcessFault {
             | Self::UnsupportedSampleSize
             | Self::BlockTruncated
             | Self::Unprepared => Severity::HostMisbehaving,
-            Self::ConcurrentProcess | Self::ParamChangesDropped | Self::EventsDropped => {
-                Severity::Warning
-            }
+            Self::ConcurrentProcess
+            | Self::ParamChangesDropped
+            | Self::EventsDropped
+            | Self::UndeclaredExpression
+            | Self::UnplayableMidi => Severity::Warning,
         }
     }
 
@@ -78,6 +88,8 @@ impl ProcessFault {
             Self::EventsDropped => Fault::EventsDropped,
             Self::BlockTruncated => Fault::BlockTruncated,
             Self::Unprepared => Fault::Unprepared,
+            Self::UndeclaredExpression => Fault::UndeclaredExpression,
+            Self::UnplayableMidi => Fault::UnplayableMidi,
         }
     }
 }
@@ -98,6 +110,8 @@ impl fmt::Display for ProcessFault {
                 "block truncated: more frames or channels than the host declared"
             }
             Self::Unprepared => "process refused: the plugin is not active (silenced)",
+            Self::UndeclaredExpression => "note expressions dropped: a kind the plugin does not declare",
+            Self::UnplayableMidi => "MIDI dropped: no place in the note model (NRPN, per-note controller, RPN)",
         })
     }
 }

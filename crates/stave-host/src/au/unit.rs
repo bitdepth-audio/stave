@@ -48,6 +48,29 @@ impl Unit {
         (s == 0).then_some(v)
     }
 
+    /// A global-scope `SInt32` property.
+    pub fn get_i32(&self, id: u32) -> Option<i32> {
+        let mut v = 0i32;
+        let mut size = std::mem::size_of::<i32>() as u32;
+        // SAFETY: an i32 out-pointer of the stated size.
+        let s = unsafe {
+            AudioUnitGetProperty(
+                self.0,
+                id,
+                kAudioUnitScope_Global,
+                0,
+                (&mut v as *mut i32).cast(),
+                &mut size,
+            )
+        };
+        (s == 0 && size as usize == std::mem::size_of::<i32>()).then_some(v)
+    }
+
+    /// Whether the unit asks for MIDI 2.0 (`AudioUnitMIDIProtocol`).
+    pub fn takes_midi2(&self) -> bool {
+        self.get_i32(kAudioUnitProperty_AudioUnitMIDIProtocol) == Some(kMIDIProtocol_2_0)
+    }
+
     /// `kAudioUnitProperty_Latency` in frames at `rate`.
     pub fn latency(&self, rate: f64) -> u32 {
         self.get_f64(kAudioUnitProperty_Latency)
