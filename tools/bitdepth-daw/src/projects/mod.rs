@@ -8,6 +8,7 @@ pub mod atomic;
 pub mod backup;
 pub mod decode;
 pub mod dialogs;
+mod dirs;
 pub mod import;
 pub mod menu;
 pub mod recovery;
@@ -19,15 +20,14 @@ use std::sync::OnceLock;
 
 use crate::session::{Session, SESSION};
 
+/// The user's home folder.
 pub fn home() -> PathBuf {
-    std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_default()
+    dirs::home(|v| std::env::var_os(v))
 }
 
 /// Where projects live: `~/Music/Bitdepth`.
 pub fn root() -> PathBuf {
-    home().join("Music/Bitdepth")
+    home().join("Music").join("Bitdepth")
 }
 
 pub fn templates() -> PathBuf {
@@ -49,13 +49,13 @@ pub fn set_profile(dir: PathBuf) {
     let _ = PROFILE.set(dir);
 }
 
-/// This Mac's Bitdepth settings folder (or `--profile`'s).
+/// This computer's Bitdepth settings folder (or `--profile`'s).
 #[cfg(not(test))]
 pub fn support() -> PathBuf {
     PROFILE
         .get()
         .cloned()
-        .unwrap_or_else(|| home().join("Library/Application Support/Bitdepth"))
+        .unwrap_or_else(|| dirs::support(|v| std::env::var_os(v)))
 }
 
 /// Parallel test studios must not share the live app's crash or plugin breadcrumbs.
