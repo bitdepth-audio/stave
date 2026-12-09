@@ -9,6 +9,7 @@ use std::sync::Arc;
 use bitdepth_engine::{
     Engine, EngineConfig, EventKind, ProcessContext, Processor, TransportCommand,
 };
+use stave_measure::loudness::{LevelMeasure, TruePeak};
 
 use super::render::{run, Plan};
 use super::{Job, Point, Taps};
@@ -526,8 +527,14 @@ fn the_main_limiter_holds_a_hot_mix_under_its_ceiling_in_true_peak() {
         },
         on,
     );
-    let channels = [out[0][0].clone(), out[0][1].clone()];
-    let tp = crate::export::loudness::true_peak(&channels);
+    // The limiter holds BS.1770-4's true peak, 4 points per sample, so
+    // that is the meter it is read with.
+    let true_peak = |out: &[Vec<f32>]| {
+        TruePeak::default()
+            .measure(&[&out[0], &out[1]], SR)
+            .unwrap()
+    };
+    let tp = true_peak(&out[0]);
     assert!(
         tp <= -1.0 + 0.02,
         "true peak {tp:.3} dBTP over the -1 dBTP ceiling"
@@ -551,7 +558,7 @@ fn the_main_limiter_holds_a_hot_mix_under_its_ceiling_in_true_peak() {
             ..on
         },
     );
-    let tp6 = crate::export::loudness::true_peak(&[lower[0][0].clone(), lower[0][1].clone()]);
+    let tp6 = true_peak(&lower[0]);
     assert!(
         tp6 <= -6.0 + 0.02 && tp6 > -8.0,
         "a -6 dBTP ceiling: {tp6:.3}"

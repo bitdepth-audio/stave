@@ -1,13 +1,16 @@
-//! Loudness and true peak, per ITU-R BS.1770-4 (EBU R128's measures):
-//! integrated loudness in LUFS (`stave_measure`'s meter: K-weighting,
-//! 400 ms blocks overlapping by 75 %, an absolute gate at −70 LUFS and a
-//! relative gate 10 LU below the absolutely-gated level) and true peak in
-//! dBTP (4× oversampled, Annex 2). Every channel weighs 1, as for left
-//! and right.
+//! Loudness and true peak, per ITU-R BS.1770-4 (EBU R128's measures),
+//! both by `stave_measure`'s meters: integrated loudness in LUFS
+//! (K-weighting, 400 ms blocks overlapping by 75 %, an absolute gate at
+//! −70 LUFS and a relative gate 10 LU below the absolutely-gated level)
+//! and true peak in dBTP, reconstructed at 16 points per sample
+//! ([`TruePeak::FINE`]: an export normalized to a ceiling is held to it
+//! within 0.05 dB, where the standard's 4× may read 0.69 dB low). Every
+//! channel weighs 1, as for left and right.
 
-use std::f64::consts::PI;
-
-use stave_measure::loudness::{LevelMeasure, LevelMeter, Lufs, LufsWindow, Outside, StreamSpec};
+use stave_measure::level::db;
+use stave_measure::loudness::{
+    LevelMeasure, LevelMeter, Lufs, LufsWindow, Outside, StreamSpec, TruePeak,
+};
 
 /// A measured mix.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -22,92 +25,42 @@ pub struct Loudness {
 /// constant memory (two f64s per 100 ms of audio).
 pub struct Meter {
     integrated: Box<dyn LevelMeter>,
-    /// True-peak interpolator state per channel.
-    peaks: Vec<Peak>,
-    phases: [[f64; TAPS]; OVER],
-    peak: f64,
+    true_peak: Box<dyn LevelMeter>,
 }
 
 impl Meter {
     pub fn new(channels: usize, fs: f64) -> Meter {
+        let stream = StreamSpec {
+            channels,
+            sample_rate: fs,
+            outside: Outside::Silence,
+        };
         Meter {
             integrated: Lufs {
                 window: LufsWindow::Integrated,
                 channel_weights: Some(vec![1.0; channels]),
             }
-            .meter(&StreamSpec {
-                channels,
-                sample_rate: fs,
-                outside: Outside::Silence,
-            }),
-            peaks: (0..channels).map(|_| Peak::default()).collect(),
-            phases: phases(),
-            peak: 0.0,
+            .meter(&stream),
+            true_peak: TruePeak::FINE.meter(&stream),
         }
     }
 
     /// Add the next frames: one slice per channel, equal lengths.
     pub fn add(&mut self, channels: &[&[f32]]) {
-        let n = channels.iter().map(|c| c.len()).min().unwrap_or(0);
         self.integrated.push(channels);
-        for (ch, tp) in channels.iter().zip(&mut self.peaks) {
-            for &x in &ch[..n] {
-                tp.push(f64::from(x), &self.phases, &mut self.peak);
-            }
-        }
+        self.true_peak.push(channels);
     }
 
-    pub fn finish(mut self) -> Loudness {
-        for tp in &mut self.peaks {
-            tp.flush(&self.phases, &mut self.peak);
-        }
-        let true_peak = if self.peak > 0.0 {
-            20.0 * self.peak.log10()
-        } else {
-            f64::NEG_INFINITY
-        };
+    pub fn finish(self) -> Loudness {
+        // `stave_measure` reads silence as a number, its dB floor.
+        let above_silence = |level: &f64| *level > db(0.0);
         Loudness {
             integrated: self.integrated.level().unwrap_or(f64::NEG_INFINITY),
-            true_peak,
-        }
-    }
-}
-
-/// One channel of the true-peak interpolator: the last `TAPS` samples,
-/// newest last. Output for sample `i` needs samples up to `i + TAPS/2`,
-/// so it trails the input by `TAPS/2`; samples outside the signal are 0.
-#[derive(Default)]
-struct Peak {
-    win: [f64; TAPS],
-    pushed: u64,
-}
-
-impl Peak {
-    fn push(&mut self, x: f64, h: &[[f64; TAPS]; OVER], peak: &mut f64) {
-        *peak = peak.max(x.abs());
-        self.step(x, h, peak);
-    }
-
-    fn step(&mut self, x: f64, h: &[[f64; TAPS]; OVER], peak: &mut f64) {
-        self.win.copy_within(1.., 0);
-        self.win[TAPS - 1] = x;
-        if self.pushed >= (TAPS / 2) as u64 {
-            for p in h {
-                let acc: f64 = p
-                    .iter()
-                    .enumerate()
-                    .map(|(k, c)| c * self.win[TAPS - 1 - k])
-                    .sum();
-                *peak = peak.max(acc.abs());
-            }
-        }
-        self.pushed += 1;
-    }
-
-    /// The last `TAPS/2` outputs, with silence after the signal.
-    fn flush(&mut self, h: &[[f64; TAPS]; OVER], peak: &mut f64) {
-        for _ in 0..TAPS / 2 {
-            self.step(0.0, h, peak);
+            true_peak: self
+                .true_peak
+                .level()
+                .filter(above_silence)
+                .unwrap_or(f64::NEG_INFINITY),
         }
     }
 }
@@ -128,37 +81,7 @@ pub fn integrated(channels: &[Vec<f32>], fs: f64) -> f64 {
     Loudness::measure(channels, fs).integrated
 }
 
-/// Oversampling factor for true peak.
-const OVER: usize = 4;
-/// Taps per polyphase branch.
-const TAPS: usize = 16;
-
-/// The interpolator: a Blackman-windowed sinc low-pass at the original
-/// Nyquist, split into `OVER` phases of `TAPS` taps.
-fn phases() -> [[f64; TAPS]; OVER] {
-    let len = OVER * TAPS;
-    let centre = (len - 1) as f64 / 2.0;
-    let mut h = [[0.0; TAPS]; OVER];
-    for i in 0..len {
-        let t = (i as f64 - centre) / OVER as f64;
-        let sinc = if t == 0.0 {
-            1.0
-        } else {
-            (PI * t).sin() / (PI * t)
-        };
-        let w = 0.42 - 0.5 * (2.0 * PI * i as f64 / (len - 1) as f64).cos()
-            + 0.08 * (4.0 * PI * i as f64 / (len - 1) as f64).cos();
-        h[i % OVER][i / OVER] = sinc * w;
-    }
-    // Each phase passes DC at unity.
-    for p in h.iter_mut() {
-        let sum: f64 = p.iter().sum();
-        p.iter_mut().for_each(|v| *v /= sum);
-    }
-    h
-}
-
-/// True peak, dBTP: the largest magnitude of the 4× oversampled signal.
+/// True peak, dBTP, at 48 kHz.
 #[cfg(test)]
 pub fn true_peak(channels: &[Vec<f32>]) -> f64 {
     Loudness::measure(channels, 48_000.0).true_peak
@@ -166,6 +89,8 @@ pub fn true_peak(channels: &[Vec<f32>]) -> f64 {
 
 #[cfg(test)]
 mod tests {
+    use std::f64::consts::PI;
+
     use super::*;
 
     const FS: f64 = 48_000.0;
@@ -238,14 +163,18 @@ mod tests {
     #[test]
     fn true_peak_finds_the_peak_between_samples() {
         // fs/4 at a 45° phase: every sample is ±a/√2, the wave peaks at a between them.
+        // Faded in and out: cut off abruptly, its edges overshoot a.
         let a = 0.5f64;
         let x: Vec<f32> = (0..4800)
-            .map(|i| (a * (PI / 2.0 * i as f64 + PI / 4.0).sin()) as f32)
+            .map(|i| {
+                let edge = (f64::from(i.min(4799 - i)) / 1200.0).min(1.0);
+                (a * edge * (PI / 2.0 * f64::from(i) + PI / 4.0).sin()) as f32
+            })
             .collect();
         let sample_peak = 20.0 * (a / 2f64.sqrt()).log10();
         let tp = true_peak(&[x]);
         assert!(
-            (tp - 20.0 * a.log10()).abs() < 0.2,
+            (tp - 20.0 * a.log10()).abs() < 0.01,
             "true peak {tp:.2} dBTP, sample peak {sample_peak:.2} dBFS"
         );
     }

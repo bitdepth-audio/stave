@@ -103,3 +103,77 @@ pub fn outcome_json(o: &Outcome) -> serde_json::Value {
         "loudness": o.loudness.map(|l| serde_json::json!({ "integrated_lufs": finite(l.integrated), "true_peak_dbtp": finite(l.true_peak) })),
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use std::f64::consts::{PI, TAU};
+
+    use stave_measure::loudness::{LevelMeasure, TruePeak};
+
+    use super::*;
+
+    /// 2400 samples of `wave` (a function of the sample position), faded
+    /// in and out so its edges add no overshoot of their own.
+    fn faded(wave: impl Fn(f64) -> f64) -> Vec<f32> {
+        (0..2_400)
+            .map(|i| {
+                let t = f64::from(i);
+                let edge = (t.min(2_399.0 - t) / 600.0).min(1.0);
+                ((0.5 - 0.5 * (PI * edge).cos()) * wave(t)) as f32
+            })
+            .collect()
+    }
+
+    /// A tone at `frequency` (cycles per sample) with a crest `offset` of
+    /// the way from one sample to the next.
+    fn tone(frequency: f64, offset: f64) -> Vec<f32> {
+        faded(|t| 0.8 * (TAU * frequency * (t - offset)).cos())
+    }
+
+    #[test]
+    fn a_normalized_export_stays_under_its_true_peak_ceiling() {
+        // Each signal's crests fall between its samples. What was written
+        // is read by a reference meter, 64 points per sample from 512
+        // taps (stave-measure's tests/true_peak_truth.rs holds it to the
+        // continuous peak), and may sit 0.03 dB either side of the
+        // ceiling: the export's own meter has 16 points per sample.
+        let reference = TruePeak {
+            oversampling: 64,
+            half_taps: 256,
+        };
+        let signals = [
+            ("fs/4, crest midway", tone(0.25, 0.5)),
+            ("fs/4, crest a quarter of the way", tone(0.25, 0.25)),
+            ("fs/3, crest 1/32 of the way", tone(1.0 / 3.0, 1.0 / 32.0)),
+            ("0.4 fs, crest 1/32 of the way", tone(0.4, 1.0 / 32.0)),
+            (
+                "an impulse to 0.9 of Nyquist, crest midway",
+                faded(|t| {
+                    let u = 0.9 * PI * (t - 1_200.5);
+                    0.8 * u.sin() / u
+                }),
+            ),
+        ];
+        let dir = std::env::temp_dir().join(format!("bitdepth-ceiling-{}", std::process::id()));
+        let options = Options {
+            normalize: Normalize::TruePeak,
+            ..Options::default()
+        };
+        for (name, signal) in signals {
+            let mix = Mixdown {
+                main: Take::from_samples(&[signal.clone(), signal]),
+                stems: Vec::new(),
+            };
+            let outcome = deliver(mix, &options, &dir, "mix", 48_000.0).unwrap();
+            assert_eq!(outcome.loudness.unwrap().true_peak, TARGET_DBTP);
+            let written = stave_host::wav::read(&outcome.files[0]).unwrap();
+            let channels: Vec<&[f32]> = written.channels.iter().map(Vec::as_slice).collect();
+            let true_peak = reference.measure(&channels, 48_000.0).unwrap();
+            assert!(
+                (true_peak - TARGET_DBTP).abs() <= 0.03,
+                "{name}: written at {true_peak:+.3} dBTP, ceiling {TARGET_DBTP}"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
