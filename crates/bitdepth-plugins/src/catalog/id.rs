@@ -112,8 +112,8 @@ mod tests {
                 bundle("/Library/Audio/Plug-Ins/VST3/BitdepthAnvil.vst3"),
             ),
             (
-                "/Users/me/Library/Audio/Plug-Ins/CLAP/A b.clap",
-                bundle("/Users/me/Library/Audio/Plug-Ins/CLAP/A b.clap"),
+                "/Volumes/disk/Plug-Ins/CLAP/A b.clap",
+                bundle("/Volumes/disk/Plug-Ins/CLAP/A b.clap"),
             ),
             (
                 "C:\\Program Files\\Common Files\\VST3\\A.vst3",
