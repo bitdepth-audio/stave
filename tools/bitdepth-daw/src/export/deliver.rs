@@ -137,10 +137,7 @@ mod tests {
         // taps (stave-measure's tests/true_peak_truth.rs holds it to the
         // continuous peak), and may sit 0.03 dB either side of the
         // ceiling: the export's own meter has 16 points per sample.
-        let reference = TruePeak {
-            oversampling: 64,
-            half_taps: 256,
-        };
+        let reference = TruePeak::new(64, 256);
         let signals = [
             ("fs/4, crest midway", tone(0.25, 0.5)),
             ("fs/4, crest a quarter of the way", tone(0.25, 0.25)),

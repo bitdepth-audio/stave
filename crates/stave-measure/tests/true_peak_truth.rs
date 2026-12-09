@@ -218,10 +218,11 @@ const TONES: [f64; 6] = [0.125, 0.25, 1.0 / 3.0, 0.4, 0.45, 0.49];
 fn holds_tones_to_its_grid(meter: TruePeak) {
     for frequency in TONES {
         let (low, high) = errors(meter, &tones(frequency));
-        let floor = grid_loss(meter.oversampling, frequency);
+        let floor = grid_loss(meter.oversampling(), frequency);
         println!(
             "{}x{} tone {frequency:.3} fs: {low:+.3} .. {high:+.3} dB (grid allows {floor:+.3})",
-            meter.oversampling, meter.half_taps
+            meter.oversampling(),
+            meter.half_taps()
         );
         assert!(low >= floor - 0.005, "{frequency} fs reads {low:+.3} dB");
         assert!(high <= 0.002, "{frequency} fs reads {high:+.3} dB");
@@ -248,7 +249,8 @@ fn holds_broadband(meter: TruePeak, bounds: [(f64, f64); 6]) {
         let (low, high) = errors(meter, &signals);
         let line = format!(
             "{}x{} {name}: {low:+.3} .. {high:+.3} dB",
-            meter.oversampling, meter.half_taps
+            meter.oversampling(),
+            meter.half_taps()
         );
         println!("{line}");
         if low < floor || high > ceiling {
@@ -310,10 +312,7 @@ fn the_fine_meter_reads_broadband_peaks_within_its_measured_bounds() {
 fn sixty_four_points_from_512_taps_read_the_continuous_peak() {
     // The meter other crates' tests take as their reference, on the
     // signals with a formula.
-    let reference = TruePeak {
-        oversampling: 64,
-        half_taps: 256,
-    };
+    let reference = TruePeak::new(64, 256);
     let signals = [
         ("fs/4 at 45 degrees", tone(0.25, PI / 4.0)),
         ("0.4 fs", tone(0.4, 0.1)),

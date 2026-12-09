@@ -13,17 +13,13 @@ use stave_dsp::primitives::time::history::History;
 /// grid step and so read up to 0.69 dB low at Nyquist (0.17 dB at fs/4).
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct TruePeak {
-    pub oversampling: usize,
-    /// Interpolator taps on each side of the reconstructed point.
-    pub half_taps: usize,
+    oversampling: usize,
+    half_taps: usize,
 }
 
 impl Default for TruePeak {
     fn default() -> Self {
-        Self {
-            oversampling: 4,
-            half_taps: 16,
-        }
+        Self::new(4, 16)
     }
 }
 
@@ -32,10 +28,29 @@ impl TruePeak {
     /// ceiling: no tone reads more than 0.05 dB low, and a sharper
     /// interpolator keeps the peaks of content up to 0.45 fs. Ten times
     /// the default's arithmetic.
-    pub const FINE: Self = Self {
-        oversampling: 16,
-        half_taps: 32,
-    };
+    pub const FINE: Self = Self::new(16, 32);
+
+    /// A meter reconstructing `oversampling` points per sample (1 reads
+    /// the samples alone) from `half_taps` interpolator taps on each
+    /// side of a point. Panics when either is zero.
+    pub const fn new(oversampling: usize, half_taps: usize) -> Self {
+        assert!(oversampling > 0, "at least the samples themselves");
+        assert!(half_taps > 0, "an interpolator has taps");
+        Self {
+            oversampling,
+            half_taps,
+        }
+    }
+
+    /// Points reconstructed per sample.
+    pub const fn oversampling(&self) -> usize {
+        self.oversampling
+    }
+
+    /// Interpolator taps on each side of a reconstructed point.
+    pub const fn half_taps(&self) -> usize {
+        self.half_taps
+    }
 }
 
 impl LevelMeasure for TruePeak {
@@ -47,8 +62,8 @@ impl LevelMeasure for TruePeak {
         let taps = 2 * self.half_taps;
         // BS.1770-4's interpolator, the one stave-dsp's limiter holds
         // its ceiling with: a kernel per point between two samples.
-        let mut kernels = vec![0.0; self.oversampling.saturating_sub(1) * taps];
-        for (p, kernel) in kernels.chunks_exact_mut(taps.max(1)).enumerate() {
+        let mut kernels = vec![0.0; (self.oversampling - 1) * taps];
+        for (p, kernel) in kernels.chunks_exact_mut(taps).enumerate() {
             sinc::true_peak(kernel, (p + 1) as f64 / self.oversampling as f64);
         }
         Box::new(TruePeakMeter {
@@ -118,11 +133,7 @@ impl TruePeakMeter {
         let mut done = self.clone();
         for channel in 0..done.history.len() {
             for i in 0..self.half_taps as u64 {
-                let peak_before = done.peak;
                 done.advance(channel, self.frames + i, 0.0);
-                if self.frames + i < self.half_taps as u64 {
-                    done.peak = peak_before;
-                }
             }
         }
         done
@@ -205,6 +216,12 @@ mod tests {
             let in_order: f64 = a.iter().zip(&b).map(|(a, b)| a * b).sum();
             assert_eq!(dot(&a, &b), in_order, "{len} terms");
         }
+    }
+
+    #[test]
+    #[should_panic(expected = "an interpolator has taps")]
+    fn a_meter_without_taps_is_refused() {
+        let _ = TruePeak::new(4, 0);
     }
 
     #[test]
