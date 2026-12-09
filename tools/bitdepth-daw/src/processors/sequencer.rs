@@ -92,6 +92,11 @@ pub struct Sequenced {
     rx: Consumer<Part>,
     back: Producer<Part>,
     events: Vec<Event>,
+    /// `(frame, place in the gathered list)` of each event: what the
+    /// block's sort orders, in memory held from the start.
+    order: Vec<(u32, u32)>,
+    /// The events in that order, before they change places with `events`.
+    sorted: Vec<Event>,
 }
 
 impl Sequenced {
@@ -110,6 +115,8 @@ impl Sequenced {
             rx,
             back: back_tx,
             events: Vec::with_capacity(EVENTS),
+            order: Vec::with_capacity(EVENTS),
+            sorted: Vec::with_capacity(EVENTS),
         };
         (s, NotesWriter { tx, back: back_rx })
     }
@@ -168,10 +175,20 @@ impl Sequenced {
                 ));
             }
         }
-        // Stable: at one frame, the engine's all-notes-off stays first,
-        // expression before notes, and a note-off before a later note-on
-        // of the same key.
-        self.events.sort_by_key(|e| e.frame);
+        // At one frame the gathered order stands: the engine's
+        // all-notes-off first, expression before notes, and a note-off
+        // before a later note-on of the same key. The place in the list
+        // is part of the key, so no two keys are equal and an in-place
+        // sort keeps that order; the standard stable sort takes its
+        // scratch memory from the heap past about 170 events.
+        self.order.clear();
+        self.order
+            .extend((0u32..).zip(&self.events).map(|(i, e)| (e.frame, i)));
+        self.order.sort_unstable();
+        self.sorted.clear();
+        self.sorted
+            .extend(self.order.iter().map(|&(_, i)| self.events[i as usize]));
+        std::mem::swap(&mut self.events, &mut self.sorted);
     }
 
     /// Each controller's last value before `pos`, at frame 0.

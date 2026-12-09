@@ -437,6 +437,7 @@ dependencies = [
 name = "bitdepth-daw"
 version = "0.0.1"
 dependencies = [
+ "assert_no_alloc",
  "bitdepth-capture",
  "bitdepth-coreaudio",
  "bitdepth-editor",

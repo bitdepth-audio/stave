@@ -71,3 +71,5 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage
 [dev-dependencies]
 # Writing test WAVs in every sample format.
 hound = "3"
+# The sequencer's blocks never allocate (tests/sequencer_blocks.rs).
+assert_no_alloc = "1.1"
