@@ -346,6 +346,13 @@ fn every_stage_keeps_the_laws() {
 
     let exempt = |name: &str, law: Law| EXEMPT.iter().any(|&(n, l, _)| n == name && l == law);
     let mut failures = Vec::new();
+    for &(name, law, _) in EXEMPT {
+        if !entries.iter().any(|e| e.name == name) {
+            failures.push(format!(
+                "{name}: exempt from {law:?}, but no entry has that name"
+            ));
+        }
+    }
     for (e, r) in entries.iter().zip(&results) {
         match r {
             Err(p) => failures.push(format!("{} / {}: panicked: {p}", e.family, e.name)),
