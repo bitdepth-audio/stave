@@ -122,7 +122,7 @@ steps:
     run:
       program:
         program: command
-        argv: [cargo, check, --all-targets, --locked, -p, stave-core, -p, stave-dsp, -p, stave-telemetry, -p, stave-measure, -p, stave-macros, -p, stave-ui, -p, stave-raster, -p, stave-face, -p, stave-clap, -p, stave-clap-sys, -p, stave-vst3, -p, stave-vst3-sys, -p, stave-au, -p, stave-au-sys, -p, stave-model]
+        argv: [cargo, check, --all-targets, --locked, -p, stave-core, -p, stave-dsp, -p, stave-telemetry, -p, stave-measure, -p, stave-macros, -p, stave-ui, -p, stave-raster, -p, stave-face, -p, stave-clap, -p, stave-clap-sys, -p, stave-vst3, -p, stave-vst3-sys, -p, stave-au, -p, stave-au-sys, -p, stave-model, -p, stave-wav]
       workdir: /src/stave
       env: {CARGO_TARGET_DIR: /cache/target/stave/portable}
   loom:

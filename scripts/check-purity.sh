@@ -2,7 +2,8 @@
 # Functional core, imperative shell (OVERHAUL.md V6): the pure
 # crates — DSP (stave-dsp), layout and the Scene IR (stave-ui), the
 # rasterizer (stave-raster), faces (stave-face), measurement
-# (stave-measure), the protocol models (stave-model) — compute; they do
+# (stave-measure), the protocol models (stave-model), WAV parsing and
+# sample conversion (stave-wav) — compute; they do
 # not read clocks, files, the environment or randomness, start threads,
 # keep global or hidden mutable state, or touch atomics and locks. So the
 # same inputs give the same pixels and samples: golden images, replays
@@ -18,7 +19,7 @@ cd "$ROOT"
 
 PURE=(crates/stave-dsp/src crates/stave-ui/src crates/stave-raster/src
       crates/stave-face/src crates/stave-measure/src crates/stave-model/src
-      crates/stave-font/src)
+      crates/stave-font/src crates/stave-wav/src)
 EFFECTS='std::time|Instant::now|SystemTime|std::thread|thread_local!|std::fs|std::env|std::process|std::net|getrandom|rand::|Mutex|RwLock|Atomic[A-Z][a-z0-9]+|static mut|OnceLock|LazyLock|OnceCell|RefCell|Cell<'
 
 # path:pattern — why it may stay.

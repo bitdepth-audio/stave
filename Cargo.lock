@@ -3657,6 +3657,10 @@ name = "stave-vst3-sys"
 version = "0.5.0"
 
 [[package]]
+name = "stave-wav"
+version = "0.5.0"
+
+[[package]]
 name = "str_stack"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
