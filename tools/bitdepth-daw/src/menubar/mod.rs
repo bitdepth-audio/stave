@@ -19,6 +19,8 @@
 
 #[cfg(target_os = "macos")]
 mod mac;
+#[cfg(test)]
+mod snapshot_test;
 
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
