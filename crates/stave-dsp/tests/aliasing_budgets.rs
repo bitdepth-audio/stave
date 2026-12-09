@@ -28,6 +28,8 @@
 //! regressions. The test prints every row's current measurement;
 //! `STAVE_BLESS=1 cargo test -p stave-dsp --test it aliasing_budgets::`
 //! records the rows that tightened (the full band's figure with them).
+//! A sheet's rows are the ones its test's table names, each once, and
+//! every sheet has its test ([`budget::agree`]).
 //!
 //! Defaults, as each stage documents them: the triode stage and the
 //! curves run first-order ADAA (or second, as named) at the host rate,
@@ -123,17 +125,38 @@ fn tanh_curve() -> CurveStage {
     c
 }
 
-fn measure_stage(name: &str, rate: f64, mode: Mode) -> Measured {
-    let sweep = sweep_for(mode, stage_sweep(rate), ANMR_STEPS);
-    let fs = rate as f32;
-    match name {
-        "Triode (ADAA 1st order, 1x)" => through(&sweep, mode, || {
+/// A row's measurement: its stage on `sweep`, prepared at the rate.
+type Measure = fn(&SteppedTone, Mode, f32) -> Measured;
+
+/// `name`'s measurement in `table`.
+fn find<T: Copy>(table: &[(&str, T)], name: &str) -> T {
+    table
+        .iter()
+        .find(|(n, _)| *n == name)
+        .unwrap_or_else(|| panic!("nothing measures {name}"))
+        .1
+}
+
+/// Each of `names` at 44.1 and 48 kHz: a sheet's rows.
+fn at_both_rates<'a>(names: impl IntoIterator<Item = &'a str>) -> Vec<(String, f64)> {
+    names
+        .into_iter()
+        .flat_map(|name| [44_100.0, 48_000.0].map(|rate| (name.to_owned(), rate)))
+        .collect()
+}
+
+/// The nonlinear stages, each as it is by default.
+const STAGES: [(&str, Measure); 9] = [
+    ("Triode (ADAA 1st order, 1x)", |sweep, mode, fs| {
+        through(sweep, mode, || {
             let mut t = Triode::new();
             t.prepare(fs);
             t.set_grid_drive(77.0);
             move |x: f32| t.tick(x)
-        }),
-        "DiodeClipper x10 (Newton, 4x)" => through(&sweep, mode, || {
+        })
+    }),
+    ("DiodeClipper x10 (Newton, 4x)", |sweep, mode, fs| {
+        through(sweep, mode, || {
             let clipper = DiodeClipper::new(DiodeClipperConfig {
                 input_ohms: 2.2e3,
                 capacitor_farads: 10e-9,
@@ -143,8 +166,10 @@ fn measure_stage(name: &str, rate: f64, mode: Mode) -> Measured {
             let mut os = Oversampled2x::front(Oversampled2x::nested(clipper));
             os.prepare(fs);
             move |x: f32| os.tick(10.0 * x)
-        }),
-        "SmoothSat (drive 1.6, 4x)" => through(&sweep, mode, || {
+        })
+    }),
+    ("SmoothSat (drive 1.6, 4x)", |sweep, mode, fs| {
+        through(sweep, mode, || {
             let mut s = SmoothSat::new();
             s.prepare(fs);
             s.set_drive(1.6);
@@ -155,43 +180,58 @@ fn measure_stage(name: &str, rate: f64, mode: Mode) -> Measured {
                 let shaped = os.tick_with(pre, |inner, a| inner.tick_with(a, |(), b| s.shape(b)));
                 s.tick_post(shaped)
             }
-        }),
-        "CurveStage tanh(6x) (ADAA 1st order, 1x)" => through(&sweep, mode, || {
-            let mut c = tanh_curve();
-            c.prepare(fs);
-            move |x: f32| c.tick(x)
-        }),
-        "Adaa 2nd order tanh(6x) (1x)" => through(&sweep, mode, || {
+        })
+    }),
+    (
+        "CurveStage tanh(6x) (ADAA 1st order, 1x)",
+        |sweep, mode, fs| {
+            through(sweep, mode, || {
+                let mut c = tanh_curve();
+                c.prepare(fs);
+                move |x: f32| c.tick(x)
+            })
+        },
+    ),
+    ("Adaa 2nd order tanh(6x) (1x)", |sweep, mode, _| {
+        through(sweep, mode, || {
             let c = tanh_curve();
             let mut adaa = Adaa::new(AdaaOrder::Second);
             move |x: f32| {
                 let framed = c.curve().framed(0.0, 6.0, 1.0);
                 adaa.tick(&framed, f64::from(x)) as f32
             }
-        }),
-        "Ladder (Huovilainen, +12 dB, 4x)" => {
-            filter(sweep, mode, fs, 4, Huovilainen::new(hz(8_000.0), 0.5))
-        }
-        "Ladder (Stinchcombe, +12 dB, 4x)" => {
-            filter(sweep, mode, fs, 4, Stinchcombe::new(hz(8_000.0), 0.5))
-        }
-        "SallenKey (+12 dB, 4x)" => filter(sweep, mode, fs, 4, SallenKey::new(hz(8_000.0), 0.5)),
-        "Korg35 (+12 dB, 2x)" => filter(sweep, mode, fs, 2, Korg35::new(hz(8_000.0), 0.5)),
-        other => panic!("no stage {other}"),
-    }
+        })
+    }),
+    ("Ladder (Huovilainen, +12 dB, 4x)", |sweep, mode, fs| {
+        filter(sweep, mode, fs, 4, Huovilainen::new(hz(8_000.0), 0.5))
+    }),
+    ("Ladder (Stinchcombe, +12 dB, 4x)", |sweep, mode, fs| {
+        filter(sweep, mode, fs, 4, Stinchcombe::new(hz(8_000.0), 0.5))
+    }),
+    ("SallenKey (+12 dB, 4x)", |sweep, mode, fs| {
+        filter(sweep, mode, fs, 4, SallenKey::new(hz(8_000.0), 0.5))
+    }),
+    ("Korg35 (+12 dB, 2x)", |sweep, mode, fs| {
+        filter(sweep, mode, fs, 2, Korg35::new(hz(8_000.0), 0.5))
+    }),
+];
+
+fn measure_stage(name: &str, rate: f64, mode: Mode) -> Measured {
+    let sweep = sweep_for(mode, stage_sweep(rate), ANMR_STEPS);
+    find(&STAGES, name)(&sweep, mode, rate as f32)
 }
 
 /// A nonlinear filter (S1) at cutoff 8 kHz, resonance 0.5, +12 dB of
 /// drive, in its documented default region: `Oversampled2x::front` at
 /// `factor` 2, `front(nested(..))` at 4.
 fn filter<F: Stage + Clone + Drive + 'static>(
-    sweep: SteppedTone,
+    sweep: &SteppedTone,
     mode: Mode,
     fs: f32,
     factor: u32,
     f: F,
 ) -> Measured {
-    through(&sweep, mode, move || {
+    through(sweep, mode, move || {
         let mut f = f.clone();
         f.drive(db(12.0));
         let mut region: Box<dyn Stage> = if factor == 4 {
@@ -220,43 +260,82 @@ macro_rules! drive {
 }
 drive!(Huovilainen, Stinchcombe, SallenKey, Korg35);
 
+/// An oscillator `make`s at `shape`, free or hard-synced.
+fn oscillator(
+    sweep: &SteppedTone,
+    mode: Mode,
+    fs: f32,
+    make: fn(Waveform) -> Osc,
+    shape: Waveform,
+    sync: bool,
+) -> Measured {
+    generated(sweep, mode, move |hz| {
+        let mut o = make(shape);
+        o.prepare(fs);
+        if sync {
+            // The output repeats at the master: the measured tone.
+            o.set_frequency(Hz::new((hz * 1.7) as f32));
+            o.set_sync(Some(Hz::new(hz as f32)));
+        } else {
+            o.set_frequency(Hz::new(hz as f32));
+        }
+        move |_: f32| o.tick(0.0)
+    })
+}
+
+const OSCILLATORS: [(&str, Measure); 9] = [
+    ("Osc saw (polyBLEP)", |sweep, mode, fs| {
+        oscillator(sweep, mode, fs, Osc::new, Waveform::Saw, false)
+    }),
+    ("Osc square (polyBLEP)", |sweep, mode, fs| {
+        oscillator(sweep, mode, fs, Osc::new, Waveform::Square, false)
+    }),
+    ("Osc triangle (polyBLAMP)", |sweep, mode, fs| {
+        oscillator(sweep, mode, fs, Osc::new, Waveform::Triangle, false)
+    }),
+    ("Osc saw hard sync (polyBLEP)", |sweep, mode, fs| {
+        oscillator(sweep, mode, fs, Osc::new, Waveform::Saw, true)
+    }),
+    ("Osc saw (minBLEP)", |sweep, mode, fs| {
+        oscillator(sweep, mode, fs, Osc::min_blep, Waveform::Saw, false)
+    }),
+    ("Osc square (minBLEP)", |sweep, mode, fs| {
+        oscillator(sweep, mode, fs, Osc::min_blep, Waveform::Square, false)
+    }),
+    ("Osc triangle (minBLAMP)", |sweep, mode, fs| {
+        oscillator(sweep, mode, fs, Osc::min_blep, Waveform::Triangle, false)
+    }),
+    ("Osc saw hard sync (minBLEP)", |sweep, mode, fs| {
+        oscillator(sweep, mode, fs, Osc::min_blep, Waveform::Saw, true)
+    }),
+    ("Wavetable saw", |sweep, mode, fs| {
+        let table = Wavetable::new(Waveform::Saw);
+        generated(sweep, mode, move |hz| {
+            let mut w = table.clone();
+            w.prepare(fs);
+            w.set_frequency(Hz::new(hz as f32));
+            move |_: f32| w.tick(0.0)
+        })
+    }),
+];
+
 fn measure_oscillator(name: &str, rate: f64, mode: Mode) -> Measured {
     let sweep = sweep_for(mode, oscillator_sweep(rate), ANMR_STEPS);
-    let fs = rate as f32;
-    let osc = |make: fn(Waveform) -> Osc, shape: Waveform, sync: bool| {
-        generated(&sweep, mode, move |hz| {
-            let mut o = make(shape);
-            o.prepare(fs);
-            if sync {
-                // The output repeats at the master: the measured tone.
-                o.set_frequency(Hz::new((hz * 1.7) as f32));
-                o.set_sync(Some(Hz::new(hz as f32)));
-            } else {
-                o.set_frequency(Hz::new(hz as f32));
-            }
-            move |_: f32| o.tick(0.0)
-        })
+    find(&OSCILLATORS, name)(&sweep, mode, rate as f32)
+}
+
+/// A circuit's sheet: the circuit at 1×, 2× and 4× at one rate, plain
+/// or with stateful ADAA.
+fn check_circuit(test: &str, circuit: &str, antialiasing: Antialiasing, rate: f64) {
+    let suffix = match antialiasing {
+        Antialiasing::None => "",
+        Antialiasing::Adaa => " ADAA",
     };
-    match name {
-        "Osc saw (polyBLEP)" => osc(Osc::new, Waveform::Saw, false),
-        "Osc square (polyBLEP)" => osc(Osc::new, Waveform::Square, false),
-        "Osc triangle (polyBLAMP)" => osc(Osc::new, Waveform::Triangle, false),
-        "Osc saw hard sync (polyBLEP)" => osc(Osc::new, Waveform::Saw, true),
-        "Osc saw (minBLEP)" => osc(Osc::min_blep, Waveform::Saw, false),
-        "Osc square (minBLEP)" => osc(Osc::min_blep, Waveform::Square, false),
-        "Osc triangle (minBLAMP)" => osc(Osc::min_blep, Waveform::Triangle, false),
-        "Osc saw hard sync (minBLEP)" => osc(Osc::min_blep, Waveform::Saw, true),
-        "Wavetable saw" => {
-            let table = Wavetable::new(Waveform::Saw);
-            generated(&sweep, mode, move |hz| {
-                let mut w = table.clone();
-                w.prepare(fs);
-                w.set_frequency(Hz::new(hz as f32));
-                move |_: f32| w.tick(0.0)
-            })
-        }
-        other => panic!("no oscillator {other}"),
-    }
+    let rows: Vec<(String, f64)> = [1, 2, 4]
+        .iter()
+        .map(|factor| (format!("{circuit} {factor}x{suffix}"), rate))
+        .collect();
+    check(test, &rows, measure_circuit);
 }
 
 /// A circuit row's name: `"<circuit> <factor>x[ ADAA]"`.
@@ -391,57 +470,92 @@ impl Learned {
     }
 }
 
-/// A learned stage by name (a row's name up to ", 48 kHz").
-fn learned(name: &str) -> Learned {
-    let file = |text: &str, size: usize| Learned::Nam(nam::parse(text).unwrap().network_at(size));
-    match name.split(", 48 kHz").next().unwrap() {
-        "WaveNet standard (fixture)" => file(include_str!("reference/nam/wavenet_standard.nam"), 0),
-        "WaveNet packed (fixture)" => file(include_str!("reference/nam/wavenet_packed.nam"), 0),
-        "WaveNet mixed (fixture)" => file(include_str!("reference/nam/wavenet_mixed.nam"), 0),
-        "Slimmable WaveNet, 1 of 4 channels (fixture)" => {
-            file(include_str!("reference/nam/slimmable_gated.nam"), 0)
-        }
-        "Slimmable WaveNet, 4 of 4 channels (fixture)" => {
-            file(include_str!("reference/nam/slimmable_gated.nam"), 3)
-        }
-        "LSTM 2 x 5 (fixture)" => file(include_str!("reference/nam/lstm.nam"), 0),
-        "GRU 2 x 4 (fixture)" => {
-            Learned::Gru(Gru::parse(include_str!("reference/nam/gru.json")).unwrap())
-        }
-        "WaveNet NAM standard (random, ±0.125)" => {
-            let array = |input: u32, channels: u32, head: u32, bias: bool| {
-                format!(
-                    r#"{{"input_size":{input},"condition_size":1,"channels":{channels},"head_size":{head},
+/// A `.nam` fixture's network at `size`.
+fn file(text: &str, size: usize) -> Learned {
+    Learned::Nam(nam::parse(text).unwrap().network_at(size))
+}
+
+/// A row's learned stage, built.
+type Build = fn() -> Learned;
+
+/// The learned stages: the fixtures and random networks of the standard
+/// sizes.
+const LEARNED: [(&str, Build); 10] = [
+    ("WaveNet standard (fixture)", || {
+        file(include_str!("reference/nam/wavenet_standard.nam"), 0)
+    }),
+    ("WaveNet packed (fixture)", || {
+        file(include_str!("reference/nam/wavenet_packed.nam"), 0)
+    }),
+    ("WaveNet mixed (fixture)", || {
+        file(include_str!("reference/nam/wavenet_mixed.nam"), 0)
+    }),
+    ("Slimmable WaveNet, 1 of 4 channels (fixture)", || {
+        file(include_str!("reference/nam/slimmable_gated.nam"), 0)
+    }),
+    ("Slimmable WaveNet, 4 of 4 channels (fixture)", || {
+        file(include_str!("reference/nam/slimmable_gated.nam"), 3)
+    }),
+    ("LSTM 2 x 5 (fixture)", || {
+        file(include_str!("reference/nam/lstm.nam"), 0)
+    }),
+    ("GRU 2 x 4 (fixture)", || {
+        Learned::Gru(Gru::parse(include_str!("reference/nam/gru.json")).unwrap())
+    }),
+    ("WaveNet NAM standard (random, ±0.125)", || {
+        let array = |input: u32, channels: u32, head: u32, bias: bool| {
+            format!(
+                r#"{{"input_size":{input},"condition_size":1,"channels":{channels},"head_size":{head},
                     "kernel_size":3,"dilations":[1,2,4,8,16,32,64,128,256,512],"activation":"Tanh",
                     "gated":false,"head_bias":{bias}}}"#
-                )
-            };
-            Learned::Nam(random_network(
-                &format!(
-                    r#"{{"version":"0.5.4","architecture":"WaveNet","sample_rate":48000,
+            )
+        };
+        Learned::Nam(random_network(
+            &format!(
+                r#"{{"version":"0.5.4","architecture":"WaveNet","sample_rate":48000,
                 "config":{{"layers":[{},{}],"head":null,"head_scale":0.02}},"weights":{{w}}}}"#,
-                    array(1, 16, 8, false),
-                    array(16, 8, 1, true)
-                ),
-                0.25,
-            ))
-        }
-        "LSTM 1 x 16 (random)" => Learned::Nam(random_network(
+                array(1, 16, 8, false),
+                array(16, 8, 1, true)
+            ),
+            0.25,
+        ))
+    }),
+    ("LSTM 1 x 16 (random)", || {
+        Learned::Nam(random_network(
             r#"{"version":"0.5.4","architecture":"LSTM","sample_rate":48000,
             "config":{"input_size":1,"hidden_size":16,"num_layers":1},"weights":{w}}"#,
             1.0,
-        )),
-        "GRU 1 x 16 (random)" => {
-            let w = weights(3 * 16 * 17 + 6 * 16 + 17, 1.0);
-            Learned::Gru(
-                Gru::parse(&format!(
-                    r#"{{"input_size":1,"hidden_size":16,"num_layers":1,"sample_rate":48000,"weights":{w}}}"#
-                ))
-                .unwrap(),
-            )
-        }
-        other => panic!("no learned stage {other}"),
-    }
+        ))
+    }),
+    ("GRU 1 x 16 (random)", || {
+        let w = weights(3 * 16 * 17 + 6 * 16 + 17, 1.0);
+        Learned::Gru(
+            Gru::parse(&format!(
+                r#"{{"input_size":1,"hidden_size":16,"num_layers":1,"sample_rate":48000,"weights":{w}}}"#
+            ))
+            .unwrap(),
+        )
+    }),
+];
+
+/// The recurrent networks, each also run as a 48 kHz network at 44.1 kHz.
+const INTERPOLATED: [&str; 4] = [
+    "LSTM 2 x 5 (fixture)",
+    "GRU 2 x 4 (fixture)",
+    "LSTM 1 x 16 (random)",
+    "GRU 1 x 16 (random)",
+];
+
+/// The learned sheet's rows: every stage at both rates as if trained
+/// there, and [`INTERPOLATED`] at 44.1 kHz.
+fn learned_rows() -> Vec<(String, f64)> {
+    let mut rows = at_both_rates(LEARNED.iter().map(|l| l.0));
+    rows.extend(
+        INTERPOLATED
+            .iter()
+            .map(|name| (format!("{name}, 48 kHz, Interpolated"), 44_100.0)),
+    );
+    rows
 }
 
 /// A row ending "Interpolated" runs a 48 kHz network at the row's rate
@@ -453,7 +567,8 @@ fn measure_learned(name: &str, rate: f64, mode: Mode) -> Measured {
     } else {
         RatePolicy::Any
     };
-    let network = learned(name);
+    // A row's stage is its name up to ", 48 kHz".
+    let network = find(&LEARNED, name.split(", 48 kHz").next().unwrap())();
     let fs = rate as f32;
     through(
         &sweep_for(mode, stage_sweep(rate), ANMR_STEPS),
@@ -530,17 +645,43 @@ fn generated<G: System>(sweep: &SteppedTone, mode: Mode, make: impl FnMut(f64) -
     }
 }
 
+/// Where the sheets are.
+fn sheets() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/aliasing_budgets")
+}
+
 /// Hold every row of the test's sheet (`aliasing_budgets/<test>.tsv`) to
 /// its budgets, naming each row over one; `STAVE_BLESS=1` records the
-/// rows that tightened.
-fn check(test: &str, measure: impl Fn(&str, f64, Mode) -> Measured) {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/aliasing_budgets")
-        .join(format!("{test}.tsv"));
+/// rows that tightened, and gives a row to what the test measures and
+/// the sheet lacks. The sheet's rows are `rows`, what the test measures,
+/// each once.
+fn check(test: &str, rows: &[(String, f64)], measure: impl Fn(&str, f64, Mode) -> Measured) {
+    let path = sheets().join(format!("{test}.tsv"));
     let bless = budget::blessing();
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     let mut sheet = Sheet::parse(&text);
     let committed = sheet.clone();
+    let named = |row: &[String]| row[..row.len().min(2)].join(" at ");
+    if bless {
+        // A row the test measures and the sheet lacks: its records to come.
+        for (stage, rate) in rows {
+            if !sheet
+                .rows()
+                .any(|row| named(row) == format!("{stage} at {rate}"))
+            {
+                let mut row = vec![stage.clone(), rate.to_string()];
+                row.extend(["?"; 3].map(String::from));
+                sheet.push(row);
+            }
+        }
+    }
+    if let Err(e) = budget::agree(
+        sheet.rows().map(named),
+        rows.iter()
+            .map(|(stage, rate)| format!("{stage} at {rate}")),
+    ) {
+        panic!("{}: {e}", path.display());
+    }
     let mut failures = Vec::new();
     for row in sheet.rows_mut() {
         let [stage, rate, audible, full, anmr] = row.as_mut_slice() else {
@@ -581,12 +722,24 @@ fn check(test: &str, measure: impl Fn(&str, f64, Mode) -> Measured) {
         let mut record = read(audible);
         let before = record;
         let held = hold(&mut record, heard.audible_db, AUDIBLE, bless);
+        // The full band's figure is the one measured with the audible
+        // record: a record of its own, never a budget.
+        let mut beside = read(full);
         if record != before {
-            *full = budget::text(Some(budget::Record {
+            beside = Some(budget::Record {
                 measured: (AUDIBLE.round)(whole.inharmonic_db),
                 set: None,
-            }));
+            });
         }
+        match beside {
+            Some(budget::Record { set: None, .. }) => {}
+            Some(_) => failures.push(format!("{at}: the full band holds no budget: {full}")),
+            None if record.is_some() => {
+                failures.push(format!("{at}: no full band beside its audible record"));
+            }
+            None => {}
+        }
+        *full = budget::text(beside);
         println!(
             "{stage:<42} {:>4.1} kHz  audible {:>7.1} dB at {:>5.0} Hz (recorded {}{})  full band {:>7.1} dB (recorded {full}), loudest bin {:>6.1} dB at {:>5.0} Hz, ASR {:.2e} at {:>5.0} Hz",
             rate / 1e3,
@@ -611,6 +764,25 @@ fn check(test: &str, measure: impl Fn(&str, f64, Mode) -> Measured) {
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
+/// Every sheet is a test's: a `.tsv` no test above opens holds nothing.
+#[test]
+fn every_alias_sheet_has_its_test() {
+    let source = include_str!("aliasing_budgets.rs");
+    let files: Vec<String> = std::fs::read_dir(sheets())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert!(files.len() >= 27, "{} sheets", files.len());
+    let opened = files.iter().filter(|sheet| {
+        sheet
+            .strip_suffix(".tsv")
+            .is_some_and(|test| source.contains(&format!("fn {test}()")))
+    });
+    if let Err(e) = budget::agree(files.iter(), opened) {
+        panic!("{}: no test opens it: {e}", sheets().display());
+    }
+}
+
 // A test per sheet, named for it, each written out: the model catalogue
 // (tools/docsite) links a stage to the test that verifies it by finding
 // its `fn` here.
@@ -618,233 +790,293 @@ fn check(test: &str, measure: impl Fn(&str, f64, Mode) -> Measured) {
 #[test]
 #[cfg_attr(miri, ignore)]
 fn nonlinear_stages_hold_their_alias_budgets() {
-    check("nonlinear_stages_hold_their_alias_budgets", measure_stage);
+    check(
+        "nonlinear_stages_hold_their_alias_budgets",
+        &at_both_rates(STAGES.iter().map(|s| s.0)),
+        measure_stage,
+    );
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn oscillators_hold_their_alias_budgets() {
-    check("oscillators_hold_their_alias_budgets", measure_oscillator);
+    check(
+        "oscillators_hold_their_alias_budgets",
+        &at_both_rates(OSCILLATORS.iter().map(|o| o.0)),
+        measure_oscillator,
+    );
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn wdf_diode_clipper_plain_44k_holds_its_alias_budgets() {
-    check(
+    check_circuit(
         "wdf_diode_clipper_plain_44k_holds_its_alias_budgets",
-        measure_circuit,
+        "DiodeClipper x10 (WDF)",
+        Antialiasing::None,
+        44_100.0,
     );
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn wdf_diode_clipper_adaa_44k_holds_its_alias_budgets() {
-    check(
+    check_circuit(
         "wdf_diode_clipper_adaa_44k_holds_its_alias_budgets",
-        measure_circuit,
+        "DiodeClipper x10 (WDF)",
+        Antialiasing::Adaa,
+        44_100.0,
     );
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn wdf_diode_clipper_plain_48k_holds_its_alias_budgets() {
-    check(
+    check_circuit(
         "wdf_diode_clipper_plain_48k_holds_its_alias_budgets",
-        measure_circuit,
+        "DiodeClipper x10 (WDF)",
+        Antialiasing::None,
+        48_000.0,
     );
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn wdf_diode_clipper_adaa_48k_holds_its_alias_budgets() {
-    check(
+    check_circuit(
         "wdf_diode_clipper_adaa_48k_holds_its_alias_budgets",
-        measure_circuit,
+        "DiodeClipper x10 (WDF)",
+        Antialiasing::Adaa,
+        48_000.0,
     );
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn dk_diode_clipper_plain_44k_holds_its_alias_budgets() {
-    check(
+    check_circuit(
         "dk_diode_clipper_plain_44k_holds_its_alias_budgets",
-        measure_circuit,
+        "Circuit<Dk> diode clipper x10 (RS)",
+        Antialiasing::None,
+        44_100.0,
     );
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn dk_diode_clipper_adaa_44k_holds_its_alias_budgets() {
-    check(
+    check_circuit(
         "dk_diode_clipper_adaa_44k_holds_its_alias_budgets",
-        measure_circuit,
+        "Circuit<Dk> diode clipper x10 (RS)",
+        Antialiasing::Adaa,
+        44_100.0,
     );
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn dk_diode_clipper_plain_48k_holds_its_alias_budgets() {
-    check(
+    check_circuit(
         "dk_diode_clipper_plain_48k_holds_its_alias_budgets",
-        measure_circuit,
+        "Circuit<Dk> diode clipper x10 (RS)",
+        Antialiasing::None,
+        48_000.0,
     );
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn dk_diode_clipper_adaa_48k_holds_its_alias_budgets() {
-    check(
+    check_circuit(
         "dk_diode_clipper_adaa_48k_holds_its_alias_budgets",
-        measure_circuit,
+        "Circuit<Dk> diode clipper x10 (RS)",
+        Antialiasing::Adaa,
+        48_000.0,
     );
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn dk_opamp_clipper_plain_44k_holds_its_alias_budgets() {
-    check(
+    check_circuit(
         "dk_opamp_clipper_plain_44k_holds_its_alias_budgets",
-        measure_circuit,
+        "Circuit<Dk> op-amp clipper",
+        Antialiasing::None,
+        44_100.0,
     );
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn dk_opamp_clipper_adaa_44k_holds_its_alias_budgets() {
-    check(
+    check_circuit(
         "dk_opamp_clipper_adaa_44k_holds_its_alias_budgets",
-        measure_circuit,
+        "Circuit<Dk> op-amp clipper",
+        Antialiasing::Adaa,
+        44_100.0,
     );
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn dk_opamp_clipper_plain_48k_holds_its_alias_budgets() {
-    check(
+    check_circuit(
         "dk_opamp_clipper_plain_48k_holds_its_alias_budgets",
-        measure_circuit,
+        "Circuit<Dk> op-amp clipper",
+        Antialiasing::None,
+        48_000.0,
     );
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn dk_opamp_clipper_adaa_48k_holds_its_alias_budgets() {
-    check(
+    check_circuit(
         "dk_opamp_clipper_adaa_48k_holds_its_alias_budgets",
-        measure_circuit,
+        "Circuit<Dk> op-amp clipper",
+        Antialiasing::Adaa,
+        48_000.0,
     );
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn dk_common_cathode_plain_44k_holds_its_alias_budgets() {
-    check(
+    check_circuit(
         "dk_common_cathode_plain_44k_holds_its_alias_budgets",
-        measure_circuit,
+        "Circuit<Dk> common cathode x4",
+        Antialiasing::None,
+        44_100.0,
     );
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn dk_common_cathode_adaa_44k_holds_its_alias_budgets() {
-    check(
+    check_circuit(
         "dk_common_cathode_adaa_44k_holds_its_alias_budgets",
-        measure_circuit,
+        "Circuit<Dk> common cathode x4",
+        Antialiasing::Adaa,
+        44_100.0,
     );
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn dk_common_cathode_plain_48k_holds_its_alias_budgets() {
-    check(
+    check_circuit(
         "dk_common_cathode_plain_48k_holds_its_alias_budgets",
-        measure_circuit,
+        "Circuit<Dk> common cathode x4",
+        Antialiasing::None,
+        48_000.0,
     );
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn dk_common_cathode_adaa_48k_holds_its_alias_budgets() {
-    check(
+    check_circuit(
         "dk_common_cathode_adaa_48k_holds_its_alias_budgets",
-        measure_circuit,
+        "Circuit<Dk> common cathode x4",
+        Antialiasing::Adaa,
+        48_000.0,
     );
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn dk_fuzz_face_plain_44k_holds_its_alias_budgets() {
-    check(
+    check_circuit(
         "dk_fuzz_face_plain_44k_holds_its_alias_budgets",
-        measure_circuit,
+        "Circuit<Dk> fuzz face",
+        Antialiasing::None,
+        44_100.0,
     );
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn dk_fuzz_face_adaa_44k_holds_its_alias_budgets() {
-    check(
+    check_circuit(
         "dk_fuzz_face_adaa_44k_holds_its_alias_budgets",
-        measure_circuit,
+        "Circuit<Dk> fuzz face",
+        Antialiasing::Adaa,
+        44_100.0,
     );
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn dk_fuzz_face_plain_48k_holds_its_alias_budgets() {
-    check(
+    check_circuit(
         "dk_fuzz_face_plain_48k_holds_its_alias_budgets",
-        measure_circuit,
+        "Circuit<Dk> fuzz face",
+        Antialiasing::None,
+        48_000.0,
     );
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn dk_fuzz_face_adaa_48k_holds_its_alias_budgets() {
-    check(
+    check_circuit(
         "dk_fuzz_face_adaa_48k_holds_its_alias_budgets",
-        measure_circuit,
+        "Circuit<Dk> fuzz face",
+        Antialiasing::Adaa,
+        48_000.0,
     );
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn dk_tube_screamer_plain_44k_holds_its_alias_budgets() {
-    check(
+    check_circuit(
         "dk_tube_screamer_plain_44k_holds_its_alias_budgets",
-        measure_circuit,
+        "Circuit<Dk> tube screamer",
+        Antialiasing::None,
+        44_100.0,
     );
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn dk_tube_screamer_adaa_44k_holds_its_alias_budgets() {
-    check(
+    check_circuit(
         "dk_tube_screamer_adaa_44k_holds_its_alias_budgets",
-        measure_circuit,
+        "Circuit<Dk> tube screamer",
+        Antialiasing::Adaa,
+        44_100.0,
     );
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn dk_tube_screamer_plain_48k_holds_its_alias_budgets() {
-    check(
+    check_circuit(
         "dk_tube_screamer_plain_48k_holds_its_alias_budgets",
-        measure_circuit,
+        "Circuit<Dk> tube screamer",
+        Antialiasing::None,
+        48_000.0,
     );
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn dk_tube_screamer_adaa_48k_holds_its_alias_budgets() {
-    check(
+    check_circuit(
         "dk_tube_screamer_adaa_48k_holds_its_alias_budgets",
-        measure_circuit,
+        "Circuit<Dk> tube screamer",
+        Antialiasing::Adaa,
+        48_000.0,
     );
 }
 
 #[test]
 #[cfg_attr(miri, ignore)]
 fn learned_stages_hold_their_alias_budgets() {
-    check("learned_stages_hold_their_alias_budgets", measure_learned);
+    check(
+        "learned_stages_hold_their_alias_budgets",
+        &learned_rows(),
+        measure_learned,
+    );
 }

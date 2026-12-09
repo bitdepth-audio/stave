@@ -20,9 +20,14 @@
 //! hand-set budget, or the cell back to `?` and a bless — which its diff
 //! shows.
 //!
+//! A sheet and its test name the same things ([`agree`]): a row nothing
+//! measures, a measurement with no row and a sheet no test opens each
+//! fail.
+//!
 //! Pure but for [`blessing`], which reads the environment: text in, text
 //! out; the test reads and writes the file.
 
+use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::fmt;
 
@@ -252,6 +257,47 @@ pub fn up_125(x: f64) -> f64 {
     step.parse().unwrap_or(x)
 }
 
+/// A sheet and its test tied both ways: `Ok` when the `sheet` names
+/// what the test `measured`, each row once (a measurement may be named
+/// more than once: one for each rate of a class). Otherwise what the
+/// sheet has twice, what it has that nothing measures — a row that would
+/// hold nothing — and what is measured with no row — a measurement
+/// nothing would hold. The same of a directory's sheets and the tests
+/// that open them.
+pub fn agree<K: Ord + fmt::Debug>(
+    sheet: impl IntoIterator<Item = K>,
+    measured: impl IntoIterator<Item = K>,
+) -> Result<(), String> {
+    let mut rows = BTreeSet::new();
+    let mut twice = Vec::new();
+    for row in sheet {
+        if let Some(row) = rows.replace(row) {
+            twice.push(row);
+        }
+    }
+    let measured: BTreeSet<K> = measured.into_iter().collect();
+    let faults: Vec<String> = [
+        ("in the sheet twice", twice.iter().collect::<Vec<_>>()),
+        (
+            "in the sheet, not measured",
+            rows.difference(&measured).collect(),
+        ),
+        (
+            "measured, not in the sheet",
+            measured.difference(&rows).collect(),
+        ),
+    ]
+    .into_iter()
+    .filter(|(_, keys)| !keys.is_empty())
+    .map(|(fault, keys)| format!("{fault}: {keys:?}"))
+    .collect();
+    if faults.is_empty() {
+        Ok(())
+    } else {
+        Err(faults.join("; "))
+    }
+}
+
 /// A sheet: its lines in order, each a comment (or blank) kept as
 /// written, or a row's fields.
 #[derive(Clone, Debug, PartialEq)]
@@ -401,6 +447,27 @@ mod tests {
         assert_eq!(hold(&mut c, 0.06, RULE, false), Ok(0.2));
         assert!(hold(&mut c, 0.21, RULE, false).is_err());
         assert!(hold(&mut c, f64::NAN, RULE, false).is_err());
+    }
+
+    #[test]
+    fn a_sheet_and_its_test_agree_both_ways() {
+        assert_eq!(agree(["a", "b"], ["b", "a", "a"]), Ok(()));
+        assert_eq!(agree::<&str>([], []), Ok(()));
+        let fault = |sheet: &[&str], measured: &[&str]| agree(sheet, measured).unwrap_err();
+        assert_eq!(
+            fault(&["a", "b"], &["a"]),
+            r#"in the sheet, not measured: ["b"]"#
+        );
+        assert_eq!(
+            fault(&["a"], &["a", "b"]),
+            r#"measured, not in the sheet: ["b"]"#
+        );
+        assert_eq!(
+            fault(&["a", "b", "a"], &["a", "c"]),
+            r#"in the sheet twice: ["a"]; in the sheet, not measured: ["b"]; measured, not in the sheet: ["c"]"#
+        );
+        // A sheet of comments alone holds nothing.
+        assert!(agree(Sheet::parse("# nothing\n").rows(), [&["a".to_owned()][..]]).is_err());
     }
 
     #[test]
