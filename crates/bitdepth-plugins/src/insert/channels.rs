@@ -85,6 +85,7 @@ impl Channels {
             let ins = unsafe {
                 std::slice::from_raw_parts(in_refs.as_ptr().cast::<&[f32]>(), plugin_ins)
             };
+            // SAFETY: as for `ins`: `0..plugin_outs` were written above.
             let outs = unsafe {
                 std::slice::from_raw_parts_mut(
                     out_refs.as_mut_ptr().cast::<&mut [f32]>(),
@@ -117,8 +118,9 @@ impl Channels {
         }
         let ins_len = plugin_ins.min(MAX_CHANNELS);
         let outs_len = plugin_outs.min(MAX_CHANNELS);
-        // SAFETY: `ins_len <= MAX_CHANNELS` and `outs_len <= MAX_CHANNELS` match the zip counts above.
+        // SAFETY: the zip above wrote `0..ins_len`: `self.ins` holds `plugin_ins` buffers.
         let ins = unsafe { std::slice::from_raw_parts(in_refs.as_ptr().cast::<&[f32]>(), ins_len) };
+        // SAFETY: the zip above wrote `0..outs_len`: `active_outs` holds `plugin_outs` buffers.
         let outs = unsafe {
             std::slice::from_raw_parts_mut(out_refs.as_mut_ptr().cast::<&mut [f32]>(), outs_len)
         };

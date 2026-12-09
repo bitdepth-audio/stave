@@ -806,7 +806,7 @@ mod tests {
         {
             let ramp = c.ramp_over(ParamBlock::new(&points), &p);
             // Already snapped to the restored 0.8 even with scheduled points.
-            assert_eq!((ramp.smoother.current - 0.8).abs() < 1e-12, true);
+            assert!((ramp.smoother.current - 0.8).abs() < 1e-12);
         }
         let mut out = [0.0f32; 16];
         {

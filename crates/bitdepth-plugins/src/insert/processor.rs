@@ -247,7 +247,7 @@ impl Processor for InsertProcessor {
             let info = if start > 0 && cx.transport.playing {
                 transport::info(&cx.transport, self.layout.sample_rate, start)
             } else {
-                base_info.clone()
+                base_info
             };
             let ctx = Block::new(
                 self.notes.window(start, end),
