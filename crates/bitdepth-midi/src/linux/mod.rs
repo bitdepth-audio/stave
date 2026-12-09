@@ -5,6 +5,7 @@
 //! lets any client publish a port (a [`VirtualSource`]); raw MIDI opens
 //! one device exclusively and has none of the three.
 
+mod decode;
 mod input;
 mod ports;
 mod virtual_source;

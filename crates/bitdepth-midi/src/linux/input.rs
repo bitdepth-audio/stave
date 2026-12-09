@@ -18,13 +18,12 @@ use std::thread::JoinHandle;
 use alsa::seq::{Addr, EventType, MidiEvent, PortCap, PortSubscribe, PortType, Seq};
 use alsa::Direction;
 
+use super::decode::{decoder, messages};
 use super::failed;
 use super::ports::readable;
 use crate::channel::{channel, Receiver, Sink};
 use crate::clock::host_now;
 use crate::hotplug;
-use crate::message::Message;
-use crate::parser::Parser;
 
 // errno values, the same on every Linux architecture.
 const EINTR: i32 = 4;
@@ -116,9 +115,7 @@ impl Session {
         let me = Addr { client, port };
         subscribe(&seq, Addr::system_announce(), me)
             .map_err(failed("subscribing to port announcements"))?;
-        let decoder = MidiEvent::new(0).map_err(failed("creating the MIDI decoder"))?;
-        // Every decoded message carries its status byte.
-        decoder.enable_running_status(false);
+        let decoder = decoder()?;
         let mut connected = Vec::new();
         sync(&seq, me, &mut connected);
         Ok(Session {
@@ -170,30 +167,21 @@ impl Session {
                     sync(&seq, me, &mut connected);
                 }
                 _ => {
-                    // 0: a sender that addressed the port directly,
-                    // without a readable port of its own.
-                    let sender = event.get_source();
-                    let source = connected
-                        .iter()
-                        .find(|(addr, _)| *addr == sender)
-                        .map_or(0, |&(_, id)| id);
-                    // Channel and system common messages are at most 3
-                    // bytes each, a 14-bit controller event four of them.
-                    // What does not decode is not MIDI the parser keeps
-                    // (other announcements, SysEx longer than this).
-                    let mut bytes = [0u8; 16];
-                    let Ok(len) = decoder.decode(&mut bytes, &mut event) else {
-                        continue;
-                    };
-                    // Each event is whole messages: no state to carry.
-                    let mut parser = Parser::default();
-                    for &byte in &bytes[..len] {
-                        parser.feed(byte, |kind| sink.push(Message { source, time, kind }));
-                    }
+                    let source = source_of(&connected, event.get_source());
+                    messages(&decoder, &mut event, source, time, |m| sink.push(m));
                 }
             }
         }
     }
+}
+
+/// The source ID of messages from `sender`. 0: a sender that addressed
+/// the port directly, without a readable port of its own.
+fn source_of(connected: &[(Addr, u32)], sender: Addr) -> u32 {
+    connected
+        .iter()
+        .find(|(addr, _)| *addr == sender)
+        .map_or(0, |&(_, id)| id)
 }
 
 /// Subscribes `me` to every readable port not yet connected; forgets
@@ -228,5 +216,21 @@ fn subscribe(seq: &Seq, sender: Addr, dest: Addr) -> alsa::Result<()> {
     match seq.subscribe_port(&sub) {
         Err(e) if e.errno() != EBUSY => Err(e),
         _ => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn messages_carry_the_id_their_port_was_subscribed_under() {
+        let port = |client, port| Addr { client, port };
+        let connected = [(port(20, 0), 7), (port(20, 1), 8), (port(24, 0), 9)];
+        assert_eq!(source_of(&connected, port(20, 1)), 8);
+        assert_eq!(source_of(&connected, port(24, 0)), 9);
+        // A client that sends to the port without being subscribed.
+        assert_eq!(source_of(&connected, port(130, 0)), 0);
+        assert_eq!(source_of(&[], port(20, 0)), 0);
     }
 }
