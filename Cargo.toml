@@ -125,6 +125,12 @@ opt-level = 1
 # `--profile debugging`.
 debug = false
 
+# The true-peak meter is one long dot product per reconstructed point:
+# vectorised it measures a song in seconds, at opt-level 1 in minutes
+# (Bloom's export and its loudness tests run it in dev builds).
+[profile.dev.package.stave-measure]
+opt-level = 3
+
 [profile.debugging]
 inherits = "dev"
 debug = true

@@ -265,11 +265,13 @@ fn a_quarter_rate_tone_at_45_degrees_reads_its_amplitude() {
     let sample_peak = signal.samples.iter().fold(0.0f32, |m, v| m.max(v.abs()));
     assert!((db(f64::from(sample_peak) / PEAK) + 3.01).abs() < 0.01);
     assert!(error(TruePeak::default(), &signal).abs() < 0.001);
+    assert!(error(TruePeak::FINE, &signal).abs() < 0.001);
 }
 
 #[test]
-fn the_bs1770_meter_reads_tones_within_its_grid() {
+fn both_meters_read_tones_within_their_grids() {
     holds_tones_to_its_grid(TruePeak::default());
+    holds_tones_to_its_grid(TruePeak::FINE);
 }
 
 #[test]
@@ -285,6 +287,21 @@ fn the_bs1770_meter_reads_broadband_peaks_within_its_measured_bounds() {
             (-0.18, 0.002),
             (-0.27, 0.14),
             (-1.1, 0.0),
+        ],
+    );
+}
+
+#[test]
+fn the_fine_meter_reads_broadband_peaks_within_its_measured_bounds() {
+    holds_broadband(
+        TruePeak::FINE,
+        [
+            (-0.23, 0.002),
+            (-0.02, 0.002),
+            (-0.01, 0.002),
+            (-0.015, 0.002),
+            (-0.04, 0.02),
+            (-0.55, 0.0),
         ],
     );
 }

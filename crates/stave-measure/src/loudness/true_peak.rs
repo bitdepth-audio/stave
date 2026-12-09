@@ -1,12 +1,15 @@
 //! True peak (BS.1770-4 annex 2): the peak of the signal reconstructed
 //! between samples, by oversampling with a windowed-sinc interpolator.
-
-use std::collections::VecDeque;
+//! `tests/true_peak_truth.rs` holds it against signals whose continuous
+//! peak is known.
 
 use super::{LevelMeasure, LevelMeter, Outside, StreamSpec};
 use crate::level::db;
 use crate::window::Window;
 
+/// How finely the waveform is reconstructed. The default is BS.1770-4's
+/// meter: 4 points per sample, which can miss a tone's crest by half a
+/// grid step and so read up to 0.69 dB low at Nyquist (0.17 dB at fs/4).
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct TruePeak {
     pub oversampling: usize,
@@ -24,6 +27,15 @@ impl Default for TruePeak {
 }
 
 impl TruePeak {
+    /// 16 points per sample from 32 taps a side, for holding audio to a
+    /// ceiling: no tone reads more than 0.05 dB low, and a sharper
+    /// interpolator keeps the peaks of content up to 0.45 fs. Ten times
+    /// the default's arithmetic.
+    pub const FINE: Self = Self {
+        oversampling: 16,
+        half_taps: 32,
+    };
+
     /// Interpolation kernel for the point `fraction` of the way to the
     /// next sample, normalized to unity DC gain.
     fn kernel(&self, fraction: f64) -> Vec<f64> {
@@ -50,13 +62,13 @@ impl LevelMeasure for TruePeak {
     }
 
     fn meter(&self, stream: &StreamSpec) -> Box<dyn LevelMeter> {
-        let channels = stream.channels;
+        let taps = 2 * self.half_taps;
         Box::new(TruePeakMeter {
             kernels: (1..self.oversampling)
-                .map(|p| self.kernel(p as f64 / self.oversampling as f64))
+                .flat_map(|p| self.kernel(p as f64 / self.oversampling as f64))
                 .collect(),
             half_taps: self.half_taps,
-            history: vec![VecDeque::from(vec![0.0; 2 * self.half_taps]); channels],
+            history: vec![History::new(taps); stream.channels],
             outside: stream.outside,
             frames: 0,
             peak: None,
@@ -64,13 +76,64 @@ impl LevelMeasure for TruePeak {
     }
 }
 
-/// Each channel's last `2 · half_taps` samples; after sample `n` arrives,
-/// the points between `n − half_taps` and the next sample are known.
+/// A channel's last `taps` samples, oldest first, as one slice: each is
+/// written twice, `taps` apart, into a buffer twice as long.
+#[derive(Clone)]
+struct History {
+    samples: Vec<f64>,
+    next: usize,
+}
+
+impl History {
+    fn new(taps: usize) -> Self {
+        Self {
+            samples: vec![0.0; 2 * taps],
+            next: 0,
+        }
+    }
+
+    fn push(&mut self, x: f64) {
+        let taps = self.samples.len() / 2;
+        self.samples[self.next] = x;
+        self.samples[self.next + taps] = x;
+        self.next = (self.next + 1) % taps;
+    }
+
+    fn recent(&self) -> &[f64] {
+        &self.samples[self.next..self.next + self.samples.len() / 2]
+    }
+}
+
+/// Partial sums [`dot`] keeps side by side.
+const LANES: usize = 8;
+
+/// Σ aᵢ·bᵢ as [`LANES`] interleaved partial sums: vector arithmetic,
+/// where one running sum must be added a term at a time.
+fn dot(a: &[f64], b: &[f64]) -> f64 {
+    let (a, b) = (a.chunks_exact(LANES), b.chunks_exact(LANES));
+    let rest: f64 = a
+        .remainder()
+        .iter()
+        .zip(b.remainder())
+        .map(|(a, b)| a * b)
+        .sum();
+    let mut sums = [0.0; LANES];
+    for (a, b) in a.zip(b) {
+        for ((sum, a), b) in sums.iter_mut().zip(a).zip(b) {
+            *sum += a * b;
+        }
+    }
+    sums.iter().sum::<f64>() + rest
+}
+
+/// After sample `n` arrives, the points between `n − half_taps` and the
+/// next sample are known. `kernels` holds one kernel of `2 · half_taps`
+/// taps per point, end to end.
 #[derive(Clone)]
 struct TruePeakMeter {
-    kernels: Vec<Vec<f64>>,
+    kernels: Vec<f64>,
     half_taps: usize,
-    history: Vec<VecDeque<f64>>,
+    history: Vec<History>,
     outside: Outside,
     frames: u64,
     peak: Option<f64>,
@@ -79,17 +142,16 @@ struct TruePeakMeter {
 impl TruePeakMeter {
     fn advance(&mut self, channel: usize, frame: u64, x: f64) {
         let history = &mut self.history[channel];
-        history.pop_front();
-        history.push_back(x);
+        history.push(x);
         let mut loudest = self.peak.unwrap_or(0.0).max(x.abs());
         let first_point = match self.outside {
             Outside::Silence => self.half_taps,
             Outside::Unknown => 2 * self.half_taps - 1,
         };
         if frame >= first_point as u64 {
-            for kernel in &self.kernels {
-                let y: f64 = kernel.iter().zip(history.iter()).map(|(h, v)| h * v).sum();
-                loudest = loudest.max(y.abs());
+            let recent = history.recent();
+            for kernel in self.kernels.chunks_exact(2 * self.half_taps) {
+                loudest = loudest.max(dot(kernel, recent).abs());
             }
         }
         self.peak = Some(loudest);
@@ -177,6 +239,16 @@ mod tests {
         let steady = db(0.5);
         assert!((read(Outside::Unknown) - steady).abs() < 0.01);
         assert!(read(Outside::Silence) > steady + 0.1);
+    }
+
+    #[test]
+    fn the_dot_product_takes_every_term_of_any_length() {
+        for len in [0, 1, 7, 8, 9, 32, 43] {
+            let a: Vec<f64> = (0..len).map(f64::from).collect();
+            let b: Vec<f64> = (0..len).map(|i| f64::from(i % 3) - 1.0).collect();
+            let in_order: f64 = a.iter().zip(&b).map(|(a, b)| a * b).sum();
+            assert_eq!(dot(&a, &b), in_order, "{len} terms");
+        }
     }
 
     #[test]
