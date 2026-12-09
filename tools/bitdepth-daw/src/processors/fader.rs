@@ -63,6 +63,13 @@ impl Fader {
         }
     }
 
+    /// Start at silence and glide to the gain it was made with: for a
+    /// fader that joins a signal already playing.
+    pub fn from_silence(mut self) -> Self {
+        self.now = [0.0; 2];
+        self
+    }
+
     /// Drive gain (and pan) from automation lanes.
     pub fn automated(mut self, gain: Option<LaneReader>, pan: Option<LaneReader>) -> Self {
         self.gain_lane = gain.map(Automated::new);

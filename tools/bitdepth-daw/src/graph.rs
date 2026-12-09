@@ -108,6 +108,30 @@ pub struct Solo<'a> {
     downstream_returns: Vec<u32>,
 }
 
+/// Whether `t`'s send into return `ret` is part of the graph: it is on, or
+/// it has an automation envelope (which may raise it at any beat). A send
+/// that is off and has none is no node, no delay and no input of the
+/// return; raised or given an envelope, the graph is rebuilt with it.
+pub fn send_wired(t: &Track, ret: u32) -> bool {
+    t.send_db(ret) > -70.0 || t.envelope(crate::automation::Param::Send(ret)).is_some()
+}
+
+/// The sends the graph makes, as (track, return, pre-fader): each track's
+/// wired sends into the returns after it in send order.
+pub fn sends(tracks: &[Track]) -> Vec<(u32, u32, bool)> {
+    let returns = ordered_returns(tracks);
+    let mut out = Vec::new();
+    for t in tracks {
+        let own = returns.iter().position(|r| r.id == t.id);
+        for r in returns.iter().skip(own.map_or(0, |i| i + 1)) {
+            if send_wired(t, r.id) {
+                out.push((t.id, r.id, r.pre));
+            }
+        }
+    }
+    out
+}
+
 /// Return tracks in topological send order (if return `a` sends to return `b`,
 /// `a` precedes `b` unless a cycle forces track order to break it).
 pub(crate) fn ordered_returns(tracks: &[Track]) -> Vec<&Track> {
@@ -644,10 +668,7 @@ impl Build<'_> {
         let (n_in, n_out, main_input) = self.wire_io_and_main(&mut g, master, main_tuner);
         let pairs = self.wire_split_instruments(&mut g);
         let solo = Solo::of(self.tracks);
-        let returns: Vec<(u32, bool)> = ordered_returns(self.tracks)
-            .into_iter()
-            .map(|t| (t.id, t.pre))
-            .collect();
+        let sends = sends(self.tracks);
         for t in self.tracks {
             let (j, f, m) = (junction(t.id), fader(t.id), meter(t.id));
             let (level, pan, gate) = (gain(t.volume_db), t.pan, solo.fader_gate(t));
@@ -769,15 +790,16 @@ impl Build<'_> {
                     g.connect(last, f);
                 }
             }
-            let own = returns.iter().position(|r| r.0 == t.id);
-            for &(ret, pre) in returns.iter().skip(own.map_or(0, |i| i + 1)) {
+            // A send that joins a track already playing comes up from
+            // silence over the fader's glide, as a send turned up does.
+            let joins = self.running.contains(&f);
+            for &(_, ret, pre) in sends.iter().filter(|s| s.0 == t.id) {
                 let id = self.ids.id(Made::Send { track: t.id, ret });
                 let (amount, gate) = (gain(t.send_db(ret)), solo.send_gate(t));
                 self.put(&mut g, id, 2, 2, |b| {
-                    Box::new(
-                        Fader::new(amount, 0.0, gate, Law::Send)
-                            .automated(Some(b.lane(id, 0)), None),
-                    )
+                    let send = Fader::new(amount, 0.0, gate, Law::Send)
+                        .automated(Some(b.lane(id, 0)), None);
+                    Box::new(if joins { send.from_silence() } else { send })
                 });
                 g.connect(if pre { last } else { f }, id)
                     .connect(id, junction(ret));

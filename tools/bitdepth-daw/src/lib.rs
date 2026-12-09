@@ -32,6 +32,8 @@ pub mod export;
 pub mod finder;
 pub mod fonts;
 pub mod graph;
+#[cfg(test)]
+mod graph_sends_test;
 pub mod keys;
 pub mod media;
 pub mod menubar;
