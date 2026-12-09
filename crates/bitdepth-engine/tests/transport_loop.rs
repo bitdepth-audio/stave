@@ -2,16 +2,14 @@
 //! start in the same callback, with exact positions, events, note-offs
 //! and automation on each side of the wrap.
 
-mod common;
-
 use std::sync::{Arc, Mutex};
 
+use crate::common::{looped_positions, ramp, AutoGain, Clip};
 use bitdepth_engine::automation::{Lane, Point};
 use bitdepth_engine::{
     AudioEngine, Engine, EngineConfig, EngineHandle, Event, EventKind, ExecMode, Gain, GraphDesc,
     NodeId, ProcessContext, Processor, TransportCommand,
 };
-use common::{looped_positions, ramp, AutoGain, Clip};
 
 const RATE: f64 = 48_000.0;
 const MAX_BLOCK: usize = 64;

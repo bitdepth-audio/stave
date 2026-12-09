@@ -1,12 +1,9 @@
 //! `render`, `value_at` and `Automated`'s blocks never allocate
 //! (assert_no_alloc), including right after a publish and a jump.
 
-use assert_no_alloc::{assert_no_alloc, AllocDisabler};
+use assert_no_alloc::assert_no_alloc;
 use bitdepth_engine::automation::{Automated, Lane, Point};
 use bitdepth_engine::Transport;
-
-#[global_allocator]
-static A: AllocDisabler = AllocDisabler;
 
 #[test]
 fn reading_never_allocates() {

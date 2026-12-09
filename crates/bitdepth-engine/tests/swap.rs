@@ -1,13 +1,11 @@
 //! Schedules swapped in while another thread is processing.
 
-mod common;
-
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread;
 
+use crate::common::Counter;
 use bitdepth_engine::{Engine, EngineConfig, ExecMode, Gain, GraphDesc, NodeId, SubmitError};
-use common::Counter;
 
 /// The counter is always kept; the variant changes what sits after it.
 fn variant(k: usize, first: bool) -> GraphDesc {

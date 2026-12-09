@@ -1,5 +1,5 @@
 //! The engine on real devices through `bitdepth_coreaudio::Driver`:
-//! `cargo test -p bitdepth-engine --test hardware -- --ignored`.
+//! `cargo test -p bitdepth-engine --test it hardware:: -- --ignored`.
 //! Plays silence; restores the output device's rate when done.
 
 #![cfg(all(target_os = "macos", feature = "coreaudio"))]

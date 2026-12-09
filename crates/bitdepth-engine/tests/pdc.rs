@@ -1,10 +1,8 @@
 //! PDC null test: one signal through a latent and a non-latent path,
 //! one inverted, cancels to exact silence once compensated.
 
-mod common;
-
+use crate::common::{render, Latent, Noise};
 use bitdepth_engine::{Engine, EngineConfig, ExecMode, Gain, GraphDesc, NodeId};
-use common::{render, Latent, Noise};
 
 /// src → latent(L) → sum;  src → gain(-1) → sum.
 fn null_graph(latency: u32, invert: f32) -> GraphDesc {

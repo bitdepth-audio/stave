@@ -1,15 +1,13 @@
 //! A processor that panics does not hang the device callback: the block
 //! returns, and the engine plays silence and says it is faulted.
 
-mod common;
-
 use std::sync::mpsc;
 use std::time::Duration;
 
+use crate::common::Noise;
 use bitdepth_engine::{
     Engine, EngineConfig, ExecMode, Gain, GraphDesc, NodeId, ProcessContext, Processor,
 };
-use common::Noise;
 
 /// Passes its input until block `at`, then panics.
 struct Panics {

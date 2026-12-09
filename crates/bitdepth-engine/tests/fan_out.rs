@@ -2,21 +2,16 @@
 //! task runs once, idle workers help, concurrent and nested fan-outs
 //! finish, nothing allocates, and output matches serial bit for bit.
 
-mod common;
-
 use std::collections::HashSet;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc;
 use std::time::Duration;
 
-use assert_no_alloc::{assert_no_alloc, AllocDisabler};
+use crate::common::{Fan, Noise};
+use assert_no_alloc::assert_no_alloc;
 use bitdepth_engine::{
     AudioEngine, Engine, EngineConfig, EngineHandle, ExecMode, Gain, GraphDesc, NodeId,
 };
-use common::{Fan, Noise};
-
-#[global_allocator]
-static A: AllocDisabler = AllocDisabler;
 
 const PARALLEL: [ExecMode; 2] = [
     ExecMode::Parallel { workers: 4 },

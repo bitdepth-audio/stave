@@ -2,16 +2,14 @@
 //! re-prepares processors, resizes buffers and reaches later compiles;
 //! `rehook` re-runs the worker start hook on every worker.
 
-mod common;
-
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+use crate::common::{render, thread_tag, Fan, Noise};
 use bitdepth_engine::{
     Engine, EngineConfig, ExecMode, GraphDesc, NodeId, ProcessContext, Processor, ThreadHooks,
 };
-use common::{render, thread_tag, Fan, Noise};
 
 /// What a `Watch` saw: every `prepare` and the largest block.
 #[derive(Default)]

@@ -1,15 +1,13 @@
 //! Idle-skip, events, transport and meters.
 
-mod common;
-
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 
+use crate::common::{render, Clip, Probe, Silence};
 use bitdepth_engine::{
     Engine, EngineConfig, Event, EventKind, Gain, GraphDesc, NodeId, ProcessContext, Processor,
     TransportCommand,
 };
-use common::{render, Clip, Probe, Silence};
 
 #[test]
 fn silent_chain_is_skipped_until_events() {

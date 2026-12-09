@@ -1,14 +1,12 @@
 //! End to end: a gain automated by a ramp lane, fed a constant 1.0 over
 //! a running transport, outputs the sample-accurate ramp.
 
-mod common;
-
+use crate::common::{render, AutoGain};
 use bitdepth_engine::automation::{Lane, Point};
 use bitdepth_engine::{
     Engine, EngineConfig, Event, EventKind, Gain, GraphDesc, NodeId, ProcessContext, Processor,
     TransportCommand,
 };
-use common::{render, AutoGain};
 
 /// Outputs 1.0 on every channel.
 struct Ones;

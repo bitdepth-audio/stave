@@ -1,9 +1,7 @@
 //! Parallel output equals serial output bit for bit on random graphs.
 
-mod common;
-
+use crate::common::{Latent, Noise, OnePole};
 use bitdepth_engine::{Engine, EngineConfig, ExecMode, Gain, GraphDesc, NodeId};
-use common::{Latent, Noise, OnePole};
 
 struct Rng(u64);
 

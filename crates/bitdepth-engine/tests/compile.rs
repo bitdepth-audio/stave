@@ -1,12 +1,10 @@
 //! Compiler: cycle rejection (old schedule keeps running), validation, structure.
 
-mod common;
-
+use crate::common::{render, Counter, Noise};
 use bitdepth_engine::{
     compile, CompileEnv, CompileError, Engine, EngineConfig, Gain, GraphDesc, Layout, NodeId,
     SubmitError,
 };
-use common::{render, Counter, Noise};
 
 fn env() -> CompileEnv {
     EngineConfig::new(48_000.0, 64).compile_env()

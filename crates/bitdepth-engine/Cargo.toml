@@ -6,6 +6,7 @@ license = "GPL-3.0-or-later"
 rust-version.workspace = true
 publish = false
 description = "Bitdepth DAW real-time audio engine: graph compiler, executor, PDC"
+autotests = false
 
 [dependencies]
 crossbeam-queue = "0.3"
@@ -33,6 +34,16 @@ assert_no_alloc = "1.1"
 [[bin]]
 name = "bitdepth-bench"
 path = "src/bin/bitdepth-bench/main.rs"
+
+# One test binary (tests/it.rs names each file as a module).
+[[test]]
+name = "it"
+path = "tests/it.rs"
+
+# Its global allocator counts every thread of the process.
+[[test]]
+name = "no_alloc_workers"
+path = "tests/no_alloc_workers.rs"
 
 [[example]]
 name = "stress"

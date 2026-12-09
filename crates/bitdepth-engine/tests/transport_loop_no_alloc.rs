@@ -2,18 +2,13 @@
 //! wraps inside and across callbacks, events carried over a wrap, loop
 //! changes, automation, serial and parallel.
 
-mod common;
-
-use assert_no_alloc::{assert_no_alloc, AllocDisabler};
+use crate::common::{ramp, AutoGain, Clip};
+use assert_no_alloc::assert_no_alloc;
 use bitdepth_engine::automation::{Lane, Point};
 use bitdepth_engine::{
     AudioEngine, Engine, EngineConfig, Event, EventKind, ExecMode, Gain, GraphDesc, NodeId,
     TransportCommand,
 };
-use common::{ramp, AutoGain, Clip};
-
-#[global_allocator]
-static A: AllocDisabler = AllocDisabler;
 
 fn callbacks(a: &mut AudioEngine, n: usize, buf: &mut [f32]) {
     for i in 0..n {
