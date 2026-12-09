@@ -10,8 +10,6 @@ use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
 
-use super::capture::captures_dir;
-
 /// How a training run is going.
 #[derive(Clone, Debug, Default, Serialize)]
 pub enum TrainState {
@@ -68,7 +66,7 @@ pub fn start_training(
     let name = capture
         .file_name()
         .map_or("model".into(), |n| n.to_string_lossy().into_owned());
-    let out = captures_dir().join(format!("{name}.replica.json"));
+    let out = crate::projects::captures().join(format!("{name}.replica.json"));
     let mut child = Command::new(uv)
         .arg("run")
         .arg("--project")

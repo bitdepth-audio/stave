@@ -49,15 +49,6 @@ pub(super) struct Run {
     analysis: Option<Receiver<Result<(PathBuf, String), String>>>,
 }
 
-/// Where captures are kept.
-pub(crate) fn captures_dir() -> PathBuf {
-    dirs_home().join("Music/Bitdepth/Captures")
-}
-
-fn dirs_home() -> PathBuf {
-    crate::projects::home()
-}
-
 #[cfg(not(target_arch = "wasm32"))]
 fn plan_ir(sr: u32, level_db: f64) -> Result<ir::Plan, String> {
     ir::Plan::new(
@@ -166,7 +157,7 @@ fn analyse(
     rec: &[Vec<f32>],
 ) -> Result<(PathBuf, String), String> {
     let stamp = chrono_stamp();
-    let dir = captures_dir().join(format!("{name} {stamp}"));
+    let dir = crate::projects::captures().join(format!("{name} {stamp}"));
     let (capture, summary) = match kind {
         CaptureKind::Ir => {
             let plan = plan_ir(sr, level_db)?;
