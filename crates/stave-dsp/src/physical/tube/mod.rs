@@ -15,6 +15,7 @@ pub use valve::Valve;
 
 use crate::kernel::denormal;
 use crate::kernel::node::{Stage, Tail};
+use crate::primitives::resonators::{loss_gain, loss_lag, loss_pole};
 use crate::primitives::time::delay::DelayLine;
 use crate::primitives::time::interpolators::{Interpolator, Lagrange3};
 
@@ -348,23 +349,16 @@ impl<I: Interpolator> Waveguide<I> {
         for _ in 0..4 {
             let frac = d.fract();
             let target1 = bore.round_trip_loss(f1) / polar(frac, w1).0;
-            let mut p = 0.0;
-            if wt > 1.5 * w1 {
+            pole = if wt > 1.5 * w1 {
                 let rho = bore.round_trip_loss(wt * fs / core::f64::consts::TAU)
                     / polar(frac, wt).0
                     / target1;
-                if rho < 1.0 {
-                    let r2 = rho * rho;
-                    let beta = (w1.cos() - r2 * wt.cos()) / (r2 - 1.0);
-                    if beta < -1.0 {
-                        p = -beta - (beta * beta - 1.0).sqrt();
-                    }
-                }
-            }
-            pole = p;
-            gain = (target1 * (1.0 - 2.0 * p * w1.cos() + p * p).sqrt() / (1.0 - p)).min(0.999_99);
-            let (s, c) = w1.sin_cos();
-            let lag = (p * s).atan2(1.0 - p * c) / w1;
+                loss_pole(w1, wt, rho)
+            } else {
+                0.0
+            };
+            gain = loss_gain(target1, pole, w1);
+            let lag = loss_lag(pole, w1) / w1;
             let (_, tau) = polar(frac, w1);
             d = (d + trip - lag - (d.floor() + tau)).max(I::NEWER as f64 + 1.0);
         }
