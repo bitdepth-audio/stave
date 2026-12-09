@@ -428,7 +428,13 @@ fn embeds(format: Format) {
     );
     // Let it settle: no repaint pending.
     let paints = |m: &MSG| m.hwnd == plugin && m.message == WM_PAINT;
-    while pump(Duration::from_millis(300), paints) {}
+    let settling = Instant::now();
+    while pump(Duration::from_millis(300), paints) {
+        assert!(
+            settling.elapsed() < Duration::from_secs(10),
+            "the face never stops repainting"
+        );
+    }
     let before = drawn(plugin);
     assert!(
         before.chunks_exact(4).any(|p| p[..3] != before[..3]),

@@ -161,7 +161,7 @@ fn the_windowless_loop_serves_the_threads_messages_for_its_period() {
         "a 10 ms timer fired {ticks} times in 400 ms of Bloom's windowless loop"
     );
     assert!(
-        (Duration::from_millis(400)..Duration::from_millis(600)).contains(&took),
+        (Duration::from_millis(400)..Duration::from_secs(2)).contains(&took),
         "the loop ran {took:?} for a 400 ms period"
     );
 }

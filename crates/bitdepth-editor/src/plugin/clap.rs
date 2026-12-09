@@ -7,7 +7,7 @@
 //!
 //! Plugin-initiated resizes need the host side of `clap.gui`
 //! (`request_resize`), which stave-host does not offer yet: a CLAP
-//! editor keeps the size it opened at.
+//! editor's size changes only with the scale its host says.
 
 use std::cell::Cell;
 use std::ffi::CStr;
