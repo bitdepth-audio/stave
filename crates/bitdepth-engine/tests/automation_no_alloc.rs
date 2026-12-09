@@ -1,4 +1,4 @@
-//! `render`, `value_at` and `Automated::block` never allocate
+//! `render`, `value_at` and `Automated`'s blocks never allocate
 //! (assert_no_alloc), including right after a publish and a jump.
 
 use assert_no_alloc::{assert_no_alloc, AllocDisabler};
@@ -32,17 +32,14 @@ fn reading_never_allocates() {
         tempo: 120.0,
         loop_region: None,
     };
+    let parked = Transport {
+        playing: false,
+        ..t
+    };
     assert_no_alloc(|| {
         assert!(auto.block(&t, 48_000.0, 64).is_some());
-        assert!(auto
-            .block(
-                &Transport {
-                    playing: false,
-                    ..t
-                },
-                48_000.0,
-                64
-            )
-            .is_none());
+        assert!(auto.block(&parked, 48_000.0, 64).is_none());
+        let held = auto.block_or_held(&parked, 48_000.0, 64).expect("held");
+        assert!(held.iter().all(|v| *v == held[0]));
     });
 }

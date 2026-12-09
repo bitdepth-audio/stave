@@ -7,7 +7,7 @@
 //! separate, so automation never un-mutes a track. Every change glides
 //! over ~5 ms, so nothing clicks.
 
-use bitdepth_engine::automation::LaneReader;
+use bitdepth_engine::automation::{Automated, LaneReader};
 use bitdepth_engine::{EventKind, ProcessContext, Processor};
 
 /// How the gain lane's 0…1 maps to linear gain.
@@ -28,37 +28,13 @@ impl Law {
     }
 }
 
-/// An automation lane with its per-block value buffer.
-struct Auto {
-    lane: LaneReader,
-    values: Vec<f32>,
-}
-
-impl Auto {
-    /// This block's values, if the lane drives its parameter now.
-    fn block(&mut self, cx: &ProcessContext, sample_rate: f64) -> Option<&[f32]> {
-        let n = cx.frames;
-        let t = cx.transport;
-        let beat = t.beat(sample_rate);
-        if t.playing {
-            self.lane
-                .render(beat, t.beats_per_frame(sample_rate), &mut self.values[..n])
-                .then_some(&self.values[..n])
-        } else {
-            let v = self.lane.value_at(beat)?;
-            self.values[..n].fill(v);
-            Some(&self.values[..n])
-        }
-    }
-}
-
 pub struct Fader {
     gain: f32,
     pan: f32,
     gate: f32,
     law: Law,
-    gain_lane: Option<Auto>,
-    pan_lane: Option<Auto>,
+    gain_lane: Option<Automated>,
+    pan_lane: Option<Automated>,
     now: [f32; 2],
     coef: f32,
     sample_rate: f64,
@@ -89,14 +65,8 @@ impl Fader {
 
     /// Drive gain (and pan) from automation lanes.
     pub fn automated(mut self, gain: Option<LaneReader>, pan: Option<LaneReader>) -> Self {
-        self.gain_lane = gain.map(|lane| Auto {
-            lane,
-            values: Vec::new(),
-        });
-        self.pan_lane = pan.map(|lane| Auto {
-            lane,
-            values: Vec::new(),
-        });
+        self.gain_lane = gain.map(Automated::new);
+        self.pan_lane = pan.map(Automated::new);
         self
     }
 }
@@ -113,7 +83,7 @@ impl Processor for Fader {
             .into_iter()
             .flatten()
         {
-            a.values = vec![0.0; max_block];
+            a.prepare(max_block);
         }
     }
 
@@ -126,9 +96,15 @@ impl Processor for Fader {
         if n == 0 {
             return;
         }
-        let sr = self.sample_rate;
-        let gains = self.gain_lane.as_mut().and_then(|a| a.block(cx, sr));
-        let pans = self.pan_lane.as_mut().and_then(|a| a.block(cx, sr));
+        let (t, sr) = (cx.transport, self.sample_rate);
+        let gains = self
+            .gain_lane
+            .as_mut()
+            .and_then(|a| a.block_or_held(&t, sr, n));
+        let pans = self
+            .pan_lane
+            .as_mut()
+            .and_then(|a| a.block_or_held(&t, sr, n));
         if gains.is_none() && pans.is_none() && cx.events.is_empty() {
             let target = balance(self.gain * self.gate, self.pan);
             // Fast path: already bit-identical to target on both channels — skip
