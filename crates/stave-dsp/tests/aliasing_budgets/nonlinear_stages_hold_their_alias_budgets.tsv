@@ -1,0 +1,19 @@
+# stage	rate, Hz	audible, dB	full band, dB	ANMR, dB	(the rules and the bless: ../aliasing_budgets.rs)
+Triode (ADAA 1st order, 1x)	44100	-21.8	-21.3	33.9
+Triode (ADAA 1st order, 1x)	48000	-20.2	-20.1	26
+DiodeClipper x10 (Newton, 4x)	44100	-43.3	-39.2	-9.5
+DiodeClipper x10 (Newton, 4x)	48000	-38	-38	-15.1
+SmoothSat (drive 1.6, 4x)	44100	-103.3	-103.3	-52.6
+SmoothSat (drive 1.6, 4x)	48000	-99.9	-38.3	-39.7
+CurveStage tanh(6x) (ADAA 1st order, 1x)	44100	-30.4	-30.4	11.3
+CurveStage tanh(6x) (ADAA 1st order, 1x)	48000	-28	-28	-10.7
+Adaa 2nd order tanh(6x) (1x)	44100	-32.1	-32.1	0
+Adaa 2nd order tanh(6x) (1x)	48000	-32.9	-32.9	-2.4
+Ladder (Huovilainen, +12 dB, 4x)	44100	-68.9	-68.9	-70.2
+Ladder (Huovilainen, +12 dB, 4x)	48000	-87.5	-87.5	-69.9
+Ladder (Stinchcombe, +12 dB, 4x)	44100	-64.4	-64.3	-66.6
+Ladder (Stinchcombe, +12 dB, 4x)	48000	-84.9	-84.9	-63
+SallenKey (+12 dB, 4x)	44100	-95.9	-61.9	-65.8
+SallenKey (+12 dB, 4x)	48000	-100.6	-89.3	-72.8
+Korg35 (+12 dB, 2x)	44100	-79.6	-79.6	-73.6
+Korg35 (+12 dB, 2x)	48000	-82.9	-82.9	-73.1

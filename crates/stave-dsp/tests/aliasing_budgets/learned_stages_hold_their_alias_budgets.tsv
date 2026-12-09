@@ -1,0 +1,25 @@
+# stage	rate, Hz	audible, dB	full band, dB	ANMR, dB	(the rules and the bless: ../aliasing_budgets.rs)
+WaveNet standard (fixture)	44100	-32.2	-14.3	-10.3
+WaveNet standard (fixture)	48000	-31.7	-13.6	-16.2
+WaveNet packed (fixture)	44100	-18.6	-17	30.3
+WaveNet packed (fixture)	48000	-19.5	-16.1	25.3
+WaveNet mixed (fixture)	44100	-5.2	-5.2	46.5
+WaveNet mixed (fixture)	48000	-5.4	-5	43.2
+Slimmable WaveNet, 1 of 4 channels (fixture)	44100	-50.8	-17.3	-42.2
+Slimmable WaveNet, 1 of 4 channels (fixture)	48000	-51.1	-17.8	-41.8
+Slimmable WaveNet, 4 of 4 channels (fixture)	44100	-39.3	-19.2	-48.1
+Slimmable WaveNet, 4 of 4 channels (fixture)	48000	-34.7	-20.8	-48
+LSTM 2 x 5 (fixture)	44100	-43	-29.6	-40
+LSTM 2 x 5 (fixture)	48000	-43.4	-32.5	-39.9
+GRU 2 x 4 (fixture)	44100	-32.4	-18.8	-36.9
+GRU 2 x 4 (fixture)	48000	-35.3	-19.9	-36.3
+WaveNet NAM standard (random, ±0.125)	44100	-72.4	-59	-39.7
+WaveNet NAM standard (random, ±0.125)	48000	-73.4	-66.8	-39.4
+LSTM 1 x 16 (random)	44100	-44.7	-16.7	-50.9
+LSTM 1 x 16 (random)	48000	-47	-17.1	-50.2
+GRU 1 x 16 (random)	44100	-46.9	-23.5	-38.7
+GRU 1 x 16 (random)	48000	-48.9	-24.3	-38.2
+LSTM 2 x 5 (fixture), 48 kHz, Interpolated	44100	-41.5	-25.7	-40
+GRU 2 x 4 (fixture), 48 kHz, Interpolated	44100	-30.9	-23.1	-34.1
+LSTM 1 x 16 (random), 48 kHz, Interpolated	44100	-46.3	-18.4	-50
+GRU 1 x 16 (random), 48 kHz, Interpolated	44100	-46.9	-24.8	-37.6

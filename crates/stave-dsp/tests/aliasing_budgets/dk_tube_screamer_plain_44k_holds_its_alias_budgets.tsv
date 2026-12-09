@@ -1,0 +1,4 @@
+# stage	rate, Hz	audible, dB	full band, dB	ANMR, dB	(the rules and the bless: ../aliasing_budgets.rs)
+Circuit<Dk> tube screamer 1x	44100	-13.7	-13.6	51.1
+Circuit<Dk> tube screamer 2x	44100	-25.7	-25.5	21.7
+Circuit<Dk> tube screamer 4x	44100	-32.1	-28.6	10.2

@@ -1,0 +1,4 @@
+# stage	rate, Hz	audible, dB	full band, dB	ANMR, dB	(the rules and the bless: ../aliasing_budgets.rs)
+Circuit<Dk> fuzz face 1x ADAA	48000	-8.3	-3.5	49.1
+Circuit<Dk> fuzz face 2x ADAA	48000	-17	-9	39.3
+Circuit<Dk> fuzz face 4x ADAA	48000	-23	-9.3	37.5

@@ -1,0 +1,4 @@
+# stage	rate, Hz	audible, dB	full band, dB	ANMR, dB	(the rules and the bless: ../aliasing_budgets.rs)
+DiodeClipper x10 (WDF) 1x	48000	-9	-9	49.9
+DiodeClipper x10 (WDF) 2x	48000	-23.4	-23.4	14.6
+DiodeClipper x10 (WDF) 4x	48000	-38	-38	-24.5
