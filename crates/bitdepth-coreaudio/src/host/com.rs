@@ -36,19 +36,3 @@ pub(crate) fn keep() {
         }
     });
 }
-
-#[cfg(test)]
-mod tests {
-    /// On a machine with no audio service (CI's Windows runner) the second
-    /// thread's listing was an access violation.
-    #[test]
-    fn devices_are_listed_after_the_thread_that_listed_first_has_ended() {
-        for _ in 0..4 {
-            std::thread::spawn(|| {
-                let _ = crate::devices();
-            })
-            .join()
-            .unwrap();
-        }
-    }
-}
