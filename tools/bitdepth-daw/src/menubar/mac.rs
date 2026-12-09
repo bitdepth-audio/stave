@@ -319,6 +319,7 @@ fn fill_recent(target: &Target, menu: &NSMenu) {
         Command::ClearRecent,
         &Keymap {
             bindings: Vec::new(),
+            chords: crate::keys::Chords::HERE,
         },
     ));
     SHOWN.with(|s| *s.borrow_mut() = recent);

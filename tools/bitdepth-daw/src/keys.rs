@@ -156,13 +156,14 @@ impl Binding {
                 ))
     }
 
-    /// "⌘⇧T" on macOS, "Ctrl+Shift+T" elsewhere.
-    pub fn label(&self) -> String {
+    /// The chord as `chords` writes it.
+    pub fn label(&self, chords: Chords) -> String {
+        let mac = chords == Chords::Mac;
         let key = match self.key {
             Key::Space => "Space".to_string(),
             Key::Comma => ",".to_string(),
             Key::Backspace => {
-                if cfg!(target_os = "macos") {
+                if mac {
                     "⌫".into()
                 } else {
                     "Backspace".into()
@@ -170,7 +171,7 @@ impl Binding {
             }
             k => k.name().to_string(),
         };
-        if cfg!(target_os = "macos") {
+        if mac {
             // The bundled font has ⌘ but not ⇧ or ⌥, so those are spelled out.
             format!(
                 "{}{}{}{key}",
@@ -194,9 +195,27 @@ impl Binding {
     }
 }
 
+/// How a chord is written: "Shift+⌘T" on a Mac, "Ctrl+Shift+T" elsewhere.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Chords {
+    Mac,
+    Other,
+}
+
+impl Chords {
+    /// This platform's.
+    pub const HERE: Chords = if cfg!(target_os = "macos") {
+        Chords::Mac
+    } else {
+        Chords::Other
+    };
+}
+
 #[derive(Debug)]
 pub struct Keymap {
     pub bindings: Vec<Binding>,
+    /// How its chords are written in tooltips and menus.
+    pub chords: Chords,
 }
 
 /// One line of `keymap.json`: a chord and the command it runs.
@@ -276,7 +295,10 @@ impl Keymap {
             }
             bindings.push(b);
         }
-        Ok(Keymap { bindings })
+        Ok(Keymap {
+            bindings,
+            chords: Chords::HERE,
+        })
     }
 
     /// This Mac's keymap: its file's, else the defaults.
@@ -316,14 +338,14 @@ impl Keymap {
     /// `text` with `command`'s chord after it, for a tooltip: "Solo (S)".
     pub fn tip(&self, text: &str, command: Command) -> String {
         match self.binding(command) {
-            Some(b) => format!("{text} ({})", b.label()),
+            Some(b) => format!("{text} ({})", b.label(self.chords)),
             None => text.to_string(),
         }
     }
 
     pub fn label(&self, command: Command) -> String {
         self.binding(command)
-            .map(Binding::label)
+            .map(|b| b.label(self.chords))
             .unwrap_or_default()
     }
 
@@ -400,14 +422,10 @@ mod tests {
             km.pressed(&press(Key::K, Modifiers { shift: true, ..cmd }), false),
             vec![Command::CaptureHardware]
         );
-        assert_eq!(
-            km.label(Command::Chat),
-            if cfg!(target_os = "macos") {
-                "⌘K"
-            } else {
-                "Ctrl+K"
-            }
-        );
+        let chat = km.binding(Command::Chat).unwrap();
+        assert_eq!(chat.label(Chords::Mac), "⌘K");
+        assert_eq!(chat.label(Chords::Other), "Ctrl+K");
+        assert_eq!(km.label(Command::Chat), chat.label(Chords::HERE));
     }
 
     #[test]

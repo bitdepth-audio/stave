@@ -12,7 +12,7 @@ use eframe::egui::{self, Color32, Event, FullOutput, Pos2, Rect, Shape, Stroke, 
 
 use crate::arrange::{self, Arrange};
 use crate::automation::Param;
-use crate::keys::Keymap;
+use crate::keys::{Chords, Keymap};
 use crate::mixer::{self, Mixer};
 use crate::piano::PianoRoll;
 use crate::session::{Clip, Insert, Kind, Monitor, Note, Track};
@@ -151,12 +151,17 @@ fn frame(
     })
 }
 
-/// The kept drawings are the Mac's: a shortcut's label is ⌘T there and
-/// Ctrl+T elsewhere, where the views are still drawn but not compared.
-fn same(name: &str, actual: &str, kept: &str) {
-    if !cfg!(target_os = "macos") {
-        return;
+/// The default keymap with its chords written the Mac's way on every
+/// platform (⌘T, not this platform's Ctrl+T): the kept drawings hold those
+/// labels, and are compared wherever the tests run.
+fn mac_keys() -> Keymap {
+    Keymap {
+        chords: Chords::Mac,
+        ..Keymap::defaults()
     }
+}
+
+fn same(name: &str, actual: &str, kept: &str) {
     assert!(actual == kept, "{name} now draws:\n<<<{name}\n{actual}>>>");
 }
 
@@ -216,7 +221,7 @@ fn the_arrangement_draws_as_kept() {
     let mut s = snapshot(&st);
     s.rec_tracks = vec![1];
     s.selected = Some(2);
-    let (ctx, keys) = (egui::Context::default(), Keymap::defaults());
+    let (ctx, keys) = (egui::Context::default(), mac_keys());
     let mut view = Arrange::default();
     let cx = arrange::Ctx {
         rec_db: -6.0,
@@ -240,7 +245,7 @@ fn the_arrangement_draws_as_kept() {
 fn the_mixer_draws_as_kept() {
     let st = session();
     let s = snapshot(&st);
-    let (ctx, keys) = (egui::Context::default(), Keymap::defaults());
+    let (ctx, keys) = (egui::Context::default(), mac_keys());
     let mut view = Mixer::default();
     view.show_io = true;
     let mut show = |time: f64, events: Vec<Event>, meters: Meters| {
@@ -284,7 +289,7 @@ fn the_top_bar_draws_as_kept() {
     let mut s = snapshot(&st);
     s.transport.metronome = true;
     s.auto_arm = true;
-    let (ctx, keys) = (egui::Context::default(), Keymap::defaults());
+    let (ctx, keys) = (egui::Context::default(), mac_keys());
     let mut view = TopBar::default();
     let f = frame(&ctx, [960.0, 30.0], 1.0, Vec::new(), |ui| {
         view.show(ui, &s, &st, &keys);
@@ -296,7 +301,7 @@ fn the_top_bar_draws_as_kept() {
 fn the_piano_roll_draws_as_kept() {
     let st = session();
     let s = snapshot(&st);
-    let (ctx, keys) = (egui::Context::default(), Keymap::defaults());
+    let (ctx, keys) = (egui::Context::default(), mac_keys());
     let mut view = PianoRoll::default();
     view.open(5);
     let f = frame(&ctx, [960.0, 300.0], 1.0, Vec::new(), |ui| {
