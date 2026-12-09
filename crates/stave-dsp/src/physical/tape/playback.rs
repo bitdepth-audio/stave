@@ -2,7 +2,7 @@
 
 use super::PlayHead;
 use crate::kernel::node::{Stage, Tail};
-use crate::primitives::spectral::{Complex, Fft};
+use crate::primitives::spectral::{Complex, Fft, Window};
 use crate::primitives::time::history::History;
 
 /// The filter's span: 10.7 ms each side of its centre at every rate,
@@ -138,7 +138,8 @@ impl Playback {
                 let centre = (n - 1) / 2;
                 for j in 0..n {
                     let h = self.work[(j + m - centre) % m].re * scale;
-                    self.taps[n - 1 - j] = h * blackman(j, n);
+                    self.taps[n - 1 - j] =
+                        h * Window::Blackman.at(j as f64 - centre as f64, centre as f64);
                 }
             }
             Phase::Minimum => {
@@ -166,7 +167,7 @@ impl Playback {
                 for j in 0..n {
                     // The decaying half of a window twice as long.
                     let h = self.work[j].re * scale;
-                    self.taps[n - 1 - j] = h * blackman(n + j, 2 * n);
+                    self.taps[n - 1 - j] = h * Window::Blackman.at(j as f64 + 0.5, n as f64 - 0.5);
                 }
             }
         }
@@ -187,12 +188,6 @@ pub(super) fn dot(a: &[f64], b: &[f64]) -> f64 {
     }
     let tail: f64 = ra.iter().zip(rb).map(|(x, y)| x * y).sum();
     ((sums[0] + sums[4]) + (sums[1] + sums[5])) + ((sums[2] + sums[6]) + (sums[3] + sums[7])) + tail
-}
-
-/// Blackman window point `j` of `n`.
-fn blackman(j: usize, n: usize) -> f64 {
-    let x = std::f64::consts::TAU * j as f64 / (n - 1) as f64;
-    0.42 - 0.5 * x.cos() + 0.08 * (2.0 * x).cos()
 }
 
 /// Chowdhury eq. 13 at `hz`.
@@ -238,40 +233,5 @@ impl Stage for Playback {
     }
     fn tail(&self) -> Tail {
         Tail::Samples(self.len as u32)
-    }
-}
-
-#[cfg(test)]
-mod dedupe_proof {
-    use super::*;
-    use crate::primitives::spectral::Window;
-
-    #[test]
-    fn window_blackman_against_the_inline_ones() {
-        let (mut differing, mut worst, mut total) = (0, 0.0f64, 0);
-        let mut both = |a: f64, b: f64| {
-            total += 1;
-            if a.to_bits() != b.to_bits() {
-                differing += 1;
-                worst = worst.max((a - b).abs());
-            }
-        };
-        for n in (3..4_000).step_by(2) {
-            // Linear phase and the spacing loss: the symmetric window.
-            let symmetric = Window::Blackman.symmetric(n);
-            for (j, w) in symmetric.iter().enumerate() {
-                both(blackman(j, n), *w);
-            }
-            // Minimum phase: the decaying half of a window twice as long.
-            let m = (2 * n - 1) as f64 / 2.0;
-            for j in 0..n {
-                both(
-                    blackman(n + j, 2 * n),
-                    Window::Blackman.at((n + j) as f64 - m, m),
-                );
-            }
-        }
-        println!("DEDUPE tape Blackman: {differing} of {total} points differ, worst {worst:e}");
-        assert!(worst < 1e-12);
     }
 }

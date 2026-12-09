@@ -77,7 +77,7 @@ impl Window {
             Window::Rectangular => 1.0,
             Window::Hann => 0.5 - 0.5 * c(1.0),
             Window::Hamming => 0.54 - 0.46 * c(1.0),
-            Window::Blackman => 0.42 - 0.5 * c(1.0) + 0.08 * c(2.0),
+            Window::Blackman => sinc::blackman(k, m),
             Window::SqrtHann => (0.5 - 0.5 * c(1.0)).max(0.0).sqrt(),
             Window::Kaiser { beta } => sinc::kaiser(beta, k, m),
         }

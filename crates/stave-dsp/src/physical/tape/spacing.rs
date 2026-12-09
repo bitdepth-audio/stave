@@ -6,6 +6,7 @@ use super::Machine;
 use crate::kernel::node::{Stage, Tail};
 use crate::primitives::control::drift::Wiener;
 use crate::primitives::random::SplitMix64;
+use crate::primitives::spectral::Window;
 use crate::primitives::time::history::History;
 
 /// The filter's half span: 5 ms at every rate (the spacing loss's kernel
@@ -418,12 +419,7 @@ impl Stage for Spacing {
         let half = (self.rate * HALF_SPAN_S).round() as usize;
         let n = 2 * half + 1;
         if n != self.window.len() {
-            self.window = (0..n)
-                .map(|j| {
-                    let x = std::f64::consts::TAU * j as f64 / (n - 1) as f64;
-                    0.42 - 0.5 * x.cos() + 0.08 * (2.0 * x).cos()
-                })
-                .collect();
+            self.window = Window::Blackman.symmetric(n);
             self.history = History::new(n);
             self.from = vec![0.0; n];
             self.to = vec![0.0; n];
