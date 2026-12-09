@@ -25,7 +25,10 @@
 //!   mixer and the hardware behind either host are not included: cpal
 //!   does not report them.
 //! - **Timestamps.** `sample_time` counts frames since the stream
-//!   opened; `host_time` is nanoseconds since then, not Mach ticks.
+//!   opened. `host_time` is when the callback was given the device
+//!   block, moved on by each piece's place in the block; the output's
+//!   adds the delay the host reports. The input's is the callback's:
+//!   the bridge does not carry capture times across.
 //! - **Loss.** A stream reports its device gone when the host's stream
 //!   reports an error it does not recover from. The watcher compares the
 //!   device list every two seconds. A rate change made elsewhere is not
@@ -43,6 +46,7 @@ mod bridge;
 mod com;
 mod device_watcher;
 mod devices;
+mod host_time;
 mod negotiate;
 mod realtime;
 mod registry;
@@ -54,5 +58,6 @@ mod stream;
 pub use crate::no_workgroup::{set_time_constraint, JoinToken, Workgroup};
 pub use device_watcher::DeviceWatcher;
 pub use devices::{default_device, device_alive, devices};
+pub use host_time::{host_time_now, host_time_to_nanos};
 pub use realtime::{current_worker_status, set_realtime_policy};
 pub use stream::Stream;

@@ -4,6 +4,7 @@ use super::aggregate::{windows, Aggregate, Windows};
 use super::devices::{buffer_range, device_info};
 use super::ffi::hal::*;
 use super::format::ensure_float32;
+use super::host_time::host_time_now;
 use super::io_proc::{drop_state, io_proc, IoState};
 use super::latency_query::direction_latency;
 use super::listener::{hal_notifications_on_own_thread, PropertyListener};
@@ -83,6 +84,9 @@ impl Stream {
         F: FnMut(&mut IoContext) + Send + 'static,
     {
         hal_notifications_on_own_thread();
+        // The IOProc converts its timestamps; the first conversion asks
+        // the kernel for the timebase, so it happens here.
+        host_time_now();
         let out = require(device_info(config.output)?, false)?;
         let input = match config.input {
             None => None,

@@ -18,11 +18,12 @@ crossbeam-queue = "0.3"
 [target.'cfg(any(windows, target_os = "linux"))'.dependencies]
 cpal = "0.15"
 
-# MMCSS, which makes the stream and worker threads realtime on Windows.
+# MMCSS, which makes the stream and worker threads realtime on Windows,
+# and the performance counter, which is its host clock.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_Threading"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_Performance", "Win32_System_Threading"] }
 
-# pthread scheduling, the same on Linux.
+# pthread scheduling and CLOCK_MONOTONIC, the same on Linux.
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = { workspace = true }
 

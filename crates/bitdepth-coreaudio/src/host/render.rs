@@ -4,6 +4,7 @@
 //! first block, where the thread asks for realtime priority.
 
 use super::bridge::Reader;
+use super::host_time::host_time_now;
 use super::realtime;
 use super::shared::Shared;
 use crate::io_context::{IoContext, Timestamp};
@@ -24,7 +25,6 @@ pub(crate) struct Render<F> {
     pub(crate) rate: f64,
     /// Frames rendered since the stream opened.
     pub(crate) position: u64,
-    pub(crate) opened: Instant,
     /// The stream thread has asked for realtime priority.
     pub(crate) raised: bool,
 }
@@ -67,7 +67,7 @@ impl<F: FnMut(&mut IoContext) + Send> Render<F> {
         if let Some(reader) = &mut self.reader {
             reader.begin_block(data.len() / channels, shared);
         }
-        let host_time = began.duration_since(self.opened).as_nanos() as u64;
+        let (block_time, block_position) = (host_time_now(), self.position);
 
         for piece in data.chunks_mut(self.block * channels) {
             let frames = piece.len() / channels;
@@ -79,13 +79,15 @@ impl<F: FnMut(&mut IoContext) + Send> Render<F> {
                 Some(reader) => reader.read(&mut self.input, frames, shared),
                 None => self.input.clear(frames),
             }
+            // Each piece is stamped where it lies in the device block.
+            let into_block = (self.position - block_position) as f64 / self.rate;
             let now = Timestamp {
                 sample_time: self.position as f64,
-                host_time,
+                host_time: block_time + (into_block * 1e9) as u64,
             };
             let played = Timestamp {
                 sample_time: now.sample_time + delay * self.rate,
-                host_time: host_time + (delay * 1e9) as u64,
+                host_time: now.host_time + (delay * 1e9) as u64,
             };
             let (input, output) = (&self.input, &mut self.output);
             shared.cycle(&mut self.callback, frames, input, output, now, now, played);
@@ -121,7 +123,6 @@ mod tests {
             // Slow enough that no test block overruns its own duration.
             rate: 1.0,
             position: 0,
-            opened: Instant::now(),
             raised: false,
         }
     }
@@ -147,6 +148,43 @@ mod tests {
         assert_eq!(r.shared.cycles.load(Ordering::Relaxed), 3);
         assert_eq!(r.shared.overloads.load(Ordering::Relaxed), 0);
         assert_eq!(r.position, 10);
+    }
+
+    #[test]
+    fn each_piece_is_stamped_at_its_place_in_the_block_and_the_output_a_delay_later() {
+        let stamps = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let log = stamps.clone();
+        let mut r = render(4, move |io: &mut IoContext| {
+            log.lock()
+                .unwrap()
+                .push((io.now(), io.input_time(), io.output_time()));
+        });
+        r.rate = 1000.0;
+        // Two device blocks of six frames, each played half a second on.
+        let before = host_time_now();
+        r.fill(&mut [0.0f32; 12], 0.5);
+        let between = host_time_now();
+        r.fill(&mut [0.0f32; 12], 0.5);
+        let stamps = stamps.lock().unwrap();
+        let positions: Vec<f64> = stamps.iter().map(|s| s.0.sample_time).collect();
+        assert_eq!(positions, [0.0, 4.0, 6.0, 10.0]);
+        for (now, input, output) in stamps.iter() {
+            assert_eq!(input, now);
+            assert_eq!(output.sample_time, now.sample_time + 500.0);
+            assert_eq!(output.host_time, now.host_time + 500_000_000);
+        }
+        // The first piece is stamped when the block arrived, the second
+        // four frames (4 ms) later.
+        let block = |i: usize| (stamps[i].0.host_time, stamps[i + 1].0.host_time);
+        let (first, second) = block(0);
+        assert!(
+            (before..=between).contains(&first),
+            "{before} {first} {between}"
+        );
+        assert_eq!(second, first + 4_000_000);
+        let (third, fourth) = block(2);
+        assert!(third >= between);
+        assert_eq!(fourth, third + 4_000_000);
     }
 
     /// Refused (a Linux session with no realtime limit) or not, the

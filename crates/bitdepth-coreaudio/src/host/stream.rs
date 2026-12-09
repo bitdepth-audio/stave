@@ -3,6 +3,7 @@
 
 use super::bridge::bridge;
 use super::devices::{default_config, endpoint, failed, ranges, Endpoint};
+use super::host_time::host_time_now;
 use super::negotiate::{self, Request};
 use super::realtime;
 use super::registry;
@@ -131,7 +132,6 @@ where
         reader,
         rate,
         position: 0,
-        opened: Instant::now(),
         raised: false,
     };
     let (lost, device) = (shared.clone(), out.id);
@@ -166,6 +166,9 @@ impl Stream {
     where
         F: FnMut(&mut IoContext) + Send + 'static,
     {
+        // The callbacks read the host clock; its first reading may ask
+        // the system for the counter's frequency, so it happens here.
+        host_time_now();
         let shared = Arc::new(Shared::default());
         let (stop, stopped) = mpsc::channel::<()>();
         let (report, opened) = mpsc::channel();

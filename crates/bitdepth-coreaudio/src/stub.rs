@@ -23,6 +23,17 @@ pub fn current_worker_status() -> Option<WorkerStatus> {
     None
 }
 
+/// No stream ever stamps a cycle here, and some of these targets have
+/// no clock: always 0.
+pub fn host_time_now() -> u64 {
+    0
+}
+
+/// There is no system counter to convert: `ticks` as it is.
+pub fn host_time_to_nanos(ticks: u64) -> u64 {
+    ticks
+}
+
 pub fn devices() -> Result<Vec<DeviceInfo>> {
     Ok(Vec::new())
 }

@@ -3,6 +3,7 @@
 //! allocation, takes no locks, and makes no syscalls beyond the HAL's own.
 
 use super::ffi::hal::*;
+use super::host_time::host_time_to_nanos;
 use crate::interleave::{deinterleave_list, interleave};
 use crate::io_context::{IoContext, Timestamp};
 use crate::planar::Planar;
@@ -65,7 +66,7 @@ fn stamp(t: *const AudioTimeStamp) -> Timestamp {
     let t = unsafe { &*t };
     Timestamp {
         sample_time: t.mSampleTime,
-        host_time: t.mHostTime,
+        host_time: host_time_to_nanos(t.mHostTime),
     }
 }
 
