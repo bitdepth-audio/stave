@@ -217,6 +217,19 @@ fn main_volume_and_balance_are_one_step_a_drag_and_the_limiter_a_step_a_change()
     assert_eq!(test_trace(&st), "|0|", "unchanged");
 }
 
+/// With only a MIDI track armed, Record began the MIDI take before it
+/// found there was no device, and the next Stop recorded it.
+#[test]
+fn record_without_a_device_begins_no_take() {
+    let mut keys = Track::new(1, Kind::Midi, "Keys".into());
+    keys.arm = true;
+    let st = test_shared(vec![keys]);
+    assert!(start_record(&st).unwrap_err().contains("no audio device"));
+    stop(&st);
+    assert_eq!(test_trace(&st), "|0|");
+    assert_eq!(snapshot(&st).can_undo, None);
+}
+
 #[test]
 fn a_channel_strip_is_one_step_a_drag_and_rebuilds_without_a_live_strip() {
     let st = mix();

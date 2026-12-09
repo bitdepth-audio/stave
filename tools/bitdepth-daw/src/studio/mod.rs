@@ -990,6 +990,9 @@ pub fn start_record(st: &Shared) -> Result<(), String> {
     if !audio && !midi {
         return Err("arm a track first (its red dot button)".into());
     }
+    // Nothing begins without a device: a MIDI take begun and left behind
+    // became an empty undo step at the next stop.
+    s.rig()?;
     if audio {
         let ids = s.rig()?.begin_take(&dir, &tracks, &io)?;
         s.rec_tracks = ids;
