@@ -533,6 +533,7 @@ const BUDGETS: &[(&str, f64, f64, f64)] = &[
     ("DcBlocker", 0.055, 1.0, 0.005),
     ("Svf", 0.86, 1.0, 0.005),
     ("LinkwitzRiley4 (lowpass)", 1.476, 1.0, 0.005),
+    ("Crossover3 (150 Hz, 2 kHz)", 0.05, 1.0, 0.005),
     ("Hilbert", 0.05, 1.0, 0.005),
     ("Ladder (Huovilainen)", 1.657, 1.03, 0.005),
     ("Ladder (Stinchcombe)", 1.557, 1.04, 0.005),

@@ -19,9 +19,9 @@ pub(super) fn primitives(out: &mut Vec<Entry>) {
     use stave_dsp::primitives::time::interpolators::{Lagrange3, Sinc, Thiran};
     use stave_dsp::units::SampleRate;
     use stave_dsp::{
-        Adsr, AdsrConfig, Allpass1, Biquad, Comb, Convolver, CurveStage, DcBlocker, DelayAllpass,
-        EnvelopeFollower, EnvelopeTimes, FilterSpec, Hysteresis, ImpulseResponse, Lag, Lfo,
-        LinkwitzRiley4, ModLfo, NonlinearRc, OnePole, Osc, Oversampled, RandomWalk,
+        Adsr, AdsrConfig, Allpass1, Biquad, Comb, Convolver, Crossover3, CurveStage, DcBlocker,
+        DelayAllpass, EnvelopeFollower, EnvelopeTimes, FilterSpec, Hysteresis, ImpulseResponse,
+        Lag, Lfo, LinkwitzRiley4, ModLfo, NonlinearRc, OnePole, Osc, Oversampled, RandomWalk,
         RcClipperConfig, Slew, SmoothSat, SubOctave, Svf, Waveform, Wavetable,
     };
     const F: &str = "primitives";
@@ -41,6 +41,9 @@ pub(super) fn primitives(out: &mut Vec<Entry>) {
     out.push(stage(F, "Svf", Response, || Svf::new(hz(1_000.0), 0.707)));
     out.push(stage(F, "LinkwitzRiley4 (lowpass)", Response, || {
         LinkwitzRiley4::lowpass(hz(2_000.0))
+    }));
+    out.push(stage(F, "Crossover3 (150 Hz, 2 kHz)", Response, || {
+        Crossover3::new(hz(150.0), hz(2_000.0))
     }));
     out.push(stage(F, "Hilbert", Response, Hilbert::default));
     out.push(stage(F, "Ladder (Huovilainen)", Response, || {
