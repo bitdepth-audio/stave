@@ -5,7 +5,7 @@
 
 use super::{LevelMeasure, LevelMeter, Outside, StreamSpec};
 use crate::level::db;
-use crate::window::Window;
+use stave_dsp::kernel::sinc;
 use stave_dsp::primitives::time::history::History;
 
 /// How finely the waveform is reconstructed. The default is BS.1770-4's
@@ -36,25 +36,6 @@ impl TruePeak {
         oversampling: 16,
         half_taps: 32,
     };
-
-    /// Interpolation kernel for the point `fraction` of the way to the
-    /// next sample, normalized to unity DC gain.
-    fn kernel(&self, fraction: f64) -> Vec<f64> {
-        let half = self.half_taps as f64;
-        let taps: Vec<f64> = (0..2 * self.half_taps)
-            .map(|k| {
-                let t = k as f64 - half + 1.0 - fraction;
-                let sinc = if t == 0.0 {
-                    1.0
-                } else {
-                    (std::f64::consts::PI * t).sin() / (std::f64::consts::PI * t)
-                };
-                sinc * Window::Blackman.at((t + half) / (2.0 * half))
-            })
-            .collect();
-        let gain: f64 = taps.iter().sum();
-        taps.into_iter().map(|h| h / gain).collect()
-    }
 }
 
 impl LevelMeasure for TruePeak {
@@ -64,10 +45,14 @@ impl LevelMeasure for TruePeak {
 
     fn meter(&self, stream: &StreamSpec) -> Box<dyn LevelMeter> {
         let taps = 2 * self.half_taps;
+        // BS.1770-4's interpolator, the one stave-dsp's limiter holds
+        // its ceiling with: a kernel per point between two samples.
+        let mut kernels = vec![0.0; self.oversampling.saturating_sub(1) * taps];
+        for (p, kernel) in kernels.chunks_exact_mut(taps.max(1)).enumerate() {
+            sinc::true_peak(kernel, (p + 1) as f64 / self.oversampling as f64);
+        }
         Box::new(TruePeakMeter {
-            kernels: (1..self.oversampling)
-                .flat_map(|p| self.kernel(p as f64 / self.oversampling as f64))
-                .collect(),
+            kernels,
             half_taps: self.half_taps,
             history: vec![History::new(taps); stream.channels],
             outside: stream.outside,
@@ -227,33 +212,5 @@ mod tests {
         let x = [0.0f32, 0.9, -0.3, 0.0];
         let tp = TruePeak::default().measure(&[&x], 48_000.0).unwrap();
         assert!(tp >= db(f64::from(0.9f32)));
-    }
-}
-
-#[cfg(test)]
-mod dedupe_proof {
-    use super::*;
-
-    #[test]
-    fn the_shared_true_peak_kernel_is_the_meters_bit_for_bit() {
-        for (oversampling, half_taps) in [(4, 16), (16, 32), (64, 256), (3, 5), (8, 1)] {
-            let meter = TruePeak {
-                oversampling,
-                half_taps,
-            };
-            for p in 1..oversampling {
-                let fraction = p as f64 / oversampling as f64;
-                let old = meter.kernel(fraction);
-                let mut new = vec![0.0; 2 * half_taps];
-                stave_dsp::kernel::sinc::true_peak(&mut new, fraction);
-                for (k, (a, b)) in old.iter().zip(&new).enumerate() {
-                    assert_eq!(
-                        a.to_bits(),
-                        b.to_bits(),
-                        "{oversampling}x {half_taps} taps, point {p} tap {k}: {a:e} vs {b:e}"
-                    );
-                }
-            }
-        }
     }
 }
