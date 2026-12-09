@@ -24,6 +24,8 @@ pub mod crash;
 pub mod develop;
 pub mod device;
 pub mod dock;
+#[cfg(test)]
+mod drawn_test;
 pub mod export;
 pub mod finder;
 pub mod fonts;

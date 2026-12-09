@@ -1,0 +1,408 @@
+rect 0,0 to 960,560 round 0 fill #00000000 pen none
+line 0,22 to 960,22 pen 1 #232c3eff
+rect 924.76,2 to 952,20 round 2 fill #161d2bff pen none
+text "Clip" at 928.76,5 font Some(Proportional) 10.5 ink #dfe5f0ff
+rect 871.18,2 to 916.76,20 round 2 fill #161d2bff pen none
+text "Devices" at 875.18,5 font Some(Proportional) 10.5 ink #dfe5f0ff
+rect 821.6,2 to 863.18,20 round 2 fill #161d2bff pen none
+text "Effects" at 825.6,5 font Some(Proportional) 10.5 ink #dfe5f0ff
+rect 779.31,2 to 813.6,20 round 2 fill #3c3c3cff pen none
+text "Strip" at 783.31,4 font Some(Proportional) 12.5 ink #b4b4b4ff
+rect 730.31,2 to 765.31,20 round 2 fill #ffb547ff pen none
+text "Mixer" at 734.31,5 font Some(Proportional) 10.5 ink #07090fff
+rect 685.73,2 to 722.31,20 round 2 fill #ffb547ff pen none
+text "Sends" at 689.73,5 font Some(Proportional) 10.5 ink #07090fff
+rect 637.15,2 to 677.73,20 round 2 fill #ffb547ff pen none
+text "Inserts" at 641.15,5 font Some(Proportional) 10.5 ink #07090fff
+rect 605.86,2 to 629.15,20 round 2 fill #ffb547ff pen none
+text "I/O" at 609.86,5 font Some(Proportional) 10.5 ink #07090fff
+text "a refused action" at 8,4 font Some(Proportional) 11.5 ink #ff4d5eff
+rect 0,22 to 112,560 round 0 fill #0e131dff pen none
+rect 0,22 to 112,24 round 0 fill #165b5366 pen none
+text "Guitar" at 5,26.5 font Some(Proportional) 11.5 ink #dfe5f0ff
+text "Audio From" at 6,49 font Some(Proportional) 10.5 ink #7a84a0ff
+rect 6,63 to 105.83,81 round 2 fill #3c3c3cff pen none
+path 89.93,68.85 99.73,68.85 94.83,75.15 closed fill #b4b4b4ff pen none
+text "Default input" at 10,65 font Some(Proportional) 12.5 ink #b4b4b4ff
+text "Monitor" at 6,83 font Some(Proportional) 10.5 ink #7a84a0ff
+rect 6,97 to 23.09,115 round 2 fill #ffb547ff pen none
+text "In" at 10,100 font Some(Proportional) 10.5 ink #07090fff
+rect 25.09,97 to 56.32,115 round 2 fill #161d2bff pen none
+text "Auto" at 29.09,100 font Some(Proportional) 10.5 ink #dfe5f0ff
+rect 58.32,97 to 82.35,115 round 2 fill #161d2bff pen none
+text "Off" at 62.32,100 font Some(Proportional) 10.5 ink #dfe5f0ff
+text "Audio To" at 6,117 font Some(Proportional) 10.5 ink #7a84a0ff
+rect 6,131 to 98,149 round 2 fill #3c3c3cff pen none
+path 82.1,136.85 91.9,136.85 87,143.15 closed fill #b4b4b4ff pen none
+text "Main" at 10,133 font Some(Proportional) 12.5 ink #b4b4b4ff
+line 0,193 to 112,193 pen 1 #232c3eff
+text "Inserts" at 6,198 font Some(Proportional) 10.5 ink #7a84a0ff
+rect 76.86,195 to 108,213 round 2 fill #161d2bff pen none
+text "Print" at 80.86,198 font Some(Proportional) 10.5 ink #dfe5f0ff
+rect 4,215 to 108,233 round 3 fill #04050999 pen none
+circle 13,224 radius 3.5 fill #ffb547ff pen none
+text "Reverb" at 21,218 font Some(Proportional) 11 ink #dfe5f0ff
+rect 4,235 to 108,253 round 3 fill #04050999 pen none
+circle 13,244 radius 3.5 fill #232c3eff pen none
+text "Delay" at 21,238 font Some(Proportional) 11 ink #7a84a0ff
+rect 4,255 to 108,273 round 3 fill #00000000 pen 1 #232c3eff
+text "+" at 52.23,256.5 font Some(Proportional) 13 ink #7a84a0ff
+line 0,279 to 112,279 pen 1 #232c3eff
+text "Sends" at 6,284 font Some(Proportional) 10.5 ink #7a84a0ff
+path 12.05,314.95 11.18,313.89 10.53,312.68 10.13,311.37 10,310 10.13,308.63 10.53,307.32 11.18,306.11 12.05,305.05 13.11,304.18 14.32,303.53 15.63,303.13 17,303 18.37,303.13 19.68,303.53 20.89,304.18 21.95,305.05 22.82,306.11 23.47,307.32 23.87,308.63 24,310 23.87,311.37 23.47,312.68 22.82,313.89 21.95,314.95 fill #00000000 pen 2.5 #232c3eff
+path 12.05,314.95 11.18,313.89 10.53,312.68 10.13,311.37 10,310 10.13,308.63 10.53,307.32 11.18,306.11 12.05,305.05 13.11,304.18 14.32,303.53 15.63,303.13 17,303 18.37,303.13 19.68,303.53 20.89,304.18 21.95,305.05 22.82,306.11 23.47,307.32 23.87,308.63 24,310 23.87,311.37 23.47,312.68 22.82,313.89 21.95,314.95 fill #00000000 pen 2.5 #ffb547ff
+line 17,310 to 21.24,314.24 pen 2 #dfe5f0ff
+text "A" at 13.57,320 font Some(Proportional) 10.5 ink #f472b6ff
+line 0,335 to 112,335 pen 1 #232c3eff
+rect 6,343 to 54,361 round 9 fill #07090fff pen none
+rect 6,343 to 54,361 round 9 fill #00000000 pen 1 #232c3eff
+text "0.0" at 20.9,346 font Some(Monospace) 10.5 ink #dfe5f0ff
+path 22.22,387.78 20.85,386.11 19.84,384.21 19.21,382.15 19,380 19.21,377.85 19.84,375.79 20.85,373.89 22.22,372.22 23.89,370.85 25.79,369.84 27.85,369.21 30,369 32.15,369.21 34.21,369.84 36.11,370.85 37.78,372.22 39.15,373.89 40.16,375.79 40.79,377.85 41,380 40.79,382.15 40.16,384.21 39.15,386.11 37.78,387.78 fill #00000000 pen 2.5 #232c3eff
+line 30,380 to 30,370 pen 2 #dfe5f0ff
+rect 8,504 to 52,530 round 2 fill #a8b0c4ff pen none
+rect 8,504 to 52,530 round 2 fill #00000000 pen 1 #232c3eff
+text "1" at 26.23,509.5 font Some(Proportional) 13 ink #07090fff
+rect 8,534 to 29,552 round 2 fill #5684ffff pen none
+rect 8,534 to 29,552 round 2 fill #00000000 pen 1 #232c3eff
+text "S" at 15.73,537 font Some(Proportional) 11 ink #07090fff
+rect 31,534 to 52,552 round 2 fill #ff4d5eff pen none
+rect 31,534 to 52,552 round 2 fill #00000000 pen 1 #232c3eff
+circle 41.5,543 radius 3.5 fill #07090fff pen none
+rect 72,349 to 82,546 round 1 fill #07090fff pen none
+rect 72,349 to 82,546 round 1 fill #00000000 pen 1 #232c3eff
+rect 73,369.64 to 81,545 round 0 fill #ffb547ff pen none
+text "0" at 88,361.41 font Some(Proportional) 10 ink #7a84a0ff
+text "12" at 88,397.23 font Some(Proportional) 10 ink #7a84a0ff
+text "24" at 88,433.05 font Some(Proportional) 10 ink #7a84a0ff
+text "36" at 88,468.86 font Some(Proportional) 10 ink #7a84a0ff
+text "48" at 88,504.68 font Some(Proportional) 10 ink #7a84a0ff
+text "60" at 88,540.5 font Some(Proportional) 10 ink #7a84a0ff
+path 61,360.91 71,366.91 61,372.91 closed fill #a8b0c4ff pen none
+line 112,22 to 112,560 pen 1 #07090fff
+rect 113,22 to 225,560 round 0 fill #0e131dff pen none
+rect 113,22 to 225,24 round 0 fill #43386466 pen none
+text "Keys" at 118,26.5 font Some(Proportional) 11.5 ink #dfe5f0ff
+text "MIDI From" at 119,49 font Some(Proportional) 10.5 ink #7a84a0ff
+rect 119,63 to 211,81 round 2 fill #3c3c3cff pen none
+path 195.1,68.85 204.9,68.85 200,75.15 closed fill #b4b4b4ff pen none
+text "All Ins" at 123,65 font Some(Proportional) 12.5 ink #b4b4b4ff
+text "Audio To" at 119,83 font Some(Proportional) 10.5 ink #7a84a0ff
+rect 119,97 to 211,115 round 2 fill #3c3c3cff pen none
+path 195.1,102.85 204.9,102.85 200,109.15 closed fill #b4b4b4ff pen none
+text "Main" at 123,99 font Some(Proportional) 12.5 ink #b4b4b4ff
+line 113,193 to 225,193 pen 1 #232c3eff
+text "Inserts" at 119,198 font Some(Proportional) 10.5 ink #7a84a0ff
+rect 117,215 to 221,233 round 3 fill #00000000 pen 1 #232c3eff
+text "+" at 165.23,216.5 font Some(Proportional) 13 ink #7a84a0ff
+line 113,279 to 225,279 pen 1 #232c3eff
+text "Sends" at 119,284 font Some(Proportional) 10.5 ink #7a84a0ff
+path 125.05,314.95 124.18,313.89 123.53,312.68 123.13,311.37 123,310 123.13,308.63 123.53,307.32 124.18,306.11 125.05,305.05 126.11,304.18 127.32,303.53 128.63,303.13 130,303 131.37,303.13 132.68,303.53 133.89,304.18 134.95,305.05 135.82,306.11 136.47,307.32 136.87,308.63 137,310 136.87,311.37 136.47,312.68 135.82,313.89 134.95,314.95 fill #00000000 pen 2.5 #232c3eff
+line 130,310 to 125.76,314.24 pen 2 #dfe5f0ff
+text "A" at 126.57,320 font Some(Proportional) 10.5 ink #863f648c
+line 113,335 to 225,335 pen 1 #232c3eff
+rect 119,343 to 167,361 round 9 fill #07090fff pen none
+rect 119,343 to 167,361 round 9 fill #00000000 pen 1 #232c3eff
+text "0.0" at 133.9,346 font Some(Monospace) 10.5 ink #dfe5f0ff
+path 135.22,387.78 133.85,386.11 132.84,384.21 132.21,382.15 132,380 132.21,377.85 132.84,375.79 133.85,373.89 135.22,372.22 136.89,370.85 138.79,369.84 140.85,369.21 143,369 145.15,369.21 147.21,369.84 149.11,370.85 150.78,372.22 152.15,373.89 153.16,375.79 153.79,377.85 154,380 153.79,382.15 153.16,384.21 152.15,386.11 150.78,387.78 fill #00000000 pen 2.5 #232c3eff
+line 143,380 to 143,370 pen 2 #dfe5f0ff
+rect 121,504 to 165,530 round 2 fill #161d2bff pen none
+rect 121,504 to 165,530 round 2 fill #00000000 pen 1 #232c3eff
+text "2" at 139.23,509.5 font Some(Proportional) 13 ink #7a84a0ff
+rect 121,534 to 142,552 round 2 fill #161d2bff pen none
+rect 121,534 to 142,552 round 2 fill #00000000 pen 1 #232c3eff
+text "S" at 128.73,537 font Some(Proportional) 11 ink #dfe5f0ff
+rect 144,534 to 165,552 round 2 fill #161d2bff pen none
+rect 144,534 to 165,552 round 2 fill #00000000 pen 1 #232c3eff
+circle 154.5,543 radius 3.5 fill #dfe5f0ff pen none
+rect 185,349 to 195,546 round 1 fill #07090fff pen none
+rect 185,349 to 195,546 round 1 fill #00000000 pen 1 #232c3eff
+rect 186,362.18 to 194,545 round 0 fill #ff4d5eff pen none
+text "0" at 201,361.41 font Some(Proportional) 10 ink #7a84a0ff
+text "12" at 201,397.23 font Some(Proportional) 10 ink #7a84a0ff
+text "24" at 201,433.05 font Some(Proportional) 10 ink #7a84a0ff
+text "36" at 201,468.86 font Some(Proportional) 10 ink #7a84a0ff
+text "48" at 201,504.68 font Some(Proportional) 10 ink #7a84a0ff
+text "60" at 201,540.5 font Some(Proportional) 10 ink #7a84a0ff
+path 174,360.91 184,366.91 174,372.91 closed fill #a8b0c4ff pen none
+line 225,22 to 225,560 pen 1 #07090fff
+line 228,22 to 228,560 pen 1 #232c3eff
+rect 232,22 to 344,560 round 0 fill #0e131dff pen none
+rect 232,22 to 344,24 round 0 fill #622e4966 pen none
+text "Verb" at 237,26.5 font Some(Proportional) 11.5 ink #dfe5f0ff
+text "FX Send" at 238,49 font Some(Proportional) 10.5 ink #7a84a0ff
+rect 238,63 to 330,81 round 2 fill #3c3c3cff pen none
+path 314.1,68.85 323.9,68.85 319,75.15 closed fill #b4b4b4ff pen none
+text "None" at 242,65 font Some(Proportional) 12.5 ink #b4b4b4ff
+text "Audio To" at 238,83 font Some(Proportional) 10.5 ink #7a84a0ff
+rect 238,97 to 330,115 round 2 fill #3c3c3cff pen none
+path 314.1,102.85 323.9,102.85 319,109.15 closed fill #b4b4b4ff pen none
+text "Main" at 242,99 font Some(Proportional) 12.5 ink #b4b4b4ff
+line 232,193 to 344,193 pen 1 #232c3eff
+text "Inserts" at 238,198 font Some(Proportional) 10.5 ink #7a84a0ff
+rect 236,215 to 340,233 round 3 fill #00000000 pen 1 #232c3eff
+text "+" at 284.23,216.5 font Some(Proportional) 13 ink #7a84a0ff
+line 232,279 to 344,279 pen 1 #232c3eff
+text "Sends" at 238,284 font Some(Proportional) 10.5 ink #7a84a0ff
+rect 310.86,281 to 340,299 round 2 fill #ffb547ff pen none
+text "Post" at 314.86,284 font Some(Proportional) 10.5 ink #07090fff
+rect 284.99,281 to 308.86,299 round 2 fill #161d2bff pen none
+text "Pre" at 288.99,284 font Some(Proportional) 10.5 ink #dfe5f0ff
+line 232,335 to 344,335 pen 1 #232c3eff
+rect 238,343 to 286,361 round 9 fill #07090fff pen none
+rect 238,343 to 286,361 round 9 fill #00000000 pen 1 #232c3eff
+text "0.0" at 252.9,346 font Some(Monospace) 10.5 ink #dfe5f0ff
+path 254.22,387.78 252.85,386.11 251.84,384.21 251.21,382.15 251,380 251.21,377.85 251.84,375.79 252.85,373.89 254.22,372.22 255.89,370.85 257.79,369.84 259.85,369.21 262,369 264.15,369.21 266.21,369.84 268.11,370.85 269.78,372.22 271.15,373.89 272.16,375.79 272.79,377.85 273,380 272.79,382.15 272.16,384.21 271.15,386.11 269.78,387.78 fill #00000000 pen 2.5 #232c3eff
+line 262,380 to 262,370 pen 2 #dfe5f0ff
+rect 240,504 to 284,530 round 2 fill #a8b0c4ff pen none
+rect 240,504 to 284,530 round 2 fill #00000000 pen 1 #232c3eff
+text "A" at 257.71,509.5 font Some(Proportional) 13 ink #07090fff
+rect 240,534 to 284,552 round 2 fill #161d2bff pen none
+rect 240,534 to 284,552 round 2 fill #00000000 pen 1 #232c3eff
+text "S" at 259.23,537 font Some(Proportional) 11 ink #dfe5f0ff
+rect 304,349 to 314,546 round 1 fill #07090fff pen none
+rect 304,349 to 314,546 round 1 fill #00000000 pen 1 #232c3eff
+rect 305,486.3 to 313,545 round 0 fill #37e3cfff pen none
+text "0" at 320,361.41 font Some(Proportional) 10 ink #7a84a0ff
+text "12" at 320,397.23 font Some(Proportional) 10 ink #7a84a0ff
+text "24" at 320,433.05 font Some(Proportional) 10 ink #7a84a0ff
+text "36" at 320,468.86 font Some(Proportional) 10 ink #7a84a0ff
+text "48" at 320,504.68 font Some(Proportional) 10 ink #7a84a0ff
+text "60" at 320,540.5 font Some(Proportional) 10 ink #7a84a0ff
+path 293,360.91 303,366.91 293,372.91 closed fill #a8b0c4ff pen none
+line 344,22 to 344,560 pen 1 #07090fff
+line 845,22 to 845,560 pen 1 #232c3eff
+rect 848,22 to 960,560 round 0 fill #0e131dff pen none
+text "Main" at 853,26 font Some(Proportional) 11.5 ink #dfe5f0ff
+rect 921,24 to 958,42 round 2 fill #3c3c3cff pen none
+text "Strip" at 926.36,26 font Some(Proportional) 12.5 ink #b4b4b4ff
+text "Main Out" at 854,49 font Some(Proportional) 10.5 ink #7a84a0ff
+rect 854,63 to 930,81 round 2 fill #3c3c3cff pen none
+path 914.1,68.85 923.9,68.85 919,75.15 closed fill #b4b4b4ff pen none
+text "" at 858,65 font Some(Proportional) 12.5 ink #b4b4b4ff
+line 848,193 to 960,193 pen 1 #232c3eff
+text "Limiter" at 854,199 font Some(Proportional) 10.5 ink #7a84a0ff
+rect 854,213 to 886.14,231 round 2 fill #ffb547ff pen none
+text "Limit" at 858,216 font Some(Proportional) 10.5 ink #07090fff
+text "0.0 dB" at 890.14,216 font Some(Proportional) 10.5 ink #7a84a0ff
+line 848,279 to 960,279 pen 1 #232c3eff
+line 848,335 to 960,335 pen 1 #232c3eff
+rect 854,343 to 902,361 round 9 fill #07090fff pen none
+rect 854,343 to 902,361 round 9 fill #00000000 pen 1 #232c3eff
+text "0.0" at 868.9,346 font Some(Monospace) 10.5 ink #dfe5f0ff
+rect 858,480 to 898,510 round 2 fill #a8b0c4ff pen none
+text "Main" at 865.2,488 font Some(Proportional) 12 ink #07090fff
+rect 920,349 to 930,546 round 1 fill #07090fff pen none
+rect 920,349 to 930,546 round 1 fill #00000000 pen 1 #232c3eff
+rect 921,408.64 to 929,545 round 0 fill #37e3cfff pen none
+text "0" at 936,361.41 font Some(Proportional) 10 ink #7a84a0ff
+text "12" at 936,397.23 font Some(Proportional) 10 ink #7a84a0ff
+text "24" at 936,433.05 font Some(Proportional) 10 ink #7a84a0ff
+text "36" at 936,468.86 font Some(Proportional) 10 ink #7a84a0ff
+text "48" at 936,504.68 font Some(Proportional) 10 ink #7a84a0ff
+text "60" at 936,540.5 font Some(Proportional) 10 ink #7a84a0ff
+path 909,360.91 919,366.91 909,372.91 closed fill #a8b0c4ff pen none
+--
+rect 0,0 to 960,560 round 0 fill #00000000 pen none
+line 0,22 to 960,22 pen 1 #232c3eff
+rect 924.76,2 to 952,20 round 2 fill #161d2bff pen none
+text "Clip" at 928.76,5 font Some(Proportional) 10.5 ink #dfe5f0ff
+rect 871.18,2 to 916.76,20 round 2 fill #161d2bff pen none
+text "Devices" at 875.18,5 font Some(Proportional) 10.5 ink #dfe5f0ff
+rect 821.6,2 to 863.18,20 round 2 fill #161d2bff pen none
+text "Effects" at 825.6,5 font Some(Proportional) 10.5 ink #dfe5f0ff
+rect 779.31,2 to 813.6,20 round 2 fill #3c3c3cff pen none
+text "Strip" at 783.31,4 font Some(Proportional) 12.5 ink #b4b4b4ff
+rect 730.31,2 to 765.31,20 round 2 fill #ffb547ff pen none
+text "Mixer" at 734.31,5 font Some(Proportional) 10.5 ink #07090fff
+rect 685.73,2 to 722.31,20 round 2 fill #ffb547ff pen none
+text "Sends" at 689.73,5 font Some(Proportional) 10.5 ink #07090fff
+rect 637.15,2 to 677.73,20 round 2 fill #ffb547ff pen none
+text "Inserts" at 641.15,5 font Some(Proportional) 10.5 ink #07090fff
+rect 605.86,2 to 629.15,20 round 2 fill #ffb547ff pen none
+text "I/O" at 609.86,5 font Some(Proportional) 10.5 ink #07090fff
+text "a refused action" at 8,4 font Some(Proportional) 11.5 ink #ff4d5eff
+rect 0,22 to 112,560 round 0 fill #0e131dff pen none
+rect 0,22 to 112,24 round 0 fill #165b5366 pen none
+text "Guitar" at 5,26.5 font Some(Proportional) 11.5 ink #dfe5f0ff
+text "Audio From" at 6,49 font Some(Proportional) 10.5 ink #7a84a0ff
+rect 6,63 to 105.83,81 round 2 fill #3c3c3cff pen none
+path 89.93,68.85 99.73,68.85 94.83,75.15 closed fill #b4b4b4ff pen none
+text "Default input" at 10,65 font Some(Proportional) 12.5 ink #b4b4b4ff
+text "Monitor" at 6,83 font Some(Proportional) 10.5 ink #7a84a0ff
+rect 6,97 to 23.09,115 round 2 fill #ffb547ff pen none
+text "In" at 10,100 font Some(Proportional) 10.5 ink #07090fff
+rect 25.09,97 to 56.32,115 round 2 fill #161d2bff pen none
+text "Auto" at 29.09,100 font Some(Proportional) 10.5 ink #dfe5f0ff
+rect 58.32,97 to 82.35,115 round 2 fill #161d2bff pen none
+text "Off" at 62.32,100 font Some(Proportional) 10.5 ink #dfe5f0ff
+text "Audio To" at 6,117 font Some(Proportional) 10.5 ink #7a84a0ff
+rect 6,131 to 98,149 round 2 fill #3c3c3cff pen none
+path 82.1,136.85 91.9,136.85 87,143.15 closed fill #b4b4b4ff pen none
+text "Main" at 10,133 font Some(Proportional) 12.5 ink #b4b4b4ff
+line 0,193 to 112,193 pen 1 #232c3eff
+text "Inserts" at 6,198 font Some(Proportional) 10.5 ink #7a84a0ff
+rect 76.86,195 to 108,213 round 2 fill #161d2bff pen none
+text "Print" at 80.86,198 font Some(Proportional) 10.5 ink #dfe5f0ff
+rect 4,215 to 108,233 round 3 fill #04050999 pen none
+circle 13,224 radius 3.5 fill #ffb547ff pen none
+text "Reverb" at 21,218 font Some(Proportional) 11 ink #dfe5f0ff
+line 97.5,220.5 to 104.5,227.5 pen 1.3 #7a84a0ff
+line 97.5,227.5 to 104.5,220.5 pen 1.3 #7a84a0ff
+rect 4,235 to 108,253 round 3 fill #04050999 pen none
+circle 13,244 radius 3.5 fill #232c3eff pen none
+text "Delay" at 21,238 font Some(Proportional) 11 ink #7a84a0ff
+rect 4,255 to 108,273 round 3 fill #00000000 pen 1 #232c3eff
+text "+" at 52.23,256.5 font Some(Proportional) 13 ink #7a84a0ff
+line 0,279 to 112,279 pen 1 #232c3eff
+text "Sends" at 6,284 font Some(Proportional) 10.5 ink #7a84a0ff
+path 12.05,314.95 11.18,313.89 10.53,312.68 10.13,311.37 10,310 10.13,308.63 10.53,307.32 11.18,306.11 12.05,305.05 13.11,304.18 14.32,303.53 15.63,303.13 17,303 18.37,303.13 19.68,303.53 20.89,304.18 21.95,305.05 22.82,306.11 23.47,307.32 23.87,308.63 24,310 23.87,311.37 23.47,312.68 22.82,313.89 21.95,314.95 fill #00000000 pen 2.5 #232c3eff
+path 12.05,314.95 11.18,313.89 10.53,312.68 10.13,311.37 10,310 10.13,308.63 10.53,307.32 11.18,306.11 12.05,305.05 13.11,304.18 14.32,303.53 15.63,303.13 17,303 18.37,303.13 19.68,303.53 20.89,304.18 21.95,305.05 22.82,306.11 23.47,307.32 23.87,308.63 24,310 23.87,311.37 23.47,312.68 22.82,313.89 21.95,314.95 fill #00000000 pen 2.5 #ffb547ff
+line 17,310 to 21.24,314.24 pen 2 #dfe5f0ff
+text "A" at 13.57,320 font Some(Proportional) 10.5 ink #f472b6ff
+line 0,335 to 112,335 pen 1 #232c3eff
+rect 6,343 to 54,361 round 9 fill #07090fff pen none
+rect 6,343 to 54,361 round 9 fill #00000000 pen 1 #232c3eff
+text "0.0" at 20.9,346 font Some(Monospace) 10.5 ink #dfe5f0ff
+path 22.22,387.78 20.85,386.11 19.84,384.21 19.21,382.15 19,380 19.21,377.85 19.84,375.79 20.85,373.89 22.22,372.22 23.89,370.85 25.79,369.84 27.85,369.21 30,369 32.15,369.21 34.21,369.84 36.11,370.85 37.78,372.22 39.15,373.89 40.16,375.79 40.79,377.85 41,380 40.79,382.15 40.16,384.21 39.15,386.11 37.78,387.78 fill #00000000 pen 2.5 #232c3eff
+line 30,380 to 30,370 pen 2 #dfe5f0ff
+rect 8,504 to 52,530 round 2 fill #a8b0c4ff pen none
+rect 8,504 to 52,530 round 2 fill #00000000 pen 1 #232c3eff
+text "1" at 26.23,509.5 font Some(Proportional) 13 ink #07090fff
+rect 8,534 to 29,552 round 2 fill #5684ffff pen none
+rect 8,534 to 29,552 round 2 fill #00000000 pen 1 #232c3eff
+text "S" at 15.73,537 font Some(Proportional) 11 ink #07090fff
+rect 31,534 to 52,552 round 2 fill #ff4d5eff pen none
+rect 31,534 to 52,552 round 2 fill #00000000 pen 1 #232c3eff
+circle 41.5,543 radius 3.5 fill #07090fff pen none
+rect 72,349 to 82,546 round 1 fill #07090fff pen none
+rect 72,349 to 82,546 round 1 fill #00000000 pen 1 #232c3eff
+rect 73,429.34 to 81,545 round 0 fill #37e3cfff pen none
+text "0" at 88,361.41 font Some(Proportional) 10 ink #7a84a0ff
+text "12" at 88,397.23 font Some(Proportional) 10 ink #7a84a0ff
+text "24" at 88,433.05 font Some(Proportional) 10 ink #7a84a0ff
+text "36" at 88,468.86 font Some(Proportional) 10 ink #7a84a0ff
+text "48" at 88,504.68 font Some(Proportional) 10 ink #7a84a0ff
+text "60" at 88,540.5 font Some(Proportional) 10 ink #7a84a0ff
+path 61,360.91 71,366.91 61,372.91 closed fill #a8b0c4ff pen none
+line 112,22 to 112,560 pen 1 #07090fff
+rect 113,22 to 225,560 round 0 fill #0e131dff pen none
+rect 113,22 to 225,24 round 0 fill #43386466 pen none
+text "Keys" at 118,26.5 font Some(Proportional) 11.5 ink #dfe5f0ff
+text "MIDI From" at 119,49 font Some(Proportional) 10.5 ink #7a84a0ff
+rect 119,63 to 211,81 round 2 fill #3c3c3cff pen none
+path 195.1,68.85 204.9,68.85 200,75.15 closed fill #b4b4b4ff pen none
+text "All Ins" at 123,65 font Some(Proportional) 12.5 ink #b4b4b4ff
+text "Audio To" at 119,83 font Some(Proportional) 10.5 ink #7a84a0ff
+rect 119,97 to 211,115 round 2 fill #3c3c3cff pen none
+path 195.1,102.85 204.9,102.85 200,109.15 closed fill #b4b4b4ff pen none
+text "Main" at 123,99 font Some(Proportional) 12.5 ink #b4b4b4ff
+line 113,193 to 225,193 pen 1 #232c3eff
+text "Inserts" at 119,198 font Some(Proportional) 10.5 ink #7a84a0ff
+rect 117,215 to 221,233 round 3 fill #00000000 pen 1 #232c3eff
+text "+" at 165.23,216.5 font Some(Proportional) 13 ink #7a84a0ff
+line 113,279 to 225,279 pen 1 #232c3eff
+text "Sends" at 119,284 font Some(Proportional) 10.5 ink #7a84a0ff
+path 125.05,314.95 124.18,313.89 123.53,312.68 123.13,311.37 123,310 123.13,308.63 123.53,307.32 124.18,306.11 125.05,305.05 126.11,304.18 127.32,303.53 128.63,303.13 130,303 131.37,303.13 132.68,303.53 133.89,304.18 134.95,305.05 135.82,306.11 136.47,307.32 136.87,308.63 137,310 136.87,311.37 136.47,312.68 135.82,313.89 134.95,314.95 fill #00000000 pen 2.5 #232c3eff
+line 130,310 to 125.76,314.24 pen 2 #dfe5f0ff
+text "A" at 126.57,320 font Some(Proportional) 10.5 ink #863f648c
+line 113,335 to 225,335 pen 1 #232c3eff
+rect 119,343 to 167,361 round 9 fill #07090fff pen none
+rect 119,343 to 167,361 round 9 fill #00000000 pen 1 #232c3eff
+text "0.0" at 133.9,346 font Some(Monospace) 10.5 ink #dfe5f0ff
+path 135.22,387.78 133.85,386.11 132.84,384.21 132.21,382.15 132,380 132.21,377.85 132.84,375.79 133.85,373.89 135.22,372.22 136.89,370.85 138.79,369.84 140.85,369.21 143,369 145.15,369.21 147.21,369.84 149.11,370.85 150.78,372.22 152.15,373.89 153.16,375.79 153.79,377.85 154,380 153.79,382.15 153.16,384.21 152.15,386.11 150.78,387.78 fill #00000000 pen 2.5 #232c3eff
+line 143,380 to 143,370 pen 2 #dfe5f0ff
+rect 121,504 to 165,530 round 2 fill #161d2bff pen none
+rect 121,504 to 165,530 round 2 fill #00000000 pen 1 #232c3eff
+text "2" at 139.23,509.5 font Some(Proportional) 13 ink #7a84a0ff
+rect 121,534 to 142,552 round 2 fill #161d2bff pen none
+rect 121,534 to 142,552 round 2 fill #00000000 pen 1 #232c3eff
+text "S" at 128.73,537 font Some(Proportional) 11 ink #dfe5f0ff
+rect 144,534 to 165,552 round 2 fill #161d2bff pen none
+rect 144,534 to 165,552 round 2 fill #00000000 pen 1 #232c3eff
+circle 154.5,543 radius 3.5 fill #dfe5f0ff pen none
+rect 185,349 to 195,546 round 1 fill #07090fff pen none
+rect 185,349 to 195,546 round 1 fill #00000000 pen 1 #232c3eff
+rect 186,421.88 to 194,545 round 0 fill #37e3cfff pen none
+text "0" at 201,361.41 font Some(Proportional) 10 ink #7a84a0ff
+text "12" at 201,397.23 font Some(Proportional) 10 ink #7a84a0ff
+text "24" at 201,433.05 font Some(Proportional) 10 ink #7a84a0ff
+text "36" at 201,468.86 font Some(Proportional) 10 ink #7a84a0ff
+text "48" at 201,504.68 font Some(Proportional) 10 ink #7a84a0ff
+text "60" at 201,540.5 font Some(Proportional) 10 ink #7a84a0ff
+path 174,360.91 184,366.91 174,372.91 closed fill #a8b0c4ff pen none
+line 225,22 to 225,560 pen 1 #07090fff
+line 228,22 to 228,560 pen 1 #232c3eff
+rect 232,22 to 344,560 round 0 fill #0e131dff pen none
+rect 232,22 to 344,24 round 0 fill #622e4966 pen none
+text "Verb" at 237,26.5 font Some(Proportional) 11.5 ink #dfe5f0ff
+text "FX Send" at 238,49 font Some(Proportional) 10.5 ink #7a84a0ff
+rect 238,63 to 330,81 round 2 fill #3c3c3cff pen none
+path 314.1,68.85 323.9,68.85 319,75.15 closed fill #b4b4b4ff pen none
+text "None" at 242,65 font Some(Proportional) 12.5 ink #b4b4b4ff
+text "Audio To" at 238,83 font Some(Proportional) 10.5 ink #7a84a0ff
+rect 238,97 to 330,115 round 2 fill #3c3c3cff pen none
+path 314.1,102.85 323.9,102.85 319,109.15 closed fill #b4b4b4ff pen none
+text "Main" at 242,99 font Some(Proportional) 12.5 ink #b4b4b4ff
+line 232,193 to 344,193 pen 1 #232c3eff
+text "Inserts" at 238,198 font Some(Proportional) 10.5 ink #7a84a0ff
+rect 236,215 to 340,233 round 3 fill #00000000 pen 1 #232c3eff
+text "+" at 284.23,216.5 font Some(Proportional) 13 ink #7a84a0ff
+line 232,279 to 344,279 pen 1 #232c3eff
+text "Sends" at 238,284 font Some(Proportional) 10.5 ink #7a84a0ff
+rect 310.86,281 to 340,299 round 2 fill #ffb547ff pen none
+text "Post" at 314.86,284 font Some(Proportional) 10.5 ink #07090fff
+rect 284.99,281 to 308.86,299 round 2 fill #161d2bff pen none
+text "Pre" at 288.99,284 font Some(Proportional) 10.5 ink #dfe5f0ff
+line 232,335 to 344,335 pen 1 #232c3eff
+rect 238,343 to 286,361 round 9 fill #07090fff pen none
+rect 238,343 to 286,361 round 9 fill #00000000 pen 1 #232c3eff
+text "0.0" at 252.9,346 font Some(Monospace) 10.5 ink #dfe5f0ff
+path 254.22,387.78 252.85,386.11 251.84,384.21 251.21,382.15 251,380 251.21,377.85 251.84,375.79 252.85,373.89 254.22,372.22 255.89,370.85 257.79,369.84 259.85,369.21 262,369 264.15,369.21 266.21,369.84 268.11,370.85 269.78,372.22 271.15,373.89 272.16,375.79 272.79,377.85 273,380 272.79,382.15 272.16,384.21 271.15,386.11 269.78,387.78 fill #00000000 pen 2.5 #232c3eff
+line 262,380 to 262,370 pen 2 #dfe5f0ff
+rect 240,504 to 284,530 round 2 fill #a8b0c4ff pen none
+rect 240,504 to 284,530 round 2 fill #00000000 pen 1 #232c3eff
+text "A" at 257.71,509.5 font Some(Proportional) 13 ink #07090fff
+rect 240,534 to 284,552 round 2 fill #161d2bff pen none
+rect 240,534 to 284,552 round 2 fill #00000000 pen 1 #232c3eff
+text "S" at 259.23,537 font Some(Proportional) 11 ink #dfe5f0ff
+rect 304,349 to 314,546 round 1 fill #07090fff pen none
+rect 304,349 to 314,546 round 1 fill #00000000 pen 1 #232c3eff
+text "0" at 320,361.41 font Some(Proportional) 10 ink #7a84a0ff
+text "12" at 320,397.23 font Some(Proportional) 10 ink #7a84a0ff
+text "24" at 320,433.05 font Some(Proportional) 10 ink #7a84a0ff
+text "36" at 320,468.86 font Some(Proportional) 10 ink #7a84a0ff
+text "48" at 320,504.68 font Some(Proportional) 10 ink #7a84a0ff
+text "60" at 320,540.5 font Some(Proportional) 10 ink #7a84a0ff
+path 293,360.91 303,366.91 293,372.91 closed fill #a8b0c4ff pen none
+line 344,22 to 344,560 pen 1 #07090fff
+line 845,22 to 845,560 pen 1 #232c3eff
+rect 848,22 to 960,560 round 0 fill #0e131dff pen none
+text "Main" at 853,26 font Some(Proportional) 11.5 ink #dfe5f0ff
+rect 921,24 to 958,42 round 2 fill #3c3c3cff pen none
+text "Strip" at 926.36,26 font Some(Proportional) 12.5 ink #b4b4b4ff
+text "Main Out" at 854,49 font Some(Proportional) 10.5 ink #7a84a0ff
+rect 854,63 to 930,81 round 2 fill #3c3c3cff pen none
+path 914.1,68.85 923.9,68.85 919,75.15 closed fill #b4b4b4ff pen none
+text "" at 858,65 font Some(Proportional) 12.5 ink #b4b4b4ff
+line 848,193 to 960,193 pen 1 #232c3eff
+text "Limiter" at 854,199 font Some(Proportional) 10.5 ink #7a84a0ff
+rect 854,213 to 886.14,231 round 2 fill #ffb547ff pen none
+text "Limit" at 858,216 font Some(Proportional) 10.5 ink #07090fff
+text "0.0 dB" at 890.14,216 font Some(Proportional) 10.5 ink #7a84a0ff
+line 848,279 to 960,279 pen 1 #232c3eff
+line 848,335 to 960,335 pen 1 #232c3eff
+rect 854,343 to 902,361 round 9 fill #07090fff pen none
+rect 854,343 to 902,361 round 9 fill #00000000 pen 1 #232c3eff
+text "0.0" at 868.9,346 font Some(Monospace) 10.5 ink #dfe5f0ff
+rect 858,480 to 898,510 round 2 fill #a8b0c4ff pen none
+text "Main" at 865.2,488 font Some(Proportional) 12 ink #07090fff
+rect 920,349 to 930,546 round 1 fill #07090fff pen none
+rect 920,349 to 930,546 round 1 fill #00000000 pen 1 #232c3eff
+rect 921,468.33 to 929,545 round 0 fill #37e3cfff pen none
+text "0" at 936,361.41 font Some(Proportional) 10 ink #7a84a0ff
+text "12" at 936,397.23 font Some(Proportional) 10 ink #7a84a0ff
+text "24" at 936,433.05 font Some(Proportional) 10 ink #7a84a0ff
+text "36" at 936,468.86 font Some(Proportional) 10 ink #7a84a0ff
+text "48" at 936,504.68 font Some(Proportional) 10 ink #7a84a0ff
+text "60" at 936,540.5 font Some(Proportional) 10 ink #7a84a0ff
+path 909,360.91 919,366.91 909,372.91 closed fill #a8b0c4ff pen none
