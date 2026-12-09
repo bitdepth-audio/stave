@@ -2,6 +2,45 @@
 //! page opened (`open`, which returns at once).
 
 use std::path::Path;
+#[cfg(target_arch = "wasm32")]
+use std::path::PathBuf;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub use rfd::FileDialog;
+
+#[cfg(target_arch = "wasm32")]
+pub struct FileDialog;
+
+#[cfg(target_arch = "wasm32")]
+impl FileDialog {
+    pub fn new() -> Self {
+        Self
+    }
+    pub fn set_title(self, _title: &str) -> Self {
+        self
+    }
+    pub fn set_directory<P: AsRef<Path>>(self, _dir: P) -> Self {
+        self
+    }
+    pub fn set_file_name(self, _name: impl Into<String>) -> Self {
+        self
+    }
+    pub fn add_filter(self, _name: &str, _exts: &[&str]) -> Self {
+        self
+    }
+    pub fn pick_folder(self) -> Option<PathBuf> {
+        None
+    }
+    pub fn pick_file(self) -> Option<PathBuf> {
+        None
+    }
+    pub fn pick_files(self) -> Option<Vec<PathBuf>> {
+        None
+    }
+    pub fn save_file(self) -> Option<PathBuf> {
+        None
+    }
+}
 
 fn run(args: &[&std::ffi::OsStr]) -> Result<(), String> {
     std::process::Command::new("open")

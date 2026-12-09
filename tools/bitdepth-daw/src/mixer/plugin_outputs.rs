@@ -4,7 +4,7 @@ use super::controls::{heading, short};
 use super::Mixer;
 use crate::session::{PluginInput, Track};
 use crate::studio::{self, Shared, Snapshot};
-use crate::theme::DIM;
+use crate::theme::{DIM, SMALL};
 use eframe::egui::{self, RichText};
 
 /// Plugin bus zero is the first stereo pair on the instrument's mixer.
@@ -48,8 +48,7 @@ impl Mixer {
                 .to_owned()
         };
         let mut choice = None;
-        let available =
-            track.frozen.is_none() && s.busy != studio::RENDERING && s.busy != "recording";
+        let available = track.frozen.is_none() && !s.activity.blocks_edit();
         ui.add_enabled_ui(available, |ui| {
             egui::ComboBox::from_id_source("from")
                 .width(width - 8.0)
@@ -154,7 +153,7 @@ impl Mixer {
             return;
         }
         heading(ui, "Instrument outs");
-        ui.add_enabled_ui(s.busy.is_empty() && track.frozen.is_none(), |ui| {
+        ui.add_enabled_ui(s.activity.is_idle() && track.frozen.is_none(), |ui| {
             egui::ComboBox::from_id_source("instrument-outputs")
                 .width(width - 8.0)
                 .selected_text(if multi { "Six stereo pairs" } else { "Stereo" })
@@ -190,5 +189,5 @@ impl Mixer {
 
 /// The source stays as an editable MIDI lane when its audio is mixed on destination strips.
 pub(super) fn split_destination(ui: &mut egui::Ui) {
-    ui.label(RichText::new("Output channels").size(10.5).color(DIM));
+    ui.label(RichText::new("Output channels").size(SMALL).color(DIM));
 }

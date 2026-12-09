@@ -4,15 +4,19 @@
 //! on the right (draw, follow, loop) and the machine at the far right
 //! (CPU, sample rate, menu).
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use crate::Instant;
 
 use eframe::egui::{
-    self, pos2, Align, FontId, Layout, Painter, Rect, RichText, Sense, Shape, Stroke, Vec2,
+    self, pos2, Align, Layout, Painter, Rect, RichText, Sense, Shape, Stroke, Vec2,
 };
 
 use crate::keys::{Command, Keymap};
+use crate::menubar::Action::{self, Run};
 use crate::studio::{self, Shared, Snapshot};
 use crate::theme::*;
+use crate::widgets;
 
 pub const HEIGHT: f32 = 30.0;
 const H: f32 = 20.0;
@@ -46,19 +50,20 @@ impl Default for TopBar {
 }
 
 impl TopBar {
-    /// Draw the bar; returns the commands its buttons fired.
+    /// Draw the bar; returns what its buttons and menu asked for, and an
+    /// error to show.
     pub fn show(
         &mut self,
         ui: &mut egui::Ui,
         s: &Snapshot,
         st: &Shared,
         keys: &Keymap,
-    ) -> Vec<Command> {
+    ) -> (Vec<Action>, Option<String>) {
         let mut fired = Vec::new();
         let mut err = None;
         {
             let style = ui.style_mut();
-            style.override_font_id = Some(FontId::monospace(11.5));
+            style.override_font_id = Some(mono(CONTROL));
             style.spacing.button_padding = Vec2::new(7.0, 2.0);
             style.spacing.interact_size.y = H;
             style.spacing.item_spacing = Vec2::new(4.0, 0.0);
@@ -111,7 +116,7 @@ impl TopBar {
             err = studio::set_transport(st, |t| (t.num, t.den) = (n, d)).err();
         }
         if icon(&mut left, t.metronome, AMBER, "Metronome", paint_metronome) {
-            err = studio::set_transport(st, |t| t.metronome = !t.metronome).err();
+            fired.push(Run(Command::ToggleMetronome));
         }
         left.add_space(6.0);
         let mut grid = None;
@@ -141,30 +146,30 @@ impl TopBar {
             pos.center(),
             egui::Align2::CENTER_CENTER,
             format!("{bar:>3}. {beat}. {six}"),
-            FontId::monospace(12.5),
+            mono(NAME),
             FG,
         );
         centre.add_space(4.0);
         if icon(
             &mut centre,
-            s.busy == "playing",
+            s.activity.is_playing(),
             TEAL,
-            "Play / stop (Space)",
+            &keys.tip("Play / stop", Command::PlayStop),
             paint_play,
         ) {
-            fired.push(Command::PlayStop);
+            fired.push(Run(Command::PlayStop));
         }
         if icon(&mut centre, false, FG, "Stop", paint_stop) {
             studio::stop(st);
         }
         if icon(
             &mut centre,
-            s.busy == "recording",
+            s.activity.is_recording(),
             RED,
-            "Record onto armed tracks (R)",
+            &keys.tip("Record onto armed tracks", Command::Record),
             paint_record,
         ) {
-            fired.push(Command::Record);
+            fired.push(Run(Command::Record));
         }
         centre.add_space(4.0);
         if icon(
@@ -174,7 +179,7 @@ impl TopBar {
             "Automation arm: moving a control while playing writes automation (Touch)",
             paint_auto_arm,
         ) {
-            fired.push(Command::AutomationArm);
+            fired.push(Run(Command::AutomationArm));
         }
         if icon(
             &mut centre,
@@ -183,12 +188,12 @@ impl TopBar {
             "Re-enable automation overridden by manual changes",
             paint_reenable,
         ) {
-            fired.push(Command::ReenableAutomation);
+            fired.push(Run(Command::ReenableAutomation));
         }
 
         // Right: machine at the far edge, then the editing tools.
         let mut right = ui.child_ui(full, Layout::right_to_left(Align::Center));
-        // The menu: projects, the browser, Audio settings (see projects/menu.rs).
+        // The menu: projects, the browser, settings (see projects/menu.rs).
         let menu = egui::Id::new("menu");
         let menu_open = right.memory(|m| m.is_popup_open(menu));
         if icon(
@@ -213,22 +218,18 @@ impl TopBar {
             .color(DIM),
         );
         right.add_space(8.0);
-        let pct = self.cpu.read();
+        let proc_pct = self.cpu.read();
+        let pct = crate::studio::perf::dsp_pct(st);
         right
             .label(RichText::new(format!("{pct:>3.0} %")).color(if pct > 80.0 { RED } else { FG }))
-            .on_hover_text("CPU: this process, % of one core");
+            .on_hover_text(format!("DSP load: {pct:.1}% of audio block period\nProcess CPU: {proc_pct:.1}% (sum across cores)"));
         let (bar_r, _) = right.allocate_exact_size(Vec2::new(4.0, 14.0), Sense::hover());
-        right.painter().rect_filled(bar_r, 1.0, GROUND);
-        let fill = (pct / 100.0).clamp(0.0, 1.0) * bar_r.height();
-        right.painter().rect_filled(
-            Rect::from_min_max(pos2(bar_r.min.x, bar_r.max.y - fill), bar_r.max),
-            1.0,
-            if pct > 80.0 { RED } else { AMBER },
-        );
-        right.label(RichText::new("CPU").color(DIM));
+        let load = if pct > 80.0 { RED } else { AMBER };
+        widgets::bar(right.painter(), bar_r, pct / 100.0, load);
+        right.label(RichText::new("DSP").color(DIM));
         right.add_space(18.0);
         if icon(&mut right, t.looping, AMBER, "Loop", paint_loop) {
-            err = studio::set_transport(st, |t| t.looping = !t.looping).err();
+            fired.push(Run(Command::ToggleLoop));
         }
         if icon(
             &mut right,
@@ -243,17 +244,12 @@ impl TopBar {
             &mut right,
             self.draw,
             AMBER,
-            "Draw mode (B): paint automation steps on the grid",
+            &(keys.tip("Draw mode", Command::DrawMode) + ": paint automation steps on the grid"),
             paint_pencil,
         ) {
-            self.draw = !self.draw;
+            fired.push(Run(Command::DrawMode));
         }
-
-        if let Some(e) = err {
-            ui.ctx()
-                .data_mut(|d| d.insert_temp(egui::Id::new("topbar.error"), e));
-        }
-        fired
+        (fired, err)
     }
 
     /// Tap tempo: the mean of the recent taps' intervals (taps more than
@@ -287,18 +283,10 @@ fn icon(
     tip: &str,
     paint: fn(&Painter, Rect, egui::Color32, bool),
 ) -> bool {
-    let (r, resp) = ui.allocate_exact_size(Vec2::new(26.0, H), Sense::click());
-    let bg = if on {
-        on_col
-    } else if resp.hovered() {
-        HOVER
-    } else {
-        RAISE
-    };
-    ui.painter().rect_filled(r, 3.0, bg);
-    let ink = if on { GROUND } else { FG };
+    let (r, _) = ui.allocate_exact_size(Vec2::new(26.0, H), Sense::hover());
+    let (hit, ink) = widgets::button(ui, r, tip, on, on_col, tip, widgets::Look::TOOL);
     paint(ui.painter(), r.shrink2(Vec2::new(8.0, 5.0)), ink, on);
-    resp.on_hover_text(tip).clicked()
+    hit
 }
 
 fn paint_play(p: &Painter, r: Rect, ink: egui::Color32, _: bool) {
@@ -488,4 +476,9 @@ fn cpu_seconds() -> f64 {
     let ticks =
         |t: FILETIME| (u64::from(t.dwHighDateTime) << 32 | u64::from(t.dwLowDateTime)) as f64;
     (ticks(kernel) + ticks(user)) / 1e7
+}
+
+#[cfg(target_arch = "wasm32")]
+fn cpu_seconds() -> f64 {
+    0.0
 }

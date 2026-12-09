@@ -1,9 +1,7 @@
 //! Recompiles keep processor and delay-line state by NodeId.
 
-mod common;
-
+use crate::common::{self, render, Latent, Noise};
 use bitdepth_engine::{Engine, EngineConfig, Gain, GraphDesc, NodeId};
-use common::{render, Latent, Noise};
 
 #[test]
 fn processor_state_survives_recompile() {

@@ -4,32 +4,38 @@
 //! of each other — one fader drag, one breakpoint drag — are one step.
 //! Undo puts a recorded session back and brings the engine in line.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use crate::Instant;
 
 use super::{Shared, Studio};
-use crate::session::{Tracks, Transport};
+use crate::session::{Session, Transport};
 
 /// Steps kept.
 const DEPTH: usize = 200;
 /// Edits with the same key closer together than this are one step.
 const GESTURE: Duration = Duration::from_millis(1500);
 
-/// Everything an undo step restores.
-#[derive(Clone)]
-pub struct State {
-    tracks: Tracks,
-    transport: Transport,
-    main_db: f32,
-    main_strip: crate::channel_strip::Master,
-    next: u32,
-    next_clip: u32,
+/// How an undo/redo step restores plugin controls and routing.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(super) enum RestorePolicy {
+    /// Diff plugin state and values normally.
+    #[default]
+    Standard,
+    /// Only replay parameter values (knob/automation edits must not rewind opaque blobs).
+    ValuesOnly,
+    /// Scene recall: restore full state whenever opaque state OR values differ.
+    SceneRecall,
+    /// Multi-output layout change: renegotiate plugin buses before restoring state.
+    OutputLayout,
 }
 
 struct Step {
     label: &'static str,
+    policy: RestorePolicy,
     key: Option<u64>,
     at: Instant,
-    state: State,
+    state: Session,
 }
 
 #[derive(Default)]
@@ -56,32 +62,33 @@ pub fn key(parts: impl std::hash::Hash) -> u64 {
 }
 
 impl Studio {
-    fn state(&self) -> State {
-        State {
-            tracks: self.tracks.clone(),
-            transport: self.transport.clone(),
-            main_db: self.main_db,
-            main_strip: self.main_strip,
-            next: self.next,
-            next_clip: self.next_clip,
-        }
-    }
-
     /// Record the session as it is now, before a change called `label`.
     /// A change with the same `key` as the last one, moments later, joins
     /// that step instead.
     pub(super) fn checkpoint(&mut self, label: &'static str, key: Option<u64>) {
+        self.checkpoint_with(label, key, RestorePolicy::Standard);
+    }
+
+    pub(super) fn checkpoint_with(
+        &mut self,
+        label: &'static str,
+        key: Option<u64>,
+        policy: RestorePolicy,
+    ) {
         if let (Some(k), Some(last)) = (key, self.history.undo.last_mut()) {
             if last.key == Some(k) && last.at.elapsed() < GESTURE {
                 last.at = Instant::now();
+                self.trace_step("~");
                 return;
             }
         }
-        let state = self.state();
+        self.trace_step(label);
+        let state = self.session.clone();
         let h = &mut self.history;
         h.redo.clear();
         h.undo.push(Step {
             label,
+            policy,
             key,
             at: Instant::now(),
             state,
@@ -93,11 +100,12 @@ impl Studio {
 
     /// Put `state` back: the session, then the engine (graph, faders,
     /// automation, tempo, metronome, loop) and the file.
-    fn restore(&mut self, state: State, label: &'static str) {
+    fn restore(&mut self, state: Session, policy: RestorePolicy) {
         // The start marker is where you are, not part of the edit.
-        let start = self.transport.start;
+        let start = self.session.transport.start;
         for next in state.tracks.iter().flat_map(|t| &t.inserts) {
             let prior = self
+                .session
                 .tracks
                 .iter()
                 .flat_map(|t| &t.inserts)
@@ -108,27 +116,31 @@ impl Studio {
             // Knob undo follows the same block-boundary path as a live touch.
             // Reloading an older opaque blob here would rewind unrelated controls.
             let values_changed = prior.values != next.values;
-            let full = !matches!(label, "Change effect parameter" | "Record automation")
-                && (prior.state != next.state
-                    || (label == "Recall effects scene" && values_changed));
+            let full = match policy {
+                RestorePolicy::ValuesOnly => false,
+                RestorePolicy::SceneRecall => prior.state != next.state || values_changed,
+                RestorePolicy::Standard | RestorePolicy::OutputLayout => prior.state != next.state,
+            };
             if full || values_changed {
                 *self.history.restore_inserts.entry(next.uid).or_default() |= full;
             }
         }
-        self.tracks = state.tracks;
-        self.transport = Transport {
-            start,
-            ..state.transport
+        // Nor are the controller's knobs: mapping one is not a step, so a
+        // step taken before a mapping must not take the mapping away.
+        let knobs = std::mem::take(&mut self.session.knobs);
+        self.session = Session {
+            transport: Transport {
+                start,
+                ..state.transport
+            },
+            knobs,
+            ..state
         };
-        self.main_db = state.main_db;
-        self.main_strip = state.main_strip;
-        self.next = state.next;
-        self.next_clip = state.next_clip;
         if self
             .selected
-            .is_some_and(|id| !self.tracks.iter().any(|t| t.id == id))
+            .is_some_and(|id| !self.session.tracks.iter().any(|t| t.id == id))
         {
-            self.selected = self.tracks.first().map(|t| t.id);
+            self.selected = self.session.tracks.first().map(|t| t.id);
         }
         self.load_media();
         self.sync_transport();
@@ -147,6 +159,7 @@ impl Studio {
         };
         for (uid, full) in self.history.restore_inserts.drain() {
             let Some(ins) = self
+                .session
                 .tracks
                 .iter()
                 .flat_map(|t| &t.inserts)
@@ -171,12 +184,13 @@ impl Studio {
         }
     }
 
-    pub(super) fn next_history_label(&self, back: bool) -> Option<&'static str> {
-        if back {
-            self.history.can_undo()
+    pub(super) fn next_step(&self, back: bool) -> Option<(&'static str, RestorePolicy)> {
+        let step = if back {
+            self.history.undo.last()
         } else {
-            self.history.can_redo()
-        }
+            self.history.redo.last()
+        }?;
+        Some((step.label, step.policy))
     }
 
     pub(super) fn step(&mut self, back: bool) -> Option<&'static str> {
@@ -186,7 +200,8 @@ impl Studio {
             self.history.redo.pop()
         }?;
         let label = step.label;
-        if output_layout_step(label) {
+        let policy = step.policy;
+        if policy == RestorePolicy::OutputLayout {
             if let Err(e) = self.submit_output_layout(&step.state.tracks) {
                 self.error = Some(e);
                 if back {
@@ -199,34 +214,28 @@ impl Studio {
         }
         let now = Step {
             label,
+            policy,
             key: None,
             at: Instant::now(),
-            state: self.state(),
+            state: self.session.clone(),
         };
         if back {
             self.history.redo.push(now)
         } else {
             self.history.undo.push(now)
         }
-        self.restore(step.state, step.label);
+        self.restore(step.state, policy);
         Some(label)
     }
 }
 
-fn output_layout_step(label: &str) -> bool {
-    matches!(
-        label,
-        "Set up instrument outputs" | "Restore stereo instrument"
-    )
-}
-
 fn step(st: &Shared, back: bool) -> Option<&'static str> {
     let mut s = super::lock(st);
-    if s.busy == "recording" || s.busy == super::RENDERING {
+    if s.activity.blocks_edit() {
         return None;
     }
-    let label = s.next_history_label(back)?;
-    if !output_layout_step(label) || s.plugins.get().is_some() {
+    let (label, policy) = s.next_step(back)?;
+    if policy != RestorePolicy::OutputLayout || s.plugins.get().is_some() {
         return s.step(back);
     }
     let dir = s.dir.clone();
@@ -244,4 +253,31 @@ pub fn undo(st: &Shared) -> Option<&'static str> {
 /// Redo the last undone change.
 pub fn redo(st: &Shared) -> Option<&'static str> {
     step(st, false)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::session::{Kind, Knob, Track};
+    use crate::studio::{knobs, redo, rename, set_knob_ranged, snapshot, test_shared, undo};
+
+    #[test]
+    fn undo_and_redo_keep_a_knob_mapped_since_the_step() {
+        let st = test_shared(vec![Track::new(1, Kind::Audio, "Gtr".into())]);
+        rename(&st, 1, "Bass").unwrap();
+        let knob = Knob {
+            cc: 20,
+            uid: 1,
+            index: 0,
+            fader: true,
+            lo: 0,
+            hi: 1000,
+        };
+        set_knob_ranged(&st, 20, Some(knob)).unwrap();
+        assert!(undo(&st).is_some());
+        assert_eq!(snapshot(&st).tracks[0].name, "Gtr");
+        assert_eq!(knobs(&st), [knob], "mapping a knob is not an undo step");
+        assert!(redo(&st).is_some());
+        assert_eq!(snapshot(&st).tracks[0].name, "Bass");
+        assert_eq!(knobs(&st), [knob]);
+    }
 }

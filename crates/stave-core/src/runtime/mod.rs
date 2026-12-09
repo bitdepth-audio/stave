@@ -42,7 +42,7 @@ pub use claim::{ClaimCell, ClaimGuard};
 pub use erased::{tail_wire, Erased};
 pub use ftz::ScopedFtz;
 pub use gesture::{GestureEvent, GestureQueue};
-pub use metrics::peaks;
+pub use metrics::{input_peaks_and_silent, peaks};
 pub use panic_guard::PanicGuard;
 pub use rest::{fingerprint, inputs_silent, Rest};
 pub use taps::WrapperTaps;
@@ -521,12 +521,16 @@ impl<P: Erased> PluginCell<P> {
         &self,
         max_wait: core::time::Duration,
     ) -> Option<ProcessorGuard<'_, P>> {
-        let deadline = std::time::Instant::now() + max_wait;
+        #[cfg(not(target_arch = "wasm32"))]
+        use std::time::Instant;
+        #[cfg(target_arch = "wasm32")]
+        use web_time::Instant;
+        let deadline = Instant::now() + max_wait;
         loop {
             if let Some(g) = self.try_claim_quiet() {
                 return Some(g);
             }
-            if std::time::Instant::now() >= deadline {
+            if Instant::now() >= deadline {
                 return None;
             }
             std::thread::sleep(core::time::Duration::from_micros(200));
@@ -547,9 +551,10 @@ pub type ProcessorGuard<'a, P> = ClaimGuard<'a, ProcessorState<P>>;
 /// bypass without writing any of it. Keyed on the param flagged
 /// `ParamFlags::bypass` (plain ≥ 0.5 = bypassed, the VST3 convention).
 pub struct BypassGate {
-    /// Delay ring per channel, sized latency + max_frames at prepare.
+    /// Power-of-two delay ring per channel, sized >= (latency + max_frames).next_power_of_two().
     dry: Vec<Vec<f32>>,
     ring_len: usize,
+    mask: usize,
     write: usize,
     latency: usize,
     fade_len: u32,
@@ -569,6 +574,7 @@ impl BypassGate {
         Self {
             dry: Vec::new(),
             ring_len: 0,
+            mask: 0,
             write: 0,
             latency: 0,
             fade_len: 1,
@@ -577,7 +583,7 @@ impl BypassGate {
         }
     }
 
-    /// Non-realtime: size the dry ring and derive the fade length.
+    /// Non-realtime: size the power-of-two dry ring and derive the fade length.
     pub fn prepare(
         &mut self,
         channels: usize,
@@ -586,7 +592,8 @@ impl BypassGate {
         sample_rate: f32,
     ) {
         self.latency = latency;
-        self.ring_len = (latency + max_frames).max(1);
+        self.ring_len = (latency + max_frames).max(1).next_power_of_two();
+        self.mask = self.ring_len - 1;
         self.dry.resize_with(channels, Vec::new);
         for ch in &mut self.dry {
             ch.clear();
@@ -609,27 +616,35 @@ impl BypassGate {
 
     /// Audio thread, BEFORE the plugin runs: capture this block's dry
     /// input (post-staging, so in-place hosts are already disaliased).
+    /// Skipped completely when active (`!bypassed`), settled wet (`fade_pos == 0`),
+    /// and zero-latency (`latency == 0`).
     ///
     /// # Safety
     /// Each non-null pointer in `inputs` must be readable for `frames`.
-    pub unsafe fn feed(&mut self, inputs: &[*mut f32], frames: usize) {
-        if self.dry.is_empty() || self.ring_len == 0 {
+    pub unsafe fn feed(&mut self, bypassed: bool, inputs: &[*mut f32], frames: usize) {
+        if self.dry.is_empty() || self.ring_len == 0 || frames == 0 {
             return;
         }
+        if !bypassed && self.fade_pos == 0 && self.latency == 0 {
+            return;
+        }
+        let take = frames.min(self.ring_len);
+        let skip = frames - take;
+        let first = (self.ring_len - self.write).min(take);
+        let second = take - first;
         for (ci, ring) in self.dry.iter_mut().enumerate() {
             let Some(&src) = inputs.get(ci) else { break };
             if src.is_null() {
                 continue;
             }
-            let mut w = self.write;
-            for f in 0..frames.min(self.ring_len) {
-                // SAFETY: caller contract.
-                ring[w] = unsafe { *src.add(f) };
-                w = (w + 1) % self.ring_len;
+            // SAFETY: caller contract guarantees `src` is readable for `frames` = `skip + take`.
+            let src_slice = unsafe { core::slice::from_raw_parts(src.add(skip), take) };
+            ring[self.write..self.write + first].copy_from_slice(&src_slice[..first]);
+            if second > 0 {
+                ring[..second].copy_from_slice(&src_slice[first..]);
             }
         }
-        // Single write head for all channels; advance once.
-        self.write = (self.write + frames.min(self.ring_len)) % self.ring_len;
+        self.write = (self.write + take) & self.mask;
     }
 
     /// Audio thread, AFTER the plugin runs: crossfade the plugin's
@@ -643,35 +658,71 @@ impl BypassGate {
         // ring_len == 0 means unprepared — dry.is_empty() does NOT:
         // a GENERATOR (0-input instrument) has no dry channels, and
         // its bypassed output is SILENCE, not a no-op.
-        if self.ring_len == 0 {
+        if self.ring_len == 0 || frames == 0 {
             return;
         }
         // Fast path: fully active, no fade in motion.
         if !bypassed && self.fade_pos == 0 {
             return;
         }
-        let read_base =
-            (self.write + self.ring_len - self.latency % self.ring_len - frames.min(self.ring_len))
-                % self.ring_len;
+        let avail = frames.min(self.ring_len);
+        let read_base = self.write.wrapping_sub(self.latency + avail) & self.mask;
+
+        // Settled fully-bypassed fast path: copy dry ring (or silence for generators)
+        // in <= 2 contiguous slices with zero per-sample math.
+        if bypassed && self.fade_pos >= self.fade_len {
+            let first = (self.ring_len - read_base).min(avail);
+            let second = avail - first;
+            for (ci, &dst) in outputs.iter().enumerate() {
+                if dst.is_null() {
+                    continue;
+                }
+                // SAFETY: caller contract guarantees `dst` is writable for `frames`.
+                let out = unsafe { core::slice::from_raw_parts_mut(dst, frames) };
+                if let Some(ring) = self.dry.get(ci) {
+                    out[..first].copy_from_slice(&ring[read_base..read_base + first]);
+                    if second > 0 {
+                        out[first..avail].copy_from_slice(&ring[..second]);
+                    }
+                    if avail < frames {
+                        out[avail..].fill(0.0);
+                    }
+                } else {
+                    out.fill(0.0);
+                }
+            }
+            return;
+        }
+
+        // Crossfade path using 2D rotation recurrence to avoid per-sample sin/cos.
         let mut fade = self.fade_pos;
-        for f in 0..frames.min(self.ring_len) {
-            // Advance the fade toward its target once per frame.
+        let inv_len = 1.0 / self.fade_len as f32;
+        let step_angle = core::f32::consts::FRAC_PI_2 * inv_len;
+        let (dc, ds) = (step_angle.cos(), step_angle.sin());
+        let a0 = (fade as f32 * inv_len) * core::f32::consts::FRAC_PI_2;
+        let (mut wet_g, mut dry_g) = (a0.cos(), a0.sin());
+
+        for f in 0..avail {
             if bypassed && fade < self.fade_len {
                 fade += 1;
+                if fade >= self.fade_len {
+                    (wet_g, dry_g) = (0.0, 1.0);
+                } else {
+                    let nw = wet_g * dc - dry_g * ds;
+                    let nd = dry_g * dc + wet_g * ds;
+                    (wet_g, dry_g) = (nw, nd);
+                }
             } else if !bypassed && fade > 0 {
                 fade -= 1;
+                if fade == 0 {
+                    (wet_g, dry_g) = (1.0, 0.0);
+                } else {
+                    let nw = wet_g * dc + dry_g * ds;
+                    let nd = dry_g * dc - wet_g * ds;
+                    (wet_g, dry_g) = (nw, nd);
+                }
             }
-            let t = fade as f32 / self.fade_len as f32; // 0..1
-                                                        // Equal-power: wet·cos(t·π/2) + dry·sin(t·π/2).
-            let (wet_g, dry_g) = if t <= 0.0 {
-                (1.0, 0.0)
-            } else if t >= 1.0 {
-                (0.0, 1.0)
-            } else {
-                let a = t * core::f32::consts::FRAC_PI_2;
-                (a.cos(), a.sin())
-            };
-            let ri = (read_base + f) % self.ring_len;
+            let ri = (read_base + f) & self.mask;
             // Iterate OUTPUTS: a channel with no dry ring behind it
             // (generators; the upmixed tail of an out>in effect)
             // crossfades against silence.
@@ -684,6 +735,19 @@ impl BypassGate {
                 unsafe {
                     let wet = *dst.add(f);
                     *dst.add(f) = wet * wet_g + dry_s * dry_g;
+                }
+            }
+        }
+        if avail < frames {
+            for (ci, &dst) in outputs.iter().enumerate() {
+                if dst.is_null() {
+                    continue;
+                }
+                // SAFETY: caller contract.
+                let tail =
+                    unsafe { core::slice::from_raw_parts_mut(dst.add(avail), frames - avail) };
+                if bypassed || ci >= self.dry.len() {
+                    tail.fill(0.0);
                 }
             }
         }
@@ -1039,5 +1103,79 @@ mod tests {
         sort_param_changes(&mut changes);
         let order: Vec<(usize, u32)> = changes.iter().map(|c| (c.frame, c.id.0)).collect();
         assert_eq!(order, [(0, 1), (0, 4), (3, 3), (5, 0), (5, 2), (5, 5)]);
+    }
+
+    #[test]
+    fn bypass_gate_handles_oversized_blocks_without_underflow_or_leak() {
+        let mut gate = BypassGate::new();
+        // ring_len = (2 + 4).next_power_of_two() = 8; feed/mix with 12 > 8 frames!
+        gate.prepare(1, 2, 4, 48_000.0);
+        let mut input = [1.0f32; 12];
+        let mut output = [99.0f32; 12];
+        let ins = [input.as_mut_ptr()];
+        let outs = [output.as_mut_ptr()];
+        // SAFETY: `input` and `output` each hold 12 frames.
+        unsafe {
+            gate.feed(true, &ins, 12);
+            gate.mix(true, &outs, 12);
+        }
+        assert_eq!(output[8..], [0.0; 4], "no wet audio leaks past ring_len");
+    }
+
+    #[test]
+    fn bypass_gate_zero_latency_transitions_cleanly() {
+        let mut gate = BypassGate::new();
+        gate.prepare(1, 0, 8, 1000.0); // fade_len = 10 samples
+                                       // First active block skips feed; flip to bypass still captures dry!
+        let mut in0 = [2.0f32; 4];
+        let mut out0 = [10.0f32; 4];
+        // SAFETY: buffers hold 4 frames.
+        unsafe {
+            gate.feed(false, &[in0.as_mut_ptr()], 4);
+            gate.mix(false, &[out0.as_mut_ptr()], 4);
+        }
+        assert_eq!(out0, [10.0; 4]);
+        let mut in1 = [3.0f32; 4];
+        let mut out1 = [20.0f32; 4];
+        // SAFETY: buffers hold 4 frames.
+        unsafe {
+            gate.feed(true, &[in1.as_mut_ptr()], 4);
+            gate.mix(true, &[out1.as_mut_ptr()], 4);
+        }
+        // Crossfade moved toward dry (3.0) without glitching to 0.
+        assert!(out1[3] < 20.0 && out1[3] > 2.9, "got {}", out1[3]);
+        // Completing the remaining 6 samples reaches settled dry (3.0).
+        let mut in2 = [3.0f32; 8];
+        let mut out2 = [20.0f32; 8];
+        // SAFETY: buffers hold 8 frames.
+        unsafe {
+            gate.feed(true, &[in2.as_mut_ptr()], 8);
+            gate.mix(true, &[out2.as_mut_ptr()], 8);
+        }
+        assert!((out2[7] - 3.0).abs() < 1e-6);
+    }
+}
+
+#[cfg(kani)]
+mod proofs {
+    use super::BypassGate;
+
+    #[kani::proof]
+    #[kani::unwind(10)]
+    fn bypass_gate_never_panics_or_underflows() {
+        let mut gate = BypassGate::new();
+        let latency: usize = kani::any();
+        let max_frames: usize = kani::any();
+        let frames: usize = kani::any();
+        let bypassed: bool = kani::any();
+        kani::assume(latency <= 4 && max_frames >= 1 && max_frames <= 4 && frames <= 8);
+        gate.prepare(1, latency, max_frames, 1000.0);
+        let mut inp = [1.0f32; 8];
+        let mut out = [2.0f32; 8];
+        // SAFETY: `inp` and `out` hold 8 >= `frames` samples.
+        unsafe {
+            gate.feed(bypassed, &[inp.as_mut_ptr()], frames);
+            gate.mix(bypassed, &[out.as_mut_ptr()], frames);
+        }
     }
 }

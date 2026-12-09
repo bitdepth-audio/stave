@@ -1,0 +1,57 @@
+//! `bitdepth` — the Bitdepth DAW library (shared between desktop and WebAssembly).
+
+#[cfg(not(target_arch = "wasm32"))]
+pub type Instant = std::time::Instant;
+#[cfg(target_arch = "wasm32")]
+pub type Instant = web_time::Instant;
+
+pub mod about;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod api;
+pub mod app;
+pub mod arrange;
+pub mod audio_clip;
+pub mod automation;
+pub mod browser;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod bundled_plugins;
+pub mod capture_window;
+pub mod channel_strip;
+#[cfg(test)]
+mod channel_strip_test;
+pub mod chat;
+pub mod crash;
+pub mod develop;
+pub mod device;
+pub mod dock;
+#[cfg(test)]
+mod drawn_test;
+pub mod export;
+pub mod finder;
+pub mod fonts;
+pub mod graph;
+pub mod keys;
+pub mod media;
+pub mod menubar;
+pub mod mixer;
+pub mod models;
+pub mod offline;
+pub mod piano;
+pub mod plugin_blurbs;
+pub mod plugins;
+pub mod prefs;
+pub mod processors;
+pub mod projects;
+pub mod quit;
+pub mod rig;
+pub mod safe_mode;
+pub mod session;
+pub mod settings;
+pub mod settings_file;
+pub mod studio;
+pub mod theme;
+pub mod topbar;
+pub mod update;
+#[cfg(target_arch = "wasm32")]
+pub mod web;
+pub mod widgets;

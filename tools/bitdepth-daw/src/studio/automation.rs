@@ -56,25 +56,26 @@ pub fn choices(t: &Track, tracks: &[Track], plugins: &AllLabels) -> Vec<Param> {
 
 impl Studio {
     fn track_mut(&mut self, id: u32) -> Option<&mut Track> {
-        self.tracks.iter_mut().find(|t| t.id == id)
+        self.session.tracks.iter_mut().find(|t| t.id == id)
     }
 
     /// Hand the envelopes to the engine, plugin parameters' included.
     pub(super) fn publish(&mut self) {
-        let tracks = &self.tracks;
+        self.trace_engine("lanes");
+        let tracks = &self.session.tracks;
         if let Some(rig) = self.rig.as_mut() {
             rig.publish(tracks);
         }
         match self.plugins.get() {
             Some(host) => {
                 host.publish(tracks);
-                self.lanes_stale = false;
+                self.dirty.clear(super::DirtyFlags::LANES);
             }
             // The plugins live on the main thread: an edit from the API or
             // MIDI thread could not reach their lanes, and they stayed empty
             // (plugin automation never played). The main thread's poll
             // publishes them.
-            None => self.lanes_stale = true,
+            None => self.dirty.mark(super::DirtyFlags::LANES),
         }
     }
 
@@ -89,8 +90,13 @@ impl Studio {
         {
             Some(i) => i,
             None => {
-                self.checkpoint("Record automation", None);
+                self.checkpoint_with(
+                    "Record automation",
+                    None,
+                    super::history::RestorePolicy::ValuesOnly,
+                );
                 let before = self
+                    .session
                     .tracks
                     .iter()
                     .find(|t| t.id == track)
@@ -134,7 +140,7 @@ impl Studio {
 
     /// Release a touch: glide back to the envelope as it was, and save.
     fn release(&mut self, w: Touch) {
-        let back = self.beat() + GLIDE_BACK * self.transport.tempo / 60.0;
+        let back = self.beat() + GLIDE_BACK * self.session.transport.tempo / 60.0;
         let span = (w.start, w.written.last().map_or(w.start, |b| b.beat));
         let Some(t) = self.track_mut(w.track) else {
             return;
@@ -162,31 +168,35 @@ impl Studio {
 }
 
 /// A control moved to `norm` (0…1): written as automation while armed
-/// and playing; otherwise the manual value, overriding any automation.
-pub fn set_param(st: &Shared, track: u32, param: Param, norm: f32) {
+/// and playing; otherwise the manual value, overriding any automation
+/// (an undo step if that changes anything).
+pub fn set_param(st: &Shared, track: u32, param: Param, norm: f32) -> Result<(), String> {
     let mut s = crate::studio::lock(st);
+    let i = s.track_index(track)?;
     let norm = norm.clamp(0.0, 1.0);
-    if s.auto_arm && !s.busy.is_empty() {
+    if s.auto_arm && s.activity.is_transport() {
         s.write(track, param, norm);
-    } else if s.tracks.iter().any(|t| t.id == track) {
+    } else {
+        let t = &s.session.tracks[i];
+        let plays = |e: &crate::automation::Envelope| e.param == param && e.plays();
+        if t.manual_is(param, norm) && !t.automation.iter().any(plays) {
+            return Ok(());
+        }
         // One drag of a control is one step.
         s.checkpoint(
             "Change parameter",
             Some(super::history::key((track, param))),
         );
-        let t = s.track_mut(track).expect("checked");
+        let t = &mut s.session.tracks[i];
         t.set_manual(param, norm);
-        if let Some(e) = t
-            .automation
-            .iter_mut()
-            .find(|e| e.param == param && e.plays())
-        {
+        if let Some(e) = t.automation.iter_mut().find(|e| plays(e)) {
             e.enabled = false;
         }
         s.save();
         s.publish();
     }
     s.push_faders();
+    Ok(())
 }
 
 /// Called once per frame: touches that did not move since the last call
@@ -206,28 +216,47 @@ pub fn end_frame(st: &Shared) {
 }
 
 /// Replace `param`'s breakpoints (an edit in its lane); it plays again.
-/// Edits with the same `gesture` (one drag) are one undo step.
-pub fn set_envelope(st: &Shared, track: u32, param: Param, points: Vec<Bp>, gesture: Option<u64>) {
+/// An undo step if that changes the envelope; edits with the same
+/// `gesture` (one drag) are one step.
+pub fn set_envelope(
+    st: &Shared,
+    track: u32,
+    param: Param,
+    points: Vec<Bp>,
+    gesture: Option<u64>,
+) -> Result<(), String> {
     let mut s = crate::studio::lock(st);
+    let i = s.track_index(track)?;
+    let mut next = crate::automation::Envelope {
+        param,
+        points,
+        enabled: true,
+    };
+    next.tidy();
+    let unchanged = match s.session.tracks[i].envelope(param) {
+        Some(now) => *now == next,
+        None => next.points.is_empty(),
+    };
+    if unchanged {
+        return Ok(());
+    }
     s.checkpoint("Edit automation", gesture);
-    if let Some(t) = s.track_mut(track) {
-        let e = t.envelope_mut(param);
-        e.points = points;
-        e.enabled = true;
-        e.tidy();
-        if e.points.is_empty() {
-            t.automation.retain(|e| e.param != param);
-        }
+    let t = &mut s.session.tracks[i];
+    if next.points.is_empty() {
+        t.automation.retain(|e| e.param != param);
+    } else {
+        *t.envelope_mut(param) = next;
     }
     s.save();
     s.publish();
+    Ok(())
 }
 
 /// Re-Enable Automation: every overridden envelope plays again.
 pub fn reenable_all(st: &Shared) {
     let mut s = crate::studio::lock(st);
     s.checkpoint("Re-enable automation", None);
-    for t in &mut s.tracks {
+    for t in &mut s.session.tracks {
         if t.automation.iter().all(|e| e.enabled) {
             continue;
         }
@@ -262,7 +291,7 @@ pub fn toggle_lanes(st: &Shared, track: u32) {
 /// Show another lane: the first parameter without one.
 pub fn add_lane(st: &Shared, track: u32) {
     let mut s = crate::studio::lock(st);
-    let all = s.tracks.clone();
+    let all = s.session.tracks.clone();
     let labels = s.plugins.get().map(|h| h.labels()).unwrap_or_default();
     if let Some(t) = s.track_mut(track) {
         if let Some(p) = choices(t, &all, &labels)

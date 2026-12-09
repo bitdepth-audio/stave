@@ -13,7 +13,7 @@
 use std::path::Path;
 use std::sync::{mpsc, Arc};
 
-use eframe::egui::{self, pos2, Align2, FontId, RichText, Sense, Vec2};
+use eframe::egui::{self, pos2, Align2, RichText, Sense, Vec2};
 
 use super::{Browser, Payload};
 use crate::models::meta::GROUPS;
@@ -159,7 +159,7 @@ impl Browser {
                     .on_hover_text("Read .nam and .replica.json files from another folder too")
                     .clicked()
                 {
-                    if let Some(dir) = rfd::FileDialog::new()
+                    if let Some(dir) = crate::finder::FileDialog::new()
                         .set_title("Add a Folder of Amp Models")
                         .pick_folder()
                     {
@@ -199,14 +199,14 @@ impl Browser {
             pos2(rect.left() + 6.0, rect.top() + 9.0),
             Align2::LEFT_CENTER,
             name,
-            FontId::proportional(12.5),
+            sans(NAME),
             if bad { RED } else { FG },
         );
         p.text(
             pos2(rect.left() + 6.0, rect.top() + 23.0),
             Align2::LEFT_CENTER,
             detail,
-            FontId::monospace(10.0),
+            mono(MARK),
             DIM,
         );
         let r = r.on_hover_text(hover);

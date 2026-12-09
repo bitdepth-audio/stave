@@ -65,8 +65,16 @@ impl Tape<'_> {
 fn header(t: &mut Tape, size: usize, kind: u16, frames: u32) -> ClapEventHeader {
     ClapEventHeader {
         size: size as u32,
-        time: if t.byte() < 230 { t.word() % frames.max(1) } else { t.word() },
-        space_id: if t.byte() < 240 { CLAP_CORE_EVENT_SPACE_ID } else { 1 },
+        time: if t.byte() < 230 {
+            t.word() % frames.max(1)
+        } else {
+            t.word()
+        },
+        space_id: if t.byte() < 240 {
+            CLAP_CORE_EVENT_SPACE_ID
+        } else {
+            1
+        },
         r#type: kind,
         flags: 0,
     }
@@ -81,7 +89,16 @@ fn event(t: &mut Tape, frames: u32) -> Ev {
     };
     match t.byte() % 6 {
         k @ 0..=2 => Ev::Note(ClapEventNote {
-            header: header(t, size_of::<ClapEventNote>(), [CLAP_EVENT_NOTE_ON, CLAP_EVENT_NOTE_OFF, CLAP_EVENT_NOTE_CHOKE][k as usize], frames),
+            header: header(
+                t,
+                size_of::<ClapEventNote>(),
+                [
+                    CLAP_EVENT_NOTE_ON,
+                    CLAP_EVENT_NOTE_OFF,
+                    CLAP_EVENT_NOTE_CHOKE,
+                ][k as usize],
+                frames,
+            ),
             note_id: t.word() as i32,
             port_index: t.byte() as i16 - 1,
             channel: t.byte() as i16 - 1,
@@ -89,7 +106,16 @@ fn event(t: &mut Tape, frames: u32) -> Ev {
             velocity: t.float(),
         }),
         k @ 3..=4 => Ev::Param(ClapEventParamValue {
-            header: header(t, size_of::<ClapEventParamValue>(), if k == 3 { CLAP_EVENT_PARAM_VALUE } else { CLAP_EVENT_PARAM_MOD }, frames),
+            header: header(
+                t,
+                size_of::<ClapEventParamValue>(),
+                if k == 3 {
+                    CLAP_EVENT_PARAM_VALUE
+                } else {
+                    CLAP_EVENT_PARAM_MOD
+                },
+                frames,
+            ),
             param_id: id,
             cookie: ptr::null_mut(),
             note_id: -1,
@@ -99,7 +125,12 @@ fn event(t: &mut Tape, frames: u32) -> Ev {
             value: t.float() * 30.0,
         }),
         _ => Ev::Transport(Box::new(ClapEventTransport {
-            header: header(t, size_of::<ClapEventTransport>(), CLAP_EVENT_TRANSPORT, frames),
+            header: header(
+                t,
+                size_of::<ClapEventTransport>(),
+                CLAP_EVENT_TRANSPORT,
+                frames,
+            ),
             flags: t.word(),
             song_pos_beats: i64::from(t.word() as i32),
             song_pos_seconds: i64::from(t.word() as i32),
@@ -123,8 +154,13 @@ fuzz_target!(|bytes: &[u8]| {
     // vtable, called in the order CLAP requires, on live objects.
     unsafe {
         let entry = &stave_tilt_vst3::clap_entry;
-        let factory = (entry.get_factory.unwrap())(CLAP_PLUGIN_FACTORY_ID.as_ptr()).cast::<ClapPluginFactory>();
-        let plugin = ((*factory).create_plugin.unwrap())(factory, ptr::null(), c"com.ryanbahan.stave.tilt".as_ptr());
+        let factory = (entry.get_factory.unwrap())(CLAP_PLUGIN_FACTORY_ID.as_ptr())
+            .cast::<ClapPluginFactory>();
+        let plugin = ((*factory).create_plugin.unwrap())(
+            factory,
+            ptr::null(),
+            c"com.ryanbahan.stave.tilt".as_ptr(),
+        );
         assert!(!plugin.is_null());
         assert!(((*plugin).init.unwrap())(plugin));
         let max = 64u32;
@@ -147,8 +183,20 @@ fuzz_target!(|bytes: &[u8]| {
             let m = max as usize;
             let mut ins = [base, base.add(m)];
             let mut outs = [base.add(2 * m), base.add(3 * m)];
-            let in_buf = ClapAudioBuffer { data32: ins.as_mut_ptr(), data64: ptr::null_mut(), channel_count: 2, latency: 0, constant_mask: 0 };
-            let mut out_buf = ClapAudioBuffer { data32: outs.as_mut_ptr(), data64: ptr::null_mut(), channel_count: 2, latency: 0, constant_mask: 0 };
+            let in_buf = ClapAudioBuffer {
+                data32: ins.as_mut_ptr(),
+                data64: ptr::null_mut(),
+                channel_count: 2,
+                latency: 0,
+                constant_mask: 0,
+            };
+            let mut out_buf = ClapAudioBuffer {
+                data32: outs.as_mut_ptr(),
+                data64: ptr::null_mut(),
+                channel_count: 2,
+                latency: 0,
+                constant_mask: 0,
+            };
             let process = ClapProcess {
                 steady_time: -1,
                 frames_count: frames,
@@ -161,7 +209,10 @@ fuzz_target!(|bytes: &[u8]| {
                 out_events: ptr::null(),
             };
             let status = ((*plugin).process.unwrap())(plugin, &process);
-            assert_ne!(status, CLAP_PROCESS_ERROR, "a block answered with an error (a caught panic?)");
+            assert_ne!(
+                status, CLAP_PROCESS_ERROR,
+                "a block answered with an error (a caught panic?)"
+            );
             let out = &memory[2 * m..2 * m + frames as usize];
             assert!(out.iter().all(|s| s.is_finite()), "non-finite output");
         }

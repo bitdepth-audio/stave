@@ -17,8 +17,8 @@ impl Studio {
         let Some((ti, ci)) = self.find_clip(id) else {
             return false;
         };
-        let tempo = self.transport.tempo;
-        let t = &self.tracks[ti];
+        let tempo = self.session.transport.tempo;
+        let t = &self.session.tracks[ti];
         let a = &t.clips[ci];
         // MIDI clips have no audio to blend.
         if a.is_midi() {
@@ -48,7 +48,7 @@ impl Studio {
         }
         self.checkpoint("Crossfade", None);
         let half_beats = half * tempo / 60.0;
-        let t = &mut self.tracks[ti];
+        let t = &mut self.session.tracks[ti];
         let a = &mut t.clips[ci];
         a.length += half;
         a.fade_out = 2.0 * half;
@@ -104,9 +104,9 @@ mod tests {
             detune: 0,
         };
         t.clips = vec![clip(1, 0.0, 0.0), clip(2, 4.0, 1.0)].into();
-        s.tracks = vec![t].into();
+        s.session.tracks = vec![t].into();
         assert!(s.crossfade(1, 0.02));
-        let (a, b) = (&s.tracks[0].clips[0], &s.tracks[0].clips[1]);
+        let (a, b) = (&s.session.tracks[0].clips[0], &s.session.tracks[0].clips[1]);
         assert!((a.length - 2.01).abs() < 1e-9 && (a.fade_out - 0.02).abs() < 1e-9);
         assert!(
             (b.start - (4.0 - 0.02)).abs() < 1e-9
@@ -135,9 +135,9 @@ mod tests {
             detune: 0,
         };
         t.clips = vec![clip(1, 0.0, 0.0, 2.0, 0.0), clip(2, 4.0, 1.0, 0.0, 2.0)].into();
-        s.tracks = vec![t].into();
+        s.session.tracks = vec![t].into();
         assert!(s.crossfade(1, 0.02));
-        for c in &s.tracks[0].clips {
+        for c in &s.session.tracks[0].clips {
             assert!(
                 c.fade_in + c.fade_out <= c.length + 1e-12,
                 "clip {}: {} + {} > {}",

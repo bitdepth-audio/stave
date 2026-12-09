@@ -5,7 +5,9 @@
 //! selected job's log as it streams.
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use crate::Instant;
 
 use eframe::egui::{self, Color32, RichText};
 
@@ -103,7 +105,7 @@ impl DevelopWindow {
                         self.folder = None;
                     }
                     if ui.button("Choose…").clicked() {
-                        if let Some(dir) = rfd::FileDialog::new()
+                        if let Some(dir) = crate::finder::FileDialog::new()
                             .set_title("The plugins source folder")
                             .pick_folder()
                         {

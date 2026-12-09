@@ -1,10 +1,8 @@
 //! PDC null test: one signal through a latent and a non-latent path,
 //! one inverted, cancels to exact silence once compensated.
 
-mod common;
-
-use bitdepth_engine::{Engine, EngineConfig, ExecMode, Gain, GraphDesc, NodeId, WaitStrategy};
-use common::{render, Latent, Noise};
+use crate::common::{render, Latent, Noise};
+use bitdepth_engine::{Engine, EngineConfig, ExecMode, Gain, GraphDesc, NodeId};
 
 /// src → latent(L) → sum;  src → gain(-1) → sum.
 fn null_graph(latency: u32, invert: f32) -> GraphDesc {
@@ -47,13 +45,7 @@ fn null_across_blocks() {
 
 #[test]
 fn null_parallel() {
-    null_test(
-        ExecMode::Parallel {
-            workers: 3,
-            wait: WaitStrategy::Spin,
-        },
-        129,
-    );
+    null_test(ExecMode::Parallel { workers: 3 }, 129);
 }
 
 #[test]

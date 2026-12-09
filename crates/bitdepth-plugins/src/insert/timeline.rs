@@ -93,7 +93,14 @@ impl<T: Timed> Timeline<T> {
 
     /// The items in `start..end`, framed from `start`.
     pub fn window(&mut self, start: usize, end: usize) -> &[T] {
-        let lo = self.items.partition_point(|i| i.frame() < start);
+        if self.items.is_empty() {
+            return &[];
+        }
+        let lo = if start == 0 {
+            0
+        } else {
+            self.items.partition_point(|i| i.frame() < start)
+        };
         let hi = self.items.partition_point(|i| i.frame() < end);
         if start == 0 {
             return &self.items[lo..hi];

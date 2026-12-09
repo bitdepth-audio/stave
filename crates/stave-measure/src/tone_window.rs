@@ -3,10 +3,9 @@
 //! exactly every window, harmonics and alias products land on exact bins
 //! and no window function is needed.
 
-use crate::nonlinear::{alias_report, AliasBands, AliasReport};
+use crate::aliasing::{alias_report, AliasReport};
 use crate::spectrum::{fft, goertzel};
 use crate::system::System;
-use crate::AUDIBLE_MAX_HZ;
 
 /// One sine at `bin` cycles per `window` samples.
 #[derive(Copy, Clone, Debug, PartialEq)]
@@ -53,14 +52,7 @@ impl ToneWindow {
 
     /// Alias-to-signal ratios of the response, full band and audible.
     pub fn alias(&self, system: impl System) -> AliasReport {
-        alias_report(
-            &self.capture(system),
-            &AliasBands {
-                carrier_bin: self.bin,
-                sample_rate: self.sample_rate,
-                audible_max_hz: AUDIBLE_MAX_HZ,
-            },
-        )
+        alias_report(&self.capture(system), self.bin, self.sample_rate)
     }
 
     /// Gain at the tone's frequency, dB. Magnitude only, so a fixed

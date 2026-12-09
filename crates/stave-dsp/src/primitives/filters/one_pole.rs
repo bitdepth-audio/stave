@@ -116,6 +116,26 @@ impl Stage for OnePole {
             OnePoleMode::Highpass => x - self.y,
         }
     }
+    fn process(&mut self, block: &mut [f32]) {
+        let a = self.a;
+        let mut y = self.y;
+        match self.mode {
+            OnePoleMode::Lowpass => {
+                for s in block {
+                    y = denormal::flush(y + a * (*s - y));
+                    *s = y;
+                }
+            }
+            OnePoleMode::Highpass => {
+                for s in block {
+                    let x = *s;
+                    y = denormal::flush(y + a * (x - y));
+                    *s = x - y;
+                }
+            }
+        }
+        self.y = y;
+    }
     fn tail(&self) -> Tail {
         Tail::from_pole(f64::from(1.0 - self.a))
     }
@@ -186,6 +206,19 @@ impl Stage for DcBlocker {
         self.x1 = f64::from(x);
         self.y1 = denormal::flush64(out);
         out as f32
+    }
+    fn process(&mut self, block: &mut [f32]) {
+        let r = self.r;
+        let (mut x1, mut y1) = (self.x1, self.y1);
+        for s in block {
+            let x = f64::from(*s);
+            let out = x - x1 + r * y1;
+            x1 = x;
+            y1 = denormal::flush64(out);
+            *s = out as f32;
+        }
+        self.x1 = x1;
+        self.y1 = y1;
     }
     fn tail(&self) -> Tail {
         Tail::from_pole(self.r)
@@ -304,5 +337,43 @@ mod tests {
             k += 1;
         }
         assert!(k.abs_diff(n) <= 2, "measured {k} vs reported {n}");
+    }
+
+    #[test]
+    fn process_is_bit_identical_to_tick() {
+        for mode in [OnePoleMode::Lowpass, OnePoleMode::Highpass] {
+            let (mut single, mut blk) =
+                (OnePole::new(mode, hz(900.0)), OnePole::new(mode, hz(900.0)));
+            single.prepare(48_000.0);
+            blk.prepare(48_000.0);
+            let mut expected: Vec<f32> = (0..131)
+                .map(|i| ((i * 53) % 37) as f32 / 18.0 - 1.0)
+                .collect();
+            let mut actual = expected.clone();
+            for s in &mut expected {
+                *s = single.tick(*s);
+            }
+            blk.process(&mut actual);
+            assert_eq!(
+                actual.iter().map(|s| s.to_bits()).collect::<Vec<_>>(),
+                expected.iter().map(|s| s.to_bits()).collect::<Vec<_>>()
+            );
+        }
+
+        let (mut dc_s, mut dc_b) = (DcBlocker::default(), DcBlocker::default());
+        dc_s.prepare(48_000.0);
+        dc_b.prepare(48_000.0);
+        let mut expected: Vec<f32> = (0..131)
+            .map(|i| ((i * 53) % 37) as f32 / 18.0 - 1.0)
+            .collect();
+        let mut actual = expected.clone();
+        for s in &mut expected {
+            *s = dc_s.tick(*s);
+        }
+        dc_b.process(&mut actual);
+        assert_eq!(
+            actual.iter().map(|s| s.to_bits()).collect::<Vec<_>>(),
+            expected.iter().map(|s| s.to_bits()).collect::<Vec<_>>()
+        );
     }
 }

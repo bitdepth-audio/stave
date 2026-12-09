@@ -7,7 +7,7 @@
 //! numbers fails until it is re-blessed on purpose:
 //!
 //! ```text
-//! STAVE_BLESS=1 cargo test -p stave-test --test design_studies
+//! STAVE_BLESS=1 cargo test -p stave-test --test it design_studies::
 //! ```
 //!
 //! Numbers compare within 1e-6 (relative, with a 1e-9 floor): one
@@ -110,7 +110,7 @@ fn describe(
 /// Same words, numbers within 1e-6 relative (1e-9 floor).
 fn assert_current(case: &str, text: &str) {
     let path = root().join(format!("design/{case}.design"));
-    if std::env::var_os("STAVE_BLESS").is_some() {
+    if stave_measure::budget::blessing() {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, text).unwrap();
         return;

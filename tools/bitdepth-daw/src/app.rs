@@ -14,21 +14,24 @@ use crate::browser::Browser;
 use crate::capture_window::CaptureWindow;
 use crate::dock::Dock;
 use crate::keys::{Command, Keymap};
+use crate::menubar::Action;
 use crate::mixer::{self, Detail, Mixer};
 use crate::piano::PianoRoll;
 use crate::projects::dialogs::ProjectUi;
 use crate::session::Kind;
 use crate::settings::Settings;
-use crate::studio::{self, Meters, Shared, Snapshot};
+use crate::studio::{self, Activity, Meters, Shared, Snapshot};
 use crate::theme::*;
 use crate::topbar::{self, TopBar};
+use crate::widgets::{self, Falling};
 
 pub struct Studio {
     st: Shared,
     api: String,
     mixer: Mixer,
     arrange: Arrange,
-    meter: f32,
+    /// The input level, dB, falling.
+    meter: Falling,
     flash: Option<String>,
     /// The studio's error as last seen.
     studio_error: Option<String>,
@@ -87,7 +90,10 @@ impl Studio {
             api,
             mixer: Mixer::default(),
             arrange: Arrange::default(),
-            meter: -60.0,
+            meter: Falling {
+                value: -60.0,
+                at: 0.0,
+            },
             flash: keys_problem,
             studio_error: None,
             keys,
@@ -110,188 +116,120 @@ impl Studio {
         }
     }
 
-    fn act(&mut self, r: Result<(), String>) {
-        if let Err(e) = r {
-            self.flash = Some(e);
+    /// What a menu or the top bar asked for.
+    fn pick(&mut self, a: Action, s: &Snapshot) {
+        match a {
+            Action::Run(c) => self.run(c, s),
+            Action::OpenRecent(dir) => {
+                self.flash = self.projects.open(dir, s, &self.st).err();
+            }
         }
     }
 
+    /// Run a command: every shortcut, menu item and button that names one ends here.
     fn run(&mut self, c: Command, s: &Snapshot) {
+        use crate::finder::{open_folder, open_url};
         crate::crash::breadcrumb(c.title());
-        if admin::handles(c) {
-            let held = admin::Held {
-                keys: &mut self.keys,
-                browser: &mut self.browser,
-            };
-            self.flash = self.admin.run(c, s, &self.st, held).unwrap_or_else(Some);
-            return;
-        }
-        let r = match c {
-            Command::NewAudioTrack => {
-                studio::new_track(&self.st, Kind::Audio);
-                Ok(())
-            }
-            Command::NewMidiTrack => {
-                studio::new_track(&self.st, Kind::Midi);
-                Ok(())
-            }
-            Command::NewReturnTrack => {
-                studio::new_track(&self.st, Kind::Return);
-                Ok(())
-            }
-            Command::PlayStop => {
-                if s.busy.is_empty() {
-                    studio::start_play(&self.st)
-                } else {
-                    studio::stop(&self.st);
-                    Ok(())
-                }
-            }
-            Command::Record => {
-                if s.busy == "recording" {
-                    studio::stop(&self.st);
-                    Ok(())
-                } else {
-                    studio::start_record(&self.st)
-                }
-            }
-            Command::DeleteTrack => {
-                match s.selected {
-                    Some(id) if !s.rec_tracks.contains(&id) => studio::delete(&self.st, id),
-                    _ => {}
-                }
-                Ok(())
-            }
-            Command::ToggleMixer => {
-                self.mixer.show_mix = !self.mixer.show_mix;
-                Ok(())
-            }
-            Command::DrawMode => {
-                self.bar.draw = !self.bar.draw;
-                Ok(())
-            }
-            Command::AutomationArm => {
-                studio::set_auto_arm(&self.st, !s.auto_arm);
-                Ok(())
-            }
-            Command::ReenableAutomation => {
-                studio::reenable_all(&self.st);
-                Ok(())
-            }
-            Command::Undo => {
-                studio::undo(&self.st);
-                Ok(())
-            }
-            Command::Redo => {
-                studio::redo(&self.st);
-                Ok(())
-            }
-            Command::Split => {
-                self.arrange.split(&self.st, s);
-                Ok(())
-            }
-            Command::Duplicate => {
-                self.arrange.duplicate(&self.st);
-                Ok(())
-            }
-            Command::Copy => {
-                self.arrange.copy(&self.st, s);
-                Ok(())
-            }
-            Command::Paste => {
-                self.arrange.paste(&self.st, s);
-                Ok(())
-            }
-            Command::DeleteSelection => {
-                if !self.piano.delete_selection(&self.st, s) {
-                    self.arrange.delete(&self.st, s);
-                }
-                Ok(())
-            }
-            Command::Settings => {
-                self.settings.toggle();
-                Ok(())
-            }
-            Command::Crossfade => studio::crossfade(&self.st, &self.arrange.clips.selected),
-            // Through the window's close, so unsaved work is asked about and the quit is clean.
-            Command::Quit => {
-                self.quit = true;
-                Ok(())
-            }
-            Command::CaptureHardware => {
-                self.capture.toggle();
-                Ok(())
-            }
-            Command::Develop => {
-                self.develop.toggle();
-                Ok(())
-            }
-            Command::NewProject
-            | Command::OpenProject
-            | Command::SaveProject
-            | Command::SaveProjectAs
-            | Command::SaveAsTemplate
-            | Command::RevertProject
-            | Command::RevealProject
-            | Command::RevealBackups => self.projects.run(c, s, &self.st),
-            Command::ClearRecent => studio::clear_recent(&self.st),
-            Command::ToggleLoop => studio::set_transport(&self.st, |t| t.looping = !t.looping),
-            Command::ToggleMetronome => {
-                studio::set_transport(&self.st, |t| t.metronome = !t.metronome)
-            }
-            Command::ImportAudio => {
-                self.import_audio(s);
-                Ok(())
-            }
-            // Run above, by `admin`.
-            Command::ExportSettings
-            | Command::ImportSettings
-            | Command::ResetSettings
-            | Command::RevealSettings
-            | Command::RevealKeyCommands
-            | Command::RescanPlugins
-            | Command::RevealPlugins
-            | Command::Help
-            | Command::ReportProblem
-            | Command::RevealCrashReports => Ok(()),
-            Command::ToggleBrowser => {
-                self.browser.open = !self.browser.open;
-                Ok(())
-            }
-            Command::Export => {
-                self.export.toggle();
-                Ok(())
-            }
-            Command::About => {
-                self.about.open = !self.about.open;
-                Ok(())
-            }
-            Command::Chat => {
-                self.chat.toggle();
-                Ok(())
-            }
-            Command::CheckForUpdates => {
-                self.updates.check_now();
-                Ok(())
-            }
-            Command::BounceTrack => s
-                .selected
-                .ok_or_else(|| "select a track to bounce".to_string())
-                .and_then(|id| studio::bounce(&self.st, id).map(|_| ())),
-            Command::FreezeTrack => match s.tracks.iter().find(|t| Some(t.id) == s.selected) {
-                Some(t) => studio::freeze(&self.st, t.id, t.frozen.is_none()).map(|_| ()),
-                None => Err("select a track to freeze".into()),
+        let st = self.st.clone();
+        let (st, selected) = (&st, s.tracks.iter().find(|t| Some(t.id) == s.selected));
+        // What went wrong, else a note for the status line.
+        let (mut r, mut note) = (Ok(()), Ok(None));
+        match c {
+            Command::NewAudioTrack => _ = studio::new_track(st, Kind::Audio),
+            Command::NewMidiTrack => _ = studio::new_track(st, Kind::Midi),
+            Command::NewReturnTrack => _ = studio::new_track(st, Kind::Return),
+            Command::PlayStop => match s.activity {
+                Activity::Idle => r = studio::start_play(st),
+                Activity::Playing | Activity::Recording => studio::stop(st),
+                Activity::Capturing => studio::cancel_capture(st),
+                Activity::Rendering => r = Err("wait for the render to finish".into()),
             },
-        };
-        self.flash = None;
-        self.act(r);
+            Command::Record if s.activity.is_recording() => studio::stop(st),
+            Command::Record => r = studio::start_record(st),
+            Command::DeleteTrack => {
+                if let Some(t) = selected.filter(|t| !s.rec_tracks.contains(&t.id)) {
+                    studio::delete(st, t.id);
+                }
+            }
+            Command::ToggleMixer => self.mixer.show_mix = !self.mixer.show_mix,
+            Command::DrawMode => self.bar.draw = !self.bar.draw,
+            Command::AutomationArm => studio::set_auto_arm(st, !s.auto_arm),
+            Command::ReenableAutomation => studio::reenable_all(st),
+            Command::Undo => _ = studio::undo(st),
+            Command::Redo => _ = studio::redo(st),
+            Command::Split => self.arrange.clips.split(st, s),
+            Command::Duplicate => self.arrange.clips.duplicate(st),
+            Command::Copy => self.arrange.copy(st, s),
+            Command::Paste => self.arrange.paste(st, s),
+            Command::DeleteSelection => {
+                if !self.piano.delete_selection(st, s) {
+                    self.arrange.delete(st, s);
+                }
+            }
+            Command::Settings => self.settings.toggle(),
+            Command::Crossfade => r = studio::crossfade(st, &self.arrange.clips.selected),
+            // Through the window's close, so unsaved work is asked about and the quit is clean.
+            Command::Quit => self.quit = true,
+            Command::CaptureHardware => self.capture.toggle(),
+            Command::Develop => self.develop.toggle(),
+            Command::NewProject => self.projects.new_project(),
+            Command::OpenProject => r = self.projects.open_picked(s, st),
+            Command::SaveProject => r = studio::request(st, studio::Op::Save),
+            Command::SaveProjectAs => r = ProjectUi::save_as(s, st),
+            Command::SaveAsTemplate => self.projects.save_as_template(s),
+            Command::RevertProject => r = self.projects.revert(s),
+            Command::RevealProject => r = ProjectUi::reveal(s),
+            Command::RevealBackups => r = ProjectUi::reveal_backups(s),
+            Command::ClearRecent => r = studio::clear_recent(st),
+            Command::ToggleLoop => r = studio::set_transport(st, |t| t.looping = !t.looping),
+            Command::ToggleMetronome => {
+                r = studio::set_transport(st, |t| t.metronome = !t.metronome);
+            }
+            Command::ImportAudio => self.import_audio(s),
+            Command::ExportSettings => note = admin::export(st),
+            Command::ImportSettings => {
+                let held = admin::Held {
+                    keys: &mut self.keys,
+                    browser: &mut self.browser,
+                };
+                note = admin::import(s, st, held);
+            }
+            Command::ResetSettings => r = self.admin.reset(s),
+            Command::RevealSettings => r = open_folder(&crate::projects::support()),
+            Command::RevealKeyCommands => note = admin::reveal_key_commands(),
+            Command::RescanPlugins => note = self.admin.rescan(),
+            Command::RevealPlugins => {
+                r = open_folder(&crate::projects::home().join("Library/Audio/Plug-Ins"));
+            }
+            Command::Help => r = open_url(crate::menubar::HELP_URL),
+            Command::ReportProblem => r = open_url(crate::menubar::REPORT_URL),
+            Command::RevealCrashReports => r = open_folder(&crate::crash::dir()),
+            Command::ToggleBrowser => self.browser.open = !self.browser.open,
+            Command::Export => self.export.toggle(),
+            Command::About => self.about.open = !self.about.open,
+            Command::Chat => self.chat.toggle(),
+            Command::CheckForUpdates => self.updates.check_now(),
+            Command::Quantize if self.mixer.detail == Detail::Clip => self.piano.quantize(st, s),
+            Command::Quantize => {}
+            Command::BounceTrack => {
+                r = selected
+                    .ok_or_else(|| "select a track to bounce".to_string())
+                    .and_then(|t| studio::bounce(st, t.id).map(drop));
+            }
+            Command::FreezeTrack => {
+                r = selected
+                    .ok_or_else(|| "select a track to freeze".to_string())
+                    .and_then(|t| studio::freeze(st, t.id, t.frozen.is_none()).map(drop));
+            }
+        }
+        self.flash = r.and(note).unwrap_or_else(Some);
     }
 
     /// File › Import Audio: the files picked go onto the selected audio
     /// track at the start marker (the first; the rest, or all when no
     /// audio track is selected, onto new tracks), as a drop from Finder does.
     fn import_audio(&mut self, s: &Snapshot) {
-        let Some(files) = rfd::FileDialog::new()
+        let Some(files) = crate::finder::FileDialog::new()
             .set_title("Import Audio")
             .add_filter("Audio", crate::projects::decode::EXTENSIONS)
             .pick_files()
@@ -315,8 +253,8 @@ impl Studio {
         crate::menubar::State {
             undo: s.can_undo,
             redo: s.can_redo,
-            playing: s.busy == "playing",
-            recording: s.busy == "recording",
+            playing: s.activity.is_playing(),
+            recording: s.activity.is_recording(),
             looping: s.transport.looping,
             metronome: s.transport.metronome,
             mixer: self.mixer.show_mix,
@@ -339,17 +277,51 @@ impl Studio {
 /// Frames the window has drawn since launch (GET /api/frames): the GUI's
 /// frame rate, which sets most of its idle CPU.
 pub static FRAMES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-/// Why the last frame asked for the full frame rate (bits in [`AWAKE_NAMES`] order).
+/// Why the last frame asked for the full frame rate: a bit a reason
+/// ([`AwakeReason::bit`]).
 pub static AWAKE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-pub const AWAKE_NAMES: [&str; 7] = [
-    "busy",
-    "capture",
-    "settings",
-    "meter tail",
-    "main signal",
-    "track signal",
-    "monitoring",
-];
+
+/// Why a frame asks for the full frame rate.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum AwakeReason {
+    Busy,
+    Capture,
+    Settings,
+    MeterTail,
+    MainSignal,
+    TrackSignal,
+    Monitoring,
+}
+
+impl AwakeReason {
+    pub const ALL: [AwakeReason; 7] = [
+        Self::Busy,
+        Self::Capture,
+        Self::Settings,
+        Self::MeterTail,
+        Self::MainSignal,
+        Self::TrackSignal,
+        Self::Monitoring,
+    ];
+
+    /// Its bit in [`AWAKE`].
+    pub fn bit(self) -> u32 {
+        1 << self as u32
+    }
+
+    /// As GET /api/frames names it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Busy => "busy",
+            Self::Capture => "capture",
+            Self::Settings => "settings",
+            Self::MeterTail => "meter tail",
+            Self::MainSignal => "main signal",
+            Self::TrackSignal => "track signal",
+            Self::Monitoring => "monitoring",
+        }
+    }
+}
 
 impl eframe::App for Studio {
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
@@ -366,13 +338,9 @@ impl eframe::App for Studio {
         }
         let s = studio::snapshot(&self.st);
         let m: Meters = studio::meters(&self.st);
-        let db = if m.input > 0.0 {
-            20.0 * m.input.log10()
-        } else {
-            -120.0
-        };
-        let elapsed = ctx.input(|i| i.unstable_dt).clamp(0.0, 0.5);
-        self.meter = db.max(self.meter - 50.0 * elapsed);
+        let rec_db = self
+            .meter
+            .show(widgets::db(m.input), ctx.input(|i| i.time), 50.0);
         // The studio's standing error shows until it clears (then its flash goes too).
         if s.error != self.studio_error {
             if s.error.is_some() || self.flash == self.studio_error {
@@ -387,14 +355,9 @@ impl eframe::App for Studio {
         }
         // The menu bar's picks, through the same commands.
         for a in crate::menubar::take() {
-            match a {
-                crate::menubar::Action::Run(c) => self.run(c, &s),
-                crate::menubar::Action::OpenRecent(dir) => ctx.data_mut(|d| {
-                    d.insert_temp(egui::Id::new(crate::projects::menu::OPEN_RECENT), dir)
-                }),
-            }
+            self.pick(a, &s);
         }
-        let mut fired = Vec::new();
+        let mut asked = (Vec::new(), None);
         egui::TopBottomPanel::top("bar")
             .exact_height(topbar::HEIGHT)
             .frame(
@@ -404,85 +367,53 @@ impl eframe::App for Studio {
                     .stroke(Stroke::new(1.0, LINE)),
             )
             .show(ctx, |ui| {
-                fired = self.bar.show(ui, &s, &self.st, &self.keys);
+                asked = self.bar.show(ui, &s, &self.st, &self.keys);
             });
-        for c in fired {
-            self.run(c, &s);
+        for a in asked.0 {
+            self.pick(a, &s);
         }
-        if let Some(e) = ctx.data_mut(|d| d.remove_temp::<String>(egui::Id::new("topbar.error"))) {
-            self.flash = Some(e);
-        }
-        if let Some(e) = self.projects.show(ctx, &s, &self.st) {
-            self.flash = Some(e);
-        }
-        if let Some(n) = self.admin.poll(&self.st, &mut self.browser) {
-            self.flash = Some(n);
-        }
-        if let Some(n) = self.admin.show(
-            ctx,
-            &s,
-            &self.st,
-            admin::Held {
-                keys: &mut self.keys,
-                browser: &mut self.browser,
-            },
-        ) {
-            self.flash = Some(n);
-        }
+        // What the windows and panels report this frame: the last to speak is shown.
+        let mut said = asked.1;
+        said = self.projects.show(ctx, &s, &self.st, &self.keys).or(said);
+        said = self.admin.poll(&self.st, &mut self.browser).or(said);
+        let held = admin::Held {
+            keys: &mut self.keys,
+            browser: &mut self.browser,
+        };
+        said = self.admin.show(ctx, &s, &self.st, held).or(said);
         crate::crash::note_plugins(&s.tracks);
         self.updates.tick();
         self.about.show(ctx);
-        if let Some(e) = self.chat.show(ctx, &self.st, &s.folder, &self.api) {
-            self.flash = Some(e);
-        }
-        if let Some(e) = self.updates.show(ctx) {
-            self.flash = Some(e);
-        }
-        if let Some(e) = self.crash.show(ctx) {
-            self.flash = Some(e);
-        }
+        said = self.chat.show(ctx, &self.st, &s.folder, &self.api).or(said);
+        said = self.updates.show(ctx).or(said);
+        said = self.crash.show(ctx).or(said);
         // The browser runs down the left, beside the arrangement and the mixer.
-        if let Some(e) = self.browser.poll(&s) {
-            self.flash = Some(e);
-        }
+        said = self.browser.poll(&s).or(said);
         if self.browser.open {
-            if let Some(e) = self.browser.show(ctx, &s, &self.st) {
-                self.flash = Some(e);
-            }
+            said = self.browser.show(ctx, &s, &self.st).or(said);
         }
         if self.settings.open {
-            if let Some(e) = self
-                .settings
-                .show(ctx, &s, &self.st, &self.api, &self.updates)
-            {
-                self.flash = Some(e);
-            }
+            let (api, updates) = (&self.api, &self.updates);
+            said = self.settings.show(ctx, &s, &self.st, api, updates).or(said);
         }
         if self.capture.open {
-            if let Some(e) = self.capture.show(ctx, &s, &self.st) {
-                self.flash = Some(e);
-            }
+            said = self.capture.show(ctx, &s, &self.st).or(said);
         }
         if self.develop.open {
-            if let Some(e) = self.develop.show(ctx, &s, &self.st) {
-                self.flash = Some(e);
-            }
+            said = self.develop.show(ctx, &s, &self.st).or(said);
         }
-        if let Some(e) = self
-            .export
-            .show(ctx, &s, &self.st, &self.arrange.clips.selected)
-        {
-            self.flash = Some(e);
-        }
-        if let Some(e) = self.mixer.error.take() {
-            self.flash = Some(e);
+        let picked = &self.arrange.clips.selected;
+        said = self.export.show(ctx, &s, &self.st, picked).or(said);
+        if said.is_some() {
+            self.flash = said;
         }
         let cx = mixer::Ctx {
             io: &s.io,
             output: &s.device.output,
-            rec_db: self.meter,
+            rec_db,
             meters: &m,
             flash: self.flash.as_deref(),
+            keys: &self.keys,
         };
         // Drag the mixer's top edge to resize it (only the bar shows when every section is closed).
         let returns = s.tracks.iter().filter(|t| t.is_return()).count();
@@ -529,21 +460,30 @@ impl eframe::App for Studio {
         // The device dock takes the panel's body when Devices is on; its
         // native faces hide under egui overlays.
         let covered = self.settings.open
+            || self.export.open
+            || self.capture.open
+            || self.about.open
             || self.mixer.picking()
             || self.projects.asking()
             || self.chat.covers()
             || self.admin.asking()
-            || self.develop.open;
+            || self.develop.open
+            || s.strip_view.is_some();
+        let mut fired = None;
         let docked = panel
             .show(ctx, |ui| {
-                self.mixer.show(ui, &s, &self.st, &cx);
+                let mut said = self.mixer.show(ui, &s, &self.st, &cx);
                 let full = ui.max_rect();
                 let body = egui::Rect::from_min_max(
                     egui::pos2(full.left(), full.top() + mixer::BAR_H),
                     full.max,
                 );
                 match self.mixer.detail {
-                    Detail::Clip => self.piano.show(ui, body, &s, &self.st),
+                    Detail::Clip => {
+                        let (command, failed) = self.piano.show(ui, body, &s, &self.st, &self.keys);
+                        fired = command;
+                        said = failed.or(said);
+                    }
                     Detail::Effects => self.mixer.effects(ui, body, &s, &self.st),
                     _ => {}
                 }
@@ -554,24 +494,28 @@ impl eframe::App for Studio {
                 let area = (self.mixer.detail == Detail::Devices).then_some((ui, body));
                 self.dock
                     .show(area, frame, &s, &self.st, &mut self.mixer.focus, covered)
+                    .or(said)
             })
             .inner;
         if let Some(e) = docked {
             self.flash = Some(e);
         }
         let acx = arrange::Ctx {
-            rec_db: self.meter,
+            rec_db,
             input_peak: m.input,
             draw_mode: self.bar.draw,
             follow: self.bar.follow,
             keys: &self.keys,
         };
-        let added = egui::CentralPanel::default()
+        let (added, failed) = egui::CentralPanel::default()
             .frame(egui::Frame::none().fill(GROUND))
             .show(ctx, |ui| self.arrange.show(ui, &s, &self.st, &acx))
             .inner;
-        if let Some(c) = added {
+        for c in fired.into_iter().chain(added) {
             self.run(c, &s);
+        }
+        if let Some(e) = failed {
+            self.flash = Some(e);
         }
         if std::mem::take(&mut self.arrange.stop_following) {
             self.bar.follow = false;
@@ -607,53 +551,52 @@ impl eframe::App for Studio {
         // Stopped, an open Devices/Effects view only follows edits made in a
         // plugin's own window: 10 fps is plenty (input repaints at once).
         let watching =
-            s.busy.is_empty() && matches!(self.mixer.detail, Detail::Devices | Detail::Effects);
-        let reasons = [
-            ("busy", !s.busy.is_empty()),
-            ("capture", self.capture.open),
-            ("settings", self.settings.open),
-            (
-                "meter tail",
-                self.mixer.has_visible_meter_tail(ctx.input(|i| i.time)),
-            ),
-            ("main signal", m.main > 0.00003),
-            (
-                "track signal",
-                m.tracks.iter().any(|(_, peak)| *peak > 0.00003),
-            ),
-            (
-                "monitoring",
-                s.tracks.iter().any(|t| {
-                    t.kind == Kind::Audio
-                        && t.plugin_input.is_none()
-                        && t.monitor == crate::session::Monitor::In
-                        && t.frozen.is_none()
-                }),
-            ),
-        ];
-        let awake = reasons
-            .iter()
-            .enumerate()
-            .fold(0u32, |b, (i, (_, on))| b | (u32::from(*on) << i));
+            s.activity.is_idle() && matches!(self.mixer.detail, Detail::Devices | Detail::Effects);
+        let monitoring = s.tracks.iter().any(|t| {
+            t.kind == Kind::Audio
+                && t.plugin_input.is_none()
+                && t.monitor == crate::session::Monitor::In
+                && t.frozen.is_none()
+        });
+        let meter_tail = self.mixer.has_visible_meter_tail(ctx.input(|i| i.time));
+        let awake = AwakeReason::ALL
+            .into_iter()
+            .filter(|reason| match reason {
+                AwakeReason::Busy => !s.activity.is_idle(),
+                AwakeReason::Capture => self.capture.open,
+                AwakeReason::Settings => self.settings.open,
+                AwakeReason::MeterTail => meter_tail,
+                AwakeReason::MainSignal => m.main > 0.00003,
+                AwakeReason::TrackSignal => m.tracks.iter().any(|(_, peak)| *peak > 0.00003),
+                AwakeReason::Monitoring => monitoring,
+            })
+            .fold(0, |bits, reason| bits | reason.bit());
         AWAKE.store(awake, std::sync::atomic::Ordering::Relaxed);
         let active = awake != 0;
         ctx.request_repaint_after(std::time::Duration::from_millis(if active {
-            30
+            45
         } else if watching {
-            100
+            120
         } else {
-            200
+            250
         }));
     }
 
     /// A clean quit (no recovery offered next launch).
+    #[cfg(not(target_arch = "wasm32"))]
     fn on_exit(&mut self) {
         studio::close(&self.st, true);
         self.updates.finish();
         crate::quit::now();
     }
+
+    #[cfg(target_arch = "wasm32")]
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        studio::close(&self.st, true);
+    }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub fn run(st: Shared, api: String, crashed: Option<std::path::PathBuf>) -> Result<(), String> {
     crate::quit::on_terminate(&st);
     let mut viewport = egui::ViewportBuilder::default()
@@ -689,4 +632,43 @@ pub fn run(st: Shared, api: String, crashed: Option<std::path::PathBuf>) -> Resu
         Box::new(move |cc| Box::new(Studio::new(cc, st, api, crashed))),
     )
     .map_err(|e| e.to_string())
+}
+
+#[cfg(target_arch = "wasm32")]
+pub async fn start_web(canvas_id: &str, st: Shared) -> Result<(), eframe::wasm_bindgen::JsValue> {
+    let options = eframe::WebOptions::default();
+    eframe::WebRunner::new()
+        .start(
+            canvas_id,
+            options,
+            Box::new(move |cc| Box::new(Studio::new(cc, st, String::new(), None))),
+        )
+        .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::AwakeReason;
+
+    /// GET /api/frames names each reason by its bit: the bits and names
+    /// its callers have always read.
+    #[test]
+    fn every_awake_reason_has_its_own_bit_and_name() {
+        let named: Vec<(u32, &str)> = AwakeReason::ALL
+            .iter()
+            .map(|r| (r.bit(), r.name()))
+            .collect();
+        assert_eq!(
+            named,
+            [
+                (1, "busy"),
+                (2, "capture"),
+                (4, "settings"),
+                (8, "meter tail"),
+                (16, "main signal"),
+                (32, "track signal"),
+                (64, "monitoring"),
+            ]
+        );
+    }
 }

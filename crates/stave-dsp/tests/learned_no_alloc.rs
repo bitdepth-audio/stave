@@ -6,61 +6,10 @@
 //! for the test thread — a race that failed this test on a loaded
 //! runner.)
 
-use std::alloc::{GlobalAlloc, Layout, System};
-use std::cell::Cell;
-
 use stave_dsp::learned::{nam, Gru, RatePolicy};
 use stave_dsp::Stage;
 
-struct Counting;
-
-thread_local! {
-    static ARMED: Cell<bool> = const { Cell::new(false) };
-    static COUNT: Cell<usize> = const { Cell::new(0) };
-}
-
-fn count() {
-    let _ = ARMED.try_with(|armed| {
-        if armed.get() {
-            COUNT.with(|c| c.set(c.get() + 1));
-        }
-    });
-}
-
-// SAFETY: every method forwards to `System` with the caller's arguments,
-// unchanged; counting touches only thread-local cells.
-unsafe impl GlobalAlloc for Counting {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        count();
-        // SAFETY: the caller's contract for `alloc`, passed through.
-        unsafe { System.alloc(layout) }
-    }
-    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-        count();
-        // SAFETY: the caller's contract for `alloc_zeroed`, passed through.
-        unsafe { System.alloc_zeroed(layout) }
-    }
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        // SAFETY: `ptr` came from `System` via the methods above.
-        unsafe { System.dealloc(ptr, layout) }
-    }
-    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        count();
-        // SAFETY: the caller's contract for `realloc`, passed through.
-        unsafe { System.realloc(ptr, layout, new_size) }
-    }
-}
-
-#[global_allocator]
-static ALLOCATOR: Counting = Counting;
-
-fn allocations_in(f: impl FnOnce()) -> usize {
-    COUNT.with(|c| c.set(0));
-    ARMED.with(|a| a.set(true));
-    f();
-    ARMED.with(|a| a.set(false));
-    COUNT.with(Cell::get)
-}
+use stave_alloc_count::{allocations_in, Threads};
 
 /// The whole audio-path life of a freshly loaded network, its first
 /// `prepare` and first `tick` included, counted.
@@ -69,7 +18,7 @@ fn assert_no_alloc(what: &str, stage: &mut impl Stage) {
     for (i, x) in block.iter_mut().enumerate() {
         *x = (i as f32 * 0.05).sin() * 0.7;
     }
-    let n = allocations_in(|| {
+    let (n, ()) = allocations_in(Threads::Calling, || {
         stage.prepare(48_000.0);
         stage.reset();
         for &x in &block {
@@ -87,7 +36,9 @@ fn assert_no_alloc(what: &str, stage: &mut impl Stage) {
 #[test]
 #[cfg_attr(miri, ignore)]
 fn the_counter_counts() {
-    let n = allocations_in(|| drop(std::hint::black_box(vec![1u8, 2, 3])));
+    let (n, ()) = allocations_in(Threads::Calling, || {
+        drop(std::hint::black_box(vec![1u8, 2, 3]))
+    });
     assert_eq!(n, 1);
 }
 
@@ -131,7 +82,7 @@ fn interpolated_recurrent_networks_process_without_allocating() {
         ("lstm", &mut lstm as &mut dyn Stage),
         ("gru", &mut gru as &mut dyn Stage),
     ] {
-        let n = allocations_in(|| {
+        let (n, ()) = allocations_in(Threads::Calling, || {
             for rate in [44_100.0, 96_000.0, 192_000.0] {
                 stage.prepare(rate);
                 for i in 0..256 {
@@ -168,7 +119,7 @@ fn container_switches_without_allocating() {
     assert_no_alloc("container", &mut net);
     net.prepare(48_000.0);
     let mut block = [0.0f32; 64];
-    let n = allocations_in(|| {
+    let (n, ()) = allocations_in(Threads::Calling, || {
         for (k, value) in [0.0, 0.5, 1.0, 0.3, 0.7, 0.29, 0.2, 2.0, -1.0]
             .into_iter()
             .enumerate()

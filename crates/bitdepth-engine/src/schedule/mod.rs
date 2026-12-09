@@ -17,6 +17,7 @@ mod step;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use crossbeam_queue::ArrayQueue;
+use crossbeam_utils::CachePadded;
 
 pub(crate) use arena::Arena;
 pub(crate) use cell::RtCell;
@@ -61,7 +62,7 @@ pub struct Schedule {
     pub(crate) input_bufs: Box<[u32]>,
     /// Buffers copied to the device outputs each block.
     pub(crate) output_bufs: Box<[u32]>,
-    pub(crate) counters: Box<[AtomicU32]>,
+    pub(crate) counters: Box<[CachePadded<AtomicU32>]>,
     pub(crate) remaining: AtomicU32,
     pub(crate) queue: ArrayQueue<u32>,
     pub(crate) block: RtCell<BlockInfo>,
@@ -72,27 +73,6 @@ impl Schedule {
     /// Compile generation (1 for the first schedule a handle submits).
     pub fn generation(&self) -> u64 {
         self.generation
-    }
-
-    /// Number of schedulable clusters.
-    pub fn cluster_count(&self) -> usize {
-        self.clusters.len()
-    }
-
-    /// Whether cluster `c` is on the live path (the render-ahead seam:
-    /// non-live clusters may later be rendered ahead of the deadline).
-    pub fn is_live(&self, c: usize) -> bool {
-        self.clusters[c].live
-    }
-
-    /// Number of clusters on the live path.
-    pub fn live_cluster_count(&self) -> usize {
-        self.clusters.iter().filter(|c| c.live).count()
-    }
-
-    /// Number of channel buffers in the arena after reuse.
-    pub fn buffer_count(&self) -> usize {
-        self.arena.buffers()
     }
 
     /// Latency at the output node, in samples (what to report to the device).
@@ -106,6 +86,11 @@ impl Schedule {
             .binary_search_by_key(&id, |e| e.0)
             .ok()
             .map(|i| self.index[i].1)
+    }
+
+    /// The node in slot `slot`.
+    pub(crate) fn node_of(&self, slot: u32) -> Option<NodeId> {
+        self.index.iter().find(|e| e.1 == slot).map(|e| e.0)
     }
 
     /// The buffer indices a list names.

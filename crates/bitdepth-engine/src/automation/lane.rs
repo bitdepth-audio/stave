@@ -1,9 +1,18 @@
 //! An automation lane: the UI-side writer and the audio-side reader of one
 //! parameter's point list.
 
-use super::buffer::{triple, ReadEnd, WriteEnd};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+
 use super::cursor::Cursor;
 use super::{Point, PublishError};
+use crate::triple::{triple, ReadEnd, WriteEnd};
+
+/// One preallocated point list.
+struct Slot {
+    points: Box<[Point]>,
+    len: usize,
+}
 
 /// Constructor for a lane's two ends.
 pub struct Lane;
@@ -14,11 +23,21 @@ impl Lane {
     /// allocated here: three slots of `capacity` points.
     #[allow(clippy::new_ret_no_self)] // the API is the pair of ends
     pub fn new(capacity: usize) -> (LaneWriter, LaneReader) {
-        let (write, read) = triple(capacity);
+        let slot = || Slot {
+            points: vec![Point::linear(0.0, 0.0); capacity].into_boxed_slice(),
+            len: 0,
+        };
+        let (write, read) = triple([slot(), slot(), slot()]);
+        let active = Arc::new(AtomicBool::new(true));
         (
-            LaneWriter { end: write },
+            LaneWriter {
+                end: write,
+                capacity,
+                active: active.clone(),
+            },
             LaneReader {
                 end: read,
+                active,
                 cursor: Cursor::default(),
             },
         )
@@ -28,13 +47,15 @@ impl Lane {
 /// The UI-thread end of a lane: replaces the point list and toggles the
 /// lane on and off. Never waits for the reader.
 pub struct LaneWriter {
-    end: WriteEnd,
+    end: WriteEnd<Slot>,
+    capacity: usize,
+    active: Arc<AtomicBool>,
 }
 
 impl LaneWriter {
     /// Most points `publish` accepts.
     pub fn capacity(&self) -> usize {
-        self.end.capacity()
+        self.capacity
     }
 
     /// Replace the whole point list. The reader picks it up at its next
@@ -60,7 +81,10 @@ impl LaneWriter {
             }
             prev = p.beat;
         }
-        self.end.publish(points);
+        let slot = self.end.slot();
+        slot.points[..points.len()].copy_from_slice(points);
+        slot.len = points.len();
+        self.end.publish();
         Ok(())
     }
 
@@ -68,7 +92,7 @@ impl LaneWriter {
     /// parameter keeps its manual value: Ableton's "automation overridden
     /// by a manual change", re-enabled to resume.
     pub fn set_active(&self, active: bool) {
-        self.end.set_active(active);
+        self.active.store(active, Ordering::Relaxed);
     }
 }
 
@@ -77,7 +101,8 @@ impl LaneWriter {
 /// Never allocates, locks or waits. There is exactly one reader per lane;
 /// it is `Send` (move it into the processor) but not `Clone`.
 pub struct LaneReader {
-    end: ReadEnd,
+    end: ReadEnd<Slot>,
+    active: Arc<AtomicBool>,
     cursor: Cursor,
 }
 
@@ -85,7 +110,7 @@ impl LaneReader {
     /// Whether the lane is on (see [`LaneWriter::set_active`]).
     #[inline]
     pub fn active(&self) -> bool {
-        self.end.active()
+        self.active.load(Ordering::Relaxed)
     }
 
     /// The normalized value at `beat`, or `None` if the lane is inactive
@@ -95,7 +120,8 @@ impl LaneReader {
         if !self.take_newest() {
             return None;
         }
-        self.cursor.value_at(self.end.points(), beat)
+        let slot = self.end.get();
+        self.cursor.value_at(&slot.points[..slot.len], beat)
     }
 
     /// Fill `out[f]` with the value at `start_beat + f · beats_per_frame`.
@@ -106,8 +132,9 @@ impl LaneReader {
         if !self.take_newest() {
             return false;
         }
+        let slot = self.end.get();
         self.cursor
-            .render(self.end.points(), start_beat, beats_per_frame, out)
+            .render(&slot.points[..slot.len], start_beat, beats_per_frame, out)
     }
 
     /// Pick up a newly published list (resetting the cursor); false if
@@ -117,6 +144,6 @@ impl LaneReader {
         if self.end.refresh() {
             self.cursor.reset();
         }
-        self.end.active()
+        self.active()
     }
 }

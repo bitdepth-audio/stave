@@ -16,11 +16,11 @@ use std::time::{Duration, Instant};
 
 use bitdepth_coreaudio::{default_device, Driver, DriverStatus, StreamConfig};
 use bitdepth_engine::{
-    ring, AudioEngine, ClipPlayer, DiskWriter, Engine, EngineConfig, ExecMode, Gain, GraphDesc,
-    MeterTap, NodeId, PeakMeter, RecordStats, RecordTap, TakeFile, TransportCommand, WaitStrategy,
+    ring, AudioEngine, DiskWriter, Engine, EngineConfig, ExecMode, Gain, GraphDesc, MeterTap,
+    NodeId, PeakMeter, RecordStats, RecordTap, TakeFile, TransportCommand,
 };
 
-use plugin::Strip;
+use plugin::{Noise, Strip};
 
 struct Args {
     tracks: usize,
@@ -41,7 +41,7 @@ fn args() -> Result<Args, String> {
         frames: 64,
         seconds: 20.0,
         stages: 4,
-        mode: "spin-yield".into(),
+        mode: "parallel".into(),
         workers: 4,
         out: std::env::temp_dir().join("bitdepth-stress"),
         monitor: 0.0,
@@ -60,7 +60,7 @@ fn args() -> Result<Args, String> {
             "--out" => a.out = v()?.into(),
             "--monitor" => a.monitor = v()?.parse().map_err(|_| "--monitor: gain")?,
             "-h" | "--help" => {
-                println!("stress [--tracks 100] [--play 0] [--frames 64] [--seconds 20] [--stages 4] [--mode serial|spin|spin-yield|hybrid|park] [--workers 4] [--out DIR] [--monitor 0.0]");
+                println!("stress [--tracks 100] [--play 0] [--frames 64] [--seconds 20] [--stages 4] [--mode serial|parallel] [--workers 4] [--out DIR] [--monitor 0.0]");
                 std::process::exit(0);
             }
             other => return Err(format!("unknown argument {other}")),
@@ -70,22 +70,17 @@ fn args() -> Result<Args, String> {
 }
 
 fn exec(a: &Args) -> Result<ExecMode, String> {
-    let wait = match a.mode.as_str() {
-        "serial" => return Ok(ExecMode::Serial),
-        "spin" => WaitStrategy::Spin,
-        "spin-yield" => WaitStrategy::SpinYield,
-        "hybrid" => WaitStrategy::HYBRID,
-        "park" => WaitStrategy::Park,
-        m => return Err(format!("unknown --mode {m}")),
-    };
-    Ok(ExecMode::Parallel {
-        workers: a.workers.max(1),
-        wait,
-    })
+    match a.mode.as_str() {
+        "serial" => Ok(ExecMode::Serial),
+        "parallel" => Ok(ExecMode::Parallel {
+            workers: a.workers.max(1),
+        }),
+        m => Err(format!("unknown --mode {m}")),
+    }
 }
 
 /// The session: input → per track (record → strip → meter) → master → out,
-/// plus `play` clip tracks (clip → strip → meter) into the same master.
+/// plus `play` noise tracks (noise → strip → meter) into the same master.
 fn session(a: &Args, rate: f64, files: &mut Vec<TakeFile>, stats: &Arc<RecordStats>) -> GraphDesc {
     let mut g = GraphDesc::new();
     let (input, master) = (NodeId(1), NodeId(2));
@@ -117,32 +112,18 @@ fn session(a: &Args, rate: f64, files: &mut Vec<TakeFile>, stats: &Arc<RecordSta
             .connect(strip, meter)
             .connect(meter, master);
     }
-    if a.play > 0 {
-        // One shared clip of quiet noise, long enough for the whole run.
-        let len = ((a.seconds + 5.0) * rate) as usize;
-        let mut x = 0x9e37_79b9u32;
-        let noise: Vec<f32> = (0..len)
-            .map(|_| {
-                x ^= x << 13;
-                x ^= x >> 17;
-                x ^= x << 5;
-                (x as f32 / u32::MAX as f32 - 0.5) * 0.02
-            })
-            .collect();
-        let clip: Arc<[Vec<f32>]> = Arc::from(vec![noise]);
-        for t in 0..a.play as u64 {
-            let (src, strip, meter) = (
-                NodeId(1_000_000 + t * 3),
-                NodeId(1_000_001 + t * 3),
-                NodeId(1_000_002 + t * 3),
-            );
-            g.add(src, 0, 1, ClipPlayer::new(clip.clone(), 0));
-            g.add(strip, 1, 1, Strip::new(a.stages, 1, rate));
-            g.add(meter, 1, 1, MeterTap::new(Arc::new(PeakMeter::new())));
-            g.connect(src, strip)
-                .connect(strip, meter)
-                .connect(meter, master);
-        }
+    for t in 0..a.play as u64 {
+        let (src, strip, meter) = (
+            NodeId(1_000_000 + t * 3),
+            NodeId(1_000_001 + t * 3),
+            NodeId(1_000_002 + t * 3),
+        );
+        g.add(src, 0, 1, Noise::default());
+        g.add(strip, 1, 1, Strip::new(a.stages, 1, rate));
+        g.add(meter, 1, 1, MeterTap::new(Arc::new(PeakMeter::new())));
+        g.connect(src, strip)
+            .connect(strip, meter)
+            .connect(meter, master);
     }
     g
 }
@@ -204,7 +185,7 @@ fn run() -> Result<(), String> {
     let pushed = stats.frames.load(Ordering::Relaxed) - pushed0;
     let dropped = stats.dropped.load(Ordering::Relaxed) - dropped0;
 
-    drop(driver.into_engine());
+    drop(driver);
     let files = writer.finish()?;
 
     let expected = (wall * rate) as u64;

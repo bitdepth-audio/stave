@@ -16,6 +16,7 @@ use stave_dsp::circuit::devices::{pentode, triode};
 use stave_dsp::circuit::methods::dk::{Dk, Health};
 use stave_dsp::circuit::netlist::{ElementKind, Netlist, Node};
 use stave_dsp::circuit::Circuit;
+use stave_test::characterise::without_charge;
 use stave_test::reference::{assert_converges, Case, Metric, Outcome, Reference};
 
 fn deck(name: &str) -> Netlist {
@@ -39,58 +40,6 @@ fn healthy(name: &str, health: &Health) {
         health.continuations
     );
     assert_eq!(health.newton.capped, 0, "{name} hit its iteration cap");
-}
-
-/// `netlist` with every device's stored charge taken out: the static
-/// circuit the decks were before R11.
-fn without_charge(netlist: &Netlist) -> Netlist {
-    let mut out = netlist.clone();
-    let names: Vec<String> = netlist.elements().iter().map(|e| e.name.clone()).collect();
-    for name in names {
-        let mut kind = out.element(&name).unwrap().kind.clone();
-        match &mut kind {
-            ElementKind::Diode { diode, .. } => {
-                diode.capacitance.zero_bias_farads = 0.0;
-                diode.transit_seconds = 0.0;
-            }
-            ElementKind::Bjt { bjt, .. } => {
-                for d in [
-                    &mut bjt.emitter_capacitance,
-                    &mut bjt.collector_capacitance,
-                    &mut bjt.substrate_capacitance,
-                ] {
-                    d.zero_bias_farads = 0.0;
-                }
-                bjt.forward_transit.seconds = 0.0;
-                bjt.reverse_transit_seconds = 0.0;
-            }
-            ElementKind::Jfet { jfet, .. } => {
-                jfet.gate_source_capacitance.zero_bias_farads = 0.0;
-                jfet.gate_drain_capacitance.zero_bias_farads = 0.0;
-            }
-            ElementKind::Mosfet { mosfet, .. } => {
-                mosfet.gate_source_overlap_farads = 0.0;
-                mosfet.gate_drain_overlap_farads = 0.0;
-                mosfet.gate_bulk_overlap_farads = 0.0;
-                mosfet.bulk_drain_capacitance.zero_bias_farads = 0.0;
-                mosfet.bulk_source_capacitance.zero_bias_farads = 0.0;
-            }
-            ElementKind::Triode { capacitances, .. } => {
-                *capacitances = triode::Interelectrode::NONE
-            }
-            ElementKind::Pentode { capacitances, .. } => {
-                *capacitances = pentode::Interelectrode::NONE
-            }
-            ElementKind::Capacitor { .. } if name.starts_with("cg") || name.starts_with("cp") => {
-                out.remove(&name);
-                continue;
-            }
-            _ => continue,
-        }
-        out.remove(&name);
-        out.add(&name, kind).unwrap();
-    }
-    out
 }
 
 /// The deck's own stimulus at `oversample` × 48 kHz, read at the

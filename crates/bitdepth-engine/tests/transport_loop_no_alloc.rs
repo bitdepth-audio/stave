@@ -2,18 +2,13 @@
 //! wraps inside and across callbacks, events carried over a wrap, loop
 //! changes, automation, serial and parallel.
 
-mod common;
-
-use assert_no_alloc::{assert_no_alloc, AllocDisabler};
+use crate::common::{ramp, AutoGain, Clip};
+use assert_no_alloc::assert_no_alloc;
 use bitdepth_engine::automation::{Lane, Point};
 use bitdepth_engine::{
-    AudioEngine, ClipPlayer, Engine, EngineConfig, Event, EventKind, ExecMode, Gain, GraphDesc,
-    NodeId, TransportCommand, WaitStrategy,
+    AudioEngine, Engine, EngineConfig, Event, EventKind, ExecMode, Gain, GraphDesc, NodeId,
+    TransportCommand,
 };
-use common::ramp;
-
-#[global_allocator]
-static A: AllocDisabler = AllocDisabler;
 
 fn callbacks(a: &mut AudioEngine, n: usize, buf: &mut [f32]) {
     for i in 0..n {
@@ -28,8 +23,8 @@ fn run(exec: ExecMode) {
     w.publish(&[Point::linear(0.0, 0.0), Point::curved(0.1, 1.0, 0.7)])
         .unwrap();
     let mut g = GraphDesc::new();
-    g.add(NodeId(1), 0, 1, ClipPlayer::new(ramp(10_000), 0))
-        .add(NodeId(2), 1, 1, Gain::with_automation(1.0, r, |v| v))
+    g.add(NodeId(1), 0, 1, Clip::new(ramp(10_000), 0))
+        .add(NodeId(2), 1, 1, AutoGain::new(1.0, r, |v| v))
         .add(NodeId(3), 1, 1, Gain::new(0.5))
         .connect(NodeId(1), NodeId(2))
         .connect(NodeId(2), NodeId(3))
@@ -77,12 +72,6 @@ fn run(exec: ExecMode) {
 #[test]
 fn looping_never_allocates() {
     run(ExecMode::Serial);
-    run(ExecMode::Parallel {
-        workers: 4,
-        wait: WaitStrategy::Spin,
-    });
-    run(ExecMode::Parallel {
-        workers: 3,
-        wait: WaitStrategy::Park,
-    });
+    run(ExecMode::Parallel { workers: 4 });
+    run(ExecMode::Parallel { workers: 3 });
 }

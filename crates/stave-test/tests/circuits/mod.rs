@@ -3,8 +3,13 @@
 
 use stave_dsp::circuit::netlist::Netlist;
 use stave_dsp::circuit::topologies;
+use stave_measure::budget::{self, decimals_up, hold, significant_up, up_125, Cell, Rule, Sheet};
+use stave_measure::perceptual::nmr::AUDIBLE_ANMR_DB;
 use stave_measure::suite::levels::Knee;
-use stave_test::characterise::{Budget, Characterise, Input, Plan, Rates, Shipping, Tier};
+use stave_test::characterise::{
+    Budget, Characterisation, Characterise, Check, Input, Measurement, Plan, Rates, Row, Shipping,
+    Tier,
+};
 
 pub struct Circuit {
     pub name: &'static str,
@@ -367,27 +372,172 @@ pub fn shipping(case: &str) -> Shipping {
     }
 }
 
-/// Each case's budgets at `tier` (cases are `<circuit>` for
-/// `Circuit<Dk>` and `<circuit>/<topology>` for a hand topology).
-pub fn budgets(case: &str, tier: Tier, c: Characterise) -> Characterise {
+/// How a check's records become budgets (`stave_measure::budget`), each
+/// of its errors alike. The audibility checks are absolute: R16's null
+/// at most −10 dB NMR in total and in its worst band (the residual at
+/// least 10 dB under BS.1387's masked threshold, the margin
+/// `stave_measure::perceptual::null` argues), ANMR at Kahles et al.'s
+/// −10 dB, group delay 0.2 ms from 500 Hz to 4 kHz. A record over an
+/// audibility limit, or within 1 dB under it ([`budget::threshold`]), is
+/// a finding, held at the record plus 5 dB rounded up to 5 (ANMR: plus
+/// 3, to a whole dB) so it cannot get worse unnoticed. The rest are regression guards: an aliasing ceiling 2 dB
+/// above the recorded level, to a whole dB; an error at three times the
+/// record, rounded up to 1-2-5, and never under 1e-9 (the arithmetic's
+/// own floor).
+fn rule(check: Check) -> Rule {
+    let tenths: fn(f64) -> f64 = |db| decimals_up(db, 1);
+    let figures: fn(f64) -> f64 = |error| significant_up(error, 3);
+    match check {
+        Check::Audibility => Rule {
+            round: tenths,
+            budget: |db| {
+                budget::threshold(db, AUDIBLE_ANMR_DB, |db| ((db + 5.0) / 5.0).ceil() * 5.0)
+            },
+        },
+        Check::Anmr => Rule {
+            round: tenths,
+            budget: |db| budget::threshold(db, AUDIBLE_ANMR_DB, |db| (db + 3.0).ceil()),
+        },
+        Check::Aliasing => Rule {
+            round: tenths,
+            budget: |dbc| (dbc + 2.0).ceil(),
+        },
+        Check::GroupDelay => Rule {
+            round: figures,
+            budget: |_| 2e-4,
+        },
+        _ => Rule {
+            round: figures,
+            budget: |error| up_125(3.0 * error).max(1e-9),
+        },
+    }
+}
+
+/// `case`'s matrix at `tier` (cases are `<circuit>` for `Circuit<Dk>`
+/// and `<circuit>/<topology>` for a hand topology), held to its blessed
+/// budgets: `budgets/<tier>/<case>.tsv`, a row a check at a class of
+/// rates — `check, rates, first, second, note`, the errors' records
+/// (measured against the ngspice 42 tables; the second is degrees, dB of
+/// probe level for dynamics, `-` where the row holds none) and [`rule`]
+/// their budgets. Errors at shipping rates are the model as it ships
+/// (DSP.md R12, [`SHIPPING`]): run at its oversampling and read through
+/// an ideal decimator. The sheet's rows are the checks the matrix
+/// measures, each class of rates once: a row nothing measures fails, and
+/// so does a measurement with no row. `STAVE_BLESS=1` gives such a
+/// measurement its row, and records the rows that tightened.
+pub fn run(case: &str, tier: Tier, c: Characterise) -> Characterisation {
+    let path = budgets()
+        .join(format!("{tier:?}").to_lowercase())
+        .join(format!("{case}.tsv"));
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let mut sheet = Sheet::parse(&text);
+    let committed = sheet.clone();
+    let bless = budget::blessing();
+    // A row's check, rates and cells (first, and second where it holds one).
+    let read = |row: &[String]| {
+        let bad = |what: &str| -> ! { panic!("{}: {what}: {row:?}", path.display()) };
+        let [check, rates, first, second, ..] = row else {
+            bad("not `check, rates, first, second`")
+        };
+        let check = Check::ALL
+            .into_iter()
+            .find(|c| format!("{c:?}") == *check)
+            .unwrap_or_else(|| bad("no such check"));
+        let rates = match rates.as_str() {
+            "Oversampled" => Rates::Oversampled,
+            "Shipping" => Rates::Shipping,
+            _ => bad("no such rates"),
+        };
+        let cell = |text: &str| budget::cell(text).unwrap_or_else(|e| bad(&e));
+        let second = (second != "-").then(|| cell(second));
+        (check, rates, cell(first), second)
+    };
     let mut c = c
         .oversampled(oversample(case, tier))
         .shipped(shipping(case));
-    for &(check, rates, first, second) in budgets::table(case, tier) {
-        let b = if second.is_nan() {
-            Budget::db(first)
-        } else {
-            Budget::db(first).degrees(second)
+    for row in sheet.rows() {
+        let (check, rates, first, second) = read(row);
+        let of = |cell: Cell| match cell {
+            Some(record) => Some(record.budget(rule(check))),
+            None if bless => None,
+            None => panic!(
+                "{}: {check:?} has no record: STAVE_BLESS=1 writes it",
+                path.display()
+            ),
+        };
+        let Some(first) = of(first) else { continue };
+        let b = match second.and_then(of) {
+            Some(second) => Budget::db(first).degrees(second),
+            None => Budget::db(first),
         };
         c = match rates {
             Rates::Oversampled => c.budget(check, b),
             Rates::Shipping => c.shipping(check, b),
         };
     }
-    c
+    let done = c.run();
+    let class = |r: &Row| format!("{:?} {:?}", r.check, r.class);
+    let rows = |sheet: &Sheet| -> Vec<String> {
+        sheet
+            .rows()
+            .map(|row| row[..row.len().min(2)].join(" "))
+            .collect()
+    };
+    if bless {
+        for r in &done.rows {
+            if !rows(&sheet).contains(&class(r)) {
+                let second = r.check.second_unit().map_or("-", |_| "?");
+                sheet.push(vec![
+                    format!("{:?}", r.check),
+                    format!("{:?}", r.class),
+                    "?".into(),
+                    second.into(),
+                ]);
+            }
+        }
+    }
+    if let Err(e) = budget::agree(rows(&sheet), done.rows.iter().map(class)) {
+        panic!(
+            "{}: {e}{}",
+            path.display(),
+            done.skipped
+                .as_ref()
+                .map_or(String::new(), |skip| format!(" (nothing ran: {skip})"))
+        );
+    }
+    if bless {
+        for row in sheet.rows_mut() {
+            let (check, rates, mut first, second) = read(row);
+            // The class's worst error over its rates.
+            let worst = |error: fn(&Measurement) -> f64| {
+                budget::worst(
+                    done.rows
+                        .iter()
+                        .filter(|r| r.check == check && r.class == rates)
+                        .map(|r| error(&r.measurement)),
+                )
+            };
+            // Over-budget rows are the run's to report (`assert`).
+            if let Some(measured) = worst(|m| m.first.error) {
+                let _ = hold(&mut first, measured, rule(check), true);
+                row[2] = budget::text(first);
+            }
+            if let (Some(mut second), Some(measured)) = (second, worst(|m| m.second.error)) {
+                let _ = hold(&mut second, measured, rule(check), true);
+                row[3] = budget::text(second);
+            }
+        }
+        if sheet != committed {
+            std::fs::write(&path, sheet.to_string()).unwrap();
+        }
+    }
+    done
 }
 
-mod budgets;
+/// Where the sheets are: `budgets/`.
+pub fn budgets() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("budgets")
+}
 
 /// The threads a sweep may use: `RAYON_NUM_THREADS` (which
 /// `scripts/offload.sh` sets to the slot's share of the cores), else the
@@ -683,5 +833,5 @@ pub fn hand(case: &str, tier: Tier) {
         other => panic!("no hand topology {other}"),
     };
     // Each hand topology pins its fingerprint (DSP.md R18) at T0.
-    budgets(case, tier, c).run().pinned().assert();
+    run(case, tier, c).pinned().assert();
 }

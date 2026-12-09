@@ -10,8 +10,8 @@ use std::sync::Arc;
 
 use bitdepth_engine::automation::LaneWriter;
 use bitdepth_engine::{
-    ring, DiskWriter, EngineHandle, Event, EventKind, NodeId, PeakMeter, RecordStats, RecordTap,
-    TakeFile, TransportCommand,
+    ring, DiskWriter, EngineHandle, Event, EventKind, Fault, NodeId, PeakMeter, RecordStats,
+    RecordTap, TakeFile, TransportCommand,
 };
 
 use crate::automation::Param;
@@ -32,6 +32,28 @@ pub struct Finished {
     pub dropped: u64,
 }
 
+pub struct PendingTake {
+    late: f64,
+    writer: DiskWriter,
+    files: Vec<(u32, String)>,
+    stats: Arc<RecordStats>,
+}
+
+impl PendingTake {
+    /// Finish the take: (track, clip file) for each recorded track, how
+    /// late its audio is (seconds; the clip skips that much), and the
+    /// samples dropped (0 unless the disk fell behind).
+    pub fn finish(self) -> Result<Finished, String> {
+        let dropped = self.stats.dropped.load(Relaxed);
+        self.writer.finish()?;
+        Ok(Finished {
+            files: self.files,
+            late: self.late,
+            dropped,
+        })
+    }
+}
+
 struct Take {
     number: u32,
     /// How late the take's audio is against the timeline (seconds): what the
@@ -42,6 +64,55 @@ struct Take {
     files: Vec<(u32, String)>,
     taps: HashMap<u32, RecordTap>,
     stats: Arc<RecordStats>,
+}
+
+/// Trouble in the engine that the user is told of (see `Rig::engine_trouble`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EngineTrouble {
+    /// A processor panicked: the engine is silent until it leaves the graph.
+    Crashed(Fault),
+    /// A node's output (or the sum of its inputs) was not a number, and
+    /// was played as silence for that block.
+    NotANumber(NodeId),
+    /// The device's input was not a number, and was taken as silence for
+    /// that block.
+    InputNotANumber,
+}
+
+impl EngineTrouble {
+    /// The trouble in the session's words: the insert or track the node is of.
+    pub fn text(self, tracks: &[Track]) -> String {
+        let owner = |id: NodeId| {
+            let insert = tracks.iter().find_map(|t| {
+                let i = t.inserts.iter().find(|i| graph::plugin(i.uid) == id)?;
+                Some(format!("{} on {}", i.name, t.name))
+            });
+            let track = || tracks.iter().find(|t| t.id == graph::track_of(id));
+            insert.or_else(|| track().map(|t| t.name.clone()))
+        };
+        match self {
+            Self::Crashed(Fault::Node(id)) => {
+                match owner(id) {
+                    Some(owner) => {
+                        format!("{owner} crashed, so the sound is off: remove it to bring the sound back")
+                    }
+                    None => "a part of the session crashed, so the sound is off".to_string(),
+                }
+            }
+            Self::Crashed(Fault::Engine) => {
+                "the audio engine hit an error, so the sound is off until the session changes"
+                    .to_string()
+            }
+            Self::InputNotANumber => {
+                "the audio input sent a signal that is not a number, so it was silenced for a moment"
+                    .to_string()
+            }
+            Self::NotANumber(id) => format!(
+                "{} put out a signal that is not a number, so it was silenced for a moment",
+                owner(id).unwrap_or_else(|| "a part of the session".to_string())
+            ),
+        }
+    }
 }
 
 /// Plugins reporting more latency than this (frames) leave the path of live
@@ -57,12 +128,17 @@ pub struct Rig {
     /// every return leave the path (they come back when monitoring stops).
     pub low_latency: bool,
     pub master: crate::channel_strip::Master,
-    pub tuner: Option<(u32, Arc<crate::channel_strip::PitchFeed>)>,
+    pub tuner: Option<(
+        crate::channel_strip::ChannelTarget,
+        Arc<crate::channel_strip::PitchFeed>,
+    )>,
     device: Device,
     handle: EngineHandle,
     running: HashSet<NodeId>,
+    ids: graph::Ids,
     meters: HashMap<NodeId, Arc<PeakMeter>>,
     lanes: HashMap<(NodeId, u8), LaneWriter>,
+    strips: HashMap<NodeId, crate::channel_strip::StripControl>,
     /// A connection scan in progress.
     scan: Option<Arc<ScanReport>>,
     take: Option<Take>,
@@ -75,6 +151,11 @@ pub struct Rig {
     /// its result (the recording comes back through it).
     probe: Option<crate::processors::Probe>,
     capture: Option<crate::processors::ProbeResult>,
+    /// The engine fault and the non-finite block counts the user has been
+    /// told of (see `engine_trouble`).
+    fault_told: Option<Fault>,
+    non_finite_told: HashMap<NodeId, u32>,
+    non_finite_inputs_told: u64,
 }
 
 impl Rig {
@@ -96,10 +177,12 @@ impl Rig {
             device,
             handle,
             running: HashSet::new(),
+            ids: graph::Ids::default(),
             master: Default::default(),
             tuner: None,
             meters: HashMap::new(),
             lanes: HashMap::new(),
+            strips: HashMap::new(),
             scan: None,
             take: None,
             takes: 0,
@@ -107,7 +190,44 @@ impl Rig {
             playing: false,
             probe: None,
             capture: None,
+            fault_told: None,
+            non_finite_told: HashMap::new(),
+            non_finite_inputs_told: 0,
         }
+    }
+
+    /// Replace the graph with one node, `id`, run by `processor`: what a
+    /// test of a broken processor plays.
+    #[cfg(test)]
+    pub fn play_only(&mut self, id: NodeId, processor: impl bitdepth_engine::Processor + 'static) {
+        let mut g = bitdepth_engine::GraphDesc::new();
+        g.add(id, 0, 1, processor).set_output(id);
+        self.handle.submit(g).unwrap();
+    }
+
+    /// The engine's trouble the user has not been told of yet, one at a
+    /// time: a processor that crashed, then the device's input and each
+    /// node whose count of blocks that were not a number has moved.
+    pub fn engine_trouble(&mut self) -> Option<EngineTrouble> {
+        let fault = self.handle.fault();
+        if std::mem::replace(&mut self.fault_told, fault) != fault {
+            if let Some(fault) = fault {
+                return Some(EngineTrouble::Crashed(fault));
+            }
+        }
+        let inputs = self.handle.stats().non_finite_inputs;
+        if std::mem::replace(&mut self.non_finite_inputs_told, inputs) != inputs {
+            return Some(EngineTrouble::InputNotANumber);
+        }
+        let told = &self.non_finite_told;
+        let (id, blocks) = self
+            .handle
+            .layout()
+            .non_finite()
+            .filter(|(id, blocks)| told.get(id) != Some(blocks))
+            .min_by_key(|(id, _)| id.0)?;
+        self.non_finite_told.insert(id, blocks);
+        Some(EngineTrouble::NotANumber(id))
     }
 
     /// The engine's block size and rate, which plugins open at.
@@ -142,15 +262,33 @@ impl Rig {
         self.handle.stats()
     }
 
+    /// Smoothed real-time DSP load (callback wall time / block period).
+    pub fn dsp_load(&self) -> f64 {
+        self.handle.dsp_load()
+    }
+
     /// Start the load statistics afresh.
     pub fn reset_load(&self) {
         self.handle.reset_stats();
     }
 
-    pub fn set_tuner(&mut self, target: Option<u32>) {
+    pub fn set_tuner(&mut self, target: Option<crate::channel_strip::ChannelTarget>) {
         if self.tuner.as_ref().map(|(id, _)| *id) != target {
             self.tuner = target.map(|id| (id, Arc::new(crate::channel_strip::PitchFeed::new())));
         }
+    }
+
+    pub fn set_strip_settings(
+        &mut self,
+        target: crate::channel_strip::ChannelTarget,
+        s: crate::channel_strip::Settings,
+    ) -> bool {
+        let id = crate::graph::strip_node(target);
+        let Some(ctrl) = self.strips.get_mut(&id) else {
+            return false;
+        };
+        ctrl.set(s);
+        true
     }
 
     /// The inserts low-latency monitoring leaves out: those over
@@ -193,7 +331,7 @@ impl Rig {
             io,
             round_trip,
             scan: self.scan.clone(),
-            probing: self.capture.is_some(),
+            probing: self.probing(),
             probe: self.probe.take(),
             plugins,
             sample_rate: st.sample_rate,
@@ -203,8 +341,10 @@ impl Rig {
             playback,
             take: self.take.as_mut().map(|t| (t.number, &mut t.taps)),
             running: &self.running,
+            ids: &mut self.ids,
             meters: &mut self.meters,
             lanes: &mut self.lanes,
+            strips: (taps.is_none()).then_some(&mut self.strips),
             taps,
         }
         .graph_with_strip(self.master, self.tuner.clone());
@@ -216,6 +356,9 @@ impl Rig {
         self.output_latency = report.output_latency;
         self.meters.retain(|id, _| ids.contains(id));
         self.lanes.retain(|(id, _), _| ids.contains(id));
+        self.strips.retain(|id, _| ids.contains(id));
+        self.ids.retain(&ids);
+        self.faders.retain(|id, _| ids.contains(id));
         self.running = ids;
         self.publish(tracks);
         Ok(())
@@ -237,7 +380,7 @@ impl Rig {
             slots.extend(
                 returns
                     .iter()
-                    .map(|r| ((graph::send(t.id, *r), 0), Param::Send(*r))),
+                    .filter_map(|r| Some(((self.ids.send(t.id, *r)?, 0), Param::Send(*r)))),
             );
             for (key, param) in slots {
                 let Some(w) = self.lanes.get_mut(&key) else {
@@ -355,6 +498,16 @@ impl Rig {
         }
         self.faders.insert(id, (level, pan, gate));
         true
+    }
+
+    /// Set `track`'s send into return `ret` (see [`Rig::set_fader`]). A
+    /// send the graph does not have yet has nothing to set: it is built
+    /// with the session's values.
+    pub fn set_send(&mut self, track: u32, ret: u32, level: f32, gate: f32) -> bool {
+        match self.ids.send(track, ret) {
+            Some(id) => self.set_fader(id, level, 0.0, gate),
+            None => true,
+        }
     }
 
     /// Play a controller note on plugin insert `uid` (its instrument), now.
@@ -496,24 +649,21 @@ impl Rig {
         (st.latency_ms.0 + st.latency_ms.1) / 1000.0 + f64::from(self.output_latency) / rate
     }
 
-    /// Finish the take: returns (track, clip file) for each recorded track,
-    /// how late its audio is (seconds; the clip skips that much), and the
-    /// samples dropped (0 unless the disk fell behind).
-    pub fn end_take(&mut self) -> Result<Finished, String> {
-        let Some(take) = self.take.take() else {
-            return Ok(Finished {
-                files: Vec::new(),
-                late: 0.0,
-                dropped: 0,
-            });
-        };
-        let dropped = take.stats.dropped.load(Relaxed);
-        take.writer.finish()?;
-        Ok(Finished {
-            files: take.files,
-            late: take.late,
-            dropped,
-        })
+    /// Take the running take off the graph: how long to wait for its last
+    /// blocks to reach the writer, and the take to finish then.
+    pub fn detach_take(&mut self) -> Option<(std::time::Duration, PendingTake)> {
+        let take = self.take.take()?;
+        let period =
+            self.device.status.buffer_frames as f64 / self.device.status.sample_rate.max(1.0);
+        Some((
+            std::time::Duration::from_secs_f64(period * 4.0),
+            PendingTake {
+                late: take.late,
+                writer: take.writer,
+                files: take.files,
+                stats: take.stats,
+            },
+        ))
     }
 
     /// Start a connection scan of these output pairs (it joins the graph
@@ -552,6 +702,11 @@ impl Rig {
     pub fn cancel_probe(&mut self) {
         self.probe = None;
         self.capture = None;
+    }
+
+    /// Whether a capture's probe is in the graph, or joins it on the next rebuild.
+    pub fn probing(&self) -> bool {
+        self.capture.is_some()
     }
 
     /// The scan, if one is running or finished but not yet cleared.
@@ -635,6 +790,123 @@ mod low_latency_tests {
 }
 
 #[cfg(test)]
+pub(crate) mod engine_trouble_tests {
+    use super::*;
+    use bitdepth_engine::{ProcessContext, Processor};
+
+    /// Puts out `first` for one block, then panics.
+    pub(crate) struct Breaks {
+        pub first: Option<f32>,
+    }
+
+    impl Processor for Breaks {
+        fn prepare(&mut self, _: f64, _: usize) {}
+        fn tail(&self) -> Option<u32> {
+            None
+        }
+        fn process(&mut self, cx: &mut ProcessContext) {
+            let value = self.first.take().expect("the test's processor panics");
+            cx.outputs[0][..cx.frames].fill(value);
+        }
+    }
+
+    /// One block of 128 frames from the rig's engine.
+    pub(crate) fn render(rig: &mut Rig) -> Vec<f32> {
+        let mut engine = rig.lend().unwrap();
+        let mut out = vec![0.0f32; 128];
+        engine.process(&[], &mut [&mut out[..]], 128);
+        rig.restore(engine);
+        out
+    }
+
+    #[test]
+    fn a_device_input_that_is_not_a_number_is_told_once_a_block() {
+        struct Through;
+        impl Processor for Through {
+            fn prepare(&mut self, _: f64, _: usize) {}
+            fn tail(&self) -> Option<u32> {
+                None
+            }
+            fn process(&mut self, cx: &mut ProcessContext) {
+                cx.outputs[0][..cx.frames].copy_from_slice(&cx.inputs[0][..cx.frames]);
+            }
+        }
+        let mut rig = Rig::without_stream().unwrap();
+        let mut g = bitdepth_engine::GraphDesc::new();
+        g.add(graph::INPUT, 1, 1, Through)
+            .set_input(graph::INPUT)
+            .set_output(graph::INPUT);
+        rig.handle.submit(g).unwrap();
+        let block = |rig: &mut Rig, input: f32| {
+            let mut engine = rig.lend().unwrap();
+            let mut out = vec![0.0f32; 128];
+            engine.process(&[&[input; 128][..]], &mut [&mut out[..]], 128);
+            rig.restore(engine);
+        };
+        block(&mut rig, 0.25);
+        assert_eq!(rig.engine_trouble(), None, "a finite input is no trouble");
+        block(&mut rig, f32::NAN);
+        assert_eq!(rig.engine_trouble(), Some(EngineTrouble::InputNotANumber));
+        assert_eq!(rig.engine_trouble(), None, "told once");
+        block(&mut rig, f32::INFINITY);
+        assert_eq!(rig.engine_trouble(), Some(EngineTrouble::InputNotANumber));
+    }
+
+    #[test]
+    fn each_trouble_is_told_once_and_a_fault_again_after_it_clears() {
+        let mut rig = Rig::without_stream().unwrap();
+        let bad = graph::plugin(7);
+        rig.play_only(
+            bad,
+            Breaks {
+                first: Some(f32::NAN),
+            },
+        );
+        assert_eq!(rig.engine_trouble(), None, "nothing has run");
+        assert_eq!(render(&mut rig), [0.0; 128], "the NaN block is silence");
+        assert_eq!(rig.engine_trouble(), Some(EngineTrouble::NotANumber(bad)));
+        assert_eq!(rig.engine_trouble(), None, "told once");
+        render(&mut rig);
+        let crashed = Some(EngineTrouble::Crashed(Fault::Node(bad)));
+        assert_eq!(rig.engine_trouble(), crashed);
+        assert_eq!(rig.engine_trouble(), None, "told once");
+        // A new processor in its place: sound, then the same fault again.
+        rig.play_only(bad, Breaks { first: Some(0.5) });
+        assert_eq!(render(&mut rig), [0.5; 128]);
+        assert_eq!(rig.engine_trouble(), None, "the fault cleared");
+        render(&mut rig);
+        assert_eq!(rig.engine_trouble(), crashed, "told again");
+    }
+
+    #[test]
+    fn trouble_names_the_insert_or_the_track_its_node_is_of() {
+        let mut track: Track = serde_json::from_value(
+            serde_json::json!({"id": 3, "name": "Vocal", "kind": Kind::Audio}),
+        )
+        .unwrap();
+        track.inserts = vec![serde_json::from_value(serde_json::json!(
+            {"uid": 7, "plugin": "x", "name": "Fuzz", "vendor": "", "bypass": false}
+        ))
+        .unwrap()];
+        let tracks = [track];
+        let text = |t: EngineTrouble| t.text(&tracks);
+        assert_eq!(
+            text(EngineTrouble::Crashed(Fault::Node(graph::plugin(7)))),
+            "Fuzz on Vocal crashed, so the sound is off: remove it to bring the sound back"
+        );
+        assert_eq!(
+            text(EngineTrouble::NotANumber(graph::fader(3))),
+            "Vocal put out a signal that is not a number, so it was silenced for a moment"
+        );
+        assert_eq!(
+            text(EngineTrouble::NotANumber(graph::MAIN)),
+            "a part of the session put out a signal that is not a number, so it was silenced for a moment"
+        );
+        assert!(text(EngineTrouble::Crashed(Fault::Engine)).contains("audio engine"));
+    }
+}
+
+#[cfg(test)]
 mod fader_tests {
     use super::*;
 
@@ -660,5 +932,14 @@ mod fader_tests {
             !rig.set_fader(graph::fader(0), 1.0, 0.0, 0.0),
             "and is not remembered as sent"
         );
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+impl Rig {
+    pub fn web_engine(
+        &self,
+    ) -> Option<std::sync::Arc<std::sync::Mutex<Option<Box<bitdepth_engine::AudioEngine>>>>> {
+        self.device.web_engine()
     }
 }

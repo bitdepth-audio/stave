@@ -13,6 +13,7 @@
 //!   - `face`           drive a face as a person would (`FaceDriver`), its laws
 //!   - `instance`       the harness as a stave-host `Instance` (T1)
 //!   - `image`          golden pictures: compare a canvas within a tolerance
+//!   - `library`        every catalogued stage as one list, for a law or a sweep over all of them (DSP.md R6)
 //!   - `no_alloc`       no allocation on the audio thread
 //!   - `perf`           the perf check against a plugin's CPU budget
 //!   - `reference`      a model against ngspice, a solved reference or a datasheet curve, within a budget
@@ -31,6 +32,7 @@ pub mod golden;
 pub mod harness;
 pub mod image;
 pub mod instance;
+pub mod library;
 pub mod linked;
 pub mod no_alloc;
 pub mod perf;

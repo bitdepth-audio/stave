@@ -17,7 +17,9 @@ pub mod stream;
 pub mod transcript;
 
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use crate::Instant;
 
 use eframe::egui::{self, Key, Modifiers, RichText, Stroke};
 
@@ -174,7 +176,7 @@ impl Chat {
                 }
                 ui.horizontal(|ui| {
                     if self.running() {
-                        ui.add(egui::Spinner::new().size(11.0).color(TEAL));
+                        ui.add(egui::Spinner::new().size(BODY).color(TEAL));
                         ui.label(RichText::new("working…").small().color(DIM));
                     } else {
                         ui.label(

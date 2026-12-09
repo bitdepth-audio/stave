@@ -68,3 +68,53 @@ impl Transport {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::Transport;
+
+    #[test]
+    fn until_wrap_never_straddles_loop_end() {
+        for pos in 0..20u64 {
+            for frames in 1..16usize {
+                let t = Transport {
+                    playing: true,
+                    position: pos,
+                    tempo: 120.0,
+                    loop_region: Some((4, 12)),
+                };
+                let k = t.until_wrap(frames);
+                assert!(k >= 1 && k <= frames);
+                if pos < 12 {
+                    assert!(pos + k as u64 <= 12);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(kani)]
+mod proofs {
+    use super::Transport;
+
+    #[kani::proof]
+    fn transport_until_wrap_respects_loop_boundary() {
+        let playing: bool = kani::any();
+        let position: u64 = kani::any();
+        let start: u64 = kani::any();
+        let end: u64 = kani::any();
+        let frames: usize = kani::any();
+        kani::assume(frames > 0 && frames <= 4096 && start < end);
+        let t = Transport {
+            playing,
+            position,
+            tempo: 120.0,
+            loop_region: Some((start, end)),
+        };
+        let k = t.until_wrap(frames);
+        assert!(k >= 1 && k <= frames);
+        if playing && position < end {
+            assert!(position + k as u64 <= end);
+        }
+    }
+}

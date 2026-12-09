@@ -121,27 +121,12 @@ fn progression() -> Vec<Value> {
 /// A 2-channel 16-bit 48 kHz WAV of a quiet 220 Hz tone, `seconds` long.
 fn write_tone(path: &Path, seconds: f64) {
     let frames = (48_000.0 * seconds) as u32;
-    let mut b = Vec::new();
-    let data = frames * 4;
-    b.extend_from_slice(b"RIFF");
-    b.extend_from_slice(&(36 + data).to_le_bytes());
-    b.extend_from_slice(b"WAVEfmt ");
-    b.extend_from_slice(&16u32.to_le_bytes());
-    b.extend_from_slice(&1u16.to_le_bytes());
-    b.extend_from_slice(&2u16.to_le_bytes());
-    b.extend_from_slice(&48_000u32.to_le_bytes());
-    b.extend_from_slice(&(48_000u32 * 4).to_le_bytes());
-    b.extend_from_slice(&4u16.to_le_bytes());
-    b.extend_from_slice(&16u16.to_le_bytes());
-    b.extend_from_slice(b"data");
-    b.extend_from_slice(&data.to_le_bytes());
-    for i in 0..frames {
-        let v = ((f64::from(i) / 48_000.0 * 220.0 * std::f64::consts::TAU).sin() * 0.1 * 32767.0)
-            as i16;
-        b.extend_from_slice(&v.to_le_bytes());
-        b.extend_from_slice(&v.to_le_bytes());
-    }
-    std::fs::write(path, b).unwrap();
+    let tone: Vec<f32> = (0..frames)
+        .map(|i| ((f64::from(i) / 48_000.0 * 220.0 * std::f64::consts::TAU).sin() * 0.1) as f32)
+        .collect();
+    let mut file = Vec::new();
+    stave_wav::write(&mut file, 48_000, stave_wav::Sample::I16, &[&tone, &tone]).unwrap();
+    std::fs::write(path, file).unwrap();
 }
 
 #[test]

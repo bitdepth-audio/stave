@@ -8,14 +8,13 @@ mod lane;
 mod timeline;
 mod view;
 
-use std::collections::HashMap;
-
-use eframe::egui::{self, Rect, RichText, Sense, Stroke, Vec2};
+use eframe::egui::{self, Rect, RichText, Sense, Vec2};
 
 use crate::keys::{Command, Keymap};
 use crate::session::return_letters;
 use crate::studio::{self, Shared, Snapshot};
 use crate::theme::*;
+use crate::widgets::{self, rule};
 use clips::ClipEdit;
 use header::Act;
 use lane::LaneEdit;
@@ -28,8 +27,8 @@ const RULER_H: f32 = 22.0;
 
 #[derive(Default)]
 pub struct Arrange {
-    /// Track names being edited, by track.
-    names: HashMap<u32, String>,
+    /// The track name being typed, while its field has focus.
+    naming: Option<header::Naming>,
     /// The take being recorded, drawn from the input level.
     rec_peaks: Vec<f32>,
     was_recording: bool,
@@ -71,23 +70,24 @@ pub struct Ctx<'a> {
 }
 
 impl Arrange {
-    /// Draw the arrangement; returns a command a "+ track" button fired.
+    /// Draw the arrangement; returns a command a "+ track" button fired
+    /// and an error to show.
     pub fn show(
         &mut self,
         ui: &mut egui::Ui,
         s: &Snapshot,
         st: &Shared,
         cx: &Ctx,
-    ) -> Option<Command> {
-        if s.busy == "recording" {
+    ) -> (Option<Command>, Option<String>) {
+        if s.activity.is_recording() {
             if !self.was_recording {
                 self.rec_peaks.clear();
             }
             self.rec_peaks.push(cx.input_peak);
         }
-        self.was_recording = s.busy == "recording";
+        self.was_recording = s.activity.is_recording();
         // The view spans at least 16 bars, and always the longest clip.
-        let rec_len = if s.busy == "recording" {
+        let rec_len = if s.activity.is_recording() {
             s.position * 1.1 + 2.0
         } else {
             0.0
@@ -119,7 +119,7 @@ impl Arrange {
             } else if dx != 0.0 {
                 self.start =
                     (self.start - f64::from(dx) / f64::from(lanes_x.span()) * span).max(0.0);
-                if cx.follow && !s.busy.is_empty() {
+                if cx.follow && s.activity.is_transport() {
                     self.stop_following = true;
                 }
             }
@@ -127,7 +127,7 @@ impl Arrange {
         // Follow: page along so the playhead stays on screen.
         if cx.follow
             && !self.stop_following
-            && !s.busy.is_empty()
+            && s.activity.is_transport()
             && (s.position >= self.start + span || s.position < self.start)
         {
             self.start = (s.position - span * 0.02).max(0.0);
@@ -140,12 +140,10 @@ impl Arrange {
             0.0,
             PANEL,
         );
-        p.line_segment(
-            [
-                egui::pos2(lanes_x.min, body.top()),
-                egui::pos2(lanes_x.min, body.bottom()),
-            ],
-            Stroke::new(1.0, LINE),
+        rule(
+            p,
+            egui::pos2(lanes_x.min, body.top()),
+            egui::pos2(lanes_x.min, body.bottom()),
         );
         timeline::draw_grid(p, Rect::from_x_y_ranges(lanes_x, body.y_range()), &view, s);
         timeline::ruler(
@@ -157,7 +155,7 @@ impl Arrange {
         );
         ui.allocate_exact_size(Vec2::new(full.width(), RULER_H), Sense::hover());
 
-        let mut fired = None;
+        let (mut fired, mut failed) = (None, None);
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
             .show(ui, |ui| {
@@ -184,15 +182,13 @@ impl Arrange {
                             t,
                             letter,
                             s.selected == Some(t.id),
-                            &mut self.names,
+                            &mut self.naming,
                             st,
+                            cx.keys,
                             &mut acts,
                         );
                     }
-                    ui.painter().line_segment(
-                        [row.left_bottom(), row.right_bottom()],
-                        Stroke::new(1.0, LINE),
-                    );
+                    rule(ui.painter(), row.left_bottom(), row.right_bottom());
                     // The shared device meter describes hardware inputs. Plugin inputs have their own mixer meters.
                     if t.plugin_input.is_none() && s.rec_tracks.contains(&t.id) {
                         // Input meter down the header's right edge while recording.
@@ -200,20 +196,8 @@ impl Arrange {
                             egui::pos2(head.right() - 7.0, head.top() + 8.0),
                             egui::pos2(head.right() - 3.0, head.bottom() - 8.0),
                         );
-                        ui.painter().rect_filled(m, 1.0, GROUND);
-                        let f = ((cx.rec_db + 60.0) / 60.0).clamp(0.0, 1.0) * m.height();
-                        let col = if cx.rec_db > -3.0 {
-                            RED
-                        } else if cx.rec_db > -12.0 {
-                            AMBER
-                        } else {
-                            TEAL
-                        };
-                        ui.painter().rect_filled(
-                            Rect::from_min_max(egui::pos2(m.left(), m.bottom() - f), m.max),
-                            1.0,
-                            col,
-                        );
+                        let level = widgets::level_colour(cx.rec_db, -3.0);
+                        widgets::bar(ui.painter(), m, (cx.rec_db + 60.0) / 60.0, level);
                         let from = s.transport.seconds(s.transport.start);
                         timeline::draw_wave(
                             ui.painter(),
@@ -290,18 +274,21 @@ impl Arrange {
                             studio::select(st, id);
                             self.open_effects = true;
                         }
-                        Act::Mute(id) => studio::toggle_mute(st, id),
-                        Act::Solo(id) => studio::edit_track(st, id, |t| t.solo = !t.solo),
-                        Act::Arm(id) => studio::toggle_arm(st, id),
+                        Act::Mute(id) => _ = studio::toggle_mute(st, id),
+                        Act::Solo(id) => _ = studio::edit_track(st, id, |t| t.solo = !t.solo),
+                        Act::Arm(id) => _ = studio::toggle_arm(st, id),
                         Act::Fold(id) => studio::toggle_lanes(st, id),
                         Act::AddLane(id) => studio::add_lane(st, id),
                         Act::HideLane(id, i) => studio::remove_lane(st, id, i),
                         Act::SetLane(id, i, p) => studio::set_lane(st, id, i, p),
+                        Act::Duplicate(id) => failed = studio::duplicate_track(st, id).err(),
+                        Act::Bounce(id) => failed = studio::bounce(st, id).err(),
+                        Act::Freeze(id, on) => failed = studio::freeze(st, id, on).err(),
                     }
                 }
             });
         self.clips.finish_frame(ui.ctx());
-        fired
+        (fired, failed)
     }
 
     /// Where something dropped at `pos` lands (None outside the tracks' area).
@@ -317,16 +304,6 @@ impl Arrange {
             .copied();
         let beat = (pos.x >= view.left).then(|| view.snap(view.beat_of_x(pos.x)).max(0.0));
         Some(DropAt { track, beat })
-    }
-
-    /// ⌘E: split the selected clips at the start marker.
-    pub fn split(&self, st: &Shared, s: &Snapshot) {
-        self.clips.split(st, s);
-    }
-
-    /// ⌘D: duplicate the selected clips.
-    pub fn duplicate(&mut self, st: &Shared) {
-        self.clips.duplicate(st);
     }
 
     /// Delete: the selected breakpoints if a lane has them, else the

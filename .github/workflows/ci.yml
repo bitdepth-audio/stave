@@ -10,7 +10,7 @@
 # success, so every required check reports on every change. Main,
 # release branches and a dispatched run gate everything. Builds are --locked against the committed
 # Cargo.lock; every tool is pinned. macOS runners only where macOS is
-# needed (Cocoa, bundles, the validators, auval): three test shards plus
+# needed (Cocoa, bundles, the validators, auval): five test shards plus
 # lint and two validator jobs. Two macOS jobs run on a self-hosted runner
 # for trusted events (a push, a merge
 # group, a pull request from a branch here) and on GitHub's for a fork's
@@ -49,16 +49,14 @@ jobs:
   test-shards:
     # Every test of the workspace (nextest builds what it runs) and the
     # doctests, on macOS (the Cocoa platform, bundles, stave-host).
-    name: test (macOS ${{ matrix.shard }}/3)
-    # 20, not 10: nextest builds every test binary in every shard, and a change
-    # that reaches the whole workspace (Cargo.lock, scripts/, a workspace-wide
-    # format) compiles ~9 minutes on a cold macos-latest cache before the first
-    # test starts (bloom/to-main, run 47060077916).
-    timeout-minutes: 20
+    name: test (macOS, ${{ matrix.group }})
+    # A shard is a group of packages (scripts/ci-shard.py): it builds and
+    # tests only those, so the shards split the compile as well as the tests.
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        group: [suites, dsp, bloom, play, rest]
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -68,32 +66,58 @@ jobs:
         run: |
           # shellcheck disable=SC2086 # affected.sh emits separate cargo flags
           scripts/affected.sh --outputs $AFFECTED_ARGS >> "$GITHUB_ENV"
-      - if: env.AFFECTED_SCOPE != 'none'
+      - name: This shard's share of it
+        run: |
+          # Each list is assigned alone: a failing ci-shard.py fails the
+          # step (as an argument of `echo` its exit status is lost).
+          # shellcheck disable=SC2086 # separate cargo flags
+          packages="$(scripts/ci-shard.py ${{ matrix.group }} $AFFECTED_PACKAGES)"
+          # shellcheck disable=SC2086 # separate cargo flags
+          lib_packages="$(scripts/ci-shard.py ${{ matrix.group }} $AFFECTED_LIB_PACKAGES)"
+          # Of the whole workspace every shard has packages, and they
+          # have tests; of a change, a shard may have neither.
+          no_tests=pass
+          if [[ "$AFFECTED_SCOPE" == workspace ]]; then
+            no_tests=fail
+            if [[ -z "$packages" ]]; then
+              echo "::error::the ${{ matrix.group }} shard selects no package of the whole workspace"
+              exit 1
+            fi
+          fi
+          {
+            echo "SHARD_PACKAGES=$packages"
+            echo "SHARD_LIB_PACKAGES=$lib_packages"
+            echo "SHARD_NO_TESTS=$no_tests"
+          } >> "$GITHUB_ENV"
+      - if: env.SHARD_PACKAGES != ''
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with: { save-if: "${{ github.ref == 'refs/heads/main' }}", cache-bin: "${{ runner.environment == 'github-hosted' }}" }
-      - if: env.AFFECTED_SCOPE != 'none'
+        with:
+          key: ${{ matrix.group }}
+          save-if: "${{ github.ref == 'refs/heads/main' }}"
+          cache-bin: "${{ runner.environment == 'github-hosted' }}"
+      - if: env.SHARD_PACKAGES != ''
         uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
         with: { tool: nextest@0.9.148 }
-      - if: env.AFFECTED_SCOPE != 'none'
+      - if: env.SHARD_PACKAGES != ''
         run: |
-          # shellcheck disable=SC2086 # affected.sh emits separate cargo flags
-          cargo nextest run --locked --profile ci --no-tests=pass --partition hash:${{ matrix.shard }}/3 $AFFECTED_PACKAGES
-      - if: matrix.shard == 1 && env.AFFECTED_LIB_PACKAGES != ''
+          # shellcheck disable=SC2086 # separate cargo flags
+          cargo nextest run --locked --profile ci --no-tests="$SHARD_NO_TESTS" $SHARD_PACKAGES
+      - if: env.SHARD_LIB_PACKAGES != ''
         run: |
-          # shellcheck disable=SC2086 # affected.sh emits separate cargo flags
-          cargo test --doc --locked $AFFECTED_LIB_PACKAGES
+          # shellcheck disable=SC2086 # separate cargo flags
+          cargo test --doc --locked $SHARD_LIB_PACKAGES
       # A golden-image mismatch leaves <name>.actual.png and .diff.png.
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: golden-diff-${{ matrix.shard }}
+          name: golden-diff-${{ matrix.group }}
           path: target/golden-diff
           if-no-files-found: ignore
       # A reference case over its budget leaves target/reference-diff/<case>.tsv.
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: reference-diff-${{ matrix.shard }}
+          name: reference-diff-${{ matrix.group }}
           path: target/reference-diff
           if-no-files-found: ignore
 
@@ -363,7 +387,8 @@ jobs:
 
   portable:
     # The portable crates never grow platform assumptions: check them on
-    # x86_64 Linux, and run their loom models here too.
+    # x86_64 Linux, run their loom models here too, and check Bloom's
+    # library for the browser.
     name: portable check + loom (Linux)
     timeout-minutes: 10
     runs-on: ubuntu-latest
@@ -384,10 +409,14 @@ jobs:
           -p stave-core -p stave-dsp -p stave-telemetry -p stave-measure -p stave-macros
           -p stave-ui -p stave-raster -p stave-face -p stave-clap -p stave-clap-sys
           -p stave-vst3 -p stave-vst3-sys -p stave-au -p stave-au-sys -p stave-model
+          -p stave-wav
       - if: env.AFFECTED_SCOPE != 'none'
         run: cargo test -p stave-core -p stave-telemetry --test loom --release --locked
         env:
           RUSTFLAGS: --cfg loom
+      # Bloom's browser build: the wasm32 arms no other build reaches.
+      - if: env.AFFECTED_SCOPE != 'none'
+        run: scripts/check-wasm.sh
 
   test:
     name: test (macOS)

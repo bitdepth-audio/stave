@@ -16,7 +16,9 @@
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use crate::Instant;
 
 use eframe::egui::{self, RichText};
 
@@ -146,21 +148,40 @@ pub fn note_plugins(tracks: &[Track]) {
         .collect();
 }
 
-/// Install the panic hook (the default hook still prints to stderr).
-pub fn install() {
-    STARTED.get_or_init(Instant::now);
-    let previous = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |info| {
+/// What the panicking thread itself takes down: the panic's words and
+/// place and the stack's frames, unresolved. Finding the frames' names
+/// (reading debug information, tens of milliseconds and many allocations)
+/// and writing the files are the reporter thread's work: the panic may be
+/// on the audio thread, which the engine carries on from.
+pub struct Caught {
+    time: u64,
+    uptime: f64,
+    thread: String,
+    message: String,
+    location: String,
+    backtrace: std::backtrace::Backtrace,
+}
+
+impl Caught {
+    fn now(info: &std::panic::PanicHookInfo<'_>) -> Caught {
         let message = info
             .payload()
             .downcast_ref::<&str>()
             .map(|s| s.to_string())
             .or_else(|| info.payload().downcast_ref::<String>().cloned())
             .unwrap_or_else(|| "(not text)".into());
-        let report = Report {
-            version: env!("CARGO_PKG_VERSION").into(),
-            build: env!("BITDEPTH_GIT").into(),
-            macos: bitdepth_update::macos::version(),
+        let location = info.location();
+        Caught::here(
+            message,
+            location.map_or_else(|| "unknown".into(), |l| l.to_string()),
+        )
+    }
+
+    /// Never inlined, so the frames it captures begin at its own name
+    /// whatever the build folds together around it.
+    #[inline(never)]
+    fn here(message: String, location: String) -> Caught {
+        Caught {
             time: SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map_or(0, |d| d.as_secs()),
@@ -170,10 +191,26 @@ pub fn install() {
                 .unwrap_or("unnamed")
                 .to_string(),
             message,
-            location: info
-                .location()
-                .map_or_else(|| "unknown".into(), |l| l.to_string()),
-            backtrace: std::backtrace::Backtrace::force_capture().to_string(),
+            location,
+            backtrace: std::backtrace::Backtrace::force_capture(),
+        }
+    }
+
+    /// The whole report (on the reporter thread).
+    fn report(self) -> Report {
+        Report {
+            version: env!("CARGO_PKG_VERSION").into(),
+            build: env!("BITDEPTH_GIT").into(),
+            #[cfg(not(target_arch = "wasm32"))]
+            macos: bitdepth_update::macos::version(),
+            #[cfg(target_arch = "wasm32")]
+            macos: "WebAssembly".into(),
+            time: self.time,
+            uptime: self.uptime,
+            thread: self.thread,
+            message: self.message,
+            location: self.location,
+            backtrace: self.backtrace.to_string(),
             // try_lock: the panic may have struck while one was held.
             plugins: PLUGINS
                 .try_lock()
@@ -183,10 +220,83 @@ pub fn install() {
                 .try_lock()
                 .map(|t| t.iter().cloned().collect())
                 .unwrap_or_default(),
-        };
+        }
+    }
+}
+
+/// Panics waiting for the reporter at once; one more is dropped (the
+/// first say what went wrong).
+const WAITING: usize = 8;
+/// How long a panic that ends the process waits for its report.
+const LAST_WORDS: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// What was caught, and whom to tell once its report is written.
+type Handed = (Caught, Option<std::sync::mpsc::SyncSender<()>>);
+
+/// The thread that turns what was caught into reports.
+pub struct Reporter(std::sync::mpsc::SyncSender<Handed>);
+
+impl Reporter {
+    /// Start it; each report goes to `write`.
+    pub fn start(write: impl Fn(Report) + Send + 'static) -> std::io::Result<Reporter> {
+        let (tx, rx) = std::sync::mpsc::sync_channel::<Handed>(WAITING);
+        std::thread::Builder::new()
+            .name("bitdepth-crash-report".into())
+            .spawn(move || {
+                for (caught, written) in rx {
+                    write(caught.report());
+                    if let Some(written) = written {
+                        let _ = written.send(());
+                    }
+                }
+            })?;
+        Ok(Reporter(tx))
+    }
+
+    /// Hand `caught` over without waiting for the reporter: the caller
+    /// does no more than this. With `last_words` the caller's panic ends
+    /// the process, so it waits (so long, at most) until the report is
+    /// written.
+    pub fn hand(&self, caught: Caught, last_words: bool) {
+        if !last_words {
+            let _ = self.0.try_send((caught, None));
+            return;
+        }
+        let (written, wait) = std::sync::mpsc::sync_channel(1);
+        if self.0.try_send((caught, Some(written))).is_ok() {
+            let _ = wait.recv_timeout(LAST_WORDS);
+        }
+    }
+}
+
+/// Install the panic hook (the default hook still prints to stderr).
+///
+/// The panicking thread captures and hands over ([`Caught`]); the report
+/// is resolved and written by the reporter thread. What that leaves: a
+/// panic on the main thread unwinds out of `main` and ends the process, so
+/// that thread waits for its report; a panic on any other thread (the
+/// audio thread's is caught by the engine) leaves the process running and
+/// does not wait, so its report is lost only if the process is killed in
+/// the moment before the reporter has written it. A crash that leaves no
+/// report of ours is still offered as macOS's own (see the module).
+pub fn install() {
+    STARTED.get_or_init(Instant::now);
+    let write = |report: Report| {
         if let Err(e) = save(&dir(), &report) {
             eprintln!("could not write the crash report: {e}");
         }
+    };
+    let reporter = match Reporter::start(write) {
+        Ok(reporter) => reporter,
+        Err(e) => {
+            eprintln!("no crash reports: could not start their thread: {e}");
+            return;
+        }
+    };
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let last_words = std::thread::current().name() == Some("main");
+        reporter.hand(Caught::now(info), last_words);
         previous(info);
     }));
 }
@@ -247,10 +357,7 @@ pub fn crashed_since() -> Option<SystemTime> {
 
 /// macOS's crash reports for this user.
 pub fn native_reports() -> PathBuf {
-    std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_default()
-        .join("Library/Logs/DiagnosticReports")
+    crate::projects::home().join("Library/Logs/DiagnosticReports")
 }
 
 /// The launch question, while unanswered.
@@ -378,6 +485,59 @@ mod tests {
             None,
             "older than the run"
         );
+    }
+
+    /// The panicking thread's part ends at the hand-over: it returns while
+    /// the reporter is still held at writing, and the report that comes
+    /// names the thread that panicked and its frames by name.
+    #[test]
+    fn a_panic_is_handed_over_and_reported_by_another_thread() {
+        use std::sync::mpsc;
+        let (reports, written) = mpsc::channel::<(Report, Option<String>)>();
+        let (release, held) = mpsc::channel::<()>();
+        let held = Mutex::new(held);
+        let reporter = Reporter::start(move |report| {
+            let _ = held.lock().unwrap().recv();
+            let by = std::thread::current().name().map(str::to_string);
+            reports.send((report, by)).unwrap();
+        })
+        .unwrap();
+        std::thread::Builder::new()
+            .name("audio".into())
+            .spawn(move || {
+                let caught = Caught::here("index out of bounds".into(), "graph.rs:12:5".into());
+                reporter.hand(caught, false);
+                // Back from the hand-over with nothing written yet.
+                assert!(written.try_recv().is_err());
+                release.send(()).unwrap();
+                let (report, by) = written.recv().unwrap();
+                assert_eq!(by.as_deref(), Some("bitdepth-crash-report"));
+                assert_eq!(report.thread, "audio");
+                assert_eq!(report.message, "index out of bounds");
+                assert!(
+                    report.backtrace.contains("crash::Caught::here"),
+                    "the frames are the panicking thread's, named:\n{}",
+                    report.backtrace
+                );
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+    }
+
+    /// A panic that ends the process is back from the hand-over only once
+    /// its report is written.
+    #[test]
+    fn last_words_wait_for_the_report() {
+        let written = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let done = written.clone();
+        let reporter = Reporter::start(move |_| {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            done.store(true, std::sync::atomic::Ordering::SeqCst);
+        })
+        .unwrap();
+        reporter.hand(Caught::here("x".into(), "y".into()), true);
+        assert!(written.load(std::sync::atomic::Ordering::SeqCst));
     }
 
     #[test]

@@ -16,12 +16,9 @@
 //! The R17 matrix holds the same decks' plate outputs, with the burst and
 //! its recovery at T0 (`characterise.rs`).
 
-#[allow(dead_code)]
-mod circuits;
-
 use std::path::PathBuf;
 
-use circuits::{PUSH_PULL_CATHODE_FARADS, TRIODE_CATHODE_FARADS};
+use crate::circuits::{PUSH_PULL_CATHODE_FARADS, TRIODE_CATHODE_FARADS};
 use stave_dsp::circuit::methods::dk::Dk;
 use stave_dsp::circuit::netlist::{ElementKind, Netlist};
 use stave_dsp::circuit::topologies::triode_stage::{Bias, LevelPolicy};

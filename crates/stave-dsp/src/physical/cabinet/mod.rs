@@ -42,8 +42,8 @@ mod close_mic;
 pub use captured::{Captured, Level, Position, Shape, Timing};
 pub use close_mic::{Breakup, CloseMic, Placement, MAX_DISTANCE, MAX_MODES, PISTON_MINUS_3_DB};
 
+use crate::kernel::sinc;
 use crate::primitives::spectral::{Complex, Fft};
-use core::f64::consts::PI;
 
 pub use super::rotary::SPEED_OF_SOUND;
 
@@ -83,41 +83,12 @@ pub const SHIFT_HALF_WIDTH: usize = 16;
 /// Its Kaiser window's β.
 const SHIFT_BETA: f64 = 8.0;
 
-/// The zeroth-order modified Bessel function of the first kind.
-fn bessel_i0(x: f64) -> f64 {
-    let (mut sum, mut term, q) = (1.0, 1.0, x * x / 4.0);
-    for k in 1..64 {
-        term *= q / (k * k) as f64;
-        sum += term;
-        if term < sum * 1e-17 {
-            break;
-        }
-    }
-    sum
-}
-
 /// The windowed-sinc weights reading a signal at `frac` (in `[0, 1)`)
 /// past sample `m`: `w[j]` multiplies sample `m − H + 1 + j`, `H` =
 /// [`SHIFT_HALF_WIDTH`]. Normalised to sum to 1 (so DC passes exactly).
 fn sinc_weights(frac: f64) -> [f64; 2 * SHIFT_HALF_WIDTH] {
-    let h = SHIFT_HALF_WIDTH as f64;
     let mut w = [0.0; 2 * SHIFT_HALF_WIDTH];
-    let mut sum = 0.0;
-    let i0 = bessel_i0(SHIFT_BETA);
-    for (j, wj) in w.iter_mut().enumerate() {
-        let t = (j as f64 - (h - 1.0)) - frac;
-        let sinc = if t.abs() < 1e-12 {
-            1.0
-        } else {
-            (PI * t).sin() / (PI * t)
-        };
-        let r = (t / h).clamp(-1.0, 1.0);
-        *wj = sinc * bessel_i0(SHIFT_BETA * (1.0 - r * r).sqrt()) / i0;
-        sum += *wj;
-    }
-    for wj in &mut w {
-        *wj /= sum;
-    }
+    sinc::fractional(&mut w, frac, |t, half| sinc::kaiser(SHIFT_BETA, t, half));
     w
 }
 

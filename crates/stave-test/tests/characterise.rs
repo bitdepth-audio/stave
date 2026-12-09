@@ -8,8 +8,8 @@
 //! 96 kHz too, is `characterise_t1.rs`, run by the references job.
 //!
 //! The plans (`spice/<name>.plan`) are written here from the circuits in
-//! `circuits/`: `STAVE_BLESS=1 cargo test -p stave-test --test
-//! characterise plans` finds each knee and settling time on
+//! `circuits/`: `STAVE_BLESS=1 cargo test -p stave-test --test it
+//! characterise::plans` finds each knee and settling time on
 //! `Circuit<Dk>` and rewrites them; then `scripts/ngspice-simulate.py`
 //! simulates them into `spice/<name>.table`.
 //!
@@ -18,17 +18,10 @@
 //! outright; those are recorded at the measured value with the finding
 //! beside them (DSP.md R17).
 
-#[allow(dead_code)]
-mod circuits;
-
-use circuits::{budgets, model, CIRCUITS};
+use crate::circuits::{self, model, run, CIRCUITS};
 use stave_test::characterise::kernels::KernelPlan;
 use stave_test::characterise::model::{knee, settle_seconds};
-use stave_test::characterise::{deck, Characterise, Plan, Tier};
-
-fn bless() -> bool {
-    std::env::var_os("STAVE_BLESS").is_some()
-}
+use stave_test::characterise::{deck, Plan, Tier};
 
 /// Every committed plan is the one its circuit's input, knee and
 /// settling time give now (so a change to the suite or the plan builder
@@ -42,7 +35,7 @@ fn plans_are_current() {
         let path = dir.join(format!("{}.plan", c.name));
         let committed = std::fs::read_to_string(&path).ok();
         let input = (c.input)();
-        if bless() {
+        if stave_measure::budget::blessing() {
             let deck = deck(c.name);
             let settle = c.settle.unwrap_or_else(|| settle_seconds(&deck, &input));
             let plan = if c.supply {
@@ -76,9 +69,47 @@ fn plans_are_current() {
     }
     assert!(
         stale.is_empty(),
-        "stale plans: {stale:?} (STAVE_BLESS=1 cargo test -p stave-test --test characterise \
-         plans, then scripts/ngspice-simulate.py)"
+        "stale plans: {stale:?} (STAVE_BLESS=1 cargo test -p stave-test --test it \
+         characterise::plans, then scripts/ngspice-simulate.py)"
     );
+}
+
+/// Every sheet under `budgets/` is a test's: the rate range's, or a
+/// case's at a tier, named by a test of that tier (here; T1's in
+/// `characterise_t1.rs`). A `.tsv` no test opens holds nothing.
+#[test]
+fn every_budget_sheet_has_its_test() {
+    let root = circuits::budgets();
+    let mut files = Vec::new();
+    let mut dirs = vec![root.clone()];
+    while let Some(dir) = dirs.pop() {
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                dirs.push(path);
+            } else {
+                let sheet = path.strip_prefix(&root).unwrap();
+                files.push(sheet.to_str().unwrap().replace('\\', "/"));
+            }
+        }
+    }
+    assert!(files.len() >= 81, "{} sheets", files.len());
+    // A case is named whole, as a word of the source: `jfet_booster` is
+    // not `jfet_booster_static`, nor `diode_clipper` `diode_clipper/hand`.
+    let names = |source: &'static str, case: &str| {
+        source
+            .split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '/'))
+            .any(|word| word == case)
+    };
+    let opened = files.iter().filter(|sheet| {
+        let case = |tier: &str| sheet.strip_prefix(tier)?.strip_suffix(".tsv");
+        *sheet == "rate_range.tsv"
+            || case("t0/").is_some_and(|c| names(include_str!("characterise.rs"), c))
+            || case("t1/").is_some_and(|c| names(include_str!("characterise_t1.rs"), c))
+    });
+    if let Err(e) = stave_measure::budget::agree(files.iter(), opened) {
+        panic!("{}: no test opens it: {e}", root.display());
+    }
 }
 
 /// The circuits whose fingerprints keep their nonlinear kernels too (C12,
@@ -95,7 +126,7 @@ fn circuit(name: &str) {
     } else {
         c
     };
-    budgets(name, Tier::T0, c).run().pinned().assert();
+    run(name, Tier::T0, c).pinned().assert();
 }
 
 #[test]
@@ -243,39 +274,6 @@ fn push_pull_cathode() {
 #[test]
 fn grid_blocking() {
     circuit("grid_blocking");
-}
-
-/// `Circuit<Wdf>` on every circuit's plan at `Circuit<Dk>`'s T0
-/// budgets: the wave digital method (trees under an R-type root, the
-/// devices a K-method root) held to ngspice on the whole matrix — both
-/// methods discretise by the bilinear transform, so the same budgets hold.
-#[test]
-fn every_circuit_on_wdf() {
-    // WDF solves its devices statically (DSP.md R11): the transistor decks
-    // whose cards' charge moves the matrix run as their `*_static` twins.
-    // The diode clipper's 4 pF beside its 10 nF moves nothing it measures.
-    const CHARGED: [&str; 5] = [
-        "fuzz_face",
-        "rangemaster",
-        "ce_stage",
-        "jfet_booster",
-        "mosfet_booster",
-    ];
-    // The classics run on `Circuit<Dk>` only: at their 8–32× grids they
-    // would make this the slowest test of the tier.
-    for c in CIRCUITS
-        .iter()
-        .filter(|c| !CHARGED.contains(&c.name) && c.classic.is_none())
-    {
-        budgets(
-            c.name,
-            Tier::T0,
-            Characterise::ngspice(c.name).tier(Tier::T0).wdf(),
-        )
-        .named(format!("{}/wdf", c.name))
-        .run()
-        .assert();
-    }
 }
 
 // The transistor decks on their cards' DC part, as before device

@@ -6,7 +6,8 @@
 //! half-band levels and the IIR half-bands, are [`edges`] and
 //! [`kaiser_length`].
 
-use super::{bessel_i0, HB_BETA};
+use super::HB_BETA;
+use crate::kernel::sinc;
 
 /// The protected band as a fraction of the base (host) rate: 20 kHz at
 /// 44.1 kHz, the tightest rate the designs hold (at 48 kHz the same
@@ -35,21 +36,7 @@ pub(crate) fn edges(r: usize) -> (f64, f64) {
 /// Kaiser's length estimate for [`ATTENUATION_DB`] across a transition
 /// `width` cycles per sample wide (Oppenheim & Schafer §7.5.3).
 pub(crate) fn kaiser_length(width: f64) -> f64 {
-    (ATTENUATION_DB - 7.95) / (14.36 * width) + 1.0
-}
-
-/// The ideal lowpass at `cutoff` (cycles per sample) at offset `k`;
-/// exactly zero on the sinc's zeros.
-fn sinc(cutoff: f64, k: f64) -> f64 {
-    if k == 0.0 {
-        return 2.0 * cutoff;
-    }
-    let turns = 2.0 * cutoff * k;
-    if turns == turns.round() {
-        0.0
-    } else {
-        (core::f64::consts::TAU * cutoff * k).sin() / (core::f64::consts::PI * k)
-    }
+    sinc::kaiser_order(ATTENUATION_DB, width) + 1.0
 }
 
 /// The lowpass for a `p`× stage whose outer rate is `r`× the base:
@@ -65,12 +52,10 @@ pub(crate) fn design(p: usize, r: usize) -> Vec<f64> {
     let step = p * r;
     let len = ((kaiser_length(width) - 1.0) / step as f64).ceil() as usize * step + 1;
     let m = ((len - 1) / 2) as f64;
-    let inv_i0 = 1.0 / bessel_i0(HB_BETA);
     let mut taps: Vec<f64> = (0..len)
         .map(|i| {
             let k = i as f64 - m;
-            let x = k / m;
-            sinc(cutoff, k) * bessel_i0(HB_BETA * (1.0 - x * x).max(0.0).sqrt()) * inv_i0
+            sinc::ideal(cutoff, k) * sinc::kaiser(HB_BETA, k, m)
         })
         .collect();
     let dc: f64 = taps.iter().sum();

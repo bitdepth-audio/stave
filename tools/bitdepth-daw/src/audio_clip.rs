@@ -5,12 +5,13 @@
 //! over a number (drag sideways, or double-click to type); one drag is
 //! one undo step.
 
-use eframe::egui::{self, pos2, Align2, FontId, Rect, Stroke, Vec2};
+use eframe::egui::{self, pos2, Align2, Rect, Stroke, Vec2};
 
 use crate::mixer::controls::{knob, Range};
 use crate::session::{Clip, Track, DETUNE, TRANSPOSE};
 use crate::studio::{self, Shared, Snapshot};
 use crate::theme::*;
+use crate::widgets::rule;
 
 const HEAD: f32 = 24.0;
 const KNOB: f32 = 40.0;
@@ -34,27 +35,32 @@ pub fn rendering(c: &Clip, s: &Snapshot) -> bool {
         && !s.media.contains_key(c.source().as_ref())
 }
 
-/// Show `clip` (an audio clip on `track`) in `area`, the panel's body.
-pub fn show(ui: &mut egui::Ui, area: Rect, track: &Track, clip: &Clip, s: &Snapshot, st: &Shared) {
+/// Show `clip` (an audio clip on `track`) in `area`, the panel's body;
+/// returns an error to show.
+pub fn show(
+    ui: &mut egui::Ui,
+    area: Rect,
+    track: &Track,
+    clip: &Clip,
+    s: &Snapshot,
+    st: &Shared,
+) -> Option<String> {
     let p = ui.painter().clone();
     let head = Rect::from_min_size(area.min, Vec2::new(area.width(), HEAD));
     p.rect_filled(head, 0.0, PANEL);
-    p.line_segment(
-        [head.left_bottom(), head.right_bottom()],
-        Stroke::new(1.0, LINE),
-    );
+    rule(&p, head.left_bottom(), head.right_bottom());
     p.text(
         head.left_center() + Vec2::new(10.0, 0.0),
         Align2::LEFT_CENTER,
         format!("{}  ·  {}", track.name, clip.name),
-        FontId::proportional(12.0),
+        sans(TITLE),
         FG,
     );
     p.text(
         head.right_center() - Vec2::new(10.0, 0.0),
         Align2::RIGHT_CENTER,
         &clip.file,
-        FontId::proportional(11.0),
+        sans(BODY),
         DIM,
     );
     let body = Rect::from_min_max(pos2(area.left(), head.bottom()), area.max);
@@ -72,7 +78,7 @@ pub fn show(ui: &mut egui::Ui, area: Rect, track: &Track, clip: &Clip, s: &Snaps
         bx.left_top() + Vec2::new(8.0, 10.0),
         Align2::LEFT_CENTER,
         "Pitch",
-        FontId::proportional(10.5),
+        sans(SMALL),
         DIM,
     );
     let (mut transpose, mut detune) = (clip.transpose, clip.detune);
@@ -139,21 +145,13 @@ pub fn show(ui: &mut egui::Ui, area: Rect, track: &Track, clip: &Clip, s: &Snaps
             pos2(centre, n.bottom() + 12.0),
             Align2::CENTER_CENTER,
             name,
-            FontId::proportional(10.5),
+            sans(SMALL),
             FG,
         );
     }
-    if changed {
-        if let Err(e) = studio::set_pitch(st, clip.id, transpose, detune) {
-            p.text(
-                pos2(bx.right() + 14.0, bx.top() + 10.0),
-                Align2::LEFT_CENTER,
-                e,
-                FontId::proportional(11.0),
-                RED,
-            );
-        }
-    }
+    let failed = changed
+        .then(|| studio::set_pitch(st, clip.id, transpose, detune).err())
+        .flatten();
     let note = if frozen {
         (
             "The track is frozen: unfreeze it to change the pitch".to_string(),
@@ -182,9 +180,10 @@ pub fn show(ui: &mut egui::Ui, area: Rect, track: &Track, clip: &Clip, s: &Snaps
         pos2(bx.left(), bx.bottom() + 14.0),
         Align2::LEFT_CENTER,
         note.0,
-        FontId::proportional(11.0),
+        sans(BODY),
         note.1,
     );
+    failed
 }
 
 #[cfg(test)]

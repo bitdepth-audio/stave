@@ -30,7 +30,12 @@ use crate::instance::Layout;
 impl LoadedPlugin {
     /// Load a `.vst3` bundle from disk.
     pub fn open(bundle: &Path, config: HostConfig) -> Result<Self, HostError> {
-        Self::open_outputs(bundle, config, None)
+        Self::open_outputs(bundle, config, None, None)
+    }
+
+    /// Load a specific Audio Module class (by 16-byte VST3 class ID) from a `.vst3` bundle.
+    pub fn open_class(bundle: &Path, config: HostConfig, cid: Tuid) -> Result<Self, HostError> {
+        Self::open_outputs(bundle, config, None, Some(cid))
     }
 
     /// Open the first `buses` VST3 audio outputs as independent stereo pairs.
@@ -39,13 +44,24 @@ impl LoadedPlugin {
         config: HostConfig,
         buses: usize,
     ) -> Result<Self, HostError> {
-        Self::open_outputs(bundle, config, Some(buses))
+        Self::open_outputs(bundle, config, Some(buses), None)
+    }
+
+    /// Open the first `buses` VST3 audio outputs for a specific class ID.
+    pub fn open_class_stereo_outputs(
+        bundle: &Path,
+        config: HostConfig,
+        buses: usize,
+        cid: Tuid,
+    ) -> Result<Self, HostError> {
+        Self::open_outputs(bundle, config, Some(buses), Some(cid))
     }
 
     fn open_outputs(
         bundle: &Path,
         config: HostConfig,
         buses: Option<usize>,
+        cid: Option<Tuid>,
     ) -> Result<Self, HostError> {
         let mut trace = LoadTrace::new();
         let module = trace.step(
@@ -53,7 +69,14 @@ impl LoadedPlugin {
             || Module::load(bundle),
             |_| bundle.display().to_string(),
         )?;
-        build(module, Some(bundle.to_path_buf()), config, buses, trace)
+        build(
+            module,
+            Some(bundle.to_path_buf()),
+            config,
+            buses,
+            cid,
+            trace,
+        )
     }
 
     /// Host statically linked entry points (tests, embedders).
@@ -64,7 +87,7 @@ impl LoadedPlugin {
             || Module::from_entry_points(entry),
             |_| "static entry points".into(),
         )?;
-        build(module, None, config, None, trace)
+        build(module, None, config, None, None, trace)
     }
 }
 
@@ -73,6 +96,7 @@ fn build(
     bundle: Option<PathBuf>,
     config: HostConfig,
     output_count: Option<usize>,
+    class_cid: Option<Tuid>,
     mut trace: LoadTrace,
 ) -> Result<LoadedPlugin, HostError> {
     let factory = trace.step(
@@ -85,14 +109,18 @@ fn build(
     let class = trace.step(
         "class",
         || {
-            choose_audio_module(&classes)
-                .cloned()
-                .ok_or_else(|| HostError::NoAudioModule {
-                    classes: classes
-                        .iter()
-                        .map(|c| format!("{} ({})", c.name, c.category))
-                        .collect(),
-                })
+            let picked = match class_cid {
+                Some(cid) => classes
+                    .iter()
+                    .find(|c| c.category == super::factory::AUDIO_MODULE_CLASS && c.cid == cid),
+                None => choose_audio_module(&classes),
+            };
+            picked.cloned().ok_or_else(|| HostError::NoAudioModule {
+                classes: classes
+                    .iter()
+                    .map(|c| format!("{} ({})", c.name, c.category))
+                    .collect(),
+            })
         },
         |c| format!("#{} \"{}\" of {}", c.index, c.name, classes.len()),
     )?;
@@ -191,6 +219,8 @@ fn build(
         sample_rate: config.sample_rate.hz(),
         max_block: config.max_block.get(),
     };
+    let points_per_param =
+        (config.max_block.get() / 16 + 4).max(super::com::param_changes::MAX_POINTS);
     let mut plugin = LoadedPlugin {
         io: Io::new(&layout, buses.active_outputs),
         layout,
@@ -206,7 +236,7 @@ fn build(
             load: LoadTrace::default(),
         },
         events: EventList::new(),
-        changes: ParamChanges::with_capacity(param_count.max(16)),
+        changes: ParamChanges::with_point_capacity(param_count.max(16), points_per_param),
         transport: Transport::new(config.transport, config.sample_rate.hz()),
         chunk_events: Vec::with_capacity(super::com::event_list::CAPACITY),
         stats: HostStats::default(),

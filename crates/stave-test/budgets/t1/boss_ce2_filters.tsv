@@ -1,0 +1,25 @@
+# check	rates	first	second	note (the rules and the bless: tests/circuits/mod.rs)
+Aliasing	Oversampled	-39.7	-
+Aliasing	Shipping	-72.5	-
+Audibility	Oversampled	-27.1	-9.6	FINDING: audible, just: the 8 kHz tone at the knee, its harmonics in the sixth-order stopband at 4× (T1's factor; it ships at 16×)
+Audibility	Shipping	-50.2	-32.7
+Bla	Oversampled	1.44	5.86	at 16 kHz, 66 dB down in the stopband
+Bla	Shipping	0.101	0.374	R12: shipped oversampled at 16× (at 1× the bilinear map left its stopband 28 dB shallow)
+Compression	Oversampled	0.217	1.52
+Compression	Shipping	0.0149	0.107	R12: shipped oversampled at 16× (at 1× the bilinear map left its stopband 28 dB shallow)
+Detection	Oversampled	0.0558	-
+Detection	Shipping	0.00386	-
+Dynamics	Oversampled	0.00022	0.00818
+Dynamics	Shipping	9.85e-5	0.00579
+GroupDelay	Oversampled	1.09e-12	-
+GroupDelay	Shipping	1.77e-8	-
+Harmonics	Oversampled	16.2	17	an 8 kHz tone's H-products near −105 dBc: aliasing at 4×
+Harmonics	Shipping	0.13	0.395	R12: shipped oversampled at 16× (at 1× the bilinear map left its stopband 28 dB shallow)
+Intermodulation	Oversampled	18.9	10.3	CCIF products near −94 dBc: aliasing at 4×
+Intermodulation	Shipping	0.183	0.341
+OperatingPoint	Oversampled	2.12e-7	-
+OperatingPoint	Shipping	2.12e-7	-
+Response	Oversampled	5.49e-7	3.86e-6
+Response	Shipping	0.0913	0.182	R12: shipped oversampled at 16× (at 1× the bilinear map left its stopband 28 dB shallow)
+ThdN	Oversampled	0.679	-
+ThdN	Shipping	0.047	-

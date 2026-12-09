@@ -17,5 +17,9 @@ path = "src/main.rs"
 serde_json = "1"
 libc.workspace = true
 
+[dev-dependencies]
+# The tone the import test brings in.
+stave-wav.workspace = true
+
 [lints]
 workspace = true

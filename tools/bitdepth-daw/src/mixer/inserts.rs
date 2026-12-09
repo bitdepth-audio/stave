@@ -4,13 +4,14 @@
 //! it reports any), "+" to add one from a picker that lists Bitdepth's
 //! plugins first, and Print to record through the chain.
 
-use eframe::egui::{self, pos2, Align2, FontId, Rect, RichText, Sense, Stroke, Vec2};
+use eframe::egui::{self, pos2, Align2, Rect, RichText, Sense, Stroke, Vec2};
 
-use super::controls::{toggle, SMALL};
+use super::controls::toggle;
 use super::{Detail, Mixer};
 use crate::session::{Kind, Track};
 use crate::studio::{self, Installed, Shared};
 use crate::theme::*;
+use crate::widgets::{self, rule};
 
 pub const ROW: f32 = 20.0;
 pub const HEAD: f32 = 22.0;
@@ -34,7 +35,7 @@ impl Mixer {
             area.left_top() + Vec2::new(6.0, 5.0),
             Align2::LEFT_TOP,
             "Inserts",
-            FontId::proportional(SMALL),
+            sans(SMALL),
             DIM,
         );
         if t.kind == Kind::Audio {
@@ -47,7 +48,7 @@ impl Mixer {
                 .on_hover_text("Record through the plugins (print them into the take)")
                 .clicked()
             {
-                studio::set_print(st, t.id, !t.print);
+                let _ = studio::set_print(st, t.id, !t.print);
             }
         }
         let mut y = area.top() + HEAD;
@@ -70,11 +71,7 @@ impl Mixer {
             // Power light: lit while the plugin is in the path.
             let power =
                 Rect::from_center_size(pos2(row.left() + 9.0, row.center().y), Vec2::splat(12.0));
-            let pr = ui
-                .interact(power, ui.id().with(("power", ins.uid)), Sense::click())
-                .on_hover_text(if ins.bypass { "Turn on" } else { "Bypass" });
-            p.circle_filled(power.center(), 3.5, if ins.bypass { LINE } else { AMBER });
-            if pr.clicked() {
+            if widgets::power(ui, power, ("power", ins.uid), ins.bypass, 3.5) {
                 studio::toggle_bypass(st, ins.uid);
             }
             // Its reported latency (what delay compensation adds), when it has any.
@@ -98,7 +95,7 @@ impl Mixer {
                     lat_r.right_center(),
                     Align2::RIGHT_CENTER,
                     short_frames(frames),
-                    FontId::monospace(9.0),
+                    mono(MICRO),
                     if frames >= 1024 { AMBER } else { DIM },
                 );
             }
@@ -119,7 +116,7 @@ impl Mixer {
                 name_r.left_center(),
                 Align2::LEFT_CENTER,
                 label,
-                FontId::proportional(11.0),
+                sans(BODY),
                 ink,
             );
             if blocked {
@@ -144,15 +141,8 @@ impl Mixer {
                 let xr = ui
                     .interact(x, ui.id().with(("del", ins.uid)), Sense::click())
                     .on_hover_text("Remove");
-                let (c, k, ink) = (x.center(), 3.5, if xr.hovered() { RED } else { DIM });
-                p.line_segment(
-                    [c + Vec2::new(-k, -k), c + Vec2::new(k, k)],
-                    Stroke::new(1.3, ink),
-                );
-                p.line_segment(
-                    [c + Vec2::new(-k, k), c + Vec2::new(k, -k)],
-                    Stroke::new(1.3, ink),
-                );
+                let ink = if xr.hovered() { RED } else { DIM };
+                widgets::cross(&p, x.center(), 3.5, Stroke::new(1.3, ink));
                 if xr.clicked() {
                     studio::remove_insert(st, ins.uid);
                 }
@@ -176,16 +166,13 @@ impl Mixer {
             add.center(),
             Align2::CENTER_CENTER,
             "+",
-            FontId::proportional(13.0),
+            sans(GLYPH),
             if ar.hovered() { FG } else { DIM },
         );
         if ar.clicked() {
             self.pick_insert(st, t.id, add.left_bottom());
         }
-        p.line_segment(
-            [area.left_bottom(), area.right_bottom()],
-            Stroke::new(1.0, LINE),
-        );
+        rule(&p, area.left_bottom(), area.right_bottom());
     }
 
     pub(super) fn pick_insert(&mut self, st: &Shared, track: u32, at: egui::Pos2) {
@@ -289,7 +276,7 @@ impl Mixer {
                                     &p.name,
                                     0.0,
                                     egui::TextFormat {
-                                        font_id: egui::FontId::proportional(13.0),
+                                        font_id: sans(GLYPH),
                                         color: FG,
                                         ..Default::default()
                                     },
@@ -298,7 +285,7 @@ impl Mixer {
                                     &format!("   {kind}"),
                                     0.0,
                                     egui::TextFormat {
-                                        font_id: egui::FontId::proportional(SMALL),
+                                        font_id: sans(SMALL),
                                         color: if p.bitdepth { TEAL } else { DIM },
                                         ..Default::default()
                                     },
@@ -307,7 +294,7 @@ impl Mixer {
                                     &format!("\n{line}"),
                                     0.0,
                                     egui::TextFormat {
-                                        font_id: egui::FontId::proportional(SMALL),
+                                        font_id: sans(SMALL),
                                         color: DIM,
                                         ..Default::default()
                                     },

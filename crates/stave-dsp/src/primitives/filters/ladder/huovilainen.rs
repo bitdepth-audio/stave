@@ -1,7 +1,6 @@
-use crate::kernel::node::{Stage, Tail};
-use crate::primitives::filters::zdf::{self, Knobs};
+use crate::kernel::node::Tail;
+use crate::primitives::filters::zdf::{self, Zdf, ZdfCircuit};
 use crate::primitives::solve::NewtonStats;
-use crate::units::{Db, Hz};
 
 /// The transistor (Moog) ladder lowpass in Huovilainen's model: four
 /// `tanh` stages with resonance fed back around them, zero-delay.
@@ -58,60 +57,25 @@ use crate::units::{Db, Hz};
 /// # Valid ranges
 /// Cutoff 1 Hz–0.49·fs (held there), resonance 0 to about 1.5 (1 is
 /// the onset; past it the pitch flattens as the stages saturate), drive
-/// −24 to +36 dB. Solves are capped and counted ([`stats`](Self::stats)).
+/// −24 to +36 dB. Solves are capped and counted ([`stats`](Zdf::stats)).
 /// The cutoff may move every sample, at audio rate: swept 50 Hz–15 kHz
 /// at 1.7 kHz it stays bounded and converged
 /// (`crates/stave-dsp/src/primitives/filters/ladder/tests.rs::ladders_stay_bounded_under_audio_rate_modulation`).
-#[derive(Clone, Debug)]
-pub struct Huovilainen {
-    knobs: Knobs,
-    g: f64,
+pub type Huovilainen = Zdf<HuovilainenRungs>;
+
+/// The four stages' trapezoidal states and their outputs. Resonance 0
+/// is a plain four-pole lowpass; 1 is a feedback gain of 4. Drive 0 dB
+/// puts full scale at `2·Vt`, where `tanh` bends.
+#[derive(Clone, Debug, Default)]
+pub struct HuovilainenRungs {
     s: [f64; 4],
     y: [f64; 4],
-    stats: NewtonStats,
 }
 
-impl Huovilainen {
-    /// A ladder with its cutoff (the self-oscillation pitch) at `cutoff`
-    /// and `resonance` (1 = the onset of self-oscillation), drive 0 dB.
-    pub fn new(cutoff: Hz, resonance: f32) -> Self {
-        let knobs = Knobs::new(cutoff, resonance);
-        Self {
-            g: knobs.warped(),
-            knobs,
-            s: [0.0; 4],
-            y: [0.0; 4],
-            stats: NewtonStats::default(),
-        }
-    }
-
-    /// Retune, state kept; cheap enough per sample (one `tan`).
-    pub fn set_cutoff(&mut self, cutoff: Hz) {
-        self.knobs.cutoff = cutoff;
-        self.g = self.knobs.warped();
-    }
-
-    /// 0 is a plain four-pole lowpass, 1 the onset of self-oscillation
-    /// (a feedback gain of 4).
-    pub fn set_resonance(&mut self, resonance: f32) {
-        self.knobs.resonance = resonance;
-    }
-
-    /// Gain into the stages' `tanh` (0 dB: full scale is `2·Vt`, where
-    /// `tanh` bends); the output is divided by it.
-    pub fn set_drive(&mut self, drive: Db) {
-        self.knobs.set_drive(drive);
-    }
-
-    /// Newton's work and cap hits since `prepare`.
-    pub fn stats(&self) -> NewtonStats {
-        self.stats
-    }
-
-    /// One sample in f64.
-    pub fn tick_f64(&mut self, input: f64) -> f64 {
-        let (g, d) = (self.g, self.knobs.drive);
-        let k = 4.0 * self.knobs.resonance();
+impl ZdfCircuit for HuovilainenRungs {
+    #[inline]
+    fn tick(&mut self, input: f64, g: f64, resonance: f64, d: f64, stats: &mut NewtonStats) -> f64 {
+        let k = 4.0 * resonance;
         let x = d * input;
         let s = self.s;
         let mut y = self.y;
@@ -146,7 +110,7 @@ impl Huovilainen {
             zdf::solve(&mut j, &mut r);
             zdf::update(&mut y, &r);
         }
-        zdf::record(&mut self.stats, iterations, converged);
+        zdf::record(stats, iterations, converged);
         for i in 0..4 {
             // The trapezoidal state: y + g·f, i.e. 2y − s.
             self.s[i] = y[i] + g * (t[i] - t[i + 1]);
@@ -154,28 +118,11 @@ impl Huovilainen {
         self.y = y;
         y[3] / d
     }
-}
 
-impl Stage for Huovilainen {
-    fn prepare(&mut self, sample_rate: f32) {
-        debug_assert!(sample_rate > 0.0, "sample rate must be positive");
-        self.knobs.sample_rate = sample_rate;
-        self.g = self.knobs.warped();
-        self.reset();
-        self.stats = NewtonStats::default();
-    }
-    fn reset(&mut self) {
-        self.s = [0.0; 4];
-        self.y = [0.0; 4];
-    }
-    #[inline]
-    fn tick(&mut self, x: f32) -> f32 {
-        self.tick_f64(f64::from(x)) as f32
-    }
     /// The linearised ladder's poles, `(s + 1)⁴ + 4·resonance = 0`;
     /// infinite from the onset on.
-    fn tail(&self) -> Tail {
-        let k = 4.0 * self.knobs.resonance();
-        zdf::linear_tail(&[1.0, 4.0, 6.0, 4.0, 1.0 + k], self.g)
+    fn tail(resonance: f64, g: f64) -> Tail {
+        let k = 4.0 * resonance;
+        zdf::linear_tail(&[1.0, 4.0, 6.0, 4.0, 1.0 + k], g)
     }
 }

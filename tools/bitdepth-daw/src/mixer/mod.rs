@@ -16,10 +16,12 @@ mod strip;
 
 use std::collections::HashMap;
 
-use eframe::egui::{self, pos2, Align, FontId, Layout, Rect, RichText, Sense, Stroke, Vec2};
+use eframe::egui::{self, pos2, Align, Layout, Rect, RichText, Sense, Vec2};
 
+use crate::keys::{Command, Keymap};
 use crate::studio::{Meters, Shared, Snapshot};
 use crate::theme::*;
+use crate::widgets::{self, rule, Falling};
 use controls::toggle;
 
 pub const BAR_H: f32 = 22.0;
@@ -43,6 +45,13 @@ pub enum Detail {
     Clip,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum MeterKey {
+    Track(u32),
+    Main,
+    MainGr,
+}
+
 pub struct Mixer {
     channel: channel::ChannelWindow,
     pub show_io: bool,
@@ -55,8 +64,8 @@ pub struct Mixer {
     /// An insert asked for at full size (taken by the dock).
     pub expand: Option<u32>,
     picker: Option<inserts::Picker>,
-    /// A failed action to report (the window shows it).
-    pub error: Option<String>,
+    /// What a control refused since the mixer was last drawn.
+    error: Option<String>,
     /// Plugins safe mode keeps off (from the last snapshot).
     blocked: Vec<String>,
     /// The Effects view's parameter filter (empty: grouped sections).
@@ -65,8 +74,8 @@ pub struct Mixer {
     /// read it in milliseconds (from the last snapshot).
     latency: HashMap<u32, u32>,
     rate: f64,
-    /// Displayed meter levels (dB, falling), by track; Main under `u32::MAX`.
-    meters: HashMap<u32, (f32, f64)>,
+    /// Displayed meter levels (dB, falling), keyed cleanly by channel or main.
+    meters: HashMap<MeterKey, Falling>,
 }
 
 impl Default for Mixer {
@@ -101,6 +110,7 @@ pub struct Ctx<'a> {
     /// Engine meters (post-fader peaks since the last frame).
     pub meters: &'a Meters,
     pub flash: Option<&'a str>,
+    pub keys: &'a Keymap,
 }
 
 /// Where each section of a strip sits.
@@ -203,35 +213,38 @@ impl Mixer {
         self.detail == Detail::Mixer && self.show_mix
             // The limiter's gain reduction shares the map but rests at 0 dB
             // (it repaints itself while reducing): only levels count here.
-            && self.meters.iter().any(|(key, (db, drawn))| *key != main_strip::GR_KEY && *drawn == now && *db > -70.0)
+            && self.meters.iter().any(|(key, level)| *key != MeterKey::MainGr && level.at == now && level.value > -70.0)
     }
 
     /// Decay in real time, including when a strip scrolls back into view.
-    fn meter(&mut self, key: u32, peak: f32, now: f64) -> f32 {
-        let db = if peak > 0.0 {
-            20.0 * peak.log10()
-        } else {
-            -120.0
+    fn meter(&mut self, key: MeterKey, peak: f32, now: f64) -> f32 {
+        let silent = Falling {
+            value: -120.0,
+            at: now,
         };
-        let (last, at) = self.meters.entry(key).or_insert((-120.0, now));
-        *last = db.max(*last - 40.0 * (now - *at).max(0.0) as f32);
-        *at = now;
-        *last
+        let level = self.meters.entry(key).or_insert(silent);
+        level.show(widgets::db(peak), now, 40.0)
     }
 
-    pub fn show(&mut self, ui: &mut egui::Ui, s: &Snapshot, st: &Shared, cx: &Ctx) {
+    /// Draw the mixer; returns what its controls (the Effects view's and
+    /// the plugin picker's too) refused since it was last drawn.
+    pub fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        s: &Snapshot,
+        st: &Shared,
+        cx: &Ctx,
+    ) -> Option<String> {
+        let failed = self.error.take();
         self.blocked.clone_from(&s.blocked);
         self.latency.clone_from(&s.latency);
         self.rate = s.device.sample_rate;
-        ui.style_mut().override_font_id = Some(FontId::proportional(11.5));
+        ui.style_mut().override_font_id = Some(sans(CONTROL));
         ui.style_mut().spacing.interact_size.y = 18.0;
         ui.style_mut().spacing.button_padding = Vec2::new(4.0, 1.0);
         let full = ui.max_rect();
         let bar = Rect::from_min_size(full.min, Vec2::new(full.width(), BAR_H));
-        ui.painter().line_segment(
-            [bar.left_bottom(), bar.right_bottom()],
-            Stroke::new(1.0, LINE),
-        );
+        rule(ui.painter(), bar.left_bottom(), bar.right_bottom());
         let mut r = ui.child_ui(
             bar.shrink2(Vec2::new(8.0, 2.0)),
             Layout::right_to_left(Align::Center),
@@ -269,16 +282,20 @@ impl Mixer {
                 .iter()
                 .find(|t| Some(t.id) == s.selected && t.split_instrument().is_none())
             {
-                crate::studio::show_strip(st, Some(t.id));
+                crate::studio::show_strip(
+                    st,
+                    Some(crate::channel_strip::ChannelTarget::Track(t.id)),
+                );
             } else {
-                crate::studio::show_strip(st, Some(u32::MAX));
+                crate::studio::show_strip(st, Some(crate::channel_strip::ChannelTarget::Main));
             }
         }
         r.add_space(6.0);
         let devices = self.detail != Detail::Mixer;
         let mut back = false;
+        let faders = cx.keys.tip("Faders", Command::ToggleMixer);
         for (label, tip, flag) in [
-            ("Mixer", "Faders (⌘⌥M)", &mut self.show_mix),
+            ("Mixer", faders.as_str(), &mut self.show_mix),
             ("Sends", "Send levels", &mut self.show_sends),
             ("Inserts", "Plugin chains", &mut self.show_inserts),
             ("I/O", "In/out routing", &mut self.show_io),
@@ -295,7 +312,7 @@ impl Mixer {
                 }
             }
         }
-        if let Some(e) = cx.flash {
+        if let Some(e) = failed.as_deref().or(cx.flash) {
             let free = r.available_rect_before_wrap();
             if free.width() > 24.0 {
                 let mut b = ui.child_ui(free, Layout::left_to_right(Align::Center));
@@ -307,7 +324,7 @@ impl Mixer {
             self.detail = Detail::Mixer;
         }
         if devices || !self.open() {
-            return;
+            return failed;
         }
 
         let returns: Vec<&crate::session::Track> =
@@ -335,9 +352,10 @@ impl Mixer {
                 for t in &s.tracks {
                     if t.is_return() && !returns.is_empty() && t.id == returns[0].id {
                         // A gap and a rule between the tracks and the returns.
-                        ui.painter().line_segment(
-                            [pos2(x + 2.0, row.top()), pos2(x + 2.0, row.bottom())],
-                            Stroke::new(1.0, LINE),
+                        rule(
+                            ui.painter(),
+                            pos2(x + 2.0, row.top()),
+                            pos2(x + 2.0, row.bottom()),
                         );
                         x += 6.0;
                     }
@@ -362,12 +380,10 @@ impl Mixer {
                     x += STRIP_W + 1.0;
                 }
             });
-        ui.painter().line_segment(
-            [
-                pos2(main_rect.left() - 3.0, body.top()),
-                pos2(main_rect.left() - 3.0, body.bottom()),
-            ],
-            Stroke::new(1.0, LINE),
+        rule(
+            ui.painter(),
+            pos2(main_rect.left() - 3.0, body.top()),
+            pos2(main_rect.left() - 3.0, body.bottom()),
         );
         let at = |r: Option<Rect>| {
             r.map(|r| r.translate(Vec2::new(main_rect.left() - body.left(), 0.0)))
@@ -379,5 +395,45 @@ impl Mixer {
             mix: at(layout.mix),
         };
         self.main_strip(ui, main_rect, sections, s, st, cx);
+        failed
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_a_control_refused_is_drawn_in_the_bar_and_returned_once() {
+        let st = crate::studio::test_shared(Vec::new());
+        let (s, keys) = (crate::studio::snapshot(&st), Keymap::defaults());
+        let mut mixer = Mixer {
+            error: Some("no such plugin".into()),
+            ..Mixer::default()
+        };
+        let mut frame = || {
+            let (mut said, mut drew) = (None, false);
+            let out = egui::Context::default().run(Default::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let cx = Ctx {
+                        io: &s.io,
+                        output: &s.device.output,
+                        rec_db: -60.0,
+                        meters: &crate::studio::meters(&st),
+                        flash: None,
+                        keys: &keys,
+                    };
+                    said = mixer.show(ui, &s, &st, &cx);
+                });
+            });
+            for clipped in &out.shapes {
+                if let egui::Shape::Text(t) = &clipped.shape {
+                    drew |= t.galley.text() == "no such plugin";
+                }
+            }
+            (said, drew)
+        };
+        assert_eq!(frame(), (Some("no such plugin".to_string()), true));
+        assert_eq!(frame(), (None, false));
     }
 }

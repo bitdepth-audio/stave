@@ -8,13 +8,18 @@ use std::{
     thread::{self, JoinHandle},
 };
 
+#[cfg(not(target_arch = "wasm32"))]
 pub struct MidiInput {
     _input: bitdepth_midi::Input,
     stop: Arc<AtomicBool>,
     worker: Option<JoinHandle<()>>,
 }
 
+#[cfg(target_arch = "wasm32")]
+pub struct MidiInput;
+
 impl MidiInput {
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn open(st: Shared, ctx: eframe::egui::Context) -> Option<Self> {
         let (input, mut rx) = bitdepth_midi::Input::open().ok()?;
         let stop = Arc::new(AtomicBool::new(false));
@@ -48,8 +53,14 @@ impl MidiInput {
             worker: Some(worker),
         })
     }
+
+    #[cfg(target_arch = "wasm32")]
+    pub fn open(_st: Shared, _ctx: eframe::egui::Context) -> Option<Self> {
+        None
+    }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Drop for MidiInput {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Release);

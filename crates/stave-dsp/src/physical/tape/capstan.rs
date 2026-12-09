@@ -397,6 +397,15 @@ impl Capstan {
         }
     }
 
+    /// The next sample of the speed's slow wander (none without drift).
+    fn wander(&mut self) -> f64 {
+        if self.drift.rms > 0.0 {
+            self.ou.tick_f64()
+        } else {
+            0.0
+        }
+    }
+
     fn draw_splice_gap(&mut self) {
         self.next_splice = if self.splices.per_minute > 0.0 {
             -self.rng.next_open_unit().ln() * 60.0 / self.splices.per_minute * self.rate
@@ -507,18 +516,13 @@ impl Stage for Capstan {
         self.buf[self.written as usize & self.mask] = x;
         self.written += 1;
         self.spliced = false;
-        if self.state == State::Stopped {
-            self.ratio = 0.0;
-            return 0.0;
-        }
-        self.epsilon = if self.drift.rms > 0.0 {
-            self.ou.tick_f64()
-        } else {
-            0.0
-        };
-        let mut servo = 0.0;
-        match self.state {
+        let servo = match self.state {
+            State::Stopped => {
+                self.ratio = 0.0;
+                return 0.0;
+            }
             State::Running => {
+                self.epsilon = self.wander();
                 if self.m < 1.0 {
                     self.m = 1.0 - (1.0 - self.m) * self.up;
                     if 1.0 - self.m < 1e-12 {
@@ -527,10 +531,10 @@ impl Stage for Capstan {
                 }
                 // The lag after this step at the motor's speed alone.
                 let lag = (self.written - 1) as f64 - self.pos - self.m;
-                servo = ((lag - self.target()) / (self.servo_s * self.rate))
-                    .clamp(-SERVO_MAX, SERVO_MAX);
+                ((lag - self.target()) / (self.servo_s * self.rate)).clamp(-SERVO_MAX, SERVO_MAX)
             }
             State::Stopping => {
+                self.epsilon = self.wander();
                 match self.motor.map(|m| m.stop) {
                     Some(Stop::Coast { .. }) => {
                         self.m *= self.down;
@@ -546,9 +550,9 @@ impl Stage for Capstan {
                     self.fade = None;
                     return 0.0;
                 }
+                0.0
             }
-            State::Stopped => unreachable!(),
-        }
+        };
         let r = self.m * (1.0 + self.epsilon + servo);
         self.ratio = r;
         self.pos += r;

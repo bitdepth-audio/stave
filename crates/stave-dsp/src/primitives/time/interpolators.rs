@@ -22,6 +22,7 @@
 use core::fmt::Debug;
 
 use crate::kernel::denormal;
+use crate::kernel::sinc;
 
 /// The most taps an interpolator may read (the window [`DelayLine`]
 /// gathers on the stack).
@@ -422,28 +423,11 @@ impl<const N: usize> Sinc<N> {
     /// (the table holds these at 256 fractions).
     pub fn weights(frac: f32) -> [f32; N] {
         let () = Self::VALID;
-        let half = (N / 2) as f64;
-        let centre = half - 1.0 + f64::from(frac);
-        let mut h = [0.0f32; N];
         let mut wide = [0.0f64; N];
-        let mut sum = 0.0;
-        for (j, w) in wide.iter_mut().enumerate() {
-            let t = j as f64 - centre;
-            let sinc = if t.abs() < 1e-12 {
-                1.0
-            } else {
-                (core::f64::consts::PI * t).sin() / (core::f64::consts::PI * t)
-            };
-            let r = (t / half).clamp(-1.0, 1.0);
-            let window =
-                bessel_i0(SINC_KAISER_BETA * (1.0 - r * r).sqrt()) / bessel_i0(SINC_KAISER_BETA);
-            *w = sinc * window;
-            sum += *w;
-        }
-        for (hj, w) in h.iter_mut().zip(wide) {
-            *hj = (w / sum) as f32;
-        }
-        h
+        sinc::fractional(&mut wide, f64::from(frac), |t, half| {
+            sinc::kaiser(SINC_KAISER_BETA, t, half)
+        });
+        wide.map(|w| w as f32)
     }
 
     /// The table rows a read at `frac` blends: row `p` (its `N` weights
@@ -455,21 +439,6 @@ impl<const N: usize> Sinc<N> {
         let p = (pos as usize).min(SINC_PHASES - 1);
         (p, pos - p as f32)
     }
-}
-
-/// The zeroth-order modified Bessel function of the first kind, by its
-/// power series (converges for every real argument; the Kaiser window's
-/// arguments stay below 10).
-fn bessel_i0(x: f64) -> f64 {
-    let (mut sum, mut term, q) = (1.0, 1.0, x * x / 4.0);
-    for k in 1..64 {
-        term *= q / (k * k) as f64;
-        sum += term;
-        if term < sum * 1e-17 {
-            break;
-        }
-    }
-    sum
 }
 
 impl<const N: usize> Interpolator for Sinc<N> {

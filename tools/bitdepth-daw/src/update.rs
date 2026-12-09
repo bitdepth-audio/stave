@@ -10,13 +10,33 @@
 //! must pass `codesign` and Gatekeeper, so updates install only once
 //! releases carry a Developer ID (docs/shipping.md).
 
-use std::path::PathBuf;
-
+#[cfg(not(target_arch = "wasm32"))]
 use bitdepth_update::{bundle, trust, Config, Status, Updater};
 use eframe::egui::{self, RichText};
 
 use crate::theme::*;
 
+#[cfg(target_arch = "wasm32")]
+#[derive(Default)]
+pub struct Updates;
+
+#[cfg(target_arch = "wasm32")]
+impl Updates {
+    pub fn new() -> Self {
+        Self
+    }
+    pub fn check_now(&mut self) {}
+    pub fn tick(&mut self) {}
+    pub fn show(&mut self, _ctx: &egui::Context) -> Option<String> {
+        None
+    }
+    pub fn settings(&self, _ui: &mut egui::Ui) -> Option<String> {
+        None
+    }
+    pub fn finish(&mut self) {}
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 #[derive(Default)]
 pub struct Updates {
     updater: Option<Updater>,
@@ -31,6 +51,7 @@ pub struct Updates {
 }
 
 /// The appcast to read, if this build has one.
+#[cfg(not(target_arch = "wasm32"))]
 fn appcast(installed: Option<&std::path::Path>) -> Option<String> {
     std::env::var("BITDEPTH_APPCAST_URL")
         .ok()
@@ -38,6 +59,7 @@ fn appcast(installed: Option<&std::path::Path>) -> Option<String> {
         .filter(|u| !u.is_empty())
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Updates {
     pub fn new() -> Updates {
         let installed = std::env::current_exe()
@@ -46,9 +68,7 @@ impl Updates {
         let Some(url) = appcast(installed.as_deref()) else {
             return Updates::default();
         };
-        let home = std::env::var_os("HOME")
-            .map(PathBuf::from)
-            .unwrap_or_default();
+        let home = crate::projects::home();
         let config = Config {
             appcast: url,
             current: crate::about::VERSION

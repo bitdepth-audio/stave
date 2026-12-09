@@ -14,13 +14,14 @@
 //! Every edit replaces the envelope in the studio, which saves it and
 //! hands it to the engine.
 
-use eframe::egui::{self, pos2, Align2, FontId, Rect, Sense, Shape, Stroke};
+use eframe::egui::{self, pos2, Align2, Rect, Sense, Shape, Stroke};
 
 use super::view::View;
 use crate::automation::{Bp, Envelope, Param};
 use crate::session::Track;
 use crate::studio::{self, Shared, Snapshot};
 use crate::theme::*;
+use crate::widgets::rule;
 
 const PAD: f32 = 6.0;
 /// Pick distance for a breakpoint, px.
@@ -234,7 +235,7 @@ impl LaneEdit {
                 .drag
                 .is_some()
                 .then(|| studio::gesture((t.id, param, "lane")));
-            studio::set_envelope(st, t.id, param, pts.clone(), gesture);
+            let _ = studio::set_envelope(st, t.id, param, pts.clone(), gesture);
         }
         let marquee = match (&self.drag, pointer) {
             (Some(Drag::Marquee { from }), Some(p)) => Some(Rect::from_two_pos(*from, p)),
@@ -294,7 +295,7 @@ impl LaneEdit {
         for i in sel.into_iter().rev().filter(|i| *i < n) {
             pts.remove(i);
         }
-        studio::set_envelope(st, track, param, pts, None);
+        let _ = studio::set_envelope(st, track, param, pts, None);
     }
 
     /// Copy the selected breakpoints.
@@ -339,7 +340,7 @@ impl LaneEdit {
         }));
         out.sort_by(|a, b| a.beat.total_cmp(&b.beat));
         self.selected.clear();
-        studio::set_envelope(st, track, param, out, None);
+        let _ = studio::set_envelope(st, track, param, out, None);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -355,10 +356,7 @@ impl LaneEdit {
     ) {
         let p = ui.painter_at(rect);
         p.rect_filled(rect, 0.0, RAISE.gamma_multiply(0.35));
-        p.line_segment(
-            [rect.left_bottom(), rect.right_bottom()],
-            Stroke::new(1.0, LINE),
-        );
+        rule(&p, rect.left_bottom(), rect.right_bottom());
         let col = if env.enabled { RED } else { DIM };
         if env.points.is_empty() {
             // No automation yet: the parameter's value, dashed.
@@ -398,7 +396,7 @@ impl LaneEdit {
                 pt + egui::vec2(10.0, -10.0),
                 Align2::LEFT_BOTTOM,
                 param.display(v),
-                FontId::monospace(10.5),
+                mono(SMALL),
                 FG,
             );
         }

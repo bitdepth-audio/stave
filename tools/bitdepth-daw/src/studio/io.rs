@@ -125,7 +125,7 @@ impl Studio {
     /// Start a connection scan: quiet test tones on each pair of line
     /// outputs (never Main), listening on every input.
     fn begin_scan(&mut self) -> Result<(), String> {
-        if !self.busy.is_empty() {
+        if !self.activity.is_idle() {
             return Err("stop playback before scanning connections".into());
         }
         let io = self.io();
@@ -237,6 +237,7 @@ impl Studio {
         for p in io.inputs.clone() {
             if p.name == "Eventide Return"
                 || self
+                    .session
                     .tracks
                     .iter()
                     .any(|t| t.input.as_deref() == Some(&p.name))
@@ -244,13 +245,14 @@ impl Studio {
                 continue;
             }
             let id = self.add(Kind::Audio);
-            if let Some(t) = self.tracks.iter_mut().find(|t| t.id == id) {
+            if let Some(t) = self.session.tracks.iter_mut().find(|t| t.id == id) {
                 t.name = p.name.split(" (").next().unwrap_or(&p.name).to_string();
                 t.input = Some(p.name.clone());
                 t.arm = false;
             }
         }
-        if let (Some(l), Some(ret)) = (&lp, self.tracks.iter_mut().find(|t| t.is_return())) {
+        if let (Some(l), Some(ret)) = (&lp, self.session.tracks.iter_mut().find(|t| t.is_return()))
+        {
             ret.name = "Eventide".into();
             ret.insert = Some(HwInsert {
                 send: "Eventide Send".into(),
@@ -290,8 +292,8 @@ pub fn start_scan(st: &Shared) -> Result<(), String> {
 }
 
 /// Patch outboard gear into a track (`None` takes it out).
-pub fn set_insert(st: &Shared, track: u32, insert: Option<HwInsert>) {
-    super::edit_track(st, track, |t| t.insert = insert);
+pub fn set_insert(st: &Shared, track: u32, insert: Option<HwInsert>) -> Result<(), String> {
+    super::edit_track(st, track, |t| t.insert = insert)
 }
 
 /// From the last scan: put the first outboard loop it found on return
@@ -331,6 +333,5 @@ pub fn insert_from_scan(st: &Shared, track: u32, name: &str) -> Result<(), Strin
             ret,
             latency: lp.latency.unwrap_or(0),
         }),
-    );
-    Ok(())
+    )
 }

@@ -398,3 +398,93 @@ fn stealing_is_click_free() {
         steal_window / steady
     );
 }
+
+/// A voice that sounds its velocity as a constant while its note is
+/// held and parks at note-off: the rack's output is then the sum of the
+/// sounding notes' velocities, each times its steal fade.
+struct Held {
+    level: f32,
+    on: bool,
+}
+
+impl Voice for Held {
+    fn prepare(&mut self, _sample_rate: f32) {}
+    fn reset(&mut self) {
+        self.on = false;
+    }
+    fn note_on(&mut self, _hz: f32, velocity: f32) {
+        self.level = velocity;
+        self.on = true;
+    }
+    fn note_off(&mut self) {
+        self.on = false;
+    }
+    fn choke(&mut self) {
+        self.on = false;
+    }
+    fn active(&self) -> bool {
+        self.on
+    }
+    fn level(&self) -> f32 {
+        self.level
+    }
+    fn tick(&mut self) -> (f32, f32) {
+        let y = if self.on { self.level } else { 0.0 };
+        (y, y)
+    }
+}
+
+fn held<const MAX: usize>(steal: Steal) -> VoiceRack<Held, MAX> {
+    let mut rack = VoiceRack::new(steal, |_| Held {
+        level: 0.0,
+        on: false,
+    });
+    rack.prepare(SR);
+    rack
+}
+
+#[test]
+fn a_second_steal_of_a_fading_slot_never_raises_its_gain() {
+    // One slot: the second note fades the first out, and the third
+    // arrives mid-fade. The fade in progress carries on down.
+    let mut rack = held::<1>(Steal::Oldest);
+    rack.dispatch(on(1, 60, 1.0));
+    run(&mut rack, 10);
+    rack.dispatch(on(2, 62, 1.0));
+    let mut fade = run(&mut rack, 40);
+    assert!(fade[39] > 0.0 && fade[39] < 1.0, "not mid-fade: {fade:?}");
+    rack.dispatch(on(3, 64, 1.0));
+    fade.extend(run(&mut rack, 40));
+    for (i, pair) in fade.windows(2).enumerate() {
+        assert!(
+            pair[1] < pair[0],
+            "the fade's gain rose at sample {}: {} then {}",
+            i + 1,
+            pair[0],
+            pair[1]
+        );
+    }
+}
+
+#[test]
+fn a_note_waiting_on_a_fade_is_not_stolen_while_another_slot_sounds() {
+    for steal in [Steal::Quietest, Steal::Oldest] {
+        let mut rack = held::<2>(steal);
+        rack.dispatch(on(1, 60, 0.125));
+        rack.dispatch(on(2, 62, 0.25));
+        run(&mut rack, 10);
+        // Note 3 takes note 1's slot (the quietest and the oldest) and
+        // waits on its fade. Note 2 ends and note 4 takes its idle slot;
+        // note 5 must then steal note 4, which sounds, and leave note 3.
+        rack.dispatch(on(3, 64, 0.5));
+        rack.dispatch(off(2, 62));
+        rack.dispatch(on(4, 65, 1.0));
+        rack.dispatch(on(5, 67, 2.0));
+        run(&mut rack, 1_000);
+        assert_eq!(
+            rack.tick().0,
+            0.5 + 2.0,
+            "{steal:?}: notes 3 and 5 sound once the fades land"
+        );
+    }
+}

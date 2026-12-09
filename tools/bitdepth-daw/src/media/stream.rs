@@ -23,7 +23,9 @@ use std::sync::atomic::{
     Ordering::{Acquire, Relaxed, Release, SeqCst},
 };
 use std::sync::{Arc, Mutex, OnceLock, Weak};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use crate::Instant;
 
 use super::file::Layout;
 
@@ -31,8 +33,8 @@ use super::file::Layout;
 pub const CHUNK: usize = 1 << 15;
 /// How far ahead of a playlist its chunks are loaded, seconds.
 const AHEAD_S: f64 = 4.0;
-/// How often the streamer looks.
-const TICK: Duration = Duration::from_millis(10);
+/// How often the streamer looks (80 checks per 4-second lookahead window).
+const TICK: Duration = Duration::from_millis(50);
 /// A chunk no one wants is dropped after this long (so one wanted again
 /// soon after, a loop's start, say, is not read twice).
 const LINGER: Duration = Duration::from_secs(2);
@@ -52,7 +54,7 @@ pub struct Streamed {
 
 impl Streamed {
     fn chunk_len(&self) -> usize {
-        self.layout.channels * CHUNK
+        self.layout.channels() * CHUNK
     }
 
     /// Read chunk `k` from the file.
@@ -136,7 +138,7 @@ impl Audio {
 
     /// The file `layout` describes, streamed.
     pub fn streamed(layout: Layout) -> Arc<Audio> {
-        let n = layout.frames.div_ceil(CHUNK as u64) as usize;
+        let n = layout.header.frames.div_ceil(CHUNK as u64) as usize;
         let slots = (0..n)
             .map(|_| Slot {
                 ptr: AtomicPtr::new(std::ptr::null_mut()),
@@ -144,8 +146,8 @@ impl Audio {
             })
             .collect();
         let a = Arc::new(Audio {
-            channels: layout.channels,
-            frames: layout.frames,
+            channels: layout.channels(),
+            frames: layout.header.frames,
             samples: Samples::Streamed(Streamed { layout, slots }),
         });
         streamer()
@@ -197,6 +199,61 @@ impl Audio {
             Samples::Resident(ch) => Ok(ch.to_vec()),
             Samples::Streamed(s) => s.layout.read_all(),
         }
+    }
+
+    /// Copy `out.len()` unity-gain samples directly into `out` (zeroing any
+    /// missing chunk or tail past EOF) without pre-zeroing or per-sample fade math.
+    pub fn copy_unity_into(&self, c: usize, from: u64, out: &mut [f32]) -> bool {
+        let len = out.len();
+        let end = (from + len as u64).min(self.frames);
+        if from >= end {
+            out.fill(0.0);
+            return true;
+        }
+        let filled = (end - from) as usize;
+        let ok = match &self.samples {
+            Samples::Resident(ch) => {
+                out[..filled].copy_from_slice(&ch[c][from as usize..end as usize]);
+                true
+            }
+            Samples::Streamed(s) => {
+                let mut ok = true;
+                let mut at = from;
+                while at < end {
+                    let k = (at / CHUNK as u64) as usize;
+                    let run_end = end.min((k as u64 + 1) * CHUNK as u64);
+                    let run_len = (run_end - at) as usize;
+                    let base = (at - from) as usize;
+                    let mut p = s.slots[k].ptr.load(Acquire);
+                    if p.is_null() && OFFLINE.load(Relaxed) {
+                        if let Ok(chunk) = s.load(k, &mut None, &mut Vec::new()) {
+                            s.install(k, chunk);
+                        }
+                        p = s.slots[k].ptr.load(Acquire);
+                    }
+                    if p.is_null() {
+                        out[base..base + run_len].fill(0.0);
+                        ok = false;
+                    } else {
+                        // SAFETY: a published chunk holds `channels * CHUNK`
+                        // samples and is not freed while this reader is
+                        // inside its block (the epoch protocol above).
+                        let chunk = unsafe { std::slice::from_raw_parts(p.add(c * CHUNK), CHUNK) };
+                        let off = (at % CHUNK as u64) as usize;
+                        out[base..base + run_len].copy_from_slice(&chunk[off..off + run_len]);
+                    }
+                    at = run_end;
+                }
+                if !ok {
+                    MISSES.fetch_add(1, Relaxed);
+                }
+                ok
+            }
+        };
+        if filled < len {
+            out[filled..].fill(0.0);
+        }
+        ok
     }
 
     /// On a playlist's block (inside [`Feed::enter`]): add frames
@@ -441,7 +498,7 @@ fn run(s: &'static Streamer) {
                 let Samples::Streamed(st) = &audio.samples else {
                     continue;
                 };
-                let ahead = (AHEAD_S * f64::from(st.layout.rate)) as u64;
+                let ahead = (AHEAD_S * f64::from(st.layout.header.format.rate)) as u64;
                 for &(at, _) in &windows {
                     let (a, b) = (at.max(*start), (at + ahead).min(start + len));
                     if a >= b {
@@ -547,17 +604,9 @@ mod tests {
 
     fn wav(path: &std::path::Path, frames: usize) -> Vec<f32> {
         let data: Vec<f32> = (0..frames).map(|i| (i as f32 * 0.001).sin()).collect();
-        let spec = hound::WavSpec {
-            channels: 1,
-            sample_rate: 48_000,
-            bits_per_sample: 32,
-            sample_format: hound::SampleFormat::Float,
-        };
-        let mut w = hound::WavWriter::create(path, spec).unwrap();
-        for x in &data {
-            w.write_sample(*x).unwrap();
-        }
-        w.finalize().unwrap();
+        let mut file = Vec::new();
+        stave_wav::write(&mut file, 48_000, stave_wav::Sample::F32, &[&data]).unwrap();
+        std::fs::write(path, file).unwrap();
         data
     }
 

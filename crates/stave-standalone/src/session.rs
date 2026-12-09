@@ -225,7 +225,7 @@ impl<P: Standalone> Session<P> {
         let bypassed = bypass.is_some_and(|p| p.value() >= 0.5);
         if bypass.is_some() {
             // SAFETY: `split_for_block` lists are valid for `run` frames.
-            unsafe { gate.feed(io.input, run) };
+            unsafe { gate.feed(bypassed, io.input, run) };
         }
         // SAFETY: `split_for_block` lists have no nulls, are valid for
         // `run` frames, and never alias.

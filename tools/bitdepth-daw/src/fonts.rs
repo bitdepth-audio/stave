@@ -35,11 +35,13 @@ pub fn install(ctx: &Context) {
 
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
-    use eframe::egui::{Context, FontId};
+    use eframe::egui::Context;
+
+    use crate::theme::{sans, TITLE};
 
     fn has_arrow(ctx: &Context) -> bool {
         let _ = ctx.run(Default::default(), |_| {});
-        ctx.fonts(|f| f.has_glyph(&FontId::proportional(12.0), '→'))
+        ctx.fonts(|f| f.has_glyph(&sans(TITLE), '→'))
     }
 
     #[test]

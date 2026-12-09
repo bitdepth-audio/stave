@@ -6,45 +6,17 @@
 
 mod common;
 
-use std::alloc::{GlobalAlloc, Layout, System};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-
-use bitdepth_engine::{Engine, EngineConfig, ExecMode, Gain, GraphDesc, NodeId, WaitStrategy};
+use bitdepth_engine::{Engine, EngineConfig, ExecMode, Gain, GraphDesc, NodeId};
 use common::{Fan, Noise, OnePole};
-
-struct Counting;
-
-static ARMED: AtomicBool = AtomicBool::new(false);
-static ALLOCS: AtomicUsize = AtomicUsize::new(0);
-
-// SAFETY: forwards to the system allocator unchanged; only counts.
-unsafe impl GlobalAlloc for Counting {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        if ARMED.load(Ordering::Relaxed) {
-            ALLOCS.fetch_add(1, Ordering::Relaxed);
-        }
-        // SAFETY: same contract as the caller's.
-        unsafe { System.alloc(layout) }
-    }
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        // SAFETY: same contract as the caller's.
-        unsafe { System.dealloc(ptr, layout) }
-    }
-}
+use stave_alloc_count::{allocations_in, Counting, Threads};
 
 #[global_allocator]
-static C: Counting = Counting;
+static ALLOCATOR: Counting = Counting;
 
 #[test]
 fn workers_do_not_allocate() {
-    for wait in [
-        WaitStrategy::Spin,
-        WaitStrategy::Park,
-        WaitStrategy::HYBRID,
-        WaitStrategy::SpinYield,
-    ] {
-        let cfg =
-            EngineConfig::new(48_000.0, 64).with_exec(ExecMode::Parallel { workers: 4, wait });
+    for workers in [2, 4] {
+        let cfg = EngineConfig::new(48_000.0, 64).with_exec(ExecMode::Parallel { workers });
         let (mut h, mut a) = Engine::new(cfg);
         let mut g = GraphDesc::new();
         for t in 0..32u64 {
@@ -68,16 +40,14 @@ fn workers_do_not_allocate() {
         for _ in 0..20 {
             a.process(&[], &mut outs, 64);
         }
-        ALLOCS.store(0, Ordering::SeqCst);
-        ARMED.store(true, Ordering::SeqCst);
-        for _ in 0..500 {
-            a.process(&[], &mut outs, 64);
-        }
-        ARMED.store(false, Ordering::SeqCst);
+        let (allocations, ()) = allocations_in(Threads::All, || {
+            for _ in 0..500 {
+                a.process(&[], &mut outs, 64);
+            }
+        });
         assert_eq!(
-            ALLOCS.load(Ordering::SeqCst),
-            0,
-            "{wait:?}: allocations during steady state"
+            allocations, 0,
+            "{workers} workers: allocations during steady state"
         );
         drop((h, a));
     }

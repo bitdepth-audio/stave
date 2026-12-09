@@ -2,7 +2,6 @@
 //! figure is measured at, shared by `matches_datasheet.rs` (DSP.md R13),
 //! which holds the device models to the R23 tables, and
 //! `fit_datasheet.rs` (E11), which fits the presets to them.
-#![allow(dead_code)]
 
 /// The model value across `x ± ux` nearest the reading `y`.
 pub fn nearest(x: f64, y: f64, ux: f64, model: &impl Fn(f64) -> f64) -> f64 {

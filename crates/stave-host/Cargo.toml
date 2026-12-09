@@ -11,7 +11,7 @@ description = "Host any VST3 plugin, drive it, and measure it: loading, processi
 [dependencies]
 thiserror.workspace = true
 libc.workspace = true
-hound = "3"
+stave-wav.workspace = true
 stave-measure.workspace = true
 stave-model.workspace = true
 stave-dsp.workspace = true

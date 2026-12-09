@@ -131,10 +131,10 @@ impl CaptureWindow {
     ) {
         ui.separator();
         let t = self.training.lock().unwrap().clone();
-        if t.running {
+        if let studio::TrainState::Running { line } = &t {
             ui.horizontal(|ui| {
                 ui.spinner();
-                ui.label(RichText::new(format!("Training… {}", t.line)).small());
+                ui.label(RichText::new(format!("Training… {line}")).small());
             });
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(500));
@@ -159,33 +159,42 @@ impl CaptureWindow {
                 .err();
             }
         });
-        if let Some(m) = &t.model {
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new(format!("Model ready: {}", t.line))
-                        .color(FG)
-                        .small(),
-                );
-                // Replica with the new model, on the selected track (or a new one), shown in the dock.
-                if ui
-                    .button("Play it")
-                    .on_hover_text("Add Replica with this model to the selected track")
-                    .clicked()
-                {
-                    let target = s
-                        .selected
-                        .filter(|id| s.tracks.iter().any(|t| t.id == *id))
-                        .map_or(studio::AmpTarget::NewTrack, studio::AmpTarget::Track);
-                    match studio::play_amp(st, target, Some(std::path::Path::new(m)), None, false) {
-                        Ok(p) => self.open_device = Some(p.uid),
-                        Err(e) => *err = Some(e),
+        match &t {
+            studio::TrainState::Done { model, line } => {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(format!("Model ready: {line}"))
+                            .color(FG)
+                            .small(),
+                    );
+                    // Replica with the new model, on the selected track (or a new one), shown in the dock.
+                    if ui
+                        .button("Play it")
+                        .on_hover_text("Add Replica with this model to the selected track")
+                        .clicked()
+                    {
+                        let target = s
+                            .selected
+                            .filter(|id| s.tracks.iter().any(|t| t.id == *id))
+                            .map_or(studio::AmpTarget::NewTrack, studio::AmpTarget::Track);
+                        match studio::play_amp(
+                            st,
+                            target,
+                            Some(std::path::Path::new(model)),
+                            None,
+                            false,
+                        ) {
+                            Ok(p) => self.open_device = Some(p.uid),
+                            Err(e) => *err = Some(e),
+                        }
                     }
-                }
-            });
-            ui.label(RichText::new(m).small().color(DIM));
-        }
-        if let Some(e) = &t.error {
-            ui.label(RichText::new(e).color(RED).small());
+                });
+                ui.label(RichText::new(model).small().color(DIM));
+            }
+            studio::TrainState::Failed { error } => {
+                ui.label(RichText::new(error).color(RED).small());
+            }
+            studio::TrainState::Idle | studio::TrainState::Running { .. } => {}
         }
     }
 }

@@ -71,10 +71,7 @@
 //! ([`LOBATTO`]): the two ends are this sample's and the last sample's
 //! solves, each interior node one more warm-started solve.
 //!
-//! `Circuit<Wdf>`'s R-type root faces the same `v = p + K·q(v)` and takes
-//! the same mean, with Albertini et al.'s synchronization on its trees:
-//! it matches the DK method's ADAA to the solves' tolerance. The
-//! hand-built wave-digital clipper's pair root takes the closed form
+//! The hand-built wave-digital clipper's pair root takes the closed form
 //! directly ([`wdf::adaa`](crate::circuit::methods::wdf::adaa)).
 //!
 //! ## What is not here
@@ -153,7 +150,6 @@
 
 /// How a circuit method anti-aliases its nonlinearities: a setting of
 /// the method ([`Dk::set_antialiasing`](crate::circuit::methods::dk::Dk::set_antialiasing),
-/// [`Wdf::set_antialiasing`](crate::circuit::methods::wdf::Wdf::set_antialiasing),
 /// [`DiodeClipper::set_antialiasing`](crate::circuit::topologies::diode_clipper::DiodeClipper::set_antialiasing)),
 /// not a model. Holters (DAFx 2019) for state spaces, Albertini,
 /// Bernardini & Sarti (DAFx 2020, JAES 2021) for wave digital filters

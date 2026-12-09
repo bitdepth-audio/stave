@@ -90,7 +90,7 @@ impl Oversampler2x {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::kernel::resample::{HalfbandFir, Oversampler2xFir, HB_TAPS};
+    use crate::kernel::resample::{HalfbandFir, HalfbandPair, HB_TAPS};
 
     /// Magnitude response |H(f)| (dB) of one up-chain at the 2× rate,
     /// measured by driving a steady sine and reading steady-state RMS.
@@ -210,9 +210,8 @@ mod tests {
         // latency() with near-unity amplitude, and the response
         // must be symmetric about the peak (linear phase). A half-sample
         // error here would comb the dry/wet mix of every consumer.
-        let mut os = Oversampler2xFir::new();
-        os.prepare(48_000.0);
-        let lat = Oversampler2xFir::latency();
+        let mut os = HalfbandPair::with_taps(HB_TAPS);
+        let lat = os.delay();
         let n = 4 * lat;
         let mut h = vec![0.0f32; n];
         for (i, v) in h.iter_mut().enumerate() {
@@ -250,8 +249,7 @@ mod tests {
             t.set_grid_drive(37.11);
             let bypass_farads = 30e-3 / t.cathode_ohms();
             t.set_bias(crate::circuit::topologies::triode_stage::Bias::Cathode { bypass_farads });
-            let mut osf = Oversampler2xFir::new();
-            osf.prepare(fs as f32);
+            let mut osf = HalfbandPair::with_taps(HB_TAPS);
             let mut osb = Oversampler2x::new();
             osb.prepare(fs as f32);
             let mut step = move |x: f32| -> f32 {
@@ -317,9 +315,8 @@ mod tests {
         // (non-tone) energy below −100 dB. Uses a bin-centred tone and
         // compares against the input delayed by the known latency, so the
         // measurement has no leakage and no phase confound.
-        let mut os = Oversampler2xFir::new();
-        os.prepare(48_000.0);
-        let lat = Oversampler2xFir::latency();
+        let mut os = HalfbandPair::with_taps(HB_TAPS);
+        let lat = os.delay();
         let n = 8192usize;
         let m = 512usize; // 3 kHz at 48 k — bin-centred
         let tone = |i: isize| -> f64 {

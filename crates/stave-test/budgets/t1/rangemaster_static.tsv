@@ -1,0 +1,26 @@
+# check	rates	first	second	note (the rules and the bless: tests/circuits/mod.rs)
+Aliasing	Oversampled	-93.7	-	RAISED from -115 (R12): not aliasing at 4×; the 8 kHz +20 dB tone's inharmonic floor is the circuit's own (-64.9 dBc in both), and the check reads the model's excess over the reference — 0.005 dB of agreement on that floor reads -94; the temp-corrected reference moved it from just above the model's to just below
+Aliasing	Shipping	-86	-
+Anmr	Shipping	-8.7	-	FINDING: above −10 dB as it ships
+Audibility	Oversampled	-48	-32.4
+Audibility	Shipping	-29.6	-13.1
+Bla	Oversampled	0.0317	1.39
+Bla	Shipping	0.686	14.9
+Compression	Oversampled	0.00362	0.107
+Compression	Shipping	0.0162	0.514
+Detection	Oversampled	0.143	-
+Detection	Shipping	1.1	-
+Dynamics	Oversampled	3.11e-5	0.0144=0.02
+Dynamics	Shipping	0.000104	0.0479
+GroupDelay	Oversampled	1.62e-11	-
+GroupDelay	Shipping	1.7e-7	-
+Harmonics	Oversampled	1.14	1.96
+Harmonics	Shipping	1.14	2.64
+Intermodulation	Oversampled	0.393	4.47
+Intermodulation	Shipping	0.284	1.38
+OperatingPoint	Oversampled	9.19e-8	-	R12: closed (was 3.9 mV: the reference had dropped the deck's temp)
+OperatingPoint	Shipping	9.19e-8	-
+Response	Oversampled	3.17e-6	7.64e-6	R12: closed with the operating point (was 0.13 dB)
+Response	Shipping	0.0164	0.92
+ThdN	Oversampled	0.00924	-
+ThdN	Shipping	0.0404	-

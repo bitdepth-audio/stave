@@ -240,24 +240,23 @@ impl<M: PairMethod> DiodeClipper<M> {
     #[inline(never)]
     fn tick_adaa(&mut self, x: f64) -> f64 {
         let capacitor = self.tree.right.reflected();
-        let (g_source, g_capacitor) = (
-            1.0 / self.tree.left.ohms,
-            1.0 / self.tree.right.resistance(),
-        );
-        let share = g_source / (g_source + g_capacitor);
-        let wave = share * x + (1.0 - share) * capacitor;
+        let wave = self.tree.up(x, capacitor);
         let ohms = self.tree.resistance();
         self.solver
             .reflect(&self.diode, wave, ohms, &mut self.volts, &mut self.stats);
         let mean = self
             .root
             .reflect(&Antiparallel(self.diode), wave, self.volts, ohms);
-        // Parallel adaptor, backward: each child gets b + up − its own wave,
-        // every term at n − ½.
+        // The adaptor's backward scan, every term at n − ½ (the source
+        // takes no wave).
         let capacitor_mean = 0.5 * (capacitor + self.capacitor_prev);
         self.tree
             .right
-            .incident(mean.reflected + mean.arriving - capacitor_mean);
+            .incident(Parallel::<ResistiveSource, Capacitor>::to_child(
+                mean.reflected,
+                mean.arriving,
+                capacitor_mean,
+            ));
         self.capacitor_prev = capacitor;
         mean.volts
     }

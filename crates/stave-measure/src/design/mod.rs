@@ -53,6 +53,8 @@ use stave_dsp::circuit::netlist::{Netlist, Variable};
 use stave_dsp::circuit::Circuit;
 use stave_dsp::Stage;
 
+use crate::suite::db;
+
 pub use fit::{fit, Budget, Fit, Fitting, Free, Point, Target};
 pub use series::Series;
 pub use spread::{monte_carlo, Advice, Spread};
@@ -537,10 +539,6 @@ fn sine(subject: &mut dyn Subject, hz: f64, amplitude: f64, bench: &Bench) -> (P
         .map(|k| bin(f64::from(k)).magnitude())
         .collect();
     (response, harmonics)
-}
-
-fn db(x: f64) -> f64 {
-    20.0 * x.log10()
 }
 
 /// The quantities measured on one built subject.

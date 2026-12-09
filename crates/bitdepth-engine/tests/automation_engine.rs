@@ -1,14 +1,12 @@
-//! End to end: a `Gain` automated by a ramp lane, fed a constant 1.0 over
+//! End to end: a gain automated by a ramp lane, fed a constant 1.0 over
 //! a running transport, outputs the sample-accurate ramp.
 
-mod common;
-
+use crate::common::{render, AutoGain};
 use bitdepth_engine::automation::{Lane, Point};
 use bitdepth_engine::{
     Engine, EngineConfig, Event, EventKind, Gain, GraphDesc, NodeId, ProcessContext, Processor,
     TransportCommand,
 };
-use common::render;
 
 /// Outputs 1.0 on every channel.
 struct Ones;
@@ -35,7 +33,7 @@ fn automated_gain_follows_the_ramp_per_sample() {
         .unwrap();
     let mut g = GraphDesc::new();
     g.add(NodeId(1), 0, 1, Ones)
-        .add(NodeId(2), 1, 1, Gain::with_automation(0.25, r, |v| 2.0 * v))
+        .add(NodeId(2), 1, 1, AutoGain::new(0.25, r, |v| 2.0 * v))
         .connect(NodeId(1), NodeId(2))
         .set_output(NodeId(2));
     h.submit(g).unwrap();

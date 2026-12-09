@@ -413,10 +413,10 @@ checksum = "349f9b6a179ed607305526ca489b34ad0a41aed5f7980fa90eb03160b69598fb"
 name = "bitdepth-capture"
 version = "0.5.0"
 dependencies = [
- "hound",
  "serde",
  "serde_json",
  "stave-dsp",
+ "stave-wav",
 ]
 
 [[package]]
@@ -437,6 +437,7 @@ dependencies = [
 name = "bitdepth-daw"
 version = "0.0.1"
 dependencies = [
+ "assert_no_alloc",
  "bitdepth-capture",
  "bitdepth-coreaudio",
  "bitdepth-editor",
@@ -445,7 +446,8 @@ dependencies = [
  "bitdepth-plugins",
  "bitdepth-update",
  "eframe",
- "hound",
+ "getrandom 0.2.17",
+ "js-sys",
  "libc",
  "objc2 0.6.4",
  "objc2-app-kit",
@@ -455,7 +457,13 @@ dependencies = [
  "serde_json",
  "stave-dsp",
  "stave-host",
+ "stave-measure",
+ "stave-wav",
  "symphonia",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+ "web-time",
  "windows-sys 0.61.2",
  "winit",
 ]
@@ -479,6 +487,9 @@ dependencies = [
  "crossbeam-queue",
  "crossbeam-utils",
  "libc",
+ "stave-alloc-count",
+ "stave-wav",
+ "web-time",
  "windows-sys 0.61.2",
 ]
 
@@ -583,6 +594,7 @@ version = "0.5.0"
 dependencies = [
  "libc",
  "serde_json",
+ "stave-wav",
 ]
 
 [[package]]
@@ -718,6 +730,15 @@ name = "cfg_aliases"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "613afe47fcd5fac7ccf1db93babcb082c5994d996f20b8b159f2ad1658eb5724"
+
+[[package]]
+name = "cgl"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0ced0551234e87afee12411d535648dd89d2e7f34c78b753395567aff3d447ff"
+dependencies = [
+ "libc",
+]
 
 [[package]]
 name = "clack-common"
@@ -1123,6 +1144,9 @@ dependencies = [
  "egui-wgpu",
  "egui-winit",
  "egui_glow",
+ "glow",
+ "glutin",
+ "glutin-winit",
  "image",
  "js-sys",
  "log",
@@ -1130,6 +1154,7 @@ dependencies = [
  "parking_lot",
  "percent-encoding",
  "pollster",
+ "raw-window-handle 0.5.2",
  "raw-window-handle 0.6.2",
  "static_assertions",
  "thiserror 1.0.69",
@@ -1543,8 +1568,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ff2abc00be7fca6ebc474524697ae276ad847ad0a6b3faa4bcb027e9a4614ad0"
 dependencies = [
  "cfg-if",
+ "js-sys",
  "libc",
  "wasi",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -1592,6 +1619,62 @@ dependencies = [
  "slotmap",
  "wasm-bindgen",
  "web-sys",
+]
+
+[[package]]
+name = "glutin"
+version = "0.31.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "18fcd4ae4e86d991ad1300b8f57166e5be0c95ef1f63f3f5b827f8a164548746"
+dependencies = [
+ "bitflags 2.11.1",
+ "cfg_aliases 0.1.1",
+ "cgl",
+ "core-foundation",
+ "dispatch",
+ "glutin_egl_sys",
+ "glutin_glx_sys",
+ "glutin_wgl_sys",
+ "icrate",
+ "libloading 0.8.9",
+ "objc2 0.4.1",
+ "once_cell",
+ "raw-window-handle 0.5.2",
+ "wayland-sys",
+ "windows-sys 0.48.0",
+ "x11-dl",
+]
+
+[[package]]
+name = "glutin-winit"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1ebcdfba24f73b8412c5181e56f092b5eff16671c514ce896b258a0a64bd7735"
+dependencies = [
+ "cfg_aliases 0.1.1",
+ "glutin",
+ "raw-window-handle 0.5.2",
+ "winit",
+]
+
+[[package]]
+name = "glutin_egl_sys"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "77cc5623f5309ef433c3dd4ca1223195347fe62c413da8e2fdd0eb76db2d9bcd"
+dependencies = [
+ "gl_generator",
+ "windows-sys 0.48.0",
+]
+
+[[package]]
+name = "glutin_glx_sys"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a165fd686c10dcc2d45380b35796e577eacfd43d4660ee741ec8ebe2201b3b4f"
+dependencies = [
+ "gl_generator",
+ "x11-dl",
 ]
 
 [[package]]
@@ -1712,12 +1795,6 @@ checksum = "589533453244b0995c858700322199b2becb13b627df2851f64a2775d024abcf"
 dependencies = [
  "windows-sys 0.59.0",
 ]
-
-[[package]]
-name = "hound"
-version = "3.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "62adaabb884c94955b19907d60019f4e145d091c75345379e70d1ee696f7854f"
 
 [[package]]
 name = "icrate"
@@ -2192,6 +2269,7 @@ dependencies = [
  "log",
  "ndk-sys",
  "num_enum",
+ "raw-window-handle 0.5.2",
  "raw-window-handle 0.6.2",
  "thiserror 1.0.69",
 ]
@@ -3218,6 +3296,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "stave-alloc-count"
+version = "0.5.0"
+
+[[package]]
 name = "stave-au"
 version = "0.5.0"
 dependencies = [
@@ -3242,6 +3324,7 @@ dependencies = [
 name = "stave-clap"
 version = "0.5.0"
 dependencies = [
+ "stave-alloc-count",
  "stave-clap-sys",
  "stave-core",
  "stave-face",
@@ -3271,6 +3354,7 @@ dependencies = [
  "stave-dsp",
  "stave-macros",
  "stave-telemetry",
+ "web-time",
 ]
 
 [[package]]
@@ -3289,6 +3373,7 @@ dependencies = [
 name = "stave-dsp"
 version = "0.5.0"
 dependencies = [
+ "stave-alloc-count",
  "stave-measure",
 ]
 
@@ -3346,7 +3431,6 @@ dependencies = [
  "clack-host",
  "clap-sys",
  "crossbeam-queue",
- "hound",
  "libc",
  "serde",
  "serde_json",
@@ -3359,6 +3443,7 @@ dependencies = [
  "stave-telemetry",
  "stave-tilt-vst3",
  "stave-vst3-sys",
+ "stave-wav",
  "thiserror 2.0.18",
 ]
 
@@ -3467,6 +3552,7 @@ dependencies = [
  "miniz_oxide",
  "serde_json",
  "stave",
+ "stave-alloc-count",
  "stave-core",
  "stave-dsp",
  "stave-face",
@@ -3564,6 +3650,10 @@ dependencies = [
 
 [[package]]
 name = "stave-vst3-sys"
+version = "0.5.0"
+
+[[package]]
+name = "stave-wav"
 version = "0.5.0"
 
 [[package]]
@@ -4861,6 +4951,7 @@ dependencies = [
  "once_cell",
  "orbclient",
  "percent-encoding",
+ "raw-window-handle 0.5.2",
  "raw-window-handle 0.6.2",
  "redox_syscall 0.3.5",
  "rustix 0.38.44",

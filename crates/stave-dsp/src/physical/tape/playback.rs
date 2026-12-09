@@ -2,7 +2,8 @@
 
 use super::PlayHead;
 use crate::kernel::node::{Stage, Tail};
-use crate::primitives::spectral::{Complex, Fft};
+use crate::primitives::spectral::{Complex, Fft, Window};
+use crate::primitives::time::history::History;
 
 /// The filter's span: 10.7 ms each side of its centre at every rate,
 /// enough for the thickness loss's cusp at DC (the response within
@@ -70,8 +71,7 @@ pub struct Playback {
     len: usize,
     /// The taps, reversed (oldest sample first).
     taps: Vec<f64>,
-    history: Vec<f64>,
-    pos: usize,
+    history: History,
     fft: Fft<f64>,
     work: Vec<Complex<f64>>,
 }
@@ -87,8 +87,7 @@ impl Playback {
             rate: 0.0,
             len: 0,
             taps: Vec::new(),
-            history: Vec::new(),
-            pos: 0,
+            history: History::default(),
             fft: Fft::new(2),
             work: Vec::new(),
         };
@@ -139,7 +138,8 @@ impl Playback {
                 let centre = (n - 1) / 2;
                 for j in 0..n {
                     let h = self.work[(j + m - centre) % m].re * scale;
-                    self.taps[n - 1 - j] = h * blackman(j, n);
+                    self.taps[n - 1 - j] =
+                        h * Window::Blackman.at(j as f64 - centre as f64, centre as f64);
                 }
             }
             Phase::Minimum => {
@@ -167,7 +167,7 @@ impl Playback {
                 for j in 0..n {
                     // The decaying half of a window twice as long.
                     let h = self.work[j].re * scale;
-                    self.taps[n - 1 - j] = h * blackman(n + j, 2 * n);
+                    self.taps[n - 1 - j] = h * Window::Blackman.at(j as f64 + 0.5, n as f64 - 0.5);
                 }
             }
         }
@@ -188,12 +188,6 @@ pub(super) fn dot(a: &[f64], b: &[f64]) -> f64 {
     }
     let tail: f64 = ra.iter().zip(rb).map(|(x, y)| x * y).sum();
     ((sums[0] + sums[4]) + (sums[1] + sums[5])) + ((sums[2] + sums[6]) + (sums[3] + sums[7])) + tail
-}
-
-/// Blackman window point `j` of `n`.
-fn blackman(j: usize, n: usize) -> f64 {
-    let x = std::f64::consts::TAU * j as f64 / (n - 1) as f64;
-    0.42 - 0.5 * x.cos() + 0.08 * (2.0 * x).cos()
 }
 
 /// Chowdhury eq. 13 at `hz`.
@@ -219,28 +213,17 @@ impl Stage for Playback {
         if n != self.len || m != self.work.len() {
             self.len = n;
             self.taps = vec![0.0; n];
-            self.history = vec![0.0; 2 * n];
+            self.history = History::new(n);
             self.work = vec![Complex::new(0.0, 0.0); m];
             self.fft = Fft::new(m);
-            self.pos = 0;
         }
         self.design();
     }
     fn reset(&mut self) {
-        self.history.iter_mut().for_each(|h| *h = 0.0);
-        self.pos = 0;
+        self.history.fill(0.0);
     }
     fn tick(&mut self, x: f32) -> f32 {
-        let n = self.len;
-        let x = f64::from(x);
-        self.history[self.pos] = x;
-        self.history[self.pos + n] = x;
-        let y = dot(&self.history[self.pos + 1..=self.pos + n], &self.taps);
-        self.pos += 1;
-        if self.pos == n {
-            self.pos = 0;
-        }
-        y as f32
+        dot(self.history.push(f64::from(x)), &self.taps) as f32
     }
     fn latency(&self) -> u32 {
         match self.phase {

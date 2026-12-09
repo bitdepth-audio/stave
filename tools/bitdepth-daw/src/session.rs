@@ -119,7 +119,7 @@ pub type Tracks = SharedVec<Track>;
 
 /// Per-track sharing keeps edits to one track independent of the size of the
 /// rest of the project. A fader edit also shares this track's clip collection.
-#[derive(Serialize, Deserialize, Clone)]
+#[derive(Serialize, Deserialize, Clone, PartialEq)]
 #[serde(transparent)]
 pub struct Track(Arc<TrackData>);
 
@@ -136,7 +136,7 @@ impl DerefMut for Track {
     }
 }
 
-#[derive(Serialize, Deserialize, Clone)]
+#[derive(Serialize, Deserialize, Clone, PartialEq)]
 pub struct TrackData {
     pub id: u32,
     pub kind: Kind,
@@ -635,20 +635,49 @@ impl Track {
 
     /// Set the parameter's manual value from 0…1.
     pub fn set_manual(&mut self, param: Param, norm: f32) {
+        let Some(level) = level(param, norm) else {
+            return;
+        };
         match param {
-            Param::Volume => self.volume_db = automation::volume_db(norm),
-            Param::Pan => self.pan = automation::pan_value(norm),
-            Param::Send(r) => {
-                self.sends.insert(r, automation::send_db(norm));
+            Param::Volume => self.volume_db = level,
+            Param::Pan => self.pan = level,
+            // A send at the bottom is off: it has no entry.
+            Param::Send(r) if level > -70.0 => {
+                self.sends.insert(r, level);
             }
-            // A plugin parameter's manual value lives in the plugin (its state).
+            Param::Send(r) => {
+                self.sends.remove(&r);
+            }
             Param::Plugin { .. } => {}
         }
+    }
+
+    /// Whether [`Self::set_manual`] with these would change nothing.
+    pub fn manual_is(&self, param: Param, norm: f32) -> bool {
+        let now = match param {
+            Param::Volume => self.volume_db,
+            Param::Pan => self.pan,
+            Param::Send(r) => self.send_db(r),
+            Param::Plugin { .. } => return true,
+        };
+        level(param, norm) == Some(now)
     }
 
     /// The send level to `ret`, dB (−70 = off).
     pub fn send_db(&self, ret: u32) -> f32 {
         self.sends.get(&ret).copied().unwrap_or(-70.0)
+    }
+}
+
+/// `norm` (0…1) as the parameter's manual value in the session: dB (−70 is
+/// off) or a balance. A plugin parameter has none here: its manual value
+/// lives in the plugin (its state).
+fn level(param: Param, norm: f32) -> Option<f32> {
+    match param {
+        Param::Volume => Some(automation::volume_db(norm)),
+        Param::Pan => Some(automation::pan_value(norm)),
+        Param::Send(_) => Some(automation::send_db(norm)),
+        Param::Plugin { .. } => None,
     }
 }
 
@@ -742,9 +771,10 @@ impl Transport {
 /// clips' offset, length and fades in seconds. 2: in beats.
 pub const FORMAT: u32 = 2;
 
-/// The project file (`session.json`).
-#[derive(Serialize, Deserialize)]
-pub struct SessionFile {
+/// The session: what a project file (`session.json`) and the recovery
+/// journal hold, what the studio edits, and what an undo step puts back.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Session {
     /// The file's [`FORMAT`]; older files are migrated as they load.
     #[serde(default = "legacy_format")]
     pub format: u32,
@@ -758,7 +788,7 @@ pub struct SessionFile {
     pub main_db: f32,
     #[serde(default, skip_serializing_if = "crate::channel_strip::Master::neutral")]
     pub main_strip: crate::channel_strip::Master,
-    pub tracks: Vec<Track>,
+    pub tracks: Tracks,
     /// Controller knobs mapped to plugin parameters.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub knobs: Vec<Knob>,
@@ -804,25 +834,25 @@ fn legacy_format() -> u32 {
     1
 }
 
-impl Default for SessionFile {
+impl Default for Session {
     fn default() -> Self {
-        SessionFile {
+        Session {
             format: FORMAT,
             next: 0,
             next_clip: 0,
             transport: Transport::default(),
             main_db: 0.0,
             main_strip: Default::default(),
-            tracks: Vec::new(),
+            tracks: Tracks::default(),
             knobs: Vec::new(),
         }
     }
 }
 
-impl SessionFile {
+impl Session {
     /// A project file from its JSON, migrated to the current [`FORMAT`].
     pub fn parse(bytes: &[u8]) -> Result<Self, String> {
-        let mut file: SessionFile = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+        let mut file: Session = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
         if file.format > FORMAT {
             return Err(format!(
                 "the project was saved by a newer Bloom (format {}; this one reads up to {FORMAT})",
@@ -867,7 +897,7 @@ mod format_tests {
                 "notes": [{"beat": 2.0, "len": 1.0, "key": 60, "velocity": 0.8}]}]},
               {"id": 2, "kind": "audio", "name": "Gtr", "clips": [{"id": 2, "name": "Take 1", "file": "Take 1.wav", "start": 0.0, "offset": 0.5, "length": 2.0, "fade_in": 0.1}]}
             ]}"#;
-        let f = SessionFile::parse(old).unwrap();
+        let f = Session::parse(old).unwrap();
         assert_eq!(f.format, FORMAT);
         let midi = &f.tracks[0].clips[0];
         assert_eq!((midi.start, midi.offset, midi.length), (4.0, 1.5, 3.0));
@@ -882,8 +912,42 @@ mod format_tests {
     }
 
     #[test]
+    fn the_file_keeps_its_fields_in_their_order() {
+        let mut f = Session {
+            next: 3,
+            ..Default::default()
+        };
+        f.tracks.push(Track::new(1, Kind::Audio, "Gtr".into()));
+        f.knobs.push(Knob {
+            cc: 20,
+            uid: 1,
+            index: 0,
+            fader: true,
+            lo: 0,
+            hi: 1000,
+        });
+        let json = serde_json::to_string(&f).unwrap();
+        let at: Vec<usize> = [
+            "{\"format\":2,",
+            "\"next\":3,",
+            "\"next_clip\":0,",
+            "\"transport\":{",
+            "\"main_db\":0.0,",
+            "\"tracks\":[{\"id\":1,",
+            "\"knobs\":[{\"cc\":20,\"uid\":1,\"index\":0,\"fader\":true}]}",
+        ]
+        .iter()
+        .map(|part| {
+            json.find(part)
+                .unwrap_or_else(|| panic!("{part} in {json}"))
+        })
+        .collect();
+        assert!(at.windows(2).all(|w| w[0] < w[1]), "{at:?} in {json}");
+    }
+
+    #[test]
     fn a_clips_pitch_round_trips_and_older_sessions_load_unpitched() {
-        let mut f = SessionFile {
+        let mut f = Session {
             next: 2,
             ..Default::default()
         };
@@ -916,7 +980,7 @@ mod format_tests {
             1,
             "an unpitched clip writes no pitch: {json}"
         );
-        let back = SessionFile::parse(json.as_bytes()).unwrap();
+        let back = Session::parse(json.as_bytes()).unwrap();
         let c = &back.tracks[0].clips;
         assert_eq!(
             (c[0].transpose, c[0].detune, c[0].pitch_cents()),
@@ -929,7 +993,7 @@ mod format_tests {
             .replace(",\"transpose\":-5", "")
             .replace(",\"detune\":12", "");
         assert!(!old.contains("transpose"));
-        let back = SessionFile::parse(old.as_bytes()).unwrap();
+        let back = Session::parse(old.as_bytes()).unwrap();
         assert_eq!(
             (
                 back.tracks[0].clips[0].transpose,
@@ -941,7 +1005,7 @@ mod format_tests {
 
     #[test]
     fn a_current_project_loads_unchanged_and_a_newer_one_is_refused() {
-        let mut f = SessionFile {
+        let mut f = Session {
             next: 2,
             ..Default::default()
         };
@@ -962,7 +1026,7 @@ mod format_tests {
         });
         f.tracks.push(t);
         let json = serde_json::to_vec(&f).unwrap();
-        let back = SessionFile::parse(&json).unwrap();
+        let back = Session::parse(&json).unwrap();
         assert_eq!(
             (
                 back.format,
@@ -974,7 +1038,7 @@ mod format_tests {
         let newer = String::from_utf8(json)
             .unwrap()
             .replace(&format!("\"format\":{FORMAT}"), "\"format\":99");
-        assert!(SessionFile::parse(newer.as_bytes())
+        assert!(Session::parse(newer.as_bytes())
             .err()
             .unwrap()
             .contains("newer Bloom"));

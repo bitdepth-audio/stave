@@ -7,7 +7,7 @@
 //! separate, so automation never un-mutes a track. Every change glides
 //! over ~5 ms, so nothing clicks.
 
-use bitdepth_engine::automation::LaneReader;
+use bitdepth_engine::automation::{Automated, LaneReader};
 use bitdepth_engine::{EventKind, ProcessContext, Processor};
 
 /// How the gain lane's 0…1 maps to linear gain.
@@ -28,37 +28,13 @@ impl Law {
     }
 }
 
-/// An automation lane with its per-block value buffer.
-struct Auto {
-    lane: LaneReader,
-    values: Vec<f32>,
-}
-
-impl Auto {
-    /// This block's values, if the lane drives its parameter now.
-    fn block(&mut self, cx: &ProcessContext, sample_rate: f64) -> Option<&[f32]> {
-        let n = cx.frames;
-        let t = cx.transport;
-        let beat = t.beat(sample_rate);
-        if t.playing {
-            self.lane
-                .render(beat, t.beats_per_frame(sample_rate), &mut self.values[..n])
-                .then_some(&self.values[..n])
-        } else {
-            let v = self.lane.value_at(beat)?;
-            self.values[..n].fill(v);
-            Some(&self.values[..n])
-        }
-    }
-}
-
 pub struct Fader {
     gain: f32,
     pan: f32,
     gate: f32,
     law: Law,
-    gain_lane: Option<Auto>,
-    pan_lane: Option<Auto>,
+    gain_lane: Option<Automated>,
+    pan_lane: Option<Automated>,
     now: [f32; 2],
     coef: f32,
     sample_rate: f64,
@@ -89,14 +65,8 @@ impl Fader {
 
     /// Drive gain (and pan) from automation lanes.
     pub fn automated(mut self, gain: Option<LaneReader>, pan: Option<LaneReader>) -> Self {
-        self.gain_lane = gain.map(|lane| Auto {
-            lane,
-            values: Vec::new(),
-        });
-        self.pan_lane = pan.map(|lane| Auto {
-            lane,
-            values: Vec::new(),
-        });
+        self.gain_lane = gain.map(Automated::new);
+        self.pan_lane = pan.map(Automated::new);
         self
     }
 }
@@ -113,7 +83,7 @@ impl Processor for Fader {
             .into_iter()
             .flatten()
         {
-            a.values = vec![0.0; max_block];
+            a.prepare(max_block);
         }
     }
 
@@ -123,23 +93,55 @@ impl Processor for Fader {
 
     fn process(&mut self, cx: &mut ProcessContext) {
         let n = cx.frames;
-        let sr = self.sample_rate;
-        let gains = self.gain_lane.as_mut().and_then(|a| a.block(cx, sr));
-        let pans = self.pan_lane.as_mut().and_then(|a| a.block(cx, sr));
-        // Over silence nothing can click: jump straight to the target, so a
-        // change made while idle (one block's wake-up) is whole when sound starts.
-        let silent = cx.inputs.iter().all(|x| x[..n].iter().all(|v| *v == 0.0));
-        let coef = if silent { 1.0 } else { self.coef };
-        if n > 0 && gains.is_none() && pans.is_none() && cx.events.is_empty() {
+        if n == 0 {
+            return;
+        }
+        let (t, sr) = (cx.transport, self.sample_rate);
+        let gains = self
+            .gain_lane
+            .as_mut()
+            .and_then(|a| a.block_or_held(&t, sr, n));
+        let pans = self
+            .pan_lane
+            .as_mut()
+            .and_then(|a| a.block_or_held(&t, sr, n));
+        if gains.is_none() && pans.is_none() && cx.events.is_empty() {
             let target = balance(self.gain * self.gate, self.pan);
+            // Fast path: already bit-identical to target on both channels — skip
+            // the silence scan completely (99.9% of steady-state blocks).
+            if self.now[0].to_bits() == target[0].to_bits()
+                && self.now[1].to_bits() == target[1].to_bits()
+            {
+                for (c, out) in cx.outputs.iter_mut().enumerate().take(2) {
+                    let input = &cx.inputs[c.min(cx.inputs.len() - 1)][..n];
+                    let g = self.now[c];
+                    if g == 1.0 {
+                        out[..n].copy_from_slice(input);
+                    } else if g == 0.0 {
+                        out[..n].fill(0.0);
+                    } else {
+                        bitdepth_engine::simd::gain(&mut out[..n], input, g);
+                    }
+                }
+                return;
+            }
+            let silent = cx
+                .inputs
+                .iter()
+                .all(|x| bitdepth_engine::simd::peak(&x[..n]) == 0.0);
+            let coef = if silent { 1.0 } else { self.coef };
             for (c, out) in cx.outputs.iter_mut().enumerate().take(2) {
                 let input = &cx.inputs[c.min(cx.inputs.len() - 1)][..n];
                 let now = &mut self.now[c];
-                // Floating-point smoothing can settle a few ulps short of its
-                // target. Only use a constant gain if the next step is identical.
                 let next = *now + (target[c] - *now) * coef;
                 if next.to_bits() == now.to_bits() {
-                    bitdepth_engine::simd::gain(&mut out[..n], input, *now);
+                    if *now == 1.0 {
+                        out[..n].copy_from_slice(input);
+                    } else if *now == 0.0 {
+                        out[..n].fill(0.0);
+                    } else {
+                        bitdepth_engine::simd::gain(&mut out[..n], input, *now);
+                    }
                 } else {
                     for (dst, src) in out[..n].iter_mut().zip(input) {
                         *now += (target[c] - *now) * coef;
@@ -149,6 +151,12 @@ impl Processor for Fader {
             }
             return;
         }
+        // Over silence nothing can click: jump straight to the target.
+        let silent = cx
+            .inputs
+            .iter()
+            .all(|x| bitdepth_engine::simd::peak(&x[..n]) == 0.0);
+        let coef = if silent { 1.0 } else { self.coef };
         let mut ev = cx.events.iter().peekable();
         for i in 0..n {
             while let Some(e) = ev.next_if(|e| e.frame as usize <= i) {

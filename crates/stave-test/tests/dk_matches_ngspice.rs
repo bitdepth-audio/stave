@@ -226,6 +226,19 @@ fn tone_stack_matches_ngspice() {
     }
 }
 
+/// No hand topology: a bridged-T notch with a load (a bridge, with no
+/// series–parallel form) against ngspice's AC analysis, down through
+/// the notch.
+#[test]
+fn bridged_t_matches_ngspice() {
+    let circuit = Circuit::<Dk>::new(&deck("bridged_t")).unwrap();
+    Case::ngspice("bridged_t")
+        .named("bridged_t/dk")
+        .budget(Metric::MaxDb, 1e-10)
+        .pointwise(|hz| circuit.analog_response(hz).unwrap().magnitude())
+        .assert();
+}
+
 /// Hand budget (`Triode::static_transfer`): 5e-7 about the bias point —
 /// after the hand stage's fitted level scale; DK reads absolute plate
 /// volts and needs no fit.

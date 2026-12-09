@@ -20,7 +20,6 @@ pub mod environment;
 pub mod event;
 pub mod expression;
 pub mod info;
-pub mod latency;
 pub mod params;
 pub mod preset;
 pub mod process;
@@ -92,3 +91,8 @@ pub mod telemetry {
     pub use stave_macros::Taps;
     pub use stave_telemetry::*;
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+pub use std::time::Instant;
+#[cfg(target_arch = "wasm32")]
+pub use web_time::Instant;

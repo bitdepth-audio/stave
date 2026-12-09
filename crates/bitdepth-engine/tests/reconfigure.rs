@@ -2,17 +2,13 @@
 //! re-prepares processors, resizes buffers and reaches later compiles;
 //! `rehook` re-runs the worker start hook on every worker.
 
-mod common;
-
-use std::collections::HashSet;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+use crate::common::{render, render_until_helped, thread_tag, Fan, Noise};
 use bitdepth_engine::{
     Engine, EngineConfig, ExecMode, GraphDesc, NodeId, ProcessContext, Processor, ThreadHooks,
-    WaitStrategy,
 };
-use common::{render, thread_tag, Fan, Noise};
 
 /// What a `Watch` saw: every `prepare` and the largest block.
 #[derive(Default)]
@@ -78,13 +74,7 @@ fn graph(watch: Option<Watch>) -> GraphDesc {
 
 #[test]
 fn reconfigure_reprepares_resizes_and_reaches_compiles() {
-    for exec in [
-        ExecMode::Serial,
-        ExecMode::Parallel {
-            workers: 3,
-            wait: WaitStrategy::Park,
-        },
-    ] {
+    for exec in [ExecMode::Serial, ExecMode::Parallel { workers: 3 }] {
         let (mut h, mut a) = Engine::new(EngineConfig::new(44_100.0, 64).with_exec(exec));
         let (watch, seen) = Watch::new();
         assert_eq!(h.submit(graph(Some(watch))).unwrap().output_latency, 44);
@@ -148,10 +138,7 @@ fn reconfigure_adopts_pending_schedules_first() {
 fn rehook_runs_the_new_hook_once_on_every_worker() {
     let first = Arc::new(Mutex::new(Vec::new()));
     let f = first.clone();
-    let mut cfg = EngineConfig::new(48_000.0, 64).with_exec(ExecMode::Parallel {
-        workers: 4,
-        wait: WaitStrategy::Park,
-    });
+    let mut cfg = EngineConfig::new(48_000.0, 64).with_exec(ExecMode::Parallel { workers: 4 });
     cfg.hooks = ThreadHooks {
         on_worker_start: Arc::new(move |i| f.lock().unwrap().push((i, thread_tag()))),
     };
@@ -162,7 +149,11 @@ fn rehook_runs_the_new_hook_once_on_every_worker() {
     a.rehook(ThreadHooks {
         on_worker_start: Arc::new(move |i| s.lock().unwrap().push((i, thread_tag()))),
     });
-    assert!(a.threads_ready());
+    // rehook returns once every worker ran the hook; the collector thread
+    // starts in its own time, and `threads_ready` waits for it too.
+    while !a.threads_ready() {
+        std::thread::yield_now();
+    }
     let mut first = first.lock().unwrap().clone();
     let mut second = second.lock().unwrap().clone();
     first.sort_unstable();
@@ -187,10 +178,8 @@ fn rehook_runs_the_new_hook_once_on_every_worker() {
     let mut g = GraphDesc::new();
     g.add(NodeId(1), 0, 2, fan).set_output(NodeId(1));
     h.submit(g).unwrap();
-    let mut tags = HashSet::new();
-    for _ in 0..10 {
-        render(&mut a, 1, 64, 2);
+    // Workers help after a rehook.
+    render_until_helped(&mut a, |tags| {
         tags.extend(threads.iter().map(|t| t.load(Ordering::Relaxed)));
-    }
-    assert!(tags.len() > 1, "workers help after a rehook");
+    });
 }

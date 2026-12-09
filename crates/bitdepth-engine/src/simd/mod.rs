@@ -1,42 +1,40 @@
-//! Engine buffer kernels: add, gain, gain-add and peak.
+//! Engine buffer kernels: add, gain and peak.
 //!
-//! On aarch64 these are NEON (`core::arch::aarch64`); elsewhere the scalar
-//! versions. Both produce bit-identical results: gain-add is an unfused
-//! multiply then add in both, and peak is an exact max.
-
-pub mod scalar;
-
-#[cfg(target_arch = "aarch64")]
-pub mod neon;
-
-#[cfg(target_arch = "aarch64")]
-use neon as imp;
-#[cfg(not(target_arch = "aarch64"))]
-use scalar as imp;
+//! Plain loops the compiler vectorises. Hand-written NEON was measured
+//! against them on an M1 at 16 to 1,024 frames and was no faster for any
+//! of the three (peak: 63 ns against 41 at 1,024 frames), so there is one
+//! implementation, the same on every target.
 
 /// `dst[i] += src[i]` over the shorter length.
 #[inline]
 pub fn add(dst: &mut [f32], src: &[f32]) {
-    imp::add(dst, src)
-}
-
-/// `dst[i] += src[i] * gain` over the shorter length.
-#[inline]
-pub fn gain_add(dst: &mut [f32], src: &[f32], gain: f32) {
-    imp::gain_add(dst, src, gain)
+    for (d, s) in dst.iter_mut().zip(src) {
+        *d += *s;
+    }
 }
 
 /// `dst[i] = src[i] * gain` over the shorter length.
 #[inline]
 pub fn gain(dst: &mut [f32], src: &[f32], gain: f32) {
-    imp::gain(dst, src, gain)
+    for (d, s) in dst.iter_mut().zip(src) {
+        *d = *s * gain;
+    }
 }
 
-/// Largest absolute sample value, `0.0` for an empty slice.
+/// Largest sample magnitude, `0.0` for an empty slice: infinite if a
+/// sample is, and NaN if one is NaN. A peak of exactly `0.0` therefore
+/// means every sample is zero, which is what the engine's silence flag
+/// reads from it; a buffer holding a NaN is never silent.
+///
+/// Magnitudes are compared as bit patterns with the sign cleared, where
+/// integer order is float order with the infinity above every finite
+/// value and NaN above the infinity. An integer maximum has no order of
+/// evaluation to keep, so the loop vectorises.
 #[inline]
 pub fn peak(src: &[f32]) -> f32 {
-    imp::peak(src)
+    const MAGNITUDE: u32 = 0x7fff_ffff;
+    f32::from_bits(src.iter().fold(0, |m, x| m.max(x.to_bits() & MAGNITUDE)))
 }
 
-#[cfg(all(test, target_arch = "aarch64"))]
+#[cfg(test)]
 mod tests;

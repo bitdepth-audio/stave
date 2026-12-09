@@ -31,13 +31,16 @@ impl DriverEngine for AudioEngine {
         let (ins, mut outs) = io.split();
         let mut in_refs: [&[f32]; MAX_DEVICE_CHANNELS] = [&[]; MAX_DEVICE_CHANNELS];
         let n_in = ins.channels().min(MAX_DEVICE_CHANNELS);
-        for (c, r) in in_refs.iter_mut().enumerate().take(n_in) {
+        for (c, r) in in_refs[..n_in].iter_mut().enumerate() {
             *r = ins.channel(c);
         }
+        // Every entry is a slice from the start (empty until written), so
+        // a bus that yields fewer channels than it counts leaves the rest
+        // empty and `process` skips them.
         let mut out_refs: [&mut [f32]; MAX_DEVICE_CHANNELS] =
             std::array::from_fn(|_| Default::default());
         let n_out = outs.channels().min(MAX_DEVICE_CHANNELS);
-        for (r, ch) in out_refs.iter_mut().zip(outs.each_mut()) {
+        for (r, ch) in out_refs[..n_out].iter_mut().zip(outs.each_mut()) {
             *r = ch;
         }
         self.process(&in_refs[..n_in], &mut out_refs[..n_out], frames);

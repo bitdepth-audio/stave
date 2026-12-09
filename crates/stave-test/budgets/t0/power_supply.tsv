@@ -1,0 +1,9 @@
+# check	rates	first	second	note (the rules and the bless: tests/circuits/mod.rs)
+Dynamics	Oversampled	0.000113	0.00489
+Dynamics	Shipping	0.00236	0.0319
+Harmonics	Oversampled	0.00668	0.194
+Harmonics	Shipping	0.0507	1.28
+OperatingPoint	Oversampled	2.49e-5	-
+OperatingPoint	Shipping	0.000679	-
+Recovery	Oversampled	3.99e-6	-
+Recovery	Shipping	2.2e-5	-

@@ -23,10 +23,6 @@ pub struct Installed {
 }
 
 impl Studio {
-    fn track_index(&self, track: u32) -> Option<usize> {
-        self.tracks.iter().position(|t| t.id == track)
-    }
-
     /// Save, then bring the engine (and the plugins) in line.
     pub(super) fn inserts_changed(&mut self) {
         self.save();
@@ -82,11 +78,11 @@ pub fn installed(st: &Shared) -> Vec<Installed> {
 /// Put plugin `id` at the end of `track`'s chain; returns the insert's uid.
 pub fn add_insert(st: &Shared, track: u32, id: &str) -> Result<u32, String> {
     let mut s = crate::studio::lock(st);
-    let ti = s.track_index(track).ok_or("no such track")?;
+    let ti = s.track_index(track)?;
     if s.frozen(track) {
         return Err(super::FROZEN.into());
     }
-    if s.tracks[ti].split_instrument().is_some() {
+    if s.session.tracks[ti].split_instrument().is_some() {
         return Err(
             "Add effects to the receiving audio tracks while the instrument has separate outputs"
                 .into(),
@@ -123,9 +119,9 @@ impl Studio {
             (name.to_string(), p.vendor.clone())
         };
         self.checkpoint(label, None);
-        let uid = self.next;
-        self.next += 1;
-        self.tracks[ti].inserts.push(Insert {
+        let uid = self.session.next;
+        self.session.next += 1;
+        self.session.tracks[ti].inserts.push(Insert {
             uid,
             stereo_outputs: 1,
             plugin: id.to_string(),
@@ -144,21 +140,23 @@ impl Studio {
 pub fn remove_insert(st: &Shared, uid: u32) {
     let mut s = crate::studio::lock(st);
     if !s
+        .session
         .tracks
         .iter()
         .any(|t| t.frozen.is_none() && t.inserts.iter().any(|i| i.uid == uid))
     {
         return;
     }
-    if s.busy == "recording"
-        && s.tracks
+    if s.activity.is_recording()
+        && s.session
+            .tracks
             .iter()
             .any(|t| t.plugin_input.is_some_and(|p| p.insert == uid))
     {
         return;
     }
     s.checkpoint("Remove plugin", None);
-    for t in &mut s.tracks {
+    for t in &mut s.session.tracks {
         if t.plugin_input.is_some_and(|p| p.insert == uid)
             || t.parked_plugin_input.is_some_and(|p| p.input.insert == uid)
         {
@@ -183,6 +181,7 @@ pub fn remove_insert(st: &Shared, uid: u32) {
 pub fn toggle_bypass(st: &Shared, uid: u32) {
     let mut s = crate::studio::lock(st);
     let target = s
+        .session
         .tracks
         .iter()
         .enumerate()
@@ -195,14 +194,14 @@ pub fn toggle_bypass(st: &Shared, uid: u32) {
         });
     let Some((ti, ii)) = target else { return };
     s.checkpoint("Bypass plugin", None);
-    let insert = &mut s.tracks[ti].inserts[ii];
+    let insert = &mut s.session.tracks[ti].inserts[ii];
     insert.bypass = !insert.bypass;
     s.inserts_changed();
 }
 
 /// Record `track` through its plugin chain (print it), or dry.
-pub fn set_print(st: &Shared, track: u32, print: bool) {
-    super::edit_track(st, track, |t| t.print = print);
+pub fn set_print(st: &Shared, track: u32, print: bool) -> Result<(), String> {
+    super::edit_track(st, track, |t| t.print = print)
 }
 
 /// Let a plugin safe mode blocked load again (it loads at the next rebuild).
@@ -302,6 +301,7 @@ pub fn parameter_rows(
 ) -> Result<Vec<InsertParameter>, String> {
     let mut s = crate::studio::lock(st);
     if !s
+        .session
         .tracks
         .iter()
         .any(|t| t.id == track && t.inserts.iter().any(|i| i.uid == uid))
@@ -387,8 +387,8 @@ pub fn set_insert_parameter(
     use crate::automation::Param;
 
     let mut s = crate::studio::lock(st);
-    let ti = s.track_index(track).ok_or("No such track")?;
-    let ii = s.tracks[ti]
+    let ti = s.track_index(track)?;
+    let ii = s.session.tracks[ti]
         .inserts
         .iter()
         .position(|i| i.uid == uid)
@@ -396,7 +396,7 @@ pub fn set_insert_parameter(
     if s.frozen(track) {
         return Err(super::FROZEN.into());
     }
-    if s.busy == super::RENDERING {
+    if s.activity.is_rendering() {
         return Err("Wait for the render to finish before editing its effects".into());
     }
     if !value.is_finite() {
@@ -404,7 +404,7 @@ pub fn set_insert_parameter(
     }
     let param = Param::Plugin { insert: uid, index };
     let key = super::history::key((track, param));
-    let armed = s.auto_arm && matches!(s.busy, "playing" | "recording");
+    let armed = s.auto_arm && s.activity.is_transport();
     let s = &mut *s;
     let plugin = s
         .plugins
@@ -436,12 +436,16 @@ pub fn set_insert_parameter(
         .ok_or("The plugin could not read the parameter")?;
     // Include the actual starting value in the first undo step even when
     // the component does not implement saving state.
-    s.tracks[ti].inserts[ii].values.insert(id, before);
+    s.session.tracks[ti].inserts[ii].values.insert(id, before);
     if record {
         s.write(track, param, value as f32);
     } else {
-        s.checkpoint("Change effect parameter", Some(key));
-        if let Some(e) = s.tracks[ti]
+        s.checkpoint_with(
+            "Change effect parameter",
+            Some(key),
+            super::history::RestorePolicy::ValuesOnly,
+        );
+        if let Some(e) = s.session.tracks[ti]
             .automation
             .iter_mut()
             .find(|e| e.param == param && e.plays())
@@ -461,7 +465,7 @@ pub fn set_insert_parameter(
     if !control.set_value(index, value) {
         return Err("The plugin refused the parameter change".into());
     }
-    s.tracks[ti].inserts[ii].values.insert(id, value);
+    s.session.tracks[ti].inserts[ii].values.insert(id, value);
     s.save();
     Ok(())
 }

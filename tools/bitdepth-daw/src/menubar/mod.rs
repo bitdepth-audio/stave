@@ -19,6 +19,8 @@
 
 #[cfg(target_os = "macos")]
 mod mac;
+#[cfg(test)]
+mod snapshot_test;
 
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
@@ -87,8 +89,8 @@ impl Native {
 /// One menu entry.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Item {
-    /// Runs a Bloom command.
-    Run(Command, &'static str),
+    /// Runs a Bloom command, under its title.
+    Run(Command),
     Native(Native, &'static str),
     Separator,
     Sub(&'static str, Vec<Item>),
@@ -131,22 +133,19 @@ pub fn tree() -> Vec<Menu> {
         menu(
             "Bloom",
             vec![
-                Run(C::About, "About Bloom"),
-                Run(C::CheckForUpdates, "Check for Updates…"),
+                Run(C::About),
+                Run(C::CheckForUpdates),
                 Sep,
-                Run(C::Settings, "Settings…"),
-                Run(C::ExportSettings, "Export Settings…"),
-                Run(C::ImportSettings, "Import Settings…"),
-                Run(C::ResetSettings, "Reset Settings…"),
-                Run(C::RevealSettings, "Reveal Settings Folder in Finder"),
+                Run(C::Settings),
+                Run(C::ExportSettings),
+                Run(C::ImportSettings),
+                Run(C::ResetSettings),
+                Run(C::RevealSettings),
                 Sep,
-                Run(C::RevealKeyCommands, "Reveal Key Commands File"),
+                Run(C::RevealKeyCommands),
                 Item::Sub(
                     "Plug-ins",
-                    vec![
-                        Run(C::RescanPlugins, "Rescan Plug-ins"),
-                        Run(C::RevealPlugins, "Show Plug-in Folder in Finder"),
-                    ],
+                    vec![Run(C::RescanPlugins), Run(C::RevealPlugins)],
                 ),
                 Sep,
                 Item::Services,
@@ -155,79 +154,79 @@ pub fn tree() -> Vec<Menu> {
                 Item::Native(Native::HideOthers, "Hide Others"),
                 Item::Native(Native::ShowAll, "Show All"),
                 Sep,
-                Run(C::Quit, "Quit Bloom"),
+                Run(C::Quit),
             ],
         ),
         menu(
             "File",
             vec![
-                Run(C::NewProject, "New Project…"),
-                Run(C::OpenProject, "Open…"),
+                Run(C::NewProject),
+                Run(C::OpenProject),
                 Item::Recent,
                 Sep,
-                Run(C::SaveProject, "Save"),
-                Run(C::SaveProjectAs, "Save As…"),
-                Run(C::SaveAsTemplate, "Save as Template…"),
-                Run(C::RevertProject, "Revert to Saved…"),
+                Run(C::SaveProject),
+                Run(C::SaveProjectAs),
+                Run(C::SaveAsTemplate),
+                Run(C::RevertProject),
                 Sep,
-                Run(C::ImportAudio, "Import Audio…"),
-                Run(C::Export, "Export Mixdown / Stems…"),
+                Run(C::ImportAudio),
+                Run(C::Export),
                 Sep,
-                Run(C::RevealProject, "Reveal Project in Finder"),
-                Run(C::RevealBackups, "Open Backup Folder"),
+                Run(C::RevealProject),
+                Run(C::RevealBackups),
             ],
         ),
         menu(
             "Edit",
             vec![
-                Run(C::Undo, "Undo"),
-                Run(C::Redo, "Redo"),
+                Run(C::Undo),
+                Run(C::Redo),
                 Sep,
-                Run(C::Copy, "Copy"),
-                Run(C::Paste, "Paste"),
-                Run(C::Duplicate, "Duplicate"),
-                Run(C::DeleteSelection, "Delete"),
+                Run(C::Copy),
+                Run(C::Paste),
+                Run(C::Duplicate),
+                Run(C::DeleteSelection),
                 Sep,
-                Run(C::Split, "Split at Start Marker"),
-                Run(C::Crossfade, "Crossfade into Next Clip"),
+                Run(C::Split),
+                Run(C::Crossfade),
             ],
         ),
         menu(
             "Track",
             vec![
-                Run(C::NewAudioTrack, "New Audio Track"),
-                Run(C::NewMidiTrack, "New MIDI Track"),
-                Run(C::NewReturnTrack, "New Return Track"),
+                Run(C::NewAudioTrack),
+                Run(C::NewMidiTrack),
+                Run(C::NewReturnTrack),
                 Sep,
-                Run(C::DeleteTrack, "Delete Track"),
+                Run(C::DeleteTrack),
                 Sep,
-                Run(C::BounceTrack, "Bounce in Place"),
-                Run(C::FreezeTrack, "Freeze Track"),
+                Run(C::BounceTrack),
+                Run(C::FreezeTrack),
             ],
         ),
         menu(
             "Transport",
             vec![
-                Run(C::PlayStop, "Play"),
-                Run(C::Record, "Record"),
+                Run(C::PlayStop),
+                Run(C::Record),
                 Sep,
-                Run(C::ToggleLoop, "Loop"),
-                Run(C::ToggleMetronome, "Metronome"),
+                Run(C::ToggleLoop),
+                Run(C::ToggleMetronome),
                 Sep,
-                Run(C::AutomationArm, "Automation Arm"),
-                Run(C::ReenableAutomation, "Re-enable Automation"),
+                Run(C::AutomationArm),
+                Run(C::ReenableAutomation),
             ],
         ),
         menu(
             "View",
             vec![
-                Run(C::ToggleMixer, "Mixer"),
-                Run(C::ToggleBrowser, "Browser"),
-                Run(C::Chat, "Chat"),
-                Run(C::Develop, "Develop plugins…"),
-                Run(C::DrawMode, "Draw Mode"),
+                Run(C::ToggleMixer),
+                Run(C::ToggleBrowser),
+                Run(C::Chat),
+                Run(C::Develop),
+                Run(C::DrawMode),
                 Sep,
-                Run(C::CaptureHardware, "Capture Hardware…"),
+                Run(C::CaptureHardware),
                 Sep,
                 Item::Native(Native::FullScreen, "Enter Full Screen"),
             ],
@@ -246,10 +245,10 @@ pub fn tree() -> Vec<Menu> {
             title: "Help",
             role: Role::Help,
             items: vec![
-                Run(C::Help, "Bloom Help"),
-                Run(C::ReportProblem, "Report a Problem…"),
+                Run(C::Help),
+                Run(C::ReportProblem),
                 Sep,
-                Run(C::RevealCrashReports, "Reveal Crash Reports in Finder"),
+                Run(C::RevealCrashReports),
             ],
         },
     ]
@@ -261,7 +260,7 @@ pub fn commands(menus: &[Menu]) -> Vec<Command> {
     fn walk(items: &[Item], out: &mut Vec<Command>) {
         for i in items {
             match i {
-                Item::Run(c, _) => out.push(*c),
+                Item::Run(c) => out.push(*c),
                 Item::Sub(_, sub) => walk(sub, out),
                 _ => {}
             }
@@ -386,19 +385,16 @@ impl State {
         }
     }
 
-    /// The item's title now, from its title in `tree`.
-    pub fn title(&self, c: Command, base: &str) -> String {
-        match c {
-            Command::Undo => self
-                .undo
-                .map_or_else(|| base.to_string(), |l| format!("Undo {l}")),
-            Command::Redo => self
-                .redo
-                .map_or_else(|| base.to_string(), |l| format!("Redo {l}")),
-            Command::PlayStop if self.playing || self.recording => "Stop".into(),
-            Command::Record if self.recording => "Stop Recording".into(),
-            Command::FreezeTrack if self.frozen => "Unfreeze Track".into(),
-            _ => base.to_string(),
+    /// The item's title now.
+    pub fn title(&self, c: Command) -> String {
+        match (c, self.undo, self.redo) {
+            (Command::Undo, Some(step), _) | (Command::Redo, _, Some(step)) => {
+                format!("{} {step}", c.title())
+            }
+            (Command::PlayStop, ..) if self.playing || self.recording => "Stop".into(),
+            (Command::Record, ..) if self.recording => "Stop Recording".into(),
+            (Command::FreezeTrack, ..) if self.frozen => "Unfreeze Track".into(),
+            _ => c.title().into(),
         }
     }
 }
@@ -475,10 +471,12 @@ mod tests {
     #[test]
     fn every_command_has_exactly_one_menu_item() {
         let listed = commands(&tree());
-        for c in ALL {
-            assert_eq!(listed.iter().filter(|x| *x == c).count(), 1, "{c:?}");
+        for (c, ..) in ALL {
+            // Quantize is the piano roll's own button, in no menu.
+            let items = usize::from(*c != Command::Quantize);
+            assert_eq!(listed.iter().filter(|x| *x == c).count(), items, "{c:?}");
         }
-        assert_eq!(listed.len(), ALL.len());
+        assert_eq!(listed.len(), ALL.len() - 1);
     }
 
     #[test]
@@ -501,7 +499,7 @@ mod tests {
         assert!(t[0].items.contains(&Item::Services));
         assert_eq!(
             t[0].items.last(),
-            Some(&Item::Run(Command::Quit, "Quit Bloom")),
+            Some(&Item::Run(Command::Quit)),
             "Quit runs the window's own quit (the unsaved-work question)"
         );
         assert!(t[1].items.contains(&Item::Recent));
@@ -514,7 +512,8 @@ mod tests {
         fn walk(items: &[Item]) {
             for i in items {
                 let title = match i {
-                    Item::Run(_, t) | Item::Native(_, t) => *t,
+                    Item::Run(c) => c.title(),
+                    Item::Native(_, t) => *t,
                     Item::Sub(t, sub) => {
                         walk(sub);
                         t
@@ -641,7 +640,7 @@ mod tests {
                 && !s.enabled(Command::RevertProject)
                 && !s.enabled(Command::DeleteTrack)
         );
-        assert_eq!(s.title(Command::Undo, "Undo"), "Undo");
+        assert_eq!(s.title(Command::Undo), "Undo");
         s.undo = Some("Add track");
         s.dirty = true;
         s.track = true;
@@ -650,11 +649,11 @@ mod tests {
                 && s.enabled(Command::RevertProject)
                 && s.enabled(Command::BounceTrack)
         );
-        assert_eq!(s.title(Command::Undo, "Undo"), "Undo Add track");
-        assert_eq!(s.title(Command::PlayStop, "Play"), "Play");
+        assert_eq!(s.title(Command::Undo), "Undo Add track");
+        assert_eq!(s.title(Command::PlayStop), "Play");
         s.recording = true;
-        assert_eq!(s.title(Command::PlayStop, "Play"), "Stop");
-        assert_eq!(s.title(Command::Record, "Record"), "Stop Recording");
+        assert_eq!(s.title(Command::PlayStop), "Stop");
+        assert_eq!(s.title(Command::Record), "Stop Recording");
         s.looping = true;
         assert_eq!(s.checked(Command::ToggleLoop), Some(true));
         assert_eq!(s.checked(Command::Settings), None);

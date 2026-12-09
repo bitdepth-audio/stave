@@ -1,0 +1,19 @@
+# stage	rate, Hz	audible, dB	full band, dB	ANMR, dB	(the rules and the bless: ../aliasing_budgets.rs)
+Osc saw (polyBLEP)	44100	-23.2	-23.2	6.9
+Osc saw (polyBLEP)	48000	-27.5	-21.1	4.6
+Osc square (polyBLEP)	44100	-23.9	-23.9	5.5
+Osc square (polyBLEP)	48000	-34.8	-22.1	4.8
+Osc triangle (polyBLAMP)	44100	-38	-38	-18
+Osc triangle (polyBLAMP)	48000	-52.7	-36.1	-18.9
+Osc saw hard sync (polyBLEP)	44100	-14.2	-14.2	9.6
+Osc saw hard sync (polyBLEP)	48000	-21.7	-12.3	7.1
+Osc saw (minBLEP)	44100	-93.5	-93.5	-52.1
+Osc saw (minBLEP)	48000	-94.9	-92.6	-50.7
+Osc square (minBLEP)	44100	-96.5	-96.5	-49.4
+Osc square (minBLEP)	48000	-97.8	-96.4	-50.1
+Osc triangle (minBLAMP)	44100	-103.7	-103.7	-44.6
+Osc triangle (minBLAMP)	48000	-105.2	-104.7	-39.6
+Osc saw hard sync (minBLEP)	44100	-85.5	-85.5	-49.4
+Osc saw hard sync (minBLEP)	48000	-89.4	-84.3	-46.5
+Wavetable saw	44100	-124.6	-124.6	-61
+Wavetable saw	48000	-124.6	-124.6	-61.5

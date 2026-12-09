@@ -13,7 +13,9 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread::{self, ThreadId};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use crate::Instant;
 
 use bitdepth_engine::automation::{Lane, LaneWriter};
 use bitdepth_engine::Processor;
@@ -209,6 +211,12 @@ pub struct PluginHost {
     builds: HashMap<String, PathBuf>,
 }
 
+impl Default for PluginHost {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl PluginHost {
     pub fn new() -> Self {
         PluginHost {
@@ -330,9 +338,11 @@ impl PluginHost {
         sample_rate: f64,
         max_block: usize,
     ) -> Result<(bitdepth_plugins::InsertProcessor, Plugin), String> {
+        // By the id, not its text: a class id reads in either case.
+        let id = ins.plugin.parse::<bitdepth_plugins::PluginId>();
         let installed = catalog
             .iter()
-            .find(|p| p.id.to_string() == ins.plugin)
+            .find(|p| id.as_ref() == Ok(&p.id))
             .ok_or("not installed on this Mac")?;
         let build = from.map(|b| PluginInfo {
             id: bitdepth_plugins::PluginId::Bundle(b.to_path_buf()),

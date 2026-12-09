@@ -10,6 +10,7 @@ pub(crate) mod allpass;
 pub(crate) mod polyphase;
 
 use crate::kernel::simd::Lanes;
+use crate::kernel::sinc;
 
 // ===== Linear-phase FIR half-band oversampler =====
 //
@@ -43,9 +44,6 @@ use crate::kernel::simd::Lanes;
 /// Half-band FIR length. Must be ≡ 1 (mod 4): (TAPS−1)/2 is the per-filter
 /// delay and (TAPS−1)/4 the per-oversampler base-rate delay — both integer.
 pub(crate) const HB_TAPS: usize = 133;
-/// Center-tap index = per-filter group delay in samples (at the filter's
-/// own running rate, i.e. 2× the outer rate).
-const HB_M: usize = (HB_TAPS - 1) / 2; // 66
 /// Number of distinct nonzero off-center coefficients (odd offsets 1..=65,
 /// symmetric pairs share one coefficient).
 const HB_HALF: usize = (HB_TAPS - 1) / 4; // 33
@@ -55,23 +53,6 @@ const HB_RING: usize = 256;
 /// Kaiser β for ~96 dB stopband: β = 0.1102·(A − 8.7), A = 96.
 pub(crate) const HB_BETA: f64 = 9.62;
 
-/// Zeroth-order modified Bessel function of the first kind (series;
-/// converges fast for the β range used here).
-pub(crate) fn bessel_i0(x: f64) -> f64 {
-    let mut sum = 1.0f64;
-    let mut term = 1.0f64;
-    let half = 0.5 * x;
-    let mut k = 1.0f64;
-    loop {
-        term *= (half / k) * (half / k);
-        sum += term;
-        if term < sum * 1e-14 {
-            return sum;
-        }
-        k += 1.0;
-    }
-}
-
 /// Inner-stage tap count: the inner
 /// 2× of a nested 4× stack decimates 4fs → 2fs, where the protected band
 /// (≤ 20 kHz) is only ~0.42 of ITS outer Nyquist — a transition ~4×
@@ -80,35 +61,22 @@ pub(crate) fn bessel_i0(x: f64) -> f64 {
 /// the outer filter's cost.
 pub(crate) const HB_TAPS_INNER: usize = 73;
 
-/// The same taps as `primitives::spectral::Fir::windowed_sinc` with a
-/// quarter-rate lowpass and `Window::Kaiser { beta: HB_BETA }`, bit for
-/// bit (pinned by `the_oversampler_half_bands_are_kaiser_designs`); the
-/// kernel sits below `primitives`, so it keeps its own copy.
-///
-/// Compute the nonzero half-band coefficients for a given tap count:
+/// The nonzero coefficients of the Kaiser half-band of length `taps`
+/// (the quarter-rate lowpass through [`HB_BETA`], unity gain at DC):
 /// `(center, side[j])`, `side[j]` multiplying the symmetric pair at odd
-/// offset `2j+1`. Normalised so the DC gain is exactly 1.
+/// offset `2j+1`. Half-band symmetry puts an exact zero at every even
+/// offset (`the_oversampler_half_bands_are_kaiser_designs`).
 pub(crate) fn halfband_coeffs_n(taps: usize) -> (f64, [f64; HB_HALF]) {
-    let m = ((taps - 1) / 2) as f64;
-    let n_side = (taps - 1) / 4;
-    let inv_i0 = 1.0 / bessel_i0(HB_BETA);
+    let mut h = [0.0f64; HB_TAPS];
+    let h = &mut h[..taps];
+    let quarter = |k| sinc::ideal(0.25, k);
+    sinc::windowed(h, 0.5, quarter, |k, m| sinc::kaiser(HB_BETA, k, m), 0.0);
+    let m = (taps - 1) / 2;
     let mut side = [0.0f64; HB_HALF];
-    for (j, s) in side.iter_mut().take(n_side).enumerate() {
-        let k = (2 * j + 1) as f64; // odd offset from center
-                                    // Ideal half-band lowpass: h[k] = sin(πk/2)/(πk), k odd.
-        let ideal = (core::f64::consts::FRAC_PI_2 * k).sin() / (core::f64::consts::PI * k);
-        let r = k / m;
-        let w = bessel_i0(HB_BETA * (1.0 - r * r).max(0.0).sqrt()) * inv_i0;
-        *s = ideal * w;
+    for (j, s) in side.iter_mut().take((taps - 1) / 4).enumerate() {
+        *s = h[m + 2 * j + 1];
     }
-    let mut center = 0.5f64;
-    let dc = center + 2.0 * side[..n_side].iter().sum::<f64>();
-    let g = 1.0 / dc;
-    center *= g;
-    for s in side.iter_mut() {
-        *s *= g;
-    }
-    (center, side)
+    (h[m], side)
 }
 
 /// Outputs a half-band computes at once in a block: eight `f64`
@@ -221,14 +189,6 @@ pub(crate) struct HalfbandUp {
 }
 
 impl HalfbandUp {
-    pub fn new() -> Self {
-        Self::with_taps(HB_TAPS)
-    }
-
-    pub fn inner() -> Self {
-        Self::with_taps(HB_TAPS_INNER)
-    }
-
     /// The Kaiser half-band at any length `taps ≡ 1 (mod 4)`, up to
     /// [`HB_TAPS`] (the deeper levels of an
     /// [`Oversampled`](crate::Oversampled) stack).
@@ -307,12 +267,6 @@ impl HalfbandUp {
     }
 }
 
-impl Default for HalfbandUp {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 /// Polyphase half-band DECIMATOR: of each inner pair it keeps the even
 /// phase's output and never computes the odd one. Its even and odd
 /// samples live in two histories, so the centre tap reads the even line
@@ -330,22 +284,7 @@ pub(crate) struct HalfbandDown {
     half: usize,
 }
 
-impl Default for HalfbandDown {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl HalfbandDown {
-    pub fn new() -> Self {
-        Self::with_taps(HB_TAPS)
-    }
-
-    /// The relaxed inner-stage design (73 taps — see `HB_TAPS_INNER`).
-    pub fn inner() -> Self {
-        Self::with_taps(HB_TAPS_INNER)
-    }
-
     /// See [`HalfbandUp::with_taps`].
     pub fn with_taps(taps: usize) -> Self {
         debug_assert!(taps % 4 == 1 && taps <= HB_TAPS);
@@ -478,35 +417,25 @@ impl HalfbandFir {
     }
 }
 
-/// 2× oversampling around a linear-phase FIR half-band pair: `latency()`
-/// samples of group delay at the outer rate. Decimation keeps the even
-/// phase so the latency is exactly integer.
+/// A linear-phase FIR half-band pair, up then down: the one 2× round
+/// trip every oversampled region is made of. [`delay`](Self::delay)
+/// samples of group delay at its outer rate, a whole number by
+/// construction (`taps ≡ 1 mod 4`); decimation keeps the even phase.
 #[derive(Clone)]
-pub(crate) struct Oversampler2xFir {
-    up: HalfbandUp,
-    down: HalfbandDown,
+pub(crate) struct HalfbandPair {
+    pub up: HalfbandUp,
+    pub down: HalfbandDown,
 }
 
-impl Default for Oversampler2xFir {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl Oversampler2xFir {
-    pub fn new() -> Self {
+impl HalfbandPair {
+    /// The Kaiser half-band at `taps ≡ 1 (mod 4)`, up to [`HB_TAPS`]:
+    /// [`HB_TAPS`] guards the base Nyquist, [`HB_TAPS_INNER`] is the
+    /// relaxed pair inside it.
+    pub fn with_taps(taps: usize) -> Self {
         Self {
-            up: HalfbandUp::new(),
-            down: HalfbandDown::new(),
+            up: HalfbandUp::with_taps(taps),
+            down: HalfbandDown::with_taps(taps),
         }
-    }
-
-    /// Nothing is rate-dependent (the design is normalised to the outer
-    /// Nyquist): clears state, for drop-in symmetry with the IIR
-    /// reference in tests.
-    #[cfg(test)]
-    pub fn prepare(&mut self, _sample_rate: f32) {
-        self.reset();
     }
 
     pub fn reset(&mut self) {
@@ -514,10 +443,16 @@ impl Oversampler2xFir {
         self.down.reset();
     }
 
-    /// Group delay of the up+down chain, in samples at the OUTER rate.
-    /// Exactly integer by construction (TAPS ≡ 1 mod 4).
-    pub const fn latency() -> usize {
-        HB_M // (133−1) inner samples round trip = 66 outer samples
+    /// The filters' length.
+    pub fn taps(&self) -> usize {
+        4 * self.up.half + 1
+    }
+
+    /// Group delay of the round trip in samples at the pair's outer
+    /// rate: `(taps − 1)` inner samples, 66 for [`HB_TAPS`] and 36 for
+    /// [`HB_TAPS_INNER`] (18 at the base rate of a 4× stack).
+    pub fn delay(&self) -> usize {
+        2 * self.up.half
     }
 
     /// Run `inner` twice (at 2× rate) between the interpolation and
@@ -531,8 +466,8 @@ impl Oversampler2xFir {
         // zero-stuffed reference (see tests), ~half the MACs.
         let (u0, u1) = self.up.process_pair(2.0 * x);
         // Keep the EVEN decimation phase (return the first of the pair):
-        // the impulse peak of the 132-sample round trip lands on an even
-        // inner index, so the outer-rate latency is exactly 66 samples.
+        // the impulse peak of the round trip lands on an even inner
+        // index, so the outer-rate latency is a whole number of samples.
         let even = inner(u0);
         let odd = inner(u1);
         self.down.pair(even, odd)
@@ -544,60 +479,6 @@ impl Oversampler2xFir {
     /// per-sample path (each component sees the same sample sequence;
     /// `inner` sees the identical 2× stream) — pinned in
     /// `tests/block_api.rs` through `Oversampled2x::process`.
-    pub fn process_with<F: FnMut(&mut [f32])>(
-        &mut self,
-        io: &mut [f32],
-        up_scratch: &mut [f32],
-        mut inner: F,
-    ) {
-        let up = &mut up_scratch[..2 * io.len()];
-        self.up.process_block(io, up);
-        inner(up);
-        self.down.process_block(up, io);
-    }
-}
-
-/// The INNER 2× of a nested 4× stack — same API, relaxed 73-tap
-/// design (see `HB_TAPS_INNER`), exactly-integer 18-sample latency at
-/// the BASE rate (its own outer rate is 2× base, so 36 samples there).
-#[derive(Clone)]
-pub(crate) struct Oversampler2xFirInner {
-    up: HalfbandUp,
-    down: HalfbandDown,
-}
-
-impl Default for Oversampler2xFirInner {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl Oversampler2xFirInner {
-    pub fn new() -> Self {
-        Self {
-            up: HalfbandUp::inner(),
-            down: HalfbandDown::inner(),
-        }
-    }
-    pub fn reset(&mut self) {
-        self.up.reset();
-        self.down.reset();
-    }
-    /// Group delay at the BASE rate when used as the inner stage of a 4×
-    /// stack: (73−1) samples at 4× = 18 base samples, exactly integer.
-    pub const fn latency_base() -> usize {
-        (HB_TAPS_INNER - 1) / 4
-    }
-    #[inline]
-    pub fn tick_with<F: FnMut(f32) -> f32>(&mut self, x: f32, mut inner: F) -> f32 {
-        let (u0, u1) = self.up.process_pair(2.0 * x);
-        let even = inner(u0);
-        let odd = inner(u1);
-        self.down.pair(even, odd)
-    }
-
-    /// Block form — see [`Oversampler2xFir::process_with`]; same
-    /// contract, relaxed inner design.
     pub fn process_with<F: FnMut(&mut [f32])>(
         &mut self,
         io: &mut [f32],
@@ -669,7 +550,7 @@ mod polyphase_bitexact {
     #[test]
     fn polyphase_outer_is_bit_identical_to_zero_stuffed() {
         let noise = lcg_noise(50_000, 7);
-        let mut new = Oversampler2xFir::new();
+        let mut new = HalfbandPair::with_taps(HB_TAPS);
         let mut old = RefFir::outer();
         let mut inner_new = make_inner();
         let mut inner_old = make_inner();
@@ -683,7 +564,7 @@ mod polyphase_bitexact {
     #[test]
     fn polyphase_inner_is_bit_identical_to_zero_stuffed() {
         let noise = lcg_noise(50_000, 9);
-        let mut new = Oversampler2xFirInner::new();
+        let mut new = HalfbandPair::with_taps(HB_TAPS_INNER);
         let mut old = RefFir::inner_stage();
         let mut inner_new = make_inner();
         let mut inner_old = make_inner();

@@ -3,7 +3,7 @@
 //!
 //! A render borrows the running engine from the device (the stream keeps
 //! going, playing silence), submits a render graph — the live graph with
-//! [`Capture`](capture::Capture) taps added, input monitoring and the
+//! `Capture` taps added, input monitoring and the
 //! metronome left out — and drives it block by block from a render
 //! thread, then hands it back with the live graph. Every plugin renders
 //! with the state it has; nothing is opened twice, nothing is
@@ -34,10 +34,10 @@ mod tests;
 
 pub use deliver::{deliver, outcome_json, Mixdown};
 pub use dialog::Dialog;
-pub use job::{Job, Outcome};
+pub use job::{Job, Outcome, RenderKind};
 pub use options::{Normalize, Options, Range};
 pub use render::Plan;
 pub use span::{frozen_region, range_seconds, track_span};
 pub use spool::{sweep, Take};
 pub use taps::{Point, Taps};
-pub use wav::Format;
+pub use wav::{Format, Writer};

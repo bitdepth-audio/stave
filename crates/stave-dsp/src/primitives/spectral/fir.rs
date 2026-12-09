@@ -12,8 +12,9 @@ use super::cepstrum;
 use super::fft::{Complex, Fft};
 use super::impulse_response::ImpulseResponse;
 use super::window::Window;
+use crate::kernel::sinc;
 use crate::units::Db;
-use core::f64::consts::{PI, TAU};
+use core::f64::consts::TAU;
 
 /// What a windowed-sinc design passes. Edges are fractions of the
 /// sample rate, in `(0, 0.5)`, at the −6 dB point of the windowed
@@ -120,18 +121,6 @@ pub struct Fir {
     taps: Vec<f64>,
 }
 
-/// `sin(2π·f·k) / (π·k)` for `k ≠ 0`: the ideal lowpass at `f`, at offset
-/// `k` from the centre; exactly zero where `2·f·k` is an integer (the
-/// sinc's zeros, which `sin` would miss by an ulp).
-fn sinc(f: f64, k: f64) -> f64 {
-    let turns = 2.0 * f * k;
-    if turns == turns.round() {
-        0.0
-    } else {
-        (TAU * f * k).sin() / (PI * k)
-    }
-}
-
 impl Fir {
     /// Taps as given.
     pub fn from_taps(taps: Vec<f64>) -> Self {
@@ -154,12 +143,16 @@ impl Fir {
         let (centre, ideal, reference): (f64, Box<dyn Fn(f64) -> f64>, f64) = match passband {
             Passband::Lowpass { cutoff } => {
                 edge(cutoff);
-                (2.0 * cutoff, Box::new(move |k| sinc(cutoff, k)), 0.0)
+                (2.0 * cutoff, Box::new(move |k| sinc::ideal(cutoff, k)), 0.0)
             }
             Passband::Highpass { cutoff } => {
                 edge(cutoff);
                 assert!(len % 2 == 1, "Fir highpass needs an odd length, got {len}");
-                (1.0 - 2.0 * cutoff, Box::new(move |k| -sinc(cutoff, k)), 0.5)
+                (
+                    1.0 - 2.0 * cutoff,
+                    Box::new(move |k| -sinc::ideal(cutoff, k)),
+                    0.5,
+                )
             }
             Passband::Bandpass { low, high } => {
                 edge(low);
@@ -167,47 +160,13 @@ impl Fir {
                 assert!(low < high, "Fir bandpass: low {low} ≥ high {high}");
                 (
                     2.0 * (high - low),
-                    Box::new(move |k| sinc(high, k) - sinc(low, k)),
+                    Box::new(move |k| sinc::ideal(high, k) - sinc::ideal(low, k)),
                     0.5 * (low + high),
                 )
             }
         };
-        let m = (len - 1) as f64 / 2.0;
-        let odd = len % 2 == 1;
-        // side[j]: the taps at offsets ±k for k ascending (1, 2, … for an
-        // odd length; ½, 3⁄2, … for an even one), windowed; the centre
-        // weighs exactly 1.
-        let side: Vec<f64> = (0..len / 2)
-            .map(|j| {
-                let k = if odd { (j + 1) as f64 } else { j as f64 + 0.5 };
-                ideal(k) * window.at(k, m)
-            })
-            .collect();
-        let centre = if odd { centre } else { 0.0 };
-        let gain = if reference == 0.0 {
-            centre + 2.0 * side.iter().sum::<f64>()
-        } else {
-            centre
-                + 2.0
-                    * side
-                        .iter()
-                        .enumerate()
-                        .map(|(j, &s)| {
-                            let k = if odd { (j + 1) as f64 } else { j as f64 + 0.5 };
-                            s * (TAU * reference * k).cos()
-                        })
-                        .sum::<f64>()
-        };
-        let g = 1.0 / gain;
         let mut taps = vec![0.0; len];
-        for (j, &s) in side.iter().enumerate() {
-            let v = s * g;
-            taps[len / 2 - 1 - j] = v;
-            taps[len / 2 + j + usize::from(odd)] = v;
-        }
-        if odd {
-            taps[len / 2] = centre * g;
-        }
+        sinc::windowed(&mut taps, centre, ideal, |k, m| window.at(k, m), reference);
         Self { taps }
     }
 
@@ -228,7 +187,7 @@ impl Fir {
             Passband::Bandpass { .. } => attenuation_db + 20.0 * 2f64.log10(),
             _ => attenuation_db,
         };
-        let len = ((attenuation_db - 7.95) / (14.36 * transition))
+        let len = sinc::kaiser_order(attenuation_db, transition)
             .ceil()
             .max(0.0) as usize
             + 1;
@@ -523,15 +482,15 @@ fn solve(q: &mut [f64], rhs: &mut [f64], n: usize) -> Vec<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::kernel::resample::{halfband_coeffs_n, HB_BETA, HB_TAPS, HB_TAPS_INNER};
+    use crate::kernel::resample::{halfband_coeffs_n, HB_BETA, HB_TAPS};
 
     /// The oversampler's half-band tables (kernel, which cannot depend on
     /// this layer) are this module's Kaiser lowpass at a quarter of the
-    /// rate, bit for bit: the centre, the odd-offset taps, and exact
-    /// zeros at the even offsets.
+    /// rate, bit for bit, at every length a region builds: the centre,
+    /// the odd-offset taps, and exact zeros at the even offsets.
     #[test]
     fn the_oversampler_half_bands_are_kaiser_designs() {
-        for taps in [HB_TAPS, HB_TAPS_INNER] {
+        for taps in (5..=HB_TAPS).step_by(4) {
             let fir = Fir::windowed_sinc(
                 Passband::Lowpass { cutoff: 0.25 },
                 taps,

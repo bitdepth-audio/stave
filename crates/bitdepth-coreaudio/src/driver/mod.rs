@@ -23,8 +23,8 @@ use slot::EngineSlot;
 /// engine between streams.
 ///
 /// While a stream runs the engine lives in its IO callback; between
-/// streams it is back in the driver ([`Driver::engine_mut`]). Each open
-/// calls [`DriverEngine::attach`] before the engine sees a cycle. Call
+/// streams it is back in the driver. Each open calls
+/// [`DriverEngine::attach`] before the engine sees a cycle. Call
 /// [`Driver::poll_events`] regularly (a UI timer): it reports device
 /// events and recovers from a lost device or a rate change.
 ///
@@ -190,10 +190,17 @@ impl<E: DriverEngine> Driver<E> {
     /// Give back the engine [`Driver::lend`] handed out: the stream (if
     /// one runs) plays it from its next cycle.
     pub fn restore(&mut self, engine: Box<E>) {
+        assert!(self.lent, "Driver::restore called while engine is not lent");
         self.lent = false;
         match self.stream {
             Some(_) => self.slot.put(engine),
-            None => self.engine = Some(engine),
+            None => {
+                assert!(
+                    self.engine.is_none(),
+                    "Driver::restore called with engine already present"
+                );
+                self.engine = Some(engine);
+            }
         }
     }
 
@@ -205,22 +212,6 @@ impl<E: DriverEngine> Driver<E> {
     /// The running stream (for its latency, overloads and channels).
     pub fn stream(&self) -> Option<&Stream> {
         self.stream.as_ref()
-    }
-
-    /// The engine, while no stream runs.
-    pub fn engine(&self) -> Option<&E> {
-        self.engine.as_deref()
-    }
-
-    /// The engine, while no stream runs.
-    pub fn engine_mut(&mut self) -> Option<&mut E> {
-        self.engine.as_deref_mut()
-    }
-
-    /// Stop and return the engine.
-    pub fn into_engine(mut self) -> E {
-        self.close();
-        *self.engine.take().expect("the engine is home once stopped")
     }
 
     /// Open `config` and hand it the engine.

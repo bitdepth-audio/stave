@@ -82,48 +82,93 @@ pub struct AliasPoint {
     pub asr: f64,
 }
 
-/// Split one capture (`n` samples, a power of two, a tone at the odd
-/// bin `carrier_bin`) into fundamental, harmonics and inharmonic energy.
-pub fn classify(capture: &[f64], carrier_bin: usize, sample_rate: f64) -> AliasPoint {
+/// The power on the bins `1..=last` of a capture's spectrum, split by the
+/// tone's bin: its own, its multiples (the harmonics), and the rest.
+struct Split {
+    bin_hz: f64,
+    fundamental: f64,
+    harmonics: f64,
+    inharmonic: f64,
+    /// The inharmonic bins at or below 20 kHz.
+    audible: f64,
+    /// The strongest inharmonic bin: its power, and which.
+    worst: (f64, usize),
+}
+
+fn split(capture: &[f64], carrier_bin: usize, sample_rate: f64, last: usize) -> Split {
     let n = capture.len();
     let m = carrier_bin;
     assert!(m > 0 && m < n / 2, "carrier bin {m} outside (0, {})", n / 2);
     let mut re = capture.to_vec();
     let mut im = vec![0.0f64; n];
     fft(&mut re, &mut im);
-    let bin_hz = sample_rate / n as f64;
     let power = |b: usize| re[b] * re[b] + im[b] * im[b];
-    let fundamental = power(m).max(1e-300);
-    let (mut harmonics, mut inharmonic, mut audible) = (0.0f64, 0.0f64, 0.0f64);
-    let (mut worst, mut worst_bin) = (0.0f64, 0usize);
-    for b in 1..=n / 2 {
-        if b == m {
-            continue;
-        }
+    let mut split = Split {
+        bin_hz: sample_rate / n as f64,
+        fundamental: power(m),
+        harmonics: 0.0,
+        inharmonic: 0.0,
+        audible: 0.0,
+        worst: (0.0, 0),
+    };
+    for b in (1..=last).filter(|&b| b != m) {
         let p = power(b);
         if b % m == 0 {
-            harmonics += p;
+            split.harmonics += p;
         } else {
-            inharmonic += p;
-            if b as f64 * bin_hz <= AUDIBLE_MAX_HZ {
-                audible += p;
+            split.inharmonic += p;
+            if b as f64 * split.bin_hz <= AUDIBLE_MAX_HZ {
+                split.audible += p;
             }
-            if p > worst {
-                worst = p;
-                worst_bin = b;
+            if p > split.worst.0 {
+                split.worst = (p, b);
             }
         }
     }
+    split
+}
+
+/// Split one capture (`n` samples, a power of two, a tone at the odd
+/// bin `carrier_bin`) into fundamental, harmonics and inharmonic energy.
+pub fn classify(capture: &[f64], carrier_bin: usize, sample_rate: f64) -> AliasPoint {
+    let n = capture.len();
+    let split = split(capture, carrier_bin, sample_rate, n / 2);
+    let fundamental = split.fundamental.max(1e-300);
     let db = |p: f64| 10.0 * (p.max(1e-300) / fundamental).log10();
     AliasPoint {
-        hz: m as f64 * bin_hz,
+        hz: carrier_bin as f64 * split.bin_hz,
         fundamental_db: 20.0 * (2.0 * fundamental.sqrt() / n as f64).log10(),
-        harmonics_db: db(harmonics),
-        inharmonic_db: db(inharmonic),
-        audible_db: db(audible),
-        worst_db: db(worst),
-        worst_hz: worst_bin as f64 * bin_hz,
-        asr: inharmonic / (fundamental + harmonics),
+        harmonics_db: db(split.harmonics),
+        inharmonic_db: db(split.inharmonic),
+        audible_db: db(split.audible),
+        worst_db: db(split.worst.0),
+        worst_hz: split.worst.1 as f64 * split.bin_hz,
+        asr: split.inharmonic / (fundamental + split.harmonics),
+    }
+}
+
+/// The alias-to-signal ratios of one capture (`n` samples, a power of
+/// two, a tone at bin `carrier_bin`), in dB: the inharmonic bins over
+/// the fundamental and its harmonics together, between DC and Nyquist
+/// (the Nyquist bin itself left out).
+pub struct AliasReport {
+    pub full_db: f64,
+    /// The inharmonic bins at or below 20 kHz only, over the same signal.
+    pub audible_db: f64,
+}
+
+/// See [`AliasReport`].
+pub fn alias_report(capture: &[f64], carrier_bin: usize, sample_rate: f64) -> AliasReport {
+    let split = split(
+        capture,
+        carrier_bin,
+        sample_rate,
+        (capture.len() / 2).saturating_sub(1),
+    );
+    let signal = (split.fundamental + split.harmonics).max(1e-30);
+    AliasReport {
+        full_db: 10.0 * (split.inharmonic / signal).log10(),
+        audible_db: 10.0 * (split.audible / signal).log10(),
     }
 }
 
@@ -456,6 +501,30 @@ mod tests {
             .through(|| |x: f32| (4.0 * x).clamp(-1.0, 1.0))
             .worst();
         assert!(10.0 * clip.asr.log10() < clip.inharmonic_db, "{clip:?}");
+    }
+
+    #[test]
+    fn alias_report_classifies_a_known_spectrum() {
+        // Synthetic: fundamental bin 100 + harmonic bin 300 (signal) +
+        // an interloper at bin 137 at exactly −40 dB — the report must
+        // read −40 dB in both bands (137·fs/n is audible at 48 k / 8192).
+        let n = 8192usize;
+        let two_pi = 2.0 * core::f64::consts::PI;
+        let buf: Vec<f64> = (0..n)
+            .map(|i| {
+                let t = i as f64 / n as f64;
+                (two_pi * 100.0 * t).sin()
+                    + 0.1 * (two_pi * 300.0 * t).sin()
+                    + 0.01005 * (two_pi * 137.0 * t).sin() // −40 dB vs √(1+0.01)
+            })
+            .collect();
+        let r = alias_report(&buf, 100, 48_000.0);
+        assert!((r.full_db + 40.0).abs() < 0.1, "full {:.2} dB", r.full_db);
+        assert!(
+            (r.audible_db + 40.0).abs() < 0.1,
+            "audible {:.2} dB",
+            r.audible_db
+        );
     }
 
     /// Steps are odd bins, log-spaced across the range.

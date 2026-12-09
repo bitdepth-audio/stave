@@ -6,3 +6,10 @@ crates/stave-test/spice/*.table text eol=lf
 # listing the server builds: LF on every checkout, so it is one file on
 # every OS.
 tools/bloom-mcp/tests/snapshots/*.json text eol=lf
+# Blessed budget sheets (stave_measure::budget) are rewritten by
+# STAVE_BLESS=1: LF on every checkout, so a bless's diff is its rows.
+crates/stave-test/budgets/** text eol=lf
+crates/stave-dsp/tests/aliasing_budgets/*.tsv text eol=lf
+# Bloom's kept drawings (drawn_test.rs) are compared as text with what
+# the window draws now: LF on every checkout.
+tools/bitdepth-daw/src/drawn/*.txt text eol=lf

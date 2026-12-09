@@ -462,8 +462,7 @@ devices' controlling voltages. The hand-derived topologies are held to
 
 A clipper inside a feedback loop cannot take the memoryless
 [`Adaa`](stave_dsp::Adaa) after its solve: the kernel's half-sample
-delay would land in the loop. [`Dk::set_antialiasing`](stave_dsp::circuit::methods::dk::Dk::set_antialiasing),
-[`Wdf::set_antialiasing`](stave_dsp::circuit::methods::wdf::Wdf::set_antialiasing)
+delay would land in the loop. [`Dk::set_antialiasing`](stave_dsp::circuit::methods::dk::Dk::set_antialiasing)
 and [`DiodeClipper::set_antialiasing`](stave_dsp::DiodeClipper::set_antialiasing)
 take [`Antialiasing::Adaa`](stave_dsp::circuit::methods::adaa::Antialiasing)
 instead: the solve's outputs averaged over each sample (in closed form

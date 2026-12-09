@@ -16,12 +16,18 @@ use crate::studio::Shared;
 static STUDIO: OnceLock<Shared> = OnceLock::new();
 
 /// End the process now, without destructors.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn now() -> ! {
     use std::io::Write;
     let _ = std::io::stdout().flush();
     let _ = std::io::stderr().flush();
     // SAFETY: `_exit` only ends the process.
     unsafe { libc::_exit(0) }
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn now() -> ! {
+    std::process::abort()
 }
 
 /// Close `st` and end the process when AppKit is about to terminate.

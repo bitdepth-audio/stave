@@ -7,61 +7,20 @@
 // with pointers this file owns, under clap.h's contract.
 #![allow(clippy::undocumented_unsafe_blocks)]
 
-use std::alloc::{GlobalAlloc, Layout, System};
-use std::cell::Cell;
 use std::ffi::c_void;
 use std::ptr;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 
+use stave_alloc_count::{allocations_in, Counting, Threads};
 use stave_clap::sys::*;
 use stave_core::params::{BoolParam, FloatParam, IndexedParams, Params, Range};
 use stave_core::runtime::Erased;
 use stave_core::{Block, Info, ParamId, Telemetry};
 
-// ---------------------------------------------------------------------------
-// Allocation counting, per thread, only while armed.
-// ---------------------------------------------------------------------------
-
-struct Counting;
-
-thread_local! {
-    static ARMED: Cell<bool> = const { Cell::new(false) };
-    static COUNT: Cell<usize> = const { Cell::new(0) };
-}
-
-unsafe impl GlobalAlloc for Counting {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        let _ = ARMED.try_with(|armed| {
-            if armed.get() {
-                COUNT.with(|c| c.set(c.get() + 1));
-            }
-        });
-        unsafe { System.alloc(layout) }
-    }
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        unsafe { System.dealloc(ptr, layout) }
-    }
-    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        let _ = ARMED.try_with(|armed| {
-            if armed.get() {
-                COUNT.with(|c| c.set(c.get() + 1));
-            }
-        });
-        unsafe { System.realloc(ptr, layout, new_size) }
-    }
-}
-
+/// Counts on the thread inside an `allocations_in`.
 #[global_allocator]
-static ALLOC: Counting = Counting;
-
-fn allocations_in(f: impl FnOnce()) -> usize {
-    COUNT.with(|c| c.set(0));
-    ARMED.with(|a| a.set(true));
-    f();
-    ARMED.with(|a| a.set(false));
-    COUNT.with(Cell::get)
-}
+static ALLOCATOR: Counting = Counting;
 
 // ---------------------------------------------------------------------------
 // Fixture: an indexed table with many params and a bypass.
@@ -249,7 +208,8 @@ fn a_block_of_many_param_changes_is_sorted_without_allocating() {
         // Warm up once (lazy statics, first-touch), then count.
         assert_eq!(process_fn(plugin, &process), CLAP_PROCESS_CONTINUE);
         let mut status = 0;
-        let allocations = allocations_in(|| status = process_fn(plugin, &process));
+        let (allocations, ()) =
+            allocations_in(Threads::Calling, || status = process_fn(plugin, &process));
         assert_eq!(status, CLAP_PROCESS_CONTINUE);
         assert_eq!(allocations, 0, "the process call allocated");
         assert_eq!(SEEN.load(Ordering::SeqCst), 251);

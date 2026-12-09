@@ -437,10 +437,12 @@ mod contract_tests {
                 q: 0.7,
             }))
         };
+        let curve = CurveStage::from_fn(-1.0, 1.0, 0.0, |x| x);
+        // The curve's antialiasing holds one input.
+        assert_eq!(curve.tail(), Tail::Samples(1));
         let mut ch = Chain::<3>::new();
         ch.push(lp(100.0)).unwrap();
-        ch.push(StageKind::Curve(CurveStage::from_fn(-1.0, 1.0, 0.0, |x| x)))
-            .unwrap();
+        ch.push(StageKind::Curve(curve.clone())).unwrap();
         ch.push(lp(50.0)).unwrap();
         ch.prepare(48_000.0);
         let mut a = Biquad::new(FilterSpec::Lowpass {
@@ -453,14 +455,15 @@ mod contract_tests {
         });
         a.prepare(48_000.0);
         b.prepare(48_000.0);
-        assert_eq!(ch.tail(), a.tail().then(b.tail()), "serial tails sum");
+        let sum = a.tail().then(curve.tail()).then(b.tail());
+        assert_eq!(ch.tail(), sum, "serial tails sum");
         assert!(matches!(ch.tail(), Tail::Samples(_)));
         assert_eq!(ch.latency(), 0);
         // Global feedback makes the chain a loop: no finite bound.
         ch.set_feedback(-0.3, StageId(2), StageId(0), None);
         assert_eq!(ch.tail(), Tail::Infinite);
         ch.set_feedback(0.0, StageId(2), StageId(0), None);
-        assert_eq!(ch.tail(), a.tail().then(b.tail()));
+        assert_eq!(ch.tail(), sum);
     }
 }
 

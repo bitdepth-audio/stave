@@ -149,6 +149,20 @@ impl Stage for Svf {
     fn tick(&mut self, x: f32) -> f32 {
         self.step(x).1
     }
+    fn process(&mut self, block: &mut [f32]) {
+        let (a1, a2, a3) = (self.a1, self.a2, self.a3);
+        let (mut ic1, mut ic2) = (self.ic1eq, self.ic2eq);
+        for s in block {
+            let v3 = *s - ic2;
+            let v1 = a1 * ic1 + a2 * v3;
+            let v2 = ic2 + a2 * ic1 + a3 * v3;
+            ic1 = denormal::flush(2.0 * v1 - ic1);
+            ic2 = denormal::flush(2.0 * v2 - ic2);
+            *s = v2;
+        }
+        self.ic1eq = ic1;
+        self.ic2eq = ic2;
+    }
     /// The bilinear SVF's poles are those of
     /// `(1 + gk + g²) + 2(g² − 1)z⁻¹ + (1 − gk + g²)z⁻²`.
     fn tail(&self) -> Tail {
@@ -228,6 +242,25 @@ mod tests {
         assert!(
             last_loud > n / 2,
             "reported {n} for a {last_loud}-sample ring"
+        );
+    }
+
+    #[test]
+    fn process_is_bit_identical_to_tick() {
+        let (mut single, mut blk) = (Svf::new(hz(800.0), 1.5), Svf::new(hz(800.0), 1.5));
+        single.prepare(48_000.0);
+        blk.prepare(48_000.0);
+        let mut expected: Vec<f32> = (0..131)
+            .map(|i| ((i * 59) % 43) as f32 / 21.0 - 1.0)
+            .collect();
+        let mut actual = expected.clone();
+        for s in &mut expected {
+            *s = single.tick(*s);
+        }
+        blk.process(&mut actual);
+        assert_eq!(
+            actual.iter().map(|s| s.to_bits()).collect::<Vec<_>>(),
+            expected.iter().map(|s| s.to_bits()).collect::<Vec<_>>()
         );
     }
 }

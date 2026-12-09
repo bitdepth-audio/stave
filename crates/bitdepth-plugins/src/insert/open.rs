@@ -2,15 +2,32 @@
 
 use stave_host::config::HostConfig;
 use stave_host::opened::Opened;
+use stave_host::plugin::{HostError, LoadedPlugin};
 
-use crate::{PluginId, PluginInfo};
+use crate::{Format, PluginId, PluginInfo};
 
-/// `info`'s plugin, opened at `config`: a bundle by its path, an Audio
-/// Unit by its component triple in the system registry.
-pub fn open(info: &PluginInfo, config: HostConfig) -> Result<Opened, String> {
-    match &info.id {
-        PluginId::Bundle(path) => Opened::open(path, config).map_err(|e| chain(&e)),
-        PluginId::AudioUnit(codes) => open_au(codes, config),
+/// `info`'s plugin, opened at `config`: a bundle by its path (one class
+/// of it by its class id), an Audio Unit by its component triple in the
+/// system registry. With `buses`, a VST3's first that many outputs open
+/// as independent stereo pairs.
+pub fn open(info: &PluginInfo, config: HostConfig, buses: Option<usize>) -> Result<Opened, String> {
+    let vst3 = |opened: Result<LoadedPlugin, HostError>| match opened {
+        Ok(plugin) => Ok(Opened::Plugin(Box::new(plugin))),
+        Err(e) => Err(chain(&e)),
+    };
+    match (&info.id, buses) {
+        (PluginId::Bundle(path), None) => Opened::open(path, config).map_err(|e| chain(&e)),
+        (PluginId::Bundle(path), Some(buses)) if info.format == Format::Vst3 => {
+            vst3(LoadedPlugin::open_stereo_outputs(path, config, buses))
+        }
+        (PluginId::Vst3Class(path, class), None) => {
+            vst3(LoadedPlugin::open_class(path, config, class.0))
+        }
+        (PluginId::Vst3Class(path, class), Some(buses)) => vst3(
+            LoadedPlugin::open_class_stereo_outputs(path, config, buses, class.0),
+        ),
+        (PluginId::AudioUnit(codes), None) => open_au(codes, config),
+        (_, Some(_)) => Err("Independent output buses require a VST3 plugin".into()),
     }
 }
 

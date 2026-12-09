@@ -622,15 +622,14 @@ fn full_path_high_freq_is_clean_with_cathode() {
     // removes the base ADAA's residual and the cathode doesn't
     // reintroduce it. The triode is prepared at 2× — the rate it
     // ticks inside the oversampler (rate contract).
-    use crate::kernel::resample::Oversampler2xFir;
+    use crate::kernel::resample::{HalfbandPair, HB_TAPS};
     let fs = 48_000.0;
     let m = 683;
     let mut t = Triode::new();
     t.prepare(fs as f32 * 2.0);
     t.set_grid_drive(knob(14.0));
     self_biased(&mut t, 30.0);
-    let mut os = Oversampler2xFir::new();
-    os.prepare(fs as f32);
+    let mut os = HalfbandPair::with_taps(HB_TAPS);
     // Audible-band (≤20 kHz) classification: the half-band's
     // transition shoulder folds only onto 20 kHz–Nyquist (inaudible
     // by design); what's left below 20 kHz is the ADAA machinery's own
@@ -1305,4 +1304,231 @@ fn the_table_is_the_solved_stage() {
         (t.cathode_ohms() * (ip + ig) - vk).abs() < 1e-9,
         "the cathode at rest"
     );
+}
+
+/// Two stages that must be one: every reported quantity and slow state
+/// the same bits, then every sample of a long drive through them (noise
+/// whose level steps from a whisper to grid conduction, a held step,
+/// silence), the sidechain's bias moving under it.
+fn assert_same_stage(a: &mut Triode, b: &mut Triode, what: &str) {
+    let state = |t: &Triode| {
+        [
+            t.vpk0,
+            t.vk0,
+            t.vk,
+            t.rk,
+            t.cathode_coeff,
+            t.cathode_shift,
+            t.extra_bias,
+            t.external_bias,
+            t.gain_q,
+            t.output_scale,
+            t.curve_max_f,
+            t.sample_rate,
+        ]
+        .map(f64::to_bits)
+    };
+    assert_eq!(state(a), state(b), "{what}: state");
+    let mut rng = crate::primitives::random::Xorshift32::new(0x7a1e);
+    for i in 0..60_000usize {
+        let x = match (i / 2_048) % 5 {
+            0 => 0.01 * rng.next_bipolar(),
+            1 => 0.5 * rng.next_bipolar(),
+            2 => 6.0 * rng.next_bipolar(),
+            3 => 0.7,
+            _ => 0.0,
+        };
+        if i % 5_003 == 0 {
+            let bias = (i / 5_003 % 4) as f64 * 0.4;
+            a.set_dynamic_grid_bias(bias);
+            b.set_dynamic_grid_bias(bias);
+        }
+        assert_eq!(
+            a.tick(x).to_bits(),
+            b.tick(x).to_bits(),
+            "{what}: sample {i}"
+        );
+    }
+    assert_eq!(state(a), state(b), "{what}: state after the drive");
+}
+
+/// `prepare` keeps the tables (they are the circuit's, not the rate's):
+/// against the full rebuild at the new rate it used to run, the stage is
+/// the same bits — each tube, fixed and cathode-biased, prepared at rest
+/// and mid-drift with a sidechain bias held, ADAA on and off.
+#[test]
+fn prepare_is_the_full_rebuild_bit_for_bit() {
+    for tube in Koren::ALL {
+        for cathode in [false, true] {
+            let mut t = Triode::with_tube(tube);
+            if cathode {
+                self_biased(&mut t, 20.0);
+            }
+            t.set_grid_drive(knob(14.0));
+            for (step, rate) in [44_100.0f32, 96_000.0, 48_000.0, 192_000.0]
+                .into_iter()
+                .enumerate()
+            {
+                // Drift the cathode and hold a sidechain bias, so the
+                // stage is prepared away from rest.
+                run_sine(&mut t, 220.0, 48_000.0, 4.0, 3_000);
+                t.set_dynamic_grid_bias(0.3 * step as f64);
+                t.set_adaa(step != 2);
+                let mut rebuilt = t.clone();
+                rebuilt.sample_rate = f64::from(rate);
+                rebuilt.recompute_operating_point();
+                t.prepare(rate);
+                assert_same_stage(
+                    &mut t,
+                    &mut rebuilt,
+                    &format!("{} cathode {cathode} at {rate}", tube.name),
+                );
+            }
+        }
+    }
+}
+
+/// A stage prepared (or given another tube) while its cathode is away
+/// from rest and a sidechain bias is on its grid is the stage prepared
+/// from rest: the output is calibrated at the resting bias, not at what
+/// the last signal left. Each tube, with and without the sidechain bias.
+#[test]
+fn a_drifted_cathode_does_not_move_the_calibration() {
+    for tube in Koren::ALL {
+        for held in [0.0, 0.3] {
+            let what = format!("{} holding {held} V", tube.name);
+            let drifted = |tube| {
+                let mut t = rested(tube);
+                run_sine(&mut t, 220.0, 48_000.0, 4.0, 3_000);
+                assert!(t.cathode_shift().abs() > 1e-3, "{what}: no drift");
+                t.set_grid_bias_direct(held);
+                t
+            };
+
+            let mut prepared = drifted(tube);
+            prepared.prepare(48_000.0);
+            assert_same_stage(
+                &mut prepared,
+                &mut rested(tube),
+                &format!("{what}, prepared"),
+            );
+
+            let other = if tube == Koren::T12AX7 {
+                Koren::T12AT7
+            } else {
+                Koren::T12AX7
+            };
+            let mut swapped = drifted(other);
+            swapped.set_tube(tube);
+            let mut from_rest = rested(other);
+            from_rest.set_tube(tube);
+            assert_same_stage(
+                &mut swapped,
+                &mut from_rest,
+                &format!("{what}, tube swapped"),
+            );
+        }
+    }
+}
+
+/// A cathode-biased `tube` stage, driven hot, prepared: at rest.
+fn rested(tube: Koren) -> Triode {
+    let mut t = Triode::with_tube(tube);
+    self_biased(&mut t, 20.0);
+    t.set_grid_drive(knob(14.0));
+    t.prepare(48_000.0);
+    t
+}
+
+/// The drive knob and the level policy, turned while the cathode is away
+/// from rest and a sidechain bias is on the grid, set the level they set
+/// at rest: once the stage rests it is the stage whose knobs were turned
+/// at rest.
+#[test]
+fn a_knob_turned_mid_drift_sets_the_level_it_sets_at_rest() {
+    let calibration = |t: &Triode| [t.gain_q, t.output_scale].map(f64::to_bits);
+    for tube in Koren::ALL {
+        for held in [0.0, 0.3] {
+            let what = format!("{} holding {held} V", tube.name);
+            let policy = LevelPolicy::Physical {
+                reference_drive: knob(3.0),
+            };
+            let mut turned = rested(tube);
+            run_sine(&mut turned, 220.0, 48_000.0, 4.0, 3_000);
+            assert!(turned.cathode_shift().abs() > 1e-3, "{what}: no drift");
+            turned.set_grid_bias_direct(held);
+            let mut at_rest = rested(tube);
+
+            turned.set_grid_drive(knob(9.0));
+            at_rest.set_grid_drive(knob(9.0));
+            assert_eq!(calibration(&turned), calibration(&at_rest), "{what}: drive");
+            turned.set_level_policy(policy);
+            at_rest.set_level_policy(policy);
+            assert_eq!(
+                calibration(&turned),
+                calibration(&at_rest),
+                "{what}: policy"
+            );
+
+            turned.reset();
+            assert_same_stage(&mut turned, &mut at_rest, &format!("{what}, reset"));
+        }
+    }
+}
+
+/// `prepare` and `reset` leave one rest: a sidechain bias given before
+/// either is gone after it (it is a control signal, and the next sample
+/// brings the next one), and the output's calibration never saw it.
+#[test]
+fn prepare_and_reset_leave_the_same_rest() {
+    for tube in Koren::ALL {
+        let mut t = rested(tube);
+        t.set_grid_bias_direct(0.3);
+        t.prepare(48_000.0);
+        assert_same_stage(&mut t.clone(), &mut rested(tube), "biased, prepared");
+        t.set_grid_bias_direct(0.3);
+        t.reset();
+        assert_same_stage(&mut t, &mut rested(tube), "biased, prepared, reset");
+    }
+}
+
+/// `with_tube` builds its tables once; the stage is the one `new` then
+/// `set_tube` made with two builds.
+#[test]
+fn with_tube_is_new_then_set_tube() {
+    for tube in Koren::ALL {
+        let mut swapped = Triode::new();
+        swapped.set_tube(tube);
+        assert_same_stage(&mut Triode::with_tube(tube), &mut swapped, tube.name);
+    }
+}
+
+/// Under cathode bias the plate-swing and cathode-current tables are
+/// built in one pass, each node solved once: the tables two passes over
+/// the same grid built, every lookup the same bits at the nodes and
+/// between them.
+#[test]
+fn the_cathode_tables_are_the_two_passes_bit_for_bit() {
+    for tube in Koren::ALL {
+        let mut t = Triode::with_tube(tube);
+        self_biased(&mut t, 20.0);
+        let (p, vpk0) = (t.seen(), t.vpk0);
+        let mut passes = [Curve::flat(), Curve::flat()];
+        passes[0].rebuild_hermite(VG_MIN, VG_MAX, p.grid_bias, |vg| {
+            stage_point(&p, vpk0, vg).swing
+        });
+        passes[1].rebuild_hermite(VG_MIN, VG_MAX, p.grid_bias, |vg| {
+            stage_point(&p, vpk0, vg).cathode_amps
+        });
+        for (k, (pass, table)) in passes.iter().zip([&t.curve, &t.cathode_amps]).enumerate() {
+            for i in -8..=4 * 1024 + 8 {
+                let x = VG_MIN + (VG_MAX - VG_MIN) * f64::from(i) / (4.0 * 1023.0);
+                let read = |c: &Curve| {
+                    let (f, slope) = c.f_and_slope_at(x);
+                    [c.f_at(x), f, slope, c.g1_at(x), c.g2_at(x)].map(f64::to_bits)
+                };
+                assert_eq!(read(pass), read(table), "{} table {k} at {x}", tube.name);
+            }
+        }
+    }
 }

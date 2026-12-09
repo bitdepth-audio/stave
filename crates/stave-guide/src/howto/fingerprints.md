@@ -58,7 +58,7 @@ like. If the knee itself moves, that is reported too.
 
 ## How CI diffs one
 
-`cargo test -p stave-test --test characterise --test fingerprints`
+`cargo test -p stave-test --test it -- characterise:: fingerprints::`
 measures each model again and compares its tables with the committed
 ones, characteristic by characteristic. The comparison is the
 characterisation's own, with the committed table taken as the
@@ -80,7 +80,7 @@ If the change was intended, re-bless the fingerprints and review the
 diff like any other change to the sound:
 
 ```sh
-STAVE_BLESS=1 cargo test -p stave-test --test characterise --test fingerprints -- --skip plans
+STAVE_BLESS=1 cargo test -p stave-test --test it -- characterise:: fingerprints:: --skip plans
 ```
 
 The metrics are derived from the tables, so the per-commit diff needs
@@ -125,7 +125,7 @@ absolute error 100 dB below the digest's loudest band; macOS on aarch64
 and Linux on x86_64 agree to the written 0.001 dB within 60 dB of the
 loudest band. A failure lists each frame (as times) and band (as
 frequencies) that moved, by how much and against what tolerance, largest
-first. Re-bless with `STAVE_BLESS=1 cargo test -p stave-test --test golden`
+first. Re-bless with `STAVE_BLESS=1 cargo test -p stave-test --test it golden::`
 and review the diff.
 
 The nonlinear learned and physical stages (the NAM WaveNet and LSTM, the
@@ -296,6 +296,21 @@ comparison rows at 1× and 2× and the polyBLEP oscillators. It also
 covers the first-order ADAA curves at 44.1 kHz, the triode at 1×, and two
 learned fixtures. The older budgets in dB below the fundamental stay
 beside them as a second check.
+
+These budgets, the characterisation's and the rate range's are blessed
+data: a sheet of recorded measurements (`crates/stave-dsp/tests/aliasing_budgets/`,
+`crates/stave-test/budgets/`), each budget one rule of its record
+(`stave_measure::budget`: the record with the test's margin). A test run
+compares, and fails a sheet that does not name what the test measures: a
+row nothing measures, a measurement with no row, a sheet no test opens.
+`STAVE_BLESS=1` (that value alone, and never under `CI`) gives a new
+measurement its row and records a measurement only where that tightens
+its budget; a measurement over its budget fails either way, and a looser
+budget is an edit of the sheet (a cell back to `?`, or a budget set by
+hand as `measured=budget`), which the diff shows. A record within 1 dB
+under an audibility threshold is held like a finding, to its own margin
+and not to the threshold: another platform's arithmetic would otherwise
+fail it by a rounding error.
 
 The characterisation's T0 carries an ANMR check at 48 kHz for every
 circuit (the 1 kHz tone at −20, 0 and +12 dB re its knee). T1 sweeps

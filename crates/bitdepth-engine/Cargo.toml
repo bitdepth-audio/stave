@@ -6,10 +6,13 @@ license = "GPL-3.0-or-later"
 rust-version.workspace = true
 publish = false
 description = "Bitdepth DAW real-time audio engine: graph compiler, executor, PDC"
+autotests = false
 
 [dependencies]
 crossbeam-queue = "0.3"
 crossbeam-utils = "0.8"
+# The recorder's WAV header.
+stave-wav = { workspace = true }
 # Process CPU time (getrusage) for the bench binary only.
 libc = { workspace = true }
 # `AudioEngine` as a `bitdepth_coreaudio::DriverEngine` (feature `coreaudio`).
@@ -24,12 +27,26 @@ default = ["coreaudio"]
 # Run the engine on CoreAudio through `bitdepth_coreaudio::Driver`.
 coreaudio = ["dep:bitdepth-coreaudio"]
 
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+web-time = "0.2"
+
 [dev-dependencies]
 assert_no_alloc = "1.1"
+stave-alloc-count = { workspace = true }
 
 [[bin]]
 name = "bitdepth-bench"
 path = "src/bin/bitdepth-bench/main.rs"
+
+# One test binary (tests/it.rs names each file as a module).
+[[test]]
+name = "it"
+path = "tests/it.rs"
+
+# Its global allocator counts every thread of the process.
+[[test]]
+name = "no_alloc_workers"
+path = "tests/no_alloc_workers.rs"
 
 [[example]]
 name = "stress"

@@ -62,4 +62,14 @@ impl Layout {
     pub fn meter(&self, id: NodeId) -> Option<&Arc<PeakMeter>> {
         self.nodes.get(&id).map(|r| &r.meter)
     }
+
+    /// The nodes of the last schedule whose meter has counted blocks that
+    /// were not finite, each with its count
+    /// ([`PeakMeter::non_finite`]), in no particular order.
+    pub fn non_finite(&self) -> impl Iterator<Item = (NodeId, u32)> + '_ {
+        self.nodes.iter().filter_map(|(&id, r)| {
+            let blocks = r.meter.non_finite();
+            (blocks > 0).then_some((id, blocks))
+        })
+    }
 }

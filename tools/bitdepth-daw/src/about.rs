@@ -29,10 +29,13 @@ impl About {
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
-                ui.label(RichText::new("Bloom").size(22.0).strong().color(FG));
+                ui.label(RichText::new("Bloom").size(WORDMARK).strong().color(FG));
                 ui.label(RichText::new("Early access").color(TEAL));
                 ui.add_space(8.0);
+                #[cfg(not(target_arch = "wasm32"))]
                 let macos = bitdepth_update::macos::version();
+                #[cfg(target_arch = "wasm32")]
+                let macos = "WebAssembly".to_string();
                 egui::Grid::new("about")
                     .num_columns(2)
                     .spacing([12.0, 4.0])

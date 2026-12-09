@@ -1,0 +1,22 @@
+# check	rates	first	second	note (the rules and the bless: tests/circuits/mod.rs)
+Aliasing	Oversampled	-84.2	-
+Aliasing	Shipping	-113.2	-
+Audibility	Oversampled	-27.5	-11.2
+Audibility	Shipping	-52	-35.7
+Bla	Oversampled	1.25	10.8	at 16 kHz, 66 dB down in the stopband
+Bla	Shipping	0.0712	0.69	R12: shipped oversampled at 16× (at 1× the bilinear map left its stopband 28 dB shallow)
+Compression	Oversampled	0.00158	0.0139
+Compression	Shipping	9.49e-5	0.000846
+Detection	Oversampled	0.0238	-
+Detection	Shipping	0.00139	-
+GroupDelay	Oversampled	1.09e-12	-
+GroupDelay	Shipping	1.49e-8	-
+Harmonics	Oversampled	0.54	5.41
+Harmonics	Shipping	0.0322	0.33	R12: shipped oversampled at 16× (at 1× the bilinear map left its stopband 28 dB shallow)
+OperatingPoint	Oversampled	2.12e-7	-
+OperatingPoint	Shipping	2.12e-7	-
+Response	Oversampled	5.49e-7	3.86e-6
+Response	Shipping	0.077	0.153	R12: shipped oversampled at 16× (at 1× the bilinear map left its stopband 28 dB shallow)
+ThdN	Oversampled	0.00264	-
+ThdN	Shipping	0.000172	-
+Anmr	Shipping	-38.1	-

@@ -100,14 +100,21 @@ pub(crate) fn assemble(p: Parts) -> Compiled {
                     len: clusters.succs[c].len() as u32,
                 },
                 preds: clusters.preds[c].len() as u32,
-                live: clusters.live[c],
             }
         })
         .collect();
-    let roots = (0..k)
+    let mut roots: Vec<u32> = (0..k)
         .filter(|&c| clusters.preds[c].is_empty())
         .map(|c| c as u32)
         .collect();
+    // Longest-Processing-Time-First (LPT) root ordering: dispatch clusters with
+    // more steps (e.g. synth/instrument chains) first so all P-cores start on
+    // heavy work immediately instead of stranding a heavy cluster at the tail.
+    roots.sort_by_key(|&c| {
+        let (a, b) = cluster_table[c as usize].steps;
+        std::cmp::Reverse(b - a)
+    });
+    let roots = roots.into_boxed_slice();
 
     let generation = prev.generation + 1;
     let mut layout = Layout {
@@ -147,6 +154,7 @@ pub(crate) fn assemble(p: Parts) -> Compiled {
                 latency: latency[i],
                 parked: n.parked,
                 meter,
+                faulted: false,
             })
         })
         .collect();
@@ -220,7 +228,9 @@ pub(crate) fn assemble(p: Parts) -> Compiled {
         arena: Arena::new(assignment.count, env.max_block),
         input_bufs: bufs(lowered.input_value).into(),
         output_bufs: bufs(lowered.output_value).into(),
-        counters: (0..k).map(|_| AtomicU32::new(0)).collect(),
+        counters: (0..k)
+            .map(|_| crossbeam_utils::CachePadded::new(AtomicU32::new(0)))
+            .collect(),
         remaining: AtomicU32::new(0),
         queue: ArrayQueue::new(k.max(1)),
         block: RtCell::new(BlockInfo::default()),

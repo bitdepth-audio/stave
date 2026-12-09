@@ -2,6 +2,7 @@
 
 use crate::kernel::denormal;
 use crate::kernel::node::{Stage, Tail};
+use crate::kernel::sinc;
 use crate::primitives::filters::one_pole::tau_coeff;
 use crate::primitives::gain::db_to_amp;
 use crate::primitives::time::delay::DelayLine;
@@ -216,31 +217,15 @@ impl Limiter {
     }
 }
 
-/// The BS.1770-4 interpolator: for each of the `OVERSAMPLING − 1`
-/// fractions, `2·HALF_TAPS` Blackman-windowed sinc taps normalised to
-/// unity DC gain — the same kernel as `stave_measure`'s true-peak meter.
+/// The BS.1770-4 interpolator ([`sinc::true_peak`], the kernel
+/// `stave_measure`'s true-peak meter reads with) for each of the
+/// `OVERSAMPLING − 1` fractions, `2·HALF_TAPS` taps apiece.
 fn true_peak_kernels() -> [[f32; 2 * HALF_TAPS]; OVERSAMPLING - 1] {
     let mut kernels = [[0.0f32; 2 * HALF_TAPS]; OVERSAMPLING - 1];
-    let half = HALF_TAPS as f64;
     for (p, kernel) in kernels.iter_mut().enumerate() {
-        let fraction = (p + 1) as f64 / OVERSAMPLING as f64;
         let mut taps = [0.0f64; 2 * HALF_TAPS];
-        for (k, tap) in taps.iter_mut().enumerate() {
-            let t = k as f64 - half + 1.0 - fraction;
-            let sinc = if t == 0.0 {
-                1.0
-            } else {
-                (core::f64::consts::PI * t).sin() / (core::f64::consts::PI * t)
-            };
-            let u = (t + half) / (2.0 * half);
-            let tau = core::f64::consts::TAU;
-            let blackman = 0.42 - 0.5 * (tau * u).cos() + 0.08 * (2.0 * tau * u).cos();
-            *tap = sinc * blackman;
-        }
-        let gain: f64 = taps.iter().sum();
-        for (out, tap) in kernel.iter_mut().zip(taps) {
-            *out = (tap / gain) as f32;
-        }
+        sinc::true_peak(&mut taps, (p + 1) as f64 / OVERSAMPLING as f64);
+        *kernel = taps.map(|tap| tap as f32);
     }
     kernels
 }

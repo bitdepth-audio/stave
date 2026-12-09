@@ -63,45 +63,77 @@ jobs:
   test:
     # Every target builds (bins, examples, benches); every test runs —
     # the X11 shell's in a real window on Xvfb (STAVE_REQUIRE_DISPLAY
-    # makes a missing server a failure, not a skip).
-    name: build + test (${{ matrix.os }})
+    # makes a missing server a failure, not a skip). A shard is a group of
+    # packages (scripts/ci-shard.py): it builds and tests only those.
+    name: build + test (${{ matrix.os }}, ${{ matrix.group }})
     needs: changes
     if: needs.changes.outputs.scope != 'none'
     runs-on: ${{ matrix.os }}
     env:
+      AFFECTED_SCOPE: ${{ needs.changes.outputs.scope }}
       PACKAGES: ${{ needs.changes.outputs.packages }}
       LIB_PACKAGES: ${{ needs.changes.outputs.lib-packages }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
+        group: [suites, dsp, bloom, play, rest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - if: runner.os == 'Linux'
+      - name: This shard's share of the change
+        run: |
+          # Each list is assigned alone: a failing ci-shard.py fails the
+          # step (as an argument of `echo` its exit status is lost).
+          # shellcheck disable=SC2086 # separate cargo flags
+          packages="$(python3 scripts/ci-shard.py ${{ matrix.group }} $PACKAGES)"
+          # shellcheck disable=SC2086 # separate cargo flags
+          lib_packages="$(python3 scripts/ci-shard.py ${{ matrix.group }} $LIB_PACKAGES)"
+          # Of the whole workspace every shard has packages, and they
+          # have tests; of a change, a shard may have neither.
+          no_tests=pass
+          if [[ "$AFFECTED_SCOPE" == workspace ]]; then
+            no_tests=fail
+            if [[ -z "$packages" ]]; then
+              echo "::error::the ${{ matrix.group }} shard selects no package of the whole workspace"
+              exit 1
+            fi
+          fi
+          {
+            echo "PACKAGES=$packages"
+            echo "LIB_PACKAGES=$lib_packages"
+            echo "NO_TESTS=$no_tests"
+          } >> "$GITHUB_ENV"
+      - if: runner.os == 'Linux' && env.PACKAGES != ''
         run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libasound2-dev xvfb
-      - run: rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - if: env.PACKAGES != ''
+        run: rustup toolchain install
+      - if: env.PACKAGES != ''
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
+          key: ${{ matrix.group }}
           # Never on persistent self-hosted runners: its cleanBin deletes the
           # tools that were in ~/.cargo/bin before the job (rustup, nextest…).
           cache-bin: "${{ runner.environment == 'github-hosted' }}"
           save-if: "${{ github.ref == 'refs/heads/main' }}"
           # A failing test still leaves a warm build for the next run.
           cache-on-failure: true
-      - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+      - if: env.PACKAGES != ''
+        uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
         with: { tool: nextest@0.9.148 }
-      - run: |
+      - if: env.PACKAGES != ''
+        run: |
           # shellcheck disable=SC2086
           cargo build --all-targets --locked $PACKAGES
       - name: cargo nextest run
+        if: env.PACKAGES != ''
         run: |
           if [[ "$RUNNER_OS" == Linux ]]; then
             export STAVE_REQUIRE_DISPLAY=1
             # shellcheck disable=SC2086
-            xvfb-run -a -s "-screen 0 1280x1024x24" cargo nextest run --locked --profile ci --no-tests=pass $PACKAGES
+            xvfb-run -a -s "-screen 0 1280x1024x24" cargo nextest run --locked --profile ci --no-tests="$NO_TESTS" $PACKAGES
           else
             # shellcheck disable=SC2086
-            cargo nextest run --locked --profile ci --no-tests=pass $PACKAGES
+            cargo nextest run --locked --profile ci --no-tests="$NO_TESTS" $PACKAGES
           fi
       - if: env.LIB_PACKAGES != ''
         run: |
@@ -110,7 +142,7 @@ jobs:
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: golden-diff-${{ matrix.os }}
+          name: golden-diff-${{ matrix.os }}-${{ matrix.group }}
           path: target/golden-diff
           if-no-files-found: ignore
 

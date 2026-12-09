@@ -36,6 +36,7 @@ impl Window {
                         rec_db: -60.0,
                         meters: &meters,
                         flash: None,
+                        keys: &crate::keys::Keymap::defaults(),
                     };
                     self.mixer.show(ui, &s, &self.st, &cx);
                     if self.mixer.detail == Detail::Effects {
@@ -100,9 +101,9 @@ fn mixer_opens_insert_on_its_own_track_and_edits_the_real_controls() {
     let dir = crate::projects::scratch("effects-pointer");
     let st = studio::effects_test::open_studio(&dir);
     let guitar = studio::new_track(&st, Kind::Audio);
-    studio::rename(&st, guitar, "Clean electric");
+    studio::rename(&st, guitar, "Clean electric").unwrap();
     let guitar_return = studio::new_track(&st, Kind::Return);
-    studio::rename(&st, guitar_return, "Guitar return");
+    studio::rename(&st, guitar_return, "Guitar return").unwrap();
     let plugins = studio::installed(&st);
     let mut chain = Vec::new();
     for name in ["Heirloom", "Shiver", "Ribbon"] {
@@ -286,8 +287,8 @@ fn channel_strip_pointer_controls_follow_selection_and_save() {
     let st = studio::effects_test::open_studio(&dir);
     let a = studio::new_track(&st, Kind::Audio);
     let b = studio::new_track(&st, Kind::Return);
-    studio::rename(&st, a, "Clean guitar");
-    studio::rename(&st, b, "Drum bus");
+    studio::rename(&st, a, "Clean guitar").unwrap();
+    studio::rename(&st, b, "Drum bus").unwrap();
     studio::select(&st, a);
     let mut w = Window {
         ctx: Default::default(),
@@ -296,7 +297,10 @@ fn channel_strip_pointer_controls_follow_selection_and_save() {
     };
     w.frame(vec![]);
     w.click_label("Strip");
-    assert_eq!(studio::snapshot(&w.st).strip_view, Some(a));
+    assert_eq!(
+        studio::snapshot(&w.st).strip_view,
+        Some(crate::channel_strip::ChannelTarget::Track(a))
+    );
     w.frame(vec![]);
     w.label("Channel strip · Clean guitar");
     w.label("Waiting for pitch");
@@ -313,7 +317,10 @@ fn channel_strip_pointer_controls_follow_selection_and_save() {
     studio::select(&w.st, b);
     w.frame(vec![]);
     w.label("Channel strip · Drum bus");
-    assert_eq!(studio::selected_tuner(&w.st).unwrap(), b);
+    assert_eq!(
+        studio::selected_tuner(&w.st).unwrap(),
+        crate::channel_strip::ChannelTarget::Track(b)
+    );
     studio::request(&w.st, studio::Op::Save).unwrap();
     let restored = crate::projects::read(&dir).unwrap();
     assert_eq!(

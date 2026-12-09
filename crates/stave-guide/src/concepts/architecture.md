@@ -71,6 +71,11 @@ An author depends on one crate, [`stave`](stave), and imports
 - [`stave_measure`] — measurement as pure functions over buffers:
   levels, spectra, THD, latency, transfer functions, dynamics,
   modulation. No file I/O.
+- `stave-wav` — WAV files as pure functions over any reader or writer:
+  the header parsed and written, samples converted to and from f32 at
+  one stated scale, a file's frames read in pieces. Every WAV the
+  workspace reads or writes goes through it; each user keeps only its
+  file handling.
 - [`stave_host`] — host any VST3 (or any catalogued stave-dsp stage) as
   an [`Instance`](stave_host::instance::Instance), then drive, measure
   and validate it.
@@ -82,6 +87,9 @@ An author depends on one crate, [`stave`](stave), and imports
 - `stave-model` — protocol models of the plugin ↔ host contracts,
   checked by a small explicit-state model checker and used as oracles
   for real traces (see [verification](crate::concepts::verification)).
+- `stave-alloc-count` — the counting global allocator the
+  no-allocation tests read (on one thread, or on every thread of the
+  process); no dependencies, so any crate's tests take it.
 
 The worked example is `examples/tilt`; the tools are `tools/stave-cli` (the
 `stave` binary), `tools/stave-play`, `tools/storybook` and `tools/docsite` (which builds

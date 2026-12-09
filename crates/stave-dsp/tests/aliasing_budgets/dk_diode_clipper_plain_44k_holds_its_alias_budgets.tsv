@@ -1,0 +1,4 @@
+# stage	rate, Hz	audible, dB	full band, dB	ANMR, dB	(the rules and the bless: ../aliasing_budgets.rs)
+Circuit<Dk> diode clipper x10 (RS) 1x	44100	-9.9	-9.9	52.4
+Circuit<Dk> diode clipper x10 (RS) 2x	44100	-24.5	-24.5	5.9
+Circuit<Dk> diode clipper x10 (RS) 4x	44100	-44.5	-40.1	-14

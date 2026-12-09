@@ -1,18 +1,19 @@
 //! DSP.md R6: the whole library across the rates a host may pick, one
-//! sweep over every catalogued stage (`library/mod.rs`: the stave-host
+//! sweep over every catalogued stage (`stave_test::library`: the stave-host
 //! catalog and its reference models, the circuits — hand topologies and
-//! every deck and classic on `Circuit<Dk>` and `Circuit<Wdf>` — learned,
-//! physical, effects and primitives).
+//! every deck and classic on `Circuit<Dk>` — learned, physical, effects
+//! and primitives).
 //!
 //! - **Robust**, 8 kHz to 768 kHz: prepared at the rate, each stage takes
 //!   silence (its rest input), a hot 1 kHz sine, DC and an impulse, a
 //!   reset between: no panic, every sample finite, never subnormal, and
-//!   inside the entry's bound; nothing allocates after `prepare` (a
-//!   counting allocator, armed per thread). A learned model's rate
+//!   inside the entry's bound; nothing allocates after `prepare`, in
+//!   blocks, across a reset, or ticked a sample at a time (a counting
+//!   allocator, armed per thread). A learned model's rate
 //!   policy refusing a rate is an expected refusal — it must say so
 //!   (`rate_mismatch`) and output silence — not a failure.
 //! - **Invariant**, 44.1 to 192 kHz: the same response as at 48 kHz
-//!   within the entry's budget ([`BUDGETS`]): small-signal gain at 100
+//!   within the entry's budget ([`RULES`]): small-signal gain at 100
 //!   Hz, 1 kHz and 5 kHz and the level-dependent harmonic (the stronger
 //!   of the 2nd and 3rd under a hot 200 Hz sine, floored at −100 dBc) for
 //!   a time-invariant stage; the output level of a multisine for a
@@ -22,71 +23,26 @@
 //!
 //! T0 (every run, about 30 s on three cores unoptimised): robustness at
 //! 8, 44.1 and 768 kHz, and invariance at 44.1 kHz for every entry but
-//! the heavy netlists (the costliest decks, the WDF twins of the DK
-//! decks, the reference models). T1 (`cargo test -p stave-test --test
+//! the heavy netlists (the costliest decks, the reference models). T1 (`cargo test -p stave-test --test
 //! rate_range -- --ignored`, deep.yml's rate-range job, about eleven
 //! minutes): robustness at fifteen rates from 8 to 768 kHz and
 //! invariance at 44.1, 48, 88.2, 96, 176.4 and 192 kHz. Both read the
 //! same signals over the same seconds, so a budget derived from T1's
 //! spread holds T0's. Entries run on `stave_test::threads()`.
 
-mod library;
-
-use std::alloc::{GlobalAlloc, Layout, System};
-use std::cell::Cell;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
-use library::{library, Entry, Measure};
+use stave_alloc_count::{allocations_in, Counting, Threads};
+use stave_measure::budget::{self, cell, decimals, decimals_up, hold, Rule, Sheet};
 use stave_measure::level::db;
 use stave_measure::spectrum::goertzel;
+use stave_test::library::{library, Entry, Measure};
 
-struct Counting;
-
-thread_local! {
-    static ARMED: Cell<bool> = const { Cell::new(false) };
-    static COUNT: Cell<usize> = const { Cell::new(0) };
-}
-
-fn count() {
-    let _ = ARMED.try_with(|armed| {
-        if armed.get() {
-            COUNT.with(|c| c.set(c.get() + 1));
-        }
-    });
-}
-
-// SAFETY: every method forwards to `System` with the caller's arguments,
-// unchanged; counting touches only thread-local cells.
-unsafe impl GlobalAlloc for Counting {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        count();
-        // SAFETY: the caller's contract for `alloc`, passed through.
-        unsafe { System.alloc(layout) }
-    }
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        // SAFETY: `ptr` came from `System` via `alloc`/`realloc` above.
-        unsafe { System.dealloc(ptr, layout) }
-    }
-    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        count();
-        // SAFETY: the caller's contract for `realloc`, passed through.
-        unsafe { System.realloc(ptr, layout, new_size) }
-    }
-}
-
+/// Counts on the thread inside an `allocations_in`.
 #[global_allocator]
-static ALLOC: Counting = Counting;
-
-/// Allocations `f` made on this thread, and what it returned.
-fn allocations_in<T>(f: impl FnOnce() -> T) -> (usize, T) {
-    COUNT.with(|c| c.set(0));
-    ARMED.with(|a| a.set(true));
-    let out = f();
-    ARMED.with(|a| a.set(false));
-    (COUNT.with(Cell::get), out)
-}
+static ALLOCATOR: Counting = Counting;
 
 #[derive(Copy, Clone, PartialEq, Eq)]
 enum Tier {
@@ -115,6 +71,9 @@ const WARM_SECONDS: f64 = 0.5;
 const RESPONSE_SECONDS: f64 = 0.2;
 const LEVEL_SECONDS: f64 = 1.0;
 const BLOCK: usize = 64;
+/// Samples ticked one at a time under the allocation count, after the
+/// blocks: a broadband pattern at the stimuli's level.
+const TICKED: usize = 4_096;
 
 /// What one rate did to one entry.
 #[derive(Default)]
@@ -165,7 +124,7 @@ fn robust(entry: &Entry, rate: f32) -> Robust {
             }
         }
     };
-    let (allocations, ()) = allocations_in(|| {
+    let (allocations, ()) = allocations_in(Threads::Calling, || {
         for (stimulus, s) in stats.iter_mut().enumerate() {
             if stimulus > 0 {
                 subject.stage().reset();
@@ -186,6 +145,12 @@ fn robust(entry: &Entry, rate: f32) -> Robust {
                     }
                 }
             }
+        }
+        // A sample at a time, the path a block override does not take.
+        subject.stage().reset();
+        for i in 0..TICKED {
+            let x = bias + hot * (((i * 37) % 101) as f32 / 50.0 - 1.0);
+            std::hint::black_box(subject.stage().tick(x));
         }
     });
     if allocations > 0 {
@@ -254,6 +219,12 @@ fn capture(entry: &Entry, rate: f32, seconds: f64, input: impl Fn(f64) -> f64) -
     for block in buf.chunks_mut(BLOCK) {
         stage.process(block);
     }
+    // Every reading floors its level: a sample that is not a number
+    // would read as silence.
+    assert!(
+        buf.iter().all(|v| v.is_finite()),
+        "a non-finite sample at {rate} Hz"
+    );
     buf.split_off(warm)
 }
 
@@ -364,27 +335,50 @@ struct Spread {
 }
 
 fn spread(reference: &Reading, readings: &[Reading]) -> Spread {
-    let mut s = Spread::default();
-    for r in readings {
-        for (a, b) in r.gains.iter().zip(&reference.gains) {
-            s.response = s.response.max((a - b).abs());
-        }
-        s.response = s.response.max((r.level - reference.level).abs());
-        s.harmonic = s.harmonic.max((r.harmonic - reference.harmonic).abs());
+    // The widest change, not a number if any reading's is; none of no
+    // readings.
+    let widest = |changes: Vec<f64>| budget::worst(changes).unwrap_or(0.0);
+    Spread {
+        response: widest(
+            readings
+                .iter()
+                .flat_map(|r| {
+                    r.gains
+                        .iter()
+                        .zip(&reference.gains)
+                        .map(|(a, b)| (a - b).abs())
+                        .chain([(r.level - reference.level).abs()])
+                })
+                .collect(),
+        ),
+        harmonic: widest(
+            readings
+                .iter()
+                .map(|r| (r.harmonic - reference.harmonic).abs())
+                .collect(),
+        ),
         // A pitch is read where it crosses often enough to count.
-        if reference.crossings >= 20.0 {
-            s.pitch = s.pitch.max((r.crossings / reference.crossings - 1.0).abs());
-        }
+        pitch: if reference.crossings >= 20.0 {
+            widest(
+                readings
+                    .iter()
+                    .map(|r| (r.crossings / reference.crossings - 1.0).abs())
+                    .collect(),
+            )
+        } else {
+            0.0
+        },
     }
-    s
 }
 
-/// Each entry's budget: (name, response dB, harmonic dB, pitch). Derived
-/// from T1's spread (the widest reading; the build host, 2026-11-13)
-/// with headroom: the measured value plus half again, and at least 0.05
-/// dB more (response), 1 dB more (harmonic) or 0.5 % more (pitch). The
-/// T1 run prints each spread beside its budget; `STAVE_RATE_DETAIL`
-/// prints each rate's reading.
+/// How each of an entry's spreads becomes its budget
+/// (`stave_measure::budget`; the sheet is `budgets/rate_range.tsv`, a
+/// row `name, response dB, harmonic dB, pitch`: T1's spread, the widest
+/// reading): the recorded value plus half again, and at least 0.05 dB
+/// more (response), 1 dB more (harmonic) or 0.5 % more (pitch), as the
+/// decimal one would type. The T1 run prints each spread beside its
+/// budget, and under `STAVE_BLESS=1` records a new entry's and the ones
+/// that tightened; `STAVE_RATE_DETAIL` prints each rate's reading.
 ///
 /// What the larger ones are (all measured, none a failure):
 /// - circuits at 1×, against 48 kHz at 44.1: the bilinear transform's
@@ -398,227 +392,30 @@ fn spread(reference: &Reading, readings: &[Reading]) -> Spread {
 /// - floors: a harmonic near −100 dBc moves by tens of dB on nothing (the
 ///   true-peak limiter's 25.7, the BBD's 18);
 /// - random processes (OU 2.6, Wiener 3.3 dB): one realisation a rate.
-const BUDGETS: &[(&str, f64, f64, f64)] = &[
-    // catalog
-    ("filter/peak", 0.067, 1.0, 0.005),
-    ("filter/lowpass", 0.052, 1.0, 0.005),
-    ("coupler", 0.05, 1.0, 0.005),
-    ("slew", 0.05, 1.0, 0.005),
-    ("clipper/diode", 0.06, 1.1, 0.005),
-    ("circuit/diode_clipper", 0.15, 1.0, 0.005),
-    ("circuit/opamp_clipper", 0.055, 1.0, 0.005),
-    ("circuit/transformer", 0.05, 1.0, 0.005),
-    ("circuit/common_cathode", 0.05, 1.0, 0.005),
-    ("hysteresis", 0.428, 1.01, 0.005),
-    // references
-    ("circuit/ts808", 0.669, 1.0, 0.005),
-    ("circuit/ts808_lfo", 0.536, 1.0, 0.005),
-    ("circuit/klon_centaur", 0.627, 1.0, 0.005),
-    ("circuit/mxr_distortion_plus", 0.053, 1.0, 0.005),
-    ("circuit/boss_ds1", 2.738, 1.1, 0.005),
-    ("circuit/proco_rat", 0.681, 1.0, 0.005),
-    ("circuit/big_muff", 0.684, 1.0, 0.005),
-    ("circuit/fuzz_face", 0.194, 1.01, 0.005),
-    ("circuit/rangemaster", 0.087, 1.0, 0.005),
-    ("circuit/phase90", 0.488, 1.0, 0.005),
-    ("reverb/plate_emt140", 0.06, 1.09, 0.005),
-    ("rotary/leslie_122h", 0.13, 1.0, 0.005),
-    // Its flutter on (depth 1): the wow's draw moves with the rate.
-    ("tape/chowdhury", 2.838, 4.935, 0.005),
-    ("dynamics/opto", 0.05, 1.03, 0.005),
-    ("converter/sampler", 0.06, 2.97, 0.005),
-    ("quantise/dither", 0.134, 2.32, 0.005),
-    ("cabinet/close_mic", 0.39, 1.0, 0.005),
-    ("instrument/string", 0.063, 1.01, 0.005),
-    ("instrument/drum", 0.077, 1.94, 0.005),
-    ("circuit/jcm800_2203", 1.155, 1.0, 0.005),
-    ("circuit/moog_904a", 1.557, 1.0, 0.005),
-    ("filter/ladder", 1.658, 1.0, 0.005),
-    // circuits
-    ("DiodeClipper (newton)", 0.15, 1.0, 0.005),
-    ("DiodeClipper (wright-omega)", 0.15, 1.0, 0.005),
-    ("OpAmpClipper (TS808)", 0.055, 1.0, 0.005),
-    ("CommonCathode (Dempwolf)", 0.05, 1.0, 0.005),
-    ("PowerSupply (silicon, choke)", 0.062, 1.0, 0.005),
-    ("PushPull (EL34)", 0.668, 1.0, 0.005),
-    ("PassiveToneStack", 0.107, 1.0, 0.005),
-    ("Triode (behavioural)", 0.666, 1.0, 0.005),
-    ("Coupler (20 Hz)", 0.05, 1.0, 0.005),
-    ("HoltersParker (MN3007, Juno-60)", 0.052, 1.0, 0.005),
-    ("BucketBrigade (MN3007, NE570)", 0.061, 18.11, 0.005),
-    ("Compander (NE570)", 0.056, 1.01, 0.005),
-    ("OptoCompressor (VTL5C3)", 0.05, 1.0, 0.005),
-    ("Converter (SP-1200)", 0.061, 2.97, 0.005),
-    ("Digital delay (SP-1200 word)", 0.123, 1.0, 0.005),
-    ("Circuit<Dk> diode clipper", 0.15, 1.0, 0.005),
-    ("Circuit<Wdf> diode clipper", 0.15, 1.0, 0.005),
-    ("Circuit<Dk> op-amp clipper", 0.055, 1.0, 0.005),
-    ("Circuit<Wdf> op-amp clipper", 0.055, 1.0, 0.005),
-    ("Circuit<Dk> common cathode", 0.05, 1.0, 0.005),
-    ("Circuit<Wdf> common cathode", 0.05, 1.0, 0.005),
-    ("Circuit<Dk> Tube Screamer", 0.239, 1.0, 0.005),
-    ("Circuit<Wdf> Tube Screamer", 0.239, 1.0, 0.005),
-    ("Circuit<Dk> op-amp slew", 0.05, 1.0, 0.005),
-    ("Circuit<Wdf> op-amp slew", 0.05, 1.0, 0.005),
-    ("Circuit<Dk> OTA VCA", 0.05, 1.0, 0.005),
-    ("Circuit<Wdf> OTA VCA", 0.05, 1.0, 0.005),
-    ("Circuit<Dk> EL34 push-pull", 0.05, 1.0, 0.005),
-    ("Circuit<Wdf> EL34 push-pull", 0.05, 1.0, 0.005),
-    ("Circuit<Dk> power supply", 1.941, 1.01, 0.005),
-    ("Circuit<Wdf> power supply", 1.941, 1.01, 0.005),
-    ("Circuit<Dk> fuzz face", 0.12, 1.02, 0.005),
-    ("Circuit<Wdf> fuzz face", 0.141, 1.02, 0.005),
-    ("Circuit<Dk> rangemaster", 0.088, 1.0, 0.005),
-    ("Circuit<Wdf> rangemaster", 0.098, 1.0, 0.005),
-    ("Circuit<Dk> CE stage", 0.05, 1.0, 0.005),
-    ("Circuit<Wdf> CE stage", 0.05, 1.0, 0.005),
-    ("Circuit<Dk> JFET booster", 0.05, 1.0, 0.005),
-    ("Circuit<Wdf> JFET booster", 0.05, 1.0, 0.005),
-    ("Circuit<Dk> MOSFET booster", 0.05, 1.0, 0.005),
-    ("Circuit<Wdf> MOSFET booster", 0.05, 1.0, 0.005),
-    ("Circuit<Dk> Big Muff", 0.684, 1.0, 0.005),
-    ("Circuit<Wdf> Big Muff", 0.684, 1.0, 0.005),
-    ("Circuit<Dk> TS-808", 0.669, 1.0, 0.005),
-    ("Circuit<Wdf> TS-808", 0.669, 1.0, 0.005),
-    ("Circuit<Dk> ProCo RAT", 0.462, 1.0, 0.005),
-    ("Circuit<Wdf> ProCo RAT", 0.462, 1.0, 0.005),
-    ("Circuit<Dk> Boss DS-1", 2.526, 1.08, 0.005),
-    ("Circuit<Wdf> Boss DS-1", 2.526, 1.08, 0.005),
-    ("Circuit<Dk> JCM800 2203", 4.245, 1.0, 0.005),
-    ("Circuit<Wdf> JCM800 2203", 4.245, 1.0, 0.005),
-    ("Circuit<Dk> Klon Centaur", 0.627, 1.0, 0.005),
-    ("Circuit<Wdf> Klon Centaur", 0.627, 1.0, 0.005),
-    ("Circuit<Dk> Moog 904-A", 1.572, 1.0, 0.005),
-    ("Circuit<Wdf> Moog 904-A", 1.572, 1.0, 0.005),
-    ("Circuit<Dk> MXR Phase 90", 0.055, 1.0, 0.005),
-    ("Circuit<Wdf> MXR Phase 90", 0.055, 1.0, 0.005),
-    ("Circuit<Dk> CE-2 filters", 0.404, 1.0, 0.005),
-    ("Circuit<Wdf> CE-2 filters", 0.404, 1.0, 0.005),
-    ("Circuit<Dk> Big Muff tone", 0.091, 1.0, 0.005),
-    ("Circuit<Wdf> Big Muff tone", 0.091, 1.0, 0.005),
-    ("Circuit<Dk> AB763 tone stack", 0.11, 1.0, 0.005),
-    ("Circuit<Wdf> AB763 tone stack", 0.11, 1.0, 0.005),
-    ("Circuit<Dk> transistor ladder", 1.722, 1.02, 0.005),
-    ("Circuit<Wdf> transistor ladder", 1.722, 1.02, 0.005),
-    ("Circuit<Dk> diode ladder", 1.5, 1.0, 0.005),
-    ("Circuit<Wdf> diode ladder", 1.5, 1.0, 0.005),
-    // learned
-    ("LSTM (NAM 1 x 16, interpolated)", 0.077, 1.0, 0.005),
-    ("GRU (1 x 16, interpolated)", 0.106, 1.0, 0.005),
-    ("WienerHammerstein (spline)", 1.399, 1.0, 0.005),
-    ("ParallelHammerstein (order 5)", 1.742, 1.0, 0.005),
-    // physical
-    ("Plate (EMT 140, to 5 kHz)", 0.05, 1.0, 0.005),
-    ("Chirp (100 sections)", 0.05, 1.0, 0.005),
-    ("Spring", 0.053, 1.0, 0.005),
-    ("Tank (3 springs)", 0.097, 1.0, 0.005),
-    ("Radiator (horn, tremolo)", 0.075, 1.0, 0.005),
-    ("Cabinet (Leslie 122H, chorale)", 0.073, 1.0, 0.005),
-    ("Chowdhury tape (TC-260)", 0.052, 1.0, 0.005),
-    ("Recording (TC-260, 16x)", 0.063, 1.0, 0.005),
-    ("Playback (7.5 ips)", 0.05, 1.0, 0.005),
-    ("Flutter (Akai 4000D)", 0.065, 1.0, 0.005),
-    // effects
-    ("Peak detector", 0.061, 1.0, 0.005),
-    ("Rms detector", 0.05, 1.0, 0.005),
-    ("ProgramDependent detector", 0.326, 1.0, 0.005),
-    ("Sidechain (HP + LP)", 0.177, 1.0, 0.005),
-    ("Compressor (feed-forward)", 0.05, 1.0, 0.005),
-    ("Compressor (feedback)", 0.05, 1.01, 0.005),
-    ("Limiter (true peak)", 0.05, 25.73, 0.005),
-    ("Limiter (sample peak)", 0.05, 1.53, 0.005),
-    ("Crossover (LR8, 4 bands)", 0.05, 1.0, 0.005),
-    ("Crossover (linear phase, 4 bands)", 0.05, 1.0, 0.005),
-    ("Multiband (LR8, compressors)", 0.05, 1.0, 0.005),
-    ("MinimumPhase EQ (5 bands)", 0.077, 1.0, 0.005),
-    ("LinearPhase EQ (5 bands)", 0.077, 1.0, 0.005),
-    ("Dynamic EQ", 0.086, 1.0, 0.005),
-    ("PhaseVocoder +7 st (Prusa)", 0.062, 1.0, 0.005),
-    ("PhaseVocoder +7 st (Laroche-Dolson)", 0.064, 1.0, 0.005),
-    ("Psola +7 st", 0.05, 1.0, 0.005),
-    ("Granulator", 0.065, 1.0, 0.005),
-    ("FrequencyShifter (+100 Hz)", 0.05, 1.0, 0.005),
-    ("Fdn (Householder)", 0.06, 1.0, 0.005),
-    ("Fdn (Hadamard)", 0.058, 1.0, 0.005),
-    ("Fdn (Kronecker, modulated)", 0.058, 1.0, 0.005),
-    ("VelvetNoise", 0.109, 1.0, 0.005),
-    ("Dattorro (plate)", 0.078, 1.0, 0.005),
-    ("Schroeder", 0.143, 1.0, 0.005),
-    ("Schroeder::moorer", 0.084, 1.0, 0.005),
-    // primitives
-    ("Biquad (peak)", 0.067, 1.0, 0.005),
-    ("Allpass1", 0.05, 1.0, 0.005),
-    ("OnePole (lowpass)", 0.218, 1.0, 0.005),
-    ("DcBlocker", 0.055, 1.0, 0.005),
-    ("Svf", 0.86, 1.0, 0.005),
-    ("LinkwitzRiley4 (lowpass)", 1.476, 1.0, 0.005),
-    ("Hilbert", 0.05, 1.0, 0.005),
-    ("Ladder (Huovilainen)", 1.657, 1.03, 0.005),
-    ("Ladder (Stinchcombe)", 1.557, 1.04, 0.005),
-    ("SallenKey", 0.878, 1.0, 0.005),
-    ("Korg35", 0.878, 1.04, 0.005),
-    ("Formants (aa, man)", 1.289, 1.0, 0.005),
-    ("Resonator (formant)", 0.438, 1.0, 0.005),
-    ("CurveStage (tanh)", 0.668, 1.0, 0.005),
-    ("SmoothSat", 0.05, 1.0, 0.005),
-    ("Hysteresis", 0.428, 1.05, 0.005),
-    ("Slew", 0.05, 1.0, 0.005),
-    ("NonlinearRc (diode)", 0.074, 1.12, 0.005),
-    ("Oversampled 4x (SmoothSat, linear)", 0.05, 1.0, 0.005),
-    ("Oversampled 2x (SmoothSat, minimum)", 0.05, 1.0, 0.005),
-    ("Quantiser (16-bit TPDF)", 0.05, 1.0, 0.005),
-    ("Delay<Lagrange3> (7.3 ms)", 0.084, 1.0, 0.005),
-    ("Delay<Sinc<16>> (7.3 ms)", 0.055, 1.0, 0.005),
-    ("Comb (feedback)", 0.05, 1.0, 0.005),
-    ("DelayAllpass", 0.05, 1.0, 0.005),
-    ("Comb resonator", 0.106, 1.0, 0.005),
-    ("KarplusStrong", 0.05, 1.0, 0.005),
-    ("Bank (16 modes)", 0.05, 1.0, 0.005),
-    ("Convolver (decaying noise, uniform)", 0.339, 1.0, 0.005),
-    (
-        "Convolver (damped 1 kHz resonance, non-uniform)",
-        2.189,
-        1.0,
-        0.005,
-    ),
-    ("Fir (Kaiser lowpass)", 0.05, 1.0, 0.005),
-    ("Stft (1024/256 Hann, identity)", 0.05, 1.0, 0.005),
-    ("EnvelopeFollower", 0.068, 1.0, 0.005),
-    ("Lag", 0.216, 1.0, 0.005),
-    ("SubOctave", 0.052, 1.0, 0.005),
-    ("Osc (sine)", 0.05, 1.0, 0.0073),
-    ("Osc (saw, polyBLEP)", 0.092, 1.0, 0.0073),
-    ("Osc (triangle)", 0.052, 1.0, 0.005),
-    ("Osc (saw, minBLEP)", 0.07, 1.0, 0.005),
-    ("Osc (saw, hard sync)", 0.122, 1.0, 0.005),
-    ("Wavetable (saw)", 0.081, 1.0, 0.0073),
-    ("Lfo (1.3 Hz)", 0.056, 1.0, 0.005),
-    ("ModLfo", 0.061, 1.0, 0.005),
-    ("RandomWalk", 0.05, 1.0, 0.005),
-    ("Adsr (held)", 0.05, 1.0, 0.005),
-    ("OrnsteinUhlenbeck", 2.592, 1.0, 0.005),
-    ("Wiener", 3.308, 1.0, 0.005),
-    // H10, E9, H7 (measured after they landed)
-    ("String (110 Hz, driven)", 0.052, 1.0, 0.005),
-    ("Membrane (110 Hz tom)", 0.054, 1.0, 0.005),
-    ("Bar (880 Hz, free)", 0.054, 1.0, 0.005),
-    ("Tube (clarinet, reed, blown)", 1.101, 1.0, 0.005),
-    ("Driver (Jensen C12N, linear)", 0.194, 1.0, 0.005),
-    ("Driver (Jensen C12N, large signal)", 0.194, 1.0, 0.005),
-    ("Captured (one position)", 0.2, 1.0, 0.005),
-    ("CloseMic (cardioid, 2.5 cm)", 0.39, 1.0, 0.005),
-    ("Room (live room)", 1.298, 1.0, 0.005),
+const RULES: [Rule; 3] = [
+    Rule {
+        round: |db| decimals_up(db, 3),
+        budget: |db| decimals((1.5 * db).max(db + 0.05), 4),
+    },
+    Rule {
+        round: |db| decimals_up(db, 2),
+        budget: |db| decimals((1.5 * db).max(db + 1.0), 3),
+    },
+    Rule {
+        round: |fraction| decimals_up(fraction, 4),
+        budget: |fraction| decimals((1.5 * fraction).max(fraction + 0.005), 5),
+    },
 ];
 
-fn budget(name: &str) -> Option<Spread> {
-    BUDGETS
-        .iter()
-        .find(|b| b.0 == name)
-        .map(|&(_, response, harmonic, pitch)| Spread {
-            response,
-            harmonic,
-            pitch,
-        })
+fn sheet_path() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("budgets/rate_range.tsv")
+}
+
+fn sheet() -> Sheet {
+    let path = sheet_path();
+    Sheet::parse(
+        &std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display())),
+    )
 }
 
 /// Run `job` over every entry on the test's threads; panics caught and
@@ -636,7 +433,6 @@ fn each<T: Send>(entries: &[Entry], job: impl Fn(&Entry) -> T + Sync) -> Vec<Res
                 let Some(entry) = entries.get(i) else { break };
                 let started = std::time::Instant::now();
                 let r = catch_unwind(AssertUnwindSafe(|| job(entry))).map_err(|p| {
-                    ARMED.with(|a| a.set(false));
                     p.downcast_ref::<String>()
                         .cloned()
                         .or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string()))
@@ -748,6 +544,8 @@ fn invariance(rates: &[f32], tier: Tier) {
         Some((spread(&reference, &readings), reference))
     });
     let mut failures = Vec::new();
+    let mut sheet = sheet();
+    let committed = sheet.clone();
     println!(
         "  {:<12} {:<44} {:>9} {:>9} {:>8}   budget",
         "family", "stage", "response", "harmonic", "pitch"
@@ -767,7 +565,40 @@ fn invariance(rates: &[f32], tier: Tier) {
             }
             Ok(Some(x)) => x,
         };
-        let b = budget(&e.name);
+        // Only T1's spread (every rate) is a record.
+        let bless = tier == Tier::T1 && budget::blessing();
+        if bless && !sheet.rows().any(|row| row[0] == e.name) {
+            sheet.push(vec![e.name.clone(), "?".into(), "?".into(), "?".into()]);
+        }
+        let Some(row) = sheet.rows_mut().find(|row| row[0] == e.name) else {
+            failures.push(format!(
+                "{}: no budget (STAVE_BLESS=1 at T1 records it)",
+                e.name
+            ));
+            continue;
+        };
+        assert_eq!(
+            row.len(),
+            4,
+            "{}: not `name, response, harmonic, pitch`",
+            e.name
+        );
+        let mut budgets = Vec::new();
+        for ((text, measured), rule) in row[1..]
+            .iter_mut()
+            .zip([s.response, s.harmonic, s.pitch])
+            .zip(RULES)
+        {
+            let mut cell = cell(text).unwrap_or_else(|err| panic!("{}: {err}", e.name));
+            match hold(&mut cell, measured, rule, bless) {
+                Ok(budget) => budgets.push(format!("{budget:.4}")),
+                Err(err) => {
+                    budgets.push("OVER".into());
+                    failures.push(format!("{}: spread {err}", e.name));
+                }
+            }
+            *text = budget::text(cell);
+        }
         println!(
             "  {:<12} {:<44} {:>9.3} {:>9.2} {:>8.4}   {} (48 kHz harmonic {:.1} dBc)",
             e.family,
@@ -775,20 +606,12 @@ fn invariance(rates: &[f32], tier: Tier) {
             s.response,
             s.harmonic,
             s.pitch,
-            b.map_or("none".into(), |b| format!(
-                "{:.3} / {:.2} / {:.4}",
-                b.response, b.harmonic, b.pitch
-            )),
+            budgets.join(" / "),
             reference.harmonic,
         );
-        match b {
-            None => failures.push(format!("{}: no budget", e.name)),
-            Some(b) => {
-                if !(s.response <= b.response && s.harmonic <= b.harmonic && s.pitch <= b.pitch) {
-                    failures.push(format!("{}: spread {s:?} past budget {b:?}", e.name));
-                }
-            }
-        }
+    }
+    if sheet != committed {
+        std::fs::write(sheet_path(), sheet.to_string()).unwrap();
     }
     println!(
         "  {} stages × {} rates in {:.1} s",
@@ -830,6 +653,49 @@ fn every_stage_is_rate_invariant_from_44_1_to_192_khz() {
     invariance(&T1_INVARIANT, Tier::T1);
 }
 
+/// A reading that is not a number at one rate spreads as not a number,
+/// which no budget holds.
+#[test]
+fn a_reading_that_is_not_a_number_fails_its_budget() {
+    let reference = Reading {
+        gains: vec![0.0; 3],
+        crossings: 440.0,
+        ..Reading::default()
+    };
+    let lost = [
+        Reading {
+            gains: vec![0.0, f64::NAN, 0.0],
+            ..reference.clone()
+        },
+        Reading {
+            level: f64::NAN,
+            ..reference.clone()
+        },
+        Reading {
+            harmonic: f64::NAN,
+            ..reference.clone()
+        },
+        Reading {
+            crossings: f64::NAN,
+            ..reference.clone()
+        },
+    ];
+    for (i, reading) in lost.into_iter().enumerate() {
+        // Between two good readings: neither neighbour hides it.
+        let s = spread(&reference, &[reference.clone(), reading, reference.clone()]);
+        let spreads = [s.response, s.harmonic, s.pitch];
+        let which = [0, 0, 1, 2][i];
+        assert!(spreads[which].is_nan(), "{s:?}");
+        let mut zero = cell("0").unwrap();
+        assert!(hold(&mut zero, spreads[which], RULES[which], false).is_err());
+    }
+    assert_eq!(
+        spread(&reference, std::slice::from_ref(&reference)),
+        Spread::default()
+    );
+    assert_eq!(spread(&reference, &[]), Spread::default());
+}
+
 /// Every entry has a budget and every budget an entry: a stage added to
 /// the library lands with its measured budget.
 #[test]
@@ -840,7 +706,8 @@ fn budgets_and_library_agree() {
     for n in &names {
         assert!(seen.insert(*n), "{n} is in the library twice");
     }
-    for (name, ..) in BUDGETS {
-        assert!(names.contains(name), "budget for {name}, no such stage");
+    for row in sheet().rows() {
+        let name = row[0].as_str();
+        assert!(names.contains(&name), "budget for {name}, no such stage");
     }
 }

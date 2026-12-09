@@ -54,6 +54,7 @@ pub fn develop_inserts(st: &Shared) -> Vec<DevInsert> {
         let s = lock(st);
         let latency = |uid| s.rig.as_ref().and_then(|r| r.plugin_latency(uid));
         let rows: Vec<DevInsert> = s
+            .session
             .tracks
             .iter()
             .flat_map(|t| t.inserts.iter().map(move |i| (t, i)))
@@ -100,6 +101,7 @@ impl Studio {
     /// Insert `uid`'s plugin id and a title for its jobs ("Contour on Bass").
     fn dev_target(&self, uid: u32) -> Result<(String, String), String> {
         let (t, i) = self
+            .session
             .tracks
             .iter()
             .find_map(|t| t.inserts.iter().find(|i| i.uid == uid).map(|i| (t, i)))

@@ -1,15 +1,13 @@
 //! Idle-skip, events, transport and meters.
 
-mod common;
-
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 
+use crate::common::{render, Clip, Probe, Silence};
 use bitdepth_engine::{
-    ClipPlayer, Engine, EngineConfig, Event, EventKind, Gain, GraphDesc, NodeId, ProcessContext,
-    Processor, Silence, TransportCommand,
+    Engine, EngineConfig, Event, EventKind, Gain, GraphDesc, NodeId, ProcessContext, Processor,
+    TransportCommand,
 };
-use common::{render, Probe};
 
 #[test]
 fn silent_chain_is_skipped_until_events() {
@@ -138,7 +136,7 @@ fn clip_follows_transport_and_meters_peak() {
     let (mut h, mut a) = Engine::new(EngineConfig::new(48_000.0, 64));
     let clip: Arc<[Vec<f32>]> = vec![vec![0.5f32; 100]].into();
     let mut g = GraphDesc::new();
-    g.add(NodeId(1), 0, 1, ClipPlayer::new(clip, 32))
+    g.add(NodeId(1), 0, 1, Clip::new(clip, 32))
         .add(NodeId(2), 1, 1, Gain::new(1.0))
         .connect(NodeId(1), NodeId(2))
         .set_output(NodeId(2));
@@ -155,8 +153,9 @@ fn clip_follows_transport_and_meters_peak() {
     assert_eq!(out[0][32], 0.5);
     assert_eq!(out[0][131], 0.5);
     assert_eq!(out[0][132], 0.0);
-    assert_eq!(h.take_peak(NodeId(2)), Some(0.5));
-    assert_eq!(h.take_peak(NodeId(2)), Some(0.0), "take resets");
+    let meter = h.layout().meter(NodeId(2)).expect("node 2 is metered");
+    assert_eq!(meter.take(), 0.5);
+    assert_eq!(meter.take(), 0.0, "take resets");
     assert!(h.stats().blocks >= 5);
 }
 
@@ -315,4 +314,70 @@ fn stopped_effects_fed_silence_sleep_even_when_audible_and_wake_on_play() {
         asleep + 600,
         "playing: wakes and never sleeps on this rule"
     );
+}
+
+/// Fills its output with one value, counts its calls, and says it may
+/// sleep.
+struct Fills {
+    value: f32,
+    calls: Arc<AtomicU32>,
+}
+
+impl Processor for Fills {
+    fn prepare(&mut self, _: f64, _: usize) {}
+    fn tail(&self) -> Option<u32> {
+        None
+    }
+    fn may_sleep(&self, _: &bitdepth_engine::Transport) -> bool {
+        true
+    }
+    fn process(&mut self, cx: &mut ProcessContext) {
+        self.calls.fetch_add(1, Ordering::Relaxed);
+        for out in cx.outputs.iter_mut() {
+            out[..cx.frames].fill(self.value);
+        }
+    }
+}
+
+/// A node whose every block is NaN or infinity is heard as silence (the
+/// node after it is not run, the device gets zeros), has every block
+/// counted, and is not put to sleep as an inaudible node would be: it
+/// runs on, well past the time a quiet sleeper is given, so it can
+/// recover. At a block length that is a multiple of eight and at ones
+/// that are not.
+#[test]
+fn a_node_that_is_never_finite_is_silence_downstream_and_stays_awake() {
+    for value in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        for frames in [64usize, 63, 8] {
+            let what = format!("{value} over {frames} frames");
+            // Past `SLEEP_AFTER` (2^17 frames) of inaudible output.
+            let blocks = (1usize << 17) / frames + 16;
+            let (mut h, mut a) = Engine::new(EngineConfig::new(48_000.0, 64));
+            let (made, heard) = (Arc::new(AtomicU32::new(0)), Arc::new(AtomicU32::new(0)));
+            let mut g = GraphDesc::new();
+            let fills = Fills {
+                value,
+                calls: made.clone(),
+            };
+            let probe = Probe {
+                calls: heard.clone(),
+            };
+            g.add(NodeId(1), 0, 1, fills)
+                .add(NodeId(2), 1, 1, probe)
+                .connect(NodeId(1), NodeId(2))
+                .set_output(NodeId(2));
+            h.submit(g).unwrap();
+            let out = render(&mut a, blocks, frames, 1);
+            assert!(out[0].iter().all(|x| x.to_bits() == 0), "{what}: zeros out");
+            assert_eq!(heard.load(Ordering::Relaxed), 0, "{what}: silence after it");
+            assert_eq!(
+                made.load(Ordering::Relaxed) as usize,
+                blocks,
+                "{what}: awake"
+            );
+            let meter = h.layout().meter(NodeId(1)).unwrap();
+            assert_eq!(meter.non_finite() as usize, blocks, "{what}: counted");
+            assert_eq!(meter.take(), 0.0, "{what}: no peak");
+        }
+    }
 }

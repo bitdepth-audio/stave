@@ -60,10 +60,6 @@ impl<'a> ParamBlock<'a> {
     pub const fn dropped(self) -> u32 {
         self.dropped
     }
-
-    pub fn for_param(self, id: ParamId) -> impl Iterator<Item = &'a ParamChange> + 'a {
-        self.changes.iter().filter(move |change| change.id == id)
-    }
 }
 
 /// Everything a plugin needs to process one block of audio. Built by the
@@ -216,8 +212,7 @@ mod tests {
             },
         ];
         let block = ParamBlock::with_dropped(&changes, 4);
-        assert_eq!(block.for_param(ParamId(2)).count(), 1);
-        assert_eq!(block.for_param(ParamId(9)).count(), 0);
+        assert_eq!(block.changes().len(), 2);
         assert_eq!(block.dropped(), 4);
     }
 }

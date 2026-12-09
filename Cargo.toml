@@ -5,8 +5,11 @@
 # dependency (home, through stave-play's webbrowser) moved to a release
 # needing 1.88 while the macOS MSRV check, which never builds it, passed.
 resolver = "3"
+# Bloom for the browser links stave-plugins from a sibling checkout.
+exclude = ["tools/bloom-web"]
 members = [
     "crates/stave",
+    "crates/stave-alloc-count",
     "crates/stave-au",
     "crates/stave-au-sys",
     "crates/stave-clap",
@@ -32,6 +35,7 @@ members = [
     "crates/stave-ui-x11",
     "crates/stave-vst3",
     "crates/stave-vst3-sys",
+    "crates/stave-wav",
 
     "tools/bitdepth-daw",
     "tools/bloom-mcp",
@@ -104,6 +108,8 @@ stave-host = { path = "crates/stave-host" }
 stave-tools = { path = "crates/stave-tools" }
 stave-measure = { path = "crates/stave-measure" }
 stave-model = { path = "crates/stave-model" }
+stave-alloc-count = { path = "crates/stave-alloc-count" }
+stave-wav = { path = "crates/stave-wav" }
 bitdepth-editor = { path = "crates/bitdepth-editor" }
 thiserror = "2"
 
@@ -122,6 +128,12 @@ opt-level = 1
 # Panics still name functions; for a debugger session build with
 # `--profile debugging`.
 debug = false
+
+# The true-peak meter is one long dot product per reconstructed point:
+# vectorised it measures a song in seconds, at opt-level 1 in minutes
+# (Bloom's export and its loudness tests run it in dev builds).
+[profile.dev.package.stave-measure]
+opt-level = 3
 
 [profile.debugging]
 inherits = "dev"

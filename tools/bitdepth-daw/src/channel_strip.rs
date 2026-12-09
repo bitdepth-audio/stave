@@ -1,4 +1,5 @@
 //! Native channel EQ and stereo-linked dynamics. Neutral strips have no graph node.
+use bitdepth_engine::triple::{triple, ReadEnd, WriteEnd};
 use bitdepth_engine::{ProcessContext, Processor};
 use serde::{Deserialize, Serialize};
 use stave_dsp::effects::{
@@ -13,6 +14,22 @@ use std::sync::{
     atomic::{AtomicU32, AtomicUsize, Ordering},
     Arc,
 };
+
+/// Target for channel strip & tuner operations: a track ID or Main.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum ChannelTarget {
+    Track(u32),
+    Main,
+}
+
+impl ChannelTarget {
+    pub const fn track_id(self) -> Option<u32> {
+        match self {
+            Self::Track(id) => Some(id),
+            Self::Main => None,
+        }
+    }
+}
 
 pub const BANDS: [f32; 6] = [80., 250., 630., 1600., 4000., 10000.];
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
@@ -46,53 +63,82 @@ impl Settings {
     pub fn active(&self) -> bool {
         (self.eq && self.bands.iter().any(|v| *v != 0.)) || (self.comp && self.ratio > 1.)
     }
-    pub fn key(&self) -> [u64; 12] {
-        let mut key = [0; 12];
-        for (i, v) in self.bands.iter().enumerate() {
-            key[i] = u64::from(v.to_bits());
-        }
-        key[6] = u64::from(self.eq);
-        key[7] = u64::from(self.comp);
-        for (i, v) in [self.threshold, self.ratio, self.attack_ms, self.release_ms]
-            .iter()
-            .enumerate()
-        {
-            key[8 + i] = u64::from(v.to_bits());
-        }
-        key
+}
+
+/// The main-thread end of a running [`Strip`]: a slider move reaches the
+/// strip without rebuilding the graph. The strip takes the newest whole
+/// `Settings` at its next block (a triple buffer: neither side waits, and
+/// the strip never sees settings half written).
+pub struct StripControl(WriteEnd<Settings>);
+
+impl StripControl {
+    pub fn set(&mut self, s: Settings) {
+        *self.0.slot() = s;
+        self.0.publish();
     }
 }
+
 pub struct Strip {
-    eq: Option<[MinimumPhase; 2]>,
-    compressor: Option<Compressor>,
+    settings: ReadEnd<Settings>,
+    eq_active: bool,
+    comp_active: bool,
+    eq: [MinimumPhase; 2],
+    compressor: Compressor,
 }
 impl Strip {
-    pub fn new(s: Settings) -> Self {
-        let bands: Vec<_> = BANDS
-            .iter()
-            .zip(s.bands)
-            .filter(|(_, v)| s.eq && *v != 0.)
-            .map(|(&f, v)| Band::Bell {
-                frequency: hz(f),
-                q: 1.0,
-                gain: db(v.clamp(-12., 12.)),
-            })
-            .collect();
-        let eq = (!bands.is_empty()).then(|| std::array::from_fn(|_| MinimumPhase::new(&bands)));
-        let compressor = (s.comp && s.ratio > 1.).then(|| {
-            let mut c = Compressor::new(
+    /// A strip set to `s`, and the end that sets it while it runs.
+    pub fn new(s: Settings) -> (Self, StripControl) {
+        let initial_bands: [Band; 6] = std::array::from_fn(|i| Band::Bell {
+            frequency: hz(BANDS[i]),
+            q: 1.0,
+            gain: db(0.0),
+        });
+        let (write, settings) = triple([s; 3]);
+        let mut strip = Self {
+            settings,
+            eq_active: false,
+            comp_active: false,
+            eq: std::array::from_fn(|_| MinimumPhase::new(&initial_bands)),
+            compressor: Compressor::new(
                 GainComputer {
-                    threshold_db: s.threshold.clamp(-60., 0.),
-                    ratio: s.ratio.clamp(1., 20.),
+                    threshold_db: -18.,
+                    ratio: 3.,
                     knee_db: 3.,
                 },
                 Topology::FeedForward,
-            );
-            c.set_attack(ms(f64::from(s.attack_ms.clamp(0.5, 100.))));
-            c.set_release(ms(f64::from(s.release_ms.clamp(10., 1000.))));
-            c
-        });
-        Self { eq, compressor }
+            ),
+        };
+        strip.configure(s);
+        (strip, StripControl(write))
+    }
+
+    /// Update EQ & compressor in place with zero heap allocation.
+    fn configure(&mut self, s: Settings) {
+        self.eq_active = s.eq && s.bands.iter().any(|v| *v != 0.);
+        for (i, (&freq, &gain_db)) in BANDS.iter().zip(&s.bands).enumerate() {
+            let gain = if s.eq { gain_db.clamp(-12., 12.) } else { 0. };
+            let band = Band::Bell {
+                frequency: hz(freq),
+                q: 1.0,
+                gain: db(gain),
+            };
+            self.eq[0].set_band(i, band);
+            self.eq[1].set_band(i, band);
+        }
+        self.comp_active = s.comp && s.ratio > 1.;
+        if self.comp_active {
+            self.compressor.set_computer(GainComputer {
+                threshold_db: s.threshold.clamp(-60., 0.),
+                ratio: s.ratio.clamp(1., 20.),
+                knee_db: 3.,
+            });
+            self.compressor
+                .set_attack(ms(f64::from(s.attack_ms.clamp(0.5, 100.))));
+            self.compressor
+                .set_release(ms(f64::from(s.release_ms.clamp(10., 1000.))));
+        } else {
+            self.compressor.reset();
+        }
     }
 }
 impl Processor for Strip {
@@ -100,25 +146,31 @@ impl Processor for Strip {
         None
     }
     fn prepare(&mut self, rate: f64, _: usize) {
-        if let Some(eq) = &mut self.eq {
-            for band in eq {
-                band.prepare(rate as f32)
-            }
+        for band in &mut self.eq {
+            band.prepare(rate as f32);
         }
-        if let Some(c) = &mut self.compressor {
-            c.prepare(rate as f32)
-        }
+        self.compressor.prepare(rate as f32);
     }
     fn process(&mut self, cx: &mut ProcessContext) {
+        if self.settings.refresh() {
+            let s = *self.settings.get();
+            self.configure(s);
+        }
+        if !self.eq_active && !self.comp_active {
+            for c in 0..cx.outputs.len().min(cx.inputs.len()) {
+                cx.outputs[c][..cx.frames].copy_from_slice(&cx.inputs[c][..cx.frames]);
+            }
+            return;
+        }
         for i in 0..cx.frames {
             let mut l = cx.inputs[0][i];
             let mut r = cx.inputs[1][i];
-            if let Some(eq) = &mut self.eq {
-                l = eq[0].tick(l);
-                r = eq[1].tick(r);
+            if self.eq_active {
+                l = self.eq[0].tick(l);
+                r = self.eq[1].tick(r);
             }
-            if let Some(c) = &mut self.compressor {
-                let gain = c.tick_keyed(1., l.abs().max(r.abs()));
+            if self.comp_active {
+                let gain = self.compressor.tick_keyed(1., l.abs().max(r.abs()));
                 l *= gain;
                 r *= gain;
             }
@@ -140,6 +192,11 @@ const HIGHEST_HZ: f64 = 1300.;
 pub struct PitchFeed {
     samples: [AtomicU32; WINDOW * 2],
     head: AtomicUsize,
+}
+impl Default for PitchFeed {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 impl PitchFeed {
     pub fn new() -> Self {
@@ -343,6 +400,48 @@ impl Processor for MainLimiter {
                 (reduction > f32::from_bits(old)).then_some(reduction.to_bits())
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod control_tests {
+    use super::*;
+    use bitdepth_engine::{InlinePool, Transport};
+
+    /// Where a steady half-scale input settles at the strip's output.
+    fn settled(strip: &mut Strip) -> f32 {
+        let (input, mut l, mut r) = ([0.5f32; 64], [0.0f32; 64], [0.0f32; 64]);
+        for _ in 0..200 {
+            let mut outs: [&mut [f32]; 2] = [&mut l, &mut r];
+            strip.process(&mut ProcessContext {
+                inputs: &[&input, &input],
+                outputs: &mut outs,
+                frames: 64,
+                events: &[],
+                transport: Transport::default(),
+                pool: &InlinePool,
+            });
+        }
+        l[63]
+    }
+
+    #[test]
+    fn a_running_strip_takes_the_settings_its_control_set_last() {
+        let comp = |ratio| Settings {
+            comp: true,
+            threshold: -40.,
+            ratio,
+            ..Settings::default()
+        };
+        let (mut strip, mut control) = Strip::new(comp(1.));
+        strip.prepare(48_000., 64);
+        assert_eq!(settled(&mut strip), 0.5, "a ratio of 1 passes the signal");
+        control.set(comp(2.));
+        control.set(comp(20.));
+        let squeezed = settled(&mut strip);
+        assert!(squeezed < 0.02, "20:1 over a -40 dB threshold: {squeezed}");
+        control.set(comp(1.));
+        assert_eq!(settled(&mut strip), 0.5);
     }
 }
 

@@ -35,7 +35,7 @@ pub fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
 }
 
 /// Rename `from` over `to` and push the rename to the disk.
-#[cfg(unix)]
+#[cfg(not(windows))]
 fn replace(from: &Path, to: &Path, dir: &Path) -> std::io::Result<()> {
     std::fs::rename(from, to)?;
     flush(&File::open(dir)?)
