@@ -34,29 +34,9 @@ use clap_sys::ext::gui::{clap_window, clap_window_handle, CLAP_WINDOW_API_WIN32}
 use stave_vst3_sys::FUnknown;
 
 use self::win32::Window;
-use crate::geometry::{self, Rect, Windows};
+use crate::geometry::{self, Rect, Rescale, Scaling, Windows};
 use crate::plugin::{ClapGui, Plugin, Vst3View};
 use crate::EditorError;
-
-/// Who decides the device pixels per point an editor draws at.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Scaling {
-    /// The host: the plugin draws at the scale it is told.
-    Host,
-    /// The plugin: it reads the display's scale itself (or ignores it).
-    Plugin,
-}
-
-impl Scaling {
-    /// From whether the plugin took the scale it was first told.
-    fn of(took: bool) -> Self {
-        if took {
-            Scaling::Host
-        } else {
-            Scaling::Plugin
-        }
-    }
-}
 
 /// A hosted plugin's own editor, embedded in an app window.
 ///
@@ -278,29 +258,29 @@ impl Editor {
     }
 
     /// The windows for a placement, with the plugin drawing at the
-    /// scale the placement asks (where the host says the scale).
+    /// scale the placement asks ([`geometry::rescale`]).
     fn windows_at(&self, at: Rect, clip: Option<Rect>, window_height: f64) -> Option<Windows> {
         // SAFETY: the app's window (`open_*`'s contract), on its thread.
-        let scale = f64::from(unsafe { win32::client_height(self.parent) }) / window_height;
-        if !scale.is_finite() || scale <= 0.0 {
-            return None;
-        }
-        match self.scaling {
-            Scaling::Host => {
-                let fit = scale * at.w / self.natural.get().0;
-                if fit.is_finite()
-                    && fit > 0.0
-                    && fit != self.drawn.get()
-                    && self.plugin.set_scale(fit)
-                {
+        let client_height = unsafe { win32::client_height(self.parent) };
+        let scale = geometry::display_scale(client_height, window_height)?;
+        let rescale = geometry::rescale(
+            self.scaling,
+            scale,
+            at.w,
+            self.natural.get().0,
+            self.drawn.get(),
+            self.plugin.size(),
+        );
+        match rescale {
+            Rescale::Keep => {}
+            Rescale::Ask(fit) => {
+                if self.plugin.set_scale(fit) {
                     self.drawn.set(fit);
                 }
             }
-            Scaling::Plugin => {
-                if scale != self.drawn.get() {
-                    self.drawn.set(scale);
-                    self.natural.set(self.points());
-                }
+            Rescale::Follow { drawn, natural } => {
+                self.drawn.set(drawn);
+                self.natural.set(natural);
             }
         }
         let (w, h) = self.plugin.size();

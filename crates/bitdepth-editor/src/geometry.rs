@@ -1,7 +1,8 @@
 //! The placement math, pure (no AppKit, no Win32): where the clip
 //! container and the plugin's view go for a requested rect, a clip rect
-//! and the window's height. Apps work in points, top-left and y down
-//! (egui); AppKit's default (unflipped) views put the origin
+//! and the window's height, and the scale a plugin draws at where
+//! editors are placed in device pixels. Apps work in points, top-left
+//! and y down (egui); AppKit's default (unflipped) views put the origin
 //! bottom-left, y up; Win32 child windows keep the top-left origin and
 //! are placed in device pixels.
 
@@ -156,9 +157,146 @@ pub(crate) fn windows(
     })
 }
 
+/// Who decides the device pixels per point an editor draws at, where
+/// editors are placed in device pixels (only the Windows editor asks).
+#[cfg(any(windows, test))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Scaling {
+    /// The host: the plugin draws at the scale it is told.
+    Host,
+    /// The plugin: it reads the display's scale itself (or ignores it).
+    Plugin,
+}
+
+#[cfg(any(windows, test))]
+impl Scaling {
+    /// From whether the plugin took the scale it was first told.
+    pub fn of(took: bool) -> Self {
+        if took {
+            Scaling::Host
+        } else {
+            Scaling::Plugin
+        }
+    }
+}
+
+/// The device pixels per point a window draws at: its client area's
+/// height in pixels over its height in points. `None` for a window with
+/// no height (gone, minimised) or a height that is no number.
+#[cfg(any(windows, test))]
+pub(crate) fn display_scale(client_height: i32, window_height: f64) -> Option<f64> {
+    let scale = f64::from(client_height) / window_height;
+    (scale.is_finite() && scale > 0.0).then_some(scale)
+}
+
+/// What a placement changes about the scale an editor is drawn at.
+#[cfg(any(windows, test))]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Rescale {
+    /// Nothing: the editor is drawn at the right scale already.
+    Keep,
+    /// Ask the plugin to draw at this scale. It may refuse, and then
+    /// stays at the scale it is drawn at.
+    Ask(f64),
+    /// The plugin follows the display by itself: it is drawn at this
+    /// scale now, which makes its size this many points.
+    Follow { drawn: f64, natural: (f64, f64) },
+}
+
+/// The scale change that showing an editor `at_w` points wide asks for,
+/// in a window drawn at `display` device pixels per point, for a plugin
+/// now drawn at `drawn`, `size` device pixels large and `natural_w`
+/// points wide at the display's scale.
+///
+/// - [`Scaling::Host`]: the plugin is told the display's scale times the
+///   placement's share of the natural width, when that is a usable
+///   scale it is not drawn at already.
+/// - [`Scaling::Plugin`]: the plugin is never told; when the display's
+///   scale moved (another monitor, a zoom) it has redrawn itself, so its
+///   pixels are that many points now.
+#[cfg(any(windows, test))]
+pub(crate) fn rescale(
+    scaling: Scaling,
+    display: f64,
+    at_w: f64,
+    natural_w: f64,
+    drawn: f64,
+    size: (f64, f64),
+) -> Rescale {
+    match scaling {
+        Scaling::Host => {
+            let fit = display * at_w / natural_w;
+            if fit.is_finite() && fit > 0.0 && fit != drawn {
+                Rescale::Ask(fit)
+            } else {
+                Rescale::Keep
+            }
+        }
+        Scaling::Plugin if display != drawn => Rescale::Follow {
+            drawn: display,
+            natural: (size.0 / display, size.1 / display),
+        },
+        Scaling::Plugin => Rescale::Keep,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_window_draws_at_its_pixels_over_its_points() {
+        assert_eq!(display_scale(1200, 800.0), Some(1.5));
+        assert_eq!(display_scale(0, 800.0), None, "minimised, or gone");
+        assert_eq!(display_scale(1200, 0.0), None, "no height in points");
+        assert_eq!(display_scale(1200, f64::NAN), None);
+        assert_eq!(display_scale(1200, -800.0), None);
+    }
+
+    #[test]
+    fn a_plugin_that_takes_a_scale_is_told_the_placements_share_of_its_natural_size() {
+        let host = |at_w, natural_w, drawn| {
+            rescale(Scaling::Host, 1.5, at_w, natural_w, drawn, (600.0, 450.0))
+        };
+        assert_eq!(
+            host(400.0, 400.0, 1.5),
+            Rescale::Keep,
+            "at its natural size"
+        );
+        assert_eq!(
+            host(200.0, 400.0, 1.5),
+            Rescale::Ask(0.75),
+            "placed at half its width, drawn at half the display's scale"
+        );
+        assert_eq!(host(200.0, 400.0, 0.75), Rescale::Keep, "already there");
+        assert_eq!(host(400.0, 400.0, 0.75), Rescale::Ask(1.5), "and back");
+        assert_eq!(host(0.0, 400.0, 1.5), Rescale::Keep, "no width: no scale");
+        assert_eq!(host(400.0, 0.0, 1.5), Rescale::Keep, "no natural size");
+        assert_eq!(host(f64::NAN, 400.0, 1.5), Rescale::Keep);
+    }
+
+    #[test]
+    fn a_plugin_that_keeps_its_own_scale_is_followed_when_the_display_changes() {
+        let plugin = |display, at_w, drawn| {
+            rescale(Scaling::Plugin, display, at_w, 400.0, drawn, (800.0, 600.0))
+        };
+        assert_eq!(plugin(1.0, 400.0, 1.0), Rescale::Keep);
+        assert_eq!(
+            plugin(1.0, 200.0, 1.0),
+            Rescale::Keep,
+            "a smaller placement cuts it; it is never told a scale"
+        );
+        assert_eq!(
+            plugin(2.0, 400.0, 1.0),
+            Rescale::Follow {
+                drawn: 2.0,
+                natural: (400.0, 300.0)
+            },
+            "moved to a display at twice the scale: its 800 × 600 pixels are 400 × 300 points"
+        );
+        assert_eq!(Scaling::of(true), Scaling::Host);
+        assert_eq!(Scaling::of(false), Scaling::Plugin);
+    }
 
     #[test]
     fn windows_are_placed_in_device_pixels_from_the_top_left() {
