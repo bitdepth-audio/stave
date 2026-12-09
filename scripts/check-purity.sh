@@ -35,6 +35,10 @@ ALLOWED=(
   # thread count and gathered by index (bit-identical on any count:
   # levenberg_marquardt::tests::threads_do_not_change_the_result).
   'crates/stave-measure/src/levenberg_marquardt.rs:std::thread'
+  # Whether the run blesses (STAVE_BLESS=1, refused under CI): the one
+  # switch of every test that holds a committed file, beside the sheets
+  # it governs. `hold` and the rest take it as an argument.
+  'crates/stave-measure/src/budget.rs:std::env'
   # Memoised bakes: a cache hit returns the image a miss would compute.
   'crates/stave-face/src/part.rs:RefCell'
   # Clip layers reused across clips (an allocation pool): a reused layer

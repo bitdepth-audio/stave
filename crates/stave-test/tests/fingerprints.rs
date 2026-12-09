@@ -18,8 +18,9 @@ use stave_dsp::primitives::filters::ladder::{Huovilainen, Stinchcombe};
 use stave_dsp::primitives::filters::sallen_key::SallenKey;
 use stave_dsp::units::{db, hz};
 use stave_dsp::{CurveStage, Oversampled2x, SmoothSat, Stage, Triode};
+use stave_measure::budget::blessing;
 use stave_test::characterise::fingerprint::{
-    blessing, path, pin_stage, pin_stage_from, pin_stage_with, stage_plan, Fingerprint,
+    path, pin_stage, pin_stage_from, pin_stage_with, stage_plan, Fingerprint,
 };
 use stave_test::characterise::kernels::KernelPlan;
 use stave_test::characterise::model::Ticker;

@@ -540,7 +540,7 @@ fn check(test: &str, measure: impl Fn(&str, f64, Mode) -> Measured) {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/aliasing_budgets")
         .join(format!("{test}.tsv"));
-    let bless = std::env::var_os("STAVE_BLESS").is_some();
+    let bless = budget::blessing();
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     let mut sheet = Sheet::parse(&text);
     let committed = sheet.clone();

@@ -23,10 +23,6 @@ use stave_test::characterise::kernels::KernelPlan;
 use stave_test::characterise::model::{knee, settle_seconds};
 use stave_test::characterise::{deck, Plan, Tier};
 
-fn bless() -> bool {
-    std::env::var_os("STAVE_BLESS").is_some()
-}
-
 /// Every committed plan is the one its circuit's input, knee and
 /// settling time give now (so a change to the suite or the plan builder
 /// shows as a stale plan); `STAVE_BLESS=1` re-derives knee and settling
@@ -39,7 +35,7 @@ fn plans_are_current() {
         let path = dir.join(format!("{}.plan", c.name));
         let committed = std::fs::read_to_string(&path).ok();
         let input = (c.input)();
-        if bless() {
+        if stave_measure::budget::blessing() {
             let deck = deck(c.name);
             let settle = c.settle.unwrap_or_else(|| settle_seconds(&deck, &input));
             let plan = if c.supply {

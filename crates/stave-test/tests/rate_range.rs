@@ -39,7 +39,6 @@ use std::sync::Mutex;
 use stave_measure::budget::{self, cell, decimals, hold, Rule, Sheet};
 use stave_measure::level::db;
 use stave_measure::spectrum::goertzel;
-use stave_test::golden;
 use stave_test::library::{library, Entry, Measure};
 
 struct Counting;
@@ -584,7 +583,7 @@ fn invariance(rates: &[f32], tier: Tier) {
             Ok(Some(x)) => x,
         };
         // Only T1's spread (every rate) is a record.
-        let bless = tier == Tier::T1 && golden::blessing();
+        let bless = tier == Tier::T1 && budget::blessing();
         if bless && !sheet.rows().any(|row| row[0] == e.name) {
             sheet.push(vec![e.name.clone(), "?".into(), "?".into(), "?".into()]);
         }

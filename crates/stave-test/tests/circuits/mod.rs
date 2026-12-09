@@ -9,7 +9,6 @@ use stave_measure::suite::levels::Knee;
 use stave_test::characterise::{
     Budget, Characterisation, Characterise, Check, Input, Measurement, Plan, Rates, Shipping, Tier,
 };
-use stave_test::golden;
 
 pub struct Circuit {
     pub name: &'static str,
@@ -440,7 +439,7 @@ pub fn run(case: &str, tier: Tier, c: Characterise) -> Characterisation {
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     let mut sheet = Sheet::parse(&text);
     let committed = sheet.clone();
-    let bless = golden::blessing();
+    let bless = budget::blessing();
     // A row's check, rates and cells (first, and second where it holds one).
     let read = |row: &[String]| {
         let bad = |what: &str| -> ! { panic!("{}: {what}: {row:?}", path.display()) };

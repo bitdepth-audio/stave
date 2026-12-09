@@ -13,15 +13,42 @@
 //! ?             no record yet: blessing writes it
 //! ```
 //!
-//! [`hold`] compares a measurement with its cell. Blessing (the caller's
-//! `STAVE_BLESS=1`) records a measurement only where that tightens the
-//! budget or the cell has none: a measurement over its budget fails,
-//! blessing or not. Loosening is an edit of the sheet — a hand-set
-//! budget, or the cell back to `?` and a bless — which its diff shows.
+//! [`hold`] compares a measurement with its cell. Blessing
+//! ([`blessing`]: `STAVE_BLESS=1`) records a measurement only where that
+//! tightens the budget or the cell has none: a measurement over its
+//! budget fails, blessing or not. Loosening is an edit of the sheet — a
+//! hand-set budget, or the cell back to `?` and a bless — which its diff
+//! shows.
 //!
-//! Pure: text in, text out; the test reads and writes the file.
+//! Pure but for [`blessing`], which reads the environment: text in, text
+//! out; the test reads and writes the file.
 
+use std::ffi::OsStr;
 use std::fmt;
+
+/// Whether this run blesses — rewrites the committed files (sheets,
+/// goldens, fingerprints, plans) its tests would otherwise hold:
+/// `STAVE_BLESS=1`, and no other value (`0`, empty and unset hold).
+///
+/// # Panics
+///
+/// With `STAVE_BLESS=1` under `CI`: a bless there passes every `?` and
+/// moved record and writes into a checkout nobody reads.
+pub fn blessing() -> bool {
+    blesses(
+        std::env::var_os("STAVE_BLESS").as_deref(),
+        std::env::var_os("CI").is_some(),
+    )
+    .unwrap_or_else(|refusal| panic!("{refusal}"))
+}
+
+/// [`blessing`] of `STAVE_BLESS`'s value, under CI or not.
+fn blesses(stave_bless: Option<&OsStr>, ci: bool) -> Result<bool, &'static str> {
+    match (stave_bless.is_some_and(|value| value == "1"), ci) {
+        (true, true) => Err("STAVE_BLESS=1 under CI: bless at a desk, and commit what it wrote"),
+        (bless, _) => Ok(bless),
+    }
+}
 
 /// How a column's records become budgets.
 #[derive(Copy, Clone)]
@@ -219,6 +246,17 @@ mod tests {
         round: |x| significant(x, 3),
         budget: |x| up_125(3.0 * x),
     };
+
+    #[test]
+    fn only_stave_bless_1_blesses_and_never_under_ci() {
+        let value = |v: &'static str| Some(OsStr::new(v));
+        assert_eq!(blesses(value("1"), false), Ok(true));
+        for held in [None, value("0"), value(""), value("true"), value("11")] {
+            assert_eq!(blesses(held, false), Ok(false), "{held:?}");
+            assert_eq!(blesses(held, true), Ok(false), "{held:?}");
+        }
+        assert!(blesses(value("1"), true).is_err());
+    }
 
     #[test]
     fn a_sheet_reads_back_as_written() {

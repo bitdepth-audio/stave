@@ -103,11 +103,6 @@ pub fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("golden")
 }
 
-/// Re-bless on purpose: `STAVE_BLESS=1`.
-pub fn blessing() -> bool {
-    std::env::var_os("STAVE_BLESS").is_some()
-}
-
 /// Numerical Recipes' LCG, as uniform in [−1, 1).
 fn lcg(state: &mut u32) -> f64 {
     *state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
@@ -477,7 +472,7 @@ impl Move {
 pub fn pin(case: &str, model: &str, mut tick: impl FnMut(f32) -> f32) {
     let output: Vec<f32> = stimulus().into_iter().map(&mut tick).collect();
     let now = Digest::of(case, model, &output);
-    if blessing() {
+    if stave_measure::budget::blessing() {
         now.write();
         return;
     }

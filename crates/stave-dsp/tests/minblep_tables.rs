@@ -5,13 +5,13 @@
 //! STAVE_BLESS=1 cargo test -p stave-dsp --test it minblep_tables::
 //! ```
 //!
-//! Without `STAVE_BLESS` it does nothing; the library's own
+//! Without `STAVE_BLESS=1` it does nothing; the library's own
 //! `tables_match_their_design` holds the committed tables to the design.
 
 #[test]
 #[cfg_attr(miri, ignore = "writes a file")]
 fn regenerate_when_blessing() {
-    if std::env::var_os("STAVE_BLESS").is_none() {
+    if !stave_measure::budget::blessing() {
         return;
     }
     let (step, ramp, delay, len) = stave_dsp::primitives::osc::__minblep_design();
