@@ -14,6 +14,8 @@ mod clips;
 mod crossfade;
 mod develop;
 #[cfg(test)]
+mod edits_test;
+#[cfg(test)]
 pub(crate) mod effects_test;
 mod export;
 mod history;
@@ -154,6 +156,41 @@ pub struct Studio {
     /// Inserts to reload at the next main-thread poll, each from a bundle
     /// (a development build) or from its installed plugin.
     reloads: Vec<(u32, Option<PathBuf>)>,
+    /// What the edits since the last [`test_trace`] did.
+    #[cfg(test)]
+    trace: Trace,
+}
+
+/// What edits did besides changing the session: the undo steps they
+/// recorded (`~` for one that joined the step before it), how often the
+/// session was marked unsaved, and what the engine was told, in order.
+#[cfg(test)]
+#[derive(Default)]
+struct Trace {
+    steps: Vec<&'static str>,
+    saves: usize,
+    engine: Vec<&'static str>,
+}
+
+/// The trace since the last call, as `steps|saves|engine` (see [`Trace`]).
+#[cfg(test)]
+pub fn test_trace(st: &Shared) -> String {
+    let t = std::mem::take(&mut lock(st).trace);
+    format!("{}|{}|{}", t.steps.join("+"), t.saves, t.engine.join(","))
+}
+
+impl Studio {
+    /// Note an undo step for the tests of what edits do (nothing outside them).
+    fn trace_step(&mut self, _label: &'static str) {
+        #[cfg(test)]
+        self.trace.steps.push(_label);
+    }
+
+    /// Note something told to the engine, likewise.
+    fn trace_engine(&mut self, _what: &'static str) {
+        #[cfg(test)]
+        self.trace.engine.push(_what);
+    }
 }
 
 pub type Shared = Arc<Mutex<Studio>>;
@@ -331,12 +368,18 @@ impl Studio {
             develop: Default::default(),
             builds: HashMap::new(),
             reloads: Vec::new(),
+            #[cfg(test)]
+            trace: Trace::default(),
         }
     }
 
     /// The session changed: it is unsaved until ⌘S, and the recovery
     /// journal catches up on the next poll (see `project.rs`).
     fn save(&mut self) {
+        #[cfg(test)]
+        {
+            self.trace.saves += 1;
+        }
         self.project.changed();
         self.notify();
     }
@@ -355,6 +398,7 @@ impl Studio {
 
     /// Recompile the engine graph from the session.
     fn rebuild(&mut self) {
+        self.trace_engine("graph");
         self.request_pitch();
         self.restore_insert_states();
         let io = self.io();
@@ -399,6 +443,7 @@ impl Studio {
     /// all of them).
     /// Push just these tracks' faders to the engine.
     fn push_track_faders(&mut self, ids: &[u32]) {
+        self.trace_engine("track faders");
         let solo = Solo::of(&self.session.tracks);
         let Some(rig) = self.rig.as_mut() else { return };
         for t in self.session.tracks.iter().filter(|t| ids.contains(&t.id)) {
@@ -418,6 +463,7 @@ impl Studio {
     /// changed reach the engine). If the command ring fills, the rest wait
     /// for the next poll.
     fn push_faders(&mut self) {
+        self.trace_engine("faders");
         self.dirty.clear(DirtyFlags::FADERS);
         let solo = Solo::of(&self.session.tracks);
         let returns: Vec<u32> = self

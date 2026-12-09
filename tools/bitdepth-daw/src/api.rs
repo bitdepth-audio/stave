@@ -1116,6 +1116,10 @@ mod tests {
 }
 
 #[cfg(test)]
+#[path = "api_edits_test.rs"]
+mod edit_tests;
+
+#[cfg(test)]
 mod routing_tests {
     use super::*;
 

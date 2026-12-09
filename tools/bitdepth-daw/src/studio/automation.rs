@@ -61,6 +61,7 @@ impl Studio {
 
     /// Hand the envelopes to the engine, plugin parameters' included.
     pub(super) fn publish(&mut self) {
+        self.trace_engine("lanes");
         let tracks = &self.session.tracks;
         if let Some(rig) = self.rig.as_mut() {
             rig.publish(tracks);

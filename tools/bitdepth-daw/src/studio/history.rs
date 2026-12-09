@@ -78,9 +78,11 @@ impl Studio {
         if let (Some(k), Some(last)) = (key, self.history.undo.last_mut()) {
             if last.key == Some(k) && last.at.elapsed() < GESTURE {
                 last.at = Instant::now();
+                self.trace_step("~");
                 return;
             }
         }
+        self.trace_step(label);
         let state = self.session.clone();
         let h = &mut self.history;
         h.redo.clear();
