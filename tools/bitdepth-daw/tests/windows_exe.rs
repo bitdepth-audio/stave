@@ -1,8 +1,10 @@
-//! The Windows executable as Explorer meets it (`build.rs`,
-//! `windows/resource.rs`, `src/console.rs`): Windows itself reads back the
-//! version information and finds the icon, the file is a GUI-subsystem
-//! program (double-clicking it opens no console window), and it still
-//! prints its usage to a caller that gave it a pipe.
+//! The Windows executable as Explorer and a terminal meet it
+//! (`build.rs`, `windows/resource.rs`, `src/console.rs`): Windows itself
+//! reads back the version information and makes the icon, the file is a
+//! GUI-subsystem program (double-clicking it opens no console window),
+//! it still prints its usage to a caller that gave it a pipe, and
+//! started in a console with no streams of its own it prints on that
+//! console (a console this test makes: no desktop is needed).
 //!
 //! `BLOOM_BIN` checks another binary (a packaged build) instead.
 
@@ -10,19 +12,33 @@
 
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
-use windows_sys::Win32::Foundation::FreeLibrary;
+use windows_sys::Win32::Foundation::{
+    CloseHandle, FreeLibrary, GENERIC_READ, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE,
+    WAIT_OBJECT_0,
+};
 use windows_sys::Win32::Graphics::Gdi::{DeleteObject, GetObjectW, BITMAP};
 use windows_sys::Win32::Storage::FileSystem::{
-    GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW, VS_FIXEDFILEINFO,
+    CreateFileW, GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW, FILE_SHARE_READ,
+    FILE_SHARE_WRITE, OPEN_EXISTING, VS_FIXEDFILEINFO,
+};
+use windows_sys::Win32::System::Console::{
+    AllocConsole, FreeConsole, GenerateConsoleCtrlEvent, GetConsoleScreenBufferInfo,
+    GetConsoleWindow, ReadConsoleOutputCharacterW, SetConsoleCtrlHandler,
+    CONSOLE_SCREEN_BUFFER_INFO, COORD, CTRL_C_EVENT,
 };
 use windows_sys::Win32::System::LibraryLoader::{
     FindResourceW, LoadLibraryExW, LoadResource, LockResource, SizeofResource,
     LOAD_LIBRARY_AS_DATAFILE,
 };
+use windows_sys::Win32::System::Threading::{
+    CreateProcessW, GetExitCodeProcess, TerminateProcess, WaitForSingleObject, PROCESS_INFORMATION,
+    STARTUPINFOW,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateIconFromResourceEx, DestroyIcon, GetIconInfo, LookupIconIdFromDirectoryEx, ICONINFO,
-    LR_DEFAULTCOLOR,
+    CreateIconFromResourceEx, DestroyIcon, GetIconInfo, LookupIconIdFromDirectoryEx, ShowWindow,
+    ICONINFO, LR_DEFAULTCOLOR, SW_HIDE,
 };
 
 fn bloom_bin() -> PathBuf {
@@ -227,4 +243,229 @@ fn it_is_a_gui_program_that_still_prints_to_a_pipe() {
         .unwrap();
     assert_eq!(bad.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&bad.stderr).contains("unknown command"));
+}
+
+/// A console of this process's own with nothing on it yet: what a
+/// terminal is to the programs started in it. (A window nobody sees in
+/// a session without a desktop; hidden at once where there is one.)
+struct Console {
+    screen: HANDLE,
+}
+
+impl Console {
+    fn new() -> Console {
+        let name = wide("CONOUT$".as_ref());
+        // SAFETY: this process leaves whatever console it had and makes
+        // its own; `name` is NUL-terminated; the handle is closed in
+        // `Drop`.
+        unsafe {
+            FreeConsole();
+            assert_ne!(
+                AllocConsole(),
+                0,
+                "this session gives a process no console: {}",
+                std::io::Error::last_os_error()
+            );
+            ShowWindow(GetConsoleWindow(), SW_HIDE);
+            let screen = CreateFileW(
+                name.as_ptr(),
+                GENERIC_READ | GENERIC_WRITE,
+                FILE_SHARE_READ | FILE_SHARE_WRITE,
+                std::ptr::null(),
+                OPEN_EXISTING,
+                0,
+                std::ptr::null_mut(),
+            );
+            assert_ne!(
+                screen,
+                INVALID_HANDLE_VALUE,
+                "{}",
+                std::io::Error::last_os_error()
+            );
+            Console { screen }
+        }
+    }
+
+    /// Everything printed on the console so far, a line per row.
+    fn text(&self) -> String {
+        // SAFETY: the console's screen buffer, open for reading; each
+        // row is read into a buffer as wide as the screen.
+        unsafe {
+            let mut info: CONSOLE_SCREEN_BUFFER_INFO = std::mem::zeroed();
+            assert_ne!(GetConsoleScreenBufferInfo(self.screen, &mut info), 0);
+            let mut row = vec![0u16; info.dwSize.X as usize];
+            let mut text = String::new();
+            for y in 0..=info.dwCursorPosition.Y {
+                let mut read = 0;
+                ReadConsoleOutputCharacterW(
+                    self.screen,
+                    row.as_mut_ptr(),
+                    row.len() as u32,
+                    COORD { X: 0, Y: y },
+                    &mut read,
+                );
+                text.push_str(String::from_utf16_lossy(&row[..read as usize]).trim_end());
+                text.push('\n');
+            }
+            text
+        }
+    }
+}
+
+impl Drop for Console {
+    fn drop(&mut self) {
+        // SAFETY: the handle `new` opened, and this process's console.
+        unsafe {
+            CloseHandle(self.screen);
+            FreeConsole();
+        }
+    }
+}
+
+/// A program started the way a terminal starts one: in this process's
+/// console, with no standard streams handed to it.
+struct Started(PROCESS_INFORMATION);
+
+impl Started {
+    fn new(exe: &Path, args: &str) -> Started {
+        let mut line = wide(format!("\"{}\" {args}", exe.display()).as_ref());
+        // SAFETY: a NUL-terminated, writable command line; a zeroed
+        // STARTUPINFOW of its own size asks for nothing (no standard
+        // handles, no window placement); the handles are closed in `Drop`.
+        unsafe {
+            let startup = STARTUPINFOW {
+                cb: size_of::<STARTUPINFOW>() as u32,
+                ..std::mem::zeroed()
+            };
+            let mut process: PROCESS_INFORMATION = std::mem::zeroed();
+            let made = CreateProcessW(
+                std::ptr::null(),
+                line.as_mut_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                0,
+                0,
+                std::ptr::null(),
+                std::ptr::null(),
+                &startup,
+                &mut process,
+            );
+            assert_ne!(made, 0, "{}", std::io::Error::last_os_error());
+            Started(process)
+        }
+    }
+
+    /// Its exit code, once it has ended within `limit`.
+    fn ended(&self, limit: Duration) -> Option<u32> {
+        // SAFETY: the live process handle this owns.
+        unsafe {
+            if WaitForSingleObject(self.0.hProcess, limit.as_millis() as u32) != WAIT_OBJECT_0 {
+                return None;
+            }
+            let mut code = 0;
+            assert_ne!(GetExitCodeProcess(self.0.hProcess, &mut code), 0);
+            Some(code)
+        }
+    }
+}
+
+impl Drop for Started {
+    fn drop(&mut self) {
+        // SAFETY: the handles `CreateProcessW` gave; a process that has
+        // ended is not harmed by being ended again.
+        unsafe {
+            TerminateProcess(self.0.hProcess, 1);
+            CloseHandle(self.0.hThread);
+            CloseHandle(self.0.hProcess);
+        }
+    }
+}
+
+/// This process sits out the Ctrl+C it sends its console.
+unsafe extern "system" fn sit_out(_event: u32) -> i32 {
+    1
+}
+
+#[test]
+fn started_from_a_console_it_prints_there_and_ctrl_c_ends_a_headless_run() {
+    let exe = bloom_bin();
+    let console = Console::new();
+    let minute = Duration::from_secs(60);
+
+    // A GUI program has no streams of its own: what it prints reaches
+    // the console only because it attaches to it (`console::attach`).
+    assert_eq!(Started::new(&exe, "--help").ended(minute), Some(0));
+    let text = console.text();
+    assert!(
+        text.contains("bitdepth open"),
+        "the console shows: {text:?}"
+    );
+    assert_eq!(Started::new(&exe, "nonsense").ended(minute), Some(1));
+    let text = console.text();
+    assert!(
+        text.contains("unknown command"),
+        "the console shows: {text:?}"
+    );
+    // cmd does not wait for a GUI program or keep its exit code;
+    // `start /wait` does both (what the README says to use): the exit
+    // code is cmd's errorlevel after it.
+    let waited = Started::new(
+        Path::new(&std::env::var("ComSpec").expect("ComSpec")),
+        &format!(
+            "/d /v:on /c start /wait \"\" \"{}\" devices --nonsense & exit !errorlevel!",
+            exe.display()
+        ),
+    );
+    assert_eq!(
+        waited.ended(minute),
+        Some(1),
+        "start /wait hands back the exit code"
+    );
+    let text = console.text();
+    assert!(
+        text.contains("unexpected argument"),
+        "the console shows: {text:?}"
+    );
+
+    // A headless run prints there too, and is one of the console's
+    // programs: Ctrl+C in that console ends it.
+    // (Ctrl+C handling is inherited: a test runner may start this
+    // process with it switched off, a terminal never does.)
+    // SAFETY: restores this process's default handling of Ctrl+C.
+    unsafe { SetConsoleCtrlHandler(None, 0) };
+    let scratch = std::env::temp_dir().join(format!("bloom-console-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&scratch);
+    let headless = Started::new(
+        &exe,
+        &format!(
+            "open --headless --no-audio --port 0 --profile \"{0}\\profile\" --project \"{0}\\project\"",
+            scratch.display()
+        ),
+    );
+    let began = Instant::now();
+    while bitdepth_daw::api::announced_port(&console.text()).is_none() {
+        assert_eq!(
+            headless.ended(Duration::from_millis(50)),
+            None,
+            "Bloom exited while starting; the console shows: {:?}",
+            console.text()
+        );
+        assert!(
+            began.elapsed() < minute,
+            "no announcement on the console: {:?}",
+            console.text()
+        );
+    }
+    // SAFETY: a handler that only returns; the event goes to every
+    // program attached to this process's console (group 0).
+    unsafe {
+        assert_ne!(SetConsoleCtrlHandler(Some(sit_out), 1), 0);
+        assert_ne!(GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0), 0);
+    }
+    let code = headless.ended(Duration::from_secs(10));
+    println!("after Ctrl+C the headless run ended with {code:?}");
+    assert!(
+        code.is_some(),
+        "Ctrl+C in its console did not end a headless Bloom"
+    );
 }

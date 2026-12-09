@@ -10,8 +10,9 @@
 //! * `bitdepth devices [--json]` — audio devices, defaults marked.
 //!
 //! On Windows this is a GUI-subsystem program (no console window when it
-//! is double-clicked) that prints to the terminal it was started from
-//! (`console.rs`).
+//! is double-clicked) that prints to the terminal it was started from;
+//! cmd and PowerShell do not wait for such a program (`console.rs` has
+//! what that means and how to wait).
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 

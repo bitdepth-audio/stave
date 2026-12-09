@@ -87,7 +87,15 @@ and checks the `Bloom.exe` inside end to end.
 
 `Bloom.exe` is a GUI program: double-clicking it opens no console
 window, and started from a terminal it prints there (`--help`,
-`devices`, a headless run) without the terminal waiting for it.
+`devices`, a headless run). cmd and PowerShell do not wait for a GUI
+program: the prompt returns at once, Bloom's output lands after it, and
+its exit code is not the shell's. To wait for it and get its exit code,
+start it with `start /wait Bloom.exe open --headless` in cmd (then
+`%errorlevel%`), or give it a pipe (`Bloom.exe --help | Out-Host` in
+PowerShell; a script or Git Bash does already). A headless run started
+from a terminal is still one of that terminal's programs: a Ctrl+C the
+terminal sends them ends it. Where the terminal keeps the key to itself,
+stop it with `taskkill /im Bloom.exe`.
 
 The MCP server builds the same way: `cargo build --release -p bloom-mcp`
 gives `target/release/bloom-mcp`.

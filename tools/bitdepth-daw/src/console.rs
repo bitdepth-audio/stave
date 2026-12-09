@@ -6,6 +6,16 @@
 //! file) are inherited either way and are left as they are. Elsewhere a
 //! program always has its caller's streams.
 //!
+//! What attaching does not change: cmd and PowerShell do not wait for a
+//! GUI-subsystem program. The prompt returns at once, what Bloom prints
+//! lands after it, and its exit code is not the shell's. A caller that
+//! needs either waits for it explicitly (`start /wait Bloom.exe …` in
+//! cmd, whose errorlevel is then Bloom's exit code) or gives it a pipe
+//! (a script, Git Bash, `Bloom.exe … | Out-Host` in PowerShell). An
+//! attached Bloom is one of the console's programs all the same: a
+//! Ctrl+C the console sends its programs ends it.
+//! `tests/windows_exe.rs` holds each of these to a real console.
+//!
 //! A console program such a process starts (curl, a build tool) would
 //! open a console window of its own: [`quiet`] starts it without one.
 
