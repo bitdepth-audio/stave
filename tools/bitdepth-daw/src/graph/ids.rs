@@ -152,6 +152,42 @@ mod tests {
     use crate::session::{Kind, Track};
     use bitdepth_engine::GraphDesc;
 
+    /// The live graph of `tracks` built over what `running` holds.
+    fn graph_of(
+        tracks: &[Track],
+        io: &IoSetup,
+        running: &HashSet<NodeId>,
+        ids: &mut Ids,
+        strips: Option<&mut HashMap<NodeId, crate::channel_strip::StripControl>>,
+    ) -> GraphDesc {
+        Build {
+            skip: &HashSet::new(),
+            tracks,
+            main_db: 0.0,
+            input_channels: 4,
+            output_channels: 4,
+            io,
+            round_trip: 0,
+            scan: None,
+            probing: false,
+            probe: None,
+            plugins: &mut HashMap::new(),
+            sample_rate: 48_000.0,
+            metronome: (false, 4, 4),
+            media: &Default::default(),
+            tempo: 120.0,
+            take: None,
+            playback: false,
+            running,
+            ids,
+            meters: &mut HashMap::new(),
+            lanes: &mut HashMap::new(),
+            strips,
+            taps: None,
+        }
+        .graph()
+    }
+
     /// The graph of one audio track with a hardware insert returning on
     /// `channels` after `latency` frames, built over what `running` holds.
     fn with_insert_return(
@@ -175,32 +211,49 @@ mod tests {
             ret: "Return".into(),
             latency,
         });
-        Build {
-            skip: &HashSet::new(),
-            tracks: &[t],
-            main_db: 0.0,
-            input_channels: 4,
-            output_channels: 4,
-            io: &io,
-            round_trip: 0,
-            scan: None,
-            probing: false,
-            probe: None,
-            plugins: &mut HashMap::new(),
-            sample_rate: 48_000.0,
-            metronome: (false, 4, 4),
-            media: &Default::default(),
-            tempo: 120.0,
-            take: None,
-            playback: false,
-            running,
-            ids,
-            meters: &mut HashMap::new(),
-            lanes: &mut HashMap::new(),
-            strips: None,
-            taps: None,
-        }
-        .graph()
+        graph_of(&[t], &io, running, ids, None)
+    }
+
+    /// A slider move reaches a running strip through its control, so the
+    /// live graph keeps a running strip only while the rig holds that
+    /// control; an offline render's graph plays whatever runs.
+    #[test]
+    fn a_live_strip_is_kept_only_with_the_control_that_sets_it() {
+        let mut t = Track::new(1, Kind::Audio, String::new());
+        t.strip.comp = true;
+        let io = IoSetup {
+            inputs: Vec::new(),
+            outputs: Vec::new(),
+            main: vec![0, 1],
+        };
+        let (mut ids, mut strips) = (Ids::default(), HashMap::new());
+        let fresh = |g: &GraphDesc| {
+            let strip = g.nodes.iter().find(|n| n.id == strip_node(1)).unwrap();
+            strip.processor.is_some()
+        };
+        let first = graph_of(
+            std::slice::from_ref(&t),
+            &io,
+            &HashSet::new(),
+            &mut ids,
+            Some(&mut strips),
+        );
+        assert!(fresh(&first) && strips.contains_key(&strip_node(1)));
+        let running: HashSet<NodeId> = first.nodes.iter().map(|n| n.id).collect();
+        let mut again = |strips: Option<&mut HashMap<NodeId, _>>| {
+            fresh(&graph_of(
+                std::slice::from_ref(&t),
+                &io,
+                &running,
+                &mut ids,
+                strips,
+            ))
+        };
+        assert!(!again(Some(&mut strips)), "set through its control");
+        assert!(!again(None), "an offline render plays the running strip");
+        strips.clear();
+        assert!(again(Some(&mut strips)), "nothing could set it: replaced");
+        assert!(strips.contains_key(&strip_node(1)));
     }
 
     /// Opening a session whose track 1 returns its insert on other

@@ -1,4 +1,5 @@
 //! Native channel EQ and stereo-linked dynamics. Neutral strips have no graph node.
+use bitdepth_engine::triple::{triple, ReadEnd, WriteEnd};
 use bitdepth_engine::{ProcessContext, Processor};
 use serde::{Deserialize, Serialize};
 use stave_dsp::effects::{
@@ -10,7 +11,7 @@ use stave_dsp::{
     Stage,
 };
 use std::sync::{
-    atomic::{fence, AtomicU32, AtomicU64, AtomicUsize, Ordering},
+    atomic::{AtomicU32, AtomicUsize, Ordering},
     Arc,
 };
 
@@ -64,110 +65,37 @@ impl Settings {
     }
 }
 
-/// Wait-free seqlock so slider moves update a live `Strip` without rebuilding the graph or tearing.
-pub struct StripControl {
-    version: AtomicU64,
-    eq_comp: AtomicU32,
-    bands: [AtomicU32; 6],
-    threshold: AtomicU32,
-    ratio: AtomicU32,
-    attack_ms: AtomicU32,
-    release_ms: AtomicU32,
-}
+/// The main-thread end of a running [`Strip`]: a slider move reaches the
+/// strip without rebuilding the graph. The strip takes the newest whole
+/// `Settings` at its next block (a triple buffer: neither side waits, and
+/// the strip never sees settings half written).
+pub struct StripControl(WriteEnd<Settings>);
 
 impl StripControl {
-    pub fn new(s: Settings) -> Self {
-        let c = Self {
-            // Even version = settled; odd = writer in progress.
-            version: AtomicU64::new(2),
-            eq_comp: AtomicU32::new(0),
-            bands: std::array::from_fn(|_| AtomicU32::new(0)),
-            threshold: AtomicU32::new(0),
-            ratio: AtomicU32::new(0),
-            attack_ms: AtomicU32::new(0),
-            release_ms: AtomicU32::new(0),
-        };
-        c.write_fields(s);
-        c
-    }
-
-    fn write_fields(&self, s: Settings) {
-        let flags = u32::from(s.eq) | (u32::from(s.comp) << 1);
-        self.eq_comp.store(flags, Ordering::Relaxed);
-        for (a, b) in self.bands.iter().zip(s.bands) {
-            a.store(b.to_bits(), Ordering::Relaxed);
-        }
-        self.threshold
-            .store(s.threshold.to_bits(), Ordering::Relaxed);
-        self.ratio.store(s.ratio.to_bits(), Ordering::Relaxed);
-        self.attack_ms
-            .store(s.attack_ms.to_bits(), Ordering::Relaxed);
-        self.release_ms
-            .store(s.release_ms.to_bits(), Ordering::Relaxed);
-    }
-
-    pub fn set(&self, s: Settings) {
-        self.version.fetch_add(1, Ordering::Release);
-        self.write_fields(s);
-        self.version.fetch_add(1, Ordering::Release);
-    }
-
-    /// Wait-free snapshot read on the RT thread; returns `None` if unchanged or a write is mid-flight.
-    fn try_read(&self, last_ver: u64) -> Option<(u64, Settings)> {
-        let v1 = self.version.load(Ordering::Acquire);
-        if v1 == last_ver || (v1 & 1) != 0 {
-            return None;
-        }
-        let flags = self.eq_comp.load(Ordering::Relaxed);
-        let s = Settings {
-            eq: (flags & 1) != 0,
-            comp: (flags & 2) != 0,
-            bands: std::array::from_fn(|i| f32::from_bits(self.bands[i].load(Ordering::Relaxed))),
-            threshold: f32::from_bits(self.threshold.load(Ordering::Relaxed)),
-            ratio: f32::from_bits(self.ratio.load(Ordering::Relaxed)),
-            attack_ms: f32::from_bits(self.attack_ms.load(Ordering::Relaxed)),
-            release_ms: f32::from_bits(self.release_ms.load(Ordering::Relaxed)),
-        };
-        fence(Ordering::Acquire);
-        if self.version.load(Ordering::Relaxed) != v1 {
-            return None;
-        }
-        Some((v1, s))
-    }
-
-    fn read_blocking_non_rt(&self) -> (u64, Settings) {
-        loop {
-            if let Some(got) = self.try_read(0) {
-                return got;
-            }
-            std::hint::spin_loop();
-        }
+    pub fn set(&mut self, s: Settings) {
+        *self.0.slot() = s;
+        self.0.publish();
     }
 }
 
 pub struct Strip {
-    control: Arc<StripControl>,
-    version: u64,
+    settings: ReadEnd<Settings>,
     eq_active: bool,
     comp_active: bool,
     eq: [MinimumPhase; 2],
     compressor: Compressor,
 }
 impl Strip {
-    pub fn new(s: Settings) -> Self {
-        Self::with_control(Arc::new(StripControl::new(s)))
-    }
-
-    pub fn with_control(control: Arc<StripControl>) -> Self {
+    /// A strip set to `s`, and the end that sets it while it runs.
+    pub fn new(s: Settings) -> (Self, StripControl) {
         let initial_bands: [Band; 6] = std::array::from_fn(|i| Band::Bell {
             frequency: hz(BANDS[i]),
             q: 1.0,
             gain: db(0.0),
         });
-        let (version, s) = control.read_blocking_non_rt();
+        let (write, settings) = triple([s; 3]);
         let mut strip = Self {
-            control,
-            version,
+            settings,
             eq_active: false,
             comp_active: false,
             eq: std::array::from_fn(|_| MinimumPhase::new(&initial_bands)),
@@ -181,7 +109,7 @@ impl Strip {
             ),
         };
         strip.configure(s);
-        strip
+        (strip, StripControl(write))
     }
 
     /// Update EQ & compressor in place with zero heap allocation.
@@ -224,8 +152,8 @@ impl Processor for Strip {
         self.compressor.prepare(rate as f32);
     }
     fn process(&mut self, cx: &mut ProcessContext) {
-        if let Some((ver, s)) = self.control.try_read(self.version) {
-            self.version = ver;
+        if self.settings.refresh() {
+            let s = *self.settings.get();
             self.configure(s);
         }
         if !self.eq_active && !self.comp_active {
@@ -472,6 +400,48 @@ impl Processor for MainLimiter {
                 (reduction > f32::from_bits(old)).then_some(reduction.to_bits())
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod control_tests {
+    use super::*;
+    use bitdepth_engine::{InlinePool, Transport};
+
+    /// Where a steady half-scale input settles at the strip's output.
+    fn settled(strip: &mut Strip) -> f32 {
+        let (input, mut l, mut r) = ([0.5f32; 64], [0.0f32; 64], [0.0f32; 64]);
+        for _ in 0..200 {
+            let mut outs: [&mut [f32]; 2] = [&mut l, &mut r];
+            strip.process(&mut ProcessContext {
+                inputs: &[&input, &input],
+                outputs: &mut outs,
+                frames: 64,
+                events: &[],
+                transport: Transport::default(),
+                pool: &InlinePool,
+            });
+        }
+        l[63]
+    }
+
+    #[test]
+    fn a_running_strip_takes_the_settings_its_control_set_last() {
+        let comp = |ratio| Settings {
+            comp: true,
+            threshold: -40.,
+            ratio,
+            ..Settings::default()
+        };
+        let (mut strip, mut control) = Strip::new(comp(1.));
+        strip.prepare(48_000., 64);
+        assert_eq!(settled(&mut strip), 0.5, "a ratio of 1 passes the signal");
+        control.set(comp(2.));
+        control.set(comp(20.));
+        let squeezed = settled(&mut strip);
+        assert!(squeezed < 0.02, "20:1 over a -40 dB threshold: {squeezed}");
+        control.set(comp(1.));
+        assert_eq!(settled(&mut strip), 0.5);
     }
 }
 

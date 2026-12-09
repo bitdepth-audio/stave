@@ -78,7 +78,7 @@ pub struct Build<'a> {
     /// for new faders.
     pub lanes: &'a mut HashMap<(NodeId, u8), LaneWriter>,
     /// Parameter-driven channel strip controls kept across rebuilds.
-    pub strips: Option<&'a mut HashMap<NodeId, Arc<crate::channel_strip::StripControl>>>,
+    pub strips: Option<&'a mut HashMap<NodeId, crate::channel_strip::StripControl>>,
     /// An offline render's taps: with them the graph records those points,
     /// and leaves out input monitoring and the metronome.
     pub taps: Option<&'a mut crate::export::Taps>,
@@ -354,21 +354,21 @@ impl Build<'_> {
             return from;
         }
         let id = node(track, 0x0c);
-        let ctrl = self.strips.as_deref_mut().map(|map| {
-            let entry = map
-                .entry(id)
-                .or_insert_with(|| Arc::new(crate::channel_strip::StripControl::new(s)));
-            entry.set(s);
-            entry.clone()
-        });
-        if self.running.contains(&id) {
+        let mut live = self.strips.as_deref_mut();
+        // The running strip stays and, in the live graph, takes the settings
+        // through its control (an offline render plays what is running).
+        let kept = self.running.contains(&id)
+            && live
+                .as_deref_mut()
+                .is_none_or(|map| map.get_mut(&id).map(|c| c.set(s)).is_some());
+        if kept {
             g.keep(id, 2, 2);
         } else {
-            let proc = match ctrl {
-                Some(c) => crate::channel_strip::Strip::with_control(c),
-                None => crate::channel_strip::Strip::new(s),
-            };
-            g.add_boxed(id, 2, 2, Some(Box::new(proc)));
+            let (strip, control) = crate::channel_strip::Strip::new(s);
+            if let Some(map) = live {
+                map.insert(id, control);
+            }
+            g.add_boxed(id, 2, 2, Some(Box::new(strip)));
         }
         g.connect(from, id);
         id

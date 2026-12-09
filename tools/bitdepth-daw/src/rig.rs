@@ -128,7 +128,7 @@ pub struct Rig {
     ids: graph::Ids,
     meters: HashMap<NodeId, Arc<PeakMeter>>,
     lanes: HashMap<(NodeId, u8), LaneWriter>,
-    strips: HashMap<NodeId, Arc<crate::channel_strip::StripControl>>,
+    strips: HashMap<NodeId, crate::channel_strip::StripControl>,
     /// A connection scan in progress.
     scan: Option<Arc<ScanReport>>,
     take: Option<Take>,
@@ -269,7 +269,7 @@ impl Rig {
     ) -> bool {
         let track = target.track_id().unwrap_or(0);
         let id = crate::graph::strip_node(track);
-        let Some(ctrl) = self.strips.get(&id) else {
+        let Some(ctrl) = self.strips.get_mut(&id) else {
             return false;
         };
         ctrl.set(s);
