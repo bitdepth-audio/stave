@@ -403,3 +403,49 @@ impl Kernel {
             .collect()
     }
 }
+
+#[cfg(test)]
+mod dedupe_proof {
+    use super::*;
+    use crate::kernel::sinc;
+
+    #[test]
+    fn the_shared_sinc_and_kaiser_against_the_inline_ones() {
+        for (from, to) in [
+            (48_000.0, 44_100.0),
+            (44_100.0, 48_000.0),
+            (96_000.0, 48_000.0),
+            (48_000.0, 96_000.0),
+            (44_100.0, 192_000.0),
+            (192_000.0, 44_100.0),
+        ] {
+            let old = Kernel::new(from, to);
+            let scale = (to / from).min(1.0);
+            let cutoff = 0.475 * scale;
+            let Window::Kaiser { beta } = Window::kaiser_for(Db::new(Kernel::ATTENUATION as f32))
+            else {
+                unreachable!()
+            };
+            let inv_i0 = 1.0 / bessel_i0(beta);
+            let (mut sinc_only, mut both) = ((0, 0.0f64), (0, 0.0f64));
+            let peak = old.table[0];
+            for (i, &a) in old.table.iter().enumerate() {
+                let t = i as f64 / Kernel::TABLE as f64;
+                let r = (t / old.half).min(1.0);
+                let b = sinc::ideal(cutoff, t) * bessel_i0(beta * (1.0 - r * r).sqrt()) * inv_i0;
+                if a.to_bits() != b.to_bits() {
+                    sinc_only = (sinc_only.0 + 1, sinc_only.1.max((a - b).abs()));
+                }
+                let c = sinc::ideal(cutoff, t) * sinc::kaiser(beta, t, old.half);
+                if a.to_bits() != c.to_bits() {
+                    both = (both.0 + 1, both.1.max((a - c).abs()));
+                }
+            }
+            println!(
+                "DEDUPE resample kernel {from}->{to}: {} points, peak {peak}; shared sinc alone {sinc_only:?}; shared sinc and Kaiser {both:?}",
+                old.table.len()
+            );
+            assert!(both.1 < 1e-12);
+        }
+    }
+}

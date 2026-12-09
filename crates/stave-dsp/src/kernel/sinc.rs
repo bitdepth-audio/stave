@@ -56,6 +56,41 @@ pub(crate) fn ideal(f: f64, k: f64) -> f64 {
     }
 }
 
+/// The Blackman window at offset `k` from the centre of a window of
+/// half-width `m` (`k ∈ [−m, m]`; the centre weighs 1):
+/// `0.42 − 0.5·cos(2πx) + 0.08·cos(4πx)` at `x = (k + m)/(2m)`.
+pub(crate) fn blackman(k: f64, m: f64) -> f64 {
+    let x = (k + m) / (2.0 * m);
+    0.42 - 0.5 * (TAU * x).cos() + 0.08 * (TAU * 2.0 * x).cos()
+}
+
+/// Fill `taps` (an even count, `2·half`) with the weights that read a
+/// signal `frac` of the way from one sample to the next: the ideal
+/// reconstruction `sinc(t)` at each tap's distance `t` from that point,
+/// truncated by `weight(t, half)` and scaled to unity DC gain. Tap `j`
+/// weighs the sample `j − (half − 1)` after the one the point follows.
+pub(crate) fn fractional(taps: &mut [f64], frac: f64, weight: impl Fn(f64, f64) -> f64) {
+    let half = (taps.len() / 2) as f64;
+    for (j, tap) in taps.iter_mut().enumerate() {
+        let t = (j as f64 - (half - 1.0)) - frac;
+        *tap = ideal(0.5, t) * weight(t, half);
+    }
+    let sum: f64 = taps.iter().sum();
+    for tap in taps {
+        *tap /= sum;
+    }
+}
+
+/// Fill `taps` with the true-peak interpolator of ITU-R BS.1770-4
+/// annex 2 for the point `fraction` of the way from one sample to the
+/// next: [`fractional`] weights under a Blackman window, `taps.len()/2`
+/// samples on each side of the point, oldest sample first. The limiter
+/// (`effects::dynamics::Limiter`) and `stave_measure`'s true-peak meter
+/// both reconstruct with it, so the one holds what the other reads.
+pub fn true_peak(taps: &mut [f64], fraction: f64) {
+    fractional(taps, fraction, blackman);
+}
+
 /// Fill `taps` with the `ideal` response (a function of the offset from
 /// the centre, `centre` its value there) truncated by `weight(k, m)`
 /// (`m` the half-width, `(len − 1)/2`) and scaled to unity gain at

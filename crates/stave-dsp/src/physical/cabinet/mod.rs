@@ -258,3 +258,31 @@ pub fn arrival(h: &[f32]) -> f64 {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod dedupe_proof {
+    use super::*;
+    use crate::kernel::sinc;
+
+    #[test]
+    fn the_shared_fractional_weights_against_the_cabinets() {
+        let (mut differing, mut worst, mut total) = (0, 0.0f64, 0);
+        for k in 1..10_000 {
+            let frac = f64::from(k) / 10_000.0;
+            let old = sinc_weights(frac);
+            let mut new = [0.0; 2 * SHIFT_HALF_WIDTH];
+            sinc::fractional(&mut new, frac, |t, half| sinc::kaiser(SHIFT_BETA, t, half));
+            for (a, b) in old.iter().zip(new) {
+                total += 1;
+                if a.to_bits() != b.to_bits() {
+                    differing += 1;
+                    worst = worst.max((a - b).abs());
+                }
+            }
+        }
+        println!(
+            "DEDUPE cabinet sinc_weights: {differing} of {total} taps differ, worst {worst:e}"
+        );
+        assert!(worst < 1e-12);
+    }
+}

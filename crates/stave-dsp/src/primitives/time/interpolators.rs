@@ -600,3 +600,61 @@ mod proofs {
         assert!((0.0..=1.0).contains(&t));
     }
 }
+
+#[cfg(test)]
+mod dedupe_proof {
+    use super::*;
+    use crate::kernel::sinc;
+
+    fn shared<const N: usize>(frac: f32) -> [f32; N] {
+        let mut wide = [0.0f64; N];
+        sinc::fractional(&mut wide, f64::from(frac), |t, half| {
+            sinc::kaiser(SINC_KAISER_BETA, t, half)
+        });
+        wide.map(|w| w as f32)
+    }
+
+    /// (taps that differ, the largest difference) over `fracs`.
+    fn compare<const N: usize>(fracs: impl Iterator<Item = f32>) -> (usize, f32) {
+        let (mut differing, mut worst) = (0, 0.0f32);
+        for frac in fracs {
+            let (old, new) = (Sinc::<N>::weights(frac), shared::<N>(frac));
+            for (a, b) in old.iter().zip(new) {
+                if a.to_bits() != b.to_bits() {
+                    differing += 1;
+                    worst = worst.max((a - b).abs());
+                }
+            }
+        }
+        (differing, worst)
+    }
+
+    fn report<const N: usize>() {
+        let table = || (0..=SINC_PHASES).map(|p| p as f32 / SINC_PHASES as f32);
+        let inner = || (1..SINC_PHASES).map(|p| p as f32 / SINC_PHASES as f32);
+        let mut state = 0x2545_f491u32;
+        let dense = (0..200_000).map(move |_| {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            (state >> 8) as f32 / (1u32 << 24) as f32
+        });
+        let tiny = (1..=140).map(|e| 2.0f32.powi(-e));
+        let (t, i, d, s) = (
+            compare::<N>(table()),
+            compare::<N>(inner()),
+            compare::<N>(dense),
+            compare::<N>(tiny),
+        );
+        println!("DEDUPE Sinc<{N}> table rows 0..=256: {t:?}; rows 1..=255: {i:?}; 200000 fractions: {d:?}; 2^-1..2^-140: {s:?}");
+        assert_eq!(i.0, 0, "Sinc<{N}> table rows between the ends");
+    }
+
+    #[test]
+    fn the_shared_fractional_weights_against_sinc() {
+        report::<4>();
+        report::<8>();
+        report::<16>();
+        report::<32>();
+    }
+}

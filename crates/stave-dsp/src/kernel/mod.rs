@@ -31,5 +31,5 @@ pub(crate) mod resample;
 pub(crate) mod ring;
 pub mod sequence;
 pub(crate) mod simd;
-pub(crate) mod sinc;
+pub mod sinc;
 pub mod voices;

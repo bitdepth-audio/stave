@@ -229,3 +229,31 @@ mod tests {
         assert!(tp >= db(f64::from(0.9f32)));
     }
 }
+
+#[cfg(test)]
+mod dedupe_proof {
+    use super::*;
+
+    #[test]
+    fn the_shared_true_peak_kernel_is_the_meters_bit_for_bit() {
+        for (oversampling, half_taps) in [(4, 16), (16, 32), (64, 256), (3, 5), (8, 1)] {
+            let meter = TruePeak {
+                oversampling,
+                half_taps,
+            };
+            for p in 1..oversampling {
+                let fraction = p as f64 / oversampling as f64;
+                let old = meter.kernel(fraction);
+                let mut new = vec![0.0; 2 * half_taps];
+                stave_dsp::kernel::sinc::true_peak(&mut new, fraction);
+                for (k, (a, b)) in old.iter().zip(&new).enumerate() {
+                    assert_eq!(
+                        a.to_bits(),
+                        b.to_bits(),
+                        "{oversampling}x {half_taps} taps, point {p} tap {k}: {a:e} vs {b:e}"
+                    );
+                }
+            }
+        }
+    }
+}

@@ -381,3 +381,21 @@ impl MinWindow {
         self.values[self.head].1
     }
 }
+
+#[cfg(test)]
+mod dedupe_proof {
+    use super::*;
+    use crate::kernel::sinc;
+
+    #[test]
+    fn the_shared_true_peak_kernel_is_the_limiters_bit_for_bit() {
+        let old = true_peak_kernels();
+        for (p, kernel) in old.iter().enumerate() {
+            let mut taps = [0.0f64; 2 * HALF_TAPS];
+            sinc::true_peak(&mut taps, (p + 1) as f64 / OVERSAMPLING as f64);
+            for (k, (a, b)) in kernel.iter().zip(taps).enumerate() {
+                assert_eq!(a.to_bits(), (b as f32).to_bits(), "fraction {p} tap {k}");
+            }
+        }
+    }
+}

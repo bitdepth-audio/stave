@@ -240,3 +240,38 @@ impl Stage for Playback {
         Tail::Samples(self.len as u32)
     }
 }
+
+#[cfg(test)]
+mod dedupe_proof {
+    use super::*;
+    use crate::primitives::spectral::Window;
+
+    #[test]
+    fn window_blackman_against_the_inline_ones() {
+        let (mut differing, mut worst, mut total) = (0, 0.0f64, 0);
+        let mut both = |a: f64, b: f64| {
+            total += 1;
+            if a.to_bits() != b.to_bits() {
+                differing += 1;
+                worst = worst.max((a - b).abs());
+            }
+        };
+        for n in (3..4_000).step_by(2) {
+            // Linear phase and the spacing loss: the symmetric window.
+            let symmetric = Window::Blackman.symmetric(n);
+            for (j, w) in symmetric.iter().enumerate() {
+                both(blackman(j, n), *w);
+            }
+            // Minimum phase: the decaying half of a window twice as long.
+            let m = (2 * n - 1) as f64 / 2.0;
+            for j in 0..n {
+                both(
+                    blackman(n + j, 2 * n),
+                    Window::Blackman.at((n + j) as f64 - m, m),
+                );
+            }
+        }
+        println!("DEDUPE tape Blackman: {differing} of {total} points differ, worst {worst:e}");
+        assert!(worst < 1e-12);
+    }
+}

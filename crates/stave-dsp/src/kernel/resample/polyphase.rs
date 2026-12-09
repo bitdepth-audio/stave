@@ -257,3 +257,42 @@ mod proofs {
         }
     }
 }
+
+#[cfg(test)]
+mod dedupe_proof {
+    use super::*;
+
+    #[test]
+    fn the_shared_kaiser_against_the_inline_one() {
+        let (mut differing, mut worst, mut total) = (0, 0.0f64, 0);
+        for p in 2..=8 {
+            for r in [1, 2, 4, 8, 16] {
+                let old = design(p, r);
+                let (pass, stop) = edges(r);
+                let rate = (p * r) as f64;
+                let cutoff = 0.5 * (pass + stop) / rate;
+                let len = old.len();
+                let m = ((len - 1) / 2) as f64;
+                let mut new: Vec<f64> = (0..len)
+                    .map(|i| {
+                        let k = i as f64 - m;
+                        sinc::ideal(cutoff, k) * sinc::kaiser(HB_BETA, k, m)
+                    })
+                    .collect();
+                let dc: f64 = new.iter().sum();
+                for t in &mut new {
+                    *t /= dc;
+                }
+                for (a, b) in old.iter().zip(new) {
+                    total += 1;
+                    if a.to_bits() != b.to_bits() {
+                        differing += 1;
+                        worst = worst.max((a - b).abs());
+                    }
+                }
+            }
+        }
+        println!("DEDUPE polyphase design: {differing} of {total} taps differ, worst {worst:e}");
+        assert!(worst < 1e-12);
+    }
+}
