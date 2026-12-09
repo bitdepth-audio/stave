@@ -64,3 +64,9 @@ cargo run --locked -p bitdepth-coreaudio --example loopback -- \
 echo "--- the engine on the device, and what its threads got for realtime priority"
 cargo nextest run --locked --profile ci -p bitdepth-engine --run-ignored ignored-only \
   --no-capture -E 'test(/^hardware_host(_realtime)?::/)'
+
+# Last, since it takes the sink away.
+echo "--- a device that goes away: the stream gives up the host's stream"
+BITDEPTH_TEST_UNPLUG='pactl unload-module module-null-sink' \
+  cargo nextest run --locked --profile ci -p bitdepth-engine --run-ignored ignored-only \
+  --no-capture -E 'test(=hardware_host::a_lost_device_ends_the_host_stream_while_the_stream_is_still_held)'
