@@ -612,44 +612,240 @@ fn check(test: &str, measure: impl Fn(&str, f64, Mode) -> Measured) {
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
-/// A test per sheet, named for it.
-macro_rules! sheets {
-    ($($measure:ident: $($test:ident),+;)+) => {$($(
-        #[test]
-        #[cfg_attr(miri, ignore)]
-        fn $test() {
-            check(stringify!($test), $measure);
-        }
-    )+)+};
+// A test per sheet, named for it, each written out: the model catalogue
+// (tools/docsite) links a stage to the test that verifies it by finding
+// its `fn` here.
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn nonlinear_stages_hold_their_alias_budgets() {
+    check("nonlinear_stages_hold_their_alias_budgets", measure_stage);
 }
 
-sheets! {
-    measure_stage: nonlinear_stages_hold_their_alias_budgets;
-    measure_oscillator: oscillators_hold_their_alias_budgets;
-    measure_circuit:
-        wdf_diode_clipper_plain_44k_holds_its_alias_budgets,
-        wdf_diode_clipper_adaa_44k_holds_its_alias_budgets,
-        wdf_diode_clipper_plain_48k_holds_its_alias_budgets,
-        wdf_diode_clipper_adaa_48k_holds_its_alias_budgets,
-        dk_diode_clipper_plain_44k_holds_its_alias_budgets,
-        dk_diode_clipper_adaa_44k_holds_its_alias_budgets,
-        dk_diode_clipper_plain_48k_holds_its_alias_budgets,
-        dk_diode_clipper_adaa_48k_holds_its_alias_budgets,
-        dk_opamp_clipper_plain_44k_holds_its_alias_budgets,
-        dk_opamp_clipper_adaa_44k_holds_its_alias_budgets,
-        dk_opamp_clipper_plain_48k_holds_its_alias_budgets,
-        dk_opamp_clipper_adaa_48k_holds_its_alias_budgets,
-        dk_common_cathode_plain_44k_holds_its_alias_budgets,
-        dk_common_cathode_adaa_44k_holds_its_alias_budgets,
-        dk_common_cathode_plain_48k_holds_its_alias_budgets,
-        dk_common_cathode_adaa_48k_holds_its_alias_budgets,
-        dk_fuzz_face_plain_44k_holds_its_alias_budgets,
-        dk_fuzz_face_adaa_44k_holds_its_alias_budgets,
-        dk_fuzz_face_plain_48k_holds_its_alias_budgets,
-        dk_fuzz_face_adaa_48k_holds_its_alias_budgets,
-        dk_tube_screamer_plain_44k_holds_its_alias_budgets,
-        dk_tube_screamer_adaa_44k_holds_its_alias_budgets,
-        dk_tube_screamer_plain_48k_holds_its_alias_budgets,
-        dk_tube_screamer_adaa_48k_holds_its_alias_budgets;
-    measure_learned: learned_stages_hold_their_alias_budgets;
+#[test]
+#[cfg_attr(miri, ignore)]
+fn oscillators_hold_their_alias_budgets() {
+    check("oscillators_hold_their_alias_budgets", measure_oscillator);
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn wdf_diode_clipper_plain_44k_holds_its_alias_budgets() {
+    check(
+        "wdf_diode_clipper_plain_44k_holds_its_alias_budgets",
+        measure_circuit,
+    );
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn wdf_diode_clipper_adaa_44k_holds_its_alias_budgets() {
+    check(
+        "wdf_diode_clipper_adaa_44k_holds_its_alias_budgets",
+        measure_circuit,
+    );
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn wdf_diode_clipper_plain_48k_holds_its_alias_budgets() {
+    check(
+        "wdf_diode_clipper_plain_48k_holds_its_alias_budgets",
+        measure_circuit,
+    );
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn wdf_diode_clipper_adaa_48k_holds_its_alias_budgets() {
+    check(
+        "wdf_diode_clipper_adaa_48k_holds_its_alias_budgets",
+        measure_circuit,
+    );
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn dk_diode_clipper_plain_44k_holds_its_alias_budgets() {
+    check(
+        "dk_diode_clipper_plain_44k_holds_its_alias_budgets",
+        measure_circuit,
+    );
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn dk_diode_clipper_adaa_44k_holds_its_alias_budgets() {
+    check(
+        "dk_diode_clipper_adaa_44k_holds_its_alias_budgets",
+        measure_circuit,
+    );
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn dk_diode_clipper_plain_48k_holds_its_alias_budgets() {
+    check(
+        "dk_diode_clipper_plain_48k_holds_its_alias_budgets",
+        measure_circuit,
+    );
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn dk_diode_clipper_adaa_48k_holds_its_alias_budgets() {
+    check(
+        "dk_diode_clipper_adaa_48k_holds_its_alias_budgets",
+        measure_circuit,
+    );
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn dk_opamp_clipper_plain_44k_holds_its_alias_budgets() {
+    check(
+        "dk_opamp_clipper_plain_44k_holds_its_alias_budgets",
+        measure_circuit,
+    );
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn dk_opamp_clipper_adaa_44k_holds_its_alias_budgets() {
+    check(
+        "dk_opamp_clipper_adaa_44k_holds_its_alias_budgets",
+        measure_circuit,
+    );
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn dk_opamp_clipper_plain_48k_holds_its_alias_budgets() {
+    check(
+        "dk_opamp_clipper_plain_48k_holds_its_alias_budgets",
+        measure_circuit,
+    );
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn dk_opamp_clipper_adaa_48k_holds_its_alias_budgets() {
+    check(
+        "dk_opamp_clipper_adaa_48k_holds_its_alias_budgets",
+        measure_circuit,
+    );
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn dk_common_cathode_plain_44k_holds_its_alias_budgets() {
+    check(
+        "dk_common_cathode_plain_44k_holds_its_alias_budgets",
+        measure_circuit,
+    );
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn dk_common_cathode_adaa_44k_holds_its_alias_budgets() {
+    check(
+        "dk_common_cathode_adaa_44k_holds_its_alias_budgets",
+        measure_circuit,
+    );
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn dk_common_cathode_plain_48k_holds_its_alias_budgets() {
+    check(
+        "dk_common_cathode_plain_48k_holds_its_alias_budgets",
+        measure_circuit,
+    );
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn dk_common_cathode_adaa_48k_holds_its_alias_budgets() {
+    check(
+        "dk_common_cathode_adaa_48k_holds_its_alias_budgets",
+        measure_circuit,
+    );
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn dk_fuzz_face_plain_44k_holds_its_alias_budgets() {
+    check(
+        "dk_fuzz_face_plain_44k_holds_its_alias_budgets",
+        measure_circuit,
+    );
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn dk_fuzz_face_adaa_44k_holds_its_alias_budgets() {
+    check(
+        "dk_fuzz_face_adaa_44k_holds_its_alias_budgets",
+        measure_circuit,
+    );
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn dk_fuzz_face_plain_48k_holds_its_alias_budgets() {
+    check(
+        "dk_fuzz_face_plain_48k_holds_its_alias_budgets",
+        measure_circuit,
+    );
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn dk_fuzz_face_adaa_48k_holds_its_alias_budgets() {
+    check(
+        "dk_fuzz_face_adaa_48k_holds_its_alias_budgets",
+        measure_circuit,
+    );
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn dk_tube_screamer_plain_44k_holds_its_alias_budgets() {
+    check(
+        "dk_tube_screamer_plain_44k_holds_its_alias_budgets",
+        measure_circuit,
+    );
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn dk_tube_screamer_adaa_44k_holds_its_alias_budgets() {
+    check(
+        "dk_tube_screamer_adaa_44k_holds_its_alias_budgets",
+        measure_circuit,
+    );
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn dk_tube_screamer_plain_48k_holds_its_alias_budgets() {
+    check(
+        "dk_tube_screamer_plain_48k_holds_its_alias_budgets",
+        measure_circuit,
+    );
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn dk_tube_screamer_adaa_48k_holds_its_alias_budgets() {
+    check(
+        "dk_tube_screamer_adaa_48k_holds_its_alias_budgets",
+        measure_circuit,
+    );
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn learned_stages_hold_their_alias_budgets() {
+    check("learned_stages_hold_their_alias_budgets", measure_learned);
 }
