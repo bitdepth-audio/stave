@@ -23,7 +23,23 @@ pub fn read<R: Read + Seek>(r: &mut R) -> Result<Audio, Error> {
     })
 }
 
-/// Write `channels` (at least one, of equal lengths) to `w` as a WAV of
+/// How many channels `channels` are and how many frames each holds, where
+/// a WAV can hold them: at least one channel, at most a header's count,
+/// all of one length. [`write`] refuses the rest; a caller that makes a
+/// file to write into asks first.
+pub fn shape(channels: &[impl AsRef<[f32]>]) -> Result<(u16, usize), Error> {
+    let lengths: Vec<usize> = channels.iter().map(|c| c.as_ref().len()).collect();
+    if lengths.windows(2).any(|w| w[0] != w[1]) {
+        return Err(Error::MismatchedChannelLengths { lengths });
+    }
+    let count = u16::try_from(channels.len()).ok().filter(|c| *c > 0);
+    let count = count.ok_or(Error::TooManyChannels {
+        channels: channels.len(),
+    })?;
+    Ok((count, lengths[0]))
+}
+
+/// Write `channels` (a [`shape`] a WAV holds) to `w` as a WAV of
 /// `sample`s at `rate`.
 pub fn write<W: Write>(
     w: &mut W,
@@ -31,19 +47,12 @@ pub fn write<W: Write>(
     sample: Sample,
     channels: &[impl AsRef<[f32]>],
 ) -> Result<(), Error> {
-    let lengths: Vec<usize> = channels.iter().map(|c| c.as_ref().len()).collect();
-    if lengths.windows(2).any(|w| w[0] != w[1]) {
-        return Err(Error::MismatchedChannelLengths { lengths });
-    }
-    let count = u16::try_from(channels.len()).ok().filter(|c| *c > 0);
+    let (count, frames) = shape(channels)?;
     let format = Format {
         rate,
-        channels: count.ok_or(Error::TooManyChannels {
-            channels: channels.len(),
-        })?,
+        channels: count,
         sample,
     };
-    let frames = lengths[0];
     w.write_all(&format.header(Some(frames as u64))?)?;
     let mut bytes = Vec::with_capacity(PIECE.min(frames) * format.frame_bytes());
     for from in (0..frames).step_by(PIECE) {

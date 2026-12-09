@@ -54,7 +54,7 @@ pub struct Streamed {
 
 impl Streamed {
     fn chunk_len(&self) -> usize {
-        self.layout.channels * CHUNK
+        self.layout.channels() * CHUNK
     }
 
     /// Read chunk `k` from the file.
@@ -138,7 +138,7 @@ impl Audio {
 
     /// The file `layout` describes, streamed.
     pub fn streamed(layout: Layout) -> Arc<Audio> {
-        let n = layout.frames.div_ceil(CHUNK as u64) as usize;
+        let n = layout.header.frames.div_ceil(CHUNK as u64) as usize;
         let slots = (0..n)
             .map(|_| Slot {
                 ptr: AtomicPtr::new(std::ptr::null_mut()),
@@ -146,8 +146,8 @@ impl Audio {
             })
             .collect();
         let a = Arc::new(Audio {
-            channels: layout.channels,
-            frames: layout.frames,
+            channels: layout.channels(),
+            frames: layout.header.frames,
             samples: Samples::Streamed(Streamed { layout, slots }),
         });
         streamer()
@@ -498,7 +498,7 @@ fn run(s: &'static Streamer) {
                 let Samples::Streamed(st) = &audio.samples else {
                     continue;
                 };
-                let ahead = (AHEAD_S * f64::from(st.layout.rate)) as u64;
+                let ahead = (AHEAD_S * f64::from(st.layout.header.format.rate)) as u64;
                 for &(at, _) in &windows {
                     let (a, b) = (at.max(*start), (at + ahead).min(start + len));
                     if a >= b {
@@ -604,17 +604,9 @@ mod tests {
 
     fn wav(path: &std::path::Path, frames: usize) -> Vec<f32> {
         let data: Vec<f32> = (0..frames).map(|i| (i as f32 * 0.001).sin()).collect();
-        let spec = hound::WavSpec {
-            channels: 1,
-            sample_rate: 48_000,
-            bits_per_sample: 32,
-            sample_format: hound::SampleFormat::Float,
-        };
-        let mut w = hound::WavWriter::create(path, spec).unwrap();
-        for x in &data {
-            w.write_sample(*x).unwrap();
-        }
-        w.finalize().unwrap();
+        let mut file = Vec::new();
+        stave_wav::write(&mut file, 48_000, stave_wav::Sample::F32, &[&data]).unwrap();
+        std::fs::write(path, file).unwrap();
         data
     }
 

@@ -413,10 +413,10 @@ checksum = "349f9b6a179ed607305526ca489b34ad0a41aed5f7980fa90eb03160b69598fb"
 name = "bitdepth-capture"
 version = "0.5.0"
 dependencies = [
- "hound",
  "serde",
  "serde_json",
  "stave-dsp",
+ "stave-wav",
 ]
 
 [[package]]
@@ -447,7 +447,6 @@ dependencies = [
  "bitdepth-update",
  "eframe",
  "getrandom 0.2.17",
- "hound",
  "js-sys",
  "libc",
  "objc2 0.6.4",
@@ -459,6 +458,7 @@ dependencies = [
  "stave-dsp",
  "stave-host",
  "stave-measure",
+ "stave-wav",
  "symphonia",
  "wasm-bindgen",
  "wasm-bindgen-futures",
@@ -1793,12 +1793,6 @@ checksum = "589533453244b0995c858700322199b2becb13b627df2851f64a2775d024abcf"
 dependencies = [
  "windows-sys 0.59.0",
 ]
-
-[[package]]
-name = "hound"
-version = "3.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "62adaabb884c94955b19907d60019f4e145d091c75345379e70d1ee696f7854f"
 
 [[package]]
 name = "icrate"
@@ -3435,7 +3429,6 @@ dependencies = [
  "clack-host",
  "clap-sys",
  "crossbeam-queue",
- "hound",
  "libc",
  "serde",
  "serde_json",
@@ -3448,6 +3441,7 @@ dependencies = [
  "stave-telemetry",
  "stave-tilt-vst3",
  "stave-vst3-sys",
+ "stave-wav",
  "thiserror 2.0.18",
 ]
 

@@ -64,7 +64,7 @@ pub type Library = HashMap<String, Arc<Media>>;
 /// Open `file` in `dir` (its header only: the samples stream as they play).
 pub fn load(dir: &Path, file: &str) -> Result<Arc<Media>, String> {
     let layout = file::Layout::open(&dir.join(file)).map_err(|e| format!("{file}: {e}"))?;
-    let (rate, frames) = (layout.rate, layout.frames);
+    let (rate, frames) = (layout.header.format.rate, layout.header.frames);
     let spans = layout.spans.clone().map(Arc::from);
     Ok(Arc::new(Media {
         seconds: frames as f64 / f64::from(rate),

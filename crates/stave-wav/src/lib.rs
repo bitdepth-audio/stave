@@ -14,7 +14,7 @@
 //! Header   a file's format, length and chunks, parsed; its frames read
 //!          in pieces (seeking, into the caller's buffers)
 //! read     a whole file as an Audio
-//! write    channels as a whole file
+//! write    channels as a whole file (shape: whether a file holds them)
 //! ```
 //!
 //! ```
@@ -39,7 +39,7 @@ mod format;
 mod header;
 mod sample;
 
-pub use audio::{read, write, Audio};
+pub use audio::{read, shape, write, Audio};
 pub use error::Error;
 pub use format::{Format, HEADER};
 pub use header::{Chunk, Header};

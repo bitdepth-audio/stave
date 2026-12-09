@@ -28,6 +28,7 @@ required-features = ["sd3-native-tests"]
 [dependencies]
 stave-dsp = { path = "../../crates/stave-dsp" }
 stave-measure = { path = "../../crates/stave-measure" }
+stave-wav = { path = "../../crates/stave-wav" }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 bitdepth-engine = { path = "../../crates/bitdepth-engine", default-features = false }
@@ -70,7 +71,5 @@ objc2-app-kit = { version = "0.3", default-features = false, features = ["std", 
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Threading"] }
 
 [dev-dependencies]
-# Writing test WAVs in every sample format.
-hound = "3"
 # The sequencer's blocks never allocate (tests/sequencer_blocks.rs).
 assert_no_alloc = "1.1"
