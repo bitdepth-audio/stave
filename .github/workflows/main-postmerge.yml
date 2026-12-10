@@ -51,6 +51,10 @@ jobs:
           key: kani-0.68.0-${{ runner.os }}
       - if: steps.kani-cache.outputs.cache-hit != 'true'
         run: cargo install --locked kani-verifier@0.68.0 && cargo kani setup
+      # bitdepth-engine's default driver opens ALSA through cpal on Linux:
+      # its build needs the library's headers, as in platforms.yml.
+      - if: matrix.crate == 'bitdepth-engine'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libasound2-dev
       - run: scripts/kani.sh -p ${{ matrix.crate }} --harness ${{ matrix.harness }}
 
   fuzz:
