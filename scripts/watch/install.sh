@@ -17,14 +17,12 @@ if [[ "${1:-}" == --remove ]]; then
 fi
 mkdir -p "$BIN" "$HOME/Library/LaunchAgents"
 cp "$HERE/nightly.sh" "$HERE/issues.py" "$BIN/"
-slots=""
-for h in 1 2 3 4 5; do
-  for m in 0 30; do
-    slots+="    <dict><key>Hour</key><integer>$h</integer><key>Minute</key><integer>$m</integer></dict>"$'\n'
-  done
-done
-awk -v home="$HOME" -v script="$BIN/nightly.sh" -v slots="${slots%$'\n'}" '
-  /@SLOTS@/ { print slots; next }
+awk -v home="$HOME" -v script="$BIN/nightly.sh" '
+  /@SLOTS@/ {
+    for (h = 1; h <= 5; h++) for (m = 0; m <= 30; m += 30)
+      printf "    <dict><key>Hour</key><integer>%d</integer><key>Minute</key><integer>%d</integer></dict>\n", h, m
+    next
+  }
   { gsub("@HOME@", home); gsub("@SCRIPT@", script); print }
 ' "$HERE/$LABEL.plist" > "$PLIST"
 plutil -lint "$PLIST" >/dev/null
