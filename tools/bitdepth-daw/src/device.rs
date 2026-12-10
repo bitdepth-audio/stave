@@ -146,7 +146,7 @@ impl Device {
     pub fn open(choice: &DeviceChoice) -> Result<(Device, EngineHandle), String> {
         let workers = crate::cores::Cores::of_this_machine().workers();
         let exec = if workers > 1 {
-            ExecMode::Auto { workers }
+            ExecMode::Parallel { workers }
         } else {
             ExecMode::Serial
         };
