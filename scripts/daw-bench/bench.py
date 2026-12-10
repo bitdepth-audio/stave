@@ -10,6 +10,7 @@ Measures both DAWs with the exact same kernel-level macOS Mach/libproc profiler
 (total CPU%, RT audio threads CPU%, hottest single RT thread CPU%, main/UI thread CPU%,
 idle CPU%, physical memory footprint, RSS, thread count, context switches/s, wakeups/s,
 project load time), plus Bloom's internal CoreAudio callback utilization (/api/perf).
+At the end, verdict.py gives every dimension's direction against the run before.
 """
 
 import argparse
@@ -687,6 +688,8 @@ def main() -> None:
         json.dump(results, f, indent=2)
     log(f"Saved results to {out_json}")
     print_comparison_table(results)
+    # Every dimension's direction against the run before this one.
+    subprocess.run([sys.executable, os.path.join(SCRIPT_DIR, "verdict.py"), out_json], check=False)
 
 
 if __name__ == "__main__":
