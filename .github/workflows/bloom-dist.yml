@@ -1,0 +1,99 @@
+# Bloom's Windows and Linux downloads, built on GitHub's runners with the
+# Bitdepth plugins inside, each checked as a customer gets it (Bloom's
+# headless tests run against the packaged program: a project saved,
+# reopened and rendered, a plugin scanned and heard, the shipped plugins
+# installed, found and hosted), and uploaded as this run's artifacts.
+#
+# Linux is built on the oldest Ubuntu LTS runner GitHub offers: the glibc
+# it links against is the oldest a customer can have; the job prints the
+# one the binaries need and the README in the tarball states it.
+#
+# Run by hand only (Actions → bloom-dist → Run workflow); it is no
+# pull request's check.
+name: bloom-dist
+
+on:
+  workflow_dispatch:
+    inputs:
+      # bloom-open-source holds 26 of the 28 plugins the Mac app carries
+      # (not Alnico or Fracture); main holds 19 and Splinter's samples are
+      # not in git, so main does not build.
+      plugins-ref:
+        description: The bitdepth-audio/stave-plugins branch, tag or commit whose plugins ship
+        default: bloom-open-source
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+defaults:
+  run:
+    shell: bash
+    working-directory: stave
+
+jobs:
+  dist:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux, os: ubuntu-22.04 }
+          - { name: windows, os: windows-2022 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { path: stave }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: bitdepth-audio/stave-plugins
+          ref: ${{ inputs.plugins-ref }}
+          path: stave-plugins
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libasound2-dev desktop-file-utils
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: |
+            stave -> target
+            stave-plugins -> target
+      - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+        with: { tool: nextest@0.9.148 }
+
+      - name: Build the Linux tarball
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p build
+          scripts/ship/linux-tar.sh --plugins ../stave-plugins | tee build/dist.log
+          echo "DIST=$(tail -1 build/dist.log)" >> "$GITHUB_ENV"
+      - name: Check the Linux tarball as a customer unpacks it
+        if: runner.os == 'Linux'
+        run: |
+          fresh=$(mktemp -d)
+          tar -C "$fresh" -xzf "$DIST"
+          dir=$(echo "$fresh"/Bloom-*)
+          desktop-file-validate "$dir/bloom.desktop"
+          grep -m1 'glibc' "$dir/README"
+          ls "$dir" "$dir/Plugins/VST3" "$dir/Plugins/CLAP"
+          BLOOM_BIN="$dir/bloom" cargo nextest run --locked --profile ci -p bitdepth-daw --test headless
+
+      - name: Build the Windows zip
+        if: runner.os == 'Windows'
+        run: |
+          mkdir -p build
+          scripts/ship/windows-zip.sh --plugins ../stave-plugins | tee build/dist.log
+          echo "DIST=$(tail -1 build/dist.log)" >> "$GITHUB_ENV"
+      # The runner has no audio device: the headless tests only.
+      - name: Check the Windows zip as a customer unzips it
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: scripts/ship/windows-verify.ps1 -Zip $env:DIST -NoDevice
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bloom-${{ matrix.name }}
+          path: stave/${{ env.DIST }}
+          if-no-files-found: error
