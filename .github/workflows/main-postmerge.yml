@@ -131,7 +131,7 @@ jobs:
     # tables — the grid of levels and frequencies, IMD, bursts —
     # oversampled and at 44.1, 48 and 96 kHz, in four nextest partitions,
     # and the piano's ANMR sweep (one test, about seven minutes, its
-    # circuits on par_map) in a job of its own.
+    # circuits on `stave_measure::par::map`) in a job of its own.
     # Reference freshness is checked separately in references.yml.
     name: characterise (T1 ${{ matrix.part }})
     timeout-minutes: 15

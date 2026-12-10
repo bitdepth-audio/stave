@@ -26,11 +26,10 @@
 //! that no longer fails is itself a failure.
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Mutex;
 
 use stave_dsp::Tail;
 use stave_measure::latency::impulse_latency;
+use stave_measure::par;
 use stave_test::library::{library, Entry};
 
 const RATE: f32 = 48_000.0;
@@ -304,33 +303,18 @@ fn broken(entry: &Entry) -> Vec<(Law, String)> {
 #[test]
 fn every_stage_keeps_the_laws() {
     let entries = library();
-    // Each thread takes the next entry: the long tails sit together in
-    // the list, and a share of it apiece would leave one thread with them.
-    let next = AtomicUsize::new(0);
-    let done = Mutex::new((0..entries.len()).map(|_| None).collect::<Vec<_>>());
-    std::thread::scope(|scope| {
-        for _ in 0..stave_test::threads().max(1) {
-            scope.spawn(|| {
-                while let Some((i, e)) = Some(next.fetch_add(1, Ordering::Relaxed))
-                    .and_then(|i| Some((i, entries.get(i)?)))
-                {
-                    let r = catch_unwind(AssertUnwindSafe(|| broken(e))).map_err(|p| {
-                        p.downcast_ref::<String>()
-                            .cloned()
-                            .or_else(|| p.downcast_ref::<&str>().map(|s| (*s).to_string()))
-                            .unwrap_or_else(|| "a panic".into())
-                    });
-                    done.lock().unwrap()[i] = Some(r);
-                }
-            });
-        }
-    });
-    let results: Vec<Result<Vec<(Law, String)>, String>> = done
-        .into_inner()
-        .unwrap()
-        .into_iter()
-        .map(|r| r.expect("every entry ran"))
-        .collect();
+    // Each thread takes the next entry (`par::map`): the long tails sit
+    // together in the list, and a share of it apiece would leave one
+    // thread with them.
+    let results: Vec<Result<Vec<(Law, String)>, String>> =
+        par::map(par::threads(), &entries, |e| {
+            catch_unwind(AssertUnwindSafe(|| broken(e))).map_err(|p| {
+                p.downcast_ref::<String>()
+                    .cloned()
+                    .or_else(|| p.downcast_ref::<&str>().map(|s| (*s).to_string()))
+                    .unwrap_or_else(|| "a panic".into())
+            })
+        });
 
     let exempt = |name: &str, law: Law| EXEMPT.iter().any(|&(n, l, _)| n == name && l == law);
     let mut failures = Vec::new();

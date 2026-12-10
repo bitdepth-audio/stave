@@ -16,7 +16,7 @@
 //! margin; where the block model fails a check the circuit passes, the
 //! row is a FINDING — the case where block models fall short.
 //!
-//! Each test runs on its own thread (libtest's); nothing here spawns.
+//! Each circuit's capture and fits run on [`par::threads`].
 
 use stave_dsp::learned::block::{
     Linear, Nonlinearity, ParallelHammerstein, Section, WienerHammerstein,
@@ -27,6 +27,7 @@ use stave_measure::identify::hammerstein;
 use stave_measure::identify::periodic::{resample, steady_state, Records};
 use stave_measure::identify::wiener_hammerstein::{self as wh, Structure};
 use stave_measure::identify::Validation;
+use stave_measure::par;
 use stave_measure::suite::sweep::Sweep;
 use stave_measure::suite::Complex;
 use stave_test::characterise::model::circuit;
@@ -382,7 +383,7 @@ fn measure(name: &str) -> Measured {
     capture.bursts_db = vec![-20.0, -6.0, 0.0, 6.0, 12.0];
     let netlist = deck(name);
     let input = plan.input.clone();
-    let m = capture.run(4, move || {
+    let m = capture.run(4, par::threads(), move || {
         let mut c = circuit(&netlist, &input, 4.0 * RATE);
         Box::new(move |x| c.tick_f64(x))
     });
@@ -523,13 +524,23 @@ struct Expect {
 fn circuit_case(name: &str, expect: &Expect) {
     let measured = measure(name);
     let m = &measured.m;
-    let fit = wh::fit(&m.records, &wh::Options::default()).expect("a W-H fit");
+    let fit = wh::fit(
+        &m.records,
+        &wh::Options {
+            threads: par::threads(),
+            ..wh::Options::default()
+        },
+    )
+    .expect("a W-H fit");
     let ph = hammerstein::fit(
         &m.sweep,
         RATE,
         &m.sweep_input,
         &m.sweep_output,
-        &hammerstein::Options::default(),
+        &hammerstein::Options {
+            threads: par::threads(),
+            ..hammerstein::Options::default()
+        },
     )
     .expect("a Hammerstein fit");
     let re_knee = |rms: f64| {

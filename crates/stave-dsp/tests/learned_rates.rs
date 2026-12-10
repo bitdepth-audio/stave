@@ -33,6 +33,7 @@
 
 use stave_dsp::learned::{nam, Gru, RatePolicy};
 use stave_dsp::Stage;
+use stave_measure::par;
 
 const TRAINED: f32 = 48_000.0;
 const GRID_HZ: f64 = 100.0;
@@ -198,18 +199,72 @@ fn snr(host: &[f64], host_rate: f32, reference: &[f64], tone: f64) -> (f64, f64)
     (db(signal, error), db(h_signal, h_error))
 }
 
-/// The worse tone's (SNR, SNRH) for one network, rate and policy.
-fn measure(name: &str, rate: f32, policy: RatePolicy) -> (f64, f64) {
+/// One network's run: at `rate` under `policy`, driven by `tone`.
+#[derive(Copy, Clone, PartialEq)]
+struct Run {
+    network: &'static str,
+    policy: RatePolicy,
+    rate: f32,
+    tone: f64,
+}
+
+/// Every run's steady period, on [`par::threads`]: each network's
+/// trained-rate reference once per tone, and each row's host run under
+/// each of `policies` per tone.
+fn periods(policies: &[RatePolicy]) -> Vec<(Run, (Vec<f64>, f64))> {
+    let mut runs: Vec<Run> = Vec::new();
+    let mut add = |network, policy, rate| {
+        for &tone in &TONES_HZ {
+            let run = Run {
+                network,
+                policy,
+                rate,
+                tone,
+            };
+            if !runs.contains(&run) {
+                runs.push(run);
+            }
+        }
+    };
+    for r in ROWS {
+        add(r.network, RatePolicy::Strict, TRAINED);
+        for &policy in policies {
+            add(r.network, policy, r.rate);
+        }
+    }
+    let periods = par::map(par::threads(), &runs, |r| {
+        period(r.network, r.policy, r.rate, r.tone)
+    });
+    runs.into_iter().zip(periods).collect()
+}
+
+/// The worse tone's (SNR, SNRH) for one network, rate and policy, from
+/// the [`periods`].
+fn measure(
+    periods: &[(Run, (Vec<f64>, f64))],
+    network: &'static str,
+    rate: f32,
+    policy: RatePolicy,
+) -> (f64, f64) {
+    let of = |policy, rate, tone| {
+        let run = Run {
+            network,
+            policy,
+            rate,
+            tone,
+        };
+        &periods.iter().find(|(r, _)| *r == run).expect("a run").1
+    };
     TONES_HZ
         .iter()
         .map(|&tone| {
-            let (reference, steady_ref) = period(name, RatePolicy::Strict, TRAINED, tone);
-            let (host, steady) = period(name, policy, rate, tone);
+            let (reference, steady_ref) = of(RatePolicy::Strict, TRAINED, tone);
+            let (host, steady) = of(policy, rate, tone);
             assert!(
-                steady_ref < 1e-4 && steady < 1e-4,
-                "{name} at {rate} Hz, {tone} Hz: not periodic ({steady_ref:e}, {steady:e})"
+                *steady_ref < 1e-4 && *steady < 1e-4,
+                "{network} at {rate} Hz, {tone} Hz: not periodic ({steady_ref:e}, {steady:e})"
             );
-            snr(&host, rate, &reference, tone)
+            snr(host, rate, reference, tone)
         })
         .fold((f64::INFINITY, f64::INFINITY), |(a, b), (s, h)| {
             (a.min(s), b.min(h))
@@ -219,10 +274,11 @@ fn measure(name: &str, rate: f32, policy: RatePolicy) -> (f64, f64) {
 #[test]
 #[cfg_attr(miri, ignore)]
 fn recurrent_networks_run_at_any_rate() {
+    let periods = periods(&[RatePolicy::Interpolated, RatePolicy::Any]);
     let mut failures = Vec::new();
     for r in ROWS {
-        let (snr, snrh) = measure(r.network, r.rate, RatePolicy::Interpolated);
-        let (_, any_snrh) = measure(r.network, r.rate, RatePolicy::Any);
+        let (snr, snrh) = measure(&periods, r.network, r.rate, RatePolicy::Interpolated);
+        let (_, any_snrh) = measure(&periods, r.network, r.rate, RatePolicy::Any);
         println!(
             "{:<22} {:>5.1} kHz  SNRH {:>6.1} dB (budget {:>5.1}, recorded {:>6.1})  SNR {:>6.1} (recorded {:>6.1})  Any: SNRH {:>6.1} (recorded {:>6.1})",
             r.network,

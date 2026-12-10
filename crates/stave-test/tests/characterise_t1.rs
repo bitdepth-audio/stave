@@ -12,7 +12,8 @@
 #[allow(dead_code)]
 mod circuits;
 
-use circuits::{model, par_map, piano_anmr, run, shipping, CIRCUITS};
+use circuits::{model, piano_anmr, run, shipping, CIRCUITS};
+use stave_measure::par;
 use stave_measure::perceptual::nmr::AUDIBLE_ANMR_DB;
 use stave_test::characterise::model::knee;
 use stave_test::characterise::{deck, Plan, Tier};
@@ -171,7 +172,7 @@ fn piano(classics: bool) {
         .iter()
         .filter(|c| !c.supply && c.classic.is_some() == classics)
         .collect();
-    let results: Vec<(&str, f64, f64, f64)> = par_map(&circuits, |c| {
+    let results: Vec<(&str, f64, f64, f64)> = par::map(par::threads(), &circuits, |c| {
         let config = shipping(c.name);
         let worst = |offset: f64| piano_anmr(c.name, rate, config, offset);
         let (a12, hz12) = worst(12.0);
@@ -290,7 +291,7 @@ fn null_on_program_material() {
     }
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("spice");
     let jobs: Vec<&circuits::Circuit> = CIRCUITS.iter().filter(|c| !c.supply).collect();
-    let lines: Vec<String> = par_map(&jobs, |c| {
+    let lines: Vec<String> = par::map(par::threads(), &jobs, |c| {
         let plan = Plan::parse(&std::fs::read_to_string(dir.join(format!("{}.plan", c.name))).unwrap()).unwrap();
         let deck = circuits::netlist(c.name);
         let s = shipping(c.name);

@@ -5,37 +5,26 @@
 //! and noise from a tenth to ten times each deck's hot level. An input
 //! libFuzzer breaks a rule with (`fuzz/solvers/fuzz_targets/solvers.rs`)
 //! becomes a test here, its case read with `Case::from_bytes`; none has
-//! been found yet. Cases run on `stave_test::threads()`.
+//! been found yet. Cases run on `par::map`.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Mutex;
-
+use stave_measure::par;
 use stave_test::solver_fuzz::{run, Case, Failure, Report, DECKS};
 
 /// Seeded cases a CI run takes: every deck about ten times.
 const CORPUS: u64 = 288;
 
-/// Run `cases` in parallel; every failure, and each case's report.
+/// Run `cases` on [`par::threads`]; every failure, and each case's
+/// report, in case order.
 fn run_all(cases: &[Case]) -> (Vec<Failure>, Vec<(Case, Report)>) {
-    let next = AtomicUsize::new(0);
-    let failures = Mutex::new(Vec::new());
-    let reports = Mutex::new(Vec::new());
-    std::thread::scope(|s| {
-        for _ in 0..stave_test::threads().min(cases.len()).max(1) {
-            s.spawn(|| loop {
-                let i = next.fetch_add(1, Ordering::Relaxed);
-                let Some(case) = cases.get(i) else { break };
-                match run(case) {
-                    Ok(r) => reports.lock().unwrap().push((*case, r)),
-                    Err(f) => failures.lock().unwrap().push(*f),
-                }
-            });
+    let mut failures = Vec::new();
+    let mut reports = Vec::new();
+    for (case, r) in cases.iter().zip(par::map(par::threads(), cases, run)) {
+        match r {
+            Ok(r) => reports.push((*case, r)),
+            Err(f) => failures.push(*f),
         }
-    });
-    (
-        failures.into_inner().unwrap(),
-        reports.into_inner().unwrap(),
-    )
+    }
+    (failures, reports)
 }
 
 #[test]

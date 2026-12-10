@@ -960,7 +960,7 @@ other references; a model with a capture is held to it within budget.
   request the decks unchanged since a passing check (`--stamps`), and
   runs T1 in four nextest partitions, the piano sweep and the classics' own job
   (`characterise classics (T1)`, `characterise_t1 classics::`);
-  the piano sweeps run on `par_map`, held to `RAYON_NUM_THREADS`.
+  the piano sweeps run on `stave_measure::par::map`, held to `RAYON_NUM_THREADS`.
 
 ### P — profiling and performance
 

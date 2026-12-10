@@ -119,7 +119,7 @@ fn shipping_rate_report() {
         })
         .flat_map(|c| configurations(c.name).into_iter().map(move |s| (c, s)))
         .collect();
-    let rows = circuits::par_map(&cases, |&(c, config)| {
+    let rows = stave_measure::par::map(stave_measure::par::threads(), &cases, |&(c, config)| {
         let shipped = Some(shipping(c.name));
         let label = config.map_or("1×, midpoint".to_string(), |s| s.to_string());
         let (characterise, m) = match config {
@@ -187,11 +187,12 @@ fn anmr_report() {
         })
         .flat_map(|c| configs.iter().map(move |&s| (c, s)))
         .collect();
-    let rows: Vec<String> = circuits::par_map(&cases, |&(c, s)| {
-        let (a12, _) = piano_anmr(c.name, 44_100.0, s, 12.0);
-        let (a20, hz) = piano_anmr(c.name, 44_100.0, s, 20.0);
-        format!("| {} | {s} | {a12:.1} | {a20:.1} | {hz:.0} |", c.name)
-    });
+    let rows: Vec<String> =
+        stave_measure::par::map(stave_measure::par::threads(), &cases, |&(c, s)| {
+            let (a12, _) = piano_anmr(c.name, 44_100.0, s, 12.0);
+            let (a20, hz) = piano_anmr(c.name, 44_100.0, s, 20.0);
+            format!("| {} | {s} | {a12:.1} | {a20:.1} | {hz:.0} |", c.name)
+        });
     println!("| circuit | shipping | ANMR +12 dB | ANMR +20 dB | worst +20 at Hz |\n|---|---|---|---|---|");
     for r in rows {
         println!("{r}");

@@ -35,7 +35,7 @@ fn ab763() -> Parts {
 
 fn bench() -> Bench {
     Bench {
-        threads: stave_test::threads(),
+        threads: stave_measure::par::threads(),
         ..Bench::default()
     }
 }

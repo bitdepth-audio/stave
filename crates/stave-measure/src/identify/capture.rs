@@ -330,47 +330,75 @@ impl Capture {
     /// segment is band-limit interpolated up to it and the response
     /// brought back down — the anti-aliased measurement a perfect
     /// interface would make. Factor 1 runs the system as a plugin runs.
+    /// Each multisine record and each segment is its own system's run, on
+    /// up to `threads` threads (the result never depends on how many).
     pub fn run(
         &self,
         factor: usize,
-        mut make: impl FnMut() -> Box<dyn FnMut(f64) -> f64>,
+        threads: usize,
+        make: impl Fn() -> Box<dyn FnMut(f64) -> f64> + Sync,
     ) -> Measurements {
         assert!(
             factor.is_power_of_two(),
             "oversampling factor {factor} is not a power of two"
         );
+        // Not a period: the program is zero-padded to one so the
+        // band-limited interpolation does not wrap its end onto its start.
+        let program = self.program.as_ref().map(|p| {
+            let mut x = p.samples.clone();
+            x.resize((2 * p.samples.len()).next_power_of_two(), 0.0);
+            x
+        });
+        let mut jobs: Vec<Job> = self
+            .levels_db
+            .iter()
+            .flat_map(|&db| (1..=self.realisations).map(move |seed| Job::Multisine(db, seed)))
+            .collect();
+        jobs.push(Job::Once(self.sweep_samples(self.rate)));
+        jobs.push(Job::Once(self.bursts(self.rate)));
+        jobs.extend(program.map(Job::Once));
+        let done = crate::par::map(threads, &jobs, |job| match job {
+            Job::Multisine(db, seed) => {
+                let rms = self.rms(*db);
+                let input = multisine(
+                    self.period,
+                    self.rate,
+                    self.low_hz,
+                    self.high_hz,
+                    rms,
+                    *seed,
+                );
+                let output = oversampled(factor, self.settle, &make)(&input);
+                (input, output)
+            }
+            Job::Once(x) => {
+                let up = resample(x, x.len() * factor);
+                let mut tick = make();
+                let out = steady_state(&mut *tick, &up, 0);
+                (resample(&up, x.len()), resample(&out, x.len()))
+            }
+        });
         let mut records = Vec::new();
-        {
-            let mut system = oversampled(factor, self.settle, &mut make);
-            for &db in &self.levels_db {
-                let rms = self.rms(db);
-                for seed in 1..=self.realisations {
-                    let input =
-                        multisine(self.period, self.rate, self.low_hz, self.high_hz, rms, seed);
-                    let output = system(&input);
-                    records.push(Record { input, output, rms });
-                }
+        let mut segments = Vec::new();
+        for (job, (input, output)) in jobs.iter().zip(done) {
+            match job {
+                Job::Multisine(db, _) => records.push(Record {
+                    input,
+                    output,
+                    rms: self.rms(*db),
+                }),
+                Job::Once(_) => segments.push((input, output)),
             }
         }
-        let mut once = |x: &[f64]| {
-            let up = resample(x, x.len() * factor);
-            let mut tick = make();
-            let out = steady_state(&mut *tick, &up, 0);
-            (resample(&up, x.len()), resample(&out, x.len()))
-        };
-        let (sweep_input, sweep_output) = once(&self.sweep_samples(self.rate));
-        let (bursts_input, bursts_output) = once(&self.bursts(self.rate));
-        let (program_input, program_output) = match &self.program {
-            // Not a period: zero-padded to one so the band-limited
-            // interpolation does not wrap its end onto its start.
-            Some(p) => {
+        let mut segments = segments.into_iter();
+        let (sweep_input, sweep_output) = segments.next().expect("the sweep");
+        let (bursts_input, bursts_output) = segments.next().expect("the bursts");
+        let (program_input, program_output) = match (&self.program, segments.next()) {
+            (Some(p), Some((i, o))) => {
                 let n = p.samples.len();
-                let mut x = p.samples.clone();
-                x.resize((2 * n).next_power_of_two(), 0.0);
-                let (i, o) = once(&x);
                 (i[..n].to_vec(), o[..n].to_vec())
             }
-            None => (Vec::new(), Vec::new()),
+            _ => (Vec::new(), Vec::new()),
         };
         Measurements {
             records: Records {
@@ -471,6 +499,13 @@ impl Capture {
     }
 }
 
+/// One independent run of [`Capture::run`]: a multisine record (its
+/// level in dB re the reference, and its seed), or a segment run once.
+enum Job {
+    Multisine(f64, u64),
+    Once(Vec<f64>),
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -519,7 +554,7 @@ mod tests {
         assert!(worst < 1e-15, "{worst}");
         assert!(c.read(&rec[..rec.len() / 2], lag).is_err());
         // Run directly: the program comes back through the system too.
-        let direct = c.run(2, || Box::new(|x: f64| 0.5 * x));
+        let direct = c.run(2, 2, || Box::new(|x: f64| 0.5 * x));
         let worst = direct
             .program_input
             .iter()
