@@ -34,6 +34,7 @@ use core::fmt::Debug;
 use core::ops::{Add, Mul, Neg, Sub};
 
 use crate::kernel::simd::Lanes;
+use stave_simd::{Body, Level};
 
 /// Butterflies a radix-4 pass computes at once: one 128-bit register a
 /// part in `f32`, two in `f64`.
@@ -176,6 +177,33 @@ impl<T: FftFloat> Mul for Complex<T> {
     }
 }
 
+/// One of [`Fft`]'s transforms, as its [`Level`] runs it.
+struct Transform<'a, T> {
+    fft: &'a Fft<T>,
+    work: Work<'a, T>,
+}
+
+enum Work<'a, T> {
+    Forward(&'a mut [Complex<T>]),
+    Inverse(&'a mut [Complex<T>]),
+    ForwardReal(&'a [T], &'a mut [Complex<T>]),
+    InverseReal(&'a mut [Complex<T>], &'a mut [T]),
+}
+
+impl<T: FftFloat> Body for Transform<'_, T> {
+    type Output = ();
+    #[inline(always)]
+    fn run(self) {
+        let fft = self.fft;
+        match self.work {
+            Work::Forward(data) => fft.forward_here(data),
+            Work::Inverse(data) => fft.inverse_here(data),
+            Work::ForwardReal(input, spectrum) => fft.forward_real_here(input, spectrum),
+            Work::InverseReal(spectrum, output) => fft.inverse_real_here(spectrum, output),
+        }
+    }
+}
+
 /// `i` reversed in its low `bits` bits (the decimation-in-time order).
 #[inline]
 pub(crate) fn reverse_bits(i: usize, bits: u32) -> usize {
@@ -269,6 +297,9 @@ pub struct Fft<T> {
     /// The real transform's post-processing twiddles `e^(−2πi·k/len)`
     /// for `k ≤ len/4`.
     real: Vec<Complex<T>>,
+    /// The instruction set the transforms run at, found at planning
+    /// (which allocates, so never on the audio thread).
+    level: Level,
 }
 
 impl<T: FftFloat> Fft<T> {
@@ -306,7 +337,19 @@ impl<T: FftFloat> Fft<T> {
             rev,
             stages,
             real,
+            level: Level::detect(),
         }
+    }
+
+    /// The instruction set the transforms run at (found at planning).
+    pub(crate) fn level(&self) -> Level {
+        self.level
+    }
+
+    /// Run at `level` (a test comparing levels).
+    #[cfg(test)]
+    pub(crate) fn set_level(&mut self, level: Level) {
+        self.level = level;
     }
 
     /// The planned length, in points (complex) or samples (real).
@@ -330,6 +373,14 @@ impl<T: FftFloat> Fft<T> {
     ///
     /// If `data.len()` is not the planned length.
     pub fn forward(&self, data: &mut [Complex<T>]) {
+        self.level.run(Transform {
+            fft: self,
+            work: Work::Forward(data),
+        });
+    }
+
+    #[inline(always)]
+    fn forward_here(&self, data: &mut [Complex<T>]) {
         assert_eq!(data.len(), self.len, "Fft::forward: wrong length");
         self.transform::<false>(data, self.bits);
     }
@@ -341,6 +392,14 @@ impl<T: FftFloat> Fft<T> {
     ///
     /// If `data.len()` is not the planned length.
     pub fn inverse(&self, data: &mut [Complex<T>]) {
+        self.level.run(Transform {
+            fft: self,
+            work: Work::Inverse(data),
+        });
+    }
+
+    #[inline(always)]
+    fn inverse_here(&self, data: &mut [Complex<T>]) {
         assert_eq!(data.len(), self.len, "Fft::inverse: wrong length");
         self.transform::<true>(data, self.bits);
     }
@@ -352,6 +411,14 @@ impl<T: FftFloat> Fft<T> {
     ///
     /// If either slice has the wrong length.
     pub fn forward_real(&self, input: &[T], spectrum: &mut [Complex<T>]) {
+        self.level.run(Transform {
+            fft: self,
+            work: Work::ForwardReal(input, spectrum),
+        });
+    }
+
+    #[inline(always)]
+    fn forward_real_here(&self, input: &[T], spectrum: &mut [Complex<T>]) {
         let n = self.len;
         assert_eq!(input.len(), n, "Fft::forward_real: wrong input length");
         assert_eq!(spectrum.len(), n / 2 + 1, "Fft::forward_real: wrong bins");
@@ -387,6 +454,14 @@ impl<T: FftFloat> Fft<T> {
     ///
     /// If either slice has the wrong length.
     pub fn inverse_real(&self, spectrum: &mut [Complex<T>], output: &mut [T]) {
+        self.level.run(Transform {
+            fft: self,
+            work: Work::InverseReal(spectrum, output),
+        });
+    }
+
+    #[inline(always)]
+    fn inverse_real_here(&self, spectrum: &mut [Complex<T>], output: &mut [T]) {
         let n = self.len;
         assert_eq!(output.len(), n, "Fft::inverse_real: wrong output length");
         assert_eq!(spectrum.len(), n / 2 + 1, "Fft::inverse_real: wrong bins");
@@ -414,6 +489,7 @@ impl<T: FftFloat> Fft<T> {
     }
 
     /// The transform of `2^bits` points (`bits ≤ self.bits`), in place.
+    #[inline(always)]
     fn transform<const INVERSE: bool>(&self, data: &mut [Complex<T>], bits: u32) {
         let n = data.len();
         debug_assert_eq!(n, 1 << bits);
@@ -442,7 +518,7 @@ impl<T: FftFloat> Fft<T> {
     /// One radix-4 pass: every run of `4·quarter` points, four
     /// transforms of `quarter` points in bit-reversed order, becomes one
     /// transform of `4·quarter`.
-    #[inline]
+    #[inline(always)]
     fn radix4<const INVERSE: bool>(&self, data: &mut [Complex<T>], quarter: usize) {
         let table = &self.stages[6 * (quarter - 1)..6 * (quarter - 1) + 6 * quarter];
         if quarter >= WIDTH {
@@ -488,7 +564,7 @@ impl<T: FftFloat> Fft<T> {
     /// (`quarter` a multiple of it): the same expressions, lane by lane,
     /// on the real and imaginary parts apart — a conjugate twiddle is its
     /// imaginary part negated, as `conj` does it.
-    #[inline]
+    #[inline(always)]
     fn radix4_lanes<const INVERSE: bool>(data: &mut [Complex<T>], quarter: usize, table: &[T]) {
         // `(w·z)` exactly as `Complex`'s `Mul` computes it.
         let mul =
@@ -572,6 +648,51 @@ mod tests {
         let mut bins = [Complex::default(); 2];
         fft.forward_real(&[3.0, 1.0], &mut bins);
         assert_eq!(bins, [Complex::new(4.0, 0.0), Complex::new(2.0, 0.0)]);
+    }
+
+    /// The processor's level (x86-64-v3 where it has AVX2) and the
+    /// baseline give every transform the same bits, f32 and f64, every
+    /// length to 2^12.
+    #[test]
+    fn levels_agree_to_the_bit() {
+        fn check<T: FftFloat>() {
+            let mut state = 7u32;
+            let mut noise = move || {
+                state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                T::from_f64(f64::from(state >> 8) / f64::from(1u32 << 24) - 0.5)
+            };
+            let wide_bits = |z: &[Complex<T>]| -> Vec<u64> {
+                z.iter()
+                    .flat_map(|c| [c.re.to_f64().to_bits(), c.im.to_f64().to_bits()])
+                    .collect()
+            };
+            let raw = |v: &[T]| -> Vec<u64> { v.iter().map(|t| t.to_f64().to_bits()).collect() };
+            for bits in 1..=12 {
+                let n = 1usize << bits;
+                let wide = Fft::<T>::new(n);
+                let mut base = wide.clone();
+                base.set_level(Level::BASELINE);
+                let x: Vec<Complex<T>> = (0..n).map(|_| Complex::new(noise(), noise())).collect();
+                let (mut a, mut b) = (x.clone(), x);
+                wide.forward(&mut a);
+                base.forward(&mut b);
+                wide.inverse(&mut a);
+                base.inverse(&mut b);
+                assert_eq!(wide_bits(&a), wide_bits(&b), "complex, {n} points");
+                let real: Vec<T> = (0..n).map(|_| noise()).collect();
+                let mut sa = vec![Complex::default(); n / 2 + 1];
+                let mut sb = sa.clone();
+                wide.forward_real(&real, &mut sa);
+                base.forward_real(&real, &mut sb);
+                assert_eq!(wide_bits(&sa), wide_bits(&sb), "real forward, {n} points");
+                let (mut ra, mut rb) = (vec![T::default(); n], vec![T::default(); n]);
+                wide.inverse_real(&mut sa, &mut ra);
+                base.inverse_real(&mut sb, &mut rb);
+                assert_eq!(raw(&ra), raw(&rb), "real inverse, {n} points");
+            }
+        }
+        check::<f32>();
+        check::<f64>();
     }
 
     #[test]

@@ -51,7 +51,7 @@ impl Split {
 }
 
 /// `acc += x · h` over one spectrum, split form.
-#[inline]
+#[inline(always)]
 fn multiply_add(acc: (&mut [f32], &mut [f32]), x: (&[f32], &[f32]), h: (&[f32], &[f32])) {
     let n = acc.0.len();
     let (ar, ai) = (&mut acc.0[..n], &mut acc.1[..n]);
@@ -179,8 +179,18 @@ impl Segment {
     }
 
     /// The block step: transform each lane's frame into the delay line,
-    /// sum the products per output, transform back.
+    /// sum the products per output, transform back; at the transform's
+    /// [`Level`](stave_simd::Level), so the frequency-domain sum runs
+    /// 256 bits wide where the processor has AVX2.
     pub(crate) fn step(&mut self, lanes: usize) {
+        self.fft.level().run(Step {
+            segment: self,
+            lanes,
+        });
+    }
+
+    #[inline(always)]
+    fn step_here(&mut self, lanes: usize) {
         let l = self.size;
         let bins = l + 1;
         let slots = self.skip + self.parts;
@@ -208,6 +218,7 @@ impl Segment {
 
     /// Sums the delay line against the partitions into `out`, per
     /// output lane.
+    #[inline(always)]
     fn convolve(&mut self, lanes: usize) {
         let l = self.size;
         let bins = l + 1;
@@ -232,6 +243,20 @@ impl Segment {
             let out = &mut self.out[output * 2 * l..(output + 1) * 2 * l];
             self.fft.inverse_real(&mut self.spectrum, out);
         }
+    }
+}
+
+/// [`Segment::step`]'s work, as its transform's level runs it.
+struct Step<'a> {
+    segment: &'a mut Segment,
+    lanes: usize,
+}
+
+impl stave_simd::Body for Step<'_> {
+    type Output = ();
+    #[inline(always)]
+    fn run(self) {
+        self.segment.step_here(self.lanes);
     }
 }
 
@@ -304,5 +329,46 @@ impl Run {
     /// Forget every input (the convolver's `reset`).
     pub fn reset(&mut self) {
         self.segment.reset();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use stave_simd::Level;
+
+    /// A segment's block step at the processor's level (x86-64-v3 where
+    /// it has AVX2) and at the baseline: the same blocks to the bit,
+    /// mono and stereo, over several partitions.
+    #[test]
+    fn levels_agree_to_the_bit() {
+        let mut state = 3u32;
+        let mut noise = move || {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (state >> 8) as f32 / (1u32 << 24) as f32 - 0.5
+        };
+        let h: Vec<f32> = (0..700).map(|_| noise()).collect();
+        let span = Span {
+            size: 64,
+            offset: 0,
+            skip: 0,
+            parts: 11,
+        };
+        for ir in [
+            ImpulseResponse::mono(&h),
+            ImpulseResponse::stereo(&h, &h[..300]),
+        ] {
+            let mut wide = Segment::new(&ir, span);
+            let mut base = wide.clone();
+            base.fft.set_level(Level::BASELINE);
+            let lanes = ir.layout().lanes();
+            for _ in 0..4_000 {
+                let x = [noise(), noise()];
+                let (mut a, mut b) = ([0.0f32; 2], [0.0f32; 2]);
+                wide.advance(x, &mut a, lanes);
+                base.advance(x, &mut b, lanes);
+                assert_eq!(a.map(f32::to_bits), b.map(f32::to_bits));
+            }
+        }
     }
 }
