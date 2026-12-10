@@ -32,6 +32,8 @@ pub struct Row {
     /// What the graph compiled to: nodes, clusters, buffers, PDC delays.
     pub compiled: CompileReport,
     pub stats: UtilStats,
+    /// A processor panicked: the engine played silence.
+    pub faulted: bool,
     pub blocks: usize,
     /// Measured blocks the engine ran on the calling thread alone.
     pub alone: usize,
@@ -87,6 +89,7 @@ pub fn run(shape: Shape, frames: usize, exec: ExecMode, seconds: f64, clock: Clo
     }
     let cost = Counters::now().since(before);
     let stats = h.stats();
+    let faulted = a.fault().is_some();
     let (mode, workers) = mode(exec);
     Row {
         graph: shape.name(),
@@ -95,6 +98,7 @@ pub fn run(shape: Shape, frames: usize, exec: ExecMode, seconds: f64, clock: Clo
         workers,
         compiled,
         stats,
+        faulted,
         blocks,
         alone,
         cost,

@@ -21,8 +21,22 @@ const MOST: usize = 4096;
 
 /// Whether `shape` at `frames` under `exec` plays `seconds` with no late
 /// block, twice in a row if the first try had one.
+/// Each try is reported on stderr. A graph whose processor panicked
+/// played silence: it does not hold.
 fn holds(shape: Shape, frames: usize, exec: ExecMode, seconds: f64) -> bool {
-    (0..2).any(|_| run(shape, frames, exec, seconds, Clock::Device).stats.xruns == 0)
+    (0..2).any(|_| {
+        let row = run(shape, frames, exec, seconds, Clock::Device);
+        let s = row.stats;
+        eprintln!(
+            "  {} at {frames}: {} blocks, max {:.1}% of the period, {} late{}",
+            shape.name(),
+            s.blocks,
+            s.max * 100.0,
+            s.xruns,
+            if row.faulted { ", FAULTED" } else { "" }
+        );
+        s.xruns == 0 && !row.faulted
+    })
 }
 
 fn session(tracks: usize) -> Shape {
