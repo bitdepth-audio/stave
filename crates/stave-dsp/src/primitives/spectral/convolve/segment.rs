@@ -50,8 +50,13 @@ impl Split {
     }
 }
 
-/// `acc += x · h` over one spectrum, split form.
-#[inline(always)]
+/// `acc += x · h` over one spectrum, split form. Always inlined on
+/// x86_64, with [`Segment::convolve`], so the sum lands in the block
+/// step's level body (out of line it ran at the baseline: convolver-16k
+/// -18% became +3%); elsewhere the compiler's own choice (forcing it
+/// cost the M1 1.1% on convolver-96k).
+#[cfg_attr(target_arch = "x86_64", inline(always))]
+#[cfg_attr(not(target_arch = "x86_64"), inline)]
 fn multiply_add(acc: (&mut [f32], &mut [f32]), x: (&[f32], &[f32]), h: (&[f32], &[f32])) {
     let n = acc.0.len();
     let (ar, ai) = (&mut acc.0[..n], &mut acc.1[..n]);
@@ -217,8 +222,8 @@ impl Segment {
     }
 
     /// Sums the delay line against the partitions into `out`, per
-    /// output lane.
-    #[inline(always)]
+    /// output lane. Inlined as [`multiply_add`] is.
+    #[cfg_attr(target_arch = "x86_64", inline(always))]
     fn convolve(&mut self, lanes: usize) {
         let l = self.size;
         let bins = l + 1;
