@@ -58,13 +58,23 @@ fn the_reference_adds_in_four_partials() {
     assert_eq!(portable::dot4(&[], &[]).to_bits(), 0.0f32.to_bits());
 }
 
-/// A level runs its closure, and the baseline is the baseline.
+/// A level runs its body, and the baseline is the baseline.
 #[test]
-fn levels_run_their_closure() {
+fn levels_run_their_body() {
+    struct Triple<'a>(&'a [f32]);
+    impl Body for Triple<'_> {
+        type Output = f32;
+        #[inline(always)]
+        fn run(self) -> f32 {
+            self.0.iter().map(|v| v * 3.0).sum()
+        }
+    }
     let x = values(5, 64);
-    let sum = |level: Level| level.run(|| x.iter().map(|v| v * 3.0).sum::<f32>());
     let wide = Level::detect();
-    assert_eq!(sum(wide).to_bits(), sum(Level::BASELINE).to_bits());
+    assert_eq!(
+        wide.run(Triple(&x)).to_bits(),
+        Level::BASELINE.run(Triple(&x)).to_bits()
+    );
     assert!(!Level::BASELINE.is_wide());
     #[cfg(not(target_arch = "x86_64"))]
     assert!(!wide.is_wide());

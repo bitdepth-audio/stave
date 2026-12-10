@@ -11,7 +11,7 @@ pub(crate) mod polyphase;
 
 use crate::kernel::simd::Lanes;
 use crate::kernel::sinc;
-use stave_simd::Level;
+use stave_simd::{Body, Level};
 
 // ===== Linear-phase FIR half-band oversampler =====
 //
@@ -245,8 +245,11 @@ impl HalfbandUp {
     /// at the processor's [`Level`]: its lanes are f64, so AVX2 holds
     /// four where SSE2 holds two.
     pub fn process_block(&mut self, input: &[f32], out: &mut [f32]) {
-        let level = self.level;
-        level.run(|| self.process_block_here(input, out));
+        self.level.run(UpBlock {
+            filter: self,
+            input,
+            out,
+        });
     }
 
     #[inline(always)]
@@ -353,8 +356,11 @@ impl HalfbandDown {
     /// write N outputs; per pair exactly [`pair`](Self::pair). Runs at
     /// the processor's [`Level`], as [`HalfbandUp::process_block`].
     pub fn process_block(&mut self, up: &[f32], out: &mut [f32]) {
-        let level = self.level;
-        level.run(|| self.process_block_here(up, out));
+        self.level.run(DownBlock {
+            filter: self,
+            up,
+            out,
+        });
     }
 
     #[inline(always)]
@@ -382,6 +388,36 @@ impl HalfbandDown {
                 out[i] = self.outputs::<1>(q0 + i).0[0] as f32;
             }
         }
+    }
+}
+
+/// [`HalfbandUp::process_block`]'s work, as its [`Level`] runs it.
+struct UpBlock<'a> {
+    filter: &'a mut HalfbandUp,
+    input: &'a [f32],
+    out: &'a mut [f32],
+}
+
+impl Body for UpBlock<'_> {
+    type Output = ();
+    #[inline(always)]
+    fn run(self) {
+        self.filter.process_block_here(self.input, self.out);
+    }
+}
+
+/// [`HalfbandDown::process_block`]'s work, as its [`Level`] runs it.
+struct DownBlock<'a> {
+    filter: &'a mut HalfbandDown,
+    up: &'a [f32],
+    out: &'a mut [f32],
+}
+
+impl Body for DownBlock<'_> {
+    type Output = ();
+    #[inline(always)]
+    fn run(self) {
+        self.filter.process_block_here(self.up, self.out);
     }
 }
 

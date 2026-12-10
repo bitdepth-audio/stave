@@ -44,7 +44,7 @@ pub(crate) enum Activation {
 impl Activation {
     /// `dst[j] = f(src[j])`, channel `j` (only [`Prelu`](Self::Prelu)
     /// reads the channel). The slices may be the same length only.
-    #[inline]
+    #[inline(always)]
     pub(crate) fn apply_into(&self, src: &[f32], dst: &mut [f32]) {
         let dst = &mut dst[..src.len()];
         let each = |dst: &mut [f32], f: &dyn Fn(f32) -> f32| {
@@ -160,7 +160,7 @@ pub(crate) fn tanh(x: f32) -> f32 {
 }
 
 /// [`tanh`] of every element.
-#[inline]
+#[inline(always)]
 pub(crate) fn tanh_into(src: &[f32], dst: &mut [f32]) {
     for (d, &x) in dst.iter_mut().zip(src) {
         *d = tanh(x);
@@ -168,7 +168,7 @@ pub(crate) fn tanh_into(src: &[f32], dst: &mut [f32]) {
 }
 
 /// `1 / (1 + e^−x)` for every element, in f64.
-#[inline]
+#[inline(always)]
 pub(crate) fn sigmoid_into(src: &[f32], dst: &mut [f32]) {
     for (d, &x) in dst.iter_mut().zip(src) {
         *d = (1.0 / (1.0 + exp(-f64::from(x)))) as f32;

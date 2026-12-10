@@ -21,13 +21,13 @@
 //!
 //! And one run-time choice, for kernels written in safe code that gain
 //! from a wider instruction set than the target's baseline: [`Level`],
-//! found once, runs a closure compiled for x86-64-v3 (AVX2, FMA) where
+//! found once, runs a [`Body`] compiled for x86-64-v3 (AVX2, FMA) where
 //! the processor has it.
 
 mod level;
 pub mod portable;
 
-pub use level::Level;
+pub use level::{Body, Level};
 
 #[cfg(all(target_arch = "x86_64", not(feature = "portable"), not(miri)))]
 mod x86;
