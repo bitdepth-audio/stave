@@ -13,9 +13,13 @@
 //! settings and plugin folders under a scratch directory through the
 //! environment variables the platform reads.
 //!
+//! The plugins a shipped Bloom carries (`src/bundled_plugins.rs`) are
+//! installed into those folders at launch, scanned, and two of them
+//! inserted and rendered through.
+//!
 //! `BLOOM_BIN` runs the same session against another binary (a packaged
-//! build): `BLOOM_BIN=dist/Bloom/bitdepth.exe cargo nextest run -p
-//! bitdepth-daw --test headless`.
+//! build, with the plugins it ships): `BLOOM_BIN=dist/Bloom/Bloom.exe
+//! cargo nextest run -p bitdepth-daw --test headless`.
 
 #[path = "../../../crates/bitdepth-editor/tests/support/mod.rs"]
 mod support;
@@ -150,13 +154,18 @@ impl Bloom {
     /// it to say its API answers there. The port is read from this
     /// child's own output, so it is this child's and no other Bloom's.
     fn start(user: &User, cwd: &Path, extra: &[(&str, &Path)]) -> Bloom {
+        Bloom::start_program(&bloom_bin(), user, cwd, extra)
+    }
+
+    /// [`Bloom::start`] with the program at `bin`.
+    fn start_program(bin: &Path, user: &User, cwd: &Path, extra: &[(&str, &Path)]) -> Bloom {
         static STARTED: AtomicU32 = AtomicU32::new(0);
         let log = cwd.join(format!(
             "bloom-{}.log",
             STARTED.fetch_add(1, Ordering::Relaxed)
         ));
         let out = std::fs::File::create(&log).unwrap();
-        let mut cmd = Command::new(bloom_bin());
+        let mut cmd = Command::new(bin);
         cmd.args(["open", "--headless", "--no-audio", "--port", "0"]);
         for (flag, value) in extra {
             cmd.arg(flag).arg(value);
@@ -168,7 +177,7 @@ impl Bloom {
             .stdout(out.try_clone().unwrap())
             .stderr(out)
             .spawn()
-            .unwrap_or_else(|e| panic!("could not start {}: {e}", bloom_bin().display()));
+            .unwrap_or_else(|e| panic!("could not start {}: {e}", bin.display()));
         let said = || std::fs::read_to_string(&log).unwrap_or_default();
         let began = Instant::now();
         let port = loop {
@@ -574,5 +583,121 @@ fn an_installed_plugin_is_scanned_inserted_and_heard_in_both_formats() {
     assert!(
         (again - both).abs() < 0.1,
         "the reopened project renders {again:.2} dBFS, saved at {both:.2}"
+    );
+}
+
+/// A shipped Bloom (the one `BLOOM_BIN` names, else this build laid out
+/// as one with Tilt as its plugins) installs the plugins it carries into
+/// the user's folders at launch, finds them in its scan and hosts them;
+/// a second launch finds them current and copies nothing.
+#[test]
+fn the_plugins_bloom_ships_are_installed_found_and_hosted() {
+    let work = scratch("shipped");
+    let program = match std::env::var_os("BLOOM_BIN") {
+        Some(bin) => PathBuf::from(bin),
+        None => {
+            let exe = if cfg!(target_os = "macos") {
+                work.join("Bloom.app/Contents/MacOS/Bloom")
+            } else {
+                work.join("Bloom")
+                    .join(format!("Bloom{}", std::env::consts::EXE_SUFFIX))
+            };
+            std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+            std::fs::copy(env!("CARGO_BIN_EXE_bitdepth"), &exe).unwrap();
+            let shipped = bitdepth_daw::bundled_plugins::shipped_beside(&exe).unwrap();
+            support::tilt::install(&shipped.join("VST3"), &shipped.join("CLAP"));
+            exe
+        }
+    };
+    let shipped = bitdepth_daw::bundled_plugins::shipped_beside(&program).unwrap();
+    let mut carried = Vec::new();
+    for kind in ["VST3", "CLAP"] {
+        for name in files_in(&shipped.join(kind)) {
+            carried.push((kind, name));
+        }
+    }
+    assert!(
+        carried.len() >= 2,
+        "{} ships {} plugins: {carried:?}",
+        program.display(),
+        carried.len()
+    );
+
+    let user = User::new(&work);
+    let (vst3, clap) = user.plugin_folders();
+    let folder = |kind: &str| if kind == "VST3" { &vst3 } else { &clap };
+    let (profile, project) = (work.join("profile"), work.join("Shipped"));
+    let flags: [(&str, &Path); 2] = [("--profile", &profile), ("--project", &project)];
+    let bloom = Bloom::start_program(&program, &user, &work, &flags);
+    assert!(
+        bloom
+            .log()
+            .contains(&format!("installed {} Bitdepth plugins", carried.len())),
+        "{}",
+        bloom.log()
+    );
+    let installed = bloom.json("GET", "/api/plugins");
+    let found: Vec<(&str, String, bool)> = carried
+        .iter()
+        .map(|(kind, name)| {
+            let at = folder(kind).join(name);
+            assert!(
+                at.exists(),
+                "{name} was not installed into {}",
+                folder(kind).display()
+            );
+            let p = installed
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|p| {
+                    p["format"] == *kind && Path::new(p["id"].as_str().unwrap()).starts_with(&at)
+                })
+                .unwrap_or_else(|| {
+                    panic!("the scan found no {kind} at {}: {installed}", at.display())
+                });
+            (
+                *kind,
+                p["id"].as_str().unwrap().to_string(),
+                p["instrument"] == true,
+            )
+        })
+        .collect();
+
+    // Two of them inserted on the tone's track and rendered through.
+    let track = build_session(&bloom, &work);
+    let effects: Vec<_> = found
+        .iter()
+        .filter(|(_, _, instrument)| !instrument)
+        .take(2)
+        .collect();
+    assert_eq!(effects.len(), 2, "two effects among {found:?}");
+    for (kind, id, _) in &effects {
+        let state = bloom.post(&format!("/api/plugin?track={track}&add={}", enc(id)));
+        assert_eq!(state["error"], Value::Null, "{kind} {id}");
+    }
+    let inserts = bloom.state()["tracks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == track)
+        .unwrap()["inserts"]
+        .as_array()
+        .unwrap()
+        .len();
+    assert_eq!(inserts, 2, "{}", bloom.log());
+    let out = bloom.render(&work.join("Through"));
+    assert!(
+        out.iter().all(|s| s.is_finite()),
+        "the render holds a NaN or infinity"
+    );
+    bloom.kill();
+
+    let bloom = Bloom::start_program(&program, &user, &work, &flags);
+    assert_eq!(bloom.state()["error"], Value::Null);
+    assert!(
+        !bloom.log().contains("Bitdepth plugins"),
+        "a second launch copied again: {}",
+        bloom.log()
     );
 }
