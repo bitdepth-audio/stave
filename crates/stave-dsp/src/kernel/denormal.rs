@@ -33,6 +33,11 @@
 //! against 84.9 the other way. A type used both ways offers both
 //! (`Biquad::tick` and `Biquad::tick_select`).
 //!
+//! Where the best form differs by target, the site names its class and
+//! this module maps it: [`BESIDE_OTHER_WORK`] (a recursion stepped beside
+//! other per-sample work) is the select on x86_64 and the branch on
+//! Apple Silicon.
+//!
 //! The test `feedback` branches on takes the form each target branches
 //! on fastest (`kept`: one integer compare on x86_64, two float compares
 //! elsewhere), the same predicate either way.
@@ -88,6 +93,48 @@ pub fn feedback64(x: f64) -> f64 {
         flushed()
     }
 }
+
+/// The two forms of the flush, as a value a site holds: [`feedback`]
+/// (a predicted branch) or [`flush`] (a select). The same value either
+/// way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Form {
+    Feedback,
+    Flush,
+}
+
+impl Form {
+    /// `x` flushed in this form.
+    #[inline(always)]
+    pub fn apply(self, x: f32) -> f32 {
+        match self {
+            Form::Feedback => feedback(x),
+            Form::Flush => flush(x),
+        }
+    }
+}
+
+/// The form for a recursion stepped one sample at a time beside other
+/// work the processor runs alongside it (a retune each sample, a second
+/// band's sections), where the loop is bound by throughput rather than
+/// by the recursion's own latency. Measured per target, the swept Svf
+/// and two LR4 crossovers side by side (`svf-swept`, `lr4-pair`):
+///
+/// * x86_64 (i9-9900, ms for the same samples, 11 rounds, main's
+///   select / the branch / the select here): svf-swept 847 / 853 / 829,
+///   lr4-pair 771 / 852 / 769 (in an earlier run the branch was 9% over
+///   main on svf-swept) — the branch's test is more instructions than
+///   the select, and here the select is off the critical path. The
+///   two-lane test of both states at once (`flush_pair`, one `cmpps`
+///   and one branch) was slower still: 493 against main's 453, 458
+///   against 392.
+/// * Apple Silicon (M1, cycles a sample, branch / select): svf-swept
+///   23.5 / 35.9, lr4-pair 28.3 / 28.6 — the branch.
+pub const BESIDE_OTHER_WORK: Form = if cfg!(target_arch = "x86_64") {
+    Form::Flush
+} else {
+    Form::Feedback
+};
 
 /// Whether [`feedback`] keeps `x` (`DENORMAL_FLOOR ≤ |x| ≤ f32::MAX`;
 /// never a NaN), in the form each target branches on fastest; both

@@ -121,14 +121,21 @@ impl Svf {
         }
     }
 
+    /// One step of the per-sample path ([`tick`](Stage::tick),
+    /// [`taps`](Self::taps)): what a modulated filter runs beside its
+    /// retune each sample, so its states take
+    /// [`denormal::BESIDE_OTHER_WORK`]'s form. The block path
+    /// ([`process`](Stage::process)) is the recursion alone and takes
+    /// [`denormal::feedback`].
     #[inline]
     fn step(&mut self, x: f32) -> (f32, f32) {
         let (ic1, ic2) = (self.ic1eq, self.ic2eq);
         let v3 = x - ic2;
         let v1 = self.a1 * ic1 + self.a2 * v3;
         let v2 = ic2 + self.a2 * ic1 + self.a3 * v3;
-        self.ic1eq = denormal::feedback(2.0 * v1 - ic1);
-        self.ic2eq = denormal::feedback(2.0 * v2 - ic2);
+        let form = denormal::BESIDE_OTHER_WORK;
+        self.ic1eq = form.apply(2.0 * v1 - ic1);
+        self.ic2eq = form.apply(2.0 * v2 - ic2);
         (v1, v2)
     }
 }
