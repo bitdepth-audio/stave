@@ -496,7 +496,9 @@ fn an_installed_plugin_is_scanned_inserted_and_heard_in_both_formats() {
     let work = scratch("plugins");
     let user = User::new(&work);
     let (vst3, clap) = user.plugin_folders();
-    support::tilt::install(&vst3, &clap);
+    // A packaged Bloom also installs the plugins it ships into these
+    // folders: Tilt is found by where it was put.
+    let tilt = support::tilt::install(&vst3, &clap);
     let (profile, project) = (work.join("profile"), work.join("Plugged"));
     let flags: [(&str, &Path); 2] = [("--profile", &profile), ("--project", &project)];
 
@@ -526,7 +528,7 @@ fn an_installed_plugin_is_scanned_inserted_and_heard_in_both_formats() {
     };
     // Each format in turn: Output at a quarter of its -24..24 dB range is -12 dB.
     let mut uids = Vec::new();
-    for (format, folder) in [("VST3", &vst3), ("CLAP", &clap)] {
+    for (format, folder) in [("VST3", &tilt.vst3), ("CLAP", &tilt.clap)] {
         let state = bloom.post(&format!(
             "/api/plugin?track={track}&add={}",
             enc(&id_of(format, folder))
@@ -637,32 +639,40 @@ fn the_plugins_bloom_ships_are_installed_found_and_hosted() {
         bloom.log()
     );
     let installed = bloom.json("GET", "/api/plugins");
-    let found: Vec<(&str, String, bool)> = carried
+    // Each is installed in its format's folder and found by the scan,
+    // which lists a Bitdepth plugin once (as its VST3).
+    let stem = |p: &Path| p.file_stem().unwrap().to_string_lossy().into_owned();
+    let found: Vec<(String, String, bool)> = installed
+        .as_array()
+        .unwrap()
         .iter()
-        .map(|(kind, name)| {
-            let at = folder(kind).join(name);
-            assert!(
-                at.exists(),
-                "{name} was not installed into {}",
-                folder(kind).display()
-            );
-            let p = installed
-                .as_array()
-                .unwrap()
-                .iter()
-                .find(|p| {
-                    p["format"] == *kind && Path::new(p["id"].as_str().unwrap()).starts_with(&at)
-                })
-                .unwrap_or_else(|| {
-                    panic!("the scan found no {kind} at {}: {installed}", at.display())
-                });
+        .filter(|p| {
+            let id = Path::new(p["id"].as_str().unwrap());
+            id.starts_with(&vst3) || id.starts_with(&clap)
+        })
+        .map(|p| {
             (
-                *kind,
+                p["format"].as_str().unwrap().to_string(),
                 p["id"].as_str().unwrap().to_string(),
                 p["instrument"] == true,
             )
         })
         .collect();
+    for (kind, name) in &carried {
+        let at = folder(kind).join(name);
+        assert!(
+            at.exists(),
+            "{name} was not installed into {}",
+            folder(kind).display()
+        );
+        assert!(
+            found.iter().any(|(_, id, _)| Path::new(id)
+                .ancestors()
+                .any(|a| a.extension().is_some() && stem(a) == stem(&at))),
+            "the scan found no {} among {installed}",
+            stem(&at)
+        );
+    }
 
     // Two of them inserted on the tone's track and rendered through.
     let track = build_session(&bloom, &work);
