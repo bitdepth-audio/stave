@@ -35,8 +35,6 @@ pub struct Row {
     /// A processor panicked: the engine played silence.
     pub faulted: bool,
     pub blocks: usize,
-    /// Measured blocks the engine ran on the calling thread alone.
-    pub alone: usize,
     /// What the measured blocks cost the process, every thread.
     pub cost: Counters,
 }
@@ -69,22 +67,12 @@ pub fn run(shape: Shape, frames: usize, exec: ExecMode, seconds: f64, clock: Clo
         }
         a.process(&[], outs, frames);
     };
-    // An Auto engine first plays its window on the pool: the rows show
-    // it as it settles after that, alone or not.
-    let settle = match exec {
-        ExecMode::Auto { .. } => {
-            (2.0 * ExecMode::AUTO_WINDOW * SAMPLE_RATE / frames as f64) as usize
-        }
-        _ => 0,
-    };
-    for _ in 0..WARMUP_BLOCKS.max(settle) {
+    for _ in 0..WARMUP_BLOCKS {
         tick(&mut a, &mut outs);
     }
     h.reset_stats();
     let before = Counters::now();
-    let mut alone = 0;
     for _ in 0..blocks {
-        alone += usize::from(a.alone());
         tick(&mut a, &mut outs);
     }
     let cost = Counters::now().since(before);
@@ -100,7 +88,6 @@ pub fn run(shape: Shape, frames: usize, exec: ExecMode, seconds: f64, clock: Clo
         stats,
         faulted,
         blocks,
-        alone,
         cost,
     }
 }
@@ -110,6 +97,5 @@ pub fn mode(exec: ExecMode) -> (&'static str, usize) {
     match exec {
         ExecMode::Serial => ("serial", 1),
         ExecMode::Parallel { workers } => ("parallel", workers),
-        ExecMode::Auto { workers } => ("auto", workers),
     }
 }

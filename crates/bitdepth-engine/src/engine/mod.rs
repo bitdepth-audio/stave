@@ -9,7 +9,6 @@ mod config;
 mod fault;
 mod handle;
 mod intake;
-mod pace;
 mod reconfigure;
 
 use std::sync::atomic::AtomicU64;

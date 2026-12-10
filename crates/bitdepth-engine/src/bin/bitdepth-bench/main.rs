@@ -23,16 +23,9 @@ fn main() {
     let modes: Vec<ExecMode> = a
         .workers
         .iter()
-        .flat_map(|&workers| match workers {
-            0 => vec![ExecMode::Serial],
-            workers => a
-                .pools
-                .iter()
-                .map(|pool| match pool {
-                    args::Pool::Always => ExecMode::Parallel { workers },
-                    args::Pool::Auto => ExecMode::Auto { workers },
-                })
-                .collect(),
+        .map(|&workers| match workers {
+            0 => ExecMode::Serial,
+            workers => ExecMode::Parallel { workers },
         })
         .collect();
     if a.headroom {

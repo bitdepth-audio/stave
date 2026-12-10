@@ -3,7 +3,6 @@
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
-use std::time::Instant;
 
 use super::parallel::run_chain;
 use super::PoolShared;
@@ -57,8 +56,6 @@ fn worker_loop(sh: &PoolShared, me: usize, mut scratch: Scratch) {
         }
         sh.in_block.fetch_add(1, Ordering::SeqCst);
         let p = sh.current.load(Ordering::SeqCst);
-        // This stretch of work, if it turns out to be one.
-        let (began, mut worked) = (Instant::now(), false);
         loop {
             // SAFETY: `in_block` was raised before loading `current`, so
             // worker 0 will not retire this schedule until we lower it.
@@ -66,19 +63,12 @@ fn worker_loop(sh: &PoolShared, me: usize, mut scratch: Scratch) {
                 .then(|| unsafe { &*p })
                 .and_then(|s| s.queue.pop().map(|c| (s, c)));
             match popped {
-                Some((s, c)) => {
-                    // SAFETY: popping `c` from the ready queue grants the
-                    // exclusive right to run it (its counter reached zero).
-                    unsafe { run_chain(s, c, &mut scratch, sh) };
-                    worked = true;
-                }
-                None if sh.fan.help() => worked = true,
+                // SAFETY: popping `c` from the ready queue grants the
+                // exclusive right to run it (its counter reached zero).
+                Some((s, c)) => unsafe { run_chain(s, c, &mut scratch, sh) },
+                None if sh.fan.help() => {}
                 None => break,
             }
-        }
-        if worked {
-            let stretch = began.elapsed().as_nanos() as u64;
-            sh.busy.fetch_add(stretch, Ordering::Relaxed);
         }
         sh.in_block.fetch_sub(1, Ordering::Release);
         sh.parker.wait(seen);

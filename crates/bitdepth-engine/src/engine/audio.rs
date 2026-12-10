@@ -3,7 +3,6 @@
 use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
 use std::thread::JoinHandle;
-use std::time::Duration;
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
 #[cfg(target_arch = "wasm32")]
@@ -12,7 +11,6 @@ use web_time::Instant;
 use super::collector::Collector;
 use super::command::Command;
 use super::compile_env::SharedEnv;
-use super::pace::Pace;
 use super::{EngineConfig, ExecMode, Fault, FaultCell};
 use crate::exec::{run_parallel, run_serial, spawn_workers, PoolShared};
 use crate::ftz::FlushToZero;
@@ -45,14 +43,6 @@ pub struct AudioEngine {
     /// The transport position after the last callback, for the handle.
     pub(super) position: Arc<AtomicU64>,
     pub(super) compile_env: Arc<SharedEnv>,
-    /// Whether the pool is left asleep for the next block (see [`Pace`]).
-    pub(super) pace: Pace,
-    /// Whether the pace decides ([`ExecMode::Auto`]).
-    paced: bool,
-    /// Worker 0's waiting for the pool in this callback's blocks.
-    waited: Duration,
-    /// Blocks are wanted at once, not by a deadline ([`Self::hurry`]).
-    hurried: bool,
     stats: Arc<UtilHistogram>,
     collector: Option<Collector>,
 }
@@ -70,7 +60,7 @@ impl AudioEngine {
         let fault = Arc::new(FaultCell::new());
         let pool = match cfg.exec {
             ExecMode::Serial => None,
-            ExecMode::Parallel { workers } | ExecMode::Auto { workers } => {
+            ExecMode::Parallel { workers } => {
                 let shared = Arc::new(PoolShared::new(
                     workers.max(1) - 1,
                     cfg.hooks.on_worker_start.clone(),
@@ -93,10 +83,6 @@ impl AudioEngine {
             fault,
             position,
             compile_env,
-            pace: Pace::default(),
-            paced: matches!(cfg.exec, ExecMode::Auto { .. }),
-            waited: Duration::ZERO,
-            hurried: false,
             stats,
             collector: Some(Collector::spawn(retired)),
         }
@@ -125,31 +111,8 @@ impl AudioEngine {
         self.publish_position();
         if frames > 0 {
             let period = frames as f64 / self.sample_rate;
-            let wall = start.elapsed().as_secs_f64() / period;
-            self.stats.record(wall);
-            let waited = std::mem::take(&mut self.waited).as_secs_f64() / period;
-            if let Some(p) = self.pool.as_ref().filter(|_| self.paced) {
-                let work = wall - waited + p.shared.take_busy().as_secs_f64() / period;
-                self.pace.took(wall, work, period);
-            }
+            self.stats.record(start.elapsed().as_secs_f64() / period);
         }
-    }
-
-    /// Whether the next block runs on the calling thread alone: always
-    /// in [`ExecMode::Serial`], never in [`ExecMode::Parallel`], and in
-    /// [`ExecMode::Auto`] while the blocks are light.
-    pub fn alone(&self) -> bool {
-        self.pool.is_none() || (self.pace.alone() && !self.hurried)
-    }
-
-    /// While `on`, a parallel engine runs every block on its pool
-    /// whatever the blocks cost: for a caller that wants them as fast as
-    /// they can be had, not by a deadline (an offline render through an
-    /// [`ExecMode::Auto`] engine, whose light blocks would otherwise run
-    /// on one thread). Call between blocks.
-    pub fn hurry(&mut self, on: bool) {
-        self.hurried = on;
-        self.pace.restart();
     }
 
     /// Whether every engine thread — each pool worker (current start hook
@@ -214,10 +177,8 @@ impl AudioEngine {
             }
         }
         match &self.pool {
-            Some(p) if self.hurried || !self.pace.alone() => {
-                self.waited += run_parallel(s, &p.shared, &mut self.scratch);
-            }
-            _ => run_serial(s, &mut self.scratch, &self.fault),
+            None => run_serial(s, &mut self.scratch, &self.fault),
+            Some(p) => run_parallel(s, &p.shared, &mut self.scratch),
         }
         // A panic in this block: what the buffers hold is not to be played.
         let faulted = self.fault.raised();

@@ -146,7 +146,7 @@ impl Device {
     pub fn open(choice: &DeviceChoice) -> Result<(Device, EngineHandle), String> {
         let workers = crate::cores::Cores::of_this_machine().workers();
         let exec = if workers > 1 {
-            ExecMode::Auto { workers }
+            ExecMode::Parallel { workers }
         } else {
             ExecMode::Serial
         };
@@ -314,25 +314,20 @@ impl Device {
     }
 
     /// Take the engine out of the stream (which keeps running, silent) to
-    /// drive it directly: as fast as it goes, so with its workers however
-    /// light the blocks are.
+    /// drive it directly.
     pub fn lend(&mut self) -> Result<Box<AudioEngine>, String> {
-        let mut engine = match &mut self.backend {
+        let engine = match &mut self.backend {
             #[cfg(not(target_arch = "wasm32"))]
             Backend::Hardware(d) => d.lend(),
             #[cfg(target_arch = "wasm32")]
             Backend::Web(slot) => slot.lock().unwrap().take(),
             Backend::Offline(o) => o.lend(),
         };
-        if let Some(engine) = engine.as_mut() {
-            engine.hurry(true);
-        }
         engine.ok_or_else(|| "the engine is already rendering".to_string())
     }
 
     /// Give the engine back to the stream.
-    pub fn restore(&mut self, mut engine: Box<AudioEngine>) {
-        engine.hurry(false);
+    pub fn restore(&mut self, engine: Box<AudioEngine>) {
         match &mut self.backend {
             #[cfg(not(target_arch = "wasm32"))]
             Backend::Hardware(d) => d.restore(engine),
