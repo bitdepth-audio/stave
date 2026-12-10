@@ -53,7 +53,7 @@ steps:
     instance: worker
     needs: [checkout, checkout-plugins]
     run:
-      agent: "ctrl:agent/claude-code"
+      agent: "ctrl:agent/codex"
       scopes: [message.create, queue.enqueue, read, run.create, page.create]
       workdir: /src/stave
       env:
@@ -66,9 +66,9 @@ steps:
         NEXTEST_TEST_THREADS: "1"
       program:
         program: harness
-        harness: claude-code
+        harness: codex
         mode: headless
-        provider: anthropic
+        provider: chatgpt
         auth: {mode: gateway-key}
         task: >-
           Carry the bitdepth-audio.work thread named in CTRL_WORK_THREAD to landing,
