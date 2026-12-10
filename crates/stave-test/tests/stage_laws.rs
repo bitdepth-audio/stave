@@ -309,7 +309,7 @@ fn every_stage_keeps_the_laws() {
     let next = AtomicUsize::new(0);
     let done = Mutex::new((0..entries.len()).map(|_| None).collect::<Vec<_>>());
     std::thread::scope(|scope| {
-        for _ in 0..stave_test::threads().max(1) {
+        for _ in 0..stave_measure::par::threads().max(1) {
             scope.spawn(|| {
                 while let Some((i, e)) = Some(next.fetch_add(1, Ordering::Relaxed))
                     .and_then(|i| Some((i, entries.get(i)?)))

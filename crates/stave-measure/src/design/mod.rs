@@ -19,9 +19,8 @@
 //! [`Parts::setting`].
 //!
 //! Evaluations run on [`Bench::threads`] threads (one by default; a
-//! shell sets it from its caps — stave-test's `threads()` reads
-//! `RAYON_NUM_THREADS`, else `STAVE_OFFLOAD_JOBS`, else the machine's
-//! parallelism); each result lands by its index, so the numbers never
+//! caller sets it from its caps, [`par::threads`](crate::par::threads));
+//! each result lands by its index, so the numbers never
 //! depend on the thread count.
 //!
 //! ```
@@ -183,8 +182,7 @@ pub struct Bench {
     pub harmonics_to_hz: f64,
     /// The relative step of a sensitivity's central difference.
     pub step: f64,
-    /// The threads a study's evaluations share: the caller's cap (this
-    /// crate reads no environment).
+    /// The threads a study's evaluations share: the caller's cap.
     pub threads: usize,
 }
 
@@ -587,30 +585,12 @@ fn evaluate<D: Design>(
     quantities: &[Quantity],
     bench: &Bench,
 ) -> Result<Vec<Vec<f64>>, Error> {
-    let workers = bench.threads.min(points.len()).max(1);
-    let run = |i: usize| -> Result<Vec<f64>, Error> {
-        let mut subject = design.build(&points[i])?;
+    crate::par::map(bench.threads, points, |point| {
+        let mut subject = design.build(point)?;
         Ok(measure(&mut subject, quantities, bench))
-    };
-    let mut results: Vec<(usize, Result<Vec<f64>, Error>)> = std::thread::scope(|scope| {
-        let handles: Vec<_> = (0..workers)
-            .map(|w| {
-                let run = &run;
-                scope.spawn(move || {
-                    (w..points.len())
-                        .step_by(workers)
-                        .map(|i| (i, run(i)))
-                        .collect::<Vec<_>>()
-                })
-            })
-            .collect();
-        handles
-            .into_iter()
-            .flat_map(|h| h.join().expect("a study thread panicked"))
-            .collect()
-    });
-    results.sort_by_key(|(i, _)| *i);
-    results.into_iter().map(|(_, r)| r).collect()
+    })
+    .into_iter()
+    .collect()
 }
 
 /// The index of the parameter named `name`.

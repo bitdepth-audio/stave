@@ -5,7 +5,7 @@
 //! and noise from a tenth to ten times each deck's hot level. An input
 //! libFuzzer breaks a rule with (`fuzz/solvers/fuzz_targets/solvers.rs`)
 //! becomes a test here, its case read with `Case::from_bytes`; none has
-//! been found yet. Cases run on `stave_test::threads()`.
+//! been found yet. Cases run on `stave_measure::par::threads()`.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
@@ -21,7 +21,7 @@ fn run_all(cases: &[Case]) -> (Vec<Failure>, Vec<(Case, Report)>) {
     let failures = Mutex::new(Vec::new());
     let reports = Mutex::new(Vec::new());
     std::thread::scope(|s| {
-        for _ in 0..stave_test::threads().min(cases.len()).max(1) {
+        for _ in 0..stave_measure::par::threads().min(cases.len()).max(1) {
             s.spawn(|| loop {
                 let i = next.fetch_add(1, Ordering::Relaxed);
                 let Some(case) = cases.get(i) else { break };

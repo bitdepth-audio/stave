@@ -1,5 +1,5 @@
 //! Measurement: pure functions over buffers. Nothing here knows about
-//! plugins, hosts or threads — feed it samples (or a sample-by-sample
+//! plugins or hosts — feed it samples (or a sample-by-sample
 //! system), get numbers back. The host's bench and validation suite, the
 //! plugin test suites, and the DSP conformance suites all measure through here.
 //!
@@ -20,6 +20,7 @@
 //! compare     bitwise divergence; null-test residuals
 //! design      sweeps, sensitivities, Monte Carlo and fits over a model's parts
 //! levenberg_marquardt  bounded nonlinear least squares, L_p toward minimax
+//! par         independent cases over threads, results in order; the thread cap
 //! tone_window   a bin-centred tone (or two) through a system: alias, gain, IMD
 //! suite       the measurement design: coherent stimuli and their analysers
 //! nonlinear   gain surfaces, hysteresis
@@ -77,6 +78,7 @@ pub mod listening;
 pub mod loudness;
 pub mod modulation;
 pub mod nonlinear;
+pub mod par;
 pub mod perceptual;
 pub mod signal;
 pub mod spectrum;

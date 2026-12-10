@@ -28,7 +28,7 @@
 //! minutes): robustness at fifteen rates from 8 to 768 kHz and
 //! invariance at 44.1, 48, 88.2, 96, 176.4 and 192 kHz. Both read the
 //! same signals over the same seconds, so a budget derived from T1's
-//! spread holds T0's. Entries run on `stave_test::threads()`.
+//! spread holds T0's. Entries run on `stave_measure::par::threads()`.
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -427,7 +427,7 @@ fn each<T: Send>(entries: &[Entry], job: impl Fn(&Entry) -> T + Sync) -> Vec<Res
         Mutex::new((0..entries.len()).map(|_| None).collect());
     let seconds: Mutex<Vec<(f64, usize)>> = Mutex::new(Vec::new());
     std::thread::scope(|s| {
-        for _ in 0..stave_test::threads().min(entries.len()).max(1) {
+        for _ in 0..stave_measure::par::threads().min(entries.len()).max(1) {
             s.spawn(|| loop {
                 let i = next.fetch_add(1, Ordering::Relaxed);
                 let Some(entry) = entries.get(i) else { break };
