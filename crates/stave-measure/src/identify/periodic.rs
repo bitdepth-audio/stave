@@ -10,17 +10,28 @@ use crate::suite::Complex;
 
 /// The spectrum of a real period (the full complex transform).
 pub fn spectrum(x: &[f64]) -> Vec<Complex<f64>> {
+    spectrum_with(&Fft::new(x.len()), x)
+}
+
+/// [`spectrum`] on a planned transform of the period's length (a loop
+/// over many periods plans once).
+pub fn spectrum_with(fft: &Fft<f64>, x: &[f64]) -> Vec<Complex<f64>> {
     let mut data: Vec<Complex<f64>> = x.iter().map(|&v| Complex::new(v, 0.0)).collect();
-    Fft::new(x.len()).forward(&mut data);
+    fft.forward(&mut data);
     data
 }
 
 /// The real period whose spectrum is `s` (the real part of the inverse,
 /// normalised).
 pub fn waveform(s: &[Complex<f64>]) -> Vec<f64> {
+    waveform_with(&Fft::new(s.len()), s)
+}
+
+/// [`waveform`] on a planned transform of the spectrum's length.
+pub fn waveform_with(fft: &Fft<f64>, s: &[Complex<f64>]) -> Vec<f64> {
     let n = s.len();
     let mut data = s.to_vec();
-    Fft::new(n).inverse(&mut data);
+    fft.inverse(&mut data);
     data.iter().map(|z| z.re / n as f64).collect()
 }
 
