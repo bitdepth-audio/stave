@@ -150,7 +150,10 @@ mod proofs {
         for i in 0..frames {
             src[i] = (i + 1) as f32;
         }
-        let mut out = [0.0f32; 16];
+        // On the heap: Kani 0.68 (CBMC 6.11) drops a `copy_from_slice`
+        // into a stack array's `[start..end]` when `start` is symbolic and
+        // `end` short of the array's end, and would report the shift wrong.
+        let mut out = vec![0.0f32; 16];
         d.run(&[&src[..frames]], &mut [&mut out[..frames]], frames);
         for i in 0..frames {
             let expected = if i >= delay { src[i - delay] } else { 0.0 };
@@ -172,7 +175,8 @@ mod proofs {
         for i in 0..frames {
             src[i] = (i + 1) as f32;
         }
-        let mut out = [0.0f32; 16];
+        // On the heap, for Kani's sake (above).
+        let mut out = vec![0.0f32; 16];
         d.run(&[&src[..frames]], &mut [&mut out[..frames]], frames);
         for i in 0..frames {
             let expected = if i >= delay { src[i - delay] } else { 0.0 };
