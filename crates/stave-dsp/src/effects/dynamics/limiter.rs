@@ -469,10 +469,18 @@ mod tests {
             for p in 0..OVERSAMPLING - 1 {
                 let mut taps = [0.0f64; 2 * HALF_TAPS];
                 sinc::true_peak(&mut taps, (p + 1) as f64 / OVERSAMPLING as f64);
+                // The window read through the ring's first copy, then the
+                // partials over it in order. (Written as one loop reading
+                // `history[at % HISTORY]` into `parts[k % 4]`, rustc 1.96
+                // miscompiles it on aarch64 at opt-level 2 and above: other
+                // sums, while the same code at opt-level 1, or on x86_64,
+                // or on nightly gives these.)
+                let window: [f32; 2 * HALF_TAPS] = core::array::from_fn(|k| {
+                    limiter.history[(limiter.frame + HISTORY - (2 * HALF_TAPS - 1) + k) % HISTORY]
+                });
                 let mut parts = [0.0f32; 4];
-                for (k, tap) in taps.iter().enumerate() {
-                    let at = limiter.frame + HISTORY - (2 * HALF_TAPS - 1) + k;
-                    parts[k % 4] += *tap as f32 * limiter.history[at % HISTORY];
+                for (k, (tap, x)) in taps.iter().zip(window).enumerate() {
+                    parts[k % 4] += *tap as f32 * x;
                 }
                 let y = (parts[0] + parts[1]) + (parts[2] + parts[3]);
                 peak = peak.max(y.abs());
