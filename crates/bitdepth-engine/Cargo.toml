@@ -13,6 +13,8 @@ crossbeam-queue = "0.3"
 crossbeam-utils = "0.8"
 # The recorder's WAV header.
 stave-wav = { workspace = true }
+# The run-time instruction level the schedule's steps run at.
+stave-simd = { workspace = true }
 # Process CPU time (getrusage) for the bench binary only.
 libc = { workspace = true }
 # `AudioEngine` as a `bitdepth_coreaudio::DriverEngine` (feature `coreaudio`).
