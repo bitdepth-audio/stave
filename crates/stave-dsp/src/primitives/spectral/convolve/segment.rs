@@ -1,7 +1,7 @@
 //! One uniform run of a partition schedule: its partitions' spectra,
 //! frequency-domain delay line and transforms.
 
-use super::super::fft::{Complex, Fft};
+use super::super::fft::{Complex, Fft, FftScratch};
 use super::super::impulse_response::ImpulseResponse;
 use super::schedule::Span;
 use super::{fdl_slot, swap};
@@ -78,6 +78,9 @@ pub(crate) struct Segment {
     pub(crate) parts: usize,
     pub(crate) paths: Vec<SegmentPath>,
     pub(crate) fft: Fft<f32>,
+    /// The transform's working buffer (the platform's transform runs in
+    /// it: Accelerate on macOS).
+    pub(crate) scratch: FftScratch<f32>,
     /// Per input lane, `2L` samples: the previous block, then the one
     /// filling (overlap-save's frame).
     frames: Vec<f32>,
@@ -112,6 +115,7 @@ impl Segment {
         let lanes = ir.layout().lanes();
         let bins = size + 1;
         let fft = Fft::new(2 * size);
+        let mut scratch = fft.scratch();
         let scale = 1.0 / (2 * size) as f32;
         let mut frame = vec![0.0f32; 2 * size];
         let mut spectrum = vec![Complex::default(); bins];
@@ -129,7 +133,7 @@ impl Segment {
                     for (f, &v) in frame.iter_mut().zip(&h[start..end]) {
                         *f = v * scale;
                     }
-                    fft.forward_real(&frame, &mut spectrum);
+                    fft.forward_real_with(&frame, &mut spectrum, &mut scratch);
                     spectra.store(p * bins, &spectrum);
                 }
                 paths.push(SegmentPath {
@@ -145,6 +149,7 @@ impl Segment {
             skip,
             parts,
             paths,
+            scratch,
             fft,
             frames: vec![0.0; lanes * 2 * size],
             fdl: Split::zeroed(lanes * (skip + parts) * bins),
@@ -203,7 +208,8 @@ impl Segment {
         for lane in 0..lanes {
             let frame = &mut self.frames[lane * 2 * l..(lane + 1) * 2 * l];
             let at = (lane * slots + self.newest) * bins;
-            self.fft.forward_real(frame, &mut self.spectrum);
+            self.fft
+                .forward_real_with(frame, &mut self.spectrum, &mut self.scratch);
             self.fdl.store(at, &self.spectrum);
             frame.copy_within(l.., 0);
         }
@@ -246,7 +252,8 @@ impl Segment {
                 *z = Complex::new(re, im);
             }
             let out = &mut self.out[output * 2 * l..(output + 1) * 2 * l];
-            self.fft.inverse_real(&mut self.spectrum, out);
+            self.fft
+                .inverse_real_with(&mut self.spectrum, out, &mut self.scratch);
         }
     }
 }

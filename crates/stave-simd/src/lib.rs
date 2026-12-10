@@ -18,15 +18,20 @@
 //! | kernel | portable | x86_64 | aarch64 | user | measured |
 //! |---|---|---|---|---|---|
 //! | [`dot4`] | scalar, four partials | SSE2 | NEON | the limiter's true-peak detector | see `dot4` |
+//! | [`Native`] (an FFT) | `stave_dsp`'s `Fft` | — | Accelerate's vDSP DFT, macOS 12+, `f32` (looked up at run time) | the convolver's and the STFT's `_with` transforms | M1: real 4096 15.6 → 5.3 cycles a point, convolver-1k 43.6 → 26.2 a sample |
 //!
 //! And one run-time choice, for kernels written in safe code that gain
 //! from a wider instruction set than the target's baseline: [`Level`],
 //! found once, runs a [`Body`] compiled for x86-64-v3 (AVX2, FMA) where
 //! the processor has it.
 
+#[cfg(all(target_os = "macos", not(feature = "portable"), not(miri)))]
+mod accelerate;
+mod complex;
 mod level;
 pub mod portable;
 
+pub use complex::{Complex, FftFloat, Native, Unavailable};
 pub use level::{Body, Level};
 
 #[cfg(all(target_arch = "x86_64", not(feature = "portable"), not(miri)))]

@@ -3529,6 +3529,9 @@ dependencies = [
 [[package]]
 name = "stave-simd"
 version = "0.5.0"
+dependencies = [
+ "libc",
+]
 
 [[package]]
 name = "stave-standalone"
