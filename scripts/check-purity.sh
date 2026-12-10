@@ -27,16 +27,15 @@ ALLOWED=(
   # Data-parallel bake: every pixel is a pure function of its position;
   # threads split rows, so the image is the same on any schedule.
   'crates/stave-face/src/material.rs:std::thread'
-  # The one data-parallel map (design studies, the Levenberg–Marquardt
-  # Jacobian, captures, fits, stepped tones): each case a pure function
-  # of its input, run on the caller's thread count and gathered by index,
-  # so the numbers are the same on any schedule (par::tests,
+  # Design studies (DSP.md G2, G3): each evaluation a pure function of
+  # its values, split over the caller's thread count and gathered by
+  # index, so the numbers are the same on any schedule.
+  'crates/stave-measure/src/design/mod.rs:std::thread'
+  # The shared Levenberg–Marquardt (DSP.md E11, G4): the Jacobian's
+  # columns, each a pure function of the point, split over the caller's
+  # thread count and gathered by index (bit-identical on any count:
   # levenberg_marquardt::tests::threads_do_not_change_the_result).
-  'crates/stave-measure/src/par.rs:std::thread|Mutex|Atomic[A-Z][a-z0-9]+'
-  # The thread cap (RAYON_NUM_THREADS, else STAVE_OFFLOAD_JOBS, else the
-  # machine): read here once for every test and tool; nothing computed
-  # depends on it.
-  'crates/stave-measure/src/par.rs:std::env|std::thread::available_parallelism'
+  'crates/stave-measure/src/levenberg_marquardt.rs:std::thread'
   # Whether the run blesses (STAVE_BLESS=1, refused under CI): the one
   # switch of every test that holds a committed file, beside the sheets
   # it governs. `hold` and the rest take it as an argument.

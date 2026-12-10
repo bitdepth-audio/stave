@@ -162,17 +162,11 @@ fn a_download_that_does_not_match_the_appcast_is_refused() {
     refused(&rig, trust::codesign, "SHA-256");
 }
 
-// A test per refusal: each rig's DMG is built and mounted by hdiutil,
-// seconds apiece, so the two run in parallel.
 #[test]
-fn another_app_than_promised_is_refused() {
+fn another_app_or_another_version_than_promised_is_refused() {
     let rig = Rig::new("wrong-id");
     rig.publish("com.example.other", "0.2.0", "0.2.0", false);
     refused(&rig, trust::codesign, "not audio.bitdepth.bloom");
-}
-
-#[test]
-fn another_version_than_promised_is_refused() {
     let rig = Rig::new("wrong-version");
     rig.publish(ID, "0.3.0", "0.2.0", false);
     refused(&rig, trust::codesign, "version 0.3.0");

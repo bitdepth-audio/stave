@@ -194,8 +194,26 @@ pub fn solve(params: &[Bounded], p: f64, raw: Residuals, threads: usize) -> Solu
                 .map(|(a, b)| (a - b) / (2.0 * h))
                 .collect()
         };
-        let jac: Vec<Vec<f64>> =
-            crate::par::map(threads, &(0..n).collect::<Vec<_>>(), |&k| column(k));
+        let workers = threads.min(n).max(1);
+        let jac: Vec<Vec<f64>> = std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..workers)
+                .map(|w| {
+                    let column = &column;
+                    scope.spawn(move || {
+                        (w..n)
+                            .step_by(workers)
+                            .map(|k| (k, column(k)))
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .collect();
+            let mut columns: Vec<(usize, Vec<f64>)> = handles
+                .into_iter()
+                .flat_map(|h| h.join().expect("a Jacobian column"))
+                .collect();
+            columns.sort_by_key(|(k, _)| *k);
+            columns.into_iter().map(|(_, c)| c).collect()
+        });
         let jtj: Vec<Vec<f64>> = (0..n)
             .map(|i| {
                 (0..n)

@@ -67,6 +67,13 @@ impl Param {
     }
 }
 
+/// The threads a fit may use: `RAYON_NUM_THREADS`, else
+/// `STAVE_OFFLOAD_JOBS` (a build host's per-job cap), else the machine's
+/// parallelism.
+fn threads() -> usize {
+    stave_test::threads()
+}
+
 /// Least squares, then the L_p continuation toward minimax (module
 /// docs), each stage printed.
 fn least_squares(params: &[Param], residuals: &(dyn Fn(&[f64]) -> Vec<f64> + Sync)) -> Fit {
@@ -79,20 +86,14 @@ fn least_squares(params: &[Param], residuals: &(dyn Fn(&[f64]) -> Vec<f64> + Syn
 /// interruption).
 fn stages(params: &[Param], ps: &[f64], residuals: &(dyn Fn(&[f64]) -> Vec<f64> + Sync)) -> Fit {
     let bounded: Vec<Bounded> = params.iter().map(Param::bounded).collect();
-    levenberg_marquardt::continuation(
-        &bounded,
-        ps,
-        residuals,
-        stave_measure::par::threads(),
-        &mut |p, f| {
-            println!(
-                "   p = {p:>2}: mean r² {:.3}, worst |r| {:.3}; {:?}",
-                f.chi2(),
-                f.worst(),
-                f.values
-            );
-        },
-    )
+    levenberg_marquardt::continuation(&bounded, ps, residuals, threads(), &mut |p, f| {
+        println!(
+            "   p = {p:>2}: mean r² {:.3}, worst |r| {:.3}; {:?}",
+            f.chi2(),
+            f.worst(),
+            f.values
+        );
+    })
 }
 
 /// The best of several starts (each a full set of starting values).

@@ -21,9 +21,8 @@
 //!    measure of where the model will fall short.
 
 use stave_dsp::learned::block::{spline_weights, Linear, Nonlinearity, WienerHammerstein};
-use stave_dsp::Fft;
 
-use super::periodic::{odd_bins, spectrum, spectrum_with, waveform_with, Records};
+use super::periodic::{odd_bins, spectrum, waveform, Records};
 use super::rational::{factors, Factor, Point, Rational};
 use super::solve::Normal;
 use crate::suite::{divide, Complex};
@@ -58,9 +57,6 @@ pub struct Options {
     pub bla_rms: Option<f64>,
     /// The band the fit is judged over, Hz (default: the records' band).
     pub band: Option<(f64, f64)>,
-    /// The threads the splits are solved on (one by default; the result
-    /// never depends on how many).
-    pub threads: usize,
 }
 
 impl Default for Options {
@@ -74,7 +70,6 @@ impl Default for Options {
             refine: 4,
             bla_rms: None,
             band: None,
-            threads: 1,
         }
     }
 }
@@ -290,7 +285,6 @@ fn place_knots(us: &[Vec<f64>], count: usize) -> Vec<f64> {
 }
 
 fn solve(
-    fft: &Fft<f64>,
     data: &[Spectra],
     band: &[usize],
     h: &Rational,
@@ -303,8 +297,7 @@ fn solve(
     let us: Vec<Vec<f64>> = data
         .iter()
         .map(|d| {
-            waveform_with(
-                fft,
+            waveform(
                 &d.x.iter()
                     .zip(&hb)
                     .map(|(a, b)| *a * *b)
@@ -326,13 +319,7 @@ fn solve(
         }
         let columns: Vec<Vec<Complex<f64>>> = basis
             .iter()
-            .map(|c| {
-                spectrum_with(fft, c)
-                    .iter()
-                    .zip(&gb)
-                    .map(|(a, b)| *a * *b)
-                    .collect()
-            })
+            .map(|c| spectrum(c).iter().zip(&gb).map(|(a, b)| *a * *b).collect())
             .collect();
         // Each record weighted by its in-band output power: relative
         // error, level by level.
@@ -349,8 +336,8 @@ fn solve(
         }
         row[knots] = n as f64;
         normal.add(&row, d.y[0].re, weight);
-        let (mut re, mut im) = (vec![0.0; cols], vec![0.0; cols]);
         for &k in band {
+            let (mut re, mut im) = (vec![0.0; cols], vec![0.0; cols]);
             for (j, c) in columns.iter().enumerate() {
                 re[j] = c[k].re;
                 im[j] = c[k].im;
@@ -459,13 +446,12 @@ pub fn fit(records: &Records, options: &Options) -> Option<Fit> {
         g.delay = linear.delay;
         (h, normalised(g, &band, n))
     };
-    let fft = Fft::new(n);
     let all: Vec<Spectra> = records
         .records
         .iter()
         .map(|r| Spectra {
-            x: spectrum_with(&fft, &r.input),
-            y: spectrum_with(&fft, &r.output),
+            x: spectrum(&r.input),
+            y: spectrum(&r.output),
             rms: r.rms,
         })
         .collect();
@@ -484,22 +470,22 @@ pub fn fit(records: &Records, options: &Options) -> Option<Fit> {
             rms: s.rms,
         })
         .collect();
-    let mut ranked: Vec<(f64, u32)> = crate::par::map(options.threads, &masks, |&m| {
-        let (h, g) = split(m);
-        solve(&fft, &ranking, &band, &h, &g, options.rank_knots).map(|s| (s.total(), m))
-    })
-    .into_iter()
-    .flatten()
-    .collect();
+    let mut ranked: Vec<(f64, u32)> = masks
+        .iter()
+        .filter_map(|&m| {
+            let (h, g) = split(m);
+            solve(&ranking, &band, &h, &g, options.rank_knots).map(|s| (s.total(), m))
+        })
+        .collect();
     ranked.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let best = &ranked[..ranked.len().min(options.refine.max(1))];
-    let (mask, solved) = crate::par::map(options.threads, best, |&(_, m)| {
-        let (h, g) = split(m);
-        solve(&fft, &all, &band, &h, &g, options.knots).map(|s| (m, s))
-    })
-    .into_iter()
-    .flatten()
-    .min_by(|a, b| a.1.total().total_cmp(&b.1.total()))?;
+    let (mask, solved) = ranked
+        .iter()
+        .take(options.refine.max(1))
+        .filter_map(|&(_, m)| {
+            let (h, g) = split(m);
+            solve(&all, &band, &h, &g, options.knots).map(|s| (m, s))
+        })
+        .min_by(|a, b| a.1.total().total_cmp(&b.1.total()))?;
     let (h, g) = split(mask);
     let nonlinearity = Nonlinearity::Spline {
         knots: solved.knots.clone(),

@@ -23,7 +23,7 @@ use stave_measure::design::{monte_carlo, sensitivity, Bench, Parts, Quantity, Sp
 /// The default bench on the threads the environment allows.
 fn bench() -> Bench {
     Bench {
-        threads: stave_measure::par::threads(),
+        threads: stave_test::threads(),
         ..Bench::default()
     }
 }

@@ -137,13 +137,6 @@ debug = false
 [profile.dev.package.stave-measure]
 opt-level = 3
 
-# The stages themselves, for the tests that run them for seconds (the
-# learned networks' alias budgets and rate sweeps): vectorised they ran
-# 1.7-2.2x faster on the mini (2026-12-09), for a second more of the
-# crate's build (7.3 to 8.4 s wall from clean).
-[profile.dev.package.stave-dsp]
-opt-level = 3
-
 [profile.debugging]
 inherits = "dev"
 debug = true

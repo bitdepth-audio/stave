@@ -216,9 +216,9 @@ use stave_dsp::{Osc, Stage, Waveform, Wavetable};
 use stave_measure::aliasing::SteppedTone;
 
 let sweep = SteppedTone { low_hz: 1_000.0, high_hz: 5_000.0, steps: 3, ..SteppedTone::default() };
-let folds = |make: &(dyn Fn() -> Osc + Sync)| {
+let folds = |make: &dyn Fn() -> Osc| {
     sweep
-        .generated(1, |hz| {
+        .generated(|hz| {
             let mut o = make();
             o.prepare(48_000.0);
             o.set_frequency(Hz::new(hz as f32));
@@ -233,7 +233,7 @@ assert!(poly > -40.0 && min < -85.0, "polyBLEP {poly:.1} dB, minBLEP {min:.1} dB
 
 // The table oscillator folds nothing but its interpolation's images.
 let table = Wavetable::new(Waveform::Saw);
-let clean = sweep.generated(1, |hz| {
+let clean = sweep.generated(|hz| {
     let mut w = table.clone();
     w.prepare(48_000.0);
     w.set_frequency(Hz::new(hz as f32));
@@ -498,7 +498,7 @@ let clipper = Netlist::parse_spice(
 let sweep = SteppedTone { low_hz: 2_000.0, high_hz: 6_000.0, steps: 2, ..SteppedTone::default() };
 let aliasing = |antialiasing| {
     sweep
-        .through(1, || {
+        .through(|| {
             let mut c = Circuit::<Dk>::new(&clipper).unwrap();
             c.drive("V1").unwrap();
             c.set_antialiasing(antialiasing);

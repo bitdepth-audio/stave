@@ -188,7 +188,7 @@ use stave_measure::aliasing::SteppedTone;
 // A hard clip at 44.1 kHz with no oversampling: audible aliasing over
 // the top of the piano.
 let sweep = SteppedTone { low_hz: 1_000.0, steps: 3, ..SteppedTone::piano(44_100.0, 3) };
-let clip = sweep.anmr_through(1, || |x: f32| x.clamp(-0.1, 0.1));
+let clip = sweep.anmr_through(|| |x: f32| x.clamp(-0.1, 0.1));
 assert!(clip.worst().anmr_db > -10.0);
 ```
 

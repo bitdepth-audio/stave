@@ -77,7 +77,6 @@ use stave_dsp::{
 };
 use stave_measure::aliasing::{Aliasing, AnmrSweep, SteppedTone};
 use stave_measure::budget::{self, cell, decimals, decimals_up, hold, Rule, Sheet};
-use stave_measure::par;
 use stave_measure::perceptual::nmr::AUDIBLE_ANMR_DB;
 use stave_measure::system::System;
 
@@ -225,7 +224,7 @@ fn measure_stage(name: &str, rate: f64, mode: Mode) -> Measured {
 /// A nonlinear filter (S1) at cutoff 8 kHz, resonance 0.5, +12 dB of
 /// drive, in its documented default region: `Oversampled2x::front` at
 /// `factor` 2, `front(nested(..))` at 4.
-fn filter<F: Stage + Clone + Drive + Sync + 'static>(
+fn filter<F: Stage + Clone + Drive + 'static>(
     sweep: &SteppedTone,
     mode: Mode,
     fs: f32,
@@ -632,24 +631,17 @@ fn sweep_for(mode: Mode, base: SteppedTone, steps: usize) -> SteppedTone {
     }
 }
 
-/// The sweep's steps through fresh systems from `make`, on
-/// [`par::threads`].
-fn through<S: System>(sweep: &SteppedTone, mode: Mode, make: impl Fn() -> S + Sync) -> Measured {
+fn through<S: System>(sweep: &SteppedTone, mode: Mode, make: impl FnMut() -> S) -> Measured {
     match mode {
-        Mode::Db => Measured::Db(sweep.through(par::threads(), make)),
-        Mode::Anmr => Measured::Anmr(sweep.anmr_through(par::threads(), make)),
+        Mode::Db => Measured::Db(sweep.through(make)),
+        Mode::Anmr => Measured::Anmr(sweep.anmr_through(make)),
     }
 }
 
-/// The sweep's steps from fresh generators, on [`par::threads`].
-fn generated<G: System>(
-    sweep: &SteppedTone,
-    mode: Mode,
-    make: impl Fn(f64) -> G + Sync,
-) -> Measured {
+fn generated<G: System>(sweep: &SteppedTone, mode: Mode, make: impl FnMut(f64) -> G) -> Measured {
     match mode {
-        Mode::Db => Measured::Db(sweep.generated(par::threads(), make)),
-        Mode::Anmr => Measured::Anmr(sweep.anmr_generated(par::threads(), make)),
+        Mode::Db => Measured::Db(sweep.generated(make)),
+        Mode::Anmr => Measured::Anmr(sweep.anmr_generated(make)),
     }
 }
 

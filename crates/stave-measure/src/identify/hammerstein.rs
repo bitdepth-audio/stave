@@ -55,9 +55,6 @@ pub struct Options {
     /// A branch whose peak contribution at the sweep's level is this far
     /// below the linear branch's is dropped, dB.
     pub floor_db: f64,
-    /// The threads the branches are fitted on (one by default; the
-    /// result never depends on how many).
-    pub threads: usize,
 }
 
 impl Default for Options {
@@ -69,7 +66,6 @@ impl Default for Options {
                 tolerance_db: 0.1,
             },
             floor_db: -100.0,
-            threads: 1,
         }
     }
 }
@@ -174,12 +170,16 @@ pub fn fit(
         })
         .collect();
     let floor = reach[0] * 10f64.powf(options.floor_db / 20.0);
-    // Each branch: its filter and its worst error, dB (−∞ dropped).
-    let kept: Vec<usize> = (0..order)
-        .filter(|&i| reach[i] >= floor && kernels[i].len() >= 8)
-        .collect();
-    let fitted = crate::par::map(options.threads, &kept, |&i| {
-        let kern = &kernels[i];
+    let mut dropped = Vec::new();
+    let mut branch_error_db = Vec::new();
+    let mut branches = Vec::with_capacity(order);
+    for (i, kern) in kernels.iter().enumerate() {
+        if reach[i] < floor || kern.len() < 8 {
+            dropped.push(i + 1);
+            branches.push(Linear::gain(0.0));
+            branch_error_db.push(f64::NEG_INFINITY);
+            continue;
+        }
         match options.branches {
             Branches::Rational {
                 max_order,
@@ -201,7 +201,8 @@ pub fn fit(
                     .iter()
                     .map(|&(f, h)| (r.response(TAU * f / rate) - h).norm() / peak)
                     .fold(0.0, f64::max);
-                Some((Linear::Rational(r.sections()), 20.0 * (1.0 + e).log10()))
+                branch_error_db.push(20.0 * (1.0 + e).log10());
+                branches.push(Linear::Rational(r.sections()));
             }
             Branches::Fir { .. } => {
                 let mut full = vec![Complex::new(0.0, 0.0); nfft];
@@ -217,23 +218,9 @@ pub fn fit(
                     let q = j - (len - fade);
                     *t *= 0.5 + 0.5 * (std::f64::consts::PI * q as f64 / fade as f64).cos();
                 }
-                Some((Linear::Fir(taps), 0.0))
+                branch_error_db.push(0.0);
+                branches.push(Linear::Fir(taps));
             }
-        }
-    });
-    let mut fitted = fitted.into_iter();
-    let mut dropped = Vec::new();
-    let mut branch_error_db = Vec::new();
-    let mut branches = Vec::with_capacity(order);
-    for i in 0..order {
-        if kept.contains(&i) {
-            let (branch, error_db) = fitted.next().flatten()?;
-            branches.push(branch);
-            branch_error_db.push(error_db);
-        } else {
-            dropped.push(i + 1);
-            branches.push(Linear::gain(0.0));
-            branch_error_db.push(f64::NEG_INFINITY);
         }
     }
     let mut model = ParallelHammerstein::new(rate as f32, branches).with_limit(a);

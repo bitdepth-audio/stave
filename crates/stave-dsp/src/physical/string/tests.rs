@@ -31,54 +31,37 @@ fn stiff(f1: f64, b: f64, k: f64) -> f64 {
 #[cfg_attr(miri, ignore)]
 fn partials_follow_the_stiff_string_formula() {
     let fs = f64::from(FS);
+    let mut report = Vec::new();
     // Piano-like B at each pitch (Rauhala & Välimäki's figure 1 range).
-    let strings = [
+    for (pitch, b, sections, budget) in [
         (65.4f32, 1e-4, 8usize, 1.5),
         (110.0, 2e-4, 16, 2.0),
         (261.6, 4e-4, 8, 1.2),
         (110.0, 4e-4, 16, 5.0),
-    ];
-    let responses: Vec<Vec<f64>> = strings
-        .iter()
-        .map(|&(pitch, b, sections, _)| {
-            let mut s: Waveguide = Waveguide::new(hz(30.0), hz(pitch));
-            s.set_inharmonicity(b);
-            s.set_dispersion_sections(sections);
-            s.set_decay(seconds(12.0), seconds(8.0));
-            s.set_position(0.13);
-            s.prepare(FS);
-            struck(&mut s, FS as usize)
-        })
-        .collect();
-    // Every string's partials to 6 kHz, each searched on its own thread.
-    let partials: Vec<(usize, usize)> = strings
-        .iter()
-        .enumerate()
-        .flat_map(|(i, &(pitch, b, _, _))| {
-            (1..)
-                .take_while(move |&k| stiff(f64::from(pitch), b, k as f64) <= 6_000.0)
-                .map(move |k| (i, k))
-        })
-        .collect();
-    let off = stave_measure::par::map(stave_measure::par::threads(), &partials, |&(i, k)| {
-        let (y, f1, b) = (&responses[i], f64::from(strings[i].0), strings[i].1);
-        let want = stiff(f1, b, k as f64);
-        let near = peak(y, fs, want, 0.3 * f1, 2_400, 9_600);
-        let got = frequency(y, fs, near, 2_400, 2_400 + 4_800, 9_600);
-        cents(got, want).abs()
-    });
-    let mut report = Vec::new();
-    for (i, &(pitch, b, sections, budget)) in strings.iter().enumerate() {
+    ] {
+        let mut s: Waveguide = Waveguide::new(hz(30.0), hz(pitch));
+        s.set_inharmonicity(b);
+        s.set_dispersion_sections(sections);
+        s.set_decay(seconds(12.0), seconds(8.0));
+        s.set_position(0.13);
+        s.prepare(FS);
+        let y = struck(&mut s, FS as usize);
         let f1 = f64::from(pitch);
         let (mut inside, mut beyond) = ((0.0f64, 0usize), 0.0f64);
-        for (&(_, k), &c) in partials.iter().zip(&off).filter(|((s, _), _)| *s == i) {
-            if k <= 16 && stiff(f1, b, k as f64) <= 2_500.0 {
+        let mut k = 1usize;
+        while stiff(f1, b, k as f64) <= 6_000.0 {
+            let want = stiff(f1, b, k as f64);
+            let near = peak(&y, fs, want, 0.3 * f1, 2_400, 9_600);
+            let got = frequency(&y, fs, near, 2_400, 2_400 + 4_800, 9_600);
+            let c = cents(got, want).abs();
+            if k <= 16 && want <= 2_500.0 {
                 if c > inside.0 {
                     inside = (c, k);
                 }
             } else {
                 beyond = beyond.max(c);
             }
+            k += 1;
         }
         report.push((
             pitch,
