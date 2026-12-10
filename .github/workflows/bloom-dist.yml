@@ -13,6 +13,10 @@
 name: bloom-dist
 
 on:
+  # A push to a ship/ branch builds both downloads (a dispatch needs the
+  # workflow on main first).
+  push:
+    branches: ["ship/**"]
   workflow_dispatch:
     inputs:
       # bloom-open-source holds 26 of the 28 plugins the Mac app carries
@@ -50,7 +54,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: bitdepth-audio/stave-plugins
-          ref: ${{ inputs.plugins-ref }}
+          ref: ${{ inputs.plugins-ref || 'bloom-open-source' }}
           path: stave-plugins
       - if: runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libasound2-dev desktop-file-utils
