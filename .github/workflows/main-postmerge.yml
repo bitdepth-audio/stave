@@ -124,7 +124,12 @@ jobs:
       - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
         with: { tool: nextest@0.9.148 }
       - run: cargo +"$NIGHTLY" miri setup
-      - run: >-
+      - env:
+          # Float operations as the hardware does them: Miri otherwise adds
+          # a random error to each libm call (log10, exp…), and a test that
+          # computes one dB twice and compares the bits fails at random.
+          MIRIFLAGS: -Zmiri-deterministic-floats
+        run: >-
           cargo +"$NIGHTLY" miri nextest run --locked --profile miri
           --partition hash:${{ matrix.shard }}/4
           -p stave-core -p stave-telemetry -p stave-vst3 -p stave-clap
