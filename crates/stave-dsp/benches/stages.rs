@@ -317,17 +317,18 @@ const STAGES: &[Entry] = &[
     },
     Entry {
         id: "fft-complex-1024",
-        what: "Fft<f32> complex 1024, forward and inverse (per point)",
+        what: "Fft<f32> complex 1024, forward and inverse, the _with path (per point)",
         block: 1024,
         build: || {
             let fft = Fft::<f32>::new(1024);
+            let mut scratch = fft.scratch();
             let mut data = vec![Complex::default(); 1024];
             Box::new(move |b| {
                 for (z, &x) in data.iter_mut().zip(b.iter()) {
                     *z = Complex::new(x, 0.0);
                 }
-                fft.forward(&mut data);
-                fft.inverse(&mut data);
+                fft.forward_with(&mut data, &mut scratch);
+                fft.inverse_with(&mut data, &mut scratch);
                 for (x, z) in b.iter_mut().zip(&data) {
                     *x = z.re * (1.0 / 1024.0);
                 }
@@ -336,14 +337,15 @@ const STAGES: &[Entry] = &[
     },
     Entry {
         id: "fft-real-4096",
-        what: "Fft<f32> real 4096, forward and inverse (per point)",
+        what: "Fft<f32> real 4096, forward and inverse, the _with path (per point)",
         block: 4096,
         build: || {
             let fft = Fft::<f32>::new(4096);
+            let mut scratch = fft.scratch();
             let mut bins = vec![Complex::default(); fft.real_bins()];
             Box::new(move |b| {
-                fft.forward_real(b, &mut bins);
-                fft.inverse_real(&mut bins, b);
+                fft.forward_real_with(b, &mut bins, &mut scratch);
+                fft.inverse_real_with(&mut bins, b, &mut scratch);
             })
         },
     },
@@ -686,6 +688,25 @@ fn drive(entry: &Entry, process: &mut Process, input: &[f32], samples: usize) ->
     black_box(acc)
 }
 
+/// Each block of `samples` timed alone: the median and the worst, ns a
+/// sample of the block (the worst is the block a partitioned convolver
+/// runs its transforms in, a block-rate stage's step).
+fn worst(entry: &Entry, input: &[f32], samples: usize) -> (f64, f64) {
+    let mut process = (entry.build)();
+    let mut buf = vec![0.0f32; entry.block];
+    let mut times = Vec::with_capacity(samples / entry.block);
+    let mut at = 0;
+    for _ in 0..samples / entry.block {
+        buf.copy_from_slice(&input[at..at + entry.block]);
+        let t = Instant::now();
+        process(black_box(&mut buf));
+        times.push(t.elapsed().as_secs_f64() * 1e9 / entry.block as f64);
+        at = (at + entry.block) % input.len();
+    }
+    times.sort_by(f64::total_cmp);
+    (times[times.len() / 2], times[times.len() - 1])
+}
+
 /// Run for `seconds`; the measured ns/sample.
 fn run_for(entry: &Entry, seconds: f64, input: &[f32]) -> f64 {
     let mut process = (entry.build)();
@@ -699,7 +720,8 @@ fn run_for(entry: &Entry, seconds: f64, input: &[f32]) -> f64 {
     t0.elapsed().as_secs_f64() / samples as f64 * 1e9
 }
 
-const USAGE: &str = "usage: stages list | count ID SAMPLES | run ID SECONDS | --bench";
+const USAGE: &str =
+    "usage: stages list | level | count ID SAMPLES | worst ID SAMPLES | run ID SECONDS | --bench";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -707,6 +729,16 @@ fn main() -> ExitCode {
     let find = |id: &str| STAGES.iter().find(|e| e.id == id);
     let input = noise(NOISE);
     match args.as_slice() {
+        // The instruction level the stages that take one run at here
+        // (`stave_simd::Level`): what an instruction count counts.
+        ["level"] => println!(
+            "{}",
+            if stave_simd::Level::detect().is_wide() {
+                "x86-64-v3"
+            } else {
+                "baseline"
+            }
+        ),
         ["list"] => {
             for e in STAGES {
                 println!("{}\t{}\t{}", e.id, e.block, e.what);
@@ -726,6 +758,14 @@ fn main() -> ExitCode {
             }
             let mut process = (entry.build)();
             drive(entry, &mut process, &input, samples);
+        }
+        ["worst", id, samples] => {
+            let (Some(entry), Ok(samples)) = (find(id), samples.parse::<usize>()) else {
+                eprintln!("stages: no stage {id} (see `stages list`), or {samples} is not a count");
+                return ExitCode::from(2);
+            };
+            let (median, worst) = worst(entry, &input, samples.max(entry.block));
+            println!("{id}\t{median:.2}\t{worst:.2}");
         }
         ["run", id, seconds] => {
             let (Some(entry), Ok(seconds)) = (find(id), seconds.parse::<f64>()) else {

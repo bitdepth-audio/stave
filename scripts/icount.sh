@@ -98,6 +98,17 @@ MEASURED="$OUT/$(basename "$BASELINE")"
 BIN="${ICOUNT_BIN:-$(cargo bench --locked --color never -p "$PKG" --bench "$SUITE" --no-run 2>&1 \
   | tee /dev/stderr | sed -n 's/^ *Executable .*(\(.*\))$/\1/p' | tail -1)}"
 [[ -x "$BIN" ]] || { echo "icount: could not build the $SUITE bench" >&2; exit 1; }
+# The level the stages' level bodies run at under this counter (an x86
+# processor with AVX2 runs them at x86-64-v3; valgrind has emulated AVX2
+# and FMA on amd64 since 3.9 and passes them through CPUID, so on such a
+# runner the counts are that path's; this line says which ran).
+if [[ "$SUITE" == stages ]]; then
+  if [[ "$COUNTER" == cachegrind ]]; then
+    echo "icount: stages level under valgrind: $(valgrind --tool=none -q "$BIN" level)" >&2
+  else
+    echo "icount: stages level: $("$BIN" level)" >&2
+  fi
+fi
 
 refs() { # the instructions executed by `stages count ID N` under cachegrind
   valgrind --tool=cachegrind --cache-sim=no --cachegrind-out-file=/dev/null \
