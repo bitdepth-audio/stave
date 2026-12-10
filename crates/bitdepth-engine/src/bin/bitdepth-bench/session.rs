@@ -31,6 +31,11 @@ pub struct Session {
     pub heavy: usize,
     /// Every clip plays silence: the stopped session, idle-skipped.
     pub silent: bool,
+    /// One-pole stages a channel every clip runs in the block a beat
+    /// starts in, all tracks on the same beat: synths starting notes
+    /// together, the block whose work lines up on one thread when the
+    /// pool is asleep. 0: none.
+    pub burst: usize,
 }
 
 impl Session {
@@ -43,6 +48,7 @@ impl Session {
             light,
             heavy,
             silent: false,
+            burst: 0,
         }
     }
 
@@ -66,7 +72,7 @@ impl Session {
         }
         for t in 0..self.tracks {
             let clip = b.id();
-            b.g.add(clip, 0, 2, Clip::new(t as u32, self.silent));
+            b.g.add(clip, 0, 2, Clip::new(t as u32, self.silent, self.burst));
             // Every other fader rides automation.
             let c = b.channel(Some(t), 2, t % 2 == 0);
             b.g.connect(clip, c.junction);
@@ -170,17 +176,26 @@ impl Builder {
 /// 120 bpm, far past any run.
 const RAMPS: usize = 4096;
 
-/// A clip: a triangle wave, a different phase per track, or silence.
+/// Frames from one beat to the next: 120 bpm at 48 kHz.
+const BEAT: u64 = 24_000;
+
+/// A clip: a triangle wave, a different phase per track, or silence;
+/// with `burst` one-pole stages run over the block each beat starts in.
 struct Clip {
     phase: u32,
     silent: bool,
+    burst: Vec<[f32; 2]>,
+    /// Frames played, the same on every track: the beats line up.
+    played: u64,
 }
 
 impl Clip {
-    fn new(track: u32, silent: bool) -> Self {
+    fn new(track: u32, silent: bool, burst: usize) -> Self {
         Self {
             phase: track.wrapping_mul(37),
             silent,
+            burst: vec![[0.0; 2]; burst],
+            played: 0,
         }
     }
 }
@@ -193,17 +208,31 @@ impl Processor for Clip {
     }
 
     fn process(&mut self, cx: &mut ProcessContext) {
-        for out in cx.outputs.iter_mut() {
+        let n = cx.frames;
+        let beat =
+            !self.burst.is_empty() && self.played.div_ceil(BEAT) * BEAT < self.played + n as u64;
+        for (c, out) in cx.outputs.iter_mut().enumerate() {
             if self.silent {
-                out[..cx.frames].fill(0.0);
+                out[..n].fill(0.0);
                 continue;
             }
-            for (i, o) in out[..cx.frames].iter_mut().enumerate() {
+            for (i, o) in out[..n].iter_mut().enumerate() {
                 let p = (self.phase.wrapping_add(i as u32) & 255) as f32;
                 *o = (p - 127.5).abs() * (1.0 / 512.0) - 0.125;
             }
+            if beat && c < 2 {
+                for x in &mut out[..n] {
+                    let mut y = *x;
+                    for s in &mut self.burst {
+                        s[c] += 0.5 * (y - s[c]);
+                        y = s[c];
+                    }
+                    *x = y;
+                }
+            }
         }
-        self.phase = self.phase.wrapping_add(cx.frames as u32);
+        self.phase = self.phase.wrapping_add(n as u32);
+        self.played += n as u64;
     }
 }
 

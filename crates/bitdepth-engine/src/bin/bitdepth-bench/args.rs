@@ -26,7 +26,7 @@ pub enum Pool {
     Auto,
 }
 
-const USAGE: &str = "bitdepth-bench [--seconds S] [--json] [--frames 32,64,128] [--graphs wide64,wide128,wide256,deep,skewed,bus,fan,fanwide,session32,session64,bare32,bare64] [--workers 0,1,2,4,max] [--clock device|free] [--pool auto|always|both]
+const USAGE: &str = "bitdepth-bench [--seconds S] [--json] [--frames 32,64,128] [--graphs wide64,wide128,wide256,deep,skewed,bus,fan,fanwide,session32,session64,bare32,bare64,beat16] [--workers 0,1,2,4,max] [--clock device|free] [--pool auto|always|both]
   --workers 0 is the serial executor; --clock free runs blocks back to back";
 
 fn list<T>(v: &str, f: impl Fn(&str) -> Option<T>) -> Vec<T> {

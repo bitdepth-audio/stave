@@ -26,15 +26,23 @@ pub enum Shape {
     /// inserts of [`LIGHT`] and [`HEAVY`] stages, or bare (every insert a
     /// copy, so what is measured is the engine).
     Session { tracks: usize, loaded: bool },
+    /// A bare session of `n` tracks whose clips all run a [`BURST`] in
+    /// the block each beat starts in: notes starting together, next to
+    /// nothing between them and one block a beat whose work, spread over
+    /// the pool, all lands on one thread when the pool is asleep.
+    Beat(usize),
 }
 
 /// One-pole stages of a light insert: about 2.7 µs a 64-frame block on an M1.
 const LIGHT: usize = 8;
 /// One-pole stages of a heavy insert: about 64 µs a 64-frame block.
 const HEAVY: usize = 192;
+/// One-pole stages of a [`Shape::Beat`] clip's burst: 16 of them take
+/// about 45% of the period on one M1 core, 12 to 14% spread over four.
+const BURST: usize = 32;
 
 impl Shape {
-    pub const ALL: [Shape; 12] = [
+    pub const ALL: [Shape; 13] = [
         Shape::Wide(64),
         Shape::Wide(128),
         Shape::Wide(256),
@@ -59,6 +67,7 @@ impl Shape {
             tracks: 64,
             loaded: false,
         },
+        Shape::Beat(16),
     ];
 
     pub fn name(self) -> String {
@@ -77,6 +86,7 @@ impl Shape {
                 tracks,
                 loaded: false,
             } => format!("bare{tracks}"),
+            Shape::Beat(n) => format!("beat{n}"),
         }
     }
 
@@ -86,6 +96,11 @@ impl Shape {
         if let Shape::Session { tracks, loaded } = self {
             let (light, heavy) = if loaded { (LIGHT, HEAVY) } else { (0, 0) };
             return Session::new(tracks, light, heavy).build();
+        }
+        if let Shape::Beat(tracks) = self {
+            let mut s = Session::new(tracks, 0, 0);
+            s.burst = BURST;
+            return s.build();
         }
         let mut g = GraphDesc::new();
         let master = NodeId(1);
@@ -147,7 +162,7 @@ impl Shape {
                 }
                 g.add(master, 2, 2, SpinNode::us(10));
             }
-            Shape::Session { .. } => unreachable!("built above"),
+            Shape::Session { .. } | Shape::Beat(_) => unreachable!("built above"),
         }
         g.set_output(master);
         (g, Vec::new())

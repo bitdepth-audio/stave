@@ -11,16 +11,25 @@ pub enum ExecMode {
     /// callback thread included (so `workers - 1` are spawned). An idle
     /// worker parks until the thread that publishes work wakes it.
     Parallel { workers: usize },
-    /// As [`ExecMode::Parallel`] while blocks need the workers, and on
-    /// the callback thread alone while they are light: waking the pool
-    /// costs more than a light block does. The workers are left asleep
-    /// once the time all threads spend on a block adds up to two thirds
-    /// of the period or less (one thread then has it done in that); a
-    /// graph change, a transport command or a block that takes more than
-    /// half the period alone brings them back
+    /// As [`ExecMode::Parallel`], and on the callback thread alone where
+    /// that is measured to keep the worst block well under the pool's
+    /// worst: waking the pool costs more than a light block does. Over
+    /// at least the last [`ExecMode::AUTO_WINDOW`] seconds of audio on
+    /// the pool, the work of the worst block (every thread's, added up)
+    /// must be under 0.72 of the pool's worst block and under 0.4 of the
+    /// period; alone, one block above 0.9 of the pool's worst or half
+    /// the period brings the workers back. A graph change or a transport
+    /// command starts with the workers
     /// ([`AudioEngine::alone`](crate::AudioEngine::alone)). The output is
     /// the same bits in every mode.
     Auto { workers: usize },
+}
+
+impl ExecMode {
+    /// Seconds of audio an [`ExecMode::Auto`] engine plays on its pool
+    /// before it may leave the workers asleep: the window its worst
+    /// block is taken over.
+    pub const AUTO_WINDOW: f64 = super::pace::WINDOW;
 }
 
 /// Everything fixed for an engine's lifetime.

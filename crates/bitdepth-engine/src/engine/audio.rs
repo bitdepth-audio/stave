@@ -3,6 +3,7 @@
 use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
 use std::thread::JoinHandle;
+use std::time::Duration;
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
 #[cfg(target_arch = "wasm32")]
@@ -48,6 +49,8 @@ pub struct AudioEngine {
     pub(super) pace: Pace,
     /// Whether the pace decides ([`ExecMode::Auto`]).
     paced: bool,
+    /// Worker 0's waiting for the pool in this callback's blocks.
+    waited: Duration,
     /// Blocks are wanted at once, not by a deadline ([`Self::hurry`]).
     hurried: bool,
     stats: Arc<UtilHistogram>,
@@ -92,6 +95,7 @@ impl AudioEngine {
             compile_env,
             pace: Pace::default(),
             paced: matches!(cfg.exec, ExecMode::Auto { .. }),
+            waited: Duration::ZERO,
             hurried: false,
             stats,
             collector: Some(Collector::spawn(retired)),
@@ -123,9 +127,10 @@ impl AudioEngine {
             let period = frames as f64 / self.sample_rate;
             let wall = start.elapsed().as_secs_f64() / period;
             self.stats.record(wall);
+            let waited = std::mem::take(&mut self.waited).as_secs_f64() / period;
             if let Some(p) = self.pool.as_ref().filter(|_| self.paced) {
-                self.pace
-                    .took(wall, wall + p.shared.take_busy().as_secs_f64() / period);
+                let work = wall - waited + p.shared.take_busy().as_secs_f64() / period;
+                self.pace.took(wall, work, period);
             }
         }
     }
@@ -210,7 +215,7 @@ impl AudioEngine {
         }
         match &self.pool {
             Some(p) if self.hurried || !self.pace.alone() => {
-                run_parallel(s, &p.shared, &mut self.scratch)
+                self.waited += run_parallel(s, &p.shared, &mut self.scratch);
             }
             _ => run_serial(s, &mut self.scratch, &self.fault),
         }
