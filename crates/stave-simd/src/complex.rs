@@ -13,7 +13,7 @@ mod sealed {
     impl Sealed for f64 {}
 }
 
-/// The scalar an [`Fft`] runs in: `f32` or `f64` (sealed).
+/// The scalar `stave_dsp`'s `Fft` runs in: `f32` or `f64` (sealed).
 pub trait FftFloat:
     Copy
     + Default
