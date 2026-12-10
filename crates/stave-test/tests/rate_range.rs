@@ -28,15 +28,14 @@
 //! minutes): robustness at fifteen rates from 8 to 768 kHz and
 //! invariance at 44.1, 48, 88.2, 96, 176.4 and 192 kHz. Both read the
 //! same signals over the same seconds, so a budget derived from T1's
-//! spread holds T0's. Entries run on `stave_measure::par::threads()`.
+//! spread holds T0's. Entries run on `par::map`.
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Mutex;
 
 use stave_alloc_count::{allocations_in, Counting, Threads};
 use stave_measure::budget::{self, cell, decimals, decimals_up, hold, Rule, Sheet};
 use stave_measure::level::db;
+use stave_measure::par;
 use stave_measure::spectrum::goertzel;
 use stave_test::library::{library, Entry, Measure};
 
@@ -422,31 +421,17 @@ fn sheet() -> Sheet {
 /// returned as failures, in library order. The slowest entries are
 /// printed (where the run's time goes).
 fn each<T: Send>(entries: &[Entry], job: impl Fn(&Entry) -> T + Sync) -> Vec<Result<T, String>> {
-    let next = AtomicUsize::new(0);
-    let results: Mutex<Vec<Option<Result<T, String>>>> =
-        Mutex::new((0..entries.len()).map(|_| None).collect());
-    let seconds: Mutex<Vec<(f64, usize)>> = Mutex::new(Vec::new());
-    std::thread::scope(|s| {
-        for _ in 0..stave_measure::par::threads().min(entries.len()).max(1) {
-            s.spawn(|| loop {
-                let i = next.fetch_add(1, Ordering::Relaxed);
-                let Some(entry) = entries.get(i) else { break };
-                let started = std::time::Instant::now();
-                let r = catch_unwind(AssertUnwindSafe(|| job(entry))).map_err(|p| {
-                    p.downcast_ref::<String>()
-                        .cloned()
-                        .or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string()))
-                        .unwrap_or_default()
-                });
-                seconds
-                    .lock()
-                    .unwrap()
-                    .push((started.elapsed().as_secs_f64(), i));
-                results.lock().unwrap()[i] = Some(r);
-            });
-        }
+    let done = par::map(par::threads(), entries, |entry| {
+        let started = std::time::Instant::now();
+        let r = catch_unwind(AssertUnwindSafe(|| job(entry))).map_err(|p| {
+            p.downcast_ref::<String>()
+                .cloned()
+                .or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string()))
+                .unwrap_or_default()
+        });
+        (r, started.elapsed().as_secs_f64())
     });
-    let mut seconds = seconds.into_inner().unwrap();
+    let mut seconds: Vec<(f64, usize)> = done.iter().enumerate().map(|(i, d)| (d.1, i)).collect();
     seconds.sort_by(|a, b| b.0.total_cmp(&a.0));
     let slowest: Vec<String> = seconds
         .iter()
@@ -454,12 +439,7 @@ fn each<T: Send>(entries: &[Entry], job: impl Fn(&Entry) -> T + Sync) -> Vec<Res
         .map(|&(t, i)| format!("{} {t:.1} s", entries[i].name))
         .collect();
     println!("  slowest: {}", slowest.join(", "));
-    results
-        .into_inner()
-        .unwrap()
-        .into_iter()
-        .map(Option::unwrap)
-        .collect()
+    done.into_iter().map(|(r, _)| r).collect()
 }
 
 fn robustness(rates: &[f32]) {
