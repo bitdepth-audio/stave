@@ -24,3 +24,5 @@ Response	Oversampled	2.43e-5	0.000126
 Response	Shipping	0.24	0.192
 ThdN	Oversampled	61.8	-
 ThdN	Shipping	61.8	-
+Recovery	Oversampled	3.29e-6	-
+Recovery	Shipping	0.031	-

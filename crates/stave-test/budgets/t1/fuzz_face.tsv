@@ -24,3 +24,5 @@ Response	Oversampled	2.92e-6	5.48e-6	R12: closed with the operating point (was 0
 Response	Shipping	0.225	0.73	(R11: the whole card)
 ThdN	Oversampled	0.00644	-
 ThdN	Shipping	0.145	-	(R11: the whole card)
+Recovery	Oversampled	2.36e-5	-
+Recovery	Shipping	5.65e-5	-

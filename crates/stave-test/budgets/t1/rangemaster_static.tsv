@@ -24,3 +24,5 @@ Response	Oversampled	3.17e-6	7.64e-6	R12: closed with the operating point (was 0
 Response	Shipping	0.0164	0.92
 ThdN	Oversampled	0.00924	-
 ThdN	Shipping	0.0404	-
+Recovery	Oversampled	0.000406	-
+Recovery	Shipping	0.00138	-
