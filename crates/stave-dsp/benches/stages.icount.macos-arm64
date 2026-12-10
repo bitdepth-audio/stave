@@ -11,12 +11,12 @@ oversampled2x	396.78	55.66
 oversampled4x	851.22	122.67
 oversampled8x	1209.09	169.45
 oversampled16x	1746.25	252.33
-fft-complex-1024	145.78	27.81
-fft-real-4096	92.83	16.94
-convolver-1k	245.02	43.43
-convolver-16k	546.79	100.99
-convolver-1k-direct	514.70	84.51
-convolver-96k	2110.43	379.39
+fft-complex-1024	148.53	24.53
+fft-real-4096	95.73	18.51
+convolver-1k	252.87	46.46
+convolver-16k	558.11	100.63
+convolver-1k-direct	524.49	84.58
+convolver-96k	2142.59	382.53
 triode	163.16	34.04
 diode-clipper-newton	439.29	359.50
 diode-clipper-omega	333.81	355.51
@@ -24,7 +24,7 @@ amp-chain	1347.07	258.22
 tape	21782.86	9212.53
 boss-ds1	97696.40	23719.69
 mxr-phase90	73875.10	15680.28
-wavenet	26981.05	6118.79
+wavenet	26753.23	5668.65
 moog-904a	239951.08	55206.07
 strip	586.30	169.26
 main-limiter	558.30	123.55
