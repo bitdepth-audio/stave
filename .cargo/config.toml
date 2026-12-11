@@ -11,6 +11,15 @@
 [target.aarch64-apple-darwin]
 rustflags = ["-C", "target-cpu=apple-m1"]
 
+# Windows: the C runtime linked in, so Bloom.exe and the plugins run on a
+# machine without the Visual C++ Redistributable (scripts/ship/windows-zip.sh
+# fails if a shipped binary still imports VCRUNTIME140.dll).
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.aarch64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
 # WebAssembly shipping baseline: 128-bit SIMD (Chrome 91+, Firefox 89+, Safari 16.4+).
 [target.wasm32-unknown-unknown]
 rustflags = ["-C", "target-feature=+simd128"]
