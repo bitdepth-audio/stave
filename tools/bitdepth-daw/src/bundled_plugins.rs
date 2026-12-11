@@ -115,7 +115,7 @@ mod mac {
 /// `Contents/<arch>-linux/<Name>.so`) and a CLAP is the library itself,
 /// neither with a version a host reads without loading it, so a copy is
 /// told apart by its files: each one's path, length and modification time,
-/// which [`copy`] carries over from the shipped one.
+/// which `copy` carries over from the shipped one.
 #[cfg(not(target_os = "macos"))]
 mod other {
     use std::path::{Path, PathBuf};
