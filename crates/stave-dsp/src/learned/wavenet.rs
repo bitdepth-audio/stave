@@ -7,6 +7,7 @@ use super::conv::{padded, Conv, History, FRAMES};
 use super::error::{LoadError, Weights};
 use super::rate::{RateGuard, RateMismatch, RatePolicy};
 use crate::kernel::node::{Stage, Tail};
+use stave_simd::{Body, Level};
 
 /// A WaveNet (van den Oord et al. 2016, as adapted to amplifier capture
 /// by Wright, Damskägg & Välimäki 2019 and Neural Amp Modeler), run one
@@ -100,6 +101,10 @@ pub struct WaveNet {
     head_scale: f32,
     receptive_field: usize,
     rate: RateGuard,
+    /// The instruction set the network runs at, found at load (never on
+    /// the audio thread): its convolutions are eight-lane f32 sums, one
+    /// AVX2 register.
+    level: Level,
 }
 
 /// How a layer turns its convolution output into activations.
@@ -277,6 +282,7 @@ impl WaveNet {
             head_scale,
             receptive_field,
             rate: RateGuard::new(sample_rate),
+            level: Level::detect(),
         };
         net.reset();
         Ok(net)
@@ -332,6 +338,15 @@ impl WaveNet {
     /// `settle` (with `F = 1`) first fills every history with its
     /// current input, the state that input held forever leaves.
     fn run<const F: usize>(&mut self, x: [f32; F], settle: bool) -> [f32; F] {
+        self.level.run(Frames {
+            net: self,
+            x,
+            settle,
+        })
+    }
+
+    #[inline(always)]
+    fn run_here<const F: usize>(&mut self, x: [f32; F], settle: bool) -> [f32; F] {
         debug_assert!(F <= FRAMES && (!settle || F == 1));
         for i in 0..self.arrays.len() {
             let (done, rest) = self.arrays.split_at_mut(i);
@@ -354,9 +369,24 @@ impl WaveNet {
     }
 }
 
+/// [`WaveNet::run`]'s work, as its [`Level`] runs it.
+struct Frames<'a, const F: usize> {
+    net: &'a mut WaveNet,
+    x: [f32; F],
+    settle: bool,
+}
+
+impl<const F: usize> Body for Frames<'_, F> {
+    type Output = [f32; F];
+    #[inline(always)]
+    fn run(self) -> [f32; F] {
+        self.net.run_here(self.x, self.settle)
+    }
+}
+
 impl LayerArray {
     /// `input` and `head_in` are `(frames, stride)`.
-    #[inline]
+    #[inline(always)]
     fn run<const F: usize>(
         &mut self,
         input: (&[f32], usize),
@@ -412,7 +442,7 @@ impl LayerArray {
 }
 
 impl Layer {
-    #[inline]
+    #[inline(always)]
     #[allow(clippy::too_many_arguments)]
     fn run<const F: usize>(
         &mut self,

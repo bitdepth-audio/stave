@@ -157,19 +157,16 @@ fn shapes_that_do_not_chain_are_refused() {
     ));
 }
 
-/// DSP.md P4: `process` runs four frames at a time through each layer;
-/// for blocks of every length (whole frame groups and remainders) it is
-/// the tick loop bit for bit — gated and blended layers, a bottleneck
-/// with head 1×1s, more channels than a lane group, a dilated head.
-#[test]
-fn process_is_the_tick_loop_bit_for_bit() {
+/// Gated and blended layers, a bottleneck with head 1×1s, more channels
+/// than a lane group, a dilated head.
+fn mixed() -> Vec<ArraySpec> {
     let layer = |kernel, dilation, gating| LayerSpec {
         kernel,
         dilation,
         activation: Activation::Tanh,
         gating,
     };
-    let specs = vec![
+    vec![
         ArraySpec {
             bottleneck: 6,
             head1x1: Some(5),
@@ -190,7 +187,15 @@ fn process_is_the_tick_loop_bit_for_bit() {
             head_dilation: 2,
             ..array(12, 9, 1, vec![plain(3, 2), plain(2, 1)])
         },
-    ];
+    ]
+}
+
+/// DSP.md P4: `process` runs four frames at a time through each layer;
+/// for blocks of every length (whole frame groups and remainders) it is
+/// the tick loop bit for bit, on [`mixed`].
+#[test]
+fn process_is_the_tick_loop_bit_for_bit() {
+    let specs = mixed();
     let mut ticked = WaveNet::build(&specs, &weights(count(&specs)), 48_000.0).unwrap();
     let mut blocked = ticked.clone();
     let input: Vec<f32> = weights(3_000).iter().map(|w| 0.8 * w).collect();
@@ -206,4 +211,27 @@ fn process_is_the_tick_loop_bit_for_bit() {
         at = end;
         len = len % 13 + 1;
     }
+}
+
+/// The network at the processor's level (x86-64-v3 where it has AVX2)
+/// and at the baseline: the same output to the bit, ticked and in
+/// blocks.
+#[test]
+fn levels_agree_to_the_bit() {
+    let specs = mixed();
+    let mut wide = WaveNet::build(&specs, &weights(count(&specs)), 48_000.0).unwrap();
+    let mut base = wide.clone();
+    base.level = stave_simd::Level::BASELINE;
+    let input: Vec<f32> = weights(3_000).iter().map(|w| 0.8 * w).collect();
+    let (mut a, mut b) = (input.clone(), input.clone());
+    wide.process(&mut a);
+    base.process(&mut b);
+    for x in &input[..64] {
+        a.push(wide.tick(*x));
+        b.push(base.tick(*x));
+    }
+    assert_eq!(
+        a.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+        b.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
+    );
 }

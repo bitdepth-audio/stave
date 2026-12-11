@@ -1,0 +1,10 @@
+# Instructions per block of each entry in crates/bitdepth-engine/benches/blocks.rs,
+# counted by scripts/icount.sh (cachegrind; 512 minus 256 blocks).
+# Bless on x86_64 Ubuntu 24.04 (CI's runner, or a matching Linux host):
+#   ICOUNT_SUITE=blocks scripts/icount.sh bless
+# valgrind-3.22.0 · glibc 2.39 · rustc 1.96.0 · x86_64
+session64	839764.56
+session64-256	2107283.93
+stopped64	196516.59
+chain64	103731.83
+fanin64	128589.13

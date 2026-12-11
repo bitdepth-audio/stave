@@ -106,7 +106,8 @@ jobs:
           [[ -n "$MACOS_INSTALLER_P12_BASE64" ]] && import "$MACOS_INSTALLER_P12_BASE64" "$MACOS_INSTALLER_PASSWORD"
           security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
           # First in the search list, so codesign and notarytool find it.
-          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          mapfile -t keychains < <(security list-keychains -d user | sed 's/^ *"//; s/"$//')
+          security list-keychains -d user -s "$keychain" "${keychains[@]}"
           echo "STAVE_SIGN_IDENTITY=$MACOS_SIGN_IDENTITY" >> "$GITHUB_ENV"
           [[ -n "$MACOS_INSTALLER_IDENTITY" ]] && echo "STAVE_INSTALLER_IDENTITY=$MACOS_INSTALLER_IDENTITY" >> "$GITHUB_ENV"
           if [[ -n "$NOTARY_APPLE_ID" ]]; then
@@ -131,7 +132,8 @@ jobs:
             cert="$(cygpath -w "$RUNNER_TEMP/cert.pfx")"
             echo "STAVE_WIN_SIGN_CERT=$cert" >> "$GITHUB_ENV"
             echo "STAVE_WIN_SIGN_PASSWORD=$WINDOWS_CERTIFICATE_PASSWORD" >> "$GITHUB_ENV"
-            signtool=$(ls -d "/c/Program Files (x86)/Windows Kits/10/bin/"*/x64 | sort -V | tail -1)
+            kits=("/c/Program Files (x86)/Windows Kits/10/bin/"*/x64)
+            signtool="$(printf '%s\n' "${kits[@]}" | sort -V | tail -1)"
             echo "$signtool" >> "$GITHUB_PATH"
           fi
           inno="/c/Program Files (x86)/Inno Setup 6"

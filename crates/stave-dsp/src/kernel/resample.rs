@@ -11,6 +11,7 @@ pub(crate) mod polyphase;
 
 use crate::kernel::simd::Lanes;
 use crate::kernel::sinc;
+use stave_simd::{Body, Level};
 
 // ===== Linear-phase FIR half-band oversampler =====
 //
@@ -186,6 +187,8 @@ pub(crate) struct HalfbandUp {
     center: f64,
     side: [f64; HB_HALF],
     half: usize,
+    /// The instruction set the block path runs at, found at construction.
+    level: Level,
 }
 
 impl HalfbandUp {
@@ -200,6 +203,7 @@ impl HalfbandUp {
             center,
             side,
             half: (taps - 1) / 4,
+            level: Level::detect(),
         }
     }
 
@@ -237,8 +241,19 @@ impl HalfbandUp {
     /// Block interpolation: consume N input samples (unscaled — the 2×
     /// zero-insertion compensation is applied here), write 2N upsampled
     /// samples in stream order. Per input this is exactly
-    /// `process_pair(2·x)` — bit-identical to the per-sample path.
+    /// `process_pair(2·x)` — bit-identical to the per-sample path. Runs
+    /// at the processor's [`Level`]: its lanes are f64, so AVX2 holds
+    /// four where SSE2 holds two.
     pub fn process_block(&mut self, input: &[f32], out: &mut [f32]) {
+        self.level.run(UpBlock {
+            filter: self,
+            input,
+            out,
+        });
+    }
+
+    #[inline(always)]
+    fn process_block_here(&mut self, input: &[f32], out: &mut [f32]) {
         debug_assert_eq!(out.len(), 2 * input.len());
         for (input, out) in input.chunks(RUN).zip(out.chunks_mut(2 * RUN)) {
             let n = input.len();
@@ -282,6 +297,8 @@ pub(crate) struct HalfbandDown {
     center: f64,
     side: [f64; HB_HALF],
     half: usize,
+    /// See [`HalfbandUp`]'s.
+    level: Level,
 }
 
 impl HalfbandDown {
@@ -295,6 +312,7 @@ impl HalfbandDown {
             center,
             side,
             half: (taps - 1) / 4,
+            level: Level::detect(),
         }
     }
 
@@ -335,8 +353,18 @@ impl HalfbandDown {
     }
 
     /// Block decimation: consume `up` (2N samples at the inner rate),
-    /// write N outputs; per pair exactly [`pair`](Self::pair).
+    /// write N outputs; per pair exactly [`pair`](Self::pair). Runs at
+    /// the processor's [`Level`], as [`HalfbandUp::process_block`].
     pub fn process_block(&mut self, up: &[f32], out: &mut [f32]) {
+        self.level.run(DownBlock {
+            filter: self,
+            up,
+            out,
+        });
+    }
+
+    #[inline(always)]
+    fn process_block_here(&mut self, up: &[f32], out: &mut [f32]) {
         debug_assert_eq!(up.len(), 2 * out.len());
         for (up, out) in up.chunks(2 * RUN).zip(out.chunks_mut(RUN)) {
             let n = out.len();
@@ -360,6 +388,36 @@ impl HalfbandDown {
                 out[i] = self.outputs::<1>(q0 + i).0[0] as f32;
             }
         }
+    }
+}
+
+/// [`HalfbandUp::process_block`]'s work, as its [`Level`] runs it.
+struct UpBlock<'a> {
+    filter: &'a mut HalfbandUp,
+    input: &'a [f32],
+    out: &'a mut [f32],
+}
+
+impl Body for UpBlock<'_> {
+    type Output = ();
+    #[inline(always)]
+    fn run(self) {
+        self.filter.process_block_here(self.input, self.out);
+    }
+}
+
+/// [`HalfbandDown::process_block`]'s work, as its [`Level`] runs it.
+struct DownBlock<'a> {
+    filter: &'a mut HalfbandDown,
+    up: &'a [f32],
+    out: &'a mut [f32],
+}
+
+impl Body for DownBlock<'_> {
+    type Output = ();
+    #[inline(always)]
+    fn run(self) {
+        self.filter.process_block_here(self.up, self.out);
     }
 }
 
@@ -582,9 +640,16 @@ mod polyphase_bitexact {
     #[test]
     fn lane_blocks_are_bit_identical_to_zero_stuffed() {
         let noise = lcg_noise(20_000, 11);
-        for taps in [HB_TAPS, HB_TAPS_INNER, 41, 49, 17] {
+        // At the processor's level (x86-64-v3 where it has AVX2) and at
+        // the baseline: both bit-identical to the reference.
+        let levels = [Level::detect(), Level::BASELINE];
+        for (taps, level) in [HB_TAPS, HB_TAPS_INNER, 41, 49, 17]
+            .into_iter()
+            .flat_map(|taps| levels.map(|level| (taps, level)))
+        {
             let mut up = HalfbandUp::with_taps(taps);
             let mut down = HalfbandDown::with_taps(taps);
+            (up.level, down.level) = (level, level);
             let mut old = RefFir {
                 up: HalfbandFir::with_taps(taps),
                 down: HalfbandFir::with_taps(taps),
@@ -603,7 +668,12 @@ mod polyphase_bitexact {
                 down.process_block(inner, &mut block);
                 for (i, &y) in block.iter().enumerate() {
                     let r = old.tick_with(noise[at + i], &mut inner_old);
-                    assert_eq!(y.to_bits(), r.to_bits(), "{taps} taps, sample {}", at + i);
+                    assert_eq!(
+                        y.to_bits(),
+                        r.to_bits(),
+                        "{taps} taps, {level:?}, sample {}",
+                        at + i
+                    );
                 }
                 at += len;
                 len = len % 299 + 7;

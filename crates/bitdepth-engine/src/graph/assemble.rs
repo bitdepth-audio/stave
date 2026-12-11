@@ -235,6 +235,7 @@ pub(crate) fn assemble(p: Parts) -> Compiled {
         queue: ArrayQueue::new(k.max(1)),
         block: RtCell::new(BlockInfo::default()),
         output_latency,
+        level: stave_simd::Level::detect(),
     });
     Compiled {
         schedule,

@@ -228,3 +228,38 @@ fn sinc_table_matches_the_direct_weights() {
         }
     }
 }
+
+/// The weights are the product the definition writes, factor by factor
+/// in the same order, to the bit: four and six points, across the
+/// interval and at its ends.
+#[test]
+fn lagrange_weights_are_the_products_in_order() {
+    fn products<const P: usize>(d: f32) -> [f32; P] {
+        let mut h = [1.0f32; P];
+        for (k, hk) in h.iter_mut().enumerate() {
+            for m in 0..P {
+                if m != k {
+                    *hk *= (d - m as f32) / (k as f32 - m as f32);
+                }
+            }
+        }
+        h
+    }
+    let fracs = (0..=100_000).map(|i| i as f32 / 100_000.0).chain([
+        f32::EPSILON,
+        1.0 - f32::EPSILON,
+        1e-30,
+        -0.0,
+    ]);
+    for frac in fracs {
+        let (three, five) = (Lagrange3::weights(frac), Lagrange5::weights(frac));
+        assert_eq!(
+            three.map(f32::to_bits),
+            products::<4>(1.0 + frac).map(f32::to_bits)
+        );
+        assert_eq!(
+            five.map(f32::to_bits),
+            products::<6>(2.0 + frac).map(f32::to_bits)
+        );
+    }
+}

@@ -16,7 +16,7 @@ pub mod stft;
 pub mod window;
 
 pub use convolve::{Convolver, Crossfade, Head, Inline, Run, Worker};
-pub use fft::{Complex, Fft, FftFloat};
+pub use fft::{Complex, Fft, FftFloat, FftScratch};
 pub use fir::{Band, Fir, FrequencySampling, Passband};
 pub use impulse_response::{ImpulseResponse, IrError, IrLayout, Normalization};
 pub use stft::{Stft, StftError};

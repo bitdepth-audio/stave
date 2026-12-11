@@ -99,7 +99,7 @@ impl Conv {
     /// Σ_k W_k · frame(f, k)`, `LANES` outputs at a time. Each frame of
     /// `out` is [`padded`] (whole lane groups), so every group is read
     /// and written whole; lanes past `outputs` hold zeros.
-    #[inline]
+    #[inline(always)]
     pub(crate) fn run_frames<'a, const F: usize>(
         &self,
         frame: impl Fn(usize, usize) -> &'a [f32],

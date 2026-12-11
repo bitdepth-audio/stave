@@ -1,11 +1,22 @@
 # Deterministic performance regression (DSP.md P2): the instructions per
-# sample of a representative set of stave-dsp stages (the biquad, SVF,
-# oversampler, FFT and convolver, triode stage and diode clipper, and a
-# plugin-sized amp chain: crates/stave-dsp/benches/stages.rs), counted
-# under valgrind's cachegrind and held to the committed baseline
-# crates/stave-dsp/benches/stages.icount. A stage more than 5% dearer
-# fails; `scripts/icount.sh bless` moves the baseline on purpose. Wall
+# sample of the stave-dsp stages real use runs (the filters, oversampler,
+# FFT and convolver, the circuit stages and models, Bloom's channel strip
+# and main limiter, and the primitives the shipped plugins hold in their
+# sample loops: crates/stave-dsp/benches/stages.rs), held to a committed
+# baseline. `scripts/icount.sh bless` moves a baseline on purpose. Wall
 # clock on a shared runner is noise; an instruction count is not.
+#
+# Two jobs, one a platform:
+#   icount        x86_64 Linux under valgrind's cachegrind, against
+#                 benches/stages.icount; a stage more than 5% dearer fails.
+#   icount-macos  Apple Silicon, the first platform and the NEON code
+#                 that ships, by the CPU's own count of retired
+#                 instructions, against benches/stages.icount.macos-arm64;
+#                 more than 2% dearer fails (counted again, the same
+#                 binary differs by at most 0.5% on a busy machine). It
+#                 needs the real machine (a hosted macOS runner is a VM
+#                 with another libm and no such count), so it runs only
+#                 where ci.yml's self-hosted macOS jobs run.
 #
 # It runs when stave-dsp, stave-core or the toolchain change. Path-
 # filtered, so NOT a required check: a required check that never reports
@@ -28,6 +39,7 @@ on:
     paths:
       - crates/stave-dsp/**
       - crates/stave-core/**
+      - crates/bitdepth-engine/**
       - Cargo.lock
       - Cargo.toml
       - rust-toolchain.toml
@@ -38,6 +50,7 @@ on:
     paths:
       - crates/stave-dsp/**
       - crates/stave-core/**
+      - crates/bitdepth-engine/**
       - Cargo.lock
       - Cargo.toml
       - rust-toolchain.toml
@@ -80,10 +93,12 @@ jobs:
       - name: Every stage within +5% of the baseline
         run: scripts/icount.sh check
       # The threshold catches a real change: a baseline 10% cheaper than
-      # the code must fail the check.
+      # what this run measured must fail the check (from the measurement,
+      # not the committed baseline, so a tree already cheaper than its
+      # baseline cannot hide the regression).
       - name: A 10% regression fails the check
         run: |
-          awk -F'\t' -v OFS='\t' '$1 == "biquad" { $2 = $2 * 0.9 } 1' crates/stave-dsp/benches/stages.icount > target/icount/perturbed
+          awk -F'\t' -v OFS='\t' '$1 == "biquad" { $2 = $2 * 0.9 } 1' target/icount/stages.icount > target/icount/perturbed
           cp target/icount/perturbed crates/stave-dsp/benches/stages.icount
           if ICOUNT_OUT=target/icount-perturbed scripts/icount.sh check biquad; then
             echo "::error::a 10% regression passed the check"
@@ -94,5 +109,85 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: icount
+          path: target/icount
+          if-no-files-found: ignore
+
+  icount-macos:
+    name: instruction counts (Apple Silicon)
+    timeout-minutes: 30
+    # The self-hosted macOS runner ci.yml's lint job uses, under the same
+    # rule: trusted events only (a push, or a pull request from a branch of
+    # this repository), main always, other refs once the repository
+    # variable SELF_HOSTED_ALL_REFS is `true`. Anything else skips: there
+    # is no hosted machine these counts could be compared on.
+    if: >-
+      ${{ (github.event_name != 'pull_request'
+           || github.event.pull_request.head.repo.full_name == github.repository)
+          && (github.ref == 'refs/heads/main' || vars.SELF_HOSTED_ALL_REFS == 'true') }}
+    runs-on: [self-hosted, macOS, ARM64, macos-build]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: scripts/ci-toolchain.sh
+      - name: Every stage within +2% of the baseline
+        run: scripts/icount.sh check
+      # The threshold catches a real change: a baseline 10% cheaper than
+      # what this run measured must fail the check (from the measurement,
+      # not the committed baseline, so a tree already cheaper than its
+      # baseline cannot hide the regression).
+      - name: A 10% regression fails the check
+        run: |
+          baseline=crates/stave-dsp/benches/stages.icount.macos-arm64
+          awk -F'\t' -v OFS='\t' '$1 == "strip" { $2 = $2 * 0.9 } 1' target/icount/stages.icount.macos-arm64 > target/icount/perturbed
+          cp target/icount/perturbed "$baseline"
+          if ICOUNT_OUT=target/icount-perturbed scripts/icount.sh check strip; then
+            echo "::error::a 10% regression passed the check"
+            exit 1
+          fi
+          git checkout "$baseline"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: icount-macos
+          path: target/icount
+          if-no-files-found: ignore
+
+  # The engine's own cost: instructions per block of a Bloom-shaped
+  # session and of a chain and a fan-in, with processors that do next to
+  # nothing, on one thread (crates/bitdepth-engine/benches/blocks.rs),
+  # held to crates/bitdepth-engine/benches/blocks.icount. What it cannot
+  # see (wake-ups, parking, the worst block) is measured on the reference
+  # machine: scripts/bitdepth-bench-history.py.
+  blocks:
+    name: engine instruction counts (cachegrind)
+    timeout-minutes: 10
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install valgrind (${{ env.VALGRIND_VERSION }})
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends valgrind libasound2-dev
+          test "$(valgrind --version)" = "$VALGRIND_VERSION" || { echo "::error::valgrind is $(valgrind --version), the baseline is $VALGRIND_VERSION's: re-bless"; exit 1; }
+      - run: rustup toolchain install   # the pinned toolchain from rust-toolchain.toml
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          cache-bin: "${{ runner.environment == 'github-hosted' }}"
+          shared-key: icount-blocks
+          save-if: "${{ github.ref == 'refs/heads/main' }}"
+      - name: Every graph within +5% of the baseline
+        run: ICOUNT_SUITE=blocks scripts/icount.sh check
+      - name: A 10% regression fails the check
+        run: |
+          awk -F'\t' -v OFS='\t' '$1 == "session64" { $2 = $2 * 0.9 } 1' target/icount/blocks.icount > target/icount/perturbed
+          cp target/icount/perturbed crates/bitdepth-engine/benches/blocks.icount
+          if ICOUNT_SUITE=blocks ICOUNT_OUT=target/icount-perturbed scripts/icount.sh check session64; then
+            echo "::error::a 10% regression passed the check"
+            exit 1
+          fi
+          git checkout crates/bitdepth-engine/benches/blocks.icount
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: icount-blocks
           path: target/icount
           if-no-files-found: ignore

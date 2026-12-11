@@ -494,6 +494,7 @@ dependencies = [
  "crossbeam-utils",
  "libc",
  "stave-alloc-count",
+ "stave-simd",
  "stave-wav",
  "web-time",
  "windows-sys 0.61.2",
@@ -3382,6 +3383,7 @@ version = "0.5.0"
 dependencies = [
  "stave-alloc-count",
  "stave-measure",
+ "stave-simd",
 ]
 
 [[package]]
@@ -3522,6 +3524,13 @@ name = "stave-raster"
 version = "0.5.0"
 dependencies = [
  "stave-ui",
+]
+
+[[package]]
+name = "stave-simd"
+version = "0.5.0"
+dependencies = [
+ "libc",
 ]
 
 [[package]]

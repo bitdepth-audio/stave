@@ -67,6 +67,9 @@ pub struct Schedule {
     pub(crate) queue: ArrayQueue<u32>,
     pub(crate) block: RtCell<BlockInfo>,
     pub(crate) output_latency: u32,
+    /// The instruction set the clusters' steps run at, found where the
+    /// schedule is compiled (off the audio thread).
+    pub(crate) level: stave_simd::Level,
 }
 
 impl Schedule {

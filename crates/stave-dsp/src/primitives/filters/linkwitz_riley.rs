@@ -7,6 +7,7 @@
 //! unity gain everywhere, rotating phase only around the corner.
 //! [`Crossover3`] builds the three-band split on it.
 
+use crate::kernel::denormal::{self, Form};
 use crate::kernel::node::{Stage, Tail};
 use crate::primitives::filters::biquad::{Biquad, FilterSpec};
 use crate::units::Hz;
@@ -100,9 +101,14 @@ impl Stage for LinkwitzRiley4 {
         self.a.reset();
         self.b.reset();
     }
+    /// A crossover runs its bands side by side, so its sections take
+    /// [`denormal::BESIDE_OTHER_WORK`]'s form.
     #[inline]
     fn tick(&mut self, x: f32) -> f32 {
-        self.b.tick(self.a.tick(x))
+        match denormal::BESIDE_OTHER_WORK {
+            Form::Feedback => self.b.tick(self.a.tick(x)),
+            Form::Flush => self.b.tick_select(self.a.tick_select(x)),
+        }
     }
     fn tail(&self) -> Tail {
         self.a.tail().then(self.b.tail())

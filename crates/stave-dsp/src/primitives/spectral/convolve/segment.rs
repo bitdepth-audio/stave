@@ -1,7 +1,7 @@
 //! One uniform run of a partition schedule: its partitions' spectra,
 //! frequency-domain delay line and transforms.
 
-use super::super::fft::{Complex, Fft};
+use super::super::fft::{Complex, Fft, FftScratch};
 use super::super::impulse_response::ImpulseResponse;
 use super::schedule::Span;
 use super::{fdl_slot, swap};
@@ -50,8 +50,13 @@ impl Split {
     }
 }
 
-/// `acc += x · h` over one spectrum, split form.
-#[inline]
+/// `acc += x · h` over one spectrum, split form. Always inlined on
+/// x86_64, with [`Segment::convolve`], so the sum lands in the block
+/// step's level body (out of line it ran at the baseline: convolver-16k
+/// -18% became +3%); elsewhere the compiler's own choice (forcing it
+/// cost the M1 1.1% on convolver-96k).
+#[cfg_attr(target_arch = "x86_64", inline(always))]
+#[cfg_attr(not(target_arch = "x86_64"), inline)]
 fn multiply_add(acc: (&mut [f32], &mut [f32]), x: (&[f32], &[f32]), h: (&[f32], &[f32])) {
     let n = acc.0.len();
     let (ar, ai) = (&mut acc.0[..n], &mut acc.1[..n]);
@@ -73,6 +78,9 @@ pub(crate) struct Segment {
     pub(crate) parts: usize,
     pub(crate) paths: Vec<SegmentPath>,
     pub(crate) fft: Fft<f32>,
+    /// The transform's working buffer (the platform's transform runs in
+    /// it: Accelerate on macOS).
+    pub(crate) scratch: FftScratch<f32>,
     /// Per input lane, `2L` samples: the previous block, then the one
     /// filling (overlap-save's frame).
     frames: Vec<f32>,
@@ -107,6 +115,7 @@ impl Segment {
         let lanes = ir.layout().lanes();
         let bins = size + 1;
         let fft = Fft::new(2 * size);
+        let mut scratch = fft.scratch();
         let scale = 1.0 / (2 * size) as f32;
         let mut frame = vec![0.0f32; 2 * size];
         let mut spectrum = vec![Complex::default(); bins];
@@ -124,7 +133,7 @@ impl Segment {
                     for (f, &v) in frame.iter_mut().zip(&h[start..end]) {
                         *f = v * scale;
                     }
-                    fft.forward_real(&frame, &mut spectrum);
+                    fft.forward_real_with(&frame, &mut spectrum, &mut scratch);
                     spectra.store(p * bins, &spectrum);
                 }
                 paths.push(SegmentPath {
@@ -140,6 +149,7 @@ impl Segment {
             skip,
             parts,
             paths,
+            scratch,
             fft,
             frames: vec![0.0; lanes * 2 * size],
             fdl: Split::zeroed(lanes * (skip + parts) * bins),
@@ -179,8 +189,18 @@ impl Segment {
     }
 
     /// The block step: transform each lane's frame into the delay line,
-    /// sum the products per output, transform back.
+    /// sum the products per output, transform back; at the transform's
+    /// [`Level`](stave_simd::Level), so the frequency-domain sum runs
+    /// 256 bits wide where the processor has AVX2.
     pub(crate) fn step(&mut self, lanes: usize) {
+        self.fft.level().run(Step {
+            segment: self,
+            lanes,
+        });
+    }
+
+    #[inline(always)]
+    fn step_here(&mut self, lanes: usize) {
         let l = self.size;
         let bins = l + 1;
         let slots = self.skip + self.parts;
@@ -188,7 +208,8 @@ impl Segment {
         for lane in 0..lanes {
             let frame = &mut self.frames[lane * 2 * l..(lane + 1) * 2 * l];
             let at = (lane * slots + self.newest) * bins;
-            self.fft.forward_real(frame, &mut self.spectrum);
+            self.fft
+                .forward_real_with(frame, &mut self.spectrum, &mut self.scratch);
             self.fdl.store(at, &self.spectrum);
             frame.copy_within(l.., 0);
         }
@@ -207,7 +228,8 @@ impl Segment {
     }
 
     /// Sums the delay line against the partitions into `out`, per
-    /// output lane.
+    /// output lane. Inlined as [`multiply_add`] is.
+    #[cfg_attr(target_arch = "x86_64", inline(always))]
     fn convolve(&mut self, lanes: usize) {
         let l = self.size;
         let bins = l + 1;
@@ -230,8 +252,23 @@ impl Segment {
                 *z = Complex::new(re, im);
             }
             let out = &mut self.out[output * 2 * l..(output + 1) * 2 * l];
-            self.fft.inverse_real(&mut self.spectrum, out);
+            self.fft
+                .inverse_real_with(&mut self.spectrum, out, &mut self.scratch);
         }
+    }
+}
+
+/// [`Segment::step`]'s work, as its transform's level runs it.
+struct Step<'a> {
+    segment: &'a mut Segment,
+    lanes: usize,
+}
+
+impl stave_simd::Body for Step<'_> {
+    type Output = ();
+    #[inline(always)]
+    fn run(self) {
+        self.segment.step_here(self.lanes);
     }
 }
 
@@ -304,5 +341,46 @@ impl Run {
     /// Forget every input (the convolver's `reset`).
     pub fn reset(&mut self) {
         self.segment.reset();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use stave_simd::Level;
+
+    /// A segment's block step at the processor's level (x86-64-v3 where
+    /// it has AVX2) and at the baseline: the same blocks to the bit,
+    /// mono and stereo, over several partitions.
+    #[test]
+    fn levels_agree_to_the_bit() {
+        let mut state = 3u32;
+        let mut noise = move || {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (state >> 8) as f32 / (1u32 << 24) as f32 - 0.5
+        };
+        let h: Vec<f32> = (0..700).map(|_| noise()).collect();
+        let span = Span {
+            size: 64,
+            offset: 0,
+            skip: 0,
+            parts: 11,
+        };
+        for ir in [
+            ImpulseResponse::mono(&h),
+            ImpulseResponse::stereo(&h, &h[..300]),
+        ] {
+            let mut wide = Segment::new(&ir, span);
+            let mut base = wide.clone();
+            base.fft.set_level(Level::BASELINE);
+            let lanes = ir.layout().lanes();
+            for _ in 0..4_000 {
+                let x = [noise(), noise()];
+                let (mut a, mut b) = ([0.0f32; 2], [0.0f32; 2]);
+                wide.advance(x, &mut a, lanes);
+                base.advance(x, &mut b, lanes);
+                assert_eq!(a.map(f32::to_bits), b.map(f32::to_bits));
+            }
+        }
     }
 }

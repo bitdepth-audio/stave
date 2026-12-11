@@ -9,6 +9,10 @@ rust-version.workspace = true
 description = "Shared DSP primitives for stave plugins — no_std friendly, no audio-thread allocations"
 autotests = false
 
+[dependencies]
+# The hand-written SIMD kernels (the one place with `unsafe` for them).
+stave-simd.workspace = true
+
 [lints]
 workspace = true
 
