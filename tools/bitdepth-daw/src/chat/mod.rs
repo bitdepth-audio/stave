@@ -147,7 +147,7 @@ impl Chat {
             .frame(
                 egui::Frame::window(&ctx.style())
                     .fill(PANEL)
-                    .stroke(Stroke::new(1.0, LINE))
+                    .stroke(Stroke::new(1.0_f32, LINE))
                     .rounding(2.0),
             )
             .show(ctx, |ui| {

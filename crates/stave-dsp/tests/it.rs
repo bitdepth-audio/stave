@@ -16,6 +16,7 @@ static ALLOCATOR: stave_alloc_count::Counting = stave_alloc_count::Counting;
 
 mod aliasing_budgets;
 mod block_api;
+mod codegen;
 mod convolver_crossfade;
 mod convolver_properties;
 mod fft_properties;

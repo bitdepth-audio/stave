@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
 # The pinned tools ci/land.yaml needs beyond ctrl's session image (Ubuntu
-# noble, build-essential, clang, pkg-config, python3, git, Rust 1.96.0 as
-# real binaries, cargo-nextest; no rustup, no root):
+# noble, build-essential, clang, pkg-config, python3, git, cargo-nextest;
+# no rustup, no root). The image's own Rust is not used: the gate builds
+# with rust-toolchain.toml's toolchain, installed here.
 #
 #   ci/tools.sh install TOOL...   # into $CI_TOOLS, each version once
 #   ci/tools.sh run [--rust VERSION] COMMAND [ARG...]
 #
-# `run` executes COMMAND with every installed tool on PATH, the ALSA
-# headers and library found through pkg-config, and VALIDATOR naming
-# Steinberg's validator; `--rust 1.86.0` puts that toolchain's cargo and
-# rustc first (the MSRV check, as `cargo +1.86.0` does under rustup).
+# `run` executes COMMAND with every installed tool on PATH, the pinned
+# toolchain's cargo and rustc first, the ALSA headers and library found
+# through pkg-config, and VALIDATOR naming Steinberg's validator;
+# `--rust 1.86.0` puts the MSRV toolchain first instead (as
+# `cargo +1.86.0` does under rustup).
 #
 # CI_TOOLS is the tool directory, set by the pipeline: a directory in the
 # instance's cache, so a warm instance installs nothing. Each version
@@ -17,8 +19,9 @@
 # afterwards. Every download is checked against the SHA-256 written here:
 # upstream's published checksum (GitHub release digests, Kitware's
 # SHA-256.txt, rustup's .sha256, the Ubuntu archive's Packages index at the
-# image's snapshot). Rust 1.86.0 comes from a checksum-pinned rustup-init,
-# which verifies each component against the channel manifest's SHA-256.
+# image's snapshot). Both toolchains come from a checksum-pinned
+# rustup-init, which verifies each component against the channel
+# manifest's SHA-256.
 # The two validators are built from source at pinned commits, as ci.yml
 # and platforms.yml build them.
 set -euo pipefail
@@ -41,6 +44,8 @@ MACHETE_VERSION=0.9.2
 MACHETE_SHA=48200087f54c55aabcd4db4af1e25742b49846c02a1b1bfa134711945b35b2e9
 RUSTUP_VERSION=1.29.3
 RUSTUP_SHA=b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55
+PINNED=$(sed -n 's/^channel = "\([^"]*\)"/\1/p' "$(dirname "$0")/../rust-toolchain.toml")
+[[ -n "$PINNED" ]] || { echo "ci/tools.sh: no channel in rust-toolchain.toml" >&2; exit 2; }
 MSRV=1.86.0
 CMAKE_VERSION=3.31.12
 CMAKE_SHA=0dc2e9a6860f06bf10bd8fadc03e35d9eeb4df46e33763a7e480e987758f385c
@@ -52,7 +57,8 @@ VST3SDK_REV=3cdf9ca5d1f5b1b21e0a86832aa4abe55607bd96
 ALSA="$TOOLS/alsa-$ALSA_VERSION"
 DENY="$TOOLS/cargo-deny-$DENY_VERSION"
 MACHETE="$TOOLS/cargo-machete-$MACHETE_VERSION"
-RUST="$TOOLS/rust-$MSRV-rustup-$RUSTUP_VERSION"
+RUST="$TOOLS/rust-$PINNED-rustup-$RUSTUP_VERSION"
+RUST_MSRV="$TOOLS/rust-$MSRV-rustup-$RUSTUP_VERSION"
 CMAKE="$TOOLS/cmake-$CMAKE_VERSION"
 CLAP_VALIDATOR="$TOOLS/clap-validator-$CLAP_VALIDATOR_TAG"
 VST3SDK="$TOOLS/vst3sdk-$VST3SDK_TAG-cmake-$CMAKE_VERSION"
@@ -94,22 +100,29 @@ cargo_machete() {
   fetch "https://github.com/bnjbvr/cargo-machete/releases/download/v$MACHETE_VERSION/$name.tar.gz" "$MACHETE_SHA" machete.tgz
   mkdir bin && tar xzf machete.tgz --strip-components=1 -C bin "$name/cargo-machete" && rm machete.tgz
 }
-rust_msrv() {
+# rust VERSION [COMPONENT...]: that toolchain, minimal profile plus COMPONENTs.
+rust() {
+  local version=$1 components=()
+  shift
+  for c in "$@"; do components+=(--component "$c"); done
   fetch "https://static.rust-lang.org/rustup/archive/$RUSTUP_VERSION/$TRIPLE/rustup-init" "$RUSTUP_SHA" rustup-init
   chmod +x rustup-init
   RUSTUP_HOME="$PWD/rustup" CARGO_HOME="$PWD/cargo" ./rustup-init -y --no-modify-path \
-    --profile minimal --default-toolchain "$MSRV"
+    --profile minimal --default-toolchain "$version" ${components[@]+"${components[@]}"}
   rm -rf rustup-init rustup/downloads rustup/tmp
-  # Run as real binaries, as the image's own toolchain is: no rustup proxy at run time.
-  ln -s "rustup/toolchains/$MSRV-$TRIPLE/bin" bin
+  # Run as real binaries: no rustup proxy at run time.
+  ln -s "rustup/toolchains/$version-$TRIPLE/bin" bin
   bin/cargo --version
 }
+rust_pinned() { rust "$PINNED" clippy; }
+rust_msrv() { rust "$MSRV"; }
 cmake_() {
   fetch "https://github.com/Kitware/CMake/releases/download/v$CMAKE_VERSION/cmake-$CMAKE_VERSION-linux-x86_64.tar.gz" "$CMAKE_SHA" cmake.tgz
   tar xzf cmake.tgz --strip-components=1 && rm cmake.tgz
 }
 clap_validator() {
-  cargo install --locked --root "$PWD" --git https://github.com/free-audio/clap-validator.git \
+  [[ -x "$RUST/bin/cargo" ]] || { echo "ci/tools.sh: install rust before clap-validator" >&2; return 2; }
+  "$RUST/bin/cargo" install --locked --root "$PWD" --git https://github.com/free-audio/clap-validator.git \
     --rev "$CLAP_VALIDATOR_REV" clap-validator
 }
 vst3sdk() {
@@ -136,7 +149,8 @@ case "${1:-}" in
         alsa) install "$ALSA" alsa ;;
         cargo-deny) install "$DENY" cargo_deny ;;
         cargo-machete) install "$MACHETE" cargo_machete ;;
-        rust-msrv) install "$RUST" rust_msrv ;;
+        rust) install "$RUST" rust_pinned ;;
+        rust-msrv) install "$RUST_MSRV" rust_msrv ;;
         cmake) install "$CMAKE" cmake_ ;;
         clap-validator) install "$CLAP_VALIDATOR" clap_validator ;;
         vst3-validator) install "$VST3SDK" vst3sdk ;;
@@ -146,12 +160,16 @@ case "${1:-}" in
     ;;
   run)
     shift
+    rust_bin="$RUST/bin"
     if [[ "${1:-}" == --rust ]]; then
-      [[ "${2:-}" == "$MSRV" ]] || { echo "ci/tools.sh: only Rust $MSRV is installed here" >&2; exit 2; }
-      export PATH="$RUST/bin:$PATH"
+      case "${2:-}" in
+        "$PINNED") ;;
+        "$MSRV") rust_bin="$RUST_MSRV/bin" ;;
+        *) echo "ci/tools.sh: only Rust $PINNED and $MSRV are installed here" >&2; exit 2 ;;
+      esac
       shift 2
     fi
-    export PATH="$DENY/bin:$MACHETE/bin:$CMAKE/bin:$CLAP_VALIDATOR/bin:$PATH"
+    export PATH="$rust_bin:$DENY/bin:$MACHETE/bin:$CMAKE/bin:$CLAP_VALIDATOR/bin:$PATH"
     export PKG_CONFIG_PATH="$ALSA/usr/lib/$MULTIARCH/pkgconfig"
     export LD_LIBRARY_PATH="$ALSA/usr/lib/$MULTIARCH"
     export ALSA_CONFIG_DIR="$ALSA/usr/share/alsa"

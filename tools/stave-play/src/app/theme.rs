@@ -166,8 +166,8 @@ pub fn apply(ctx: &egui::Context, dark: bool) -> Tokens {
     v.override_text_color = None;
     v.hyperlink_color = t.accent;
     v.selection.bg_fill = t.accent.gamma_multiply(if dark { 0.35 } else { 0.25 });
-    v.selection.stroke = Stroke::new(1.0, t.accent);
-    v.window_stroke = Stroke::new(1.0, t.line);
+    v.selection.stroke = Stroke::new(1.0_f32, t.accent);
+    v.window_stroke = Stroke::new(1.0_f32, t.line);
     v.window_rounding = egui::Rounding::same(6.0);
     v.menu_rounding = egui::Rounding::same(6.0);
     v.error_fg_color = t.bad;
@@ -175,8 +175,8 @@ pub fn apply(ctx: &egui::Context, dark: bool) -> Tokens {
     let w = &mut v.widgets;
     w.noninteractive.bg_fill = t.chrome;
     w.noninteractive.weak_bg_fill = t.chrome;
-    w.noninteractive.bg_stroke = Stroke::new(1.0, t.line);
-    w.noninteractive.fg_stroke = Stroke::new(1.0, t.ink);
+    w.noninteractive.bg_stroke = Stroke::new(1.0_f32, t.line);
+    w.noninteractive.fg_stroke = Stroke::new(1.0_f32, t.ink);
     for (state, lift) in [
         (&mut w.inactive, 0.0),
         (&mut w.hovered, 0.08),
@@ -185,12 +185,12 @@ pub fn apply(ctx: &egui::Context, dark: bool) -> Tokens {
         let fill = mix(t.raised, t.ink, lift);
         state.bg_fill = fill;
         state.weak_bg_fill = fill;
-        state.fg_stroke = Stroke::new(1.0, t.ink);
+        state.fg_stroke = Stroke::new(1.0_f32, t.ink);
         state.rounding = egui::Rounding::same(4.0);
     }
     w.inactive.bg_stroke = Stroke::NONE;
-    w.hovered.bg_stroke = Stroke::new(1.0, t.line);
-    w.active.bg_stroke = Stroke::new(1.0, t.accent);
+    w.hovered.bg_stroke = Stroke::new(1.0_f32, t.line);
+    w.active.bg_stroke = Stroke::new(1.0_f32, t.accent);
     w.open = w.active;
     ctx.set_visuals(v);
 

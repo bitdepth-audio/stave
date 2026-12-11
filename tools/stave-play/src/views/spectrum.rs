@@ -127,10 +127,10 @@ pub fn ui(ui: &mut egui::Ui, ring: &AnalysisRing, rate: f32, state: &mut Spectru
                 .map(|(i, &d)| (a.bin_hz(i, rate), d))
                 .collect()
         };
-        plot.curve(&painter, &points(&db), Stroke::new(1.3, color));
+        plot.curve(&painter, &points(&db), Stroke::new(1.3_f32, color));
         if state.peak_hold {
             hold(&mut state.peak[ch], &db, state.min_db);
-            let faint = Stroke::new(1.3, color.linear_multiply(0.45));
+            let faint = Stroke::new(1.3_f32, color.linear_multiply(0.45));
             plot.curve(&painter, &points(&state.peak[ch]), faint);
         }
     }

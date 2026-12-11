@@ -167,7 +167,7 @@ fn gauge(ui: &mut egui::Ui, hz: Option<f64>) {
         let xx = x(cents as f32);
         p.line_segment(
             [pos2(xx, bar.bottom()), pos2(xx, bar.bottom() + 3.)],
-            Stroke::new(1., Color32::GRAY),
+            Stroke::new(1_f32, Color32::GRAY),
         );
         p.text(
             pos2(xx, bar.bottom() + 4.),
@@ -182,7 +182,7 @@ fn gauge(ui: &mut egui::Ui, hz: Option<f64>) {
         p.line_segment(
             [pos2(xx, bar.top() - 3.), pos2(xx, bar.bottom() + 2.)],
             Stroke::new(
-                3.,
+                3_f32,
                 if cents.abs() <= 5. {
                     Color32::LIGHT_GREEN
                 } else {

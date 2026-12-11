@@ -255,7 +255,7 @@ impl LaneEdit {
         );
         if let Some(m) = marquee {
             ui.painter_at(rect)
-                .rect_stroke(m, 0.0, Stroke::new(1.0, FG.gamma_multiply(0.6)));
+                .rect_stroke(m, 0.0, Stroke::new(1.0_f32, FG.gamma_multiply(0.6)));
         }
         used
     }
@@ -363,7 +363,7 @@ impl LaneEdit {
             let y = y_of(rect, t.manual(param));
             p.extend(Shape::dashed_line(
                 &[pos2(rect.left(), y), pos2(rect.right(), y)],
-                Stroke::new(1.0, DIM),
+                Stroke::new(1.0_f32, DIM),
                 4.0,
                 4.0,
             ));
@@ -378,7 +378,7 @@ impl LaneEdit {
                 )
             })
             .collect();
-        p.add(Shape::line(line, Stroke::new(1.5, col)));
+        p.add(Shape::line(line, Stroke::new(1.5_f32, col)));
         let focused = self.focus == Some((t.id, param));
         for (i, b) in env.points.iter().enumerate() {
             let c = pos2(view.x_of_beat(b.beat), y_of(rect, b.value));
@@ -386,7 +386,7 @@ impl LaneEdit {
                 p.circle_filled(c, 4.0, FG);
             } else {
                 p.circle_filled(c, 3.5, GROUND);
-                p.circle_stroke(c, 3.5, Stroke::new(1.5, col));
+                p.circle_stroke(c, 3.5, Stroke::new(1.5_f32, col));
             }
         }
         // While editing, the value under the pointer.

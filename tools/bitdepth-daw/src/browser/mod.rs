@@ -145,7 +145,7 @@ impl Browser {
         self.place = self.place.min(all.len() - 1);
         let frame = egui::Frame::none()
             .fill(PANEL)
-            .stroke(Stroke::new(1.0, LINE))
+            .stroke(Stroke::new(1.0_f32, LINE))
             .inner_margin(egui::Margin::same(6.0));
         egui::SidePanel::left("browser")
             .resizable(true)

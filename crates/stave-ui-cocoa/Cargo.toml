@@ -2,12 +2,15 @@
 name = "stave-ui-cocoa"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
 description = "The macOS platform for stave faces: an NSView over the face runtime (pointer, blit, CoreText) — ABI-agnostic"
 
-[dependencies]
+# The crate is macOS-only (`#![cfg(target_os = "macos")]`, and so is its
+# test): elsewhere it builds empty, with nothing to depend on.
+[target.'cfg(target_os = "macos")'.dependencies]
 stave-core.workspace = true
 stave-ui.workspace = true
 stave-raster.workspace = true

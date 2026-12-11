@@ -140,6 +140,9 @@ unsafe extern "C" fn release(this: *mut IBStream) -> u32 {
         let refs = &unsafe { stream(this) }.refs;
         // An over-release (refs already 0) is the plugin's bug; refuse it
         // rather than wrap the count or free twice.
+        // `fetch_update`'s new name, `try_update`, needs Rust 1.95: above
+        // the declared rust-version (1.86).
+        #[allow(deprecated)]
         let Ok(before) =
             refs.fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_sub(1))
         else {

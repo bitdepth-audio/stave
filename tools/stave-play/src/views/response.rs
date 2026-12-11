@@ -123,7 +123,7 @@ pub fn ui(
     plot.grid(&painter, Density::Sparse);
     for (i, s) in state.snapshots.iter().enumerate() {
         let color = SNAPSHOT_COLORS[i % SNAPSHOT_COLORS.len()];
-        plot.curve(&painter, &s.points, Stroke::new(1.4, color));
+        plot.curve(&painter, &s.points, Stroke::new(1.4_f32, color));
         let y = rect.min.y + 18.0 + i as f32 * 14.0;
         painter.rect_filled(
             Rect::from_min_size(Pos2::new(rect.max.x - 110.0, y), Vec2::new(16.0, 8.0)),
@@ -141,7 +141,7 @@ pub fn ui(
     plot.curve(
         &painter,
         &points(&state.avg_db, &state.input, rate),
-        Stroke::new(1.6, LIVE),
+        Stroke::new(1.6_f32, LIVE),
     );
     ui.label("drive it with the log-sweep sample for a clean readout");
 }

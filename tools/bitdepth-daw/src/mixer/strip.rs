@@ -86,7 +86,7 @@ impl Mixer {
         }
         ui.painter().line_segment(
             [rect.right_top(), rect.right_bottom()],
-            Stroke::new(1.0, GROUND),
+            Stroke::new(1.0_f32, GROUND),
         );
     }
 

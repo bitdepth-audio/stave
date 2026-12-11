@@ -196,7 +196,7 @@ fn draw_capture(ui: &mut egui::Ui, bus: &Telemetry) {
                 Pos2::new(row_rect.min.x, mid),
                 Pos2::new(row_rect.max.x, mid),
             ],
-            Stroke::new(0.5, Color32::from_gray(40)),
+            Stroke::new(0.5_f32, Color32::from_gray(40)),
         );
         if got >= 2 {
             let scale = row_rect.height() * 0.45;
@@ -212,7 +212,7 @@ fn draw_capture(ui: &mut egui::Ui, bus: &Telemetry) {
                     )
                 })
                 .collect();
-            painter.add(egui::Shape::line(line, Stroke::new(1.3, color)));
+            painter.add(egui::Shape::line(line, Stroke::new(1.3_f32, color)));
         }
         painter.text(
             Pos2::new(row_rect.min.x + 6.0, row_rect.min.y + 4.0),

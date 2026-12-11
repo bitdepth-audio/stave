@@ -29,7 +29,7 @@ pub fn card(
     let hover = resp.hovered();
     painter.rect_filled(rect, 5.0, Color32::from_gray(if hover { 22 } else { 16 }));
     let border = Stroke::new(
-        if hover { 1.2 } else { 1.0 },
+        if hover { 1.2 } else { 1.0_f32 },
         Color32::from_gray(if hover { 110 } else { 45 }),
     );
     painter.rect_stroke(rect, 5.0, border);
@@ -43,7 +43,7 @@ pub fn card(
         max_db,
     };
     plot.grid(&painter, Density::Sparse);
-    plot.curve(&painter, &p.points, Stroke::new(1.6, color));
+    plot.curve(&painter, &p.points, Stroke::new(1.6_f32, color));
     painter.text(
         rect.min + Vec2::new(8.0, 6.0),
         Align2::LEFT_TOP,
@@ -108,7 +108,7 @@ pub fn expanded(
     let (rect, resp) = ui.allocate_exact_size(size, Sense::hover());
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 6.0, Color32::from_gray(14));
-    painter.rect_stroke(rect, 6.0, Stroke::new(1.0, Color32::from_gray(45)));
+    painter.rect_stroke(rect, 6.0, Stroke::new(1.0_f32, Color32::from_gray(45)));
     let plot = FreqPlot {
         rect: Rect::from_min_max(
             rect.min + Vec2::new(56.0, 12.0),
@@ -119,7 +119,7 @@ pub fn expanded(
         max_db,
     };
     plot.grid(&painter, Density::Dense);
-    plot.curve(&painter, &p.points, Stroke::new(2.0, color));
+    plot.curve(&painter, &p.points, Stroke::new(2.0_f32, color));
     if let Some(pos) = resp.hover_pos() {
         plot.readout(&painter, &p.points, pos, color);
     }

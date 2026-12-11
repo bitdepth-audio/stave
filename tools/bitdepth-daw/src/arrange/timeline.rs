@@ -84,7 +84,7 @@ pub fn draw_grid(p: &egui::Painter, area: Rect, view: &View, s: &Snapshot) {
             p.line_segment(
                 [pos2(x, area.top()), pos2(x, area.bottom())],
                 Stroke::new(
-                    1.0,
+                    1.0_f32,
                     if on_bar {
                         Color32::from_rgb(30, 38, 55)
                     } else {
@@ -100,7 +100,7 @@ pub fn draw_grid(p: &egui::Painter, area: Rect, view: &View, s: &Snapshot) {
         p.line_segment(
             [pos2(x, area.top()), pos2(x, area.bottom())],
             Stroke::new(
-                1.5,
+                1.5_f32,
                 if s.activity.is_transport() {
                     AMBER
                 } else {
@@ -134,7 +134,7 @@ pub fn ruler(ui: &mut egui::Ui, ruler: Rect, view: &View, s: &Snapshot, st: &Sha
         if bar % every == 0 {
             p.line_segment(
                 [pos2(bx, ruler.bottom() - 7.0), pos2(bx, ruler.bottom())],
-                Stroke::new(1.0, DIM),
+                Stroke::new(1.0_f32, DIM),
             );
             p.text(
                 pos2(bx + 3.0, ruler.center().y + 2.0),
