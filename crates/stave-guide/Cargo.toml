@@ -25,6 +25,9 @@ stave-test.workspace = true
 stave-tools.workspace = true
 stave-ui.workspace = true
 stave-raster.workspace = true
+
+[dev-dependencies]
+# The examples' plugin: only doctests name it.
 stave-tilt-vst3 = { path = "../../examples/tilt" }
 
 [package.metadata.cargo-machete]
