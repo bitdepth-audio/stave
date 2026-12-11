@@ -93,10 +93,12 @@ jobs:
       - name: Every stage within +5% of the baseline
         run: scripts/icount.sh check
       # The threshold catches a real change: a baseline 10% cheaper than
-      # the code must fail the check.
+      # what this run measured must fail the check (from the measurement,
+      # not the committed baseline, so a tree already cheaper than its
+      # baseline cannot hide the regression).
       - name: A 10% regression fails the check
         run: |
-          awk -F'\t' -v OFS='\t' '$1 == "biquad" { $2 = $2 * 0.9 } 1' crates/stave-dsp/benches/stages.icount > target/icount/perturbed
+          awk -F'\t' -v OFS='\t' '$1 == "biquad" { $2 = $2 * 0.9 } 1' target/icount/stages.icount > target/icount/perturbed
           cp target/icount/perturbed crates/stave-dsp/benches/stages.icount
           if ICOUNT_OUT=target/icount-perturbed scripts/icount.sh check biquad; then
             echo "::error::a 10% regression passed the check"
@@ -129,11 +131,13 @@ jobs:
       - name: Every stage within +2% of the baseline
         run: scripts/icount.sh check
       # The threshold catches a real change: a baseline 10% cheaper than
-      # the code must fail the check.
+      # what this run measured must fail the check (from the measurement,
+      # not the committed baseline, so a tree already cheaper than its
+      # baseline cannot hide the regression).
       - name: A 10% regression fails the check
         run: |
           baseline=crates/stave-dsp/benches/stages.icount.macos-arm64
-          awk -F'\t' -v OFS='\t' '$1 == "strip" { $2 = $2 * 0.9 } 1' "$baseline" > target/icount/perturbed
+          awk -F'\t' -v OFS='\t' '$1 == "strip" { $2 = $2 * 0.9 } 1' target/icount/stages.icount.macos-arm64 > target/icount/perturbed
           cp target/icount/perturbed "$baseline"
           if ICOUNT_OUT=target/icount-perturbed scripts/icount.sh check strip; then
             echo "::error::a 10% regression passed the check"
@@ -162,7 +166,7 @@ jobs:
       - name: Install valgrind (${{ env.VALGRIND_VERSION }})
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends valgrind
+          sudo apt-get install -y -qq --no-install-recommends valgrind libasound2-dev
           test "$(valgrind --version)" = "$VALGRIND_VERSION" || { echo "::error::valgrind is $(valgrind --version), the baseline is $VALGRIND_VERSION's: re-bless"; exit 1; }
       - run: rustup toolchain install   # the pinned toolchain from rust-toolchain.toml
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
@@ -174,7 +178,7 @@ jobs:
         run: ICOUNT_SUITE=blocks scripts/icount.sh check
       - name: A 10% regression fails the check
         run: |
-          awk -F'\t' -v OFS='\t' '$1 == "session64" { $2 = $2 * 0.9 } 1' crates/bitdepth-engine/benches/blocks.icount > target/icount/perturbed
+          awk -F'\t' -v OFS='\t' '$1 == "session64" { $2 = $2 * 0.9 } 1' target/icount/blocks.icount > target/icount/perturbed
           cp target/icount/perturbed crates/bitdepth-engine/benches/blocks.icount
           if ICOUNT_SUITE=blocks ICOUNT_OUT=target/icount-perturbed scripts/icount.sh check session64; then
             echo "::error::a 10% regression passed the check"
