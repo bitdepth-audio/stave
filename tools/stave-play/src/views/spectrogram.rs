@@ -137,7 +137,7 @@ pub fn ui(ui: &mut egui::Ui, ring: &AnalysisRing, rate: f32, state: &mut Spectro
         let y = rect.max.y - t * rect.height();
         painter.line_segment(
             [Pos2::new(rect.min.x, y), Pos2::new(rect.max.x, y)],
-            Stroke::new(0.5, Color32::from_rgba_unmultiplied(255, 255, 255, 40)),
+            Stroke::new(0.5_f32, Color32::from_rgba_unmultiplied(255, 255, 255, 40)),
         );
         painter.text(
             Pos2::new(rect.max.x - 3.0, y - 1.0),

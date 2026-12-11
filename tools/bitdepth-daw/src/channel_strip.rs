@@ -396,6 +396,9 @@ impl Processor for MainLimiter {
         }
         if self.publish && least < 1.0 {
             let reduction = -20. * least.max(1e-6).log10();
+            // `fetch_update`'s new name, `try_update`, needs Rust 1.95:
+            // above the declared rust-version (1.86).
+            #[allow(deprecated)]
             let _ = MAIN_REDUCTION.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |old| {
                 (reduction > f32::from_bits(old)).then_some(reduction.to_bits())
             });

@@ -85,7 +85,7 @@ pub fn button(
     };
     if let Some(edge) = edge {
         ui.painter()
-            .rect_stroke(r, look.round, Stroke::new(1.0, edge));
+            .rect_stroke(r, look.round, Stroke::new(1.0_f32, edge));
     }
     (resp.clicked(), if on { GROUND } else { look.ink })
 }
@@ -110,7 +110,7 @@ pub fn power(ui: &egui::Ui, r: Rect, id: impl Hash, bypassed: bool, radius: f32)
 
 /// A hairline from `a` to `b`.
 pub fn rule(p: &Painter, a: Pos2, b: Pos2) {
-    p.line_segment([a, b], Stroke::new(1.0, LINE));
+    p.line_segment([a, b], Stroke::new(1.0_f32, LINE));
 }
 
 /// A peak as decibels (silence reads −120).

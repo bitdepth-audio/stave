@@ -289,7 +289,7 @@ impl Dock {
                 r,
                 3.0,
                 Stroke::new(
-                    1.0,
+                    1.0_f32,
                     if focused {
                         AMBER.gamma_multiply(0.7)
                     } else if in_view {
@@ -363,7 +363,7 @@ impl Dock {
             rect,
             4.0,
             Stroke::new(
-                1.0,
+                1.0_f32,
                 if focused {
                     AMBER.gamma_multiply(0.6)
                 } else {
@@ -459,7 +459,7 @@ impl Dock {
             ex,
             3.0,
             Stroke::new(
-                1.0,
+                1.0_f32,
                 if is_expanded {
                     AMBER.gamma_multiply(0.7)
                 } else {
@@ -472,8 +472,8 @@ impl Dock {
             // Two corner brackets pointing out (expand) or in (collapse).
             let o = c + Vec2::new(sx * k, sy * k);
             let d = if is_expanded { -2.5 } else { 2.5 } * if sx > 0.0 { -1.0 } else { 1.0 };
-            p.line_segment([o, o + Vec2::new(d, 0.0)], Stroke::new(1.3, ink));
-            p.line_segment([o, o + Vec2::new(0.0, d)], Stroke::new(1.3, ink));
+            p.line_segment([o, o + Vec2::new(d, 0.0)], Stroke::new(1.3_f32, ink));
+            p.line_segment([o, o + Vec2::new(0.0, d)], Stroke::new(1.3_f32, ink));
         }
         p.text(
             pos2(ex.left() + 21.0, ex.center().y),
@@ -494,7 +494,7 @@ impl Dock {
             .interact(x, ui.id().with(("dock-del", ins.uid)), Sense::click())
             .on_hover_text("Remove");
         let ink = if xr.hovered() { RED } else { DIM };
-        widgets::cross(&p, x.center(), 3.5, Stroke::new(1.3, ink));
+        widgets::cross(&p, x.center(), 3.5, Stroke::new(1.3_f32, ink));
         if xr.clicked() {
             studio::remove_insert(st, ins.uid);
         }

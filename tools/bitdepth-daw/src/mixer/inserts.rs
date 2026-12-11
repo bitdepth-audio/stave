@@ -142,7 +142,7 @@ impl Mixer {
                     .interact(x, ui.id().with(("del", ins.uid)), Sense::click())
                     .on_hover_text("Remove");
                 let ink = if xr.hovered() { RED } else { DIM };
-                widgets::cross(&p, x.center(), 3.5, Stroke::new(1.3, ink));
+                widgets::cross(&p, x.center(), 3.5, Stroke::new(1.3_f32, ink));
                 if xr.clicked() {
                     studio::remove_insert(st, ins.uid);
                 }
@@ -160,7 +160,7 @@ impl Mixer {
         p.rect_stroke(
             add,
             3.0,
-            Stroke::new(1.0, if ar.hovered() { DIM } else { LINE }),
+            Stroke::new(1.0_f32, if ar.hovered() { DIM } else { LINE }),
         );
         p.text(
             add.center(),

@@ -151,14 +151,14 @@ fn highlight(ctx: &egui::Context, at: Option<&DropAt>, plugin: bool) {
         egui::Id::new("drop"),
     ));
     if let Some((_, row)) = at.track {
-        p.rect_stroke(row.shrink(1.0), 2.0, Stroke::new(1.5, TEAL));
+        p.rect_stroke(row.shrink(1.0), 2.0, Stroke::new(1.5_f32, TEAL));
         if let (Some(_), false) = (at.beat, plugin) {
             let x = ctx
                 .input(|i| i.pointer.latest_pos())
                 .map_or(row.left(), |p| p.x);
             p.line_segment(
                 [egui::pos2(x, row.top()), egui::pos2(x, row.bottom())],
-                Stroke::new(1.5, TEAL),
+                Stroke::new(1.5_f32, TEAL),
             );
         }
     }

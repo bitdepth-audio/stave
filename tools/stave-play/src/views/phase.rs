@@ -75,8 +75,8 @@ fn rotate(l: f32, r: f32) -> (f32, f32) {
 }
 
 fn goniometer(painter: &Painter, inner: Rect, ring: &AnalysisRing, state: &mut PhaseState) {
-    let dim = Stroke::new(0.5, Color32::from_gray(40));
-    painter.rect_stroke(inner, 3.0, Stroke::new(1.0, Color32::from_gray(50)));
+    let dim = Stroke::new(0.5_f32, Color32::from_gray(40));
+    painter.rect_stroke(inner, 3.0, Stroke::new(1.0_f32, Color32::from_gray(50)));
     painter.line_segment([inner.left_top(), inner.right_bottom()], dim);
     painter.line_segment([inner.right_top(), inner.left_bottom()], dim);
     let c = inner.center();
@@ -121,7 +121,7 @@ fn goniometer(painter: &Painter, inner: Rect, ring: &AnalysisRing, state: &mut P
 }
 
 fn phase_panel(painter: &Painter, inner: Rect, ring: &AnalysisRing, rate: f32, a: &mut Analyzer) {
-    painter.rect_stroke(inner, 3.0, Stroke::new(1.0, Color32::from_gray(50)));
+    painter.rect_stroke(inner, 3.0, Stroke::new(1.0_f32, Color32::from_gray(50)));
     let label = |at, align, text| {
         painter.text(
             at,
@@ -149,7 +149,7 @@ fn phase_panel(painter: &Painter, inner: Rect, ring: &AnalysisRing, rate: f32, a
     let mid = inner.center().y;
     painter.line_segment(
         [Pos2::new(inner.min.x, mid), Pos2::new(inner.max.x, mid)],
-        Stroke::new(0.5, Color32::from_gray(40)),
+        Stroke::new(0.5_f32, Color32::from_gray(40)),
     );
     let axis = LogAxis::audio(rate);
     let spec = a.ring_spectrum(ring, 0).to_vec();

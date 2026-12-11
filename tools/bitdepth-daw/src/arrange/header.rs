@@ -92,7 +92,7 @@ pub fn track(
                 ui.painter().rect_filled(r, 3.0, *c);
                 if t.color == Some(i as u8) {
                     ui.painter()
-                        .rect_stroke(r.expand(1.5), 3.0, Stroke::new(1.5, FG));
+                        .rect_stroke(r.expand(1.5), 3.0, Stroke::new(1.5_f32, FG));
                 }
                 if resp.clicked() {
                     let _ = studio::edit_track(st, t.id, |t| t.color = Some(i as u8));
@@ -369,15 +369,15 @@ pub fn lane(
         let ink = if resp.hovered() { FG } else { DIM };
         let (cx, s) = (r.center(), 4.0);
         if k == 0 {
-            cross(ui.painter(), cx, s, Stroke::new(1.4, ink));
+            cross(ui.painter(), cx, s, Stroke::new(1.4_f32, ink));
         } else {
             ui.painter().line_segment(
                 [cx + Vec2::new(-s, 0.0), cx + Vec2::new(s, 0.0)],
-                Stroke::new(1.4, ink),
+                Stroke::new(1.4_f32, ink),
             );
             ui.painter().line_segment(
                 [cx + Vec2::new(0.0, -s), cx + Vec2::new(0.0, s)],
-                Stroke::new(1.4, ink),
+                Stroke::new(1.4_f32, ink),
             );
         }
         if resp.clicked() {

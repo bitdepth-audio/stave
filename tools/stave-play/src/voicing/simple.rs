@@ -363,7 +363,7 @@ impl Live {
                         egui::pos2(x, mid - hi * 2.0 * h),
                         egui::pos2(x, mid - lo * 2.0 * h),
                     ],
-                    Stroke::new(1.0, Color32::from_gray(90)),
+                    Stroke::new(1.0_f32, Color32::from_gray(90)),
                 );
             }
             let frames = t.frames().max(1) as f32;
@@ -375,7 +375,7 @@ impl Live {
             );
             painter.line_segment(
                 [egui::pos2(px, rect.top()), egui::pos2(px, rect.bottom())],
-                Stroke::new(2.0, ACCENT),
+                Stroke::new(2.0_f32, ACCENT),
             );
             if resp.clicked() || resp.dragged() {
                 if let Some(p) = resp.interact_pointer_pos() {
@@ -741,7 +741,7 @@ fn source_button(
     let p = ui.painter();
     p.rect_filled(rect, 10.0, fill);
     if on {
-        p.rect_stroke(rect, 10.0, Stroke::new(2.0, Color32::WHITE));
+        p.rect_stroke(rect, 10.0, Stroke::new(2.0_f32, Color32::WHITE));
     }
     let big_y = if sub.is_empty() {
         rect.center().y
