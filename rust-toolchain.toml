@@ -2,5 +2,5 @@
 # means a green CI build. Bump deliberately (and fix new lints in the same
 # commit); .github/workflows/canary.yml tries the newest stable weekly.
 [toolchain]
-channel = "1.96.0"
+channel = "1.100.1"
 components = ["clippy", "rustfmt"]

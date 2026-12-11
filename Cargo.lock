@@ -478,6 +478,7 @@ version = "0.5.0"
 dependencies = [
  "clap-sys",
  "raw-window-handle 0.6.2",
+ "serde_json",
  "stave-host",
  "stave-tilt-vst3",
  "stave-vst3-sys",

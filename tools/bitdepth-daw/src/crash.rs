@@ -507,7 +507,7 @@ mod tests {
                 assert_eq!(report.thread, "audio");
                 assert_eq!(report.message, "index out of bounds");
                 assert!(
-                    report.backtrace.contains("crash::Caught::here"),
+                    report.backtrace.contains("<bitdepth_daw::crash::Caught>::here"),
                     "the frames are the panicking thread's, named:\n{}",
                     report.backtrace
                 );

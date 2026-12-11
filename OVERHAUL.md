@@ -357,7 +357,7 @@ local one (stave-play, the old Cocoa widgets), and clap-validator, built
 from its git HEAD, no longer compiles. The plugins repo waits on its
 framework deploy key.
 
-- [x] **C1** (rust-toolchain.toml 1.96.0 in both repos; weekly canary on newest stable opens an issue) Pin the toolchain in `rust-toolchain.toml` (both repos) so local and CI agree; a scheduled job builds on the newest stable and opens an issue on new lints instead of breaking `main`.
+- [x] **C1** (rust-toolchain.toml pins the toolchain in both repos; weekly canary on newest stable opens an issue) Pin the toolchain in `rust-toolchain.toml` (both repos) so local and CI agree; a scheduled job builds on the newest stable and opens an issue on new lints instead of breaking `main`.
 - [x] **C2** An MSRV job so the floor is real. Measured: dependencies (icu 2.2 via url/eframe) need 1.86, so `rust-version` is 1.86, and CI checks it.
 - [x] **C3** (clap-validator 0.4.1, VST3 SDK v3.8.1_build_84 in both repos; pluginval still to add) Pin external tools (clap-validator to a tag/rev, the VST3 SDK to a tag; add Tracktion's pluginval) and cache their builds.
 - [x] **C4** (31b4b7e, f0e26ef: `scripts/sanitize.sh address|thread` over both wrappers' ABI tests, stave-host hosting Tilt through the full VST3 path (`vst3_host`, `sim_host`), the face crate and core/telemetry; the nightly `sanitizers` jobs in deep.yml; green in deep run 43265592981: ASan 2.2 min, TSan 2.5 min, macOS — stave-host hosts bundles through CoreFoundation) Sanitizers where Miri can't reach: AddressSanitizer and ThreadSanitizer (nightly) over the ABI tests, stave-host hosting a real plugin bundle, and the face runtime; a scheduled job.
