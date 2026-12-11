@@ -51,10 +51,6 @@ jobs:
           key: kani-0.68.0-${{ runner.os }}
       - if: steps.kani-cache.outputs.cache-hit != 'true'
         run: cargo install --locked kani-verifier@0.68.0 && cargo kani setup
-      # bitdepth-engine's default driver opens ALSA through cpal on Linux:
-      # its build needs the library's headers, as in platforms.yml.
-      - if: matrix.crate == 'bitdepth-engine'
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libasound2-dev
       - run: scripts/kani.sh -p ${{ matrix.crate }} --harness ${{ matrix.harness }}
 
   fuzz:
@@ -124,12 +120,7 @@ jobs:
       - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
         with: { tool: nextest@0.9.148 }
       - run: cargo +"$NIGHTLY" miri setup
-      - env:
-          # Float operations as the hardware does them: Miri otherwise adds
-          # a random error to each libm call (log10, exp…), and a test that
-          # computes one dB twice and compares the bits fails at random.
-          MIRIFLAGS: -Zmiri-deterministic-floats
-        run: >-
+      - run: >-
           cargo +"$NIGHTLY" miri nextest run --locked --profile miri
           --partition hash:${{ matrix.shard }}/4
           -p stave-core -p stave-telemetry -p stave-vst3 -p stave-clap

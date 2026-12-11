@@ -24,5 +24,3 @@ Response	Oversampled	1.12e-9	4.08e-9
 Response	Shipping	0.051	0.149	R12: shipped oversampled (bilinear warping at 1× read 0.7–5.6 dB at 16 kHz)
 ThdN	Oversampled	49.1	-
 ThdN	Shipping	32.5	-
-Recovery	Oversampled	0.946	-
-Recovery	Shipping	0.948	-
