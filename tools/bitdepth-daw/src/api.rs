@@ -101,6 +101,18 @@ enum Refusal {
     Bad(String),
     /// The session cannot do it as it stands: 409.
     Conflict(String),
+    /// It was tried and failed (a render that could not finish): 500.
+    Failed(String),
+}
+
+/// A cancelled render did not happen (409); a failed one failed (500).
+impl From<crate::export::RenderError> for Refusal {
+    fn from(e: crate::export::RenderError) -> Self {
+        match e {
+            crate::export::RenderError::Cancelled => Self::Conflict("cancelled".into()),
+            crate::export::RenderError::Failed(e) => Self::Failed(e),
+        }
+    }
 }
 
 /// What the studio refuses is a conflict.
@@ -409,6 +421,7 @@ fn refused(why: Refusal) -> ApiRes {
     let (status, e) = match why {
         Refusal::Bad(e) => ("400 Bad Request", e),
         Refusal::Conflict(e) => ("409 Conflict", e),
+        Refusal::Failed(e) => ("500 Internal Server Error", e),
     };
     (
         status,

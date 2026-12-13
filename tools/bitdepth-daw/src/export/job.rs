@@ -38,12 +38,44 @@ pub struct Outcome {
     pub loudness: Option<Loudness>,
 }
 
+/// Why a render produced nothing.
+#[derive(Clone, Debug, PartialEq)]
+pub enum RenderError {
+    /// The user cancelled it (not a failure: nothing is reported).
+    Cancelled,
+    /// It failed.
+    Failed(String),
+}
+
+impl std::fmt::Display for RenderError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            RenderError::Cancelled => f.write_str("cancelled"),
+            RenderError::Failed(e) => f.write_str(e),
+        }
+    }
+}
+
+impl std::error::Error for RenderError {}
+
+impl From<String> for RenderError {
+    fn from(e: String) -> Self {
+        RenderError::Failed(e)
+    }
+}
+
+impl From<RenderError> for String {
+    fn from(e: RenderError) -> Self {
+        e.to_string()
+    }
+}
+
 pub struct Job {
     pub what: RenderKind,
     /// Progress, millionths.
     done: AtomicU32,
     cancel: AtomicBool,
-    result: Mutex<Option<Result<Outcome, String>>>,
+    result: Mutex<Option<Result<Outcome, RenderError>>>,
     done_cv: Condvar,
 }
 
@@ -77,7 +109,7 @@ impl Job {
         self.cancel.load(Relaxed)
     }
 
-    pub fn finish(&self, result: Result<Outcome, String>) {
+    pub fn finish(&self, result: Result<Outcome, RenderError>) {
         *self
             .result
             .lock()
@@ -86,7 +118,7 @@ impl Job {
     }
 
     /// The result, once finished.
-    pub fn result(&self) -> Option<Result<Outcome, String>> {
+    pub fn result(&self) -> Option<Result<Outcome, RenderError>> {
         self.result
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -94,7 +126,7 @@ impl Job {
     }
 
     /// Wait for the result without polling.
-    pub fn wait(&self) -> Result<Outcome, String> {
+    pub fn wait(&self) -> Result<Outcome, RenderError> {
         let mut guard = self
             .result
             .lock()

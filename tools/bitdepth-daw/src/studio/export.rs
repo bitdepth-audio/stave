@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use super::{ActivityEvent, Shared, Studio};
-use crate::export::{self, Job, Mixdown, Options, Outcome, Plan, Point, RenderKind, Take, Taps};
+use crate::export::{self, Job, Mixdown, Options, Outcome, Plan, Point, RenderError, RenderKind, Take, Taps};
 use crate::media;
 use crate::session::{Clip, Kind, Track};
 
@@ -128,13 +128,14 @@ impl Studio {
                 let recs = export::render::run(&mut engine, &taps.made, &latency, plan, &j);
                 media::stream::set_offline(false);
                 crate::studio::lock(&shared).resume(rig, engine);
-                let r = recs.and_then(|recs| finish(&shared, &dir, then, &taps, recs, rate));
-                if let Err(e) = &r {
-                    if e != "cancelled" {
-                        crate::studio::lock(&shared)
-                            .notices
-                            .fail(super::notice::Domain::Render, format!("{} failed: {e}", what.as_str()));
-                    }
+                let r = recs.and_then(|recs| {
+                    finish(&shared, &dir, then, &taps, recs, rate).map_err(RenderError::from)
+                });
+                // A cancel is the user's choice, not a failure to report.
+                if let Err(RenderError::Failed(e)) = &r {
+                    crate::studio::lock(&shared)
+                        .notices
+                        .fail(super::notice::Domain::Render, format!("{} failed: {e}", what.as_str()));
                 }
                 j.finish(r);
                 super::lock(&shared).notify();
