@@ -37,12 +37,13 @@ steps:
     run:
       program: {program: command, argv: [git, -C, /src/stave, log, "-1", --oneline]}
       source: {repository: bitdepth-audio/stave, rev: main, path: /src/stave}
-  # The image's toolchain is rust-toolchain.toml's (1.96.0); the rest is pinned in ci/tools.sh.
+  # rust-toolchain.toml's toolchain, the MSRV's and the rest, pinned in ci/tools.sh; every
+  # cargo step runs through `ci/tools.sh run`, never the image's own Rust.
   tools:
     instance: stave-gate-1
     needs: [checkout]
     run:
-      program: {program: command, argv: [bash, ci/tools.sh, install, alsa, cargo-deny, cargo-machete, rust-msrv, cmake]}
+      program: {program: command, argv: [bash, ci/tools.sh, install, alsa, cargo-deny, cargo-machete, rust, rust-msrv, cmake]}
       workdir: /src/stave
       env: {CI_TOOLS: /cache/tools}
   validator-tools:
@@ -118,20 +119,20 @@ steps:
   # ci.yml `portable`: the portable crates check on x86_64 Linux, and their loom models.
   portable:
     instance: stave-gate-1
-    needs: [checkout]
+    needs: [tools]
     run:
       program:
         program: command
-        argv: [cargo, check, --all-targets, --locked, -p, stave-core, -p, stave-dsp, -p, stave-telemetry, -p, stave-measure, -p, stave-macros, -p, stave-ui, -p, stave-raster, -p, stave-face, -p, stave-clap, -p, stave-clap-sys, -p, stave-vst3, -p, stave-vst3-sys, -p, stave-au, -p, stave-au-sys, -p, stave-model, -p, stave-wav]
+        argv: [bash, ci/tools.sh, run, cargo, check, --all-targets, --locked, -p, stave-core, -p, stave-dsp, -p, stave-telemetry, -p, stave-measure, -p, stave-macros, -p, stave-ui, -p, stave-raster, -p, stave-face, -p, stave-clap, -p, stave-clap-sys, -p, stave-vst3, -p, stave-vst3-sys, -p, stave-au, -p, stave-au-sys, -p, stave-model, -p, stave-wav]
       workdir: /src/stave
-      env: {CARGO_TARGET_DIR: /cache/target/stave/portable}
+      env: {CI_TOOLS: /cache/tools, CARGO_TARGET_DIR: /cache/target/stave/portable}
   loom:
     instance: stave-gate-1
-    needs: [checkout]
+    needs: [tools]
     run:
-      program: {program: command, argv: [cargo, test, -p, stave-core, -p, stave-telemetry, --test, loom, --release, --locked]}
+      program: {program: command, argv: [bash, ci/tools.sh, run, cargo, test, -p, stave-core, -p, stave-telemetry, --test, loom, --release, --locked]}
       workdir: /src/stave
-      env: {CARGO_TARGET_DIR: /cache/target/stave/loom, RUSTFLAGS: "--cfg loom"}
+      env: {CI_TOOLS: /cache/tools, CARGO_TARGET_DIR: /cache/target/stave/loom, RUSTFLAGS: "--cfg loom"}
 
   # ci.yml `plugins`: stave-plugins built and linted against this commit.
   plugins:

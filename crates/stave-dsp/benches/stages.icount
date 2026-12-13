@@ -2,26 +2,26 @@
 # counted by scripts/icount.sh (cachegrind; 32768 minus 16384 samples).
 # Bless on x86_64 Ubuntu 24.04 (CI's runner, or a matching Linux host):
 #   scripts/icount.sh bless
-# valgrind-3.22.0 · glibc 2.39 · rustc 1.96.0 · x86_64
+# valgrind-3.22.0 · glibc 2.39 · rustc 1.100.1 · x86_64
 biquad	38.66
 svf	28.64
 svf-swept	122.78
-oversampled2x	344.09
-oversampled4x	746.52
-oversampled8x	1081.96
-oversampled16x	1601.90
-fft-complex-1024	157.73
+oversampled2x	344.48
+oversampled4x	747.62
+oversampled8x	1084.98
+oversampled16x	1608.21
+fft-complex-1024	159.51
 fft-real-4096	112.53
-convolver-1k	278.02
-convolver-16k	625.13
-convolver-1k-direct	562.72
-convolver-96k	2424.32
-triode	219.78
-diode-clipper-newton	560.66
-diode-clipper-omega	392.36
-amp-chain	1573.47
-tape	24814.20
-boss-ds1	115990.02
-mxr-phase90	86808.65
-wavenet	40878.33
-moog-904a	296510.89
+convolver-1k	277.46
+convolver-16k	624.34
+convolver-1k-direct	563.57
+convolver-96k	2422.30
+triode	209.78
+diode-clipper-newton	559.67
+diode-clipper-omega	392.37
+amp-chain	1533.14
+tape	23378.39
+boss-ds1	114271.47
+mxr-phase90	86015.35
+wavenet	40947.31
+moog-904a	292255.20

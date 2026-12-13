@@ -107,7 +107,7 @@ impl Auto {
                 p.circle_filled(at, 3.0, RED);
             }
             Auto::Overridden => {
-                p.circle_stroke(at, 2.5, Stroke::new(1.2, DIM));
+                p.circle_stroke(at, 2.5, Stroke::new(1.2_f32, DIM));
             }
         }
     }
@@ -132,7 +132,8 @@ pub fn db_box(ui: &mut egui::Ui, rect: Rect, db: &mut f32) -> bool {
         changed = true;
     }
     ui.painter().rect_filled(rect, 9.0, GROUND);
-    ui.painter().rect_stroke(rect, 9.0, Stroke::new(1.0, LINE));
+    ui.painter()
+        .rect_stroke(rect, 9.0, Stroke::new(1.0_f32, LINE));
     let text = if *db <= -70.0 {
         "-∞".to_string()
     } else {
@@ -201,13 +202,13 @@ pub fn knob(
     p_line(
         ui.painter(),
         arc(ang(-1.0), ang(1.0)),
-        Stroke::new(2.5, LINE),
+        Stroke::new(2.5_f32, LINE),
     );
     if (pos - start).abs() > 0.005 {
         p_line(
             ui.painter(),
             arc(ang(start), ang(pos)),
-            Stroke::new(2.5, AMBER),
+            Stroke::new(2.5_f32, AMBER),
         );
     }
     let a = ang(pos) - std::f32::consts::PI;
@@ -216,7 +217,7 @@ pub fn knob(
             c,
             pos2(c.x + (rad - 1.0) * a.cos(), c.y + (rad - 1.0) * a.sin()),
         ],
-        Stroke::new(2.0, FG),
+        Stroke::new(2.0_f32, FG),
     );
     changed
 }
@@ -279,7 +280,7 @@ pub fn fader(ui: &mut egui::Ui, rect: Rect, level_db: f32, db: &mut f32, dotted:
         }
     } else {
         p.rect_filled(track, 1.0, GROUND);
-        p.rect_stroke(track, 1.0, Stroke::new(1.0, LINE));
+        p.rect_stroke(track, 1.0, Stroke::new(1.0_f32, LINE));
         let f = frac(level_db);
         if f > 0.0 {
             p.rect_filled(

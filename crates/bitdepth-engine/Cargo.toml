@@ -13,10 +13,13 @@ crossbeam-queue = "0.3"
 crossbeam-utils = "0.8"
 # The recorder's WAV header.
 stave-wav = { workspace = true }
-# Process CPU time (getrusage) for the bench binary only.
-libc = { workspace = true }
 # `AudioEngine` as a `bitdepth_coreaudio::DriverEngine` (feature `coreaudio`).
 bitdepth-coreaudio = { path = "../bitdepth-coreaudio", optional = true }
+
+# Process CPU time for the bench binary (getrusage) and the hardware-host
+# tests' clocks and scheduling (Linux).
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true }
 
 # Process CPU time (GetProcessTimes) for the bench binary on Windows.
 [target.'cfg(windows)'.dependencies]
