@@ -1,17 +1,45 @@
-//! The Tilt example plugin (`examples/tilt`, a dev-dependency of the
-//! tests that use this, so its library is built beside them), installed
-//! as a VST3 and as a CLAP the way each platform's hosts find them.
+//! The Tilt example plugin (`examples/tilt`), installed as a VST3 and as
+//! a CLAP the way each platform's hosts find them.
 
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::OnceLock;
 
-/// Tilt's library, beside the running test.
+/// Tilt's library, as cargo reports it: built (or found up to date) by
+/// the cargo that built this test, which names the file in its JSON
+/// messages. Where the build directory keeps a dependency's artifacts is
+/// cargo's own business (1.100 moved them out of the test's folder).
 pub fn library() -> PathBuf {
-    let deps = std::env::current_exe().unwrap();
-    let lib = deps.parent().unwrap().join(format!(
+    static LIBRARY: OnceLock<PathBuf> = OnceLock::new();
+    LIBRARY.get_or_init(build).clone()
+}
+
+fn build() -> PathBuf {
+    let out = Command::new(env!("CARGO"))
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .args(["build", "--locked", "--offline", "--lib", "-p", "stave-tilt-vst3"])
+        .arg("--message-format=json-render-diagnostics")
+        .stderr(Stdio::inherit())
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "cargo could not build stave-tilt-vst3");
+    let name = format!(
         "{}stave_tilt_vst3{}",
         std::env::consts::DLL_PREFIX,
         std::env::consts::DLL_SUFFIX
-    ));
+    );
+    let lib = String::from_utf8(out.stdout)
+        .unwrap()
+        .lines()
+        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+        .filter(|message| message["reason"] == "compiler-artifact")
+        .flat_map(|message| match message["filenames"].as_array() {
+            Some(files) => files.clone(),
+            None => Vec::new(),
+        })
+        .filter_map(|file| file.as_str().map(PathBuf::from))
+        .find(|file| file.file_name().is_some_and(|f| f == name.as_str()))
+        .expect("cargo named no Tilt library");
     assert!(lib.is_file(), "no plugin library at {}", lib.display());
     lib
 }

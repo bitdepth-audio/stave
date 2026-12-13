@@ -62,7 +62,7 @@ impl Stage for Lag {
     #[inline]
     fn tick(&mut self, x: f32) -> f32 {
         let c = if x > self.y { self.rise } else { self.fall };
-        self.y = crate::kernel::denormal::flush(self.y + (x - self.y) * c);
+        self.y = crate::kernel::denormal::feedback(self.y + (x - self.y) * c);
         self.y
     }
     /// The slower of the two directions, to −120 dB.

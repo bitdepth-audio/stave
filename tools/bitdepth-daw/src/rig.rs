@@ -500,6 +500,17 @@ impl Rig {
         true
     }
 
+    /// How many nodes the graph has.
+    #[cfg(test)]
+    pub fn nodes(&self) -> usize {
+        self.running.len()
+    }
+
+    /// Whether the graph has `track`'s send into return `ret`.
+    pub fn has_send(&self, track: u32, ret: u32) -> bool {
+        self.ids.send(track, ret).is_some()
+    }
+
     /// Set `track`'s send into return `ret` (see [`Rig::set_fader`]). A
     /// send the graph does not have yet has nothing to set: it is built
     /// with the session's values.

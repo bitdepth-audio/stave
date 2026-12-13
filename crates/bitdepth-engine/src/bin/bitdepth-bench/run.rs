@@ -1,13 +1,27 @@
 //! Running one configuration against a fake device clock.
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use bitdepth_engine::{Engine, EngineConfig, ExecMode, UtilStats};
+use bitdepth_engine::{CompileReport, Engine, EngineConfig, ExecMode, TransportCommand, UtilStats};
 
+use crate::counters::Counters;
 use crate::graphs::Shape;
+use crate::priority;
 
 pub const SAMPLE_RATE: f64 = 48_000.0;
 const WARMUP_BLOCKS: usize = 50;
+
+/// When the next block starts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Clock {
+    /// At its deadline, sleeping until then like a device callback: the
+    /// workers park between blocks and the caches cool.
+    Device,
+    /// As soon as the last one returned: the engine's cost with nothing
+    /// else in it, for counting instructions and cycles.
+    Free,
+}
 
 /// One row of results.
 pub struct Row {
@@ -15,55 +29,25 @@ pub struct Row {
     pub frames: usize,
     pub mode: &'static str,
     pub workers: usize,
+    /// What the graph compiled to: nodes, clusters, buffers, PDC delays.
+    pub compiled: CompileReport,
     pub stats: UtilStats,
-    /// Process CPU time (all threads, user + system) per block, µs.
-    pub cpu_us: f64,
+    /// A processor panicked: the engine played silence.
+    pub faulted: bool,
+    pub blocks: usize,
+    /// What the measured blocks cost the process, every thread.
+    pub cost: Counters,
 }
 
-/// Process CPU time so far (getrusage, all threads).
-#[cfg(unix)]
-fn cpu_time() -> Duration {
-    // SAFETY: getrusage writes into the zeroed struct we own.
-    let ru = unsafe {
-        let mut ru: libc::rusage = std::mem::zeroed();
-        libc::getrusage(libc::RUSAGE_SELF, &mut ru);
-        ru
-    };
-    let tv = |t: libc::timeval| Duration::new(t.tv_sec as u64, t.tv_usec as u32 * 1000);
-    tv(ru.ru_utime) + tv(ru.ru_stime)
-}
-
-/// Process CPU time so far (GetProcessTimes, all threads).
-#[cfg(windows)]
-fn cpu_time() -> Duration {
-    use windows_sys::Win32::Foundation::FILETIME;
-    use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
-    let zero = FILETIME {
-        dwLowDateTime: 0,
-        dwHighDateTime: 0,
-    };
-    let [mut created, mut exited, mut kernel, mut user] = [zero; 4];
-    // SAFETY: the current-process pseudo handle needs no closing; each
-    // pointer is to a FILETIME we own.
-    unsafe {
-        GetProcessTimes(
-            GetCurrentProcess(),
-            &mut created,
-            &mut exited,
-            &mut kernel,
-            &mut user,
-        );
-    }
-    // FILETIMEs count 100 ns ticks.
-    let ticks = |t: FILETIME| u64::from(t.dwHighDateTime) << 32 | u64::from(t.dwLowDateTime);
-    Duration::from_nanos((ticks(kernel) + ticks(user)) * 100)
-}
-
-/// Run `shape` at `frames` under `exec` for `seconds`, sleeping until
-/// each block's deadline and then processing, like a device callback.
-pub fn run(shape: Shape, frames: usize, exec: ExecMode, seconds: f64) -> Row {
-    let (mut h, mut a) = Engine::new(EngineConfig::new(SAMPLE_RATE, frames).with_exec(exec));
-    h.submit(shape.build()).expect("bench graph compiles");
+/// Run `shape` at `frames` under `exec` for `seconds` of audio, playing.
+pub fn run(shape: Shape, frames: usize, exec: ExecMode, seconds: f64, clock: Clock) -> Row {
+    let mut config = EngineConfig::new(SAMPLE_RATE, frames).with_exec(exec);
+    priority::audio(frames, SAMPLE_RATE);
+    config.hooks.on_worker_start = Arc::new(move |_| priority::audio(frames, SAMPLE_RATE));
+    let (mut h, mut a) = Engine::new(config);
+    let (graph, _lanes) = shape.build();
+    let compiled = h.submit(graph).expect("bench graph compiles");
+    h.transport(TransportCommand::Play);
     let mut bufs = [vec![0.0f32; frames], vec![0.0f32; frames]];
     let [l, r] = &mut bufs;
     let mut outs: [&mut [f32]; 2] = [&mut l[..], &mut r[..]];
@@ -72,12 +56,14 @@ pub fn run(shape: Shape, frames: usize, exec: ExecMode, seconds: f64) -> Row {
 
     let mut deadline = Instant::now();
     let mut tick = |a: &mut bitdepth_engine::AudioEngine, outs: &mut [&mut [f32]]| {
-        deadline += period;
-        let now = Instant::now();
-        if deadline > now {
-            std::thread::sleep(deadline - now);
-        } else {
-            deadline = now;
+        if clock == Clock::Device {
+            deadline += period;
+            let now = Instant::now();
+            if deadline > now {
+                std::thread::sleep(deadline - now);
+            } else {
+                deadline = now;
+            }
         }
         a.process(&[], outs, frames);
     };
@@ -85,22 +71,31 @@ pub fn run(shape: Shape, frames: usize, exec: ExecMode, seconds: f64) -> Row {
         tick(&mut a, &mut outs);
     }
     h.reset_stats();
-    let cpu0 = cpu_time();
+    let before = Counters::now();
     for _ in 0..blocks {
         tick(&mut a, &mut outs);
     }
-    let cpu = cpu_time() - cpu0;
+    let cost = Counters::now().since(before);
     let stats = h.stats();
-    let (mode, workers) = match exec {
-        ExecMode::Serial => ("serial", 1),
-        ExecMode::Parallel { workers } => ("parallel", workers),
-    };
+    let faulted = a.fault().is_some();
+    let (mode, workers) = mode(exec);
     Row {
         graph: shape.name(),
         frames,
         mode,
         workers,
+        compiled,
         stats,
-        cpu_us: cpu.as_secs_f64() * 1e6 / blocks as f64,
+        faulted,
+        blocks,
+        cost,
+    }
+}
+
+/// `exec` as a report names it, and its threads.
+pub fn mode(exec: ExecMode) -> (&'static str, usize) {
+    match exec {
+        ExecMode::Serial => ("serial", 1),
+        ExecMode::Parallel { workers } => ("parallel", workers),
     }
 }

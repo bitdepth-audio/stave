@@ -10,7 +10,6 @@ description = "Host any VST3 plugin, drive it, and measure it: loading, processi
 
 [dependencies]
 thiserror.workspace = true
-libc.workspace = true
 stave-wav.workspace = true
 stave-measure.workspace = true
 stave-model.workspace = true
@@ -38,6 +37,10 @@ clack-extensions = { git = "https://github.com/prokopyl/clack", rev = "3f9b32dc4
     "thread-pool",
 ] }
 clap-sys = "0.5"
+
+# Loading a module (dlopen), the AU bundle and the CPU counters.
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
 
 [dev-dependencies]
 assert_no_alloc = "1"

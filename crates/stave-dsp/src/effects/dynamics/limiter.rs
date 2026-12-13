@@ -18,6 +18,9 @@ const OVERSAMPLING: usize = 4;
 /// The input history the interpolator reads (a power of two above
 /// `2·HALF_TAPS`).
 const HISTORY: usize = 64;
+/// The interpolator: kernel `p` is the one of fraction
+/// `(p + 1)/OVERSAMPLING`, `2·HALF_TAPS` taps.
+type Kernels = [[f32; 2 * HALF_TAPS]; OVERSAMPLING - 1];
 /// The shortest ramp (samples) in true-peak mode: twice the
 /// interpolator's support. The gain then changes little across any one
 /// reconstructed point's 32 taps, which is what keeps the reconstructed
@@ -114,8 +117,10 @@ pub struct Limiter {
     release: f32,
     lookahead: usize,
     hold: usize,
-    kernels: [[f32; 2 * HALF_TAPS]; OVERSAMPLING - 1],
-    history: [f32; HISTORY],
+    kernels: Kernels,
+    /// The last `HISTORY` inputs, each held twice, `HISTORY` apart: any
+    /// run of taps that starts in the first half is contiguous.
+    history: [f32; 2 * HISTORY],
     frame: usize,
     previous_interval: f32,
     minimum: MinWindow,
@@ -142,7 +147,7 @@ impl Limiter {
             lookahead: 1,
             hold: 0,
             kernels: true_peak_kernels(),
-            history: [0.0; HISTORY],
+            history: [0.0; 2 * HISTORY],
             frame: 0,
             previous_interval: 0.0,
             minimum: MinWindow::default(),
@@ -200,27 +205,48 @@ impl Limiter {
         }
     }
 
+    /// Take `x` as the newest input.
+    #[inline]
+    fn remember(&mut self, x: f32) {
+        self.frame = (self.frame + 1) % HISTORY;
+        self.history[self.frame] = x;
+        self.history[self.frame + HISTORY] = x;
+    }
+
     /// The largest magnitude of the reconstructed points strictly
     /// between the sample `HALF_TAPS` back and the one after it.
+    ///
+    /// Each point is [`stave_simd::dot4`] of its kernel and the window:
+    /// the sum in four partial sums (tap `k` in partial `k mod 4`), added
+    /// pairwise, one vector register on every target. One sum in tap
+    /// order was a chain of `2·HALF_TAPS` adds a sample, and the
+    /// detector's whole cost was that chain's latency; four partials are
+    /// four chains a quarter as long, side by side, and the three points'
+    /// chains run beside each other. The order of the adds changes the
+    /// rounding: against the sum in tap order a point moves by at most a
+    /// few parts in 10⁷ of the largest input in its window
+    /// (`tests::the_detector_is_the_in_order_sum_within_rounding` holds
+    /// 2e-6; the limiter's output moved by at most −124 dB of the
+    /// signal); the order itself is fixed, the same on every target
+    /// (`tests::the_detector_is_four_partial_sums_to_the_bit`).
+    /// `stave_measure`'s true-peak meter sums for itself, in order: a
+    /// measurement stays exact.
+    #[inline]
     fn interval_peak(&self) -> f32 {
-        // taps cover history[frame − 2·HALF + 1 ..= frame].
-        let start = self.frame + HISTORY - (2 * HALF_TAPS - 1);
-        let mut peak = 0.0f32;
-        for kernel in &self.kernels {
-            let mut y = 0.0;
-            for (k, h) in kernel.iter().enumerate() {
-                y += h * self.history[(start + k) % HISTORY];
-            }
-            peak = peak.max(y.abs());
-        }
-        peak
+        // taps cover history[frame − 2·HALF + 1 ..= frame], one run in
+        // the mirrored ring.
+        let at = (self.frame + HISTORY - (2 * HALF_TAPS - 1)) % HISTORY;
+        let window = &self.history[at..at + 2 * HALF_TAPS];
+        self.kernels.iter().fold(0.0f32, |peak, kernel| {
+            peak.max(stave_simd::dot4(window, kernel).abs())
+        })
     }
 }
 
 /// The BS.1770-4 interpolator ([`sinc::true_peak`], the kernel
 /// `stave_measure`'s true-peak meter reads with) for each of the
 /// `OVERSAMPLING − 1` fractions, `2·HALF_TAPS` taps apiece.
-fn true_peak_kernels() -> [[f32; 2 * HALF_TAPS]; OVERSAMPLING - 1] {
+fn true_peak_kernels() -> Kernels {
     let mut kernels = [[0.0f32; 2 * HALF_TAPS]; OVERSAMPLING - 1];
     for (p, kernel) in kernels.iter_mut().enumerate() {
         let mut taps = [0.0f64; 2 * HALF_TAPS];
@@ -247,7 +273,7 @@ impl Stage for Limiter {
     }
 
     fn reset(&mut self) {
-        self.history = [0.0; HISTORY];
+        self.history = [0.0; 2 * HISTORY];
         self.frame = 0;
         self.previous_interval = 0.0;
         self.minimum.reset();
@@ -265,8 +291,7 @@ impl Stage for Limiter {
         let peak = match self.peaks {
             Peaks::Sample => x.abs(),
             Peaks::True => {
-                self.frame = (self.frame + 1) % HISTORY;
-                self.history[self.frame] = x;
+                self.remember(x);
                 let judged = self.history[(self.frame + HISTORY - HALF_TAPS) % HISTORY];
                 let next = self.interval_peak();
                 let peak = judged.abs().max(next).max(self.previous_interval);
@@ -344,10 +369,13 @@ impl MinWindow {
         if cap == 0 {
             return value;
         }
+        // An index under twice the capacity, wrapped into the ring (a
+        // compare, where a remainder by the capacity divides).
+        let wrap = |i: usize| if i >= cap { i - cap } else { i };
         // Drop larger-or-equal values from the back: they can never be
         // the minimum again.
         while self.len > 0 {
-            let back = (self.head + self.len - 1) % cap;
+            let back = wrap(self.head + self.len - 1);
             if self.values[back].1 >= value {
                 self.len -= 1;
             } else {
@@ -356,13 +384,136 @@ impl MinWindow {
         }
         // Expire the front.
         while self.len > 0 && self.values[self.head].0 + self.window <= self.count {
-            self.head = (self.head + 1) % cap;
+            self.head = wrap(self.head + 1);
             self.len -= 1;
         }
-        let slot = (self.head + self.len) % cap;
+        let slot = wrap(self.head + self.len);
         self.values[slot] = (self.count, value);
         self.len += 1;
         self.count += 1;
         self.values[self.head].1
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lcg(seed: u32) -> impl FnMut() -> f32 {
+        let mut state = seed;
+        move || {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (state >> 8) as f32 / (1u32 << 23) as f32 - 1.0
+        }
+    }
+
+    /// The detector adds each point in four partial sums. Against the
+    /// same kernel's sum in tap order it moves only by rounding: within
+    /// 2e-6 of the largest input in the window (measured worst 4.8e-7),
+    /// from full scale down to denormal-sized inputs.
+    #[test]
+    fn the_detector_is_the_in_order_sum_within_rounding() {
+        const LIMIT: f64 = 2e-6;
+        let mut limiter = Limiter::new(Peaks::True, Db::new(-1.0));
+        limiter.prepare(48_000.0);
+        let mut noise = lcg(3);
+        let mut worst = 0.0f64;
+        for n in 0..400 * HISTORY {
+            let scale = [4.0, 1.0, 1e-3, 1e-38][(n / (100 * HISTORY)) % 4];
+            // Noise, with runs of one sign (the sums' worst case is all
+            // products adding).
+            let x = if (n / 97) % 3 == 0 {
+                noise().abs()
+            } else {
+                noise()
+            };
+            limiter.remember(scale * x);
+            let mut peak = 0.0f32;
+            for p in 0..OVERSAMPLING - 1 {
+                let mut taps = [0.0f64; 2 * HALF_TAPS];
+                sinc::true_peak(&mut taps, (p + 1) as f64 / OVERSAMPLING as f64);
+                let mut y = 0.0f32;
+                for (k, tap) in taps.iter().enumerate() {
+                    let at = limiter.frame + HISTORY - (2 * HALF_TAPS - 1) + k;
+                    y += *tap as f32 * limiter.history[at % HISTORY];
+                }
+                peak = peak.max(y.abs());
+            }
+            let largest = limiter.history[..HISTORY]
+                .iter()
+                .fold(0.0f32, |m, v| m.max(v.abs()));
+            let off = f64::from((limiter.interval_peak() - peak).abs());
+            if largest > 0.0 {
+                worst = worst.max(off / f64::from(largest));
+            }
+            assert!(
+                off <= LIMIT * f64::from(largest),
+                "sample {n}: {off:e} of {largest:e}"
+            );
+        }
+        println!("detector: worst {worst:.3e} of the window's largest input");
+    }
+
+    /// The detector is its stated order to the bit, however the target
+    /// packs it into vectors: each point's taps `k` in partial
+    /// `k mod 4`, each partial in tap order, the four added pairwise.
+    #[test]
+    fn the_detector_is_four_partial_sums_to_the_bit() {
+        let mut limiter = Limiter::new(Peaks::True, Db::new(-1.0));
+        limiter.prepare(48_000.0);
+        let mut noise = lcg(5);
+        for n in 0..8 * HISTORY {
+            let scale = [4.0, 1.0, 1e-3, 1e-38][(n / (2 * HISTORY)) % 4];
+            limiter.remember(scale * noise());
+            let mut peak = 0.0f32;
+            for p in 0..OVERSAMPLING - 1 {
+                let mut taps = [0.0f64; 2 * HALF_TAPS];
+                sinc::true_peak(&mut taps, (p + 1) as f64 / OVERSAMPLING as f64);
+                // The window read through the ring's first copy, then the
+                // partials over it in order. (Written as one loop reading
+                // `history[at % HISTORY]` into `parts[k % 4]`, rustc 1.96
+                // miscompiles it on aarch64 at opt-level 2 and above: other
+                // sums, while the same code at opt-level 1, or on x86_64,
+                // or on nightly gives these.)
+                let window: [f32; 2 * HALF_TAPS] = core::array::from_fn(|k| {
+                    limiter.history[(limiter.frame + HISTORY - (2 * HALF_TAPS - 1) + k) % HISTORY]
+                });
+                let mut parts = [0.0f32; 4];
+                for (k, (tap, x)) in taps.iter().zip(window).enumerate() {
+                    parts[k % 4] += *tap as f32 * x;
+                }
+                let y = (parts[0] + parts[1]) + (parts[2] + parts[3]);
+                peak = peak.max(y.abs());
+            }
+            assert_eq!(
+                limiter.interval_peak().to_bits(),
+                peak.to_bits(),
+                "sample {n}"
+            );
+        }
+    }
+
+    /// The running minimum is the least of the last `window` values,
+    /// whatever the ring's position.
+    #[test]
+    fn the_running_minimum_is_the_least_of_its_window() {
+        for window in [1usize, 2, 3, 64, 113] {
+            let mut minimum = MinWindow::default();
+            minimum.allocate(window);
+            let mut noise = lcg(window as u32);
+            let mut pushed = Vec::new();
+            for n in 0..20 * window + 7 {
+                // Runs of equal and of falling values exercise the drops.
+                let value = match n % 5 {
+                    0 => 0.5,
+                    1 => 1.0 - n as f32 * 1e-4,
+                    _ => noise().abs(),
+                };
+                pushed.push(value);
+                let from = pushed.len().saturating_sub(window);
+                let least = pushed[from..].iter().copied().fold(f32::INFINITY, f32::min);
+                assert_eq!(minimum.push(value), least, "window {window}, push {n}");
+            }
+        }
     }
 }

@@ -110,7 +110,7 @@ impl Stage for OnePole {
     }
     #[inline]
     fn tick(&mut self, x: f32) -> f32 {
-        self.y = denormal::flush(self.y + self.a * (x - self.y));
+        self.y = denormal::feedback(self.y + self.a * (x - self.y));
         match self.mode {
             OnePoleMode::Lowpass => self.y,
             OnePoleMode::Highpass => x - self.y,
@@ -122,14 +122,14 @@ impl Stage for OnePole {
         match self.mode {
             OnePoleMode::Lowpass => {
                 for s in block {
-                    y = denormal::flush(y + a * (*s - y));
+                    y = denormal::feedback(y + a * (*s - y));
                     *s = y;
                 }
             }
             OnePoleMode::Highpass => {
                 for s in block {
                     let x = *s;
-                    y = denormal::flush(y + a * (x - y));
+                    y = denormal::feedback(y + a * (x - y));
                     *s = x - y;
                 }
             }
@@ -204,7 +204,7 @@ impl Stage for DcBlocker {
     fn tick(&mut self, x: f32) -> f32 {
         let out = f64::from(x) - self.x1 + self.r * self.y1;
         self.x1 = f64::from(x);
-        self.y1 = denormal::flush64(out);
+        self.y1 = denormal::feedback64(out);
         out as f32
     }
     fn process(&mut self, block: &mut [f32]) {
@@ -214,7 +214,7 @@ impl Stage for DcBlocker {
             let x = f64::from(*s);
             let out = x - x1 + r * y1;
             x1 = x;
-            y1 = denormal::flush64(out);
+            y1 = denormal::feedback64(out);
             *s = out as f32;
         }
         self.x1 = x1;

@@ -297,7 +297,7 @@ fn arrow(ui: &mut egui::Ui) {
     ui.painter().arrow(
         end - Vec2::new(10.0, 0.0),
         Vec2::new(10.0, 0.0),
-        Stroke::new(1.0, DIM),
+        Stroke::new(1.0_f32, DIM),
     );
 }
 
@@ -314,7 +314,7 @@ fn block(label: &str, selected: bool, ink: Color32) -> Button<'_> {
         RAISE
     })
     .stroke(Stroke::new(
-        1.0,
+        1.0_f32,
         if selected {
             TEAL.gamma_multiply(0.7)
         } else {

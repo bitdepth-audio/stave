@@ -155,15 +155,19 @@ impl Interpolator for Linear {
 /// interpolant of a constant is that constant).
 #[inline]
 fn lagrange_weights<const P: usize>(d: f32) -> [f32; P] {
-    let mut h = [1.0f32; P];
-    for (k, hk) in h.iter_mut().enumerate() {
+    // Each weight built in a register and the array made of them. (An
+    // array of ones multiplied in place was compiled to a library call
+    // that fills it, `memset_pattern16`, and a reload from the stack at
+    // every read: a tenth of the FDN's time.)
+    core::array::from_fn(|k| {
+        let mut hk = 1.0f32;
         for m in 0..P {
             if m != k {
-                *hk *= (d - m as f32) / (k as f32 - m as f32);
+                hk *= (d - m as f32) / (k as f32 - m as f32);
             }
         }
-    }
-    h
+        hk
+    })
 }
 
 /// Third-order (four-point) Lagrange interpolation, centred so the read

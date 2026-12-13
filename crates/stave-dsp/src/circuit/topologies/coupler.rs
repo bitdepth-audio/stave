@@ -82,7 +82,7 @@ impl Stage for Coupler {
     fn tick(&mut self, x: f32) -> f32 {
         let out = (f64::from(x) - self.x1 + (1.0 - self.g) * self.y1) / (1.0 + self.g);
         self.x1 = f64::from(x);
-        self.y1 = crate::kernel::denormal::flush64(out);
+        self.y1 = crate::kernel::denormal::feedback64(out);
         out as f32
     }
     /// The pole at `(1 − g)/(1 + g)`.

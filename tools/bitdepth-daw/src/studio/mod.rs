@@ -36,6 +36,8 @@ mod scenes;
 #[cfg(all(test, target_os = "macos", feature = "sd3-native-tests"))]
 pub(crate) mod sd3_test;
 #[cfg(test)]
+mod sends_test;
+#[cfg(test)]
 mod tempo_cost;
 mod train;
 
@@ -467,10 +469,34 @@ impl Studio {
         }
     }
 
+    /// Rebuild the graph if a send that is on or automated has no node
+    /// yet: one raised from off, or given an envelope, since the graph
+    /// was built (a send that is off and has no envelope is not in it).
+    /// A send lowered to off keeps its node, silent, until the graph is
+    /// next rebuilt: rebuilding at every crossing while a knob is dragged
+    /// through the bottom would cost more than the spare node. True if
+    /// it rebuilt.
+    pub(super) fn wire_sends(&mut self) -> bool {
+        let Some(rig) = self.rig.as_ref() else {
+            return false;
+        };
+        let missing = graph::sends(&self.session.tracks)
+            .iter()
+            .any(|&(track, ret, _)| !rig.has_send(track, ret));
+        if missing {
+            self.rebuild();
+        }
+        missing
+    }
+
     /// Bring every fader and send to the session's values (only those that
     /// changed reach the engine). If the command ring fills, the rest wait
     /// for the next poll.
     fn push_faders(&mut self) {
+        if self.wire_sends() {
+            // The new send's lane starts empty.
+            self.publish();
+        }
         self.trace_engine("faders");
         self.dirty.clear(DirtyFlags::FADERS);
         let solo = Solo::of(&self.session.tracks);

@@ -144,12 +144,7 @@ impl Device {
     /// An engine on `choice`'s devices.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn open(choice: &DeviceChoice) -> Result<(Device, EngineHandle), String> {
-        let cpus = std::thread::available_parallelism().map_or(1, |n| n.get());
-        let workers = if cpus >= 8 {
-            (cpus - 2).min(12)
-        } else {
-            cpus.clamp(1, 4)
-        };
+        let workers = crate::cores::Cores::of_this_machine().workers();
         let exec = if workers > 1 {
             ExecMode::Parallel { workers }
         } else {

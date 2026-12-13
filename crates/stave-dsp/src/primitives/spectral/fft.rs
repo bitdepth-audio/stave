@@ -30,149 +30,60 @@
 //! match. Each lane is one butterfly computed exactly as the scalar one
 //! is, so the transform's output is bit for bit what it was.
 
-use core::fmt::Debug;
-use core::ops::{Add, Mul, Neg, Sub};
-
 use crate::kernel::simd::Lanes;
+use stave_simd::{Body, Level};
 
 /// Butterflies a radix-4 pass computes at once: one 128-bit register a
 /// part in `f32`, two in `f64`.
 const WIDTH: usize = 4;
 type V<T> = Lanes<T, WIDTH>;
 
-mod sealed {
-    pub trait Sealed {}
-    impl Sealed for f32 {}
-    impl Sealed for f64 {}
+use stave_simd::Native;
+pub use stave_simd::{Complex, FftFloat};
+
+/// `z · −i` (a quarter turn clockwise), without a multiply.
+#[inline]
+fn times_neg_i<T: FftFloat>(z: Complex<T>) -> Complex<T> {
+    Complex::new(z.im, -z.re)
 }
 
-/// The scalar an [`Fft`] runs in: `f32` or `f64` (sealed).
-pub trait FftFloat:
-    Copy
-    + Default
-    + Debug
-    + PartialEq
-    + PartialOrd
-    + Add<Output = Self>
-    + Sub<Output = Self>
-    + Mul<Output = Self>
-    + Neg<Output = Self>
-    + sealed::Sealed
-{
-    /// The nearest value of this type to `x`.
-    fn from_f64(x: f64) -> Self;
-    /// This value widened to `f64` (exact).
-    fn to_f64(self) -> f64;
+/// `z · i` (a quarter turn anticlockwise), without a multiply.
+#[inline]
+fn times_i<T: FftFloat>(z: Complex<T>) -> Complex<T> {
+    Complex::new(-z.im, z.re)
 }
 
-impl FftFloat for f32 {
-    #[inline]
-    fn from_f64(x: f64) -> Self {
-        x as f32
-    }
-    #[inline]
-    fn to_f64(self) -> f64 {
-        f64::from(self)
-    }
+/// The working buffer of an [`Fft`]'s `_with` transforms
+/// ([`Fft::forward_real_with`] …): made by [`Fft::scratch`] where the
+/// transform is built, so a block's transform allocates nothing. Holds
+/// nothing where the platform has no transform of the length.
+#[derive(Clone, Debug)]
+pub struct FftScratch<T: FftFloat>(Option<<T::Native as Native<T>>::Scratch>);
+
+/// One of [`Fft`]'s transforms, as its [`Level`] runs it.
+struct Transform<'a, T: FftFloat> {
+    fft: &'a Fft<T>,
+    work: Work<'a, T>,
 }
 
-impl FftFloat for f64 {
-    #[inline]
-    fn from_f64(x: f64) -> Self {
-        x
-    }
-    #[inline]
-    fn to_f64(self) -> f64 {
-        self
-    }
+enum Work<'a, T> {
+    Forward(&'a mut [Complex<T>]),
+    Inverse(&'a mut [Complex<T>]),
+    ForwardReal(&'a [T], &'a mut [Complex<T>]),
+    InverseReal(&'a mut [Complex<T>], &'a mut [T]),
 }
 
-/// A complex number: one bin of a spectrum, or one point of a complex
-/// signal.
-#[derive(Copy, Clone, Debug, Default, PartialEq)]
-pub struct Complex<T> {
-    /// Real part.
-    pub re: T,
-    /// Imaginary part.
-    pub im: T,
-}
-
-impl<T: FftFloat> Complex<T> {
-    /// `re + i·im`.
-    #[inline]
-    pub const fn new(re: T, im: T) -> Self {
-        Self { re, im }
-    }
-
-    /// The complex conjugate, `re − i·im`.
-    #[inline]
-    pub fn conj(self) -> Self {
-        Self::new(self.re, -self.im)
-    }
-
-    /// The squared magnitude, `re² + im²` (power, without the square
-    /// root).
-    #[inline]
-    pub fn norm_sqr(self) -> T {
-        self.re * self.re + self.im * self.im
-    }
-
-    /// The magnitude, `√(re² + im²)` (computed in `f64`, without
-    /// overflow).
-    #[inline]
-    pub fn norm(self) -> T {
-        T::from_f64(self.re.to_f64().hypot(self.im.to_f64()))
-    }
-
-    /// The phase in radians, in `(−π, π]`.
-    #[inline]
-    pub fn arg(self) -> T {
-        T::from_f64(self.im.to_f64().atan2(self.re.to_f64()))
-    }
-
-    /// Both parts times a real `k`.
-    #[inline]
-    pub fn scale(self, k: T) -> Self {
-        Self::new(self.re * k, self.im * k)
-    }
-
-    /// `self · −i` (a quarter turn clockwise), without a multiply.
-    #[inline]
-    fn times_neg_i(self) -> Self {
-        Self::new(self.im, -self.re)
-    }
-
-    /// `self · i` (a quarter turn anticlockwise), without a multiply.
-    #[inline]
-    fn times_i(self) -> Self {
-        Self::new(-self.im, self.re)
-    }
-}
-
-impl<T: FftFloat> Add for Complex<T> {
-    type Output = Self;
-    #[inline]
-    fn add(self, o: Self) -> Self {
-        Self::new(self.re + o.re, self.im + o.im)
-    }
-}
-
-impl<T: FftFloat> Sub for Complex<T> {
-    type Output = Self;
-    #[inline]
-    fn sub(self, o: Self) -> Self {
-        Self::new(self.re - o.re, self.im - o.im)
-    }
-}
-
-impl<T: FftFloat> Mul for Complex<T> {
-    type Output = Self;
-    #[inline]
-    fn mul(self, o: Self) -> Self {
-        Self::new(
-            self.re * o.re - self.im * o.im,
-            self.re * o.im + self.im * o.re,
-        )
+impl<T: FftFloat> Body for Transform<'_, T> {
+    type Output = ();
+    #[inline(always)]
+    fn run(self) {
+        let fft = self.fft;
+        match self.work {
+            Work::Forward(data) => fft.forward_here(data),
+            Work::Inverse(data) => fft.inverse_here(data),
+            Work::ForwardReal(input, spectrum) => fft.forward_real_here(input, spectrum),
+            Work::InverseReal(spectrum, output) => fft.inverse_real_here(spectrum, output),
+        }
     }
 }
 
@@ -253,7 +164,7 @@ pub(crate) fn reverse_bits(i: usize, bits: u32) -> usize {
 /// assert!((back[0] / 8.0 - 1.0).abs() < 1e-12);
 /// ```
 #[derive(Clone, Debug)]
-pub struct Fft<T> {
+pub struct Fft<T: FftFloat> {
     len: usize,
     bits: u32,
     /// `reverse_bits(i, bits)` for every `i < len`; a shorter transform
@@ -269,6 +180,14 @@ pub struct Fft<T> {
     /// The real transform's post-processing twiddles `e^(−2πi·k/len)`
     /// for `k ≤ len/4`.
     real: Vec<Complex<T>>,
+    /// The instruction set the transforms run at, found at planning
+    /// (which allocates, so never on the audio thread).
+    level: Level,
+    /// The platform's transforms of this length, planned here (never on
+    /// the audio thread): Accelerate's on macOS for `f32` where it
+    /// implements the length. The `_with` methods run it, in an
+    /// [`FftScratch`]; the others run the passes above.
+    native: Option<T::Native>,
 }
 
 impl<T: FftFloat> Fft<T> {
@@ -306,6 +225,110 @@ impl<T: FftFloat> Fft<T> {
             rev,
             stages,
             real,
+            level: Level::detect(),
+            native: T::Native::plan(len),
+        }
+    }
+
+    /// The instruction set the transforms run at (found at planning).
+    pub(crate) fn level(&self) -> Level {
+        self.level
+    }
+
+    /// Run at `level` (a test comparing levels).
+    #[cfg(test)]
+    pub(crate) fn set_level(&mut self, level: Level) {
+        self.level = level;
+    }
+
+    /// Whether the platform's transform runs (a test comparing it).
+    #[cfg(test)]
+    pub(crate) fn has_native(&self) -> bool {
+        self.native.is_some()
+    }
+
+
+    /// A working buffer for this plan's `_with` transforms (allocates:
+    /// make it where the transform is built).
+    pub fn scratch(&self) -> FftScratch<T> {
+        FftScratch(self.native.as_ref().map(Native::scratch))
+    }
+
+    /// [`forward`](Self::forward) by the platform's transform where there
+    /// is one (Accelerate on macOS, `f32`): faster, equal within rounding
+    /// (`tests::accelerate_is_ours_within_rounding`), and the same bits for
+    /// the same input wherever `data` lies. `scratch` is this plan's.
+    pub fn forward_with(&self, data: &mut [Complex<T>], scratch: &mut FftScratch<T>) {
+        match (&self.native, &mut scratch.0) {
+            (Some(native), Some(scratch)) => {
+                assert_eq!(data.len(), self.len, "Fft::forward_with: wrong length");
+                native.forward(data, scratch);
+            }
+            _ => self.forward(data),
+        }
+    }
+
+    /// [`inverse`](Self::inverse) as [`forward_with`](Self::forward_with)
+    /// runs [`forward`](Self::forward).
+    pub fn inverse_with(&self, data: &mut [Complex<T>], scratch: &mut FftScratch<T>) {
+        match (&self.native, &mut scratch.0) {
+            (Some(native), Some(scratch)) => {
+                assert_eq!(data.len(), self.len, "Fft::inverse_with: wrong length");
+                native.inverse(data, scratch);
+            }
+            _ => self.inverse(data),
+        }
+    }
+
+    /// [`forward_real`](Self::forward_real) as
+    /// [`forward_with`](Self::forward_with) runs [`forward`](Self::forward).
+    pub fn forward_real_with(
+        &self,
+        input: &[T],
+        spectrum: &mut [Complex<T>],
+        scratch: &mut FftScratch<T>,
+    ) {
+        match (&self.native, &mut scratch.0) {
+            (Some(native), Some(scratch)) => {
+                let n = self.len;
+                assert_eq!(input.len(), n, "Fft::forward_real_with: wrong input length");
+                assert_eq!(
+                    spectrum.len(),
+                    n / 2 + 1,
+                    "Fft::forward_real_with: wrong bins"
+                );
+                native.forward_real(input, spectrum, scratch);
+            }
+            _ => self.forward_real(input, spectrum),
+        }
+    }
+
+    /// [`inverse_real`](Self::inverse_real) as
+    /// [`forward_with`](Self::forward_with) runs [`forward`](Self::forward).
+    /// `spectrum` is left as it was where the platform's transform runs;
+    /// otherwise as [`inverse_real`](Self::inverse_real) leaves it.
+    pub fn inverse_real_with(
+        &self,
+        spectrum: &mut [Complex<T>],
+        output: &mut [T],
+        scratch: &mut FftScratch<T>,
+    ) {
+        match (&self.native, &mut scratch.0) {
+            (Some(native), Some(scratch)) => {
+                let n = self.len;
+                assert_eq!(
+                    output.len(),
+                    n,
+                    "Fft::inverse_real_with: wrong output length"
+                );
+                assert_eq!(
+                    spectrum.len(),
+                    n / 2 + 1,
+                    "Fft::inverse_real_with: wrong bins"
+                );
+                native.inverse_real(spectrum, output, scratch);
+            }
+            _ => self.inverse_real(spectrum, output),
         }
     }
 
@@ -330,6 +353,14 @@ impl<T: FftFloat> Fft<T> {
     ///
     /// If `data.len()` is not the planned length.
     pub fn forward(&self, data: &mut [Complex<T>]) {
+        self.level.run(Transform {
+            fft: self,
+            work: Work::Forward(data),
+        });
+    }
+
+    #[inline(always)]
+    fn forward_here(&self, data: &mut [Complex<T>]) {
         assert_eq!(data.len(), self.len, "Fft::forward: wrong length");
         self.transform::<false>(data, self.bits);
     }
@@ -341,6 +372,14 @@ impl<T: FftFloat> Fft<T> {
     ///
     /// If `data.len()` is not the planned length.
     pub fn inverse(&self, data: &mut [Complex<T>]) {
+        self.level.run(Transform {
+            fft: self,
+            work: Work::Inverse(data),
+        });
+    }
+
+    #[inline(always)]
+    fn inverse_here(&self, data: &mut [Complex<T>]) {
         assert_eq!(data.len(), self.len, "Fft::inverse: wrong length");
         self.transform::<true>(data, self.bits);
     }
@@ -352,6 +391,14 @@ impl<T: FftFloat> Fft<T> {
     ///
     /// If either slice has the wrong length.
     pub fn forward_real(&self, input: &[T], spectrum: &mut [Complex<T>]) {
+        self.level.run(Transform {
+            fft: self,
+            work: Work::ForwardReal(input, spectrum),
+        });
+    }
+
+    #[inline(always)]
+    fn forward_real_here(&self, input: &[T], spectrum: &mut [Complex<T>]) {
         let n = self.len;
         assert_eq!(input.len(), n, "Fft::forward_real: wrong input length");
         assert_eq!(spectrum.len(), n / 2 + 1, "Fft::forward_real: wrong bins");
@@ -368,7 +415,7 @@ impl<T: FftFloat> Fft<T> {
             let zk = spectrum[k];
             let zp = spectrum[if k == 0 { 0 } else { m - k }].conj();
             let e = (zk + zp).scale(half);
-            let o = (zk - zp).scale(half).times_neg_i();
+            let o = times_neg_i((zk - zp).scale(half));
             let wo = self.real[k] * o;
             spectrum[k] = e + wo;
             if m - k != k {
@@ -387,6 +434,14 @@ impl<T: FftFloat> Fft<T> {
     ///
     /// If either slice has the wrong length.
     pub fn inverse_real(&self, spectrum: &mut [Complex<T>], output: &mut [T]) {
+        self.level.run(Transform {
+            fft: self,
+            work: Work::InverseReal(spectrum, output),
+        });
+    }
+
+    #[inline(always)]
+    fn inverse_real_here(&self, spectrum: &mut [Complex<T>], output: &mut [T]) {
         let n = self.len;
         assert_eq!(output.len(), n, "Fft::inverse_real: wrong output length");
         assert_eq!(spectrum.len(), n / 2 + 1, "Fft::inverse_real: wrong bins");
@@ -401,9 +456,9 @@ impl<T: FftFloat> Fft<T> {
             let xp = spectrum[m - k].conj();
             let e = xk + xp;
             let o = self.real[k].conj() * (xk - xp);
-            spectrum[k] = e + o.times_i();
+            spectrum[k] = e + times_i(o);
             if k != 0 && m - k != k {
-                spectrum[m - k] = (e - o.times_i()).conj();
+                spectrum[m - k] = (e - times_i(o)).conj();
             }
         }
         self.transform::<true>(&mut spectrum[..m], self.bits - 1);
@@ -414,6 +469,7 @@ impl<T: FftFloat> Fft<T> {
     }
 
     /// The transform of `2^bits` points (`bits ≤ self.bits`), in place.
+    #[inline(always)]
     fn transform<const INVERSE: bool>(&self, data: &mut [Complex<T>], bits: u32) {
         let n = data.len();
         debug_assert_eq!(n, 1 << bits);
@@ -442,7 +498,7 @@ impl<T: FftFloat> Fft<T> {
     /// One radix-4 pass: every run of `4·quarter` points, four
     /// transforms of `quarter` points in bit-reversed order, becomes one
     /// transform of `4·quarter`.
-    #[inline]
+    #[inline(always)]
     fn radix4<const INVERSE: bool>(&self, data: &mut [Complex<T>], quarter: usize) {
         let table = &self.stages[6 * (quarter - 1)..6 * (quarter - 1) + 6 * quarter];
         if quarter >= WIDTH {
@@ -472,9 +528,9 @@ impl<T: FftFloat> Fft<T> {
                 let (u0, u1) = (t0 + t2, t0 - t2);
                 let (v0, v1) = (t1 + t3, t1 - t3);
                 let rot = if INVERSE {
-                    v1.times_i()
+                    times_i(v1)
                 } else {
-                    v1.times_neg_i()
+                    times_neg_i(v1)
                 };
                 *a = u0 + v0;
                 *b = u1 + rot;
@@ -488,7 +544,7 @@ impl<T: FftFloat> Fft<T> {
     /// (`quarter` a multiple of it): the same expressions, lane by lane,
     /// on the real and imaginary parts apart — a conjugate twiddle is its
     /// imaginary part negated, as `conj` does it.
-    #[inline]
+    #[inline(always)]
     fn radix4_lanes<const INVERSE: bool>(data: &mut [Complex<T>], quarter: usize, table: &[T]) {
         // `(w·z)` exactly as `Complex`'s `Mul` computes it.
         let mul =
@@ -572,6 +628,172 @@ mod tests {
         let mut bins = [Complex::default(); 2];
         fft.forward_real(&[3.0, 1.0], &mut bins);
         assert_eq!(bins, [Complex::new(4.0, 0.0), Complex::new(2.0, 0.0)]);
+    }
+
+    /// The processor's level (x86-64-v3 where it has AVX2) and the
+    /// baseline give every transform the same bits, f32 and f64, every
+    /// length to 2^12.
+    #[test]
+    fn levels_agree_to_the_bit() {
+        fn check<T: FftFloat>() {
+            let mut state = 7u32;
+            let mut noise = move || {
+                state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                T::from_f64(f64::from(state >> 8) / f64::from(1u32 << 24) - 0.5)
+            };
+            let wide_bits = |z: &[Complex<T>]| -> Vec<u64> {
+                z.iter()
+                    .flat_map(|c| [c.re.to_f64().to_bits(), c.im.to_f64().to_bits()])
+                    .collect()
+            };
+            let raw = |v: &[T]| -> Vec<u64> { v.iter().map(|t| t.to_f64().to_bits()).collect() };
+            for bits in 1..=12 {
+                let n = 1usize << bits;
+                let wide = Fft::<T>::new(n);
+                let mut base = wide.clone();
+                base.set_level(Level::BASELINE);
+                let x: Vec<Complex<T>> = (0..n).map(|_| Complex::new(noise(), noise())).collect();
+                let (mut a, mut b) = (x.clone(), x);
+                wide.forward(&mut a);
+                base.forward(&mut b);
+                wide.inverse(&mut a);
+                base.inverse(&mut b);
+                assert_eq!(wide_bits(&a), wide_bits(&b), "complex, {n} points");
+                let real: Vec<T> = (0..n).map(|_| noise()).collect();
+                let mut sa = vec![Complex::default(); n / 2 + 1];
+                let mut sb = sa.clone();
+                wide.forward_real(&real, &mut sa);
+                base.forward_real(&real, &mut sb);
+                assert_eq!(wide_bits(&sa), wide_bits(&sb), "real forward, {n} points");
+                let (mut ra, mut rb) = (vec![T::default(); n], vec![T::default(); n]);
+                wide.inverse_real(&mut sa, &mut ra);
+                base.inverse_real(&mut sb, &mut rb);
+                assert_eq!(raw(&ra), raw(&rb), "real inverse, {n} points");
+            }
+        }
+        check::<f32>();
+        check::<f64>();
+    }
+
+    /// Where the platform's transform runs (Accelerate, macOS, f32) it is
+    /// this module's within rounding: every transform of every length
+    /// from 4 to 2^14, against the plain methods (the passes alone), within 1e-6 of the
+    /// largest bin (forward) or the largest sample (inverse). Measured
+    /// worst on an M1: printed.
+    #[test]
+    fn accelerate_is_ours_within_rounding() {
+        const BOUND: f64 = 1e-6;
+        let mut state = 11u32;
+        let mut noise = move || {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (state >> 8) as f32 / (1u32 << 24) as f32 - 0.5
+        };
+        let off = |a: &[Complex<f32>], b: &[Complex<f32>]| -> f64 {
+            let largest = b
+                .iter()
+                .fold(0.0f64, |m, z| m.max(f64::from(z.re.abs().max(z.im.abs()))));
+            let worst = a.iter().zip(b).fold(0.0f64, |m, (x, y)| {
+                m.max(f64::from((x.re - y.re).abs().max((x.im - y.im).abs())))
+            });
+            worst / largest
+        };
+        let mut worst = 0.0f64;
+        let mut planned = 0;
+        for bits in 2..=14 {
+            let n = 1usize << bits;
+            let fft = Fft::<f32>::new(n);
+            if !fft.has_native() {
+                continue;
+            }
+            planned += 1;
+            let mut scratch = fft.scratch();
+            let x: Vec<Complex<f32>> = (0..n).map(|_| Complex::new(noise(), noise())).collect();
+            for inverse in [false, true] {
+                let (mut a, mut b) = (x.clone(), x.clone());
+                if inverse {
+                    fft.inverse_with(&mut a, &mut scratch);
+                    fft.inverse(&mut b);
+                } else {
+                    fft.forward_with(&mut a, &mut scratch);
+                    fft.forward(&mut b);
+                }
+                let e = off(&a, &b);
+                assert!(e <= BOUND, "complex, {n} points, inverse {inverse}: {e:e}");
+                worst = worst.max(e);
+            }
+            let real: Vec<f32> = (0..n).map(|_| noise()).collect();
+            let (mut sa, mut sb) = (
+                vec![Complex::default(); n / 2 + 1],
+                vec![Complex::default(); n / 2 + 1],
+            );
+            fft.forward_real_with(&real, &mut sa, &mut scratch);
+            fft.forward_real(&real, &mut sb);
+            let e = off(&sa, &sb);
+            assert!(e <= BOUND, "real forward, {n} samples: {e:e}");
+            worst = worst.max(e);
+            let (mut ra, mut rb) = (vec![0.0f32; n], vec![0.0f32; n]);
+            fft.inverse_real_with(&mut sb.clone(), &mut ra, &mut scratch);
+            fft.inverse_real(&mut sb, &mut rb);
+            let largest = rb.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+            let e = ra
+                .iter()
+                .zip(&rb)
+                .fold(0.0f64, |m, (p, q)| m.max(f64::from((p - q).abs())))
+                / f64::from(largest);
+            assert!(e <= BOUND, "real inverse, {n} samples: {e:e}");
+            worst = worst.max(e);
+        }
+        println!("platform transform: {planned} lengths planned, worst {worst:.3e}");
+        #[cfg(all(target_os = "macos", not(miri)))]
+        assert!(planned >= 8, "Accelerate planned only {planned} lengths");
+    }
+
+    /// The `_with` transforms give the same bits for the same input
+    /// wherever the caller's buffers lie: Accelerate's result depends on
+    /// its buffer's alignment, and the scratch keeps that fixed. Every
+    /// length to 2^12, the data at offsets 0 to 15 floats into a buffer.
+    #[test]
+    fn the_with_transforms_do_not_depend_on_where_the_data_lies() {
+        let mut state = 5u32;
+        let mut noise = move || {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (state >> 8) as f32 / (1u32 << 24) as f32 - 0.5
+        };
+        for bits in 2..=12 {
+            let n = 1usize << bits;
+            let fft = Fft::<f32>::new(n);
+            let mut scratch = fft.scratch();
+            let x: Vec<Complex<f32>> = (0..n).map(|_| Complex::new(noise(), noise())).collect();
+            let real: Vec<f32> = (0..n).map(|_| noise()).collect();
+            let mut first: Option<(Vec<u32>, Vec<u32>, Vec<u32>)> = None;
+            for offset in 0..8 {
+                let mut buf = vec![Complex::default(); n + 8];
+                let data = &mut buf[offset..offset + n];
+                data.copy_from_slice(&x);
+                fft.forward_with(data, &mut scratch);
+                let complex: Vec<u32> = data
+                    .iter()
+                    .flat_map(|z| [z.re.to_bits(), z.im.to_bits()])
+                    .collect();
+                let mut flat = vec![0.0f32; n + 16];
+                flat[2 * offset..2 * offset + n].copy_from_slice(&real);
+                let mut bins = vec![Complex::default(); n / 2 + 9];
+                let spectrum = &mut bins[offset..offset + n / 2 + 1];
+                fft.forward_real_with(&flat[2 * offset..2 * offset + n], spectrum, &mut scratch);
+                let forward: Vec<u32> = spectrum
+                    .iter()
+                    .flat_map(|z| [z.re.to_bits(), z.im.to_bits()])
+                    .collect();
+                let back = &mut flat[2 * offset..2 * offset + n];
+                fft.inverse_real_with(spectrum, back, &mut scratch);
+                let inverse: Vec<u32> = back.iter().map(|v| v.to_bits()).collect();
+                let now = (complex, forward, inverse);
+                match &first {
+                    None => first = Some(now),
+                    Some(f) => assert!(*f == now, "{n} points, offset {offset}"),
+                }
+            }
+        }
     }
 
     #[test]

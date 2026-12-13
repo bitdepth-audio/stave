@@ -5,6 +5,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use super::{BlockInfo, BufList, Schedule, Scratch, Step};
 use crate::engine::FaultCell;
 use crate::{simd, Fault, ProcessContext, TaskPool};
+use stave_simd::Body;
 
 /// Run every step of cluster `c` for the current block, unless a fault
 /// stands. Processors get `pool` to fan work out to. A panic in the
@@ -26,13 +27,43 @@ pub(crate) unsafe fn run_cluster(
     if fault.raised() {
         return;
     }
-    // SAFETY: caller contract.
-    let ran = catch_unwind(AssertUnwindSafe(|| unsafe {
-        run_steps(s, c, scratch, pool)
+    let ran = catch_unwind(AssertUnwindSafe(|| {
+        s.level.run(Steps {
+            s,
+            c,
+            scratch,
+            pool,
+        })
     }));
     if ran.is_err() {
         // SAFETY: caller contract: the cluster's slots are this thread's.
         fault.raise(unsafe { blame(s, c) });
+    }
+}
+
+/// The steps below are always inlined on x86_64 so that all of them
+/// land in [`Steps`]'s level body (`bare64` 104 -> 55 µs a block on an
+/// i9-9900); elsewhere the level is the baseline and they keep the
+/// compiler's own choice (forced inline cost the M1 1.2% on `stopped64`).
+///
+/// A cluster's steps for one block, as the schedule's [`Level`](stave_simd::Level) runs
+/// them: the mixes and silence scans (`simd::add`, `simd::peak`) run
+/// 256 bits wide where the processor has AVX2. Made only in
+/// `run_cluster`, under its contract.
+struct Steps<'a> {
+    s: &'a Schedule,
+    c: usize,
+    scratch: &'a mut Scratch,
+    pool: &'a dyn TaskPool,
+}
+
+impl Body for Steps<'_> {
+    type Output = ();
+    #[inline(always)]
+    fn run(self) {
+        // SAFETY: `Steps` is made only in `run_cluster`, whose caller has
+        // the exclusive right to run cluster `c` this block.
+        unsafe { run_steps(self.s, self.c, self.scratch, self.pool) }
     }
 }
 
@@ -56,6 +87,7 @@ unsafe fn blame(s: &Schedule, c: usize) -> Fault {
 
 /// # Safety
 /// As `run_cluster`.
+#[cfg_attr(target_arch = "x86_64", inline(always))]
 unsafe fn run_steps(s: &Schedule, c: usize, scratch: &mut Scratch, pool: &dyn TaskPool) {
     // SAFETY: written by worker 0 before the block was published.
     let info = unsafe { *s.block.ptr() };
@@ -83,6 +115,7 @@ unsafe fn run_steps(s: &Schedule, c: usize, scratch: &mut Scratch, pool: &dyn Ta
 
 /// # Safety
 /// As `run_cluster`.
+#[cfg_attr(target_arch = "x86_64", inline(always))]
 unsafe fn all_silent(s: &Schedule, bufs: &[u32]) -> bool {
     // SAFETY: caller contract — these buffers are finished inputs.
     bufs.iter().all(|&b| unsafe { s.arena.is_silent(b) })
@@ -90,6 +123,7 @@ unsafe fn all_silent(s: &Schedule, bufs: &[u32]) -> bool {
 
 /// # Safety
 /// As `run_cluster`; `bufs` are owned by the running cluster.
+#[cfg_attr(target_arch = "x86_64", inline(always))]
 unsafe fn zero(s: &Schedule, bufs: &[u32], frames: usize) {
     for &b in bufs {
         // SAFETY: caller contract.
@@ -105,6 +139,7 @@ unsafe fn zero(s: &Schedule, bufs: &[u32], frames: usize) {
 ///
 /// # Safety
 /// As `zero`.
+#[cfg_attr(target_arch = "x86_64", inline(always))]
 unsafe fn settle(s: &Schedule, bufs: &[u32], frames: usize) -> f32 {
     let mut peak = 0.0f32;
     for &b in bufs {
@@ -133,6 +168,7 @@ unsafe fn settle(s: &Schedule, bufs: &[u32], frames: usize) -> f32 {
 ///
 /// # Safety
 /// As `run_cluster`.
+#[cfg_attr(target_arch = "x86_64", inline(always))]
 unsafe fn mix(s: &Schedule, dst: BufList, srcs: BufList, frames: usize) -> bool {
     let sources = &s.mix_srcs[srcs.start as usize..(srcs.start + srcs.len) as usize];
     let dst = s.list(dst);
@@ -180,6 +216,7 @@ unsafe fn mix(s: &Schedule, dst: BufList, srcs: BufList, frames: usize) -> bool 
 
 /// # Safety
 /// As `run_cluster`; `slot` is a delay of this cluster.
+#[cfg_attr(target_arch = "x86_64", inline(always))]
 unsafe fn delay(
     s: &Schedule,
     slot: u32,
@@ -231,6 +268,7 @@ const STOPPED_SLEEP_AFTER: u32 = 1 << 19;
 
 /// # Safety
 /// As `run_cluster`; `slot` is a node of this cluster.
+#[cfg_attr(target_arch = "x86_64", inline(always))]
 unsafe fn node(
     s: &Schedule,
     slot: u32,

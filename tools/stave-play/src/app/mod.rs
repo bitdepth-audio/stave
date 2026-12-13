@@ -450,7 +450,7 @@ impl eframe::App for HostApp {
                 .fill(fill)
                 .inner_margin(egui::Margin::symmetric(8.0, 4.0))
         };
-        let hairline = egui::Stroke::new(1.0, t.line);
+        let hairline = egui::Stroke::new(1.0_f32, t.line);
 
         // Declaration order is nesting order: the status bar spans the
         // window, the side bars sit above it, the panel and header take

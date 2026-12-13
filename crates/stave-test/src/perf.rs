@@ -85,6 +85,12 @@ pub struct PerfConfig {
     /// nothing (0: struck once and held).
     pub retrigger_seconds: f32,
     pub velocity: f64,
+    /// The clock every run is timed by: the time the measuring thread
+    /// has spent so far. [`thread_cpu_time`] measures the machine; a
+    /// test of the report's logic passes a clock its plugin advances, so
+    /// what it asserts does not depend on how fast or how busy the
+    /// machine is.
+    pub clock: fn() -> Duration,
 }
 
 impl Default for PerfConfig {
@@ -106,6 +112,7 @@ impl Default for PerfConfig {
             chord: vec![36, 43, 48, 55, 60, 64, 67, 72],
             retrigger_seconds: 0.5,
             velocity: 0.8,
+            clock: thread_cpu_time,
         }
     }
 }
@@ -282,6 +289,7 @@ struct Run<'f, P: Plugin> {
     at: usize,
     /// Blocks processed.
     played: usize,
+    clock: fn() -> Duration,
 }
 
 impl<'f, P: Plugin> Run<'f, P> {
@@ -298,6 +306,7 @@ impl<'f, P: Plugin> Run<'f, P> {
             block: config.block_size,
             at: 0,
             played: 0,
+            clock: config.clock,
         }
     }
 
@@ -325,12 +334,13 @@ impl<'f, P: Plugin> Run<'f, P> {
     /// counted.
     fn timed(&mut self, n: usize, counter: &mut Option<Instructions>) -> (f64, Option<f64>) {
         let frames = (n * self.block) as f64;
+        let clock = self.clock;
         let (cpu, instructions) = match counter {
             Some(c) => {
-                let (cpu, count) = c.count(|| cpu_time(|| self.blocks(n)));
+                let (cpu, count) = c.count(|| elapsed(clock, || self.blocks(n)));
                 (cpu, (count > 0).then_some(count as f64 / frames))
             }
-            None => (cpu_time(|| self.blocks(n)), None),
+            None => (elapsed(clock, || self.blocks(n)), None),
         };
         (cpu.as_secs_f64() * 1e9 / frames, instructions)
     }
@@ -370,12 +380,13 @@ impl<'f, P: Plugin> Run<'f, P> {
     }
 }
 
-/// CPU time of `work` on this thread (wall time on Windows, whose
-/// per-thread clock is too coarse: [`thread_cpu_time`]).
-fn cpu_time(work: impl FnOnce()) -> Duration {
-    let t0 = thread_cpu_time();
+/// How far `clock` moved over `work`. The default clock is this
+/// thread's CPU time (wall time on Windows, whose per-thread clock is
+/// too coarse: [`thread_cpu_time`]).
+fn elapsed(clock: fn() -> Duration, work: impl FnOnce()) -> Duration {
+    let t0 = clock();
     work();
-    thread_cpu_time().saturating_sub(t0)
+    clock().saturating_sub(t0)
 }
 
 fn blocks_for(seconds: f32, config: &PerfConfig) -> usize {
