@@ -85,6 +85,17 @@ impl LaneEdit {
             .unwrap_or_else(|| Envelope::new(param));
         let mut pts = env.points.clone();
         let key = (t.id, param);
+        // A drag ends on any release (its lane may have scrolled away, where
+        // its own widget no longer reports one) or Escape; a selection never
+        // names breakpoints the envelope no longer has (an undo, the API).
+        if self.drag.is_some()
+            && ui.input(|i| i.pointer.any_released() || i.key_pressed(egui::Key::Escape))
+        {
+            self.drag = None;
+        }
+        if self.focus == Some(key) {
+            self.selected.retain(|&i| i < pts.len());
+        }
         let resp = ui.interact(
             rect,
             ui.id().with(("lane", t.id, param)),
