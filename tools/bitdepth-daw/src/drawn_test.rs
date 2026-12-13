@@ -433,3 +433,88 @@ fn views_lay_out_without_text_collisions_at_every_size() {
     all.dedup();
     assert!(all.is_empty(), "{} layout faults:\n{}", all.len(), all.join("\n"));
 }
+
+/// A clip drag never applies a stale copy: when the clip changes under
+/// the drag (an undo, the API), the release leaves the change alone.
+#[test]
+fn a_drag_whose_clip_changed_underneath_is_dropped_not_applied() {
+    use egui::{Modifiers, PointerButton};
+    let st = session();
+    let keys = mac_keys();
+    let ctx = egui::Context::default();
+    let mut view = Arrange::default();
+    let cx = arrange::Ctx { rec_db: -6.0, input_peak: 0.5, draw_mode: false, follow: false, keys: &keys };
+    let mut show = |t: f64, events: Vec<Event>| {
+        let s = snapshot(&st);
+        frame(&ctx, [960.0, 420.0], t, events, |ui| {
+            view.show(ui, &s, &st, &cx);
+        })
+    };
+    let first = show(1.0, Vec::new());
+    let at = place(&first, "Chords") + Vec2::new(20.0, 12.0);
+    let press = |pressed| Event::PointerButton {
+        pos: at,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    show(1.1, vec![Event::PointerMoved(at)]);
+    show(1.2, vec![press(true)]);
+    show(1.3, vec![Event::PointerMoved(at + Vec2::new(80.0, 0.0))]);
+    // The clip changes underneath the drag.
+    crate::studio::set_fades(&st, 5, 0.25, 0.0);
+    let changed = snapshot(&st)
+        .tracks
+        .iter()
+        .flat_map(|t| t.clips.iter())
+        .find(|c| c.id == 5)
+        .cloned()
+        .unwrap();
+    show(1.4, vec![Event::PointerMoved(at + Vec2::new(80.0, 0.0))]);
+    show(1.5, vec![Event::PointerButton {
+        pos: at + Vec2::new(80.0, 0.0),
+        button: PointerButton::Primary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    }]);
+    let after = snapshot(&st)
+        .tracks
+        .iter()
+        .flat_map(|t| t.clips.iter())
+        .find(|c| c.id == 5)
+        .cloned()
+        .unwrap();
+    assert_eq!(after, changed, "the drag overwrote the clip's change");
+}
+
+/// The control for the test above: the same gesture with nothing
+/// changing underneath moves the clip, also when it is released far
+/// outside the clip (its own widget never sees the release).
+#[test]
+fn a_clip_drag_released_anywhere_moves_the_clip() {
+    use egui::{Modifiers, PointerButton};
+    let st = session();
+    let keys = mac_keys();
+    let ctx = egui::Context::default();
+    let mut view = Arrange::default();
+    let cx = arrange::Ctx { rec_db: -6.0, input_peak: 0.5, draw_mode: false, follow: false, keys: &keys };
+    let mut show = |t: f64, events: Vec<Event>| {
+        let s = snapshot(&st);
+        frame(&ctx, [960.0, 420.0], t, events, |ui| {
+            view.show(ui, &s, &st, &cx);
+        })
+    };
+    let first = show(1.0, Vec::new());
+    let at = place(&first, "Chords") + Vec2::new(20.0, 12.0);
+    let start = |st: &Shared| {
+        snapshot(st).tracks.iter().flat_map(|t| t.clips.iter()).find(|c| c.id == 5).unwrap().start
+    };
+    let before = start(&st);
+    show(1.1, vec![Event::PointerMoved(at)]);
+    show(1.2, vec![Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE }]);
+    let far = at + Vec2::new(160.0, 0.0);
+    show(1.3, vec![Event::PointerMoved(far)]);
+    show(1.4, vec![Event::PointerMoved(far)]);
+    show(1.5, vec![Event::PointerButton { pos: far, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE }]);
+    assert!(start(&st) > before, "the clip did not move: {} -> {}", before, start(&st));
+}
