@@ -37,6 +37,7 @@ pub mod graph;
 #[cfg(test)]
 mod graph_sends_test;
 pub mod keys;
+pub mod keyscope;
 pub mod media;
 pub mod menubar;
 pub mod mixer;

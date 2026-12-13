@@ -114,6 +114,15 @@ pub fn rule(p: &Painter, a: Pos2, b: Pos2) {
 }
 
 /// A peak as decibels (silence reads −120).
+/// The quietest level a meter draws (its scale's bottom mark): a peak
+/// below it draws nothing, so it never needs a frame.
+pub const METER_FLOOR_DB: f32 = -60.0;
+
+/// Whether a meter at `peak` (linear) draws anything.
+pub fn meter_visible(peak: f32) -> bool {
+    db(peak) > METER_FLOOR_DB
+}
+
 pub fn db(peak: f32) -> f32 {
     if peak > 0.0 {
         20.0 * peak.log10()

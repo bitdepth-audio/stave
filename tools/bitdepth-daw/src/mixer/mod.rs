@@ -213,7 +213,7 @@ impl Mixer {
         self.detail == Detail::Mixer && self.show_mix
             // The limiter's gain reduction shares the map but rests at 0 dB
             // (it repaints itself while reducing): only levels count here.
-            && self.meters.iter().any(|(key, level)| *key != MeterKey::MainGr && level.at == now && level.value > -70.0)
+            && self.meters.iter().any(|(key, level)| *key != MeterKey::MainGr && level.at == now && level.value > widgets::METER_FLOOR_DB)
     }
 
     /// Decay in real time, including when a strip scrolls back into view.

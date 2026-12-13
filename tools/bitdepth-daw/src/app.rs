@@ -171,11 +171,11 @@ impl Studio {
             Command::Duplicate => self.arrange.clips.duplicate(st),
             Command::Copy => self.arrange.copy(st, s),
             Command::Paste => self.arrange.paste(st, s),
-            Command::DeleteSelection => {
-                if !self.piano.delete_selection(st, s) {
-                    self.arrange.delete(st, s);
-                }
+            // The showing view's selection, never a hidden one's.
+            Command::DeleteSelection if self.mixer.detail == Detail::Clip => {
+                self.piano.delete_selection(st, s);
             }
+            Command::DeleteSelection => self.arrange.delete(st, s),
             Command::Settings => self.settings.toggle(),
             Command::Crossfade => r = studio::crossfade(st, &self.arrange.clips.selected),
             // Through the window's close, so unsaved work is asked about and the quit is clean.
@@ -302,18 +302,16 @@ pub enum AwakeReason {
     MeterTail,
     MainSignal,
     TrackSignal,
-    Monitoring,
 }
 
 impl AwakeReason {
-    pub const ALL: [AwakeReason; 7] = [
+    pub const ALL: [AwakeReason; 6] = [
         Self::Busy,
         Self::Capture,
         Self::Settings,
         Self::MeterTail,
         Self::MainSignal,
         Self::TrackSignal,
-        Self::Monitoring,
     ];
 
     /// Its bit in [`AWAKE`].
@@ -330,7 +328,6 @@ impl AwakeReason {
             Self::MeterTail => "meter tail",
             Self::MainSignal => "main signal",
             Self::TrackSignal => "track signal",
-            Self::Monitoring => "monitoring",
         }
     }
 }
@@ -362,8 +359,18 @@ impl eframe::App for Studio {
         }
         // Keyboard commands from the keymap (plain keys wait while a name is being typed).
         let typing = ctx.wants_keyboard_input();
+        let modal = self.projects.asking() || self.admin.asking() || s.recovery;
+        let scope = crate::keyscope::KeyScope::of(modal, self.mixer.detail == Detail::Clip);
         for c in ctx.input(|i| self.keys.pressed(i, typing)) {
-            self.run(c, &s);
+            use crate::keyscope::{route, Route};
+            match route(c, scope) {
+                Route::Run => self.run(c, &s),
+                Route::DeleteNotes => {
+                    self.piano.delete_selection(&self.st, &s);
+                }
+                Route::DeleteArrangement => self.arrange.delete(&self.st, &s),
+                Route::Ignore => {}
+            }
         }
         // The menu bar's picks, through the same commands.
         for a in crate::menubar::take() {
@@ -592,12 +599,6 @@ impl eframe::App for Studio {
         // plugin's own window: 10 fps is plenty (input repaints at once).
         let watching =
             s.activity.is_idle() && matches!(self.mixer.detail, Detail::Devices | Detail::Effects);
-        let monitoring = s.tracks.iter().any(|t| {
-            t.kind == Kind::Audio
-                && t.plugin_input.is_none()
-                && t.monitor == crate::session::Monitor::In
-                && t.frozen.is_none()
-        });
         let meter_tail = self.mixer.has_visible_meter_tail(ctx.input(|i| i.time));
         let awake = AwakeReason::ALL
             .into_iter()
@@ -606,9 +607,13 @@ impl eframe::App for Studio {
                 AwakeReason::Capture => self.capture.open,
                 AwakeReason::Settings => self.settings.open,
                 AwakeReason::MeterTail => meter_tail,
-                AwakeReason::MainSignal => m.main > 0.00003,
-                AwakeReason::TrackSignal => m.tracks.iter().any(|(_, peak)| *peak > 0.00003),
-                AwakeReason::Monitoring => monitoring,
+                // A meter wakes the window only when it would draw:
+                // input noise under the scale's floor (a monitored Hi-Z
+                // input at -70 dB) costs no frames.
+                AwakeReason::MainSignal => crate::widgets::meter_visible(m.main),
+                AwakeReason::TrackSignal => {
+                    m.tracks.iter().any(|&(_, peak)| crate::widgets::meter_visible(peak))
+                }
             })
             .fold(0, |bits, reason| bits | reason.bit());
         AWAKE.store(awake, std::sync::atomic::Ordering::Relaxed);
@@ -707,7 +712,6 @@ mod tests {
                 (8, "meter tail"),
                 (16, "main signal"),
                 (32, "track signal"),
-                (64, "monitoring"),
             ]
         );
     }
