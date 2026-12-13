@@ -82,9 +82,9 @@ impl Studio {
         v.extreme_bg_color = GROUND;
         v.widgets.inactive.bg_fill = RAISE;
         v.widgets.inactive.weak_bg_fill = RAISE;
-        v.widgets.inactive.bg_stroke = Stroke::new(1.0, LINE);
+        v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, LINE);
         v.widgets.hovered.weak_bg_fill = Color32::from_rgb(30, 39, 57);
-        v.widgets.hovered.bg_stroke = Stroke::new(1.0, Color32::from_rgb(58, 71, 99));
+        v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(58, 71, 99));
         v.selection.bg_fill = Color32::from_rgb(40, 70, 80);
         v.override_text_color = Some(FG);
         cc.egui_ctx.set_visuals(v);
@@ -390,7 +390,7 @@ impl eframe::App for Studio {
                 egui::Frame::none()
                     .fill(PANEL)
                     .inner_margin(egui::Margin::symmetric(8.0, 0.0))
-                    .stroke(Stroke::new(1.0, LINE)),
+                    .stroke(Stroke::new(1.0_f32, LINE)),
             )
             .show(ctx, |ui| {
                 asked = self.bar.show(ui, &s, &self.st, &self.keys);
@@ -486,7 +486,7 @@ impl eframe::App for Studio {
         .frame(
             egui::Frame::none()
                 .fill(PANEL)
-                .stroke(Stroke::new(1.0, LINE)),
+                .stroke(Stroke::new(1.0_f32, LINE)),
         );
         // Expanding remembers the panel's height; shrinking returns to it.
         let restore = match (expanded_h, self.panel_before_expand) {

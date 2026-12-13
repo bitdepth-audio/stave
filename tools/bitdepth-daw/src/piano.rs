@@ -222,7 +222,7 @@ impl PianoRoll {
             } else {
                 p.rect_filled(k, 0.0, LIT.gamma_multiply(0.85));
                 if matches!(key % 12, 4 | 11) {
-                    p.line_segment([k.left_top(), k.right_top()], Stroke::new(1.0, PANEL));
+                    p.line_segment([k.left_top(), k.right_top()], Stroke::new(1.0_f32, PANEL));
                 }
             }
             if key % 12 == 0 {
@@ -250,7 +250,7 @@ impl PianoRoll {
             };
             p.line_segment(
                 [pos2(x, grid.top()), pos2(x, grid.bottom())],
-                Stroke::new(1.0, col),
+                Stroke::new(1.0_f32, col),
             );
             b += step;
         }
@@ -260,7 +260,7 @@ impl PianoRoll {
             let x = x_of(now);
             p.line_segment(
                 [pos2(x, grid.top()), pos2(x, grid.bottom())],
-                Stroke::new(1.0, AMBER),
+                Stroke::new(1.0_f32, AMBER),
             );
         }
 
@@ -284,7 +284,7 @@ impl PianoRoll {
             p.rect_stroke(
                 *r,
                 2.0,
-                Stroke::new(1.0, if sel { FG } else { col.gamma_multiply(0.5) }),
+                Stroke::new(1.0_f32, if sel { FG } else { col.gamma_multiply(0.5) }),
             );
         }
         // The recorded sustain pedal: a bar along the foot of the notes wherever it is down.
@@ -430,7 +430,7 @@ impl PianoRoll {
             let ink = if self.selected.contains(&i) { FG } else { col };
             p.line_segment(
                 [pos2(x, inner.bottom()), pos2(x, y_of(n.velocity))],
-                Stroke::new(2.0, ink.gamma_multiply(0.8)),
+                Stroke::new(2.0_f32, ink.gamma_multiply(0.8)),
             );
             p.circle_filled(pos2(x, y_of(n.velocity)), 2.5, ink);
         }

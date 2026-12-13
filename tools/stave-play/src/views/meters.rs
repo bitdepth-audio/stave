@@ -165,7 +165,7 @@ fn draw_level_bars(
         let y = rect.max.y - t * rect.height();
         painter.line_segment(
             [Pos2::new(rect.min.x, y), Pos2::new(rect.max.x, y)],
-            Stroke::new(0.5, Color32::from_gray(35)),
+            Stroke::new(0.5_f32, Color32::from_gray(35)),
         );
         painter.text(
             Pos2::new(rect.max.x - 2.0, y - 1.0),
@@ -197,7 +197,7 @@ fn draw_level_bars(
                 Pos2::new(bar_rect.min.x, p_y),
                 Pos2::new(bar_rect.max.x, p_y),
             ],
-            Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 120)),
+            Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 255, 255, 120)),
         );
 
         // Peak hold tick.
@@ -208,7 +208,7 @@ fn draw_level_bars(
                 Pos2::new(bar_rect.min.x, ph_y),
                 Pos2::new(bar_rect.max.x, ph_y),
             ],
-            Stroke::new(2.0, Color32::from_rgb(240, 230, 100)),
+            Stroke::new(2.0_f32, Color32::from_rgb(240, 230, 100)),
         );
 
         // Clip LED.
@@ -263,7 +263,7 @@ fn draw_correlation(painter: &egui::Painter, rect: Rect, corr: f32) {
             Pos2::new(rect.center().x, rect.min.y + 6.0),
             Pos2::new(rect.center().x, rect.max.y - 6.0),
         ],
-        Stroke::new(0.5, Color32::from_gray(60)),
+        Stroke::new(0.5_f32, Color32::from_gray(60)),
     );
     let color = if corr < -0.2 {
         Color32::from_rgb(220, 90, 90)

@@ -366,7 +366,7 @@ fn paint_clip(
             r,
             3.0,
             Stroke::new(
-                if selected { 1.5 } else { 1.0 },
+                if selected { 1.5 } else { 1.0_f32 },
                 if selected {
                     FG
                 } else {
@@ -407,13 +407,13 @@ fn paint_clip(
     if c.fade_in > 0.0 {
         p.line_segment(
             [pos2(r.left(), r.bottom()), pos2(fin, name.bottom())],
-            Stroke::new(1.0, ink),
+            Stroke::new(1.0_f32, ink),
         );
     }
     if c.fade_out > 0.0 {
         p.line_segment(
             [pos2(fout, name.bottom()), pos2(r.right(), r.bottom())],
-            Stroke::new(1.0, ink),
+            Stroke::new(1.0_f32, ink),
         );
     }
     for x in [fin, fout] {
@@ -431,7 +431,7 @@ fn paint_clip(
         r,
         3.0,
         Stroke::new(
-            if selected { 1.5 } else { 1.0 },
+            if selected { 1.5 } else { 1.0_f32 },
             if selected {
                 FG
             } else {
@@ -661,7 +661,7 @@ impl ClipEdit {
                     r.left_bottom(),
                     r.left_top(),
                 ],
-                Stroke::new(1.0, AMBER),
+                Stroke::new(1.0_f32, AMBER),
                 4.0,
                 3.0,
             ));
@@ -701,7 +701,7 @@ impl ClipEdit {
         let area = Rect::from_two_pos(from, p);
         let painter = ui.painter();
         painter.rect_filled(area, 0.0, AMBER.gamma_multiply(0.08));
-        painter.rect_stroke(area, 0.0, Stroke::new(1.0, AMBER.gamma_multiply(0.8)));
+        painter.rect_stroke(area, 0.0, Stroke::new(1.0_f32, AMBER.gamma_multiply(0.8)));
         if ui.input(|i| i.pointer.primary_down()) {
             return;
         }

@@ -321,7 +321,7 @@ fn paint_record(p: &Painter, r: Rect, ink: egui::Color32, on: bool) {
 }
 /// An envelope with a record dot: automation arm.
 fn paint_auto_arm(p: &Painter, r: Rect, ink: egui::Color32, on: bool) {
-    let s = Stroke::new(1.4, ink);
+    let s = Stroke::new(1.4_f32, ink);
     let pts = vec![
         pos2(r.left(), r.bottom() - 1.0),
         pos2(r.left() + r.width() * 0.35, r.top() + 2.0),
@@ -346,7 +346,7 @@ fn paint_reenable(p: &Painter, r: Rect, ink: egui::Color32, _: bool) {
         })
         .collect();
     let end = arc[arc.len() - 1];
-    p.add(Shape::line(arc, Stroke::new(1.4, ink)));
+    p.add(Shape::line(arc, Stroke::new(1.4_f32, ink)));
     p.add(Shape::convex_polygon(
         vec![
             end + Vec2::new(-3.0, -2.0),
@@ -359,7 +359,7 @@ fn paint_reenable(p: &Painter, r: Rect, ink: egui::Color32, _: bool) {
 }
 fn paint_metronome(p: &Painter, r: Rect, ink: egui::Color32, _: bool) {
     let r = Rect::from_center_size(r.center(), Vec2::new(r.height() * 0.9, r.height()));
-    let s = Stroke::new(1.3, ink);
+    let s = Stroke::new(1.3_f32, ink);
     p.add(Shape::closed_line(
         vec![
             pos2(r.center().x - 1.5, r.top()),
@@ -381,7 +381,7 @@ fn paint_pencil(p: &Painter, r: Rect, ink: egui::Color32, _: bool) {
     let r = Rect::from_center_size(r.center(), Vec2::splat(r.height()));
     p.line_segment(
         [r.left_bottom() + Vec2::new(2.0, -2.0), r.right_top()],
-        Stroke::new(3.0, ink),
+        Stroke::new(3.0_f32, ink),
     );
     p.add(Shape::convex_polygon(
         vec![
@@ -394,7 +394,7 @@ fn paint_pencil(p: &Painter, r: Rect, ink: egui::Color32, _: bool) {
     ));
 }
 fn paint_follow(p: &Painter, r: Rect, ink: egui::Color32, _: bool) {
-    let s = Stroke::new(1.4, ink);
+    let s = Stroke::new(1.4_f32, ink);
     let (y, x0, x1) = (r.center().y, r.left(), r.right() - 3.0);
     p.line_segment([pos2(x0, y), pos2(x1, y)], s);
     p.line_segment([pos2(x1 - 4.0, y - 4.0), pos2(x1, y)], s);
@@ -402,7 +402,7 @@ fn paint_follow(p: &Painter, r: Rect, ink: egui::Color32, _: bool) {
     p.line_segment([pos2(r.right(), r.top()), pos2(r.right(), r.bottom())], s);
 }
 fn paint_loop(p: &Painter, r: Rect, ink: egui::Color32, _: bool) {
-    let s = Stroke::new(1.4, ink);
+    let s = Stroke::new(1.4_f32, ink);
     let b = r.shrink2(Vec2::new(0.0, 1.5));
     p.rect_stroke(b, 3.0, s);
     let (x, y) = (b.center().x + 1.0, b.top());
@@ -421,7 +421,7 @@ fn paint_menu(p: &Painter, r: Rect, ink: egui::Color32, _: bool) {
         let y = r.top() + 1.0 + i as f32 * (r.height() - 2.0) / 2.0;
         p.line_segment(
             [pos2(r.left(), y), pos2(r.right(), y)],
-            Stroke::new(1.5, ink),
+            Stroke::new(1.5_f32, ink),
         );
     }
 }
