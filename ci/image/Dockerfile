@@ -12,9 +12,9 @@
 # The build context is exactly ci/tools.sh and rust-toolchain.toml
 # (ci/image.yaml passes them), so the build input tag changes only with a pin.
 
-# The session image, by digest: ctrl:image/session's stable channel when this
-# was last moved (`ctrl get ctrl:image/session`).
-ARG SESSION=box.tail44c8d6.ts.net:8080/cmd-ctrl/image/session@sha256:72596dbda64fd5220fcfc00b02d9c1ef701e5199125173792dc74d445ec041c4
+# The session image, by digest: the release of ctrl fad37593 (python3-venv),
+# ctrl:image/session's stable once its rollout verified it (`ctrl get ctrl:image/session`).
+ARG SESSION=box.tail44c8d6.ts.net:8080/cmd-ctrl/image/session@sha256:4b599b5fff2fdb59070c17e18f24bbdb0bd0766312c4037b1bca953205e8959b
 FROM ${SESSION}
 
 USER root
