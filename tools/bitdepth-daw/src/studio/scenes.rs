@@ -48,8 +48,7 @@ fn capture(studio: &mut Studio, index: usize) -> Result<Vec<Insert>, String> {
     let mut chain = studio.session.tracks[index].inserts.clone();
     for insert in &mut chain {
         let plugin = host
-            .loaded
-            .get_mut(&insert.uid)
+            .plugin_mut(insert.uid)
             .ok_or_else(|| format!("{} must be loaded to use this scene", insert.name))?;
         if !plugin.capture(insert) && !insert.state.is_empty() {
             return Err(format!(
@@ -122,7 +121,8 @@ pub fn recall_scene(st: &Shared, track: u32, slot: usize) -> Result<(), String> 
         .expect("capture checked the main thread");
     for (old, saved) in before.iter().zip(scene.iter()) {
         if old.state != saved.state || old.values != saved.values {
-            host.loaded[&saved.uid]
+            host.plugin(saved.uid)
+                .ok_or_else(|| format!("{} is not loaded", saved.name))?
                 .check_restore(saved)
                 .map_err(|e| format!("Could not recall {}: {e}", saved.name))?;
         }
@@ -134,8 +134,7 @@ pub fn recall_scene(st: &Shared, track: u32, slot: usize) -> Result<(), String> 
         }
         touched.push(i);
         if let Err(e) = host
-            .loaded
-            .get_mut(&old.uid)
+            .plugin_mut(old.uid)
             .expect("capture checked this insert")
             .restore(saved)
         {
@@ -144,8 +143,7 @@ pub fn recall_scene(st: &Shared, track: u32, slot: usize) -> Result<(), String> 
             for i in touched.into_iter().rev() {
                 let previous = &before[i];
                 if let Err(e) = host
-                    .loaded
-                    .get_mut(&previous.uid)
+                    .plugin_mut(previous.uid)
                     .unwrap()
                     .restore(previous)
                 {

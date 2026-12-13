@@ -194,8 +194,7 @@ fn effects_edit_live_audio_switch_tracks_and_restore_scenes_after_reopen() {
             .plugins
             .get()
             .unwrap()
-            .loaded
-            .get_mut(&return_insert)
+            .plugin_mut(return_insert)
             .unwrap()
             .control;
         let id = control.params()[return_mix as usize].id.0;

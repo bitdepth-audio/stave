@@ -168,8 +168,7 @@ impl Studio {
                 continue;
             };
             if let Some(p) = host
-                .loaded
-                .get_mut(&uid)
+                .plugin_mut(uid)
                 .filter(|p| p.stereo_outputs == ins.stereo_outputs)
             {
                 let result = if full {

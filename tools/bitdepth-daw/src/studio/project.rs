@@ -115,7 +115,7 @@ impl Studio {
         for ti in 0..self.session.tracks.len() {
             for ii in 0..self.session.tracks[ti].inserts.len() {
                 let current = &self.session.tracks[ti].inserts[ii];
-                let Some(plugin) = host.loaded.get_mut(&current.uid) else {
+                let Some(plugin) = host.plugin_mut(current.uid) else {
                     continue;
                 };
                 let mut captured = current.clone();

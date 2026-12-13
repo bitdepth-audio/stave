@@ -247,7 +247,7 @@ impl Studio {
             return;
         };
         for (uid, index) in std::mem::take(&mut self.presets) {
-            if let Some(p) = host.loaded.get_mut(&uid) {
+            if let Some(p) = host.plugin_mut(uid) {
                 p.control.apply_preset(index);
             }
         }
@@ -281,8 +281,7 @@ pub fn insert_parameters(
             .plugins
             .get()
             .ok_or("Plugin host is on the DAW window thread")?;
-        host.loaded
-            .get(&uid)
+        host.plugin(uid)
             .ok_or("The plugin is not loaded")?
             .labels
             .visible_params
@@ -313,8 +312,7 @@ pub fn parameter_rows(
         .get()
         .ok_or("Open the effects editor on the DAW window")?;
     let control = &mut host
-        .loaded
-        .get_mut(&uid)
+        .plugin_mut(uid)
         .ok_or("The plugin is not loaded")?
         .control;
     let mut rows = Vec::with_capacity(indices.len());
@@ -410,8 +408,7 @@ pub fn set_insert_parameter(
         .plugins
         .get()
         .ok_or("Open the effects editor on the DAW window")?
-        .loaded
-        .get_mut(&uid)
+        .plugin_mut(uid)
         .ok_or("The plugin is not loaded")?;
     let control = &mut plugin.control;
     let info = control
@@ -458,8 +455,7 @@ pub fn set_insert_parameter(
         .plugins
         .get()
         .expect("owner thread checked")
-        .loaded
-        .get_mut(&uid)
+        .plugin_mut(uid)
         .expect("loaded insert checked")
         .control;
     if !control.set_value(index, value) {

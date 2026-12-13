@@ -154,7 +154,7 @@ impl Studio {
         let sets = std::mem::take(&mut self.views.sets);
         let mut problems = Vec::new();
         for &(uid, index, value) in &sets {
-            match host.loaded.get_mut(&uid) {
+            match host.plugin_mut(uid) {
                 Some(p) => {
                     if !p.control.set_value(index, value) {
                         problems.push(format!(
@@ -167,7 +167,7 @@ impl Studio {
             }
         }
         for (uid, ticket) in std::mem::take(&mut self.views.wanted) {
-            let r = match host.loaded.get_mut(&uid) {
+            let r = match host.plugin_mut(uid) {
                 Some(p) => Ok(Arc::new(read(uid, &mut p.control))),
                 None => Err(format!(
                     "plugin {uid} is not loaded (not installed, or it failed to open)"

@@ -50,7 +50,7 @@ impl Studio {
                     continue;
                 }
                 uids.push(current.uid);
-                if let Some(p) = host.loaded.get_mut(&current.uid) {
+                if let Some(p) = host.plugin_mut(current.uid) {
                     let mut captured = current.clone();
                     p.capture(&mut captured);
                     if captured != *current {
@@ -71,7 +71,7 @@ impl Studio {
             .plugins
             .get()
             .ok_or("plugins reload on the window's thread")?;
-        let missing = uids.iter().filter(|u| !host.loaded.contains_key(u)).count();
+        let missing = uids.iter().filter(|u| !host.is_loaded(**u)).count();
         if missing > 0 {
             return Err(self
                 .notices
