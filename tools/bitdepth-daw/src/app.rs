@@ -7,6 +7,7 @@
 mod admin;
 mod midi;
 
+use crate::modal::Modal;
 use eframe::egui::{self, Color32, Stroke};
 
 use crate::arrange::{self, Arrange};
@@ -359,7 +360,13 @@ impl eframe::App for Studio {
         }
         // Keyboard commands from the keymap (plain keys wait while a name is being typed).
         let typing = ctx.wants_keyboard_input();
-        let modal = self.projects.asking() || self.admin.asking() || s.recovery;
+        let modal = crate::modal::turn(|m| match m {
+            Modal::Recovery => s.recovery,
+            Modal::ProjectDialog => self.projects.asking(),
+            Modal::Reset => self.admin.asking(),
+            Modal::CrashOffer | Modal::Update => false,
+        })
+        .is_some_and(Modal::takes_keys);
         let scope = crate::keyscope::KeyScope::of(modal, self.mixer.detail == Detail::Clip);
         for c in ctx.input(|i| self.keys.pressed(i, typing)) {
             use crate::keyscope::{route, Route};
@@ -404,8 +411,20 @@ impl eframe::App for Studio {
         self.updates.tick();
         self.about.show(ctx);
         said = self.chat.show(ctx, &self.st, &s.folder, &self.api).or(said);
-        said = self.updates.show(ctx).or(said);
-        said = self.crash.show(ctx).or(said);
+        // One modal at a time (see modal.rs): an offer waits for any
+        // question, and the crash offer goes before an update.
+        let turn = crate::modal::turn(|m| match m {
+            Modal::Recovery => s.recovery,
+            Modal::ProjectDialog => self.projects.asking(),
+            Modal::Reset => self.admin.asking(),
+            Modal::CrashOffer => self.crash.pending(),
+            Modal::Update => true,
+        });
+        match turn {
+            Some(Modal::CrashOffer) => said = self.crash.show(ctx).or(said),
+            Some(Modal::Update) => said = self.updates.show(ctx).or(said),
+            Some(Modal::Recovery | Modal::ProjectDialog | Modal::Reset) | None => {}
+        }
         // The browser runs down the left, beside the arrangement and the mixer.
         said = self.browser.poll(&s).or(said);
         if self.browser.open {

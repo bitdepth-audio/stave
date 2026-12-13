@@ -40,6 +40,7 @@ pub mod keys;
 pub mod keyscope;
 pub mod media;
 pub mod menubar;
+pub mod modal;
 pub mod mixer;
 pub mod models;
 pub mod offline;
