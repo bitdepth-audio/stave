@@ -124,6 +124,12 @@ impl TextPainter for CoreText {
         // SAFETY: a live context over the canvas.
         unsafe { crate::text::draw(ctx, at.x / k, (h - at.y) / k, text, size / k, &color, font) };
     }
+
+    /// In px at `size` px: CoreText measures in points.
+    fn width(&self, text: &str, size: f64, font: &stave_ui::scene::Font) -> f64 {
+        let k = self.scale;
+        crate::text::measure(text, size / k, font) * k
+    }
 }
 
 /// Show a rendered canvas in a view's (y-up) context, filling `w × h`
