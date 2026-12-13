@@ -166,7 +166,7 @@ impl Studio {
         self.rec_tracks.clear();
         self.touches.clear();
         self.presets.clear();
-        self.error = None;
+        self.notices.new_project();
         self.project = Project::default();
         self.load_media();
         self.sync_transport();
@@ -182,7 +182,7 @@ impl Studio {
         self.prefs.recent.insert(0, dir);
         self.prefs.recent.truncate(RECENT);
         if let Err(e) = self.prefs.save() {
-            self.error = Some(e);
+            self.notices.fail(super::notice::Domain::Project, e);
         }
     }
 
@@ -293,9 +293,9 @@ impl Studio {
                     return Err("The project or its edit history changed before undo".into());
                 }
                 self.step(back).map(|_| ()).ok_or_else(|| {
-                    self.error
-                        .clone()
-                        .unwrap_or_else(|| "Could not restore output layout".into())
+                    self.notices
+                        .error_in(super::notice::Domain::Edit)
+                        .map_or_else(|| "Could not restore output layout".into(), str::to_string)
                 })
             }
             Op::InstrumentOutputs {
@@ -337,7 +337,7 @@ impl Studio {
             self.notify();
         }
         if let Some(e) = recovery::take_failure() {
-            self.error = Some(format!("could not write the recovery journal: {e}"));
+            self.notices.fail(super::notice::Domain::Project, format!("could not write the recovery journal: {e}"));
         }
         if self.project.dirty
             && !recovery::write_in_background(self.dir.clone(), self.session.clone())

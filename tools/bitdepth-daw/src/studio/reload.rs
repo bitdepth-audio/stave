@@ -74,9 +74,9 @@ impl Studio {
         let missing = uids.iter().filter(|u| !host.loaded.contains_key(u)).count();
         if missing > 0 {
             return Err(self
-                .error
-                .clone()
-                .unwrap_or_else(|| format!("{missing} of {} inserts did not open", uids.len())));
+                .notices
+                .error_in(super::notice::Domain::Plugin)
+                .map_or_else(|| format!("{missing} of {} inserts did not open", uids.len()), str::to_string));
         }
         Ok(uids.len())
     }

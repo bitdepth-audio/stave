@@ -87,6 +87,7 @@ fn state_json(st: &Shared) -> String {
         // Each loaded insert's reported latency, frames, by insert uid.
         "plugin_latency": s.latency,
         "error": s.error,
+        "notices": s.notices,
         "dirty": s.dirty,
         "recovery": s.recovery,
     })

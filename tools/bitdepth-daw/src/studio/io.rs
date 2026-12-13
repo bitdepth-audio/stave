@@ -263,7 +263,7 @@ impl Studio {
         self.prefs.io.insert(device, io);
         self.prefs.setup_pending = false;
         if let Err(e) = self.prefs.save() {
-            self.error = Some(e);
+            self.notices.fail(super::notice::Domain::Device, e);
         }
         self.save();
         self.rebuild();

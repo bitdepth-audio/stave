@@ -188,7 +188,7 @@ impl Studio {
             match host.loaded.get_mut(&uid) {
                 Some(p) => match p.control.load_state(&bytes) {
                     Ok(()) => applied = true,
-                    Err(e) => self.error = Some(format!("the plugin did not take the file: {e}")),
+                    Err(e) => self.notices.fail(super::notice::Domain::Plugin, format!("the plugin did not take the file: {e}")),
                 },
                 None if self
                     .session

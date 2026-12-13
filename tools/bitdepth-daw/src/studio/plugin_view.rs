@@ -190,7 +190,7 @@ impl Studio {
             }
         }
         if let Some(e) = problems.pop() {
-            self.error = Some(e);
+            self.notices.fail(super::notice::Domain::Plugin, e);
         }
         if !sets.is_empty() {
             self.save();

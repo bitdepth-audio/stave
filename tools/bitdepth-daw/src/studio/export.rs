@@ -131,8 +131,9 @@ impl Studio {
                 let r = recs.and_then(|recs| finish(&shared, &dir, then, &taps, recs, rate));
                 if let Err(e) = &r {
                     if e != "cancelled" {
-                        crate::studio::lock(&shared).error =
-                            Some(format!("{} failed: {e}", what.as_str()));
+                        crate::studio::lock(&shared)
+                            .notices
+                            .fail(super::notice::Domain::Render, format!("{} failed: {e}", what.as_str()));
                     }
                 }
                 j.finish(r);
@@ -175,7 +176,7 @@ impl Studio {
         let latency: Vec<u32> = taps.made.iter().map(|t| rig.arrival(t.node)).collect();
         self.job = Some(job.clone());
         self.apply_checked(ActivityEvent::Render);
-        self.error = None;
+        self.notices.clear(super::notice::Domain::Render);
         if let Err(std::sync::mpsc::SendError(back)) = tx.send(Lent {
             rig,
             engine,
