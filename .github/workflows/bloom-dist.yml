@@ -70,7 +70,8 @@ jobs:
         run: |
           mkdir -p build
           scripts/ship/linux-tar.sh --plugins ../stave-plugins | tee build/dist.log
-          echo "DIST=$(tail -1 build/dist.log)" >> "$GITHUB_ENV"
+          dist=$(tail -1 build/dist.log)
+          echo "DIST=$dist" >> "$GITHUB_ENV"
       - name: Check the Linux tarball as a customer unpacks it
         if: runner.os == 'Linux'
         run: |
@@ -87,7 +88,8 @@ jobs:
         run: |
           mkdir -p build
           scripts/ship/windows-zip.sh --plugins ../stave-plugins | tee build/dist.log
-          echo "DIST=$(tail -1 build/dist.log)" >> "$GITHUB_ENV"
+          dist=$(tail -1 build/dist.log)
+          echo "DIST=$dist" >> "$GITHUB_ENV"
       # The runner has no audio device: the headless tests only.
       - name: Check the Windows zip as a customer unzips it
         if: runner.os == 'Windows'
