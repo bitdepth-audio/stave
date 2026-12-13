@@ -261,14 +261,16 @@ fn paint_clip(
         col.gamma_multiply(if selected { 0.9 } else { 0.45 } * alpha),
     );
     // The name stays inside its clip.
-    p.with_clip_rect(p.clip_rect().intersect(name.shrink2(Vec2::new(2.0, 0.0))))
-        .text(
-            name.left_center() + Vec2::new(5.0, 0.0),
-            Align2::LEFT_CENTER,
-            &c.name,
-            sans(SMALL),
-            if selected { GROUND } else { FG },
-        );
+    let name_w = (name.width() - 9.0).max(0.0);
+    crate::widgets::text_fit(
+        &p.with_clip_rect(p.clip_rect().intersect(name.shrink2(Vec2::new(2.0, 0.0)))),
+        name.left_center() + Vec2::new(5.0, 0.0),
+        Align2::LEFT_CENTER,
+        &c.name,
+        sans(SMALL),
+        if selected { GROUND } else { FG },
+        name_w,
+    );
     if let Some((m, peaks)) = media
         .get(&c.file)
         .and_then(|m| m.peaks.get().map(|w| (m, w)))

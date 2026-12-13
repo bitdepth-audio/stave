@@ -41,7 +41,8 @@ mod sends_test;
 mod tempo_cost;
 mod train;
 
-pub use activity::Activity;
+pub use activity::{Activity, ActivityConflict, ActivityEffect, ActivityEvent, ActivityMachine};
+use stave_machine::Machine;
 pub use amp::{has_replica, model_folders, model_listing, play_amp, set_model_folders, AmpTarget};
 pub use automation::*;
 pub use capture::{cancel_capture, capture_state, start_capture, CaptureKind, CaptureState};
@@ -160,6 +161,9 @@ pub struct Studio {
     /// Inserts to reload at the next main-thread poll, each from a bundle
     /// (a development build) or from its installed plugin.
     reloads: Vec<(u32, Option<PathBuf>)>,
+    /// The ARA documents as of the last main-thread poll, as JSON (the
+    /// API reads it from its own thread).
+    ara_status: String,
     /// What the edits since the last [`test_trace`] did.
     #[cfg(test)]
     trace: Trace,
@@ -317,21 +321,33 @@ impl Studio {
         &self.session.tracks
     }
 
-    /// The one place the activity changes (see [`Activity::can_become`]).
-    /// What an activity holds in the engine goes as it ends, whichever way
-    /// it ends: a capture's probe cannot outlive `Capturing`.
-    fn set_activity(&mut self, next: Activity) {
-        debug_assert!(
-            self.activity.can_become(next),
-            "{:?} cannot become {next:?}",
-            self.activity
-        );
-        let was = std::mem::replace(&mut self.activity, next);
-        match was {
-            Activity::Capturing => self.release_probe(),
-            Activity::Idle | Activity::Playing | Activity::Recording | Activity::Rendering => {}
+    /// Whether `event` would be accepted now (pure; nothing changes).
+    pub(super) fn check(&self, event: ActivityEvent) -> Result<(), ActivityConflict> {
+        <ActivityMachine as Machine>::step(&self.activity, &event).map(|_| ())
+    }
+
+    /// The one place the activity changes: the machine decides, its
+    /// effects run here (stop playback first, release a capture's probe),
+    /// then the new activity is kept.
+    pub(super) fn apply(&mut self, event: ActivityEvent) -> Result<(), ActivityConflict> {
+        let step = <ActivityMachine as Machine>::step(&self.activity, &event)?;
+        for effect in &step.effects {
+            match effect {
+                ActivityEffect::Halt => self.halt(),
+                ActivityEffect::ReleaseProbe => self.release_probe(),
+            }
         }
+        self.activity = step.next;
         self.notify();
+        Ok(())
+    }
+
+    /// Apply an event the caller has already checked; a refusal (a bug)
+    /// is reported, not panicked on.
+    pub(super) fn apply_checked(&mut self, event: ActivityEvent) {
+        if let Err(c) = self.apply(event) {
+            self.error = Some(c.to_string());
+        }
     }
 
     /// A studio with an empty session in `dir` and no device.
@@ -372,6 +388,7 @@ impl Studio {
             develop: Default::default(),
             builds: HashMap::new(),
             reloads: Vec::new(),
+            ara_status: "[]".into(),
             #[cfg(test)]
             trace: Trace::default(),
         }
@@ -419,7 +436,25 @@ impl Studio {
         match (self.plugins.get(), block) {
             (Some(host), Some((rate, max))) => {
                 let mut errors = Vec::new();
+                // ARA documents follow the session first, so an instance
+                // opened now binds to an up-to-date graph; one whose
+                // track's clips changed reopens (see ara/mod.rs).
+                let name = self.dir.file_name().map_or_else(
+                    || "Bloom".to_string(),
+                    |n| n.to_string_lossy().into_owned(),
+                );
+                let stale = host.ara.update(
+                    &self.session.tracks,
+                    &self.media,
+                    &self.session.transport,
+                    &self.session.ara,
+                    &name,
+                );
+                for uid in stale {
+                    host.unload(uid);
+                }
                 fresh = host.sync(&self.session.tracks, &self.catalog, rate, max, &mut errors);
+                host.ara.settle();
                 if let Some(e) = errors.pop() {
                     self.error = Some(format!("could not load a plugin: {e}"));
                 }
@@ -742,7 +777,7 @@ impl Studio {
         let was_playing = self.activity.is_playing();
         match self.activity {
             Activity::Playing | Activity::Recording | Activity::Capturing => {
-                self.set_activity(Activity::Idle);
+                self.apply_checked(ActivityEvent::Stop);
             }
             // A render ends when its thread hands the rig back (see `resume`).
             Activity::Idle | Activity::Rendering => {}
@@ -876,6 +911,54 @@ pub fn poll(st: &Shared) {
         s.error = Some(trouble.text(&s.session.tracks));
         s.notify();
     }
+    // ARA plug-ins: their status for the API, and their transport buttons.
+    let (requests, status) = match s.plugins.get() {
+        Some(h) => (h.ara.requests(), serde_json::to_string(&h.ara.status()).ok()),
+        None => (Vec::new(), None),
+    };
+    if let Some(status) = status {
+        s.ara_status = status;
+    }
+    if requests.is_empty() {
+        return;
+    }
+    let (tempo, idle) = (s.session.transport.tempo, s.activity.is_idle());
+    drop(s);
+    for r in requests {
+        ara_request(st, r, tempo, idle);
+    }
+}
+
+/// Do what an ARA plug-in's UI asked of the transport (seconds become
+/// beats at `tempo`).
+fn ara_request(st: &Shared, r: crate::ara::Request, tempo: f64, idle: bool) {
+    use crate::ara::Request;
+    let beats = |s: f64| s * tempo / 60.0;
+    let result = match r {
+        Request::Play if idle => start_play(st),
+        Request::Play => Ok(()),
+        Request::Stop => {
+            stop(st);
+            Ok(())
+        }
+        Request::Locate(at) => {
+            set_start(st, beats(at));
+            Ok(())
+        }
+        Request::Cycle(start, len) => set_transport(st, |t| {
+            t.loop_start = beats(start);
+            t.loop_len = beats(len);
+        }),
+        Request::EnableCycle(on) => set_transport(st, |t| t.looping = on),
+    };
+    if let Err(e) = result {
+        eprintln!("ara: transport request {r:?}: {e}");
+    }
+}
+
+/// The ARA documents (plug-in, graph, analysis, bound instances), as JSON.
+pub fn ara_status(st: &Shared) -> String {
+    lock(st).ara_status.clone()
 }
 
 /// The loop region in seconds, when looping is on.
@@ -985,9 +1068,7 @@ pub fn stop(st: &Shared) {
 
 pub fn start_play(st: &Shared) -> Result<(), String> {
     let mut s = lock(st);
-    if !s.activity.is_idle() {
-        return Err(format!("already {}", s.activity.as_str()));
-    }
+    s.check(ActivityEvent::Play).map_err(|c| c.reason.to_string())?;
     let start = s.session.transport.seconds(s.session.transport.start);
     let rig = s.rig()?;
     rig.locate(start);
@@ -996,7 +1077,7 @@ pub fn start_play(st: &Shared) -> Result<(), String> {
     if s.auto_input_armed() {
         s.rebuild();
     }
-    s.set_activity(Activity::Playing);
+    s.apply_checked(ActivityEvent::Play);
     s.error = None;
     Ok(())
 }
@@ -1011,9 +1092,7 @@ pub fn start_record(st: &Shared) -> Result<(), String> {
         s.halt();
         s.session.transport.start = here;
     }
-    if !s.activity.is_idle() {
-        return Err(format!("already {}", s.activity.as_str()));
-    }
+    s.check(ActivityEvent::Record).map_err(|c| c.reason.to_string())?;
     if s.session.tracks.is_empty() {
         s.add(Kind::Audio);
     }
@@ -1039,7 +1118,7 @@ pub fn start_record(st: &Shared) -> Result<(), String> {
     let rig = s.rig()?;
     rig.locate(start);
     rig.play();
-    s.set_activity(Activity::Recording);
+    s.apply_checked(ActivityEvent::Record);
     s.error = None;
     Ok(())
 }

@@ -20,7 +20,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use super::{Activity, Shared, Studio};
+use super::{ActivityEvent, Shared, Studio};
 use crate::export::{self, Job, Mixdown, Options, Outcome, Plan, Point, RenderKind, Take, Taps};
 use crate::media;
 use crate::session::{Clip, Kind, Track};
@@ -84,12 +84,7 @@ impl Studio {
         then: Then,
     ) -> Result<Arc<Job>, String> {
         // Playback stops for a render; a take, a capture or another render does not.
-        match self.activity {
-            Activity::Idle | Activity::Playing => {}
-            busy @ (Activity::Recording | Activity::Capturing | Activity::Rendering) => {
-                return Err(format!("already {}", busy.as_str()));
-            }
-        }
+        self.check(ActivityEvent::Render).map_err(|c| c.reason.to_string())?;
         if self.scan.as_ref().is_some_and(|r| r.running) {
             return Err("wait for the connection scan to finish".into());
         }
@@ -179,7 +174,7 @@ impl Studio {
         rig.play();
         let latency: Vec<u32> = taps.made.iter().map(|t| rig.arrival(t.node)).collect();
         self.job = Some(job.clone());
-        self.set_activity(Activity::Rendering);
+        self.apply_checked(ActivityEvent::Render);
         self.error = None;
         if let Err(std::sync::mpsc::SendError(back)) = tx.send(Lent {
             rig,
@@ -199,7 +194,7 @@ impl Studio {
     fn resume(&mut self, rig: crate::rig::Rig, engine: Box<bitdepth_engine::AudioEngine>) {
         self.rig = Some(rig);
         if self.activity.is_rendering() {
-            self.set_activity(Activity::Idle);
+            self.apply_checked(ActivityEvent::Finished);
         }
         self.notify();
         self.sync_transport();

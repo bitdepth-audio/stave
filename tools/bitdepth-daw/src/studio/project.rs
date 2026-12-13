@@ -79,7 +79,26 @@ impl Studio {
     /// The session as a project file, with each plugin's current state.
     fn file(&mut self) -> Session {
         self.capture_plugins();
+        self.capture_ara(true);
         self.session.clone()
+    }
+
+    /// Read ARA plug-ins' archives (their edits) into the session: every
+    /// document's with `all`, else those whose plug-in reported a change.
+    /// True when an archive changed.
+    pub(super) fn capture_ara(&mut self, all: bool) -> bool {
+        let Some(host) = self.plugins.get() else {
+            return false;
+        };
+        let mut changed = false;
+        for (id, bytes) in host.ara.capture(all) {
+            let same = self.session.ara.get(&id).is_some_and(|b| b.as_slice() == bytes.as_slice());
+            if !same {
+                self.session.ara.insert(id, bytes.into());
+                changed = true;
+            }
+        }
+        changed
     }
 
     /// Read each plugin's state into its insert (main thread only);
@@ -135,6 +154,9 @@ impl Studio {
         }
         self.session.tracks.clear();
         self.rebuild();
+        if let Some(host) = self.plugins.get() {
+            host.ara.close();
+        }
         // Leaving a project throws its unsaved work away (the window asked first).
         recovery::clear(&self.dir);
         self.dir = dir;
@@ -309,7 +331,8 @@ impl Studio {
         if !self.project.journal.ready() {
             return;
         }
-        if self.capture_plugins() {
+        let ara = self.capture_ara(false);
+        if self.capture_plugins() || ara {
             self.project.dirty = true;
             self.notify();
         }

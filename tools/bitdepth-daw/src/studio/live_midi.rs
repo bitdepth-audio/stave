@@ -498,7 +498,7 @@ mod tests {
             .iter_mut()
             .for_each(|t| t.arm = t.id == track);
         s.session.transport.start = 4.0;
-        s.set_activity(crate::studio::Activity::Recording);
+        s.apply_checked(crate::studio::ActivityEvent::Record);
         s.begin_midi_take();
         let at = |msg| [MidiIn { msg, age: 0.0 }];
         let pedal = |value| Msg::Expr {

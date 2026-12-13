@@ -51,6 +51,7 @@ impl Surface for Views {
         // SAFETY: main thread (the caller's contract).
         let (host, clip) = unsafe { (View::new(w, h), View::new(w, h)) };
         clip.clip_to_bounds();
+        host.set_autoresizes_subviews(false);
         // SAFETY: `clip` is live; `parent` is (the caller's contract).
         unsafe {
             host.add_to(clip.as_ptr());
@@ -90,6 +91,15 @@ impl Surface for Views {
 
     fn set_hidden(&self, hidden: bool) {
         self.clip.set_hidden(hidden);
+    }
+
+    fn presize(&self, size: (f64, f64)) {
+        self.host.set_frame_size(size);
+        self.host.set_bounds_size(size);
+    }
+
+    fn child_frame(&self) -> Option<Rect> {
+        self.host.child_frame().map(|(r, _)| r)
     }
 
     /// In global points (what `screencapture -R` takes).

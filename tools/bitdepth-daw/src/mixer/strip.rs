@@ -11,7 +11,7 @@ use crate::automation::{self, Param};
 use crate::session::{return_letters, HwInsert, Kind, Monitor, Track};
 use crate::studio::{self, Shared, Snapshot};
 use crate::theme::*;
-use crate::widgets::{button, rule, Look};
+use crate::widgets::{self, button, rule, Look};
 
 impl Mixer {
     #[allow(clippy::too_many_arguments)]
@@ -53,12 +53,14 @@ impl Mixer {
         let header = ui
             .painter()
             .with_clip_rect(ui.clip_rect().intersect(name_rect));
-        header.text(
+        widgets::text_fit(
+            &header,
             name_rect.left_center(),
             Align2::LEFT_CENTER,
             &t.name,
             sans(CONTROL),
             FG,
+            name_rect.width(),
         );
         let name = ui
             .interact(name_rect, ui.id().with("strip-name"), Sense::click())
@@ -272,6 +274,11 @@ impl Mixer {
         cx: &Ctx,
     ) {
         let id = t.id;
+        // A section squeezed below its height clips its controls rather
+        // than drawing them over the section above.
+        let mut sub = ui.child_ui(mix, *ui.layout());
+        sub.set_clip_rect(ui.clip_rect().intersect(mix));
+        let ui = &mut sub;
         // The engine's post-fader peak; tracks being recorded also show their input.
         let peak = cx
             .meters

@@ -310,3 +310,126 @@ fn the_piano_roll_draws_as_kept() {
     });
     same("piano", &drawn(&f), include_str!("drawn/piano.txt"));
 }
+
+// ---- Layout sweep: no text on text, no text cut by its clip --------------
+
+/// One drawn text: its words, where it shows, and the area it may show in.
+#[derive(Debug, Clone)]
+struct Words {
+    text: String,
+    rect: Rect,
+    clip: Rect,
+}
+
+fn words(frame: &FullOutput) -> Vec<Words> {
+    fn walk(shape: &Shape, clip: Rect, out: &mut Vec<Words>) {
+        match shape {
+            Shape::Text(t) if !t.galley.text().trim().is_empty() => out.push(Words {
+                text: t.galley.text().to_string(),
+                rect: t.visual_bounding_rect(),
+                clip,
+            }),
+            Shape::Vec(all) => all.iter().for_each(|s| walk(s, clip, out)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    for c in &frame.shapes {
+        walk(&c.shape, c.clip_rect, &mut out);
+    }
+    out
+}
+
+/// Layout faults in one frame: texts that overlap each other (both
+/// visible where they meet), and texts cut by their clip (a word sliced
+/// off mid-letter, not elided).
+fn faults(frame: &FullOutput, screen: Rect) -> Vec<String> {
+    const SLACK: f32 = 1.5;
+    let ws = words(frame);
+    let mut out = Vec::new();
+    for (i, a) in ws.iter().enumerate() {
+        let shown = a.rect.intersect(a.clip).intersect(screen);
+        if shown.width() <= 0.0 || shown.height() <= 0.0 {
+            continue; // scrolled away entirely: not a fault
+        }
+        // Cut: part of the word is clipped away on the side it reads along.
+        if a.rect.left() < a.clip.left() - SLACK || a.rect.right() > a.clip.right() + SLACK {
+            out.push(format!("cut {:?} at {:?} by clip {:?}", a.text, a.rect, a.clip));
+        }
+        for b in &ws[i + 1..] {
+            let other = b.rect.intersect(b.clip).intersect(screen);
+            let meet = shown.intersect(other);
+            if meet.width() > SLACK && meet.height() > SLACK && a.rect != b.rect {
+                out.push(format!("overlap {:?} {:?} with {:?} {:?}", a.text, a.rect, b.text, b.rect));
+            }
+        }
+    }
+    out
+}
+
+/// A session whose names are as long as people make them.
+fn long_session() -> Shared {
+    let mut guitar = Track::new(1, Kind::Audio, "Lead vocal take 7 (comp, double-tracked)".into());
+    guitar.inserts = vec![
+        insert(7, "FabFilter Pro-Q 3 (Mid/Side)", false),
+        insert(8, "Valhalla VintageVerb Long Hall", true),
+    ];
+    guitar.sends.insert(3, 0.5);
+    let keys = Track::new(2, Kind::Midi, "Rhodes Mark I through the Leslie".into());
+    let verb = Track::new(3, Kind::Return, "Big plate reverb return".into());
+    test_shared(vec![guitar, keys, verb])
+}
+
+#[test]
+fn views_lay_out_without_text_collisions_at_every_size() {
+    let mut all = Vec::new();
+    for st in [session(), long_session()] {
+        let s = snapshot(&st);
+        let keys = mac_keys();
+        let meters = Meters { tracks: vec![(1, 0.9)], main: 0.2, input: 0.0 };
+        // The window is at least 820 × 480 (app.rs); the panels inside it
+        // are shorter, down to a mixer squeezed to 200.
+        for (w, h) in [(1920.0, 1080.0), (1440.0, 900.0), (1180.0, 700.0), (960.0, 560.0), (820.0, 480.0), (820.0, 260.0), (960.0, 200.0)] {
+            let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(w, h));
+            let ctx = egui::Context::default();
+            let mut mixer = Mixer::default();
+            mixer.show_io = true;
+            let cx = mixer::Ctx {
+                io: &s.io,
+                output: &s.device.output,
+                rec_db: -30.0,
+                meters: &meters,
+                flash: None,
+                keys: &keys,
+            };
+            // Two frames: the first lays out, the second draws settled.
+            let mut f = None;
+            for t in [1.0, 1.1] {
+                f = Some(frame(&ctx, [w, h], t, Vec::new(), |ui| { mixer.show(ui, &s, &st, &cx); }));
+            }
+            all.extend(faults(&f.unwrap(), screen).into_iter().map(|e| format!("mixer {w}x{h}: {e}")));
+
+            let ctx = egui::Context::default();
+            let mut arrange = Arrange::default();
+            let acx = arrange::Ctx { rec_db: -6.0, input_peak: 0.5, draw_mode: false, follow: true, keys: &keys };
+            let mut f = None;
+            for t in [1.0, 1.1] {
+                f = Some(frame(&ctx, [w, h], t, Vec::new(), |ui| { arrange.show(ui, &s, &st, &acx); }));
+            }
+            all.extend(faults(&f.unwrap(), screen).into_iter().map(|e| format!("arrange {w}x{h}: {e}")));
+
+            let ctx = egui::Context::default();
+            let mut bar = TopBar::default();
+            let bar_screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(w, 30.0));
+            let mut f = None;
+            for t in [1.0, 1.1] {
+                f = Some(frame(&ctx, [w, 30.0], t, Vec::new(), |ui| { bar.show(ui, &s, &st, &keys); }));
+            }
+            let f = f.unwrap();
+            all.extend(faults(&f, bar_screen).into_iter().map(|e| format!("topbar {w}: {e}")));
+        }
+    }
+    all.sort();
+    all.dedup();
+    assert!(all.is_empty(), "{} layout faults:\n{}", all.len(), all.join("\n"));
+}

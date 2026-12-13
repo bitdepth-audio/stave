@@ -37,7 +37,7 @@ const MIX_MIN: f32 = 132.0;
 const MIX_DEFAULT: f32 = 214.0;
 const STRIP_W: f32 = 112.0;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Detail {
     Mixer,
     Effects,

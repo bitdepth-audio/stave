@@ -68,6 +68,17 @@ pub(crate) trait Surface: Sized {
     /// Hide or show the clip container (and with it the editor).
     fn set_hidden(&self, hidden: bool);
 
+    /// Size the host container to `size` before the plugin is resized to
+    /// it: plugins that follow their parent's frame (Melodyne) and also
+    /// take `onSize` would otherwise apply the change twice.
+    fn presize(&self, _size: (f64, f64)) {}
+
+    /// Where the plugin's own view sits in the host container, for
+    /// diagnosis (`None` where the platform cannot say).
+    fn child_frame(&self) -> Option<Rect> {
+        None
+    }
+
     /// The clip container on screen, from the primary display's
     /// top-left, in the platform's screen unit.
     fn screen_rect(&self) -> Option<Rect>;

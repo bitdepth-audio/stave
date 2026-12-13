@@ -25,6 +25,10 @@ use crate::theme::*;
 use crate::topbar::{self, TopBar};
 use crate::widgets::{self, Falling};
 
+/// The arrangement never shrinks below this (ruler and a track row) when
+/// a bottom panel grows.
+const ARRANGE_MIN_H: f32 = 150.0;
+
 pub struct Studio {
     st: Shared,
     api: String,
@@ -39,6 +43,10 @@ pub struct Studio {
     bar: TopBar,
     settings: Settings,
     dock: Dock,
+    /// The bottom panel's height last frame, and before a plugin was
+    /// expanded (shrinking returns to it).
+    panel_h: f32,
+    panel_before_expand: Option<f32>,
     capture: CaptureWindow,
     /// Plugin development: builds, reloads, checks (☰ → Develop plugins…).
     develop: crate::develop::window::DevelopWindow,
@@ -100,6 +108,8 @@ impl Studio {
             bar: TopBar::default(),
             settings: Settings::default(),
             dock: Dock::default(),
+            panel_h: 0.0,
+            panel_before_expand: None,
             piano: PianoRoll::default(),
             quit: false,
             capture: CaptureWindow::default(),
@@ -420,15 +430,28 @@ impl eframe::App for Studio {
         // Drag the mixer's top edge to resize it (only the bar shows when every section is closed).
         let returns = s.tracks.iter().filter(|t| t.is_return()).count();
         let longest = s.tracks.iter().map(|t| t.inserts.len()).max().unwrap_or(0);
+        crate::ui_state::set_waker(ctx);
+        for c in crate::ui_state::take_commands() {
+            use crate::ui_state::UiCommand;
+            match c {
+                UiCommand::Detail(d) => self.mixer.detail = d,
+                UiCommand::Expand(uid) => {
+                    self.mixer.detail = Detail::Devices;
+                    self.mixer.expand = Some(uid);
+                }
+                UiCommand::Shrink => self.dock.view = self.dock.view.step(crate::dock::ViewEvent::Shrink),
+            }
+        }
         if let Some(uid) = self.mixer.expand.take() {
-            self.dock.expanded = Some(uid);
+            self.dock.view = self.dock.view.step(crate::dock::ViewEvent::Expand(uid));
         }
         // An expanded plugin sets the panel to its full size (within the window).
         let expanded_h = self
             .dock
             .expanded_height()
             .filter(|_| self.mixer.detail == Detail::Devices)
-            .map(|h| (h + mixer::BAR_H).min(ctx.screen_rect().height() - topbar::HEIGHT - 24.0));
+            // The arrangement keeps its ruler and a track row above it.
+            .map(|h| (h + mixer::BAR_H).min(ctx.screen_rect().height() - topbar::HEIGHT - ARRANGE_MIN_H));
         let panel = egui::TopBottomPanel::bottom(if self.mixer.detail != Detail::Mixer {
             "detail"
         } else {
@@ -439,7 +462,21 @@ impl eframe::App for Studio {
                 .fill(PANEL)
                 .stroke(Stroke::new(1.0, LINE)),
         );
+        // Expanding remembers the panel's height; shrinking returns to it.
+        let restore = match (expanded_h, self.panel_before_expand) {
+            (Some(_), None) => {
+                self.panel_before_expand = Some(self.panel_h);
+                None
+            }
+            (None, Some(h)) => {
+                self.panel_before_expand = None;
+                Some(h)
+            }
+            _ => None,
+        };
         let panel = if let Some(h) = expanded_h {
+            panel.exact_height(h)
+        } else if let Some(h) = restore {
             panel.exact_height(h)
         } else if self.mixer.open() {
             let max =
@@ -472,7 +509,7 @@ impl eframe::App for Studio {
             || self.develop.open
             || s.strip_view.is_some();
         let mut fired = None;
-        let docked = panel
+        let shown = panel
             .show(ctx, |ui| {
                 let mut said = self.mixer.show(ui, &s, &self.st, &cx);
                 let full = ui.max_rect();
@@ -497,8 +534,9 @@ impl eframe::App for Studio {
                 self.dock
                     .show(area, frame, &s, &self.st, &mut self.mixer.focus, covered)
                     .or(said)
-            })
-            .inner;
+            });
+        self.panel_h = shown.response.rect.height();
+        let docked = shown.inner;
         if let Some(e) = docked {
             self.flash = Some(e);
         }

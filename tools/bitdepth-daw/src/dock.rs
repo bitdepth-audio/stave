@@ -40,7 +40,7 @@ const BLANK_W: f32 = 280.0;
 
 enum FaceState {
     Pending,
-    Open(Editor),
+    Open(Box<Editor>),
     Faceless,
 }
 
@@ -61,25 +61,30 @@ impl DockSlot {
 #[derive(Default)]
 pub struct Dock {
     slots: HashMap<u32, DockSlot>,
-    /// The one plugin shown alone at its full size, if one is expanded.
-    pub expanded: Option<u32>,
+    /// The whole chain in a row, or one plugin alone at full size.
+    pub view: View,
     /// Each shown plugin's left edge in the row (px from its start), for the navigator.
     offsets: Vec<(u32, f32)>,
     /// A row position the navigator asked for (applied on the next frame).
     jump: Option<f32>,
+    /// What each shown face was given this frame, for `/api/ui`.
+    report: Vec<serde_json::Value>,
 }
 
 impl Dock {
     /// The bottom panel's height that shows the expanded plugin at its
     /// full size (header and margins included), if one is expanded.
     pub fn expanded_height(&self) -> Option<f32> {
-        let uid = self.expanded?;
-        let (_, h) = self
-            .slots
-            .get(&uid)
-            .and_then(DockSlot::editor)
-            .map(Editor::size)?;
-        Some(h as f32 + HEAD + 2.0 * GAP)
+        let uid = self.view.alone()?;
+        let e = self.slots.get(&uid).and_then(DockSlot::editor)?;
+        // A resizable editor fills what the window gives it (the app
+        // clamps this to the window); a fixed one gets its own height.
+        #[cfg(not(target_arch = "wasm32"))]
+        if matches!(e.sizing(), bitdepth_editor::sizing::Sizing::Resizable { .. }) {
+            return Some(f32::MAX);
+        }
+        let (_, h) = e.size();
+        Some(h as f32 + HEAD + SCROLL_STRIP + NAV_H + 2.0 * GAP)
     }
 
     /// Show the dock in `ui`'s `area` (the bottom panel's body), or with
@@ -103,7 +108,9 @@ impl Dock {
         let track = s.tracks.iter().find(|t| Some(t.id) == s.selected);
         let mut shown = HashSet::new();
         let mut error = None;
+        let mut area_shown = None;
         if let Some((ui, area)) = ui {
+            area_shown = Some([area.left(), area.top(), area.width(), area.height()]);
             let window_h = f64::from(ui.ctx().screen_rect().height());
             // A dock preset menu hides only its own face (it drops over that
             // one); any other egui popup could reach any face, so all hide.
@@ -143,10 +150,9 @@ impl Dock {
                     // (they take every scroll over them): the scrollbar lives there.
                     let body_h = (ui.available_height() - HEAD - SCROLL_STRIP - NAV_H).max(40.0);
                     // Expanded: that plugin alone (if it is still on this track).
-                    let one = self
-                        .expanded
-                        .filter(|u| t.inserts.iter().any(|i| i.uid == *u));
-                    self.expanded = one;
+                    let chain: Vec<u32> = t.inserts.iter().map(|i| i.uid).collect();
+                    self.view = self.view.step(ViewEvent::Chain(&chain));
+                    let one = self.view.alone();
                     let row_h = HEAD + body_h + SCROLL_STRIP;
                     let mut area = egui::ScrollArea::horizontal()
                         .id_source("dock-row")
@@ -181,6 +187,7 @@ impl Dock {
                                 shown.insert(ins.uid);
                                 if let Err(e) = self.device(
                                     ui, frame, s, st, ins, focus, body_h, clip, window_h, visible,
+                                    one.is_some(),
                                 ) {
                                     error = Some(e);
                                 }
@@ -194,6 +201,14 @@ impl Dock {
                 }
             }
         }
+        crate::ui_state::publish(
+            "dock",
+            serde_json::json!({
+                "view": format!("{:?}", self.view),
+                "area": area_shown,
+                "faces": std::mem::take(&mut self.report),
+            }),
+        );
         // Faces not drawn this frame hide (they stay open for a quick return).
         for (uid, slot) in &self.slots {
             if !shown.contains(uid) {
@@ -337,6 +352,7 @@ impl Dock {
         clip: Rect,
         window_h: f64,
         visible: bool,
+        alone: bool,
     ) -> Result<(), String> {
         let opened = if let Some(owner) = s.plugins.get(&ins.uid) {
             self.slots.entry(ins.uid).or_insert_with(|| DockSlot {
@@ -347,12 +363,36 @@ impl Dock {
         } else {
             Ok(())
         };
+        // The space offered: the dock's height (and, shown alone, the
+        // row's width). A resizable editor is resized to it; a fixed one
+        // is scaled down below.
+        let row_w = f64::from((clip.width() - 2.0).max(BLANK_W));
         let (nw, nh) = self
             .slots
             .get(&ins.uid)
             .and_then(DockSlot::editor)
-            .map_or((f64::from(BLANK_W), f64::from(body_h)), Editor::size);
-        let scale = (f64::from(body_h) / nh).min(1.0);
+            .map_or((f64::from(BLANK_W), f64::from(body_h)), |e| {
+                let (w, _) = e.size();
+                let space_w = if alone { row_w } else { w.min(row_w) };
+                e.fit((space_w, f64::from(body_h)))
+            });
+        // A fixed editor is scaled to fit the height (the row scrolls
+        // sideways; shown alone, the width too). A resizable one is never
+        // scaled: it was resized as near the space as its limits allow,
+        // and what still overflows is cut (many draw on their own GPU
+        // layer and ignore AppKit's bounds scaling, showing a corner).
+        let resizable = self
+            .slots
+            .get(&ins.uid)
+            .and_then(DockSlot::editor)
+            .is_some_and(|e| matches!(e.sizing(), bitdepth_editor::sizing::Sizing::Resizable { .. }));
+        let scale = if resizable {
+            1.0
+        } else {
+            (f64::from(body_h) / nh)
+                .min(if alone { row_w / nw } else { f64::INFINITY })
+                .min(1.0)
+        };
         let (w, h) = ((nw * scale) as f32, (nh * scale) as f32);
         let (rect, _) =
             ui.allocate_exact_size(Vec2::new(w.max(BLANK_W), HEAD + body_h), Sense::hover());
@@ -389,16 +429,18 @@ impl Dock {
         if named.clicked() {
             *focus = Some(ins.uid);
         }
-        let is_expanded = self.expanded == Some(ins.uid);
+        let is_expanded = self.view.alone() == Some(ins.uid);
         if named.double_clicked() {
-            self.expanded = if is_expanded { None } else { Some(ins.uid) };
+            self.view = self.view.step(ViewEvent::Toggle(ins.uid));
         }
-        p.with_clip_rect(name).text(
+        widgets::text_fit(
+            &p.with_clip_rect(name),
             name.left_center(),
             Align2::LEFT_CENTER,
             &ins.name,
             sans(TITLE),
             if ins.bypass { DIM } else { FG },
+            name.width(),
         );
         // Presets.
         let presets = s
@@ -483,7 +525,7 @@ impl Dock {
             ink,
         );
         if er.clicked() {
-            self.expanded = if is_expanded { None } else { Some(ins.uid) };
+            self.view = self.view.step(ViewEvent::Toggle(ins.uid));
         }
         // Remove.
         let x = Rect::from_center_size(
@@ -511,6 +553,18 @@ impl Dock {
                     Vec2::new(w, h),
                 );
                 let bound = clip.intersect(body);
+                let r = |r: Rect| [r.left(), r.top(), r.width(), r.height()];
+                self.report.push(serde_json::json!({
+                    "uid": ins.uid,
+                    "sizing": format!("{:?}", e.sizing()),
+                    "natural": [nw, nh],
+                    "at": r(at),
+                    "body": r(body),
+                    "clip": r(clip),
+                    "visible": visible,
+                    "screen": e.screen_rect().map(|s| [s.x, s.y, s.w, s.h]),
+                    "child": e.child_frame().map(|s| [s.x, s.y, s.w, s.h]),
+                }));
                 e.place(
                     At::new(
                         at.left().into(),
@@ -566,7 +620,7 @@ impl Dock {
         // later); the parent is this frame's window.
         match unsafe { open(owner, parent) } {
             Ok(e) => {
-                slot.face = FaceState::Open(e);
+                slot.face = FaceState::Open(Box::new(e));
                 Ok(())
             }
             Err(e) => {
@@ -580,10 +634,56 @@ impl Dock {
     fn editor(&mut self, _frame: &eframe::Frame, _st: &Shared, uid: u32) -> Result<(), String> {
         if let Some(slot) = self.slots.get_mut(&uid) {
             if matches!(slot.face, FaceState::Pending) {
-                slot.face = FaceState::Open(Editor);
+                slot.face = FaceState::Open(Box::new(Editor));
             }
         }
         Ok(())
+    }
+}
+
+/// What the dock shows, as a small state machine: the chain in a row,
+/// or one plugin alone at its full size. Every change goes through
+/// [`View::step`] (pure), so no event can leave it showing a plugin
+/// that is not on the focused track.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum View {
+    #[default]
+    Row,
+    Alone(u32),
+}
+
+/// What can happen to the view.
+#[derive(Clone, Copy, Debug)]
+pub enum ViewEvent<'a> {
+    /// Expand button or double-click on plugin `uid`'s header: alone ⇄ row.
+    Toggle(u32),
+    /// Show `uid` alone (a double-click on it in the mixer's inserts).
+    Expand(u32),
+    /// Back to the row.
+    Shrink,
+    /// The focused track's chain is now these plugins (every frame).
+    Chain(&'a [u32]),
+}
+
+impl View {
+    pub fn alone(self) -> Option<u32> {
+        match self {
+            View::Row => None,
+            View::Alone(u) => Some(u),
+        }
+    }
+
+    #[must_use]
+    pub fn step(self, event: ViewEvent<'_>) -> View {
+        match (self, event) {
+            (View::Alone(u), ViewEvent::Toggle(v)) if u == v => View::Row,
+            (_, ViewEvent::Toggle(v) | ViewEvent::Expand(v)) => View::Alone(v),
+            (_, ViewEvent::Shrink) => View::Row,
+            // The plugin shown alone left the track (removed, or another
+            // track was focused): back to the row.
+            (View::Alone(u), ViewEvent::Chain(c)) if !c.contains(&u) => View::Row,
+            (v, ViewEvent::Chain(_)) => v,
+        }
     }
 }
 
@@ -632,5 +732,54 @@ mod editor_web {
         }
         pub fn place(&self, _at: Rect, _clip: Option<Rect>, _scale: f64, _visible: bool) {}
         pub fn hide(&self) {}
+    }
+}
+
+#[cfg(test)]
+mod view_tests {
+    use super::*;
+
+    fn views() -> [View; 3] {
+        [View::Row, View::Alone(1), View::Alone(9)]
+    }
+
+    fn events() -> Vec<ViewEvent<'static>> {
+        vec![
+            ViewEvent::Toggle(1),
+            ViewEvent::Toggle(2),
+            ViewEvent::Expand(1),
+            ViewEvent::Expand(3),
+            ViewEvent::Shrink,
+            ViewEvent::Chain(&[1, 2]),
+            ViewEvent::Chain(&[]),
+        ]
+    }
+
+    /// Every view × event lands in a view; after a chain is reported, a
+    /// plugin shown alone is on it; toggling twice returns where it was
+    /// (for a plugin on the chain); shrinking always shows the row.
+    #[test]
+    fn every_transition_is_total_and_keeps_its_invariants() {
+        for v in views() {
+            for e in events() {
+                let next = v.step(e);
+                if let ViewEvent::Chain(c) = e {
+                    assert!(next.alone().is_none_or(|u| c.contains(&u)), "{v:?} + {e:?} = {next:?}");
+                }
+                if let ViewEvent::Toggle(u) = e {
+                    assert_eq!(next.step(ViewEvent::Toggle(u)).step(ViewEvent::Toggle(u)), next);
+                }
+                if matches!(e, ViewEvent::Shrink) {
+                    assert_eq!(next, View::Row);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_removed_plugin_returns_the_dock_to_the_row() {
+        let v = View::Row.step(ViewEvent::Expand(7));
+        assert_eq!(v.step(ViewEvent::Chain(&[7, 8])), View::Alone(7));
+        assert_eq!(v.step(ViewEvent::Chain(&[8])), View::Row);
     }
 }

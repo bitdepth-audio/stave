@@ -53,6 +53,9 @@ impl Mixer {
             rule(ui.painter(), sends.left_bottom(), sends.right_bottom());
         }
         if let Some(mix) = sec.mix {
+            let mut sub = ui.child_ui(mix, *ui.layout());
+            sub.set_clip_rect(ui.clip_rect().intersect(mix));
+            let ui = &mut sub;
             let level = self.meter(MeterKey::Main, cx.meters.main, ui.input(|i| i.time));
             let inner = mix.shrink2(Vec2::new(6.0, 8.0));
             let left = Rect::from_min_size(inner.min, Vec2::new(48.0, inner.height()));
@@ -65,18 +68,20 @@ impl Mixer {
             ) {
                 studio::set_main_volume(st, vol);
             }
-            let label = Rect::from_center_size(
-                pos2(left.center().x, left.bottom() - 57.0),
-                Vec2::new(40.0, 30.0),
-            );
-            ui.painter().rect_filled(label, 2.0, LIT);
-            ui.painter().text(
-                label.center(),
-                Align2::CENTER_CENTER,
-                "Main",
-                sans(TITLE),
-                GROUND,
-            );
+            // The badge sits low, but never over the level box above it;
+            // with no room between them it is left out.
+            let y = (left.bottom() - 57.0).max(left.top() + 18.0 + 4.0 + 15.0);
+            let label = Rect::from_center_size(pos2(left.center().x, y), Vec2::new(40.0, 30.0));
+            if label.bottom() <= left.bottom() {
+                ui.painter().rect_filled(label, 2.0, LIT);
+                ui.painter().text(
+                    label.center(),
+                    Align2::CENTER_CENTER,
+                    "Main",
+                    sans(TITLE),
+                    GROUND,
+                );
+            }
             let mut vol = s.main_db;
             if fader(ui, right, level, &mut vol, false) {
                 studio::set_main_volume(st, vol);

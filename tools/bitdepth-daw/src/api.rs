@@ -436,6 +436,8 @@ fn route_get(st: &Shared, path: &str, q: Query<'_>) -> Option<ApiRes> {
             let tracks: serde_json::Map<String, serde_json::Value> = m.tracks.iter().map(|(id, p)| (id.to_string(), serde_json::json!(p))).collect();
             ok_json(serde_json::json!({ "main": m.main, "input": m.input, "tracks": tracks }).to_string())
         }
+        "/api/ara" => ok_json(crate::studio::ara_status(st)),
+        "/api/ui" => ok_json(crate::ui_state::snapshot().to_string()),
         "/api/perf" => answer(crate::studio::perf::load(st).map(|v| v.to_string()).ok_or_else(|| "no audio device".into())),
         "/api/capture" => ok_json(to_json(&capture_state(st))),
         "/api/frames" => {
@@ -651,6 +653,10 @@ fn post_action(st: &Shared, path: &str, q: Query<'_>, body: &[u8]) -> Result<(),
             set_buffer(st, frames.ok_or_else(|| bad("frames needs a number"))?)?
         }
         "/api/record" => start_record(st)?,
+        "/api/ui" => {
+            let c = needs("do", "ui needs do=mixer|effects|devices|clip|expand:UID|shrink")?;
+            crate::ui_state::command(c.parse().map_err(bad)?);
+        }
         "/api/play" => start_play(st)?,
         "/api/stop" => stop(st),
         "/api/start" => {

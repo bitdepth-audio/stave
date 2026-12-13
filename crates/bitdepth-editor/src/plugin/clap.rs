@@ -170,6 +170,49 @@ impl ClapGui {
     }
 }
 
+impl ClapGui {
+    /// Resize the GUI to about `w` × `h` (`can_resize`, `adjust_size`,
+    /// `set_size`) and keep the size it takes. `None` when it cannot.
+    pub fn resize_to(&self, w: f64, h: f64) -> Option<(f64, f64)> {
+        let (cw, ch) = self.constrain(w, h)?;
+        self.apply_size(cw, ch)
+    }
+
+    /// The size the GUI would take for about `w` × `h`, without resizing.
+    pub fn constrain(&self, w: f64, h: f64) -> Option<(f64, f64)> {
+        let gui = self.gui();
+        let (Some(can), Some(_)) = (gui.can_resize, gui.set_size) else {
+            return None;
+        };
+        // SAFETY: the created GUI; main thread.
+        if !unsafe { can(self.plugin) } {
+            return None;
+        }
+        let (mut cw, mut ch) = (w.round().max(1.0) as u32, h.round().max(1.0) as u32);
+        if let Some(adjust) = gui.adjust_size {
+            // SAFETY: as above; valid in/out params.
+            unsafe { adjust(self.plugin, &mut cw, &mut ch) };
+        }
+        if cw == 0 || ch == 0 {
+            return None;
+        }
+        Some((f64::from(cw), f64::from(ch)))
+    }
+
+    /// Resize the GUI to `w` × `h` (a size [`constrain`](Self::constrain)
+    /// returned) and keep it.
+    pub fn apply_size(&self, w: f64, h: f64) -> Option<(f64, f64)> {
+        let set = self.gui().set_size?;
+        let (cw, ch) = (w.round() as u32, h.round() as u32);
+        // SAFETY: the created GUI; main thread.
+        if !unsafe { set(self.plugin, cw, ch) } {
+            return None;
+        }
+        self.size.set((f64::from(cw), f64::from(ch)));
+        Some((f64::from(cw), f64::from(ch)))
+    }
+}
+
 impl Drop for ClapGui {
     fn drop(&mut self) {
         self.set_shown(false);
