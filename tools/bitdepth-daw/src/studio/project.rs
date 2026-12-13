@@ -59,6 +59,10 @@ pub struct Project {
     journal: recovery::Journal,
     /// Each plugin's state as last read, by insert uid (a change is unsaved work).
     seen: HashMap<u32, crate::session::SharedVec<u8>>,
+    /// Inserts read at least once since the project opened. The first
+    /// read is a baseline, not an edit: a plugin hands back what it was
+    /// given rounded or quantized, which made an untouched project dirty.
+    read: std::collections::HashSet<u32>,
     /// A crashed run's unsaved work, waiting for an answer.
     offer: Option<Session>,
     queue: Vec<(Op, mpsc::Sender<Result<(), String>>)>,
@@ -115,6 +119,7 @@ impl Studio {
                     continue;
                 };
                 let mut captured = current.clone();
+                let baseline = self.project.read.insert(current.uid);
                 if plugin.capture(&mut captured) {
                     let previous = self
                         .project
@@ -125,7 +130,7 @@ impl Studio {
                     });
                 }
                 let values_changed = current.values != captured.values;
-                changed |= values_changed;
+                changed |= values_changed && !baseline;
                 if !current.state.same_version(&captured.state) || values_changed {
                     self.session.tracks[ti].inserts[ii] = captured;
                 }
