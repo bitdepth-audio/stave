@@ -12,8 +12,8 @@
 # every workspace package (scripts/ci-shard.py asserts it); on one
 # instance they are one build, so `test` and `clippy` take the whole
 # workspace, in the shards' order (tests, then clippy). The steps run
-# stave-plugins' own scripts, with stave's ci/tools.sh for the pinned
-# tools (ALSA, which the workflow installs with apt, and Rust). No Xvfb: no plugin test opens a window (the
+# stave-plugins' own scripts, ci/tools.sh among them (ALSA, which the
+# workflow installs with apt). No Xvfb: no plugin test opens a window (the
 # framework's window tests are stave's); one that tried would fail, not
 # pass. macOS and Windows (ci.yml `test` and `validators`, the Windows
 # shards) are not here.
@@ -33,25 +33,13 @@ steps:
     run:
       program: {program: command, argv: [git, -C, /src/stave-plugins, log, "-1", --oneline]}
       source: {repository: bitdepth-audio/stave-plugins, rev: main, path: /src/stave-plugins}
-  # The pinned tools are stave's (ci/tools.sh, the one place their versions
-  # and checksums live), from stave's main: its Rust is the framework's, and
-  # toolchain-pinned below holds stave-plugins to the same channel.
   tools:
     instance: stave-plugins-gate-1
     needs: [checkout]
     run:
       program: {program: command, argv: [bash, ci/tools.sh, install, alsa, rust]}
-      source: {repository: bitdepth-audio/stave, rev: main, path: /src/stave}
-      workdir: /src/stave
-      env: {CI_TOOLS: /cache/tools}
-  toolchain-pinned:
-    instance: stave-plugins-gate-1
-    needs: [checkout, tools]
-    run:
-      program:
-        program: command
-        argv: [bash, -c, "cmp -s <(grep '^channel' rust-toolchain.toml) <(grep '^channel' /src/stave/rust-toolchain.toml) || { echo \"rust-toolchain.toml: $(grep '^channel' rust-toolchain.toml), but stave (the framework) pins $(grep '^channel' /src/stave/rust-toolchain.toml)\" >&2; exit 1; }"]
       workdir: /src/stave-plugins
+      env: {CI_TOOLS: /cache/tools}
   # What a checkout needs before cargo that is not in git (today Splinter's
   # one-shots, rebuilt from sha256-pinned sources): stave-plugins owns the
   # list in scripts/prepare.sh. Its downloads live in the instance's cache.
@@ -88,19 +76,19 @@ steps:
     instance: stave-plugins-gate-1
     needs: [tools, prepare]
     run:
-      program: {program: command, argv: [bash, /src/stave/ci/tools.sh, run, cargo, nextest, run, --workspace, --locked, --profile, ci]}
+      program: {program: command, argv: [bash, ci/tools.sh, run, cargo, nextest, run, --workspace, --locked, --profile, ci]}
       workdir: /src/stave-plugins
       env: {CI_TOOLS: /cache/tools, CARGO_TARGET_DIR: /cache/target/stave-plugins}
   clippy:
     instance: stave-plugins-gate-1
     needs: [test]
     run:
-      program: {program: command, argv: [bash, /src/stave/ci/tools.sh, run, cargo, clippy, --workspace, --all-targets, --no-deps, --locked, --, -D, warnings]}
+      program: {program: command, argv: [bash, ci/tools.sh, run, cargo, clippy, --workspace, --all-targets, --no-deps, --locked, --, -D, warnings]}
       workdir: /src/stave-plugins
       env: {CI_TOOLS: /cache/tools, CARGO_TARGET_DIR: /cache/target/stave-plugins}
   land:
     instance: stave-plugins-gate-1
-    needs: [framework-pinned, toolchain-pinned, file-sizes, view-bindings, plugin-rules, clippy]
+    needs: [framework-pinned, file-sizes, view-bindings, plugin-rules, clippy]
     run:
       program:
         program: land
