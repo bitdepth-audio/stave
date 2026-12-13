@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# The pinned tools ci/land.yaml needs beyond ctrl's session image (Ubuntu
-# noble, build-essential, clang, pkg-config, python3, git, cargo-nextest;
-# no rustup, no root). The image's own Rust is not used: the gate builds
-# with rust-toolchain.toml's toolchain, installed here.
+# The pinned tools every bitdepth-audio gate needs beyond ctrl's session
+# image (Ubuntu noble, build-essential, clang, pkg-config, python3 with
+# venv, git, cargo-nextest; no rustup, no root), baked into
+# ctrl:image/stave-ci by ci/image/Dockerfile. The session image's own Rust
+# is not used: the gate builds with rust-toolchain.toml's toolchain.
 #
 #   ci/tools.sh install TOOL...   # into $CI_TOOLS, each version once
 #   ci/tools.sh run [--rust VERSION] COMMAND [ARG...]
@@ -14,9 +15,11 @@
 # `cargo +1.86.0` does under rustup).
 #
 # CI_TOOLS is the tool directory, set by the pipeline: a directory in the
-# instance's cache, so a warm instance installs nothing. Each version
-# installs into its own directory, atomically, and is never modified
-# afterwards. Every download is checked against the SHA-256 written here:
+# instance's cache. Each version installs into its own directory,
+# atomically, and is never modified afterwards. CI_TOOLS_BAKED, set by the
+# stave-ci image (ci/image/), is that image's read-only tool directory,
+# built by this script from main's pins: a version found there is used and
+# never installed, so a gate installs only a pin its commit changed. Every download is checked against the SHA-256 written here:
 # upstream's published checksum (GitHub release digests, Kitware's
 # SHA-256.txt, rustup's .sha256, the Ubuntu archive's Packages index at the
 # image's snapshot). Both toolchains come from a checksum-pinned
@@ -54,14 +57,22 @@ CLAP_VALIDATOR_REV=152b9823e992d782c5c1fd33bca0295478b919aa
 VST3SDK_TAG=v3.8.1_build_84
 VST3SDK_REV=3cdf9ca5d1f5b1b21e0a86832aa4abe55607bd96
 
-ALSA="$TOOLS/alsa-$ALSA_VERSION"
-DENY="$TOOLS/cargo-deny-$DENY_VERSION"
-MACHETE="$TOOLS/cargo-machete-$MACHETE_VERSION"
-RUST="$TOOLS/rust-$PINNED-rustup-$RUSTUP_VERSION"
-RUST_MSRV="$TOOLS/rust-$MSRV-rustup-$RUSTUP_VERSION"
-CMAKE="$TOOLS/cmake-$CMAKE_VERSION"
-CLAP_VALIDATOR="$TOOLS/clap-validator-$CLAP_VALIDATOR_TAG"
-VST3SDK="$TOOLS/vst3sdk-$VST3SDK_TAG-cmake-$CMAKE_VERSION"
+# at NAME: where version NAME is: the image's, when it was baked, else CI_TOOLS'.
+at() {
+  if [[ -n "${CI_TOOLS_BAKED:-}" && -f "$CI_TOOLS_BAKED/$1/.installed" ]]; then
+    echo "$CI_TOOLS_BAKED/$1"
+  else
+    echo "$TOOLS/$1"
+  fi
+}
+ALSA=$(at "alsa-$ALSA_VERSION")
+DENY=$(at "cargo-deny-$DENY_VERSION")
+MACHETE=$(at "cargo-machete-$MACHETE_VERSION")
+RUST=$(at "rust-$PINNED-rustup-$RUSTUP_VERSION")
+RUST_MSRV=$(at "rust-$MSRV-rustup-$RUSTUP_VERSION")
+CMAKE=$(at "cmake-$CMAKE_VERSION")
+CLAP_VALIDATOR=$(at "clap-validator-$CLAP_VALIDATOR_TAG")
+VST3SDK=$(at "vst3sdk-$VST3SDK_TAG-cmake-$CMAKE_VERSION")
 
 fetch() { # url sha256 out
   curl -fsSL --retry 3 -o "$3" "$1"

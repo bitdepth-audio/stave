@@ -17,11 +17,18 @@
 # One instance, made for the pipeline and removed after it; its stable
 # name keeps the cache at /cache warm: Cargo's registry, one target
 # directory per step (cargo holds a target directory's lock for a whole
-# build) and the pinned tools of ci/tools.sh under /cache/tools.
+# build), and under /cache/tools only a pin of ci/tools.sh this commit
+# changed: the image, ctrl:image/stave-ci (ci/image/), bakes main's.
+#
+# A landing feeds the `image` queue, which rebuilds that image from main
+# (from BuildKit's cache when no pin changed) and promotes it.
+# Each landing feeds the image queue (ci/image.yaml).
+then:
+  - {queue: "ctrl:queue/bitdepth-audio/image", rev: "$(steps.land.outputs.commit)"}
 instances:
   stave-gate-1:
     kind: container
-    image: {image: "ctrl:image/session", channel: stable}
+    image: {image: "ctrl:image/stave-ci", channel: stable}
     placement: {machine: "ctrl:machine/pc"}
     resources:
       # The PC's ctrl project has 16 GiB beyond ctrl's own instances: a
