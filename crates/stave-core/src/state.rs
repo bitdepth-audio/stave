@@ -257,17 +257,20 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// Parse a chunk and apply it: params into the table (with
-/// `migrations`), unknowns into `store`, the EXTRA payload returned
-/// for the plugin. On error the table is untouched — parsing completes
-/// BEFORE any application, so a corrupt chunk can't half-apply.
-pub fn load(
-    bytes: &[u8],
-    table: &dyn Params,
-    migrations: &Migrations,
-    store: &mut StateStore,
-) -> Result<(LoadReport, Vec<u8>), StateError> {
-    // ---- Parse phase (no side effects) ----
+/// A chunk read but not yet applied: [`parse`] then [`apply`] (or
+/// [`load`], both at once). Parsing has no side effects, so a caller can
+/// decide (claim the processor, say) before anything changes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Parsed {
+    pub plugin_version: u32,
+    params: Vec<(u32, u64)>,
+    /// The plugin's own state (empty when it saved none).
+    pub extra: Vec<u8>,
+    unknown_sections: Vec<(u32, Vec<u8>)>,
+}
+
+/// Read a chunk without applying it.
+pub fn parse(bytes: &[u8]) -> Result<Parsed, StateError> {
     if bytes.len() < 12 {
         return Err(StateError::TooShort);
     }
@@ -317,6 +320,33 @@ pub fn load(
         }
     }
 
+    Ok(Parsed { plugin_version, params, extra, unknown_sections })
+}
+
+/// Parse a chunk and apply it: params into the table (with
+/// `migrations`), unknowns into `store`, the EXTRA payload returned
+/// for the plugin. On error the table is untouched — parsing completes
+/// BEFORE any application, so a corrupt chunk can't half-apply.
+pub fn load(
+    bytes: &[u8],
+    table: &dyn Params,
+    migrations: &Migrations,
+    store: &mut StateStore,
+) -> Result<(LoadReport, Vec<u8>), StateError> {
+    let parsed = parse(bytes)?;
+    Ok(apply(parsed, table, migrations, store))
+}
+
+/// Apply a parsed chunk: params into the table (with `migrations`; those
+/// it omits take their defaults), unknowns into `store`; returns the
+/// report and the plugin's extra state.
+pub fn apply(
+    parsed: Parsed,
+    table: &dyn Params,
+    migrations: &Migrations,
+    store: &mut StateStore,
+) -> (LoadReport, Vec<u8>) {
+    let Parsed { plugin_version, params, extra, unknown_sections } = parsed;
     // ---- Apply phase ----
     store.unknown_params.clear();
     store.unknown_sections = unknown_sections;
@@ -350,7 +380,7 @@ pub fn load(
             report.defaulted += 1;
         }
     }
-    Ok((report, extra))
+    (report, extra)
 }
 
 #[cfg(test)]
