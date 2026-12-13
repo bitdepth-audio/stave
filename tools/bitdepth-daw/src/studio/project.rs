@@ -486,13 +486,17 @@ pub fn set_preview_level(st: &Shared, db: f32) -> Result<(), String> {
 pub fn close(st: &Shared, asked: bool) {
     let mut s = crate::studio::lock(st);
     s.halt();
-    let dirty = s.capture_plugins() || s.project.dirty;
+    // ARA plug-ins' edits (Melodyne's) are part of the unsaved work.
+    let ara = s.capture_ara(false);
+    let dirty = s.capture_plugins() || ara || s.project.dirty;
     if asked || !dirty {
         recovery::clear(&s.dir);
         recovery::unmark(&recovery::marker());
     } else {
         let f = s.session.clone();
-        if let Err(e) = recovery::write(&s.dir, &f) {
+        // Nothing can be shown any more: the work goes to the support
+        // folder if the project's disk will not take it.
+        if let Err(e) = recovery::write_or_fallback(&s.dir, &crate::projects::support(), &f) {
             eprintln!("could not write the recovery journal: {e}");
         }
     }
