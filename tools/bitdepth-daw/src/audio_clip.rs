@@ -73,7 +73,7 @@ pub fn show(
         Vec2::new(2.0 * COLUMN + 16.0, 128.0),
     );
     p.rect_filled(bx, 3.0, PANEL);
-    p.rect_stroke(bx, 3.0, Stroke::new(1.0, LINE));
+    p.rect_stroke(bx, 3.0, Stroke::new(1.0_f32, LINE));
     p.text(
         bx.left_top() + Vec2::new(8.0, 10.0),
         Align2::LEFT_CENTER,
