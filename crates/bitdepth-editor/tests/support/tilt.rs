@@ -9,6 +9,11 @@ use std::sync::OnceLock;
 /// the cargo that built this test, which names the file in its JSON
 /// messages. Where the build directory keeps a dependency's artifacts is
 /// cargo's own business (1.100 moved them out of the test's folder).
+///
+/// It is built in a target directory of its own, never the one this test
+/// was built in: cargo resolves Tilt alone with other features than the
+/// workspace's, and a CI step compiling doctests in that directory at the
+/// same time then found two builds of `stave` (tests/tilt_build.rs).
 pub fn library() -> PathBuf {
     static LIBRARY: OnceLock<PathBuf> = OnceLock::new();
     LIBRARY.get_or_init(build).clone()
@@ -17,12 +22,26 @@ pub fn library() -> PathBuf {
 fn build() -> PathBuf {
     let out = Command::new(env!("CARGO"))
         .current_dir(env!("CARGO_MANIFEST_DIR"))
-        .args(["build", "--locked", "--offline", "--lib", "-p", "stave-tilt-vst3"])
+        .env(
+            "CARGO_TARGET_DIR",
+            Path::new(env!("CARGO_TARGET_TMPDIR")).join("tilt"),
+        )
+        .args([
+            "build",
+            "--locked",
+            "--offline",
+            "--lib",
+            "-p",
+            "stave-tilt-vst3",
+        ])
         .arg("--message-format=json-render-diagnostics")
         .stderr(Stdio::inherit())
         .output()
         .unwrap();
-    assert!(out.status.success(), "cargo could not build stave-tilt-vst3");
+    assert!(
+        out.status.success(),
+        "cargo could not build stave-tilt-vst3"
+    );
     let name = format!(
         "{}stave_tilt_vst3{}",
         std::env::consts::DLL_PREFIX,
