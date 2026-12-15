@@ -10,6 +10,7 @@
 #   scripts/offload.sh auto -- cargo clippy --workspace
 #   STAVE_OFFLOAD_FETCH=target/profile scripts/offload.sh macos -- scripts/profile.sh stage biquad
 #   STAVE_OFFLOAD_CLASS=long scripts/offload.sh linux -- scripts/kani.sh
+#   STAVE_OFFLOAD_COMMIT=origin/main scripts/offload.sh macos -- cargo check -p bitdepth-daw
 #   scripts/offload.sh gc linux [--dry-run]   # remove pre-slot per-name workspaces
 #   scripts/offload.sh stats [HOURS]          # utilisation, waits, run times
 #   scripts/offload.sh reap linux [--dry-run] # stop jobs nobody owns any more
@@ -38,6 +39,14 @@
 # left running there is stopped. STAVE_OFFLOAD_TIMEOUT (seconds, or 30m, 2h)
 # stops the job after that long, saying so, with exit status 124; unset, a
 # job runs as long as it needs.
+#
+# A commit instead of the working tree. STAVE_OFFLOAD_COMMIT=REV sends
+# exactly that commit (from a temporary worktree, removed afterwards) and
+# leaves the checkout alone. Use this, never a hand-made copy, to build a
+# branch on a host: a copy that keeps the sender's mtimes (rsync -a, cp -a)
+# can leave a changed file older than the host's last build, and cargo then
+# links what it built from another branch. scripts/tests/test_offload_sync.py
+# syncs one branch, builds, syncs another and builds.
 #
 # Hosts listed in STAVE_TAR_HOSTS (or any host with STAVE_OFFLOAD_SYNC=tar)
 # get a tarball instead of rsync, with a fresh git index of exactly the files
@@ -216,6 +225,18 @@ NAME="${STAVE_OFFLOAD_NAME:-$(basename "$ROOT")}"
 NAME="${NAME//[^A-Za-z0-9._-]/_}"
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/offload.XXXXXX")"
+# What is sent (and, for `local`, where the command runs): the checkout, or
+# a worktree of STAVE_OFFLOAD_COMMIT. Fetched paths still land in ROOT.
+TREE="$ROOT" WORKTREE=""
+if [[ -n "${STAVE_OFFLOAD_COMMIT:-}" ]]; then
+  REV="$(git -C "$ROOT" rev-parse --verify --quiet "${STAVE_OFFLOAD_COMMIT}^{commit}")" \
+    || { echo "offload: STAVE_OFFLOAD_COMMIT=$STAVE_OFFLOAD_COMMIT is not a commit" >&2; rm -rf "$WORK"; exit 2; }
+  WORKTREE="$WORK/tree"
+  git -C "$ROOT" worktree add -q --detach "$WORKTREE" "$REV" \
+    || { echo "offload: cannot check out $REV" >&2; rm -rf "$WORK"; exit 2; }
+  TREE="$WORKTREE"
+  NAME="$NAME@${REV:0:10}"
+fi
 exec 5<&0   # the command's stdin (background jobs would get /dev/null)
 HOLD_PID="" JOB_PID="" BEAT_PID="" SLOT="" RESULT="" LOGGED=0
 T0="$(date +%s)" T_SLOT="" T_SYNC="" T_END=""
@@ -294,7 +315,9 @@ cleanup() {
   if [[ -n "$JOB_PID" ]]; then kill "$JOB_PID" 2>/dev/null || true; fi
   release
   log_job "$@"
+  if [[ -n "$WORKTREE" ]]; then git -C "$ROOT" worktree remove --force "$WORKTREE" 2> /dev/null || true; fi
   rm -rf "$WORK"
+  if [[ -n "$WORKTREE" ]]; then git -C "$ROOT" worktree prune 2> /dev/null || true; fi
 }
 trap 'cleanup "$@"' EXIT
 trap 'exit 130' INT
@@ -402,8 +425,9 @@ NICE=10
 printf -v CMD '%q ' "$@"
 
 if [[ "$HOST" == local ]]; then
-  # This machine: no sync, this checkout and its own target directory.
-  DIR="$ROOT"
+  # This machine: no sync, this checkout (or the commit's worktree) and its
+  # own target directory.
+  DIR="$TREE"
   RUN="$CMD"
 else
   SYNC="${STAVE_OFFLOAD_SYNC:-rsync}"
@@ -421,9 +445,13 @@ else
     # a git index of exactly those files (no history), so the git-grep tree
     # checks (vocabulary, purity) check the real tree; tag- and
     # history-dependent scripts belong on an rsync host.
-    (cd "$ROOT" && git ls-files -z --cached --others --exclude-standard \
+    # bsdtar (macOS) leaves out its metadata files only when asked; GNU tar
+    # writes none and refuses the flag.
+    NOMETA=()
+    tar --version 2> /dev/null | grep -q bsdtar && NOMETA=(--no-xattrs --no-mac-metadata)
+    (cd "$TREE" && git ls-files -z --cached --others --exclude-standard \
       | perl -0 -ne 'chomp; print "$_\0" if -e $_ || -l $_' \
-      | COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata -czf - --null -T -) > "$WORK/tree.tgz"
+      | COPYFILE_DISABLE=1 tar ${NOMETA[@]+"${NOMETA[@]}"} -czf - --null -T -) > "$WORK/tree.tgz"
     step runner "$HOST" sync "$SLOTDIR" < "$WORK/tree.tgz"
   else
     # Sources only, compared by content (-c, no -t): a file whose bytes did
@@ -436,13 +464,13 @@ else
       --include '/.git/***' \
       --filter=':- .gitignore' \
       --exclude '/target/' --exclude '/.claude/' --exclude '**/refs/' \
-      "$ROOT/" "$HOST:$DIR/"
+      "$TREE/" "$HOST:$DIR/"
     # A git worktree's .git is a file naming a path on this machine; give the
     # host the repository itself (tags and history, for the docs and release
     # scripts) with this worktree's HEAD and index, and point git at it.
-    if [[ -f "$ROOT/.git" ]]; then
-      COMMON="$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir)"
-      GITDIR="$(git -C "$ROOT" rev-parse --path-format=absolute --git-dir)"
+    if [[ -f "$TREE/.git" ]]; then
+      COMMON="$(git -C "$TREE" rev-parse --path-format=absolute --git-common-dir)"
+      GITDIR="$(git -C "$TREE" rev-parse --path-format=absolute --git-dir)"
       step rsync -az --delete --rsync-path='cd && rsync' --exclude '/worktrees/' --exclude '/HEAD' --exclude '/index' "$COMMON/" "$HOST:$SLOTDIR/git/"
       step rsync -a --rsync-path='cd && rsync' "$GITDIR/HEAD" "$GITDIR/index" "$HOST:$SLOTDIR/git/"
       GITENV="GIT_DIR=\$HOME/$SLOTDIR/git GIT_WORK_TREE=\$HOME/$DIR "
