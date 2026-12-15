@@ -1,6 +1,6 @@
 //! Finite state machines, the one way Bloom and stave plugins model
 //! anything with modes: a transport, a plugin's lifecycle, an editor's
-//! interaction, a render job.
+//! interaction, a bounce job.
 //!
 //! ```text
 //! step(&state, &event) ──▶ Ok(Step { next, effects })   a legal move
