@@ -247,7 +247,6 @@ impl<T: FftFloat> Fft<T> {
         self.native.is_some()
     }
 
-
     /// A working buffer for this plan's `_with` transforms (allocates:
     /// make it where the transform is built).
     pub fn scratch(&self) -> FftScratch<T> {
