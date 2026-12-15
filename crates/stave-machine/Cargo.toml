@@ -1,0 +1,12 @@
+[package]
+name = "stave-machine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Finite state machines with typed effects and refusals, and the exhaustive checks that keep them total (shared by Bloom and stave plugins)"
+
+[lints]
+workspace = true

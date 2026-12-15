@@ -10,6 +10,7 @@ exclude = ["tools/bloom-web"]
 members = [
     "crates/stave",
     "crates/stave-alloc-count",
+    "crates/stave-machine",
     "crates/stave-au",
     "crates/stave-au-sys",
     "crates/stave-clap",
@@ -111,6 +112,7 @@ stave-measure = { path = "crates/stave-measure" }
 stave-midi = { path = "crates/stave-midi" }
 stave-model = { path = "crates/stave-model" }
 stave-alloc-count = { path = "crates/stave-alloc-count" }
+stave-machine = { path = "crates/stave-machine" }
 stave-wav = { path = "crates/stave-wav" }
 bitdepth-editor = { path = "crates/bitdepth-editor" }
 thiserror = "2"

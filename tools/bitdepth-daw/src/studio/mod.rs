@@ -13,6 +13,9 @@ mod chat;
 mod clips;
 mod crossfade;
 mod develop;
+mod device_state;
+#[cfg(test)]
+mod device_state_test;
 #[cfg(test)]
 mod edits_test;
 #[cfg(test)]
@@ -47,6 +50,8 @@ pub use chat::{chat_prefs, set_chat_prefs};
 pub use clips::*;
 pub use crossfade::crossfade;
 pub use develop::*;
+use device_state::{DeviceEffect, DeviceEvent, DeviceMachine};
+pub use device_state::{DeviceFailure, DeviceState};
 pub use export::{bounce, cancel_render, export, freeze, freeze_many, job, FROZEN};
 pub use history::{key as gesture, redo, undo};
 pub use inserts::*;
@@ -59,6 +64,7 @@ pub use routing::{
     restore_stereo_output, set_hardware_input, set_plugin_input, setup_drum_outputs,
 };
 pub use scenes::{recall_scene, store_scene};
+use stave_machine::Machine;
 pub use train::{start_training, TrainState, Training};
 
 use std::path::PathBuf;
@@ -143,6 +149,9 @@ pub struct Studio {
     /// The last connection scan's findings.
     scan: Option<ScanSummary>,
     rig: Option<Rig>,
+    /// Whether the device is opening, open or failed (`rig` is also
+    /// away while a render has it, the device still open).
+    device: DeviceState,
     /// The last render (export, bounce or freeze), running or finished.
     job: Option<Arc<crate::export::Job>>,
     error: Option<String>,
@@ -249,6 +258,7 @@ pub struct Snapshot {
     pub activity: Activity,
     pub position: f64,
     pub device: DeviceStatus,
+    pub device_state: DeviceState,
     pub overloads: u64,
     pub folder: String,
     pub tracks: Tracks,
@@ -363,6 +373,7 @@ impl Studio {
             capture_state: CaptureState::default(),
             scan: None,
             rig: None,
+            device: DeviceState::Opening,
             job: None,
             error: None,
             project: project::Project::default(),
@@ -621,10 +632,18 @@ impl Studio {
         if !self.activity.is_idle() {
             self.halt();
         }
+        self.device_event(DeviceEvent::Reopen);
         if let Some(rig) = self.rig.as_mut() {
-            if let Err(e) = rig.switch(&self.prefs.device) {
+            let switched = rig.switch(&self.prefs.device);
+            // A refused switch can leave the old device running.
+            let status = rig.status().clone();
+            self.device_event(match status.problem {
+                None => DeviceEvent::Opened { rig: status.output },
+                Some(p) => DeviceEvent::CouldNotOpen(p),
+            });
+            if let Err(e) = switched {
                 self.error = Some(format!("could not switch audio devices: {e}"));
-            } else if let Some(input_off) = rig.status().input_problem.clone() {
+            } else if let Some(input_off) = status.input_problem {
                 self.error = Some(input_off);
             }
             self.rebuild();
@@ -632,12 +651,41 @@ impl Studio {
         }
         match Rig::open(&self.prefs.device) {
             Ok(rig) => self.attach(rig),
-            Err(e) => self.error = Some(format!("could not open the audio device: {e}")),
+            Err(e) => self.device_event(DeviceEvent::CouldNotOpen(e)),
+        }
+    }
+
+    /// Move the device machine. Entering a failure makes it the error;
+    /// leaving one clears it if it is still the error shown.
+    fn device_event(&mut self, event: DeviceEvent) {
+        let step = match DeviceMachine::step(&self.device, &event) {
+            Ok(step) => step,
+            Err(refused) => {
+                self.error = Some(refused.to_string());
+                return;
+            }
+        };
+        if let DeviceState::Failed { reason } = &self.device {
+            if self.error.as_deref() == Some(reason.text(MACOS).as_str()) {
+                self.error = None;
+            }
+        }
+        if let DeviceState::Failed { reason } = &step.next {
+            self.error = Some(reason.text(MACOS));
+        }
+        self.device = step.next;
+        for effect in step.effects {
+            match effect {
+                DeviceEffect::Notify => self.notify(),
+            }
         }
     }
 
     /// Start playing the session on a newly opened rig.
     fn attach(&mut self, rig: Rig) {
+        self.device_event(DeviceEvent::Opened {
+            rig: rig.status().output.clone(),
+        });
         self.notify();
         self.rig = Some(rig);
         self.error = self.launch_problem.take();
@@ -839,8 +887,11 @@ pub fn poll(st: &Shared) {
                 s.commit_take(finished);
             }
         }
-        if let Some(p) = s.rig.as_ref().and_then(|r| r.status().problem.clone()) {
-            s.error = Some(p);
+        if let Some(status) = s.rig.as_ref().map(|r| r.status().clone()) {
+            s.device_event(match status.problem {
+                None => DeviceEvent::Opened { rig: status.output },
+                Some(p) => DeviceEvent::Lost(p),
+            });
         }
         s.rebuild();
         s.notify();
@@ -897,6 +948,7 @@ pub fn snapshot(st: &Shared) -> Snapshot {
         activity: s.activity,
         position,
         device,
+        device_state: s.device.clone(),
         overloads,
         folder: s.dir.display().to_string(),
         tracks: s.session.tracks.clone(),
@@ -1319,7 +1371,7 @@ pub fn load(buffer_frames: Option<u32>, project: Option<PathBuf>) -> Result<Shar
     };
     let fresh = file.tracks.is_empty() && file.next <= 1;
     let mut s = Studio::empty(dir);
-    // Shown once the device is open (until then the window says it is waiting for it).
+    // Shown once the device is open (until then the window says it is opening).
     s.launch_problem = project_problem.or(prefs_problem);
     s.adopt(file);
     s.prefs = prefs;
@@ -1344,30 +1396,15 @@ pub fn load(buffer_frames: Option<u32>, project: Option<PathBuf>) -> Result<Shar
     Ok(st)
 }
 
-/// What the window says while the device opens. macOS holds the first
-/// open until its microphone prompt is answered.
-#[cfg(not(target_arch = "wasm32"))]
-const WAITING_FOR_DEVICE: &str = if cfg!(target_os = "macos") {
-    "waiting for the audio device (if macOS asks, allow Bitdepth to use the microphone)"
-} else {
-    "waiting for the audio device"
-};
-
-/// What to add to a failed open's error where the platform has a usual
-/// cause: on macOS the open fails if the microphone prompt was refused.
-#[cfg(not(target_arch = "wasm32"))]
-const OPEN_FAILED_HINT: &str = if cfg!(target_os = "macos") {
-    " (allow Bitdepth in System Settings → Privacy & Security → Microphone)"
-} else {
-    ""
-};
+/// Whether the platform's notices and hints are macOS's.
+const MACOS: bool = cfg!(target_os = "macos");
 
 /// Open the device on its own thread, retrying until it opens, and the
 /// window and API stay up meanwhile. If it opens without the chosen
 /// input (which cannot run at the output's rate), the window says so.
 #[cfg(not(target_arch = "wasm32"))]
 fn open_in_background(st: Shared, choice: crate::prefs::DeviceChoice) -> Result<(), String> {
-    lock(&st).error = Some(WAITING_FOR_DEVICE.into());
+    lock(&st).device_event(DeviceEvent::Reopen);
     std::thread::Builder::new()
         .name("bitdepth-open-device".into())
         .spawn(move || loop {
@@ -1387,14 +1424,7 @@ fn open_in_background(st: Shared, choice: crate::prefs::DeviceChoice) -> Result<
                     }
                     return;
                 }
-                Err(e) => {
-                    let message =
-                        format!("could not open the audio device, retrying: {e}{OPEN_FAILED_HINT}");
-                    if s.error.as_ref() != Some(&message) {
-                        s.error = Some(message);
-                        s.notify();
-                    }
-                }
+                Err(e) => s.device_event(DeviceEvent::CouldNotOpen(e)),
             }
             drop(s);
             std::thread::sleep(Duration::from_secs(3));

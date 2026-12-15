@@ -30,6 +30,7 @@ required-features = ["sd3-native-tests"]
 
 [dependencies]
 stave-dsp = { path = "../../crates/stave-dsp" }
+stave-machine = { workspace = true }
 stave-measure = { path = "../../crates/stave-measure" }
 stave-wav = { path = "../../crates/stave-wav" }
 serde = { version = "1", features = ["derive", "rc"] }

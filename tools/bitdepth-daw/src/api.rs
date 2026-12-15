@@ -61,10 +61,18 @@ pub fn serve(st: &Shared, listener: TcpListener) -> Result<String, String> {
 
 fn state_json(st: &Shared) -> String {
     let s = snapshot(st);
+    let failure = match &s.device_state {
+        DeviceState::Failed { reason } => Some(reason),
+        DeviceState::Opening | DeviceState::Open { .. } => None,
+    };
     serde_json::json!({
         "busy": s.activity.as_str(),
         "position": s.position,
         "device": {
+            "state": s.device_state.as_str(),
+            // Why it failed, and what to try where the platform has a usual cause.
+            "reason": failure.map(DeviceFailure::reason),
+            "hint": failure.and_then(|f| f.hint(cfg!(target_os = "macos"))),
             "input": s.device.input, "output": s.device.output,
             "sample_rate": s.device.sample_rate, "buffer_frames": s.device.buffer_frames,
             "input_channels": s.device.input_channels, "output_channels": s.device.output_channels,

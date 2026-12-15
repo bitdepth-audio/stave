@@ -255,6 +255,7 @@ fn the_mixer_draws_as_kept() {
             rec_db: -30.0,
             meters: &meters,
             flash: Some("a refused action"),
+            notice: None,
             keys: &keys,
         };
         frame(&ctx, [960.0, 560.0], time, events, |ui| {

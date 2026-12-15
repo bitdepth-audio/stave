@@ -415,6 +415,8 @@ impl eframe::App for Studio {
             rec_db,
             meters: &m,
             flash: self.flash.as_deref(),
+            notice: (s.device_state == studio::DeviceState::Opening)
+                .then(|| studio::DeviceState::opening_notice(cfg!(target_os = "macos"))),
             keys: &self.keys,
         };
         // Drag the mixer's top edge to resize it (only the bar shows when every section is closed).

@@ -110,6 +110,8 @@ pub struct Ctx<'a> {
     /// Engine meters (post-fader peaks since the last frame).
     pub meters: &'a Meters,
     pub flash: Option<&'a str>,
+    /// A state worth saying that is not an error (the device opening).
+    pub notice: Option<&'a str>,
     pub keys: &'a Keymap,
 }
 
@@ -312,11 +314,15 @@ impl Mixer {
                 }
             }
         }
-        if let Some(e) = failed.as_deref().or(cx.flash) {
+        let said = match failed.as_deref().or(cx.flash) {
+            Some(e) => Some((e, RED)),
+            None => cx.notice.map(|n| (n, DIM)),
+        };
+        if let Some((e, ink)) = said {
             let free = r.available_rect_before_wrap();
             if free.width() > 24.0 {
                 let mut b = ui.child_ui(free, Layout::left_to_right(Align::Center));
-                b.add(egui::Label::new(RichText::new(e).color(RED)).truncate(true))
+                b.add(egui::Label::new(RichText::new(e).color(ink)).truncate(true))
                     .on_hover_text(e);
             }
         }
@@ -421,6 +427,7 @@ mod tests {
                         rec_db: -60.0,
                         meters: &crate::studio::meters(&st),
                         flash: None,
+                        notice: None,
                         keys: &keys,
                     };
                     said = mixer.show(ui, &s, &st, &cx);
