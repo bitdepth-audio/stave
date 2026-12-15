@@ -24,7 +24,10 @@ A thread states an outcome and a "done when". Own it through landing on
 - **macOS-only paths.** Workers are Linux. Code behind `cfg(target_os =
   "macos")` (Core Audio, Audio Units, the app bundle) can't be run here:
   keep the logic in portable, tested functions and say on the thread what
-  still needs checking on a Mac.
+  still needs checking on a Mac. To build a branch on the mini, use
+  `STAVE_OFFLOAD_COMMIT=<rev> scripts/offload.sh macos -- …`, never a
+  hand-made `rsync -a` copy: kept mtimes let cargo link crates built from
+  another branch.
 - **Three repositories.** stave (framework and Bloom) is at `/src/stave`;
   bitdepth-audio/stave-plugins (the instruments and effects) is at
   `/src/stave-plugins`; bitdepth-audio/bitdepth.audio (the website, GitHub
