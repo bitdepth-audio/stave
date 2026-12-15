@@ -506,10 +506,15 @@ mod tests {
                 assert_eq!(by.as_deref(), Some("bitdepth-crash-report"));
                 assert_eq!(report.thread, "audio");
                 assert_eq!(report.message, "index out of bounds");
+                // Rust 1.100 names an inherent method `<Type>::method`,
+                // 1.96 (the image's cargo, which the checks step runs)
+                // `Type::method`.
+                let named = [
+                    "<bitdepth_daw::crash::Caught>::here",
+                    "bitdepth_daw::crash::Caught::here",
+                ];
                 assert!(
-                    report
-                        .backtrace
-                        .contains("<bitdepth_daw::crash::Caught>::here"),
+                    named.iter().any(|name| report.backtrace.contains(name)),
                     "the frames are the panicking thread's, named:\n{}",
                     report.backtrace
                 );
