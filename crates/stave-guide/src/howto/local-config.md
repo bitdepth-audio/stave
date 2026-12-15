@@ -24,6 +24,7 @@ one says which, and how to set it.
 | `STAVE_AUTO_MIN_FREE_GB` | `scripts/offload.sh auto` | free disk below which `local` leaves the pool (default 30) |
 | `STAVE_LINUX_SLOTS`, `STAVE_MACOS_SLOTS`, `STAVE_LOCAL_SLOTS` | `scripts/offload.sh` | build slots on that host: jobs it runs at once (default a quarter of its cores, at least 1; local 1) |
 | `STAVE_OFFLOAD_LONG_SLOT` | `scripts/offload.sh` | 1 (default): a build host keeps a separate slot for `long` jobs; 0: they take a build slot |
+| `STAVE_OFFLOAD_COMMIT` | `scripts/offload.sh` | send this commit (a branch, tag or hash) instead of the working tree; usually set per command |
 | `STAVE_OFFLOAD_TIMEOUT` | `scripts/offload.sh` | stop a job after this long (seconds, or `30m`, `2h`); unset, no limit |
 | `STAVE_OFFLOAD_EVENTS` | `scripts/offload.sh` | a command fed one JSON line (`job.started` / `job.heartbeat` / `job.finished`, with host, slot, outcome) per job event, e.g. a dashboard's ingest; unset, none |
 | `STAVE_OFFLOAD_HEARTBEAT` | `scripts/offload.sh` | seconds between `job.heartbeat` events while a job holds its slot (default 60; 0: none) |
@@ -47,7 +48,16 @@ can hand heavy builds to a faster machine:
 scripts/offload.sh linux -- cargo nextest run -p stave-dsp
 scripts/offload.sh macos -- scripts/gates.sh
 scripts/offload.sh auto -- cargo nextest run   # a free slot on any host, least loaded first
+STAVE_OFFLOAD_COMMIT=my-branch scripts/offload.sh macos -- cargo check -p bitdepth-daw
 ```
+
+`STAVE_OFFLOAD_COMMIT` sends a commit instead of the working tree (from a
+temporary worktree; the checkout is left alone). Build a branch on another
+machine this way, never by copying the tree there by hand: a copy that
+keeps mtimes (`rsync -a`, `cp -a`) can leave a changed file older than the
+host's last build, and cargo then links the crate it built from another
+branch. offload.sh syncs by content, so a changed file is always newer than
+any build.
 
 The host needs rustup, `cargo-nextest` and perl (every Linux and macOS has
 it); the pinned toolchain installs itself. Nothing else is installed: the
