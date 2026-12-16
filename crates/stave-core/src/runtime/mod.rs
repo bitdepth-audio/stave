@@ -1290,7 +1290,7 @@ mod tests {
         // SAFETY: `input` and `output` each hold 12 frames.
         unsafe {
             gate.feed(true, &ins, 12);
-            gate.mix(true, &outs, 12);
+            gate.mix(true, &outs, &[], 12);
         }
         assert_eq!(output[8..], [0.0; 4], "no wet audio leaks past ring_len");
     }
@@ -1305,7 +1305,7 @@ mod tests {
         // SAFETY: buffers hold 4 frames.
         unsafe {
             gate.feed(false, &[in0.as_mut_ptr()], 4);
-            gate.mix(false, &[out0.as_mut_ptr()], 4);
+            gate.mix(false, &[out0.as_mut_ptr()], &[], 4);
         }
         assert_eq!(out0, [10.0; 4]);
         let mut in1 = [3.0f32; 4];
@@ -1313,7 +1313,7 @@ mod tests {
         // SAFETY: buffers hold 4 frames.
         unsafe {
             gate.feed(true, &[in1.as_mut_ptr()], 4);
-            gate.mix(true, &[out1.as_mut_ptr()], 4);
+            gate.mix(true, &[out1.as_mut_ptr()], &[], 4);
         }
         // Crossfade moved toward dry (3.0) without glitching to 0.
         assert!(out1[3] < 20.0 && out1[3] > 2.9, "got {}", out1[3]);
@@ -1323,7 +1323,7 @@ mod tests {
         // SAFETY: buffers hold 8 frames.
         unsafe {
             gate.feed(true, &[in2.as_mut_ptr()], 8);
-            gate.mix(true, &[out2.as_mut_ptr()], 8);
+            gate.mix(true, &[out2.as_mut_ptr()], &[], 8);
         }
         assert!((out2[7] - 3.0).abs() < 1e-6);
     }
