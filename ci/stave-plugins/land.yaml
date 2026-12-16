@@ -25,7 +25,8 @@ instances:
     resources:
       requests: {cpuMillis: 8000, memoryBytes: 8589934592, diskBytes: 32212254720}
       limits: {cpuMillis: 8000, memoryBytes: 12884901888, diskBytes: 32212254720, processes: 20000}
-    priority: batch
+    # pinned: a landing gate; equal-class gates wait their turn instead of preempting each other (ctrl m-7e381c9a)
+    priority: gate
     isolation: {idmap: isolated, nesting: false, privileged: false}
 steps:
   checkout:
