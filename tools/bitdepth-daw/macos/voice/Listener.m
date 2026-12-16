@@ -1,78 +1,166 @@
+// Bitdepth Voice: a menu-bar companion that hears requests for Bloom on the
+// Mac's own microphone (Apple Speech, on device) and hands each one to
+// actions.py: a few phrases run at once; anything else goes to Bloom's chat.
+//
+// Two ways to listen (the menu switches, and remembers):
+//   Push to talk (default): hold Right Option, speak, let go. Nothing is
+//     heard otherwise, so music and singing while recording never fire.
+//   Hands-free: always listening, an utterance ends after a pause; the chat
+//     only gets phrases that start with "Bloom" or "Bitdepth".
 #import <Cocoa/Cocoa.h>
 #import <AVFoundation/AVFoundation.h>
 #import <Speech/Speech.h>
 #import <CoreMedia/CoreMedia.h>
 #import <QuartzCore/QuartzCore.h>
+#import "Hotkey.h"
 
 static NSArray *phrases(void) { return @[@"pull up the tuner", @"show tuner", @"switch to Halo", @"switch to Anvil", @"select Vocal", @"Anvil down three dB", @"set Anvil to minus fifteen", @"vocals down two", @"quick mixdown"]; }
 static NSString *logPath(void) { return [NSTemporaryDirectory() stringByAppendingPathComponent:@"bitdepth-voice-status.json"]; }
+static NSString *const ModeKey = @"handsFree";
+/// A tap shorter than this is a slip of the finger, not a request.
+static const CFTimeInterval MinHold = 0.3;
+typedef NS_ENUM(NSInteger, Shown) { ShownIdle, ShownListening, ShownWorking };
+
 @interface Listener : NSObject <NSApplicationDelegate, AVCaptureAudioDataOutputSampleBufferDelegate>
 @end
 @implementation Listener {
     NSStatusItem *item;
-    NSMenuItem *statusItem, *lastAction;
+    NSMenuItem *statusItem, *lastAction, *pushItem, *freeItem, *talkItem;
+    Hotkey *hotkey;
     SFSpeechRecognizer *speech;
     SFSpeechAudioBufferRecognitionRequest *request;
     SFSpeechRecognitionTask *task;
     AVCaptureSession *capture;
     dispatch_queue_t samples, actions;
     NSInteger generation;
-    BOOL receivedAudio, ending;
-    CFTimeInterval lastVoice, partialTime, began;
+    // handsFree is the mode; the rest belong to the samples queue.
+    BOOL handsFree, ready, receivedAudio, ending, pushRequest;
+    BOOL talking; // main queue: push to talk is held (or Talk now is on)
+    CFTimeInterval lastVoice, partialTime, began, pressed;
     NSString *transcript, *mic, *status, *last, *testFile;
 }
+
+#pragma mark Menu bar
+
 - (void)report:(NSString *)message {
     dispatch_async(dispatch_get_main_queue(), ^{
         self->status = message;
         self->statusItem.title = message;
-        self->item.button.title = [message hasPrefix:@"Listening"] ? @"◉ Voice" : @"○ Voice";
         self->item.button.toolTip = message;
-        NSDictionary *d=@{@"status":message,@"last":self->last?:@"",@"pid":@(NSProcessInfo.processInfo.processIdentifier),@"time":@([NSDate date].timeIntervalSince1970)};
+        NSDictionary *d=@{@"status":message,@"last":self->last?:@"",@"handsFree":@(self->handsFree),@"pid":@(NSProcessInfo.processInfo.processIdentifier),@"time":@([NSDate date].timeIntervalSince1970)};
         [[NSJSONSerialization dataWithJSONObject:d options:0 error:nil] writeToFile:logPath() atomically:YES];
     });
 }
-- (void)runPhrase:(NSString *)phrase ended:(CFTimeInterval)ended {
-    dispatch_async(actions,^{
-        NSTask *child=[NSTask new]; child.executableURL=[NSURL fileURLWithPath:@"/usr/bin/python3"];
-        child.arguments=@[[NSBundle.mainBundle pathForResource:@"actions" ofType:@"py"],phrase];
-        NSPipe *p=[NSPipe pipe]; child.standardOutput=p; child.standardError=p;
-        NSError *err=nil;
-        if (![child launchAndReturnError:&err]) { [self report:err.localizedDescription]; return; }
-        NSData *data=[p.fileHandleForReading readDataToEndOfFile]; [child waitUntilExit];
-        NSString *message=[[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-        if (message.length) dispatch_async(dispatch_get_main_queue(),^{
-            self->last = [NSString stringWithFormat:@"%@  ·  %.0f ms since speech ended",message,1000*(CACurrentMediaTime()-ended)];
-            self->lastAction.title=self->last; [self report:self->status?:@"Listening"];
-        });
+/// The menu-bar title: ○ waiting for the hotkey, ◉ hands-free listening,
+/// ● hearing you, ◐ working on what was heard.
+- (void)show:(Shown)s {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        // A request finishing while the key is down again: still listening.
+        Shown s2 = s==ShownIdle && self->talking ? ShownListening : s;
+        NSString *t = s2==ShownListening ? @"● Listening" : s2==ShownWorking ? @"◐ Voice" : self->handsFree ? @"◉ Voice" : @"○ Voice";
+        self->item.button.title = t;
+        self->talkItem.title = s2==ShownListening && !self->handsFree ? @"Stop and Send" : @"Talk Now";
+        self->talkItem.enabled = !self->handsFree;
     });
 }
-- (void)listen {
-    generation++; NSInteger gen=generation; ending=NO; began=CACurrentMediaTime(); lastVoice=began; partialTime=0; transcript=nil;
+- (void)setMode:(BOOL)free {
+    handsFree = free;
+    [NSUserDefaults.standardUserDefaults setBool:free forKey:ModeKey];
+    pushItem.state = free ? NSControlStateValueOff : NSControlStateValueOn;
+    freeItem.state = free ? NSControlStateValueOn : NSControlStateValueOff;
+    talking = NO;
+    dispatch_async(samples, ^{
+        [self cancelRequest];
+        if (!self->ready) return;
+        if (free) [self listen];
+        [self show:ShownIdle];
+        [self report:free ? [@"Listening on " stringByAppendingString:self->mic] : [NSString stringWithFormat:@"Hold Right Option to talk (%@)", self->mic]];
+    });
+}
+- (void)choosePush:(id)sender { [self setMode:NO]; }
+- (void)chooseFree:(id)sender { [self setMode:YES]; }
+- (void)talkNow:(id)sender { [self talk:!talking]; }
+
+#pragma mark Push to talk
+
+- (void)talk:(BOOL)down {
+    if (handsFree || down == talking) return;
+    talking = down;
+    CFTimeInterval now = CACurrentMediaTime();
+    if (down) pressed = now;
+    CFTimeInterval held = now - pressed;
+    if (down) [self show:ShownListening];
+    dispatch_async(samples, ^{
+        if (!self->ready) { [self show:ShownIdle]; return; }
+        if (down) { [self cancelRequest]; [self startRequest:YES]; return; }
+        if (!self->request || !self->pushRequest || self->ending) return;
+        if (held < MinHold) { [self cancelRequest]; [self show:ShownIdle]; return; }
+        self->ending = YES; [self->request endAudio];
+        [self show:ShownWorking];
+    });
+}
+
+#pragma mark Recognition (samples queue)
+
+- (void)cancelRequest {
+    generation++;
+    [task cancel]; task = nil; request = nil; ending = NO;
+}
+- (void)runPhrase:(NSString *)phrase ended:(CFTimeInterval)ended push:(BOOL)push {
+    dispatch_async(actions,^{
+        NSTask *child=[NSTask new]; child.executableURL=[NSURL fileURLWithPath:@"/usr/bin/python3"];
+        child.arguments=@[[NSBundle.mainBundle pathForResource:@"actions" ofType:@"py"],push?@"--push-to-talk":@"--hands-free",phrase];
+        NSPipe *p=[NSPipe pipe]; child.standardOutput=p; child.standardError=p;
+        NSError *err=nil;
+        if (![child launchAndReturnError:&err]) { [self report:err.localizedDescription]; [self show:ShownIdle]; return; }
+        NSData *data=[p.fileHandleForReading readDataToEndOfFile]; [child waitUntilExit];
+        NSString *message=[[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        if (push && !message.length) message=[@"Nothing to do for: " stringByAppendingString:phrase];
+        if (message.length) dispatch_async(dispatch_get_main_queue(),^{
+            self->last = [NSString stringWithFormat:@"%@  ·  %.0f ms since speech ended",message,1000*(CACurrentMediaTime()-ended)];
+            self->lastAction.title=self->last; [self report:self->status?:@"Ready"];
+        });
+        [self show:ShownIdle];
+    });
+}
+/// Hands-free: one utterance, then the next.
+- (void)listen { [self startRequest:NO]; }
+- (void)startRequest:(BOOL)push {
+    generation++; NSInteger gen=generation; ending=NO; began=CACurrentMediaTime(); lastVoice=began; partialTime=0; transcript=nil; pushRequest=push;
     request=[SFSpeechAudioBufferRecognitionRequest new]; request.requiresOnDeviceRecognition=YES;
-    request.shouldReportPartialResults=YES; request.taskHint=SFSpeechRecognitionTaskHintConfirmation; request.contextualStrings=phrases();
+    request.shouldReportPartialResults=YES; request.contextualStrings=phrases();
+    // A held key may carry a whole request; hands-free listens for short commands.
+    request.taskHint=push?SFSpeechRecognitionTaskHintDictation:SFSpeechRecognitionTaskHintConfirmation;
     __weak Listener *owner=self;
     task=[speech recognitionTaskWithRequest:request resultHandler:^(SFSpeechRecognitionResult *r,NSError *e){
         Listener *self=owner; if (!self) return;
         dispatch_async(self->samples,^{
             if(gen!=self->generation)return;
             if(r) { self->transcript=r.bestTranscription.formattedString; self->partialTime=CACurrentMediaTime(); }
-            if(r.isFinal || e) {
-                NSString *phrase=r.isFinal ? self->transcript : nil; CFTimeInterval ended=self->lastVoice;
-                self->generation++; self->request=nil; self->task=nil;
-                if(phrase.length) [self runPhrase:phrase ended:ended];
-                BOOL noSpeech=e && (e.code==1110 || e.code==203 || e.code==216 || e.code==301);
-                if(e && !noSpeech)[self report:[NSString stringWithFormat:@"Speech engine: %@",e.localizedDescription]];
-                NSInteger token=self->generation;
-                dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(e && !noSpeech?2.0:0.01)*NSEC_PER_SEC),self->samples,^{if(self->generation==token)[self listen];});
-            }
+            if(!(r.isFinal || e)) return;
+            // Push to talk: what was heard before an error still counts.
+            NSString *phrase=(r.isFinal || push) ? self->transcript : nil; CFTimeInterval ended=self->lastVoice;
+            self->generation++; self->request=nil; self->task=nil;
+            BOOL noSpeech=e && (e.code==1110 || e.code==203 || e.code==216 || e.code==301);
+            if(phrase.length) [self runPhrase:phrase ended:ended push:push];
+            else if(push) { [self report:@"Didn't catch that: hold Right Option while you speak"]; [self show:ShownIdle]; }
+            if(e && !noSpeech)[self report:[NSString stringWithFormat:@"Speech engine: %@",e.localizedDescription]];
+            if(push || !self->handsFree) return;
+            NSInteger token=self->generation;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(e && !noSpeech?2.0:0.01)*NSEC_PER_SEC),self->samples,^{if(self->generation==token && self->handsFree)[self listen];});
         });
     }];
 }
 - (void)captureOutput:(AVCaptureOutput *)out didOutputSampleBuffer:(CMSampleBufferRef)buffer fromConnection:(AVCaptureConnection *)connection {
+    CFTimeInterval now=CACurrentMediaTime();
+    if (!receivedAudio) {
+        receivedAudio=YES; ready=YES;
+        [self report:handsFree ? [@"Listening on " stringByAppendingString:mic] : [NSString stringWithFormat:@"Hold Right Option to talk (%@)", mic]];
+        if (handsFree) [self listen];
+        [self show:ShownIdle];
+    }
     if (!request || ending) return;
     [request appendAudioSampleBuffer:buffer];
-    CFTimeInterval now=CACurrentMediaTime();
-    if (!receivedAudio) {receivedAudio=YES; [self report:[@"Listening on " stringByAppendingString:mic]];}
     CMBlockBufferRef block=CMSampleBufferGetDataBuffer(buffer);
     size_t length=0,total=0; char *bytes=NULL;
     if (block && CMBlockBufferGetDataPointer(block,0,&length,&total,&bytes)==kCMBlockBufferNoErr) {
@@ -80,13 +168,18 @@ static NSString *logPath(void) { return [NSTemporaryDirectory() stringByAppendin
         for(size_t i=0;i<n;i+=4){float x=v[i]/32768.f;energy+=x*x;}
         if(n && energy*4/n>0.00006f) lastVoice=now;
     }
-    if ((transcript.length && now-lastVoice>0.6 && now-partialTime>0.26) || now-began>53) {
+    // Hands-free ends an utterance at a pause; push to talk when the key is let go.
+    BOOL paused=!pushRequest && transcript.length && now-lastVoice>0.6 && now-partialTime>0.26;
+    if (paused || now-began>53) {
         ending=YES; [request endAudio];
+        // At the time limit, push to talk sends what it has; the key's release then does nothing.
+        if (pushRequest) dispatch_async(dispatch_get_main_queue(), ^{ self->talking=NO; [self show:ShownWorking]; });
     }
 }
+
+#pragma mark Setup
+
 - (void)startCapture {
-    samples=dispatch_queue_create("audio.bitdepth.voice.samples",DISPATCH_QUEUE_SERIAL);
-    actions=dispatch_queue_create("audio.bitdepth.voice.actions",DISPATCH_QUEUE_SERIAL);
     dispatch_async(samples,^{
         AVCaptureDevice *input=nil;
         for(AVCaptureDevice *d in [AVCaptureDevice devicesWithMediaType:AVMediaTypeAudio]) {
@@ -106,7 +199,7 @@ static NSString *logPath(void) { return [NSTemporaryDirectory() stringByAppendin
         o.audioSettings=@{AVFormatIDKey:@(kAudioFormatLinearPCM),AVLinearPCMBitDepthKey:@16,AVLinearPCMIsFloatKey:@NO,AVLinearPCMIsBigEndianKey:@NO,AVNumberOfChannelsKey:@1,AVSampleRateKey:@16000};
         [o setSampleBufferDelegate:self queue:self->samples];
         if(![self->capture canAddOutput:o]){[self report:@"Microphone capture unavailable"];return;}
-        [self->capture addOutput:o]; [self listen]; [self->capture startRunning];
+        [self->capture addOutput:o]; [self->capture startRunning];
     });
 }
 - (void)authorized {
@@ -124,13 +217,30 @@ static NSString *logPath(void) { return [NSTemporaryDirectory() stringByAppendin
         if(ok)[self startCapture]; else [self report:@"Microphone permission is required in System Settings"];
     }];
 }
+- (NSMenuItem *)add:(NSMenu *)menu title:(NSString *)title action:(SEL)action {
+    NSMenuItem *m=[menu addItemWithTitle:title action:action keyEquivalent:@""]; m.target=self; return m;
+}
 - (void)applicationDidFinishLaunching:(NSNotification *)note {
+    samples=dispatch_queue_create("audio.bitdepth.voice.samples",DISPATCH_QUEUE_SERIAL);
+    actions=dispatch_queue_create("audio.bitdepth.voice.actions",DISPATCH_QUEUE_SERIAL);
     item=[NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength]; item.button.title=@"○ Voice";
-    NSMenu *menu=[NSMenu new];statusItem=[menu addItemWithTitle:@"Starting" action:nil keyEquivalent:@""];
-    lastAction=[menu addItemWithTitle:@"Ready for a command" action:nil keyEquivalent:@""];
+    NSMenu *menu=[NSMenu new]; menu.autoenablesItems=NO;
+    statusItem=[menu addItemWithTitle:@"Starting" action:nil keyEquivalent:@""];
+    lastAction=[menu addItemWithTitle:@"Ready for a request" action:nil keyEquivalent:@""];
     [menu addItem:[NSMenuItem separatorItem]];
-    for(NSString *phrase in phrases())[menu addItemWithTitle:phrase action:nil keyEquivalent:@""];
+    pushItem=[self add:menu title:@"Push to Talk: Hold Right Option" action:@selector(choosePush:)];
+    freeItem=[self add:menu title:@"Hands-Free: Start with “Bloom…”" action:@selector(chooseFree:)];
+    talkItem=[self add:menu title:@"Talk Now" action:@selector(talkNow:)];
+    [menu addItem:[NSMenuItem separatorItem]];
+    [menu addItemWithTitle:@"Instant commands (anything else goes to Bloom's chat):" action:nil keyEquivalent:@""].enabled=NO;
+    for(NSString *phrase in phrases())[menu addItemWithTitle:phrase action:nil keyEquivalent:@""].enabled=NO;
+    [menu addItem:[NSMenuItem separatorItem]];
     [menu addItemWithTitle:@"Quit Bitdepth Voice" action:@selector(terminate:) keyEquivalent:@"q"];item.menu=menu;
+    handsFree=[NSUserDefaults.standardUserDefaults boolForKey:ModeKey];
+    pushItem.state=handsFree?NSControlStateValueOff:NSControlStateValueOn; freeItem.state=handsFree?NSControlStateValueOn:NSControlStateValueOff;
+    [self show:ShownIdle];
+    __weak Listener *owner=self;
+    hotkey=[[Hotkey alloc] initWithHandler:^(BOOL down){ [owner talk:down]; }];
     NSArray *args=NSProcessInfo.processInfo.arguments;
     if(args.count==3 && [args[1] isEqual:@"--transcribe"])testFile=args[2];
     [self report:@"Waiting for speech recognition permission"];

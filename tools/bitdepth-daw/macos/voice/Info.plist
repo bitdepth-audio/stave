@@ -13,14 +13,14 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.0</string>
+	<string>1.1</string>
 	<key>CFBundleVersion</key>
-	<string>1</string>
+	<string>2</string>
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Hear your hands-free Bitdepth production commands on the voice microphone.</string>
+	<string>Hear what you ask Bloom while you hold Right Option (or hands-free, when you choose it).</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Recognize short Bitdepth commands locally on this Mac.</string>
+	<string>Turn what you ask Bloom into text, on this Mac.</string>
 </dict>
 </plist>
