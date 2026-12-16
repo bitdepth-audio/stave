@@ -53,7 +53,7 @@
 //!
 //! | Tap | Value |
 //! |---|---|
-//! | `iterations` | mean Newton iterations per sample (sweeps, under the scattering iterative method) |
+//! | `iterations` | mean Newton iterations per sample |
 //! | `peak_iterations` | the most one sample took |
 //! | `capped` | samples whose solve ended at its cap unconverged — anything but 0 is a defect |
 //! | `continuations` | samples whose warm start failed and fell back to continuation |

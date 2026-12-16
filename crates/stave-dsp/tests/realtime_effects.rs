@@ -1,20 +1,18 @@
-//! Realtime safety of the delays, reverbs, dynamics, crossovers, formant
-//! filters, resonators, the plate, the rotary speaker, the loudspeaker
-//! driver, the cabinet stages and the instruments: after `prepare`,
-//! `tick`, setters that are documented as cheap, and `reset` never
-//! allocate. A counting global allocator, armed per thread, watches.
+//! Realtime safety beyond what the library sweep holds. The sweep
+//! (`stave-test/tests/rate_range.rs`) proves that every catalogued
+//! stage, at its catalogued setting, runs and resets without allocating
+//! after `prepare`. Here: the setters documented as cheap, called while
+//! running (a modulated delay, a band change, a moved microphone, a
+//! retuned string), the stereo and keyed forms, and the variants the
+//! library does not list (an interpolator, a per-band decay, a detector,
+//! a downward shift, the tape transport). A counting global allocator,
+//! armed per thread, watches.
 
-use std::alloc::{GlobalAlloc, Layout, System};
-use std::cell::Cell;
-
-use stave_dsp::effects::dynamics::{
-    Compressor, GainComputer, Limiter, Link, Multiband, Peak, Peaks, ProgramDependent, Rms,
-    Sidechain, Topology,
-};
-use stave_dsp::effects::reverb::{Dattorro, Fdn, Kronecker, Mixing, Schroeder, VelvetNoise, T60};
+use stave_dsp::effects::dynamics::{Compressor, GainComputer, Link, Multiband, Topology};
+use stave_dsp::effects::reverb::{Fdn, Kronecker, Mixing, T60};
 use stave_dsp::primitives::filters::crossover::{Crossover, Order};
 use stave_dsp::primitives::filters::formant::{Formants, Speaker, Vowel};
-use stave_dsp::primitives::resonators::{Bank, Comb, KarplusStrong, Mode};
+use stave_dsp::primitives::resonators::{Bank, KarplusStrong, Mode};
 use stave_dsp::primitives::time::delay::Delay;
 use stave_dsp::primitives::time::interpolators::{Lagrange3, Lagrange5, Sinc, Thiran};
 use stave_dsp::units::ms;
@@ -22,55 +20,12 @@ use stave_dsp::units::Seconds;
 use stave_dsp::units::{db, hz, seconds};
 use stave_dsp::Stage;
 
-struct Counting;
-
-thread_local! {
-    static ARMED: Cell<bool> = const { Cell::new(false) };
-    static COUNT: Cell<usize> = const { Cell::new(0) };
-}
-
-fn count() {
-    let _ = ARMED.try_with(|armed| {
-        if armed.get() {
-            COUNT.with(|c| c.set(c.get() + 1));
-        }
-    });
-}
-
-// SAFETY: every method forwards to `System` with the caller's arguments,
-// unchanged; counting touches only thread-local cells.
-unsafe impl GlobalAlloc for Counting {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        count();
-        // SAFETY: the caller's contract for `alloc`, passed through.
-        unsafe { System.alloc(layout) }
-    }
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        // SAFETY: `ptr` came from `System` via `alloc`/`realloc` above.
-        unsafe { System.dealloc(ptr, layout) }
-    }
-    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        count();
-        // SAFETY: the caller's contract for `realloc`, passed through.
-        unsafe { System.realloc(ptr, layout, new_size) }
-    }
-}
-
-#[global_allocator]
-static ALLOC: Counting = Counting;
-
-fn allocations_in(f: impl FnOnce()) -> usize {
-    COUNT.with(|c| c.set(0));
-    ARMED.with(|a| a.set(true));
-    f();
-    ARMED.with(|a| a.set(false));
-    COUNT.with(Cell::get)
-}
+use stave_alloc_count::{allocations_in, Threads};
 
 /// Prepare `stage`, then run, reset and run again with counting armed.
 fn no_allocation(name: &str, stage: &mut dyn Stage) {
     stage.prepare(48_000.0);
-    let n = allocations_in(|| {
+    let (n, ()) = allocations_in(Threads::Calling, || {
         for i in 0..4_096 {
             stage.tick(((i * 37) % 101) as f32 / 25.0 - 2.0);
         }
@@ -86,10 +41,6 @@ fn no_allocation(name: &str, stage: &mut dyn Stage) {
 #[cfg_attr(miri, ignore)]
 fn effects_never_allocate_after_prepare() {
     no_allocation(
-        "Delay<Lagrange3>",
-        &mut Delay::<Lagrange3>::new(ms(20.0), ms(7.3)),
-    );
-    no_allocation(
         "Delay<Lagrange5>",
         &mut Delay::<Lagrange5>::new(ms(20.0), ms(7.3)),
     );
@@ -97,58 +48,18 @@ fn effects_never_allocate_after_prepare() {
         "Delay<Thiran>",
         &mut Delay::<Thiran>::new(ms(20.0), ms(7.3)),
     );
-    no_allocation(
-        "Delay<Sinc<16>>",
-        &mut Delay::<Sinc<16>>::new(ms(20.0), ms(7.3)),
-    );
-    no_allocation("Fdn", &mut Fdn::new(Mixing::Hadamard));
     let mut graphic = Fdn::new(Mixing::Hadamard);
     graphic.set_t60(T60::uniform(seconds(2.0)));
     graphic.set_kronecker(Kronecker::hadamard());
     graphic.set_angle_modulation(0.4, hz(0.7));
     no_allocation("Fdn (graphic EQ, Kronecker)", &mut graphic);
-    no_allocation("VelvetNoise", &mut VelvetNoise::new());
-    no_allocation("Dattorro", &mut Dattorro::new(ms(50.0)));
-    no_allocation("Schroeder", &mut Schroeder::new());
-    no_allocation("Schroeder::moorer", &mut Schroeder::moorer());
-    no_allocation("Peak", &mut Peak::new(ms(1.0), ms(50.0)));
-    no_allocation("Rms", &mut Rms::new(ms(10.0)));
-    no_allocation(
-        "ProgramDependent",
-        &mut ProgramDependent::new(ms(1.0), ms(50.0), ms(800.0), ms(400.0)),
-    );
-    no_allocation(
-        "Sidechain",
-        &mut Sidechain::new(Some(hz(80.0)), Some(hz(9_000.0))),
-    );
-    let curve = GainComputer {
-        threshold_db: -20.0,
-        ratio: 4.0,
-        knee_db: 6.0,
-    };
-    no_allocation(
-        "Compressor",
-        &mut Compressor::new(curve, Topology::FeedForward),
-    );
-    no_allocation(
-        "Compressor (feedback)",
-        &mut Compressor::new(curve, Topology::Feedback),
-    );
-    no_allocation(
-        "Limiter (true peak)",
-        &mut Limiter::new(Peaks::True, db(-1.0)),
-    );
-    no_allocation(
-        "Limiter (sample peak)",
-        &mut Limiter::new(Peaks::Sample, db(-1.0)),
-    );
 
     // Setters a modulation path calls per sample.
     let mut voice = Delay::<Lagrange3>::new(ms(20.0), ms(10.0));
     voice.prepare(48_000.0);
     let mut room = Fdn::new(Mixing::Householder);
     room.prepare(48_000.0);
-    let n = allocations_in(|| {
+    let (n, ()) = allocations_in(Threads::Calling, || {
         for i in 0..1_000 {
             voice.set_delay(ms(f64::from(10.0 + (i as f32 * 0.01).sin())));
             voice.tick(0.1);
@@ -174,11 +85,10 @@ fn effects_never_allocate_after_prepare() {
 #[cfg_attr(miri, ignore)]
 fn spectral_effects_never_allocate_after_prepare() {
     use stave_dsp::effects::eq::{
-        Band, Detector, Dynamic, DynamicBand, Dynamics, LinearPhase, MinimumPhase, Phase,
+        Band, Detector, Dynamic, DynamicBand, Dynamics, LinearPhase, Phase,
     };
-    use stave_dsp::effects::granular::Granulator;
     use stave_dsp::effects::pitch::{PhaseVocoder, Psola, Reconstruction};
-    use stave_dsp::units::{db, hz, ms, seconds, semitones, Ratio};
+    use stave_dsp::units::{db, hz, ms, semitones, Ratio};
 
     let bell = |g: f32| Band::Bell {
         frequency: hz(1_000.0),
@@ -206,22 +116,11 @@ fn spectral_effects_never_allocate_after_prepare() {
         DynamicBand::dynamic(bell(0.0), Phase::Minimum, dynamics),
         DynamicBand::dynamic(bell(2.0), Phase::Linear, dynamics),
     ];
-    no_allocation("MinimumPhase", &mut MinimumPhase::new(&bands));
-    no_allocation("LinearPhase", &mut LinearPhase::new(&bands));
+    // A fixed band beside dynamic ones, on an RMS detector.
     no_allocation("Dynamic", &mut Dynamic::new(&dynamic_bands));
-    for r in [Reconstruction::Prusa, Reconstruction::LarocheDolson] {
-        let mut pv = PhaseVocoder::new(r, semitones(12.0));
-        pv.set_shift(semitones(7.0));
-        no_allocation("PhaseVocoder", &mut pv);
-    }
     let mut psola = Psola::new(hz(60.0), hz(1_000.0));
     psola.set_shift(semitones(-5.0));
-    no_allocation("Psola", &mut psola);
-    let mut cloud = Granulator::new(seconds(1.0), 32);
-    cloud.set_density(80.0);
-    cloud.set_pitch(semitones(7.0));
-    cloud.set_spray(ms(50.0));
-    no_allocation("Granulator", &mut cloud);
+    no_allocation("Psola (down)", &mut psola);
 
     // Band changes and shifts while running.
     let mut linear = LinearPhase::new(&bands);
@@ -230,7 +129,7 @@ fn spectral_effects_never_allocate_after_prepare() {
     dynamic.prepare(48_000.0);
     let mut pv = PhaseVocoder::new(Reconstruction::Prusa, semitones(12.0));
     pv.prepare(48_000.0);
-    let n = allocations_in(|| {
+    let (n, ()) = allocations_in(Threads::Calling, || {
         for i in 0..6_000 {
             let x = (i as f32 * 0.07).sin();
             if i % 700 == 0 {
@@ -253,22 +152,14 @@ fn bands_and_resonators_never_allocate_after_prepare() {
     let corners = [hz(120.0), hz(800.0), hz(5_000.0)];
     let lr = Crossover::<4>::linkwitz_riley(Order::Lr8, &corners);
     let lin = Crossover::<4>::linear_phase(&corners, hz(200.0), db(80.0));
-    no_allocation("Crossover (LR8)", &mut lr.clone());
-    no_allocation("Crossover (linear phase)", &mut lin.clone());
     let curve = GainComputer {
         threshold_db: -20.0,
         ratio: 4.0,
         knee_db: 6.0,
     };
     let comp = |_| Compressor::new(curve, Topology::FeedForward);
-    no_allocation("Multiband (LR8)", &mut Multiband::new(lr.clone(), comp));
     no_allocation("Multiband (linear phase)", &mut Multiband::new(lin, comp));
     let vowel = Vowel::Aa.formants(Speaker::Man);
-    no_allocation("Formants", &mut Formants::new(vowel));
-    no_allocation(
-        "Comb resonator",
-        &mut Comb::<Lagrange3>::new(hz(40.0), hz(110.0), seconds(2.0)),
-    );
     no_allocation(
         "KarplusStrong",
         &mut KarplusStrong::<Sinc<16>>::new(hz(40.0), hz(110.0)),
@@ -280,7 +171,6 @@ fn bands_and_resonators_never_allocate_after_prepare() {
             gain: 0.5,
         })
         .collect();
-    no_allocation("Bank", &mut Bank::new(&modes));
 
     // What moves per sample: corners, switches, link, keyed stereo, a
     // morphing vowel, a gliding string, a retuned mode.
@@ -293,7 +183,7 @@ fn bands_and_resonators_never_allocate_after_prepare() {
     let mut bank = Bank::new(&modes);
     bank.prepare(48_000.0);
     let ee = Vowel::Iy.formants(Speaker::Man);
-    let n = allocations_in(|| {
+    let (n, ()) = allocations_in(Threads::Calling, || {
         for i in 0..2_000 {
             let t = i as f32 / 2_000.0;
             mb.set_corner(1, hz(800.0 + 400.0 * t));
@@ -333,16 +223,7 @@ fn bands_and_resonators_never_allocate_after_prepare() {
 #[cfg_attr(miri, ignore)]
 fn plate_and_rotary_never_allocate_after_prepare() {
     use stave_dsp::physical::plate::{Loss, Output, Plate, Point};
-    use stave_dsp::physical::rotary::{Cabinet, Directivity, Mic, Radiator, Rotor, Speed, Wall};
-
-    let mut small = Plate::emt140(seconds(2.0));
-    small.set_bandwidth(hz(1_000.0));
-    no_allocation("Plate", &mut small);
-    no_allocation(
-        "Radiator",
-        &mut Radiator::<Lagrange3>::new(Rotor::HORN_122H, Directivity::HORN_122H),
-    );
-    no_allocation("Cabinet", &mut Cabinet::<Lagrange3>::leslie_122h());
+    use stave_dsp::physical::rotary::{Cabinet, Directivity, Mic, Speed, Wall};
 
     let mut plate = Plate::emt140(seconds(2.0));
     plate.set_bandwidth(hz(1_000.0));
@@ -351,7 +232,7 @@ fn plate_and_rotary_never_allocate_after_prepare() {
     cab.prepare(48_000.0);
     let input = [0.25f32; 256];
     let (mut l, mut r) = ([0.0f32; 256], [0.0f32; 256]);
-    let n = allocations_in(|| {
+    let (n, ()) = allocations_in(Threads::Calling, || {
         for i in 0..20 {
             let t = i as f64 / 20.0;
             plate.set_pickup(i % 2, Point::new(0.2 + 0.5 * t, 0.7 - 0.3 * t));
@@ -430,7 +311,7 @@ fn speaker_and_cabinet_never_allocate_after_prepare() {
     mic.prepare(48_000.0);
     let mut room = Room::new(Shoebox::LIVE_ROOM);
     room.prepare(48_000.0);
-    let n = allocations_in(|| {
+    let (n, ()) = allocations_in(Threads::Calling, || {
         for k in 0..20_000 {
             let x = ((k as f32) * 0.05).sin() * 0.5;
             if k % 1_000 == 0 {
@@ -490,17 +371,6 @@ fn instruments_never_allocate_after_prepare() {
     let mut drum = Membrane::new(Drumhead::tuned(0.15, 0.26, hz(100.0)), loss);
     drum.set_bandwidth(hz(2_000.0));
     let key = Beam::tuned(Material::ALUMINIUM, 0.008, Boundary::Free, hz(880.0));
-    no_allocation(
-        "String",
-        &mut StringGuide::<Lagrange3>::new(hz(40.0), hz(110.0)),
-    );
-    no_allocation(
-        "Tube",
-        &mut TubeGuide::<Lagrange3>::new(clarinet, Valve::Reed),
-    );
-    no_allocation("Membrane", &mut drum.clone());
-    no_allocation("Bar", &mut Bar::new(key, Boundary::Free, loss));
-
     let mut string = StringGuide::<Thiran>::new(hz(40.0), hz(110.0));
     string.prepare(48_000.0);
     let mut tube = TubeGuide::<Lagrange3>::new(clarinet, Valve::Reed);
@@ -508,7 +378,7 @@ fn instruments_never_allocate_after_prepare() {
     drum.prepare(48_000.0);
     let mut bar = Bar::new(key, Boundary::Clamped, loss);
     bar.prepare(48_000.0);
-    let n = allocations_in(|| {
+    let (n, ()) = allocations_in(Threads::Calling, || {
         for i in 0..400 {
             let t = i as f64 / 400.0;
             if i % 50 == 0 {
@@ -592,7 +462,7 @@ fn tape_transport_never_allocates_after_prepare() {
     capstan.prepare(48_000.0);
     let mut spacing = Spacing::new(Condition::WORN, 3);
     spacing.prepare(48_000.0);
-    let n = allocations_in(|| {
+    let (n, ()) = allocations_in(Threads::Calling, || {
         for i in 0..400 {
             match i % 100 {
                 10 => capstan.stop(),

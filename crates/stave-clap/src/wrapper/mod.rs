@@ -10,15 +10,17 @@ use std::sync::Arc;
 
 use stave_core::diagnostics::{CallError, Diagnostics, ProcessFault};
 use stave_core::event::NoteKind;
+use stave_core::mpe::Decoder;
 use stave_core::params::Params;
 use stave_core::runtime::state::{self as wrapper_state, MAX_STATE_BYTES};
 use stave_core::runtime::{
-    Erased, GestureEvent, GestureQueue, PanicGuard, PluginCell, SharedState, WrapperTaps,
+    Erased, EventWriter, GestureEvent, GestureQueue, PanicGuard, PluginCell, SharedState,
+    WrapperTaps,
 };
 use stave_core::state::StateStore;
 use stave_core::{
-    Block, Event, EventKind, Feature, GestureSink, InputBuffer, NoteEvent, OutputBuffer, ParamId,
-    PluginController, Preset, Telemetry, Transport,
+    Block, Event, EventKind, Feature, GestureSink, InputBuffer, NoteEvent, NoteExpressionKind,
+    NoteRef, OutputBuffer, ParamId, PluginController, Preset, Telemetry, Transport,
 };
 
 use crate::ports;

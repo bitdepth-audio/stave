@@ -75,15 +75,12 @@ fn process_block<P: ClapExport>(
         value: 0.0,
         kind: stave_core::ParamChangeKind::Value,
     }; 256];
-    let (mut param_count, mut params_dropped, mut event_count) = (0, 0, 0);
+    let (mut param_count, mut params_dropped) = (0, 0);
     if let Some(events) = process.in_events() {
         (param_count, params_dropped) =
             apply_param_events(&events, inst.params.as_ref(), &mut param_buf);
         // In place: the standard stable sort may allocate.
         stave_core::runtime::sort_param_changes(&mut param_buf[..param_count]);
-        let events_dropped;
-        (event_count, events_dropped) = translate_input_events(&events, &mut events_buf);
-        inst.fault(ProcessFault::EventsDropped, events_dropped);
     }
     inst.fault(ProcessFault::ParamChangesDropped, params_dropped);
 
@@ -118,6 +115,18 @@ fn process_block<P: ClapExport>(
         inst.fault(ProcessFault::ConcurrentProcess, 1);
         return sys::CLAP_PROCESS_CONTINUE;
     };
+
+    // Notes and MIDI, through the instance's MIDI decoder (its state is
+    // the processor's, so it is read only while the block holds it).
+    let mut event_count = 0;
+    if let Some(events) = process.in_events() {
+        let mut out = EventWriter::new(&mut events_buf, P::NOTE_EXPRESSIONS);
+        translate_input_events(&events, &mut proc.midi, &mut out);
+        event_count = out.len();
+        inst.fault(ProcessFault::EventsDropped, out.dropped);
+        inst.fault(ProcessFault::UndeclaredExpression, out.undeclared);
+        inst.fault(ProcessFault::UnplayableMidi, out.unplayable);
+    }
 
     // Aux inputs: declared aux ports follow the main input in
     // declaration order. A missing port becomes a zero-channel buffer —
@@ -154,14 +163,15 @@ fn process_block<P: ClapExport>(
     let bypassed = bypass.is_some_and(|p| p.value() >= 0.5);
     if bypass.is_some() {
         // SAFETY: `split_for_block` lists are valid for `run` frames.
-        unsafe { gate.feed(io.input, run) };
+        unsafe { gate.feed(bypassed, io.input, run) };
     }
 
     // Skip the plugin when its output cannot be heard: fully bypassed
     // (the dry path is the output), or resting — a silent effect whose
     // output has died away (`stave_core::runtime::Rest`).
     // SAFETY: `split_for_block` lists are valid for `run` frames.
-    let silent = unsafe { stave_core::runtime::inputs_silent(io.input, &io.aux[..n_aux], run) };
+    let (input_peaks, silent) =
+        unsafe { stave_core::runtime::input_peaks_and_silent(io.input, &io.aux[..n_aux], run) };
     // A param written outside the block (a face, a preset, a state
     // load) stirs it as a change in the block does; checked only while
     // the input is silent, the one case it could rest.
@@ -202,9 +212,6 @@ fn process_block<P: ClapExport>(
         ))
         .with_events(&events_buf[..event_count]);
 
-    // The editor's rails: input peaks before the plugin, output after.
-    // SAFETY: `split_for_block` lists are valid for `run` frames.
-    let input_peaks = unsafe { stave_core::runtime::peaks(io.input, run) };
     let block_id = inst.telemetry.tick_block();
     // The plugin's own work, timed (Instant: no alloc, no lock).
     let started = std::time::Instant::now();
@@ -271,15 +278,17 @@ fn publish_capture(telemetry: &Telemetry, output: &[*mut f32], frames: usize, bl
     }
 }
 
-/// Note and expression events into `dst` (CLAP notes, and MIDI 1.0
-/// notes, control changes, pitch bend and channel pressure), in the
-/// host's order; returns (written, dropped for want of room).
-pub(super) fn translate_input_events(events: &InputEvents<'_>, dst: &mut [Event]) -> (usize, u32) {
-    let mut written = 0;
-    let mut dropped = 0u32;
+/// Note and expression events into `out`, in the host's order: CLAP
+/// notes and note expressions, and MIDI 1.0 and 2.0 (MPE included)
+/// through the instance's decoder `midi`.
+pub(super) fn translate_input_events(
+    events: &InputEvents<'_>,
+    midi: &mut Decoder,
+    out: &mut EventWriter<'_>,
+) {
     for event in events.iter() {
-        let event = match event {
-            CoreEvent::Note(kind, note) => Event {
+        match event {
+            CoreEvent::Note(kind, note) => out.push(Event {
                 frame: note.header.time as usize,
                 kind: EventKind::Note(NoteEvent {
                     kind,
@@ -289,23 +298,44 @@ pub(super) fn translate_input_events(events: &InputEvents<'_>, dst: &mut [Event]
                     note_id: note.note_id,
                     tuning: 0.0,
                 }),
+            }),
+            CoreEvent::NoteExpression(x) => match note_expression_kind(x.expression_id) {
+                Some(kind) => {
+                    let note = NoteRef {
+                        note_id: x.note_id,
+                        channel: x.channel,
+                        key: x.key,
+                    };
+                    out.push(Event::note_expression(
+                        x.header.time as usize,
+                        note,
+                        kind,
+                        x.value as f32,
+                    ));
+                }
+                None => out.undeclared = out.undeclared.saturating_add(1),
             },
-            CoreEvent::Midi(midi) => {
-                let [status, data1, data2] = midi.data;
-                let Some(event) = Event::from_midi(midi.header.time as usize, status, data1, data2)
-                else {
-                    continue;
-                };
-                event
+            CoreEvent::Midi(m) => out.midi1(midi, m.header.time as usize, m.data),
+            CoreEvent::Midi2(m) => {
+                let words = stave_core::ump::packet_words(m.data[0]).min(4);
+                out.ump(midi, m.header.time as usize, &m.data[..words]);
             }
-            CoreEvent::Param(..) => continue,
-        };
-        let Some(slot) = dst.get_mut(written) else {
-            dropped = dropped.saturating_add(1);
-            continue;
-        };
-        *slot = event;
-        written += 1;
+            CoreEvent::Param(..) => {}
+        }
     }
-    (written, dropped)
+}
+
+/// A CLAP note expression id as stave's (the same seven: tuning is
+/// Pitch, brightness Timbre).
+pub(super) fn note_expression_kind(id: i32) -> Option<NoteExpressionKind> {
+    Some(match id {
+        sys::CLAP_NOTE_EXPRESSION_VOLUME => NoteExpressionKind::Volume,
+        sys::CLAP_NOTE_EXPRESSION_PAN => NoteExpressionKind::Pan,
+        sys::CLAP_NOTE_EXPRESSION_TUNING => NoteExpressionKind::Pitch,
+        sys::CLAP_NOTE_EXPRESSION_VIBRATO => NoteExpressionKind::Vibrato,
+        sys::CLAP_NOTE_EXPRESSION_EXPRESSION => NoteExpressionKind::Expression,
+        sys::CLAP_NOTE_EXPRESSION_BRIGHTNESS => NoteExpressionKind::Timbre,
+        sys::CLAP_NOTE_EXPRESSION_PRESSURE => NoteExpressionKind::Pressure,
+        _ => return None,
+    })
 }

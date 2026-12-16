@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use super::command::{Command, TransportCommand};
 use super::compile_env::SharedEnv;
+use super::{Fault, FaultCell};
 use crate::ring::Producer;
 use crate::{
     compile, CompileEnv, CompileError, CompileReport, Event, GraphDesc, Layout, NodeId,
@@ -40,6 +41,7 @@ pub struct EngineHandle {
     layout: Layout,
     stats: Arc<UtilHistogram>,
     position: Arc<AtomicU64>,
+    fault: Arc<FaultCell>,
 }
 
 impl EngineHandle {
@@ -48,6 +50,7 @@ impl EngineHandle {
         stats: Arc<UtilHistogram>,
         compile_env: Arc<SharedEnv>,
         position: Arc<AtomicU64>,
+        fault: Arc<FaultCell>,
     ) -> Self {
         Self {
             compile_env,
@@ -55,6 +58,7 @@ impl EngineHandle {
             layout: Layout::default(),
             stats,
             position,
+            fault,
         }
     }
 
@@ -105,19 +109,26 @@ impl EngineHandle {
         self.position.load(Ordering::Relaxed)
     }
 
+    /// Why the engine plays silence, if a processor has panicked: see
+    /// [`Fault`]. Submitting a graph without the faulted processor brings
+    /// the sound back. Lock-free.
+    pub fn fault(&self) -> Option<Fault> {
+        self.fault.get()
+    }
+
     /// Deadline-utilisation summary since the last reset.
     pub fn stats(&self) -> UtilStats {
         self.stats.snapshot()
     }
 
+    /// Smoothed real-time DSP load (callback wall time / block period).
+    pub fn dsp_load(&self) -> f64 {
+        self.stats.current()
+    }
+
     /// Clear the utilisation histogram.
     pub fn reset_stats(&self) {
         self.stats.reset()
-    }
-
-    /// Node `id`'s peak since the last call (and reset it).
-    pub fn take_peak(&self, id: NodeId) -> Option<f32> {
-        self.layout.meter(id).map(|m| m.take())
     }
 
     /// The compiler's view of the last submitted schedule.

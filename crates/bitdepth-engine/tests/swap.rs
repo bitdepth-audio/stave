@@ -1,15 +1,11 @@
 //! Schedules swapped in while another thread is processing.
 
-mod common;
-
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread;
 
-use bitdepth_engine::{
-    Engine, EngineConfig, ExecMode, Gain, GraphDesc, NodeId, SubmitError, WaitStrategy,
-};
-use common::Counter;
+use crate::common::Counter;
+use bitdepth_engine::{Engine, EngineConfig, ExecMode, Gain, GraphDesc, NodeId, SubmitError};
 
 /// The counter is always kept; the variant changes what sits after it.
 fn variant(k: usize, first: bool) -> GraphDesc {
@@ -95,17 +91,7 @@ fn swap_serial() {
 }
 
 #[test]
-fn swap_parallel_spin() {
-    swap_while_processing(ExecMode::Parallel {
-        workers: 4,
-        wait: WaitStrategy::Spin,
-    });
-}
-
-#[test]
-fn swap_parallel_park() {
-    swap_while_processing(ExecMode::Parallel {
-        workers: 3,
-        wait: WaitStrategy::Park,
-    });
+fn swap_parallel() {
+    swap_while_processing(ExecMode::Parallel { workers: 4 });
+    swap_while_processing(ExecMode::Parallel { workers: 3 });
 }

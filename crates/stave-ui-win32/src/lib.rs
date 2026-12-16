@@ -4,7 +4,8 @@
 //! its own repaint timer; the host's message loop runs everything.
 //!
 //! Layout: `view.rs` = `FaceView` (window class and procedure,
-//! pointer, keys, blit); `app.rs` = a stand-alone window around a view;
+//! pointer, keys, blit); `open_dialog.rs` = the open-file dialog a
+//! `Gesture::Open` asks for; `app.rs` = a stand-alone window around a view;
 //! `sys.rs` = the Win32 declarations, each call's invariant at its site.
 //!
 //! The crate is empty off Windows.
@@ -12,6 +13,7 @@
 #![cfg(windows)]
 
 mod app;
+mod open_dialog;
 #[doc(hidden)]
 pub mod sys;
 mod view;

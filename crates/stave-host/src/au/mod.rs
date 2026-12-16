@@ -56,6 +56,7 @@ use unit::Unit;
 use crate::config::HostConfig;
 use crate::instance::{Instance, Layout, StateError, Tail};
 use crate::param::{Param, ParamError, ParamFlags, ParamId};
+use crate::realtime::MidiOut;
 
 use ffi::*;
 
@@ -458,6 +459,18 @@ impl AuInstance {
         Ok(this)
     }
 
+    /// Clear `OfflineRender` on live split instances so AUs do not force
+    /// expensive offline oversampling on the real-time audio thread.
+    pub(crate) fn set_offline_render(&self, offline: bool) {
+        let val: u32 = u32::from(offline);
+        let _ = self.set(
+            kAudioUnitProperty_OfflineRender,
+            kAudioUnitScope_Global,
+            &val,
+            "OfflineRender",
+        );
+    }
+
     pub fn component(&self) -> &Component {
         &self.component
     }
@@ -759,7 +772,15 @@ impl Instance for AuInstance {
             return;
         }
         if self.takes_notes() {
-            send_midi(self.unit.0, events, &[], 0, n, true);
+            send_midi(
+                self.unit.0,
+                &mut MidiOut::default(),
+                events,
+                &[],
+                0,
+                n,
+                true,
+            );
         }
         Puller {
             unit: self.unit.0,

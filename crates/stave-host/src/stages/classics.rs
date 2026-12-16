@@ -207,6 +207,13 @@ impl Stage for Ladders {
             self.huovilainen.tick(x)
         }
     }
+    fn tail(&self) -> Tail {
+        if self.stinch {
+            self.stinchcombe.tail()
+        } else {
+            self.huovilainen.tail()
+        }
+    }
 }
 
 pub fn ladder_params() -> StageParams {

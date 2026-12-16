@@ -5,8 +5,13 @@
 # dependency (home, through stave-play's webbrowser) moved to a release
 # needing 1.88 while the macOS MSRV check, which never builds it, passed.
 resolver = "3"
+# Bloom for the browser links stave-plugins from a sibling checkout.
+exclude = ["tools/bloom-web"]
 members = [
     "crates/stave",
+    "crates/stave-alloc-count",
+    "crates/stave-ara-sys",
+    "crates/stave-machine",
     "crates/stave-au",
     "crates/stave-au-sys",
     "crates/stave-clap",
@@ -19,8 +24,10 @@ members = [
     "crates/stave-host",
     "crates/stave-macros",
     "crates/stave-measure",
+    "crates/stave-midi",
     "crates/stave-model",
     "crates/stave-raster",
+    "crates/stave-simd",
     "crates/stave-standalone",
     "crates/stave-telemetry",
     "crates/stave-test",
@@ -32,6 +39,7 @@ members = [
     "crates/stave-ui-x11",
     "crates/stave-vst3",
     "crates/stave-vst3-sys",
+    "crates/stave-wav",
 
     "tools/bitdepth-daw",
     "tools/bloom-mcp",
@@ -96,14 +104,20 @@ stave-au = { path = "crates/stave-au" }
 stave-au-sys = { path = "crates/stave-au-sys" }
 stave-vst3 = { path = "crates/stave-vst3" }
 stave-vst3-sys = { path = "crates/stave-vst3-sys" }
+stave-ara-sys = { path = "crates/stave-ara-sys" }
+stave-machine = { path = "crates/stave-machine" }
 stave-clap-sys = { path = "crates/stave-clap-sys" }
 stave-telemetry = { path = "crates/stave-telemetry" }
 stave-dsp = { path = "crates/stave-dsp" }
+stave-simd = { path = "crates/stave-simd" }
 stave-test = { path = "crates/stave-test" }
 stave-host = { path = "crates/stave-host" }
 stave-tools = { path = "crates/stave-tools" }
 stave-measure = { path = "crates/stave-measure" }
+stave-midi = { path = "crates/stave-midi" }
 stave-model = { path = "crates/stave-model" }
+stave-alloc-count = { path = "crates/stave-alloc-count" }
+stave-wav = { path = "crates/stave-wav" }
 bitdepth-editor = { path = "crates/bitdepth-editor" }
 thiserror = "2"
 
@@ -122,6 +136,19 @@ opt-level = 1
 # Panics still name functions; for a debugger session build with
 # `--profile debugging`.
 debug = false
+
+# The true-peak meter is one long dot product per reconstructed point:
+# vectorised it measures a song in seconds, at opt-level 1 in minutes
+# (Bloom's export and its loudness tests run it in dev builds).
+[profile.dev.package.stave-measure]
+opt-level = 3
+
+# The stages themselves, for the tests that run them for seconds (the
+# learned networks' alias budgets and rate sweeps): vectorised they ran
+# 1.7-2.2x faster on the mini (2026-12-09), for a second more of the
+# crate's build (7.3 to 8.4 s wall from clean).
+[profile.dev.package.stave-dsp]
+opt-level = 3
 
 [profile.debugging]
 inherits = "dev"

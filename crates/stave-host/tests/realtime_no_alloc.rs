@@ -1,6 +1,8 @@
 //! A split processor never allocates in `process`, parameter changes,
 //! expression (CC, pitch bend, pressure) and a lent pool included: VST3 and CLAP (Tilt, linked in-process) and a
-//! catalog stage. (Audio Units are left out: AudioToolbox allocates
+//! catalog stage; and an instrument (Pluck) never does with notes and
+//! per-note expression, through CLAP and VST3. (The MPE encoder a
+//! MIDI-only port goes through is proven in stave-test's guard.) (Audio Units are left out: AudioToolbox allocates
 //! inside its own `AudioUnitRender` path, which no host controls.)
 
 // assert_no_alloc compiles its guard out of release builds.
@@ -81,4 +83,36 @@ fn split_processors_do_not_allocate() {
             .unwrap()
             .split(),
     );
+}
+
+#[test]
+fn notes_and_per_note_expression_do_not_allocate() {
+    use stave_core::{Event, NoteEvent, NoteExpressionKind, NoteRef};
+    let events = [
+        Event::note(0, NoteEvent::on(60, 1.0).with_id(1).with_tuning(0.25)),
+        Event::note(0, NoteEvent::on(67, 1.0).with_id(2)),
+        Event::note_expression(5, NoteRef::id(1), NoteExpressionKind::Pitch, 2.0),
+        Event::note_expression(6, NoteRef::id(2), NoteExpressionKind::Pressure, 0.5),
+        Event::note_expression(7, NoteRef::id(2), NoteExpressionKind::Timbre, 0.5),
+        Event::note(60, NoteEvent::off(60, 0.0).with_id(1)),
+    ];
+    let run = |mut p: Box<dyn Processor>| {
+        let mut out = vec![vec![0.0f32; BLOCK]; p.layout().outputs];
+        let mut outs: Vec<&mut [f32]> = out.iter_mut().map(|o| &mut o[..]).collect();
+        p.process(&[], &mut outs, &Block::new(&events, &[]));
+        for _ in 0..4 {
+            assert_no_alloc(|| p.process(&[], &mut outs, &Block::new(&events, &[])));
+        }
+    };
+    let vst3 = LoadedPlugin::from_entry_points(stave_host::entry_points!(stave_pluck), config())
+        .unwrap()
+        .split();
+    run(Box::new(vst3.0));
+    // SAFETY: Pluck's `clap_entry` is a `clap_plugin_entry`.
+    let entry = unsafe {
+        &*(std::ptr::addr_of!(stave_pluck::clap_entry) as *const clap_sys::entry::clap_plugin_entry)
+    };
+    run(Box::new(
+        ClapInstance::from_entry(entry, config()).unwrap().split().0,
+    ));
 }

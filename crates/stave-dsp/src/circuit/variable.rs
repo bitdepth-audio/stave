@@ -20,11 +20,6 @@
 //!   resistance is one diagonal entry, well conditioned from a short to
 //!   a megohm; a variable capacitor is its companion conductance `2C/T`,
 //!   a rank-one stamp.
-//! - [`Wdf`](crate::circuit::methods::wdf::Wdf): the part's leaf takes
-//!   its new port resistance, every adaptor above it re-adapts (one pass
-//!   up its tree), and the tree's port conductance at the R-type root is
-//!   a rank-one stamp of the root's nodal matrix, which updates the
-//!   root's scattering rows.
 //!
 //! A refresh costs `O(k³ + k²·c + r·k·c)` for `r` output rows and `c`
 //! columns of the reduced matrices — the size of the state space, not of
@@ -618,19 +613,6 @@ impl Variables {
         self.moving = false;
         self.countdown = 1;
         self.compute()
-    }
-
-    /// Take `other`'s targets and values (the same declarations).
-    pub fn mirror(&mut self, other: &Self) {
-        for (mine, theirs) in self.parts.iter_mut().zip(&other.parts) {
-            mine.target = theirs.target;
-            mine.middle = theirs.middle;
-            mine.current = theirs.current;
-            mine.scratch.clone_from(&theirs.scratch);
-            mine.contact.clone_from(&theirs.contact);
-        }
-        self.values.copy_from_slice(&other.values);
-        self.moving = other.moving;
     }
 
     /// The branch values from the parts' current values; true when one

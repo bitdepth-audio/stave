@@ -1,0 +1,600 @@
+rect 0,0 to 960,420 round 0 fill #00000000 pen none
+rect 0,22 to 188,420 round 0 fill #0e131dff pen none
+line 188,22 to 188,420 pen 1 #232c3eff
+rect 188,22 to 960,420 round 0 fill #07090fff pen none
+line 188,22 to 188,420 pen 1 #1e2637ff
+line 200.06,22 to 200.06,420 pen 1 #10151eff
+line 212.13,22 to 212.13,420 pen 1 #10151eff
+line 224.19,22 to 224.19,420 pen 1 #10151eff
+line 236.25,22 to 236.25,420 pen 1 #1e2637ff
+line 248.31,22 to 248.31,420 pen 1 #10151eff
+line 260.38,22 to 260.38,420 pen 1 #10151eff
+line 272.44,22 to 272.44,420 pen 1 #10151eff
+line 284.5,22 to 284.5,420 pen 1 #1e2637ff
+line 296.56,22 to 296.56,420 pen 1 #10151eff
+line 308.63,22 to 308.63,420 pen 1 #10151eff
+line 320.69,22 to 320.69,420 pen 1 #10151eff
+line 332.75,22 to 332.75,420 pen 1 #1e2637ff
+line 344.81,22 to 344.81,420 pen 1 #10151eff
+line 356.88,22 to 356.88,420 pen 1 #10151eff
+line 368.94,22 to 368.94,420 pen 1 #10151eff
+line 381,22 to 381,420 pen 1 #1e2637ff
+line 393.06,22 to 393.06,420 pen 1 #10151eff
+line 405.13,22 to 405.13,420 pen 1 #10151eff
+line 417.19,22 to 417.19,420 pen 1 #10151eff
+line 429.25,22 to 429.25,420 pen 1 #1e2637ff
+line 441.31,22 to 441.31,420 pen 1 #10151eff
+line 453.38,22 to 453.38,420 pen 1 #10151eff
+line 465.44,22 to 465.44,420 pen 1 #10151eff
+line 477.5,22 to 477.5,420 pen 1 #1e2637ff
+line 489.56,22 to 489.56,420 pen 1 #10151eff
+line 501.63,22 to 501.63,420 pen 1 #10151eff
+line 513.69,22 to 513.69,420 pen 1 #10151eff
+line 525.75,22 to 525.75,420 pen 1 #1e2637ff
+line 537.81,22 to 537.81,420 pen 1 #10151eff
+line 549.88,22 to 549.88,420 pen 1 #10151eff
+line 561.94,22 to 561.94,420 pen 1 #10151eff
+line 574,22 to 574,420 pen 1 #1e2637ff
+line 586.06,22 to 586.06,420 pen 1 #10151eff
+line 598.13,22 to 598.13,420 pen 1 #10151eff
+line 610.19,22 to 610.19,420 pen 1 #10151eff
+line 622.25,22 to 622.25,420 pen 1 #1e2637ff
+line 634.31,22 to 634.31,420 pen 1 #10151eff
+line 646.38,22 to 646.38,420 pen 1 #10151eff
+line 658.44,22 to 658.44,420 pen 1 #10151eff
+line 670.5,22 to 670.5,420 pen 1 #1e2637ff
+line 682.56,22 to 682.56,420 pen 1 #10151eff
+line 694.63,22 to 694.63,420 pen 1 #10151eff
+line 706.69,22 to 706.69,420 pen 1 #10151eff
+line 718.75,22 to 718.75,420 pen 1 #1e2637ff
+line 730.81,22 to 730.81,420 pen 1 #10151eff
+line 742.88,22 to 742.88,420 pen 1 #10151eff
+line 754.94,22 to 754.94,420 pen 1 #10151eff
+line 767,22 to 767,420 pen 1 #1e2637ff
+line 779.06,22 to 779.06,420 pen 1 #10151eff
+line 791.13,22 to 791.13,420 pen 1 #10151eff
+line 803.19,22 to 803.19,420 pen 1 #10151eff
+line 815.25,22 to 815.25,420 pen 1 #1e2637ff
+line 827.31,22 to 827.31,420 pen 1 #10151eff
+line 839.38,22 to 839.38,420 pen 1 #10151eff
+line 851.44,22 to 851.44,420 pen 1 #10151eff
+line 863.5,22 to 863.5,420 pen 1 #1e2637ff
+line 875.56,22 to 875.56,420 pen 1 #10151eff
+line 887.63,22 to 887.63,420 pen 1 #10151eff
+line 899.69,22 to 899.69,420 pen 1 #10151eff
+line 911.75,22 to 911.75,420 pen 1 #1e2637ff
+line 923.81,22 to 923.81,420 pen 1 #10151eff
+line 935.88,22 to 935.88,420 pen 1 #10151eff
+line 947.94,22 to 947.94,420 pen 1 #10151eff
+line 960,22 to 960,420 pen 1 #1e2637ff
+line 188,22 to 188,420 pen 1.5 #7a84a0ff
+rect 188,0 to 960,22 round 0 fill #0e131dff pen none
+line 188,22 to 960,22 pen 1 #232c3eff
+line 188,15 to 188,22 pen 1 #7a84a0ff
+text "1" at 191,7 font Some(Monospace) 10.5 ink #7a84a0ff
+line 236.25,15 to 236.25,22 pen 1 #7a84a0ff
+text "2" at 239.25,7 font Some(Monospace) 10.5 ink #7a84a0ff
+line 284.5,15 to 284.5,22 pen 1 #7a84a0ff
+text "3" at 287.5,7 font Some(Monospace) 10.5 ink #7a84a0ff
+line 332.75,15 to 332.75,22 pen 1 #7a84a0ff
+text "4" at 335.75,7 font Some(Monospace) 10.5 ink #7a84a0ff
+line 381,15 to 381,22 pen 1 #7a84a0ff
+text "5" at 384,7 font Some(Monospace) 10.5 ink #7a84a0ff
+line 429.25,15 to 429.25,22 pen 1 #7a84a0ff
+text "6" at 432.25,7 font Some(Monospace) 10.5 ink #7a84a0ff
+line 477.5,15 to 477.5,22 pen 1 #7a84a0ff
+text "7" at 480.5,7 font Some(Monospace) 10.5 ink #7a84a0ff
+line 525.75,15 to 525.75,22 pen 1 #7a84a0ff
+text "8" at 528.75,7 font Some(Monospace) 10.5 ink #7a84a0ff
+line 574,15 to 574,22 pen 1 #7a84a0ff
+text "9" at 577,7 font Some(Monospace) 10.5 ink #7a84a0ff
+line 622.25,15 to 622.25,22 pen 1 #7a84a0ff
+text "10" at 625.25,7 font Some(Monospace) 10.5 ink #7a84a0ff
+line 670.5,15 to 670.5,22 pen 1 #7a84a0ff
+text "11" at 673.5,7 font Some(Monospace) 10.5 ink #7a84a0ff
+line 718.75,15 to 718.75,22 pen 1 #7a84a0ff
+text "12" at 721.75,7 font Some(Monospace) 10.5 ink #7a84a0ff
+line 767,15 to 767,22 pen 1 #7a84a0ff
+text "13" at 770,7 font Some(Monospace) 10.5 ink #7a84a0ff
+line 815.25,15 to 815.25,22 pen 1 #7a84a0ff
+text "14" at 818.25,7 font Some(Monospace) 10.5 ink #7a84a0ff
+line 863.5,15 to 863.5,22 pen 1 #7a84a0ff
+text "15" at 866.5,7 font Some(Monospace) 10.5 ink #7a84a0ff
+line 911.75,15 to 911.75,22 pen 1 #7a84a0ff
+text "16" at 914.75,7 font Some(Monospace) 10.5 ink #7a84a0ff
+line 960,15 to 960,22 pen 1 #7a84a0ff
+text "17" at 963,7 font Some(Monospace) 10.5 ink #7a84a0ff
+rect 188,1 to 381,9 round 2 fill #2528304d pen none
+path 183,11 193,11 188,20 closed fill #7a84a0ff pen none
+rect 0,25 to 188,81 round 0 fill #0e131dff pen none
+rect 0,25 to 3,81 round 0 fill #1e7d728c pen none
+line 0,81 to 188,81 pen 1 #232c3eff
+line 188,25 to 188,81 pen 1 #232c3eff
+path 10,36.5 18,36.5 14,42.5 closed fill #7a84a0ff pen none
+rect 160,31 to 180,47 round 2 fill #ff4d5eff pen none
+rect 160,31 to 180,47 round 2 fill #00000000 pen 1 #ff4d5eff
+circle 170,39 radius 3.5 fill #07090fff pen none
+rect 137,31 to 157,47 round 2 fill #5684ffff pen none
+rect 137,31 to 157,47 round 2 fill #00000000 pen 1 #5684ffff
+text "S" at 144.23,33 font Some(Proportional) 10.5 ink #07090fff
+rect 114,31 to 134,47 round 2 fill #161d2bff pen none
+rect 114,31 to 134,47 round 2 fill #00000000 pen 1 #232c3eff
+text "M" at 119.37,33 font Some(Proportional) 10.5 ink #7a84a0ff
+text "Guitar" at 23,31.82 font Some(Proportional) 12.5 ink #b4b4b4ff
+rect 153,49 to 180,65 round 2 fill #161d2bff pen none
+rect 153,49 to 180,65 round 2 fill #00000000 pen 1 #232c3eff
+text "FX" at 160.25,51 font Some(Proportional) 10.5 ink #37e3cfff
+rect 112,49 to 150,65 round 2 fill #161d2bff pen none
+rect 112,49 to 150,65 round 2 fill #00000000 pen 1 #232c3eff
+text "IN" at 126.52,51.5 font Some(Proportional) 9.5 ink #37e3cfff
+path 94.76,61.24 94.01,60.33 93.46,59.3 93.12,58.17 93,57 93.12,55.83 93.46,54.7 94.01,53.67 94.76,52.76 95.67,52.01 96.7,51.46 97.83,51.12 99,51 100.17,51.12 101.3,51.46 102.33,52.01 103.24,52.76 103.99,53.67 104.54,54.7 104.88,55.83 105,57 104.88,58.17 104.54,59.3 103.99,60.33 103.24,61.24 fill #00000000 pen 2.5 #232c3eff
+line 99,57 to 99,52 pen 2 #dfe5f0ff
+text "In: default" at 23,50 font Some(Proportional) 10.5 ink #7a84a0ff
+line 0,81 to 960,81 pen 1 #232c3eff
+rect 181,33 to 185,73 round 1 fill #07090fff pen none
+rect 181,37 to 185,73 round 1 fill #ffb547ff pen none
+rect 188,31 to 188,75 round 3 fill #1a08091a pen none
+rect 0,84 to 188,132 round 0 fill #0e131dff pen none
+rect 0,84 to 4,132 round 0 fill #0e393440 pen none
+line 0,132 to 188,132 pen 1 #232c3eff
+line 188,84 to 188,132 pen 1 #232c3eff
+rect 28,90 to 124,108 round 2 fill #3c3c3cff pen none
+path 108.1,95.85 117.9,95.85 113,102.15 closed fill #b4b4b4ff pen none
+text "Volume" at 32,92 font Some(Proportional) 12.5 ink #b4b4b4ff
+line 168,95 to 176,103 pen 1.4 #7a84a0ff
+line 168,103 to 176,95 pen 1.4 #7a84a0ff
+line 148,99 to 156,99 pen 1.4 #7a84a0ff
+line 152,95 to 152,103 pen 1.4 #7a84a0ff
+text "0.0 dB" at 28,110 font Some(Monospace) 10.5 ink #7a84a0ff
+rect 188,84 to 960,132 round 0 fill #080a0f59 pen none
+line 188,132 to 960,132 pen 1 #232c3eff
+line 188,93.27 to 192,93.27 pen 1 #7a84a0ff
+line 196,93.27 to 200,93.27 pen 1 #7a84a0ff
+line 204,93.27 to 208,93.27 pen 1 #7a84a0ff
+line 212,93.27 to 216,93.27 pen 1 #7a84a0ff
+line 220,93.27 to 224,93.27 pen 1 #7a84a0ff
+line 228,93.27 to 232,93.27 pen 1 #7a84a0ff
+line 236,93.27 to 240,93.27 pen 1 #7a84a0ff
+line 244,93.27 to 248,93.27 pen 1 #7a84a0ff
+line 252,93.27 to 256,93.27 pen 1 #7a84a0ff
+line 260,93.27 to 264,93.27 pen 1 #7a84a0ff
+line 268,93.27 to 272,93.27 pen 1 #7a84a0ff
+line 276,93.27 to 280,93.27 pen 1 #7a84a0ff
+line 284,93.27 to 288,93.27 pen 1 #7a84a0ff
+line 292,93.27 to 296,93.27 pen 1 #7a84a0ff
+line 300,93.27 to 304,93.27 pen 1 #7a84a0ff
+line 308,93.27 to 312,93.27 pen 1 #7a84a0ff
+line 316,93.27 to 320,93.27 pen 1 #7a84a0ff
+line 324,93.27 to 328,93.27 pen 1 #7a84a0ff
+line 332,93.27 to 336,93.27 pen 1 #7a84a0ff
+line 340,93.27 to 344,93.27 pen 1 #7a84a0ff
+line 348,93.27 to 352,93.27 pen 1 #7a84a0ff
+line 356,93.27 to 360,93.27 pen 1 #7a84a0ff
+line 364,93.27 to 368,93.27 pen 1 #7a84a0ff
+line 372,93.27 to 376,93.27 pen 1 #7a84a0ff
+line 380,93.27 to 384,93.27 pen 1 #7a84a0ff
+line 388,93.27 to 392,93.27 pen 1 #7a84a0ff
+line 396,93.27 to 400,93.27 pen 1 #7a84a0ff
+line 404,93.27 to 408,93.27 pen 1 #7a84a0ff
+line 412,93.27 to 416,93.27 pen 1 #7a84a0ff
+line 420,93.27 to 424,93.27 pen 1 #7a84a0ff
+line 428,93.27 to 432,93.27 pen 1 #7a84a0ff
+line 436,93.27 to 440,93.27 pen 1 #7a84a0ff
+line 444,93.27 to 448,93.27 pen 1 #7a84a0ff
+line 452,93.27 to 456,93.27 pen 1 #7a84a0ff
+line 460,93.27 to 464,93.27 pen 1 #7a84a0ff
+line 468,93.27 to 472,93.27 pen 1 #7a84a0ff
+line 476,93.27 to 480,93.27 pen 1 #7a84a0ff
+line 484,93.27 to 488,93.27 pen 1 #7a84a0ff
+line 492,93.27 to 496,93.27 pen 1 #7a84a0ff
+line 500,93.27 to 504,93.27 pen 1 #7a84a0ff
+line 508,93.27 to 512,93.27 pen 1 #7a84a0ff
+line 516,93.27 to 520,93.27 pen 1 #7a84a0ff
+line 524,93.27 to 528,93.27 pen 1 #7a84a0ff
+line 532,93.27 to 536,93.27 pen 1 #7a84a0ff
+line 540,93.27 to 544,93.27 pen 1 #7a84a0ff
+line 548,93.27 to 552,93.27 pen 1 #7a84a0ff
+line 556,93.27 to 560,93.27 pen 1 #7a84a0ff
+line 564,93.27 to 568,93.27 pen 1 #7a84a0ff
+line 572,93.27 to 576,93.27 pen 1 #7a84a0ff
+line 580,93.27 to 584,93.27 pen 1 #7a84a0ff
+line 588,93.27 to 592,93.27 pen 1 #7a84a0ff
+line 596,93.27 to 600,93.27 pen 1 #7a84a0ff
+line 604,93.27 to 608,93.27 pen 1 #7a84a0ff
+line 612,93.27 to 616,93.27 pen 1 #7a84a0ff
+line 620,93.27 to 624,93.27 pen 1 #7a84a0ff
+line 628,93.27 to 632,93.27 pen 1 #7a84a0ff
+line 636,93.27 to 640,93.27 pen 1 #7a84a0ff
+line 644,93.27 to 648,93.27 pen 1 #7a84a0ff
+line 652,93.27 to 656,93.27 pen 1 #7a84a0ff
+line 660,93.27 to 664,93.27 pen 1 #7a84a0ff
+line 668,93.27 to 672,93.27 pen 1 #7a84a0ff
+line 676,93.27 to 680,93.27 pen 1 #7a84a0ff
+line 684,93.27 to 688,93.27 pen 1 #7a84a0ff
+line 692,93.27 to 696,93.27 pen 1 #7a84a0ff
+line 700,93.27 to 704,93.27 pen 1 #7a84a0ff
+line 708,93.27 to 712,93.27 pen 1 #7a84a0ff
+line 716,93.27 to 720,93.27 pen 1 #7a84a0ff
+line 724,93.27 to 728,93.27 pen 1 #7a84a0ff
+line 732,93.27 to 736,93.27 pen 1 #7a84a0ff
+line 740,93.27 to 744,93.27 pen 1 #7a84a0ff
+line 748,93.27 to 752,93.27 pen 1 #7a84a0ff
+line 756,93.27 to 760,93.27 pen 1 #7a84a0ff
+line 764,93.27 to 768,93.27 pen 1 #7a84a0ff
+line 772,93.27 to 776,93.27 pen 1 #7a84a0ff
+line 780,93.27 to 784,93.27 pen 1 #7a84a0ff
+line 788,93.27 to 792,93.27 pen 1 #7a84a0ff
+line 796,93.27 to 800,93.27 pen 1 #7a84a0ff
+line 804,93.27 to 808,93.27 pen 1 #7a84a0ff
+line 812,93.27 to 816,93.27 pen 1 #7a84a0ff
+line 820,93.27 to 824,93.27 pen 1 #7a84a0ff
+line 828,93.27 to 832,93.27 pen 1 #7a84a0ff
+line 836,93.27 to 840,93.27 pen 1 #7a84a0ff
+line 844,93.27 to 848,93.27 pen 1 #7a84a0ff
+line 852,93.27 to 856,93.27 pen 1 #7a84a0ff
+line 860,93.27 to 864,93.27 pen 1 #7a84a0ff
+line 868,93.27 to 872,93.27 pen 1 #7a84a0ff
+line 876,93.27 to 880,93.27 pen 1 #7a84a0ff
+line 884,93.27 to 888,93.27 pen 1 #7a84a0ff
+line 892,93.27 to 896,93.27 pen 1 #7a84a0ff
+line 900,93.27 to 904,93.27 pen 1 #7a84a0ff
+line 908,93.27 to 912,93.27 pen 1 #7a84a0ff
+line 916,93.27 to 920,93.27 pen 1 #7a84a0ff
+line 924,93.27 to 928,93.27 pen 1 #7a84a0ff
+line 932,93.27 to 936,93.27 pen 1 #7a84a0ff
+line 940,93.27 to 944,93.27 pen 1 #7a84a0ff
+line 948,93.27 to 952,93.27 pen 1 #7a84a0ff
+line 956,93.27 to 960,93.27 pen 1 #7a84a0ff
+rect 0,135 to 188,191 round 0 fill #161d2bff pen none
+rect 0,135 to 3,191 round 0 fill #a78bfaff pen none
+line 0,191 to 188,191 pen 1 #232c3eff
+line 188,135 to 188,191 pen 1 #232c3eff
+path 11.5,145 17.5,149 11.5,153 closed fill #7a84a0ff pen none
+rect 160,141 to 180,157 round 2 fill #161d2bff pen none
+rect 160,141 to 180,157 round 2 fill #00000000 pen 1 #232c3eff
+circle 170,149 radius 3.5 fill #b33642b3 pen none
+rect 137,141 to 157,157 round 2 fill #161d2bff pen none
+rect 137,141 to 157,157 round 2 fill #00000000 pen 1 #232c3eff
+text "S" at 144.23,143 font Some(Proportional) 10.5 ink #7a84a0ff
+rect 114,141 to 134,157 round 2 fill #ffb547ff pen none
+rect 114,141 to 134,157 round 2 fill #00000000 pen 1 #ffb547ff
+text "M" at 119.37,143 font Some(Proportional) 10.5 ink #07090fff
+text "Keys" at 23,141.82 font Some(Proportional) 12.5 ink #b4b4b4ff
+rect 153,159 to 180,175 round 2 fill #161d2bff pen none
+rect 153,159 to 180,175 round 2 fill #00000000 pen 1 #232c3eff
+text "FX" at 160.25,161 font Some(Proportional) 10.5 ink #7a84a0ff
+path 135.76,171.24 135.01,170.33 134.46,169.3 134.12,168.17 134,167 134.12,165.83 134.46,164.7 135.01,163.67 135.76,162.76 136.67,162.01 137.7,161.46 138.83,161.12 140,161 141.17,161.12 142.3,161.46 143.33,162.01 144.24,162.76 144.99,163.67 145.54,164.7 145.88,165.83 146,167 145.88,168.17 145.54,169.3 144.99,170.33 144.24,171.24 fill #00000000 pen 2.5 #232c3eff
+line 140,167 to 140,162 pen 2 #dfe5f0ff
+text "No instrument" at 23,160 font Some(Proportional) 10.5 ink #7a84a0ff
+line 0,191 to 960,191 pen 1 #232c3eff
+rect 188,137 to 236.25,189 round 3 fill #1b162829 pen none
+rect 188,137 to 236.25,151 round 3 fill #4b3f7173 pen none
+text "Chords" at 193,138 font Some(Proportional) 10.5 ink #dfe5f0ff
+mesh of 8 vertices
+rect 188,137 to 236.25,189 round 3 fill #00000000 pen 1 #64539699
+rect 0,194 to 188,250 round 0 fill #0e131dff pen none
+rect 0,194 to 3,250 round 0 fill #863f648c pen none
+line 0,250 to 188,250 pen 1 #232c3eff
+line 188,194 to 188,250 pen 1 #232c3eff
+path 11.5,204 17.5,208 11.5,212 closed fill #7a84a0ff pen none
+rect 160,200 to 180,216 round 2 fill #161d2bff pen none
+rect 160,200 to 180,216 round 2 fill #00000000 pen 1 #232c3eff
+text "S" at 167.23,202 font Some(Proportional) 10.5 ink #7a84a0ff
+rect 137,200 to 157,216 round 2 fill #161d2bff pen none
+rect 137,200 to 157,216 round 2 fill #00000000 pen 1 #232c3eff
+text "M" at 142.37,202 font Some(Proportional) 10.5 ink #7a84a0ff
+text "Verb" at 23,200.82 font Some(Proportional) 12.5 ink #b4b4b4ff
+rect 153,218 to 180,234 round 2 fill #161d2bff pen none
+rect 153,218 to 180,234 round 2 fill #00000000 pen 1 #232c3eff
+text "FX" at 160.25,220 font Some(Proportional) 10.5 ink #7a84a0ff
+path 135.76,230.24 135.01,229.33 134.46,228.3 134.12,227.17 134,226 134.12,224.83 134.46,223.7 135.01,222.67 135.76,221.76 136.67,221.01 137.7,220.46 138.83,220.12 140,220 141.17,220.12 142.3,220.46 143.33,221.01 144.24,221.76 144.99,222.67 145.54,223.7 145.88,224.83 146,226 145.88,227.17 145.54,228.3 144.99,229.33 144.24,230.24 fill #00000000 pen 2.5 #232c3eff
+line 140,226 to 140,221 pen 2 #dfe5f0ff
+text "Return A" at 23,219 font Some(Proportional) 10.5 ink #7a84a0ff
+line 0,250 to 960,250 pen 1 #232c3eff
+rect 12,263 to 176,285 round 2 fill #161d2bff pen none
+text "+ Audio track   ⌘T" at 44.08,267 font Some(Proportional) 12.5 ink #7a84a0ff
+rect 12,289 to 176,311 round 2 fill #161d2bff pen none
+text "+ MIDI track   Shift+⌘T" at 30.58,293 font Some(Proportional) 12.5 ink #7a84a0ff
+rect 12,315 to 176,337 round 2 fill #161d2bff pen none
+text "+ Return track   Opt+⌘T" at 26.08,319 font Some(Proportional) 12.5 ink #7a84a0ff
+--
+rect 0,0 to 960,420 round 0 fill #00000000 pen none
+rect 0,22 to 188,420 round 0 fill #0e131dff pen none
+line 188,22 to 188,420 pen 1 #232c3eff
+rect 188,22 to 960,420 round 0 fill #07090fff pen none
+line 188,22 to 188,420 pen 1 #1e2637ff
+line 200.06,22 to 200.06,420 pen 1 #10151eff
+line 212.13,22 to 212.13,420 pen 1 #10151eff
+line 224.19,22 to 224.19,420 pen 1 #10151eff
+line 236.25,22 to 236.25,420 pen 1 #1e2637ff
+line 248.31,22 to 248.31,420 pen 1 #10151eff
+line 260.38,22 to 260.38,420 pen 1 #10151eff
+line 272.44,22 to 272.44,420 pen 1 #10151eff
+line 284.5,22 to 284.5,420 pen 1 #1e2637ff
+line 296.56,22 to 296.56,420 pen 1 #10151eff
+line 308.63,22 to 308.63,420 pen 1 #10151eff
+line 320.69,22 to 320.69,420 pen 1 #10151eff
+line 332.75,22 to 332.75,420 pen 1 #1e2637ff
+line 344.81,22 to 344.81,420 pen 1 #10151eff
+line 356.88,22 to 356.88,420 pen 1 #10151eff
+line 368.94,22 to 368.94,420 pen 1 #10151eff
+line 381,22 to 381,420 pen 1 #1e2637ff
+line 393.06,22 to 393.06,420 pen 1 #10151eff
+line 405.13,22 to 405.13,420 pen 1 #10151eff
+line 417.19,22 to 417.19,420 pen 1 #10151eff
+line 429.25,22 to 429.25,420 pen 1 #1e2637ff
+line 441.31,22 to 441.31,420 pen 1 #10151eff
+line 453.38,22 to 453.38,420 pen 1 #10151eff
+line 465.44,22 to 465.44,420 pen 1 #10151eff
+line 477.5,22 to 477.5,420 pen 1 #1e2637ff
+line 489.56,22 to 489.56,420 pen 1 #10151eff
+line 501.63,22 to 501.63,420 pen 1 #10151eff
+line 513.69,22 to 513.69,420 pen 1 #10151eff
+line 525.75,22 to 525.75,420 pen 1 #1e2637ff
+line 537.81,22 to 537.81,420 pen 1 #10151eff
+line 549.88,22 to 549.88,420 pen 1 #10151eff
+line 561.94,22 to 561.94,420 pen 1 #10151eff
+line 574,22 to 574,420 pen 1 #1e2637ff
+line 586.06,22 to 586.06,420 pen 1 #10151eff
+line 598.13,22 to 598.13,420 pen 1 #10151eff
+line 610.19,22 to 610.19,420 pen 1 #10151eff
+line 622.25,22 to 622.25,420 pen 1 #1e2637ff
+line 634.31,22 to 634.31,420 pen 1 #10151eff
+line 646.38,22 to 646.38,420 pen 1 #10151eff
+line 658.44,22 to 658.44,420 pen 1 #10151eff
+line 670.5,22 to 670.5,420 pen 1 #1e2637ff
+line 682.56,22 to 682.56,420 pen 1 #10151eff
+line 694.63,22 to 694.63,420 pen 1 #10151eff
+line 706.69,22 to 706.69,420 pen 1 #10151eff
+line 718.75,22 to 718.75,420 pen 1 #1e2637ff
+line 730.81,22 to 730.81,420 pen 1 #10151eff
+line 742.88,22 to 742.88,420 pen 1 #10151eff
+line 754.94,22 to 754.94,420 pen 1 #10151eff
+line 767,22 to 767,420 pen 1 #1e2637ff
+line 779.06,22 to 779.06,420 pen 1 #10151eff
+line 791.13,22 to 791.13,420 pen 1 #10151eff
+line 803.19,22 to 803.19,420 pen 1 #10151eff
+line 815.25,22 to 815.25,420 pen 1 #1e2637ff
+line 827.31,22 to 827.31,420 pen 1 #10151eff
+line 839.38,22 to 839.38,420 pen 1 #10151eff
+line 851.44,22 to 851.44,420 pen 1 #10151eff
+line 863.5,22 to 863.5,420 pen 1 #1e2637ff
+line 875.56,22 to 875.56,420 pen 1 #10151eff
+line 887.63,22 to 887.63,420 pen 1 #10151eff
+line 899.69,22 to 899.69,420 pen 1 #10151eff
+line 911.75,22 to 911.75,420 pen 1 #1e2637ff
+line 923.81,22 to 923.81,420 pen 1 #10151eff
+line 935.88,22 to 935.88,420 pen 1 #10151eff
+line 947.94,22 to 947.94,420 pen 1 #10151eff
+line 960,22 to 960,420 pen 1 #1e2637ff
+line 188,22 to 188,420 pen 1.5 #7a84a0ff
+rect 188,0 to 960,22 round 0 fill #0e131dff pen none
+line 188,22 to 960,22 pen 1 #232c3eff
+line 188,15 to 188,22 pen 1 #7a84a0ff
+text "1" at 191,7 font Some(Monospace) 10.5 ink #7a84a0ff
+line 236.25,15 to 236.25,22 pen 1 #7a84a0ff
+text "2" at 239.25,7 font Some(Monospace) 10.5 ink #7a84a0ff
+line 284.5,15 to 284.5,22 pen 1 #7a84a0ff
+text "3" at 287.5,7 font Some(Monospace) 10.5 ink #7a84a0ff
+line 332.75,15 to 332.75,22 pen 1 #7a84a0ff
+text "4" at 335.75,7 font Some(Monospace) 10.5 ink #7a84a0ff
+line 381,15 to 381,22 pen 1 #7a84a0ff
+text "5" at 384,7 font Some(Monospace) 10.5 ink #7a84a0ff
+line 429.25,15 to 429.25,22 pen 1 #7a84a0ff
+text "6" at 432.25,7 font Some(Monospace) 10.5 ink #7a84a0ff
+line 477.5,15 to 477.5,22 pen 1 #7a84a0ff
+text "7" at 480.5,7 font Some(Monospace) 10.5 ink #7a84a0ff
+line 525.75,15 to 525.75,22 pen 1 #7a84a0ff
+text "8" at 528.75,7 font Some(Monospace) 10.5 ink #7a84a0ff
+line 574,15 to 574,22 pen 1 #7a84a0ff
+text "9" at 577,7 font Some(Monospace) 10.5 ink #7a84a0ff
+line 622.25,15 to 622.25,22 pen 1 #7a84a0ff
+text "10" at 625.25,7 font Some(Monospace) 10.5 ink #7a84a0ff
+line 670.5,15 to 670.5,22 pen 1 #7a84a0ff
+text "11" at 673.5,7 font Some(Monospace) 10.5 ink #7a84a0ff
+line 718.75,15 to 718.75,22 pen 1 #7a84a0ff
+text "12" at 721.75,7 font Some(Monospace) 10.5 ink #7a84a0ff
+line 767,15 to 767,22 pen 1 #7a84a0ff
+text "13" at 770,7 font Some(Monospace) 10.5 ink #7a84a0ff
+line 815.25,15 to 815.25,22 pen 1 #7a84a0ff
+text "14" at 818.25,7 font Some(Monospace) 10.5 ink #7a84a0ff
+line 863.5,15 to 863.5,22 pen 1 #7a84a0ff
+text "15" at 866.5,7 font Some(Monospace) 10.5 ink #7a84a0ff
+line 911.75,15 to 911.75,22 pen 1 #7a84a0ff
+text "16" at 914.75,7 font Some(Monospace) 10.5 ink #7a84a0ff
+line 960,15 to 960,22 pen 1 #7a84a0ff
+text "17" at 963,7 font Some(Monospace) 10.5 ink #7a84a0ff
+rect 188,1 to 381,9 round 2 fill #2528304d pen none
+path 183,11 193,11 188,20 closed fill #7a84a0ff pen none
+rect 0,25 to 188,81 round 0 fill #0e131dff pen none
+rect 0,25 to 3,81 round 0 fill #1e7d728c pen none
+line 0,81 to 188,81 pen 1 #232c3eff
+line 188,25 to 188,81 pen 1 #232c3eff
+path 10,36.5 18,36.5 14,42.5 closed fill #7a84a0ff pen none
+rect 160,31 to 180,47 round 2 fill #ff4d5eff pen none
+rect 160,31 to 180,47 round 2 fill #00000000 pen 1 #ff4d5eff
+circle 170,39 radius 3.5 fill #07090fff pen none
+rect 137,31 to 157,47 round 2 fill #5684ffff pen none
+rect 137,31 to 157,47 round 2 fill #00000000 pen 1 #5684ffff
+text "S" at 144.23,33 font Some(Proportional) 10.5 ink #07090fff
+rect 114,31 to 134,47 round 2 fill #161d2bff pen none
+rect 114,31 to 134,47 round 2 fill #00000000 pen 1 #232c3eff
+text "M" at 119.37,33 font Some(Proportional) 10.5 ink #7a84a0ff
+text "Guitar" at 23,31.82 font Some(Proportional) 12.5 ink #b4b4b4ff
+rect 153,49 to 180,65 round 2 fill #161d2bff pen none
+rect 153,49 to 180,65 round 2 fill #00000000 pen 1 #232c3eff
+text "FX" at 160.25,51 font Some(Proportional) 10.5 ink #37e3cfff
+rect 112,49 to 150,65 round 2 fill #161d2bff pen none
+rect 112,49 to 150,65 round 2 fill #00000000 pen 1 #232c3eff
+text "IN" at 126.52,51.5 font Some(Proportional) 9.5 ink #37e3cfff
+path 94.76,61.24 94.01,60.33 93.46,59.3 93.12,58.17 93,57 93.12,55.83 93.46,54.7 94.01,53.67 94.76,52.76 95.67,52.01 96.7,51.46 97.83,51.12 99,51 100.17,51.12 101.3,51.46 102.33,52.01 103.24,52.76 103.99,53.67 104.54,54.7 104.88,55.83 105,57 104.88,58.17 104.54,59.3 103.99,60.33 103.24,61.24 fill #00000000 pen 2.5 #232c3eff
+line 99,57 to 99,52 pen 2 #dfe5f0ff
+text "In: default" at 23,50 font Some(Proportional) 10.5 ink #7a84a0ff
+line 0,81 to 960,81 pen 1 #232c3eff
+rect 181,33 to 185,73 round 1 fill #07090fff pen none
+rect 181,34.33 to 185,73 round 1 fill #ff4d5eff pen none
+rect 188,31 to 188,75 round 3 fill #1a08091a pen none
+rect 0,84 to 188,132 round 0 fill #0e131dff pen none
+rect 0,84 to 4,132 round 0 fill #0e393440 pen none
+line 0,132 to 188,132 pen 1 #232c3eff
+line 188,84 to 188,132 pen 1 #232c3eff
+rect 28,90 to 124,108 round 2 fill #3c3c3cff pen none
+path 108.1,95.85 117.9,95.85 113,102.15 closed fill #b4b4b4ff pen none
+text "Volume" at 32,92 font Some(Proportional) 12.5 ink #b4b4b4ff
+line 168,95 to 176,103 pen 1.4 #7a84a0ff
+line 168,103 to 176,95 pen 1.4 #7a84a0ff
+line 148,99 to 156,99 pen 1.4 #7a84a0ff
+line 152,95 to 152,103 pen 1.4 #7a84a0ff
+text "0.0 dB" at 28,110 font Some(Monospace) 10.5 ink #7a84a0ff
+rect 188,84 to 960,132 round 0 fill #080a0f59 pen none
+line 188,132 to 960,132 pen 1 #232c3eff
+line 188,93.27 to 192,93.27 pen 1 #7a84a0ff
+line 196,93.27 to 200,93.27 pen 1 #7a84a0ff
+line 204,93.27 to 208,93.27 pen 1 #7a84a0ff
+line 212,93.27 to 216,93.27 pen 1 #7a84a0ff
+line 220,93.27 to 224,93.27 pen 1 #7a84a0ff
+line 228,93.27 to 232,93.27 pen 1 #7a84a0ff
+line 236,93.27 to 240,93.27 pen 1 #7a84a0ff
+line 244,93.27 to 248,93.27 pen 1 #7a84a0ff
+line 252,93.27 to 256,93.27 pen 1 #7a84a0ff
+line 260,93.27 to 264,93.27 pen 1 #7a84a0ff
+line 268,93.27 to 272,93.27 pen 1 #7a84a0ff
+line 276,93.27 to 280,93.27 pen 1 #7a84a0ff
+line 284,93.27 to 288,93.27 pen 1 #7a84a0ff
+line 292,93.27 to 296,93.27 pen 1 #7a84a0ff
+line 300,93.27 to 304,93.27 pen 1 #7a84a0ff
+line 308,93.27 to 312,93.27 pen 1 #7a84a0ff
+line 316,93.27 to 320,93.27 pen 1 #7a84a0ff
+line 324,93.27 to 328,93.27 pen 1 #7a84a0ff
+line 332,93.27 to 336,93.27 pen 1 #7a84a0ff
+line 340,93.27 to 344,93.27 pen 1 #7a84a0ff
+line 348,93.27 to 352,93.27 pen 1 #7a84a0ff
+line 356,93.27 to 360,93.27 pen 1 #7a84a0ff
+line 364,93.27 to 368,93.27 pen 1 #7a84a0ff
+line 372,93.27 to 376,93.27 pen 1 #7a84a0ff
+line 380,93.27 to 384,93.27 pen 1 #7a84a0ff
+line 388,93.27 to 392,93.27 pen 1 #7a84a0ff
+line 396,93.27 to 400,93.27 pen 1 #7a84a0ff
+line 404,93.27 to 408,93.27 pen 1 #7a84a0ff
+line 412,93.27 to 416,93.27 pen 1 #7a84a0ff
+line 420,93.27 to 424,93.27 pen 1 #7a84a0ff
+line 428,93.27 to 432,93.27 pen 1 #7a84a0ff
+line 436,93.27 to 440,93.27 pen 1 #7a84a0ff
+line 444,93.27 to 448,93.27 pen 1 #7a84a0ff
+line 452,93.27 to 456,93.27 pen 1 #7a84a0ff
+line 460,93.27 to 464,93.27 pen 1 #7a84a0ff
+line 468,93.27 to 472,93.27 pen 1 #7a84a0ff
+line 476,93.27 to 480,93.27 pen 1 #7a84a0ff
+line 484,93.27 to 488,93.27 pen 1 #7a84a0ff
+line 492,93.27 to 496,93.27 pen 1 #7a84a0ff
+line 500,93.27 to 504,93.27 pen 1 #7a84a0ff
+line 508,93.27 to 512,93.27 pen 1 #7a84a0ff
+line 516,93.27 to 520,93.27 pen 1 #7a84a0ff
+line 524,93.27 to 528,93.27 pen 1 #7a84a0ff
+line 532,93.27 to 536,93.27 pen 1 #7a84a0ff
+line 540,93.27 to 544,93.27 pen 1 #7a84a0ff
+line 548,93.27 to 552,93.27 pen 1 #7a84a0ff
+line 556,93.27 to 560,93.27 pen 1 #7a84a0ff
+line 564,93.27 to 568,93.27 pen 1 #7a84a0ff
+line 572,93.27 to 576,93.27 pen 1 #7a84a0ff
+line 580,93.27 to 584,93.27 pen 1 #7a84a0ff
+line 588,93.27 to 592,93.27 pen 1 #7a84a0ff
+line 596,93.27 to 600,93.27 pen 1 #7a84a0ff
+line 604,93.27 to 608,93.27 pen 1 #7a84a0ff
+line 612,93.27 to 616,93.27 pen 1 #7a84a0ff
+line 620,93.27 to 624,93.27 pen 1 #7a84a0ff
+line 628,93.27 to 632,93.27 pen 1 #7a84a0ff
+line 636,93.27 to 640,93.27 pen 1 #7a84a0ff
+line 644,93.27 to 648,93.27 pen 1 #7a84a0ff
+line 652,93.27 to 656,93.27 pen 1 #7a84a0ff
+line 660,93.27 to 664,93.27 pen 1 #7a84a0ff
+line 668,93.27 to 672,93.27 pen 1 #7a84a0ff
+line 676,93.27 to 680,93.27 pen 1 #7a84a0ff
+line 684,93.27 to 688,93.27 pen 1 #7a84a0ff
+line 692,93.27 to 696,93.27 pen 1 #7a84a0ff
+line 700,93.27 to 704,93.27 pen 1 #7a84a0ff
+line 708,93.27 to 712,93.27 pen 1 #7a84a0ff
+line 716,93.27 to 720,93.27 pen 1 #7a84a0ff
+line 724,93.27 to 728,93.27 pen 1 #7a84a0ff
+line 732,93.27 to 736,93.27 pen 1 #7a84a0ff
+line 740,93.27 to 744,93.27 pen 1 #7a84a0ff
+line 748,93.27 to 752,93.27 pen 1 #7a84a0ff
+line 756,93.27 to 760,93.27 pen 1 #7a84a0ff
+line 764,93.27 to 768,93.27 pen 1 #7a84a0ff
+line 772,93.27 to 776,93.27 pen 1 #7a84a0ff
+line 780,93.27 to 784,93.27 pen 1 #7a84a0ff
+line 788,93.27 to 792,93.27 pen 1 #7a84a0ff
+line 796,93.27 to 800,93.27 pen 1 #7a84a0ff
+line 804,93.27 to 808,93.27 pen 1 #7a84a0ff
+line 812,93.27 to 816,93.27 pen 1 #7a84a0ff
+line 820,93.27 to 824,93.27 pen 1 #7a84a0ff
+line 828,93.27 to 832,93.27 pen 1 #7a84a0ff
+line 836,93.27 to 840,93.27 pen 1 #7a84a0ff
+line 844,93.27 to 848,93.27 pen 1 #7a84a0ff
+line 852,93.27 to 856,93.27 pen 1 #7a84a0ff
+line 860,93.27 to 864,93.27 pen 1 #7a84a0ff
+line 868,93.27 to 872,93.27 pen 1 #7a84a0ff
+line 876,93.27 to 880,93.27 pen 1 #7a84a0ff
+line 884,93.27 to 888,93.27 pen 1 #7a84a0ff
+line 892,93.27 to 896,93.27 pen 1 #7a84a0ff
+line 900,93.27 to 904,93.27 pen 1 #7a84a0ff
+line 908,93.27 to 912,93.27 pen 1 #7a84a0ff
+line 916,93.27 to 920,93.27 pen 1 #7a84a0ff
+line 924,93.27 to 928,93.27 pen 1 #7a84a0ff
+line 932,93.27 to 936,93.27 pen 1 #7a84a0ff
+line 940,93.27 to 944,93.27 pen 1 #7a84a0ff
+line 948,93.27 to 952,93.27 pen 1 #7a84a0ff
+line 956,93.27 to 960,93.27 pen 1 #7a84a0ff
+rect 0,135 to 188,191 round 0 fill #161d2bff pen none
+rect 0,135 to 3,191 round 0 fill #a78bfaff pen none
+line 0,191 to 188,191 pen 1 #232c3eff
+line 188,135 to 188,191 pen 1 #232c3eff
+path 11.5,145 17.5,149 11.5,153 closed fill #7a84a0ff pen none
+rect 160,141 to 180,157 round 2 fill #161d2bff pen none
+rect 160,141 to 180,157 round 2 fill #00000000 pen 1 #232c3eff
+circle 170,149 radius 3.5 fill #b33642b3 pen none
+rect 137,141 to 157,157 round 2 fill #161d2bff pen none
+rect 137,141 to 157,157 round 2 fill #00000000 pen 1 #232c3eff
+text "S" at 144.23,143 font Some(Proportional) 10.5 ink #7a84a0ff
+rect 114,141 to 134,157 round 2 fill #ffb547ff pen none
+rect 114,141 to 134,157 round 2 fill #00000000 pen 1 #ffb547ff
+text "M" at 119.37,143 font Some(Proportional) 10.5 ink #07090fff
+text "Keys" at 23,141.82 font Some(Proportional) 12.5 ink #b4b4b4ff
+rect 153,159 to 180,175 round 2 fill #161d2bff pen none
+rect 153,159 to 180,175 round 2 fill #00000000 pen 1 #232c3eff
+text "FX" at 160.25,161 font Some(Proportional) 10.5 ink #7a84a0ff
+path 135.76,171.24 135.01,170.33 134.46,169.3 134.12,168.17 134,167 134.12,165.83 134.46,164.7 135.01,163.67 135.76,162.76 136.67,162.01 137.7,161.46 138.83,161.12 140,161 141.17,161.12 142.3,161.46 143.33,162.01 144.24,162.76 144.99,163.67 145.54,164.7 145.88,165.83 146,167 145.88,168.17 145.54,169.3 144.99,170.33 144.24,171.24 fill #00000000 pen 2.5 #232c3eff
+line 140,167 to 140,162 pen 2 #dfe5f0ff
+text "No instrument" at 23,160 font Some(Proportional) 10.5 ink #7a84a0ff
+line 0,191 to 960,191 pen 1 #232c3eff
+rect 188,137 to 236.25,189 round 3 fill #1b162829 pen none
+rect 188,137 to 236.25,151 round 3 fill #4b3f7173 pen none
+text "Chords" at 193,138 font Some(Proportional) 10.5 ink #dfe5f0ff
+mesh of 8 vertices
+rect 188,137 to 236.25,189 round 3 fill #00000000 pen 1 #64539699
+rect 0,194 to 188,250 round 0 fill #0e131dff pen none
+rect 0,194 to 3,250 round 0 fill #863f648c pen none
+line 0,250 to 188,250 pen 1 #232c3eff
+line 188,194 to 188,250 pen 1 #232c3eff
+path 11.5,204 17.5,208 11.5,212 closed fill #7a84a0ff pen none
+rect 160,200 to 180,216 round 2 fill #161d2bff pen none
+rect 160,200 to 180,216 round 2 fill #00000000 pen 1 #232c3eff
+text "S" at 167.23,202 font Some(Proportional) 10.5 ink #7a84a0ff
+rect 137,200 to 157,216 round 2 fill #161d2bff pen none
+rect 137,200 to 157,216 round 2 fill #00000000 pen 1 #232c3eff
+text "M" at 142.37,202 font Some(Proportional) 10.5 ink #7a84a0ff
+text "Verb" at 23,200.82 font Some(Proportional) 12.5 ink #b4b4b4ff
+rect 153,218 to 180,234 round 2 fill #161d2bff pen none
+rect 153,218 to 180,234 round 2 fill #00000000 pen 1 #232c3eff
+text "FX" at 160.25,220 font Some(Proportional) 10.5 ink #7a84a0ff
+path 135.76,230.24 135.01,229.33 134.46,228.3 134.12,227.17 134,226 134.12,224.83 134.46,223.7 135.01,222.67 135.76,221.76 136.67,221.01 137.7,220.46 138.83,220.12 140,220 141.17,220.12 142.3,220.46 143.33,221.01 144.24,221.76 144.99,222.67 145.54,223.7 145.88,224.83 146,226 145.88,227.17 145.54,228.3 144.99,229.33 144.24,230.24 fill #00000000 pen 2.5 #232c3eff
+line 140,226 to 140,221 pen 2 #dfe5f0ff
+text "Return A" at 23,219 font Some(Proportional) 10.5 ink #7a84a0ff
+line 0,250 to 960,250 pen 1 #232c3eff
+rect 12,263 to 176,285 round 2 fill #161d2bff pen none
+text "+ Audio track   ⌘T" at 44.08,267 font Some(Proportional) 12.5 ink #7a84a0ff
+rect 12,289 to 176,311 round 2 fill #161d2bff pen none
+text "+ MIDI track   Shift+⌘T" at 30.58,293 font Some(Proportional) 12.5 ink #7a84a0ff
+rect 12,315 to 176,337 round 2 fill #161d2bff pen none
+text "+ Return track   Opt+⌘T" at 26.08,319 font Some(Proportional) 12.5 ink #7a84a0ff
+--

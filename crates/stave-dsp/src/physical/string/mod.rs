@@ -22,10 +22,11 @@ mod dispersion;
 pub use bow::{Bow, Friction};
 pub use dispersion::{Dispersion, MAX_SECTIONS};
 
-use dispersion::{one_pole_group, one_pole_lag};
+use dispersion::one_pole_group;
 
 use crate::kernel::denormal;
 use crate::kernel::node::{Stage, Tail};
+use crate::primitives::resonators::{loss_gain, loss_lag, loss_pole};
 use crate::primitives::time::delay::DelayLine;
 use crate::primitives::time::interpolators::{Interpolator, Lagrange3};
 use crate::units::{Hz, Seconds};
@@ -425,13 +426,13 @@ impl<I: Interpolator> Waveguide<I> {
                 self.sections,
                 partials,
                 shortest,
-                |w| one_pole_lag(pole, w),
+                |w| loss_lag(pole, w),
                 |w| one_pole_group(pole, w),
             );
             lines(
                 &mut d_nut,
                 &mut d_bridge,
-                (one_pole_lag(pole, w1) + disp.lag(w1)) / w1,
+                (loss_lag(pole, w1) + disp.lag(w1)) / w1,
             );
             // Loss: the T60s through the loop's group delay at each.
             let line = d_nut.floor()
@@ -448,23 +449,16 @@ impl<I: Interpolator> Waveguide<I> {
                 }
             };
             let g1 = target(w1, t1);
-            let mut p = 0.0;
-            if wt > 1.5 * w1 && g1 > 0.0 {
-                let rho = target(wt, tt) / g1;
-                if rho < 1.0 {
-                    let r2 = rho * rho;
-                    let beta = (w1.cos() - r2 * wt.cos()) / (r2 - 1.0);
-                    if beta < -1.0 {
-                        p = -beta - (beta * beta - 1.0).sqrt();
-                    }
-                }
-            }
-            pole = p;
-            let gain = (g1 * (1.0 - 2.0 * p * w1.cos() + p * p).sqrt() / (1.0 - p)).min(0.999_99);
+            pole = if wt > 1.5 * w1 && g1 > 0.0 {
+                loss_pole(w1, wt, target(wt, tt) / g1)
+            } else {
+                0.0
+            };
+            let gain = loss_gain(g1, pole, w1);
             lines(
                 &mut d_nut,
                 &mut d_bridge,
-                (one_pole_lag(pole, w1) + disp.lag(w1)) / w1,
+                (loss_lag(pole, w1) + disp.lag(w1)) / w1,
             );
             self.tuning = Tuning {
                 nut: d_nut as f32,

@@ -1,0 +1,180 @@
+# name	response, dB	harmonic, dB	pitch	(T1's spreads; the rules and the bless: ../tests/rate_range.rs)
+# catalog
+filter/peak	0.017	0	0
+filter/lowpass	0.001	0	0
+coupler	0	0	0
+slew	0	0	0
+clipper/diode	0.009	0.09	0
+circuit/diode_clipper	0.099	0	0
+circuit/opamp_clipper	0.004	0	0
+circuit/transformer	0	0	0
+circuit/common_cathode	0	0	0
+hysteresis	0.285	0.01	0
+# references
+circuit/ts808	0.446	0	0
+circuit/ts808_lfo	0.357	0	0
+circuit/klon_centaur	0.418	0	0
+circuit/mxr_distortion_plus	0.003	0	0
+circuit/boss_ds1	1.825	0.1	0
+circuit/proco_rat	0.454	0	0
+circuit/big_muff	0.456	0	0
+circuit/fuzz_face	0.129	0.01	0
+circuit/rangemaster	0.037	0	0
+circuit/phase90	0.325	0	0
+reverb/plate_emt140	0.01	0.09	0
+rotary/leslie_122h	0.08	0	0
+# Its flutter on (depth 1): the wow's draw moves with the rate.
+tape/chowdhury	1.892	3.29	0
+dynamics/opto	0	0.03	0
+converter/sampler	0.01	1.97	0
+quantise/dither	0.084	1.32	0
+cabinet/close_mic	0.26	0	0
+instrument/string	0.013	0.01	0
+instrument/drum	0.027	0.94	0
+circuit/jcm800_2203	0.77	0	0
+circuit/moog_904a	1.038	0	0
+filter/ladder	1.105	0	0
+# circuits
+DiodeClipper (newton)	0.099	0	0
+DiodeClipper (wright-omega)	0.099	0	0
+OpAmpClipper (TS808)	0.004	0	0
+CommonCathode (Dempwolf)	0	0	0
+PowerSupply (silicon, choke)	0.012	0	0
+PushPull (EL34)	0.445	0	0
+PassiveToneStack	0.056	0	0
+Triode (behavioural)	0.445=0.666	0	0
+Coupler (20 Hz)	0	0	0
+HoltersParker (MN3007, Juno-60)	0.001	0	0
+BucketBrigade (MN3007, NE570)	0.01	12.07	0
+Compander (NE570)	0.006	0.01	0
+OptoCompressor (VTL5C3)	0	0	0
+Converter (SP-1200)	0.01	1.97	0
+Digital delay (SP-1200 word)	0.073	0	0
+Circuit<Dk> diode clipper	0.099	0	0
+Circuit<Dk> op-amp clipper	0.004	0	0
+Circuit<Dk> common cathode	0	0	0
+Circuit<Dk> Tube Screamer	0.159	0	0
+Circuit<Dk> op-amp slew	0	0	0
+Circuit<Dk> OTA VCA	0	0	0
+Circuit<Dk> EL34 push-pull	0	0	0
+Circuit<Dk> power supply	1.295=1.941	0.01	0
+Circuit<Dk> fuzz face	0.069	0.02	0
+Circuit<Dk> rangemaster	0.038	0	0
+Circuit<Dk> CE stage	0	0	0
+Circuit<Dk> JFET booster	0	0	0
+Circuit<Dk> MOSFET booster	0	0	0
+Circuit<Dk> Big Muff	0.456	0	0
+Circuit<Dk> TS-808	0.446	0	0
+Circuit<Dk> ProCo RAT	0.308	0	0
+Circuit<Dk> Boss DS-1	1.684	0.08	0
+Circuit<Dk> JCM800 2203	2.83	0	0
+Circuit<Dk> Klon Centaur	0.418	0	0
+Circuit<Dk> Moog 904-A	1.048	0	0
+Circuit<Dk> MXR Phase 90	0.005	0	0
+Circuit<Dk> CE-2 filters	0.269	0	0
+Circuit<Dk> Big Muff tone	0.041	0	0
+Circuit<Dk> AB763 tone stack	0.06	0	0
+Circuit<Dk> transistor ladder	1.148	0.02	0
+Circuit<Dk> diode ladder	1	0	0
+# learned
+LSTM (NAM 1 x 16, interpolated)	0.027	0	0
+GRU (1 x 16, interpolated)	0.055	0	0
+WienerHammerstein (spline)	0.932	0	0
+ParallelHammerstein (order 5)	1.161	0	0
+# physical
+Plate (EMT 140, to 5 kHz)	0	0	0
+Chirp (100 sections)	0	0	0
+Spring	0.003	0	0
+Tank (3 springs)	0.047	0	0
+Radiator (horn, tremolo)	0.024	0	0
+Cabinet (Leslie 122H, chorale)	0.022	0	0
+Chowdhury tape (TC-260)	0.001	0	0
+Recording (TC-260, 16x)	0.013	0	0
+Playback (7.5 ips)	0	0	0
+Flutter (Akai 4000D)	0.015	0	0
+# effects
+Peak detector	0.01	0	0
+Rms detector	0	0	0
+ProgramDependent detector	0.217	0	0
+Sidechain (HP + LP)	0.118	0	0
+Compressor (feed-forward)	0	0	0
+Compressor (feedback)	0	0.01	0
+Limiter (true peak)	0	17.15	0
+Limiter (sample peak)	0	0.53	0
+Crossover (LR8, 4 bands)	0	0	0
+Crossover (linear phase, 4 bands)	0	0	0
+Multiband (LR8, compressors)	0	0	0
+MinimumPhase EQ (5 bands)	0.027	0	0
+LinearPhase EQ (5 bands)	0.027	0	0
+Dynamic EQ	0.036	0	0
+PhaseVocoder +7 st (Prusa)	0.012	0	0
+PhaseVocoder +7 st (Laroche-Dolson)	0.014	0	0
+Psola +7 st	0	0	0
+Granulator	0.015	0	0
+FrequencyShifter (+100 Hz)	0	0	0
+Fdn (Householder)	0.009	0	0
+Fdn (Hadamard)	0.008	0	0
+Fdn (Kronecker, modulated)	0.008	0	0
+VelvetNoise	0.059	0	0
+Dattorro (plate)	0.028	0	0
+Schroeder	0.092	0	0
+Schroeder::moorer	0.034	0	0
+# primitives
+Biquad (peak)	0.017	0	0
+Allpass1	0	0	0
+OnePole (lowpass)	0.145	0	0
+DcBlocker	0.004	0	0
+Svf	0.573	0	0
+LinkwitzRiley4 (lowpass)	0.984	0	0
+Crossover3 (150 Hz, 2 kHz)	0	0	0
+Hilbert	0	0	0
+Ladder (Huovilainen)	1.104	0.03	0
+Ladder (Stinchcombe)	1.038	0.04	0
+SallenKey	0.585	0	0
+Korg35	0.585	0.04	0
+Formants (aa, man)	0.859	0	0
+Resonator (formant)	0.292	0	0
+CurveStage (tanh)	0.445	0	0
+SmoothSat	0	0	0
+Hysteresis	0.285	0.05	0
+Slew	0	0	0
+NonlinearRc (diode)	0.023	0.11	0
+Oversampled 4x (SmoothSat, linear)	0	0	0
+Oversampled 2x (SmoothSat, minimum)	0	0	0
+Quantiser (16-bit TPDF)	0	0	0
+Delay<Lagrange3> (7.3 ms)	0.034	0	0
+Delay<Sinc<16>> (7.3 ms)	0.004	0	0
+Comb (feedback)	0	0	0
+DelayAllpass	0	0	0
+Comb resonator	0.055	0	0
+KarplusStrong	0	0	0
+Bank (16 modes)	0	0	0
+Convolver (decaying noise, uniform)	0.226	0	0
+Convolver (damped 1 kHz resonance, non-uniform)	1.459	0	0
+Fir (Kaiser lowpass)	0	0	0
+Stft (1024/256 Hann, identity)	0	0	0
+EnvelopeFollower	0.018	0	0
+Lag	0.144	0	0
+SubOctave	0.001	0	0
+Osc (sine)	0	0	0.0023
+Osc (saw, polyBLEP)	0.042	0	0.0023
+Osc (triangle)	0.001	0	0
+Osc (saw, minBLEP)	0.02	0	0
+Osc (saw, hard sync)	0.072	0	0
+Wavetable (saw)	0.031	0	0.0023
+Lfo (1.3 Hz)	0.006	0	0
+ModLfo	0.01	0	0
+RandomWalk	0	0	0
+Adsr (held)	0	0	0
+OrnsteinUhlenbeck	1.728	0	0
+Wiener	2.205	0	0
+# H10, E9, H7 (measured after they landed)
+String (110 Hz, driven)	0.001	0	0
+Membrane (110 Hz tom)	0.003	0	0
+Bar (880 Hz, free)	0.003	0	0
+Tube (clarinet, reed, blown)	0.734	0	0
+Driver (Jensen C12N, linear)	0.129	0	0
+Driver (Jensen C12N, large signal)	0.129	0	0
+Captured (one position)	0.133	0	0
+CloseMic (cardioid, 2.5 cm)	0.26	0	0
+Room (live room)	0.865	0	0

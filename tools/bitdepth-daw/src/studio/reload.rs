@@ -24,6 +24,7 @@ impl Studio {
         from: Option<PathBuf>,
     ) -> Result<usize, String> {
         let plugin = self
+            .session
             .tracks
             .iter()
             .flat_map(|t| t.inserts.iter())
@@ -42,18 +43,18 @@ impl Studio {
             .ok_or("plugins reload on the window's thread")?;
         // Each insert's state as it plays now: what the new build restores.
         let mut uids = Vec::new();
-        for ti in 0..self.tracks.len() {
-            for ii in 0..self.tracks[ti].inserts.len() {
-                let current = &self.tracks[ti].inserts[ii];
+        for ti in 0..self.session.tracks.len() {
+            for ii in 0..self.session.tracks[ti].inserts.len() {
+                let current = &self.session.tracks[ti].inserts[ii];
                 if current.plugin != plugin {
                     continue;
                 }
                 uids.push(current.uid);
-                if let Some(p) = host.loaded.get_mut(&current.uid) {
+                if let Some(p) = host.plugin_mut(current.uid) {
                     let mut captured = current.clone();
                     p.capture(&mut captured);
                     if captured != *current {
-                        self.tracks[ti].inserts[ii] = captured;
+                        self.session.tracks[ti].inserts[ii] = captured;
                     }
                 }
             }
@@ -70,12 +71,12 @@ impl Studio {
             .plugins
             .get()
             .ok_or("plugins reload on the window's thread")?;
-        let missing = uids.iter().filter(|u| !host.loaded.contains_key(u)).count();
+        let missing = uids.iter().filter(|u| !host.is_loaded(**u)).count();
         if missing > 0 {
             return Err(self
-                .error
-                .clone()
-                .unwrap_or_else(|| format!("{missing} of {} inserts did not open", uids.len())));
+                .notices
+                .error_in(super::notice::Domain::Plugin)
+                .map_or_else(|| format!("{missing} of {} inserts did not open", uids.len()), str::to_string));
         }
         Ok(uids.len())
     }

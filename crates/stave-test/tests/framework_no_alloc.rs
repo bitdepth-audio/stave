@@ -14,7 +14,7 @@ static A: AllocDisabler = AllocDisabler;
 /// Canary: the guard must actually fire — a check that cannot fail is
 /// not a check. The AllocDisabler ABORTS (SIGABRT) rather than
 /// unwinding, so this cannot be #[should_panic]; run it manually:
-/// `cargo test -p stave-test --test no_alloc -- --ignored` and expect
+/// `cargo test -p stave-test --test framework_no_alloc -- --ignored` and expect
 /// the process to abort with "memory allocation of 3 bytes failed"
 /// (verified 2026-07-04 — it does).
 #[test]

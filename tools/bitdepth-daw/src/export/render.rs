@@ -45,7 +45,7 @@ pub fn run(
     latency: &[u32],
     plan: Plan,
     job: &Job,
-) -> Result<Vec<Take>, String> {
+) -> Result<Vec<Take>, super::RenderError> {
     let lag = latency.iter().copied().max().unwrap_or(0) as u64;
     let need = plan.frames + lag;
     let cap = need + plan.tail;
@@ -53,7 +53,7 @@ pub fn run(
     let (mut rendered, mut quiet) = (0u64, 0u64);
     while rendered < cap {
         if job.cancelled() {
-            return Err("cancelled".into());
+            return Err(super::RenderError::Cancelled);
         }
         let n = (cap - rendered).min(plan.block.max(1) as u64);
         engine.process(&[], &mut [], n as usize);
@@ -85,6 +85,6 @@ pub fn run(
     }
     taps.iter()
         .zip(latency)
-        .map(|(t, &l)| spool(t).finish(u64::from(l), len))
+        .map(|(t, &l)| spool(t).finish(u64::from(l), len).map_err(super::RenderError::from))
         .collect()
 }

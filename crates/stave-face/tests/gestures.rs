@@ -269,3 +269,77 @@ fn a_stepper_menu_owns_the_list_keys_only_while_open() {
     assert!(key(&mut rt, Key::Down));
     assert_eq!(step(), 1);
 }
+
+/// A part whose whole rect asks for a file.
+struct Opener(stave_face::OpenFile);
+
+impl stave_face::Part for Opener {
+    fn grabs(&self, r: Rect, _f: &Frame<'_>, out: &mut Vec<stave_face::Grab>) {
+        out.push(stave_face::Grab {
+            area: stave_face::Area::Rect(r),
+            gesture: stave_face::Gesture::Open(self.0.clone()),
+        });
+    }
+}
+
+#[test]
+fn a_file_request_waits_for_the_view_once_and_edits_nothing() {
+    let picked = Arc::new(Mutex::new(Vec::new()));
+    let sink = picked.clone();
+    let request = stave_face::OpenFile::new("Load IR", &["wav", "aiff"], move |p| {
+        sink.lock().unwrap().push(p);
+    });
+    let face = Face::new(
+        Theme::graphite(),
+        row(vec![stave_face::leaf(Opener(request.clone()), 80.0, 24.0)]),
+    );
+    let mut rt = Runtime::new(face, &stave_raster::BoxText);
+    let r = rt.rects()[0];
+    let (_, t, _, _, _) = rig();
+    assert!(rt.take_open().is_none(), "nothing asked before a click");
+    assert_eq!(rt.cursor(), stave_face::Cursor::Arrow);
+    rt.pointer_move(&t.controller, pt(r.x + 40.0, r.y + 12.0));
+    assert_eq!(
+        rt.cursor(),
+        stave_face::Cursor::Point,
+        "a file button points"
+    );
+    rt.pointer_down(
+        &t.controller,
+        pt(r.x + 40.0, r.y + 12.0),
+        Mods::default(),
+        1,
+    );
+    rt.pointer_up(&t.controller);
+    let asked = rt.take_open().expect("a click asks for a file");
+    assert_eq!(asked, request, "the part's own request");
+    assert!(rt.take_open().is_none(), "taken once");
+    assert!(t.log.take().is_empty(), "no parameter is touched");
+
+    // The view's dialog answers: only an offered type goes through.
+    assert!(asked.accepts(std::path::Path::new("/irs/Cab A.WAV")));
+    assert!(asked.accepts(std::path::Path::new("cab.aiff")));
+    assert!(!asked.accepts(std::path::Path::new("cab.mp3")));
+    assert!(!asked.accepts(std::path::Path::new("cab")));
+    assert!(
+        !asked.deliver("cab.mp3".into(), &t.controller),
+        "a type not offered is refused"
+    );
+    assert!(asked.deliver("/irs/Cab A.WAV".into(), &t.controller));
+    assert_eq!(
+        *picked.lock().unwrap(),
+        vec![std::path::PathBuf::from("/irs/Cab A.WAV")]
+    );
+    assert!(t.log.take().is_empty(), "no selection asked, no edit");
+
+    // A request that selects a slot makes that edit, bracketed, after the file.
+    let selecting = stave_face::OpenFile::new("Load IR", &["wav"], |_| {}).selecting(TOGGLE, 2);
+    assert_eq!(
+        stave_face::Gesture::Open(selecting.clone()).binds(),
+        vec![TOGGLE]
+    );
+    assert!(selecting.deliver("x.wav".into(), &t.controller));
+    assert_eq!(step_of(t.normalized(TOGGLE), 3), 2);
+    assert_eq!(t.log.take(), vec![("begin", TOGGLE.id), ("end", TOGGLE.id)]);
+    assert!(stave_face::OpenFile::new("Any", &[], |_| {}).accepts(std::path::Path::new("x")));
+}

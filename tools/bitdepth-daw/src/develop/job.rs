@@ -9,7 +9,7 @@
 
 use std::io::{BufRead, BufReader, Read};
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -195,9 +195,10 @@ impl Job {
     }
 
     /// Run `cmd` now, its output into the log (a step runs this).
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn command(&self, cmd: &Run) -> Result<(), String> {
         self.log(format!("$ {}", cmd.line()));
-        let mut c = Command::new(&cmd.program);
+        let mut c = crate::console::quiet(&cmd.program);
         c.args(&cmd.args)
             .current_dir(&cmd.dir)
             .stdin(Stdio::null())
@@ -285,9 +286,15 @@ impl Job {
     pub fn cancel(&self) {
         let mut st = self.state();
         st.cancel = true;
+        #[cfg(not(target_arch = "wasm32"))]
         if let Some(g) = st.group {
             terminate(g);
         }
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub fn command(&self, _cmd: &Run) -> Result<(), String> {
+        Err("Plugin development commands are not available in the browser".into())
     }
 
     pub fn status(&self) -> Status {
@@ -372,7 +379,7 @@ fn terminate(group: i32) {
 /// Stop the command `group` (its pid) and its process tree.
 #[cfg(windows)]
 fn terminate(group: i32) {
-    let _ = Command::new("taskkill")
+    let _ = crate::console::quiet("taskkill")
         .args(["/T", "/F", "/PID", &group.to_string()])
         .stdout(Stdio::null())
         .stderr(Stdio::null())

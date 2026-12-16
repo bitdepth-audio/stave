@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use clack_extensions::audio_ports::{AudioPortFlags, AudioPortInfoBuffer, PluginAudioPorts};
 use clack_extensions::latency::PluginLatency;
+use clack_extensions::note_ports::{NoteDialect, NotePortInfoBuffer, PluginNotePorts};
 use clack_extensions::params::{ParamInfoBuffer, ParamInfoFlags, PluginParams};
 use clack_extensions::state::PluginState;
 use clack_extensions::tail::{PluginTail, TailLength};
@@ -116,6 +117,7 @@ fn build(
     let tail_ext: Option<PluginTail> = shared.get_extension();
     let state_ext: Option<PluginState> = shared.get_extension();
     let ports_ext: Option<PluginAudioPorts> = shared.get_extension();
+    let note_ports_ext: Option<PluginNotePorts> = shared.get_extension();
     let raw = instance.raw_instance() as *const clap_sys::plugin::clap_plugin;
     let exec = thread_pool_exec(raw);
 
@@ -125,6 +127,7 @@ fn build(
             ports(&ext, &mut instance, false),
         )
     });
+    let midi_only = note_ports_ext.is_some_and(|ext| takes_only_midi(&ext, &mut instance));
     let params = params_ext.map_or_else(Vec::new, |ext| read_params(&ext, &mut instance));
     let ids: Arc<[Option<ClapId>]> = params.iter().map(|p| ClapId::from_raw(p.id.0)).collect();
     let params: Arc<[ParamInfo]> = params.into();
@@ -166,7 +169,7 @@ fn build(
             processor,
             layout,
             io: AudioIo::new(&ins, &outs, max_block),
-            events: EventQueue::new(EVENT_CAPACITY),
+            events: EventQueue::new(EVENT_CAPACITY).midi_only(midi_only),
             ids: Arc::clone(&ids),
             params: Arc::clone(&params),
             params_ext,
@@ -202,6 +205,21 @@ fn thread_pool_exec(raw: *const clap_sys::plugin::clap_plugin) -> Option<Exec> {
 
 /// One direction's audio ports: channel counts, and which is main (the
 /// flagged one, else the first).
+/// Whether the plugin's first note input speaks MIDI but not CLAP's note
+/// events (its notes, and MPE, go as `CLAP_EVENT_MIDI`).
+fn takes_only_midi(ext: &PluginNotePorts, instance: &mut PluginInstance<StaveClapHost>) -> bool {
+    let mut handle = instance.plugin_handle();
+    let mut buffer = NotePortInfoBuffer::new();
+    if ext.count(&mut handle, true) == 0 {
+        return false;
+    }
+    ext.get(&mut handle, 0, true, &mut buffer)
+        .is_some_and(|port| {
+            !port.supported_dialects.supports(NoteDialect::Clap)
+                && port.supported_dialects.supports(NoteDialect::Midi)
+        })
+}
+
 fn ports(
     ext: &PluginAudioPorts,
     instance: &mut PluginInstance<StaveClapHost>,

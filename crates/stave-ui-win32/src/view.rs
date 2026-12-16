@@ -470,6 +470,20 @@ unsafe fn handle(hwnd: HWND, shared: &Shared, msg: u32, w: WPARAM, l: LPARAM) ->
             });
             set_cursor(shared);
             redraw();
+            // A file request runs its modal dialog outside the face's
+            // borrow (the dialog's loop repaints this window meanwhile);
+            // the press it came from is over, so the capture goes first.
+            if let Some(request) = shell.with(|_, s| s.take_open()).flatten() {
+                shared.win.borrow_mut().pressed = false;
+                shell.with(|c, s| s.act(c, Act::Release));
+                // SAFETY: `hwnd` is this live window, on its own thread.
+                unsafe { ReleaseCapture() };
+                // SAFETY: as above.
+                if let Some(path) = unsafe { crate::open_dialog::choose(hwnd, &request) } {
+                    shell.with(|c, _| request.deliver(path, c));
+                }
+                redraw();
+            }
             Some(0)
         }
         WM_MOUSEMOVE => {

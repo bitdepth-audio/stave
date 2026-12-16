@@ -1,0 +1,51 @@
+# Instructions per sample of each entry in crates/stave-dsp/benches/stages.rs,
+# counted by scripts/icount.sh on macOS on Apple Silicon (the instructions the
+# process retired, least of 5 runs), and the cycles per sample beside them
+# (recorded, never gated). Bless on the reference Mac:
+#   scripts/icount.sh bless
+# macOS 27.2.1 · Apple M1 · rustc 1.96.0 · arm64
+biquad	29.02	13.64
+svf	25.97	23.38
+svf-swept	86.17	25.43
+oversampled2x	396.78	55.66
+oversampled4x	851.22	122.67
+oversampled8x	1209.09	169.45
+oversampled16x	1746.25	252.33
+fft-complex-1024	27.40	9.11
+fft-real-4096	25.31	5.32
+convolver-1k	121.22	25.66
+convolver-16k	427.71	83.17
+convolver-1k-direct	409.33	69.58
+convolver-96k	2016.96	363.53
+triode	163.16	34.04
+diode-clipper-newton	439.29	359.50
+diode-clipper-omega	333.81	355.51
+amp-chain	1223.06	238.29
+tape	21782.86	9212.53
+boss-ds1	97696.40	23719.69
+mxr-phase90	73875.10	15680.28
+wavenet	26753.23	5668.65
+moog-904a	239951.08	55206.07
+strip	586.30	169.26
+main-limiter	558.30	123.55
+eq-6-bells	206.01	51.02
+eq-6-bells-silent	224.43	44.30
+compressor	156.00	41.87
+limiter-sample-peak	153.69	30.47
+lr4-pair	122.09	29.61
+delay-line	70.04	12.24
+envelope	30.00	17.74
+lag	15.96	17.34
+slew	10.95	14.19
+hysteresis	75.77	19.81
+smooth-sat	189.57	82.13
+nonlinear-rc	173.14	182.26
+triode-coupled	180.24	55.06
+one-pole	12.95	10.24
+delay-allpass	26.00	3.64
+noise	11.92	6.14
+tone-stack	29.95	15.43
+push-pull	375.26	67.65
+fdn	1176.17	202.43
+osc-saw	33.14	17.20
+adsr	13.97	10.05

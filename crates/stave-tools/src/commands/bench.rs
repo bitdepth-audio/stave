@@ -27,6 +27,17 @@ const NOTES: Field = Field::flag(
     Kind::Strings,
     "Notes, KEY@ON:OFF[:VELOCITY] in seconds, velocity 0..1 (comma-separated or repeated), e.g. 60@0:1.5,64@0.5:1.5:0.4",
 );
+const VOICES: Field = Field::flag(
+    "voices",
+    Kind::Integer,
+    "A held chord of this many voices (note ids, keys a third apart) instead of --notes: cost per voice is \
+     (cpu(N) − cpu(0)) / N",
+);
+const EXPRESSION: Field = Field::flag(
+    "expression",
+    Kind::Bool,
+    "With --voices: every voice's per-note pitch, timbre and pressure move every 32 frames",
+);
 const MEASURE: Field = Field::flag(
     "measure",
     Kind::String,
@@ -57,6 +68,8 @@ pub const BENCH: CommandInfo = CommandInfo {
         SECONDS,
         SIGNAL,
         NOTES,
+        VOICES,
+        EXPRESSION,
         MEASURE,
         ANALYSIS_WINDOW,
         Field::flag("out", Kind::String, "Write the timed run's output here (32-bit float WAV)"),
@@ -90,6 +103,13 @@ fn config(input: &Input) -> Result<BenchConfig, CommandError> {
     }
     for n in input.strings("notes") {
         c.notes.extend(parse_notes(&n)?);
+    }
+    if let Some(v) = input.integer("voices") {
+        c.voices = Some(v as usize);
+    }
+    c.expression = input.flag("expression");
+    if c.expression && c.voices.is_none() {
+        return Err(usage("expression: needs --voices".into()));
     }
     if let Some(m) = input.opt_str("measure") {
         let names: Vec<String> = m.split(',').map(|n| n.trim().to_string()).collect();

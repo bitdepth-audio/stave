@@ -780,6 +780,15 @@ extern "C" fn mouse_down(this: Obj, _cmd: Sel, event: Option<Obj>) {
             set_cursor(view.1, ui.runtime.cursor());
         });
         view.redraw();
+        // A file request runs its dialog outside the face's borrow: the
+        // panel's modal loop keeps delivering the view's own events.
+        let request = view.with_ui(|_, ui| ui.runtime.take_open()).flatten();
+        if let Some(request) = request {
+            if let Some(path) = crate::open_panel::choose(view.1, &request) {
+                view.with_ui(|shared, _| request.deliver(path, &*shared.controller));
+            }
+            view.redraw();
+        }
     });
 }
 

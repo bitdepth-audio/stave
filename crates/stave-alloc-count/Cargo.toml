@@ -1,0 +1,14 @@
+[package]
+name = "stave-alloc-count"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "A counting global allocator for the tests that hold code to zero allocations"
+
+[dependencies]
+
+[lints]
+workspace = true

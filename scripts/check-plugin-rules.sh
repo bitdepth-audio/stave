@@ -71,6 +71,28 @@ for f in $(grep -rlE "^impl Plugin for " examples/*/src --include="*.rs" 2>/dev/
   fi
 done
 
+# 6. EVERY TEST FILE IS BUILT: a crate that names its test binaries
+#    (`autotests = false`: tests/it.rs is one binary and each file
+#    beside it a module, so the crate is linked once) no longer picks up
+#    a new file in tests/ by itself. A file that is neither a module of
+#    it.rs nor a `[[test]]` path would never be compiled or run.
+named=0
+for manifest in $(grep -lE '^autotests = false' crates/*/Cargo.toml tools/*/Cargo.toml examples/*/Cargo.toml 2>/dev/null); do
+  named=$((named + 1))
+  dir=$(dirname "$manifest")
+  for f in "$dir"/tests/*.rs; do
+    name=$(basename "$f" .rs)
+    if ! grep -qF "path = \"tests/$name.rs\"" "$manifest" && ! grep -qE "^mod $name;" "$dir/tests/it.rs"; then
+      echo "RULE: $f is never built: add 'mod $name;' to $dir/tests/it.rs (or a [[test]] in $manifest, with the reason it needs a binary of its own)"
+      fail=1
+    fi
+  done
+done
+if [ "$named" -eq 0 ]; then
+  echo "RULE: the test-file check found no crate with 'autotests = false' — the rule matched nothing"
+  fail=1
+fi
+
 if [ "$fail" -ne 0 ]; then
   exit 1
 fi

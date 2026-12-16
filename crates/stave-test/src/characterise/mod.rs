@@ -16,9 +16,8 @@
 //!   on the same deck (`spice/<name>.table`, by
 //!   `scripts/ngspice-simulate.py`), or a pinned fingerprint, a measured
 //!   target or a capture — one table format for all;
-//! - a **model** ([`model`]): `Circuit<Dk>` or `Circuit<Wdf>` on the
-//!   deck, or a hand topology's ticking stage, run through the plan into
-//!   a table;
+//! - a **model** ([`model`]): `Circuit<Dk>` on the deck, or a hand
+//!   topology's ticking stage, run through the plan into a table;
 //! - the **comparison** ([`compare`]), check by check;
 //! - any hosted plugin as a **black box** ([`black_box`]): a VST3, an
 //!   Audio Unit or a catalog stage through the same plan, set side by
@@ -56,7 +55,8 @@ pub mod table;
 
 use std::fmt;
 
-use stave_dsp::circuit::netlist::Netlist;
+use stave_dsp::circuit::devices::{pentode, triode};
+use stave_dsp::circuit::netlist::{ElementKind, Netlist};
 use stave_measure::suite::period::SHIPPING_RATES;
 
 pub use audibility::Audibility;
@@ -211,7 +211,7 @@ impl Characterise {
         let plan_path = fixtures().join(format!("spice/{name}.plan"));
         let text = std::fs::read_to_string(&plan_path).unwrap_or_else(|e| {
             panic!(
-                "{}: {e} (write it with STAVE_BLESS=1 cargo test -p stave-test --test characterise)",
+                "{}: {e} (write it with STAVE_BLESS=1 cargo test -p stave-test --test it characterise::)",
                 plan_path.display()
             )
         });
@@ -308,20 +308,6 @@ impl Characterise {
         }
     }
 
-    /// `Circuit<Wdf>` on the deck: the wave digital method.
-    pub fn wdf(self) -> Self {
-        let netlist = self.deck.clone();
-        self.wdf_netlist(netlist)
-    }
-
-    /// `Circuit<Wdf>` on a netlist built from the deck.
-    pub fn wdf_netlist(self, netlist: Netlist) -> Self {
-        Self {
-            model: Some(Model::Wdf(netlist)),
-            ..self
-        }
-    }
-
     /// A hand topology: `make(rate)` returns a ticker that takes the
     /// stimulus at `i / rate` and returns the output then.
     pub fn stage<T: FnMut(f64) -> f64 + 'static>(self, make: impl Fn(f64) -> T + 'static) -> Self {
@@ -374,7 +360,7 @@ impl Characterise {
         let model = self
             .model
             .as_ref()
-            .expect("no model: call .circuit(), .netlist(), .wdf() or .stage()");
+            .expect("no model: call .circuit(), .netlist() or .stage()");
         let nodes: Vec<String> = reference.op.iter().map(|(n, _)| n.clone()).collect();
         let shipping: &[f64] = match self.tier {
             Tier::T0 => &[48_000.0],
@@ -454,7 +440,6 @@ impl Characterise {
         });
         let what = match model {
             Model::Circuit(_) => "Circuit<Dk>",
-            Model::Wdf(_) => "Circuit<Wdf>",
             Model::Stage { .. } => "a hand topology",
             Model::Delayed { .. } => "a black box",
         };
@@ -505,6 +490,50 @@ pub fn deck(name: &str) -> Netlist {
     let path = fixtures().join(format!("spice/{name}.cir"));
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     Netlist::parse_spice(&text).unwrap_or_else(|e| panic!("{}: {e:?}", path.display()))
+}
+
+/// `netlist` with every device's stored charge taken out (junction and
+/// overlap capacitances, transit times, interelectrode capacitances, and
+/// the capacitors a deck names `cg…` or `cp…` for a tube's): the static
+/// circuit, for showing that a reference is one the charge decides.
+pub fn without_charge(netlist: &Netlist) -> Netlist {
+    let mut out = netlist.clone();
+    let names: Vec<String> = netlist.elements().iter().map(|e| e.name.clone()).collect();
+    for name in names {
+        let mut kind = out.element(&name).unwrap().kind.clone();
+        match &mut kind {
+            ElementKind::Diode { diode, .. } => {
+                diode.capacitance.zero_bias_farads = 0.0;
+                diode.transit_seconds = 0.0;
+            }
+            ElementKind::Bjt { bjt, .. } => *bjt = bjt.without_charge(),
+            ElementKind::Jfet { jfet, .. } => {
+                jfet.gate_source_capacitance.zero_bias_farads = 0.0;
+                jfet.gate_drain_capacitance.zero_bias_farads = 0.0;
+            }
+            ElementKind::Mosfet { mosfet, .. } => {
+                mosfet.gate_source_overlap_farads = 0.0;
+                mosfet.gate_drain_overlap_farads = 0.0;
+                mosfet.gate_bulk_overlap_farads = 0.0;
+                mosfet.bulk_drain_capacitance.zero_bias_farads = 0.0;
+                mosfet.bulk_source_capacitance.zero_bias_farads = 0.0;
+            }
+            ElementKind::Triode { capacitances, .. } => {
+                *capacitances = triode::Interelectrode::NONE
+            }
+            ElementKind::Pentode { capacitances, .. } => {
+                *capacitances = pentode::Interelectrode::NONE
+            }
+            ElementKind::Capacitor { .. } if name.starts_with("cg") || name.starts_with("cp") => {
+                out.remove(&name);
+                continue;
+            }
+            _ => continue,
+        }
+        out.remove(&name);
+        out.add(&name, kind).unwrap();
+    }
+    out
 }
 
 /// One check at one rate, against its budget.
@@ -566,15 +595,6 @@ impl Characterisation {
         self.rows
             .iter()
             .find(|r| r.check == check && r.rate == rate)
-    }
-
-    /// The worst first error of `check` over a class of rates.
-    pub fn worst(&self, check: Check, class: Rates) -> Option<f64> {
-        self.rows
-            .iter()
-            .filter(|r| r.check == check && r.class == class)
-            .map(|r| r.measurement.first.error)
-            .reduce(f64::max)
     }
 
     /// The model's T0 tables as its fingerprint (DSP.md R18): the first

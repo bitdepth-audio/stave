@@ -45,6 +45,7 @@
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
+use stave_measure::budget::blessing;
 use stave_measure::perceptual::erb::{ErbBands, ErbError};
 use stave_measure::perceptual::gedlee::GedLee;
 use stave_measure::perceptual::nmr::Nmr;
@@ -178,11 +179,6 @@ pub struct Fingerprint {
 /// `crates/stave-test/fingerprints/<case>.fingerprint`.
 pub fn path(case: &str) -> PathBuf {
     fixtures().join(format!("fingerprints/{case}.fingerprint"))
-}
-
-/// Re-bless on purpose: `STAVE_BLESS=1`.
-pub fn blessing() -> bool {
-    std::env::var_os("STAVE_BLESS").is_some()
 }
 
 fn criterion_word(c: Criterion) -> &'static str {

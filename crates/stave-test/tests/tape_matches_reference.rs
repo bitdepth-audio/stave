@@ -239,7 +239,7 @@ fn aliasing_at_the_host_rate() {
                 steps: 6,
                 warmup_windows: 3,
             };
-            let report = sweep.through(|| {
+            let report = sweep.through(stave_measure::par::threads(), || {
                 let mut record = Oversampled::linear(Recording::new(Machine::TC260), 15);
                 record.prepare(48_000.0);
                 move |x: f32| record.tick(x)

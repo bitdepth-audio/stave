@@ -6,8 +6,8 @@
 //!   counts, a live flag and a [`Processor`], plus edges.
 //! - **Compiler**: [`compile`] — runs off the audio thread and turns a
 //!   description into an immutable [`Schedule`]: topological order, track
-//!   clusters, buffer assignment with reuse, inserted sums and PDC delays,
-//!   live/ahead tags.
+//!   clusters split at live/ahead boundaries, buffer assignment with
+//!   reuse, inserted sums and PDC delays.
 //! - **Executor**: [`AudioEngine::process`], called from the device
 //!   callback. It adopts new schedules with one swap at a block boundary
 //!   and runs clusters serially or on a dependency-counted worker pool.
@@ -31,6 +31,7 @@ mod coreaudio;
 pub mod engine;
 pub mod event;
 pub mod exec;
+pub mod ftz;
 pub mod graph;
 pub mod processor;
 pub mod processors;
@@ -40,6 +41,7 @@ pub mod simd;
 pub mod stats;
 pub mod task_pool;
 pub mod transport;
+pub mod triple;
 
 /// The block size renders run at, frames. Engines and plug-ins are
 /// prepared for at least this, whatever the device's buffer, so an offline
@@ -48,18 +50,16 @@ pub mod transport;
 /// Measured on a 61-track session: renders stop getting faster above 512.
 pub const RENDER_BLOCK: usize = 1024;
 pub use engine::{
-    AudioEngine, Engine, EngineConfig, EngineHandle, ExecMode, SubmitError, TransportCommand,
+    AudioEngine, Engine, EngineConfig, EngineHandle, ExecMode, Fault, SubmitError, TransportCommand,
 };
 pub use event::{Event, EventKind};
-pub use exec::{ThreadHooks, WaitStrategy};
+pub use exec::ThreadHooks;
 pub use graph::{
     compile, CompileEnv, CompileError, CompileReport, Compiled, Edge, GraphDesc, Layout, NodeDesc,
     NodeId,
 };
 pub use processor::{ProcessContext, Processor};
-pub use processors::{
-    ClipPlayer, Delay, DiskWriter, Gain, MeterTap, RecordStats, RecordTap, Silence, Sum, TakeFile,
-};
+pub use processors::{Delay, DiskWriter, Gain, MeterTap, RecordStats, RecordTap, TakeFile};
 pub use schedule::Schedule;
 pub use stats::{PeakMeter, UtilHistogram, UtilStats};
 pub use task_pool::{InlinePool, TaskPool};

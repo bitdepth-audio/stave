@@ -66,3 +66,32 @@ impl Processor for Strip {
         }
     }
 }
+
+/// Quiet white noise (xorshift), a fresh sample per frame and channel:
+/// the signal a playback track feeds its strip.
+pub struct Noise(u32);
+
+impl Default for Noise {
+    fn default() -> Self {
+        Noise(0x9e37_79b9)
+    }
+}
+
+impl Processor for Noise {
+    fn prepare(&mut self, _sample_rate: f64, _max_block: usize) {}
+
+    fn tail(&self) -> Option<u32> {
+        None
+    }
+
+    fn process(&mut self, cx: &mut ProcessContext) {
+        for i in 0..cx.frames {
+            for out in cx.outputs.iter_mut() {
+                self.0 ^= self.0 << 13;
+                self.0 ^= self.0 >> 17;
+                self.0 ^= self.0 << 5;
+                out[i] = (self.0 as f32 / u32::MAX as f32 - 0.5) * 0.02;
+            }
+        }
+    }
+}

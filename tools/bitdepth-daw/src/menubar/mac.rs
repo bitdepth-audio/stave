@@ -10,7 +10,6 @@
 //! text fields keep their keys.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::ffi::c_void;
 use std::path::PathBuf;
 
@@ -27,15 +26,13 @@ use super::{Action, Item, Menu, Mods, Native, Role, Shortcut, RECENT_TITLE};
 use crate::keys::{Command, Keymap, ALL};
 
 /// Tags at and above this are Open Recent's projects (by index); below,
-/// a command's index in `ALL` plus one.
+/// a command's number plus one.
 const RECENT: isize = 1 << 20;
 
 thread_local! {
     static TARGET: RefCell<Option<Retained<Target>>> = const { RefCell::new(None) };
     /// The projects Open Recent showed when it last opened.
     static SHOWN: RefCell<Vec<PathBuf>> = const { RefCell::new(Vec::new()) };
-    /// Each Bloom item's title in the model, by tag (validation retitles from it).
-    static TITLES: RefCell<HashMap<isize, &'static str>> = RefCell::new(HashMap::new());
 }
 
 define_class!(
@@ -90,16 +87,12 @@ fn ns(s: &str) -> Retained<NSString> {
 }
 
 fn tag(c: Command) -> isize {
-    ALL.iter()
-        .position(|x| *x == c)
-        .map_or(0, |i| i as isize + 1)
+    c as isize + 1
 }
 
 fn command(tag: isize) -> Option<Command> {
-    usize::try_from(tag - 1)
-        .ok()
-        .and_then(|i| ALL.get(i))
-        .copied()
+    let row = usize::try_from(tag - 1).ok().and_then(|i| ALL.get(i))?;
+    Some(row.0)
 }
 
 fn native_selector(n: Native) -> Sel {
@@ -165,12 +158,11 @@ fn command_item(
     mtm: MainThreadMarker,
     target: &Target,
     c: Command,
-    title: &'static str,
     keys: &Keymap,
 ) -> Retained<NSMenuItem> {
     let item = new_item(
         mtm,
-        title,
+        c.title(),
         Some(sel!(runMenuItem:)),
         super::shortcut_for(keys, c).as_ref(),
     );
@@ -178,7 +170,6 @@ fn command_item(
     // SAFETY: Target implements runMenuItem:, and the target outlives the menus (it is kept in TARGET).
     unsafe { item.setTarget(Some(t)) };
     item.setTag(tag(c));
-    TITLES.with(|m| m.borrow_mut().insert(tag(c), title));
     item
 }
 
@@ -200,7 +191,7 @@ fn build(
     for i in items {
         let item = match i {
             Item::Separator => NSMenuItem::separatorItem(mtm),
-            Item::Run(c, t) => command_item(mtm, target, *c, t, keys),
+            Item::Run(c) => command_item(mtm, target, *c, keys),
             // No target: the responder chain (the window, then the application) answers.
             Item::Native(n, t) => {
                 new_item(mtm, t, Some(native_selector(*n)), n.shortcut().as_ref())
@@ -279,11 +270,9 @@ fn validate(item: &NSMenuItem) -> bool {
     }
     let Some(c) = command(tag) else { return true };
     let s = super::state();
-    if let Some(base) = TITLES.with(|m| m.borrow().get(&tag).copied()) {
-        let title = s.title(c, base);
-        if item.title().to_string() != title {
-            item.setTitle(&ns(&title));
-        }
+    let title = s.title(c);
+    if item.title().to_string() != title {
+        item.setTitle(&ns(&title));
     }
     if let Some(on) = s.checked(c) {
         item.setState(if on {
@@ -328,9 +317,9 @@ fn fill_recent(target: &Target, menu: &NSMenu) {
         mtm,
         target,
         Command::ClearRecent,
-        "Clear Menu",
         &Keymap {
             bindings: Vec::new(),
+            chords: crate::keys::Chords::HERE,
         },
     ));
     SHOWN.with(|s| *s.borrow_mut() = recent);

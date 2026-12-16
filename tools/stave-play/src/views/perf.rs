@@ -214,12 +214,12 @@ fn load_track(ui: &mut egui::Ui, snap: &[(u32, u32)], sr: f32) {
             egui::pos2(rect.left(), y100),
             egui::pos2(rect.right(), y100),
         ],
-        Stroke::new(1.0, Color32::from_rgb(235, 90, 80)),
+        Stroke::new(1.0_f32, Color32::from_rgb(235, 90, 80)),
     );
     let y50 = y_of(0.5);
     painter.line_segment(
         [egui::pos2(rect.left(), y50), egui::pos2(rect.right(), y50)],
-        Stroke::new(1.0, Color32::from_gray(70)),
+        Stroke::new(1.0_f32, Color32::from_gray(70)),
     );
     painter.text(
         egui::pos2(rect.right() - 4.0, y100 - 2.0),
@@ -283,7 +283,7 @@ fn histogram(ui: &mut egui::Ui, snap: &[(u32, u32)], sr: f32) {
         let x = rect.left() + budget_us / max_us as f32 * rect.width();
         painter.line_segment(
             [egui::pos2(x, rect.top()), egui::pos2(x, rect.bottom())],
-            Stroke::new(1.0, Color32::from_rgb(235, 90, 80)),
+            Stroke::new(1.0_f32, Color32::from_rgb(235, 90, 80)),
         );
     }
 }
@@ -408,9 +408,9 @@ fn spawn_capture(state: &mut PerfState, log: Arc<DebugLog>) {
                 return;
             }
         }
-        log.info(format!("flamegraph SVG: {}", &path));
+        log.info(format!("flamegraph SVG: {}", path));
         if let Ok(mut g) = status.lock() {
-            *g = format!("wrote {}", &path);
+            *g = format!("wrote {}", path);
         }
         busy.store(false, Ordering::Relaxed);
     });

@@ -11,10 +11,6 @@
 //!     y[n] = Ex·x̄ + Eu·ū + Eq·q̃
 //!     x[n] = Ax·x̄ + Au·ū + Aq·q̃
 //! ```
-//!
-//! The mean itself (`Kernel`) is the nonlinear subsystem's alone, so
-//! the wave digital method's R-type root (`Circuit<Wdf>`), which faces
-//! the same `v = p + K·q(v)`, uses it too.
 
 use super::devices::Nonlinear;
 use super::matrix::accumulate;

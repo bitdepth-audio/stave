@@ -30,6 +30,15 @@ pub trait Processor: Send {
     /// silenced). `cx` carries the block's notes and parameter changes
     /// at their frames, and is valid for this call only.
     fn process(&mut self, inputs: &[&[f32]], outputs: &mut [&mut [f32]], cx: &Block<'_>);
+
+    /// Send per-note expression to a plugin that takes only MIDI 1.0 as
+    /// MPE, its zone set up by `mpe` (sent before the next event); `None`
+    /// (the default) sends notes on their own channels and counts the
+    /// expression it cannot carry. Plugins with per-note input of their
+    /// own (CLAP note expressions, VST3 note expression) ignore it. Set
+    /// it between notes: a note sounding across the switch is not
+    /// released through the other path.
+    fn set_mpe(&mut self, _mpe: Option<stave_core::mpe::EncoderConfig>) {}
 }
 
 impl<P: Processor + ?Sized> Processor for Box<P> {
@@ -44,6 +53,9 @@ impl<P: Processor + ?Sized> Processor for Box<P> {
     }
     fn process(&mut self, inputs: &[&[f32]], outputs: &mut [&mut [f32]], cx: &Block<'_>) {
         (**self).process(inputs, outputs, cx)
+    }
+    fn set_mpe(&mut self, mpe: Option<stave_core::mpe::EncoderConfig>) {
+        (**self).set_mpe(mpe)
     }
 }
 

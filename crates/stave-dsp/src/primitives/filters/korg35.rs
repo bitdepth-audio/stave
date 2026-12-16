@@ -1,9 +1,8 @@
 //! The Korg35 (MS-20) lowpass, zero-delay, its resonance saturating.
 
-use crate::kernel::node::{Stage, Tail};
-use crate::primitives::filters::zdf::{self, Knobs};
+use crate::kernel::node::Tail;
+use crate::primitives::filters::zdf::{self, Zdf, ZdfCircuit};
 use crate::primitives::solve::NewtonStats;
-use crate::units::{Db, Hz};
 
 /// The Korg35 lowpass of the MS-20: two one-pole lowpasses with the
 /// output's highpass fed back between them through a saturator.
@@ -46,69 +45,33 @@ use crate::units::{Db, Hz};
 /// # Valid ranges
 /// Cutoff 1 Hz–0.49·fs (held there), resonance 0–1.5 (held there: past
 /// it the implicit step can lose its unique solution), drive −24 to
-/// +36 dB. Solves are capped and counted ([`stats`](Self::stats)).
+/// +36 dB. Solves are capped and counted ([`stats`](Zdf::stats)).
 /// The cutoff may move every sample, at audio rate: swept 50 Hz–15 kHz
 /// at 1.7 kHz it stays bounded and converged
 /// (`crates/stave-dsp/src/primitives/filters/korg35/tests.rs::stays_bounded_under_audio_rate_modulation`).
-#[derive(Clone, Debug)]
-pub struct Korg35 {
-    knobs: Knobs,
-    g: f64,
-    /// The trapezoidal states: first lowpass, second lowpass, the
-    /// highpass's lowpass.
-    s: [f64; 3],
-    y: f64,
-    stats: NewtonStats,
-}
+pub type Korg35 = Zdf<Korg35Core>;
 
 /// The largest resonance: `k = 3`, where the step's slope stays positive.
 const MAX_RESONANCE: f64 = 1.5;
 
-impl Korg35 {
-    /// A lowpass at `cutoff` (where it sings once `resonance` reaches 1),
-    /// drive 0 dB.
-    pub fn new(cutoff: Hz, resonance: f32) -> Self {
-        let knobs = Knobs::new(cutoff, resonance);
-        Self {
-            g: knobs.warped(),
-            knobs,
-            s: [0.0; 3],
-            y: 0.0,
-            stats: NewtonStats::default(),
-        }
-    }
+/// The trapezoidal states (first lowpass, second lowpass, the
+/// highpass's lowpass) and the output. Resonance 0 is two plain poles;
+/// drive 0 dB saturates the feedback at full scale.
+#[derive(Clone, Debug, Default)]
+pub struct Korg35Core {
+    s: [f64; 3],
+    y: f64,
+}
 
-    /// Retune, state kept; cheap enough per sample (one `tan`).
-    pub fn set_cutoff(&mut self, cutoff: Hz) {
-        self.knobs.cutoff = cutoff;
-        self.g = self.knobs.warped();
-    }
+/// The feedback gain `k`, the resonance held inside 0–1.5.
+fn feedback(resonance: f64) -> f64 {
+    2.0 * resonance.min(MAX_RESONANCE)
+}
 
-    /// 0 is two plain poles, 1 the onset of self-oscillation; held
-    /// inside 0–1.5.
-    pub fn set_resonance(&mut self, resonance: f32) {
-        self.knobs.resonance = resonance;
-    }
-
-    /// Gain into the filter (0 dB: the feedback saturates at full
-    /// scale); the output is divided by it.
-    pub fn set_drive(&mut self, drive: Db) {
-        self.knobs.set_drive(drive);
-    }
-
-    /// Newton's work and cap hits since `prepare`.
-    pub fn stats(&self) -> NewtonStats {
-        self.stats
-    }
-
-    fn feedback(&self) -> f64 {
-        2.0 * self.knobs.resonance().min(MAX_RESONANCE)
-    }
-
-    /// One sample in f64.
-    pub fn tick_f64(&mut self, input: f64) -> f64 {
-        let (g, d) = (self.g, self.knobs.drive);
-        let k = self.feedback();
+impl ZdfCircuit for Korg35Core {
+    #[inline]
+    fn tick(&mut self, input: f64, g: f64, resonance: f64, d: f64, stats: &mut NewtonStats) -> f64 {
+        let k = feedback(resonance);
         let [s1, s2, s3] = self.s;
         let a = (s1 + g * d * input) / (1.0 + g);
         // hp(y) = y − (s₃ + g·y)/(1 + g), linear in y.
@@ -129,35 +92,18 @@ impl Korg35 {
             let slope = 1.0 + g - g * k * (1.0 - t * t) / (1.0 + g);
             zdf::update(core::array::from_mut(&mut y), &[r / slope]);
         }
-        zdf::record(&mut self.stats, iterations, converged);
+        zdf::record(stats, iterations, converged);
         let l3 = (s3 + g * y) / (1.0 + g);
         self.s = [2.0 * a - s1, 2.0 * y - s2, 2.0 * l3 - s3];
         self.y = y;
         y / d
     }
-}
 
-impl Stage for Korg35 {
-    fn prepare(&mut self, sample_rate: f32) {
-        debug_assert!(sample_rate > 0.0, "sample rate must be positive");
-        self.knobs.sample_rate = sample_rate;
-        self.g = self.knobs.warped();
-        self.reset();
-        self.stats = NewtonStats::default();
-    }
-    fn reset(&mut self) {
-        self.s = [0.0; 3];
-        self.y = 0.0;
-    }
-    #[inline]
-    fn tick(&mut self, x: f32) -> f32 {
-        self.tick_f64(f64::from(x)) as f32
-    }
     /// The linearised poles, `(s² + (2 − k)·s + 1)·(s + 1) = 0` (the
     /// first lowpass's pole cancels in the response but not in the state).
-    fn tail(&self) -> Tail {
-        let b = 2.0 - self.feedback();
-        zdf::linear_tail(&[1.0, 1.0 + b, 1.0 + b, 1.0], self.g)
+    fn tail(resonance: f64, g: f64) -> Tail {
+        let b = 2.0 - feedback(resonance);
+        zdf::linear_tail(&[1.0, 1.0 + b, 1.0 + b, 1.0], g)
     }
 }
 

@@ -1,15 +1,16 @@
 //! Engine configuration.
 
-use crate::{CompileEnv, ThreadHooks, WaitStrategy};
+use crate::{CompileEnv, ThreadHooks};
 
 /// How blocks are executed.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExecMode {
     /// Every cluster in order on the device callback thread.
     Serial,
     /// Dependency-counted clusters on `workers` threads in total, the
-    /// callback thread included (so `workers - 1` are spawned).
-    Parallel { workers: usize, wait: WaitStrategy },
+    /// callback thread included (so `workers - 1` are spawned). An idle
+    /// worker parks until the thread that publishes work wakes it.
+    Parallel { workers: usize },
 }
 
 /// Everything fixed for an engine's lifetime.

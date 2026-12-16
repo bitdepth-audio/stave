@@ -171,6 +171,12 @@ impl<P: AuExport> Instance<P> {
     fn is_effect() -> bool {
         !matches!(&Identity::of::<P>().kind, b"aumu")
     }
+
+    /// Takes notes and plays per-note expression: says so to the host
+    /// (`SupportsMPE`) and asks for MIDI 2.0 (`AudioUnitMIDIProtocol`).
+    fn expressive() -> bool {
+        Self::takes_notes() && !P::NOTE_EXPRESSIONS.is_empty()
+    }
 }
 
 /// Allocate an instance of `P` for AudioToolbox (`export_au!`'s factory
@@ -315,6 +321,9 @@ extern "C" fn lookup<P: AuExport>(selector: i16) -> *const c_void {
         }
         sys::kMusicDeviceSysExSelect if Instance::<P>::takes_notes() => {
             process::sysex as *const c_void
+        }
+        sys::kMusicDeviceMIDIEventListSelect if Instance::<P>::takes_notes() => {
+            process::midi_event_list::<P> as *const c_void
         }
         _ => ptr::null(),
     }

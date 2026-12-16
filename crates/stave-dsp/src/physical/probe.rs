@@ -7,10 +7,26 @@ use core::f64::consts::TAU;
 /// The Hann-windowed DFT of `y[start..start + len]` at `hz`, scaled so a
 /// sinusoid of amplitude `A` reads `A`: `(amplitude, phase)`.
 pub(crate) fn hann(y: &[f64], fs: f64, hz: f64, start: usize, len: usize) -> (f64, f64) {
+    hann_on(&window(len), y, fs, hz, start)
+}
+
+/// The Hann window of `len` samples.
+fn window(len: usize) -> Vec<f64> {
+    (0..len)
+        .map(|i| 0.5 - 0.5 * (TAU * (i as f64 + 0.5) / len as f64).cos())
+        .collect()
+}
+
+/// [`hann`] with the window given (its length the span's): a search
+/// over many frequencies computes it once.
+fn hann_on(window: &[f64], y: &[f64], fs: f64, hz: f64, start: usize) -> (f64, f64) {
     let (mut re, mut im, mut sum) = (0.0, 0.0, 0.0);
     let w = TAU * hz / fs;
-    for (i, v) in y[start..start + len].iter().enumerate() {
-        let win = 0.5 - 0.5 * (TAU * (i as f64 + 0.5) / len as f64).cos();
+    for (i, (v, &win)) in y[start..start + window.len()]
+        .iter()
+        .zip(window)
+        .enumerate()
+    {
         let (s, c) = (w * (start + i) as f64).sin_cos();
         re += win * v * c;
         im -= win * v * s;
@@ -63,7 +79,8 @@ pub(crate) fn t60(y: &[f64], fs: f64, hz: f64, len: usize, from: usize, to: usiz
 pub(crate) fn peak(y: &[f64], fs: f64, hz: f64, span: f64, start: usize, len: usize) -> f64 {
     let steps = 200;
     let at = |k: i32| hz + span * f64::from(k) / f64::from(steps);
-    let mag = |f: f64| hann(y, fs, f, start, len).0;
+    let window = window(len);
+    let mag = |f: f64| hann_on(&window, y, fs, f, start).0;
     let (mut best, mut bk) = (-1.0, 0);
     for k in -steps..=steps {
         let m = mag(at(k));

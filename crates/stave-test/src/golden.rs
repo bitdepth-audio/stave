@@ -48,7 +48,7 @@
 //! between frames or bands.
 //!
 //! **Re-blessing**: `STAVE_BLESS=1` writes the digest instead of
-//! comparing (`STAVE_BLESS=1 cargo test -p stave-test --test golden`),
+//! comparing (`STAVE_BLESS=1 cargo test -p stave-test --test it golden::`),
 //! and the diff of the committed file is the review.
 
 use std::fmt::Write as _;
@@ -101,11 +101,6 @@ pub fn path(case: &str) -> PathBuf {
 /// Where the committed digests live.
 pub fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("golden")
-}
-
-/// Re-bless on purpose: `STAVE_BLESS=1`.
-pub fn blessing() -> bool {
-    std::env::var_os("STAVE_BLESS").is_some()
 }
 
 /// Numerical Recipes' LCG, as uniform in [−1, 1).
@@ -477,7 +472,7 @@ impl Move {
 pub fn pin(case: &str, model: &str, mut tick: impl FnMut(f32) -> f32) {
     let output: Vec<f32> = stimulus().into_iter().map(&mut tick).collect();
     let now = Digest::of(case, model, &output);
-    if blessing() {
+    if stave_measure::budget::blessing() {
         now.write();
         return;
     }

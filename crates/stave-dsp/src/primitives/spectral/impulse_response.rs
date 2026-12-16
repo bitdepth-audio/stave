@@ -11,10 +11,10 @@
 //! lives above this crate.
 
 use super::cepstrum;
-use super::window::{bessel_i0, Window};
+use super::window::Window;
+use crate::kernel::sinc::{self, kaiser_order};
 use crate::units::Db;
 use crate::units::SampleRate;
-use core::f64::consts::PI;
 use core::fmt;
 
 /// How an [`ImpulseResponse`]'s paths connect inputs to outputs.
@@ -348,22 +348,15 @@ impl Kernel {
         let scale = (to / from).min(1.0);
         let cutoff = 0.475 * scale;
         let transition = 0.05 * scale;
-        let half = ((Self::ATTENUATION - 7.95) / (14.36 * transition) / 2.0).ceil();
+        let half = (kaiser_order(Self::ATTENUATION, transition) / 2.0).ceil();
         let Window::Kaiser { beta } = Window::kaiser_for(Db::new(Self::ATTENUATION as f32)) else {
             unreachable!("kaiser_for returns a Kaiser window")
         };
-        let inv_i0 = 1.0 / bessel_i0(beta);
         let points = (half * Self::TABLE as f64) as usize + 2;
         let table = (0..points)
             .map(|i| {
                 let t = i as f64 / Self::TABLE as f64;
-                let ideal = if t == 0.0 {
-                    2.0 * cutoff
-                } else {
-                    (2.0 * PI * cutoff * t).sin() / (PI * t)
-                };
-                let r = (t / half).min(1.0);
-                ideal * bessel_i0(beta * (1.0 - r * r).sqrt()) * inv_i0
+                sinc::ideal(cutoff, t) * sinc::kaiser(beta, t, half)
             })
             .collect();
         Self {

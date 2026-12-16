@@ -191,12 +191,48 @@ impl Stage for Chirp {
         v
     }
 
+    /// A bound on every sample of the impulse response past it, by
+    /// Cauchy's estimate: the cascade is `G(D(w))` in `w = z⁻¹`, `G(v) =
+    /// ((a + v)/(1 + a·v))^M` and `D` the stretched delay, both analytic
+    /// inside `|w| ≤ ρ` for a `ρ > 1` short of the poles, so sample `n`
+    /// is at most `max |G(D)|·ρ⁻ⁿ` over that circle: `((σ − |a|)/(1 −
+    /// |a|·σ))^M·ρ⁻ⁿ` with `σ = max |D| = ρ^K·(ρ − |η|)/(1 − |η|·ρ)`. The
+    /// tail is the least `n` any `ρ` puts under the floor (a scan: a
+    /// coarser one is a longer bound, never a short one). It sits a few
+    /// percent past the measured ring.
     fn tail(&self) -> Tail {
-        // The chirp's peak group delay, then twice one section's ring
-        // (its pole radius |a|^(1/k)) for the narrow band at the peak.
+        if self.sections == 0 {
+            return Tail::None;
+        }
         let a = f64::from(self.a.abs());
-        let peak = (self.mean_delay() * (1.0 + a) / (1.0 - a)).ceil() as u32;
-        let ring = Tail::from_pole(a.powf(1.0 / self.stretch));
-        ring.then(ring).plus(peak)
+        let eta = f64::from(self.eta.abs());
+        let whole = (self.ring - 1) as f64;
+        let sections = self.sections as f64;
+        let floor = -crate::kernel::node::TAIL_FLOOR.ln();
+        // ρ from 1 up to where σ reaches the pole at 1/|a| (σ ≥ ρ^k).
+        let top = if a > 0.0 {
+            (1.0 / a).powf(1.0 / self.stretch)
+        } else {
+            64.0
+        };
+        const POINTS: usize = 64;
+        let mut least = f64::INFINITY;
+        for i in 1..POINTS {
+            let rho = 1.0 + (top - 1.0) * i as f64 / POINTS as f64;
+            if eta * rho >= 1.0 {
+                break;
+            }
+            let sigma = rho.powf(whole) * (rho - eta) / (1.0 - eta * rho);
+            if a * sigma >= 1.0 {
+                break;
+            }
+            let peak = sections * ((sigma - a) / (1.0 - a * sigma)).ln();
+            least = least.min((peak + floor) / rho.ln());
+        }
+        if least.is_finite() {
+            Tail::samples(least.ceil() as u32)
+        } else {
+            Tail::Infinite
+        }
     }
 }

@@ -17,9 +17,7 @@
 //!
 //! Drags are previewed and applied once, on release: one undo step each.
 
-use eframe::egui::{
-    self, pos2, Align2, Color32, CursorIcon, FontId, Rect, Sense, Shape, Stroke, Vec2,
-};
+use eframe::egui::{self, pos2, Align2, Color32, CursorIcon, Rect, Sense, Shape, Stroke, Vec2};
 
 use super::view::View;
 use crate::media::{
@@ -51,18 +49,36 @@ struct Drag {
     from: egui::Pos2,
 }
 
+enum ClipInteraction {
+    Drag(Drag),
+    Marquee { from: egui::Pos2, add: bool },
+}
+
 #[derive(Default)]
 pub struct ClipEdit {
     pub selected: Vec<u32>,
     /// A clip double-clicked this frame (the clip view opens it: a MIDI
     /// clip's notes, an audio clip's pitch).
     pub open: Option<u32>,
-    drag: Option<Drag>,
-    /// A box selection in progress: where it began, and whether it adds.
-    marquee: Option<(egui::Pos2, bool)>,
+    interaction: Option<ClipInteraction>,
     clipboard: Vec<Copied>,
     waveforms: WaveWorker,
     notes: HashMap<u32, Preview>,
+    waves: HashMap<u32, WavePreview>,
+}
+
+struct WavePreview {
+    peaks_ptr: usize,
+    range: Range<usize>,
+    body: Rect,
+    visible: Rect,
+    pixel: f32,
+    length: f64,
+    fade_in: f64,
+    fade_out: f64,
+    color: Color32,
+    mesh: egui::Mesh,
+    frame: u64,
 }
 
 struct Preview {
@@ -144,28 +160,28 @@ fn dragged(c: &Clip, part: Part, dx: f32, view: &View, tempo: f64, free: bool) -
     n
 }
 
-/// Draw at most one peak bar per visible physical pixel. Taking the maximum
-/// within each group preserves short transients when a whole song is fitted.
-fn paint_waveform(
-    p: &egui::Painter,
+/// Build a GPU-ready `egui::Mesh` of vertical waveform peak quads (at most one
+/// quad per visible physical pixel) so steady-state frames submit one draw call
+/// with zero CPU line tessellation.
+fn wave_mesh(
     body: Rect,
+    visible: Rect,
+    pixel: f32,
     clip: &Clip,
     index: &Peaks,
     range: Range<usize>,
     ink: Color32,
-) {
+) -> egui::Mesh {
+    let mut mesh = egui::Mesh::default();
     let peaks = &index.base()[range.clone()];
-    let visible = body.intersect(p.clip_rect());
     if !visible.is_positive() || peaks.is_empty() {
-        return;
+        return mesh;
     }
     let step = body.width() / peaks.len() as f32;
     let first = (((visible.left() - body.left()) / step).floor() as usize).min(peaks.len());
     let end = (((visible.right() - body.left()) / step).ceil() as usize).min(peaks.len());
-    let pixel = 1.0 / p.ctx().pixels_per_point();
     let group = ((pixel / step).ceil() as usize).max(1);
 
-    // Normalize to the same peak as we pan across a clip, with at most 24 dB of gain.
     let top = index.max(range.clone());
     let gain = if top > 0.0 {
         (0.9 / top).min(16.0)
@@ -178,6 +194,9 @@ fn paint_waveform(
     let fade_out = clip.fade_out.max(1e-9) as f32;
     let has_fades = clip.fade_in > 0.0 || clip.fade_out > 0.0;
     let mid = body.center().y;
+    let cols = (end - first).div_ceil(group);
+    mesh.vertices.reserve(cols * 4);
+    mesh.indices.reserve(cols * 6);
     for (i, samples) in peaks[first..end].chunks(group).enumerate() {
         let start = first + i * group;
         let faded = has_fades
@@ -198,13 +217,14 @@ fn paint_waveform(
             index.max(range.start + start..range.start + start + samples.len())
         };
         let h = (max * gain * body.height() * 0.5).max(0.5);
-        let width = samples.len() as f32 * step;
-        let x = body.left() + start as f32 * step + width * 0.5;
-        p.line_segment(
-            [pos2(x, mid - h), pos2(x, mid + h)],
-            Stroke::new(width.max(pixel), ink),
+        let width = (samples.len() as f32 * step).max(pixel);
+        let x0 = body.left() + start as f32 * step;
+        mesh.add_colored_rect(
+            Rect::from_min_max(pos2(x0, mid - h), pos2(x0 + width, mid + h)),
+            ink,
         );
     }
+    mesh
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -218,6 +238,7 @@ fn paint_clip(
     selected: bool,
     ghost: bool,
     cache: Option<&mut HashMap<u32, Preview>>,
+    wave_cache: Option<&mut HashMap<u32, WavePreview>>,
 ) {
     let p = p.with_clip_rect(p.clip_rect().intersect(Rect::from_x_y_ranges(
         view.left..=view.left + view.width,
@@ -240,14 +261,16 @@ fn paint_clip(
         col.gamma_multiply(if selected { 0.9 } else { 0.45 } * alpha),
     );
     // The name stays inside its clip.
-    p.with_clip_rect(p.clip_rect().intersect(name.shrink2(Vec2::new(2.0, 0.0))))
-        .text(
-            name.left_center() + Vec2::new(5.0, 0.0),
-            Align2::LEFT_CENTER,
-            &c.name,
-            FontId::proportional(10.5),
-            if selected { GROUND } else { FG },
-        );
+    let name_w = (name.width() - 9.0).max(0.0);
+    crate::widgets::text_fit(
+        &p.with_clip_rect(p.clip_rect().intersect(name.shrink2(Vec2::new(2.0, 0.0)))),
+        name.left_center() + Vec2::new(5.0, 0.0),
+        Align2::LEFT_CENTER,
+        &c.name,
+        sans(SMALL),
+        if selected { GROUND } else { FG },
+        name_w,
+    );
     if let Some((m, peaks)) = media
         .get(&c.file)
         .and_then(|m| m.peaks.get().map(|w| (m, w)))
@@ -257,7 +280,49 @@ fn paint_clip(
             pos2(r.left(), name.bottom() + 2.0),
             r.max - Vec2::new(0.0, 2.0),
         );
-        paint_waveform(&p, body, c, peaks, range, col.gamma_multiply(alpha));
+        let visible = body.intersect(p.clip_rect());
+        let color = col.gamma_multiply(alpha);
+        if visible.is_positive() {
+            // Step at 1.5 logical points (~3 physical px on Retina): crisp waveform
+            // with 3x fewer GPU vertices uploaded to Metal per frame.
+            let pixel = 1.5f32.max(1.0 / p.ctx().pixels_per_point());
+            let mesh = if let Some(wcache) = wave_cache {
+                let peaks_ptr = peaks.base().as_ptr() as usize;
+                let build = || WavePreview {
+                    peaks_ptr,
+                    range: range.clone(),
+                    body,
+                    visible,
+                    pixel,
+                    length: c.length,
+                    fade_in: c.fade_in,
+                    fade_out: c.fade_out,
+                    color,
+                    mesh: wave_mesh(body, visible, pixel, c, peaks, range.clone(), color),
+                    frame: p.ctx().frame_nr(),
+                };
+                let entry = wcache.entry(c.id).or_insert_with(build);
+                if entry.peaks_ptr != peaks_ptr
+                    || entry.range != range
+                    || entry.body != body
+                    || entry.visible != visible
+                    || entry.pixel != pixel
+                    || entry.length != c.length
+                    || entry.fade_in != c.fade_in
+                    || entry.fade_out != c.fade_out
+                    || entry.color != color
+                {
+                    *entry = build();
+                }
+                entry.frame = p.ctx().frame_nr();
+                entry.mesh.clone()
+            } else {
+                wave_mesh(body, visible, pixel, c, peaks, range, color)
+            };
+            if !mesh.is_empty() {
+                p.add(Shape::mesh(mesh));
+            }
+        }
     }
     if c.file.is_empty() {
         let body = Rect::from_min_max(
@@ -301,7 +366,7 @@ fn paint_clip(
             r,
             3.0,
             Stroke::new(
-                if selected { 1.5 } else { 1.0 },
+                if selected { 1.5 } else { 1.0_f32 },
                 if selected {
                     FG
                 } else {
@@ -315,7 +380,7 @@ fn paint_clip(
     if let Some(label) = crate::audio_clip::pitch_label(c) {
         let ready = media.contains_key(c.source().as_ref()) || !media.contains_key(&c.file);
         let text = if ready { label } else { format!("{label} …") };
-        let font = FontId::monospace(9.5);
+        let font = mono(TINY);
         let w = p.layout_no_wrap(text.clone(), font.clone(), FG).size().x + 8.0;
         if w + 24.0 < name.width() {
             let badge = Rect::from_min_max(
@@ -342,13 +407,13 @@ fn paint_clip(
     if c.fade_in > 0.0 {
         p.line_segment(
             [pos2(r.left(), r.bottom()), pos2(fin, name.bottom())],
-            Stroke::new(1.0, ink),
+            Stroke::new(1.0_f32, ink),
         );
     }
     if c.fade_out > 0.0 {
         p.line_segment(
             [pos2(fout, name.bottom()), pos2(r.right(), r.bottom())],
-            Stroke::new(1.0, ink),
+            Stroke::new(1.0_f32, ink),
         );
     }
     for x in [fin, fout] {
@@ -366,7 +431,7 @@ fn paint_clip(
         r,
         3.0,
         Stroke::new(
-            if selected { 1.5 } else { 1.0 },
+            if selected { 1.5 } else { 1.0_f32 },
             if selected {
                 FG
             } else {
@@ -411,19 +476,18 @@ fn note_mesh(body: Rect, visible: Rect, c: &Clip, view: &View, col: Color32) -> 
 
 impl ClipEdit {
     pub fn dragging_track(&self, t: &Track) -> bool {
-        self.drag
-            .as_ref()
-            .is_some_and(|d| t.clips.iter().any(|c| c.id == d.clip.id))
+        matches!(&self.interaction, Some(ClipInteraction::Drag(d)) if t.clips.iter().any(|c| c.id == d.clip.id))
     }
 
     pub fn finish_frame(&mut self, ctx: &egui::Context) {
         self.waveforms.update(ctx);
-        self.notes.retain(|_, entry| entry.frame == ctx.frame_nr());
+        let nr = ctx.frame_nr();
+        self.notes.retain(|_, entry| entry.frame == nr);
+        self.waves.retain(|_, entry| entry.frame == nr);
     }
     /// Draw and edit `t`'s clips in `lane`; returns true if it was clicked
     /// or dragged (the arrangement then drops any breakpoint selection).
-    /// `rows`: every audio and MIDI track's clip lane (last frame's), for drops.
-    #[allow(clippy::too_many_arguments)]
+    /// Drops are applied in [`overlay`](Self::overlay), every frame.
     pub fn lane(
         &mut self,
         ui: &mut egui::Ui,
@@ -432,7 +496,6 @@ impl ClipEdit {
         t: &Track,
         s: &Snapshot,
         st: &Shared,
-        rows: &[(u32, Rect)],
     ) -> bool {
         let tempo = s.transport.tempo;
         let col = track_color(t);
@@ -448,7 +511,10 @@ impl ClipEdit {
                 .input(|i| i.pointer.press_origin())
                 .or(bg.interact_pointer_pos())
             {
-                self.marquee = Some((p, ui.input(|i| i.modifiers.shift)));
+                self.interaction = Some(ClipInteraction::Marquee {
+                    from: p,
+                    add: ui.input(|i| i.modifiers.shift),
+                });
                 used = true;
             }
         }
@@ -522,11 +588,11 @@ impl ClipEdit {
                     .input(|i| i.pointer.press_origin())
                     .or(resp.interact_pointer_pos())
                 {
-                    self.drag = Some(Drag {
+                    self.interaction = Some(ClipInteraction::Drag(Drag {
                         part: part_at(r, c, p, view),
                         clip: c.clone(),
                         from: p,
-                    });
+                    }));
                 }
             }
             paint_clip(
@@ -539,10 +605,8 @@ impl ClipEdit {
                 self.selected.contains(&c.id),
                 false,
                 Some(&mut self.notes),
+                Some(&mut self.waves),
             );
-            if resp.drag_stopped() {
-                self.release(ui, view, s, st, rows);
-            }
         }
         used
     }
@@ -550,9 +614,34 @@ impl ClipEdit {
     /// The drag preview and the box selection, over everything (the
     /// ghost may be on another track); `rows` are the audio and MIDI
     /// tracks' clip lanes.
-    pub fn overlay(&mut self, ui: &egui::Ui, view: &View, s: &Snapshot, rows: &[(u32, Rect)]) {
+    pub fn overlay(
+        &mut self,
+        ui: &egui::Ui,
+        view: &View,
+        s: &Snapshot,
+        st: &Shared,
+        rows: &[(u32, Rect)],
+    ) {
         self.marquee(ui, view, s, rows);
-        let (Some(d), Some(p)) = (&self.drag, ui.ctx().pointer_latest_pos()) else {
+        // A clip drag's whole life is decided here, every frame: it ends on
+        // any release (the clip may have scrolled out of view, where its
+        // own widget no longer exists), and it is dropped on Escape or when
+        // its clip was deleted or changed underneath it (undo, the API) —
+        // never applied from a stale copy.
+        if let Some(ClipInteraction::Drag(d)) = &self.interaction {
+            let current = s.tracks.iter().flat_map(|t| t.clips.iter()).find(|c| c.id == d.clip.id);
+            if ui.input(|i| i.key_pressed(egui::Key::Escape)) || current != Some(&d.clip) {
+                self.interaction = None;
+                return;
+            }
+            if ui.input(|i| i.pointer.any_released()) {
+                self.release(ui, view, s, st, rows);
+                return;
+            }
+        }
+        let (Some(ClipInteraction::Drag(d)), Some(p)) =
+            (&self.interaction, ui.ctx().pointer_latest_pos())
+        else {
             return;
         };
         let free = ui.input(|i| i.modifiers.alt);
@@ -561,7 +650,9 @@ impl ClipEdit {
         let painter = ui.painter().clone();
         let ghost = |c: &Clip, lane: Rect| {
             let r = rect_of(c, lane, view, tempo);
-            paint_clip(&painter, r, c, &s.media, view, AMBER, true, true, None);
+            paint_clip(
+                &painter, r, c, &s.media, view, AMBER, true, true, None, None,
+            );
             painter.add(Shape::dashed_line(
                 &[
                     r.left_top(),
@@ -570,7 +661,7 @@ impl ClipEdit {
                     r.left_bottom(),
                     r.left_top(),
                 ],
-                Stroke::new(1.0, AMBER),
+                Stroke::new(1.0_f32, AMBER),
                 4.0,
                 3.0,
             ));
@@ -601,7 +692,7 @@ impl ClipEdit {
     /// Draw the box selection while it is dragged; on release, select the
     /// clips it touches.
     fn marquee(&mut self, ui: &egui::Ui, view: &View, s: &Snapshot, rows: &[(u32, Rect)]) {
-        let Some((from, add)) = self.marquee else {
+        let Some(ClipInteraction::Marquee { from, add }) = self.interaction else {
             return;
         };
         let Some(p) = ui.ctx().pointer_latest_pos() else {
@@ -610,11 +701,11 @@ impl ClipEdit {
         let area = Rect::from_two_pos(from, p);
         let painter = ui.painter();
         painter.rect_filled(area, 0.0, AMBER.gamma_multiply(0.08));
-        painter.rect_stroke(area, 0.0, Stroke::new(1.0, AMBER.gamma_multiply(0.8)));
+        painter.rect_stroke(area, 0.0, Stroke::new(1.0_f32, AMBER.gamma_multiply(0.8)));
         if ui.input(|i| i.pointer.primary_down()) {
             return;
         }
-        self.marquee = None;
+        self.interaction = None;
         let tempo = s.transport.tempo;
         let hit: Vec<u32> = rows
             .iter()
@@ -706,7 +797,13 @@ impl ClipEdit {
         st: &Shared,
         rows: &[(u32, Rect)],
     ) {
-        let (Some(d), Some(p)) = (self.drag.take(), ui.ctx().pointer_latest_pos()) else {
+        let Some(ClipInteraction::Drag(d)) = (match self.interaction.as_ref() {
+            Some(ClipInteraction::Drag(_)) => self.interaction.take(),
+            _ => None,
+        }) else {
+            return;
+        };
+        let Some(p) = ui.ctx().pointer_latest_pos() else {
             return;
         };
         let free = ui.input(|i| i.modifiers.alt);
@@ -816,6 +913,7 @@ mod tests {
                     false,
                     false,
                     None,
+                    None,
                 );
             });
         });
@@ -854,6 +952,7 @@ mod tests {
                         false,
                         false,
                         Some(&mut cache),
+                        None,
                     );
                 });
             });
@@ -867,44 +966,42 @@ mod tests {
 
     #[test]
     fn waveform_work_is_limited_to_visible_pixels_and_keeps_an_isolated_peak() {
-        let ctx = egui::Context::default();
         let body = Rect::from_min_size(pos2(0.0, 10.0), Vec2::new(100.0, 40.0));
         let viewport = Rect::from_x_y_ranges(20.0..=30.0, body.y_range());
         let mut peaks = vec![0.0; 100_000];
         peaks[25_713] = 1.0;
         let peaks = Peaks::new(peaks);
-        let frame = ctx.run(Default::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                let p = ui.painter().with_clip_rect(viewport);
-                paint_waveform(
-                    &p,
-                    body,
-                    &short_take(),
-                    &peaks,
-                    0..peaks.base().len(),
-                    AMBER,
-                );
-                paint_waveform(
-                    &p,
-                    body.translate(Vec2::new(0.0, 100.0)),
-                    &short_take(),
-                    &peaks,
-                    0..peaks.base().len(),
-                    AMBER,
-                );
-            });
-        });
-        let bars: Vec<_> = frame
-            .shapes
+        let mesh = wave_mesh(
+            body,
+            viewport.intersect(body),
+            1.0,
+            &short_take(),
+            &peaks,
+            0..peaks.base().len(),
+            AMBER,
+        );
+        let quads = mesh.indices.len() / 6;
+        assert!(quads > 0 && quads <= 11, "got {quads} quads");
+        assert!(mesh
+            .vertices
             .iter()
-            .filter_map(|item| match item.shape {
-                Shape::LineSegment { points, .. } => Some(points),
-                _ => None,
-            })
-            .collect();
-        assert!(!bars.is_empty() && bars.len() <= 11);
-        assert!(bars.iter().all(|p| viewport.x_range().contains(p[0].x)));
-        assert!(bars.iter().any(|p| p[1].y - p[0].y > 30.0));
+            .all(|v| v.pos.x >= viewport.left() - 1.0 && v.pos.x <= viewport.right() + 1.0));
+        let max_h = mesh
+            .vertices
+            .chunks_exact(4)
+            .map(|q| (q[2].pos.y - q[0].pos.y).abs())
+            .fold(0.0, f32::max);
+        assert!(max_h > 30.0, "expected tall peak, got {max_h}");
+        let offscreen = wave_mesh(
+            body.translate(Vec2::new(0.0, 100.0)),
+            viewport.intersect(body.translate(Vec2::new(0.0, 100.0))),
+            1.0,
+            &short_take(),
+            &peaks,
+            0..peaks.base().len(),
+            AMBER,
+        );
+        assert!(offscreen.vertices.is_empty());
     }
 
     #[test]

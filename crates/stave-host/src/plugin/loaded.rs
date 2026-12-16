@@ -60,6 +60,9 @@ pub struct HostStats {
     pub unmapped_expression: u64,
     /// Controller edits past the edit queue's capacity.
     pub dropped_edits: u64,
+    /// Per-note expression the plugin has no way to take: a kind it
+    /// does not declare, or one MPE cannot carry.
+    pub uncarried_note_expression: u64,
 }
 
 /// Audio buffers the plugin reads and writes through raw pointers.
@@ -77,10 +80,12 @@ pub(super) struct Io {
 
 impl Io {
     pub fn new(layout: &Layout, bus_count: usize) -> Self {
+        let mut inputs = vec![vec![0.0; layout.max_block]; layout.inputs];
+        let in_ptrs = inputs.iter_mut().map(Vec::as_mut_ptr).collect();
         Self {
-            inputs: vec![vec![0.0; layout.max_block]; layout.inputs],
+            inputs,
             spare_outputs: vec![vec![0.0; layout.max_block]; layout.outputs],
-            in_ptrs: vec![std::ptr::null_mut(); layout.inputs],
+            in_ptrs,
             out_ptrs: vec![std::ptr::null_mut(); layout.outputs],
             output_width: layout.outputs.checked_div(bus_count).unwrap_or(0),
             out_buses: (0..bus_count)
@@ -188,7 +193,9 @@ impl LoadedPlugin {
                 }
             }
         }
-        self.stats.dropped_events += self.events.set(&self.chunk_events) as u64;
+        let unsent = self.events.set(&self.chunk_events);
+        self.stats.dropped_events += unsent.dropped as u64;
+        self.stats.uncarried_note_expression += unsent.uncarried as u64;
         let context = self.transport.next_block(frames);
         // SAFETY: the pointers in `io` are set for `frames` frames (the
         // caller's contract) and `context` is the transport's, live.
@@ -248,7 +255,6 @@ impl Instance for LoadedPlugin {
                     Some(src) => scratch[..n].copy_from_slice(&src[start..start + n]),
                     None => scratch[..n].fill(0.0),
                 }
-                self.io.in_ptrs[c] = scratch.as_mut_ptr();
             }
             for c in 0..self.layout.outputs {
                 self.io.out_ptrs[c] = match outputs.get_mut(c) {

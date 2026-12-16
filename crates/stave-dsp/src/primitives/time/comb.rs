@@ -128,16 +128,35 @@ impl Stage for Comb {
     }
 }
 
+/// The Schroeder allpass on a line of whole samples, as a reverb that
+/// counts its own lengths holds it: `w = x + g·line[N]`,
+/// `y = line[N] − g·w`. The owner sizes and clears the line.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct AllpassLoop {
+    pub line: DelayLine,
+    pub delay: usize,
+    pub gain: f32,
+}
+
+impl AllpassLoop {
+    #[inline]
+    pub fn tick(&mut self, x: f32) -> f32 {
+        let delayed = self.line.read_int(self.delay);
+        let w = denormal::flush(x + self.gain * delayed);
+        self.line.write(w);
+        self.line.advance();
+        delayed - self.gain * w
+    }
+}
+
 /// Schroeder allpass: `y[n] = −g·x[n] + x[n−N] + g·y[n−N]`. A flat
 /// magnitude with a dense, delay-spread phase — the diffuser.
 #[derive(Clone, Debug)]
 pub struct DelayAllpass {
-    line: DelayLine,
+    inner: AllpassLoop,
     max_ms: f32,
     delay_ms: f32,
-    gain: f32,
     sample_rate: f32,
-    delay: usize,
 }
 
 impl DelayAllpass {
@@ -148,12 +167,14 @@ impl DelayAllpass {
         let max_ms = max.to_ms() as f32;
         let delay_ms = delay.to_ms() as f32;
         let mut a = Self {
-            line: DelayLine::new(),
+            inner: AllpassLoop {
+                line: DelayLine::new(),
+                delay: 1,
+                gain,
+            },
             max_ms,
             delay_ms,
-            gain,
             sample_rate: 48_000.0,
-            delay: 1,
         };
         a.set_delay(ms(f64::from(delay_ms)));
         a
@@ -164,35 +185,31 @@ impl DelayAllpass {
     pub fn set_delay(&mut self, delay: Seconds) {
         let ms = delay.to_ms() as f32;
         self.delay_ms = ms.min(self.max_ms);
-        self.delay = delay_samples(self.delay_ms, self.sample_rate);
+        self.inner.delay = delay_samples(self.delay_ms, self.sample_rate);
     }
 
     pub fn set_gain(&mut self, gain: f32) {
         debug_assert!(gain.abs() < 1.0, "allpass gain {gain}");
-        self.gain = gain;
+        self.inner.gain = gain;
     }
 }
 
 impl Stage for DelayAllpass {
     fn prepare(&mut self, sample_rate: f32) {
         self.sample_rate = sample_rate;
-        self.line.allocate(capacity(self.max_ms, sample_rate));
+        self.inner.line.allocate(capacity(self.max_ms, sample_rate));
         self.set_delay(ms(f64::from(self.delay_ms)));
         self.reset();
     }
     fn reset(&mut self) {
-        self.line.reset();
+        self.inner.line.reset();
     }
     #[inline]
     fn tick(&mut self, x: f32) -> f32 {
-        let delayed = self.line.read_int(self.delay);
-        let v = denormal::flush(x + self.gain * delayed);
-        self.line.write(v);
-        self.line.advance();
-        delayed - self.gain * v
+        self.inner.tick(x)
     }
     fn tail(&self) -> Tail {
-        loop_tail(self.gain, self.delay)
+        loop_tail(self.inner.gain, self.inner.delay)
     }
 }
 

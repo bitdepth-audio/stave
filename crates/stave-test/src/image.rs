@@ -113,11 +113,11 @@ pub fn compare(expected: &Picture, actual: &Picture, t: Tolerance) -> Option<Dif
 }
 
 /// Assert `canvas` matches the golden `name` under `dir` (a crate's
-/// `tests/golden`). With `STAVE_BLESS` set, write it instead.
+/// `tests/golden`). With `STAVE_BLESS=1`, write it instead.
 pub fn assert_golden(dir: impl AsRef<Path>, name: &str, canvas: &Canvas, t: Tolerance) {
     let path = dir.as_ref().join(format!("{name}.png"));
     let actual = Picture::of(canvas);
-    if std::env::var_os("STAVE_BLESS").is_some() {
+    if stave_measure::budget::blessing() {
         std::fs::create_dir_all(dir.as_ref()).expect("create the golden dir");
         std::fs::write(&path, encode(&actual)).expect("write the golden");
         return;

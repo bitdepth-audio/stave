@@ -1,4 +1,5 @@
-//! The few Win32 declarations the view uses (user32, gdi32, kernel32),
+//! The few Win32 declarations the view uses (user32, gdi32, kernel32,
+//! comdlg32),
 //! with their documented x64/arm64 types. Public for the tests that
 //! drive a view with real window messages.
 
@@ -232,6 +233,48 @@ extern "system" {
     pub fn TranslateMessage(msg: *const MSG) -> i32;
     pub fn DispatchMessageW(msg: *const MSG) -> LRESULT;
     pub fn PostQuitMessage(code: i32);
+}
+
+/// `OPENFILENAMEW` (commdlg.h), the open dialog's request and answer.
+#[repr(C)]
+pub struct OPENFILENAMEW {
+    pub lStructSize: u32,
+    pub hwndOwner: HWND,
+    pub hInstance: HINSTANCE,
+    pub lpstrFilter: *const u16,
+    pub lpstrCustomFilter: *mut u16,
+    pub nMaxCustFilter: u32,
+    pub nFilterIndex: u32,
+    pub lpstrFile: *mut u16,
+    pub nMaxFile: u32,
+    pub lpstrFileTitle: *mut u16,
+    pub nMaxFileTitle: u32,
+    pub lpstrInitialDir: *const u16,
+    pub lpstrTitle: *const u16,
+    pub Flags: u32,
+    pub nFileOffset: u16,
+    pub nFileExtension: u16,
+    pub lpstrDefExt: *const u16,
+    pub lCustData: LPARAM,
+    pub lpfnHook: *mut c_void,
+    pub lpTemplateName: *const u16,
+    pub pvReserved: *mut c_void,
+    pub dwReserved: u32,
+    pub FlagsEx: u32,
+}
+
+// The x64/arm64 layout (commdlg.h, no packing): 152 bytes, 8-aligned.
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::size_of::<OPENFILENAMEW>() == 152);
+
+pub const OFN_NOCHANGEDIR: u32 = 0x8;
+pub const OFN_PATHMUSTEXIST: u32 = 0x800;
+pub const OFN_FILEMUSTEXIST: u32 = 0x1000;
+pub const OFN_EXPLORER: u32 = 0x80000;
+
+#[link(name = "comdlg32")]
+extern "system" {
+    pub fn GetOpenFileNameW(ofn: *mut OPENFILENAMEW) -> i32;
 }
 
 #[link(name = "gdi32")]

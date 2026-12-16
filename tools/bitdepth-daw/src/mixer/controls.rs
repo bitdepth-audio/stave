@@ -1,13 +1,11 @@
 //! The mixer's controls: section headings, routing combos, toggles, the
-//! level readout, knobs, square buttons and the meter-with-fader.
+//! level readout, knobs and the meter-with-fader.
 
-use eframe::egui::{
-    self, pos2, Align2, FontId, Painter, Rect, RichText, Sense, Shape, Stroke, Vec2,
-};
+use eframe::egui::{self, pos2, Align2, Painter, Rect, RichText, Sense, Shape, Stroke, Vec2};
 
 use crate::theme::*;
+use crate::widgets;
 
-pub const SMALL: f32 = 10.5;
 /// The fader's top, dB.
 const CEIL: f32 = 6.0;
 
@@ -109,7 +107,7 @@ impl Auto {
                 p.circle_filled(at, 3.0, RED);
             }
             Auto::Overridden => {
-                p.circle_stroke(at, 2.5, Stroke::new(1.2, DIM));
+                p.circle_stroke(at, 2.5, Stroke::new(1.2_f32, DIM));
             }
         }
     }
@@ -134,19 +132,15 @@ pub fn db_box(ui: &mut egui::Ui, rect: Rect, db: &mut f32) -> bool {
         changed = true;
     }
     ui.painter().rect_filled(rect, 9.0, GROUND);
-    ui.painter().rect_stroke(rect, 9.0, Stroke::new(1.0, LINE));
+    ui.painter()
+        .rect_stroke(rect, 9.0, Stroke::new(1.0_f32, LINE));
     let text = if *db <= -70.0 {
         "-∞".to_string()
     } else {
         format!("{:.1}", db)
     };
-    ui.painter().text(
-        rect.center(),
-        Align2::CENTER_CENTER,
-        text,
-        FontId::monospace(10.5),
-        FG,
-    );
+    ui.painter()
+        .text(rect.center(), Align2::CENTER_CENTER, text, mono(SMALL), FG);
     changed
 }
 
@@ -208,13 +202,13 @@ pub fn knob(
     p_line(
         ui.painter(),
         arc(ang(-1.0), ang(1.0)),
-        Stroke::new(2.5, LINE),
+        Stroke::new(2.5_f32, LINE),
     );
     if (pos - start).abs() > 0.005 {
         p_line(
             ui.painter(),
             arc(ang(start), ang(pos)),
-            Stroke::new(2.5, AMBER),
+            Stroke::new(2.5_f32, AMBER),
         );
     }
     let a = ang(pos) - std::f32::consts::PI;
@@ -223,7 +217,7 @@ pub fn knob(
             c,
             pos2(c.x + (rad - 1.0) * a.cos(), c.y + (rad - 1.0) * a.sin()),
         ],
-        Stroke::new(2.0, FG),
+        Stroke::new(2.0_f32, FG),
     );
     changed
 }
@@ -254,32 +248,26 @@ pub fn p_line(p: &Painter, pts: Vec<egui::Pos2>, s: Stroke) {
     p.add(Shape::line(pts, s));
 }
 
-pub fn square(
-    ui: &mut egui::Ui,
-    rect: Rect,
-    id: &str,
-    on: bool,
-    col: egui::Color32,
-    tip: &str,
-    paint: impl Fn(&Painter, Rect, egui::Color32),
-) -> bool {
-    let r = ui
-        .interact(rect, ui.id().with(id), Sense::click())
-        .on_hover_text(tip);
-    ui.painter().rect_filled(
-        rect,
-        2.0,
-        if on {
-            col
-        } else if r.hovered() {
-            HOVER
-        } else {
-            RAISE
-        },
-    );
-    ui.painter().rect_stroke(rect, 2.0, Stroke::new(1.0, LINE));
-    paint(ui.painter(), rect, if on { GROUND } else { FG });
-    r.clicked()
+/// The dB marks a meter `height` px tall labels, with labels `label` px
+/// tall: as many of 0, 60, 24, 12, 48, 36 (in that order of importance)
+/// as fit without two labels touching, top to bottom. A short meter
+/// shows fewer numbers rather than numbers on top of each other.
+pub fn scale_marks(height: f32, label: f32) -> Vec<i32> {
+    const PRIORITY: [i32; 6] = [0, -60, -24, -12, -48, -36];
+    let gap = label + 2.0;
+    let y = |m: i32| (1.0 - frac(m as f32)) * height;
+    let mut kept: Vec<i32> = Vec::new();
+    for m in PRIORITY {
+        if kept.iter().all(|&k| (y(k) - y(m)).abs() >= gap) {
+            kept.push(m);
+        }
+    }
+    // Too short for even two labels apart: just the top one, if it fits.
+    if height < label {
+        kept.clear();
+    }
+    kept.sort_unstable_by(|a, b| b.cmp(a));
+    kept
 }
 
 /// Meter, dB scale and fader arrow. Drag anywhere on it to set the
@@ -314,33 +302,26 @@ pub fn fader(ui: &mut egui::Ui, rect: Rect, level_db: f32, db: &mut f32, dotted:
         }
     } else {
         p.rect_filled(track, 1.0, GROUND);
-        p.rect_stroke(track, 1.0, Stroke::new(1.0, LINE));
+        p.rect_stroke(track, 1.0, Stroke::new(1.0_f32, LINE));
         let f = frac(level_db);
         if f > 0.0 {
-            let col = if level_db > 0.0 {
-                RED
-            } else if level_db > -12.0 {
-                AMBER
-            } else {
-                TEAL
-            };
             p.rect_filled(
                 Rect::from_min_max(
                     pos2(track.left() + 1.0, y_of(f)),
                     pos2(track.right() - 1.0, track.bottom() - 1.0),
                 ),
                 0.0,
-                col,
+                widgets::level_colour(level_db, 0.0),
             );
         }
     }
-    for mark in [0, -12, -24, -36, -48, -60] {
+    for mark in scale_marks(track.height(), MARK) {
         let y = y_of(frac(mark as f32));
         p.text(
             pos2(track.right() + 6.0, y),
             Align2::LEFT_CENTER,
             (-mark).to_string(),
-            FontId::proportional(10.0),
+            sans(MARK),
             DIM,
         );
     }
@@ -357,4 +338,26 @@ pub fn fader(ui: &mut egui::Ui, rect: Rect, level_db: f32, db: &mut f32, dotted:
         ));
     }
     changed
+}
+
+#[cfg(test)]
+mod scale_tests {
+    use super::*;
+
+    /// At every height, the labels drawn never overlap, run top to bottom,
+    /// and a tall meter shows all six.
+    #[test]
+    fn meter_labels_never_collide_at_any_height() {
+        for h in 0..=600 {
+            let h = h as f32;
+            let marks = scale_marks(h, MARK);
+            let ys: Vec<f32> = marks.iter().map(|&m| (1.0 - frac(m as f32)) * h).collect();
+            for w in ys.windows(2) {
+                assert!(w[1] - w[0] >= MARK + 2.0 - 1e-3, "h={h}: {marks:?} at {ys:?}");
+            }
+            assert!(marks.windows(2).all(|w| w[0] > w[1]), "h={h}: not top to bottom");
+        }
+        assert_eq!(scale_marks(400.0, MARK), vec![0, -12, -24, -36, -48, -60]);
+        assert!(scale_marks(5.0, MARK).is_empty());
+    }
 }

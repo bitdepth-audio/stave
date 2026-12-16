@@ -194,6 +194,36 @@ pub struct ClapEventMidi {
     pub data: [u8; 3],
 }
 
+/// One note's expression moved (`CLAP_EVENT_NOTE_EXPRESSION`).
+#[repr(C)]
+#[derive(Copy, Clone)]
+pub struct ClapEventNoteExpression {
+    pub header: ClapEventHeader,
+    pub expression_id: i32,
+    pub note_id: i32,
+    pub port_index: i16,
+    pub channel: i16,
+    pub key: i16,
+    pub value: f64,
+}
+
+pub const CLAP_NOTE_EXPRESSION_VOLUME: i32 = 0;
+pub const CLAP_NOTE_EXPRESSION_PAN: i32 = 1;
+pub const CLAP_NOTE_EXPRESSION_TUNING: i32 = 2;
+pub const CLAP_NOTE_EXPRESSION_VIBRATO: i32 = 3;
+pub const CLAP_NOTE_EXPRESSION_EXPRESSION: i32 = 4;
+pub const CLAP_NOTE_EXPRESSION_BRIGHTNESS: i32 = 5;
+pub const CLAP_NOTE_EXPRESSION_PRESSURE: i32 = 6;
+
+/// A MIDI 2.0 message (`CLAP_EVENT_MIDI2`): one UMP, up to four words.
+#[repr(C)]
+#[derive(Copy, Clone)]
+pub struct ClapEventMidi2 {
+    pub header: ClapEventHeader,
+    pub port_index: u16,
+    pub data: [u32; 4],
+}
+
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct ClapEventParamValue {
@@ -731,6 +761,8 @@ const _: () = {
         ClapEventHeader => 16, 4;
         ClapEventNote => 40, 8;
         ClapEventMidi => 24, 4;
+        ClapEventNoteExpression => 40, 8;
+        ClapEventMidi2 => 36, 4;
         ClapEventParamValue => 56, 8;
         ClapEventTransport => 104, 8;
         ClapInputEvents => 24, 8;
