@@ -64,7 +64,12 @@ impl Vst3Processor {
     /// Fill the parameter queues from the block's changes and its mapped
     /// expression, merged in frame order (a queue's points must rise).
     fn queue_changes(&mut self, params: &[ParamChange], expression: &[Expression], n: u32) {
-        self.changes.clear();
+        if !self.changes.is_empty() {
+            self.changes.clear();
+        }
+        if params.is_empty() && expression.is_empty() {
+            return;
+        }
         let last = n - 1;
         let (mut i, mut j) = (0, 0);
         while i < params.len() || j < expression.len() {
@@ -120,14 +125,15 @@ impl Processor for Vst3Processor {
             return;
         }
         self.queue_changes(cx.params, cx.expression, n as u32);
-        self.stats.dropped_events += self.events.set(cx.events) as u64;
+        if !(cx.events.is_empty() && self.events.is_empty()) {
+            self.stats.dropped_events += self.events.set(cx.events) as u64;
+        }
         for (c, scratch) in self.io.inputs.iter_mut().enumerate() {
             // Plugins may write their inputs; the caller's never are.
             match inputs.get(c) {
                 Some(src) => scratch[..n].copy_from_slice(&src[..n]),
                 None => scratch[..n].fill(0.0),
             }
-            self.io.in_ptrs[c] = scratch.as_mut_ptr();
         }
         for c in 0..l.outputs {
             self.io.out_ptrs[c] = match outputs.get_mut(c) {

@@ -253,7 +253,13 @@ impl Default for Triode {
 
 impl Triode {
     pub fn new() -> Self {
-        let p = TriodeParams::default();
+        Self::with_tube(TriodeParams::default().tube)
+    }
+
+    /// The stage around `tube` — its Koren parameters and typical bias in
+    /// the 300 V / 100 kΩ circuit ([`TriodeParams::for_tube`]).
+    pub fn with_tube(tube: Koren) -> Self {
+        let p = TriodeParams::for_tube(tube);
         let mut t = Self {
             p,
             vpk0: p.supply_v * 0.7,
@@ -377,15 +383,23 @@ impl Triode {
         // its slope, antiderivatives referenced to the quiescent bias.
         let p = self.seen();
         let vpk0 = self.vpk0;
-        self.curve
-            .rebuild_hermite(VG_MIN, VG_MAX, p.grid_bias, |vg| {
-                stage_point(&p, vpk0, vg).swing
-            });
-        if let Bias::Cathode { .. } = self.bias {
-            self.cathode_amps
+        match self.bias {
+            Bias::Fixed => self
+                .curve
                 .rebuild_hermite(VG_MIN, VG_MAX, p.grid_bias, |vg| {
-                    stage_point(&p, vpk0, vg).cathode_amps
-                });
+                    stage_point(&p, vpk0, vg).swing
+                }),
+            // Both tables from each node's one solve.
+            Bias::Cathode { .. } => Curve::rebuild_hermite_each(
+                [&mut self.curve, &mut self.cathode_amps],
+                VG_MIN,
+                VG_MAX,
+                p.grid_bias,
+                |vg| {
+                    let point = stage_point(&p, vpk0, vg);
+                    [point.swing, point.cathode_amps]
+                },
+            ),
         }
         // The raw output ceiling: max |plate swing| over the table —
         // behind `ceiling`, the third reported quantity (gain +
@@ -396,7 +410,6 @@ impl Triode {
             m = m.max(self.curve.f_at(vg).abs());
         }
         self.curve_max_f = m.max(1e-9);
-        self.calibrate_output();
         // Cathode self-bias operating point: pick Rk so the quiescent
         // cathode voltage equals the design grid bias (vk0 = −grid_bias),
         // i.e. the cathode resistor *creates* the bias from the idle
@@ -410,9 +423,20 @@ impl Triode {
             .max(1e-9);
         self.vk0 = -self.p.grid_bias;
         self.rk = self.vk0 / i_op;
+        self.rest();
+        self.calibrate_output();
+    }
+
+    /// The stage at rest, at the current rate: the cathode at its
+    /// quiescent voltage, no sidechain bias (a control signal, like the
+    /// input: the caller's next one arrives with the next sample) and
+    /// the ADAA history cleared. What `prepare`, `reset` and a rebuilt
+    /// operating point all leave.
+    fn rest(&mut self) {
         self.vk = self.vk0;
         self.cathode_shift = 0.0;
-        self.extra_bias = self.external_bias;
+        self.external_bias = 0.0;
+        self.extra_bias = 0.0;
         self.update_cathode_coeff();
         self.adaa.reset();
     }
@@ -504,8 +528,12 @@ impl Triode {
     ///   (0 dB), then held: raising drive raises small-signal gain
     ///   exactly as a hotter input hits a fixed stage, and the knee's
     ///   output ceiling stays put.
+    ///
+    /// Calibrated at the resting bias, whatever the cathode's drift or
+    /// the sidechain's bias when a setter calls it: the level a knob
+    /// sets does not depend on what was playing as it turned.
     fn calibrate_output(&mut self) {
-        let vgk0 = self.p.grid_bias - self.extra_bias;
+        let vgk0 = self.p.grid_bias;
         let dv = 1e-3;
         let vp_a = self.solve_plate(vgk0 + dv, self.vpk0);
         let vp_b = self.solve_plate(vgk0 - dv, self.vpk0);
@@ -596,12 +624,6 @@ impl Triode {
     pub fn set_grid_bias_direct(&mut self, bias: f64) {
         self.external_bias = bias;
         self.extra_bias = self.external_bias + self.cathode_shift;
-    }
-
-    pub fn with_tube(tube: Koren) -> Self {
-        let mut s = Self::new();
-        s.set_tube(tube);
-        s
     }
 
     /// Swap the tube — its Koren parameters and typical bias, in the same
@@ -766,18 +788,18 @@ pub(crate) fn grid_at(p: &TriodeParams, input: f64) -> GridPoint {
 }
 
 impl Stage for Triode {
+    /// The tables, the operating point and the output's calibration are
+    /// the circuit's, whatever the rate, and every setter that moves
+    /// them rebuilds them: only the cathode's coefficient is the rate's.
+    /// So a stage prepared mid-drift is the stage prepared from rest.
     fn prepare(&mut self, sample_rate: f32) {
         debug_assert!(sample_rate > 0.0, "sample rate must be positive");
         self.sample_rate = sample_rate as f64;
-        self.recompute_operating_point();
+        self.rest();
     }
 
     fn reset(&mut self) {
-        self.external_bias = 0.0;
-        self.cathode_shift = 0.0;
-        self.extra_bias = 0.0;
-        self.vk = self.vk0;
-        self.adaa.reset();
+        self.rest();
     }
 
     /// Evaluates the (tabulated) physical transfer through antiderivative
@@ -820,15 +842,21 @@ impl Stage for Triode {
     }
 
     /// The cathode RC under `Bias::Cathode` (an upper bound: the loop
-    /// factor 1 + gm·Rk shortens the observed recovery); memoryless
-    /// under `Bias::Fixed`.
+    /// factor 1 + gm·Rk shortens the observed recovery); under
+    /// `Bias::Fixed` only the inputs the antialiasing holds.
     fn tail(&self) -> Tail {
+        let held = if self.adaa_on {
+            self.adaa.tail()
+        } else {
+            Tail::None
+        };
         match self.bias {
-            Bias::Fixed => Tail::None,
+            Bias::Fixed => held,
             Bias::Cathode { bypass_farads } => Tail::from_time_constant(
                 Seconds::new(self.rk * bypass_farads),
                 self.sample_rate as f32,
-            ),
+            )
+            .max(held),
         }
     }
 }

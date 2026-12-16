@@ -37,9 +37,19 @@ steps:
     instance: stave-plugins-gate-1
     needs: [checkout]
     run:
-      program: {program: command, argv: [bash, ci/tools.sh, install, alsa]}
+      program: {program: command, argv: [bash, ci/tools.sh, install, alsa, rust]}
       workdir: /src/stave-plugins
       env: {CI_TOOLS: /cache/tools}
+  # What a checkout needs before cargo that is not in git (today Splinter's
+  # one-shots, rebuilt from sha256-pinned sources): stave-plugins owns the
+  # list in scripts/prepare.sh. Its downloads live in the instance's cache.
+  prepare:
+    instance: stave-plugins-gate-1
+    needs: [checkout]
+    run:
+      program: {program: command, argv: [bash, scripts/prepare.sh]}
+      workdir: /src/stave-plugins
+      env: {RUNNER_TEMP: /cache/stave-plugins-prepare}
   # ci.yml `rules`: the tree's own rules.
   framework-pinned:
     instance: stave-plugins-gate-1
@@ -64,7 +74,7 @@ steps:
   # platforms.yml `test` (ubuntu-latest, shards 1-3): every package's tests, then its clippy.
   test:
     instance: stave-plugins-gate-1
-    needs: [tools]
+    needs: [tools, prepare]
     run:
       program: {program: command, argv: [bash, ci/tools.sh, run, cargo, nextest, run, --workspace, --locked, --profile, ci]}
       workdir: /src/stave-plugins

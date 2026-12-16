@@ -154,6 +154,9 @@ pub struct Runtime {
     pages: HashMap<u32, u32>,
     /// The open dropdown, if any.
     menu: Option<Menu>,
+    /// A file request a click made, waiting for the view to show its
+    /// dialog ([`take_open`](Self::take_open)).
+    open: Option<crate::part::OpenFile>,
 }
 
 fn flatten(node: &FaceNode, layout: &Layout, when: &[(u32, u16)], out: &mut Vec<Item>) {
@@ -251,6 +254,7 @@ impl Runtime {
             presented: None,
             pages: HashMap::new(),
             menu: None,
+            open: None,
         }
     }
 
@@ -975,6 +979,9 @@ impl Runtime {
             Gesture::Menu { list, anchor } => {
                 self.menu = Some(Menu::new(list, anchor));
             }
+            Gesture::Open(request) => {
+                self.open = Some(request);
+            }
             Gesture::Pad { x, y, area } => {
                 controller.begin(x.id);
                 controller.begin(y.id);
@@ -1210,6 +1217,14 @@ impl Runtime {
     }
 
     /// Scroll over the face: `dy` in lines (positive = up / increase).
+    /// The file request the last click made, if the view has not taken it
+    /// yet: the view shows the platform's open dialog for it and hands the
+    /// file chosen to [`OpenFile::choose`](crate::OpenFile::choose). A
+    /// newer click replaces an untaken request.
+    pub fn take_open(&mut self) -> Option<crate::part::OpenFile> {
+        self.open.take()
+    }
+
     pub fn wheel(&mut self, controller: &dyn Controller, p: Pt, dy: f64, mods: Mods) {
         if self.drag.is_some() {
             return;
@@ -1378,6 +1393,13 @@ fn gesture_key(g: &Gesture) -> u64 {
         Gesture::Nudge { bind, delta } => (7, u64::from(bind.id.0), delta as u64),
         Gesture::Preset { delta } => (8, delta as u64, 0),
         Gesture::Page { key, page } => (9, u64::from(key), u64::from(page)),
+        Gesture::Open(ref request) => (
+            11,
+            request.title.as_ptr() as usize as u64,
+            request.select.map_or(0, |(bind, step)| {
+                u64::from(bind.id.0) << 32 | u64::from(step)
+            }),
+        ),
         Gesture::Menu { list, .. } => (
             10,
             match list {

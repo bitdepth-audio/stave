@@ -3,13 +3,17 @@
 use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
 use std::thread::JoinHandle;
+#[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
+#[cfg(target_arch = "wasm32")]
+use web_time::Instant;
 
 use super::collector::Collector;
 use super::command::Command;
 use super::compile_env::SharedEnv;
-use super::{EngineConfig, ExecMode};
+use super::{EngineConfig, ExecMode, Fault, FaultCell};
 use crate::exec::{run_parallel, run_serial, spawn_workers, PoolShared};
+use crate::ftz::FlushToZero;
 use crate::ring::{Consumer, Producer};
 use crate::schedule::Scratch;
 use crate::{simd, Schedule, Transport, UtilHistogram};
@@ -24,7 +28,7 @@ pub(super) struct Pool {
 ///
 /// The thread calling [`AudioEngine::process`] is worker 0. In steady
 /// state `process` does not allocate, free, lock or make syscalls (except
-/// waking parked workers under a parking [`crate::WaitStrategy`]).
+/// waking parked workers in [`ExecMode::Parallel`]).
 pub struct AudioEngine {
     pub(super) sample_rate: f64,
     pub(super) max_block: usize,
@@ -35,6 +39,7 @@ pub struct AudioEngine {
     pub(super) scratch: Scratch,
     pub(super) transport: Transport,
     pub(super) notes_off: bool,
+    pub(super) fault: Arc<FaultCell>,
     /// The transport position after the last callback, for the handle.
     pub(super) position: Arc<AtomicU64>,
     pub(super) compile_env: Arc<SharedEnv>,
@@ -52,13 +57,14 @@ impl AudioEngine {
         compile_env: Arc<SharedEnv>,
         position: Arc<AtomicU64>,
     ) -> Self {
+        let fault = Arc::new(FaultCell::new());
         let pool = match cfg.exec {
             ExecMode::Serial => None,
-            ExecMode::Parallel { workers, wait } => {
+            ExecMode::Parallel { workers } => {
                 let shared = Arc::new(PoolShared::new(
                     workers.max(1) - 1,
-                    wait,
                     cfg.hooks.on_worker_start.clone(),
+                    fault.clone(),
                 ));
                 let workers = spawn_workers(&shared, cfg.max_channels);
                 Some(Pool { shared, workers })
@@ -74,6 +80,7 @@ impl AudioEngine {
             scratch: Scratch::new(cfg.max_channels),
             transport: Transport::default(),
             notes_off: false,
+            fault,
             position,
             compile_env,
             stats,
@@ -87,8 +94,12 @@ impl AudioEngine {
     /// `max_block` frames). A block that would cross the loop end is split
     /// there and the rest continues from the loop start, so each block's
     /// transport is exact. Missing channels read as silence; extra outputs
-    /// are zeroed.
+    /// are zeroed. The calling thread is in flush-to-zero mode for the
+    /// length of the call ([`crate::ftz`]).
     pub fn process(&mut self, inputs: &[&[f32]], outputs: &mut [&mut [f32]], frames: usize) {
+        // Per call: the device layer owns this thread, and whatever else
+        // runs on it between callbacks may set the mode back.
+        let _ftz = FlushToZero::engage();
         let start = Instant::now();
         self.intake(frames.min(self.max_block));
         let mut offset = 0;
@@ -122,10 +133,18 @@ impl AudioEngine {
         self.current.as_ref().map_or(0, |s| s.generation)
     }
 
+    /// Why the engine plays silence, if a processor has panicked: see
+    /// [`Fault`]. The same answer as [`super::EngineHandle::fault`].
+    pub fn fault(&self) -> Option<Fault> {
+        self.fault.get()
+    }
+
     fn block(&mut self, inputs: &[&[f32]], outputs: &mut [&mut [f32]], offset: usize, n: usize) {
-        let Some(s) = self.current.as_deref() else {
+        let Some(s) = self.current.as_deref().filter(|_| !self.fault.raised()) else {
             for out in outputs.iter_mut() {
-                out[offset..offset + n].fill(0.0);
+                if let Some(out) = out.get_mut(offset..offset + n) {
+                    out.fill(0.0);
+                }
             }
             self.advance(n);
             return;
@@ -137,30 +156,37 @@ impl AudioEngine {
                 frames: n,
                 transport: self.transport,
             };
+            let mut finite = true;
             for (k, &b) in s.input_bufs.iter().enumerate() {
                 let dst = s.arena.write(b, n);
                 match inputs.get(k).and_then(|x| x.get(offset..offset + n)) {
                     Some(src) => dst.copy_from_slice(src),
                     None => dst.fill(0.0),
                 }
-                s.arena.set_silent(b, simd::peak(dst) == 0.0);
+                let peak = simd::peak(dst);
+                if peak.is_finite() {
+                    s.arena.set_silent(b, peak == 0.0);
+                } else {
+                    // A NaN or an infinity from the device enters as zeros.
+                    s.arena.clear(b, n);
+                    finite = false;
+                }
+            }
+            if !finite {
+                self.stats.record_non_finite_input();
             }
         }
         match &self.pool {
-            None => run_serial(s, &mut self.scratch),
-            Some(p) => {
-                let period = (n as f64 / self.sample_rate * 1e9) as u64;
-                p.shared
-                    .period_ns
-                    .store(period, std::sync::atomic::Ordering::Relaxed);
-                run_parallel(s, &p.shared, &mut self.scratch)
-            }
+            None => run_serial(s, &mut self.scratch, &self.fault),
+            Some(p) => run_parallel(s, &p.shared, &mut self.scratch),
         }
+        // A panic in this block: what the buffers hold is not to be played.
+        let faulted = self.fault.raised();
         for (k, out) in outputs.iter_mut().enumerate() {
             let Some(out) = out.get_mut(offset..offset + n) else {
                 continue;
             };
-            match s.output_bufs.get(k) {
+            match s.output_bufs.get(k).filter(|_| !faulted) {
                 // SAFETY: every cluster finished (Acquire on `remaining`).
                 Some(&b) => out.copy_from_slice(unsafe { s.arena.read(b, n) }),
                 None => out.fill(0.0),

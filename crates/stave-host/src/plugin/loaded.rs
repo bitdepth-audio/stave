@@ -77,10 +77,12 @@ pub(super) struct Io {
 
 impl Io {
     pub fn new(layout: &Layout, bus_count: usize) -> Self {
+        let mut inputs = vec![vec![0.0; layout.max_block]; layout.inputs];
+        let in_ptrs = inputs.iter_mut().map(Vec::as_mut_ptr).collect();
         Self {
-            inputs: vec![vec![0.0; layout.max_block]; layout.inputs],
+            inputs,
             spare_outputs: vec![vec![0.0; layout.max_block]; layout.outputs],
-            in_ptrs: vec![std::ptr::null_mut(); layout.inputs],
+            in_ptrs,
             out_ptrs: vec![std::ptr::null_mut(); layout.outputs],
             output_width: layout.outputs.checked_div(bus_count).unwrap_or(0),
             out_buses: (0..bus_count)
@@ -248,7 +250,6 @@ impl Instance for LoadedPlugin {
                     Some(src) => scratch[..n].copy_from_slice(&src[start..start + n]),
                     None => scratch[..n].fill(0.0),
                 }
-                self.io.in_ptrs[c] = scratch.as_mut_ptr();
             }
             for c in 0..self.layout.outputs {
                 self.io.out_ptrs[c] = match outputs.get_mut(c) {

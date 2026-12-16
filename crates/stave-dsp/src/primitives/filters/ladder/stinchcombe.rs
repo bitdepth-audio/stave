@@ -1,7 +1,6 @@
-use crate::kernel::node::{Stage, Tail};
-use crate::primitives::filters::zdf::{self, Knobs};
+use crate::kernel::node::Tail;
+use crate::primitives::filters::zdf::{self, Zdf, ZdfCircuit};
 use crate::primitives::solve::NewtonStats;
-use crate::units::{Db, Hz};
 
 /// The diode (TB-303) ladder lowpass in Stinchcombe's analysis: four
 /// coupled capacitors, every rung a `tanh` of the voltage across it,
@@ -55,64 +54,29 @@ use crate::units::{Db, Hz};
 ///
 /// # Valid ranges
 /// Cutoff 1 Hz–0.49·fs (held there), resonance 0 to about 1.5, drive
-/// −24 to +36 dB. Solves are capped and counted ([`stats`](Self::stats)).
+/// −24 to +36 dB. Solves are capped and counted ([`stats`](Zdf::stats)).
 /// The cutoff may move every sample, at audio rate: swept 50 Hz–15 kHz
 /// at 1.7 kHz it stays bounded and converged
 /// (`crates/stave-dsp/src/primitives/filters/ladder/tests.rs::ladders_stay_bounded_under_audio_rate_modulation`).
-#[derive(Clone, Debug)]
-pub struct Stinchcombe {
-    knobs: Knobs,
-    /// The upper rungs' trapezoidal gain, `ω₀·T/2`; the bottom's is twice it.
-    g: f64,
-    s: [f64; 4],
-    y: [f64; 4],
-    stats: NewtonStats,
-}
+pub type Stinchcombe = Zdf<StinchcombeRungs>;
 
 /// The feedback gain at which the linear diode ladder self-oscillates.
 const ONSET: f64 = 17.0;
 
-impl Stinchcombe {
-    /// A ladder that self-oscillates at `cutoff` once `resonance`
-    /// reaches 1, drive 0 dB.
-    pub fn new(cutoff: Hz, resonance: f32) -> Self {
-        let knobs = Knobs::new(cutoff, resonance);
-        Self {
-            g: knobs.warped() / core::f64::consts::SQRT_2,
-            knobs,
-            s: [0.0; 4],
-            y: [0.0; 4],
-            stats: NewtonStats::default(),
-        }
-    }
+/// The four capacitors' trapezoidal states and voltages. Resonance 0
+/// is a plain four-pole lowpass; 1 is a feedback gain of 17. Drive
+/// 0 dB puts full scale at `2·Vt`.
+#[derive(Clone, Debug, Default)]
+pub struct StinchcombeRungs {
+    s: [f64; 4],
+    y: [f64; 4],
+}
 
-    /// Retune, state kept; cheap enough per sample (one `tan`).
-    pub fn set_cutoff(&mut self, cutoff: Hz) {
-        self.knobs.cutoff = cutoff;
-        self.g = self.knobs.warped() / core::f64::consts::SQRT_2;
-    }
-
-    /// 0 is a plain four-pole lowpass, 1 the onset of self-oscillation
-    /// (a feedback gain of 17).
-    pub fn set_resonance(&mut self, resonance: f32) {
-        self.knobs.resonance = resonance;
-    }
-
-    /// Gain into the rungs' `tanh` (0 dB: full scale is `2·Vt`); the
-    /// output is divided by it.
-    pub fn set_drive(&mut self, drive: Db) {
-        self.knobs.set_drive(drive);
-    }
-
-    /// Newton's work and cap hits since `prepare`.
-    pub fn stats(&self) -> NewtonStats {
-        self.stats
-    }
-
+impl StinchcombeRungs {
     /// The five rung currents (driven pair, three rungs, top pair) for
     /// capacitor voltages `y`.
     #[inline]
-    fn rungs(x: f64, k: f64, y: &[f64; 4]) -> [f64; 5] {
+    fn currents(x: f64, k: f64, y: &[f64; 4]) -> [f64; 5] {
         [
             zdf::tanh(x + k * y[3]),
             zdf::tanh(y[1] - y[0]),
@@ -121,11 +85,16 @@ impl Stinchcombe {
             -zdf::tanh(y[3]),
         ]
     }
+}
 
-    /// One sample in f64.
-    pub fn tick_f64(&mut self, input: f64) -> f64 {
-        let (g, d) = (self.g, self.knobs.drive);
-        let k = ONSET * self.knobs.resonance();
+impl ZdfCircuit for StinchcombeRungs {
+    fn gain(warped: f64) -> f64 {
+        warped / core::f64::consts::SQRT_2
+    }
+
+    #[inline]
+    fn tick(&mut self, input: f64, g: f64, resonance: f64, d: f64, stats: &mut NewtonStats) -> f64 {
+        let k = ONSET * resonance;
         let x = d * input;
         let gain = [2.0 * g, g, g, g];
         let s = self.s;
@@ -133,7 +102,7 @@ impl Stinchcombe {
         let (mut iterations, mut converged) = (0, false);
         let mut delta;
         loop {
-            delta = Self::rungs(x, k, &y);
+            delta = Self::currents(x, k, &y);
             let mut r = [0.0; 4];
             for i in 0..4 {
                 r[i] = y[i] - s[i] - gain[i] * (delta[i + 1] - delta[i]);
@@ -163,35 +132,18 @@ impl Stinchcombe {
             zdf::solve(&mut j, &mut r);
             zdf::update(&mut y, &r);
         }
-        zdf::record(&mut self.stats, iterations, converged);
+        zdf::record(stats, iterations, converged);
         for i in 0..4 {
             self.s[i] = y[i] + gain[i] * (delta[i + 1] - delta[i]);
         }
         self.y = y;
         -y[3] / d
     }
-}
 
-impl Stage for Stinchcombe {
-    fn prepare(&mut self, sample_rate: f32) {
-        debug_assert!(sample_rate > 0.0, "sample rate must be positive");
-        self.knobs.sample_rate = sample_rate;
-        self.g = self.knobs.warped() / core::f64::consts::SQRT_2;
-        self.reset();
-        self.stats = NewtonStats::default();
-    }
-    fn reset(&mut self) {
-        self.s = [0.0; 4];
-        self.y = [0.0; 4];
-    }
-    #[inline]
-    fn tick(&mut self, x: f32) -> f32 {
-        self.tick_f64(f64::from(x)) as f32
-    }
     /// The linearised ladder's poles,
     /// `s⁴ + 8s³ + 20s² + 16s + 2 + 34·resonance = 0`.
-    fn tail(&self) -> Tail {
-        let k = ONSET * self.knobs.resonance();
-        zdf::linear_tail(&[1.0, 8.0, 20.0, 16.0, 2.0 + 2.0 * k], self.g)
+    fn tail(resonance: f64, g: f64) -> Tail {
+        let k = ONSET * resonance;
+        zdf::linear_tail(&[1.0, 8.0, 20.0, 16.0, 2.0 + 2.0 * k], g)
     }
 }

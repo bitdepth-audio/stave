@@ -13,7 +13,6 @@
 //! an IR.
 
 use std::fs::File;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -39,40 +38,9 @@ fn is_wav(path: &Path) -> bool {
 
 /// The length of the WAV at `path`, seconds, from its header alone.
 pub fn wav_seconds(path: &Path) -> Option<f64> {
-    let mut head = Vec::with_capacity(4096);
-    File::open(path)
-        .ok()?
-        .take(64 * 1024)
-        .read_to_end(&mut head)
-        .ok()?;
-    if head.len() < 12 || &head[..4] != b"RIFF" || &head[8..12] != b"WAVE" {
-        return None;
-    }
-    let u16_at = |i: usize| head.get(i..i + 2).map(|b| u16::from_le_bytes([b[0], b[1]]));
-    let u32_at = |i: usize| {
-        head.get(i..i + 4)
-            .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-    };
-    let (mut i, mut rate, mut align) = (12usize, 0u32, 0u16);
-    while i + 8 <= head.len() {
-        let size = u32_at(i + 4)? as usize;
-        match &head[i..i + 4] {
-            b"fmt " => {
-                rate = u32_at(i + 12)?;
-                align = u16_at(i + 20)?;
-            }
-            // The data chunk's declared size (the samples need not be in the head).
-            b"data" if rate > 0 && align > 0 => {
-                // A size the file cannot hold (0xFFFFFFFF from a streaming writer) is unknown.
-                let len = std::fs::metadata(path).ok()?.len() as usize;
-                let size = size.min(len.saturating_sub(i + 8));
-                return Some(size as f64 / f64::from(align) / f64::from(rate));
-            }
-            _ => {}
-        }
-        i += 8 + size + (size & 1);
-    }
-    None
+    let mut file = std::io::BufReader::new(File::open(path).ok()?);
+    let header = stave_wav::Header::read(&mut file).ok()?;
+    (header.format.rate > 0).then(|| header.seconds())
 }
 
 /// A WAV that, dropped on a Replica track, loads as its IR.
@@ -131,23 +99,11 @@ pub fn captures_irs(captures: &Path) -> Vec<IrEntry> {
 
 #[cfg(test)]
 pub(crate) fn write_wav(path: &Path, rate: u32, frames: usize) {
-    let mut b = b"RIFF".to_vec();
-    b.extend(((36 + frames * 4) as u32).to_le_bytes());
-    b.extend(b"WAVEfmt ");
-    b.extend(16u32.to_le_bytes());
-    b.extend(3u16.to_le_bytes());
-    b.extend(1u16.to_le_bytes());
-    b.extend(rate.to_le_bytes());
-    b.extend((rate * 4).to_le_bytes());
-    b.extend(4u16.to_le_bytes());
-    b.extend(32u16.to_le_bytes());
-    b.extend(b"data");
-    b.extend(((frames * 4) as u32).to_le_bytes());
-    for i in 0..frames {
-        b.extend(((-(i as f32) / 200.0).exp()).to_le_bytes());
-    }
+    let decay: Vec<f32> = (0..frames).map(|i| (-(i as f32) / 200.0).exp()).collect();
+    let mut file = Vec::new();
+    stave_wav::write(&mut file, rate, stave_wav::Sample::F32, &[decay]).unwrap();
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, b).unwrap();
+    std::fs::write(path, file).unwrap();
 }
 
 #[cfg(test)]

@@ -117,6 +117,7 @@ impl ControlPort for AuPort {
 impl AuInstance {
     /// The real-time half and the main-thread half of this unit.
     pub fn split(self) -> (AuProcessor, Controller) {
+        self.set_offline_render(false);
         let name = format!("{PREFIX}{}", self.component.full_name());
         let params: Arc<[ParamInfo]> = self.params().into_iter().map(ParamInfo::from).collect();
         let reported = Arc::new(Reported::new(self.latency(), self.tail()));

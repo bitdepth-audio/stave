@@ -10,7 +10,7 @@
 //! fails here until it is re-blessed on purpose:
 //!
 //! ```text
-//! STAVE_BLESS=1 cargo test -p stave-test --test fingerprints --test characterise
+//! STAVE_BLESS=1 cargo test -p stave-test --test it -- fingerprints:: characterise::
 //! ```
 
 use stave_dsp::primitives::filters::korg35::Korg35;
@@ -18,8 +18,9 @@ use stave_dsp::primitives::filters::ladder::{Huovilainen, Stinchcombe};
 use stave_dsp::primitives::filters::sallen_key::SallenKey;
 use stave_dsp::units::{db, hz};
 use stave_dsp::{CurveStage, Oversampled2x, SmoothSat, Stage, Triode};
+use stave_measure::budget::blessing;
 use stave_test::characterise::fingerprint::{
-    blessing, path, pin_stage, pin_stage_from, pin_stage_with, stage_plan, Fingerprint,
+    path, pin_stage, pin_stage_from, pin_stage_with, stage_plan, Fingerprint,
 };
 use stave_test::characterise::kernels::KernelPlan;
 use stave_test::characterise::model::Ticker;
@@ -222,7 +223,7 @@ fn fingerprints_are_current() {
     });
     assert!(
         stale.is_empty(),
-        "stale fingerprints (re-bless with STAVE_BLESS=1 cargo test -p stave-test --test characterise --test fingerprints):\n  {}",
+        "stale fingerprints (re-bless with STAVE_BLESS=1 cargo test -p stave-test --test it -- characterise:: fingerprints::):\n  {}",
         stale.join("\n  ")
     );
 }

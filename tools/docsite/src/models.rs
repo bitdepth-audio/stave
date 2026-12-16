@@ -209,7 +209,9 @@ fn models(cx: &Ctx<'_>, measured: &BTreeMap<String, f64>) -> Result<Vec<Model>> 
     // Types, and the classic circuits as data: functions in
     // `circuit::topologies` that return a netlist and say what it models.
     let catalogued = |i: &&rustdoc::Item| {
-        matches!(i.kind.as_str(), "struct" | "enum")
+        // An alias too: a model that is one shell around its own circuit
+        // (`Korg35 = Zdf<Core>`) is documented on the alias.
+        matches!(i.kind.as_str(), "struct" | "enum" | "type")
             || (i.kind == "fn" && i.path.starts_with("stave_dsp::circuit::topologies::"))
     };
     for item in items.iter().filter(catalogued) {

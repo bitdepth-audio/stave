@@ -1,92 +1,14 @@
-//! Tail and latency are forwarded, and leaf tails are honest: each
-//! filter's reported −120 dB tail covers its measured impulse response
-//! without being wildly conservative, and every composite reports what
-//! its parts imply.
+//! Tail and latency are forwarded: every composite reports what its
+//! parts imply. (That a leaf's reported tail covers its measured ring,
+//! tightly, is a law over the whole library:
+//! `stave-test/tests/stage_laws.rs`.)
 
-use stave_dsp::units::hz;
-use stave_dsp::units::ms;
-use stave_dsp::units::{Db, Hz};
+use stave_dsp::units::Hz;
 use stave_dsp::{
-    Allpass1, Biquad, Chain, Comb, Coupler, Crossover3, DcBlocker, DelayAllpass, FilterSpec,
-    LinkwitzRiley4, OnePole, Oversampled2x, Par2, PassiveToneControlPositions, PassiveToneStack,
-    PassiveToneStackComponents, PerChannel, Serial, Stage, StageKind, Svf, Tail,
+    Biquad, Chain, FilterSpec, Oversampled2x, Par2, PerChannel, Serial, Stage, StageKind, Tail,
 };
 
 const SR: f32 = 48_000.0;
-
-/// The last impulse-response sample louder than −120 dB.
-fn measured_tail(stage: &mut dyn Stage, limit: usize) -> usize {
-    stage.reset();
-    let mut last = 0;
-    for i in 0..limit {
-        let y = stage.tick(if i == 0 { 1.0 } else { 0.0 });
-        if y.abs() > 1e-6 {
-            last = i;
-        }
-    }
-    last
-}
-
-fn check(name: &str, stage: &mut dyn Stage) {
-    stage.prepare(SR);
-    let Tail::Samples(reported) = stage.tail() else {
-        panic!(
-            "{name}: a decaying filter reports a finite tail, got {:?}",
-            stage.tail()
-        );
-    };
-    let measured = measured_tail(stage, 4 * reported as usize + 64);
-    assert!(
-        measured <= reported as usize,
-        "{name}: rang {measured} samples past its reported {reported}"
-    );
-    assert!(
-        measured + 64 >= reported as usize / 4,
-        "{name}: reported {reported} for a {measured}-sample ring"
-    );
-}
-
-#[test]
-fn filter_leaves_report_honest_tails() {
-    check(
-        "biquad lowpass",
-        &mut Biquad::new(FilterSpec::Lowpass {
-            frequency: Hz::new(200.0),
-            q: 0.707,
-        }),
-    );
-    check(
-        "biquad peak",
-        &mut Biquad::new(FilterSpec::Peak {
-            frequency: Hz::new(1_000.0),
-            gain: Db::new(6.0),
-            q: 2.0,
-        }),
-    );
-    check("svf", &mut Svf::new(hz(300.0), 0.707));
-    check("one-pole", &mut OnePole::lowpass(hz(50.0)));
-    check("dc blocker", &mut DcBlocker::new(hz(20.0)));
-    check("allpass1", &mut Allpass1::new(hz(100.0)));
-    check("lr4", &mut LinkwitzRiley4::lowpass(hz(150.0)));
-    check("crossover3", &mut Crossover3::new(hz(150.0), hz(2_000.0)));
-    check("coupler", &mut Coupler::new(hz(20.0)));
-    check("comb", &mut Comb::new(ms(20.0), ms(5.0), 0.7));
-    check(
-        "delay allpass",
-        &mut DelayAllpass::new(ms(20.0), ms(3.0), 0.6),
-    );
-    let mut stack = PassiveToneStack::new(PassiveToneStackComponents {
-        treble_capacitance_farads: 250e-12,
-        bass_capacitance_farads: 100e-9,
-        midrange_capacitance_farads: 47e-9,
-        treble_potentiometer_ohms: 250e3,
-        bass_potentiometer_ohms: 1e6,
-        midrange_potentiometer_ohms: 25e3,
-        slope_resistance_ohms: 100e3,
-    });
-    stack.set_controls(PassiveToneControlPositions::new(0.5, 0.5, 0.5));
-    check("tone stack", &mut stack);
-}
 
 #[test]
 fn composites_forward_tail_and_latency() {

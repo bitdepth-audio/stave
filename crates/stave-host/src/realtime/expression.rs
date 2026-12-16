@@ -55,9 +55,9 @@ impl Expression {
         match self.kind {
             ExpressionKind::Cc { cc, value } => [0xB0 | ch, cc & 0x7F, seven(value)],
             ExpressionKind::PitchBend(v) => {
-                let v14 = (8192.0 + v.clamp(-1.0, 1.0) * 8192.0)
-                    .round()
-                    .clamp(0.0, 16383.0) as u16;
+                let v = v.clamp(-1.0, 1.0);
+                let scale = if v >= 0.0 { 8191.0 } else { 8192.0 };
+                let v14 = (8192.0 + v * scale).round() as u16;
                 [0xE0 | ch, (v14 & 0x7F) as u8, (v14 >> 7) as u8]
             }
             ExpressionKind::Pressure(v) => [0xD0 | ch, seven(v), 0],
@@ -102,6 +102,14 @@ mod tests {
         );
         assert_eq!(at(ExpressionKind::PitchBend(-1.0)).midi(), [0xE3, 0, 0]);
         assert_eq!(at(ExpressionKind::Pressure(0.5)).midi(), [0xD3, 64, 0]);
+        for v in [-1.0_f32, -0.5, 0.0, 0.25, 0.5, 1.0] {
+            let expected = stave_core::event::ExpressionEvent {
+                channel: 3,
+                kind: stave_core::event::ExpressionKind::PitchBend(f64::from(v)),
+            }
+            .to_midi();
+            assert_eq!(at(ExpressionKind::PitchBend(v)).midi(), expected);
+        }
     }
 
     #[test]

@@ -1,0 +1,22 @@
+# check	rates	first	second	note (the rules and the bless: tests/circuits/mod.rs)
+Aliasing	Oversampled	-101	-
+Aliasing	Shipping	-105.2	-
+Anmr	Shipping	-10.7	-
+Audibility	Oversampled	-48.1	-35.9
+Audibility	Shipping	-54.8	-42.6
+Bla	Oversampled	0.00113	0.00491
+Bla	Shipping	0.000978	0.00133
+Compression	Oversampled	3.39e-6	3.82e-5
+Compression	Shipping	3.34e-6	9.15e-6
+Detection	Oversampled	0.00789	-
+Detection	Shipping	0.000811	-
+GroupDelay	Oversampled	1.42e-14	-
+GroupDelay	Shipping	3.29e-11	-
+Harmonics	Oversampled	0.245	0.0227
+Harmonics	Shipping	0.115	0.0106
+OperatingPoint	Oversampled	3.65e-10	-	R12: closed (was 3.2e-5: SPICE's junction gmin, 4.3 pA in 1 MΩ)
+OperatingPoint	Shipping	3.65e-10	-
+Response	Oversampled	3.44e-9	5.03e-9
+Response	Shipping	1.89e-8	0.000448
+ThdN	Oversampled	8.4e-5=0.0002	-	RAISED from 5e-6 (R12): DK now carries the gate junction's gmin (its bias to 3.7e-10 V, was 3.2e-5), which moves THD+N at −20 dB by 1e-5 of itself; 5e-6 dB sat below the reference's own resolution (ngspice's deck tolerances move this figure 1.5e-4 dB)
+ThdN	Shipping	3.4e-5	-

@@ -1,12 +1,10 @@
 //! Parked nodes and per-node arrival latency.
 
-mod common;
-
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
+use crate::common::{render, Latent, Noise, Probe};
 use bitdepth_engine::{Engine, EngineConfig, Gain, GraphDesc, NodeId};
-use common::{render, Latent, Noise, Probe};
 
 #[test]
 fn a_parked_node_keeps_its_processor_but_never_runs() {

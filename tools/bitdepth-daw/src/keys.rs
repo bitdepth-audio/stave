@@ -1,6 +1,6 @@
-//! Keyboard commands. The keymap is data — a list of ("cmd+shift+t",
-//! Command) pairs parsed into bindings. `DEFAULTS` is the keymap unless
-//! this Mac's settings folder holds `keymap.json` (the same pairs, as
+//! Bloom's commands and their keys. The keymap is data — a list of
+//! ("cmd+shift+t", Command) pairs parsed into bindings. The commands'
+//! default chords are the keymap unless this Mac's settings folder holds `keymap.json` (the same pairs, as
 //! `{"bindings": [{"keys": "cmd+t", "command": "NewAudioTrack"}, …]}`),
 //! which replaces it whole; Bloom › Reveal Key Commands File writes the
 //! defaults there to start from. It is read at launch (and when settings
@@ -15,207 +15,82 @@ use std::path::{Path, PathBuf};
 use eframe::egui::{Event, InputState, Key, Modifiers};
 use serde::{Deserialize, Serialize};
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum Command {
-    NewAudioTrack,
-    NewMidiTrack,
-    NewReturnTrack,
-    PlayStop,
-    Record,
-    DeleteTrack,
-    Settings,
-    CaptureHardware,
-    Crossfade,
-    Quit,
-    DrawMode,
-    AutomationArm,
-    ReenableAutomation,
-    Undo,
-    Redo,
-    Split,
-    Duplicate,
-    Copy,
-    Paste,
-    DeleteSelection,
-    ToggleMixer,
-    NewProject,
-    OpenProject,
-    SaveProject,
-    SaveProjectAs,
-    SaveAsTemplate,
-    ToggleBrowser,
-    Export,
-    BounceTrack,
-    FreezeTrack,
-    About,
-    CheckForUpdates,
-    Develop,
-    Chat,
-    ToggleLoop,
-    ToggleMetronome,
-    ImportAudio,
-    RevertProject,
-    RevealProject,
-    RevealBackups,
-    ClearRecent,
-    RescanPlugins,
-    RevealPlugins,
-    ExportSettings,
-    ImportSettings,
-    ResetSettings,
-    RevealSettings,
-    RevealKeyCommands,
-    Help,
-    ReportProblem,
-    RevealCrashReports,
+/// Every command, one row each: its name (as `keymap.json` spells it), its
+/// title wherever it is shown, and its default chords. `Command`, `ALL` and
+/// the default keymap are these rows; `menubar::tree` places them in menus.
+macro_rules! commands {
+    ($($name:ident $title:literal $($chord:literal)*;)*) => {
+        #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+        pub enum Command {
+            $($name),*
+        }
+
+        /// Every command with its title and default chords, in declaration order.
+        pub const ALL: &[(Command, &str, &[&str])] =
+            &[$((Command::$name, $title, &[$($chord),*])),*];
+    };
+}
+
+commands! {
+    NewAudioTrack "New Audio Track" "cmd+t";
+    NewMidiTrack "New MIDI Track" "cmd+shift+t";
+    NewReturnTrack "New Return Track" "cmd+alt+t";
+    PlayStop "Play" "space";
+    Record "Record" "r";
+    DeleteTrack "Delete Track" "cmd+backspace";
+    Settings "Settings…" "cmd+comma";
+    CaptureHardware "Capture Hardware…" "cmd+shift+k";
+    Chat "Chat" "cmd+k";
+    Crossfade "Crossfade into Next Clip" "cmd+alt+f";
+    DrawMode "Draw Mode" "b";
+    Undo "Undo" "cmd+z";
+    Redo "Redo" "cmd+shift+z";
+    Split "Split at Start Marker" "cmd+e";
+    Duplicate "Duplicate" "cmd+d";
+    Copy "Copy" "cmd+c";
+    Paste "Paste" "cmd+v";
+    DeleteSelection "Delete" "backspace" "delete";
+    ToggleMixer "Mixer" "cmd+alt+m";
+    NewProject "New Project…" "cmd+n";
+    OpenProject "Open…" "cmd+o";
+    SaveProject "Save" "cmd+s";
+    SaveProjectAs "Save As…" "cmd+shift+s";
+    ToggleBrowser "Browser" "cmd+alt+b";
+    Export "Export Mixdown / Stems…" "cmd+shift+r";
+    BounceTrack "Bounce in Place" "cmd+b";
+    FreezeTrack "Freeze Track" "cmd+shift+f";
+    Quit "Quit Bloom" "cmd+q";
+    Develop "Develop plugins…" "cmd+alt+d";
+    Quantize "Quantize" "cmd+u";
+    AutomationArm "Automation Arm";
+    ReenableAutomation "Re-enable Automation";
+    SaveAsTemplate "Save as Template…";
+    About "About Bloom";
+    CheckForUpdates "Check for Updates…";
+    ToggleLoop "Loop";
+    ToggleMetronome "Metronome";
+    ImportAudio "Import Audio…";
+    RevertProject "Revert to Saved…";
+    RevealProject "Reveal Project in Finder";
+    RevealBackups "Open Backup Folder";
+    ClearRecent "Clear Menu";
+    RescanPlugins "Rescan Plug-ins";
+    RevealPlugins "Show Plug-in Folder in Finder";
+    ExportSettings "Export Settings…";
+    ImportSettings "Import Settings…";
+    ResetSettings "Reset Settings…";
+    RevealSettings "Reveal Settings Folder in Finder";
+    RevealKeyCommands "Reveal Key Commands File";
+    Help "Bloom Help";
+    ReportProblem "Report a Problem…";
+    RevealCrashReports "Reveal Crash Reports in Finder";
 }
 
 impl Command {
     pub fn title(self) -> &'static str {
-        match self {
-            Command::NewAudioTrack => "New audio track",
-            Command::NewMidiTrack => "New MIDI track",
-            Command::NewReturnTrack => "New return track",
-            Command::PlayStop => "Play / stop",
-            Command::Record => "Record",
-            Command::DeleteTrack => "Delete selected track",
-            Command::Settings => "Audio settings",
-            Command::CaptureHardware => "Capture hardware",
-            Command::Crossfade => "Crossfade into the next clip",
-            Command::Quit => "Quit Bloom",
-            Command::DrawMode => "Draw mode",
-            Command::AutomationArm => "Automation arm",
-            Command::ReenableAutomation => "Re-enable automation",
-            Command::Undo => "Undo",
-            Command::Redo => "Redo",
-            Command::Split => "Split clips at the start marker",
-            Command::Duplicate => "Duplicate clips",
-            Command::Copy => "Copy",
-            Command::Paste => "Paste at the start marker",
-            Command::DeleteSelection => "Delete the selection",
-            Command::ToggleMixer => "Show / hide the mixer",
-            Command::NewProject => "New project…",
-            Command::OpenProject => "Open project…",
-            Command::SaveProject => "Save",
-            Command::SaveProjectAs => "Save as…",
-            Command::SaveAsTemplate => "Save as template…",
-            Command::ToggleBrowser => "Show / hide the browser",
-            Command::Export => "Export…",
-            Command::BounceTrack => "Bounce selected track in place",
-            Command::FreezeTrack => "Freeze / unfreeze selected track",
-            Command::About => "About Bloom",
-            Command::CheckForUpdates => "Check for updates…",
-            Command::Develop => "Develop plugins…",
-            Command::Chat => "Chat",
-            Command::ToggleLoop => "Loop on / off",
-            Command::ToggleMetronome => "Metronome on / off",
-            Command::ImportAudio => "Import audio…",
-            Command::RevertProject => "Revert to saved…",
-            Command::RevealProject => "Reveal the project in Finder",
-            Command::RevealBackups => "Open the backup folder",
-            Command::ClearRecent => "Clear Open Recent",
-            Command::RescanPlugins => "Rescan plug-ins",
-            Command::RevealPlugins => "Show the plug-in folder",
-            Command::ExportSettings => "Export settings…",
-            Command::ImportSettings => "Import settings…",
-            Command::ResetSettings => "Reset settings…",
-            Command::RevealSettings => "Reveal the settings folder",
-            Command::RevealKeyCommands => "Reveal the key commands file",
-            Command::Help => "Bloom help",
-            Command::ReportProblem => "Report a problem",
-            Command::RevealCrashReports => "Reveal crash reports",
-        }
+        ALL[self as usize].1
     }
 }
-
-/// Every command, in declaration order.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))] // the macOS menu bar's
-pub const ALL: &[Command] = &[
-    Command::Chat,
-    Command::Develop,
-    Command::NewAudioTrack,
-    Command::NewMidiTrack,
-    Command::NewReturnTrack,
-    Command::PlayStop,
-    Command::Record,
-    Command::DeleteTrack,
-    Command::Settings,
-    Command::CaptureHardware,
-    Command::Crossfade,
-    Command::Quit,
-    Command::DrawMode,
-    Command::AutomationArm,
-    Command::ReenableAutomation,
-    Command::Undo,
-    Command::Redo,
-    Command::Split,
-    Command::Duplicate,
-    Command::Copy,
-    Command::Paste,
-    Command::DeleteSelection,
-    Command::ToggleMixer,
-    Command::NewProject,
-    Command::OpenProject,
-    Command::SaveProject,
-    Command::SaveProjectAs,
-    Command::SaveAsTemplate,
-    Command::ToggleBrowser,
-    Command::Export,
-    Command::BounceTrack,
-    Command::FreezeTrack,
-    Command::About,
-    Command::CheckForUpdates,
-    Command::ToggleLoop,
-    Command::ToggleMetronome,
-    Command::ImportAudio,
-    Command::RevertProject,
-    Command::RevealProject,
-    Command::RevealBackups,
-    Command::ClearRecent,
-    Command::RescanPlugins,
-    Command::RevealPlugins,
-    Command::ExportSettings,
-    Command::ImportSettings,
-    Command::ResetSettings,
-    Command::RevealSettings,
-    Command::RevealKeyCommands,
-    Command::Help,
-    Command::ReportProblem,
-    Command::RevealCrashReports,
-];
-
-pub const DEFAULTS: &[(&str, Command)] = &[
-    ("cmd+t", Command::NewAudioTrack),
-    ("cmd+shift+t", Command::NewMidiTrack),
-    ("cmd+alt+t", Command::NewReturnTrack),
-    ("space", Command::PlayStop),
-    ("r", Command::Record),
-    ("cmd+backspace", Command::DeleteTrack),
-    ("cmd+comma", Command::Settings),
-    ("cmd+shift+k", Command::CaptureHardware),
-    ("cmd+k", Command::Chat),
-    ("cmd+alt+f", Command::Crossfade),
-    ("b", Command::DrawMode),
-    ("cmd+z", Command::Undo),
-    ("cmd+shift+z", Command::Redo),
-    ("cmd+e", Command::Split),
-    ("cmd+d", Command::Duplicate),
-    ("cmd+c", Command::Copy),
-    ("cmd+v", Command::Paste),
-    ("backspace", Command::DeleteSelection),
-    ("delete", Command::DeleteSelection),
-    ("cmd+alt+m", Command::ToggleMixer),
-    ("cmd+n", Command::NewProject),
-    ("cmd+o", Command::OpenProject),
-    ("cmd+s", Command::SaveProject),
-    ("cmd+shift+s", Command::SaveProjectAs),
-    ("cmd+alt+b", Command::ToggleBrowser),
-    ("cmd+shift+r", Command::Export),
-    ("cmd+b", Command::BounceTrack),
-    ("cmd+shift+f", Command::FreezeTrack),
-    ("cmd+q", Command::Quit),
-    ("cmd+alt+d", Command::Develop),
-];
 
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct Binding {
@@ -281,13 +156,14 @@ impl Binding {
                 ))
     }
 
-    /// "⌘⇧T" on macOS, "Ctrl+Shift+T" elsewhere.
-    pub fn label(&self) -> String {
+    /// The chord as `chords` writes it.
+    pub fn label(&self, chords: Chords) -> String {
+        let mac = chords == Chords::Mac;
         let key = match self.key {
             Key::Space => "Space".to_string(),
             Key::Comma => ",".to_string(),
             Key::Backspace => {
-                if cfg!(target_os = "macos") {
+                if mac {
                     "⌫".into()
                 } else {
                     "Backspace".into()
@@ -295,7 +171,7 @@ impl Binding {
             }
             k => k.name().to_string(),
         };
-        if cfg!(target_os = "macos") {
+        if mac {
             // The bundled font has ⌘ but not ⇧ or ⌥, so those are spelled out.
             format!(
                 "{}{}{}{key}",
@@ -319,9 +195,27 @@ impl Binding {
     }
 }
 
+/// How a chord is written: "Shift+⌘T" on a Mac, "Ctrl+Shift+T" elsewhere.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Chords {
+    Mac,
+    Other,
+}
+
+impl Chords {
+    /// This platform's.
+    pub const HERE: Chords = if cfg!(target_os = "macos") {
+        Chords::Mac
+    } else {
+        Chords::Other
+    };
+}
+
 #[derive(Debug)]
 pub struct Keymap {
     pub bindings: Vec<Binding>,
+    /// How its chords are written in tooltips and menus.
+    pub chords: Chords,
 }
 
 /// One line of `keymap.json`: a chord and the command it runs.
@@ -344,12 +238,12 @@ pub fn path() -> PathBuf {
 
 /// The default keymap as file entries.
 pub fn default_entries() -> Vec<KeyEntry> {
-    DEFAULTS
-        .iter()
-        .map(|(k, c)| KeyEntry {
-            keys: (*k).to_string(),
-            command: *c,
-        })
+    let entry = |c: &Command, k: &&str| KeyEntry {
+        keys: (*k).to_string(),
+        command: *c,
+    };
+    ALL.iter()
+        .flat_map(|(c, _, chords)| chords.iter().map(move |k| entry(c, k)))
         .collect()
 }
 
@@ -382,12 +276,7 @@ pub fn read_file(path: &Path) -> Result<Option<Vec<KeyEntry>>, String> {
 
 impl Keymap {
     pub fn defaults() -> Self {
-        Keymap {
-            bindings: DEFAULTS
-                .iter()
-                .map(|(c, k)| Binding::parse(c, *k).expect("default keymap parses"))
-                .collect(),
-        }
+        Self::from_entries(&default_entries()).expect("the default chords parse and do not clash")
     }
 
     /// A keymap from file entries; a chord that does not parse, or one bound twice, is refused.
@@ -406,12 +295,21 @@ impl Keymap {
             }
             bindings.push(b);
         }
-        Ok(Keymap { bindings })
+        Ok(Keymap {
+            bindings,
+            chords: Chords::HERE,
+        })
     }
 
     /// This Mac's keymap: its file's, else the defaults.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn load() -> (Keymap, Option<String>) {
         Self::load_from(&path())
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub fn load() -> (Keymap, Option<String>) {
+        (Keymap::defaults(), None)
     }
 
     /// The keymap in the file at `path`, else the defaults. A file that
@@ -433,16 +331,21 @@ impl Keymap {
     }
 
     /// The first binding for `command`, if it has one.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))] // the macOS menu bar's
     pub fn binding(&self, command: Command) -> Option<&Binding> {
         self.bindings.iter().find(|b| b.command == command)
     }
 
+    /// `text` with `command`'s chord after it, for a tooltip: "Solo (S)".
+    pub fn tip(&self, text: &str, command: Command) -> String {
+        match self.binding(command) {
+            Some(b) => format!("{text} ({})", b.label(self.chords)),
+            None => text.to_string(),
+        }
+    }
+
     pub fn label(&self, command: Command) -> String {
-        self.bindings
-            .iter()
-            .find(|b| b.command == command)
-            .map(Binding::label)
+        self.binding(command)
+            .map(|b| b.label(self.chords))
             .unwrap_or_default()
     }
 
@@ -519,14 +422,10 @@ mod tests {
             km.pressed(&press(Key::K, Modifiers { shift: true, ..cmd }), false),
             vec![Command::CaptureHardware]
         );
-        assert_eq!(
-            km.label(Command::Chat),
-            if cfg!(target_os = "macos") {
-                "⌘K"
-            } else {
-                "Ctrl+K"
-            }
-        );
+        let chat = km.binding(Command::Chat).unwrap();
+        assert_eq!(chat.label(Chords::Mac), "⌘K");
+        assert_eq!(chat.label(Chords::Other), "Ctrl+K");
+        assert_eq!(km.label(Command::Chat), chat.label(Chords::HERE));
     }
 
     #[test]
@@ -615,19 +514,17 @@ mod tests {
         std::fs::write(&file, b"{").unwrap();
         let (km, problem) = Keymap::load_from(&file);
         assert!(problem.unwrap().contains("could not be read"));
-        assert_eq!(km.bindings.len(), DEFAULTS.len());
+        assert_eq!(km.bindings.len(), default_entries().len());
         assert!(!file.exists() && file.with_extension("json.unreadable").exists());
         assert!(Keymap::load_from(&dir.join("missing.json")).1.is_none());
     }
 
     #[test]
-    fn every_command_is_listed_once() {
-        for (i, c) in ALL.iter().enumerate() {
-            assert!(!ALL[..i].contains(c), "{c:?} twice");
-            assert!(!c.title().is_empty());
-        }
-        for (_, c) in DEFAULTS {
-            assert!(ALL.contains(c));
+    fn every_command_reads_its_own_row() {
+        for (i, (c, title, _)) in ALL.iter().enumerate() {
+            assert_eq!(*c as usize, i);
+            assert_eq!(c.title(), *title);
+            assert!(!title.is_empty());
         }
     }
 

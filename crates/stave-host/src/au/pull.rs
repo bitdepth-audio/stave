@@ -40,10 +40,21 @@ impl Puller<'_> {
                 mData: ptr::null_mut(),
             }; MAX_CHANNELS],
         };
-        for (b, o) in list.mBuffers.iter_mut().zip(self.out.iter_mut()) {
+        for (c, (b, o)) in list
+            .mBuffers
+            .iter_mut()
+            .zip(self.out.iter_mut())
+            .enumerate()
+        {
             // (an instrument's buffer list is the same shape: outputs only)
             b.mDataByteSize = (n * 4) as u32;
-            b.mData = o.as_mut_ptr().cast();
+            let dst = outputs
+                .get_mut(c)
+                .and_then(|out| out.get_mut(start..start + n));
+            b.mData = match dst {
+                Some(slice) => slice.as_mut_ptr().cast(),
+                None => o.as_mut_ptr().cast(),
+            };
         }
         let time = AudioTimeStamp {
             mSampleTime: *self.sample_time,
@@ -63,7 +74,7 @@ impl Puller<'_> {
             };
             if status != 0 || b.mData.is_null() {
                 dst.fill(0.0);
-            } else {
+            } else if !ptr::eq(b.mData.cast::<f32>(), dst.as_ptr()) {
                 // SAFETY: after a successful call each buffer holds `n`
                 // floats (ours, or the unit's own for this call).
                 let src = unsafe { std::slice::from_raw_parts(b.mData.cast::<f32>(), n) };

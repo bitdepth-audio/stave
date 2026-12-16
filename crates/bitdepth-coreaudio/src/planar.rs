@@ -1,6 +1,6 @@
 //! Preallocated deinterleaved scratch: one contiguous allocation, channel
 //! `c` at `[c * capacity, c * capacity + frames)`. Sized once at open so
-//! the IOProc never allocates.
+//! the stream's callback thread never allocates.
 
 #[derive(Debug)]
 pub(crate) struct Planar {
@@ -22,8 +22,18 @@ impl Planar {
         self.channels
     }
 
+    /// (Off macOS only the HAL helpers' tests ask.)
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn capacity(&self) -> usize {
         self.capacity
+    }
+
+    pub(crate) fn raw(&self) -> (&[f32], usize) {
+        (&self.data, self.capacity)
+    }
+
+    pub(crate) fn raw_mut(&mut self) -> (&mut [f32], usize) {
+        (&mut self.data, self.capacity)
     }
 
     /// Channel `ch`'s first `frames` samples. Panics if `ch` is out of
@@ -50,11 +60,18 @@ impl Planar {
             .map(move |c| &mut c[..n])
     }
 
-    /// Zeroes the first `frames` of every channel.
-    pub(crate) fn clear(&mut self, frames: usize) {
-        for ch in 0..self.channels {
+    /// Zeroes the first `frames` of channels in `range`.
+    pub(crate) fn clear_range(&mut self, range: std::ops::Range<usize>, frames: usize) {
+        let start = range.start.min(self.channels);
+        let end = range.end.min(self.channels);
+        for ch in start..end {
             self.channel_mut(ch, frames).fill(0.0);
         }
+    }
+
+    /// Zeroes the first `frames` of every channel.
+    pub(crate) fn clear(&mut self, frames: usize) {
+        self.clear_range(0..self.channels, frames);
     }
 }
 

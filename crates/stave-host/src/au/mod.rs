@@ -458,6 +458,18 @@ impl AuInstance {
         Ok(this)
     }
 
+    /// Clear `OfflineRender` on live split instances so AUs do not force
+    /// expensive offline oversampling on the real-time audio thread.
+    pub(crate) fn set_offline_render(&self, offline: bool) {
+        let val: u32 = u32::from(offline);
+        let _ = self.set(
+            kAudioUnitProperty_OfflineRender,
+            kAudioUnitScope_Global,
+            &val,
+            "OfflineRender",
+        );
+    }
+
     pub fn component(&self) -> &Component {
         &self.component
     }

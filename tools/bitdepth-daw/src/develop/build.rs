@@ -54,7 +54,7 @@ pub fn host_configured(framework: &Path) -> bool {
     if std::env::var("STAVE_MACOS_HOST").is_ok_and(|v| !v.is_empty()) {
         return true;
     }
-    let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+    let home = crate::projects::home();
     let config = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| home.join(".config"));
@@ -177,8 +177,10 @@ mod tests {
     use super::*;
 
     fn checkout(linked: bool) -> (Checkout, PathBuf) {
+        static SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let root =
-            std::env::temp_dir().join(format!("bloom-build-{}-{linked}", std::process::id()));
+            std::env::temp_dir().join(format!("bloom-build-{}-{n}-{linked}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
         let patch = if linked {
             "[patch.\"https://github.com/stave-dsp/stave\"]\nstave = { path = \"/x/stave/crates/stave\" }\n"

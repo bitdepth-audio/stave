@@ -52,24 +52,25 @@ pub fn add_midi_clip(
 ) -> Result<u32, String> {
     let mut s = crate::studio::lock(st);
     let ti = s
+        .session
         .tracks
         .iter()
         .position(|t| t.id == track)
         .ok_or("no such track")?;
-    if s.tracks[ti].kind != Kind::Midi {
+    if s.session.tracks[ti].kind != Kind::Midi {
         return Err("MIDI clips go on MIDI tracks".into());
     }
-    if s.tracks[ti].frozen.is_some() {
+    if s.session.tracks[ti].frozen.is_some() {
         return Err(super::FROZEN.into());
     }
     if beats <= 0.0 {
         return Err("a clip needs a length".into());
     }
     s.checkpoint("New MIDI clip", None);
-    s.next_clip += 1;
-    let id = s.next_clip;
-    let n = s.tracks[ti].clips.len() + 1;
-    let name = format!("{} {n}", s.tracks[ti].name);
+    s.session.next_clip += 1;
+    let id = s.session.next_clip;
+    let n = s.session.tracks[ti].clips.len() + 1;
+    let name = format!("{} {n}", s.session.tracks[ti].name);
     let clip = Clip {
         id,
         name,
@@ -98,19 +99,20 @@ pub fn set_notes(
 ) -> Result<(), String> {
     let mut s = crate::studio::lock(st);
     let (ti, ci) = s
+        .session
         .tracks
         .iter()
         .enumerate()
         .find_map(|(ti, t)| t.clips.iter().position(|c| c.id == clip).map(|ci| (ti, ci)))
         .ok_or("no such clip")?;
-    if s.tracks[ti].kind != Kind::Midi {
+    if s.session.tracks[ti].kind != Kind::Midi {
         return Err("only MIDI clips hold notes".into());
     }
-    if s.tracks[ti].frozen.is_some() {
+    if s.session.tracks[ti].frozen.is_some() {
         return Err(super::FROZEN.into());
     }
     s.checkpoint("Edit notes", gesture);
-    s.tracks[ti].clips[ci].notes = tidy(notes).into();
+    s.session.tracks[ti].clips[ci].notes = tidy(notes).into();
     s.notes_changed();
     Ok(())
 }
@@ -144,7 +146,7 @@ mod tests {
         let mut s = Studio::empty(
             std::env::temp_dir().join(format!("bitdepth-midi-tempo-{}", std::process::id())),
         );
-        s.tracks = vec![crate::session::Track::new(1, Kind::Midi, "Keys".into())].into();
+        s.session.tracks = vec![crate::session::Track::new(1, Kind::Midi, "Keys".into())].into();
         std::sync::Arc::new(std::sync::Mutex::new(s))
     }
 
@@ -160,14 +162,14 @@ mod tests {
         let id = add_midi_clip(&st, 1, 4.0, 4.0, vec![note]).unwrap();
         crate::studio::set_transport(&st, |t| t.tempo = 90.0).unwrap();
         let s = crate::studio::lock(&st);
-        let c = &s.tracks[0].clips[0];
+        let c = &s.session.tracks[0].clips[0];
         assert_eq!(
             (c.id, c.start, c.end(90.0)),
             (id, 4.0, 8.0),
             "a bar at 4 is still bar 2..3"
         );
         // The note plays on beat 5 at the new tempo: 5 beats at 90 BPM, 48 kHz.
-        let (timed, _) = crate::plugins::timed(&s.tracks[0], 90.0, 48_000.0);
+        let (timed, _) = crate::plugins::timed(&s.session.tracks[0], 90.0, 48_000.0);
         assert_eq!((timed[0].on, timed[0].off), (160_000, 176_000));
     }
 
@@ -179,7 +181,7 @@ mod tests {
         crate::studio::split(&st, &[id], 3.0);
         {
             let s = crate::studio::lock(&st);
-            let spans: Vec<(f64, f64, f64)> = s.tracks[0]
+            let spans: Vec<(f64, f64, f64)> = s.session.tracks[0]
                 .clips
                 .iter()
                 .map(|c| (c.start, c.offset, c.length))
@@ -188,7 +190,11 @@ mod tests {
         }
         crate::studio::trim_clip(&st, id, 1.0, 1.0, 1.5);
         let s = crate::studio::lock(&st);
-        let c = s.tracks[0].clips.iter().find(|c| c.id == id).unwrap();
+        let c = s.session.tracks[0]
+            .clips
+            .iter()
+            .find(|c| c.id == id)
+            .unwrap();
         assert_eq!(
             (c.start, c.offset, c.length, c.end(73.0)),
             (1.0, 1.0, 1.5, 2.5)

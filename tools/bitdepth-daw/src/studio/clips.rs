@@ -21,7 +21,8 @@ impl Studio {
     /// The track index and clip index of clip `id` (a frozen track's
     /// clips are locked: never found).
     pub(super) fn find_clip(&self, id: u32) -> Option<(usize, usize)> {
-        self.tracks
+        self.session
+            .tracks
             .iter()
             .enumerate()
             .filter(|(_, t)| t.frozen.is_none())
@@ -29,16 +30,16 @@ impl Studio {
     }
 
     fn new_clip_id(&mut self) -> u32 {
-        self.next_clip += 1;
-        self.next_clip
+        self.session.next_clip += 1;
+        self.session.next_clip
     }
 
     /// Put `clip` on track `ti`, clearing room for it.
     pub(super) fn place(&mut self, ti: usize, clip: Clip) {
-        let tempo = self.transport.tempo;
+        let tempo = self.session.transport.tempo;
         let (a, b) = (clip.start, clip.end(tempo));
         let mut kept = Vec::new();
-        for c in std::mem::take(&mut self.tracks[ti].clips) {
+        for c in std::mem::take(&mut self.session.tracks[ti].clips) {
             let (ca, cb) = (c.start, c.end(tempo));
             if cb <= a || ca >= b {
                 kept.push(c);
@@ -75,12 +76,12 @@ impl Studio {
         kept.retain(|c| c.length >= MIN_LEN);
         kept.push(clip);
         kept.sort_by(|x, y| x.start.total_cmp(&y.start));
-        self.tracks[ti].clips = kept.into();
+        self.session.tracks[ti].clips = kept.into();
     }
 
     fn take_clip(&mut self, id: u32) -> Option<(usize, Clip)> {
         let (ti, ci) = self.find_clip(id)?;
-        Some((ti, self.tracks[ti].clips.remove(ci)))
+        Some((ti, self.session.tracks[ti].clips.remove(ci)))
     }
 
     /// Save, rebuild the playlists.
@@ -97,8 +98,9 @@ pub fn move_clip(st: &Shared, id: u32, to: u32, start: f64) {
     let Some((from, _)) = s.find_clip(id) else {
         return;
     };
-    let kind = s.tracks[from].kind;
+    let kind = s.session.tracks[from].kind;
     let Some(ti) = s
+        .session
         .tracks
         .iter()
         .position(|t| t.id == to && t.kind == kind && t.frozen.is_none())
@@ -128,9 +130,10 @@ pub fn move_clips(st: &Shared, moves: &[(u32, u32, f64)]) {
         let Some((from, _)) = s.find_clip(id) else {
             continue;
         };
-        let kind = s.tracks[from].kind;
-        let home = s.tracks[from].id;
+        let kind = s.session.tracks[from].kind;
+        let home = s.session.tracks[from].id;
         let target = if s
+            .session
             .tracks
             .iter()
             .any(|t| t.id == to && t.kind == kind && t.frozen.is_none())
@@ -145,7 +148,7 @@ pub fn move_clips(st: &Shared, moves: &[(u32, u32, f64)]) {
         }
     }
     for (to, c) in lifted {
-        if let Some(ti) = s.tracks.iter().position(|t| t.id == to) {
+        if let Some(ti) = s.session.tracks.iter().position(|t| t.id == to) {
             s.place(ti, c);
         }
     }
@@ -161,7 +164,7 @@ pub fn trim_clip(st: &Shared, id: u32, start: f64, offset: f64, length: f64) {
     };
     let file_len = s
         .media
-        .get(&s.tracks[ti].clips[ci].file)
+        .get(&s.session.tracks[ti].clips[ci].file)
         .map_or(f64::MAX, |m| m.seconds);
     // Some older sessions contain sources shorter than an editable clip.
     if file_len < MIN_LEN {
@@ -186,7 +189,7 @@ pub fn set_fades(st: &Shared, id: u32, fade_in: f64, fade_out: f64) {
         return;
     };
     s.checkpoint("Fade clip", None);
-    let c = &mut s.tracks[ti].clips[ci];
+    let c = &mut s.session.tracks[ti].clips[ci];
     c.fade_in = fade_in.clamp(0.0, c.length);
     c.fade_out = fade_out.clamp(0.0, c.length - c.fade_in);
     s.clips_changed();
@@ -201,19 +204,19 @@ pub fn set_pitch(st: &Shared, id: u32, transpose: i32, detune: i32) -> Result<()
     let (ti, ci) = s
         .find_clip(id)
         .ok_or("no such clip (or its track is frozen)")?;
-    if s.tracks[ti].clips[ci].is_midi() {
+    if s.session.tracks[ti].clips[ci].is_midi() {
         return Err("only audio clips have a pitch: transpose MIDI notes in the piano roll".into());
     }
     let (t, d) = (
         transpose.clamp(*TRANSPOSE.start(), *TRANSPOSE.end()),
         detune.clamp(*DETUNE.start(), *DETUNE.end()),
     );
-    let c = &s.tracks[ti].clips[ci];
+    let c = &s.session.tracks[ti].clips[ci];
     if (c.transpose, c.detune) == (t, d) {
         return Ok(());
     }
     s.checkpoint("Pitch clip", Some(super::history::key(("clip pitch", id))));
-    let c = &mut s.tracks[ti].clips[ci];
+    let c = &mut s.session.tracks[ti].clips[ci];
     (c.transpose, c.detune) = (t, d);
     s.clips_changed();
     Ok(())
@@ -222,13 +225,13 @@ pub fn set_pitch(st: &Shared, id: u32, transpose: i32, detune: i32) -> Result<()
 /// Split each of `ids` that spans beat `at` into two clips there.
 pub fn split(st: &Shared, ids: &[u32], at: f64) {
     let mut s = crate::studio::lock(st);
-    let tempo = s.transport.tempo;
+    let tempo = s.session.transport.tempo;
     let hits: Vec<u32> = ids
         .iter()
         .copied()
         .filter(|id| {
             s.find_clip(*id).is_some_and(|(ti, ci)| {
-                let c = &s.tracks[ti].clips[ci];
+                let c = &s.session.tracks[ti].clips[ci];
                 c.start < at && at < c.end(tempo)
             })
         })
@@ -240,11 +243,11 @@ pub fn split(st: &Shared, ids: &[u32], at: f64) {
     for id in hits {
         let (ti, ci) = s.find_clip(id).expect("checked");
         let cut = {
-            let c = &s.tracks[ti].clips[ci];
+            let c = &s.session.tracks[ti].clips[ci];
             c.units(at - c.start, tempo)
         };
         let new_id = s.new_clip_id();
-        let c = &mut s.tracks[ti].clips[ci];
+        let c = &mut s.session.tracks[ti].clips[ci];
         let mut right = c.clone();
         c.length = cut;
         c.fade_out = 0.0;
@@ -255,7 +258,7 @@ pub fn split(st: &Shared, ids: &[u32], at: f64) {
         right.length -= cut;
         right.fade_in = 0.0;
         right.fade_out = right.fade_out.min(right.length);
-        s.tracks[ti].clips.insert(ci + 1, right);
+        s.session.tracks[ti].clips.insert(ci + 1, right);
     }
     s.clips_changed();
 }
@@ -264,12 +267,12 @@ pub fn split(st: &Shared, ids: &[u32], at: f64) {
 /// returns the new clips' ids.
 pub fn duplicate(st: &Shared, ids: &[u32]) -> Vec<u32> {
     let mut s = crate::studio::lock(st);
-    let tempo = s.transport.tempo;
+    let tempo = s.session.transport.tempo;
     let found: Vec<(usize, Clip)> = ids
         .iter()
         .filter_map(|id| {
             s.find_clip(*id)
-                .map(|(ti, ci)| (ti, s.tracks[ti].clips[ci].clone()))
+                .map(|(ti, ci)| (ti, s.session.tracks[ti].clips[ci].clone()))
         })
         .collect();
     let Some(first) = found.iter().map(|(_, c)| c.start).reduce(f64::min) else {
@@ -310,7 +313,7 @@ pub fn copy(st: &Shared, ids: &[u32]) -> Vec<Copied> {
         .iter()
         .filter_map(|id| {
             s.find_clip(*id)
-                .map(|(ti, ci)| s.tracks[ti].clips[ci].clone())
+                .map(|(ti, ci)| s.session.tracks[ti].clips[ci].clone())
         })
         .collect();
     let first = clips.iter().map(|c| c.start).fold(f64::MAX, f64::min);
@@ -327,6 +330,7 @@ pub fn copy(st: &Shared, ids: &[u32]) -> Vec<Copied> {
 pub fn paste(st: &Shared, clips: &[Copied], track: u32, at: f64) -> Vec<u32> {
     let mut s = crate::studio::lock(st);
     let Some(ti) = s
+        .session
         .tracks
         .iter()
         .position(|t| t.id == track && t.kind == Kind::Audio && t.frozen.is_none())
@@ -375,17 +379,17 @@ mod tests {
         let mut t = Track::new(1, Kind::Audio, String::new());
         t.clips = clips.into();
         let mut s = Studio::empty(std::env::temp_dir());
-        s.transport = Transport {
+        s.session.transport = Transport {
             tempo: 60.0,
             ..Transport::default()
         };
-        s.tracks = vec![t].into();
-        s.next_clip = 100;
+        s.session.tracks = vec![t].into();
+        s.session.next_clip = 100;
         s
     }
 
     fn spans(s: &Studio) -> Vec<(f64, f64, f64)> {
-        s.tracks[0]
+        s.session.tracks[0]
             .clips
             .iter()
             .map(|c| (c.start, c.offset, c.length))
@@ -441,7 +445,7 @@ mod tests {
             let s = crate::studio::lock(&st);
             let m = s.media.get(&key).expect("rendered");
             assert_eq!(m.audio.frames() as usize, 12_000, "same length");
-            assert_eq!(s.tracks[0].clips[0].source(), key.as_str());
+            assert_eq!(s.session.tracks[0].clips[0].source(), key.as_str());
         }
         set_pitch(&st, 1, 0, 0).unwrap();
         let s = crate::studio::lock(&st);
@@ -467,7 +471,7 @@ mod tests {
         trim_clip(&st, 1, 0.0, 0.0, 1.0);
         let s = crate::studio::lock(&st);
         assert!(
-            (s.tracks[0].clips[0].length - 0.004).abs() < 1e-12,
+            (s.session.tracks[0].clips[0].length - 0.004).abs() < 1e-12,
             "kept within its file"
         );
     }

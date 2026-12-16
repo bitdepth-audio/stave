@@ -95,3 +95,26 @@ mod tests {
         assert_eq!(p.compensation(4, 3), 0);
     }
 }
+
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+
+    #[kani::proof]
+    #[kani::unwind(5)]
+    fn pdc_equalizes_non_live_paths_on_four_node_dag() {
+        // 4-node topological DAG: 0 -> 2, 1 -> 2 -> 3, 0 -> 3 (bounded latencies).
+        let o0: u32 = kani::any();
+        let o1: u32 = kani::any();
+        let o2: u32 = kani::any();
+        let o3: u32 = kani::any();
+        kani::assume(o0 <= 1024 && o1 <= 1024 && o2 <= 1024 && o3 <= 1024);
+        let preds = vec![vec![], vec![], vec![0, 1], vec![0, 2]];
+        let own = vec![o0, o1, o2, o3];
+        let p = propagate(&[0, 1, 2, 3], &preds, &own, &[false, false, false, false]);
+        assert!(p.at_output[0] + p.compensation(0, 2) == p.at_input[2]);
+        assert!(p.at_output[1] + p.compensation(1, 2) == p.at_input[2]);
+        assert!(p.at_output[0] + p.compensation(0, 3) == p.at_input[3]);
+        assert!(p.at_output[2] + p.compensation(2, 3) == p.at_input[3]);
+    }
+}

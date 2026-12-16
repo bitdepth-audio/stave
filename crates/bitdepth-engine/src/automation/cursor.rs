@@ -83,6 +83,10 @@ impl Cursor {
                 out[f] = first.value;
                 f += 1;
             } else if beat >= last.beat {
+                if step >= 0.0 {
+                    out[f..].fill(last.value);
+                    break;
+                }
                 out[f] = last.value;
                 f += 1;
             } else {

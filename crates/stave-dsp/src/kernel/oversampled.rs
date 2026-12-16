@@ -11,19 +11,13 @@
 //! and its 66 + 18 = 84 sample latency is computed from that structure.
 
 use crate::kernel::node::{Stage, Tail};
-use crate::kernel::resample::{Oversampler2xFir, Oversampler2xFirInner};
+use crate::kernel::resample::{HalfbandPair, HB_TAPS, HB_TAPS_INNER};
 
 mod general;
 #[cfg(test)]
 mod tests;
 
 pub use general::Oversampled;
-
-#[derive(Clone)]
-enum Halfbands {
-    Front(Oversampler2xFir),
-    Nested(Oversampler2xFirInner),
-}
 
 /// Block chunk at the outer rate for [`Stage::process`]: the 2× interior
 /// block lives on the stack, so the block form allocates nothing.
@@ -32,7 +26,7 @@ const CHUNK: usize = 64;
 #[derive(Clone)]
 pub struct Oversampled2x<S: Stage> {
     pub inner: S,
-    os: Halfbands,
+    os: HalfbandPair,
 }
 
 impl<S: Stage> Oversampled2x<S> {
@@ -41,7 +35,7 @@ impl<S: Stage> Oversampled2x<S> {
     pub fn front(inner: S) -> Self {
         Self {
             inner,
-            os: Halfbands::Front(Oversampler2xFir::new()),
+            os: HalfbandPair::with_taps(HB_TAPS),
         }
     }
 
@@ -49,33 +43,29 @@ impl<S: Stage> Oversampled2x<S> {
     pub fn nested(inner: S) -> Self {
         Self {
             inner,
-            os: Halfbands::Nested(Oversampler2xFirInner::new()),
+            os: HalfbandPair::with_taps(HB_TAPS_INNER),
         }
     }
 
     /// The clock-domain factor between outside and inside.
     pub const FACTOR: u32 = 2;
 
-    /// This region's own round-trip group delay at ITS outer rate.
+    /// This region's own round-trip group delay at ITS outer rate: 66
+    /// samples for `front`, 36 for `nested`.
     fn own_latency(&self) -> u32 {
-        match &self.os {
-            // (133−1)/2 = 66 outer samples through the up+down pair.
-            Halfbands::Front(_) => Oversampler2xFir::latency() as u32,
-            // (73−1) samples at the inner rate = 36 at this outer.
-            Halfbands::Nested(_) => (Oversampler2xFirInner::latency_base() * 2) as u32,
-        }
+        self.os.delay() as u32
     }
 }
 
 impl<S: Stage> Stage for Oversampled2x<S> {
     fn prepare(&mut self, sample_rate: f32) {
-        self.reset_halfbands();
+        self.os.reset();
         // The region contract: the interior runs at FACTOR× and is
         // prepared at that rate.
         self.inner.prepare(sample_rate * Self::FACTOR as f32);
     }
     fn reset(&mut self) {
-        self.reset_halfbands();
+        self.os.reset();
         self.inner.reset();
     }
     #[inline]
@@ -89,10 +79,7 @@ impl<S: Stage> Stage for Oversampled2x<S> {
         let mut up = [0.0f32; 2 * CHUNK];
         let inner = &mut self.inner;
         for chunk in block.chunks_mut(CHUNK) {
-            match &mut self.os {
-                Halfbands::Front(o) => o.process_with(chunk, &mut up, |b| inner.process(b)),
-                Halfbands::Nested(o) => o.process_with(chunk, &mut up, |b| inner.process(b)),
-            }
+            self.os.process_with(chunk, &mut up, |b| inner.process(b));
         }
     }
     fn latency(&self) -> u32 {
@@ -133,16 +120,6 @@ impl<S: Stage> Oversampled2x<S> {
     #[inline]
     pub fn tick_with(&mut self, x: f32, mut body: impl FnMut(&mut S, f32) -> f32) -> f32 {
         let inner = &mut self.inner;
-        match &mut self.os {
-            Halfbands::Front(o) => o.tick_with(x, |s| body(inner, s)),
-            Halfbands::Nested(o) => o.tick_with(x, |s| body(inner, s)),
-        }
-    }
-
-    fn reset_halfbands(&mut self) {
-        match &mut self.os {
-            Halfbands::Front(o) => o.reset(),
-            Halfbands::Nested(o) => o.reset(),
-        }
+        self.os.tick_with(x, |s| body(inner, s))
     }
 }

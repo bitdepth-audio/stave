@@ -52,9 +52,7 @@ pub fn binary(configured: &str) -> Result<PathBuf, String> {
             ))
         };
     }
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_default();
+    let home = crate::projects::home();
     if let Some(p) = [
         home.join(".local/bin/claude"),
         PathBuf::from("/opt/homebrew/bin/claude"),
@@ -244,7 +242,7 @@ pub fn run(req: &Request, cfg: &Config, out: &Out, stop: &Stop) {
 fn attempt(req: &Request, cfg: &Config, out: &Out, stop: &Stop) -> Result<(), String> {
     let bin = binary(&cfg.binary)?;
     let system = bloom_tool::system_prompt(&req.api, &bloom_tool::help(&req.api), Via::Curl);
-    let mut cmd = Command::new(&bin);
+    let mut cmd = crate::console::quiet(&bin);
     cmd.args(args(
         req.thread.session.as_deref(),
         &cfg.model,

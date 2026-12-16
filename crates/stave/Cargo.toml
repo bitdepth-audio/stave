@@ -13,10 +13,12 @@ stave-core.workspace = true
 stave-dsp.workspace = true
 stave-face.workspace = true
 stave-macros.workspace = true
+stave-standalone = { workspace = true, optional = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 stave-vst3.workspace = true
 stave-clap.workspace = true
 stave-au.workspace = true
-stave-standalone = { workspace = true, optional = true }
 
 [features]
 # `stave::standalone!`: the plugin as its own app (audio device, MIDI,

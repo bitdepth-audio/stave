@@ -586,13 +586,19 @@ impl FaceDriver {
                         text,
                         size,
                         font,
+                        fit,
                         ..
                     } = op
                     {
-                        let (x, y, w, h) = BoxText::bounds(*at, text, *size, font);
+                        // What a renderer draws: fitted text is elided first.
+                        let text = match fit {
+                            Some(w) => stave_ui::scene::elide(text, *w, &|t| BoxText::width(t, *size, font)),
+                            None => text.clone(),
+                        };
+                        let (x, y, w, h) = BoxText::bounds(*at, &text, *size, font);
                         out.push(Shown {
                             part: layer.id,
-                            text: text.clone(),
+                            text,
                             bounds: Rect { x, y, w, h },
                             live,
                         });
@@ -639,6 +645,23 @@ impl FaceDriver {
     /// wrap).
     pub fn runtime(&self) -> &Runtime {
         &self.runtime
+    }
+
+    /// The file request the last click made (see [`Runtime::take_open`]);
+    /// [`deliver`](Self::deliver) plays the dialog's answer.
+    pub fn take_open(&mut self) -> Option<stave_face::OpenFile> {
+        self.runtime.take_open()
+    }
+
+    /// Answer `request` with `path`, as a view does when its dialog
+    /// returns ([`OpenFile::deliver`](stave_face::OpenFile::deliver)):
+    /// false when the request does not offer that type.
+    pub fn deliver(
+        &mut self,
+        request: &stave_face::OpenFile,
+        path: impl Into<std::path::PathBuf>,
+    ) -> bool {
+        request.deliver(path.into(), &self.controller)
     }
 
     pub fn controller(&self) -> &dyn Controller {

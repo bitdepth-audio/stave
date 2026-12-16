@@ -48,4 +48,22 @@ impl Automated {
             )
             .then_some(&*out)
     }
+
+    /// As [`Automated::block`], except that while the transport is stopped
+    /// an active lane holds its value at the playhead over the block (a
+    /// fader sits where its automation puts it).
+    pub fn block_or_held(
+        &mut self,
+        transport: &Transport,
+        sample_rate: f64,
+        frames: usize,
+    ) -> Option<&[f32]> {
+        if transport.playing {
+            return self.block(transport, sample_rate, frames);
+        }
+        let held = self.lane.value_at(transport.beat(sample_rate))?;
+        let out = &mut self.values[..frames];
+        out.fill(held);
+        Some(out)
+    }
 }

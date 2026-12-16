@@ -133,7 +133,22 @@ pub fn binds_resolve<P: Plugin>(project: &str) {
                     bind.name
                 );
             }
-            Gesture::Preset { .. } | Gesture::Page { .. } | Gesture::Menu { .. } => {}
+            Gesture::Open(stave_face::OpenFile {
+                select: Some((bind, step)),
+                ..
+            }) => {
+                let n = lookup(bind.id).step_count();
+                assert!(n >= 2, "{project}: `{}` needs a stepped param", bind.name);
+                assert!(
+                    step < n,
+                    "{project}: `{}` file choice selects step {step} of {n}",
+                    bind.name
+                );
+            }
+            Gesture::Preset { .. }
+            | Gesture::Page { .. }
+            | Gesture::Menu { .. }
+            | Gesture::Open(_) => {}
         }
     }
 }

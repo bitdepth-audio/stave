@@ -8,10 +8,11 @@ use std::sync::atomic::Ordering::Relaxed;
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 
+#[cfg(not(target_arch = "wasm32"))]
 use bitdepth_capture::{device, ir, write_capture, Capture};
 use serde::Serialize;
 
-use super::{Shared, Studio};
+use super::{ActivityEvent, Shared, Studio};
 use crate::processors::ProbeStatus;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -48,15 +49,7 @@ pub(super) struct Run {
     analysis: Option<Receiver<Result<(PathBuf, String), String>>>,
 }
 
-/// Where captures are kept.
-pub(crate) fn captures_dir() -> PathBuf {
-    dirs_home().join("Music/Bitdepth/Captures")
-}
-
-fn dirs_home() -> PathBuf {
-    std::env::var_os("HOME").map_or_else(|| PathBuf::from("/tmp"), PathBuf::from)
-}
-
+#[cfg(not(target_arch = "wasm32"))]
 fn plan_ir(sr: u32, level_db: f64) -> Result<ir::Plan, String> {
     ir::Plan::new(
         sr,
@@ -67,6 +60,7 @@ fn plan_ir(sr: u32, level_db: f64) -> Result<ir::Plan, String> {
     )
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn plan_device(sr: u32, level_db: f64) -> Result<device::Plan, String> {
     device::Plan::new(sr)?.with_send_level(level_db)
 }
@@ -98,9 +92,8 @@ impl Studio {
                     ..CaptureState::default()
                 };
             }
-            self.busy = "";
-            self.notify();
-            self.rebuild();
+            // The recording is in: the probe leaves the graph as capturing ends.
+            self.apply_checked(ActivityEvent::Stop);
             return;
         }
         let Some(done) = run.analysis.as_ref().and_then(|rx| rx.try_recv().ok()) else {
@@ -125,6 +118,19 @@ impl Studio {
         }
     }
 
+    /// Capturing ended (see `Studio::apply`): the probe leaves the rig and
+    /// the graph, and a run still waiting for its recording goes with it
+    /// (one being analysed stays until its result is in).
+    pub(super) fn release_probe(&mut self) {
+        if self.capture.as_ref().is_some_and(|r| r.analysis.is_none()) {
+            self.capture = None;
+        }
+        if let Some(rig) = self.rig.as_mut() {
+            rig.cancel_probe();
+        }
+        self.rebuild();
+    }
+
     /// The capture's state now.
     pub(super) fn capture_now(&self) -> CaptureState {
         let mut s = self.capture_state.clone();
@@ -142,6 +148,7 @@ impl Studio {
 
 /// Analyse a recording and save its capture folder; returns the folder
 /// and a one-line verdict.
+#[cfg(not(target_arch = "wasm32"))]
 fn analyse(
     kind: CaptureKind,
     name: &str,
@@ -150,7 +157,7 @@ fn analyse(
     rec: &[Vec<f32>],
 ) -> Result<(PathBuf, String), String> {
     let stamp = chrono_stamp();
-    let dir = captures_dir().join(format!("{name} {stamp}"));
+    let dir = crate::projects::captures().join(format!("{name} {stamp}"));
     let (capture, summary) = match kind {
         CaptureKind::Ir => {
             let plan = plan_ir(sr, level_db)?;
@@ -183,18 +190,29 @@ fn analyse(
     Ok((dir, summary))
 }
 
-/// Local date and time for folder names, without a date crate.
+/// Local date and time to the minute for folder names: "2026-11-29 14.22".
 fn chrono_stamp() -> String {
-    std::process::Command::new("date")
-        .arg("+%Y-%m-%d %H.%M")
-        .output()
-        .ok()
-        .and_then(|o| String::from_utf8(o.stdout).ok())
-        .map_or_else(|| "now".into(), |s| s.trim().to_string())
+    let s = crate::projects::backup::stamp();
+    match (s.get(..10), s.get(11..13), s.get(13..15)) {
+        (Some(date), Some(hour), Some(minute)) => format!("{date} {hour}.{minute}"),
+        _ => "now".into(),
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn analyse(
+    _kind: CaptureKind,
+    _name: &str,
+    _sr: u32,
+    _level_db: f64,
+    _rec: &[Vec<f32>],
+) -> Result<(PathBuf, String), String> {
+    Err("Hardware capture is not available in the browser".into())
 }
 
 /// Start a capture: `kind` out of output port `out`, back on input port
 /// `input`, sent at `level_db` dBFS, saved as `name`.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn start_capture(
     st: &Shared,
     kind: CaptureKind,
@@ -204,8 +222,11 @@ pub fn start_capture(
     name: &str,
 ) -> Result<(), String> {
     let mut s = crate::studio::lock(st);
-    if !s.busy.is_empty() || s.capture.is_some() {
-        return Err("stop playback (and any capture) first".into());
+    if let Err(c) = s.check(ActivityEvent::Capture) {
+        return Err(format!("stop first: {}", c.reason));
+    }
+    if s.capture.is_some() {
+        return Err("a capture is still finishing".into());
     }
     if !(-60.0..=0.0).contains(&level_db) {
         return Err("send level must be between -60 and 0 dBFS".into());
@@ -241,8 +262,7 @@ pub fn start_capture(
         analysis: None,
     });
     s.capture_state = CaptureState::default();
-    s.busy = "capturing";
-    s.notify();
+    s.apply_checked(ActivityEvent::Capture);
     s.rebuild();
     Ok(())
 }
@@ -250,17 +270,96 @@ pub fn start_capture(
 /// Stop a capture in progress (nothing is saved).
 pub fn cancel_capture(st: &Shared) {
     let mut s = crate::studio::lock(st);
-    if s.capture.take().is_some() {
-        if let Some(rig) = s.rig.as_mut() {
-            rig.cancel_probe();
-        }
-        s.busy = "";
+    if s.activity.is_capturing() {
+        s.apply_checked(ActivityEvent::Stop);
+    } else if s.capture.take().is_some() {
+        // Its recording is being analysed: the result is dropped.
         s.notify();
-        s.rebuild();
     }
 }
 
 /// The capture's state.
 pub fn capture_state(st: &Shared) -> CaptureState {
     crate::studio::lock(st).capture_now()
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn start_capture(
+    _st: &Shared,
+    _kind: CaptureKind,
+    _out: &str,
+    _input: &str,
+    _level_db: f64,
+    _name: &str,
+) -> Result<(), String> {
+    Err("Hardware capture is not available in the browser".into())
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+    use crate::prefs::IoSetup;
+    use crate::studio::{lock, start_play, stop, test_shared, Activity};
+
+    /// A studio on a rig without a hardware stream, with a capture playing.
+    fn capturing() -> Shared {
+        let st = test_shared(Vec::new());
+        {
+            let mut s = lock(&st);
+            s.attach(crate::rig::Rig::without_stream().unwrap());
+            let device = s.rig.as_ref().unwrap().status().output.clone();
+            let ports = IoSetup::from_channels(&["Return".into()], &["L".into(), "R".into()]);
+            s.prefs.io.insert(device, ports);
+        }
+        start_capture(&st, CaptureKind::Ir, "L + R", "Return", -12.0, "test").unwrap();
+        {
+            let s = lock(&st);
+            assert_eq!(s.activity, Activity::Capturing);
+            assert!(s.rig.as_ref().unwrap().probing());
+            assert!(s.capture_now().running);
+        }
+        st
+    }
+
+    #[test]
+    fn however_a_capture_ends_its_probe_leaves_the_rig() {
+        type End = fn(&Shared);
+        let routes: [(&str, End); 4] = [
+            ("Stop", stop),
+            ("cancel", cancel_capture),
+            ("a halt (a device or project change)", |st| lock(st).halt()),
+            ("the activity ending", |st| {
+                lock(st).apply_checked(ActivityEvent::Stop);
+            }),
+        ];
+        for (route, end) in routes {
+            let st = capturing();
+            end(&st);
+            let s = lock(&st);
+            assert_eq!(s.activity, Activity::Idle, "{route}");
+            assert!(!s.rig.as_ref().unwrap().probing(), "{route}");
+            assert!(s.capture.is_none(), "{route}");
+            assert!(!s.capture_now().running, "{route}");
+        }
+    }
+
+    #[test]
+    fn after_stop_ends_a_capture_playback_and_the_next_capture_start() {
+        let st = capturing();
+        stop(&st);
+        start_play(&st).unwrap();
+        stop(&st);
+        start_capture(&st, CaptureKind::Ir, "L + R", "Return", -12.0, "again").unwrap();
+        assert!(lock(&st).rig.as_ref().unwrap().probing());
+    }
+
+    #[test]
+    fn a_capture_refuses_to_start_over_another_activity() {
+        let st = capturing();
+        stop(&st);
+        start_play(&st).unwrap();
+        let refused = start_capture(&st, CaptureKind::Ir, "L + R", "Return", -12.0, "late");
+        assert_eq!(refused, Err("stop first: already playing".into()));
+        assert!(!lock(&st).rig.as_ref().unwrap().probing());
+    }
 }

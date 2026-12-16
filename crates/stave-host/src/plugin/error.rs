@@ -18,6 +18,8 @@ pub enum HostError {
     FactoryNull,
     #[error("no \"Audio Module Class\" among the factory's classes {classes:?}")]
     NoAudioModule { classes: Vec<String> },
+    #[error("ARA: {0}")]
+    Ara(String),
     #[error("{call} failed: {}", describe(*result))]
     Call { call: &'static str, result: Tresult },
 }

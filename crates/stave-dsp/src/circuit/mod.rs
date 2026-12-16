@@ -7,9 +7,8 @@
 //! - [`netlist`] — a circuit as data ([`Netlist`]): nodes, elements, and
 //!   the SPICE subset the ngspice decks are written in;
 //! - [`methods`] — how a circuit is solved: the nodal DK method for any
-//!   netlist, wave digital filters (trees under an R-type root, also
-//!   from any netlist), and the hand-derivation tools (Newton with SPICE
-//!   junction limiting, load lines, Wright omega);
+//!   netlist, and the hand-derivation tools (wave digital elements,
+//!   Newton with SPICE junction limiting, load lines, Wright omega);
 //! - [`topologies`] — named circuits, each a hand-derived solution of
 //!   its schematic with its ngspice case in stave-test, checked against
 //!   [`Circuit<Dk>`](Circuit) on the same netlist.
@@ -57,7 +56,6 @@ pub mod variable;
 
 use crate::kernel::node::{Stage, Tail};
 use methods::dk::Dk;
-use methods::wdf::Wdf;
 pub use netlist::{Netlist, NetlistError};
 pub use variable::{Pot, Smoothing, Switch, VariableCapacitor, VariableResistor};
 
@@ -91,29 +89,11 @@ impl Method for Dk {
     }
 }
 
-impl Method for Wdf {
-    fn build(netlist: &Netlist) -> Result<Self, NetlistError> {
-        Wdf::new(netlist)
-    }
-    fn prepare(&mut self, sample_rate: f32) {
-        Wdf::prepare(self, sample_rate);
-    }
-    fn reset(&mut self) {
-        Wdf::reset(self);
-    }
-    fn step(&mut self, input: f64) -> f64 {
-        Wdf::step(self, input)
-    }
-    fn tail(&self) -> Tail {
-        Wdf::tail(self)
-    }
-}
-
 /// One runtime type for every netlist: a [`Netlist`] solved by the
-/// method `M` — `Circuit::<Dk>::new(&netlist)`, `Circuit::<Wdf>::new(&netlist)`.
-/// The method is a type parameter, never part of a name; `Circuit<M>`
-/// dereferences to it for the method's own controls ([`Dk::drive`],
-/// [`Dk::stats`], [`Dk::analog_response`], [`Wdf::structure`]).
+/// method `M` — `Circuit::<Dk>::new(&netlist)`. The method is a type
+/// parameter, never part of a name; `Circuit<M>` dereferences to it for
+/// the method's own controls ([`Dk::drive`], [`Dk::stats`],
+/// [`Dk::analog_response`]).
 ///
 /// Parts a netlist declares variable ([`netlist::Variable`]: pots,
 /// rheostats, variable resistors and capacitors) turn while it runs —
@@ -130,11 +110,7 @@ impl Method for Wdf {
 /// # Derivation
 /// The method `M`'s: for [`Dk`], the nodal DK state space of the
 /// netlist's MNA equations, trapezoidal companions, Newton on the
-/// nonlinear ports; for [`Wdf`], adapted leaves by the bilinear
-/// transform, series and parallel adaptors, an R-type root from MNA
-/// (Werner, Smith & Abel, DAFx-15) and the devices as one multi-port
-/// nonlinear root solved by the K-method. Both discretise by the
-/// bilinear transform, so on one netlist they agree to rounding.
+/// nonlinear ports.
 ///
 /// # Verified
 /// `crates/stave-test/tests/dk_matches_ngspice.rs::diode_clipper_matches_ngspice`
@@ -142,14 +118,7 @@ impl Method for Wdf {
 /// supply, tone stack, triode and push-pull transfers): every deck at
 /// the hand topology's budget or tighter, with healthy solves; for one,
 /// `crates/stave-test/tests/dk_matches_ngspice.rs::common_cathode_matches_ngspice`:
-/// 1e-5 normalized RMS at 4×. `Circuit<Wdf>`:
-/// `crates/stave-test/tests/wdf_matches_ngspice.rs::transient_decks_match_ngspice`
-/// (fifteen decks at DK's budgets),
-/// `crates/stave-test/tests/wdf_matches_ngspice.rs::tone_stack_matches_ngspice_and_yeh_smith`
-/// (1e-10 dB, an R-type root) and
-/// `crates/stave-test/tests/wdf_matches_ngspice.rs::bridged_t_matches_ngspice`,
-/// and every circuit's R17 matrix at DK's T0 budgets in
-/// `crates/stave-test/tests/characterise.rs::every_circuit_on_wdf`. `Circuit<Dk>` with stateful ADAA:
+/// 1e-5 normalized RMS at 4×. `Circuit<Dk>` with stateful ADAA:
 /// `crates/stave-test/tests/adaa_matches_ngspice.rs::opamp_clipper_with_adaa_matches_ngspice`
 /// and its siblings (the in-band error ADAA adds, 1.2e-4 to 4.4e-3), and
 /// `crates/stave-dsp/tests/aliasing_budgets.rs::dk_opamp_clipper_adaa_44k_holds_its_alias_budgets`
@@ -159,11 +128,7 @@ impl Method for Wdf {
 /// Datasheet `"Circuit<Dk> diode clipper x10"` (about 6
 /// iterations/solve), `"Circuit<Dk> op-amp clipper"`,
 /// `"Circuit<Dk> cathode x5 (B src)"`, `"Circuit<Dk> cathode x5 (Koren)"`
-/// and `"Circuit<Dk> tone stack"`: 2–3× the hand derivations. The same
-/// netlists as WDFs: `"Circuit<Wdf> diode clipper x10"`,
-/// `"Circuit<Wdf> op-amp clipper"`, `"Circuit<Wdf> cathode x5 (Koren)"`,
-/// `"Circuit<Wdf> tone stack"`, `"Circuit<Wdf> fuzz face"`, and the
-/// scattering iterative method's `"Circuit<Wdf> diode clipper x10 (SIM)"`. `Circuit<Dk>` with
+/// and `"Circuit<Dk> tone stack"`: 2–3× the hand derivations. `Circuit<Dk>` with
 /// ADAA: `"Circuit<Dk> op-amp clipper 1x ADAA"` (closed form, one solve
 /// a sample) and `"Circuit<Dk> Tube Screamer (JRC4558) 1x ADAA"`
 /// (quadrature, two), each with its 2× and 4× lines beside the plain
@@ -179,8 +144,7 @@ impl Method for Wdf {
 ///
 /// # Valid ranges
 /// Its devices' and its method's: any positive rate; Newton caps and
-/// continuations reported in [`Dk::health`] and [`Wdf::health`], never
-/// silent.
+/// continuations reported in [`Dk::health`], never silent.
 #[derive(Clone, Debug)]
 pub struct Circuit<M> {
     method: M,

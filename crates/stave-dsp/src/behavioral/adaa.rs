@@ -21,6 +21,7 @@
 //! or direct evaluation to avoid 0/0.
 
 use crate::behavioral::curve::{AdaaShape, Curve};
+use crate::kernel::node::Tail;
 
 /// Below this input delta the difference quotient is ill-conditioned and
 /// the evaluator falls back a rank (F1-quotient → midpoint f, etc.).
@@ -67,6 +68,15 @@ impl Adaa {
 
     pub fn order(&self) -> AdaaOrder {
         self.order
+    }
+
+    /// The inputs the kernel holds, which the output still depends on
+    /// after the input stops: one at first order, two at second.
+    pub fn tail(&self) -> Tail {
+        Tail::samples(match self.order {
+            AdaaOrder::First => 1,
+            AdaaOrder::Second => 2,
+        })
     }
 
     /// Clears the history (and the remembered lookup: call it when the

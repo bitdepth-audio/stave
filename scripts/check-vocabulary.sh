@@ -155,8 +155,6 @@ UNIT_ALLOW=(
   circuit/methods/dk/mod.rs:analog_response
   circuit/methods/dk/noise.rs:supply_response
   circuit/methods/prewarp.rs:digital_angle
-  circuit/methods/wdf/circuit.rs:frequency_response
-  circuit/methods/wdf/circuit.rs:analog_response
   circuit/topologies/tone_stack.rs:circuit_magnitude_at
   circuit/topologies/tone_stack.rs:magnitude_at
   effects/eq/band.rs:gain_db

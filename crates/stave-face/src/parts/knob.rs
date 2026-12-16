@@ -221,22 +221,20 @@ impl Part for Knob {
         // Legend, or the value while touched.
         let ty = &th.typography;
         let base = pt(r.x + r.w / 2.0, r.y + r.h - ty.legend_size * 0.5);
+        // Never wider than the part: a value longer than the widest one
+        // the knob was sized for ("20.0 kHz", "BYPASSED") is elided rather
+        // than drawn over its neighbours.
         if lit {
-            s.text_in(
+            s.text_fit(
                 base,
                 f.controller.value_text(self.bind.id),
                 ty.value_size,
                 accent,
                 ty.value,
+                r.w,
             );
         } else {
-            s.text_in(
-                base,
-                self.legend(),
-                ty.legend_size,
-                th.palette.ink,
-                ty.legend,
-            );
+            s.text_fit(base, self.legend(), ty.legend_size, th.palette.ink, ty.legend, r.w);
         }
     }
 

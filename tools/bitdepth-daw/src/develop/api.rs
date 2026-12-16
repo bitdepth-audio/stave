@@ -74,23 +74,33 @@ pub fn route(
     };
     match (method, path) {
         ("GET", "/api/develop") => ok(overview(st)),
-        ("GET", "/api/develop/job") => match id()
-            .and_then(|n| studio::develop_job(st, n).ok_or_else(|| format!("no job {n}")))
-        {
-            Ok(j) => {
-                let from = q("from").and_then(|v| v.parse().ok()).unwrap_or(0);
-                let (lines, next) = j.lines(from);
-                let mut v = j.summary();
-                v["log"] = json!(lines);
-                v["next"] = json!(next);
-                ok(v)
+        ("GET", "/api/develop/job") => {
+            match id().and_then(|n| studio::develop_job(st, n).ok_or_else(|| format!("no job {n}")))
+            {
+                Ok(j) => {
+                    let from = match q("from").map(|v| v.parse().map_err(|_| v)) {
+                        None => 0,
+                        Some(Ok(line)) => line,
+                        Some(Err(v)) => return (
+                            "400 Bad Request",
+                            "application/json",
+                            json!({ "error": format!("from must be a line number, not `{v}`") })
+                                .to_string(),
+                        ),
+                    };
+                    let (lines, next) = j.lines(from);
+                    let mut v = j.summary();
+                    v["log"] = json!(lines);
+                    v["next"] = json!(next);
+                    ok(v)
+                }
+                Err(e) => (
+                    "404 Not Found",
+                    "application/json",
+                    json!({ "error": e }).to_string(),
+                ),
             }
-            Err(e) => (
-                "404 Not Found",
-                "application/json",
-                json!({ "error": e }).to_string(),
-            ),
-        },
+        }
         ("POST", "/api/develop/build") => job(uid().and_then(|u| studio::develop_build(st, u))),
         ("POST", "/api/develop/validate") => {
             job(uid().and_then(|u| studio::develop_check(st, u, Kind::Validate)))

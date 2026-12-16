@@ -13,7 +13,9 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread::{self, ThreadId};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use crate::Instant;
 
 use bitdepth_engine::automation::{Lane, LaneWriter};
 use bitdepth_engine::Processor;
@@ -21,29 +23,6 @@ use bitdepth_plugins::{EditorOwner, Insert as Loaded, InsertControl, PluginInfo}
 
 use crate::processors::{NotesWriter, Sequenced, Timed, TimedExpr};
 use crate::session::{ExprKind, Insert, Kind, Track};
-
-/// Keep asynchronous plugin loaders moving when the studio runs without a window.
-pub fn service_run_loop(period: Duration) {
-    let start = Instant::now();
-    #[cfg(target_os = "macos")]
-    {
-        #[link(name = "CoreFoundation", kind = "framework")]
-        unsafe extern "C" {
-            static kCFRunLoopDefaultMode: *const std::ffi::c_void;
-            fn CFRunLoopRunInMode(
-                mode: *const std::ffi::c_void,
-                seconds: f64,
-                return_after_source: u8,
-            ) -> i32;
-        }
-        // SAFETY: the CLI owner thread services its own run loop using CoreFoundation's static mode.
-        unsafe {
-            CFRunLoopRunInMode(kCFRunLoopDefaultMode, period.as_secs_f64(), 0);
-        }
-    }
-    // A run loop without sources may return immediately.
-    thread::sleep(period.saturating_sub(start.elapsed()));
-}
 
 /// Plugin parameters a lane can automate (each one costs a lane).
 pub const AUTOMATABLE: usize = 256;
@@ -193,32 +172,57 @@ impl Plugin {
     }
 }
 
+/// What became of one insert's plugin: loaded, or refused (and not
+/// retried until the insert names another plugin, goes, or another
+/// project opens). One per insert uid, so an insert cannot be loaded and
+/// failed at once.
+pub enum Slot {
+    Loaded(Box<Plugin>),
+    Failed { plugin: String },
+}
+
 pub struct PluginHost {
-    pub loaded: HashMap<u32, Plugin>,
+    slots: HashMap<u32, Slot>,
     labels: Arc<AllLabels>,
     /// Removed plugins, kept until their processors are surely retired.
     lingering: Vec<(Instant, Plugin)>,
     /// Plugins that crashed the app while loading (not loaded again).
     pub blocked: crate::safe_mode::Blocklist,
-    /// Inserts whose plugin failed to open (not installed, say), by uid,
-    /// with the plugin they named: reported once, not retried on every
-    /// rebuild, until the insert goes (or another project opens).
-    failed: HashMap<u32, String>,
     /// Development builds: plugins (by id) opened from another bundle
     /// than the installed one (see develop/install.rs).
     builds: HashMap<String, PathBuf>,
+    /// ARA plug-ins' documents and the instances bound to them.
+    pub ara: crate::ara::AraHost,
+}
+
+impl Default for PluginHost {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl PluginHost {
     pub fn new() -> Self {
         PluginHost {
-            loaded: HashMap::new(),
+            slots: HashMap::new(),
             labels: Arc::default(),
             lingering: Vec::new(),
             blocked: crate::safe_mode::Blocklist::load(),
-            failed: HashMap::new(),
             builds: HashMap::new(),
+            ara: crate::ara::AraHost::default(),
         }
+    }
+
+    /// Let go of removed plugins once it is safe: their processors have
+    /// surely left the engine (`LINGER`) AND nothing on the window still
+    /// holds them. A plugin's labels are shared with the dock's editor
+    /// slot and the window's snapshot; while either holds them an editor
+    /// may still be open on the plugin, and dropping the plugin first
+    /// would leave the editor calling unloaded code (a crash when an idle
+    /// window drew no frame within `LINGER`).
+    fn retire(&mut self) {
+        self.lingering
+            .retain(|(at, p)| at.elapsed() < LINGER || Arc::strong_count(&p.labels) > 1);
     }
 
     /// Open `plugin` from `bundle` from now on (a development build).
@@ -229,11 +233,38 @@ impl PluginHost {
     /// Close insert `uid`'s plugin so the next sync opens it again (from
     /// its session state); a failure to open it before is forgotten.
     pub fn unload(&mut self, uid: u32) {
-        self.failed.remove(&uid);
-        if let Some(p) = self.loaded.remove(&uid) {
+        self.ara.unbind(uid);
+        if let Some(Slot::Loaded(p)) = self.slots.remove(&uid) {
             Arc::make_mut(&mut self.labels).remove(&uid);
-            self.lingering.push((Instant::now(), p));
+            self.lingering.push((Instant::now(), *p));
         }
+    }
+
+    /// Insert `uid`'s plugin, if it is loaded.
+    pub fn plugin(&self, uid: u32) -> Option<&Plugin> {
+        match self.slots.get(&uid)? {
+            Slot::Loaded(p) => Some(p),
+            Slot::Failed { .. } => None,
+        }
+    }
+
+    pub fn plugin_mut(&mut self, uid: u32) -> Option<&mut Plugin> {
+        match self.slots.get_mut(&uid)? {
+            Slot::Loaded(p) => Some(p),
+            Slot::Failed { .. } => None,
+        }
+    }
+
+    pub fn is_loaded(&self, uid: u32) -> bool {
+        self.plugin(uid).is_some()
+    }
+
+    /// Every loaded plugin.
+    pub fn plugins_mut(&mut self) -> impl Iterator<Item = &mut Plugin> {
+        self.slots.values_mut().filter_map(|s| match s {
+            Slot::Loaded(p) => Some(&mut **p),
+            Slot::Failed { .. } => None,
+        })
     }
 
     /// Open every insert the session has that is not loaded (restoring its
@@ -247,46 +278,50 @@ impl PluginHost {
         max_block: usize,
         errors: &mut Vec<String>,
     ) -> HashMap<u32, Box<dyn Processor>> {
-        let want: Vec<&Insert> = tracks.iter().flat_map(|t| t.inserts.iter()).collect();
+        let want: Vec<(&Track, &Insert)> = tracks
+            .iter()
+            .flat_map(|t| t.inserts.iter().map(move |i| (t, i)))
+            .collect();
         let instruments: Vec<u32> = tracks
             .iter()
             .filter(|t| t.kind == Kind::Midi)
             .filter_map(|t| t.inserts.first())
             .map(|i| i.uid)
             .collect();
-        let keep: Vec<u32> = want.iter().map(|i| i.uid).collect();
+        let keep: Vec<u32> = want.iter().map(|(_, i)| i.uid).collect();
         for uid in self
-            .loaded
+            .slots
             .keys()
             .copied()
             .filter(|u| !keep.contains(u))
             .collect::<Vec<_>>()
         {
-            if let Some(p) = self.loaded.remove(&uid) {
-                Arc::make_mut(&mut self.labels).remove(&uid);
-                self.lingering.push((Instant::now(), p));
-            }
+            self.unload(uid);
+            self.slots.remove(&uid);
         }
-        self.lingering.retain(|(at, _)| at.elapsed() < LINGER);
-        self.failed
-            .retain(|uid, plugin| want.iter().any(|i| i.uid == *uid && i.plugin == *plugin));
+        self.retire();
+        // A refusal stands while the insert still names that plugin.
+        self.slots.retain(|uid, slot| match slot {
+            Slot::Loaded(_) => true,
+            Slot::Failed { plugin } => want.iter().any(|(_, i)| i.uid == *uid && i.plugin == *plugin),
+        });
         let mut fresh = HashMap::new();
-        for ins in want {
-            if self.loaded.contains_key(&ins.uid)
-                || self.failed.contains_key(&ins.uid)
-                || self.blocked.blocked(&ins.plugin)
+        for (track, ins) in want {
+            if self.slots.contains_key(&ins.uid) || self.blocked.blocked(&ins.plugin)
             {
                 continue;
             }
             let instrument = instruments.contains(&ins.uid);
             let from = self.builds.get(&ins.plugin).map(PathBuf::as_path);
-            match Self::prepare(ins, catalog, from, sample_rate, max_block, instrument) {
+            // An audio track's plugin may speak ARA: offered the track's clips.
+            let ara = crate::ara::eligible(track).then_some((&mut self.ara, track.id));
+            match Self::prepare(ins, catalog, from, sample_rate, max_block, instrument, ara) {
                 Ok((processor, plugin)) => {
                     self.replace(ins.uid, plugin);
                     fresh.insert(ins.uid, processor);
                 }
                 Err(e) => {
-                    self.failed.insert(ins.uid, ins.plugin.clone());
+                    self.slots.insert(ins.uid, Slot::Failed { plugin: ins.plugin.clone() });
                     errors.push(format!("{}: {e}", ins.name));
                 }
             }
@@ -303,9 +338,11 @@ impl PluginHost {
         rate: f64,
         block: usize,
         instrument: bool,
+        ara: Option<(&mut crate::ara::AraHost, u32)>,
     ) -> Result<(Box<dyn Processor>, Plugin), String> {
-        let (processor, mut plugin) =
-            crate::safe_mode::guarded(&ins.plugin, || Self::open(ins, catalog, from, rate, block))?;
+        let (processor, mut plugin) = crate::safe_mode::guarded(&ins.plugin, || {
+            Self::open(ins, catalog, from, rate, block, ara)
+        })?;
         let processor: Box<dyn Processor> = if instrument {
             let (seq, notes) = Sequenced::new(Box::new(processor));
             plugin.notes = Some(notes);
@@ -318,8 +355,8 @@ impl PluginHost {
 
     pub fn replace(&mut self, uid: u32, plugin: Plugin) {
         Arc::make_mut(&mut self.labels).insert(uid, plugin.labels.clone());
-        if let Some(old) = self.loaded.insert(uid, plugin) {
-            self.lingering.push((Instant::now(), old));
+        if let Some(Slot::Loaded(old)) = self.slots.insert(uid, Slot::Loaded(Box::new(plugin))) {
+            self.lingering.push((Instant::now(), *old));
         }
     }
 
@@ -329,17 +366,33 @@ impl PluginHost {
         from: Option<&Path>,
         sample_rate: f64,
         max_block: usize,
+        ara: Option<(&mut crate::ara::AraHost, u32)>,
     ) -> Result<(bitdepth_plugins::InsertProcessor, Plugin), String> {
+        // By the id, not its text: a class id reads in either case.
+        let id = ins.plugin.parse::<bitdepth_plugins::PluginId>();
         let installed = catalog
             .iter()
-            .find(|p| p.id.to_string() == ins.plugin)
-            .ok_or("not installed on this Mac")?;
+            .find(|p| id.as_ref() == Ok(&p.id))
+            .ok_or("not installed on this computer")?;
         let build = from.map(|b| PluginInfo {
             id: bitdepth_plugins::PluginId::Bundle(b.to_path_buf()),
             ..installed.clone()
         });
         let info = build.as_ref().unwrap_or(installed);
-        let (mut processor, control) = if ins.stereo_outputs > 1 {
+        let bundle = match &info.id {
+            bitdepth_plugins::PluginId::Bundle(p) | bitdepth_plugins::PluginId::Vst3Class(p, _) => {
+                Some(p.clone())
+            }
+            _ => None,
+        };
+        let buses = (ins.stereo_outputs > 1).then(|| usize::from(ins.stereo_outputs));
+        let (mut processor, control) = if let (Some((ara, track)), Some(bundle)) = (ara, bundle) {
+            let (uid, plugin) = (ins.uid, ins.plugin.as_str());
+            let mut hook = |b: stave_host::plugin::ara::AraBinding<'_>| {
+                ara.bind(b, uid, track, plugin, &bundle)
+            };
+            Loaded::open_ara(info, sample_rate, max_block, buses, &mut hook)?
+        } else if ins.stereo_outputs > 1 {
             Loaded::open_stereo_outputs(
                 info,
                 sample_rate,
@@ -397,7 +450,7 @@ impl PluginHost {
             let Some(w) = t
                 .inserts
                 .first()
-                .and_then(|i| self.loaded.get_mut(&i.uid))
+                .and_then(|i| self.plugin_mut(i.uid))
                 .and_then(|p| p.notes.as_mut())
             else {
                 continue;
@@ -414,7 +467,7 @@ impl PluginHost {
 
     /// What insert `uid`'s own editor opens from.
     pub fn editor_owner(&self, uid: u32) -> Option<EditorOwner> {
-        self.loaded.get(&uid)?.control.editor_owner()
+        self.plugin(uid)?.control.editor_owner()
     }
 
     /// Hand each plugin parameter's envelope to its lane (a lane with no
@@ -422,7 +475,7 @@ impl PluginHost {
     pub fn publish(&mut self, tracks: &[Track]) {
         for t in tracks {
             for ins in &t.inserts {
-                let Some(p) = self.loaded.get_mut(&ins.uid) else {
+                let Some(p) = self.plugin_mut(ins.uid) else {
                     continue;
                 };
                 for (i, w) in p.lanes.iter_mut().enumerate() {
@@ -446,9 +499,11 @@ impl PluginHost {
     /// Pass editor edits to the audio, and report whether any plugin's
     /// latency changed (the graph must be rebuilt).
     pub fn poll(&mut self) -> bool {
+        self.retire();
+        self.ara.tick(self.lingering.is_empty());
         // Every plugin is polled (no short-circuit): each one's edits must reach the audio.
         let mut changed = false;
-        for p in self.loaded.values_mut() {
+        for p in self.plugins_mut() {
             changed |= p.control.poll().latency_changed;
         }
         changed

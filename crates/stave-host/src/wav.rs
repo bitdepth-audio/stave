@@ -1,15 +1,13 @@
 //! WAV in and out (planar f32 channels).
 
+use std::fs::File;
+use std::io::{BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
 
 use stave_dsp::units::SampleRate;
 use stave_dsp::ImpulseResponse;
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct Audio {
-    pub sample_rate: u32,
-    pub channels: Vec<Vec<f32>>,
-}
+pub use stave_wav::Audio;
 
 #[derive(Debug, thiserror::Error)]
 pub enum WavError {
@@ -17,22 +15,14 @@ pub enum WavError {
     Read {
         path: PathBuf,
         #[source]
-        source: hound::Error,
+        source: stave_wav::Error,
     },
     #[error("could not write {}", path.display())]
     Write {
         path: PathBuf,
         #[source]
-        source: hound::Error,
+        source: stave_wav::Error,
     },
-    #[error("{}: the header declares no channels", path.display())]
-    NoChannels { path: PathBuf },
-    #[error("{}: {bits}-bit integer samples are not supported", path.display())]
-    UnsupportedBitDepth { path: PathBuf, bits: u16 },
-    #[error("{channels} channels do not fit a WAV header")]
-    TooManyChannels { channels: usize },
-    #[error("channels have different lengths {lengths:?}")]
-    MismatchedChannelLengths { lengths: Vec<usize> },
     #[error("{}: not an impulse response", path.display())]
     ImpulseResponse {
         path: PathBuf,
@@ -56,12 +46,11 @@ pub struct Info {
 
 /// The header of a WAV: rate, channels, length in frames.
 pub fn read_info(path: &Path) -> Result<Info, WavError> {
-    let reader = open(path)?;
-    let spec = reader.spec();
+    let (_, header) = open(path)?;
     Ok(Info {
-        sample_rate: spec.sample_rate,
-        channels: spec.channels,
-        frames: reader.duration() as usize,
+        sample_rate: header.format.rate,
+        channels: header.format.channels,
+        frames: header.frames as usize,
     })
 }
 
@@ -69,49 +58,15 @@ pub fn read_info(path: &Path) -> Result<Info, WavError> {
 /// the file), seeking past the rest. Memory is bounded by the window,
 /// not the file — a multi-hour run costs what its slice costs.
 pub fn read_range(path: &Path, start: usize, frames: usize) -> Result<Audio, WavError> {
-    let read_failed = |source| WavError::Read {
-        path: path.to_path_buf(),
-        source,
-    };
-    let mut reader = open(path)?;
-    let spec = reader.spec();
-    let total = reader.duration() as usize;
-    let start = start.min(total);
-    let frames = frames.min(total - start);
-    // `start ≤ duration`, which is a u32.
-    reader
-        .seek(start as u32)
-        .map_err(|e| read_failed(hound::Error::IoError(e)))?;
-    let n = usize::from(spec.channels);
-    let count = frames * n;
-    let interleaved: Vec<f32> = match spec.sample_format {
-        hound::SampleFormat::Float => reader
-            .samples::<f32>()
-            .take(count)
-            .collect::<Result<_, _>>(),
-        hound::SampleFormat::Int => {
-            let bits = spec.bits_per_sample;
-            if !(1..=32).contains(&bits) {
-                return Err(WavError::UnsupportedBitDepth {
-                    path: path.to_path_buf(),
-                    bits,
-                });
-            }
-            let scale = 1.0 / (1i64 << (bits - 1)) as f32;
-            reader
-                .samples::<i32>()
-                .take(count)
-                .map(|s| s.map(|v| v as f32 * scale))
-                .collect()
-        }
-    }
-    .map_err(read_failed)?;
-    let mut channels = vec![Vec::with_capacity(interleaved.len() / n); n];
-    for (i, s) in interleaved.into_iter().enumerate() {
-        channels[i % n].push(s);
-    }
+    let (mut file, header) = open(path)?;
+    let channels = header
+        .read_range(&mut file, start as u64, frames)
+        .map_err(|e| WavError::Read {
+            path: path.to_path_buf(),
+            source: e.into(),
+        })?;
     Ok(Audio {
-        sample_rate: spec.sample_rate,
+        sample_rate: header.format.rate,
         channels,
     })
 }
@@ -135,48 +90,32 @@ pub fn read_impulse_response(path: &Path) -> Result<ImpulseResponse, WavError> {
     })
 }
 
-fn open(path: &Path) -> Result<hound::WavReader<std::io::BufReader<std::fs::File>>, WavError> {
-    let reader = hound::WavReader::open(path).map_err(|source| WavError::Read {
+fn open(path: &Path) -> Result<(BufReader<File>, stave_wav::Header), WavError> {
+    let read_failed = |source| WavError::Read {
         path: path.to_path_buf(),
         source,
-    })?;
-    if reader.spec().channels == 0 {
-        return Err(WavError::NoChannels {
-            path: path.to_path_buf(),
-        });
-    }
-    Ok(reader)
+    };
+    let mut file = BufReader::new(File::open(path).map_err(|e| read_failed(e.into()))?);
+    let header = stave_wav::Header::read(&mut file).map_err(read_failed)?;
+    Ok((file, header))
 }
 
 /// Write planar channels as 32-bit float WAV.
 pub fn write(path: &Path, audio: &Audio) -> Result<(), WavError> {
-    let lengths: Vec<usize> = audio.channels.iter().map(Vec::len).collect();
-    if lengths.windows(2).any(|w| w[0] != w[1]) {
-        return Err(WavError::MismatchedChannelLengths { lengths });
-    }
-    let channels = u16::try_from(audio.channels.len())
-        .ok()
-        .filter(|&c| c > 0)
-        .ok_or(WavError::TooManyChannels {
-            channels: audio.channels.len(),
-        })?;
-    let spec = hound::WavSpec {
-        channels,
-        sample_rate: audio.sample_rate,
-        bits_per_sample: 32,
-        sample_format: hound::SampleFormat::Float,
-    };
     let write_failed = |source| WavError::Write {
         path: path.to_path_buf(),
         source,
     };
-    let mut writer = hound::WavWriter::create(path, spec).map_err(write_failed)?;
-    for frame in 0..lengths.first().copied().unwrap_or(0) {
-        for channel in &audio.channels {
-            writer.write_sample(channel[frame]).map_err(write_failed)?;
-        }
-    }
-    writer.finalize().map_err(write_failed)
+    stave_wav::shape(&audio.channels).map_err(write_failed)?;
+    let mut file = BufWriter::new(File::create(path).map_err(|e| write_failed(e.into()))?);
+    stave_wav::write(
+        &mut file,
+        audio.sample_rate,
+        stave_wav::Sample::F32,
+        &audio.channels,
+    )
+    .map_err(write_failed)?;
+    file.flush().map_err(|e| write_failed(e.into()))
 }
 
 #[cfg(test)]
@@ -253,17 +192,16 @@ mod tests {
     fn int_pcm_is_normalized() {
         let dir = TempDir::new("wav-int");
         let p = dir.path().join("i.wav");
-        let spec = hound::WavSpec {
-            channels: 1,
-            sample_rate: 8_000,
-            bits_per_sample: 16,
-            sample_format: hound::SampleFormat::Int,
-        };
-        let mut w = hound::WavWriter::create(&p, spec).unwrap();
-        for v in [i16::MIN, 0, 16_384] {
-            w.write_sample(v).unwrap();
-        }
-        w.finalize().unwrap();
+        let mut file = Vec::new();
+        stave_wav::write(
+            &mut file,
+            8_000,
+            stave_wav::Sample::I16,
+            &[[-1.0, 0.0, 0.5]],
+        )
+        .unwrap();
+        assert_eq!(file[stave_wav::HEADER..], [0, 0x80, 0, 0, 0, 0x40]);
+        std::fs::write(&p, file).unwrap();
         assert_eq!(read(&p).unwrap().channels, vec![vec![-1.0, 0.0, 0.5]]);
     }
 
@@ -306,7 +244,10 @@ mod tests {
         };
         assert!(matches!(
             write(&dir.path().join("r.wav"), &mismatched),
-            Err(WavError::MismatchedChannelLengths { .. })
+            Err(WavError::Write {
+                source: stave_wav::Error::MismatchedChannelLengths { .. },
+                ..
+            })
         ));
         let empty = Audio {
             sample_rate: 48_000,
@@ -314,7 +255,12 @@ mod tests {
         };
         assert!(matches!(
             write(&dir.path().join("e.wav"), &empty),
-            Err(WavError::TooManyChannels { channels: 0 })
+            Err(WavError::Write {
+                source: stave_wav::Error::TooManyChannels { channels: 0 },
+                ..
+            })
         ));
+        // Refused before a file is made.
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
     }
 }

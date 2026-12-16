@@ -30,6 +30,34 @@ fn loop_gain(period: f64, t60: f64) -> f64 {
 /// The largest loop-filter gain: the DC loop always decays.
 const MAX_GAIN: f64 = 0.999_99;
 
+/// The pole of the loss filter `g(1 − a)/(1 − a·z⁻¹)` whose gain at
+/// `w1` is `rho` times its gain at `w0` (radians per sample, `w1` the
+/// higher): 0 when `rho ≥ 1` (a one-pole lowpass only falls) or no
+/// stable pole reaches the ratio.
+pub(crate) fn loss_pole(w0: f64, w1: f64, rho: f64) -> f64 {
+    if rho < 1.0 {
+        let r2 = rho * rho;
+        let beta = (w0.cos() - r2 * w1.cos()) / (r2 - 1.0);
+        if beta < -1.0 {
+            return -beta - (beta * beta - 1.0).sqrt();
+        }
+    }
+    0.0
+}
+
+/// The loss filter's `g` for a gain of `target` at `w0` with its pole
+/// at `pole`, held below [`MAX_GAIN`].
+pub(crate) fn loss_gain(target: f64, pole: f64, w0: f64) -> f64 {
+    (target * (1.0 - 2.0 * pole * w0.cos() + pole * pole).sqrt() / (1.0 - pole)).min(MAX_GAIN)
+}
+
+/// The loss filter's phase lag (radians) at `w`.
+#[inline]
+pub(crate) fn loss_lag(pole: f64, w: f64) -> f64 {
+    let (s, c) = w.sin_cos();
+    (pole * s).atan2(1.0 - pole * c)
+}
+
 /// A tuned loop: the line's length, and the one-pole loss filter
 /// `g(1 − a)/(1 − a·z⁻¹)` in it.
 #[derive(Copy, Clone, Debug)]
@@ -69,18 +97,12 @@ fn tune<I: Interpolator>(
         let mut a = 0.0;
         if let Some((w1, g1)) = treble {
             let (m1, _) = polar(read.response(frac, w1), w1);
-            let rho = (g1 / m1) / target0;
-            if rho < 1.0 && target0 > 0.0 {
-                let r2 = rho * rho;
-                let beta = (w0.cos() - r2 * w1.cos()) / (r2 - 1.0);
-                if beta < -1.0 {
-                    a = -beta - (beta * beta - 1.0).sqrt();
-                }
+            if target0 > 0.0 {
+                a = loss_pole(w0, w1, (g1 / m1) / target0);
             }
         }
-        let (s, c) = w0.sin_cos();
-        let gain = (target0 * (1.0 - 2.0 * a * c + a * a).sqrt() / (1.0 - a)).min(MAX_GAIN);
-        let tau_loss = (a * s).atan2(1.0 - a * c) / w0;
+        let gain = loss_gain(target0, a, w0);
+        let tau_loss = loss_lag(a, w0) / w0;
         d = (d + period - (whole + tau_read + tau_loss)).max(I::NEWER as f64);
         t = Tuning {
             delay: d as f32,

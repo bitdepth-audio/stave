@@ -317,7 +317,7 @@ fn caret(th: &Theme, s: &mut Scene, win: Rect, hot: bool) {
 
 fn readout_text(th: &Theme, s: &mut Scene, win: Rect, text: &str) {
     let ty = &th.typography;
-    s.text_in(
+    s.text_fit(
         pt(
             win.x + win.w / 2.0,
             win.y + win.h / 2.0 + ty.value_size * 0.36,
@@ -326,6 +326,7 @@ fn readout_text(th: &Theme, s: &mut Scene, win: Rect, text: &str) {
         ty.value_size,
         th.palette.phosphor,
         ty.value.tracking(0.04),
+        (win.w - 4.0).max(0.0),
     );
 }
 

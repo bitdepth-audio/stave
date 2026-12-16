@@ -19,6 +19,14 @@ pub fn load(st: &Shared) -> Option<serde_json::Value> {
     }))
 }
 
+/// Smoothed real-time DSP load (callback wall time / block period, 0..100+ %).
+pub fn dsp_pct(st: &Shared) -> f32 {
+    lock(st)
+        .rig
+        .as_ref()
+        .map_or(0.0, |r| (r.dsp_load() * 100.0) as f32)
+}
+
 /// Start the load statistics afresh.
 pub fn reset(st: &Shared) {
     if let Some(r) = lock(st).rig.as_ref() {
