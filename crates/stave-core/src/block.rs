@@ -21,11 +21,13 @@
 
 use core::marker::PhantomData;
 
+use crate::buffer::OutputBuffer;
 use crate::process::Block;
 
 /// Block peaks, measured by the scaffolding: `input` is the raw
 /// per-frame peak over the active input lanes (before the plugin
-/// touches anything); `output` is the peak of everything written.
+/// touches anything); `output` is the peak of everything written to
+/// the main output.
 #[derive(Copy, Clone, Debug, Default)]
 pub struct Peaks {
     pub input: f32,
@@ -43,6 +45,9 @@ pub struct Lanes<'c, const MAX: usize> {
     in_active: usize,
     in_ptrs: [*const f32; MAX],
     out_ptrs: [*mut f32; MAX],
+    /// The block's aux outputs (each zeroed for the block), written
+    /// through [`LaneFrame::write_aux`].
+    aux_out: &'c [OutputBuffer<'c>],
     _borrows_block: PhantomData<&'c mut ()>,
 }
 
@@ -91,6 +96,7 @@ impl Block<'_> {
             in_active,
             in_ptrs,
             out_ptrs,
+            aux_out: self.aux_out_buffers(),
             _borrows_block: PhantomData,
         }
     }
@@ -166,5 +172,26 @@ impl<const MAX: usize> LaneFrame<'_, MAX> {
         // SAFETY: bounds asserted; pointer validity + no-alias per
         // OutputBuffer::from_raw; the block borrow held by Lanes keeps these live.
         unsafe { *self.lanes.out_ptrs[lane].add(self.index) = value };
+    }
+
+    /// Write `value` to channel `channel` of aux output `bus` (the served
+    /// layout's `aux_out`, in order). A bus or channel the block does not
+    /// carry — the host left the bus unconnected — drops the sample, as
+    /// the host would. Not peak-metered: [`Peaks`] are the main output's.
+    #[inline]
+    pub fn write_aux(&mut self, bus: usize, channel: usize, value: f32) {
+        let Some(out) = self.lanes.aux_out.get(bus) else {
+            return;
+        };
+        let Some(&ptr) = out.ptrs().get(channel) else {
+            return;
+        };
+        if ptr.is_null() || self.index >= out.frames() {
+            return;
+        }
+        // SAFETY: `index < frames` of a non-null channel, valid and
+        // unaliased per OutputBuffer::from_raw; the block borrow held by
+        // Lanes keeps it live and lends it to no one else.
+        unsafe { *ptr.add(self.index) = value };
     }
 }

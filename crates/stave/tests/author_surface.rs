@@ -79,7 +79,7 @@ impl Plugin for Echo {
     };
     const LAYOUTS: &'static [Layout] = &[
         Layout {
-            aux: &[Aux {
+            aux_in: &[Aux {
                 name: "key",
                 channels: Channels::Mono,
             }],
@@ -117,7 +117,7 @@ impl Plugin for Echo {
         }
         let _mode: Mode = self.params.mode.value();
         let mut key = block
-            .aux(0)
+            .aux_in(0)
             .filter(|aux| aux.channel_count() > 0)
             .map(|aux| aux.channel(0).iter());
         let (wobble, shaper) = (&mut self.wobble, &mut self.shaper);

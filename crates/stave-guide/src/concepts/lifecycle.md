@@ -64,9 +64,19 @@ next, the VST3 wrapper asks the host to re-read it.
 
 `process` gets a [`Block`](stave::Block): the block's input and output
 audio, its timed parameter changes and events, the transport, and any
-aux (sidechain) inputs. It runs on the audio thread under a deadline,
-so it never allocates, locks or blocks; `stave_test::plugin_checks!`
-proves the first by running `process` under an allocator that aborts.
+aux inputs (sidechains) and aux outputs (a drum rack's per-pad outs,
+declared in [`Layout::aux_out`](stave::Layout::aux_out)). It runs on the
+audio thread under a deadline, so it never allocates, locks or blocks;
+`stave_test::plugin_checks!` proves the first by running `process` under
+an allocator that aborts.
+
+Aux outputs arrive zeroed, so a bus the plugin leaves alone is silence.
+Write one per frame inside the lanes with
+[`write_aux`](stave::LaneFrame::write_aux), or block-wise through
+[`aux_out`](stave::Block::aux_out) or
+[`outputs`](stave::Block::outputs) (the main output and every aux output
+at once). A host may leave an aux output unconnected; what the plugin
+writes to it is then dropped.
 
 `block.lanes::<MAX>().run(|frame| ...)` owns the per-frame plumbing: it
 decides how many lanes are live (the smaller of the inputs, the outputs

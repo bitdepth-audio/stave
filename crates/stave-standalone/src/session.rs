@@ -192,7 +192,8 @@ impl<P: Standalone> Session<P> {
         self.fault(ProcessFault::UndeclaredExpression, out.undeclared);
         self.fault(ProcessFault::UnplayableMidi, out.unplayable);
         // SAFETY: the caller's pointers are valid for `frames` (`process`).
-        let Some(borrows) = (unsafe { proc.split_for_block(input, output, &[], frames) }) else {
+        let Some(borrows) = (unsafe { proc.split_for_block(input, output, &[], &[], frames) })
+        else {
             self.fault(ProcessFault::Unprepared, 1);
             // SAFETY: as above.
             unsafe { runtime::zero_tail(output, 0, frames) };
@@ -228,7 +229,7 @@ impl<P: Standalone> Session<P> {
             / (frames as f64 / f64::from(self.shared.sample_rate()));
         if bypass.is_some() {
             // SAFETY: the output channels are writable for `run`.
-            unsafe { gate.mix(bypassed, output, run) };
+            unsafe { gate.mix(bypassed, output, &[], run) };
         }
         // SAFETY: the caller's output channels are writable for `frames`.
         unsafe { runtime::zero_tail(output, run, frames) };
@@ -239,7 +240,7 @@ impl<P: Standalone> Session<P> {
         self.taps.cpu.set(cpu);
         publish_capture(&self.telemetry, output, frames, block_id);
         // SAFETY: as above; the plugin's borrows ended with `process`.
-        unsafe { runtime::mute_if_paused(&self.telemetry, output, frames) };
+        unsafe { runtime::mute_if_paused(&self.telemetry, output, &[], frames) };
     }
 }
 

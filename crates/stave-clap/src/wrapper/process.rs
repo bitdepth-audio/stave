@@ -106,8 +106,7 @@ fn process_block<P: ClapExport>(
     // an overlapping call (not) — the block is dropped, not raced:
     // silence, and the status an unprepared block gets while inactive.
     let Some(mut proc) = inst.plugin.claim_for_block() else {
-        // SAFETY: the host's output channels are writable for `frames`.
-        unsafe { stave_core::runtime::zero_tail(output_ptrs, 0, frames) };
+        process.silence_output();
         if !inst.shared.activated() {
             inst.fault(ProcessFault::Unprepared, 1);
             return sys::CLAP_PROCESS_ERROR;
@@ -132,24 +131,40 @@ fn process_block<P: ClapExport>(
     // declaration order. A missing port becomes a zero-channel buffer —
     // the `Aux` contract (plugin fully functional without).
     const MAX_AUX: usize = stave_core::runtime::MAX_AUX_PORTS;
-    let n_aux = want.aux.len().min(MAX_AUX);
+    let n_aux = want.aux_in.len().min(MAX_AUX);
     let main_ports = usize::from(want.input_channels() > 0);
     let mut aux_ptrs: [&[*mut f32]; MAX_AUX] = [&[]; MAX_AUX];
     for (a, ptrs) in aux_ptrs.iter_mut().enumerate().take(n_aux) {
         *ptrs = process.input(main_ports + a).unwrap_or(&[]);
     }
+    // Aux outputs follow the main output, declaration order, each cut to
+    // its declared channels; a missing port is a zero-channel buffer
+    // (what the plugin writes there is dropped).
+    const MAX_AUX_OUT: usize = stave_core::runtime::MAX_AUX_OUT_PORTS;
+    let n_aux_out = want.aux_out.len().min(MAX_AUX_OUT);
+    let mut aux_out_ptrs: [&[*mut f32]; MAX_AUX_OUT] = [&[]; MAX_AUX_OUT];
+    for ((a, ptrs), declared) in aux_out_ptrs.iter_mut().enumerate().zip(want.aux_out) {
+        let list = process.aux_output(1 + a).unwrap_or(&[]);
+        *ptrs = &list[..list.len().min(declared.channels.count())];
+    }
+    let aux_out_ptrs = &aux_out_ptrs[..n_aux_out];
 
     // Channel lists the buffers can take: in-place inputs staged through
     // preallocated scratch (the buffers' no-alias contract), null
     // channels replaced by zeroed scratch.
     // SAFETY: the host's channel pointers are valid for `frames` (clap.h).
-    let Some(borrows) =
-        (unsafe { proc.split_for_block(input_ptrs, output_ptrs, &aux_ptrs[..n_aux], frames) })
-    else {
+    let Some(borrows) = (unsafe {
+        proc.split_for_block(
+            input_ptrs,
+            output_ptrs,
+            &aux_ptrs[..n_aux],
+            aux_out_ptrs,
+            frames,
+        )
+    }) else {
         // Not prepared (no activate): the plugin never runs unprepared.
         inst.fault(ProcessFault::Unprepared, 1);
-        // SAFETY: the host's output channels are writable for `frames`.
-        unsafe { stave_core::runtime::zero_tail(output_ptrs, 0, frames) };
+        process.silence_output();
         return sys::CLAP_PROCESS_ERROR;
     };
     let (plugin, gate, rest, io) = (borrows.plugin, borrows.bypass, borrows.rest, borrows.io);
@@ -171,7 +186,7 @@ fn process_block<P: ClapExport>(
     // output has died away (`stave_core::runtime::Rest`).
     // SAFETY: `split_for_block` lists are valid for `run` frames.
     let (input_peaks, silent) =
-        unsafe { stave_core::runtime::input_peaks_and_silent(io.input, &io.aux[..n_aux], run) };
+        unsafe { stave_core::runtime::input_peaks_and_silent(io.input, &io.aux_in[..n_aux], run) };
     // A param written outside the block (a face, a preset, a state
     // load) stirs it as a change in the block does; checked only while
     // the input is silent, the one case it could rest.
@@ -189,9 +204,15 @@ fn process_block<P: ClapExport>(
         )
     };
     let mut aux_bufs = [const { InputBuffer::empty() }; MAX_AUX];
-    for (aux, &ptrs) in aux_bufs.iter_mut().zip(&io.aux).take(n_aux) {
+    for (aux, &ptrs) in aux_bufs.iter_mut().zip(&io.aux_in).take(n_aux) {
         // SAFETY: as above.
         *aux = unsafe { InputBuffer::from_raw(ptrs, run) };
+    }
+    let mut aux_out_bufs = [const { OutputBuffer::empty() }; MAX_AUX_OUT];
+    for (aux, &ptrs) in aux_out_bufs.iter_mut().zip(&io.aux_out).take(n_aux_out) {
+        // SAFETY: as above; aux outputs never alias each other or the
+        // main output.
+        *aux = unsafe { OutputBuffer::from_raw(ptrs, run) };
     }
 
     let transport = process.transport().map(|t| Transport {
@@ -204,7 +225,8 @@ fn process_block<P: ClapExport>(
     });
 
     let mut block = Block::new(inst.shared.sample_rate(), run, input, output)
-        .with_aux(&aux_bufs[..n_aux])
+        .with_aux_in(&aux_bufs[..n_aux])
+        .with_aux_out(&mut aux_out_bufs[..n_aux_out])
         .with_transport(transport)
         .with_params(stave_core::ParamBlock::with_dropped(
             &param_buf[..param_count],
@@ -225,7 +247,7 @@ fn process_block<P: ClapExport>(
         started.elapsed().as_secs_f64() / (frames as f64 / f64::from(inst.shared.sample_rate()));
     if bypass.is_some() {
         // SAFETY: the output channels are writable for `run` (clap.h).
-        unsafe { gate.mix(bypassed, output_ptrs, run) };
+        unsafe { gate.mix(bypassed, output_ptrs, aux_out_ptrs, run) };
     }
     // SAFETY: the host's output channels are writable for `frames`.
     unsafe { stave_core::runtime::zero_tail(output_ptrs, run, frames) };
@@ -249,8 +271,9 @@ fn process_block<P: ClapExport>(
     publish_capture(&inst.telemetry, output_ptrs, frames, block_id);
     // SAFETY: the host's output channels are writable for `frames`
     // (clap.h); the plugin's borrows of them ended with `process`.
-    let muted =
-        unsafe { stave_core::runtime::mute_if_paused(&inst.telemetry, output_ptrs, frames) };
+    let muted = unsafe {
+        stave_core::runtime::mute_if_paused(&inst.telemetry, output_ptrs, aux_out_ptrs, frames)
+    };
     process.mark_output_constant(muted || (skip && !bypassed));
     // Outbound: pending GUI gestures go to the host this block.
     emit_gestures(&inst.gestures, process.out_events());

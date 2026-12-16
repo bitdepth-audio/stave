@@ -238,6 +238,21 @@ impl<'a> OutputBuffer<'a> {
     pub(crate) fn ptrs(&self) -> &'a [*mut f32] {
         self.ptrs
     }
+
+    /// A writable view of the same channels, for as long as `self` is
+    /// borrowed.
+    ///
+    /// # Safety
+    /// Nothing else reads or writes these channels while the view lives
+    /// (the caller holds the only way to them, as [`Block`](crate::Block)
+    /// does its aux outputs).
+    pub(crate) unsafe fn view(&self) -> OutputBuffer<'_> {
+        OutputBuffer {
+            ptrs: self.ptrs,
+            frames: self.frames,
+            _samples: PhantomData,
+        }
+    }
 }
 
 #[cfg(test)]

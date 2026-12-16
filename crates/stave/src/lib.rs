@@ -366,7 +366,7 @@ pub mod __export {
 
     impl<P: Plugin> Erased for Shell<P> {
         const INFO: Info = P::INFO;
-        const LAYOUTS: &'static [Layout] = P::LAYOUTS;
+        const LAYOUTS: &'static [Layout] = stave_core::runtime::checked_layouts(P::LAYOUTS);
         const STATE_VERSION: u32 = P::STATE_VERSION;
         const NOTE_EXPRESSIONS: &'static [NoteExpressionKind] = P::NOTE_EXPRESSIONS;
 

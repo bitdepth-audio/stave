@@ -2,9 +2,9 @@
 //! buses and arrangements are DERIVED from the plugin's
 //! declared `Layout` set. The unit of negotiation is the WHOLE
 //! configuration: `setBusArrangements` searches CONFIGS for a member
-//! matching the full proposal (main + aux inputs, in declaration
-//! order) and SELECTS it — per-instance, served by every bus query
-//! and the process aux path. No per-bus support predicate exists for
+//! matching the full proposal (main + aux inputs, main + aux outputs,
+//! in declaration order) and SELECTS it — per-instance, served by
+//! every bus query and the process aux paths. No per-bus support predicate exists for
 //! hosts to probe (the JUCE lesson).
 
 use core::sync::atomic::Ordering;
@@ -38,9 +38,10 @@ fn bus_count<P: Vst3Export>(ports: Layout, media_type: i32, dir: i32) -> i32 {
         if dir == BUS_DIR_INPUT {
             // Main (if any) + declared aux buses, declaration order.
             let main = if ports.input_channels() > 0 { 1 } else { 0 };
-            main + ports.aux.len() as i32
+            main + ports.aux_in.len() as i32
         } else if ports.output_channels() > 0 {
-            1
+            // Main + declared aux outputs, declaration order.
+            1 + ports.aux_out.len() as i32
         } else {
             0
         }
@@ -99,18 +100,35 @@ fn bus_info<P: Vst3Export>(
                 write_utf16_name(&mut info.name, "Input");
             } else {
                 // Aux buses follow the main input, declaration order.
-                let aux = ports.aux.get((index - main) as usize).ok_or(out_of_range)?;
+                let aux = ports
+                    .aux_in
+                    .get((index - main) as usize)
+                    .ok_or(out_of_range)?;
                 info.bus_type = BUS_TYPE_AUX;
                 info.channel_count = aux.channels.count() as i32;
                 write_utf16_name(&mut info.name, aux.name);
             }
             Ok(())
         } else {
-            if index != 0 || ports.output_channels() == 0 {
+            if ports.output_channels() == 0 {
                 return Err(out_of_range);
             }
-            info.channel_count = ports.output_channels() as i32;
-            write_utf16_name(&mut info.name, "Output");
+            if index == 0 {
+                info.channel_count = ports.output_channels() as i32;
+                write_utf16_name(&mut info.name, "Output");
+            } else {
+                // Aux outputs follow the main output, declaration order,
+                // off until the host routes them (the SDK's advice for
+                // aux buses: a host need not open a channel per pad).
+                let aux = ports
+                    .aux_out
+                    .get((index - 1) as usize)
+                    .ok_or(out_of_range)?;
+                info.bus_type = BUS_TYPE_AUX;
+                info.flags = 0;
+                info.channel_count = aux.channels.count() as i32;
+                write_utf16_name(&mut info.name, aux.name);
+            }
             Ok(())
         }
     } else if media_type == MEDIA_TYPE_EVENT
@@ -163,15 +181,15 @@ fn member_matches(
     let declared_ins = member
         .input
         .into_iter()
-        .chain(member.aux.iter().map(|aux| aux.channels))
+        .chain(member.aux_in.iter().map(|aux| aux.channels))
         .map(speaker_arr);
-    let ins_ok = inputs.len() == usize::from(member.input.is_some()) + member.aux.len()
+    let ins_ok = inputs.len() == usize::from(member.input.is_some()) + member.aux_in.len()
         && inputs.iter().copied().eq(declared_ins);
-    let outs_ok = match (member.output_channels() > 0, outputs) {
-        (false, []) => true,
-        (true, [main]) => *main == speaker_arr(member.output),
-        _ => false,
-    };
+    let declared_outs = core::iter::once(member.output)
+        .chain(member.aux_out.iter().map(|aux| aux.channels))
+        .map(speaker_arr);
+    let outs_ok =
+        outputs.len() == 1 + member.aux_out.len() && outputs.iter().copied().eq(declared_outs);
     ins_ok && outs_ok
 }
 
@@ -244,14 +262,20 @@ fn bus_arrangement(
         if index < main {
             speaker_arr(ports.input.expect("main == 1"))
         } else {
-            let aux = ports.aux.get((index - main) as usize).ok_or(out_of_range)?;
+            let aux = ports
+                .aux_in
+                .get((index - main) as usize)
+                .ok_or(out_of_range)?;
             speaker_arr(aux.channels)
         }
-    } else {
-        if index != 0 {
-            return Err(out_of_range);
-        }
+    } else if index == 0 {
         speaker_arr(ports.output)
+    } else {
+        let aux = ports
+            .aux_out
+            .get((index - 1) as usize)
+            .ok_or(out_of_range)?;
+        speaker_arr(aux.channels)
     };
     *arr = arrangement;
     Ok(())

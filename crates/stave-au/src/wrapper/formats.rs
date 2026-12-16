@@ -4,15 +4,16 @@
 //! them.
 //!
 //! The elements: input element 0 is the main input (absent when no
-//! layout has one), then one per sidechain (`Layout::aux`, in order);
-//! output element 0 is the main output. Every format is the canonical
+//! layout has one), then one per sidechain (`Layout::aux_in`, in order);
+//! output element 0 is the main output, then one per aux output
+//! (`Layout::aux_out`, in order). Every format is the canonical
 //! one — 32-bit float, non-interleaved — at one sample rate for all;
 //! channel counts are what the host negotiates, and `Initialize` refuses
 //! counts no layout declares (`kAudioUnitErr_FormatNotSupported`).
 
 use core::ffi::c_void;
 
-use stave_core::runtime::MAX_AUX_PORTS;
+use stave_core::runtime::{MAX_AUX_OUT_PORTS, MAX_AUX_PORTS};
 use stave_core::Environment;
 
 use super::*;
@@ -38,7 +39,8 @@ pub(crate) struct Props {
     pub(crate) max_frames: u32,
     /// Channels of each input element.
     pub(crate) inputs: Vec<u32>,
-    pub(crate) output: u32,
+    /// Channels of each output element.
+    pub(crate) outputs: Vec<u32>,
     pub(crate) initialized: bool,
     pub(crate) listeners: Vec<Listener>,
     pub(crate) offline: u32,
@@ -52,13 +54,17 @@ impl Props {
             inputs.push(first.input_channels().max(1) as u32);
         }
         for a in 0..aux_count::<P>() {
-            inputs.push(first.aux.get(a).map_or(1, |x| x.channels.count()) as u32);
+            inputs.push(first.aux_in.get(a).map_or(1, |x| x.channels.count()) as u32);
+        }
+        let mut outputs = vec![first.output_channels() as u32];
+        for a in 0..aux_out_count::<P>() {
+            outputs.push(first.aux_out.get(a).map_or(1, |x| x.channels.count()) as u32);
         }
         Props {
             sample_rate: DEFAULT_RATE,
             max_frames: DEFAULT_MAX_FRAMES,
             inputs,
-            output: first.output_channels() as u32,
+            outputs,
             initialized: false,
             listeners: Vec::new(),
             offline: 0,
@@ -83,14 +89,22 @@ pub(crate) struct Io {
     pub(crate) notifies: Vec<(sys::AURenderCallback, *mut c_void)>,
     /// Per input element, its channels' samples end to end.
     pub(crate) input: Vec<Vec<f32>>,
-    pub(crate) output: Vec<f32>,
+    /// Per output element, likewise: the main output's stands in for
+    /// buffers a host leaves out; with aux outputs, every element's
+    /// block is held here until the host pulls it.
+    pub(crate) output: Vec<Vec<f32>>,
     /// Frames each channel of the buffers holds.
     pub(crate) frames: usize,
     /// The formats the buffers were made for.
     pub(crate) inputs: Vec<u32>,
-    pub(crate) output_channels: u32,
+    pub(crate) outputs: Vec<u32>,
     /// The index into `LAYOUTS` the formats selected.
     pub(crate) layout: usize,
+    /// With aux outputs: the sample time of the block `output` holds
+    /// (when the host gave one), and whether a pause muted it (a host
+    /// pulls each output element in turn for one time stamp; the plugin
+    /// runs once).
+    pub(crate) held: Option<(Option<f64>, bool)>,
 }
 
 impl Io {
@@ -103,8 +117,9 @@ impl Io {
             output: Vec::new(),
             frames: 0,
             inputs: Vec::new(),
-            output_channels: 0,
+            outputs: Vec::new(),
             layout: 0,
+            held: None,
         }
     }
 
@@ -115,11 +130,16 @@ impl Io {
             .iter()
             .map(|&c| vec![0.0; c as usize * frames])
             .collect();
-        self.output = vec![0.0; props.output as usize * frames];
+        self.output = props
+            .outputs
+            .iter()
+            .map(|&c| vec![0.0; c as usize * frames])
+            .collect();
         self.frames = frames;
         self.inputs = props.inputs.clone();
-        self.output_channels = props.output;
+        self.outputs = props.outputs.clone();
         self.layout = layout;
+        self.held = None;
     }
 }
 
@@ -132,14 +152,29 @@ pub(crate) fn has_main_input<P: AuExport>() -> bool {
 pub(crate) fn aux_count<P: AuExport>() -> usize {
     P::LAYOUTS
         .iter()
-        .map(|l| l.aux.len())
+        .map(|l| l.aux_in.len())
         .max()
         .unwrap_or(0)
         .min(MAX_AUX_PORTS)
 }
 
+/// The most aux outputs any layout declares.
+pub(crate) fn aux_out_count<P: AuExport>() -> usize {
+    P::LAYOUTS
+        .iter()
+        .map(|l| l.aux_out.len())
+        .max()
+        .unwrap_or(0)
+        .min(MAX_AUX_OUT_PORTS)
+}
+
 pub(crate) fn input_elements<P: AuExport>() -> usize {
     usize::from(has_main_input::<P>()) + aux_count::<P>()
+}
+
+/// The main output and one per aux output.
+pub(crate) fn output_elements<P: AuExport>() -> usize {
+    1 + aux_out_count::<P>()
 }
 
 /// The widest main input any layout declares (the bypass gate and the
@@ -169,21 +204,28 @@ pub(crate) fn supported<P: AuExport>() -> Vec<sys::AUChannelInfo> {
 }
 
 /// The first layout the formats match: main input and output, and each
-/// sidechain the layout declares.
-pub(crate) fn select<P: AuExport>(inputs: &[u32], output: u32) -> Option<usize> {
+/// sidechain and aux output the layout declares.
+pub(crate) fn select<P: AuExport>(inputs: &[u32], outputs: &[u32]) -> Option<usize> {
     let main = usize::from(has_main_input::<P>());
     P::LAYOUTS.iter().position(|l| {
         let main_ok = main == 0 || inputs.first().copied() == Some(l.input_channels() as u32);
         let aux_ok = l
-            .aux
+            .aux_in
             .iter()
             .take(MAX_AUX_PORTS)
             .enumerate()
             .all(|(a, x)| inputs.get(main + a).copied() == Some(x.channels.count() as u32));
+        let aux_out_ok = l
+            .aux_out
+            .iter()
+            .take(MAX_AUX_OUT_PORTS)
+            .enumerate()
+            .all(|(a, x)| outputs.get(1 + a).copied() == Some(x.channels.count() as u32));
         l.input.is_some() == (main == 1)
             && main_ok
             && aux_ok
-            && l.output_channels() as u32 == output
+            && aux_out_ok
+            && outputs.first().copied() == Some(l.output_channels() as u32)
     })
 }
 
@@ -196,10 +238,14 @@ pub(crate) fn channels_allowed<P: AuExport>(
 ) -> bool {
     let main = usize::from(has_main_input::<P>());
     P::LAYOUTS.iter().any(|l| match scope {
-        sys::kAudioUnitScope_Output => l.output_channels() as u32 == channels,
+        sys::kAudioUnitScope_Output if element == 0 => l.output_channels() as u32 == channels,
+        sys::kAudioUnitScope_Output => l
+            .aux_out
+            .get(element as usize - 1)
+            .is_some_and(|x| x.channels.count() as u32 == channels),
         _ if (element as usize) < main => l.input_channels() as u32 == channels,
         _ => l
-            .aux
+            .aux_in
             .get(element as usize - main)
             .is_some_and(|x| x.channels.count() as u32 == channels),
     })
@@ -240,7 +286,7 @@ pub(crate) fn is_canonical(f: &sys::AudioStreamBasicDescription) -> bool {
 /// Prepare the plugin for `props` (the layout they select, the rate,
 /// the largest block) and size the buffers. [not audio]
 pub(crate) fn prepare<P: AuExport>(inst: &Instance<P>, props: &mut Props) -> OSStatus {
-    let Some(layout) = select::<P>(&props.inputs, props.output) else {
+    let Some(layout) = select::<P>(&props.inputs, &props.outputs) else {
         return sys::kAudioUnitErr_FormatNotSupported;
     };
     let Some(mut proc) = inst.plugin.claim() else {
@@ -325,4 +371,57 @@ pub(crate) unsafe extern "C" fn uninitialize<P: AuExport>(this: *mut c_void) -> 
             sys::noErr
         },
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use stave_core::{Aux, Block, Channels, Info, Layout, Telemetry};
+
+    /// Two stereo pad outs beside the main output, or the main alone.
+    struct Pads;
+    impl stave_core::runtime::Erased for Pads {
+        const INFO: Info = Info {
+            id: "com.stave.test.au-pads",
+            name: "Pads",
+            vendor: "stave tests",
+            ..Info::INSTRUMENT
+        };
+        const LAYOUTS: &'static [Layout] = &[
+            Layout {
+                aux_out: &[
+                    Aux {
+                        name: "Kick",
+                        channels: Channels::Stereo,
+                    },
+                    Aux {
+                        name: "Snare",
+                        channels: Channels::Stereo,
+                    },
+                ],
+                ..Layout::INSTRUMENT
+            },
+            Layout::INSTRUMENT,
+        ];
+        fn new(_: &Telemetry) -> Self {
+            Pads
+        }
+        fn process(&mut self, _: &mut Block<'_>) {}
+    }
+    impl AuExport for Pads {}
+
+    /// An output element per aux output after the main one; the formats
+    /// select the layout whose every output they match.
+    #[test]
+    fn aux_outputs_are_output_elements_the_formats_select_on() {
+        assert_eq!(output_elements::<Pads>(), 3);
+        assert_eq!(Props::new::<Pads>().outputs, [2, 2, 2]);
+        assert_eq!(select::<Pads>(&[], &[2, 2, 2]), Some(0));
+        assert_eq!(select::<Pads>(&[], &[2, 1, 2]), Some(1), "the main alone");
+        assert_eq!(select::<Pads>(&[], &[1, 2, 2]), None);
+        let out = sys::kAudioUnitScope_Output;
+        assert!(channels_allowed::<Pads>(out, 2, 2));
+        assert!(!channels_allowed::<Pads>(out, 2, 1));
+        assert!(!channels_allowed::<Pads>(out, 3, 2), "no third pad");
+    }
 }

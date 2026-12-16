@@ -211,31 +211,55 @@ impl<'a> Process<'a> {
         channels(unsafe { self.0.audio_outputs.as_ref() }?)
     }
 
-    /// Zero every output channel: what a disabled instance plays.
+    /// Output port `port`'s channel pointers (aux outputs from 1, after
+    /// the main output); `None` when the host gave no such port or no
+    /// 32-bit buffers for it.
+    pub(super) fn aux_output(&self, port: usize) -> Option<&'a [*mut f32]> {
+        if port >= self.0.audio_outputs_count as usize || self.0.audio_outputs.is_null() {
+            return None;
+        }
+        // SAFETY: `audio_outputs` holds `audio_outputs_count` buffers.
+        channels(unsafe { &*self.0.audio_outputs.add(port) })
+    }
+
+    /// Every output port's buffer the host passed.
+    fn output_ports(&self) -> &'a mut [sys::ClapAudioBuffer] {
+        if self.0.audio_outputs.is_null() {
+            return &mut [];
+        }
+        // SAFETY: clap.h hands the plugin the outputs to write for the
+        // call; `audio_outputs` holds `audio_outputs_count` buffers, and
+        // callers hold the slice only while no other borrow of one lives.
+        unsafe {
+            core::slice::from_raw_parts_mut(
+                self.0.audio_outputs,
+                self.0.audio_outputs_count as usize,
+            )
+        }
+    }
+
+    /// Zero every channel of every output port: what a disabled instance
+    /// plays.
     pub(super) fn silence_output(&self) {
         let frames = self.frames();
-        for &channel in self.output().unwrap_or(&[]) {
-            if !channel.is_null() {
-                // SAFETY: an output channel is writable for `frames`
-                // (clap.h).
-                unsafe { core::slice::from_raw_parts_mut(channel, frames) }.fill(0.0);
+        for port in self.output_ports() {
+            for &channel in channels(port).unwrap_or(&[]) {
+                if !channel.is_null() {
+                    // SAFETY: an output channel is writable for `frames`
+                    // (clap.h).
+                    unsafe { core::slice::from_raw_parts_mut(channel, frames) }.fill(0.0);
+                }
             }
         }
     }
 
-    /// Flag every channel of the main output constant (silent) or not:
+    /// Flag every channel of every output port constant (silent) or not:
     /// clap.h has the plugin set an output's `constant_mask` each block,
     /// so a block that is not silent clears it.
     pub(super) fn mark_output_constant(&self, constant: bool) {
-        if self.0.audio_outputs_count == 0 {
-            return;
-        }
-        // SAFETY: clap.h hands the plugin the outputs to write for the
-        // call; `audio_outputs` is null or holds `audio_outputs_count`
-        // buffers, and nothing else borrows the first one here.
-        if let Some(bus) = unsafe { self.0.audio_outputs.as_mut() } {
-            bus.constant_mask = match constant {
-                true => (1u64 << bus.channel_count.min(63)).wrapping_sub(1),
+        for port in self.output_ports() {
+            port.constant_mask = match constant {
+                true => (1u64 << port.channel_count.min(63)).wrapping_sub(1),
                 false => 0,
             };
         }
