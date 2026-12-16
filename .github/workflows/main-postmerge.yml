@@ -132,8 +132,8 @@ jobs:
         run: >-
           cargo +"$NIGHTLY" miri nextest run --locked --profile miri
           --partition hash:${{ matrix.shard }}/4
-          -p stave-core -p stave-telemetry -p stave-vst3 -p stave-clap
-          -E 'package(stave-core) | package(stave-telemetry) | binary_id(/::(wrapper|table|diagnostics|negotiation|panic|state_race)_abi$/)'
+          -p stave-core -p stave-telemetry -p stave-vst3 -p stave-clap -p stave-simd
+          -E 'package(stave-core) | package(stave-telemetry) | package(stave-simd) | binary_id(/::(wrapper|table|diagnostics|negotiation|panic|state_race)_abi$/)'
 
   characterise:
     # T1 (DSP.md R17): every circuit's whole matrix against the committed

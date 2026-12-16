@@ -25,6 +25,7 @@ members = [
     "crates/stave-midi",
     "crates/stave-model",
     "crates/stave-raster",
+    "crates/stave-simd",
     "crates/stave-standalone",
     "crates/stave-telemetry",
     "crates/stave-test",
@@ -104,6 +105,7 @@ stave-vst3-sys = { path = "crates/stave-vst3-sys" }
 stave-clap-sys = { path = "crates/stave-clap-sys" }
 stave-telemetry = { path = "crates/stave-telemetry" }
 stave-dsp = { path = "crates/stave-dsp" }
+stave-simd = { path = "crates/stave-simd" }
 stave-test = { path = "crates/stave-test" }
 stave-host = { path = "crates/stave-host" }
 stave-tools = { path = "crates/stave-tools" }

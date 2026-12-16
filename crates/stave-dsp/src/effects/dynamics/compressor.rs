@@ -62,17 +62,25 @@ impl GainComputer {
     /// The gain for a level through the knee, falling `slope` dB per dB
     /// above it: nothing below the knee, the parabola that joins the two
     /// lines inside it.
+    ///
+    /// Both the parabola and the line are computed and one is chosen: a
+    /// level at audio rate crosses the knee's edges many times a cycle,
+    /// and a branch on it is mispredicted about as often (measured: half
+    /// the feed-forward compressor's time). The values are the branches'.
     #[inline]
     fn curve(&self, level_db: f32, slope: f32) -> f32 {
         let over = level_db - self.threshold_db;
         let w = self.knee_db;
-        if 2.0 * over <= -w {
+        let k = over + 0.5 * w;
+        let parabola = slope * k * k / (2.0 * w);
+        let line = slope * over;
+        let below = 2.0 * over <= -w;
+        let inside = (2.0 * over.abs() <= w) & (w > 0.0);
+        let above = if inside { parabola } else { line };
+        if below {
             0.0
-        } else if 2.0 * over.abs() <= w && w > 0.0 {
-            let k = over + 0.5 * w;
-            slope * k * k / (2.0 * w)
         } else {
-            slope * over
+            above
         }
     }
 
@@ -187,7 +195,9 @@ pub struct Compressor {
     topology: Topology,
     attack_ms: f32,
     release_ms: f32,
-    makeup_db: f32,
+    /// The make-up as a gain: `db_to_amp` of the setting, taken when it
+    /// is set (per sample it was a power of ten a sample for a constant).
+    makeup: f32,
     sample_rate: f32,
     attack: f32,
     release: f32,
@@ -204,7 +214,7 @@ impl Compressor {
             topology,
             attack_ms: 10.0,
             release_ms: 100.0,
-            makeup_db: 0.0,
+            makeup: db_to_amp(0.0),
             sample_rate: 48_000.0,
             attack: 1.0,
             release: 1.0,
@@ -235,8 +245,7 @@ impl Compressor {
     }
 
     pub fn set_makeup(&mut self, makeup: Db) {
-        let db = makeup.get();
-        self.makeup_db = db;
+        self.makeup = db_to_amp(makeup.get());
     }
 
     /// The current gain reduction (≥ 0 dB), for a meter.
@@ -267,10 +276,10 @@ impl Compressor {
         } else {
             self.release
         } / loop_gain;
-        self.reduction_db = denormal::flush(self.reduction_db + (target - self.reduction_db) * k);
+        self.reduction_db = denormal::feedback(self.reduction_db + (target - self.reduction_db) * k);
         let y = x * db_to_amp(-self.reduction_db);
         self.last_output = denormal::finite_or_zero(y);
-        y * db_to_amp(self.makeup_db)
+        y * self.makeup
     }
 
     fn update(&mut self) {

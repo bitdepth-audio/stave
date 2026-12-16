@@ -33,6 +33,11 @@ An author depends on one crate, [`stave`](stave), and imports
   API.
 - [`stave_dsp`] — the DSP vocabulary (see [the DSP library](crate::concepts::dsp)).
   It knows nothing of hosts, params or events.
+- `stave-simd` — the hand-written SIMD kernels `stave_dsp` calls where
+  the compiler's own vectorisation leaves a large measured gain: one
+  portable reference and one form per target (SSE2, NEON), bit-identical
+  to it, behind one safe function each. The one place their `unsafe`
+  lives, so `stave_dsp` keeps `forbid(unsafe_code)`.
 - `stave-macros` — `#[derive(Params)]`, `#[derive(Taps)]` and
   `#[derive(Smoothers)]` (proc-macros need a crate of their own).
 - [`stave_telemetry`] — [`Telemetry`](stave_telemetry::Telemetry), the

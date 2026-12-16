@@ -409,7 +409,7 @@ jobs:
           -p stave-core -p stave-dsp -p stave-telemetry -p stave-measure -p stave-macros
           -p stave-ui -p stave-raster -p stave-face -p stave-clap -p stave-clap-sys
           -p stave-vst3 -p stave-vst3-sys -p stave-au -p stave-au-sys -p stave-model
-          -p stave-wav
+          -p stave-wav -p stave-simd
       - if: env.AFFECTED_SCOPE != 'none'
         run: cargo test -p stave-core -p stave-telemetry --test loom --release --locked
         env:

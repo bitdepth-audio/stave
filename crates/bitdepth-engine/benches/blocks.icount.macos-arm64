@@ -1,0 +1,11 @@
+# Instructions per block of each entry in crates/bitdepth-engine/benches/blocks.rs,
+# counted by scripts/icount.sh on macOS on Apple Silicon (the instructions the
+# process retired, least of 5 runs), and the cycles per block beside them
+# (recorded, never gated). Bless on the reference Mac:
+#   ICOUNT_SUITE=blocks scripts/icount.sh bless
+# macOS 27.2.1 · Apple M1 · rustc 1.96.0 · arm64
+session64	510753.13	96522.70
+session64-256	1055605.27	225772.87
+stopped64	147758.50	26435.87
+chain64	59203.83	9897.59
+fanin64	76898.13	14562.66

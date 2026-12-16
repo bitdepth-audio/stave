@@ -111,3 +111,43 @@ fn peak_of_a_buffer_holding_a_nan_or_an_infinity_is_that_value() {
 fn bits(v: &[f32]) -> Vec<u32> {
     v.iter().map(|x| x.to_bits()).collect()
 }
+
+/// The kernels as the schedule runs them, inside its `Level` (x86-64-v3
+/// where the processor has AVX2), and at the baseline: the same bits,
+/// at every length class and offsets 0 to 3.
+#[test]
+fn levels_agree_to_the_bit() {
+    use stave_simd::{Body, Level};
+    struct Kernels<'a> {
+        dst: &'a mut [f32],
+        src: &'a [f32],
+    }
+    impl Body for Kernels<'_> {
+        type Output = f32;
+        #[inline(always)]
+        fn run(self) -> f32 {
+            add(self.dst, self.src);
+            let p = peak(self.dst);
+            gain(self.dst, self.src, -0.71);
+            p.max(peak(self.dst))
+        }
+    }
+    let (wide, base) = (Level::detect(), Level::BASELINE);
+    for (k, &n) in LENS.iter().enumerate() {
+        for offset in 0..4 {
+            let src = signal(n + offset, k as u32 + 30);
+            let start = signal(n + offset, k as u32 + 40);
+            let (mut a, mut b) = (start.clone(), start);
+            let pa = wide.run(Kernels {
+                dst: &mut a[offset..],
+                src: &src[offset..],
+            });
+            let pb = base.run(Kernels {
+                dst: &mut b[offset..],
+                src: &src[offset..],
+            });
+            assert_eq!(bits(&a), bits(&b), "len {n}, offset {offset}");
+            assert_eq!(pa.to_bits(), pb.to_bits(), "len {n}, offset {offset}");
+        }
+    }
+}

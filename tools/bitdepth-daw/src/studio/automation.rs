@@ -61,6 +61,8 @@ impl Studio {
 
     /// Hand the envelopes to the engine, plugin parameters' included.
     pub(super) fn publish(&mut self) {
+        // An envelope drawn on a send that was off: its node first.
+        self.wire_sends();
         self.trace_engine("lanes");
         let tracks = &self.session.tracks;
         if let Some(rig) = self.rig.as_mut() {

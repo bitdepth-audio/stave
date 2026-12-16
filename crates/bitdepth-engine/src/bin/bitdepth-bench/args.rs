@@ -1,6 +1,7 @@
 //! Command-line options.
 
 use crate::graphs::Shape;
+use crate::run::Clock;
 
 /// What to run.
 pub struct Args {
@@ -9,11 +10,18 @@ pub struct Args {
     pub json: bool,
     pub frames: Vec<usize>,
     pub shapes: Vec<Shape>,
-    /// Worker counts for the parallel modes.
+    /// Worker counts: 0 is the serial executor, `n` the parallel one on
+    /// `n` threads.
     pub workers: Vec<usize>,
+    pub clock: Clock,
+    /// Search for headroom instead of running the matrix ([`crate::headroom`]).
+    pub headroom: bool,
 }
 
-const USAGE: &str = "bitdepth-bench [--seconds S] [--json] [--frames 32,64,128] [--graphs wide64,wide128,wide256,deep,skewed,bus,fan,fanwide] [--workers 1,2,4,max]";
+const USAGE: &str = "bitdepth-bench [--headroom] [--seconds S] [--json] [--frames 32,64,128] [--graphs wide64,wide128,wide256,deep,skewed,bus,fan,fanwide,session32,session64,bare32,bare64,beat16] [--workers 0,1,2,4,max] [--clock device|free]
+  --workers 0 is the serial executor; --clock free runs blocks back to back
+  --headroom: per buffer size the most tracks of a loaded session that play --seconds with no
+  late block, and per graph the smallest of --frames it plays at with none";
 
 fn list<T>(v: &str, f: impl Fn(&str) -> Option<T>) -> Vec<T> {
     v.split(',')
@@ -28,7 +36,9 @@ pub fn parse() -> Args {
         json: false,
         frames: vec![32, 64, 128],
         shapes: Shape::ALL.to_vec(),
-        workers: vec![1, 2, 4, max],
+        workers: vec![0, 1, 2, 4, max],
+        clock: Clock::Device,
+        headroom: false,
     };
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {
@@ -39,6 +49,7 @@ pub fn parse() -> Args {
         match flag.as_str() {
             "--seconds" => a.seconds = val().parse().expect("--seconds takes a number"),
             "--json" => a.json = true,
+            "--headroom" => a.headroom = true,
             "--frames" => a.frames = list(&val(), |s| s.parse().ok()),
             "--graphs" => {
                 a.shapes = list(&val(), |s| Shape::ALL.into_iter().find(|g| g.name() == s))
@@ -51,6 +62,13 @@ pub fn parse() -> Args {
                         s.parse().ok()
                     }
                 })
+            }
+            "--clock" => {
+                a.clock = match val().as_str() {
+                    "device" => Clock::Device,
+                    "free" => Clock::Free,
+                    other => panic!("unknown clock {other}\n{USAGE}"),
+                }
             }
             "-h" | "--help" => {
                 println!("{USAGE}");
