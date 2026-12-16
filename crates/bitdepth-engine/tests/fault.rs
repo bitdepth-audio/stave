@@ -212,11 +212,7 @@ fn a_schedule_without_the_faulted_processor_brings_the_sound_back() {
             .unwrap();
         assert_eq!(heard(&mut a, 4), [true, true, true, false], "{exec:?}");
         assert_eq!(h.fault(), Some(Fault::Node(BAD)), "{exec:?}");
-        let note = EventKind::NoteOn {
-            channel: 0,
-            key: 60,
-            velocity: 1.0,
-        };
+        let note = EventKind::note_on(0, 60, 1.0);
         let param = EventKind::Param {
             index: 0,
             value: 1.0,
