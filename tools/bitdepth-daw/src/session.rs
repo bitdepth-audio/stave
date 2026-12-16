@@ -1057,7 +1057,7 @@ mod format_tests {
         });
         let json = serde_json::to_string(&f).unwrap();
         let at: Vec<usize> = [
-            "{\"format\":2,",
+            "{\"format\":3,",
             "\"next\":3,",
             "\"next_clip\":0,",
             "\"transport\":{",
