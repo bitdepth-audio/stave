@@ -87,11 +87,7 @@ fn delivered() -> [Event; 4] {
         Event::new(5, param(4, 0.5)),
         Event::new(
             77,
-            EventKind::NoteOn {
-                channel: 0,
-                key: 61,
-                velocity: 0.9,
-            },
+            EventKind::note_on(0, 61, 0.9),
         ),
     ]
 }
@@ -139,19 +135,11 @@ fn a_full_block_keeps_the_gathered_order_at_each_frame() {
         let note = |frame: u64, kind| Event::new(frame as u32, kind);
         expected.push(note(
             n.on,
-            EventKind::NoteOn {
-                channel: 0,
-                key: n.key,
-                velocity: n.velocity,
-            },
+            EventKind::note_on(0, n.key, n.velocity),
         ));
         expected.push(note(
             n.off,
-            EventKind::NoteOff {
-                channel: 0,
-                key: n.key,
-                velocity: 0.0,
-            },
+            EventKind::note_off(0, n.key, 0.0),
         ));
     }
     expected.sort_by_key(|e| e.frame);
