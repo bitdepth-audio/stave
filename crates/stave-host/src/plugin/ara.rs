@@ -205,7 +205,7 @@ impl AraBinding<'_> {
     ///
     /// # Safety
     /// `controller` must be a live document controller made by this
-    /// instance's factory, and outlive the instance's use (rendering,
+    /// instance's factory, and outlive the instance's use (playback,
     /// state, editor).
     pub unsafe fn bind(
         &self,
@@ -230,7 +230,7 @@ impl AraBinding<'_> {
     }
 }
 
-/// A bound instance's ARA extension: the regions it renders and edits.
+/// A bound instance's ARA extension: the regions it plays and edits.
 /// Valid as long as the instance; its calls belong on the document
 /// controller's thread, and playback-region changes only while the
 /// instance is inactive.
@@ -244,7 +244,7 @@ impl AraExtension {
         unsafe { *self.raw }
     }
 
-    /// Render `region` for playback (the instance must be inactive).
+    /// Have the instance play `region` (the instance must be inactive).
     ///
     /// # Safety
     /// `region` must be a live region of the bound document.
@@ -263,7 +263,7 @@ impl AraExtension {
         true
     }
 
-    /// Audition edits of `region` (editor rendering).
+    /// Audition edits of `region` (the editor's playback).
     ///
     /// # Safety
     /// As [`add_playback_region`](Self::add_playback_region).
