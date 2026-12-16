@@ -511,8 +511,11 @@ mod tests {
                 assert_eq!(by.as_deref(), Some("bitdepth-crash-report"));
                 assert_eq!(report.thread, "audio");
                 assert_eq!(report.message, "index out of bounds");
+                // v0 symbols demangle an inherent method as `<Type>::here`,
+                // legacy ones as `Type::here`: either names the frame.
                 assert!(
-                    report.backtrace.contains("<bitdepth_daw::crash::Caught>::here"),
+                    report.backtrace.contains("<bitdepth_daw::crash::Caught>::here")
+                        || report.backtrace.contains("bitdepth_daw::crash::Caught::here"),
                     "the frames are the panicking thread's, named:\n{}",
                     report.backtrace
                 );

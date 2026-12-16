@@ -20,7 +20,10 @@ ROOT = Path(__file__).resolve().parent.parent
 GLOBAL = ("Cargo.toml", "Cargo.lock", ".cargo/", ".config/", "rust-toolchain")
 # Files a package reads from another package's directory (include_str!):
 # a change there reaches the reader too, though no manifest says so.
-READERS = {"crates/stave-test/spice/": ("stave-dsp",)}
+READERS = {
+    "crates/stave-test/spice/": ("stave-dsp",),
+    "crates/stave-dsp/tests/reference/nam/": ("bloom-mcp",),
+}
 
 
 def run(*cmd):

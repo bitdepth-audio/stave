@@ -252,6 +252,108 @@ pub enum Gesture {
     Page { key: u32, page: u32 },
     /// Open a dropdown of `list` under `anchor` (the control's window).
     Menu { list: MenuList, anchor: Rect },
+    /// Ask the platform's open-file dialog for a file: a click hands the
+    /// request to the view ([`Runtime::take_open`](crate::Runtime::take_open)),
+    /// which shows the dialog and [`deliver`](OpenFile::deliver)s the file
+    /// chosen; a cancelled dialog delivers nothing.
+    Open(OpenFile),
+}
+
+/// What a [`Gesture::Open`] asks for: the dialog's title, the file types
+/// it offers, where the file chosen goes, and the step a stepped
+/// parameter moves to when one is chosen (a source selector to its
+/// "user file" slot), as an edit the host sees like any other.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OpenFile {
+    /// The dialog's title ("Load impulse response").
+    pub title: &'static str,
+    /// The extensions offered, lowercase, without the dot (`["wav",
+    /// "aif", "aiff"]`); empty offers every file.
+    pub extensions: &'static [&'static str],
+    /// Called once with the file chosen, off the audio thread: on the
+    /// view's thread on macOS and Windows, on a helper thread on Linux
+    /// (where the dialog is a separate program).
+    pub chosen: Chosen,
+    /// Set to this step, through the controller, after a file is chosen.
+    pub select: Option<(Bind, u32)>,
+}
+
+impl OpenFile {
+    /// A request for `title`, offering `extensions`, sending the file to
+    /// `chosen`.
+    pub fn new(
+        title: &'static str,
+        extensions: &'static [&'static str],
+        chosen: impl Fn(std::path::PathBuf) + Send + Sync + 'static,
+    ) -> Self {
+        OpenFile {
+            title,
+            extensions,
+            chosen: Chosen(Arc::new(chosen)),
+            select: None,
+        }
+    }
+
+    /// A chosen file also moves `bind` (a stepped parameter) to `step`.
+    pub fn selecting(mut self, bind: Bind, step: u32) -> Self {
+        self.select = Some((bind, step));
+        self
+    }
+
+    /// Whether `path` has one of the extensions offered (any, when none
+    /// are named); case-insensitive.
+    pub fn accepts(&self, path: &std::path::Path) -> bool {
+        if self.extensions.is_empty() {
+            return true;
+        }
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(str::to_ascii_lowercase);
+        ext.is_some_and(|e| self.extensions.contains(&e.as_str()))
+    }
+
+    /// Hand `path` to [`chosen`](Self::chosen) alone.
+    pub fn choose(&self, path: std::path::PathBuf) {
+        (self.chosen.0)(path);
+    }
+
+    /// What a view does with the file its dialog returned: refuse a type
+    /// the request does not offer (false), else hand it to
+    /// [`chosen`](Self::chosen) and then make the [`select`](Self::select)
+    /// edit, bracketed, through `controller`.
+    pub fn deliver(&self, path: std::path::PathBuf, controller: &dyn Controller) -> bool {
+        if !self.accepts(&path) {
+            return false;
+        }
+        self.choose(path);
+        if let Some((bind, step)) = self.select {
+            let n = controller.steps(bind.id);
+            controller.begin(bind.id);
+            controller.set(bind.id, stave_core::Normalized::new(step_value(step, n)));
+            controller.end(bind.id);
+        }
+        true
+    }
+}
+
+/// Where an [`OpenFile`]'s file goes. Every `Chosen` compares equal: a
+/// request is known by its title, types and selection (a face built
+/// again over the same parameters makes new closures for the same
+/// requests, and must grab the same).
+#[derive(Clone)]
+pub struct Chosen(pub Arc<dyn Fn(std::path::PathBuf) + Send + Sync>);
+
+impl PartialEq for Chosen {
+    fn eq(&self, _other: &Self) -> bool {
+        true
+    }
+}
+
+impl core::fmt::Debug for Chosen {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("Chosen(..)")
+    }
 }
 
 /// What a dropdown lists.
@@ -288,11 +390,18 @@ impl Gesture {
             | Gesture::Momentary { bind } => std::vec![*bind],
             Gesture::Pad { x, y, .. } => std::vec![*x, *y],
             Gesture::Nudge { bind, .. } => std::vec![*bind],
+            Gesture::Open(OpenFile {
+                select: Some((bind, _)),
+                ..
+            }) => std::vec![*bind],
             Gesture::Menu {
                 list: MenuList::Steps(bind) | MenuList::Named(bind, _),
                 ..
             } => std::vec![*bind],
-            Gesture::Preset { .. } | Gesture::Page { .. } | Gesture::Menu { .. } => Vec::new(),
+            Gesture::Preset { .. }
+            | Gesture::Page { .. }
+            | Gesture::Menu { .. }
+            | Gesture::Open(_) => Vec::new(),
         }
     }
 }
