@@ -186,7 +186,14 @@ impl Studio {
         let mut applied = false;
         for (uid, bytes) in std::mem::take(&mut self.plugin_states) {
             match host.plugin_mut(uid) {
-                Some(p) => match p.control.load_state(&bytes) {
+                // Laid over the plugin's current state, so its knobs keep
+                // their values (a chunk that never mentions a knob resets it).
+                Some(p) => match p
+                    .control
+                    .save_state()
+                    .map(|current| replica::over(&current, &bytes))
+                    .and_then(|merged| p.control.load_state(&merged))
+                {
                     Ok(()) => applied = true,
                     Err(e) => self.notices.fail(super::notice::Domain::Plugin, format!("the plugin did not take the file: {e}")),
                 },

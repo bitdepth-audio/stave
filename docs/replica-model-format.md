@@ -225,19 +225,24 @@ ir=/any/path/Cab.wav
 
 An empty value unloads that slot; a line left out leaves it as it is.
 A host loads any `.nam`, `.replica.json` or `.wav` it chooses by handing
-Replica (VST3 `setState`, CLAP `state.load`) a stave state chunk whose
-only section is that text, little-endian:
+Replica (VST3 `setState`, CLAP `state.load`) its current state (from
+`getState`) with the extra state replaced by that text, little-endian:
 
 ```text
-"STVE" | u32 1 (format) | u32 1 (state version)
+"STVE" | u32 1 (format) | u32 state version (the current chunk's)
+u32 1 (PARAMS) | u32 byte length | the current knob values, unchanged
 u32 2 (EXTRA) | u32 byte length | the text
 u32 0 | u32 0 (end)
 ```
 
-With no PARAMS section every knob keeps its value. The file is read and
+The PARAMS section is what keeps the knobs: stave gives a parameter a
+chunk never mentions its default (exact state for presets and undo), so
+a chunk with the text alone resets every knob, which is right only for
+a Replica just added. The file is read and
 built on Replica's loader thread and handed to the audio thread through
 its lock-free exchange, crossfaded, exactly like a choice on the face;
 the next `getState` returns the whole state with the new path. Bloom
 (tools/bitdepth-daw, `models/replica.rs`) adds Replica this way when a
-model is dropped on a track; Replica's own `host_chunk` builds the same
-bytes. States saved before this section was written load unchanged.
+model is dropped on a track, and lays the text over an existing
+Replica's state when one is already there; Replica's own `host_chunk`
+builds the same bytes. States saved before this section was written load unchanged.
