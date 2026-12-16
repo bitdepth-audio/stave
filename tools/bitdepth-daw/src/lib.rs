@@ -10,6 +10,8 @@ pub mod about;
 mod alloc_guard;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod api;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod api_notes;
 pub mod app;
 pub mod ara;
 pub mod arrange;

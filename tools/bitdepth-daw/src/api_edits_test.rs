@@ -120,7 +120,12 @@ fn a_value_that_cannot_be_read_is_a_bad_request_and_changes_nothing() {
         ("/api/plugin", "uid=seven&op=bypass"),
         ("/api/knob", "cc=20&uid=7&index=0&lo=low"),
         ("/api/midi", "track=1&start=0&beats=4&notes=0:1:60:loud"),
-        ("/api/midi", "track=1&start=0&beats=4&notes=0:1:60:0.8:9"),
+        // A fifth field is the tuning (semitones); a sixth is too many.
+        (
+            "/api/midi",
+            "track=1&start=0&beats=4&notes=0:1:60:0.8:sharp",
+        ),
+        ("/api/midi", "track=1&start=0&beats=4&notes=0:1:60:0.8:0:9"),
         ("/api/automation-arm", ""),
         ("/api/automation-arm", "on=1"),
         ("/api/project/recover", ""),
