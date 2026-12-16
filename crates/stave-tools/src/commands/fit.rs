@@ -332,7 +332,7 @@ fn measure(
             None,
             format!("measuring {name} at {rate} Hz (0 dB = its knee, {knee:.3e} V peak)"),
         );
-        let m = capture.run(factor, move || {
+        let m = capture.run(factor, stave_measure::par::threads(), move || {
             let mut c = stave_test::characterise::model::circuit(&deck, &plan_input, rate);
             Box::new(move |x| c.tick_f64(x))
         });
@@ -421,6 +421,7 @@ pub fn fit(input: &Input, cx: &mut Context<'_>) -> Result<Outcome, CommandError>
                 max_order,
                 tolerance_db: 0.1,
             },
+            threads: stave_measure::par::threads(),
             ..hammerstein::Options::default()
         };
         let f = hammerstein::fit(
@@ -460,6 +461,7 @@ pub fn fit(input: &Input, cx: &mut Context<'_>) -> Result<Outcome, CommandError>
             },
             max_order,
             knots: input.integer("knots").unwrap_or(24) as usize,
+            threads: stave_measure::par::threads(),
             ..wh::Options::default()
         };
         let f = wh::fit(&m.records, &options)

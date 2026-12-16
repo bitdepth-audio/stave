@@ -4,11 +4,10 @@
 //! thread replaces the whole list with [`LaneWriter::publish`]; the audio
 //! thread evaluates it per sample with [`LaneReader::render`], or through
 //! [`Automated`] inside a processor. The two ends share a lock-free
-//! triple buffer of preallocated slots: neither side waits, the reader
+//! [triple buffer](crate::triple) of preallocated slots: neither side waits, the reader
 //! never allocates, and it always sees one whole list.
 
 mod automated;
-mod buffer;
 mod cursor;
 mod error;
 mod lane;

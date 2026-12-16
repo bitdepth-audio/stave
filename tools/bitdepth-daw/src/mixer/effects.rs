@@ -21,7 +21,7 @@ impl Mixer {
             ui.centered_and_justified(|ui| ui.label("Select a track to edit its effects."));
             return;
         };
-        let editable = track.frozen.is_none() && s.busy != studio::RENDERING;
+        let editable = track.frozen.is_none() && !s.activity.is_rendering();
         ui.push_id((&s.folder, track.id, "effects"), |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().interact_size.y = 22.0;
@@ -117,7 +117,7 @@ impl Mixer {
                 return;
             };
             ui.horizontal(|ui| {
-                ui.label(RichText::new(&ins.name).strong().size(16.0));
+                ui.label(RichText::new(&ins.name).strong().size(DEVICE));
                 if !ins.vendor.is_empty() {
                     ui.label(RichText::new(&ins.vendor).small().color(DIM));
                 }
@@ -297,7 +297,7 @@ fn arrow(ui: &mut egui::Ui) {
     ui.painter().arrow(
         end - Vec2::new(10.0, 0.0),
         Vec2::new(10.0, 0.0),
-        Stroke::new(1.0, DIM),
+        Stroke::new(1.0_f32, DIM),
     );
 }
 
@@ -314,7 +314,7 @@ fn block(label: &str, selected: bool, ink: Color32) -> Button<'_> {
         RAISE
     })
     .stroke(Stroke::new(
-        1.0,
+        1.0_f32,
         if selected {
             TEAL.gamma_multiply(0.7)
         } else {
@@ -328,7 +328,7 @@ fn parameter(ui: &mut egui::Ui, p: &InsertParameter, editable: bool) -> Option<f
     let width = ui.available_width();
     ui.spacing_mut().item_spacing.y = 1.0;
     ui.add(egui::Label::new(RichText::new(&p.name).color(DIM)).truncate(true));
-    ui.add(egui::Label::new(RichText::new(&p.display).monospace().size(14.0)).truncate(true));
+    ui.add(egui::Label::new(RichText::new(&p.display).monospace().size(VALUE)).truncate(true));
     ui.spacing_mut().slider_width = (width - 5.0).max(24.0);
     let mut value = p.value;
     let mut slider = egui::Slider::new(&mut value, 0.0..=1.0)

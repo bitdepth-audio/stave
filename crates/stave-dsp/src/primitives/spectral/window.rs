@@ -2,6 +2,7 @@
 //! them symmetric ([`Window::symmetric`]), the STFT periodic
 //! ([`Window::periodic`]).
 
+use crate::kernel::sinc;
 use crate::units::Db;
 
 /// A window (taper): the weights that fade a finite stretch of signal or
@@ -76,12 +77,9 @@ impl Window {
             Window::Rectangular => 1.0,
             Window::Hann => 0.5 - 0.5 * c(1.0),
             Window::Hamming => 0.54 - 0.46 * c(1.0),
-            Window::Blackman => 0.42 - 0.5 * c(1.0) + 0.08 * c(2.0),
+            Window::Blackman => sinc::blackman(k, m),
             Window::SqrtHann => (0.5 - 0.5 * c(1.0)).max(0.0).sqrt(),
-            Window::Kaiser { beta } => {
-                let r = k / m;
-                bessel_i0(beta * (1.0 - r * r).max(0.0).sqrt()) * (1.0 / bessel_i0(beta))
-            }
+            Window::Kaiser { beta } => sinc::kaiser(beta, k, m),
         }
     }
 
@@ -98,25 +96,6 @@ impl Window {
     pub fn periodic(self, len: usize) -> Vec<f64> {
         let m = len as f64 / 2.0;
         (0..len).map(|n| self.at(n as f64 - m, m)).collect()
-    }
-}
-
-/// The zeroth-order modified Bessel function of the first kind, by its
-/// power series (summed until a term is below `1e-14` of the sum; fast
-/// for the β of audio filters). The same series as the oversampler's
-/// half-band design, term for term.
-pub(crate) fn bessel_i0(x: f64) -> f64 {
-    let mut sum = 1.0f64;
-    let mut term = 1.0f64;
-    let half = 0.5 * x;
-    let mut k = 1.0f64;
-    loop {
-        term *= (half / k) * (half / k);
-        sum += term;
-        if term < sum * 1e-14 {
-            return sum;
-        }
-        k += 1.0;
     }
 }
 
@@ -147,13 +126,5 @@ mod tests {
             }
         }
         assert_eq!(Window::Hann.symmetric(1), vec![1.0]);
-    }
-
-    #[test]
-    fn bessel_i0_matches_its_table_values() {
-        // I0(1) and I0(5) to 16 digits (mpmath).
-        assert!((bessel_i0(0.0) - 1.0).abs() < 1e-15);
-        assert!((bessel_i0(1.0) - 1.266_065_877_752_008).abs() < 1e-13);
-        assert!((bessel_i0(5.0) / 27.239_871_823_604_44 - 1.0).abs() < 1e-13);
     }
 }

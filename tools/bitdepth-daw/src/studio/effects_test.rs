@@ -66,7 +66,7 @@ fn effects_edit_live_audio_switch_tracks_and_restore_scenes_after_reopen() {
     let st = open_studio(&dir);
     let guitar = new_track(&st, Kind::Audio);
     let fx_return = new_track(&st, Kind::Return);
-    rename(&st, guitar, "Guitar");
+    rename(&st, guitar, "Guitar").unwrap();
     import(&st, &source, Some(guitar), 0.0).unwrap();
     select(&st, guitar);
     let catalog = installed(&st);
@@ -194,8 +194,7 @@ fn effects_edit_live_audio_switch_tracks_and_restore_scenes_after_reopen() {
             .plugins
             .get()
             .unwrap()
-            .loaded
-            .get_mut(&return_insert)
+            .plugin_mut(return_insert)
             .unwrap()
             .control;
         let id = control.params()[return_mix as usize].id.0;

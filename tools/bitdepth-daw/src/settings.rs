@@ -4,18 +4,58 @@
 //! Connections, which finds what is plugged in and turns an outboard loop
 //! into hardware FX on a return track.
 
+use std::sync::{mpsc, Arc};
+
 use eframe::egui::{self, RichText};
 
 use crate::prefs::{IoSetup, Port};
 use crate::studio::{self, Shared, Snapshot};
 use crate::theme::*;
 
-#[derive(Default)]
+/// Device names for the pickers: the inputs, the outputs.
+type Names = (Vec<String>, Vec<String>);
+
 pub struct Settings {
     pub open: bool,
-    /// Device names for the pickers (refreshed when the window opens).
+    /// Device names for the pickers (refreshed in the background when the window opens).
     inputs: Vec<String>,
     outputs: Vec<String>,
+    pending_devices: Option<mpsc::Receiver<Names>>,
+    /// Lists the devices: the system's, which can be slow or blocked.
+    lister: Arc<dyn Fn() -> Names + Send + Sync>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            open: false,
+            inputs: Vec::new(),
+            outputs: Vec::new(),
+            pending_devices: None,
+            lister: Arc::new(system_devices),
+        }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn system_devices() -> Names {
+    let list = bitdepth_coreaudio::devices().unwrap_or_default();
+    let named = |has: fn(&bitdepth_coreaudio::DeviceInfo) -> bool| {
+        let with = list.iter().filter(|d| has(d));
+        with.map(|d| d.name.clone()).collect()
+    };
+    (
+        named(|d| d.input_channels > 0),
+        named(|d| d.output_channels > 0),
+    )
+}
+
+#[cfg(target_arch = "wasm32")]
+fn system_devices() -> Names {
+    (
+        vec!["Web Audio Input".into()],
+        vec!["Web Audio Output".into()],
+    )
 }
 
 fn short(s: &str) -> String {
@@ -50,21 +90,39 @@ fn channel_choices(n: usize) -> Vec<Vec<usize>> {
 }
 
 impl Settings {
-    /// Open or close; opening re-reads the device list.
+    /// Open or close; opening refreshes the device list on a background thread
+    /// so a slow or blocked CoreAudio HAL call never freezes the UI thread.
     pub fn toggle(&mut self) {
         self.open = !self.open;
         if self.open {
-            let list = bitdepth_coreaudio::devices().unwrap_or_default();
-            self.inputs = list
-                .iter()
-                .filter(|d| d.input_channels > 0)
-                .map(|d| d.name.clone())
-                .collect();
-            self.outputs = list
-                .iter()
-                .filter(|d| d.output_channels > 0)
-                .map(|d| d.name.clone())
-                .collect();
+            let (tx, rx) = mpsc::channel();
+            self.pending_devices = Some(rx);
+            let list = self.lister.clone();
+            #[cfg(not(target_arch = "wasm32"))]
+            std::thread::Builder::new()
+                .name("bitdepth-list-devices".into())
+                .spawn(move || tx.send(list()))
+                .ok();
+            // The browser has no threads, and nothing to wait for.
+            #[cfg(target_arch = "wasm32")]
+            let _ = tx.send(list());
+        }
+    }
+
+    fn poll_devices(&mut self) {
+        let Some(rx) = &self.pending_devices else {
+            return;
+        };
+        match rx.try_recv() {
+            Ok((inputs, outputs)) => {
+                self.inputs = inputs;
+                self.outputs = outputs;
+                self.pending_devices = None;
+            }
+            Err(mpsc::TryRecvError::Disconnected) => {
+                self.pending_devices = None;
+            }
+            Err(mpsc::TryRecvError::Empty) => {}
         }
     }
 
@@ -77,6 +135,10 @@ impl Settings {
         api: &str,
         updates: &crate::update::Updates,
     ) -> Option<String> {
+        self.poll_devices();
+        if self.pending_devices.is_some() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(50));
+        }
         let mut open = self.open;
         let mut result: Option<Result<(), String>> = None;
         egui::Window::new("Audio")
@@ -297,7 +359,7 @@ fn scan(ui: &mut egui::Ui, s: &Snapshot, st: &Shared) -> Option<Result<(), Strin
     let mut result = None;
     ui.horizontal(|ui| {
         let running = s.scan.as_ref().is_some_and(|r| r.running);
-        if ui.add_enabled(!running && s.busy.is_empty(), egui::Button::new("Detect connections")).on_hover_text("Measures every input, then plays a short quiet tone out of each pair of line outputs (never Main) to find outboard gear").clicked() {
+        if ui.add_enabled(!running && s.activity.is_idle(), egui::Button::new("Detect connections")).on_hover_text("Measures every input, then plays a short quiet tone out of each pair of line outputs (never Main) to find outboard gear").clicked() {
             result = Some(studio::start_scan(st));
         }
         if let Some(r) = s.scan.as_ref().filter(|r| r.running) {
@@ -357,4 +419,43 @@ fn scan(ui: &mut egui::Ui, s: &Snapshot, st: &Shared) -> Option<Result<(), Strin
         }
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Mutex;
+
+    /// Listing can take as long as the audio system likes: `toggle` must
+    /// not do it on the window's thread, nor wait for it.
+    #[test]
+    fn toggle_returns_while_the_devices_are_still_being_listed() {
+        let window = std::thread::current().id();
+        let (release, held) = mpsc::channel::<()>();
+        let held = Mutex::new(held);
+        let mut settings = Settings {
+            lister: Arc::new(move || {
+                assert_ne!(
+                    std::thread::current().id(),
+                    window,
+                    "the devices are listed on the window's thread"
+                );
+                let _ = held.lock().unwrap().recv();
+                (vec!["In 1".into()], vec!["Out 1".into()])
+            }),
+            ..Settings::default()
+        };
+        settings.toggle();
+        assert!(settings.open);
+        settings.poll_devices();
+        assert!(settings.pending_devices.is_some(), "still listing");
+        assert!(settings.inputs.is_empty() && settings.outputs.is_empty());
+        release.send(()).unwrap();
+        while settings.pending_devices.is_some() {
+            settings.poll_devices();
+            std::thread::yield_now();
+        }
+        assert_eq!(settings.inputs, vec!["In 1"]);
+        assert_eq!(settings.outputs, vec!["Out 1"]);
+    }
 }

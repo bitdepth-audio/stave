@@ -4,9 +4,9 @@
 # master), optionally with playback tracks, across buffer sizes and
 # executor modes. One line per run; see crates/bitdepth-engine/examples/stress.
 #
-#   scripts/bitdepth-stress.sh                       # 100 tracks, 64 and 32 frames, all modes, 20 s each
+#   scripts/bitdepth-stress.sh                       # 100 tracks, 64 and 32 frames, serial and parallel, 20 s each
 #   TRACKS=200 PLAY=50 STAGES=8 DURATION=60 scripts/bitdepth-stress.sh
-#   FRAMES="32" MODES="spin-yield park" WORKERS=4 scripts/bitdepth-stress.sh
+#   FRAMES="32" MODES="parallel" WORKERS=4 scripts/bitdepth-stress.sh
 #
 # Output is silent (monitor gain 0); recordings go to $OUT (default a temp dir, cleared per run).
 set -euo pipefail
@@ -17,7 +17,7 @@ PLAY=${PLAY:-0}
 STAGES=${STAGES:-4}
 SECONDS_EACH=${DURATION:-20}
 FRAMES=${FRAMES:-"64 32"}
-MODES=${MODES:-"serial spin spin-yield hybrid park"}
+MODES=${MODES:-"serial parallel"}
 WORKERS=${WORKERS:-4}
 OUT=${OUT:-"${TMPDIR:-/tmp}/bitdepth-stress"}
 

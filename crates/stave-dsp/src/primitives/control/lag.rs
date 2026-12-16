@@ -62,13 +62,20 @@ impl Stage for Lag {
     #[inline]
     fn tick(&mut self, x: f32) -> f32 {
         let c = if x > self.y { self.rise } else { self.fall };
-        self.y = crate::kernel::denormal::flush(self.y + (x - self.y) * c);
+        self.y = crate::kernel::denormal::feedback(self.y + (x - self.y) * c);
         self.y
     }
     /// The slower of the two directions, to −120 dB.
     fn tail(&self) -> Tail {
         let slow = self.rise.min(self.fall);
         Tail::from_pole(f64::from(1.0 - slow))
+    }
+}
+
+impl Lag {
+    /// The fall alone, to −120 dB: the release of an envelope.
+    pub(crate) fn fall_tail(&self) -> Tail {
+        Tail::from_pole(f64::from(1.0 - self.fall))
     }
 }
 

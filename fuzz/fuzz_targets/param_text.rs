@@ -10,7 +10,9 @@ use stave_core::params::Unit;
 fuzz_target!(|input: (u8, i16, &str)| {
     let (kind, n, text) = input;
     let unit = match kind % 8 {
-        0 => Unit::Plain { decimals: (n.unsigned_abs() % 7) as u8 },
+        0 => Unit::Plain {
+            decimals: (n.unsigned_abs() % 7) as u8,
+        },
         1 => Unit::Db,
         2 => Unit::DbFloor(n.clamp(-200, 0)),
         3 => Unit::Hz,

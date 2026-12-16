@@ -94,7 +94,7 @@ impl FreqPlot {
             let x = self.pos(hz, self.min_db).x;
             painter.line_segment(
                 [Pos2::new(x, self.rect.min.y), Pos2::new(x, self.rect.max.y)],
-                Stroke::new(0.4, Color32::from_gray(38)),
+                Stroke::new(0.4_f32, Color32::from_gray(38)),
             );
             painter.text(
                 Pos2::new(x, self.rect.max.y + 3.0),
@@ -111,7 +111,7 @@ impl FreqPlot {
             painter.line_segment(
                 [Pos2::new(self.rect.min.x, y), Pos2::new(self.rect.max.x, y)],
                 Stroke::new(
-                    if zero { 0.9 } else { 0.3 },
+                    if zero { 0.9 } else { 0.3_f32 },
                     Color32::from_gray(if zero { 95 } else { 30 }),
                 ),
             );
@@ -158,7 +158,7 @@ impl FreqPlot {
                 Pos2::new(p.x, self.rect.min.y),
                 Pos2::new(p.x, self.rect.max.y),
             ],
-            Stroke::new(0.5, Color32::from_rgba_unmultiplied(255, 255, 255, 80)),
+            Stroke::new(0.5_f32, Color32::from_rgba_unmultiplied(255, 255, 255, 80)),
         );
         painter.circle_filled(p, 4.0, color);
         let text = if hz >= 1000.0 {

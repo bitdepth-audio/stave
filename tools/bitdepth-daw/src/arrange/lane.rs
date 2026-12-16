@@ -14,13 +14,14 @@
 //! Every edit replaces the envelope in the studio, which saves it and
 //! hands it to the engine.
 
-use eframe::egui::{self, pos2, Align2, FontId, Rect, Sense, Shape, Stroke};
+use eframe::egui::{self, pos2, Align2, Rect, Sense, Shape, Stroke};
 
 use super::view::View;
 use crate::automation::{Bp, Envelope, Param};
 use crate::session::Track;
 use crate::studio::{self, Shared, Snapshot};
 use crate::theme::*;
+use crate::widgets::rule;
 
 const PAD: f32 = 6.0;
 /// Pick distance for a breakpoint, px.
@@ -84,6 +85,17 @@ impl LaneEdit {
             .unwrap_or_else(|| Envelope::new(param));
         let mut pts = env.points.clone();
         let key = (t.id, param);
+        // A drag ends on any release (its lane may have scrolled away, where
+        // its own widget no longer reports one) or Escape; a selection never
+        // names breakpoints the envelope no longer has (an undo, the API).
+        if self.drag.is_some()
+            && ui.input(|i| i.pointer.any_released() || i.key_pressed(egui::Key::Escape))
+        {
+            self.drag = None;
+        }
+        if self.focus == Some(key) {
+            self.selected.retain(|&i| i < pts.len());
+        }
         let resp = ui.interact(
             rect,
             ui.id().with(("lane", t.id, param)),
@@ -234,7 +246,7 @@ impl LaneEdit {
                 .drag
                 .is_some()
                 .then(|| studio::gesture((t.id, param, "lane")));
-            studio::set_envelope(st, t.id, param, pts.clone(), gesture);
+            let _ = studio::set_envelope(st, t.id, param, pts.clone(), gesture);
         }
         let marquee = match (&self.drag, pointer) {
             (Some(Drag::Marquee { from }), Some(p)) => Some(Rect::from_two_pos(*from, p)),
@@ -254,7 +266,7 @@ impl LaneEdit {
         );
         if let Some(m) = marquee {
             ui.painter_at(rect)
-                .rect_stroke(m, 0.0, Stroke::new(1.0, FG.gamma_multiply(0.6)));
+                .rect_stroke(m, 0.0, Stroke::new(1.0_f32, FG.gamma_multiply(0.6)));
         }
         used
     }
@@ -294,7 +306,7 @@ impl LaneEdit {
         for i in sel.into_iter().rev().filter(|i| *i < n) {
             pts.remove(i);
         }
-        studio::set_envelope(st, track, param, pts, None);
+        let _ = studio::set_envelope(st, track, param, pts, None);
     }
 
     /// Copy the selected breakpoints.
@@ -339,7 +351,7 @@ impl LaneEdit {
         }));
         out.sort_by(|a, b| a.beat.total_cmp(&b.beat));
         self.selected.clear();
-        studio::set_envelope(st, track, param, out, None);
+        let _ = studio::set_envelope(st, track, param, out, None);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -355,17 +367,14 @@ impl LaneEdit {
     ) {
         let p = ui.painter_at(rect);
         p.rect_filled(rect, 0.0, RAISE.gamma_multiply(0.35));
-        p.line_segment(
-            [rect.left_bottom(), rect.right_bottom()],
-            Stroke::new(1.0, LINE),
-        );
+        rule(&p, rect.left_bottom(), rect.right_bottom());
         let col = if env.enabled { RED } else { DIM };
         if env.points.is_empty() {
             // No automation yet: the parameter's value, dashed.
             let y = y_of(rect, t.manual(param));
             p.extend(Shape::dashed_line(
                 &[pos2(rect.left(), y), pos2(rect.right(), y)],
-                Stroke::new(1.0, DIM),
+                Stroke::new(1.0_f32, DIM),
                 4.0,
                 4.0,
             ));
@@ -380,7 +389,7 @@ impl LaneEdit {
                 )
             })
             .collect();
-        p.add(Shape::line(line, Stroke::new(1.5, col)));
+        p.add(Shape::line(line, Stroke::new(1.5_f32, col)));
         let focused = self.focus == Some((t.id, param));
         for (i, b) in env.points.iter().enumerate() {
             let c = pos2(view.x_of_beat(b.beat), y_of(rect, b.value));
@@ -388,7 +397,7 @@ impl LaneEdit {
                 p.circle_filled(c, 4.0, FG);
             } else {
                 p.circle_filled(c, 3.5, GROUND);
-                p.circle_stroke(c, 3.5, Stroke::new(1.5, col));
+                p.circle_stroke(c, 3.5, Stroke::new(1.5_f32, col));
             }
         }
         // While editing, the value under the pointer.
@@ -398,7 +407,7 @@ impl LaneEdit {
                 pt + egui::vec2(10.0, -10.0),
                 Align2::LEFT_BOTTOM,
                 param.display(v),
-                FontId::monospace(10.5),
+                mono(SMALL),
                 FG,
             );
         }

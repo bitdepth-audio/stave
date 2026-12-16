@@ -13,6 +13,7 @@
 //!   - `face`           drive a face as a person would (`FaceDriver`), its laws
 //!   - `instance`       the harness as a stave-host `Instance` (T1)
 //!   - `image`          golden pictures: compare a canvas within a tolerance
+//!   - `library`        every catalogued stage as one list, for a law or a sweep over all of them (DSP.md R6)
 //!   - `no_alloc`       no allocation on the audio thread
 //!   - `perf`           the perf check against a plugin's CPU budget
 //!   - `reference`      a model against ngspice, a solved reference or a datasheet curve, within a budget
@@ -31,6 +32,7 @@ pub mod golden;
 pub mod harness;
 pub mod image;
 pub mod instance;
+pub mod library;
 pub mod linked;
 pub mod no_alloc;
 pub mod perf;
@@ -51,21 +53,6 @@ pub use stave as __stave;
 #[doc(hidden)]
 pub use stave_host as __host;
 
-/// The threads a test's data-parallel work may use: `RAYON_NUM_THREADS`,
-/// else `STAVE_OFFLOAD_JOBS` (a build host's per-job share), else the
-/// machine's parallelism — what a design study's `Bench::threads` takes.
-pub fn threads() -> usize {
-    ["RAYON_NUM_THREADS", "STAVE_OFFLOAD_JOBS"]
-        .iter()
-        .find_map(|k| {
-            std::env::var(k)
-                .ok()?
-                .parse::<usize>()
-                .ok()
-                .filter(|&n| n > 0)
-        })
-        .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get()))
-}
 pub use stability::{
     assert_no_pump, energy_trend, resonant_tone, StabilityConfig, StabilityReport,
 };

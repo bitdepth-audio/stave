@@ -441,49 +441,6 @@ impl Netlist {
         self.elements.iter().find(|e| e.name == name)
     }
 
-    /// The same netlist with every device's capacitance taken out: junction
-    /// depletion and transit-time charge, a MOSFET's overlaps, a tube's
-    /// interelectrode capacitors (DSP.md R11) — the cards' static part.
-    /// Capacitor elements stay.
-    pub fn without_charge(&self) -> Self {
-        use crate::circuit::devices::{pentode, triode};
-        let mut out = self.clone();
-        for e in &mut out.elements {
-            match &mut e.kind {
-                ElementKind::Diode { diode, .. } => {
-                    diode.capacitance.zero_bias_farads = 0.0;
-                    diode.transit_seconds = 0.0;
-                }
-                ElementKind::Bjt { bjt, .. } => *bjt = bjt.without_charge(),
-                ElementKind::Jfet { jfet, .. } => {
-                    jfet.gate_source_capacitance.zero_bias_farads = 0.0;
-                    jfet.gate_drain_capacitance.zero_bias_farads = 0.0;
-                }
-                ElementKind::Mosfet { mosfet, .. } => {
-                    mosfet.gate_source_overlap_farads = 0.0;
-                    mosfet.gate_drain_overlap_farads = 0.0;
-                    mosfet.gate_bulk_overlap_farads = 0.0;
-                    mosfet.bulk_drain_capacitance.zero_bias_farads = 0.0;
-                    mosfet.bulk_source_capacitance.zero_bias_farads = 0.0;
-                }
-                ElementKind::Triode { capacitances, .. } => {
-                    *capacitances = triode::Interelectrode::NONE
-                }
-                ElementKind::Pentode { capacitances, .. } => {
-                    *capacitances = pentode::Interelectrode::NONE
-                }
-                _ => {}
-            }
-        }
-        out
-    }
-
-    /// True when some device stores charge ([`without_charge`](Self::without_charge)
-    /// would change it).
-    pub fn stores_charge(&self) -> bool {
-        self.without_charge() != *self
-    }
-
     /// Take the named element out (its nodes stay), returning it.
     pub fn remove(&mut self, name: &str) -> Option<Element> {
         let name = name.to_ascii_lowercase();

@@ -3,6 +3,8 @@
 //! plugin on a mono track hears the one channel on both inputs and is
 //! averaged back down.
 
+use std::mem::MaybeUninit;
+
 /// Most channels a plugin bus may have here.
 pub const MAX_CHANNELS: usize = 32;
 
@@ -40,18 +42,57 @@ impl Channels {
         let n = end - start;
         let plugin_ins = self.ins.len();
         let discrete = self.discrete_outputs && plugin_outs > 2;
-        if discrete && plugin_ins == 0 && out.len() == plugin_outs {
+        if discrete && plugin_ins == 0 && plugin_outs <= MAX_CHANNELS && out.len() == plugin_outs {
             // The normal multi-output instrument writes directly into the
             // graph's distinct channel buffers. No mixing or scratch copies.
-            let mut channels = out.iter_mut();
-            let mut direct: [&mut [f32]; MAX_CHANNELS] = std::array::from_fn(|_| {
-                channels.next().map_or(&mut [][..], |channel| {
-                    let dst = &mut channel[start..end];
-                    dst.fill(0.0);
-                    dst
-                })
-            });
-            run(&[], &mut direct[..plugin_outs]);
+            let mut direct: [MaybeUninit<&mut [f32]>; MAX_CHANNELS] =
+                [const { MaybeUninit::uninit() }; MAX_CHANNELS];
+            for (c, channel) in out.iter_mut().take(plugin_outs).enumerate() {
+                let dst = &mut channel[start..end];
+                dst.fill(0.0);
+                direct[c].write(dst);
+            }
+            // SAFETY: `0..plugin_outs` were all initialized above and `plugin_outs <= MAX_CHANNELS`.
+            let outs = unsafe {
+                std::slice::from_raw_parts_mut(
+                    direct.as_mut_ptr().cast::<&mut [f32]>(),
+                    plugin_outs,
+                )
+            };
+            run(&[], outs);
+            return;
+        }
+        // Zero-copy fast path: channel counts match directly (stereo effect on
+        // stereo track, stereo instrument on stereo track, mono on mono).
+        if !discrete
+            && plugin_ins <= MAX_CHANNELS
+            && plugin_outs <= MAX_CHANNELS
+            && (plugin_ins == 0 || plugin_ins == track.len())
+            && plugin_outs == out.len()
+        {
+            let mut in_refs: [MaybeUninit<&[f32]>; MAX_CHANNELS] =
+                [const { MaybeUninit::uninit() }; MAX_CHANNELS];
+            for c in 0..plugin_ins {
+                in_refs[c].write(&track[c][start..end]);
+            }
+            let mut out_refs: [MaybeUninit<&mut [f32]>; MAX_CHANNELS] =
+                [const { MaybeUninit::uninit() }; MAX_CHANNELS];
+            for (c, channel) in out.iter_mut().take(plugin_outs).enumerate() {
+                out_refs[c].write(&mut channel[start..end]);
+            }
+            // SAFETY: indices `0..plugin_ins` and `0..plugin_outs` were all initialized above,
+            // and `plugin_ins == track.len()` (when non-zero) and `plugin_outs == out.len()`.
+            let ins = unsafe {
+                std::slice::from_raw_parts(in_refs.as_ptr().cast::<&[f32]>(), plugin_ins)
+            };
+            // SAFETY: as for `ins`: `0..plugin_outs` were written above.
+            let outs = unsafe {
+                std::slice::from_raw_parts_mut(
+                    out_refs.as_mut_ptr().cast::<&mut [f32]>(),
+                    plugin_outs,
+                )
+            };
+            run(ins, outs);
             return;
         }
         let active_outs = &mut self.outs[..plugin_outs];
@@ -60,19 +101,30 @@ impl Channels {
                 &track[j][start..end]
             });
         }
-        let mut in_refs: [&[f32]; MAX_CHANNELS] = [&[]; MAX_CHANNELS];
+        let mut in_refs: [MaybeUninit<&[f32]>; MAX_CHANNELS] =
+            [const { MaybeUninit::uninit() }; MAX_CHANNELS];
         for (r, b) in in_refs.iter_mut().zip(&self.ins) {
-            *r = &b[..n];
+            r.write(&b[..n]);
         }
         if discrete {
             for channel in active_outs.iter_mut() {
                 channel[..n].fill(0.0);
             }
         }
-        let mut bufs = active_outs.iter_mut();
-        let mut out_refs: [&mut [f32]; MAX_CHANNELS] =
-            std::array::from_fn(|_| bufs.next().map_or(&mut [][..], |b| &mut b[..n]));
-        run(&in_refs[..plugin_ins], &mut out_refs[..plugin_outs]);
+        let mut out_refs: [MaybeUninit<&mut [f32]>; MAX_CHANNELS] =
+            [const { MaybeUninit::uninit() }; MAX_CHANNELS];
+        for (r, b) in out_refs.iter_mut().zip(active_outs.iter_mut()) {
+            r.write(&mut b[..n]);
+        }
+        let ins_len = plugin_ins.min(MAX_CHANNELS);
+        let outs_len = plugin_outs.min(MAX_CHANNELS);
+        // SAFETY: the zip above wrote `0..ins_len`: `self.ins` holds `plugin_ins` buffers.
+        let ins = unsafe { std::slice::from_raw_parts(in_refs.as_ptr().cast::<&[f32]>(), ins_len) };
+        // SAFETY: the zip above wrote `0..outs_len`: `active_outs` holds `plugin_outs` buffers.
+        let outs = unsafe {
+            std::slice::from_raw_parts_mut(out_refs.as_mut_ptr().cast::<&mut [f32]>(), outs_len)
+        };
+        run(ins, outs);
         if discrete {
             // Never mix an unconnected drum bus into the main pair.
             for (c, dst) in out.iter_mut().enumerate() {

@@ -1,18 +1,36 @@
 //! Native channel EQ and stereo-linked dynamics. Neutral strips have no graph node.
+use bitdepth_engine::triple::{triple, ReadEnd, WriteEnd};
 use bitdepth_engine::{ProcessContext, Processor};
 use serde::{Deserialize, Serialize};
 use stave_dsp::effects::{
     dynamics::{Compressor, GainComputer, Topology},
-    eq::{Band, MinimumPhase},
+    eq::Band,
 };
 use stave_dsp::{
+    kernel::denormal,
     units::{db, hz, ms},
-    Stage,
+    Biquad, FilterSpec, Stage,
 };
 use std::sync::{
     atomic::{AtomicU32, AtomicUsize, Ordering},
     Arc,
 };
+
+/// Target for channel strip & tuner operations: a track ID or Main.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum ChannelTarget {
+    Track(u32),
+    Main,
+}
+
+impl ChannelTarget {
+    pub const fn track_id(self) -> Option<u32> {
+        match self {
+            Self::Track(id) => Some(id),
+            Self::Main => None,
+        }
+    }
+}
 
 pub const BANDS: [f32; 6] = [80., 250., 630., 1600., 4000., 10000.];
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
@@ -46,53 +64,99 @@ impl Settings {
     pub fn active(&self) -> bool {
         (self.eq && self.bands.iter().any(|v| *v != 0.)) || (self.comp && self.ratio > 1.)
     }
-    pub fn key(&self) -> [u64; 12] {
-        let mut key = [0; 12];
-        for (i, v) in self.bands.iter().enumerate() {
-            key[i] = u64::from(v.to_bits());
-        }
-        key[6] = u64::from(self.eq);
-        key[7] = u64::from(self.comp);
-        for (i, v) in [self.threshold, self.ratio, self.attack_ms, self.release_ms]
-            .iter()
-            .enumerate()
-        {
-            key[8 + i] = u64::from(v.to_bits());
-        }
-        key
+}
+
+/// The main-thread end of a running [`Strip`]: a slider move reaches the
+/// strip without rebuilding the graph. The strip takes the newest whole
+/// `Settings` at its next block (a triple buffer: neither side waits, and
+/// the strip never sees settings half written).
+pub struct StripControl(WriteEnd<Settings>);
+
+impl StripControl {
+    pub fn set(&mut self, s: Settings) {
+        *self.0.slot() = s;
+        self.0.publish();
     }
 }
+
 pub struct Strip {
-    eq: Option<[MinimumPhase; 2]>,
-    compressor: Option<Compressor>,
+    settings: ReadEnd<Settings>,
+    eq_active: bool,
+    comp_active: bool,
+    /// The EQ: a bell per band on each side, in series (the sections of a
+    /// `MinimumPhase` EQ of the six bands).
+    eq: [[Biquad; 6]; 2],
+    /// The bands whose bells run. A bell at 0 dB that holds no state is
+    /// the identity, but for the flush of a denormal or non-finite sample
+    /// at its output, and leaves its state at zero: such a band is not
+    /// run. A band runs from the moment it is set off 0 dB, and goes on
+    /// running when it comes back (what it holds rings on, and when that
+    /// ends cannot be seen from here), until `prepare` clears every state.
+    runs: [bool; 6],
+    compressor: Compressor,
+}
+
+/// Whether `bell` is set to 0 dB.
+fn flat(bell: &Biquad) -> bool {
+    matches!(bell.spec(), Some(FilterSpec::Peak { gain, .. }) if gain.get() == 0.0)
 }
 impl Strip {
-    pub fn new(s: Settings) -> Self {
-        let bands: Vec<_> = BANDS
-            .iter()
-            .zip(s.bands)
-            .filter(|(_, v)| s.eq && *v != 0.)
-            .map(|(&f, v)| Band::Bell {
-                frequency: hz(f),
-                q: 1.0,
-                gain: db(v.clamp(-12., 12.)),
-            })
-            .collect();
-        let eq = (!bands.is_empty()).then(|| std::array::from_fn(|_| MinimumPhase::new(&bands)));
-        let compressor = (s.comp && s.ratio > 1.).then(|| {
-            let mut c = Compressor::new(
+    /// A strip set to `s`, and the end that sets it while it runs.
+    pub fn new(s: Settings) -> (Self, StripControl) {
+        let initial_bands: [Band; 6] = std::array::from_fn(|i| Band::Bell {
+            frequency: hz(BANDS[i]),
+            q: 1.0,
+            gain: db(0.0),
+        });
+        let (write, settings) = triple([s; 3]);
+        let mut strip = Self {
+            settings,
+            eq_active: false,
+            comp_active: false,
+            eq: [initial_bands.map(|b| Biquad::new(b.spec())); 2],
+            runs: [false; 6],
+            compressor: Compressor::new(
                 GainComputer {
-                    threshold_db: s.threshold.clamp(-60., 0.),
-                    ratio: s.ratio.clamp(1., 20.),
+                    threshold_db: -18.,
+                    ratio: 3.,
                     knee_db: 3.,
                 },
                 Topology::FeedForward,
-            );
-            c.set_attack(ms(f64::from(s.attack_ms.clamp(0.5, 100.))));
-            c.set_release(ms(f64::from(s.release_ms.clamp(10., 1000.))));
-            c
-        });
-        Self { eq, compressor }
+            ),
+        };
+        strip.configure(s);
+        (strip, StripControl(write))
+    }
+
+    /// Update EQ & compressor in place with zero heap allocation.
+    fn configure(&mut self, s: Settings) {
+        self.eq_active = s.eq && s.bands.iter().any(|v| *v != 0.);
+        for (i, (&freq, &gain_db)) in BANDS.iter().zip(&s.bands).enumerate() {
+            let gain = if s.eq { gain_db.clamp(-12., 12.) } else { 0. };
+            let band = Band::Bell {
+                frequency: hz(freq),
+                q: 1.0,
+                gain: db(gain),
+            };
+            for side in &mut self.eq {
+                side[i].set(band.spec());
+            }
+            self.runs[i] |= !flat(&self.eq[0][i]);
+        }
+        self.comp_active = s.comp && s.ratio > 1.;
+        if self.comp_active {
+            self.compressor.set_computer(GainComputer {
+                threshold_db: s.threshold.clamp(-60., 0.),
+                ratio: s.ratio.clamp(1., 20.),
+                knee_db: 3.,
+            });
+            self.compressor
+                .set_attack(ms(f64::from(s.attack_ms.clamp(0.5, 100.))));
+            self.compressor
+                .set_release(ms(f64::from(s.release_ms.clamp(10., 1000.))));
+        } else {
+            self.compressor.reset();
+        }
     }
 }
 impl Processor for Strip {
@@ -100,25 +164,41 @@ impl Processor for Strip {
         None
     }
     fn prepare(&mut self, rate: f64, _: usize) {
-        if let Some(eq) = &mut self.eq {
-            for band in eq {
-                band.prepare(rate as f32)
-            }
+        for bell in self.eq.iter_mut().flatten() {
+            bell.prepare(rate as f32);
         }
-        if let Some(c) = &mut self.compressor {
-            c.prepare(rate as f32)
-        }
+        // Every state is clear: only the bands off 0 dB hold one from here.
+        self.runs = std::array::from_fn(|i| !flat(&self.eq[0][i]));
+        self.compressor.prepare(rate as f32);
     }
     fn process(&mut self, cx: &mut ProcessContext) {
+        if self.settings.refresh() {
+            let s = *self.settings.get();
+            self.configure(s);
+        }
+        if !self.eq_active && !self.comp_active {
+            for c in 0..cx.outputs.len().min(cx.inputs.len()) {
+                cx.outputs[c][..cx.frames].copy_from_slice(&cx.inputs[c][..cx.frames]);
+            }
+            return;
+        }
         for i in 0..cx.frames {
             let mut l = cx.inputs[0][i];
             let mut r = cx.inputs[1][i];
-            if let Some(eq) = &mut self.eq {
-                l = eq[0].tick(l);
-                r = eq[1].tick(r);
+            if self.eq_active {
+                let [left, right] = &mut self.eq;
+                for (band, &runs) in self.runs.iter().enumerate() {
+                    if runs {
+                        l = left[band].tick(l);
+                        r = right[band].tick(r);
+                    } else {
+                        l = denormal::flush(l);
+                        r = denormal::flush(r);
+                    }
+                }
             }
-            if let Some(c) = &mut self.compressor {
-                let gain = c.tick_keyed(1., l.abs().max(r.abs()));
+            if self.comp_active {
+                let gain = self.compressor.tick_keyed(1., l.abs().max(r.abs()));
                 l *= gain;
                 r *= gain;
             }
@@ -140,6 +220,11 @@ const HIGHEST_HZ: f64 = 1300.;
 pub struct PitchFeed {
     samples: [AtomicU32; WINDOW * 2],
     head: AtomicUsize,
+}
+impl Default for PitchFeed {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 impl PitchFeed {
     pub fn new() -> Self {
@@ -339,10 +424,163 @@ impl Processor for MainLimiter {
         }
         if self.publish && least < 1.0 {
             let reduction = -20. * least.max(1e-6).log10();
+            // `fetch_update`'s new name, `try_update`, needs Rust 1.95:
+            // above the declared rust-version (1.86).
+            #[allow(deprecated)]
             let _ = MAIN_REDUCTION.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |old| {
                 (reduction > f32::from_bits(old)).then_some(reduction.to_bits())
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod control_tests {
+    use super::*;
+    use bitdepth_engine::{InlinePool, Transport};
+
+    /// Where a steady half-scale input settles at the strip's output.
+    fn settled(strip: &mut Strip) -> f32 {
+        let (input, mut l, mut r) = ([0.5f32; 64], [0.0f32; 64], [0.0f32; 64]);
+        for _ in 0..200 {
+            let mut outs: [&mut [f32]; 2] = [&mut l, &mut r];
+            strip.process(&mut ProcessContext {
+                inputs: &[&input, &input],
+                outputs: &mut outs,
+                frames: 64,
+                events: &[],
+                transport: Transport::default(),
+                pool: &InlinePool,
+            });
+        }
+        l[63]
+    }
+
+    /// One block of `input` on both sides through `strip`, as bits.
+    fn bits(strip: &mut Strip, input: &[f32]) -> Vec<u32> {
+        let (mut l, mut r) = (vec![0.0f32; input.len()], vec![0.0f32; input.len()]);
+        let mut outs: [&mut [f32]; 2] = [&mut l, &mut r];
+        strip.process(&mut ProcessContext {
+            inputs: &[input, input],
+            outputs: &mut outs,
+            frames: input.len(),
+            events: &[],
+            transport: Transport::default(),
+            pool: &InlinePool,
+        });
+        l.iter().chain(&r).map(|x| x.to_bits()).collect()
+    }
+
+    /// The strip runs only the bands that may hold state. Against a
+    /// `MinimumPhase` EQ of all six bands, every sample of every block is
+    /// the same bits: with bands never touched (not run), a band set, the
+    /// band taken back to 0 dB while it rings (it must ring out, so it
+    /// still runs) and set again, another band joining, and after a
+    /// `prepare` that clears the states with one band left off 0 dB.
+    /// The input holds a negative zero, a denormal and a value under the
+    /// flush floor, which a stateless 0 dB bell turns into zeros.
+    #[test]
+    fn the_strip_eq_is_all_six_bells_bit_for_bit_whichever_bands_it_runs() {
+        use stave_dsp::effects::eq::MinimumPhase;
+        const N: usize = 64;
+        let eq_bands = |gains: [f32; 6]| -> [Band; 6] {
+            std::array::from_fn(|i| Band::Bell {
+                frequency: hz(BANDS[i]),
+                q: 1.0,
+                gain: db(gains[i]),
+            })
+        };
+        let settings = |bands: [f32; 6]| Settings {
+            eq: true,
+            bands,
+            ..Settings::default()
+        };
+        let input = |block: usize| -> Vec<f32> {
+            (0..N)
+                .map(|k| match (block * N + k) % 23 {
+                    5 => -0.0,
+                    11 => 1.0e-39,
+                    17 => -3.0e-21,
+                    j => ((block * N + k) as f32 * 0.21).sin() * 0.6 + j as f32 * 0.01,
+                })
+                .collect()
+        };
+        let first = [0., 4.5, 0., 0., 0., 0.];
+        let (mut strip, mut control) = Strip::new(settings(first));
+        let mut reference = MinimumPhase::new(&eq_bands(first));
+        strip.prepare(48_000., N);
+        reference.prepare(48_000.);
+        assert_eq!(strip.runs, [false, true, false, false, false, false]);
+        let mut block = 0;
+        let same = |strip: &mut Strip, reference: &mut MinimumPhase, block: &mut usize| {
+            for _ in 0..8 {
+                let x = input(*block);
+                // Both sides hear the same input, so one reference serves.
+                let want: Vec<u32> = x.iter().map(|&v| reference.tick(v).to_bits()).collect();
+                let got = bits(strip, &x);
+                assert_eq!(got[..N], want[..], "left, block {block}");
+                assert_eq!(got[N..], want[..], "right, block {block}");
+                *block += 1;
+            }
+        };
+        same(&mut strip, &mut reference, &mut block);
+        let steps = [
+            // Band 1 back to 0 dB while it rings, band 4 keeping the EQ on.
+            (
+                [0., 0., 0., 0., -6., 0.],
+                [false, true, false, false, true, false],
+            ),
+            // And set again, with band 0 joining.
+            (
+                [2., 3., 0., 0., -6., 0.],
+                [true, true, false, false, true, false],
+            ),
+        ];
+        for (gains, runs) in steps {
+            control.set(settings(gains));
+            for (i, band) in eq_bands(gains).into_iter().enumerate() {
+                reference.set_band(i, band);
+            }
+            same(&mut strip, &mut reference, &mut block);
+            assert_eq!(strip.runs, runs);
+        }
+        // A band still ringing at 0 dB is heard: skipping it would not be.
+        control.set(settings([0., 0., 0., 0., -6., 0.]));
+        for (i, band) in eq_bands([0., 0., 0., 0., -6., 0.]).into_iter().enumerate() {
+            reference.set_band(i, band);
+        }
+        let mut fresh = MinimumPhase::new(&eq_bands([0., 0., 0., 0., -6., 0.]));
+        fresh.prepare(48_000.);
+        let x = input(block);
+        let mut ringing = reference.clone();
+        let rung: Vec<u32> = x.iter().map(|&v| ringing.tick(v).to_bits()).collect();
+        let unrung: Vec<u32> = x.iter().map(|&v| fresh.tick(v).to_bits()).collect();
+        assert_ne!(rung, unrung, "the test's band never rang");
+        same(&mut strip, &mut reference, &mut block);
+        // `prepare` clears the states: only the band off 0 dB runs again.
+        strip.prepare(48_000., N);
+        reference.prepare(48_000.);
+        assert_eq!(strip.runs, [false, false, false, false, true, false]);
+        same(&mut strip, &mut reference, &mut block);
+    }
+
+    #[test]
+    fn a_running_strip_takes_the_settings_its_control_set_last() {
+        let comp = |ratio| Settings {
+            comp: true,
+            threshold: -40.,
+            ratio,
+            ..Settings::default()
+        };
+        let (mut strip, mut control) = Strip::new(comp(1.));
+        strip.prepare(48_000., 64);
+        assert_eq!(settled(&mut strip), 0.5, "a ratio of 1 passes the signal");
+        control.set(comp(2.));
+        control.set(comp(20.));
+        let squeezed = settled(&mut strip);
+        assert!(squeezed < 0.02, "20:1 over a -40 dB threshold: {squeezed}");
+        control.set(comp(1.));
+        assert_eq!(settled(&mut strip), 0.5);
     }
 }
 

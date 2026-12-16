@@ -26,6 +26,10 @@ pub(crate) struct NodeSlot {
     /// would start if nothing moved it.
     pub seen: (bool, u64),
     pub meter: Arc<PeakMeter>,
+    /// Raised before every `process` call and lowered when it returns, so
+    /// it stays up on the processor that panicked: that one is never
+    /// called again, and the fault it raised is blamed on its node.
+    pub faulted: bool,
 }
 
 impl NodeSlot {
@@ -43,6 +47,10 @@ impl NodeSlot {
     /// Drop the first `due` events (the ones a block of `frames` frames
     /// consumed) and offset the rest to the next block. Never allocates.
     pub(crate) fn take_events(&mut self, due: usize, frames: usize) {
+        // Most nodes have none in most blocks.
+        if self.events.is_empty() {
+            return;
+        }
         self.events.drain(..due);
         for e in &mut self.events {
             e.frame -= frames as u32;

@@ -1,0 +1,68 @@
+rect 0,0 to 960,300 round 0 fill #00000000 pen none
+rect 0,0 to 960,24 round 0 fill #0e131dff pen none
+line 0,24 to 960,24 pen 1 #232c3eff
+text "Keys  ·  Chords" at 10,5 font Some(Proportional) 12 ink #dfe5f0ff
+text "2 notes  ·  1 bar" at 795,5.5 font Some(Proportional) 11 ink #7a84a0ff
+rect 874,3 to 952,21 round 2 fill #3c3c3cff pen none
+text "Quantize" at 891.57,5.5 font Some(Proportional) 11 ink #b4b4b4ff
+rect 46,24 to 960,244 round 0 fill #07090fff pen none
+rect 0,233 to 46,244 round 0 fill #8f96a7d9 pen none
+rect 46,222 to 960,233 round 0 fill #0a0d14b3 pen none
+rect 0,222 to 46,233 round 0 fill #8f96a7d9 pen none
+rect 0,222 to 28.52,233 round 1 fill #07090fff pen none
+rect 0,211 to 46,222 round 0 fill #8f96a7d9 pen none
+rect 46,200 to 960,211 round 0 fill #0a0d14b3 pen none
+rect 0,200 to 46,211 round 0 fill #8f96a7d9 pen none
+rect 0,200 to 28.52,211 round 1 fill #07090fff pen none
+rect 0,189 to 46,200 round 0 fill #8f96a7d9 pen none
+rect 46,178 to 960,189 round 0 fill #0a0d14b3 pen none
+rect 0,178 to 46,189 round 0 fill #8f96a7d9 pen none
+rect 0,178 to 28.52,189 round 1 fill #07090fff pen none
+rect 0,167 to 46,178 round 0 fill #8f96a7d9 pen none
+line 0,167 to 46,167 pen 1 #0e131dff
+rect 0,156 to 46,167 round 0 fill #8f96a7d9 pen none
+line 0,167 to 960,167 pen 1 #232c3eff
+text "C3" at 30.47,156 font Some(Proportional) 9.5 ink #07090fff
+rect 46,145 to 960,156 round 0 fill #0a0d14b3 pen none
+rect 0,145 to 46,156 round 0 fill #8f96a7d9 pen none
+rect 0,145 to 28.52,156 round 1 fill #07090fff pen none
+rect 0,134 to 46,145 round 0 fill #8f96a7d9 pen none
+rect 46,123 to 960,134 round 0 fill #0a0d14b3 pen none
+rect 0,123 to 46,134 round 0 fill #8f96a7d9 pen none
+rect 0,123 to 28.52,134 round 1 fill #07090fff pen none
+rect 0,112 to 46,123 round 0 fill #8f96a7d9 pen none
+line 0,112 to 46,112 pen 1 #0e131dff
+rect 0,101 to 46,112 round 0 fill #8f96a7d9 pen none
+rect 46,90 to 960,101 round 0 fill #0a0d14b3 pen none
+rect 0,90 to 46,101 round 0 fill #8f96a7d9 pen none
+rect 0,90 to 28.52,101 round 1 fill #07090fff pen none
+rect 0,79 to 46,90 round 0 fill #8f96a7d9 pen none
+rect 46,68 to 960,79 round 0 fill #0a0d14b3 pen none
+rect 0,68 to 46,79 round 0 fill #8f96a7d9 pen none
+rect 0,68 to 28.52,79 round 1 fill #07090fff pen none
+rect 0,57 to 46,68 round 0 fill #8f96a7d9 pen none
+rect 46,46 to 960,57 round 0 fill #0a0d14b3 pen none
+rect 0,46 to 46,57 round 0 fill #8f96a7d9 pen none
+rect 0,46 to 28.52,57 round 1 fill #07090fff pen none
+rect 0,35 to 46,46 round 0 fill #8f96a7d9 pen none
+line 0,35 to 46,35 pen 1 #0e131dff
+rect 0,24 to 46,35 round 0 fill #8f96a7d9 pen none
+line 0,35 to 960,35 pen 1 #232c3eff
+text "C4" at 30.47,24 font Some(Proportional) 9.5 ink #07090fff
+line 46,24 to 46,244 pen 1 #384663ff
+line 274.5,24 to 274.5,244 pen 1 #232c3eff
+line 503,24 to 503,244 pen 1 #232c3eff
+line 731.5,24 to 731.5,244 pen 1 #232c3eff
+line 960,24 to 960,244 pen 1 #384663ff
+rect 46,157 to 274.5,166 round 2 fill #9179dade pen none
+rect 46,157 to 274.5,166 round 2 fill #00000000 pen 1 #54467d80
+rect 274.5,113 to 503,122 round 2 fill #9179dade pen none
+rect 274.5,113 to 503,122 round 2 fill #00000000 pen 1 #54467d80
+line 46,24 to 46,244 pen 1 #232c3eff
+rect 46,244 to 960,300 round 0 fill #0e131dff pen none
+line 0,244 to 960,244 pen 1 #232c3eff
+text "Velocity" at 6,248 font Some(Proportional) 9.5 ink #7a84a0ff
+line 47.5,294 to 47.5,258.8 pen 2 #866fc8cc
+circle 47.5,258.8 radius 2.5 fill #a78bfaff pen none
+line 276,294 to 276,258.8 pen 2 #866fc8cc
+circle 276,258.8 radius 2.5 fill #a78bfaff pen none

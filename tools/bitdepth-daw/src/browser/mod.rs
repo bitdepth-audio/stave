@@ -145,7 +145,7 @@ impl Browser {
         self.place = self.place.min(all.len() - 1);
         let frame = egui::Frame::none()
             .fill(PANEL)
-            .stroke(Stroke::new(1.0, LINE))
+            .stroke(Stroke::new(1.0_f32, LINE))
             .inner_margin(egui::Margin::same(6.0));
         egui::SidePanel::left("browser")
             .resizable(true)
@@ -196,7 +196,7 @@ impl Browser {
                         .on_hover_text("Add a sample folder to the places")
                         .clicked()
                 {
-                    if let Some(dir) = rfd::FileDialog::new()
+                    if let Some(dir) = crate::finder::FileDialog::new()
                         .set_title("Add a Folder to the Browser")
                         .pick_folder()
                     {
@@ -307,7 +307,7 @@ impl Browser {
                 DIM
             });
         if !e.dir {
-            text = text.monospace().size(11.5);
+            text = text.monospace().size(CONTROL);
         }
         // Rows keep one height, so a long search result list scrolls by row.
         let r = ui

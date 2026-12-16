@@ -217,3 +217,22 @@ fn an_unprepared_state_never_splits() {
     // SAFETY: host channels of HOST >= frames samples.
     assert!(unsafe { state.split_for_block(&[], &output[..n_out], &[], frames) }.is_none());
 }
+
+#[kani::proof]
+#[kani::unwind(10)]
+fn bypass_gate_never_panics_or_underflows() {
+    let mut gate = BypassGate::new();
+    let latency: usize = kani::any();
+    let max_frames: usize = kani::any();
+    let frames: usize = kani::any();
+    let bypassed: bool = kani::any();
+    kani::assume(latency <= 4 && max_frames >= 1 && max_frames <= 4 && frames <= 8);
+    gate.prepare(1, latency, max_frames, 1000.0);
+    let mut inp = [1.0f32; 8];
+    let mut out = [2.0f32; 8];
+    // SAFETY: `inp` and `out` hold 8 >= `frames` samples.
+    unsafe {
+        gate.feed(bypassed, &[inp.as_mut_ptr()], frames);
+        gate.mix(bypassed, &[out.as_mut_ptr()], frames);
+    }
+}

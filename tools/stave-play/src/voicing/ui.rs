@@ -1105,13 +1105,13 @@ fn transport_ui(ui: &mut egui::Ui, l: &mut Live) {
                 egui::pos2(x, mid - hi * 2.0 * h),
                 egui::pos2(x, mid - lo * 2.0 * h),
             ],
-            Stroke::new(1.0, Color32::from_gray(120)),
+            Stroke::new(1.0_f32, Color32::from_gray(120)),
         );
     }
     let px = x_of(t.position());
     painter.line_segment(
         [egui::pos2(px, rect.top()), egui::pos2(px, rect.bottom())],
-        Stroke::new(1.5, ACCENT),
+        Stroke::new(1.5_f32, ACCENT),
     );
     let frame_at = |x: f32| (((x - rect.left()) / rect.width()).clamp(0.0, 1.0) * frames) as u64;
     if resp.double_clicked() {

@@ -299,8 +299,14 @@ impl Stage for Granulator {
         y / overlap.max(1.0) as f32
     }
 
-    /// The longest grain still to play.
+    /// A grain started as late as it may still read back to the input
+    /// (its position and whole spray, or what a fast grain needs), then
+    /// its length.
     fn tail(&self) -> Tail {
-        Tail::samples((self.size.get() * f64::from(self.sample_rate)).ceil() as u32 + 1)
+        let fs = f64::from(self.sample_rate);
+        let length = (self.size.get() * fs).round().max(2.0);
+        let soonest = (self.rate - 1.0).max(0.0) * length + 4.0;
+        let back = ((self.position.get() + self.spray.get()) * fs).max(soonest);
+        Tail::samples((back + length).ceil() as u32 + 1)
     }
 }

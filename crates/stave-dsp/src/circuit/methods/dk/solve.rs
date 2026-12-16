@@ -93,17 +93,15 @@ pub(crate) struct Prediction<'a> {
 /// `SolverTaps`), so a circuit that struggles at some setting shows it.
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct Health {
-    /// Iterations (sweeps, under the scattering iterative method), cap
-    /// hits, the largest final step and the most iterations one sample
-    /// took.
+    /// Iterations, cap hits, the largest final step and the most
+    /// iterations one sample took.
     pub newton: NewtonStats,
     /// Samples whose warm-started Newton failed and fell back to
     /// continuation (converged or not; a final failure is also in
     /// `newton.capped`).
     pub continuations: u64,
     /// The largest residual a solve ended on, in volts (the nonlinear
-    /// equations' `|p + K·q(v) − v|`; the waves' last change under the
-    /// scattering iterative method). NaN for a solver that does not
+    /// equations' `|p + K·q(v) − v|`). NaN for a solver that does not
     /// report one ([`From<NewtonStats>`](#impl-From<NewtonStats>-for-Health)).
     pub max_residual: f64,
 }

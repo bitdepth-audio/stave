@@ -1,5 +1,5 @@
 //! Measurement: pure functions over buffers. Nothing here knows about
-//! plugins, hosts or threads — feed it samples (or a sample-by-sample
+//! plugins or hosts — feed it samples (or a sample-by-sample
 //! system), get numbers back. The host's bench and validation suite, the
 //! plugin test suites, and the DSP conformance suites all measure through here.
 //!
@@ -20,10 +20,12 @@
 //! compare     bitwise divergence; null-test residuals
 //! design      sweeps, sensitivities, Monte Carlo and fits over a model's parts
 //! levenberg_marquardt  bounded nonlinear least squares, L_p toward minimax
+//! par         independent cases over threads, results in order; the thread cap
 //! tone_window   a bin-centred tone (or two) through a system: alias, gain, IMD
 //! suite       the measurement design: coherent stimuli and their analysers
-//! nonlinear   alias floor, gain surfaces, hysteresis
+//! nonlinear   gain surfaces, hysteresis
 //! aliasing    a stepped tone's inharmonic energy, harmonics apart (DSP.md A4)
+//! budget      blessed budgets: recorded measurements, each budget a rule of its record
 //! dynamics    gain trajectories, time constants, residuals, decay
 //! modulation  sidebands, subharmonics, period multiplication
 //! zipper      parameter-ramp spray
@@ -54,7 +56,7 @@
 //!   leave a transition shoulder that folds only onto the inaudible top
 //!   (20 kHz..Nyquist). A full-band alias number therefore *over-counts
 //!   by design*; the enforceable claim is the alias floor **below
-//!   20 kHz**. [`AliasReport`](nonlinear::AliasReport) carries both so the trade is visible, and
+//!   20 kHz**. [`AliasReport`](aliasing::AliasReport) carries both so the trade is visible, and
 //!   assertions bind the audible figure.
 
 #![forbid(unsafe_code)]
@@ -64,6 +66,7 @@ pub const AUDIBLE_MIN_HZ: f64 = 20.0;
 pub const AUDIBLE_MAX_HZ: f64 = 20_000.0;
 
 pub mod aliasing;
+pub mod budget;
 pub mod compare;
 pub mod design;
 pub mod dynamics;
@@ -75,6 +78,7 @@ pub mod listening;
 pub mod loudness;
 pub mod modulation;
 pub mod nonlinear;
+pub mod par;
 pub mod perceptual;
 pub mod signal;
 pub mod spectrum;

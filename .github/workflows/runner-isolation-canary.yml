@@ -40,7 +40,7 @@ jobs:
             test ! -w "$path"
             test "$(stat -f '%Su' "$path")" = root
           done
-          rustc +1.96.0 --version | grep '^rustc 1.96.0 '
+          rustc +1.100.1 --version | grep '^rustc 1.100.1 '
           rustc +1.86.0 --version | grep '^rustc 1.86.0 '
           cargo +nightly-2026-11-01 miri --version
           cargo nextest --version | grep '^cargo-nextest 0.9.148 '
@@ -59,4 +59,4 @@ jobs:
           printf '#[test]\nfn works() { assert_eq!(2 + 2, 4); }\n' > "$project/src/lib.rs"
           export CARGO_TARGET_DIR="$project/target"
           cargo +1.86.0 test --offline --manifest-path "$project/Cargo.toml"
-          cargo +1.96.0 nextest run --offline --manifest-path "$project/Cargo.toml"
+          cargo +1.100.1 nextest run --offline --manifest-path "$project/Cargo.toml"

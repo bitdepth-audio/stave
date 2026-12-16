@@ -4,16 +4,17 @@
 //!
 //! Notes and expression (sustain pedal, mod wheel, pitch bend,
 //! aftertouch) change without reloading the instrument: the main thread
-//! publishes fresh, frame-sorted lists through a ring
-//! ([`NotesWriter::publish`]), the audio thread swaps them in at the next
-//! block and hands the old ones back to be dropped off the audio thread.
+//! publishes fresh, frame-sorted lists through a triple buffer
+//! ([`NotesWriter::publish`]) and the audio thread takes the newest at its
+//! next block, however many it missed while it was away. The lists it
+//! gives up go back to the main thread, which drops them.
 //!
 //! Expression is chased: when playback starts or jumps (a locate, a loop
 //! wrap), each controller's last value before the new position is sent
 //! at its first frame, after the engine's all-notes-off, so a pedal
 //! pressed before the loop start still holds inside the loop.
 
-use bitdepth_engine::ring::{ring, Consumer, Producer};
+use bitdepth_engine::triple::{triple, ReadEnd, WriteEnd};
 use bitdepth_engine::{Event, EventKind, ProcessContext, Processor, Transport};
 
 /// Events one block can carry (engine-delivered plus the clip's).
@@ -47,27 +48,24 @@ struct Part {
 
 /// The main thread's end: publish a track's notes and expression.
 pub struct NotesWriter {
-    tx: Producer<Part>,
-    back: Consumer<Part>,
+    end: WriteEnd<Part>,
 }
 
 impl NotesWriter {
-    /// Replace the notes and expression (any order). Old lists come back
-    /// here to drop.
+    /// Replace the notes and expression (any order): the newest publish
+    /// is what plays. Old lists are dropped here.
     pub fn publish(&mut self, mut notes: Vec<Timed>, mut expression: Vec<TimedExpr>) {
-        while self.back.pop().is_some() {}
         notes.sort_by_key(|n| n.on);
         expression.retain(|x| x.kind.is_expression());
         expression.sort_by_key(|x| x.at);
         // Measured here, not on the audio thread.
         let longest = notes.iter().map(|n| n.off - n.on).max().unwrap_or(0);
-        let part = Part {
+        *self.end.slot() = Part {
             notes: notes.into_boxed_slice(),
             expression: expression.into_boxed_slice(),
             longest,
         };
-        // A full ring means the audio side has not caught up; the newest wins next time.
-        let _ = self.tx.push(part);
+        self.end.publish();
     }
 }
 
@@ -86,32 +84,34 @@ const SLOTS: usize = 130;
 
 pub struct Sequenced {
     inner: Box<dyn Processor>,
-    part: Part,
+    part: ReadEnd<Part>,
     /// Where the next block starts if playback runs on; `None` when stopped.
     expected: Option<u64>,
-    rx: Consumer<Part>,
-    back: Producer<Part>,
     events: Vec<Event>,
+    /// `(frame, place in the gathered list)` of each event: what the
+    /// block's sort orders, in memory held from the start.
+    order: Vec<(u32, u32)>,
+    /// The events in that order, before they change places with `events`.
+    sorted: Vec<Event>,
 }
 
 impl Sequenced {
     pub fn new(inner: Box<dyn Processor>) -> (Self, NotesWriter) {
-        let (tx, rx) = ring(4);
-        let (back_tx, back_rx) = ring(8);
-        let part = Part {
+        let empty = || Part {
             notes: Box::new([]),
             expression: Box::new([]),
             longest: 0,
         };
+        let (end, part) = triple([empty(), empty(), empty()]);
         let s = Sequenced {
             inner,
             part,
             expected: None,
-            rx,
-            back: back_tx,
             events: Vec::with_capacity(EVENTS),
+            order: Vec::with_capacity(EVENTS),
+            sorted: Vec::with_capacity(EVENTS),
         };
-        (s, NotesWriter { tx, back: back_rx })
+        (s, NotesWriter { end })
     }
 
     /// The notes and expression in `[pos, end)` as events, after the
@@ -133,20 +133,15 @@ impl Sequenced {
             self.chase(pos);
         }
         self.expected = Some(end);
-        let first = self.part.expression.partition_point(|x| x.at < pos);
-        for x in self.part.expression[first..]
-            .iter()
-            .take_while(|x| x.at < end)
-        {
+        let part = self.part.get();
+        let first = part.expression.partition_point(|x| x.at < pos);
+        for x in part.expression[first..].iter().take_while(|x| x.at < end) {
             if room(&self.events) {
                 self.events.push(Event::new((x.at - pos) as u32, x.kind));
             }
         }
-        let from = self
-            .part
-            .notes
-            .partition_point(|n| n.on + self.part.longest < pos);
-        for n in self.part.notes[from..].iter().take_while(|n| n.on < end) {
+        let from = part.notes.partition_point(|n| n.on + part.longest < pos);
+        for n in part.notes[from..].iter().take_while(|n| n.on < end) {
             if n.on >= pos && room(&self.events) {
                 self.events.push(Event::new(
                     (n.on - pos) as u32,
@@ -168,17 +163,28 @@ impl Sequenced {
                 ));
             }
         }
-        // Stable: at one frame, the engine's all-notes-off stays first,
-        // expression before notes, and a note-off before a later note-on
-        // of the same key.
-        self.events.sort_by_key(|e| e.frame);
+        // At one frame the gathered order stands: the engine's
+        // all-notes-off first, expression before notes, and a note-off
+        // before a later note-on of the same key. The place in the list
+        // is part of the key, so no two keys are equal and an in-place
+        // sort keeps that order; the standard stable sort takes its
+        // scratch memory from the heap past about 170 events.
+        self.order.clear();
+        self.order
+            .extend((0u32..).zip(&self.events).map(|(i, e)| (e.frame, i)));
+        self.order.sort_unstable();
+        self.sorted.clear();
+        self.sorted
+            .extend(self.order.iter().map(|&(_, i)| self.events[i as usize]));
+        std::mem::swap(&mut self.events, &mut self.sorted);
     }
 
     /// Each controller's last value before `pos`, at frame 0.
     fn chase(&mut self, pos: u64) {
         let mut seen = [false; SLOTS];
-        let before = self.part.expression.partition_point(|x| x.at < pos);
-        for x in self.part.expression[..before].iter().rev() {
+        let part = self.part.get();
+        let before = part.expression.partition_point(|x| x.at < pos);
+        for x in part.expression[..before].iter().rev() {
             let Some(s) = slot(&x.kind) else { continue };
             if !seen[s] && self.events.len() < self.events.capacity() {
                 seen[s] = true;
@@ -208,11 +214,7 @@ impl Processor for Sequenced {
     }
 
     fn process(&mut self, cx: &mut ProcessContext) {
-        while let Some(fresh) = self.rx.pop() {
-            let old = std::mem::replace(&mut self.part, fresh);
-            // The back ring is sized past the forward one, so this never fails in practice.
-            let _ = self.back.push(old);
-        }
+        self.part.refresh();
         self.gather(cx.events, cx.transport, cx.frames);
         // The inner processor sees the same buffers with the merged events.
         let delivered = cx.events;
@@ -313,6 +315,33 @@ mod tests {
                 (44, false, 60)
             ]
         );
+    }
+
+    /// Six edits while the audio thread is away (the device stopped, the
+    /// engine lent to a render, the node asleep): it plays the sixth.
+    #[test]
+    fn the_newest_publish_plays_however_many_the_audio_thread_missed() {
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let (mut s, mut w) = Sequenced::new(Box::new(Spy(seen.clone())));
+        for key in 60..66 {
+            w.publish(
+                vec![Timed {
+                    on: 0,
+                    off: 500,
+                    key,
+                    velocity: 1.0,
+                }],
+                vec![],
+            );
+        }
+        let keys: Vec<u8> = run(&mut s, &seen, &[0])
+            .into_iter()
+            .filter_map(|(_, e)| match e.kind {
+                EventKind::NoteOn { key, .. } => Some(key),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(keys, vec![65]);
     }
 
     #[test]
