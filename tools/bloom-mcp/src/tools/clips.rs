@@ -24,6 +24,20 @@ pub fn tools() -> Vec<Tool> {
         ),
         Tool::new("set_notes", "Set notes", "Replace every note in a MIDI clip (an empty list clears it). Beats are from the clip's start.", object(&[("clip", schema::clip()), ("notes", schema::notes())], &["clip", "notes"]), set_notes).destructive(),
         Tool::new(
+            "get_note_expression",
+            "Get note expression",
+            "Read one note's per-note expression: its pitch curve (semitones from the note), timbre and pressure (0-1), each a list of [beat, value] with beats from the note's start, plus its tuning and velocity. note is the note's index in the clip, counting notes in order of start, then key (as get_state lists them).",
+            object(&[("clip", schema::clip()), ("note", schema::integer("The note's index in the clip (order of start, then key)."))], &["clip", "note"]),
+            get_note_expression,
+        ),
+        Tool::new(
+            "set_note_expression",
+            "Set note expression",
+            "Replace one lane of one note's per-note expression (MPE-style: only this note bends, brightens or swells; instruments that take per-note expression play it, others get MPE). points are [beat, value] pairs, beats from the note's start, linear between points and held before and after: pitch in semitones (a glide up a fifth over a beat: [[0,0],[1,7]]), timbre and pressure 0-1. An empty list clears the lane. Undoable.",
+            object(&[("clip", schema::clip()), ("note", schema::integer("The note's index in the clip (order of start, then key).")), ("lane", schema::choice("Which curve.", &["pitch", "timbre", "pressure"])), ("points", schema::points())], &["clip", "note", "lane", "points"]),
+            set_note_expression,
+        ),
+        Tool::new(
             "import_audio",
             "Import audio",
             "Import an audio file (WAV, AIFF, FLAC, MP3, M4A/AAC) as a clip at start_beat, on an audio track or on a new one named after the file. The audio is converted and copied into the project. Returns the clip id and its track.",
@@ -106,6 +120,7 @@ fn add_midi_clip(b: &mut Bloom, a: &Value) -> Result<Value, String> {
             })
         })
         .ok_or("Bloom did not make the clip")?;
+    send_expression(b, id, &ns)?;
     let mut out = placed(&after, id)?;
     out["notes"] = json!(ns.len());
     if past > 0 {
@@ -128,7 +143,57 @@ fn set_notes(b: &mut Bloom, a: &Value) -> Result<Value, String> {
         "/api/midi",
         &[("clip", id.to_string()), ("notes", notes::wire_all(&ns))],
     )?;
+    send_expression(b, u64::from(id), &ns)?;
     Ok(json!({ "clip": id, "notes": ns.len() }))
+}
+
+/// Each note's per-note expression, after its notes are in clip `id`.
+fn send_expression(b: &mut Bloom, id: u64, ns: &[notes::Note]) -> Result<(), String> {
+    let order = notes::clip_order(ns);
+    for (n, at) in ns.iter().zip(order) {
+        for (lane, points) in &n.expression {
+            b.post(
+                "/api/note-expression",
+                &[
+                    ("clip", id.to_string()),
+                    ("note", at.to_string()),
+                    ("lane", lane.to_string()),
+                    ("points", notes::wire_points(points)),
+                ],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+fn get_note_expression(b: &mut Bloom, a: &Value) -> Result<Value, String> {
+    let id = need_id(a, "clip")?;
+    let note = need_num(a, "note")?;
+    b.get(&format!("/api/note-expression?clip={id}&note={note}"))
+}
+
+fn set_note_expression(b: &mut Bloom, a: &Value) -> Result<Value, String> {
+    let id = need_id(a, "clip")?;
+    let note = need_num(a, "note")?;
+    if note < 0.0 || note.fract() != 0.0 {
+        return Err(format!("note must be a note index (0, 1, …), not {note}"));
+    }
+    let lane = need_text(a, "lane")?;
+    let Some(&(lane, lo, hi)) = notes::LANES.iter().find(|(l, ..)| *l == lane) else {
+        return Err(format!(
+            "lane must be pitch, timbre or pressure, not `{lane}`"
+        ));
+    };
+    let points = notes::parse_points(lane, a.get("points").unwrap_or(&json!([])), lo, hi)?;
+    b.post(
+        "/api/note-expression",
+        &[
+            ("clip", id.to_string()),
+            ("note", (note as u64).to_string()),
+            ("lane", lane.to_string()),
+            ("points", notes::wire_points(&points)),
+        ],
+    )
 }
 
 fn import_audio(b: &mut Bloom, a: &Value) -> Result<Value, String> {

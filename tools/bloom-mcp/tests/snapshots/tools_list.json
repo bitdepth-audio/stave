@@ -836,6 +836,49 @@
                 "minimum": 0,
                 "type": "number"
               },
+              "expression": {
+                "additionalProperties": false,
+                "description": "Optional per-note expression (only this note moves): lanes pitch (semitones from the note), timbre and pressure (0-1), each [[beat, value], …] with beats from the note's start, linear between points. E.g. a slow bend up a whole tone: {\"pitch\": [[0,0],[2,2]]}.",
+                "properties": {
+                  "pitch": {
+                    "description": "[beat, value] pairs, beats from the note's start, in order.",
+                    "items": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "type": "array"
+                  },
+                  "pressure": {
+                    "description": "[beat, value] pairs, beats from the note's start, in order.",
+                    "items": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "type": "array"
+                  },
+                  "timbre": {
+                    "description": "[beat, value] pairs, beats from the note's start, in order.",
+                    "items": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "type": "array"
+                  }
+                },
+                "type": "object"
+              },
               "key": {
                 "description": "MIDI key number (60 = C3 = middle C). Use this or note.",
                 "maximum": 127,
@@ -850,6 +893,12 @@
               "note": {
                 "description": "Note name, C3 = MIDI 60 (middle C). Use this or key.",
                 "type": "string"
+              },
+              "tuning": {
+                "description": "Optional: semitones from the key the note starts at (e.g. 0.5 = a quarter tone sharp). Default 0.",
+                "maximum": 48,
+                "minimum": -48,
+                "type": "number"
               },
               "velocity": {
                 "description": "0-1, or MIDI 1-127. Default 0.8.",
@@ -916,6 +965,49 @@
                 "minimum": 0,
                 "type": "number"
               },
+              "expression": {
+                "additionalProperties": false,
+                "description": "Optional per-note expression (only this note moves): lanes pitch (semitones from the note), timbre and pressure (0-1), each [[beat, value], …] with beats from the note's start, linear between points. E.g. a slow bend up a whole tone: {\"pitch\": [[0,0],[2,2]]}.",
+                "properties": {
+                  "pitch": {
+                    "description": "[beat, value] pairs, beats from the note's start, in order.",
+                    "items": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "type": "array"
+                  },
+                  "pressure": {
+                    "description": "[beat, value] pairs, beats from the note's start, in order.",
+                    "items": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "type": "array"
+                  },
+                  "timbre": {
+                    "description": "[beat, value] pairs, beats from the note's start, in order.",
+                    "items": {
+                      "items": {
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "type": "array"
+                  }
+                },
+                "type": "object"
+              },
               "key": {
                 "description": "MIDI key number (60 = C3 = middle C). Use this or note.",
                 "maximum": 127,
@@ -930,6 +1022,12 @@
               "note": {
                 "description": "Note name, C3 = MIDI 60 (middle C). Use this or key.",
                 "type": "string"
+              },
+              "tuning": {
+                "description": "Optional: semitones from the key the note starts at (e.g. 0.5 = a quarter tone sharp). Default 0.",
+                "maximum": 48,
+                "minimum": -48,
+                "type": "number"
               },
               "velocity": {
                 "description": "0-1, or MIDI 1-127. Default 0.8.",
@@ -955,6 +1053,93 @@
     },
     "name": "set_notes",
     "title": "Set notes"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Get note expression"
+    },
+    "description": "Read one note's per-note expression: its pitch curve (semitones from the note), timbre and pressure (0-1), each a list of [beat, value] with beats from the note's start, plus its tuning and velocity. note is the note's index in the clip, counting notes in order of start, then key (as get_state lists them).",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "clip": {
+          "description": "The clip's id (from get_state, or returned when the clip was made).",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "note": {
+          "description": "The note's index in the clip (order of start, then key).",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "clip",
+        "note"
+      ],
+      "type": "object"
+    },
+    "name": "get_note_expression",
+    "title": "Get note expression"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Set note expression"
+    },
+    "description": "Replace one lane of one note's per-note expression (MPE-style: only this note bends, brightens or swells; instruments that take per-note expression play it, others get MPE). points are [beat, value] pairs, beats from the note's start, linear between points and held before and after: pitch in semitones (a glide up a fifth over a beat: [[0,0],[1,7]]), timbre and pressure 0-1. An empty list clears the lane. Undoable.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "clip": {
+          "description": "The clip's id (from get_state, or returned when the clip was made).",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "lane": {
+          "description": "Which curve.",
+          "enum": [
+            "pitch",
+            "timbre",
+            "pressure"
+          ],
+          "type": "string"
+        },
+        "note": {
+          "description": "The note's index in the clip (order of start, then key).",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "points": {
+          "description": "[beat, value] pairs, beats from the note's start, in order.",
+          "items": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "clip",
+        "note",
+        "lane",
+        "points"
+      ],
+      "type": "object"
+    },
+    "name": "set_note_expression",
+    "title": "Set note expression"
   },
   {
     "annotations": {

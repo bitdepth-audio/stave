@@ -46,6 +46,15 @@ pub fn beat(description: &str) -> Value {
     json!({ "type": "number", "minimum": 0, "description": format!("{description} In beats (quarter notes) from the song start: beat 0 is bar 1; in 4/4, bar N starts at beat 4*(N-1).") })
 }
 
+/// A curve: `[beat, value]` pairs, beats from the note's start.
+pub fn points() -> Value {
+    json!({
+        "type": "array",
+        "description": "[beat, value] pairs, beats from the note's start, in order.",
+        "items": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 }
+    })
+}
+
 /// MIDI notes as an assistant writes them.
 pub fn notes() -> Value {
     json!({
@@ -58,7 +67,18 @@ pub fn notes() -> Value {
                 "length": { "type": "number", "exclusiveMinimum": 0, "description": "Length in beats (1 = a quarter note, 0.5 = an eighth)." },
                 "note": { "type": "string", "description": "Note name, C3 = MIDI 60 (middle C). Use this or key." },
                 "key": { "type": "integer", "minimum": 0, "maximum": 127, "description": "MIDI key number (60 = C3 = middle C). Use this or note." },
-                "velocity": { "type": "number", "minimum": 0, "maximum": 127, "description": "0-1, or MIDI 1-127. Default 0.8." }
+                "velocity": { "type": "number", "minimum": 0, "maximum": 127, "description": "0-1, or MIDI 1-127. Default 0.8." },
+                "tuning": { "type": "number", "minimum": -48, "maximum": 48, "description": "Optional: semitones from the key the note starts at (e.g. 0.5 = a quarter tone sharp). Default 0." },
+                "expression": {
+                    "type": "object",
+                    "description": "Optional per-note expression (only this note moves): lanes pitch (semitones from the note), timbre and pressure (0-1), each [[beat, value], …] with beats from the note's start, linear between points. E.g. a slow bend up a whole tone: {\"pitch\": [[0,0],[2,2]]}.",
+                    "properties": {
+                        "pitch": points(),
+                        "timbre": points(),
+                        "pressure": points()
+                    },
+                    "additionalProperties": false
+                }
             },
             "required": ["beat", "length"],
             "additionalProperties": false
