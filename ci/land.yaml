@@ -160,11 +160,23 @@ steps:
       program: {program: command, argv: [bash, ci/tools.sh, run, cargo, build, --all-targets, --locked, --workspace]}
       workdir: /src/stave
       env: {CI_TOOLS: /cache/tools, CARGO_TARGET_DIR: /cache/target/stave/test}
+  # The build Bloom's headless plugin test starts with (crates/bitdepth-editor/tests/support/tilt.rs:
+  # Tilt resolved alone, so other features than the workspace's), made before the tests so theirs
+  # finds it fresh. Inside the test, under the whole suite's load, it took 67-120 s (land-d7720f41,
+  # land-08b48d9a, land-1ba36dc2), past nextest's 2 min limit in the last. The doctests share
+  # this target directory and wait for it: a Tilt build beside them broke them (land-1c9e47ed).
+  tilt-build:
+    instance: stave-gate-1
+    needs: [linux-build]
+    run:
+      program: {program: command, argv: [bash, ci/tools.sh, run, cargo, build, --locked, --lib, -p, stave-tilt-vst3]}
+      workdir: /src/stave
+      env: {CI_TOOLS: /cache/tools, CARGO_TARGET_DIR: /cache/target/stave/test}
   # Without Xvfb in the image, the three binaries that open an X11 window are left out
   # by name; STAVE_REQUIRE_DISPLAY still fails any other test that would need a display.
   linux-test:
     instance: stave-gate-1
-    needs: [linux-build]
+    needs: [linux-build, tilt-build]
     run:
       program:
         program: command
@@ -173,7 +185,7 @@ steps:
       env: {CI_TOOLS: /cache/tools, CARGO_TARGET_DIR: /cache/target/stave/test, STAVE_REQUIRE_DISPLAY: "1"}
   linux-doctest:
     instance: stave-gate-1
-    needs: [linux-build]
+    needs: [linux-build, tilt-build]
     run:
       program: {program: command, argv: [bash, ci/tools.sh, run, cargo, test, --doc, --locked, --workspace]}
       workdir: /src/stave
