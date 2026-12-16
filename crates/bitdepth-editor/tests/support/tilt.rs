@@ -17,12 +17,22 @@ pub fn library() -> PathBuf {
 fn build() -> PathBuf {
     let out = Command::new(env!("CARGO"))
         .current_dir(env!("CARGO_MANIFEST_DIR"))
-        .args(["build", "--locked", "--offline", "--lib", "-p", "stave-tilt-vst3"])
+        .args([
+            "build",
+            "--locked",
+            "--offline",
+            "--lib",
+            "-p",
+            "stave-tilt-vst3",
+        ])
         .arg("--message-format=json-render-diagnostics")
         .stderr(Stdio::inherit())
         .output()
         .unwrap();
-    assert!(out.status.success(), "cargo could not build stave-tilt-vst3");
+    assert!(
+        out.status.success(),
+        "cargo could not build stave-tilt-vst3"
+    );
     let name = format!(
         "{}stave_tilt_vst3{}",
         std::env::consts::DLL_PREFIX,

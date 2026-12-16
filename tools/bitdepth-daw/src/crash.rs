@@ -506,8 +506,11 @@ mod tests {
                 assert_eq!(by.as_deref(), Some("bitdepth-crash-report"));
                 assert_eq!(report.thread, "audio");
                 assert_eq!(report.message, "index out of bounds");
+                // Rust 1.96 names the frame `Caught::here`, 1.100 `<Caught>::here`.
+                let named = |frame: &str| report.backtrace.contains(frame);
                 assert!(
-                    report.backtrace.contains("<bitdepth_daw::crash::Caught>::here"),
+                    named("bitdepth_daw::crash::Caught::here")
+                        || named("<bitdepth_daw::crash::Caught>::here"),
                     "the frames are the panicking thread's, named:\n{}",
                     report.backtrace
                 );
