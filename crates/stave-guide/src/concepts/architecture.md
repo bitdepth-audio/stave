@@ -33,6 +33,11 @@ An author depends on one crate, [`stave`](stave), and imports
   API.
 - [`stave_dsp`] — the DSP vocabulary (see [the DSP library](crate::concepts::dsp)).
   It knows nothing of hosts, params or events.
+- `stave-simd` — the hand-written SIMD kernels `stave_dsp` calls where
+  the compiler's own vectorisation leaves a large measured gain: one
+  portable reference and one form per target (SSE2, NEON), bit-identical
+  to it, behind one safe function each. The one place their `unsafe`
+  lives, so `stave_dsp` keeps `forbid(unsafe_code)`.
 - `stave-macros` — `#[derive(Params)]`, `#[derive(Taps)]` and
   `#[derive(Smoothers)]` (proc-macros need a crate of their own).
 - [`stave_telemetry`] — [`Telemetry`](stave_telemetry::Telemetry), the
@@ -71,6 +76,11 @@ An author depends on one crate, [`stave`](stave), and imports
 - [`stave_measure`] — measurement as pure functions over buffers:
   levels, spectra, THD, latency, transfer functions, dynamics,
   modulation. No file I/O.
+- `stave-wav` — WAV files as pure functions over any reader or writer:
+  the header parsed and written, samples converted to and from f32 at
+  one stated scale, a file's frames read in pieces. Every WAV the
+  workspace reads or writes goes through it; each user keeps only its
+  file handling.
 - [`stave_host`] — host any VST3 (or any catalogued stave-dsp stage) as
   an [`Instance`](stave_host::instance::Instance), then drive, measure
   and validate it.
@@ -82,6 +92,9 @@ An author depends on one crate, [`stave`](stave), and imports
 - `stave-model` — protocol models of the plugin ↔ host contracts,
   checked by a small explicit-state model checker and used as oracles
   for real traces (see [verification](crate::concepts::verification)).
+- `stave-alloc-count` — the counting global allocator the
+  no-allocation tests read (on one thread, or on every thread of the
+  process); no dependencies, so any crate's tests take it.
 
 The worked example is `examples/tilt`; the tools are `tools/stave-cli` (the
 `stave` binary), `tools/stave-play`, `tools/storybook` and `tools/docsite` (which builds

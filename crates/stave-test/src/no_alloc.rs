@@ -5,8 +5,13 @@
 //! its global allocator — the guard cannot fire otherwise.
 
 use assert_no_alloc::assert_no_alloc;
+use stave::mpe::{Decoder, Encoder, EncoderConfig, Midi2Encoder};
 use stave::params::AnyParam;
-use stave::{Event, EventKind, ExpressionEvent, ExpressionKind, NoteEvent, NoteKind, Plugin};
+use stave::ump::{Attribute, ChannelVoice, Message};
+use stave::{
+    Event, EventKind, ExpressionEvent, ExpressionKind, NoteEvent, NoteExpressionKind, NoteKind,
+    NoteRef, Plugin,
+};
 use stave_measure::signal::{Noise, Signal, Sine};
 
 use crate::PluginHarness;
@@ -30,6 +35,11 @@ pub struct NoAllocConfig {
     /// guard. The player's controllers move with it: the sustain pedal
     /// down and up every few blocks (holding, then releasing, a pile of
     /// notes), and the bend, mod wheel and pressure on their own sines.
+    /// Every note sounding, held or released, moves each per-note
+    /// expression the plugin declares, every block. The storm's MIDI also
+    /// goes through an MPE [`Decoder`] and back
+    /// through an [`Encoder`] (and a [`Midi2Encoder`]) inside the guard, so
+    /// the wrappers' MIDI paths are proven allocation-free with it.
     pub storm_release_after: usize,
     pub velocity: f64,
 }
@@ -73,6 +83,7 @@ pub fn check_no_alloc<P: Plugin>(name: &str, config: &NoAllocConfig) {
             channel: 0,
             velocity: config.velocity,
             note_id: b as i32,
+            tuning: 0.0,
         }),
     };
     let expression = |b: usize| {
@@ -101,6 +112,22 @@ pub fn check_no_alloc<P: Plugin>(name: &str, config: &NoAllocConfig) {
             events.push(note(NoteKind::On, b));
             if let Some(old) = b.checked_sub(config.storm_release_after) {
                 events.push(note(NoteKind::Off, old));
+            }
+            for id in b.saturating_sub(2 * config.storm_release_after)..=b {
+                for (k, &kind) in P::NOTE_EXPRESSIONS.iter().enumerate() {
+                    let wave = (b as f32 * 0.3 + id as f32 + k as f32).sin();
+                    let value = if kind == NoteExpressionKind::Pitch {
+                        2.0 * wave
+                    } else {
+                        0.5 + 0.5 * wave
+                    };
+                    events.push(Event::note_expression(
+                        0,
+                        NoteRef::id(id as i32),
+                        kind,
+                        value,
+                    ));
+                }
             }
             events
         })
@@ -132,8 +159,64 @@ pub fn check_no_alloc<P: Plugin>(name: &str, config: &NoAllocConfig) {
     for b in 0..config.warmup_blocks {
         run_block(&mut h, b);
     }
+    // The MIDI the storm would be on the wire (MPE, and MIDI 2.0 per-note
+    // packets), and somewhere to decode it to, built outside the guard.
+    let mut encoder = Encoder::new(EncoderConfig::default());
+    let mut midi2 = Midi2Encoder::new();
+    let mut decoder = Decoder::new();
+    let mut wire: Vec<[u8; 3]> = Vec::with_capacity(4096);
+    let mut wire2: Vec<[u32; 2]> = Vec::with_capacity(4096);
+    let mut decoded: Vec<Event> = Vec::with_capacity(4096);
+    encoder.start(&mut |m| wire.push(m));
+    let packets: Vec<[u32; 2]> = (0..64u8)
+        .map(|k| {
+            let message = match k % 4 {
+                0 => Message::NoteOn {
+                    key: 40 + k,
+                    velocity: 0x9000,
+                    attribute: Attribute::Pitch(u16::from(40 + k) << 9 | 100),
+                },
+                1 => Message::PerNotePitchBend {
+                    key: 39 + k,
+                    value: 0x9000_0000,
+                },
+                2 => Message::AssignablePerNote {
+                    key: 38 + k,
+                    index: 74,
+                    value: 0x4000_0000,
+                },
+                _ => Message::NoteOff {
+                    key: 37 + k,
+                    velocity: 0,
+                    attribute: Attribute::None,
+                },
+            };
+            ChannelVoice {
+                group: 0,
+                channel: k % 16,
+                message,
+            }
+            .to_words()
+        })
+        .collect();
     assert_no_alloc(|| {
         for b in 0..config.guarded_blocks {
+            wire.clear();
+            decoded.clear();
+            wire2.clear();
+            for e in &storm[config.warmup_blocks + b] {
+                encoder.encode(e, &mut |m| wire.push(m));
+                midi2.encode(e, &mut |m| wire2.push(m.to_words()));
+            }
+            for m in &wire {
+                decoder.midi1(0, m[0], m[1], m[2], &mut |e| decoded.push(e));
+            }
+            for p in &wire2 {
+                decoder.ump(0, p, &mut |e| decoded.push(e));
+            }
+            for p in &packets {
+                decoder.ump(0, p, &mut |e| decoded.push(e));
+            }
             // Each param on its own sine through its full range.
             for (k, p) in params.iter().enumerate() {
                 let t = (b as f64 * 0.13 + k as f64 * 0.37).sin() * 0.5 + 0.5;

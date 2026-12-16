@@ -57,16 +57,8 @@ fn energy(x: &[f32]) -> f64 {
     x.iter().map(|v| f64::from(*v).powi(2)).sum::<f64>() / x.len().max(1) as f64
 }
 
-const ON: EventKind = EventKind::NoteOn {
-    channel: 0,
-    key: 60,
-    velocity: 0.9,
-};
-const OFF: EventKind = EventKind::NoteOff {
-    channel: 0,
-    key: 60,
-    velocity: 0.0,
-};
+const ON: EventKind = EventKind::note_on(0, 60, 0.9);
+const OFF: EventKind = EventKind::note_off(0, 60, 0.0);
 const PEDAL: EventKind = EventKind::Cc {
     channel: 0,
     cc: 64,

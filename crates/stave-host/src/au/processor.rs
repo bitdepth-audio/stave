@@ -12,13 +12,15 @@
 //! most `MIN_SLICE - 1` frames early), which bounds a block to
 //! `max_block / MIN_SLICE + 1` pulls. Notes and expression (control
 //! changes, pitch bend, channel pressure) go through
-//! `MusicDeviceMIDIEvent` at their offset within their slice. Nothing is
-//! allocated.
+//! `MusicDeviceMIDIEvent` at their offset within their slice, or, to a
+//! unit that asks for MIDI 2.0 (`AudioUnitMIDIProtocol`), through
+//! `MusicDeviceMIDIEventList` as MIDI 2.0, per-note expression included.
+//! Nothing is allocated.
 
 use std::sync::Arc;
 
 use crate::instance::{Layout, Tail};
-use crate::realtime::{block_length, Block, ParamChange, ParamInfo, Processor, Reported};
+use crate::realtime::{block_length, Block, MidiOut, ParamChange, ParamInfo, Processor, Reported};
 
 use super::ffi::*;
 use super::pull::{send_midi, Puller};
@@ -39,6 +41,11 @@ pub struct AuProcessor {
     /// Every param, by index: its AU id and range (for normalized → plain).
     pub(super) params: Arc<[ParamInfo]>,
     pub(super) reported: Arc<Reported>,
+    /// The unit asked for MIDI 2.0: notes and per-note expression go
+    /// as MIDI 2.0, whatever [`Processor::set_mpe`] asks.
+    pub(super) midi2: bool,
+    /// Notes as MIDI 1.0, MPE once the engine asks, or MIDI 2.0.
+    pub(super) midi: MidiOut,
 }
 
 // SAFETY: its raw pointers are its own buffers (the feed the pull
@@ -79,6 +86,16 @@ impl Processor for AuProcessor {
         self.reported.tail()
     }
 
+    fn set_mpe(&mut self, mpe: Option<stave_core::mpe::EncoderConfig>) {
+        if !self.midi2 {
+            self.midi = MidiOut::new(mpe);
+        }
+    }
+
+    fn uncarried_note_expression(&self) -> u64 {
+        self.midi.uncarried
+    }
+
     fn process(&mut self, inputs: &[&[f32]], outputs: &mut [&mut [f32]], cx: &Block<'_>) {
         let l = self.layout;
         let n = block_length(inputs, outputs, l.inputs, l.outputs, l.max_block);
@@ -100,6 +117,7 @@ impl Processor for AuProcessor {
             if self.takes_notes {
                 send_midi(
                     self.unit.0,
+                    &mut self.midi,
                     cx.events,
                     cx.expression,
                     start,

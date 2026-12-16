@@ -1,0 +1,53 @@
+[package]
+name = "bloom-web"
+version = "0.0.1"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Bloom for the browser: the app with Bitdepth's plugins linked in."
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+bitdepth-daw = { path = "../bitdepth-daw" }
+bitdepth-engine = { path = "../../crates/bitdepth-engine", default-features = false }
+bitdepth-plugins = { path = "../../crates/bitdepth-plugins" }
+stave = { path = "../../crates/stave" }
+stave-core = { path = "../../crates/stave-core" }
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+# The plugins, from a stave-plugins checkout beside this repository.
+stave-alnico-vst3 = { path = "../../../stave-plugins/plugins/alnico" }
+stave-opal-vst3 = { path = "../../../stave-plugins/plugins/opal" }
+stave-chime-vst3 = { path = "../../../stave-plugins/plugins/chime" }
+stave-halo-vst3 = { path = "../../../stave-plugins/plugins/halo" }
+stave-anvil-vst3 = { path = "../../../stave-plugins/plugins/anvil" }
+stave-ballast-vst3 = { path = "../../../stave-plugins/plugins/ballast" }
+stave-engram-vst3 = { path = "../../../stave-plugins/plugins/engram" }
+stave-tolex-vst3 = { path = "../../../stave-plugins/plugins/tolex" }
+stave-ribbon-vst3 = { path = "../../../stave-plugins/plugins/ribbon" }
+stave-saga-vst3 = { path = "../../../stave-plugins/plugins/saga" }
+stave-vault-vst3 = { path = "../../../stave-plugins/plugins/vault" }
+stave-worldline-vst3 = { path = "../../../stave-plugins/plugins/worldline" }
+stave-revenant-vst3 = { path = "../../../stave-plugins/plugins/revenant" }
+stave-contour-vst3 = { path = "../../../stave-plugins/plugins/contour" }
+stave-undertow-vst3 = { path = "../../../stave-plugins/plugins/undertow" }
+stave-heirloom-vst3 = { path = "../../../stave-plugins/plugins/heirloom" }
+stave-meridian-vst3 = { path = "../../../stave-plugins/plugins/meridian" }
+stave-smear-vst3 = { path = "../../../stave-plugins/plugins/smear" }
+stave-shiver-vst3 = { path = "../../../stave-plugins/plugins/shiver" }
+stave-forge-vst3 = { path = "../../../stave-plugins/plugins/forge" }
+stave-eddy-vst3 = { path = "../../../stave-plugins/plugins/eddy" }
+
+# `#[wasm_bindgen]` on an async fn expands to a call into wasm-bindgen-futures.
+[package.metadata.cargo-machete]
+ignored = ["wasm-bindgen-futures"]
+
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = false
+
+# The plugins name stave by its git tag; here they build against this tree.
+[patch."https://github.com/stave-dsp/stave"]
+stave = { path = "../../crates/stave" }
+stave-dsp = { path = "../../crates/stave-dsp" }

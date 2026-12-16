@@ -16,10 +16,36 @@ pub struct Event {
 /// The kinds of event a processor can receive.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum EventKind {
-    /// A note starts.
-    NoteOn { channel: u8, key: u8, velocity: f32 },
-    /// A note ends.
-    NoteOff { channel: u8, key: u8, velocity: f32 },
+    /// A note starts. `velocity` is 0..=1 at full precision (MIDI 2.0's
+    /// 16 bits survive); `tuning` is semitones from `key` at the start
+    /// (MIDI 2.0's pitch attribute, VST3 tuning), 0 for the key itself;
+    /// `id` names the note for its [`NoteExpr`](EventKind::NoteExpr)
+    /// and its note-off, [`NO_ID`] for a note no expression follows.
+    NoteOn {
+        channel: u8,
+        key: u8,
+        velocity: f32,
+        tuning: f32,
+        id: i32,
+    },
+    /// A note ends (`id` as its note-on's).
+    NoteOff {
+        channel: u8,
+        key: u8,
+        velocity: f32,
+        id: i32,
+    },
+    /// One sounding note's expression moves: `kind` (a
+    /// `stave_core::NoteExpressionKind` index, see [`note_expr`]) to
+    /// `value`, in that kind's units. The note is `id`, sounding on
+    /// `channel` and `key`.
+    NoteExpr {
+        id: i32,
+        channel: u8,
+        key: u8,
+        kind: u8,
+        value: f32,
+    },
     /// A parameter changes, addressed by a precomputed index (never a name).
     Param { index: u32, value: f64 },
     /// A MIDI control change: controller `cc` (0..=127, see [`cc`]) moves
@@ -41,6 +67,23 @@ pub enum EventKind {
     AllNotesOff,
 }
 
+/// The id of a note nothing else names (no per-note expression follows
+/// it): stave's and CLAP's "any".
+pub const NO_ID: i32 = -1;
+
+/// The per-note expression kinds a [`EventKind::NoteExpr`] carries, by
+/// their `stave_core::NoteExpressionKind::index()` (the engine has no
+/// stave dependency; the insert maps them back, and a test there pins
+/// the numbers).
+pub mod note_expr {
+    /// Semitones from the note's pitch, unbounded; adds to channel bend.
+    pub const PITCH: u8 = 0;
+    /// 0..=1 (MPE's CC74, CLAP's and VST3's brightness).
+    pub const TIMBRE: u8 = 1;
+    /// 0..=1.
+    pub const PRESSURE: u8 = 2;
+}
+
 /// Controller numbers of the MIDI 1.0 control changes the DAW records.
 pub mod cc {
     /// Modulation wheel (CC1).
@@ -56,6 +99,29 @@ impl EventKind {
             self,
             Self::Cc { .. } | Self::PitchBend { .. } | Self::Pressure { .. }
         )
+    }
+}
+
+impl EventKind {
+    /// A note-on with no tuning and no id: a plain key press.
+    pub const fn note_on(channel: u8, key: u8, velocity: f32) -> Self {
+        Self::NoteOn {
+            channel,
+            key,
+            velocity,
+            tuning: 0.0,
+            id: NO_ID,
+        }
+    }
+
+    /// A note-off of a note started with no id.
+    pub const fn note_off(channel: u8, key: u8, velocity: f32) -> Self {
+        Self::NoteOff {
+            channel,
+            key,
+            velocity,
+            id: NO_ID,
+        }
     }
 }
 
@@ -99,11 +165,17 @@ mod tests {
         }
         .is_expression());
         assert!(!EventKind::AllNotesOff.is_expression());
-        assert!(!EventKind::NoteOn {
-            channel: 0,
-            key: 60,
-            velocity: 1.0
-        }
-        .is_expression());
+        assert!(!EventKind::note_on(0, 60, 1.0).is_expression());
+        assert!(
+            !EventKind::NoteExpr {
+                id: 3,
+                channel: 0,
+                key: 60,
+                kind: note_expr::PITCH,
+                value: 0.5
+            }
+            .is_expression(),
+            "per-note expression is a note's, not a channel controller"
+        );
     }
 }

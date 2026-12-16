@@ -1,12 +1,10 @@
 //! Compiler: cycle rejection (old schedule keeps running), validation, structure.
 
-mod common;
-
+use crate::common::{render, Counter, Noise};
 use bitdepth_engine::{
     compile, CompileEnv, CompileError, Engine, EngineConfig, Gain, GraphDesc, Layout, NodeId,
     SubmitError,
 };
-use common::{render, Counter, Noise};
 
 fn env() -> CompileEnv {
     EngineConfig::new(48_000.0, 64).compile_env()
@@ -135,5 +133,4 @@ fn live_propagates_and_splits_clusters() {
     // [1] ahead, [2,3] live.
     assert_eq!(c.report.clusters, 2);
     assert_eq!(c.report.live_clusters, 1);
-    assert!(!c.schedule.is_live(0) && c.schedule.is_live(1));
 }

@@ -7,6 +7,13 @@ rust-version.workspace = true
 description = "Bitdepth DAW: an audio engine with a CLI and MCP front door (proto)."
 publish = false
 
+[lints]
+workspace = true
+
+[lib]
+name = "bitdepth_daw"
+path = "src/lib.rs"
+
 [[bin]]
 name = "bitdepth"
 path = "src/main.rs"
@@ -23,24 +30,37 @@ required-features = ["sd3-native-tests"]
 
 [dependencies]
 stave-dsp = { path = "../../crates/stave-dsp" }
-eframe = { version = "0.27", default-features = false, features = ["default_fonts", "wgpu"] }
+stave-measure = { path = "../../crates/stave-measure" }
+stave-wav = { path = "../../crates/stave-wav" }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
+bitdepth-engine = { path = "../../crates/bitdepth-engine", default-features = false }
+bitdepth-plugins = { path = "../../crates/bitdepth-plugins" }
+# Audio import: decoding WAV, AIFF, FLAC, MP3 and M4A/AAC.
+symphonia = { version = "0.5", default-features = false, features = ["wav", "aiff", "flac", "mp3", "aac", "isomp4", "pcm"] }
+rfd = "0.14"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+eframe = { version = "0.27", default-features = false, features = ["default_fonts", "wgpu"] }
 libc = "0.2"
 stave-host = { path = "../../crates/stave-host" }
+stave-machine.workspace = true
 bitdepth-engine = { path = "../../crates/bitdepth-engine" }
-bitdepth-plugins = { path = "../../crates/bitdepth-plugins" }
 bitdepth-editor = { path = "../../crates/bitdepth-editor" }
 bitdepth-midi = { path = "../../crates/bitdepth-midi" }
 bitdepth-capture = { path = "../../crates/bitdepth-capture" }
-# The event loop, to leave out its default macOS menu (so ⌘Q reaches the app).
 winit = "0.29"
 bitdepth-coreaudio = { path = "../../crates/bitdepth-coreaudio" }
 bitdepth-update = { path = "../../crates/bitdepth-update" }
-# Audio import: decoding WAV, AIFF, FLAC, MP3 and M4A/AAC.
-symphonia = { version = "0.5", default-features = false, features = ["wav", "aiff", "flac", "mp3", "aac", "isomp4", "pcm"] }
-# The native macOS open and save panels.
-rfd = "0.14"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+eframe = { version = "0.27", default-features = false, features = ["default_fonts", "glow"] }
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = ["Window", "Document", "HtmlCanvasElement", "AudioContext", "AudioContextState", "AudioDestinationNode", "ScriptProcessorNode", "AudioProcessingEvent", "AudioBuffer", "console"] }
+js-sys = "0.3"
+getrandom = { version = "0.2", features = ["js"] }
+web-time = "0.2"
 
 # The menu bar (menubar/mac.rs): AppKit's NSMenu, through the objc2
 # crates eframe's clipboard already builds.
@@ -50,10 +70,27 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSCell", "NSEvent", "NSMenu", "NSMenuItem", "NSResponder", "NSWindow"] }
 
 # Windows: the atomic save's write-through rename, process liveness for
-# spool sweeping and the top bar's process CPU time.
+# spool sweeping, the top bar's process CPU time, the local time in
+# backup names, the terminal a windowed program prints to, the message
+# queue a windowless run serves plugins from, and the cores by kind.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Threading"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
+
+# What the fader and the playlist cost a block (`cargo bench`, or `count`
+# under an instruction counter).
+[[bench]]
+name = "processors"
+harness = false
 
 [dev-dependencies]
-# Writing test WAVs in every sample format.
-hound = "3"
+# The sequencer's blocks never allocate (tests/sequencer_blocks.rs).
+assert_no_alloc = "1.1"
+# A real stave plugin, built with the tests: tests/headless.rs installs
+# its library as a VST3 and a CLAP and hosts both through the binary.
+stave-tilt-vst3 = { path = "../../examples/tilt" }
+
+# Windows reading the executable's resources back (tests/windows_exe.rs)
+# and a plugin editor's windows and drawing (tests/editor_windows.rs,
+# through bitdepth-editor's test support).
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Graphics_Gdi", "Win32_Security", "Win32_System_LibraryLoader", "Win32_UI_HiDpi"] }

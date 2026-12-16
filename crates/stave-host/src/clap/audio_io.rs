@@ -82,23 +82,41 @@ impl AudioIo {
                     }
                 })),
             }));
-        let mut outs = self
-            .out_ports
-            .with_output_buffers(self.outs.iter_mut().map(|port| AudioPortBuffer {
-                latency: 0,
-                channels: AudioPortBufferType::f32_output_only(
-                    port.iter_mut().map(|ch| &mut ch[..n]),
-                ),
-            }));
-        let r = f(&ins, &mut outs);
-        let main = self.main_out.map(|m| &self.outs[m]);
-        for (c, out) in outputs.iter_mut().enumerate() {
-            let Some(dst) = out.get_mut(start..start + n) else {
-                continue;
-            };
-            match main.and_then(|m| m.get(c)) {
-                Some(src) => dst.copy_from_slice(&src[..n]),
-                None => dst.fill(0.0),
+        let main_len = self.main_out.map_or(0, |m| self.outs[m].len());
+        let main_out = self.main_out;
+        let mut main_outs = Some(outputs.iter_mut());
+        // A block, so the borrow of `outputs` ends before the fill below.
+        let r = {
+            let mut outs =
+                self.out_ports
+                    .with_output_buffers(self.outs.iter_mut().enumerate().map(|(p, port)| {
+                        let mut main_iter = if Some(p) == main_out {
+                            main_outs.take()
+                        } else {
+                            None
+                        };
+                        AudioPortBuffer {
+                            latency: 0,
+                            channels: AudioPortBufferType::f32_output_only(port.iter_mut().map(
+                                move |ch| {
+                                    if let Some(dst) = main_iter
+                                        .as_mut()
+                                        .and_then(|it| it.next())
+                                        .and_then(|o| o.get_mut(start..start + n))
+                                    {
+                                        dst
+                                    } else {
+                                        &mut ch[..n]
+                                    }
+                                },
+                            )),
+                        }
+                    }));
+            f(&ins, &mut outs)
+        };
+        for out in outputs.iter_mut().skip(main_len) {
+            if let Some(dst) = out.get_mut(start..start + n) {
+                dst.fill(0.0);
             }
         }
         r

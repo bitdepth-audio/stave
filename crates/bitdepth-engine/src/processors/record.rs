@@ -43,15 +43,14 @@ impl Processor for RecordTap {
 
     fn process(&mut self, cx: &mut ProcessContext) {
         let n = cx.frames;
-        if cx.transport.playing {
-            let mut dropped = 0u64;
-            for i in 0..n {
-                for ch in cx.inputs.iter() {
-                    if self.ring.push(ch[i]).is_err() {
-                        dropped += 1;
-                    }
-                }
+        if cx.inputs.is_empty() {
+            for out in cx.outputs.iter_mut() {
+                out[..n].fill(0.0);
             }
+            return;
+        }
+        if cx.transport.playing {
+            let dropped = self.ring.push_interleaved(cx.inputs, n);
             self.stats.frames.fetch_add(n as u64, Relaxed);
             if dropped > 0 {
                 self.stats.dropped.fetch_add(dropped, Relaxed);
@@ -89,7 +88,7 @@ impl DiskWriter {
                 let mut open = Vec::with_capacity(files.len());
                 for f in files {
                     let mut w = BufWriter::with_capacity(1 << 16, File::create(&f.path)?);
-                    w.write_all(&header(sample_rate, f.channels, 0))?;
+                    w.write_all(&header(sample_rate, f.channels, 0)?)?;
                     open.push((f, w, 0u64));
                 }
                 let mut chunk: Vec<u8> = Vec::with_capacity(1 << 16);
@@ -113,7 +112,7 @@ impl DiskWriter {
                     let frames = samples / u64::from(f.channels.max(1));
                     let mut file = w.into_inner().map_err(|e| e.into_error())?;
                     file.seek(SeekFrom::Start(0))?;
-                    file.write_all(&header(sample_rate, f.channels, frames))?;
+                    file.write_all(&header(sample_rate, f.channels, frames)?)?;
                     written.push((f.path, frames));
                 }
                 Ok(written)
@@ -135,23 +134,52 @@ impl DiskWriter {
     }
 }
 
-/// An IEEE-float WAV header for `frames` frames of `channels` channels.
-fn header(rate: u32, channels: u16, frames: u64) -> [u8; 44] {
-    let block = 4 * u32::from(channels);
-    let data = (frames * u64::from(block)) as u32;
-    let mut h = [0u8; 44];
-    let mut put = |at: usize, b: &[u8]| h[at..at + b.len()].copy_from_slice(b);
-    put(0, b"RIFF");
-    put(4, &(36 + data).to_le_bytes());
-    put(8, b"WAVEfmt ");
-    put(16, &16u32.to_le_bytes());
-    put(20, &3u16.to_le_bytes());
-    put(22, &channels.to_le_bytes());
-    put(24, &rate.to_le_bytes());
-    put(28, &(rate * block).to_le_bytes());
-    put(32, &(block as u16).to_le_bytes());
-    put(34, &32u16.to_le_bytes());
-    put(36, b"data");
-    put(40, &data.to_le_bytes());
-    h
+/// The header of a 32-bit float WAV of `frames` frames of `channels`
+/// channels. A take too long for a header's sizes (4 GB) is left with
+/// its length open: a reader takes the file's own.
+fn header(rate: u32, channels: u16, frames: u64) -> std::io::Result<[u8; stave_wav::HEADER]> {
+    let format = stave_wav::Format {
+        rate,
+        channels,
+        sample: stave_wav::Sample::F32,
+    };
+    format
+        .header(Some(frames))
+        .or_else(|_| format.header(None))
+        .map_err(std::io::Error::other)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A take's file is a float WAV of the frames pushed: its header is
+    /// finished when the take is, and the samples are the ring's.
+    #[test]
+    fn a_take_is_a_float_wav_of_what_was_pushed() {
+        let dir = std::env::temp_dir().join(format!("bitdepth-take-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("take.wav");
+        let (mut tx, rx) = crate::ring::ring::<f32>(64);
+        let (left, right) = ([0.5f32, -1.5, 0.25], [-0.5f32, 1.0e-3, 2.0]);
+        assert_eq!(tx.push_interleaved(&[&left, &right], 3), 0);
+        let files = vec![TakeFile {
+            path: path.clone(),
+            channels: 2,
+            ring: rx,
+        }];
+        let written = DiskWriter::start(files, 44_100).unwrap().finish().unwrap();
+        assert_eq!(written, [(path.clone(), 3)]);
+        let file = std::fs::read(&path).unwrap();
+        let format = stave_wav::Format {
+            rate: 44_100,
+            channels: 2,
+            sample: stave_wav::Sample::F32,
+        };
+        assert_eq!(file[..stave_wav::HEADER], format.header(Some(3)).unwrap());
+        let audio = stave_wav::read(&mut std::io::Cursor::new(file)).unwrap();
+        assert_eq!(audio.channels, [left, right]);
+        assert_eq!(header(48_000, 2, 1 << 40).unwrap()[40..], [0xFF; 4]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

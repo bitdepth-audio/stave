@@ -4,15 +4,8 @@
 use super::thread_policy::set_realtime_policy;
 use super::workgroup::{JoinToken, Workgroup};
 use crate::error::Result;
+use crate::worker_status::WorkerStatus;
 use std::cell::RefCell;
-
-/// What the hook achieved on one thread.
-#[derive(Clone, Debug, PartialEq)]
-pub struct WorkerStatus {
-    pub index: usize,
-    pub policy: Result<()>,
-    pub join: Result<()>,
-}
 
 struct WorkerState {
     status: WorkerStatus,

@@ -65,7 +65,7 @@ pub fn ui(ui: &mut egui::Ui, ring: &AnalysisRing, state: &mut ScopeState) {
             Pos2::new(rect.min.x, rect.center().y),
             Pos2::new(rect.max.x, rect.center().y),
         ],
-        Stroke::new(1.0, Color32::from_gray(40)),
+        Stroke::new(1.0_f32, Color32::from_gray(40)),
     );
     // Top / bottom dashed lines at ±0.5.
     for y in [
@@ -74,7 +74,7 @@ pub fn ui(ui: &mut egui::Ui, ring: &AnalysisRing, state: &mut ScopeState) {
     ] {
         painter.line_segment(
             [Pos2::new(rect.min.x, y), Pos2::new(rect.max.x, y)],
-            Stroke::new(0.5, Color32::from_gray(30)),
+            Stroke::new(0.5_f32, Color32::from_gray(30)),
         );
     }
 
@@ -130,5 +130,5 @@ fn draw_trace(painter: &egui::Painter, rect: Rect, samples: &[f32], gain: f32, c
             )
         })
         .collect();
-    painter.add(egui::Shape::line(line, Stroke::new(1.4, color)));
+    painter.add(egui::Shape::line(line, Stroke::new(1.4_f32, color)));
 }

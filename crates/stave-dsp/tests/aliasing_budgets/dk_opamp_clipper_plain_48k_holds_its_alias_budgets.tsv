@@ -1,0 +1,4 @@
+# stage	rate, Hz	audible, dB	full band, dB	ANMR, dB	(the rules and the bless: ../aliasing_budgets.rs)
+Circuit<Dk> op-amp clipper 1x	48000	-14.4	-14.4	48.9
+Circuit<Dk> op-amp clipper 2x	48000	-22.9	-22.9	21.9
+Circuit<Dk> op-amp clipper 4x	48000	-33	-33	-1

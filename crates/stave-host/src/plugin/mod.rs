@@ -4,6 +4,7 @@
 //! everything that measures plugins works on it unchanged.
 //!
 //! ```text
+//! ara.rs        ARA 2: the factory on its own, binding an instance
 //! bundle.rs      .vst3 on disk → CFBundle → executable
 //! module.rs      entry points; bundleEntry/Exit; dlopen/dlclose
 //! factory.rs     classes; picking the audio module
@@ -21,6 +22,7 @@
 //! com/           host-implemented COM objects + the Com<T> pointer
 //! ```
 
+pub mod ara;
 mod bundle;
 mod buses;
 mod com;

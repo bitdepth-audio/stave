@@ -8,8 +8,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use stave_host::wav;
-
 use super::{decode, resample};
 use crate::media::{self, Media};
 
@@ -58,13 +56,22 @@ pub fn import(project: &Path, source: &Path, rate: u32) -> Result<Imported, Stri
     let dir = project.join(FOLDER);
     std::fs::create_dir_all(&dir).map_err(|e| format!("could not make {}: {e}", dir.display()))?;
     let dest = free_name(&dir, &name);
-    let tmp = dest.with_extension("wav.part");
-    let audio = wav::Audio {
-        sample_rate: rate,
-        channels,
-    };
-    wav::write(&tmp, &audio).map_err(|e| format!("{e}"))?;
-    std::fs::rename(&tmp, &dest).map_err(|e| format!("could not write {}: {e}", dest.display()))?;
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        // Written by the one WAV writer the app has (the export's).
+        use crate::export::{Format, Writer};
+        let tmp = dest.with_extension("wav.part");
+        let count = u16::try_from(channels.len()).map_err(|_| "too many channels")?;
+        let frames = channels.first().map_or(0, Vec::len);
+        let mut w = Writer::create(&tmp, count, frames as u64, rate, Format::Float32)?;
+        let slices: Vec<&[f32]> = channels.iter().map(Vec::as_slice).collect();
+        w.put(&slices, 1.0)?;
+        w.finish()?;
+        std::fs::rename(&tmp, &dest)
+            .map_err(|e| format!("could not write {}: {e}", dest.display()))?;
+    }
+    #[cfg(target_arch = "wasm32")]
+    let _ = (channels, rate);
     let file = session_path(dest.strip_prefix(project).unwrap_or(&dest));
     // Played from the file just written, streamed like any other.
     let media = media::load(project, &file)?;
@@ -95,6 +102,7 @@ fn free_name(dir: &Path, name: &str) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use stave_host::wav;
 
     #[test]
     fn a_44_1_khz_file_lands_in_the_project_at_48_khz() {
@@ -121,6 +129,11 @@ mod tests {
         assert_eq!(
             (written.sample_rate, written.channels[0].len()),
             (48_000, 48_000)
+        );
+        let middle = written.channels[0][24_000];
+        assert!(
+            (middle - 0.25).abs() < 1e-3,
+            "written at its level: {middle}"
         );
         // A second import of the same name gets its own file.
         assert_eq!(

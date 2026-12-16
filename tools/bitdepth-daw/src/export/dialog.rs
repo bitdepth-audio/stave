@@ -7,9 +7,17 @@ use std::path::PathBuf;
 
 use eframe::egui::{self, RichText};
 
-use super::{Format, Normalize, Options, Range};
-use crate::studio::{self, Shared, Snapshot, RENDERING};
+use super::{Format, Normalize, Options, Range, RenderKind};
+use crate::studio::{self, Shared, Snapshot};
 use crate::theme::*;
+
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+enum RangeChoice {
+    #[default]
+    Song,
+    Loop,
+    Selection,
+}
 
 #[derive(Default)]
 pub struct Dialog {
@@ -17,8 +25,7 @@ pub struct Dialog {
     options: Options,
     /// The folder as typed (empty: the project's `Exports`).
     folder: String,
-    /// Range choice: 0 song, 1 loop, 2 the selection.
-    range: usize,
+    range: RangeChoice,
 }
 
 /// "−14.2" or "−∞".
@@ -63,10 +70,10 @@ impl Dialog {
         let job = studio::job(st);
         let running = job
             .as_ref()
-            .filter(|j| s.busy == RENDERING && j.result().is_none());
+            .filter(|j| s.activity.is_rendering() && j.result().is_none());
         let mut err = None;
-        if let Some(j) = running.filter(|j| !(self.open && j.what == "Export")) {
-            egui::Window::new(j.what)
+        if let Some(j) = running.filter(|j| !(self.open && j.what == RenderKind::Export)) {
+            egui::Window::new(j.what.as_str())
                 .id(egui::Id::new("render-progress"))
                 .collapsible(false)
                 .resizable(false)
@@ -103,7 +110,7 @@ impl Dialog {
                 });
                 ui.separator();
                 match running {
-                    Some(j) if j.what == "Export" => {
+                    Some(j) if j.what == RenderKind::Export => {
                         ui.horizontal(|ui| {
                             ui.add(
                                 egui::ProgressBar::new(j.progress())
@@ -134,7 +141,7 @@ impl Dialog {
                         });
                         if let Some(Ok(o)) = job
                             .as_ref()
-                            .filter(|j| j.what == "Export")
+                            .filter(|j| j.what == RenderKind::Export)
                             .and_then(|j| j.result())
                         {
                             if let Some(l) = o.loudness {
@@ -152,8 +159,7 @@ impl Dialog {
                             }
                             if let Some(f) = o.files.first() {
                                 if ui.small_button("Show in Finder").clicked() {
-                                    let _ =
-                                        std::process::Command::new("open").arg("-R").arg(f).spawn();
+                                    let _ = crate::finder::reveal(f);
                                 }
                             }
                         }
@@ -167,17 +173,18 @@ impl Dialog {
     fn form(&mut self, ui: &mut egui::Ui, s: &Snapshot, selection: Option<(f64, f64)>) {
         ui.label(RichText::new("Range").color(DIM));
         ui.horizontal(|ui| {
-            ui.radio_value(&mut self.range, 0, "Song").on_hover_text(
-                "The start to the last clip's end, plus the tail until silence (at most 10 s)",
-            );
-            ui.radio_value(&mut self.range, 1, "Loop");
+            ui.radio_value(&mut self.range, RangeChoice::Song, "Song")
+                .on_hover_text(
+                    "The start to the last clip's end, plus the tail until silence (at most 10 s)",
+                );
+            ui.radio_value(&mut self.range, RangeChoice::Loop, "Loop");
             ui.add_enabled_ui(selection.is_some(), |ui| {
-                ui.radio_value(&mut self.range, 2, "Selection")
+                ui.radio_value(&mut self.range, RangeChoice::Selection, "Selection")
                     .on_hover_text("The selected clips' span")
             });
         });
-        if self.range == 2 && selection.is_none() {
-            self.range = 0;
+        if self.range == RangeChoice::Selection && selection.is_none() {
+            self.range = RangeChoice::Song;
         }
         ui.end_row();
         ui.label(RichText::new("Sources").color(DIM));
@@ -217,8 +224,8 @@ impl Dialog {
 
     fn start(&mut self, st: &Shared, selection: Option<(f64, f64)>) -> Result<(), String> {
         self.options.range = match (self.range, selection) {
-            (1, _) => Range::Loop,
-            (2, Some((a, b))) => Range::Beats(a, b),
+            (RangeChoice::Loop, _) => Range::Loop,
+            (RangeChoice::Selection, Some((a, b))) => Range::Beats(a, b),
             _ => Range::Song,
         };
         self.options.folder = Some(self.folder.trim())

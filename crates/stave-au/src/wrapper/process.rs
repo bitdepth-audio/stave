@@ -12,7 +12,7 @@ use core::ptr;
 
 use stave_core::diagnostics::ProcessFault;
 use stave_core::event::NoteKind;
-use stave_core::runtime::{MAX_AUX_OUT_PORTS, MAX_AUX_PORTS};
+use stave_core::runtime::{MidiQueue, MAX_AUX_OUT_PORTS, MAX_AUX_PORTS};
 use stave_core::{
     Block, Event, EventKind, InputBuffer, NoteEvent, OutputBuffer, ParamChange, Transport,
 };
@@ -33,38 +33,13 @@ const NO_EVENT: Event = Event {
         channel: -1,
         velocity: 0.0,
         note_id: -1,
+        tuning: 0.0,
     }),
 };
 
 /// Notes and expression queued by `MusicDeviceMIDIEvent` for the next
-/// block.
-pub(crate) struct Notes {
-    events: [Event; NOTE_CAP],
-    len: usize,
-    dropped: u32,
-}
-
-impl Default for Notes {
-    fn default() -> Self {
-        Notes {
-            events: [NO_EVENT; NOTE_CAP],
-            len: 0,
-            dropped: 0,
-        }
-    }
-}
-
-impl Notes {
-    fn push(&mut self, event: Event) {
-        match self.events.get_mut(self.len) {
-            Some(slot) => {
-                *slot = event;
-                self.len += 1;
-            }
-            None => self.dropped = self.dropped.saturating_add(1),
-        }
-    }
-}
+/// block, MIDI (MPE included) read through the instance's decoder.
+pub(crate) type Notes = MidiQueue<NOTE_CAP>;
 
 /// # Safety
 /// AudioToolbox's contract: `this` came from `factory`.
@@ -77,15 +52,64 @@ pub(crate) unsafe extern "C" fn midi_event<P: AuExport>(
 ) -> OSStatus {
     // SAFETY: this function's contract.
     let inst = unsafe { Instance::<P>::from_this(this) };
-    // Notes and expression (control changes, pitch bend, pressure), at
-    // their offsets; anything else MIDI carries is not for a plugin.
-    let Some(event) = Event::from_midi(offset as usize, status as u8, data1 as u8, data2 as u8)
-    else {
+    // Notes, expression (control changes, pitch bend, pressure) and MPE,
+    // at their offsets; anything else MIDI carries is not for a plugin.
+    match inst.notes.try_lock() {
+        Ok(mut notes) => notes.midi1(
+            offset as usize,
+            [status as u8, data1 as u8, data2 as u8],
+            P::NOTE_EXPRESSIONS,
+        ),
+        Err(_) => inst.fault(ProcessFault::EventsDropped, 1),
+    }
+    sys::noErr
+}
+
+/// `MusicDeviceMIDIEventList`: Universal MIDI Packets (MIDI 1.0 in
+/// packets, or MIDI 2.0), each packet at `offset` plus its timestamp,
+/// through the same decoder as [`midi_event`].
+///
+/// # Safety
+/// AudioToolbox's contract: `this` came from `factory`; `list` is null or
+/// a live `MIDIEventList` of `numPackets` packets.
+pub(crate) unsafe extern "C" fn midi_event_list<P: AuExport>(
+    this: *mut c_void,
+    offset: u32,
+    list: *const sys::MIDIEventList,
+) -> OSStatus {
+    // SAFETY: this function's contract.
+    let inst = unsafe { Instance::<P>::from_this(this) };
+    if list.is_null() {
+        return sys::kAudio_ParamError;
+    }
+    let Ok(mut notes) = inst.notes.try_lock() else {
+        inst.fault(ProcessFault::EventsDropped, 1);
         return sys::noErr;
     };
-    match inst.notes.try_lock() {
-        Ok(mut notes) => notes.push(event),
-        Err(_) => inst.fault(ProcessFault::EventsDropped, 1),
+    // SAFETY: the contract: a live list; packets are read through raw
+    // pointers (the struct is packed and variable-length), each one's
+    // words at a 4-byte-aligned offset inside it.
+    unsafe {
+        let count = ptr::addr_of!((*list).numPackets).read_unaligned();
+        let mut packet = ptr::addr_of!((*list).packet).cast::<sys::MIDIEventPacket>();
+        for _ in 0..count {
+            let time = ptr::addr_of!((*packet).timeStamp).read_unaligned();
+            let words = ptr::addr_of!((*packet).wordCount).read_unaligned() as usize;
+            if words > 64 {
+                // Not a packet CoreMIDI makes: the rest of the list
+                // cannot be found.
+                inst.fault(ProcessFault::UnplayableMidi, 1);
+                return sys::kAudio_ParamError;
+            }
+            let first = ptr::addr_of!((*packet).words).cast::<u32>();
+            let frame = (u64::from(offset) + time).min(u32::MAX as u64) as usize;
+            notes.ump(
+                frame,
+                core::slice::from_raw_parts(first, words),
+                P::NOTE_EXPRESSIONS,
+            );
+            packet = first.add(words).cast();
+        }
     }
     sys::noErr
 }
@@ -112,7 +136,7 @@ pub(crate) unsafe extern "C" fn reset<P: AuExport>(
         || sys::noErr,
         || {
             if let Ok(mut notes) = inst.notes.lock() {
-                notes.len = 0;
+                notes.reset();
             }
             if let Ok(mut schedule) = inst.schedule.lock() {
                 schedule.clear();
@@ -499,24 +523,24 @@ fn take_notes<P: AuExport>(inst: &Instance<P>, dst: &mut [Event], frames: usize)
     let Ok(mut notes) = inst.notes.try_lock() else {
         return 0;
     };
-    let n = notes.len.min(dst.len());
-    for (d, e) in dst.iter_mut().zip(&notes.events[..n]) {
-        *d = Event {
-            frame: e.frame.min(frames.saturating_sub(1)),
-            ..*e
-        };
-    }
-    let dropped = core::mem::take(&mut notes.dropped);
-    notes.len = 0;
+    let n = notes.take(dst, frames);
+    let counts = [
+        (
+            ProcessFault::EventsDropped,
+            core::mem::take(&mut notes.dropped),
+        ),
+        (
+            ProcessFault::UndeclaredExpression,
+            core::mem::take(&mut notes.undeclared),
+        ),
+        (
+            ProcessFault::UnplayableMidi,
+            core::mem::take(&mut notes.unplayable),
+        ),
+    ];
     drop(notes);
-    inst.fault(ProcessFault::EventsDropped, dropped);
-    // In place and stable (the standard sort may allocate).
-    for i in 1..n {
-        let mut j = i;
-        while j > 0 && dst[j - 1].frame > dst[j].frame {
-            dst.swap(j - 1, j);
-            j -= 1;
-        }
+    for (fault, count) in counts {
+        inst.fault(fault, count);
     }
     n
 }
@@ -653,7 +677,7 @@ fn run<P: AuExport>(
     let gated = param_bypass.is_some() || !input.is_empty();
     if gated {
         // SAFETY: `split_for_block` lists are valid for `run` frames.
-        unsafe { gate.feed(io.input, run) };
+        unsafe { gate.feed(bypassed, io.input, run) };
     }
     // Skip the plugin when its output cannot be heard: fully bypassed
     // (the dry path is the output), or resting — a silent effect whose
@@ -661,8 +685,8 @@ fn run<P: AuExport>(
     // writes reach an Audio Unit outside the block (`SetParameter`, a
     // face), so a moved table stirs it as events and scheduled changes do.
     // SAFETY: `split_for_block` lists are valid for `run` frames.
-    let silent = unsafe {
-        stave_core::runtime::inputs_silent(
+    let (input_peaks, silent) = unsafe {
+        stave_core::runtime::input_peaks_and_silent(
             io.input,
             &io.aux_in[..aux.len().min(MAX_AUX_PORTS)],
             run,
@@ -698,8 +722,6 @@ fn run<P: AuExport>(
         .with_transport(transport)
         .with_params(stave_core::ParamBlock::new(changes))
         .with_events(events);
-    // SAFETY: `split_for_block` lists are valid for `run` frames.
-    let input_peaks = unsafe { stave_core::runtime::peaks(io.input, run) };
     let block_id = inst.telemetry.tick_block();
     let started = std::time::Instant::now();
     if skip {

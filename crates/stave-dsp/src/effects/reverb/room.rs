@@ -235,8 +235,12 @@ impl Stage for Room {
         y + self.late_gain * 0.5 * (l + r)
     }
 
+    /// The late field's decay to −120 dB (twice its T60 and its lines);
+    /// the reflections all arrive inside the line's 200 ms.
     fn tail(&self) -> Tail {
-        Tail::Samples((self.shoebox.t60() * f64::from(self.rate)).ceil() as u32)
+        self.late
+            .tail()
+            .max(Tail::samples((0.2 * f64::from(self.rate)).ceil() as u32))
     }
 }
 

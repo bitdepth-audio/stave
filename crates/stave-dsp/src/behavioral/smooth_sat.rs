@@ -297,7 +297,12 @@ impl SmoothSat {
     /// Re-emphasis (HF boost) + DC block — BASE RATE, after decimation.
     #[inline]
     pub fn tick_post(&mut self, x: f32) -> f32 {
-        self.dc.tick(self.post.tick(x))
+        // The select form: these two follow the shaper's `tanh` and
+        // polynomial, which are what a sample waits on, so the branch
+        // form's extra instructions bought nothing here and cost 7%
+        // (`kernel::denormal`'s rule). The de-emphasis keeps the branch
+        // form: its output is what `tanh` branches on.
+        self.dc.tick_select(self.post.tick_select(x))
     }
 
     /// Unification bridge: export the CURRENT recipe (weights,

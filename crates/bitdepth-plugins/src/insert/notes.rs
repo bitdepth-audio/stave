@@ -1,9 +1,17 @@
 //! The engine's note and expression events as stave-host's, and the held
 //! keys, sustain pedals and bends an all-notes-off resets.
+//!
+//! Notes keep their ids and tuning, and per-note expression
+//! ([`EventKind::NoteExpr`]) becomes stave-core's
+//! [`NoteExpression`](stave_core::EventKind::NoteExpression) event in
+//! the notes' timeline, in order with them: stave-host sends it in each
+//! plugin's own dialect (CLAP note expression, VST3 note expression,
+//! MIDI 2.0 or MPE), so nothing here knows the plugin's format.
 
-use bitdepth_engine::event::cc;
+use bitdepth_engine::event::{cc, NO_ID};
 use bitdepth_engine::{Event as EngineEvent, EventKind};
 use stave_core::event::{Event, NoteEvent, NoteKind};
+use stave_core::{NoteExpressionKind, NoteRef};
 use stave_host::realtime::{Expression, ExpressionKind};
 
 use super::timeline::Timeline;
@@ -45,23 +53,43 @@ impl HeldNotes {
                 channel,
                 key,
                 velocity,
+                tuning,
+                id,
             } => {
                 self.set(channel, key, true);
                 notes.push(Event::note(
                     frame,
-                    note(NoteKind::On, channel, key, velocity),
+                    note(NoteKind::On, channel, key, velocity, id).with_tuning(tuning),
                 ));
             }
             EventKind::NoteOff {
                 channel,
                 key,
                 velocity,
+                id,
             } => {
                 self.set(channel, key, false);
                 notes.push(Event::note(
                     frame,
-                    note(NoteKind::Off, channel, key, velocity),
+                    note(NoteKind::Off, channel, key, velocity, id),
                 ));
+            }
+            EventKind::NoteExpr {
+                id,
+                channel,
+                key,
+                kind,
+                value,
+            } => {
+                let Some(&kind) = NoteExpressionKind::ALL.get(usize::from(kind)) else {
+                    return false;
+                };
+                let at = NoteRef {
+                    note_id: id,
+                    channel: i16::from(channel),
+                    key: i16::from(key),
+                };
+                notes.push(Event::note_expression(frame, at, kind, value));
             }
             EventKind::Cc { channel, cc, value } => {
                 if cc == cc::SUSTAIN {
@@ -93,7 +121,7 @@ impl HeldNotes {
                     for key in (0..128u8).filter(|k| *keys & (1u128 << k) != 0) {
                         notes.push(Event::note(
                             frame,
-                            note(NoteKind::Off, channel as u8, key, 0.0),
+                            note(NoteKind::Off, channel as u8, key, 0.0, NO_ID),
                         ));
                     }
                     *keys = 0;
@@ -125,6 +153,12 @@ impl HeldNotes {
         true
     }
 
+    /// Whether no key is down and no pedal holds a note (a plugin's
+    /// note dialect may change without stranding a note).
+    pub fn idle(&self) -> bool {
+        self.keys.iter().all(|k| *k == 0) && self.sustain == 0
+    }
+
     fn set(&mut self, channel: u8, key: u8, down: bool) {
         let (Some(keys), true) = (self.keys.get_mut(usize::from(channel)), key < 128) else {
             return;
@@ -149,13 +183,14 @@ fn flag(bits: &mut u16, channel: u8, on: bool) {
     }
 }
 
-fn note(kind: NoteKind, channel: u8, key: u8, velocity: f32) -> NoteEvent {
+fn note(kind: NoteKind, channel: u8, key: u8, velocity: f32, id: i32) -> NoteEvent {
     NoteEvent {
         kind,
         key: i16::from(key),
         channel: i16::from(channel),
         velocity: f64::from(velocity),
-        note_id: -1,
+        note_id: id,
+        tuning: 0.0,
     }
 }
 
@@ -171,30 +206,101 @@ mod tests {
     }
 
     #[test]
+    fn engine_note_expression_kinds_are_stave_cores() {
+        use bitdepth_engine::event::note_expr;
+        for (engine, stave) in [
+            (note_expr::PITCH, NoteExpressionKind::Pitch),
+            (note_expr::TIMBRE, NoteExpressionKind::Timbre),
+            (note_expr::PRESSURE, NoteExpressionKind::Pressure),
+        ] {
+            assert_eq!(usize::from(engine), stave.index());
+        }
+    }
+
+    #[test]
+    fn notes_keep_their_ids_and_tuning_and_per_note_expression_follows_them() {
+        let mut held = HeldNotes::default();
+        let (mut out, mut expr) = timelines();
+        let events = [
+            EngineEvent::new(
+                1,
+                EventKind::NoteOn {
+                    channel: 0,
+                    key: 60,
+                    velocity: 0.5,
+                    tuning: 0.25,
+                    id: 7,
+                },
+            ),
+            EngineEvent::new(
+                3,
+                EventKind::NoteExpr {
+                    id: 7,
+                    channel: 0,
+                    key: 60,
+                    kind: bitdepth_engine::event::note_expr::PITCH,
+                    value: -1.5,
+                },
+            ),
+            EngineEvent::new(
+                4,
+                EventKind::NoteOff {
+                    channel: 0,
+                    key: 60,
+                    velocity: 0.0,
+                    id: 7,
+                },
+            ),
+        ];
+        for e in &events {
+            assert!(held.translate(e, &mut out, &mut expr));
+        }
+        let got = out.window(0, 8);
+        let on = got[0].as_note().unwrap();
+        assert_eq!((on.note_id, on.tuning, on.velocity), (7, 0.25, 0.5));
+        assert_eq!(
+            got[1],
+            Event::note_expression(
+                3,
+                NoteRef {
+                    note_id: 7,
+                    channel: 0,
+                    key: 60
+                },
+                NoteExpressionKind::Pitch,
+                -1.5
+            )
+        );
+        assert_eq!(got[2].as_note().unwrap().note_id, 7);
+        assert!(expr.window(0, 8).is_empty(), "no channel expression");
+        assert!(
+            !held.translate(
+                &EngineEvent::new(
+                    0,
+                    EventKind::NoteExpr {
+                        id: 7,
+                        channel: 0,
+                        key: 60,
+                        kind: 200,
+                        value: 0.0
+                    }
+                ),
+                &mut out,
+                &mut expr
+            ),
+            "an unknown kind is refused"
+        );
+    }
+
+    #[test]
     fn all_notes_off_releases_exactly_the_held_keys() {
         let mut held = HeldNotes::default();
         let (mut out, mut expr) = timelines();
-        let on = |key| {
-            EngineEvent::new(
-                0,
-                EventKind::NoteOn {
-                    channel: 1,
-                    key,
-                    velocity: 1.0,
-                },
-            )
-        };
+        let on = |key| EngineEvent::new(0, EventKind::note_on(1, key, 1.0));
         for e in [
             on(60),
             on(64),
-            EngineEvent::new(
-                2,
-                EventKind::NoteOff {
-                    channel: 1,
-                    key: 60,
-                    velocity: 0.0,
-                },
-            ),
+            EngineEvent::new(2, EventKind::note_off(1, 60, 0.0)),
         ] {
             assert!(held.translate(&e, &mut out, &mut expr));
         }

@@ -239,7 +239,7 @@
       "readOnlyHint": false,
       "title": "Set mixer"
     },
-    "description": "Set a track's fader (volume_db, -70 = silent … +6), pan (-1 left … 1 right), mute, solo and send levels to return tracks; only the fields given change. track \"main\" sets the main output fader (volume_db only).",
+    "description": "Set a track's fader (volume_db, -60 = silent … +6), pan (-1 left … 1 right), mute, solo and send levels to return tracks; only the fields given change. track \"main\" sets the main output fader (volume_db only).",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -254,13 +254,13 @@
           "type": "number"
         },
         "sends": {
-          "description": "Send levels into return tracks: each {return, db}; db -70 (or null) turns the send off.",
+          "description": "Send levels into return tracks: each {return, db}; db -60 or below (or null) turns the send off.",
           "items": {
             "additionalProperties": false,
             "properties": {
               "db": {
-                "description": "Send level in dB (0 = unity).",
-                "maximum": 6,
+                "description": "Send level in dB (0 = unity, the top).",
+                "maximum": 0,
                 "minimum": -70,
                 "type": [
                   "number",
@@ -294,7 +294,7 @@
           ]
         },
         "volume_db": {
-          "description": "Fader level in dB: 0 is unity, +6 the top; -70 and below is silence.",
+          "description": "Fader level in dB: 0 is unity, +6 the top; -60 and below is silence.",
           "maximum": 6,
           "type": "number"
         }

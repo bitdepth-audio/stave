@@ -31,6 +31,12 @@ pub struct BenchConfig {
     pub seconds: f64,
     /// Scheduled notes (instruments; note-aware effects).
     pub notes: Vec<Note>,
+    /// A held chord of this many voices instead of `notes`, for cost
+    /// per voice: `(cpu(N) − cpu(0)) / N`.
+    pub voices: Option<usize>,
+    /// With `voices`: each voice's pitch, timbre and pressure move every
+    /// 32 frames.
+    pub expression: bool,
     /// Keep every output frame of the timed run.
     pub capture: bool,
     /// Level measures to report, by name (see `stave_measure::loudness`).
@@ -46,6 +52,8 @@ impl Default for BenchConfig {
             stimulus: Stimulus::default(),
             seconds: 3.0,
             notes: Vec::new(),
+            voices: None,
+            expression: false,
             capture: false,
             measures: DEFAULT_MEASURES.map(String::from).to_vec(),
             analysis_window: 32_768,
@@ -98,9 +106,15 @@ pub fn run(inst: &mut dyn Instance, cfg: &BenchConfig) -> Result<BenchRun, Bench
     let rate = layout.sample_rate;
     let built = cfg.stimulus.build(rate, cfg.analysis_window, cfg.seconds)?;
     let measures = loudness::by_names(&cfg.measures)?;
-    let notes = NoteSchedule::new(&cfg.notes, rate);
+    let notes = match cfg.voices {
+        Some(count) => {
+            let frames = ((cfg.seconds + 1.0) * rate) as u64;
+            NoteSchedule::voices(count, cfg.expression, frames, Note::DEFAULT_VELOCITY)
+        }
+        None => NoteSchedule::new(&cfg.notes, rate),
+    };
     let mut warnings: Vec<String> = built.warning.into_iter().collect();
-    if layout.is_instrument() && cfg.notes.is_empty() {
+    if layout.is_instrument() && cfg.notes.is_empty() && cfg.voices.is_none() {
         warnings.push("instrument with no notes runs silence — add --notes".into());
     }
     let reported = inst.latency();

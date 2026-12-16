@@ -47,7 +47,8 @@ impl AudioEngine {
         for &(id, slot) in s.index.iter() {
             // SAFETY: no block runs and no worker can see the schedule.
             let ns = unsafe { &mut *s.slots[slot as usize].ptr() };
-            let Some(p) = ns.processor.as_mut() else {
+            // A processor that panicked is never called again.
+            let Some(p) = ns.processor.as_mut().filter(|_| !ns.faulted) else {
                 continue;
             };
             p.prepare(sample_rate, max_block);

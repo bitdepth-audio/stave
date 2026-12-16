@@ -267,7 +267,8 @@ impl Target {
         match self {
             Target::Ngspice { .. } => "scripts/ngspice-simulate.py".into(),
             Target::Fingerprint { .. } => {
-                "STAVE_BLESS=1 cargo test -p stave-test --test characterise (on purpose)".into()
+                "STAVE_BLESS=1 cargo test -p stave-test --test it characterise:: (on purpose)"
+                    .into()
             }
             Target::Measured { source, .. } => format!("digitised from {source}"),
             Target::Capture { .. } => "the capture rig (DSP.md R20)".into(),

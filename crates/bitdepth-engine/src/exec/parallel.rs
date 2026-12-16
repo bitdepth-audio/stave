@@ -19,8 +19,12 @@ pub(crate) unsafe fn run_chain(s: &Schedule, first: u32, scratch: &mut Scratch, 
     let mut c = first as usize;
     let pool = WorkerPool(sh);
     loop {
+        // Returns whatever happens in the cluster (a panic raises the
+        // fault, and a standing fault runs nothing), so the bookkeeping
+        // below always counts it down: a cluster that never did would
+        // leave worker 0 waiting in the device callback for ever.
         // SAFETY: caller contract / successor hand-off below.
-        unsafe { run_cluster(s, c, scratch, &pool) };
+        unsafe { run_cluster(s, c, scratch, &pool, &sh.fault) };
         let succ = s.clusters[c].succs;
         let mut next = None;
         let mut pushed = 0;
@@ -36,7 +40,7 @@ pub(crate) unsafe fn run_chain(s: &Schedule, first: u32, scratch: &mut Scratch, 
             }
         }
         if pushed > 0 {
-            sh.signal(pushed);
+            sh.parker.wake(pushed);
         }
         s.remaining.fetch_sub(1, Ordering::AcqRel);
         match next {
@@ -54,10 +58,17 @@ pub(crate) fn run_block(s: &Schedule, sh: &PoolShared, scratch: &mut Scratch) {
         return;
     }
     s.reset_counters();
-    for &r in s.roots.iter() {
-        let _ = s.queue.push(r);
+    if let Some((&first, rest)) = s.roots.split_first() {
+        for &r in rest {
+            let _ = s.queue.push(r);
+        }
+        if !rest.is_empty() {
+            sh.parker.wake(rest.len());
+        }
+        // Worker 0 runs the heaviest root directly without a queue round-trip.
+        // SAFETY: `first` has zero predecessors and was not pushed to `s.queue`.
+        unsafe { run_chain(s, first, scratch, sh) };
     }
-    sh.signal(s.roots.len());
     loop {
         if let Some(c) = s.queue.pop() {
             // SAFETY: popped from the ready queue.

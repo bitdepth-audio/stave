@@ -1,0 +1,21 @@
+[package]
+name = "stave-simd"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Hand-written SIMD kernels for stave-dsp: one portable reference, one form per target, chosen at build time"
+
+[features]
+# Every kernel takes its portable form on every target: the switch that
+# proves a result does not depend on the target's form.
+portable = []
+
+# Accelerate's interleaved DFT is looked up at run time (macOS 12+ only).
+[target.'cfg(target_os = "macos")'.dependencies]
+libc.workspace = true
+
+[lints]
+workspace = true

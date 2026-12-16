@@ -119,7 +119,7 @@ pub type Tracks = SharedVec<Track>;
 
 /// Per-track sharing keeps edits to one track independent of the size of the
 /// rest of the project. A fader edit also shares this track's clip collection.
-#[derive(Serialize, Deserialize, Clone)]
+#[derive(Serialize, Deserialize, Clone, PartialEq)]
 #[serde(transparent)]
 pub struct Track(Arc<TrackData>);
 
@@ -136,7 +136,7 @@ impl DerefMut for Track {
     }
 }
 
-#[derive(Serialize, Deserialize, Clone)]
+#[derive(Serialize, Deserialize, Clone, PartialEq)]
 pub struct TrackData {
     pub id: u32,
     pub kind: Kind,
@@ -243,6 +243,20 @@ pub struct Insert {
     /// state can lag a queued edit or be unavailable for a stateless plugin.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub values: BTreeMap<u32, f64>,
+    /// An instrument that takes only MIDI 1.0 is sent per-note expression
+    /// as MPE, its member channels bent ±this many semitones (MPE's 48 by
+    /// default; set it to the instrument's own range).
+    #[serde(default = "mpe_bend", skip_serializing_if = "is_mpe_bend")]
+    pub mpe_bend: f32,
+}
+
+/// MPE's default member pitch-bend range, semitones.
+pub const MPE_BEND: f32 = 48.0;
+fn mpe_bend() -> f32 {
+    MPE_BEND
+}
+fn is_mpe_bend(v: &f32) -> bool {
+    *v == MPE_BEND
 }
 
 fn one_bus() -> u8 {
@@ -329,12 +343,44 @@ fn is_zero(v: &i32) -> bool {
 
 /// A note in a MIDI clip, in beats from the start of the clip's source
 /// (a clip trimmed at its start skips in by its `offset`).
-#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug, Default)]
 pub struct Note {
     pub beat: f64,
     pub len: f64,
     pub key: u8,
+    /// 0..=1 at full precision (a MIDI 2.0 keyboard's 16 bits survive).
     pub velocity: f32,
+    /// Semitones from `key` the note starts at (MIDI 2.0's pitch
+    /// attribute); 0 plays the key.
+    #[serde(default, skip_serializing_if = "is_zero_f32")]
+    pub tuning: f32,
+    /// Its own pitch, timbre and pressure curves (per-note expression),
+    /// at most one per kind, in beats from its start.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub expression: Vec<crate::note_expr::NoteCurve>,
+}
+
+impl Note {
+    /// A plain note: no tuning, no per-note expression.
+    pub fn new(beat: f64, len: f64, key: u8, velocity: f32) -> Self {
+        Self {
+            beat,
+            len,
+            key,
+            velocity,
+            tuning: 0.0,
+            expression: Vec::new(),
+        }
+    }
+
+    /// Whether it has per-note expression (a curve of any kind).
+    pub fn expressive(&self) -> bool {
+        !self.expression.is_empty()
+    }
+}
+
+fn is_zero_f32(v: &f32) -> bool {
+    *v == 0.0
 }
 
 /// A controller move in a MIDI clip, in beats from the start of the
@@ -635,20 +681,49 @@ impl Track {
 
     /// Set the parameter's manual value from 0…1.
     pub fn set_manual(&mut self, param: Param, norm: f32) {
+        let Some(level) = level(param, norm) else {
+            return;
+        };
         match param {
-            Param::Volume => self.volume_db = automation::volume_db(norm),
-            Param::Pan => self.pan = automation::pan_value(norm),
-            Param::Send(r) => {
-                self.sends.insert(r, automation::send_db(norm));
+            Param::Volume => self.volume_db = level,
+            Param::Pan => self.pan = level,
+            // A send at the bottom is off: it has no entry.
+            Param::Send(r) if level > -70.0 => {
+                self.sends.insert(r, level);
             }
-            // A plugin parameter's manual value lives in the plugin (its state).
+            Param::Send(r) => {
+                self.sends.remove(&r);
+            }
             Param::Plugin { .. } => {}
         }
+    }
+
+    /// Whether [`Self::set_manual`] with these would change nothing.
+    pub fn manual_is(&self, param: Param, norm: f32) -> bool {
+        let now = match param {
+            Param::Volume => self.volume_db,
+            Param::Pan => self.pan,
+            Param::Send(r) => self.send_db(r),
+            Param::Plugin { .. } => return true,
+        };
+        level(param, norm) == Some(now)
     }
 
     /// The send level to `ret`, dB (−70 = off).
     pub fn send_db(&self, ret: u32) -> f32 {
         self.sends.get(&ret).copied().unwrap_or(-70.0)
+    }
+}
+
+/// `norm` (0…1) as the parameter's manual value in the session: dB (−70 is
+/// off) or a balance. A plugin parameter has none here: its manual value
+/// lives in the plugin (its state).
+fn level(param: Param, norm: f32) -> Option<f32> {
+    match param {
+        Param::Volume => Some(automation::volume_db(norm)),
+        Param::Pan => Some(automation::pan_value(norm)),
+        Param::Send(_) => Some(automation::send_db(norm)),
+        Param::Plugin { .. } => None,
     }
 }
 
@@ -739,12 +814,15 @@ impl Transport {
 }
 
 /// The project file's format. 1 (and files without a version): MIDI
-/// clips' offset, length and fades in seconds. 2: in beats.
-pub const FORMAT: u32 = 2;
+/// clips' offset, length and fades in seconds. 2: in beats. 3: notes
+/// may carry a tuning and per-note expression curves (a format 2 file
+/// reads unchanged: it has neither).
+pub const FORMAT: u32 = 3;
 
-/// The project file (`session.json`).
-#[derive(Serialize, Deserialize)]
-pub struct SessionFile {
+/// The session: what a project file (`session.json`) and the recovery
+/// journal hold, what the studio edits, and what an undo step puts back.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Session {
     /// The file's [`FORMAT`]; older files are migrated as they load.
     #[serde(default = "legacy_format")]
     pub format: u32,
@@ -758,10 +836,14 @@ pub struct SessionFile {
     pub main_db: f32,
     #[serde(default, skip_serializing_if = "crate::channel_strip::Master::neutral")]
     pub main_strip: crate::channel_strip::Master,
-    pub tracks: Vec<Track>,
+    pub tracks: Tracks,
     /// Controller knobs mapped to plugin parameters.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub knobs: Vec<Knob>,
+    /// ARA plug-ins' saved state (Melodyne's edits), by the archive id
+    /// the plug-in wrote it under (see `ara`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub ara: BTreeMap<String, SharedVec<u8>>,
 }
 
 /// A controller knob mapped to a plugin parameter: control change `cc`
@@ -804,25 +886,26 @@ fn legacy_format() -> u32 {
     1
 }
 
-impl Default for SessionFile {
+impl Default for Session {
     fn default() -> Self {
-        SessionFile {
+        Session {
             format: FORMAT,
             next: 0,
             next_clip: 0,
             transport: Transport::default(),
             main_db: 0.0,
             main_strip: Default::default(),
-            tracks: Vec::new(),
+            tracks: Tracks::default(),
             knobs: Vec::new(),
+            ara: BTreeMap::new(),
         }
     }
 }
 
-impl SessionFile {
+impl Session {
     /// A project file from its JSON, migrated to the current [`FORMAT`].
     pub fn parse(bytes: &[u8]) -> Result<Self, String> {
-        let mut file: SessionFile = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+        let mut file: Session = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
         if file.format > FORMAT {
             return Err(format!(
                 "the project was saved by a newer Bloom (format {}; this one reads up to {FORMAT})",
@@ -867,7 +950,7 @@ mod format_tests {
                 "notes": [{"beat": 2.0, "len": 1.0, "key": 60, "velocity": 0.8}]}]},
               {"id": 2, "kind": "audio", "name": "Gtr", "clips": [{"id": 2, "name": "Take 1", "file": "Take 1.wav", "start": 0.0, "offset": 0.5, "length": 2.0, "fade_in": 0.1}]}
             ]}"#;
-        let f = SessionFile::parse(old).unwrap();
+        let f = Session::parse(old).unwrap();
         assert_eq!(f.format, FORMAT);
         let midi = &f.tracks[0].clips[0];
         assert_eq!((midi.start, midi.offset, midi.length), (4.0, 1.5, 3.0));
@@ -881,9 +964,119 @@ mod format_tests {
         );
     }
 
+    /// The note shapes, pinned both ways: a format 2 note (and a plain
+    /// note now) and a format 3 note with tuning and expression.
+    const PLAIN: &str = r#"{"beat":2.0,"len":1.0,"key":60,"velocity":0.8}"#;
+    const EXPRESSIVE: &str = r#"{"beat":0.5,"len":2.0,"key":64,"velocity":0.75001144,"tuning":-0.5,"expression":[{"kind":"pitch","points":[[0.0,0.0],[0.25,2.0]]},{"kind":"pressure","points":[[0.0,0.25],[1.5,1.0]]}]}"#;
+
+    fn expressive() -> Note {
+        use crate::note_expr::{set_curve, NoteExprKind};
+        let mut n = Note::new(0.5, 2.0, 64, 49_152.0 / 65_535.0);
+        n.tuning = -0.5;
+        set_curve(
+            &mut n.expression,
+            NoteExprKind::Pressure,
+            vec![[0.0, 0.25], [1.5, 1.0]],
+        );
+        set_curve(
+            &mut n.expression,
+            NoteExprKind::Pitch,
+            vec![[0.0, 0.0], [0.25, 2.0]],
+        );
+        n
+    }
+
+    #[test]
+    fn notes_read_and_write_their_golden_shapes() {
+        let plain = Note::new(2.0, 1.0, 60, 0.8);
+        assert_eq!(serde_json::to_string(&plain).unwrap(), PLAIN);
+        assert_eq!(serde_json::from_str::<Note>(PLAIN).unwrap(), plain);
+        assert_eq!(serde_json::to_string(&expressive()).unwrap(), EXPRESSIVE);
+        assert_eq!(
+            serde_json::from_str::<Note>(EXPRESSIVE).unwrap(),
+            expressive()
+        );
+        assert_eq!(
+            expressive().velocity,
+            0.75001144,
+            "16-bit velocity survives"
+        );
+    }
+
+    #[test]
+    fn a_format_2_project_reads_unchanged_and_writes_as_format_3() {
+        let mut f = SessionFile {
+            next: 2,
+            ..Default::default()
+        };
+        let mut t = Track::new(1, Kind::Midi, "Keys".into());
+        t.clips.push(Clip {
+            id: 1,
+            name: "Keys 1".into(),
+            file: String::new(),
+            start: 0.0,
+            offset: 0.0,
+            length: 4.0,
+            fade_in: 0.0,
+            fade_out: 0.0,
+            notes: vec![Note::new(2.0, 1.0, 60, 0.8), Note::new(3.0, 0.5, 62, 1.0)].into(),
+            expression: Vec::new(),
+            transpose: 0,
+            detune: 0,
+        });
+        f.tracks.push(t);
+        let now = serde_json::to_string(&f).unwrap();
+        assert!(now.contains(r#""format":3"#));
+        assert!(now.contains(PLAIN), "a plain note writes format 2's shape");
+        let old = now.replace(r#""format":3"#, r#""format":2"#);
+        let read = SessionFile::parse(old.as_bytes()).unwrap();
+        assert_eq!(read.format, 3);
+        assert_eq!(serde_json::to_string(&read).unwrap(), now);
+        // And an expressive note round-trips through a whole file.
+        f.tracks[0].clips[0].notes.push(expressive());
+        let json = serde_json::to_string(&f).unwrap();
+        assert!(json.contains(EXPRESSIVE));
+        let back = SessionFile::parse(json.as_bytes()).unwrap();
+        assert_eq!(back.tracks[0].clips[0].notes[2], expressive());
+    }
+
+    #[test]
+    fn the_file_keeps_its_fields_in_their_order() {
+        let mut f = Session {
+            next: 3,
+            ..Default::default()
+        };
+        f.tracks.push(Track::new(1, Kind::Audio, "Gtr".into()));
+        f.knobs.push(Knob {
+            cc: 20,
+            uid: 1,
+            index: 0,
+            fader: true,
+            lo: 0,
+            hi: 1000,
+        });
+        let json = serde_json::to_string(&f).unwrap();
+        let at: Vec<usize> = [
+            "{\"format\":2,",
+            "\"next\":3,",
+            "\"next_clip\":0,",
+            "\"transport\":{",
+            "\"main_db\":0.0,",
+            "\"tracks\":[{\"id\":1,",
+            "\"knobs\":[{\"cc\":20,\"uid\":1,\"index\":0,\"fader\":true}]}",
+        ]
+        .iter()
+        .map(|part| {
+            json.find(part)
+                .unwrap_or_else(|| panic!("{part} in {json}"))
+        })
+        .collect();
+        assert!(at.windows(2).all(|w| w[0] < w[1]), "{at:?} in {json}");
+    }
+
     #[test]
     fn a_clips_pitch_round_trips_and_older_sessions_load_unpitched() {
-        let mut f = SessionFile {
+        let mut f = Session {
             next: 2,
             ..Default::default()
         };
@@ -916,7 +1109,7 @@ mod format_tests {
             1,
             "an unpitched clip writes no pitch: {json}"
         );
-        let back = SessionFile::parse(json.as_bytes()).unwrap();
+        let back = Session::parse(json.as_bytes()).unwrap();
         let c = &back.tracks[0].clips;
         assert_eq!(
             (c[0].transpose, c[0].detune, c[0].pitch_cents()),
@@ -929,7 +1122,7 @@ mod format_tests {
             .replace(",\"transpose\":-5", "")
             .replace(",\"detune\":12", "");
         assert!(!old.contains("transpose"));
-        let back = SessionFile::parse(old.as_bytes()).unwrap();
+        let back = Session::parse(old.as_bytes()).unwrap();
         assert_eq!(
             (
                 back.tracks[0].clips[0].transpose,
@@ -941,7 +1134,7 @@ mod format_tests {
 
     #[test]
     fn a_current_project_loads_unchanged_and_a_newer_one_is_refused() {
-        let mut f = SessionFile {
+        let mut f = Session {
             next: 2,
             ..Default::default()
         };
@@ -962,7 +1155,7 @@ mod format_tests {
         });
         f.tracks.push(t);
         let json = serde_json::to_vec(&f).unwrap();
-        let back = SessionFile::parse(&json).unwrap();
+        let back = Session::parse(&json).unwrap();
         assert_eq!(
             (
                 back.format,
@@ -974,7 +1167,7 @@ mod format_tests {
         let newer = String::from_utf8(json)
             .unwrap()
             .replace(&format!("\"format\":{FORMAT}"), "\"format\":99");
-        assert!(SessionFile::parse(newer.as_bytes())
+        assert!(Session::parse(newer.as_bytes())
             .err()
             .unwrap()
             .contains("newer Bloom"));

@@ -67,9 +67,9 @@ WASAPI, ALSA; PipeWire and JACK through their ALSA plugins), the one
 dependency it takes: three device backends of thousands of lines each,
 already the workspace's audio layer. ASIO is cpal's `asio` feature,
 which needs Steinberg's ASIO SDK at build time; it is not built. MIDI
-input is stave's own code on each system API — CoreMIDI, WinMM, the
-ALSA sequencer — a few hundred lines in all, against a dependency that
-would buy little.
+input is stave's own code on each system API (`stave-midi`: CoreMIDI,
+WinMM, the ALSA sequencer), against a dependency that would buy little;
+a keyboard plugged in while the app runs is heard without a restart.
 
 ## Package
 

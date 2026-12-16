@@ -18,14 +18,7 @@ pub(super) fn allpass_group(a: f64, w: f64) -> f64 {
     (1.0 - a * a) / (1.0 + 2.0 * a * w.cos() + a * a)
 }
 
-/// The phase lag of the loss filter `g(1 − p)/(1 − p z⁻¹)`.
-#[inline]
-pub(super) fn one_pole_lag(p: f64, w: f64) -> f64 {
-    let (s, c) = w.sin_cos();
-    (p * s).atan2(1.0 - p * c)
-}
-
-/// Its group delay, samples.
+/// The group delay, samples, of the loss filter `g(1 − p)/(1 − p z⁻¹)`.
 #[inline]
 pub(super) fn one_pole_group(p: f64, w: f64) -> f64 {
     let c = w.cos();

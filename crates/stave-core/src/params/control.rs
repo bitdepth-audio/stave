@@ -34,6 +34,7 @@ pub struct Smoother {
     exp_coeff: f64,
     linear_len: u32,
     linear_remaining: u32,
+    linear_step: f64,
     /// Set by `prepare`: the next ramp starts at the param's value.
     snap_next: bool,
 }
@@ -53,6 +54,7 @@ impl Smoother {
             exp_coeff: 1.0,
             linear_len: 1,
             linear_remaining: 0,
+            linear_step: 0.0,
             snap_next: true,
         }
     }
@@ -80,6 +82,7 @@ impl Smoother {
         self.current = value;
         self.target = value;
         self.linear_remaining = 0;
+        self.linear_step = 0.0;
     }
 
     /// The value the last ramp reached.
@@ -121,23 +124,22 @@ impl Smoother {
             .changes()
             .iter()
             .any(|change| change.id == self.id && change.kind == ParamChangeKind::Value);
+        self.observe_restore(first, value, second);
         if core::mem::take(&mut self.snap_next) {
             // The first block after prepare starts at the param's value
             // as of the block's start: the table's, unless this block
             // moves it — then the value before its first point, the last
             // this smoother saw (the table already holds the block's end).
-            self.restores = first;
             let start = if has_points { self.target } else { value };
             self.snap(start);
         }
-        self.observe_restore(first, value, second);
         let final_target = self.clamp(value);
         if !has_points {
             self.retarget(final_target);
         }
         Ramp {
             smoother: self,
-            changes: changes.changes(),
+            changes: if has_points { changes.changes() } else { &[] },
             next_change: 0,
             frame: 0,
             final_target,
@@ -174,10 +176,15 @@ impl Smoother {
         self.target = target;
         if matches!(self.smooth, Smooth::Linear { .. }) {
             self.linear_remaining = self.linear_len;
+            self.linear_step = (target - self.current) / f64::from(self.linear_len);
         }
     }
 
     fn next_value(&mut self) -> f64 {
+        if self.current == self.target {
+            self.linear_remaining = 0;
+            return self.current;
+        }
         match self.smooth {
             Smooth::Off => {
                 self.current = self.target;
@@ -189,14 +196,12 @@ impl Smoother {
                 }
             }
             Smooth::Linear { .. } => {
-                if self.linear_remaining == 0 {
+                if self.linear_remaining <= 1 {
+                    self.linear_remaining = 0;
                     self.current = self.target;
                 } else {
-                    self.current += (self.target - self.current) / f64::from(self.linear_remaining);
                     self.linear_remaining -= 1;
-                    if self.linear_remaining == 0 {
-                        self.current = self.target;
-                    }
+                    self.current += self.linear_step;
                 }
             }
         }
@@ -233,6 +238,30 @@ impl Ramp<'_> {
     pub fn next_as<T: Quantity>(&mut self) -> T {
         let unit = self.smoother.unit;
         T::from_param(unit, self.next_f64())
+    }
+
+    /// If this ramp has no remaining host changes and has already
+    /// reached its target, returns that steady `f32` value.
+    #[inline]
+    pub fn settled(&self) -> Option<f32> {
+        if self.next_change >= self.changes.len() && self.smoother.current == self.smoother.target {
+            Some(self.smoother.current as f32)
+        } else {
+            None
+        }
+    }
+
+    /// Fill `out` with per-frame ramp values (`out.len()` frames).
+    #[inline]
+    pub fn fill(&mut self, out: &mut [f32]) {
+        if let Some(v) = self.settled() {
+            self.frame += out.len();
+            out.fill(v);
+            return;
+        }
+        for dst in out {
+            *dst = self.next();
+        }
     }
 
     /// [`next`](Self::next) at full precision.
@@ -765,6 +794,27 @@ mod tests {
             ]
         );
         assert!(!steps.value());
+    }
+
+    #[test]
+    fn settled_and_fill_match_next_and_snap_first_block_restore() {
+        let p = param(Smooth::linear_ms(10.0));
+        let mut c = Smoother::new(&p);
+        c.prepare(&Environment::new(1_000.0, 64));
+        (&p as &dyn AnyParam).restore(0.8);
+        let points = [point(32, 0.8)];
+        {
+            let ramp = c.ramp_over(ParamBlock::new(&points), &p);
+            // Already snapped to the restored 0.8 even with scheduled points.
+            assert!((ramp.smoother.current - 0.8).abs() < 1e-12);
+        }
+        let mut out = [0.0f32; 16];
+        {
+            let mut ramp = c.ramp_over(ParamBlock::empty(), &p);
+            assert_eq!(ramp.settled(), Some(0.8));
+            ramp.fill(&mut out);
+        }
+        assert_eq!(out, [0.8f32; 16]);
     }
 
     #[test]

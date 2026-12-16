@@ -287,13 +287,6 @@ impl Dk {
         Ok(dk)
     }
 
-    /// The MNA structure alone — no operating point, no discretisation —
-    /// for a method that solves the same stamps its own way (`Wdf`).
-    pub(crate) fn assemble(netlist: &Netlist, settings: Settings) -> Result<Self, NetlistError> {
-        let probe = netlist.probe.ok_or(NetlistError::NoProbe)?;
-        Builder::new(netlist).build(probe, settings)
-    }
-
     /// Drive the named independent source from [`step`](Self::step)'s
     /// input (its own signal no longer applies). Undriven, the netlist's
     /// own stimulus runs on the circuit's clock and the input is ignored.
@@ -623,7 +616,11 @@ impl Dk {
         y[0]
     }
 
-    /// How long the linearised circuit rings, from its slowest pole.
+    /// How long the circuit rings, read from its linearisation at the
+    /// operating point (the driven source at rest): the longer of its
+    /// response's ring at the probe and its slowest pole's decay. A
+    /// bound for a small signal; a large one that cuts a device off can
+    /// recover more slowly than any pole of the linearisation.
     pub fn tail(&self) -> Tail {
         self.tail
     }
@@ -648,6 +645,7 @@ impl Dk {
 
 mod build;
 mod discretise;
+mod eigen;
 
 use build::Builder;
 
