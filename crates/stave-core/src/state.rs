@@ -259,7 +259,7 @@ impl<'a> Reader<'a> {
 
 /// A chunk read but not yet applied: [`parse`] then [`apply`] (or
 /// [`load`], both at once). Parsing has no side effects, so a caller can
-/// decide (claim the processor, say) before anything changes.
+/// decide (claim the plugin's audio side, say) before anything changes.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Parsed {
     pub plugin_version: u32,
