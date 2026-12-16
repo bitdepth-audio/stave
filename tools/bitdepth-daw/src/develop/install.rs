@@ -89,6 +89,8 @@ pub fn copy_for_loading(bundle: &Path, copies: &Path) -> Result<PathBuf, String>
     let n = numbered(copies, stem).last().map_or(1, |(n, _)| n + 1);
     let loaded = copies.join(format!("{stem}~{n}.vst3"));
     fresh_copy(bundle, &loaded)?;
+    #[cfg(not(target_os = "macos"))]
+    name_binary_after_bundle(&loaded, stem)?;
     let all = numbered(copies, stem);
     for (_, old) in all.iter().take(all.len().saturating_sub(KEEP)) {
         let _ = std::fs::remove_dir_all(old);
@@ -124,6 +126,38 @@ fn fresh_copy(from: &Path, to: &Path) -> Result<(), String> {
             to.display()
         ))
     }
+}
+
+/// Off macOS a host finds a VST3's library by the bundle's name
+/// (`Contents/<arch>-win/<Name>.vst3`, `Contents/<arch>-linux/<Name>.so`),
+/// so the copy `<stem>~<n>.vst3` renames the library `<stem>` inside it.
+#[cfg(not(target_os = "macos"))]
+fn name_binary_after_bundle(bundle: &Path, stem: &str) -> Result<(), String> {
+    let name = bundle
+        .file_stem()
+        .and_then(|n| n.to_str())
+        .ok_or("the copy has no name")?;
+    let contents = bundle.join("Contents");
+    let arches =
+        std::fs::read_dir(&contents).map_err(|e| format!("{}: {e}", contents.display()))?;
+    for arch in arches.flatten() {
+        let Ok(files) = std::fs::read_dir(arch.path()) else {
+            continue;
+        };
+        for file in files.flatten() {
+            let path = file.path();
+            if path.file_stem().and_then(|n| n.to_str()) != Some(stem) {
+                continue;
+            }
+            let ext = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or_default();
+            let to = path.with_file_name(format!("{name}.{ext}"));
+            std::fs::rename(&path, &to).map_err(|e| format!("{}: {e}", path.display()))?;
+        }
+    }
+    Ok(())
 }
 
 /// Copy the directory `from` to `to`, recursively.
