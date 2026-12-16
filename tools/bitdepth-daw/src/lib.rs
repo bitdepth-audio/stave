@@ -49,6 +49,7 @@ pub mod models;
 pub mod note_expr;
 pub mod offline;
 pub mod piano;
+pub mod piano_expr;
 pub mod plugin_blurbs;
 pub mod plugins;
 pub mod prefs;
