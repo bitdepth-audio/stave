@@ -1,10 +1,12 @@
 //! Bloom's side of Replica's host control: which installed plugin is
 //! Replica, which inserts are, and the state chunk that tells one to load
 //! a model and/or an impulse response from any path. The chunk is a
-//! stave state chunk with only Replica's extra state in it, so every knob
-//! keeps its value (the contract: docs/replica-model-format.md, "Loading
-//! from a host", in the stave repo; Replica's `host_chunk` builds the
-//! same bytes).
+//! stave state chunk naming only the files to load ([`chunk`]); an
+//! existing Replica gets it laid [`over`] its current state, so the chunk
+//! it takes carries every knob's value and the knobs keep them (stave
+//! gives a knob a chunk never mentions its default). The contract:
+//! docs/replica-model-format.md, "Loading from a host"; Replica's
+//! `host_chunk` builds the same bytes.
 
 use std::path::Path;
 
@@ -60,6 +62,60 @@ pub fn chunk(load: &Load) -> Vec<u8> {
     // The end sentinel (tag 0, length 0).
     out.extend_from_slice(&[0; 8]);
     out
+}
+
+/// `chunk` laid over `current` (both stave state chunks): each section
+/// `chunk` has replaces `current`'s section with the same tag, and every
+/// other section of `current` (the knobs' PARAMS, anything newer) is kept
+/// as it is, under `current`'s header (its state version is what the
+/// kept values are written in). If either is not a stave chunk, `chunk`
+/// alone.
+pub fn over(current: &[u8], chunk: &[u8]) -> Vec<u8> {
+    let (Some((header, mut sections)), Some((_, new))) = (sections(current), sections(chunk)) else {
+        return chunk.to_vec();
+    };
+    for (tag, payload) in new {
+        match sections.iter_mut().find(|(t, _)| *t == tag) {
+            Some(slot) => slot.1 = payload,
+            None => sections.push((tag, payload)),
+        }
+    }
+    let mut out = b"STVE".to_vec();
+    out.extend_from_slice(header);
+    for (tag, payload) in sections {
+        out.extend_from_slice(&tag.to_le_bytes());
+        out.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+        out.extend_from_slice(payload);
+    }
+    out.extend_from_slice(&[0; 8]);
+    out
+}
+
+/// A stave state chunk's header (format and state version, 8 bytes) and
+/// its sections up to the end sentinel; `None` if it is not one.
+type Sections<'a> = (&'a [u8], Vec<(u32, &'a [u8])>);
+fn sections(bytes: &[u8]) -> Option<Sections<'_>> {
+    let word = |at: usize| {
+        bytes
+            .get(at..at + 4)
+            .map(|w| u32::from_le_bytes([w[0], w[1], w[2], w[3]]))
+    };
+    if bytes.get(..4) != Some(b"STVE".as_slice()) {
+        return None;
+    }
+    let header = bytes.get(4..12)?;
+    let mut found = Vec::new();
+    let mut at = 12;
+    while at < bytes.len() {
+        let (tag, len) = (word(at)?, word(at + 4)? as usize);
+        if tag == 0 {
+            break;
+        }
+        let start = at + 8;
+        found.push((tag, bytes.get(start..start.checked_add(len)?)?));
+        at = start + len;
+    }
+    Some((header, found))
 }
 
 #[cfg(test)]
@@ -118,6 +174,45 @@ mod tests {
         );
         assert_eq!(&c[20..20 + text.len()], text.as_bytes());
         assert_eq!(&c[c.len() - 8..], &[0; 8]);
+    }
+
+    /// Laid over an instance's state, the chunk keeps its knobs (the
+    /// PARAMS section) and its header, and replaces only the extra state.
+    #[test]
+    fn the_chunk_over_a_state_keeps_its_knobs() {
+        let section = |out: &mut Vec<u8>, tag: u32, payload: &[u8]| {
+            out.extend_from_slice(&tag.to_le_bytes());
+            out.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+            out.extend_from_slice(payload);
+        };
+        // Format 1, state version 3; PARAMS (one entry: id 1 = 4.5);
+        // the old extra state; a section from a newer Replica; end.
+        let mut params = 1u32.to_le_bytes().to_vec();
+        params.extend_from_slice(&1u32.to_le_bytes());
+        params.extend_from_slice(&4.5f64.to_bits().to_le_bytes());
+        let mut current = b"STVE".to_vec();
+        current.extend_from_slice(&1u32.to_le_bytes());
+        current.extend_from_slice(&3u32.to_le_bytes());
+        section(&mut current, 1, &params);
+        section(&mut current, 2, b"replica-state 1\nmodel=/old.nam\nir=/cab.wav\n");
+        section(&mut current, 9, b"newer");
+        current.extend_from_slice(&[0; 8]);
+
+        let load = chunk(&Load {
+            model: Some(Path::new("/new.nam")),
+            ir: None,
+        });
+        let mut want = b"STVE".to_vec();
+        want.extend_from_slice(&1u32.to_le_bytes());
+        want.extend_from_slice(&3u32.to_le_bytes());
+        section(&mut want, 1, &params);
+        section(&mut want, 2, b"replica-state 1\nmodel=/new.nam\n");
+        section(&mut want, 9, b"newer");
+        want.extend_from_slice(&[0; 8]);
+        assert_eq!(over(&current, &load), want);
+        // Nothing to lay it over: the chunk alone.
+        assert_eq!(over(&[], &load), load);
+        assert_eq!(over(b"garbage", &load), load);
     }
 
     /// The installed Replica, opened as Bloom opens an insert with a model
