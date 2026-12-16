@@ -5,16 +5,16 @@
 //! against the same ngspice tables, with C2 (response), C5 (harmonics)
 //! and C10 (aliasing) side by side, and the configuration each case
 //! ships in (`circuits::SHIPPING`). The defaults' budgets are T0's and
-//! T1's own (`circuits/budgets.rs`); this prints what they were chosen
+//! T1's own (`budgets/`, `circuits::run`); this prints what they were chosen
 //! from. Ignored by default (about a minute a configuration):
 //!
 //! ```text
-//! cargo test --release -p stave-test --test shipping_rate -- --ignored --nocapture
+//! cargo test --release -p stave-test --test it shipping_rate:: -- --ignored --nocapture
 //! ```
 //!
 //! **The implicit midpoint rule.** For a circuit whose nonlinear devices
 //! are resistive and whose reactances are linear — every netlist the DK
-//! and wave-digital methods take — the midpoint rule's update is the
+//! method takes — the midpoint rule's update is the
 //! trapezoidal rule's with the input averaged, `½(u[n] + u[n−1])`, and
 //! its solved voltages are those at `t − T/2` (Germain 2017, §4.2: the
 //! two rules are conjugate). The companions are the same `2C/T`
@@ -29,10 +29,7 @@
 //! magnitudes only (the half sample is a phase ramp, not an error the
 //! circuit makes).
 
-#[allow(dead_code)]
-mod circuits;
-
-use circuits::{oversample, shipping, CIRCUITS};
+use crate::circuits::{self, oversample, shipping, CIRCUITS};
 use stave_test::characterise::model::circuit;
 use stave_test::characterise::{
     deck, Characterisation, Characterise, Check, Plan, Rates, Shipping, Tier,
@@ -122,7 +119,7 @@ fn shipping_rate_report() {
         })
         .flat_map(|c| configurations(c.name).into_iter().map(move |s| (c, s)))
         .collect();
-    let rows = circuits::par_map(&cases, |&(c, config)| {
+    let rows = stave_measure::par::map(stave_measure::par::threads(), &cases, |&(c, config)| {
         let shipped = Some(shipping(c.name));
         let label = config.map_or("1×, midpoint".to_string(), |s| s.to_string());
         let (characterise, m) = match config {
@@ -190,11 +187,12 @@ fn anmr_report() {
         })
         .flat_map(|c| configs.iter().map(move |&s| (c, s)))
         .collect();
-    let rows: Vec<String> = circuits::par_map(&cases, |&(c, s)| {
-        let (a12, _) = piano_anmr(c.name, 44_100.0, s, 12.0);
-        let (a20, hz) = piano_anmr(c.name, 44_100.0, s, 20.0);
-        format!("| {} | {s} | {a12:.1} | {a20:.1} | {hz:.0} |", c.name)
-    });
+    let rows: Vec<String> =
+        stave_measure::par::map(stave_measure::par::threads(), &cases, |&(c, s)| {
+            let (a12, _) = piano_anmr(c.name, 44_100.0, s, 12.0);
+            let (a20, hz) = piano_anmr(c.name, 44_100.0, s, 20.0);
+            format!("| {} | {s} | {a12:.1} | {a20:.1} | {hz:.0} |", c.name)
+        });
     println!("| circuit | shipping | ANMR +12 dB | ANMR +20 dB | worst +20 at Hz |\n|---|---|---|---|---|");
     for r in rows {
         println!("{r}");

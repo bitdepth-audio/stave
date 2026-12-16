@@ -4,4 +4,5 @@
 
 pub mod comb;
 pub mod delay;
+pub mod history;
 pub mod interpolators;

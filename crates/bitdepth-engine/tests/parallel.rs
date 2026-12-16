@@ -1,9 +1,7 @@
 //! Parallel output equals serial output bit for bit on random graphs.
 
-mod common;
-
-use bitdepth_engine::{Engine, EngineConfig, ExecMode, Gain, GraphDesc, NodeId, WaitStrategy};
-use common::{Latent, Noise, OnePole};
+use crate::common::{Latent, Noise, OnePole};
+use bitdepth_engine::{Engine, EngineConfig, ExecMode, Gain, GraphDesc, NodeId};
 
 struct Rng(u64);
 
@@ -92,28 +90,7 @@ fn render_with(exec: ExecMode, seed: u64) -> Vec<u32> {
 
 #[test]
 fn parallel_matches_serial_bit_for_bit() {
-    let modes = [
-        ExecMode::Parallel {
-            workers: 1,
-            wait: WaitStrategy::Spin,
-        },
-        ExecMode::Parallel {
-            workers: 4,
-            wait: WaitStrategy::Spin,
-        },
-        ExecMode::Parallel {
-            workers: 3,
-            wait: WaitStrategy::SpinYield,
-        },
-        ExecMode::Parallel {
-            workers: 4,
-            wait: WaitStrategy::HYBRID,
-        },
-        ExecMode::Parallel {
-            workers: 2,
-            wait: WaitStrategy::Park,
-        },
-    ];
+    let modes = [1, 2, 3, 4].map(|workers| ExecMode::Parallel { workers });
     for seed in 1..=24u64 {
         let serial = render_with(ExecMode::Serial, seed);
         assert!(

@@ -104,7 +104,7 @@ block runs late). Any face can show them by id:
 
 ### A circuit's solver health
 
-A plugin that runs a circuit (`Circuit<Dk>`, `Circuit<Wdf>`, or a
+A plugin that runs a circuit (`Circuit<Dk>`, or a
 hand-derived topology with Newton counts) publishes how hard each
 block's solves worked through [`SolverTaps`](stave::SolverTaps): mean
 and peak iterations per sample, cap hits (a solve that ended at its

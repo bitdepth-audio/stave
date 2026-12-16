@@ -1,27 +1,50 @@
-# Instructions per sample of each stage in crates/stave-dsp/benches/stages.rs,
+# Instructions per sample of each entry in crates/stave-dsp/benches/stages.rs,
 # counted by scripts/icount.sh (cachegrind; 32768 minus 16384 samples).
 # Bless on x86_64 Ubuntu 24.04 (CI's runner, or a matching Linux host):
 #   scripts/icount.sh bless
-# valgrind-3.22.0 · glibc 2.39 · rustc 1.96.0 · x86_64
-biquad	38.66
-svf	28.64
+# valgrind-3.22.0 · glibc 2.39 · rustc 1.100.1 · x86_64
+biquad	37.66
+svf	32.64
 svf-swept	122.78
-oversampled2x	344.09
-oversampled4x	746.52
-oversampled8x	1081.96
-oversampled16x	1601.90
-fft-complex-1024	157.73
-fft-real-4096	112.53
-convolver-1k	278.02
-convolver-16k	625.13
-convolver-1k-direct	562.72
-convolver-96k	2424.32
-triode	219.78
-diode-clipper-newton	560.66
-diode-clipper-omega	392.36
-amp-chain	1573.47
-tape	24814.20
-boss-ds1	115990.02
-mxr-phase90	86808.65
-wavenet	40878.33
-moog-904a	296510.89
+oversampled2x	261.90
+oversampled4x	574.89
+oversampled8x	846.88
+oversampled16x	1280.35
+fft-complex-1024	131.35
+fft-real-4096	91.87
+convolver-1k	233.06
+convolver-16k	407.90
+convolver-1k-direct	495.91
+convolver-96k	1314.18
+triode	190.79
+diode-clipper-newton	559.67
+diode-clipper-omega	392.37
+amp-chain	1329.20
+tape	23396.39
+boss-ds1	114271.47
+mxr-phase90	86015.35
+wavenet	23938.59
+moog-904a	292255.20
+strip	714.69
+main-limiter	633.64
+eq-6-bells	225.65
+eq-6-bells-silent	256.00
+compressor	233.66
+limiter-sample-peak	176.31
+lr4-pair	120.81
+delay-line	130.75
+envelope	37.64
+lag	16.62
+slew	10.18
+hysteresis	147.65
+smooth-sat	277.77
+nonlinear-rc	275.78
+triode-coupled	209.85
+one-pole	12.16
+delay-allpass	27.68
+noise	17.65
+tone-stack	36.67
+push-pull	404.94
+fdn	1774.70
+osc-saw	39.75
+adsr	12.66

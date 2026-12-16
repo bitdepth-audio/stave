@@ -4,7 +4,7 @@
 use crate::kernel::node::{Stage, Tail};
 use crate::kernel::resample::allpass::Allpass;
 use crate::kernel::resample::polyphase::{edges, kaiser_length, Polyphase, ATTENUATION_DB};
-use crate::kernel::resample::{HalfbandDown, HalfbandUp, HB_TAPS, HB_TAPS_INNER};
+use crate::kernel::resample::{HalfbandPair, HB_TAPS, HB_TAPS_INNER};
 use crate::units::Db;
 
 /// Block chunk at the outer rate for [`Stage::process`].
@@ -17,11 +17,7 @@ const CHUNK: usize = 64;
 #[allow(clippy::large_enum_variant)]
 #[derive(Clone)]
 enum Resampler {
-    Halfband {
-        up: HalfbandUp,
-        down: HalfbandDown,
-        taps: usize,
-    },
+    Halfband(HalfbandPair),
     Allpass(Allpass),
     Polyphase(Polyphase),
 }
@@ -57,17 +53,12 @@ impl Resampler {
             2 => HB_TAPS_INNER,
             _ => deep_halfband_taps(r),
         };
-        let (up, down) = match r {
-            1 => (HalfbandUp::new(), HalfbandDown::new()),
-            2 => (HalfbandUp::inner(), HalfbandDown::inner()),
-            _ => (HalfbandUp::with_taps(taps), HalfbandDown::with_taps(taps)),
-        };
-        Self::Halfband { up, down, taps }
+        Self::Halfband(HalfbandPair::with_taps(taps))
     }
 
     fn factor(&self) -> usize {
         match self {
-            Self::Halfband { .. } | Self::Allpass(_) => 2,
+            Self::Halfband(_) | Self::Allpass(_) => 2,
             Self::Polyphase(p) => p.factor(),
         }
     }
@@ -76,7 +67,7 @@ impl Resampler {
     /// for the allpass design).
     fn delay(&self) -> f64 {
         match self {
-            Self::Halfband { taps, .. } => (taps - 1) as f64 / 2.0,
+            Self::Halfband(pair) => pair.delay() as f64,
             Self::Allpass(a) => a.delay(),
             Self::Polyphase(p) => p.delay(),
         }
@@ -87,7 +78,7 @@ impl Resampler {
     /// cascades of the allpass design.
     fn ring_out(&self) -> u32 {
         match self {
-            Self::Halfband { taps, .. } => *taps as u32,
+            Self::Halfband(pair) => pair.taps() as u32,
             Self::Polyphase(p) => p.support(),
             Self::Allpass(a) => {
                 let n = Tail::from_pole(a.slowest_pole())
@@ -100,10 +91,7 @@ impl Resampler {
 
     fn reset(&mut self) {
         match self {
-            Self::Halfband { up, down, .. } => {
-                up.reset();
-                down.reset();
-            }
+            Self::Halfband(pair) => pair.reset(),
             Self::Allpass(a) => a.reset(),
             Self::Polyphase(p) => p.reset(),
         }
@@ -111,7 +99,7 @@ impl Resampler {
 
     fn up(&mut self, input: &[f32], out: &mut [f32]) {
         match self {
-            Self::Halfband { up, .. } => up.process_block(input, out),
+            Self::Halfband(pair) => pair.up.process_block(input, out),
             Self::Allpass(a) => a.up(input, out),
             Self::Polyphase(p) => p.up(input, out),
         }
@@ -119,7 +107,7 @@ impl Resampler {
 
     fn down(&mut self, input: &[f32], out: &mut [f32]) {
         match self {
-            Self::Halfband { down, .. } => down.process_block(input, out),
+            Self::Halfband(pair) => pair.down.process_block(input, out),
             Self::Allpass(a) => a.down(input, out),
             Self::Polyphase(p) => p.down(input, out),
         }

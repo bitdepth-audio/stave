@@ -18,7 +18,7 @@ pub struct Peaks {
 }
 
 impl Peaks {
-    fn build(media: &Media, cancel: &AtomicBool) -> Option<Self> {
+    pub(crate) fn build(media: &Media, cancel: &AtomicBool) -> Option<Self> {
         let frames = media.audio.frames() as usize;
         let mut peaks = Vec::with_capacity(frames.div_ceil(HOP));
         // A piece at a time from the file: the samples are not in memory.

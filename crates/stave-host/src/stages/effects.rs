@@ -517,6 +517,9 @@ impl Stage for Sampling {
     fn latency(&self) -> u32 {
         self.converters.latency()
     }
+    fn tail(&self) -> Tail {
+        self.converters.tail()
+    }
 }
 
 pub fn sampler_params() -> StageParams {

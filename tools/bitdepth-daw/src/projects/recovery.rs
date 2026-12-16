@@ -8,9 +8,11 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use crate::session::{SessionFile, SESSION};
+use crate::Instant;
+
+use crate::session::{Session, SESSION};
 
 /// The journal, inside the project folder.
 pub const FILE: &str = ".recovery.json";
@@ -47,7 +49,7 @@ impl Journal {
     }
 }
 
-pub fn write(project: &Path, file: &SessionFile) -> Result<(), String> {
+pub fn write(project: &Path, file: &Session) -> Result<(), String> {
     let mut journals = journals();
     journals
         .entry(project.to_path_buf())
@@ -56,7 +58,33 @@ pub fn write(project: &Path, file: &SessionFile) -> Result<(), String> {
     store(project, file)
 }
 
-fn store(project: &Path, file: &SessionFile) -> Result<(), String> {
+/// Where a journal goes when the project folder will not take it (a full
+/// or unplugged disk at quit): the app's support folder, named after the
+/// project, so the work is not lost.
+pub fn fallback(support: &Path, project: &Path) -> PathBuf {
+    let name = project.file_name().map_or_else(|| "project".into(), |n| n.to_string_lossy().into_owned());
+    support.join("Recovery").join(format!("{name}.json"))
+}
+
+/// Write `file`'s journal into the project, or failing that into
+/// [`fallback`]; the error says where it went or why neither worked.
+pub fn write_or_fallback(project: &Path, support: &Path, file: &Session) -> Result<(), String> {
+    let Err(first) = write(project, file) else {
+        return Ok(());
+    };
+    let to = fallback(support, project);
+    let bytes = serde_json::to_vec(file).map_err(|e| e.to_string())?;
+    let kept = to
+        .parent()
+        .map_or(Ok(()), |d| std::fs::create_dir_all(d).map_err(|e| e.to_string()))
+        .and_then(|()| super::atomic::write(&to, &bytes));
+    match kept {
+        Ok(()) => Err(format!("{first}; unsaved work was kept in {}", to.display())),
+        Err(second) => Err(format!("{first}; and the fallback {} failed too: {second}", to.display())),
+    }
+}
+
+fn store(project: &Path, file: &Session) -> Result<(), String> {
     let bytes = serde_json::to_vec(file).map_err(|e| e.to_string())?;
     super::atomic::write(&project.join(FILE), &bytes)
 }
@@ -105,7 +133,7 @@ fn journals() -> Journals {
 /// the window (and of MIDI control) every journal interval when done on
 /// it. False when this project's last write is still in flight (try again
 /// later). A save, clear or synchronous write after this call wins over it.
-pub fn write_in_background(project: PathBuf, file: SessionFile) -> bool {
+pub fn write_in_background(project: PathBuf, file: Session) -> bool {
     let Some(generation) = begin(&project) else {
         return false;
     };
@@ -137,7 +165,7 @@ fn begin(project: &Path) -> Option<u64> {
 
 /// Write the journal begun at `generation` unless a write or clear came
 /// after it, and mark the project's background write done.
-fn finish(project: &Path, file: &SessionFile, generation: u64) {
+fn finish(project: &Path, file: &Session, generation: u64) {
     let mut journals = journals();
     if journals
         .get(project)
@@ -171,7 +199,7 @@ pub fn settle(project: &Path) {
 }
 
 /// The project's journal, if it holds work newer than the saved file.
-pub fn pending(project: &Path) -> Option<SessionFile> {
+pub fn pending(project: &Path) -> Option<Session> {
     let journal = project.join(FILE);
     let modified = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
     if let (Some(j), Some(saved)) = (modified(&journal), modified(&project.join(SESSION))) {
@@ -179,7 +207,7 @@ pub fn pending(project: &Path) -> Option<SessionFile> {
             return None;
         }
     }
-    SessionFile::parse(&std::fs::read(journal).ok()?).ok()
+    Session::parse(&std::fs::read(journal).ok()?).ok()
 }
 
 pub fn clear(project: &Path) {
@@ -215,8 +243,8 @@ pub fn unmark(marker: &Path) {
 #[cfg(test)]
 mod tests {
 
-    fn file() -> SessionFile {
-        let mut f = SessionFile::default();
+    fn file() -> Session {
+        let mut f = Session::default();
         f.transport.tempo = 131.0;
         f
     }
@@ -262,7 +290,7 @@ mod tests {
     fn only_a_journal_newer_than_the_saved_file_is_offered() {
         let dir = crate::projects::scratch("recovery");
         assert!(pending(&dir).is_none());
-        let file = SessionFile {
+        let file = Session {
             next: 7,
             ..Default::default()
         };
@@ -283,5 +311,30 @@ mod tests {
         assert!(!j.ready());
         j.changed();
         assert!(!j.ready(), "a change moments after the last write waits");
+    }
+}
+
+#[cfg(test)]
+mod fallback_tests {
+    use super::*;
+
+    /// A journal the project folder will not take (here: the "folder" is
+    /// a file) is kept in the support folder instead, and the error says
+    /// where.
+    #[test]
+    fn a_journal_the_project_will_not_take_goes_to_the_support_folder() {
+        let root = std::env::temp_dir().join(format!("bloom-fallback-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let project = root.join("Song");
+        std::fs::write(&project, b"not a folder").unwrap();
+        let support = root.join("support");
+        let e = write_or_fallback(&project, &support, &Session::default()).unwrap_err();
+        let kept = fallback(&support, &project);
+        assert!(kept.is_file(), "{e}");
+        assert!(e.contains("kept in"), "{e}");
+        let back: Session = serde_json::from_slice(&std::fs::read(&kept).unwrap()).unwrap();
+        assert_eq!(back.tracks.len(), 0);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

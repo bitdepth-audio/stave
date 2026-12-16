@@ -154,6 +154,10 @@ impl TextPainter for FontText {
         };
         stave_raster::render(&scene, 1.0, canvas, &mut stave_raster::NoText);
     }
+
+    fn width(&self, text: &str, size: f64, font: &Font) -> f64 {
+        Self::width(text, size, font)
+    }
 }
 
 #[cfg(test)]

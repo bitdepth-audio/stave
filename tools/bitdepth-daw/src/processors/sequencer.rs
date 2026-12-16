@@ -4,9 +4,10 @@
 //!
 //! Notes, expression (sustain pedal, mod wheel, pitch bend, aftertouch)
 //! and per-note expression change without reloading the instrument: the
-//! main thread publishes fresh, frame-sorted lists through a ring
-//! ([`NotesWriter::publish`]), the audio thread swaps them in at the next
-//! block and hands the old ones back to be dropped off the audio thread.
+//! main thread publishes fresh, frame-sorted lists through a triple
+//! buffer ([`NotesWriter::publish`]) and the audio thread takes the newest
+//! at its next block, however many it missed while it was away. The lists
+//! it gives up go back to the main thread, which drops them.
 //! Each part brings an event buffer sized for its busiest block, so a
 //! dense expressive part never outgrows the block's events.
 //!
@@ -22,7 +23,7 @@
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use bitdepth_engine::ring::{ring, Consumer, Producer};
+use bitdepth_engine::triple::{triple, ReadEnd, WriteEnd};
 use bitdepth_engine::{Event, EventKind, ProcessContext, Processor, Transport};
 
 pub use crate::note_expr::TimedNoteExpr;
@@ -125,8 +126,7 @@ impl Part {
 
 /// The main thread's end: publish a track's notes and expression.
 pub struct NotesWriter {
-    tx: Producer<Part>,
-    back: Consumer<Part>,
+    end: WriteEnd<Part>,
     /// The engine's largest block, from the sequencer's `prepare`.
     max_block: Arc<AtomicUsize>,
     dropped: Arc<AtomicU64>,
@@ -134,14 +134,14 @@ pub struct NotesWriter {
 
 impl NotesWriter {
     /// Replace the notes, channel expression and per-note expression
-    /// (any order). Old lists come back here to drop.
+    /// (any order): the newest publish is what plays. Old lists are
+    /// dropped here.
     pub fn publish(
         &mut self,
         mut notes: Vec<Timed>,
         mut expression: Vec<TimedExpr>,
         mut note_expression: Vec<TimedNoteExpr>,
     ) {
-        while self.back.pop().is_some() {}
         notes.sort_by_key(|n| n.on);
         expression.retain(|x| x.kind.is_expression());
         expression.sort_by_key(|x| x.at);
@@ -170,8 +170,8 @@ impl NotesWriter {
             n => n,
         };
         part.room = Vec::with_capacity(part.capacity(block));
-        // A full ring means the audio side has not caught up; the newest wins next time.
-        let _ = self.tx.push(part);
+        *self.end.slot() = part;
+        self.end.publish();
     }
 
     /// Events the sequencer had no room for since it was made (0 unless
@@ -211,13 +211,11 @@ fn sort_by_frame(events: &mut [Event]) {
 
 pub struct Sequenced {
     inner: Box<dyn Processor>,
-    part: Part,
+    part: ReadEnd<Part>,
     /// Where the next block starts if playback runs on; `None` when stopped.
     expected: Option<u64>,
     /// Where playback last started or jumped to: notes from here sound.
     since: u64,
-    rx: Consumer<Part>,
-    back: Producer<Part>,
     events: Vec<Event>,
     max_block: Arc<AtomicUsize>,
     dropped: Arc<AtomicU64>,
@@ -225,16 +223,13 @@ pub struct Sequenced {
 
 impl Sequenced {
     pub fn new(inner: Box<dyn Processor>) -> (Self, NotesWriter) {
-        let (tx, rx) = ring(4);
-        let (back_tx, back_rx) = ring(8);
+        let (end, part) = triple([Part::empty(), Part::empty(), Part::empty()]);
         let (max_block, dropped) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicU64::new(0)));
         let s = Sequenced {
             inner,
-            part: Part::empty(),
+            part,
             expected: None,
             since: 0,
-            rx,
-            back: back_tx,
             events: Vec::with_capacity(EVENTS),
             max_block: max_block.clone(),
             dropped: dropped.clone(),
@@ -242,8 +237,7 @@ impl Sequenced {
         (
             s,
             NotesWriter {
-                tx,
-                back: back_rx,
+                end,
                 max_block,
                 dropped,
             },
@@ -262,6 +256,7 @@ impl Sequenced {
             expected,
             ..
         } = self;
+        let part = part.get();
         let mut push = |e: Event| {
             if events.len() < events.capacity() {
                 events.push(e);
@@ -360,7 +355,7 @@ fn chase(part: &Part, pos: u64, push: &mut impl FnMut(Event)) {
 impl Processor for Sequenced {
     fn prepare(&mut self, sample_rate: f64, max_block: usize) {
         self.max_block.store(max_block, Ordering::Release);
-        let need = self.part.capacity(max_block);
+        let need = self.part.get().capacity(max_block);
         self.events.reserve(need.saturating_sub(self.events.len()));
         self.inner.prepare(sample_rate, max_block);
     }
@@ -380,13 +375,14 @@ impl Processor for Sequenced {
     }
 
     fn process(&mut self, cx: &mut ProcessContext) {
-        while let Some(mut fresh) = self.rx.pop() {
+        if self.part.refresh() {
+            // The fresh part's larger buffer, if it brought one; the
+            // smaller goes back with the part, to be dropped off the
+            // audio thread.
+            let fresh = self.part.get_mut();
             if fresh.room.capacity() > self.events.capacity() {
                 std::mem::swap(&mut self.events, &mut fresh.room);
             }
-            let old = std::mem::replace(&mut self.part, fresh);
-            // The back ring is sized past the forward one, so this never fails in practice.
-            let _ = self.back.push(old);
         }
         self.gather(cx.events, cx.transport, cx.frames);
         // The inner processor sees the same buffers with the merged events.
@@ -476,6 +472,25 @@ mod tests {
                 (44, false, 60)
             ]
         );
+    }
+
+    /// Six edits while the audio thread is away (the device stopped, the
+    /// engine lent to a render, the node asleep): it plays the sixth.
+    #[test]
+    fn the_newest_publish_plays_however_many_the_audio_thread_missed() {
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let (mut s, mut w) = Sequenced::new(Box::new(Spy(seen.clone())));
+        for key in 60..66 {
+            w.publish(vec![Timed::new(0, 500, key, 1.0)], vec![], vec![]);
+        }
+        let keys: Vec<u8> = run(&mut s, &seen, &[0])
+            .into_iter()
+            .filter_map(|(_, e)| match e.kind {
+                EventKind::NoteOn { key, .. } => Some(key),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(keys, vec![65]);
     }
 
     #[test]

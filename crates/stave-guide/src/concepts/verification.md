@@ -97,8 +97,9 @@ Case::ngspice("coupler")
     .assert();
 ```
 
-Run it with `cargo test -p stave-test --test matches_ngspice -- --nocapture`
-to see the measured error, then set the budget a small factor above it.
+Run it with `cargo test -p stave-test --test it -- --exact
+matches_ngspice::coupler_matches_ngspice --nocapture` to see the measured
+error, then set the budget a small factor above it.
 `about_operating_point` compares swings around the bias point,
 `up_to_scale` allows one fitted level calibration, and
 `assert_converges` requires the error to fall as the step halves, so a

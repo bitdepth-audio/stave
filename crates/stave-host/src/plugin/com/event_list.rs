@@ -66,6 +66,9 @@ impl EventList {
     pub fn set(&mut self, events: &[stave_core::Event]) -> Unsent {
         self.events.clear();
         let mut unsent = Unsent::default();
+        if events.is_empty() {
+            return unsent;
+        }
         for e in events {
             let event = match e.kind {
                 EventKind::Note(n) => to_vst3(e.frame, &n),
@@ -107,6 +110,10 @@ impl EventList {
             }
         }
         unsent
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.events.is_empty()
     }
 
     pub fn as_raw(&mut self) -> *mut IEventList {

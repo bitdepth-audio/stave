@@ -13,7 +13,7 @@
 //! The spectral effects (a phase vocoder, DSP.md S6; denoisers, spectral
 //! gates and freezes) are closures over this stage.
 
-use super::fft::{Complex, Fft};
+use super::fft::{Complex, Fft, FftScratch};
 use super::window::Window;
 use crate::kernel::node::{Stage, Tail};
 use core::fmt;
@@ -166,6 +166,8 @@ pub struct Stft<F> {
     /// constant, folded into the synthesis window.
     scale: f32,
     fft: Fft<f32>,
+    /// The transform's working buffer (see [`Fft::scratch`]).
+    scratch: FftScratch<f32>,
     /// The last `size` input samples; the newest hop fills its tail.
     input: Vec<f32>,
     /// The overlap-add accumulator; its first `hop` samples are played
@@ -199,13 +201,15 @@ impl<F: FnMut(&mut [Complex<f32>])> Stft<F> {
         let gain = window
             .overlap_add_gain(size, hop)
             .ok_or(StftError::NotCola { window, size, hop })?;
+        let fft = Fft::new(size);
         Ok(Self {
             size,
             hop,
             window,
             weights: window.periodic(size).iter().map(|&w| w as f32).collect(),
             scale: (1.0 / (size as f64 * gain)) as f32,
-            fft: Fft::new(size),
+            scratch: fft.scratch(),
+            fft,
             input: vec![0.0; size],
             output: vec![0.0; size],
             frame: vec![0.0; size],
@@ -241,9 +245,11 @@ impl<F: FnMut(&mut [Complex<f32>])> Stft<F> {
         for ((f, &x), &w) in self.frame.iter_mut().zip(&self.input).zip(&self.weights) {
             *f = x * w;
         }
-        self.fft.forward_real(&self.frame, &mut self.spectrum);
+        self.fft
+            .forward_real_with(&self.frame, &mut self.spectrum, &mut self.scratch);
         (self.process)(&mut self.spectrum);
-        self.fft.inverse_real(&mut self.spectrum, &mut self.frame);
+        self.fft
+            .inverse_real_with(&mut self.spectrum, &mut self.frame, &mut self.scratch);
         self.output.copy_within(hop.., 0);
         self.output[size - hop..].fill(0.0);
         for ((o, &y), &w) in self.output.iter_mut().zip(&self.frame).zip(&self.weights) {

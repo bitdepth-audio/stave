@@ -1,5 +1,5 @@
 # stave characterisation plan v1: boss_ce2_filters
-# Written by stave-test (STAVE_BLESS=1 cargo test -p stave-test --test characterise),
+# Written by stave-test (STAVE_BLESS=1 cargo test -p stave-test --test it characterise::),
 # simulated by scripts/ngspice-simulate.py into boss_ce2_filters.table. One run a line:
 # run <id> <tier> <kind…> settle <periods> measure <periods> bins <k…> | <excitation>
 input vin dc 0e0

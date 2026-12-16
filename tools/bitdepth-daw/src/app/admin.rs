@@ -8,7 +8,7 @@ use std::sync::mpsc;
 use eframe::egui::{self, RichText};
 
 use crate::browser::Browser;
-use crate::keys::{self, Command, Keymap};
+use crate::keys::{self, Keymap};
 use crate::prefs::Prefs;
 use crate::settings_file::{self, Bundle, EXTENSION};
 use crate::studio::{self, Shared, Snapshot};
@@ -20,23 +20,6 @@ pub struct Admin {
     resetting: bool,
     /// A plug-in rescan running on its own thread.
     scan: Option<mpsc::Receiver<Vec<bitdepth_plugins::PluginInfo>>>,
-}
-
-/// The commands `Admin` runs.
-pub fn handles(c: Command) -> bool {
-    matches!(
-        c,
-        Command::ExportSettings
-            | Command::ImportSettings
-            | Command::ResetSettings
-            | Command::RevealSettings
-            | Command::RevealKeyCommands
-            | Command::RescanPlugins
-            | Command::RevealPlugins
-            | Command::Help
-            | Command::ReportProblem
-            | Command::RevealCrashReports
-    )
 }
 
 /// What the window holds that settings change.
@@ -51,80 +34,27 @@ impl Admin {
         self.resetting
     }
 
-    /// Run `c`; returns a note for the status line.
-    pub fn run(
-        &mut self,
-        c: Command,
-        s: &Snapshot,
-        st: &Shared,
-        held: Held<'_>,
-    ) -> Result<Option<String>, String> {
-        match c {
-            Command::ExportSettings => export(st),
-            Command::ImportSettings => {
-                let Some(src) = rfd::FileDialog::new()
-                    .set_title("Import Settings")
-                    .add_filter("Bloom settings", &[EXTENSION])
-                    .pick_file()
-                else {
-                    return Ok(None);
-                };
-                let bytes = std::fs::read(&src)
-                    .map_err(|e| format!("could not read {}: {e}", src.display()))?;
-                let new = Bundle::parse(&bytes)
-                    .map_err(|e| format!("{} was not imported: {e}", src.display()))?;
-                let kept = replace(s, st, new.prefs, new.keymap, held)?;
-                Ok(Some(format!(
-                    "Settings imported from {} (the previous ones are kept in {})",
-                    src.display(),
-                    kept.display()
-                )))
-            }
-            Command::ResetSettings => {
-                busy(s)?;
-                self.resetting = true;
-                Ok(None)
-            }
-            Command::RevealSettings => {
-                crate::finder::open_folder(&crate::projects::support()).map(|()| None)
-            }
-            Command::RevealKeyCommands => {
-                let path = keys::path();
-                if !path.exists() {
-                    settings_file::write_keymap(&path, Some(&keys::default_entries()))?;
-                }
-                crate::finder::reveal(&path)?;
-                Ok(Some(
-                    "Key commands are in keymap.json: Bloom reads it when it starts".into(),
-                ))
-            }
-            Command::RescanPlugins => {
-                if self.scan.is_some() {
-                    return Ok(Some("Already rescanning plug-ins".into()));
-                }
-                let (tx, rx) = mpsc::channel();
-                std::thread::Builder::new()
-                    .name("bloom-plugin-scan".into())
-                    .spawn(move || {
-                        let _ = tx.send(bitdepth_plugins::scan());
-                    })
-                    .map_err(|e| format!("could not rescan plug-ins: {e}"))?;
-                self.scan = Some(rx);
-                Ok(Some("Rescanning plug-ins…".into()))
-            }
-            Command::RevealPlugins => {
-                crate::finder::open_folder(&crate::projects::home().join("Library/Audio/Plug-Ins"))
-                    .map(|()| None)
-            }
-            Command::Help => crate::finder::open_url(crate::menubar::HELP_URL).map(|()| None),
-            Command::ReportProblem => {
-                crate::finder::open_url(crate::menubar::REPORT_URL).map(|()| None)
-            }
-            Command::RevealCrashReports => {
-                crate::finder::open_folder(&crate::crash::dir()).map(|()| None)
-            }
-            _ => Ok(None),
+    /// Bloom › Reset Settings…: ask first.
+    pub fn reset(&mut self, s: &Snapshot) -> Result<(), String> {
+        busy(s)?;
+        self.resetting = true;
+        Ok(())
+    }
+
+    /// Bloom › Plug-ins › Rescan Plug-ins, on its own thread; returns a note for the status line.
+    pub fn rescan(&mut self) -> Result<Option<String>, String> {
+        if self.scan.is_some() {
+            return Ok(Some("Already rescanning plug-ins".into()));
         }
+        let (tx, rx) = mpsc::channel();
+        std::thread::Builder::new()
+            .name("bloom-plugin-scan".into())
+            .spawn(move || {
+                let _ = tx.send(bitdepth_plugins::scan());
+            })
+            .map_err(|e| format!("could not rescan plug-ins: {e}"))?;
+        self.scan = Some(rx);
+        Ok(Some("Rescanning plug-ins…".into()))
     }
 
     /// Once a frame: a finished rescan. Returns a note for the status line.
@@ -188,16 +118,50 @@ impl Admin {
 
 /// Settings changes wait for the transport: a take must not be cut.
 fn busy(s: &Snapshot) -> Result<(), String> {
-    if s.busy.is_empty() {
+    if s.activity.is_idle() {
         Ok(())
     } else {
-        Err(format!("stop first: Bloom is {}", s.busy))
+        Err(format!("stop first: Bloom is {}", s.activity.as_str()))
     }
 }
 
-fn export(st: &Shared) -> Result<Option<String>, String> {
+/// Bloom › Reveal Key Commands File, written with the defaults if there is none yet.
+pub fn reveal_key_commands() -> Result<Option<String>, String> {
+    let path = keys::path();
+    if !path.exists() {
+        settings_file::write_keymap(&path, Some(&keys::default_entries()))?;
+    }
+    crate::finder::reveal(&path)?;
+    Ok(Some(
+        "Key commands are in keymap.json: Bloom reads it when it starts".into(),
+    ))
+}
+
+/// Bloom › Import Settings…: a picked file's settings replace this Mac's.
+pub fn import(s: &Snapshot, st: &Shared, held: Held<'_>) -> Result<Option<String>, String> {
+    let Some(src) = crate::finder::FileDialog::new()
+        .set_title("Import Settings")
+        .add_filter("Bloom settings", &[EXTENSION])
+        .pick_file()
+    else {
+        return Ok(None);
+    };
+    let bytes =
+        std::fs::read(&src).map_err(|e| format!("could not read {}: {e}", src.display()))?;
+    let new =
+        Bundle::parse(&bytes).map_err(|e| format!("{} was not imported: {e}", src.display()))?;
+    let kept = replace(s, st, new.prefs, new.keymap, held)?;
+    Ok(Some(format!(
+        "Settings imported from {} (the previous ones are kept in {})",
+        src.display(),
+        kept.display()
+    )))
+}
+
+/// Bloom › Export Settings…
+pub fn export(st: &Shared) -> Result<Option<String>, String> {
     let current = Bundle::new(&studio::settings(st), settings_file::current_keymap()?);
-    let Some(dest) = rfd::FileDialog::new()
+    let Some(dest) = crate::finder::FileDialog::new()
         .set_title("Export Settings")
         .set_file_name(format!("Bloom Settings.{EXTENSION}"))
         .add_filter("Bloom settings", &[EXTENSION])

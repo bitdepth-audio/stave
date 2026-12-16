@@ -191,7 +191,7 @@ pub fn draw(
             Color32::from_rgb(28, 29, 31)
         };
         painter.rect_filled(*r, 2.0, fill);
-        painter.rect_stroke(*r, 2.0, Stroke::new(1.0, Color32::from_gray(50)));
+        painter.rect_stroke(*r, 2.0, Stroke::new(1.0_f32, Color32::from_gray(50)));
     }
 
     mouse_note

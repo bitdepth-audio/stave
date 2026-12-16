@@ -33,6 +33,7 @@ use std::sync::Arc;
 
 use bitdepth_engine::ring::ring;
 use stave_host::config::{HostConfig, SampleRate};
+use stave_host::plugin::ara::BindHook;
 
 use crate::PluginInfo;
 
@@ -79,7 +80,7 @@ impl Insert {
         sample_rate: f64,
         max_block: usize,
     ) -> Result<(InsertProcessor, InsertControl), String> {
-        Self::open_outputs(info, sample_rate, max_block, None)
+        Self::open_outputs(info, sample_rate, max_block, None, None)
     }
 
     /// Opt into independent native VST3 output buses. The engine node must
@@ -96,7 +97,20 @@ impl Insert {
                 MAX_CHANNELS / 2
             ));
         }
-        Self::open_outputs(info, sample_rate, max_block, Some(buses))
+        Self::open_outputs(info, sample_rate, max_block, Some(buses), None)
+    }
+
+    /// Open as [`open`](Self::open) / [`open_stereo_outputs`](Self::open_stereo_outputs)
+    /// (`buses`), offering a VST3 component that speaks ARA 2 to `bind`
+    /// before it is activated (see `stave_host::plugin::ara`).
+    pub fn open_ara(
+        info: &PluginInfo,
+        sample_rate: f64,
+        max_block: usize,
+        buses: Option<usize>,
+        bind: BindHook<'_>,
+    ) -> Result<(InsertProcessor, InsertControl), String> {
+        Self::open_outputs(info, sample_rate, max_block, buses, Some(bind))
     }
 
     fn open_outputs(
@@ -104,24 +118,16 @@ impl Insert {
         sample_rate: f64,
         max_block: usize,
         buses: Option<usize>,
+        bind: Option<BindHook<'_>>,
     ) -> Result<(InsertProcessor, InsertControl), String> {
         let config = HostConfig {
             sample_rate: SampleRate::new(sample_rate).map_err(|e| e.to_string())?,
             max_block: NonZeroUsize::new(max_block).ok_or("the block size must not be zero")?,
             ..HostConfig::default()
         };
-        let opened = match buses {
-            Some(count) => {
-                let (crate::Format::Vst3, crate::PluginId::Bundle(path)) = (info.format, &info.id)
-                else {
-                    return Err("Independent output buses require a VST3 plugin".into());
-                };
-                let plugin =
-                    stave_host::plugin::LoadedPlugin::open_stereo_outputs(path, config, count)
-                        .map_err(|e| e.to_string())?;
-                stave_host::opened::Opened::Plugin(Box::new(plugin))
-            }
-            None => open::open(info, config)?,
+        let opened = match bind {
+            Some(bind) => open::open_ara(info, config, buses, bind)?,
+            None => open::open(info, config, buses)?,
         };
         let stereo_outputs: Vec<String> = match &opened {
             stave_host::opened::Opened::Plugin(p) => p

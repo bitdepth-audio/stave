@@ -5,13 +5,13 @@ edition = "2021"
 license = "GPL-3.0-or-later"
 rust-version.workspace = true
 publish = false
-description = "Bitdepth DAW live MIDI input: CoreMIDI sources, hot-plug, lock-free delivery"
+description = "Bitdepth DAW live MIDI input: stave-midi's input from every source, decoded and delivered through a lock-free ring"
 
-# Hand-written FFI (src/mac/ffi) instead of coremidi-sys: the surface is
-# ~15 functions, and bindgen would add a libclang build dependency.
 [dependencies]
 # Only the SPSC ring; the CoreAudio driver feature is not needed here.
 bitdepth-engine = { path = "../bitdepth-engine", default-features = false }
+# The system MIDI backends (MIT, the framework's).
+stave-midi.workspace = true
 
 [lints]
 workspace = true

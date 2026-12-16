@@ -42,7 +42,7 @@ impl<E> EngineSlot<E> {
     /// Hand `engine` to the callback. The slot must be empty.
     pub(crate) fn put(&self, engine: Box<E>) {
         let old = self.engine.swap(Box::into_raw(engine), Ordering::SeqCst);
-        debug_assert!(old.is_null(), "engine slot already full");
+        assert!(old.is_null(), "engine slot already full");
     }
 
     /// Take the engine back, waiting for a callback that is using it.
@@ -79,24 +79,30 @@ impl<E> Drop for EngineSlot<E> {
 #[cfg(test)]
 mod tests {
     use super::EngineSlot;
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     use std::sync::Arc;
 
     #[test]
     fn take_waits_for_the_callback_and_returns_the_engine() {
         let slot = Arc::new(EngineSlot::new());
         let stop = Arc::new(AtomicBool::new(false));
-        let (s, st) = (slot.clone(), stop.clone());
+        let rendered = Arc::new(AtomicU64::new(0));
+        let (s, st, r) = (slot.clone(), stop.clone(), rendered.clone());
         let callback = std::thread::spawn(move || {
-            let mut rendered = 0u64;
             while !st.load(Ordering::Relaxed) {
                 s.with(|e: &mut u64| {
                     *e += 1;
-                    rendered += 1;
+                    r.fetch_add(1, Ordering::Relaxed);
                 });
             }
-            rendered
         });
+        // Let the callback render once before racing it: on a loaded CI
+        // runner it may otherwise never be scheduled during the rounds.
+        slot.put(Box::new(0u64));
+        while rendered.load(Ordering::Relaxed) == 0 {
+            std::thread::yield_now();
+        }
+        assert!(*slot.take().expect("engine comes back") > 0);
         for round in 0..200 {
             slot.put(Box::new(0u64));
             std::thread::yield_now();
@@ -107,7 +113,7 @@ mod tests {
             assert_eq!(*engine, seen, "round {round}");
         }
         stop.store(true, Ordering::Relaxed);
-        assert!(callback.join().unwrap() > 0);
+        callback.join().unwrap();
         assert!(slot.take().is_none());
     }
 

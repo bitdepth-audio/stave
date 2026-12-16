@@ -260,7 +260,7 @@ pub mod prelude {
         Ramp, Range, Smooth, Smoother, Step, Steps, Unit, Watch,
     };
     pub use stave_core::state::Migrations;
-    pub use stave_core::{cost_tap_ids, param_enum};
+    pub use stave_core::{cost_tap_ids, param_enum, Instant};
     /// Quantities as types: every stave-dsp setter takes one, and a
     /// param converts into one with `value_as` (DSP.md U4).
     pub use stave_dsp::units::{db, hz, khz, ms, seconds, Db, Gain, Hz, Ratio, Seconds};
@@ -270,6 +270,7 @@ pub mod prelude {
     };
     pub use stave_face::prelude::*;
 }
+pub use stave_core::Instant;
 
 /// A [`Plugin`] [`export!`] made a VST3, CLAP and Audio Unit plugin: the facts only
 /// the exporting crate knows. `export!` implements it; an author never
@@ -311,6 +312,7 @@ pub struct Identity {
 /// assert_eq!(id.clap, "com.example.tilt");
 /// assert_eq!(id.vst3_component, [0x5A, 0x7F, /* … */]);
 /// ```
+#[cfg(not(target_arch = "wasm32"))]
 pub const fn identity<P: Exported>() -> Identity {
     use __export::vst3::sys::canonical_tuid;
     Identity {
@@ -332,8 +334,11 @@ pub mod __export {
     use stave_core::params::IndexedParams;
     use stave_core::runtime::Erased;
 
+    #[cfg(not(target_arch = "wasm32"))]
     pub use stave_au as au;
+    #[cfg(not(target_arch = "wasm32"))]
     pub use stave_clap as clap;
+    #[cfg(not(target_arch = "wasm32"))]
     pub use stave_vst3 as vst3;
 
     pub use crate::Exported as Export;
@@ -410,6 +415,7 @@ pub mod __export {
     }
 
     /// `INFO.version`, or the crate's when it is empty.
+    #[cfg(not(target_arch = "wasm32"))]
     const fn version<P: Export>() -> &'static str {
         if P::INFO.version.is_empty() {
             P::CRATE_VERSION
@@ -418,6 +424,7 @@ pub mod __export {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) const fn class_id<P: Export>(role: usize, name: &str) -> vst3::sys::Tuid {
         match P::VST3_CLASS_IDS {
             Some(ids) => {
@@ -428,6 +435,7 @@ pub mod __export {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     impl<P: Export> vst3::wrapper::Vst3Export for Shell<P> {
         const COMPONENT_CID: vst3::sys::Tuid = class_id::<P>(0, "component");
         const CONTROLLER_CID: vst3::sys::Tuid = class_id::<P>(1, "controller");
@@ -437,6 +445,7 @@ pub mod __export {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     impl<P: Export> clap::wrapper::ClapExport for Shell<P> {
         const VERSION: &'static str = version::<P>();
         fn face(&self) -> Option<Face> {
@@ -444,6 +453,7 @@ pub mod __export {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     impl<P: Export> au::AuExport for Shell<P> {
         const VERSION: &'static str = version::<P>();
         fn face(&self) -> Option<Face> {
@@ -531,8 +541,11 @@ macro_rules! export {
         $crate::export!(@entries $plugin);
     };
     (@entries $plugin:ty) => {
+        #[cfg(not(target_arch = "wasm32"))]
         $crate::__export::vst3::export_vst3!($crate::__export::Shell<$plugin>);
+        #[cfg(not(target_arch = "wasm32"))]
         $crate::__export::clap::export_clap!($crate::__export::Shell<$plugin>);
+        #[cfg(not(target_arch = "wasm32"))]
         $crate::__export::au::export_au!($crate::__export::Shell<$plugin>);
     };
 }

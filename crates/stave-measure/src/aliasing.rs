@@ -40,10 +40,10 @@
 //!
 //! // A hard clipper at the base rate folds plenty.
 //! let sweep = SteppedTone { low_hz: 1_000.0, high_hz: 8_000.0, steps: 4, ..SteppedTone::default() };
-//! let report = sweep.through(|| |x: f32| (4.0 * x).clamp(-1.0, 1.0));
+//! let report = sweep.through(1, || |x: f32| (4.0 * x).clamp(-1.0, 1.0));
 //! assert!(report.worst().inharmonic_db > -40.0);
 //! // A gain makes no harmonics and folds nothing.
-//! let clean = sweep.through(|| |x: f32| 0.5 * x);
+//! let clean = sweep.through(1, || |x: f32| 0.5 * x);
 //! assert!(clean.worst().inharmonic_db < -120.0);
 //! ```
 
@@ -82,48 +82,93 @@ pub struct AliasPoint {
     pub asr: f64,
 }
 
-/// Split one capture (`n` samples, a power of two, a tone at the odd
-/// bin `carrier_bin`) into fundamental, harmonics and inharmonic energy.
-pub fn classify(capture: &[f64], carrier_bin: usize, sample_rate: f64) -> AliasPoint {
+/// The power on the bins `1..=last` of a capture's spectrum, split by the
+/// tone's bin: its own, its multiples (the harmonics), and the rest.
+struct Split {
+    bin_hz: f64,
+    fundamental: f64,
+    harmonics: f64,
+    inharmonic: f64,
+    /// The inharmonic bins at or below 20 kHz.
+    audible: f64,
+    /// The strongest inharmonic bin: its power, and which.
+    worst: (f64, usize),
+}
+
+fn split(capture: &[f64], carrier_bin: usize, sample_rate: f64, last: usize) -> Split {
     let n = capture.len();
     let m = carrier_bin;
     assert!(m > 0 && m < n / 2, "carrier bin {m} outside (0, {})", n / 2);
     let mut re = capture.to_vec();
     let mut im = vec![0.0f64; n];
     fft(&mut re, &mut im);
-    let bin_hz = sample_rate / n as f64;
     let power = |b: usize| re[b] * re[b] + im[b] * im[b];
-    let fundamental = power(m).max(1e-300);
-    let (mut harmonics, mut inharmonic, mut audible) = (0.0f64, 0.0f64, 0.0f64);
-    let (mut worst, mut worst_bin) = (0.0f64, 0usize);
-    for b in 1..=n / 2 {
-        if b == m {
-            continue;
-        }
+    let mut split = Split {
+        bin_hz: sample_rate / n as f64,
+        fundamental: power(m),
+        harmonics: 0.0,
+        inharmonic: 0.0,
+        audible: 0.0,
+        worst: (0.0, 0),
+    };
+    for b in (1..=last).filter(|&b| b != m) {
         let p = power(b);
         if b % m == 0 {
-            harmonics += p;
+            split.harmonics += p;
         } else {
-            inharmonic += p;
-            if b as f64 * bin_hz <= AUDIBLE_MAX_HZ {
-                audible += p;
+            split.inharmonic += p;
+            if b as f64 * split.bin_hz <= AUDIBLE_MAX_HZ {
+                split.audible += p;
             }
-            if p > worst {
-                worst = p;
-                worst_bin = b;
+            if p > split.worst.0 {
+                split.worst = (p, b);
             }
         }
     }
+    split
+}
+
+/// Split one capture (`n` samples, a power of two, a tone at the odd
+/// bin `carrier_bin`) into fundamental, harmonics and inharmonic energy.
+pub fn classify(capture: &[f64], carrier_bin: usize, sample_rate: f64) -> AliasPoint {
+    let n = capture.len();
+    let split = split(capture, carrier_bin, sample_rate, n / 2);
+    let fundamental = split.fundamental.max(1e-300);
     let db = |p: f64| 10.0 * (p.max(1e-300) / fundamental).log10();
     AliasPoint {
-        hz: m as f64 * bin_hz,
+        hz: carrier_bin as f64 * split.bin_hz,
         fundamental_db: 20.0 * (2.0 * fundamental.sqrt() / n as f64).log10(),
-        harmonics_db: db(harmonics),
-        inharmonic_db: db(inharmonic),
-        audible_db: db(audible),
-        worst_db: db(worst),
-        worst_hz: worst_bin as f64 * bin_hz,
-        asr: inharmonic / (fundamental + harmonics),
+        harmonics_db: db(split.harmonics),
+        inharmonic_db: db(split.inharmonic),
+        audible_db: db(split.audible),
+        worst_db: db(split.worst.0),
+        worst_hz: split.worst.1 as f64 * split.bin_hz,
+        asr: split.inharmonic / (fundamental + split.harmonics),
+    }
+}
+
+/// The alias-to-signal ratios of one capture (`n` samples, a power of
+/// two, a tone at bin `carrier_bin`), in dB: the inharmonic bins over
+/// the fundamental and its harmonics together, between DC and Nyquist
+/// (the Nyquist bin itself left out).
+pub struct AliasReport {
+    pub full_db: f64,
+    /// The inharmonic bins at or below 20 kHz only, over the same signal.
+    pub audible_db: f64,
+}
+
+/// See [`AliasReport`].
+pub fn alias_report(capture: &[f64], carrier_bin: usize, sample_rate: f64) -> AliasReport {
+    let split = split(
+        capture,
+        carrier_bin,
+        sample_rate,
+        (capture.len() / 2).saturating_sub(1),
+    );
+    let signal = (split.fundamental + split.harmonics).max(1e-30);
+    AliasReport {
+        full_db: 10.0 * (split.inharmonic / signal).log10(),
+        audible_db: 10.0 * (split.audible / signal).log10(),
     }
 }
 
@@ -250,48 +295,61 @@ impl SteppedTone {
     }
 
     /// Each step's tone through a fresh system from `make`: its ANMR.
-    pub fn anmr_through<S: System>(&self, mut make: impl FnMut() -> S) -> AnmrSweep {
-        let points = self
-            .bins()
-            .into_iter()
-            .map(|bin| {
-                let tone = ToneWindow {
-                    bin,
-                    window: self.window,
-                    sample_rate: self.sample_rate,
-                    amplitude: self.amplitude,
-                    warmup_windows: self.warmup_windows,
-                };
-                AnmrPoint {
-                    hz: bin as f64 * self.sample_rate / self.window as f64,
-                    anmr_db: anmr(&tone.capture(make()), bin, self.sample_rate),
-                }
-            })
-            .collect();
+    /// The steps run on up to `threads` threads (the result never
+    /// depends on how many).
+    pub fn anmr_through<S: System>(
+        &self,
+        threads: usize,
+        make: impl Fn() -> S + Sync,
+    ) -> AnmrSweep {
+        let points = crate::par::map(threads, &self.bins(), |&bin| AnmrPoint {
+            hz: self.hz(bin),
+            anmr_db: anmr(&self.through_capture(bin, make()), bin, self.sample_rate),
+        });
         AnmrSweep { points }
     }
 
-    /// A generator stepped across its range: each step's ANMR.
-    pub fn anmr_generated<G: System>(&self, mut make: impl FnMut(f64) -> G) -> AnmrSweep {
-        let points = self
-            .bins()
-            .into_iter()
-            .map(|bin| {
-                let hz = bin as f64 * self.sample_rate / self.window as f64;
-                let mut g = make(hz);
-                let silence = vec![0.0f32; self.window];
-                let mut out = vec![0.0f32; self.window];
-                for _ in 0..=self.warmup_windows {
-                    g.process(&silence, &mut out);
-                }
-                let capture: Vec<f64> = out.into_iter().map(f64::from).collect();
-                AnmrPoint {
-                    hz,
-                    anmr_db: anmr(&capture, bin, self.sample_rate),
-                }
-            })
-            .collect();
+    /// A generator stepped across its range: each step's ANMR, on up to
+    /// `threads` threads.
+    pub fn anmr_generated<G: System>(
+        &self,
+        threads: usize,
+        make: impl Fn(f64) -> G + Sync,
+    ) -> AnmrSweep {
+        let points = crate::par::map(threads, &self.bins(), |&bin| AnmrPoint {
+            hz: self.hz(bin),
+            anmr_db: anmr(&self.generated_capture(bin, &make), bin, self.sample_rate),
+        });
         AnmrSweep { points }
+    }
+
+    /// A step's frequency: its bin's.
+    fn hz(&self, bin: usize) -> f64 {
+        bin as f64 * self.sample_rate / self.window as f64
+    }
+
+    /// The step at `bin` through `system`: its captured window.
+    fn through_capture<S: System>(&self, bin: usize, system: S) -> Vec<f64> {
+        ToneWindow {
+            bin,
+            window: self.window,
+            sample_rate: self.sample_rate,
+            amplitude: self.amplitude,
+            warmup_windows: self.warmup_windows,
+        }
+        .capture(system)
+    }
+
+    /// The generator `make` builds at `bin`'s frequency, run on silence:
+    /// its captured window.
+    fn generated_capture<G: System>(&self, bin: usize, make: impl Fn(f64) -> G) -> Vec<f64> {
+        let mut g = make(self.hz(bin));
+        let silence = vec![0.0f32; self.window];
+        let mut out = vec![0.0f32; self.window];
+        for _ in 0..=self.warmup_windows {
+            g.process(&silence, &mut out);
+        }
+        out.into_iter().map(f64::from).collect()
     }
 
     /// The steps' carrier bins: log-spaced, odd, distinct, ascending.
@@ -318,44 +376,22 @@ impl SteppedTone {
         out
     }
 
-    /// Each step's tone through a fresh system from `make`.
-    pub fn through<S: System>(&self, mut make: impl FnMut() -> S) -> Aliasing {
-        let points = self
-            .bins()
-            .into_iter()
-            .map(|bin| {
-                let tone = ToneWindow {
-                    bin,
-                    window: self.window,
-                    sample_rate: self.sample_rate,
-                    amplitude: self.amplitude,
-                    warmup_windows: self.warmup_windows,
-                };
-                classify(&tone.capture(make()), bin, self.sample_rate)
-            })
-            .collect();
+    /// Each step's tone through a fresh system from `make`, on up to
+    /// `threads` threads (the result never depends on how many).
+    pub fn through<S: System>(&self, threads: usize, make: impl Fn() -> S + Sync) -> Aliasing {
+        let points = crate::par::map(threads, &self.bins(), |&bin| {
+            classify(&self.through_capture(bin, make()), bin, self.sample_rate)
+        });
         Aliasing { points }
     }
 
     /// A generator stepped across its range: `make(hz)` returns one
     /// running at `hz` (its input is ignored), prepared at
-    /// [`sample_rate`](Self::sample_rate).
-    pub fn generated<G: System>(&self, mut make: impl FnMut(f64) -> G) -> Aliasing {
-        let points = self
-            .bins()
-            .into_iter()
-            .map(|bin| {
-                let hz = bin as f64 * self.sample_rate / self.window as f64;
-                let mut g = make(hz);
-                let silence = vec![0.0f32; self.window];
-                let mut out = vec![0.0f32; self.window];
-                for _ in 0..=self.warmup_windows {
-                    g.process(&silence, &mut out);
-                }
-                let capture: Vec<f64> = out.into_iter().map(f64::from).collect();
-                classify(&capture, bin, self.sample_rate)
-            })
-            .collect();
+    /// [`sample_rate`](Self::sample_rate); on up to `threads` threads.
+    pub fn generated<G: System>(&self, threads: usize, make: impl Fn(f64) -> G + Sync) -> Aliasing {
+        let points = crate::par::map(threads, &self.bins(), |&bin| {
+            classify(&self.generated_capture(bin, &make), bin, self.sample_rate)
+        });
         Aliasing { points }
     }
 }
@@ -408,7 +444,7 @@ mod tests {
             steps: 1,
             ..SteppedTone::default()
         };
-        let p = low.through(|| |x: f32| x + x * x).worst();
+        let p = low.through(1, || |x: f32| x + x * x).worst();
         assert!(
             (p.harmonics_db - 20.0 * 0.25f64.log10()).abs() < 0.01,
             "{p:?}"
@@ -421,7 +457,7 @@ mod tests {
             steps: 1,
             ..SteppedTone::default()
         };
-        let p = high.through(|| |x: f32| x + x * x).worst();
+        let p = high.through(1, || |x: f32| x + x * x).worst();
         assert!(p.harmonics_db < -120.0, "{p:?}");
         assert!(
             (p.worst_hz - (fs - 2.0 * p.hz)).abs() < fs / n as f64,
@@ -443,19 +479,43 @@ mod tests {
             steps: 1,
             ..SteppedTone::default()
         };
-        let high = tone(15_000.0).through(|| |x: f32| x + x * x).worst();
+        let high = tone(15_000.0).through(1, || |x: f32| x + x * x).worst();
         assert!(
             (10.0 * high.asr.log10() - high.inharmonic_db).abs() < 1e-6,
             "{high:?}"
         );
-        let low = tone(1_000.0).through(|| |x: f32| x + x * x).worst();
+        let low = tone(1_000.0).through(1, || |x: f32| x + x * x).worst();
         assert!(low.asr < 1e-12, "{low:?}");
         // A hard clip: harmonics carry energy, so the ratio sits below the
         // dB-re-fundamental figure.
         let clip = tone(5_000.0)
-            .through(|| |x: f32| (4.0 * x).clamp(-1.0, 1.0))
+            .through(1, || |x: f32| (4.0 * x).clamp(-1.0, 1.0))
             .worst();
         assert!(10.0 * clip.asr.log10() < clip.inharmonic_db, "{clip:?}");
+    }
+
+    #[test]
+    fn alias_report_classifies_a_known_spectrum() {
+        // Synthetic: fundamental bin 100 + harmonic bin 300 (signal) +
+        // an interloper at bin 137 at exactly −40 dB — the report must
+        // read −40 dB in both bands (137·fs/n is audible at 48 k / 8192).
+        let n = 8192usize;
+        let two_pi = 2.0 * core::f64::consts::PI;
+        let buf: Vec<f64> = (0..n)
+            .map(|i| {
+                let t = i as f64 / n as f64;
+                (two_pi * 100.0 * t).sin()
+                    + 0.1 * (two_pi * 300.0 * t).sin()
+                    + 0.01005 * (two_pi * 137.0 * t).sin() // −40 dB vs √(1+0.01)
+            })
+            .collect();
+        let r = alias_report(&buf, 100, 48_000.0);
+        assert!((r.full_db + 40.0).abs() < 0.1, "full {:.2} dB", r.full_db);
+        assert!(
+            (r.audible_db + 40.0).abs() < 0.1,
+            "audible {:.2} dB",
+            r.audible_db
+        );
     }
 
     /// Steps are odd bins, log-spaced across the range.
@@ -479,10 +539,10 @@ mod tests {
             steps: 4,
             ..SteppedTone::piano(44_100.0, 4)
         };
-        let clip = sweep.anmr_through(|| |x: f32| x.clamp(-0.1, 0.1));
+        let clip = sweep.anmr_through(1, || |x: f32| x.clamp(-0.1, 0.1));
         assert!(clip.worst().anmr_db > AUDIBLE_ANMR_DB, "{clip:?}");
         assert!(clip.points.last().unwrap().anmr_db > 0.0, "{clip:?}");
-        let gain = sweep.anmr_through(|| |x: f32| 0.5 * x);
+        let gain = sweep.anmr_through(1, || |x: f32| 0.5 * x);
         assert!(gain.worst().anmr_db < -60.0, "{gain:?}");
     }
 
@@ -518,7 +578,7 @@ mod tests {
             steps: 1,
             ..SteppedTone::default()
         };
-        let r = sweep.generated(|hz| {
+        let r = sweep.generated(1, |hz| {
             let inc = hz / 48_000.0;
             let mut t = 0.0f64;
             move |_: f32| {

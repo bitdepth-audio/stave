@@ -38,6 +38,4 @@ pub(crate) struct Cluster {
     pub succs: BufList,
     /// Number of distinct predecessor clusters.
     pub preds: u32,
-    /// On the live (armed/monitored) path; otherwise render-ahead capable.
-    pub live: bool,
 }

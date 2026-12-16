@@ -110,6 +110,10 @@ pub trait TextPainter {
         color: Color,
         font: &Font,
     );
+
+    /// The advance of `text` at `size` px in `font`, px (what
+    /// [`Op::Text`]'s `fit` is measured with).
+    fn width(&self, text: &str, size: f64, font: &Font) -> f64;
 }
 
 /// No text (headless tests of everything else; [`BoxText`] paints
@@ -117,6 +121,9 @@ pub trait TextPainter {
 pub struct NoText;
 impl TextPainter for NoText {
     fn text(&mut self, _: &mut Canvas, _: Pt, _: &str, _: f64, _: Color, _: &Font) {}
+    fn width(&self, _: &str, _: f64, _: &Font) -> f64 {
+        0.0
+    }
 }
 
 /// Draw `scene` (points, y-down) into `canvas` at `scale` px per point.
@@ -221,15 +228,23 @@ fn draw(op: &Op, scale: f64, canvas: &mut Canvas, text: &mut dyn TextPainter, cl
             size,
             color,
             font,
+            fit,
         } => {
+            let px = size * scale;
+            let shown = match fit {
+                Some(w) => std::borrow::Cow::Owned(stave_ui::scene::elide(s, w * scale, &|t| {
+                    text.width(t, px, font)
+                })),
+                None => std::borrow::Cow::Borrowed(s.as_str()),
+            };
             text.text(
                 canvas,
                 Pt {
                     x: at.x * scale,
                     y: at.y * scale,
                 },
-                s,
-                size * scale,
+                &shown,
+                px,
                 *color,
                 font,
             );

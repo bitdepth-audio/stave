@@ -40,10 +40,14 @@ fuzz_target!(|bytes: &[u8]| {
             let once = save(&t, 1, &extra, &store);
             let t2 = table();
             let mut store2 = StateStore::default();
-            let (_, extra2) = load(&once, &t2, &Migrations::default(), &mut store2)
-                .expect("a saved state loads");
+            let (_, extra2) =
+                load(&once, &t2, &Migrations::default(), &mut store2).expect("a saved state loads");
             assert_eq!(values(&t2), values(&t));
-            assert_eq!(save(&t2, 1, &extra2, &store2), once, "save ∘ load is the identity");
+            assert_eq!(
+                save(&t2, 1, &extra2, &store2),
+                once,
+                "save ∘ load is the identity"
+            );
         }
     }
 });

@@ -12,6 +12,7 @@
 
 use std::cell::RefCell;
 use std::os::fd::{AsRawFd, RawFd};
+use std::sync::mpsc::{channel, Receiver, Sender};
 
 use stave_core::Controller;
 use stave_face::{Act, Cursor, Face, Key, Mods};
@@ -99,6 +100,10 @@ struct Mount {
     dirty: bool,
     /// Reused `PutImage` bytes.
     bytes: Vec<u8>,
+    /// Files the dialog threads chose, delivered on the next pump (on the
+    /// host's thread, where the controller lives).
+    answers: Receiver<crate::open_dialog::Answer>,
+    answer: Sender<crate::open_dialog::Answer>,
 }
 
 impl FaceView {
@@ -234,6 +239,7 @@ impl FaceView {
         conn.map_window(window)?;
         conn.flush()?;
         self.shell.session().restart();
+        let (answer, answers) = channel();
         *self.mount.get_mut() = Some(Mount {
             conn,
             window,
@@ -247,6 +253,8 @@ impl FaceView {
             pressed: false,
             dirty: true,
             bytes: Vec::new(),
+            answers,
+            answer,
         });
         Ok(())
     }
@@ -280,6 +288,11 @@ impl FaceView {
                 Ok(None) => break,
                 Err(_) => return false,
             }
+        }
+        while let Ok((request, path)) = m.answers.try_recv() {
+            self.shell
+                .with(|controller, _| request.deliver(path, controller));
+            m.dirty = true;
         }
         let scale = m.scale;
         let repaint = self
@@ -383,6 +396,9 @@ impl Mount {
                         },
                     )
                 });
+                if let Some(request) = shell.with(|_, s| s.take_open()).flatten() {
+                    crate::open_dialog::spawn(request, self.answer.clone());
+                }
             }
             // Buttons 4 and 5 are the wheel's notches, up and down.
             4 | 5 => {

@@ -62,3 +62,70 @@ fn series_stage_matches_backward_euler_and_the_ode() {
     assert!(worst_be < 1e-4, "vs backward Euler: {worst_be:.2e}");
     assert!(worst_ode < 0.03, "vs the ODE: {worst_ode:.3}");
 }
+
+/// The series solve stops after two Newton steps where the second shows
+/// it has settled. Against the full solve (every step to 1e-7), over
+/// sines at 220 Hz and 3 kHz and noise from −40 to +12 dBFS, the output
+/// stays within −130 dB of the signal's RMS (measured worst −136.5 dB,
+/// at the bench's setting), at the bench's and the plugins' settings and
+/// at stiff ones, where the solve iterates on; and at the soft settings
+/// two steps are all it takes.
+#[test]
+fn two_steps_stay_within_the_bound_of_the_full_solve() {
+    const LIMIT_DB: f64 = -130.0;
+    let fs = 48_000.0f32;
+    // (τ ms, threshold, hardness, two steps suffice everywhere)
+    for (tau_ms, threshold, hardness, soft) in [
+        (0.35f32, 0.5f32, 2.0f32, true),
+        (4.0, 0.5, 6.0, true),
+        (1.0, 0.5, 4.0, true),
+        (0.05, 0.3, 3.0, false),
+        (0.1, 0.2, 5.0, false),
+    ] {
+        let mut worst = f64::NEG_INFINITY;
+        let mut peak_iterations = 0;
+        for level_db in [-40.0f32, -20.0, -12.0, -6.0, 0.0, 6.0, 12.0] {
+            let a = 10f32.powf(level_db / 20.0);
+            for kind in 0..3 {
+                let mut rc = NonlinearRc::diode_clipper(&RcClipperConfig {
+                    tau_ms,
+                    threshold,
+                    hardness,
+                });
+                rc.prepare(fs);
+                let mut lcg: u32 = 7;
+                let mut v_full = 0.0f64;
+                let (mut peak, mut power) = (0.0f64, 0.0f64);
+                for n in 0..12_000 {
+                    let x = match kind {
+                        0 => a * (core::f32::consts::TAU * 220.0 * n as f32 / fs).sin(),
+                        1 => a * (core::f32::consts::TAU * 3_000.0 * n as f32 / fs).sin(),
+                        _ => {
+                            lcg = lcg.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                            a * ((lcg >> 8) as f32 / (1u32 << 23) as f32 - 1.0)
+                        }
+                    };
+                    let y = rc.tick(x);
+                    v_full = rc.series(f64::from(x), v_full, 0.0).0;
+                    let full = (f64::from(x) - v_full) as f32;
+                    peak = peak.max(f64::from((y - full).abs()));
+                    power += f64::from(full) * f64::from(full);
+                }
+                let rms = (power / 12_000.0).sqrt();
+                if peak > 0.0 {
+                    worst = worst.max(20.0 * (peak / rms).log10());
+                }
+                peak_iterations = peak_iterations.max(rc.stats().peak_iterations);
+                assert_eq!(rc.stats().capped, 0, "τ {tau_ms}: an unsettled solve");
+            }
+        }
+        println!("τ {tau_ms} ms, threshold {threshold}, hardness {hardness}: worst {worst:.1} dB, at most {peak_iterations} steps");
+        assert!(worst < LIMIT_DB, "τ {tau_ms} ms: {worst:.1} dB");
+        if soft {
+            assert!(
+                peak_iterations <= 2,
+                "τ {tau_ms} ms: {peak_iterations} steps"
+            );
+        }
+    }
+}

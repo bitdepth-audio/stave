@@ -121,6 +121,7 @@ macro_rules! messages {
 
 messages! {
     send_id() -> Id = dispatch;
+    send_bool() -> ObjcBool = dispatch;
     send_void() -> () = dispatch;
     send_void_id(a: Id) -> () = dispatch;
     send_void_bool(a: ObjcBool) -> () = dispatch;
@@ -189,6 +190,15 @@ impl View {
         }
     }
 
+    /// Whether AppKit resizes the subviews when this view's frame
+    /// changes. Off for a plugin's container: the plugin sizes its own
+    /// view (VST3 `onSize`, CLAP `set_size`), and AppKit stretching it
+    /// as well leaves it the wrong size and off its origin.
+    pub fn set_autoresizes_subviews(&self, on: bool) {
+        // SAFETY: `View`'s invariant.
+        unsafe { send_void_bool(self.0, sel(c"setAutoresizesSubviews:"), objc_bool(on)) }
+    }
+
     pub fn set_hidden(&self, hidden: bool) {
         // SAFETY: `View`'s invariant.
         unsafe { send_void_bool(self.0, sel(c"setHidden:"), objc_bool(hidden)) }
@@ -200,11 +210,34 @@ impl View {
         unsafe { send_void_rect(self.0, sel(c"setFrame:"), frame.into()) }
     }
 
+    /// The frame's size, keeping its origin.
+    pub fn set_frame_size(&self, (w, h): (f64, f64)) {
+        // SAFETY: `View`'s invariant.
+        unsafe { send_void_size(self.0, sel(c"setFrameSize:"), CGSize { w, h }) }
+    }
+
     /// The bounds size: what the subviews are laid out in. A frame
     /// smaller than the bounds scales the drawing and the mouse together.
     pub fn set_bounds_size(&self, (w, h): (f64, f64)) {
         // SAFETY: `View`'s invariant.
         unsafe { send_void_size(self.0, sel(c"setBoundsSize:"), CGSize { w, h }) }
+    }
+
+    /// The first subview's frame in this view's coordinates (AppKit's:
+    /// y up), and whether this view is flipped: where the plugin put its
+    /// own view inside the container. `None` with no subview.
+    pub fn child_frame(&self) -> Option<(Rect, bool)> {
+        // SAFETY: `View`'s invariant; `-subviews` is a live NSArray,
+        // `-firstObject` a live NSView or nil (checked).
+        unsafe {
+            let subs = send_id(self.0, sel(c"subviews"));
+            let first = send_id(subs, sel(c"firstObject"));
+            if first.is_null() {
+                return None;
+            }
+            let flipped = send_bool(self.0, sel(c"isFlipped"));
+            Some((Rect::from(send_rect(first, sel(c"frame"))), flipped != objc_bool(false)))
+        }
     }
 
     /// The view on screen, in global points from the primary display's

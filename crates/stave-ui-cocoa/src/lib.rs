@@ -4,7 +4,8 @@
 //! logic lives here (that is the face's `Controller`).
 //!
 //! Layout: `view.rs` = [`FaceView`], the face's NSView (paint, pointer,
-//! keys, repaint timer); `app.rs` = a stand-alone window around one;
+//! keys, repaint timer); `open_panel.rs` = the open-file dialog a
+//! `Gesture::Open` asks for; `app.rs` = a stand-alone window around one;
 //! `hosted.rs` = a face in a view the host asks for (an Audio Unit's
 //! Cocoa view, [`view_factory`]);
 //! `offscreen.rs` + `text.rs` = the raster blit and CoreText; `objc.rs` =
@@ -25,6 +26,7 @@ mod app;
 mod cf;
 mod hosted;
 mod objc;
+mod open_panel;
 mod view;
 
 #[doc(hidden)]

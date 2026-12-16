@@ -44,7 +44,14 @@ pub(crate) enum Activation {
 impl Activation {
     /// `dst[j] = f(src[j])`, channel `j` (only [`Prelu`](Self::Prelu)
     /// reads the channel). The slices may be the same length only.
-    #[inline]
+    ///
+    /// Always inlined on x86_64, where it must land inside the WaveNet's
+    /// `Level` body to run at x86-64-v3 (out of line: -11% instead of
+    /// -42% on an i9-9900); an ordinary inline hint elsewhere, where
+    /// forcing it cost the M1 1.6% on `wavenet` (5947 -> 6042 cycles a
+    /// sample) against 5.4% gained without.
+    #[cfg_attr(target_arch = "x86_64", inline(always))]
+    #[cfg_attr(not(target_arch = "x86_64"), inline)]
     pub(crate) fn apply_into(&self, src: &[f32], dst: &mut [f32]) {
         let dst = &mut dst[..src.len()];
         let each = |dst: &mut [f32], f: &dyn Fn(f32) -> f32| {
@@ -160,7 +167,9 @@ pub(crate) fn tanh(x: f32) -> f32 {
 }
 
 /// [`tanh`] of every element.
-#[inline]
+/// Inlined as [`Activation::apply_into`] is.
+#[cfg_attr(target_arch = "x86_64", inline(always))]
+#[cfg_attr(not(target_arch = "x86_64"), inline)]
 pub(crate) fn tanh_into(src: &[f32], dst: &mut [f32]) {
     for (d, &x) in dst.iter_mut().zip(src) {
         *d = tanh(x);
@@ -168,7 +177,9 @@ pub(crate) fn tanh_into(src: &[f32], dst: &mut [f32]) {
 }
 
 /// `1 / (1 + e^−x)` for every element, in f64.
-#[inline]
+/// Inlined as [`Activation::apply_into`] is.
+#[cfg_attr(target_arch = "x86_64", inline(always))]
+#[cfg_attr(not(target_arch = "x86_64"), inline)]
 pub(crate) fn sigmoid_into(src: &[f32], dst: &mut [f32]) {
     for (d, &x) in dst.iter_mut().zip(src) {
         *d = (1.0 / (1.0 + exp(-f64::from(x)))) as f32;

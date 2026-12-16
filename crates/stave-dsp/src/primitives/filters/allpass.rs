@@ -60,7 +60,7 @@ impl Stage for Allpass1 {
     #[inline]
     fn tick(&mut self, x: f32) -> f32 {
         let y = self.g * x + self.z;
-        self.z = denormal::flush(x - self.g * y);
+        self.z = denormal::feedback(x - self.g * y);
         y
     }
     fn tail(&self) -> Tail {

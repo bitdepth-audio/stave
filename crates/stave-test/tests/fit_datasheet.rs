@@ -5,7 +5,7 @@
 //! (or all) and paste the printed constant:
 //!
 //! ```text
-//! cargo test --release -p stave-test --test fit_datasheet -- --ignored --nocapture [name]
+//! cargo test --release -p stave-test --test it -- --ignored --nocapture fit_datasheet::[name]
 //! ```
 //!
 //! **Method.** Levenberg–Marquardt on weighted residuals, every
@@ -34,9 +34,7 @@
 //! Each fit prints its parameters, the mean squared residual and the
 //! worst residual (in budgets); `matches_datasheet.rs` is the judge.
 
-mod bench;
-
-use bench::{bisect, bjt, diode_volts, nearest, opamp};
+use crate::bench::{bisect, bjt, diode_volts, nearest, opamp};
 use stave_dsp::circuit::devices::bjt::GummelPoon;
 use stave_dsp::circuit::devices::diode::Shockley;
 use stave_dsp::circuit::devices::opamp::Macromodel;
@@ -69,13 +67,6 @@ impl Param {
     }
 }
 
-/// The threads a fit may use: `RAYON_NUM_THREADS`, else
-/// `STAVE_OFFLOAD_JOBS` (a build host's per-job cap), else the machine's
-/// parallelism.
-fn threads() -> usize {
-    stave_test::threads()
-}
-
 /// Least squares, then the L_p continuation toward minimax (module
 /// docs), each stage printed.
 fn least_squares(params: &[Param], residuals: &(dyn Fn(&[f64]) -> Vec<f64> + Sync)) -> Fit {
@@ -88,14 +79,20 @@ fn least_squares(params: &[Param], residuals: &(dyn Fn(&[f64]) -> Vec<f64> + Syn
 /// interruption).
 fn stages(params: &[Param], ps: &[f64], residuals: &(dyn Fn(&[f64]) -> Vec<f64> + Sync)) -> Fit {
     let bounded: Vec<Bounded> = params.iter().map(Param::bounded).collect();
-    levenberg_marquardt::continuation(&bounded, ps, residuals, threads(), &mut |p, f| {
-        println!(
-            "   p = {p:>2}: mean r² {:.3}, worst |r| {:.3}; {:?}",
-            f.chi2(),
-            f.worst(),
-            f.values
-        );
-    })
+    levenberg_marquardt::continuation(
+        &bounded,
+        ps,
+        residuals,
+        stave_measure::par::threads(),
+        &mut |p, f| {
+            println!(
+                "   p = {p:>2}: mean r² {:.3}, worst |r| {:.3}; {:?}",
+                f.chi2(),
+                f.worst(),
+                f.values
+            );
+        },
+    )
 }
 
 /// The best of several starts (each a full set of starting values).

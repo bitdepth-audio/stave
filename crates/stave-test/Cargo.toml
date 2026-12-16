@@ -7,6 +7,9 @@ authors.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 description = "The plugin test harness and bars, and the DSP conformance suites"
+# One test binary for the suites (tests/it.rs names each file as a module);
+# a file is a binary of its own only for the reason given.
+autotests = false
 
 [dependencies]
 assert_no_alloc = "1"
@@ -26,4 +29,24 @@ stave-host.workspace = true
 workspace = true
 
 [dev-dependencies]
+stave-alloc-count.workspace = true
 stave-tilt-vst3 = { path = "../../examples/tilt" }
+
+[[test]]
+name = "it"
+path = "tests/it.rs"
+
+# Installs a counting global allocator.
+[[test]]
+name = "rate_range"
+path = "tests/rate_range.rs"
+
+# Installs `AllocDisabler` as the global allocator.
+[[test]]
+name = "framework_no_alloc"
+path = "tests/framework_no_alloc.rs"
+
+# CI partitions its tests by name (main-postmerge.yml: `characterise`).
+[[test]]
+name = "characterise_t1"
+path = "tests/characterise_t1.rs"

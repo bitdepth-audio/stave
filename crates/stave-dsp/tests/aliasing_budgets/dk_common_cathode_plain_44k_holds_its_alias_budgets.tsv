@@ -1,0 +1,4 @@
+# stage	rate, Hz	audible, dB	full band, dB	ANMR, dB	(the rules and the bless: ../aliasing_budgets.rs)
+Circuit<Dk> common cathode x4 1x	44100	-32.2	-18.1	-26.8
+Circuit<Dk> common cathode x4 2x	44100	-68.7	-68.7	-65.8
+Circuit<Dk> common cathode x4 4x	44100	-132.2	-94.3	-65.4

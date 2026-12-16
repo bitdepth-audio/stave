@@ -1,10 +1,12 @@
-//! What the nonlinear zero-delay-feedback filters share: the knobs every
-//! one of them takes, a small dense Newton step, and the tail of the
-//! linearised filter. Each filter integrates its own nonlinear ODE by
+//! What the nonlinear zero-delay-feedback filters share: [`Zdf`], the
+//! shell that holds the knobs every one of them takes, around a
+//! [`ZdfCircuit`]; a small dense Newton step; and the tail of the
+//! linearised filter. Each circuit integrates its own nonlinear ODE by
 //! the trapezoidal rule (Zavalishin's topology-preserving transform),
 //! solving the implicit step by Newton — no unit delay in any loop.
 
-use crate::kernel::node::Tail;
+use crate::kernel::decay;
+use crate::kernel::node::{Stage, Tail};
 use crate::primitives::solve::NewtonStats;
 use crate::units::{Db, Hz};
 
@@ -22,16 +24,16 @@ pub(crate) const MAX_STEP: f64 = 4.0;
 
 /// The knobs every nonlinear filter takes, and the rate it is prepared at.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Knobs {
-    pub sample_rate: f32,
-    pub cutoff: Hz,
-    pub resonance: f32,
+struct Knobs {
+    sample_rate: f32,
+    cutoff: Hz,
+    resonance: f32,
     /// Linear gain into the saturators; the output is divided by it.
-    pub drive: f64,
+    drive: f64,
 }
 
 impl Knobs {
-    pub fn new(cutoff: Hz, resonance: f32) -> Self {
+    fn new(cutoff: Hz, resonance: f32) -> Self {
         Self {
             sample_rate: 48_000.0,
             cutoff,
@@ -43,18 +45,124 @@ impl Knobs {
     /// `tan(π·f/fs)`, the cutoff held inside (1 Hz, 0.49·fs): the
     /// trapezoidal integrator's gain, prewarped so the filter's
     /// characteristic frequency lands exactly.
-    pub fn warped(&self) -> f64 {
+    fn warped(&self) -> f64 {
         let fs = f64::from(self.sample_rate);
         let f = f64::from(self.cutoff.get()).clamp(1.0, 0.49 * fs);
         (core::f64::consts::PI * f / fs).tan()
     }
 
-    pub fn set_drive(&mut self, drive: Db) {
+    fn set_drive(&mut self, drive: Db) {
         self.drive = f64::from(drive.to_gain().get()).max(1e-6);
     }
 
-    pub fn resonance(&self) -> f64 {
+    fn resonance(&self) -> f64 {
         f64::from(self.resonance.max(0.0))
+    }
+}
+
+/// The circuit inside a [`Zdf`] filter: its capacitor states (at rest
+/// by `Default`), the implicit step that advances them, and its
+/// linearised poles.
+pub trait ZdfCircuit: Clone + core::fmt::Debug + Default {
+    /// The trapezoidal integrator's gain for the prewarped
+    /// `tan(π·f/fs)`.
+    fn gain(warped: f64) -> f64 {
+        warped
+    }
+
+    /// One sample in f64 at integrator gain `g`, `resonance ≥ 0` and
+    /// linear `drive` (into the saturators; the output is divided by
+    /// it). The solve's iterations go to `stats`.
+    fn tick(
+        &mut self,
+        input: f64,
+        g: f64,
+        resonance: f64,
+        drive: f64,
+        stats: &mut NewtonStats,
+    ) -> f64;
+
+    /// The tail of the linearised circuit at `resonance` and gain `g`.
+    fn tail(resonance: f64, g: f64) -> Tail;
+}
+
+/// A nonlinear zero-delay-feedback filter: the cutoff, resonance, drive
+/// and Newton counters every one of them carries, around the
+/// [`ZdfCircuit`] that makes it a ladder or a Sallen–Key. The filters are
+/// its aliases ([`Huovilainen`](super::ladder::Huovilainen),
+/// [`Stinchcombe`](super::ladder::Stinchcombe),
+/// [`Korg35`](super::korg35::Korg35),
+/// [`SallenKey`](super::sallen_key::SallenKey)), and each documents its
+/// model there.
+#[derive(Clone, Debug)]
+pub struct Zdf<C> {
+    knobs: Knobs,
+    g: f64,
+    circuit: C,
+    stats: NewtonStats,
+}
+
+impl<C: ZdfCircuit> Zdf<C> {
+    /// A filter at `cutoff` (where it sings once `resonance` reaches 1,
+    /// the onset of self-oscillation), drive 0 dB.
+    pub fn new(cutoff: Hz, resonance: f32) -> Self {
+        let knobs = Knobs::new(cutoff, resonance);
+        Self {
+            g: C::gain(knobs.warped()),
+            knobs,
+            circuit: C::default(),
+            stats: NewtonStats::default(),
+        }
+    }
+
+    /// Retune, state kept; cheap enough per sample (one `tan`).
+    pub fn set_cutoff(&mut self, cutoff: Hz) {
+        self.knobs.cutoff = cutoff;
+        self.g = C::gain(self.knobs.warped());
+    }
+
+    /// 0 is the circuit without feedback, 1 the onset of
+    /// self-oscillation.
+    pub fn set_resonance(&mut self, resonance: f32) {
+        self.knobs.resonance = resonance;
+    }
+
+    /// Gain into the circuit's saturators (0 dB: they bend at full
+    /// scale); the output is divided by it.
+    pub fn set_drive(&mut self, drive: Db) {
+        self.knobs.set_drive(drive);
+    }
+
+    /// Newton's work and cap hits since `prepare`.
+    pub fn stats(&self) -> NewtonStats {
+        self.stats
+    }
+
+    /// One sample in f64.
+    pub fn tick_f64(&mut self, input: f64) -> f64 {
+        let (resonance, drive) = (self.knobs.resonance(), self.knobs.drive);
+        self.circuit
+            .tick(input, self.g, resonance, drive, &mut self.stats)
+    }
+}
+
+impl<C: ZdfCircuit> Stage for Zdf<C> {
+    fn prepare(&mut self, sample_rate: f32) {
+        debug_assert!(sample_rate > 0.0, "sample rate must be positive");
+        self.knobs.sample_rate = sample_rate;
+        self.g = C::gain(self.knobs.warped());
+        self.reset();
+        self.stats = NewtonStats::default();
+    }
+    fn reset(&mut self) {
+        self.circuit = C::default();
+    }
+    #[inline]
+    fn tick(&mut self, x: f32) -> f32 {
+        self.tick_f64(f64::from(x)) as f32
+    }
+    fn tail(&self) -> Tail {
+        C::tail(self.knobs.resonance(), self.g)
     }
 }
 
@@ -113,70 +221,56 @@ pub(crate) fn record(stats: &mut NewtonStats, iterations: u32, converged: bool) 
     stats.record(iterations, converged, 0.0);
 }
 
-/// The tail of the linearised filter whose characteristic polynomial,
-/// in `s` normalised to the prewarped frequency, has the real
-/// coefficients `poly` (highest power first): every root mapped through
-/// the bilinear transform `z = (1 + g·s)/(1 − g·s)`, the slowest one's
-/// decay. Saturation only lowers a loop's gain, so the driven filter
-/// rings no longer than this.
+/// The tail of the linearised filter `1/poly(s)`, `poly` its
+/// characteristic polynomial in `s` normalised to the prewarped
+/// frequency (real coefficients, highest power first, degree 1 to 4):
+/// the filter the bilinear transform `s = (1 − z⁻¹)/(g·(1 + z⁻¹))`
+/// makes of it, as a recursion, and that recursion's ring
+/// ([`decay::linear_tail`]; poles that coincide, as a ladder's four do
+/// at no resonance, ring longer than one of them). Saturation only
+/// lowers a loop's gain, so the driven filter rings no longer than this.
+/// Allocation-free: a stage's `tail` may be asked on the audio thread.
 pub(crate) fn linear_tail(poly: &[f64], g: f64) -> Tail {
-    let radius = roots(poly)
-        .iter()
-        .take(poly.len() - 1)
-        .map(|&(re, im)| {
-            let (nr, ni) = (1.0 + g * re, g * im);
-            let (dr, di) = (1.0 - g * re, -g * im);
-            ((nr * nr + ni * ni) / (dr * dr + di * di)).sqrt()
-        })
-        .fold(0.0, f64::max);
-    Tail::from_pole(radius)
-}
-
-/// The roots of a real polynomial of degree ≤ 4 (Durand–Kerner), as
-/// `(re, im)`; off the audio path (a stage's `tail`).
-fn roots(poly: &[f64]) -> [(f64, f64); 4] {
+    const MAX: usize = 4;
     let n = poly.len() - 1;
-    debug_assert!((1..=4).contains(&n), "degree 1 to 4");
-    let lead = poly[0];
-    let mut c = [0.0; 5];
-    for (c, p) in c.iter_mut().zip(poly) {
-        *c = p / lead;
-    }
-    let c = &c[..=n];
-    let mul = |a: (f64, f64), b: (f64, f64)| (a.0 * b.0 - a.1 * b.1, a.0 * b.1 + a.1 * b.0);
-    let eval = |z: (f64, f64)| {
-        c.iter().fold((0.0, 0.0), |acc, &k| {
-            let m = mul(acc, z);
-            (m.0 + k, m.1)
-        })
-    };
-    let mut z = [(0.0, 0.0); 4];
-    let seed = (0.4, 0.9);
-    let mut w = (1.0, 0.0);
-    for slot in z.iter_mut().take(n) {
-        *slot = w;
-        w = mul(w, seed);
-    }
-    for _ in 0..500 {
-        for i in 0..n {
-            let mut den = (1.0, 0.0);
-            for k in 0..n {
-                if k != i {
-                    den = mul(den, (z[i].0 - z[k].0, z[i].1 - z[k].1));
-                }
-            }
-            let num = eval(z[i]);
-            let m = den.0 * den.0 + den.1 * den.1;
-            if m > 0.0 {
-                let q = (
-                    (num.0 * den.0 + num.1 * den.1) / m,
-                    (num.1 * den.0 - num.0 * den.1) / m,
-                );
-                z[i] = (z[i].0 - q.0, z[i].1 - q.1);
+    debug_assert!((1..=MAX).contains(&n), "degree 1 to 4");
+    // In q = z⁻¹, after multiplying through by (g·(1 + q))ⁿ:
+    // den = Σᵢ poly[i]·(1 − q)^(n−i)·(g·(1 + q))^i, num = (g·(1 + q))ⁿ.
+    let term = |i: usize| {
+        let mut t = [0.0; MAX + 1];
+        t[0] = g.powi(i as i32);
+        for step in 0..n {
+            let sign = if step < i { 1.0 } else { -1.0 };
+            for k in (1..=n).rev() {
+                t[k] += sign * t[k - 1];
             }
         }
+        t
+    };
+    let mut den = [0.0; MAX + 1];
+    for (i, &p) in poly.iter().enumerate() {
+        for (d, t) in den.iter_mut().zip(term(i)) {
+            *d += p * t;
+        }
     }
-    z
+    let num = term(n);
+    if den[0] == 0.0 || !den[0].is_finite() {
+        return Tail::Infinite;
+    }
+    // Direct form: w = u − Σ dⱼ·w[−j], y = n₀·w + Σ nⱼ·w[−j], the state
+    // the last n values of w.
+    let (mut a, mut b, mut c) = ([0.0; MAX * MAX], [0.0; MAX], [0.0; MAX]);
+    b[0] = 1.0;
+    for j in 0..n {
+        let d = den[j + 1] / den[0];
+        a[j] = -d;
+        c[j] = num[j + 1] / den[0] - num[0] / den[0] * d;
+        if j > 0 {
+            a[j * n + j - 1] = 1.0;
+        }
+    }
+    let mut scratch = [0.0; decay::scratch_len(MAX)];
+    decay::linear_tail(&a, &b, &c, n, &mut scratch)
 }
 
 #[cfg(test)]
@@ -184,18 +278,33 @@ mod tests {
     use super::*;
 
     #[test]
-    fn dense_solve_and_roots() {
+    fn dense_solve() {
         let mut j = [[2.0, 1.0, 0.0], [1.0, 3.0, 1.0], [0.0, 1.0, 4.0]];
         let mut r = [3.0, 5.0, 5.0];
         solve(&mut j, &mut r);
         for (got, want) in r.iter().zip([1.0, 1.0, 1.0]) {
             assert!((got - want).abs() < 1e-12, "{r:?}");
         }
-        // (s + 1)⁴ + 4: roots at −1 ± 1 ± j.
-        let z = roots(&[1.0, 4.0, 6.0, 4.0, 5.0]);
-        for (re, im) in z {
-            assert!(((re + 1.0).abs() - 1.0).abs() < 1e-9, "{z:?}");
-            assert!((im.abs() - 1.0).abs() < 1e-9, "{z:?}");
+    }
+
+    /// One pole `1/(s + 1)` is `h[k] = 2g/(1 + g)²·rᵏ⁻¹`, `r = (1 − g)/(1 + g)`,
+    /// after the first sample: the tail is where that crosses the floor,
+    /// and (s + 1)⁴ + 4, its poles on the unit circle, never ends.
+    #[test]
+    fn linear_tails_are_the_bilinear_filters() {
+        for g in [0.01, 0.1, 0.5] {
+            let r: f64 = (1.0 - g) / (1.0 + g);
+            let start = 2.0 * g / ((1.0 + g) * (1.0 + g));
+            let rang = 1.0 + ((1e-6 / start).ln() / r.ln()).floor();
+            let Tail::Samples(n) = linear_tail(&[1.0, 1.0], g) else {
+                panic!("no finite tail at g = {g}");
+            };
+            let n = f64::from(n);
+            assert!(
+                n >= rang && n <= 1.5 * rang + 4.0,
+                "g = {g}: {n} for a {rang}-sample ring"
+            );
         }
+        assert_eq!(linear_tail(&[1.0, 4.0, 6.0, 4.0, 5.0], 0.1), Tail::Infinite);
     }
 }

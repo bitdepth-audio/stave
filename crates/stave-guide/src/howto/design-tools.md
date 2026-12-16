@@ -91,7 +91,7 @@ values instead (every combination of the axes given). Small-signal
 quantities of a circuit come from its linearisation at the operating
 point, exactly; anything else is measured with coherent sines on the
 [`Bench`](stave_measure::design::Bench). A study runs on the bench's
-`threads` (one by default; stave-test's `threads()` gives the cap
+`threads` (one by default; `stave_measure::par::threads()` gives the cap
 `RAYON_NUM_THREADS` or `STAVE_OFFLOAD_JOBS` sets), and its results never
 depend on how many.
 

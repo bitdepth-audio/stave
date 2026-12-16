@@ -201,7 +201,8 @@ impl Segment {
             for (f, &v) in frame.iter_mut().zip(&taps[start..end]) {
                 *f = v * scale;
             }
-            self.fft.forward_real(frame, &mut self.spectrum);
+            self.fft
+                .forward_real_with(frame, &mut self.spectrum, &mut self.scratch);
             staged.store(p * bins, &self.spectrum);
         }
         self.swap.state = State::Staged;
