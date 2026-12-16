@@ -39,6 +39,14 @@ pub trait Processor: Send {
     /// it between notes: a note sounding across the switch is not
     /// released through the other path.
     fn set_mpe(&mut self, _mpe: Option<stave_core::mpe::EncoderConfig>) {}
+
+    /// Per-note expression this plugin could not be sent so far (it
+    /// declares no per-note input, or MPE cannot carry the kind), as the
+    /// format counts it; a host reports it rather than letting it
+    /// flatten silently. [`set_mpe`](Self::set_mpe) may restart the count.
+    fn uncarried_note_expression(&self) -> u64 {
+        0
+    }
 }
 
 impl<P: Processor + ?Sized> Processor for Box<P> {
@@ -56,6 +64,9 @@ impl<P: Processor + ?Sized> Processor for Box<P> {
     }
     fn set_mpe(&mut self, mpe: Option<stave_core::mpe::EncoderConfig>) {
         (**self).set_mpe(mpe)
+    }
+    fn uncarried_note_expression(&self) -> u64 {
+        (**self).uncarried_note_expression()
     }
 }
 

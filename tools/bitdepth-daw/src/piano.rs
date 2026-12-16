@@ -81,7 +81,7 @@ impl PianoRoll {
             } else {
                 n.beat
             },
-            ..*n
+            ..n.clone()
         };
         let next = clip.notes.iter().enumerate().map(snapped).collect();
         self.commit(st, clip, next);
@@ -328,7 +328,7 @@ impl PianoRoll {
                         index: i,
                         grab,
                         from: o,
-                        start: notes[i],
+                        start: notes[i].clone(),
                     });
                     self.selected = vec![i];
                     self.work = Some(notes.clone());
@@ -377,6 +377,7 @@ impl PianoRoll {
                             len: step,
                             key: key_at(pt.y),
                             velocity: 0.8,
+                            ..Default::default()
                         });
                         self.selected.clear();
                         self.commit(st, clip, next);
@@ -520,7 +521,7 @@ fn without(notes: &[Note], selected: &[usize]) -> Vec<Note> {
         .iter()
         .enumerate()
         .filter(|(i, _)| !selected.contains(i))
-        .map(|(_, n)| *n)
+        .map(|(_, n)| n.clone())
         .collect()
 }
 
@@ -534,6 +535,7 @@ mod edit_tests {
             len: 1.0,
             key: 60,
             velocity: 0.8,
+            ..Default::default()
         }
     }
 

@@ -261,6 +261,24 @@ impl InsertControl {
         self.controller.poll()
     }
 
+    /// Send per-note expression to a plugin that takes only MIDI 1.0 as
+    /// MPE (lower zone, its member channels bent ±`bend_range` semitones),
+    /// or `None` for plain notes on their own channels. Plugins with
+    /// per-note input of their own (CLAP, VST3 note expression, MIDI 2.0
+    /// Audio Units) are unaffected. The processor takes it at the next
+    /// block with no note held.
+    pub fn set_mpe(&self, bend_range: Option<f32>) {
+        let bits = bend_range.map_or(0, |r| r.max(f32::MIN_POSITIVE).to_bits());
+        self.delivery.mpe.store(bits, Ordering::Release);
+    }
+
+    /// Per-note expression the plugin could not be sent since it opened
+    /// (it declares no per-note input and no MIDI, or MPE cannot carry
+    /// the kind): the host reports it on the track.
+    pub fn uncarried_note_expression(&self) -> u64 {
+        self.delivery.uncarried.load(Ordering::Relaxed)
+    }
+
     /// True when the engine prepared the processor at a sample rate other
     /// than the one the insert was opened at: it outputs silence until
     /// the plugin is reopened at the new rate (state carries over through

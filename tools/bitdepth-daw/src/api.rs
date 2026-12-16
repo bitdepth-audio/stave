@@ -576,6 +576,7 @@ fn note(text: &str) -> Result<crate::session::Note, Refusal> {
             len,
             key,
             velocity: number(3)?.unwrap_or(0.8) as f32,
+            ..Default::default()
         }),
         _ => Err(refuse()),
     }

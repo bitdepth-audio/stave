@@ -6,6 +6,8 @@ pub type Instant = std::time::Instant;
 pub type Instant = web_time::Instant;
 
 pub mod about;
+#[cfg(test)]
+mod alloc_guard;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod api;
 pub mod app;
@@ -43,6 +45,7 @@ pub mod menubar;
 pub mod modal;
 pub mod mixer;
 pub mod models;
+pub mod note_expr;
 pub mod offline;
 pub mod piano;
 pub mod plugin_blurbs;

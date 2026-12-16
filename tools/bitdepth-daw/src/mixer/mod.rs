@@ -73,6 +73,8 @@ pub struct Mixer {
     /// Each loaded insert's reported latency, frames, and the rate to
     /// read it in milliseconds (from the last snapshot).
     latency: HashMap<u32, u32>,
+    /// Per-note expression each insert's plugin could not be sent.
+    uncarried: HashMap<u32, u64>,
     rate: f64,
     /// Displayed meter levels (dB, falling), keyed cleanly by channel or main.
     meters: HashMap<MeterKey, Falling>,
@@ -94,6 +96,7 @@ impl Default for Mixer {
             blocked: Vec::new(),
             param_filter: String::new(),
             latency: HashMap::new(),
+            uncarried: HashMap::new(),
             rate: 48_000.0,
             meters: HashMap::new(),
         }
@@ -238,6 +241,7 @@ impl Mixer {
         let failed = self.error.take();
         self.blocked.clone_from(&s.blocked);
         self.latency.clone_from(&s.latency);
+        self.uncarried.clone_from(&s.uncarried);
         self.rate = s.device.sample_rate;
         ui.style_mut().override_font_id = Some(sans(CONTROL));
         ui.style_mut().spacing.interact_size.y = 18.0;

@@ -101,6 +101,15 @@ impl<T: Send> ReadEnd<T> {
         // `refresh`, which takes `&mut self`, so this borrow ends first.
         unsafe { &*self.shared.slots[self.read as usize].get() }
     }
+
+    /// The reader's current value, to change in place (what it holds goes
+    /// back to the writer with the slot, to drop there).
+    #[inline]
+    pub fn get_mut(&mut self) -> &mut T {
+        // SAFETY: the reader owns slot `read`; it changes only in
+        // `refresh`, which takes `&mut self`, so this borrow ends first.
+        unsafe { &mut *self.shared.slots[self.read as usize].get() }
+    }
 }
 
 #[cfg(test)]

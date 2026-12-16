@@ -630,6 +630,7 @@ mod tests {
             bypass,
             state: Default::default(),
             values: Default::default(),
+            mpe_bend: crate::session::MPE_BEND,
         };
         let mut t = Track::new(1, Kind::Audio, String::new());
         t.inserts = vec![insert("Bitdepth Audio", false)];
@@ -691,6 +692,7 @@ mod tests {
             bypass: false,
             state: vec![1, 2].into(),
             values: Default::default(),
+            mpe_bend: crate::session::MPE_BEND,
         }];
         t.automation = vec![
             Envelope::new(Param::Plugin {
@@ -751,6 +753,7 @@ mod tests {
             bypass: false,
             state: Default::default(),
             values: Default::default(),
+            mpe_bend: crate::session::MPE_BEND,
         }];
         t.volume_db = -3.0;
         s.session.tracks = vec![t, Track::new(2, Kind::Return, "A".into())].into();
