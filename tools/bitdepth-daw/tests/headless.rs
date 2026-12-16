@@ -194,11 +194,24 @@ impl Bloom {
             }
             std::thread::sleep(Duration::from_millis(20));
         };
-        Bloom {
+        let bloom = Bloom {
             child: RefCell::new(child),
             port,
             log,
+        };
+        // The device opens on its own thread after the API answers; until it
+        // has, the state's error says so. A test reads Bloom once it settled.
+        let began = Instant::now();
+        while bloom.state()["error"]
+            .as_str()
+            .is_some_and(|e| e.starts_with("waiting for the audio device"))
+        {
+            if began.elapsed() > Duration::from_secs(60) {
+                panic!("Bloom's audio device did not open within 60 s: {}", bloom.log());
+            }
+            std::thread::sleep(Duration::from_millis(20));
         }
+        bloom
     }
 
     fn log(&self) -> String {

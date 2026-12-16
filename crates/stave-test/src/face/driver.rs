@@ -641,6 +641,23 @@ impl FaceDriver {
         &self.runtime
     }
 
+    /// The file request the last click made (see [`Runtime::take_open`]);
+    /// [`deliver`](Self::deliver) plays the dialog's answer.
+    pub fn take_open(&mut self) -> Option<stave_face::OpenFile> {
+        self.runtime.take_open()
+    }
+
+    /// Answer `request` with `path`, as a view does when its dialog
+    /// returns ([`OpenFile::deliver`](stave_face::OpenFile::deliver)):
+    /// false when the request does not offer that type.
+    pub fn deliver(
+        &mut self,
+        request: &stave_face::OpenFile,
+        path: impl Into<std::path::PathBuf>,
+    ) -> bool {
+        request.deliver(path.into(), &self.controller)
+    }
+
     pub fn controller(&self) -> &dyn Controller {
         &self.controller
     }
