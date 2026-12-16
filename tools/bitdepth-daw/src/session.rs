@@ -1005,7 +1005,7 @@ mod format_tests {
 
     #[test]
     fn a_format_2_project_reads_unchanged_and_writes_as_format_3() {
-        let mut f = SessionFile {
+        let mut f = Session {
             next: 2,
             ..Default::default()
         };
@@ -1029,14 +1029,14 @@ mod format_tests {
         assert!(now.contains(r#""format":3"#));
         assert!(now.contains(PLAIN), "a plain note writes format 2's shape");
         let old = now.replace(r#""format":3"#, r#""format":2"#);
-        let read = SessionFile::parse(old.as_bytes()).unwrap();
+        let read = Session::parse(old.as_bytes()).unwrap();
         assert_eq!(read.format, 3);
         assert_eq!(serde_json::to_string(&read).unwrap(), now);
         // And an expressive note round-trips through a whole file.
         f.tracks[0].clips[0].notes.push(expressive());
         let json = serde_json::to_string(&f).unwrap();
         assert!(json.contains(EXPRESSIVE));
-        let back = SessionFile::parse(json.as_bytes()).unwrap();
+        let back = Session::parse(json.as_bytes()).unwrap();
         assert_eq!(back.tracks[0].clips[0].notes[2], expressive());
     }
 

@@ -175,6 +175,7 @@ fn insert(uid: u32, name: &str, bypass: bool) -> Insert {
         bypass,
         state: Default::default(),
         values: Default::default(),
+        mpe_bend: crate::session::MPE_BEND,
     }
 }
 
@@ -196,6 +197,7 @@ fn session() -> Shared {
         len: 1.0,
         key,
         velocity: 0.8,
+        ..Default::default()
     };
     keys.clips.push(Clip {
         id: 5,
