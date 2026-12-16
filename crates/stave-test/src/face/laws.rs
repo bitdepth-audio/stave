@@ -253,6 +253,24 @@ fn gesture(ui: &mut FaceDriver, part: Option<PartId>, grab: &Grab, here: &str) {
             ui.click(c);
             assert_eq!(ui.page(key), page, "{here}: a page button shows its page");
         }
+        Gesture::Open(request) => {
+            // A click asks the view for the dialog, once, and edits nothing.
+            assert!(
+                ui.take_open().is_none(),
+                "{here}: no request before a click"
+            );
+            ui.click(c);
+            assert_eq!(
+                ui.take_open(),
+                Some(request),
+                "{here}: a click requests a file"
+            );
+            assert!(ui.take_open().is_none(), "{here}: a request is taken once");
+            assert!(
+                ui.edits().is_empty(),
+                "{here}: a file request edits no parameter"
+            );
+        }
         Gesture::Menu { list, .. } => {
             // A click drops the list down; clicking its last row chooses it.
             ui.click(c);

@@ -15,7 +15,7 @@
 //! screens.rs   pictures for displays: graticule, scope, spectrum, curve, envelope
 //! runtime.rs   layout, the cached static layer, live paint, and every
 //!              gesture (drag, fine-drag, double-click reset, wheel,
-//!              stepping, latching, pads, keys)
+//!              stepping, latching, pads, keys, file requests)
 //! trace.rs     a session's pointer and key events as replayable text
 //! ```
 //!
@@ -37,8 +37,8 @@ pub mod theme;
 pub mod trace;
 
 pub use part::{
-    leaf, measured, on_page, on_step, pages, step_of, step_value, Area, Bind, BindParam, FaceNode,
-    Focus, Frame, Gesture, Grab, Labels, MenuList, Part, PartId, Reads,
+    leaf, measured, on_page, on_step, pages, step_of, step_value, Area, Bind, BindParam, Chosen,
+    FaceNode, Focus, Frame, Gesture, Grab, Labels, MenuList, OpenFile, Part, PartId, Reads,
 };
 pub use parts::*;
 pub use runtime::{Cursor, Damage, Face, Key, Layer, Mods, Runtime, Visibility};
