@@ -52,12 +52,9 @@ fn part(notes: usize, moves: usize, blocks: u64) -> (Vec<Timed>, Vec<TimedExpr>)
         let start = b * FRAMES as u64;
         for k in 0..notes {
             let on = start + u64::from(next(100));
-            timed.push(Timed {
-                on,
-                off: on + 1 + u64::from(next(27)),
-                key: next(100) as u8,
-                velocity: k as f32 / notes as f32,
-            });
+            let off = on + 1 + u64::from(next(27));
+            let key = next(100) as u8;
+            timed.push(Timed::new(on, off, key, k as f32 / notes as f32));
         }
         for k in 0..moves {
             let value = k as f32 / moves as f32;
@@ -87,11 +84,7 @@ fn delivered() -> [Event; 4] {
         Event::new(5, param(4, 0.5)),
         Event::new(
             77,
-            EventKind::NoteOn {
-                channel: 0,
-                key: 61,
-                velocity: 0.9,
-            },
+            EventKind::note_on(0, 61, 0.9),
         ),
     ]
 }
@@ -128,7 +121,7 @@ fn a_full_block_keeps_the_gathered_order_at_each_frame() {
     let (mut notes, mut expression) = part(400, 150, 1);
     let seen = Arc::new(Mutex::new(Vec::new()));
     let (mut s, mut w) = Sequenced::new(Box::new(Spy(seen.clone())));
-    w.publish(notes.clone(), expression.clone());
+    w.publish(notes.clone(), expression.clone(), Vec::new());
     play(&mut s, [0].into_iter());
 
     notes.sort_by_key(|n| n.on);
@@ -139,19 +132,11 @@ fn a_full_block_keeps_the_gathered_order_at_each_frame() {
         let note = |frame: u64, kind| Event::new(frame as u32, kind);
         expected.push(note(
             n.on,
-            EventKind::NoteOn {
-                channel: 0,
-                key: n.key,
-                velocity: n.velocity,
-            },
+            EventKind::note_on(0, n.key, n.velocity),
         ));
         expected.push(note(
             n.off,
-            EventKind::NoteOff {
-                channel: 0,
-                key: n.key,
-                velocity: 0.0,
-            },
+            EventKind::note_off(0, n.key, 0.0),
         ));
     }
     expected.sort_by_key(|e| e.frame);
@@ -166,7 +151,7 @@ fn gathering_a_block_never_allocates() {
     for (notes, moves) in [(2, 1), (100, 40), (400, 150), (700, 200)] {
         let (timed, expression) = part(notes, moves, 8);
         let (mut s, mut w) = Sequenced::new(Box::new(Quiet));
-        w.publish(timed, expression);
+        w.publish(timed, expression, Vec::new());
         assert_no_alloc(|| {
             play(
                 &mut s,
