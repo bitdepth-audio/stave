@@ -27,16 +27,25 @@ pub struct Launch {
     pub audio: bool,
 }
 
-/// Where Bloom might be, in order: the app this binary ships inside
+/// The program Bloom ships as: `Bloom` in Bloom.app, `Bloom.exe` in the
+/// Windows zip, `bloom` in the Linux tarball (`scripts/ship`).
+const SHIPPED: &str = if cfg!(any(target_os = "macos", windows)) {
+    "Bloom"
+} else {
+    "bloom"
+};
+
+/// Where Bloom might be, in order: the download this binary ships in
 /// (`Bloom.app/Contents/MacOS/bloom-mcp` next to `Bloom`; on Windows
-/// `bloom-mcp.exe` next to `Bloom.exe`), the installed app, then a
+/// `bloom-mcp.exe` next to `Bloom.exe`, on Linux `bloom-mcp` next to
+/// `bloom`), the installed app, then a
 /// development build (`bitdepth` beside this binary or in this
 /// workspace's target folder).
 pub fn candidates(exe: Option<&Path>, home: Option<&Path>) -> Vec<PathBuf> {
     let program = |name: &str| format!("{name}{}", std::env::consts::EXE_SUFFIX);
     let mut c = Vec::new();
     if let Some(dir) = exe.and_then(Path::parent) {
-        c.push(dir.join(program("Bloom")));
+        c.push(dir.join(program(SHIPPED)));
     }
     c.push(PathBuf::from(
         "/Applications/Bloom.app/Contents/MacOS/Bloom",
@@ -277,7 +286,7 @@ mod tests {
         assert_eq!(
             c[0],
             Path::new("/Applications/Bloom.app/Contents/MacOS")
-                .join(format!("Bloom{}", std::env::consts::EXE_SUFFIX))
+                .join(format!("{SHIPPED}{}", std::env::consts::EXE_SUFFIX))
         );
         assert_eq!(
             c[2],

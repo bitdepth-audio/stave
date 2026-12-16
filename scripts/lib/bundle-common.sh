@@ -3,6 +3,8 @@
 #   STAVE_BUNDLE_VENDOR   reverse-DNS prefix for CFBundleIdentifier
 #                         (default com.ryanbahan.stave; set your own)
 #   STAVE_BUNDLE_VERSION  CFBundleVersion (default 0.0.1)
+#   STAVE_BUNDLE_BRAND    the bundle name's first word instead of the
+#                         crate's (see bundle_name)
 #   CARGO_TARGET_DIR      honoured when locating the built library
 #
 # One path per OS (uname): macOS bundles (Contents/MacOS + Info.plist,
@@ -54,9 +56,13 @@ profile_args() {
   esac
 }
 
-# Crate name → CamelCase bundle name: stave-multiband-comp-vst3 → StaveMultibandComp.
+# Crate name → CamelCase bundle name: stave-multiband-comp-vst3 → StaveMultibandComp,
+# or under STAVE_BUNDLE_BRAND=bitdepth, BitdepthMultibandComp (the
+# stave-plugins brand: scripts/ship/bitdepth-plugins.sh).
 bundle_name() {
-  echo "${1%-vst3}" | awk -F- '{for(i=1;i<=NF;i++) printf "%s%s", toupper(substr($i,1,1)), substr($i,2)}'
+  local base="${1%-vst3}"
+  [[ -n ${STAVE_BUNDLE_BRAND:-} ]] && base="$STAVE_BUNDLE_BRAND-${base#stave-}"
+  echo "$base" | awk -F- '{for(i=1;i<=NF;i++) printf "%s%s", toupper(substr($i,1,1)), substr($i,2)}'
 }
 
 # The built library for <crate> <profile>; fails with the build command if absent.
