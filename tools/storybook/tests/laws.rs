@@ -91,6 +91,7 @@ fn the_controls_story_covers_every_gesture_kind() {
                 Gesture::Preset { .. } => "preset",
                 Gesture::Page { .. } => "page",
                 Gesture::Menu { .. } => "menu",
+                Gesture::Open(_) => "open",
             });
         }
     }

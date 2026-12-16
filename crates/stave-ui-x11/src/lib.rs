@@ -11,7 +11,9 @@
 //! `IRunLoop`). `run_app` is that loop for a stand-alone window.
 //!
 //! Layout: `view.rs` = `FaceView` (window, pointer, keys, blit);
-//! `pixels.rs` = the visual's pixel format; `app.rs` = a stand-alone
+//! `open_dialog.rs` = the open-file dialog a `Gesture::Open` asks for
+//! (zenity or kdialog, on a helper thread); `pixels.rs` = the visual's
+//! pixel format; `app.rs` = a stand-alone
 //! window around a view.
 //!
 //! The crate is empty off unix (X11 runs on Linux and the BSDs; macOS
@@ -21,6 +23,7 @@
 #![forbid(unsafe_code)]
 
 mod app;
+mod open_dialog;
 /// The pixel format (public for the tests that read a window back).
 #[doc(hidden)]
 pub mod pixels;

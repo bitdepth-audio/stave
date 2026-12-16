@@ -120,6 +120,12 @@ impl Session {
         Some(replaced)
     }
 
+    /// The file request the last press made, for the view to show its
+    /// platform's open dialog (see [`Runtime::take_open`]).
+    pub fn take_open(&mut self) -> Option<stave_face::OpenFile> {
+        self.runtime.take_open()
+    }
+
     pub fn on_key(&mut self, on_key: OnKey) {
         self.on_key = Some(on_key);
     }
