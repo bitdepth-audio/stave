@@ -36,6 +36,9 @@ mod routing;
 mod scenes;
 #[cfg(all(test, target_os = "macos", feature = "sd3-native-tests"))]
 pub(crate) mod sd3_test;
+mod takes;
+#[cfg(test)]
+mod takes_test;
 #[cfg(test)]
 mod sends_test;
 #[cfg(test)]
@@ -64,6 +67,7 @@ pub use routing::{
     restore_stereo_output, set_hardware_input, set_plugin_input, setup_drum_outputs,
 };
 pub use scenes::{recall_scene, store_scene};
+pub use takes::dismiss_take_notice;
 pub use train::{start_training, TrainState, Training};
 
 use std::path::PathBuf;
@@ -78,7 +82,7 @@ use crate::media::{self, Library};
 use crate::plugins::{MainThread, PluginHost};
 use crate::prefs::{IoSetup, Prefs};
 use crate::rig::Rig;
-use crate::session::{gain, Clip, Kind, Session, Track, Tracks, Transport};
+use crate::session::{gain, Kind, Session, Track, Tracks, Transport};
 
 #[derive(Clone, Copy, Default)]
 pub(super) struct DirtyFlags(u8);
@@ -288,6 +292,10 @@ pub struct Snapshot {
     pub error: Option<String>,
     /// Every domain's notice (the API lists them).
     pub notices: Vec<notice::Notice>,
+    /// The recording's notice (why a take stopped on its own, that one was
+    /// recovered after a crash, or that samples were lost): it stands, in
+    /// a banner, until dismissed or the next recording (see `takes.rs`).
+    pub take_notice: Option<String>,
     /// Loaded plugins' parameter names and presets (main thread only).
     pub plugins: Arc<crate::plugins::AllLabels>,
     /// Plugins safe mode keeps unloaded (they crashed the app loading).
@@ -817,68 +825,12 @@ impl Studio {
         }
     }
 
-    fn commit_take(&mut self, finished: Result<crate::rig::Finished, String>) {
-        match finished {
-            Ok(crate::rig::Finished {
-                files,
-                late,
-                dropped,
-            }) => {
-                self.checkpoint("Record", None);
-                for (id, file) in files {
-                    self.add_take(id, file, late);
-                }
-                if dropped > 0 {
-                    self.notices.raise(Domain::Recording, Level::Warning, format!("{dropped} samples were lost: the disk fell behind"));
-                }
-            }
-            Err(e) => self.notices.fail(Domain::Recording, e),
-        }
-        self.rec_tracks.clear();
-        self.save();
-        self.rebuild();
-    }
-
     fn halt(&mut self) {
         if let Some((wait, take)) = self.start_halt() {
             std::thread::sleep(wait);
             let finished = take.finish();
             self.commit_take(finished);
         }
-    }
-
-    /// A recorded file becomes a clip at the start marker on track `id`,
-    /// skipping the first `late` seconds: the audio lines up with what was
-    /// played against.
-    fn add_take(&mut self, id: u32, file: String, late: f64) {
-        let Some(ti) = self.session.tracks.iter().position(|t| t.id == id) else {
-            return;
-        };
-        let m = match media::load(&self.dir, &file) {
-            Ok(m) => m,
-            Err(e) => {
-                self.notices.fail(Domain::Media, e);
-                return;
-            }
-        };
-        self.session.next_clip += 1;
-        let n = self.session.tracks[ti].clips.len() + 1;
-        let clip = Clip {
-            id: self.session.next_clip,
-            name: format!("Take {n}"),
-            file: file.clone(),
-            start: self.session.transport.start,
-            offset: late.clamp(0.0, m.seconds),
-            length: (m.seconds - late).max(0.0),
-            fade_in: 0.0,
-            fade_out: 0.0,
-            notes: Default::default(),
-            expression: Vec::new(),
-            transpose: 0,
-            detune: 0,
-        };
-        Arc::make_mut(&mut self.media).insert(file, m);
-        self.place(ti, clip);
     }
 }
 
@@ -910,6 +862,11 @@ pub fn poll(st: &Shared) {
     s.take_pitched();
     if s.scan.as_ref().is_some_and(|r| r.running) {
         s.poll_scan();
+    }
+    // A take that stopped on its own is ended by its own thread (see
+    // `takes.rs`); this catches it if that thread could not start.
+    if s.rig.as_ref().is_some_and(Rig::take_stopped) {
+        s.halt();
     }
     let changed = s.rig.as_mut().is_some_and(Rig::poll);
     if changed {
@@ -1049,6 +1006,7 @@ pub fn snapshot(st: &Shared) -> Snapshot {
         scan: s.scan.clone(),
         error: s.notices.current().map(|n| n.text.clone()),
         notices: s.notices.all().to_vec(),
+        take_notice: s.notices.get(Domain::Recording).map(|n| n.text.clone()),
         plugins,
         blocked,
         latency,
@@ -1132,8 +1090,7 @@ pub fn start_record(st: &Shared) -> Result<(), String> {
     // became an empty undo step at the next stop.
     s.rig()?;
     if audio {
-        let ids = s.rig()?.begin_take(&dir, &tracks, &io)?;
-        s.rec_tracks = ids;
+        s.begin_take(st, &dir, &tracks, &io)?;
     }
     if midi {
         s.begin_midi_take();
