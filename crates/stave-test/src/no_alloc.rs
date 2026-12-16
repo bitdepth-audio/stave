@@ -5,7 +5,7 @@
 //! its global allocator — the guard cannot fire otherwise.
 
 use assert_no_alloc::assert_no_alloc;
-use stave::mpe::{Decoder, Encoder, EncoderConfig};
+use stave::mpe::{Decoder, Encoder, EncoderConfig, Midi2Encoder};
 use stave::params::AnyParam;
 use stave::ump::{Attribute, ChannelVoice, Message};
 use stave::{
@@ -38,7 +38,7 @@ pub struct NoAllocConfig {
     /// Every note sounding, held or released, moves each per-note
     /// expression the plugin declares, every block. The storm's MIDI also
     /// goes through an MPE [`Decoder`] and back
-    /// through an [`Encoder`] inside the guard, so
+    /// through an [`Encoder`] (and a [`Midi2Encoder`]) inside the guard, so
     /// the wrappers' MIDI paths are proven allocation-free with it.
     pub storm_release_after: usize,
     pub velocity: f64,
@@ -162,8 +162,10 @@ pub fn check_no_alloc<P: Plugin>(name: &str, config: &NoAllocConfig) {
     // The MIDI the storm would be on the wire (MPE, and MIDI 2.0 per-note
     // packets), and somewhere to decode it to, built outside the guard.
     let mut encoder = Encoder::new(EncoderConfig::default());
+    let mut midi2 = Midi2Encoder::new();
     let mut decoder = Decoder::new();
     let mut wire: Vec<[u8; 3]> = Vec::with_capacity(4096);
+    let mut wire2: Vec<[u32; 2]> = Vec::with_capacity(4096);
     let mut decoded: Vec<Event> = Vec::with_capacity(4096);
     encoder.start(&mut |m| wire.push(m));
     let packets: Vec<[u32; 2]> = (0..64u8)
@@ -201,11 +203,16 @@ pub fn check_no_alloc<P: Plugin>(name: &str, config: &NoAllocConfig) {
         for b in 0..config.guarded_blocks {
             wire.clear();
             decoded.clear();
+            wire2.clear();
             for e in &storm[config.warmup_blocks + b] {
                 encoder.encode(e, &mut |m| wire.push(m));
+                midi2.encode(e, &mut |m| wire2.push(m.to_words()));
             }
             for m in &wire {
                 decoder.midi1(0, m[0], m[1], m[2], &mut |e| decoded.push(e));
+            }
+            for p in &wire2 {
+                decoder.ump(0, p, &mut |e| decoded.push(e));
             }
             for p in &packets {
                 decoder.ump(0, p, &mut |e| decoded.push(e));

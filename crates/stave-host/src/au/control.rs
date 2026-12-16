@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use crate::instance::{Instance, StateError};
-use crate::realtime::{ControlPort, Controller, Notices, ParamInfo, Reported};
+use crate::realtime::{ControlPort, Controller, MidiOut, Notices, ParamInfo, Reported};
 
 use super::ffi::*;
 use super::processor::AuProcessor;
@@ -122,6 +122,7 @@ impl AuInstance {
         let params: Arc<[ParamInfo]> = self.params().into_iter().map(ParamInfo::from).collect();
         let reported = Arc::new(Reported::new(self.latency(), self.tail()));
         let takes_notes = self.takes_notes();
+        let midi2 = takes_notes && self.unit.takes_midi2();
         let AuInstance {
             unit,
             layout,
@@ -139,6 +140,12 @@ impl AuInstance {
             sample_time,
             params: Arc::clone(&params),
             reported: Arc::clone(&reported),
+            midi2,
+            midi: if midi2 {
+                MidiOut::midi2()
+            } else {
+                MidiOut::default()
+            },
         };
         let port = AuPort::new(unit, layout.sample_rate, reported);
         (

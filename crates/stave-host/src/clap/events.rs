@@ -16,12 +16,15 @@ use clack_host::prelude::*;
 use clack_host::utils::Cookie;
 use stave_core::{Event, EventKind, NoteExpressionKind, NoteKind};
 
-use crate::realtime::{Expression, ParamChange, ParamInfo};
+use crate::realtime::{Expression, MidiOut, ParamChange, ParamInfo};
 
 /// A preallocated CLAP event list.
 pub(crate) struct EventQueue {
     buffer: EventBuffer,
     capacity: usize,
+    /// For a plugin whose note port speaks only MIDI: its notes (and,
+    /// with MPE on, per-note expression) as `CLAP_EVENT_MIDI`.
+    midi: Option<MidiOut>,
 }
 
 impl EventQueue {
@@ -29,7 +32,27 @@ impl EventQueue {
         Self {
             buffer: EventBuffer::with_capacity(capacity),
             capacity,
+            midi: None,
         }
+    }
+
+    /// Notes as MIDI 1.0, for a plugin that takes no CLAP note events.
+    pub fn midi_only(mut self, midi_only: bool) -> Self {
+        self.midi = midi_only.then(MidiOut::default);
+        self
+    }
+
+    /// Per-note expression as MPE (`Some`) for a MIDI-only plugin; a
+    /// plugin taking CLAP note events gets note expressions instead.
+    pub fn set_mpe(&mut self, mpe: Option<stave_core::mpe::EncoderConfig>) {
+        if self.midi.is_some() {
+            self.midi = Some(MidiOut::new(mpe));
+        }
+    }
+
+    /// Per-note expression a MIDI-only plugin could not be sent.
+    pub fn uncarried(&self) -> u64 {
+        self.midi.as_ref().map_or(0, |m| m.uncarried)
     }
 
     pub fn input(&self) -> InputEvents<'_> {
@@ -116,6 +139,14 @@ impl EventQueue {
     }
 
     fn push_note(&mut self, e: &Event, time: u32) -> bool {
+        if let Some(mut midi) = self.midi.take() {
+            let mut ok = true;
+            midi.event(e, &mut |bytes| {
+                ok &= self.push(&MidiEvent::new(time, 0, bytes))
+            });
+            self.midi = Some(midi);
+            return ok;
+        }
         let n = match e.kind {
             EventKind::Note(n) => n,
             // Expression among the notes goes as MIDI, as the expression
@@ -240,5 +271,45 @@ mod tests {
                 (4, None, true),
             ]
         );
+    }
+
+    #[test]
+    fn a_midi_only_plugin_gets_notes_as_midi_and_with_mpe_each_notes_bend() {
+        use stave_core::{NoteExpressionKind, NoteRef};
+        let notes = [
+            Event::note(1, NoteEvent::on(60, 1.0).with_id(3)),
+            Event::note_expression(2, NoteRef::id(3), NoteExpressionKind::Pitch, 2.0),
+        ];
+        let midi = |q: &EventQueue| -> Vec<(u32, [u8; 3])> {
+            q.input()
+                .iter()
+                .filter_map(|e| Some((e.header().time(), e.as_event::<MidiEvent>()?.data())))
+                .collect()
+        };
+        let mut plain = EventQueue::new(32).midi_only(true);
+        assert_eq!(plain.fill(&notes, &[], &[], &[], &[], 16), 0);
+        assert_eq!(midi(&plain), [(1, [0x90, 60, 127])]);
+        assert_eq!(
+            plain.uncarried(),
+            1,
+            "no MPE: the bend is counted, not sent"
+        );
+
+        let mut mpe = EventQueue::new(32).midi_only(true);
+        mpe.set_mpe(Some(stave_core::mpe::EncoderConfig::default()));
+        mpe.fill(&notes, &[], &[], &[], &[], 16);
+        let sent = midi(&mpe);
+        assert!(
+            sent.contains(&(1, [0x91, 60, 127])),
+            "the note on member channel 2: {sent:?}"
+        );
+        let bend = sent.iter().find(|(_, b)| b[0] == 0xE1).expect("its bend");
+        assert_eq!(bend.0, 2);
+        assert_eq!(mpe.uncarried(), 0);
+        // A plugin taking CLAP notes is not switched by MPE.
+        let mut clap = EventQueue::new(32);
+        clap.set_mpe(Some(stave_core::mpe::EncoderConfig::default()));
+        clap.fill(&notes, &[], &[], &[], &[], 16);
+        assert!(midi(&clap).is_empty());
     }
 }

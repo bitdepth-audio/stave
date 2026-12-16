@@ -254,6 +254,11 @@ fn build(
         sample_rate: config.sample_rate.hz(),
         max_block: config.max_block.get(),
     };
+    let mut events = EventList::new();
+    // SAFETY: the live edit controller, on the opening (main) thread.
+    events.declare(controller.as_ref().map_or_else(Vec::new, |c| unsafe {
+        super::com::event_list::declared_note_expressions(c.com())
+    }));
     let points_per_param =
         (config.max_block.get() / 16 + 4).max(super::com::param_changes::MAX_POINTS);
     let mut plugin = LoadedPlugin {
@@ -270,7 +275,7 @@ fn build(
             stave_telemetry: !telemetry.is_null(),
             load: LoadTrace::default(),
         },
-        events: EventList::new(),
+        events,
         changes: ParamChanges::with_point_capacity(param_count.max(16), points_per_param),
         transport: Transport::new(config.transport, config.sample_rate.hz()),
         chunk_events: Vec::with_capacity(super::com::event_list::CAPACITY),

@@ -77,6 +77,16 @@ pub(crate) fn controller_vtbl<P: Vst3Export>() -> *const IEditControllerVtbl {
     const { &build_controller_vtbl::<P>() }
 }
 
+/// The note expression vtables for `P` (a plugin declaring note
+/// expressions).
+pub(crate) fn note_expression_vtbl<P: Vst3Export>() -> *const INoteExpressionControllerVtbl {
+    const { &build_note_expression_vtbl::<P>() }
+}
+
+pub(crate) fn physical_ui_vtbl<P: Vst3Export>() -> *const INoteExpressionPhysicalUiMappingVtbl {
+    const { &build_physical_ui_vtbl::<P>() }
+}
+
 /// The MIDI-mapping vtable for `P` (an instrument's controller).
 pub(crate) fn midi_mapping_vtbl<P: Vst3Export>() -> *const IMidiMappingVtbl {
     const { &build_midi_mapping_vtbl::<P>() }
@@ -111,6 +121,21 @@ pub struct MidiMappingObj<P: Vst3Export> {
     pub parent: *mut Instance<P>,
 }
 
+/// The edit controller's `INoteExpressionController` (plugins declaring
+/// note expressions only).
+#[repr(C)]
+pub struct NoteExpressionObj<P: Vst3Export> {
+    pub vtbl: *const INoteExpressionControllerVtbl,
+    pub parent: *mut Instance<P>,
+}
+
+/// The edit controller's `INoteExpressionPhysicalUIMapping`.
+#[repr(C)]
+pub struct PhysicalUiObj<P: Vst3Export> {
+    pub vtbl: *const INoteExpressionPhysicalUiMappingVtbl,
+    pub parent: *mut Instance<P>,
+}
+
 #[repr(C)]
 pub struct PcrObj<P: Vst3Export> {
     pub vtbl: *const IProcessContextRequirementsVtbl,
@@ -138,6 +163,8 @@ pub struct Instance<P: Vst3Export> {
     pub processor: ProcessorObj<P>,
     pub controller: ControllerObj<P>,
     pub midi_mapping: MidiMappingObj<P>,
+    pub note_expression: NoteExpressionObj<P>,
+    pub physical_ui: PhysicalUiObj<P>,
     pub pcr: PcrObj<P>,
     /// PCR vtable stored by value so the export macro needs no new
     /// per-type static.
@@ -357,6 +384,11 @@ pub(crate) unsafe extern "C" fn shared_query_interface<P: Vst3Export>(
             ptr::addr_of_mut!((*parent).unit_info).cast()
         } else if iid == IID_IMIDI_MAPPING && crate::wire_strings::plugin_is_instrument::<P>() {
             ptr::addr_of_mut!((*parent).midi_mapping).cast()
+        } else if iid == IID_INOTE_EXPRESSION_CONTROLLER && !P::NOTE_EXPRESSIONS.is_empty() {
+            ptr::addr_of_mut!((*parent).note_expression).cast()
+        } else if iid == IID_INOTE_EXPRESSION_PHYSICAL_UI_MAPPING && !P::NOTE_EXPRESSIONS.is_empty()
+        {
+            ptr::addr_of_mut!((*parent).physical_ui).cast()
         } else {
             *obj = ptr::null_mut();
             return K_NO_INTERFACE;
@@ -463,6 +495,27 @@ pub const fn build_midi_mapping_vtbl<P: Vst3Export>() -> IMidiMappingVtbl {
         add_ref: shared_add_ref::<P>,
         release: shared_release::<P>,
         get_midi_controller_assignment: ec_get_midi_controller_assignment::<P>,
+    }
+}
+
+pub const fn build_note_expression_vtbl<P: Vst3Export>() -> INoteExpressionControllerVtbl {
+    INoteExpressionControllerVtbl {
+        query_interface: shared_query_interface::<P>,
+        add_ref: shared_add_ref::<P>,
+        release: shared_release::<P>,
+        get_note_expression_count: ec_get_note_expression_count::<P>,
+        get_note_expression_info: ec_get_note_expression_info::<P>,
+        get_note_expression_string_by_value: ec_get_note_expression_string_by_value::<P>,
+        get_note_expression_value_by_string: ec_get_note_expression_value_by_string::<P>,
+    }
+}
+
+pub const fn build_physical_ui_vtbl<P: Vst3Export>() -> INoteExpressionPhysicalUiMappingVtbl {
+    INoteExpressionPhysicalUiMappingVtbl {
+        query_interface: shared_query_interface::<P>,
+        add_ref: shared_add_ref::<P>,
+        release: shared_release::<P>,
+        get_physical_ui_mapping: ec_get_physical_ui_mapping::<P>,
     }
 }
 

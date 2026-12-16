@@ -57,10 +57,15 @@ pub enum Fault {
     BlockTruncated,
     /// A process call while the plugin was not prepared.
     Unprepared,
+    /// A per-note expression the plugin does not declare.
+    UndeclaredExpression,
+    /// MIDI with no place in the note model (an NRPN or per-note
+    /// controller in MIDI 2.0, an unknown RPN).
+    UnplayableMidi,
 }
 
 impl Fault {
-    pub const ALL: [Fault; 10] = [
+    pub const ALL: [Fault; 12] = [
         Fault::Panic,
         Fault::ConcurrentProcess,
         Fault::MissingProcessData,
@@ -71,6 +76,8 @@ impl Fault {
         Fault::EventsDropped,
         Fault::BlockTruncated,
         Fault::Unprepared,
+        Fault::UndeclaredExpression,
+        Fault::UnplayableMidi,
     ];
 
     /// The word a trace line names it by.
@@ -86,6 +93,8 @@ impl Fault {
             Fault::EventsDropped => "events-dropped",
             Fault::BlockTruncated => "block-truncated",
             Fault::Unprepared => "unprepared",
+            Fault::UndeclaredExpression => "undeclared-expression",
+            Fault::UnplayableMidi => "unplayable-midi",
         }
     }
 

@@ -24,8 +24,8 @@ impl Note {
 /// A time-ordered set of events, sliced into per-block events.
 #[derive(Clone, Debug, Default)]
 pub struct NoteSchedule {
-    /// (absolute frame, the note) — sorted by frame.
-    events: Vec<(u64, NoteEvent)>,
+    /// (absolute frame, the event) — sorted by frame.
+    events: Vec<(u64, EventKind)>,
 }
 
 impl NoteSchedule {
@@ -35,26 +35,79 @@ impl NoteSchedule {
             .iter()
             .flat_map(|n| {
                 [
-                    (frame(n.on_s), NoteEvent::on(n.key, n.velocity)),
-                    (frame(n.off_s), NoteEvent::off(n.key, 0.0)),
+                    (
+                        frame(n.on_s),
+                        EventKind::Note(NoteEvent::on(n.key, n.velocity)),
+                    ),
+                    (frame(n.off_s), EventKind::Note(NoteEvent::off(n.key, 0.0))),
                 ]
             })
             .collect();
         Self::sorted(events)
     }
 
-    /// The notes of `events` at their frames from the schedule's start
-    /// (a schedule is notes; expression is not scheduled here).
+    /// The notes and note expression of `events` at their frames from
+    /// the schedule's start (a schedule is notes and what they play;
+    /// channel expression is not scheduled here).
     pub fn of_events(events: &[Event]) -> Self {
+        let scheduled =
+            |e: &Event| matches!(e.kind, EventKind::Note(_) | EventKind::NoteExpression(_));
         Self::sorted(
             events
                 .iter()
-                .filter_map(|e| e.as_note().map(|n| (e.frame as u64, *n)))
+                .filter(|e| scheduled(e))
+                .map(|e| (e.frame as u64, e.kind))
                 .collect(),
         )
     }
 
-    fn sorted(mut events: Vec<(u64, NoteEvent)>) -> Self {
+    /// A held chord of `count` voices (note ids 0..count, keys a major
+    /// third apart from C3) for `frames`; with `expression`, every 32
+    /// frames each voice's pitch, timbre and pressure move (slow sines,
+    /// each voice its own phase): the per-voice cost of playing
+    /// expressively.
+    pub fn voices(count: usize, expression: bool, frames: u64, velocity: f64) -> Self {
+        let mut events: Vec<(u64, EventKind)> = (0..count)
+            .map(|i| {
+                (
+                    0,
+                    EventKind::Note(
+                        NoteEvent::on(48 + (4 * i as i16) % 48, velocity).with_id(i as i32),
+                    ),
+                )
+            })
+            .collect();
+        if expression {
+            for f in (32..frames).step_by(32) {
+                for i in 0..count {
+                    let t = f as f32 / 48_000.0 + i as f32 * 0.37;
+                    let wave = |hz: f32| (core::f32::consts::TAU * hz * t).sin();
+                    let note = stave_core::NoteRef::id(i as i32);
+                    for (kind, value) in [
+                        (stave_core::NoteExpressionKind::Pitch, 0.5 * wave(5.0)),
+                        (
+                            stave_core::NoteExpressionKind::Timbre,
+                            0.5 + 0.5 * wave(0.7),
+                        ),
+                        (
+                            stave_core::NoteExpressionKind::Pressure,
+                            0.5 + 0.5 * wave(1.3),
+                        ),
+                    ] {
+                        events.push((
+                            f,
+                            EventKind::NoteExpression(stave_core::NoteExpressionEvent::new(
+                                note, kind, value,
+                            )),
+                        ));
+                    }
+                }
+            }
+        }
+        Self::sorted(events)
+    }
+
+    fn sorted(mut events: Vec<(u64, EventKind)>) -> Self {
         // Stable: at equal frames an off scheduled before an on stays first.
         events.sort_by_key(|(f, _)| *f);
         Self { events }
@@ -65,7 +118,7 @@ impl NoteSchedule {
         Self {
             events: keys
                 .iter()
-                .map(|&key| (0, NoteEvent::on(key, velocity)))
+                .map(|&key| (0, EventKind::Note(NoteEvent::on(key, velocity))))
                 .collect(),
         }
     }
@@ -79,8 +132,11 @@ impl NoteSchedule {
     pub fn block(&self, start: u64, frames: usize, out: &mut Vec<Event>) {
         let end = start + frames as u64;
         let first = self.events.partition_point(|(f, _)| *f < start);
-        for (f, n) in self.events[first..].iter().take_while(|(f, _)| *f < end) {
-            out.push(Event::note((f - start) as usize, *n));
+        for (f, kind) in self.events[first..].iter().take_while(|(f, _)| *f < end) {
+            out.push(Event {
+                frame: (f - start) as usize,
+                kind: *kind,
+            });
         }
     }
 }
@@ -144,6 +200,22 @@ mod tests {
         assert_eq!(
             slice(&s, 64, 64),
             vec![Event::note(6, NoteEvent::on(60, 1.0))]
+        );
+    }
+
+    #[test]
+    fn a_voices_schedule_holds_its_chord_and_moves_each_voice_every_32_frames() {
+        let s = NoteSchedule::voices(4, true, 128, 0.8);
+        let first = slice(&s, 0, 32);
+        assert_eq!(first.iter().filter(|e| e.as_note().is_some()).count(), 4);
+        let next = slice(&s, 32, 32);
+        assert_eq!(next.len(), 12, "three kinds for each of four voices");
+        assert!(next
+            .iter()
+            .all(|e| e.frame == 0 && matches!(e.kind, EventKind::NoteExpression(_))));
+        assert_eq!(
+            slice(&NoteSchedule::voices(4, false, 128, 0.8), 1, 1000).len(),
+            0
         );
     }
 }

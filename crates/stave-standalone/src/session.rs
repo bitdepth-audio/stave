@@ -14,11 +14,11 @@ use std::sync::{Arc, Mutex};
 
 use stave_core::diagnostics::{CallError, Diagnostics, ProcessFault};
 use stave_core::params::Params;
-use stave_core::runtime::{self, PanicGuard, PluginCell, SharedState, WrapperTaps};
+use stave_core::runtime::{self, EventWriter, PanicGuard, PluginCell, SharedState, WrapperTaps};
 use stave_core::state::StateStore;
 use stave_core::{
-    Block, Environment, Event, EventKind, GestureSink, InputBuffer, Layout, NoteEvent, NoteKind,
-    OutputBuffer, ParamId, PluginController, Preset, Telemetry,
+    Block, Environment, Event, GestureSink, InputBuffer, Layout, NoteEvent, NoteKind, OutputBuffer,
+    ParamId, PluginController, Preset, Telemetry,
 };
 use stave_face::Face;
 
@@ -104,26 +104,6 @@ impl NoteQueue {
     }
 }
 
-/// A raw MIDI message as a stave note event (note on with velocity 0 is
-/// a note off), or `None` for anything else.
-pub(crate) fn note_of(message: [u8; 3]) -> Option<NoteEvent> {
-    let [status, key, velocity] = message;
-    let channel = i16::from(status & 0x0F);
-    let kind = match (status & 0xF0, velocity) {
-        (0x90, 1..) => NoteKind::On,
-        (0x90, 0) | (0x80, _) => NoteKind::Off,
-        _ => return None,
-    };
-    Some(NoteEvent {
-        kind,
-        key: i16::from(key & 0x7F),
-        channel,
-        velocity: f64::from(velocity & 0x7F) / 127.0,
-        note_id: -1,
-        tuning: 0.0,
-    })
-}
-
 pub(crate) struct Session<P: Standalone> {
     shared: SharedState,
     plugin: PluginCell<P>,
@@ -190,19 +170,6 @@ impl<P: Standalone> Session<P> {
                 tuning: 0.0,
             },
         ); NOTE_SLOTS];
-        let mut count = 0;
-        while let Some(message) = self.notes.pop() {
-            if let Some(note) = note_of(message) {
-                events[count] = Event {
-                    frame: 0,
-                    kind: EventKind::Note(note),
-                };
-                count += 1;
-                if count == events.len() {
-                    break;
-                }
-            }
-        }
         let _ftz = runtime::ScopedFtz::engage();
         let Some(mut proc) = self.plugin.claim_for_block() else {
             // A state save holds the processor: silence, not a race.
@@ -211,6 +178,19 @@ impl<P: Standalone> Session<P> {
             self.fault(ProcessFault::ConcurrentProcess, 1);
             return;
         };
+        // The device's MIDI, through the instance's decoder: notes,
+        // controllers and MPE, all at the block's start.
+        let mut out = EventWriter::new(&mut events, P::NOTE_EXPRESSIONS);
+        while out.len() < NOTE_SLOTS {
+            let Some(message) = self.notes.pop() else {
+                break;
+            };
+            out.midi1(&mut proc.midi, 0, message);
+        }
+        let count = out.len();
+        self.fault(ProcessFault::EventsDropped, out.dropped);
+        self.fault(ProcessFault::UndeclaredExpression, out.undeclared);
+        self.fault(ProcessFault::UnplayableMidi, out.unplayable);
         // SAFETY: the caller's pointers are valid for `frames` (`process`).
         let Some(borrows) = (unsafe { proc.split_for_block(input, output, &[], frames) }) else {
             self.fault(ProcessFault::Unprepared, 1);
@@ -401,6 +381,7 @@ impl<P: Standalone> Instance for Session<P> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use stave_core::EventKind;
     use std::sync::atomic::AtomicU32;
 
     /// Notes the test plugin has seen (one test plays it).
@@ -475,7 +456,7 @@ mod tests {
     }
 
     #[test]
-    fn midi_note_ons_reach_the_next_block_and_other_messages_do_not() {
+    fn midi_note_ons_reach_the_next_block() {
         let s = Session::<Half>::new().unwrap();
         s.prepare(48_000.0, 64);
         for m in [
@@ -491,6 +472,58 @@ mod tests {
         assert_eq!(NOTES.load(Ordering::Relaxed), 2);
     }
 
+    /// The per-note pitch the expressive fixture last heard, as bits.
+    static BENT: AtomicU32 = AtomicU32::new(0);
+
+    /// Plays per-note pitch: keeps the last one it is sent.
+    struct Bender;
+
+    impl stave_core::runtime::Erased for Bender {
+        const INFO: stave_core::Info = stave_core::Info {
+            id: "test.bender",
+            name: "Bender",
+            vendor: "test",
+            ..stave_core::Info::INSTRUMENT
+        };
+        const LAYOUTS: &'static [Layout] = &[Layout::INSTRUMENT];
+        const NOTE_EXPRESSIONS: &'static [stave_core::NoteExpressionKind] =
+            &[stave_core::NoteExpressionKind::Pitch];
+        fn new(_telemetry: &Telemetry) -> Self {
+            Bender
+        }
+        fn process(&mut self, block: &mut Block<'_>) {
+            for e in block.events() {
+                if let EventKind::NoteExpression(x) = e.kind {
+                    BENT.store(x.value.to_bits(), Ordering::Relaxed);
+                }
+            }
+        }
+    }
+
+    impl Standalone for Bender {}
+
+    #[test]
+    fn an_mpe_controller_plays_per_note_pitch() {
+        let s = Session::<Bender>::new().unwrap();
+        s.prepare(48_000.0, 64);
+        // MCM: the lower zone, 15 members; a note on channel 2 bent a
+        // quarter of the member range down.
+        for m in [
+            [0xB0, 101, 0],
+            [0xB0, 100, 6],
+            [0xB0, 6, 15],
+            [0x91, 60, 100],
+            [0xE1, 0, 0x30],
+        ] {
+            s.midi(m);
+        }
+        let (mut l, mut r) = (vec![0.0f32; 8], vec![0.0f32; 8]);
+        let output = [l.as_mut_ptr(), r.as_mut_ptr()];
+        // SAFETY: two separate vectors of 8 samples each.
+        unsafe { s.process(&[], &output, 8) };
+        assert_eq!(f32::from_bits(BENT.load(Ordering::Relaxed)), -12.0);
+    }
+
     #[test]
     fn state_round_trips_through_a_fresh_instance() {
         let a = Session::<Half>::new().unwrap();
@@ -503,24 +536,7 @@ mod tests {
     }
 
     #[test]
-    fn note_of_reads_on_off_and_ignores_the_rest() {
-        assert!(matches!(
-            note_of([0x93, 64, 127]),
-            Some(NoteEvent {
-                kind: NoteKind::On,
-                key: 64,
-                channel: 3,
-                ..
-            })
-        ));
-        assert!(matches!(
-            note_of([0x90, 64, 0]),
-            Some(NoteEvent {
-                kind: NoteKind::Off,
-                ..
-            })
-        ));
-        assert!(note_of([0xE0, 0, 64]).is_none());
+    fn the_note_queue_holds_what_fits() {
         let q = NoteQueue::new(2);
         assert!(q.push([1, 2, 3]) && q.push([4, 5, 6]) && !q.push([7, 8, 9]));
         assert_eq!(

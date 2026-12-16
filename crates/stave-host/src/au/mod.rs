@@ -56,6 +56,7 @@ use unit::Unit;
 use crate::config::HostConfig;
 use crate::instance::{Instance, Layout, StateError, Tail};
 use crate::param::{Param, ParamError, ParamFlags, ParamId};
+use crate::realtime::MidiOut;
 
 use ffi::*;
 
@@ -771,7 +772,15 @@ impl Instance for AuInstance {
             return;
         }
         if self.takes_notes() {
-            send_midi(self.unit.0, events, &[], 0, n, true);
+            send_midi(
+                self.unit.0,
+                &mut MidiOut::default(),
+                events,
+                &[],
+                0,
+                n,
+                true,
+            );
         }
         Puller {
             unit: self.unit.0,
