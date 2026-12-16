@@ -69,7 +69,7 @@ fn chord(p: &mut dyn stave_host::realtime::Processor, target: i32, bend: f32) ->
 /// Pluck declares per-note pitch, so as an Audio Unit it asks for MIDI
 /// 2.0, and the host sends per-note expression through
 /// `MusicDeviceMIDIEventList`: bending one note of a chord moves only
-/// it, a bend for no sounding note moves nothing, and the render nulls
+/// it, a bend for no sounding note moves nothing, and the output nulls
 /// against the same score played through CLAP note expressions.
 #[test]
 fn hears_per_note_pitch_as_midi_2() {
