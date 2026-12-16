@@ -7,6 +7,7 @@
 mod admin;
 mod midi;
 
+use crate::modal::Modal;
 use eframe::egui::{self, Color32, Stroke};
 
 use crate::arrange::{self, Arrange};
@@ -25,6 +26,10 @@ use crate::theme::*;
 use crate::topbar::{self, TopBar};
 use crate::widgets::{self, Falling};
 
+/// The arrangement never shrinks below this (ruler and a track row) when
+/// a bottom panel grows.
+const ARRANGE_MIN_H: f32 = 150.0;
+
 pub struct Studio {
     st: Shared,
     api: String,
@@ -39,6 +44,10 @@ pub struct Studio {
     bar: TopBar,
     settings: Settings,
     dock: Dock,
+    /// The bottom panel's height last frame, and before a plugin was
+    /// expanded (shrinking returns to it).
+    panel_h: f32,
+    panel_before_expand: Option<f32>,
     capture: CaptureWindow,
     /// Plugin development: builds, reloads, checks (☰ → Develop plugins…).
     develop: crate::develop::window::DevelopWindow,
@@ -100,6 +109,8 @@ impl Studio {
             bar: TopBar::default(),
             settings: Settings::default(),
             dock: Dock::default(),
+            panel_h: 0.0,
+            panel_before_expand: None,
             piano: PianoRoll::default(),
             quit: false,
             capture: CaptureWindow::default(),
@@ -161,11 +172,11 @@ impl Studio {
             Command::Duplicate => self.arrange.clips.duplicate(st),
             Command::Copy => self.arrange.copy(st, s),
             Command::Paste => self.arrange.paste(st, s),
-            Command::DeleteSelection => {
-                if !self.piano.delete_selection(st, s) {
-                    self.arrange.delete(st, s);
-                }
+            // The showing view's selection, never a hidden one's.
+            Command::DeleteSelection if self.mixer.detail == Detail::Clip => {
+                self.piano.delete_selection(st, s);
             }
+            Command::DeleteSelection => self.arrange.delete(st, s),
             Command::Settings => self.settings.toggle(),
             Command::Crossfade => r = studio::crossfade(st, &self.arrange.clips.selected),
             // Through the window's close, so unsaved work is asked about and the quit is clean.
@@ -292,18 +303,16 @@ pub enum AwakeReason {
     MeterTail,
     MainSignal,
     TrackSignal,
-    Monitoring,
 }
 
 impl AwakeReason {
-    pub const ALL: [AwakeReason; 7] = [
+    pub const ALL: [AwakeReason; 6] = [
         Self::Busy,
         Self::Capture,
         Self::Settings,
         Self::MeterTail,
         Self::MainSignal,
         Self::TrackSignal,
-        Self::Monitoring,
     ];
 
     /// Its bit in [`AWAKE`].
@@ -320,7 +329,6 @@ impl AwakeReason {
             Self::MeterTail => "meter tail",
             Self::MainSignal => "main signal",
             Self::TrackSignal => "track signal",
-            Self::Monitoring => "monitoring",
         }
     }
 }
@@ -352,8 +360,24 @@ impl eframe::App for Studio {
         }
         // Keyboard commands from the keymap (plain keys wait while a name is being typed).
         let typing = ctx.wants_keyboard_input();
+        let modal = crate::modal::turn(|m| match m {
+            Modal::Recovery => s.recovery,
+            Modal::ProjectDialog => self.projects.asking(),
+            Modal::Reset => self.admin.asking(),
+            Modal::CrashOffer | Modal::Update => false,
+        })
+        .is_some_and(Modal::takes_keys);
+        let scope = crate::keyscope::KeyScope::of(modal, self.mixer.detail == Detail::Clip);
         for c in ctx.input(|i| self.keys.pressed(i, typing)) {
-            self.run(c, &s);
+            use crate::keyscope::{route, Route};
+            match route(c, scope) {
+                Route::Run => self.run(c, &s),
+                Route::DeleteNotes => {
+                    self.piano.delete_selection(&self.st, &s);
+                }
+                Route::DeleteArrangement => self.arrange.delete(&self.st, &s),
+                Route::Ignore => {}
+            }
         }
         // The menu bar's picks, through the same commands.
         for a in crate::menubar::take() {
@@ -387,8 +411,20 @@ impl eframe::App for Studio {
         self.updates.tick();
         self.about.show(ctx);
         said = self.chat.show(ctx, &self.st, &s.folder, &self.api).or(said);
-        said = self.updates.show(ctx).or(said);
-        said = self.crash.show(ctx).or(said);
+        // One modal at a time (see modal.rs): an offer waits for any
+        // question, and the crash offer goes before an update.
+        let turn = crate::modal::turn(|m| match m {
+            Modal::Recovery => s.recovery,
+            Modal::ProjectDialog => self.projects.asking(),
+            Modal::Reset => self.admin.asking(),
+            Modal::CrashOffer => self.crash.pending(),
+            Modal::Update => true,
+        });
+        match turn {
+            Some(Modal::CrashOffer) => said = self.crash.show(ctx).or(said),
+            Some(Modal::Update) => said = self.updates.show(ctx).or(said),
+            Some(Modal::Recovery | Modal::ProjectDialog | Modal::Reset) | None => {}
+        }
         // The browser runs down the left, beside the arrangement and the mixer.
         said = self.browser.poll(&s).or(said);
         if self.browser.open {
@@ -420,15 +456,28 @@ impl eframe::App for Studio {
         // Drag the mixer's top edge to resize it (only the bar shows when every section is closed).
         let returns = s.tracks.iter().filter(|t| t.is_return()).count();
         let longest = s.tracks.iter().map(|t| t.inserts.len()).max().unwrap_or(0);
+        crate::ui_state::set_waker(ctx);
+        for c in crate::ui_state::take_commands() {
+            use crate::ui_state::UiCommand;
+            match c {
+                UiCommand::Detail(d) => self.mixer.detail = d,
+                UiCommand::Expand(uid) => {
+                    self.mixer.detail = Detail::Devices;
+                    self.mixer.expand = Some(uid);
+                }
+                UiCommand::Shrink => self.dock.view = self.dock.view.step(crate::dock::ViewEvent::Shrink),
+            }
+        }
         if let Some(uid) = self.mixer.expand.take() {
-            self.dock.expanded = Some(uid);
+            self.dock.view = self.dock.view.step(crate::dock::ViewEvent::Expand(uid));
         }
         // An expanded plugin sets the panel to its full size (within the window).
         let expanded_h = self
             .dock
             .expanded_height()
             .filter(|_| self.mixer.detail == Detail::Devices)
-            .map(|h| (h + mixer::BAR_H).min(ctx.screen_rect().height() - topbar::HEIGHT - 24.0));
+            // The arrangement keeps its ruler and a track row above it.
+            .map(|h| (h + mixer::BAR_H).min(ctx.screen_rect().height() - topbar::HEIGHT - ARRANGE_MIN_H));
         let panel = egui::TopBottomPanel::bottom(if self.mixer.detail != Detail::Mixer {
             "detail"
         } else {
@@ -439,7 +488,21 @@ impl eframe::App for Studio {
                 .fill(PANEL)
                 .stroke(Stroke::new(1.0_f32, LINE)),
         );
+        // Expanding remembers the panel's height; shrinking returns to it.
+        let restore = match (expanded_h, self.panel_before_expand) {
+            (Some(_), None) => {
+                self.panel_before_expand = Some(self.panel_h);
+                None
+            }
+            (None, Some(h)) => {
+                self.panel_before_expand = None;
+                Some(h)
+            }
+            _ => None,
+        };
         let panel = if let Some(h) = expanded_h {
+            panel.exact_height(h)
+        } else if let Some(h) = restore {
             panel.exact_height(h)
         } else if self.mixer.open() {
             let max =
@@ -472,7 +535,7 @@ impl eframe::App for Studio {
             || self.develop.open
             || s.strip_view.is_some();
         let mut fired = None;
-        let docked = panel
+        let shown = panel
             .show(ctx, |ui| {
                 let mut said = self.mixer.show(ui, &s, &self.st, &cx);
                 let full = ui.max_rect();
@@ -497,8 +560,9 @@ impl eframe::App for Studio {
                 self.dock
                     .show(area, frame, &s, &self.st, &mut self.mixer.focus, covered)
                     .or(said)
-            })
-            .inner;
+            });
+        self.panel_h = shown.response.rect.height();
+        let docked = shown.inner;
         if let Some(e) = docked {
             self.flash = Some(e);
         }
@@ -554,12 +618,6 @@ impl eframe::App for Studio {
         // plugin's own window: 10 fps is plenty (input repaints at once).
         let watching =
             s.activity.is_idle() && matches!(self.mixer.detail, Detail::Devices | Detail::Effects);
-        let monitoring = s.tracks.iter().any(|t| {
-            t.kind == Kind::Audio
-                && t.plugin_input.is_none()
-                && t.monitor == crate::session::Monitor::In
-                && t.frozen.is_none()
-        });
         let meter_tail = self.mixer.has_visible_meter_tail(ctx.input(|i| i.time));
         let awake = AwakeReason::ALL
             .into_iter()
@@ -568,9 +626,13 @@ impl eframe::App for Studio {
                 AwakeReason::Capture => self.capture.open,
                 AwakeReason::Settings => self.settings.open,
                 AwakeReason::MeterTail => meter_tail,
-                AwakeReason::MainSignal => m.main > 0.00003,
-                AwakeReason::TrackSignal => m.tracks.iter().any(|(_, peak)| *peak > 0.00003),
-                AwakeReason::Monitoring => monitoring,
+                // A meter wakes the window only when it would draw:
+                // input noise under the scale's floor (a monitored Hi-Z
+                // input at -70 dB) costs no frames.
+                AwakeReason::MainSignal => crate::widgets::meter_visible(m.main),
+                AwakeReason::TrackSignal => {
+                    m.tracks.iter().any(|&(_, peak)| crate::widgets::meter_visible(peak))
+                }
             })
             .fold(0, |bits, reason| bits | reason.bit());
         AWAKE.store(awake, std::sync::atomic::Ordering::Relaxed);
@@ -669,7 +731,6 @@ mod tests {
                 (8, "meter tail"),
                 (16, "main signal"),
                 (32, "track signal"),
-                (64, "monitoring"),
             ]
         );
     }

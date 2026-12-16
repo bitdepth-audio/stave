@@ -9,6 +9,7 @@ pub mod about;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod api;
 pub mod app;
+pub mod ara;
 pub mod arrange;
 pub mod audio_clip;
 pub mod automation;
@@ -36,8 +37,10 @@ pub mod graph;
 #[cfg(test)]
 mod graph_sends_test;
 pub mod keys;
+pub mod keyscope;
 pub mod media;
 pub mod menubar;
+pub mod modal;
 pub mod mixer;
 pub mod models;
 pub mod offline;
@@ -57,6 +60,7 @@ pub mod settings_file;
 pub mod studio;
 pub mod theme;
 pub mod topbar;
+pub mod ui_state;
 pub mod update;
 #[cfg(target_arch = "wasm32")]
 pub mod web;

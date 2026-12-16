@@ -185,10 +185,10 @@ impl Studio {
         let mut waiting = Vec::new();
         let mut applied = false;
         for (uid, bytes) in std::mem::take(&mut self.plugin_states) {
-            match host.loaded.get_mut(&uid) {
+            match host.plugin_mut(uid) {
                 Some(p) => match p.control.load_state(&bytes) {
                     Ok(()) => applied = true,
-                    Err(e) => self.error = Some(format!("the plugin did not take the file: {e}")),
+                    Err(e) => self.notices.fail(super::notice::Domain::Plugin, format!("the plugin did not take the file: {e}")),
                 },
                 None if self
                     .session

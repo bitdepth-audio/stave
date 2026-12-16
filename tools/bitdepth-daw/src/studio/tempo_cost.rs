@@ -65,7 +65,7 @@ fn a_tempo_drag_frame_rebuilds_well_inside_a_window_frame() {
     }
     let mean = started.elapsed() / frames;
     eprintln!("set_transport with a tempo change, 20 tracks: mean {mean:?}, worst {worst:?} over {frames} frames");
-    assert!(lock(&st).error.is_none(), "{:?}", lock(&st).error);
+    assert!(lock(&st).notices.current().is_none(), "{:?}", lock(&st).notices.current());
     // Measured on an M-series Mac: mean ~0.2 ms, worst ~2 ms (release and
     // dev alike). The bound is a quarter of a 60 Hz frame, so a shared CI
     // machine passes and a regression to a per-frame stall does not.

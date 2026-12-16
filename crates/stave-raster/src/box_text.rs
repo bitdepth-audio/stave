@@ -81,6 +81,10 @@ impl TextPainter for BoxText {
             fill_box(canvas, x, top, size * Self::BOX_W, h, c, (a * 255.0) as f32);
         }
     }
+
+    fn width(&self, text: &str, size: f64, font: &Font) -> f64 {
+        Self::width(text, size, font)
+    }
 }
 
 /// Source-over a box with exact edge coverage (premultiplied colour).

@@ -58,6 +58,32 @@ pub fn write(project: &Path, file: &Session) -> Result<(), String> {
     store(project, file)
 }
 
+/// Where a journal goes when the project folder will not take it (a full
+/// or unplugged disk at quit): the app's support folder, named after the
+/// project, so the work is not lost.
+pub fn fallback(support: &Path, project: &Path) -> PathBuf {
+    let name = project.file_name().map_or_else(|| "project".into(), |n| n.to_string_lossy().into_owned());
+    support.join("Recovery").join(format!("{name}.json"))
+}
+
+/// Write `file`'s journal into the project, or failing that into
+/// [`fallback`]; the error says where it went or why neither worked.
+pub fn write_or_fallback(project: &Path, support: &Path, file: &Session) -> Result<(), String> {
+    let Err(first) = write(project, file) else {
+        return Ok(());
+    };
+    let to = fallback(support, project);
+    let bytes = serde_json::to_vec(file).map_err(|e| e.to_string())?;
+    let kept = to
+        .parent()
+        .map_or(Ok(()), |d| std::fs::create_dir_all(d).map_err(|e| e.to_string()))
+        .and_then(|()| super::atomic::write(&to, &bytes));
+    match kept {
+        Ok(()) => Err(format!("{first}; unsaved work was kept in {}", to.display())),
+        Err(second) => Err(format!("{first}; and the fallback {} failed too: {second}", to.display())),
+    }
+}
+
 fn store(project: &Path, file: &Session) -> Result<(), String> {
     let bytes = serde_json::to_vec(file).map_err(|e| e.to_string())?;
     super::atomic::write(&project.join(FILE), &bytes)
@@ -285,5 +311,30 @@ mod tests {
         assert!(!j.ready());
         j.changed();
         assert!(!j.ready(), "a change moments after the last write waits");
+    }
+}
+
+#[cfg(test)]
+mod fallback_tests {
+    use super::*;
+
+    /// A journal the project folder will not take (here: the "folder" is
+    /// a file) is kept in the support folder instead, and the error says
+    /// where.
+    #[test]
+    fn a_journal_the_project_will_not_take_goes_to_the_support_folder() {
+        let root = std::env::temp_dir().join(format!("bloom-fallback-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let project = root.join("Song");
+        std::fs::write(&project, b"not a folder").unwrap();
+        let support = root.join("support");
+        let e = write_or_fallback(&project, &support, &Session::default()).unwrap_err();
+        let kept = fallback(&support, &project);
+        assert!(kept.is_file(), "{e}");
+        assert!(e.contains("kept in"), "{e}");
+        let back: Session = serde_json::from_slice(&std::fs::read(&kept).unwrap()).unwrap();
+        assert_eq!(back.tracks.len(), 0);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

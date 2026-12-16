@@ -15,6 +15,7 @@ stave-measure.workspace = true
 stave-model.workspace = true
 stave-dsp.workspace = true
 stave-vst3-sys.workspace = true
+stave-ara-sys.workspace = true
 stave-au-sys.workspace = true
 stave-telemetry.workspace = true
 stave-core.workspace = true

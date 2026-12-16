@@ -261,14 +261,16 @@ fn paint_clip(
         col.gamma_multiply(if selected { 0.9 } else { 0.45 } * alpha),
     );
     // The name stays inside its clip.
-    p.with_clip_rect(p.clip_rect().intersect(name.shrink2(Vec2::new(2.0, 0.0))))
-        .text(
-            name.left_center() + Vec2::new(5.0, 0.0),
-            Align2::LEFT_CENTER,
-            &c.name,
-            sans(SMALL),
-            if selected { GROUND } else { FG },
-        );
+    let name_w = (name.width() - 9.0).max(0.0);
+    crate::widgets::text_fit(
+        &p.with_clip_rect(p.clip_rect().intersect(name.shrink2(Vec2::new(2.0, 0.0)))),
+        name.left_center() + Vec2::new(5.0, 0.0),
+        Align2::LEFT_CENTER,
+        &c.name,
+        sans(SMALL),
+        if selected { GROUND } else { FG },
+        name_w,
+    );
     if let Some((m, peaks)) = media
         .get(&c.file)
         .and_then(|m| m.peaks.get().map(|w| (m, w)))
@@ -485,8 +487,7 @@ impl ClipEdit {
     }
     /// Draw and edit `t`'s clips in `lane`; returns true if it was clicked
     /// or dragged (the arrangement then drops any breakpoint selection).
-    /// `rows`: every audio and MIDI track's clip lane (last frame's), for drops.
-    #[allow(clippy::too_many_arguments)]
+    /// Drops are applied in [`overlay`](Self::overlay), every frame.
     pub fn lane(
         &mut self,
         ui: &mut egui::Ui,
@@ -495,7 +496,6 @@ impl ClipEdit {
         t: &Track,
         s: &Snapshot,
         st: &Shared,
-        rows: &[(u32, Rect)],
     ) -> bool {
         let tempo = s.transport.tempo;
         let col = track_color(t);
@@ -607,9 +607,6 @@ impl ClipEdit {
                 Some(&mut self.notes),
                 Some(&mut self.waves),
             );
-            if resp.drag_stopped() {
-                self.release(ui, view, s, st, rows);
-            }
         }
         used
     }
@@ -617,8 +614,31 @@ impl ClipEdit {
     /// The drag preview and the box selection, over everything (the
     /// ghost may be on another track); `rows` are the audio and MIDI
     /// tracks' clip lanes.
-    pub fn overlay(&mut self, ui: &egui::Ui, view: &View, s: &Snapshot, rows: &[(u32, Rect)]) {
+    pub fn overlay(
+        &mut self,
+        ui: &egui::Ui,
+        view: &View,
+        s: &Snapshot,
+        st: &Shared,
+        rows: &[(u32, Rect)],
+    ) {
         self.marquee(ui, view, s, rows);
+        // A clip drag's whole life is decided here, every frame: it ends on
+        // any release (the clip may have scrolled out of view, where its
+        // own widget no longer exists), and it is dropped on Escape or when
+        // its clip was deleted or changed underneath it (undo, the API) —
+        // never applied from a stale copy.
+        if let Some(ClipInteraction::Drag(d)) = &self.interaction {
+            let current = s.tracks.iter().flat_map(|t| t.clips.iter()).find(|c| c.id == d.clip.id);
+            if ui.input(|i| i.key_pressed(egui::Key::Escape)) || current != Some(&d.clip) {
+                self.interaction = None;
+                return;
+            }
+            if ui.input(|i| i.pointer.any_released()) {
+                self.release(ui, view, s, st, rows);
+                return;
+            }
+        }
         let (Some(ClipInteraction::Drag(d)), Some(p)) =
             (&self.interaction, ui.ctx().pointer_latest_pos())
         else {

@@ -792,6 +792,10 @@ pub struct Session {
     /// Controller knobs mapped to plugin parameters.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub knobs: Vec<Knob>,
+    /// ARA plug-ins' saved state (Melodyne's edits), by the archive id
+    /// the plug-in wrote it under (see `ara`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub ara: BTreeMap<String, SharedVec<u8>>,
 }
 
 /// A controller knob mapped to a plugin parameter: control change `cc`
@@ -845,6 +849,7 @@ impl Default for Session {
             main_strip: Default::default(),
             tracks: Tracks::default(),
             knobs: Vec::new(),
+            ara: BTreeMap::new(),
         }
     }
 }

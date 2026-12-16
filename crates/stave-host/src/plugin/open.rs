@@ -23,6 +23,7 @@ use super::loaded::{ControllerKind, HostStats, Io, LoadedPlugin, PluginInfo};
 use super::module::{EntryPoints, Module};
 use super::trace::LoadTrace;
 use super::transport::Transport;
+use super::ara::BindHook;
 use super::HostError;
 use crate::config::HostConfig;
 use crate::instance::Layout;
@@ -57,11 +58,34 @@ impl LoadedPlugin {
         Self::open_outputs(bundle, config, Some(buses), Some(cid))
     }
 
+    /// Open `bundle` (one class of it by `cid`, the first `buses` outputs
+    /// as stereo pairs) offering the component to `bind` if it speaks
+    /// ARA 2: the hook binds it to a document before it is activated.
+    pub fn open_ara(
+        bundle: &Path,
+        config: HostConfig,
+        buses: Option<usize>,
+        cid: Option<Tuid>,
+        bind: BindHook<'_>,
+    ) -> Result<Self, HostError> {
+        Self::open_with(bundle, config, buses, cid, Some(bind))
+    }
+
     fn open_outputs(
         bundle: &Path,
         config: HostConfig,
         buses: Option<usize>,
         cid: Option<Tuid>,
+    ) -> Result<Self, HostError> {
+        Self::open_with(bundle, config, buses, cid, None)
+    }
+
+    fn open_with(
+        bundle: &Path,
+        config: HostConfig,
+        buses: Option<usize>,
+        cid: Option<Tuid>,
+        bind: Option<BindHook<'_>>,
     ) -> Result<Self, HostError> {
         let mut trace = LoadTrace::new();
         let module = trace.step(
@@ -75,6 +99,7 @@ impl LoadedPlugin {
             config,
             buses,
             cid,
+            bind,
             trace,
         )
     }
@@ -87,7 +112,7 @@ impl LoadedPlugin {
             || Module::from_entry_points(entry),
             |_| "static entry points".into(),
         )?;
-        build(module, None, config, None, None, trace)
+        build(module, None, config, None, None, None, trace)
     }
 }
 
@@ -97,6 +122,7 @@ fn build(
     config: HostConfig,
     output_count: Option<usize>,
     class_cid: Option<Tuid>,
+    bind: Option<BindHook<'_>>,
     mut trace: LoadTrace,
 ) -> Result<LoadedPlugin, HostError> {
     let factory = trace.step(
@@ -160,16 +186,6 @@ fn build(
         |_| String::new(),
     )?;
 
-    let (controller, connection) = match single_object {
-        Some(c) => (Some(Controller::new(Ownership::Shared(c))), None),
-        None => separate_controller(&factory, &component, &mut trace),
-    };
-    let controller_kind = match &controller {
-        None => ControllerKind::None,
-        Some(c) if c.is_separate() => ControllerKind::Separate,
-        Some(_) => ControllerKind::SingleObject,
-    };
-
     let buses = super::buses::activate(&component, &processor, output_count)?;
     let (inputs, outputs, event_inputs) = (buses.inputs, buses.output_channels, buses.event_inputs);
     trace.note(
@@ -189,6 +205,25 @@ fn build(
             )
         },
     )?;
+
+    // ARA binding: after setupProcessing (so the plug-in's analysis,
+    // which may start at once, never overlaps it) and before setActive,
+    // setState, the controller's component-state handshake (next), or an
+    // editor (ARAVST3.h's call order).
+    if let Some(hook) = bind {
+        let offered = super::ara::offer(&component, hook)?;
+        trace.note("ara", true, if offered { "bound" } else { "not offered" });
+    }
+
+    let (controller, connection) = match single_object {
+        Some(c) => (Some(Controller::new(Ownership::Shared(c))), None),
+        None => separate_controller(&factory, &component, &mut trace),
+    };
+    let controller_kind = match &controller {
+        None => ControllerKind::None,
+        Some(c) if c.is_separate() => ControllerKind::Separate,
+        Some(_) => ControllerKind::SingleObject,
+    };
 
     let telemetry = module.entry().telemetry_for.map_or(std::ptr::null(), |f| {
         // SAFETY: stave's exported lookup takes any interface pointer

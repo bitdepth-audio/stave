@@ -2,6 +2,7 @@
 
 use stave_host::config::HostConfig;
 use stave_host::opened::Opened;
+use stave_host::plugin::ara::BindHook;
 use stave_host::plugin::{HostError, LoadedPlugin};
 
 use crate::{Format, PluginId, PluginInfo};
@@ -28,6 +29,29 @@ pub fn open(info: &PluginInfo, config: HostConfig, buses: Option<usize>) -> Resu
         ),
         (PluginId::AudioUnit(codes), None) => open_au(codes, config),
         (_, Some(_)) => Err("Independent output buses require a VST3 plugin".into()),
+    }
+}
+
+/// As [`open`], offering a VST3's component to `bind` if it speaks ARA 2
+/// (other formats open as usual: ARA reaches them through VST3 only).
+pub fn open_ara(
+    info: &PluginInfo,
+    config: HostConfig,
+    buses: Option<usize>,
+    bind: BindHook<'_>,
+) -> Result<Opened, String> {
+    let vst3 = |opened: Result<LoadedPlugin, HostError>| match opened {
+        Ok(plugin) => Ok(Opened::Plugin(Box::new(plugin))),
+        Err(e) => Err(chain(&e)),
+    };
+    match &info.id {
+        PluginId::Bundle(path) if info.format == Format::Vst3 => {
+            vst3(LoadedPlugin::open_ara(path, config, buses, None, bind))
+        }
+        PluginId::Vst3Class(path, class) => {
+            vst3(LoadedPlugin::open_ara(path, config, buses, Some(class.0), bind))
+        }
+        _ => open(info, config, buses),
     }
 }
 

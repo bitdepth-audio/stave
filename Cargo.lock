@@ -460,6 +460,7 @@ dependencies = [
  "serde_json",
  "stave-dsp",
  "stave-host",
+ "stave-machine",
  "stave-measure",
  "stave-tilt-vst3",
  "stave-wav",
@@ -3309,6 +3310,13 @@ name = "stave-alloc-count"
 version = "0.5.0"
 
 [[package]]
+name = "stave-ara-sys"
+version = "0.5.0"
+dependencies = [
+ "stave-vst3-sys",
+]
+
+[[package]]
 name = "stave-au"
 version = "0.5.0"
 dependencies = [
@@ -3444,6 +3452,7 @@ dependencies = [
  "libc",
  "serde",
  "serde_json",
+ "stave-ara-sys",
  "stave-au-sys",
  "stave-core",
  "stave-dsp",
@@ -3456,6 +3465,10 @@ dependencies = [
  "stave-wav",
  "thiserror 2.0.18",
 ]
+
+[[package]]
+name = "stave-machine"
+version = "0.5.0"
 
 [[package]]
 name = "stave-macros"

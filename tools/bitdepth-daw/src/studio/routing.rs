@@ -106,8 +106,7 @@ impl Studio {
             .get()
             .ok_or("Instrument output setup requires the DAW thread")?;
         let loaded = host
-            .loaded
-            .get_mut(&uid)
+            .plugin_mut(uid)
             .ok_or("The instrument must be loaded before changing its outputs")?;
         if !loaded.control.is_instrument()
             || (split && loaded.labels.output_buses.len() < DRUMS.len())
@@ -211,7 +210,7 @@ impl Studio {
                 .filter(|t| t.kind == Kind::Midi)
                 .filter_map(|t| t.inserts.first())
             {
-                let Some(p) = host.loaded.get_mut(&ins.uid) else {
+                let Some(p) = host.plugin_mut(ins.uid) else {
                     continue;
                 };
                 if p.stereo_outputs != ins.stereo_outputs {
@@ -239,7 +238,7 @@ impl Studio {
         let mut result = result;
         if result.is_err() {
             for (uid, previous) in changed.into_iter().rev() {
-                let p = host.loaded.get_mut(&uid).unwrap();
+                let p = host.plugin_mut(uid).unwrap();
                 // SAFETY: the audio engine is still exclusively lent here.
                 match unsafe { p.control.reconfigure_stereo_outputs(usize::from(previous)) } {
                     Ok(()) => p.stereo_outputs = previous,

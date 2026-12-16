@@ -25,6 +25,7 @@ mod inserts;
 mod io;
 mod live_midi;
 mod midi;
+pub mod notice;
 pub mod perf;
 mod plugin_view;
 mod project;
@@ -41,7 +42,9 @@ mod sends_test;
 mod tempo_cost;
 mod train;
 
-pub use activity::Activity;
+pub use activity::{Activity, ActivityConflict, ActivityEffect, ActivityEvent, ActivityMachine};
+use stave_machine::Machine;
+use notice::{Domain, Level};
 pub use amp::{has_replica, model_folders, model_listing, play_amp, set_model_folders, AmpTarget};
 pub use automation::*;
 pub use capture::{cancel_capture, capture_state, start_capture, CaptureKind, CaptureState};
@@ -147,7 +150,8 @@ pub struct Studio {
     rig: Option<Rig>,
     /// The last render (export, bounce or freeze), running or finished.
     job: Option<Arc<crate::export::Job>>,
-    error: Option<String>,
+    /// What the user is told, one notice per domain (see notice.rs).
+    notices: notice::Notices,
     /// Unsaved changes, the recovery journal, project work for the main thread.
     project: project::Project,
     /// Why launching could not open what it meant to (an unreadable
@@ -160,6 +164,9 @@ pub struct Studio {
     /// Inserts to reload at the next main-thread poll, each from a bundle
     /// (a development build) or from its installed plugin.
     reloads: Vec<(u32, Option<PathBuf>)>,
+    /// The ARA documents as of the last main-thread poll, as JSON (the
+    /// API reads it from its own thread).
+    ara_status: String,
     /// What the edits since the last [`test_trace`] did.
     #[cfg(test)]
     trace: Trace,
@@ -276,6 +283,8 @@ pub struct Snapshot {
     pub io: IoSetup,
     pub scan: Option<ScanSummary>,
     pub error: Option<String>,
+    /// Every domain's notice (the API lists them).
+    pub notices: Vec<notice::Notice>,
     /// Loaded plugins' parameter names and presets (main thread only).
     pub plugins: Arc<crate::plugins::AllLabels>,
     /// Plugins safe mode keeps unloaded (they crashed the app loading).
@@ -317,21 +326,33 @@ impl Studio {
         &self.session.tracks
     }
 
-    /// The one place the activity changes (see [`Activity::can_become`]).
-    /// What an activity holds in the engine goes as it ends, whichever way
-    /// it ends: a capture's probe cannot outlive `Capturing`.
-    fn set_activity(&mut self, next: Activity) {
-        debug_assert!(
-            self.activity.can_become(next),
-            "{:?} cannot become {next:?}",
-            self.activity
-        );
-        let was = std::mem::replace(&mut self.activity, next);
-        match was {
-            Activity::Capturing => self.release_probe(),
-            Activity::Idle | Activity::Playing | Activity::Recording | Activity::Rendering => {}
+    /// Whether `event` would be accepted now (pure; nothing changes).
+    pub(super) fn check(&self, event: ActivityEvent) -> Result<(), ActivityConflict> {
+        <ActivityMachine as Machine>::step(&self.activity, &event).map(|_| ())
+    }
+
+    /// The one place the activity changes: the machine decides, its
+    /// effects run here (stop playback first, release a capture's probe),
+    /// then the new activity is kept.
+    pub(super) fn apply(&mut self, event: ActivityEvent) -> Result<(), ActivityConflict> {
+        let step = <ActivityMachine as Machine>::step(&self.activity, &event)?;
+        for effect in &step.effects {
+            match effect {
+                ActivityEffect::Halt => self.halt(),
+                ActivityEffect::ReleaseProbe => self.release_probe(),
+            }
         }
+        self.activity = step.next;
         self.notify();
+        Ok(())
+    }
+
+    /// Apply an event the caller has already checked; a refusal (a bug)
+    /// is reported, not panicked on.
+    pub(super) fn apply_checked(&mut self, event: ActivityEvent) {
+        if let Err(c) = self.apply(event) {
+            self.notices.fail(Domain::Transport, c.to_string());
+        }
     }
 
     /// A studio with an empty session in `dir` and no device.
@@ -366,12 +387,13 @@ impl Studio {
             scan: None,
             rig: None,
             job: None,
-            error: None,
+            notices: notice::Notices::default(),
             project: project::Project::default(),
             launch_problem: None,
             develop: Default::default(),
             builds: HashMap::new(),
             reloads: Vec::new(),
+            ara_status: "[]".into(),
             #[cfg(test)]
             trace: Trace::default(),
         }
@@ -419,9 +441,27 @@ impl Studio {
         match (self.plugins.get(), block) {
             (Some(host), Some((rate, max))) => {
                 let mut errors = Vec::new();
+                // ARA documents follow the session first, so an instance
+                // opened now binds to an up-to-date graph; one whose
+                // track's clips changed reopens (see ara/mod.rs).
+                let name = self.dir.file_name().map_or_else(
+                    || "Bloom".to_string(),
+                    |n| n.to_string_lossy().into_owned(),
+                );
+                let stale = host.ara.update(
+                    &self.session.tracks,
+                    &self.media,
+                    &self.session.transport,
+                    &self.session.ara,
+                    &name,
+                );
+                for uid in stale {
+                    host.unload(uid);
+                }
                 fresh = host.sync(&self.session.tracks, &self.catalog, rate, max, &mut errors);
+                host.ara.settle();
                 if let Some(e) = errors.pop() {
-                    self.error = Some(format!("could not load a plugin: {e}"));
+                    self.notices.fail(Domain::Plugin, format!("could not load a plugin: {e}"));
                 }
                 self.dirty.clear(DirtyFlags::PLUGINS);
             }
@@ -444,7 +484,9 @@ impl Studio {
             rig.set_tuner(self.strip_view);
             rig.low_latency = self.prefs.low_latency_monitoring;
             if let Err(e) = rig.rebuild(tracks, main_db, transport, media, &io, &mut fresh, None) {
-                self.error = Some(e);
+                self.notices.fail(Domain::Engine, e);
+            } else {
+                self.notices.clear(Domain::Engine);
             }
         }
     }
@@ -550,7 +592,7 @@ impl Studio {
                 Ok(m) => {
                     Arc::make_mut(&mut self.media).insert(f.clone(), m);
                 }
-                Err(e) => self.error = Some(format!("could not read a clip's audio: {e}")),
+                Err(e) => self.notices.fail(Domain::Media, format!("could not read a clip's audio: {e}")),
             }
         }
     }
@@ -641,7 +683,7 @@ impl Studio {
     /// Use the chosen devices: move the running engine there, or open one.
     fn open_device(&mut self) {
         if self.activity.is_rendering() {
-            self.error = Some("wait for the render to finish".into());
+            self.notices.fail(Domain::Device, "wait for the render to finish");
             return;
         }
         if !self.activity.is_idle() {
@@ -649,16 +691,16 @@ impl Studio {
         }
         if let Some(rig) = self.rig.as_mut() {
             if let Err(e) = rig.switch(&self.prefs.device) {
-                self.error = Some(format!("could not switch audio devices: {e}"));
+                self.notices.fail(Domain::Device, format!("could not switch audio devices: {e}"));
             } else if let Some(input_off) = rig.status().input_problem.clone() {
-                self.error = Some(input_off);
+                self.notices.raise(Domain::Device, Level::Warning, input_off);
             }
             self.rebuild();
             return;
         }
         match Rig::open(&self.prefs.device) {
             Ok(rig) => self.attach(rig),
-            Err(e) => self.error = Some(format!("could not open the audio device: {e}")),
+            Err(e) => self.notices.fail(Domain::Device, format!("could not open the audio device: {e}")),
         }
     }
 
@@ -666,7 +708,12 @@ impl Studio {
     fn attach(&mut self, rig: Rig) {
         self.notify();
         self.rig = Some(rig);
-        self.error = self.launch_problem.take();
+        // The device opened: its waiting notice goes; a problem from the
+        // launch itself is shown.
+        self.notices.clear(Domain::Device);
+        if let Some(p) = self.launch_problem.take() {
+            self.notices.fail(Domain::Project, p);
+        }
         self.load_media();
         self.sync_transport();
         self.rebuild();
@@ -674,7 +721,7 @@ impl Studio {
         if self.prefs.setup_pending {
             // First run on this rig: find what is plugged in, then set it up (see io.rs).
             if let Err(e) = self.begin_setup_scan() {
-                self.error = Some(e);
+                self.notices.fail(Domain::Device, e);
             }
         }
     }
@@ -742,7 +789,7 @@ impl Studio {
         let was_playing = self.activity.is_playing();
         match self.activity {
             Activity::Playing | Activity::Recording | Activity::Capturing => {
-                self.set_activity(Activity::Idle);
+                self.apply_checked(ActivityEvent::Stop);
             }
             // A render ends when its thread hands the rig back (see `resume`).
             Activity::Idle | Activity::Rendering => {}
@@ -775,10 +822,10 @@ impl Studio {
                     self.add_take(id, file, late);
                 }
                 if dropped > 0 {
-                    self.error = Some(format!("{dropped} samples were lost: the disk fell behind"));
+                    self.notices.raise(Domain::Recording, Level::Warning, format!("{dropped} samples were lost: the disk fell behind"));
                 }
             }
-            Err(e) => self.error = Some(e),
+            Err(e) => self.notices.fail(Domain::Recording, e),
         }
         self.rec_tracks.clear();
         self.save();
@@ -803,7 +850,7 @@ impl Studio {
         let m = match media::load(&self.dir, &file) {
             Ok(m) => m,
             Err(e) => {
-                self.error = Some(e);
+                self.notices.fail(Domain::Media, e);
                 return;
             }
         };
@@ -866,16 +913,65 @@ pub fn poll(st: &Shared) {
             }
         }
         if let Some(p) = s.rig.as_ref().and_then(|r| r.status().problem.clone()) {
-            s.error = Some(p);
+            s.notices.fail(Domain::Device, p);
         }
         s.rebuild();
         s.notify();
     }
     // A processor that crashed, or put out something that is not a number.
     if let Some(trouble) = s.rig.as_mut().and_then(Rig::engine_trouble) {
-        s.error = Some(trouble.text(&s.session.tracks));
+        let text = trouble.text(&s.session.tracks);
+        s.notices.fail(Domain::Engine, text);
         s.notify();
     }
+    // ARA plug-ins: their status for the API, and their transport buttons.
+    let (requests, status) = match s.plugins.get() {
+        Some(h) => (h.ara.requests(), serde_json::to_string(&h.ara.status()).ok()),
+        None => (Vec::new(), None),
+    };
+    if let Some(status) = status {
+        s.ara_status = status;
+    }
+    if requests.is_empty() {
+        return;
+    }
+    let (tempo, idle) = (s.session.transport.tempo, s.activity.is_idle());
+    drop(s);
+    for r in requests {
+        ara_request(st, r, tempo, idle);
+    }
+}
+
+/// Do what an ARA plug-in's UI asked of the transport (seconds become
+/// beats at `tempo`).
+fn ara_request(st: &Shared, r: crate::ara::Request, tempo: f64, idle: bool) {
+    use crate::ara::Request;
+    let beats = |s: f64| s * tempo / 60.0;
+    let result = match r {
+        Request::Play if idle => start_play(st),
+        Request::Play => Ok(()),
+        Request::Stop => {
+            stop(st);
+            Ok(())
+        }
+        Request::Locate(at) => {
+            set_start(st, beats(at));
+            Ok(())
+        }
+        Request::Cycle(start, len) => set_transport(st, |t| {
+            t.loop_start = beats(start);
+            t.loop_len = beats(len);
+        }),
+        Request::EnableCycle(on) => set_transport(st, |t| t.looping = on),
+    };
+    if let Err(e) = result {
+        eprintln!("ara: transport request {r:?}: {e}");
+    }
+}
+
+/// The ARA documents (plug-in, graph, analysis, bound instances), as JSON.
+pub fn ara_status(st: &Shared) -> String {
+    lock(st).ara_status.clone()
 }
 
 /// The loop region in seconds, when looping is on.
@@ -941,7 +1037,8 @@ pub fn snapshot(st: &Shared) -> Snapshot {
         overridden: s.automation_overridden(),
         io: s.io(),
         scan: s.scan.clone(),
-        error: s.error.clone(),
+        error: s.notices.current().map(|n| n.text.clone()),
+        notices: s.notices.all().to_vec(),
         plugins,
         blocked,
         latency,
@@ -985,9 +1082,7 @@ pub fn stop(st: &Shared) {
 
 pub fn start_play(st: &Shared) -> Result<(), String> {
     let mut s = lock(st);
-    if !s.activity.is_idle() {
-        return Err(format!("already {}", s.activity.as_str()));
-    }
+    s.check(ActivityEvent::Play).map_err(|c| c.reason.to_string())?;
     let start = s.session.transport.seconds(s.session.transport.start);
     let rig = s.rig()?;
     rig.locate(start);
@@ -996,8 +1091,8 @@ pub fn start_play(st: &Shared) -> Result<(), String> {
     if s.auto_input_armed() {
         s.rebuild();
     }
-    s.set_activity(Activity::Playing);
-    s.error = None;
+    s.apply_checked(ActivityEvent::Play);
+    s.notices.clear(Domain::Transport);
     Ok(())
 }
 
@@ -1011,9 +1106,7 @@ pub fn start_record(st: &Shared) -> Result<(), String> {
         s.halt();
         s.session.transport.start = here;
     }
-    if !s.activity.is_idle() {
-        return Err(format!("already {}", s.activity.as_str()));
-    }
+    s.check(ActivityEvent::Record).map_err(|c| c.reason.to_string())?;
     if s.session.tracks.is_empty() {
         s.add(Kind::Audio);
     }
@@ -1039,24 +1132,22 @@ pub fn start_record(st: &Shared) -> Result<(), String> {
     let rig = s.rig()?;
     rig.locate(start);
     rig.play();
-    s.set_activity(Activity::Recording);
-    s.error = None;
+    s.apply_checked(ActivityEvent::Record);
+    s.notices.clear(Domain::Transport);
+    s.notices.clear(Domain::Recording);
     Ok(())
 }
 
 fn set_device(st: &Shared, f: impl FnOnce(&mut crate::prefs::DeviceChoice)) -> Result<(), String> {
     let mut s = lock(st);
     f(&mut s.prefs.device);
-    s.error = None;
+    s.notices.clear(Domain::Device);
     if let Err(e) = s.prefs.save() {
-        s.error = Some(e);
+        s.notices.fail(Domain::Device, e);
     }
     s.open_device();
     s.notify();
-    match &s.error {
-        Some(e) => Err(e.clone()),
-        None => Ok(()),
-    }
+    s.notices.error_in(Domain::Device).map_or(Ok(()), |e| Err(e.to_string()))
 }
 /// This Mac's settings as they stand.
 pub fn settings(st: &Shared) -> Prefs {
@@ -1075,14 +1166,16 @@ pub fn replace_settings(st: &Shared, new: Prefs) -> Result<(), String> {
     let device_changed = s.prefs.device != new.device;
     s.prefs.take_settings(new);
     s.prefs.save()?;
-    s.error = None;
+    s.notices.clear(Domain::Device);
+    s.notices.clear(Domain::Engine);
     if device_changed {
         s.open_device();
     } else {
         s.rebuild();
     }
     s.notify();
-    s.error.clone().map_or(Ok(()), Err)
+    let failed = s.notices.error_in(Domain::Device).or(s.notices.error_in(Domain::Engine));
+    failed.map_or(Ok(()), |e| Err(e.to_string()))
 }
 
 /// Empty Open Recent (the open project stays first, so it still reopens at launch).
@@ -1358,7 +1451,7 @@ pub fn load(buffer_frames: Option<u32>, project: Option<PathBuf>) -> Result<Shar
         s.add(Kind::Return);
         s.selected = None;
         if let Err(e) = s.save_project() {
-            s.error = Some(e);
+            s.notices.fail(Domain::Project, e);
         }
     }
     // Opening a set is not an undo step.
@@ -1393,7 +1486,7 @@ const OPEN_FAILED_HINT: &str = if cfg!(target_os = "macos") {
 /// input (which cannot run at the output's rate), the window says so.
 #[cfg(not(target_arch = "wasm32"))]
 fn open_in_background(st: Shared, choice: crate::prefs::DeviceChoice) -> Result<(), String> {
-    lock(&st).error = Some(WAITING_FOR_DEVICE.into());
+    lock(&st).notices.raise(Domain::Device, Level::Status, WAITING_FOR_DEVICE);
     std::thread::Builder::new()
         .name("bitdepth-open-device".into())
         .spawn(move || loop {
@@ -1406,9 +1499,8 @@ fn open_in_background(st: Shared, choice: crate::prefs::DeviceChoice) -> Result<
                 Ok(rig) => {
                     let input_off = rig.status().input_problem.clone();
                     s.attach(rig);
-                    // A problem from the launch itself is shown first.
-                    if s.error.is_none() && input_off.is_some() {
-                        s.error = input_off;
+                    if let Some(off) = input_off {
+                        s.notices.raise(Domain::Device, Level::Warning, off);
                         s.notify();
                     }
                     return;
@@ -1416,8 +1508,8 @@ fn open_in_background(st: Shared, choice: crate::prefs::DeviceChoice) -> Result<
                 Err(e) => {
                     let message =
                         format!("could not open the audio device, retrying: {e}{OPEN_FAILED_HINT}");
-                    if s.error.as_ref() != Some(&message) {
-                        s.error = Some(message);
+                    if s.notices.error_in(Domain::Device) != Some(message.as_str()) {
+                        s.notices.fail(Domain::Device, message);
                         s.notify();
                     }
                 }

@@ -370,6 +370,11 @@ impl Offer {
         Offer { report }
     }
 
+    /// Whether a report waits to be offered.
+    pub fn pending(&self) -> bool {
+        self.report.is_some()
+    }
+
     /// Ask; returns an error to show if revealing the report failed.
     pub fn show(&mut self, ctx: &egui::Context) -> Option<String> {
         let path = self.report.clone()?;

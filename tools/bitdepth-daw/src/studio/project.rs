@@ -59,6 +59,10 @@ pub struct Project {
     journal: recovery::Journal,
     /// Each plugin's state as last read, by insert uid (a change is unsaved work).
     seen: HashMap<u32, crate::session::SharedVec<u8>>,
+    /// Inserts read at least once since the project opened. The first
+    /// read is a baseline, not an edit: a plugin hands back what it was
+    /// given rounded or quantized, which made an untouched project dirty.
+    read: std::collections::HashSet<u32>,
     /// A crashed run's unsaved work, waiting for an answer.
     offer: Option<Session>,
     queue: Vec<(Op, mpsc::Sender<Result<(), String>>)>,
@@ -79,7 +83,26 @@ impl Studio {
     /// The session as a project file, with each plugin's current state.
     fn file(&mut self) -> Session {
         self.capture_plugins();
+        self.capture_ara(true);
         self.session.clone()
+    }
+
+    /// Read ARA plug-ins' archives (their edits) into the session: every
+    /// document's with `all`, else those whose plug-in reported a change.
+    /// True when an archive changed.
+    pub(super) fn capture_ara(&mut self, all: bool) -> bool {
+        let Some(host) = self.plugins.get() else {
+            return false;
+        };
+        let mut changed = false;
+        for (id, bytes) in host.ara.capture(all) {
+            let same = self.session.ara.get(&id).is_some_and(|b| b.as_slice() == bytes.as_slice());
+            if !same {
+                self.session.ara.insert(id, bytes.into());
+                changed = true;
+            }
+        }
+        changed
     }
 
     /// Read each plugin's state into its insert (main thread only);
@@ -92,10 +115,11 @@ impl Studio {
         for ti in 0..self.session.tracks.len() {
             for ii in 0..self.session.tracks[ti].inserts.len() {
                 let current = &self.session.tracks[ti].inserts[ii];
-                let Some(plugin) = host.loaded.get_mut(&current.uid) else {
+                let Some(plugin) = host.plugin_mut(current.uid) else {
                     continue;
                 };
                 let mut captured = current.clone();
+                let baseline = self.project.read.insert(current.uid);
                 if plugin.capture(&mut captured) {
                     let previous = self
                         .project
@@ -106,7 +130,7 @@ impl Studio {
                     });
                 }
                 let values_changed = current.values != captured.values;
-                changed |= values_changed;
+                changed |= values_changed && !baseline;
                 if !current.state.same_version(&captured.state) || values_changed {
                     self.session.tracks[ti].inserts[ii] = captured;
                 }
@@ -135,6 +159,9 @@ impl Studio {
         }
         self.session.tracks.clear();
         self.rebuild();
+        if let Some(host) = self.plugins.get() {
+            host.ara.close();
+        }
         // Leaving a project throws its unsaved work away (the window asked first).
         recovery::clear(&self.dir);
         self.dir = dir;
@@ -144,7 +171,7 @@ impl Studio {
         self.rec_tracks.clear();
         self.touches.clear();
         self.presets.clear();
-        self.error = None;
+        self.notices.new_project();
         self.project = Project::default();
         self.load_media();
         self.sync_transport();
@@ -160,7 +187,7 @@ impl Studio {
         self.prefs.recent.insert(0, dir);
         self.prefs.recent.truncate(RECENT);
         if let Err(e) = self.prefs.save() {
-            self.error = Some(e);
+            self.notices.fail(super::notice::Domain::Project, e);
         }
     }
 
@@ -271,9 +298,9 @@ impl Studio {
                     return Err("The project or its edit history changed before undo".into());
                 }
                 self.step(back).map(|_| ()).ok_or_else(|| {
-                    self.error
-                        .clone()
-                        .unwrap_or_else(|| "Could not restore output layout".into())
+                    self.notices
+                        .error_in(super::notice::Domain::Edit)
+                        .map_or_else(|| "Could not restore output layout".into(), str::to_string)
                 })
             }
             Op::InstrumentOutputs {
@@ -309,12 +336,13 @@ impl Studio {
         if !self.project.journal.ready() {
             return;
         }
-        if self.capture_plugins() {
+        let ara = self.capture_ara(false);
+        if self.capture_plugins() || ara {
             self.project.dirty = true;
             self.notify();
         }
         if let Some(e) = recovery::take_failure() {
-            self.error = Some(format!("could not write the recovery journal: {e}"));
+            self.notices.fail(super::notice::Domain::Project, format!("could not write the recovery journal: {e}"));
         }
         if self.project.dirty
             && !recovery::write_in_background(self.dir.clone(), self.session.clone())
@@ -463,13 +491,17 @@ pub fn set_preview_level(st: &Shared, db: f32) -> Result<(), String> {
 pub fn close(st: &Shared, asked: bool) {
     let mut s = crate::studio::lock(st);
     s.halt();
-    let dirty = s.capture_plugins() || s.project.dirty;
+    // ARA plug-ins' edits (Melodyne's) are part of the unsaved work.
+    let ara = s.capture_ara(false);
+    let dirty = s.capture_plugins() || ara || s.project.dirty;
     if asked || !dirty {
         recovery::clear(&s.dir);
         recovery::unmark(&recovery::marker());
     } else {
         let f = s.session.clone();
-        if let Err(e) = recovery::write(&s.dir, &f) {
+        // Nothing can be shown any more: the work goes to the support
+        // folder if the project's disk will not take it.
+        if let Err(e) = recovery::write_or_fallback(&s.dir, &crate::projects::support(), &f) {
             eprintln!("could not write the recovery journal: {e}");
         }
     }

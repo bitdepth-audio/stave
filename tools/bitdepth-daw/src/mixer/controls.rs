@@ -248,6 +248,28 @@ pub fn p_line(p: &Painter, pts: Vec<egui::Pos2>, s: Stroke) {
     p.add(Shape::line(pts, s));
 }
 
+/// The dB marks a meter `height` px tall labels, with labels `label` px
+/// tall: as many of 0, 60, 24, 12, 48, 36 (in that order of importance)
+/// as fit without two labels touching, top to bottom. A short meter
+/// shows fewer numbers rather than numbers on top of each other.
+pub fn scale_marks(height: f32, label: f32) -> Vec<i32> {
+    const PRIORITY: [i32; 6] = [0, -60, -24, -12, -48, -36];
+    let gap = label + 2.0;
+    let y = |m: i32| (1.0 - frac(m as f32)) * height;
+    let mut kept: Vec<i32> = Vec::new();
+    for m in PRIORITY {
+        if kept.iter().all(|&k| (y(k) - y(m)).abs() >= gap) {
+            kept.push(m);
+        }
+    }
+    // Too short for even two labels apart: just the top one, if it fits.
+    if height < label {
+        kept.clear();
+    }
+    kept.sort_unstable_by(|a, b| b.cmp(a));
+    kept
+}
+
 /// Meter, dB scale and fader arrow. Drag anywhere on it to set the
 /// volume; double-click for 0 dB. `dotted`: a MIDI track (no audio yet).
 pub fn fader(ui: &mut egui::Ui, rect: Rect, level_db: f32, db: &mut f32, dotted: bool) -> bool {
@@ -293,7 +315,7 @@ pub fn fader(ui: &mut egui::Ui, rect: Rect, level_db: f32, db: &mut f32, dotted:
             );
         }
     }
-    for mark in [0, -12, -24, -36, -48, -60] {
+    for mark in scale_marks(track.height(), MARK) {
         let y = y_of(frac(mark as f32));
         p.text(
             pos2(track.right() + 6.0, y),
@@ -316,4 +338,26 @@ pub fn fader(ui: &mut egui::Ui, rect: Rect, level_db: f32, db: &mut f32, dotted:
         ));
     }
     changed
+}
+
+#[cfg(test)]
+mod scale_tests {
+    use super::*;
+
+    /// At every height, the labels drawn never overlap, run top to bottom,
+    /// and a tall meter shows all six.
+    #[test]
+    fn meter_labels_never_collide_at_any_height() {
+        for h in 0..=600 {
+            let h = h as f32;
+            let marks = scale_marks(h, MARK);
+            let ys: Vec<f32> = marks.iter().map(|&m| (1.0 - frac(m as f32)) * h).collect();
+            for w in ys.windows(2) {
+                assert!(w[1] - w[0] >= MARK + 2.0 - 1e-3, "h={h}: {marks:?} at {ys:?}");
+            }
+            assert!(marks.windows(2).all(|w| w[0] > w[1]), "h={h}: not top to bottom");
+        }
+        assert_eq!(scale_marks(400.0, MARK), vec![0, -12, -24, -36, -48, -60]);
+        assert!(scale_marks(5.0, MARK).is_empty());
+    }
 }

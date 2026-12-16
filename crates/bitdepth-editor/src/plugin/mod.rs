@@ -90,6 +90,32 @@ impl Plugin {
         }
     }
 
+    /// Resize the editor to about `w` × `h` in the host's unit, if it can
+    /// resize; the size it took (within its own limits), else `None`.
+    pub fn resize_to(&self, w: f64, h: f64) -> Option<(f64, f64)> {
+        match self {
+            Plugin::Vst3(v) => v.resize_to(w, h),
+            Plugin::Clap(c) => c.resize_to(w, h),
+        }
+    }
+
+    /// The size the editor would take for about `w` × `h`; `None` when
+    /// it cannot resize.
+    pub fn constrain(&self, w: f64, h: f64) -> Option<(f64, f64)> {
+        match self {
+            Plugin::Vst3(v) => v.constrain(w, h),
+            Plugin::Clap(c) => c.constrain(w, h),
+        }
+    }
+
+    /// Resize to a size [`constrain`](Self::constrain) returned.
+    pub fn apply_size(&self, w: f64, h: f64) -> Option<(f64, f64)> {
+        match self {
+            Plugin::Vst3(v) => v.apply_size(w, h),
+            Plugin::Clap(c) => c.apply_size(w, h),
+        }
+    }
+
     /// Read the size again from the plugin (it may follow a scale or the
     /// parent it was attached to). False when it reports none.
     pub fn measure(&self) -> bool {

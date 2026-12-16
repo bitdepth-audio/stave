@@ -53,6 +53,7 @@ mod geometry;
 mod parent;
 mod plugin;
 mod surface;
+pub mod sizing;
 
 #[cfg(target_os = "macos")]
 mod macos;

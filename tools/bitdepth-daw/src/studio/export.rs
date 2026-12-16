@@ -20,8 +20,8 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use super::{Activity, Shared, Studio};
-use crate::export::{self, Job, Mixdown, Options, Outcome, Plan, Point, RenderKind, Take, Taps};
+use super::{ActivityEvent, Shared, Studio};
+use crate::export::{self, Job, Mixdown, Options, Outcome, Plan, Point, RenderError, RenderKind, Take, Taps};
 use crate::media;
 use crate::session::{Clip, Kind, Track};
 
@@ -84,12 +84,7 @@ impl Studio {
         then: Then,
     ) -> Result<Arc<Job>, String> {
         // Playback stops for a render; a take, a capture or another render does not.
-        match self.activity {
-            Activity::Idle | Activity::Playing => {}
-            busy @ (Activity::Recording | Activity::Capturing | Activity::Rendering) => {
-                return Err(format!("already {}", busy.as_str()));
-            }
-        }
+        self.check(ActivityEvent::Render).map_err(|c| c.reason.to_string())?;
         if self.scan.as_ref().is_some_and(|r| r.running) {
             return Err("wait for the connection scan to finish".into());
         }
@@ -133,12 +128,14 @@ impl Studio {
                 let recs = export::render::run(&mut engine, &taps.made, &latency, plan, &j);
                 media::stream::set_offline(false);
                 crate::studio::lock(&shared).resume(rig, engine);
-                let r = recs.and_then(|recs| finish(&shared, &dir, then, &taps, recs, rate));
-                if let Err(e) = &r {
-                    if e != "cancelled" {
-                        crate::studio::lock(&shared).error =
-                            Some(format!("{} failed: {e}", what.as_str()));
-                    }
+                let r = recs.and_then(|recs| {
+                    finish(&shared, &dir, then, &taps, recs, rate).map_err(RenderError::from)
+                });
+                // A cancel is the user's choice, not a failure to report.
+                if let Err(RenderError::Failed(e)) = &r {
+                    crate::studio::lock(&shared)
+                        .notices
+                        .fail(super::notice::Domain::Render, format!("{} failed: {e}", what.as_str()));
                 }
                 j.finish(r);
                 super::lock(&shared).notify();
@@ -179,8 +176,8 @@ impl Studio {
         rig.play();
         let latency: Vec<u32> = taps.made.iter().map(|t| rig.arrival(t.node)).collect();
         self.job = Some(job.clone());
-        self.set_activity(Activity::Rendering);
-        self.error = None;
+        self.apply_checked(ActivityEvent::Render);
+        self.notices.clear(super::notice::Domain::Render);
         if let Err(std::sync::mpsc::SendError(back)) = tx.send(Lent {
             rig,
             engine,
@@ -199,7 +196,7 @@ impl Studio {
     fn resume(&mut self, rig: crate::rig::Rig, engine: Box<bitdepth_engine::AudioEngine>) {
         self.rig = Some(rig);
         if self.activity.is_rendering() {
-            self.set_activity(Activity::Idle);
+            self.apply_checked(ActivityEvent::Finished);
         }
         self.notify();
         self.sync_transport();

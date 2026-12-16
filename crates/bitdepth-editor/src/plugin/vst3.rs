@@ -215,6 +215,57 @@ impl Vst3View {
     }
 }
 
+impl Vst3View {
+    /// Resize the view to about `w` × `h` (`canResize`, then
+    /// `checkSizeConstraint` and `onSize`), and keep the size it takes as
+    /// the editor's. `None` when the view cannot resize or refuses.
+    pub fn resize_to(&self, w: f64, h: f64) -> Option<(f64, f64)> {
+        let (cw, ch) = self.constrain(w, h)?;
+        self.apply_size(cw, ch)
+    }
+
+    /// The size the view would take for about `w` × `h` (`canResize`,
+    /// `checkSizeConstraint`), without resizing it. `None` when it cannot
+    /// resize.
+    pub fn constrain(&self, w: f64, h: f64) -> Option<(f64, f64)> {
+        // SAFETY: the live `IPlugView` this owns a reference to.
+        if unsafe { (self.view_vtbl().can_resize)(self.view) } != K_RESULT_TRUE {
+            return None;
+        }
+        let mut rect = ViewRect {
+            left: 0,
+            top: 0,
+            right: w.round().max(1.0) as i32,
+            bottom: h.round().max(1.0) as i32,
+        };
+        // SAFETY: as above; `rect` is a valid in/out param. The view may
+        // move the rect to the nearest size it allows.
+        unsafe { (self.view_vtbl().check_size_constraint)(self.view, &mut rect) };
+        let (cw, ch) = size_of(&rect);
+        if cw <= 0 || ch <= 0 {
+            return None;
+        }
+        Some((f64::from(cw), f64::from(ch)))
+    }
+
+    /// Resize the view to `w` × `h` (`onSize`), a size [`constrain`]
+    /// returned, and keep it as the editor's.
+    ///
+    /// [`constrain`]: Self::constrain
+    pub fn apply_size(&self, w: f64, h: f64) -> Option<(f64, f64)> {
+        let (cw, ch) = (w.round() as i32, h.round() as i32);
+        let mut rect = ViewRect { left: 0, top: 0, right: cw, bottom: ch };
+        // SAFETY: the live `IPlugView`; `rect` is a valid in/out param.
+        if unsafe { (self.view_vtbl().on_size)(self.view, &mut rect) } != K_RESULT_OK {
+            return None;
+        }
+        self.frame().store(cw, ch);
+        // Our own resize, not the plugin's: nothing for the app to take.
+        self.frame().resized.store(false, Ordering::Relaxed);
+        Some((f64::from(cw), f64::from(ch)))
+    }
+}
+
 impl Drop for Vst3View {
     fn drop(&mut self) {
         // SAFETY: the live view, controller and frame this owns one

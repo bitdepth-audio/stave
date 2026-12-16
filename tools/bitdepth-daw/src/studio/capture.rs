@@ -12,7 +12,7 @@ use std::sync::Arc;
 use bitdepth_capture::{device, ir, write_capture, Capture};
 use serde::Serialize;
 
-use super::{Activity, Shared, Studio};
+use super::{ActivityEvent, Shared, Studio};
 use crate::processors::ProbeStatus;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -93,7 +93,7 @@ impl Studio {
                 };
             }
             // The recording is in: the probe leaves the graph as capturing ends.
-            self.set_activity(Activity::Idle);
+            self.apply_checked(ActivityEvent::Stop);
             return;
         }
         let Some(done) = run.analysis.as_ref().and_then(|rx| rx.try_recv().ok()) else {
@@ -118,7 +118,7 @@ impl Studio {
         }
     }
 
-    /// Capturing ended (see `set_activity`): the probe leaves the rig and
+    /// Capturing ended (see `Studio::apply`): the probe leaves the rig and
     /// the graph, and a run still waiting for its recording goes with it
     /// (one being analysed stays until its result is in).
     pub(super) fn release_probe(&mut self) {
@@ -222,8 +222,11 @@ pub fn start_capture(
     name: &str,
 ) -> Result<(), String> {
     let mut s = crate::studio::lock(st);
-    if !s.activity.is_idle() || s.capture.is_some() {
-        return Err("stop playback (and any capture) first".into());
+    if let Err(c) = s.check(ActivityEvent::Capture) {
+        return Err(format!("stop first: {}", c.reason));
+    }
+    if s.capture.is_some() {
+        return Err("a capture is still finishing".into());
     }
     if !(-60.0..=0.0).contains(&level_db) {
         return Err("send level must be between -60 and 0 dBFS".into());
@@ -259,7 +262,7 @@ pub fn start_capture(
         analysis: None,
     });
     s.capture_state = CaptureState::default();
-    s.set_activity(Activity::Capturing);
+    s.apply_checked(ActivityEvent::Capture);
     s.rebuild();
     Ok(())
 }
@@ -268,7 +271,7 @@ pub fn start_capture(
 pub fn cancel_capture(st: &Shared) {
     let mut s = crate::studio::lock(st);
     if s.activity.is_capturing() {
-        s.set_activity(Activity::Idle);
+        s.apply_checked(ActivityEvent::Stop);
     } else if s.capture.take().is_some() {
         // Its recording is being analysed: the result is dropped.
         s.notify();
@@ -296,7 +299,7 @@ pub fn start_capture(
 mod tests {
     use super::*;
     use crate::prefs::IoSetup;
-    use crate::studio::{lock, start_play, stop, test_shared};
+    use crate::studio::{lock, start_play, stop, test_shared, Activity};
 
     /// A studio on a rig without a hardware stream, with a capture playing.
     fn capturing() -> Shared {
@@ -326,7 +329,7 @@ mod tests {
             ("cancel", cancel_capture),
             ("a halt (a device or project change)", |st| lock(st).halt()),
             ("the activity ending", |st| {
-                lock(st).set_activity(Activity::Idle);
+                lock(st).apply_checked(ActivityEvent::Stop);
             }),
         ];
         for (route, end) in routes {
@@ -356,7 +359,7 @@ mod tests {
         stop(&st);
         start_play(&st).unwrap();
         let refused = start_capture(&st, CaptureKind::Ir, "L + R", "Return", -12.0, "late");
-        assert_eq!(refused, Err("stop playback (and any capture) first".into()));
+        assert_eq!(refused, Err("stop first: already playing".into()));
         assert!(!lock(&st).rig.as_ref().unwrap().probing());
     }
 }

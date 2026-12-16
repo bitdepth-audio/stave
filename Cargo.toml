@@ -10,6 +10,8 @@ exclude = ["tools/bloom-web"]
 members = [
     "crates/stave",
     "crates/stave-alloc-count",
+    "crates/stave-ara-sys",
+    "crates/stave-machine",
     "crates/stave-au",
     "crates/stave-au-sys",
     "crates/stave-clap",
@@ -102,6 +104,8 @@ stave-au = { path = "crates/stave-au" }
 stave-au-sys = { path = "crates/stave-au-sys" }
 stave-vst3 = { path = "crates/stave-vst3" }
 stave-vst3-sys = { path = "crates/stave-vst3-sys" }
+stave-ara-sys = { path = "crates/stave-ara-sys" }
+stave-machine = { path = "crates/stave-machine" }
 stave-clap-sys = { path = "crates/stave-clap-sys" }
 stave-telemetry = { path = "crates/stave-telemetry" }
 stave-dsp = { path = "crates/stave-dsp" }

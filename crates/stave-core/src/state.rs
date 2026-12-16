@@ -92,6 +92,9 @@ pub struct LoadReport {
     pub unknown_sections: usize,
     /// Plugin version the chunk was written by.
     pub plugin_version: u32,
+    /// Params the chunk did not mention (written before they existed),
+    /// set to their defaults so a load never depends on what came before.
+    pub defaulted: usize,
 }
 
 /// Per-instance retention of chunk content this binary doesn't
@@ -254,17 +257,20 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// Parse a chunk and apply it: params into the table (with
-/// `migrations`), unknowns into `store`, the EXTRA payload returned
-/// for the plugin. On error the table is untouched — parsing completes
-/// BEFORE any application, so a corrupt chunk can't half-apply.
-pub fn load(
-    bytes: &[u8],
-    table: &dyn Params,
-    migrations: &Migrations,
-    store: &mut StateStore,
-) -> Result<(LoadReport, Vec<u8>), StateError> {
-    // ---- Parse phase (no side effects) ----
+/// A chunk read but not yet applied: [`parse`] then [`apply`] (or
+/// [`load`], both at once). Parsing has no side effects, so a caller can
+/// decide (claim the plugin's audio side, say) before anything changes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Parsed {
+    pub plugin_version: u32,
+    params: Vec<(u32, u64)>,
+    /// The plugin's own state (empty when it saved none).
+    pub extra: Vec<u8>,
+    unknown_sections: Vec<(u32, Vec<u8>)>,
+}
+
+/// Read a chunk without applying it.
+pub fn parse(bytes: &[u8]) -> Result<Parsed, StateError> {
     if bytes.len() < 12 {
         return Err(StateError::TooShort);
     }
@@ -314,6 +320,33 @@ pub fn load(
         }
     }
 
+    Ok(Parsed { plugin_version, params, extra, unknown_sections })
+}
+
+/// Parse a chunk and apply it: params into the table (with
+/// `migrations`), unknowns into `store`, the EXTRA payload returned
+/// for the plugin. On error the table is untouched — parsing completes
+/// BEFORE any application, so a corrupt chunk can't half-apply.
+pub fn load(
+    bytes: &[u8],
+    table: &dyn Params,
+    migrations: &Migrations,
+    store: &mut StateStore,
+) -> Result<(LoadReport, Vec<u8>), StateError> {
+    let parsed = parse(bytes)?;
+    Ok(apply(parsed, table, migrations, store))
+}
+
+/// Apply a parsed chunk: params into the table (with `migrations`; those
+/// it omits take their defaults), unknowns into `store`; returns the
+/// report and the plugin's extra state.
+pub fn apply(
+    parsed: Parsed,
+    table: &dyn Params,
+    migrations: &Migrations,
+    store: &mut StateStore,
+) -> (LoadReport, Vec<u8>) {
+    let Parsed { plugin_version, params, extra, unknown_sections } = parsed;
     // ---- Apply phase ----
     store.unknown_params.clear();
     store.unknown_sections = unknown_sections;
@@ -322,12 +355,14 @@ pub fn load(
         ..Default::default()
     };
     report.unknown_sections = store.unknown_sections.len();
+    let mut mentioned = Vec::with_capacity(params.len());
     for (raw_id, bits) in params {
         let (id, value) = migrations.apply(plugin_version, raw_id, f64::from_bits(bits));
         match table.by_id(ParamId(id)) {
             Some(p) => {
                 // Restored state must not fade in.
                 p.restore(value);
+                mentioned.push(id);
                 report.applied += 1;
             }
             None => {
@@ -336,7 +371,16 @@ pub fn load(
             }
         }
     }
-    Ok((report, extra))
+    // A param the chunk never mentions (added after it was written)
+    // takes its default: the result is the chunk's, whatever the
+    // instance held before.
+    for p in (0..table.count()).filter_map(|i| table.by_index(i)) {
+        if !mentioned.contains(&p.meta().id.0) {
+            p.restore(p.denormalize(p.default_normalized()));
+            report.defaulted += 1;
+        }
+    }
+    (report, extra)
 }
 
 #[cfg(test)]
@@ -384,6 +428,32 @@ mod tests {
         assert_eq!(extra, b"hello");
         assert_eq!(AnyParam::value(&b.0).to_bits(), 6.5f64.to_bits());
         assert_eq!(AnyParam::value(&b.1).to_bits(), 632.4553f64.to_bits());
+    }
+
+    /// A chunk written before a param existed loads to the same result
+    /// whatever the instance held: the missing param takes its default.
+    #[test]
+    fn a_param_missing_from_the_chunk_takes_its_default_not_the_old_value() {
+        struct T1(FloatParam);
+        impl Params for T1 {
+            fn count(&self) -> usize {
+                1
+            }
+            fn by_index(&self, i: usize) -> Option<&dyn crate::params::AnyParam> {
+                (i == 0).then_some(&self.0 as &dyn crate::params::AnyParam)
+            }
+        }
+        let old = T1(table().0);
+        (&old.0 as &dyn AnyParam).set_value(3.0);
+        let chunk = save(&old, 1, &[], &StateStore::default());
+
+        let now = table();
+        (&now.1 as &dyn AnyParam).set_value(80.0); // the user moved cutoff
+        let mut store = StateStore::default();
+        let (report, _) = load(&chunk, &now, &Migrations::default(), &mut store).unwrap();
+        assert_eq!((report.applied, report.defaulted), (1, 1));
+        assert_eq!(AnyParam::value(&now.0), 3.0);
+        assert!((AnyParam::value(&now.1) - 1200.0).abs() < 1e-6, "cutoff kept {}", AnyParam::value(&now.1));
     }
 
     #[test]

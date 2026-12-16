@@ -168,8 +168,7 @@ impl Studio {
                 continue;
             };
             if let Some(p) = host
-                .loaded
-                .get_mut(&uid)
+                .plugin_mut(uid)
                 .filter(|p| p.stereo_outputs == ins.stereo_outputs)
             {
                 let result = if full {
@@ -178,7 +177,7 @@ impl Studio {
                     p.restore_values(ins)
                 };
                 if let Err(e) = result {
-                    self.error = Some(format!("Could not restore {}: {e}", ins.name));
+                    self.notices.fail(super::notice::Domain::Plugin, format!("Could not restore {}: {e}", ins.name));
                 }
             }
         }
@@ -203,7 +202,7 @@ impl Studio {
         let policy = step.policy;
         if policy == RestorePolicy::OutputLayout {
             if let Err(e) = self.submit_output_layout(&step.state.tracks) {
-                self.error = Some(e);
+                self.notices.fail(super::notice::Domain::Edit, e);
                 if back {
                     self.history.undo.push(step);
                 } else {

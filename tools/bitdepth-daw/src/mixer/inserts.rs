@@ -112,12 +112,14 @@ impl Mixer {
             } else {
                 ins.name.clone()
             };
-            p.with_clip_rect(name_r).text(
+            widgets::text_fit(
+                &p.with_clip_rect(name_r),
                 name_r.left_center(),
                 Align2::LEFT_CENTER,
-                label,
+                &label,
                 sans(BODY),
                 ink,
+                name_r.width(),
             );
             if blocked {
                 let r = nr.clone().on_hover_text("This plugin crashed Bitdepth while loading, so safe mode keeps it off. Click to try loading it again.");

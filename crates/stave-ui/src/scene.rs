@@ -209,6 +209,9 @@ pub enum Op {
         size: f64,
         color: Color,
         font: Font,
+        /// The widest it may be drawn, points: a renderer elides it to fit
+        /// (with "…"), measuring in its own fonts. `None`: drawn whole.
+        fit: Option<f64>,
     },
     /// A raster picture drawn into the rect at `at` (its top-left,
     /// y-down) sized `w × h` — for pictures vectors cannot carry
@@ -359,6 +362,74 @@ impl Scene {
             size,
             color,
             font,
+            fit: None,
         });
+    }
+    /// One line of text, set in `font`, never wider than `max_w` points:
+    /// the renderer shortens it with "…" rather than letting it run over
+    /// its neighbours (see [`elide`]).
+    pub fn text_fit(
+        &mut self,
+        at: Pt,
+        text: impl Into<String>,
+        size: f64,
+        color: Color,
+        font: Font,
+        max_w: f64,
+    ) {
+        self.ops.push(Op::Text {
+            at,
+            text: text.into(),
+            size,
+            color,
+            font,
+            fit: Some(max_w.max(0.0)),
+        });
+    }
+}
+
+/// `text` shortened with "…" so `width` of it is at most `max_w` (whole
+/// when it fits, just "…" when no letter does, empty when not even that
+/// fits). `width` measures a string in the caller's font and size.
+pub fn elide(text: &str, max_w: f64, width: &dyn Fn(&str) -> f64) -> String {
+    if width(text) <= max_w {
+        return text.to_owned();
+    }
+    if width("…") > max_w {
+        return String::new();
+    }
+    let ends: Vec<usize> = text.char_indices().map(|(i, _)| i).skip(1).collect();
+    let (mut lo, mut hi) = (0usize, ends.len());
+    while lo < hi {
+        let mid = (lo + hi).div_ceil(2);
+        if width(&format!("{}…", text[..ends[mid - 1]].trim_end())) <= max_w {
+            lo = mid;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    if lo == 0 {
+        "…".to_owned()
+    } else {
+        format!("{}…", text[..ends[lo - 1]].trim_end())
+    }
+}
+
+#[cfg(test)]
+mod elide_tests {
+    use super::elide;
+
+    #[test]
+    fn elided_text_fits_its_width_and_keeps_what_it_can() {
+        let w = |s: &str| s.chars().count() as f64 * 6.0;
+        assert_eq!(elide("20.0 kHz", 100.0, &w), "20.0 kHz");
+        assert_eq!(elide("BYPASSED", 30.0, &w), "BYPA…");
+        assert_eq!(elide("BYPASSED", 3.0, &w), "");
+        assert_eq!(elide("BYPASSED", 6.0, &w), "…");
+        for max in 0..80 {
+            let e = elide("Lo shelf · 24 dB/oct", f64::from(max), &w);
+            assert!(w(&e) <= f64::from(max), "{e:?} wider than {max}");
+        }
+        assert_eq!(elide("Δ gain", 24.0, &w), "Δ g…");
     }
 }

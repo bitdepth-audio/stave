@@ -212,7 +212,7 @@ impl Arrange {
                     if t.kind != crate::session::Kind::Return {
                         rows.push((t.id, lane));
                         if (ui.is_rect_visible(row) || self.clips.dragging_track(t))
-                            && self.clips.lane(ui, lane, &view, t, s, st, &self.rows)
+                            && self.clips.lane(ui, lane, &view, t, s, st)
                         {
                             self.edit.blur();
                         }
@@ -265,7 +265,7 @@ impl Arrange {
                         }
                     });
                 });
-                self.clips.overlay(ui, &view, s, &rows);
+                self.clips.overlay(ui, &view, s, st, &rows);
                 self.rows = rows;
                 for a in acts {
                     match a {

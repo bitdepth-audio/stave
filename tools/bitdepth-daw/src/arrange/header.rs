@@ -192,8 +192,16 @@ pub fn track(
         name.text.clone_from(&t.name);
         name.was.clone_from(&t.name);
     }
+    // Not being edited: the name elided to fit (editing shows it whole).
+    let editing = child.ctx().memory(|m| m.has_focus(name_id(t.id)));
+    let mut shown = (!editing && name.text == name.was)
+        .then(|| crate::widgets::elide(child.ctx(), &name.text, &sans(NAME), name_r.width() - 2.0));
+    let buffer = match shown.as_mut() {
+        Some(s) => s,
+        None => &mut name.text,
+    };
     let edit = child.add(
-        egui::TextEdit::singleline(&mut name.text)
+        egui::TextEdit::singleline(buffer)
             .id(name_id(t.id))
             .frame(false)
             .font(sans(NAME))
@@ -283,12 +291,14 @@ pub fn track(
             pos2(fold.right() + 2.0, row + 10.0),
             pos2(left - 4.0, row + 24.0),
         );
-        p.with_clip_rect(at).text(
+        crate::widgets::text_fit(
+            &p.with_clip_rect(at),
             at.left_center(),
             Align2::LEFT_CENTER,
-            feed,
+            &feed,
             sans(SMALL),
             DIM,
+            at.width(),
         );
     }
 }

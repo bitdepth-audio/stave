@@ -8,6 +8,7 @@ use std::ffi::c_void;
 use stave_vst3_sys::FUnknown;
 
 use crate::plugin::{ClapGui, Plugin, Vst3View};
+use crate::sizing::{Effect, Outcome, Sizing};
 use crate::surface::{Embedding, Surface};
 use crate::{EditorError, Native, Rect};
 
@@ -32,6 +33,8 @@ pub struct Editor {
     natural: Cell<(f64, f64)>,
     /// A resize of the plugin's own the app has not taken yet.
     resized: Cell<bool>,
+    /// Whether it resizes to the space it is given (see [`crate::sizing`]).
+    sizing: Cell<Sizing>,
     /// What the last `place` set: an unchanged placement makes no native
     /// call.
     placed: Cell<Option<<Native as Surface>::Placement>>,
@@ -111,6 +114,7 @@ impl Editor {
             surface,
             natural: Cell::new((0.0, 0.0)),
             resized: Cell::new(false),
+            sizing: Cell::new(Sizing::Untried),
             placed: Cell::new(None),
         };
         // SAFETY: the surface's host container lives as long as the
@@ -135,6 +139,40 @@ impl Editor {
     pub fn size(&self) -> (f64, f64) {
         self.sync();
         self.natural.get()
+    }
+
+    /// Offer the editor `space` (points): one that resizes is resized to
+    /// it (within its own limits) once per change of space; one that does
+    /// not keeps its size, for the app to scale. Returns the size to lay
+    /// out around, as [`size`](Self::size) then does.
+    pub fn fit(&self, space: (f64, f64)) -> (f64, f64) {
+        self.sync();
+        let sizing = self.sizing.get();
+        if let Some(Effect::Resize(asked)) = sizing.want(space) {
+            // The container takes the new size first, then the plugin.
+            let took = self
+                .plugin
+                .constrain(f64::from(asked.0), f64::from(asked.1))
+                .and_then(|size| {
+                    self.surface.presize(size);
+                    self.placed.set(None);
+                    self.plugin.apply_size(size.0, size.1)
+                });
+            let outcome = match took {
+                Some(took) => Outcome::Took(took),
+                None => Outcome::Refused,
+            };
+            if let Outcome::Took(took) = outcome {
+                self.natural.set(took);
+            }
+            self.sizing.set(sizing.settle(asked, outcome));
+        }
+        self.natural.get()
+    }
+
+    /// How the editor sizes, as last learned.
+    pub fn sizing(&self) -> Sizing {
+        self.sizing.get()
     }
 
     /// The new size once after the plugin resized itself (VST3
@@ -194,6 +232,12 @@ impl Editor {
             self.placed.set(Some(placement));
         }
         self.plugin.set_shown(true);
+    }
+
+    /// Where the plugin's own view sits inside its container (macOS, y
+    /// up), for diagnosis.
+    pub fn child_frame(&self) -> Option<Rect> {
+        self.surface.child_frame()
     }
 
     /// The visible part of the editor on screen, from the primary

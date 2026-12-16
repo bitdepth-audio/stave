@@ -36,6 +36,9 @@ pub struct TopBar {
     pub draw: bool,
     pub follow: bool,
     cpu: Cpu,
+    /// The right group's width last frame (it is laid out after the
+    /// centre, which must keep clear of it).
+    right_w: f32,
 }
 
 impl Default for TopBar {
@@ -45,6 +48,7 @@ impl Default for TopBar {
             draw: false,
             follow: true,
             cpu: Cpu::new(),
+            right_w: 0.0,
         }
     }
 }
@@ -137,7 +141,14 @@ impl TopBar {
         }
 
         // Centre: position and transport.
-        let centre_rect = Rect::from_center_size(full.center(), Vec2::new(256.0, full.height()));
+        // Centred in the window, but pushed clear of the left group and of
+        // the right group (its width last frame) when the window is narrow.
+        const CENTRE_W: f32 = 256.0;
+        const CLEAR: f32 = 8.0;
+        let lo = left.min_rect().right() + CLEAR + CENTRE_W / 2.0;
+        let hi = full.right() - self.right_w - CLEAR - CENTRE_W / 2.0;
+        let cx = full.center().x.min(hi).max(lo);
+        let centre_rect = Rect::from_center_size(pos2(cx, full.center().y), Vec2::new(CENTRE_W, full.height()));
         let mut centre = ui.child_ui(centre_rect, Layout::left_to_right(Align::Center));
         let (bar, beat, six) = t.position(s.position);
         let (pos, _) = centre.allocate_exact_size(Vec2::new(90.0, H), Sense::hover());
@@ -249,6 +260,7 @@ impl TopBar {
         ) {
             fired.push(Run(Command::DrawMode));
         }
+        self.right_w = right.min_rect().width();
         (fired, err)
     }
 

@@ -193,6 +193,33 @@ impl Audio {
         }
     }
 
+    /// As [`read`](Self::read), keeping the open file and the byte scratch
+    /// in `file` and `scratch` between calls (a reader that seeks around
+    /// one file many times, such as an ARA plug-in's analysis).
+    pub fn read_kept(
+        &self,
+        file: &mut Option<File>,
+        scratch: &mut Vec<u8>,
+        from: u64,
+        out: &mut [&mut [f32]],
+    ) -> Result<(), String> {
+        match &self.samples {
+            Samples::Resident(_) => self.read(from, out),
+            Samples::Streamed(s) => {
+                if file.is_none() {
+                    *file = Some(
+                        File::open(&s.layout.path)
+                            .map_err(|e| format!("{}: {e}", s.layout.path.display()))?,
+                    );
+                }
+                let Some(f) = file.as_mut() else {
+                    return Err("no file".into());
+                };
+                s.layout.read_into(f, from, out, scratch)
+            }
+        }
+    }
+
     /// Every channel, whole (off the audio thread).
     pub fn to_channels(&self) -> Result<Vec<Vec<f32>>, String> {
         match &self.samples {

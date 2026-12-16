@@ -114,6 +114,15 @@ pub fn rule(p: &Painter, a: Pos2, b: Pos2) {
 }
 
 /// A peak as decibels (silence reads −120).
+/// The quietest level a meter draws (its scale's bottom mark): a peak
+/// below it draws nothing, so it never needs a frame.
+pub const METER_FLOOR_DB: f32 = -60.0;
+
+/// Whether a meter at `peak` (linear) draws anything.
+pub fn meter_visible(peak: f32) -> bool {
+    db(peak) > METER_FLOOR_DB
+}
+
 pub fn db(peak: f32) -> f32 {
     if peak > 0.0 {
         20.0 * peak.log10()
@@ -182,5 +191,74 @@ mod tests {
         assert_eq!(level_colour(-2.0, 0.0), AMBER);
         assert_eq!(level_colour(-2.0, -3.0), RED);
         assert_eq!(level_colour(-12.0, 0.0), TEAL);
+    }
+}
+
+/// `text` shortened with "…" so it is at most `max_w` wide in `font`
+/// (whole when it fits; just "…" when not even one letter does; empty
+/// when not even that fits). Names are elided, never sliced mid-letter
+/// by a clip.
+pub fn elide(ctx: &egui::Context, text: &str, font: &egui::FontId, max_w: f32) -> String {
+    let width = |s: &str| {
+        ctx.fonts(|f| f.layout_no_wrap(s.to_owned(), font.clone(), Color32::WHITE).size().x)
+    };
+    if width(text) <= max_w {
+        return text.to_owned();
+    }
+    if width("…") > max_w {
+        return String::new();
+    }
+    let ends: Vec<usize> = text.char_indices().map(|(i, _)| i).skip(1).collect();
+    // The longest prefix that still fits with the ellipsis (binary search).
+    let (mut lo, mut hi) = (0usize, ends.len());
+    while lo < hi {
+        let mid = (lo + hi).div_ceil(2);
+        let candidate = format!("{}…", text[..ends[mid - 1]].trim_end());
+        if width(&candidate) <= max_w {
+            lo = mid;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    if lo == 0 {
+        "…".to_owned()
+    } else {
+        format!("{}…", text[..ends[lo - 1]].trim_end())
+    }
+}
+
+/// Paint `text` at `pos` (aligned by `align`), elided to `max_w`.
+pub fn text_fit(
+    p: &Painter,
+    pos: Pos2,
+    align: egui::Align2,
+    text: &str,
+    font: egui::FontId,
+    color: Color32,
+    max_w: f32,
+) -> Rect {
+    let shown = elide(p.ctx(), text, &font, max_w);
+    p.text(pos, align, shown, font, color)
+}
+
+#[cfg(test)]
+mod elide_tests {
+    use super::*;
+
+    #[test]
+    fn elided_text_fits_and_keeps_what_it_can() {
+        let ctx = egui::Context::default();
+        let _ = ctx.run(Default::default(), |_| {});
+        let font = egui::FontId::proportional(12.0);
+        let long = "Lead vocal take 7 (comp, double-tracked)";
+        let w = |s: &str| ctx.fonts(|f| f.layout_no_wrap(s.to_owned(), font.clone(), Color32::WHITE).size().x);
+        assert_eq!(elide(&ctx, "Vox", &font, 200.0), "Vox");
+        for max in [0.0, 5.0, 20.0, 60.0, 100.0, 150.0, 400.0] {
+            let e = elide(&ctx, long, &font, max);
+            assert!(w(&e) <= max + 0.01, "{e:?} is wider than {max}");
+            assert!(e.is_empty() || e == long || e.ends_with('…'), "{e:?}");
+        }
+        assert!(elide(&ctx, long, &font, 100.0).starts_with("Lead"));
+        assert_eq!(elide(&ctx, "Ünïcødé names", &font, 30.0).chars().last(), Some('…'));
     }
 }
