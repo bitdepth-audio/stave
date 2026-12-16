@@ -48,6 +48,28 @@ fn process_does_not_allocate() {
                 channel: 0,
                 key: 60,
                 velocity: 1.0,
+                tuning: 0.5,
+                id: 1,
+            },
+        ),
+        Event::new(
+            5,
+            EventKind::NoteExpr {
+                id: 1,
+                channel: 0,
+                key: 60,
+                kind: bitdepth_engine::event::note_expr::PITCH,
+                value: -2.0,
+            },
+        ),
+        Event::new(
+            6,
+            EventKind::NoteExpr {
+                id: 1,
+                channel: 0,
+                key: 60,
+                kind: bitdepth_engine::event::note_expr::PRESSURE,
+                value: 0.7,
             },
         ),
         Event::new(
