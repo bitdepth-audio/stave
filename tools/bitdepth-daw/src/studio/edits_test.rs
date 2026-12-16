@@ -31,7 +31,8 @@ fn cc(cc: u8, value: f32) -> MidiIn {
             kind: crate::session::ExprKind::Cc(cc),
             value,
         },
-        age: 0.0,
+        source: 1,
+        time: 0,
     }
 }
 

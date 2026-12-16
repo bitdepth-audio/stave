@@ -25,6 +25,7 @@ mod inserts;
 mod io;
 mod live_midi;
 mod midi;
+mod midi_devices;
 pub mod notice;
 pub mod perf;
 mod plugin_view;
@@ -61,6 +62,7 @@ pub use inserts::*;
 pub use io::*;
 pub use live_midi::{knobs, midi_in, set_knob, set_knob_ranged, MidiIn, Msg};
 pub use midi::*;
+pub use midi_devices::{midi_mpe, set_midi_device, set_midi_input, set_midi_sources, MidiSource};
 pub use plugin_view::{plugin_view, set_plugin_param};
 pub use project::{close, import, library, request, set_library, set_preview_level, Op};
 pub use routing::{
@@ -176,6 +178,10 @@ pub struct Studio {
     ara_status: String,
     /// A message for the chat window from the API (see chat/inbox.rs).
     chat_inbox: crate::chat::inbox::Inbox,
+    /// The connected MIDI sources, from the delivery thread.
+    midi_sources: Vec<MidiSource>,
+    /// Live notes' ids (a controller's own, mapped to the DAW's).
+    live_ids: live_midi::LiveIds,
     /// What the edits since the last [`test_trace`] did.
     #[cfg(test)]
     trace: Trace,
@@ -307,6 +313,9 @@ pub struct Snapshot {
     /// Per-note expression an insert's plugin could not be sent (it
     /// takes no per-note input and no MIDI), by uid: shown on the insert.
     pub uncarried: HashMap<u32, u64>,
+    /// The connected MIDI sources and their settings.
+    pub midi_sources: Vec<MidiSource>,
+    pub midi_prefs: crate::midi_prefs::Midi,
     /// Changed since the project was last saved.
     pub dirty: bool,
     /// A crashed run left unsaved work to recover.
@@ -412,6 +421,8 @@ impl Studio {
             uncarried: HashMap::new(),
             ara_status: "[]".into(),
             chat_inbox: Default::default(),
+            midi_sources: Vec::new(),
+            live_ids: Default::default(),
             #[cfg(test)]
             trace: Trace::default(),
         }
@@ -485,11 +496,17 @@ impl Studio {
             }
             _ => self.dirty.mark(DirtyFlags::PLUGINS),
         }
+        let live_mpe = self.live_mpe();
         if let (Some(host), Some((rate, _))) = (self.plugins.get(), block) {
             // Freshly loaded plugins start with empty lanes: hand them their
             // envelopes (as they get their notes).
             host.publish(&self.session.tracks);
-            host.publish_notes(&self.session.tracks, self.session.transport.tempo, rate);
+            host.publish_notes(
+                &self.session.tracks,
+                self.session.transport.tempo,
+                rate,
+                live_mpe,
+            );
         }
         let (tracks, main_db, transport, media) = (
             &self.session.tracks,
@@ -1014,6 +1031,8 @@ pub fn snapshot(st: &Shared) -> Snapshot {
         blocked,
         latency,
         uncarried: s.uncarried.clone(),
+        midi_sources: s.midi_sources.clone(),
+        midi_prefs: s.prefs.midi.clone(),
         dirty: s.project.dirty,
         recovery: s.project.recovery_offered(),
         recent: s.prefs.recent.clone(),

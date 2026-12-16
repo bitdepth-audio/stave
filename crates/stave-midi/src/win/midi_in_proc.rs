@@ -1,5 +1,6 @@
 //! The WinMM input callback: decode the packed message, stamp it and
-//! deliver it.
+//! hand it to its source's reading (`crate::source_state`), which
+//! delivers it as the caller takes it.
 //!
 //! Runs on a thread of the driver's, one per device. It never
 //! allocates and never sleeps on a lock. It can spin: devices share the
@@ -12,8 +13,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use super::ffi::{Handle, MIM_DATA};
-use crate::parser::Parser;
+use crate::parser;
 use crate::port::{Deliver, Port};
+use crate::source_state::SourceState;
 
 /// Tries a callback makes for the port before it drops its message: a
 /// few milliseconds of spinning. The holder is another device's callback
@@ -24,15 +26,16 @@ const SPINS: u32 = 1 << 20;
 
 /// One open device's callback instance.
 pub(super) struct DeviceState {
-    id: u32,
+    /// Its source's reading, shared with the input's registry.
+    source: Arc<SourceState>,
     stamps: Stamps,
     port: Arc<Port<Deliver>>,
 }
 
 impl DeviceState {
-    pub(super) fn new(id: u32, port: Arc<Port<Deliver>>) -> Self {
+    pub(super) fn new(source: Arc<SourceState>, port: Arc<Port<Deliver>>) -> Self {
         Self {
-            id,
+            source,
             stamps: Stamps::default(),
             port,
         }
@@ -86,16 +89,7 @@ impl Stamps {
 /// status the parser skips.
 fn short_message(packed: u32) -> Option<[u8; 3]> {
     let [status, d1, d2, _] = packed.to_le_bytes();
-    let mut parser = Parser::default();
-    let mut message = None;
-    for byte in [status, d1, d2] {
-        // The first message is the word's; a one-byte message's unused
-        // data byte must not start a second under running status.
-        if message.is_none() {
-            parser.feed(byte, |m| message = Some(m));
-        }
-    }
-    message
+    parser::first([status, d1, d2])
 }
 
 /// `MidiInProc`: `instance` is a `DeviceState`. SysEx (`MIM_LONGDATA`)
@@ -120,8 +114,7 @@ pub(super) unsafe extern "system" fn midi_in_proc(
     if let Some(message) = short_message(packed as u32) {
         let time = device.stamps.at(ms as u32);
         device.port.with(SPINS, |deliver| {
-            deliver(device.id, time, message);
-            true
+            device.source.message(deliver, time, message)
         });
     }
 }
@@ -231,7 +224,7 @@ mod tests {
     fn the_callback_pushes_stamped_messages_from_its_device() {
         let (port, collected) = collect::port();
         let port = Arc::new(port);
-        let device = DeviceState::new(77, port.clone());
+        let device = DeviceState::new(Arc::new(SourceState::new(77, 0)), port.clone());
         device.started(9_000);
         let instance = &device as *const DeviceState as usize;
         let call = |msg, packed: u32, ms: usize| {
@@ -256,7 +249,7 @@ mod tests {
     fn a_callback_kept_from_the_ring_gives_its_message_up_and_counts_it() {
         let (port, collected) = collect::port();
         let port = Arc::new(port);
-        let device = DeviceState::new(77, port.clone());
+        let device = DeviceState::new(Arc::new(SourceState::new(77, 0)), port.clone());
         let instance = &device as *const DeviceState as usize;
         // Another device's callback holds the port for as long as this
         // one is willing to spin.
@@ -276,7 +269,7 @@ mod tests {
         let port = Arc::new(port);
         let threads: Vec<_> = (0..4u32)
             .map(|id| {
-                let device = DeviceState::new(id, port.clone());
+                let device = DeviceState::new(Arc::new(SourceState::new(id, 0)), port.clone());
                 std::thread::spawn(move || {
                     let instance = &device as *const DeviceState as usize;
                     for n in 0..EACH {

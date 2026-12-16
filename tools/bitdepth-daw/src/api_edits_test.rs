@@ -290,7 +290,8 @@ fn a_plugin_parameter_by_the_route_or_a_knob_is_unsaved_work_but_no_step() {
                 kind: crate::session::ExprKind::Cc(20),
                 value: 0.25,
             },
-            age: 0.0,
+            source: 1,
+            time: 0,
         }],
     );
     assert_eq!(test_trace(&st), "|1|");

@@ -122,6 +122,9 @@ pub struct Prefs {
     /// The chat window's providers and size (API keys are in the Keychain).
     #[serde(default)]
     pub chat: crate::chat::providers::ChatPrefs,
+    /// MIDI controllers: on/off and forced MPE, by name.
+    #[serde(default)]
+    pub midi: crate::midi_prefs::Midi,
     /// Where these settings were loaded from; settings that were not (a
     /// test's) are never saved over this Mac's.
     #[serde(skip)]

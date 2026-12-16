@@ -42,6 +42,8 @@ pub struct AudioEngine {
     pub(super) fault: Arc<FaultCell>,
     /// The transport position after the last callback, for the handle.
     pub(super) position: Arc<AtomicU64>,
+    /// Each device cycle's song frame and host time (see [`Self::process_at`]).
+    pub(super) clock: Arc<crate::clock::Clock>,
     pub(super) compile_env: Arc<SharedEnv>,
     stats: Arc<UtilHistogram>,
     collector: Option<Collector>,
@@ -82,6 +84,8 @@ impl AudioEngine {
             notes_off: false,
             fault,
             position,
+            // `Engine::new` shares it with the handle.
+            clock: Arc::default(),
             compile_env,
             stats,
             collector: Some(Collector::spawn(retired)),
@@ -113,6 +117,27 @@ impl AudioEngine {
             let period = frames as f64 / self.sample_rate;
             self.stats.record(start.elapsed().as_secs_f64() / period);
         }
+    }
+
+    /// [`process`](Self::process) for a device cycle whose first sample
+    /// plays at host time `host` (nanoseconds, the device layer's
+    /// output time): first publishes the cycle's song frame and `host`
+    /// to the handle's [`clock`](super::EngineHandle::clock), so a
+    /// timestamped controller message can be placed on the frame that
+    /// was playing.
+    pub fn process_at(
+        &mut self,
+        inputs: &[&[f32]],
+        outputs: &mut [&mut [f32]],
+        frames: usize,
+        host: u64,
+    ) {
+        self.clock.publish(crate::clock::Anchor {
+            frame: self.transport.position,
+            host,
+            playing: self.transport.playing,
+        });
+        self.process(inputs, outputs, frames);
     }
 
     /// Whether every engine thread — each pool worker (current start hook

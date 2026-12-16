@@ -6,6 +6,7 @@
 //! within that time; the read is two cheap calls per device.
 
 use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -13,6 +14,7 @@ use super::devices::devices;
 use super::hub::{Hub, Opener, WinMm};
 use crate::clock::host_now;
 use crate::port::{Deliver, Port, Wanted};
+use crate::registry::Sources;
 use crate::source::Source;
 use crate::worker;
 
@@ -34,12 +36,13 @@ impl Input {
         _client: &str,
         wanted: Wanted,
         port: Port<Deliver>,
+        sources: Arc<Sources>,
     ) -> Result<Input, String> {
         // The callbacks stamp against the clock's epoch: set it here,
         // not on a driver thread.
         host_now();
         let list = move || only(&wanted, devices());
-        Input::follow(WinMm::new(port), list, POLL)
+        Input::follow(WinMm::new(port, sources), list, POLL)
     }
 
     /// Keeps `opener`'s devices open on a thread of this input's: synced
@@ -120,7 +123,8 @@ mod tests {
     fn the_systems_input_opens_and_closes() {
         // Real WinMM, with whatever devices the machine has.
         let (port, collected) = collect::port();
-        let input = Input::open("test", Box::new(|_| true), port).expect("open input");
+        let input =
+            Input::open("test", Box::new(|_| true), port, Arc::default()).expect("open input");
         drop(input);
         assert_eq!(collected.lost(), 0);
     }

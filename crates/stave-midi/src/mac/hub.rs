@@ -6,31 +6,43 @@
 
 use std::collections::HashMap;
 use std::ffi::c_void;
+use std::sync::Arc;
 
+use super::conn::Conn;
 use super::ffi::midi::*;
-use super::read_proc::SourceState;
 use super::sources::{endpoints, source};
 use crate::hotplug;
-use crate::port::Wanted;
+use crate::port::{Deliver, Port, Wanted};
+use crate::registry::Sources;
 
 /// The client's notify refcon.
 pub(super) struct Hub {
     wanted: Wanted,
     port: MIDIPortRef,
-    /// One parser state per unique ID ever connected, kept (not freed)
-    /// when a source leaves: the read thread may still hold its pointer,
-    /// and a replug reuses it. Freed with the hub, after the port is gone.
-    states: HashMap<u32, Box<SourceState>>,
+    /// The port the connections deliver through (the input's).
+    deliver: *const Port<Deliver>,
+    sources: Arc<Sources>,
+    /// One connection refcon per unique ID ever connected, kept (not
+    /// freed) when a source leaves: the receive thread may still hold
+    /// its pointer, and a replug reuses it. Freed with the hub, after
+    /// the port is gone.
+    conns: HashMap<u32, Box<Conn>>,
     /// The unique ID of each connected source: its key and its source ID.
     connected: Vec<u32>,
 }
 
 impl Hub {
-    pub(super) fn new(wanted: Wanted) -> Self {
+    pub(super) fn new(
+        wanted: Wanted,
+        deliver: *const Port<Deliver>,
+        sources: Arc<Sources>,
+    ) -> Self {
         Self {
             wanted,
             port: 0,
-            states: HashMap::new(),
+            deliver,
+            sources,
+            conns: HashMap::new(),
             connected: Vec::new(),
         }
     }
@@ -53,24 +65,28 @@ impl Hub {
             self.connected.iter().map(|&id| (Some(id), id)).collect();
         let plan = hotplug::diff(&present, &held);
         for &n in plan.close.iter().rev() {
-            self.connected.remove(n);
+            self.sources.disconnect(self.connected.remove(n));
         }
         for (n, id) in plan.open {
             let e = endpoints[n].0;
-            let state = self
-                .states
+            let state = self.sources.connect(id);
+            let deliver = self.deliver;
+            let conn = self
+                .conns
                 .entry(id)
-                .or_insert_with(|| Box::new(SourceState::new(id)));
-            let refcon = &**state as *const SourceState as *mut c_void;
+                .or_insert_with(|| Box::new(Conn { deliver, state }));
+            let refcon = &**conn as *const Conn as *mut c_void;
             // SAFETY: `port` and `e` are live refs; disconnecting first
             // makes a connect idempotent should CoreMIDI have kept an old
-            // connection. `refcon` outlives the port (see `states`).
+            // connection. `refcon` outlives the port (see `conns`).
             let status = unsafe {
                 MIDIPortDisconnectSource(self.port, e);
                 MIDIPortConnectSource(self.port, e, refcon)
             };
             if status == 0 {
                 self.connected.push(id);
+            } else {
+                self.sources.disconnect(id);
             }
         }
     }

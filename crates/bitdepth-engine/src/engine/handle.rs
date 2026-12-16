@@ -42,6 +42,7 @@ pub struct EngineHandle {
     stats: Arc<UtilHistogram>,
     position: Arc<AtomicU64>,
     fault: Arc<FaultCell>,
+    clock: Arc<crate::clock::Clock>,
 }
 
 impl EngineHandle {
@@ -51,6 +52,7 @@ impl EngineHandle {
         compile_env: Arc<SharedEnv>,
         position: Arc<AtomicU64>,
         fault: Arc<FaultCell>,
+        clock: Arc<crate::clock::Clock>,
     ) -> Self {
         Self {
             compile_env,
@@ -59,7 +61,16 @@ impl EngineHandle {
             stats,
             position,
             fault,
+            clock,
         }
+    }
+
+    /// The song frame and host time of the audio side's latest device
+    /// cycle (see [`crate::clock`]): where a timestamped controller
+    /// message belongs. Published by
+    /// [`AudioEngine::process_at`](crate::AudioEngine::process_at).
+    pub fn clock(&self) -> Arc<crate::clock::Clock> {
+        self.clock.clone()
     }
 
     /// Compile `desc` against the last submitted schedule and send it.

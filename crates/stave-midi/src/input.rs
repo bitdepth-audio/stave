@@ -1,17 +1,23 @@
-//! [`Input`]: the system's MIDI input, delivered to a callback.
+//! [`Input`]: the system's MIDI input, delivered to a callback as
+//! MIDI 1.0 messages or as decoded events.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
+use stave_core::EventKind;
+
+use crate::deliver::Deliver;
 use crate::platform;
-use crate::port::{Deliver, Port};
-use crate::source::Source;
+use crate::port::Port;
+use crate::registry::Sources;
+use crate::source::{Source, SourceStatus};
 
 /// Live MIDI input from the sources a caller wants. Dropping it
 /// disconnects them; nothing is delivered once the drop returns.
 pub struct Input {
     _backend: platform::Input,
     lost: Lost,
+    sources: Arc<Sources>,
 }
 
 /// An input's count of what it lost before delivery; see
@@ -59,14 +65,68 @@ impl Input {
         deliver: impl FnMut(u32, u64, [u8; 3]) + Send + 'static,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> Result<Input, String> {
+        Input::start(client, wanted, Deliver::Messages(Box::new(deliver)), wake)
+    }
+
+    /// [`open`](Self::open), delivering what each source plays as
+    /// stave-core events: `deliver(source, time, event)`, with `source`,
+    /// `time` and the threading as [`open`](Self::open) has them.
+    ///
+    /// Each source has its own `stave_core::mpe::Decoder`, so a note's
+    /// events carry an id fresh at its note on (per source), and MPE
+    /// (zones from the controller's configuration message, or forced
+    /// with [`set_mpe`](Self::set_mpe)) and MIDI 2.0's per-note pitch,
+    /// controllers and pressure arrive as per-note expression. Every
+    /// backend's input goes through it:
+    ///
+    /// - macOS: the port speaks MIDI 2.0 (`MIDIInputPortCreateWithProtocol`),
+    ///   so CoreMIDI hands every source over as Universal MIDI Packets at
+    ///   full resolution, a MIDI 1.0 source's upconverted;
+    /// - Windows and Linux: WinMM and the sequencer carry MIDI 1.0, whose
+    ///   messages the decoder reads at their 7 and 14 bits.
+    ///
+    /// System common and realtime messages are not events.
+    pub fn open_events(
+        client: &str,
+        wanted: impl Fn(&Source) -> bool + Send + 'static,
+        deliver: impl FnMut(u32, u64, EventKind) + Send + 'static,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> Result<Input, String> {
+        Input::start(client, wanted, Deliver::Events(Box::new(deliver)), wake)
+    }
+
+    fn start(
+        client: &str,
+        wanted: impl Fn(&Source) -> bool + Send + 'static,
+        deliver: Deliver,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> Result<Input, String> {
         let lost = Arc::new(AtomicU64::new(0));
-        let deliver: Deliver = Box::new(deliver);
+        let sources = Arc::new(Sources::default());
         let port = Port::new(deliver, lost.clone(), wake);
-        let backend = platform::Input::open(client, Box::new(wanted), port)?;
+        let backend = platform::Input::open(client, Box::new(wanted), port, sources.clone())?;
         Ok(Input {
             _backend: backend,
             lost: Lost(lost),
+            sources,
         })
+    }
+
+    /// Read source `id` (a [`Source::id`]) as an MPE controller with a
+    /// lower zone of `members` member channels (up to 15), for one that
+    /// sends no MPE configuration message; 0 follows what it sends
+    /// again. Taken at the source's next input, now or once it connects;
+    /// the notes sounding on the channels the change touches are
+    /// released. Only an event input decodes, so it changes nothing for
+    /// one that delivers messages.
+    pub fn set_mpe(&self, id: u32, members: u8) {
+        self.sources.set_mpe(id, members);
+    }
+
+    /// Every connected source's MPE zones and what could not be read
+    /// from it, by ID.
+    pub fn statuses(&self) -> Vec<SourceStatus> {
+        self.sources.statuses()
     }
 
     /// The count of what this input lost before `deliver`; it can be

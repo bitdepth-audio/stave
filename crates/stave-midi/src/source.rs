@@ -16,3 +16,24 @@ pub struct Source {
     /// The display name, e.g. "Arturia KeyStep 37".
     pub name: String,
 }
+
+/// What an input knows of one connected source (see
+/// [`crate::Input::statuses`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SourceStatus {
+    /// Its [`Source::id`], as its messages carry it.
+    pub id: u32,
+    /// Member channels of its lower MPE zone (0: no zone, plain MIDI),
+    /// from its MPE configuration message or forced
+    /// ([`crate::Input::set_mpe`]). Always 0 for an input that delivers
+    /// messages: only an event input decodes.
+    pub lower_zone: u8,
+    /// The upper zone's member channels.
+    pub upper_zone: u8,
+    /// Whether a lower zone is forced by [`crate::Input::set_mpe`].
+    pub forced: bool,
+    /// What could not be read from it: packets cut short, and (event
+    /// inputs) messages the decoder has no place for. Counted, never
+    /// dropped silently.
+    pub unsupported: u64,
+}

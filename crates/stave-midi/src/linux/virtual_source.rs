@@ -71,4 +71,15 @@ impl VirtualSource {
             .map_err(failed("sending sequencer events"))?;
         Ok(())
     }
+
+    /// [`send`](Self::send) with a sender's timestamp, which the ALSA
+    /// sequencer cannot carry to an input: the input stamps each event
+    /// when its read thread takes it. An error, rather than a send whose
+    /// time is silently replaced.
+    pub fn send_at(&self, _bytes: &[u8], _time: u64) -> Result<(), String> {
+        Err(
+            "the ALSA sequencer input stamps events on arrival: a sender's time does not travel"
+                .into(),
+        )
+    }
 }

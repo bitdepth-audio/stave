@@ -16,6 +16,7 @@ use super::midi_in_proc::{midi_in_proc, DeviceState};
 use crate::clock::host_now;
 use crate::hotplug;
 use crate::port::{Deliver, Port};
+use crate::registry::Sources;
 use crate::source::Source;
 
 /// How a [`Hub`] reaches the system's devices.
@@ -96,15 +97,18 @@ impl<O: Opener> Hub<O> {
     }
 }
 
-/// WinMM, delivering to one port.
+/// WinMM, delivering to one port; its sources' readings are the
+/// input's registry's.
 pub(super) struct WinMm {
     port: Arc<Port<Deliver>>,
+    sources: Arc<Sources>,
 }
 
 impl WinMm {
-    pub(super) fn new(port: Port<Deliver>) -> Self {
+    pub(super) fn new(port: Port<Deliver>, sources: Arc<Sources>) -> Self {
         Self {
             port: Arc::new(port),
+            sources,
         }
     }
 }
@@ -113,7 +117,7 @@ impl Opener for WinMm {
     type Device = Device;
 
     fn open(&self, index: u32, id: u32) -> Result<Device, u32> {
-        Device::open(index, id, self.port.clone())
+        Device::open(index, id, self.port.clone(), &self.sources)
     }
 
     fn index(&self, device: &Device) -> Option<u32> {
@@ -124,16 +128,26 @@ impl Opener for WinMm {
     }
 }
 
-/// One started input device; dropping it stops and closes it.
+/// One started input device; dropping it stops and closes it, and its
+/// source is no longer connected.
 pub(super) struct Device {
     handle: Handle,
     state: *mut DeviceState,
+    id: u32,
+    sources: Arc<Sources>,
 }
 
 impl Device {
-    /// Opens and starts device `index`, or returns WinMM's error code.
-    fn open(index: u32, id: u32, port: Arc<Port<Deliver>>) -> Result<Device, u32> {
-        let state = Box::into_raw(Box::new(DeviceState::new(id, port)));
+    /// Opens and starts device `index` as source `id` of `sources`, or
+    /// returns WinMM's error code.
+    fn open(
+        index: u32,
+        id: u32,
+        port: Arc<Port<Deliver>>,
+        sources: &Arc<Sources>,
+    ) -> Result<Device, u32> {
+        let source = sources.connect(id);
+        let state = Box::into_raw(Box::new(DeviceState::new(source, port)));
         let mut handle = std::ptr::null_mut();
         // SAFETY: `handle` is a valid out-pointer; `midi_in_proc` has the
         // `MidiInProc` signature and `state` outlives the handle (freed
@@ -150,9 +164,15 @@ impl Device {
         if status != NO_ERROR {
             // SAFETY: no handle refers to `state`; it is freed once.
             drop(unsafe { Box::from_raw(state) });
+            sources.disconnect(id);
             return Err(status);
         }
-        let device = Device { handle, state };
+        let device = Device {
+            handle,
+            state,
+            id,
+            sources: sources.clone(),
+        };
         // SAFETY: `state` is live. No callback runs yet (the device is
         // not started), and both sides only touch its atomics.
         unsafe { (*state).started(host_now()) };
@@ -174,6 +194,7 @@ impl Drop for Device {
             midiInClose(self.handle);
             drop(Box::from_raw(self.state));
         }
+        self.sources.disconnect(self.id);
     }
 }
 
@@ -201,13 +222,16 @@ mod tests {
     fn a_device_that_is_gone_does_not_open() {
         let (port, _collected) = collect::port();
         // MMSYSERR_BADDEVICEID
-        assert_eq!(Device::open(ABSENT, 1, Arc::new(port)).err(), Some(2));
+        assert_eq!(
+            Device::open(ABSENT, 1, Arc::new(port), &Arc::default()).err(),
+            Some(2)
+        );
     }
 
     #[test]
     fn sync_keeps_trying_a_device_it_cannot_open() {
         let (port, collected) = collect::port();
-        let mut hub = Hub::new(WinMm::new(port));
+        let mut hub = Hub::new(WinMm::new(port, Arc::default()));
         let listed = [(
             ABSENT,
             Source {
@@ -393,7 +417,7 @@ mod tests {
         // another program holds may refuse (MMSYSERR_ALLOCATED, 4) and
         // nothing else.
         let (port, _collected) = collect::port();
-        let winmm = WinMm::new(port);
+        let winmm = WinMm::new(port, Arc::default());
         let listed = super::super::devices::devices();
         assert!(!listed.is_empty(), "no MIDI input device is connected");
         for (index, source) in listed {

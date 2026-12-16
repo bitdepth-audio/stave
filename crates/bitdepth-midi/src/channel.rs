@@ -119,16 +119,13 @@ impl Receiver {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::message::Kind;
+    use stave_core::{EventKind, NoteEvent};
 
     fn message(time: u64) -> Message {
         Message {
             source: 1,
             time,
-            kind: Kind::Other {
-                status: 0xF6,
-                data: [0; 2],
-            },
+            event: EventKind::Note(NoteEvent::on(60, 1.0)),
         }
     }
 

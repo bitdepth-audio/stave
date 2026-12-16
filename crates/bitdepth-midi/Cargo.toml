@@ -5,13 +5,21 @@ edition = "2021"
 license = "GPL-3.0-or-later"
 rust-version.workspace = true
 publish = false
-description = "Bitdepth DAW live MIDI input: stave-midi's input from every source, decoded and delivered through a lock-free ring"
+description = "Bitdepth DAW live MIDI input: stave-midi's input from every source, decoded into events (MPE and MIDI 2.0 per note) and delivered through a lock-free ring"
 
 [dependencies]
 # Only the SPSC ring; the CoreAudio driver feature is not needed here.
 bitdepth-engine = { path = "../bitdepth-engine", default-features = false }
 # The system MIDI backends (MIT, the framework's).
 stave-midi.workspace = true
+# The decoded events stave-midi delivers.
+stave-core.workspace = true
+
+# The timing measurement (examples/jitter.rs): the engine on a silent
+# CoreAudio stream for its clock.
+[dev-dependencies]
+bitdepth-engine = { path = "../bitdepth-engine" }
+bitdepth-coreaudio = { path = "../bitdepth-coreaudio" }
 
 [lints]
 workspace = true

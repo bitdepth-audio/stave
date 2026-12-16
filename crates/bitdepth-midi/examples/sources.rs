@@ -50,7 +50,7 @@ fn main() -> ExitCode {
         rx.drain(|m| {
             received += 1;
             let age = host_to_nanos(now.saturating_sub(m.time)) as f64 / 1e6;
-            println!("  {:08x}  {age:7.3} ms ago  {:?}", m.source, m.kind);
+            println!("  {:08x}  {age:7.3} ms ago  {:?}", m.source, m.event);
         });
         let current = sources();
         if current != found {
