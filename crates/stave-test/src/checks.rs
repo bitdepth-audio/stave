@@ -63,6 +63,7 @@ fn notes<P: Plugin>(h: &PluginHarness<P>, block: usize) -> Vec<Event> {
             channel: 0,
             velocity: 0.8,
             note_id: (block / 16) as i32,
+            tuning: 0.0,
         }),
     }]
 }

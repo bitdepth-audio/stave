@@ -156,6 +156,7 @@ fn note(kind: NoteKind, channel: u8, key: u8, velocity: f32) -> NoteEvent {
         channel: i16::from(channel),
         velocity: f64::from(velocity),
         note_id: -1,
+        tuning: 0.0,
     }
 }
 

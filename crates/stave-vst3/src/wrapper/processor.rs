@@ -135,6 +135,7 @@ fn process_block<P: Vst3Export>(inst: &Instance<P>, process: &Process<'_>) -> Tr
             channel: -1,
             velocity: 0.0,
             note_id: -1,
+            tuning: 0.0,
         }),
     }; 256];
     let mut expression_count = 0;

@@ -126,6 +126,7 @@ mod tests {
         channel: 0,
         velocity: 1.0,
         note_id: -1,
+        tuning: 0.0,
     };
 
     fn run(bank: &mut SineBank, frames: usize) -> Vec<f32> {

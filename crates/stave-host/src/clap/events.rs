@@ -9,11 +9,12 @@
 //! allocated for.
 
 use clack_host::events::event_types::{
-    MidiEvent, NoteChokeEvent, NoteOffEvent, NoteOnEvent, ParamValueEvent,
+    MidiEvent, NoteChokeEvent, NoteExpressionEvent, NoteExpressionType, NoteOffEvent, NoteOnEvent,
+    ParamValueEvent,
 };
 use clack_host::prelude::*;
 use clack_host::utils::Cookie;
-use stave_core::{Event, EventKind, NoteKind};
+use stave_core::{Event, EventKind, NoteExpressionKind, NoteKind};
 
 use crate::realtime::{Expression, ParamChange, ParamInfo};
 
@@ -120,13 +121,49 @@ impl EventQueue {
             // Expression among the notes goes as MIDI, as the expression
             // list does.
             EventKind::Expression(x) => return self.push(&MidiEvent::new(time, 0, x.to_midi())),
+            EventKind::NoteExpression(x) => {
+                let pckn = Pckn::from_raw(0, x.note.channel, x.note.key, x.note.note_id);
+                return self.push(&NoteExpressionEvent::new(
+                    time,
+                    pckn,
+                    clap_expression(x.kind),
+                    f64::from(x.value),
+                ));
+            }
+            // A kind stave-host does not know yet is not sent.
+            _ => return true,
         };
         let pckn = Pckn::from_raw(0, n.channel, n.key, n.note_id);
         match n.kind {
+            // CLAP's note on has no tuning: a tuned note starts with its
+            // tuning expression on the same frame.
+            NoteKind::On if n.tuning != 0.0 => {
+                self.push(&NoteOnEvent::new(time, pckn, n.velocity))
+                    && self.push(&NoteExpressionEvent::new(
+                        time,
+                        pckn,
+                        NoteExpressionType::Tuning,
+                        f64::from(n.tuning),
+                    ))
+            }
             NoteKind::On => self.push(&NoteOnEvent::new(time, pckn, n.velocity)),
             NoteKind::Off => self.push(&NoteOffEvent::new(time, pckn, n.velocity)),
             NoteKind::Choke => self.push(&NoteChokeEvent::new(time, pckn)),
         }
+    }
+}
+
+/// A stave note expression as CLAP's: the same seven, the same units
+/// (Pitch is CLAP's tuning in semitones, Timbre its brightness).
+fn clap_expression(kind: NoteExpressionKind) -> NoteExpressionType {
+    match kind {
+        NoteExpressionKind::Pitch => NoteExpressionType::Tuning,
+        NoteExpressionKind::Timbre => NoteExpressionType::Brightness,
+        NoteExpressionKind::Pressure => NoteExpressionType::Pressure,
+        NoteExpressionKind::Volume => NoteExpressionType::Volume,
+        NoteExpressionKind::Pan => NoteExpressionType::Pan,
+        NoteExpressionKind::Vibrato => NoteExpressionType::Vibrato,
+        NoteExpressionKind::Expression => NoteExpressionType::Expression,
     }
 }
 
