@@ -121,3 +121,103 @@ fn wanted_sources_deliver_their_bytes_and_others_are_not_connected() {
     assert_eq!(delivered.try_iter().count(), 0);
     assert_eq!(lost.count(), 0);
 }
+
+/// An event input: the same sources, decoded. macOS reads them through
+/// the MIDI 2.0 port (CoreMIDI upconverts the virtual source's MIDI
+/// 1.0); Linux through the sequencer's MIDI 1.0 messages.
+#[test]
+fn an_event_input_decodes_notes_with_ids_and_a_forced_mpe_zone() {
+    use stave_core::{EventKind, NoteExpressionKind, NoteKind};
+    use stave_midi::SourceStatus;
+
+    if !midi_present() {
+        return;
+    }
+    let name = format!("stave-midi test events {}", std::process::id());
+    let keys = VirtualSource::new(&name).expect("virtual source");
+    let (deliver, delivered) = mpsc::channel();
+    let wanted = name.clone();
+    let input = Input::open_events(
+        "stave-midi test events",
+        move |source| source.name.contains(&wanted),
+        move |source, time, event| {
+            let _ = deliver.send((source, time, event));
+        },
+        || {},
+    )
+    .expect("open input");
+    // Events until `done` says they are all there, or 2 s passed.
+    type Decoded = (u32, u64, EventKind);
+    let wait = |done: &dyn Fn(&[Decoded]) -> bool| {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut got = Vec::new();
+        while !done(&got) && Instant::now() < deadline {
+            got.extend(delivered.recv_timeout(Duration::from_millis(10)));
+        }
+        got
+    };
+
+    let before = host_now();
+    // Each message with its status: CoreMIDI's upconversion to UMP does
+    // not resolve running status inside a packet (the second message
+    // of `[0x93, 60, 100, 60, 0]` arrives as a system exclusive packet).
+    keys.send(&[0x93, 60, 100, 0x93, 60, 0]).unwrap();
+    let got = wait(&|got| got.len() >= 2);
+    let notes: Vec<(NoteKind, i16, i16, i32)> = got
+        .iter()
+        .filter_map(|&(_, _, e)| match e {
+            EventKind::Note(n) => Some((n.kind, n.channel, n.key, n.note_id)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(notes.len(), 2, "{got:?}");
+    assert_eq!((notes[0].0, notes[0].1, notes[0].2), (NoteKind::On, 3, 60));
+    assert_eq!((notes[1].0, notes[1].2), (NoteKind::Off, 60));
+    assert_eq!(notes[0].3, notes[1].3, "the off names the on's note");
+    let EventKind::Note(on) = got[0].2 else {
+        unreachable!()
+    };
+    // Within half a 7-bit step: CoreMIDI upconverts to 16 bits by its
+    // own rule (100 is 0xC924), the sequencer's 7 bits read exactly.
+    assert!(
+        (on.velocity - 100.0 / 127.0).abs() < 0.5 / 127.0,
+        "velocity 100 read as {}",
+        on.velocity
+    );
+    assert!(got
+        .iter()
+        .all(|&(source, time, _)| source == keys.id() && time >= before && time <= host_now()));
+
+    // Forced MPE: a member channel's bend is its note's own pitch.
+    input.set_mpe(keys.id(), 15);
+    keys.send(&[0x91, 64, 90, 0xE1, 0, 0x60]).unwrap();
+    // The zone's set-up comes first: the master's bend range as its RPN.
+    let got = wait(&|got| {
+        got.iter()
+            .any(|(_, _, e)| matches!(e, EventKind::NoteExpression(_)))
+    });
+    let id = got.iter().find_map(|&(_, _, e)| match e {
+        EventKind::Note(n) if n.kind == NoteKind::On => Some(n.note_id),
+        _ => None,
+    });
+    assert!(
+        got.iter().any(|&(_, _, e)| matches!(e,
+            EventKind::NoteExpression(x) if Some(x.note.note_id) == id
+                && x.kind == NoteExpressionKind::Pitch)),
+        "{got:?}"
+    );
+    let status: Vec<SourceStatus> = input.statuses();
+    let keys_status = status
+        .iter()
+        .find(|s| s.id == keys.id())
+        .expect("connected");
+    assert_eq!(
+        (
+            keys_status.lower_zone,
+            keys_status.forced,
+            keys_status.unsupported
+        ),
+        (15, true, 0)
+    );
+    assert_eq!(input.lost().count(), 0);
+}

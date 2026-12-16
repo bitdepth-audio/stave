@@ -4,10 +4,14 @@
 //! - [`Input::open`]: one input connected to the sources a caller
 //!   wants, following hot-plug so a newly plugged keyboard connects
 //!   without a reopen. Messages are delivered to a callback.
+//! - [`Input::open_events`]: the same, each source's input decoded into
+//!   stave-core events (notes with ids, MPE and MIDI 2.0 per-note
+//!   expression) by one decoder every backend feeds; [`Input::set_mpe`]
+//!   and [`Input::statuses`] for its zones and what it could not read.
 //! - [`host_to_nanos`], [`host_now`]: place a message's time (host
 //!   ticks) on the caller's clock.
 //! - [`VirtualSource`]: a source this process publishes, for loopback
-//!   tests.
+//!   tests; on macOS [`VirtualSource::send_at`] stamps what it sends.
 //!
 //! One backend per system, each behind the same items:
 //!
@@ -16,6 +20,11 @@
 //! | macOS: CoreMIDI | endpoints | setup notifications | the packet's `mach_absolute_time` stamp | yes |
 //! | Windows: WinMM | `midiIn` devices | the device list, read once a second | the driver's millisecond stamp on the monotonic clock | no (WinMM has none) |
 //! | Linux: ALSA sequencer | readable ports | port announcements | arrival at the read thread, monotonic clock | yes |
+//!
+//! What each system hands over, and so what reaches the decoder: CoreMIDI
+//! Universal MIDI Packets at MIDI 2.0 resolution (an event input's port
+//! speaks MIDI 2.0; a message input's is MIDI 1.0's byte stream); WinMM
+//! and the ALSA sequencer MIDI 1.0 messages.
 //!
 //! Elsewhere (wasm) the same items exist; [`sources`] is empty and
 //! [`Input::open`] / [`VirtualSource::new`] return an error.
@@ -27,11 +36,14 @@
     allow(dead_code)
 )]
 
+mod deliver;
 mod hotplug;
 mod input;
 mod parser;
 mod port;
+mod registry;
 mod source;
+mod source_state;
 
 #[cfg(target_os = "macos")]
 mod mac;
@@ -66,4 +78,4 @@ mod worker;
 
 pub use input::{Input, Lost};
 pub use platform::{host_now, host_to_nanos, sources, VirtualSource};
-pub use source::Source;
+pub use source::{Source, SourceStatus};

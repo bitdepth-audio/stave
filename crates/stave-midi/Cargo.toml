@@ -6,16 +6,25 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 rust-version.workspace = true
-description = "MIDI input on each system's own API (CoreMIDI, WinMM, the ALSA sequencer): every source, hot-plug, messages delivered to a callback"
+description = "MIDI input on each system's own API (CoreMIDI, WinMM, the ALSA sequencer): every source, hot-plug, messages (or MPE and MIDI 2.0 decoded into events) delivered to a callback"
 
 # The system APIs are declared by hand (src/mac/ffi, src/win/ffi.rs): a
 # dozen functions each, and no binding crate in the framework's graph.
+
+[dependencies]
+# Event inputs: the MPE and MIDI 2.0 decoder (`stave_core::mpe`) every
+# backend's input goes through, and the UMP reader (`stave_core::ump`).
+stave-core.workspace = true
 
 # The binding cpal already builds on Linux (the same version), and the
 # errno values its errors carry, which differ between architectures.
 [target.'cfg(target_os = "linux")'.dependencies]
 alsa = "0.9"
 libc = { workspace = true }
+
+[dev-dependencies]
+# The event loopback test reads the decoded events.
+stave-core.workspace = true
 
 [lints]
 workspace = true

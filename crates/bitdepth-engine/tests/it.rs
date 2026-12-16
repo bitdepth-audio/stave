@@ -22,6 +22,7 @@ mod automation_curve;
 mod automation_engine;
 mod automation_no_alloc;
 mod automation_render;
+mod clock;
 mod compile;
 mod fan_out;
 mod fault;

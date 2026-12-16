@@ -41,7 +41,8 @@ impl Engine {
         let stats = Arc::new(UtilHistogram::new());
         let shared = Arc::new(SharedEnv::new(cfg.compile_env()));
         let position = Arc::new(AtomicU64::new(0));
-        let audio = AudioEngine::new(
+        let clock = Arc::new(crate::clock::Clock::default());
+        let mut audio = AudioEngine::new(
             &cfg,
             cmd_rx,
             retire_tx,
@@ -50,7 +51,8 @@ impl Engine {
             shared.clone(),
             position.clone(),
         );
-        let handle = EngineHandle::new(cmd_tx, stats, shared, position, audio.fault.clone());
+        audio.clock = clock.clone();
+        let handle = EngineHandle::new(cmd_tx, stats, shared, position, audio.fault.clone(), clock);
         (handle, audio)
     }
 }

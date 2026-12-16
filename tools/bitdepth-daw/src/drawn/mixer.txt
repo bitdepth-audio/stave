@@ -86,10 +86,17 @@ text "MIDI From" at 119,49 font Some(Proportional) 10.5 ink #7a84a0ff
 rect 119,63 to 211,81 round 2 fill #3c3c3cff pen none
 path 195.1,68.85 204.9,68.85 200,75.15 closed fill #b4b4b4ff pen none
 text "All Ins" at 123,65 font Some(Proportional) 12.5 ink #b4b4b4ff
-text "Audio To" at 119,83 font Some(Proportional) 10.5 ink #7a84a0ff
-rect 119,97 to 211,115 round 2 fill #3c3c3cff pen none
-path 195.1,102.85 204.9,102.85 200,109.15 closed fill #b4b4b4ff pen none
-text "Main" at 123,99 font Some(Proportional) 12.5 ink #b4b4b4ff
+text "Monitor" at 119,83 font Some(Proportional) 10.5 ink #7a84a0ff
+rect 119,97 to 136.09,115 round 2 fill #161d2bff pen none
+text "In" at 123,100 font Some(Proportional) 10.5 ink #dfe5f0ff
+rect 138.09,97 to 169.32,115 round 2 fill #ffb547ff pen none
+text "Auto" at 142.09,100 font Some(Proportional) 10.5 ink #07090fff
+rect 171.32,97 to 195.35,115 round 2 fill #161d2bff pen none
+text "Off" at 175.32,100 font Some(Proportional) 10.5 ink #dfe5f0ff
+text "Audio To" at 119,117 font Some(Proportional) 10.5 ink #7a84a0ff
+rect 119,131 to 211,149 round 2 fill #3c3c3cff pen none
+path 195.1,136.85 204.9,136.85 200,143.15 closed fill #b4b4b4ff pen none
+text "Main" at 123,133 font Some(Proportional) 12.5 ink #b4b4b4ff
 line 113,193 to 225,193 pen 1 #232c3eff
 text "Inserts" at 119,198 font Some(Proportional) 10.5 ink #7a84a0ff
 rect 117,215 to 221,233 round 3 fill #00000000 pen 1 #232c3eff
@@ -292,10 +299,17 @@ text "MIDI From" at 119,49 font Some(Proportional) 10.5 ink #7a84a0ff
 rect 119,63 to 211,81 round 2 fill #3c3c3cff pen none
 path 195.1,68.85 204.9,68.85 200,75.15 closed fill #b4b4b4ff pen none
 text "All Ins" at 123,65 font Some(Proportional) 12.5 ink #b4b4b4ff
-text "Audio To" at 119,83 font Some(Proportional) 10.5 ink #7a84a0ff
-rect 119,97 to 211,115 round 2 fill #3c3c3cff pen none
-path 195.1,102.85 204.9,102.85 200,109.15 closed fill #b4b4b4ff pen none
-text "Main" at 123,99 font Some(Proportional) 12.5 ink #b4b4b4ff
+text "Monitor" at 119,83 font Some(Proportional) 10.5 ink #7a84a0ff
+rect 119,97 to 136.09,115 round 2 fill #161d2bff pen none
+text "In" at 123,100 font Some(Proportional) 10.5 ink #dfe5f0ff
+rect 138.09,97 to 169.32,115 round 2 fill #ffb547ff pen none
+text "Auto" at 142.09,100 font Some(Proportional) 10.5 ink #07090fff
+rect 171.32,97 to 195.35,115 round 2 fill #161d2bff pen none
+text "Off" at 175.32,100 font Some(Proportional) 10.5 ink #dfe5f0ff
+text "Audio To" at 119,117 font Some(Proportional) 10.5 ink #7a84a0ff
+rect 119,131 to 211,149 round 2 fill #3c3c3cff pen none
+path 195.1,136.85 204.9,136.85 200,143.15 closed fill #b4b4b4ff pen none
+text "Main" at 123,133 font Some(Proportional) 12.5 ink #b4b4b4ff
 line 113,193 to 225,193 pen 1 #232c3eff
 text "Inserts" at 119,198 font Some(Proportional) 10.5 ink #7a84a0ff
 rect 117,215 to 221,233 round 3 fill #00000000 pen 1 #232c3eff

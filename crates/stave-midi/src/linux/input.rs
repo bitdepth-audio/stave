@@ -17,7 +17,7 @@
 use std::ffi::CString;
 use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
-use std::sync::mpsc;
+use std::sync::{mpsc, Arc};
 use std::thread::JoinHandle;
 
 use alsa::poll::{poll, pollfd, Descriptors, Flags};
@@ -31,6 +31,8 @@ use super::ports::readable;
 use crate::clock::host_now;
 use crate::hotplug;
 use crate::port::{Deliver, Port, Wanted};
+use crate::registry::Sources;
+use crate::source_state::SourceState;
 use crate::worker;
 
 /// Live MIDI input from every wanted port. Dropping it closes the
@@ -45,7 +47,12 @@ pub(crate) struct Input {
 impl Input {
     /// Creates the client `client` and its port, subscribes to every
     /// wanted port there is, and follows hot-plug from then on.
-    pub(crate) fn open(client: &str, wanted: Wanted, port: Port<Deliver>) -> Result<Input, String> {
+    pub(crate) fn open(
+        client: &str,
+        wanted: Wanted,
+        port: Port<Deliver>,
+        sources: Arc<Sources>,
+    ) -> Result<Input, String> {
         let client = CString::new(client).map_err(|e| format!("client name: {e}"))?;
         let (stop, stopped) =
             UnixStream::pair().map_err(|e| format!("creating the MIDI thread's stop: {e}"))?;
@@ -54,7 +61,7 @@ impl Input {
             .name("stave-midi".into())
             // The client lives and dies here: its handle is not `Sync`
             // and its decoder not `Send`.
-            .spawn(move || match Session::open(&client, wanted) {
+            .spawn(move || match Session::open(&client, wanted, sources) {
                 Ok(session) => {
                     let _ = opened.send(Ok(()));
                     session.read(port, &stopped);
@@ -90,13 +97,18 @@ struct Session {
     wanted: Wanted,
     /// Sequencer events back to MIDI bytes, for the shared parser.
     decoder: MidiEvent,
-    /// Each subscribed port and the source ID its messages carry, fixed
-    /// when it was subscribed.
-    connected: Vec<(Addr, u32)>,
+    /// Each subscribed port and its source's reading (the ID its
+    /// messages carry is fixed when it was subscribed).
+    connected: Vec<(Addr, Arc<SourceState>)>,
+    /// The input's sources, which `connected` comes from.
+    sources: Arc<Sources>,
+    /// The reading of what a sender with no readable port of its own
+    /// addresses to the port directly: source 0.
+    direct: SourceState,
 }
 
 impl Session {
-    fn open(client: &CString, wanted: Wanted) -> Result<Session, String> {
+    fn open(client: &CString, wanted: Wanted, sources: Arc<Sources>) -> Result<Session, String> {
         // Non-blocking: the read thread sleeps in `poll`, not in a read.
         let seq = Seq::open(None, Some(Direction::Capture), true)
             .map_err(failed("opening the ALSA sequencer"))?;
@@ -119,13 +131,15 @@ impl Session {
             .map_err(failed("subscribing to port announcements"))?;
         let decoder = decoder()?;
         let mut connected = Vec::new();
-        sync(&seq, me, &wanted, &mut connected);
+        sync(&seq, me, &wanted, &sources, &mut connected);
         Ok(Session {
             seq,
             me,
             wanted,
             decoder,
             connected,
+            sources,
+            direct: SourceState::new(0, 0),
         })
     }
 
@@ -138,6 +152,8 @@ impl Session {
             wanted,
             decoder,
             mut connected,
+            sources,
+            direct,
         } = self;
         let Ok(mut fds) = (&seq, Some(Direction::Capture)).get() else {
             return;
@@ -152,8 +168,13 @@ impl Session {
                     seq: &seq,
                     me,
                     wanted: &wanted,
+                    sources: &sources,
                 };
-                match take(&mut input, &port, &decoder, &subscriber, &mut connected) {
+                let readings = Readings {
+                    connected: &mut connected,
+                    direct: &direct,
+                };
+                match take(&mut input, &port, &decoder, &subscriber, readings) {
                     Took::Event => {}
                     Took::Nothing => break,
                     Took::Failure => return,
@@ -209,12 +230,19 @@ enum Took {
     Failure,
 }
 
-/// What subscribing takes: the client, its port's address, and which
-/// ports it wants.
+/// What subscribing takes: the client, its port's address, which
+/// ports it wants, and the input's sources.
 struct Subscriber<'a> {
     seq: &'a Seq,
     me: Addr,
     wanted: &'a Wanted,
+    sources: &'a Sources,
+}
+
+/// The subscribed ports' readings, and the one for direct senders.
+struct Readings<'a> {
+    connected: &'a mut Vec<(Addr, Arc<SourceState>)>,
+    direct: &'a SourceState,
 }
 
 /// Takes one event from the sequencer, without waiting, and acts on it.
@@ -223,9 +251,15 @@ fn take(
     port: &Port<Deliver>,
     decoder: &MidiEvent,
     subscriber: &Subscriber,
-    connected: &mut Vec<(Addr, u32)>,
+    readings: Readings,
 ) -> Took {
-    let Subscriber { seq, me, wanted } = *subscriber;
+    let Subscriber {
+        seq,
+        me,
+        wanted,
+        sources,
+    } = *subscriber;
+    let Readings { connected, direct } = readings;
     let event = input.event_input();
     let time = host_now();
     let mut event = match event {
@@ -247,22 +281,27 @@ fn take(
         }
     };
     match event.get_type() {
-        EventType::PortStart | EventType::PortChange => sync(seq, me, wanted, connected),
+        EventType::PortStart | EventType::PortChange => sync(seq, me, wanted, sources, connected),
         EventType::PortExit => {
             // Its subscription died with it; a port that has
             // already taken its address is subscribed afresh.
             if let Some(gone) = event.get_data::<Addr>() {
-                connected.retain(|(addr, _)| *addr != gone);
+                connected.retain(|(addr, state)| {
+                    let left = *addr == gone;
+                    if left {
+                        sources.disconnect(state.id());
+                    }
+                    !left
+                });
             }
-            sync(seq, me, wanted, connected);
+            sync(seq, me, wanted, sources, connected);
         }
         _ => {
-            let source = source_of(connected, event.get_source());
+            let source = source_of(connected, event.get_source()).unwrap_or(direct);
             port.with(0, |deliver| {
                 let mut delivered = false;
                 messages(decoder, &mut event, |message| {
-                    deliver(source, time, message);
-                    delivered = true;
+                    delivered |= source.message(deliver, time, message);
                 });
                 delivered
             });
@@ -271,20 +310,26 @@ fn take(
     Took::Event
 }
 
-/// The source ID of messages from `sender`. 0: a sender that addressed
-/// the port directly, without a readable port of its own.
-fn source_of(connected: &[(Addr, u32)], sender: Addr) -> u32 {
+/// The reading of messages from `sender`; `None` for a sender that
+/// addressed the port directly, without a readable port of its own.
+fn source_of(connected: &[(Addr, Arc<SourceState>)], sender: Addr) -> Option<&SourceState> {
     connected
         .iter()
         .find(|(addr, _)| *addr == sender)
-        .map_or(0, |&(_, id)| id)
+        .map(|(_, state)| &**state)
 }
 
 /// Subscribes `me` to every wanted readable port not yet connected;
 /// forgets departed ones, whose subscriptions the kernel has already
 /// removed. A port that will not subscribe is tried again at the next
 /// sync.
-fn sync(seq: &Seq, me: Addr, wanted: &Wanted, connected: &mut Vec<(Addr, u32)>) {
+fn sync(
+    seq: &Seq,
+    me: Addr,
+    wanted: &Wanted,
+    sources: &Sources,
+    connected: &mut Vec<(Addr, Arc<SourceState>)>,
+) {
     let present: Vec<(Addr, u32)> = readable(seq)
         .into_iter()
         .filter(|(_, source)| wanted(source))
@@ -292,16 +337,16 @@ fn sync(seq: &Seq, me: Addr, wanted: &Wanted, connected: &mut Vec<(Addr, u32)>) 
         .collect();
     let held: Vec<(Option<Addr>, u32)> = connected
         .iter()
-        .map(|&(addr, id)| (Some(addr), id))
+        .map(|(addr, state)| (Some(*addr), state.id()))
         .collect();
     let plan = hotplug::diff(&present, &held);
     for &n in plan.close.iter().rev() {
-        connected.remove(n);
+        sources.disconnect(connected.remove(n).1.id());
     }
     for (n, id) in plan.open {
         let addr = present[n].0;
         if subscribe(seq, addr, me).is_ok() {
-            connected.push((addr, id));
+            connected.push((addr, sources.connect(id)));
         }
     }
 }
@@ -366,11 +411,17 @@ mod tests {
     #[test]
     fn messages_carry_the_id_their_port_was_subscribed_under() {
         let port = |client, port| Addr { client, port };
-        let connected = [(port(20, 0), 7), (port(20, 1), 8), (port(24, 0), 9)];
-        assert_eq!(source_of(&connected, port(20, 1)), 8);
-        assert_eq!(source_of(&connected, port(24, 0)), 9);
+        let state = |id| Arc::new(SourceState::new(id, 0));
+        let connected = [
+            (port(20, 0), state(7)),
+            (port(20, 1), state(8)),
+            (port(24, 0), state(9)),
+        ];
+        let id = |sender| source_of(&connected, sender).map(SourceState::id);
+        assert_eq!(id(port(20, 1)), Some(8));
+        assert_eq!(id(port(24, 0)), Some(9));
         // A client that sends to the port without being subscribed.
-        assert_eq!(source_of(&connected, port(130, 0)), 0);
-        assert_eq!(source_of(&[], port(20, 0)), 0);
+        assert_eq!(id(port(130, 0)), None);
+        assert!(source_of(&[], port(20, 0)).is_none());
     }
 }

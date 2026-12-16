@@ -136,6 +136,11 @@ impl NoteCurve {
     }
 }
 
+/// A note's curve of `kind`.
+pub fn curve(expression: &[NoteCurve], kind: NoteExprKind) -> Option<&NoteCurve> {
+    expression.iter().find(|c| c.kind == kind)
+}
+
 /// Replace a note's curve of `kind` with `points` (tidied; none removes
 /// it). Curves stay in [`NoteExprKind::ALL`]'s order, so equal
 /// expression serialises identically.

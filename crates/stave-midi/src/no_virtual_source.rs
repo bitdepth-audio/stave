@@ -22,4 +22,9 @@ impl VirtualSource {
     pub fn send(&self, _bytes: &[u8]) -> Result<(), String> {
         Err(UNSUPPORTED.into())
     }
+
+    /// Unreachable: no value exists.
+    pub fn send_at(&self, _bytes: &[u8], _time: u64) -> Result<(), String> {
+        Err(UNSUPPORTED.into())
+    }
 }

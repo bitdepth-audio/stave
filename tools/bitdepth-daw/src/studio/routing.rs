@@ -181,8 +181,14 @@ impl Studio {
         );
         self.session.tracks = planned;
         self.session.next = next;
+        let live_mpe = self.live_mpe();
         let host = self.plugins.get().unwrap();
-        host.publish_notes(&self.session.tracks, self.session.transport.tempo, block.0);
+        host.publish_notes(
+            &self.session.tracks,
+            self.session.transport.tempo,
+            block.0,
+            live_mpe,
+        );
         self.push_faders();
         self.publish();
         self.save();

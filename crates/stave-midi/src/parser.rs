@@ -69,6 +69,22 @@ impl Parser {
     }
 }
 
+/// The first message in `bytes`, read with no state before it: for a
+/// system that hands over one whole message at a time (a WinMM word, a
+/// UMP packet's bytes). A one-byte message's unused data byte is not a
+/// second message under running status; realtime, undefined and data
+/// bytes with no status are `None`.
+pub(crate) fn first(bytes: [u8; 3]) -> Option<[u8; 3]> {
+    let mut parser = Parser::default();
+    let mut message = None;
+    for byte in bytes {
+        if message.is_none() {
+            parser.feed(byte, |m| message = Some(m));
+        }
+    }
+    message
+}
+
 /// Data bytes following `status` (a channel or system common status).
 fn data_len(status: u8) -> u8 {
     match status {

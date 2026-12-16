@@ -167,6 +167,9 @@ pub struct TrackData {
     /// The input port it records and monitors (`None` = the first one).
     #[serde(default)]
     pub input: Option<String>,
+    /// A MIDI track's MIDI source, by name (`None`: every source).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub midi_input: Option<String>,
     /// An instrument's stereo output pair as this audio track's input.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plugin_input: Option<PluginInput>,
@@ -584,6 +587,7 @@ impl Track {
             solo: false,
             monitor: Monitor::Auto,
             input: None,
+            midi_input: None,
             plugin_input: None,
             parked_plugin_input: None,
             output: None,

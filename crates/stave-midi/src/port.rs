@@ -10,11 +10,8 @@ use std::cell::UnsafeCell;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 
+pub(crate) use crate::deliver::Deliver;
 use crate::source::Source;
-
-/// What an input's port delivers to: `(source, time, message)`, as
-/// [`crate::Input::open`] documents.
-pub(crate) type Deliver = Box<dyn FnMut(u32, u64, [u8; 3]) + Send>;
 
 /// Which sources an input connects.
 pub(crate) type Wanted = Box<dyn Fn(&Source) -> bool + Send>;
@@ -116,9 +113,9 @@ pub(crate) mod collect {
     pub(crate) fn port() -> (Port<Deliver>, Collected) {
         let (deliver, delivered) = mpsc::channel();
         let lost = Arc::new(AtomicU64::new(0));
-        let deliver: Deliver = Box::new(move |source, time, message| {
+        let deliver = Deliver::Messages(Box::new(move |source, time, message| {
             let _ = deliver.send((source, time, message));
-        });
+        }));
         let collected = Collected {
             delivered,
             lost: lost.clone(),
@@ -253,6 +250,9 @@ mod tests {
     fn an_inputs_port_delivers_to_its_callback_in_order() {
         let (port, collected) = collect::port();
         port.with(0, |deliver| {
+            let Deliver::Messages(deliver) = deliver else {
+                unreachable!("a message port")
+            };
             deliver(7, 100, [0x90, 60, 100]);
             deliver(7, 101, [0x80, 60, 0]);
             true
