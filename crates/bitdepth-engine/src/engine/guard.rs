@@ -293,10 +293,14 @@ impl AudioEngine {
     ) {
         self.publish_position();
         let util = start.elapsed().as_secs_f64() / period;
-        self.stats.record(util);
         cb.overran = util > 1.0;
         self.guard.overran = cb.overran;
         let load = load.unwrap_or(util);
+        // The DSP meter shows what the graph asks for (a block that took
+        // a period and a half reads 150%), not how soon the callback came
+        // back: under the guard that stays under the deadline, overloaded
+        // or not.
+        self.stats.record(load.max(util));
         let after = self
             .guard
             .governor
