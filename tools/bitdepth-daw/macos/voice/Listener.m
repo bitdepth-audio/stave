@@ -7,6 +7,10 @@
 //     heard otherwise, so music and singing while recording never fire.
 //   Hands-free: always listening, an utterance ends after a pause; the chat
 //     only gets phrases that start with "Bloom" or "Bitdepth".
+//
+// Bloom may speak its chat replies. Pressing the key hushes it (POST
+// /api/chat/hush), and hands-free stops listening while Bloom speaks and for
+// a moment after (GET /api/chat/speech), so it never hears itself.
 #import <Cocoa/Cocoa.h>
 #import <AVFoundation/AVFoundation.h>
 #import <Speech/Speech.h>
@@ -19,6 +23,14 @@ static NSString *logPath(void) { return [NSTemporaryDirectory() stringByAppendin
 static NSString *const ModeKey = @"handsFree";
 /// A tap shorter than this is a slip of the finger, not a request.
 static const CFTimeInterval MinHold = 0.3;
+/// Hands-free stays deaf this long after Bloom stops speaking (the room's echo).
+static const double AfterSpeechMs = 300;
+/// How often hands-free asks Bloom whether it is speaking.
+static const int64_t SpeechPollMs = 100;
+static NSString *api(NSString *path) {
+    NSString *base = NSProcessInfo.processInfo.environment[@"BITDEPTH_API"] ?: @"http://127.0.0.1:7350";
+    return [base stringByAppendingString:path];
+}
 typedef NS_ENUM(NSInteger, Shown) { ShownIdle, ShownListening, ShownWorking };
 
 @interface Listener : NSObject <NSApplicationDelegate, AVCaptureAudioDataOutputSampleBufferDelegate>
@@ -32,9 +44,13 @@ typedef NS_ENUM(NSInteger, Shown) { ShownIdle, ShownListening, ShownWorking };
     SFSpeechRecognitionTask *task;
     AVCaptureSession *capture;
     dispatch_queue_t samples, actions;
+    NSURLSession *bloom;
+    dispatch_source_t speechPoll;
+    BOOL polling; // main queue: a speech status request is out
     NSInteger generation;
     // handsFree is the mode; the rest belong to the samples queue.
     BOOL handsFree, ready, receivedAudio, ending, pushRequest;
+    BOOL bloomSpeaking, resumeAfterSpeech; // samples queue
     BOOL talking; // main queue: push to talk is held (or Talk now is on)
     CFTimeInterval lastVoice, partialTime, began, pressed;
     NSString *transcript, *mic, *status, *last, *testFile;
@@ -81,11 +97,35 @@ typedef NS_ENUM(NSInteger, Shown) { ShownIdle, ShownListening, ShownWorking };
 - (void)chooseFree:(id)sender { [self setMode:YES]; }
 - (void)talkNow:(id)sender { [self talk:!talking]; }
 
+#pragma mark Bloom's speech
+
+/// Pressing the key cuts Bloom off: you are about to speak.
+- (void)hushBloom {
+    NSMutableURLRequest *r = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:api(@"/api/chat/hush")]];
+    r.HTTPMethod = @"POST"; r.timeoutInterval = 1;
+    [[bloom dataTaskWithRequest:r] resume];
+}
+/// Hands-free: whether Bloom is speaking (or just stopped), so as not to hear it.
+- (void)pollSpeech {
+    if (!handsFree || polling) return;
+    polling = YES;
+    NSMutableURLRequest *r = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:api(@"/api/chat/speech")]];
+    r.timeoutInterval = 0.5;
+    [[bloom dataTaskWithRequest:r completionHandler:^(NSData *data, NSURLResponse *res, NSError *e) {
+        NSDictionary *d = data && !e ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+        id quiet = [d isKindOfClass:NSDictionary.class] ? d[@"quiet_ms"] : nil;
+        BOOL speaking = [d isKindOfClass:NSDictionary.class] && ([d[@"speaking"] boolValue] || ([quiet isKindOfClass:NSNumber.class] && [quiet doubleValue] < AfterSpeechMs));
+        dispatch_async(self->samples, ^{ self->bloomSpeaking = speaking; });
+        dispatch_async(dispatch_get_main_queue(), ^{ self->polling = NO; });
+    }] resume];
+}
+
 #pragma mark Push to talk
 
 - (void)talk:(BOOL)down {
     if (handsFree || down == talking) return;
     talking = down;
+    if (down) [self hushBloom];
     CFTimeInterval now = CACurrentMediaTime();
     if (down) pressed = now;
     CFTimeInterval held = now - pressed;
@@ -159,6 +199,13 @@ typedef NS_ENUM(NSInteger, Shown) { ShownIdle, ShownListening, ShownWorking };
         if (handsFree) [self listen];
         [self show:ShownIdle];
     }
+    // Hands-free never hears Bloom's own voice: what was heard meanwhile is
+    // dropped, and listening starts afresh once it is quiet.
+    if (handsFree && bloomSpeaking) {
+        if (request) { [self cancelRequest]; resumeAfterSpeech=YES; }
+        return;
+    }
+    if (resumeAfterSpeech) { resumeAfterSpeech=NO; if (handsFree && !request) [self listen]; }
     if (!request || ending) return;
     [request appendAudioSampleBuffer:buffer];
     CMBlockBufferRef block=CMSampleBufferGetDataBuffer(buffer);
@@ -223,6 +270,14 @@ typedef NS_ENUM(NSInteger, Shown) { ShownIdle, ShownListening, ShownWorking };
 - (void)applicationDidFinishLaunching:(NSNotification *)note {
     samples=dispatch_queue_create("audio.bitdepth.voice.samples",DISPATCH_QUEUE_SERIAL);
     actions=dispatch_queue_create("audio.bitdepth.voice.actions",DISPATCH_QUEUE_SERIAL);
+    NSURLSessionConfiguration *local=NSURLSessionConfiguration.ephemeralSessionConfiguration;
+    local.connectionProxyDictionary=@{}; // Bloom is on this Mac: never through a proxy
+    bloom=[NSURLSession sessionWithConfiguration:local];
+    speechPoll=dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER,0,0,dispatch_get_main_queue());
+    dispatch_source_set_timer(speechPoll,DISPATCH_TIME_NOW,SpeechPollMs*NSEC_PER_MSEC,20*NSEC_PER_MSEC);
+    __weak Listener *poller=self;
+    dispatch_source_set_event_handler(speechPoll,^{ [poller pollSpeech]; });
+    dispatch_resume(speechPoll);
     item=[NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength]; item.button.title=@"○ Voice";
     NSMenu *menu=[NSMenu new]; menu.autoenablesItems=NO;
     statusItem=[menu addItemWithTitle:@"Starting" action:nil keyEquivalent:@""];

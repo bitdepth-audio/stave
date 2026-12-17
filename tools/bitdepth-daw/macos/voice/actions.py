@@ -1,7 +1,7 @@
 """Bitdepth Voice's command interpreter. A handful of phrases run at once
 through a local grammar (a fresh DAW response supplies every level and
 track ID); anything else goes to Bloom's chat (POST /api/chat), which shows
-the request and its reply in the chat window.
+the request and its reply in the chat window and says the reply aloud.
 
     actions.py --push-to-talk PHRASE   # held hotkey: everything is meant for Bloom
     actions.py --hands-free PHRASE     # always listening: the chat only hears
@@ -155,9 +155,13 @@ def execute(cmd,call=api):
     actual=next(x for x in result['tracks'] if x['id']==tid)['volume_db']
     return f"{t['name']} fader {actual:g} dB"
 
+def chat_url(text):
+    """Asked by voice: Bloom speaks the reply (unless its chat's Speak menu is Off)."""
+    return API+'/api/chat?'+urlencode({'text':text,'voice':'on'})
+
 def chat(text):
-    """Hand `text` to Bloom's chat window; the reply streams in there."""
-    req=Request(API+'/api/chat?'+urlencode({'text':text}),method='POST')
+    """Hand `text` to Bloom's chat window; the reply streams in there, and is spoken."""
+    req=Request(chat_url(text),method='POST')
     try:
         with http.open(req,timeout=4) as r:
             json.load(r)
