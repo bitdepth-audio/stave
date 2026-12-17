@@ -33,6 +33,7 @@ mod hardware_host_realtime;
 mod idle;
 mod no_alloc;
 mod non_finite;
+mod overload;
 mod parallel;
 mod park;
 mod pdc;

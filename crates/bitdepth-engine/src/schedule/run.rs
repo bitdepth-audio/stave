@@ -323,6 +323,10 @@ unsafe fn node(
     };
     // Up for the length of the call: a panic leaves it up (see `blame`).
     ns.faulted = true;
+    if ns.degraded != info.degrade as u8 {
+        ns.degraded = info.degrade as u8;
+        processor.degrade(info.degrade);
+    }
     {
         // SAFETY: ins/outs are distinct buffers (outputs are acquired while
         // inputs are still held) and owned as the caller contract states.

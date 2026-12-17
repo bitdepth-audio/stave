@@ -295,6 +295,12 @@ impl Rig {
         self.device.overloads()
     }
 
+    /// How the engine is degrading under load (see
+    /// `bitdepth_engine::degrade`), and why it has.
+    pub fn degrade(&self) -> bitdepth_engine::degrade::DegradeStats {
+        self.handle.degrade()
+    }
+
     /// The engine's per-block load (callback time / block period) since the last reset.
     pub fn load(&self) -> bitdepth_engine::UtilStats {
         self.handle.stats()
@@ -392,6 +398,7 @@ impl Rig {
             .submit(desc)
             .map_err(|e| format!("could not update the engine: {e:?}"))?;
         self.output_latency = report.output_latency;
+        self.handle.set_smear_allowed(self.take.is_none());
         self.meters.retain(|id, _| ids.contains(id));
         self.lanes.retain(|(id, _), _| ids.contains(id));
         self.strips.retain(|id, _| ids.contains(id));
@@ -703,6 +710,11 @@ impl Rig {
             format!("could not start recording: {e}")
         })?;
         let ids = takes.iter().map(|(id, _)| *id).collect();
+        // A smear drops the input frames of the callbacks it covers: no
+        // smears while a take records (the engine waits for late blocks,
+        // as it did before it degraded gracefully). `rebuild` allows them
+        // again once the take's taps are off the graph.
+        self.handle.set_smear_allowed(false);
         self.take = Some(Take {
             number: self.takes,
             late: self.record_latency(),
