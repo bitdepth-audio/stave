@@ -110,7 +110,8 @@ fn elevenlabs(text: &str, voice: &str, key: &str, hushed: &dyn Fn() -> bool) -> 
     ])
     .args(["-K", "-", "-o"])
     .arg(&audio.0)
-    .args(["--data-binary", &body])
+    .arg("--data-binary")
+    .arg(&body)
     .arg(format!(
         "https://api.elevenlabs.io/v1/text-to-speech/{voice}/stream?output_format=mp3_44100_128"
     ));
