@@ -7,6 +7,7 @@ mod command;
 mod compile_env;
 mod config;
 mod fault;
+mod guard;
 mod handle;
 mod intake;
 mod reconfigure;
@@ -19,6 +20,7 @@ pub use command::TransportCommand;
 pub use config::{EngineConfig, ExecMode};
 pub use fault::Fault;
 pub(crate) use fault::FaultCell;
+pub use guard::{BUDGET, HELP};
 pub use handle::{EngineHandle, SubmitError};
 
 use crate::ring::ring;
@@ -52,7 +54,15 @@ impl Engine {
             position.clone(),
         );
         audio.clock = clock.clone();
-        let handle = EngineHandle::new(cmd_tx, stats, shared, position, audio.fault.clone(), clock);
+        let handle = EngineHandle::new(
+            cmd_tx,
+            stats,
+            shared,
+            position,
+            audio.fault.clone(),
+            clock,
+            audio.degrade.clone(),
+        );
         (handle, audio)
     }
 }

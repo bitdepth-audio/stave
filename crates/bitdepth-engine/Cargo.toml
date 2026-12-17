@@ -66,5 +66,11 @@ name = "stress"
 path = "examples/stress/main.rs"
 required-features = ["coreaudio"]
 
+# Drive the engine past its deadline: how it degrades, against how it
+# broke up before (dropouts, clicks, levels, recovery).
+[[example]]
+name = "overload"
+path = "examples/overload/main.rs"
+
 [lints]
 workspace = true

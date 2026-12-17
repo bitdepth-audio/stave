@@ -155,6 +155,7 @@ pub(crate) fn assemble(p: Parts) -> Compiled {
                 parked: n.parked,
                 meter,
                 faulted: false,
+                degraded: u8::MAX,
             })
         })
         .collect();
@@ -232,6 +233,9 @@ pub(crate) fn assemble(p: Parts) -> Compiled {
             .map(|_| crossbeam_utils::CachePadded::new(AtomicU32::new(0)))
             .collect(),
         remaining: AtomicU32::new(0),
+        cost: (0..k).map(|_| AtomicU32::new(0)).collect(),
+        epoch: crate::schedule::Epoch::now(),
+        finished: std::sync::atomic::AtomicU64::new(0),
         queue: ArrayQueue::new(k.max(1)),
         block: RtCell::new(BlockInfo::default()),
         output_latency,

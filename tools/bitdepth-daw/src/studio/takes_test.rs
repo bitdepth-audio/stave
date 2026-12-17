@@ -120,6 +120,13 @@ fn a_full_disk_ends_the_take_at_once_and_keeps_what_was_recorded() {
         ("recording", vec![1])
     );
     assert!(dir.join(marker::FILE).is_file(), "the take is noted");
+    // A take keeps every input frame: the engine may not smear over a
+    // late block while it records (see `bitdepth_engine::degrade`).
+    let smears = |st: &Shared| {
+        let state: serde_json::Value = serde_json::from_str(&crate::api::state_json(st)).unwrap();
+        state["device"]["degrade"]["smear_allowed"].clone()
+    };
+    assert_eq!(smears(&st), false);
     // 40 blocks (5120 frames) fit: still recording.
     pump(&st, 40);
     std::thread::sleep(Duration::from_millis(100));
@@ -154,6 +161,12 @@ fn a_full_disk_ends_the_take_at_once_and_keeps_what_was_recorded() {
     assert_eq!(state["error"], notice.as_str());
     assert_eq!(state["recording_notice"], notice.as_str());
     assert_eq!(state["recording_tracks"], serde_json::json!([]));
+    assert_eq!(state["device"]["degrade"]["level"], "normal");
+    assert_eq!(
+        smears(&st),
+        true,
+        "allowed again once the take is off the graph"
+    );
     // What was written is a valid file of exactly the whole frames that
     // fit, on the timeline like any take.
     let clip = s.tracks[0].clips[0].clone();

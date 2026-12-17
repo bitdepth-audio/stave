@@ -20,6 +20,8 @@ impl AudioEngine {
     /// true until the next submit, which recomputes PDC with it.
     pub fn reconfigure(&mut self, sample_rate: f64, max_block: usize) {
         let max_block = max_block.max(1);
+        self.settle_flight();
+        self.guard.reset(sample_rate);
         let shared = self.compile_env.clone();
         let mut st = shared.lock();
         loop {
@@ -68,6 +70,7 @@ impl AudioEngine {
     /// only if the hook does so itself (the CoreAudio worker setup drops
     /// its old workgroup membership before joining the new one).
     pub fn rehook(&mut self, hooks: ThreadHooks) {
+        self.settle_flight();
         if let Some(p) = &self.pool {
             p.shared.rehook(hooks.on_worker_start);
         }

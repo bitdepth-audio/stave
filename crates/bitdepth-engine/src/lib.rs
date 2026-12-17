@@ -17,6 +17,10 @@
 //! preallocated SPSC rings; retired schedules are freed on a collector
 //! thread, so the audio path never allocates, frees or locks.
 //!
+//! [`degrade`] keeps the device path musical under CPU overload: a
+//! deadline governor, processors told to shed work, and a smear of the
+//! last good audio over a block that is not ready in time.
+//!
 //! [`automation`] carries per-parameter automation lanes from the UI to
 //! processors, evaluated per sample against the [`Transport`].
 //!
@@ -29,6 +33,7 @@ pub mod automation;
 pub mod clock;
 #[cfg(feature = "coreaudio")]
 mod coreaudio;
+pub mod degrade;
 pub mod engine;
 pub mod event;
 pub mod exec;

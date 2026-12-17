@@ -248,6 +248,9 @@ impl PitchFeed {
     }
 }
 pub struct PitchTap {
+    /// The engine is short of time: the tuner's feed waits (it is a
+    /// display, not audio).
+    paused: bool,
     channels: [usize; 2],
     feed: Arc<PitchFeed>,
     count: usize,
@@ -257,6 +260,7 @@ pub struct PitchTap {
 impl PitchTap {
     pub fn new(feed: Arc<PitchFeed>, channels: [usize; 2]) -> Self {
         Self {
+            paused: false,
             head: feed.head.load(Ordering::Acquire),
             channels,
             feed,
@@ -270,7 +274,13 @@ impl Processor for PitchTap {
     fn tail(&self) -> Option<u32> {
         None
     }
+    fn degrade(&mut self, level: bitdepth_engine::degrade::Level) {
+        self.paused = level >= bitdepth_engine::degrade::Level::Ease;
+    }
     fn process(&mut self, cx: &mut ProcessContext) {
+        if self.paused {
+            return;
+        }
         for i in 0..cx.frames {
             for (ch, sum) in self.sum.iter_mut().enumerate() {
                 *sum += cx.inputs[self.channels[ch]][i];

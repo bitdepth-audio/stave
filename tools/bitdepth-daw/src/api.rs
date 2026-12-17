@@ -70,6 +70,7 @@ pub(crate) fn state_json(st: &Shared) -> String {
             "input_channels": s.device.input_channels, "output_channels": s.device.output_channels,
             "latency_ms": { "input": s.device.latency_ms.0, "output": s.device.latency_ms.1 },
             "overloads": s.overloads,
+            "degrade": crate::studio::perf::degrade_json(&s.degrade),
         },
         "folder": s.folder,
         "selected": s.selected,

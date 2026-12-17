@@ -43,6 +43,7 @@ pub struct EngineHandle {
     position: Arc<AtomicU64>,
     fault: Arc<FaultCell>,
     clock: Arc<crate::clock::Clock>,
+    degrade: Arc<crate::degrade::DegradeShared>,
 }
 
 impl EngineHandle {
@@ -53,6 +54,7 @@ impl EngineHandle {
         position: Arc<AtomicU64>,
         fault: Arc<FaultCell>,
         clock: Arc<crate::clock::Clock>,
+        degrade: Arc<crate::degrade::DegradeShared>,
     ) -> Self {
         Self {
             compile_env,
@@ -62,7 +64,22 @@ impl EngineHandle {
             position,
             fault,
             clock,
+            degrade,
         }
+    }
+
+    /// How the device path is degrading under load, and why it has (see
+    /// [`crate::degrade`]). Lock-free.
+    pub fn degrade(&self) -> crate::degrade::DegradeStats {
+        self.degrade.snapshot()
+    }
+
+    /// Allow or forbid smears (on by default). Forbid them while a take
+    /// records: a smeared callback's input frames never reach the graph,
+    /// so the take would lose them. Blocks are then waited for, late or
+    /// not, as without degradation; processors are still told the level.
+    pub fn set_smear_allowed(&self, on: bool) {
+        self.degrade.set_allowed(on);
     }
 
     /// The song frame and host time of the audio side's latest device

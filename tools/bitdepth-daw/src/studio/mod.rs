@@ -274,6 +274,8 @@ pub struct Snapshot {
     pub position: f64,
     pub device: DeviceStatus,
     pub overloads: u64,
+    /// The engine's graceful degradation under load.
+    pub degrade: bitdepth_engine::degrade::DegradeStats,
     pub folder: String,
     pub tracks: Tracks,
     pub transport: Transport,
@@ -998,15 +1000,16 @@ pub fn snapshot(st: &Shared) -> Snapshot {
             .collect(),
         None => HashMap::new(),
     };
-    let (position, device, overloads) = match &s.rig {
-        Some(r) => (r.position(), r.status().clone(), r.overloads()),
-        None => (0.0, DeviceStatus::default(), 0),
+    let (position, device, overloads, degrade) = match &s.rig {
+        Some(r) => (r.position(), r.status().clone(), r.overloads(), r.degrade()),
+        None => (0.0, DeviceStatus::default(), 0, Default::default()),
     };
     Snapshot {
         activity: s.activity,
         position,
         device,
         overloads,
+        degrade,
         folder: s.dir.display().to_string(),
         tracks: s.session.tracks.clone(),
         transport: s.session.transport.clone(),

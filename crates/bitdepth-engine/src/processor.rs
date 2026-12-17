@@ -49,6 +49,21 @@ pub trait Processor: Send {
         false
     }
 
+    /// The engine is short of time (see [`crate::degrade`]): from the
+    /// next `process` call on, run at `level`. Called on the audio
+    /// thread, just before `process`, whenever the level differs from the
+    /// one this processor was last told (and once before its first
+    /// block). A processor with a cheaper mode (lower oversampling, a
+    /// shorter analysis window, fewer voices) or non-audio work (a tap
+    /// feeding a display) sheds it here, and must change over without a
+    /// click; the rest ignore it (the default). Must not allocate, lock
+    /// or block. Offline renders always run at [`Level::Normal`].
+    ///
+    /// [`Level::Normal`]: crate::degrade::Level::Normal
+    fn degrade(&mut self, level: crate::degrade::Level) {
+        let _ = level;
+    }
+
     /// Render one block.
     fn process(&mut self, cx: &mut ProcessContext);
 }

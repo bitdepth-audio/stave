@@ -30,6 +30,9 @@ pub(crate) struct NodeSlot {
     /// it stays up on the processor that panicked: that one is never
     /// called again, and the fault it raised is blamed on its node.
     pub faulted: bool,
+    /// The degradation level the processor was last told
+    /// (`Processor::degrade`); `u8::MAX` before its first block.
+    pub degraded: u8,
 }
 
 impl NodeSlot {

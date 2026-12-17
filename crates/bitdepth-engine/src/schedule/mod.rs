@@ -14,7 +14,11 @@ mod scratch;
 mod slot;
 mod step;
 
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use std::time::Instant as Epoch;
+#[cfg(target_arch = "wasm32")]
+pub(crate) use web_time::Instant as Epoch;
 
 use crossbeam_queue::ArrayQueue;
 use crossbeam_utils::CachePadded;
@@ -33,6 +37,8 @@ use crate::{NodeId, Transport};
 pub(crate) struct BlockInfo {
     pub frames: usize,
     pub transport: Transport,
+    /// How hard the engine is degrading (see `Processor::degrade`).
+    pub degrade: crate::degrade::Level,
 }
 
 /// A compiled graph ready to run: clusters of steps over a buffer arena.
@@ -64,6 +70,13 @@ pub struct Schedule {
     pub(crate) output_bufs: Box<[u32]>,
     pub(crate) counters: Box<[CachePadded<AtomicU32>]>,
     pub(crate) remaining: AtomicU32,
+    /// Each cluster's time the last time it ran, nanoseconds (saturating):
+    /// the callback thread takes a cluster only if it should fit.
+    pub(crate) cost: Box<[AtomicU32]>,
+    /// When the last block's last cluster finished, nanoseconds after
+    /// `epoch` (written by the worker that finished it).
+    pub(crate) epoch: Epoch,
+    pub(crate) finished: AtomicU64,
     pub(crate) queue: ArrayQueue<u32>,
     pub(crate) block: RtCell<BlockInfo>,
     pub(crate) output_latency: u32,
@@ -100,6 +113,17 @@ impl Schedule {
     #[inline]
     pub(crate) fn list(&self, l: BufList) -> &[u32] {
         &self.lists[l.start as usize..(l.start + l.len) as usize]
+    }
+
+    /// Note that the block's last cluster has just finished.
+    pub(crate) fn mark_finished(&self) {
+        let ns = self.epoch.elapsed().as_nanos().min(u128::from(u64::MAX)) as u64;
+        self.finished.store(ns, Ordering::Release);
+    }
+
+    /// When the last block finished (see [`Self::mark_finished`]).
+    pub(crate) fn finished_at(&self) -> Epoch {
+        self.epoch + std::time::Duration::from_nanos(self.finished.load(Ordering::Acquire))
     }
 
     /// Reset dependency counters and the remaining count for a new block.
