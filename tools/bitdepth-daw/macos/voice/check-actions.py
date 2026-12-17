@@ -68,4 +68,5 @@ assert asked[-1]=='add a reverb return'
 out,_=said('bloom vocals down two',push=False)
 assert out.startswith('Vocal fader') and asked[-1]=='add a reverb return','wake word + grammar runs locally'
 assert actions.parse('set the reverb to half') is None
-print('PASS: tuner aliases, repeated switch, independent Vocal, amp index 11 (-15 → -18 → -15 dB), relative track fader, unique Main-only mixes; chat fallback for unknown tracks/levels/phrases, hands-free wake word.')
+assert 'voice=on' in actions.chat_url('mute it') and 'text=mute+it' in actions.chat_url('mute it'),'asked by voice: the reply is spoken'
+print('PASS: tuner aliases, repeated switch, independent Vocal, amp index 11 (-15 → -18 → -15 dB), relative track fader, unique Main-only mixes; chat fallback for unknown tracks/levels/phrases, hands-free wake word; chat asks say voice=on.')

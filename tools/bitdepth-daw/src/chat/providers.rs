@@ -91,6 +91,8 @@ pub struct ChatPrefs {
     pub selected: String,
     /// The window's size, kept between launches.
     pub size: [f32; 2],
+    /// When replies are spoken, and in which voice.
+    pub speak: super::speak::Prefs,
 }
 
 impl Default for ChatPrefs {
@@ -99,6 +101,7 @@ impl Default for ChatPrefs {
             providers: vec![Provider::claude_code()],
             selected: "claude-code".into(),
             size: [460.0, 560.0],
+            speak: Default::default(),
         }
     }
 }
@@ -475,6 +478,7 @@ mod tests {
             ],
             selected: "p-1".into(),
             size: [500.0, 600.0],
+            speak: Default::default(),
         };
         let json = serde_json::to_string(&prefs).unwrap();
         assert!(

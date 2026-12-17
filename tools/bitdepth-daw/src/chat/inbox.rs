@@ -7,9 +7,17 @@
 /// Longest message accepted (a spoken request is a sentence or two).
 pub const MAX_CHARS: usize = 4000;
 
+/// A message left for the window.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Message {
+    pub text: String,
+    /// Asked by voice (Bitdepth Voice): its reply may be spoken.
+    pub voice: bool,
+}
+
 #[derive(Debug, Default)]
 pub struct Inbox {
-    pending: Option<String>,
+    pending: Option<Message>,
     /// The window is working on a reply (it says so each time that changes).
     running: bool,
 }
@@ -17,7 +25,7 @@ pub struct Inbox {
 impl Inbox {
     /// Leave `text` for the window. Refused (and nothing left) when it is
     /// empty, too long, or the chat is busy.
-    pub fn ask(&mut self, text: &str) -> Result<(), String> {
+    pub fn ask(&mut self, text: &str, voice: bool) -> Result<(), String> {
         let text = text.trim();
         if text.is_empty() {
             return Err("chat needs text=MESSAGE (or the message as the body)".into());
@@ -33,12 +41,15 @@ impl Inbox {
         if self.pending.is_some() {
             return Err("the chat has not picked up the last message yet".into());
         }
-        self.pending = Some(text.to_string());
+        self.pending = Some(Message {
+            text: text.to_string(),
+            voice,
+        });
         Ok(())
     }
 
     /// The message waiting for the window, taken.
-    pub fn take(&mut self) -> Option<String> {
+    pub fn take(&mut self) -> Option<Message> {
         self.pending.take()
     }
 
@@ -54,25 +65,32 @@ mod tests {
     #[test]
     fn one_message_at_a_time_and_none_while_a_reply_runs() {
         let mut b = Inbox::default();
-        assert!(b.ask("   ").is_err(), "blank is refused");
+        assert!(b.ask("   ", false).is_err(), "blank is refused");
         assert!(
-            b.ask(&"x".repeat(MAX_CHARS + 1)).is_err(),
+            b.ask(&"x".repeat(MAX_CHARS + 1), false).is_err(),
             "too long is refused"
         );
-        b.ask("  mute the drums ").unwrap();
+        b.ask("  mute the drums ", true).unwrap();
         assert!(b
-            .ask("set the tempo to 96")
+            .ask("set the tempo to 96", false)
             .unwrap_err()
             .contains("not picked up"));
-        assert_eq!(b.take().as_deref(), Some("mute the drums"), "trimmed");
+        assert_eq!(
+            b.take(),
+            Some(Message {
+                text: "mute the drums".into(),
+                voice: true
+            }),
+            "trimmed, and asked by voice"
+        );
         assert_eq!(b.take(), None, "taken once");
         b.set_running(true);
         assert!(b
-            .ask("set the tempo to 96")
+            .ask("set the tempo to 96", false)
             .unwrap_err()
             .contains("already working"));
         assert_eq!(b.take(), None, "a refused message is not left behind");
         b.set_running(false);
-        b.ask("set the tempo to 96").unwrap();
+        b.ask("set the tempo to 96", false).unwrap();
     }
 }

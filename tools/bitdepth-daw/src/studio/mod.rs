@@ -52,7 +52,7 @@ use notice::{Domain, Level};
 pub use amp::{has_replica, model_folders, model_listing, play_amp, set_model_folders, AmpTarget};
 pub use automation::*;
 pub use capture::{cancel_capture, capture_state, start_capture, CaptureKind, CaptureState};
-pub use chat::{ask_chat, chat_prefs, set_chat_prefs, set_chat_running, take_chat_message};
+pub use chat::{ask_chat, chat_prefs, set_chat_prefs, set_chat_running, speech, take_chat_message};
 pub use clips::*;
 pub use crossfade::crossfade;
 pub use develop::*;
@@ -178,6 +178,8 @@ pub struct Studio {
     ara_status: String,
     /// A message for the chat window from the API (see chat/inbox.rs).
     chat_inbox: crate::chat::inbox::Inbox,
+    /// Whether the chat is speaking a reply (see chat/speak/activity.rs).
+    speech: Arc<crate::chat::speak::Activity>,
     /// The connected MIDI sources, from the delivery thread.
     midi_sources: Vec<MidiSource>,
     /// Live notes' ids (a controller's own, mapped to the DAW's).
@@ -421,6 +423,7 @@ impl Studio {
             uncarried: HashMap::new(),
             ara_status: "[]".into(),
             chat_inbox: Default::default(),
+            speech: Default::default(),
             midi_sources: Vec::new(),
             live_ids: Default::default(),
             #[cfg(test)]

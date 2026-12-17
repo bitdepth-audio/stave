@@ -5,7 +5,8 @@
 //! works Bloom through its local HTTP API (api.rs). Replies run on a
 //! worker thread (job.rs) and stream into the transcript; Stop kills them.
 //! A message can also arrive from outside (POST /api/chat, Bitdepth
-//! Voice): it opens the window and is sent as if typed (inbox.rs).
+//! Voice): it opens the window and is sent as if typed (inbox.rs). Replies
+//! can be spoken aloud as they stream in (speak/).
 
 pub mod anthropic;
 pub mod bloom_tool;
@@ -17,6 +18,7 @@ pub mod job;
 pub mod keychain;
 pub mod openai;
 pub mod providers;
+pub mod speak;
 pub mod stream;
 pub mod transcript;
 
@@ -29,6 +31,7 @@ use eframe::egui::{self, Key, Modifiers, RichText, Stroke};
 
 use crate::studio::{self, Shared};
 use crate::theme::*;
+use inbox::Message;
 use job::{Job, Request};
 use providers::{ChatPrefs, Kind, Provider};
 use transcript::{Item, Thread};
@@ -56,6 +59,10 @@ pub struct Chat {
     /// Whether a reply was running when the studio was last told (the API
     /// refuses a message while one is).
     told_running: bool,
+    /// Says replies aloud (made on the first frame).
+    speaker: Option<speak::Speaker>,
+    /// The running reply, while it is being spoken.
+    spoken: Option<speak::Reply>,
 }
 
 fn input_id() -> egui::Id {
@@ -86,10 +93,16 @@ impl Chat {
         folder: &str,
         api: &str,
     ) -> Option<String> {
+        let speaker = self.speaker.get_or_insert_with(|| {
+            speak::Speaker::new(studio::speech(st), Box::new(speak::engine::MacVoice))
+        });
+        if let Some(e) = speaker.take_problem() {
+            self.items.push(Item::Note(format!("Speech: {e}")));
+        }
         self.drain();
         let mut prefs = self.prefs.take().unwrap_or_else(|| studio::chat_prefs(st));
-        if let Some(text) = studio::take_chat_message(st) {
-            self.arrived(ctx, &prefs, folder, api, text);
+        if let Some(m) = studio::take_chat_message(st) {
+            self.arrived(ctx, &prefs, folder, api, m);
         }
         if self.open {
             self.window(ctx, &mut prefs, folder, api);
@@ -124,17 +137,26 @@ impl Chat {
         prefs: &ChatPrefs,
         folder: &str,
         api: &str,
-        text: String,
+        m: Message,
     ) {
         self.open = true;
         if self.running() {
             // Typed and sent in the frame before the API was told.
             self.items.push(Item::Error(format!(
-                "Not sent (a reply is running): {text}"
+                "Not sent (a reply is running): {}",
+                m.text
             )));
             return;
         }
-        self.send_text(ctx, prefs, folder, api, text);
+        self.send_text(ctx, prefs, folder, api, m.text, m.voice);
+    }
+
+    /// Stop speaking, and say nothing more of the running reply.
+    fn hush(&mut self) {
+        self.spoken = None;
+        if let Some(s) = &self.speaker {
+            s.hush();
+        }
     }
 
     /// Take in what the worker sent since last frame.
@@ -142,10 +164,16 @@ impl Chat {
         let Some(job) = &self.job else { return };
         let (events, done) = job.drain();
         for e in events {
+            if let (Some(r), Some(s)) = (&mut self.spoken, &mut self.speaker) {
+                r.hear(&e, s);
+            }
             transcript::apply(&mut self.items, &mut self.thread, e);
         }
         if done {
             self.job = None;
+            if let (Some(r), Some(s)) = (self.spoken.take(), &mut self.speaker) {
+                r.end(s);
+            }
         }
     }
 
@@ -253,6 +281,7 @@ impl Chat {
 
     /// The provider picker, then the gear, New chat and Stop.
     fn header(&mut self, ui: &mut egui::Ui, prefs: &mut ChatPrefs) {
+        let mut stopped = false;
         ui.horizontal(|ui| {
             if providers::picker(ui, prefs) {
                 self.save_at = Some(Instant::now());
@@ -263,6 +292,9 @@ impl Chat {
                 .clicked()
             {
                 self.providers.toggle();
+            }
+            if speak::menu::menu(ui, &mut prefs.speak) {
+                self.save_at = Some(Instant::now() + SAVE_AFTER);
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui
@@ -282,11 +314,15 @@ impl Chat {
                         .clicked()
                     {
                         job.stop.stop();
+                        stopped = true;
                         self.items.push(Item::Note("Stopped.".into()));
                     }
                 }
             });
         });
+        if stopped {
+            self.hush();
+        }
     }
 
     fn transcript(&self, ui: &mut egui::Ui, provider: Option<&Provider>) {
@@ -371,6 +407,7 @@ impl Chat {
         if let Some(job) = self.job.take() {
             job.stop.stop();
         }
+        self.hush();
         self.items.clear();
         self.thread = Thread::default();
         self.thread_provider = None;
@@ -383,12 +420,13 @@ impl Chat {
         if text.is_empty() || self.running() {
             return;
         }
-        if self.send_text(ctx, prefs, folder, api, text) {
+        if self.send_text(ctx, prefs, folder, api, text, false) {
             self.input.clear();
         }
     }
 
-    /// Send `text` as the user's next message; false when there is no provider.
+    /// Send `text` as the user's next message (`voice`: asked by voice);
+    /// false when there is no provider.
     fn send_text(
         &mut self,
         ctx: &egui::Context,
@@ -396,6 +434,7 @@ impl Chat {
         folder: &str,
         api: &str,
         text: String,
+        voice: bool,
     ) -> bool {
         let Some(p) = prefs.current().cloned() else {
             self.items
@@ -456,6 +495,13 @@ impl Chat {
                 ),
             }
         }));
+        // A new message cuts off the last reply's speech.
+        self.hush();
+        self.spoken = self
+            .speaker
+            .as_ref()
+            .filter(|_| prefs.speak.mode.speaks(voice))
+            .map(|s| speak::Reply::new(prefs.speak.clone(), s.activity().hushes()));
         self.focus = true;
         true
     }
