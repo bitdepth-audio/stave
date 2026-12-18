@@ -109,9 +109,26 @@ pub fn handle(
             b.import(st, path, track, beat);
             None
         }
-        Payload::Plugin { id, .. } => at
-            .track
-            .and_then(|(track, _)| studio::add_insert(st, track, &id).err()),
+        Payload::Plugin { id, name } => {
+            if let Some((track, _)) = at.track {
+                studio::add_insert(st, track, &id).err()
+            } else if at.in_room {
+                let is_inst = studio::installed(st)
+                    .iter()
+                    .any(|p| p.id == id && p.instrument)
+                    || crate::plugin_blurbs::blurb(&name)
+                        .is_some_and(|(cat, _)| cat == "Instrument");
+                let tid = studio::new_track(st, if is_inst { Kind::Midi } else { Kind::Audio });
+                let _ = studio::rename(st, tid, &name);
+                if let Some(pan) = at.room_pan {
+                    let _ = studio::edit_track(st, tid, |t| t.pan = pan);
+                }
+                studio::select(st, tid);
+                studio::add_insert(st, tid, &id).err()
+            } else {
+                None
+            }
+        }
         Payload::Model(m) => play(st, b, on_track, Some(&m), None, stack),
         Payload::Ir(i) => play(st, b, on_track, None, Some(&i), stack),
     }
@@ -159,6 +176,18 @@ fn highlight(ctx: &egui::Context, at: Option<&DropAt>, plugin: bool) {
             p.line_segment(
                 [egui::pos2(x, row.top()), egui::pos2(x, row.bottom())],
                 Stroke::new(1.5_f32, TEAL),
+            );
+        }
+    } else if at.in_room {
+        if let Some(pos) = ctx.input(|i| i.pointer.latest_pos()) {
+            p.circle_stroke(pos, 18.0, Stroke::new(1.5_f32, TEAL));
+            p.circle_stroke(
+                pos,
+                8.0,
+                Stroke::new(
+                    1.0_f32,
+                    egui::Color32::from_rgba_unmultiplied(TEAL.r(), TEAL.g(), TEAL.b(), 140),
+                ),
             );
         }
     }

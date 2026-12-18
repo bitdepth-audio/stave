@@ -225,11 +225,13 @@ fn the_arrangement_draws_as_kept() {
     s.selected = Some(2);
     let (ctx, keys) = (egui::Context::default(), mac_keys());
     let mut view = Arrange::default();
+    view.mode = arrange::ViewMode::Timeline;
     let cx = arrange::Ctx {
         rec_db: -6.0,
         input_peak: 0.5,
         draw_mode: false,
         follow: true,
+        meters: &[],
         keys: &keys,
     };
     let mut out = String::new();
@@ -412,8 +414,18 @@ fn views_lay_out_without_text_collisions_at_every_size() {
             all.extend(faults(&f.unwrap(), screen).into_iter().map(|e| format!("mixer {w}x{h}: {e}")));
 
             let ctx = egui::Context::default();
+            let mut room_arrange = Arrange::default();
+            let rcx = arrange::Ctx { rec_db: -6.0, input_peak: 0.5, draw_mode: false, follow: true, meters: &[(1, 0.4)], keys: &keys };
+            let mut rf = None;
+            for t in [1.0, 1.1] {
+                rf = Some(frame(&ctx, [w, h], t, Vec::new(), |ui| { room_arrange.show(ui, &s, &st, &rcx); }));
+            }
+            all.extend(faults(&rf.unwrap(), screen).into_iter().map(|e| format!("room {w}x{h}: {e}")));
+
+            let ctx = egui::Context::default();
             let mut arrange = Arrange::default();
-            let acx = arrange::Ctx { rec_db: -6.0, input_peak: 0.5, draw_mode: false, follow: true, keys: &keys };
+            arrange.mode = arrange::ViewMode::Timeline;
+            let acx = arrange::Ctx { rec_db: -6.0, input_peak: 0.5, draw_mode: false, follow: true, meters: &[], keys: &keys };
             let mut f = None;
             for t in [1.0, 1.1] {
                 f = Some(frame(&ctx, [w, h], t, Vec::new(), |ui| { arrange.show(ui, &s, &st, &acx); }));
@@ -445,7 +457,8 @@ fn a_drag_whose_clip_changed_underneath_is_dropped_not_applied() {
     let keys = mac_keys();
     let ctx = egui::Context::default();
     let mut view = Arrange::default();
-    let cx = arrange::Ctx { rec_db: -6.0, input_peak: 0.5, draw_mode: false, follow: false, keys: &keys };
+    view.mode = arrange::ViewMode::Timeline;
+    let cx = arrange::Ctx { rec_db: -6.0, input_peak: 0.5, draw_mode: false, follow: false, meters: &[], keys: &keys };
     let mut show = |t: f64, events: Vec<Event>| {
         let s = snapshot(&st);
         frame(&ctx, [960.0, 420.0], t, events, |ui| {
@@ -499,7 +512,8 @@ fn a_clip_drag_released_anywhere_moves_the_clip() {
     let keys = mac_keys();
     let ctx = egui::Context::default();
     let mut view = Arrange::default();
-    let cx = arrange::Ctx { rec_db: -6.0, input_peak: 0.5, draw_mode: false, follow: false, keys: &keys };
+    view.mode = arrange::ViewMode::Timeline;
+    let cx = arrange::Ctx { rec_db: -6.0, input_peak: 0.5, draw_mode: false, follow: false, meters: &[], keys: &keys };
     let mut show = |t: f64, events: Vec<Event>| {
         let s = snapshot(&st);
         frame(&ctx, [960.0, 420.0], t, events, |ui| {

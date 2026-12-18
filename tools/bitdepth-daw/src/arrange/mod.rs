@@ -5,10 +5,11 @@
 mod clips;
 mod header;
 mod lane;
+pub mod room;
 mod timeline;
 mod view;
 
-use eframe::egui::{self, Rect, RichText, Sense, Vec2};
+use eframe::egui::{self, Align2, Color32, Pos2, Rect, RichText, Rounding, Sense, Stroke, Vec2};
 
 use crate::keys::{Command, Keymap};
 use crate::session::return_letters;
@@ -18,7 +19,15 @@ use crate::widgets::{self, rule};
 use clips::ClipEdit;
 use header::Act;
 use lane::LaneEdit;
+use room::RoomView;
 use view::View;
+
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ViewMode {
+    #[default]
+    Room,
+    Timeline,
+}
 
 pub const HEAD_W: f32 = 188.0;
 const LANE_H: f32 = 56.0;
@@ -27,6 +36,8 @@ const RULER_H: f32 = 22.0;
 
 #[derive(Default)]
 pub struct Arrange {
+    pub mode: ViewMode,
+    pub room: RoomView,
     /// The track name being typed, while its field has focus.
     naming: Option<header::Naming>,
     /// The take being recorded, drawn from the input level.
@@ -35,6 +46,7 @@ pub struct Arrange {
     edit: LaneEdit,
     pub clips: ClipEdit,
     pub open_effects: bool,
+    pub open_devices: bool,
     /// Audio tracks' clip lanes as last drawn (where a dragged clip can land).
     rows: Vec<(u32, Rect)>,
     /// The song time at the left edge, and the seconds shown (None = fit
@@ -56,6 +68,8 @@ pub struct Arrange {
 pub struct DropAt {
     pub track: Option<(u32, Rect)>,
     pub beat: Option<f64>,
+    pub in_room: bool,
+    pub room_pan: Option<f32>,
 }
 
 /// What the arrangement needs from the window.
@@ -66,10 +80,50 @@ pub struct Ctx<'a> {
     pub draw_mode: bool,
     /// Page along with the playhead while playing.
     pub follow: bool,
+    pub meters: &'a [(u32, f32)],
     pub keys: &'a Keymap,
 }
 
 impl Arrange {
+    pub fn is_animating(&self) -> bool {
+        self.mode == ViewMode::Room && self.room.is_animating()
+    }
+
+    /// Floating `[ Room | Timeline ]` view switcher in the top-right corner of `area`.
+    pub fn show_mode_switcher(&mut self, ctx: &egui::Context, area: Rect) {
+        let pos = Pos2::new(area.right() - 10.0, area.top() + 2.0);
+        egui::Area::new(egui::Id::new("arrange-mode-switcher"))
+            .order(egui::Order::Foreground)
+            .pivot(Align2::RIGHT_TOP)
+            .fixed_pos(pos)
+            .show(ctx, |ui| {
+                egui::Frame::none()
+                    .fill(Color32::from_rgba_unmultiplied(PANEL.r(), PANEL.g(), PANEL.b(), 230))
+                    .stroke(Stroke::new(1.0, LINE))
+                    .rounding(Rounding::same(4.0))
+                    .inner_margin(egui::Margin::symmetric(3.0, 2.0))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 2.0;
+                            for (mode, label) in [(ViewMode::Room, "Room"), (ViewMode::Timeline, "Timeline")] {
+                                let active = self.mode == mode;
+                                let text = RichText::new(label)
+                                    .size(10.5)
+                                    .color(if active { GROUND } else { DIM });
+                                let btn = egui::Button::new(text)
+                                    .fill(if active { TEAL } else { Color32::TRANSPARENT })
+                                    .stroke(Stroke::NONE)
+                                    .rounding(Rounding::same(3.0))
+                                    .min_size(Vec2::new(46.0, 16.0));
+                                if ui.add(btn).clicked() {
+                                    self.mode = mode;
+                                }
+                            }
+                        });
+                    });
+            });
+    }
+
     /// Draw the arrangement; returns a command a "+ track" button fired
     /// and an error to show.
     pub fn show(
@@ -79,6 +133,16 @@ impl Arrange {
         st: &Shared,
         cx: &Ctx,
     ) -> (Option<Command>, Option<String>) {
+        if self.mode == ViewMode::Room {
+            let res = self.room.show(ui, s, st, cx.meters, cx.keys);
+            if std::mem::take(&mut self.room.open_effects) {
+                self.open_effects = true;
+            }
+            if std::mem::take(&mut self.room.open_devices) {
+                self.open_devices = true;
+            }
+            return res;
+        }
         if s.activity.is_recording() {
             if !self.was_recording {
                 self.rec_peaks.clear();
@@ -293,6 +357,15 @@ impl Arrange {
 
     /// Where something dropped at `pos` lands (None outside the tracks' area).
     pub fn drop_at(&self, pos: egui::Pos2) -> Option<DropAt> {
+        if self.mode == ViewMode::Room {
+            let rd = self.room.drop_at(pos)?;
+            return Some(DropAt {
+                track: rd.track,
+                beat: None,
+                in_room: true,
+                room_pan: rd.pan,
+            });
+        }
         let (view, area) = self.drop?;
         if !area.contains(pos) {
             return None;
@@ -303,7 +376,12 @@ impl Arrange {
             .find(|(_, r)| r.y_range().contains(pos.y))
             .copied();
         let beat = (pos.x >= view.left).then(|| view.snap(view.beat_of_x(pos.x)).max(0.0));
-        Some(DropAt { track, beat })
+        Some(DropAt {
+            track,
+            beat,
+            in_room: false,
+            room_pan: None,
+        })
     }
 
     /// Delete: the selected breakpoints if a lane has them, else the

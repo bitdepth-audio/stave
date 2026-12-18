@@ -591,12 +591,16 @@ impl eframe::App for Studio {
             input_peak: m.input,
             draw_mode: self.bar.draw,
             follow: self.bar.follow,
+            meters: &m.tracks,
             keys: &self.keys,
         };
-        let (added, failed) = egui::CentralPanel::default()
+        let arrange_resp = egui::CentralPanel::default()
             .frame(egui::Frame::none().fill(GROUND))
-            .show(ctx, |ui| self.arrange.show(ui, &s, &self.st, &acx))
-            .inner;
+            .show(ctx, |ui| self.arrange.show(ui, &s, &self.st, &acx));
+        let (added, failed) = arrange_resp.inner;
+        if !covered {
+            self.arrange.show_mode_switcher(ctx, arrange_resp.response.rect);
+        }
         for c in fired.into_iter().chain(added) {
             self.run(c, &s);
         }
@@ -608,6 +612,9 @@ impl eframe::App for Studio {
         }
         if std::mem::take(&mut self.arrange.open_effects) {
             self.mixer.detail = Detail::Effects;
+        }
+        if std::mem::take(&mut self.arrange.open_devices) {
+            self.mixer.detail = Detail::Devices;
         }
         // Files dropped from Finder or dragged from the browser.
         if let Some(e) =
@@ -657,7 +664,10 @@ impl eframe::App for Studio {
             .fold(0, |bits, reason| bits | reason.bit());
         AWAKE.store(awake, std::sync::atomic::Ordering::Relaxed);
         let active = awake != 0;
-        ctx.request_repaint_after(std::time::Duration::from_millis(if active {
+        let animating = self.arrange.is_animating();
+        ctx.request_repaint_after(std::time::Duration::from_millis(if animating {
+            30
+        } else if active {
             45
         } else if watching {
             120
