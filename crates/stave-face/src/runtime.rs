@@ -24,16 +24,39 @@ use crate::part::{
 use crate::theme::Theme;
 use stave_core::ParamId;
 
+/// Default repaint rate cap (Hz) for live meter, tap and animation
+/// updates when no parameter or pointer state is changing.
+pub const DEFAULT_LIVE_HZ: f64 = 30.0;
+
 /// A plugin's face: a theme and a part tree.
 #[derive(Clone)]
 pub struct Face {
     pub theme: Theme,
     pub root: FaceNode,
+    /// Maximum repaint rate (Hz) for meter, scope and animation updates
+    /// when no control or parameter changed (default [`DEFAULT_LIVE_HZ`]).
+    pub live_hz: f64,
 }
 
 impl Face {
     pub fn new(theme: Theme, root: FaceNode) -> Self {
-        Face { theme, root }
+        Face {
+            theme,
+            root,
+            live_hz: DEFAULT_LIVE_HZ,
+        }
+    }
+
+    /// Set the repaint rate cap (Hz) for meter, scope and animation
+    /// damage (default [`DEFAULT_LIVE_HZ`], 30 Hz). Direct pointer, key
+    /// and parameter changes always paint on the next display vsync.
+    pub fn with_live_hz(mut self, hz: f64) -> Self {
+        self.live_hz = if hz.is_nan() {
+            DEFAULT_LIVE_HZ
+        } else {
+            hz.max(0.0)
+        };
+        self
     }
 }
 
@@ -136,7 +159,7 @@ pub struct Runtime {
     focus: Option<Target>,
     /// What the whole picture depends on beyond its parts (the pointer,
     /// pages, preset, menu), as bits at the last render.
-    memo: Vec<u64>,
+    memo: Option<[u64; 6]>,
     /// Each part's own dependencies at the last render, as bits: its
     /// reads, its focus, and the time while it animates. Part `i`'s are
     /// `item_memo[item_slots[i].0..][..item_slots[i].1]`.
@@ -151,6 +174,11 @@ pub struct Runtime {
     /// canvas) came since: the next `update` may then paint only what
     /// changed.
     presented: Option<(u64, usize, usize)>,
+    /// Timestamp (`time`, seconds) at which live tap/animation damage
+    /// was last painted, pacing meters and scopes to `face.live_hz`.
+    last_live_at: Option<f64>,
+    scene_scratch: Scene,
+    order_scratch: Vec<usize>,
     pages: HashMap<u32, u32>,
     /// The open dropdown, if any.
     menu: Option<Menu>,
@@ -236,6 +264,7 @@ impl Runtime {
             .collect();
         step_keys.sort_unstable();
         step_keys.dedup();
+        let n_items = item_slots.len();
         Runtime {
             face,
             size,
@@ -247,15 +276,23 @@ impl Runtime {
             drag: None,
             hover: None,
             focus: None,
-            memo: Vec::new(),
-            item_memo: Vec::new(),
-            live: vec![true; item_slots.len()],
+            memo: None,
+            item_memo: Vec::with_capacity(slot_start),
+            live: vec![true; n_items],
             item_slots,
             presented: None,
+            last_live_at: None,
+            scene_scratch: Scene::new(),
+            order_scratch: Vec::with_capacity(n_items),
             pages: HashMap::new(),
             menu: None,
             open: None,
         }
+    }
+
+    /// Configured repaint rate cap (Hz) for meter, tap and animation damage.
+    pub fn live_hz(&self) -> f64 {
+        self.face.live_hz
     }
 
     /// Every part's solved rect, in paint order (for tests and tools).
@@ -469,16 +506,28 @@ impl Runtime {
     /// being dragged (else the one under the pointer) last, so whatever
     /// it shows while touched — a value readout — is never covered.
     fn paint_order(&self, controller: &dyn Controller) -> Vec<usize> {
+        let mut order = Vec::with_capacity(self.items.len());
+        self.paint_order_into(controller, &mut order);
+        order
+    }
+
+    fn paint_order_into(&self, controller: &dyn Controller, order: &mut Vec<usize>) {
+        order.clear();
         let top = self
             .drag
             .as_ref()
             .map(|d| d.target.item)
             .or(self.hover.as_ref().map(|t| t.item));
-        let mut order: Vec<usize> = (0..self.items.len())
-            .filter(|&i| Some(i) != top && self.shown(i, controller))
-            .collect();
-        order.extend(top.filter(|&i| self.shown(i, controller)));
-        order
+        for i in 0..self.items.len() {
+            if Some(i) != top && self.shown(i, controller) {
+                order.push(i);
+            }
+        }
+        if let Some(i) = top {
+            if self.shown(i, controller) {
+                order.push(i);
+            }
+        }
     }
 
     /// Every grab's gesture, on every page (for binding checks).
@@ -560,6 +609,9 @@ impl Runtime {
 
     /// Which pages and steps show: the static layer is baked per value.
     fn page_key(&self, controller: &dyn Controller) -> u64 {
+        if self.pages.is_empty() && self.step_keys.is_empty() {
+            return 0;
+        }
         let mut v: Vec<(u32, u32)> = self.pages.iter().map(|(k, p)| (*k, *p)).collect();
         v.sort_unstable();
         v.extend(
@@ -641,8 +693,11 @@ impl Runtime {
         self.ensure_baked(controller, scale, text);
         let base = &self.baked.as_ref().expect("baked above").1;
         out.copy_from(base);
-        let mut scene = Scene::new();
-        for i in self.paint_order(controller) {
+        let mut scene = core::mem::take(&mut self.scene_scratch);
+        scene.ops.clear();
+        let mut order = core::mem::take(&mut self.order_scratch);
+        self.paint_order_into(controller, &mut order);
+        for &i in &order {
             let before = scene.ops.len();
             self.items[i].part.paint(
                 self.items[i].rect,
@@ -651,12 +706,15 @@ impl Runtime {
             );
             self.live[i] = scene.ops.len() > before;
         }
+        self.order_scratch = order;
         if let Some(m) = &self.menu {
             m.paint(controller, &self.face.theme, self.size, &mut scene);
         }
         stave_raster::render(&scene, scale, out, text);
-        self.memo = self.observe(controller);
-        self.item_memo = self.observe_items(controller, time);
+        self.scene_scratch = scene;
+        self.memo = Some(self.observe(controller));
+        self.observe_items_into(controller, time);
+        self.last_live_at = Some(time);
         // Only a canvas `update` keeps is known to hold this picture.
         self.presented = None;
     }
@@ -680,6 +738,7 @@ impl Runtime {
         let fresh = self.baked.as_ref().is_some_and(|(k, _)| {
             *k == scale.to_bits() ^ self.page_key(controller).rotate_left(17)
         }) && self.presented == Some((scale.to_bits(), out.w(), out.h()));
+        let live_due = self.live_due(time);
         let damage = if fresh {
             self.damage(controller, time)
         } else {
@@ -696,37 +755,71 @@ impl Runtime {
                 for region in regions {
                     restore(out, base, *region, scale);
                 }
-                let mut scene = Scene::new();
-                for i in self.paint_order(controller) {
+                let mut scene = core::mem::take(&mut self.scene_scratch);
+                scene.ops.clear();
+                let mut order = core::mem::take(&mut self.order_scratch);
+                self.paint_order_into(controller, &mut order);
+                let mut painted_live = false;
+                for &i in &order {
                     let it = &self.items[i];
                     if regions.iter().any(|region| intersects(*region, it.rect)) {
+                        let (_, live_changed) = self.item_changes(i, controller, time);
+                        painted_live |= live_changed;
                         let before = scene.ops.len();
                         it.part
                             .paint(it.rect, &self.frame(i, controller, scale, time), &mut scene);
                         self.live[i] = scene.ops.len() > before;
+                        self.record_item_memo(i, controller, time);
                     }
                 }
+                self.order_scratch = order;
                 stave_raster::render(&scene, scale, out, text);
-                self.item_memo = self.observe_items(controller, time);
+                self.scene_scratch = scene;
+                if live_due && painted_live {
+                    self.last_live_at = Some(time);
+                }
             }
         }
         damage
     }
 
+    /// True when enough time has elapsed since the last live meter/scope
+    /// paint to allow another live-only update under `face.live_hz`.
+    fn live_due(&self, time: f64) -> bool {
+        let hz = self.face.live_hz;
+        if hz <= 0.0 {
+            return false;
+        }
+        if !hz.is_finite() {
+            return true;
+        }
+        let period = 1.0 / hz;
+        // 0.9 * period keeps 30 Hz phase-aligned to every 2nd vsync on a
+        // 60 Hz display and every 4th vsync on a 120 Hz ProMotion display.
+        self.last_live_at
+            .is_none_or(|last| time < last || (time - last) >= 0.9 * period)
+    }
+
     /// What has changed since the last render: nothing, some parts (the
     /// patches an [`update`](Self::update) would repaint, in points), or
     /// the whole face. A view invalidates what this returns.
+    ///
+    /// Direct parameter, focus and pointer changes report immediately;
+    /// tap-only and `animating()`-only changes are paced to
+    /// [`Face::live_hz`] (default 30 Hz).
     pub fn damage(&self, controller: &dyn Controller, time: f64) -> Damage {
-        if self.baked.is_none() || self.menu.is_some() || self.observe(controller) != self.memo {
+        let expected_len = self
+            .item_slots
+            .last()
+            .map_or(0, |&(start, len)| start + len);
+        if self.baked.is_none()
+            || self.menu.is_some()
+            || self.memo != Some(self.observe(controller))
+            || self.item_memo.len() != expected_len
+        {
             return Damage::Full;
         }
-        let items = self.observe_items(controller, time);
-        if items.len() != self.item_memo.len() {
-            return Damage::Full;
-        }
-        // The changed parts' patches, then every shown part a patch
-        // touches joins it (its own patch is restored and it repaints
-        // whole), until no patch touches a part left out.
+        let live_due = self.live_due(time);
         let hovered = self.hover.as_ref().map(|t| t.item);
         let patch = |i: usize| {
             let margin = if Some(i) == hovered {
@@ -736,26 +829,51 @@ impl Runtime {
             };
             grow(self.items[i].rect, margin)
         };
+        // Fast stack bitset for up to 256 items (every shipped plugin has
+        // well under 256 items), falling back to a Vec only on huge trees.
+        let mut mask = [0u64; 4];
+        let mut big_joined = if self.items.len() > 256 {
+            vec![false; self.items.len()]
+        } else {
+            Vec::new()
+        };
+        let is_joined = |i: usize, mask: &[u64; 4], big: &[bool]| -> bool {
+            if i < 256 {
+                (mask[i / 64] >> (i % 64)) & 1 != 0
+            } else {
+                big[i]
+            }
+        };
+        let mark_joined = |i: usize, mask: &mut [u64; 4], big: &mut [bool]| {
+            if i < 256 {
+                mask[i / 64] |= 1u64 << (i % 64);
+            } else {
+                big[i] = true;
+            }
+        };
         let mut regions: Vec<Rect> = Vec::new();
-        let mut joined = vec![false; self.items.len()];
-        for (i, &(start, len)) in self.item_slots.iter().enumerate() {
-            if items[start..start + len] != self.item_memo[start..start + len] {
-                joined[i] = true;
+        for i in 0..self.items.len() {
+            let (immediate, live) = self.item_changes(i, controller, time);
+            if immediate || (live && live_due) {
+                mark_joined(i, &mut mask, &mut big_joined);
                 regions.push(patch(i));
             }
         }
         if regions.is_empty() {
             return Damage::None;
         }
+        // Every shown live part a patch touches joins it (its own patch is
+        // restored and it repaints whole), until no patch touches a part
+        // left out.
         loop {
             let mut grew = false;
             for i in 0..self.items.len() {
-                if !joined[i]
+                if !is_joined(i, &mask, &big_joined)
                     && self.live[i]
                     && self.shown(i, controller)
                     && regions.iter().any(|r| intersects(*r, patch(i)))
                 {
-                    joined[i] = true;
+                    mark_joined(i, &mut mask, &mut big_joined);
                     regions.push(patch(i));
                     grew = true;
                 }
@@ -780,8 +898,8 @@ impl Runtime {
     }
 
     /// What the whole picture depends on beyond any one part, as bits.
-    fn observe(&self, controller: &dyn Controller) -> Vec<u64> {
-        vec![
+    fn observe(&self, controller: &dyn Controller) -> [u64; 6] {
+        [
             self.hover.as_ref().map_or(u64::MAX, |t| {
                 (t.item as u64) << 32 | gesture_key(&t.gesture)
             }),
@@ -797,28 +915,75 @@ impl Runtime {
         ]
     }
 
-    /// Every part's own dependencies, as bits, in `item_slots` order.
-    fn observe_items(&self, controller: &dyn Controller, time: f64) -> Vec<u64> {
-        let mut v: Vec<u64> = Vec::with_capacity(
-            self.item_slots
-                .last()
-                .map_or(0, |&(start, len)| start + len),
-        );
-        for (i, it) in self.items.iter().enumerate() {
-            v.extend(
-                it.reads
-                    .params
-                    .iter()
-                    .map(|b| controller.normalized(b.id).to_bits()),
-            );
-            v.extend(it.reads.taps.iter().map(|&id| controller.tap(id).to_bits()));
-            let focus = self.focus(i);
-            v.push(u64::from(focus.hover) | u64::from(focus.active) << 1);
-            let animating = self.shown(i, controller)
-                && it.part.animating(&self.frame(i, controller, 1.0, time));
-            v.push(if animating { time.to_bits() } else { u64::MAX });
+    /// Compare item `i`'s current dependencies against `self.item_memo`
+    /// without allocating: `(immediate_changed, live_changed)`.
+    fn item_changes(&self, i: usize, controller: &dyn Controller, time: f64) -> (bool, bool) {
+        let (start, _) = self.item_slots[i];
+        let it = &self.items[i];
+        let mut at = start;
+        let mut immediate = false;
+        for b in &it.reads.params {
+            if self.item_memo[at] != controller.normalized(b.id).to_bits() {
+                immediate = true;
+            }
+            at += 1;
         }
-        v
+        let mut live = false;
+        for &id in &it.reads.taps {
+            if self.item_memo[at] != controller.tap(id).to_bits() {
+                live = true;
+            }
+            at += 1;
+        }
+        let focus = self.focus(i);
+        let focus_bits = u64::from(focus.hover) | u64::from(focus.active) << 1;
+        if self.item_memo[at] != focus_bits {
+            immediate = true;
+        }
+        at += 1;
+        let animating =
+            self.shown(i, controller) && it.part.animating(&self.frame(i, controller, 1.0, time));
+        let anim_bits = if animating { time.to_bits() } else { u64::MAX };
+        if self.item_memo[at] != anim_bits {
+            live = true;
+        }
+        (immediate, live)
+    }
+
+    /// Write item `i`'s current dependencies into its `item_memo` slice.
+    fn record_item_memo(&mut self, i: usize, controller: &dyn Controller, time: f64) {
+        let (start, _) = self.item_slots[i];
+        let focus = self.focus(i);
+        let focus_bits = u64::from(focus.hover) | u64::from(focus.active) << 1;
+        let animating = self.shown(i, controller)
+            && self.items[i]
+                .part
+                .animating(&self.frame(i, controller, 1.0, time));
+        let anim_bits = if animating { time.to_bits() } else { u64::MAX };
+        let it = &self.items[i];
+        let mut at = start;
+        for b in &it.reads.params {
+            self.item_memo[at] = controller.normalized(b.id).to_bits();
+            at += 1;
+        }
+        for &id in &it.reads.taps {
+            self.item_memo[at] = controller.tap(id).to_bits();
+            at += 1;
+        }
+        self.item_memo[at] = focus_bits;
+        self.item_memo[at + 1] = anim_bits;
+    }
+
+    /// Fill `self.item_memo` for every item in `item_slots` order.
+    fn observe_items_into(&mut self, controller: &dyn Controller, time: f64) {
+        let total = self
+            .item_slots
+            .last()
+            .map_or(0, |&(start, len)| start + len);
+        self.item_memo.resize(total, 0);
+        for i in 0..self.items.len() {
+            self.record_item_memo(i, controller, time);
+        }
     }
 
     /// True when something the face shows has changed since the last

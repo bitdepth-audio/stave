@@ -205,3 +205,21 @@ pub(crate) unsafe fn dpi_scale(window: HWND) -> f64 {
         dpi => f64::from(dpi) / f64::from(USER_DEFAULT_SCREEN_DPI),
     }
 }
+
+/// Whether `window` is shown and its top-level window not minimized.
+///
+/// # Safety
+/// As [`client_height`].
+pub(crate) unsafe fn showing(window: HWND) -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetAncestor, IsIconic, IsWindowVisible, GA_ROOT,
+    };
+    // SAFETY: the caller's contract.
+    unsafe {
+        if IsWindowVisible(window) == 0 {
+            return false;
+        }
+        let root = GetAncestor(window, GA_ROOT);
+        IsIconic(if root.is_null() { window } else { root }) == 0
+    }
+}

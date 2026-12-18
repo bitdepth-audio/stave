@@ -13,17 +13,18 @@
 use std::cell::RefCell;
 use std::os::fd::{AsRawFd, RawFd};
 use std::sync::mpsc::{channel, Receiver, Sender};
+use std::time::{Duration, Instant};
 
 use stave_core::Controller;
-use stave_face::{Act, Cursor, Face, Key, Mods};
+use stave_face::{Act, Cursor, Damage, Face, Key, Mods};
 use stave_ui::scene::{pt, Pt};
 use stave_ui_shell::{Clicks, Shell};
 use x11rb::connection::{Connection, RequestConnection};
 use x11rb::errors::{ConnectError, ConnectionError, ReplyError, ReplyOrIdError};
 use x11rb::protocol::xproto::{
     AtomEnum, ButtonPressEvent, ChangeWindowAttributesAux, ConfigureWindowAux, ConnectionExt as _,
-    CreateGCAux, CreateWindowAux, EventMask, ImageFormat, InputFocus, KeyButMask, Window,
-    WindowClass,
+    CreateGCAux, CreateWindowAux, EventMask, ImageFormat, InputFocus, KeyButMask, Visibility,
+    Window, WindowClass,
 };
 use x11rb::protocol::Event;
 use x11rb::rust_connection::RustConnection;
@@ -84,6 +85,10 @@ pub struct FaceView {
     mount: RefCell<Option<Mount>>,
 }
 
+/// Minimum interval between non-expose repaints during high-frequency
+/// input pumping (~120 Hz ceiling), coalescing bursts of pointer events.
+const MIN_FRAME_GAP: Duration = Duration::from_millis(8);
+
 /// The window on the display, and the pointer's state in it.
 struct Mount {
     conn: RustConnection,
@@ -96,8 +101,13 @@ struct Mount {
     clicks: Clicks,
     keymap: Keymap,
     pressed: bool,
-    /// Exposed or changed: paint at the end of this pump.
+    mapped: bool,
+    obscured: bool,
+    /// Server exposure or resize: full `0..h` `PutImage` needed.
+    exposed: bool,
+    /// Input or file delivery changed the face: repaint damaged rows.
     dirty: bool,
+    last_paint: Option<Instant>,
     /// Reused `PutImage` bytes.
     bytes: Vec<u8>,
     /// Files the dialog threads chose, delivered on the next pump (on the
@@ -147,6 +157,7 @@ impl FaceView {
             let _ = m
                 .conn
                 .configure_window(m.window, &ConfigureWindowAux::new().width(w).height(h));
+            m.exposed = true;
             m.dirty = true;
             let _ = m.conn.flush();
         }
@@ -206,6 +217,7 @@ impl FaceView {
         let (w, h) = self.shell.pixels(scale);
         let window = conn.generate_id()?;
         let events = EventMask::EXPOSURE
+            | EventMask::VISIBILITY_CHANGE
             | EventMask::BUTTON_PRESS
             | EventMask::BUTTON_RELEASE
             | EventMask::POINTER_MOTION
@@ -251,7 +263,11 @@ impl FaceView {
             clicks: Clicks::default(),
             keymap,
             pressed: false,
+            mapped: true,
+            obscured: false,
+            exposed: true,
             dirty: true,
+            last_paint: None,
             bytes: Vec::new(),
             answers,
             answer,
@@ -294,17 +310,29 @@ impl FaceView {
                 .with(|controller, _| request.deliver(path, controller));
             m.dirty = true;
         }
-        let scale = m.scale;
-        let repaint = self
-            .shell
-            .with(|controller, session| {
-                session.snapshot_when_settled(controller, scale);
-                session.needs_paint(controller)
-            })
-            .unwrap_or(false);
-        if repaint || m.dirty {
-            m.dirty = false;
-            m.paint(&self.shell);
+        // Stop rasterizing and uploading while unmapped or fully obscured.
+        if !m.mapped || m.obscured {
+            return m.conn.flush().is_ok();
+        }
+        let now = Instant::now();
+        let frame_ready = m.exposed
+            || m.last_paint
+                .is_none_or(|t| now.saturating_duration_since(t) >= MIN_FRAME_GAP);
+        if frame_ready {
+            let scale = m.scale;
+            let repaint = self
+                .shell
+                .with(|controller, session| {
+                    session.snapshot_when_settled(controller, scale);
+                    session.needs_paint(controller)
+                })
+                .unwrap_or(false);
+            if repaint || m.dirty || m.exposed {
+                let full_expose = core::mem::replace(&mut m.exposed, false);
+                m.dirty = false;
+                m.last_paint = Some(now);
+                m.paint(&self.shell, full_expose);
+            }
         }
         m.conn.flush().is_ok()
     }
@@ -324,7 +352,24 @@ impl Mount {
 
     fn handle(&mut self, shell: &Shell, event: Event) {
         match event {
-            Event::Expose(e) if e.window == self.window => self.dirty = true,
+            Event::Expose(e) if e.window == self.window => {
+                self.exposed = true;
+                self.dirty = true;
+            }
+            Event::MapNotify(e) if e.window == self.window => {
+                self.mapped = true;
+                self.exposed = true;
+            }
+            Event::UnmapNotify(e) if e.window == self.window => {
+                self.mapped = false;
+            }
+            Event::VisibilityNotify(e) if e.window == self.window => {
+                let was_obscured = self.obscured;
+                self.obscured = e.state == Visibility::FULLY_OBSCURED;
+                if was_obscured && !self.obscured {
+                    self.exposed = true;
+                }
+            }
             Event::ButtonPress(e) if e.event == self.window => self.press(shell, &e),
             Event::ButtonRelease(e) if e.event == self.window && e.detail == 1 => {
                 self.pressed = false;
@@ -361,6 +406,7 @@ impl Mount {
                         self.window,
                         &ConfigureWindowAux::new().width(w).height(h),
                     );
+                    self.exposed = true;
                 }
                 self.dirty = true;
             }
@@ -410,9 +456,9 @@ impl Mount {
         self.dirty = true;
     }
 
-    /// Paint the face and put it in the window, in requests the server
-    /// accepts (a tall face is several `PutImage`s).
-    fn paint(&mut self, shell: &Shell) {
+    /// Paint the face and put damaged rows in the window, in requests the
+    /// server accepts (a tall face is several `PutImage`s).
+    fn paint(&mut self, shell: &Shell, full_expose: bool) {
         let scale = self.scale;
         let (format, conn, window, gc, bytes) = (
             self.format,
@@ -422,30 +468,43 @@ impl Mount {
             &mut self.bytes,
         );
         shell.with(|controller, session| {
-            let canvas = session.paint(controller, scale);
+            let (canvas, damage) = session.paint_damage(controller, scale);
             let (w, h) = (canvas.w(), canvas.h());
             if w == 0 || h == 0 {
                 return;
             }
             let room = conn.maximum_request_bytes().saturating_sub(64);
             let rows_per = (room / (w * 4)).clamp(1, h);
-            let mut y = 0;
-            while y < h {
-                let rows = y..(y + rows_per).min(h);
-                format.convert(canvas.pixels(), w, rows.clone(), bytes);
-                let _ = conn.put_image(
-                    ImageFormat::Z_PIXMAP,
-                    window,
-                    gc,
-                    w as u16,
-                    rows.len() as u16,
-                    0,
-                    y as i16,
-                    0,
-                    format.depth,
-                    bytes,
-                );
-                y = rows.end;
+            let mut upload = |y_start: usize, y_end: usize| {
+                let mut y = y_start;
+                while y < y_end {
+                    let rows = y..(y + rows_per).min(y_end);
+                    format.convert(canvas.pixels(), w, rows.clone(), bytes);
+                    let _ = conn.put_image(
+                        ImageFormat::Z_PIXMAP,
+                        window,
+                        gc,
+                        w as u16,
+                        rows.len() as u16,
+                        0,
+                        y as i16,
+                        0,
+                        format.depth,
+                        bytes,
+                    );
+                    y = rows.end;
+                }
+            };
+            if full_expose || matches!(damage, Damage::Full) {
+                upload(0, h);
+            } else if let Damage::Parts(patches) = damage {
+                for patch in patches {
+                    let y0 = ((patch.y * scale).floor().max(0.0) as usize).min(h);
+                    let y1 = (((patch.y + patch.h) * scale).ceil().max(0.0) as usize).min(h);
+                    if y1 > y0 {
+                        upload(y0, y1);
+                    }
+                }
             }
         });
     }

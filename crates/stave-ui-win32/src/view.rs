@@ -20,7 +20,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::OnceLock;
 
 use stave_core::Controller;
-use stave_face::{Act, Cursor, Face, Key, Mods};
+use stave_face::{Act, Cursor, Damage, Face, Key, Mods};
+use stave_ui::layout::Rect;
 use stave_ui::scene::{pt, Pt};
 use stave_ui_shell::{Clicks, Shell};
 
@@ -53,6 +54,9 @@ struct Win {
     clicks: Clicks,
     tracking: bool,
     pressed: bool,
+    paint_queued: bool,
+    full_queued: bool,
+    bgra_size: (usize, usize),
     bgra: Vec<u8>,
 }
 
@@ -388,6 +392,69 @@ fn face_key(vk: u16) -> Option<Key> {
     })
 }
 
+/// Whether `hwnd` is visible and its root ancestor is not minimized.
+///
+/// # Safety
+/// `hwnd` is a live window handle.
+unsafe fn is_showing(hwnd: HWND) -> bool {
+    // SAFETY: `hwnd` is a live window handle (this function's contract).
+    unsafe {
+        if IsWindowVisible(hwnd) == 0 {
+            return false;
+        }
+        let root = GetAncestor(hwnd, GA_ROOT);
+        let root = if root.is_null() { hwnd } else { root };
+        IsIconic(root) == 0
+    }
+}
+
+/// Coalesce a full-window invalidation (at most one per `WM_PAINT` cycle).
+///
+/// # Safety
+/// `hwnd` is the live window `shared` belongs to, on its thread.
+unsafe fn queue_full(hwnd: HWND, shared: &Shared) {
+    // SAFETY: `hwnd` is live (this function's contract).
+    if !unsafe { is_showing(hwnd) } {
+        return;
+    }
+    if let Ok(mut win) = shared.win.try_borrow_mut() {
+        if win.full_queued {
+            return;
+        }
+        win.paint_queued = true;
+        win.full_queued = true;
+    }
+    // SAFETY: `hwnd` is live on its owning thread.
+    unsafe { InvalidateRect(hwnd, core::ptr::null(), 0) };
+}
+
+/// Coalesce a partial rect invalidation (face points) into the next `WM_PAINT`.
+///
+/// # Safety
+/// `hwnd` is the live window `shared` belongs to, on its thread.
+unsafe fn queue_rect(hwnd: HWND, shared: &Shared, patch: Rect, scale: f64) {
+    // SAFETY: `hwnd` is live (this function's contract).
+    if !unsafe { is_showing(hwnd) } {
+        return;
+    }
+    if let Ok(mut win) = shared.win.try_borrow_mut() {
+        if win.full_queued {
+            return;
+        }
+        win.paint_queued = true;
+    }
+    let r = RECT {
+        left: (patch.x * scale).floor().max(0.0) as i32,
+        top: (patch.y * scale).floor().max(0.0) as i32,
+        right: ((patch.x + patch.w) * scale).ceil().max(0.0) as i32,
+        bottom: ((patch.y + patch.h) * scale).ceil().max(0.0) as i32,
+    };
+    if r.right > r.left && r.bottom > r.top {
+        // SAFETY: `hwnd` is live and `r` is stack-valid for the call.
+        unsafe { InvalidateRect(hwnd, &r, 0) };
+    }
+}
+
 /// Handle one message; `None` sends it to the default procedure.
 ///
 /// # Safety
@@ -400,9 +467,13 @@ unsafe fn handle(hwnd: HWND, shared: &Shared, msg: u32, w: WPARAM, l: LPARAM) ->
         pt(f64::from(x) / scale, f64::from(y) / scale)
     };
     // SAFETY: (for every call below) the live window, on its thread.
-    let redraw = || unsafe { InvalidateRect(hwnd, core::ptr::null(), 0) };
+    let redraw = || unsafe { queue_full(hwnd, shared) };
     match msg {
         WM_PAINT => {
+            if let Ok(mut win) = shared.win.try_borrow_mut() {
+                win.paint_queued = false;
+                win.full_queued = false;
+            }
             let mut ps: PAINTSTRUCT = PAINTSTRUCT {
                 hdc: core::ptr::null_mut(),
                 fErase: 0,
@@ -415,7 +486,7 @@ unsafe fn handle(hwnd: HWND, shared: &Shared, msg: u32, w: WPARAM, l: LPARAM) ->
             let hdc = unsafe { BeginPaint(hwnd, &mut ps) };
             if !hdc.is_null() {
                 // SAFETY: the paint DC of this window, during the cycle.
-                unsafe { blit(hdc, shared) };
+                unsafe { blit(hdc, shared, Some(ps.rcPaint)) };
             }
             // SAFETY: closes the cycle `BeginPaint` opened.
             unsafe { EndPaint(hwnd, &ps) };
@@ -423,7 +494,7 @@ unsafe fn handle(hwnd: HWND, shared: &Shared, msg: u32, w: WPARAM, l: LPARAM) ->
         }
         WM_PRINTCLIENT => {
             // SAFETY: the caller's DC (WM_PRINTCLIENT's contract).
-            unsafe { blit(w as HDC, shared) };
+            unsafe { blit(w as HDC, shared, None) };
             Some(0)
         }
         WM_ERASEBKGND => Some(1),
@@ -440,12 +511,25 @@ unsafe fn handle(hwnd: HWND, shared: &Shared, msg: u32, w: WPARAM, l: LPARAM) ->
             None
         }
         WM_TIMER if w == TIMER => {
-            let dirty = shell.with(|c, s| {
+            // Stop evaluating damage and queueing repaints while hidden or
+            // minimized (iconic).
+            // SAFETY: `hwnd` is live on its owning thread.
+            if !unsafe { is_showing(hwnd) } {
+                return Some(0);
+            }
+            let damage = shell.with(|c, s| {
                 s.snapshot_when_settled(c, scale);
-                s.needs_paint(c)
+                s.damage(c)
             });
-            if dirty == Some(true) {
-                redraw();
+            match damage {
+                Some(Damage::Full) => redraw(),
+                Some(Damage::Parts(patches)) => {
+                    for patch in patches {
+                        // SAFETY: `hwnd` is live on its owning thread.
+                        unsafe { queue_rect(hwnd, shared, patch, scale) };
+                    }
+                }
+                Some(Damage::None) | None => {}
             }
             Some(0)
         }
@@ -620,38 +704,68 @@ fn set_cursor(shared: &Shared) {
     unsafe { SetCursor(LoadCursorW(core::ptr::null_mut(), id as *const u16)) };
 }
 
-/// Paint the face and copy it into `hdc` at the origin.
+/// Paint the face and copy the damaged/requested rows into `hdc`.
 ///
 /// # Safety
 /// `hdc` is a live device context.
-unsafe fn blit(hdc: HDC, shared: &Shared) {
+unsafe fn blit(hdc: HDC, shared: &Shared, clip: Option<RECT>) {
     let scale = shared.scale.get();
     let Ok(mut win) = shared.win.try_borrow_mut() else {
         return;
     };
     let win = &mut *win;
     shared.shell.with(|c, s| {
-        let canvas = s.paint(c, scale);
+        let (canvas, damage) = s.paint_damage(c, scale);
         let (w, h) = (canvas.w(), canvas.h());
         if w == 0 || h == 0 {
             return;
         }
-        to_bgra(canvas.pixels(), &mut win.bgra);
-        let info = BITMAPINFO::top_down(w as i32, h as i32);
-        // SAFETY: `bgra` holds w × h × 4 bytes, the bitmap `info` describes;
-        // `hdc` is live (this function's contract).
+        let byte_len = w * h * 4;
+        if win.bgra.len() != byte_len || win.bgra_size != (w, h) {
+            win.bgra.resize(byte_len, 0);
+            win.bgra_size = (w, h);
+            to_bgra_rows(canvas.pixels(), w, 0..h, &mut win.bgra);
+        } else {
+            match damage {
+                Damage::Full => to_bgra_rows(canvas.pixels(), w, 0..h, &mut win.bgra),
+                Damage::Parts(patches) => {
+                    for patch in patches {
+                        let y0 = ((patch.y * scale).floor().max(0.0) as usize).min(h);
+                        let y1 = (((patch.y + patch.h) * scale).ceil().max(0.0) as usize).min(h);
+                        if y1 > y0 {
+                            to_bgra_rows(canvas.pixels(), w, y0..y1, &mut win.bgra);
+                        }
+                    }
+                }
+                Damage::None => {}
+            }
+        }
+        let (y0, y1) = match clip {
+            Some(r) => (
+                (r.top.max(0) as usize).min(h),
+                (r.bottom.max(0) as usize).min(h),
+            ),
+            None => (0, h),
+        };
+        if y1 <= y0 {
+            return;
+        }
+        let rows = y1 - y0;
+        let info = BITMAPINFO::top_down(w as i32, rows as i32);
+        // SAFETY: `bgra[y0*w*4 .. y1*w*4]` holds `w × rows × 4` bytes, the
+        // top-down bitmap `info` describes; `hdc` is live.
         unsafe {
             SetDIBitsToDevice(
                 hdc,
                 0,
-                0,
+                y0 as i32,
                 w as u32,
-                h as u32,
+                rows as u32,
                 0,
                 0,
                 0,
-                h as u32,
-                win.bgra.as_ptr().cast(),
+                rows as u32,
+                win.bgra[y0 * w * 4..].as_ptr().cast(),
                 &info,
                 DIB_RGB_COLORS,
             )
@@ -659,12 +773,27 @@ unsafe fn blit(hdc: HDC, shared: &Shared) {
     });
 }
 
+/// Convert rows `rows` of premultiplied RGBA8 (`w` px wide) in-place into
+/// GDI's BGRX buffer `out` (`w × h × 4` bytes).
+fn to_bgra_rows(rgba: &[u8], w: usize, rows: core::ops::Range<usize>, out: &mut [u8]) {
+    let span = rows.start * w * 4..rows.end * w * 4;
+    for (src, dst) in rgba[span.clone()]
+        .chunks_exact(4)
+        .zip(out[span].chunks_exact_mut(4))
+    {
+        dst[0] = src[2];
+        dst[1] = src[1];
+        dst[2] = src[0];
+        dst[3] = 0;
+    }
+}
+
 /// Premultiplied RGBA8 as GDI's BGRX (shown over black).
+#[cfg(test)]
 pub(crate) fn to_bgra(rgba: &[u8], out: &mut Vec<u8>) {
-    out.clear();
-    out.reserve(rgba.len());
-    for p in rgba.chunks_exact(4) {
-        out.extend_from_slice(&[p[2], p[1], p[0], 0]);
+    out.resize(rgba.len(), 0);
+    if !rgba.is_empty() {
+        to_bgra_rows(rgba, rgba.len() / 4, 0..1, out);
     }
 }
 

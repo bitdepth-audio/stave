@@ -42,19 +42,23 @@ pub enum Threads {
 thread_local! {
     static ARMED: Cell<bool> = const { Cell::new(false) };
     static COUNT: Cell<usize> = const { Cell::new(0) };
+    static BYTES: Cell<usize> = const { Cell::new(0) };
 }
 static ALL_ARMED: AtomicBool = AtomicBool::new(false);
 static ALL_COUNT: AtomicUsize = AtomicUsize::new(0);
+static ALL_BYTES: AtomicUsize = AtomicUsize::new(0);
 
-fn count() {
+fn count(bytes: usize) {
     if ALL_ARMED.load(Ordering::Relaxed) {
         ALL_COUNT.fetch_add(1, Ordering::Relaxed);
+        ALL_BYTES.fetch_add(bytes, Ordering::Relaxed);
     }
     // `try_with`: a thread being torn down may free and allocate after
     // its thread-locals are gone.
     let _ = ARMED.try_with(|armed| {
         if armed.get() {
             COUNT.with(|c| c.set(c.get() + 1));
+            BYTES.with(|b| b.set(b.get().saturating_add(bytes)));
         }
     });
 }
@@ -64,12 +68,12 @@ fn count() {
 // never allocates.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        count();
+        count(layout.size());
         // SAFETY: the caller's contract for `alloc`, passed through.
         unsafe { System.alloc(layout) }
     }
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-        count();
+        count(layout.size());
         // SAFETY: the caller's contract for `alloc_zeroed`, passed through.
         unsafe { System.alloc_zeroed(layout) }
     }
@@ -78,7 +82,7 @@ unsafe impl GlobalAlloc for Counting {
         unsafe { System.dealloc(ptr, layout) }
     }
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        count();
+        count(new_size);
         // SAFETY: the caller's contract for `realloc`, passed through.
         unsafe { System.realloc(ptr, layout, new_size) }
     }
@@ -100,22 +104,35 @@ impl Drop for Disarm {
 /// it returned. Reads zero unless [`Counting`] is the binary's global
 /// allocator. A panic in `f` stops the counting as it passes.
 pub fn allocations_in<T>(threads: Threads, f: impl FnOnce() -> T) -> (usize, T) {
+    let (n, _, out) = bytes_in(threads, f);
+    (n, out)
+}
+
+/// How many times and how many total bytes `f` allocated or reallocated
+/// on `threads`, and what it returned. Reads zero unless [`Counting`]
+/// is the binary's global allocator.
+pub fn bytes_in<T>(threads: Threads, f: impl FnOnce() -> T) -> (usize, usize, T) {
     match threads {
         Threads::Calling => {
             COUNT.with(|c| c.set(0));
+            BYTES.with(|b| b.set(0));
             ARMED.with(|a| a.set(true));
         }
         Threads::All => {
             ALL_COUNT.store(0, Ordering::SeqCst);
+            ALL_BYTES.store(0, Ordering::SeqCst);
             ALL_ARMED.store(true, Ordering::SeqCst);
         }
     }
     let disarm = Disarm(threads);
     let out = f();
     drop(disarm);
-    let n = match threads {
-        Threads::Calling => COUNT.with(Cell::get),
-        Threads::All => ALL_COUNT.load(Ordering::SeqCst),
+    let (n, bytes) = match threads {
+        Threads::Calling => (COUNT.with(Cell::get), BYTES.with(Cell::get)),
+        Threads::All => (
+            ALL_COUNT.load(Ordering::SeqCst),
+            ALL_BYTES.load(Ordering::SeqCst),
+        ),
     };
-    (n, out)
+    (n, bytes, out)
 }

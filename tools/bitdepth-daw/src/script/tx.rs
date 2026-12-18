@@ -179,7 +179,7 @@ impl<'a> SessionTx<'a> {
     }
 
     pub fn meters(&self) -> studio::Meters {
-        studio::meters(self.st)
+        studio::probe_meters(self.st)
     }
 
     pub fn plugin_view(&self, uid: u32) -> Option<PluginView> {

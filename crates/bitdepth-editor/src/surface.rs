@@ -65,8 +65,16 @@ pub(crate) trait Surface: Sized {
     /// Put the containers where `placement` says.
     fn apply(&self, placement: Self::Placement);
 
-    /// Hide or show the clip container (and with it the editor).
+    /// Hide or show the clip container (and with it the editor). Where
+    /// the platform allows, a hidden editor is taken out of the window
+    /// altogether, so it neither draws nor runs window-driven timers.
     fn set_hidden(&self, hidden: bool);
+
+    /// Whether the editor's containers are in the window now.
+    fn in_window(&self) -> bool;
+
+    /// Time the editor's paints into `timing` (where the platform can).
+    fn set_timing(&self, _timing: &std::sync::Arc<crate::EditorTiming>) {}
 
     /// Size the host container to `size` before the plugin is resized to
     /// it: plugins that follow their parent's frame (Melodyne) and also

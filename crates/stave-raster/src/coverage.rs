@@ -8,10 +8,30 @@
 //! Works in a small bbox-local buffer per draw (a dot costs a dot, not a
 //! full canvas), clipped to the canvas.
 
-use std::vec;
+use core::cell::RefCell;
 use std::vec::Vec;
 
 use stave_ui::scene::{FillRule, Pt};
+
+/// Pooled backing vectors for [`Mask`], kept per thread so repeated
+/// large fills and strokes (such as a 2x Retina spectrum analyzer)
+/// reuse warm memory instead of hitting `malloc` + kernel zero-fill +
+/// `madvise` free on every path.
+#[derive(Default)]
+struct Scratch {
+    cov: Vec<f32>,
+    acc: Vec<f32>,
+    spans: Vec<(usize, usize)>,
+}
+
+/// Maximum float capacity kept in [`SCRATCH`] (~64 MiB per buffer) and
+/// maximum depth of nested masks pooled per thread.
+const MAX_POOLED_FLOATS: usize = 16 * 1024 * 1024;
+const MAX_POOLED_MASKS: usize = 8;
+
+std::thread_local! {
+    static SCRATCH: RefCell<Vec<Scratch>> = const { RefCell::new(Vec::new()) };
+}
 
 /// A coverage mask over the pixel rect `x0..x0+w`, `y0..y0+h`.
 pub struct Mask {
@@ -47,15 +67,35 @@ impl Mask {
         }
         let (w, h) = ((x1 - x0) as usize, (y1 - y0) as usize);
         let stride = w + 3;
+        let acc_len = stride * h;
+        let mut scratch = SCRATCH
+            .try_with(|pool| {
+                let mut pool = pool.borrow_mut();
+                // Pick a buffer that already fits `acc_len` when one is
+                // warm, else the most recently returned buffer.
+                let best = pool
+                    .iter()
+                    .position(|s| s.acc.capacity() >= acc_len && s.cov.capacity() >= w * h);
+                match best {
+                    Some(i) => pool.swap_remove(i),
+                    None => pool.pop().unwrap_or_default(),
+                }
+            })
+            .unwrap_or_default();
+        scratch.cov.clear();
+        scratch.acc.clear();
+        scratch.acc.resize(acc_len, 0.0);
+        scratch.spans.clear();
+        scratch.spans.resize(h, (usize::MAX, 0));
         Some(Self {
             x0,
             y0,
             w,
             h,
-            cov: Vec::new(),
-            acc: vec![0.0; stride * h],
+            cov: scratch.cov,
+            acc: scratch.acc,
             stride,
-            spans: vec![(usize::MAX, 0); h],
+            spans: scratch.spans,
         })
     }
 
@@ -159,7 +199,8 @@ impl Mask {
     /// even-odd folds it onto a triangle wave, 0 at even windings and 1
     /// at odd ones, so an area wound twice is a hole.
     pub fn finish_with(&mut self, rule: FillRule) {
-        self.cov = vec![0.0; self.w * self.h];
+        self.cov.clear();
+        self.cov.resize(self.w * self.h, 0.0);
         for row in 0..self.h {
             let mut s = 0.0f32;
             let (first, last) = self.span(row);
@@ -181,6 +222,28 @@ impl Mask {
                 };
             }
         }
+    }
+}
+
+impl Drop for Mask {
+    fn drop(&mut self) {
+        if self.acc.capacity() == 0
+            || self.acc.capacity() > MAX_POOLED_FLOATS
+            || self.cov.capacity() > MAX_POOLED_FLOATS
+        {
+            return;
+        }
+        let scratch = Scratch {
+            cov: core::mem::take(&mut self.cov),
+            acc: core::mem::take(&mut self.acc),
+            spans: core::mem::take(&mut self.spans),
+        };
+        let _ = SCRATCH.try_with(|pool| {
+            let mut pool = pool.borrow_mut();
+            if pool.len() < MAX_POOLED_MASKS {
+                pool.push(scratch);
+            }
+        });
     }
 }
 

@@ -14,5 +14,8 @@ stave-dsp.workspace = true
 stave-ui.workspace = true
 stave-raster.workspace = true
 
+[dev-dependencies]
+stave-alloc-count.workspace = true
+
 [lints]
 workspace = true

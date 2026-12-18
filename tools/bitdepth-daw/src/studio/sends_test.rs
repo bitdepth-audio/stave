@@ -13,12 +13,12 @@ fn return_peak(st: &Shared, ret: u32) -> f32 {
     let rig = s.rig.as_mut().unwrap();
     let mut engine = rig.lend().unwrap();
     let (mut left, mut right) = ([0.0; 128], [0.0; 128]);
-    rig.track_peak(ret);
+    rig.track_peak(ret, false);
     for _ in 0..192 {
         engine.process(&[], &mut [&mut left, &mut right], 128);
     }
     rig.restore(engine);
-    rig.track_peak(ret)
+    rig.track_peak(ret, false)
 }
 
 /// Whether the return comes to be heard. The clip streams from disk, so

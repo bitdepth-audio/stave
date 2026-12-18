@@ -27,6 +27,7 @@ mod cf;
 mod hosted;
 mod objc;
 mod open_panel;
+mod pacing;
 mod view;
 
 #[doc(hidden)]

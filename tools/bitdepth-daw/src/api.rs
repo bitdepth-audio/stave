@@ -466,13 +466,13 @@ fn route_get(st: &Shared, path: &str, q: Query<'_>) -> Option<ApiRes> {
         "/api/state" => ok_json(state_json(st)),
         "/api/knobs" => ok_json(to_json(&crate::studio::knobs(st))),
         "/api/meters" => {
-            let m = meters(st);
+            let m = probe_meters(st);
             let tracks: serde_json::Map<String, serde_json::Value> = m.tracks.iter().map(|(id, p)| (id.to_string(), serde_json::json!(p))).collect();
             ok_json(serde_json::json!({ "main": m.main, "input": m.input, "tracks": tracks }).to_string())
         }
         "/api/ara" => ok_json(crate::studio::ara_status(st)),
         "/api/ui" => ok_json(crate::ui_state::snapshot().to_string()),
-        "/api/perf" => answer(crate::studio::perf::load(st).map(|v| v.to_string()).ok_or_else(|| "no audio device".into())),
+        "/api/perf" => ok_json(crate::studio::perf::report(st).to_string()),
         "/api/capture" => ok_json(to_json(&capture_state(st))),
         "/api/frames" => {
             let awake = crate::app::AWAKE.load(std::sync::atomic::Ordering::Relaxed);

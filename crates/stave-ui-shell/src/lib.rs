@@ -16,7 +16,7 @@ use std::cell::{Cell, RefCell};
 use std::time::{Duration, Instant};
 
 use stave_core::Controller;
-use stave_face::{Act, Cursor, Face, Key, Mods, Runtime};
+use stave_face::{Act, Cursor, Damage, Face, Key, Mods, Runtime};
 use stave_font::FontText;
 use stave_raster::Canvas;
 use stave_ui::scene::Pt;
@@ -130,17 +130,30 @@ impl Session {
         self.on_key = Some(on_key);
     }
 
+    /// What changed since the last paint (paced by [`Face::live_hz`] for
+    /// tap- and animation-only updates).
+    pub fn damage(&self, controller: &dyn Controller) -> Damage {
+        self.runtime.damage(controller, self.time())
+    }
+
     /// True when something the face shows changed since the last paint.
     pub fn needs_paint(&self, controller: &dyn Controller) -> bool {
         self.runtime.needs_paint(controller, self.time())
     }
 
+    /// Bring the session's canvas up to date at `scale` px/pt, painting
+    /// only damaged parts when possible, and return `(canvas, damage)`.
+    pub fn paint_damage(&mut self, controller: &dyn Controller, scale: f64) -> (&Canvas, Damage) {
+        let t = self.time();
+        let damage = self
+            .runtime
+            .update(controller, scale, t, &mut self.canvas, &mut FontText);
+        (&self.canvas, damage)
+    }
+
     /// Paint the face at `scale` px/pt; the canvas it painted.
     pub fn paint(&mut self, controller: &dyn Controller, scale: f64) -> &Canvas {
-        let t = self.time();
-        self.runtime
-            .render(controller, scale, t, &mut self.canvas, &mut FontText);
-        &self.canvas
+        self.paint_damage(controller, scale).0
     }
 
     /// The canvas as last painted.

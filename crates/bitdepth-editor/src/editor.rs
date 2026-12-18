@@ -4,13 +4,15 @@
 
 use std::cell::Cell;
 use std::ffi::c_void;
+use std::sync::Arc;
+use std::time::Instant;
 
 use stave_vst3_sys::FUnknown;
 
 use crate::plugin::{ClapGui, Plugin, Vst3View};
 use crate::sizing::{Effect, Outcome, Sizing};
 use crate::surface::{Embedding, Surface};
-use crate::{EditorError, Native, Rect};
+use crate::{EditorError, EditorTiming, Native, Rect};
 
 /// A hosted plugin's own editor, embedded in an app window.
 ///
@@ -38,6 +40,8 @@ pub struct Editor {
     /// What the last `place` set: an unchanged placement makes no native
     /// call.
     placed: Cell<Option<<Native as Surface>::Placement>>,
+    /// What the editor costs the main thread (see [`EditorTiming`]).
+    timing: Arc<EditorTiming>,
 }
 
 impl Editor {
@@ -105,6 +109,7 @@ impl Editor {
         if parent.is_null() {
             return Err(EditorError::Null);
         }
+        let began = Instant::now();
         let plugin = create(&embedding)?;
         // SAFETY: the caller's contract.
         let surface = unsafe { Native::new(parent, &plugin)? };
@@ -116,13 +121,29 @@ impl Editor {
             resized: Cell::new(false),
             sizing: Cell::new(Sizing::Untried),
             placed: Cell::new(None),
+            timing: Arc::new(EditorTiming::default()),
         };
+        editor.surface.set_timing(&editor.timing);
         // SAFETY: the surface's host container lives as long as the
         // editor, and goes after the plugin's half (field order).
         unsafe { editor.plugin.attach(editor.surface.host(), &embedding)? };
         editor.surface.attached(&editor.plugin);
         editor.natural.set(editor.surface.points(&editor.plugin));
+        editor.timing.set_attached(editor.surface.in_window());
+        editor.timing.add_host(began.elapsed());
         Ok(editor)
+    }
+
+    /// What the editor costs the main thread: its paints and the host's
+    /// calls into it, and whether it is in the window now.
+    pub fn timing(&self) -> &Arc<EditorTiming> {
+        &self.timing
+    }
+
+    /// Whether the editor's views are in the window now (a hidden one is
+    /// taken out of it).
+    pub fn in_window(&self) -> bool {
+        self.surface.in_window()
     }
 
     /// Take in a resize of the plugin's own.
@@ -146,6 +167,13 @@ impl Editor {
     /// not keeps its size, for the app to scale. Returns the size to lay
     /// out around, as [`size`](Self::size) then does.
     pub fn fit(&self, space: (f64, f64)) -> (f64, f64) {
+        let began = Instant::now();
+        let out = self.fit_inner(space);
+        self.timing.add_host(began.elapsed());
+        out
+    }
+
+    fn fit_inner(&self, space: (f64, f64)) -> (f64, f64) {
         self.sync();
         let sizing = self.sizing.get();
         if let Some(Effect::Resize(asked)) = sizing.want(space) {
@@ -205,6 +233,13 @@ impl Editor {
     ///
     /// [`fit_centered`]: crate::fit_centered
     pub fn place(&self, at: Rect, clip: Option<Rect>, window_height: f64, visible: bool) {
+        let began = Instant::now();
+        self.place_inner(at, clip, window_height, visible);
+        self.timing.set_attached(self.surface.in_window());
+        self.timing.add_host(began.elapsed());
+    }
+
+    fn place_inner(&self, at: Rect, clip: Option<Rect>, window_height: f64, visible: bool) {
         self.sync();
         let placement = visible
             .then(|| {
@@ -213,7 +248,8 @@ impl Editor {
             })
             .flatten();
         let Some(placement) = placement else {
-            if self.placed.take().is_some() {
+            // Hidden: also taken out of the window if it never showed.
+            if self.placed.take().is_some() || self.surface.in_window() {
                 self.surface.set_hidden(true);
             }
             self.plugin.set_shown(false);

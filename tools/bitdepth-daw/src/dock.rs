@@ -89,7 +89,9 @@ impl Dock {
 
     /// Show the dock in `ui`'s `area` (the bottom panel's body), or with
     /// `None` only hide the faces. `covered`: something egui draws is
-    /// over the faces this frame.
+    /// over the faces this frame. Faces not shown (dock closed, another
+    /// track, scrolled wholly out of the row, the window unseen) are taken
+    /// out of the window, so they cost the main thread nothing.
     pub fn show(
         &mut self,
         ui: Option<(&mut egui::Ui, Rect)>,
@@ -217,8 +219,39 @@ impl Dock {
                 }
             }
         }
+        self.publish_perf(s, &shown);
         error
     }
+
+    /// Each open editor's cost, for `/api/perf` and Develop.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn publish_perf(&self, s: &Snapshot, shown: &HashSet<u32>) {
+        let mut list = Vec::with_capacity(self.slots.len());
+        for (uid, slot) in &self.slots {
+            let Some(e) = slot.editor() else { continue };
+            let track = s
+                .tracks
+                .iter()
+                .find(|t| t.inserts.iter().any(|i| i.uid == *uid));
+            let name = track
+                .and_then(|t| t.inserts.iter().find(|i| i.uid == *uid))
+                .map_or_else(String::new, |i| i.name.clone());
+            list.push(studio::perf::EditorEntry {
+                uid: *uid,
+                name,
+                track: track.map(|t| t.id),
+                track_name: track.map_or_else(String::new, |t| t.name.clone()),
+                visible: shown.contains(uid) && e.in_window(),
+                attached: e.in_window(),
+                timing: e.timing().clone(),
+            });
+        }
+        list.sort_by_key(|e| e.uid);
+        studio::perf::publish_editors(list);
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn publish_perf(&self, _s: &Snapshot, _shown: &HashSet<u32>) {}
 
     /// The chain navigator: ‹ ›, then a chip per plugin. Plugins in view are lit;
     /// a click scrolls to one (and focuses it); the wheel or a trackpad swipe
@@ -553,6 +586,8 @@ impl Dock {
                     Vec2::new(w, h),
                 );
                 let bound = clip.intersect(body);
+                // Scrolled wholly out of the row: out of the window too.
+                let visible = visible && bound.width() > 0.5 && bound.height() > 0.5;
                 let r = |r: Rect| [r.left(), r.top(), r.width(), r.height()];
                 self.report.push(serde_json::json!({
                     "uid": ins.uid,

@@ -122,6 +122,7 @@ macro_rules! messages {
 messages! {
     send_id() -> Id = dispatch;
     send_bool() -> ObjcBool = dispatch;
+    send_u64() -> u64 = dispatch;
     send_void() -> () = dispatch;
     send_void_id(a: Id) -> () = dispatch;
     send_void_bool(a: ObjcBool) -> () = dispatch;
@@ -131,6 +132,23 @@ messages! {
     send_rect() -> CGRect = dispatch_rect;
     send_rect_rect_id(a: CGRect, b: Id) -> CGRect = dispatch_rect;
     send_rect_rect(a: CGRect) -> CGRect = dispatch_rect;
+    send_id_u64(a: u64) -> Id = dispatch;
+}
+
+/// Whether the window `view` is in can be seen: it has one, and AppKit
+/// says some of it is visible (not minimized, covered, on another Space,
+/// or hidden with the app).
+///
+/// # Safety
+/// `view` is a live NSView; main thread.
+pub(crate) unsafe fn window_of_view_visible(view: Id) -> bool {
+    /// `NSWindowOcclusionStateVisible`.
+    const VISIBLE: u64 = 1 << 1;
+    // SAFETY: the caller's contract; `-window` is nil or a live NSWindow.
+    unsafe {
+        let window = send_id(view, sel(c"window"));
+        !window.is_null() && send_u64(window, sel(c"occlusionState")) & VISIBLE != 0
+    }
 }
 
 /// One owned (+1) reference to an NSView this crate made. Dropping it
@@ -173,6 +191,46 @@ impl View {
     pub unsafe fn add_to(&self, parent: Id) {
         // SAFETY: `-addSubview:` on the caller's live view.
         unsafe { send_void_id(parent, sel(c"addSubview:"), self.0) }
+    }
+
+    /// Take this view out of its superview (and so out of the window);
+    /// this `View` keeps its own reference.
+    pub fn remove_from_superview(&self) {
+        // SAFETY: `View`'s invariant.
+        unsafe { send_void(self.0, sel(c"removeFromSuperview")) }
+    }
+
+    /// This view's subviews, at most `limit` of them, depth first (it
+    /// not included).
+    pub fn descendants(&self, limit: usize) -> Vec<Id> {
+        let mut out = Vec::new();
+        let mut stack = vec![(self.0, 0usize)];
+        while let Some((v, depth)) = stack.pop() {
+            if depth >= 8 {
+                continue;
+            }
+            // SAFETY: `v` is this live view or one of its live subviews;
+            // `-subviews` returns a live NSArray of live views.
+            unsafe {
+                let subs = send_id(v, sel(c"subviews"));
+                if subs.is_null() {
+                    continue;
+                }
+                let n = send_u64(subs, sel(c"count"));
+                for i in 0..n {
+                    let child = send_id_u64(subs, sel(c"objectAtIndex:"), i);
+                    if child.is_null() {
+                        continue;
+                    }
+                    if out.len() >= limit {
+                        return out;
+                    }
+                    out.push(child);
+                    stack.push((child, depth + 1));
+                }
+            }
+        }
+        out
     }
 
     /// Clip subviews to this view's bounds: layer-backed with
@@ -236,7 +294,10 @@ impl View {
                 return None;
             }
             let flipped = send_bool(self.0, sel(c"isFlipped"));
-            Some((Rect::from(send_rect(first, sel(c"frame"))), flipped != objc_bool(false)))
+            Some((
+                Rect::from(send_rect(first, sel(c"frame"))),
+                flipped != objc_bool(false),
+            ))
         }
     }
 

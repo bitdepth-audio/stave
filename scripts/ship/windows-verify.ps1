@@ -68,8 +68,11 @@ try {
     $deadline = (Get-Date).AddSeconds(30)
     while (-not $a) {
         Alive 'before its device ran'
-        try { $a = Invoke-RestMethod "$base/api/perf" } catch {
-            if ((Get-Date) -gt $deadline) { throw "no device ran within 30 s: $_; state: $(Invoke-RestMethod "$base/api/state" | ConvertTo-Json -Compress -Depth 4)" }
+        # /api/perf answers before the device runs (UI and editor timing);
+        # its engine figures arrive with `device: true`.
+        try { $r = Invoke-RestMethod "$base/api/perf"; if ($r.device) { $a = $r } } catch {}
+        if (-not $a) {
+            if ((Get-Date) -gt $deadline) { throw "no device ran within 30 s; state: $(Invoke-RestMethod "$base/api/state" | ConvertTo-Json -Compress -Depth 4)" }
             Start-Sleep -Milliseconds 200
         }
     }

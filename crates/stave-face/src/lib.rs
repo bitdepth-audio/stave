@@ -41,7 +41,7 @@ pub use part::{
     FaceNode, Focus, Frame, Gesture, Grab, Labels, MenuList, OpenFile, Part, PartId, Reads,
 };
 pub use parts::*;
-pub use runtime::{Cursor, Damage, Face, Key, Layer, Mods, Runtime, Visibility};
+pub use runtime::{Cursor, Damage, Face, Key, Layer, Mods, Runtime, Visibility, DEFAULT_LIVE_HZ};
 pub use stave_core::telemetry::TapId;
 pub use stave_core::Controller;
 pub use stave_ui::Kind;

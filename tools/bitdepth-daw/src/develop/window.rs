@@ -69,6 +69,8 @@ impl DevelopWindow {
                     err = Some(e);
                 }
                 ui.separator();
+                self.performance(ui, st);
+                ui.separator();
                 self.job_list(ui, &jobs);
                 self.log(ui, &jobs);
             });
@@ -234,6 +236,94 @@ impl DevelopWindow {
             });
         });
         err
+    }
+
+    /// Bloom's frames and each open editor's main-thread cost (as
+    /// `/api/perf` has them), since the last reset.
+    fn performance(&mut self, ui: &mut egui::Ui, st: &Shared) {
+        let r = studio::perf::report(st);
+        let ui_perf = &r["ui"];
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Performance").color(DIM));
+            ui.label(
+                RichText::new(format!(
+                    "UI {:.0} fps · frame {:.1} ms mean, {:.1} ms p99",
+                    ui_perf["fps"].as_f64().unwrap_or(0.0),
+                    ui_perf["frame_mean_ms"].as_f64().unwrap_or(0.0),
+                    ui_perf["frame_p99_ms"].as_f64().unwrap_or(0.0),
+                ))
+                .monospace(),
+            );
+            if ui
+                .small_button("Reset")
+                .on_hover_text("Start the figures afresh (also the engine's in /api/perf)")
+                .clicked()
+            {
+                studio::perf::reset(st);
+            }
+        });
+        let editors = r["editors"].as_array().cloned().unwrap_or_default();
+        if editors.is_empty() {
+            ui.label(
+                RichText::new("No plugin editors open (they open in the Devices dock).")
+                    .small()
+                    .color(DIM),
+            );
+            return;
+        }
+        egui::Grid::new("develop-perf-grid")
+            .num_columns(5)
+            .spacing([10.0, 3.0])
+            .striped(true)
+            .show(ui, |ui| {
+                for h in [
+                    "Editor",
+                    "State",
+                    "Main thread",
+                    "Paints/s",
+                    "Paint mean / max",
+                ] {
+                    ui.label(RichText::new(h).small().color(DIM));
+                }
+                ui.end_row();
+                for e in &editors {
+                    let pct = e["main_thread_pct"].as_f64().unwrap_or(0.0);
+                    ui.label(format!(
+                        "{} · {}",
+                        e["track_name"].as_str().unwrap_or(""),
+                        e["name"].as_str().unwrap_or("")
+                    ));
+                    let (state, ink) = if e["visible"].as_bool().unwrap_or(false) {
+                        ("shown", TEAL)
+                    } else if e["attached"].as_bool().unwrap_or(false) {
+                        ("hidden", AMBER)
+                    } else {
+                        ("out of the window", DIM)
+                    };
+                    ui.label(RichText::new(state).color(ink));
+                    let ink = if pct >= 25.0 {
+                        RED
+                    } else if pct >= 10.0 {
+                        AMBER
+                    } else {
+                        FG
+                    };
+                    ui.label(RichText::new(format!("{pct:.1} %")).monospace().color(ink));
+                    ui.label(
+                        RichText::new(format!("{:.0}", e["paints_per_s"].as_f64().unwrap_or(0.0)))
+                            .monospace(),
+                    );
+                    ui.label(
+                        RichText::new(format!(
+                            "{:.2} / {:.2} ms",
+                            e["paint_mean_ms"].as_f64().unwrap_or(0.0),
+                            e["paint_max_ms"].as_f64().unwrap_or(0.0)
+                        ))
+                        .monospace(),
+                    );
+                    ui.end_row();
+                }
+            });
     }
 
     fn job_list(&mut self, ui: &mut egui::Ui, jobs: &[Arc<Job>]) {

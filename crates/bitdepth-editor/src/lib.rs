@@ -37,6 +37,7 @@
 //!
 //! ```text
 //! editor.rs       Editor: open, size, place, teardown order
+//! timing.rs       EditorTiming: an editor's main-thread cost
 //! plugin/         the format's half: a VST3 view, a CLAP GUI
 //! surface.rs      Surface: the platform's half, one of
 //!   macos/          Views: two NSViews
@@ -52,8 +53,9 @@ mod error;
 mod geometry;
 mod parent;
 mod plugin;
-mod surface;
 pub mod sizing;
+mod surface;
+mod timing;
 
 #[cfg(target_os = "macos")]
 mod macos;
@@ -73,4 +75,5 @@ type Native = unsupported::Nowhere;
 pub use editor::Editor;
 pub use error::EditorError;
 pub use geometry::{fit_centered, Rect};
-pub use parent::parent_view;
+pub use parent::{parent_view, window_visible};
+pub use timing::EditorTiming;

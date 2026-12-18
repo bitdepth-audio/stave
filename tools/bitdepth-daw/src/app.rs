@@ -335,6 +335,7 @@ impl AwakeReason {
 
 impl eframe::App for Studio {
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        let began = crate::Instant::now();
         FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         studio::poll(&self.st);
         if std::mem::take(&mut self.quit) {
@@ -543,8 +544,11 @@ impl eframe::App for Studio {
             panel.exact_height(mixer::BAR_H)
         };
         // The device dock takes the panel's body when Devices is on; its
-        // native faces hide under egui overlays.
-        let covered = self.settings.open
+        // native faces hide under egui overlays, and leave the window while
+        // the window itself cannot be seen.
+        let unseen = window_unseen(frame);
+        let covered = unseen
+            || self.settings.open
             || self.export.open
             || self.capture.open
             || self.about.open
@@ -657,8 +661,13 @@ impl eframe::App for Studio {
             .fold(0, |bits, reason| bits | reason.bit());
         AWAKE.store(awake, std::sync::atomic::Ordering::Relaxed);
         let active = awake != 0;
-        ctx.request_repaint_after(std::time::Duration::from_millis(if active {
-            45
+        studio::perf::frame(began.elapsed());
+        // Busy and seen: the display's rate (vsync caps it), so controls
+        // and meters answer within a frame.
+        ctx.request_repaint_after(std::time::Duration::from_millis(if unseen {
+            250
+        } else if active {
+            16
         } else if watching {
             120
         } else {
@@ -728,6 +737,18 @@ pub async fn start_web(canvas_id: &str, st: Shared) -> Result<(), eframe::wasm_b
             Box::new(move |cc| Box::new(Studio::new(cc, st, String::new(), None))),
         )
         .await
+}
+
+/// Whether Bloom's window cannot be seen (minimized, wholly covered, on
+/// another Space, hidden): plugin editors leave it meanwhile.
+#[cfg(not(target_arch = "wasm32"))]
+fn window_unseen(frame: &eframe::Frame) -> bool {
+    !bitdepth_editor::window_visible(frame)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn window_unseen(_frame: &eframe::Frame) -> bool {
+    false
 }
 
 #[cfg(test)]

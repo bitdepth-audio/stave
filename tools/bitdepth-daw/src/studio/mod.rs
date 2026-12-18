@@ -1044,8 +1044,18 @@ pub fn snapshot(st: &Shared) -> Snapshot {
     }
 }
 
-/// Read (and reset) every meter.
+/// Read (and reset) every meter: the UI's frame loop.
 pub fn meters(st: &Shared) -> Meters {
+    read_meters(st, false)
+}
+
+/// Read (and reset) every meter for a tool (HTTP API, scripts): its own
+/// peaks, so polling never blanks the mixer's meters.
+pub fn probe_meters(st: &Shared) -> Meters {
+    read_meters(st, true)
+}
+
+fn read_meters(st: &Shared, probe: bool) -> Meters {
     let s = lock(st);
     match &s.rig {
         Some(r) => Meters {
@@ -1053,10 +1063,10 @@ pub fn meters(st: &Shared) -> Meters {
                 .session
                 .tracks
                 .iter()
-                .map(|t| (t.id, r.track_peak(t.id)))
+                .map(|t| (t.id, r.track_peak(t.id, probe)))
                 .collect(),
-            main: r.main_peak(),
-            input: r.input_peak(),
+            main: r.main_peak(probe),
+            input: r.input_peak(probe),
         },
         None => Meters {
             tracks: Vec::new(),

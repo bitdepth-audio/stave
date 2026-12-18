@@ -17,3 +17,32 @@ pub fn parent_view(window: &impl HasWindowHandle) -> Option<*mut c_void> {
         _ => None,
     }
 }
+
+/// Whether the app's window can be seen at all: on screen, not
+/// minimized, and (on macOS) not wholly covered by other windows, on
+/// another Space or hidden with the app. An app takes its editors out of
+/// the window while it cannot be seen. True where the platform cannot
+/// say.
+///
+/// Main thread (the window's).
+pub fn window_visible(window: &impl HasWindowHandle) -> bool {
+    let Some(parent) = parent_view(window) else {
+        return true;
+    };
+    #[cfg(target_os = "macos")]
+    {
+        // SAFETY: the window's live root view, on the main thread (this
+        // function's contract).
+        unsafe { crate::macos::window_visible(parent) }
+    }
+    #[cfg(windows)]
+    {
+        // SAFETY: the window's live HWND.
+        unsafe { crate::windows::window_visible(parent) }
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        let _ = parent;
+        true
+    }
+}

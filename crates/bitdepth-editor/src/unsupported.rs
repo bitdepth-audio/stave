@@ -52,6 +52,10 @@ impl Surface for Nowhere {
 
     fn set_hidden(&self, _hidden: bool) {}
 
+    fn in_window(&self) -> bool {
+        false
+    }
+
     fn screen_rect(&self) -> Option<Rect> {
         None
     }

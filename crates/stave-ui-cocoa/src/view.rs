@@ -3,8 +3,9 @@
 //! drag, up, wheel, hover, exit) and keys with their modifiers and click
 //! count — each as a `stave_face::Act`, recorded to the file
 //! `STAVE_FACE_TRACE` names so a session replays as a test — sets
-//! the cursor the runtime asks for, and repaints from its own timer only
-//! when the runtime says something changed. Everything the face reads and
+//! the cursor the runtime asks for, and paces repaints to the display
+//! vsync (`CADisplayLink` / `CVDisplayLink`) only when the view is
+//! visible and the runtime reports damage. Everything the face reads and
 //! writes goes through its [`Controller`]; the view is a window, a
 //! pointer, a blit and text.
 //!
@@ -17,11 +18,10 @@
 
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
+use std::boxed::Box;
 use std::rc::Rc;
 use std::sync::OnceLock;
 use std::time::Instant;
-
-use std::boxed::Box;
 
 use stave_core::Controller;
 use stave_face::{Act, Cursor, Damage, Face, Key, Mods, Runtime};
@@ -29,11 +29,13 @@ use stave_raster::Canvas;
 use stave_ui::layout::Rect;
 use stave_ui::scene::{pt, Pt};
 
-use crate::cf::{CGPoint, CGRect, CGSize, CfRef};
+use crate::cf::{CGPoint, CGRect, CGSize};
 use crate::objc::{
     class, define_class, guard, ivar_offset, sel, send, Args, ClassRef, MainThread, Obj, ObjcBool,
     Ret, Retained, Sel, YES,
 };
+use crate::offscreen::{Blitter, CoreText};
+use crate::pacing::Pacer;
 
 /// What a key press does: return a face to show instead (the view, and
 /// its window, resize to it), or `None` to keep the current one.
@@ -66,7 +68,14 @@ struct Ui {
     trace: Option<std::fs::File>,
     /// `STAVE_FACE_SNAPSHOT` has been written for this face.
     snapshot_taken: bool,
+    /// Persistent CoreText painter and CoreGraphics blitter, declared
+    /// before `canvas` so their CF handles release before `canvas` drops.
+    text: CoreText,
+    blitter: Blitter,
     canvas: Canvas,
+    canvas_scale_bits: u64,
+    canvas_gen: u64,
+    paints: u64,
     /// The clock animations read: seconds since the face was shown.
     opened: Instant,
     on_key: Option<OnKey>,
@@ -124,7 +133,7 @@ pub(crate) fn snapshot(
         scale,
         time,
         &mut canvas,
-        &mut crate::offscreen::CoreText::new(scale),
+        &mut CoreText::new(scale),
     );
     stave_raster::png::encode(&canvas)
 }
@@ -155,7 +164,12 @@ impl FaceView {
                     runtime,
                     trace,
                     snapshot_taken: false,
+                    text: CoreText::new(2.0),
+                    blitter: Blitter::default(),
                     canvas: Canvas::new(0, 0),
+                    canvas_scale_bits: 0,
+                    canvas_gen: 0,
+                    paints: 0,
                     opened: Instant::now(),
                     on_key: None,
                 }),
@@ -177,6 +191,12 @@ impl FaceView {
         let mut ui = self.shared.ui.borrow_mut();
         let t = ui.time();
         snapshot(&mut ui.runtime, &*self.shared.controller, scale, t)
+    }
+
+    /// How many times AppKit has called `drawRect:` on this view.
+    #[doc(hidden)]
+    pub fn paint_count(&self) -> u64 {
+        self.shared.ui.borrow().paints
     }
 
     /// The face's size in points.
@@ -222,7 +242,7 @@ impl FaceView {
         })
     }
 
-    /// Remove the view from its parent and stop its timer.
+    /// Remove the view from its parent and stop its display link.
     pub fn detach(&mut self) {
         if let Some(mount) = self.mount.take() {
             mount.remove();
@@ -276,45 +296,17 @@ impl Drop for FaceView {
 
 // --------------------------------------------------------- the mount
 
-#[link(name = "CoreFoundation", kind = "framework")]
-extern "C" {
-    fn CFRunLoopGetCurrent() -> *mut c_void;
-    fn CFRunLoopAddTimer(rl: *mut c_void, timer: *mut c_void, mode: *const c_void);
-    fn CFRunLoopTimerCreate(
-        allocator: *const c_void,
-        fire_date: f64,
-        interval: f64,
-        flags: u64,
-        order: isize,
-        callout: extern "C" fn(timer: *mut c_void, info: *mut c_void),
-        context: *mut TimerContext,
-    ) -> *mut c_void;
-    fn CFRunLoopTimerInvalidate(timer: *mut c_void);
-    fn CFAbsoluteTimeGetCurrent() -> f64;
-    static kCFRunLoopCommonModes: *const c_void;
-}
-
-/// `CFRunLoopTimerContext`.
-#[repr(C)]
-struct TimerContext {
-    version: isize,
-    info: *mut c_void,
-    retain: Option<extern "C" fn(*const c_void) -> *const c_void>,
-    release: Option<extern "C" fn(*const c_void)>,
-    copy_description: Option<extern "C" fn(*const c_void) -> *const c_void>,
-}
-
-/// The NSView in its parent, and its repaint timer.
+/// The NSView in its parent, and its display-synchronized frame pacer.
 struct Mount {
     view: Retained,
-    timer: CfRef,
+    pacer: Box<Pacer>,
 }
 
 impl Mount {
     /// # Safety
     /// `parent` is a live NSView.
     unsafe fn new(
-        _main: MainThread,
+        main: MainThread,
         parent: Obj,
         shared: &Rc<Shared>,
         (w, h): (f64, f64),
@@ -337,52 +329,38 @@ impl Mount {
         // made is the whole cleanup.
         // SAFETY: a live view, on the main thread.
         unsafe { track_pointer(view.get()) }?;
-        let mut context = TimerContext {
-            version: 0,
-            info: view.get().as_ptr(),
-            retain: None,
-            release: None,
-            copy_description: None,
-        };
-        let interval = 1.0 / 60.0;
-        // SAFETY: the context is copied by the call; `info` (the view)
-        // outlives the timer, which `remove` invalidates before the view
-        // is released (a timer refused below never joins a run loop).
-        let timer = unsafe {
-            let t = CFRunLoopTimerCreate(
-                core::ptr::null(),
-                CFAbsoluteTimeGetCurrent() + interval,
-                interval,
-                0,
-                0,
-                tick,
-                &mut context,
-            );
-            CfRef::from_create(t).ok_or(AttachError::Refused("the repaint timer"))?
-        };
-        // SAFETY: a fresh instance of the face view class; the reference
-        // the ivar holds is taken back in `remove`.
-        unsafe { *face_slot(view.get()) = Rc::into_raw(Rc::clone(shared)) };
+        // SAFETY: `view` is a live `StaveFaceView` on the main thread.
+        let pacer = Box::new(unsafe { Pacer::new(main, view.get(), tick_from_source) }?);
+        // SAFETY: a fresh instance of the face view class; the references
+        // the ivars hold are cleared in `remove` before `pacer` or `shared`
+        // drops.
+        unsafe {
+            *face_slot(view.get()) = Rc::into_raw(Rc::clone(shared));
+            *pacer_slot(view.get()) = &*pacer;
+        }
         // SAFETY: `parent` is a live NSView (this function's contract).
         unsafe { send::<_, ()>(parent, sel!(c"addSubview:"), (view.get(),)) };
-        // SAFETY: our timer, added to this (the main) thread's run loop.
-        unsafe { CFRunLoopAddTimer(CFRunLoopGetCurrent(), timer.as_ptr(), kCFRunLoopCommonModes) };
-        Ok(Mount { view, timer })
+        // SAFETY: `view` is mounted on the main thread.
+        unsafe { pacer.sync_visibility(view.get()) };
+        Ok(Mount { view, pacer })
     }
 
     /// On the main thread: `Mount` is made there (`new` takes the token)
     /// and is not `Send`.
     fn remove(self) {
-        // SAFETY: our timer, on the thread whose run loop holds it.
-        unsafe { CFRunLoopTimerInvalidate(self.timer.as_ptr()) };
-        // SAFETY: the view is a live instance of the class; the slot holds
+        // SAFETY: clear the pacer pointer first, then stop the display
+        // link and notification observer before releasing `view`.
+        unsafe {
+            *pacer_slot(self.view.get()) = core::ptr::null();
+            (*self.pacer).stop(self.view.get());
+        }
+        // SAFETY: `view` is a live instance of the class; the slot holds
         // the reference `new` gave it (or null).
         let shared =
             unsafe { core::mem::replace(&mut *face_slot(self.view.get()), core::ptr::null()) };
         // SAFETY: a live view in its parent, on the main thread.
         unsafe { send::<_, ()>(self.view.get(), sel!(c"removeFromSuperview"), ()) };
         drop(self.view);
-        drop(self.timer);
         if !shared.is_null() {
             // SAFETY: the reference `new` leaked into the slot.
             drop(unsafe { Rc::from_raw(shared) });
@@ -390,30 +368,67 @@ impl Mount {
     }
 }
 
-extern "C" fn tick(_timer: *mut c_void, info: *mut c_void) {
+/// Coalesced vsync callback from `CVDisplayLink`'s `CFRunLoopSource0`.
+extern "C" fn tick_from_source(info: *mut c_void) {
     guard((), || {
-        // SAFETY: `info` is the mount's view, live until the timer is
-        // invalidated; run-loop timers fire on the main thread.
-        let Some(view) = Obj::from_ptr(info).map(|v| unsafe { View::new(v) }) else {
-            return;
-        };
-        let scale = view.backing_scale();
-        let damage = view.with_ui(|shared, ui| {
-            ui.snapshot_when_settled(&*shared.controller, scale);
-            ui.runtime.damage(&*shared.controller, ui.time())
-        });
-        // Only what changed is invalidated: an animated screen redraws
-        // its own patch, and a still face nothing.
-        match damage {
-            Some(Damage::Full) => view.redraw(),
-            Some(Damage::Parts(patches)) => {
-                for patch in patches {
-                    view.redraw_rect(patch);
-                }
-            }
-            Some(Damage::None) | None => {}
+        // SAFETY: `info` is the mount's view, live until `Pacer::stop`
+        // invalidates the source; run-loop sources fire on the main thread.
+        if let Some(view) = Obj::from_ptr(info).map(|v| unsafe { View::new(v) }) {
+            tick_vsync(view);
         }
     });
+}
+
+/// Coalesced vsync callback from AppKit's `CADisplayLink` (`staveVsync:`).
+extern "C" fn vsync_ca(this: Obj, _cmd: Sel, _link: Option<Obj>) {
+    guard((), || {
+        // SAFETY: AppKit invokes `CADisplayLink` targets on the main thread.
+        let view = unsafe { View::new(this) };
+        tick_vsync(view);
+    });
+}
+
+/// Evaluate damage at most once per vsync while visible and unoccluded,
+/// updating `ui.canvas` and invalidating only the damaged sub-rects inside
+/// `visibleRect`.
+fn tick_vsync(view: View) {
+    if !view.sync_visibility() {
+        return;
+    }
+    let visible_rect: CGRect = view.send(sel!(c"visibleRect"), ());
+    if visible_rect.size.width <= 0.0 || visible_rect.size.height <= 0.0 {
+        return;
+    }
+    let scale = view.backing_scale();
+    let damage = view.with_ui(|shared, ui| {
+        ui.snapshot_when_settled(&*shared.controller, scale);
+        if ui.canvas_scale_bits != scale.to_bits() {
+            ui.blitter.clear_image();
+        }
+        ui.text.scale = scale;
+        let t = ui.time();
+        let d = ui
+            .runtime
+            .update(&*shared.controller, scale, t, &mut ui.canvas, &mut ui.text);
+        if !matches!(d, Damage::None) {
+            ui.canvas_scale_bits = scale.to_bits();
+            ui.canvas_gen = ui.canvas_gen.wrapping_add(1);
+        }
+        d
+    });
+    match damage {
+        Some(Damage::Full) => {
+            view.send::<_, ()>(sel!(c"setNeedsDisplayInRect:"), (visible_rect,));
+        }
+        Some(Damage::Parts(patches)) => {
+            for patch in patches {
+                if let Some(r) = View::intersect(view.to_view(patch), visible_rect) {
+                    view.send::<_, ()>(sel!(c"setNeedsDisplayInRect:"), (r,));
+                }
+            }
+        }
+        Some(Damage::None) | None => {}
+    }
 }
 
 // ------------------------------------------------------------ the class
@@ -423,6 +438,8 @@ struct FaceViewClass {
     class: ClassRef,
     /// Byte offset of the `face` ivar: `*const Shared`, or null.
     face: isize,
+    /// Byte offset of the `pacer` ivar: `*const Pacer`, or null.
+    pacer: isize,
 }
 
 fn face_view_class() -> &'static FaceViewClass {
@@ -430,6 +447,7 @@ fn face_view_class() -> &'static FaceViewClass {
     CLASS.get_or_init(|| {
         let class = define_class("StaveFaceView", c"NSView", |c| {
             c.ivar(c"face");
+            c.ivar(c"pacer");
             c.method(
                 sel!(c"acceptsFirstMouse:"),
                 yes_for_event as extern "C" fn(Obj, Sel, Option<Obj>) -> ObjcBool,
@@ -442,7 +460,16 @@ fn face_view_class() -> &'static FaceViewClass {
                 sel!(c"drawRect:"),
                 draw_rect as extern "C" fn(Obj, Sel, CGRect),
             );
+            type Hook0 = extern "C" fn(Obj, Sel);
+            c.method(sel!(c"viewDidMoveToWindow"), on_visibility_hook as Hook0);
+            c.method(sel!(c"viewDidHide"), on_visibility_hook as Hook0);
+            c.method(sel!(c"viewDidUnhide"), on_visibility_hook as Hook0);
             type OnEvent = extern "C" fn(Obj, Sel, Option<Obj>);
+            c.method(sel!(c"staveVsync:"), vsync_ca as OnEvent);
+            c.method(
+                sel!(c"staveWindowOcclusionChanged:"),
+                on_occlusion_note as OnEvent,
+            );
             c.method(sel!(c"mouseDown:"), mouse_down as OnEvent);
             c.method(sel!(c"mouseDragged:"), mouse_dragged as OnEvent);
             c.method(sel!(c"mouseUp:"), mouse_up as OnEvent);
@@ -454,6 +481,7 @@ fn face_view_class() -> &'static FaceViewClass {
         FaceViewClass {
             class: ClassRef(class),
             face: ivar_offset(class, c"face"),
+            pacer: ivar_offset(class, c"pacer"),
         }
     })
 }
@@ -465,6 +493,15 @@ fn face_view_class() -> &'static FaceViewClass {
 unsafe fn face_slot(view: Obj) -> *mut *const Shared {
     // SAFETY: the ivar lies inside the instance (this function's contract).
     unsafe { view.as_ptr().byte_offset(face_view_class().face).cast() }
+}
+
+/// The `pacer` ivar of a face view.
+///
+/// # Safety
+/// `view` is a live instance of the face view class.
+unsafe fn pacer_slot(view: Obj) -> *mut *const Pacer {
+    // SAFETY: the ivar lies inside the instance (this function's contract).
+    unsafe { view.as_ptr().byte_offset(face_view_class().pacer).cast() }
 }
 
 /// The face view a method was called on: live for the call, on the main
@@ -507,6 +544,29 @@ impl View {
         }
     }
 
+    /// Synchronize window occlusion observation and display-link pause
+    /// state; returns `true` iff the view is effectively visible.
+    fn sync_visibility(self) -> bool {
+        // SAFETY: a live face view (constructor contract).
+        let p = unsafe { *pacer_slot(self.0) };
+        if p.is_null() {
+            return false;
+        }
+        // SAFETY: non-null while mounted on the main thread.
+        unsafe { (*p).sync_visibility(self.0) }
+    }
+
+    /// Ensure the display link will fire on the next vsync when visible
+    /// (coalescing high-rate pointer/scroll/key events to 1 paint/vsync).
+    fn wake_pacer(self) {
+        // SAFETY: a live face view (constructor contract).
+        let p = unsafe { *pacer_slot(self.0) };
+        if !p.is_null() {
+            // SAFETY: non-null while mounted on the main thread.
+            unsafe { (*p).wake_if_visible(self.0) };
+        }
+    }
+
     /// Run `f` on the face: `None` once detached, while another callback
     /// is running (a reentrant event is dropped), or after face code
     /// panicked.
@@ -525,23 +585,19 @@ impl View {
         self.send::<_, ()>(sel!(c"setNeedsDisplay:"), (true,));
     }
 
-    /// Invalidate `patch` (face points, y down) alone.
-    fn redraw_rect(self, patch: Rect) {
-        self.send::<_, ()>(sel!(c"setNeedsDisplayInRect:"), (self.to_view(patch),));
-    }
-
     /// A face rect (y down) in the view's coordinates (y up).
     fn to_view(self, r: Rect) -> CGRect {
         let bounds: CGRect = self.send(sel!(c"bounds"), ());
         CGRect::new(r.x, bounds.size.height - (r.y + r.h), r.w, r.h)
     }
 
-    /// Whether the view rect `inner` lies within `outer`.
-    fn covers(outer: CGRect, inner: CGRect) -> bool {
-        inner.origin.x >= outer.origin.x
-            && inner.origin.y >= outer.origin.y
-            && inner.origin.x + inner.size.width <= outer.origin.x + outer.size.width
-            && inner.origin.y + inner.size.height <= outer.origin.y + outer.size.height
+    /// Non-empty intersection of two view rects.
+    fn intersect(a: CGRect, b: CGRect) -> Option<CGRect> {
+        let x0 = a.origin.x.max(b.origin.x);
+        let y0 = a.origin.y.max(b.origin.y);
+        let x1 = (a.origin.x + a.size.width).min(b.origin.x + b.size.width);
+        let y1 = (a.origin.y + a.size.height).min(b.origin.y + b.size.height);
+        (x1 > x0 && y1 > y0).then(|| CGRect::new(x0, y0, x1 - x0, y1 - y0))
     }
 
     fn window(self) -> Option<Obj> {
@@ -567,7 +623,6 @@ impl View {
             sel!(c"convertPoint:fromView:"),
             (event.location(), None::<Obj>),
         );
-        // The view is y-up (so the canvas blits upright); faces are y-down.
         let bounds: CGRect = self.send(sel!(c"bounds"), ());
         pt(p.x, bounds.size.height - p.y)
     }
@@ -634,7 +689,6 @@ impl Event {
     fn scroll_lines(self) -> f64 {
         let dy: f64 = self.send(sel!(c"scrollingDeltaY"));
         let precise: bool = self.send(sel!(c"hasPreciseScrollingDeltas"));
-        // Trackpads report points; a wheel notch is about ten of them.
         if precise {
             dy / 10.0
         } else {
@@ -672,8 +726,7 @@ unsafe fn track_pointer(view: Obj) -> Result<(), AttachError> {
     const IN_VISIBLE_RECT: u64 = 0x200;
     let options = MOUSE_ENTERED_EXITED | MOUSE_MOVED | ACTIVE_ALWAYS | IN_VISIBLE_RECT;
     // SAFETY: `alloc` + `initWithRect:options:owner:userInfo:` with their
-    // real types; `addTrackingArea:` retains the area, so ours is
-    // released when `area` drops.
+    // real types; `addTrackingArea:` retains the area.
     unsafe {
         let raw: Option<Obj> = send(class(c"NSTrackingArea"), sel!(c"alloc"), ());
         let raw = raw.ok_or(AttachError::Refused("the tracking area (alloc)"))?;
@@ -691,8 +744,6 @@ unsafe fn track_pointer(view: Obj) -> Result<(), AttachError> {
 
 // ------------------------------------------------------- the methods
 
-/// The body of a view method: the view and its event, inside the panic
-/// boundary.
 fn method(this: Obj, event: Option<Obj>, body: impl FnOnce(View, Event)) {
     guard((), || {
         // SAFETY: AppKit calls a view's methods on the main thread, with
@@ -712,12 +763,30 @@ extern "C" fn yes_for_event(_this: Obj, _cmd: Sel, _event: Option<Obj>) -> ObjcB
     YES
 }
 
+extern "C" fn on_visibility_hook(this: Obj, _cmd: Sel) {
+    guard((), || {
+        // SAFETY: AppKit invokes NSView lifecycle hooks on the main thread.
+        let view = unsafe { View::new(this) };
+        view.sync_visibility();
+    });
+}
+
+extern "C" fn on_occlusion_note(this: Obj, _cmd: Sel, _note: Option<Obj>) {
+    guard((), || {
+        // SAFETY: NSWindow occlusion notifications fire on the main thread.
+        let view = unsafe { View::new(this) };
+        view.sync_visibility();
+    });
+}
+
 extern "C" fn draw_rect(this: Obj, _cmd: Sel, dirty: CGRect) {
     guard((), || {
-        // SAFETY: as in `method`.
+        // SAFETY: AppKit invokes `drawRect:` on the main thread.
         let view = unsafe { View::new(this) };
-        // SAFETY: NSGraphicsContext's class property and its `CGContext`,
-        // with their real types, during the view's draw on the main thread.
+        // If scrolling a clip view just exposed a previously clipped-out
+        // face, resume its vsync pacer.
+        view.wake_pacer();
+        // SAFETY: NSGraphicsContext.currentContext and CGContext during drawRect:.
         let ctx: *mut c_void = unsafe {
             let Some(current) =
                 send::<_, Option<Obj>>(class(c"NSGraphicsContext"), sel!(c"currentContext"), ())
@@ -730,37 +799,27 @@ extern "C" fn draw_rect(this: Obj, _cmd: Sel, dirty: CGRect) {
             return;
         }
         let scale = view.backing_scale();
-        let painted = view.with_ui(|shared, ui| {
-            let t = ui.time();
+        view.with_ui(|shared, ui| {
+            ui.paints = ui.paints.wrapping_add(1);
             let (w, h) = ui.runtime.size();
-            let mut text = crate::offscreen::CoreText::new(scale);
-            // The canvas keeps the whole picture; only what changed is
-            // painted into it, and only the invalid rect is blitted.
-            let damage =
+            // Populate the canvas on the initial AppKit display pass (before
+            // the first vsync tick) or if the window moved to another DPI;
+            // every subsequent drawRect: is a pure O(1) blit of `ui.canvas`
+            // without ever calling `setNeedsDisplay:` inside `drawRect:`.
+            if ui.canvas.w() == 0 || ui.canvas.h() == 0 || ui.canvas_scale_bits != scale.to_bits() {
+                ui.blitter.clear_image();
+                ui.text.scale = scale;
+                let t = ui.time();
                 ui.runtime
-                    .update(&*shared.controller, scale, t, &mut ui.canvas, &mut text);
-            // SAFETY: the current drawing pass's live context.
-            unsafe { crate::offscreen::draw_canvas_part(ctx, &ui.canvas, w, h, dirty) };
-            damage
+                    .update(&*shared.controller, scale, t, &mut ui.canvas, &mut ui.text);
+                ui.canvas_scale_bits = scale.to_bits();
+                ui.canvas_gen = ui.canvas_gen.wrapping_add(1);
+            }
+            // SAFETY: `ctx` is the current drawing pass's live CGContext.
+            unsafe {
+                ui.blitter.draw(ctx, &ui.canvas, ui.canvas_gen, w, h, dirty);
+            }
         });
-        // Whatever was painted past the invalid rect (it changed after the
-        // tick) is shown on the next pass.
-        match painted {
-            Some(Damage::Full) => {
-                let bounds: CGRect = view.send(sel!(c"bounds"), ());
-                if !View::covers(dirty, bounds) {
-                    view.redraw();
-                }
-            }
-            Some(Damage::Parts(patches)) => {
-                for patch in patches {
-                    if !View::covers(dirty, view.to_view(patch)) {
-                        view.redraw_rect(patch);
-                    }
-                }
-            }
-            Some(Damage::None) | None => {}
-        }
     });
 }
 
@@ -779,7 +838,7 @@ extern "C" fn mouse_down(this: Obj, _cmd: Sel, event: Option<Obj>) {
             );
             set_cursor(view.1, ui.runtime.cursor());
         });
-        view.redraw();
+        view.wake_pacer();
         // A file request runs its dialog outside the face's borrow: the
         // panel's modal loop keeps delivering the view's own events.
         let request = view.with_ui(|_, ui| ui.runtime.take_open()).flatten();
@@ -787,7 +846,7 @@ extern "C" fn mouse_down(this: Obj, _cmd: Sel, event: Option<Obj>) {
             if let Some(path) = crate::open_panel::choose(view.1, &request) {
                 view.with_ui(|shared, _| request.deliver(path, &*shared.controller));
             }
-            view.redraw();
+            view.wake_pacer();
         }
     });
 }
@@ -796,7 +855,7 @@ extern "C" fn mouse_dragged(this: Obj, _cmd: Sel, event: Option<Obj>) {
     method(this, event, |view, event| {
         let (p, mods) = (view.point(event), event.mods());
         view.with_ui(|shared, ui| ui.act(&*shared.controller, Act::Move { at: p, mods }));
-        view.redraw();
+        view.wake_pacer();
     });
 }
 
@@ -808,7 +867,7 @@ extern "C" fn mouse_up(this: Obj, _cmd: Sel, event: Option<Obj>) {
             ui.act(&*shared.controller, Act::Hover(p));
             set_cursor(view.1, ui.runtime.cursor());
         });
-        view.redraw();
+        view.wake_pacer();
     });
 }
 
@@ -821,7 +880,7 @@ extern "C" fn mouse_moved(this: Obj, _cmd: Sel, event: Option<Obj>) {
             changed
         });
         if changed == Some(true) {
-            view.redraw();
+            view.wake_pacer();
         }
     });
 }
@@ -830,7 +889,7 @@ extern "C" fn mouse_exited(this: Obj, _cmd: Sel, event: Option<Obj>) {
     method(this, event, |view, _| {
         view.with_ui(|shared, ui| ui.act(&*shared.controller, Act::Exit));
         set_cursor(view.1, Cursor::Arrow);
-        view.redraw();
+        view.wake_pacer();
     });
 }
 
@@ -841,7 +900,7 @@ extern "C" fn scroll_wheel(this: Obj, _cmd: Sel, event: Option<Obj>) {
             return;
         }
         view.with_ui(|shared, ui| ui.act(&*shared.controller, Act::Wheel { at: p, lines, mods }));
-        view.redraw();
+        view.wake_pacer();
     });
 }
 
@@ -868,27 +927,32 @@ extern "C" fn key_down(this: Obj, _cmd: Sel, event: Option<Obj>) {
         let handled = view.with_ui(|shared, ui| {
             if let Some(key) = face_key(code) {
                 if ui.act(&*shared.controller, Act::Key { key, mods }) {
-                    return Some(ui.runtime.size());
+                    return Some((ui.runtime.size(), false));
                 }
             }
             let on_key = ui.on_key.as_mut()?;
             let face = on_key(code);
+            let replaced = face.is_some();
             if let Some(face) = face {
+                ui.blitter.clear_image();
+                ui.canvas_scale_bits = 0;
                 ui.runtime = Runtime::new(face, &crate::text::SystemFonts);
                 ui.opened = Instant::now();
             }
-            Some(ui.runtime.size())
+            Some((ui.runtime.size(), replaced))
         });
         match handled {
-            Some(Some(size)) => {
-                view.resize(size);
-                view.redraw();
+            Some(Some((size, replaced))) => {
+                if replaced {
+                    view.resize(size);
+                    view.redraw();
+                }
+                view.wake_pacer();
             }
             _ => {
                 let next: Option<Obj> = view.send(sel!(c"nextResponder"), ());
                 if let Some(next) = next {
-                    // SAFETY: an NSResponder's `keyDown:` with the event
-                    // AppKit gave us, on the main thread.
+                    // SAFETY: forwarding the live NSEvent to nextResponder on main thread.
                     unsafe { send::<_, ()>(next, sel!(c"keyDown:"), (event.0,)) };
                 }
             }
@@ -934,7 +998,6 @@ mod tests {
             stave_face::leaf(Blank, 10.0, 10.0),
         );
         let mut view = FaceView::new(face, Box::new(Inert));
-        // Never dereferenced: the thread is checked first.
         let parent = core::ptr::NonNull::<c_void>::dangling().as_ptr();
         // SAFETY: refused before `parent` is used.
         let attached = std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| unsafe {
@@ -946,7 +1009,6 @@ mod tests {
             "refused, not a panic"
         );
         assert!(view.ns_view().is_none(), "nothing is shown");
-        // A null parent still shows nothing, on any thread.
         // SAFETY: a null parent is allowed.
         assert_eq!(unsafe { view.attach(core::ptr::null_mut()) }, Ok(()));
     }

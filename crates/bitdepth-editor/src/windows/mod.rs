@@ -49,6 +49,8 @@ pub(crate) struct ChildWindows {
     scaling: Scaling,
     /// The device pixels per point the plugin draws at now.
     drawn: Cell<f64>,
+    /// Whether the clip window is shown.
+    shown: Cell<bool>,
 }
 
 impl Surface for ChildWindows {
@@ -77,6 +79,7 @@ impl Surface for ChildWindows {
             parent,
             scaling,
             drawn: Cell::new(scale),
+            shown: Cell::new(false),
         })
     }
 
@@ -141,10 +144,24 @@ impl Surface for ChildWindows {
 
     fn set_hidden(&self, hidden: bool) {
         self.clip.set_hidden(hidden);
+        self.shown.set(!hidden);
+    }
+
+    fn in_window(&self) -> bool {
+        self.shown.get()
     }
 
     /// In device pixels.
     fn screen_rect(&self) -> Option<Rect> {
         self.clip.screen_rect()
     }
+}
+
+/// Whether the app's window `parent` is shown and not minimized.
+///
+/// # Safety
+/// `parent` is a window handle of this process.
+pub(crate) unsafe fn window_visible(parent: *mut c_void) -> bool {
+    // SAFETY: the caller's contract.
+    unsafe { win32::showing(parent) }
 }

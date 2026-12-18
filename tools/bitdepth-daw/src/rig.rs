@@ -588,18 +588,21 @@ impl Rig {
         self.handle.position() as f64 / self.device.status.sample_rate.max(1.0)
     }
 
-    /// Peak since the last read, linear.
-    fn peak(&self, id: NodeId) -> f32 {
-        self.meters.get(&id).map_or(0.0, |m| m.take())
+    /// Peak since the last read, linear: the UI's slot, or with `probe`
+    /// the tools' (HTTP API, scripts), which never resets the UI's.
+    fn peak(&self, id: NodeId, probe: bool) -> f32 {
+        self.meters
+            .get(&id)
+            .map_or(0.0, |m| if probe { m.take_probe() } else { m.take() })
     }
-    pub fn track_peak(&self, track: u32) -> f32 {
-        self.peak(graph::meter(track))
+    pub fn track_peak(&self, track: u32, probe: bool) -> f32 {
+        self.peak(graph::meter(track), probe)
     }
-    pub fn main_peak(&self) -> f32 {
-        self.peak(graph::MAIN_METER)
+    pub fn main_peak(&self, probe: bool) -> f32 {
+        self.peak(graph::MAIN_METER, probe)
     }
-    pub fn input_peak(&self) -> f32 {
-        self.peak(graph::INPUT_METER)
+    pub fn input_peak(&self, probe: bool) -> f32 {
+        self.peak(graph::INPUT_METER, probe)
     }
 
     /// Start a take on every armed audio track: open its files in `dir` and

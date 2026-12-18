@@ -182,6 +182,7 @@ pub const SWP_NOACTIVATE: u32 = 0x10;
 pub const GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS: u32 = 0x4;
 pub const GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT: u32 = 0x2;
 pub const USER_DEFAULT_SCREEN_DPI: f64 = 96.0;
+pub const GA_ROOT: u32 = 2;
 
 #[link(name = "user32")]
 extern "system" {
@@ -229,6 +230,9 @@ extern "system" {
     pub fn AdjustWindowRectEx(r: *mut RECT, style: u32, menu: i32, ex_style: u32) -> i32;
     pub fn GetDpiForWindow(hwnd: HWND) -> u32;
     pub fn ShowWindow(hwnd: HWND, cmd: i32) -> i32;
+    pub fn IsWindowVisible(hwnd: HWND) -> i32;
+    pub fn IsIconic(hwnd: HWND) -> i32;
+    pub fn GetAncestor(hwnd: HWND, flags: u32) -> HWND;
     pub fn GetMessageW(msg: *mut MSG, hwnd: HWND, min: u32, max: u32) -> i32;
     pub fn TranslateMessage(msg: *const MSG) -> i32;
     pub fn DispatchMessageW(msg: *const MSG) -> LRESULT;
