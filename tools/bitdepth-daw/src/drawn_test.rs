@@ -520,3 +520,89 @@ fn a_clip_drag_released_anywhere_moves_the_clip() {
     show(1.5, vec![Event::PointerButton { pos: far, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE }]);
     assert!(start(&st) > before, "the clip did not move: {} -> {}", before, start(&st));
 }
+
+/// Every text a frame painted.
+fn texts(frame: &FullOutput) -> Vec<String> {
+    fn walk(shape: &Shape, out: &mut Vec<String>) {
+        match shape {
+            Shape::Text(t) => out.push(t.galley.text().to_owned()),
+            Shape::Vec(all) => all.iter().for_each(|s| walk(s, out)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    for c in &frame.shapes {
+        walk(&c.shape, &mut out);
+    }
+    out
+}
+
+/// A group of Guitar and Keys: unfolded, its tracks show indented under
+/// it in both views, its lane sums up their clips in their colour; folded,
+/// they are gone from the arrangement and the mixer.
+#[test]
+fn a_group_folds_its_tracks_in_the_arrangement_and_the_mixer() {
+    let st = session();
+    crate::studio::group_tracks(&st, &[1, 2]).unwrap();
+    let group = snapshot(&st).tracks[0].id;
+    let keys_colour = crate::theme::PALETTE[4];
+    crate::studio::edit_track(&st, 2, |t| t.color = Some(4)).unwrap();
+    let (ctx, kmap) = (egui::Context::default(), mac_keys());
+    let draw = |st: &Shared| {
+        let s = snapshot(st);
+        let mut view = Arrange::default();
+        let cx = arrange::Ctx {
+            rec_db: -60.0,
+            input_peak: 0.0,
+            draw_mode: false,
+            follow: false,
+            keys: &kmap,
+        };
+        let arr = frame(&ctx, [960.0, 420.0], 1.0, Vec::new(), |ui| {
+            view.show(ui, &s, st, &cx);
+        });
+        let mut mix = Mixer::default();
+        let meters = Meters {
+            tracks: Vec::new(),
+            main: 0.0,
+            input: 0.0,
+        };
+        let mcx = mixer::Ctx {
+            io: &s.io,
+            output: &s.device.output,
+            rec_db: -60.0,
+            meters: &meters,
+            flash: None,
+            keys: &kmap,
+        };
+        let m = frame(&ctx, [960.0, 560.0], 1.0, Vec::new(), |ui| {
+            mix.show(ui, &s, st, &mcx);
+        });
+        (arr, m)
+    };
+    let (arr, mix) = draw(&st);
+    let (a, m) = (texts(&arr), texts(&mix));
+    for name in ["Group", "Guitar", "Keys"] {
+        assert!(a.iter().any(|t| t == name), "{name} in the arrangement: {a:?}");
+        assert!(m.iter().any(|t| t == name), "{name} in the mixer: {m:?}");
+    }
+    assert!(place(&arr, "Guitar").x > place(&arr, "Group").x, "indented under the group");
+    // The group's lane sums up Keys' clip in Keys' colour (beside the clip's own).
+    let summary = drawn(&arr)
+        .lines()
+        .filter(|l| l.starts_with("rect") && l.contains(&format!("fill {}", {
+            let [r, g, b, a] = keys_colour.gamma_multiply(0.3).to_array();
+            format!("#{r:02x}{g:02x}{b:02x}{a:02x}")
+        })))
+        .count();
+    assert!(summary >= 1, "a muted track's clip shows dimmed in the summary");
+    crate::studio::set_folded(&st, group, true).unwrap();
+    let (arr, mix) = draw(&st);
+    let (a, m) = (texts(&arr), texts(&mix));
+    assert!(a.iter().any(|t| t == "Group") && m.iter().any(|t| t == "Group"));
+    for name in ["Guitar", "Keys"] {
+        assert!(!a.iter().any(|t| t == name), "{name} folded away in the arrangement");
+        assert!(!m.iter().any(|t| t == name), "{name} folded away in the mixer");
+    }
+}
+

@@ -1,7 +1,7 @@
 //! Headers down the left of the arrangement: a track's (fold triangle for
-//! its automation lanes, editable name, kind badge, mute, arm, clip
-//! length) and an automation lane's (parameter chooser, its value now,
-//! add and hide).
+//! its automation lanes, or a group's for its tracks; editable name, kind
+//! badge, mute, arm, clip length) and an automation lane's (parameter
+//! chooser, its value now, add and hide).
 
 use crate::plugins::AllLabels;
 
@@ -9,6 +9,7 @@ use eframe::egui::{self, pos2, Align, Align2, Layout, Rect, Sense, Shape, Stroke
 
 use crate::automation::Param;
 use crate::keys::{Command, Keymap};
+use crate::session::groups::Node;
 use crate::session::{Kind, Track};
 use crate::studio::{self, Shared};
 use crate::theme::*;
@@ -17,6 +18,15 @@ use crate::widgets::{button, cross, rule, Look};
 /// What a header asked for (applied after the rows are drawn).
 pub enum Act {
     Select(u32),
+    /// ⌘-click: add to the selection or take out of it.
+    SelectToggle(u32),
+    /// ⇧-click: select from the focused track to this one.
+    SelectRange(u32),
+    /// Group the selection (with this track in it).
+    Group(u32),
+    Ungroup(u32),
+    /// Fold or unfold a group's tracks.
+    FoldGroup(u32, bool),
     Effects(u32),
     Mute(u32),
     Solo(u32),
@@ -58,7 +68,7 @@ pub struct Naming {
 }
 
 /// The name field of track `id`.
-fn name_id(id: u32) -> egui::Id {
+pub(super) fn name_id(id: u32) -> egui::Id {
     egui::Id::new(("track name", id))
 }
 
@@ -71,16 +81,17 @@ pub fn track(
     head: Rect,
     t: &Track,
     letter: Option<char>,
+    node: &Node,
     selected: bool,
     naming: &mut Option<Naming>,
     st: &Shared,
     keys: &Keymap,
     acts: &mut Vec<Act>,
 ) {
-    let col = track_color(t);
+    let col = tree_color(t, node);
     let resp = ui.interact(head, ui.id().with(("head", t.id)), Sense::click());
     if resp.clicked() {
-        acts.push(Act::Select(t.id));
+        acts.push(select_act(ui, t.id));
     }
     resp.context_menu(|ui| {
         // The colour: a row of swatches.
@@ -110,6 +121,14 @@ pub fn track(
         if t.is_return() {
             return;
         }
+        let group = keys.tip("Group Tracks", Command::GroupTracks);
+        pick(ui, &group, Act::Group(t.id));
+        if t.is_group() {
+            let ungroup = keys.tip("Ungroup Tracks", Command::UngroupTracks);
+            pick(ui, &ungroup, Act::Ungroup(t.id));
+            let lanes = if t.show_lanes { "Hide automation" } else { "Show automation" };
+            pick(ui, lanes, Act::Fold(t.id));
+        }
         ui.separator();
         // Bounce in place and freeze render on their own thread.
         let bounce = keys.tip("Bounce in place", Command::BounceTrack);
@@ -136,22 +155,33 @@ pub fn track(
     rule(&p, head.right_top(), head.right_bottom());
     let row = head.top() + 14.0;
     let fold = Rect::from_center_size(pos2(head.left() + 14.0, row), Vec2::splat(14.0));
+    // A group's triangle folds its tracks (its lanes are in its menu).
+    let tip = if t.is_group() {
+        "Show / hide the tracks in this group"
+    } else {
+        "Show / hide automation lanes"
+    };
     let r = ui
         .interact(fold, ui.id().with(("fold", t.id)), Sense::click())
-        .on_hover_text("Show / hide automation lanes");
-    fold_triangle(
-        &p,
-        fold.center(),
-        t.show_lanes,
-        if r.hovered() { FG } else { DIM },
-    );
+        .on_hover_text(tip);
+    let open = if t.is_group() { !t.folded } else { t.show_lanes };
+    let ink = match (r.hovered(), t.is_group()) {
+        (true, _) => FG,
+        (false, true) => col,
+        (false, false) => DIM,
+    };
+    fold_triangle(&p, fold.center(), open, ink);
     if r.clicked() {
-        acts.push(Act::Fold(t.id));
+        acts.push(if t.is_group() {
+            Act::FoldGroup(t.id, !t.folded)
+        } else {
+            Act::Fold(t.id)
+        });
     }
     // Buttons from the right edge: arm (audio), solo, mute.
     const B: Vec2 = Vec2::new(20.0, 16.0);
     let mut x = head.right() - 8.0 - B.x / 2.0;
-    if t.kind != Kind::Return {
+    if matches!(t.kind, Kind::Audio | Kind::Midi) {
         let r = Rect::from_center_size(pos2(x, row), B);
         let (hit, ink) = button(ui, r, ("arm", t.id), t.arm, RED, "Record arm", Look::HEADER);
         let dot = if t.arm { ink } else { RED.gamma_multiply(0.7) };
@@ -208,7 +238,7 @@ pub fn track(
             .desired_width(name_r.width())
             .margin(Vec2::ZERO),
     );
-    if edit.gained_focus() {
+    if edit.gained_focus() && !selected {
         acts.push(Act::Select(t.id));
     }
     if edit.has_focus() {
@@ -301,6 +331,19 @@ pub fn track(
             DIM,
             at.width(),
         );
+    }
+}
+
+/// What a click on track `id` selects, by its modifiers: ⇧ a range, ⌘
+/// one more (or one fewer), else just it.
+pub(super) fn select_act(ui: &egui::Ui, id: u32) -> Act {
+    let m = ui.input(|i| i.modifiers);
+    if m.shift {
+        Act::SelectRange(id)
+    } else if m.command {
+        Act::SelectToggle(id)
+    } else {
+        Act::Select(id)
     }
 }
 
@@ -455,6 +498,7 @@ mod tests {
                         head,
                         t,
                         None,
+                        &crate::session::groups::nodes(&s.tracks)[0],
                         false,
                         &mut self.naming,
                         &self.st,

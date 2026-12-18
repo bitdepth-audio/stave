@@ -5,6 +5,7 @@
 mod clips;
 mod header;
 mod lane;
+mod summary;
 mod timeline;
 mod view;
 
@@ -24,6 +25,8 @@ pub const HEAD_W: f32 = 188.0;
 const LANE_H: f32 = 56.0;
 const AUTO_H: f32 = 48.0;
 const RULER_H: f32 = 22.0;
+/// How far each group level indents its tracks' headers.
+const INDENT: f32 = 10.0;
 
 #[derive(Default)]
 pub struct Arrange {
@@ -49,6 +52,8 @@ pub struct Arrange {
     /// area, and every track's row (header and lane).
     drop: Option<(View, Rect)>,
     drop_rows: Vec<(u32, Rect)>,
+    /// A track whose name field takes the keyboard next frame (a new group).
+    pub rename: Option<u32>,
 }
 
 /// Where something dropped on the arrangement lands: the track row under
@@ -163,25 +168,44 @@ impl Arrange {
                 let mut rows = Vec::new();
                 self.drop_rows.clear();
                 let letters = return_letters(&s.tracks);
-                for t in &s.tracks {
+                let nodes = crate::session::groups::nodes(&s.tracks);
+                for (i, t) in s.tracks.iter().enumerate() {
+                    let node = &nodes[i];
+                    // Folded away inside a group: no row at all.
+                    if node.hidden {
+                        continue;
+                    }
                     let (row, _) = ui.allocate_exact_size(
                         Vec2::new(ui.available_width(), LANE_H),
                         Sense::hover(),
                     );
                     self.drop_rows.push((t.id, row));
-                    let head = Rect::from_min_size(row.min, Vec2::new(HEAD_W, LANE_H));
+                    let full_head = Rect::from_min_size(row.min, Vec2::new(HEAD_W, LANE_H));
+                    let indent = INDENT * node.depth as f32;
+                    let head = Rect::from_min_max(
+                        egui::pos2(full_head.left() + indent, full_head.top()),
+                        full_head.max,
+                    );
                     let lane =
                         Rect::from_min_max(egui::pos2(row.min.x + HEAD_W, row.min.y), row.max);
                     let letter = letters.iter().find(|l| l.0 == t.id).map(|l| l.1);
                     // Off-screen rows only take their space: with ~100 tracks,
                     // building every header's widgets was most of a frame.
+                    if self.rename == Some(t.id) {
+                        ui.memory_mut(|m| m.request_focus(header::name_id(t.id)));
+                        self.rename = None;
+                    }
                     if ui.is_rect_visible(row) {
+                        if indent > 0.0 {
+                            summary::indent(ui.painter(), full_head, &s.tracks, &nodes, i, INDENT);
+                        }
                         header::track(
                             ui,
                             head,
                             t,
                             letter,
-                            s.selected == Some(t.id),
+                            node,
+                            s.selected == Some(t.id) || s.selected_tracks.contains(&t.id),
                             &mut self.naming,
                             st,
                             cx.keys,
@@ -209,7 +233,13 @@ impl Arrange {
                             RED,
                         );
                     }
-                    if t.kind != crate::session::Kind::Return {
+                    if t.is_group() {
+                        // What its tracks play, in brief, where it can be seen.
+                        if ui.is_rect_visible(row) {
+                            let end = crate::session::groups::subtree_end(&s.tracks, i);
+                            summary::clips(ui, lane, &view, &s.tracks[i + 1..end], &nodes[i + 1..end]);
+                        }
+                    } else if t.kind != crate::session::Kind::Return {
                         rows.push((t.id, lane));
                         if (ui.is_rect_visible(row) || self.clips.dragging_track(t))
                             && self.clips.lane(ui, lane, &view, t, s, st)
@@ -270,6 +300,20 @@ impl Arrange {
                 for a in acts {
                     match a {
                         Act::Select(id) => studio::select(st, id),
+                        Act::SelectToggle(id) => studio::select_toggle(st, id),
+                        Act::SelectRange(id) => studio::select_range(st, id),
+                        Act::Group(id) => {
+                            // From a track's menu: it and the selection it is in.
+                            if !s.selected_tracks.contains(&id) {
+                                studio::select(st, id);
+                            }
+                            match studio::group_tracks(st, &[]) {
+                                Ok(g) => self.rename = Some(g),
+                                Err(e) => failed = Some(e),
+                            }
+                        }
+                        Act::Ungroup(id) => failed = studio::ungroup_tracks(st, &[id]).err(),
+                        Act::FoldGroup(id, on) => failed = studio::set_folded(st, id, on).err(),
                         Act::Effects(id) => {
                             studio::select(st, id);
                             self.open_effects = true;

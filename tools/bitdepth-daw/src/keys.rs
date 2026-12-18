@@ -59,6 +59,8 @@ commands! {
     Export "Export Mixdown / Stems…" "cmd+shift+r";
     BounceTrack "Bounce in Place" "cmd+b";
     FreezeTrack "Freeze Track" "cmd+shift+f";
+    GroupTracks "Group Tracks" "cmd+g";
+    UngroupTracks "Ungroup Tracks" "cmd+shift+g";
     Quit "Quit Bloom" "cmd+q";
     Develop "Develop plugins…" "cmd+alt+d";
     Quantize "Quantize" "cmd+u";

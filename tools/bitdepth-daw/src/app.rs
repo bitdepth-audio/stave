@@ -234,6 +234,12 @@ impl Studio {
                     .ok_or_else(|| "select a track to freeze".to_string())
                     .and_then(|t| studio::freeze(st, t.id, t.frozen.is_none()).map(drop));
             }
+            // The selection becomes one group, its name ready to type over.
+            Command::GroupTracks => match studio::group_tracks(st, &[]) {
+                Ok(id) => self.arrange.rename = Some(id),
+                Err(e) => r = Err(e),
+            },
+            Command::UngroupTracks => r = studio::ungroup_tracks(st, &[]).map(drop),
         }
         self.flash = r.and(note).unwrap_or_else(Some);
     }
@@ -276,6 +282,10 @@ impl Studio {
             auto_arm: s.auto_arm,
             track: selected.is_some(),
             frozen: selected.is_some_and(|t| t.frozen.is_some()),
+            group: s
+                .tracks
+                .iter()
+                .any(|t| t.is_group() && s.selected_tracks.contains(&t.id)),
             dirty: s.dirty,
             recent: s
                 .recent

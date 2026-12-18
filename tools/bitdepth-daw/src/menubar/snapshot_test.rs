@@ -120,6 +120,9 @@ Track [Plain]
   ---
   Delete Track [cmd+\u{8}] = DeleteTrack
   ---
+  Group Tracks [cmd+g] = GroupTracks
+  Ungroup Tracks [shift+cmd+g] = UngroupTracks
+  ---
   Bounce in Place [cmd+b] = BounceTrack
   Freeze Track [shift+cmd+f] = FreezeTrack
 Transport [Plain]
@@ -182,6 +185,8 @@ cmd+alt+b = ToggleBrowser
 cmd+shift+r = Export
 cmd+b = BounceTrack
 cmd+shift+f = FreezeTrack
+cmd+g = GroupTracks
+cmd+shift+g = UngroupTracks
 cmd+q = Quit
 cmd+alt+d = Develop
 cmd+u = Quantize

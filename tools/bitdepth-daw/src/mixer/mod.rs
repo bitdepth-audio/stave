@@ -1,6 +1,7 @@
 //! The mixer, docked under the arrangement as in Ableton: a slim bar
 //! (messages on the left; I/O, Sends and Mixer section toggles on the
-//! right) over one strip per track, then the return tracks, then Main.
+//! right) over one strip per track (a folded group's tracks hidden), then
+//! the return tracks, then Main.
 //! The panel's top edge drags to resize it; the mix section (faders)
 //! takes whatever height the I/O and Sends sections leave.
 
@@ -342,18 +343,23 @@ impl Mixer {
             returns.len(),
             longest,
         );
+        let nodes = crate::session::groups::nodes(&s.tracks);
+        let shown = nodes.iter().filter(|n| !n.hidden).count();
         let mut area = ui.child_ui(tracks_rect, Layout::left_to_right(Align::Min));
         egui::ScrollArea::horizontal()
             .id_source("mixer-strips")
             .auto_shrink([false, false])
             .show(&mut area, |ui| {
                 let (row, _) = ui.allocate_exact_size(
-                    Vec2::new((STRIP_W + 1.0) * s.tracks.len() as f32 + 6.0, body.height()),
+                    Vec2::new((STRIP_W + 1.0) * shown as f32 + 6.0, body.height()),
                     Sense::hover(),
                 );
                 let mut x = row.left();
                 let mut number = 0;
-                for t in &s.tracks {
+                for (i, t) in s.tracks.iter().enumerate() {
+                    if nodes[i].hidden {
+                        continue;
+                    }
                     if t.is_return() && !returns.is_empty() && t.id == returns[0].id {
                         // A gap and a rule between the tracks and the returns.
                         rule(
@@ -378,7 +384,7 @@ impl Mixer {
                     };
                     if ui.is_rect_visible(rect) || ui.input(|i| i.pointer.any_down()) {
                         ui.push_id(t.id, |ui| {
-                            self.strip(ui, rect, sections, number, t, &returns, s, st, cx)
+                            self.strip(ui, rect, sections, number, t, &nodes[i], &returns, s, st, cx)
                         });
                     }
                     x += STRIP_W + 1.0;

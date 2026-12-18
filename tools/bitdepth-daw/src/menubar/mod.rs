@@ -200,6 +200,9 @@ pub fn tree() -> Vec<Menu> {
                 Sep,
                 Run(C::DeleteTrack),
                 Sep,
+                Run(C::GroupTracks),
+                Run(C::UngroupTracks),
+                Sep,
                 Run(C::BounceTrack),
                 Run(C::FreezeTrack),
             ],
@@ -353,6 +356,8 @@ pub struct State {
     pub track: bool,
     /// The selected track is frozen.
     pub frozen: bool,
+    /// A group track is among the selected tracks.
+    pub group: bool,
     /// Unsaved changes.
     pub dirty: bool,
     /// Recent projects other than the open one, newest first (Open Recent
@@ -366,7 +371,11 @@ impl State {
             Command::Undo => self.undo.is_some(),
             Command::Redo => self.redo.is_some(),
             Command::RevertProject => self.dirty,
-            Command::DeleteTrack | Command::BounceTrack | Command::FreezeTrack => self.track,
+            Command::DeleteTrack
+            | Command::BounceTrack
+            | Command::FreezeTrack
+            | Command::GroupTracks => self.track,
+            Command::UngroupTracks => self.group,
             Command::ClearRecent => !self.recent.is_empty(),
             _ => true,
         }

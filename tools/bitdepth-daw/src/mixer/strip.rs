@@ -8,6 +8,7 @@ use eframe::egui::{self, pos2, Align, Align2, Layout, Rect, Sense, Stroke, Vec2}
 use super::controls::*;
 use super::{Ctx, Mixer, Sections, SENDS_PER_ROW, SEND_HEAD, SEND_ROW};
 use crate::automation::{self, Param};
+use crate::session::groups::Node;
 use crate::session::{return_letters, HwInsert, Kind, Monitor, Track};
 use crate::studio::{self, Shared, Snapshot};
 use crate::theme::*;
@@ -22,21 +23,22 @@ impl Mixer {
         sec: Sections,
         number: usize,
         t: &Track,
+        node: &Node,
         returns: &[&Track],
         s: &Snapshot,
         st: &Shared,
         cx: &Ctx,
     ) {
-        let selected = s.selected == Some(t.id);
+        let selected = s.selected == Some(t.id) || s.selected_tracks.contains(&t.id);
         if ui
             .interact(rect, ui.id().with("bg"), Sense::click())
             .clicked()
         {
-            studio::select(st, t.id);
+            pick(ui, st, t.id);
         }
         ui.painter()
             .rect_filled(rect, 0.0, if selected { RAISE } else { PANEL });
-        let col = track_color(t);
+        let col = tree_color(t, node);
         ui.painter().rect_filled(
             Rect::from_min_size(rect.min, Vec2::new(rect.width(), 2.0)),
             0.0,
@@ -46,9 +48,28 @@ impl Mixer {
                 col.gamma_multiply(0.4)
             },
         );
+        // A group's strip folds its tracks' strips away.
+        let fold_w = if t.is_group() { 14.0 } else { 0.0 };
+        if t.is_group() {
+            let fold = Rect::from_min_size(rect.min + Vec2::new(3.0, 3.0), Vec2::splat(14.0));
+            let r = ui
+                .interact(fold, ui.id().with("strip-fold"), Sense::click())
+                .on_hover_text("Show / hide the tracks in this group");
+            let c = fold.center();
+            let pts = if t.folded {
+                vec![c + Vec2::new(-2.5, -4.0), c + Vec2::new(3.5, 0.0), c + Vec2::new(-2.5, 4.0)]
+            } else {
+                vec![c + Vec2::new(-4.0, -2.5), c + Vec2::new(4.0, -2.5), c + Vec2::new(0.0, 3.5)]
+            };
+            let ink = if r.hovered() { FG } else { col };
+            ui.painter().add(egui::Shape::convex_polygon(pts, ink, Stroke::NONE));
+            if r.clicked() {
+                let _ = studio::set_folded(st, t.id, !t.folded);
+            }
+        }
         let name_rect = Rect::from_min_size(
-            rect.min + Vec2::new(5.0, 2.0),
-            Vec2::new(rect.width() - 10.0, super::STRIP_HEADER_H - 2.0),
+            rect.min + Vec2::new(5.0 + fold_w, 2.0),
+            Vec2::new(rect.width() - 10.0 - fold_w, super::STRIP_HEADER_H - 2.0),
         );
         let header = ui
             .painter()
@@ -69,7 +90,7 @@ impl Mixer {
             studio::select(st, t.id);
             studio::show_strip(st, Some(crate::channel_strip::ChannelTarget::Track(t.id)));
         } else if name.clicked() {
-            studio::select(st, t.id);
+            pick(ui, st, t.id);
         }
         let letters = return_letters(&s.tracks);
         let letter = letters.iter().find(|(id, _)| *id == t.id).map(|l| l.1);
@@ -187,8 +208,14 @@ impl Mixer {
             super::plugin_outputs::split_destination(&mut c);
             return;
         }
-        let current = t.output.clone().unwrap_or_else(|| "Main".to_string());
-        if let Some(p) = port_combo(&mut c, "to", w, &current, &outputs, Some("Main")) {
+        // A grouped track plays into its group unless sent to a port.
+        let into = s
+            .tracks
+            .iter()
+            .find(|g| Some(g.id) == t.group)
+            .map_or_else(|| "Main".to_string(), |g| format!("Group: {}", g.name));
+        let current = t.output.clone().unwrap_or_else(|| into.clone());
+        if let Some(p) = port_combo(&mut c, "to", w, &current, &outputs, Some(into.as_str())) {
             let _ = studio::edit_track(st, id, |t| t.output = p);
         }
         rule(ui.painter(), io.left_bottom(), io.right_bottom());
@@ -403,5 +430,18 @@ impl Mixer {
             let _ = studio::set_param(st, id, Param::Volume, automation::volume_norm(vol));
         }
         Auto::of(t, Param::Volume).paint(ui.painter(), db_r.right_top() + Vec2::new(-3.0, 3.0));
+    }
+}
+
+/// Select track `id` as a click with these modifiers does: ⇧ a range, ⌘
+/// one more (or one fewer), else just it.
+fn pick(ui: &egui::Ui, st: &Shared, id: u32) {
+    let m = ui.input(|i| i.modifiers);
+    if m.shift {
+        studio::select_range(st, id);
+    } else if m.command {
+        studio::select_toggle(st, id);
+    } else {
+        studio::select(st, id);
     }
 }
