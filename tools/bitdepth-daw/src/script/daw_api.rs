@@ -629,6 +629,7 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                         Kind::Audio => "audio",
                         Kind::Midi => "midi",
                         Kind::Return => "return",
+                        Kind::Group => "group",
                     })),
                     "name" => Ok(Val::str(&t.name)),
                     "volumeDb" => Ok(Val::Num(f64::from(t.volume_db))),

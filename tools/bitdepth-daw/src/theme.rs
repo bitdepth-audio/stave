@@ -51,6 +51,7 @@ pub fn kind_color(kind: crate::session::Kind) -> Color32 {
         crate::session::Kind::Audio => TEAL,
         crate::session::Kind::Midi => VIOLET,
         crate::session::Kind::Return => ROSE,
+        crate::session::Kind::Group => AMBER,
     }
 }
 
@@ -78,6 +79,14 @@ pub const PALETTE: [Color32; 16] = [
 /// A track's colour: its own, or its kind's.
 pub fn track_color(t: &crate::session::Track) -> Color32 {
     t.color
+        .and_then(|i| PALETTE.get(usize::from(i)).copied())
+        .unwrap_or_else(|| kind_color(t.kind))
+}
+
+/// A track's colour where it sits: its own, else the nearest coloured
+/// group's above it (a group's tracks wear its colour), else its kind's.
+pub fn tree_color(t: &crate::session::Track, node: &crate::session::groups::Node) -> Color32 {
+    node.color
         .and_then(|i| PALETTE.get(usize::from(i)).copied())
         .unwrap_or_else(|| kind_color(t.kind))
 }

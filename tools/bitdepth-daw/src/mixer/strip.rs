@@ -179,6 +179,8 @@ impl Mixer {
                     }
                 }
             }
+            // What feeds a group is the tracks in it.
+            Kind::Group => {}
         }
         heading(&mut c, "Audio To");
         if t.split_instrument().is_some() {

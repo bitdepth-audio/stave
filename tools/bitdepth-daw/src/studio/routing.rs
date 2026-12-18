@@ -140,6 +140,9 @@ impl Studio {
                     let mut t = Track::new(next, Kind::Audio, DRUMS[bus].into());
                     next = next.checked_add(1).ok_or("No track IDs remain")?;
                     t.plugin_input = Some(input);
+                    // Into the instrument's group, beside it.
+                    (t.group, t.prior_output) =
+                        (planned[si].group, planned[si].prior_output.clone());
                     planned.insert(insert_at, t);
                     insert_at += 1;
                 }

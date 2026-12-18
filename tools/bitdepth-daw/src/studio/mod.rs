@@ -20,6 +20,7 @@ pub(crate) mod effects_test;
 #[cfg(test)]
 mod engine_trouble_test;
 mod export;
+mod groups;
 mod history;
 mod inserts;
 mod io;
@@ -58,6 +59,9 @@ pub use clips::*;
 pub use crossfade::crossfade;
 pub use develop::*;
 pub use export::{bounce, cancel_render, export, freeze, freeze_many, job, FROZEN};
+pub use groups::{
+    group_tracks, select_range, select_toggle, select_tracks, set_folded, ungroup_tracks,
+};
 pub use history::{key as gesture, redo, undo};
 pub use inserts::*;
 pub use io::*;
@@ -129,6 +133,9 @@ pub struct Studio {
     /// Cached until an edit, undo or project load changes the arrangement.
     overridden: Option<(Tracks, bool)>,
     selected: Option<u32>,
+    /// The multi-selection (⇧/⌘-click); it counts only while it holds
+    /// `selected`, so anything that refocuses a single track ends it.
+    selected_tracks: Vec<u32>,
     strip_view: Option<crate::channel_strip::ChannelTarget>,
     activity: Activity,
     rec_tracks: Vec<u32>,
@@ -286,6 +293,8 @@ pub struct Snapshot {
     pub knobs: Vec<crate::session::Knob>,
     pub strip_view: Option<crate::channel_strip::ChannelTarget>,
     pub selected: Option<u32>,
+    /// Every selected track, in track order (the focused one among them).
+    pub selected_tracks: Vec<u32>,
     pub rec_tracks: Vec<u32>,
     pub auto_arm: bool,
     /// The playhead in beats (where automated controls read their value).
@@ -400,6 +409,7 @@ impl Studio {
             overridden: None,
             strip_view: None,
             selected: None,
+            selected_tracks: Vec::new(),
             activity: Activity::Idle,
             rec_tracks: Vec::new(),
             auto_arm: false,
@@ -781,25 +791,33 @@ impl Studio {
             Kind::Audio => format!("Audio {n}"),
             Kind::Midi => format!("MIDI {n}"),
             Kind::Return => "Return".to_string(),
+            Kind::Group => "Group".to_string(),
         };
         // Returns stay after every other track; a new track goes below the
-        // selected one (but above the returns), as in most DAWs.
+        // selected one and whatever is in it (but above the returns), into
+        // the selected one's group, as in most DAWs.
         let first_return = self
             .session
             .tracks
             .iter()
             .position(Track::is_return)
             .unwrap_or(self.session.tracks.len());
-        let at = match kind {
-            Kind::Return => self.session.tracks.len(),
-            _ => self
-                .selected
-                .and_then(|s| self.session.tracks.iter().position(|t| t.id == s))
-                .map_or(first_return, |i| (i + 1).min(first_return)),
+        let below = self
+            .selected
+            .and_then(|s| self.session.tracks.iter().position(|t| t.id == s))
+            .filter(|_| kind != Kind::Return);
+        let at = match below {
+            None if kind == Kind::Return => self.session.tracks.len(),
+            None => first_return,
+            Some(i) => crate::session::groups::subtree_end(&self.session.tracks, i).min(first_return),
         };
         let mut t = Track::new(id, kind, name);
+        t.group = below
+            .map(|i| &self.session.tracks[i])
+            .filter(|s| !s.is_return())
+            .and_then(|s| s.group);
         // A new audio track arms itself when nothing else is armed, so Record just works.
-        t.arm = kind != Kind::Return && !self.session.tracks.iter().any(|t| t.arm);
+        t.arm = matches!(kind, Kind::Audio | Kind::Midi) && !self.session.tracks.iter().any(|t| t.arm);
         self.session.tracks.insert(at, t);
         self.selected = Some(id);
         self.save();
@@ -1020,6 +1038,7 @@ pub fn snapshot(st: &Shared) -> Snapshot {
         knobs: s.session.knobs.clone(),
         strip_view: s.strip_view,
         selected: s.selected,
+        selected_tracks: s.selection(),
         rec_tracks: s.rec_tracks.clone(),
         media: s.media.clone(),
         can_undo: s.history.can_undo(),
@@ -1209,52 +1228,65 @@ pub fn set_buffer(st: &Shared, frames: u32) -> Result<(), String> {
     set_device(st, |c| c.buffer_frames = frames)
 }
 
-/// Duplicate track `id` just below it, one undo step: its clips, plugins
-/// (with their state), automation, sends and routing, under new ids;
-/// the copy is selected. Returns the new track's id.
+/// Duplicate track `id` (a group with everything in it) just below it,
+/// one undo step: its clips, plugins (with their state), automation, sends
+/// and routing, under new ids; the copy is selected. Returns its id.
 pub fn duplicate_track(st: &Shared, id: u32) -> Result<u32, String> {
     let mut s = lock(st);
-    let at = s
-        .session
-        .tracks
-        .iter()
-        .position(|t| t.id == id)
-        .ok_or("no such track")?;
+    let span = crate::session::groups::subtree(&s.session.tracks, id).ok_or("no such track")?;
     s.checkpoint("Duplicate track", None);
-    let mut t = s.session.tracks[at].clone();
-    t.id = s.session.next;
-    s.session.next += 1;
-    t.name = format!("{} copy", t.name);
-    t.arm = false;
-    t.solo = false;
-    let mut uids = std::collections::HashMap::new();
-    for ins in &mut t.inserts {
-        let uid = s.session.next;
+    let originals: Vec<Track> = s.session.tracks[span.clone()].to_vec();
+    let mut ids = HashMap::new();
+    for t in &originals {
+        ids.insert(t.id, s.session.next);
         s.session.next += 1;
-        uids.insert(ins.uid, uid);
-        ins.uid = uid;
     }
-    let remap = |p: &mut crate::automation::Param| {
-        if let crate::automation::Param::Plugin { insert, .. } = p {
-            if let Some(u) = uids.get(insert) {
-                *insert = *u;
-            }
+    let mut copies = Vec::with_capacity(originals.len());
+    for (n, mut t) in originals.into_iter().enumerate() {
+        t.id = ids[&t.id];
+        if n == 0 {
+            t.name = format!("{} copy", t.name);
+        } else {
+            t.group = t.group.map(|g| ids.get(&g).copied().unwrap_or(g));
         }
-    };
-    for e in &mut t.automation {
-        remap(&mut e.param);
+        if let Some(p) = t.plugin_input.as_mut() {
+            p.track = ids.get(&p.track).copied().unwrap_or(p.track);
+        }
+        t.arm = false;
+        t.solo = false;
+        let mut uids = HashMap::new();
+        for ins in &mut t.inserts {
+            let uid = s.session.next;
+            s.session.next += 1;
+            uids.insert(ins.uid, uid);
+            ins.uid = uid;
+        }
+        if let Some(p) = t.plugin_input.as_mut() {
+            p.insert = uids.get(&p.insert).copied().unwrap_or(p.insert);
+        }
+        let remap = |p: &mut crate::automation::Param| {
+            if let crate::automation::Param::Plugin { insert, .. } = p {
+                if let Some(u) = uids.get(insert) {
+                    *insert = *u;
+                }
+            }
+        };
+        for e in &mut t.automation {
+            remap(&mut e.param);
+        }
+        for p in &mut t.lanes {
+            remap(p);
+        }
+        let mut clips: Vec<crate::session::Clip> = t.clips.iter().cloned().collect();
+        for c in &mut clips {
+            s.session.next_clip += 1;
+            c.id = s.session.next_clip;
+        }
+        t.clips = clips.into();
+        copies.push(t);
     }
-    for p in &mut t.lanes {
-        remap(p);
-    }
-    let mut clips: Vec<crate::session::Clip> = t.clips.iter().cloned().collect();
-    for c in &mut clips {
-        s.session.next_clip += 1;
-        c.id = s.session.next_clip;
-    }
-    t.clips = clips.into();
-    let new = t.id;
-    s.session.tracks.insert(at + 1, t);
+    let new = copies[0].id;
+    s.session.tracks.splice(span.end..span.end, copies);
     s.selected = Some(new);
     s.save();
     s.rebuild();
@@ -1269,7 +1301,14 @@ pub fn new_track(st: &Shared, kind: Kind) -> u32 {
 
 pub fn select(st: &Shared, id: u32) {
     let mut s = lock(st);
-    if s.selected != Some(id) && s.session.tracks.iter().any(|t| t.id == id) {
+    if !s.session.tracks.iter().any(|t| t.id == id) {
+        return;
+    }
+    if s.selected_tracks != [id] {
+        s.selected_tracks = vec![id];
+        s.notify();
+    }
+    if s.selected != Some(id) {
         s.selected = Some(id);
         if s.strip_view.is_some()
             && s.strip_view != Some(crate::channel_strip::ChannelTarget::Track(id))
@@ -1347,6 +1386,10 @@ pub fn edit_track(st: &Shared, id: u32, f: impl FnOnce(&mut Track)) -> Result<()
         t.arm = false;
         t.monitor = crate::session::Monitor::Off;
     }
+    if t.is_group() {
+        // A group has no input to record or monitor.
+        t.arm = false;
+    }
     t.volume_db = t.volume_db.clamp(-70.0, 6.0);
     t.pan = t.pan.clamp(-1.0, 1.0);
     for v in t.sends.values_mut() {
@@ -1386,43 +1429,31 @@ pub fn rename(st: &Shared, id: u32, name: &str) -> Result<(), String> {
     edit_track(st, id, |t| t.name = name.to_string())
 }
 
+/// Delete track `id`; a group goes with everything in it.
 pub fn delete(st: &Shared, id: u32) {
     let mut s = lock(st);
-    let Some(i) = s.session.tracks.iter().position(|t| t.id == id) else {
+    let Some(span) = crate::session::groups::subtree(&s.session.tracks, id) else {
         return;
     };
+    let gone: Vec<u32> = s.session.tracks[span.clone()].iter().map(|t| t.id).collect();
     if s.activity.is_recording()
         && s.session
             .tracks
             .iter()
-            .any(|t| t.plugin_input.is_some_and(|p| p.track == id))
+            .any(|t| t.plugin_input.is_some_and(|p| gone.contains(&p.track)))
     {
         return;
     }
     s.checkpoint("Delete track", None);
-    s.session.tracks.remove(i);
-    for t in &mut s.session.tracks {
-        if t.plugin_input.is_some_and(|p| p.track == id)
-            || t.parked_plugin_input.is_some_and(|p| p.input.track == id)
-        {
-            t.disconnect_plugin_input();
-        }
-        let send = crate::automation::Param::Send(id);
-        if t.sends.contains_key(&id) {
-            t.sends.remove(&id);
-        }
-        if t.envelope(send).is_some() {
-            t.automation.retain(|e| e.param != send);
-        }
-        if t.lanes.contains(&send) {
-            t.lanes.retain(|p| *p != send);
-        }
+    s.session.tracks.drain(span.clone());
+    for id in &gone {
+        s.forget_track(*id);
     }
-    if s.selected == Some(id) {
+    if s.selected.is_some_and(|sel| gone.contains(&sel)) {
         s.selected = s
             .session
             .tracks
-            .get(i)
+            .get(span.start)
             .or(s.session.tracks.last())
             .map(|t| t.id);
     }

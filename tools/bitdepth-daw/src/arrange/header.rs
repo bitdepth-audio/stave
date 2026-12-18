@@ -236,6 +236,7 @@ pub fn track(
                 .first()
                 .map_or("No instrument".to_string(), |i| i.name.clone()),
             Kind::Return => format!("Return {}", letter.unwrap_or('?')),
+            Kind::Group => "Group".to_string(),
         };
         let fx = Rect::from_min_size(pos2(head.right() - 35.0, row + 10.0), Vec2::new(27.0, 16.0));
         let tip = "Open this track’s effects";

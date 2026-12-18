@@ -9,6 +9,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::automation::{self, Envelope, Param};
 
+pub mod groups;
+
 pub const SESSION: &str = "session.json";
 pub const SCENE_NAMES: [&str; 3] = ["Close", "Wide", "Wash"];
 
@@ -26,6 +28,9 @@ pub enum Kind {
     Midi,
     /// A return (aux) track: fed by the other tracks' sends.
     Return,
+    /// A group track: a bus its child tracks (those naming it as their
+    /// `group`) sum into, folding them in the arrangement and the mixer.
+    Group,
 }
 
 /// Input monitoring: In always hears the input, Auto hears it while the
@@ -221,6 +226,26 @@ pub struct TrackData {
     /// Start beat of the frozen audio; older freezes follow their original clips.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frozen_start: Option<f64>,
+    /// The group track this one sits in (its parent), by id. A group's
+    /// descendants follow it contiguously in the track list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<u32>,
+    /// A group track's children are hidden in the arrangement and mixer.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub folded: bool,
+    /// The output it played to before it was first grouped (restored when
+    /// it leaves its last group); `None` when it was never grouped.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub prior_output: Option<Option<String>>,
+}
+
+/// A field that is present, even as `null`, is `Some`.
+fn present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<String>>, D::Error> {
+    Option::<String>::deserialize(d).map(Some)
 }
 
 /// A plugin on a track: which one (the catalog's id, as text), what it is
@@ -604,6 +629,9 @@ impl Track {
             show_lanes: false,
             frozen: None,
             frozen_start: None,
+            group: None,
+            folded: false,
+            prior_output: None,
         }))
     }
 
@@ -646,6 +674,10 @@ impl Track {
 
     pub fn is_return(&self) -> bool {
         self.kind == Kind::Return
+    }
+
+    pub fn is_group(&self) -> bool {
+        self.kind == Kind::Group
     }
 
     pub fn envelope(&self, param: Param) -> Option<&Envelope> {
@@ -820,8 +852,9 @@ impl Transport {
 /// The project file's format. 1 (and files without a version): MIDI
 /// clips' offset, length and fades in seconds. 2: in beats. 3: notes
 /// may carry a tuning and per-note expression curves (a format 2 file
-/// reads unchanged: it has neither).
-pub const FORMAT: u32 = 3;
+/// reads unchanged: it has neither). 4: group tracks (a track may name
+/// its `group`; a format 3 file has none and reads unchanged).
+pub const FORMAT: u32 = 4;
 
 /// The session: what a project file (`session.json`) and the recovery
 /// journal hold, what the studio edits, and what an undo step puts back.
@@ -908,15 +941,33 @@ impl Default for Session {
 
 impl Session {
     /// A project file from its JSON, migrated to the current [`FORMAT`].
+    /// Its format is read first, so a file from a newer Bloom (whose
+    /// tracks this one may not understand) is refused for what it is,
+    /// never half-read.
     pub fn parse(bytes: &[u8]) -> Result<Self, String> {
-        let mut file: Session = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
-        if file.format > FORMAT {
-            return Err(format!(
-                "the project was saved by a newer Bloom (format {}; this one reads up to {FORMAT})",
-                file.format
-            ));
+        #[derive(Deserialize)]
+        struct Header {
+            format: Option<serde_json::Value>,
         }
+        let header: Header = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+        match header.format.as_ref().map(serde_json::Value::as_u64) {
+            None => {}
+            Some(Some(n)) if n > u64::from(FORMAT) => {
+                return Err(format!(
+                    "the project was saved by a newer Bloom (format {n}; this one reads up to {FORMAT})"
+                ));
+            }
+            Some(Some(n)) if n >= 1 => {}
+            Some(_) => {
+                return Err(format!(
+                    "the project file is damaged: its format is {}, not 1 to {FORMAT}",
+                    header.format.unwrap_or_default()
+                ));
+            }
+        }
+        let mut file: Session = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
         file.migrate();
+        groups::check(&file.tracks).map_err(|e| format!("the project file is damaged: {e}"))?;
         Ok(file)
     }
 
@@ -1008,7 +1059,7 @@ mod format_tests {
     }
 
     #[test]
-    fn a_format_2_project_reads_unchanged_and_writes_as_format_3() {
+    fn a_format_2_project_reads_unchanged_and_writes_as_the_current_format() {
         let mut f = Session {
             next: 2,
             ..Default::default()
@@ -1030,11 +1081,11 @@ mod format_tests {
         });
         f.tracks.push(t);
         let now = serde_json::to_string(&f).unwrap();
-        assert!(now.contains(r#""format":3"#));
+        assert!(now.contains(r#""format":4"#));
         assert!(now.contains(PLAIN), "a plain note writes format 2's shape");
-        let old = now.replace(r#""format":3"#, r#""format":2"#);
+        let old = now.replace(r#""format":4"#, r#""format":2"#);
         let read = Session::parse(old.as_bytes()).unwrap();
-        assert_eq!(read.format, 3);
+        assert_eq!(read.format, 4);
         assert_eq!(serde_json::to_string(&read).unwrap(), now);
         // And an expressive note round-trips through a whole file.
         f.tracks[0].clips[0].notes.push(expressive());
@@ -1061,7 +1112,7 @@ mod format_tests {
         });
         let json = serde_json::to_string(&f).unwrap();
         let at: Vec<usize> = [
-            "{\"format\":3,",
+            "{\"format\":4,",
             "\"next\":3,",
             "\"next_clip\":0,",
             "\"transport\":{",

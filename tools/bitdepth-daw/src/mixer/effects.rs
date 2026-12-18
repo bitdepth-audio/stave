@@ -58,6 +58,7 @@ impl Mixer {
                         Kind::Audio => "Audio",
                         Kind::Midi => "MIDI",
                         Kind::Return => "Sends",
+                        Kind::Group => "Group",
                     };
                     let source_label = track.plugin_input.map_or_else(|| source.to_string(), |input| {
                         format!("Plugin input {}", super::plugin_outputs::pair(input.bus))

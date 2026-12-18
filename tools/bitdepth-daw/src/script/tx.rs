@@ -250,6 +250,7 @@ impl<'a> SessionTx<'a> {
             Kind::Audio => format!("Audio {n}"),
             Kind::Midi => format!("MIDI {n}"),
             Kind::Return => "Return".into(),
+            Kind::Group => "Group".into(),
         });
         self.record_mutation(true, "add_track", format!("track:{id}"), json!({ "id": id, "kind": kind, "name": name }))?;
         self.next += 1;
