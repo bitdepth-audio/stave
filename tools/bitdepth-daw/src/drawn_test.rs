@@ -225,11 +225,14 @@ fn the_arrangement_draws_as_kept() {
     s.selected = Some(2);
     let (ctx, keys) = (egui::Context::default(), mac_keys());
     let mut view = Arrange::default();
+    view.mode = arrange::ViewMode::Timeline;
     let cx = arrange::Ctx {
         rec_db: -6.0,
         input_peak: 0.5,
         draw_mode: false,
         follow: true,
+        meters: &[],
+        dragging_from_browser: false,
         keys: &keys,
     };
     let mut out = String::new();
@@ -412,8 +415,21 @@ fn views_lay_out_without_text_collisions_at_every_size() {
             all.extend(faults(&f.unwrap(), screen).into_iter().map(|e| format!("mixer {w}x{h}: {e}")));
 
             let ctx = egui::Context::default();
+            let mut room_arrange = Arrange::default();
+            let rcx = arrange::Ctx { rec_db: -6.0, input_peak: 0.5, draw_mode: false, follow: true, meters: &[(1, 0.4)], dragging_from_browser: false, keys: &keys };
+            let mut rf = None;
+            for t in [1.0, 1.1] {
+                rf = Some(frame(&ctx, [w, h], t, Vec::new(), |ui| {
+                    room_arrange.show(ui, &s, &st, &rcx);
+                    room_arrange.show_mode_switcher(ui.ctx(), screen);
+                }));
+            }
+            all.extend(faults(&rf.unwrap(), screen).into_iter().map(|e| format!("room {w}x{h}: {e}")));
+
+            let ctx = egui::Context::default();
             let mut arrange = Arrange::default();
-            let acx = arrange::Ctx { rec_db: -6.0, input_peak: 0.5, draw_mode: false, follow: true, keys: &keys };
+            arrange.mode = arrange::ViewMode::Timeline;
+            let acx = arrange::Ctx { rec_db: -6.0, input_peak: 0.5, draw_mode: false, follow: true, meters: &[], dragging_from_browser: false, keys: &keys };
             let mut f = None;
             for t in [1.0, 1.1] {
                 f = Some(frame(&ctx, [w, h], t, Vec::new(), |ui| { arrange.show(ui, &s, &st, &acx); }));
@@ -431,6 +447,42 @@ fn views_lay_out_without_text_collisions_at_every_size() {
             all.extend(faults(&f, bar_screen).into_iter().map(|e| format!("topbar {w}: {e}")));
         }
     }
+    let empty_st = test_shared(Vec::new());
+    let empty_s = snapshot(&empty_st);
+    let keys = mac_keys();
+    for (w, h) in [(1920.0, 1080.0), (1440.0, 900.0), (1180.0, 700.0), (960.0, 560.0), (820.0, 480.0), (820.0, 260.0), (960.0, 200.0)] {
+        let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(w, h));
+        let ctx = egui::Context::default();
+        let mut room_arrange = Arrange::default();
+        let rcx = arrange::Ctx { rec_db: -60.0, input_peak: 0.0, draw_mode: false, follow: true, meters: &[], dragging_from_browser: false, keys: &keys };
+        let mut rf = None;
+        for t in [1.0, 1.1] {
+            rf = Some(frame(&ctx, [w, h], t, Vec::new(), |ui| {
+                room_arrange.show(ui, &empty_s, &empty_st, &rcx);
+                room_arrange.show_mode_switcher(ui.ctx(), screen);
+            }));
+        }
+        all.extend(faults(&rf.unwrap(), screen).into_iter().map(|e| format!("empty room {w}x{h}: {e}")));
+    }
+    let grouped_tracks: Vec<Track> = (1..=30)
+        .map(|i| Track::new(i, Kind::Audio, format!("Layer {i}")))
+        .collect();
+    let grouped_st = test_shared(grouped_tracks);
+    let grouped_s = snapshot(&grouped_st);
+    for (w, h) in [(1440.0, 900.0), (820.0, 260.0)] {
+        let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(w, h));
+        let ctx = egui::Context::default();
+        let mut room_arrange = Arrange::default();
+        let rcx = arrange::Ctx { rec_db: -6.0, input_peak: 0.0, draw_mode: false, follow: true, meters: &[(1, 0.5)], dragging_from_browser: false, keys: &keys };
+        let mut rf = None;
+        for t in [1.0, 1.1] {
+            rf = Some(frame(&ctx, [w, h], t, Vec::new(), |ui| {
+                room_arrange.show(ui, &grouped_s, &grouped_st, &rcx);
+                room_arrange.show_mode_switcher(ui.ctx(), screen);
+            }));
+        }
+        all.extend(faults(&rf.unwrap(), screen).into_iter().map(|e| format!("grouped room {w}x{h}: {e}")));
+    }
     all.sort();
     all.dedup();
     assert!(all.is_empty(), "{} layout faults:\n{}", all.len(), all.join("\n"));
@@ -445,7 +497,8 @@ fn a_drag_whose_clip_changed_underneath_is_dropped_not_applied() {
     let keys = mac_keys();
     let ctx = egui::Context::default();
     let mut view = Arrange::default();
-    let cx = arrange::Ctx { rec_db: -6.0, input_peak: 0.5, draw_mode: false, follow: false, keys: &keys };
+    view.mode = arrange::ViewMode::Timeline;
+    let cx = arrange::Ctx { rec_db: -6.0, input_peak: 0.5, draw_mode: false, follow: false, meters: &[], dragging_from_browser: false, keys: &keys };
     let mut show = |t: f64, events: Vec<Event>| {
         let s = snapshot(&st);
         frame(&ctx, [960.0, 420.0], t, events, |ui| {
@@ -499,7 +552,8 @@ fn a_clip_drag_released_anywhere_moves_the_clip() {
     let keys = mac_keys();
     let ctx = egui::Context::default();
     let mut view = Arrange::default();
-    let cx = arrange::Ctx { rec_db: -6.0, input_peak: 0.5, draw_mode: false, follow: false, keys: &keys };
+    view.mode = arrange::ViewMode::Timeline;
+    let cx = arrange::Ctx { rec_db: -6.0, input_peak: 0.5, draw_mode: false, follow: false, meters: &[], dragging_from_browser: false, keys: &keys };
     let mut show = |t: f64, events: Vec<Event>| {
         let s = snapshot(&st);
         frame(&ctx, [960.0, 420.0], t, events, |ui| {

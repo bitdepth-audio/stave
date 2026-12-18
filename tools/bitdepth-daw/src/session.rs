@@ -218,6 +218,9 @@ pub struct TrackData {
     /// plugins (a file in the project) instead of running them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frozen: Option<String>,
+    /// Saved 3D studio room floor coordinates `[x, z]` in meters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub room_pos: Option<[f32; 2]>,
     /// Start beat of the frozen audio; older freezes follow their original clips.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frozen_start: Option<f64>,
@@ -604,6 +607,7 @@ impl Track {
             show_lanes: false,
             frozen: None,
             frozen_start: None,
+            room_pos: None,
         }))
     }
 

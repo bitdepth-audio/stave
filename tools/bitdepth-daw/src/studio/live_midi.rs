@@ -358,6 +358,19 @@ impl Studio {
             };
             if let Some(event) = event {
                 let targets = self.midi_targets(m.source);
+                if let Msg::Note { on, key, .. } = m.msg {
+                    let mut notes_changed = false;
+                    for &(track_id, _) in &targets {
+                        if on {
+                            notes_changed |= self.live_notes.insert((track_id, key));
+                        } else {
+                            notes_changed |= self.live_notes.remove(&(track_id, key));
+                        }
+                    }
+                    if notes_changed {
+                        self.notify();
+                    }
+                }
                 if let Some(rig) = self.rig.as_mut() {
                     for (_, node) in targets {
                         match m.msg {
@@ -447,6 +460,51 @@ pub fn midi_in(st: &Shared, msgs: &[MidiIn]) {
     };
     if s.midi_in(msgs, &beat_of) {
         s.serve_plugin_views();
+    }
+}
+
+/// Audition a single live note on a MIDI track's instrument (off the audio thread).
+pub fn audition_note(st: &Shared, track: u32, key: u8, on: bool) {
+    let mut s = crate::studio::lock(st);
+    let changed = if on {
+        s.live_notes.insert((track, key))
+    } else {
+        s.live_notes.remove(&(track, key))
+    };
+    if changed {
+        s.notify();
+    }
+    let Some(uid) = s
+        .session
+        .tracks
+        .iter()
+        .find(|t| t.id == track && t.kind == Kind::Midi)
+        .and_then(|t| t.inserts.first().map(|i| i.uid))
+    else {
+        return;
+    };
+    let source = track ^ 0x8000_0000;
+    let raw_id = i32::from(key);
+    let event = if on {
+        let id = s.live_ids.start(source, raw_id);
+        EventKind::NoteOn {
+            channel: 0,
+            key,
+            velocity: 0.82,
+            tuning: 0.0,
+            id,
+        }
+    } else {
+        let id = s.live_ids.end(source, raw_id).unwrap_or(-1);
+        EventKind::NoteOff {
+            channel: 0,
+            key,
+            velocity: 0.0,
+            id,
+        }
+    };
+    if let Some(rig) = s.rig.as_mut() {
+        rig.play_now(crate::graph::plugin(uid), event);
     }
 }
 

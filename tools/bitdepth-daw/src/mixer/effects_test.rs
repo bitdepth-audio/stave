@@ -180,6 +180,7 @@ fn arrangement_fx_button_selects_the_clicked_track() {
     studio::select(&st, audio);
     let ctx = egui::Context::default();
     let mut arrange = crate::arrange::Arrange::default();
+    arrange.mode = crate::arrange::ViewMode::Timeline;
     let keys = crate::keys::Keymap::defaults();
     let mut frame = |events| {
         let s = studio::snapshot(&st);
@@ -195,6 +196,8 @@ fn arrangement_fx_button_selects_the_clicked_track() {
                     input_peak: 0.0,
                     draw_mode: false,
                     follow: false,
+                    meters: &[],
+                    dragging_from_browser: false,
                     keys: &keys,
                 };
                 arrange.show(ui, &s, &st, &cx);

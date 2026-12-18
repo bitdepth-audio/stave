@@ -60,7 +60,7 @@ pub use export::{bounce, cancel_render, export, freeze, freeze_many, job, FROZEN
 pub use history::{key as gesture, redo, undo};
 pub use inserts::*;
 pub use io::*;
-pub use live_midi::{knobs, midi_in, set_knob, set_knob_ranged, MidiIn, Msg};
+pub use live_midi::{audition_note, knobs, midi_in, set_knob, set_knob_ranged, MidiIn, Msg};
 pub use midi::*;
 pub use midi_devices::{midi_mpe, set_midi_device, set_midi_input, set_midi_sources, MidiSource};
 pub use plugin_view::{plugin_view, set_plugin_param};
@@ -182,6 +182,8 @@ pub struct Studio {
     midi_sources: Vec<MidiSource>,
     /// Live notes' ids (a controller's own, mapped to the DAW's).
     live_ids: live_midi::LiveIds,
+    /// Currently held live/auditioned MIDI `(track_id, key)` notes for UI feedback.
+    live_notes: std::collections::BTreeSet<(u32, u8)>,
     /// What the edits since the last [`test_trace`] did.
     #[cfg(test)]
     trace: Trace,
@@ -316,6 +318,8 @@ pub struct Snapshot {
     /// The connected MIDI sources and their settings.
     pub midi_sources: Vec<MidiSource>,
     pub midi_prefs: crate::midi_prefs::Midi,
+    /// Currently held live/auditioned MIDI `(track_id, key)` pairs.
+    pub active_notes: Vec<(u32, u8)>,
     /// Changed since the project was last saved.
     pub dirty: bool,
     /// A crashed run left unsaved work to recover.
@@ -423,6 +427,7 @@ impl Studio {
             chat_inbox: Default::default(),
             midi_sources: Vec::new(),
             live_ids: Default::default(),
+            live_notes: Default::default(),
             #[cfg(test)]
             trace: Trace::default(),
         }
@@ -821,6 +826,7 @@ impl Studio {
             self.save();
             self.rebuild();
         }
+        self.live_notes.clear();
         let was_playing = self.activity.is_playing();
         match self.activity {
             Activity::Playing | Activity::Recording | Activity::Capturing => {
@@ -1033,6 +1039,7 @@ pub fn snapshot(st: &Shared) -> Snapshot {
         uncarried: s.uncarried.clone(),
         midi_sources: s.midi_sources.clone(),
         midi_prefs: s.prefs.midi.clone(),
+        active_notes: s.live_notes.iter().copied().collect(),
         dirty: s.project.dirty,
         recovery: s.project.recovery_offered(),
         recent: s.prefs.recent.clone(),
@@ -1367,6 +1374,73 @@ pub fn toggle_arm(st: &Shared, id: u32) -> Result<(), String> {
 pub fn toggle_mute(st: &Shared, id: u32) -> Result<(), String> {
     edit_track(st, id, |t| t.mute = !t.mute)
 }
+/// Update a track's persisted 3D room coordinates together with its pan,
+/// volume, and optional return send level in one coalesced undo gesture
+/// (100% off the audio thread).
+pub fn set_room_placement(
+    st: &Shared,
+    track: u32,
+    pos: [f32; 2],
+    pan: f32,
+    volume_db: f32,
+    send: Option<(u32, f32)>,
+) -> Result<(), String> {
+    let mut s = lock(st);
+    let i = s.track_index(track)?;
+    let pan = pan.clamp(-1.0, 1.0);
+    let volume_db = volume_db.clamp(-70.0, 6.0);
+    let send = send.map(|(ret, db)| (ret, db.clamp(-70.0, 6.0)));
+
+    let unchanged = {
+        let t = &s.session.tracks[i];
+        let send_ok = match send {
+            Some((ret_id, db)) if !t.is_return() && ret_id != track => {
+                (t.send_db(ret_id) - db).abs() < 1e-4
+            }
+            _ => true,
+        };
+        t.room_pos == Some(pos)
+            && (t.pan - pan).abs() < 1e-4
+            && (t.volume_db - volume_db).abs() < 1e-4
+            && send_ok
+    };
+    if unchanged {
+        return Ok(());
+    }
+
+    s.checkpoint("Move in room", Some(history::key(("room_move", track))));
+    let t = &mut s.session.tracks[i];
+    t.room_pos = Some(pos);
+    t.pan = pan;
+    t.volume_db = volume_db;
+    let is_return = t.is_return();
+    if let Some((ret_id, db)) = send {
+        if !is_return && ret_id != track {
+            if db > -70.0 {
+                t.sends.insert(ret_id, db);
+            } else {
+                t.sends.remove(&ret_id);
+            }
+        }
+    }
+    let mut overridden = false;
+    for e in &mut t.automation {
+        let matched = e.param == crate::automation::Param::Pan
+            || e.param == crate::automation::Param::Volume
+            || send.is_some_and(|(ret_id, _)| e.param == crate::automation::Param::Send(ret_id));
+        if matched && e.enabled {
+            e.enabled = false;
+            overridden = true;
+        }
+    }
+    s.save();
+    if overridden {
+        s.publish();
+    }
+    s.push_faders();
+    Ok(())
+}
+
 pub fn rename(st: &Shared, id: u32, name: &str) -> Result<(), String> {
     edit_track(st, id, |t| t.name = name.to_string())
 }
@@ -1385,6 +1459,7 @@ pub fn delete(st: &Shared, id: u32) {
         return;
     }
     s.checkpoint("Delete track", None);
+    s.live_notes.retain(|&(tid, _)| tid != id);
     s.session.tracks.remove(i);
     for t in &mut s.session.tracks {
         if t.plugin_input.is_some_and(|p| p.track == id)
