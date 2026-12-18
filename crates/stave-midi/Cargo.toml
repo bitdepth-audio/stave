@@ -6,6 +6,9 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 rust-version.workspace = true
+# Nothing is published to crates.io; unpublished, cargo-deny lets its
+# workspace path dependencies be wildcards.
+publish = false
 description = "MIDI input on each system's own API (CoreMIDI, WinMM, the ALSA sequencer): every source, hot-plug, messages (or MPE and MIDI 2.0 decoded into events) delivered to a callback"
 
 # The system APIs are declared by hand (src/mac/ffi, src/win/ffi.rs): a
