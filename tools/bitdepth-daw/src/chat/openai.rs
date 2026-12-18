@@ -155,7 +155,7 @@ fn attempt(req: &Request, cfg: &Config, out: &Out, stop: &Stop) -> Result<(), St
     let url = url(&cfg.base_url);
     for _ in 0..super::anthropic::MAX_ROUNDS {
         let all: Vec<&Value> = std::iter::once(&system).chain(messages.iter()).collect();
-        let body = json!({"model": cfg.model.trim(), "messages": all, "tools": [bloom_tool::openai_tool()], "stream": true});
+        let body = json!({"model": cfg.model.trim(), "messages": all, "tools": [bloom_tool::openai_tool(), bloom_tool::openai_script_tool()], "stream": true});
         let mut turn = Turn::default();
         let mut raw = String::new();
         curl::stream(
@@ -191,21 +191,13 @@ fn attempt(req: &Request, cfg: &Config, out: &Out, stop: &Stop) -> Result<(), St
         }
         for (id, name, args) in calls {
             let input: Value = serde_json::from_str(&args).unwrap_or_else(|_| json!({}));
-            out.send(Event::ToolCall {
-                id: id.clone(),
-                name: name.clone(),
-                args: summary(&name, &input),
-            });
-            let (text, error) = if name == bloom_tool::NAME {
-                bloom_tool::call(&req.api, &input)
-            } else {
-                (format!("there is no tool `{name}`; use `bloom`"), true)
+            out.send(Event::ToolCall { id: id.clone(), name: name.clone(), args: summary(&name, &input) });
+            let (text, error) = match name.as_str() {
+                bloom_tool::NAME => bloom_tool::call(&req.api, &input),
+                bloom_tool::SCRIPT_NAME => bloom_tool::call_script(&req.api, &input),
+                _ => (format!("there is no tool `{name}`; use `bloom` or `bloom_script`"), true),
             };
-            out.send(Event::ToolResult {
-                id: id.clone(),
-                output: clip(&text, SHOWN_RESULT),
-                error,
-            });
+            out.send(Event::ToolResult { id: id.clone(), output: clip(&text, SHOWN_RESULT), error });
             messages.push(json!({"role": "tool", "tool_call_id": id, "content": text}));
             if stop.stopped() {
                 return Ok(());

@@ -193,7 +193,7 @@ fn attempt(req: &Request, cfg: &Config, out: &Out, stop: &Stop) -> Result<(), St
     let mut messages = req.thread.messages.clone();
     messages.push(json!({"role": "user", "content": req.text}));
     for _ in 0..MAX_ROUNDS {
-        let body = json!({"model": model, "max_tokens": MAX_TOKENS, "system": system, "messages": messages, "tools": [bloom_tool::anthropic_tool()], "stream": true});
+        let body = json!({"model": model, "max_tokens": MAX_TOKENS, "system": system, "messages": messages, "tools": [bloom_tool::anthropic_tool(), bloom_tool::anthropic_script_tool()], "stream": true});
         let mut turn = Turn::default();
         let mut raw = String::new();
         curl::stream(
@@ -232,13 +232,13 @@ fn attempt(req: &Request, cfg: &Config, out: &Out, stop: &Stop) -> Result<(), St
             return Ok(());
         }
         let mut results = Vec::new();
-        for (id, _, input) in calls {
-            let (text, error) = bloom_tool::call(&req.api, &input);
-            out.send(Event::ToolResult {
-                id: id.clone(),
-                output: clip(&text, SHOWN_RESULT),
-                error,
-            });
+        for (id, name, input) in calls {
+            let (text, error) = match name.as_str() {
+                bloom_tool::SCRIPT_NAME => bloom_tool::call_script(&req.api, &input),
+                bloom_tool::NAME => bloom_tool::call(&req.api, &input),
+                other => (format!("there is no tool `{other}`; use `bloom` or `bloom_script`"), true),
+            };
+            out.send(Event::ToolResult { id: id.clone(), output: clip(&text, SHOWN_RESULT), error });
             results.push(json!({"type": "tool_result", "tool_use_id": id, "content": text, "is_error": error}));
             if stop.stopped() {
                 return Ok(());

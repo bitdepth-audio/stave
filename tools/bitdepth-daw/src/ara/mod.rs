@@ -248,7 +248,7 @@ impl AraHost {
     }
 
     /// Every instance has finished opening: the plug-ins may now read the
-    /// samples of sources added since (see [`Document::settle`]).
+    /// samples of sources added since (see `Document::settle`).
     pub fn settle(&mut self) {
         for d in self.docs.values_mut() {
             d.settle();

@@ -118,10 +118,14 @@ impl Bloom {
 
     /// Send a request, connecting first; a Bloom that went away is
     /// reconnected (or restarted) once.
-    fn send(&mut self, method: &str, target: &str) -> Result<Value, String> {
+    fn send(&mut self, method: &str, target: &str, body: Option<&[u8]>) -> Result<Value, String> {
         for attempt in 0..2 {
             let port = self.connect()?;
-            match http::request(port, method, target) {
+            let reply = match body {
+                Some(b) => http::request_body(port, method, target, "application/json", b),
+                None => http::request(port, method, target),
+            };
+            match reply {
                 Ok(r) => return decode(r),
                 Err(Failure::Refused) if attempt == 0 => {
                     if matches!(self.link, Link::Attached { .. }) {
@@ -138,11 +142,16 @@ impl Bloom {
     }
 
     pub fn get(&mut self, path: &str) -> Result<Value, String> {
-        self.send("GET", path)
+        self.send("GET", path, None)
     }
 
     pub fn post(&mut self, path: &str, query: &[(&str, String)]) -> Result<Value, String> {
-        self.send("POST", &http::target(path, query))
+        self.send("POST", &http::target(path, query), None)
+    }
+
+    pub fn post_json(&mut self, path: &str, query: &[(&str, String)], body: &Value) -> Result<Value, String> {
+        let raw = body.to_string();
+        self.send("POST", &http::target(path, query), Some(raw.as_bytes()))
     }
 
     /// The session as `/api/state` gives it.

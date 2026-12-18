@@ -148,6 +148,7 @@ impl Studio {
         };
         self.notify();
         self.strip_view = None;
+        self.revision = self.revision.wrapping_add(1);
     }
 
     /// Replace the open project with `file` in `dir`. The old session

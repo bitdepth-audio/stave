@@ -8,8 +8,10 @@ use serde_json::{json, Value};
 use super::curl;
 
 pub const NAME: &str = "bloom";
+pub const SCRIPT_NAME: &str = "bloom_script";
 
 const DESCRIPTION: &str = "Call Bloom's local HTTP API to read or change the open session (tracks, mixer, transport, plugins, clips, MIDI, automation, export). GET reads, POST changes. Returns the response body (JSON, or an error message).";
+const SCRIPT_DESCRIPTION: &str = "Execute a sandboxed JavaScript script against Bloom's DAW object API (`daw`, `Track`, `Clip`, `PluginInsert`, `daw.transport`, `daw.main`, `music`, `args`). All mutations commit atomically as one undo step and roll back completely on error; set `dry_run: true` to preview changes safely.";
 
 /// The most of a response the model is shown (the whole state of a big
 /// session would crowd out the conversation).
@@ -22,9 +24,21 @@ fn schema() -> Value {
             "method": { "type": "string", "enum": ["GET", "POST"] },
             "path": { "type": "string", "description": "The endpoint, e.g. /api/state or /api/mixer" },
             "query": { "type": "string", "description": "The query string without `?`, e.g. track=2&volume=-6" },
-            "body": { "type": "string", "description": "A JSON body, only for POST /api/io" }
+            "body": { "type": "string", "description": "Request body: JS source or JSON {code, dry_run, args} for POST /api/script, or JSON ports for POST /api/io" }
         },
         "required": ["method", "path"]
+    })
+}
+
+fn script_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "code": { "type": "string", "description": "JavaScript source using `daw` (e.g. daw.tracks(), daw.addMidiTrack('Bass'), track.addMidiClip(0, 8, notes), track.automate('volume', [...]), music.chord('C3', 'min7')); `return` a summary value." },
+            "dry_run": { "type": "boolean", "description": "When true, validates and runs the script without modifying the session." },
+            "args": { "type": "object", "description": "Optional JSON parameters exposed inside the script as `args`." }
+        },
+        "required": ["code"]
     })
 }
 
@@ -33,9 +47,17 @@ pub fn anthropic_tool() -> Value {
     json!({ "name": NAME, "description": DESCRIPTION, "input_schema": schema() })
 }
 
+pub fn anthropic_script_tool() -> Value {
+    json!({ "name": SCRIPT_NAME, "description": SCRIPT_DESCRIPTION, "input_schema": script_schema() })
+}
+
 /// The tool as an OpenAI-compatible chat/completions API takes it.
 pub fn openai_tool() -> Value {
     json!({ "type": "function", "function": { "name": NAME, "description": DESCRIPTION, "parameters": schema() } })
+}
+
+pub fn openai_script_tool() -> Value {
+    json!({ "type": "function", "function": { "name": SCRIPT_NAME, "description": SCRIPT_DESCRIPTION, "parameters": script_schema() } })
 }
 
 /// The API's own help text (GET /), or why it could not be read.
@@ -57,8 +79,8 @@ pub enum Via {
 
 pub fn system_prompt(api: &str, help: &str, via: Via) -> String {
     let how = match via {
-        Via::Curl => format!("Use curl through your Bash tool, e.g. `curl -s {api}/api/state` to read the session and `curl -s -X POST '{api}/api/transport?bpm=120'` to change it. Quote URLs (they contain & and ?). Your working directory is the open project's folder."),
-        Via::Tool => "Use the `bloom` tool: method GET or POST, a path like /api/state, and a query string like track=2&volume=-6.".to_string(),
+        Via::Curl => format!("Use curl through your Bash tool, e.g. `curl -s {api}/api/state` to read the session, `curl -s -X POST '{api}/api/transport?bpm=120'` to change it, or `POST {api}/api/script` (GET `{api}/api/script` for the JS object reference) to run multi-step edits atomically in sandboxed JavaScript. Quote URLs (they contain & and ?). Your working directory is the open project's folder."),
+        Via::Tool => "Use `bloom` (GET/POST endpoints like /api/state or /api/script) or `bloom_script` (sandboxed JavaScript over `daw`, `Track`, `Clip`, `PluginInsert`, `daw.transport`, `daw.main`, `music` — atomic single-undo edits with `dry_run` preview).".to_string(),
     };
     format!(
         "You are running inside Bloom, the Bitdepth DAW on this Mac, as its built-in assistant: the user is typing to you in Bloom's chat window (⌘K) while they work, and may be recording or playing live.\n\n\
@@ -128,6 +150,24 @@ fn request(api: &str, input: &Value) -> Result<(String, String, Option<String>),
 /// Run a `bloom` tool call: (what to show the model, whether it failed).
 pub fn call(api: &str, input: &Value) -> (String, bool) {
     let r = request(api, input).and_then(|(m, url, body)| curl::call(&m, &url, body.as_deref()));
+    format_reply(r)
+}
+
+/// Run a `bloom_script` tool call against `POST /api/script`.
+pub fn call_script(api: &str, input: &Value) -> (String, bool) {
+    let Some(code) = input.get("code").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) else {
+        return ("`code` (JavaScript source) is required".into(), true);
+    };
+    let payload = json!({
+        "code": code,
+        "dry_run": input.get("dry_run").and_then(Value::as_bool).unwrap_or(false),
+        "args": input.get("args").cloned().unwrap_or_else(|| json!({})),
+    })
+    .to_string();
+    format_reply(curl::call("POST", &format!("{api}/api/script"), Some(&payload)))
+}
+
+fn format_reply(r: Result<String, String>) -> (String, bool) {
     match r {
         Ok(body) if body.chars().count() > MAX_RESULT => (
             format!(

@@ -54,6 +54,11 @@ pub fn target(path: &str, query: &[(&str, String)]) -> String {
 
 /// Send `method target` to 127.0.0.1:`port`.
 pub fn request(port: u16, method: &str, target: &str) -> Result<Reply, Failure> {
+    request_body(port, method, target, "text/plain", b"")
+}
+
+/// Send `method target` with a request body to 127.0.0.1:`port`.
+pub fn request_body(port: u16, method: &str, target: &str, content_type: &str, body: &[u8]) -> Result<Reply, Failure> {
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
     let mut conn = TcpStream::connect_timeout(&addr, CONNECT).map_err(|e| match e.kind() {
         std::io::ErrorKind::ConnectionRefused => Failure::Refused,
@@ -61,9 +66,16 @@ pub fn request(port: u16, method: &str, target: &str) -> Result<Reply, Failure> 
     })?;
     conn.set_read_timeout(Some(ANSWER))
         .map_err(|e| Failure::Other(e.to_string()))?;
-    let head = format!("{method} {target} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+    let head = format!(
+        "{method} {target} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
     conn.write_all(head.as_bytes())
         .map_err(|e| Failure::Other(format!("could not send to Bloom: {e}")))?;
+    if !body.is_empty() {
+        conn.write_all(body)
+            .map_err(|e| Failure::Other(format!("could not send body to Bloom: {e}")))?;
+    }
     let mut raw = Vec::new();
     conn.read_to_end(&mut raw)
         .map_err(|e| Failure::Other(format!("Bloom did not answer: {e}")))?;

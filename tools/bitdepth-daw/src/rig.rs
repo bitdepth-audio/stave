@@ -610,10 +610,10 @@ impl Rig {
     /// `recording/space.rs`). Once running it stops on its own when a write
     /// fails or free space falls under the floor: [`take_stopped`] turns
     /// true and `on_stop` is called, on the disk thread (it must not end
-    /// the take itself: [`end_take`] waits for that thread).
+    /// the take itself: [`detach_take`] waits for that thread).
     ///
     /// [`take_stopped`]: Self::take_stopped
-    /// [`end_take`]: Self::end_take
+    /// [`detach_take`]: Self::detach_take
     pub fn begin_take(
         &mut self,
         dir: &Path,

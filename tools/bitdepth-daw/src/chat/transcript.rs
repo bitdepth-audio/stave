@@ -107,6 +107,14 @@ pub fn summary(name: &str, input: &Value) -> String {
                 s("path").unwrap_or("/")
             )
         }
+        "bloom_script" => {
+            let prefix = if input.get("dry_run").and_then(Value::as_bool).unwrap_or(false) {
+                "script (dry-run): "
+            } else {
+                "script: "
+            };
+            format!("{prefix}{}", s("code").unwrap_or("").trim())
+        }
         _ => [
             "command",
             "file_path",

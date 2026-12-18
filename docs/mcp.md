@@ -95,6 +95,7 @@ The headless start is just `Bloom open --headless --no-audio --profile DIR
 | `play` / `stop` / `locate` | The transport. |
 | `render` | Offline export (song, loop or a beat range; stems; 24-bit or 32-bit float; normalize to −1 dBTP). Returns the file paths and the mixdown's integrated LUFS and true peak. |
 | `bounce_track` / `freeze_track` | Bounce in place, or freeze and unfreeze. |
+| `run_script` / `script_api` | Run sandboxed JavaScript over Bloom's DAW object API (`daw`, `Track`, `Clip`, `PluginInsert`, `daw.transport`, `daw.main`, `music`, `args`) in one atomic undo step with `dry_run` preview and full rollback on error; inspect the Scripts API schema. |
 
 Conventions the tools share:
 

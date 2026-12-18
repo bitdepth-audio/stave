@@ -37,6 +37,7 @@ mod routing;
 mod scenes;
 #[cfg(all(test, target_os = "macos", feature = "sd3-native-tests"))]
 pub(crate) mod sd3_test;
+pub mod script;
 mod takes;
 #[cfg(test)]
 mod takes_test;
@@ -63,7 +64,7 @@ pub use io::*;
 pub use live_midi::{knobs, midi_in, set_knob, set_knob_ranged, MidiIn, Msg};
 pub use midi::*;
 pub use midi_devices::{midi_mpe, set_midi_device, set_midi_input, set_midi_sources, MidiSource};
-pub use plugin_view::{plugin_view, set_plugin_param};
+pub use plugin_view::{plugin_view, set_plugin_param, PluginView};
 pub use project::{close, import, library, request, set_library, set_preview_level, Op};
 pub use routing::{
     restore_stereo_output, set_hardware_input, set_plugin_input, setup_drum_outputs,
@@ -115,6 +116,8 @@ pub struct Studio {
     dir: PathBuf,
     /// What is being edited: everything a project file holds.
     session: Session,
+    /// Monotonic counter incremented on every session edit or project swap.
+    revision: u64,
     /// The audio files the clips play (and pitched clips' renders).
     media: Arc<Library>,
     /// Renders pitched clips' audio off the audio and main threads.
@@ -388,6 +391,7 @@ impl Studio {
                 next: 1,
                 ..Session::default()
             },
+            revision: 0,
             media: Arc::new(Library::new()),
             pitch: Default::default(),
             history: history::History::default(),
@@ -435,6 +439,7 @@ impl Studio {
         {
             self.trace.saves += 1;
         }
+        self.revision = self.revision.wrapping_add(1);
         self.project.changed();
         self.notify();
     }

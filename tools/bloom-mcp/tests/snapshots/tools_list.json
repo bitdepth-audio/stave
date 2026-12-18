@@ -1692,5 +1692,68 @@
     },
     "name": "freeze_track",
     "title": "Freeze track"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Run Bloom JavaScript script"
+    },
+    "description": "Execute sandboxed JavaScript against Bloom's DAW object model (`daw`, `Track`, `Clip`, `PluginInsert`, `daw.transport`, `daw.main`, `music`, `args`). Use this for multi-step arrangement, generative MIDI/chord/scale writing, batch clip edits, or automation curves in one call. All mutations commit atomically as one undo step and roll back completely if any error occurs; pass `dry_run: true` to validate and preview mutations without changing the session.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "args": {
+          "description": "Optional JSON object passed into the script as the global `args` (and `params`).",
+          "type": "object"
+        },
+        "code": {
+          "description": "JavaScript source code. Globals: `daw` (`daw.tracks()`, `daw.track(idOrName)`, `daw.addMidiTrack(nameOrOpts)`, `daw.addAudioTrack(...)`, `daw.addReturnTrack(...)`, `daw.setTempo(bpm)`, `daw.setTimeSignature(num, den)`, `daw.setLoop(start, len, on?)`, `daw.locate(beat)`, `daw.note(beat, len, keyOrNote, vel?)`, `daw.main`, `daw.transport`), `music` (`noteToMidi`, `midiToNote`, `scale`, `chord`, `transpose`, `dbToGain`, `gainToDb`; C3 = MIDI 60), `args` (your JSON input), `console.log`. Use `return` to return a JSON value.",
+          "type": "string"
+        },
+        "dry_run": {
+          "description": "When true, executes the script and returns `result`, `logs`, and `mutations` without modifying the open session. Default false.",
+          "type": "boolean"
+        },
+        "max_steps": {
+          "description": "Optional VM step budget (1 to 1000000; default 100000).",
+          "maximum": 1000000.0,
+          "minimum": 1.0,
+          "type": "number"
+        },
+        "timeout_ms": {
+          "description": "Optional execution timeout in milliseconds (1 to 10000; default 2000).",
+          "maximum": 10000.0,
+          "minimum": 1.0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "type": "object"
+    },
+    "name": "run_script",
+    "title": "Run Bloom JavaScript script"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Bloom Scripts API reference"
+    },
+    "description": "Return the complete reference for Bloom's sandboxed JavaScript Scripts API: available globals, `daw`/`Track`/`Clip`/`PluginInsert`/`transport`/`main`/`music` properties and methods, resource limits, and an example script.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {},
+      "required": [],
+      "type": "object"
+    },
+    "name": "script_api",
+    "title": "Bloom Scripts API reference"
   }
 ]

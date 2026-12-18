@@ -11,6 +11,8 @@ mod alloc_guard;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod api;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod api_gateway;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod api_notes;
 pub mod app;
 pub mod ara;
@@ -62,6 +64,7 @@ pub mod recording;
 pub mod rig;
 pub mod run_loop;
 pub mod safe_mode;
+pub mod script;
 pub mod session;
 pub mod settings;
 pub mod settings_file;

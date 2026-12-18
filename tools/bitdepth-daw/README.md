@@ -36,6 +36,12 @@ is `bitdepth`; the app is `Bloom.app`.
   port, and the line `Bloom engine API at http://127.0.0.1:PORT`, printed
   once the API answers, says which). Everything the window does can be
   driven from it.
+- **Scripts API:** `POST /api/script` (and `bitdepth script`, `bloom-mcp`'s
+  `run_script`, and the built-in `⌘K` assistant's `bloom_script` tool) runs
+  sandboxed JavaScript against Bloom's object model (`daw`, `Track`, `Clip`,
+  `PluginInsert`, `daw.transport`, `daw.main`, `music`) with fuel/memory/time
+  limits, `dry_run` previews, and atomic single-undo commits (`GET /api/script`
+  returns the schema).
 - **Headless:** `--headless` runs the studio without a window, and
   `--no-audio` without an audio device (silent; offline renders still
   work).
@@ -65,6 +71,7 @@ target/release/bitdepth                       # open the studio window
 target/release/bitdepth devices               # list audio devices
 target/release/bitdepth open --headless       # the API only, no window
 target/release/bitdepth open --no-audio       # no audio device
+target/release/bitdepth script song.js        # run a sandboxed JS script
 target/release/bitdepth --help                # every option
 ```
 

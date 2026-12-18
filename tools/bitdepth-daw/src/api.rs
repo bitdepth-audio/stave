@@ -1,9 +1,11 @@
 //! The local JSON API on 127.0.0.1: the CLI and agents drive the same
 //! session the window shows.
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::Write;
 use std::net::{TcpListener, TcpStream};
+use std::time::Instant;
 
+use crate::api_gateway::{self, ApiGateway, GatewayReply, SharedGateway};
 use crate::automation::{pan_norm, send_norm, volume_norm, Bp, Param};
 use crate::session::{Kind, Monitor, PluginInput};
 use crate::studio::*;
@@ -50,10 +52,24 @@ pub fn serve(st: &Shared, listener: TcpListener) -> Result<String, String> {
         listener.local_addr().map_err(|e| e.to_string())?.port()
     );
     let api = st.clone();
+    let gw: SharedGateway = Default::default();
     std::thread::spawn(move || {
-        for conn in listener.incoming().flatten() {
+        for mut conn in listener.incoming().flatten() {
+            let Some(guard) = gw.try_acquire_conn() else {
+                let busy = GatewayReply::json_error(
+                    "429 Too Many Requests",
+                    "too many concurrent API connections",
+                    Some(1),
+                );
+                let _ = conn.write_all(&api_gateway::format_http_response(&busy));
+                continue;
+            };
             let st = api.clone();
-            std::thread::spawn(move || handle(&st, conn));
+            let gw = gw.clone();
+            std::thread::spawn(move || {
+                let _guard = guard;
+                handle(&st, &gw, conn);
+            });
         }
     });
     Ok(addr)
@@ -413,7 +429,7 @@ fn channel_strip(st: &Shared, q: Query<'_>) -> Result<crate::channel_strip::Sett
 
 type ApiRes = (&'static str, &'static str, String);
 
-const HELP_TEXT: &str = "Bloom engine API: GET /api/state, /api/plugin-outputs, /api/devices, /api/plugins, /api/meters; POST /api/plugin-outputs?track=SOURCE&insert=UID&mode=six-drums|stereo, /api/plugin-input?track=TARGET&source=SOURCE&insert=UID&bus=ZERO_BASED (source=none disconnects), /api/tuner, /api/chat?text=MESSAGE (or the message as the body: sends it in the ⌘K chat window as if typed; 202 at once, 409 while a reply runs), /api/record, /api/record/dismiss (puts away state's recording_notice: why a take stopped on its own, or that one was recovered), /api/stop, /api/play, /api/track?kind=audio|midi|return, /api/mixer?track=ID|main&volume=dB&pan=-1..1&solo=on|off&monitor=in|auto|off&input=PORT&output=PORT|(empty=Main)&send=RETURN:dB&pre=on|off (main also: limiter=on|off&ceiling=dBTP, -12..0), /api/channel-strip?track=ID|main&eq=on|off&bands=dB×6 (80,250,630,1600,4000,10000 Hz)&comp=on|off&threshold=dB&ratio=&attack=ms&release=ms (→ the strip), /api/automation?track=ID&param=volume|pan|send:RETURN|plugin:UID:INDEX&points=beat:value[:curve],…, /api/clip?clip=ID&op=move|trim|fade|split|duplicate|crossfade|delete&…, /api/io (JSON body: ports), /api/scan, /api/insert?track=ID&send=PORT&return=PORT[&latency=FRAMES], /api/plugin?track=ID&add=PLUGIN_ID | uid=ID&op=remove|bypass|preset&index=N | uid=ID&op=param&index=N&value=0..1 | track=ID&print=on|off, /api/midi?track=ID&start=BEATS&beats=BEATS&notes=beat:len:key[:vel[:tuning semitones]],… | clip=ID&notes=…, /api/note-expression?clip=ID&note=INDEX&lane=pitch|timbre|pressure&points=beat:value,… (replaces one note's curve, beats from the note's start; empty points clears it; → the note), /api/capture?kind=ir|device&out=PORT&in=PORT&level=dBFS&name=… (GET for status; op=cancel), /api/undo, /api/redo, /api/reenable, /api/automation-arm?on=on|off, /api/transport?bpm=&num=&den=&grid=&metronome=on|off&loop=on|off&loop_start=BEATS&loop_len=BEATS, /api/start?beat=BEATS, /api/select|arm|mute|delete|rename?track=ID[&name=], /api/input|output?name=, /api/buffer?frames=N, /api/project/new?template=NAME[&dir=PATH], /api/project/open?dir=PATH, /api/project/save, /api/project/save-as?dir=PATH, /api/project/template?name=NAME, /api/project/recover?on=yes|no, /api/import?track=ID|new&file=PATH&beat=BEATS (→ {clip}), /api/export?range=song|loop|A:B&main=on|off&stems=on|off&format=24|32f&normalize=none|-1[&folder=PATH] (waits; → {files, loudness}), /api/bounce?track=ID, /api/freeze?track=ID[,ID…]&on=on|off (several freeze in one pass), /api/cancel (stops a render), /api/nam?track=ID|new&model=PATH[&ir=PATH][&stack=on] (Replica plays a .nam/.replica.json; → {track, uid, added}); GET /api/models (amp models with metadata, IRs, folders), GET /api/note-expression?clip=ID&note=INDEX (the clip's INDEXth note in order: beat, len, key, velocity, tuning and its pitch, timbre and pressure curves as [[beat, value], …]), GET /api/plugin?uid=ID (parameters: index, id, name, unit, value 0..1, display; presets); plugin development: GET /api/develop, /api/develop/job?id=N[&from=LINE]; POST /api/develop/build|validate|bench|reload?uid=ID, /api/develop/tools, /api/develop/cancel?id=N, /api/develop/settings?plugins=PATH&framework=PATH&builds=auto|host|local (state's plugin_latency: each insert's latency, frames) Refusals answer {\"error\": …}: 400 for a request that cannot be read (a value given and not understood is never defaulted), 409 for one the session cannot do as it stands.\n";
+const HELP_TEXT: &str = "Bloom engine API: GET /api/state, /api/script (JS Scripts API schema), /api/plugin-outputs, /api/devices, /api/plugins, /api/meters; POST /api/script[?dry_run=on&max_steps=N&timeout_ms=N] (body: sandboxed JS or JSON {code, dry_run, args}; exposes daw, Track, Clip, PluginInsert, daw.transport, daw.main, music; atomic single-undo transaction with full rollback on error), /api/plugin-outputs?track=SOURCE&insert=UID&mode=six-drums|stereo, /api/plugin-input?track=TARGET&source=SOURCE&insert=UID&bus=ZERO_BASED (source=none disconnects), /api/tuner, /api/chat?text=MESSAGE (or the message as the body: sends it in the ⌘K chat window as if typed; 202 at once, 409 while a reply runs), /api/record, /api/record/dismiss (puts away state's recording_notice: why a take stopped on its own, or that one was recovered), /api/stop, /api/play, /api/track?kind=audio|midi|return, /api/mixer?track=ID|main&volume=dB&pan=-1..1&solo=on|off&monitor=in|auto|off&input=PORT&output=PORT|(empty=Main)&send=RETURN:dB&pre=on|off (main also: limiter=on|off&ceiling=dBTP, -12..0), /api/channel-strip?track=ID|main&eq=on|off&bands=dB×6 (80,250,630,1600,4000,10000 Hz)&comp=on|off&threshold=dB&ratio=&attack=ms&release=ms (→ the strip), /api/automation?track=ID&param=volume|pan|send:RETURN|plugin:UID:INDEX&points=beat:value[:curve],…, /api/clip?clip=ID&op=move|trim|fade|split|duplicate|crossfade|delete&…, /api/io (JSON body: ports), /api/scan, /api/insert?track=ID&send=PORT&return=PORT[&latency=FRAMES], /api/plugin?track=ID&add=PLUGIN_ID | uid=ID&op=remove|bypass|preset&index=N | uid=ID&op=param&index=N&value=0..1 | track=ID&print=on|off, /api/midi?track=ID&start=BEATS&beats=BEATS&notes=beat:len:key[:vel[:tuning semitones]],… | clip=ID&notes=…, /api/note-expression?clip=ID&note=INDEX&lane=pitch|timbre|pressure&points=beat:value,… (replaces one note's curve, beats from the note's start; empty points clears it; → the note), /api/capture?kind=ir|device&out=PORT&in=PORT&level=dBFS&name=… (GET for status; op=cancel), /api/undo, /api/redo, /api/reenable, /api/automation-arm?on=on|off, /api/transport?bpm=&num=&den=&grid=&metronome=on|off&loop=on|off&loop_start=BEATS&loop_len=BEATS, /api/start?beat=BEATS, /api/select|arm|mute|delete|rename?track=ID[&name=], /api/input|output?name=, /api/buffer?frames=N, /api/project/new?template=NAME[&dir=PATH], /api/project/open?dir=PATH, /api/project/save, /api/project/save-as?dir=PATH, /api/project/template?name=NAME, /api/project/recover?on=yes|no, /api/import?track=ID|new&file=PATH&beat=BEATS (→ {clip}), /api/export?range=song|loop|A:B&main=on|off&stems=on|off&format=24|32f&normalize=none|-1[&folder=PATH] (waits; → {files, loudness}), /api/bounce?track=ID, /api/freeze?track=ID[,ID…]&on=on|off (several freeze in one pass), /api/cancel (stops a render), /api/nam?track=ID|new&model=PATH[&ir=PATH][&stack=on] (Replica plays a .nam/.replica.json; → {track, uid, added}); GET /api/models (amp models with metadata, IRs, folders), GET /api/note-expression?clip=ID&note=INDEX (the clip's INDEXth note in order: beat, len, key, velocity, tuning and its pitch, timbre and pressure curves as [[beat, value], …]), GET /api/plugin?uid=ID (parameters: index, id, name, unit, value 0..1, display; presets); plugin development: GET /api/develop, /api/develop/job?id=N[&from=LINE]; POST /api/develop/build|validate|bench|reload?uid=ID, /api/develop/tools, /api/develop/cancel?id=N, /api/develop/settings?plugins=PATH&framework=PATH&builds=auto|host|local (state's plugin_latency: each insert's latency, frames) Refusals answer {\"error\": …}: 400 for a request that cannot be read (a value given and not understood is never defaulted), 409 for one the session cannot do as it stands.\n";
 
 fn ok_json(body: String) -> ApiRes {
     ("200 OK", "application/json", body)
@@ -444,6 +460,7 @@ fn to_json(v: &impl serde::Serialize) -> String {
 fn route_get(st: &Shared, path: &str, q: Query<'_>) -> Option<ApiRes> {
     let r = match path {
         "/" => ("200 OK", "text/plain", HELP_TEXT.into()),
+        "/api/script" => ok_json(crate::script::schema_json().to_string()),
         "/api/channel-strip" => ok_json(r#"{"tuner":true}"#.into()),
         "/api/plugin-outputs" => ok_json(plugin_outputs(st).to_string()),
         "/api/state" => ok_json(state_json(st)),
@@ -880,6 +897,14 @@ fn route_post(st: &Shared, path: &str, q: Query<'_>, body: &[u8]) -> ApiRes {
     if path == "/api/chat" {
         return crate::chat::endpoint::post(st, q.get("text"), body);
     }
+    if path == "/api/script" {
+        return match crate::script::ScriptRequest::from_http(body, &|k| q.get(k))
+            .and_then(|req| crate::script::run(st, req))
+        {
+            Ok(out) => ok_json(to_json(&out)),
+            Err(err) => ("409 Conflict", "application/json", err.to_api_json().to_string()),
+        };
+    }
     if path != "/api/tuner" {
         return answer(post_json(st, path, q, body));
     }
@@ -899,6 +924,7 @@ fn route_post(st: &Shared, path: &str, q: Query<'_>, body: &[u8]) -> ApiRes {
 /// web page: a browser names the page in `Origin` on every request that can
 /// change anything, and a page that points its own name at 127.0.0.1 (DNS
 /// rebinding) still sends that name as `Host`.
+#[cfg(test)]
 fn local_caller(origin: bool, host: Option<&str>) -> bool {
     let named_local = host.is_none_or(|h| {
         let name = h.rsplit_once(':').map_or(h, |(name, _port)| name);
@@ -907,54 +933,36 @@ fn local_caller(origin: bool, host: Option<&str>) -> bool {
     !origin && named_local
 }
 
-fn handle(st: &Shared, mut conn: TcpStream) {
-    let Ok(read) = conn.try_clone() else { return };
-    let mut reader = BufReader::new(read);
-    let mut line = String::new();
-    if reader.read_line(&mut line).is_err() {
-        return;
-    }
-    let mut length = 0usize;
-    let (mut origin, mut host) = (false, None);
-    loop {
-        let mut h = String::new();
-        if reader.read_line(&mut h).map_or(true, |n| n == 0) || h == "\r\n" {
-            break;
+fn handle(st: &Shared, gw: &ApiGateway, mut conn: TcpStream) {
+    let _ = conn.set_read_timeout(Some(api_gateway::SOCKET_TIMEOUT));
+    let _ = conn.set_write_timeout(Some(api_gateway::SOCKET_TIMEOUT));
+    let peer_ip = conn.peer_addr().ok().map(|a| a.ip());
+    let now = Instant::now();
+    let reply = match api_gateway::parse_http_request(&mut conn) {
+        Ok(req) => api_gateway::process_request(gw, peer_ip, &req, now, |m, t, b| {
+            dispatch(st, m, t, b)
+        }),
+        Err(err) => {
+            let actor = ApiGateway::actor_key(peer_ip, None);
+            gw.record_strike(&actor, 3, "malformed-or-oversized-http", now);
+            err
         }
-        let h = h.to_ascii_lowercase();
-        if let Some(v) = h.strip_prefix("content-length:") {
-            length = v.trim().parse().unwrap_or(0);
-        } else if h.starts_with("origin:") {
-            origin = true;
-        } else if let Some(v) = h.strip_prefix("host:") {
-            host = Some(v.trim().to_string());
-        }
-    }
-    if !local_caller(origin, host.as_deref()) {
-        let _ = write!(
-            conn,
-            "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-        );
-        return;
-    }
-    let mut body = vec![0u8; length.min(1 << 20)];
-    if std::io::Read::read_exact(&mut reader, &mut body).is_err() {
-        body.clear();
-    }
-    let mut parts = line.split_whitespace();
-    let (method, target) = (parts.next().unwrap_or(""), parts.next().unwrap_or("/"));
+    };
+    let _ = conn.write_all(&api_gateway::format_http_response(&reply));
+}
+
+pub(crate) fn dispatch(st: &Shared, method: &str, target: &str, body: &[u8]) -> ApiRes {
     let (path, raw_q) = target.split_once('?').unwrap_or((target, ""));
     let q = Query(raw_q);
-    let res = if path.starts_with("/api/develop") {
+    if path.starts_with("/api/develop") {
         crate::develop::api::route(st, method, path, &|k| q.get(k))
     } else if method == "GET" {
         route_get(st, path, q).unwrap_or(("404 Not Found", "text/plain", "not found".into()))
     } else if method == "POST" {
-        route_post(st, path, q, &body)
+        route_post(st, path, q, body)
     } else {
         ("404 Not Found", "text/plain", "not found".into())
-    };
-    let _ = write!(conn, "HTTP/1.1 {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{}", res.0, res.1, res.2.len(), res.2);
+    }
 }
 
 /// `/api/clip`: clip=ID&op=move&track=ID&start=BEATS | op=trim&start=&offset=&length=

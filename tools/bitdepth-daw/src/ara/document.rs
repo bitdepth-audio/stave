@@ -11,7 +11,7 @@
 //!                   time = song seconds
 //! ```
 //!
-//! [`Document::apply`] brings the graph to a [`Want`] in one editing
+//! [`Document::apply`] brings the graph to a `Want` in one editing
 //! cycle. Objects that leave it are not destroyed at once: an instance
 //! that rendered them may still be retiring from the engine, so they
 //! wait [`DEFER`] in a graveyard (and come back from it if an undo wants
