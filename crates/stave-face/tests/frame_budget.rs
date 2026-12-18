@@ -291,11 +291,16 @@ fn steady_state_retina_spectrum_allocates_zero_mask_or_canvas_buffers_and_meets_
 
     durations_ms.sort_by(|a, b| a.partial_cmp(b).unwrap());
     let median_ms = durations_ms[durations_ms.len() / 2];
-    // Budget gate: < 2.5 ms median in release (< 7.5% of a 30 Hz budget),
-    // < 30 ms in unoptimized debug test builds.
-    let budget_ms = if cfg!(debug_assertions) { 30.0 } else { 2.5 };
-    assert!(
-        median_ms <= budget_ms,
-        "2× Retina live spectrum median main-thread cost {median_ms:.2} ms exceeded budget {budget_ms:.2} ms (samples: {durations_ms:?})"
-    );
+    println!("2x Retina live spectrum: median {median_ms:.2} ms per live frame");
+    // Budget gate: < 2.5 ms median (< 7.5 % of a 30 Hz frame) in an
+    // optimised build. Wall time is only a fair gate there: an
+    // unoptimised test build on a loaded CI machine (thousands of tests in
+    // parallel) measures the machine, not the code, so it only reports.
+    if !cfg!(debug_assertions) {
+        let budget_ms = 2.5;
+        assert!(
+            median_ms <= budget_ms,
+            "2× Retina live spectrum median main-thread cost {median_ms:.2} ms exceeded budget {budget_ms:.2} ms (samples: {durations_ms:?})"
+        );
+    }
 }

@@ -48,6 +48,12 @@ ALLOWED=(
   # with a fresh one.
   'crates/stave-raster/src/lib.rs:thread_local!'
   'crates/stave-raster/src/lib.rs:RefCell'
+  # Coverage-mask buffers reused across fills (an allocation pool): a
+  # reused buffer is resized and zero-filled before every mask, so the
+  # coverage is the same as with fresh ones (a 2x face's fills otherwise
+  # allocate and free megabytes per frame).
+  'crates/stave-raster/src/coverage.rs:thread_local!'
+  'crates/stave-raster/src/coverage.rs:RefCell'
   # Trace's scrolling history: one sample per frame time (6e07cd1), so a
   # frame painted twice paints the same, and a replayed frame sequence
   # paints the same pictures.
