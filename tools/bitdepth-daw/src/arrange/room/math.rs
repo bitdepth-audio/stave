@@ -122,6 +122,15 @@ impl Camera {
         self.reset_goal = Some((def.yaw, def.pitch, def.distance, def.target));
     }
 
+    pub fn focus_on(&mut self, target: Vec3, distance: f32) {
+        self.reset_goal = Some((
+            self.yaw.clamp(-0.6, 0.6),
+            0.36,
+            distance.clamp(5.2, 14.0),
+            target,
+        ));
+    }
+
     /// Advance smooth camera reset interpolation; returns true while still moving.
     pub fn tick(&mut self, dt: f32) -> bool {
         let Some((gy, gp, gd, gt)) = self.reset_goal else {
@@ -225,6 +234,20 @@ pub fn volume_to_z(volume_db: f32) -> f32 {
     -2.8 + norm * 4.9
 }
 
+pub fn z_to_volume(z: f32) -> f32 {
+    let norm = ((z + 2.8) / 4.9).clamp(0.0, 1.0);
+    (-36.0 + norm * 42.0).clamp(-36.0, 6.0)
+}
+
+pub fn z_to_send_db(z: f32) -> f32 {
+    if z >= 0.4 {
+        -70.0
+    } else {
+        let norm = ((0.4 - z) / 3.4).clamp(0.0, 1.0);
+        -48.0 + norm * 42.0
+    }
+}
+
 pub fn clamp_floor(x: f32, z: f32) -> (f32, f32) {
     (
         x.clamp(-FLOOR_X_LIMIT, FLOOR_X_LIMIT),
@@ -291,5 +314,19 @@ mod tests {
             }
             pts.push(p);
         }
+    }
+
+    #[test]
+    fn volume_z_round_trips_and_depth_drives_send() {
+        for db in [-36.0, -18.0, -6.0, 0.0, 6.0] {
+            assert!((z_to_volume(volume_to_z(db)) - db).abs() < 1e-3);
+        }
+        assert_eq!(z_to_send_db(1.2), -70.0);
+        assert!(z_to_send_db(-3.0) > z_to_send_db(-1.0));
+        assert!((z_to_send_db(-3.0) - -6.0).abs() < 1e-3);
+
+        let mut cam = Camera::default();
+        cam.focus_on(Vec3::new(1.5, 0.85, -1.0), 7.4);
+        assert!(cam.reset_goal.is_some());
     }
 }

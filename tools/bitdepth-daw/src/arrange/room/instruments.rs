@@ -175,13 +175,20 @@ pub fn draw_instrument(
     z: f32,
     scale: f32,
     meter: f32,
+    active_notes: &[u8],
+    stack_count: usize,
     selected: bool,
     hovered: bool,
     time_sec: f64,
 ) -> InstrumentVisual {
     let arch = classify(track);
     let accent = dim_if(track_color(track), track.mute);
-    let glow = if track.mute { 0.0 } else { meter.clamp(0.0, 1.0) };
+    let note_boost = if active_notes.is_empty() { 0.0 } else { 0.45 };
+    let glow = if track.mute {
+        0.0
+    } else {
+        meter.clamp(0.0, 1.0).max(note_boost)
+    };
     let yaw = (-x * 0.10).clamp(-0.45, 0.45); // subtly face toward studio center
     let origin = Vec3::new(x, 0.0, z);
     let s = scale.clamp(0.05, 1.15);
@@ -220,6 +227,10 @@ pub fn draw_instrument(
         };
         let rr = shadow_r * if selected { 1.24 } else { 1.16 };
         scene.add_ring(Vec3::new(x, 0.028, z), rr, 28, if selected { 2.2 } else { 1.4 }, rc);
+    }
+    if stack_count > 1 {
+        let sc = Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 105);
+        scene.add_ring(Vec3::new(x, 0.022, z), shadow_r * 1.44, 28, 1.5, sc);
     }
     if track.solo {
         let sc = Color32::from_rgba_unmultiplied(AMBER.r(), AMBER.g(), AMBER.b(), 34);
@@ -266,19 +277,29 @@ pub fn draw_instrument(
                 0.15 + glow * 0.25,
             );
             scene.add_box(pt(0.04, 0.865, 0.05), sz(0.48, 0.012, 0.045), yaw, Color32::from_rgb(12, 16, 24), None, 0.0);
+            // Live lit keys for held/sequenced MIDI notes
+            if !track.mute {
+                for &k in active_notes.iter().take(12) {
+                    let norm = f32::from(k % 24) / 23.0;
+                    let kx = -0.42 + norm * 0.92;
+                    scene.add_box(pt(kx, 0.868, 0.11), sz(0.022, 0.014, 0.065), yaw, bright, None, 0.95);
+                }
+            }
         }
         Archetype::GuitarRig => {
             // 4x12 Cabinet
             scene.add_box(pt(-0.10, 0.44, 0.0), sz(0.38, 0.44, 0.24), yaw, chassis, Some(trim), 0.04);
             scene.add_box(pt(-0.10, 0.44, 0.245), sz(0.33, 0.38, 0.01), yaw, Color32::from_rgb(16, 20, 30), Some(trim), 0.0);
-            // Dual visible speaker cones on front
+            // Dual visible speaker cones on front (piston excursion on level)
+            let cone_z = 0.258 + glow * 0.032;
+            let cone_col = boost_glow(dim_if(Color32::from_rgb(56, 68, 92), track.mute), glow);
             for (cx, cy) in [(-0.22_f32, 0.29_f32), (0.02_f32, 0.29_f32), (-0.22_f32, 0.59_f32), (0.02_f32, 0.59_f32)] {
-                scene.add_front_ring(pt(cx, cy, 0.258), 0.10 * s, 14, yaw, 1.3, dim_if(Color32::from_rgb(56, 68, 92), track.mute));
+                scene.add_front_ring(pt(cx, cy, cone_z), 0.10 * s, 14, yaw, 1.3 + glow * 0.8, cone_col);
             }
-            // Amp head on top
+            // Amp head on top + jewel LED
             scene.add_box(pt(-0.10, 1.00, 0.0), sz(0.35, 0.13, 0.20), yaw, dark_metal, Some(trim), 0.06);
-            // Glowing faceplate + jewel LED
             scene.add_box(pt(-0.10, 0.99, 0.205), sz(0.30, 0.045, 0.008), yaw, bright, None, 0.45 + glow * 0.55);
+            scene.add_box(pt(0.18, 0.99, 0.212), sz(0.016, 0.016, 0.006), yaw, boost_glow(AMBER, glow), None, 0.65 + glow * 0.35);
             // Guitar resting on stand beside cab
             scene.add_box(pt(0.42, 0.36, 0.10), sz(0.16, 0.22, 0.035), yaw + 0.25, accent, Some(trim), 0.12 + glow * 0.2);
             scene.add_box(pt(0.42, 0.78, 0.07), sz(0.03, 0.24, 0.02), yaw + 0.25, dim_if(Color32::from_rgb(190, 165, 130), track.mute), None, 0.05);
@@ -288,8 +309,9 @@ pub fn draw_instrument(
             // Tall bass cab + head
             scene.add_box(pt(0.0, 0.54, 0.0), sz(0.38, 0.54, 0.26), yaw, chassis, Some(trim), 0.04);
             scene.add_box(pt(0.0, 0.54, 0.265), sz(0.33, 0.47, 0.01), yaw, Color32::from_rgb(15, 19, 28), Some(trim), 0.0);
+            let cone_z = 0.278 + glow * 0.035;
             for cy in [0.34_f32, 0.74_f32] {
-                scene.add_front_ring(pt(0.0, cy, 0.278), 0.15 * s, 16, yaw, 1.8, bright);
+                scene.add_front_ring(pt(0.0, cy, cone_z), 0.15 * s, 16, yaw, 1.8 + glow * 1.1, bright);
             }
             scene.add_box(pt(0.0, 1.20, 0.0), sz(0.34, 0.12, 0.22), yaw, dark_metal, Some(trim), 0.06);
             scene.add_box(pt(0.0, 1.20, 0.225), sz(0.28, 0.04, 0.008), yaw, bright, None, 0.45 + glow * 0.55);
@@ -297,9 +319,16 @@ pub fn draw_instrument(
         Archetype::DrumKit => {
             let shell = dim_if(Color32::from_rgb(42, 54, 78), track.mute);
             let brass = dim_if(AMBER, track.mute);
-            // Kick drum shell (horizontal along Z)
+            let kick_hit = !track.mute && (active_notes.iter().any(|&k| k == 35 || k == 36) || glow > 0.35);
+            let snare_hit = !track.mute && (active_notes.iter().any(|&k| k == 38 || k == 40) || glow > 0.45);
+            let cym_hit = !track.mute
+                && (active_notes
+                    .iter()
+                    .any(|&k| matches!(k, 42 | 44 | 46 | 49 | 51 | 55 | 57))
+                    || glow > 0.30);
+            // Kick drum shell (horizontal along Z, pulses forward on kick hit)
             scene.add_barrel_z(
-                pt(0.0, 0.35, -0.05),
+                pt(0.0, 0.35, if kick_hit { 0.01 } else { -0.05 }),
                 0.34 * s,
                 0.44 * s,
                 16,
@@ -307,18 +336,31 @@ pub fn draw_instrument(
                 shell,
                 dim_if(Color32::from_rgb(210, 216, 228), track.mute),
                 Some(bright),
-                0.08 + glow * 0.25,
+                if kick_hit { 0.55 } else { 0.08 + glow * 0.25 },
             );
             // Snare drum on stand (left-front)
             scene.add_line(pt(-0.44, 0.0, 0.20), pt(-0.44, 0.60, 0.20), 2.0, dark_metal);
-            scene.add_cylinder(pt(-0.44, 0.56, 0.20), 0.19 * s, 0.19 * s, 0.13 * s, 12, yaw, accent, Some(FG), 0.14 + glow * 0.35);
+            scene.add_cylinder(
+                pt(-0.44, 0.56, 0.20),
+                0.19 * s,
+                0.19 * s,
+                0.13 * s,
+                12,
+                yaw,
+                if snare_hit { bright } else { accent },
+                Some(FG),
+                if snare_hit { 0.72 } else { 0.14 + glow * 0.35 },
+            );
             // Floor tom (right)
             scene.add_cylinder(pt(0.46, 0.16, 0.05), 0.22 * s, 0.22 * s, 0.38 * s, 12, yaw, shell, Some(trim), 0.06 + glow * 0.2);
-            // Cymbal stands + brass cymbals
+            // Cymbal stands + brass cymbals (flare + tilt on cymbal hit)
+            let cym_em = if cym_hit { 0.75 } else { 0.2 + glow * 0.4 };
+            let cym_col = boost_glow(brass, if cym_hit { 0.9 } else { glow });
+            let cym_tilt = if cym_hit { 0.09 } else { 0.0 };
             scene.add_line(pt(-0.56, 0.0, -0.18), pt(-0.56, 1.06, -0.18), 1.6, dark_metal);
-            scene.add_disc(pt(-0.56, 1.08, -0.18), 0.28 * s, 16, 0.22, yaw, boost_glow(brass, glow), Some(brass), 0.2 + glow * 0.4);
+            scene.add_disc(pt(-0.56, 1.08, -0.18), 0.28 * s, 16, 0.22 + cym_tilt, yaw, cym_col, Some(brass), cym_em);
             scene.add_line(pt(0.56, 0.0, -0.20), pt(0.56, 1.14, -0.20), 1.6, dark_metal);
-            scene.add_disc(pt(0.56, 1.16, -0.20), 0.32 * s, 16, 0.20, yaw, boost_glow(brass, glow), Some(brass), 0.2 + glow * 0.4);
+            scene.add_disc(pt(0.56, 1.16, -0.20), 0.32 * s, 16, 0.20 + cym_tilt, yaw, cym_col, Some(brass), cym_em);
         }
         Archetype::VocalMic => {
             // Tripod / round base + tall stand + boom arm + condenser capsule + pop shield

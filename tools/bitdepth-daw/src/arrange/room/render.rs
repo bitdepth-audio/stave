@@ -391,6 +391,45 @@ impl Scene3D {
         }
     }
 
+    /// Add a smooth quadratic Bezier cable arc along the room floor (`y = 0.018`).
+    pub fn add_floor_arc(
+        &mut self,
+        from: Vec3,
+        to: Vec3,
+        bend: f32,
+        segs: usize,
+        width: f32,
+        color: Color32,
+    ) {
+        let segs = segs.max(4);
+        let p0 = Vec3::new(from.x, 0.018, from.z);
+        let p2 = Vec3::new(to.x, 0.018, to.z);
+        let dx = p2.x - p0.x;
+        let dz = p2.z - p0.z;
+        let len = (dx * dx + dz * dz).sqrt().max(1e-4);
+        let perp_x = -dz / len;
+        let perp_z = dx / len;
+        let ctrl = Vec3::new(
+            0.5 * (p0.x + p2.x) + perp_x * bend,
+            0.018,
+            0.5 * (p0.z + p2.z) + perp_z * bend,
+        );
+        let eval = |t: f32| -> Vec3 {
+            let u = 1.0 - t;
+            Vec3::new(
+                u * u * p0.x + 2.0 * u * t * ctrl.x + t * t * p2.x,
+                0.018,
+                u * u * p0.z + 2.0 * u * t * ctrl.z + t * t * p2.z,
+            )
+        };
+        let mut prev = p0;
+        for i in 1..=segs {
+            let cur = eval((i as f32) / (segs as f32));
+            self.add_line(prev, cur, width, color);
+            prev = cur;
+        }
+    }
+
     pub fn paint(&mut self, painter: &egui::Painter, cam: &Camera, rect: Rect) {
         let basis = cam.basis(rect);
         let painter = painter.with_clip_rect(rect);
@@ -667,5 +706,18 @@ mod tests {
         assert_eq!(scene.objects.len(), 1);
         assert_eq!(scene.objects[0].tris.len(), 12);
         assert_eq!(scene.objects[0].lines.len(), 12);
+    }
+
+    #[test]
+    fn floor_arc_emits_connected_bezier_segments() {
+        let mut scene = Scene3D::default();
+        scene.begin_floor();
+        let from = Vec3::new(-2.0, 0.0, 1.0);
+        let to = Vec3::new(2.0, 0.0, -2.5);
+        scene.add_floor_arc(from, to, 0.6, 8, 1.5, Color32::WHITE);
+        assert_eq!(scene.floor_lines.len(), 8);
+        assert!((scene.floor_lines.first().unwrap().a.x - from.x).abs() < 1e-4);
+        assert!((scene.floor_lines.last().unwrap().b.x - to.x).abs() < 1e-4);
+        assert!((scene.floor_lines.last().unwrap().b.z - to.z).abs() < 1e-4);
     }
 }
