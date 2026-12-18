@@ -99,13 +99,17 @@ pub fn monitoring(t: &Track, playback: bool) -> bool {
 /// Who is soloed, for solo-in-place: soloing a track keeps its sends
 /// (and so its returns, including chained bus returns) audible; soloing a
 /// return keeps every send into it and any downstream returns it feeds
-/// audible.
+/// audible. Groups as in Ableton: soloing a group solos everything in it,
+/// and soloing a track keeps the groups it plays through audible.
 #[derive(Clone)]
 pub struct Solo<'a> {
     all: &'a [Track],
     tracks: bool,
     returns: bool,
     downstream_returns: Vec<u32>,
+    /// Soloed by a group above them, or a group kept open for a soloed
+    /// track inside it.
+    implied: HashSet<u32>,
 }
 
 /// Whether `t`'s send into return `ret` is part of the graph: it is on, or
@@ -164,11 +168,30 @@ pub(crate) fn ordered_returns(tracks: &[Track]) -> Vec<&Track> {
 
 impl<'a> Solo<'a> {
     pub fn of(tracks: &'a [Track]) -> Self {
+        let mut implied = HashSet::new();
+        let nodes = crate::session::groups::nodes(tracks);
+        let mut below_solo = vec![false; tracks.len()];
+        for (i, t) in tracks.iter().enumerate() {
+            if let Some(p) = nodes[i].parent {
+                below_solo[i] = below_solo[p] || tracks[p].solo;
+                if below_solo[i] {
+                    implied.insert(t.id);
+                }
+            }
+            if t.solo && t.parked_plugin_input.is_none() {
+                let mut at = nodes[i].parent;
+                while let Some(p) = at {
+                    implied.insert(tracks[p].id);
+                    at = nodes[p].parent;
+                }
+            }
+        }
         let mut downstream_returns = Vec::new();
         let rets = ordered_returns(tracks);
         // Seed from non-return tracks, then propagate through topologically ordered returns.
         for t in tracks.iter().filter(|t| !t.is_return()) {
-            if t.parked_plugin_input.is_some() || !t.solo || t.mute {
+            let solo = t.solo || implied.contains(&t.id);
+            if t.parked_plugin_input.is_some() || !solo || t.mute {
                 continue;
             }
             for r in &rets {
@@ -196,6 +219,7 @@ impl<'a> Solo<'a> {
                 .any(|t| t.solo && !t.is_return() && t.parked_plugin_input.is_none()),
             returns: tracks.iter().any(|t| t.solo && t.is_return()),
             downstream_returns,
+            implied,
         }
     }
 
@@ -210,7 +234,7 @@ impl<'a> Solo<'a> {
         });
         (
             t.mute || source.is_some_and(|s| s.mute),
-            t.solo || source.is_some_and(|s| s.solo),
+            t.solo || self.implied.contains(&t.id) || source.is_some_and(|s| s.solo),
         )
     }
 
@@ -669,10 +693,28 @@ impl Build<'_> {
         let pairs = self.wire_split_instruments(&mut g);
         let solo = Solo::of(self.tracks);
         let sends = sends(self.tracks);
+        // Each group's input: where its children's outputs sum.
+        let mut heads: HashMap<u32, NodeId> = HashMap::new();
         for t in self.tracks {
             let (j, f, m) = (junction(t.id), fader(t.id), meter(t.id));
             let (level, pan, gate) = (gain(t.volume_db), t.pan, solo.fader_gate(t));
-            self.put(&mut g, j, 2, 2, |_| Box::new(Gain::new(1.0)));
+            // A group's children sum straight into the first node of its
+            // chain (an insert, its strip or its fader), so a group costs
+            // no copy beyond the sum. It keeps a junction only where its
+            // summed input itself is listened to: a pre-fader send, the
+            // tuner or a render of its chain.
+            let summed = !t.is_group()
+                || sends.iter().any(|s| s.0 == t.id && s.2)
+                || tuner.as_ref().is_some_and(|(target, _)| {
+                    *target == crate::channel_strip::ChannelTarget::Track(t.id)
+                })
+                || self
+                    .taps
+                    .as_deref()
+                    .is_some_and(|taps| taps.wants(crate::export::Point::Chain(t.id)));
+            if summed {
+                self.put(&mut g, j, 2, 2, |_| Box::new(Gain::new(1.0)));
+            }
             self.put(&mut g, f, 2, 2, |b| {
                 Box::new(
                     Fader::new(level, pan, gate, Law::Volume)
@@ -697,7 +739,8 @@ impl Build<'_> {
                     g.connect(m, id).connect(id, OUTPUT);
                 }
                 None => {
-                    g.connect(m, main_input);
+                    let parent = t.group.and_then(|p| heads.get(&p));
+                    g.connect(m, parent.copied().unwrap_or(main_input));
                 }
             }
             let (mut clean, mut last) = self.wire_track_chain(&mut g, t, j, frozen.is_some());
@@ -790,6 +833,14 @@ impl Build<'_> {
                     g.connect(last, f);
                 }
             }
+            if t.is_group() {
+                // Without a junction, the one edge out of it names the head.
+                let head = match g.edges.iter().position(|e| e.from == j && !summed) {
+                    Some(at) => g.edges.remove(at).to,
+                    None => j,
+                };
+                heads.insert(t.id, head);
+            }
             // A send that joins a track already playing comes up from
             // silence over the fader's glide, as a send turned up does.
             let joins = self.running.contains(&f);
@@ -804,7 +855,7 @@ impl Build<'_> {
                 g.connect(if pre { last } else { f }, id)
                     .connect(id, junction(ret));
             }
-            if t.is_return() || t.kind == Kind::Midi || frozen.is_some() {
+            if t.is_return() || t.is_group() || t.kind == Kind::Midi || frozen.is_some() {
                 continue;
             }
             self.wire_track_inputs(&mut g, t, j, f, m, n_in, rendering, take, &pairs);
@@ -946,3 +997,7 @@ mod tests {
 #[cfg(test)]
 #[path = "metronome_playback_test.rs"]
 mod metronome_playback_test;
+
+#[cfg(test)]
+#[path = "graph_groups_test.rs"]
+mod graph_groups_test;

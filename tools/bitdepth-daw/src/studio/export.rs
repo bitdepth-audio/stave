@@ -15,6 +15,9 @@
 //! * Freeze renders the same and plays it instead of the chain: the
 //!   plugins stay loaded but parked (no CPU), and the track's clips and
 //!   plugins are locked until it is unfrozen.
+//! * A group bounces after its own plugins, over all its tracks' clips,
+//!   to a new audio track beside it (the group is muted), and freezing a
+//!   group freezes the tracks in it (as in Ableton).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -253,19 +256,30 @@ impl Studio {
             transpose: 0,
             detune: 0,
         };
-        if t.kind == Kind::Midi {
+        if t.kind == Kind::Midi || t.is_group() {
+            let at = if t.is_group() {
+                crate::session::groups::subtree_end(&self.session.tracks, ti)
+            } else {
+                ti + 1
+            };
             let mut b = Track::new(
                 self.session.next,
                 Kind::Audio,
                 format!("{} (bounced)", t.name),
             );
             self.session.next += 1;
-            (b.volume_db, b.pan, b.sends, b.output) =
-                (t.volume_db, t.pan, t.sends.clone(), t.output.clone());
+            (b.volume_db, b.pan, b.sends, b.output, b.group, b.prior_output) = (
+                t.volume_db,
+                t.pan,
+                t.sends.clone(),
+                t.output.clone(),
+                t.group,
+                t.prior_output.clone(),
+            );
             b.clips = vec![clip].into();
             self.session.tracks[ti].mute = true;
             self.selected = Some(b.id);
-            self.session.tracks.insert(ti + 1, b);
+            self.session.tracks.insert(at, b);
         } else {
             let t = &mut self.session.tracks[ti];
             let uids: Vec<u32> = t.inserts.drain(..).map(|i| i.uid).collect();
@@ -337,10 +351,28 @@ impl Studio {
         let mut span: Option<(f64, f64)> = None;
         for &id in ids {
             let (t, playing) = self.renderable(id)?;
-            let (a, b) = export::track_span(playing, self.session.transport.tempo)
-                .ok_or("the track has no clips to render")?;
-            span = Some(span.map_or((a, b), |(x, y)| (x.min(a), y.max(b))));
-            heard.extend([t, playing]);
+            // A group renders over everything in it.
+            let parts = if t.is_group() {
+                heard.push(t);
+                self.group_parts(id)
+            } else {
+                vec![(t, playing)]
+            };
+            let mut any = false;
+            for (t, playing) in parts {
+                if let Some((a, b)) = export::track_span(playing, self.session.transport.tempo) {
+                    span = Some(span.map_or((a, b), |(x, y)| (x.min(a), y.max(b))));
+                    any = true;
+                }
+                heard.extend([t, playing]);
+            }
+            if !any {
+                return Err(if t.is_group() {
+                    "the group has no clips to render".into()
+                } else {
+                    "the track has no clips to render".into()
+                });
+            }
         }
         let (a, b) = span.ok_or("no track to render")?;
         let rate = self
@@ -363,6 +395,17 @@ impl Studio {
             plan,
             then(start),
         )
+    }
+
+    /// The renderable tracks inside group `id` (see [`Self::renderable`]).
+    fn group_parts(&self, id: u32) -> Vec<(&Track, &Track)> {
+        let span = crate::session::groups::subtree(&self.session.tracks, id).unwrap_or(0..0);
+        self.session.tracks[span]
+            .iter()
+            .skip(1)
+            .filter(|d| !d.is_group())
+            .filter_map(|d| self.renderable(d.id).ok())
+            .collect()
     }
 
     /// Track `id` and the track whose clips it plays (itself, or the
@@ -578,11 +621,25 @@ pub fn freeze(st: &Shared, id: u32, on: bool) -> Result<Option<Arc<Job>>, String
 /// (at once: `None`). Tracks already as asked are left alone.
 pub fn freeze_many(st: &Shared, ids: &[u32], on: bool) -> Result<Option<Arc<Job>>, String> {
     let mut s = crate::studio::lock(st);
-    let todo: Vec<u32> = ids
-        .iter()
-        .copied()
-        .filter(|&id| s.frozen(id) != on)
-        .collect();
+    let mut todo: Vec<u32> = Vec::new();
+    for &id in ids {
+        // A group freezes (and unfreezes) the tracks in it that can be.
+        let tempo = s.session.transport.tempo;
+        let each: Vec<u32> = if s.session.tracks.iter().any(|t| t.id == id && t.is_group()) {
+            s.group_parts(id)
+                .into_iter()
+                .filter(|(_, playing)| !on || export::track_span(playing, tempo).is_some())
+                .map(|(t, _)| t.id)
+                .collect()
+        } else {
+            vec![id]
+        };
+        for id in each {
+            if s.frozen(id) != on && !todo.contains(&id) {
+                todo.push(id);
+            }
+        }
+    }
     if todo.is_empty() {
         return Ok(None);
     }
@@ -807,6 +864,66 @@ mod tests {
             "unfreezing needs no render"
         );
         assert!(crate::studio::lock(&st).tracks()[0].frozen.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn bouncing_a_group_makes_an_audio_track_after_it_and_mutes_the_group() {
+        let (mut s, dir) = studio("group");
+        let mut g = Track::new(3, Kind::Group, "Drums".into());
+        g.volume_db = -2.0;
+        let mut kick = Track::new(1, Kind::Audio, "Kick".into());
+        kick.group = Some(3);
+        kick.clips = vec![clip(1, 0.0)].into();
+        let mut snare = Track::new(2, Kind::Audio, "Snare".into());
+        snare.group = Some(3);
+        s.session.tracks = vec![g, kick, snare, Track::new(4, Kind::Audio, "Bass".into())].into();
+        let (t, playing) = s.renderable(3).unwrap();
+        assert_eq!((t.id, playing.id), (3, 3));
+        assert_eq!(
+            s.group_parts(3).iter().map(|(t, _)| t.id).collect::<Vec<_>>(),
+            [1, 2],
+            "a group renders over its tracks"
+        );
+        let file = s.add_render(&dir, "bounce-3", &render()).unwrap();
+        s.apply_bounce(3, file, 0.0).unwrap();
+        let rows: Vec<(&str, Kind, bool, Option<u32>)> = s
+            .session
+            .tracks
+            .iter()
+            .map(|t| (t.name.as_str(), t.kind, t.mute, t.group))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("Drums", Kind::Group, true, None),
+                ("Kick", Kind::Audio, false, Some(3)),
+                ("Snare", Kind::Audio, false, Some(3)),
+                ("Drums (bounced)", Kind::Audio, false, None),
+                ("Bass", Kind::Audio, false, None)
+            ]
+        );
+        assert_eq!(s.session.tracks[3].volume_db, -2.0, "the group's fader comes along");
+        crate::session::groups::check(&s.session.tracks).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unfreezing_a_group_unfreezes_its_tracks() {
+        let (mut s, dir) = studio("group-freeze");
+        let g = Track::new(3, Kind::Group, "Drums".into());
+        let mut kick = Track::new(1, Kind::Audio, "Kick".into());
+        kick.group = Some(3);
+        kick.clips = vec![clip(1, 0.0)].into();
+        s.session.tracks = vec![g, kick].into();
+        let file = s.add_render(&dir, "freeze-1", &render()).unwrap();
+        s.apply_freeze(1, Some(file), Some(0.0)).unwrap();
+        let st: Shared = Arc::new(Mutex::new(s));
+        assert_eq!(freeze(&st, 3, false).map(|j| j.is_none()), Ok(true));
+        assert!(crate::studio::lock(&st).tracks()[1].frozen.is_none());
+        // Freezing it renders its tracks (here: no device to render with).
+        let e = freeze(&st, 3, true).err().unwrap();
+        assert!(e.contains("audio device"), "{e}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -45,6 +45,11 @@ impl Taps {
         }
     }
 
+    /// Whether the render records `point`.
+    pub fn wants(&self, point: Point) -> bool {
+        self.want.contains(&point)
+    }
+
     /// Record the stereo output of `from` if `point` is wanted.
     pub fn tap(&mut self, g: &mut GraphDesc, point: Point, from: NodeId) {
         if !self.want.contains(&point) || self.made.iter().any(|t| t.point == point) {

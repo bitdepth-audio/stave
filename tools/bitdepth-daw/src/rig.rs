@@ -833,10 +833,21 @@ fn latent_in_monitoring(
     if !tracks.iter().any(live) {
         return HashSet::new();
     }
+    // The groups a monitored track plays through are on its live path too.
+    let nodes = crate::session::groups::nodes(tracks);
+    let mut carries = vec![false; tracks.len()];
+    for i in (0..tracks.len()).filter(|&i| live(&tracks[i])) {
+        let mut at = nodes[i].parent;
+        while let Some(p) = at {
+            carries[p] = true;
+            at = nodes[p].parent;
+        }
+    }
     tracks
         .iter()
-        .filter(|t| live(t) || t.is_return())
-        .flat_map(|t| &t.inserts)
+        .zip(carries)
+        .filter(|(t, carries)| live(t) || t.is_return() || *carries)
+        .flat_map(|(t, _)| &t.inserts)
         .filter(|i| latency(i.uid).is_some_and(|l| l > LOW_LATENCY_LIMIT))
         .map(|i| i.uid)
         .collect()
@@ -878,8 +889,20 @@ mod low_latency_tests {
         );
         vocal.arm = true;
         vocal.monitor = Monitor::In;
-        let skip = latent_in_monitoring(&[vocal, other, bus], false, lat);
+        let skip = latent_in_monitoring(&[vocal.clone(), other.clone(), bus.clone()], false, lat);
         assert_eq!(skip, HashSet::from([1, 3]), "the monitored track's 2047 and the return's 1023 leave; 93 stays; the other track is untouched");
+        // In a group (inside another), the groups it plays through are on its live path.
+        let outer = track(40, Kind::Group, &[41]);
+        let mut inner = track(50, Kind::Group, &[51]);
+        inner.group = Some(40);
+        let mut other_group = track(60, Kind::Group, &[61]);
+        other_group.group = None;
+        vocal.group = Some(50);
+        let mut other = other;
+        other.group = Some(60);
+        let lat = |uid: u32| Some(if uid > 40 { 4096 } else { lat(uid)? });
+        let skip = latent_in_monitoring(&[outer, inner, vocal, other_group, other, bus], false, lat);
+        assert_eq!(skip, HashSet::from([1, 3, 41, 51]), "the other group's 61 stays");
     }
 }
 

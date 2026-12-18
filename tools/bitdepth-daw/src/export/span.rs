@@ -22,13 +22,15 @@ pub fn track_span(t: &Track, tempo: f64) -> Option<(f64, f64)> {
 /// The song's end: the last clip end on a track that is heard, seconds.
 /// Muted tracks (a reference track, say) and, when any track is soloed,
 /// the tracks that are not, never lengthen it: their clips would only add
-/// silence to the end of the render.
+/// silence to the end of the render. A muted group mutes what is in it; a
+/// soloed group solos it (see [`crate::session::groups::audible`]).
 pub fn song_end(tracks: &[Track], tempo: f64) -> f64 {
-    let soloing = tracks.iter().any(|t| t.solo);
+    let heard = crate::session::groups::audible(tracks);
     tracks
         .iter()
-        .filter(|t| !t.mute && (!soloing || t.solo))
-        .filter_map(|t| track_span(t, tempo))
+        .zip(heard)
+        .filter(|(_, heard)| *heard)
+        .filter_map(|(t, _)| track_span(t, tempo))
         .map(|s| s.1)
         .fold(0.0, f64::max)
 }
@@ -116,6 +118,19 @@ mod song_end_tests {
         reference.mute = false;
         let mut solo = a.clone();
         solo.solo = true;
-        assert_eq!(song_end(&[solo, reference], 120.0), 10.0);
+        assert_eq!(song_end(&[solo, reference.clone()], 120.0), 10.0);
+    }
+
+    #[test]
+    fn a_groups_mute_and_solo_decide_its_childrens_clips() {
+        let mut group = Track::new(9, Kind::Group, String::new());
+        let (mut a, b) = (track(1, 20.0), track(2, 600.0));
+        a.group = Some(9);
+        let tracks = |g: &Track, a: &Track| [g.clone(), a.clone(), b.clone()];
+        group.solo = true;
+        assert_eq!(song_end(&tracks(&group, &a), 120.0), 10.0, "the soloed group's child");
+        group.solo = false;
+        group.mute = true;
+        assert_eq!(song_end(&tracks(&group, &a), 120.0), 300.0, "muted with its group");
     }
 }
