@@ -138,6 +138,13 @@ pub fn primary_device_name(track: &Track) -> Option<&str> {
     Some(name)
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct VisualFlags {
+    pub mute: bool,
+    pub solo: bool,
+    pub arm: bool,
+}
+
 pub struct InstrumentVisual {
     pub archetype: Archetype,
     pub hit_rect: Option<Rect>,
@@ -171,6 +178,8 @@ pub fn draw_instrument(
     scene: &mut Scene3D,
     basis: &CameraBasis,
     track: &Track,
+    arch: Archetype,
+    flags: VisualFlags,
     x: f32,
     z: f32,
     scale: f32,
@@ -181,10 +190,9 @@ pub fn draw_instrument(
     hovered: bool,
     time_sec: f64,
 ) -> InstrumentVisual {
-    let arch = classify(track);
-    let accent = dim_if(track_color(track), track.mute);
+    let accent = dim_if(track_color(track), flags.mute);
     let note_boost = if active_notes.is_empty() { 0.0 } else { 0.45 };
-    let glow = if track.mute {
+    let glow = if flags.mute {
         0.0
     } else {
         meter.clamp(0.0, 1.0).max(note_boost)
@@ -232,11 +240,11 @@ pub fn draw_instrument(
         let sc = Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 105);
         scene.add_ring(Vec3::new(x, 0.022, z), shadow_r * 1.44, 28, 1.5, sc);
     }
-    if track.solo {
+    if flags.solo {
         let sc = Color32::from_rgba_unmultiplied(AMBER.r(), AMBER.g(), AMBER.b(), 34);
         scene.add_disc(Vec3::new(x, 0.020, z), shadow_r * 1.4, 24, 0.0, 0.0, sc, None, 0.9);
     }
-    if track.arm {
+    if flags.arm {
         let pulse = 0.5 + 0.5 * (time_sec as f32 * 4.5).sin();
         let rc = Color32::from_rgba_unmultiplied(RED.r(), RED.g(), RED.b(), (90.0 + 130.0 * pulse) as u8);
         scene.add_ring(Vec3::new(x, 0.032, z), shadow_r * 1.32, 24, 1.8, rc);
@@ -247,9 +255,9 @@ pub fn draw_instrument(
     };
     let sz = |hx: f32, hy: f32, hz: f32| -> Vec3 { Vec3::new(hx * s, hy * s, hz * s) };
 
-    let dark_metal = dim_if(Color32::from_rgb(36, 44, 60), track.mute);
-    let chassis = dim_if(Color32::from_rgb(28, 35, 50), track.mute);
-    let trim = dim_if(LINE, track.mute);
+    let dark_metal = dim_if(Color32::from_rgb(36, 44, 60), flags.mute);
+    let chassis = dim_if(Color32::from_rgb(28, 35, 50), flags.mute);
+    let trim = dim_if(LINE, flags.mute);
     let bright = boost_glow(accent, glow);
 
     scene.begin_object(Vec3::new(x, arch.bounds_half().y * s, z));
@@ -272,13 +280,13 @@ pub fn draw_instrument(
                 pt(0.04, 0.845, 0.10),
                 sz(0.50, 0.016, 0.09),
                 yaw,
-                dim_if(Color32::from_rgb(228, 234, 244), track.mute),
+                dim_if(Color32::from_rgb(228, 234, 244), flags.mute),
                 None,
                 0.15 + glow * 0.25,
             );
             scene.add_box(pt(0.04, 0.865, 0.05), sz(0.48, 0.012, 0.045), yaw, Color32::from_rgb(12, 16, 24), None, 0.0);
             // Live lit keys for held/sequenced MIDI notes
-            if !track.mute {
+            if !flags.mute {
                 for &k in active_notes.iter().take(12) {
                     let norm = f32::from(k % 24) / 23.0;
                     let kx = -0.42 + norm * 0.92;
@@ -292,7 +300,7 @@ pub fn draw_instrument(
             scene.add_box(pt(-0.10, 0.44, 0.245), sz(0.33, 0.38, 0.01), yaw, Color32::from_rgb(16, 20, 30), Some(trim), 0.0);
             // Dual visible speaker cones on front (piston excursion on level)
             let cone_z = 0.258 + glow * 0.032;
-            let cone_col = boost_glow(dim_if(Color32::from_rgb(56, 68, 92), track.mute), glow);
+            let cone_col = boost_glow(dim_if(Color32::from_rgb(56, 68, 92), flags.mute), glow);
             for (cx, cy) in [(-0.22_f32, 0.29_f32), (0.02_f32, 0.29_f32), (-0.22_f32, 0.59_f32), (0.02_f32, 0.59_f32)] {
                 scene.add_front_ring(pt(cx, cy, cone_z), 0.10 * s, 14, yaw, 1.3 + glow * 0.8, cone_col);
             }
@@ -302,7 +310,7 @@ pub fn draw_instrument(
             scene.add_box(pt(0.18, 0.99, 0.212), sz(0.016, 0.016, 0.006), yaw, boost_glow(AMBER, glow), None, 0.65 + glow * 0.35);
             // Guitar resting on stand beside cab
             scene.add_box(pt(0.42, 0.36, 0.10), sz(0.16, 0.22, 0.035), yaw + 0.25, accent, Some(trim), 0.12 + glow * 0.2);
-            scene.add_box(pt(0.42, 0.78, 0.07), sz(0.03, 0.24, 0.02), yaw + 0.25, dim_if(Color32::from_rgb(190, 165, 130), track.mute), None, 0.05);
+            scene.add_box(pt(0.42, 0.78, 0.07), sz(0.03, 0.24, 0.02), yaw + 0.25, dim_if(Color32::from_rgb(190, 165, 130), flags.mute), None, 0.05);
             scene.add_box(pt(0.42, 1.06, 0.06), sz(0.045, 0.07, 0.02), yaw + 0.25, dark_metal, None, 0.05);
         }
         Archetype::BassRig => {
@@ -317,11 +325,11 @@ pub fn draw_instrument(
             scene.add_box(pt(0.0, 1.20, 0.225), sz(0.28, 0.04, 0.008), yaw, bright, None, 0.45 + glow * 0.55);
         }
         Archetype::DrumKit => {
-            let shell = dim_if(Color32::from_rgb(42, 54, 78), track.mute);
-            let brass = dim_if(AMBER, track.mute);
-            let kick_hit = !track.mute && (active_notes.iter().any(|&k| k == 35 || k == 36) || glow > 0.35);
-            let snare_hit = !track.mute && (active_notes.iter().any(|&k| k == 38 || k == 40) || glow > 0.45);
-            let cym_hit = !track.mute
+            let shell = dim_if(Color32::from_rgb(42, 54, 78), flags.mute);
+            let brass = dim_if(AMBER, flags.mute);
+            let kick_hit = !flags.mute && (active_notes.iter().any(|&k| k == 35 || k == 36) || glow > 0.35);
+            let snare_hit = !flags.mute && (active_notes.iter().any(|&k| k == 38 || k == 40) || glow > 0.45);
+            let cym_hit = !flags.mute
                 && (active_notes
                     .iter()
                     .any(|&k| matches!(k, 42 | 44 | 46 | 49 | 51 | 55 | 57))
@@ -334,7 +342,7 @@ pub fn draw_instrument(
                 16,
                 yaw,
                 shell,
-                dim_if(Color32::from_rgb(210, 216, 228), track.mute),
+                dim_if(Color32::from_rgb(210, 216, 228), flags.mute),
                 Some(bright),
                 if kick_hit { 0.55 } else { 0.08 + glow * 0.25 },
             );
@@ -381,12 +389,12 @@ pub fn draw_instrument(
                     1 => boost_glow(VIOLET, glow),
                     _ => boost_glow(AMBER, glow),
                 };
-                scene.add_box(pt(px, 0.80, 0.02), sz(0.11, 0.035, 0.14), yaw, dim_if(pc, track.mute), Some(FG), 0.32 + glow * 0.5);
+                scene.add_box(pt(px, 0.80, 0.02), sz(0.11, 0.035, 0.14), yaw, dim_if(pc, flags.mute), Some(FG), 0.32 + glow * 0.5);
             }
         }
         Archetype::ReturnTower => {
             // Tall monolithic studio reverb/bus resonator column
-            let col = dim_if(ROSE, track.mute);
+            let col = dim_if(ROSE, flags.mute);
             scene.add_cylinder(pt(0.0, 0.0, 0.0), 0.28 * s, 0.24 * s, 1.48 * s, 10, yaw, chassis, Some(col), 0.08);
             for h in [0.38_f32, 0.76_f32, 1.14_f32, 1.46_f32] {
                 scene.add_ring(pt(0.0, h, 0.0), 0.27 * s, 14, 1.8, boost_glow(col, glow));

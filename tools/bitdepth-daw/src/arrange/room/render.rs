@@ -65,6 +65,7 @@ pub struct Scene3D {
     floor_tris: Vec<Tri3D>,
     floor_lines: Vec<Line3D>,
     objects: Vec<Object3D>,
+    object_count: usize,
     target: Target,
     // Reused scratch buffers to avoid per-frame allocations on large sessions.
     out_tris: Vec<ProjectedTri>,
@@ -78,7 +79,7 @@ impl Scene3D {
         self.stage_lines.clear();
         self.floor_tris.clear();
         self.floor_lines.clear();
-        self.objects.clear();
+        self.object_count = 0;
         self.target = Target::Stage;
     }
 
@@ -91,13 +92,26 @@ impl Scene3D {
     }
 
     pub fn begin_object(&mut self, anchor: Vec3) {
-        let idx = self.objects.len();
-        self.objects.push(Object3D {
-            anchor,
-            tris: Vec::new(),
-            lines: Vec::new(),
-        });
+        let idx = self.object_count;
+        if idx < self.objects.len() {
+            let obj = &mut self.objects[idx];
+            obj.anchor = anchor;
+            obj.tris.clear();
+            obj.lines.clear();
+        } else {
+            self.objects.push(Object3D {
+                anchor,
+                tris: Vec::new(),
+                lines: Vec::new(),
+            });
+        }
+        self.object_count += 1;
         self.target = Target::Object(idx);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn objects_capacity(&self) -> usize {
+        self.objects.len()
     }
 
     fn buffers_mut(&mut self) -> (&mut Vec<Tri3D>, &mut Vec<Line3D>) {
@@ -239,14 +253,14 @@ impl Scene3D {
         edge: Option<Color32>,
         emissive: f32,
     ) {
-        let segs = segs.max(5);
-        let mut bot = Vec::with_capacity(segs);
-        let mut top = Vec::with_capacity(segs);
+        let segs = segs.clamp(5, 32);
+        let mut bot = [Vec3::ZERO; 32];
+        let mut top = [Vec3::ZERO; 32];
         for i in 0..segs {
             let a = yaw + (i as f32) * std::f32::consts::TAU / (segs as f32);
             let (s, c) = a.sin_cos();
-            bot.push(base_center.add(Vec3::new(c * r_bot, 0.0, s * r_bot)));
-            top.push(base_center.add(Vec3::new(c * r_top, height, s * r_top)));
+            bot[i] = base_center.add(Vec3::new(c * r_bot, 0.0, s * r_bot));
+            top[i] = base_center.add(Vec3::new(c * r_top, height, s * r_top));
         }
         let top_c = base_center.add(Vec3::new(0.0, height, 0.0));
         for i in 0..segs {
@@ -279,17 +293,17 @@ impl Scene3D {
         rim: Option<Color32>,
         emissive: f32,
     ) {
-        let segs = segs.max(6);
+        let segs = segs.clamp(6, 32);
         let hz = depth * 0.5;
-        let mut back = Vec::with_capacity(segs);
-        let mut front = Vec::with_capacity(segs);
+        let mut back = [Vec3::ZERO; 32];
+        let mut front = [Vec3::ZERO; 32];
         for i in 0..segs {
             let a = (i as f32) * std::f32::consts::TAU / (segs as f32);
             let (s, c) = a.sin_cos();
             let lx = c * radius;
             let ly = s * radius;
-            back.push(center.add(Vec3::new(lx, ly, -hz).rotate_y(yaw)));
-            front.push(center.add(Vec3::new(lx, ly, hz).rotate_y(yaw)));
+            back[i] = center.add(Vec3::new(lx, ly, -hz).rotate_y(yaw));
+            front[i] = center.add(Vec3::new(lx, ly, hz).rotate_y(yaw));
         }
         let back_c = center.add(Vec3::new(0.0, 0.0, -hz).rotate_y(yaw));
         let front_c = center.add(Vec3::new(0.0, 0.0, hz).rotate_y(yaw));
@@ -318,9 +332,9 @@ impl Scene3D {
         edge: Option<Color32>,
         emissive: f32,
     ) {
-        let segs = segs.max(6);
+        let segs = segs.clamp(6, 32);
         let (txs, txc) = tilt_x.sin_cos();
-        let mut pts = Vec::with_capacity(segs);
+        let mut pts = [Vec3::ZERO; 32];
         for i in 0..segs {
             let a = (i as f32) * std::f32::consts::TAU / (segs as f32);
             let (s, c) = a.sin_cos();
@@ -328,7 +342,7 @@ impl Scene3D {
             let lz = s * radius;
             let ly = -lz * txs;
             let lz_tilted = lz * txc;
-            pts.push(center.add(Vec3::new(lx, ly, lz_tilted).rotate_y(yaw)));
+            pts[i] = center.add(Vec3::new(lx, ly, lz_tilted).rotate_y(yaw));
         }
         for i in 0..segs {
             let j = (i + 1) % segs;
@@ -456,8 +470,8 @@ impl Scene3D {
 
         // 3. 3D instrument/bus objects sorted back-to-front by anchor camera depth.
         self.object_order.clear();
-        self.object_order.reserve(self.objects.len());
-        for (i, obj) in self.objects.iter().enumerate() {
+        self.object_order.reserve(self.object_count);
+        for (i, obj) in self.objects[..self.object_count].iter().enumerate() {
             let depth = to_cam(&basis, obj.anchor).z;
             self.object_order.push((i, depth));
         }
@@ -496,15 +510,15 @@ fn paint_layer(
             }
         }
         let cv = t.v.map(|v| to_cam(basis, v));
-        let clipped = clip_tri_near(&cv);
-        if clipped.len() < 3 {
+        let (clipped, clipped_len) = clip_tri_near(&cv);
+        if clipped_len < 3 {
             continue;
         }
         let centroid = t.v[0].add(t.v[1]).add(t.v[2]).scale(1.0 / 3.0);
         let view_dist = centroid.sub(basis.eye).len();
         let shaded = shade_color(t.color, t.normal, centroid, t.emissive, view_dist, basis);
         let p0 = cam_to_screen(basis, clipped[0]);
-        for k in 1..(clipped.len() - 1) {
+        for k in 1..(clipped_len - 1) {
             let p1 = cam_to_screen(basis, clipped[k]);
             let p2 = cam_to_screen(basis, clipped[k + 1]);
             let depth = (clipped[0].z + clipped[k].z + clipped[k + 1].z) / 3.0;
@@ -596,26 +610,33 @@ fn clip_seg_near(a: Vec3, b: Vec3) -> Option<(Vec3, Vec3)> {
     }
 }
 
-fn clip_tri_near(v: &[Vec3; 3]) -> Vec<Vec3> {
-    let mut out = Vec::with_capacity(4);
+fn clip_tri_near(v: &[Vec3; 3]) -> ([Vec3; 4], usize) {
+    let mut out = [Vec3::ZERO; 4];
+    let mut len = 0;
     for i in 0..3 {
         let cur = v[i];
         let nxt = v[(i + 1) % 3];
         let cur_in = cur.z >= NEAR_Z;
         let nxt_in = nxt.z >= NEAR_Z;
         if cur_in {
-            out.push(cur);
+            out[len] = cur;
+            len += 1;
             if !nxt_in {
                 let t = (NEAR_Z - cur.z) / (nxt.z - cur.z);
-                out.push(cur.lerp(nxt, t));
+                out[len] = cur.lerp(nxt, t);
+                len += 1;
             }
         } else if nxt_in {
             let t = (NEAR_Z - cur.z) / (nxt.z - cur.z);
-            out.push(cur.lerp(nxt, t));
+            out[len] = cur.lerp(nxt, t);
+            len += 1;
         }
     }
-    out
+    (out, len)
 }
+
+const KEY_DIR: Vec3 = Vec3::new(0.280393, 0.881235, 0.380533);
+const RIM_DIR: Vec3 = Vec3::new(-0.701757, 0.451129, -0.551380);
 
 fn shade_color(
     base: Color32,
@@ -635,10 +656,8 @@ fn shade_color(
     } else {
         normal
     };
-    let key_dir = Vec3::new(0.28, 0.88, 0.38).norm();
-    let rim_dir = Vec3::new(-0.70, 0.45, -0.55).norm();
-    let key = n.dot(key_dir).max(0.0);
-    let rim = n.dot(rim_dir).max(0.0);
+    let key = n.dot(KEY_DIR).max(0.0);
+    let rim = n.dot(RIM_DIR).max(0.0);
     let hemi = 0.5 + 0.5 * n.y;
     let ambient = 0.34 + 0.20 * hemi;
     let light_r = ambient + 0.62 * key + 0.14 * rim + emissive * 0.85;
@@ -719,5 +738,22 @@ mod tests {
         assert!((scene.floor_lines.first().unwrap().a.x - from.x).abs() < 1e-4);
         assert!((scene.floor_lines.last().unwrap().b.x - to.x).abs() < 1e-4);
         assert!((scene.floor_lines.last().unwrap().b.z - to.z).abs() < 1e-4);
+    }
+
+    #[test]
+    fn scene_object_pool_reuses_allocations_across_frames() {
+        let mut scene = Scene3D::default();
+        for _ in 0..4 {
+            scene.clear();
+            for i in 0..10 {
+                scene.begin_object(Vec3::new(i as f32, 0.0, 0.0));
+                scene.add_box(Vec3::ZERO, Vec3::new(0.1, 0.1, 0.1), 0.0, Color32::GRAY, None, 0.0);
+            }
+        }
+        assert_eq!(scene.objects_capacity(), 10);
+        assert_eq!(scene.object_count, 10);
+        scene.clear();
+        assert_eq!(scene.objects_capacity(), 10);
+        assert_eq!(scene.object_count, 0);
     }
 }

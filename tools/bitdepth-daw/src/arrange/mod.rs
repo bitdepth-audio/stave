@@ -47,6 +47,7 @@ pub struct Arrange {
     pub clips: ClipEdit,
     pub open_effects: bool,
     pub open_devices: bool,
+    pub open_mixer: bool,
     /// Audio tracks' clip lanes as last drawn (where a dragged clip can land).
     rows: Vec<(u32, Rect)>,
     /// The song time at the left edge, and the seconds shown (None = fit
@@ -81,6 +82,7 @@ pub struct Ctx<'a> {
     /// Page along with the playhead while playing.
     pub follow: bool,
     pub meters: &'a [(u32, f32)],
+    pub dragging_from_browser: bool,
     pub keys: &'a Keymap,
 }
 
@@ -134,12 +136,18 @@ impl Arrange {
         cx: &Ctx,
     ) -> (Option<Command>, Option<String>) {
         if self.mode == ViewMode::Room {
-            let res = self.room.show(ui, s, st, cx.meters, cx.keys);
+            let res = self.room.show(ui, s, st, cx.meters, cx.dragging_from_browser, cx.keys);
             if std::mem::take(&mut self.room.open_effects) {
                 self.open_effects = true;
             }
             if std::mem::take(&mut self.room.open_devices) {
                 self.open_devices = true;
+            }
+            if std::mem::take(&mut self.room.open_mixer) {
+                self.open_mixer = true;
+            }
+            if std::mem::take(&mut self.room.switch_to_timeline) {
+                self.mode = ViewMode::Timeline;
             }
             return res;
         }

@@ -197,6 +197,7 @@ fn arrangement_fx_button_selects_the_clicked_track() {
                     draw_mode: false,
                     follow: false,
                     meters: &[],
+                    dragging_from_browser: false,
                     keys: &keys,
                 };
                 arrange.show(ui, &s, &st, &cx);

@@ -5,6 +5,7 @@
 
 pub mod activity;
 pub mod clusters;
+pub mod desk;
 mod hud;
 pub mod instruments;
 pub mod math;
@@ -14,16 +15,17 @@ pub mod stage;
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 
-use eframe::egui::{self, Color32, Pos2, Rect, RichText, Sense, Vec2};
+use eframe::egui::{self, Color32, Key, Pos2, Rect, RichText, Sense, Vec2};
 
 use activity::{AuditionState, RippleState, active_notes_by_track};
-use clusters::{ClusterKey, RoomFilter, build_clusters, cluster_of};
+use clusters::{ClusterKey, RoomFilter, build_clusters, cluster_of, focused_bay_arc_slot};
+use desk::{DeskPart, DeskVisual, draw_mix_desk};
 use hud::LabelMeta;
 use crate::keys::{Command, Keymap};
 use crate::session::{Kind, Track};
 use crate::studio::{self, Installed, Shared, Snapshot};
-use crate::theme::{FG, GROUND, RED, ROSE, track_color};
-use instruments::{Archetype, draw_instrument, primary_device_name};
+use crate::theme::{FG, GROUND, RED, ROSE, TEAL, track_color};
+use instruments::{Archetype, VisualFlags, classify, draw_floor_target, draw_instrument, primary_device_name};
 use math::{Camera, Vec3, clamp_floor, pan_to_x, spread_floor_slot, volume_to_z, x_to_pan, z_to_send_db, z_to_volume};
 use render::Scene3D;
 
@@ -54,6 +56,7 @@ pub struct RoomDrop {
 
 struct DrawItem<'a> {
     id: u32,
+    archetype: Archetype,
     cluster_key: Option<ClusterKey>,
     pos: (f32, f32),
     scale: f32,
@@ -79,6 +82,10 @@ pub struct RoomView {
     pos_cache: Vec<(u32, (f32, f32))>,
     pos_sig: u64,
     pos_dirty: bool,
+    /// Fast ID-set signature & map so steady frames avoid per-frame allocations.
+    alive_sig: u64,
+    index_by_id: HashMap<u32, usize>,
+    meter_scratch: HashMap<u32, f32>,
     /// Last opened project folder so switching projects resets room state cleanly.
     last_folder: Option<String>,
     filter: RoomFilter,
@@ -94,12 +101,16 @@ pub struct RoomView {
     seen_tracks: HashSet<u32>,
     initialized: bool,
     hovered_track: Option<u32>,
+    desk_vis: DeskVisual,
+    hovered_desk: Option<DeskPart>,
     dragging_track: Option<u32>,
     context_track: Option<u32>,
     installed_cache: Option<Vec<Installed>>,
     add_menu_open: bool,
     pub open_effects: bool,
     pub open_devices: bool,
+    pub open_mixer: bool,
+    pub switch_to_timeline: bool,
 }
 
 impl Default for RoomView {
@@ -113,6 +124,9 @@ impl Default for RoomView {
             pos_cache: Vec::new(),
             pos_sig: 0,
             pos_dirty: false,
+            alive_sig: 0,
+            index_by_id: HashMap::new(),
+            meter_scratch: HashMap::new(),
             last_folder: None,
             filter: RoomFilter::All,
             filter_user_set: false,
@@ -125,12 +139,16 @@ impl Default for RoomView {
             seen_tracks: HashSet::new(),
             initialized: false,
             hovered_track: None,
+            desk_vis: DeskVisual::default(),
+            hovered_desk: None,
             dragging_track: None,
             context_track: None,
             installed_cache: None,
             add_menu_open: false,
             open_effects: false,
             open_devices: false,
+            open_mixer: false,
+            switch_to_timeline: false,
         }
     }
 }
@@ -273,6 +291,7 @@ impl RoomView {
         s: &Snapshot,
         st: &Shared,
         meters: &[(u32, f32)],
+        dragging_from_browser: bool,
         keys: &Keymap,
     ) -> (Option<Command>, Option<String>) {
         if self.last_folder.as_deref() != Some(s.folder.as_str()) {
@@ -281,6 +300,8 @@ impl RoomView {
             self.spawn.clear();
             self.meters_smooth.clear();
             self.pos_cache.clear();
+            self.index_by_id.clear();
+            self.alive_sig = 0;
             self.ripples.clear();
             self.audition.release_all(st);
             self.dragging_track = None;
@@ -307,20 +328,29 @@ impl RoomView {
         let time_sec = ui.input(|i| i.time);
         self.audition.tick(st, time_sec);
 
-        // Track spawn animations: existing tracks at startup appear immediately; newly added tracks pop in.
-        let alive: HashSet<u32> = s.tracks.iter().map(|t| t.id).collect();
-        if !self.initialized {
-            for &id in &alive {
-                self.seen_tracks.insert(id);
-                self.spawn.insert(id, 1.0);
+        // Track spawn animations & index lookup (rebuilt only when track IDs change).
+        let id_sig = track_ids_signature(&s.tracks);
+        if !self.initialized || id_sig != self.alive_sig {
+            self.alive_sig = id_sig;
+            self.index_by_id.clear();
+            self.index_by_id.reserve(s.tracks.len());
+            for (idx, t) in s.tracks.iter().enumerate() {
+                self.index_by_id.insert(t.id, idx);
             }
-            self.initialized = true;
-        } else {
-            self.seen_tracks.retain(|id| alive.contains(id));
-            self.spawn.retain(|id, _| alive.contains(id));
-            for &id in &alive {
-                if self.seen_tracks.insert(id) {
-                    self.spawn.insert(id, 0.05);
+            if !self.initialized {
+                for t in &s.tracks {
+                    self.seen_tracks.insert(t.id);
+                    self.spawn.insert(t.id, 1.0);
+                }
+                self.initialized = true;
+            } else {
+                self.seen_tracks.retain(|id| self.index_by_id.contains_key(id));
+                self.spawn.retain(|id, _| self.index_by_id.contains_key(id));
+                self.meters_smooth.retain(|id, _| self.index_by_id.contains_key(id));
+                for t in &s.tracks {
+                    if self.seen_tracks.insert(t.id) {
+                        self.spawn.insert(t.id, 0.05);
+                    }
                 }
             }
         }
@@ -331,17 +361,25 @@ impl RoomView {
         }
         self.cam.tick(dt);
 
-        // Smooth per-track meter values.
-        let meter_map: HashMap<u32, f32> = meters.iter().copied().collect();
-        self.meters_smooth.retain(|id, _| alive.contains(id));
-        for &id in &alive {
-            let raw = meter_map.get(&id).copied().unwrap_or(0.0).clamp(0.0, 1.0);
-            let cur = self.meters_smooth.entry(id).or_insert(0.0);
-            *cur = if raw > *cur {
-                raw
-            } else {
-                (*cur - dt * 2.2).max(raw)
-            };
+        // Smooth per-track meter values using a reused scratch map (zero steady-state allocs).
+        if meters.is_empty() {
+            for cur in self.meters_smooth.values_mut() {
+                if *cur > 0.0 {
+                    *cur = (*cur - dt * 2.2).max(0.0);
+                }
+            }
+        } else {
+            self.meter_scratch.clear();
+            self.meter_scratch.extend(meters.iter().copied());
+            for t in &s.tracks {
+                let raw = self.meter_scratch.get(&t.id).copied().unwrap_or(0.0).clamp(0.0, 1.0);
+                let cur = self.meters_smooth.entry(t.id).or_insert(0.0);
+                *cur = if raw > *cur {
+                    raw
+                } else {
+                    (*cur - dt * 2.2).max(raw)
+                };
+            }
         }
 
         let notes_map = active_notes_by_track(s);
@@ -354,16 +392,33 @@ impl RoomView {
 
         let resp = ui.interact(canvas_rect, ui.id().with("room-canvas"), Sense::click_and_drag());
 
-        // Hover picking against last frame's projected hitboxes.
+        // Hover picking against last frame's projected hitboxes & Mix Desk.
         let pointer = ui.input(|i| i.pointer.latest_pos());
-        let hovered_hit = if let Some(drag_id) = self.dragging_track {
+        let hovered_hit_raw = if let Some(drag_id) = self.dragging_track {
             self.hits.iter().find(|h| h.track_id == drag_id).copied()
         } else if resp.hovered() {
             pointer.and_then(|p| self.hits.iter().find(|h| h.rect.contains(p)).copied())
         } else {
             None
         };
+        let desk_part = if self.dragging_track.is_none() && resp.hovered() {
+            pointer.and_then(|p| {
+                if self.desk_vis.screen_rect.is_some_and(|r| r.contains(p)) {
+                    Some(DeskPart::Screen)
+                } else if self.desk_vis.faders_rect.is_some_and(|r| r.contains(p)) {
+                    Some(DeskPart::Faders)
+                } else {
+                    None
+                }
+            })
+        } else {
+            None
+        };
+        let desk_in_front = desk_part.is_some()
+            && hovered_hit_raw.is_none_or(|h| self.desk_vis.depth < h.depth);
+        let hovered_hit = if desk_in_front { None } else { hovered_hit_raw };
         self.hovered_track = hovered_hit.map(|h| h.track_id);
+        self.hovered_desk = if desk_in_front { desk_part } else { None };
 
         // Mouse interactions on the 3D canvas.
         if resp.hovered() {
@@ -395,6 +450,11 @@ impl RoomView {
                         self.open_effects = true;
                     }
                 }
+            } else if let Some(part) = self.hovered_desk {
+                match part {
+                    DeskPart::Screen => self.switch_to_timeline = true,
+                    DeskPart::Faders => self.open_mixer = true,
+                }
             } else {
                 self.focused_cluster = None;
                 self.cam.reset();
@@ -407,7 +467,11 @@ impl RoomView {
             }
         }
         if resp.drag_started_by(egui::PointerButton::Primary) {
-            self.dragging_track = hovered_hit.filter(|h| h.cluster_key.is_none()).map(|h| h.track_id);
+            let hit_at_origin = ui
+                .input(|i| i.pointer.press_origin())
+                .and_then(|p| self.hits.iter().find(|h| h.rect.contains(p)).copied())
+                .or(hovered_hit);
+            self.dragging_track = hit_at_origin.filter(|h| h.cluster_key.is_none()).map(|h| h.track_id);
             if let Some(id) = self.dragging_track {
                 studio::select(st, id);
             }
@@ -428,6 +492,22 @@ impl RoomView {
         }
         if resp.drag_stopped() {
             self.dragging_track = None;
+        }
+
+        // Room keyboard shortcuts (only when no text box or popup has focus).
+        if !self.add_menu_open && !ui.ctx().wants_keyboard_input() {
+            let (esc, reset_r) = ui.input(|i| {
+                (
+                    i.key_pressed(Key::Escape),
+                    i.key_pressed(Key::R) && !i.modifiers.command && !i.modifiers.ctrl && !i.modifiers.alt,
+                )
+            });
+            if esc && self.focused_cluster.take().is_some() {
+                self.cam.reset();
+            } else if reset_r {
+                self.focused_cluster = None;
+                self.cam.reset();
+            }
         }
 
         // Right-click context menu for an instrument in the room.
@@ -484,7 +564,7 @@ impl RoomView {
 
         let grouped_overview = self.filter == RoomFilter::Groups && self.focused_cluster.is_none();
         let bays = if grouped_overview {
-            build_clusters(&s.tracks, &self.meters_smooth, &notes_map, s.selected)
+            build_clusters(&s.tracks, &self.index_by_id, &self.meters_smooth, &notes_map, s.selected)
         } else {
             Vec::new()
         };
@@ -495,6 +575,7 @@ impl RoomView {
                 let primary = &s.tracks[bay.primary_idx];
                 items.push(DrawItem {
                     id: primary.id,
+                    archetype: bay.archetype,
                     cluster_key: Some(bay.key),
                     pos: bay.pos,
                     scale: 1.0,
@@ -509,29 +590,68 @@ impl RoomView {
                     track: primary,
                 });
             }
+        } else if let Some(key) = self.focused_cluster {
+            let focused: Vec<(usize, &Track)> = s
+                .tracks
+                .iter()
+                .enumerate()
+                .filter(|(_, t)| cluster_of(t, &s.tracks, &self.index_by_id) == key)
+                .collect();
+            let bay_total = focused.len();
+            for (bay_idx, (idx, track)) in focused.into_iter().enumerate() {
+                let pos = if track.room_pos.is_some() {
+                    self.pos_cache[idx].1
+                } else {
+                    focused_bay_arc_slot(bay_idx, bay_total)
+                };
+                let sp = self.spawn.get(&track.id).copied().unwrap_or(1.0);
+                let scale = if sp >= 1.0 {
+                    1.0
+                } else {
+                    let inv = 1.0 - sp;
+                    1.0 - inv * inv * inv + 0.08 * (sp * std::f32::consts::PI).sin()
+                };
+                let meter = self.meters_smooth.get(&track.id).copied().unwrap_or(0.0);
+                let notes = notes_map.get(&track.id).map_or(&[][..], Vec::as_slice);
+                let dev = primary_device_name(track).filter(|d| !d.eq_ignore_ascii_case(&track.name));
+                let label = match dev {
+                    Some(d) => format!("{} · {}", track.name, d),
+                    None => track.name.clone(),
+                };
+                items.push(DrawItem {
+                    id: track.id,
+                    archetype: classify(track),
+                    cluster_key: None,
+                    pos,
+                    scale,
+                    meter,
+                    notes,
+                    stack_count: 1,
+                    selected: s.selected == Some(track.id),
+                    solo: track.solo,
+                    arm: track.arm,
+                    mute: track.mute,
+                    label,
+                    track,
+                });
+            }
         } else {
             for (idx, track) in s.tracks.iter().enumerate() {
-                if let Some(key) = self.focused_cluster {
-                    if cluster_of(track, &s.tracks) != key {
-                        continue;
-                    }
-                } else {
-                    match self.filter {
-                        RoomFilter::Active => {
-                            let active = self.meters_smooth.get(&track.id).copied().unwrap_or(0.0) > 0.02
-                                || notes_map.contains_key(&track.id)
-                                || s.selected == Some(track.id);
-                            if !active {
-                                continue;
-                            }
+                match self.filter {
+                    RoomFilter::Active => {
+                        let active = self.meters_smooth.get(&track.id).copied().unwrap_or(0.0) > 0.02
+                            || notes_map.contains_key(&track.id)
+                            || s.selected == Some(track.id);
+                        if !active {
+                            continue;
                         }
-                        RoomFilter::Armed => {
-                            if !track.arm && s.selected != Some(track.id) {
-                                continue;
-                            }
-                        }
-                        RoomFilter::All | RoomFilter::Groups => {}
                     }
+                    RoomFilter::Armed => {
+                        if !track.arm && s.selected != Some(track.id) {
+                            continue;
+                        }
+                    }
+                    RoomFilter::All | RoomFilter::Groups => {}
                 }
                 let (_, pos) = self.pos_cache[idx];
                 let sp = self.spawn.get(&track.id).copied().unwrap_or(1.0);
@@ -550,6 +670,7 @@ impl RoomView {
                 };
                 items.push(DrawItem {
                     id: track.id,
+                    archetype: classify(track),
                     cluster_key: None,
                     pos,
                     scale,
@@ -566,7 +687,7 @@ impl RoomView {
             }
         }
 
-        // Floor send cables & transient ripples live on the Floor layer beneath all instrument bodies.
+        // Floor send cables, transient ripples, 3D drop target, & drag crosshairs on Floor layer.
         self.draw_send_cables(s, &items, grouped_overview, &bays);
         let ripple_inputs: Vec<(u32, f32, f32, f32, usize, Color32)> = items
             .iter()
@@ -575,19 +696,50 @@ impl RoomView {
             .collect();
         self.ripples.update_and_draw(&mut self.scene, dt, &ripple_inputs);
 
+        let hovering_drop = dragging_from_browser || ui.input(|i| !i.raw.hovered_files.is_empty());
+        if hovering_drop && hovered_hit.is_none() {
+            if let Some(p) = pointer
+                .filter(|pt| canvas_rect.contains(*pt))
+                .and_then(|pt| self.cam.ray_to_floor(pt, full, 0.0))
+            {
+                let (nx, nz) = clamp_floor(p.x, p.z);
+                draw_floor_target(&mut self.scene, nx, nz, time_sec);
+            }
+        }
+        if let Some(drag_id) = self.dragging_track {
+            if let Some(it) = items.iter().find(|it| it.id == drag_id) {
+                self.scene.begin_floor();
+                let guide = Color32::from_rgba_unmultiplied(TEAL.r(), TEAL.g(), TEAL.b(), 95);
+                self.scene.add_line(
+                    Vec3::new(-math::FLOOR_X_LIMIT, 0.019, it.pos.1),
+                    Vec3::new(math::FLOOR_X_LIMIT, 0.019, it.pos.1),
+                    1.0,
+                    guide,
+                );
+                self.scene.add_line(
+                    Vec3::new(it.pos.0, 0.019, math::FLOOR_Z_MIN),
+                    Vec3::new(it.pos.0, 0.019, math::FLOOR_Z_MAX),
+                    1.0,
+                    guide,
+                );
+            }
+        }
+
         let basis = self.cam.basis(full);
         let mut next_hits = Vec::with_capacity(items.len());
         let mut hit_labels: Vec<LabelMeta> = Vec::with_capacity(items.len());
         for it in &items {
             let hovered = self.hovered_track == Some(it.id);
-            let mut render_track = it.track.clone();
-            render_track.mute = it.mute;
-            render_track.solo = it.solo;
-            render_track.arm = it.arm;
             let vis = draw_instrument(
                 &mut self.scene,
                 &basis,
-                &render_track,
+                it.track,
+                it.archetype,
+                VisualFlags {
+                    mute: it.mute,
+                    solo: it.solo,
+                    arm: it.arm,
+                },
                 it.pos.0,
                 it.pos.1,
                 it.scale,
@@ -631,6 +783,9 @@ impl RoomView {
             })
             .collect();
 
+        // Foreground 3D Mix Desk running mini Bloom Session UI + motorized Mixer deck.
+        self.desk_vis = draw_mix_desk(&mut self.scene, &basis, s, &self.meters_smooth, self.hovered_desk, time_sec);
+
         let painter = ui.painter().with_clip_rect(full);
         painter.rect_filled(full, 0.0, GROUND);
         self.scene.paint(&painter, &self.cam, full);
@@ -639,6 +794,23 @@ impl RoomView {
             self.paint_filter_hud(ui, canvas_rect);
         }
         self.paint_floating_labels(&painter, canvas_rect, &sorted_hits, &sorted_labels);
+        if self.hovered_desk.is_some() {
+            if let Some(anchor) = self.desk_vis.anchor_top {
+                self.paint_desk_pill(&painter, canvas_rect, anchor);
+            }
+        }
+        if let Some(drag_id) = self.dragging_track {
+            if let (Some(hit), Some(track)) = (
+                sorted_hits.iter().find(|h| h.track_id == drag_id),
+                self.index_by_id.get(&drag_id).and_then(|&i| s.tracks.get(i)),
+            ) {
+                let anchor = hit.anchor_top.unwrap_or_else(|| hit.rect.center_top());
+                let ret_info = first_return
+                    .and_then(|rid| self.index_by_id.get(&rid).and_then(|&ri| s.tracks.get(ri)))
+                    .map(|r| (r.id, r.name.as_str()));
+                self.paint_drag_readout(&painter, canvas_rect, anchor, track, ret_info);
+            }
+        }
         self.paint_empty_or_filter_hint(&painter, full, canvas_rect, s.tracks.is_empty(), items.is_empty());
 
         self.hits = sorted_hits;
@@ -731,6 +903,15 @@ impl RoomView {
     }
 }
 
+fn track_ids_signature(tracks: &[Track]) -> u64 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    tracks.len().hash(&mut h);
+    for t in tracks {
+        t.id.hash(&mut h);
+    }
+    h.finish()
+}
+
 fn tracks_signature(tracks: &[Track]) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     tracks.len().hash(&mut h);
@@ -750,159 +931,4 @@ fn tracks_signature(tracks: &[Track]) -> u64 {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::automation::{self, Param};
-    use crate::session::Track;
-    use crate::studio::{snapshot, test_shared};
-
-    #[test]
-    fn empty_session_renders_empty_room_and_adding_tracks_populates_hits() {
-        let st = test_shared(Vec::new());
-        let ctx = egui::Context::default();
-        let keys = Keymap::defaults();
-        let mut room = RoomView::default();
-
-        let s0 = snapshot(&st);
-        let _ = ctx.run(
-            egui::RawInput {
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 600.0))),
-                ..Default::default()
-            },
-            |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    room.show(ui, &s0, &st, &[], &keys);
-                });
-            },
-        );
-        assert!(room.hits.is_empty(), "empty session must render an empty 3D room");
-
-        let mut t1 = Track::new(1, Kind::Midi, "Chime".into());
-        t1.inserts.push(crate::session::Insert {
-            uid: 10,
-            plugin: "chime".into(),
-            stereo_outputs: 1,
-            name: "Bitdepth Chime".into(),
-            vendor: "Bitdepth Audio".into(),
-            bypass: false,
-            state: Default::default(),
-            values: Default::default(),
-            mpe_bend: crate::session::MPE_BEND,
-        });
-        let t2 = Track::new(2, Kind::Audio, "Lead Vox".into());
-        let st2 = test_shared(vec![t1, t2]);
-        let s1 = snapshot(&st2);
-        let _ = ctx.run(
-            egui::RawInput {
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 600.0))),
-                ..Default::default()
-            },
-            |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    room.show(ui, &s1, &st2, &[(1, 0.4), (2, 0.2)], &keys);
-                });
-            },
-        );
-        assert_eq!(room.hits.len(), 2);
-        assert_ne!(room.hits[0].rect.center(), room.hits[1].rect.center());
-        let drop_on_first = room.drop_at(room.hits[0].rect.center()).unwrap();
-        assert_eq!(drop_on_first.track.map(|(id, _)| id), Some(1));
-    }
-
-    #[test]
-    fn floor_drag_updates_pan_volume_send_and_persists_in_one_undo_step() {
-        let st = test_shared(vec![
-            Track::new(1, Kind::Midi, "Keys".into()),
-            Track::new(2, Kind::Return, "Verb".into()),
-        ]);
-        let mut room = RoomView::default();
-
-        // Repeated floor-drag frames coalesce pan + volume + send + room_pos into ONE undo step.
-        room.set_track_floor_pos(&st, 1, Some(2), -1.5, 1.2);
-        room.set_track_floor_pos(&st, 1, Some(2), 2.2, 0.0);
-        room.set_track_floor_pos(&st, 1, Some(2), 2.6, -2.0);
-
-        let s_after = snapshot(&st);
-        assert_eq!(s_after.can_undo, Some("Move in room"));
-        assert!((s_after.tracks[0].pan - x_to_pan(2.6)).abs() < 1e-4);
-        assert!((s_after.tracks[0].volume_db - z_to_volume(-2.0)).abs() < 1e-3);
-        assert_eq!(s_after.tracks[0].room_pos, Some([2.6, -2.0]));
-        assert!((s_after.tracks[0].send_db(2) - z_to_send_db(-2.0)).abs() < 1e-3);
-
-        // External Mixer pan edit slides room X while preserving Z; Mixer volume edit slides Z.
-        let _ = studio::set_param(&st, 1, Param::Pan, automation::pan_norm(-0.75));
-        let s_pan = snapshot(&st);
-        room.resolve_positions(&s_pan.tracks);
-        assert!((room.pos_cache[0].1.0 - pan_to_x(-0.75)).abs() < 1e-4);
-        assert!((room.pos_cache[0].1.1 - -2.0).abs() < 1e-4);
-
-        // Undo reverts back to initial placement.
-        studio::undo(&st); // undoes set_param Pan
-        studio::undo(&st); // undoes Move in room
-        let s_undone = snapshot(&st);
-        assert_eq!(s_undone.tracks[0].room_pos, None);
-        assert!((s_undone.tracks[0].pan - 0.0).abs() < 1e-4);
-    }
-
-    #[test]
-    fn switching_projects_resets_state_and_large_session_auto_groups() {
-        let mut t1 = Track::new(1, Kind::Audio, "Gtr".into());
-        t1.room_pos = Some([2.0, -1.0]);
-        let st = test_shared(vec![t1]);
-        let ctx = egui::Context::default();
-        let keys = Keymap::defaults();
-        let mut room = RoomView::default();
-
-        let mut s1 = snapshot(&st);
-        s1.folder = "/tmp/project-a".into();
-        let _ = ctx.run(
-            egui::RawInput {
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 600.0))),
-                ..Default::default()
-            },
-            |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    room.show(ui, &s1, &st, &[], &keys);
-                });
-            },
-        );
-        assert_eq!(room.filter, RoomFilter::All);
-
-        // Opening a 167-track session auto-switches to Groups and collapses into stage bays.
-        let tracks: Vec<Track> = (1..=167)
-            .map(|i| Track::new(i, Kind::Audio, format!("Track {i}")))
-            .collect();
-        let st2 = test_shared(tracks);
-        let mut s2 = snapshot(&st2);
-        s2.folder = "/tmp/project-b".into();
-        let _ = ctx.run(
-            egui::RawInput {
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 720.0))),
-                ..Default::default()
-            },
-            |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    room.show(ui, &s2, &st2, &[], &keys);
-                });
-            },
-        );
-        assert_eq!(room.filter, RoomFilter::Groups);
-        assert_eq!(room.pos_cache.len(), 167);
-        assert!(!room.hits.is_empty() && room.hits.len() <= 9);
-        assert!(!room.pos_dirty);
-    }
-
-    #[test]
-    fn room_pos_persists_across_session_json_round_trip() {
-        let mut t = Track::new(1, Kind::Midi, "Chime".into());
-        t.room_pos = Some([1.75, -1.25]);
-        let session = crate::session::Session {
-            next: 2,
-            tracks: vec![t].into(),
-            ..Default::default()
-        };
-        let encoded = serde_json::to_vec(&session).unwrap();
-        let decoded = crate::session::Session::parse(&encoded).unwrap();
-        assert_eq!(decoded.tracks[0].room_pos, Some([1.75, -1.25]));
-    }
-}
+mod tests;

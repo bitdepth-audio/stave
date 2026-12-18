@@ -179,16 +179,6 @@ fn highlight(ctx: &egui::Context, at: Option<&DropAt>, plugin: bool) {
             );
         }
     } else if at.in_room {
-        if let Some(pos) = ctx.input(|i| i.pointer.latest_pos()) {
-            p.circle_stroke(pos, 18.0, Stroke::new(1.5_f32, TEAL));
-            p.circle_stroke(
-                pos,
-                8.0,
-                Stroke::new(
-                    1.0_f32,
-                    egui::Color32::from_rgba_unmultiplied(TEAL.r(), TEAL.g(), TEAL.b(), 140),
-                ),
-            );
-        }
+        // 3D room paints its own perspective floor target ring directly on the floor plane.
     }
 }

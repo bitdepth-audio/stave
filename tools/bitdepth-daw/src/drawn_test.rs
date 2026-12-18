@@ -232,6 +232,7 @@ fn the_arrangement_draws_as_kept() {
         draw_mode: false,
         follow: true,
         meters: &[],
+        dragging_from_browser: false,
         keys: &keys,
     };
     let mut out = String::new();
@@ -415,17 +416,20 @@ fn views_lay_out_without_text_collisions_at_every_size() {
 
             let ctx = egui::Context::default();
             let mut room_arrange = Arrange::default();
-            let rcx = arrange::Ctx { rec_db: -6.0, input_peak: 0.5, draw_mode: false, follow: true, meters: &[(1, 0.4)], keys: &keys };
+            let rcx = arrange::Ctx { rec_db: -6.0, input_peak: 0.5, draw_mode: false, follow: true, meters: &[(1, 0.4)], dragging_from_browser: false, keys: &keys };
             let mut rf = None;
             for t in [1.0, 1.1] {
-                rf = Some(frame(&ctx, [w, h], t, Vec::new(), |ui| { room_arrange.show(ui, &s, &st, &rcx); }));
+                rf = Some(frame(&ctx, [w, h], t, Vec::new(), |ui| {
+                    room_arrange.show(ui, &s, &st, &rcx);
+                    room_arrange.show_mode_switcher(ui.ctx(), screen);
+                }));
             }
             all.extend(faults(&rf.unwrap(), screen).into_iter().map(|e| format!("room {w}x{h}: {e}")));
 
             let ctx = egui::Context::default();
             let mut arrange = Arrange::default();
             arrange.mode = arrange::ViewMode::Timeline;
-            let acx = arrange::Ctx { rec_db: -6.0, input_peak: 0.5, draw_mode: false, follow: true, meters: &[], keys: &keys };
+            let acx = arrange::Ctx { rec_db: -6.0, input_peak: 0.5, draw_mode: false, follow: true, meters: &[], dragging_from_browser: false, keys: &keys };
             let mut f = None;
             for t in [1.0, 1.1] {
                 f = Some(frame(&ctx, [w, h], t, Vec::new(), |ui| { arrange.show(ui, &s, &st, &acx); }));
@@ -450,10 +454,13 @@ fn views_lay_out_without_text_collisions_at_every_size() {
         let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(w, h));
         let ctx = egui::Context::default();
         let mut room_arrange = Arrange::default();
-        let rcx = arrange::Ctx { rec_db: -60.0, input_peak: 0.0, draw_mode: false, follow: true, meters: &[], keys: &keys };
+        let rcx = arrange::Ctx { rec_db: -60.0, input_peak: 0.0, draw_mode: false, follow: true, meters: &[], dragging_from_browser: false, keys: &keys };
         let mut rf = None;
         for t in [1.0, 1.1] {
-            rf = Some(frame(&ctx, [w, h], t, Vec::new(), |ui| { room_arrange.show(ui, &empty_s, &empty_st, &rcx); }));
+            rf = Some(frame(&ctx, [w, h], t, Vec::new(), |ui| {
+                room_arrange.show(ui, &empty_s, &empty_st, &rcx);
+                room_arrange.show_mode_switcher(ui.ctx(), screen);
+            }));
         }
         all.extend(faults(&rf.unwrap(), screen).into_iter().map(|e| format!("empty room {w}x{h}: {e}")));
     }
@@ -466,10 +473,13 @@ fn views_lay_out_without_text_collisions_at_every_size() {
         let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(w, h));
         let ctx = egui::Context::default();
         let mut room_arrange = Arrange::default();
-        let rcx = arrange::Ctx { rec_db: -6.0, input_peak: 0.0, draw_mode: false, follow: true, meters: &[(1, 0.5)], keys: &keys };
+        let rcx = arrange::Ctx { rec_db: -6.0, input_peak: 0.0, draw_mode: false, follow: true, meters: &[(1, 0.5)], dragging_from_browser: false, keys: &keys };
         let mut rf = None;
         for t in [1.0, 1.1] {
-            rf = Some(frame(&ctx, [w, h], t, Vec::new(), |ui| { room_arrange.show(ui, &grouped_s, &grouped_st, &rcx); }));
+            rf = Some(frame(&ctx, [w, h], t, Vec::new(), |ui| {
+                room_arrange.show(ui, &grouped_s, &grouped_st, &rcx);
+                room_arrange.show_mode_switcher(ui.ctx(), screen);
+            }));
         }
         all.extend(faults(&rf.unwrap(), screen).into_iter().map(|e| format!("grouped room {w}x{h}: {e}")));
     }
@@ -488,7 +498,7 @@ fn a_drag_whose_clip_changed_underneath_is_dropped_not_applied() {
     let ctx = egui::Context::default();
     let mut view = Arrange::default();
     view.mode = arrange::ViewMode::Timeline;
-    let cx = arrange::Ctx { rec_db: -6.0, input_peak: 0.5, draw_mode: false, follow: false, meters: &[], keys: &keys };
+    let cx = arrange::Ctx { rec_db: -6.0, input_peak: 0.5, draw_mode: false, follow: false, meters: &[], dragging_from_browser: false, keys: &keys };
     let mut show = |t: f64, events: Vec<Event>| {
         let s = snapshot(&st);
         frame(&ctx, [960.0, 420.0], t, events, |ui| {
@@ -543,7 +553,7 @@ fn a_clip_drag_released_anywhere_moves_the_clip() {
     let ctx = egui::Context::default();
     let mut view = Arrange::default();
     view.mode = arrange::ViewMode::Timeline;
-    let cx = arrange::Ctx { rec_db: -6.0, input_peak: 0.5, draw_mode: false, follow: false, meters: &[], keys: &keys };
+    let cx = arrange::Ctx { rec_db: -6.0, input_peak: 0.5, draw_mode: false, follow: false, meters: &[], dragging_from_browser: false, keys: &keys };
     let mut show = |t: f64, events: Vec<Event>| {
         let s = snapshot(&st);
         frame(&ctx, [960.0, 420.0], t, events, |ui| {

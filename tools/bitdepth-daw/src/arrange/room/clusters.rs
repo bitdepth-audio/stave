@@ -85,12 +85,19 @@ impl ClusterKey {
     }
 }
 
-/// Map a track into its stage bay, folding split multi-out audio strips into their
-/// parent instrument bay and splitting left/right guitar rigs across the room.
-pub fn cluster_of(track: &Track, tracks: &[Track]) -> ClusterKey {
+/// Map a track into its stage bay in O(1) via `index_by_id`, folding split multi-out
+/// audio strips into their parent instrument bay and splitting left/right guitar rigs.
+pub fn cluster_of(
+    track: &Track,
+    tracks: &[Track],
+    index_by_id: &HashMap<u32, usize>,
+) -> ClusterKey {
     if let Some(pin) = &track.plugin_input {
-        if let Some(parent) = tracks.iter().find(|p| p.id == pin.track && p.plugin_input.is_none()) {
-            return cluster_of(parent, tracks);
+        if let Some(&p_idx) = index_by_id.get(&pin.track) {
+            let parent = &tracks[p_idx];
+            if parent.plugin_input.is_none() {
+                return cluster_of(parent, tracks, index_by_id);
+            }
         }
     }
     match classify(track) {
@@ -111,6 +118,29 @@ pub fn cluster_of(track: &Track, tracks: &[Track]) -> ClusterKey {
     }
 }
 
+/// Arrange `total` tracks inside a focused cluster bay in clean semicircular rows.
+pub fn focused_bay_arc_slot(index: usize, total: usize) -> (f32, f32) {
+    let per_row = 8usize;
+    let row = index / per_row;
+    let col = index % per_row;
+    let in_row = (total.saturating_sub(row * per_row)).min(per_row).max(1);
+    let rows = total.div_ceil(per_row).max(1);
+    let frac = if in_row == 1 {
+        0.0
+    } else {
+        (col as f32 / (in_row - 1) as f32) * 2.0 - 1.0
+    };
+    let x = frac * 3.8 * ((in_row as f32) / (per_row as f32)).sqrt().max(0.35);
+    let row_t = if rows == 1 {
+        0.5
+    } else {
+        row as f32 / (rows - 1) as f32
+    };
+    let base_z = 1.9 - row_t * 4.4;
+    let arc_z = base_z - frac * frac * 0.45;
+    (x.clamp(-4.1, 4.1), arc_z.clamp(-3.2, 2.8))
+}
+
 pub struct ClusterBay {
     pub key: ClusterKey,
     pub label: String,
@@ -128,13 +158,14 @@ pub struct ClusterBay {
 
 pub fn build_clusters(
     tracks: &[Track],
+    tracks_by_id: &HashMap<u32, usize>,
     meters: &HashMap<u32, f32>,
     notes_map: &HashMap<u32, Vec<u8>>,
     selected: Option<u32>,
 ) -> Vec<ClusterBay> {
     let mut grouped: BTreeMap<ClusterKey, Vec<usize>> = BTreeMap::new();
     for (idx, t) in tracks.iter().enumerate() {
-        grouped.entry(cluster_of(t, tracks)).or_default().push(idx);
+        grouped.entry(cluster_of(t, tracks, tracks_by_id)).or_default().push(idx);
     }
 
     grouped
@@ -240,8 +271,10 @@ mod tests {
         meters.insert(5, 0.72);
         let mut notes = HashMap::new();
         notes.insert(1, vec![36, 38]);
+        let index_by_id: HashMap<u32, usize> =
+            tracks.iter().enumerate().map(|(idx, t)| (t.id, idx)).collect();
 
-        let bays = build_clusters(&tracks, &meters, &notes, Some(1));
+        let bays = build_clusters(&tracks, &index_by_id, &meters, &notes, Some(1));
         assert!(bays.len() <= 9);
         let drum_bay = bays.iter().find(|b| b.key == ClusterKey::DrumKit).unwrap();
         assert_eq!(drum_bay.track_indices.len(), 20);
@@ -249,5 +282,19 @@ mod tests {
         assert!(drum_bay.any_arm);
         assert!((drum_bay.meter - 0.72).abs() < 1e-4);
         assert_eq!(drum_bay.notes, vec![36, 38]);
+    }
+
+    #[test]
+    fn focused_bay_arc_layout_keeps_40_tracks_spaced_within_floor_bounds() {
+        let mut pts: Vec<(f32, f32)> = Vec::new();
+        for i in 0..40 {
+            let (x, z) = focused_bay_arc_slot(i, 40);
+            assert!((-4.1..=4.1).contains(&x) && (-3.2..=2.8).contains(&z));
+            for &(ox, oz) in &pts {
+                let d = ((x - ox).powi(2) + (z - oz).powi(2)).sqrt();
+                assert!(d >= 0.7, "arc slot overlap at {i}: {d}");
+            }
+            pts.push((x, z));
+        }
     }
 }

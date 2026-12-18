@@ -592,6 +592,7 @@ impl eframe::App for Studio {
             draw_mode: self.bar.draw,
             follow: self.bar.follow,
             meters: &m.tracks,
+            dragging_from_browser: self.browser.dragging.is_some(),
             keys: &self.keys,
         };
         let arrange_resp = egui::CentralPanel::default()
@@ -615,6 +616,10 @@ impl eframe::App for Studio {
         }
         if std::mem::take(&mut self.arrange.open_devices) {
             self.mixer.detail = Detail::Devices;
+        }
+        if std::mem::take(&mut self.arrange.open_mixer) {
+            self.mixer.detail = Detail::Mixer;
+            self.mixer.show_mix = true;
         }
         // Files dropped from Finder or dragged from the browser.
         if let Some(e) =

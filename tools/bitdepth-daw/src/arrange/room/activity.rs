@@ -13,6 +13,9 @@ use crate::studio::{self, Shared, Snapshot};
 /// Collect currently sounding MIDI pitches per track ID cleanly off the audio thread:
 /// combines live/auditioned keys in `s.active_notes` with active clip notes when playing.
 pub fn active_notes_by_track(s: &Snapshot) -> HashMap<u32, Vec<u8>> {
+    if s.active_notes.is_empty() && !s.activity.is_transport() {
+        return HashMap::new();
+    }
     let mut map: HashMap<u32, Vec<u8>> = HashMap::new();
     for &(track_id, key) in &s.active_notes {
         let entry = map.entry(track_id).or_default();

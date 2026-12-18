@@ -5,9 +5,10 @@
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, RichText, Rounding, Stroke, Vec2};
 
 use super::clusters::RoomFilter;
+use super::desk::DeskPart;
 use super::{RoomHit, RoomView};
 use crate::keys::{Command, Keymap};
-use crate::session::Kind;
+use crate::session::{Kind, Track};
 use crate::studio::{self, Installed, Shared, Snapshot};
 use crate::theme::{AMBER, DIM, FG, GROUND, HOVER, LINE, PANEL, RAISE, ROSE, TEAL, VIOLET};
 
@@ -357,7 +358,30 @@ impl RoomView {
             format!("{} objects in room", s.tracks.len())
         };
         right_ui.label(RichText::new(status).small().color(DIM));
-        if bar_rect.width() >= 900.0 {
+        if bar_rect.width() >= 960.0 {
+            if let Some(part) = self.hovered_desk {
+                let msg = match part {
+                    DeskPart::Screen => "· Mix Desk Screen · Double-click → Timeline",
+                    DeskPart::Faders => "· Mix Desk Faders · Double-click → Mixer",
+                };
+                right_ui.label(RichText::new(msg).small().color(TEAL));
+            } else if let Some(id) = self.hovered_track {
+                if let Some(h) = self.hits.iter().find(|h| h.track_id == id) {
+                    let msg = if h.cluster_key.is_some() {
+                        "· Double-click bay to enter".to_string()
+                    } else {
+                        format!("· {} · Drag X/Z · Opt+Click", h.archetype.label())
+                    };
+                    right_ui.label(RichText::new(msg).small().color(TEAL));
+                }
+            } else if !s.tracks.is_empty() {
+                right_ui.label(
+                    RichText::new("· Drag X/Z to mix · Opt+Click to audition")
+                        .small()
+                        .color(DIM),
+                );
+            }
+        } else if bar_rect.width() >= 900.0 {
             if let Some(id) = self.hovered_track {
                 if let Some(h) = self.hits.iter().find(|h| h.track_id == id) {
                     right_ui.label(
@@ -370,6 +394,86 @@ impl RoomView {
         }
 
         (fired, failed)
+    }
+
+    pub(super) fn paint_desk_pill(&self, painter: &egui::Painter, canvas_rect: Rect, anchor: Pos2) {
+        let galley = painter.layout_no_wrap(
+            "Mix Desk · Bloom Session & Mixer".to_string(),
+            FontId::proportional(11.0),
+            FG,
+        );
+        let pad = Vec2::new(8.0, 3.0);
+        let size = galley.size() + pad * 2.0;
+        let bounds = canvas_rect.shrink(6.0);
+        if size.x > bounds.width() || size.y > bounds.height() {
+            return;
+        }
+        let half = size * 0.5;
+        let cx = anchor.x.clamp(bounds.left() + half.x, bounds.right() - half.x);
+        let cy = (anchor.y - 12.0).clamp(bounds.top() + half.y, bounds.bottom() - half.y);
+        let rect = Rect::from_center_size(Pos2::new(cx, cy), size);
+        painter.rect(
+            rect,
+            Rounding::same(4.0),
+            Color32::from_rgba_unmultiplied(16, 36, 46, 225),
+            Stroke::new(1.0_f32, TEAL),
+        );
+        painter.galley(rect.min + pad, galley, FG);
+    }
+
+    pub(super) fn paint_drag_readout(
+        &self,
+        painter: &egui::Painter,
+        canvas_rect: Rect,
+        anchor: Pos2,
+        track: &Track,
+        first_return: Option<(u32, &str)>,
+    ) {
+        let pan_pct = (track.pan * 50.0).round() as i32;
+        let pan_str = if pan_pct == 0 {
+            "C".to_string()
+        } else if pan_pct < 0 {
+            format!("L {}", -pan_pct)
+        } else {
+            format!("R {pan_pct}")
+        };
+        let vol_str = if track.volume_db <= -69.5 {
+            "-inf dB".to_string()
+        } else {
+            format!("{:+.1} dB", track.volume_db)
+        };
+        let text = match first_return.filter(|&(rid, _)| self.spatial_send && !track.is_return() && rid != track.id) {
+            Some((rid, rname)) => {
+                let sdb = track.send_db(rid);
+                let s_str = if sdb <= -69.0 {
+                    "Dry".to_string()
+                } else {
+                    format!("{rname} {sdb:.0} dB")
+                };
+                format!("{pan_str} · {vol_str} · {s_str}")
+            }
+            None => format!("{pan_str} · {vol_str}"),
+        };
+        let font = FontId::proportional(11.0);
+        let galley = painter.layout_no_wrap(text, font, TEAL);
+        let pad = Vec2::new(8.0, 4.0);
+        let size = galley.size() + pad * 2.0;
+        let bounds = canvas_rect.shrink(6.0);
+        if size.x > bounds.width() || size.y > bounds.height() {
+            return;
+        }
+        let half = size * 0.5;
+        let target = anchor - Vec2::new(0.0, 28.0);
+        let cx = target.x.clamp(bounds.left() + half.x, bounds.right() - half.x);
+        let cy = target.y.clamp(bounds.top() + half.y, bounds.bottom() - half.y);
+        let rect = Rect::from_center_size(Pos2::new(cx, cy), size);
+        painter.rect(
+            rect,
+            Rounding::same(4.0),
+            Color32::from_rgba_unmultiplied(12, 24, 32, 238),
+            Stroke::new(1.0_f32, TEAL),
+        );
+        painter.galley(rect.min + pad, galley, TEAL);
     }
 }
 
