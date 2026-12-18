@@ -229,6 +229,74 @@ pub fn ungroup(tracks: &mut Vec<Track>, id: u32) -> Result<Vec<u32>, String> {
     Ok(kids)
 }
 
+/// Copies of track `id` and everything in it, under new ids (tracks and
+/// inserts from `next`, clips from `next_clip`), with their groups,
+/// instrument inputs and plugin automation pointing at the copies; the
+/// first is named "… copy". Returns where the originals are, and the copies.
+pub fn copy_subtree(
+    tracks: &[Track],
+    id: u32,
+    next: &mut u32,
+    next_clip: &mut u32,
+) -> Option<(Range<usize>, Vec<Track>)> {
+    use crate::automation::Param;
+    let span = subtree(tracks, id)?;
+    let mut ids = std::collections::HashMap::new();
+    for t in &tracks[span.clone()] {
+        ids.insert(t.id, *next);
+        *next += 1;
+    }
+    let mut copies = Vec::with_capacity(span.len());
+    let mut all_uids = std::collections::HashMap::new();
+    for (n, t) in tracks[span.clone()].iter().enumerate() {
+        let mut t = t.clone();
+        t.id = ids[&t.id];
+        if n == 0 {
+            t.name = format!("{} copy", t.name);
+        } else {
+            t.group = t.group.map(|g| ids.get(&g).copied().unwrap_or(g));
+        }
+        t.arm = false;
+        t.solo = false;
+        let mut uids = std::collections::HashMap::new();
+        for ins in &mut t.inserts {
+            uids.insert(ins.uid, *next);
+            ins.uid = *next;
+            *next += 1;
+        }
+        let remap = |p: &mut Param| {
+            if let Param::Plugin { insert, .. } = p {
+                if let Some(u) = uids.get(insert) {
+                    *insert = *u;
+                }
+            }
+        };
+        for e in &mut t.automation {
+            remap(&mut e.param);
+        }
+        for p in &mut t.lanes {
+            remap(p);
+        }
+        all_uids.extend(uids);
+        let mut clips: Vec<super::Clip> = t.clips.iter().cloned().collect();
+        for c in &mut clips {
+            *next_clip += 1;
+            c.id = *next_clip;
+        }
+        t.clips = clips.into();
+        copies.push(t);
+    }
+    // An instrument input inside the copy now comes from the copied instrument.
+    for c in &mut copies {
+        if let Some(p) = c.plugin_input.as_mut() {
+            if let (Some(&track), Some(&insert)) = (ids.get(&p.track), all_uids.get(&p.insert)) {
+                (p.track, p.insert) = (track, insert);
+            }
+        }
+    }
+    Some((span, copies))
+}
+
 /// Whether each track's own audio is heard, as mute and solo leave it
 /// (Ableton's semantics): muting a group silences everything in it, and
 /// with any track soloed only the soloed ones and everything in a

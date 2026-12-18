@@ -77,7 +77,8 @@ The headless start is just `Bloom open --headless --no-audio --profile DIR
 | `describe_arrangement` | Plain text: a bar-by-bar timeline per track, mixer, plugins, clips, notes grouped by beat. |
 | `new_project` / `open_project` / `save_project` | Projects (`save_project` with `dir` is Save As). |
 | `undo` / `redo` | Bloom's undo history. |
-| `add_track` / `delete_track` | MIDI, audio or return tracks. |
+| `add_track` / `delete_track` | MIDI, audio or return tracks (deleting a group deletes what is in it). |
+| `group_tracks` / `ungroup_tracks` | Group tracks into a new group track (Ableton's ⌘G: a bus with its own fader, plugins, sends, mute and solo; nested groups work), or dissolve groups, the freed tracks getting their earlier output back. One undo step each. |
 | `set_mixer` | Volume, pan, mute, solo, sends; `track: "main"` sets the main fader. |
 | `automate` | Volume, pan, send or plugin-parameter envelopes, in natural units (dB, −1…1, 0…1); a plugin parameter by name or index (`plugin_param`). |
 | `list_plugins` | Installed plugins (Bitdepth's first), instrument or effect. |

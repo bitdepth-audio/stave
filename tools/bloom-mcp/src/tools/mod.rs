@@ -177,6 +177,8 @@ mod tests {
             "render",
             "bounce_track",
             "freeze_track",
+            "group_tracks",
+            "ungroup_tracks",
             "undo",
             "redo",
             "get_state",

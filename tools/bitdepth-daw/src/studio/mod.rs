@@ -1233,58 +1233,12 @@ pub fn set_buffer(st: &Shared, frames: u32) -> Result<(), String> {
 /// and routing, under new ids; the copy is selected. Returns its id.
 pub fn duplicate_track(st: &Shared, id: u32) -> Result<u32, String> {
     let mut s = lock(st);
-    let span = crate::session::groups::subtree(&s.session.tracks, id).ok_or("no such track")?;
+    let (mut next, mut next_clip) = (s.session.next, s.session.next_clip);
+    let (span, copies) =
+        crate::session::groups::copy_subtree(&s.session.tracks, id, &mut next, &mut next_clip)
+            .ok_or("no such track")?;
     s.checkpoint("Duplicate track", None);
-    let originals: Vec<Track> = s.session.tracks[span.clone()].to_vec();
-    let mut ids = HashMap::new();
-    for t in &originals {
-        ids.insert(t.id, s.session.next);
-        s.session.next += 1;
-    }
-    let mut copies = Vec::with_capacity(originals.len());
-    for (n, mut t) in originals.into_iter().enumerate() {
-        t.id = ids[&t.id];
-        if n == 0 {
-            t.name = format!("{} copy", t.name);
-        } else {
-            t.group = t.group.map(|g| ids.get(&g).copied().unwrap_or(g));
-        }
-        if let Some(p) = t.plugin_input.as_mut() {
-            p.track = ids.get(&p.track).copied().unwrap_or(p.track);
-        }
-        t.arm = false;
-        t.solo = false;
-        let mut uids = HashMap::new();
-        for ins in &mut t.inserts {
-            let uid = s.session.next;
-            s.session.next += 1;
-            uids.insert(ins.uid, uid);
-            ins.uid = uid;
-        }
-        if let Some(p) = t.plugin_input.as_mut() {
-            p.insert = uids.get(&p.insert).copied().unwrap_or(p.insert);
-        }
-        let remap = |p: &mut crate::automation::Param| {
-            if let crate::automation::Param::Plugin { insert, .. } = p {
-                if let Some(u) = uids.get(insert) {
-                    *insert = *u;
-                }
-            }
-        };
-        for e in &mut t.automation {
-            remap(&mut e.param);
-        }
-        for p in &mut t.lanes {
-            remap(p);
-        }
-        let mut clips: Vec<crate::session::Clip> = t.clips.iter().cloned().collect();
-        for c in &mut clips {
-            s.session.next_clip += 1;
-            c.id = s.session.next_clip;
-        }
-        t.clips = clips.into();
-        copies.push(t);
-    }
+    (s.session.next, s.session.next_clip) = (next, next_clip);
     let new = copies[0].id;
     s.session.tracks.splice(span.end..span.end, copies);
     s.selected = Some(new);

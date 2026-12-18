@@ -17,7 +17,21 @@ pub fn tools() -> Vec<Tool> {
             object(&[("kind", choice("Track kind.", &["midi", "audio", "return"])), ("name", string("Track name (default: \"MIDI 2\", \"Audio 1\", …)."))], &["kind"]),
             add_track,
         ),
-        Tool::new("delete_track", "Delete track", "Delete a track with its clips, plugins and automation (undoable with undo).", object(&[("track", schema::track("The track to delete."))], &["track"]), delete_track).destructive(),
+        Tool::new(
+            "group_tracks",
+            "Group tracks",
+            "Put tracks into a new group track (as Ableton's Cmd+G): a bus they sum into, with its own fader, plugins, sends, mute and solo, placed at the first of them and named \"Group\" (rename it with rename_track). Grouping a group nests it. Return tracks cannot be grouped. One undo step. Returns the group's id.",
+            object(&[("tracks", json!({ "type": "array", "minItems": 1, "items": schema::track("A track to group"), "description": "The tracks to group, each a track id or its exact name." }))], &["tracks"]),
+            group_tracks,
+        ),
+        Tool::new(
+            "ungroup_tracks",
+            "Ungroup tracks",
+            "Dissolve group tracks (as Ableton's Cmd+Shift+G): the tracks in each move up a level, those left in no group play to the output they had before they were grouped, and the group track (with its plugins) goes. One undo step. Returns the freed tracks.",
+            object(&[("groups", json!({ "type": "array", "minItems": 1, "items": schema::track("A group track"), "description": "The group tracks to dissolve, each a track id or its exact name." }))], &["groups"]),
+            ungroup_tracks,
+        ),
+        Tool::new("delete_track", "Delete track", "Delete a track with its clips, plugins and automation (a group track goes with every track in it; undoable with undo).", object(&[("track", schema::track("The track to delete."))], &["track"]), delete_track).destructive(),
         Tool::new(
             "set_mixer",
             "Set mixer",
@@ -93,6 +107,37 @@ fn add_track(b: &mut Bloom, a: &Value) -> Result<Value, String> {
         name = n;
     }
     Ok(json!({ "track": id, "name": name, "kind": kind }))
+}
+
+/// The ids of the track list argument `key`.
+fn track_ids(state: &Value, a: &Value, key: &str) -> Result<Vec<String>, String> {
+    let list = a[key]
+        .as_array()
+        .filter(|l| !l.is_empty())
+        .ok_or_else(|| format!("{key} is required: a list of track ids or names"))?;
+    list.iter()
+        .map(|r| Ok(track(state, r)?["id"].as_u64().unwrap_or(0).to_string()))
+        .collect()
+}
+
+fn group_tracks(b: &mut Bloom, a: &Value) -> Result<Value, String> {
+    let state = b.state()?;
+    let ids = track_ids(&state, a, "tracks")?;
+    let made = b.post("/api/group", &[("track", ids.join(","))])?;
+    Ok(json!({ "group": made["group"], "tracks": ids.iter().filter_map(|i| i.parse::<u64>().ok()).collect::<Vec<_>>() }))
+}
+
+fn ungroup_tracks(b: &mut Bloom, a: &Value) -> Result<Value, String> {
+    let state = b.state()?;
+    let ids = track_ids(&state, a, "groups")?;
+    for id in &ids {
+        let t = track(&state, &json!(id.parse::<u64>().unwrap_or(0)))?;
+        if t["kind"] != "group" {
+            return Err(format!("track {} \"{}\" is not a group track", t["id"], t["name"].as_str().unwrap_or("")));
+        }
+    }
+    let freed = b.post("/api/ungroup", &[("track", ids.join(","))])?;
+    Ok(json!({ "ungrouped": ids.iter().filter_map(|i| i.parse::<u64>().ok()).collect::<Vec<_>>(), "tracks": freed["tracks"] }))
 }
 
 fn delete_track(b: &mut Bloom, a: &Value) -> Result<Value, String> {

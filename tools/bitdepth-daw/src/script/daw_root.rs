@@ -126,6 +126,22 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                 self.tx_op(span, |tx| tx.delete_track(id))?;
                 Ok(Val::Undefined)
             }
+            "groupTracks" => {
+                let a = args.first().cloned().unwrap_or(Val::Undefined);
+                let ids = self.resolve_track_list(&a, span)?;
+                let gid = self.tx_op(span, |tx| tx.group_tracks(&ids))?;
+                Ok(Val::Handle(DawHandle::Track(gid)))
+            }
+            "ungroupTracks" => {
+                let a = args.first().cloned().unwrap_or(Val::Undefined);
+                let ids = self.resolve_track_list(&a, span)?;
+                let mut freed = Vec::new();
+                for id in ids {
+                    freed.extend(self.tx_op(span, |tx| tx.ungroup_tracks(id))?);
+                }
+                let handles = freed.into_iter().map(|id| Val::Handle(DawHandle::Track(id))).collect();
+                self.alloc_array(handles, span)
+            }
             "setTempo" | "setTimeSignature" | "setLoop" | "locate" => self.call_transport_method(name, args, span),
             "moveClips" => {
                 let Some(Val::Array(aid)) = args.first() else {

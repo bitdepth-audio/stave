@@ -95,6 +95,12 @@ pub fn summary(state: &Value, with_notes: bool, scratch: Option<&Path>) -> Value
             if tr.get("frozen").is_some_and(|f| !f.is_null()) {
                 v["frozen"] = json!(true);
             }
+            if let Some(g) = tr.get("group").filter(|g| !g.is_null()) {
+                v["group"] = g.clone();
+            }
+            if tr["folded"] == json!(true) {
+                v["folded"] = json!(true);
+            }
             v
         })
         .collect();

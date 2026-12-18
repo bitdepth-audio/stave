@@ -43,6 +43,8 @@ pub fn schema_json() -> Value {
                 "daw.addReturnTrack(nameOrOpts?) -> Track",
                 "daw.duplicateTrack(trackOrIdOrName) -> Track",
                 "daw.deleteTrack(trackOrIdOrName)",
+                "daw.groupTracks(tracks) -> Track (a new group track at the first of them)",
+                "daw.ungroupTracks(groups) -> Track[] (the freed children)",
                 "daw.clips() -> Clip[]",
                 "daw.clip(id) -> Clip | null",
                 "daw.moveClips([{ clip, track?, start }])",
@@ -80,7 +82,7 @@ pub fn schema_json() -> Value {
                 "setStrip({ eq?, bands?, comp?, threshold?, ratio?, attackMs?, releaseMs? })"
             ],
             "Track": [
-                "id, kind, name, volumeDb, pan, mute, solo, arm, monitor, color, pre, print, frozen",
+                "id, kind, name, volumeDb, pan, mute, solo, arm, monitor, color, pre, print, frozen, isGroup, folded, group (its parent group Track | null)",
                 "rename(name)",
                 "setVolume(db) / setPan(pan) / setMute(on) / setSolo(on) / setArm(on) / setMonitor(mode) / setColor(idx) / setPre(on) / setPrint(on)",
                 "setMixer({ volumeDb?, pan?, mute?, solo?, arm?, monitor?, color?, pre?, print? })",
@@ -90,7 +92,8 @@ pub fn schema_json() -> Value {
                 "addMidiClip(start, length, notes?, name?) | addMidiClip({ start, length, notes?, expression?, name? }) -> Clip",
                 "plugins() -> PluginInsert[] / addPlugin(idOrName) -> PluginInsert",
                 "automation(param?) / automate(param, points) / clearAutomation(param)",
-                "select() / duplicate() -> Track / delete()"
+                "select() / duplicate() -> Track / delete()",
+                "children() -> Track[] (a group's direct children) / setFolded(on)"
             ],
             "Clip": [
                 "id, trackId, track, name, kind, isMidi, isAudio, file, start, end, span, offset, length, fadeIn, fadeOut, transpose, detune",

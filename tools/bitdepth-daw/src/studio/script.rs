@@ -75,6 +75,7 @@ pub(crate) fn commit_script(st: &Shared, c: ScriptCommit) -> Result<bool, String
     if s.revision != c.base_revision {
         return Err("the session changed while the script was running; retry the script".into());
     }
+    crate::session::groups::check(&c.tracks).map_err(|e| format!("the script left the groups broken: {e}"))?;
     if s.activity.blocks_edit() {
         return Err(format!(
             "cannot apply script mutations while Bloom is {}",

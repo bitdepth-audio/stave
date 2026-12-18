@@ -307,3 +307,35 @@ fn a_plugin_parameter_by_the_route_or_a_knob_is_unsaved_work_but_no_step() {
     );
     assert_eq!(test_trace(&st), "|0|");
 }
+
+/// Group and ungroup by the API: one step each, the selection by
+/// `select?track=1,2`, a refusal as a 409 that changes nothing.
+#[test]
+fn the_group_routes_group_ungroup_and_select_several_tracks() {
+    let st = test_shared(vec![
+        Track::new(10, Kind::Audio, "Gtr".into()),
+        Track::new(11, Kind::Midi, "Keys".into()),
+        Track::new(12, Kind::Return, "Verb".into()),
+    ]);
+    test_trace(&st);
+    assert_eq!(post(&st, "/api/select", "track=10,11"), "200 OK");
+    assert_eq!(snapshot(&st).selected_tracks, [10, 11]);
+    assert!(state_json(&st).contains(r#""selected_tracks":[10,11]"#));
+    let made = post_json(&st, "/api/group", Query(""), &[]).unwrap();
+    assert_eq!(made, r#"{"group":1}"#);
+    assert_eq!(test_trace(&st), "Group tracks|1|graph,faders");
+    let kinds: Vec<(u32, Option<u32>)> = snapshot(&st).tracks.iter().map(|t| (t.id, t.group)).collect();
+    assert_eq!(kinds, [(1, None), (10, Some(1)), (11, Some(1)), (12, None)]);
+    assert_eq!(post(&st, "/api/fold", "track=1&on=on"), "200 OK");
+    assert!(snapshot(&st).tracks[0].folded);
+    assert_eq!(post(&st, "/api/group", "track=12"), "409 Conflict", "a return");
+    assert_eq!(post(&st, "/api/group", "track=x"), "400 Bad Request");
+    assert_eq!(post(&st, "/api/ungroup", "track=10"), "409 Conflict", "not a group");
+    test_trace(&st);
+    let freed = post_json(&st, "/api/ungroup", Query("track=1"), &[]).unwrap();
+    assert_eq!(freed, r#"{"tracks":[10,11]}"#);
+    assert_eq!(test_trace(&st), "Ungroup tracks|1|graph,faders");
+    assert_eq!(snapshot(&st).tracks.len(), 3);
+    assert_eq!(post(&st, "/api/track", "kind=group"), "200 OK");
+    assert!(snapshot(&st).tracks.iter().any(|t| t.kind == Kind::Group));
+}

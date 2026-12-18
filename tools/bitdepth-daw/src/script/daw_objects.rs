@@ -203,6 +203,22 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                 self.tx_op(span, |tx| tx.delete_track(id))?;
                 Ok(Val::Undefined)
             }
+            "children" => {
+                let kids: Vec<Val> = crate::session::groups::children(&self.tx.tracks, id)
+                    .into_iter()
+                    .map(|c| Val::Handle(DawHandle::Track(c)))
+                    .collect();
+                self.alloc_array(kids, span)
+            }
+            "setFolded" => {
+                let on = args.first().is_none_or(Val::truthy);
+                let ti = self.tx.find_track_index(id).ok_or_else(|| self.daw_err(format!("no track {id}"), span))?;
+                if !self.tx.tracks[ti].is_group() {
+                    return Err(self.daw_err(format!("track {id} is not a group track"), span));
+                }
+                self.tx_op(span, |tx| tx.edit_track(id, "set_folded", json!({ "folded": on }), |t| t.folded = on))?;
+                Ok(me)
+            }
             _ => Err(self.daw_err(format!("unknown track method `{name}`"), span)),
         }
     }

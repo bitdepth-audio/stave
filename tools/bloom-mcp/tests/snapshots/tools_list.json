@@ -205,13 +205,79 @@
   },
   {
     "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Group tracks"
+    },
+    "description": "Put tracks into a new group track (as Ableton's Cmd+G): a bus they sum into, with its own fader, plugins, sends, mute and solo, placed at the first of them and named \"Group\" (rename it with rename_track). Grouping a group nests it. Return tracks cannot be grouped. One undo step. Returns the group's id.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "tracks": {
+          "description": "The tracks to group, each a track id or its exact name.",
+          "items": {
+            "description": "A track to group (a track id, or its exact name)",
+            "type": [
+              "integer",
+              "string"
+            ]
+          },
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "tracks"
+      ],
+      "type": "object"
+    },
+    "name": "group_tracks",
+    "title": "Group tracks"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Ungroup tracks"
+    },
+    "description": "Dissolve group tracks (as Ableton's Cmd+Shift+G): the tracks in each move up a level, those left in no group play to the output they had before they were grouped, and the group track (with its plugins) goes. One undo step. Returns the freed tracks.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "groups": {
+          "description": "The group tracks to dissolve, each a track id or its exact name.",
+          "items": {
+            "description": "A group track (a track id, or its exact name)",
+            "type": [
+              "integer",
+              "string"
+            ]
+          },
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "groups"
+      ],
+      "type": "object"
+    },
+    "name": "ungroup_tracks",
+    "title": "Ungroup tracks"
+  },
+  {
+    "annotations": {
       "destructiveHint": true,
       "idempotentHint": false,
       "openWorldHint": false,
       "readOnlyHint": false,
       "title": "Delete track"
     },
-    "description": "Delete a track with its clips, plugins and automation (undoable with undo).",
+    "description": "Delete a track with its clips, plugins and automation (a group track goes with every track in it; undoable with undo).",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {

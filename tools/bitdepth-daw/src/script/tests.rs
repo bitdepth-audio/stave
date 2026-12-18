@@ -301,3 +301,45 @@ fn http_api_and_offline_project_round_trip() {
 
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn scripts_group_fold_and_ungroup_tracks_in_one_undo_step() {
+    let st = test_shared(vec![
+        Track::new(10, Kind::Audio, "Gtr".into()),
+        Track::new(11, Kind::Midi, "Keys".into()),
+        Track::new(12, Kind::Return, "Verb".into()),
+    ]);
+    let out = eval(
+        &st,
+        r#"
+        const g = daw.groupTracks(["Gtr", daw.track("Keys")]);
+        g.rename("Band");
+        g.setFolded(true);
+        const inner = daw.groupTracks([daw.track("Keys")]);
+        const kids = g.children().map(t => t.name);
+        const parent = daw.track("Keys").group.name;
+        return { group: g.kind, isGroup: g.isGroup, folded: g.folded, kids, parent, innerParent: inner.group.id === g.id };
+        "#,
+    );
+    assert!(out.committed);
+    assert_eq!(
+        out.result,
+        json!({ "group": "group", "isGroup": true, "folded": true, "kids": ["Gtr", "Group"], "parent": "Group", "innerParent": true })
+    );
+    let s = snapshot(&st);
+    let rows: Vec<(&str, Option<u32>)> = s.tracks.iter().map(|t| (t.name.as_str(), t.group)).collect();
+    let g = s.tracks[0].id;
+    let inner = s.tracks[2].id;
+    assert_eq!(rows, [("Band", None), ("Gtr", Some(g)), ("Group", Some(g)), ("Keys", Some(inner)), ("Verb", None)]);
+    assert_eq!(undo(&st), Some("Run script"), "the whole script is one step");
+    assert_eq!(snapshot(&st).tracks.len(), 3);
+    assert!(redo(&st).is_some());
+    let out = eval(&st, r#"return daw.ungroupTracks([daw.track("Band")]).map(t => t.name);"#);
+    assert_eq!(out.result, json!(["Gtr", "Group"]));
+    let s = snapshot(&st);
+    assert!(s.tracks.iter().all(|t| t.name != "Band"));
+    // A return cannot be grouped: the script fails and nothing changes.
+    let refused = run(&st, ScriptRequest::new(r#"daw.groupTracks(["Verb"]);"#));
+    assert!(refused.is_err());
+    assert_eq!(snapshot(&st).tracks.len(), s.tracks.len());
+}

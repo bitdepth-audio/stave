@@ -48,6 +48,17 @@ impl<'tx, 'st> Vm<'tx, 'st> {
         }
     }
 
+    /// An array of tracks (or one track) as ids.
+    pub(crate) fn resolve_track_list(&mut self, v: &Val, span: Span) -> Result<Vec<u32>, VmError> {
+        match v {
+            Val::Array(aid) => {
+                let items = self.arrays[*aid].clone();
+                items.iter().map(|x| self.resolve_track_arg(x, span)).collect()
+            }
+            other => Ok(vec![self.resolve_track_arg(other, span)?]),
+        }
+    }
+
     pub(crate) fn resolve_track_arg(&mut self, v: &Val, span: Span) -> Result<u32, VmError> {
         match v {
             Val::Handle(DawHandle::Track(id)) => {
@@ -545,6 +556,8 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                 "addReturnTrack" => method("addReturnTrack"),
                 "duplicateTrack" => method("duplicateTrack"),
                 "deleteTrack" => method("deleteTrack"),
+                "groupTracks" => method("groupTracks"),
+                "ungroupTracks" => method("ungroupTracks"),
                 "setTempo" => method("setTempo"),
                 "setTimeSignature" => method("setTimeSignature"),
                 "setLoop" => method("setLoop"),
@@ -646,6 +659,11 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                     "pre" => Ok(Val::Bool(t.pre)),
                     "print" => Ok(Val::Bool(t.print)),
                     "frozen" => Ok(Val::Bool(t.frozen.is_some())),
+                    "isGroup" => Ok(Val::Bool(t.is_group())),
+                    "folded" => Ok(Val::Bool(t.folded)),
+                    "group" => Ok(t.group.map_or(Val::Null, |g| Val::Handle(DawHandle::Track(g)))),
+                    "children" => method("children"),
+                    "setFolded" => method("setFolded"),
                     "rename" | "setName" => method("rename"),
                     "setVolume" => method("setVolume"),
                     "setPan" => method("setPan"),
@@ -885,6 +903,7 @@ pub(crate) fn parse_track_kind(s: &str) -> Option<Kind> {
         "audio" => Some(Kind::Audio),
         "midi" => Some(Kind::Midi),
         "return" | "aux" => Some(Kind::Return),
+        "group" => Some(Kind::Group),
         _ => None,
     }
 }

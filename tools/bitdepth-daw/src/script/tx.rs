@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 
 use crate::automation::{self, Bp, Param};
 use crate::channel_strip::{self, Master, CEILING_RANGE};
-use crate::session::{Clip, Expr, ExprKind, Insert, Kind, Monitor, Note, Track, Tracks, Transport, DETUNE, MPE_BEND, TRANSPOSE};
+use crate::session::{groups, Clip, Expr, ExprKind, Insert, Kind, Monitor, Note, Track, Tracks, Transport, DETUNE, MPE_BEND, TRANSPOSE};
 use crate::studio::script::{begin_script, commit_script, ScriptCommit};
 use crate::studio::{self, Installed, PluginView, Shared, FROZEN};
 
@@ -255,66 +255,54 @@ impl<'a> SessionTx<'a> {
         self.record_mutation(true, "add_track", format!("track:{id}"), json!({ "id": id, "kind": kind, "name": name }))?;
         self.next += 1;
         let first_return = self.tracks.iter().position(Track::is_return).unwrap_or(self.tracks.len());
-        let at = match kind {
-            Kind::Return => self.tracks.len(),
-            _ => self
-                .selected
-                .and_then(|s| self.tracks.iter().position(|t| t.id == s))
-                .map_or(first_return, |i| (i + 1).min(first_return)),
+        // Below the selected track and what is in it, in its group (as the studio adds).
+        let below = self
+            .selected
+            .and_then(|s| self.tracks.iter().position(|t| t.id == s))
+            .filter(|_| kind != Kind::Return);
+        let at = match below {
+            None if kind == Kind::Return => self.tracks.len(),
+            None => first_return,
+            Some(i) => groups::subtree_end(&self.tracks, i).min(first_return),
         };
         let mut t = Track::new(id, kind, name);
-        t.arm = kind != Kind::Return && !self.tracks.iter().any(|t| t.arm);
+        t.group = below.map(|i| &self.tracks[i]).filter(|s| !s.is_return()).and_then(|s| s.group);
+        t.arm = matches!(kind, Kind::Audio | Kind::Midi) && !self.tracks.iter().any(|t| t.arm);
         self.tracks.insert(at, t);
         self.selected = Some(id);
         Ok(id)
     }
 
     pub fn duplicate_track(&mut self, id: u32) -> Result<u32, TxError> {
-        let at = self.find_track_index(id).ok_or_else(|| TxError::Daw(format!("no track {id}")))?;
+        if self.find_track_index(id).is_none() {
+            return Err(TxError::Daw(format!("no track {id}")));
+        }
         let new_id = self.next;
         self.record_mutation(true, "duplicate_track", format!("track:{new_id}"), json!({ "from": id, "id": new_id }))?;
-        let mut t = self.tracks[at].clone();
-        t.id = self.next;
-        self.next += 1;
-        t.name = format!("{} copy", t.name);
-        t.arm = false;
-        t.solo = false;
-        let mut uids = HashMap::new();
-        for ins in &mut t.inserts {
-            let uid = self.next;
-            self.next += 1;
-            uids.insert(ins.uid, uid);
-            ins.uid = uid;
-        }
-        let remap = |p: &mut Param| {
-            if let Param::Plugin { insert, .. } = p {
-                if let Some(&u) = uids.get(insert) {
-                    *insert = u;
-                }
-            }
-        };
-        for e in &mut t.automation {
-            remap(&mut e.param);
-        }
-        for p in &mut t.lanes {
-            remap(p);
-        }
-        let mut clips: Vec<Clip> = t.clips.iter().cloned().collect();
-        for c in &mut clips {
-            self.next_clip += 1;
-            c.id = self.next_clip;
-        }
-        t.clips = clips.into();
-        let insert_at = if t.is_return() { self.tracks.len() } else { at + 1 };
-        self.tracks.insert(insert_at, t);
+        let (span, copies) = groups::copy_subtree(&self.tracks, id, &mut self.next, &mut self.next_clip)
+            .ok_or_else(|| TxError::Daw(format!("no track {id}")))?;
+        let insert_at = if copies[0].is_return() { self.tracks.len() } else { span.end };
+        self.tracks.splice(insert_at..insert_at, copies);
         self.selected = Some(new_id);
         Ok(new_id)
     }
 
+    /// Delete track `id` (a group with everything in it).
     pub fn delete_track(&mut self, id: u32) -> Result<(), TxError> {
-        let i = self.find_track_index(id).ok_or_else(|| TxError::Daw(format!("no track {id}")))?;
+        let span = groups::subtree(&self.tracks, id).ok_or_else(|| TxError::Daw(format!("no track {id}")))?;
         self.record_mutation(true, "delete_track", format!("track:{id}"), json!({ "id": id }))?;
-        self.tracks.remove(i);
+        let gone: Vec<u32> = self.tracks.drain(span.clone()).map(|t| t.id).collect();
+        for &id in &gone {
+            self.forget_track(id);
+        }
+        if self.selected.is_some_and(|s| gone.contains(&s)) {
+            self.selected = self.tracks.get(span.start).or_else(|| self.tracks.last()).map(|t| t.id);
+        }
+        Ok(())
+    }
+
+    /// Remove what names track `id`: instrument inputs, sends and send automation.
+    fn forget_track(&mut self, id: u32) {
         for t in &mut self.tracks {
             if t.plugin_input.is_some_and(|p| p.track == id) || t.parked_plugin_input.is_some_and(|p| p.input.track == id) {
                 t.disconnect_plugin_input();
@@ -330,10 +318,34 @@ impl<'a> SessionTx<'a> {
                 t.lanes.retain(|p| *p != send);
             }
         }
-        if self.selected == Some(id) {
-            self.selected = self.tracks.get(i).or_else(|| self.tracks.last()).map(|t| t.id);
+    }
+
+    /// Put `ids` into a new group track at the first of them (see `session::groups::group`).
+    pub fn group_tracks(&mut self, ids: &[u32]) -> Result<u32, TxError> {
+        for &id in ids {
+            self.find_track_index(id).ok_or_else(|| TxError::Daw(format!("no track {id}")))?;
         }
-        Ok(())
+        let gid = self.next;
+        let mut planned = self.tracks.clone().into_vec();
+        groups::group(&mut planned, ids, Track::new(gid, Kind::Group, "Group".into())).map_err(TxError::Daw)?;
+        self.record_mutation(true, "group_tracks", format!("track:{gid}"), json!({ "id": gid, "tracks": ids }))?;
+        self.next += 1;
+        self.tracks = planned.into();
+        self.selected = Some(gid);
+        Ok(gid)
+    }
+
+    /// Dissolve group `id`; returns its children.
+    pub fn ungroup_tracks(&mut self, id: u32) -> Result<Vec<u32>, TxError> {
+        let mut planned = self.tracks.clone().into_vec();
+        let kids = groups::ungroup(&mut planned, id).map_err(TxError::Daw)?;
+        self.record_mutation(true, "ungroup_tracks", format!("track:{id}"), json!({ "id": id, "tracks": kids }))?;
+        self.tracks = planned.into();
+        self.forget_track(id);
+        if self.selected == Some(id) {
+            self.selected = kids.first().copied();
+        }
+        Ok(kids)
     }
 
     pub fn edit_track(&mut self, id: u32, op: &'static str, detail: Value, f: impl FnOnce(&mut Track)) -> Result<(), TxError> {
@@ -344,6 +356,9 @@ impl<'a> SessionTx<'a> {
         if t.parked_plugin_input.is_some() {
             t.arm = false;
             t.monitor = Monitor::Off;
+        }
+        if t.is_group() {
+            t.arm = false;
         }
         t.volume_db = t.volume_db.clamp(-70.0, 6.0);
         t.pan = t.pan.clamp(-1.0, 1.0);
