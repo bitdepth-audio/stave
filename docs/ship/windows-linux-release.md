@@ -1,8 +1,7 @@
 # Bloom for Windows and Linux: the Gumroad product update
 
 The text below is for the update on the Bloom product page
-(https://ryanbahan.gumroad.com/l/bloom) and the email Gumroad sends to
-buyers. The files it names come from `.github/workflows/bloom-dist.yml`
+(https://shop.bitdepth.audio/products/bloom) and the store product update. The files it names come from `.github/workflows/bloom-dist.yml`
 (run by hand; its artifacts `bloom-windows` and `bloom-linux` hold them).
 Nothing here has been posted.
 

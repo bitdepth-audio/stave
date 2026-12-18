@@ -74,8 +74,8 @@ pub const fn takes_notes(kind: [u8; 4]) -> bool {
 }
 
 /// `info.au`, or codes derived from it: the manufacturer from the vendor
-/// (its first four letters and digits, the first a capital: "Ryan Bahan"
-/// is `Ryan`), the subtype from a hash of the id (stable forever, as the
+/// (its first four letters and digits, the first a capital: "Bitdepth Audio"
+/// is `Bitd`), the subtype from a hash of the id (stable forever, as the
 /// id is). Pin them with `Info::au` before shipping: two vendors whose
 /// names start alike derive the same manufacturer.
 pub const fn codes(info: &Info) -> AuCodes {
@@ -331,9 +331,9 @@ mod tests {
     use super::*;
 
     const TILT: Info = Info {
-        id: "com.ryanbahan.stave.tilt",
+        id: "audio.bitdepth.stave.tilt",
         name: "Stave Tilt",
-        vendor: "Ryan Bahan",
+        vendor: "Bitdepth Audio",
         features: &[Feature::AudioEffect, Feature::Eq],
         ..Info::EFFECT
     };
@@ -354,10 +354,10 @@ mod tests {
     #[test]
     fn derived_codes_are_readable_stable_and_never_apple_reserved() {
         let c = codes(&TILT);
-        assert_eq!(&c.manufacturer, b"Ryan");
+        assert_eq!(&c.manufacturer, b"Bitd");
         // Pinned: the derivation is an identity every shipped plugin
         // that never set `Info::au` depends on.
-        assert_eq!(&c.subtype, &derived_subtype("com.ryanbahan.stave.tilt"));
+        assert_eq!(&c.subtype, &derived_subtype("audio.bitdepth.stave.tilt"));
         assert_eq!(codes(&TILT), codes(&TILT));
         assert!(c
             .subtype
@@ -402,8 +402,8 @@ mod tests {
         for want in [
             "<key>type</key><string>aufx</string>".to_string(),
             format!("<key>subtype</key><string>{sub}</string>"),
-            "<key>manufacturer</key><string>Ryan</string>".into(),
-            "<key>name</key><string>Ryan Bahan: Stave Tilt</string>".into(),
+            "<key>manufacturer</key><string>Bitd</string>".into(),
+            "<key>name</key><string>Bitdepth Audio: Stave Tilt</string>".into(),
             "<key>description</key><string>Tips &lt;lows&gt; &amp; highs</string>".into(),
             "<key>version</key><integer>1024</integer>".into(),
             "<key>factoryFunction</key><string>StaveAUFactory</string>".into(),

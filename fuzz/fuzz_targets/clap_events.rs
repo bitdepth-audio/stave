@@ -159,7 +159,7 @@ fuzz_target!(|bytes: &[u8]| {
         let plugin = ((*factory).create_plugin.unwrap())(
             factory,
             ptr::null(),
-            c"com.ryanbahan.stave.tilt".as_ptr(),
+            c"audio.bitdepth.stave.tilt".as_ptr(),
         );
         assert!(!plugin.is_null());
         assert!(((*plugin).init.unwrap())(plugin));

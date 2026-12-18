@@ -146,7 +146,7 @@ its identity, readable with [`stave::identity`](stave::identity):
 use stave_tilt_vst3::Tilt;
 
 let id = stave::identity::<Tilt>();
-assert_eq!(id.clap, "com.ryanbahan.stave.tilt");
+assert_eq!(id.clap, "audio.bitdepth.stave.tilt");
 // The VST3 class ids are derived from the same id, and differ.
 assert_ne!(id.vst3_component, id.vst3_controller);
 ```

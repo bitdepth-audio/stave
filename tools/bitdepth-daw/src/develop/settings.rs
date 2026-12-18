@@ -67,10 +67,13 @@ impl DevelopSettings {
         if let Some(d) = &self.framework {
             return d.clone();
         }
-        // This crate sits at tools/bitdepth-daw in the framework checkout.
-        let built_from = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-        if built_from.join("scripts/offload.sh").is_file() {
-            return built_from.canonicalize().unwrap_or(built_from);
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            // This crate sits at tools/bitdepth-daw in the framework checkout.
+            let built_from = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+            if built_from.join("scripts/offload.sh").is_file() {
+                return built_from.canonicalize().unwrap_or(built_from);
+            }
         }
         crate::projects::home().join("projects/stave")
     }
