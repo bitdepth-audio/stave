@@ -443,6 +443,20 @@ fn views_lay_out_without_text_collisions_at_every_size() {
             all.extend(faults(&f, bar_screen).into_iter().map(|e| format!("topbar {w}: {e}")));
         }
     }
+    let empty_st = test_shared(Vec::new());
+    let empty_s = snapshot(&empty_st);
+    let keys = mac_keys();
+    for (w, h) in [(1920.0, 1080.0), (1440.0, 900.0), (1180.0, 700.0), (960.0, 560.0), (820.0, 480.0), (820.0, 260.0), (960.0, 200.0)] {
+        let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(w, h));
+        let ctx = egui::Context::default();
+        let mut room_arrange = Arrange::default();
+        let rcx = arrange::Ctx { rec_db: -60.0, input_peak: 0.0, draw_mode: false, follow: true, meters: &[], keys: &keys };
+        let mut rf = None;
+        for t in [1.0, 1.1] {
+            rf = Some(frame(&ctx, [w, h], t, Vec::new(), |ui| { room_arrange.show(ui, &empty_s, &empty_st, &rcx); }));
+        }
+        all.extend(faults(&rf.unwrap(), screen).into_iter().map(|e| format!("empty room {w}x{h}: {e}")));
+    }
     all.sort();
     all.dedup();
     assert!(all.is_empty(), "{} layout faults:\n{}", all.len(), all.join("\n"));

@@ -20,6 +20,7 @@ const BASS_TRAP: Color32 = Color32::from_rgb(14, 18, 28);
 const TRIM: Color32 = Color32::from_rgb(31, 40, 58);
 
 pub fn build_room(scene: &mut Scene3D, empty: bool, time_sec: f64) {
+    scene.begin_stage();
     let w = ROOM_HALF_W;
     let zb = ROOM_Z_BACK;
     let zf = ROOM_Z_FRONT;
@@ -219,11 +220,12 @@ pub fn build_room(scene: &mut Scene3D, empty: bool, time_sec: f64) {
         0.85,
     );
 
-    // 7. Empty-room breathing floor beacon when no instruments/tracks are in the room.
+    // 7. Empty-room floor beacon when no instruments/tracks are in the room.
     if empty {
-        let pulse = 0.5 + 0.5 * (time_sec as f32 * 2.2).sin();
-        let ring_r = 0.72 + 0.08 * pulse;
-        let ring_alpha = (95.0 + 75.0 * pulse) as u8;
+        scene.begin_floor();
+        let pulse = 0.5 + 0.5 * (time_sec as f32 * 0.8).sin();
+        let ring_r = 0.76;
+        let ring_alpha = (90.0 + 30.0 * pulse) as u8;
         let c = Color32::from_rgba_unmultiplied(TEAL.r(), TEAL.g(), TEAL.b(), ring_alpha);
         scene.add_ring(Vec3::new(0.0, 0.022, -0.3), ring_r, 32, 1.6, c);
         let inner = Color32::from_rgba_unmultiplied(TEAL.r(), TEAL.g(), TEAL.b(), 55);

@@ -99,7 +99,7 @@ impl Arrange {
             .show(ctx, |ui| {
                 egui::Frame::none()
                     .fill(Color32::from_rgba_unmultiplied(PANEL.r(), PANEL.g(), PANEL.b(), 230))
-                    .stroke(Stroke::new(1.0, LINE))
+                    .stroke(Stroke::new(1.0_f32, LINE))
                     .rounding(Rounding::same(4.0))
                     .inner_margin(egui::Margin::symmetric(3.0, 2.0))
                     .show(ui, |ui| {

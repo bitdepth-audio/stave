@@ -7,9 +7,11 @@ pub mod render;
 pub mod stage;
 
 use std::collections::{HashMap, HashSet};
+use std::hash::{Hash, Hasher};
 
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, RichText, Rounding, Sense, Stroke, Vec2};
 
+use crate::automation::{self, Param};
 use crate::keys::{Command, Keymap};
 use crate::session::{Kind, Track};
 use crate::studio::{self, Installed, Shared, Snapshot};
@@ -19,8 +21,16 @@ use math::{Camera, clamp_floor, pan_to_x, spread_floor_slot, volume_to_z, x_to_p
 use render::Scene3D;
 
 #[derive(Clone, Copy, Debug)]
+struct CustomPos {
+    x: f32,
+    z: f32,
+    pan: f32,
+}
+
+#[derive(Clone, Copy, Debug)]
 struct RoomHit {
     track_id: u32,
+    track_idx: usize,
     rect: Rect,
     anchor_top: Option<Pos2>,
     depth: f32,
@@ -39,8 +49,14 @@ pub struct RoomView {
     scene: Scene3D,
     area: Option<Rect>,
     hits: Vec<RoomHit>,
-    /// User-dragged floor positions (x, z) by track id.
-    custom_pos: HashMap<u32, (f32, f32)>,
+    /// User-dragged floor positions (x, z, last pan) by track id.
+    custom_pos: HashMap<u32, CustomPos>,
+    /// Cached resolved floor slots for every track in snapshot order.
+    pos_cache: Vec<(u32, (f32, f32))>,
+    pos_sig: u64,
+    pos_dirty: bool,
+    /// Last opened project folder so switching projects resets room state cleanly.
+    last_folder: Option<String>,
     /// Spawn-in animation progress 0..1 per track id.
     spawn: HashMap<u32, f32>,
     /// Smoothed visual meter level 0..1 per track id.
@@ -84,19 +100,44 @@ impl RoomView {
         Some(RoomDrop { track: None, pan })
     }
 
-    fn resolve_positions(&mut self, tracks: &[Track]) -> Vec<(u32, (f32, f32))> {
+    /// Move an instrument on the 3D room floor and coalesce pan edits into one undo gesture.
+    pub(crate) fn set_track_floor_pos(&mut self, st: &Shared, id: u32, x: f32, z: f32) {
+        let (nx, nz) = clamp_floor(x, z);
+        let pan = x_to_pan(nx);
+        self.custom_pos.insert(id, CustomPos { x: nx, z: nz, pan });
+        self.pos_dirty = true;
+        let _ = studio::set_param(st, id, Param::Pan, automation::pan_norm(pan));
+    }
+
+    fn resolve_positions(&mut self, tracks: &[Track]) {
+        let sig = tracks_signature(tracks);
+        if !self.pos_dirty && sig == self.pos_sig && self.pos_cache.len() == tracks.len() {
+            return;
+        }
+
         let alive: HashSet<u32> = tracks.iter().map(|t| t.id).collect();
         self.custom_pos.retain(|id, _| alive.contains(id));
 
+        // Sync external Mixer/Undo pan edits back into custom floor X coordinates.
+        for t in tracks {
+            if let Some(cp) = self.custom_pos.get_mut(&t.id) {
+                if (t.pan - cp.pan).abs() > 1e-3 {
+                    cp.x = pan_to_x(t.pan);
+                    cp.pan = t.pan;
+                }
+            }
+        }
+
         let mut occupied: Vec<(f32, f32)> = tracks
             .iter()
-            .filter_map(|t| self.custom_pos.get(&t.id).copied())
+            .filter_map(|t| self.custom_pos.get(&t.id).map(|cp| (cp.x, cp.z)))
             .collect();
 
-        let mut out = Vec::with_capacity(tracks.len());
+        self.pos_cache.clear();
+        self.pos_cache.reserve(tracks.len());
         for (idx, t) in tracks.iter().enumerate() {
-            let pos = if let Some(&p) = self.custom_pos.get(&t.id) {
-                p
+            let pos = if let Some(cp) = self.custom_pos.get(&t.id) {
+                (cp.x, cp.z)
             } else {
                 let pref_x = pan_to_x(t.pan);
                 let pref_z = volume_to_z(t.volume_db);
@@ -104,9 +145,10 @@ impl RoomView {
                 occupied.push(p);
                 p
             };
-            out.push((t.id, pos));
+            self.pos_cache.push((t.id, pos));
         }
-        out
+        self.pos_sig = sig;
+        self.pos_dirty = false;
     }
 
     pub fn show(
@@ -117,6 +159,21 @@ impl RoomView {
         meters: &[(u32, f32)],
         keys: &Keymap,
     ) -> (Option<Command>, Option<String>) {
+        if self.last_folder.as_deref() != Some(s.folder.as_str()) {
+            self.custom_pos.clear();
+            self.seen_tracks.clear();
+            self.spawn.clear();
+            self.meters_smooth.clear();
+            self.pos_cache.clear();
+            self.dragging_track = None;
+            self.context_track = None;
+            self.hovered_track = None;
+            self.add_menu_open = false;
+            self.initialized = false;
+            self.pos_dirty = true;
+            self.last_folder = Some(s.folder.clone());
+        }
+
         let full = ui.max_rect();
         self.area = Some(full);
         let dt = ui.input(|i| i.unstable_dt).clamp(0.001, 0.1);
@@ -178,7 +235,7 @@ impl RoomView {
 
         // Mouse interactions on the 3D canvas.
         if resp.hovered() {
-            let scroll_y = ui.input(|i| i.raw_scroll_delta.y + i.zoom_delta().ln() * 140.0);
+            let scroll_y = ui.input(|i| i.raw_scroll_delta.y + i.zoom_delta().max(0.01).ln() * 140.0);
             if scroll_y.abs() > 0.01 {
                 self.cam.reset_goal = None;
                 self.cam.distance = (self.cam.distance - scroll_y * 0.012).clamp(5.2, 16.5);
@@ -216,10 +273,7 @@ impl RoomView {
         if resp.dragged_by(egui::PointerButton::Primary) {
             if let Some(id) = self.dragging_track {
                 if let Some(p) = pointer.and_then(|pt| self.cam.ray_to_floor(pt, full, 0.0)) {
-                    let (nx, nz) = clamp_floor(p.x, p.z);
-                    self.custom_pos.insert(id, (nx, nz));
-                    let pan = x_to_pan(nx);
-                    let _ = studio::edit_track(st, id, |t| t.pan = pan);
+                    self.set_track_floor_pos(st, id, p.x, p.z);
                 }
             } else {
                 let d = resp.drag_delta();
@@ -281,12 +335,14 @@ impl RoomView {
         });
 
         // Build & paint the 3D studio room + all instruments.
-        let positions = self.resolve_positions(&s.tracks);
+        self.resolve_positions(&s.tracks);
         self.scene.clear();
         stage::build_room(&mut self.scene, s.tracks.is_empty(), time_sec);
 
+        let basis = self.cam.basis(full);
         let mut next_hits = Vec::with_capacity(s.tracks.len());
-        for (track, &(_, (x, z))) in s.tracks.iter().zip(positions.iter()) {
+        for (idx, track) in s.tracks.iter().enumerate() {
+            let (_, (x, z)) = self.pos_cache[idx];
             let sp = self.spawn.get(&track.id).copied().unwrap_or(1.0);
             // Smooth ease-out-back pop-in curve
             let scale = if sp >= 1.0 {
@@ -300,8 +356,7 @@ impl RoomView {
             let hovered = self.hovered_track == Some(track.id);
             let vis = draw_instrument(
                 &mut self.scene,
-                &self.cam,
-                full,
+                &basis,
                 track,
                 x,
                 z,
@@ -314,6 +369,7 @@ impl RoomView {
             if let Some(hr) = vis.hit_rect {
                 next_hits.push(RoomHit {
                     track_id: track.id,
+                    track_idx: idx,
                     rect: hr,
                     anchor_top: vis.anchor_top,
                     depth: vis.depth,
@@ -329,88 +385,96 @@ impl RoomView {
 
         // Paint crisp floating labels over instruments (selected/hovered prioritized; zero text overlap).
         let show_all_labels = s.tracks.len() <= 24;
-        let safe_bounds = canvas_rect.shrink(4.0);
-        let mut label_order: Vec<usize> = (0..next_hits.len()).collect();
-        label_order.sort_by_key(|&idx| {
-            let tid = next_hits[idx].track_id;
-            let prio = if s.selected == Some(tid) {
-                0
-            } else if self.hovered_track == Some(tid) {
-                1
-            } else {
-                2
-            };
-            (prio, idx)
-        });
-        let mut placed_labels: Vec<Rect> = Vec::new();
-        for idx in label_order {
-            let h = &next_hits[idx];
-            let Some(pos) = h.anchor_top else { continue };
-            if !safe_bounds.contains(pos) {
-                continue;
-            }
-            let Some(track) = s.tracks.iter().find(|t| t.id == h.track_id) else {
-                continue;
-            };
-            let selected = s.selected == Some(track.id);
-            let hovered = self.hovered_track == Some(track.id);
-            let active = self.meters_smooth.get(&track.id).copied().unwrap_or(0.0) > 0.08;
-            if !show_all_labels && !selected && !hovered && !active {
-                continue;
-            }
-            let dev = primary_device_name(track).filter(|d| !d.eq_ignore_ascii_case(&track.name));
-            let raw_label = match dev {
-                Some(d) => format!("{} · {}", track.name, d),
-                None => track.name.clone(),
-            };
-            let label = truncate_chars(&raw_label, if selected || hovered { 32 } else { 20 });
-            let font = FontId::proportional(if selected || hovered { 11.5 } else { 10.0 });
-            let galley = painter.layout_no_wrap(label, font, if selected || hovered { FG } else { DIM });
-            let pad = Vec2::new(7.0, 3.0);
-            let size = galley.size() + pad * 2.0;
-            if size.x > safe_bounds.width() || size.y > safe_bounds.height() {
-                continue;
-            }
-            let mut center = pos - Vec2::new(0.0, 8.0);
-            let clamp_pill = |c: Pos2| -> Rect {
-                let half = size * 0.5;
-                let cx = c.x.clamp(safe_bounds.left() + half.x, safe_bounds.right() - half.x);
-                let cy = c.y.clamp(safe_bounds.top() + half.y, safe_bounds.bottom() - half.y);
-                Rect::from_center_size(Pos2::new(cx, cy), size)
-            };
-            let mut pill = clamp_pill(center);
-            let mut fits = !placed_labels.iter().any(|r| r.expand(2.0).intersects(pill));
-            for _ in 0..2 {
-                if fits {
-                    break;
+        let safe_bounds = Rect::from_min_max(
+            Pos2::new(canvas_rect.left() + 4.0, (canvas_rect.top() + 26.0).min(canvas_rect.bottom() - 4.0)),
+            Pos2::new(canvas_rect.right() - 4.0, canvas_rect.bottom() - 4.0),
+        );
+        if safe_bounds.width() > 20.0 && safe_bounds.height() > 16.0 {
+            let mut label_order: Vec<usize> = (0..next_hits.len()).collect();
+            label_order.sort_by_key(|&idx| {
+                let tid = next_hits[idx].track_id;
+                let prio = if s.selected == Some(tid) {
+                    0
+                } else if self.hovered_track == Some(tid) {
+                    1
+                } else {
+                    2
+                };
+                (prio, idx)
+            });
+            let mut placed_labels: Vec<Rect> = Vec::new();
+            for idx in label_order {
+                let h = &next_hits[idx];
+                let Some(pos) = h.anchor_top else { continue };
+                if !safe_bounds.contains(pos) {
+                    continue;
                 }
-                center.y -= size.y + 4.0;
-                pill = clamp_pill(center);
-                fits = !placed_labels.iter().any(|r| r.expand(2.0).intersects(pill));
+                let Some(track) = s.tracks.get(h.track_idx) else {
+                    continue;
+                };
+                let selected = s.selected == Some(track.id);
+                let hovered = self.hovered_track == Some(track.id);
+                let active = self.meters_smooth.get(&track.id).copied().unwrap_or(0.0) > 0.08;
+                if !show_all_labels && !selected && !hovered && !active {
+                    continue;
+                }
+                let dev = primary_device_name(track).filter(|d| !d.eq_ignore_ascii_case(&track.name));
+                let raw_label = match dev {
+                    Some(d) => format!("{} · {}", track.name, d),
+                    None => track.name.clone(),
+                };
+                let label = truncate_chars(&raw_label, if selected || hovered { 32 } else { 20 });
+                let font = FontId::proportional(if selected || hovered { 11.5 } else { 10.0 });
+                let galley = painter.layout_no_wrap(label, font, if selected || hovered { FG } else { DIM });
+                let pad = Vec2::new(7.0, 3.0);
+                let size = galley.size() + pad * 2.0;
+                if size.x > safe_bounds.width() || size.y > safe_bounds.height() {
+                    continue;
+                }
+                let mut center = pos - Vec2::new(0.0, 8.0);
+                let clamp_pill = |c: Pos2| -> Rect {
+                    let half = size * 0.5;
+                    let cx = c.x.clamp(safe_bounds.left() + half.x, safe_bounds.right() - half.x);
+                    let cy = c.y.clamp(safe_bounds.top() + half.y, safe_bounds.bottom() - half.y);
+                    Rect::from_center_size(Pos2::new(cx, cy), size)
+                };
+                let mut pill = clamp_pill(center);
+                let mut fits = !placed_labels.iter().any(|r| r.expand(2.0).intersects(pill));
+                for _ in 0..2 {
+                    if fits {
+                        break;
+                    }
+                    center.y -= size.y + 4.0;
+                    pill = clamp_pill(center);
+                    fits = !placed_labels.iter().any(|r| r.expand(2.0).intersects(pill));
+                }
+                if !fits {
+                    continue;
+                }
+                placed_labels.push(pill);
+                let bg = if selected {
+                    Color32::from_rgba_unmultiplied(16, 36, 46, 225)
+                } else {
+                    Color32::from_rgba_unmultiplied(12, 16, 25, if hovered { 225 } else { 175 })
+                };
+                let border = if selected {
+                    TEAL
+                } else if hovered {
+                    track_color(track)
+                } else {
+                    LINE
+                };
+                painter.rect(pill, Rounding::same(4.0), bg, Stroke::new(1.0_f32, border));
+                painter.galley(pill.min + pad, galley, FG);
             }
-            if !fits {
-                continue;
-            }
-            placed_labels.push(pill);
-            let bg = if selected {
-                Color32::from_rgba_unmultiplied(16, 36, 46, 225)
-            } else {
-                Color32::from_rgba_unmultiplied(12, 16, 25, if hovered { 225 } else { 175 })
-            };
-            let border = if selected {
-                TEAL
-            } else if hovered {
-                track_color(track)
-            } else {
-                LINE
-            };
-            painter.rect(pill, Rounding::same(4.0), bg, Stroke::new(1.0, border));
-            painter.galley(pill.min + pad, galley, FG);
         }
 
         // Empty-room welcoming prompt (when zero tracks exist in the session).
-        if s.tracks.is_empty() {
-            let center_hint = Pos2::new(full.center().x, full.bottom() - 84.0);
+        if s.tracks.is_empty() && canvas_rect.height() >= 48.0 {
+            let prompt_y = (canvas_rect.bottom() - 48.0)
+                .max(canvas_rect.top() + 34.0)
+                .min(canvas_rect.bottom() - 28.0);
+            let center_hint = Pos2::new(full.center().x, prompt_y);
             painter.text(
                 center_hint,
                 Align2::CENTER_CENTER,
@@ -418,13 +482,15 @@ impl RoomView {
                 FontId::proportional(14.0),
                 FG,
             );
-            painter.text(
-                center_hint + Vec2::new(0.0, 18.0),
-                Align2::CENTER_CENTER,
-                "Add an instrument below or drag any plugin from the Browser into the room",
-                FontId::proportional(11.0),
-                DIM,
-            );
+            if canvas_rect.height() >= 90.0 {
+                painter.text(
+                    center_hint + Vec2::new(0.0, 22.0),
+                    Align2::CENTER_CENTER,
+                    "Add an instrument below or drag any plugin from the Browser into the room",
+                    FontId::proportional(11.0),
+                    DIM,
+                );
+            }
         }
 
         self.hits = next_hits;
@@ -439,7 +505,7 @@ impl RoomView {
         );
         painter.line_segment(
             [Pos2::new(bar_rect.left(), bar_rect.top()), Pos2::new(bar_rect.right(), bar_rect.top())],
-            Stroke::new(1.0, LINE),
+            Stroke::new(1.0_f32, LINE),
         );
 
         let mut bar_ui = ui.child_ui(
@@ -466,7 +532,7 @@ impl RoomView {
                 .show(ui.ctx(), |ui| {
                     egui::Frame::popup(ui.style())
                         .fill(PANEL)
-                        .stroke(Stroke::new(1.0, LINE))
+                        .stroke(Stroke::new(1.0_f32, LINE))
                         .show(ui, |ui| {
                             ui.set_min_width(240.0);
                             ui.label(RichText::new("Add Instrument to Room").small().color(DIM));
@@ -507,11 +573,13 @@ impl RoomView {
                             }
                         });
                 });
-            if ui.input(|i| i.key_pressed(egui::Key::Escape))
-                || (ui.input(|i| i.pointer.any_click())
-                    && !area_resp.response.hovered()
-                    && !add_btn.hovered())
-            {
+            let click_outside = ui.input(|i| {
+                i.pointer.any_click()
+                    && i.pointer.latest_pos().is_some_and(|p| {
+                        !area_resp.response.rect.contains(p) && !add_btn.rect.contains(p)
+                    })
+            });
+            if ui.input(|i| i.key_pressed(egui::Key::Escape)) || click_outside {
                 self.add_menu_open = false;
             }
         }
@@ -558,14 +626,27 @@ impl RoomView {
             format!("{} objects in room", s.tracks.len())
         };
         right_ui.label(RichText::new(status).small().color(DIM));
-        if let Some(id) = self.hovered_track {
-            if let Some(h) = self.hits.iter().find(|h| h.track_id == id) {
-                right_ui.label(RichText::new(format!("· {}", h.archetype.label())).small().color(TEAL));
+        if bar_rect.width() >= 680.0 {
+            if let Some(id) = self.hovered_track {
+                if let Some(h) = self.hits.iter().find(|h| h.track_id == id) {
+                    right_ui.label(RichText::new(format!("· {}", h.archetype.label())).small().color(TEAL));
+                }
             }
         }
 
         (fired, failed)
     }
+}
+
+fn tracks_signature(tracks: &[Track]) -> u64 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    tracks.len().hash(&mut h);
+    for t in tracks {
+        t.id.hash(&mut h);
+        t.pan.to_bits().hash(&mut h);
+        t.volume_db.to_bits().hash(&mut h);
+    }
+    h.finish()
 }
 
 fn truncate_chars(s: &str, max: usize) -> String {
@@ -644,5 +725,112 @@ mod tests {
         // Drop onto an existing instrument targets that track.
         let drop_on_first = room.drop_at(room.hits[0].rect.center()).unwrap();
         assert_eq!(drop_on_first.track.map(|(id, _)| id), Some(1));
+    }
+
+    #[test]
+    fn floor_drag_coalesces_undo_and_external_pan_syncs_position() {
+        let st = test_shared(vec![Track::new(1, Kind::Midi, "Keys".into())]);
+        let mut room = RoomView::default();
+
+        // Repeated floor-drag frames coalesce into one undo step.
+        room.set_track_floor_pos(&st, 1, -1.5, 1.2);
+        room.set_track_floor_pos(&st, 1, 2.2, 1.2);
+        room.set_track_floor_pos(&st, 1, 2.6, 1.4);
+
+        let s_after_drag = snapshot(&st);
+        assert_eq!(s_after_drag.can_undo, Some("Change parameter"));
+        assert!((s_after_drag.tracks[0].pan - x_to_pan(2.6)).abs() < 1e-4);
+
+        // One undo reverts the whole floor drag.
+        studio::undo(&st);
+        let s_undone = snapshot(&st);
+        assert!((s_undone.tracks[0].pan - 0.0).abs() < 1e-4);
+
+        // Resolve positions syncs custom X when external pan changes, while keeping custom Z.
+        room.resolve_positions(&s_undone.tracks);
+        assert!((room.pos_cache[0].1.0 - pan_to_x(0.0)).abs() < 1e-4);
+        assert!((room.pos_cache[0].1.1 - 1.4).abs() < 1e-4);
+
+        let _ = studio::set_param(&st, 1, Param::Pan, automation::pan_norm(-0.75));
+        let s_ext = snapshot(&st);
+        room.resolve_positions(&s_ext.tracks);
+        assert!((room.pos_cache[0].1.0 - pan_to_x(-0.75)).abs() < 1e-4);
+        assert!((room.pos_cache[0].1.1 - 1.4).abs() < 1e-4);
+    }
+
+    #[test]
+    fn switching_projects_resets_custom_positions_and_spawn_state() {
+        let st = test_shared(vec![Track::new(1, Kind::Audio, "Gtr".into())]);
+        let ctx = egui::Context::default();
+        let keys = Keymap::defaults();
+        let mut room = RoomView::default();
+
+        let mut s1 = snapshot(&st);
+        s1.folder = "/tmp/project-a".into();
+        let _ = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 600.0))),
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    room.show(ui, &s1, &st, &[], &keys);
+                });
+            },
+        );
+        room.set_track_floor_pos(&st, 1, 3.0, -2.0);
+        assert!(room.custom_pos.contains_key(&1));
+
+        // Open a second project (even with an overlapping track id 1): custom_pos clears & tracks start settled.
+        let mut s2 = snapshot(&st);
+        s2.folder = "/tmp/project-b".into();
+        let _ = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 600.0))),
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    room.show(ui, &s2, &st, &[], &keys);
+                });
+            },
+        );
+        assert!(room.custom_pos.is_empty());
+        assert_eq!(room.spawn.get(&1).copied(), Some(1.0));
+        assert!(!room.is_animating());
+    }
+
+    #[test]
+    fn large_session_caches_positions_and_populates_hits() {
+        let tracks: Vec<Track> = (1..=167)
+            .map(|i| {
+                let mut t = Track::new(i, Kind::Audio, format!("Track {i}"));
+                t.pan = ((i as f32 / 83.5) - 1.0).clamp(-1.0, 1.0);
+                t
+            })
+            .collect();
+        let st = test_shared(tracks);
+        let s = snapshot(&st);
+        let ctx = egui::Context::default();
+        let keys = Keymap::defaults();
+        let mut room = RoomView::default();
+
+        for time in [1.0, 1.1] {
+            let _ = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 720.0))),
+                    time: Some(time),
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        room.show(ui, &s, &st, &[], &keys);
+                    });
+                },
+            );
+        }
+        assert_eq!(room.pos_cache.len(), 167);
+        assert_eq!(room.hits.len(), 167);
+        assert!(!room.pos_dirty);
     }
 }

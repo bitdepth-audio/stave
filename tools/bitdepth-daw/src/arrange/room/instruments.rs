@@ -2,7 +2,7 @@
 
 use eframe::egui::{Color32, Pos2, Rect};
 
-use super::math::{Camera, Vec3};
+use super::math::{CameraBasis, Vec3};
 use super::render::Scene3D;
 use crate::session::{Kind, Track};
 use crate::theme::{AMBER, FG, LINE, RAISE, RED, ROSE, TEAL, VIOLET, track_color};
@@ -169,8 +169,7 @@ fn boost_glow(c: Color32, meter: f32) -> Color32 {
 #[allow(clippy::too_many_arguments)]
 pub fn draw_instrument(
     scene: &mut Scene3D,
-    cam: &Camera,
-    rect: Rect,
+    basis: &CameraBasis,
     track: &Track,
     x: f32,
     z: f32,
@@ -186,6 +185,8 @@ pub fn draw_instrument(
     let yaw = (-x * 0.10).clamp(-0.45, 0.45); // subtly face toward studio center
     let origin = Vec3::new(x, 0.0, z);
     let s = scale.clamp(0.05, 1.15);
+
+    scene.begin_floor();
 
     // Contact shadow on floor.
     let shadow_r = arch.bounds_half().x.max(arch.bounds_half().z) * 1.15 * s;
@@ -240,6 +241,8 @@ pub fn draw_instrument(
     let trim = dim_if(LINE, track.mute);
     let bright = boost_glow(accent, glow);
 
+    scene.begin_object(Vec3::new(x, arch.bounds_half().y * s, z));
+
     match arch {
         Archetype::SynthKeys => {
             // X-stand legs
@@ -270,7 +273,7 @@ pub fn draw_instrument(
             scene.add_box(pt(-0.10, 0.44, 0.245), sz(0.33, 0.38, 0.01), yaw, Color32::from_rgb(16, 20, 30), Some(trim), 0.0);
             // Dual visible speaker cones on front
             for (cx, cy) in [(-0.22_f32, 0.29_f32), (0.02_f32, 0.29_f32), (-0.22_f32, 0.59_f32), (0.02_f32, 0.59_f32)] {
-                scene.add_ring(pt(cx, cy, 0.258), 0.10 * s, 12, 1.3, dim_if(Color32::from_rgb(56, 68, 92), track.mute));
+                scene.add_front_ring(pt(cx, cy, 0.258), 0.10 * s, 14, yaw, 1.3, dim_if(Color32::from_rgb(56, 68, 92), track.mute));
             }
             // Amp head on top
             scene.add_box(pt(-0.10, 1.00, 0.0), sz(0.35, 0.13, 0.20), yaw, dark_metal, Some(trim), 0.06);
@@ -286,7 +289,7 @@ pub fn draw_instrument(
             scene.add_box(pt(0.0, 0.54, 0.0), sz(0.38, 0.54, 0.26), yaw, chassis, Some(trim), 0.04);
             scene.add_box(pt(0.0, 0.54, 0.265), sz(0.33, 0.47, 0.01), yaw, Color32::from_rgb(15, 19, 28), Some(trim), 0.0);
             for cy in [0.34_f32, 0.74_f32] {
-                scene.add_ring(pt(0.0, cy, 0.278), 0.15 * s, 16, 1.8, bright);
+                scene.add_front_ring(pt(0.0, cy, 0.278), 0.15 * s, 16, yaw, 1.8, bright);
             }
             scene.add_box(pt(0.0, 1.20, 0.0), sz(0.34, 0.12, 0.22), yaw, dark_metal, Some(trim), 0.06);
             scene.add_box(pt(0.0, 1.20, 0.225), sz(0.28, 0.04, 0.008), yaw, bright, None, 0.45 + glow * 0.55);
@@ -294,8 +297,18 @@ pub fn draw_instrument(
         Archetype::DrumKit => {
             let shell = dim_if(Color32::from_rgb(42, 54, 78), track.mute);
             let brass = dim_if(AMBER, track.mute);
-            // Kick drum shell
-            scene.add_cylinder(pt(0.0, 0.02, -0.05), 0.34 * s, 0.34 * s, 0.46 * s, 16, yaw, shell, Some(bright), 0.08 + glow * 0.25);
+            // Kick drum shell (horizontal along Z)
+            scene.add_barrel_z(
+                pt(0.0, 0.35, -0.05),
+                0.34 * s,
+                0.44 * s,
+                16,
+                yaw,
+                shell,
+                dim_if(Color32::from_rgb(210, 216, 228), track.mute),
+                Some(bright),
+                0.08 + glow * 0.25,
+            );
             // Snare drum on stand (left-front)
             scene.add_line(pt(-0.44, 0.0, 0.20), pt(-0.44, 0.60, 0.20), 2.0, dark_metal);
             scene.add_cylinder(pt(-0.44, 0.56, 0.20), 0.19 * s, 0.19 * s, 0.13 * s, 12, yaw, accent, Some(FG), 0.14 + glow * 0.35);
@@ -346,7 +359,6 @@ pub fn draw_instrument(
     }
 
     // Compute projected 2D hit box & anchor top.
-    let basis = cam.basis(rect);
     let b = arch.bounds_half().scale(s);
     let center = Vec3::new(x, b.y, z);
     let corners = [
@@ -391,6 +403,7 @@ pub fn draw_instrument(
 
 /// Draw a glowing floor placement target ring when dragging a plugin/sample into the room.
 pub fn draw_floor_target(scene: &mut Scene3D, x: f32, z: f32, time_sec: f64) {
+    scene.begin_floor();
     let pulse = 0.5 + 0.5 * (time_sec as f32 * 5.0).sin();
     let r = 0.55 + 0.08 * pulse;
     let c = Color32::from_rgba_unmultiplied(TEAL.r(), TEAL.g(), TEAL.b(), (130.0 + 95.0 * pulse) as u8);
