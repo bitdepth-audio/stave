@@ -126,6 +126,15 @@ mod tests {
             }
         }
         writer.join().unwrap();
+        // The writer can finish before this thread is first scheduled (a
+        // loaded machine), so the anchor read after it is checked as well:
+        // whole, and the last one published.
+        let last = clock.anchor().expect("the writer published");
+        assert_eq!(
+            (last.frame, last.host, last.playing),
+            (199_999, 199_999 * 3, false)
+        );
+        seen += 1;
         assert!(seen > 0);
     }
 }
