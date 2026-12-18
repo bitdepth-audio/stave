@@ -5,7 +5,7 @@ transparent host for analysing them. No JUCE, no `nih-plug`, no C or C++
 SDKs: the ABIs are written by hand, and testing, measurement and
 observability are built into every layer.
 
-**Documentation: <https://stave-dsp.github.io/stave/>** — getting started,
+**Documentation: <https://bitdepth-audio.github.io/stave/>** — getting started,
 tutorials, concepts, how-tos, the part catalogue, and the API of every
 crate. The site is built from this repository on every push to `main`:
 its articles are doctests of the `stave-guide` crate, its reference pages
@@ -30,7 +30,7 @@ are generated from the code, and nothing on it is written twice.
   MIDI, and where stave stands against JUCE.
 
 The plugins built on Stave live in
-[stave-plugins](https://github.com/stave-dsp/stave-plugins).
+[stave-plugins](https://github.com/bitdepth-audio/stave-plugins).
 
 ## Quick start
 
@@ -51,7 +51,7 @@ The repository holds code under two licences:
   the examples and the stave tools, and `crates/bitdepth-editor` (the
   plugin-editor embedding that `stave-play` also uses). Plugins built on
   the framework, including those in
-  [stave-plugins](https://github.com/stave-dsp/stave-plugins), stay MIT.
+  [stave-plugins](https://github.com/bitdepth-audio/stave-plugins), stay MIT.
 - **GPLv3 or later** ([tools/bitdepth-daw/LICENSE](tools/bitdepth-daw/LICENSE)):
   Bloom, the DAW. That is `tools/bitdepth-daw`, `tools/bloom-mcp`,
   `tools/bitdepth-capture-cli` and the engine crates `bitdepth-engine`,
