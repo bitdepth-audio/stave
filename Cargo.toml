@@ -66,7 +66,7 @@ members = [
 version = "0.5.0"
 edition = "2021"
 license = "MIT"
-authors = ["Ryan Bahan <ryan@ryanbahan.com>"]
+authors = ["Bitdepth Audio <info@bitdepth.audio>"]
 repository = "https://github.com/stave-dsp/stave"
 # 1.81: a panic reaching an `extern "C"` boundary aborts instead of
 # being undefined behaviour (the wrappers also catch every one first).

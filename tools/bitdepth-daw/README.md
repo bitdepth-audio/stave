@@ -122,8 +122,8 @@ Any other VST3 or CLAP plugin installed on the Mac works the same way.
 Signed and notarized builds of Bloom, with the Bitdepth plugins inside
 and in-app updates, are at [bitdepth.audio](https://bitdepth.audio).
 
-- Buy Bloom: <https://ryanbahan.gumroad.com/l/bloom>
-- Sponsor development: <https://ryanbahan.gumroad.com/l/vtnywl>
+- Buy Bloom: <https://shop.bitdepth.audio/products/bloom>
+- Bitdepth Audio: <https://bitdepth.audio>
 
 ## License
 

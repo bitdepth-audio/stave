@@ -31,8 +31,8 @@ lane — by its identity, so a shipped plugin's identity never changes.
   `aumf` for an effect that takes notes (`Feature::NoteEffect`), `aufx`
   for any other effect. Subtype and manufacturer come from
   [`Info::au`](stave::Info::au), or are derived when it is `None`: the
-  manufacturer from the vendor's first four letters (`Ryan` for "Ryan
-  Bahan"), the subtype from a hash of the id. Pin them before shipping
+  manufacturer from the vendor's first four letters (`Bitd` for "Bitdepth
+  Audio"), the subtype from a hash of the id. Pin them before shipping
   — two vendors whose names start alike derive the same manufacturer,
   and Apple reserves all-lowercase manufacturer codes:
 
@@ -78,7 +78,7 @@ on macOS (the `validators` and `validators (auval)` jobs) and VST3 and
 CLAP on Linux and Windows. For one Audio Unit by hand:
 
 ```sh
-auval -v aufx 2br5 Ryan    # type subtype manufacturer: stave::identity, or the Info.plist
+auval -v aufx 2br5 Bitd    # type subtype manufacturer: stave::identity, or the Info.plist
 ```
 
 `stave-bench build/StaveTilt.component --validate` loads that bundle's
@@ -127,11 +127,11 @@ GarageBand is a real Audio Unit host on every Mac. After
 
 1. Open GarageBand, make an empty project with a **Software Instrument**
    track. In the track's Smart Controls (`B`), open the **Plug-ins**
-   section; on the instrument slot choose **AU Instruments → Ryan Bahan
+   section; on the instrument slot choose **AU Instruments → Bitdepth Audio
    → Stave Pluck**. Play notes (Musical Typing, `⌘K`): each sounds, and
    stops ringing soon after its key is released.
 2. On an empty plug-in slot of the same track choose **Audio Units →
-   Ryan Bahan → Stave Tilt**. Its face opens in a window: turn Tilt to
+   Bitdepth Audio → Stave Tilt**. Its face opens in a window: turn Tilt to
    +6 dB and the sound brightens; click the bypass footswitch and it
    returns.
 3. Show the track's automation (`A`), pick Stave Tilt's **Tilt**, draw

@@ -55,9 +55,9 @@ pub struct Tilt {
 
 impl Plugin for Tilt {
     const INFO: Info = Info {
-        id: "com.ryanbahan.stave.tilt",
+        id: "audio.bitdepth.stave.tilt",
         name: "Stave Tilt",
-        vendor: "Ryan Bahan",
+        vendor: "Bitdepth Audio",
         url: "https://github.com/stave-dsp/stave",
         features: &[Feature::AudioEffect, Feature::Eq, Feature::Stereo],
         ..Info::EFFECT

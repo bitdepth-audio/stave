@@ -1,7 +1,7 @@
 # Shared by the bundle/install scripts — source, don't run.
 #
 #   STAVE_BUNDLE_VENDOR   reverse-DNS prefix for CFBundleIdentifier
-#                         (default com.ryanbahan.stave; set your own)
+#                         (default audio.bitdepth.stave; set your own)
 #   STAVE_BUNDLE_VERSION  CFBundleVersion (default 0.0.1)
 #   STAVE_BUNDLE_BRAND    the bundle name's first word instead of the
 #                         crate's (see bundle_name)
@@ -15,7 +15,7 @@
 # layouts the VST3 SDK and clap.h name.
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-STAVE_BUNDLE_VENDOR="${STAVE_BUNDLE_VENDOR:-com.ryanbahan.stave}"
+STAVE_BUNDLE_VENDOR="${STAVE_BUNDLE_VENDOR:-audio.bitdepth.stave}"
 STAVE_BUNDLE_VERSION="${STAVE_BUNDLE_VERSION:-0.0.1}"
 
 case "$(uname -s)" in

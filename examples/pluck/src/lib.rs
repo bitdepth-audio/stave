@@ -123,9 +123,9 @@ pub struct Pluck {
 
 impl Plugin for Pluck {
     const INFO: Info = Info {
-        id: "com.ryanbahan.stave.pluck",
+        id: "audio.bitdepth.stave.pluck",
         name: "Stave Pluck",
-        vendor: "Ryan Bahan",
+        vendor: "Bitdepth Audio",
         url: "https://github.com/stave-dsp/stave",
         features: &[Feature::Instrument, Feature::Synthesizer, Feature::Stereo],
         ..Info::INSTRUMENT

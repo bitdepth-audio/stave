@@ -133,7 +133,7 @@ bundle that AudioToolbox registers.
   `au`; `scripts/bundle-au.sh` (the entry from the binary's
   `__DATA,__stave_au`), `install.sh`, `bundle-all.sh`,
   `validate-formats.sh au`. `auval -v` SUCCEEDED for Tilt (`aufx 2br5
-  Ryan`) and the new instrument example Pluck (`aumu 2ran Ryan`) in CI's
+  Bitd`) and the new instrument example Pluck (`aumu 2ran Bitd`) in CI's
   `validators (auval)` job, which also runs `stave-bench <bundle>
   --validate` on each `.component` (0 failures). stave-host's AU backend
   gained instruments (`MusicDeviceMIDIEvent`), `ClassInfo` state,

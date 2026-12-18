@@ -43,7 +43,7 @@ installed:
    holds `Contents/<arch>-win/StaveTilt.vst3` and the `.clap` is the DLL.
    On macOS there is also `build/StaveTilt.component`, the Audio Unit
    (see [Plugin formats](crate::howto::formats)).
-   The bundle identifier is `com.ryanbahan.stave.tilt.vst3` (and
+   The bundle identifier is `audio.bitdepth.stave.tilt.vst3` (and
    `.clap`, `.component`); set `STAVE_BUNDLE_VENDOR` to use your own prefix and
    `STAVE_BUNDLE_VERSION` for the bundle version (default `0.0.1`).
 3. **Validate.** Steinberg's validator must report its result and
@@ -81,7 +81,7 @@ cargo run --release -p stave-play -- build/StaveTilt.vst3
 
 `stave-play --help` lists its options (`--sample-rate`, `--block-size`,
 `--set NAME=VALUE`, and a headless `--screenshot PATH`). In a DAW, rescan
-plug-ins: Tilt appears as **Stave Tilt** by **Ryan Bahan**, an EQ, in
+plug-ins: Tilt appears as **Stave Tilt** by **Bitdepth Audio**, an EQ, in
 both its VST3 and its CLAP form.
 
 ## A tour of Tilt
@@ -102,9 +102,9 @@ saved session fails the build:
 use stave::prelude::*;
 use stave_tilt_vst3::Tilt;
 
-assert_eq!(Tilt::INFO.id, "com.ryanbahan.stave.tilt");
+assert_eq!(Tilt::INFO.id, "audio.bitdepth.stave.tilt");
 assert_eq!(Tilt::INFO.name, "Stave Tilt");
-assert_eq!(Tilt::INFO.vendor, "Ryan Bahan");
+assert_eq!(Tilt::INFO.vendor, "Bitdepth Audio");
 assert_eq!(Tilt::INFO.features, &[Feature::AudioEffect, Feature::Eq, Feature::Stereo]);
 assert_eq!(Tilt::LAYOUTS, &[Layout::STEREO]); // the default
 
