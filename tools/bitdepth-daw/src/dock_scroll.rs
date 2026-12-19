@@ -49,6 +49,7 @@ pub fn claims(x: f64, y_up: f64, dx: f64, dy: f64) -> bool {
     })
 }
 
+#[cfg(any(target_os = "macos", test))]
 fn add(dx: f32) {
     if let Ok(mut p) = PENDING.lock() {
         *p += dx;
