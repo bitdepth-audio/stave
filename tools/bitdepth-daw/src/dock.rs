@@ -69,6 +69,13 @@ pub struct Dock {
     jump: Option<f32>,
     /// What each shown face was given this frame, for `/api/ui`.
     report: Vec<serde_json::Value>,
+    /// Why faces are hidden this frame, for `/api/ui`.
+    hidden_because: Vec<&'static str>,
+    /// The row's scroll offset last frame, px.
+    scroll_x: f32,
+    /// Where the faces shown this frame are (window points), for
+    /// sideways scrolls over them (`dock_scroll`).
+    face_rects: Vec<[f32; 4]>,
 }
 
 impl Dock {
@@ -111,9 +118,11 @@ impl Dock {
         let mut shown = HashSet::new();
         let mut error = None;
         let mut area_shown = None;
+        let mut window_h_all = 0.0;
         if let Some((ui, area)) = ui {
             area_shown = Some([area.left(), area.top(), area.width(), area.height()]);
             let window_h = f64::from(ui.ctx().screen_rect().height());
+            window_h_all = window_h;
             // A dock preset menu hides only its own face (it drops over that
             // one); any other egui popup could reach any face, so all hide.
             let ours = track.is_some_and(|t| {
@@ -121,13 +130,22 @@ impl Dock {
                     .iter()
                     .any(|i| ui.ctx().memory(|m| m.is_popup_open(preset_popup(i.uid))))
             });
-            let visible = !covered && (ours || !ui.ctx().memory(|m| m.any_popup_open()));
-            let mut ui = ui.child_ui(
-                area.shrink(GAP),
-                egui::Layout::left_to_right(egui::Align::Min),
-            );
+            let popup = ui.ctx().memory(|m| m.any_popup_open());
+            let visible = !covered && (ours || !popup);
+            if covered {
+                self.hidden_because.push("covered");
+            }
+            if popup && !ours {
+                self.hidden_because.push("popup");
+            }
+            // Top down: the row, then the navigator under it (left to
+            // right, the full-width row left the navigator no room).
+            let mut ui = ui.child_ui(area.shrink(GAP), egui::Layout::top_down(egui::Align::Min));
             let ui = &mut ui;
             ui.set_clip_rect(area);
+            // The row's scrollbar stays drawn in its strip (egui's default
+            // floating bar is invisible until the pointer nears it).
+            ui.spacing_mut().scroll = egui::style::ScrollStyle::thin();
             match track {
                 None => {
                     ui.centered_and_justified(|ui| {
@@ -165,22 +183,20 @@ impl Dock {
                         );
                     if let Some(x) = self.jump.take() {
                         area = area.horizontal_scroll_offset(x.max(0.0));
+                    } else {
+                        // A sideways swipe over a plugin's own view (which
+                        // the window never hears) turns the row.
+                        let dx = crate::dock_scroll::take();
+                        if dx != 0.0 {
+                            area = area.horizontal_scroll_offset((self.scroll_x - dx).max(0.0));
+                        }
                     }
                     let mut offsets = Vec::new();
                     let out = area.show(ui, |ui| {
                         let clip = ui.clip_rect();
                         // A mouse wheel turns the row (the faces only scroll by
                         // their headers and the strip under them).
-                        let wheel = ui.input(|i| {
-                            if i.pointer.hover_pos().is_some_and(|p| clip.contains(p)) {
-                                i.raw_scroll_delta
-                            } else {
-                                Vec2::ZERO
-                            }
-                        });
-                        if wheel.x.abs() < 0.5 && wheel.y.abs() > 0.0 {
-                            ui.scroll_with_delta(Vec2::new(wheel.y, 0.0));
-                        }
+                        crate::widgets::wheel_turns_sideways(ui);
                         ui.horizontal_top(|ui| {
                             ui.spacing_mut().item_spacing.x = GAP;
                             let origin = ui.min_rect().left();
@@ -198,6 +214,7 @@ impl Dock {
                     });
                     self.offsets = offsets;
                     let (scroll, view_w) = (out.state.offset.x, out.inner_rect.width());
+                    self.scroll_x = scroll;
                     let end = (out.content_size.x - view_w).max(0.0);
                     self.navigator(ui, t, scroll, view_w, end, focus);
                 }
@@ -208,6 +225,7 @@ impl Dock {
             serde_json::json!({
                 "view": format!("{:?}", self.view),
                 "area": area_shown,
+                "hidden_because": std::mem::take(&mut self.hidden_because),
                 "faces": std::mem::take(&mut self.report),
             }),
         );
@@ -220,6 +238,7 @@ impl Dock {
             }
         }
         self.publish_perf(s, &shown);
+        crate::dock_scroll::set_faces(window_h_all, std::mem::take(&mut self.face_rects));
         error
     }
 
@@ -588,6 +607,10 @@ impl Dock {
                 let bound = clip.intersect(body);
                 // Scrolled wholly out of the row: out of the window too.
                 let visible = visible && bound.width() > 0.5 && bound.height() > 0.5;
+                if visible {
+                    self.face_rects
+                        .push([bound.left(), bound.top(), bound.width(), bound.height()]);
+                }
                 let r = |r: Rect| [r.left(), r.top(), r.width(), r.height()];
                 self.report.push(serde_json::json!({
                     "uid": ins.uid,

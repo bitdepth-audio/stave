@@ -346,6 +346,7 @@ impl AwakeReason {
 impl eframe::App for Studio {
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         let began = crate::Instant::now();
+        crate::dock_scroll::install();
         FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         studio::poll(&self.st);
         if std::mem::take(&mut self.quit) {
@@ -557,6 +558,17 @@ impl eframe::App for Studio {
         // native faces hide under egui overlays, and leave the window while
         // the window itself cannot be seen.
         let unseen = window_unseen(frame);
+        crate::ui_state::publish(
+            "window",
+            serde_json::json!({
+                "unseen": unseen,
+                "overlay": self.settings.open || self.export.open || self.capture.open
+                    || self.about.open || self.mixer.picking() || self.projects.asking()
+                    || self.chat.covers() || self.admin.asking() || self.develop.open
+                    || s.strip_view.is_some(),
+                "detail": format!("{:?}", self.mixer.detail),
+            }),
+        );
         let covered = unseen
             || self.settings.open
             || self.export.open

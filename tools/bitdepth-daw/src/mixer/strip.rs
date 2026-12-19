@@ -98,12 +98,18 @@ impl Mixer {
         if let Some(io) = sec.io {
             self.io(ui, io, t, st, s, cx);
         }
+        // Inserts and Sends may be given less than they fill (`sections`):
+        // what overflows is clipped, not drawn over the faders.
+        let whole = ui.clip_rect();
         if let Some(area) = sec.inserts {
+            ui.set_clip_rect(whole.intersect(area));
             self.inserts(ui, area, t, st);
         }
         if let Some(area) = sec.sends.filter(|_| t.split_instrument().is_none()) {
+            ui.set_clip_rect(whole.intersect(area));
             self.sends(ui, area, t, returns, &letters, s.beat, st);
         }
+        ui.set_clip_rect(whole);
         if let Some(mix) = sec.mix {
             self.mix(ui, mix, t, number, letter, s, st, cx);
         }

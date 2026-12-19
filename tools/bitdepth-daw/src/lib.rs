@@ -34,6 +34,7 @@ pub mod crash;
 pub mod develop;
 pub mod device;
 pub mod dock;
+pub mod dock_scroll;
 #[cfg(test)]
 mod drawn_test;
 pub mod export;

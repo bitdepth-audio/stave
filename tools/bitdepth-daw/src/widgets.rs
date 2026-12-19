@@ -262,3 +262,21 @@ mod elide_tests {
         assert_eq!(elide(&ctx, "Ünïcødé names", &font, 30.0).chars().last(), Some('…'));
     }
 }
+
+/// Lets an upright mouse wheel turn the sideways scroll area whose content
+/// `ui` is (call it first thing inside the area's closure): while the
+/// pointer is over the area, on its layer, an upright scroll with no
+/// sideways part becomes a sideways one. It works on the smoothed delta,
+/// so the whole notch arrives over the frames egui spreads it across and
+/// none of it is left to scroll whatever lies around the area.
+pub fn wheel_turns_sideways(ui: &egui::Ui) {
+    if !ui.rect_contains_pointer(ui.clip_rect()) {
+        return;
+    }
+    ui.ctx().input_mut(|i| {
+        let d = i.smooth_scroll_delta;
+        if d.x.abs() < 0.5 && d.y != 0.0 {
+            i.smooth_scroll_delta = Vec2::new(d.x + d.y, 0.0);
+        }
+    });
+}

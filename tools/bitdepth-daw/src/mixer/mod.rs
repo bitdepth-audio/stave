@@ -79,6 +79,8 @@ pub struct Mixer {
     rate: f64,
     /// Displayed meter levels (dB, falling), keyed cleanly by channel or main.
     meters: HashMap<MeterKey, Falling>,
+    /// How far the Effects view's chain row is scrolled, points.
+    pub(crate) chain_scroll: f32,
 }
 
 impl Default for Mixer {
@@ -100,6 +102,7 @@ impl Default for Mixer {
             uncarried: HashMap::new(),
             rate: 48_000.0,
             meters: HashMap::new(),
+            chain_scroll: 0.0,
         }
     }
 }
@@ -168,6 +171,10 @@ impl Mixer {
         if self.detail != Detail::Mixer {
             return BAR_H + crate::dock::MIN_H;
         }
+        // With the faders shown, Inserts and Sends give way to them
+        // (`sections`), so only their least heights count.
+        let (returns, longest) =
+            if self.show_mix { (returns.min(SENDS_PER_ROW), 0) } else { (returns, longest) };
         BAR_H + self.fixed_height(returns, longest) + if self.show_mix { MIX_MIN } else { 0.0 }
     }
 
@@ -196,11 +203,28 @@ impl Mixer {
         let top = (rect.top() + STRIP_HEADER_H).min(rect.bottom());
         let io = self.show_io.then(|| band(top, IO_H));
         let top = io.map_or(top, |r| r.bottom());
-        let inserts = self
-            .show_inserts
-            .then(|| band(top, Self::inserts_h(longest)));
+        // The faders keep at least their least height: a long chain or
+        // many returns give way (Inserts first, then Sends, each down to
+        // its own least; what no longer fits is clipped) rather than
+        // pushing the faders out of the panel.
+        let (mut inserts_h, mut sends_h) = (Self::inserts_h(longest), Self::sends_h(returns));
+        if self.show_mix {
+            let wanted = (if self.show_inserts { inserts_h } else { 0.0 })
+                + (if self.show_sends { sends_h } else { 0.0 })
+                + MIX_MIN;
+            let mut short = (wanted - (rect.bottom() - top)).max(0.0);
+            if self.show_inserts {
+                let give = (inserts_h - Self::inserts_h(0)).clamp(0.0, short);
+                inserts_h -= give;
+                short -= give;
+            }
+            if self.show_sends {
+                sends_h -= (sends_h - Self::sends_h(0)).clamp(0.0, short);
+            }
+        }
+        let inserts = self.show_inserts.then(|| band(top, inserts_h));
         let top = inserts.map_or(top, |r| r.bottom());
-        let sends = self.show_sends.then(|| band(top, Self::sends_h(returns)));
+        let sends = self.show_sends.then(|| band(top, sends_h));
         let top = sends.map_or(top, |r| r.bottom());
         let mix = self
             .show_mix
@@ -350,6 +374,8 @@ impl Mixer {
             .id_source("mixer-strips")
             .auto_shrink([false, false])
             .show(&mut area, |ui| {
+                // A mouse wheel turns the strips (trackpads already scroll them sideways).
+                crate::widgets::wheel_turns_sideways(ui);
                 let (row, _) = ui.allocate_exact_size(
                     Vec2::new((STRIP_W + 1.0) * shown as f32 + 6.0, body.height()),
                     Sense::hover(),

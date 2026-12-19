@@ -45,13 +45,9 @@ impl Mixer {
                 }
             });
 
-            ScrollArea::horizontal().id_source("chain").auto_shrink([false, true]).show(ui, |ui| {
+            let chain = ScrollArea::horizontal().id_source("chain").auto_shrink([false, true]).show(ui, |ui| {
                 // A mouse wheel turns the chain row (trackpads already scroll it sideways).
-                let clip = ui.clip_rect();
-                let wheel = ui.input(|i| if i.pointer.hover_pos().is_some_and(|p| clip.contains(p)) { i.raw_scroll_delta } else { Vec2::ZERO });
-                if wheel.x.abs() < 0.5 && wheel.y.abs() > 0.0 {
-                    ui.scroll_with_delta(Vec2::new(wheel.y, 0.0));
-                }
+                crate::widgets::wheel_turns_sideways(ui);
                 ui.horizontal(|ui| {
                     let source = match track.kind {
                         Kind::Audio if track.parked_plugin_input.is_some() => "Output parked",
@@ -106,6 +102,7 @@ impl Mixer {
                     ui.label(RichText::new(destination).small().color(DIM));
                 });
             });
+            self.chain_scroll = chain.state.offset.x;
             ui.separator();
             let insert = track.inserts.iter().find(|i| Some(i.uid) == self.focus).or(track.inserts.first());
             let Some(ins) = insert else {

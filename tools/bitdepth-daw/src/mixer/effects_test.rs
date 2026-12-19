@@ -282,6 +282,82 @@ fn mixer_creates_and_repatches_real_instrument_outputs() {
 }
 
 #[test]
+#[ignore = "requires the installed Bitdepth Contour and Eddy VST3s"]
+fn the_effects_chain_scrolls_sideways_by_wheel_and_trackpad() {
+    let dir = crate::projects::scratch("effects-scroll");
+    let st = studio::effects_test::open_studio(&dir);
+    let track = studio::new_track(&st, Kind::Audio);
+    let plugins = studio::installed(&st);
+    let pick = |name: &str| {
+        plugins
+            .iter()
+            .find(|p| p.name.contains(name) && p.format == "VST3")
+            .unwrap_or_else(|| panic!("{name} is not installed"))
+            .id
+            .clone()
+    };
+    let (contour, eddy) = (pick("Contour"), pick("Eddy"));
+    for i in 0..16 {
+        studio::add_insert(&st, track, if i % 2 == 0 { &contour } else { &eddy }).unwrap();
+    }
+    studio::select(&st, track);
+    let mut w = Window {
+        ctx: Default::default(),
+        mixer: Mixer {
+            detail: Detail::Effects,
+            ..Mixer::default()
+        },
+        st,
+    };
+    w.frame(vec![]);
+    let row_y = w.label("Audio").center().y;
+    // How far the chain row has turned (it starts at its left end).
+    let turned = |w: &mut Window| {
+        w.frame(vec![]);
+        w.mixer.chain_scroll
+    };
+    assert_eq!(turned(&mut w), 0.0);
+    let row = pos2(480.0, row_y);
+    // Scroll events exactly as egui-winit makes them from an AppKit scroll:
+    // a MouseWheel, then the Scroll egui acts on (50 points a line).
+    let wheel = |unit, delta: Vec2| {
+        let points = if unit == egui::MouseWheelUnit::Line { delta * 50.0 } else { delta };
+        vec![
+            Event::MouseWheel {
+                unit,
+                delta,
+                modifiers: Modifiers::NONE,
+            },
+            Event::Scroll(points),
+        ]
+    };
+    // A mouse wheel notch down (vertical lines) moves the row left by all
+    // of the notch (egui spreads it over a few frames).
+    w.frame(vec![Event::PointerMoved(row)]);
+    w.frame(wheel(egui::MouseWheelUnit::Line, Vec2::new(0.0, -3.0)));
+    for _ in 0..30 {
+        w.frame(vec![]);
+    }
+    let after_wheel = turned(&mut w);
+    assert!(
+        (after_wheel - 150.0).abs() < 2.0,
+        "the wheel did not turn the chain by its 150 points: {after_wheel}"
+    );
+    // A trackpad swipe left (horizontal points) moves it further.
+    w.frame(wheel(egui::MouseWheelUnit::Point, Vec2::new(-150.0, 0.0)));
+    for _ in 0..30 {
+        w.frame(vec![]);
+    }
+    let after_swipe = turned(&mut w);
+    assert!(
+        (after_swipe - after_wheel - 150.0).abs() < 2.0,
+        "the trackpad did not turn the chain by its 150 points: {after_wheel} -> {after_swipe}"
+    );
+    drop(w);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn channel_strip_pointer_controls_follow_selection_and_save() {
     let dir = crate::projects::scratch("channel-strip-pointer");
     let st = studio::effects_test::open_studio(&dir);
