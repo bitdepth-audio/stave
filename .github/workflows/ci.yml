@@ -96,7 +96,7 @@ jobs:
           save-if: "${{ github.ref == 'refs/heads/main' }}"
           cache-bin: "${{ runner.environment == 'github-hosted' }}"
       - if: env.SHARD_PACKAGES != ''
-        uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+        uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
         with: { tool: nextest@0.9.148 }
       - if: env.SHARD_PACKAGES != ''
         run: |
@@ -267,7 +267,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+      - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
         with: { tool: "cargo-deny@0.20.2,cargo-machete@0.9.2" }
       - run: scripts/check-file-sizes.sh
       - run: scripts/check-view-bindings.sh
