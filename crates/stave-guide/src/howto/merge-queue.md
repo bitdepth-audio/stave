@@ -60,7 +60,7 @@ Review the three check names on successful PR and merge-group runs. Confirm the
 live ruleset has not changed since the snapshot, then the human applies:
 
 ```sh
-gh api --method PUT repos/stave-dsp/stave/rulesets/27218038 --input target/merge-queue-ruleset.json
+gh api --method PUT repos/bitdepth-audio/stave/rulesets/27218038 --input target/merge-queue-ruleset.json
 ```
 
 Fetch the ruleset again to verify. Do not apply a stale full-ruleset payload over
@@ -126,7 +126,7 @@ Read queue depth, entry age and ordering (paginate `entries` using `pageInfo`):
 
 ```sh
 gh api graphql -f query='query {
-  repository(owner:"stave-dsp", name:"stave") {
+  repository(owner:"bitdepth-audio", name:"stave") {
     mergeQueue(branch:"main") {
       entries(first:100) {
         totalCount

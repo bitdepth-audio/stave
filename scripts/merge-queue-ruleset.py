@@ -25,7 +25,7 @@ def reshape(current):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--repo', default='stave-dsp/stave')
+    p.add_argument('--repo', default='bitdepth-audio/stave')
     p.add_argument('--ruleset', type=int, default=27218038)
     p.add_argument('--output', type=Path, default=Path('target/merge-queue-ruleset.json'))
     args = p.parse_args()

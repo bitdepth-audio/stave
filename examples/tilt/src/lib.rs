@@ -58,7 +58,7 @@ impl Plugin for Tilt {
         id: "com.ryanbahan.stave.tilt",
         name: "Stave Tilt",
         vendor: "Ryan Bahan",
-        url: "https://github.com/stave-dsp/stave",
+        url: "https://github.com/bitdepth-audio/stave",
         features: &[Feature::AudioEffect, Feature::Eq, Feature::Stereo],
         ..Info::EFFECT
     };

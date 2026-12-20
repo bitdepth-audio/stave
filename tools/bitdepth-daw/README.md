@@ -11,7 +11,7 @@ is `bitdepth`; the app is `Bloom.app`.
 - **Plugin hosting:** VST3 and CLAP plugins, and Audio Units, with their
   own editors. Plugin parameters can be automated.
 - **The Bitdepth plugins:** the 26 Bitdepth plugins
-  ([stave-plugins](https://github.com/stave-dsp/stave-plugins)) are
+  ([stave-plugins](https://github.com/bitdepth-audio/stave-plugins)) are
   listed first. The signed app carries them and installs them into
   `~/Library/Audio/Plug-Ins` on launch.
 - **Amp models:** Replica plays NAM (`.nam`) amp and pedal models and
@@ -59,7 +59,7 @@ Xcode command line tools (`xcode-select --install`) and
 version.
 
 ```sh
-git clone https://github.com/stave-dsp/stave.git
+git clone https://github.com/bitdepth-audio/stave.git
 cd stave
 cargo build --release -p bitdepth-daw
 ```
@@ -112,11 +112,11 @@ gives `target/release/bloom-mcp`.
 Bloom finds plugins in `~/Library/Audio/Plug-Ins` and
 `/Library/Audio/Plug-Ins` (`VST3/` and `CLAP/`). A build from source does
 not include the Bitdepth plugins. To build and install them, clone
-[stave-plugins](https://github.com/stave-dsp/stave-plugins) and install
+[stave-plugins](https://github.com/bitdepth-audio/stave-plugins) and install
 the ones you want:
 
 ```sh
-git clone https://github.com/stave-dsp/stave-plugins.git
+git clone https://github.com/bitdepth-audio/stave-plugins.git
 cd stave-plugins
 scripts/install.sh stave-replica-vst3 release   # one plugin, by crate name
 scripts/bundle-all.sh                            # or all of them

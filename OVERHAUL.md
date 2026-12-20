@@ -402,12 +402,12 @@ same checks run headless in CI and against a real window.
 
 Measured 2026-11-12: `.github/workflows/platforms.yml` (build, clippy and
 nextest on `ubuntu-latest` and `windows-latest`; [run
-43238609491](https://github.com/stave-dsp/stave/actions/runs/43238609491))
+43238609491](https://github.com/bitdepth-audio/stave/actions/runs/43238609491))
 and `cargo check --target x86_64-unknown-linux-gnu / x86_64-pc-windows-msvc`
 from macOS. Nothing downstream of stave-host (stave-test, so every
 plugin, face and golden test) built on either OS. The workflow now gates
 every push: build + test, clippy + rustdoc, and validators, per OS —
-green on `main` in [run 43256217031](https://github.com/stave-dsp/stave/actions/runs/43256217031)
+green on `main` in [run 43256217031](https://github.com/bitdepth-audio/stave/actions/runs/43256217031)
 (warm: build + test 2 min Linux, 3.5 min Windows; every other job under 2 min).
 
 - [x] **X1** (d3196f3) (platforms.yml) No Linux or Windows signal: the workspace had never been built off macOS in CI. A job matrix per OS — `cargo build --workspace --all-targets`, clippy `-D warnings`, nextest + doctests (the X11 tests under `xvfb-run` with `STAVE_REQUIRE_DISPLAY=1`, so a missing server fails), validators — each job under five minutes warm.
