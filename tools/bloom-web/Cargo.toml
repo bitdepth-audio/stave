@@ -48,6 +48,6 @@ ignored = ["wasm-bindgen-futures"]
 wasm-opt = false
 
 # The plugins name stave by its git tag; here they build against this tree.
-[patch."https://github.com/stave-dsp/stave"]
+[patch."https://github.com/bitdepth-audio/stave"]
 stave = { path = "../../crates/stave" }
 stave-dsp = { path = "../../crates/stave-dsp" }

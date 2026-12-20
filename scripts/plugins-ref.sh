@@ -22,7 +22,7 @@ set -euo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
 cd "$ROOT"
 
-text="" branch="" repo="https://github.com/stave-dsp/stave-plugins.git"
+text="" branch="" repo="https://github.com/bitdepth-audio/stave-plugins.git"
 while (($#)); do
   case "$1" in
     --text) text="$(cat "${2:?--text needs a file}")"; shift ;;
