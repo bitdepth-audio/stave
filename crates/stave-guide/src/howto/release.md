@@ -43,7 +43,7 @@ release must not break the API it patches.
 ## After the tag
 
 Plugin suites move to the new framework deliberately. In
-[stave-plugins](https://github.com/stave-dsp/stave-plugins):
+[stave-plugins](https://github.com/bitdepth-audio/stave-plugins):
 
 ```sh
 scripts/bump-framework.sh v0.3.0

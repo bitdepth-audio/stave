@@ -98,7 +98,7 @@ fn build(
     let host = HostInfo::new(
         "stave-host",
         "stave",
-        "https://github.com/stave-dsp/stave",
+        "https://github.com/bitdepth-audio/stave",
         env!("CARGO_PKG_VERSION"),
     )
     .map_err(|_| ClapError::NoPlugin)?;

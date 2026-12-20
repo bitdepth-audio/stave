@@ -183,7 +183,7 @@ mod tests {
             std::env::temp_dir().join(format!("bloom-build-{}-{n}-{linked}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
         let patch = if linked {
-            "[patch.\"https://github.com/stave-dsp/stave\"]\nstave = { path = \"/x/stave/crates/stave\" }\n"
+            "[patch.\"https://github.com/bitdepth-audio/stave\"]\nstave = { path = \"/x/stave/crates/stave\" }\n"
         } else {
             ""
         };

@@ -45,7 +45,7 @@ framework=$ROOT
 [[ $STAVE_OS == windows ]] && framework=$(cygpath -m "$ROOT")
 patch=()
 for crate in stave stave-dsp stave-host stave-measure stave-test; do
-  patch+=(--config "patch.'https://github.com/stave-dsp/stave'.$crate.path='$framework/crates/$crate'")
+  patch+=(--config "patch.'https://github.com/bitdepth-audio/stave'.$crate.path='$framework/crates/$crate'")
 done
 run cargo build --release --manifest-path "$PLUGINS/Cargo.toml" "${patch[@]}" "${args[@]}"
 

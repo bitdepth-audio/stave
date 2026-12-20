@@ -144,9 +144,9 @@ mod tests {
 
     #[test]
     fn a_linked_checkout_is_seen() {
-        let pinned = "[workspace.dependencies]\nstave = { git = \"https://github.com/stave-dsp/stave\", tag = \"v0.5.0\" }\n";
+        let pinned = "[workspace.dependencies]\nstave = { git = \"https://github.com/bitdepth-audio/stave\", tag = \"v0.5.0\" }\n";
         assert_eq!(linked_to(pinned), None);
-        let linked = format!("{pinned}\n[patch.\"https://github.com/stave-dsp/stave\"]\nstave = {{ path = \"../stave/crates/stave\" }}\n");
+        let linked = format!("{pinned}\n[patch.\"https://github.com/bitdepth-audio/stave\"]\nstave = {{ path = \"../stave/crates/stave\" }}\n");
         assert_eq!(linked_to(&linked).as_deref(), Some("../stave/crates/stave"));
     }
 
