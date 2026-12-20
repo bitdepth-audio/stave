@@ -57,6 +57,8 @@ pub mod plugins;
 pub mod prefs;
 pub mod processors;
 pub mod projects;
+#[cfg(test)]
+mod promo_test;
 pub mod quit;
 pub mod recording;
 pub mod rig;
