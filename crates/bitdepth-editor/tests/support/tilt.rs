@@ -9,6 +9,13 @@ use std::sync::OnceLock;
 /// the cargo that built this test, which names the file in its JSON
 /// messages. Where the build directory keeps a dependency's artifacts is
 /// cargo's own business (1.100 moved them out of the test's folder).
+///
+/// It builds in a target directory of its own. Tilt alone resolves
+/// `stave` with other features than the test run's packages together,
+/// and cargo keeps features out of an rlib's file name, so a build in the
+/// shared directory would overwrite the test run's `libstave` in place:
+/// the doctests that `cargo test` runs next (stave-test's, which use
+/// Tilt) would then fail to link Tilt against their `stave`.
 pub fn library() -> PathBuf {
     static LIBRARY: OnceLock<PathBuf> = OnceLock::new();
     LIBRARY.get_or_init(build).clone()
@@ -25,6 +32,8 @@ fn build() -> PathBuf {
             "-p",
             "stave-tilt-vst3",
         ])
+        .arg("--target-dir")
+        .arg(Path::new(env!("CARGO_TARGET_TMPDIR")).join("tilt"))
         .arg("--message-format=json-render-diagnostics")
         .stderr(Stdio::inherit())
         .output()
