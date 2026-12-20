@@ -25,12 +25,14 @@ A thread states an outcome and a "done when". Own it through landing on
   "macos")` (Core Audio, Audio Units, the app bundle) can't be run here:
   keep the logic in portable, tested functions and say on the thread what
   still needs checking on a Mac.
-- **Two repositories.** stave (framework and Bloom) is at `/src/stave`;
+- **Three repositories.** stave (framework and Bloom) is at `/src/stave`;
   bitdepth-audio/stave-plugins (the instruments and effects) is at
-  `/src/stave-plugins`.
+  `/src/stave-plugins`; bitdepth-audio/bitdepth.audio (the website, GitHub
+  Pages) is at `/src/web`, gated by `python3 _build/verify_site.py`.
 - **Landing.** Commit on a branch, write `branch=<name>` and `land=yes` to
   the file `CTRL_OUTPUT` names (`plugins_branch=` and `plugins_land=yes`
-  for stave-plugins). The checks step and then the gate
+  for stave-plugins, `web_branch=` and `web_land=yes` for bitdepth.audio).
+  The checks step and then the gate
   (`ci/land.yaml`) decide; a red result comes back to the thread.
 - **Evidence.** Reply with what changed, the test that proves it, and the
   commit. Post `owner-action` only for what the owner alone can do (an
