@@ -52,7 +52,12 @@ impl Notices {
     /// Raise `text` for `domain`, replacing its earlier notice.
     pub fn raise(&mut self, domain: Domain, level: Level, text: impl Into<String>) {
         self.seq += 1;
-        let n = Notice { domain, level, text: text.into(), seq: self.seq };
+        let n = Notice {
+            domain,
+            level,
+            text: text.into(),
+            seq: self.seq,
+        };
         match self.list.iter_mut().find(|n| n.domain == domain) {
             Some(slot) => *slot = n,
             None => self.list.push(n),

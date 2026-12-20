@@ -8,7 +8,7 @@ use super::*;
 use crate::session::{Kind, Track};
 use crate::studio::{self, redo, snapshot, test_shared, undo};
 
-fn eval(st: & studio::Shared, code: &str) -> ScriptOutput {
+fn eval(st: &studio::Shared, code: &str) -> ScriptOutput {
     run(st, ScriptRequest::new(code)).unwrap_or_else(|e| panic!("script failed: {e:?}"))
 }
 
@@ -43,7 +43,10 @@ fn js_language_features_closures_destructuring_and_builtins_work() {
         return { base, seq, a, renamed, restC: restObj.c, first, third, tail, msg, opt, parsed };
         "#,
     );
-    assert!(!out.committed, "pure computation does not create a studio commit");
+    assert!(
+        !out.committed,
+        "pure computation does not create a studio commit"
+    );
     assert_eq!(out.logs, vec!["hello 16"]);
     assert_eq!(
         out.result,
@@ -130,7 +133,11 @@ fn daw_primitives_build_arrangement_and_commit_as_one_undo_step() {
     assert!(snap.transport.looping);
     assert_eq!(snap.main_db, -1.5);
     assert_eq!(snap.main_strip.ceiling_db, -0.5);
-    assert_eq!(snap.tracks.len(), 2, "Rhodes inserted before Return track Verb");
+    assert_eq!(
+        snap.tracks.len(),
+        2,
+        "Rhodes inserted before Return track Verb"
+    );
     assert_eq!(snap.tracks[0].name, "Rhodes");
     assert_eq!(snap.tracks[0].clips.len(), 2);
     assert_eq!(snap.can_undo, Some("Run script"));
@@ -142,7 +149,10 @@ fn daw_primitives_build_arrangement_and_commit_as_one_undo_step() {
     assert_eq!(undone.tracks[0].name, "Verb");
     assert_eq!(undone.transport.tempo, 120.0);
     assert_eq!(undone.main_db, 0.0);
-    assert!(undone.can_undo.is_none(), "entire multi-step script was exactly one undo step");
+    assert!(
+        undone.can_undo.is_none(),
+        "entire multi-step script was exactly one undo step"
+    );
 
     // Redo brings the entire scripted session back!
     redo(&st);
@@ -215,10 +225,15 @@ fn sandbox_resource_limits_cannot_be_caught_or_bypassed() {
     loop_req.limits.max_steps = 500;
     let err = run(&st, loop_req).unwrap_err();
     assert_eq!(err.kind, ErrorKind::Limit);
-    assert!(snapshot(&st).tracks.is_empty(), "rolled back after fuel exhaustion");
+    assert!(
+        snapshot(&st).tracks.is_empty(),
+        "rolled back after fuel exhaustion"
+    );
 
     // 2. Deep recursion hits `max_call_depth` even inside `try / catch`.
-    let mut rec_req = ScriptRequest::new("function boom(n) { try { return boom(n + 1); } catch { return 0; } } boom(0);");
+    let mut rec_req = ScriptRequest::new(
+        "function boom(n) { try { return boom(n + 1); } catch { return 0; } } boom(0);",
+    );
     rec_req.limits.max_call_depth = 16;
     let err = run(&st, rec_req).unwrap_err();
     assert_eq!(err.kind, ErrorKind::Limit);
@@ -237,21 +252,31 @@ fn sandbox_resource_limits_cannot_be_caught_or_bypassed() {
     assert_eq!(err.kind, ErrorKind::Limit);
 
     // 5. Mutation flood is capped.
-    let mut mut_req = ScriptRequest::new("for (let i = 0; i < 100; i++) daw.addMidiTrack(`T${i}`);");
+    let mut mut_req =
+        ScriptRequest::new("for (let i = 0; i < 100; i++) daw.addMidiTrack(`T${i}`);");
     mut_req.limits.max_mutations = 10;
     let err = run(&st, mut_req).unwrap_err();
     assert_eq!(err.kind, ErrorKind::Limit);
     assert!(snapshot(&st).tracks.is_empty());
 
     // 6. Blocked host operations throw clear sandbox errors.
-    for blocked in ["daw.record()", "daw.setDevice('Built-in')", "daw.openProject('/tmp')", "daw.exportAudio()"] {
+    for blocked in [
+        "daw.record()",
+        "daw.setDevice('Built-in')",
+        "daw.openProject('/tmp')",
+        "daw.exportAudio()",
+    ] {
         let e = run(&st, ScriptRequest::new(blocked)).unwrap_err();
         assert_eq!(e.kind, ErrorKind::Daw, "{blocked}");
         assert!(e.error.contains("blocked"), "{blocked}: {}", e.error);
     }
 
     // 7. Circular return values fail cleanly instead of overflowing the Rust stack.
-    let circ = run(&st, ScriptRequest::new("const a = {}; a.self = a; return a;")).unwrap_err();
+    let circ = run(
+        &st,
+        ScriptRequest::new("const a = {}; a.self = a; return a;"),
+    )
+    .unwrap_err();
     assert_eq!(circ.kind, ErrorKind::Runtime);
     assert!(circ.error.contains("circular"));
 }
@@ -274,7 +299,11 @@ fn http_api_and_offline_project_round_trip() {
     assert!(schema["objects"]["daw"].is_array());
 
     // 2. POST /api/script?dry_run=on with raw JS body previews without committing.
-    let (status, dry_res) = send("POST", "/api/script?dry_run=on", "const t = daw.addMidiTrack('Preview'); return t.name;");
+    let (status, dry_res) = send(
+        "POST",
+        "/api/script?dry_run=on",
+        "const t = daw.addMidiTrack('Preview'); return t.name;",
+    );
     assert_eq!(status, 200);
     assert_eq!(dry_res["dry_run"], true);
     assert_eq!(dry_res["committed"], false);
@@ -297,7 +326,10 @@ fn http_api_and_offline_project_round_trip() {
     let reopened = studio::script::open_offline(dir.clone()).unwrap();
     let snap = snapshot(&reopened);
     assert_eq!(snap.transport.tempo, 128.0);
-    assert!(snap.tracks.iter().any(|t| t.name == "Arp" && t.clips.len() == 1 && t.clips[0].notes.len() == 2));
+    assert!(snap
+        .tracks
+        .iter()
+        .any(|t| t.name == "Arp" && t.clips.len() == 1 && t.clips[0].notes.len() == 2));
 
     let _ = std::fs::remove_dir_all(dir);
 }
@@ -327,14 +359,34 @@ fn scripts_group_fold_and_ungroup_tracks_in_one_undo_step() {
         json!({ "group": "group", "isGroup": true, "folded": true, "kids": ["Gtr", "Group"], "parent": "Group", "innerParent": true })
     );
     let s = snapshot(&st);
-    let rows: Vec<(&str, Option<u32>)> = s.tracks.iter().map(|t| (t.name.as_str(), t.group)).collect();
+    let rows: Vec<(&str, Option<u32>)> = s
+        .tracks
+        .iter()
+        .map(|t| (t.name.as_str(), t.group))
+        .collect();
     let g = s.tracks[0].id;
     let inner = s.tracks[2].id;
-    assert_eq!(rows, [("Band", None), ("Gtr", Some(g)), ("Group", Some(g)), ("Keys", Some(inner)), ("Verb", None)]);
-    assert_eq!(undo(&st), Some("Run script"), "the whole script is one step");
+    assert_eq!(
+        rows,
+        [
+            ("Band", None),
+            ("Gtr", Some(g)),
+            ("Group", Some(g)),
+            ("Keys", Some(inner)),
+            ("Verb", None)
+        ]
+    );
+    assert_eq!(
+        undo(&st),
+        Some("Run script"),
+        "the whole script is one step"
+    );
     assert_eq!(snapshot(&st).tracks.len(), 3);
     assert!(redo(&st).is_some());
-    let out = eval(&st, r#"return daw.ungroupTracks([daw.track("Band")]).map(t => t.name);"#);
+    let out = eval(
+        &st,
+        r#"return daw.ungroupTracks([daw.track("Band")]).map(t => t.name);"#,
+    );
     assert_eq!(out.result, json!(["Gtr", "Group"]));
     let s = snapshot(&st);
     assert!(s.tracks.iter().all(|t| t.name != "Band"));

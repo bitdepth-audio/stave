@@ -82,12 +82,21 @@ mod tests {
         }
     }
     fn drive() -> Drive {
-        Drive(FloatParam::new(ParamId(1), "drive", Range::linear(0.0, 10.0)).default(0.0).smooth(Smooth::Off))
+        Drive(
+            FloatParam::new(ParamId(1), "drive", Range::linear(0.0, 10.0))
+                .default(0.0)
+                .smooth(Smooth::Off),
+        )
     }
 
     struct Keeper;
     impl Erased for Keeper {
-        const INFO: Info = Info { id: "test.keeper", name: "Keeper", vendor: "test", ..Info::EFFECT };
+        const INFO: Info = Info {
+            id: "test.keeper",
+            name: "Keeper",
+            vendor: "test",
+            ..Info::EFFECT
+        };
         const LAYOUTS: &'static [Layout] = &[Layout::STEREO];
         fn new(_: &Telemetry) -> Self {
             Keeper
@@ -108,8 +117,15 @@ mod tests {
         let store = Mutex::new(StateStore::default());
         let busy = cell.claim().expect("the audio thread's claim");
         let refused = load(&chunk, &cell, &table, &store);
-        assert!(matches!(refused, Err(CallError::ProcessorBusy)), "{refused:?}");
-        assert_eq!(AnyParam::value(&table.0), 0.0, "a refused load moved a parameter");
+        assert!(
+            matches!(refused, Err(CallError::ProcessorBusy)),
+            "{refused:?}"
+        );
+        assert_eq!(
+            AnyParam::value(&table.0),
+            0.0,
+            "a refused load moved a parameter"
+        );
         drop(busy);
 
         load(&chunk, &cell, &table, &store).expect("the processor is free");

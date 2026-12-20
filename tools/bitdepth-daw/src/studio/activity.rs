@@ -150,7 +150,11 @@ impl Machine for ActivityMachine {
             (A::Capturing, E::Stop) => Step::with(A::Idle, [F::ReleaseProbe]),
             (A::Idle, E::Stop) => Step::to(A::Idle),
             (A::Rendering, E::Stop) => {
-                return Err(refuse(a, e, "a render stops by finishing or being cancelled"))
+                return Err(refuse(
+                    a,
+                    e,
+                    "a render stops by finishing or being cancelled",
+                ))
             }
             (_, E::Finished) => return Err(refuse(a, e, "nothing is rendering")),
             (busy_now, E::Play | E::Record | E::Capture | E::Render) => {
@@ -228,8 +232,8 @@ mod tests {
             for e in ActivityMachine::events() {
                 if let Ok(step) = ActivityMachine::step(&a, &e) {
                     let direct = a.can_become(step.next) || a == step.next;
-                    let halted = step.effects.contains(&ActivityEffect::Halt)
-                        && Idle.can_become(step.next);
+                    let halted =
+                        step.effects.contains(&ActivityEffect::Halt) && Idle.can_become(step.next);
                     assert!(direct || halted, "{a:?} + {e:?} -> {:?}", step.next);
                 }
             }

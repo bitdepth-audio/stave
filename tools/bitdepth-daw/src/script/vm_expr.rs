@@ -42,8 +42,15 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                             let v = self.eval_expr(e, env)?;
                             match v {
                                 Val::Array(id) => items.extend(self.arrays[id].iter().cloned()),
-                                Val::Str(s) => items.extend(s.chars().map(|c| Val::str(c.to_string()))),
-                                _ => return Err(self.runtime_err("spread in array requires an array or string", e.span)),
+                                Val::Str(s) => {
+                                    items.extend(s.chars().map(|c| Val::str(c.to_string())))
+                                }
+                                _ => {
+                                    return Err(self.runtime_err(
+                                        "spread in array requires an array or string",
+                                        e.span,
+                                    ))
+                                }
                             }
                         }
                     }
@@ -81,14 +88,22 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                 let is_arrow = def.name.is_none();
                 self.alloc_closure((**def).clone(), env, is_arrow, span)
             }
-            ExprKind::Member { object, prop, optional } => {
+            ExprKind::Member {
+                object,
+                prop,
+                optional,
+            } => {
                 let target = self.eval_expr(object, env)?;
                 if *optional && target.is_nullish() {
                     return Ok(Val::Undefined);
                 }
                 self.get_prop(&target, prop, span)
             }
-            ExprKind::Index { object, index, optional } => {
+            ExprKind::Index {
+                object,
+                index,
+                optional,
+            } => {
                 let target = self.eval_expr(object, env)?;
                 if *optional && target.is_nullish() {
                     return Ok(Val::Undefined);
@@ -97,16 +112,28 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                 let key = self.val_to_string(&idx_val, index.span)?;
                 self.get_prop(&target, &key, span)
             }
-            ExprKind::Call { callee, args, optional } => {
+            ExprKind::Call {
+                callee,
+                args,
+                optional,
+            } => {
                 let (fn_val, this_val) = match &callee.kind {
-                    ExprKind::Member { object, prop, optional: mem_opt } => {
+                    ExprKind::Member {
+                        object,
+                        prop,
+                        optional: mem_opt,
+                    } => {
                         let recv = self.eval_expr(object, env)?;
                         if *mem_opt && recv.is_nullish() {
                             return Ok(Val::Undefined);
                         }
                         (self.get_prop(&recv, prop, callee.span)?, recv)
                     }
-                    ExprKind::Index { object, index, optional: idx_opt } => {
+                    ExprKind::Index {
+                        object,
+                        index,
+                        optional: idx_opt,
+                    } => {
                         let recv = self.eval_expr(object, env)?;
                         if *idx_opt && recv.is_nullish() {
                             return Ok(Val::Undefined);
@@ -127,7 +154,9 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                 let ctor = self.eval_expr(callee, env)?;
                 let argv = self.eval_call_args(args, env)?;
                 match ctor {
-                    Val::Native(NativeFn::ErrorCtor(_)) => self.call_val(ctor, Val::Undefined, argv, span),
+                    Val::Native(NativeFn::ErrorCtor(_)) => {
+                        self.call_val(ctor, Val::Undefined, argv, span)
+                    }
                     Val::Object(id) => {
                         if self.objects[id].get("isArray").is_some() {
                             if argv.len() == 1 {
@@ -147,7 +176,13 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                     Val::Func(_) => {
                         let inst = self.alloc_object(JsObject::default(), span)?;
                         let r = self.call_val(ctor, inst.clone(), argv, span)?;
-                        Ok(if matches!(r, Val::Object(_) | Val::Array(_) | Val::Handle(_)) { r } else { inst })
+                        Ok(
+                            if matches!(r, Val::Object(_) | Val::Array(_) | Val::Handle(_)) {
+                                r
+                            } else {
+                                inst
+                            },
+                        )
                     }
                     _ => Err(self.runtime_err("value is not a constructor", span)),
                 }
@@ -196,8 +231,14 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                 Ok(if *prefix { new } else { old })
             }
             ExprKind::Binary { op, left, right } => self.eval_binary(*op, left, right, env, span),
-            ExprKind::Assign { op, target, value } => self.eval_assign(*op, target, value, env, span),
-            ExprKind::Ternary { cond, then_expr, else_expr } => {
+            ExprKind::Assign { op, target, value } => {
+                self.eval_assign(*op, target, value, env, span)
+            }
+            ExprKind::Ternary {
+                cond,
+                then_expr,
+                else_expr,
+            } => {
                 if self.eval_expr(cond, env)?.truthy() {
                     self.eval_expr(then_expr, env)
                 } else {
@@ -234,7 +275,12 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                     match v {
                         Val::Array(id) => out.extend(self.arrays[id].iter().cloned()),
                         Val::Str(s) => out.extend(s.chars().map(|c| Val::str(c.to_string()))),
-                        _ => return Err(self.runtime_err("spread argument requires an array or string", e.span)),
+                        _ => {
+                            return Err(self.runtime_err(
+                                "spread argument requires an array or string",
+                                e.span,
+                            ))
+                        }
                     }
                 }
             }
@@ -242,19 +288,39 @@ impl<'tx, 'st> Vm<'tx, 'st> {
         Ok(out)
     }
 
-    pub(crate) fn call_val(&mut self, callee: Val, this_val: Val, args: Vec<Val>, span: Span) -> Result<Val, VmError> {
+    pub(crate) fn call_val(
+        &mut self,
+        callee: Val,
+        this_val: Val,
+        args: Vec<Val>,
+        span: Span,
+    ) -> Result<Val, VmError> {
         self.tick(span)?;
         match callee {
             Val::Native(nf) => self.call_native(nf, args, span),
             Val::Func(fid) => {
                 if self.call_depth >= self.limits.max_call_depth {
-                    return Err(self.limit_err(format!("maximum call stack depth exceeded ({})", self.limits.max_call_depth), span));
+                    return Err(self.limit_err(
+                        format!(
+                            "maximum call stack depth exceeded ({})",
+                            self.limits.max_call_depth
+                        ),
+                        span,
+                    ));
                 }
                 let closure = self.funcs[fid].clone();
-                let fn_name = closure.def.name.clone().unwrap_or_else(|| "<anonymous>".into());
+                let fn_name = closure
+                    .def
+                    .name
+                    .clone()
+                    .unwrap_or_else(|| "<anonymous>".into());
                 self.call_depth += 1;
                 self.frames.push((fn_name, span));
-                let call_this = if closure.is_arrow { None } else { Some(this_val) };
+                let call_this = if closure.is_arrow {
+                    None
+                } else {
+                    Some(this_val)
+                };
                 let fn_env = self.push_scope(Some(closure.env), true, call_this);
                 let res = (|| {
                     for (i, p) in closure.def.params.iter().enumerate() {
@@ -264,7 +330,13 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                                 arg = self.eval_expr(d, fn_env)?;
                             }
                         }
-                        self.bind_pattern(&p.pat, arg, fn_env, Some(VarKind::Let), closure.def.span)?;
+                        self.bind_pattern(
+                            &p.pat,
+                            arg,
+                            fn_env,
+                            Some(VarKind::Let),
+                            closure.def.span,
+                        )?;
                     }
                     if let Some(ref rest_pat) = closure.def.rest {
                         let tail = if closure.def.params.len() < args.len() {
@@ -273,15 +345,27 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                             Vec::new()
                         };
                         let rest_arr = self.alloc_array(tail, closure.def.span)?;
-                        self.bind_pattern(rest_pat, rest_arr, fn_env, Some(VarKind::Let), closure.def.span)?;
+                        self.bind_pattern(
+                            rest_pat,
+                            rest_arr,
+                            fn_env,
+                            Some(VarKind::Let),
+                            closure.def.span,
+                        )?;
                     }
                     self.hoist_stmts(&closure.def.body, fn_env)?;
                     for s in &closure.def.body {
                         match self.exec_stmt(s, fn_env)? {
                             Flow::None | Flow::ExprVal(_) => {}
                             Flow::Return(v) => return Ok(v),
-                            Flow::Break => return Err(self.runtime_err("illegal `break` in function", s.span)),
-                            Flow::Continue => return Err(self.runtime_err("illegal `continue` in function", s.span)),
+                            Flow::Break => {
+                                return Err(self.runtime_err("illegal `break` in function", s.span))
+                            }
+                            Flow::Continue => {
+                                return Err(
+                                    self.runtime_err("illegal `continue` in function", s.span)
+                                )
+                            }
                         }
                     }
                     Ok(Val::Undefined)
@@ -290,23 +374,44 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                 self.call_depth -= 1;
                 res
             }
-            other => Err(self.runtime_err(format!("{} is not a function", other.typeof_str()), span)),
+            other => {
+                Err(self.runtime_err(format!("{} is not a function", other.typeof_str()), span))
+            }
         }
     }
 
-    fn eval_binary(&mut self, op: BinOp, left: &Expr, right: &Expr, env: usize, span: Span) -> Result<Val, VmError> {
+    fn eval_binary(
+        &mut self,
+        op: BinOp,
+        left: &Expr,
+        right: &Expr,
+        env: usize,
+        span: Span,
+    ) -> Result<Val, VmError> {
         match op {
             BinOp::And => {
                 let l = self.eval_expr(left, env)?;
-                return if l.truthy() { self.eval_expr(right, env) } else { Ok(l) };
+                return if l.truthy() {
+                    self.eval_expr(right, env)
+                } else {
+                    Ok(l)
+                };
             }
             BinOp::Or => {
                 let l = self.eval_expr(left, env)?;
-                return if l.truthy() { Ok(l) } else { self.eval_expr(right, env) };
+                return if l.truthy() {
+                    Ok(l)
+                } else {
+                    self.eval_expr(right, env)
+                };
             }
             BinOp::Nullish => {
                 let l = self.eval_expr(left, env)?;
-                return if l.is_nullish() { self.eval_expr(right, env) } else { Ok(l) };
+                return if l.is_nullish() {
+                    self.eval_expr(right, env)
+                } else {
+                    Ok(l)
+                };
             }
             _ => {}
         }
@@ -339,9 +444,15 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                 let ok = matches!(
                     (op, cmp),
                     (BinOp::Lt, Some(std::cmp::Ordering::Less))
-                        | (BinOp::Le, Some(std::cmp::Ordering::Less | std::cmp::Ordering::Equal))
+                        | (
+                            BinOp::Le,
+                            Some(std::cmp::Ordering::Less | std::cmp::Ordering::Equal)
+                        )
                         | (BinOp::Gt, Some(std::cmp::Ordering::Greater))
-                        | (BinOp::Ge, Some(std::cmp::Ordering::Greater | std::cmp::Ordering::Equal))
+                        | (
+                            BinOp::Ge,
+                            Some(std::cmp::Ordering::Greater | std::cmp::Ordering::Equal)
+                        )
                 );
                 Val::Bool(ok)
             }
@@ -353,11 +464,18 @@ impl<'tx, 'st> Vm<'tx, 'st> {
             BinOp::UShr => Val::Num((l.to_u32().wrapping_shr(r.to_u32() & 31)) as f64),
             BinOp::In => {
                 if r.is_nullish() {
-                    return Err(self.runtime_err("cannot use `in` operator on null or undefined", span));
+                    return Err(
+                        self.runtime_err("cannot use `in` operator on null or undefined", span)
+                    );
                 }
                 let key = self.val_to_string(&l, left.span)?;
                 let has = match &r {
-                    Val::Array(id) => key == "length" || key.parse::<usize>().is_ok_and(|i| i < self.arrays[*id].len()),
+                    Val::Array(id) => {
+                        key == "length"
+                            || key
+                                .parse::<usize>()
+                                .is_ok_and(|i| i < self.arrays[*id].len())
+                    }
                     Val::Object(id) => self.objects[*id].has(&key),
                     Val::Handle(_) => self.own_keys(&r).iter().any(|k| k == &key),
                     _ => false,
@@ -373,7 +491,14 @@ impl<'tx, 'st> Vm<'tx, 'st> {
         })
     }
 
-    fn eval_assign(&mut self, op: AssignOp, target: &AssignTarget, rhs_expr: &Expr, env: usize, span: Span) -> Result<Val, VmError> {
+    fn eval_assign(
+        &mut self,
+        op: AssignOp,
+        target: &AssignTarget,
+        rhs_expr: &Expr,
+        env: usize,
+        span: Span,
+    ) -> Result<Val, VmError> {
         if let AssignTarget::Pattern(pat) = target {
             let v = self.eval_expr(rhs_expr, env)?;
             self.bind_pattern(pat, v.clone(), env, None, span)?;
@@ -405,7 +530,9 @@ impl<'tx, 'st> Vm<'tx, 'st> {
         }
         match target {
             AssignTarget::Ident(name) => {
-                let cur = self.lookup(env, name).ok_or_else(|| self.runtime_err(format!("`{name}` is not defined"), span))?;
+                let cur = self
+                    .lookup(env, name)
+                    .ok_or_else(|| self.runtime_err(format!("`{name}` is not defined"), span))?;
                 if let Some(short) = short_circuit_assign(op, &cur) {
                     return Ok(short);
                 }
@@ -438,11 +565,20 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                 self.set_prop(&obj, &key, next.clone(), span)?;
                 Ok(next)
             }
-            AssignTarget::Pattern(_) => Err(self.runtime_err("compound assignment cannot target a destructuring pattern", span)),
+            AssignTarget::Pattern(_) => Err(self.runtime_err(
+                "compound assignment cannot target a destructuring pattern",
+                span,
+            )),
         }
     }
 
-    fn combine_assign(&mut self, op: AssignOp, cur: Val, rhs: Val, span: Span) -> Result<Val, VmError> {
+    fn combine_assign(
+        &mut self,
+        op: AssignOp,
+        cur: Val,
+        rhs: Val,
+        span: Span,
+    ) -> Result<Val, VmError> {
         Ok(match op {
             AssignOp::Assign | AssignOp::Nullish | AssignOp::And | AssignOp::Or => rhs,
             AssignOp::Add => {
@@ -461,10 +597,18 @@ impl<'tx, 'st> Vm<'tx, 'st> {
         })
     }
 
-    fn update_target(&mut self, target: &AssignTarget, env: usize, delta: f64, span: Span) -> Result<(Val, Val), VmError> {
+    fn update_target(
+        &mut self,
+        target: &AssignTarget,
+        env: usize,
+        delta: f64,
+        span: Span,
+    ) -> Result<(Val, Val), VmError> {
         match target {
             AssignTarget::Ident(name) => {
-                let cur = self.lookup(env, name).ok_or_else(|| self.runtime_err(format!("`{name}` is not defined"), span))?;
+                let cur = self
+                    .lookup(env, name)
+                    .ok_or_else(|| self.runtime_err(format!("`{name}` is not defined"), span))?;
                 let old = Val::Num(cur.to_num());
                 let new = Val::Num(cur.to_num() + delta);
                 self.assign_var(env, name, new.clone(), span)?;
@@ -492,9 +636,17 @@ impl<'tx, 'st> Vm<'tx, 'st> {
         }
     }
 
-    pub(crate) fn get_prop(&mut self, target: &Val, prop: &str, span: Span) -> Result<Val, VmError> {
+    pub(crate) fn get_prop(
+        &mut self,
+        target: &Val,
+        prop: &str,
+        span: Span,
+    ) -> Result<Val, VmError> {
         match target {
-            Val::Undefined | Val::Null => Err(self.runtime_err(format!("cannot read property `{prop}` of {}", target.typeof_str()), span)),
+            Val::Undefined | Val::Null => Err(self.runtime_err(
+                format!("cannot read property `{prop}` of {}", target.typeof_str()),
+                span,
+            )),
             Val::Array(id) => {
                 if let Ok(idx) = prop.parse::<usize>() {
                     return Ok(self.arrays[*id].get(idx).cloned().unwrap_or(Val::Undefined));
@@ -503,11 +655,18 @@ impl<'tx, 'st> Vm<'tx, 'st> {
             }
             Val::Str(s) => {
                 if let Ok(idx) = prop.parse::<usize>() {
-                    return Ok(s.chars().nth(idx).map(|c| Val::str(c.to_string())).unwrap_or(Val::Undefined));
+                    return Ok(s
+                        .chars()
+                        .nth(idx)
+                        .map(|c| Val::str(c.to_string()))
+                        .unwrap_or(Val::Undefined));
                 }
                 Ok(self.string_prop(s, prop).unwrap_or(Val::Undefined))
             }
-            Val::Object(id) => Ok(self.objects[*id].get(prop).cloned().unwrap_or(Val::Undefined)),
+            Val::Object(id) => Ok(self.objects[*id]
+                .get(prop)
+                .cloned()
+                .unwrap_or(Val::Undefined)),
             Val::Handle(h) => self.get_daw_prop(*h, prop, span),
             Val::Native(NativeFn::Global("Number")) => Ok(match prop {
                 "isFinite" => Val::Native(NativeFn::Number("isFinite")),
@@ -525,9 +684,18 @@ impl<'tx, 'st> Vm<'tx, 'st> {
         }
     }
 
-    pub(crate) fn set_prop(&mut self, target: &Val, prop: &str, val: Val, span: Span) -> Result<(), VmError> {
+    pub(crate) fn set_prop(
+        &mut self,
+        target: &Val,
+        prop: &str,
+        val: Val,
+        span: Span,
+    ) -> Result<(), VmError> {
         match target {
-            Val::Undefined | Val::Null => Err(self.runtime_err(format!("cannot set property `{prop}` on null or undefined"), span)),
+            Val::Undefined | Val::Null => Err(self.runtime_err(
+                format!("cannot set property `{prop}` on null or undefined"),
+                span,
+            )),
             Val::Object(id) => {
                 if self.objects[*id].set(prop.to_string(), val) {
                     self.grow_heap(1, span)?;
@@ -555,10 +723,16 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                     self.arrays[*id][idx] = val;
                     return Ok(());
                 }
-                Err(self.runtime_err(format!("cannot assign arbitrary property `{prop}` on an array"), span))
+                Err(self.runtime_err(
+                    format!("cannot assign arbitrary property `{prop}` on an array"),
+                    span,
+                ))
             }
             Val::Handle(h) => self.set_daw_prop(*h, prop, val, span),
-            _ => Err(self.runtime_err(format!("cannot set property `{prop}` on {}", target.typeof_str()), span)),
+            _ => Err(self.runtime_err(
+                format!("cannot set property `{prop}` on {}", target.typeof_str()),
+                span,
+            )),
         }
     }
 }

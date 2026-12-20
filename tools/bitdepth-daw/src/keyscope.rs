@@ -77,7 +77,10 @@ mod tests {
                 }
             }
         }
-        assert_eq!(route(Command::Quantize, KeyScope::Arrangement), Route::Ignore);
+        assert_eq!(
+            route(Command::Quantize, KeyScope::Arrangement),
+            Route::Ignore
+        );
         assert_eq!(route(Command::Quantize, KeyScope::PianoRoll), Route::Run);
         assert_eq!(route(Command::PlayStop, KeyScope::Modal), Route::Ignore);
     }

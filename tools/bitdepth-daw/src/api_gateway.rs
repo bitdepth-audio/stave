@@ -253,7 +253,12 @@ impl ApiGateway {
         }
     }
 
-    pub fn check_rate(&self, actor: &str, tier: RouteTier, now: Instant) -> Result<Option<u32>, u64> {
+    pub fn check_rate(
+        &self,
+        actor: &str,
+        tier: RouteTier,
+        now: Instant,
+    ) -> Result<Option<u32>, u64> {
         let Some(rate) = self.policy.rate_for(tier) else {
             return Ok(None);
         };
@@ -390,11 +395,15 @@ pub fn parse_http_request<R: Read>(stream: R) -> Result<ParsedRequest, GatewayRe
     let mut header_reader = BufReader::new(stream.take(MAX_HEADER_BYTES as u64 + 1));
     let mut header_bytes = 0usize;
     let mut req_line = String::new();
-    let n = header_reader
-        .read_line(&mut req_line)
-        .map_err(|_| GatewayReply::json_error("400 Bad Request", "could not read request line", None))?;
+    let n = header_reader.read_line(&mut req_line).map_err(|_| {
+        GatewayReply::json_error("400 Bad Request", "could not read request line", None)
+    })?;
     if n == 0 {
-        return Err(GatewayReply::json_error("400 Bad Request", "empty request", None));
+        return Err(GatewayReply::json_error(
+            "400 Bad Request",
+            "empty request",
+            None,
+        ));
     }
     header_bytes += n;
     if header_bytes > MAX_HEADER_BYTES {
@@ -557,7 +566,11 @@ where
     // 4. Method whitelist.
     if !matches!(req.method.as_str(), "GET" | "POST") {
         gw.record_strike(&actor, 2, "unsupported-method", now);
-        return GatewayReply::json_error("405 Method Not Allowed", "only GET and POST are supported", None);
+        return GatewayReply::json_error(
+            "405 Method Not Allowed",
+            "only GET and POST are supported",
+            None,
+        );
     }
 
     // 5. Tiered token-bucket rate limit (exempts Stop routes).
@@ -613,7 +626,11 @@ pub type SharedGateway = Arc<ApiGateway>;
 mod tests {
     use super::*;
 
-    fn dummy_dispatch(method: &str, target: &str, _body: &[u8]) -> (&'static str, &'static str, String) {
+    fn dummy_dispatch(
+        method: &str,
+        target: &str,
+        _body: &[u8],
+    ) -> (&'static str, &'static str, String) {
         match (method, target) {
             ("GET", "/api/state") => ("200 OK", "application/json", r#"{"ok":true}"#.into()),
             ("POST", "/api/script") => ("200 OK", "application/json", r#"{"ok":true}"#.into()),
@@ -694,8 +711,14 @@ mod tests {
             ..Default::default()
         };
 
-        assert_eq!(process_request(&gw, None, &req, now, dummy_dispatch).status, "200 OK");
-        assert_eq!(process_request(&gw, None, &req, now, dummy_dispatch).status, "200 OK");
+        assert_eq!(
+            process_request(&gw, None, &req, now, dummy_dispatch).status,
+            "200 OK"
+        );
+        assert_eq!(
+            process_request(&gw, None, &req, now, dummy_dispatch).status,
+            "200 OK"
+        );
         assert_eq!(
             process_request(&gw, None, &req, now, dummy_dispatch).status,
             "429 Too Many Requests"

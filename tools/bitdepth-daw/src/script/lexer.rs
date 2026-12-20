@@ -231,7 +231,11 @@ impl<'a> Lexer<'a> {
             let after_newline = std::mem::replace(&mut self.saw_newline, false);
             let span = self.span();
             let Some(ch) = self.peek() else {
-                out.push(Token { kind: Tok::Eof, span, after_newline });
+                out.push(Token {
+                    kind: Tok::Eof,
+                    span,
+                    after_newline,
+                });
                 break;
             };
             let kind = match ch {
@@ -296,7 +300,9 @@ impl<'a> Lexer<'a> {
                 }
                 '\'' | '"' => self.read_string(span)?,
                 '0'..='9' => self.read_number(span)?,
-                '.' if self.peek_at(1).is_some_and(|d| d.is_ascii_digit()) => self.read_number(span)?,
+                '.' if self.peek_at(1).is_some_and(|d| d.is_ascii_digit()) => {
+                    self.read_number(span)?
+                }
                 '.' => {
                     self.bump();
                     if self.peek() == Some('.') && self.peek_at(1) == Some('.') {
@@ -309,11 +315,17 @@ impl<'a> Lexer<'a> {
                 }
                 '?' => {
                     self.bump();
-                    if self.peek() == Some('.') && !self.peek_at(1).is_some_and(|d| d.is_ascii_digit()) {
+                    if self.peek() == Some('.')
+                        && !self.peek_at(1).is_some_and(|d| d.is_ascii_digit())
+                    {
                         self.bump();
                         Tok::QuestionDot
                     } else if self.match_char('?') {
-                        if self.match_char('=') { Tok::QuestionQuestionEq } else { Tok::QuestionQuestion }
+                        if self.match_char('=') {
+                            Tok::QuestionQuestionEq
+                        } else {
+                            Tok::QuestionQuestion
+                        }
                     } else {
                         Tok::Question
                     }
@@ -350,18 +362,30 @@ impl<'a> Lexer<'a> {
                 }
                 '/' => {
                     self.bump();
-                    if self.match_char('=') { Tok::SlashEq } else { Tok::Slash }
+                    if self.match_char('=') {
+                        Tok::SlashEq
+                    } else {
+                        Tok::Slash
+                    }
                 }
                 '%' => {
                     self.bump();
-                    if self.match_char('=') { Tok::PercentEq } else { Tok::Percent }
+                    if self.match_char('=') {
+                        Tok::PercentEq
+                    } else {
+                        Tok::Percent
+                    }
                 }
                 '=' => {
                     self.bump();
                     if self.match_char('>') {
                         Tok::Arrow
                     } else if self.match_char('=') {
-                        if self.match_char('=') { Tok::EqEqEq } else { Tok::EqEq }
+                        if self.match_char('=') {
+                            Tok::EqEqEq
+                        } else {
+                            Tok::EqEq
+                        }
                     } else {
                         Tok::Eq
                     }
@@ -369,7 +393,11 @@ impl<'a> Lexer<'a> {
                 '!' => {
                     self.bump();
                     if self.match_char('=') {
-                        if self.match_char('=') { Tok::BangEqEq } else { Tok::BangEq }
+                        if self.match_char('=') {
+                            Tok::BangEqEq
+                        } else {
+                            Tok::BangEq
+                        }
                     } else {
                         Tok::Bang
                     }
@@ -387,7 +415,11 @@ impl<'a> Lexer<'a> {
                 '>' => {
                     self.bump();
                     if self.match_char('>') {
-                        if self.match_char('>') { Tok::UShr } else { Tok::Shr }
+                        if self.match_char('>') {
+                            Tok::UShr
+                        } else {
+                            Tok::Shr
+                        }
                     } else if self.match_char('=') {
                         Tok::GtEq
                     } else {
@@ -397,7 +429,11 @@ impl<'a> Lexer<'a> {
                 '&' => {
                     self.bump();
                     if self.match_char('&') {
-                        if self.match_char('=') { Tok::AmpAmpEq } else { Tok::AmpAmp }
+                        if self.match_char('=') {
+                            Tok::AmpAmpEq
+                        } else {
+                            Tok::AmpAmp
+                        }
                     } else {
                         Tok::Amp
                     }
@@ -405,15 +441,29 @@ impl<'a> Lexer<'a> {
                 '|' => {
                     self.bump();
                     if self.match_char('|') {
-                        if self.match_char('=') { Tok::PipePipeEq } else { Tok::PipePipe }
+                        if self.match_char('=') {
+                            Tok::PipePipeEq
+                        } else {
+                            Tok::PipePipe
+                        }
                     } else {
                         Tok::Pipe
                     }
                 }
                 c if is_ident_start(c) => self.read_ident(),
-                other => return Err(ScriptError::new(ErrorKind::Syntax, format!("unexpected character `{other}`"), Some(span))),
+                other => {
+                    return Err(ScriptError::new(
+                        ErrorKind::Syntax,
+                        format!("unexpected character `{other}`"),
+                        Some(span),
+                    ))
+                }
             };
-            out.push(Token { kind, span, after_newline });
+            out.push(Token {
+                kind,
+                span,
+                after_newline,
+            });
         }
         Ok(out)
     }
@@ -433,9 +483,14 @@ impl<'a> Lexer<'a> {
             '`' => '`',
             '$' => '$',
             'x' => {
-                let h1 = self.bump().ok_or_else(|| self.err(span, "incomplete \\x escape"))?;
-                let h2 = self.bump().ok_or_else(|| self.err(span, "incomplete \\x escape"))?;
-                let v = u8::from_str_radix(&format!("{h1}{h2}"), 16).map_err(|_| self.err(span, "invalid \\x hex escape"))?;
+                let h1 = self
+                    .bump()
+                    .ok_or_else(|| self.err(span, "incomplete \\x escape"))?;
+                let h2 = self
+                    .bump()
+                    .ok_or_else(|| self.err(span, "incomplete \\x escape"))?;
+                let v = u8::from_str_radix(&format!("{h1}{h2}"), 16)
+                    .map_err(|_| self.err(span, "invalid \\x hex escape"))?;
                 v as char
             }
             'u' => {
@@ -450,15 +505,22 @@ impl<'a> Lexer<'a> {
                     if !self.match_char('}') || hex.is_empty() {
                         return Err(self.err(span, "invalid \\u{...} unicode escape"));
                     }
-                    let code = u32::from_str_radix(&hex, 16).map_err(|_| self.err(span, "invalid unicode hex"))?;
-                    char::from_u32(code).ok_or_else(|| self.err(span, "unicode code point out of range"))?
+                    let code = u32::from_str_radix(&hex, 16)
+                        .map_err(|_| self.err(span, "invalid unicode hex"))?;
+                    char::from_u32(code)
+                        .ok_or_else(|| self.err(span, "unicode code point out of range"))?
                 } else {
                     let mut hex = String::new();
                     for _ in 0..4 {
-                        hex.push(self.bump().ok_or_else(|| self.err(span, "incomplete \\u escape"))?);
+                        hex.push(
+                            self.bump()
+                                .ok_or_else(|| self.err(span, "incomplete \\u escape"))?,
+                        );
                     }
-                    let code = u32::from_str_radix(&hex, 16).map_err(|_| self.err(span, "invalid \\u hex escape"))?;
-                    char::from_u32(code).ok_or_else(|| self.err(span, "unicode code point out of range"))?
+                    let code = u32::from_str_radix(&hex, 16)
+                        .map_err(|_| self.err(span, "invalid \\u hex escape"))?;
+                    char::from_u32(code)
+                        .ok_or_else(|| self.err(span, "unicode code point out of range"))?
                 }
             }
             other => other,
@@ -483,11 +545,21 @@ impl<'a> Lexer<'a> {
         loop {
             match self.bump() {
                 None => return Err(self.err(span, "unterminated template literal")),
-                Some('`') => return Ok(if head { Tok::TplNoSub(s) } else { Tok::TplTail(s) }),
+                Some('`') => {
+                    return Ok(if head {
+                        Tok::TplNoSub(s)
+                    } else {
+                        Tok::TplTail(s)
+                    })
+                }
                 Some('$') if self.peek() == Some('{') => {
                     self.bump();
                     self.tpl_braces.push(0);
-                    return Ok(if head { Tok::TplHead(s) } else { Tok::TplMid(s) });
+                    return Ok(if head {
+                        Tok::TplHead(s)
+                    } else {
+                        Tok::TplMid(s)
+                    });
                 }
                 Some('\\') => s.push(self.read_escape(span)?),
                 Some('\r') => {
@@ -564,7 +636,9 @@ impl<'a> Lexer<'a> {
                 return Err(self.err(span, format!("invalid numeric exponent in `{raw}`")));
             }
         }
-        let n: f64 = raw.parse().map_err(|_| self.err(span, format!("invalid number `{raw}`")))?;
+        let n: f64 = raw
+            .parse()
+            .map_err(|_| self.err(span, format!("invalid number `{raw}`")))?;
         Ok(Tok::Num(n))
     }
 
@@ -582,7 +656,8 @@ impl<'a> Lexer<'a> {
         if raw.is_empty() {
             return Err(self.err(span, "expected digits after radix prefix"));
         }
-        let v = u64::from_str_radix(&raw, radix).map_err(|_| self.err(span, "integer literal out of range"))?;
+        let v = u64::from_str_radix(&raw, radix)
+            .map_err(|_| self.err(span, "integer literal out of range"))?;
         Ok(Tok::Num(v as f64))
     }
 

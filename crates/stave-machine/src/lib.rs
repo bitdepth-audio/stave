@@ -40,12 +40,18 @@ pub struct Step<S, F> {
 impl<S, F> Step<S, F> {
     /// Move to `next` with nothing to do.
     pub fn to(next: S) -> Self {
-        Step { next, effects: Vec::new() }
+        Step {
+            next,
+            effects: Vec::new(),
+        }
     }
 
     /// Move to `next`, performing `effects`.
     pub fn with(next: S, effects: impl IntoIterator<Item = F>) -> Self {
-        Step { next, effects: effects.into_iter().collect() }
+        Step {
+            next,
+            effects: effects.into_iter().collect(),
+        }
     }
 }
 
@@ -60,7 +66,11 @@ pub struct Conflict<S, E> {
 
 impl<S: Debug, E: Debug> core::fmt::Display for Conflict<S, E> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        write!(f, "{} ({:?} refuses {:?})", self.reason, self.state, self.event)
+        write!(
+            f,
+            "{} ({:?} refuses {:?})",
+            self.reason, self.state, self.event
+        )
     }
 }
 
@@ -98,7 +108,11 @@ where
     S: Clone,
     E: Clone,
 {
-    Conflict { state: state.clone(), event: event.clone(), reason }
+    Conflict {
+        state: state.clone(),
+        event: event.clone(),
+        reason,
+    }
 }
 
 /// The checks every machine's tests run (they panic with the offending
@@ -141,7 +155,11 @@ pub mod check {
             }
         }
         for s in &all {
-            assert!(seen.contains(s), "{s:?} cannot be reached from {:?}", M::initial());
+            assert!(
+                seen.contains(s),
+                "{s:?} cannot be reached from {:?}",
+                M::initial()
+            );
         }
     }
 
@@ -236,7 +254,10 @@ mod tests {
     #[test]
     fn scenarios_collect_effects_and_stop_at_a_refusal() {
         let (s, fx) = check::run::<Switch>(&[E::Flip, E::Off]).unwrap();
-        assert_eq!((s, fx), (S::Off, alloc::vec![F::Lamp(true), F::Lamp(false)]));
+        assert_eq!(
+            (s, fx),
+            (S::Off, alloc::vec![F::Lamp(true), F::Lamp(false)])
+        );
         let c = check::run::<Switch>(&[E::Off]).unwrap_err();
         assert_eq!(c.reason, "already off");
         assert!(alloc::format!("{c}").starts_with("already off"));

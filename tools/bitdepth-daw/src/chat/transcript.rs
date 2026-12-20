@@ -108,7 +108,11 @@ pub fn summary(name: &str, input: &Value) -> String {
             )
         }
         "bloom_script" => {
-            let prefix = if input.get("dry_run").and_then(Value::as_bool).unwrap_or(false) {
+            let prefix = if input
+                .get("dry_run")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
+            {
                 "script (dry-run): "
             } else {
                 "script: "

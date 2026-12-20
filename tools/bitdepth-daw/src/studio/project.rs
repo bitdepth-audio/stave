@@ -96,7 +96,11 @@ impl Studio {
         };
         let mut changed = false;
         for (id, bytes) in host.ara.capture(all) {
-            let same = self.session.ara.get(&id).is_some_and(|b| b.as_slice() == bytes.as_slice());
+            let same = self
+                .session
+                .ara
+                .get(&id)
+                .is_some_and(|b| b.as_slice() == bytes.as_slice());
             if !same {
                 self.session.ara.insert(id, bytes.into());
                 changed = true;
@@ -346,7 +350,10 @@ impl Studio {
             self.notify();
         }
         if let Some(e) = recovery::take_failure() {
-            self.notices.fail(super::notice::Domain::Project, format!("could not write the recovery journal: {e}"));
+            self.notices.fail(
+                super::notice::Domain::Project,
+                format!("could not write the recovery journal: {e}"),
+            );
         }
         if self.project.dirty
             && !recovery::write_in_background(self.dir.clone(), self.session.clone())

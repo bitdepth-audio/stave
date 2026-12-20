@@ -237,7 +237,13 @@ impl Arrange {
                         // What its tracks play, in brief, where it can be seen.
                         if ui.is_rect_visible(row) {
                             let end = crate::session::groups::subtree_end(&s.tracks, i);
-                            summary::clips(ui, lane, &view, &s.tracks[i + 1..end], &nodes[i + 1..end]);
+                            summary::clips(
+                                ui,
+                                lane,
+                                &view,
+                                &s.tracks[i + 1..end],
+                                &nodes[i + 1..end],
+                            );
                         }
                     } else if t.kind != crate::session::Kind::Return {
                         rows.push((t.id, lane));

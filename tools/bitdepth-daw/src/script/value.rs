@@ -121,7 +121,11 @@ impl Val {
             Self::Bool(b) => *b,
             Self::Num(n) => *n != 0.0 && !n.is_nan(),
             Self::Str(s) => !s.is_empty(),
-            Self::Array(_) | Self::Object(_) | Self::Func(_) | Self::Native(_) | Self::Handle(_) => true,
+            Self::Array(_)
+            | Self::Object(_)
+            | Self::Func(_)
+            | Self::Native(_)
+            | Self::Handle(_) => true,
         }
     }
 
@@ -145,9 +149,17 @@ impl Val {
             Self::Num(n) => *n,
             Self::Str(s) => {
                 let t = s.trim();
-                if t.is_empty() { 0.0 } else { t.parse::<f64>().unwrap_or(f64::NAN) }
+                if t.is_empty() {
+                    0.0
+                } else {
+                    t.parse::<f64>().unwrap_or(f64::NAN)
+                }
             }
-            Self::Array(_) | Self::Object(_) | Self::Func(_) | Self::Native(_) | Self::Handle(_) => f64::NAN,
+            Self::Array(_)
+            | Self::Object(_)
+            | Self::Func(_)
+            | Self::Native(_)
+            | Self::Handle(_) => f64::NAN,
         }
     }
 
@@ -243,7 +255,10 @@ pub fn primitive_to_json(v: &Val) -> Option<Value> {
         Val::Bool(b) => Some(Value::Bool(*b)),
         Val::Num(n) => Some(if !n.is_finite() {
             Value::Null
-        } else if n.fract() == 0.0 && *n >= -9_007_199_254_740_991.0 && *n <= 9_007_199_254_740_991.0 {
+        } else if n.fract() == 0.0
+            && *n >= -9_007_199_254_740_991.0
+            && *n <= 9_007_199_254_740_991.0
+        {
             json!(*n as i64)
         } else {
             json!(*n)

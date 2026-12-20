@@ -11,7 +11,12 @@ use super::value::{DawHandle, JsObject, Val};
 use super::vm::{Vm, VmError};
 
 impl<'tx, 'st> Vm<'tx, 'st> {
-    pub(crate) fn call_root_method(&mut self, name: &str, args: &[Val], span: Span) -> Result<Val, VmError> {
+    pub(crate) fn call_root_method(
+        &mut self,
+        name: &str,
+        args: &[Val],
+        span: Span,
+    ) -> Result<Val, VmError> {
         match name {
             "__blocked_record" => Err(self.daw_err("starting live recording is blocked inside scripts for safety", span)),
             "__blocked_device" => Err(self.daw_err("changing audio devices or buffer size is blocked inside scripts for safety", span)),
@@ -228,7 +233,12 @@ impl<'tx, 'st> Vm<'tx, 'st> {
         }
     }
 
-    fn create_track_with_opts(&mut self, fixed_kind: Option<Kind>, args: &[Val], span: Span) -> Result<Val, VmError> {
+    fn create_track_with_opts(
+        &mut self,
+        fixed_kind: Option<Kind>,
+        args: &[Val],
+        span: Span,
+    ) -> Result<Val, VmError> {
         let mut kind = fixed_kind.unwrap_or(Kind::Audio);
         let mut name_opt: Option<String> = None;
         let mut mixer_obj: Option<usize> = None;
@@ -237,7 +247,14 @@ impl<'tx, 'st> Vm<'tx, 'st> {
             None | Some(Val::Undefined | Val::Null) => {}
             Some(Val::Str(s)) => {
                 if fixed_kind.is_none() {
-                    kind = parse_track_kind(s).ok_or_else(|| self.daw_err(format!("track kind must be \"audio\", \"midi\", or \"return\", not `{s}`"), span))?;
+                    kind = parse_track_kind(s).ok_or_else(|| {
+                        self.daw_err(
+                            format!(
+                                "track kind must be \"audio\", \"midi\", or \"return\", not `{s}`"
+                            ),
+                            span,
+                        )
+                    })?;
                     if let Some(second) = args.get(1) {
                         match second {
                             Val::Str(n) => name_opt = Some(n.to_string()),
@@ -274,7 +291,12 @@ impl<'tx, 'st> Vm<'tx, 'st> {
         Ok(Val::Handle(DawHandle::Track(id)))
     }
 
-    pub(crate) fn apply_track_mixer_obj(&mut self, track_id: u32, oid: usize, span: Span) -> Result<(), VmError> {
+    pub(crate) fn apply_track_mixer_obj(
+        &mut self,
+        track_id: u32,
+        oid: usize,
+        span: Span,
+    ) -> Result<(), VmError> {
         let entries = self.objects[oid].entries.clone();
         for (k, v) in entries {
             if matches!(v, Val::Undefined) {
@@ -284,28 +306,49 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                 "kind" | "name" => {}
                 "volume" | "volumeDb" | "volume_db" => {
                     let db = self.req_finite(&v, "volumeDb", span)? as f32;
-                    self.tx_op(span, |tx| tx.edit_track(track_id, "set_volume", json!({ "volumeDb": db }), |t| t.volume_db = db))?;
+                    self.tx_op(span, |tx| {
+                        tx.edit_track(track_id, "set_volume", json!({ "volumeDb": db }), |t| {
+                            t.volume_db = db
+                        })
+                    })?;
                 }
                 "pan" => {
                     let p = self.req_finite(&v, "pan", span)? as f32;
-                    self.tx_op(span, |tx| tx.edit_track(track_id, "set_pan", json!({ "pan": p }), |t| t.pan = p))?;
+                    self.tx_op(span, |tx| {
+                        tx.edit_track(track_id, "set_pan", json!({ "pan": p }), |t| t.pan = p)
+                    })?;
                 }
                 "mute" => {
                     let b = v.truthy();
-                    self.tx_op(span, |tx| tx.edit_track(track_id, "set_mute", json!({ "mute": b }), |t| t.mute = b))?;
+                    self.tx_op(span, |tx| {
+                        tx.edit_track(track_id, "set_mute", json!({ "mute": b }), |t| t.mute = b)
+                    })?;
                 }
                 "solo" => {
                     let b = v.truthy();
-                    self.tx_op(span, |tx| tx.edit_track(track_id, "set_solo", json!({ "solo": b }), |t| t.solo = b))?;
+                    self.tx_op(span, |tx| {
+                        tx.edit_track(track_id, "set_solo", json!({ "solo": b }), |t| t.solo = b)
+                    })?;
                 }
                 "arm" => {
                     let b = v.truthy();
-                    self.tx_op(span, |tx| tx.edit_track(track_id, "set_arm", json!({ "arm": b }), |t| t.arm = b))?;
+                    self.tx_op(span, |tx| {
+                        tx.edit_track(track_id, "set_arm", json!({ "arm": b }), |t| t.arm = b)
+                    })?;
                 }
                 "monitor" => {
                     let ms = self.val_to_string(&v, span)?;
-                    let mon = parse_monitor(&ms).ok_or_else(|| self.daw_err(format!("monitor must be \"in\", \"auto\", or \"off\", not `{ms}`"), span))?;
-                    self.tx_op(span, |tx| tx.edit_track(track_id, "set_monitor", json!({ "monitor": mon }), |t| t.monitor = mon))?;
+                    let mon = parse_monitor(&ms).ok_or_else(|| {
+                        self.daw_err(
+                            format!("monitor must be \"in\", \"auto\", or \"off\", not `{ms}`"),
+                            span,
+                        )
+                    })?;
+                    self.tx_op(span, |tx| {
+                        tx.edit_track(track_id, "set_monitor", json!({ "monitor": mon }), |t| {
+                            t.monitor = mon
+                        })
+                    })?;
                 }
                 "color" => {
                     let col = if v.is_nullish() {
@@ -313,15 +356,25 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                     } else {
                         Some((self.req_finite(&v, "color", span)? as i32).clamp(0, 255) as u8)
                     };
-                    self.tx_op(span, |tx| tx.edit_track(track_id, "set_color", json!({ "color": col }), |t| t.color = col))?;
+                    self.tx_op(span, |tx| {
+                        tx.edit_track(track_id, "set_color", json!({ "color": col }), |t| {
+                            t.color = col
+                        })
+                    })?;
                 }
                 "pre" => {
                     let b = v.truthy();
-                    self.tx_op(span, |tx| tx.edit_track(track_id, "set_pre", json!({ "pre": b }), |t| t.pre = b))?;
+                    self.tx_op(span, |tx| {
+                        tx.edit_track(track_id, "set_pre", json!({ "pre": b }), |t| t.pre = b)
+                    })?;
                 }
                 "print" => {
                     let b = v.truthy();
-                    self.tx_op(span, |tx| tx.edit_track(track_id, "set_print", json!({ "print": b }), |t| t.print = b))?;
+                    self.tx_op(span, |tx| {
+                        tx.edit_track(track_id, "set_print", json!({ "print": b }), |t| {
+                            t.print = b
+                        })
+                    })?;
                 }
                 _ => {}
             }
@@ -329,21 +382,38 @@ impl<'tx, 'st> Vm<'tx, 'st> {
         Ok(())
     }
 
-    pub(crate) fn call_transport_method(&mut self, name: &str, args: &[Val], span: Span) -> Result<Val, VmError> {
+    pub(crate) fn call_transport_method(
+        &mut self,
+        name: &str,
+        args: &[Val],
+        span: Span,
+    ) -> Result<Val, VmError> {
         match name {
             "setTempo" => {
                 let bpm = self.req_finite(args.first().unwrap_or(&Val::Undefined), "bpm", span)?;
-                self.tx_op(span, |tx| tx.update_transport("set_tempo", json!({ "bpm": bpm }), |t| t.tempo = bpm))?;
+                self.tx_op(span, |tx| {
+                    tx.update_transport("set_tempo", json!({ "bpm": bpm }), |t| t.tempo = bpm)
+                })?;
                 Ok(Val::Handle(DawHandle::Transport))
             }
             "setTimeSignature" => {
-                let num = self.req_finite(args.first().unwrap_or(&Val::Undefined), "numerator", span)?;
-                let den = self.req_finite(args.get(1).unwrap_or(&Val::Undefined), "denominator", span)?;
+                let num =
+                    self.req_finite(args.first().unwrap_or(&Val::Undefined), "numerator", span)?;
+                let den =
+                    self.req_finite(args.get(1).unwrap_or(&Val::Undefined), "denominator", span)?;
                 if num < 1.0 || num.fract() != 0.0 || den < 1.0 || den.fract() != 0.0 {
-                    return Err(self.daw_err("time signature numerator and denominator must be positive integers", span));
+                    return Err(self.daw_err(
+                        "time signature numerator and denominator must be positive integers",
+                        span,
+                    ));
                 }
                 let (n, d) = (num as u32, den as u32);
-                self.tx_op(span, |tx| tx.update_transport("set_time_signature", json!({ "num": n, "den": d }), |t| { t.num = n; t.den = d; }))?;
+                self.tx_op(span, |tx| {
+                    tx.update_transport("set_time_signature", json!({ "num": n, "den": d }), |t| {
+                        t.num = n;
+                        t.den = d;
+                    })
+                })?;
                 Ok(Val::Handle(DawHandle::Transport))
             }
             "setGrid" => {
@@ -352,42 +422,61 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                     return Err(self.daw_err("grid must be 0, 1, 2, 4, 8, 16, or 32", span));
                 }
                 let grid = g as u32;
-                self.tx_op(span, |tx| tx.update_transport("set_grid", json!({ "grid": grid }), |t| t.grid = grid))?;
+                self.tx_op(span, |tx| {
+                    tx.update_transport("set_grid", json!({ "grid": grid }), |t| t.grid = grid)
+                })?;
                 Ok(Val::Handle(DawHandle::Transport))
             }
             "setMetronome" => {
                 let on = args.first().is_some_and(Val::truthy);
-                self.tx_op(span, |tx| tx.update_transport("set_metronome", json!({ "metronome": on }), |t| t.metronome = on))?;
-                Ok(Val::Handle(DawHandle::Transport))
-            }
-            "setLoop" => {
-                if let Some(Val::Bool(false)) = args.first() {
-                    self.tx_op(span, |tx| tx.update_transport("set_loop", json!({ "looping": false }), |t| t.looping = false))?;
-                    return Ok(Val::Handle(DawHandle::Transport));
-                }
-                let start = self.req_finite(args.first().unwrap_or(&Val::Undefined), "loopStart", span)?;
-                let len = self.req_finite(args.get(1).unwrap_or(&Val::Undefined), "loopLen", span)?;
-                let enabled = args.get(2).is_none_or(Val::truthy);
                 self.tx_op(span, |tx| {
-                    tx.update_transport("set_loop", json!({ "loopStart": start, "loopLen": len, "looping": enabled }), |t| {
-                        t.loop_start = start;
-                        t.loop_len = len;
-                        t.looping = enabled;
+                    tx.update_transport("set_metronome", json!({ "metronome": on }), |t| {
+                        t.metronome = on
                     })
                 })?;
                 Ok(Val::Handle(DawHandle::Transport))
             }
+            "setLoop" => {
+                if let Some(Val::Bool(false)) = args.first() {
+                    self.tx_op(span, |tx| {
+                        tx.update_transport("set_loop", json!({ "looping": false }), |t| {
+                            t.looping = false
+                        })
+                    })?;
+                    return Ok(Val::Handle(DawHandle::Transport));
+                }
+                let start =
+                    self.req_finite(args.first().unwrap_or(&Val::Undefined), "loopStart", span)?;
+                let len =
+                    self.req_finite(args.get(1).unwrap_or(&Val::Undefined), "loopLen", span)?;
+                let enabled = args.get(2).is_none_or(Val::truthy);
+                self.tx_op(span, |tx| {
+                    tx.update_transport(
+                        "set_loop",
+                        json!({ "loopStart": start, "loopLen": len, "looping": enabled }),
+                        |t| {
+                            t.loop_start = start;
+                            t.loop_len = len;
+                            t.looping = enabled;
+                        },
+                    )
+                })?;
+                Ok(Val::Handle(DawHandle::Transport))
+            }
             "locate" => {
-                let beat = self.req_finite(args.first().unwrap_or(&Val::Undefined), "beat", span)?;
+                let beat =
+                    self.req_finite(args.first().unwrap_or(&Val::Undefined), "beat", span)?;
                 self.tx_op(span, |tx| tx.locate(beat))?;
                 Ok(Val::Handle(DawHandle::Transport))
             }
             "beatsToSeconds" => {
-                let beats = self.req_finite(args.first().unwrap_or(&Val::Undefined), "beats", span)?;
+                let beats =
+                    self.req_finite(args.first().unwrap_or(&Val::Undefined), "beats", span)?;
                 Ok(Val::Num(self.tx.transport.seconds(beats)))
             }
             "secondsToBeats" => {
-                let secs = self.req_finite(args.first().unwrap_or(&Val::Undefined), "seconds", span)?;
+                let secs =
+                    self.req_finite(args.first().unwrap_or(&Val::Undefined), "seconds", span)?;
                 Ok(Val::Num(secs * self.tx.transport.tempo / 60.0))
             }
             "barToBeat" => {
@@ -395,22 +484,31 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                 if bar < 1.0 {
                     return Err(self.daw_err("bar number is 1-based (bar 1 = beat 0)", span));
                 }
-                let beats_per_bar = f64::from(self.tx.transport.num) * 4.0 / f64::from(self.tx.transport.den);
+                let beats_per_bar =
+                    f64::from(self.tx.transport.num) * 4.0 / f64::from(self.tx.transport.den);
                 Ok(Val::Num((bar - 1.0) * beats_per_bar))
             }
             _ => Err(self.daw_err(format!("unknown transport method `{name}`"), span)),
         }
     }
 
-    pub(crate) fn call_main_method(&mut self, name: &str, args: &[Val], span: Span) -> Result<Val, VmError> {
+    pub(crate) fn call_main_method(
+        &mut self,
+        name: &str,
+        args: &[Val],
+        span: Span,
+    ) -> Result<Val, VmError> {
         match name {
             "setVolume" => {
-                let db = self.req_finite(args.first().unwrap_or(&Val::Undefined), "volumeDb", span)? as f32;
+                let db =
+                    self.req_finite(args.first().unwrap_or(&Val::Undefined), "volumeDb", span)?
+                        as f32;
                 self.tx_op(span, |tx| tx.set_main_volume(db))?;
                 Ok(Val::Handle(DawHandle::Main))
             }
             "setPan" => {
-                let p = self.req_finite(args.first().unwrap_or(&Val::Undefined), "pan", span)? as f32;
+                let p =
+                    self.req_finite(args.first().unwrap_or(&Val::Undefined), "pan", span)? as f32;
                 self.tx_op(span, |tx| tx.set_main_pan(p))?;
                 Ok(Val::Handle(DawHandle::Main))
             }
@@ -425,7 +523,8 @@ impl<'tx, 'st> Vm<'tx, 'st> {
             }
             "setStrip" => {
                 let base = self.tx.main_strip.strip;
-                let next = self.parse_strip_patch(base, args.first().unwrap_or(&Val::Undefined), span)?;
+                let next =
+                    self.parse_strip_patch(base, args.first().unwrap_or(&Val::Undefined), span)?;
                 self.tx_op(span, |tx| tx.set_main_strip(next))?;
                 Ok(Val::Handle(DawHandle::Main))
             }
@@ -433,7 +532,12 @@ impl<'tx, 'st> Vm<'tx, 'st> {
         }
     }
 
-    pub(crate) fn call_music_method(&mut self, name: &str, args: &[Val], span: Span) -> Result<Val, VmError> {
+    pub(crate) fn call_music_method(
+        &mut self,
+        name: &str,
+        args: &[Val],
+        span: Span,
+    ) -> Result<Val, VmError> {
         match name {
             "noteToMidi" => {
                 let k = self.resolve_pitch(args.first().unwrap_or(&Val::Undefined), span)?;
@@ -450,7 +554,8 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                     None => "major".into(),
                 };
                 let octaves = args.get(2).map_or(1, |v| (v.to_i32().clamp(1, 10)) as u8);
-                let keys = music::build_scale(root, &kind, octaves).map_err(|e| self.daw_err(e, span))?;
+                let keys =
+                    music::build_scale(root, &kind, octaves).map_err(|e| self.daw_err(e, span))?;
                 let vals = keys.into_iter().map(|k| Val::Num(f64::from(k))).collect();
                 self.alloc_array(vals, span)
             }
@@ -461,13 +566,16 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                     Some(v) => self.val_to_string(v, span)?,
                 };
                 let inversion = args.get(2).map_or(0, Val::to_i32);
-                let keys = music::build_chord(root, &quality, inversion).map_err(|e| self.daw_err(e, span))?;
+                let keys = music::build_chord(root, &quality, inversion)
+                    .map_err(|e| self.daw_err(e, span))?;
                 let vals = keys.into_iter().map(|k| Val::Num(f64::from(k))).collect();
                 self.alloc_array(vals, span)
             }
             "transpose" => {
                 let key = self.resolve_pitch(args.first().unwrap_or(&Val::Undefined), span)?;
-                let semi = self.req_finite(args.get(1).unwrap_or(&Val::Undefined), "semitones", span)?.round() as i32;
+                let semi = self
+                    .req_finite(args.get(1).unwrap_or(&Val::Undefined), "semitones", span)?
+                    .round() as i32;
                 let shifted = (i32::from(key) + semi).clamp(0, 127) as u8;
                 if matches!(args.first(), Some(Val::Str(_))) {
                     Ok(Val::str(music::midi_to_note(shifted)))
@@ -476,7 +584,8 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                 }
             }
             "dbToGain" => {
-                let db = self.req_finite(args.first().unwrap_or(&Val::Undefined), "dB", span)? as f32;
+                let db =
+                    self.req_finite(args.first().unwrap_or(&Val::Undefined), "dB", span)? as f32;
                 Ok(Val::Num(f64::from(crate::session::gain(db))))
             }
             "gainToDb" => {

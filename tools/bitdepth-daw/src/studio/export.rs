@@ -24,7 +24,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use super::{ActivityEvent, Shared, Studio};
-use crate::export::{self, Job, Mixdown, Options, Outcome, Plan, Point, RenderError, RenderKind, Take, Taps};
+use crate::export::{
+    self, Job, Mixdown, Options, Outcome, Plan, Point, RenderError, RenderKind, Take, Taps,
+};
 use crate::media;
 use crate::session::{Clip, Kind, Track};
 
@@ -87,7 +89,8 @@ impl Studio {
         then: Then,
     ) -> Result<Arc<Job>, String> {
         // Playback stops for a render; a take, a capture or another render does not.
-        self.check(ActivityEvent::Render).map_err(|c| c.reason.to_string())?;
+        self.check(ActivityEvent::Render)
+            .map_err(|c| c.reason.to_string())?;
         if self.scan.as_ref().is_some_and(|r| r.running) {
             return Err("wait for the connection scan to finish".into());
         }
@@ -136,9 +139,10 @@ impl Studio {
                 });
                 // A cancel is the user's choice, not a failure to report.
                 if let Err(RenderError::Failed(e)) = &r {
-                    crate::studio::lock(&shared)
-                        .notices
-                        .fail(super::notice::Domain::Render, format!("{} failed: {e}", what.as_str()));
+                    crate::studio::lock(&shared).notices.fail(
+                        super::notice::Domain::Render,
+                        format!("{} failed: {e}", what.as_str()),
+                    );
                 }
                 j.finish(r);
                 super::lock(&shared).notify();
@@ -268,7 +272,14 @@ impl Studio {
                 format!("{} (bounced)", t.name),
             );
             self.session.next += 1;
-            (b.volume_db, b.pan, b.sends, b.output, b.group, b.prior_output) = (
+            (
+                b.volume_db,
+                b.pan,
+                b.sends,
+                b.output,
+                b.group,
+                b.prior_output,
+            ) = (
                 t.volume_db,
                 t.pan,
                 t.sends.clone(),
@@ -881,7 +892,10 @@ mod tests {
         let (t, playing) = s.renderable(3).unwrap();
         assert_eq!((t.id, playing.id), (3, 3));
         assert_eq!(
-            s.group_parts(3).iter().map(|(t, _)| t.id).collect::<Vec<_>>(),
+            s.group_parts(3)
+                .iter()
+                .map(|(t, _)| t.id)
+                .collect::<Vec<_>>(),
             [1, 2],
             "a group renders over its tracks"
         );
@@ -903,7 +917,10 @@ mod tests {
                 ("Bass", Kind::Audio, false, None)
             ]
         );
-        assert_eq!(s.session.tracks[3].volume_db, -2.0, "the group's fader comes along");
+        assert_eq!(
+            s.session.tracks[3].volume_db, -2.0,
+            "the group's fader comes along"
+        );
         crate::session::groups::check(&s.session.tracks).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
     }

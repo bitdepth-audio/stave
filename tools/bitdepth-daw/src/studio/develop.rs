@@ -211,7 +211,10 @@ impl Studio {
             .extend(builds.into_iter().map(|(uid, bundle)| (uid, Some(bundle))));
         for (uid, from) in std::mem::take(&mut self.reloads) {
             if let Err(e) = self.reload_plugin(uid, from) {
-                self.notices.fail(super::notice::Domain::Plugin, format!("could not reload the plugin: {e}"));
+                self.notices.fail(
+                    super::notice::Domain::Plugin,
+                    format!("could not reload the plugin: {e}"),
+                );
             }
         }
     }

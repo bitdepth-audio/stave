@@ -234,7 +234,14 @@ impl Part for Knob {
                 r.w,
             );
         } else {
-            s.text_fit(base, self.legend(), ty.legend_size, th.palette.ink, ty.legend, r.w);
+            s.text_fit(
+                base,
+                self.legend(),
+                ty.legend_size,
+                th.palette.ink,
+                ty.legend,
+                r.w,
+            );
         }
     }
 

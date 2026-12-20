@@ -82,10 +82,7 @@ fn delivered() -> [Event; 4] {
         Event::new(0, EventKind::AllNotesOff),
         Event::new(5, param(3, 0.25)),
         Event::new(5, param(4, 0.5)),
-        Event::new(
-            77,
-            EventKind::note_on(0, 61, 0.9),
-        ),
+        Event::new(77, EventKind::note_on(0, 61, 0.9)),
     ]
 }
 
@@ -130,14 +127,8 @@ fn a_full_block_keeps_the_gathered_order_at_each_frame() {
     expected.extend(expression.iter().map(|x| Event::new(x.at as u32, x.kind)));
     for n in &notes {
         let note = |frame: u64, kind| Event::new(frame as u32, kind);
-        expected.push(note(
-            n.on,
-            EventKind::note_on(0, n.key, n.velocity),
-        ));
-        expected.push(note(
-            n.off,
-            EventKind::note_off(0, n.key, 0.0),
-        ));
+        expected.push(note(n.on, EventKind::note_on(0, n.key, n.velocity)));
+        expected.push(note(n.off, EventKind::note_off(0, n.key, 0.0)));
     }
     expected.sort_by_key(|e| e.frame);
     assert_eq!(expected.len(), 954);

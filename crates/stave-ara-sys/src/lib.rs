@@ -690,16 +690,14 @@ pub const fn size_of_pointee<T>(_: *const T) -> usize {
 pub const MAIN_FACTORY_CLASS: &str = "ARA Main Factory Class";
 
 pub const IID_IMAIN_FACTORY: Tuid = make_tuid(0xDB2A1669, 0xFAFD42A5, 0xA82F864F, 0x7B6872EA);
-pub const IID_IPLUGIN_ENTRY_POINT: Tuid =
-    make_tuid(0x12814E54, 0xA1CE4076, 0x82B96813, 0x16950BD6);
+pub const IID_IPLUGIN_ENTRY_POINT: Tuid = make_tuid(0x12814E54, 0xA1CE4076, 0x82B96813, 0x16950BD6);
 pub const IID_IPLUGIN_ENTRY_POINT2: Tuid =
     make_tuid(0xCD9A5913, 0xC9EB46D7, 0x96CA53AD, 0xD1DB89F5);
 
 /// `ARA::IMainFactory`.
 #[repr(C)]
 pub struct IMainFactoryVtbl {
-    pub query_interface:
-        unsafe extern "C" fn(*mut FUnknown, *const Tuid, *mut *mut c_void) -> i32,
+    pub query_interface: unsafe extern "C" fn(*mut FUnknown, *const Tuid, *mut *mut c_void) -> i32,
     pub add_ref: unsafe extern "C" fn(*mut FUnknown) -> u32,
     pub release: unsafe extern "C" fn(*mut FUnknown) -> u32,
     pub get_factory: unsafe extern "C" fn(*mut FUnknown) -> *const ARAFactory,
@@ -708,8 +706,7 @@ pub struct IMainFactoryVtbl {
 /// `ARA::IPlugInEntryPoint`.
 #[repr(C)]
 pub struct IPlugInEntryPointVtbl {
-    pub query_interface:
-        unsafe extern "C" fn(*mut FUnknown, *const Tuid, *mut *mut c_void) -> i32,
+    pub query_interface: unsafe extern "C" fn(*mut FUnknown, *const Tuid, *mut *mut c_void) -> i32,
     pub add_ref: unsafe extern "C" fn(*mut FUnknown) -> u32,
     pub release: unsafe extern "C" fn(*mut FUnknown) -> u32,
     pub get_factory: unsafe extern "C" fn(*mut FUnknown) -> *const ARAFactory,
@@ -722,16 +719,16 @@ pub struct IPlugInEntryPointVtbl {
 /// `ARA::IPlugInEntryPoint2`.
 #[repr(C)]
 pub struct IPlugInEntryPoint2Vtbl {
-    pub query_interface:
-        unsafe extern "C" fn(*mut FUnknown, *const Tuid, *mut *mut c_void) -> i32,
+    pub query_interface: unsafe extern "C" fn(*mut FUnknown, *const Tuid, *mut *mut c_void) -> i32,
     pub add_ref: unsafe extern "C" fn(*mut FUnknown) -> u32,
     pub release: unsafe extern "C" fn(*mut FUnknown) -> u32,
-    pub bind_to_document_controller_with_roles: unsafe extern "C" fn(
-        *mut FUnknown,
-        ARADocumentControllerRef,
-        ARAPlugInInstanceRoleFlags,
-        ARAPlugInInstanceRoleFlags,
-    ) -> *const ARAPlugInExtensionInstance,
+    pub bind_to_document_controller_with_roles:
+        unsafe extern "C" fn(
+            *mut FUnknown,
+            ARADocumentControllerRef,
+            ARAPlugInInstanceRoleFlags,
+            ARAPlugInInstanceRoleFlags,
+        ) -> *const ARAPlugInExtensionInstance,
 }
 
 #[cfg(test)]
@@ -758,7 +755,10 @@ mod tests {
 
     #[test]
     fn field_ends_follow_the_layout() {
-        assert_eq!(field_end!(ARADocumentProperties, name), size_of::<ARADocumentProperties>());
+        assert_eq!(
+            field_end!(ARADocumentProperties, name),
+            size_of::<ARADocumentProperties>()
+        );
         let min = field_end!(ARAPlugInExtensionInstance, editor_view_interface);
         assert_eq!(min, size_of::<ARAPlugInExtensionInstance>());
     }

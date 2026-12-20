@@ -497,7 +497,9 @@ impl eframe::App for Studio {
                     self.mixer.detail = Detail::Devices;
                     self.mixer.expand = Some(uid);
                 }
-                UiCommand::Shrink => self.dock.view = self.dock.view.step(crate::dock::ViewEvent::Shrink),
+                UiCommand::Shrink => {
+                    self.dock.view = self.dock.view.step(crate::dock::ViewEvent::Shrink)
+                }
             }
         }
         if let Some(uid) = self.mixer.expand.take() {
@@ -509,7 +511,9 @@ impl eframe::App for Studio {
             .expanded_height()
             .filter(|_| self.mixer.detail == Detail::Devices)
             // The arrangement keeps its ruler and a track row above it.
-            .map(|h| (h + mixer::BAR_H).min(ctx.screen_rect().height() - topbar::HEIGHT - ARRANGE_MIN_H));
+            .map(|h| {
+                (h + mixer::BAR_H).min(ctx.screen_rect().height() - topbar::HEIGHT - ARRANGE_MIN_H)
+            });
         let panel = egui::TopBottomPanel::bottom(if self.mixer.detail != Detail::Mixer {
             "detail"
         } else {
@@ -581,32 +585,31 @@ impl eframe::App for Studio {
             || self.develop.open
             || s.strip_view.is_some();
         let mut fired = None;
-        let shown = panel
-            .show(ctx, |ui| {
-                let mut said = self.mixer.show(ui, &s, &self.st, &cx);
-                let full = ui.max_rect();
-                let body = egui::Rect::from_min_max(
-                    egui::pos2(full.left(), full.top() + mixer::BAR_H),
-                    full.max,
-                );
-                match self.mixer.detail {
-                    Detail::Clip => {
-                        let (command, failed) = self.piano.show(ui, body, &s, &self.st, &self.keys);
-                        fired = command;
-                        said = failed.or(said);
-                    }
-                    Detail::Effects => self.mixer.effects(ui, body, &s, &self.st),
-                    _ => {}
+        let shown = panel.show(ctx, |ui| {
+            let mut said = self.mixer.show(ui, &s, &self.st, &cx);
+            let full = ui.max_rect();
+            let body = egui::Rect::from_min_max(
+                egui::pos2(full.left(), full.top() + mixer::BAR_H),
+                full.max,
+            );
+            match self.mixer.detail {
+                Detail::Clip => {
+                    let (command, failed) = self.piano.show(ui, body, &s, &self.st, &self.keys);
+                    fired = command;
+                    said = failed.or(said);
                 }
-                self.mixer.picker(ui.ctx(), &self.st);
-                // The detail views paint rather than allocate; claim the whole
-                // panel so it keeps its height instead of shrinking to its minimum.
-                ui.expand_to_include_rect(full);
-                let area = (self.mixer.detail == Detail::Devices).then_some((ui, body));
-                self.dock
-                    .show(area, frame, &s, &self.st, &mut self.mixer.focus, covered)
-                    .or(said)
-            });
+                Detail::Effects => self.mixer.effects(ui, body, &s, &self.st),
+                _ => {}
+            }
+            self.mixer.picker(ui.ctx(), &self.st);
+            // The detail views paint rather than allocate; claim the whole
+            // panel so it keeps its height instead of shrinking to its minimum.
+            ui.expand_to_include_rect(full);
+            let area = (self.mixer.detail == Detail::Devices).then_some((ui, body));
+            self.dock
+                .show(area, frame, &s, &self.st, &mut self.mixer.focus, covered)
+                .or(said)
+        });
         self.panel_h = shown.response.rect.height();
         let docked = shown.inner;
         if let Some(e) = docked {
@@ -676,9 +679,10 @@ impl eframe::App for Studio {
                 // input noise under the scale's floor (a monitored Hi-Z
                 // input at -70 dB) costs no frames.
                 AwakeReason::MainSignal => crate::widgets::meter_visible(m.main),
-                AwakeReason::TrackSignal => {
-                    m.tracks.iter().any(|&(_, peak)| crate::widgets::meter_visible(peak))
-                }
+                AwakeReason::TrackSignal => m
+                    .tracks
+                    .iter()
+                    .any(|&(_, peak)| crate::widgets::meter_visible(peak)),
             })
             .fold(0, |bits, reason| bits | reason.bit());
         AWAKE.store(awake, std::sync::atomic::Ordering::Relaxed);

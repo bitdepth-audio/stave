@@ -592,7 +592,9 @@ impl FaceDriver {
                     {
                         // What a renderer draws: fitted text is elided first.
                         let text = match fit {
-                            Some(w) => stave_ui::scene::elide(text, *w, &|t| BoxText::width(t, *size, font)),
+                            Some(w) => stave_ui::scene::elide(text, *w, &|t| {
+                                BoxText::width(t, *size, font)
+                            }),
                             None => text.clone(),
                         };
                         let (x, y, w, h) = BoxText::bounds(*at, &text, *size, font);

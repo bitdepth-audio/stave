@@ -62,7 +62,9 @@ pub fn write(project: &Path, file: &Session) -> Result<(), String> {
 /// or unplugged disk at quit): the app's support folder, named after the
 /// project, so the work is not lost.
 pub fn fallback(support: &Path, project: &Path) -> PathBuf {
-    let name = project.file_name().map_or_else(|| "project".into(), |n| n.to_string_lossy().into_owned());
+    let name = project
+        .file_name()
+        .map_or_else(|| "project".into(), |n| n.to_string_lossy().into_owned());
     support.join("Recovery").join(format!("{name}.json"))
 }
 
@@ -76,11 +78,19 @@ pub fn write_or_fallback(project: &Path, support: &Path, file: &Session) -> Resu
     let bytes = serde_json::to_vec(file).map_err(|e| e.to_string())?;
     let kept = to
         .parent()
-        .map_or(Ok(()), |d| std::fs::create_dir_all(d).map_err(|e| e.to_string()))
+        .map_or(Ok(()), |d| {
+            std::fs::create_dir_all(d).map_err(|e| e.to_string())
+        })
         .and_then(|()| super::atomic::write(&to, &bytes));
     match kept {
-        Ok(()) => Err(format!("{first}; unsaved work was kept in {}", to.display())),
-        Err(second) => Err(format!("{first}; and the fallback {} failed too: {second}", to.display())),
+        Ok(()) => Err(format!(
+            "{first}; unsaved work was kept in {}",
+            to.display()
+        )),
+        Err(second) => Err(format!(
+            "{first}; and the fallback {} failed too: {second}",
+            to.display()
+        )),
     }
 }
 

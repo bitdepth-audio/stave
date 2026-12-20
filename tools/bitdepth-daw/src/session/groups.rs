@@ -307,7 +307,9 @@ pub fn audible(tracks: &[Track]) -> Vec<bool> {
     let mut muted = vec![false; tracks.len()];
     let mut soloed = vec![false; tracks.len()];
     for (i, t) in tracks.iter().enumerate() {
-        let (m, s) = nodes[i].parent.map_or((false, false), |p| (muted[p], soloed[p]));
+        let (m, s) = nodes[i]
+            .parent
+            .map_or((false, false), |p| (muted[p], soloed[p]));
         muted[i] = m || t.mute;
         soloed[i] = s || t.solo;
     }
@@ -381,7 +383,12 @@ mod tests {
         ];
         tracks[3].output = Some("Phones".into());
         // 3 is inside 2, which is selected too: it moves with 2.
-        group(&mut tracks, &[4, 2, 3], Track::new(7, Kind::Group, "Group".into())).unwrap();
+        group(
+            &mut tracks,
+            &[4, 2, 3],
+            Track::new(7, Kind::Group, "Group".into()),
+        )
+        .unwrap();
         assert_eq!(
             ids(&tracks),
             [
@@ -397,11 +404,23 @@ mod tests {
         assert_eq!(tracks[4].output, None, "it plays into the group");
         assert_eq!(tracks[4].prior_output, Some(Some("Phones".into())));
         assert_eq!(tracks[2].prior_output, Some(None));
-        assert_eq!(tracks[3].prior_output, None, "a grandchild keeps its routing");
+        assert_eq!(
+            tracks[3].prior_output, None,
+            "a grandchild keeps its routing"
+        );
         // Nested: group 4 alone inside 7.
-        group(&mut tracks, &[4], Track::new(8, Kind::Group, "Group".into())).unwrap();
+        group(
+            &mut tracks,
+            &[4],
+            Track::new(8, Kind::Group, "Group".into()),
+        )
+        .unwrap();
         assert_eq!(&ids(&tracks)[4..6], [(8, Some(7)), (4, Some(8))]);
-        assert_eq!(tracks[5].prior_output, Some(Some("Phones".into())), "kept from before");
+        assert_eq!(
+            tracks[5].prior_output,
+            Some(Some("Phones".into())),
+            "kept from before"
+        );
         // Ungrouping 8 puts 4 back into 7 (still into the group).
         assert_eq!(ungroup(&mut tracks, 8).unwrap(), [4]);
         assert_eq!(tracks[4].group, Some(7));
@@ -410,7 +429,14 @@ mod tests {
         assert_eq!(ungroup(&mut tracks, 7).unwrap(), [2, 4]);
         assert_eq!(
             ids(&tracks),
-            [(1, None), (2, None), (3, Some(2)), (4, None), (5, None), (6, None)]
+            [
+                (1, None),
+                (2, None),
+                (3, Some(2)),
+                (4, None),
+                (5, None),
+                (6, None)
+            ]
         );
         assert_eq!(tracks[3].output, Some("Phones".into()));
         assert_eq!(tracks[3].prior_output, None);
@@ -421,7 +447,9 @@ mod tests {
     fn grouping_refuses_returns_and_nothing() {
         let mut tracks = vec![t(1, Kind::Audio, None), t(2, Kind::Return, None)];
         let g = || Track::new(3, Kind::Group, "Group".into());
-        assert!(group(&mut tracks, &[1, 2], g()).unwrap_err().contains("return"));
+        assert!(group(&mut tracks, &[1, 2], g())
+            .unwrap_err()
+            .contains("return"));
         assert!(group(&mut tracks, &[], g()).is_err());
         assert_eq!(ids(&tracks), [(1, None), (2, None)], "unchanged");
     }
@@ -434,10 +462,21 @@ mod tests {
             t(3, Kind::Audio, Some(1)),
             t(4, Kind::Audio, None),
         ];
-        group(&mut tracks, &[3, 4], Track::new(5, Kind::Group, "Group".into())).unwrap();
+        group(
+            &mut tracks,
+            &[3, 4],
+            Track::new(5, Kind::Group, "Group".into()),
+        )
+        .unwrap();
         assert_eq!(
             ids(&tracks),
-            [(1, None), (2, Some(1)), (5, Some(1)), (3, Some(5)), (4, Some(5))]
+            [
+                (1, None),
+                (2, Some(1)),
+                (5, Some(1)),
+                (3, Some(5)),
+                (4, Some(5))
+            ]
         );
     }
 
@@ -476,7 +515,10 @@ mod tests {
         let json = serde_json::to_string(&f).unwrap();
         assert!(json.contains(r#""kind":"group""#), "{json}");
         assert!(json.contains(r#""folded":true"#));
-        assert!(json.contains(r#""prior_output":null"#), "an empty output survives: {json}");
+        assert!(
+            json.contains(r#""prior_output":null"#),
+            "an empty output survives: {json}"
+        );
         let back = Session::parse(json.as_bytes()).unwrap();
         assert_eq!(serde_json::to_string(&back).unwrap(), json);
         assert_eq!(back.tracks[1].prior_output, Some(None));
@@ -507,7 +549,10 @@ mod tests {
             e,
             "the project was saved by a newer Bloom (format 5; this one reads up to 4)"
         );
-        for bad in [&br#"{"format":0,"next":1,"tracks":[]}"#[..], br#"{"format":"x","next":1,"tracks":[]}"#] {
+        for bad in [
+            &br#"{"format":0,"next":1,"tracks":[]}"#[..],
+            br#"{"format":"x","next":1,"tracks":[]}"#,
+        ] {
             let e = Session::parse(bad).err().unwrap();
             assert!(e.contains("damaged"), "{e}");
         }

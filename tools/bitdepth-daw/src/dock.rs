@@ -87,7 +87,10 @@ impl Dock {
         // A resizable editor fills what the window gives it (the app
         // clamps this to the window); a fixed one gets its own height.
         #[cfg(not(target_arch = "wasm32"))]
-        if matches!(e.sizing(), bitdepth_editor::sizing::Sizing::Resizable { .. }) {
+        if matches!(
+            e.sizing(),
+            bitdepth_editor::sizing::Sizing::Resizable { .. }
+        ) {
             return Some(f32::MAX);
         }
         let (_, h) = e.size();
@@ -204,7 +207,16 @@ impl Dock {
                                 offsets.push((ins.uid, ui.cursor().left() - origin));
                                 shown.insert(ins.uid);
                                 if let Err(e) = self.device(
-                                    ui, frame, s, st, ins, focus, body_h, clip, window_h, visible,
+                                    ui,
+                                    frame,
+                                    s,
+                                    st,
+                                    ins,
+                                    focus,
+                                    body_h,
+                                    clip,
+                                    window_h,
+                                    visible,
                                     one.is_some(),
                                 ) {
                                     error = Some(e);
@@ -419,15 +431,14 @@ impl Dock {
         // row's width). A resizable editor is resized to it; a fixed one
         // is scaled down below.
         let row_w = f64::from((clip.width() - 2.0).max(BLANK_W));
-        let (nw, nh) = self
-            .slots
-            .get(&ins.uid)
-            .and_then(DockSlot::editor)
-            .map_or((f64::from(BLANK_W), f64::from(body_h)), |e| {
+        let (nw, nh) = self.slots.get(&ins.uid).and_then(DockSlot::editor).map_or(
+            (f64::from(BLANK_W), f64::from(body_h)),
+            |e| {
                 let (w, _) = e.size();
                 let space_w = if alone { row_w } else { w.min(row_w) };
                 e.fit((space_w, f64::from(body_h)))
-            });
+            },
+        );
         // A fixed editor is scaled to fit the height (the row scrolls
         // sideways; shown alone, the width too). A resizable one is never
         // scaled: it was resized as near the space as its limits allow,
@@ -437,7 +448,12 @@ impl Dock {
             .slots
             .get(&ins.uid)
             .and_then(DockSlot::editor)
-            .is_some_and(|e| matches!(e.sizing(), bitdepth_editor::sizing::Sizing::Resizable { .. }));
+            .is_some_and(|e| {
+                matches!(
+                    e.sizing(),
+                    bitdepth_editor::sizing::Sizing::Resizable { .. }
+                )
+            });
         let scale = if resizable {
             1.0
         } else {
@@ -608,8 +624,12 @@ impl Dock {
                 // Scrolled wholly out of the row: out of the window too.
                 let visible = visible && bound.width() > 0.5 && bound.height() > 0.5;
                 if visible {
-                    self.face_rects
-                        .push([bound.left(), bound.top(), bound.width(), bound.height()]);
+                    self.face_rects.push([
+                        bound.left(),
+                        bound.top(),
+                        bound.width(),
+                        bound.height(),
+                    ]);
                 }
                 let r = |r: Rect| [r.left(), r.top(), r.width(), r.height()];
                 self.report.push(serde_json::json!({
@@ -822,10 +842,16 @@ mod view_tests {
             for e in events() {
                 let next = v.step(e);
                 if let ViewEvent::Chain(c) = e {
-                    assert!(next.alone().is_none_or(|u| c.contains(&u)), "{v:?} + {e:?} = {next:?}");
+                    assert!(
+                        next.alone().is_none_or(|u| c.contains(&u)),
+                        "{v:?} + {e:?} = {next:?}"
+                    );
                 }
                 if let ViewEvent::Toggle(u) = e {
-                    assert_eq!(next.step(ViewEvent::Toggle(u)).step(ViewEvent::Toggle(u)), next);
+                    assert_eq!(
+                        next.step(ViewEvent::Toggle(u)).step(ViewEvent::Toggle(u)),
+                        next
+                    );
                 }
                 if matches!(e, ViewEvent::Shrink) {
                     assert_eq!(next, View::Row);

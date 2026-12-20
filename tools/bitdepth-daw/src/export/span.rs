@@ -128,9 +128,17 @@ mod song_end_tests {
         a.group = Some(9);
         let tracks = |g: &Track, a: &Track| [g.clone(), a.clone(), b.clone()];
         group.solo = true;
-        assert_eq!(song_end(&tracks(&group, &a), 120.0), 10.0, "the soloed group's child");
+        assert_eq!(
+            song_end(&tracks(&group, &a), 120.0),
+            10.0,
+            "the soloed group's child"
+        );
         group.solo = false;
         group.mute = true;
-        assert_eq!(song_end(&tracks(&group, &a), 120.0), 300.0, "muted with its group");
+        assert_eq!(
+            song_end(&tracks(&group, &a), 120.0),
+            300.0,
+            "muted with its group"
+        );
     }
 }

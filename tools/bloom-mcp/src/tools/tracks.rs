@@ -124,7 +124,9 @@ fn group_tracks(b: &mut Bloom, a: &Value) -> Result<Value, String> {
     let state = b.state()?;
     let ids = track_ids(&state, a, "tracks")?;
     let made = b.post("/api/group", &[("track", ids.join(","))])?;
-    Ok(json!({ "group": made["group"], "tracks": ids.iter().filter_map(|i| i.parse::<u64>().ok()).collect::<Vec<_>>() }))
+    Ok(
+        json!({ "group": made["group"], "tracks": ids.iter().filter_map(|i| i.parse::<u64>().ok()).collect::<Vec<_>>() }),
+    )
 }
 
 fn ungroup_tracks(b: &mut Bloom, a: &Value) -> Result<Value, String> {
@@ -133,11 +135,17 @@ fn ungroup_tracks(b: &mut Bloom, a: &Value) -> Result<Value, String> {
     for id in &ids {
         let t = track(&state, &json!(id.parse::<u64>().unwrap_or(0)))?;
         if t["kind"] != "group" {
-            return Err(format!("track {} \"{}\" is not a group track", t["id"], t["name"].as_str().unwrap_or("")));
+            return Err(format!(
+                "track {} \"{}\" is not a group track",
+                t["id"],
+                t["name"].as_str().unwrap_or("")
+            ));
         }
     }
     let freed = b.post("/api/ungroup", &[("track", ids.join(","))])?;
-    Ok(json!({ "ungrouped": ids.iter().filter_map(|i| i.parse::<u64>().ok()).collect::<Vec<_>>(), "tracks": freed["tracks"] }))
+    Ok(
+        json!({ "ungrouped": ids.iter().filter_map(|i| i.parse::<u64>().ok()).collect::<Vec<_>>(), "tracks": freed["tracks"] }),
+    )
 }
 
 fn delete_track(b: &mut Bloom, a: &Value) -> Result<Value, String> {

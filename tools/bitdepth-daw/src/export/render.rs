@@ -85,6 +85,10 @@ pub fn run(
     }
     taps.iter()
         .zip(latency)
-        .map(|(t, &l)| spool(t).finish(u64::from(l), len).map_err(super::RenderError::from))
+        .map(|(t, &l)| {
+            spool(t)
+                .finish(u64::from(l), len)
+                .map_err(super::RenderError::from)
+        })
         .collect()
 }

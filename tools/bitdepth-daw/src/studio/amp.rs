@@ -195,7 +195,10 @@ impl Studio {
                     .and_then(|merged| p.control.load_state(&merged))
                 {
                     Ok(()) => applied = true,
-                    Err(e) => self.notices.fail(super::notice::Domain::Plugin, format!("the plugin did not take the file: {e}")),
+                    Err(e) => self.notices.fail(
+                        super::notice::Domain::Plugin,
+                        format!("the plugin did not take the file: {e}"),
+                    ),
                 },
                 None if self
                     .session

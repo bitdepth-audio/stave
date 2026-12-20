@@ -44,7 +44,10 @@ impl<'tx, 'st> Vm<'tx, 'st> {
         } else if (1.0..=127.0).contains(&v) {
             Ok(v / 127.0)
         } else {
-            Err(self.daw_err(format!("velocity must be 0..=1 (or MIDI 1..=127), not {v}"), span))
+            Err(self.daw_err(
+                format!("velocity must be 0..=1 (or MIDI 1..=127), not {v}"),
+                span,
+            ))
         }
     }
 
@@ -53,7 +56,10 @@ impl<'tx, 'st> Vm<'tx, 'st> {
         match v {
             Val::Array(aid) => {
                 let items = self.arrays[*aid].clone();
-                items.iter().map(|x| self.resolve_track_arg(x, span)).collect()
+                items
+                    .iter()
+                    .map(|x| self.resolve_track_arg(x, span))
+                    .collect()
             }
             other => Ok(vec![self.resolve_track_arg(other, span)?]),
         }
@@ -120,8 +126,13 @@ impl<'tx, 'st> Vm<'tx, 'st> {
     pub(crate) fn resolve_pitch(&mut self, v: &Val, span: Span) -> Result<u8, VmError> {
         match v {
             Val::Str(s) => music::note_to_midi(s).map_err(|e| self.daw_err(e, span)),
-            Val::Num(n) if n.is_finite() && (0.0..=127.0).contains(n) && n.fract() == 0.0 => Ok(*n as u8),
-            _ => Err(self.daw_err("expected a MIDI key (0..=127) or note name like \"C3\"", span)),
+            Val::Num(n) if n.is_finite() && (0.0..=127.0).contains(n) && n.fract() == 0.0 => {
+                Ok(*n as u8)
+            }
+            _ => Err(self.daw_err(
+                "expected a MIDI key (0..=127) or note name like \"C3\"",
+                span,
+            )),
         }
     }
 
@@ -181,7 +192,11 @@ impl<'tx, 'st> Vm<'tx, 'st> {
         }
     }
 
-    pub(crate) fn parse_notes_arg(&mut self, v: Option<&Val>, span: Span) -> Result<Vec<Note>, VmError> {
+    pub(crate) fn parse_notes_arg(
+        &mut self,
+        v: Option<&Val>,
+        span: Span,
+    ) -> Result<Vec<Note>, VmError> {
         match v {
             None | Some(Val::Undefined | Val::Null) => Ok(Vec::new()),
             Some(Val::Array(aid)) => {
@@ -196,7 +211,11 @@ impl<'tx, 'st> Vm<'tx, 'st> {
         }
     }
 
-    pub(crate) fn parse_expr_arg(&mut self, v: Option<&Val>, span: Span) -> Result<Vec<Expr>, VmError> {
+    pub(crate) fn parse_expr_arg(
+        &mut self,
+        v: Option<&Val>,
+        span: Span,
+    ) -> Result<Vec<Expr>, VmError> {
         match v {
             None | Some(Val::Undefined | Val::Null) => Ok(Vec::new()),
             Some(Val::Array(aid)) => {
@@ -204,7 +223,10 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                 let mut out = Vec::with_capacity(items.len());
                 for item in items {
                     let Val::Object(oid) = item else {
-                        return Err(self.daw_err("expression event must be an object { beat, kind, cc?, value }", span));
+                        return Err(self.daw_err(
+                            "expression event must be an object { beat, kind, cc?, value }",
+                            span,
+                        ));
                     };
                     let beat_v = self.obj_prop(oid, "beat").unwrap_or(Val::Undefined);
                     let val_v = self.obj_prop(oid, "value").unwrap_or(Val::Undefined);
@@ -224,11 +246,17 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                         "cc" => {
                             let cc = self.req_finite(&cc_v, "expression cc", span)?;
                             if !(0.0..=127.0).contains(&cc) || cc.fract() != 0.0 {
-                                return Err(self.daw_err("MIDI CC number must be an integer 0..=127", span));
+                                return Err(
+                                    self.daw_err("MIDI CC number must be an integer 0..=127", span)
+                                );
                             }
                             ExprKind::Cc(cc as u8)
                         }
-                        other => return Err(self.daw_err(format!("unknown expression kind `{other}`"), span)),
+                        other => {
+                            return Err(
+                                self.daw_err(format!("unknown expression kind `{other}`"), span)
+                            )
+                        }
                     };
                     out.push(Expr { beat, kind, value });
                 }
@@ -238,7 +266,12 @@ impl<'tx, 'st> Vm<'tx, 'st> {
         }
     }
 
-    pub(crate) fn parse_strip_patch(&mut self, base: channel_strip::Settings, v: &Val, span: Span) -> Result<channel_strip::Settings, VmError> {
+    pub(crate) fn parse_strip_patch(
+        &mut self,
+        base: channel_strip::Settings,
+        v: &Val,
+        span: Span,
+    ) -> Result<channel_strip::Settings, VmError> {
         let Val::Object(oid) = v else {
             return Err(self.daw_err("strip settings must be an object { eq?, bands?, comp?, threshold?, ratio?, attackMs?, releaseMs? }", span));
         };
@@ -261,21 +294,38 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                     }
                     let mut bands = [0.0f32; 6];
                     for (i, b) in arr.iter().enumerate() {
-                        bands[i] = (self.req_finite(b, "EQ band dB", span)? as f32).clamp(-12.0, 12.0);
+                        bands[i] =
+                            (self.req_finite(b, "EQ band dB", span)? as f32).clamp(-12.0, 12.0);
                     }
                     s.bands = bands;
                 }
-                "threshold" => s.threshold = (self.req_finite(&val, "threshold", span)? as f32).clamp(-60.0, 0.0),
-                "ratio" => s.ratio = (self.req_finite(&val, "ratio", span)? as f32).clamp(1.0, 20.0),
-                "attack" | "attackMs" | "attack_ms" => s.attack_ms = (self.req_finite(&val, "attackMs", span)? as f32).clamp(0.5, 100.0),
-                "release" | "releaseMs" | "release_ms" => s.release_ms = (self.req_finite(&val, "releaseMs", span)? as f32).clamp(10.0, 1000.0),
+                "threshold" => {
+                    s.threshold =
+                        (self.req_finite(&val, "threshold", span)? as f32).clamp(-60.0, 0.0)
+                }
+                "ratio" => {
+                    s.ratio = (self.req_finite(&val, "ratio", span)? as f32).clamp(1.0, 20.0)
+                }
+                "attack" | "attackMs" | "attack_ms" => {
+                    s.attack_ms =
+                        (self.req_finite(&val, "attackMs", span)? as f32).clamp(0.5, 100.0)
+                }
+                "release" | "releaseMs" | "release_ms" => {
+                    s.release_ms =
+                        (self.req_finite(&val, "releaseMs", span)? as f32).clamp(10.0, 1000.0)
+                }
                 _ => {}
             }
         }
         Ok(s)
     }
 
-    pub(crate) fn parse_automation_param(&mut self, _track_id: u32, v: &Val, span: Span) -> Result<Param, VmError> {
+    pub(crate) fn parse_automation_param(
+        &mut self,
+        _track_id: u32,
+        v: &Val,
+        span: Span,
+    ) -> Result<Param, VmError> {
         match v {
             Val::Str(s) => match s.trim() {
                 "volume" | "volumeDb" => Ok(Param::Volume),
@@ -320,7 +370,11 @@ impl<'tx, 'st> Vm<'tx, 'st> {
         }
     }
 
-    pub(crate) fn parse_automation_points(&mut self, v: &Val, span: Span) -> Result<Vec<(f64, f32, f32)>, VmError> {
+    pub(crate) fn parse_automation_points(
+        &mut self,
+        v: &Val,
+        span: Span,
+    ) -> Result<Vec<(f64, f32, f32)>, VmError> {
         let Val::Array(aid) = v else {
             return Err(self.daw_err("automation points must be an array of { beat, value, curve? } or [beat, value, curve?]", span));
         };
@@ -331,7 +385,8 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                 Val::Array(tid) => {
                     let t = self.arrays[tid].clone();
                     if t.len() < 2 {
-                        return Err(self.daw_err("automation point tuple needs [beat, value, curve?]", span));
+                        return Err(self
+                            .daw_err("automation point tuple needs [beat, value, curve?]", span));
                     }
                     let beat = self.req_finite(&t[0], "point beat", span)?;
                     let val = self.req_finite(&t[1], "point value", span)? as f32;
@@ -357,13 +412,23 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                     };
                     pts.push((beat, val, curve));
                 }
-                _ => return Err(self.daw_err("automation point must be { beat, value, curve? } or [beat, value, curve?]", span)),
+                _ => {
+                    return Err(self.daw_err(
+                        "automation point must be { beat, value, curve? } or [beat, value, curve?]",
+                        span,
+                    ))
+                }
             }
         }
         Ok(pts)
     }
 
-    pub(crate) fn resolve_plugin_param_index(&mut self, uid: u32, v: &Val, span: Span) -> Result<u32, VmError> {
+    pub(crate) fn resolve_plugin_param_index(
+        &mut self,
+        uid: u32,
+        v: &Val,
+        span: Span,
+    ) -> Result<u32, VmError> {
         match v {
             Val::Num(n) if n.is_finite() && *n >= 0.0 && n.fract() == 0.0 => Ok(*n as u32),
             Val::Str(s) => {
@@ -373,11 +438,19 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                 let Some(view) = self.tx.plugin_view(uid) else {
                     return Err(self.daw_err(format!("plugin {uid} is not loaded on the main thread yet; address parameter by numeric index"), span));
                 };
-                if let Some(p) = view.params.iter().find(|p| p.name.eq_ignore_ascii_case(s.trim())) {
+                if let Some(p) = view
+                    .params
+                    .iter()
+                    .find(|p| p.name.eq_ignore_ascii_case(s.trim()))
+                {
                     return Ok(p.index);
                 }
                 let needle = s.trim().to_ascii_lowercase();
-                let hits: Vec<_> = view.params.iter().filter(|p| p.name.to_ascii_lowercase().contains(&needle)).collect();
+                let hits: Vec<_> = view
+                    .params
+                    .iter()
+                    .filter(|p| p.name.to_ascii_lowercase().contains(&needle))
+                    .collect();
                 match hits.as_slice() {
                     [one] => Ok(one.index),
                     [] => Err(self.daw_err(format!("plugin `{}` has no parameter matching `{s}`", view.name), span)),
@@ -409,12 +482,52 @@ impl<'tx, 'st> Vm<'tx, 'st> {
     pub(crate) fn daw_own_keys(&self, h: DawHandle) -> Vec<String> {
         let names: &[&str] = match h {
             DawHandle::Root => &["transport", "main"],
-            DawHandle::Transport => &["bpm", "tempo", "num", "den", "grid", "metronome", "looping", "loopStart", "loopLen", "start", "playhead"],
+            DawHandle::Transport => &[
+                "bpm",
+                "tempo",
+                "num",
+                "den",
+                "grid",
+                "metronome",
+                "looping",
+                "loopStart",
+                "loopLen",
+                "start",
+                "playhead",
+            ],
             DawHandle::Main => &["volumeDb", "pan", "limiter", "ceilingDb", "strip"],
             DawHandle::Music => &[],
-            DawHandle::Track(_) => &["id", "kind", "name", "volumeDb", "pan", "mute", "solo", "arm", "monitor", "color", "pre", "print", "frozen"],
-            DawHandle::Clip(_) => &["id", "trackId", "name", "kind", "isMidi", "isAudio", "file", "start", "end", "span", "offset", "length", "fadeIn", "fadeOut", "transpose", "detune"],
-            DawHandle::Plugin(_) => &["uid", "id", "name", "vendor", "trackId", "bypass", "stereoOutputs"],
+            DawHandle::Track(_) => &[
+                "id", "kind", "name", "volumeDb", "pan", "mute", "solo", "arm", "monitor", "color",
+                "pre", "print", "frozen",
+            ],
+            DawHandle::Clip(_) => &[
+                "id",
+                "trackId",
+                "name",
+                "kind",
+                "isMidi",
+                "isAudio",
+                "file",
+                "start",
+                "end",
+                "span",
+                "offset",
+                "length",
+                "fadeIn",
+                "fadeOut",
+                "transpose",
+                "detune",
+            ],
+            DawHandle::Plugin(_) => &[
+                "uid",
+                "id",
+                "name",
+                "vendor",
+                "trackId",
+                "bypass",
+                "stereoOutputs",
+            ],
         };
         names.iter().map(|s| (*s).to_string()).collect()
     }
@@ -532,7 +645,12 @@ impl<'tx, 'st> Vm<'tx, 'st> {
         }
     }
 
-    pub(crate) fn get_daw_prop(&mut self, h: DawHandle, prop: &str, span: Span) -> Result<Val, VmError> {
+    pub(crate) fn get_daw_prop(
+        &mut self,
+        h: DawHandle,
+        prop: &str,
+        span: Span,
+    ) -> Result<Val, VmError> {
         let method = |m: &'static str| Ok(Val::Native(NativeFn::HandleMethod(h, m)));
         match h {
             DawHandle::Root => match prop {
@@ -571,7 +689,8 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                 "pitch" => method("pitch"),
                 "record" | "startRecord" => method("__blocked_record"),
                 "setDevice" | "setInput" | "setOutput" | "setBuffer" => method("__blocked_device"),
-                "openProject" | "newProject" | "saveProject" | "saveAs" | "importAudio" | "exportAudio" | "capture" => method("__blocked_fs"),
+                "openProject" | "newProject" | "saveProject" | "saveAs" | "importAudio"
+                | "exportAudio" | "capture" => method("__blocked_fs"),
                 _ => Ok(Val::Undefined),
             },
             DawHandle::Transport => {
@@ -661,7 +780,9 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                     "frozen" => Ok(Val::Bool(t.frozen.is_some())),
                     "isGroup" => Ok(Val::Bool(t.is_group())),
                     "folded" => Ok(Val::Bool(t.folded)),
-                    "group" => Ok(t.group.map_or(Val::Null, |g| Val::Handle(DawHandle::Track(g)))),
+                    "group" => Ok(t
+                        .group
+                        .map_or(Val::Null, |g| Val::Handle(DawHandle::Track(g)))),
                     "children" => method("children"),
                     "setFolded" => method("setFolded"),
                     "rename" | "setName" => method("rename"),
@@ -784,7 +905,13 @@ impl<'tx, 'st> Vm<'tx, 'st> {
         }
     }
 
-    pub(crate) fn set_daw_prop(&mut self, h: DawHandle, prop: &str, val: Val, span: Span) -> Result<(), VmError> {
+    pub(crate) fn set_daw_prop(
+        &mut self,
+        h: DawHandle,
+        prop: &str,
+        val: Val,
+        span: Span,
+    ) -> Result<(), VmError> {
         match h {
             DawHandle::Transport => match prop {
                 "bpm" | "tempo" => {
@@ -885,7 +1012,13 @@ impl<'tx, 'st> Vm<'tx, 'st> {
         }
     }
 
-    pub(crate) fn call_daw_method(&mut self, h: DawHandle, name: &str, args: &[Val], span: Span) -> Result<Val, VmError> {
+    pub(crate) fn call_daw_method(
+        &mut self,
+        h: DawHandle,
+        name: &str,
+        args: &[Val],
+        span: Span,
+    ) -> Result<Val, VmError> {
         match h {
             DawHandle::Root => self.call_root_method(name, args, span),
             DawHandle::Transport => self.call_transport_method(name, args, span),

@@ -177,7 +177,10 @@ impl Studio {
                     p.restore_values(ins)
                 };
                 if let Err(e) = result {
-                    self.notices.fail(super::notice::Domain::Plugin, format!("Could not restore {}: {e}", ins.name));
+                    self.notices.fail(
+                        super::notice::Domain::Plugin,
+                        format!("Could not restore {}: {e}", ins.name),
+                    );
                 }
             }
         }

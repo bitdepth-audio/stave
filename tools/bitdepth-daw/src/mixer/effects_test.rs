@@ -321,7 +321,11 @@ fn the_effects_chain_scrolls_sideways_by_wheel_and_trackpad() {
     // Scroll events exactly as egui-winit makes them from an AppKit scroll:
     // a MouseWheel, then the Scroll egui acts on (50 points a line).
     let wheel = |unit, delta: Vec2| {
-        let points = if unit == egui::MouseWheelUnit::Line { delta * 50.0 } else { delta };
+        let points = if unit == egui::MouseWheelUnit::Line {
+            delta * 50.0
+        } else {
+            delta
+        };
         vec![
             Event::MouseWheel {
                 unit,

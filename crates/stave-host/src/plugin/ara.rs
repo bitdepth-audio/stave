@@ -129,13 +129,16 @@ impl AraFactory {
             return Ok(None);
         };
         // SAFETY: the vtable type matches the iid.
-        let main: Com<IMainFactoryVtbl> = unsafe { factory.create(&class.cid, &sys::IID_IMAIN_FACTORY) }
-            .map_err(HostError::call("createInstance(ARA::IMainFactory)"))?;
+        let main: Com<IMainFactoryVtbl> =
+            unsafe { factory.create(&class.cid, &sys::IID_IMAIN_FACTORY) }
+                .map_err(HostError::call("createInstance(ARA::IMainFactory)"))?;
         // SAFETY: the object's own method; the factory it returns lives
         // as long as the object.
         let raw = unsafe { (main.vtbl().get_factory)(main.as_ptr()) };
         if raw.is_null() {
-            return Err(HostError::Ara("IMainFactory::getFactory returned null".into()));
+            return Err(HostError::Ara(
+                "IMainFactory::getFactory returned null".into(),
+            ));
         }
         // SAFETY: just checked non-null; owned by `main`.
         let info = unsafe { factory_info(raw) };
@@ -149,7 +152,8 @@ impl AraFactory {
         // document controller, with a configuration it may read during
         // the call only.
         let init = unsafe { (*raw).initialize_ara_with_configuration };
-        let init = init.ok_or_else(|| HostError::Ara("no initializeARAWithConfiguration".into()))?;
+        let init =
+            init.ok_or_else(|| HostError::Ara("no initializeARAWithConfiguration".into()))?;
         // SAFETY: as above.
         unsafe { init(&config) };
         Ok(Some(Self {
@@ -224,7 +228,9 @@ impl AraBinding<'_> {
             )
         };
         if ext.is_null() {
-            return Err(HostError::Ara("bindToDocumentControllerWithRoles returned null".into()));
+            return Err(HostError::Ara(
+                "bindToDocumentControllerWithRoles returned null".into(),
+            ));
         }
         Ok(AraExtension { raw: ext })
     }
@@ -356,7 +362,9 @@ pub(super) fn offer(
     // SAFETY: the object's own method; the factory lives with the module.
     let raw = unsafe { (entry.vtbl().get_factory)(entry.as_ptr()) };
     if raw.is_null() {
-        return Err(HostError::Ara("IPlugInEntryPoint::getFactory returned null".into()));
+        return Err(HostError::Ara(
+            "IPlugInEntryPoint::getFactory returned null".into(),
+        ));
     }
     // SAFETY: non-null, owned by the plug-in's module.
     let info = unsafe { factory_info(raw) };

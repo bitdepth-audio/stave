@@ -165,13 +165,19 @@ fn run_script_cli(a: &mut Args, json_out: bool) -> Result<(), String> {
     use std::io::{Read, Write};
     if a.flag("--schema") {
         a.done()?;
-        println!("{}", serde_json::to_string_pretty(&script::schema_json()).unwrap_or_default());
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&script::schema_json()).unwrap_or_default()
+        );
         return Ok(());
     }
     let dry_run = a.flag("--dry-run");
     let port: u16 = a
         .value("--port")?
-        .map(|s| s.parse::<u16>().map_err(|_| "--port needs a port number".to_string()))
+        .map(|s| {
+            s.parse::<u16>()
+                .map_err(|_| "--port needs a port number".to_string())
+        })
         .transpose()?
         .unwrap_or(7350);
     let project = a.value("--project")?.map(std::path::PathBuf::from);
@@ -180,16 +186,24 @@ fn run_script_cli(a: &mut Args, json_out: bool) -> Result<(), String> {
         None => a.value("-e")?,
     };
     let args_val: serde_json::Value = match a.value("--args")? {
-        Some(raw) => serde_json::from_str(&raw).map_err(|e| format!("--args must be valid JSON: {e}"))?,
+        Some(raw) => {
+            serde_json::from_str(&raw).map_err(|e| format!("--args must be valid JSON: {e}"))?
+        }
         None => serde_json::json!({}),
     };
     let max_steps = a
         .value("--max-steps")?
-        .map(|s| s.parse::<usize>().map_err(|_| "--max-steps needs an integer".to_string()))
+        .map(|s| {
+            s.parse::<usize>()
+                .map_err(|_| "--max-steps needs an integer".to_string())
+        })
         .transpose()?;
     let timeout_ms = a
         .value("--timeout-ms")?
-        .map(|s| s.parse::<u64>().map_err(|_| "--timeout-ms needs an integer".to_string()))
+        .map(|s| {
+            s.parse::<u64>()
+                .map_err(|_| "--timeout-ms needs an integer".to_string())
+        })
         .transpose()?;
     let file_arg = if !a.rest.is_empty() && !a.rest[0].starts_with("--") {
         Some(a.rest.remove(0))
@@ -202,12 +216,22 @@ fn run_script_cli(a: &mut Args, json_out: bool) -> Result<(), String> {
         (Some(c), None) => c,
         (None, Some("-")) => {
             let mut buf = String::new();
-            std::io::stdin().read_to_string(&mut buf).map_err(|e| format!("could not read stdin: {e}"))?;
+            std::io::stdin()
+                .read_to_string(&mut buf)
+                .map_err(|e| format!("could not read stdin: {e}"))?;
             buf
         }
-        (None, Some(path)) => std::fs::read_to_string(path).map_err(|e| format!("could not read `{path}`: {e}"))?,
-        (Some(_), Some(_)) => return Err("pass either --eval CODE or a script file, not both".into()),
-        (None, None) => return Err("script needs a file path, `-` for stdin, `--eval CODE`, or `--schema`".into()),
+        (None, Some(path)) => {
+            std::fs::read_to_string(path).map_err(|e| format!("could not read `{path}`: {e}"))?
+        }
+        (Some(_), Some(_)) => {
+            return Err("pass either --eval CODE or a script file, not both".into())
+        }
+        (None, None) => {
+            return Err(
+                "script needs a file path, `-` for stdin, `--eval CODE`, or `--schema`".into(),
+            )
+        }
     };
 
     let mut limits = script::Limits::default();
@@ -220,7 +244,12 @@ fn run_script_cli(a: &mut Args, json_out: bool) -> Result<(), String> {
 
     let response_val: serde_json::Value = if let Some(dir) = project {
         let st = studio::script::open_offline(dir)?;
-        let req = script::ScriptRequest { code, dry_run, args: args_val, limits };
+        let req = script::ScriptRequest {
+            code,
+            dry_run,
+            args: args_val,
+            limits,
+        };
         let out = script::run(&st, req).map_err(|e| e.to_string())?;
         if !dry_run && out.committed {
             studio::script::save_offline(&st)?;
@@ -244,30 +273,54 @@ fn run_script_cli(a: &mut Args, json_out: bool) -> Result<(), String> {
         conn.write_all(head.as_bytes()).map_err(|e| e.to_string())?;
         let mut raw = String::new();
         conn.read_to_string(&mut raw).map_err(|e| e.to_string())?;
-        let (headers, body) = raw.split_once("\r\n\r\n").ok_or("invalid HTTP response from Bloom")?;
-        let status: u16 = headers.split_whitespace().nth(1).and_then(|s| s.parse().ok()).unwrap_or(500);
-        let parsed: serde_json::Value = serde_json::from_str(body).map_err(|e| format!("invalid JSON from Bloom: {e}"))?;
+        let (headers, body) = raw
+            .split_once("\r\n\r\n")
+            .ok_or("invalid HTTP response from Bloom")?;
+        let status: u16 = headers
+            .split_whitespace()
+            .nth(1)
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(500);
+        let parsed: serde_json::Value =
+            serde_json::from_str(body).map_err(|e| format!("invalid JSON from Bloom: {e}"))?;
         if status != 200 {
-            return Err(parsed.get("error").and_then(serde_json::Value::as_str).unwrap_or(body).to_string());
+            return Err(parsed
+                .get("error")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or(body)
+                .to_string());
         }
         parsed
     };
 
     if json_out {
-        println!("{}", serde_json::to_string_pretty(&response_val).unwrap_or_default());
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&response_val).unwrap_or_default()
+        );
     } else {
-        for line in response_val["logs"].as_array().into_iter().flatten().filter_map(serde_json::Value::as_str) {
+        for line in response_val["logs"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(serde_json::Value::as_str)
+        {
             println!("{line}");
         }
         let mut_count = response_val["mutations"].as_array().map_or(0, Vec::len);
         let ms = response_val["stats"]["duration_ms"].as_f64().unwrap_or(0.0);
         if dry_run {
-            eprintln!("dry-run: {mut_count} mutations validated in {ms:.2} ms (no changes applied)");
+            eprintln!(
+                "dry-run: {mut_count} mutations validated in {ms:.2} ms (no changes applied)"
+            );
         } else if response_val["committed"] == true {
             eprintln!("committed {mut_count} mutations in {ms:.2} ms");
         }
         if !response_val["result"].is_null() {
-            println!("{}", serde_json::to_string_pretty(&response_val["result"]).unwrap_or_default());
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&response_val["result"]).unwrap_or_default()
+            );
         }
     }
     Ok(())

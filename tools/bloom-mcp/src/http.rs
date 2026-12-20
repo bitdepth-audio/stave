@@ -58,7 +58,13 @@ pub fn request(port: u16, method: &str, target: &str) -> Result<Reply, Failure> 
 }
 
 /// Send `method target` with a request body to 127.0.0.1:`port`.
-pub fn request_body(port: u16, method: &str, target: &str, content_type: &str, body: &[u8]) -> Result<Reply, Failure> {
+pub fn request_body(
+    port: u16,
+    method: &str,
+    target: &str,
+    content_type: &str,
+    body: &[u8],
+) -> Result<Reply, Failure> {
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
     let mut conn = TcpStream::connect_timeout(&addr, CONNECT).map_err(|e| match e.kind() {
         std::io::ErrorKind::ConnectionRefused => Failure::Refused,

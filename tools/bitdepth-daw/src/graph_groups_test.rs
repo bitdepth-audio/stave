@@ -36,7 +36,11 @@ impl Processor for Click {
     }
     fn process(&mut self, cx: &mut ProcessContext) {
         for i in 0..cx.frames {
-            let v = if self.at + i as u64 == u64::from(self.lat) { 1.0 } else { 0.0 };
+            let v = if self.at + i as u64 == u64::from(self.lat) {
+                1.0
+            } else {
+                0.0
+            };
             for o in cx.outputs.iter_mut() {
                 o[i] = v;
             }
@@ -144,7 +148,11 @@ fn build(
 }
 
 fn into(g: &GraphDesc, to: NodeId) -> HashSet<NodeId> {
-    g.edges.iter().filter(|e| e.to == to).map(|e| e.from).collect()
+    g.edges
+        .iter()
+        .filter(|e| e.to == to)
+        .map(|e| e.from)
+        .collect()
 }
 
 fn has(g: &GraphDesc, id: NodeId) -> bool {
@@ -194,7 +202,10 @@ fn a_groups_children_sum_straight_into_its_chain_with_no_junction() {
     let (g, _) = build(&tracks, HashMap::new());
     assert!(!has(&g, junction(9)), "no junction node for the group");
     assert_eq!(into(&g, fader(9)), HashSet::from([meter(1), meter(2)]));
-    assert_eq!(into(&g, MAIN), HashSet::from([meter(9), meter(3), METRONOME]));
+    assert_eq!(
+        into(&g, MAIN),
+        HashSet::from([meter(9), meter(3), METRONOME])
+    );
     // With a plugin on the group, the children feed the plugin.
     tracks[0].inserts.push(insert(50));
     let plugins = || HashMap::from([(50, Box::new(Gain::new(1.0)) as Box<dyn Processor>)]);
@@ -214,7 +225,10 @@ fn a_groups_children_sum_straight_into_its_chain_with_no_junction() {
     let mut port = tracks.clone();
     port[1].output = Some("Nowhere".into());
     let (g, _) = build(&port, plugins());
-    assert!(into(&g, plugin(50)).contains(&meter(1)), "an unknown port falls back to the group");
+    assert!(
+        into(&g, plugin(50)).contains(&meter(1)),
+        "an unknown port falls back to the group"
+    );
 }
 
 #[test]
@@ -231,7 +245,11 @@ fn grouping_at_unity_changes_no_bit_of_the_mix_or_its_cost_in_buffers() {
     let (b, rb, _) = play(&grouped, HashMap::new, 200);
     assert!(a.iter().any(|x| x.abs() > 0.1), "heard");
     assert!(a.iter().zip(&b).all(|(x, y)| x.to_bits() == y.to_bits()));
-    assert_eq!(rb.nodes, ra.nodes + 2, "a group adds its fader and meter, nothing else");
+    assert_eq!(
+        rb.nodes,
+        ra.nodes + 2,
+        "a group adds its fader and meter, nothing else"
+    );
     assert_eq!(rb.delays, 0);
 }
 
@@ -260,7 +278,11 @@ fn a_groups_mute_and_solo_gate_as_in_ableton() {
     tracks[3].solo = true;
     assert_eq!(gates(&tracks), [1.0, 0.0, 1.0, 1.0, 0.0, 0.0, 1.0]);
     let s = Solo::of(&tracks);
-    assert_eq!(s.send_gate(&tracks[3]), 1.0, "its send into the return stays");
+    assert_eq!(
+        s.send_gate(&tracks[3]),
+        1.0,
+        "its send into the return stays"
+    );
     assert_eq!(s.send_gate(&tracks[1]), 0.0);
     tracks[3].solo = false;
     // Muting the group silences what passes through it (its fader).
@@ -368,7 +390,12 @@ fn a_160_track_session_in_12_groups_compiles_runs_and_costs_no_junction_copies()
             .filter(|c| c.group == Some(t.id))
             .map(|c| meter(c.id))
             .collect();
-        assert_eq!(into(&g, fader(t.id)), kids, "group {} sums its children only", t.id);
+        assert_eq!(
+            into(&g, fader(t.id)),
+            kids,
+            "group {} sums its children only",
+            t.id
+        );
     }
     let top: HashSet<NodeId> = grouped
         .iter()
@@ -380,7 +407,11 @@ fn a_160_track_session_in_12_groups_compiles_runs_and_costs_no_junction_copies()
     let blocks = 400;
     let (a, ra, flat_block) = play(&flat, plugins, blocks);
     let (b, rb, group_block) = play(&grouped, plugins, blocks);
-    assert_eq!(rb.nodes, ra.nodes + 12 * 2, "each group is a fader and a meter");
+    assert_eq!(
+        rb.nodes,
+        ra.nodes + 12 * 2,
+        "each group is a fader and a meter"
+    );
     assert!(b.iter().all(|x| x.is_finite()) && b.iter().any(|x| x.abs() > 0.01));
     assert!(a.iter().any(|x| x.abs() > 0.01));
     let budget = BLOCK as f64 / RATE;
@@ -397,7 +428,10 @@ fn a_160_track_session_in_12_groups_compiles_runs_and_costs_no_junction_copies()
         "12 groups cost {group_block:e} s/block against {flat_block:e} without"
     );
     if !cfg!(debug_assertions) {
-        assert!(group_block < budget, "{group_block:e} s/block, budget {budget:e}");
+        assert!(
+            group_block < budget,
+            "{group_block:e} s/block, budget {budget:e}"
+        );
     }
 }
 
@@ -419,7 +453,12 @@ fn stems_and_renders_tap_a_group_like_any_track() {
     let media = crate::media::Library::default();
     let (mut ids, mut meters, mut lanes) = (Ids::default(), HashMap::new(), HashMap::new());
     use crate::export::{Point, Taps};
-    let mut taps = Taps::new(vec![Point::Main, Point::Stem(9), Point::Stem(1), Point::Chain(9)]);
+    let mut taps = Taps::new(vec![
+        Point::Main,
+        Point::Stem(9),
+        Point::Stem(1),
+        Point::Chain(9),
+    ]);
     let g = Build {
         skip: &HashSet::new(),
         tracks: &tracks,
@@ -447,9 +486,17 @@ fn stems_and_renders_tap_a_group_like_any_track() {
     }
     .graph();
     let made: Vec<Point> = taps.made.iter().map(|t| t.point).collect();
-    assert_eq!(made, [Point::Main, Point::Stem(9), Point::Chain(9), Point::Stem(1)]);
+    assert_eq!(
+        made,
+        [Point::Main, Point::Stem(9), Point::Chain(9), Point::Stem(1)]
+    );
     // Rendering the group's chain needs its summed input: it keeps a junction.
     assert!(has(&g, junction(9)));
-    let chain = taps.made.iter().find(|t| t.point == Point::Chain(9)).unwrap().node;
+    let chain = taps
+        .made
+        .iter()
+        .find(|t| t.point == Point::Chain(9))
+        .unwrap()
+        .node;
     assert_eq!(into(&g, chain), HashSet::from([junction(9)]));
 }

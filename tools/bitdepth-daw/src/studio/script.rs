@@ -44,7 +44,11 @@ pub(crate) struct ScriptCommit {
 
 pub(crate) fn begin_script(st: &Shared) -> ScriptBase {
     let s = lock(st);
-    let media_seconds = s.media.iter().map(|(k, m)| (k.clone(), m.seconds)).collect();
+    let media_seconds = s
+        .media
+        .iter()
+        .map(|(k, m)| (k.clone(), m.seconds))
+        .collect();
     ScriptBase {
         revision: s.revision,
         busy: s.activity.as_str(),
@@ -75,7 +79,8 @@ pub(crate) fn commit_script(st: &Shared, c: ScriptCommit) -> Result<bool, String
     if s.revision != c.base_revision {
         return Err("the session changed while the script was running; retry the script".into());
     }
-    crate::session::groups::check(&c.tracks).map_err(|e| format!("the script left the groups broken: {e}"))?;
+    crate::session::groups::check(&c.tracks)
+        .map_err(|e| format!("the script left the groups broken: {e}"))?;
     if s.activity.blocks_edit() {
         return Err(format!(
             "cannot apply script mutations while Bloom is {}",

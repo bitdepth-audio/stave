@@ -169,7 +169,11 @@ unsafe fn shared<'a>(r: HostRef) -> Option<&'a Shared> {
 
 // ---- audio access ----------------------------------------------------------
 
-unsafe extern "C" fn create_audio_reader(_: HostRef, source: HostRef, use_64: sys::ARABool) -> HostRef {
+unsafe extern "C" fn create_audio_reader(
+    _: HostRef,
+    source: HostRef,
+    use_64: sys::ARABool,
+) -> HostRef {
     trace!("create_audio_reader source={source:?} use_64={use_64}");
     // SAFETY: the plug-in passes the source host ref it was given.
     let Some(s) = (unsafe { source.cast::<SourceHost>().as_ref() }) else {
@@ -213,7 +217,10 @@ unsafe extern "C" fn read_audio_samples(
             p.resize(n, 0.0);
         }
         let mut slices: Vec<&mut [f32]> = r.planar.iter_mut().map(Vec::as_mut_slice).collect();
-        let ok = r.audio.read_kept(&mut r.file, &mut r.scratch, from, &mut slices).is_ok();
+        let ok = r
+            .audio
+            .read_kept(&mut r.file, &mut r.scratch, from, &mut slices)
+            .is_ok();
         for (c, &out) in outs.iter().enumerate() {
             // SAFETY: the plug-in's buffer holds `n` doubles.
             let out = unsafe { std::slice::from_raw_parts_mut(out.cast::<f64>(), n) };
@@ -228,7 +235,10 @@ unsafe extern "C" fn read_audio_samples(
             // SAFETY: the plug-in's buffer holds `n` floats.
             .map(|&out| unsafe { std::slice::from_raw_parts_mut(out.cast::<f32>(), n) })
             .collect();
-        let ok = r.audio.read_kept(&mut r.file, &mut r.scratch, from, &mut slices).is_ok();
+        let ok = r
+            .audio
+            .read_kept(&mut r.file, &mut r.scratch, from, &mut slices)
+            .is_ok();
         if !ok {
             for s in &mut slices {
                 s.fill(0.0);
@@ -251,12 +261,13 @@ unsafe extern "C" fn destroy_audio_reader(_: HostRef, reader: HostRef) {
     }
 }
 
-pub static AUDIO_ACCESS: sys::ARAAudioAccessControllerInterface = sys::ARAAudioAccessControllerInterface {
-    struct_size: std::mem::size_of::<sys::ARAAudioAccessControllerInterface>(),
-    create_audio_reader_for_source: Some(create_audio_reader),
-    read_audio_samples: Some(read_audio_samples),
-    destroy_audio_reader: Some(destroy_audio_reader),
-};
+pub static AUDIO_ACCESS: sys::ARAAudioAccessControllerInterface =
+    sys::ARAAudioAccessControllerInterface {
+        struct_size: std::mem::size_of::<sys::ARAAudioAccessControllerInterface>(),
+        create_audio_reader_for_source: Some(create_audio_reader),
+        read_audio_samples: Some(read_audio_samples),
+        destroy_audio_reader: Some(destroy_audio_reader),
+    };
 
 // ---- archiving -------------------------------------------------------------
 
@@ -345,7 +356,11 @@ fn provides(t: sys::ARAContentType) -> bool {
     t == sys::CONTENT_TYPE_TEMPO_ENTRIES || t == sys::CONTENT_TYPE_BAR_SIGNATURES
 }
 
-unsafe extern "C" fn context_available(_: HostRef, _: HostRef, t: sys::ARAContentType) -> sys::ARABool {
+unsafe extern "C" fn context_available(
+    _: HostRef,
+    _: HostRef,
+    t: sys::ARAContentType,
+) -> sys::ARABool {
     trace!("context_available type={t}");
     if provides(t) {
         sys::TRUE
@@ -354,7 +369,11 @@ unsafe extern "C" fn context_available(_: HostRef, _: HostRef, t: sys::ARAConten
     }
 }
 
-unsafe extern "C" fn context_grade(_: HostRef, _: HostRef, _: sys::ARAContentType) -> sys::ARAContentGrade {
+unsafe extern "C" fn context_grade(
+    _: HostRef,
+    _: HostRef,
+    _: sys::ARAContentType,
+) -> sys::ARAContentGrade {
     trace!("context_grade");
     // The user set the tempo and meter: approved.
     sys::CONTENT_GRADE_APPROVED
@@ -396,12 +415,20 @@ unsafe extern "C" fn create_context_reader(
     Box::into_raw(Box::new(content)).cast()
 }
 
-unsafe extern "C" fn source_available(_: HostRef, _: HostRef, _: sys::ARAContentType) -> sys::ARABool {
+unsafe extern "C" fn source_available(
+    _: HostRef,
+    _: HostRef,
+    _: sys::ARAContentType,
+) -> sys::ARABool {
     trace!("source_available");
     sys::FALSE
 }
 
-unsafe extern "C" fn source_grade(_: HostRef, _: HostRef, _: sys::ARAContentType) -> sys::ARAContentGrade {
+unsafe extern "C" fn source_grade(
+    _: HostRef,
+    _: HostRef,
+    _: sys::ARAContentType,
+) -> sys::ARAContentGrade {
     trace!("source_grade");
     sys::CONTENT_GRADE_INITIAL
 }
@@ -433,8 +460,12 @@ unsafe extern "C" fn reader_event(_: HostRef, reader: HostRef, index: i32) -> *c
     };
     // SAFETY: a `Content` this module made; the event lives with it.
     match unsafe { reader.cast::<Content>().as_ref() } {
-        Some(Content::Tempo(v)) => v.get(i).map_or(std::ptr::null(), |e| (e as *const sys::ARAContentTempoEntry).cast()),
-        Some(Content::Bars(v)) => v.get(i).map_or(std::ptr::null(), |e| (e as *const sys::ARAContentBarSignature).cast()),
+        Some(Content::Tempo(v)) => v.get(i).map_or(std::ptr::null(), |e| {
+            (e as *const sys::ARAContentTempoEntry).cast()
+        }),
+        Some(Content::Bars(v)) => v.get(i).map_or(std::ptr::null(), |e| {
+            (e as *const sys::ARAContentBarSignature).cast()
+        }),
         None => std::ptr::null(),
     }
 }
@@ -505,14 +536,15 @@ unsafe extern "C" fn document_data_changed(controller: HostRef) {
     }
 }
 
-pub static MODEL_UPDATE: sys::ARAModelUpdateControllerInterface = sys::ARAModelUpdateControllerInterface {
-    struct_size: std::mem::size_of::<sys::ARAModelUpdateControllerInterface>(),
-    notify_audio_source_analysis_progress: Some(analysis_progress),
-    notify_audio_source_content_changed: Some(content_changed),
-    notify_audio_modification_content_changed: Some(content_changed),
-    notify_playback_region_content_changed: Some(content_changed),
-    notify_document_data_changed: Some(document_data_changed),
-};
+pub static MODEL_UPDATE: sys::ARAModelUpdateControllerInterface =
+    sys::ARAModelUpdateControllerInterface {
+        struct_size: std::mem::size_of::<sys::ARAModelUpdateControllerInterface>(),
+        notify_audio_source_analysis_progress: Some(analysis_progress),
+        notify_audio_source_content_changed: Some(content_changed),
+        notify_audio_modification_content_changed: Some(content_changed),
+        notify_playback_region_content_changed: Some(content_changed),
+        notify_document_data_changed: Some(document_data_changed),
+    };
 
 // ---- playback requests -----------------------------------------------------
 
@@ -542,7 +574,11 @@ unsafe extern "C" fn request_locate(controller: HostRef, at: sys::ARATimePositio
     }
 }
 
-unsafe extern "C" fn request_cycle(controller: HostRef, start: sys::ARATimePosition, len: sys::ARATimeDuration) {
+unsafe extern "C" fn request_cycle(
+    controller: HostRef,
+    start: sys::ARATimePosition,
+    len: sys::ARATimeDuration,
+) {
     // SAFETY: as above.
     if let Some(s) = unsafe { shared(controller) } {
         if start.is_finite() && len.is_finite() && len > 0.0 {
@@ -597,38 +633,70 @@ mod tests {
         let r: HostRef = Arc::as_ptr(&s).cast_mut().cast();
         // SAFETY: host refs made here, as the plug-in would pass them.
         unsafe {
-            let tempo = create_context_reader(r, std::ptr::null_mut(), sys::CONTENT_TYPE_TEMPO_ENTRIES, std::ptr::null());
+            let tempo = create_context_reader(
+                r,
+                std::ptr::null_mut(),
+                sys::CONTENT_TYPE_TEMPO_ENTRIES,
+                std::ptr::null(),
+            );
             assert_eq!(reader_count(r, tempo), 2);
             let second = *reader_event(r, tempo, 1).cast::<sys::ARAContentTempoEntry>();
             assert!((second.time_position - 60.0 / 92.0).abs() < 1e-12);
             assert!(reader_event(r, tempo, 2).is_null());
             destroy_reader(r, tempo);
-            let bars = create_context_reader(r, std::ptr::null_mut(), sys::CONTENT_TYPE_BAR_SIGNATURES, std::ptr::null());
+            let bars = create_context_reader(
+                r,
+                std::ptr::null_mut(),
+                sys::CONTENT_TYPE_BAR_SIGNATURES,
+                std::ptr::null(),
+            );
             let bar = *reader_event(r, bars, 0).cast::<sys::ARAContentBarSignature>();
             assert_eq!((bar.numerator, bar.denominator), (3, 4));
             destroy_reader(r, bars);
-            assert!(create_context_reader(r, std::ptr::null_mut(), sys::CONTENT_TYPE_NOTES, std::ptr::null()).is_null());
+            assert!(create_context_reader(
+                r,
+                std::ptr::null_mut(),
+                sys::CONTENT_TYPE_NOTES,
+                std::ptr::null()
+            )
+            .is_null());
         }
     }
 
     #[test]
     fn readers_read_frames_and_silence_past_the_end() {
         let audio = Audio::resident(vec![vec![0.5, 0.25, 0.125], vec![-0.5, -0.25, -0.125]]);
-        let source = SourceHost { audio, channels: 2, frames: 3 };
+        let source = SourceHost {
+            audio,
+            channels: 2,
+            frames: 3,
+        };
         let src: HostRef = (&source as *const SourceHost).cast_mut().cast();
         // SAFETY: as above.
         unsafe {
             let r = create_audio_reader(std::ptr::null_mut(), src, sys::FALSE);
             let (mut l, mut rr) = ([9.0f32; 4], [9.0f32; 4]);
-            let bufs = [l.as_mut_ptr().cast::<c_void>(), rr.as_mut_ptr().cast::<c_void>()];
-            assert_eq!(read_audio_samples(std::ptr::null_mut(), r, 1, 4, bufs.as_ptr()), sys::TRUE);
+            let bufs = [
+                l.as_mut_ptr().cast::<c_void>(),
+                rr.as_mut_ptr().cast::<c_void>(),
+            ];
+            assert_eq!(
+                read_audio_samples(std::ptr::null_mut(), r, 1, 4, bufs.as_ptr()),
+                sys::TRUE
+            );
             assert_eq!(l, [0.25, 0.125, 0.0, 0.0]);
             assert_eq!(rr, [-0.25, -0.125, 0.0, 0.0]);
             destroy_audio_reader(std::ptr::null_mut(), r);
             let r = create_audio_reader(std::ptr::null_mut(), src, sys::TRUE);
             let (mut l, mut rr) = ([9.0f64; 2], [9.0f64; 2]);
-            let bufs = [l.as_mut_ptr().cast::<c_void>(), rr.as_mut_ptr().cast::<c_void>()];
-            assert_eq!(read_audio_samples(std::ptr::null_mut(), r, 0, 2, bufs.as_ptr()), sys::TRUE);
+            let bufs = [
+                l.as_mut_ptr().cast::<c_void>(),
+                rr.as_mut_ptr().cast::<c_void>(),
+            ];
+            assert_eq!(
+                read_audio_samples(std::ptr::null_mut(), r, 0, 2, bufs.as_ptr()),
+                sys::TRUE
+            );
             assert_eq!(l, [0.5, 0.25]);
             destroy_audio_reader(std::ptr::null_mut(), r);
         }
@@ -640,18 +708,33 @@ mod tests {
         let w: HostRef = (&mut out as *mut Vec<u8>).cast();
         // SAFETY: as above.
         unsafe {
-            assert_eq!(write_archive(std::ptr::null_mut(), w, 2, 2, [7u8, 8].as_ptr()), sys::TRUE);
-            assert_eq!(write_archive(std::ptr::null_mut(), w, 0, 2, [5u8, 6].as_ptr()), sys::TRUE);
+            assert_eq!(
+                write_archive(std::ptr::null_mut(), w, 2, 2, [7u8, 8].as_ptr()),
+                sys::TRUE
+            );
+            assert_eq!(
+                write_archive(std::ptr::null_mut(), w, 0, 2, [5u8, 6].as_ptr()),
+                sys::TRUE
+            );
         }
         assert_eq!(out, [5, 6, 7, 8]);
-        let a = ArchiveIn { bytes: Arc::new(out), id: CString::new("x").unwrap() };
+        let a = ArchiveIn {
+            bytes: Arc::new(out),
+            id: CString::new("x").unwrap(),
+        };
         let r: HostRef = (&a as *const ArchiveIn).cast_mut().cast();
         let mut buf = [0u8; 2];
         // SAFETY: as above.
         unsafe {
             assert_eq!(get_archive_size(std::ptr::null_mut(), r), 4);
-            assert_eq!(read_archive(std::ptr::null_mut(), r, 1, 2, buf.as_mut_ptr()), sys::TRUE);
-            assert_eq!(read_archive(std::ptr::null_mut(), r, 3, 2, buf.as_mut_ptr()), sys::FALSE);
+            assert_eq!(
+                read_archive(std::ptr::null_mut(), r, 1, 2, buf.as_mut_ptr()),
+                sys::TRUE
+            );
+            assert_eq!(
+                read_archive(std::ptr::null_mut(), r, 3, 2, buf.as_mut_ptr()),
+                sys::FALSE
+            );
         }
         assert_eq!(buf, [6, 7]);
     }

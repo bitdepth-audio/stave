@@ -58,7 +58,9 @@ fn step(bundle: &std::path::Path, mode: &str) {
             println!("closed");
         }
         "factory" => {
-            let f = AraFactory::load(&bundle).expect("load").expect("an ARA factory");
+            let f = AraFactory::load(&bundle)
+                .expect("load")
+                .expect("an ARA factory");
             println!("factory: {:?} generation {}", f.info(), f.generation());
             std::thread::sleep(Duration::from_secs(3));
             drop(f);
@@ -69,7 +71,8 @@ fn step(bundle: &std::path::Path, mode: &str) {
                 println!("offered: {:?}", b.factory());
                 Ok(())
             };
-            let mut p = LoadedPlugin::open_ara(&bundle, config, None, None, &mut hook).expect("open");
+            let mut p =
+                LoadedPlugin::open_ara(&bundle, config, None, None, &mut hook).expect("open");
             println!("opened (not bound)");
             run_for(&mut p, 5.0);
             drop(p);

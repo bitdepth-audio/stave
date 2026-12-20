@@ -57,12 +57,21 @@ impl Mixer {
                 .on_hover_text("Show / hide the tracks in this group");
             let c = fold.center();
             let pts = if t.folded {
-                vec![c + Vec2::new(-2.5, -4.0), c + Vec2::new(3.5, 0.0), c + Vec2::new(-2.5, 4.0)]
+                vec![
+                    c + Vec2::new(-2.5, -4.0),
+                    c + Vec2::new(3.5, 0.0),
+                    c + Vec2::new(-2.5, 4.0),
+                ]
             } else {
-                vec![c + Vec2::new(-4.0, -2.5), c + Vec2::new(4.0, -2.5), c + Vec2::new(0.0, 3.5)]
+                vec![
+                    c + Vec2::new(-4.0, -2.5),
+                    c + Vec2::new(4.0, -2.5),
+                    c + Vec2::new(0.0, 3.5),
+                ]
             };
             let ink = if r.hovered() { FG } else { col };
-            ui.painter().add(egui::Shape::convex_polygon(pts, ink, Stroke::NONE));
+            ui.painter()
+                .add(egui::Shape::convex_polygon(pts, ink, Stroke::NONE));
             if r.clicked() {
                 let _ = studio::set_folded(st, t.id, !t.folded);
             }
