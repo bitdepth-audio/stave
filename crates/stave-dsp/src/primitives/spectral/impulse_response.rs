@@ -323,22 +323,29 @@ impl ImpulseResponse {
 
 /// The band-limited interpolation kernel from one rate to another: a
 /// Kaiser-windowed sinc (100 dB stopband) with its edge at 0.475 of the
-/// lower rate (flat to 0.45, stopped from 0.5), tabulated finely and
-/// read with linear interpolation.
+/// lower rate (flat to 0.45, stopped from 0.5), tabulated finely (per
+/// sample of the lower rate, so a large step down does not tabulate a
+/// kernel stretched over thousands of source samples point by point)
+/// and read with linear interpolation.
 struct Kernel {
     /// Source samples per output sample.
     step: f64,
     /// The kernel's half-width, in source samples.
     half: f64,
-    /// The kernel at `|t| = i / TABLE` source samples.
+    /// Table points per source sample: `TABLE` per sample of the lower
+    /// rate.
+    density: f64,
+    /// The kernel at `|t| = i / density` source samples.
     table: Vec<f64>,
     /// `from / to`: the gain that keeps the response's level.
     gain: f64,
 }
 
 impl Kernel {
-    /// Table points per source sample: linear interpolation then errs
-    /// below 1e-7 of the kernel's peak.
+    /// Table points per sample of the lower rate: linear interpolation
+    /// then errs below 1e-7 of the kernel's peak (the kernel stretches
+    /// with the step, so the error relative to its peak is the same at
+    /// every step).
     const TABLE: usize = 4096;
     /// The stopband, in dB.
     const ATTENUATION: f64 = 100.0;
@@ -352,16 +359,18 @@ impl Kernel {
         let Window::Kaiser { beta } = Window::kaiser_for(Db::new(Self::ATTENUATION as f32)) else {
             unreachable!("kaiser_for returns a Kaiser window")
         };
-        let points = (half * Self::TABLE as f64) as usize + 2;
+        let density = Self::TABLE as f64 * scale;
+        let points = (half * density) as usize + 2;
         let table = (0..points)
             .map(|i| {
-                let t = i as f64 / Self::TABLE as f64;
+                let t = i as f64 / density;
                 sinc::ideal(cutoff, t) * sinc::kaiser(beta, t, half)
             })
             .collect();
         Self {
             step: from / to,
             half,
+            density,
             table,
             gain: from / to,
         }
@@ -369,7 +378,7 @@ impl Kernel {
 
     #[inline]
     fn at(&self, t: f64) -> f64 {
-        let x = t.abs() * Self::TABLE as f64;
+        let x = t.abs() * self.density;
         let i = x as usize;
         if i + 1 >= self.table.len() {
             return 0.0;

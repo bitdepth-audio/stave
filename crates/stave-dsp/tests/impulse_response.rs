@@ -81,6 +81,26 @@ fn resampling_lands_on_the_analytic_response_and_keeps_the_gain() {
     println!("worst resampling error: {worst:.2e} of the peak");
 }
 
+/// A cabinet (200 ms at 48 kHz) prepared at 1 kHz, the lowest rate a
+/// host may pick, resamples in well under half a second: the kernel's
+/// table follows the lower rate, so a 48:1 step does not tabulate 48
+/// times the points (it took over a second a cabinet, and a plugin with
+/// three of them took over 10 s to prepare).
+#[test]
+#[cfg_attr(miri, ignore)]
+fn a_large_step_down_resamples_quickly() {
+    let cab: Vec<f32> = (0..9_600)
+        .map(|i| (-(i as f32) / 800.0).exp() * if i % 2 == 0 { 1.0 } else { -0.5 })
+        .collect();
+    let ir = ImpulseResponse::mono(&cab).recorded_at(SampleRate::new(48_000.0));
+    let started = std::time::Instant::now();
+    let out = ir.resampled(SampleRate::new(1_000.0));
+    let took = started.elapsed();
+    assert_eq!(out.len(), 200);
+    assert!(out.path(0, 0).unwrap().iter().all(|v| v.is_finite()));
+    assert!(took.as_secs_f64() < 0.5, "48 kHz → 1 kHz took {took:?}");
+}
+
 #[test]
 fn a_response_without_a_rate_is_marked_not_resampled() {
     let ir = ImpulseResponse::mono(&[1.0, 0.5]);
