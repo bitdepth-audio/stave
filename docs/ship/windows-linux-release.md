@@ -78,7 +78,7 @@ Thank you for buying Bloom.
 ## Before sending (for the owner)
 
 - [ ] Which plugins ship: the workflow builds the stave-plugins branch it is
-      given (default `bloom-open-source`: 26 plugins). The Mac app carries 28,
+      given (default `bloom-open-source`: 26 plugins). The Mac app carries 31,
       built from the laptop's stave-plugins working tree; Alnico and Fracture
       are on no pushed branch with the others, so they are not in the
       Windows and Linux downloads until they are merged and pushed (then
