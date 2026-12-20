@@ -33,9 +33,12 @@ instances:
     image: {image: "ctrl:image/session", channel: stable}
     # Linux, as the gate: everything but the macOS-only hosting and audio
     # device paths builds and tests here (ci/land.yaml says what is not).
+    # 16 GiB of disk: clippy over the workspace plus bitdepth-daw's tests
+    # peak at 6.6 GB with the image. 34 GiB was refused under the project's
+    # disk limit on ctrl-node-1/2, so workers queued for minutes to start.
     resources:
-      requests: {cpuMillis: 1000, memoryBytes: 4294967296, diskBytes: 34359738368}
-      limits: {cpuMillis: none, memoryBytes: 4294967296, diskBytes: 34359738368, processes: 10000}
+      requests: {cpuMillis: 1000, memoryBytes: 4294967296, diskBytes: 17179869184}
+      limits: {cpuMillis: none, memoryBytes: 4294967296, diskBytes: 17179869184, processes: 10000}
     priority: batch
     isolation: {idmap: isolated, nesting: false, privileged: false}
     caches: none
