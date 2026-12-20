@@ -1,0 +1,22 @@
+# ctrl:image/stave-ci, the image every bitdepth-audio gate runs on
+# (ci/land.yaml, ci/stave-plugins/land.yaml): its recipe is Dockerfile here,
+# built, pushed and promoted by ../image.yaml (the `image` queue). The
+# bitdepth-audio project's sync applies this file from main (its
+# `manifests`). The push login that can write the repository alone is
+# ctrl's (fleet/registry/stave-connection.yaml).
+ref: ctrl:image/stave-ci
+kind: image
+org: cmd-ctrl
+management: managed
+spec:
+  repository: box.tail44c8d6.ts.net:8080/cmd-ctrl/image/stave-ci
+  caches:
+    # The gates' /cache: Cargo's registry, a target directory per step and
+    # any tool pin a commit changes (ci/tools.sh, CI_TOOLS).
+    - name: cargo
+      path: /cache
+      sizeBytes: 32212254720  # 30 GiB
+      retention: {maxBytes: 25769803776, maxUnusedSecs: 604800}  # 24 GiB, 7 days
+      env:
+        CARGO_HOME: /cache/cargo
+        CARGO_TARGET_DIR: /cache/target

@@ -1,0 +1,38 @@
+# ctrl:image/stave-ci: what every bitdepth-audio gate runs on (ci/land.yaml,
+# ci/stave-plugins/land.yaml): ctrl's session image plus every tool
+# ci/tools.sh pins, baked from main's pins. Built and promoted by
+# ci/image.yaml (the bitdepth-audio project's `image` queue).
+#
+# ci/tools.sh stays the one place a version and its checksum are written:
+# this recipe runs it. The image carries the script and rust-toolchain.toml
+# it was built from at /opt/stave-ci, so stave-plugins' gate (which checks
+# out only stave-plugins) runs the same tools, and CI_TOOLS_BAKED tells a
+# checkout's ci/tools.sh where the baked versions are.
+#
+# The build context is exactly ci/tools.sh and rust-toolchain.toml
+# (ci/image.yaml passes them), so the build input tag changes only with a pin.
+
+# The session image, by digest: the release of ctrl fad37593 (python3-venv),
+# ctrl:image/session's stable once its rollout verified it (`ctrl get ctrl:image/session`).
+ARG SESSION=box.tail44c8d6.ts.net:8080/cmd-ctrl/image/session@sha256:4b599b5fff2fdb59070c17e18f24bbdb0bd0766312c4037b1bca953205e8959b
+FROM ${SESSION}
+
+USER root
+COPY ci/tools.sh /opt/stave-ci/ci/tools.sh
+COPY rust-toolchain.toml /opt/stave-ci/rust-toolchain.toml
+RUN set -eu; \
+    CI_TOOLS=/opt/stave-ci/tools bash /opt/stave-ci/ci/tools.sh install \
+      alsa cargo-deny cargo-machete rust rust-msrv cmake clap-validator vst3-validator; \
+    rm -rf /opt/stave-ci/tools/*.tmp.*; \
+    chmod -R a+rX,go-w /opt/stave-ci
+
+ENV CI_TOOLS_BAKED=/opt/stave-ci/tools
+
+USER ctrl-run
+# As the run user, with a run's environment: every baked tool resolves and runs.
+RUN env -i PATH=/usr/local/bin:/usr/bin:/bin CI_TOOLS=/tmp/none CI_TOOLS_BAKED=/opt/stave-ci/tools \
+      bash -c 'set -eu; t=/opt/stave-ci/ci/tools.sh; \
+        bash $t run sh -c "cargo --version && cargo clippy --version && cargo deny --version && cargo machete --version && cmake --version && clap-validator --version && test -x \"\$VALIDATOR\" && pkg-config --modversion alsa"; \
+        bash $t run --rust "$(sed -n "s/^MSRV=//p" $t)" cargo --version; \
+        python3 -m venv /tmp/venv-check && rm -rf /tmp/venv-check; \
+        test ! -e /tmp/none'

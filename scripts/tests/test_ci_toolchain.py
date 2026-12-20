@@ -26,3 +26,29 @@ class Toolchain(unittest.TestCase):
             env.update(RUNNER_ENVIRONMENT='self-hosted', RESULT='1')
             failed = subprocess.run([str(ROOT/'scripts/ci-toolchain.sh'),'1.86.0'], env=env)
             self.assertNotEqual(failed.returncode, 0)
+
+    def test_baked_tools_are_used_and_never_installed(self):
+        # ctrl:image/stave-ci bakes main's pins into CI_TOOLS_BAKED: a gate
+        # finds a version there and leaves CI_TOOLS alone; a version that
+        # is not baked (a pin the commit changed) is CI_TOOLS'.
+        script = (ROOT/'ci/tools.sh').read_text()
+        pinned = next(l.split('"')[1] for l in (ROOT/'rust-toolchain.toml').read_text().splitlines()
+                      if l.startswith('channel'))
+        rustup = next(l.split('=')[1] for l in script.splitlines() if l.startswith('RUSTUP_VERSION='))
+        name = f'rust-{pinned}-rustup-{rustup}'
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            for tools in ('baked', 'cache'):
+                (path/tools/name/'bin').mkdir(parents=True)
+                cargo = path/tools/name/'bin'/'cargo'
+                cargo.write_text(f'#!/bin/sh\necho {tools}\n')
+                cargo.chmod(0o755)
+            env = dict(os.environ, CI_TOOLS=str(path/'cache'), CI_TOOLS_BAKED=str(path/'baked'))
+            run = lambda: subprocess.run(['bash', str(ROOT/'ci/tools.sh'), 'run', 'cargo'], env=env,
+                                         check=True, capture_output=True, text=True).stdout.strip()
+            (path/'cache'/name/'.installed').touch()
+            self.assertEqual(run(), 'cache')
+            (path/'baked'/name/'.installed').touch()
+            self.assertEqual(run(), 'baked')
+            env.pop('CI_TOOLS_BAKED')
+            self.assertEqual(run(), 'cache')

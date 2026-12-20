@@ -1,0 +1,43 @@
+# ctrl:image/stave-ci: build the image every bitdepth-audio gate runs on
+# (ci/image/Dockerfile), push it, and move its stable channel to it once
+# ctrl has verified it. The `image` queue of the bitdepth-audio project;
+# once the gates run on the image, every landing on main feeds it
+# (ci/land.yaml `then`). An unchanged recipe and pins rebuild from
+# BuildKit's cache.
+#
+#   ctrl queue add bitdepth-audio/image <full stave commit on main>
+#
+# build runs on the one instance with the PC's BuildKit socket, which ctrl's
+# stave-ci push connection names: ctrl lends it a login that can write
+# cmd-ctrl/image/stave-ci alone, and only at a commit on main.
+instances:
+  stave-image-1:
+    kind: container
+    image: {image: "ctrl:image/session", channel: stable}
+    # pinned: the BuildKit socket it mounts is the PC's
+    placement: {machine: "ctrl:machine/pc"}
+    resources:
+      requests: {cpuMillis: 500, memoryBytes: 1073741824, diskBytes: 10737418240}
+      limits: {cpuMillis: 2000, memoryBytes: 2147483648, diskBytes: 10737418240, processes: 4000}
+    priority: batch
+    isolation: {idmap: isolated, nesting: false, privileged: false}
+    mounts:
+      buildkit: {path: /var/lib/buildkitd.sock, source: {socket: buildkit}, owner: 2000}
+steps:
+  build:
+    instance: stave-image-1
+    run:
+      source: {repository: bitdepth-audio/stave, rev: main, path: /src/stave}
+      workdir: /src/stave
+      registryPush: true
+      program: {program: command, argv: [bash, ci/image/build.sh]}
+      limits: {durationSecs: 3600}
+  promote:
+    instance: stave-image-1
+    needs: [build]
+    run:
+      workdir: /src/stave
+      scopes: [read, image.sync, image.verify, image.promote]
+      program: {program: command, argv: [bash, ci/image/promote.sh]}
+      env: {DIGEST: "$(steps.build.outputs.digest)"}
+      limits: {durationSecs: 2400}
