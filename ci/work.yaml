@@ -22,6 +22,11 @@ then:
   - queue: "ctrl:queue/bitdepth-audio/land-stave-plugins"
     rev: "$(steps.publish-plugins.outputs.commit)"
     ifOutputPresent: "$(steps.work.outputs.plugins_land)"
+  # bitdepth.audio, the same way: `web_branch` (and `web_land=yes`), landed
+  # through ci/web/land.yaml.
+  - queue: "ctrl:queue/bitdepth-audio/land-web"
+    rev: "$(steps.publish-web.outputs.commit)"
+    ifOutputPresent: "$(steps.work.outputs.web_land)"
 instances:
   worker:
     kind: container
@@ -49,9 +54,16 @@ steps:
     run:
       workdir: /src/stave
       program: {program: command, argv: [git, clone, --quiet, "https://github.com/bitdepth-audio/stave-plugins.git", /src/stave-plugins]}
+  checkout-web:
+    instance: worker
+    needs: [checkout]
+    # A plain clone, as stave-plugins'. bitdepth.audio is public.
+    run:
+      workdir: /src/stave
+      program: {program: command, argv: [git, clone, --quiet, "https://github.com/bitdepth-audio/bitdepth.audio.git", /src/web]}
   work:
     instance: worker
-    needs: [checkout, checkout-plugins]
+    needs: [checkout, checkout-plugins, checkout-web]
     run:
       agent: "ctrl:agent/claude-code"
       scopes: [message.create, queue.enqueue, read, run.create, page.create]
@@ -77,7 +89,8 @@ steps:
           only for what the owner alone can supply. Done means landed on
           main with evidence on the thread. Use CTRL_OUTPUT to publish and
           to ask for landing (branch/land for stave, plugins_branch/plugins_land
-          for stave-plugins at /src/stave-plugins).
+          for stave-plugins at /src/stave-plugins, web_branch/web_land for
+          bitdepth.audio at /src/web).
       limits: {durationSecs: 14400}
   publish:
     instance: worker
@@ -99,6 +112,16 @@ steps:
         repository: bitdepth-audio/stave-plugins
         path: /src/stave-plugins
         branch: "$(steps.work.outputs.plugins_branch)"
+  publish-web:
+    instance: worker
+    needs: [work]
+    skipIfOutputMissing: true
+    run:
+      program:
+        program: publish
+        repository: bitdepth-audio/bitdepth.audio
+        path: /src/web
+        branch: "$(steps.work.outputs.web_branch)"
   # The gate's cheap checks on the agent's commit before a gate run is
   # spent: format, lint of the whole workspace, and the tests of the
   # packages the branch changes.

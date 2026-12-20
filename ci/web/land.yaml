@@ -1,0 +1,42 @@
+# Landing bitdepth-audio/bitdepth.audio (bitdepth.audio, GitHub Pages from
+# its main): what its commit must pass, then its main fast-forwarded to it.
+# The `land-web` queue of the bitdepth-audio project, whose queue files are
+# read from its home repository (this one) only: so this file lives here,
+# and its one `source` is bitdepth.audio. An entry's revision is a
+# bitdepth.audio commit; it is what `checkout` fetches and what `land` lands.
+#
+#   ctrl pipeline ci/web/land.yaml --rev <full bitdepth.audio commit> --without land --follow
+#
+# The site's one check, _build/verify_site.py (Python's standard library
+# only): the catalog, the demos and every page's links agree. The site has
+# no build on landing; its pages are committed as served.
+instances:
+  web-gate-1:
+    kind: container
+    image: {image: "ctrl:image/session", channel: stable}
+    placement: {machine: "ctrl:machine/pc"}
+    resources:
+      requests: {cpuMillis: 1000, memoryBytes: 1073741824, diskBytes: 8589934592}
+      limits: {cpuMillis: 1000, memoryBytes: 2147483648, diskBytes: 8589934592, processes: 1000}
+    priority: batch
+    isolation: {idmap: isolated, nesting: false, privileged: false}
+steps:
+  checkout:
+    instance: web-gate-1
+    run:
+      program: {program: command, argv: [git, -C, /src/web, log, "-1", --oneline]}
+      source: {repository: bitdepth-audio/bitdepth.audio, rev: main, path: /src/web}
+  verify:
+    instance: web-gate-1
+    needs: [checkout]
+    run: {program: {program: command, argv: [python3, _build/verify_site.py]}, workdir: /src/web}
+  land:
+    instance: web-gate-1
+    needs: [verify]
+    run:
+      program:
+        program: land
+        repository: bitdepth-audio/bitdepth.audio
+        path: /src/web
+        # Set by --rev.
+        commit: "0000000000000000000000000000000000000000"
