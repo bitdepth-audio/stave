@@ -210,15 +210,22 @@ pub fn build_room(scene: &mut Scene3D, empty: bool, time_sec: f64) {
         Some(LINE),
         0.0,
     );
+    // The rim is a box under the cloud without its top face: from above
+    // the cloud hides it, but each face is sorted by its own depth, so the
+    // rim's top painted over the cloud's.
     let cove_amber = Color32::from_rgba_unmultiplied(AMBER.r(), AMBER.g(), AMBER.b(), 110);
-    scene.add_box(
-        Vec3::new(0.0, h - 0.31, -0.4),
-        Vec3::new(2.2, 0.015, 1.4),
-        0.0,
-        cove_amber,
-        None,
-        0.85,
-    );
+    let (y0, y1) = (h - 0.31 - 0.015, h - 0.31 + 0.015);
+    let (x, z0, z1) = (2.2, -0.4 - 1.4, -0.4 + 1.4);
+    let p = |x: f32, y: f32, z: f32| Vec3::new(x, y, z);
+    for (a, b, c, d) in [
+        (p(-x, y0, z1), p(x, y0, z1), p(x, y1, z1), p(-x, y1, z1)), // +Z front
+        (p(x, y0, z0), p(-x, y0, z0), p(-x, y1, z0), p(x, y1, z0)), // -Z back
+        (p(x, y0, z1), p(x, y0, z0), p(x, y1, z0), p(x, y1, z1)),   // +X right
+        (p(-x, y0, z0), p(-x, y0, z1), p(-x, y1, z1), p(-x, y1, z0)), // -X left
+        (p(-x, y0, z0), p(x, y0, z0), p(x, y0, z1), p(-x, y0, z1)), // -Y bottom
+    ] {
+        scene.add_quad(a, b, c, d, cove_amber, 0.85, false);
+    }
 
     // 7. Empty-room floor beacon when no instruments/tracks are in the room.
     if empty {
@@ -230,5 +237,24 @@ pub fn build_room(scene: &mut Scene3D, empty: bool, time_sec: f64) {
         scene.add_ring(Vec3::new(0.0, 0.022, -0.3), ring_r, 32, 1.6, c);
         let inner = Color32::from_rgba_unmultiplied(TEAL.r(), TEAL.g(), TEAL.b(), 55);
         scene.add_ring(Vec3::new(0.0, 0.020, -0.3), 0.38, 24, 1.1, inner);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_cloud_rim_has_no_face_up_to_paint_over_the_cloud() {
+        let mut scene = Scene3D::default();
+        build_room(&mut scene, false, 0.0);
+        let rim = Color32::from_rgba_unmultiplied(AMBER.r(), AMBER.g(), AMBER.b(), 110);
+        let faces: Vec<_> = scene.stage_faces().filter(|(_, c)| *c == rim).collect();
+        assert!(!faces.is_empty(), "the rim is drawn");
+        assert!(
+            faces.iter().all(|(n, _)| n.y < 0.5),
+            "a rim face looks up, over the cloud: {:?}",
+            faces.iter().map(|(n, _)| (n.x, n.y, n.z)).collect::<Vec<_>>()
+        );
     }
 }

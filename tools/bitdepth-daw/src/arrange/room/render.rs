@@ -114,6 +114,12 @@ impl Scene3D {
         self.objects.len()
     }
 
+    /// The stage's faces: each one's outward normal and colour.
+    #[cfg(test)]
+    pub(super) fn stage_faces(&self) -> impl Iterator<Item = (Vec3, Color32)> + '_ {
+        self.stage_tris.iter().map(|t| (t.normal, t.color))
+    }
+
     fn buffers_mut(&mut self) -> (&mut Vec<Tri3D>, &mut Vec<Line3D>) {
         match self.target {
             Target::Stage => (&mut self.stage_tris, &mut self.stage_lines),
