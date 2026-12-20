@@ -236,9 +236,16 @@ fn attempt(req: &Request, cfg: &Config, out: &Out, stop: &Stop) -> Result<(), St
             let (text, error) = match name.as_str() {
                 bloom_tool::SCRIPT_NAME => bloom_tool::call_script(&req.api, &input),
                 bloom_tool::NAME => bloom_tool::call(&req.api, &input),
-                other => (format!("there is no tool `{other}`; use `bloom` or `bloom_script`"), true),
+                other => (
+                    format!("there is no tool `{other}`; use `bloom` or `bloom_script`"),
+                    true,
+                ),
             };
-            out.send(Event::ToolResult { id: id.clone(), output: clip(&text, SHOWN_RESULT), error });
+            out.send(Event::ToolResult {
+                id: id.clone(),
+                output: clip(&text, SHOWN_RESULT),
+                error,
+            });
             results.push(json!({"type": "tool_result", "tool_use_id": id, "content": text, "is_error": error}));
             if stop.stopped() {
                 return Ok(());

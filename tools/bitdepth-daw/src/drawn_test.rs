@@ -356,13 +356,19 @@ fn faults(frame: &FullOutput, screen: Rect) -> Vec<String> {
         }
         // Cut: part of the word is clipped away on the side it reads along.
         if a.rect.left() < a.clip.left() - SLACK || a.rect.right() > a.clip.right() + SLACK {
-            out.push(format!("cut {:?} at {:?} by clip {:?}", a.text, a.rect, a.clip));
+            out.push(format!(
+                "cut {:?} at {:?} by clip {:?}",
+                a.text, a.rect, a.clip
+            ));
         }
         for b in &ws[i + 1..] {
             let other = b.rect.intersect(b.clip).intersect(screen);
             let meet = shown.intersect(other);
             if meet.width() > SLACK && meet.height() > SLACK && a.rect != b.rect {
-                out.push(format!("overlap {:?} {:?} with {:?} {:?}", a.text, a.rect, b.text, b.rect));
+                out.push(format!(
+                    "overlap {:?} {:?} with {:?} {:?}",
+                    a.text, a.rect, b.text, b.rect
+                ));
             }
         }
     }
@@ -371,7 +377,11 @@ fn faults(frame: &FullOutput, screen: Rect) -> Vec<String> {
 
 /// A session whose names are as long as people make them.
 fn long_session() -> Shared {
-    let mut guitar = Track::new(1, Kind::Audio, "Lead vocal take 7 (comp, double-tracked)".into());
+    let mut guitar = Track::new(
+        1,
+        Kind::Audio,
+        "Lead vocal take 7 (comp, double-tracked)".into(),
+    );
     guitar.inserts = vec![
         insert(7, "FabFilter Pro-Q 3 (Mid/Side)", false),
         insert(8, "Valhalla VintageVerb Long Hall", true),
@@ -388,10 +398,22 @@ fn views_lay_out_without_text_collisions_at_every_size() {
     for st in [session(), long_session()] {
         let s = snapshot(&st);
         let keys = mac_keys();
-        let meters = Meters { tracks: vec![(1, 0.9)], main: 0.2, input: 0.0 };
+        let meters = Meters {
+            tracks: vec![(1, 0.9)],
+            main: 0.2,
+            input: 0.0,
+        };
         // The window is at least 820 × 480 (app.rs); the panels inside it
         // are shorter, down to a mixer squeezed to 200.
-        for (w, h) in [(1920.0, 1080.0), (1440.0, 900.0), (1180.0, 700.0), (960.0, 560.0), (820.0, 480.0), (820.0, 260.0), (960.0, 200.0)] {
+        for (w, h) in [
+            (1920.0, 1080.0),
+            (1440.0, 900.0),
+            (1180.0, 700.0),
+            (960.0, 560.0),
+            (820.0, 480.0),
+            (820.0, 260.0),
+            (960.0, 200.0),
+        ] {
             let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(w, h));
             let ctx = egui::Context::default();
             let mut mixer = Mixer::default();
@@ -407,33 +429,62 @@ fn views_lay_out_without_text_collisions_at_every_size() {
             // Two frames: the first lays out, the second draws settled.
             let mut f = None;
             for t in [1.0, 1.1] {
-                f = Some(frame(&ctx, [w, h], t, Vec::new(), |ui| { mixer.show(ui, &s, &st, &cx); }));
+                f = Some(frame(&ctx, [w, h], t, Vec::new(), |ui| {
+                    mixer.show(ui, &s, &st, &cx);
+                }));
             }
-            all.extend(faults(&f.unwrap(), screen).into_iter().map(|e| format!("mixer {w}x{h}: {e}")));
+            all.extend(
+                faults(&f.unwrap(), screen)
+                    .into_iter()
+                    .map(|e| format!("mixer {w}x{h}: {e}")),
+            );
 
             let ctx = egui::Context::default();
             let mut arrange = Arrange::default();
-            let acx = arrange::Ctx { rec_db: -6.0, input_peak: 0.5, draw_mode: false, follow: true, keys: &keys };
+            let acx = arrange::Ctx {
+                rec_db: -6.0,
+                input_peak: 0.5,
+                draw_mode: false,
+                follow: true,
+                keys: &keys,
+            };
             let mut f = None;
             for t in [1.0, 1.1] {
-                f = Some(frame(&ctx, [w, h], t, Vec::new(), |ui| { arrange.show(ui, &s, &st, &acx); }));
+                f = Some(frame(&ctx, [w, h], t, Vec::new(), |ui| {
+                    arrange.show(ui, &s, &st, &acx);
+                }));
             }
-            all.extend(faults(&f.unwrap(), screen).into_iter().map(|e| format!("arrange {w}x{h}: {e}")));
+            all.extend(
+                faults(&f.unwrap(), screen)
+                    .into_iter()
+                    .map(|e| format!("arrange {w}x{h}: {e}")),
+            );
 
             let ctx = egui::Context::default();
             let mut bar = TopBar::default();
             let bar_screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(w, 30.0));
             let mut f = None;
             for t in [1.0, 1.1] {
-                f = Some(frame(&ctx, [w, 30.0], t, Vec::new(), |ui| { bar.show(ui, &s, &st, &keys); }));
+                f = Some(frame(&ctx, [w, 30.0], t, Vec::new(), |ui| {
+                    bar.show(ui, &s, &st, &keys);
+                }));
             }
             let f = f.unwrap();
-            all.extend(faults(&f, bar_screen).into_iter().map(|e| format!("topbar {w}: {e}")));
+            all.extend(
+                faults(&f, bar_screen)
+                    .into_iter()
+                    .map(|e| format!("topbar {w}: {e}")),
+            );
         }
     }
     all.sort();
     all.dedup();
-    assert!(all.is_empty(), "{} layout faults:\n{}", all.len(), all.join("\n"));
+    assert!(
+        all.is_empty(),
+        "{} layout faults:\n{}",
+        all.len(),
+        all.join("\n")
+    );
 }
 
 /// A clip drag never applies a stale copy: when the clip changes under
@@ -445,7 +496,13 @@ fn a_drag_whose_clip_changed_underneath_is_dropped_not_applied() {
     let keys = mac_keys();
     let ctx = egui::Context::default();
     let mut view = Arrange::default();
-    let cx = arrange::Ctx { rec_db: -6.0, input_peak: 0.5, draw_mode: false, follow: false, keys: &keys };
+    let cx = arrange::Ctx {
+        rec_db: -6.0,
+        input_peak: 0.5,
+        draw_mode: false,
+        follow: false,
+        keys: &keys,
+    };
     let mut show = |t: f64, events: Vec<Event>| {
         let s = snapshot(&st);
         frame(&ctx, [960.0, 420.0], t, events, |ui| {
@@ -473,12 +530,15 @@ fn a_drag_whose_clip_changed_underneath_is_dropped_not_applied() {
         .cloned()
         .unwrap();
     show(1.4, vec![Event::PointerMoved(at + Vec2::new(80.0, 0.0))]);
-    show(1.5, vec![Event::PointerButton {
-        pos: at + Vec2::new(80.0, 0.0),
-        button: PointerButton::Primary,
-        pressed: false,
-        modifiers: Modifiers::NONE,
-    }]);
+    show(
+        1.5,
+        vec![Event::PointerButton {
+            pos: at + Vec2::new(80.0, 0.0),
+            button: PointerButton::Primary,
+            pressed: false,
+            modifiers: Modifiers::NONE,
+        }],
+    );
     let after = snapshot(&st)
         .tracks
         .iter()
@@ -499,7 +559,13 @@ fn a_clip_drag_released_anywhere_moves_the_clip() {
     let keys = mac_keys();
     let ctx = egui::Context::default();
     let mut view = Arrange::default();
-    let cx = arrange::Ctx { rec_db: -6.0, input_peak: 0.5, draw_mode: false, follow: false, keys: &keys };
+    let cx = arrange::Ctx {
+        rec_db: -6.0,
+        input_peak: 0.5,
+        draw_mode: false,
+        follow: false,
+        keys: &keys,
+    };
     let mut show = |t: f64, events: Vec<Event>| {
         let s = snapshot(&st);
         frame(&ctx, [960.0, 420.0], t, events, |ui| {
@@ -509,16 +575,43 @@ fn a_clip_drag_released_anywhere_moves_the_clip() {
     let first = show(1.0, Vec::new());
     let at = place(&first, "Chords") + Vec2::new(20.0, 12.0);
     let start = |st: &Shared| {
-        snapshot(st).tracks.iter().flat_map(|t| t.clips.iter()).find(|c| c.id == 5).unwrap().start
+        snapshot(st)
+            .tracks
+            .iter()
+            .flat_map(|t| t.clips.iter())
+            .find(|c| c.id == 5)
+            .unwrap()
+            .start
     };
     let before = start(&st);
     show(1.1, vec![Event::PointerMoved(at)]);
-    show(1.2, vec![Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE }]);
+    show(
+        1.2,
+        vec![Event::PointerButton {
+            pos: at,
+            button: PointerButton::Primary,
+            pressed: true,
+            modifiers: Modifiers::NONE,
+        }],
+    );
     let far = at + Vec2::new(160.0, 0.0);
     show(1.3, vec![Event::PointerMoved(far)]);
     show(1.4, vec![Event::PointerMoved(far)]);
-    show(1.5, vec![Event::PointerButton { pos: far, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE }]);
-    assert!(start(&st) > before, "the clip did not move: {} -> {}", before, start(&st));
+    show(
+        1.5,
+        vec![Event::PointerButton {
+            pos: far,
+            button: PointerButton::Primary,
+            pressed: false,
+            modifiers: Modifiers::NONE,
+        }],
+    );
+    assert!(
+        start(&st) > before,
+        "the clip did not move: {} -> {}",
+        before,
+        start(&st)
+    );
 }
 
 /// Every text a frame painted.
@@ -583,26 +676,43 @@ fn a_group_folds_its_tracks_in_the_arrangement_and_the_mixer() {
     let (arr, mix) = draw(&st);
     let (a, m) = (texts(&arr), texts(&mix));
     for name in ["Group", "Guitar", "Keys"] {
-        assert!(a.iter().any(|t| t == name), "{name} in the arrangement: {a:?}");
+        assert!(
+            a.iter().any(|t| t == name),
+            "{name} in the arrangement: {a:?}"
+        );
         assert!(m.iter().any(|t| t == name), "{name} in the mixer: {m:?}");
     }
-    assert!(place(&arr, "Guitar").x > place(&arr, "Group").x, "indented under the group");
+    assert!(
+        place(&arr, "Guitar").x > place(&arr, "Group").x,
+        "indented under the group"
+    );
     // The group's lane sums up Keys' clip in Keys' colour (beside the clip's own).
     let summary = drawn(&arr)
         .lines()
-        .filter(|l| l.starts_with("rect") && l.contains(&format!("fill {}", {
-            let [r, g, b, a] = keys_colour.gamma_multiply(0.3).to_array();
-            format!("#{r:02x}{g:02x}{b:02x}{a:02x}")
-        })))
+        .filter(|l| {
+            l.starts_with("rect")
+                && l.contains(&format!("fill {}", {
+                    let [r, g, b, a] = keys_colour.gamma_multiply(0.3).to_array();
+                    format!("#{r:02x}{g:02x}{b:02x}{a:02x}")
+                }))
+        })
         .count();
-    assert!(summary >= 1, "a muted track's clip shows dimmed in the summary");
+    assert!(
+        summary >= 1,
+        "a muted track's clip shows dimmed in the summary"
+    );
     crate::studio::set_folded(&st, group, true).unwrap();
     let (arr, mix) = draw(&st);
     let (a, m) = (texts(&arr), texts(&mix));
     assert!(a.iter().any(|t| t == "Group") && m.iter().any(|t| t == "Group"));
     for name in ["Guitar", "Keys"] {
-        assert!(!a.iter().any(|t| t == name), "{name} folded away in the arrangement");
-        assert!(!m.iter().any(|t| t == name), "{name} folded away in the mixer");
+        assert!(
+            !a.iter().any(|t| t == name),
+            "{name} folded away in the arrangement"
+        );
+        assert!(
+            !m.iter().any(|t| t == name),
+            "{name} folded away in the mixer"
+        );
     }
 }
-

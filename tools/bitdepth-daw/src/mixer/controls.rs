@@ -353,9 +353,15 @@ mod scale_tests {
             let marks = scale_marks(h, MARK);
             let ys: Vec<f32> = marks.iter().map(|&m| (1.0 - frac(m as f32)) * h).collect();
             for w in ys.windows(2) {
-                assert!(w[1] - w[0] >= MARK + 2.0 - 1e-3, "h={h}: {marks:?} at {ys:?}");
+                assert!(
+                    w[1] - w[0] >= MARK + 2.0 - 1e-3,
+                    "h={h}: {marks:?} at {ys:?}"
+                );
             }
-            assert!(marks.windows(2).all(|w| w[0] > w[1]), "h={h}: not top to bottom");
+            assert!(
+                marks.windows(2).all(|w| w[0] > w[1]),
+                "h={h}: not top to bottom"
+            );
         }
         assert_eq!(scale_marks(400.0, MARK), vec![0, -12, -24, -36, -48, -60]);
         assert!(scale_marks(5.0, MARK).is_empty());

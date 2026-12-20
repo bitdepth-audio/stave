@@ -901,8 +901,13 @@ mod low_latency_tests {
         let mut other = other;
         other.group = Some(60);
         let lat = |uid: u32| Some(if uid > 40 { 4096 } else { lat(uid)? });
-        let skip = latent_in_monitoring(&[outer, inner, vocal, other_group, other, bus], false, lat);
-        assert_eq!(skip, HashSet::from([1, 3, 41, 51]), "the other group's 61 stays");
+        let skip =
+            latent_in_monitoring(&[outer, inner, vocal, other_group, other, bus], false, lat);
+        assert_eq!(
+            skip,
+            HashSet::from([1, 3, 41, 51]),
+            "the other group's 61 stays"
+        );
     }
 }
 

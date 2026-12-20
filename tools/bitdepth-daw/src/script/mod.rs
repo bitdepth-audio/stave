@@ -78,7 +78,9 @@ impl Limits {
             max_string_bytes: self.max_string_bytes.clamp(256, HARD_MAX_STRING_BYTES),
             max_mutations: self.max_mutations.clamp(1, HARD_MAX_MUTATIONS),
             max_logs: self.max_logs.clamp(1, HARD_MAX_LOGS),
-            timeout: Duration::from_millis((self.timeout.as_millis() as u64).clamp(1, HARD_MAX_TIMEOUT_MS)),
+            timeout: Duration::from_millis(
+                (self.timeout.as_millis() as u64).clamp(1, HARD_MAX_TIMEOUT_MS),
+            ),
         }
     }
 }
@@ -104,7 +106,10 @@ impl ScriptRequest {
 
     /// Parse either a JSON request body (`{ code, dry_run?, args?, max_steps?, timeout_ms? }`)
     /// or a raw JavaScript source body, combined with optional query overrides.
-    pub fn from_http(body: &[u8], query_fn: &dyn Fn(&str) -> Option<String>) -> Result<Self, ScriptError> {
+    pub fn from_http(
+        body: &[u8],
+        query_fn: &dyn Fn(&str) -> Option<String>,
+    ) -> Result<Self, ScriptError> {
         if body.len() > MAX_SOURCE_BYTES {
             return Err(ScriptError::new(
                 ErrorKind::Limit,
@@ -112,8 +117,9 @@ impl ScriptRequest {
                 None,
             ));
         }
-        let text = std::str::from_utf8(body)
-            .map_err(|_| ScriptError::new(ErrorKind::Syntax, "script body must be valid UTF-8", None))?;
+        let text = std::str::from_utf8(body).map_err(|_| {
+            ScriptError::new(ErrorKind::Syntax, "script body must be valid UTF-8", None)
+        })?;
         let trimmed = text.trim_start();
 
         #[derive(Deserialize)]
@@ -174,7 +180,11 @@ impl ScriptRequest {
             req.limits.timeout = Duration::from_millis(tms);
         }
         if req.code.trim().is_empty() {
-            return Err(ScriptError::new(ErrorKind::Syntax, "script code cannot be empty", None));
+            return Err(ScriptError::new(
+                ErrorKind::Syntax,
+                "script code cannot be empty",
+                None,
+            ));
         }
         Ok(req)
     }
@@ -285,7 +295,8 @@ pub fn run(st: &Shared, req: ScriptRequest) -> Result<ScriptOutput, ScriptError>
     let committed = if req.dry_run {
         false
     } else {
-        tx.commit().map_err(|e| ScriptError::new(ErrorKind::Conflict, e, None))?
+        tx.commit()
+            .map_err(|e| ScriptError::new(ErrorKind::Conflict, e, None))?
     };
 
     let duration_ms = (started.elapsed().as_secs_f64() * 1000.0 * 1000.0).round() / 1000.0;

@@ -76,7 +76,10 @@ impl Studio {
             return Err(self
                 .notices
                 .error_in(super::notice::Domain::Plugin)
-                .map_or_else(|| format!("{missing} of {} inserts did not open", uids.len()), str::to_string));
+                .map_or_else(
+                    || format!("{missing} of {} inserts did not open", uids.len()),
+                    str::to_string,
+                ));
         }
         Ok(uids.len())
     }

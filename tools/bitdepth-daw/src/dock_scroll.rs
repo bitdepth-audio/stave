@@ -44,7 +44,12 @@ pub fn claims(x: f64, y_up: f64, dx: f64, dy: f64) -> bool {
     let (h, faces) = &*f;
     let y = *h - y_up;
     faces.iter().any(|r| {
-        let (rx, ry, rw, rh) = (f64::from(r[0]), f64::from(r[1]), f64::from(r[2]), f64::from(r[3]));
+        let (rx, ry, rw, rh) = (
+            f64::from(r[0]),
+            f64::from(r[1]),
+            f64::from(r[2]),
+            f64::from(r[3]),
+        );
         x >= rx && x < rx + rw && y >= ry && y < ry + rh
     })
 }
@@ -72,7 +77,9 @@ pub fn install() {
             let e = unsafe { event.as_ref() };
             // Only scrolls in Bloom's own window: the faces' rects mean
             // nothing in any other (a floating editor, Develop).
-            let Some(mtm) = objc2::MainThreadMarker::new() else { return event.as_ptr() };
+            let Some(mtm) = objc2::MainThreadMarker::new() else {
+                return event.as_ptr();
+            };
             let main = objc2_app_kit::NSApplication::sharedApplication(mtm).mainWindow();
             let ours = match (e.window(mtm), main) {
                 (Some(w), Some(m)) => std::ptr::eq(&*w, &*m),
@@ -96,8 +103,12 @@ pub fn install() {
         // SAFETY: a local monitor on the main thread; the handler only
         // reads the event and two mutexes. The monitor lives as long as
         // the app (it is never removed).
-        let monitor =
-            unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(NSEventMask::ScrollWheel, &handler) };
+        let monitor = unsafe {
+            NSEvent::addLocalMonitorForEventsMatchingMask_handler(
+                NSEventMask::ScrollWheel,
+                &handler,
+            )
+        };
         std::mem::forget(monitor);
     });
 }
@@ -115,7 +126,10 @@ mod tests {
         set_faces(1000.0, vec![[100.0, 600.0, 300.0, 200.0]]);
         // (200, 700) from the top is (200, 300) from the bottom.
         assert!(claims(200.0, 300.0, -12.0, 2.0), "a swipe over the face");
-        assert!(!claims(200.0, 300.0, 1.0, -8.0), "a wheel over the face turns its knobs");
+        assert!(
+            !claims(200.0, 300.0, 1.0, -8.0),
+            "a wheel over the face turns its knobs"
+        );
         assert!(!claims(50.0, 300.0, -12.0, 0.0), "beside the face");
         assert!(!claims(200.0, 900.0, -12.0, 0.0), "above the dock");
         add(-12.0);

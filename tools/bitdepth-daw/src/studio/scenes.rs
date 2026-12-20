@@ -142,11 +142,7 @@ pub fn recall_scene(st: &Shared, track: u32, slot: usize) -> Result<(), String> 
             let mut rollback_failed = false;
             for i in touched.into_iter().rev() {
                 let previous = &before[i];
-                if let Err(e) = host
-                    .plugin_mut(previous.uid)
-                    .unwrap()
-                    .restore(previous)
-                {
+                if let Err(e) = host.plugin_mut(previous.uid).unwrap().restore(previous) {
                     rollback_failed = true;
                     message.push_str(&format!(". Could not restore {}: {e}", previous.name));
                 }

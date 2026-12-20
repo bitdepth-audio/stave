@@ -13,7 +13,9 @@ fn store() -> &'static Mutex<BTreeMap<&'static str, serde_json::Value>> {
 
 /// Publish `value` as view `key`'s state.
 pub fn publish(key: &'static str, value: serde_json::Value) {
-    let mut s = store().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut s = store()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if s.get(key) != Some(&value) {
         s.insert(key, value);
     }
@@ -21,8 +23,14 @@ pub fn publish(key: &'static str, value: serde_json::Value) {
 
 /// Every view's last published state.
 pub fn snapshot() -> serde_json::Value {
-    let s = store().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    serde_json::Value::Object(s.iter().map(|(k, v)| ((*k).to_string(), v.clone())).collect())
+    let s = store()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    serde_json::Value::Object(
+        s.iter()
+            .map(|(k, v)| ((*k).to_string(), v.clone()))
+            .collect(),
+    )
 }
 
 /// A change to what the window shows, asked for through the API
@@ -51,9 +59,11 @@ impl std::str::FromStr for UiCommand {
             "shrink" => UiCommand::Shrink,
             _ => match s.strip_prefix("expand:").map(str::parse::<u32>) {
                 Some(Ok(uid)) => UiCommand::Expand(uid),
-                _ => return Err(format!(
+                _ => {
+                    return Err(format!(
                     "unknown UI command {s:?}: mixer, effects, devices, clip, expand:UID or shrink"
-                )),
+                ))
+                }
             },
         })
     }
@@ -76,7 +86,10 @@ pub fn set_waker(ctx: &eframe::egui::Context) {
 
 /// Queue `c` for the window's next frame (and wake it).
 pub fn command(c: UiCommand) {
-    queue().lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(c);
+    queue()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .push(c);
     if let Some(ctx) = waker().get() {
         // A layout change settles over two frames (the panel, then what
         // is in it): ask for one now and one just after.
@@ -87,7 +100,11 @@ pub fn command(c: UiCommand) {
 
 /// The commands queued since the last call (the window's turn).
 pub fn take_commands() -> Vec<UiCommand> {
-    std::mem::take(&mut *queue().lock().unwrap_or_else(std::sync::PoisonError::into_inner))
+    std::mem::take(
+        &mut *queue()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+    )
 }
 
 #[cfg(test)]
@@ -97,7 +114,10 @@ mod tests {
     #[test]
     fn commands_parse_and_refuse_with_the_list() {
         assert_eq!("expand:7".parse(), Ok(UiCommand::Expand(7)));
-        assert_eq!("devices".parse(), Ok(UiCommand::Detail(crate::mixer::Detail::Devices)));
+        assert_eq!(
+            "devices".parse(),
+            Ok(UiCommand::Detail(crate::mixer::Detail::Devices))
+        );
         let e = "expand:x".parse::<UiCommand>().unwrap_err();
         assert!(e.contains("expand:UID"), "{e}");
     }

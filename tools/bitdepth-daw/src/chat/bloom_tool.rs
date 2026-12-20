@@ -155,7 +155,11 @@ pub fn call(api: &str, input: &Value) -> (String, bool) {
 
 /// Run a `bloom_script` tool call against `POST /api/script`.
 pub fn call_script(api: &str, input: &Value) -> (String, bool) {
-    let Some(code) = input.get("code").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) else {
+    let Some(code) = input
+        .get("code")
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+    else {
         return ("`code` (JavaScript source) is required".into(), true);
     };
     let payload = json!({
@@ -164,7 +168,11 @@ pub fn call_script(api: &str, input: &Value) -> (String, bool) {
         "args": input.get("args").cloned().unwrap_or_else(|| json!({})),
     })
     .to_string();
-    format_reply(curl::call("POST", &format!("{api}/api/script"), Some(&payload)))
+    format_reply(curl::call(
+        "POST",
+        &format!("{api}/api/script"),
+        Some(&payload),
+    ))
 }
 
 fn format_reply(r: Result<String, String>) -> (String, bool) {

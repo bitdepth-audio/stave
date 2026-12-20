@@ -173,8 +173,11 @@ impl Mixer {
         }
         // With the faders shown, Inserts and Sends give way to them
         // (`sections`), so only their least heights count.
-        let (returns, longest) =
-            if self.show_mix { (returns.min(SENDS_PER_ROW), 0) } else { (returns, longest) };
+        let (returns, longest) = if self.show_mix {
+            (returns.min(SENDS_PER_ROW), 0)
+        } else {
+            (returns, longest)
+        };
         BAR_H + self.fixed_height(returns, longest) + if self.show_mix { MIX_MIN } else { 0.0 }
     }
 
@@ -410,7 +413,9 @@ impl Mixer {
                     };
                     if ui.is_rect_visible(rect) || ui.input(|i| i.pointer.any_down()) {
                         ui.push_id(t.id, |ui| {
-                            self.strip(ui, rect, sections, number, t, &nodes[i], &returns, s, st, cx)
+                            self.strip(
+                                ui, rect, sections, number, t, &nodes[i], &returns, s, st, cx,
+                            )
                         });
                     }
                     x += STRIP_W + 1.0;

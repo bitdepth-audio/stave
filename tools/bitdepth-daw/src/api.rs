@@ -599,7 +599,11 @@ fn post_plugin(st: &Shared, q: Query<'_>) -> Result<(), Refusal> {
 /// left out), tuning in semitones from the key (MIDI 2.0's pitch, 0 if
 /// left out). Strings without the tuning read as before.
 fn note(text: &str) -> Result<crate::session::Note, Refusal> {
-    let refuse = || bad(format!("bad note {text:?}: beat:len:key[:velocity[:tuning]]"));
+    let refuse = || {
+        bad(format!(
+            "bad note {text:?}: beat:len:key[:velocity[:tuning]]"
+        ))
+    };
     let fields: Vec<&str> = text.split(':').collect();
     let number = |i: usize| {
         let field = fields.get(i).map(|s| finite::<f64>(s).ok_or_else(refuse));
@@ -629,9 +633,13 @@ fn note_target(q: Query<'_>) -> Result<(u32, usize), Refusal> {
 fn post_note_expression(st: &Shared, q: Query<'_>) -> Result<String, Refusal> {
     let (clip, note) = note_target(q)?;
     let lane = q.get("lane").unwrap_or_default();
-    let kind = crate::note_expr::NoteExprKind::parse(&lane)
-        .ok_or_else(|| bad(format!("lane must be pitch, timbre or pressure, not `{lane}`")))?;
-    let points = crate::api_notes::parse_points(&q.get("points").unwrap_or_default()).map_err(bad)?;
+    let kind = crate::note_expr::NoteExprKind::parse(&lane).ok_or_else(|| {
+        bad(format!(
+            "lane must be pitch, timbre or pressure, not `{lane}`"
+        ))
+    })?;
+    let points =
+        crate::api_notes::parse_points(&q.get("points").unwrap_or_default()).map_err(bad)?;
     crate::studio::set_note_expression(st, clip, note, kind, points)?;
     Ok(crate::api_notes::get(st, clip, note)?.to_string())
 }
@@ -724,7 +732,10 @@ fn post_action(st: &Shared, path: &str, q: Query<'_>, body: &[u8]) -> Result<(),
         "/api/record" => start_record(st)?,
         "/api/record/dismiss" => crate::studio::dismiss_take_notice(st),
         "/api/ui" => {
-            let c = needs("do", "ui needs do=mixer|effects|devices|clip|expand:UID|shrink")?;
+            let c = needs(
+                "do",
+                "ui needs do=mixer|effects|devices|clip|expand:UID|shrink",
+            )?;
             crate::ui_state::command(c.parse().map_err(bad)?);
         }
         "/api/play" => start_play(st)?,
@@ -927,7 +938,11 @@ fn route_post(st: &Shared, path: &str, q: Query<'_>, body: &[u8]) -> ApiRes {
             .and_then(|req| crate::script::run(st, req))
         {
             Ok(out) => ok_json(to_json(&out)),
-            Err(err) => ("409 Conflict", "application/json", err.to_api_json().to_string()),
+            Err(err) => (
+                "409 Conflict",
+                "application/json",
+                err.to_api_json().to_string(),
+            ),
         };
     }
     if path != "/api/tuner" {
@@ -964,9 +979,9 @@ fn handle(st: &Shared, gw: &ApiGateway, mut conn: TcpStream) {
     let peer_ip = conn.peer_addr().ok().map(|a| a.ip());
     let now = Instant::now();
     let reply = match api_gateway::parse_http_request(&mut conn) {
-        Ok(req) => api_gateway::process_request(gw, peer_ip, &req, now, |m, t, b| {
-            dispatch(st, m, t, b)
-        }),
+        Ok(req) => {
+            api_gateway::process_request(gw, peer_ip, &req, now, |m, t, b| dispatch(st, m, t, b))
+        }
         Err(err) => {
             let actor = ApiGateway::actor_key(peer_ip, None);
             gw.record_strike(&actor, 3, "malformed-or-oversized-http", now);
@@ -1306,12 +1321,22 @@ mod tests {
         let got: serde_json::Value =
             serde_json::from_str(&post_note_expression(&st, Query(&q)).unwrap()).unwrap();
         assert_eq!(got["timbre"], serde_json::json!([[0.0, 0.25], [0.5, 0.75]]));
-        let read = route_get(&st, "/api/note-expression", Query(&format!("clip={clip}&note=0")));
+        let read = route_get(
+            &st,
+            "/api/note-expression",
+            Query(&format!("clip={clip}&note=0")),
+        );
         assert_eq!(read.map(|r| r.0), Some("200 OK"));
         let lane = format!("clip={clip}&note=0&lane=vibrato");
-        assert!(matches!(post_note_expression(&st, Query(&lane)), Err(Refusal::Bad(_))));
+        assert!(matches!(
+            post_note_expression(&st, Query(&lane)),
+            Err(Refusal::Bad(_))
+        ));
         let missing = format!("clip={clip}&note=9&lane=pitch");
-        assert!(matches!(post_note_expression(&st, Query(&missing)), Err(Refusal::Conflict(_))));
+        assert!(matches!(
+            post_note_expression(&st, Query(&missing)),
+            Err(Refusal::Conflict(_))
+        ));
     }
 }
 

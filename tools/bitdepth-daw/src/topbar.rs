@@ -148,7 +148,10 @@ impl TopBar {
         let lo = left.min_rect().right() + CLEAR + CENTRE_W / 2.0;
         let hi = full.right() - self.right_w - CLEAR - CENTRE_W / 2.0;
         let cx = full.center().x.min(hi).max(lo);
-        let centre_rect = Rect::from_center_size(pos2(cx, full.center().y), Vec2::new(CENTRE_W, full.height()));
+        let centre_rect = Rect::from_center_size(
+            pos2(cx, full.center().y),
+            Vec2::new(CENTRE_W, full.height()),
+        );
         let mut centre = ui.child_ui(centre_rect, Layout::left_to_right(Align::Center));
         let (bar, beat, six) = t.position(s.position);
         let (pos, _) = centre.allocate_exact_size(Vec2::new(90.0, H), Sense::hover());

@@ -48,9 +48,13 @@ pub fn open_ara(
         PluginId::Bundle(path) if info.format == Format::Vst3 => {
             vst3(LoadedPlugin::open_ara(path, config, buses, None, bind))
         }
-        PluginId::Vst3Class(path, class) => {
-            vst3(LoadedPlugin::open_ara(path, config, buses, Some(class.0), bind))
-        }
+        PluginId::Vst3Class(path, class) => vst3(LoadedPlugin::open_ara(
+            path,
+            config,
+            buses,
+            Some(class.0),
+            bind,
+        )),
         _ => open(info, config, buses),
     }
 }

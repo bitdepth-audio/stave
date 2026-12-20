@@ -254,7 +254,12 @@ impl Vst3View {
     /// [`constrain`]: Self::constrain
     pub fn apply_size(&self, w: f64, h: f64) -> Option<(f64, f64)> {
         let (cw, ch) = (w.round() as i32, h.round() as i32);
-        let mut rect = ViewRect { left: 0, top: 0, right: cw, bottom: ch };
+        let mut rect = ViewRect {
+            left: 0,
+            top: 0,
+            right: cw,
+            bottom: ch,
+        };
         // SAFETY: the live `IPlugView`; `rect` is a valid in/out param.
         if unsafe { (self.view_vtbl().on_size)(self.view, &mut rect) } != K_RESULT_OK {
             return None;

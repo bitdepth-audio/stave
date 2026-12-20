@@ -303,12 +303,13 @@ impl PluginHost {
         // A refusal stands while the insert still names that plugin.
         self.slots.retain(|uid, slot| match slot {
             Slot::Loaded(_) => true,
-            Slot::Failed { plugin } => want.iter().any(|(_, i)| i.uid == *uid && i.plugin == *plugin),
+            Slot::Failed { plugin } => want
+                .iter()
+                .any(|(_, i)| i.uid == *uid && i.plugin == *plugin),
         });
         let mut fresh = HashMap::new();
         for (track, ins) in want {
-            if self.slots.contains_key(&ins.uid) || self.blocked.blocked(&ins.plugin)
-            {
+            if self.slots.contains_key(&ins.uid) || self.blocked.blocked(&ins.plugin) {
                 continue;
             }
             let instrument = instruments.contains(&ins.uid);
@@ -321,7 +322,12 @@ impl PluginHost {
                     fresh.insert(ins.uid, processor);
                 }
                 Err(e) => {
-                    self.slots.insert(ins.uid, Slot::Failed { plugin: ins.plugin.clone() });
+                    self.slots.insert(
+                        ins.uid,
+                        Slot::Failed {
+                            plugin: ins.plugin.clone(),
+                        },
+                    );
                     errors.push(format!("{}: {e}", ins.name));
                 }
             }

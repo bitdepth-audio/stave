@@ -149,7 +149,12 @@ impl Bloom {
         self.send("POST", &http::target(path, query), None)
     }
 
-    pub fn post_json(&mut self, path: &str, query: &[(&str, String)], body: &Value) -> Result<Value, String> {
+    pub fn post_json(
+        &mut self,
+        path: &str,
+        query: &[(&str, String)],
+        body: &Value,
+    ) -> Result<Value, String> {
         let raw = body.to_string();
         self.send("POST", &http::target(path, query), Some(raw.as_bytes()))
     }

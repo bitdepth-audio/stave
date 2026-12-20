@@ -320,7 +320,12 @@ pub fn parse(bytes: &[u8]) -> Result<Parsed, StateError> {
         }
     }
 
-    Ok(Parsed { plugin_version, params, extra, unknown_sections })
+    Ok(Parsed {
+        plugin_version,
+        params,
+        extra,
+        unknown_sections,
+    })
 }
 
 /// Parse a chunk and apply it: params into the table (with
@@ -346,7 +351,12 @@ pub fn apply(
     migrations: &Migrations,
     store: &mut StateStore,
 ) -> (LoadReport, Vec<u8>) {
-    let Parsed { plugin_version, params, extra, unknown_sections } = parsed;
+    let Parsed {
+        plugin_version,
+        params,
+        extra,
+        unknown_sections,
+    } = parsed;
     // ---- Apply phase ----
     store.unknown_params.clear();
     store.unknown_sections = unknown_sections;
@@ -453,7 +463,11 @@ mod tests {
         let (report, _) = load(&chunk, &now, &Migrations::default(), &mut store).unwrap();
         assert_eq!((report.applied, report.defaulted), (1, 1));
         assert_eq!(AnyParam::value(&now.0), 3.0);
-        assert!((AnyParam::value(&now.1) - 1200.0).abs() < 1e-6, "cutoff kept {}", AnyParam::value(&now.1));
+        assert!(
+            (AnyParam::value(&now.1) - 1200.0).abs() < 1e-6,
+            "cutoff kept {}",
+            AnyParam::value(&now.1)
+        );
     }
 
     #[test]

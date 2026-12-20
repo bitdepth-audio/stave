@@ -8,7 +8,11 @@ use super::ScriptError;
 const MAX_PARSE_DEPTH: usize = 96;
 
 pub fn parse(tokens: Vec<Token>) -> Result<Program, ScriptError> {
-    let mut p = Parser { tokens, pos: 0, depth: 0 };
+    let mut p = Parser {
+        tokens,
+        pos: 0,
+        depth: 0,
+    };
     let mut body = Vec::new();
     while !p.at(&Tok::Eof) {
         body.push(p.parse_stmt()?);
@@ -26,7 +30,10 @@ impl Parser {
     fn enter(&mut self, span: Span) -> Result<(), ScriptError> {
         self.depth += 1;
         if self.depth > MAX_PARSE_DEPTH {
-            return Err(ScriptError::syntax("expression or block nested too deeply", span));
+            return Err(ScriptError::syntax(
+                "expression or block nested too deeply",
+                span,
+            ));
         }
         Ok(())
     }
@@ -36,7 +43,9 @@ impl Parser {
     }
 
     fn cur(&self) -> &Token {
-        self.tokens.get(self.pos).unwrap_or_else(|| self.tokens.last().expect("eof token"))
+        self.tokens
+            .get(self.pos)
+            .unwrap_or_else(|| self.tokens.last().expect("eof token"))
     }
 
     fn span(&self) -> Span {
@@ -68,16 +77,29 @@ impl Parser {
         if self.at(kind) {
             Ok(self.bump().span)
         } else {
-            Err(ScriptError::syntax(format!("expected {what}, found {}", describe_tok(&self.cur().kind)), self.span()))
+            Err(ScriptError::syntax(
+                format!("expected {what}, found {}", describe_tok(&self.cur().kind)),
+                self.span(),
+            ))
         }
     }
 
     /// Automatic semicolon insertion: `;`, before `}` or EOF, or after a line break.
     fn eat_semi(&mut self) -> Result<(), ScriptError> {
-        if self.eat(&Tok::Semi) || self.at(&Tok::RBrace) || self.at(&Tok::Eof) || self.cur().after_newline {
+        if self.eat(&Tok::Semi)
+            || self.at(&Tok::RBrace)
+            || self.at(&Tok::Eof)
+            || self.cur().after_newline
+        {
             Ok(())
         } else {
-            Err(ScriptError::syntax(format!("expected `;` or newline before {}", describe_tok(&self.cur().kind)), self.span()))
+            Err(ScriptError::syntax(
+                format!(
+                    "expected `;` or newline before {}",
+                    describe_tok(&self.cur().kind)
+                ),
+                self.span(),
+            ))
         }
     }
 
@@ -88,7 +110,10 @@ impl Parser {
                 self.bump();
                 Ok(name)
             }
-            other => Err(ScriptError::syntax(format!("expected {what}, found {}", describe_tok(other)), self.span())),
+            other => Err(ScriptError::syntax(
+                format!("expected {what}, found {}", describe_tok(other)),
+                self.span(),
+            )),
         }
     }
 
@@ -98,7 +123,13 @@ impl Parser {
             self.bump();
             Ok(name)
         } else {
-            Err(ScriptError::syntax(format!("expected property name, found {}", describe_tok(&self.cur().kind)), self.span()))
+            Err(ScriptError::syntax(
+                format!(
+                    "expected property name, found {}",
+                    describe_tok(&self.cur().kind)
+                ),
+                self.span(),
+            ))
         }
     }
 
@@ -145,8 +176,16 @@ impl Parser {
                 let cond = self.parse_expr(true)?;
                 self.expect(&Tok::RParen, "`)` after condition")?;
                 let then_branch = Box::new(self.parse_stmt()?);
-                let else_branch = if self.eat(&Tok::Else) { Some(Box::new(self.parse_stmt()?)) } else { None };
-                StmtKind::If { cond, then_branch, else_branch }
+                let else_branch = if self.eat(&Tok::Else) {
+                    Some(Box::new(self.parse_stmt()?))
+                } else {
+                    None
+                };
+                StmtKind::If {
+                    cond,
+                    then_branch,
+                    else_branch,
+                }
             }
             Tok::While => {
                 self.bump();
@@ -170,7 +209,11 @@ impl Parser {
             Tok::Switch => self.parse_switch()?,
             Tok::Return => {
                 self.bump();
-                if self.eat(&Tok::Semi) || self.at(&Tok::RBrace) || self.at(&Tok::Eof) || self.cur().after_newline {
+                if self.eat(&Tok::Semi)
+                    || self.at(&Tok::RBrace)
+                    || self.at(&Tok::Eof)
+                    || self.cur().after_newline
+                {
                     StmtKind::Return(None)
                 } else {
                     let v = self.parse_expr(true)?;
@@ -191,7 +234,10 @@ impl Parser {
             Tok::Throw => {
                 self.bump();
                 if self.cur().after_newline {
-                    return Err(ScriptError::syntax("newline is not allowed between `throw` and its expression", self.span()));
+                    return Err(ScriptError::syntax(
+                        "newline is not allowed between `throw` and its expression",
+                        self.span(),
+                    ));
                 }
                 let e = self.parse_expr(true)?;
                 self.eat_semi()?;
@@ -217,14 +263,21 @@ impl Parser {
         Ok(stmts)
     }
 
-    fn parse_var_list(&mut self, require_init: bool, allow_in: bool) -> Result<Vec<VarDeclItem>, ScriptError> {
+    fn parse_var_list(
+        &mut self,
+        require_init: bool,
+        allow_in: bool,
+    ) -> Result<Vec<VarDeclItem>, ScriptError> {
         let mut items = Vec::new();
         loop {
             let pat = self.parse_pattern()?;
             let init = if self.eat(&Tok::Eq) {
                 Some(self.parse_assign(allow_in)?)
             } else if require_init {
-                return Err(ScriptError::syntax("`const` declaration requires an initializer", self.span()));
+                return Err(ScriptError::syntax(
+                    "`const` declaration requires an initializer",
+                    self.span(),
+                ));
             } else {
                 None
             };
@@ -257,13 +310,23 @@ impl Parser {
                     let iter = self.parse_expr(true)?;
                     self.expect(&Tok::RParen, "`)` after `for ... of`")?;
                     let body = Box::new(self.parse_stmt()?);
-                    return Ok(StmtKind::ForOf { var_kind: Some(vk), pat, iter, body });
+                    return Ok(StmtKind::ForOf {
+                        var_kind: Some(vk),
+                        pat,
+                        iter,
+                        body,
+                    });
                 }
                 if self.eat(&Tok::In) {
                     let object = self.parse_expr(true)?;
                     self.expect(&Tok::RParen, "`)` after `for ... in`")?;
                     let body = Box::new(self.parse_stmt()?);
-                    return Ok(StmtKind::ForIn { var_kind: Some(vk), pat, object, body });
+                    return Ok(StmtKind::ForIn {
+                        var_kind: Some(vk),
+                        pat,
+                        object,
+                        body,
+                    });
                 }
             }
             self.pos = saved;
@@ -280,13 +343,23 @@ impl Parser {
                 let iter = self.parse_expr(true)?;
                 self.expect(&Tok::RParen, "`)` after `for ... of`")?;
                 let body = Box::new(self.parse_stmt()?);
-                return Ok(StmtKind::ForOf { var_kind: None, pat, iter, body });
+                return Ok(StmtKind::ForOf {
+                    var_kind: None,
+                    pat,
+                    iter,
+                    body,
+                });
             }
             if self.eat(&Tok::In) {
                 let object = self.parse_expr(true)?;
                 self.expect(&Tok::RParen, "`)` after `for ... in`")?;
                 let body = Box::new(self.parse_stmt()?);
-                return Ok(StmtKind::ForIn { var_kind: None, pat, object, body });
+                return Ok(StmtKind::ForIn {
+                    var_kind: None,
+                    pat,
+                    object,
+                    body,
+                });
             }
         }
         self.pos = saved;
@@ -296,12 +369,25 @@ impl Parser {
     }
 
     fn finish_c_for(&mut self, init: ForInit) -> Result<StmtKind, ScriptError> {
-        let cond = if self.at(&Tok::Semi) { None } else { Some(self.parse_expr(true)?) };
+        let cond = if self.at(&Tok::Semi) {
+            None
+        } else {
+            Some(self.parse_expr(true)?)
+        };
         self.expect(&Tok::Semi, "`;` after `for` condition")?;
-        let step = if self.at(&Tok::RParen) { None } else { Some(self.parse_expr(true)?) };
+        let step = if self.at(&Tok::RParen) {
+            None
+        } else {
+            Some(self.parse_expr(true)?)
+        };
         self.expect(&Tok::RParen, "`)` after `for` clauses")?;
         let body = Box::new(self.parse_stmt()?);
-        Ok(StmtKind::For { init: Box::new(init), cond, step, body })
+        Ok(StmtKind::For {
+            init: Box::new(init),
+            cond,
+            step,
+            body,
+        })
     }
 
     fn parse_switch(&mut self) -> Result<StmtKind, ScriptError> {
@@ -320,16 +406,26 @@ impl Parser {
                 self.expect(&Tok::Colon, "`:` after `default`")?;
                 None
             } else {
-                return Err(ScriptError::syntax("expected `case` or `default` inside `switch`", self.span()));
+                return Err(ScriptError::syntax(
+                    "expected `case` or `default` inside `switch`",
+                    self.span(),
+                ));
             };
             let mut body = Vec::new();
-            while !self.at(&Tok::Case) && !self.at(&Tok::Default) && !self.at(&Tok::RBrace) && !self.at(&Tok::Eof) {
+            while !self.at(&Tok::Case)
+                && !self.at(&Tok::Default)
+                && !self.at(&Tok::RBrace)
+                && !self.at(&Tok::Eof)
+            {
                 body.push(self.parse_stmt()?);
             }
             cases.push(SwitchCase { test, body });
         }
         self.expect(&Tok::RBrace, "`}` closing `switch`")?;
-        Ok(StmtKind::Switch { discriminant, cases })
+        Ok(StmtKind::Switch {
+            discriminant,
+            cases,
+        })
     }
 
     fn parse_try(&mut self) -> Result<StmtKind, ScriptError> {
@@ -345,11 +441,23 @@ impl Parser {
         } else {
             None
         };
-        let finally_block = if self.eat(&Tok::Finally) { Some(self.parse_block()?) } else { None };
+        let finally_block = if self.eat(&Tok::Finally) {
+            Some(self.parse_block()?)
+        } else {
+            None
+        };
         if catch_block.is_none() && finally_block.is_none() {
-            return Err(ScriptError::syntax("`try` requires `catch` and/or `finally`", self.span()));
+            return Err(ScriptError::syntax(
+                "`try` requires `catch` and/or `finally`",
+                self.span(),
+            ));
         }
-        Ok(StmtKind::Try { block, catch_param, catch_block, finally_block })
+        Ok(StmtKind::Try {
+            block,
+            catch_param,
+            catch_block,
+            finally_block,
+        })
     }
 
     fn parse_pattern(&mut self) -> Result<Pattern, ScriptError> {
@@ -370,7 +478,11 @@ impl Parser {
                         break;
                     }
                     let pat = self.parse_pattern()?;
-                    let default = if self.eat(&Tok::Eq) { Some(self.parse_assign(true)?) } else { None };
+                    let default = if self.eat(&Tok::Eq) {
+                        Some(self.parse_assign(true)?)
+                    } else {
+                        None
+                    };
                     items.push(Some((pat, default)));
                     if !self.eat(&Tok::Comma) {
                         break;
@@ -397,9 +509,21 @@ impl Parser {
                         }
                         _ => self.expect_prop_name()?,
                     };
-                    let target = if self.eat(&Tok::Colon) { self.parse_pattern()? } else { Pattern::Ident(key.clone()) };
-                    let default = if self.eat(&Tok::Eq) { Some(self.parse_assign(true)?) } else { None };
-                    props.push(ObjPatProp { key, target, default });
+                    let target = if self.eat(&Tok::Colon) {
+                        self.parse_pattern()?
+                    } else {
+                        Pattern::Ident(key.clone())
+                    };
+                    let default = if self.eat(&Tok::Eq) {
+                        Some(self.parse_assign(true)?)
+                    } else {
+                        None
+                    };
+                    props.push(ObjPatProp {
+                        key,
+                        target,
+                        default,
+                    });
                     if !self.eat(&Tok::Comma) {
                         break;
                     }
@@ -407,7 +531,10 @@ impl Parser {
                 self.expect(&Tok::RBrace, "`}` closing object pattern")?;
                 Ok(Pattern::Object { props, rest })
             }
-            other => Err(ScriptError::syntax(format!("expected binding pattern, found {}", describe_tok(other)), self.span())),
+            other => Err(ScriptError::syntax(
+                format!("expected binding pattern, found {}", describe_tok(other)),
+                self.span(),
+            )),
         }
     }
 
@@ -416,13 +543,22 @@ impl Parser {
         let name = if matches!(&self.cur().kind, Tok::Ident(_)) {
             Some(self.expect_ident("function name")?)
         } else if require_name {
-            return Err(ScriptError::syntax("function declaration requires a name", self.span()));
+            return Err(ScriptError::syntax(
+                "function declaration requires a name",
+                self.span(),
+            ));
         } else {
             None
         };
         let (params, rest) = self.parse_param_list()?;
         let body = self.parse_block()?;
-        Ok(FnDef { name, params, rest, body, span })
+        Ok(FnDef {
+            name,
+            params,
+            rest,
+            body,
+            span,
+        })
     }
 
     fn parse_param_list(&mut self) -> Result<(Vec<ParamSpec>, Option<Pattern>), ScriptError> {
@@ -436,7 +572,11 @@ impl Parser {
                 break;
             }
             let pat = self.parse_pattern()?;
-            let default = if self.eat(&Tok::Eq) { Some(self.parse_assign(true)?) } else { None };
+            let default = if self.eat(&Tok::Eq) {
+                Some(self.parse_assign(true)?)
+            } else {
+                None
+            };
             params.push(ParamSpec { pat, default });
             if !self.eat(&Tok::Comma) {
                 break;
@@ -456,7 +596,10 @@ impl Parser {
         while self.eat(&Tok::Comma) {
             items.push(self.parse_assign(allow_in)?);
         }
-        Ok(Expr { kind: ExprKind::Seq(items), span })
+        Ok(Expr {
+            kind: ExprKind::Seq(items),
+            span,
+        })
     }
 
     fn parse_assign(&mut self, allow_in: bool) -> Result<Expr, ScriptError> {
@@ -470,12 +613,24 @@ impl Parser {
     fn parse_assign_inner(&mut self, allow_in: bool) -> Result<Expr, ScriptError> {
         // 1. Single-ident arrow function: `x => ...`
         if let Tok::Ident(name) = &self.cur().kind {
-            if self.tokens.get(self.pos + 1).is_some_and(|t| t.kind == Tok::Arrow && !t.after_newline) {
+            if self
+                .tokens
+                .get(self.pos + 1)
+                .is_some_and(|t| t.kind == Tok::Arrow && !t.after_newline)
+            {
                 let span = self.span();
                 let ident = name.clone();
                 self.bump();
                 self.bump(); // `=>`
-                return self.finish_arrow(span, vec![ParamSpec { pat: Pattern::Ident(ident), default: None }], None, allow_in);
+                return self.finish_arrow(
+                    span,
+                    vec![ParamSpec {
+                        pat: Pattern::Ident(ident),
+                        default: None,
+                    }],
+                    None,
+                    allow_in,
+                );
             }
         }
         // 2. Parenthesized arrow function: `(a, b = 1, ...rest) => ...`
@@ -529,23 +684,42 @@ impl Parser {
             self.bump();
             let value = self.parse_assign(allow_in)?;
             return Ok(Expr {
-                kind: ExprKind::Assign { op, target: Box::new(target), value: Box::new(value) },
+                kind: ExprKind::Assign {
+                    op,
+                    target: Box::new(target),
+                    value: Box::new(value),
+                },
                 span,
             });
         }
         Ok(lhs)
     }
 
-    fn finish_arrow(&mut self, span: Span, params: Vec<ParamSpec>, rest: Option<Pattern>, allow_in: bool) -> Result<Expr, ScriptError> {
+    fn finish_arrow(
+        &mut self,
+        span: Span,
+        params: Vec<ParamSpec>,
+        rest: Option<Pattern>,
+        allow_in: bool,
+    ) -> Result<Expr, ScriptError> {
         let body = if self.at(&Tok::LBrace) {
             self.parse_block()?
         } else {
             let expr = self.parse_assign(allow_in)?;
             let es = expr.span;
-            vec![Stmt { kind: StmtKind::Return(Some(expr)), span: es }]
+            vec![Stmt {
+                kind: StmtKind::Return(Some(expr)),
+                span: es,
+            }]
         };
         Ok(Expr {
-            kind: ExprKind::Fn(Box::new(FnDef { name: None, params, rest, body, span })),
+            kind: ExprKind::Fn(Box::new(FnDef {
+                name: None,
+                params,
+                rest,
+                body,
+                span,
+            })),
             span,
         })
     }
@@ -581,7 +755,11 @@ impl Parser {
             let next_min = if right_assoc { prec } else { prec + 1 };
             let right = self.parse_binary(next_min, allow_in)?;
             left = Expr {
-                kind: ExprKind::Binary { op, left: Box::new(left), right: Box::new(right) },
+                kind: ExprKind::Binary {
+                    op,
+                    left: Box::new(left),
+                    right: Box::new(right),
+                },
                 span,
             };
         }
@@ -593,41 +771,97 @@ impl Parser {
         match &self.cur().kind {
             Tok::Bang => {
                 self.bump();
-                Ok(Expr { kind: ExprKind::Unary { op: UnaryOp::Not, expr: Box::new(self.parse_unary()?) }, span })
+                Ok(Expr {
+                    kind: ExprKind::Unary {
+                        op: UnaryOp::Not,
+                        expr: Box::new(self.parse_unary()?),
+                    },
+                    span,
+                })
             }
             Tok::Minus => {
                 self.bump();
-                Ok(Expr { kind: ExprKind::Unary { op: UnaryOp::Neg, expr: Box::new(self.parse_unary()?) }, span })
+                Ok(Expr {
+                    kind: ExprKind::Unary {
+                        op: UnaryOp::Neg,
+                        expr: Box::new(self.parse_unary()?),
+                    },
+                    span,
+                })
             }
             Tok::Plus => {
                 self.bump();
-                Ok(Expr { kind: ExprKind::Unary { op: UnaryOp::Pos, expr: Box::new(self.parse_unary()?) }, span })
+                Ok(Expr {
+                    kind: ExprKind::Unary {
+                        op: UnaryOp::Pos,
+                        expr: Box::new(self.parse_unary()?),
+                    },
+                    span,
+                })
             }
             Tok::Tilde => {
                 self.bump();
-                Ok(Expr { kind: ExprKind::Unary { op: UnaryOp::BitNot, expr: Box::new(self.parse_unary()?) }, span })
+                Ok(Expr {
+                    kind: ExprKind::Unary {
+                        op: UnaryOp::BitNot,
+                        expr: Box::new(self.parse_unary()?),
+                    },
+                    span,
+                })
             }
             Tok::Typeof => {
                 self.bump();
-                Ok(Expr { kind: ExprKind::Unary { op: UnaryOp::Typeof, expr: Box::new(self.parse_unary()?) }, span })
+                Ok(Expr {
+                    kind: ExprKind::Unary {
+                        op: UnaryOp::Typeof,
+                        expr: Box::new(self.parse_unary()?),
+                    },
+                    span,
+                })
             }
             Tok::Void => {
                 self.bump();
-                Ok(Expr { kind: ExprKind::Unary { op: UnaryOp::Void, expr: Box::new(self.parse_unary()?) }, span })
+                Ok(Expr {
+                    kind: ExprKind::Unary {
+                        op: UnaryOp::Void,
+                        expr: Box::new(self.parse_unary()?),
+                    },
+                    span,
+                })
             }
             Tok::Delete => {
                 self.bump();
-                Ok(Expr { kind: ExprKind::Unary { op: UnaryOp::Delete, expr: Box::new(self.parse_unary()?) }, span })
+                Ok(Expr {
+                    kind: ExprKind::Unary {
+                        op: UnaryOp::Delete,
+                        expr: Box::new(self.parse_unary()?),
+                    },
+                    span,
+                })
             }
             Tok::PlusPlus => {
                 self.bump();
                 let target = expr_to_target(self.parse_unary()?)?;
-                Ok(Expr { kind: ExprKind::Update { op: UpdateOp::Inc, prefix: true, target: Box::new(target) }, span })
+                Ok(Expr {
+                    kind: ExprKind::Update {
+                        op: UpdateOp::Inc,
+                        prefix: true,
+                        target: Box::new(target),
+                    },
+                    span,
+                })
             }
             Tok::MinusMinus => {
                 self.bump();
                 let target = expr_to_target(self.parse_unary()?)?;
-                Ok(Expr { kind: ExprKind::Update { op: UpdateOp::Dec, prefix: true, target: Box::new(target) }, span })
+                Ok(Expr {
+                    kind: ExprKind::Update {
+                        op: UpdateOp::Dec,
+                        prefix: true,
+                        target: Box::new(target),
+                    },
+                    span,
+                })
             }
             _ => self.parse_postfix(),
         }
@@ -645,7 +879,14 @@ impl Parser {
                 let span = expr.span;
                 let target = expr_to_target(expr)?;
                 self.bump();
-                expr = Expr { kind: ExprKind::Update { op, prefix: false, target: Box::new(target) }, span };
+                expr = Expr {
+                    kind: ExprKind::Update {
+                        op,
+                        prefix: false,
+                        target: Box::new(target),
+                    },
+                    span,
+                };
             }
         }
         Ok(expr)
@@ -655,8 +896,18 @@ impl Parser {
         let mut expr = if self.eat(&Tok::New) {
             let span = self.span();
             let callee = self.parse_member_only()?;
-            let args = if self.at(&Tok::LParen) { self.parse_call_args()? } else { Vec::new() };
-            Expr { kind: ExprKind::New { callee: Box::new(callee), args }, span }
+            let args = if self.at(&Tok::LParen) {
+                self.parse_call_args()?
+            } else {
+                Vec::new()
+            };
+            Expr {
+                kind: ExprKind::New {
+                    callee: Box::new(callee),
+                    args,
+                },
+                span,
+            }
         } else {
             self.parse_primary()?
         };
@@ -667,7 +918,14 @@ impl Parser {
                 Tok::Dot => {
                     self.bump();
                     let prop = self.expect_prop_name()?;
-                    expr = Expr { kind: ExprKind::Member { object: Box::new(expr), prop, optional: false }, span };
+                    expr = Expr {
+                        kind: ExprKind::Member {
+                            object: Box::new(expr),
+                            prop,
+                            optional: false,
+                        },
+                        span,
+                    };
                 }
                 Tok::QuestionDot => {
                     self.bump();
@@ -675,24 +933,59 @@ impl Parser {
                         self.bump();
                         let index = self.parse_expr(true)?;
                         self.expect(&Tok::RBracket, "`]`")?;
-                        expr = Expr { kind: ExprKind::Index { object: Box::new(expr), index: Box::new(index), optional: true }, span };
+                        expr = Expr {
+                            kind: ExprKind::Index {
+                                object: Box::new(expr),
+                                index: Box::new(index),
+                                optional: true,
+                            },
+                            span,
+                        };
                     } else if self.at(&Tok::LParen) {
                         let args = self.parse_call_args()?;
-                        expr = Expr { kind: ExprKind::Call { callee: Box::new(expr), args, optional: true }, span };
+                        expr = Expr {
+                            kind: ExprKind::Call {
+                                callee: Box::new(expr),
+                                args,
+                                optional: true,
+                            },
+                            span,
+                        };
                     } else {
                         let prop = self.expect_prop_name()?;
-                        expr = Expr { kind: ExprKind::Member { object: Box::new(expr), prop, optional: true }, span };
+                        expr = Expr {
+                            kind: ExprKind::Member {
+                                object: Box::new(expr),
+                                prop,
+                                optional: true,
+                            },
+                            span,
+                        };
                     }
                 }
                 Tok::LBracket => {
                     self.bump();
                     let index = self.parse_expr(true)?;
                     self.expect(&Tok::RBracket, "`]`")?;
-                    expr = Expr { kind: ExprKind::Index { object: Box::new(expr), index: Box::new(index), optional: false }, span };
+                    expr = Expr {
+                        kind: ExprKind::Index {
+                            object: Box::new(expr),
+                            index: Box::new(index),
+                            optional: false,
+                        },
+                        span,
+                    };
                 }
                 Tok::LParen => {
                     let args = self.parse_call_args()?;
-                    expr = Expr { kind: ExprKind::Call { callee: Box::new(expr), args, optional: false }, span };
+                    expr = Expr {
+                        kind: ExprKind::Call {
+                            callee: Box::new(expr),
+                            args,
+                            optional: false,
+                        },
+                        span,
+                    };
                 }
                 _ => break,
             }
@@ -709,13 +1002,27 @@ impl Parser {
                 Tok::Dot => {
                     self.bump();
                     let prop = self.expect_prop_name()?;
-                    expr = Expr { kind: ExprKind::Member { object: Box::new(expr), prop, optional: false }, span };
+                    expr = Expr {
+                        kind: ExprKind::Member {
+                            object: Box::new(expr),
+                            prop,
+                            optional: false,
+                        },
+                        span,
+                    };
                 }
                 Tok::LBracket => {
                     self.bump();
                     let index = self.parse_expr(true)?;
                     self.expect(&Tok::RBracket, "`]`")?;
-                    expr = Expr { kind: ExprKind::Index { object: Box::new(expr), index: Box::new(index), optional: false }, span };
+                    expr = Expr {
+                        kind: ExprKind::Index {
+                            object: Box::new(expr),
+                            index: Box::new(index),
+                            optional: false,
+                        },
+                        span,
+                    };
                 }
                 _ => break,
             }
@@ -800,14 +1107,22 @@ impl Parser {
             }
             Tok::LBracket => self.parse_array()?,
             Tok::LBrace => self.parse_object()?,
-            other => return Err(ScriptError::syntax(format!("unexpected token {}", describe_tok(other)), span)),
+            other => {
+                return Err(ScriptError::syntax(
+                    format!("unexpected token {}", describe_tok(other)),
+                    span,
+                ))
+            }
         };
         Ok(Expr { kind, span })
     }
 
     fn parse_template(&mut self) -> Result<ExprKind, ScriptError> {
         let Tok::TplHead(head) = self.bump().kind else {
-            return Err(ScriptError::syntax("expected template literal", self.span()));
+            return Err(ScriptError::syntax(
+                "expected template literal",
+                self.span(),
+            ));
         };
         let mut parts = Vec::new();
         if !head.is_empty() {
@@ -832,7 +1147,10 @@ impl Parser {
                 }
                 other => {
                     return Err(ScriptError::syntax(
-                        format!("expected `}}` closing template expression, found {}", describe_tok(&other)),
+                        format!(
+                            "expected `}}` closing template expression, found {}",
+                            describe_tok(&other)
+                        ),
                         self.span(),
                     ));
                 }
@@ -905,11 +1223,29 @@ impl Parser {
             } else if self.at(&Tok::LParen) {
                 let (params, rest) = self.parse_param_list()?;
                 let body = self.parse_block()?;
-                props.push(ObjProp::Method(key, FnDef { name: shorthand_ident, params, rest, body, span: prop_span }));
+                props.push(ObjProp::Method(
+                    key,
+                    FnDef {
+                        name: shorthand_ident,
+                        params,
+                        rest,
+                        body,
+                        span: prop_span,
+                    },
+                ));
             } else if let Some(ident) = shorthand_ident {
-                props.push(ObjProp::KeyVal(key, Expr { kind: ExprKind::Ident(ident), span: prop_span }));
+                props.push(ObjProp::KeyVal(
+                    key,
+                    Expr {
+                        kind: ExprKind::Ident(ident),
+                        span: prop_span,
+                    },
+                ));
             } else {
-                return Err(ScriptError::syntax("expected `:` or `(` after object property key", self.span()));
+                return Err(ScriptError::syntax(
+                    "expected `:` or `(` after object property key",
+                    self.span(),
+                ));
             }
             if !self.eat(&Tok::Comma) {
                 break;
@@ -924,8 +1260,16 @@ fn expr_to_target(expr: Expr) -> Result<AssignTarget, ScriptError> {
     let span = expr.span;
     match expr.kind {
         ExprKind::Ident(name) => Ok(AssignTarget::Ident(name)),
-        ExprKind::Member { object, prop, optional: false } => Ok(AssignTarget::Member { object, prop }),
-        ExprKind::Index { object, index, optional: false } => Ok(AssignTarget::Index { object, index }),
+        ExprKind::Member {
+            object,
+            prop,
+            optional: false,
+        } => Ok(AssignTarget::Member { object, prop }),
+        ExprKind::Index {
+            object,
+            index,
+            optional: false,
+        } => Ok(AssignTarget::Index { object, index }),
         _ => Err(ScriptError::syntax("invalid assignment target", span)),
     }
 }
@@ -962,18 +1306,43 @@ fn bin_prec(tok: &Tok, allow_in: bool) -> Option<(BinOp, u8, bool)> {
 }
 
 fn tok_as_prop_name(tok: &Tok) -> Option<String> {
-    Some(match tok {
-        Tok::Ident(s) => return Some(s.clone()),
-        Tok::Const => "const", Tok::Let => "let", Tok::Var => "var", Tok::Function => "function",
-        Tok::Return => "return", Tok::If => "if", Tok::Else => "else", Tok::For => "for",
-        Tok::While => "while", Tok::Do => "do", Tok::Switch => "switch", Tok::Case => "case",
-        Tok::Default => "default", Tok::Break => "break", Tok::Continue => "continue",
-        Tok::Try => "try", Tok::Catch => "catch", Tok::Finally => "finally", Tok::Throw => "throw",
-        Tok::New => "new", Tok::Typeof => "typeof", Tok::Void => "void", Tok::Delete => "delete",
-        Tok::In => "in", Tok::Instanceof => "instanceof", Tok::This => "this",
-        Tok::True => "true", Tok::False => "false", Tok::Null => "null", Tok::Undefined => "undefined",
-        _ => return None,
-    }.to_string())
+    Some(
+        match tok {
+            Tok::Ident(s) => return Some(s.clone()),
+            Tok::Const => "const",
+            Tok::Let => "let",
+            Tok::Var => "var",
+            Tok::Function => "function",
+            Tok::Return => "return",
+            Tok::If => "if",
+            Tok::Else => "else",
+            Tok::For => "for",
+            Tok::While => "while",
+            Tok::Do => "do",
+            Tok::Switch => "switch",
+            Tok::Case => "case",
+            Tok::Default => "default",
+            Tok::Break => "break",
+            Tok::Continue => "continue",
+            Tok::Try => "try",
+            Tok::Catch => "catch",
+            Tok::Finally => "finally",
+            Tok::Throw => "throw",
+            Tok::New => "new",
+            Tok::Typeof => "typeof",
+            Tok::Void => "void",
+            Tok::Delete => "delete",
+            Tok::In => "in",
+            Tok::Instanceof => "instanceof",
+            Tok::This => "this",
+            Tok::True => "true",
+            Tok::False => "false",
+            Tok::Null => "null",
+            Tok::Undefined => "undefined",
+            _ => return None,
+        }
+        .to_string(),
+    )
 }
 
 fn describe_tok(tok: &Tok) -> String {

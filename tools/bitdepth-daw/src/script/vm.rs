@@ -82,7 +82,11 @@ impl<'tx, 'st> Vm<'tx, 'st> {
         }
     }
 
-    pub fn eval_program(&mut self, program: &Program, args_json: &Value) -> Result<Value, ScriptError> {
+    pub fn eval_program(
+        &mut self,
+        program: &Program,
+        args_json: &Value,
+    ) -> Result<Value, ScriptError> {
         let root = self.push_scope(None, true, Some(Val::Handle(DawHandle::Root)));
         if let Err(e) = self.install_globals(root, args_json) {
             return Err(self.format_vm_error(e));
@@ -99,12 +103,25 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                     last = v;
                     break;
                 }
-                Ok(Flow::Break) => return Err(ScriptError::new(ErrorKind::Syntax, "illegal `break` outside loop or switch", Some(stmt.span))),
-                Ok(Flow::Continue) => return Err(ScriptError::new(ErrorKind::Syntax, "illegal `continue` outside loop", Some(stmt.span))),
+                Ok(Flow::Break) => {
+                    return Err(ScriptError::new(
+                        ErrorKind::Syntax,
+                        "illegal `break` outside loop or switch",
+                        Some(stmt.span),
+                    ))
+                }
+                Ok(Flow::Continue) => {
+                    return Err(ScriptError::new(
+                        ErrorKind::Syntax,
+                        "illegal `continue` outside loop",
+                        Some(stmt.span),
+                    ))
+                }
                 Err(e) => return Err(self.format_vm_error(e)),
             }
         }
-        self.val_to_json(&last, Span::new(1, 1)).map_err(|e| self.format_vm_error(e))
+        self.val_to_json(&last, Span::new(1, 1))
+            .map_err(|e| self.format_vm_error(e))
     }
 
     pub fn steps(&self) -> usize {
@@ -127,12 +144,18 @@ impl<'tx, 'st> Vm<'tx, 'st> {
     pub(crate) fn tick(&mut self, span: Span) -> Result<(), VmError> {
         self.steps += 1;
         if self.steps > self.limits.max_steps {
-            return Err(self.limit_err(format!("step limit exceeded ({} steps)", self.limits.max_steps), span));
+            return Err(self.limit_err(
+                format!("step limit exceeded ({} steps)", self.limits.max_steps),
+                span,
+            ));
         }
         if (self.steps & 63) == 0 && self.started.elapsed() > self.limits.timeout {
             return Err(VmError::Abort(ScriptError::new(
                 ErrorKind::Timeout,
-                format!("script timed out after {} ms", self.limits.timeout.as_millis()),
+                format!(
+                    "script timed out after {} ms",
+                    self.limits.timeout.as_millis()
+                ),
                 Some(span),
             )));
         }
@@ -142,14 +165,26 @@ impl<'tx, 'st> Vm<'tx, 'st> {
     pub(crate) fn grow_heap(&mut self, delta: usize, span: Span) -> Result<(), VmError> {
         self.heap_items = self.heap_items.saturating_add(delta);
         if self.heap_items > self.limits.max_heap_items {
-            return Err(self.limit_err(format!("memory limit exceeded ({} heap items)", self.limits.max_heap_items), span));
+            return Err(self.limit_err(
+                format!(
+                    "memory limit exceeded ({} heap items)",
+                    self.limits.max_heap_items
+                ),
+                span,
+            ));
         }
         Ok(())
     }
 
     pub(crate) fn check_string_len(&self, bytes: usize, span: Span) -> Result<(), VmError> {
         if bytes > self.limits.max_string_bytes {
-            return Err(self.limit_err(format!("string size limit exceeded ({} bytes)", self.limits.max_string_bytes), span));
+            return Err(self.limit_err(
+                format!(
+                    "string size limit exceeded ({} bytes)",
+                    self.limits.max_string_bytes
+                ),
+                span,
+            ));
         }
         Ok(())
     }
@@ -173,10 +208,20 @@ impl<'tx, 'st> Vm<'tx, 'st> {
         Ok(Val::Object(id))
     }
 
-    pub(super) fn alloc_closure(&mut self, def: FnDef, env: usize, is_arrow: bool, span: Span) -> Result<Val, VmError> {
+    pub(super) fn alloc_closure(
+        &mut self,
+        def: FnDef,
+        env: usize,
+        is_arrow: bool,
+        span: Span,
+    ) -> Result<Val, VmError> {
         self.grow_heap(1, span)?;
         let id = self.funcs.len();
-        self.funcs.push(Closure { def: Rc::new(def), env, is_arrow });
+        self.funcs.push(Closure {
+            def: Rc::new(def),
+            env,
+            is_arrow,
+        });
         Ok(Val::Func(id))
     }
 
@@ -186,7 +231,10 @@ impl<'tx, 'st> Vm<'tx, 'st> {
 
     pub(crate) fn runtime_err(&mut self, msg: impl Into<String>, span: Span) -> VmError {
         let m = msg.into();
-        let mut obj = JsObject { entries: Vec::new(), error_kind: Some("Error") };
+        let mut obj = JsObject {
+            entries: Vec::new(),
+            error_kind: Some("Error"),
+        };
         obj.set("name".into(), Val::str("Error"));
         obj.set("message".into(), Val::str(&m));
         match self.alloc_object(obj, span) {
@@ -197,7 +245,10 @@ impl<'tx, 'st> Vm<'tx, 'st> {
 
     pub(crate) fn daw_err(&mut self, msg: impl Into<String>, span: Span) -> VmError {
         let m = msg.into();
-        let mut obj = JsObject { entries: Vec::new(), error_kind: Some("DawError") };
+        let mut obj = JsObject {
+            entries: Vec::new(),
+            error_kind: Some("DawError"),
+        };
         obj.set("name".into(), Val::str("DawError"));
         obj.set("message".into(), Val::str(&m));
         match self.alloc_object(obj, span) {
@@ -221,11 +272,17 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                         }
                         match self.objects[*id].get("message").cloned() {
                             Some(Val::Str(s)) => s.to_string(),
-                            Some(other) => self.val_to_string(&other, span).unwrap_or_else(|_| "script error".into()),
-                            None => self.val_to_string(&val, span).unwrap_or_else(|_| "script error".into()),
+                            Some(other) => self
+                                .val_to_string(&other, span)
+                                .unwrap_or_else(|_| "script error".into()),
+                            None => self
+                                .val_to_string(&val, span)
+                                .unwrap_or_else(|_| "script error".into()),
                         }
                     }
-                    _ => self.val_to_string(&val, span).unwrap_or_else(|_| "script error".into()),
+                    _ => self
+                        .val_to_string(&val, span)
+                        .unwrap_or_else(|_| "script error".into()),
                 };
                 let mut se = ScriptError::new(kind, msg, Some(span));
                 se.stack = self.format_stack();
@@ -242,26 +299,46 @@ impl<'tx, 'st> Vm<'tx, 'st> {
             .collect()
     }
 
-    pub(super) fn push_scope(&mut self, parent: Option<usize>, is_fn_root: bool, this_val: Option<Val>) -> usize {
+    pub(super) fn push_scope(
+        &mut self,
+        parent: Option<usize>,
+        is_fn_root: bool,
+        this_val: Option<Val>,
+    ) -> usize {
         let id = self.scopes.len();
-        self.scopes.push(Scope { parent, is_fn_root, this_val, bindings: Vec::new() });
+        self.scopes.push(Scope {
+            parent,
+            is_fn_root,
+            this_val,
+            bindings: Vec::new(),
+        });
         id
     }
 
     fn fn_root_scope(&self, mut env: usize) -> usize {
         while !self.scopes[env].is_fn_root {
-            let Some(p) = self.scopes[env].parent else { break };
+            let Some(p) = self.scopes[env].parent else {
+                break;
+            };
             env = p;
         }
         env
     }
 
     pub(crate) fn define_in(&mut self, env: usize, name: &str, val: Val, is_const: bool) {
-        if let Some(b) = self.scopes[env].bindings.iter_mut().find(|b| b.name == name) {
+        if let Some(b) = self.scopes[env]
+            .bindings
+            .iter_mut()
+            .find(|b| b.name == name)
+        {
             b.val = val;
             b.is_const = is_const;
         } else {
-            self.scopes[env].bindings.push(Binding { name: name.to_string(), val, is_const });
+            self.scopes[env].bindings.push(Binding {
+                name: name.to_string(),
+                val,
+                is_const,
+            });
         }
     }
 
@@ -279,16 +356,30 @@ impl<'tx, 'st> Vm<'tx, 'st> {
             if let Some(ref t) = self.scopes[env].this_val {
                 return t.clone();
             }
-            let Some(p) = self.scopes[env].parent else { return Val::Undefined };
+            let Some(p) = self.scopes[env].parent else {
+                return Val::Undefined;
+            };
             env = p;
         }
     }
 
-    pub(super) fn assign_var(&mut self, mut env: usize, name: &str, val: Val, span: Span) -> Result<(), VmError> {
+    pub(super) fn assign_var(
+        &mut self,
+        mut env: usize,
+        name: &str,
+        val: Val,
+        span: Span,
+    ) -> Result<(), VmError> {
         loop {
-            if let Some(b) = self.scopes[env].bindings.iter_mut().find(|b| b.name == name) {
+            if let Some(b) = self.scopes[env]
+                .bindings
+                .iter_mut()
+                .find(|b| b.name == name)
+            {
                 if b.is_const {
-                    return Err(self.runtime_err(format!("cannot reassign constant `{name}`"), span));
+                    return Err(
+                        self.runtime_err(format!("cannot reassign constant `{name}`"), span)
+                    );
                 }
                 b.val = val;
                 return Ok(());
@@ -312,7 +403,14 @@ impl<'tx, 'st> Vm<'tx, 'st> {
         Ok(())
     }
 
-    pub(super) fn bind_pattern(&mut self, pat: &Pattern, val: Val, env: usize, vk: Option<VarKind>, span: Span) -> Result<(), VmError> {
+    pub(super) fn bind_pattern(
+        &mut self,
+        pat: &Pattern,
+        val: Val,
+        env: usize,
+        vk: Option<VarKind>,
+        span: Span,
+    ) -> Result<(), VmError> {
         let target_env = match vk {
             Some(VarKind::Var) => self.fn_root_scope(env),
             _ => env,
@@ -329,10 +427,16 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                 let elems: Vec<Val> = match val {
                     Val::Array(id) => self.arrays[id].clone(),
                     Val::Str(s) => s.chars().map(|c| Val::str(c.to_string())).collect(),
-                    _ => return Err(self.runtime_err("cannot array-destructure a non-iterable value", span)),
+                    _ => {
+                        return Err(
+                            self.runtime_err("cannot array-destructure a non-iterable value", span)
+                        )
+                    }
                 };
                 for (i, slot) in items.iter().enumerate() {
-                    let Some((sub_pat, def_expr)) = slot else { continue };
+                    let Some((sub_pat, def_expr)) = slot else {
+                        continue;
+                    };
                     let mut elem = elems.get(i).cloned().unwrap_or(Val::Undefined);
                     if matches!(elem, Val::Undefined) {
                         if let Some(d) = def_expr {
@@ -342,7 +446,11 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                     self.bind_pattern(sub_pat, elem, env, vk, span)?;
                 }
                 if let Some(rest_pat) = rest {
-                    let tail = if items.len() < elems.len() { elems[items.len()..].to_vec() } else { Vec::new() };
+                    let tail = if items.len() < elems.len() {
+                        elems[items.len()..].to_vec()
+                    } else {
+                        Vec::new()
+                    };
                     let rest_arr = self.alloc_array(tail, span)?;
                     self.bind_pattern(rest_pat, rest_arr, env, vk, span)?;
                 }
@@ -409,7 +517,11 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                 Ok(Flow::None)
             }
             StmtKind::Expr(e) => Ok(Flow::ExprVal(self.eval_expr(e, env)?)),
-            StmtKind::If { cond, then_branch, else_branch } => {
+            StmtKind::If {
+                cond,
+                then_branch,
+                else_branch,
+            } => {
                 if self.eval_expr(cond, env)?.truthy() {
                     self.exec_stmt(then_branch, env)
                 } else if let Some(eb) = else_branch {
@@ -443,7 +555,12 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                 }
                 Ok(Flow::None)
             }
-            StmtKind::For { init, cond, step, body } => {
+            StmtKind::For {
+                init,
+                cond,
+                step,
+                body,
+            } => {
                 let loop_env = self.push_scope(Some(env), false, None);
                 match init.as_ref() {
                     ForInit::None => {}
@@ -478,12 +595,21 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                 }
                 Ok(Flow::None)
             }
-            StmtKind::ForOf { var_kind, pat, iter, body } => {
+            StmtKind::ForOf {
+                var_kind,
+                pat,
+                iter,
+                body,
+            } => {
                 let seq = self.eval_expr(iter, env)?;
                 let items: Vec<Val> = match seq {
                     Val::Array(id) => self.arrays[id].clone(),
                     Val::Str(s) => s.chars().map(|c| Val::str(c.to_string())).collect(),
-                    _ => return Err(self.runtime_err("`for ... of` requires an array or string", stmt.span)),
+                    _ => {
+                        return Err(
+                            self.runtime_err("`for ... of` requires an array or string", stmt.span)
+                        )
+                    }
                 };
                 for item in items {
                     self.tick(stmt.span)?;
@@ -497,7 +623,12 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                 }
                 Ok(Flow::None)
             }
-            StmtKind::ForIn { var_kind, pat, object, body } => {
+            StmtKind::ForIn {
+                var_kind,
+                pat,
+                object,
+                body,
+            } => {
                 let target = self.eval_expr(object, env)?;
                 if target.is_nullish() {
                     return Ok(Flow::None);
@@ -515,7 +646,10 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                 }
                 Ok(Flow::None)
             }
-            StmtKind::Switch { discriminant, cases } => {
+            StmtKind::Switch {
+                discriminant,
+                cases,
+            } => {
                 let disc = self.eval_expr(discriminant, env)?;
                 let sw_env = self.push_scope(Some(env), false, None);
                 let mut matched = false;
@@ -566,13 +700,24 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                 let v = self.eval_expr(e, env)?;
                 Err(VmError::Throw(v, stmt.span))
             }
-            StmtKind::Try { block, catch_param, catch_block, finally_block } => {
+            StmtKind::Try {
+                block,
+                catch_param,
+                catch_block,
+                finally_block,
+            } => {
                 let mut outcome = self.exec_block(block, env);
                 if let Err(VmError::Throw(thrown, _)) = outcome {
                     if let Some(cb) = catch_block {
                         let catch_env = self.push_scope(Some(env), false, None);
                         if let Some(pat) = catch_param {
-                            self.bind_pattern(pat, thrown, catch_env, Some(VarKind::Let), stmt.span)?;
+                            self.bind_pattern(
+                                pat,
+                                thrown,
+                                catch_env,
+                                Some(VarKind::Let),
+                                stmt.span,
+                            )?;
                         }
                         self.hoist_stmts(cb, catch_env)?;
                         outcome = Ok(Flow::None);
@@ -610,7 +755,11 @@ impl<'tx, 'st> Vm<'tx, 'st> {
 
     pub(crate) fn own_keys(&self, target: &Val) -> Vec<String> {
         match target {
-            Val::Object(id) => self.objects[*id].entries.iter().map(|(k, _)| k.clone()).collect(),
+            Val::Object(id) => self.objects[*id]
+                .entries
+                .iter()
+                .map(|(k, _)| k.clone())
+                .collect(),
             Val::Array(id) => (0..self.arrays[*id].len()).map(|i| i.to_string()).collect(),
             Val::Handle(h) => self.daw_own_keys(*h),
             _ => Vec::new(),
@@ -639,9 +788,31 @@ impl<'tx, 'st> Vm<'tx, 'st> {
             }
             Val::Object(id) => {
                 if self.objects[*id].error_kind.is_some() {
-                    let name = self.objects[*id].get("name").and_then(|v| if let Val::Str(s) = v { Some(s.as_ref()) } else { None }).unwrap_or("Error");
-                    let msg = self.objects[*id].get("message").and_then(|v| if let Val::Str(s) = v { Some(s.as_ref()) } else { None }).unwrap_or("");
-                    if msg.is_empty() { name.to_string() } else { format!("{name}: {msg}") }
+                    let name = self.objects[*id]
+                        .get("name")
+                        .and_then(|v| {
+                            if let Val::Str(s) = v {
+                                Some(s.as_ref())
+                            } else {
+                                None
+                            }
+                        })
+                        .unwrap_or("Error");
+                    let msg = self.objects[*id]
+                        .get("message")
+                        .and_then(|v| {
+                            if let Val::Str(s) = v {
+                                Some(s.as_ref())
+                            } else {
+                                None
+                            }
+                        })
+                        .unwrap_or("");
+                    if msg.is_empty() {
+                        name.to_string()
+                    } else {
+                        format!("{name}: {msg}")
+                    }
                 } else {
                     "[object Object]".into()
                 }
@@ -657,7 +828,13 @@ impl<'tx, 'st> Vm<'tx, 'st> {
         self.val_to_json_inner(v, &mut seen_arr, &mut seen_obj, span)
     }
 
-    fn val_to_json_inner(&mut self, v: &Val, seen_arr: &mut Vec<usize>, seen_obj: &mut Vec<usize>, span: Span) -> Result<Value, VmError> {
+    fn val_to_json_inner(
+        &mut self,
+        v: &Val,
+        seen_arr: &mut Vec<usize>,
+        seen_obj: &mut Vec<usize>,
+        span: Span,
+    ) -> Result<Value, VmError> {
         if let Some(p) = primitive_to_json(v) {
             return Ok(p);
         }

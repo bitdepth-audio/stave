@@ -80,11 +80,20 @@ mod tests {
         vec![
             Sizing::Untried,
             Sizing::Fixed,
-            Sizing::Resizable { asked: (800, 300), took: (800.0, 320.0) },
+            Sizing::Resizable {
+                asked: (800, 300),
+                took: (800.0, 320.0),
+            },
         ]
     }
     fn spaces() -> Vec<(f64, f64)> {
-        vec![(800.0, 300.0), (800.4, 299.6), (1200.0, 700.0), (1.0, 1.0), (0.0, 0.0)]
+        vec![
+            (800.0, 300.0),
+            (800.4, 299.6),
+            (1200.0, 700.0),
+            (1.0, 1.0),
+            (0.0, 0.0),
+        ]
     }
     fn outcomes() -> Vec<Outcome> {
         vec![Outcome::Took((640.0, 480.0)), Outcome::Refused]
@@ -102,7 +111,11 @@ mod tests {
                         assert_eq!(a, whole(space));
                         for o in outcomes() {
                             let next = s.settle(a, o);
-                            assert_eq!(next.want(space), None, "{s:?} → {next:?} asks again for {space:?}");
+                            assert_eq!(
+                                next.want(space),
+                                None,
+                                "{s:?} → {next:?} asks again for {space:?}"
+                            );
                         }
                     }
                 }
@@ -121,7 +134,13 @@ mod tests {
     fn a_refusal_after_success_keeps_the_last_good_size() {
         let s = Sizing::Untried.settle((800, 300), Outcome::Took((800.0, 320.0)));
         let s = s.settle((10, 10), Outcome::Refused);
-        assert_eq!(s, Sizing::Resizable { asked: (10, 10), took: (800.0, 320.0) });
+        assert_eq!(
+            s,
+            Sizing::Resizable {
+                asked: (10, 10),
+                took: (800.0, 320.0)
+            }
+        );
     }
 
     #[test]

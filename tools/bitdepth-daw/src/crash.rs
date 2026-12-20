@@ -514,8 +514,12 @@ mod tests {
                 // v0 symbols demangle an inherent method as `<Type>::here`,
                 // legacy ones as `Type::here`: either names the frame.
                 assert!(
-                    report.backtrace.contains("<bitdepth_daw::crash::Caught>::here")
-                        || report.backtrace.contains("bitdepth_daw::crash::Caught::here"),
+                    report
+                        .backtrace
+                        .contains("<bitdepth_daw::crash::Caught>::here")
+                        || report
+                            .backtrace
+                            .contains("bitdepth_daw::crash::Caught::here"),
                     "the frames are the panicking thread's, named:\n{}",
                     report.backtrace
                 );

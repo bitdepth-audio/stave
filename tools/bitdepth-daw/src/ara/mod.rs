@@ -121,8 +121,13 @@ impl AraHost {
         let mut stale = Vec::new();
         for (&uid, b) in &self.bound {
             let track = tracks.iter().find(|t| t.id == b.track);
-            let still = track.is_some_and(|t| eligible(t) && t.inserts.iter().any(|i| i.uid == uid));
-            let clips = self.docs.get(&b.factory).map(|d| d.clips(b.track)).unwrap_or_default();
+            let still =
+                track.is_some_and(|t| eligible(t) && t.inserts.iter().any(|i| i.uid == uid));
+            let clips = self
+                .docs
+                .get(&b.factory)
+                .map(|d| d.clips(b.track))
+                .unwrap_or_default();
             if !still || clips != b.clips {
                 stale.push(uid);
             }
@@ -176,7 +181,11 @@ impl AraHost {
         self.plugins.insert(plugin.to_string(), id.clone());
         if !self.docs.contains_key(&id) {
             let factory = self.factory(&id, bundle)?;
-            let name = self.context.as_ref().map_or("Bloom", |c| c.name.as_str()).to_string();
+            let name = self
+                .context
+                .as_ref()
+                .map_or("Bloom", |c| c.name.as_str())
+                .to_string();
             let doc = Document::new(factory, &name)?;
             eprintln!(
                 "ara: {} {} document started ({})",
@@ -210,7 +219,10 @@ impl AraHost {
         // SAFETY: live regions and sequence of this document.
         unsafe { ext.notify_selection(&refs, &[sequence]) };
         let clips = regions.iter().map(|&(c, _)| c).collect::<Vec<_>>();
-        eprintln!("ara: insert {uid} bound on track {track} with {} regions", clips.len());
+        eprintln!(
+            "ara: insert {uid} bound on track {track} with {} regions",
+            clips.len()
+        );
         self.bound.insert(
             uid,
             Bound {
@@ -279,7 +291,10 @@ impl AraHost {
 
     /// Transport requests from the plug-ins' UIs since the last call.
     pub fn requests(&mut self) -> Vec<Request> {
-        self.docs.values().flat_map(|d| d.shared().take_requests()).collect()
+        self.docs
+            .values()
+            .flat_map(|d| d.shared().take_requests())
+            .collect()
     }
 
     /// The main thread's turn: destroy what has waited long enough. A
@@ -292,7 +307,8 @@ impl AraHost {
                 d.bury(false);
             }
         }
-        self.dying.retain(|(at, _)| at.elapsed() < DEFER || !no_lingering);
+        self.dying
+            .retain(|(at, _)| at.elapsed() < DEFER || !no_lingering);
     }
 
     /// The project closed: its documents go once its instances have.

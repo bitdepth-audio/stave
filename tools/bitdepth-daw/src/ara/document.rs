@@ -194,7 +194,8 @@ impl Document {
         call!(doc.begin_editing());
         let props = doc.context_props();
         let host_ref: sys::HostRef = Arc::as_ptr(&doc.shared).cast_mut().cast();
-        doc.context = call!(doc.create_musical_context(host_ref, &props)).unwrap_or(std::ptr::null_mut());
+        doc.context =
+            call!(doc.create_musical_context(host_ref, &props)).unwrap_or(std::ptr::null_mut());
         call!(doc.end_editing());
         if doc.context.is_null() {
             return Err("the plug-in made no musical context".into());
@@ -229,7 +230,13 @@ impl Document {
     }
 
     /// Track `id`'s region sequence, and its regions' refs by clip id.
-    pub fn track(&self, id: u32) -> Option<(sys::ARARegionSequenceRef, Vec<(u32, sys::ARAPlaybackRegionRef)>)> {
+    pub fn track(
+        &self,
+        id: u32,
+    ) -> Option<(
+        sys::ARARegionSequenceRef,
+        Vec<(u32, sys::ARAPlaybackRegionRef)>,
+    )> {
         let seq = self.sequences.get(&id)?;
         let mut regions: Vec<_> = self
             .regions
@@ -243,7 +250,12 @@ impl Document {
 
     /// The clips with regions on track `id`, sorted.
     pub fn clips(&self, id: u32) -> Vec<u32> {
-        let mut v: Vec<u32> = self.regions.iter().filter(|(_, r)| r.track == id).map(|(&c, _)| c).collect();
+        let mut v: Vec<u32> = self
+            .regions
+            .iter()
+            .filter(|(_, r)| r.track == id)
+            .map(|(&c, _)| c)
+            .collect();
         v.sort_unstable();
         v
     }
@@ -251,7 +263,13 @@ impl Document {
     /// Bring the graph to `want` (tempo in BPM, meter as num/den) in one
     /// editing cycle; with `archive`, restore the plug-in's state from it
     /// in the same cycle, once the objects it names exist.
-    pub fn apply(&mut self, want: &[WantTrack], tempo: f64, meter: (u32, u32), archive: Option<ArchiveIn>) {
+    pub fn apply(
+        &mut self,
+        want: &[WantTrack],
+        tempo: f64,
+        meter: (u32, u32),
+        archive: Option<ArchiveIn>,
+    ) {
         let now = Instant::now();
         // Objects wanted again come back from the graveyard first.
         self.revive(want);
@@ -273,7 +291,13 @@ impl Document {
             self.sequence(t);
         }
         let tracks: Vec<u32> = want.iter().map(|t| t.id).collect();
-        for id in self.sequences.keys().copied().filter(|id| !tracks.contains(id)).collect::<Vec<_>>() {
+        for id in self
+            .sequences
+            .keys()
+            .copied()
+            .filter(|id| !tracks.contains(id))
+            .collect::<Vec<_>>()
+        {
             if let Some(s) = self.sequences.remove(&id) {
                 self.graveyard.push((now, Dead::Sequence(id, s)));
             }
@@ -290,19 +314,40 @@ impl Document {
                 clips.push(c.id);
             }
         }
-        for id in self.regions.keys().copied().filter(|c| !clips.contains(c)).collect::<Vec<_>>() {
+        for id in self
+            .regions
+            .keys()
+            .copied()
+            .filter(|c| !clips.contains(c))
+            .collect::<Vec<_>>()
+        {
             if let Some(r) = self.regions.remove(&id) {
                 self.graveyard.push((now, Dead::Region(id, r)));
             }
         }
-        let used: Vec<ModKey> = self.regions.values().map(|r| r.modification.clone()).collect();
-        for k in self.modifications.keys().filter(|k| !used.contains(k)).cloned().collect::<Vec<_>>() {
+        let used: Vec<ModKey> = self
+            .regions
+            .values()
+            .map(|r| r.modification.clone())
+            .collect();
+        for k in self
+            .modifications
+            .keys()
+            .filter(|k| !used.contains(k))
+            .cloned()
+            .collect::<Vec<_>>()
+        {
             if let Some(m) = self.modifications.remove(&k) {
                 self.graveyard.push((now, Dead::Modification(k, m)));
             }
         }
         let files: Vec<&String> = self.modifications.keys().map(|(_, f)| f).collect();
-        let unused: Vec<String> = self.sources.keys().filter(|f| !files.contains(f)).cloned().collect();
+        let unused: Vec<String> = self
+            .sources
+            .keys()
+            .filter(|f| !files.contains(f))
+            .cloned()
+            .collect();
         for f in unused {
             if let Some(s) = self.sources.remove(&f) {
                 self.graveyard.push((now, Dead::Source(f, s)));
@@ -312,7 +357,10 @@ impl Document {
             let r: sys::HostRef = (&a as *const ArchiveIn).cast_mut().cast();
             let ok = call!(self.restore_objects_from_archive(r, std::ptr::null()));
             if ok != Some(sys::TRUE) {
-                eprintln!("ara: {} could not restore its saved edits", self.info().plug_in_name);
+                eprintln!(
+                    "ara: {} could not restore its saved edits",
+                    self.info().plug_in_name
+                );
             }
         }
         call!(self.end_editing());
@@ -346,7 +394,9 @@ impl Document {
                     self.regions.insert(id, r);
                 }
                 Dead::Modification(k, m)
-                    if want.iter().any(|t| t.id == k.0 && t.clips.iter().any(|c| c.file == k.1)) =>
+                    if want
+                        .iter()
+                        .any(|t| t.id == k.0 && t.clips.iter().any(|c| c.file == k.1)) =>
                 {
                     self.modifications.insert(k, m);
                 }
@@ -381,8 +431,17 @@ impl Document {
             None => {
                 let p = props(&name);
                 let host_ref = t.id as usize as sys::HostRef;
-                if let Some(r) = call!(self.create_region_sequence(host_ref, &p)).filter(|r| !r.is_null()) {
-                    self.sequences.insert(t.id, Sequence { r, name, order: t.order });
+                if let Some(r) =
+                    call!(self.create_region_sequence(host_ref, &p)).filter(|r| !r.is_null())
+                {
+                    self.sequences.insert(
+                        t.id,
+                        Sequence {
+                            r,
+                            name,
+                            order: t.order,
+                        },
+                    );
                 }
             }
         }
@@ -413,7 +472,15 @@ impl Document {
         let host_ref: sys::HostRef = (&*host as *const SourceHost).cast_mut().cast();
         match call!(self.create_audio_source(host_ref, &props)).filter(|r| !r.is_null()) {
             Some(r) => {
-                self.sources.insert(c.file.clone(), Source { r, host, _name: name, _id: id });
+                self.sources.insert(
+                    c.file.clone(),
+                    Source {
+                        r,
+                        host,
+                        _name: name,
+                        _id: id,
+                    },
+                );
                 true
             }
             None => false,
@@ -435,8 +502,17 @@ impl Document {
             name: name.as_ptr(),
             persistent_id: id.as_ptr(),
         };
-        if let Some(r) = call!(self.create_audio_modification(source, std::ptr::null_mut(), &props)).filter(|r| !r.is_null()) {
-            self.modifications.insert(key, Modification { r, _name: name, _id: id });
+        if let Some(r) = call!(self.create_audio_modification(source, std::ptr::null_mut(), &props))
+            .filter(|r| !r.is_null())
+        {
+            self.modifications.insert(
+                key,
+                Modification {
+                    r,
+                    _name: name,
+                    _id: id,
+                },
+            );
         }
     }
 
@@ -466,7 +542,8 @@ impl Document {
             // A clip moved to another track (or file) is a new region.
             Some(r) if r.modification != key => {
                 if let Some(old) = self.regions.remove(&c.id) {
-                    self.graveyard.push((Instant::now(), Dead::Region(c.id, old)));
+                    self.graveyard
+                        .push((Instant::now(), Dead::Region(c.id, old)));
                 }
                 self.region(track, c);
             }
@@ -482,8 +559,19 @@ impl Document {
             None => {
                 let p = props(&name);
                 let host_ref = c.id as usize as sys::HostRef;
-                if let Some(r) = call!(self.create_playback_region(m, host_ref, &p)).filter(|r| !r.is_null()) {
-                    self.regions.insert(c.id, Region { r, track, modification: key, name, span });
+                if let Some(r) =
+                    call!(self.create_playback_region(m, host_ref, &p)).filter(|r| !r.is_null())
+                {
+                    self.regions.insert(
+                        c.id,
+                        Region {
+                            r,
+                            track,
+                            modification: key,
+                            name,
+                            span,
+                        },
+                    );
                 }
             }
         }
@@ -549,7 +637,12 @@ impl Document {
 
     /// Counts for status: (sequences, sources, modifications, regions).
     pub fn counts(&self) -> (usize, usize, usize, usize) {
-        (self.sequences.len(), self.sources.len(), self.modifications.len(), self.regions.len())
+        (
+            self.sequences.len(),
+            self.sources.len(),
+            self.modifications.len(),
+            self.regions.len(),
+        )
     }
 }
 

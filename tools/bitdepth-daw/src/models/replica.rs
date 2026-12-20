@@ -71,7 +71,8 @@ pub fn chunk(load: &Load) -> Vec<u8> {
 /// kept values are written in). If either is not a stave chunk, `chunk`
 /// alone.
 pub fn over(current: &[u8], chunk: &[u8]) -> Vec<u8> {
-    let (Some((header, mut sections)), Some((_, new))) = (sections(current), sections(chunk)) else {
+    let (Some((header, mut sections)), Some((_, new))) = (sections(current), sections(chunk))
+    else {
         return chunk.to_vec();
     };
     for (tag, payload) in new {
@@ -194,7 +195,11 @@ mod tests {
         current.extend_from_slice(&1u32.to_le_bytes());
         current.extend_from_slice(&3u32.to_le_bytes());
         section(&mut current, 1, &params);
-        section(&mut current, 2, b"replica-state 1\nmodel=/old.nam\nir=/cab.wav\n");
+        section(
+            &mut current,
+            2,
+            b"replica-state 1\nmodel=/old.nam\nir=/cab.wav\n",
+        );
         section(&mut current, 9, b"newer");
         current.extend_from_slice(&[0; 8]);
 

@@ -629,7 +629,11 @@ impl ClipEdit {
         // its clip was deleted or changed underneath it (undo, the API) —
         // never applied from a stale copy.
         if let Some(ClipInteraction::Drag(d)) = &self.interaction {
-            let current = s.tracks.iter().flat_map(|t| t.clips.iter()).find(|c| c.id == d.clip.id);
+            let current = s
+                .tracks
+                .iter()
+                .flat_map(|t| t.clips.iter())
+                .find(|c| c.id == d.clip.id);
             if ui.input(|i| i.key_pressed(egui::Key::Escape)) || current != Some(&d.clip) {
                 self.interaction = None;
                 return;

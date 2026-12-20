@@ -174,7 +174,11 @@ pub fn select_toggle(st: &Shared, id: u32) {
             return;
         }
         ids.remove(at);
-        let focus = if s.selected == Some(id) { ids[0] } else { s.selected.unwrap_or(ids[0]) };
+        let focus = if s.selected == Some(id) {
+            ids[0]
+        } else {
+            s.selected.unwrap_or(ids[0])
+        };
         s.select_set(ids, focus);
     } else {
         ids.push(id);
@@ -223,7 +227,11 @@ mod tests {
     }
 
     fn layout(st: &Shared) -> Vec<(u32, Option<u32>)> {
-        snapshot(st).tracks.iter().map(|t| (t.id, t.group)).collect()
+        snapshot(st)
+            .tracks
+            .iter()
+            .map(|t| (t.id, t.group))
+            .collect()
     }
 
     fn studio() -> Shared {
@@ -268,9 +276,15 @@ mod tests {
             "Group tracks|1|graph,faders",
             "one step, one save, one rebuild"
         );
-        assert_eq!(layout(&st), [(1, None), (5, None), (2, Some(5)), (3, Some(5)), (4, None)]);
+        assert_eq!(
+            layout(&st),
+            [(1, None), (5, None), (2, Some(5)), (3, Some(5)), (4, None)]
+        );
         let snap = snapshot(&st);
-        assert_eq!((snap.tracks[1].name.as_str(), snap.tracks[1].kind), ("Group", Kind::Group));
+        assert_eq!(
+            (snap.tracks[1].name.as_str(), snap.tracks[1].kind),
+            ("Group", Kind::Group)
+        );
         assert_eq!(snap.selected_tracks, [5]);
         assert_eq!(snap.can_undo, Some("Group tracks"));
         // Nested.
@@ -283,9 +297,16 @@ mod tests {
         assert_eq!(layout(&st)[1], (5, None));
         crate::studio::test_trace(&st);
         assert_eq!(ungroup_tracks(&st, &[5]).unwrap(), [2, 3]);
-        assert_eq!(crate::studio::test_trace(&st), "Ungroup tracks|1|graph,faders");
+        assert_eq!(
+            crate::studio::test_trace(&st),
+            "Ungroup tracks|1|graph,faders"
+        );
         assert_eq!(layout(&st), [(1, None), (2, None), (3, None), (4, None)]);
-        assert_eq!(snapshot(&st).selected_tracks, [2, 3], "the children are selected");
+        assert_eq!(
+            snapshot(&st).selected_tracks,
+            [2, 3],
+            "the children are selected"
+        );
         assert_eq!(undo(&st), Some("Ungroup tracks"));
         assert_eq!(layout(&st)[2], (2, Some(5)));
     }
@@ -307,7 +328,10 @@ mod tests {
         // A new track below a child joins its group.
         crate::studio::select(&st, 2);
         let n = new_track(&st, Kind::Audio);
-        assert_eq!(&layout(&st)[2..5], [(2, Some(g)), (n, Some(g)), (3, Some(g))]);
+        assert_eq!(
+            &layout(&st)[2..5],
+            [(2, Some(g)), (n, Some(g)), (3, Some(g))]
+        );
         // Below the group itself, it goes after the whole group.
         crate::studio::select(&st, g);
         let after = new_track(&st, Kind::Audio);

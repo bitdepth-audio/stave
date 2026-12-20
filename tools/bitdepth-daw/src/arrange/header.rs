@@ -126,7 +126,11 @@ pub fn track(
         if t.is_group() {
             let ungroup = keys.tip("Ungroup Tracks", Command::UngroupTracks);
             pick(ui, &ungroup, Act::Ungroup(t.id));
-            let lanes = if t.show_lanes { "Hide automation" } else { "Show automation" };
+            let lanes = if t.show_lanes {
+                "Hide automation"
+            } else {
+                "Show automation"
+            };
             pick(ui, lanes, Act::Fold(t.id));
         }
         ui.separator();
@@ -164,7 +168,11 @@ pub fn track(
     let r = ui
         .interact(fold, ui.id().with(("fold", t.id)), Sense::click())
         .on_hover_text(tip);
-    let open = if t.is_group() { !t.folded } else { t.show_lanes };
+    let open = if t.is_group() {
+        !t.folded
+    } else {
+        t.show_lanes
+    };
     let ink = match (r.hovered(), t.is_group()) {
         (true, _) => FG,
         (false, true) => col,

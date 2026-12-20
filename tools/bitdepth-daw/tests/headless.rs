@@ -207,7 +207,10 @@ impl Bloom {
             .is_some_and(|e| e.starts_with("waiting for the audio device"))
         {
             if began.elapsed() > Duration::from_secs(60) {
-                panic!("Bloom's audio device did not open within 60 s: {}", bloom.log());
+                panic!(
+                    "Bloom's audio device did not open within 60 s: {}",
+                    bloom.log()
+                );
             }
             std::thread::sleep(Duration::from_millis(20));
         }

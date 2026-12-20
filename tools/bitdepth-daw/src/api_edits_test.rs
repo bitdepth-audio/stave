@@ -324,13 +324,25 @@ fn the_group_routes_group_ungroup_and_select_several_tracks() {
     let made = post_json(&st, "/api/group", Query(""), &[]).unwrap();
     assert_eq!(made, r#"{"group":1}"#);
     assert_eq!(test_trace(&st), "Group tracks|1|graph,faders");
-    let kinds: Vec<(u32, Option<u32>)> = snapshot(&st).tracks.iter().map(|t| (t.id, t.group)).collect();
+    let kinds: Vec<(u32, Option<u32>)> = snapshot(&st)
+        .tracks
+        .iter()
+        .map(|t| (t.id, t.group))
+        .collect();
     assert_eq!(kinds, [(1, None), (10, Some(1)), (11, Some(1)), (12, None)]);
     assert_eq!(post(&st, "/api/fold", "track=1&on=on"), "200 OK");
     assert!(snapshot(&st).tracks[0].folded);
-    assert_eq!(post(&st, "/api/group", "track=12"), "409 Conflict", "a return");
+    assert_eq!(
+        post(&st, "/api/group", "track=12"),
+        "409 Conflict",
+        "a return"
+    );
     assert_eq!(post(&st, "/api/group", "track=x"), "400 Bad Request");
-    assert_eq!(post(&st, "/api/ungroup", "track=10"), "409 Conflict", "not a group");
+    assert_eq!(
+        post(&st, "/api/ungroup", "track=10"),
+        "409 Conflict",
+        "not a group"
+    );
     test_trace(&st);
     let freed = post_json(&st, "/api/ungroup", Query("track=1"), &[]).unwrap();
     assert_eq!(freed, r#"{"tracks":[10,11]}"#);

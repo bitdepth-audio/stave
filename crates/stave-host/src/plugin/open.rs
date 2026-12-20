@@ -10,6 +10,7 @@ use stave_vst3_sys::{
     IID_IEDIT_CONTROLLER, K_RESULT_OK, PROCESS_MODE_REALTIME, SAMPLE_SIZE_32,
 };
 
+use super::ara::BindHook;
 use super::com::connection::Connection;
 use super::com::event_list::EventList;
 use super::com::host_app::host_context;
@@ -23,7 +24,6 @@ use super::loaded::{ControllerKind, HostStats, Io, LoadedPlugin, PluginInfo};
 use super::module::{EntryPoints, Module};
 use super::trace::LoadTrace;
 use super::transport::Transport;
-use super::ara::BindHook;
 use super::HostError;
 use crate::config::HostConfig;
 use crate::instance::Layout;

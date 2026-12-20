@@ -1,7 +1,9 @@
 //! Music theory and unit helpers exposed to Bloom scripts (`music` and `daw.note`/`daw.pitch`).
 //! Note names follow Bloom's piano roll convention: `C3` = MIDI 60 (middle C).
 
-const NAMES: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+const NAMES: [&str; 12] = [
+    "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
+];
 
 /// Parse a note name (`"C3"` -> `60`, `"F#2"` -> `54`, `"Bb4"` -> `82`).
 pub fn note_to_midi(name: &str) -> Result<u8, String> {

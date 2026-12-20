@@ -191,13 +191,24 @@ fn attempt(req: &Request, cfg: &Config, out: &Out, stop: &Stop) -> Result<(), St
         }
         for (id, name, args) in calls {
             let input: Value = serde_json::from_str(&args).unwrap_or_else(|_| json!({}));
-            out.send(Event::ToolCall { id: id.clone(), name: name.clone(), args: summary(&name, &input) });
+            out.send(Event::ToolCall {
+                id: id.clone(),
+                name: name.clone(),
+                args: summary(&name, &input),
+            });
             let (text, error) = match name.as_str() {
                 bloom_tool::NAME => bloom_tool::call(&req.api, &input),
                 bloom_tool::SCRIPT_NAME => bloom_tool::call_script(&req.api, &input),
-                _ => (format!("there is no tool `{name}`; use `bloom` or `bloom_script`"), true),
+                _ => (
+                    format!("there is no tool `{name}`; use `bloom` or `bloom_script`"),
+                    true,
+                ),
             };
-            out.send(Event::ToolResult { id: id.clone(), output: clip(&text, SHOWN_RESULT), error });
+            out.send(Event::ToolResult {
+                id: id.clone(),
+                output: clip(&text, SHOWN_RESULT),
+                error,
+            });
             messages.push(json!({"role": "tool", "tool_call_id": id, "content": text}));
             if stop.stopped() {
                 return Ok(());

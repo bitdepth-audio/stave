@@ -12,7 +12,9 @@ use crate::theme::*;
 /// The clips of `tracks` (a group's descendants, with their `nodes`) in
 /// `lane`, culled to the part of the song on screen.
 pub fn clips(ui: &egui::Ui, lane: Rect, view: &View, tracks: &[Track], nodes: &[Node]) {
-    let rows: Vec<usize> = (0..tracks.len()).filter(|&i| !tracks[i].is_group()).collect();
+    let rows: Vec<usize> = (0..tracks.len())
+        .filter(|&i| !tracks[i].is_group())
+        .collect();
     if rows.is_empty() {
         return;
     }
@@ -28,10 +30,18 @@ pub fn clips(ui: &egui::Ui, lane: Rect, view: &View, tracks: &[Track], nodes: &[
             break;
         }
         let col = tree_color(t, &nodes[i]).gamma_multiply(if t.mute { 0.3 } else { 0.8 });
-        for c in t.clips.iter().filter(|c| c.end(tempo) > from && c.start < to) {
+        for c in t
+            .clips
+            .iter()
+            .filter(|c| c.end(tempo) > from && c.start < to)
+        {
             let r = Rect::from_min_max(
                 pos2(view.x_of_beat(c.start), top),
-                pos2(view.x_of_beat(c.end(tempo)).max(view.x_of_beat(c.start) + 1.0), top + (row_h - 1.0).max(1.0)),
+                pos2(
+                    view.x_of_beat(c.end(tempo))
+                        .max(view.x_of_beat(c.start) + 1.0),
+                    top + (row_h - 1.0).max(1.0),
+                ),
             );
             p.rect_filled(r, 1.0, col);
         }
@@ -43,7 +53,10 @@ pub fn clips(ui: &egui::Ui, lane: Rect, view: &View, tracks: &[Track], nodes: &[
 pub fn indent(p: &Painter, head: Rect, tracks: &[Track], nodes: &[Node], i: usize, step: f32) {
     let node = &nodes[i];
     p.rect_filled(
-        Rect::from_min_max(head.min, pos2(head.left() + step * node.depth as f32, head.bottom())),
+        Rect::from_min_max(
+            head.min,
+            pos2(head.left() + step * node.depth as f32, head.bottom()),
+        ),
         0.0,
         PANEL,
     );
@@ -53,7 +66,10 @@ pub fn indent(p: &Painter, head: Rect, tracks: &[Track], nodes: &[Node], i: usiz
         level -= 1;
         let x = head.left() + step * level as f32 + step / 2.0;
         let col = tree_color(&tracks[g], &nodes[g]).gamma_multiply(0.6);
-        p.line_segment([pos2(x, head.top()), pos2(x, head.bottom())], egui::Stroke::new(2.0_f32, col));
+        p.line_segment(
+            [pos2(x, head.top()), pos2(x, head.bottom())],
+            egui::Stroke::new(2.0_f32, col),
+        );
         at = nodes[g].parent;
     }
 }

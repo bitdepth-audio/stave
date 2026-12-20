@@ -10,7 +10,11 @@ use super::value::{json_to_val, num_to_string, DawHandle, JsObject, NativeFn, Va
 use super::vm::{Vm, VmError};
 
 impl<'tx, 'st> Vm<'tx, 'st> {
-    pub(crate) fn install_globals(&mut self, root: usize, args_json: &Value) -> Result<(), VmError> {
+    pub(crate) fn install_globals(
+        &mut self,
+        root: usize,
+        args_json: &Value,
+    ) -> Result<(), VmError> {
         let span = Span::new(1, 1);
         // Primary DAW globals
         self.define_in(root, "daw", Val::Handle(DawHandle::Root), true);
@@ -25,7 +29,17 @@ impl<'tx, 'st> Vm<'tx, 'st> {
         // Numeric constants & global functions
         self.define_in(root, "NaN", Val::Num(f64::NAN), true);
         self.define_in(root, "Infinity", Val::Num(f64::INFINITY), true);
-        for g in ["parseInt", "parseFloat", "isNaN", "isFinite", "Number", "String", "Boolean", "print", "range"] {
+        for g in [
+            "parseInt",
+            "parseFloat",
+            "isNaN",
+            "isFinite",
+            "Number",
+            "String",
+            "Boolean",
+            "print",
+            "range",
+        ] {
             self.define_in(root, g, Val::Native(NativeFn::Global(g)), true);
         }
         for err in ["Error", "TypeError", "RangeError"] {
@@ -66,7 +80,14 @@ impl<'tx, 'st> Vm<'tx, 'st> {
 
         // Object static helpers
         let mut obj_ns = JsObject::default();
-        for m in ["keys", "values", "entries", "fromEntries", "assign", "hasOwn"] {
+        for m in [
+            "keys",
+            "values",
+            "entries",
+            "fromEntries",
+            "assign",
+            "hasOwn",
+        ] {
             obj_ns.set(m.into(), Val::Native(NativeFn::ObjectStatic(m)));
         }
         let obj_val = self.alloc_object(obj_ns, span)?;
@@ -102,7 +123,10 @@ impl<'tx, 'st> Vm<'tx, 'st> {
         )
         .map_err(|e| self.runtime_err(e, span))?;
         let cost: usize = arrays_to_add.iter().map(|a| 1 + a.len()).sum::<usize>()
-            + objs_to_add.iter().map(|o| 1 + o.entries.len()).sum::<usize>();
+            + objs_to_add
+                .iter()
+                .map(|o| 1 + o.entries.len())
+                .sum::<usize>();
         self.grow_heap(cost, span)?;
         self.arrays.extend(arrays_to_add);
         self.objects.extend(objs_to_add);
@@ -156,8 +180,14 @@ impl<'tx, 'st> Vm<'tx, 'st> {
             "startsWith" => Some(Val::Native(NativeFn::StringMethod(s.clone(), "startsWith"))),
             "endsWith" => Some(Val::Native(NativeFn::StringMethod(s.clone(), "endsWith"))),
             "indexOf" => Some(Val::Native(NativeFn::StringMethod(s.clone(), "indexOf"))),
-            "toLowerCase" => Some(Val::Native(NativeFn::StringMethod(s.clone(), "toLowerCase"))),
-            "toUpperCase" => Some(Val::Native(NativeFn::StringMethod(s.clone(), "toUpperCase"))),
+            "toLowerCase" => Some(Val::Native(NativeFn::StringMethod(
+                s.clone(),
+                "toLowerCase",
+            ))),
+            "toUpperCase" => Some(Val::Native(NativeFn::StringMethod(
+                s.clone(),
+                "toUpperCase",
+            ))),
             "replace" => Some(Val::Native(NativeFn::StringMethod(s.clone(), "replace"))),
             "replaceAll" => Some(Val::Native(NativeFn::StringMethod(s.clone(), "replaceAll"))),
             "repeat" => Some(Val::Native(NativeFn::StringMethod(s.clone(), "repeat"))),
@@ -169,7 +199,12 @@ impl<'tx, 'st> Vm<'tx, 'st> {
         }
     }
 
-    pub(crate) fn call_native(&mut self, nf: NativeFn, args: Vec<Val>, span: Span) -> Result<Val, VmError> {
+    pub(crate) fn call_native(
+        &mut self,
+        nf: NativeFn,
+        args: Vec<Val>,
+        span: Span,
+    ) -> Result<Val, VmError> {
         self.tick(span)?;
         match nf {
             NativeFn::Global(name) => self.call_global(name, &args, span),
@@ -197,7 +232,10 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                     Some(Val::Undefined) | None => String::new(),
                     Some(v) => self.val_to_string(v, span)?,
                 };
-                let mut obj = JsObject { entries: Vec::new(), error_kind: Some(kind) };
+                let mut obj = JsObject {
+                    entries: Vec::new(),
+                    error_kind: Some(kind),
+                };
                 obj.set("name".into(), Val::str(kind));
                 obj.set("message".into(), self.make_str(msg, span)?);
                 self.alloc_object(obj, span)
@@ -238,7 +276,13 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                 let trimmed = s.trim_start();
                 let end = trimmed
                     .char_indices()
-                    .take_while(|&(i, c)| c.is_ascii_digit() || c == '.' || ((c == '+' || c == '-') && i == 0) || c == 'e' || c == 'E')
+                    .take_while(|&(i, c)| {
+                        c.is_ascii_digit()
+                            || c == '.'
+                            || ((c == '+' || c == '-') && i == 0)
+                            || c == 'e'
+                            || c == 'E'
+                    })
                     .map(|(i, c)| i + c.len_utf8())
                     .last()
                     .unwrap_or(0);
@@ -276,7 +320,9 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                 if digits.is_empty() {
                     Val::Num(f64::NAN)
                 } else {
-                    let v = i64::from_str_radix(&digits, radix as u32).map(|n| n as f64).unwrap_or(f64::NAN);
+                    let v = i64::from_str_radix(&digits, radix as u32)
+                        .map(|n| n as f64)
+                        .unwrap_or(f64::NAN);
                     Val::Num(if neg { -v } else { v })
                 }
             }
@@ -292,7 +338,9 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                     _ => (args[0].to_num(), args[1].to_num(), args[2].to_num()),
                 };
                 if !start.is_finite() || !end.is_finite() || !step.is_finite() || step == 0.0 {
-                    return Err(self.runtime_err("range requires finite numbers and a non-zero step", span));
+                    return Err(
+                        self.runtime_err("range requires finite numbers and a non-zero step", span)
+                    );
                 }
                 let mut out = Vec::new();
                 let mut cur = start;
@@ -316,7 +364,11 @@ impl<'tx, 'st> Vm<'tx, 'st> {
             "ceil" => n(0).ceil(),
             "round" => {
                 let x = n(0);
-                if x.is_nan() || x.is_infinite() { x } else { (x + 0.5).floor() }
+                if x.is_nan() || x.is_infinite() {
+                    x
+                } else {
+                    (x + 0.5).floor()
+                }
             }
             "trunc" => n(0).trunc(),
             "sqrt" => n(0).sqrt(),
@@ -334,7 +386,13 @@ impl<'tx, 'st> Vm<'tx, 'st> {
             "exp" => n(0).exp(),
             "sign" => {
                 let x = n(0);
-                if x.is_nan() || x == 0.0 { x } else if x > 0.0 { 1.0 } else { -1.0 }
+                if x.is_nan() || x == 0.0 {
+                    x
+                } else if x > 0.0 {
+                    1.0
+                } else {
+                    -1.0
+                }
             }
             "hypot" => {
                 let mut sum = 0.0;
@@ -375,7 +433,11 @@ impl<'tx, 'st> Vm<'tx, 'st> {
             }
             "clamp" => {
                 let (x, lo, hi) = (n(0), n(1), n(2));
-                if x.is_nan() || lo.is_nan() || hi.is_nan() { f64::NAN } else { x.clamp(lo.min(hi), lo.max(hi)) }
+                if x.is_nan() || lo.is_nan() || hi.is_nan() {
+                    f64::NAN
+                } else {
+                    x.clamp(lo.min(hi), lo.max(hi))
+                }
             }
             "random" => self.next_random(),
             _ => f64::NAN,
@@ -386,7 +448,9 @@ impl<'tx, 'st> Vm<'tx, 'st> {
     fn call_json(&mut self, name: &str, args: &[Val], span: Span) -> Result<Val, VmError> {
         match name {
             "stringify" => {
-                let Some(first) = args.first() else { return Ok(Val::Undefined) };
+                let Some(first) = args.first() else {
+                    return Ok(Val::Undefined);
+                };
                 if matches!(first, Val::Undefined | Val::Func(_) | Val::Native(_)) {
                     return Ok(Val::Undefined);
                 }
@@ -422,9 +486,13 @@ impl<'tx, 'st> Vm<'tx, 'st> {
             "of" => self.alloc_array(args.to_vec(), span),
             "from" => {
                 let Some(src) = args.first() else {
-                    return Err(self.runtime_err("Array.from requires an iterable or array-like value", span));
+                    return Err(self
+                        .runtime_err("Array.from requires an iterable or array-like value", span));
                 };
-                let mapper = args.get(1).cloned().filter(|v| !matches!(v, Val::Undefined));
+                let mapper = args
+                    .get(1)
+                    .cloned()
+                    .filter(|v| !matches!(v, Val::Undefined));
                 let raw: Vec<Val> = match src {
                     Val::Array(id) => self.arrays[*id].clone(),
                     Val::Str(s) => s.chars().map(|c| Val::str(c.to_string())).collect(),
@@ -450,7 +518,12 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                     let mut mapped = Vec::with_capacity(raw.len());
                     for (i, item) in raw.into_iter().enumerate() {
                         self.tick(span)?;
-                        let out = self.call_val(fn_val.clone(), Val::Undefined, vec![item, Val::Num(i as f64)], span)?;
+                        let out = self.call_val(
+                            fn_val.clone(),
+                            Val::Undefined,
+                            vec![item, Val::Num(i as f64)],
+                            span,
+                        )?;
                         mapped.push(out);
                     }
                     self.alloc_array(mapped, span)
@@ -493,13 +566,19 @@ impl<'tx, 'st> Vm<'tx, 'st> {
             }
             "fromEntries" => {
                 let Val::Array(id) = target else {
-                    return Err(self.runtime_err("Object.fromEntries expects an array of [key, value] pairs", span));
+                    return Err(self.runtime_err(
+                        "Object.fromEntries expects an array of [key, value] pairs",
+                        span,
+                    ));
                 };
                 let pairs = self.arrays[id].clone();
                 let mut obj = JsObject::default();
                 for pair in pairs {
                     let Val::Array(pid) = pair else {
-                        return Err(self.runtime_err("Object.fromEntries entry must be a [key, value] array", span));
+                        return Err(self.runtime_err(
+                            "Object.fromEntries entry must be a [key, value] array",
+                            span,
+                        ));
                     };
                     let k_val = self.arrays[pid].first().cloned().unwrap_or(Val::Undefined);
                     let v_val = self.arrays[pid].get(1).cloned().unwrap_or(Val::Undefined);
@@ -537,7 +616,13 @@ impl<'tx, 'st> Vm<'tx, 'st> {
         }
     }
 
-    fn call_array_method(&mut self, id: usize, name: &str, args: &[Val], span: Span) -> Result<Val, VmError> {
+    fn call_array_method(
+        &mut self,
+        id: usize,
+        name: &str,
+        args: &[Val],
+        span: Span,
+    ) -> Result<Val, VmError> {
         match name {
             "push" => {
                 self.grow_heap(args.len(), span)?;
@@ -589,7 +674,11 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                 let len = self.arrays[id].len();
                 let start = slice_bound(args.first(), len, 0);
                 let end = slice_bound(args.get(1), len, len);
-                let sub = if start < end { self.arrays[id][start..end].to_vec() } else { Vec::new() };
+                let sub = if start < end {
+                    self.arrays[id][start..end].to_vec()
+                } else {
+                    Vec::new()
+                };
                 self.alloc_array(sub, span)
             }
             "splice" => {
@@ -604,7 +693,9 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                 if insert.len() > del_count {
                     self.grow_heap(insert.len() - del_count, span)?;
                 }
-                let removed: Vec<Val> = self.arrays[id].splice(start..start + del_count, insert).collect();
+                let removed: Vec<Val> = self.arrays[id]
+                    .splice(start..start + del_count, insert)
+                    .collect();
                 self.alloc_array(removed, span)
             }
             "concat" => {
@@ -622,14 +713,20 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                 let needle = args.first().cloned().unwrap_or(Val::Undefined);
                 let from = slice_bound(args.get(1), self.arrays[id].len(), 0);
                 let found = self.arrays[id][from..].iter().any(|x| {
-                    x.strict_eq(&needle) || (matches!(x, Val::Num(a) if a.is_nan()) && matches!(&needle, Val::Num(b) if b.is_nan()))
+                    x.strict_eq(&needle)
+                        || (matches!(x, Val::Num(a) if a.is_nan())
+                            && matches!(&needle, Val::Num(b) if b.is_nan()))
                 });
                 Ok(Val::Bool(found))
             }
             "indexOf" => {
                 let needle = args.first().cloned().unwrap_or(Val::Undefined);
                 let from = slice_bound(args.get(1), self.arrays[id].len(), 0);
-                let pos = self.arrays[id][from..].iter().position(|x| x.strict_eq(&needle)).map(|i| (from + i) as f64).unwrap_or(-1.0);
+                let pos = self.arrays[id][from..]
+                    .iter()
+                    .position(|x| x.strict_eq(&needle))
+                    .map(|i| (from + i) as f64)
+                    .unwrap_or(-1.0);
                 Ok(Val::Num(pos))
             }
             "join" => {
@@ -666,7 +763,10 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                 self.alloc_array(out, span)
             }
             "flat" => {
-                let depth = args.first().map(|v| v.to_num().max(0.0) as usize).unwrap_or(1);
+                let depth = args
+                    .first()
+                    .map(|v| v.to_num().max(0.0) as usize)
+                    .unwrap_or(1);
                 let items = self.arrays[id].clone();
                 let mut out = Vec::new();
                 self.flatten_into(&items, depth, &mut out, span)?;
@@ -678,7 +778,12 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                 let mut out = Vec::new();
                 for (i, item) in snap.into_iter().enumerate() {
                     self.tick(span)?;
-                    let r = self.call_val(cb.clone(), Val::Undefined, vec![item.clone(), Val::Num(i as f64), Val::Array(id)], span)?;
+                    let r = self.call_val(
+                        cb.clone(),
+                        Val::Undefined,
+                        vec![item.clone(), Val::Num(i as f64), Val::Array(id)],
+                        span,
+                    )?;
                     match name {
                         "map" => out.push(r),
                         "flatMap" => {
@@ -714,16 +819,26 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                 } else if let Some((_, first)) = iter.next() {
                     first
                 } else {
-                    return Err(self.runtime_err("Array.reduce on empty array with no initial value", span));
+                    return Err(
+                        self.runtime_err("Array.reduce on empty array with no initial value", span)
+                    );
                 };
                 for (i, item) in iter {
                     self.tick(span)?;
-                    acc = self.call_val(cb.clone(), Val::Undefined, vec![acc, item, Val::Num(i as f64), Val::Array(id)], span)?;
+                    acc = self.call_val(
+                        cb.clone(),
+                        Val::Undefined,
+                        vec![acc, item, Val::Num(i as f64), Val::Array(id)],
+                        span,
+                    )?;
                 }
                 Ok(acc)
             }
             "sort" => {
-                let cmp = args.first().cloned().filter(|v| !matches!(v, Val::Undefined));
+                let cmp = args
+                    .first()
+                    .cloned()
+                    .filter(|v| !matches!(v, Val::Undefined));
                 let mut items = self.arrays[id].clone();
                 // Merge-sort / insertion-sort so comparator callbacks can call back into the VM cleanly.
                 for i in 1..items.len() {
@@ -731,11 +846,23 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                     while j > 0 {
                         self.tick(span)?;
                         let order = if let Some(ref f) = cmp {
-                            self.call_val(f.clone(), Val::Undefined, vec![items[j - 1].clone(), items[j].clone()], span)?.to_num()
+                            self.call_val(
+                                f.clone(),
+                                Val::Undefined,
+                                vec![items[j - 1].clone(), items[j].clone()],
+                                span,
+                            )?
+                            .to_num()
                         } else {
                             let a = self.val_to_string(&items[j - 1], span)?;
                             let b = self.val_to_string(&items[j], span)?;
-                            if a > b { 1.0 } else if a < b { -1.0 } else { 0.0 }
+                            if a > b {
+                                1.0
+                            } else if a < b {
+                                -1.0
+                            } else {
+                                0.0
+                            }
                         };
                         if order > 0.0 {
                             items.swap(j - 1, j);
@@ -752,7 +879,13 @@ impl<'tx, 'st> Vm<'tx, 'st> {
         }
     }
 
-    fn flatten_into(&mut self, items: &[Val], depth: usize, out: &mut Vec<Val>, span: Span) -> Result<(), VmError> {
+    fn flatten_into(
+        &mut self,
+        items: &[Val],
+        depth: usize,
+        out: &mut Vec<Val>,
+        span: Span,
+    ) -> Result<(), VmError> {
         for item in items {
             self.tick(span)?;
             if depth > 0 {
@@ -768,7 +901,13 @@ impl<'tx, 'st> Vm<'tx, 'st> {
         Ok(())
     }
 
-    fn call_string_method(&mut self, s: &str, name: &str, args: &[Val], span: Span) -> Result<Val, VmError> {
+    fn call_string_method(
+        &mut self,
+        s: &str,
+        name: &str,
+        args: &[Val],
+        span: Span,
+    ) -> Result<Val, VmError> {
         match name {
             "trim" => self.make_str(s.trim().to_string(), span),
             "trimStart" => self.make_str(s.trim_start().to_string(), span),
@@ -801,7 +940,10 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                     Some(v) => self.val_to_string(v, span)?,
                     None => "undefined".into(),
                 };
-                let idx = s.find(&pat).map(|byte_i| s[..byte_i].chars().count() as f64).unwrap_or(-1.0);
+                let idx = s
+                    .find(&pat)
+                    .map(|byte_i| s[..byte_i].chars().count() as f64)
+                    .unwrap_or(-1.0);
                 Ok(Val::Num(idx))
             }
             "split" => {
@@ -828,13 +970,28 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                 let chars: Vec<char> = s.chars().collect();
                 let len = chars.len();
                 let (start, end) = if name == "slice" {
-                    (slice_bound(args.first(), len, 0), slice_bound(args.get(1), len, len))
+                    (
+                        slice_bound(args.first(), len, 0),
+                        slice_bound(args.get(1), len, len),
+                    )
                 } else {
-                    let a = args.first().map(|v| v.to_num().max(0.0) as usize).unwrap_or(0).min(len);
-                    let b = args.get(1).map(|v| v.to_num().max(0.0) as usize).unwrap_or(len).min(len);
+                    let a = args
+                        .first()
+                        .map(|v| v.to_num().max(0.0) as usize)
+                        .unwrap_or(0)
+                        .min(len);
+                    let b = args
+                        .get(1)
+                        .map(|v| v.to_num().max(0.0) as usize)
+                        .unwrap_or(len)
+                        .min(len);
                     (a.min(b), a.max(b))
                 };
-                let sub: String = if start < end { chars[start..end].iter().collect() } else { String::new() };
+                let sub: String = if start < end {
+                    chars[start..end].iter().collect()
+                } else {
+                    String::new()
+                };
                 self.make_str(sub, span)
             }
             "replace" | "replaceAll" => {
@@ -846,13 +1003,18 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                     Some(v) => self.val_to_string(v, span)?,
                     None => "undefined".into(),
                 };
-                let next = if name == "replaceAll" { s.replace(&pat, &rep) } else { s.replacen(&pat, &rep, 1) };
+                let next = if name == "replaceAll" {
+                    s.replace(&pat, &rep)
+                } else {
+                    s.replacen(&pat, &rep, 1)
+                };
                 self.make_str(next, span)
             }
             "repeat" => {
                 let count = args.first().map_or(0.0, Val::to_num);
                 if !count.is_finite() || count < 0.0 {
-                    return Err(self.runtime_err("String.repeat count must be non-negative and finite", span));
+                    return Err(self
+                        .runtime_err("String.repeat count must be non-negative and finite", span));
                 }
                 let n = count.trunc() as usize;
                 let total = s.len().saturating_mul(n);
@@ -875,7 +1037,11 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                 }
                 let need = target_len - cur_len;
                 let pad: String = fill.chars().cycle().take(need).collect();
-                let out = if name == "padStart" { format!("{pad}{s}") } else { format!("{s}{pad}") };
+                let out = if name == "padStart" {
+                    format!("{pad}{s}")
+                } else {
+                    format!("{s}{pad}")
+                };
                 self.make_str(out, span)
             }
             "charAt" => {
@@ -883,7 +1049,10 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                 let out = if idx < 0 {
                     String::new()
                 } else {
-                    s.chars().nth(idx as usize).map(|c| c.to_string()).unwrap_or_default()
+                    s.chars()
+                        .nth(idx as usize)
+                        .map(|c| c.to_string())
+                        .unwrap_or_default()
                 };
                 self.make_str(out, span)
             }
@@ -892,7 +1061,10 @@ impl<'tx, 'st> Vm<'tx, 'st> {
                 let code = if idx < 0 {
                     f64::NAN
                 } else {
-                    s.chars().nth(idx as usize).map(|c| (c as u32) as f64).unwrap_or(f64::NAN)
+                    s.chars()
+                        .nth(idx as usize)
+                        .map(|c| (c as u32) as f64)
+                        .unwrap_or(f64::NAN)
                 };
                 Ok(Val::Num(code))
             }
@@ -902,7 +1074,10 @@ impl<'tx, 'st> Vm<'tx, 'st> {
 
     fn write_log(&mut self, level: &str, args: &[Val], span: Span) -> Result<(), VmError> {
         if self.logs.len() >= self.limits.max_logs {
-            return Err(self.limit_err(format!("log limit exceeded ({} entries)", self.limits.max_logs), span));
+            return Err(self.limit_err(
+                format!("log limit exceeded ({} entries)", self.limits.max_logs),
+                span,
+            ));
         }
         let mut parts = Vec::with_capacity(args.len());
         for a in args {

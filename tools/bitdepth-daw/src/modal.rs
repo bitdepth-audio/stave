@@ -21,8 +21,13 @@ pub enum Modal {
 }
 
 impl Modal {
-    pub const ALL: [Modal; 5] =
-        [Modal::Recovery, Modal::ProjectDialog, Modal::Reset, Modal::CrashOffer, Modal::Update];
+    pub const ALL: [Modal; 5] = [
+        Modal::Recovery,
+        Modal::ProjectDialog,
+        Modal::Reset,
+        Modal::CrashOffer,
+        Modal::Update,
+    ];
 
     /// Whether it takes the keyboard (questions do; offers wait politely).
     pub fn takes_keys(self) -> bool {
@@ -47,14 +52,19 @@ mod tests {
     #[test]
     fn only_the_most_urgent_pending_modal_shows() {
         for bits in 0u32..(1 << Modal::ALL.len()) {
-            let pending = |m: Modal| bits & (1 << Modal::ALL.iter().position(|&x| x == m).unwrap()) != 0;
+            let pending =
+                |m: Modal| bits & (1 << Modal::ALL.iter().position(|&x| x == m).unwrap()) != 0;
             let shown = turn(pending);
             match shown {
                 None => assert_eq!(bits, 0),
                 Some(m) => {
                     assert!(pending(m));
                     let rank = Modal::ALL.iter().position(|&x| x == m).unwrap();
-                    assert_eq!(bits & ((1 << rank) - 1), 0, "a more urgent modal was pending");
+                    assert_eq!(
+                        bits & ((1 << rank) - 1),
+                        0,
+                        "a more urgent modal was pending"
+                    );
                 }
             }
         }

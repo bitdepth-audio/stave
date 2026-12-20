@@ -200,7 +200,11 @@ mod tests {
 /// by a clip.
 pub fn elide(ctx: &egui::Context, text: &str, font: &egui::FontId, max_w: f32) -> String {
     let width = |s: &str| {
-        ctx.fonts(|f| f.layout_no_wrap(s.to_owned(), font.clone(), Color32::WHITE).size().x)
+        ctx.fonts(|f| {
+            f.layout_no_wrap(s.to_owned(), font.clone(), Color32::WHITE)
+                .size()
+                .x
+        })
     };
     if width(text) <= max_w {
         return text.to_owned();
@@ -251,7 +255,13 @@ mod elide_tests {
         let _ = ctx.run(Default::default(), |_| {});
         let font = egui::FontId::proportional(12.0);
         let long = "Lead vocal take 7 (comp, double-tracked)";
-        let w = |s: &str| ctx.fonts(|f| f.layout_no_wrap(s.to_owned(), font.clone(), Color32::WHITE).size().x);
+        let w = |s: &str| {
+            ctx.fonts(|f| {
+                f.layout_no_wrap(s.to_owned(), font.clone(), Color32::WHITE)
+                    .size()
+                    .x
+            })
+        };
         assert_eq!(elide(&ctx, "Vox", &font, 200.0), "Vox");
         for max in [0.0, 5.0, 20.0, 60.0, 100.0, 150.0, 400.0] {
             let e = elide(&ctx, long, &font, max);
@@ -259,7 +269,10 @@ mod elide_tests {
             assert!(e.is_empty() || e == long || e.ends_with('…'), "{e:?}");
         }
         assert!(elide(&ctx, long, &font, 100.0).starts_with("Lead"));
-        assert_eq!(elide(&ctx, "Ünïcødé names", &font, 30.0).chars().last(), Some('…'));
+        assert_eq!(
+            elide(&ctx, "Ünïcødé names", &font, 30.0).chars().last(),
+            Some('…')
+        );
     }
 }
 
