@@ -199,13 +199,21 @@ impl Bloom {
             port,
             log,
         };
-        // The device opens on its own thread after the API answers; until it
-        // has, the state's error says so. A test reads Bloom once it settled.
+        // The device opens on its own thread after the API answers. A test
+        // reads Bloom once it is open; until then the state says opening,
+        // which is not an error.
         let began = Instant::now();
-        while bloom.state()["error"]
-            .as_str()
-            .is_some_and(|e| e.starts_with("waiting for the audio device"))
-        {
+        loop {
+            let state = bloom.state();
+            match state["device"]["state"].as_str() {
+                Some("open") => break,
+                Some("opening") => assert_eq!(
+                    state["error"],
+                    Value::Null,
+                    "an opening device is a state, not an error"
+                ),
+                _ => panic!("Bloom's audio device: {}", state["device"]),
+            }
             if began.elapsed() > Duration::from_secs(60) {
                 panic!(
                     "Bloom's audio device did not open within 60 s: {}",
