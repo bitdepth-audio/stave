@@ -1,0 +1,28 @@
+# Yesterday's bitdepth.audio numbers (visits, demo starts, buy clicks,
+# orders, revenue, units per product, top referrers) posted as a root on
+# bitdepth-audio.dev tagged `report`: ci/report.py, no model. The `report`
+# queue of the bitdepth-audio project (everySecs 86400) gives it an entry a
+# day; it reads ctrl's traffic and sales rows (GET /v1/connections/traffic,
+# /v1/connections/sales) with the run's own credential. ctrl.work m-c8161df3.
+#
+#   ctrl queue add bitdepth-audio/report main      # post a report now
+instances:
+  report:
+    kind: container
+    image: {image: "ctrl:image/session", channel: stable}
+    resources:
+      requests: {cpuMillis: 250, memoryBytes: 536870912, diskBytes: 4294967296}
+      limits: {cpuMillis: none, memoryBytes: 536870912, diskBytes: 4294967296, processes: 200}
+    priority: batch
+    isolation: {idmap: isolated, nesting: false, privileged: false}
+    # pinned: it builds nothing, and a writable cache would outlive it.
+    caches: none
+steps:
+  report:
+    instance: report
+    run:
+      scopes: [read, message.create]
+      workdir: /src/stave
+      program: {program: command, argv: [python3, ci/report.py]}
+      source: {repository: bitdepth-audio/stave, rev: main, path: /src/stave}
+      limits: {durationSecs: 300}
