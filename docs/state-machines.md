@@ -28,6 +28,7 @@ step(&state, &event) -> Ok(Step { next, effects })   // a legal move
 | `ActivityMachine` (transport) | `tools/bitdepth-daw/src/studio/activity.rs` | Replaces five hand-written guards and the `debug_assert`; effects `Halt`, `ReleaseProbe` run in `Studio::apply` |
 | Dock `View` | `tools/bitdepth-daw/src/dock.rs` | Row / Alone(uid); invariant test |
 | Editor `Sizing` | `crates/bitdepth-editor/src/sizing.rs` | Untried / Fixed / Resizable; resizes container before `onSize` |
+| `DeviceMachine` (audio device) | `tools/bitdepth-daw/src/studio/device_state.rs` | Opening / Open { rig } / Failed { reason }; `Studio::device_event` keeps the device notice in step (opening a status, a failure an error); `/api/state` `device.state` |
 | UI state snapshot + `UiCommand` | `tools/bitdepth-daw/src/ui_state.rs` | `GET /api/ui`, `POST /api/ui?do=…` |
 
 Layout is checked computationally: `drawn_test::views_lay_out_without_text_collisions_at_every_size`
@@ -80,5 +81,5 @@ machine's checks and a scenario test.
      and `Scene::text_fit` with ellipsis; face laws to check text against
      fills and at param extremes.
 10. **Session data**: `InputSource` enum (port / plugin / parked),
-    `Freeze { Live, Frozen { file, start } }`, device `DeviceState` instead
-    of `problem`/`input_problem` strings.
+    `Freeze { Live, Frozen { file, start } }`, device `DeviceState` (done for
+    open/failed: `DeviceMachine`; `input_problem` is still a string).

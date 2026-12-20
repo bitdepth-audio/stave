@@ -344,11 +344,16 @@ impl Mixer {
                 }
             }
         }
-        if let Some(e) = failed.as_deref().or(cx.flash) {
+        // A failure in red; else what is in progress (the device opening), dim.
+        let said = match failed.as_deref().or(cx.flash) {
+            Some(e) => Some((e, RED)),
+            None => s.status.as_deref().map(|n| (n, DIM)),
+        };
+        if let Some((e, ink)) = said {
             let free = r.available_rect_before_wrap();
             if free.width() > 24.0 {
                 let mut b = ui.child_ui(free, Layout::left_to_right(Align::Center));
-                b.add(egui::Label::new(RichText::new(e).color(RED)).truncate(true))
+                b.add(egui::Label::new(RichText::new(e).color(ink)).truncate(true))
                     .on_hover_text(e);
             }
         }
