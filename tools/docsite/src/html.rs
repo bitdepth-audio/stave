@@ -171,7 +171,7 @@ pub fn attr(attrs: &str, name: &str) -> Option<String> {
     None
 }
 
-const GITHUB: &str = "https://github.com/stave-dsp/stave";
+const GITHUB: &str = "https://github.com/bitdepth-audio/stave";
 
 /// The page, laid out: masthead, sidebar, article, outline, footer.
 pub fn layout(p: &Page, version: &str) -> String {
@@ -299,7 +299,7 @@ pub fn layout(p: &Page, version: &str) -> String {
     }
     let _ = write!(
         h,
-        r#"<footer class="colophon"><span>stave {version} · MIT licensed · every page here is built from the code at <a href="{GITHUB}/commit/{commit}"><code>{short}</code></a></span><span><a href="{GITHUB}">GitHub</a> · <a href="https://stave-dsp.github.io/">stave-dsp.github.io</a></span></footer>
+        r#"<footer class="colophon"><span>stave {version} · MIT licensed · every page here is built from the code at <a href="{GITHUB}/commit/{commit}"><code>{short}</code></a></span><span><a href="{GITHUB}">GitHub</a> · <a href="https://bitdepth-audio.github.io/">bitdepth-audio.github.io</a></span></footer>
 </body>
 </html>
 "#,

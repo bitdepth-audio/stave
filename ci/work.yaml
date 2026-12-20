@@ -153,13 +153,19 @@ steps:
             bash ci/tools.sh install alsa
             cargo fmt --all --check
             bash ci/tools.sh run cargo clippy --workspace --all-targets --no-deps --locked -- -D warnings
+            # Only workspace members can be tested with -p: a change under
+            # an excluded crate (tools/bloom-web) is left to the gate.
+            members=$(cargo metadata --no-deps --locked --format-version 1 |
+              python3 -c 'import json, sys; print("\n".join(p["name"] for p in json.load(sys.stdin)["packages"]))')
             packages=
             for manifest in $(git diff --name-only "$base" HEAD | xargs -n1 dirname 2>/dev/null | sort -u); do
               dir=$manifest
               until [ "$dir" = "." ] || [ -f "$dir/Cargo.toml" ]; do dir=$(dirname "$dir"); done
               [ -f "$dir/Cargo.toml" ] || continue
               name=$(sed -n 's/^name = "\(.*\)"/\1/p' "$dir/Cargo.toml" | head -n 1)
-              [ -n "$name" ] && packages="$packages -p $name"
+              [ -n "$name" ] || continue
+              printf '%s\n' "$members" | grep -qxF "$name" || continue
+              packages="$packages -p $name"
             done
             if [ -n "$packages" ]; then
               bash ci/tools.sh run cargo test --locked $packages
