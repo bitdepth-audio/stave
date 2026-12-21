@@ -330,15 +330,20 @@ struct Kernel {
     step: f64,
     /// The kernel's half-width, in source samples.
     half: f64,
-    /// The kernel at `|t| = i / TABLE` source samples.
+    /// Table points per source sample.
+    density: f64,
+    /// The kernel at `|t| = i / density` source samples.
     table: Vec<f64>,
     /// `from / to`: the gain that keeps the response's level.
     gain: f64,
 }
 
 impl Kernel {
-    /// Table points per source sample: linear interpolation then errs
-    /// below 1e-7 of the kernel's peak.
+    /// Table points per sample of the lower rate: linear interpolation
+    /// then errs below 1e-7 of the kernel's peak. Down to a lower rate
+    /// the kernel stretches over `from/to` source samples, so per source
+    /// sample it needs `to/from` as many, and the table's size is the
+    /// same at any ratio.
     const TABLE: usize = 4096;
     /// The stopband, in dB.
     const ATTENUATION: f64 = 100.0;
@@ -352,16 +357,18 @@ impl Kernel {
         let Window::Kaiser { beta } = Window::kaiser_for(Db::new(Self::ATTENUATION as f32)) else {
             unreachable!("kaiser_for returns a Kaiser window")
         };
-        let points = (half * Self::TABLE as f64) as usize + 2;
+        let density = Self::TABLE as f64 * scale;
+        let points = (half * density) as usize + 2;
         let table = (0..points)
             .map(|i| {
-                let t = i as f64 / Self::TABLE as f64;
+                let t = i as f64 / density;
                 sinc::ideal(cutoff, t) * sinc::kaiser(beta, t, half)
             })
             .collect();
         Self {
             step: from / to,
             half,
+            density,
             table,
             gain: from / to,
         }
@@ -369,7 +376,7 @@ impl Kernel {
 
     #[inline]
     fn at(&self, t: f64) -> f64 {
-        let x = t.abs() * Self::TABLE as f64;
+        let x = t.abs() * self.density;
         let i = x as usize;
         if i + 1 >= self.table.len() {
             return 0.0;
@@ -393,5 +400,26 @@ impl Kernel {
                 (sum * self.gain) as f32
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The table follows the kernel's own width, not the source's rate:
+    /// a 48 kHz response down to 1 kHz tabulates no more than one kept
+    /// at 48 kHz (it was 48× more, ~12 M windowed-sinc evaluations, so
+    /// a cabinet's pool took seconds to prepare at 1 kHz).
+    #[test]
+    fn the_table_is_the_same_size_at_any_ratio() {
+        let unity = Kernel::new(48_000.0, 48_000.0).table.len();
+        for to in [44_100.0, 8_000.0, 1_000.0] {
+            let len = Kernel::new(48_000.0, to).table.len();
+            assert!(
+                len <= unity + 2,
+                "48 kHz → {to} Hz: {len} points, {unity} at unity"
+            );
+        }
     }
 }

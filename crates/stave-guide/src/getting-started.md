@@ -23,7 +23,7 @@ own host. Then a tour of the one file that is the whole plugin.
 ## Build, bundle, validate, install
 
 ```sh
-git clone https://github.com/stave-dsp/stave
+git clone https://github.com/bitdepth-audio/stave
 cd stave
 bash scripts/install.sh stave-tilt-vst3 release
 ```
