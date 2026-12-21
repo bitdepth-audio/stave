@@ -88,11 +88,13 @@ steps:
     needs: [checkout]
     run: {program: {program: command, argv: [scripts/check-plugin-rules.sh]}, workdir: /src/stave-plugins}
   # platforms.yml `test` (ubuntu-latest, shards 1-3): every package's tests, then its clippy.
+  # The profile is nextest.toml's `ctrl-gate`, not stave-plugins' `ci`: on
+  # this shared machine a test is reported past 10 s and killed past 60 s.
   test:
     instance: stave-plugins-gate-1
     needs: [tools, prepare]
     run:
-      program: {program: command, argv: [bash, /cache/stave/ci/tools.sh, run, cargo, nextest, run, --workspace, --locked, --profile, ci]}
+      program: {program: command, argv: [bash, /cache/stave/ci/tools.sh, run, cargo, nextest, run, --workspace, --locked, --tool-config-file, "ctrl-gate:/cache/stave/ci/stave-plugins/nextest.toml", --profile, ctrl-gate]}
       workdir: /src/stave-plugins
       env: {CI_TOOLS: /cache/tools, CARGO_TARGET_DIR: /cache/target/stave-plugins}
   clippy:
