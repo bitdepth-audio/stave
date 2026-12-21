@@ -25,19 +25,19 @@ rules = load('merge-queue-ruleset')
 class Recovery(unittest.TestCase):
     def setUp(self):
         self.run = dict(name='main post-merge', head_branch='main', event='push',
-                        head_repository={'full_name': 'stave-dsp/stave'}, conclusion='failure')
+                        head_repository={'full_name': 'bitdepth-audio/stave'}, conclusion='failure')
 
     def test_only_trusted_main_failures(self):
-        self.assertTrue(facts.eligible(self.run, 'stave-dsp/stave'))
+        self.assertTrue(facts.eligible(self.run, 'bitdepth-audio/stave'))
         for key, value in [('head_branch', 'feature'), ('event', 'pull_request'),
                            ('name', 'ci'), ('conclusion', 'cancelled'),
                            ('head_repository', {'full_name': 'fork/stave'})]:
             r = {**self.run, key: value}
-            self.assertFalse(facts.eligible(r, 'stave-dsp/stave'))
+            self.assertFalse(facts.eligible(r, 'bitdepth-audio/stave'))
 
     def test_schedule_and_manual_main_failures(self):
         for event in ['schedule', 'workflow_dispatch']:
-            self.assertTrue(facts.eligible({**self.run, 'event': event}, 'stave-dsp/stave'))
+            self.assertTrue(facts.eligible({**self.run, 'event': event}, 'bitdepth-audio/stave'))
 
     def test_duration_and_missing_timestamp(self):
         self.assertEqual(facts.seconds('2026-11-14T00:00:00Z', '2026-11-14T00:01:02Z'), 62)
@@ -54,7 +54,7 @@ class Recovery(unittest.TestCase):
             try:
                 os.chdir(d)
                 Path('event.json').write_text(json.dumps({'workflow_run': r}))
-                env = {'GITHUB_REPOSITORY': 'stave-dsp/stave', 'GITHUB_EVENT_PATH': 'event.json',
+                env = {'GITHUB_REPOSITORY': 'bitdepth-audio/stave', 'GITHUB_EVENT_PATH': 'event.json',
                        'GITHUB_OUTPUT': 'out', 'CONTROL_EVENTS_URL': 'https://example.test/api/events'}
                 with patch.dict(os.environ, env), patch.object(facts, 'api', side_effect=[r, {'jobs': [job]*100}, {'jobs': [job]}]), patch.object(facts.urllib.request, 'urlopen', side_effect=OSError('offline')):
                     facts.main()
@@ -119,7 +119,7 @@ if name == 'git' and args == ['diff', '--cached', '--quiet']:
             env = {**os.environ, 'PATH': str(root / 'bin') + os.pathsep + os.environ['PATH'],
                    'CALL_LOG': str(root / 'calls'), 'FAIL_COMMAND': failure,
                    'FAILED_SHA': 'a'*40, 'FAILED_RUN_URL': 'https://example.test/run',
-                   'GITHUB_REPOSITORY': 'stave-dsp/stave'}
+                   'GITHUB_REPOSITORY': 'bitdepth-audio/stave'}
             result = subprocess.run(['bash', str(ROOT / 'scripts' / 'ci-revert.sh')],
                                     cwd=root, env=env, capture_output=True, text=True)
             calls = [json.loads(line) for line in (root / 'calls').read_text().splitlines()]

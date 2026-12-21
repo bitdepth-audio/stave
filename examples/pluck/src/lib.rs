@@ -126,7 +126,7 @@ impl Plugin for Pluck {
         id: "com.ryanbahan.stave.pluck",
         name: "Stave Pluck",
         vendor: "Ryan Bahan",
-        url: "https://github.com/stave-dsp/stave",
+        url: "https://github.com/bitdepth-audio/stave",
         features: &[Feature::Instrument, Feature::Synthesizer, Feature::Stereo],
         ..Info::INSTRUMENT
     };
