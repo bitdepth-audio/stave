@@ -1,0 +1,61 @@
+{
+ "date": "2026-12-22",
+ "evidence": [
+  "evidence/reaper/linux/clap/halo/diff.json",
+  "evidence/reaper/linux/clap/halo/host.log"
+ ],
+ "format": "clap",
+ "host": "reaper",
+ "host_version": "7.86",
+ "os": "linux",
+ "os_version": "Ubuntu 24.04.5 LTS",
+ "plugin": "halo",
+ "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+ "result": "pass",
+ "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574",
+ "schema": 1,
+ "steps": [
+  {
+   "message": "CLAP: Halo (Bitdepth Audio)",
+   "ms": 1,
+   "result": "pass",
+   "step": "scan"
+  },
+  {
+   "message": "CLAP: Halo (Bitdepth Audio)",
+   "ms": 49,
+   "result": "pass",
+   "step": "instantiate"
+  },
+  {
+   "message": "opened and closed",
+   "ms": 535,
+   "result": "pass",
+   "step": "editor"
+  },
+  {
+   "message": "gain (param 0): 375 points",
+   "ms": 1,
+   "result": "pass",
+   "step": "automate"
+  },
+  {
+   "message": "26 params and 375 envelope points round-trip",
+   "ms": 207,
+   "result": "pass",
+   "step": "state"
+  },
+  {
+   "message": "residual peak -200.0 dBFS, -189.0 dB under the reference, offset 0",
+   "ms": 1610,
+   "result": "pass",
+   "step": "bounce"
+  },
+  {
+   "message": "",
+   "ms": 2,
+   "result": "pass",
+   "step": "unload"
+  }
+ ]
+}

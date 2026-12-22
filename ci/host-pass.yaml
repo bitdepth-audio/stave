@@ -1,0 +1,82 @@
+# The host pass (FRAMEWORK.md F-DAW, bitdepth-audio.work m-b1a0c101): every
+# stave-plugins plugin played in the DAWs buyers use, the cells recorded in
+# compat/ and landed on main like any commit. compat/README.md is the store;
+# scripts/host-pass.py the runner.
+#
+#   ctrl pipeline ci/host-pass.yaml --rev <stave commit> --follow
+#
+# Today one leg: REAPER on Linux, CLAP and VST3, under Xvfb. Bloom, macOS
+# (mini's VMs) and Windows legs come as their phases land; until then
+# those cells have no result and the site reads them as untested.
+# stave-plugins is played at its main, built at its pinned framework (what
+# a buyer installs); the stave CLI (the reference, the null) at this rev.
+then:
+  - queue: "ctrl:queue/bitdepth-audio/land"
+    rev: "$(steps.publish.outputs.commit)"
+    ifOutputPresent: "$(steps.reaper-linux.outputs.land)"
+instances:
+  host-pass-linux:
+    kind: container
+    image: {image: "ctrl:image/session", channel: stable}
+    # 32 plugins in release at once peak near 4 GiB; the cells' REAPER and
+    # Xvfb are small. The disk holds one target directory and the cells.
+    resources:
+      requests: {cpuMillis: 4000, memoryBytes: 6442450944, diskBytes: 17179869184}
+      limits: {cpuMillis: none, memoryBytes: 6442450944, diskBytes: 17179869184, processes: 10000}
+    priority: batch
+    isolation: {idmap: isolated, nesting: false, privileged: false}
+    caches: none
+steps:
+  checkout:
+    instance: host-pass-linux
+    run:
+      workdir: /src/stave
+      program: {program: command, argv: [git, log, "-1", --oneline]}
+      source: {repository: bitdepth-audio/stave, rev: main, path: /src/stave}
+  # A plain clone, as ci/work.yaml's: a `source` is pinned to the entry's
+  # revision, a stave commit. stave-plugins is public.
+  checkout-plugins:
+    instance: host-pass-linux
+    needs: [checkout]
+    run:
+      workdir: /src/stave
+      program: {program: command, argv: [git, clone, --quiet, "https://github.com/bitdepth-audio/stave-plugins.git", /src/stave-plugins]}
+  tools:
+    instance: host-pass-linux
+    needs: [checkout]
+    run:
+      workdir: /src/stave
+      env: {CI_TOOLS: /src/stave/target/ci-tools}
+      program: {program: command, argv: [bash, ci/tools.sh, install, rust, alsa, reaper]}
+  reaper-linux:
+    instance: host-pass-linux
+    needs: [checkout, checkout-plugins, tools]
+    run:
+      workdir: /src/stave
+      env:
+        CI_TOOLS: /src/stave/target/ci-tools
+        CARGO_HOME: /src/stave/target/cargo-home
+        CARGO_TARGET_DIR: /src/stave/target
+        HOST_PASS_WORK: /src/stave/target/host-pass
+      program:
+        program: command
+        argv:
+          - sh
+          - -eu
+          - -c
+          - |
+            bash ci/tools.sh run scripts/host-pass/linux.sh /src/stave-plugins
+            scripts/host-pass/commit.sh /src/stave-plugins
+      # 64 cells at ~5 s, two attempts at most for a failing one, after a
+      # cold build of the plugins.
+      limits: {durationSecs: 5400}
+  publish:
+    instance: host-pass-linux
+    needs: [reaper-linux]
+    skipIfOutputMissing: true
+    run:
+      program:
+        program: publish
+        repository: bitdepth-audio/stave
+        path: /src/stave
+        branch: "$(steps.reaper-linux.outputs.branch)"

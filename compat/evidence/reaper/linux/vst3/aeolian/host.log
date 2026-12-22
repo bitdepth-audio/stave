@@ -1,0 +1,12 @@
+$ /src/stave/target/release/stave compat case /tmp/hp/real/bundles/aeolian.vst3 --out /tmp/hp/real/cells/reaper/vst3/aeolian/attempt-1/case.json
+wrote /tmp/hp/real/cells/reaper/vst3/aeolian/attempt-1/case.json: Aeolian (2 in / 2 out, latency 0), 4 s + 4.25 s tail, automating Output · output
+wrote /tmp/hp/real/cells/reaper/vst3/aeolian/attempt-1/case.json (case)
+$ /src/stave/target/release/stave compat reference /tmp/hp/real/bundles/aeolian.vst3 --case /tmp/hp/real/cells/reaper/vst3/aeolian/attempt-1/case.json --out /tmp/hp/real/cells/reaper/vst3/aeolian/attempt-1/reference.wav --stimulus /tmp/hp/real/cells/reaper/vst3/aeolian/attempt-1/stimulus.wav
+wrote /tmp/hp/real/cells/reaper/vst3/aeolian/attempt-1/reference.wav (2 ch, 396000 frames at 48000 Hz)
+[compat.reference] playing the case through Aeolian
+wrote /tmp/hp/real/cells/reaper/vst3/aeolian/attempt-1/reference.wav (reference)
+wrote /tmp/hp/real/cells/reaper/vst3/aeolian/attempt-1/stimulus.wav (stimulus)
+$ xvfb-run -a -s -screen 0 1280x1024x24 /run/ctrl/01a29eb0-0d43-7712-bf23-776033437574/home/ci-tools/reaper-7.86/bin/reaper -nosplash -new -cfgfile /tmp/hp/real/cells/reaper/vst3/aeolian/attempt-1/reaper/reaper.ini /src/stave/scripts/host-pass/reaper.lua
+# reaper took 3.6 s
+$ /src/stave/target/release/stave compat compare /tmp/hp/real/cells/reaper/vst3/aeolian/attempt-1/reference.wav /tmp/hp/real/cells/reaper/vst3/aeolian/attempt-1/bounce.wav --case /tmp/hp/real/cells/reaper/vst3/aeolian/attempt-1/case.json --out /tmp/hp/real/cells/reaper/vst3/aeolian/attempt-1/diff.json --residual /tmp/hp/real/cells/reaper/vst3/aeolian/attempt-1/residual.wav --quiet
+pass: offset 0 (latency 0), residual peak -156.5 dBFS, rms -177.1 dBFS, 145.3 dB under the reference

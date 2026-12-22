@@ -1,0 +1,13 @@
+$ /src/stave/target/release/stave compat case /tmp/hp/real/bundles/smear.clap --out /tmp/hp/real/cells/reaper/clap/smear/attempt-2/case.json
+wrote /tmp/hp/real/cells/reaper/clap/smear/attempt-2/case.json: Smear (2 in / 2 out, latency 0), 4 s + 4.25 s tail, automating seed
+wrote /tmp/hp/real/cells/reaper/clap/smear/attempt-2/case.json (case)
+$ /src/stave/target/release/stave compat reference /tmp/hp/real/bundles/smear.clap --case /tmp/hp/real/cells/reaper/clap/smear/attempt-2/case.json --out /tmp/hp/real/cells/reaper/clap/smear/attempt-2/reference.wav --stimulus /tmp/hp/real/cells/reaper/clap/smear/attempt-2/stimulus.wav
+wrote /tmp/hp/real/cells/reaper/clap/smear/attempt-2/reference.wav (2 ch, 396000 frames at 48000 Hz)
+[compat.reference] playing the case through Smear
+wrote /tmp/hp/real/cells/reaper/clap/smear/attempt-2/reference.wav (reference)
+wrote /tmp/hp/real/cells/reaper/clap/smear/attempt-2/stimulus.wav (stimulus)
+$ xvfb-run -a -s -screen 0 1280x1024x24 /run/ctrl/01a29eb0-0d43-7712-bf23-776033437574/home/ci-tools/reaper-7.86/bin/reaper -nosplash -new -cfgfile /tmp/hp/real/cells/reaper/clap/smear/attempt-2/reaper/reaper.ini /src/stave/scripts/host-pass/reaper.lua
+# reaper took 4.3 s
+$ /src/stave/target/release/stave compat compare /tmp/hp/real/cells/reaper/clap/smear/attempt-2/reference.wav /tmp/hp/real/cells/reaper/clap/smear/attempt-2/bounce.wav --case /tmp/hp/real/cells/reaper/clap/smear/attempt-2/case.json --out /tmp/hp/real/cells/reaper/clap/smear/attempt-2/diff.json --residual /tmp/hp/real/cells/reaper/clap/smear/attempt-2/residual.wav --quiet
+FAIL: offset 0 (latency 0), residual peak -43.1 dBFS, rms -67.2 dBFS, 51.5 dB under the reference
+  residual peak -43.1 dBFS is over the -90 dBFS budget

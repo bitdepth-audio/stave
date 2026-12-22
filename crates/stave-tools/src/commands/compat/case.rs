@@ -220,21 +220,22 @@ impl Pink {
 }
 
 /// The instrument schedule, spread over `seconds`: a low note, a triad,
-/// a high note at full velocity.
+/// a high note at full velocity. Velocities are MIDI's (k/127), as a DAW
+/// sends them, so the reference plays exactly what a host plays.
 pub fn notes(seconds: f64) -> Vec<CaseNote> {
     let at = |fraction: f64| (fraction * seconds * 1000.0).round() / 1000.0;
-    let note = |key, velocity, on, off| CaseNote {
+    let note = |key, velocity: u8, on, off| CaseNote {
         key,
-        velocity,
+        velocity: f64::from(velocity) / 127.0,
         on_s: at(on),
         off_s: at(off),
     };
     vec![
-        note(48, 0.8, 0.0, 0.25),
-        note(60, 0.6, 0.25, 0.625),
-        note(64, 0.6, 0.25, 0.625),
-        note(67, 0.6, 0.25, 0.625),
-        note(72, 1.0, 0.625, 0.875),
+        note(48, 102, 0.0, 0.25),
+        note(60, 76, 0.25, 0.625),
+        note(64, 76, 0.25, 0.625),
+        note(67, 76, 0.25, 0.625),
+        note(72, 127, 0.625, 0.875),
     ]
 }
 
