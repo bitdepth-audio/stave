@@ -52,3 +52,34 @@ class Toolchain(unittest.TestCase):
             self.assertEqual(run(), 'baked')
             env.pop('CI_TOOLS_BAKED')
             self.assertEqual(run(), 'cache')
+
+    def test_runner_starts_a_writable_copy_once_lent(self):
+        # ci/github-runner.yaml: the step is lent ACTIONS_RUNNER_INPUT_JITCONFIG
+        # and runs a copy of the baked runner, which stays untouched.
+        script = (ROOT/'ci/tools.sh').read_text()
+        version = next(l.split('=')[1] for l in script.splitlines() if l.startswith('RUNNER_VERSION='))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            baked = path/'baked'/f'actions-runner-{version}'
+            baked.mkdir(parents=True)
+            run_sh = baked/'run.sh'
+            run_sh.write_text('#!/bin/sh\ncd "$(dirname "$0")" && touch written && echo "$ACTIONS_RUNNER_INPUT_JITCONFIG $PWD"\n')
+            run_sh.chmod(0o755)
+            (path/'tmp').mkdir()
+            env = dict(os.environ, CI_TOOLS=str(path/'cache'), CI_TOOLS_BAKED=str(path/'baked'), TMPDIR=str(path/'tmp'))
+            env.pop('ACTIONS_RUNNER_INPUT_JITCONFIG', None)
+            runner = lambda: subprocess.run(['bash', str(ROOT/'ci/tools.sh'), 'runner'], env=env,
+                                            capture_output=True, text=True)
+            self.assertEqual(runner().returncode, 2)  # not installed
+            (baked/'.installed').touch()
+            unlent = runner()
+            self.assertEqual(unlent.returncode, 2)
+            self.assertIn('lend: [github-runner]', unlent.stderr)
+            env['ACTIONS_RUNNER_INPUT_JITCONFIG'] = 'jit'
+            lent = runner()
+            self.assertEqual(lent.returncode, 0, lent.stderr)
+            config, where = lent.stdout.split()
+            self.assertEqual(config, 'jit')
+            self.assertTrue(where.startswith(str(path/'tmp')))
+            self.assertFalse((baked/'written').exists())
+            self.assertFalse((path/'cache').exists())
