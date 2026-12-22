@@ -1,0 +1,73 @@
+# compat: the host-pass results
+
+Every Bitdepth plugin and Bloom, played in the DAWs buyers use. Each cell
+is one plugin × host × OS × format, with a recorded pass, a recorded
+failure, or "untested" and the reason (FRAMEWORK.md F-DAW). The
+host-pass pipeline writes everything here; nothing is typed by hand.
+`scripts/check-compat.sh` gates it: every result names the ctrl run that
+recorded it, and `matrix.json` must be exactly what
+`scripts/compat.py merge` makes of `results/`.
+
+```text
+compat/
+  results/<host>/<os>/<format>/<plugin>.json   one cell
+  evidence/<host>/<os>/<format>/<plugin>/…     its log, diff, residual (≤ 200 KB a cell)
+  matrix.json                                  every cell, merged (bitdepth.audio/compatibility reads it)
+```
+
+Hosts: `reaper`, `bloom`, `live`, `logic`, `bitwig`, `fl-studio`. OSes:
+`linux`, `macos`, `windows`. Formats: `clap`, `vst3`, `au` (macOS only).
+
+## A result
+
+```json
+{
+  "schema": 1,
+  "plugin": "kiln",
+  "plugin_version": "<stave-plugins commit>",
+  "host": "reaper",
+  "host_version": "7.29",
+  "os": "linux",
+  "os_version": "Ubuntu 24.04",
+  "format": "clap",
+  "result": "pass",
+  "steps": [
+    {"step": "scan", "result": "pass", "ms": 412, "message": ""},
+    {"step": "instantiate", "result": "pass", "ms": 38, "message": ""},
+    {"step": "editor", "result": "pass", "ms": 220, "message": ""},
+    {"step": "automate", "result": "pass", "ms": 5, "message": ""},
+    {"step": "state", "result": "pass", "ms": 610, "message": ""},
+    {"step": "bounce", "result": "pass", "ms": 3010, "message": "residual peak -200.0 dBFS"},
+    {"step": "unload", "result": "pass", "ms": 12, "message": ""}
+  ],
+  "run": "ctrl:run/bitdepth-audio/host-pass-…",
+  "date": "2026-12-22",
+  "evidence": ["evidence/reaper/linux/clap/kiln/host.log", "evidence/reaper/linux/clap/kiln/diff.json"]
+}
+```
+
+- **Steps**, in this order, each once: `scan`, `instantiate`, `editor`
+  (open and close), `automate` (the case's ramp), `state` (save the
+  project, reopen it, the params read back equal), `bounce` (offline,
+  nulled against stave-host's reference by `stave compat compare`),
+  `unload`. A step is `pass`, `fail` or `skipped` (it could not run: an
+  earlier step failed).
+- **result** follows from the steps: `pass` when all seven passed, `fail`
+  when any failed (the matrix names the first), `untested` with a
+  `reason` (no licence, no machine for the OS) when no step decided.
+- **attempts** (optional): earlier attempts of the same run, each
+  `{"result", "steps"}`. A failing cell is tried once more and both
+  attempts are kept.
+
+## The case a host plays
+
+`stave compat case PLUGIN --out case.json` generates it from the
+plugin's metadata: 48 kHz, 512-frame blocks, a 4 s log sweep plus pink
+noise (an effect) or a fixed note schedule (an instrument), then
+silence for the tail; one param ramped from its default halfway to its
+farther end, held per block, each point with its value and normalized
+position. `stave compat reference` plays it through stave-host;
+`stave compat compare REFERENCE BOUNCE --case case.json` nulls a host's
+bounce against it. The budget is a residual peak of −90 dBFS, or, for
+a plugin that declares non-determinism, a residual RMS 60 dB under the
+reference's (`--budget relative:-60`).

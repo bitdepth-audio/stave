@@ -172,7 +172,10 @@ a recorded pass.
     says "untested".
 - **Verification:** the REAPER job in CI; the checklists' records linked
   from the matrix.
-- **Status:** Paused (user decision, 2026-11-14).
+- **Status:** In progress (owner ask, 2026-12-18; bitdepth-audio.work
+  m-b1a0c101). Built: the case, the reference and the null (`stave compat
+  case | reference | compare`) and the store, `compat/`, gated by
+  scripts/check-compat.sh. Next: the REAPER and Bloom drivers on Linux.
 
 ### F-STANDALONE — Standalone application wrapper
 

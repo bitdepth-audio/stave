@@ -85,6 +85,10 @@ steps:
     instance: stave-gate-1
     needs: [checkout]
     run: {program: {program: command, argv: [scripts/check-golden-sizes.sh]}, workdir: /src/stave}
+  compat:
+    instance: stave-gate-1
+    needs: [checkout]
+    run: {program: {program: command, argv: [scripts/check-compat.sh]}, workdir: /src/stave}
   offload-events:
     instance: stave-gate-1
     needs: [checkout]
@@ -249,7 +253,7 @@ steps:
 
   land:
     instance: stave-gate-1
-    needs: [fast-forward, file-sizes, view-bindings, plugin-rules, vocabulary, purity, golden-sizes, offload-events, kani-list, script-tests, local-leaks, machine-paths, offload-reap, deps, portable, loom, plugins, msrv, linux-test, linux-doctest, linux-clippy-standalone, linux-rustdoc, exports, host-opens-bundle]
+    needs: [fast-forward, file-sizes, view-bindings, plugin-rules, vocabulary, purity, golden-sizes, compat, offload-events, kani-list, script-tests, local-leaks, machine-paths, offload-reap, deps, portable, loom, plugins, msrv, linux-test, linux-doctest, linux-clippy-standalone, linux-rustdoc, exports, host-opens-bundle]
     run:
       program:
         program: land
