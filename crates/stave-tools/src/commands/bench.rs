@@ -215,7 +215,7 @@ pub fn process(input: &Input, cx: &mut Context<'_>) -> Result<Outcome, CommandEr
     .with(Artefact::new(out, "audio/wav", "output")))
 }
 
-fn write_wav(path: &Path, hz: f64, channels: Vec<Vec<f32>>) -> Result<(), CommandError> {
+pub(crate) fn write_wav(path: &Path, hz: f64, channels: Vec<Vec<f32>>) -> Result<(), CommandError> {
     if hz.fract() != 0.0 || hz > f64::from(u32::MAX) {
         return Err(CommandError::Usage(format!(
             "a WAV header holds whole-number rates; {hz} Hz is not"

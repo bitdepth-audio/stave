@@ -2,6 +2,7 @@
 
 pub mod bench;
 pub mod characterise;
+pub mod compat;
 pub mod corpus;
 pub mod fit;
 pub mod instance;
@@ -31,7 +32,10 @@ pub fn register(r: &mut Registry) {
         .register_fn(fit::STIMULUS, fit::stimulus)
         .register_fn(fit::FIT, fit::fit)
         .register_fn(corpus::LIST, corpus::list)
-        .register_fn(corpus::CHECK, corpus::check);
+        .register_fn(corpus::CHECK, corpus::check)
+        .register_fn(compat::CASE, compat::generate_case)
+        .register_fn(compat::REFERENCE, compat::reference)
+        .register_fn(compat::COMPARE, compat::compare);
 }
 
 #[cfg(test)]
