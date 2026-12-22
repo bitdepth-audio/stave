@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "bloom": {
+      "command": "${BLOOM_MCP:-/Applications/Bloom.app/Contents/MacOS/bloom-mcp}",
+      "args": []
+    }
+  }
+}

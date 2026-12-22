@@ -86,6 +86,7 @@ The headless start is just `Bloom open --headless --no-audio --profile DIR
 | `get_plugin` | A plugin's parameters (index, name, unit, normalized value, the plugin's display text) and its factory presets. |
 | `set_param` / `set_preset` | A parameter (by name or index) to a normalized 0…1 value, read back from the plugin; a factory preset by name or index. |
 | `list_models` / `play_amp` | NAM and Replica amp models Bloom finds, and playing one (and/or a cabinet IR) through Replica on a track or a new one. |
+| `sketch` | Chords, bass and drums on several tracks from a few lines of shorthand, in one undo step (see below). |
 | `add_midi_clip` / `set_notes` | MIDI clips with notes as `{beat, length, note: "C3" or key: 60, velocity}`. |
 | `import_audio` | An audio file as a clip on an audio track or a new one. |
 | `move_clip` / `split_clip` / `duplicate_clip` / `delete_clip` | Arranging. |
@@ -111,6 +112,39 @@ Conventions the tools share:
   seconds (their sound is unchanged), so they span more or fewer beats.
 - **Errors:** a bad argument or anything Bloom refuses comes back as a
   tool error carrying Bloom's message, for example `no clip 12 (clips: 1, 2)`.
+
+## Sketching
+
+`sketch` turns shorthand into tracks, clips and notes in one call:
+
+```
+tempo 96
+Keys = Anvil
+Keys chords Am7 Fmaj7 Cmaj7 G7
+Bass bass A1 F1 C2 G1
+Drums C1 X.....x.X.......
+```
+
+- Sketches are in 4/4 and start at bar 1. Lines starting with `#` are
+  skipped, and a name with spaces goes in quotes.
+- `chords` and `bass` take one entry per bar; `-` is a bar's rest. Chord
+  names are case-sensitive (`CM7` is major, `Cm7` minor). There are no
+  slash chords.
+- A drum line is a note and its steps: `X` loud, `x` soft, `.` rest. A bar
+  is 16 steps, or 8 steps in all make one bar of eighths. `|` is ignored.
+  Patterns do not repeat by themselves.
+- `Name = Plugin` adds an instrument to a track that has no plugin.
+- Sending a track again replaces its sketched clip and leaves other tracks
+  alone. A clip edited since, or one `sketch` does not remember making (the
+  server was restarted, say), is refused unless `replace` is true.
+- One call takes up to 3,000 notes. An error changes nothing; a failed
+  render keeps the notes.
+
+**Claude Code plugin:** `tools/bloom-mcp/claude-plugin` sets up this server
+and a short skill that reaches for `sketch` first. Try it with
+`claude --plugin-dir tools/bloom-mcp/claude-plugin`. `BLOOM_MCP` names
+another `bloom-mcp`, such as a development build. If you already added the
+server with `claude mcp add bloom`, remove that one first.
 
 ## Troubleshooting
 

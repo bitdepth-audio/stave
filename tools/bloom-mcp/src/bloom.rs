@@ -2,12 +2,18 @@
 //! start a headless one (see `launch.rs`) on the first call that needs
 //! it; API errors come back as their message.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use serde_json::Value;
 
 use crate::http::{self, Failure};
 use crate::launch::{self, Launch, Started};
+
+/// The longest wait for Bloom's rate limit before trying once more. A
+/// longer one is a block: it is reported, not waited out.
+const PATIENCE: u64 = 5;
 
 /// Where to find or start Bloom.
 #[derive(Clone, Debug)]
@@ -34,6 +40,28 @@ pub enum Link {
 pub struct Bloom {
     pub options: Options,
     pub link: Link,
+    /// The clips `sketch` made, as it left them, by id.
+    pub sketched: HashMap<u64, Value>,
+    /// The project folder last seen.
+    folder: Option<String>,
+    /// Bloom went away and another took its place: the project it had open.
+    restarted: Option<String>,
+}
+
+/// Ask, and ask once more if Bloom says to slow down for a moment. (A
+/// request it limits is not run, so asking again never does it twice.)
+fn patiently(
+    mut ask: impl FnMut() -> Result<http::Reply, Failure>,
+    wait: impl FnOnce(Duration),
+) -> Result<http::Reply, Failure> {
+    let reply = ask()?;
+    match reply.retry_after {
+        Some(s) if reply.status == 429 && s <= PATIENCE => {
+            wait(Duration::from_secs(s.max(1)));
+            ask()
+        }
+        _ => Ok(reply),
+    }
 }
 
 /// What the API answered, as JSON (text answers become a JSON string).
@@ -55,6 +83,9 @@ impl Bloom {
         Bloom {
             options,
             link: Link::None,
+            sketched: HashMap::new(),
+            folder: None,
+            restarted: None,
         }
     }
 
@@ -94,6 +125,22 @@ impl Bloom {
         if let Some(p) = self.port() {
             return Ok(p);
         }
+        let port = self.link_up()?;
+        // Connected before: whatever that Bloom had unsaved is not here.
+        if let Some(folder) = self.folder.take() {
+            self.restarted = Some(folder);
+        }
+        Ok(port)
+    }
+
+    /// The project Bloom had open when it went away, if another has taken
+    /// its place since this was last asked.
+    pub fn take_restart(&mut self) -> Option<String> {
+        self.restarted.take()
+    }
+
+    /// Find a Bloom, or start one.
+    fn link_up(&mut self) -> Result<u16, String> {
         let o = self.options.clone();
         if Self::answers(o.port) {
             self.link = Link::Attached { port: o.port };
@@ -121,12 +168,21 @@ impl Bloom {
     fn send(&mut self, method: &str, target: &str, body: Option<&[u8]>) -> Result<Value, String> {
         for attempt in 0..2 {
             let port = self.connect()?;
-            let reply = match body {
-                Some(b) => http::request_body(port, method, target, "application/json", b),
-                None => http::request(port, method, target),
-            };
+            let reply = patiently(
+                || match body {
+                    Some(b) => http::request_body(port, method, target, "application/json", b),
+                    None => http::request(port, method, target),
+                },
+                std::thread::sleep,
+            );
             match reply {
-                Ok(r) => return decode(r),
+                Ok(r) => {
+                    let v = decode(r)?;
+                    if let Some(f) = v["folder"].as_str() {
+                        self.folder = Some(f.to_string());
+                    }
+                    return Ok(v);
+                }
                 Err(Failure::Refused) if attempt == 0 => {
                     if matches!(self.link, Link::Attached { .. }) {
                         self.link = Link::None;
@@ -157,6 +213,19 @@ impl Bloom {
     ) -> Result<Value, String> {
         let raw = body.to_string();
         self.send("POST", &http::target(path, query), Some(raw.as_bytes()))
+    }
+
+    /// POST to the Bloom already connected, and to no other: one that
+    /// took its place has a different project open.
+    pub fn post_json_here(&mut self, path: &str, body: &Value) -> Result<Value, String> {
+        let port = self.port().ok_or("not connected to Bloom")?;
+        let raw = body.to_string();
+        let ask = || http::request_body(port, "POST", path, "application/json", raw.as_bytes());
+        match patiently(ask, std::thread::sleep) {
+            Ok(r) => decode(r),
+            Err(Failure::Refused) => Err(format!("Bloom stopped answering on port {port}")),
+            Err(Failure::Other(e)) => Err(e),
+        }
     }
 
     /// The session as `/api/state` gives it.
@@ -191,6 +260,7 @@ mod tests {
         http::Reply {
             status,
             body: body.into(),
+            retry_after: None,
         }
     }
 
@@ -205,5 +275,30 @@ mod tests {
             .contains("does not know"));
         assert_eq!(decode(reply(200, r#"{"a":1}"#)).unwrap()["a"], 1);
         assert_eq!(decode(reply(200, "plain")).unwrap(), "plain");
+    }
+
+    #[test]
+    fn a_short_rate_limit_is_waited_out_once_and_a_block_is_not() {
+        let ask = |limits: &[Option<u64>]| {
+            let (mut asked, mut waited) = (0, None);
+            let last = patiently(
+                || {
+                    let retry_after = limits.get(asked).copied().flatten();
+                    asked += 1;
+                    let status = if retry_after.is_some() { 429 } else { 200 };
+                    Ok(http::Reply {
+                        retry_after,
+                        ..reply(status, "")
+                    })
+                },
+                |d| waited = Some(d.as_secs()),
+            );
+            (last.unwrap().status, asked, waited)
+        };
+        assert_eq!(ask(&[]), (200, 1, None));
+        assert_eq!(ask(&[Some(2)]), (200, 2, Some(2)));
+        assert_eq!(ask(&[Some(0)]), (200, 2, Some(1)));
+        assert_eq!(ask(&[Some(2), Some(2)]), (429, 2, Some(2)));
+        assert_eq!(ask(&[Some(120)]), (429, 1, None));
     }
 }

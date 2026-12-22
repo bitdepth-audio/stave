@@ -13,6 +13,7 @@ mod launch;
 mod notes;
 mod rpc;
 mod server;
+mod sketch;
 mod tools;
 
 use std::path::PathBuf;

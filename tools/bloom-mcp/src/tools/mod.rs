@@ -12,6 +12,7 @@ mod render;
 mod routing;
 pub mod schema;
 mod script;
+mod sketch;
 mod tracks;
 mod transport;
 pub mod view;
@@ -82,6 +83,7 @@ pub fn all() -> Vec<Tool> {
     t.extend(plugins::tools());
     t.extend(params::tools());
     t.extend(amp::tools());
+    t.extend(sketch::tools());
     t.extend(clips::tools());
     t.extend(edit::tools());
     t.extend(transport::tools());
@@ -185,6 +187,7 @@ mod tests {
             "describe_arrangement",
             "run_script",
             "script_api",
+            "sketch",
         ] {
             assert!(names.contains(&n), "missing {n}");
         }

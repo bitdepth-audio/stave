@@ -1,0 +1,7 @@
+{
+  "name": "bloom-sketch",
+  "version": "0.1.0",
+  "description": "Sketch, change and render song ideas in Bloom from a few lines of shorthand",
+  "author": { "name": "Bitdepth" },
+  "license": "GPL-3.0-or-later"
+}

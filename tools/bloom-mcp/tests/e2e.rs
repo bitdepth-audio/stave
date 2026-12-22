@@ -336,6 +336,34 @@ fn a_full_session_renders_a_non_silent_mixdown() {
         .unwrap_err()
         .contains("MIDI clips go on MIDI tracks"));
 
+    // A sketch with an instrument of its own is heard.
+    let sketched = c.call(
+        "sketch",
+        json!({ "text": "Pad = au:aumu/dls%20/appl\nPad chords Am7 Fmaj7 CM7 G7" }),
+    );
+    assert!(sketched["warnings"].is_null(), "{sketched}");
+    let pad = c.call(
+        "render",
+        json!({ "range": "beats", "start_beat": 0, "end_beat": 16, "stems": true, "folder": tmp.join("Sketch") }),
+    );
+    let stem = pad["files"].as_array().unwrap().iter();
+    let stem = stem
+        .filter_map(Value::as_str)
+        .find(|f| {
+            Path::new(f)
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .contains("Pad")
+        })
+        .unwrap_or_else(|| panic!("a stem for Pad: {pad}"));
+    let mut wav = BufReader::new(std::fs::File::open(stem).unwrap());
+    let header = stave_wav::Header::read(&mut wav).unwrap();
+    let heard = header.read_range(&mut wav, 0, usize::MAX).unwrap();
+    let peak = heard[0].iter().fold(0.0f32, |m, s| m.max(s.abs()));
+    assert!(peak > 0.001, "the sketched pad is silent: {pad}");
+    c.call("undo", json!({}));
+
     // Clip shaping: a MIDI clip trimmed in beats; an audio clip split, crossfaded, faded and trimmed.
     let keys_clip = c.call(
         "trim_clip",
@@ -554,6 +582,178 @@ fn a_full_session_renders_a_non_silent_mixdown() {
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
     assert!(!listening(port), "the headless Bloom was stopped");
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+/// [`bloom_bin`], built first if it is missing: a run of this package
+/// alone does not build it (a workspace run does).
+fn built_bloom() -> PathBuf {
+    let beside = Path::new(env!("CARGO_BIN_EXE_bloom-mcp"))
+        .with_file_name(format!("bitdepth{}", std::env::consts::EXE_SUFFIX));
+    if std::env::var_os("BLOOM_BIN").is_none() && !beside.is_file() {
+        let mut build = Command::new(env!("CARGO"));
+        build.args(["build", "--locked", "-p", "bitdepth-daw"]);
+        if !cfg!(debug_assertions) && beside.parent().unwrap().ends_with("release") {
+            build.arg("--release");
+        }
+        assert!(build.status().unwrap().success(), "Bloom did not build");
+    }
+    bloom_bin()
+}
+
+/// `bloom-mcp` with its own headless Bloom, every folder it uses in `tmp`.
+fn session(tmp: &Path) -> (Client, u16) {
+    let (home, listens) = (tmp.join("home"), free_port());
+    let port = listens.to_string();
+    std::fs::create_dir_all(&home).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_bloom-mcp"))
+        .args(["--port", &port, "--launch-port", &port, "--bloom"])
+        .arg(built_bloom())
+        .arg("--profile")
+        .arg(tmp.join("profile"))
+        .env(if cfg!(windows) { "USERPROFILE" } else { "HOME" }, &home)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .spawn()
+        .unwrap();
+    let (stdin, stdout) = (
+        child.stdin.take(),
+        BufReader::new(child.stdout.take().unwrap()),
+    );
+    let client = Client {
+        child,
+        stdin,
+        stdout,
+        next: 0,
+    };
+    (client, listens)
+}
+
+/// Track `name`'s clips, notes and all.
+fn clips(c: &mut Client, name: &str) -> Value {
+    let s = c.call("get_state", json!({ "include_notes": true }));
+    let t = s["tracks"].as_array().unwrap().iter();
+    t.filter(|t| t["name"] == name)
+        .map(|t| t["clips"].clone())
+        .next()
+        .unwrap_or(Value::Null)
+}
+
+fn first_notes(c: &mut Client, name: &str) -> Vec<String> {
+    let clips = clips(c, name);
+    let notes = clips[0]["notes"].as_array().unwrap();
+    notes
+        .iter()
+        .map(|n| n["note"].as_str().unwrap().to_string())
+        .collect()
+}
+
+/// Needs no plugin and no sound, so it runs everywhere.
+#[test]
+fn a_sketch_builds_changes_one_part_and_spares_what_was_edited() {
+    let tmp = std::env::temp_dir().join(format!("bloom-mcp-sketch-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    let (mut c, _) = session(&tmp);
+    c.call("new_project", json!({ "dir": tmp.join("Song") }));
+
+    let made = c.call(
+        "sketch",
+        json!({ "render": true, "text": "tempo 96\nKeys chords Am7 Fmaj7 CM7 G7\nBass bass A1 F1 C2 G1\nDrums C1 X.......|X.......|X.......|X.......|X.......|X.......|X.......|X......." }),
+    );
+    assert_eq!(made["tracks"].as_array().unwrap().len(), 3, "{made}");
+    assert_eq!(made["tracks"][0]["notes"], 16, "{made}");
+    assert_eq!(c.call("get_state", json!({}))["tempo"], 96.0);
+    // Without instruments it says so, and the render still comes back.
+    assert!(made["warnings"].to_string().contains("silent"), "{made}");
+    assert!(made["render"]["files"][0].is_string(), "{made}");
+    let (keys, drums) = (clips(&mut c, "Keys"), clips(&mut c, "Drums"));
+
+    // One part again: the others stay, and it is one undo step.
+    c.call("sketch", json!({ "text": "Bass bass A1 D2 C2 E1" }));
+    assert_eq!(first_notes(&mut c, "Bass"), ["A1", "D2", "C2", "E1"]);
+    assert_eq!(clips(&mut c, "Keys"), keys);
+    assert_eq!(clips(&mut c, "Drums"), drums);
+    c.call("undo", json!({}));
+    assert_eq!(first_notes(&mut c, "Bass"), ["A1", "F1", "C2", "G1"]);
+
+    // A mistake anywhere changes nothing.
+    let before = c.call("get_state", json!({ "include_notes": true }));
+    for (text, wants) in [
+        ("Bass bass E1 E1\nKeys chords Am7 Hm7", "line 2"),
+        ("Bass = No Such Synth\nBass bass E1", "no installed plugin"),
+    ] {
+        let e = c.try_call("sketch", json!({ "text": text })).unwrap_err();
+        assert!(e.contains(wants), "{e}");
+    }
+    let after = c.call("get_state", json!({ "include_notes": true }));
+    assert_eq!(after, before);
+
+    // A bend drawn on one note is an edit: kept, unless told otherwise.
+    let bass = clips(&mut c, "Bass")[0]["id"].clone();
+    c.call(
+        "set_note_expression",
+        json!({ "clip": bass, "note": 0, "lane": "pitch", "points": [[0, 0], [1, 7]] }),
+    );
+    let bent = clips(&mut c, "Bass");
+    let e = c
+        .try_call("sketch", json!({ "text": "Bass bass E1" }))
+        .unwrap_err();
+    assert!(e.contains("was edited"), "{e}");
+    assert_eq!(clips(&mut c, "Bass"), bent);
+    c.call("sketch", json!({ "text": "Bass bass E1", "replace": true }));
+    assert_eq!(first_notes(&mut c, "Bass"), ["E1"]);
+    c.call("undo", json!({}));
+    assert_eq!(clips(&mut c, "Bass"), bent, "undo brings the bend back");
+
+    // The longest sketch the parser lets through fits in Bloom, twice.
+    let long = |n: &str| format!("Long {n} {}", "x".repeat(16 * 62));
+    let long = [long("C1"), long("D1"), long("E1")].join("\n");
+    for _ in 0..2 {
+        let made = c.call("sketch", json!({ "text": long }));
+        assert_eq!(made["tracks"][0]["notes"], 2976, "{made}");
+    }
+
+    drop(c.stdin.take());
+    assert!(c.child.wait().unwrap().success());
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+/// A Bloom that dies takes its unsaved work along: the sketch meant for
+/// it does not quietly land in the scratch project of the next one.
+#[cfg(unix)]
+#[test]
+fn a_sketch_stops_when_bloom_was_restarted() {
+    let tmp = std::env::temp_dir().join(format!("bloom-mcp-restart-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    let (mut c, port) = session(&tmp);
+    let song = tmp.join("Song");
+    c.call("new_project", json!({ "dir": song }));
+    c.call("sketch", json!({ "text": "Bass bass A1" }));
+    let killed = Command::new("pkill")
+        .args(["-KILL", "-P", &c.child.id().to_string()])
+        .status()
+        .unwrap();
+    assert!(killed.success());
+    let began = std::time::Instant::now();
+    while listening(port) && began.elapsed().as_secs() < 10 {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+
+    let e = c
+        .try_call("sketch", json!({ "text": "Bass bass C2" }))
+        .unwrap_err();
+    assert!(
+        e.contains("started again") && e.contains(song.to_str().unwrap()),
+        "{e}"
+    );
+    assert_eq!(clips(&mut c, "Bass"), Value::Null);
+    // Told once; then it builds where it is.
+    c.call("sketch", json!({ "text": "Bass bass C2" }));
+    assert_eq!(first_notes(&mut c, "Bass"), ["C2"]);
+
+    drop(c.stdin.take());
+    assert!(c.child.wait().unwrap().success());
     let _ = std::fs::remove_dir_all(&tmp);
 }
 
