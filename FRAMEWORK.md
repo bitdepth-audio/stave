@@ -76,8 +76,11 @@ more proof. An honest comparison, November 2026:
   HiDPI tested on macOS only (F-GUI).
 - **Shipping tooling.** JUCE (with Projucer, CMake and community
   scripts) produces installers, code signing and notarisation recipes
-  that many teams have used. Stave bundles and ad-hoc signs; it has no
-  installer, no Developer ID signing, no notarisation (F-SHIP).
+  that many teams have used. Stave bundles and ad-hoc signs by default.
+  Given an identity, its scripts sign with Developer ID, notarise,
+  staple and build a signed `.pkg`, but no release has yet passed the
+  audit (`scripts/ship/audit.sh`) in a pipeline, and there is no Windows
+  signing certificate or MSI (F-SHIP).
 - **Battle-testing.** JUCE plugins have run in every DAW on every OS for
   two decades, and its wrappers carry fixes for each host's quirks.
   Stave is validated by clap-validator, Steinberg's validator and its
@@ -201,7 +204,14 @@ A plugin can be shipped to users who are not developers.
 - **Verification:** `spctl --assess` and `stapler validate` on the
   products in a release job; installers installed and uninstalled on CI
   runners.
-- **Status:** In progress (parallel work).
+- **Status:** In progress. Built: `scripts/lib/sign-macos.sh` (one
+  plugin's Developer ID signing, notarisation, stapling and `.pkg`),
+  `scripts/ship/mac-ship.sh` (Bloom and every Bitdepth plugin, with a
+  per-format `.pkg` and its uninstaller), `scripts/ship/audit.sh` (the
+  `codesign`/`spctl`/`stapler` verdicts, tested on recorded output) and
+  `ci/ship.yaml`, which waits on ctrl lending the Apple credentials.
+  Not yet: a release that passes the audit in the pipeline, Windows
+  Authenticode (no certificate), installers on CI runners.
 
 ### F-GUI — GUI essentials: text entry, accessibility, HiDPI
 
