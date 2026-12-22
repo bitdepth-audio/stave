@@ -166,11 +166,21 @@ steps:
       program: {program: command, argv: [bash, ci/tools.sh, run, cargo, build, --all-targets, --locked, --workspace]}
       workdir: /src/stave
       env: {CI_TOOLS: /cache/tools, CARGO_TARGET_DIR: /cache/target/stave/test}
+  # Tilt as Bloom's headless tests build it (crates/bitdepth-editor/tests/support/tilt.rs):
+  # its own target directory, the tests' CARGO_TARGET_TMPDIR/tilt. Built cold inside a
+  # test, it took 90 s of the 120 s nextest allows, and timed out under the run's load.
+  linux-tilt:
+    instance: stave-gate-1
+    needs: [tools]
+    run:
+      program: {program: command, argv: [bash, ci/tools.sh, run, cargo, build, --locked, --lib, -p, stave-tilt-vst3, --target-dir, /cache/target/stave/test/tmp/tilt]}
+      workdir: /src/stave
+      env: {CI_TOOLS: /cache/tools}
   # Without Xvfb in the image, the three binaries that open an X11 window are left out
   # by name; STAVE_REQUIRE_DISPLAY still fails any other test that would need a display.
   linux-test:
     instance: stave-gate-1
-    needs: [linux-build]
+    needs: [linux-build, linux-tilt]
     run:
       program:
         program: command
