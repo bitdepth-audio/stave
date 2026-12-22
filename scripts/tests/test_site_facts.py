@@ -89,8 +89,14 @@ class SiteFacts(unittest.TestCase):
         audit.write_text(json.dumps({'artifacts': artifacts}))
         commit(self.stave)
         self.assertEqual(self.claims()['macos-signed']['status'], 'shipped')
-        (self.stave / 'compat').mkdir()
-        (self.stave / 'compat' / 'reaper-linux.json').write_text('{}')
+        # compat/ as host pass (a) landed it: the store, with no cell recorded yet.
+        shutil.copytree(ROOT / 'compat', self.stave / 'compat')
+        commit(self.stave)
+        self.assertEqual(self.claims()['compatibility']['status'], 'coming')
+        matrix = self.stave / 'compat' / 'matrix.json'
+        m = json.loads(matrix.read_text())
+        m['cells'] = [{'plugin': 'kiln', 'host': 'reaper', 'os': 'linux', 'format': 'clap', 'result': 'pass'}]
+        matrix.write_text(json.dumps(m))
         commit(self.stave)
         self.assertEqual(self.claims()['compatibility']['status'], 'shipped')
 

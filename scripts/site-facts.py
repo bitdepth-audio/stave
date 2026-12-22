@@ -16,7 +16,8 @@ repositories can't prove is "coming", never "shipped":
 
 - signing: shipped only when docs/ship/signing-audit.json (Buyer trust 2/7's
   audit) shows every macOS artifact signed, notarized and stapled;
-- compatibility: shipped only when compat/ (Buyer trust 1/7) holds results;
+- compatibility: shipped only when compat/matrix.json (Buyer trust 1/7)
+  holds a recorded cell;
 - file formats: shipped only when docs/quick-start.md documents them.
 
 `--board` is `ctrl board bitdepth-audio.work --all` saved to a file: the
@@ -132,8 +133,10 @@ def claims(stave, plugins):
 
 
 def compatibility(stave):
-    results = sorted((pathlib.Path(stave) / "compat").glob("**/*.json"))
-    if results:
+    # compat/matrix.json is every recorded cell, merged (compat/README.md);
+    # the store exists before any host pass has recorded one.
+    matrix = pathlib.Path(stave) / "compat" / "matrix.json"
+    if matrix.exists() and json.loads(matrix.read_text()).get("cells"):
         return {"id": "compatibility", "group": "setup", "status": "shipped", "page": "/compatibility/",
                 "text": "Every plugin's recorded passes in real DAWs, host by host.",
                 "evidence": [{"label": "The recorded results", "url": f"{STAVE_REPO}/tree/{git(stave, 'log', '-1', '--format=%H', '--', 'compat')}/compat"}]}
