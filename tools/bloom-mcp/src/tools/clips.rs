@@ -296,33 +296,23 @@ fn split_clip(b: &mut Bloom, a: &Value) -> Result<Value, String> {
 
 fn duplicate_clip(b: &mut Bloom, a: &Value) -> Result<Value, String> {
     let id = need_id(a, "clip")?;
+    let start = num(a, "start_beat")?;
     let state = b.state()?;
     clip(&state, id)?;
     let before = clip_ids(&state);
-    let after = b.post(
-        "/api/clip",
-        &[("clip", id.to_string()), ("op", "duplicate".into())],
-    )?;
+    let mut q = vec![("clip", id.to_string()), ("op", "duplicate".into())];
+    // Placed in one go: a copy made elsewhere and moved would replace
+    // what it covered on the way.
+    if let Some(at) = start {
+        q.push(("start", at.max(0.0).to_string()));
+    }
+    let after = b.post("/api/clip", &q)?;
+    // Landing inside a longer clip also makes that clip's right part
+    // new; the copy comes before it.
     let copy = new_clips(&before, &after)
         .first()
         .copied()
         .ok_or_else(|| format!("Bloom did not duplicate clip {id} (is the track frozen?)"))?;
-    let after = match num(a, "start_beat")? {
-        Some(at) => {
-            let (t, _) = clip(&after, copy as u32)?;
-            let track = t["id"].to_string();
-            b.post(
-                "/api/clip",
-                &[
-                    ("clip", copy.to_string()),
-                    ("op", "move".into()),
-                    ("track", track),
-                    ("start", at.max(0.0).to_string()),
-                ],
-            )?
-        }
-        None => after,
-    };
     placed(&after, copy)
 }
 

@@ -134,6 +134,7 @@ fn a_value_that_cannot_be_read_is_a_bad_request_and_changes_nothing() {
         ("/api/nam", "stack=maybe"),
         ("/api/clip", "clip=1&op=move&track=x&start=0"),
         ("/api/clip", "clip=1&op=fade&in=long"),
+        ("/api/clip", "clip=1&op=duplicate&start=soon"),
         ("/api/buffer", "frames=many"),
         ("/api/start", "beat=nan"),
         ("/api/import", "file=x.wav&beat=soon"),
@@ -350,4 +351,45 @@ fn the_group_routes_group_ungroup_and_select_several_tracks() {
     assert_eq!(snapshot(&st).tracks.len(), 3);
     assert_eq!(post(&st, "/api/track", "kind=group"), "200 OK");
     assert!(snapshot(&st).tracks.iter().any(|t| t.kind == Kind::Group));
+}
+
+/// A copy sent to a beat goes straight there, in one undo step. (It could
+/// only land right after the original, so placing one elsewhere took a
+/// move, and what it covered on the way was lost.)
+#[test]
+fn a_duplicate_with_a_start_leaves_the_clips_after_the_original_alone() {
+    let st = test_shared(vec![Track::new(1, Kind::Midi, "Keys".into())]);
+    // A in bars 1-4, B in bars 5-8.
+    for q in [
+        "track=1&start=0&beats=16&notes=0:1:60",
+        "track=1&start=16&beats=16&notes=0:1:72",
+    ] {
+        assert_eq!(post(&st, "/api/midi", q), "200 OK");
+    }
+    let clips = || -> Vec<(u32, f64, f64, u8)> {
+        snapshot(&st).tracks[0]
+            .clips
+            .iter()
+            .map(|c| (c.id, c.start, c.length, c.notes[0].key))
+            .collect()
+    };
+    let before = clips();
+    let (a, b) = (before[0], before[1]);
+
+    let to_bar_9 = format!("clip={}&op=duplicate&start=32", a.0);
+    assert_eq!(post(&st, "/api/clip", &to_bar_9), "200 OK");
+    let after = clips();
+    assert_eq!(after[..2], [a, b], "A and B are as they were");
+    assert_eq!(after.len(), 3);
+    assert_eq!((after[2].1, after[2].2, after[2].3), (32.0, 16.0, 60));
+
+    assert_eq!(post(&st, "/api/undo", ""), "200 OK");
+    assert_eq!(clips(), before, "one step");
+
+    // Without a start it still goes right after the original, over B.
+    let next = format!("clip={}&op=duplicate", a.0);
+    assert_eq!(post(&st, "/api/clip", &next), "200 OK");
+    let after = clips();
+    assert_eq!(after.len(), 2);
+    assert_eq!((after[1].1, after[1].3), (16.0, 60));
 }

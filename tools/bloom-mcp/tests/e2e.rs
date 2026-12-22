@@ -296,6 +296,13 @@ fn a_full_session_renders_a_non_silent_mixdown() {
         copy["start_beat"], 16.0,
         "the copy follows the original: {copy}"
     );
+    // A copy sent past it leaves it alone, and is one undo step.
+    let far = c.call(
+        "duplicate_clip",
+        json!({ "clip": clip_id, "start_beat": 32 }),
+    );
+    assert_eq!(far["start_beat"], 32.0, "{far}");
+    c.call("undo", json!({}));
     let halves = c.call("split_clip", json!({ "clip": copy["clip"], "beat": 24 }));
     assert_eq!(halves["right"]["start_beat"], 24.0);
     c.call(
