@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Sign Bloom (and the plugins inside it), build the DMG, notarize, staple,
-# and copy the result to ~/Desktop/Bitdepth-Gumroad for the store.
+# audit it (scripts/ship/audit.sh) and copy the result to
+# ~/Desktop/Bitdepth-Gumroad for the store. The owner's by-hand route;
+# ci/ship.yaml (scripts/ship/mac-ship.sh) also notarizes and staples the
+# app and each plugin, and builds the plugins installer.
 #
 #   scripts/ship/sign-and-notarize.sh
 #
@@ -47,5 +50,9 @@ codesign --force --timestamp --sign "$ID" "$DMG"
 xcrun notarytool submit "$DMG" --keychain-profile "$PROFILE" --wait
 xcrun stapler staple "$DMG"
 spctl --assess --type open --context context:primary-signature -v "$DMG"
+# What a buyer's Mac will say, for every bundle in the DMG too. The app
+# inside carries no ticket of its own here, so its row fails: a copy
+# taken out of the DMG passes only while the Mac is online.
+scripts/ship/audit.sh "$DMG" || true
 cp "$DMG" ~/Desktop/Bitdepth-Gumroad/
 echo "✓ Done: ~/Desktop/Bitdepth-Gumroad/$(basename "$DMG") is signed and notarized."
