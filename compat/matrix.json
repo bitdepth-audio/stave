@@ -1,5 +1,1038 @@
 {
- "cells": [],
+ "cells": [
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/clap/aeolian/diff.json",
+    "evidence/reaper/linux/clap/aeolian/host.log"
+   ],
+   "format": "clap",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "aeolian",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/vst3/aeolian/diff.json",
+    "evidence/reaper/linux/vst3/aeolian/host.log"
+   ],
+   "format": "vst3",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "aeolian",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/clap/alnico/diff.json",
+    "evidence/reaper/linux/clap/alnico/host.log"
+   ],
+   "failed_step": "bounce",
+   "format": "clap",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "alnico",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "fail",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/vst3/alnico/diff.json",
+    "evidence/reaper/linux/vst3/alnico/host.log"
+   ],
+   "failed_step": "bounce",
+   "format": "vst3",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "alnico",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "fail",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/clap/anvil/diff.json",
+    "evidence/reaper/linux/clap/anvil/host.log"
+   ],
+   "format": "clap",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "anvil",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/vst3/anvil/diff.json",
+    "evidence/reaper/linux/vst3/anvil/host.log"
+   ],
+   "format": "vst3",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "anvil",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/clap/ballast/diff.json",
+    "evidence/reaper/linux/clap/ballast/host.log"
+   ],
+   "format": "clap",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "ballast",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/vst3/ballast/diff.json",
+    "evidence/reaper/linux/vst3/ballast/host.log"
+   ],
+   "format": "vst3",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "ballast",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/clap/chime/diff.json",
+    "evidence/reaper/linux/clap/chime/host.log"
+   ],
+   "format": "clap",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "chime",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/vst3/chime/diff.json",
+    "evidence/reaper/linux/vst3/chime/host.log"
+   ],
+   "format": "vst3",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "chime",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/clap/contour/diff.json",
+    "evidence/reaper/linux/clap/contour/host.log"
+   ],
+   "format": "clap",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "contour",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/vst3/contour/diff.json",
+    "evidence/reaper/linux/vst3/contour/host.log"
+   ],
+   "format": "vst3",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "contour",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/clap/dynamo/diff.json",
+    "evidence/reaper/linux/clap/dynamo/host.log"
+   ],
+   "format": "clap",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "dynamo",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/vst3/dynamo/diff.json",
+    "evidence/reaper/linux/vst3/dynamo/host.log"
+   ],
+   "format": "vst3",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "dynamo",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/clap/eddy/diff.json",
+    "evidence/reaper/linux/clap/eddy/host.log"
+   ],
+   "format": "clap",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "eddy",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/vst3/eddy/diff.json",
+    "evidence/reaper/linux/vst3/eddy/host.log"
+   ],
+   "format": "vst3",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "eddy",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/clap/engram/diff.json",
+    "evidence/reaper/linux/clap/engram/host.log"
+   ],
+   "format": "clap",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "engram",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/vst3/engram/diff.json",
+    "evidence/reaper/linux/vst3/engram/host.log"
+   ],
+   "format": "vst3",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "engram",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/clap/forge/diff.json",
+    "evidence/reaper/linux/clap/forge/host.log"
+   ],
+   "format": "clap",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "forge",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/vst3/forge/diff.json",
+    "evidence/reaper/linux/vst3/forge/host.log"
+   ],
+   "format": "vst3",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "forge",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/clap/fracture/diff.json",
+    "evidence/reaper/linux/clap/fracture/host.log"
+   ],
+   "format": "clap",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "fracture",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/vst3/fracture/diff.json",
+    "evidence/reaper/linux/vst3/fracture/host.log"
+   ],
+   "format": "vst3",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "fracture",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/clap/halo/diff.json",
+    "evidence/reaper/linux/clap/halo/host.log"
+   ],
+   "format": "clap",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "halo",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/vst3/halo/diff.json",
+    "evidence/reaper/linux/vst3/halo/host.log"
+   ],
+   "format": "vst3",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "halo",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/clap/heirloom/diff.json",
+    "evidence/reaper/linux/clap/heirloom/host.log"
+   ],
+   "format": "clap",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "heirloom",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/vst3/heirloom/diff.json",
+    "evidence/reaper/linux/vst3/heirloom/host.log"
+   ],
+   "format": "vst3",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "heirloom",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/clap/lodestone/diff.json",
+    "evidence/reaper/linux/clap/lodestone/host.log"
+   ],
+   "format": "clap",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "lodestone",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/vst3/lodestone/diff.json",
+    "evidence/reaper/linux/vst3/lodestone/host.log"
+   ],
+   "format": "vst3",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "lodestone",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/clap/lucid/diff.json",
+    "evidence/reaper/linux/clap/lucid/host.log"
+   ],
+   "format": "clap",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "lucid",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/vst3/lucid/diff.json",
+    "evidence/reaper/linux/vst3/lucid/host.log"
+   ],
+   "format": "vst3",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "lucid",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/clap/meridian/diff.json",
+    "evidence/reaper/linux/clap/meridian/host.log"
+   ],
+   "format": "clap",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "meridian",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/vst3/meridian/diff.json",
+    "evidence/reaper/linux/vst3/meridian/host.log"
+   ],
+   "format": "vst3",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "meridian",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/clap/multiband-comp/diff.json",
+    "evidence/reaper/linux/clap/multiband-comp/host.log"
+   ],
+   "format": "clap",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "multiband-comp",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/vst3/multiband-comp/diff.json",
+    "evidence/reaper/linux/vst3/multiband-comp/host.log"
+   ],
+   "format": "vst3",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "multiband-comp",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/clap/opal/diff.json",
+    "evidence/reaper/linux/clap/opal/host.log"
+   ],
+   "format": "clap",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "opal",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/vst3/opal/diff.json",
+    "evidence/reaper/linux/vst3/opal/host.log"
+   ],
+   "format": "vst3",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "opal",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/clap/replica/diff.json",
+    "evidence/reaper/linux/clap/replica/host.log"
+   ],
+   "format": "clap",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "replica",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/vst3/replica/diff.json",
+    "evidence/reaper/linux/vst3/replica/host.log"
+   ],
+   "format": "vst3",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "replica",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/clap/revenant/diff.json",
+    "evidence/reaper/linux/clap/revenant/host.log"
+   ],
+   "format": "clap",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "revenant",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/vst3/revenant/diff.json",
+    "evidence/reaper/linux/vst3/revenant/host.log"
+   ],
+   "format": "vst3",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "revenant",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/clap/ribbon/diff.json",
+    "evidence/reaper/linux/clap/ribbon/host.log"
+   ],
+   "format": "clap",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "ribbon",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/vst3/ribbon/diff.json",
+    "evidence/reaper/linux/vst3/ribbon/host.log"
+   ],
+   "format": "vst3",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "ribbon",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/clap/saga/diff.json",
+    "evidence/reaper/linux/clap/saga/host.log"
+   ],
+   "format": "clap",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "saga",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/vst3/saga/diff.json",
+    "evidence/reaper/linux/vst3/saga/host.log"
+   ],
+   "format": "vst3",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "saga",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/clap/shiver/diff.json",
+    "evidence/reaper/linux/clap/shiver/host.log"
+   ],
+   "format": "clap",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "shiver",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/vst3/shiver/diff.json",
+    "evidence/reaper/linux/vst3/shiver/host.log"
+   ],
+   "format": "vst3",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "shiver",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/clap/smear/diff.json",
+    "evidence/reaper/linux/clap/smear/host.log",
+    "evidence/reaper/linux/clap/smear/residual.wav"
+   ],
+   "failed_step": "bounce",
+   "format": "clap",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "smear",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "fail",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/vst3/smear/diff.json",
+    "evidence/reaper/linux/vst3/smear/host.log",
+    "evidence/reaper/linux/vst3/smear/residual.wav"
+   ],
+   "failed_step": "bounce",
+   "format": "vst3",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "smear",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "fail",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/clap/splinter/diff.json",
+    "evidence/reaper/linux/clap/splinter/host.log"
+   ],
+   "format": "clap",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "splinter",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/vst3/splinter/diff.json",
+    "evidence/reaper/linux/vst3/splinter/host.log"
+   ],
+   "format": "vst3",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "splinter",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/clap/strata/diff.json",
+    "evidence/reaper/linux/clap/strata/host.log"
+   ],
+   "format": "clap",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "strata",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/vst3/strata/diff.json",
+    "evidence/reaper/linux/vst3/strata/host.log"
+   ],
+   "format": "vst3",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "strata",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/clap/streak/diff.json",
+    "evidence/reaper/linux/clap/streak/host.log"
+   ],
+   "format": "clap",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "streak",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/vst3/streak/diff.json",
+    "evidence/reaper/linux/vst3/streak/host.log"
+   ],
+   "format": "vst3",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "streak",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/clap/timber/diff.json",
+    "evidence/reaper/linux/clap/timber/host.log"
+   ],
+   "format": "clap",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "timber",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/vst3/timber/diff.json",
+    "evidence/reaper/linux/vst3/timber/host.log"
+   ],
+   "format": "vst3",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "timber",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/clap/tolex/diff.json",
+    "evidence/reaper/linux/clap/tolex/host.log"
+   ],
+   "format": "clap",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "tolex",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/vst3/tolex/diff.json",
+    "evidence/reaper/linux/vst3/tolex/host.log"
+   ],
+   "format": "vst3",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "tolex",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/clap/undertow/diff.json",
+    "evidence/reaper/linux/clap/undertow/host.log"
+   ],
+   "format": "clap",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "undertow",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/vst3/undertow/diff.json",
+    "evidence/reaper/linux/vst3/undertow/host.log",
+    "evidence/reaper/linux/vst3/undertow/residual.wav"
+   ],
+   "failed_step": "bounce",
+   "format": "vst3",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "undertow",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "fail",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/clap/vault/diff.json",
+    "evidence/reaper/linux/clap/vault/host.log"
+   ],
+   "format": "clap",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "vault",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/vst3/vault/diff.json",
+    "evidence/reaper/linux/vst3/vault/host.log"
+   ],
+   "format": "vst3",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "vault",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/clap/worldline/diff.json",
+    "evidence/reaper/linux/clap/worldline/host.log"
+   ],
+   "format": "clap",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "worldline",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  },
+  {
+   "date": "2026-12-22",
+   "evidence": [
+    "evidence/reaper/linux/vst3/worldline/diff.json",
+    "evidence/reaper/linux/vst3/worldline/host.log"
+   ],
+   "format": "vst3",
+   "host": "reaper",
+   "host_version": "7.86",
+   "os": "linux",
+   "os_version": "Ubuntu 24.04.5 LTS",
+   "plugin": "worldline",
+   "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+   "result": "pass",
+   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+  }
+ ],
  "schema": 1,
  "steps": [
   "scan",

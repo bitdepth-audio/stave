@@ -1,0 +1,12 @@
+$ /src/stave/target/release/stave compat case /tmp/hp/real/bundles/eddy.clap --out /tmp/hp/real/cells/reaper/clap/eddy/attempt-1/case.json
+wrote /tmp/hp/real/cells/reaper/clap/eddy/attempt-1/case.json: Eddy (2 in / 2 out, latency 0), 4 s + 2.7 s tail, automating output
+wrote /tmp/hp/real/cells/reaper/clap/eddy/attempt-1/case.json (case)
+$ /src/stave/target/release/stave compat reference /tmp/hp/real/bundles/eddy.clap --case /tmp/hp/real/cells/reaper/clap/eddy/attempt-1/case.json --out /tmp/hp/real/cells/reaper/clap/eddy/attempt-1/reference.wav --stimulus /tmp/hp/real/cells/reaper/clap/eddy/attempt-1/stimulus.wav
+wrote /tmp/hp/real/cells/reaper/clap/eddy/attempt-1/reference.wav (2 ch, 321600 frames at 48000 Hz)
+[compat.reference] playing the case through Eddy
+wrote /tmp/hp/real/cells/reaper/clap/eddy/attempt-1/reference.wav (reference)
+wrote /tmp/hp/real/cells/reaper/clap/eddy/attempt-1/stimulus.wav (stimulus)
+$ xvfb-run -a -s -screen 0 1280x1024x24 /run/ctrl/01a29eb0-0d43-7712-bf23-776033437574/home/ci-tools/reaper-7.86/bin/reaper -nosplash -new -cfgfile /tmp/hp/real/cells/reaper/clap/eddy/attempt-1/reaper/reaper.ini /src/stave/scripts/host-pass/reaper.lua
+# reaper took 2.8 s
+$ /src/stave/target/release/stave compat compare /tmp/hp/real/cells/reaper/clap/eddy/attempt-1/reference.wav /tmp/hp/real/cells/reaper/clap/eddy/attempt-1/bounce.wav --case /tmp/hp/real/cells/reaper/clap/eddy/attempt-1/case.json --out /tmp/hp/real/cells/reaper/clap/eddy/attempt-1/diff.json --residual /tmp/hp/real/cells/reaper/clap/eddy/attempt-1/residual.wav --quiet
+pass: offset 0 (latency 0), residual peak -200.0 dBFS, rms -200.0 dBFS, 172.5 dB under the reference

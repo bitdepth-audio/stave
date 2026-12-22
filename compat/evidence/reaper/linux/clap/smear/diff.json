@@ -1,0 +1,20 @@
+{
+  "pass": false,
+  "reasons": [
+    "residual peak -43.1 dBFS is over the -90 dBFS budget"
+  ],
+  "budget": {
+    "null": "strict",
+    "peak_dbfs": -90.0
+  },
+  "latency": 0,
+  "offset": 0,
+  "frames_compared": 396000,
+  "residual_peak_dbfs": -43.06194877445733,
+  "residual_rms_dbfs": -67.17031007392565,
+  "reference_rms_dbfs": -15.649830506291913,
+  "residual_db": -51.520479567633735,
+  "peak_channel": 1,
+  "peak_frame": 39199,
+  "warnings": []
+}

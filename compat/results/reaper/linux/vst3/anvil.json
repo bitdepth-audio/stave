@@ -1,0 +1,61 @@
+{
+ "date": "2026-12-22",
+ "evidence": [
+  "evidence/reaper/linux/vst3/anvil/diff.json",
+  "evidence/reaper/linux/vst3/anvil/host.log"
+ ],
+ "format": "vst3",
+ "host": "reaper",
+ "host_version": "7.86",
+ "os": "linux",
+ "os_version": "Ubuntu 24.04.5 LTS",
+ "plugin": "anvil",
+ "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+ "result": "pass",
+ "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574",
+ "schema": 1,
+ "steps": [
+  {
+   "message": "VST3: Anvil (Bitdepth Audio)",
+   "ms": 1,
+   "result": "pass",
+   "step": "scan"
+  },
+  {
+   "message": "VST3: Anvil (Bitdepth Audio)",
+   "ms": 340,
+   "result": "pass",
+   "step": "instantiate"
+  },
+  {
+   "message": "opened and closed",
+   "ms": 533,
+   "result": "pass",
+   "step": "editor"
+  },
+  {
+   "message": "Gain · gain (param 0): 375 points",
+   "ms": 0,
+   "result": "pass",
+   "step": "automate"
+  },
+  {
+   "message": "30 params and 375 envelope points round-trip",
+   "ms": 289,
+   "result": "pass",
+   "step": "state"
+  },
+  {
+   "message": "residual peak -112.8 dBFS, -134.4 dB under the reference, offset 0",
+   "ms": 3290,
+   "result": "pass",
+   "step": "bounce"
+  },
+  {
+   "message": "",
+   "ms": 2,
+   "result": "pass",
+   "step": "unload"
+  }
+ ]
+}

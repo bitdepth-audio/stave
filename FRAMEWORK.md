@@ -81,8 +81,9 @@ more proof. An honest comparison, November 2026:
 - **Battle-testing.** JUCE plugins have run in every DAW on every OS for
   two decades, and its wrappers carry fixes for each host's quirks.
   Stave is validated by clap-validator, Steinberg's validator and its
-  own host, and has been tried by hand in a few DAWs; no host is proven
-  by a recorded pass yet (F-DAW).
+  own host, and has been tried by hand in a few DAWs; the only recorded
+  passes are REAPER's on Linux (CLAP and VST3, compat/matrix.json), and
+  every other DAW and OS is untested yet (F-DAW).
 - **Ecosystem.** JUCE has a large community, forum, third-party modules,
   books and courses, and developers who already know it. Stave has this
   repository, its guide, and the plugins in stave-plugins.
@@ -172,7 +173,10 @@ a recorded pass.
 - **Status:** In progress (owner ask, 2026-12-18; bitdepth-audio.work
   m-b1a0c101). Built: the case, the reference and the null (`stave compat
   case | reference | compare`) and the store, `compat/`, gated by
-  scripts/check-compat.sh. Next: the REAPER and Bloom drivers on Linux.
+  scripts/check-compat.sh; the REAPER driver (scripts/host-pass/, REAPER
+  pinned in ci/tools.sh) and ci/host-pass.yaml, whose Linux leg recorded
+  the first matrix: 59 of 64 stave-plugins cells pass in REAPER 7.86 on
+  Linux. Next: the Bloom driver on Linux, then macOS (mini).
 
 ### F-STANDALONE — Standalone application wrapper
 

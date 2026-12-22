@@ -1,0 +1,18 @@
+{
+  "pass": true,
+  "reasons": [],
+  "budget": {
+    "null": "strict",
+    "peak_dbfs": -90.0
+  },
+  "latency": 2047,
+  "offset": 2047,
+  "frames_compared": 218081,
+  "residual_peak_dbfs": -200.0,
+  "residual_rms_dbfs": -200.0,
+  "reference_rms_dbfs": -30.73216304224478,
+  "residual_db": -169.2678369577552,
+  "peak_channel": 0,
+  "peak_frame": 0,
+  "warnings": []
+}

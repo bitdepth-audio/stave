@@ -1,0 +1,61 @@
+{
+ "date": "2026-12-22",
+ "evidence": [
+  "evidence/reaper/linux/clap/timber/diff.json",
+  "evidence/reaper/linux/clap/timber/host.log"
+ ],
+ "format": "clap",
+ "host": "reaper",
+ "host_version": "7.86",
+ "os": "linux",
+ "os_version": "Ubuntu 24.04.5 LTS",
+ "plugin": "timber",
+ "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
+ "result": "pass",
+ "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574",
+ "schema": 1,
+ "steps": [
+  {
+   "message": "CLAPi: Timber (Bitdepth Audio)",
+   "ms": 1,
+   "result": "pass",
+   "step": "scan"
+  },
+  {
+   "message": "CLAPi: Timber (Bitdepth Audio)",
+   "ms": 2,
+   "result": "pass",
+   "step": "instantiate"
+  },
+  {
+   "message": "opened and closed",
+   "ms": 517,
+   "result": "pass",
+   "step": "editor"
+  },
+  {
+   "message": "output (param 0): 375 points",
+   "ms": 0,
+   "result": "pass",
+   "step": "automate"
+  },
+  {
+   "message": "74 params and 375 envelope points round-trip",
+   "ms": 118,
+   "result": "pass",
+   "step": "state"
+  },
+  {
+   "message": "residual peak -200.0 dBFS, -171.1 dB under the reference, offset 0",
+   "ms": 1527,
+   "result": "pass",
+   "step": "bounce"
+  },
+  {
+   "message": "",
+   "ms": 0,
+   "result": "pass",
+   "step": "unload"
+  }
+ ]
+}

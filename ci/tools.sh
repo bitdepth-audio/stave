@@ -10,7 +10,8 @@
 #
 # `run` executes COMMAND with every installed tool on PATH, the pinned
 # toolchain's cargo and rustc first, the ALSA headers and library found
-# through pkg-config, and VALIDATOR naming Steinberg's validator;
+# through pkg-config, VALIDATOR naming Steinberg's validator and REAPER
+# the host pass's REAPER (when installed);
 # `--rust 1.86.0` puts the MSRV toolchain first instead (as
 # `cargo +1.86.0` does under rustup).
 #
@@ -56,6 +57,35 @@ CLAP_VALIDATOR_TAG=0.4.1
 CLAP_VALIDATOR_REV=152b9823e992d782c5c1fd33bca0295478b919aa
 VST3SDK_TAG=v3.8.1_build_84
 VST3SDK_REV=3cdf9ca5d1f5b1b21e0a86832aa4abe55607bd96
+# REAPER for the host pass (ci/host-pass.yaml), and the GTK 3 libraries
+# its SWELL needs that the session image lacks (its Xvfb, X11, cairo,
+# pango and glib it has), from the same Ubuntu snapshot as ALSA.
+REAPER_VERSION=7.86
+REAPER_SHA=c2f9d8616bd1dc6175993b82451e1c6e352c6761e7ae6d72400a3f3dfb03bedb
+SNAPSHOT=https://snapshot.ubuntu.com/ubuntu/20261117T000000Z/pool/main
+GTK_DEBS=(
+  "c/cairo/libcairo-gobject2_1.18.0-3build1_amd64.deb f5483cbe43455fc9e9cba7f0e166bd0a731c02db2902ba562719848f72e8c403"
+  "c/colord/libcolord2_1.4.7-1build2_amd64.deb ef148eb22d566506302a133516594e455e59307aa0dc9874c15a8618268e3355"
+  "libd/libdeflate/libdeflate0_1.19-1build1.1_amd64.deb 8e7dfa9e63a9b5058071b84da48bb2e30dea07de169e80fbc759fe0e68639269"
+  "libe/libepoxy/libepoxy0_1.5.10-1build1_amd64.deb e2e754da4e7fb89021476b093cb5ebe9b1859a688fa37739809e529627d39f1f"
+  "g/gdk-pixbuf/libgdk-pixbuf-2.0-0_2.42.10+dfsg-3ubuntu3.3_amd64.deb de84e0d777d9c9e39148d8491338e6b8c62bc2d066867266b1643a7a725a86ba"
+  "g/gtk+3.0/libgtk-3-0t64_3.24.41-4ubuntu1.3_amd64.deb fd61e308234b12d243160798216d0efcb605d83af185bf3414ac99c2ed5166fc"
+  "j/jbigkit/libjbig0_2.1-6.1ubuntu2_amd64.deb 074a760a86213a1286ad60f56394c90885cf45af070626a88c480d90b78c175a"
+  "libj/libjpeg-turbo/libjpeg-turbo8_2.1.5-2ubuntu2_amd64.deb f68b5b23bc8a1688fb787d2aed7e2cdf895a73022f6a5025e183162dac4500b2"
+  "libj/libjpeg8-empty/libjpeg8_8c-2ubuntu11_amd64.deb 4d6ed682972bddf62af158a06d68a0dda497e421423b7ca92fb450b3d9ceaac9"
+  "l/lcms2/liblcms2-2_2.14-2ubuntu0.1_amd64.deb f48368ce55ac35c4723a158c74f2c48f4398570d6f3207874e3a14e1cdada71d"
+  "l/lerc/liblerc4_4.0.0+ds-4ubuntu2_amd64.deb f1b9dbfa28c56564f6b544f3757f5f3f4d549ce9962f39e897812c23b0a5d0e7"
+  "p/pango1.0/libpangocairo-1.0-0_1.52.1+ds-1build1_amd64.deb 98cf5fc9076c2911fe20dfc1e41cd8f686a2bb5d539b1105fab18105b0db1376"
+  "p/pango1.0/libpangoft2-1.0-0_1.52.1+ds-1build1_amd64.deb cc6bc9d86ef5f329edacaa4895232d8a9b8f95c5cbc77c3c460a3f64cecc213d"
+  "libw/libwebp/libsharpyuv0_1.3.2-0.4build3_amd64.deb 4e1763494e5b9d34192313aa88e38201fc67b3f13ea96ca268d26401a3002791"
+  "t/tiff/libtiff6_4.5.1+git230720-4ubuntu2.5_amd64.deb 564cdf59dda5e1a826c51b5868ee2785fffa26ee5a7bad95bc5e8c8224c931b8"
+  "w/wayland/libwayland-client0_1.22.0-2.1build1_amd64.deb 6af0aed41d75149bea22fa468f01eb058ffe3e35ef07ff2f13fb88a90387881d"
+  "w/wayland/libwayland-cursor0_1.22.0-2.1build1_amd64.deb 29c20da27e8e37c984cf0518635c11cd0441f4cb6a2919a9f6eee1809171d327"
+  "w/wayland/libwayland-egl1_1.22.0-2.1build1_amd64.deb 76cd17d2776428e0a0551b8f8fd954eeb3d39ca8ed2f88a38a5e4ce3ce3b2f16"
+  "libw/libwebp/libwebp7_1.3.2-0.4build3_amd64.deb c86f6439f0bbc531f7199794654231f3b29327d6585958511b958795d51c2484"
+  "libx/libxcursor/libxcursor1_1.2.1-1build1_amd64.deb 1a4beee621454e42fe0d2f4e1633611126e43d891f0aec28e4a06744f6e9f04d"
+  "libx/libxinerama/libxinerama1_1.1.4-3build1_amd64.deb c8c93a3efdbb06e314f41bf48af4ca3652e4a3826bab5b9e00887660e619f239"
+)
 
 # at NAME: where version NAME is: the image's, when it was baked, else CI_TOOLS'.
 at() {
@@ -73,6 +103,7 @@ RUST_MSRV=$(at "rust-$MSRV-rustup-$RUSTUP_VERSION")
 CMAKE=$(at "cmake-$CMAKE_VERSION")
 CLAP_VALIDATOR=$(at "clap-validator-$CLAP_VALIDATOR_TAG")
 VST3SDK=$(at "vst3sdk-$VST3SDK_TAG-cmake-$CMAKE_VERSION")
+REAPER=$(at "reaper-$REAPER_VERSION")
 
 fetch() { # url sha256 out
   curl -fsSL --retry 3 -o "$3" "$1"
@@ -151,6 +182,25 @@ vst3sdk() {
   rm -rf src build
   [[ -x bin/validator ]]
 }
+# bin/reaper runs REAPER with the GTK libraries beside it, and nothing
+# else sees them.
+reaper_() {
+  fetch "https://www.reaper.fm/files/${REAPER_VERSION%%.*}.x/reaper${REAPER_VERSION//./}_linux_x86_64.tar.xz" \
+    "$REAPER_SHA" reaper.txz
+  tar xJf reaper.txz && rm reaper.txz
+  local deb name sha
+  for deb in "${GTK_DEBS[@]}"; do
+    read -r name sha <<<"$deb"
+    fetch "$SNAPSHOT/$name" "$sha" gtk.deb
+    dpkg-deb -x gtk.deb gtk && rm gtk.deb
+  done
+  mkdir bin
+  cat > bin/reaper <<SH
+#!/bin/sh
+LD_LIBRARY_PATH="$REAPER/gtk/usr/lib/$MULTIARCH\${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}" exec "$REAPER/reaper_linux_x86_64/REAPER/reaper" "\$@"
+SH
+  chmod +x bin/reaper
+}
 
 case "${1:-}" in
   install)
@@ -165,6 +215,7 @@ case "${1:-}" in
         cmake) install "$CMAKE" cmake_ ;;
         clap-validator) install "$CLAP_VALIDATOR" clap_validator ;;
         vst3-validator) install "$VST3SDK" vst3sdk ;;
+        reaper) install "$REAPER" reaper_ ;;
         *) echo "ci/tools.sh: unknown tool $tool" >&2; exit 2 ;;
       esac
     done
@@ -185,6 +236,7 @@ case "${1:-}" in
     export LD_LIBRARY_PATH="$ALSA/usr/lib/$MULTIARCH"
     export ALSA_CONFIG_DIR="$ALSA/usr/share/alsa"
     export VALIDATOR="$VST3SDK/bin/validator"
+    export REAPER="$REAPER/bin/reaper"
     exec "$@"
     ;;
   *) sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//' >&2; exit 2 ;;
