@@ -158,8 +158,9 @@ class Gates(unittest.TestCase):
 
     def test_no_gate_refuses_a_base_moved_entry_before_checkout_replays_it(self):
         # The old fast-forward check failed exactly the entries ctrl now replays.
+        # scripts/check-fast-forward.sh stays until this gate is on main:
+        # main's gate before it still runs the script on the entry's tree.
         self.assertNotIn('fast-forward', steps(GATES['stave']))
-        self.assertFalse((ROOT / 'scripts' / 'check-fast-forward.sh').exists())
 
     def test_land_web_runs_the_holiday_tests(self):
         verify = steps(GATES['web'])['verify']
