@@ -125,6 +125,8 @@ class Pipeline(unittest.TestCase):
         for script in ('scripts/host-pass/linux.sh', 'scripts/host-pass/commit.sh'):
             self.assertIn(script, text)
             self.assertTrue((ROOT / script).is_file(), script)
+        commit = (ROOT / 'scripts/host-pass/commit.sh').read_text()
+        self.assertIn('git add -A -f compat', commit)
         self.assertIn('reaper', text.split('tools.sh, install')[1].split(']')[0])
 
 

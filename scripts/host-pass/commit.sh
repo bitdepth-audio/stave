@@ -25,7 +25,9 @@ git fetch -q origin main
 git switch -q --detach origin/main
 git switch -q -c "$branch"
 git stash pop -q
-git add -A compat
+# Residual WAV excerpts are ignored repo-wide, but failed cells need them as
+# evidence. Force-stage the generated compat tree, including those excerpts.
+git add -A -f compat
 git -c user.name="ctrl host pass" -c user.email=noreply@anthropic.com commit -q -F - <<MSG
 compat: the host pass at stave-plugins ${plugins_rev:0:12}
 
