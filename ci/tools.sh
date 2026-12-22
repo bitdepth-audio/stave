@@ -7,6 +7,7 @@
 #
 #   ci/tools.sh install TOOL...   # into $CI_TOOLS, each version once
 #   ci/tools.sh run [--rust VERSION] COMMAND [ARG...]
+#   ci/tools.sh runner            # GitHub's actions/runner, once (ci/github-runner.yaml)
 #
 # `run` executes COMMAND with every installed tool on PATH, the pinned
 # toolchain's cargo and rustc first, the ALSA headers and library found
@@ -26,7 +27,9 @@
 # rustup-init, which verifies each component against the channel
 # manifest's SHA-256.
 # The two validators are built from source at pinned commits, as ci.yml
-# and platforms.yml build them.
+# and platforms.yml build them. `runner` starts a writable copy of the
+# image's actions/runner with the just-in-time configuration ctrl lent the
+# step (ACTIONS_RUNNER_INPUT_JITCONFIG); it takes one job and exits.
 set -euo pipefail
 
 TOOLS="${CI_TOOLS:?CI_TOOLS names the tool directory}"
@@ -56,6 +59,8 @@ CLAP_VALIDATOR_TAG=0.4.1
 CLAP_VALIDATOR_REV=152b9823e992d782c5c1fd33bca0295478b919aa
 VST3SDK_TAG=v3.8.1_build_84
 VST3SDK_REV=3cdf9ca5d1f5b1b21e0a86832aa4abe55607bd96
+RUNNER_VERSION=2.339.1
+RUNNER_SHA=54f810059f43463d2caf9d57fec2fc04fab8f57fd207c6d77be57ff7f07ba11f
 
 # at NAME: where version NAME is: the image's, when it was baked, else CI_TOOLS'.
 at() {
@@ -73,6 +78,7 @@ RUST_MSRV=$(at "rust-$MSRV-rustup-$RUSTUP_VERSION")
 CMAKE=$(at "cmake-$CMAKE_VERSION")
 CLAP_VALIDATOR=$(at "clap-validator-$CLAP_VALIDATOR_TAG")
 VST3SDK=$(at "vst3sdk-$VST3SDK_TAG-cmake-$CMAKE_VERSION")
+RUNNER=$(at "actions-runner-$RUNNER_VERSION")
 
 fetch() { # url sha256 out
   curl -fsSL --retry 3 -o "$3" "$1"
@@ -155,6 +161,11 @@ vst3sdk() {
   rm -rf src build
   [[ -x bin/validator ]]
 }
+actions_runner() {
+  fetch "https://github.com/actions/runner/releases/download/v$RUNNER_VERSION/actions-runner-linux-x64-$RUNNER_VERSION.tar.gz" "$RUNNER_SHA" runner.tgz
+  tar xzf runner.tgz && rm runner.tgz
+  bin/Runner.Listener --version
+}
 
 case "${1:-}" in
   install)
@@ -169,6 +180,7 @@ case "${1:-}" in
         cmake) install "$CMAKE" cmake_ ;;
         clap-validator) install "$CLAP_VALIDATOR" clap_validator ;;
         vst3-validator) install "$VST3SDK" vst3sdk ;;
+        actions-runner) install "$RUNNER" actions_runner ;;
         *) echo "ci/tools.sh: unknown tool $tool" >&2; exit 2 ;;
       esac
     done
@@ -190,6 +202,15 @@ case "${1:-}" in
     export ALSA_CONFIG_DIR="$ALSA/usr/share/alsa"
     export VALIDATOR="$VST3SDK/bin/validator"
     exec "$@"
+    ;;
+  runner)
+    # The runner writes its configuration, logs and _work beside itself.
+    [[ -f "$RUNNER/.installed" ]] || { echo "ci/tools.sh: install actions-runner first" >&2; exit 2; }
+    [[ -n "${ACTIONS_RUNNER_INPUT_JITCONFIG:-}" ]] ||
+      { echo "ci/tools.sh: no just-in-time configuration (lend: [github-runner])" >&2; exit 2; }
+    dir=$(mktemp -d "${TMPDIR:-/tmp}/actions-runner.XXXXXX")
+    cp -a "$RUNNER/." "$dir"
+    exec "$dir/run.sh"
     ;;
   *) sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//' >&2; exit 2 ;;
 esac

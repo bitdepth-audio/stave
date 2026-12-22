@@ -1,0 +1,42 @@
+# One GitHub Actions job of bitdepth-audio/stave on a ctrl machine: the
+# `github-runner` queue of the bitdepth-audio project. ctrl enters each job
+# GitHub has queued whose runs-on labels are all the queue's (its
+# `githubJobs`), one entry per job, and this pipeline runs GitHub's own
+# runner once for it (ctrl m-c7a0c205). Modelled on actions-runner-
+# controller's ephemeral just-in-time runners: GitHub stays the orchestrator
+# (checks, required statuses, secrets, the merge queue); ctrl places,
+# isolates and removes the machine.
+#
+# The step is lent a just-in-time runner configuration minted for it alone
+# (`lend: [github-runner]`, through the project's `github-runner`
+# connection) and acts as nobody on ctrl: no API token, no checkout, no
+# cache seed, the internet only. Any workflow, a fork's included, may run
+# here, so nothing in it is trusted. The instance is the entry's own and is
+# removed after it; the runner takes one job and exits.
+#
+# To run a job here, ask for the queue's labels:
+#
+#   runs-on: [self-hosted, linux, x64, ctrl]
+instances:
+  runner:
+    kind: container
+    # ci/tools.sh's pinned actions/runner is baked into it (ci/image/).
+    image: {image: "ctrl:image/stave-ci", channel: stable}
+    # As ci/work.yaml's worker: the Linux jobs of ci.yml fit in it.
+    resources:
+      requests: {cpuMillis: 1000, memoryBytes: 4294967296, diskBytes: 17179869184}
+      limits: {cpuMillis: 4000, memoryBytes: 4294967296, diskBytes: 17179869184, processes: 10000}
+    priority: batch
+    isolation: {idmap: isolated, nesting: false, privileged: false}
+    # A concurrent queue's entries never share the image's cache.
+    caches: none
+steps:
+  job:
+    instance: runner
+    run:
+      lend: [github-runner]
+      env: {CI_TOOLS: /tmp/ci-tools}
+      program: {program: command, argv: [ctrl-session-helper, helper, lend, github-runner, --, bash, /opt/stave-ci/ci/tools.sh, runner]}
+      # GitHub's timeout-minutes bounds the job; this bounds a runner whose
+      # job never comes (another runner took it, or it was cancelled).
+      limits: {durationSecs: 7200}
