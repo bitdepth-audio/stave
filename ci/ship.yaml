@@ -17,11 +17,12 @@
 #
 # The Apple credentials (keychain.sh names them) reach only the `ship`
 # step, lent from the owner's ctrl secrets as the `code-signing` role for
-# that one command. The owner stores them through the page
-# ci/ship/credentials-page.json (`ctrl apply -f` it; a work run may not
-# open a page that takes secrets). ctrl has no such role yet (ctrl.work,
-# asked from m-b1a0c102): until it does, ctrl refuses this file, and the
-# owner's Mac ships with scripts/ship/sign-and-notarize.sh by hand.
+# that one command, from the connection the project file names for
+# `code-signing` (docs/shipping.md, "The code-signing connection"). The
+# owner stores them through the page ci/ship/credentials-page.json
+# (`ctrl apply -f` it; a work run may not open a page that takes
+# secrets). Until they are stored the lend is refused, and the owner's
+# Mac ships with scripts/ship/sign-and-notarize.sh by hand.
 instances:
   bitdepth-ship-1:
     kind: vm
