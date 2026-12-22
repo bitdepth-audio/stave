@@ -6,7 +6,7 @@ Bloom is in early access: builds come from main and update inside the app. This 
 - The audio device opening on its own thread shows as "opening", not as an error, and a device that fails or disappears says which (47cc8edb).
 
 2026-12-18
-- Group tracks: Track › Group Tracks (⌘G) and Ungroup Tracks (⌘⇧G), multi-select with ⇧-click and ⌘-click, groups that fold away in the arrangement and the mixer (cea3c523), with solo, mute, delay compensation and renders through the group (7f6d2eea), and the same over the HTTP API, bloom-mcp and the Scripts API (437a3c98).
+- Group tracks: Track › Group Tracks (⌘G) and Ungroup Tracks (⌘⇧G), multi-select with ⇧-click and ⌘-click, groups that fold away in the arrangement and the mixer (cea3c523), with solo, mute, delay compensation and exports through the group (7f6d2eea), and the same over the HTTP API, bloom-mcp and the Scripts API (437a3c98).
 - A sandboxed JavaScript Scripts API and a localhost HTTP API gateway (20991281).
 - Plugin editors no longer starve Bloom's own window of redraws (ae44d941).
 - Sideways scrolling and clipped panels fixed in Devices, Effects and the Mixer (8049428e).
