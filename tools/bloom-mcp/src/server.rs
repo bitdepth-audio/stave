@@ -16,7 +16,7 @@ pub const VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024
 pub const INSTRUCTIONS: &str = "Bloom is Bitdepth's DAW for macOS. These tools build, arrange, mix and render a Bloom project. \
 Start with bloom_status (it starts a headless Bloom if none is open), then new_project with a dir. \
 Times are in beats (quarter notes) from the song start: beat 0 is bar 1, and in 4/4 bar N starts at beat 4*(N-1). \
-Set the tempo before adding clips. A MIDI track needs an instrument plugin as its first plugin (add_plugin; DLSMusicDevice, Apple's General MIDI synth, is always there). \
+For chords, bass and drums use sketch first: a few lines of shorthand, one call. Set the tempo before adding clips. A MIDI track needs an instrument plugin as its first plugin (add_plugin; DLSMusicDevice, Apple's General MIDI synth, is always there). \
 Note names use C3 = MIDI 60 (middle C). Tools return ids (track, clip, plugin uid) that later calls take; get_state and describe_arrangement show everything. \
 render writes WAV files offline and reports loudness; save_project keeps the work.";
 

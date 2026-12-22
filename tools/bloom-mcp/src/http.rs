@@ -16,6 +16,8 @@ const ANSWER: Duration = Duration::from_secs(30 * 60);
 pub struct Reply {
     pub status: u16,
     pub body: String,
+    /// Seconds to wait before asking again (`Retry-After`), when it is too busy.
+    pub retry_after: Option<u64>,
 }
 
 /// Why a request got no answer.
@@ -104,9 +106,15 @@ pub fn parse(raw: &[u8]) -> Result<Reply, String> {
                 head.lines().next().unwrap_or("")
             )
         })?;
+    let retry_after = head.lines().find_map(|l| {
+        let (k, v) = l.split_once(':')?;
+        k.eq_ignore_ascii_case("retry-after")
+            .then(|| v.trim().parse().ok())?
+    });
     Ok(Reply {
         status,
         body: body.to_string(),
+        retry_after,
     })
 }
 
@@ -135,6 +143,9 @@ mod tests {
         .unwrap();
         assert_eq!(r.status, 409);
         assert_eq!(r.body, "{\"error\":\"no\"}");
+        assert_eq!(r.retry_after, None);
+        let busy = parse(b"HTTP/1.1 429 Too Many Requests\r\nRetry-After: 2\r\n\r\n{}").unwrap();
+        assert_eq!(busy.retry_after, Some(2));
         assert!(parse(b"garbage").is_err());
     }
 }

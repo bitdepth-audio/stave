@@ -40,7 +40,7 @@ pub fn tools() -> Vec<Tool> {
     ]
 }
 
-fn list(b: &mut Bloom) -> Result<Vec<Value>, String> {
+pub(super) fn list(b: &mut Bloom) -> Result<Vec<Value>, String> {
     b.get("/api/plugins")?
         .as_array()
         .cloned()
@@ -170,6 +170,22 @@ pub fn resolve<'a>(
     }
 }
 
+/// What Bloom says if a plugin just added fails to load (they load on its
+/// main thread a moment later), when it said `before` until then.
+pub(super) fn load_error(b: &mut Bloom, before: &Value) -> Result<Option<String>, String> {
+    let began = Instant::now();
+    while began.elapsed() < Duration::from_millis(1500) {
+        std::thread::sleep(Duration::from_millis(150));
+        let s = b.state()?;
+        if s["error"] != *before {
+            if let Some(e) = s["error"].as_str().filter(|e| e.contains("plugin")) {
+                return Ok(Some(e.to_string()));
+            }
+        }
+    }
+    Ok(None)
+}
+
 fn add_plugin(b: &mut Bloom, a: &Value) -> Result<Value, String> {
     let state = b.state()?;
     let tid = track_id(&state, a, "track")?;
@@ -192,19 +208,11 @@ fn add_plugin(b: &mut Bloom, a: &Value) -> Result<Value, String> {
         .into_iter()
         .find(|u| !before.contains(u))
         .ok_or("Bloom did not add the plugin")?;
-    // Plugins load on Bloom's main thread a moment later; a failure shows as its message.
-    let began = Instant::now();
-    while began.elapsed() < Duration::from_millis(1500) {
-        std::thread::sleep(Duration::from_millis(150));
-        let s = b.state()?;
-        if s["error"] != message_before {
-            if let Some(e) = s["error"].as_str().filter(|e| e.contains("plugin")) {
-                return Err(format!(
-                    "{} was added (uid {uid}) but Bloom says: {e}. Remove it with remove_plugin.",
-                    p["name"].as_str().unwrap_or("")
-                ));
-            }
-        }
+    if let Some(e) = load_error(b, &message_before)? {
+        return Err(format!(
+            "{} was added (uid {uid}) but Bloom says: {e}. Remove it with remove_plugin.",
+            p["name"].as_str().unwrap_or("")
+        ));
     }
     let mut out = json!({ "plugin": uid, "name": p["name"], "id": id, "format": p["format"], "track": tid, "instrument": p["instrument"] });
     let instrument = p["instrument"].as_bool() == Some(true);

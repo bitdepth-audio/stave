@@ -144,12 +144,16 @@ fn new_project(b: &mut Bloom, a: &Value) -> Result<Value, String> {
     if let Some(d) = text(a, "dir")? {
         q.push(("dir", absolute(&d)?));
     }
-    Ok(opened(&b.post("/api/project/new", &q)?))
+    let state = b.post("/api/project/new", &q)?;
+    b.take_restart();
+    Ok(opened(&state))
 }
 
 fn open_project(b: &mut Bloom, a: &Value) -> Result<Value, String> {
     let dir = absolute(&need_text(a, "dir")?)?;
-    Ok(opened(&b.post("/api/project/open", &[("dir", dir)])?))
+    let state = b.post("/api/project/open", &[("dir", dir)])?;
+    b.take_restart();
+    Ok(opened(&state))
 }
 
 fn save_project(b: &mut Bloom, a: &Value) -> Result<Value, String> {

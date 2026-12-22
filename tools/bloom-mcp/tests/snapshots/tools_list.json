@@ -881,6 +881,39 @@
       "idempotentHint": false,
       "openWorldHint": false,
       "readOnlyHint": false,
+      "title": "Sketch a song idea"
+    },
+    "description": "Build or change a multi-track idea from a few lines of shorthand, in one undo step; use this first for chords, bass and drums, and the single tools for fine detail. One line per part, 4/4, from the song's start:\ntempo 96\nKeys = Anvil\nKeys chords Am7 Fmaj7 Cmaj7 G7\nBass bass A1 F1 C2 G1\nDrums C1 X.....x.X.......\nDrums D1 ....X.......X...\nchords and bass take one entry per bar (- rests; CM7 is major, Cm7 minor). A drum line is a note and its steps: 16 per bar (or 8 in all for one bar of eighths), X loud, x soft, . rest. Name = Plugin adds an instrument if the track has none (without one it is silent). Quote a name with spaces. Patterns do not repeat by themselves: write every bar. To change a part, send only that track again, with all of its lines: other tracks are left alone. A clip edited since, or one sketch did not make, is never overwritten unless replace is true.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "render": {
+          "description": "Also render the song to a WAV and report its loudness (default false).",
+          "type": "boolean"
+        },
+        "replace": {
+          "description": "Overwrite clips that were edited by hand or not made by sketch (default false). Ask the user first.",
+          "type": "boolean"
+        },
+        "text": {
+          "description": "The sketch, one line per part.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "type": "object"
+    },
+    "name": "sketch",
+    "title": "Sketch a song idea"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
       "title": "Add MIDI clip"
     },
     "description": "Make a MIDI clip on a MIDI track and return its id. It starts at start_beat (song beats) and lasts length_beats; notes are placed from the clip's start. A clip over existing clips on the track replaces the overlapped parts. The track needs an instrument plugin (add_plugin) to make sound. Example, a C major chord for one 4/4 bar: notes [{beat:0,length:4,note:\"C3\"},{beat:0,length:4,note:\"E3\"},{beat:0,length:4,note:\"G3\"}].",

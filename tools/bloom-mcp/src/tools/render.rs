@@ -66,7 +66,7 @@ fn post_rendering(b: &mut Bloom, path: &str, q: &[(&str, String)]) -> Result<Val
     }
 }
 
-fn render(b: &mut Bloom, a: &Value) -> Result<Value, String> {
+pub(super) fn render(b: &mut Bloom, a: &Value) -> Result<Value, String> {
     let range = match text(a, "range")?.as_deref() {
         None | Some("song") => "song".to_string(),
         Some("loop") => "loop".to_string(),
