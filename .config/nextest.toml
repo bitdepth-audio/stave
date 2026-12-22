@@ -19,6 +19,14 @@ slow-timeout = { period = "60s" }
 fail-fast = false
 slow-timeout = { period = "60s", terminate-after = 5 }
 
+# The tests that host Tilt build it in a target directory of their own
+# (crates/bitdepth-editor/tests/support/tilt.rs). Warm, that is seconds;
+# cold, on a gate busy with its other steps, it took past 2 min
+# (land-fe9754ff, land-bc1ac761). Their binaries are killed after 6 min.
+[[profile.ci.overrides]]
+filter = 'binary_id(bitdepth-daw::headless) | binary_id(bitdepth-daw::editor_windows) | binary_id(bitdepth-editor::embed_windows)'
+slow-timeout = { period = "30s", terminate-after = 12 }
+
 # The X11 shell's window tests move the one pointer (XTEST): one at a
 # time (ledger X).
 [test-groups]
