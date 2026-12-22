@@ -16,6 +16,10 @@ use std::sync::OnceLock;
 /// shared directory would overwrite the test run's `libstave` in place:
 /// the doctests that `cargo test` runs next (stave-test's, which use
 /// Tilt) would then fail to link Tilt against their `stave`.
+///
+/// The directory is `CARGO_TARGET_TMPDIR/tilt`, or `STAVE_TILT_TARGET_DIR`
+/// when nextest's `build-tilt` setup script (scripts/build-tilt.sh) has
+/// built Tilt there already, so this finds it up to date.
 pub fn library() -> PathBuf {
     static LIBRARY: OnceLock<PathBuf> = OnceLock::new();
     LIBRARY.get_or_init(build).clone()
@@ -33,7 +37,10 @@ fn build() -> PathBuf {
             "stave-tilt-vst3",
         ])
         .arg("--target-dir")
-        .arg(Path::new(env!("CARGO_TARGET_TMPDIR")).join("tilt"))
+        .arg(match std::env::var_os("STAVE_TILT_TARGET_DIR") {
+            Some(dir) => PathBuf::from(dir),
+            None => Path::new(env!("CARGO_TARGET_TMPDIR")).join("tilt"),
+        })
         .arg("--message-format=json-render-diagnostics")
         .stderr(Stdio::inherit())
         .output()
