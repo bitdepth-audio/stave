@@ -136,10 +136,34 @@ each ticket travels with the file a buyer gets:
 `ci/ship.yaml` runs it on a macOS VM on the mini. The Apple credentials
 are the owner's ctrl secrets, lent to that one step: a Developer ID
 Application .p12, a Developer ID Installer .p12 and an App Store Connect
-API key (`keychain.sh` names the variables). The pipeline waits until
-ctrl can lend them. Until then the owner ships from their own Mac with
-`scripts/ship/sign-and-notarize.sh` (its notarytool profile
-`bloom-notary`), and runs `scripts/ship/audit.sh` on the result.
+API key (`keychain.sh` names the variables). Until they are stored the
+owner ships from their own Mac with `scripts/ship/sign-and-notarize.sh`
+(its notarytool profile `bloom-notary`), and runs
+`scripts/ship/audit.sh` on the result.
+
+### The code-signing connection
+
+ctrl lends the credentials as the `code-signing` role (ctrl.work
+m-a02c0cdc): all seven variables or none, each value masked in the
+step's output. They live on one connection, which bitdepth-audio's
+project file declares and names for `code-signing`:
+
+- dependency `apple-developer-id`: driver `apple-developer-id`, role
+  `code-signing`, endpoint `https://appstoreconnect.apple.com`,
+  provider `ctrl:provider/apple`.
+- connection `bitdepth-audio-code-signing` under it: auth
+  `{shape: none}`, `uses: [code-signing]`, `expiryWarningSecs: 2592000`,
+  params `notary-api-key-id` and `notary-api-issuer` (the App Store
+  Connect key's ids, public; lent as `NOTARY_API_KEY_ID` and
+  `NOTARY_API_ISSUER`).
+- project `connections`: `code-signing: ctrl:connection/bitdepth-audio-code-signing`.
+
+Then the owner applies `ci/ship/credentials-page.json` (`ctrl apply -f`;
+a work run may not open a page that takes secrets) and answers it. Each
+of its five secrets names its slot (`MACOS_CERTIFICATE_P12_BASE64`,
+`MACOS_CERTIFICATE_PASSWORD`, `MACOS_INSTALLER_P12_BASE64`,
+`MACOS_INSTALLER_PASSWORD`, `NOTARY_API_KEY_P8_BASE64`), so the one
+answer fills the connection.
 
 Staple before running `appcast.sh`. Stapling changes the DMG's bytes,
 and the appcast's SHA-256 must be of the final file.

@@ -9,7 +9,9 @@ is ci/ship.yaml's to run (bitdepth-audio.work m-b1a0c102).
 """
 from pathlib import Path
 import base64
+import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -114,6 +116,24 @@ class Keychain(unittest.TestCase):
         p = self.keychain('delete', {})
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertIn(f'security delete-keychain {self.work}/ship-signing.keychain-db', self.log.read_text())
+
+
+class CredentialsPage(unittest.TestCase):
+    # ctrl lends the code-signing connection's named secrets plus its two
+    # params (NOTARY_API_KEY_ID, NOTARY_API_ISSUER) as keychain.sh's
+    # variables, all or none, so the page must fill every secret slot of
+    # one connection (ctrl.work m-a02c0cdc).
+    def test_every_secret_fills_one_slot_keychain_reads(self):
+        page = json.loads((ROOT / 'ci' / 'ship' / 'credentials-page.json').read_text())
+        secrets = [c for c in page['spec']['body'] if c['type'] == 'secret']
+        loop = re.search(r'for v in (.*?); do', (SHIP / 'keychain.sh').read_text(), re.S).group(1)
+        read = set(loop.replace('\\', ' ').split())
+        params = {'NOTARY_API_KEY_ID', 'NOTARY_API_ISSUER'}
+        self.assertEqual(read, set(SECRETS))
+        self.assertEqual(sorted(c['credential']['name'] for c in secrets), sorted(read - params))
+        self.assertEqual({c['credential']['connection'] for c in secrets},
+                         {'ctrl:connection/bitdepth-audio-code-signing'})
+        self.assertTrue(all(c['required'] and c['credential']['expiryWarningSecs'] > 0 for c in secrets))
 
 
 class Installer(unittest.TestCase):
