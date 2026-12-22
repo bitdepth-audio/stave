@@ -1,3 +1,6 @@
+# Setup scripts (`build-tilt` below) are still experimental in nextest.
+experimental = ["setup-scripts"]
+
 [profile.default]
 # A test past 30 s is reported; one past 2 min has hung and is killed.
 slow-timeout = { period = "30s", terminate-after = 4 }
@@ -5,6 +8,22 @@ slow-timeout = { period = "30s", terminate-after = 4 }
 [profile.ci]
 fail-fast = false
 slow-timeout = { period = "30s", terminate-after = 4 }
+
+# Bloom's headless tests host Tilt, which cold takes most of a test's
+# 2 min to build: it is built first, outside any test's time
+# (scripts/build-tilt.sh). The candidate's own checkout carries this, so
+# it holds whatever ci/land.yaml main's gate runs.
+[scripts.setup.build-tilt]
+command = { command-line = "scripts/build-tilt.sh", relative-to = "workspace-root" }
+slow-timeout = { period = "60s", terminate-after = 15 }
+
+[[profile.default.scripts]]
+filter = 'binary_id(bitdepth-daw::headless)'
+setup = 'build-tilt'
+
+[[profile.ci.scripts]]
+filter = 'binary_id(bitdepth-daw::headless)'
+setup = 'build-tilt'
 
 # T1 of the characterisation matrix (main-postmerge.yml's partitions): a
 # circuit's whole grid takes minutes, so a test past a minute is reported
