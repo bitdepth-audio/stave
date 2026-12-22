@@ -6,9 +6,11 @@
 #   ctrl queue add bitdepth-audio/work main
 #
 # ctrl assigns the entry the most urgent unowned thread (CTRL_WORK_THREAD).
-# The agent works in a checkout of main, commits on a branch and names it
-# (`branch=<name>`, and `land=yes` when it should land, in the file
-# CTRL_OUTPUT names); AGENTS.md ("Taking work") is its brief. Then `publish`
+# The agent works in a checkout of main, commits on a branch named for the
+# thread and names it (`branch=work/<thread id>`, and `land=yes` when it
+# should land, in the file CTRL_OUTPUT names); AGENTS.md ("Taking work") is
+# its brief. ctrl links a `work/<thread id>` landing to its thread
+# (`published_work`), so the landing's failures return there. Then `publish`
 # pushes the branch, `checks` must pass on it, and only then is the commit
 # queued for the landing gate (ci/land.yaml), which stays the authority.
 # Modelled on cmdctrl-run/ctrl ci/work.yaml.
@@ -93,7 +95,10 @@ steps:
           main with evidence on the thread. Use CTRL_OUTPUT to publish and
           to ask for landing (branch/land for stave, plugins_branch/plugins_land
           for stave-plugins at /src/stave-plugins, web_branch/web_land for
-          bitdepth.audio at /src/web).
+          bitdepth.audio at /src/web). Every branch is named for the thread:
+          branch=work/<CTRL_WORK_THREAD id>, plugins_branch=work/<CTRL_WORK_THREAD id>
+          and web_branch=work/<CTRL_WORK_THREAD id>, the id being the part after
+          `ctrl:message/` (work/m-1a2b3c4d for ctrl:message/m-1a2b3c4d).
       limits: {durationSecs: 14400}
   publish:
     instance: worker

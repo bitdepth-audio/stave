@@ -32,9 +32,14 @@ A thread states an outcome and a "done when". Own it through landing on
   bitdepth-audio/stave-plugins (the instruments and effects) is at
   `/src/stave-plugins`; bitdepth-audio/bitdepth.audio (the website, GitHub
   Pages) is at `/src/web`, gated by `python3 _build/verify_site.py`.
-- **Landing.** Commit on a branch, write `branch=<name>` and `land=yes` to
-  the file `CTRL_OUTPUT` names (`plugins_branch=` and `plugins_land=yes`
-  for stave-plugins, `web_branch=` and `web_land=yes` for bitdepth.audio).
+- **Landing.** Commit on a branch named `work/<CTRL_WORK_THREAD id>` (the
+  id after `ctrl:message/`, e.g. `work/m-1a2b3c4d`) in every repository,
+  write `branch=work/<CTRL_WORK_THREAD id>` and `land=yes` to the file
+  `CTRL_OUTPUT` names (`plugins_branch=` and `plugins_land=yes` for
+  stave-plugins, `web_branch=` and `web_land=yes` for bitdepth.audio).
+  The name is how ctrl ties the landing to the thread, so its failures
+  return there. The gate merges the commit onto main as it is then; a
+  conflict comes back to the thread.
   The checks step and then the gate
   (`ci/land.yaml`) decide; a red result comes back to the thread.
 - **Evidence.** Reply with what changed, the test that proves it, and the

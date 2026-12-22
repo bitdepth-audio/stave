@@ -1,4 +1,5 @@
-# Landing bitdepth-audio/stave: what a commit must pass on Linux, then main
+# Landing bitdepth-audio/stave: an entry merged onto main as it is now (the
+# entry itself when it is on main), what that must pass on Linux, then main
 # fast-forwarded to it. A ctrl pipeline (the `land` queue of the
 # bitdepth-audio project, read from this file as it is on main):
 #
@@ -35,19 +36,38 @@ steps:
   checkout:
     instance: stave-gate-1
     run:
-      program: {program: command, argv: [git, -C, /src/stave, log, "-1", --oneline]}
+      program:
+        program: command
+        argv:
+          - sh
+          - -eu
+          - -c
+          - |
+            # The entry onto main as it is now, so an entry main moved past
+            # while it waited is replayed by ctrl, not refused by `land`
+            # (m-cca8a75d). An entry on main stays itself (--ff); one that
+            # conflicts fails here, before anything is built. As ctrl's
+            # ci/land.yaml checkout, its single-candidate path.
+            entry=$(git rev-parse --verify HEAD)
+            main=$(git rev-parse --verify refs/remotes/origin/main)
+            git switch --quiet --detach "$main"
+            if ! git -c core.hooksPath=/dev/null -c user.name='bitdepth-audio land' \
+              -c user.email=land@bitdepth-audio.invalid \
+              merge --ff --no-edit --no-gpg-sign "$entry"; then
+              git diff --name-only --diff-filter=U >&2
+              printf '%s conflicts with main (%s): merge main into the branch and land the new commit\n' \
+                "$entry" "$main" >&2
+              exit 1
+            fi
+            printf 'commit=%s\n' "$(git rev-parse --verify HEAD)" >> "$CTRL_OUTPUT"
+            git log -1 --oneline
       source: {repository: bitdepth-audio/stave, rev: main, path: /src/stave}
-  # A commit main has left can never land (`land` only fast-forwards): it
-  # fails here in seconds, and `tools`, so every build, waits for this.
-  fast-forward:
-    instance: stave-gate-1
-    needs: [checkout]
-    run: {program: {program: command, argv: [scripts/check-fast-forward.sh]}, workdir: /src/stave}
+      workdir: /src/stave
   # rust-toolchain.toml's toolchain, the MSRV's and the rest, pinned in ci/tools.sh; every
   # cargo step runs through `ci/tools.sh run`, never the image's own Rust.
   tools:
     instance: stave-gate-1
-    needs: [checkout, fast-forward]
+    needs: [checkout]
     run:
       program: {program: command, argv: [bash, ci/tools.sh, install, alsa, cargo-deny, cargo-machete, rust, rust-msrv, cmake]}
       workdir: /src/stave
@@ -253,11 +273,11 @@ steps:
 
   land:
     instance: stave-gate-1
-    needs: [fast-forward, file-sizes, view-bindings, plugin-rules, vocabulary, purity, golden-sizes, compat, offload-events, kani-list, script-tests, local-leaks, machine-paths, offload-reap, deps, portable, loom, plugins, msrv, linux-test, linux-doctest, linux-clippy-standalone, linux-rustdoc, exports, host-opens-bundle]
+    needs: [checkout, file-sizes, view-bindings, plugin-rules, vocabulary, purity, golden-sizes, compat, offload-events, kani-list, script-tests, local-leaks, machine-paths, offload-reap, deps, portable, loom, plugins, msrv, linux-test, linux-doctest, linux-clippy-standalone, linux-rustdoc, exports, host-opens-bundle]
     run:
       program:
         program: land
         repository: bitdepth-audio/stave
         path: /src/stave
-        # Set by --rev.
-        commit: "0000000000000000000000000000000000000000"
+        # The entry, merged onto main by `checkout`.
+        commit: "$(steps.checkout.outputs.commit)"
