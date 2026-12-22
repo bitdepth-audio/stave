@@ -19,7 +19,9 @@
 #   6. pkg       Bitdepth-Plugins-<version>.pkg (plugins-pkg.sh), notarized,
 #                stapled
 #   7. audit     audit.sh over the DMG and the pkg, and every bundle in
-#                them: <out>/audit.md and audit.json
+#                them: <out>/audit.md and audit.json (commit a passing
+#                audit.json as docs/ship/signing-audit.json; site-facts.py
+#                reads it)
 #
 # Only when the audit passes are the DMG and the pkg copied to <out>, so
 # nothing that a stranger's Mac would warn about leaves this step.

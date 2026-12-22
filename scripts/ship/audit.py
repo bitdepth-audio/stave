@@ -140,6 +140,9 @@ def mac_row(name, kind, sig, gate, stapled):
         "stapled": "yes" if stapled else "no",
         "pass": not problems,
         "problems": problems,
+        "facts": {"signed": sig["signed"] and not sig.get("adhoc") and (sig.get("authority") or "").startswith("Developer ID"),
+                  "notarized": gate["accepted"] and gate["source"] == "Notarized Developer ID",
+                  "stapled": stapled},
     }
 
 
@@ -156,6 +159,20 @@ def table(rows):
         verdict = {True: "pass", False: "**fail**: " + "; ".join(r["problems"]), None: "; ".join(r["problems"]) or "-"}[r["pass"]]
         out.append(f"| {r['artifact']} | {r['platform']} | {r['signature']} | {r['gatekeeper']} | {r['stapled']} | {verdict} |")
     return "\n".join(out) + "\n"
+
+
+def evidence(rows):
+    """The rows as docs/ship/signing-audit.json, which scripts/site-facts.py
+    reads: bitdepth.audio says "notarized" only when every macOS item here
+    is signed, notarized and stapled."""
+    out = []
+    for r in rows:
+        facts = r.get("facts") or {}
+        out.append({"name": r["artifact"], "os": r["platform"].lower(),
+                    "signed": facts.get("signed", r["signature"].startswith("signed")),
+                    "notarized": facts.get("notarized", False), "stapled": facts.get("stapled", False),
+                    "pass": r["pass"], "problems": r["problems"]})
+    return {"artifacts": out}
 
 
 def failed(rows):
@@ -260,7 +277,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("artifacts", nargs="+")
     ap.add_argument("--md", help="write the markdown table here")
-    ap.add_argument("--json", help="write the rows as JSON here")
+    ap.add_argument("--json", help="write docs/ship/signing-audit.json's shape here")
     args = ap.parse_args(argv)
     rows = [r for a in args.artifacts for r in collect(a)]
     md = table(rows)
@@ -270,7 +287,7 @@ def main(argv=None):
             f.write(md)
     if args.json:
         with open(args.json, "w") as f:
-            json.dump(rows, f, indent=1)
+            json.dump(evidence(rows), f, indent=1)
     bad = failed(rows)
     if bad:
         print(f"\n{len(bad)} macOS item(s) fail: a stranger's Mac warns or refuses them", file=sys.stderr)

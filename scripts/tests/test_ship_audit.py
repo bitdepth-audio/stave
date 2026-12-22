@@ -209,5 +209,38 @@ class Report(unittest.TestCase):
         self.assertTrue(all(r['platform'] == 'Windows' and r['pass'] is None for r in rows))
 
 
+class Evidence(unittest.TestCase):
+    """--json is docs/ship/signing-audit.json, which the site's /trust/ page
+    reads through scripts/site-facts.py (m-ddf3533d)."""
+
+    def signing(self, rows):
+        spec = importlib.util.spec_from_file_location('site_facts', ROOT / 'scripts' / 'site-facts.py')
+        site_facts = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(site_facts)
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / 'docs' / 'ship').mkdir(parents=True)
+            workflow = Path(d) / '.github' / 'workflows'
+            workflow.mkdir(parents=True)
+            (workflow / 'bloom-dist.yml').write_text('STAVE_WIN_SIGN_CERT\n')
+            (Path(d) / 'docs' / 'ship' / 'signing-audit.json').write_text(audit.json.dumps(audit.evidence(rows)))
+            site_facts.pin = lambda *a, **k: 'pinned'
+            return site_facts.signing(d)[0]
+
+    def test_json_is_what_site_facts_reads(self):
+        app = row('code', APP_NOTARIZED, SPCTL_NOTARIZED, STAPLED)
+        dmg = row('dmg', DMG_SIGNED, SPCTL_UNNOTARIZED, NOT_STAPLED, spctl_status=3, stapler_status=65)
+        win = audit.other_row('Bloom.zip → Bloom.exe', 'Windows', 'unsigned')
+        self.assertEqual(audit.evidence([app])['artifacts'][0],
+                         {'name': 'x', 'os': 'macos', 'signed': True, 'notarized': True, 'stapled': True,
+                          'pass': True, 'problems': []})
+        self.assertEqual(self.signing([app, dmg, win])['status'], 'coming', 'an unnotarized DMG keeps the claim back')
+        self.assertEqual(self.signing([app, win])['status'], 'shipped')
+
+    def test_unchecked_mac_file_is_not_evidence(self):
+        r = audit.other_row('Bloom.dmg', 'macOS', 'not checked', ['not checked: needs a Mac'])
+        r['pass'] = False
+        self.assertEqual(audit.evidence([r])['artifacts'][0]['signed'], False)
+
+
 if __name__ == '__main__':
     unittest.main()

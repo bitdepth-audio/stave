@@ -157,6 +157,11 @@ accepted by spctl as "Notarized Developer ID", and stapled. The exit
 status is 1 when any macOS item fails. `ci/ship.yaml` hands over only
 files that pass.
 
+`--json` writes the audit in the shape `scripts/site-facts.py` reads.
+Commit a passing ship run's `audit.json` as `docs/ship/signing-audit.json`:
+until that file exists and every macOS item in it is signed, notarized
+and stapled, bitdepth.audio's /trust/ page says macOS signing is coming.
+
 Pages (bitdepth.audio, llms.txt, the READMEs) claim no more than the
 latest audit shows. As of 2026-12-22 no release has been audited:
 
