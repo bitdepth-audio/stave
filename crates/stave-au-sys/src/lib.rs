@@ -175,6 +175,8 @@ pub const kMusicDeviceProperty_InstrumentCount: AudioUnitPropertyID = 1000;
 
 /// The first property id Apple leaves to an Audio Unit's own use.
 pub const kAudioUnitProperty_FirstPrivate: AudioUnitPropertyID = 64000;
+/// Stave's versioned controller description (`controls::encode`).
+pub const kAudioUnitProperty_StaveControls: AudioUnitPropertyID = kAudioUnitProperty_FirstPrivate;
 
 /// `kAudioUnitRenderAction_*` (the action flags of the audio callback).
 pub const kAudioUnitRenderAction_PreRender: u32 = 1 << 2;

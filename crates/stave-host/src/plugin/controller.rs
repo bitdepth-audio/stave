@@ -8,14 +8,20 @@
 //! `ProcessData.inputParameterChanges`; every write is therefore also
 //! queued for the next `process` call.
 
+use std::ffi::c_void;
+use std::ptr;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 
 use crossbeam_queue::ArrayQueue;
-use stave_vst3_sys::{IEditControllerVtbl, ParamId, ParamValue, ParameterInfo, K_RESULT_OK};
+use stave_vst3_sys::{
+    IEditControllerVtbl, IStaveControlsVtbl, ParamId, ParamValue, ParameterInfo,
+    IID_ISTAVE_CONTROLS, K_NO_INTERFACE, K_RESULT_OK,
+};
 
 use super::com::{utf16_z, Com, Initialized};
 use crate::param::{find, Param, ParamError, ParamFlags};
+use stave_core::controls::Controls;
 
 // ParameterInfo::flags (VST3 ivsteditcontroller.h).
 const CAN_AUTOMATE: i32 = 1 << 0;
@@ -90,6 +96,7 @@ impl Controller {
             edits: Edits::new(n * 4),
             alive: Arc::new(AtomicBool::new(true)),
             inventory: Arc::new(Vec::new()),
+            controls: read_controls(obj.vtbl(), obj.as_ptr()),
         };
         handle.inventory = Arc::new(handle.params());
         Self { obj, handle }
@@ -117,6 +124,49 @@ impl Controller {
     }
 }
 
+fn read_controls(
+    controller_vtbl: &IEditControllerVtbl,
+    controller: *mut stave_vst3_sys::FUnknown,
+) -> Result<Option<Controls>, String> {
+    let mut raw = ptr::null_mut::<c_void>();
+    // SAFETY: `controller` is a live VST3 edit controller and `raw` is a
+    // writable COM out-pointer.
+    let status =
+        unsafe { (controller_vtbl.query_interface)(controller, &IID_ISTAVE_CONTROLS, &mut raw) };
+    if status == K_NO_INTERFACE {
+        return Ok(None);
+    }
+    if status != K_RESULT_OK || raw.is_null() {
+        return Err(format!("IStaveControls query failed with {status}"));
+    }
+    // SAFETY: QueryInterface returned the interface under its declared IID.
+    let iface = unsafe { &*raw.cast::<stave_vst3_sys::FUnknown>() };
+    // SAFETY: same returned pointer; its first word is the custom vtable.
+    let vtbl = unsafe { &*iface.vtbl.cast::<IStaveControlsVtbl>() };
+    let result = (|| {
+        // SAFETY: a live interface and the buffer contract permit null/0
+        // for the required size, then `len` writable bytes for the copy.
+        let len = unsafe { (vtbl.get)(raw.cast(), ptr::null_mut(), 0) } as usize;
+        if len == 0 {
+            return Err("IStaveControls returned an empty payload".to_owned());
+        }
+        let mut bytes = vec![0; len];
+        // SAFETY: `bytes` provides exactly `len` writable bytes.
+        let copied = unsafe { (vtbl.get)(raw.cast(), bytes.as_mut_ptr(), len as u32) } as usize;
+        if copied != len {
+            return Err(format!(
+                "IStaveControls size changed from {len} to {copied}"
+            ));
+        }
+        stave_core::controls::decode(&bytes)
+            .map(Some)
+            .map_err(|error| format!("invalid IStaveControls payload: {error:?}"))
+    })();
+    // SAFETY: balance the successful QueryInterface reference on all paths.
+    unsafe { (vtbl.release)(raw.cast()) };
+    result
+}
+
 /// A non-owning view of a live controller, for UIs that outlive one
 /// plugin instance (stave-play reloads plugins). Every call is a no-op
 /// once the plugin is torn down. Use it from the thread that tears the
@@ -131,9 +181,18 @@ pub struct ControllerHandle {
     /// Ids, names and flags as of load (the inventory is static; only
     /// values move) — name lookups without re-walking the controller.
     inventory: Arc<Vec<Param>>,
+    controls: Result<Option<Controls>, String>,
 }
 
 impl ControllerHandle {
+    /// The plugin-declared controller pages and macros, if available.
+    /// A malformed declaration is an error and is never silently ignored.
+    pub fn controls(&self) -> Result<Option<&Controls>, &str> {
+        self.controls
+            .as_ref()
+            .map(|controls| controls.as_ref())
+            .map_err(String::as_str)
+    }
     pub fn is_alive(&self) -> bool {
         self.alive.load(Ordering::Acquire)
     }

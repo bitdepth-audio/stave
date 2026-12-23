@@ -17,6 +17,7 @@ use std::vec::Vec;
 
 use stave_telemetry::{Event, TapId, Telemetry, CAPTURE_LEN};
 
+use crate::controls::Controls;
 use crate::params::{AnyParam, ParamId, Params};
 use crate::preset::Preset;
 use crate::units::Normalized;
@@ -25,6 +26,10 @@ use crate::units::Normalized;
 /// NORMALIZED (0–1 in the parameter's own taper); an edit is a gesture,
 /// `begin`, any number of `set`s, `end`.
 pub trait Controller {
+    /// The plugin-declared controller pages and macros, when available.
+    fn controls(&self) -> Option<&Controls> {
+        None
+    }
     /// The parameter `id`, for its value, format and steps.
     fn param(&self, id: ParamId) -> Option<&dyn AnyParam>;
     /// Open an edit gesture on `id` (the host's automation bracket).
@@ -98,6 +103,7 @@ pub struct PluginController {
     table: Arc<dyn Params>,
     telemetry: Arc<Telemetry>,
     presets: Arc<[Preset]>,
+    controls: Arc<Controls>,
     current: Cell<Option<usize>>,
     sink: Box<dyn GestureSink>,
 }
@@ -109,10 +115,29 @@ impl PluginController {
         presets: Arc<[Preset]>,
         sink: Box<dyn GestureSink>,
     ) -> Self {
+        Self::new_with_controls(
+            table,
+            telemetry,
+            presets,
+            Arc::new(Controls::default()),
+            sink,
+        )
+    }
+
+    /// Construct a face controller with the plugin's prevalidated control
+    /// declaration.
+    pub fn new_with_controls(
+        table: Arc<dyn Params>,
+        telemetry: Arc<Telemetry>,
+        presets: Arc<[Preset]>,
+        controls: Arc<Controls>,
+        sink: Box<dyn GestureSink>,
+    ) -> Self {
         PluginController {
             table,
             telemetry,
             presets,
+            controls,
             current: Cell::new(None),
             sink,
         }
@@ -140,6 +165,9 @@ impl PluginController {
 }
 
 impl Controller for PluginController {
+    fn controls(&self) -> Option<&Controls> {
+        Some(&self.controls)
+    }
     fn param(&self, id: ParamId) -> Option<&dyn AnyParam> {
         self.table.by_id(id)
     }
@@ -319,5 +347,29 @@ mod tests {
         );
         assert_eq!(check(&trace), vec![]);
         assert_eq!(quiescent(&trace), Ok(()));
+    }
+
+    #[test]
+    fn editor_controller_exposes_the_plugin_control_declaration() {
+        let controls = Arc::new(Controls {
+            pages: vec![crate::controls::ControlPage {
+                name: "Main".into(),
+                slots: [Some(ParamId(7)), None, None, None, None, None, None, None],
+            }],
+            ..Controls::default()
+        });
+        let table: Arc<dyn Params> = Arc::new(Drive(FloatParam::new(
+            ParamId(7),
+            "Drive",
+            Range::linear(-12.0, 12.0),
+        )));
+        let c = PluginController::new_with_controls(
+            table,
+            Telemetry::new(),
+            Arc::from(Vec::new()),
+            controls.clone(),
+            Box::new(Log::default()),
+        );
+        assert_eq!(c.controls(), Some(controls.as_ref()));
     }
 }

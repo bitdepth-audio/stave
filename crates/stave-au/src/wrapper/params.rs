@@ -229,10 +229,11 @@ pub(crate) unsafe extern "C" fn schedule_parameters<P: AuExport>(
 
 /// The controller a face of this instance edits through.
 pub(crate) fn controller_of<P: AuExport>(inst: &Instance<P>) -> PluginController {
-    PluginController::new(
+    PluginController::new_with_controls(
         inst.params.clone(),
         inst.telemetry.clone(),
         inst.presets.clone(),
+        inst.controls.clone(),
         Box::new(AuGestures {
             unit: inst.unit.clone(),
         }),

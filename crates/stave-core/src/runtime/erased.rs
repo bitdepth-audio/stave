@@ -8,6 +8,7 @@ use std::vec::Vec;
 
 use stave_telemetry::Telemetry;
 
+use crate::controls::Controls;
 use crate::environment::Environment;
 use crate::info::{Info, Layout};
 use crate::params::Params;
@@ -40,6 +41,11 @@ pub trait Erased: Send + Sized + 'static {
     /// Factory presets, one list shared by the wrapper and every face.
     fn presets(&self) -> Arc<[Preset]> {
         Arc::from(Vec::new())
+    }
+
+    /// Controller suggestions, constructed once off the audio thread.
+    fn controls(&self) -> Arc<Controls> {
+        Arc::new(Controls::default())
     }
 
     /// Before processing, and again when the conditions change. May

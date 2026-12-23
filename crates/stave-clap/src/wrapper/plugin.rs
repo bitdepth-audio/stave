@@ -157,6 +157,9 @@ pub(super) unsafe extern "C" fn plugin_get_extension<P: ClapExport>(
 }
 
 fn extension<P: ClapExport>(inst: &Instance<P>, requested: &CStr) -> *const c_void {
+    if requested == sys::CLAP_EXT_STAVE_CONTROLS {
+        return &inst.controls_vtable as *const _ as *const c_void;
+    }
     if requested == sys::CLAP_EXT_AUDIO_PORTS {
         return &inst.audio_ports_vtable as *const _ as *const c_void;
     }
@@ -191,4 +194,27 @@ fn extension<P: ClapExport>(inst: &Instance<P>, requested: &CStr) -> *const c_vo
         return &inst.note_ports_vtable as *const _ as *const c_void;
     }
     ptr::null()
+}
+
+pub(super) unsafe extern "C" fn plugin_stave_controls<P: ClapExport>(
+    plugin: *const sys::ClapPlugin,
+    buf: *mut u8,
+    cap: u32,
+) -> u32 {
+    // SAFETY: the extension follows the owning plugin's CLAP lifetime.
+    let inst = unsafe { Instance::<P>::from_plugin_ptr(plugin) };
+    ffi_entry::<P, _>(
+        || 0,
+        || {
+            let Ok(bytes) = stave_core::controls::encode(&inst.controls) else {
+                return 0;
+            };
+            if !buf.is_null() && cap as usize >= bytes.len() {
+                // SAFETY: the caller provided `cap` writable bytes per the
+                // extension contract, and the length was checked above.
+                unsafe { ptr::copy_nonoverlapping(bytes.as_ptr(), buf, bytes.len()) };
+            }
+            u32::try_from(bytes.len()).unwrap_or(0)
+        },
+    )
 }

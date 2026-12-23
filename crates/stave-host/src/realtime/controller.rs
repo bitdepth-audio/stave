@@ -2,6 +2,7 @@
 
 use crate::instance::StateError;
 use crate::param::position;
+use stave_core::controls::Controls;
 
 use super::{EditorOwner, Notices, ParamChange, ParamInfo};
 
@@ -92,17 +93,43 @@ pub trait ControlPort {
 pub struct Controller {
     name: String,
     params: Vec<ParamInfo>,
+    controls: Option<Controls>,
     port: Box<dyn ControlPort>,
 }
 
 impl Controller {
     pub fn new(name: String, params: Vec<ParamInfo>, port: Box<dyn ControlPort>) -> Self {
-        Self { name, params, port }
+        Self {
+            name,
+            params,
+            controls: None,
+            port,
+        }
+    }
+
+    /// Controller with a plugin-provided, already decoded declaration.
+    pub fn new_with_controls(
+        name: String,
+        params: Vec<ParamInfo>,
+        controls: Controls,
+        port: Box<dyn ControlPort>,
+    ) -> Self {
+        Self {
+            name,
+            params,
+            controls: Some(controls),
+            port,
+        }
     }
 
     /// What the plugin is called (as [`Opened::name`](crate::opened::Opened::name)).
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    /// The plugin's declared pages and macros, when it provides them.
+    pub fn controls(&self) -> Option<&Controls> {
+        self.controls.as_ref()
     }
 
     /// Every param, in index order.

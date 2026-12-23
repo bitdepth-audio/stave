@@ -92,6 +92,39 @@ pub(crate) fn midi_mapping_vtbl<P: Vst3Export>() -> *const IMidiMappingVtbl {
     const { &build_midi_mapping_vtbl::<P>() }
 }
 
+pub(crate) fn controls_vtbl<P: Vst3Export>() -> *const IStaveControlsVtbl {
+    const {
+        &IStaveControlsVtbl {
+            query_interface: shared_query_interface::<P>,
+            add_ref: shared_add_ref::<P>,
+            release: shared_release::<P>,
+            get: controls_get::<P>,
+        }
+    }
+}
+
+unsafe extern "C" fn controls_get<P: Vst3Export>(
+    this: *mut FUnknown,
+    buf: *mut u8,
+    cap: u32,
+) -> u32 {
+    // SAFETY: this is a live IStaveControls interface.
+    let inst = unsafe { parent_ref::<P>(this) };
+    ffi_entry::<P, _>(
+        || 0,
+        || {
+            let Ok(bytes) = stave_core::controls::encode(&inst.controls) else {
+                return 0;
+            };
+            if !buf.is_null() && cap as usize >= bytes.len() {
+                // SAFETY: the caller provided `cap` writable bytes.
+                unsafe { ptr::copy_nonoverlapping(bytes.as_ptr(), buf, bytes.len()) };
+            }
+            u32::try_from(bytes.len()).unwrap_or(0)
+        },
+    )
+}
+
 // ===========================================================================
 // Interface objects — one per VST3 interface, all sharing one backing Instance
 // ===========================================================================
@@ -111,6 +144,12 @@ pub struct ProcessorObj<P: Vst3Export> {
 #[repr(C)]
 pub struct ControllerObj<P: Vst3Export> {
     pub vtbl: *const IEditControllerVtbl,
+    pub parent: *mut Instance<P>,
+}
+
+#[repr(C)]
+pub(crate) struct ControlsObj<P: Vst3Export> {
+    pub vtbl: *const IStaveControlsVtbl,
     pub parent: *mut Instance<P>,
 }
 
@@ -172,6 +211,7 @@ pub struct Instance<P: Vst3Export> {
     pub unit_info: UnitInfoObj<P>,
     /// Stored by value for the same reason as `pcr_vtbl`.
     pub unit_info_vtbl: IUnitInfoVtbl,
+    pub(crate) controls_iface: ControlsObj<P>,
     /// The `IPlugView` vtable every `EditorBox` of this instance points
     /// at; by value for the same reason as `pcr_vtbl`. A view holds an
     /// instance reference, so this outlives every view using it.
@@ -186,6 +226,8 @@ pub struct Instance<P: Vst3Export> {
     /// Factory presets (one list, shared with every face), exposed as the
     /// program-change parameter and the root unit's program list.
     pub(crate) programs: crate::programs::Programs,
+    /// Controller pages/macros declared by the plugin at open.
+    pub(crate) controls: Arc<stave_core::controls::Controls>,
     /// Parameter groups as VST3 units (folders).
     pub(crate) units: crate::units::Units,
     /// An instrument's hidden MIDI-controller params (`IMidiMapping`),
@@ -382,6 +424,8 @@ pub(crate) unsafe extern "C" fn shared_query_interface<P: Vst3Export>(
             ptr::addr_of_mut!((*parent).pcr).cast()
         } else if iid == IID_IUNIT_INFO {
             ptr::addr_of_mut!((*parent).unit_info).cast()
+        } else if iid == IID_ISTAVE_CONTROLS {
+            ptr::addr_of_mut!((*parent).controls_iface).cast()
         } else if iid == IID_IMIDI_MAPPING && crate::wire_strings::plugin_is_instrument::<P>() {
             ptr::addr_of_mut!((*parent).midi_mapping).cast()
         } else if iid == IID_INOTE_EXPRESSION_CONTROLLER && !P::NOTE_EXPRESSIONS.is_empty() {

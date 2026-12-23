@@ -1038,6 +1038,8 @@ pub struct IProcessContextRequirementsVtbl {
 // ===========================================================================
 
 pub const IID_IUNIT_INFO: Tuid = make_tuid(0x3D4BD6B5, 0x913A4FD2, 0xA886E768, 0xA5EB92C1);
+/// Stave's plugin-defined controller description interface.
+pub const IID_ISTAVE_CONTROLS: Tuid = make_tuid(0x53D4B5A1, 0x1C4F4CF2, 0x9E1481B2, 0x7C551A09);
 
 pub type ProgramListId = i32;
 
@@ -1119,6 +1121,20 @@ pub struct IUnitInfoVtbl {
         program_index: i32,
         data: *mut IBStream,
     ) -> Tresult,
+}
+
+/// `IStaveControls`: a versioned byte description, queried from the edit
+/// controller. Query with null/zero for required length, then copy.
+#[repr(C)]
+pub struct IStaveControlsVtbl {
+    pub query_interface: unsafe extern "C" fn(
+        this: *mut FUnknown,
+        iid: *const Tuid,
+        obj: *mut *mut c_void,
+    ) -> Tresult,
+    pub add_ref: unsafe extern "C" fn(this: *mut FUnknown) -> u32,
+    pub release: unsafe extern "C" fn(this: *mut FUnknown) -> u32,
+    pub get: unsafe extern "C" fn(this: *mut FUnknown, buf: *mut u8, cap: u32) -> u32,
 }
 
 /// `IHostApplication` (ivsthostapplication.h): the host context a host

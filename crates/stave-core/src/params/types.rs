@@ -25,6 +25,7 @@ use super::display::{Unit, ValueText};
 use super::quantity::Quantity;
 use super::smooth::Smooth;
 use super::taper::Range;
+use crate::controls::Role;
 
 /// How hosts treat a parameter. Read only: set through the builders
 /// ([`BoolParam::bypass`], `.hidden()`, `.not_automatable()`), so only a
@@ -47,6 +48,8 @@ pub struct ParamMeta {
     pub group: &'static str,
     pub unit: Unit,
     pub flags: ParamFlags,
+    /// Optional controller-profile role.
+    pub role: Option<Role>,
 }
 
 impl ParamMeta {
@@ -57,6 +60,7 @@ impl ParamMeta {
             group: "",
             unit,
             flags: ParamFlags::default(),
+            role: None,
         }
     }
 }
@@ -122,6 +126,12 @@ impl FloatParam {
     /// The host folder (VST3 unit, CLAP module) the param shows in.
     pub fn group(mut self, group: &'static str) -> Self {
         self.meta.group = group;
+        self
+    }
+
+    /// Declare the semantic role used by hardware controller profiles.
+    pub fn role(mut self, role: Role) -> Self {
+        self.meta.role = Some(role);
         self
     }
 
@@ -232,6 +242,12 @@ impl BoolParam {
         self
     }
 
+    /// Declare the semantic role used by hardware controller profiles.
+    pub fn role(mut self, role: Role) -> Self {
+        self.meta.role = Some(role);
+        self
+    }
+
     /// Display names for the two states (default "off"/"on").
     pub fn names(mut self, off: &'static str, on: &'static str) -> Self {
         self.names = [off, on];
@@ -328,6 +344,12 @@ impl<T: ParamEnum> EnumParam<T> {
     /// The host folder the param shows in.
     pub fn group(mut self, group: &'static str) -> Self {
         self.meta.group = group;
+        self
+    }
+
+    /// Declare the semantic role used by hardware controller profiles.
+    pub fn role(mut self, role: Role) -> Self {
+        self.meta.role = Some(role);
         self
     }
 

@@ -21,10 +21,11 @@ pub(super) fn controller_of<P: ClapExport>(inst: &Instance<P>) -> PluginControll
         queue: inst.gestures.clone(),
         host: inst.host,
     };
-    PluginController::new(
+    PluginController::new_with_controls(
         inst.params.clone(),
         inst.telemetry.clone(),
         inst.presets.clone(),
+        inst.controls.clone(),
         Box::new(gestures),
     )
 }

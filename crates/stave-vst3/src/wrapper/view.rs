@@ -121,10 +121,11 @@ pub(super) fn new_view<P: Vst3Export>(
         handler: inst.handler.clone(),
         table: inst.params.clone(),
     };
-    let controller = PluginController::new(
+    let controller = PluginController::new_with_controls(
         inst.params.clone(),
         inst.telemetry.clone(),
         inst.programs.presets().clone(),
+        inst.controls.clone(),
         Box::new(gestures),
     );
     let view = FaceView::new(face, Box::new(controller));

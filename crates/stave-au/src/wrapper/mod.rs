@@ -87,6 +87,7 @@ pub(crate) struct Instance<P: AuExport> {
     taps: WrapperTaps,
     face: Option<stave_face::Face>,
     presets: Arc<[Preset]>,
+    controls: Arc<stave_core::controls::Controls>,
     /// The factory presets as `AUPreset`s, their names owned here.
     factory: Box<[sys::AUPreset]>,
     _factory_names: Vec<cf::Cf>,
@@ -208,7 +209,7 @@ fn create<P: AuExport>() -> *mut sys::AudioComponentPlugInInterface {
         return ptr::null_mut();
     }
     diagnostics.watch(&telemetry);
-    let (face, presets) = (plugin.face(), plugin.presets());
+    let (face, presets, controls) = (plugin.face(), plugin.presets(), plugin.controls());
     let factory_names: Vec<cf::Cf> = presets.iter().map(|p| cf::string(p.name)).collect();
     let factory = factory_names
         .iter()
@@ -239,6 +240,7 @@ fn create<P: AuExport>() -> *mut sys::AudioComponentPlugInInterface {
         taps,
         face,
         presets,
+        controls,
         factory,
         _factory_names: factory_names,
         present: Mutex::new((-1, state::UNTITLED.to_string())),

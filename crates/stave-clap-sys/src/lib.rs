@@ -522,6 +522,16 @@ pub struct ClapPluginTail {
     pub get: Option<unsafe extern "C" fn(plugin: *const ClapPlugin) -> u32>,
 }
 
+/// Stave's versioned controller description extension.
+pub const CLAP_EXT_STAVE_CONTROLS: &core::ffi::CStr = c"com.bitdepth.stave.controls/1";
+
+/// `com.bitdepth.stave.controls/1`. Query with a null buffer and zero
+/// capacity for the required size, then call again to copy the bytes.
+#[repr(C)]
+pub struct ClapPluginStaveControls {
+    pub get: Option<unsafe extern "C" fn(plugin: *const ClapPlugin, buf: *mut u8, cap: u32) -> u32>,
+}
+
 /// CLAP fixed-point time: 1 unit = 1/2^31 of a second or beat.
 pub const CLAP_SECTIME_UNIT: f64 = 2147483648.0; // 2^31
 
@@ -780,6 +790,7 @@ const _: () = {
         ClapPluginState => 16, 8;
         ClapEventParamGesture => 20, 4;
         ClapPluginTail => 8, 8;
+        ClapPluginStaveControls => 8, 8;
         ClapPluginLatency => 8, 8;
         ClapHostLog => 8, 8;
         ClapHostParams => 24, 8;

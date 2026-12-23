@@ -123,6 +123,7 @@ impl AuInstance {
         let reported = Arc::new(Reported::new(self.latency(), self.tail()));
         let takes_notes = self.takes_notes();
         let midi2 = takes_notes && self.unit.takes_midi2();
+        let controls = self.controls;
         let AuInstance {
             unit,
             layout,
@@ -148,9 +149,12 @@ impl AuInstance {
             },
         };
         let port = AuPort::new(unit, layout.sample_rate, reported);
-        (
-            processor,
-            Controller::new(name, params.to_vec(), Box::new(port)),
-        )
+        let controller = match controls {
+            Some(controls) => {
+                Controller::new_with_controls(name, params.to_vec(), controls, Box::new(port))
+            }
+            None => Controller::new(name, params.to_vec(), Box::new(port)),
+        };
+        (processor, controller)
     }
 }

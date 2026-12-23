@@ -236,6 +236,8 @@ pub(crate) struct Instance<P: ClapExport> {
     face: Option<stave_face::Face>,
     /// Factory presets (one list, shared with every face).
     presets: Arc<[Preset]>,
+    controls: Arc<stave_core::controls::Controls>,
+    controls_vtable: sys::ClapPluginStaveControls,
     /// The open face, between `gui.create` and `gui.destroy`. Only the
     /// [main-thread] gui calls touch it (clap gui.h); a re-entrant one is
     /// refused.

@@ -164,6 +164,9 @@ pub use stave_dsp as dsp;
 pub use stave_face as face;
 pub use stave_face::Face;
 
+pub use stave_core::controls::{
+    ControlMacro, ControlPage, Controls, ControlsError, ControlsWireError, Role,
+};
 use stave_core::params::Params as ParamTable;
 use stave_core::state::Migrations;
 
@@ -227,6 +230,12 @@ pub trait Plugin: Sized + Send + 'static {
         Vec::new()
     }
 
+    /// Suggested hardware controller pages and macro ranges. Evaluated at
+    /// plugin open, away from the audio thread.
+    fn controls(_params: &Self::Params) -> Controls {
+        Controls::default()
+    }
+
     /// How to load state saved at an older `STATE_VERSION`.
     fn migrations() -> Migrations {
         Migrations::default()
@@ -247,11 +256,11 @@ pub mod prelude {
     pub use std::sync::Arc;
 
     pub use crate::{
-        Aux, Block, Budget, Channels, CostTapIds, CostTaps, Environment, Event, EventCursor,
-        EventKind, Expression, ExpressionEvent, ExpressionKind, Face, Feature, Info, Layout,
-        NoteEvent, NoteExpressionEvent, NoteExpressionKind, NoteExpressions, NoteKind, NoteRef,
-        ParamId, Params, Plugin, Preset, Smoothers, Tail, Tap, TapId, Taps, Telemetry,
-        ToVoiceEvent, Transport,
+        Aux, Block, Budget, Channels, ControlMacro, ControlPage, Controls, CostTapIds, CostTaps,
+        Environment, Event, EventCursor, EventKind, Expression, ExpressionEvent, ExpressionKind,
+        Face, Feature, Info, Layout, NoteEvent, NoteExpressionEvent, NoteExpressionKind,
+        NoteExpressions, NoteKind, NoteRef, ParamId, Params, Plugin, Preset, Role, Smoothers, Tail,
+        Tap, TapId, Taps, Telemetry, ToVoiceEvent, Transport,
     };
     /// The table trait (`table.by_name(..)`), beside the derive.
     pub use stave_core::params::Params;
@@ -350,6 +359,7 @@ pub mod __export {
         params: Arc<P::Params>,
         table: Arc<dyn ParamTable>,
         presets: Arc<[Preset]>,
+        controls: Arc<Controls>,
     }
 
     impl<P: Plugin> Shell<P> {
@@ -375,11 +385,22 @@ pub mod __export {
             let plugin = P::new(&params, telemetry);
             let table = Arc::new(IndexedParams::new(params.clone()));
             let presets = P::presets(&params).into();
+            let mut controls = P::controls(&params);
+            controls.roles.extend(
+                (0..params.count())
+                    .filter_map(|i| params.by_index(i))
+                    .filter_map(|param| param.meta().role.map(|role| (param.meta().id, role))),
+            );
+            let controls = Arc::new(controls);
+            controls
+                .check(params.as_ref())
+                .expect("invalid plugin controls declaration");
             Shell {
                 plugin,
                 params,
                 table,
                 presets,
+                controls,
             }
         }
         fn params(&self) -> Arc<dyn ParamTable> {
@@ -387,6 +408,9 @@ pub mod __export {
         }
         fn presets(&self) -> Arc<[Preset]> {
             self.presets.clone()
+        }
+        fn controls(&self) -> Arc<Controls> {
+            self.controls.clone()
         }
         fn prepare(&mut self, env: &Environment) {
             self.plugin.prepare(env);

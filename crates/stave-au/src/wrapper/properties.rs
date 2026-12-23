@@ -122,6 +122,12 @@ fn info<P: AuExport>(
     let ptr = size_of::<*const c_void>();
     Ok(match id {
         kAudioUnitProperty_ClassInfo => (global(scope).map(|_| ptr)?, true),
+        kAudioUnitProperty_StaveControls => {
+            global(scope)?;
+            let bytes = stave_core::controls::encode(&inst.controls)
+                .map_err(|_| kAudioUnitErr_InvalidProperty)?;
+            (bytes.len(), false)
+        }
         kAudioUnitProperty_MakeConnection | kAudioUnitProperty_SetRenderCallback => {
             if scope != kAudioUnitScope_Input {
                 return Err(kAudioUnitErr_InvalidScope);
@@ -232,6 +238,10 @@ fn get<P: AuExport>(
     }
     let rate = f64::from(inst.shared.sample_rate());
     match id {
+        kAudioUnitProperty_StaveControls => match stave_core::controls::encode(&inst.controls) {
+            Ok(bytes) => out.put_slice(&bytes),
+            Err(_) => kAudioUnitErr_InvalidProperty,
+        },
         kAudioUnitProperty_ClassInfo => out.put(state::save(inst).into_raw()),
         kAudioUnitProperty_MakeConnection => match lock(&inst.io).sources[elem as usize] {
             Source::Connection(c) => out.put(c),

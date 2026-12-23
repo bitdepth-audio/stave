@@ -152,6 +152,8 @@ pub enum AuError {
     Status { call: &'static str, status: i32 },
     #[error("the Audio Unit accepts neither mono nor stereo float audio at {rate} Hz")]
     NoFormat { rate: f64 },
+    #[error("invalid stave controller description: {0}")]
+    Controls(String),
     #[error("{path}: {reason}")]
     Bundle { path: String, reason: String },
 }
@@ -375,6 +377,7 @@ pub struct AuInstance {
     sample_time: f64,
     /// Every param's id and static info, read once at open.
     infos: Vec<(u32, Param)>,
+    controls: Option<stave_core::controls::Controls>,
 }
 
 // SAFETY: an AU v2 instance has no thread affinity for processing and
@@ -417,11 +420,13 @@ impl AuInstance {
             out: Vec::new(),
             sample_time: 0.0,
             infos: Vec::new(),
+            controls: None,
         };
         let instrument = this.component.is_instrument();
         let channels = this.configure_format(rate, instrument)?;
         this.layout.inputs = if instrument { 0 } else { channels };
         this.layout.outputs = channels;
+        this.controls = this.read_controls()?;
         this.feed.channels = vec![vec![0.0; max_block]; channels];
         this.out = vec![vec![0.0; max_block]; channels];
         let frames = max_block as u32;
@@ -575,6 +580,47 @@ impl AuInstance {
         ids.into_iter()
             .filter_map(|id| self.param_info(id).map(|p| (id, p)))
             .collect()
+    }
+
+    fn read_controls(&self) -> Result<Option<stave_core::controls::Controls>, AuError> {
+        let mut size = 0u32;
+        // SAFETY: size query on the live unit.
+        let status = unsafe {
+            AudioUnitGetPropertyInfo(
+                self.unit.0,
+                kAudioUnitProperty_StaveControls,
+                kAudioUnitScope_Global,
+                0,
+                &mut size,
+                ptr::null_mut(),
+            )
+        };
+        if status == kAudioUnitErr_InvalidProperty {
+            return Ok(None);
+        }
+        check("GetPropertyInfo(StaveControls)", status)?;
+        if size == 0 {
+            return Err(AuError::Controls(
+                "property returned an empty payload".into(),
+            ));
+        }
+        let mut bytes = vec![0; size as usize];
+        // SAFETY: `bytes` has exactly the size reported above.
+        let status = unsafe {
+            AudioUnitGetProperty(
+                self.unit.0,
+                kAudioUnitProperty_StaveControls,
+                kAudioUnitScope_Global,
+                0,
+                bytes.as_mut_ptr().cast(),
+                &mut size,
+            )
+        };
+        check("GetProperty(StaveControls)", status)?;
+        bytes.truncate(size as usize);
+        stave_core::controls::decode(&bytes)
+            .map(Some)
+            .map_err(|error| AuError::Controls(format!("{error:?}")))
     }
 
     fn param_info(&self, id: u32) -> Option<Param> {

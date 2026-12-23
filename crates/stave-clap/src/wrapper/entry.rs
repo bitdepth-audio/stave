@@ -96,7 +96,11 @@ unsafe fn create_plugin<P: ClapExport>(host: *const sys::ClapHost) -> *const sys
         return ptr::null();
     }
 
-    let (face, presets) = (plugin_obj.face(), plugin_obj.presets());
+    let (face, presets, controls) = (
+        plugin_obj.face(),
+        plugin_obj.presets(),
+        plugin_obj.controls(),
+    );
     let diagnostics = Diagnostics::new(&P::INFO);
     diagnostics.watch(&telemetry);
     let instance = Box::new(Instance::<P> {
@@ -169,6 +173,10 @@ unsafe fn create_plugin<P: ClapExport>(host: *const sys::ClapHost) -> *const sys
         },
         face,
         presets,
+        controls,
+        controls_vtable: sys::ClapPluginStaveControls {
+            get: Some(plugin_stave_controls::<P>),
+        },
         editor: MainThreadCell::new(None),
         telemetry,
         taps,

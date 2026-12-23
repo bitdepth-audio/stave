@@ -233,6 +233,7 @@ unsafe fn create_instance<P: Vst3Export>(iid: FidString, obj: *mut *mut c_void) 
     // Seed the latency mirror while we still own the plugin exclusively;
     // hosts may query it before setActive.
     let programs = crate::programs::Programs::new(plugin_obj.presets());
+    let controls = plugin_obj.controls();
     let shared = SharedState::new(44_100.0);
     shared.set_latency(plugin_obj.latency());
     let inst = Box::into_raw(Box::new(Instance::<P> {
@@ -269,6 +270,10 @@ unsafe fn create_instance<P: Vst3Export>(iid: FidString, obj: *mut *mut c_void) 
             vtbl: ptr::null(),
             parent: ptr::null_mut(),
         },
+        controls_iface: ControlsObj {
+            vtbl: ptr::null(),
+            parent: ptr::null_mut(),
+        },
         unit_info_vtbl: build_unit_info_vtbl::<P>(),
         view_vtbl: build_view_vtbl::<P>(),
         ref_count: AtomicU32::new(0),
@@ -281,6 +286,7 @@ unsafe fn create_instance<P: Vst3Export>(iid: FidString, obj: *mut *mut c_void) 
         units: crate::units::Units::new(params.as_ref()),
         params,
         programs,
+        controls,
         midi: crate::midi::MidiParams::new(crate::wire_strings::plugin_is_instrument::<P>()),
         face,
         state_store: std::sync::Mutex::new(StateStore::default()),
@@ -313,6 +319,8 @@ unsafe fn create_instance<P: Vst3Export>(iid: FidString, obj: *mut *mut c_void) 
         (*inst).pcr.parent = inst;
         (*inst).unit_info.vtbl = ptr::addr_of!((*inst).unit_info_vtbl);
         (*inst).unit_info.parent = inst;
+        (*inst).controls_iface.vtbl = controls_vtbl::<P>();
+        (*inst).controls_iface.parent = inst;
     }
 
     // The host's first reference: the interface it asked for, through the

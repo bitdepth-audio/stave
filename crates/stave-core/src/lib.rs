@@ -14,6 +14,7 @@ pub mod block;
 pub mod budget;
 pub mod buffer;
 pub mod controller;
+pub mod controls;
 pub mod cost_taps;
 pub mod diagnostics;
 pub mod environment;
@@ -37,6 +38,7 @@ pub use block::{LaneFrame, Lanes, Peaks};
 pub use budget::Budget;
 pub use buffer::{InputBuffer, OutputBuffer};
 pub use controller::{Controller, GestureSink, PluginController};
+pub use controls::{ControlMacro, ControlPage, Controls, ControlsError, ControlsWireError, Role};
 pub use cost_taps::{CostTapIds, CostTaps};
 pub use environment::Environment;
 pub use event::{

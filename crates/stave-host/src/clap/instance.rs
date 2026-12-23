@@ -12,6 +12,7 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use stave_core::controls::Controls;
 use stave_core::Event;
 
 use super::control::ClapPort;
@@ -39,6 +40,7 @@ pub struct ClapInstance {
     /// take `&mut` and `Instance::params` takes `&self`.
     pub(super) port: RefCell<ClapPort>,
     pub(super) params: Arc<[ParamInfo]>,
+    pub(super) controls: Option<Controls>,
     /// One chunk's events, re-based (capacity reserved at open).
     pub(super) chunk_events: Vec<Event>,
 }
@@ -67,10 +69,11 @@ impl ClapInstance {
         port.claim_main();
         let name = self.info.name.clone();
         let params = self.params.to_vec();
-        (
-            self.processor,
-            Controller::new(name, params, Box::new(port)),
-        )
+        let controller = match self.controls {
+            Some(controls) => Controller::new_with_controls(name, params, controls, Box::new(port)),
+            None => Controller::new(name, params, Box::new(port)),
+        };
+        (self.processor, controller)
     }
 
     fn writable(&self, name: &str) -> Result<(u32, &ParamInfo), ParamError> {

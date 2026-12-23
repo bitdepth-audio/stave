@@ -36,6 +36,8 @@ pub enum ClapError {
     NoFactory,
     #[error("the factory lists no plugin")]
     NoPlugin,
+    #[error("invalid stave controller description: {0}")]
+    Controls(String),
     #[error("{call} failed: {reason}")]
     Plugin { call: &'static str, reason: String },
 }
@@ -119,6 +121,7 @@ fn build(
     let ports_ext: Option<PluginAudioPorts> = shared.get_extension();
     let note_ports_ext: Option<PluginNotePorts> = shared.get_extension();
     let raw = instance.raw_instance() as *const clap_sys::plugin::clap_plugin;
+    let controls = read_stave_controls(raw)?;
     let exec = thread_pool_exec(raw);
 
     let (ins, outs) = ports_ext.map_or_else(Default::default, |ext| {
@@ -187,8 +190,57 @@ fn build(
             reported,
         }),
         params,
+        controls,
         chunk_events: Vec::with_capacity(EVENT_CAPACITY),
     })
+}
+
+#[repr(C)]
+struct StaveControlsExtension {
+    get: Option<
+        unsafe extern "C" fn(
+            plugin: *const clap_sys::plugin::clap_plugin,
+            buf: *mut u8,
+            cap: u32,
+        ) -> u32,
+    >,
+}
+
+fn read_stave_controls(
+    raw: *const clap_sys::plugin::clap_plugin,
+) -> Result<Option<stave_core::controls::Controls>, ClapError> {
+    // SAFETY: the live plugin owns its extension vtable until destruction.
+    unsafe {
+        let Some(get_extension) = (*raw).get_extension else {
+            return Ok(None);
+        };
+        let ext = get_extension(raw, c"com.bitdepth.stave.controls/1".as_ptr())
+            .cast::<StaveControlsExtension>();
+        let Some(ext) = ext.as_ref() else {
+            return Ok(None);
+        };
+        let Some(get) = ext.get else { return Ok(None) };
+        let len = get(raw, std::ptr::null_mut(), 0) as usize;
+        if len == 0 {
+            return Err(ClapError::Controls(
+                "extension returned an empty payload".into(),
+            ));
+        }
+        let mut bytes = vec![0; len];
+        let copied = get(
+            raw,
+            bytes.as_mut_ptr(),
+            u32::try_from(len).unwrap_or(u32::MAX),
+        ) as usize;
+        if copied != len {
+            return Err(ClapError::Controls(format!(
+                "extension size changed from {len} to {copied}"
+            )));
+        }
+        stave_core::controls::decode(&bytes)
+            .map(Some)
+            .map_err(|error| ClapError::Controls(format!("{error:?}")))
+    }
 }
 
 /// The plugin's `thread-pool.exec`, if it offers the extension.
