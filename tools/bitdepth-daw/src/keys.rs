@@ -55,6 +55,7 @@ commands! {
     OpenProject "Open…" "cmd+o";
     SaveProject "Save" "cmd+s";
     SaveProjectAs "Save As…" "cmd+shift+s";
+    CollectProject "Collect and Save As…";
     ToggleBrowser "Browser" "cmd+alt+b";
     Export "Export Mixdown / Stems…" "cmd+shift+r";
     ExportMidi "Export MIDI…";

@@ -166,6 +166,7 @@ pub fn tree() -> Vec<Menu> {
                 Sep,
                 Run(C::SaveProject),
                 Run(C::SaveProjectAs),
+                Run(C::CollectProject),
                 Run(C::SaveAsTemplate),
                 Run(C::RevertProject),
                 Sep,

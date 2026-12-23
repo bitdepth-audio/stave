@@ -187,6 +187,7 @@ impl Studio {
             Command::OpenProject => r = self.projects.open_picked(s, st),
             Command::SaveProject => r = studio::request(st, studio::Op::Save),
             Command::SaveProjectAs => r = ProjectUi::save_as(s, st),
+            Command::CollectProject => note = ProjectUi::collect_as(s, st),
             Command::SaveAsTemplate => self.projects.save_as_template(s),
             Command::RevertProject => r = self.projects.revert(s),
             Command::RevealProject => r = ProjectUi::reveal(s),

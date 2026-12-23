@@ -944,6 +944,18 @@ fn post_json(st: &Shared, path: &str, q: Query<'_>, body: &[u8]) -> Result<Strin
 }
 
 fn route_post(st: &Shared, path: &str, q: Query<'_>, body: &[u8]) -> ApiRes {
+    if path == "/api/project/collect" {
+        return match q.get("dir").filter(|p| !p.is_empty()) {
+            Some(dir) => crate::studio::collect_as(st, dir.into())
+                .map(|report| ok_json(serde_json::json!({
+                    "folder": report.folder,
+                    "copied": report.copied,
+                    "missing": report.missing,
+                }).to_string()))
+                .unwrap_or_else(|e| ("409 Conflict", "text/plain", e)),
+            None => ("400 Bad Request", "text/plain", "collect needs dir=PATH".into()),
+        };
+    }
     if path == "/api/chat" {
         return crate::chat::endpoint::post(st, q.get("text"), body);
     }

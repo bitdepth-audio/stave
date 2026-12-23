@@ -58,7 +58,7 @@ and more is on the way.
   - Stems are pre-master and share a start and length. The Master option affects Main only; a JSON sidecar records tempo, meter, format, frame count and routing.
   - Optional −1 dBTP normalizing.
   - Loudness (LUFS) and true peak are shown when it finishes.
-- **Export MIDI…:** writes a type-1 Standard MIDI File with every MIDI track, the tempo, time signature and clip controller events. Per-note tuning and expression are omitted and reported.
+- **MIDI file export (Export MIDI…):** writes a type-1 Standard MIDI File with every MIDI track, the tempo, time signature and clip controller events. Per-note tuning and expression are omitted and reported.
 - **Bounce in place (⌘B) and Freeze (⇧⌘F)** turn heavy tracks into audio to save CPU.
 
 ## Projects

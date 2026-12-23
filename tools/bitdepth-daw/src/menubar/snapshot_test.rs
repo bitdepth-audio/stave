@@ -94,6 +94,7 @@ File [Plain]
   ---
   Save [cmd+s] = SaveProject
   Save As… [shift+cmd+s] = SaveProjectAs
+  Collect and Save As… = CollectProject
   Save as Template… = SaveAsTemplate
   Revert to Saved… = RevertProject
   ---
