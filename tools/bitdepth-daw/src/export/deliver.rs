@@ -18,6 +18,21 @@ const TARGET_DBTP: f64 = -1.0;
 pub struct Mixdown {
     pub main: Take,
     pub stems: Vec<(String, Take)>,
+    /// Session metadata for each stem in `stems` order.
+    pub stem_metadata: Vec<StemMetadata>,
+    /// Session tempo in BPM, included in the sidecar.
+    pub tempo: f64,
+    /// Beat at which the rendered range starts.
+    pub start_beat: f64,
+    /// Session time signature.
+    pub time_signature: (u32, u32),
+}
+
+pub struct StemMetadata {
+    pub id: u32,
+    pub kind: &'static str,
+    pub parent_group: Option<u32>,
+    pub feeds_main: bool,
 }
 
 /// A name safe as a file name.
@@ -33,11 +48,7 @@ fn clean(name: &str) -> String {
         })
         .collect();
     let s = s.trim().trim_start_matches('.').to_string();
-    if s.is_empty() {
-        "Untitled".into()
-    } else {
-        s
-    }
+    if s.is_empty() { "Untitled".into() } else { s }
 }
 
 /// Write `mix` into `folder` (made if missing) as `<project>.wav` and
@@ -87,6 +98,25 @@ pub fn deliver(
             .find(|p| !files.contains(p))
             .unwrap_or_default();
         rec.write_wav(&p, rate as u32, o.format, gain)?;
+        files.push(p);
+    }
+    if o.stems {
+        let sidecar = serde_json::json!({
+            "sample_rate": rate as u32,
+            "format": match o.format { super::wav::Format::Pcm24 => "wav24", super::wav::Format::Float32 => "wav32f" },
+            "frames": mix.main.frames(),
+            "tempo_bpm": mix.tempo,
+            "start_beat": mix.start_beat,
+            "time_signature": { "numerator": mix.time_signature.0, "denominator": mix.time_signature.1 },
+            "master_chain": o.master,
+            "stems": mix.stems.iter().zip(&mix.stem_metadata).map(|((name, take), meta)| serde_json::json!({"track": name, "id": meta.id, "kind": meta.kind, "parent_group": meta.parent_group, "feeds_main": meta.feeds_main, "frames": take.frames()})).collect::<Vec<_>>(),
+        });
+        let p = folder.join(format!("{project} - stems.json"));
+        std::fs::write(
+            &p,
+            serde_json::to_vec_pretty(&sidecar).map_err(|e| e.to_string())?,
+        )
+        .map_err(|e| format!("could not write {}: {e}", p.display()))?;
         files.push(p);
     }
     Ok(Outcome {
@@ -160,6 +190,10 @@ mod tests {
             let mix = Mixdown {
                 main: Take::from_samples(&[signal.clone(), signal]),
                 stems: Vec::new(),
+                stem_metadata: Vec::new(),
+                tempo: 120.0,
+                start_beat: 0.0,
+                time_signature: (4, 4),
             };
             let outcome = deliver(mix, &options, &dir, "mix", 48_000.0).unwrap();
             assert_eq!(outcome.loudness.unwrap().true_peak, TARGET_DBTP);
@@ -171,6 +205,46 @@ mod tests {
                 "{name}: written at {true_peak:+.3} dBTP, ceiling {TARGET_DBTP}"
             );
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn stem_export_records_tempo_format_and_frame_alignment() {
+        let dir =
+            std::env::temp_dir().join(format!("bitdepth-stem-sidecar-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let options = Options {
+            stems: true,
+            ..Options::default()
+        };
+        let mix = Mixdown {
+            main: Take::from_samples(&[vec![0.0; 128], vec![0.0; 128]]),
+            stems: vec![(
+                "Keys".into(),
+                Take::from_samples(&[vec![0.0; 128], vec![0.0; 128]]),
+            )],
+            stem_metadata: vec![StemMetadata {
+                id: 1,
+                kind: "midi",
+                parent_group: None,
+                feeds_main: true,
+            }],
+            tempo: 97.5,
+            start_beat: 2.0,
+            time_signature: (3, 4),
+        };
+        let out = deliver(mix, &options, &dir, "Song", 48_000.0).unwrap();
+        let json: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(dir.join("Song - stems.json")).unwrap()).unwrap();
+        assert_eq!(json["frames"], 128);
+        assert_eq!(json["tempo_bpm"], 97.5);
+        assert_eq!(json["start_beat"], 2.0);
+        assert_eq!(json["time_signature"]["numerator"], 3);
+        assert_eq!(json["time_signature"]["denominator"], 4);
+        assert_eq!(json["format"], "wav24");
+        assert_eq!(json["stems"][0]["feeds_main"], true);
+        assert_eq!(json["stems"][0]["frames"], 128);
+        assert_eq!(out.files.len(), 3);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

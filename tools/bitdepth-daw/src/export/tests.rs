@@ -3,21 +3,21 @@
 //! and frozen playback.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use bitdepth_engine::{
     Engine, EngineConfig, EventKind, ProcessContext, Processor, TransportCommand,
 };
 use stave_measure::loudness::{LevelMeasure, TruePeak};
 
-use super::render::{run, Plan};
+use super::render::{Plan, run};
 use super::{Job, Point, Taps};
 use crate::graph::Build;
 use crate::media::{Library, Media};
 use crate::prefs::IoSetup;
 use crate::processors::{Sequenced, Timed};
-use crate::session::{gain, Clip, Insert, Kind, Track};
+use crate::session::{Clip, Insert, Kind, Track, gain};
 
 pub(super) const SR: f64 = 48_000.0;
 /// At 120 BPM a beat is 24 000 frames.
@@ -261,6 +261,52 @@ fn a_tone_through_a_fader_at_minus_6_renders_exactly() {
             assert_eq!(x, want, "frame {i}");
         }
     }
+}
+
+#[test]
+fn top_level_stems_null_against_main_with_a_group_and_a_return() {
+    let mut lib = Library::new();
+    lib.insert("child.wav".into(), media(vec![0.25; 1000]));
+    lib.insert("lead.wav".into(), media(vec![0.125; 1000]));
+    let mut group = Track::new(9, Kind::Group, "Group".into());
+    group.volume_db = -3.0;
+    let mut child = audio(1, "child.wav", 1000, 0.0);
+    child.group = Some(9);
+    let mut lead = audio(2, "lead.wav", 1000, 0.0);
+    lead.sends.insert(3, -6.0);
+    let ret = Track::new(3, Kind::Return, "Return".into());
+    let out = render(
+        &[group, child, lead, ret],
+        &lib,
+        HashMap::new(),
+        vec![
+            Point::Main,
+            Point::MainDry,
+            Point::Stem(9),
+            Point::Stem(1),
+            Point::Stem(2),
+            Point::Stem(3),
+        ],
+        Plan {
+            frames: 1000,
+            tail: 0,
+            block: 4096,
+        },
+    );
+    let sum = (0..1000)
+        .map(|i| out[2][0][i] + out[4][0][i] + out[5][0][i])
+        .collect::<Vec<_>>();
+    let peak = sum
+        .iter()
+        .zip(&out[1][0])
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0f32, f32::max);
+    assert!(
+        peak < 1.0e-6,
+        "top-level stems should null against MainDry, residual {peak}"
+    );
+    assert!(out[2][0].len() == out[4][0].len() && out[4][0].len() == out[5][0].len());
+    assert!(out[3][0].iter().sum::<f32>() > 0.0, "group children can be exported too");
 }
 
 #[test]

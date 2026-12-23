@@ -195,6 +195,10 @@ impl Dialog {
             );
         });
         ui.end_row();
+        ui.label(RichText::new("Master").color(DIM));
+        ui.checkbox(&mut self.options.master, "Apply to Main")
+            .on_hover_text("Stems are always exported before the master chain");
+        ui.end_row();
         ui.label(RichText::new("Format").color(DIM));
         ui.horizontal(|ui| {
             ui.radio_value(&mut self.options.format, Format::Pcm24, "WAV 24-bit");

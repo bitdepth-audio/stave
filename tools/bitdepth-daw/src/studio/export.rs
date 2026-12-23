@@ -510,7 +510,12 @@ fn finish(
             project,
             stems,
         } => {
-            let main = take(Point::Main).ok_or("the mixdown was not rendered")?;
+            let main = take(if options.master {
+                Point::Main
+            } else {
+                Point::MainDry
+            })
+            .ok_or("the mixdown was not rendered")?;
             let order: Vec<u32> = taps
                 .made
                 .iter()
@@ -522,12 +527,53 @@ fn finish(
                     }
                 })
                 .collect();
+            let stems_to_main_order = order.clone();
             let stems = order
                 .into_iter()
                 .zip(stems)
                 .filter_map(|(id, name)| Some((name, take(Point::Stem(id))?)))
                 .collect();
-            export::deliver(Mixdown { main, stems }, &options, &folder, &project, rate)
+            let session = same_project(st, &dir)?;
+            let io = session.io();
+            let stem_metadata = stems_to_main_order
+                .iter()
+                .map(|id| {
+                    let track = session.session.tracks.iter().find(|t| t.id == *id)?;
+                    Some(export::StemMetadata {
+                        id: track.id,
+                        kind: match track.kind {
+                            crate::session::Kind::Audio => "audio",
+                            crate::session::Kind::Midi => "midi",
+                            crate::session::Kind::Group => "group",
+                            crate::session::Kind::Return => "return",
+                        },
+                        parent_group: track.group,
+                        feeds_main: track.group.is_none()
+                            && track.output.as_deref().and_then(|n| io.output(n)).is_none(),
+                    })
+                })
+                .collect::<Option<Vec<_>>>()
+                .ok_or("a stem's track disappeared during export")?;
+            let tempo = session.session.transport.tempo;
+            let start_beat = match options.range {
+                export::Range::Song => 0.0,
+                export::Range::Loop => session.session.transport.loop_start,
+                export::Range::Beats(a, _) => a,
+            };
+            export::deliver(
+                Mixdown {
+                    main,
+                    stems,
+                    stem_metadata,
+                    tempo,
+                    start_beat,
+                    time_signature: (session.session.transport.num, session.session.transport.den),
+                },
+                &options,
+                &folder,
+                &project,
+                rate,
+            )
         }
         Then::Bounce { track, start } => {
             let rec = take(Point::Chain(track)).ok_or("the track was not rendered")?;
@@ -584,6 +630,9 @@ pub fn export(st: &Shared, options: Options) -> Result<Arc<Job>, String> {
         block: render_block(s.session.tracks.iter().filter(|t| !t.mute)),
     };
     let mut points = vec![Point::Main];
+    if !options.master {
+        points.push(Point::MainDry);
+    }
     let mut stems = Vec::new();
     if options.stems {
         for t in &s.session.tracks {
