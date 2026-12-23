@@ -22,6 +22,7 @@ members = [
     "crates/stave-font",
     "crates/stave-guide",
     "crates/stave-host",
+    "crates/stave-harmony",
     "crates/stave-macros",
     "crates/stave-measure",
     "crates/stave-midi",

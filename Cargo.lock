@@ -3448,6 +3448,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "stave-harmony"
+version = "0.5.0"
+
+[[package]]
 name = "stave-host"
 version = "0.5.0"
 dependencies = [
