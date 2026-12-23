@@ -68,7 +68,7 @@ at() {
 ALSA=$(at "alsa-$ALSA_VERSION")
 DENY=$(at "cargo-deny-$DENY_VERSION")
 MACHETE=$(at "cargo-machete-$MACHETE_VERSION")
-RUST=$(at "rust-$PINNED-rustup-$RUSTUP_VERSION")
+RUST=$(at "rust-$PINNED-rustup-$RUSTUP_VERSION-x86_64-pc-windows-msvc")
 RUST_MSRV=$(at "rust-$MSRV-rustup-$RUSTUP_VERSION")
 CMAKE=$(at "cmake-$CMAKE_VERSION")
 CLAP_VALIDATOR=$(at "clap-validator-$CLAP_VALIDATOR_TAG")

@@ -35,7 +35,7 @@ class Toolchain(unittest.TestCase):
         pinned = next(l.split('"')[1] for l in (ROOT/'rust-toolchain.toml').read_text().splitlines()
                       if l.startswith('channel'))
         rustup = next(l.split('=')[1] for l in script.splitlines() if l.startswith('RUSTUP_VERSION='))
-        name = f'rust-{pinned}-rustup-{rustup}'
+        name = f'rust-{pinned}-rustup-{rustup}-x86_64-pc-windows-msvc'
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)
             for tools in ('baked', 'cache'):
