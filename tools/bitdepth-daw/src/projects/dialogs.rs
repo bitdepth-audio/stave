@@ -80,6 +80,24 @@ impl ProjectUi {
         }
     }
 
+    /// File › Collect and Save As…
+    pub fn collect_as(s: &Snapshot, st: &Shared) -> Result<Option<String>, String> {
+        let Some(dest) = crate::finder::FileDialog::new()
+            .set_title("Collect and Save As")
+            .set_directory(super::root())
+            .set_file_name(super::name(Path::new(&s.folder)))
+            .save_file()
+        else {
+            return Ok(None);
+        };
+        let report = studio::collect_as(st, dest)?;
+        Ok(Some(format!(
+            "Collected {} file(s); {} missing file(s)",
+            report.copied.len(),
+            report.missing.len()
+        )))
+    }
+
     /// File › Save as Template…: ask for its name.
     pub fn save_as_template(&mut self, s: &Snapshot) {
         self.dialog = Some(ProjectDialog::SaveTemplate(super::name(Path::new(

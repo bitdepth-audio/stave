@@ -490,9 +490,19 @@ impl Build<'_> {
         self.put(g, METRONOME, 0, 2, |_| {
             Box::new(Metronome::new(on, per_bar, note))
         });
-        let main_input = if master.strip.active() || main_tuner.is_some() {
-            let mix = main_mix();
+        let needs_mix = master.strip.active()
+            || main_tuner.is_some()
+            || self
+                .taps
+                .as_deref()
+                .is_some_and(|taps| taps.wants(crate::export::Point::MainDry));
+        let mix = needs_mix.then(main_mix);
+        if let Some(mix) = mix {
             self.put(g, mix, 2, 2, |_| Box::new(Gain::new(1.0)));
+            self.tap(g, crate::export::Point::MainDry, mix);
+        }
+        let main_input = if master.strip.active() || main_tuner.is_some() {
+            let mix = mix.expect("master processing has an input mix node");
             let main = crate::channel_strip::ChannelTarget::Main;
             let processed = self.strip(g, main, master.strip, mix);
             g.connect(processed, MAIN);
@@ -508,7 +518,12 @@ impl Build<'_> {
             }
             mix
         } else {
-            MAIN
+            if let Some(mix) = mix {
+                g.connect(mix, MAIN);
+                mix
+            } else {
+                MAIN
+            }
         };
         if !rendering {
             g.connect(METRONOME, main_input);
