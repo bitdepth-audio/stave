@@ -61,7 +61,7 @@ pub use crossfade::crossfade;
 pub use develop::*;
 use device_state::{DeviceEffect, DeviceEvent, DeviceMachine};
 pub use device_state::{DeviceFailure, DeviceState};
-pub use export::{bounce, cancel_render, export, freeze, freeze_many, job, FROZEN};
+pub use export::{bounce, cancel_render, export, export_midi, freeze, freeze_many, job, FROZEN};
 pub use groups::{
     group_tracks, select_range, select_toggle, select_tracks, set_folded, ungroup_tracks,
 };

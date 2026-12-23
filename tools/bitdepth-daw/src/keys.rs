@@ -57,6 +57,7 @@ commands! {
     SaveProjectAs "Save As…" "cmd+shift+s";
     ToggleBrowser "Browser" "cmd+alt+b";
     Export "Export Mixdown / Stems…" "cmd+shift+r";
+    ExportMidi "Export MIDI…";
     BounceTrack "Bounce in Place" "cmd+b";
     FreezeTrack "Freeze Track" "cmd+shift+f";
     GroupTracks "Group Tracks" "cmd+g";

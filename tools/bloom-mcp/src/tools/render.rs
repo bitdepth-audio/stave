@@ -4,11 +4,11 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
+use super::Tool;
 use super::args::{flag, num, text, track, track_id, tracks};
 use super::schema::{self, beat, boolean, choice, object, string};
-use super::Tool;
 use crate::bloom::Bloom;
 
 /// How long a render waits for plugins that are still loading.
@@ -17,19 +17,63 @@ const LOADING: Duration = Duration::from_secs(30);
 pub fn tools() -> Vec<Tool> {
     vec![
         Tool::new(
+            "export_midi",
+            "Export MIDI",
+            "Write the session's MIDI tracks as a type-1 Standard MIDI File with tempo and time signature. Per-note tuning and expression are omitted and reported.",
+            object(
+                &[(
+                    "file",
+                    string("Absolute path for the .mid file (default: Exports/<project>.mid)."),
+                )],
+                &[],
+            ),
+            export_midi,
+        ),
+        Tool::new(
             "render",
             "Render (export)",
-            "Render the song offline (faster than real time, nothing is played aloud) to WAV files and return their paths and the mixdown's loudness (integrated LUFS and true peak dBTP). range song = from the start to the end of the last clip plus the reverb tail; loop = the loop region; beats = start_beat to end_beat. stems also writes each track's post-fader output. Files go to the project's Exports folder unless folder is given. Main's fader applies to the mixdown.",
+            "Render the song offline (faster than real time, nothing is played aloud) to WAV files and return their paths and the mixdown's loudness (integrated LUFS and true peak dBTP). range song = from the start to the end of the last clip plus the reverb tail; loop = the loop region; beats = start_beat to end_beat. stems also writes each track's post-fader output. Stems are pre-master; master controls only whether Main includes the master chain. Files go to the project's Exports folder unless folder is given.",
             object(
                 &[
-                    ("range", choice("What to render (default song).", &["song", "loop", "beats"])),
+                    (
+                        "range",
+                        choice("What to render (default song).", &["song", "loop", "beats"]),
+                    ),
                     ("start_beat", beat("For range beats: the start.")),
                     ("end_beat", beat("For range beats: the end.")),
-                    ("mixdown", boolean("Write the stereo mixdown (default true).")),
-                    ("stems", boolean("Write one file per track too (default false).")),
-                    ("format", choice("24 = 24-bit PCM WAV (default), 32f = 32-bit float WAV.", &["24", "32f"])),
-                    ("normalize", boolean("Raise or lower everything so the mixdown peaks at -1 dBTP (default false).")),
-                    ("folder", string("Absolute folder for the files (default: the project's Exports folder).")),
+                    (
+                        "mixdown",
+                        boolean("Write the stereo mixdown (default true)."),
+                    ),
+                    (
+                        "stems",
+                        boolean("Write one file per track too (default false)."),
+                    ),
+                    (
+                        "master",
+                        boolean(
+                            "Apply the master chain to Main (default true; stems remain pre-master).",
+                        ),
+                    ),
+                    (
+                        "format",
+                        choice(
+                            "24 = 24-bit PCM WAV (default), 32f = 32-bit float WAV.",
+                            &["24", "32f"],
+                        ),
+                    ),
+                    (
+                        "normalize",
+                        boolean(
+                            "Raise or lower everything so the mixdown peaks at -1 dBTP (default false).",
+                        ),
+                    ),
+                    (
+                        "folder",
+                        string(
+                            "Absolute folder for the files (default: the project's Exports folder).",
+                        ),
+                    ),
                 ],
                 &[],
             ),
@@ -39,14 +83,26 @@ pub fn tools() -> Vec<Tool> {
             "bounce_track",
             "Bounce track",
             "Render a track through its plugins into audio and put it in place (one undo step): an audio track's clips are replaced by the render and its plugins removed; a MIDI track's render goes onto a new audio track and the MIDI track is muted. Returns the tracks afterwards.",
-            object(&[("track", schema::track("The track to bounce."))], &["track"]),
+            object(
+                &[("track", schema::track("The track to bounce."))],
+                &["track"],
+            ),
             bounce_track,
         ),
         Tool::new(
             "freeze_track",
             "Freeze track",
             "Freeze a track (render it and play the render instead of running its plugins, saving CPU; its clips and plugins are locked) or unfreeze it.",
-            object(&[("track", schema::track("The track.")), ("frozen", boolean("true to freeze (default), false to unfreeze."))], &["track"]),
+            object(
+                &[
+                    ("track", schema::track("The track.")),
+                    (
+                        "frozen",
+                        boolean("true to freeze (default), false to unfreeze."),
+                    ),
+                ],
+                &["track"],
+            ),
             freeze_track,
         ),
     ]
@@ -87,6 +143,7 @@ fn render(b: &mut Bloom, a: &Value) -> Result<Value, String> {
         ("range", range.clone()),
         ("main", on(flag(a, "mixdown")?.unwrap_or(true))),
         ("stems", on(flag(a, "stems")?.unwrap_or(false))),
+        ("master", on(flag(a, "master")?.unwrap_or(true))),
         ("format", text(a, "format")?.unwrap_or_else(|| "24".into())),
         (
             "normalize",
@@ -107,9 +164,22 @@ fn render(b: &mut Bloom, a: &Value) -> Result<Value, String> {
     let r = post_rendering(b, "/api/export", &q)?;
     let mut out = json!({ "range": range, "files": r["files"], "loudness": r["loudness"] });
     if r["loudness"]["integrated_lufs"].is_null() && !r["loudness"].is_null() {
-        out["note"] = json!("The mixdown is silent (no measurable loudness): check that MIDI tracks have an instrument, nothing is muted, and Main's volume is up.");
+        out["note"] = json!(
+            "The mixdown is silent (no measurable loudness): check that MIDI tracks have an instrument, nothing is muted, and Main's volume is up."
+        );
     }
     Ok(out)
+}
+
+fn export_midi(b: &mut Bloom, a: &Value) -> Result<Value, String> {
+    let mut q = Vec::new();
+    if let Some(file) = text(a, "file")? {
+        if !Path::new(&file).is_absolute() {
+            return Err(format!("file must be an absolute path, not `{file}`"));
+        }
+        q.push(("file", file));
+    }
+    b.post("/api/export-midi", &q)
 }
 
 fn bounce_track(b: &mut Bloom, a: &Value) -> Result<Value, String> {

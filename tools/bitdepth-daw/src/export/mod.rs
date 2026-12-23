@@ -26,6 +26,7 @@ mod options;
 pub mod render;
 mod span;
 mod spool;
+pub mod smf;
 mod taps;
 mod wav;
 
