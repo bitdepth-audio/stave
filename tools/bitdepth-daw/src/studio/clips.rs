@@ -263,9 +263,10 @@ pub fn split(st: &Shared, ids: &[u32], at: f64) {
     s.clips_changed();
 }
 
-/// Copy `ids` to right after the last of them (on their own tracks);
-/// returns the new clips' ids.
-pub fn duplicate(st: &Shared, ids: &[u32]) -> Vec<u32> {
+/// Copy `ids` (on their own tracks) so the earliest copy starts at beat
+/// `to`, or right after the last of `ids` without one; returns the new
+/// clips' ids.
+pub fn duplicate(st: &Shared, ids: &[u32], to: Option<f64>) -> Vec<u32> {
     let mut s = crate::studio::lock(st);
     let tempo = s.session.transport.tempo;
     let found: Vec<(usize, Clip)> = ids
@@ -282,11 +283,12 @@ pub fn duplicate(st: &Shared, ids: &[u32]) -> Vec<u32> {
         .iter()
         .map(|(_, c)| c.end(tempo))
         .fold(first, f64::max);
+    let shift = to.map_or(last, |at| at.max(0.0)) - first;
     s.checkpoint("Duplicate clips", None);
     let mut out = Vec::new();
     for (ti, mut c) in found {
         c.id = s.new_clip_id();
-        c.start += last - first;
+        c.start += shift;
         out.push(c.id);
         s.place(ti, c);
     }

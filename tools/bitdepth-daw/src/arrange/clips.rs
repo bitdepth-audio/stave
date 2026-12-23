@@ -853,7 +853,7 @@ impl ClipEdit {
     }
 
     pub fn duplicate(&mut self, st: &Shared) {
-        self.selected = studio::duplicate(st, &self.selected);
+        self.selected = studio::duplicate(st, &self.selected, None);
     }
 
     pub fn delete(&mut self, st: &Shared) {
