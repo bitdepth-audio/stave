@@ -100,7 +100,7 @@ fn plain_midi_reads_as_it_always_has() {
 
 #[test]
 fn high_resolution_velocity_round_trips_through_mpe_midi1() {
-    let mut rng = Rng(0x88_16_16);
+    let mut rng = Rng(0x8816_u64);
     let mut encoder = Encoder::new(EncoderConfig::default());
     let mut decoder = Decoder::new();
     let mut worst = 0.0f64;
