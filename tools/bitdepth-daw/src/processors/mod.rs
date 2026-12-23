@@ -8,7 +8,7 @@ mod playlist;
 mod probe;
 mod scanner;
 mod sequencer;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod sequencer_bench;
 
 pub use fader::{Fader, Law};
