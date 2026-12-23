@@ -1,5 +1,5 @@
 //! A body heard at one point, as its modes: the plate's SIMD phasor
-//! lanes ([`Lanes`]) driven by a list of modes in SI units, one pickup
+//! lanes (`Lanes`) driven by a list of modes in SI units, one pickup
 //! calibrated to a unit-energy impulse response at 48 kHz (the same
 //! continuous energy at every rate, as the plate's). The membrane and
 //! the bar are this with their own mode sets.
