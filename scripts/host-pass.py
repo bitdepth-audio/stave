@@ -27,6 +27,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import signal
 import subprocess
@@ -257,6 +258,11 @@ def tail(path, limit):
     return data
 
 
+def portable_log(data):
+    """Hide the run-local ci-tools mount from checked-in host evidence."""
+    return re.sub(rb'/run/ctrl/[0-9a-f-]+/home/ci-tools/', b'<ci-tools>/', data)
+
+
 def run_cell(host, args, slug, fmt):
     bundle = Path(args.bundles) / f'{slug}.{fmt}'
     root = Path(args.compat)
@@ -282,7 +288,7 @@ def run_cell(host, args, slug, fmt):
     if evidence.exists():
         shutil.rmtree(evidence)
     evidence.mkdir(parents=True)
-    (evidence / 'host.log').write_bytes(tail(log_path, LOG_TAIL))
+    (evidence / 'host.log').write_bytes(portable_log(tail(log_path, LOG_TAIL)))
     for name, path in files.items():
         shutil.copyfile(path, evidence / name)
     record = {

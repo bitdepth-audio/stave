@@ -27,6 +27,10 @@ def passed(*names, ms=5):
 
 
 class Lua(unittest.TestCase):
+    def test_host_log_hides_the_run_local_ci_tools_mount(self):
+        raw = b'/run/ctrl/01a2-bc/home/ci-tools/reaper/bin/reaper\n'
+        self.assertEqual(host_pass.portable_log(raw), b'<ci-tools>/reaper/bin/reaper\n')
+
     def test_strings_are_utf8_with_only_lua_escapes(self):
         # Lua has no \\uXXXX escape: the name must be written as its bytes.
         self.assertEqual(host_pass.lua('Output · output'), '"Output · output"')
