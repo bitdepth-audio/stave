@@ -79,6 +79,17 @@ macro_rules! plugin_checks {
             <$krate::$plugin as $crate::__stave::Plugin>::face(&params).is_some()
         }
 
+        /// Every shipped plugin declares controller pages and valid macro targets.
+        #[test]
+        fn controls_are_declared_and_valid() {
+            use $crate::__stave::Plugin as _;
+            let params = <<$krate::$plugin as $crate::__stave::Plugin>::Params as ::core::default::Default>::default();
+            let controls = <$krate::$plugin as $crate::__stave::Plugin>::controls(&params);
+            assert!(!controls.pages.is_empty(), "{} has no controller pages", stave_checks_name());
+            assert!((2..=4).contains(&controls.macros.len()), "{} must declare 2–4 controller macros", stave_checks_name());
+            controls.check(&params).unwrap_or_else(|error| panic!("{} has invalid controller declaration: {error:?}", stave_checks_name()));
+        }
+
         /// stave-host's validation suite (stave_test::validation), through the plugin's own VST3
         /// entry points: a test per check, the per-param checks in parts.
         mod passes_validation {

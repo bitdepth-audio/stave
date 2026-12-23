@@ -229,6 +229,68 @@ pub fn decode(bytes: &[u8]) -> Result<Controls, ControlsWireError> {
 }
 
 impl Controls {
+    /// Build a complete, stable default declaration from the parameter table.
+    /// Plugins should prefer hand-tuned pages and macro ranges when the
+    /// controls have a meaningful layout; this helper is useful for plugins
+    /// whose metadata already supplies the intended order and groups.
+    pub fn from_params(params: &dyn Params) -> Self {
+        let mut groups: Vec<(String, Vec<ParamId>)> = Vec::new();
+        let mut roles = Vec::new();
+        let mut macro_ids = Vec::new();
+        for index in 0..params.count() {
+            let Some(param) = params.by_index(index) else {
+                continue;
+            };
+            let meta = param.meta();
+            if meta.flags.non_automatable || meta.flags.bypass {
+                continue;
+            }
+            let group = if meta.group.is_empty() {
+                "Main"
+            } else {
+                meta.group
+            };
+            if let Some((_, ids)) = groups.iter_mut().find(|(name, _)| name == group) {
+                ids.push(meta.id);
+            } else {
+                groups.push((group.to_owned(), vec![meta.id]));
+            }
+            if let Some(role) = meta.role {
+                roles.push((meta.id, role));
+            }
+            if macro_ids.len() < 4 {
+                macro_ids.push((meta.id, meta.name));
+            }
+        }
+        let mut pages = Vec::new();
+        for (group, ids) in groups {
+            for (page_index, chunk) in ids.chunks(8).enumerate() {
+                let mut slots = [None; 8];
+                for (slot, id) in chunk.iter().copied().enumerate() {
+                    slots[slot] = Some(id);
+                }
+                let name = if page_index == 0 {
+                    group.to_owned()
+                } else {
+                    format!("{group} {}", page_index + 1)
+                };
+                pages.push(ControlPage { name, slots });
+            }
+        }
+        let macros = macro_ids
+            .into_iter()
+            .map(|(id, name)| ControlMacro {
+                name: name.to_owned(),
+                targets: vec![(id, 0.0, 1.0)],
+            })
+            .collect();
+        Self {
+            pages,
+            macros,
+            roles,
+        }
+    }
+
     /// Validate every reference and range. Invalid declarations are errors;
     /// the host must not silently omit a broken slot.
     pub fn check(&self, params: &dyn Params) -> Result<(), ControlsError> {
@@ -312,6 +374,21 @@ mod tests {
             roles: vec![],
         };
         assert_eq!(controls.check(&table()), Ok(()));
+    }
+
+    #[test]
+    fn metadata_declaration_uses_groups_roles_and_valid_macro_targets() {
+        let params = Table(
+            FloatParam::new(ParamId(1), "Cutoff", Range::linear(20.0, 20_000.0))
+                .group("Filter")
+                .role(Role::Cutoff),
+        );
+        let controls = Controls::from_params(&params);
+        assert_eq!(controls.pages.len(), 1);
+        assert_eq!(controls.pages[0].name, "Filter");
+        assert_eq!(controls.pages[0].slots[0], Some(ParamId(1)));
+        assert_eq!(controls.roles, vec![(ParamId(1), Role::Cutoff)]);
+        assert_eq!(controls.check(&params), Ok(()));
     }
 
     #[test]
