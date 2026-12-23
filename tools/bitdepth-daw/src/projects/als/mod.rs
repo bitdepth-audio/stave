@@ -429,7 +429,7 @@ fn map_sends(source: &Element, track: &mut Track, returns: &[u32], report: &mut 
             .and_then(|send| send.child("Manual"))
             .and_then(|manual| manual.number("Value"));
         let Some((Some(return_id), Some(value))) =
-            index.and_then(|index| Some((returns.get(index).copied(), value)))
+            index.map(|index| (returns.get(index).copied(), value))
         else {
             report.add(format!(
                 "Track ‘{}’: a send target or level could not be resolved.",
