@@ -415,7 +415,7 @@ version = "0.5.0"
 dependencies = [
  "serde",
  "serde_json",
- "stave-dsp",
+ "stave-dsp 0.5.0",
  "stave-wav",
 ]
 
@@ -460,10 +460,10 @@ dependencies = [
  "serde",
  "serde_json",
  "stave-core",
- "stave-dsp",
+ "stave-dsp 0.5.0",
  "stave-host",
  "stave-machine",
- "stave-measure",
+ "stave-measure 0.5.0",
  "stave-tilt-vst3",
  "stave-wav",
  "symphonia",
@@ -498,7 +498,7 @@ dependencies = [
  "crossbeam-utils",
  "libc",
  "stave-alloc-count",
- "stave-simd",
+ "stave-simd 0.5.0",
  "stave-wav",
  "web-time",
  "windows-sys 0.61.2",
@@ -521,7 +521,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
- "stave-measure",
+ "stave-measure 0.5.0 (git+https://github.com/bitdepth-audio/stave.git?rev=ec1b34b72553f83bb03546937d10a75e7b52fcc8)",
 ]
 
 [[package]]
@@ -3325,7 +3325,7 @@ dependencies = [
  "stave-au",
  "stave-clap",
  "stave-core",
- "stave-dsp",
+ "stave-dsp 0.5.0",
  "stave-face",
  "stave-macros",
  "stave-standalone",
@@ -3395,7 +3395,7 @@ name = "stave-core"
 version = "0.5.0"
 dependencies = [
  "loom",
- "stave-dsp",
+ "stave-dsp 0.5.0",
  "stave-macros",
  "stave-telemetry",
  "web-time",
@@ -3418,8 +3418,16 @@ name = "stave-dsp"
 version = "0.5.0"
 dependencies = [
  "stave-alloc-count",
- "stave-measure",
- "stave-simd",
+ "stave-measure 0.5.0",
+ "stave-simd 0.5.0",
+]
+
+[[package]]
+name = "stave-dsp"
+version = "0.5.0"
+source = "git+https://github.com/bitdepth-audio/stave.git?rev=ec1b34b72553f83bb03546937d10a75e7b52fcc8#ec1b34b72553f83bb03546937d10a75e7b52fcc8"
+dependencies = [
+ "stave-simd 0.5.0 (git+https://github.com/bitdepth-audio/stave.git?rev=ec1b34b72553f83bb03546937d10a75e7b52fcc8)",
 ]
 
 [[package]]
@@ -3428,7 +3436,7 @@ version = "0.5.0"
 dependencies = [
  "stave-alloc-count",
  "stave-core",
- "stave-dsp",
+ "stave-dsp 0.5.0",
  "stave-raster",
  "stave-ui",
 ]
@@ -3455,11 +3463,11 @@ version = "0.5.0"
 dependencies = [
  "stave",
  "stave-core",
- "stave-dsp",
+ "stave-dsp 0.5.0",
  "stave-face",
  "stave-host",
  "stave-macros",
- "stave-measure",
+ "stave-measure 0.5.0",
  "stave-raster",
  "stave-telemetry",
  "stave-test",
@@ -3483,8 +3491,8 @@ dependencies = [
  "stave-ara-sys",
  "stave-au-sys",
  "stave-core",
- "stave-dsp",
- "stave-measure",
+ "stave-dsp 0.5.0",
+ "stave-measure 0.5.0",
  "stave-model",
  "stave-pluck",
  "stave-telemetry",
@@ -3512,7 +3520,17 @@ name = "stave-measure"
 version = "0.5.0"
 dependencies = [
  "serde",
- "stave-dsp",
+ "stave-dsp 0.5.0",
+ "thiserror 2.0.18",
+]
+
+[[package]]
+name = "stave-measure"
+version = "0.5.0"
+source = "git+https://github.com/bitdepth-audio/stave.git?rev=ec1b34b72553f83bb03546937d10a75e7b52fcc8#ec1b34b72553f83bb03546937d10a75e7b52fcc8"
+dependencies = [
+ "serde",
+ "stave-dsp 0.5.0 (git+https://github.com/bitdepth-audio/stave.git?rev=ec1b34b72553f83bb03546937d10a75e7b52fcc8)",
  "thiserror 2.0.18",
 ]
 
@@ -3543,10 +3561,10 @@ dependencies = [
  "serde",
  "serde_json",
  "stave-core",
- "stave-dsp",
+ "stave-dsp 0.5.0",
  "stave-face",
  "stave-host",
- "stave-measure",
+ "stave-measure 0.5.0",
  "stave-telemetry",
  "stave-test",
  "stave-tools",
@@ -3572,6 +3590,14 @@ dependencies = [
 [[package]]
 name = "stave-simd"
 version = "0.5.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
+name = "stave-simd"
+version = "0.5.0"
+source = "git+https://github.com/bitdepth-audio/stave.git?rev=ec1b34b72553f83bb03546937d10a75e7b52fcc8#ec1b34b72553f83bb03546937d10a75e7b52fcc8"
 dependencies = [
  "libc",
 ]
@@ -3621,10 +3647,10 @@ dependencies = [
  "stave",
  "stave-alloc-count",
  "stave-core",
- "stave-dsp",
+ "stave-dsp 0.5.0",
  "stave-face",
  "stave-host",
- "stave-measure",
+ "stave-measure 0.5.0",
  "stave-raster",
  "stave-telemetry",
  "stave-tilt-vst3",
@@ -3646,9 +3672,9 @@ dependencies = [
  "serde",
  "serde_json",
  "stave-core",
- "stave-dsp",
+ "stave-dsp 0.5.0",
  "stave-host",
- "stave-measure",
+ "stave-measure 0.5.0",
  "stave-test",
  "thiserror 2.0.18",
 ]
@@ -3707,7 +3733,7 @@ version = "0.5.0"
 dependencies = [
  "stave-core",
  "stave-face",
- "stave-measure",
+ "stave-measure 0.5.0",
  "stave-ui-cocoa",
  "stave-ui-win32",
  "stave-ui-x11",
