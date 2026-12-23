@@ -209,6 +209,30 @@ steps:
       workdir: /src/stave
       env: {CI_TOOLS: /cache/tools, CARGO_TARGET_DIR: /cache/target/stave/test}
 
+  # Windows compile and lint coverage from Linux (the pinned Windows rust-std
+  # is installed with the Linux toolchain above; no linker or SDK is needed).
+  windows-clippy:
+    instance: stave-gate-1
+    needs: [tools]
+    run:
+      program: {program: command, argv: [bash, ci/tools.sh, run, cargo, clippy, --target, x86_64-pc-windows-msvc, --all-targets, --no-deps, --locked, --workspace, --, -D, warnings]}
+      workdir: /src/stave
+      env: {CI_TOOLS: /cache/tools, CARGO_TARGET_DIR: /cache/target/stave/windows-clippy}
+  windows-clippy-standalone:
+    instance: stave-gate-1
+    needs: [windows-clippy]
+    run:
+      program: {program: command, argv: [bash, ci/tools.sh, run, cargo, clippy, --target, x86_64-pc-windows-msvc, -p, stave-tilt-vst3, --features, standalone, --all-targets, --no-deps, --locked, --, -D, warnings]}
+      workdir: /src/stave
+      env: {CI_TOOLS: /cache/tools, CARGO_TARGET_DIR: /cache/target/stave/windows-clippy}
+  windows-rustdoc:
+    instance: stave-gate-1
+    needs: [tools]
+    run:
+      program: {program: command, argv: [bash, ci/tools.sh, run, cargo, doc, --target, x86_64-pc-windows-msvc, --no-deps, --document-private-items, --locked, --workspace]}
+      workdir: /src/stave
+      env: {CI_TOOLS: /cache/tools, CARGO_TARGET_DIR: /cache/target/stave/windows-doc, RUSTDOCFLAGS: "-D warnings"}
+
   # platforms.yml `clippy` (ubuntu-latest): clippy, the standalone's clippy, rustdoc of what only compiles here.
   linux-clippy:
     instance: stave-gate-1
@@ -273,7 +297,7 @@ steps:
 
   land:
     instance: stave-gate-1
-    needs: [checkout, file-sizes, view-bindings, plugin-rules, vocabulary, purity, golden-sizes, compat, offload-events, kani-list, script-tests, local-leaks, machine-paths, offload-reap, deps, portable, loom, plugins, msrv, linux-test, linux-doctest, linux-clippy-standalone, linux-rustdoc, exports, host-opens-bundle]
+    needs: [checkout, file-sizes, view-bindings, plugin-rules, vocabulary, purity, golden-sizes, compat, offload-events, kani-list, script-tests, local-leaks, machine-paths, offload-reap, deps, portable, loom, plugins, msrv, linux-test, linux-doctest, linux-clippy-standalone, linux-rustdoc, windows-clippy-standalone, windows-rustdoc, exports, host-opens-bundle]
     run:
       program:
         program: land
