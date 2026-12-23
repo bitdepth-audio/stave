@@ -220,84 +220,154 @@ pub fn parse(input: &str) -> Result<SpelledChord, ParseError> {
         });
     }
     let (root, mut at) = pitch(input, 0)?;
-    let tail = &input[at..];
-    let (quality, mut tones) =
-        if tail.starts_with("maj") || tail.starts_with('M') || tail.starts_with('Δ') {
-            ("", [0, 4, 7])
-        } else if tail.starts_with("min") || tail.starts_with('m') || tail.starts_with('-') {
-            ("", [0, 3, 7])
-        } else if tail.starts_with("dim") || tail.starts_with('°') {
-            ("", [0, 3, 6])
-        } else if tail.starts_with("aug") || tail.starts_with('+') {
-            ("", [0, 4, 8])
-        } else if tail.starts_with("sus2") {
-            ("sus2", [0, 2, 7])
-        } else if tail.starts_with("sus4") || tail.starts_with("sus") {
-            ("sus4", [0, 5, 7])
-        } else if tail.starts_with('5') {
-            ("5", [0, 7, 12])
+    // Build intervals as pitch classes. The parser consumes every suffix byte,
+    // so unsupported tokens cannot silently turn into a simpler chord.
+    let mut bits = 1u16 | (1 << 4) | (1 << 7);
+    let mut major_seventh = false;
+    if input[at..].starts_with("maj") {
+        at += 3;
+        major_seventh = true;
+    } else if input[at..].starts_with('M') || input[at..].starts_with('Δ') {
+        at += input[at..].chars().next().unwrap().len_utf8();
+        major_seventh = true;
+    } else if input[at..].starts_with("min") {
+        bits &= !(1 << 4);
+        bits |= 1 << 3;
+        at += 3;
+    } else if input[at..].starts_with('m') || input[at..].starts_with('-') {
+        bits &= !(1 << 4);
+        bits |= 1 << 3;
+        at += 1;
+    } else if input[at..].starts_with("dim")
+        || input[at..].starts_with('°')
+        || input[at..].starts_with('ø')
+    {
+        bits &= !((1 << 4) | (1 << 7));
+        bits |= (1 << 3) | (1 << 6);
+        if input[at..].starts_with("dim") {
+            at += 3;
         } else {
-            ("", [0, 4, 7])
+            at += input[at..].chars().next().unwrap().len_utf8();
+        }
+    } else if input[at..].starts_with("aug") || input[at..].starts_with('+') {
+        bits &= !(1 << 7);
+        bits |= 1 << 8;
+        at += if input[at..].starts_with("aug") { 3 } else { 1 };
+    } else if input[at..].starts_with("sus2") {
+        bits &= !(1 << 4);
+        bits |= 1 << 2;
+        at += 4;
+    } else if input[at..].starts_with("sus4") || input[at..].starts_with("sus") {
+        bits &= !(1 << 4);
+        bits |= 1 << 5;
+        at += if input[at..].starts_with("sus4") {
+            4
+        } else {
+            3
         };
-    let _ = quality;
-    // Consume a recognized quality token, then the supported extensions.
-    let mut major_quality = false;
-    for token in [
-        "maj", "min", "dim", "aug", "sus2", "sus4", "sus", "M", "m", "-", "°", "+", "ø",
-    ] {
-        if input[at..].starts_with(token) {
-            major_quality = token == "maj" || token == "M" || token == "Δ";
-            at += token.len();
-            break;
-        }
+    } else if input[at..].starts_with('5') {
+        bits &= !(1 << 4);
+        at += 1;
     }
-    let rest = &input[at..];
-    let mut add_seventh = false;
-    let mut seventh = 10;
-    for (token, interval) in [
-        ("maj7", 11),
-        ("13", 21),
-        ("11", 17),
-        ("9", 14),
-        ("7", 10),
-        ("6", 9),
-    ] {
-        if rest.starts_with(token) {
-            if token == "maj7" {
-                tones[1] = 4;
-                tones[2] = 7;
-            } else if token == "7" {
-                add_seventh = true;
-                if major_quality {
-                    seventh = 11;
-                }
-            } else if token == "9" || token == "11" || token == "13" {
-                add_seventh = true;
-                if major_quality {
-                    seventh = 11;
-                }
-            } else {
-                tones[2] = interval;
-            }
-            at += token.len();
-            break;
-        }
-    }
-    if add_seventh {
-        tones[2] = 7;
-    }
-    let mut mask = PitchSet::EMPTY;
-    for i in tones {
-        mask = mask.with(root.pitch.transpose(i as i8));
-    }
-    if add_seventh {
-        mask = mask.with(root.pitch.transpose(seventh));
-    }
+    let slash = input[at..].find('/').map(|i| at + i);
+    let suffix_end = slash.unwrap_or(input.len());
     let mut bass = None;
-    if input[at..].starts_with('/') {
-        let (p, end) = pitch(input, at + 1)?;
+    let mut suffix = &input[at..suffix_end];
+    let parens = suffix.starts_with('(');
+    if parens {
+        suffix = &suffix[1..];
+        at += 1;
+    }
+    let mut n = 0;
+    while n < suffix.len() {
+        let t = &suffix[n..];
+        if t.starts_with('(') || t.starts_with(')') {
+            n += 1;
+            continue;
+        }
+        let mut found = None;
+        for (token, semitone, remove) in [
+            ("maj7", 11, false),
+            ("add9", 2, false),
+            ("add11", 5, false),
+            ("add13", 9, false),
+            ("omit3", 3, true),
+            ("omit5", 7, true),
+            ("no3", 3, true),
+            ("no5", 7, true),
+            ("b13", 8, false),
+            ("#11", 6, false),
+            ("b9", 1, false),
+            ("#9", 3, false),
+            ("#5", 8, false),
+            ("b5", 6, false),
+            ("13", 9, false),
+            ("11", 5, false),
+            ("9", 2, false),
+            ("7", 10, false),
+            ("6", 9, false),
+        ] {
+            if t.starts_with(token) {
+                found = Some((token.len(), semitone, remove, token));
+                break;
+            }
+        }
+        let Some((len, semitone, remove, token)) = found else {
+            return Err(ParseError {
+                at: at + n,
+                expected: "supported chord extension",
+            });
+        };
+        if token == "maj7" {
+            bits &= !(1 << 10);
+            bits |= 1 << 11;
+            major_seventh = true;
+        } else if remove {
+            bits &= !(1 << semitone);
+            if semitone == 3 {
+                bits &= !(1 << 4);
+            }
+        } else if token == "7" || token == "9" || token == "11" || token == "13" {
+            if major_seventh {
+                bits &= !(1 << 10);
+                bits |= 1 << 11;
+            } else {
+                bits |= 1 << 10;
+            }
+            if token == "9" || token == "11" || token == "13" {
+                bits |= 1 << 2;
+            }
+            if token == "11" || token == "13" {
+                bits |= 1 << 5;
+            }
+            if token == "13" {
+                bits |= 1 << 9;
+            }
+        } else {
+            bits |= 1 << semitone;
+        }
+        n += len;
+        if n < suffix.len() && suffix.as_bytes()[n] == b',' {
+            n += 1;
+        }
+    }
+    at += n;
+    if let Some(slash_at) = slash {
+        if at != slash_at {
+            return Err(ParseError {
+                at,
+                expected: "end of chord quality",
+            });
+        }
+        let (p, end) = pitch(input, slash_at + 1)?;
         bass = Some(p);
         at = end;
+    }
+    let mut mask = PitchSet::EMPTY;
+    for interval in 0..12 {
+        if bits & (1 << interval) != 0 {
+            mask = mask.with(root.pitch.transpose(interval as i8));
+        }
     }
     if at != input.len() {
         return Err(ParseError {
@@ -375,5 +445,22 @@ mod tests {
         assert_eq!(parse("H7").unwrap_err().at, 0);
         assert!(parse("Cmaj7#").is_err());
         assert!(parse("C/X").is_err());
+    }
+
+    #[test]
+    fn parser_reads_extensions_alterations_and_omissions() {
+        let c = parse("C7(b9,#11,no5)").unwrap().chord;
+        assert!(c.tones.contains(PitchClass::new(10).unwrap()));
+        assert!(c.tones.contains(PitchClass::new(1).unwrap()));
+        assert!(!c.tones.contains(PitchClass::new(7).unwrap()));
+        assert!(parse("Dm(add9)").is_ok());
+        assert!(parse("Cø7").is_ok());
+    }
+
+    #[test]
+    fn parser_does_not_guess_unknown_quality_or_partial_tokens() {
+        assert!(parse("Cmajfoo").is_err());
+        assert!(parse("C13x").is_err());
+        assert!(parse("Cdim7").is_ok());
     }
 }
