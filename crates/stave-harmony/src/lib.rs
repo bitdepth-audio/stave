@@ -101,6 +101,23 @@ pub struct Chord {
     pub bass: Option<PitchClass>,
 }
 
+/// Fixed-size snapshot of the harmony active at one point in a song.
+///
+/// The two pitch-class sets are the values plugins need in their audio
+/// callback. `key` and `chord` retain the tonic/root in the low four bits,
+/// mode/quality in the next four, and use bit 15 to indicate no value.
+/// This representation is intentionally `Copy` and allocation-free.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[repr(C)]
+pub struct HarmonyContext {
+    pub key: u16,
+    pub chord: u16,
+    pub scale: PitchSet,
+    pub chord_tones: PitchSet,
+}
+
+const _: [(); 8] = [(); core::mem::size_of::<HarmonyContext>()];
+
 /// A written pitch keeps its accidental so names round-trip (Bb stays Bb).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SpelledPitch {
