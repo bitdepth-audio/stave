@@ -12,6 +12,7 @@ description = "Core audio plugin abstractions for the stave framework"
 stave-macros.workspace = true
 stave-telemetry.workspace = true
 stave-dsp.workspace = true
+stave-harmony.workspace = true
 
 [target.'cfg(loom)'.dependencies]
 loom = "0.7"
