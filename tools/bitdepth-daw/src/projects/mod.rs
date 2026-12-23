@@ -4,12 +4,14 @@
 //! Projects live in `~/Music/Bitdepth/`, templates in its `Templates/`.
 //! The studio's side — opening, saving, importing — is `studio/project.rs`.
 
+pub mod als;
 pub mod atomic;
 pub mod backup;
 pub mod decode;
 pub mod dialogs;
 mod dirs;
 pub mod import;
+pub mod import_report;
 pub mod menu;
 pub mod recovery;
 pub mod resample;
@@ -179,6 +181,7 @@ mod tests {
             start: 4.0,
             offset: 0.0,
             length: 1.0,
+            gain_db: 0.0,
             fade_in: 0.0,
             fade_out: 0.0,
             notes: Default::default(),

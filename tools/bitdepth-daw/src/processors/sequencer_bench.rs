@@ -38,6 +38,7 @@ fn track(i: u32) -> Track {
             start: f64::from(c) * 16.0,
             offset: 0.0,
             length: 16.0,
+            gain_db: 0.0,
             fade_in: 0.0,
             fade_out: 0.0,
             notes: notes.into(),

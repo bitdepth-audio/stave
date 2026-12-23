@@ -1307,6 +1307,11 @@ pub fn set_catalog(st: &Shared, catalog: Vec<bitdepth_plugins::PluginInfo>) {
     s.notify();
 }
 
+/// Installed catalog snapshot for importers that need to resolve saved plugin ids.
+pub fn catalog(st: &Shared) -> Vec<bitdepth_plugins::PluginInfo> {
+    lock(st).catalog.as_ref().clone()
+}
+
 pub fn set_input(st: &Shared, name: Option<String>) -> Result<(), String> {
     set_device(st, |c| c.input = name)
 }

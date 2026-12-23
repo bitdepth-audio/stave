@@ -1,0 +1,1116 @@
+//! Portable reader for Ableton Live's gzipped XML set format.
+//!
+//! This layer intentionally keeps Live's XML representation private. Version
+//! differences are normalized here before project mapping.
+
+use std::collections::BTreeMap;
+use std::io::Read;
+
+use crate::automation::{Bp, Envelope, Param};
+use crate::projects::import_report::ImportReport;
+use crate::session::{Clip, Kind, Note, Session, Track};
+use bitdepth_plugins::{PluginId, PluginInfo};
+use quick_xml::events::Event;
+use quick_xml::Reader;
+
+pub type Report = ImportReport;
+
+#[derive(Clone)]
+pub struct Imported {
+    pub session: Session,
+    pub report: Report,
+}
+
+#[derive(Debug, Clone)]
+pub struct LiveSet {
+    pub live_version: u32,
+    root: Element,
+}
+
+#[derive(Debug, Clone, Default)]
+struct Element {
+    name: String,
+    attrs: BTreeMap<String, String>,
+    text: String,
+    children: Vec<Element>,
+}
+
+impl Element {
+    fn child(&self, name: &str) -> Option<&Element> {
+        self.children.iter().find(|child| child.name == name)
+    }
+
+    fn descendants<'a>(&'a self, name: &str) -> Vec<&'a Element> {
+        let mut found = Vec::new();
+        for child in &self.children {
+            if child.name == name {
+                found.push(child);
+            }
+            found.extend(child.descendants(name));
+        }
+        found
+    }
+
+    fn value(&self, name: &str) -> Option<&str> {
+        self.child(name)
+            .and_then(|child| child.attrs.get("Value"))
+            .map(String::as_str)
+    }
+
+    fn number(&self, name: &str) -> Option<f64> {
+        self.attrs
+            .get(name)
+            .and_then(|value| value.parse().ok())
+            .or_else(|| self.value(name).and_then(|value| value.parse().ok()))
+            .filter(|value: &f64| value.is_finite())
+    }
+
+    fn text_or_value(&self) -> Option<&str> {
+        self.attrs.get("Value").map(String::as_str).or_else(|| {
+            let value = self.text.trim();
+            (!value.is_empty()).then_some(value)
+        })
+    }
+}
+
+/// Decode an `.als` file and parse its XML without making assumptions about
+/// the host platform. Both raw XML (used by fixtures) and gzip files are
+/// accepted. Errors identify the input stage and, for XML, its byte offset.
+pub fn read(bytes: &[u8]) -> Result<LiveSet, String> {
+    let xml = if bytes.starts_with(&[0x1f, 0x8b]) {
+        let mut decoder = flate2::read::GzDecoder::new(bytes);
+        let mut xml = Vec::new();
+        decoder
+            .read_to_end(&mut xml)
+            .map_err(|error| format!("invalid Ableton set gzip: {error}"))?;
+        xml
+    } else {
+        bytes.to_vec()
+    };
+    let root = parse_xml(&xml)?;
+    if root.name != "Ableton" {
+        return Err(format!(
+            "expected Ableton root element, found <{}>",
+            root.name
+        ));
+    }
+    let major = root
+        .attrs
+        .get("MajorVersion")
+        .and_then(|value| value.parse::<u32>().ok())
+        .ok_or_else(|| "Ableton set has no valid MajorVersion".to_string())?;
+    if major != 5 {
+        return Err(format!("unsupported Ableton XML major version {major}"));
+    }
+    let live_version = root
+        .attrs
+        .get("MinorVersion")
+        .and_then(|value| value.parse::<u32>().ok())
+        .ok_or_else(|| "Ableton set has no valid MinorVersion".to_string())?;
+    if !(10..=12).contains(&live_version) {
+        return Err(format!(
+            "unsupported Ableton Live version {live_version}; expected 10, 11, or 12"
+        ));
+    }
+    if root.child("LiveSet").is_none() {
+        return Err("Ableton set is missing <LiveSet>".into());
+    }
+    Ok(LiveSet { live_version, root })
+}
+
+/// Map the arrangement subset Bloom can represent into a new session.
+/// Anything deliberately omitted is named in the report.
+pub fn map(live: &LiveSet) -> Imported {
+    map_with_catalog(live, &[])
+}
+
+/// Map with Bloom's installed plugin catalog, resolving Live's VST3 ids
+/// where possible and adding unresolved devices as named placeholders.
+pub fn map_with_catalog(live: &LiveSet, catalog: &[PluginInfo]) -> Imported {
+    let mut session = Session::default();
+    let mut report = Report { items: Vec::new() };
+    let mut next_insert_uid = 1u32;
+    let live_set = live.root.child("LiveSet").expect("read validated LiveSet");
+    if let Some(master) = live_set.child("MasterTrack") {
+        if let Some(tempo) = master
+            .descendants("Tempo")
+            .into_iter()
+            .find_map(|tempo| tempo.child("Manual").and_then(|v| v.number("Value")))
+            .filter(|tempo| tempo.is_finite() && *tempo > 0.0)
+        {
+            session.transport.tempo = tempo;
+        }
+        if let Some(signature) = master.descendants("TimeSignature").into_iter().next() {
+            let num = signature
+                .child("Numerator")
+                .and_then(Element::text_or_value)
+                .and_then(|v| v.parse().ok());
+            let den = signature
+                .child("Denominator")
+                .and_then(Element::text_or_value)
+                .and_then(|v| v.parse().ok());
+            if let (Some(num), Some(den)) = (num, den) {
+                session.transport.num = num;
+                session.transport.den = den;
+            }
+        }
+    }
+    if live_set.descendants("Tempo").len() > 1 {
+        report.add("Tempo automation and tempo changes were not imported; Bloom uses the first tempo only.");
+    }
+    if live_set.descendants("TimeSignature").len() > 1 {
+        report.add("Time signature changes after the first meter were not imported.");
+    }
+    if let Some(tracks) = live_set.child("Tracks") {
+        let source_tracks: Vec<_> = tracks
+            .children
+            .iter()
+            .filter(|track| {
+                matches!(
+                    track.name.as_str(),
+                    "AudioTrack" | "MidiTrack" | "ReturnTrack" | "GroupTrack"
+                )
+            })
+            .collect();
+        let return_tracks: Vec<u32> = source_tracks
+            .iter()
+            .enumerate()
+            .filter_map(|(index, source)| {
+                (source.name == "ReturnTrack").then_some(index as u32 + 1)
+            })
+            .collect();
+        next_insert_uid = source_tracks.len() as u32 + 1;
+        for (index, source) in source_tracks.iter().enumerate() {
+            let kind = match source.name.as_str() {
+                "MidiTrack" => Kind::Midi,
+                "ReturnTrack" => Kind::Return,
+                "GroupTrack" => Kind::Group,
+                _ => Kind::Audio,
+            };
+            let name = source
+                .child("Name")
+                .and_then(|node| {
+                    node.child("EffectiveName")
+                        .or_else(|| node.child("UserName"))
+                })
+                .and_then(Element::text_or_value)
+                .filter(|name| !name.is_empty())
+                .unwrap_or(match kind {
+                    Kind::Audio => "Audio",
+                    Kind::Midi => "MIDI",
+                    Kind::Return => "Return",
+                    Kind::Group => "Group",
+                })
+                .to_string();
+            let id = index as u32 + 1;
+            let mut track = Track::new(id, kind, name.clone());
+            let mixer = source
+                .child("DeviceChain")
+                .and_then(|chain| chain.child("Mixer"));
+            if let Some(mixer) = mixer {
+                if let Some(volume) = mixer
+                    .child("Volume")
+                    .and_then(|v| v.child("Manual"))
+                    .and_then(|v| v.number("Value"))
+                {
+                    if volume > 0.0 && volume.is_finite() {
+                        track.volume_db = (20.0 * volume.log10()) as f32;
+                    } else if volume == 0.0 {
+                        track.volume_db = -70.0;
+                    }
+                }
+                if let Some(pan) = mixer
+                    .child("Pan")
+                    .and_then(|v| v.child("Manual"))
+                    .and_then(|v| v.number("Value"))
+                {
+                    if pan.is_finite() {
+                        track.pan = pan.clamp(-1.0, 1.0) as f32;
+                    }
+                }
+            }
+            track.mute = source
+                .child("DeviceChain")
+                .and_then(|chain| chain.child("Mixer"))
+                .and_then(|mixer| mixer.child("Speaker"))
+                .and_then(|speaker| speaker.child("Manual").or(Some(speaker)))
+                .and_then(|speaker| speaker.number("Value"))
+                == Some(0.0);
+            track.solo = source
+                .child("DeviceChain")
+                .and_then(|chain| chain.child("Mixer"))
+                .and_then(|mixer| mixer.child("Solo"))
+                .and_then(|solo| solo.child("Manual").or(Some(solo)))
+                .and_then(|solo| solo.number("Value"))
+                .is_some_and(|value| value != 0.0);
+            if let Some(color) = source
+                .child("Color")
+                .and_then(Element::text_or_value)
+                .and_then(|v| v.parse::<u8>().ok())
+            {
+                track.color = Some(color);
+            }
+            for device in source
+                .child("DeviceChain")
+                .and_then(|chain| chain.child("Devices"))
+                .into_iter()
+                .flat_map(|devices| devices.children.iter())
+            {
+                let device_name = live_device_name(device).unwrap_or_else(|| device.name.clone());
+                let target = native_device_target(&device_name);
+                let installed = target
+                    .and_then(|target| find_plugin(catalog, target))
+                    .or_else(|| live_plugin_id(device, catalog));
+                let (plugin, insert_name, vendor) = if let Some(info) = installed {
+                    (info.id.to_string(), info.name.clone(), info.vendor.clone())
+                } else {
+                    (
+                        format!("als:{device_name}"),
+                        device_name.clone(),
+                        "Ableton Live".into(),
+                    )
+                };
+                track.inserts.push(crate::session::Insert {
+                    uid: next_insert_uid,
+                    stereo_outputs: 1,
+                    plugin,
+                    name: insert_name,
+                    vendor,
+                    bypass: false,
+                    state: Default::default(),
+                    values: Default::default(),
+                    mpe_bend: crate::session::MPE_BEND,
+                });
+                next_insert_uid += 1;
+                report.add(format!("Track ‘{name}’, device ‘{device_name}’: device state and parameter mapping need review."));
+            }
+            let unmapped_automation = map_track_automation(source, &mut track, &mut report);
+            if unmapped_automation > 0 {
+                report.add(format!(
+                    "Track ‘{name}’: {unmapped_automation} automation envelope(s) were not imported."
+                ));
+            }
+            map_sends(source, &mut track, &return_tracks, &mut report);
+            if let Some(parent) = source
+                .child("TrackGroupId")
+                .and_then(Element::text_or_value)
+                .and_then(|v| v.parse::<i32>().ok())
+                .filter(|v| *v >= 0)
+            {
+                let parent = parent as usize;
+                if parent < source_tracks.len() && source_tracks[parent].name == "GroupTrack" {
+                    track.group = Some(parent as u32 + 1);
+                } else {
+                    report.add(format!(
+                        "Track ‘{name}’: group parent could not be resolved."
+                    ));
+                }
+            }
+            map_clips(source, &mut track, &mut report, session.transport.tempo);
+            session.tracks.push(track);
+        }
+    }
+    if live_set.descendants("ClipSlot").iter().any(|slot| {
+        slot.children
+            .iter()
+            .any(|child| matches!(child.name.as_str(), "AudioClip" | "MidiClip"))
+    }) {
+        report.add("Session View clips are not imported; only arrangement clips are mapped.");
+    }
+    if let Some(master) = live_set.child("MasterTrack") {
+        let master_devices = master
+            .child("DeviceChain")
+            .and_then(|chain| chain.child("Devices"))
+            .map_or(0, |devices| devices.children.len());
+        if master_devices > 0 {
+            report.add(format!(
+                "Master track: {master_devices} device(s) and their state were not imported."
+            ));
+        }
+        let master_automation = master.descendants("AutomationEnvelope").len();
+        if master_automation > 0 {
+            report.add(format!(
+                "Master track: {master_automation} automation envelope(s) were not imported."
+            ));
+        }
+    }
+    session.next = next_insert_uid;
+    Imported { session, report }
+}
+
+fn map_track_automation(source: &Element, track: &mut Track, report: &mut Report) -> usize {
+    let mut targets = BTreeMap::new();
+    for (tag, param) in [("Volume", Param::Volume), ("Pan", Param::Pan)] {
+        for control in source.descendants(tag) {
+            if let Some(id) = control
+                .descendants("AutomationTarget")
+                .into_iter()
+                .find_map(|target| target.attrs.get("Id"))
+            {
+                targets.insert(id.clone(), param);
+            }
+        }
+    }
+    let mut unmapped = 0;
+    for envelope in source.descendants("AutomationEnvelope") {
+        let target = envelope
+            .descendants("PointeeId")
+            .into_iter()
+            .find_map(Element::text_or_value)
+            .and_then(|id| targets.get(id).copied());
+        let Some(param) = target else {
+            unmapped += 1;
+            continue;
+        };
+        let points: Vec<_> = envelope
+            .descendants("FloatEvent")
+            .into_iter()
+            .filter_map(|event| {
+                let beat = event.attrs.get("Time")?.parse::<f64>().ok()?;
+                let value = event.attrs.get("Value")?.parse::<f64>().ok()?;
+                if !beat.is_finite() || !value.is_finite() {
+                    return None;
+                }
+                let normalized = match param {
+                    Param::Volume => {
+                        if value <= 0.0 {
+                            0.0
+                        } else {
+                            crate::automation::volume_norm((20.0 * value.log10()) as f32)
+                        }
+                    }
+                    Param::Pan => crate::automation::pan_norm(value as f32),
+                    _ => value as f32,
+                };
+                Some(Bp {
+                    beat,
+                    value: normalized.clamp(0.0, 1.0),
+                    curve: 0.0,
+                })
+            })
+            .collect();
+        if points.is_empty() {
+            unmapped += 1;
+            continue;
+        }
+        track.automation.push(Envelope {
+            param,
+            points,
+            enabled: true,
+        });
+        if envelope
+            .descendants("FloatEvent")
+            .iter()
+            .any(|event| event.attrs.contains_key("Curve"))
+        {
+            report.add(format!(
+                "Track ‘{}’: automation curve shape was flattened to straight segments.",
+                track.name
+            ));
+        }
+    }
+    unmapped
+}
+
+fn map_sends(source: &Element, track: &mut Track, returns: &[u32], report: &mut Report) {
+    for holder in source.descendants("TrackSendHolder") {
+        let index = holder
+            .attrs
+            .get("Id")
+            .and_then(|value| value.parse::<usize>().ok())
+            .or_else(|| {
+                holder
+                    .child("Id")
+                    .and_then(Element::text_or_value)
+                    .and_then(|value| value.parse().ok())
+            });
+        let value = holder
+            .child("Send")
+            .and_then(|send| send.child("Manual"))
+            .and_then(|manual| manual.number("Value"));
+        let Some((Some(return_id), Some(value))) =
+            index.and_then(|index| Some((returns.get(index).copied(), value)))
+        else {
+            report.add(format!(
+                "Track ‘{}’: a send target or level could not be resolved.",
+                track.name
+            ));
+            continue;
+        };
+        if value > 0.0 {
+            track.sends.insert(return_id, (20.0 * value.log10()) as f32);
+        }
+    }
+}
+
+fn live_device_name(device: &Element) -> Option<String> {
+    [
+        "PlugName",
+        "DeviceName",
+        "OriginalName",
+        "EffectiveName",
+        "Name",
+    ]
+    .into_iter()
+    .find_map(|tag| {
+        device
+            .descendants(tag)
+            .into_iter()
+            .find_map(|node| node.text_or_value())
+            .map(str::to_string)
+    })
+    .filter(|name| !name.trim().is_empty())
+}
+
+fn native_device_target(name: &str) -> Option<&'static str> {
+    match name.trim().to_ascii_lowercase().as_str() {
+        "utility" => Some("Meridian"),
+        "multiband dynamics" => Some("Multiband Comp"),
+        "echo" => Some("Ribbon"),
+        "delay" => Some("Eddy"),
+        "reverb" | "hybrid reverb" => Some("Vault"),
+        "saturator" => Some("Forge"),
+        "overdrive" | "pedal" => Some("Strata"),
+        "auto pan" | "tremolo" => Some("Shiver"),
+        _ => None,
+    }
+}
+
+fn find_plugin<'a>(catalog: &'a [PluginInfo], target: &str) -> Option<&'a PluginInfo> {
+    catalog
+        .iter()
+        .find(|info| info.is_bitdepth() && info.name.eq_ignore_ascii_case(target))
+}
+
+fn live_plugin_id<'a>(device: &Element, catalog: &'a [PluginInfo]) -> Option<&'a PluginInfo> {
+    let uid = device
+        .descendants("Uid")
+        .into_iter()
+        .find_map(Element::text_or_value)
+        .map(str::trim);
+    uid.and_then(|uid| {
+        catalog.iter().find(|info| matches!(&info.id, PluginId::Vst3Class(_, class) if class.to_string().eq_ignore_ascii_case(uid)))
+    }).or_else(|| {
+            let code = |name| {
+                device
+                    .descendants(name)
+                    .into_iter()
+                    .find_map(Element::text_or_value)
+                    .map(str::to_string)
+            };
+            let codes = [code("Type")?, code("Subtype")?, code("Manufacturer")?];
+            catalog.iter().find(|info| matches!(&info.id, PluginId::AudioUnit(found) if found == &codes))
+        })
+}
+
+/// Import into a new project folder and write a human-readable report.
+/// Existing project folders are never reused or overwritten.
+pub fn write_project(
+    live: &LiveSet,
+    source_set: &std::path::Path,
+    projects_root: &std::path::Path,
+) -> Result<(std::path::PathBuf, Imported), String> {
+    write_project_with_catalog(live, source_set, projects_root, &[])
+}
+
+pub fn write_project_with_catalog(
+    live: &LiveSet,
+    source_set: &std::path::Path,
+    projects_root: &std::path::Path,
+    catalog: &[PluginInfo],
+) -> Result<(std::path::PathBuf, Imported), String> {
+    let mut imported = map_with_catalog(live, catalog);
+    std::fs::create_dir_all(projects_root)
+        .map_err(|error| format!("could not create {}: {error}", projects_root.display()))?;
+    let base_name = live
+        .root
+        .child("LiveSet")
+        .and_then(|set| set.child("Name"))
+        .and_then(Element::text_or_value)
+        .filter(|name| !name.trim().is_empty())
+        .unwrap_or_else(|| {
+            source_set
+                .file_stem()
+                .and_then(|name| name.to_str())
+                .unwrap_or("Live Set")
+        });
+    let project_name = format!("{} (from Live)", safe_name(base_name));
+    let (destination, staging) = (1..)
+        .map(|n| {
+            let name = if n == 1 {
+                project_name.clone()
+            } else {
+                format!("{project_name} {n}")
+            };
+            let destination = projects_root.join(name);
+            let staging = projects_root.join(format!(
+                ".{}.importing",
+                destination
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+            ));
+            (destination, staging)
+        })
+        .find(|(destination, staging)| !destination.exists() && !staging.exists())
+        .ok_or_else(|| "could not choose a new project folder".to_string())?;
+
+    let result = (|| {
+        std::fs::create_dir(&staging)
+            .map_err(|error| format!("could not create {}: {error}", staging.display()))?;
+        let media_dir = staging.join("Samples/Imported");
+        for track in &mut imported.session.tracks {
+            let track_name = track.name.clone();
+            for clip in &mut track.clips {
+                if clip.file.is_empty() {
+                    continue;
+                }
+                let source_media = std::path::Path::new(&clip.file);
+                let parent = source_set
+                    .parent()
+                    .unwrap_or_else(|| std::path::Path::new("."));
+                let candidates = if source_media.is_absolute() {
+                    vec![source_media.to_path_buf()]
+                } else {
+                    vec![
+                        parent.join(source_media),
+                        parent
+                            .join("Samples/Processed")
+                            .join(source_media.file_name().unwrap_or_default()),
+                    ]
+                };
+                let Some(source_media) =
+                    candidates.into_iter().find(|candidate| candidate.is_file())
+                else {
+                    imported.report.add(format!("Track ‘{}’, clip ‘{}’: source audio ‘{}’ was not found; relink it in Bloom.", track_name, clip.name, clip.file));
+                    clip.file = format!(
+                        "Samples/Imported/{}",
+                        std::path::Path::new(&clip.file)
+                            .file_name()
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                    );
+                    continue;
+                };
+                std::fs::create_dir_all(&media_dir).map_err(|error| {
+                    format!("could not create {}: {error}", media_dir.display())
+                })?;
+                let file_name = source_media
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy();
+                let destination_media = free_media_name(&media_dir, &file_name);
+                std::fs::copy(&source_media, &destination_media).map_err(|error| {
+                    format!("could not import {}: {error}", source_media.display())
+                })?;
+                clip.file = format!(
+                    "Samples/Imported/{}",
+                    destination_media
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                );
+            }
+        }
+        imported.session.next = imported.session.next.max(
+            imported
+                .session
+                .tracks
+                .iter()
+                .map(|track| track.id)
+                .max()
+                .unwrap_or(0)
+                + 1,
+        );
+        imported.session.next_clip = imported
+            .session
+            .tracks
+            .iter()
+            .flat_map(|track| track.clips.iter())
+            .map(|clip| clip.id)
+            .max()
+            .unwrap_or(0)
+            + 1;
+        crate::projects::write(&staging, &imported.session)?;
+        std::fs::write(staging.join("Import report.txt"), imported.report.text())
+            .map_err(|error| format!("could not write import report: {error}"))?;
+        std::fs::rename(&staging, &destination).map_err(|error| {
+            format!(
+                "could not finish new project {}: {error}",
+                destination.display()
+            )
+        })?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_dir_all(&staging);
+    }
+    result.map(|()| (destination, imported))
+}
+
+fn safe_name(name: &str) -> String {
+    let name: String = name
+        .chars()
+        .map(|ch| {
+            if ch.is_control() || matches!(ch, '/' | '\\' | ':') {
+                ' '
+            } else {
+                ch
+            }
+        })
+        .collect();
+    let name = name.trim().trim_matches('.');
+    if name.is_empty() {
+        "Live Set".into()
+    } else {
+        name.to_string()
+    }
+}
+
+fn free_media_name(dir: &std::path::Path, original: &str) -> std::path::PathBuf {
+    let original = std::path::Path::new(original);
+    let stem = original.file_stem().unwrap_or_default().to_string_lossy();
+    let ext = original
+        .extension()
+        .map(|ext| format!(".{}", ext.to_string_lossy()))
+        .unwrap_or_default();
+    (1..)
+        .map(|n| {
+            dir.join(if n == 1 {
+                format!("{stem}{ext}")
+            } else {
+                format!("{stem} {n}{ext}")
+            })
+        })
+        .find(|path| !path.exists())
+        .expect("a media filename is available")
+}
+
+fn map_clips(source: &Element, track: &mut Track, report: &mut Report, tempo: f64) {
+    let Some(events) = source.descendants("ArrangerAutomation").into_iter().next() else {
+        return;
+    };
+    let clip_nodes: Vec<_> = events
+        .descendants("AudioClip")
+        .into_iter()
+        .chain(events.descendants("MidiClip"))
+        .collect();
+    for (index, source_clip) in clip_nodes.iter().enumerate() {
+        let name = source_clip
+            .child("Name")
+            .and_then(Element::text_or_value)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("Clip")
+            .to_string();
+        let start = source_clip
+            .child("CurrentStart")
+            .and_then(Element::text_or_value)
+            .and_then(|v| v.parse::<f64>().ok())
+            .unwrap_or(0.0);
+        let end = source_clip
+            .child("CurrentEnd")
+            .and_then(Element::text_or_value)
+            .and_then(|v| v.parse::<f64>().ok());
+        let Some(end) = end.filter(|end| end.is_finite() && *end >= start) else {
+            report.add(format!(
+                "Track ‘{}’, clip ‘{name}’: clip length was invalid and the clip was skipped.",
+                track.name
+            ));
+            continue;
+        };
+        let is_midi = source_clip.name == "MidiClip";
+        let seconds_per_beat = 60.0 / tempo.max(1.0);
+        let offset = source_clip
+            .child("Loop")
+            .and_then(|loop_| loop_.child("StartRelative"))
+            .and_then(Element::text_or_value)
+            .and_then(|v| v.parse::<f64>().ok())
+            .unwrap_or(0.0);
+        let clip_gain = source_clip
+            .child("SampleVolume")
+            .and_then(|value| value.number("Value"))
+            .or_else(|| {
+                source_clip
+                    .child("Volume")
+                    .and_then(|value| value.child("Manual"))
+                    .and_then(|value| value.number("Value"))
+            });
+        let mut clip = Clip {
+            id: index as u32 + 1,
+            name: name.clone(),
+            file: String::new(),
+            start,
+            offset: if is_midi {
+                offset
+            } else {
+                offset * seconds_per_beat
+            },
+            length: if is_midi {
+                end - start
+            } else {
+                (end - start) * seconds_per_beat
+            },
+            gain_db: clip_gain.map_or(0.0, |gain| {
+                if gain <= 0.0 {
+                    -70.0
+                } else {
+                    (20.0 * gain.log10()) as f32
+                }
+            }),
+            fade_in: 0.0,
+            fade_out: 0.0,
+            notes: Default::default(),
+            expression: Vec::new(),
+            transpose: source_clip
+                .child("PitchCoarse")
+                .and_then(Element::text_or_value)
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0),
+            detune: source_clip
+                .child("PitchFine")
+                .and_then(Element::text_or_value)
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0),
+        };
+        if is_midi {
+            let notes: Vec<_> = source_clip
+                .descendants("MidiNoteEvent")
+                .into_iter()
+                .map(|event| Note {
+                    beat: event
+                        .attrs
+                        .get("Time")
+                        .and_then(|v| v.parse().ok())
+                        .unwrap_or(0.0),
+                    len: event
+                        .attrs
+                        .get("Duration")
+                        .and_then(|v| v.parse().ok())
+                        .unwrap_or(0.0),
+                    key: event
+                        .attrs
+                        .get("Key")
+                        .and_then(|v| v.parse().ok())
+                        .unwrap_or(60),
+                    velocity: event
+                        .attrs
+                        .get("Velocity")
+                        .and_then(|v| v.parse::<f32>().ok())
+                        .unwrap_or(100.0)
+                        / 127.0,
+                    ..Note::default()
+                })
+                .collect();
+            clip.notes = notes.into();
+        } else {
+            let media = source_clip
+                .descendants("RelativePath")
+                .into_iter()
+                .find_map(|path| {
+                    path.attrs.get("Value").cloned().or_else(|| {
+                        (!path.text.trim().is_empty()).then(|| path.text.trim().to_string())
+                    })
+                });
+            if let Some(media) = media.filter(|path| !path.is_empty() && path != ".") {
+                clip.file = media;
+            } else {
+                report.add(format!("Track ‘{}’, clip ‘{name}’: source audio is missing or embedded; relink it after import.", track.name));
+            }
+            if source_clip
+                .child("Warping")
+                .and_then(|warping| warping.child("Value"))
+                .and_then(Element::text_or_value)
+                .is_some_and(|value| value == "1" || value.eq_ignore_ascii_case("true"))
+                || source_clip
+                    .descendants("WarpMarker")
+                    .into_iter()
+                    .next()
+                    .is_some()
+            {
+                report.add(format!("Track ‘{}’, clip ‘{name}’: warped audio was placed un-warped at its original timing.", track.name));
+            }
+        }
+        if source_clip.child("Fades").is_some() {
+            report.add(format!(
+                "Track ‘{}’, clip ‘{name}’: fade curve details need review.",
+                track.name
+            ));
+        }
+        if source_clip.child("Gain").is_some() && clip_gain.is_none() {
+            report.add(format!(
+                "Track ‘{}’, clip ‘{name}’: clip gain uses an unsupported field and was not imported.",
+                track.name
+            ));
+        }
+        if is_midi && !source_clip.descendants("NoteExpressionEvent").is_empty() {
+            report.add(format!(
+                "Track ‘{}’, clip ‘{name}’: per-note expression was not imported.",
+                track.name
+            ));
+        }
+        track.clips.push(clip);
+    }
+}
+
+fn parse_xml(xml: &[u8]) -> Result<Element, String> {
+    let mut reader = Reader::from_reader(xml);
+    reader.config_mut().trim_text(true);
+    let mut buffer = Vec::new();
+    let mut stack: Vec<Element> = Vec::new();
+    let mut root = None;
+    loop {
+        let event = reader.read_event_into(&mut buffer).map_err(|error| {
+            format!(
+                "invalid Ableton XML at byte {}: {error}",
+                reader.buffer_position()
+            )
+        })?;
+        match event {
+            Event::Start(start) => {
+                let mut element = Element {
+                    name: String::from_utf8_lossy(start.local_name().as_ref()).into_owned(),
+                    ..Element::default()
+                };
+                for attr in start.attributes() {
+                    let attr = attr.map_err(|error| format!("invalid XML attribute: {error}"))?;
+                    let name = String::from_utf8_lossy(attr.key.local_name().as_ref()).into_owned();
+                    let value = attr
+                        .decode_and_unescape_value(reader.decoder())
+                        .map_err(|error| format!("invalid XML attribute value: {error}"))?
+                        .into_owned();
+                    element.attrs.insert(name, value);
+                }
+                stack.push(element);
+            }
+            Event::Empty(empty) => {
+                let mut element = Element {
+                    name: String::from_utf8_lossy(empty.local_name().as_ref()).into_owned(),
+                    ..Element::default()
+                };
+                for attr in empty.attributes() {
+                    let attr = attr.map_err(|error| format!("invalid XML attribute: {error}"))?;
+                    let name = String::from_utf8_lossy(attr.key.local_name().as_ref()).into_owned();
+                    let value = attr
+                        .decode_and_unescape_value(reader.decoder())
+                        .map_err(|error| format!("invalid XML attribute value: {error}"))?
+                        .into_owned();
+                    element.attrs.insert(name, value);
+                }
+                if let Some(parent) = stack.last_mut() {
+                    parent.children.push(element);
+                } else if root.replace(element).is_some() {
+                    return Err("Ableton XML has multiple root elements".into());
+                }
+            }
+            Event::Text(text) => {
+                if let Some(element) = stack.last_mut() {
+                    element.text.push_str(
+                        &text
+                            .xml_content()
+                            .map_err(|error| format!("invalid XML text: {error}"))?,
+                    );
+                }
+            }
+            Event::CData(text) => {
+                if let Some(element) = stack.last_mut() {
+                    element.text.push_str(
+                        &text
+                            .decode()
+                            .map_err(|error| format!("invalid XML CDATA: {error}"))?,
+                    );
+                }
+            }
+            Event::GeneralRef(reference) => {
+                if let Some(element) = stack.last_mut() {
+                    element.text.push_str(
+                        &reference
+                            .decode()
+                            .map_err(|error| format!("invalid XML reference: {error}"))?,
+                    );
+                }
+            }
+            Event::End(_) => {
+                let element = stack
+                    .pop()
+                    .ok_or_else(|| "unexpected XML closing tag".to_string())?;
+                if let Some(parent) = stack.last_mut() {
+                    parent.children.push(element);
+                } else if root.replace(element).is_some() {
+                    return Err("Ableton XML has multiple root elements".into());
+                }
+            }
+            Event::Eof => break,
+            Event::DocType(_) | Event::Decl(_) | Event::PI(_) | Event::Comment(_) => {}
+        }
+        buffer.clear();
+    }
+    if !stack.is_empty() {
+        return Err("unexpected end of Ableton XML".into());
+    }
+    root.ok_or_else(|| "empty Ableton XML".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_a_live_set_and_reports_its_version() {
+        let xml = br#"<?xml version="1.0"?><Ableton MajorVersion="5" MinorVersion="12"><LiveSet><Tracks/></LiveSet></Ableton>"#;
+        let parsed = read(xml).unwrap();
+        assert_eq!(parsed.live_version, 12);
+    }
+
+    #[test]
+    fn refuses_unsupported_major_versions_and_missing_live_set() {
+        let major = br#"<Ableton MajorVersion="6" MinorVersion="12"><LiveSet/></Ableton>"#;
+        assert!(read(major).unwrap_err().contains("major version 6"));
+        let missing = br#"<Ableton MajorVersion="5" MinorVersion="12"/>"#;
+        assert!(read(missing).unwrap_err().contains("missing <LiveSet>"));
+    }
+
+    #[test]
+    fn reads_gzipped_generated_fixtures_for_live_10_through_12() {
+        let fixtures: [(&[u8], u32); 3] = [
+            (include_bytes!("fixtures/live10.als"), 10),
+            (include_bytes!("fixtures/live11.als"), 11),
+            (include_bytes!("fixtures/live12.als"), 12),
+        ];
+        let expected: serde_json::Value =
+            serde_json::from_str(include_str!("fixtures/expected.json")).unwrap();
+        for (fixture, version) in fixtures {
+            let live = read(fixture).unwrap();
+            assert_eq!(live.live_version, version);
+            let imported = map(&live);
+            let actual = serde_json::json!({
+                "tempo": imported.session.transport.tempo,
+                "tracks": imported.session.tracks.iter().map(|track| serde_json::json!({
+                    "name": track.name,
+                    "kind": format!("{:?}", track.kind),
+                    "group": track.group,
+                    "clips": track.clips.iter().map(|clip| if clip.is_midi() {
+                        serde_json::json!({ "name": clip.name, "start": clip.start, "length": clip.length,
+                            "notes": clip.notes.iter().map(|note| serde_json::json!({"beat": note.beat, "len": note.len, "key": note.key})).collect::<Vec<_>>() })
+                    } else {
+                        serde_json::json!({ "name": clip.name, "start": clip.start, "length": clip.length, "file": clip.file })
+                    }).collect::<Vec<_>>()
+                })).collect::<Vec<_>>()
+            });
+            assert_eq!(actual, expected, "Live {version} fixture mapping");
+        }
+    }
+
+    #[test]
+    fn maps_tracks_mixer_settings_and_midi_notes_and_reports_unmapped_session_clips() {
+        let xml = br#"<Ableton MajorVersion="5" MinorVersion="12"><LiveSet>
+            <MasterTrack><DeviceChain><Mixer><Tempo><Manual Value="128"/></Tempo></Mixer></DeviceChain></MasterTrack>
+            <Tracks>
+              <MidiTrack><Name><EffectiveName Value="Keys"/></Name><DeviceChain><Mixer><Volume><Manual Value="0.5"/></Volume><Pan><Manual Value="0.25"/></Pan></Mixer></DeviceChain>
+                <ArrangerAutomation><Events><MidiClip><Name Value="Phrase"/><CurrentStart Value="2"/><CurrentEnd Value="6"/><Notes><KeyTracks><KeyTrack><Notes><MidiNoteEvent Time="0" Duration="1.5" Key="60" Velocity="100"/></Notes></KeyTrack></KeyTracks></Notes></MidiClip></Events></ArrangerAutomation>
+              </MidiTrack>
+            </Tracks><Scenes><Scene><ClipSlot><MidiClip/></ClipSlot></Scene></Scenes></LiveSet></Ableton>"#;
+        let imported = map(&read(xml).unwrap());
+        assert_eq!(imported.session.transport.tempo, 128.0);
+        assert_eq!(imported.session.tracks[0].name, "Keys");
+        assert!((imported.session.tracks[0].volume_db - 20.0 * 0.5f32.log10()).abs() < 0.001);
+        assert_eq!(imported.session.tracks[0].pan, 0.25);
+        let clip = &imported.session.tracks[0].clips[0];
+        assert_eq!((clip.start, clip.length), (2.0, 4.0));
+        assert_eq!(clip.notes[0].key, 60);
+        assert!((clip.notes[0].velocity - 100.0 / 127.0).abs() < 0.001);
+        assert!(imported
+            .report
+            .items
+            .iter()
+            .any(|item| item.contains("Session View clips")));
+    }
+
+    #[test]
+    fn writes_a_new_project_and_copies_audio_without_replacing_an_existing_folder() {
+        let root = crate::projects::scratch("als-write");
+        let set = root.join("Demo.als");
+        std::fs::write(root.join("kick.wav"), b"RIFFfixture").unwrap();
+        let xml = br#"<Ableton MajorVersion="5" MinorVersion="10"><LiveSet><Name Value="Demo"/><Tracks>
+            <AudioTrack><Name><EffectiveName Value="Drums"/></Name><ArrangerAutomation><Events><AudioClip><Name Value="kick"/><CurrentStart Value="0"/><CurrentEnd Value="1"/><SampleRef><FileRef><RelativePath Value="kick.wav"/></FileRef></SampleRef></AudioClip></Events></ArrangerAutomation></AudioTrack>
+        </Tracks></LiveSet></Ableton>"#;
+        let live = read(xml).unwrap();
+        let projects = root.join("Projects");
+        std::fs::create_dir_all(projects.join("Demo (from Live)")).unwrap();
+        let (project, imported) = write_project(&live, &set, &projects).unwrap();
+        assert_eq!(project.file_name().unwrap(), "Demo (from Live) 2");
+        assert_eq!(
+            std::fs::read(project.join("Samples/Imported/kick.wav")).unwrap(),
+            b"RIFFfixture"
+        );
+        assert_eq!(
+            imported.session.tracks[0].clips[0].file,
+            "Samples/Imported/kick.wav"
+        );
+        assert!(project.join("Import report.txt").is_file());
+        assert!(projects.join("Demo (from Live)").is_dir());
+    }
+
+    #[test]
+    fn maps_static_audio_clip_gain_to_db() {
+        let xml = br#"<Ableton MajorVersion="5" MinorVersion="12"><LiveSet><Tracks>
+            <AudioTrack><Name><EffectiveName Value="Audio"/></Name><ArrangerAutomation><Events><AudioClip><Name Value="Take"/><CurrentStart Value="0"/><CurrentEnd Value="1"/><SampleVolume Value="0.5"/><SampleRef><FileRef><RelativePath Value="take.wav"/></FileRef></SampleRef></AudioClip></Events></ArrangerAutomation></AudioTrack>
+        </Tracks></LiveSet></Ableton>"#;
+        let imported = map(&read(xml).unwrap());
+        let gain_db = imported.session.tracks[0].clips[0].gain_db;
+        assert!((gain_db - 20.0 * 0.5f32.log10()).abs() < 0.001);
+    }
+
+    #[test]
+    fn maps_track_volume_and_pan_automation_envelopes() {
+        let xml = br#"<Ableton MajorVersion="5" MinorVersion="12"><LiveSet><Tracks>
+            <AudioTrack><Name><EffectiveName Value="Audio"/></Name><DeviceChain><Mixer>
+              <Volume><Manual Value="0.5"/><AutomationTarget Id="10"/></Volume>
+              <Pan><Manual Value="0"/><AutomationTarget Id="11"/></Pan>
+            </Mixer></DeviceChain><AutomationEnvelopes>
+              <AutomationEnvelope><EnvelopeTarget><PointeeId Value="10"/></EnvelopeTarget><Automation><Events><FloatEvent Time="0" Value="0.5"/></Events></Automation></AutomationEnvelope>
+              <AutomationEnvelope><EnvelopeTarget><PointeeId Value="11"/></EnvelopeTarget><Automation><Events><FloatEvent Time="4" Value="-0.5"/></Events></Automation></AutomationEnvelope>
+            </AutomationEnvelopes></AudioTrack>
+        </Tracks></LiveSet></Ableton>"#;
+        let imported = map(&read(xml).unwrap());
+        let track = &imported.session.tracks[0];
+        assert_eq!(track.automation.len(), 2);
+        assert_eq!(track.automation[0].param, Param::Volume);
+        assert!(
+            (track.automation[0].points[0].value - crate::automation::volume_norm(-6.0206)).abs()
+                < 0.001
+        );
+        assert_eq!(track.automation[1].param, Param::Pan);
+        assert!((track.automation[1].points[0].value - 0.25).abs() < 0.001);
+    }
+
+    #[test]
+    fn maps_sends_to_return_tracks() {
+        let xml = br#"<Ableton MajorVersion="5" MinorVersion="12"><LiveSet><Tracks>
+            <ReturnTrack><Name><EffectiveName Value="A Reverb"/></Name></ReturnTrack>
+            <AudioTrack><Name><EffectiveName Value="Vox"/></Name><DeviceChain><Mixer><Sends><TrackSendHolder Id="0"><Send><Manual Value="0.5"/></Send></TrackSendHolder></Sends></Mixer></DeviceChain></AudioTrack>
+        </Tracks></LiveSet></Ableton>"#;
+        let imported = map(&read(xml).unwrap());
+        assert!((imported.session.tracks[1].sends[&1] + 6.0206).abs() < 0.001);
+    }
+
+    #[test]
+    fn maps_a_native_device_to_an_installed_nearest_match() {
+        let xml = br#"<Ableton MajorVersion="5" MinorVersion="12"><LiveSet><Tracks>
+            <AudioTrack><Name><EffectiveName Value="Audio"/></Name><DeviceChain><Devices><PluginDevice><Name Value="Utility"/></PluginDevice></Devices></DeviceChain></AudioTrack>
+        </Tracks></LiveSet></Ableton>"#;
+        let catalog = [PluginInfo {
+            id: PluginId::Bundle("/plugins/Meridian.vst3".into()),
+            name: "Meridian".into(),
+            vendor: "Bitdepth Audio".into(),
+            format: bitdepth_plugins::Format::Vst3,
+            kind: bitdepth_plugins::Kind::Effect,
+        }];
+        let imported = map_with_catalog(&read(xml).unwrap(), &catalog);
+        assert_eq!(imported.session.tracks[0].inserts[0].name, "Meridian");
+        assert!(imported
+            .report
+            .items
+            .iter()
+            .any(|item| item.contains("Utility")));
+    }
+}

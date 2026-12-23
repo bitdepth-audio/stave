@@ -112,6 +112,35 @@
   },
   {
     "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Import Ableton Live set"
+    },
+    "description": "Create a new Bloom project from an Ableton Live 10, 11, or 12 .als set. Arrangement tracks, groups, audio and MIDI clips, notes, tempo and meter are mapped where possible. Audio files are copied into the new project. Unsupported devices, automation and other unmapped items are listed in Import report.txt and returned. The current open project may be replaced; save it first if its unsaved changes matter.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "file": {
+          "description": "Absolute path to the .als file.",
+          "type": "string"
+        },
+        "into": {
+          "description": "Optional absolute folder under which to create the new Bloom project; defaults to ~/Music/Bitdepth.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "file"
+      ],
+      "type": "object"
+    },
+    "name": "import_ableton_set",
+    "title": "Import Ableton Live set"
+  },
+  {
+    "annotations": {
       "destructiveHint": false,
       "idempotentHint": false,
       "openWorldHint": false,

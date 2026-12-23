@@ -913,6 +913,7 @@ mod edit_tests {
             start: 0.0,
             offset: 0.0,
             length: 4.0,
+            gain_db: 0.0,
             fade_in: 0.0,
             fade_out: 0.0,
             notes: notes.into(),

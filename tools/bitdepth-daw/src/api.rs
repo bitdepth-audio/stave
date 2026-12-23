@@ -450,7 +450,7 @@ fn channel_strip(st: &Shared, q: Query<'_>) -> Result<crate::channel_strip::Sett
 
 type ApiRes = (&'static str, &'static str, String);
 
-const HELP_TEXT: &str = "Bloom engine API: GET /api/state, /api/script (JS Scripts API schema), /api/plugin-outputs, /api/devices, /api/plugins, /api/meters; POST /api/script[?dry_run=on&max_steps=N&timeout_ms=N] (body: sandboxed JS or JSON {code, dry_run, args}; exposes daw, Track, Clip, PluginInsert, daw.transport, daw.main, music; atomic single-undo transaction with full rollback on error), /api/plugin-outputs?track=SOURCE&insert=UID&mode=six-drums|stereo, /api/plugin-input?track=TARGET&source=SOURCE&insert=UID&bus=ZERO_BASED (source=none disconnects), /api/tuner, /api/chat?text=MESSAGE (or the message as the body: sends it in the ⌘K chat window as if typed; 202 at once, 409 while a reply runs), /api/record, /api/record/dismiss (puts away state's recording_notice: why a take stopped on its own, or that one was recovered), /api/stop, /api/play, /api/track?kind=audio|midi|return|group, /api/group[?track=ID,ID…] (the tracks, or the selection, into a new group track at the first of them; one undo step; → {group}), /api/ungroup[?track=ID,…] (dissolves the group tracks among them, or the selection; children get their routing from before back; → {tracks}), /api/fold?track=GROUP&on=on|off, /api/mixer?track=ID|main&volume=dB&pan=-1..1&solo=on|off&monitor=in|auto|off&input=PORT&output=PORT|(empty=Main)&send=RETURN:dB&pre=on|off (main also: limiter=on|off&ceiling=dBTP, -12..0), /api/channel-strip?track=ID|main&eq=on|off&bands=dB×6 (80,250,630,1600,4000,10000 Hz)&comp=on|off&threshold=dB&ratio=&attack=ms&release=ms (→ the strip), /api/automation?track=ID&param=volume|pan|send:RETURN|plugin:UID:INDEX&points=beat:value[:curve],…, /api/clip?clip=ID&op=move|trim|fade|split|duplicate|crossfade|delete&…, /api/io (JSON body: ports), /api/scan, /api/insert?track=ID&send=PORT&return=PORT[&latency=FRAMES], /api/plugin?track=ID&add=PLUGIN_ID | uid=ID&op=remove|bypass|preset&index=N | uid=ID&op=param&index=N&value=0..1 | track=ID&print=on|off, /api/midi?track=ID&start=BEATS&beats=BEATS&notes=beat:len:key[:vel[:tuning semitones]],… | clip=ID&notes=…, /api/note-expression?clip=ID&note=INDEX&lane=pitch|timbre|pressure&points=beat:value,… (replaces one note's curve, beats from the note's start; empty points clears it; → the note), /api/capture?kind=ir|device&out=PORT&in=PORT&level=dBFS&name=… (GET for status; op=cancel), /api/undo, /api/redo, /api/reenable, /api/automation-arm?on=on|off, /api/transport?bpm=&num=&den=&grid=&metronome=on|off&loop=on|off&loop_start=BEATS&loop_len=BEATS, /api/start?beat=BEATS, /api/select|arm|mute|delete|rename?track=ID[&name=] (select also takes track=ID,ID… for several; delete takes a group with what is in it), /api/input|output?name=, /api/buffer?frames=N, /api/project/new?template=NAME[&dir=PATH], /api/project/open?dir=PATH, /api/project/save, /api/project/save-as?dir=PATH, /api/project/template?name=NAME, /api/project/recover?on=yes|no, /api/import?track=ID|new&file=PATH&beat=BEATS (→ {clip}), /api/export?range=song|loop|A:B&main=on|off&stems=on|off&format=24|32f&normalize=none|-1[&folder=PATH] (waits; → {files, loudness}), /api/bounce?track=ID, /api/freeze?track=ID[,ID…]&on=on|off (several freeze in one pass), /api/cancel (stops a render), /api/nam?track=ID|new&model=PATH[&ir=PATH][&stack=on] (Replica plays a .nam/.replica.json; → {track, uid, added}); GET /api/models (amp models with metadata, IRs, folders), GET /api/note-expression?clip=ID&note=INDEX (the clip's INDEXth note in order: beat, len, key, velocity, tuning and its pitch, timbre and pressure curves as [[beat, value], …]), GET /api/plugin?uid=ID (parameters: index, id, name, unit, value 0..1, display; presets); plugin development: GET /api/develop, /api/develop/job?id=N[&from=LINE]; POST /api/develop/build|validate|bench|reload?uid=ID, /api/develop/tools, /api/develop/cancel?id=N, /api/develop/settings?plugins=PATH&framework=PATH&builds=auto|host|local (state's plugin_latency: each insert's latency, frames; state's device.state: opening|open|failed, a failure with its reason and hint; state's error: the most severe problem, never a status such as the device opening) Refusals answer {\"error\": …}: 400 for a request that cannot be read (a value given and not understood is never defaulted), 409 for one the session cannot do as it stands.\n";
+const HELP_TEXT: &str = "Bloom engine API: GET /api/state, /api/script (JS Scripts API schema), /api/plugin-outputs, /api/devices, /api/plugins, /api/meters; POST /api/script[?dry_run=on&max_steps=N&timeout_ms=N] (body: sandboxed JS or JSON {code, dry_run, args}; exposes daw, Track, Clip, PluginInsert, daw.transport, daw.main, music; atomic single-undo transaction with full rollback on error), /api/plugin-outputs?track=SOURCE&insert=UID&mode=six-drums|stereo, /api/plugin-input?track=TARGET&source=SOURCE&insert=UID&bus=ZERO_BASED (source=none disconnects), /api/tuner, /api/chat?text=MESSAGE (or the message as the body: sends it in the ⌘K chat window as if typed; 202 at once, 409 while a reply runs), /api/record, /api/record/dismiss (puts away state's recording_notice: why a take stopped on its own, or that one was recovered), /api/stop, /api/play, /api/track?kind=audio|midi|return|group, /api/group[?track=ID,ID…] (the tracks, or the selection, into a new group track at the first of them; one undo step; → {group}), /api/ungroup[?track=ID,…] (dissolves the group tracks among them, or the selection; children get their routing from before back; → {tracks}), /api/fold?track=GROUP&on=on|off, /api/mixer?track=ID|main&volume=dB&pan=-1..1&solo=on|off&monitor=in|auto|off&input=PORT&output=PORT|(empty=Main)&send=RETURN:dB&pre=on|off (main also: limiter=on|off&ceiling=dBTP, -12..0), /api/channel-strip?track=ID|main&eq=on|off&bands=dB×6 (80,250,630,1600,4000,10000 Hz)&comp=on|off&threshold=dB&ratio=&attack=ms&release=ms (→ the strip), /api/automation?track=ID&param=volume|pan|send:RETURN|plugin:UID:INDEX&points=beat:value[:curve],…, /api/clip?clip=ID&op=move|trim|fade|split|duplicate|crossfade|delete&…, /api/io (JSON body: ports), /api/scan, /api/insert?track=ID&send=PORT&return=PORT[&latency=FRAMES], /api/plugin?track=ID&add=PLUGIN_ID | uid=ID&op=remove|bypass|preset&index=N | uid=ID&op=param&index=N&value=0..1 | track=ID&print=on|off, /api/midi?track=ID&start=BEATS&beats=BEATS&notes=beat:len:key[:vel[:tuning semitones]],… | clip=ID&notes=…, /api/note-expression?clip=ID&note=INDEX&lane=pitch|timbre|pressure&points=beat:value,… (replaces one note's curve, beats from the note's start; empty points clears it; → the note), /api/capture?kind=ir|device&out=PORT&in=PORT&level=dBFS&name=… (GET for status; op=cancel), /api/undo, /api/redo, /api/reenable, /api/automation-arm?on=on|off, /api/transport?bpm=&num=&den=&grid=&metronome=on|off&loop=on|off&loop_start=BEATS&loop_len=BEATS, /api/start?beat=BEATS, /api/select|arm|mute|delete|rename?track=ID[&name=] (select also takes track=ID,ID… for several; delete takes a group with what is in it), /api/input|output?name=, /api/buffer?frames=N, /api/project/new?template=NAME[&dir=PATH], /api/project/import-als?file=PATH[&into=DIR] (Live 10/11/12; → {project, live_version, report}), /api/project/open?dir=PATH, /api/project/save, /api/project/save-as?dir=PATH, /api/project/template?name=NAME, /api/project/recover?on=yes|no, /api/import?track=ID|new&file=PATH&beat=BEATS (→ {clip}), /api/export?range=song|loop|A:B&main=on|off&stems=on|off&format=24|32f&normalize=none|-1[&folder=PATH] (waits; → {files, loudness}), /api/bounce?track=ID, /api/freeze?track=ID[,ID…]&on=on|off (several freeze in one pass), /api/cancel (stops a render), /api/nam?track=ID|new&model=PATH[&ir=PATH][&stack=on] (Replica plays a .nam/.replica.json; → {track, uid, added}); GET /api/models (amp models with metadata, IRs, folders), GET /api/note-expression?clip=ID&note=INDEX (the clip's INDEXth note in order: beat, len, key, velocity, tuning and its pitch, timbre and pressure curves as [[beat, value], …]), GET /api/plugin?uid=ID (parameters: index, id, name, unit, value 0..1, display; presets); plugin development: GET /api/develop, /api/develop/job?id=N[&from=LINE]; POST /api/develop/build|validate|bench|reload?uid=ID, /api/develop/tools, /api/develop/cancel?id=N, /api/develop/settings?plugins=PATH&framework=PATH&builds=auto|host|local (state's plugin_latency: each insert's latency, frames; state's device.state: opening|open|failed, a failure with its reason and hint; state's error: the most severe problem, never a status such as the device opening) Refusals answer {\"error\": …}: 400 for a request that cannot be read (a value given and not understood is never defaulted), 409 for one the session cannot do as it stands.\n";
 
 fn ok_json(body: String) -> ApiRes {
     ("200 OK", "application/json", body)
@@ -889,6 +889,31 @@ fn post_json(st: &Shared, path: &str, q: Query<'_>, body: &[u8]) -> Result<Strin
         "/api/channel-strip" => to_json(&channel_strip(st, q)?),
         "/api/plugin-outputs" => configure_outputs(st, q)?.to_string(),
         "/api/plugin-input" => configure_input(st, q)?.to_string(),
+        "/api/project/import-als" => {
+            let file = q
+                .get("file")
+                .ok_or_else(|| bad("import-als needs file=PATH"))?;
+            let path = std::path::PathBuf::from(&file);
+            let bytes = std::fs::read(&path)
+                .map_err(|error| bad(format!("could not read {}: {error}", path.display())))?;
+            let live = crate::projects::als::read(&bytes)
+                .map_err(|error| bad(format!("{}: {error}", path.display())))?;
+            let projects_root = q
+                .get("into")
+                .filter(|dir| !dir.is_empty())
+                .map_or_else(crate::projects::root, std::path::PathBuf::from);
+            let catalog = crate::studio::catalog(st);
+            let (project, imported) = crate::projects::als::write_project_with_catalog(
+                &live,
+                &path,
+                &projects_root,
+                &catalog,
+            )
+            .map_err(Refusal::Failed)?;
+            crate::studio::request(st, crate::studio::Op::Open(project.clone()))
+                .map_err(Refusal::Failed)?;
+            serde_json::json!({"project": project, "live_version": live.live_version, "report": imported.report}).to_string()
+        }
         "/api/import" => {
             let (track, beat) = (track_or_new()?, q.num("beat")?.unwrap_or(0.0));
             let file = q.get("file").ok_or_else(|| bad("import needs file=PATH"))?;
@@ -1176,6 +1201,28 @@ mod tests {
     }
 
     #[test]
+    fn the_als_import_route_rejects_an_unsupported_set_before_creating_a_project() {
+        let root = crate::projects::scratch("api-als-invalid");
+        let set = root.join("Bad.als");
+        let projects = root.join("Projects");
+        std::fs::write(
+            &set,
+            b"<Ableton MajorVersion=\"99\" MinorVersion=\"12\"><LiveSet/></Ableton>",
+        )
+        .unwrap();
+        let st = crate::studio::test_shared(Vec::new());
+        let target = format!(
+            "/api/project/import-als?file={}&into={}",
+            set.display(),
+            projects.display()
+        );
+        let (status, _, body) = dispatch(&st, "POST", &target, &[]);
+        assert_eq!(status, "400 Bad Request");
+        assert!(body.contains("unsupported Ableton XML major version 99"));
+        assert!(!projects.exists());
+    }
+
+    #[test]
     fn the_main_limiter_query_is_on_off_and_a_clamped_finite_ceiling() {
         assert_eq!(
             limiter_query(Query("track=main&limiter=off")),
@@ -1206,6 +1253,7 @@ mod tests {
             start: 0.0,
             offset: 0.0,
             length: 1.0,
+            gain_db: 0.0,
             fade_in: 0.0,
             fade_out: 0.0,
             notes: Default::default(),

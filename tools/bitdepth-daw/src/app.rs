@@ -197,6 +197,14 @@ impl Studio {
                 r = studio::set_transport(st, |t| t.metronome = !t.metronome);
             }
             Command::ImportAudio => self.import_audio(s),
+            Command::ImportAls => {
+                r = self.import_als(s);
+                if r.is_ok() {
+                    note = Ok(Some(
+                        "Live set imported. Review Import report.txt in the new project.".into(),
+                    ));
+                }
+            }
             Command::ExportSettings => note = admin::export(st),
             Command::ImportSettings => {
                 let held = admin::Held {
@@ -264,6 +272,31 @@ impl Studio {
             self.browser
                 .import(&self.st, f, track.take(), s.transport.start);
         }
+    }
+
+    /// File › Import Ableton Live Set: create a separate project, then use
+    /// the normal Open flow so unsaved work is handled by the project dialog.
+    fn import_als(&mut self, s: &Snapshot) -> Result<(), String> {
+        let Some(file) = crate::finder::FileDialog::new()
+            .set_title("Import Ableton Live Set")
+            .add_filter("Ableton Live Set", &["als"])
+            .pick_file()
+        else {
+            return Ok(());
+        };
+        let bytes = std::fs::read(&file)
+            .map_err(|error| format!("could not read {}: {error}", file.display()))?;
+        let live = crate::projects::als::read(&bytes)
+            .map_err(|error| format!("{}: {error}", file.display()))?;
+        let catalog = studio::catalog(&self.st);
+        let (project, _imported) = crate::projects::als::write_project_with_catalog(
+            &live,
+            &file,
+            &crate::projects::root(),
+            &catalog,
+        )?;
+        self.projects.open(project, s, &self.st)?;
+        Ok(())
     }
 
     /// What the menu bar shows that follows the studio and the window.

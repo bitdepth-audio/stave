@@ -160,6 +160,7 @@ impl Studio {
             start,
             offset: late.clamp(0.0, m.seconds),
             length: (m.seconds - late).max(0.0),
+            gain_db: 0.0,
             fade_in: 0.0,
             fade_out: 0.0,
             notes: Default::default(),

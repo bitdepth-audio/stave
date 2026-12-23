@@ -74,6 +74,7 @@ pub fn frozen_region(
         len,
         fade_in: 0,
         fade_out: 0,
+        gain: 1.0,
     };
     Some(match &m.spans {
         Some(spans) => spans
@@ -98,6 +99,7 @@ mod song_end_tests {
             start: 0.0,
             offset: 0.0,
             length: end_beats * 0.5,
+            gain_db: 0.0,
             fade_in: 0.0,
             fade_out: 0.0,
             notes: Default::default(),

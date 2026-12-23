@@ -72,6 +72,7 @@ commands! {
     ToggleLoop "Loop";
     ToggleMetronome "Metronome";
     ImportAudio "Import Audio…";
+    ImportAls "Import Ableton Live Set…";
     RevertProject "Revert to Saved…";
     RevealProject "Reveal Project in Finder";
     RevealBackups "Open Backup Folder";

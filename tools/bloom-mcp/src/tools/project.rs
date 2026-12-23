@@ -53,6 +53,14 @@ pub fn tools() -> Vec<Tool> {
         )
         .destructive(),
         Tool::new(
+            "import_ableton_set",
+            "Import Ableton Live set",
+            "Create a new Bloom project from an Ableton Live 10, 11, or 12 .als set. Arrangement tracks, groups, audio and MIDI clips, notes, tempo and meter are mapped where possible. Audio files are copied into the new project. Unsupported devices, automation and other unmapped items are listed in Import report.txt and returned. The current open project may be replaced; save it first if its unsaved changes matter.",
+            object(&[("file", string("Absolute path to the .als file.")), ("into", string("Optional absolute folder under which to create the new Bloom project; defaults to ~/Music/Bitdepth."))], &["file"]),
+            import_ableton_set,
+        )
+        .destructive(),
+        Tool::new(
             "save_project",
             "Save project",
             "Save the project. With dir, save a copy there (Save As: the folder must be new or empty; the audio is copied) and keep working in it.",
@@ -150,6 +158,15 @@ fn new_project(b: &mut Bloom, a: &Value) -> Result<Value, String> {
 fn open_project(b: &mut Bloom, a: &Value) -> Result<Value, String> {
     let dir = absolute(&need_text(a, "dir")?)?;
     Ok(opened(&b.post("/api/project/open", &[("dir", dir)])?))
+}
+
+fn import_ableton_set(b: &mut Bloom, a: &Value) -> Result<Value, String> {
+    let file = absolute(&need_text(a, "file")?)?;
+    let mut query = vec![("file", file)];
+    if let Some(into) = text(a, "into")? {
+        query.push(("into", absolute(&into)?));
+    }
+    b.post("/api/project/import-als", &query)
 }
 
 fn save_project(b: &mut Bloom, a: &Value) -> Result<Value, String> {

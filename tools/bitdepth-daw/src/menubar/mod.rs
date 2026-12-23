@@ -170,6 +170,7 @@ pub fn tree() -> Vec<Menu> {
                 Run(C::RevertProject),
                 Sep,
                 Run(C::ImportAudio),
+                Run(C::ImportAls),
                 Run(C::Export),
                 Sep,
                 Run(C::RevealProject),

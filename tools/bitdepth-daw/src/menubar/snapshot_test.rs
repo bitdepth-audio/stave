@@ -98,6 +98,7 @@ File [Plain]
   Revert to Saved… = RevertProject
   ---
   Import Audio… = ImportAudio
+  Import Ableton Live Set… = ImportAls
   Export Mixdown / Stems… [shift+cmd+r] = Export
   ---
   Reveal Project in Finder = RevealProject
