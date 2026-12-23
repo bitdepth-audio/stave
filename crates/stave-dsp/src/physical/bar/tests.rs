@@ -1,4 +1,14 @@
 use super::*;
+
+#[test]
+fn mode_set_is_normalized_to_its_fundamental() {
+    let modes = ModeSet::new(Boundary::Free, 3);
+    assert_eq!(modes.len(), 3);
+    assert!((modes.ratio(0).unwrap() - 1.0).abs() < 1e-12);
+    assert!((modes.ratio(1).unwrap() - 2.756).abs() < 0.01);
+    assert!(modes.shape(0, 0.5).unwrap().is_finite());
+    assert!(modes.ratio(3).is_none());
+}
 use crate::physical::probe::{cents, frequency, hann};
 use crate::units::{hz, seconds};
 

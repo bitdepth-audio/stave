@@ -31,8 +31,11 @@
 pub mod bar;
 pub mod cabinet;
 mod lanes;
+/// A finite, allocation-free Hertz contact pulse.
+pub mod mallet;
 pub mod membrane;
-mod modal;
+/// A preallocated bank of damped modal resonators.
+pub mod modal;
 pub mod plate;
 #[cfg(test)]
 mod probe;

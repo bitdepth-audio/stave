@@ -99,6 +99,46 @@ pub fn roots(boundary: Boundary, count: usize) -> Vec<f64> {
         .collect()
 }
 
+/// A precomputed set of bar mode ratios for a chosen end condition.
+/// Construct and retune this off the audio thread; [`shape`](Self::shape)
+/// is allocation-free and suitable for a note-on.
+#[derive(Clone, Debug)]
+pub struct ModeSet {
+    boundary: Boundary,
+    roots: Vec<f64>,
+}
+
+impl ModeSet {
+    /// Compute the first `count` roots. This allocates once.
+    pub fn new(boundary: Boundary, count: usize) -> Self {
+        Self {
+            boundary,
+            roots: roots(boundary, count),
+        }
+    }
+
+    /// Number of modes in this set.
+    pub fn len(&self) -> usize {
+        self.roots.len()
+    }
+
+    /// Whether this set is empty.
+    pub fn is_empty(&self) -> bool {
+        self.roots.is_empty()
+    }
+
+    /// Mode `index` frequency divided by the fundamental frequency.
+    pub fn ratio(&self, index: usize) -> Option<f64> {
+        let root = *self.roots.get(index)?;
+        Some((root / self.roots[0]).powi(2))
+    }
+
+    /// Mode shape at normalized strike or pickup position `xi`.
+    pub fn shape(&self, index: usize, xi: f64) -> Option<f64> {
+        Some(shape(self.boundary, *self.roots.get(index)?, xi))
+    }
+}
+
 /// Mode `λ`'s shape at `ξ = x/L`, normalised so `∫₀¹ φ² dξ = 1`:
 /// free–free `cosh + cos − s(sinh + sin)`, clamped–free
 /// `cosh − cos − s(sinh − sin)`, written so the hyperbolic terms never
