@@ -2,7 +2,7 @@
 
 /// A preallocated Hertz contact pulse. `strike` sets its duration and
 /// impulse; `tick` emits the Hertz-like normalized `sin³` force profile.
-/// The pulse is finite and does no allocation while rendering.
+/// The pulse is finite and does no allocation while processing audio.
 #[derive(Clone, Debug, Default)]
 pub struct Mallet {
     remaining: u32,
@@ -35,7 +35,7 @@ impl Mallet {
         self.impulse = v;
     }
 
-    /// Render one force sample. Returns zero after contact ends.
+    /// Process one force sample. Returns zero after contact ends.
     #[inline]
     pub fn tick(&mut self) -> f32 {
         if self.remaining == 0 {
