@@ -22,6 +22,7 @@ members = [
     "crates/stave-font",
     "crates/stave-guide",
     "crates/stave-host",
+    "crates/stave-harmony",
     "crates/stave-macros",
     "crates/stave-measure",
     "crates/stave-midi",
@@ -50,6 +51,7 @@ members = [
     "crates/bitdepth-plugins",
     "crates/bitdepth-capture",
     "crates/bitdepth-update",
+    "crates/bitdepth-pack",
     "tools/bitdepth-capture-cli",
     "tools/docsite",
     "tools/stave-bench",
@@ -67,7 +69,7 @@ version = "0.5.0"
 edition = "2021"
 license = "MIT"
 authors = ["Ryan Bahan <ryan@ryanbahan.com>"]
-repository = "https://github.com/stave-dsp/stave"
+repository = "https://github.com/bitdepth-audio/stave"
 # 1.81: a panic reaching an `extern "C"` boundary aborts instead of
 # being undefined behaviour (the wrappers also catch every one first).
 rust-version = "1.86"
@@ -109,6 +111,7 @@ stave-machine = { path = "crates/stave-machine" }
 stave-clap-sys = { path = "crates/stave-clap-sys" }
 stave-telemetry = { path = "crates/stave-telemetry" }
 stave-dsp = { path = "crates/stave-dsp" }
+stave-harmony = { path = "crates/stave-harmony" }
 stave-simd = { path = "crates/stave-simd" }
 stave-test = { path = "crates/stave-test" }
 stave-host = { path = "crates/stave-host" }

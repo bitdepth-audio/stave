@@ -81,6 +81,41 @@ fn resampling_lands_on_the_analytic_response_and_keeps_the_gain() {
     println!("worst resampling error: {worst:.2e} of the peak");
 }
 
+/// Down to rates far below the source's (1 kHz from 48 and 192 kHz,
+/// where the kernel spans thousands of source samples), a response
+/// band-limited below the new rate's band still lands on the analytic
+/// one within 1e-4 of the peak.
+#[test]
+#[cfg_attr(miri, ignore)]
+fn resampling_far_down_lands_on_the_analytic_response() {
+    // A 100 Hz tone and DC under a Gaussian envelope (σ = 10 ms, so
+    // nothing above ~250 Hz), centred at 60 ms.
+    let slow = |t: f64| {
+        (-0.5 * ((t - 0.060) / 0.010).powi(2)).exp() * (0.4 + 0.8 * (TAU * 100.0 * t).cos())
+    };
+    for from in [48_000.0, 192_000.0] {
+        let to = 1_000.0;
+        let taps: Vec<f32> = (0..(0.120 * from) as usize)
+            .map(|i| slow(i as f64 / from) as f32)
+            .collect();
+        let ir = ImpulseResponse::mono(&taps).recorded_at(SampleRate::new(from as f32));
+        let h = ir.resampled(SampleRate::new(to as f32));
+        let h = h.path(0, 0).unwrap();
+        let scale = from / to;
+        let peak = (0..h.len())
+            .map(|m| (scale * slow(m as f64 / to)).abs())
+            .fold(0.0, f64::max);
+        for (m, &got) in h.iter().enumerate() {
+            let want = scale * slow(m as f64 / to);
+            let err = (f64::from(got) - want).abs() / peak;
+            assert!(
+                err < 1e-4,
+                "{from} → {to}: tap {m} is {got}, want {want} ({err:e})"
+            );
+        }
+    }
+}
+
 #[test]
 fn a_response_without_a_rate_is_marked_not_resampled() {
     let ir = ImpulseResponse::mono(&[1.0, 0.5]);

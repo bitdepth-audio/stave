@@ -1,8 +1,7 @@
-# Bloom for Windows and Linux: the Gumroad product update
+# Bloom for Windows and Linux: the shop product update
 
-The text below is for the update on the Bloom product page
-(https://ryanbahan.gumroad.com/l/bloom) and the email Gumroad sends to
-buyers. The files it names come from `.github/workflows/bloom-dist.yml`
+The text below is for the Bloom product page on the shop
+(https://shop.bitdepth.audio/products/bloom) and the email to buyers. The files it names come from `.github/workflows/bloom-dist.yml`
 (run by hand; its artifacts `bloom-windows` and `bloom-linux` hold them).
 Nothing here has been posted.
 
@@ -78,7 +77,7 @@ Thank you for buying Bloom.
 ## Before sending (for the owner)
 
 - [ ] Which plugins ship: the workflow builds the stave-plugins branch it is
-      given (default `bloom-open-source`: 26 plugins). The Mac app carries 28,
+      given (default `bloom-open-source`: 26 plugins). The Mac app carries 31,
       built from the laptop's stave-plugins working tree; Alnico and Fracture
       are on no pushed branch with the others, so they are not in the
       Windows and Linux downloads until they are merged and pushed (then
@@ -92,9 +91,9 @@ Thank you for buying Bloom.
       wraps each in its own zip: unzip once to get the file to upload.
 - [ ] Check the Linux job's log for the line "the shipped binaries need
       glibc X or newer". If X is not 2.35, change the number above.
-- [ ] Upload both files to the Bloom product on Gumroad (Edit product →
-      Content → add file), next to the Mac download.
-- [ ] Post this text as a Gumroad update to existing customers.
+- [ ] Add both files to the Bloom product's digital downloads on the shop
+      (Shopify admin → Products → Bloom), next to the Mac download.
+- [ ] Send this text to existing customers.
 - [ ] Later, to remove the SmartScreen step: buy a code-signing certificate
       (an OV certificate on a hardware token, or Azure Trusted Signing),
       and set `STAVE_WIN_SIGN_CERT` / `STAVE_WIN_SIGN_PASSWORD` where the

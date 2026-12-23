@@ -1,0 +1,13 @@
+{
+ "cells": [],
+ "schema": 1,
+ "steps": [
+  "scan",
+  "instantiate",
+  "editor",
+  "automate",
+  "state",
+  "bounce",
+  "unload"
+ ]
+}

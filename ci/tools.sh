@@ -113,19 +113,23 @@ cargo_machete() {
 }
 # rust VERSION [COMPONENT...]: that toolchain, minimal profile plus COMPONENTs.
 rust() {
-  local version=$1 components=()
+  local version=$1 components=() targets=()
   shift
-  for c in "$@"; do components+=(--component "$c"); done
+  for c in "$@"; do
+    if [[ "$c" == --target=* ]]; then targets+=(--target "${c#--target=}")
+    else components+=(--component "$c")
+    fi
+  done
   fetch "https://static.rust-lang.org/rustup/archive/$RUSTUP_VERSION/$TRIPLE/rustup-init" "$RUSTUP_SHA" rustup-init
   chmod +x rustup-init
   RUSTUP_HOME="$PWD/rustup" CARGO_HOME="$PWD/cargo" ./rustup-init -y --no-modify-path \
-    --profile minimal --default-toolchain "$version" ${components[@]+"${components[@]}"}
+    --profile minimal --default-toolchain "$version" ${components[@]+"${components[@]}"} ${targets[@]+"${targets[@]}"}
   rm -rf rustup-init rustup/downloads rustup/tmp
   # Run as real binaries: no rustup proxy at run time.
   ln -s "rustup/toolchains/$version-$TRIPLE/bin" bin
   bin/cargo --version
 }
-rust_pinned() { rust "$PINNED" clippy; }
+rust_pinned() { rust "$PINNED" clippy --target=x86_64-pc-windows-msvc; }
 rust_msrv() { rust "$MSRV"; }
 cmake_() {
   fetch "https://github.com/Kitware/CMake/releases/download/v$CMAKE_VERSION/cmake-$CMAKE_VERSION-linux-x86_64.tar.gz" "$CMAKE_SHA" cmake.tgz

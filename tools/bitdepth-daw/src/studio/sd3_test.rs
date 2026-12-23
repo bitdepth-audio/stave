@@ -36,13 +36,18 @@ fn export_mix(st: &Shared, dir: &Path) -> (Audio, Vec<Audio>) {
     poll(st);
     let options = Options {
         range: Range::Beats(0.0, 12.0),
+        master: false,
         stems: true,
         format: Format::Float32,
         folder: Some(dir.join("Exports")),
         ..Options::default()
     };
     let result = export(st, options).unwrap().wait().unwrap();
-    assert_eq!(result.files.len(), 8, "Main, owner and six receiver stems");
+    assert_eq!(
+        result.files.len(),
+        9,
+        "Main, seven track stems and their sidecar"
+    );
     let read = |i: usize| wav::read(&result.files[i]).unwrap();
     let owner = read(1);
     assert!(
@@ -184,7 +189,7 @@ pub(crate) fn sd3_six_stereo_outputs_play_mix_freeze_export_and_reopen() {
     );
     let (mix, stems) = export_mix(&st, &dir);
     assert!(
-        sum_error(&mix, &stems) < 2.0e-5,
+        sum_error(&mix, &stems) < 1.0e-6,
         "Main includes exactly the six receiver signals"
     );
     let peaks: Vec<_> = stems

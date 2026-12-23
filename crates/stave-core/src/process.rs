@@ -3,6 +3,7 @@
 use crate::buffer::{InputBuffer, OutputBuffer};
 use crate::event::Event;
 use crate::params::ParamId;
+use stave_harmony::HarmonyContext;
 
 /// One host parameter change on the block's timeline.
 ///
@@ -68,6 +69,7 @@ pub struct Block<'a> {
     sample_rate: f32,
     frames: usize,
     transport: Option<Transport>,
+    harmony: Option<HarmonyContext>,
     input: InputBuffer<'a>,
     output: OutputBuffer<'a>,
     aux_in: &'a [InputBuffer<'a>],
@@ -93,6 +95,7 @@ impl<'a> Block<'a> {
             sample_rate,
             frames,
             transport: None,
+            harmony: None,
             input,
             output,
             aux_in: &[],
@@ -123,6 +126,12 @@ impl<'a> Block<'a> {
         self
     }
 
+    /// The song harmony at this block's first frame, when supplied by the host.
+    pub fn with_harmony(mut self, harmony: Option<HarmonyContext>) -> Self {
+        self.harmony = harmony;
+        self
+    }
+
     /// Musical events, ordered by frame.
     pub fn with_events(mut self, events: &'a [Event]) -> Self {
         self.events = events;
@@ -148,6 +157,11 @@ impl<'a> Block<'a> {
     /// The host's timeline, when it gives one.
     pub fn transport(&self) -> Option<&Transport> {
         self.transport.as_ref()
+    }
+
+    /// The song harmony at this block's first frame, when the host provides it.
+    pub fn harmony(&self) -> Option<&HarmonyContext> {
+        self.harmony.as_ref()
     }
 
     /// Musical events (notes), ordered by frame. Parameter changes have

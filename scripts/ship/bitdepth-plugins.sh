@@ -1,16 +1,21 @@
 #!/usr/bin/env bash
 # Build every Bitdepth plugin in a stave-plugins checkout (each crate
-# under plugins/) for this machine and lay them out as the Windows and
-# Linux downloads carry them:
+# under plugins/) for this machine and lay them out as the downloads
+# carry them:
 #
-#   <out>/VST3/Bitdepth<Name>.vst3   the VST3 bundle (Contents/<arch>-win/…
-#                                    or Contents/<arch>-linux/…)
-#   <out>/CLAP/Bitdepth<Name>.clap   the library itself
+#   <out>/VST3/Bitdepth<Name>.vst3   the VST3 bundle (Contents/<arch>-win/…,
+#                                    Contents/<arch>-linux/… or a macOS bundle)
+#   <out>/CLAP/Bitdepth<Name>.clap   the library itself (a bundle on macOS)
+#   <out>/Components/Bitdepth<Name>.component
+#                                    the Audio Unit (macOS only)
 #
-# Bloom installs them into the user's plugin folders at launch
-# (tools/bitdepth-daw/src/bundled_plugins.rs). The Mac app carries its
-# own (scripts/ship/bloom-signed-app.sh). Under STAVE_WIN_SIGN_CERT each
-# Windows library is Authenticode-signed, as windows-zip.sh signs Bloom.
+# Bloom installs the VST3 and CLAP ones into the user's plugin folders at
+# launch (tools/bitdepth-daw/src/bundled_plugins.rs); on macOS
+# scripts/ship/mac-ship.sh signs all three formats, puts the first two
+# inside Bloom.app and packs all three into the plugins installer
+# (plugins-pkg.sh). macOS bundles come out ad-hoc signed. Under
+# STAVE_WIN_SIGN_CERT each Windows library is Authenticode-signed, as
+# windows-zip.sh signs Bloom.
 #
 #   scripts/ship/bitdepth-plugins.sh <stave-plugins checkout> <out> [--dry-run]
 set -euo pipefail
@@ -27,7 +32,6 @@ while (( $# )); do
   esac
   shift
 done
-[[ $STAVE_OS != macos ]] || { echo "the Mac app carries its plugins (scripts/ship/bloom-signed-app.sh)" >&2; exit 2; }
 
 crates=()
 for toml in "$PLUGINS"/plugins/*/Cargo.toml; do
@@ -45,14 +49,17 @@ framework=$ROOT
 [[ $STAVE_OS == windows ]] && framework=$(cygpath -m "$ROOT")
 patch=()
 for crate in stave stave-dsp stave-host stave-measure stave-test; do
-  patch+=(--config "patch.'https://github.com/stave-dsp/stave'.$crate.path='$framework/crates/$crate'")
+  patch+=(--config "patch.'https://github.com/bitdepth-audio/stave'.$crate.path='$framework/crates/$crate'")
 done
 run cargo build --release --manifest-path "$PLUGINS/Cargo.toml" "${patch[@]}" "${args[@]}"
 
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PLUGINS/target}" STAVE_BUNDLE_BRAND=bitdepth STAVE_BUNDLE_VENDOR=audio.bitdepth
 run rm -rf "$DEST"
-for ext in vst3 clap; do
+exts=(vst3 clap)
+[[ $STAVE_OS == macos ]] && exts+=(component)
+for ext in "${exts[@]}"; do
   kind=$(tr '[:lower:]' '[:upper:]' <<<"$ext")
+  [[ $ext == component ]] && kind=Components
   for c in "${crates[@]}"; do
     if (( DRY_RUN )); then
       echo "+ make_bundle $c release $DEST/$kind $ext"
@@ -64,4 +71,4 @@ for ext in vst3 clap; do
     fi
   done
 done
-(( DRY_RUN )) || echo "$(ls "$DEST/VST3" | wc -l | tr -d ' ') VST3 and $(ls "$DEST/CLAP" | wc -l | tr -d ' ') CLAP plugins in $DEST"
+(( DRY_RUN )) || echo "$(ls "$DEST/VST3" | wc -l | tr -d ' ') VST3, $(ls "$DEST/CLAP" | wc -l | tr -d ' ') CLAP and $(ls "$DEST/Components" 2>/dev/null | wc -l | tr -d ' ') AU plugins in $DEST"

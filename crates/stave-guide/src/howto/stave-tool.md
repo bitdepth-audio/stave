@@ -14,6 +14,7 @@ run the same code on the same inputs and get the same result.
                  │   open  set  close  process  bench           │──▶ stave_host, stave_measure,
   stave …    ──▶ │   validate  response  characterise           │    stave_test (the work)
   (CLI)          │   fit  fit.stimulus  corpus.list  corpus.check│
+                 │   compat.case compat.reference compat.compare│
                  │   + null  verify  materials  screenshot (*)  │
   stave mcp  ──▶ │  CommandInfo · Input · Outcome · Context     │
   (MCP server)   └──────────────────────────────────────────────┘
@@ -141,6 +142,9 @@ stave null stage:clipper/diode wav:take.wav --material 'role:guitar_di#1'
 stave fit stimulus capture.wav --reference 0.05
 stave fit --circuit tube_screamer --out ts.json
 stave corpus check
+stave compat case build/StaveTilt.clap --out tilt.case.json   # the host pass's case
+stave compat reference build/StaveTilt.clap --case tilt.case.json --out ref.wav --stimulus in.wav
+stave compat compare ref.wav reaper-bounce.wav --case tilt.case.json --out diff.json
 stave play build/StaveTilt.vst3                # the GUI
 ```
 

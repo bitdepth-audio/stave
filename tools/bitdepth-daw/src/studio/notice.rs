@@ -85,6 +85,20 @@ impl Notices {
         self.list.iter().max_by_key(|n| (n.level, n.seq))
     }
 
+    /// The notice `error` reports: the most severe problem, then the
+    /// newest. A status is not a problem, so it is never this.
+    pub fn problem(&self) -> Option<&Notice> {
+        self.current().filter(|n| n.level > Level::Status)
+    }
+
+    /// The newest status (something in progress), if there is one.
+    pub fn status(&self) -> Option<&Notice> {
+        self.list
+            .iter()
+            .filter(|n| n.level == Level::Status)
+            .max_by_key(|n| n.seq)
+    }
+
     /// `domain`'s failure, if it has one (for an operation reporting how
     /// it went).
     pub fn error_in(&self, domain: Domain) -> Option<&str> {

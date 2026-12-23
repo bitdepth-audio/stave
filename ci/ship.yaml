@@ -1,0 +1,64 @@
+# Shipping Bloom and the Bitdepth plugins for macOS: every download
+# Developer ID signed, notarized, stapled and audited, on a macOS VM on
+# the mini (bitdepth-audio.work m-b1a0c102, buyer trust 2/7). Run by hand
+# for a release, from stave's main and stave-plugins' main (no --rev: it
+# would fetch both checkouts at one commit):
+#
+#   ctrl pipeline ci/ship.yaml --project bitdepth-audio --follow
+#
+# One step does the work, scripts/ship/mac-ship.sh: build, sign
+# inside-out, notarize (plugins, app, DMG, pkg), staple, then
+# scripts/ship/audit.sh over the DMG and the pkg. The audit's table is
+# the step's last output, and it fails the step when any macOS item is
+# not Developer ID signed with the hardened runtime and a secure
+# timestamp, accepted by spctl as "Notarized Developer ID", and stapled.
+# Only a passing audit copies Bloom-<version>.dmg and
+# Bitdepth-Plugins-<version>.pkg to build/ship/release.
+#
+# The Apple credentials (keychain.sh names them) reach only the `ship`
+# step, lent from the owner's ctrl secrets as the `code-signing` role for
+# that one command, from the connection the project file names for
+# `code-signing` (docs/shipping.md, "The code-signing connection"). The
+# owner stores them through the page ci/ship/credentials-page.json
+# (`ctrl apply -f` it; a work run may not open a page that takes
+# secrets). Until they are stored the lend is refused, and the owner's
+# Mac ships with scripts/ship/sign-and-notarize.sh by hand.
+instances:
+  bitdepth-ship-1:
+    kind: vm
+    image: {image: "ctrl:image/ci-runner-vm", channel: stable}
+    placement: {machine: "ctrl:machine/mini"}
+    resources:
+      requests: {cpuMillis: 6000, memoryBytes: 8589934592, diskBytes: 64424509440}
+      limits: {cpuMillis: 6000, memoryBytes: 12884901888, diskBytes: 64424509440, processes: 20000}
+    priority: batch
+    isolation: {idmap: isolated, nesting: false, privileged: false}
+steps:
+  checkout:
+    instance: bitdepth-ship-1
+    run:
+      program: {program: command, argv: [git, -C, /src/stave, log, "-1", --oneline]}
+      source: {repository: bitdepth-audio/stave, rev: main, path: /src/stave}
+  checkout-plugins:
+    instance: bitdepth-ship-1
+    needs: [checkout]
+    run:
+      program: {program: command, argv: [git, -C, /src/stave-plugins, log, "-1", --oneline]}
+      source: {repository: bitdepth-audio/stave-plugins, rev: main, path: /src/stave-plugins}
+  # rust-toolchain.toml's toolchain, through the image's rustup
+  # (ci/tools.sh pins Linux only).
+  toolchain:
+    instance: bitdepth-ship-1
+    needs: [checkout]
+    run:
+      program: {program: command, argv: [rustup, show, active-toolchain]}
+      workdir: /src/stave
+  ship:
+    instance: bitdepth-ship-1
+    needs: [toolchain, checkout-plugins]
+    run:
+      lend: [code-signing]
+      program:
+        program: command
+        argv: [ctrl-session-helper, helper, lend, code-signing, --, scripts/ship/mac-ship.sh, --plugins, /src/stave-plugins, --out, build/ship/release]
+      workdir: /src/stave

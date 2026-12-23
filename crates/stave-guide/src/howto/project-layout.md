@@ -38,7 +38,7 @@ The `cdylib` is what a DAW loads; the `rlib` is what the tests link.
 The crate depends on `stave` alone and starts with
 `use stave::prelude::*;`. If a plugin needs something the prelude lacks,
 that is a framework gap to close, not an import to add. In
-[stave-plugins](https://github.com/stave-dsp/stave-plugins),
+[stave-plugins](https://github.com/bitdepth-audio/stave-plugins),
 `scripts/new-plugin.sh <name>` stamps a complete project in this shape.
 
 ## The tree rules

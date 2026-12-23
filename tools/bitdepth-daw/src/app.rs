@@ -187,6 +187,7 @@ impl Studio {
             Command::OpenProject => r = self.projects.open_picked(s, st),
             Command::SaveProject => r = studio::request(st, studio::Op::Save),
             Command::SaveProjectAs => r = ProjectUi::save_as(s, st),
+            Command::CollectProject => note = ProjectUi::collect_as(s, st),
             Command::SaveAsTemplate => self.projects.save_as_template(s),
             Command::RevertProject => r = self.projects.revert(s),
             Command::RevealProject => r = ProjectUi::reveal(s),
@@ -219,6 +220,24 @@ impl Studio {
             Command::RevealCrashReports => r = open_folder(&crate::crash::dir()),
             Command::ToggleBrowser => self.browser.open = !self.browser.open,
             Command::Export => self.export.toggle(),
+            Command::ExportMidi => {
+                if let Some(dest) = crate::finder::FileDialog::new()
+                    .set_title("Export MIDI")
+                    .set_directory(std::path::Path::new(&s.folder).join("Exports"))
+                    .set_file_name(format!(
+                        "{}.mid",
+                        std::path::Path::new(&s.folder)
+                            .file_name()
+                            .map_or("Bitdepth".into(), |n| n.to_string_lossy())
+                    ))
+                    .add_filter("Standard MIDI File", &["mid"])
+                    .save_file()
+                {
+                    r = studio::export_midi(st, Some(dest)).map(|(_, report)| {
+                        note = Ok(Some(format!("Exported {} MIDI track(s), {} note(s); dropped tuning/expression on {} note(s)", report.tracks, report.notes, report.dropped_expression)));
+                    });
+                }
+            }
             Command::About => self.about.open = !self.about.open,
             Command::Chat => self.chat.toggle(),
             Command::CheckForUpdates => self.updates.check_now(),
