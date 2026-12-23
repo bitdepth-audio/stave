@@ -5,6 +5,7 @@ mod amp;
 pub mod args;
 mod clips;
 mod edit;
+mod harmony;
 mod params;
 mod plugins;
 mod project;
@@ -84,6 +85,7 @@ pub fn all() -> Vec<Tool> {
     t.extend(amp::tools());
     t.extend(clips::tools());
     t.extend(edit::tools());
+    t.extend(harmony::tools());
     t.extend(transport::tools());
     t.extend(render::tools());
     t.extend(script::tools());

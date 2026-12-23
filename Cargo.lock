@@ -471,6 +471,7 @@ dependencies = [
  "serde_json",
  "stave-core",
  "stave-dsp 0.5.0",
+ "stave-harmony",
  "stave-host",
  "stave-machine",
  "stave-measure 0.5.0",

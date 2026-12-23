@@ -1497,6 +1497,152 @@
   {
     "annotations": {
       "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Get harmony"
+    },
+    "description": "Read Bloom's key and chord lanes, or the active values at a beat.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "beat": {
+          "description": "Optional beat to inspect. In beats (quarter notes) from the song start: beat 0 is bar 1; in 4/4, bar N starts at beat 4*(N-1).",
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "name": "get_harmony",
+    "title": "Get harmony"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Set chord"
+    },
+    "description": "Set the chord at a beat. Strictly parsed chord symbols only; an invalid symbol is refused.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "beat": {
+          "description": "Beat where the chord begins. In beats (quarter notes) from the song start: beat 0 is bar 1; in 4/4, bar N starts at beat 4*(N-1).",
+          "minimum": 0,
+          "type": "number"
+        },
+        "chord": {
+          "description": "Chord symbol, such as Dm7 or A7b9.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "beat",
+        "chord"
+      ],
+      "type": "object"
+    },
+    "name": "set_chord",
+    "title": "Set chord"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Set key"
+    },
+    "description": "Set the key at a beat, for example D minor or F# major.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "beat": {
+          "description": "Beat where the key begins. In beats (quarter notes) from the song start: beat 0 is bar 1; in 4/4, bar N starts at beat 4*(N-1).",
+          "minimum": 0,
+          "type": "number"
+        },
+        "key": {
+          "description": "Tonic and mode.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "beat",
+        "key"
+      ],
+      "type": "object"
+    },
+    "name": "set_key",
+    "title": "Set key"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Remove harmony"
+    },
+    "description": "Remove the key or chord event that starts at a specific beat.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "beat": {
+          "description": "Beat of the event. In beats (quarter notes) from the song start: beat 0 is bar 1; in 4/4, bar N starts at beat 4*(N-1).",
+          "minimum": 0,
+          "type": "number"
+        },
+        "what": {
+          "description": "Which event lane to edit.",
+          "enum": [
+            "key",
+            "chord"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "beat",
+        "what"
+      ],
+      "type": "object"
+    },
+    "name": "remove_harmony",
+    "title": "Remove harmony"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Parse chord"
+    },
+    "description": "Return the root and pitch-class tones for a supported chord symbol.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "Chord symbol.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "name": "parse_chord",
+    "title": "Parse chord"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
       "idempotentHint": false,
       "openWorldHint": false,
       "readOnlyHint": false,

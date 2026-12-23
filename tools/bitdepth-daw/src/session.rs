@@ -792,6 +792,105 @@ pub struct Transport {
     pub start: f64,
 }
 
+/// Global key and chord changes, addressed in quarter-note beats. Empty
+/// tracks serialize away so older sessions keep their compact shape.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HarmonyTrack {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub keys: Vec<HarmonyKey>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub chords: Vec<HarmonyChord>,
+}
+
+/// A key signature that remains active until the next key event.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HarmonyKey {
+    pub beat: f64,
+    pub key: String,
+}
+
+/// A chord symbol that remains active until the next chord event.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HarmonyChord {
+    pub beat: f64,
+    pub chord: String,
+}
+
+impl HarmonyTrack {
+    pub fn is_empty(&self) -> bool {
+        self.keys.is_empty() && self.chords.is_empty()
+    }
+
+    /// Validate ordering and syntax before a track is committed to a session.
+    pub fn check(&self) -> Result<(), String> {
+        fn ordered<T>(items: &[T], beat: impl Fn(&T) -> f64, what: &str) -> Result<(), String> {
+            let mut last = -1.0;
+            for item in items {
+                let at = beat(item);
+                if !at.is_finite() || at < 0.0 || at <= last {
+                    return Err(format!(
+                        "{what} beats must be finite, nonnegative, and strictly increasing"
+                    ));
+                }
+                last = at;
+            }
+            Ok(())
+        }
+        ordered(&self.keys, |x| x.beat, "key")?;
+        ordered(&self.chords, |x| x.beat, "chord")?;
+        for chord in &self.chords {
+            chord
+                .chord
+                .parse::<stave_harmony::SpelledChord>()
+                .map_err(|e| format!("invalid chord {:?}: {e}", chord.chord))?;
+        }
+        for key in &self.keys {
+            parse_harmony_key(&key.key).map_err(|e| format!("invalid key {:?}: {e}", key.key))?;
+        }
+        Ok(())
+    }
+}
+
+/// Parse the deliberately small, explicit key-name grammar used in sessions.
+pub fn parse_harmony_key(text: &str) -> Result<stave_harmony::Key, String> {
+    use stave_harmony::{Key, Mode, PitchClass};
+    let text = text.trim();
+    let root_end = text
+        .char_indices()
+        .skip(1)
+        .find_map(|(i, c)| (!matches!(c, '#' | 'b' | '♯' | '♭')).then_some(i))
+        .unwrap_or(text.len());
+    let (root, mode) = text.split_at(root_end);
+    let mode = if mode.trim().is_empty() {
+        "major"
+    } else {
+        mode.trim()
+    };
+    let chord = root
+        .parse::<stave_harmony::SpelledChord>()
+        .map_err(|e| e.to_string())?;
+    if chord.root.pitch.value() >= 12 {
+        return Err("invalid tonic".into());
+    }
+    let mode = match mode.to_ascii_lowercase().as_str() {
+        "major" | "maj" => Mode::Major,
+        "minor" | "min" => Mode::Minor,
+        "dorian" => Mode::Dorian,
+        "phrygian" => Mode::Phrygian,
+        "lydian" => Mode::Lydian,
+        "mixolydian" => Mode::Mixolydian,
+        "locrian" => Mode::Locrian,
+        "harmonic minor" => Mode::HarmonicMinor,
+        "melodic minor" => Mode::MelodicMinor,
+        _ => return Err("expected major, minor, or a named mode".into()),
+    };
+    Ok(Key {
+        tonic: PitchClass::new(chord.root.pitch.value()).unwrap(),
+        mode,
+    })
+}
+
 impl Default for Transport {
     fn default() -> Self {
         Transport {
@@ -869,6 +968,9 @@ pub struct Session {
     pub next_clip: u32,
     #[serde(default)]
     pub transport: Transport,
+    /// Global harmony lanes, in beats; absent from older files.
+    #[serde(default, skip_serializing_if = "HarmonyTrack::is_empty")]
+    pub harmony: HarmonyTrack,
     #[serde(default)]
     pub main_db: f32,
     #[serde(default, skip_serializing_if = "crate::channel_strip::Master::neutral")]
@@ -930,6 +1032,7 @@ impl Default for Session {
             next: 0,
             next_clip: 0,
             transport: Transport::default(),
+            harmony: HarmonyTrack::default(),
             main_db: 0.0,
             main_strip: Default::default(),
             tracks: Tracks::default(),
@@ -968,6 +1071,9 @@ impl Session {
         let mut file: Session = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
         file.migrate();
         groups::check(&file.tracks).map_err(|e| format!("the project file is damaged: {e}"))?;
+        file.harmony
+            .check()
+            .map_err(|e| format!("the project file is damaged: {e}"))?;
         Ok(file)
     }
 
@@ -1297,5 +1403,60 @@ mod format_tests {
             assert!((audio.end(tempo) - (4.0 + 2.0 * tempo / 60.0)).abs() < 1e-12);
             assert!((audio.units(audio.span(tempo), tempo) - 2.0).abs() < 1e-12);
         }
+    }
+
+    #[test]
+    fn harmony_lanes_validate_names_and_strict_beat_order() {
+        let track = HarmonyTrack {
+            keys: vec![HarmonyKey {
+                beat: 0.0,
+                key: "D harmonic minor".into(),
+            }],
+            chords: vec![
+                HarmonyChord {
+                    beat: 0.0,
+                    chord: "Dm7".into(),
+                },
+                HarmonyChord {
+                    beat: 4.0,
+                    chord: "A7b9".into(),
+                },
+            ],
+        };
+        assert!(track.check().is_ok());
+        assert!(parse_harmony_key("F# harmonic minor").is_ok());
+        assert!(HarmonyTrack {
+            chords: vec![HarmonyChord {
+                beat: 0.0,
+                chord: "Cmaj7#".into()
+            }],
+            ..Default::default()
+        }
+        .check()
+        .is_err());
+        assert!(HarmonyTrack {
+            keys: vec![
+                HarmonyKey {
+                    beat: 2.0,
+                    key: "C dorian".into()
+                },
+                HarmonyKey {
+                    beat: 2.0,
+                    key: "D minor".into()
+                }
+            ],
+            ..Default::default()
+        }
+        .check()
+        .is_err());
+    }
+
+    #[test]
+    fn old_sessions_without_harmony_load_and_new_empty_tracks_are_omitted() {
+        let mut session = Session::default();
+        let json = serde_json::to_string(&session).unwrap();
+        assert!(!json.contains("harmony"));
+        session = Session::parse(json.as_bytes()).unwrap();
+        assert!(session.harmony.is_empty());
     }
 }

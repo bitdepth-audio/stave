@@ -104,6 +104,7 @@ pub(crate) fn state_json(st: &Shared) -> String {
         "undo": s.can_undo,
         "redo": s.can_redo,
         "transport": s.transport,
+        "harmony": s.harmony,
         "main_db": s.main_db,
         "knobs": s.knobs,
         "main_limiter": { "on": s.main_strip.limiter, "ceiling_db": s.main_strip.ceiling_db },
@@ -479,6 +480,12 @@ fn to_json(v: &impl serde::Serialize) -> String {
 }
 
 fn route_get(st: &Shared, path: &str, q: Query<'_>) -> Option<ApiRes> {
+    if path == "/api/harmony/parse" {
+        return Some(answer(q.get("name").ok_or_else(|| Refusal::Bad("parse needs name".into())).and_then(|name| {
+            let chord = name.parse::<stave_harmony::SpelledChord>().map_err(|e| Refusal::Bad(e.to_string()))?;
+            Ok(to_json(&serde_json::json!({"name": name, "root": chord.root.to_string(), "tones": chord.chord.tones.bits(), "bass": chord.bass.map(|x| x.to_string())})) )
+        })));
+    }
     let r = match path {
         "/" => ("200 OK", "text/plain", HELP_TEXT.into()),
         "/api/script" => ok_json(crate::script::schema_json().to_string()),
@@ -486,6 +493,19 @@ fn route_get(st: &Shared, path: &str, q: Query<'_>) -> Option<ApiRes> {
         "/api/plugin-outputs" => ok_json(plugin_outputs(st).to_string()),
         "/api/state" => ok_json(state_json(st)),
         "/api/knobs" => ok_json(to_json(&crate::studio::knobs(st))),
+        "/api/harmony" => {
+            let harmony = snapshot(st).harmony;
+            let beat = match q.num::<f64>("beat") {
+                Ok(beat) => beat,
+                Err(error) => return Some(refused(error)),
+            };
+            let context = beat.map(|beat| {
+                let key = harmony.keys.iter().take_while(|x| x.beat <= beat).last();
+                let chord = harmony.chords.iter().take_while(|x| x.beat <= beat).last();
+                serde_json::json!({"key": key.map(|x| &x.key), "chord": chord.map(|x| &x.chord)})
+            });
+            ok_json(serde_json::json!({"track": harmony, "context": context}).to_string())
+        }
         "/api/meters" => {
             let m = probe_meters(st);
             let tracks: serde_json::Map<String, serde_json::Value> = m.tracks.iter().map(|(id, p)| (id.to_string(), serde_json::json!(p))).collect();
@@ -948,6 +968,65 @@ fn post_json(st: &Shared, path: &str, q: Query<'_>, body: &[u8]) -> Result<Strin
 }
 
 fn route_post(st: &Shared, path: &str, q: Query<'_>, body: &[u8]) -> ApiRes {
+    if path == "/api/harmony" {
+        let harmony = match serde_json::from_slice::<crate::session::HarmonyTrack>(body) {
+            Ok(harmony) => harmony,
+            Err(error) => {
+                return (
+                    "400 Bad Request",
+                    "application/json",
+                    serde_json::json!({"error": error.to_string()}).to_string(),
+                )
+            }
+        };
+        return answer(
+            crate::studio::set_harmony(st, harmony)
+                .map(|_| to_json(&snapshot(st).harmony))
+                .map_err(Refusal::Bad),
+        );
+    }
+    if matches!(
+        path,
+        "/api/harmony/chord" | "/api/harmony/key" | "/api/harmony/remove"
+    ) {
+        let result = (|| {
+            let beat = q
+                .num::<f64>("beat")?
+                .ok_or_else(|| Refusal::Bad("harmony edit needs beat".into()))?;
+            if !beat.is_finite() || beat < 0.0 {
+                return Err(Refusal::Bad("beat must be finite and nonnegative".into()));
+            }
+            let mut harmony = snapshot(st).harmony;
+            match path {
+                "/api/harmony/chord" => {
+                    let name = q
+                        .get("name")
+                        .ok_or_else(|| Refusal::Bad("chord edit needs name".into()))?;
+                    let item = crate::session::HarmonyChord { beat, chord: name };
+                    harmony.chords.retain(|x| x.beat != beat);
+                    harmony.chords.push(item);
+                }
+                "/api/harmony/key" => {
+                    let key = q
+                        .get("key")
+                        .ok_or_else(|| Refusal::Bad("key edit needs key".into()))?;
+                    let item = crate::session::HarmonyKey { beat, key };
+                    harmony.keys.retain(|x| x.beat != beat);
+                    harmony.keys.push(item);
+                }
+                _ => match q.get("what").as_deref() {
+                    Some("chord") => harmony.chords.retain(|x| x.beat != beat),
+                    Some("key") => harmony.keys.retain(|x| x.beat != beat),
+                    _ => return Err(Refusal::Bad("what must be chord or key".into())),
+                },
+            }
+            harmony.keys.sort_by(|a, b| a.beat.total_cmp(&b.beat));
+            harmony.chords.sort_by(|a, b| a.beat.total_cmp(&b.beat));
+            crate::studio::set_harmony(st, harmony).map_err(Refusal::Bad)?;
+            Ok(to_json(&snapshot(st).harmony))
+        })();
+        return answer(result);
+    }
     if path == "/api/project/collect" {
         return match q.get("dir").filter(|p| !p.is_empty()) {
             Some(dir) => crate::studio::collect_as(st, dir.into())

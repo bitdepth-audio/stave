@@ -298,6 +298,7 @@ pub struct Snapshot {
     pub folder: String,
     pub tracks: Tracks,
     pub transport: Transport,
+    pub harmony: crate::session::HarmonyTrack,
     pub main_db: f32,
     pub main_strip: crate::channel_strip::Master,
     /// Controller knobs mapped to plugin parameters and faders.
@@ -1116,6 +1117,7 @@ pub fn snapshot(st: &Shared) -> Snapshot {
         folder: s.dir.display().to_string(),
         tracks: s.session.tracks.clone(),
         transport: s.session.transport.clone(),
+        harmony: s.session.harmony.clone(),
         main_db: s.session.main_db,
         main_strip: s.session.main_strip,
         knobs: s.session.knobs.clone(),
@@ -1463,6 +1465,19 @@ pub fn set_main_volume(st: &Shared, db: f32) {
     s.session.main_db = db.clamp(-70.0, 6.0);
     s.save();
     s.push_faders();
+}
+
+/// Replace Bloom's global harmony lanes as one undoable session edit.
+pub fn set_harmony(st: &Shared, harmony: crate::session::HarmonyTrack) -> Result<(), String> {
+    harmony.check()?;
+    let mut s = lock(st);
+    if s.session.harmony == harmony {
+        return Ok(());
+    }
+    s.checkpoint("Edit harmony", None);
+    s.session.harmony = harmony;
+    s.save();
+    Ok(())
 }
 pub fn toggle_arm(st: &Shared, id: u32) -> Result<(), String> {
     edit_track(st, id, |t| t.arm = !t.arm)
