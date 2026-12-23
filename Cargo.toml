@@ -50,6 +50,7 @@ members = [
     "crates/bitdepth-plugins",
     "crates/bitdepth-capture",
     "crates/bitdepth-update",
+    "crates/bitdepth-pack",
     "tools/bitdepth-capture-cli",
     "tools/docsite",
     "tools/stave-bench",
