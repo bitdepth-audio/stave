@@ -48,7 +48,11 @@ fn clean(name: &str) -> String {
         })
         .collect();
     let s = s.trim().trim_start_matches('.').to_string();
-    if s.is_empty() { "Untitled".into() } else { s }
+    if s.is_empty() {
+        "Untitled".into()
+    } else {
+        s
+    }
 }
 
 /// Write `mix` into `folder` (made if missing) as `<project>.wav` and

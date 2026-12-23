@@ -4,11 +4,11 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
-use super::Tool;
 use super::args::{flag, num, text, track, track_id, tracks};
 use super::schema::{self, beat, boolean, choice, object, string};
+use super::Tool;
 use crate::bloom::Bloom;
 
 /// How long a render waits for plugins that are still loading.

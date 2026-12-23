@@ -11,13 +11,13 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, mpsc};
+use std::sync::{mpsc, Arc};
 use std::time::Duration;
 
-use super::{Shared, Studio, history};
+use super::{history, Shared, Studio};
 use crate::media::Library;
 use crate::projects::{self, recovery, template};
-use crate::session::{Clip, Kind, SESSION, Session};
+use crate::session::{Clip, Kind, Session, SESSION};
 
 /// Projects remembered for Open Recent.
 pub const RECENT: usize = 10;
@@ -863,11 +863,9 @@ mod tests {
         set_notes(&st, first, vec![note(61)], None).unwrap();
         let edited = snapshot(&st);
         assert!(!mixer.tracks[0].clips.same_version(&edited.tracks[0].clips));
-        assert!(
-            mixer.tracks[0].clips[1]
-                .notes
-                .same_version(&edited.tracks[0].clips[1].notes)
-        );
+        assert!(mixer.tracks[0].clips[1]
+            .notes
+            .same_version(&edited.tracks[0].clips[1].notes));
         assert_eq!(mixer.tracks[0].clips[0].notes[0].key, 60);
         assert_eq!(edited.tracks[0].clips[0].notes[0].key, 61);
         assert_eq!(undo(&st), Some("Edit notes"));

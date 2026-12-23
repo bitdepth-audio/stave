@@ -73,7 +73,9 @@ pub use midi::*;
 pub use midi_devices::{midi_mpe, set_midi_device, set_midi_input, set_midi_sources, MidiSource};
 use notice::{Domain, Level};
 pub use plugin_view::{plugin_view, set_plugin_param, PluginView};
-pub use project::{close, collect_as, import, library, request, set_library, set_preview_level, CollectReport, Op};
+pub use project::{
+    close, collect_as, import, library, request, set_library, set_preview_level, CollectReport, Op,
+};
 pub use routing::{
     restore_stereo_output, set_hardware_input, set_plugin_input, setup_drum_outputs,
 };

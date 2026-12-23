@@ -24,9 +24,9 @@ mod job;
 mod loudness;
 mod options;
 pub mod render;
+pub mod smf;
 mod span;
 mod spool;
-pub mod smf;
 mod taps;
 mod wav;
 

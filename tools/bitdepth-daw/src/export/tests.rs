@@ -3,21 +3,21 @@
 //! and frozen playback.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Arc;
 
 use bitdepth_engine::{
     Engine, EngineConfig, EventKind, ProcessContext, Processor, TransportCommand,
 };
 use stave_measure::loudness::{LevelMeasure, TruePeak};
 
-use super::render::{Plan, run};
+use super::render::{run, Plan};
 use super::{Job, Point, Taps};
 use crate::graph::Build;
 use crate::media::{Library, Media};
 use crate::prefs::IoSetup;
 use crate::processors::{Sequenced, Timed};
-use crate::session::{Clip, Insert, Kind, Track, gain};
+use crate::session::{gain, Clip, Insert, Kind, Track};
 
 pub(super) const SR: f64 = 48_000.0;
 /// At 120 BPM a beat is 24 000 frames.
@@ -306,7 +306,10 @@ fn top_level_stems_null_against_main_with_a_group_and_a_return() {
         "top-level stems should null against MainDry, residual {peak}"
     );
     assert!(out[2][0].len() == out[4][0].len() && out[4][0].len() == out[5][0].len());
-    assert!(out[3][0].iter().sum::<f32>() > 0.0, "group children can be exported too");
+    assert!(
+        out[3][0].iter().sum::<f32>() > 0.0,
+        "group children can be exported too"
+    );
 }
 
 #[test]

@@ -43,7 +43,11 @@ fn export_mix(st: &Shared, dir: &Path) -> (Audio, Vec<Audio>) {
         ..Options::default()
     };
     let result = export(st, options).unwrap().wait().unwrap();
-    assert_eq!(result.files.len(), 9, "Main, seven track stems and their sidecar");
+    assert_eq!(
+        result.files.len(),
+        9,
+        "Main, seven track stems and their sidecar"
+    );
     let read = |i: usize| wav::read(&result.files[i]).unwrap();
     let owner = read(1);
     assert!(

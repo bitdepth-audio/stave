@@ -931,10 +931,14 @@ fn post_json(st: &Shared, path: &str, q: Query<'_>, body: &[u8]) -> Result<Strin
             crate::export::outcome_json(&export(st, options)?.wait()?).to_string()
         }
         "/api/export-midi" => {
-            let file = q.get("file").filter(|p| !p.is_empty()).map(std::path::PathBuf::from);
+            let file = q
+                .get("file")
+                .filter(|p| !p.is_empty())
+                .map(std::path::PathBuf::from);
             let (file, report) = crate::studio::export_midi(st, file)?;
             serde_json::json!({"file": file, "tracks": report.tracks, "notes": report.notes,
-                "dropped_expression": report.dropped_expression}).to_string()
+                "dropped_expression": report.dropped_expression})
+            .to_string()
         }
         _ => {
             post_action(st, path, q, body)?;
@@ -947,13 +951,22 @@ fn route_post(st: &Shared, path: &str, q: Query<'_>, body: &[u8]) -> ApiRes {
     if path == "/api/project/collect" {
         return match q.get("dir").filter(|p| !p.is_empty()) {
             Some(dir) => crate::studio::collect_as(st, dir.into())
-                .map(|report| ok_json(serde_json::json!({
-                    "folder": report.folder,
-                    "copied": report.copied,
-                    "missing": report.missing,
-                }).to_string()))
+                .map(|report| {
+                    ok_json(
+                        serde_json::json!({
+                            "folder": report.folder,
+                            "copied": report.copied,
+                            "missing": report.missing,
+                        })
+                        .to_string(),
+                    )
+                })
                 .unwrap_or_else(|e| ("409 Conflict", "text/plain", e)),
-            None => ("400 Bad Request", "text/plain", "collect needs dir=PATH".into()),
+            None => (
+                "400 Bad Request",
+                "text/plain",
+                "collect needs dir=PATH".into(),
+            ),
         };
     }
     if path == "/api/chat" {

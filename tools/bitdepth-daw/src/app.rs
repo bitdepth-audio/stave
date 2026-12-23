@@ -224,7 +224,12 @@ impl Studio {
                 if let Some(dest) = crate::finder::FileDialog::new()
                     .set_title("Export MIDI")
                     .set_directory(std::path::Path::new(&s.folder).join("Exports"))
-                    .set_file_name(format!("{}.mid", std::path::Path::new(&s.folder).file_name().map_or("Bitdepth".into(), |n| n.to_string_lossy())))
+                    .set_file_name(format!(
+                        "{}.mid",
+                        std::path::Path::new(&s.folder)
+                            .file_name()
+                            .map_or("Bitdepth".into(), |n| n.to_string_lossy())
+                    ))
                     .add_filter("Standard MIDI File", &["mid"])
                     .save_file()
                 {
