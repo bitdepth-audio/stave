@@ -196,6 +196,8 @@ pub struct Decoder {
     /// The message being read came as MIDI 1.0 (bytes or a type 2
     /// packet): its values read exactly as their 7 or 14 bits.
     legacy: bool,
+    /// CC 88 is the low seven bits of the next MIDI 1.0 note-on velocity.
+    velocity_lsb: [Option<(u8, usize)>; 16],
 }
 
 impl Default for Decoder {
@@ -215,6 +217,7 @@ impl Decoder {
             channels: [Channel::new(); 16],
             unsupported: 0,
             legacy: false,
+            velocity_lsb: [None; 16],
         }
     }
 
@@ -355,13 +358,59 @@ impl Decoder {
             |v| bend(v, legacy),
         );
         let ch = m.channel & 0xF;
+        let is_velocity_note = legacy && matches!(m.message, Message::NoteOn { .. });
+        let velocity_lsb = if legacy {
+            if let Message::ControlChange { cc: 88, value } = m.message {
+                if let Some((lsb, pending_frame)) = self.velocity_lsb[ch as usize].take() {
+                    out(expression(
+                        pending_frame,
+                        ch,
+                        ExpressionKind::Cc {
+                            cc: 88,
+                            value: f64::from(lsb) / 127.0,
+                        },
+                    ));
+                }
+                self.velocity_lsb[ch as usize] = Some(((value >> 25) as u8, frame));
+                return;
+            }
+            let pending = core::mem::take(&mut self.velocity_lsb[ch as usize]);
+            if let Some((lsb, pending_frame)) = pending {
+                if is_velocity_note {
+                    Some(lsb)
+                } else {
+                    out(expression(
+                        pending_frame,
+                        ch,
+                        ExpressionKind::Cc {
+                            cc: 88,
+                            value: f64::from(lsb) / 127.0,
+                        },
+                    ));
+                    None
+                }
+            } else {
+                None
+            }
+        } else {
+            None
+        };
         let role = self.roles[ch as usize];
         match m.message {
             Message::NoteOn {
                 key,
                 velocity,
                 attribute,
-            } => self.note_on(frame, ch, key, velocity, attribute, out),
+            } => {
+                let velocity = if let Some(lsb) = velocity_lsb {
+                    let msb = ((u32::from(velocity) * 127 + 32_767) / 65_535) as u16;
+                    let value = (u32::from(msb) << 7) | u32::from(lsb);
+                    f64::from(value) / 16_383.0
+                } else {
+                    unit16(velocity)
+                };
+                self.note_on(frame, ch, key, velocity, attribute, out)
+            }
             Message::NoteOff { key, velocity, .. } => {
                 let c = &mut self.channels[ch as usize];
                 let bit = 1u128 << key;
@@ -502,7 +551,7 @@ impl Decoder {
         frame: usize,
         ch: u8,
         key: u8,
-        velocity: u16,
+        velocity: f64,
         attribute: ump::Attribute,
         out: &mut impl FnMut(Event),
     ) {
@@ -547,15 +596,7 @@ impl Decoder {
             tuning,
             ..Note::default()
         };
-        out(note(
-            frame,
-            NoteKind::On,
-            ch,
-            key,
-            id,
-            unit16(velocity, self.legacy),
-            tuning,
-        ));
+        out(note(frame, NoteKind::On, ch, key, id, velocity, tuning));
         if member {
             let start = c.current;
             let n = &mut c.notes[key as usize];
@@ -1097,11 +1138,11 @@ impl Encoder {
             out([0xD0 | channel, 0, 0]);
         }
         s.held += 1;
-        out([
-            0x90 | channel,
-            key,
-            ((n.velocity.clamp(0.0, 1.0) * 127.0).round() as u8).max(1),
-        ]);
+        // A zero MIDI 1.0 note-on is a note-off. Keep the high seven
+        // bits nonzero, including when a caller supplies zero velocity.
+        let velocity14 = ((n.velocity.clamp(0.0, 1.0) * 16_383.0).round() as u16).max(128);
+        out([0xB0 | channel, 88, (velocity14 & 0x7F) as u8]);
+        out([0x90 | channel, key, ((velocity14 >> 7) as u8).max(1)]);
     }
 
     fn note_off(

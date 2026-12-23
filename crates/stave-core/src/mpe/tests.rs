@@ -64,6 +64,11 @@ fn plain_midi_reads_as_it_always_has() {
                     if status == 0xB0 && matches!(d1, 120 | 123) {
                         continue;
                     }
+                    // CC 88 is held as a possible high-resolution
+                    // velocity prefix until the next channel message.
+                    if status == 0xB0 && d1 == 88 {
+                        continue;
+                    }
                     let got = run(&mut d, &[[status | ch, d1, d2]]);
                     let want = Event::from_midi(0, status | ch, d1, d2);
                     match (got.as_slice(), want) {
@@ -91,6 +96,36 @@ fn plain_midi_reads_as_it_always_has() {
         }
     }
     assert_eq!(d.unsupported(), 0);
+}
+
+#[test]
+fn high_resolution_velocity_round_trips_through_mpe_midi1() {
+    let mut rng = Rng(0x88_16_16);
+    let mut encoder = Encoder::new(EncoderConfig::default());
+    let mut decoder = Decoder::new();
+    let mut worst = 0.0f64;
+    for _ in 0..2048 {
+        let value = (rng.next() & 0xFFFF) as f64 / 65_535.0;
+        let event = Event::note(0, NoteEvent::on(60, value));
+        let mut bytes = Vec::new();
+        encoder.encode(&event, &mut |b| bytes.push(b));
+        let mut decoded = Vec::new();
+        for b in bytes {
+            decoder.midi1(0, b[0], b[1], b[2], &mut |e| decoded.push(e));
+        }
+        let actual = decoded
+            .iter()
+            .find_map(|e| {
+                e.as_note()
+                    .filter(|n| n.kind == NoteKind::On)
+                    .map(|n| n.velocity)
+            })
+            .unwrap();
+        worst = worst.max((actual - value).abs());
+    }
+    // MIDI note-on velocity zero means note-off, so the bottom 1/127
+    // of the range cannot be represented by this byte-pair encoding.
+    assert!(worst <= 1.0 / 127.0, "worst velocity error {worst}");
 }
 
 #[test]

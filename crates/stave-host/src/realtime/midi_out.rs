@@ -92,6 +92,21 @@ impl MidiOut {
             }
             None => match event.kind {
                 EventKind::Note(n) => {
+                    if n.kind == NoteKind::On && (0..128).contains(&n.key) {
+                        let velocity14 =
+                            ((n.velocity.clamp(0.0, 1.0) * 16_383.0).round() as u16).max(128);
+                        send([
+                            0xB0 | n.channel.clamp(0, 15) as u8,
+                            88,
+                            (velocity14 & 0x7F) as u8,
+                        ]);
+                        send([
+                            0x90 | n.channel.clamp(0, 15) as u8,
+                            n.key as u8,
+                            ((velocity14 >> 7) as u8).max(1),
+                        ]);
+                        return;
+                    }
                     if let Some(bytes) = note_bytes(&n) {
                         send(bytes);
                     }
@@ -150,7 +165,7 @@ mod tests {
                 Event::note(0, NoteEvent::off(60, 0.0).with_channel(3)),
             ],
         );
-        assert_eq!(sent, [[0x93, 60, 127], [0x83, 60, 0]]);
+        assert_eq!(sent, [[0xB3, 88, 127], [0x93, 60, 127], [0x83, 60, 0]]);
         assert_eq!(out.uncarried, 1);
     }
 
@@ -190,5 +205,24 @@ mod tests {
         assert_eq!(bends[0].0, ons[0].note_id, "only C4 bends");
         assert!((bends[0].1 - 2.0).abs() < 48.0 / 8191.0);
         assert_eq!(out.uncarried, 0);
+    }
+
+    #[test]
+    fn plain_midi_output_carries_high_resolution_velocity() {
+        let velocity = 0.54321;
+        let mut out = MidiOut::new(None);
+        let sent = bytes(&mut out, &[Event::note(0, NoteEvent::on(60, velocity))]);
+        assert_eq!(sent[0][0..2], [0xB0, 88]);
+        assert_eq!(sent[1][0], 0x90);
+        let mut decoder = Decoder::new();
+        let mut decoded = Vec::new();
+        for b in sent {
+            decoder.midi1(0, b[0], b[1], b[2], &mut |e| decoded.push(e));
+        }
+        let actual = decoded
+            .iter()
+            .find_map(|e| e.as_note().map(|n| n.velocity))
+            .unwrap();
+        assert!((actual - velocity).abs() <= 1.0 / 16_383.0);
     }
 }
