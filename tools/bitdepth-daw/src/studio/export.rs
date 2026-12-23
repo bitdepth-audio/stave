@@ -533,7 +533,7 @@ fn finish(
                 .zip(stems)
                 .filter_map(|(id, name)| Some((name, take(Point::Stem(id))?)))
                 .collect();
-            let session = same_project(st, &dir)?;
+            let session = same_project(st, dir)?;
             let io = session.io();
             let stem_metadata = stems_to_main_order
                 .iter()
