@@ -14,9 +14,12 @@ use crate::units::Seconds;
 /// moves the pickup by `amplitude · e^(−σt) sin ωt / ω` (the shapes'
 /// product over the modal mass).
 #[derive(Copy, Clone, Debug, PartialEq)]
-pub(in crate::physical) struct Ring {
+pub struct Ring {
+    /// Undamped angular frequency, radians per second.
     pub natural: f64,
+    /// Exponential decay rate, inverse seconds.
     pub sigma: f64,
+    /// Modal drive and pickup product, in SI units.
     pub amplitude: f64,
 }
 
@@ -30,14 +33,17 @@ impl Ring {
 
 /// The modes run as Mathews–Smith phasors, one pickup.
 #[derive(Clone, Debug, Default)]
-pub(in crate::physical) struct Body {
+pub struct Modes {
     lanes: Lanes,
     modes: usize,
     scale: f64,
     slowest: f64,
 }
 
-impl Body {
+/// Backwards-compatible internal name used by the physical models.
+pub(crate) type Body = Modes;
+
+impl Modes {
     /// Room for `modes` modes (allocates).
     pub fn allocate(&mut self, modes: usize) {
         self.lanes.allocate(modes);
