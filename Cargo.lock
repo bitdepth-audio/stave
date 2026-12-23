@@ -3542,6 +3542,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "stave-preset"
+version = "0.5.0"
+dependencies = [
+ "thiserror 2.0.18",
+]
+
+[[package]]
 name = "stave-raster"
 version = "0.5.0"
 dependencies = [
