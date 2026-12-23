@@ -1,0 +1,11 @@
+# The nextest profile the stave-plugins landing gate (land.yaml's `test`)
+# runs, as a tool config: stave-plugins' own `ci` profile kills a test at
+# 10 s, sized for GitHub's dedicated runners, and still does there. The
+# gate shares ctrl:machine/pc with other gates and its owner's desktop:
+# tests ran 4x slower than alone, and a 2.5 s test was killed
+# (land-stave-plugins-ea1f5805). So here a test past 10 s is reported
+# (SLOW, counted in the summary) and one past a minute has hung and fails.
+# A tool config cannot inherit stave-plugins' `ci`: this restates it.
+[profile.ctrl-gate]
+fail-fast = false
+slow-timeout = { period = "10s", terminate-after = 6 }

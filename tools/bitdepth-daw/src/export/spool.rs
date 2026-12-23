@@ -249,6 +249,11 @@ pub struct Take {
 }
 
 impl Take {
+    /// Number of aligned stereo frames in the recording.
+    pub fn frames(&self) -> u64 {
+        self.frames
+    }
+
     /// Hand `each` the recording in order, a chunk of left and right at a time.
     pub fn read(
         &self,

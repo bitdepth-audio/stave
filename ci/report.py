@@ -6,7 +6,8 @@ clicks, orders, revenue, units per product and top referrers.
 The `report` queue (ci/report.yaml) runs it once a day with no model: it
 reads ctrl's traffic and sales rows for the connections below and spends no
 tokens. Demo starts and buy clicks are page paths the site's beacon counts
-(/bloom/try/started/, /go/<product>/), read from the day's top pages.
+(/bloom/try/started/, /go/<product>/), read from the day's top pages, and
+so are the trust pages' views (/trust/, /changelog/, /roadmap/; Buyer trust 7/7).
 Orders read "unknown" rather than 0 while the store's pull is not fresh.
 
     python3 ci/report.py [--day YYYY-MM-DD] [--dry-run]
@@ -27,6 +28,7 @@ BOARDS = ["bitdepth-audio.dev", "ctrl.dev"]
 THREAD = "ctrl.work m-c8161df3"
 DEMO = "/bloom/try/started"
 BUY = "/go/"
+TRUST = ["/trust", "/changelog", "/roadmap"]
 
 
 def ctrl(*args, stdin=None):
@@ -73,6 +75,8 @@ def traffic_lines(day):
         + (", ".join(f"{k} {v}" for k, v in sorted(buys.items(), key=lambda kv: -kv[1])) + f" (total {sum(buys.values())})"
            if buys else "0"),
     ]
+    trust = {path: sum(p["pageViews"] for p in pages if p["name"].rstrip("/") == path) for path in TRUST}
+    lines.append("- Trust pages: " + ", ".join(f"{path}/ {n}" for path, n in trust.items()))
     referrers = ", ".join(f"{r['name']} {r['pageViews']}" for r in t["referrers"][:8])
     lines.append(f"- Top referrers (page views): {referrers or 'none'}")
     top = ", ".join(f"{p['name']} {p['pageViews']}" for p in pages[:6])

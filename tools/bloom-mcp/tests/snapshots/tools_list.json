@@ -139,6 +139,31 @@
       "idempotentHint": false,
       "openWorldHint": false,
       "readOnlyHint": false,
+      "title": "Collect and Save As"
+    },
+    "description": "Save a self-contained copy of the project, copying referenced audio, Replica NAM models, and impulse responses into the project folder. Returns copied files and missing source files.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "dir": {
+          "description": "Absolute path to a new or empty destination folder.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "dir"
+      ],
+      "type": "object"
+    },
+    "name": "collect_project",
+    "title": "Collect and Save As"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
       "title": "Undo"
     },
     "description": "Undo the last edit (Bloom's undo history: tracks, clips, notes, mixer, plugins, tempo).",
@@ -1643,9 +1668,32 @@
       "idempotentHint": false,
       "openWorldHint": false,
       "readOnlyHint": false,
+      "title": "Export MIDI"
+    },
+    "description": "Write the session's MIDI tracks as a type-1 Standard MIDI File with tempo and time signature. Per-note tuning and expression are omitted and reported.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "file": {
+          "description": "Absolute path for the .mid file (default: Exports/<project>.mid).",
+          "type": "string"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "name": "export_midi",
+    "title": "Export MIDI"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
       "title": "Render (export)"
     },
-    "description": "Render the song offline (faster than real time, nothing is played aloud) to WAV files and return their paths and the mixdown's loudness (integrated LUFS and true peak dBTP). range song = from the start to the end of the last clip plus the reverb tail; loop = the loop region; beats = start_beat to end_beat. stems also writes each track's post-fader output. Files go to the project's Exports folder unless folder is given. Main's fader applies to the mixdown.",
+    "description": "Render the song offline (faster than real time, nothing is played aloud) to WAV files and return their paths and the mixdown's loudness (integrated LUFS and true peak dBTP). range song = from the start to the end of the last clip plus the reverb tail; loop = the loop region; beats = start_beat to end_beat. stems also writes each track's post-fader output. Stems are pre-master; master controls only whether Main includes the master chain. Files go to the project's Exports folder unless folder is given.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -1665,6 +1713,10 @@
             "32f"
           ],
           "type": "string"
+        },
+        "master": {
+          "description": "Apply the master chain to Main (default true; stems remain pre-master).",
+          "type": "boolean"
         },
         "mixdown": {
           "description": "Write the stereo mixdown (default true).",

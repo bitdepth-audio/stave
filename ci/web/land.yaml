@@ -1,15 +1,19 @@
 # Landing bitdepth-audio/bitdepth.audio (bitdepth.audio, GitHub Pages from
-# its main): what its commit must pass, then its main fast-forwarded to it.
+# its main): an entry merged onto its main as it is now, what that must
+# pass, then its main fast-forwarded to it.
 # The `land-web` queue of the bitdepth-audio project, whose queue files are
 # read from its home repository (this one) only: so this file lives here,
 # and its one `source` is bitdepth.audio. An entry's revision is a
-# bitdepth.audio commit; it is what `checkout` fetches and what `land` lands.
+# bitdepth.audio commit; `checkout` fetches it and merges it onto main, and
+# `land` lands that merge (the entry itself when it is on main).
 #
 #   ctrl pipeline ci/web/land.yaml --rev <full bitdepth.audio commit> --without land --follow
 #
-# The site's one check, _build/verify_site.py (Python's standard library
-# only): the catalog, the demos and every page's links agree. The site has
-# no build on landing; its pages are committed as served.
+# The site's checks: _build/verify_site.py (Python's standard library
+# only): the catalog, the demos and every page's links agree; and the
+# holiday/ game's own tests (node --test, which every Frostlight brief
+# names as a gate). The site has no build on landing; its pages are
+# committed as served.
 instances:
   web-gate-1:
     kind: container
@@ -25,19 +29,44 @@ steps:
   checkout:
     instance: web-gate-1
     run:
-      program: {program: command, argv: [git, -C, /src/web, log, "-1", --oneline]}
+      program:
+        program: command
+        argv:
+          - sh
+          - -eu
+          - -c
+          - |
+            # The entry onto main as it is now, so an entry main moved past
+            # while it waited is replayed by ctrl, not refused by `land`
+            # (m-cca8a75d). An entry on main stays itself (--ff); one that
+            # conflicts fails here, before anything is built. As ctrl's
+            # ci/land.yaml checkout, its single-candidate path.
+            entry=$(git rev-parse --verify HEAD)
+            main=$(git rev-parse --verify refs/remotes/origin/main)
+            git switch --quiet --detach "$main"
+            if ! git -c core.hooksPath=/dev/null -c user.name='bitdepth-audio land' \
+              -c user.email=land@bitdepth-audio.invalid \
+              merge --ff --no-edit --no-gpg-sign "$entry"; then
+              git diff --name-only --diff-filter=U >&2
+              printf '%s conflicts with main (%s): merge main into the branch and land the new commit\n' \
+                "$entry" "$main" >&2
+              exit 1
+            fi
+            printf 'commit=%s\n' "$(git rev-parse --verify HEAD)" >> "$CTRL_OUTPUT"
+            git log -1 --oneline
       source: {repository: bitdepth-audio/bitdepth.audio, rev: main, path: /src/web}
+      workdir: /src/web
   verify:
     instance: web-gate-1
     needs: [checkout]
-    run: {program: {program: command, argv: [python3, _build/verify_site.py]}, workdir: /src/web}
+    run: {program: {program: command, argv: [sh, -eu, -c, "python3 _build/verify_site.py && cd holiday && node --test"]}, workdir: /src/web}
   land:
     instance: web-gate-1
-    needs: [verify]
+    needs: [checkout, verify]
     run:
       program:
         program: land
         repository: bitdepth-audio/bitdepth.audio
         path: /src/web
-        # Set by --rev.
-        commit: "0000000000000000000000000000000000000000"
+        # The entry, merged onto main by `checkout`.
+        commit: "$(steps.checkout.outputs.commit)"

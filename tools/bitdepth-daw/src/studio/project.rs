@@ -35,6 +35,7 @@ pub enum Op {
     Open(PathBuf),
     Save,
     SaveAs(PathBuf),
+    CollectAs(PathBuf),
     SaveTemplate(String),
     /// Take (true) or throw away (false) a crashed run's unsaved work.
     Recover(bool),
@@ -66,6 +67,14 @@ pub struct Project {
     /// A crashed run's unsaved work, waiting for an answer.
     offer: Option<Session>,
     queue: Vec<(Op, mpsc::Sender<Result<(), String>>)>,
+    last_collect: Option<CollectReport>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct CollectReport {
+    pub folder: PathBuf,
+    pub copied: Vec<PathBuf>,
+    pub missing: Vec<PathBuf>,
 }
 
 impl Project {
@@ -170,6 +179,7 @@ impl Studio {
         // Leaving a project throws its unsaved work away (the window asked first).
         recovery::clear(&self.dir);
         self.dir = dir;
+        let file = resolve_replica_paths(file, &self.dir, &self.catalog);
         self.media = Arc::new(Library::new());
         self.adopt(file);
         self.history = history::History::default();
@@ -231,6 +241,54 @@ impl Studio {
         Ok(())
     }
 
+    fn collect_as(&mut self, dest: PathBuf) -> Result<CollectReport, String> {
+        if dest == self.dir {
+            return Err("Collect and Save As needs a new project folder".into());
+        }
+        if std::fs::read_dir(&dest).is_ok_and(|mut d| d.next().is_some()) {
+            return Err(format!(
+                "{} is not empty: pick a new folder",
+                dest.display()
+            ));
+        }
+        let mut file = self.file();
+        let mut report = CollectReport {
+            folder: dest.clone(),
+            ..Default::default()
+        };
+        let mut copied = HashMap::<PathBuf, PathBuf>::new();
+        let models = dest.join("Models");
+        for track in &mut file.tracks {
+            for insert in &mut track.inserts {
+                if !crate::models::replica::is_replica(insert, &self.catalog) {
+                    continue;
+                }
+                let Some(paths) = crate::models::replica::paths(&insert.state) else {
+                    continue;
+                };
+                let model =
+                    collect_external(paths.model.as_deref(), &models, &mut copied, &mut report);
+                let ir = collect_external(paths.ir.as_deref(), &models, &mut copied, &mut report);
+                insert.state = crate::models::replica::rewrite_paths(
+                    &insert.state,
+                    model.as_deref().or(paths.model.as_deref()),
+                    ir.as_deref().or(paths.ir.as_deref()),
+                )
+                .into();
+            }
+        }
+        projects::copy_media(&file, &self.dir, &dest)?;
+        projects::write(&dest, &file)?;
+        recovery::clear(&self.dir);
+        self.dir = dest;
+        self.adopt(file);
+        self.rebuild();
+        self.project.dirty = false;
+        self.project.journal.written();
+        self.remember();
+        Ok(report)
+    }
+
     /// Save the session (with its audio) as template `name` in `templates`.
     fn save_template(&mut self, templates: &Path, name: &str) -> Result<(), String> {
         let name = name.trim();
@@ -254,7 +312,7 @@ impl Studio {
     ) -> Result<(), String> {
         let dir = match dir {
             Some(d) if std::fs::read_dir(&d).is_ok_and(|mut e| e.next().is_some()) => {
-                return Err(format!("{} is not empty: pick a new folder", d.display()))
+                return Err(format!("{} is not empty: pick a new folder", d.display()));
             }
             Some(d) => d,
             None => projects::untitled(root),
@@ -326,6 +384,11 @@ impl Studio {
             Op::Open(dir) => self.open_project(dir),
             Op::Save => self.save_project(),
             Op::SaveAs(dir) => self.save_as(dir),
+            Op::CollectAs(dir) => {
+                let report = self.collect_as(dir)?;
+                self.project.last_collect = Some(report);
+                Ok(())
+            }
             Op::SaveTemplate(name) => self.save_template(&projects::templates(), &name),
             Op::Recover(take) => {
                 self.recover(take);
@@ -445,6 +508,95 @@ pub fn given_project(dir: &Path) -> Result<Session, String> {
 }
 
 /// Run project work: at once on the main thread, else on its next poll.
+fn collect_external(
+    source: Option<&Path>,
+    models: &Path,
+    copied: &mut HashMap<PathBuf, PathBuf>,
+    report: &mut CollectReport,
+) -> Option<PathBuf> {
+    let source = source?;
+    if let Some(dest) = copied.get(source) {
+        return Some(dest.clone());
+    }
+    if !source.is_file() {
+        report.missing.push(source.to_path_buf());
+        return None;
+    }
+    let name = source.file_name()?;
+    let base = models.join(name);
+    let dest = (1..)
+        .map(|n| {
+            if n == 1 {
+                base.clone()
+            } else {
+                let stem = base.file_stem().unwrap_or_default().to_string_lossy();
+                let ext = base.extension().map(|e| e.to_string_lossy());
+                models.join(match ext {
+                    Some(ext) => format!("{stem} {n}.{ext}"),
+                    None => format!("{stem} {n}"),
+                })
+            }
+        })
+        .find(|p| !p.exists())?;
+    if let Err(e) =
+        std::fs::create_dir_all(models).and_then(|_| std::fs::copy(source, &dest).map(|_| ()))
+    {
+        report.missing.push(source.to_path_buf());
+        let _ = e;
+        return None;
+    }
+    copied.insert(source.to_path_buf(), dest.clone());
+    report.copied.push(dest.clone());
+    Some(dest)
+}
+
+fn resolve_replica_paths(
+    mut file: Session,
+    dir: &Path,
+    catalog: &[bitdepth_plugins::PluginInfo],
+) -> Session {
+    let models = dir.join("Models");
+    for track in &mut file.tracks {
+        for insert in &mut track.inserts {
+            if !crate::models::replica::is_replica(insert, catalog) {
+                continue;
+            }
+            let Some(paths) = crate::models::replica::paths(&insert.state) else {
+                continue;
+            };
+            let local = |path: Option<&Path>| {
+                path.map(|p| {
+                    if p.exists() {
+                        return p.to_path_buf();
+                    }
+                    p.file_name()
+                        .map_or_else(|| p.to_path_buf(), |n| models.join(n))
+                })
+            };
+            let model = local(paths.model.as_deref());
+            let ir = local(paths.ir.as_deref());
+            let model = model.filter(|p| p.is_file()).or(paths.model);
+            let ir = ir.filter(|p| p.is_file()).or(paths.ir);
+            insert.state = crate::models::replica::rewrite_paths(
+                &insert.state,
+                model.as_deref(),
+                ir.as_deref(),
+            )
+            .into();
+        }
+    }
+    file
+}
+
+pub fn collect_as(st: &Shared, dir: PathBuf) -> Result<CollectReport, String> {
+    request(st, Op::CollectAs(dir))?;
+    crate::studio::lock(st)
+        .project
+        .last_collect
+        .take()
+        .ok_or_else(|| "collect report was not returned".into())
+}
+
 pub fn request(st: &Shared, op: Op) -> Result<(), String> {
     let rx = {
         let mut s = crate::studio::lock(st);
@@ -606,6 +758,23 @@ pub fn import(st: &Shared, source: &Path, track: Option<u32>, beat: f64) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn collect_external_copies_once_and_reports_missing_sources() {
+        let root = projects::scratch("collect-files");
+        let source = root.join("outside.nam");
+        let dest = root.join("New/Models");
+        std::fs::write(&source, b"model").unwrap();
+        let missing = root.join("missing.wav");
+        let (mut copied, mut report) = (HashMap::new(), CollectReport::default());
+        let first = collect_external(Some(&source), &dest, &mut copied, &mut report).unwrap();
+        let second = collect_external(Some(&source), &dest, &mut copied, &mut report).unwrap();
+        assert_eq!(first, second);
+        assert_eq!(std::fs::read(&first).unwrap(), b"model");
+        assert!(collect_external(Some(&missing), &dest, &mut copied, &mut report).is_none());
+        assert_eq!(report.copied, [first]);
+        assert_eq!(report.missing, [missing]);
+    }
     use crate::session::{Track, Transport};
     use stave_host::wav;
     use std::sync::Mutex;

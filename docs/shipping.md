@@ -1,9 +1,9 @@
 # Shipping Bitdepth
 
-How a Bitdepth release is built, packaged and published, and where
-signing, notarization and licensing plug in once they are set up. Every
-script under `scripts/ship/` takes `--dry-run`, which prints each step
-without running it.
+How a Bitdepth release is built, packaged, signed, notarized and
+published, and where licensing plugs in. The build and packaging
+scripts under `scripts/ship/` take `--dry-run`, which prints each step
+without running it (`audit.sh` and `keychain.sh` only read and make).
 
 ## What exists
 
@@ -17,6 +17,8 @@ without running it.
 | In-app updates | `crates/bitdepth-update`, `tools/bitdepth-daw/src/update.rs` |
 | Crash reports (opt-in) | `tools/bitdepth-daw/src/crash.rs` |
 | About window: version and `git describe` | `tools/bitdepth-daw/src/about.rs`, `tools/bitdepth-daw/build.rs` |
+| Signing, notarization and the plugins installer | `scripts/ship/mac-ship.sh`, `keychain.sh`, `plugins-pkg.sh`, `ci/ship.yaml` |
+| What a download really is | `scripts/ship/audit.sh` |
 
 The version is `version` in `tools/bitdepth-daw/Cargo.toml`. It becomes
 `CFBundleShortVersionString` and the DMG's name. `CFBundleVersion` is the
@@ -33,10 +35,11 @@ commit count (`git rev-list --count HEAD`), so it only goes up.
    writes `build/Bloom.app`. The appcast URL goes into Info.plist as
    `BitdepthAppcastURL`. Every copy built from this release reads that
    feed, so pick the URL once and keep it.
-4. **Sign the app.** See [Sign and notarize](#sign-and-notarize). Until
-   then the app is signed ad hoc.
+4. **Sign the app.** See [Sign and notarize](#sign-and-notarize).
+   `build-release.sh` alone signs it ad hoc.
 5. **Package.** `scripts/ship/dmg.sh` writes `build/Bitdepth-<version>.dmg`.
-6. **Sign and notarize the DMG.** See [Sign and notarize](#sign-and-notarize).
+6. **Sign and notarize the DMG.** See [Sign and notarize](#sign-and-notarize),
+   then run `scripts/ship/audit.sh` on it ([What the downloads are](#what-the-downloads-are)).
 7. **Try it.** Open the DMG on a Mac that has never run Bitdepth. Check
    that the window shows the background with the app on the left and
    Applications on the right. Drag the app across, launch it, and confirm
@@ -106,34 +109,94 @@ Appcast format: see `crates/bitdepth-update/src/appcast.rs`.
 
 ## Sign and notarize
 
-Not set up yet. The owner sets up the signing identity and notarization
-access by hand on the release Mac; none of it goes in the repository or
-the scripts. Each step below says where it goes.
+`scripts/ship/mac-ship.sh` ships every macOS download, inside-out, so
+each ticket travels with the file a buyer gets:
 
-1. **Sign the app.** In `build-release.sh`, replace the ad hoc
-   `codesign --sign -` line with a Developer ID Application signature
-   using the hardened runtime (`codesign --options runtime --timestamp`)
-   and an entitlements file at `scripts/ship/Bitdepth.entitlements`. It
-   needs:
-   - `com.apple.security.device.audio-input`, for recording.
-   - `com.apple.security.cs.disable-library-validation`, to load
-     third-party VST3, CLAP and AU plugins signed by other teams.
-   - `com.apple.security.cs.allow-jit` or `allow-unsigned-executable-memory`,
-     only if a plugin needs it in testing.
+1. Build `Bloom.app` (`build-release.sh`) and every Bitdepth plugin as
+   VST3, CLAP and AU (`bitdepth-plugins.sh`).
+2. Make the run's own keychain from the Apple credentials
+   (`keychain.sh`; it deletes it at exit).
+3. Sign the plugins (Developer ID, hardened runtime, secure timestamp),
+   notarize them as one zip and staple each one.
+4. Copy the stapled VST3 and CLAP plugins into
+   `Contents/Resources/Plugins`, then sign `bloom-mcp` and the app with
+   `scripts/ship/Bloom.entitlements`: audio input, and library
+   validation off so third-party plugins load. Notarize the app and
+   staple it.
+5. Build `Bloom-<version>.dmg` (`bloom-dmg.sh`), then sign, notarize and
+   staple it.
+6. Build `Bitdepth-Plugins-<version>.pkg` (`plugins-pkg.sh`): one choice
+   per format into `/Library/Audio/Plug-Ins/{VST3,CLAP,Components}`,
+   signed with Developer ID Installer and not relocatable, plus
+   `Uninstall Bitdepth Plugins.command` and `Uninstall.txt` in
+   `/Library/Application Support/Bitdepth Plugins`. Notarize and staple
+   it. `--only Bitdepth<Name>` makes a single plugin's package.
+7. Run `audit.sh` over the DMG, the pkg and every bundle in them.
 
-   Sign nested code first, or keep `--deep` while the bundle holds only
-   the one executable.
-2. **Sign and notarize the DMG.** In `dmg.sh`, at the marked line after
-   `hdiutil verify`:
-   - Sign the DMG with the same identity, using `--timestamp`.
-   - Notarize it with `xcrun notarytool submit <dmg> --wait`.
-   - Staple it with `xcrun stapler staple <dmg>`.
+`ci/ship.yaml` runs it on a macOS VM on the mini. The Apple credentials
+are the owner's ctrl secrets, lent to that one step: a Developer ID
+Application .p12, a Developer ID Installer .p12 and an App Store Connect
+API key (`keychain.sh` names the variables). Until they are stored the
+owner ships from their own Mac with `scripts/ship/sign-and-notarize.sh`
+(its notarytool profile `bloom-notary`), and runs
+`scripts/ship/audit.sh` on the result.
 
-   Staple before running `appcast.sh`. Stapling changes the DMG's bytes,
-   and the appcast's SHA-256 must be of the final file.
-3. **Check.** Run `spctl --assess --type open --context context:primary-signature -v <dmg>`.
-   After installing, run `spctl --assess --type execute -v /Applications/Bloom.app`.
-   These are the same Gatekeeper checks the updater runs.
+### The code-signing connection
+
+ctrl lends the credentials as the `code-signing` role (ctrl.work
+m-a02c0cdc): all seven variables or none, each value masked in the
+step's output. They live on one connection, which bitdepth-audio's
+project file declares and names for `code-signing`:
+
+- dependency `apple-developer-id`: driver `apple-developer-id`, role
+  `code-signing`, endpoint `https://appstoreconnect.apple.com`,
+  provider `ctrl:provider/apple`.
+- connection `bitdepth-audio-code-signing` under it: auth
+  `{shape: none}`, `uses: [code-signing]`, `expiryWarningSecs: 2592000`,
+  params `notary-api-key-id` and `notary-api-issuer` (the App Store
+  Connect key's ids, public; lent as `NOTARY_API_KEY_ID` and
+  `NOTARY_API_ISSUER`).
+- project `connections`: `code-signing: ctrl:connection/bitdepth-audio-code-signing`.
+
+Then the owner applies `ci/ship/credentials-page.json` (`ctrl apply -f`;
+a work run may not open a page that takes secrets) and answers it. Each
+of its five secrets names its slot (`MACOS_CERTIFICATE_P12_BASE64`,
+`MACOS_CERTIFICATE_PASSWORD`, `MACOS_INSTALLER_P12_BASE64`,
+`MACOS_INSTALLER_PASSWORD`, `NOTARY_API_KEY_P8_BASE64`), so the one
+answer fills the connection.
+
+Staple before running `appcast.sh`. Stapling changes the DMG's bytes,
+and the appcast's SHA-256 must be of the final file.
+
+## What the downloads are
+
+`scripts/ship/audit.sh <file>...` says what a download really is. On a
+Mac it runs `codesign -dv`, `spctl -a -vv` (execute for an app, install
+for a .pkg or plugin bundle, open for a .dmg), `stapler validate` and
+`pkgutil --check-signature`, on the file and on every bundle inside it.
+It also runs `osslsigncode verify` on each program and plugin in a
+Windows zip. A macOS item passes only when it is all of these:
+Developer ID signed, with the hardened runtime and a secure timestamp,
+accepted by spctl as "Notarized Developer ID", and stapled. The exit
+status is 1 when any macOS item fails. `ci/ship.yaml` hands over only
+files that pass.
+
+`--json` writes the audit in the shape `scripts/site-facts.py` reads.
+Commit a passing ship run's `audit.json` as `docs/ship/signing-audit.json`:
+until that file exists and every macOS item in it is signed, notarized
+and stapled, bitdepth.audio's /trust/ page says macOS signing is coming.
+
+Pages (bitdepth.audio, llms.txt, the READMEs) claim no more than the
+latest audit shows. As of 2026-12-22 no release has been audited:
+
+| Download | What the scripts make | Verified |
+| --- | --- | --- |
+| Bloom DMG (`sign-and-notarize.sh`) | DMG Developer ID signed, notarized and stapled; the app inside is signed but carries no ticket of its own | no |
+| Bloom "unstable" DMG (`bloom-signed-app.sh --dmg`) | Developer ID signed, **not notarized**: Gatekeeper refuses it on another Mac | no |
+| Plugins inside Bloom.app | Developer ID signed, covered by the DMG's ticket | no |
+| Standalone macOS plugin downloads | no script made them before `mac-ship.sh` | no |
+| Windows zip | **unsigned**: SmartScreen warns on first run | yes, by construction (no certificate) |
+| Linux tarball | unsigned, as Linux software usually is | yes |
 
 ## Appcast signing
 

@@ -1,10 +1,12 @@
 """ci/stave-plugins/land.yaml runs stave's pinned tools, which stave-plugins does not have."""
 from pathlib import Path
 import re
+import tomllib
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 GATE = ROOT / 'ci' / 'stave-plugins' / 'land.yaml'
+NEXTEST = ROOT / 'ci' / 'stave-plugins' / 'nextest.toml'
 
 
 def steps():
@@ -58,6 +60,20 @@ class PluginsGate(unittest.TestCase):
             if name in ('checkout', 'tools', 'prepare', 'test', 'land'):
                 continue
             self.assertIn(name, required, f'land does not wait for {name}')
+
+    def test_a_loaded_gate_reports_slow_tests_and_kills_only_hung_ones(self):
+        # stave-plugins' `ci` profile kills a test at 10 s, for GitHub's
+        # runners. On the shared gate machine tests ran 4x slower than alone:
+        # a 2.5 s test was killed (land-stave-plugins-ea1f5805).
+        test = steps()['test']
+        self.assertIn('--tool-config-file, "ctrl-gate:/cache/stave/ci/stave-plugins/nextest.toml"', test)
+        self.assertIn('--profile, ctrl-gate', test)
+        self.assertNotIn('--profile, ci', test)
+        profile = tomllib.loads(NEXTEST.read_text())['profile']['ctrl-gate']
+        self.assertFalse(profile['fail-fast'])
+        period = int(profile['slow-timeout']['period'].removesuffix('s'))
+        self.assertEqual(period, 10, 'a test past 10 s is still reported')
+        self.assertGreaterEqual(period * profile['slow-timeout']['terminate-after'], 60)
 
 
 if __name__ == '__main__':

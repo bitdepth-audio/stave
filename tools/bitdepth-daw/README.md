@@ -124,10 +124,14 @@ scripts/bundle-all.sh                            # or all of them
 
 Any other VST3 or CLAP plugin installed on the Mac works the same way.
 
-## Signed builds and supporting development
+## Builds and supporting development
 
-Signed and notarized builds of Bloom, with the Bitdepth plugins inside
-and in-app updates, are at [bitdepth.audio](https://bitdepth.audio).
+Ready-built Bloom for macOS (Apple Silicon), Windows and Linux, with the
+Bitdepth plugins inside, is sold at [bitdepth.audio](https://bitdepth.audio).
+The Windows build is not code-signed, so SmartScreen warns the first
+time it runs (More info → Run anyway). How the macOS downloads are
+signed and notarized, and what has been verified, is in
+[docs/shipping.md](../../docs/shipping.md#what-the-downloads-are).
 
 - Buy Bloom ($19 early access, all 31 plugins): <https://bitdepth.audio/buy/>
 - Sponsor development: <https://ryanbahan.gumroad.com/l/vtnywl>
