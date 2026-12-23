@@ -66,8 +66,8 @@ fn title(path: &Path) -> String {
 /// The responses under `captures` as Replica's own IR menu lists them:
 /// every `.wav` three folders deep except a device capture's
 /// `input.wav` / `output.wav`, by name.
-pub fn captures_irs(captures: &Path) -> Vec<IrEntry> {
-    fn walk(dir: &Path, depth: usize, out: &mut Vec<IrEntry>) {
+pub fn folder_irs(folders: &[(PathBuf, usize)]) -> Vec<IrEntry> {
+    fn walk(dir: &Path, depth: usize, seen: &mut std::collections::HashSet<PathBuf>, out: &mut Vec<IrEntry>) {
         let Ok(read) = std::fs::read_dir(dir) else {
             return;
         };
@@ -80,9 +80,12 @@ pub fn captures_irs(captures: &Path) -> Vec<IrEntry> {
             }
             if p.is_dir() {
                 if depth > 0 {
-                    walk(&p, depth - 1, out);
+                    walk(&p, depth - 1, seen, out);
                 }
-            } else if is_wav(&p) && name != "input.wav" && name != "output.wav" {
+            } else if is_wav(&p)
+                && wav_seconds(&p).is_some_and(|s| s < IR_SECONDS)
+                && name != "input.wav" && name != "output.wav"
+                && seen.insert(p.canonicalize().unwrap_or_else(|_| p.clone())) {
                 out.push(IrEntry {
                     name: title(&p),
                     seconds: wav_seconds(&p),
@@ -92,7 +95,10 @@ pub fn captures_irs(captures: &Path) -> Vec<IrEntry> {
         }
     }
     let mut out = Vec::new();
-    walk(captures, DEPTH, &mut out);
+    let mut seen = std::collections::HashSet::new();
+    for (folder, depth) in folders {
+        walk(folder, *depth, &mut seen, &mut out);
+    }
     out.sort_by_key(|e| e.name.to_lowercase());
     out
 }
@@ -123,13 +129,16 @@ mod tests {
     }
 
     #[test]
-    fn the_captures_responses_are_listed_as_replica_lists_them() {
+    fn short_responses_from_all_model_folders_are_listed_once() {
         let dir = crate::projects::scratch("ir-captures");
         write_wav(&dir.join("Synthetic 4x12 Cab/ir.wav"), 48_000, 4_000);
         write_wav(&dir.join("Hall.wav"), 48_000, 9_600);
         write_wav(&dir.join("Amp/input.wav"), 48_000, 100);
         write_wav(&dir.join("Amp/output.wav"), 48_000, 100);
-        let names: Vec<String> = captures_irs(&dir).into_iter().map(|e| e.name).collect();
-        assert_eq!(names, ["Hall", "Synthetic 4x12 Cab"]);
+        write_wav(&dir.join("Models/added.wav"), 48_000, 1_000);
+        write_wav(&dir.join("Models/long.wav"), 48_000, 48_000 * 3);
+        let names: Vec<String> = folder_irs(&[(dir.clone(), 3), (dir.join("Models"), 3)])
+            .into_iter().map(|e| e.name).collect();
+        assert_eq!(names, ["added", "Hall", "Synthetic 4x12 Cab"]);
     }
 }

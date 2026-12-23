@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-use super::ir::{captures_irs, IrEntry};
+use super::ir::{folder_irs, IrEntry};
 use super::meta::ModelMeta;
 
 /// Folders below a model folder the listing walks into (Downloads: none).
@@ -106,7 +106,7 @@ pub fn scan(folders: &[Folder]) -> Vec<ModelMeta> {
 pub struct Listing {
     pub folders: Vec<Folder>,
     pub models: Vec<ModelMeta>,
-    /// The captures folder's impulse responses.
+    /// Short WAV impulse responses found in every model folder.
     pub irs: Vec<IrEntry>,
 }
 
@@ -137,7 +137,7 @@ pub fn listing(home: &Path, captures: &Path, added: &[PathBuf]) -> Listing {
     Listing {
         folders,
         models,
-        irs: captures_irs(captures),
+        irs: folder_irs(&folders.iter().map(|f| (f.path.clone(), f.depth)).collect::<Vec<_>>()),
     }
 }
 
