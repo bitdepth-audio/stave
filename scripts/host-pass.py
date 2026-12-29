@@ -27,7 +27,6 @@ import json
 import os
 from pathlib import Path
 import platform
-import re
 import shutil
 import signal
 import subprocess
@@ -258,9 +257,11 @@ def tail(path, limit):
     return data
 
 
-def portable_log(data):
-    """Hide the run-local ci-tools mount from checked-in host evidence."""
-    return re.sub(rb'/run/ctrl/[0-9a-f-]+/home/ci-tools/', b'<ci-tools>/', data)
+def portable_log(data, tools=os.environ.get('CI_TOOLS')):
+    """Hide the run-local ci-tools directory from checked-in host evidence."""
+    if not tools:
+        return data
+    return data.replace(os.fsencode(tools.rstrip('/') + '/'), b'<ci-tools>/')
 
 
 def run_cell(host, args, slug, fmt):
