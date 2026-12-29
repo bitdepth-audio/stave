@@ -1,5 +1,5 @@
 {
- "date": "2026-12-22",
+ "date": "2026-12-29",
  "evidence": [
   "evidence/reaper/linux/vst3/halo/diff.json",
   "evidence/reaper/linux/vst3/halo/host.log"
@@ -12,7 +12,7 @@
  "plugin": "halo",
  "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
  "result": "pass",
- "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574",
+ "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169",
  "schema": 1,
  "steps": [
   {
@@ -23,13 +23,13 @@
   },
   {
    "message": "VST3: Halo (Bitdepth Audio)",
-   "ms": 75,
+   "ms": 72,
    "result": "pass",
    "step": "instantiate"
   },
   {
    "message": "opened and closed",
-   "ms": 528,
+   "ms": 534,
    "result": "pass",
    "step": "editor"
   },
@@ -41,19 +41,19 @@
   },
   {
    "message": "27 params and 375 envelope points round-trip",
-   "ms": 187,
+   "ms": 199,
    "result": "pass",
    "step": "state"
   },
   {
    "message": "residual peak -126.4 dBFS, -137.0 dB under the reference, offset 0",
-   "ms": 1699,
+   "ms": 1196,
    "result": "pass",
    "step": "bounce"
   },
   {
    "message": "",
-   "ms": 0,
+   "ms": 1,
    "result": "pass",
    "step": "unload"
   }

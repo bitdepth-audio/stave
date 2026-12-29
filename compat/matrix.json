@@ -1,7 +1,7 @@
 {
  "cells": [
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/clap/aeolian/diff.json",
     "evidence/reaper/linux/clap/aeolian/host.log"
@@ -14,10 +14,10 @@
    "plugin": "aeolian",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/vst3/aeolian/diff.json",
     "evidence/reaper/linux/vst3/aeolian/host.log"
@@ -30,10 +30,10 @@
    "plugin": "aeolian",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/clap/alnico/diff.json",
     "evidence/reaper/linux/clap/alnico/host.log"
@@ -47,10 +47,10 @@
    "plugin": "alnico",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "fail",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/vst3/alnico/diff.json",
     "evidence/reaper/linux/vst3/alnico/host.log"
@@ -64,10 +64,10 @@
    "plugin": "alnico",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "fail",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/clap/anvil/diff.json",
     "evidence/reaper/linux/clap/anvil/host.log"
@@ -80,10 +80,10 @@
    "plugin": "anvil",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/vst3/anvil/diff.json",
     "evidence/reaper/linux/vst3/anvil/host.log"
@@ -96,10 +96,10 @@
    "plugin": "anvil",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/clap/ballast/diff.json",
     "evidence/reaper/linux/clap/ballast/host.log"
@@ -112,10 +112,10 @@
    "plugin": "ballast",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/vst3/ballast/diff.json",
     "evidence/reaper/linux/vst3/ballast/host.log"
@@ -128,10 +128,10 @@
    "plugin": "ballast",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/clap/chime/diff.json",
     "evidence/reaper/linux/clap/chime/host.log"
@@ -144,10 +144,10 @@
    "plugin": "chime",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/vst3/chime/diff.json",
     "evidence/reaper/linux/vst3/chime/host.log"
@@ -160,10 +160,10 @@
    "plugin": "chime",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/clap/contour/diff.json",
     "evidence/reaper/linux/clap/contour/host.log"
@@ -176,10 +176,10 @@
    "plugin": "contour",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/vst3/contour/diff.json",
     "evidence/reaper/linux/vst3/contour/host.log"
@@ -192,10 +192,10 @@
    "plugin": "contour",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/clap/dynamo/diff.json",
     "evidence/reaper/linux/clap/dynamo/host.log"
@@ -208,10 +208,10 @@
    "plugin": "dynamo",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/vst3/dynamo/diff.json",
     "evidence/reaper/linux/vst3/dynamo/host.log"
@@ -224,10 +224,10 @@
    "plugin": "dynamo",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/clap/eddy/diff.json",
     "evidence/reaper/linux/clap/eddy/host.log"
@@ -240,10 +240,10 @@
    "plugin": "eddy",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/vst3/eddy/diff.json",
     "evidence/reaper/linux/vst3/eddy/host.log"
@@ -256,10 +256,10 @@
    "plugin": "eddy",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/clap/engram/diff.json",
     "evidence/reaper/linux/clap/engram/host.log"
@@ -272,10 +272,10 @@
    "plugin": "engram",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/vst3/engram/diff.json",
     "evidence/reaper/linux/vst3/engram/host.log"
@@ -288,10 +288,10 @@
    "plugin": "engram",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/clap/forge/diff.json",
     "evidence/reaper/linux/clap/forge/host.log"
@@ -304,10 +304,10 @@
    "plugin": "forge",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/vst3/forge/diff.json",
     "evidence/reaper/linux/vst3/forge/host.log"
@@ -320,10 +320,10 @@
    "plugin": "forge",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/clap/fracture/diff.json",
     "evidence/reaper/linux/clap/fracture/host.log"
@@ -336,10 +336,10 @@
    "plugin": "fracture",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/vst3/fracture/diff.json",
     "evidence/reaper/linux/vst3/fracture/host.log"
@@ -352,10 +352,10 @@
    "plugin": "fracture",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/clap/halo/diff.json",
     "evidence/reaper/linux/clap/halo/host.log"
@@ -368,10 +368,10 @@
    "plugin": "halo",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/vst3/halo/diff.json",
     "evidence/reaper/linux/vst3/halo/host.log"
@@ -384,10 +384,10 @@
    "plugin": "halo",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/clap/heirloom/diff.json",
     "evidence/reaper/linux/clap/heirloom/host.log"
@@ -400,10 +400,10 @@
    "plugin": "heirloom",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/vst3/heirloom/diff.json",
     "evidence/reaper/linux/vst3/heirloom/host.log"
@@ -416,10 +416,10 @@
    "plugin": "heirloom",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/clap/lodestone/diff.json",
     "evidence/reaper/linux/clap/lodestone/host.log"
@@ -432,10 +432,10 @@
    "plugin": "lodestone",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/vst3/lodestone/diff.json",
     "evidence/reaper/linux/vst3/lodestone/host.log"
@@ -448,10 +448,10 @@
    "plugin": "lodestone",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/clap/lucid/diff.json",
     "evidence/reaper/linux/clap/lucid/host.log"
@@ -464,10 +464,10 @@
    "plugin": "lucid",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/vst3/lucid/diff.json",
     "evidence/reaper/linux/vst3/lucid/host.log"
@@ -480,10 +480,10 @@
    "plugin": "lucid",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/clap/meridian/diff.json",
     "evidence/reaper/linux/clap/meridian/host.log"
@@ -496,10 +496,10 @@
    "plugin": "meridian",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/vst3/meridian/diff.json",
     "evidence/reaper/linux/vst3/meridian/host.log"
@@ -512,10 +512,10 @@
    "plugin": "meridian",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/clap/multiband-comp/diff.json",
     "evidence/reaper/linux/clap/multiband-comp/host.log"
@@ -528,10 +528,10 @@
    "plugin": "multiband-comp",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/vst3/multiband-comp/diff.json",
     "evidence/reaper/linux/vst3/multiband-comp/host.log"
@@ -544,10 +544,10 @@
    "plugin": "multiband-comp",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/clap/opal/diff.json",
     "evidence/reaper/linux/clap/opal/host.log"
@@ -560,10 +560,10 @@
    "plugin": "opal",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/vst3/opal/diff.json",
     "evidence/reaper/linux/vst3/opal/host.log"
@@ -576,10 +576,10 @@
    "plugin": "opal",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/clap/replica/diff.json",
     "evidence/reaper/linux/clap/replica/host.log"
@@ -592,10 +592,10 @@
    "plugin": "replica",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/vst3/replica/diff.json",
     "evidence/reaper/linux/vst3/replica/host.log"
@@ -608,10 +608,10 @@
    "plugin": "replica",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/clap/revenant/diff.json",
     "evidence/reaper/linux/clap/revenant/host.log"
@@ -624,10 +624,10 @@
    "plugin": "revenant",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/vst3/revenant/diff.json",
     "evidence/reaper/linux/vst3/revenant/host.log"
@@ -640,10 +640,10 @@
    "plugin": "revenant",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/clap/ribbon/diff.json",
     "evidence/reaper/linux/clap/ribbon/host.log"
@@ -656,10 +656,10 @@
    "plugin": "ribbon",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/vst3/ribbon/diff.json",
     "evidence/reaper/linux/vst3/ribbon/host.log"
@@ -672,10 +672,10 @@
    "plugin": "ribbon",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/clap/saga/diff.json",
     "evidence/reaper/linux/clap/saga/host.log"
@@ -688,10 +688,10 @@
    "plugin": "saga",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/vst3/saga/diff.json",
     "evidence/reaper/linux/vst3/saga/host.log"
@@ -704,10 +704,10 @@
    "plugin": "saga",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/clap/shiver/diff.json",
     "evidence/reaper/linux/clap/shiver/host.log"
@@ -720,10 +720,10 @@
    "plugin": "shiver",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/vst3/shiver/diff.json",
     "evidence/reaper/linux/vst3/shiver/host.log"
@@ -736,10 +736,10 @@
    "plugin": "shiver",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/clap/smear/diff.json",
     "evidence/reaper/linux/clap/smear/host.log",
@@ -754,10 +754,10 @@
    "plugin": "smear",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "fail",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/vst3/smear/diff.json",
     "evidence/reaper/linux/vst3/smear/host.log",
@@ -772,10 +772,10 @@
    "plugin": "smear",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "fail",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/clap/splinter/diff.json",
     "evidence/reaper/linux/clap/splinter/host.log"
@@ -788,10 +788,10 @@
    "plugin": "splinter",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/vst3/splinter/diff.json",
     "evidence/reaper/linux/vst3/splinter/host.log"
@@ -804,10 +804,10 @@
    "plugin": "splinter",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/clap/strata/diff.json",
     "evidence/reaper/linux/clap/strata/host.log"
@@ -820,10 +820,10 @@
    "plugin": "strata",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/vst3/strata/diff.json",
     "evidence/reaper/linux/vst3/strata/host.log"
@@ -836,10 +836,10 @@
    "plugin": "strata",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/clap/streak/diff.json",
     "evidence/reaper/linux/clap/streak/host.log"
@@ -852,10 +852,10 @@
    "plugin": "streak",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/vst3/streak/diff.json",
     "evidence/reaper/linux/vst3/streak/host.log"
@@ -868,10 +868,10 @@
    "plugin": "streak",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/clap/timber/diff.json",
     "evidence/reaper/linux/clap/timber/host.log"
@@ -884,10 +884,10 @@
    "plugin": "timber",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/vst3/timber/diff.json",
     "evidence/reaper/linux/vst3/timber/host.log"
@@ -900,10 +900,10 @@
    "plugin": "timber",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/clap/tolex/diff.json",
     "evidence/reaper/linux/clap/tolex/host.log"
@@ -916,10 +916,10 @@
    "plugin": "tolex",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/vst3/tolex/diff.json",
     "evidence/reaper/linux/vst3/tolex/host.log"
@@ -932,10 +932,10 @@
    "plugin": "tolex",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/clap/undertow/diff.json",
     "evidence/reaper/linux/clap/undertow/host.log"
@@ -948,10 +948,10 @@
    "plugin": "undertow",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/vst3/undertow/diff.json",
     "evidence/reaper/linux/vst3/undertow/host.log",
@@ -966,10 +966,10 @@
    "plugin": "undertow",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "fail",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/clap/vault/diff.json",
     "evidence/reaper/linux/clap/vault/host.log"
@@ -982,10 +982,10 @@
    "plugin": "vault",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/vst3/vault/diff.json",
     "evidence/reaper/linux/vst3/vault/host.log"
@@ -998,10 +998,10 @@
    "plugin": "vault",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/clap/worldline/diff.json",
     "evidence/reaper/linux/clap/worldline/host.log"
@@ -1014,10 +1014,10 @@
    "plugin": "worldline",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-29",
    "evidence": [
     "evidence/reaper/linux/vst3/worldline/diff.json",
     "evidence/reaper/linux/vst3/worldline/host.log"
@@ -1030,7 +1030,7 @@
    "plugin": "worldline",
    "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
    "result": "pass",
-   "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574"
+   "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169"
   }
  ],
  "schema": 1,

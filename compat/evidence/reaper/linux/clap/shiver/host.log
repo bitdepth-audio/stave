@@ -1,12 +1,12 @@
-$ /src/stave/target/release/stave compat case /tmp/hp/real/bundles/shiver.clap --out /tmp/hp/real/cells/reaper/clap/shiver/attempt-1/case.json
-wrote /tmp/hp/real/cells/reaper/clap/shiver/attempt-1/case.json: Shiver (2 in / 2 out, latency 0), 4 s + 0.35 s tail, automating output
-wrote /tmp/hp/real/cells/reaper/clap/shiver/attempt-1/case.json (case)
-$ /src/stave/target/release/stave compat reference /tmp/hp/real/bundles/shiver.clap --case /tmp/hp/real/cells/reaper/clap/shiver/attempt-1/case.json --out /tmp/hp/real/cells/reaper/clap/shiver/attempt-1/reference.wav --stimulus /tmp/hp/real/cells/reaper/clap/shiver/attempt-1/stimulus.wav
-wrote /tmp/hp/real/cells/reaper/clap/shiver/attempt-1/reference.wav (2 ch, 208800 frames at 48000 Hz)
+$ /src/stave/target/release/stave compat case /src/stave/target/host-pass/bundles/shiver.clap --out /src/stave/target/host-pass/cells/reaper/clap/shiver/attempt-1/case.json
+wrote /src/stave/target/host-pass/cells/reaper/clap/shiver/attempt-1/case.json: Shiver (2 in / 2 out, latency 0), 4 s + 0.35 s tail, automating output
+wrote /src/stave/target/host-pass/cells/reaper/clap/shiver/attempt-1/case.json (case)
+$ /src/stave/target/release/stave compat reference /src/stave/target/host-pass/bundles/shiver.clap --case /src/stave/target/host-pass/cells/reaper/clap/shiver/attempt-1/case.json --out /src/stave/target/host-pass/cells/reaper/clap/shiver/attempt-1/reference.wav --stimulus /src/stave/target/host-pass/cells/reaper/clap/shiver/attempt-1/stimulus.wav
+wrote /src/stave/target/host-pass/cells/reaper/clap/shiver/attempt-1/reference.wav (2 ch, 208800 frames at 48000 Hz)
 [compat.reference] playing the case through Shiver
-wrote /tmp/hp/real/cells/reaper/clap/shiver/attempt-1/reference.wav (reference)
-wrote /tmp/hp/real/cells/reaper/clap/shiver/attempt-1/stimulus.wav (stimulus)
-$ xvfb-run -a -s -screen 0 1280x1024x24 /run/ctrl/01a29eb0-0d43-7712-bf23-776033437574/home/ci-tools/reaper-7.86/bin/reaper -nosplash -new -cfgfile /tmp/hp/real/cells/reaper/clap/shiver/attempt-1/reaper/reaper.ini /src/stave/scripts/host-pass/reaper.lua
-# reaper took 2.9 s
-$ /src/stave/target/release/stave compat compare /tmp/hp/real/cells/reaper/clap/shiver/attempt-1/reference.wav /tmp/hp/real/cells/reaper/clap/shiver/attempt-1/bounce.wav --case /tmp/hp/real/cells/reaper/clap/shiver/attempt-1/case.json --out /tmp/hp/real/cells/reaper/clap/shiver/attempt-1/diff.json --residual /tmp/hp/real/cells/reaper/clap/shiver/attempt-1/residual.wav --quiet
+wrote /src/stave/target/host-pass/cells/reaper/clap/shiver/attempt-1/reference.wav (reference)
+wrote /src/stave/target/host-pass/cells/reaper/clap/shiver/attempt-1/stimulus.wav (stimulus)
+$ xvfb-run -a -s -screen 0 1280x1024x24 /src/stave/target/ci-tools/reaper-7.86/bin/reaper -nosplash -new -cfgfile /src/stave/target/host-pass/cells/reaper/clap/shiver/attempt-1/reaper/reaper.ini /src/stave/scripts/host-pass/reaper.lua
+# reaper took 2.5 s
+$ /src/stave/target/release/stave compat compare /src/stave/target/host-pass/cells/reaper/clap/shiver/attempt-1/reference.wav /src/stave/target/host-pass/cells/reaper/clap/shiver/attempt-1/bounce.wav --case /src/stave/target/host-pass/cells/reaper/clap/shiver/attempt-1/case.json --out /src/stave/target/host-pass/cells/reaper/clap/shiver/attempt-1/diff.json --residual /src/stave/target/host-pass/cells/reaper/clap/shiver/attempt-1/residual.wav --quiet
 pass: offset 0 (latency 0), residual peak -200.0 dBFS, rms -200.0 dBFS, 171.1 dB under the reference

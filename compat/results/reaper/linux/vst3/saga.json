@@ -1,5 +1,5 @@
 {
- "date": "2026-12-22",
+ "date": "2026-12-29",
  "evidence": [
   "evidence/reaper/linux/vst3/saga/diff.json",
   "evidence/reaper/linux/vst3/saga/host.log"
@@ -12,7 +12,7 @@
  "plugin": "saga",
  "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
  "result": "pass",
- "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574",
+ "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169",
  "schema": 1,
  "steps": [
   {
@@ -23,13 +23,13 @@
   },
   {
    "message": "VST3: Saga (Bitdepth Audio)",
-   "ms": 7,
+   "ms": 4,
    "result": "pass",
    "step": "instantiate"
   },
   {
    "message": "opened and closed",
-   "ms": 617,
+   "ms": 545,
    "result": "pass",
    "step": "editor"
   },
@@ -41,13 +41,13 @@
   },
   {
    "message": "21 params and 375 envelope points round-trip",
-   "ms": 140,
+   "ms": 117,
    "result": "pass",
    "step": "state"
   },
   {
    "message": "residual peak -150.5 dBFS, -145.2 dB under the reference, offset 0",
-   "ms": 1737,
+   "ms": 1179,
    "result": "pass",
    "step": "bounce"
   },

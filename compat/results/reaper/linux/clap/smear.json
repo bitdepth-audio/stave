@@ -11,13 +11,13 @@
     },
     {
      "message": "CLAP: Smear (Bitdepth Audio)",
-     "ms": 4,
+     "ms": 3,
      "result": "pass",
      "step": "instantiate"
     },
     {
      "message": "opened and closed",
-     "ms": 525,
+     "ms": 579,
      "result": "pass",
      "step": "editor"
     },
@@ -29,13 +29,13 @@
     },
     {
      "message": "15 params and 375 envelope points round-trip",
-     "ms": 124,
+     "ms": 120,
      "result": "pass",
      "step": "state"
     },
     {
      "message": "residual peak -43.1 dBFS is over the -90 dBFS budget (residual peak -43.1 dBFS, -51.5 dB under the reference, offset 0)",
-     "ms": 2689,
+     "ms": 2795,
      "result": "fail",
      "step": "bounce"
     },
@@ -48,7 +48,7 @@
    ]
   }
  ],
- "date": "2026-12-22",
+ "date": "2026-12-29",
  "evidence": [
   "evidence/reaper/linux/clap/smear/diff.json",
   "evidence/reaper/linux/clap/smear/host.log",
@@ -62,7 +62,7 @@
  "plugin": "smear",
  "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
  "result": "fail",
- "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574",
+ "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169",
  "schema": 1,
  "steps": [
   {
@@ -73,31 +73,31 @@
   },
   {
    "message": "CLAP: Smear (Bitdepth Audio)",
-   "ms": 2,
+   "ms": 4,
    "result": "pass",
    "step": "instantiate"
   },
   {
    "message": "opened and closed",
-   "ms": 527,
+   "ms": 515,
    "result": "pass",
    "step": "editor"
   },
   {
    "message": "seed (param 0): 375 points",
-   "ms": 0,
+   "ms": 1,
    "result": "pass",
    "step": "automate"
   },
   {
    "message": "15 params and 375 envelope points round-trip",
-   "ms": 111,
+   "ms": 125,
    "result": "pass",
    "step": "state"
   },
   {
    "message": "residual peak -43.1 dBFS is over the -90 dBFS budget (residual peak -43.1 dBFS, -51.5 dB under the reference, offset 0)",
-   "ms": 2888,
+   "ms": 2496,
    "result": "fail",
    "step": "bounce"
   },

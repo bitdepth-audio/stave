@@ -1,5 +1,5 @@
 {
- "date": "2026-12-22",
+ "date": "2026-12-29",
  "evidence": [
   "evidence/reaper/linux/clap/opal/diff.json",
   "evidence/reaper/linux/clap/opal/host.log"
@@ -12,7 +12,7 @@
  "plugin": "opal",
  "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
  "result": "pass",
- "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574",
+ "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169",
  "schema": 1,
  "steps": [
   {
@@ -23,13 +23,13 @@
   },
   {
    "message": "CLAPi: Opal (Bitdepth Audio)",
-   "ms": 4,
+   "ms": 2,
    "result": "pass",
    "step": "instantiate"
   },
   {
    "message": "opened and closed",
-   "ms": 531,
+   "ms": 516,
    "result": "pass",
    "step": "editor"
   },
@@ -41,13 +41,13 @@
   },
   {
    "message": "70 params and 375 envelope points round-trip",
-   "ms": 116,
+   "ms": 139,
    "result": "pass",
    "step": "state"
   },
   {
    "message": "residual peak -200.0 dBFS, -174.1 dB under the reference, offset 0",
-   "ms": 1624,
+   "ms": 1166,
    "result": "pass",
    "step": "bounce"
   },

@@ -1,5 +1,5 @@
 {
- "date": "2026-12-22",
+ "date": "2026-12-29",
  "evidence": [
   "evidence/reaper/linux/vst3/strata/diff.json",
   "evidence/reaper/linux/vst3/strata/host.log"
@@ -12,7 +12,7 @@
  "plugin": "strata",
  "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
  "result": "pass",
- "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574",
+ "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169",
  "schema": 1,
  "steps": [
   {
@@ -23,13 +23,13 @@
   },
   {
    "message": "VST3: Strata (Bitdepth Audio)",
-   "ms": 19,
+   "ms": 16,
    "result": "pass",
    "step": "instantiate"
   },
   {
    "message": "opened and closed",
-   "ms": 639,
+   "ms": 530,
    "result": "pass",
    "step": "editor"
   },
@@ -41,13 +41,13 @@
   },
   {
    "message": "17 params and 375 envelope points round-trip",
-   "ms": 112,
+   "ms": 137,
    "result": "pass",
    "step": "state"
   },
   {
    "message": "residual peak -144.5 dBFS, -145.7 dB under the reference, offset 89",
-   "ms": 982,
+   "ms": 933,
    "result": "pass",
    "step": "bounce"
   },

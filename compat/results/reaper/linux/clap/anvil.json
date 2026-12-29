@@ -1,5 +1,5 @@
 {
- "date": "2026-12-22",
+ "date": "2026-12-29",
  "evidence": [
   "evidence/reaper/linux/clap/anvil/diff.json",
   "evidence/reaper/linux/clap/anvil/host.log"
@@ -12,7 +12,7 @@
  "plugin": "anvil",
  "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
  "result": "pass",
- "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574",
+ "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169",
  "schema": 1,
  "steps": [
   {
@@ -23,13 +23,13 @@
   },
   {
    "message": "CLAP: Anvil (Bitdepth Audio)",
-   "ms": 103,
+   "ms": 102,
    "result": "pass",
    "step": "instantiate"
   },
   {
    "message": "opened and closed",
-   "ms": 521,
+   "ms": 531,
    "result": "pass",
    "step": "editor"
   },
@@ -41,19 +41,19 @@
   },
   {
    "message": "29 params and 375 envelope points round-trip",
-   "ms": 224,
+   "ms": 201,
    "result": "pass",
    "step": "state"
   },
   {
    "message": "residual peak -200.0 dBFS, -190.8 dB under the reference, offset 0",
-   "ms": 2489,
+   "ms": 2169,
    "result": "pass",
    "step": "bounce"
   },
   {
    "message": "",
-   "ms": 2,
+   "ms": 3,
    "result": "pass",
    "step": "unload"
   }

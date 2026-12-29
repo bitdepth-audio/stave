@@ -1,5 +1,5 @@
 {
- "date": "2026-12-22",
+ "date": "2026-12-29",
  "evidence": [
   "evidence/reaper/linux/vst3/streak/diff.json",
   "evidence/reaper/linux/vst3/streak/host.log"
@@ -12,7 +12,7 @@
  "plugin": "streak",
  "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
  "result": "pass",
- "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574",
+ "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169",
  "schema": 1,
  "steps": [
   {
@@ -23,13 +23,13 @@
   },
   {
    "message": "VST3: Streak (Bitdepth Audio)",
-   "ms": 31,
+   "ms": 42,
    "result": "pass",
    "step": "instantiate"
   },
   {
    "message": "opened and closed",
-   "ms": 544,
+   "ms": 549,
    "result": "pass",
    "step": "editor"
   },
@@ -41,19 +41,19 @@
   },
   {
    "message": "22 params and 375 envelope points round-trip",
-   "ms": 146,
+   "ms": 133,
    "result": "pass",
    "step": "state"
   },
   {
    "message": "residual peak -153.0 dBFS, -145.6 dB under the reference, offset 12000",
-   "ms": 1138,
+   "ms": 1122,
    "result": "pass",
    "step": "bounce"
   },
   {
    "message": "",
-   "ms": 2,
+   "ms": 1,
    "result": "pass",
    "step": "unload"
   }

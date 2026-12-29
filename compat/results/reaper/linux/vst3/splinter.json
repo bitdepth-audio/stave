@@ -1,5 +1,5 @@
 {
- "date": "2026-12-22",
+ "date": "2026-12-29",
  "evidence": [
   "evidence/reaper/linux/vst3/splinter/diff.json",
   "evidence/reaper/linux/vst3/splinter/host.log"
@@ -12,7 +12,7 @@
  "plugin": "splinter",
  "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
  "result": "pass",
- "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574",
+ "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169",
  "schema": 1,
  "steps": [
   {
@@ -23,13 +23,13 @@
   },
   {
    "message": "VST3i: Splinter (Bitdepth Audio)",
-   "ms": 186,
+   "ms": 208,
    "result": "pass",
    "step": "instantiate"
   },
   {
    "message": "opened and closed",
-   "ms": 515,
+   "ms": 513,
    "result": "pass",
    "step": "editor"
   },
@@ -41,13 +41,13 @@
   },
   {
    "message": "107 params and 375 envelope points round-trip",
-   "ms": 119,
+   "ms": 138,
    "result": "pass",
    "step": "state"
   },
   {
    "message": "residual peak -150.5 dBFS, -141.2 dB under the reference, offset 0",
-   "ms": 1113,
+   "ms": 1065,
    "result": "pass",
    "step": "bounce"
   },

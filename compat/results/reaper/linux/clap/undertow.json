@@ -1,5 +1,5 @@
 {
- "date": "2026-12-22",
+ "date": "2026-12-29",
  "evidence": [
   "evidence/reaper/linux/clap/undertow/diff.json",
   "evidence/reaper/linux/clap/undertow/host.log"
@@ -12,7 +12,7 @@
  "plugin": "undertow",
  "plugin_version": "f5e81fcefd733fe871c953762dfa2ee5cd2eec3b",
  "result": "pass",
- "run": "ctrl:run/01a29eb0-0d43-7712-bf23-776033437574",
+ "run": "ctrl:run/01a2c38d-7968-76eb-9761-dfdf5050a169",
  "schema": 1,
  "steps": [
   {
@@ -23,13 +23,13 @@
   },
   {
    "message": "CLAP: Undertow (Bitdepth Audio)",
-   "ms": 9,
+   "ms": 8,
    "result": "pass",
    "step": "instantiate"
   },
   {
    "message": "opened and closed",
-   "ms": 529,
+   "ms": 521,
    "result": "pass",
    "step": "editor"
   },
@@ -41,13 +41,13 @@
   },
   {
    "message": "15 params and 375 envelope points round-trip",
-   "ms": 122,
+   "ms": 124,
    "result": "pass",
    "step": "state"
   },
   {
    "message": "residual peak -200.0 dBFS, -174.7 dB under the reference, offset 0",
-   "ms": 920,
+   "ms": 705,
    "result": "pass",
    "step": "bounce"
   },
