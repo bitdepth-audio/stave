@@ -94,12 +94,14 @@ File [Plain]
   ---
   Save [cmd+s] = SaveProject
   Save As… [shift+cmd+s] = SaveProjectAs
+  Collect and Save As… = CollectProject
   Save as Template… = SaveAsTemplate
   Revert to Saved… = RevertProject
   ---
   Import Audio… = ImportAudio
   Import Ableton Live Set… = ImportAls
   Export Mixdown / Stems… [shift+cmd+r] = Export
+  Export MIDI… = ExportMidi
   ---
   Reveal Project in Finder = RevealProject
   Open Backup Folder = RevealBackups

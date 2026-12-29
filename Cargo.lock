@@ -3421,6 +3421,7 @@ version = "0.5.0"
 dependencies = [
  "loom",
  "stave-dsp 0.5.0",
+ "stave-harmony",
  "stave-macros",
  "stave-telemetry",
  "web-time",
@@ -3500,6 +3501,10 @@ dependencies = [
  "stave-tools",
  "stave-ui",
 ]
+
+[[package]]
+name = "stave-harmony"
+version = "0.5.0"
 
 [[package]]
 name = "stave-host"

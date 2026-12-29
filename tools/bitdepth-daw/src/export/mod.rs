@@ -24,6 +24,7 @@ mod job;
 mod loudness;
 mod options;
 pub mod render;
+pub mod smf;
 mod span;
 mod spool;
 mod taps;
@@ -34,7 +35,7 @@ mod expressive_tests;
 #[cfg(test)]
 mod tests;
 
-pub use deliver::{deliver, outcome_json, Mixdown};
+pub use deliver::{deliver, outcome_json, Mixdown, StemMetadata};
 pub use dialog::Dialog;
 pub use job::{Job, Outcome, RenderError, RenderKind};
 pub use options::{Normalize, Options, Range};

@@ -22,6 +22,7 @@ members = [
     "crates/stave-font",
     "crates/stave-guide",
     "crates/stave-host",
+    "crates/stave-harmony",
     "crates/stave-macros",
     "crates/stave-measure",
     "crates/stave-midi",
@@ -110,6 +111,7 @@ stave-machine = { path = "crates/stave-machine" }
 stave-clap-sys = { path = "crates/stave-clap-sys" }
 stave-telemetry = { path = "crates/stave-telemetry" }
 stave-dsp = { path = "crates/stave-dsp" }
+stave-harmony = { path = "crates/stave-harmony" }
 stave-simd = { path = "crates/stave-simd" }
 stave-test = { path = "crates/stave-test" }
 stave-host = { path = "crates/stave-host" }

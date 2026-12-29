@@ -50,6 +50,7 @@ pub use preset::Preset;
 pub use process::{Block, ParamBlock, ParamChange, ParamChangeKind, Transport};
 pub use solver_taps::{SolverTapIds, SolverTaps};
 pub use stave_dsp::Tail;
+pub use stave_harmony::HarmonyContext;
 /// `#[derive(Params)]`: the parameter table of a struct of params.
 pub use stave_macros::Params;
 /// `#[derive(Smoothers)]`: a group of [`params::Smoother`]s, one per param.
