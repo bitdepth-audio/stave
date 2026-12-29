@@ -424,6 +424,108 @@ mod tests {
         );
     }
 
+    /// Seeded xorshift: the same cases every run, no dependency.
+    struct Rng(u64);
+    impl Rng {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0
+        }
+        fn below(&mut self, n: u64) -> usize {
+            (self.next() % n) as usize
+        }
+        fn name(&mut self) -> String {
+            let alphabet = ["a", "Z", " ", "é", "→", "7", "Filter"];
+            (0..self.below(6))
+                .map(|_| alphabet[self.below(alphabet.len() as u64)])
+                .collect()
+        }
+    }
+
+    fn random_controls(rng: &mut Rng) -> Controls {
+        let pages = (0..rng.below(4))
+            .map(|_| {
+                let mut slots = [None; 8];
+                for slot in &mut slots {
+                    if rng.below(2) == 0 {
+                        *slot = Some(ParamId(rng.next() as u32));
+                    }
+                }
+                ControlPage {
+                    name: rng.name(),
+                    slots,
+                }
+            })
+            .collect();
+        let macros = (0..rng.below(5))
+            .map(|_| ControlMacro {
+                name: rng.name(),
+                targets: (0..rng.below(4))
+                    .map(|_| {
+                        let lo = rng.below(1001) as f32 / 1000.0;
+                        let hi = rng.below(1001) as f32 / 1000.0;
+                        (ParamId(rng.next() as u32), lo, hi)
+                    })
+                    .collect(),
+            })
+            .collect();
+        let roles = (0..rng.below(5))
+            .map(|_| {
+                let role = decode_role_for_test(rng.below(16) as u8);
+                (ParamId(rng.next() as u32), role)
+            })
+            .collect();
+        Controls {
+            pages,
+            macros,
+            roles,
+        }
+    }
+
+    /// A role from its wire byte, through `decode` itself.
+    fn decode_role_for_test(byte: u8) -> Role {
+        let mut bytes = encode(&Controls::default()).unwrap();
+        bytes.truncate(bytes.len() - 2);
+        bytes.extend_from_slice(&1u16.to_le_bytes());
+        bytes.extend_from_slice(&0u32.to_le_bytes());
+        bytes.push(byte);
+        decode(&bytes).unwrap().roles[0].1
+    }
+
+    #[test]
+    fn random_declarations_round_trip_and_every_truncation_fails() {
+        let mut rng = Rng(0x5eed_c0de_2026_1229);
+        for _ in 0..500 {
+            let controls = random_controls(&mut rng);
+            let bytes = encode(&controls).unwrap();
+            assert_eq!(decode(&bytes).as_ref(), Ok(&controls));
+            for end in 0..bytes.len() {
+                assert!(
+                    decode(&bytes[..end]).is_err(),
+                    "a {end}-byte prefix of {controls:?} decoded"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn every_role_byte_round_trips_and_unknown_ones_fail() {
+        for byte in 0..16u8 {
+            assert_eq!(decode_role_for_test(byte) as u8, byte);
+        }
+        let mut bytes = encode(&Controls {
+            roles: vec![(ParamId(1), Role::Size)],
+            ..Controls::default()
+        })
+        .unwrap();
+        for byte in 16..=u8::MAX {
+            *bytes.last_mut().unwrap() = byte;
+            assert_eq!(decode(&bytes), Err(ControlsWireError::InvalidRole));
+        }
+    }
+
     #[test]
     fn rejects_unknown_ids_duplicate_slots_and_invalid_ranges() {
         let mut controls = Controls {

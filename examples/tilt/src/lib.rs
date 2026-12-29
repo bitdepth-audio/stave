@@ -21,10 +21,12 @@ impl Default for TiltParams {
         TiltParams {
             tilt: FloatParam::new(ParamId(1), "Tilt", Range::linear(-6.0, 6.0))
                 .unit(Unit::Db)
-                .smooth(Smooth::ms(30.0)),
+                .smooth(Smooth::ms(30.0))
+                .role(Role::Tone),
             output: FloatParam::new(ParamId(2), "Output", Range::linear(-24.0, 24.0))
                 .unit(Unit::Db)
-                .smooth(Smooth::ms(5.0)),
+                .smooth(Smooth::ms(5.0))
+                .role(Role::Gain),
             bypass: BoolParam::bypass(ParamId(3), "Bypass"),
         }
     }
@@ -125,6 +127,32 @@ impl Plugin for Tilt {
                 }
             })
         });
+    }
+
+    /// One page with both knobs; the macros sweep the tilt and trim the
+    /// output by ±6 dB around unity.
+    fn controls(p: &TiltParams) -> Controls {
+        let (tilt, output) = (p.tilt.meta().id, p.output.meta().id);
+        let mut slots = [None; 8];
+        slots[0] = Some(tilt);
+        slots[1] = Some(output);
+        Controls {
+            pages: vec![ControlPage {
+                name: "Tilt".into(),
+                slots,
+            }],
+            macros: vec![
+                ControlMacro {
+                    name: "Darker / brighter".into(),
+                    targets: vec![(tilt, 0.0, 1.0)],
+                },
+                ControlMacro {
+                    name: "Trim".into(),
+                    targets: vec![(output, 0.375, 0.625)],
+                },
+            ],
+            ..Controls::default()
+        }
     }
 
     fn face(p: &TiltParams) -> Option<Face> {

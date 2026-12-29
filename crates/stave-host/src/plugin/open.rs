@@ -219,6 +219,11 @@ fn build(
         Some(c) => (Some(Controller::new(Ownership::Shared(c))), None),
         None => separate_controller(&factory, &component, &mut trace),
     };
+    // A malformed IStaveControls payload fails the load, as CLAP's
+    // extension does: the host never drops a broken declaration.
+    if let Some(Err(e)) = controller.as_ref().map(|c| c.handle().controls()) {
+        return Err(HostError::Controls(e.to_owned()));
+    }
     let controller_kind = match &controller {
         None => ControllerKind::None,
         Some(c) if c.is_separate() => ControllerKind::Separate,

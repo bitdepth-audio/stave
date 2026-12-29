@@ -30,6 +30,13 @@ impl LoadedPlugin {
             .into_iter()
             .map(ParamInfo::from)
             .collect();
+        // Load already refused a malformed declaration, so an error here
+        // can't happen; `None` is a plugin that declares none.
+        let controls = self
+            .core
+            .controller
+            .as_ref()
+            .and_then(|c| c.handle().controls().ok().flatten().cloned());
         let ids: Arc<[u32]> = params.iter().map(|p| p.id.0).collect();
         let index_of: HashMap<u32, u32> = ids
             .iter()
@@ -100,6 +107,10 @@ impl LoadedPlugin {
             stereo_buses,
             capacity,
         };
-        (processor, Controller::new(name, params, Box::new(port)))
+        let controller = match controls {
+            Some(controls) => Controller::new_with_controls(name, params, controls, Box::new(port)),
+            None => Controller::new(name, params, Box::new(port)),
+        };
+        (processor, controller)
     }
 }

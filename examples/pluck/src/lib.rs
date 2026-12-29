@@ -25,14 +25,17 @@ impl Default for PluckParams {
         PluckParams {
             decay: FloatParam::new(ParamId(1), "Decay", Range::log(200.0, 8000.0))
                 .unit(Unit::Ms)
-                .default(2500.0),
+                .default(2500.0)
+                .role(Role::Decay),
             brightness: FloatParam::new(ParamId(2), "Brightness", Range::linear(0.05, 1.0))
                 .unit(Unit::Percent)
-                .default(0.35),
+                .default(0.35)
+                .role(Role::Tone),
             output: FloatParam::new(ParamId(3), "Output", Range::linear(-24.0, 6.0))
                 .unit(Unit::Db)
                 .default(-6.0)
-                .smooth(Smooth::ms(5.0)),
+                .smooth(Smooth::ms(5.0))
+                .role(Role::Gain),
         }
     }
 }
@@ -142,6 +145,35 @@ impl Plugin for Pluck {
             params: params.clone(),
             output: Smoother::new(&params.output),
             voices: VoiceRack::new(Steal::Quietest, |_| Plucked::new()),
+        }
+    }
+
+    /// One page with all three knobs; "Ring" stretches the decay and
+    /// opens the treble with it.
+    fn controls(p: &PluckParams) -> Controls {
+        let (decay, brightness, output) = (
+            p.decay.meta().id,
+            p.brightness.meta().id,
+            p.output.meta().id,
+        );
+        let mut slots = [None; 8];
+        slots[..3].copy_from_slice(&[Some(decay), Some(brightness), Some(output)]);
+        Controls {
+            pages: vec![ControlPage {
+                name: "Pluck".into(),
+                slots,
+            }],
+            macros: vec![
+                ControlMacro {
+                    name: "Ring".into(),
+                    targets: vec![(decay, 0.0, 1.0), (brightness, 0.2, 0.8)],
+                },
+                ControlMacro {
+                    name: "Brightness".into(),
+                    targets: vec![(brightness, 0.0, 1.0)],
+                },
+            ],
+            ..Controls::default()
         }
     }
 

@@ -4,6 +4,8 @@
 
 use std::num::NonZeroUsize;
 
+use stave_core::controls::{ControlMacro, ControlPage, Role};
+use stave_core::params::ParamId;
 use stave_core::{Event, NoteEvent};
 use stave_host::clap::ClapInstance;
 use stave_host::config::{HostConfig, SampleRate};
@@ -125,4 +127,44 @@ fn vst3_instruments_hear_per_note_pitch() {
                 .expect("pluck loads");
         Box::new(loaded.split().0)
     });
+}
+
+/// Pluck's controller description, read back through `IStaveControls`
+/// (Tilt's, through both formats, is in controls_readback.rs).
+#[test]
+fn vst3_instruments_hand_the_host_their_controller_declaration() {
+    let (_p, c) = LoadedPlugin::from_entry_points(stave_host::entry_points!(stave_pluck), config())
+        .expect("pluck loads")
+        .split();
+    let controls = c.controls().expect("pluck declares controls");
+    let mut slots = [None; 8];
+    slots[..3].copy_from_slice(&[Some(ParamId(1)), Some(ParamId(2)), Some(ParamId(3))]);
+    assert_eq!(
+        controls.pages,
+        vec![ControlPage {
+            name: "Pluck".into(),
+            slots
+        }]
+    );
+    assert_eq!(
+        controls.macros,
+        vec![
+            ControlMacro {
+                name: "Ring".into(),
+                targets: vec![(ParamId(1), 0.0, 1.0), (ParamId(2), 0.2, 0.8)],
+            },
+            ControlMacro {
+                name: "Brightness".into(),
+                targets: vec![(ParamId(2), 0.0, 1.0)],
+            },
+        ]
+    );
+    assert_eq!(
+        controls.roles,
+        vec![
+            (ParamId(1), Role::Decay),
+            (ParamId(2), Role::Tone),
+            (ParamId(3), Role::Gain),
+        ]
+    );
 }
