@@ -12,6 +12,8 @@ use super::spool::Recording;
 pub enum Point {
     /// The mixdown: Main after its fader.
     Main,
+    /// Main bus sum before the master strip, fader and limiter.
+    MainDry,
     /// A track's output after its fader and pan (its dry stem).
     Stem(u32),
     /// A track after its plugin chain, before its fader (bounce and freeze).

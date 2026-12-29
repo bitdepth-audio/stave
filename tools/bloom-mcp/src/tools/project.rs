@@ -59,6 +59,13 @@ pub fn tools() -> Vec<Tool> {
             object(&[("dir", string("Save As into this absolute folder path instead of saving in place."))], &[]),
             save_project,
         ),
+        Tool::new(
+            "collect_project",
+            "Collect and Save As",
+            "Save a self-contained copy of the project, copying referenced audio, Replica NAM models, and impulse responses into the project folder. Returns copied files and missing source files.",
+            object(&[("dir", string("Absolute path to a new or empty destination folder."))], &["dir"]),
+            collect_project,
+        ),
         Tool::new("undo", "Undo", "Undo the last edit (Bloom's undo history: tracks, clips, notes, mixer, plugins, tempo).", object(&[], &[]), undo),
         Tool::new("redo", "Redo", "Redo the last edit undone with undo (any new edit clears what can be redone).", object(&[], &[]), redo),
     ]
@@ -164,6 +171,11 @@ fn save_project(b: &mut Bloom, a: &Value) -> Result<Value, String> {
         }
     };
     Ok(json!({ "saved": state["folder"], "unsaved_changes": state["dirty"] }))
+}
+
+fn collect_project(b: &mut Bloom, a: &Value) -> Result<Value, String> {
+    let dir = absolute(&need_text(a, "dir")?)?;
+    b.post("/api/project/collect", &[("dir", dir)])
 }
 
 fn history(b: &mut Bloom, path: &str, key: &str, past: &str) -> Result<Value, String> {

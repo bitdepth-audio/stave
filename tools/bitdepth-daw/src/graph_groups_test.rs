@@ -455,6 +455,7 @@ fn stems_and_renders_tap_a_group_like_any_track() {
     use crate::export::{Point, Taps};
     let mut taps = Taps::new(vec![
         Point::Main,
+        Point::MainDry,
         Point::Stem(9),
         Point::Stem(1),
         Point::Chain(9),
@@ -488,8 +489,20 @@ fn stems_and_renders_tap_a_group_like_any_track() {
     let made: Vec<Point> = taps.made.iter().map(|t| t.point).collect();
     assert_eq!(
         made,
-        [Point::Main, Point::Stem(9), Point::Chain(9), Point::Stem(1)]
+        [
+            Point::Main,
+            Point::MainDry,
+            Point::Stem(9),
+            Point::Chain(9),
+            Point::Stem(1)
+        ]
     );
+    let dry = taps
+        .made
+        .iter()
+        .find(|t| t.point == Point::MainDry)
+        .unwrap();
+    assert_eq!(into(&g, dry.node), HashSet::from([main_mix()]));
     // Rendering the group's chain needs its summed input: it keeps a junction.
     assert!(has(&g, junction(9)));
     let chain = taps

@@ -44,6 +44,32 @@ pub struct Load<'a> {
     pub ir: Option<&'a Path>,
 }
 
+/// File paths in Replica's extra state, when the chunk is a stave chunk.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Paths {
+    pub model: Option<std::path::PathBuf>,
+    pub ir: Option<std::path::PathBuf>,
+}
+
+pub fn paths(bytes: &[u8]) -> Option<Paths> {
+    let (_, entries) = sections(bytes)?;
+    let text = std::str::from_utf8(entries.iter().find(|(tag, _)| *tag == 2)?.1).ok()?;
+    let mut result = Paths::default();
+    for line in text.lines() {
+        if let Some(value) = line.strip_prefix("model=") {
+            result.model = Some(value.into());
+        } else if let Some(value) = line.strip_prefix("ir=") {
+            result.ir = Some(value.into());
+        }
+    }
+    Some(result)
+}
+
+/// Rewrite just the file paths while preserving every other plugin section.
+pub fn rewrite_paths(current: &[u8], model: Option<&Path>, ir: Option<&Path>) -> Vec<u8> {
+    over(current, &chunk(&Load { model, ir }))
+}
+
 /// The state chunk that loads `load` into Replica and changes nothing else.
 pub fn chunk(load: &Load) -> Vec<u8> {
     let mut text = String::from("replica-state 1\n");
@@ -175,6 +201,28 @@ mod tests {
         );
         assert_eq!(&c[20..20 + text.len()], text.as_bytes());
         assert_eq!(&c[c.len() - 8..], &[0; 8]);
+    }
+
+    #[test]
+    fn model_and_ir_paths_round_trip_and_rewrite_keeps_parameter_sections() {
+        let current = chunk(&Load {
+            model: Some(Path::new("/old/A.nam")),
+            ir: Some(Path::new("/old/Room.wav")),
+        });
+        let parsed = paths(&current).unwrap();
+        assert_eq!(parsed.model.as_deref(), Some(Path::new("/old/A.nam")));
+        assert_eq!(parsed.ir.as_deref(), Some(Path::new("/old/Room.wav")));
+        let changed = rewrite_paths(
+            &current,
+            Some(Path::new("/new/Models/A.nam")),
+            parsed.ir.as_deref(),
+        );
+        let parsed = paths(&changed).unwrap();
+        assert_eq!(
+            parsed.model.as_deref(),
+            Some(Path::new("/new/Models/A.nam"))
+        );
+        assert_eq!(parsed.ir.as_deref(), Some(Path::new("/old/Room.wav")));
     }
 
     /// Laid over an instance's state, the chunk keeps its knobs (the
