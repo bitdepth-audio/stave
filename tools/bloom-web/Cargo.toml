@@ -51,3 +51,9 @@ wasm-opt = false
 [patch."https://github.com/bitdepth-audio/stave"]
 stave = { path = "../../crates/stave" }
 stave-dsp = { path = "../../crates/stave-dsp" }
+
+# stave-plugins named the framework by its old org until its rename landed;
+# remove this once its main no longer has a `stave-dsp/stave` URL.
+[patch."https://github.com/stave-dsp/stave"]
+stave = { path = "../../crates/stave" }
+stave-dsp = { path = "../../crates/stave-dsp" }
