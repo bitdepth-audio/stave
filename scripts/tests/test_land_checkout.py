@@ -167,6 +167,15 @@ class Gates(unittest.TestCase):
         self.assertIn('_build/verify_site.py', verify)
         self.assertIn('cd holiday && node --test', verify)
 
+    def test_gates_share_one_image(self):
+        # A gate naming an image ctrl does not have is refused before it
+        # starts: land-web named ctrl:image/stave-ci before the image existed
+        # and refused every bitdepth.audio entry (land-web-fd1c3417,
+        # m-b1a0c104). The gates move to stave-ci together, once it exists.
+        image = re.compile(r'^\s+image: (\{.*\})$', re.M)
+        images = {gate: image.findall(path.read_text()) for gate, path in GATES.items()}
+        self.assertEqual(len({i for found in images.values() for i in found}), 1, images)
+
 
 class WorkBranches(unittest.TestCase):
     def test_every_branch_is_named_for_its_thread(self):
