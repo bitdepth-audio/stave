@@ -17,7 +17,9 @@
 instances:
   web-gate-1:
     kind: container
-    image: {image: "ctrl:image/session", channel: stable}
+    # Chromium and the pinned Playwright client are baked into the gate image;
+    # landing never downloads a browser.
+    image: {image: "ctrl:image/stave-ci", channel: stable}
     placement: {machine: "ctrl:machine/pc"}
     resources:
       requests: {cpuMillis: 1000, memoryBytes: 1073741824, diskBytes: 8589934592}
@@ -59,7 +61,7 @@ steps:
   verify:
     instance: web-gate-1
     needs: [checkout]
-    run: {program: {program: command, argv: [sh, -eu, -c, "python3 _build/verify_site.py && cd holiday && node --test"]}, workdir: /src/web}
+    run: {program: {program: command, argv: [sh, -eu, -c, "python3 _build/verify_site.py && cd holiday && node --test && if [ -f perf-budget.json ]; then node perf.mjs --deterministic; fi"]}, workdir: /src/web}
   land:
     instance: web-gate-1
     needs: [checkout, verify]

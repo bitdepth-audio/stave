@@ -7,6 +7,7 @@
 #
 #   ci/tools.sh install TOOL...   # into $CI_TOOLS, each version once
 #   ci/tools.sh run [--rust VERSION] COMMAND [ARG...]
+#   ci/tools.sh runner            # GitHub's actions/runner, once (ci/github-runner.yaml)
 #
 # `run` executes COMMAND with every installed tool on PATH, the pinned
 # toolchain's cargo and rustc first, the ALSA headers and library found
@@ -27,7 +28,9 @@
 # rustup-init, which verifies each component against the channel
 # manifest's SHA-256.
 # The two validators are built from source at pinned commits, as ci.yml
-# and platforms.yml build them.
+# and platforms.yml build them. `runner` starts a writable copy of the
+# image's actions/runner with the just-in-time configuration ctrl lent the
+# step (ACTIONS_RUNNER_INPUT_JITCONFIG); it takes one job and exits.
 set -euo pipefail
 
 TOOLS="${CI_TOOLS:?CI_TOOLS names the tool directory}"
@@ -86,6 +89,8 @@ GTK_DEBS=(
   "libx/libxcursor/libxcursor1_1.2.1-1build1_amd64.deb 1a4beee621454e42fe0d2f4e1633611126e43d891f0aec28e4a06744f6e9f04d"
   "libx/libxinerama/libxinerama1_1.1.4-3build1_amd64.deb c8c93a3efdbb06e314f41bf48af4ca3652e4a3826bab5b9e00887660e619f239"
 )
+RUNNER_VERSION=2.339.1
+RUNNER_SHA=54f810059f43463d2caf9d57fec2fc04fab8f57fd207c6d77be57ff7f07ba11f
 
 # at NAME: where version NAME is: the image's, when it was baked, else CI_TOOLS'.
 at() {
@@ -104,6 +109,7 @@ CMAKE=$(at "cmake-$CMAKE_VERSION")
 CLAP_VALIDATOR=$(at "clap-validator-$CLAP_VALIDATOR_TAG")
 VST3SDK=$(at "vst3sdk-$VST3SDK_TAG-cmake-$CMAKE_VERSION")
 REAPER=$(at "reaper-$REAPER_VERSION")
+RUNNER=$(at "actions-runner-$RUNNER_VERSION")
 
 fetch() { # url sha256 out
   curl -fsSL --retry 3 -o "$3" "$1"
@@ -144,19 +150,23 @@ cargo_machete() {
 }
 # rust VERSION [COMPONENT...]: that toolchain, minimal profile plus COMPONENTs.
 rust() {
-  local version=$1 components=()
+  local version=$1 components=() targets=()
   shift
-  for c in "$@"; do components+=(--component "$c"); done
+  for c in "$@"; do
+    if [[ "$c" == --target=* ]]; then targets+=(--target "${c#--target=}")
+    else components+=(--component "$c")
+    fi
+  done
   fetch "https://static.rust-lang.org/rustup/archive/$RUSTUP_VERSION/$TRIPLE/rustup-init" "$RUSTUP_SHA" rustup-init
   chmod +x rustup-init
   RUSTUP_HOME="$PWD/rustup" CARGO_HOME="$PWD/cargo" ./rustup-init -y --no-modify-path \
-    --profile minimal --default-toolchain "$version" ${components[@]+"${components[@]}"}
+    --profile minimal --default-toolchain "$version" ${components[@]+"${components[@]}"} ${targets[@]+"${targets[@]}"}
   rm -rf rustup-init rustup/downloads rustup/tmp
   # Run as real binaries: no rustup proxy at run time.
   ln -s "rustup/toolchains/$version-$TRIPLE/bin" bin
   bin/cargo --version
 }
-rust_pinned() { rust "$PINNED" clippy; }
+rust_pinned() { rust "$PINNED" clippy --target=x86_64-pc-windows-msvc; }
 rust_msrv() { rust "$MSRV"; }
 cmake_() {
   fetch "https://github.com/Kitware/CMake/releases/download/v$CMAKE_VERSION/cmake-$CMAKE_VERSION-linux-x86_64.tar.gz" "$CMAKE_SHA" cmake.tgz
@@ -201,6 +211,11 @@ LD_LIBRARY_PATH="$REAPER/gtk/usr/lib/$MULTIARCH\${LD_LIBRARY_PATH:+:\$LD_LIBRARY
 SH
   chmod +x bin/reaper
 }
+actions_runner() {
+  fetch "https://github.com/actions/runner/releases/download/v$RUNNER_VERSION/actions-runner-linux-x64-$RUNNER_VERSION.tar.gz" "$RUNNER_SHA" runner.tgz
+  tar xzf runner.tgz && rm runner.tgz
+  bin/Runner.Listener --version
+}
 
 case "${1:-}" in
   install)
@@ -216,6 +231,7 @@ case "${1:-}" in
         clap-validator) install "$CLAP_VALIDATOR" clap_validator ;;
         vst3-validator) install "$VST3SDK" vst3sdk ;;
         reaper) install "$REAPER" reaper_ ;;
+        actions-runner) install "$RUNNER" actions_runner ;;
         *) echo "ci/tools.sh: unknown tool $tool" >&2; exit 2 ;;
       esac
     done
@@ -238,6 +254,15 @@ case "${1:-}" in
     export VALIDATOR="$VST3SDK/bin/validator"
     export REAPER="$REAPER/bin/reaper"
     exec "$@"
+    ;;
+  runner)
+    # The runner writes its configuration, logs and _work beside itself.
+    [[ -f "$RUNNER/.installed" ]] || { echo "ci/tools.sh: install actions-runner first" >&2; exit 2; }
+    [[ -n "${ACTIONS_RUNNER_INPUT_JITCONFIG:-}" ]] ||
+      { echo "ci/tools.sh: no just-in-time configuration (lend: [github-runner])" >&2; exit 2; }
+    dir=$(mktemp -d "${TMPDIR:-/tmp}/actions-runner.XXXXXX")
+    cp -a "$RUNNER/." "$dir"
+    exec "$dir/run.sh"
     ;;
   *) sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//' >&2; exit 2 ;;
 esac
