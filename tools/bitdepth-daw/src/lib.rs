@@ -31,6 +31,7 @@ pub mod console;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod cores;
 pub mod crash;
+pub mod dawproject;
 pub mod develop;
 pub mod device;
 pub mod dock;
