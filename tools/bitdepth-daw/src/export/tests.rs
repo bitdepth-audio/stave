@@ -275,7 +275,8 @@ fn top_level_stems_null_against_main_with_a_group_and_a_return() {
     let mut lead = audio(2, "lead.wav", 1000, 0.0);
     lead.sends.insert(3, -6.0);
     let ret = Track::new(3, Kind::Return, "Return".into());
-    let out = render(
+    // A master limiter driven hard: Main is squashed, MainDry is not.
+    let out = render_main(
         &[group, child, lead, ret],
         &lib,
         HashMap::new(),
@@ -287,11 +288,26 @@ fn top_level_stems_null_against_main_with_a_group_and_a_return() {
             Point::Stem(2),
             Point::Stem(3),
         ],
-        Plan {
-            frames: 1000,
-            tail: 0,
-            block: 4096,
+        (
+            Plan {
+                frames: 1000,
+                tail: 0,
+                block: 4096,
+            },
+            128,
+        ),
+        crate::channel_strip::Master {
+            limiter: true,
+            ceiling_db: -12.0,
+            ..Default::default()
         },
+    );
+    let peak = |side: &[f32]| side.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+    assert!(
+        peak(&out[0][0]) < 0.8 * peak(&out[1][0]),
+        "the limiter works on Main ({} vs MainDry {})",
+        peak(&out[0][0]),
+        peak(&out[1][0])
     );
     let sum = (0..1000)
         .map(|i| out[2][0][i] + out[4][0][i] + out[5][0][i])

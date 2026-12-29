@@ -563,15 +563,8 @@ pub fn timed(t: &Track, tempo: f64, sample_rate: f64) -> Part {
     let (mut notes, mut expression, mut moves) = (Vec::new(), Vec::new(), Vec::new());
     let mut ids = std::collections::HashSet::new();
     for c in &t.clips {
-        // Notes sit in the clip's source; the clip shows `[skip, skip + span)` of it.
-        let (span, skip) = (c.span(tempo), c.skip(tempo));
-        for n in c
-            .notes
-            .iter()
-            .filter(|n| n.beat >= skip && n.beat < skip + span && n.len > 0.0)
-        {
-            let at = c.start + n.beat - skip;
-            let (on, off) = (frames(at), frames(at + n.len.min(skip + span - n.beat)));
+        for (at, len, n) in c.played(tempo) {
+            let (on, off) = (frames(at), frames(at + len));
             if off <= on {
                 continue;
             }
@@ -589,22 +582,15 @@ pub fn timed(t: &Track, tempo: f64, sample_rate: f64) -> Part {
                 crate::note_expr::timed(curve, (on, off, id, n.key), per_beat, step, &mut moves);
             }
         }
-        for x in c
-            .expression
-            .iter()
-            .filter(|x| x.beat >= skip && x.beat < skip + span)
-        {
+        for (at, x) in c.played_expression(tempo) {
             expression.push(TimedExpr {
-                at: frames(c.start + x.beat - skip),
+                at: frames(at),
                 kind: x.kind.event(x.value),
             });
         }
-        if c.sustained(skip + span)
-            .last()
-            .is_some_and(|(_, to)| *to >= skip + span)
-        {
+        if c.held_at_end(tempo) {
             expression.push(TimedExpr {
-                at: frames(c.start + span),
+                at: frames(c.end(tempo)),
                 kind: ExprKind::SUSTAIN.event(0.0),
             });
         }
