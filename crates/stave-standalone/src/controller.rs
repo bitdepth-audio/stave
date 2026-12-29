@@ -64,6 +64,7 @@ impl Choice {
                     non_automatable: true,
                     ..ParamFlags::default()
                 },
+                role: None,
             },
             names: Mutex::new(vec!["—"]),
             index: AtomicU32::new(0),
