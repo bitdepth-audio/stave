@@ -24,6 +24,7 @@ pub(crate) mod effects_test;
 mod engine_trouble_test;
 mod export;
 mod groups;
+mod harmony;
 mod history;
 mod inserts;
 mod io;
@@ -64,6 +65,9 @@ pub use device_state::{DeviceFailure, DeviceState};
 pub use export::{bounce, cancel_render, export, export_midi, freeze, freeze_many, job, FROZEN};
 pub use groups::{
     group_tracks, select_range, select_toggle, select_tracks, set_folded, ungroup_tracks,
+};
+pub use harmony::{
+    detect_harmony, edit_harmony, harmony, remove_harmony, set_chord, set_harmony, set_key,
 };
 pub use history::{key as gesture, redo, undo};
 pub use inserts::*;
@@ -348,6 +352,8 @@ pub struct Snapshot {
     pub recovery: bool,
     /// Projects opened, newest first (Open Recent).
     pub recent: Vec<PathBuf>,
+    /// The key and chord track.
+    pub harmony: crate::harmony::Harmony,
 }
 
 /// Peaks since the last read (linear): per track, Main and the input.
@@ -1144,6 +1150,7 @@ pub fn snapshot(st: &Shared) -> Snapshot {
         dirty: s.project.dirty,
         recovery: s.project.recovery_offered(),
         recent: s.prefs.recent.clone(),
+        harmony: s.session.harmony.clone(),
     }
 }
 

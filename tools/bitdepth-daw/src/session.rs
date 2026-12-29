@@ -881,6 +881,10 @@ pub struct Session {
     /// the plug-in wrote it under (see `ara`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub ara: BTreeMap<String, SharedVec<u8>>,
+    /// The key and chord track (absent from a file without one, which
+    /// is why it needs no format of its own).
+    #[serde(default, skip_serializing_if = "crate::harmony::Harmony::is_empty")]
+    pub harmony: crate::harmony::Harmony,
 }
 
 /// A controller knob mapped to a plugin parameter: control change `cc`
@@ -935,6 +939,7 @@ impl Default for Session {
             tracks: Tracks::default(),
             knobs: Vec::new(),
             ara: BTreeMap::new(),
+            harmony: Default::default(),
         }
     }
 }
@@ -967,6 +972,9 @@ impl Session {
         }
         let mut file: Session = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
         file.migrate();
+        file.harmony = std::mem::take(&mut file.harmony)
+            .tidy()
+            .map_err(|e| format!("the project file is damaged: {e}"))?;
         groups::check(&file.tracks).map_err(|e| format!("the project file is damaged: {e}"))?;
         Ok(file)
     }

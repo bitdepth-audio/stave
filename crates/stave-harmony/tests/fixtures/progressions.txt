@@ -1,0 +1,69 @@
+# Hand-labelled progressions for chord and key detection.
+# One per line: the key (major or minor; - when the passage has no clear
+# major or minor key), then the chords, each NAME:BEATS (4 when absent).
+# Names stay inside detect::VOCABULARY (triads, sus, the five sevenths).
+C major   | C G Am F
+G major   | G D Em C
+D major   | D A Bm G D
+A major   | A F#m D E A
+E major   | E C#m A B E
+F major   | F Dm Bb C F
+Bb major  | Bb Gm Eb F Bb
+Eb major  | Eb Cm Ab Bb7 Eb
+C major   | Dm7 G7 Cmaj7:8
+F major   | Gm7 C7 Fmaj7:8
+Bb major  | Cm7 F7 Bbmaj7 Ebmaj7
+Eb major  | Fm7 Bb7 Ebmaj7 Abmaj7 Dm7b5 G7 Cm7 F7 Bb7 Ebmaj7
+A minor   | Am Dm E7 Am
+E minor   | Em Am B7 Em
+D minor   | Dm Gm A7 Dm
+C minor   | Cm Fm G7 Cm
+G minor   | Gm Cm D7 Gm Eb D Gm
+B minor   | Bm G D A Bm F#7 Bm
+F# minor  | F#m D E C#7 F#m
+A minor   | Am7 Dm7 Bm7b5 E7 Am7:8
+C minor   | Dm7b5 G7 Cm7:8
+D minor   | Em7b5:2 A7:2 Dm7 Gm7 A7 Dm
+C major   | C:2 Am:2 F:2 G:2 C
+G major   | G:2 Em:2 C:2 D:2 G
+C major   | C C7 F Fm C G7 C
+F major   | F A7 Dm D7 Gm C7 F
+C major   | Cmaj7 Am7 Dm7 G7 Em7 A7 Dm7 G7 Cmaj7
+Bb major  | Bb7 Eb7 Bb7:8 Eb7:8 Bb7:8 F7 Eb7 Bb7 F7
+C major   | C7 F7 C7:8 F7:8 C7:8 G7 F7 C7 G7
+A major   | A7 D7 A7:8 E7 D7 A7
+D major   | D Dsus4:2 D:2 G Gsus2:2 G:2 A Asus4:2 A:2 D
+E major   | Esus4:2 E:2 A Bsus4:2 B:2 E
+C major   | C Caug F Fm C
+G major   | G Gaug C Cm G D7 G
+C major   | C C#dim7 Dm7 G7 C
+F major   | F F#dim7 Gm7 C7 F
+A minor   | Am Ammaj7 Am7 D7 Fmaj7 E7 Am
+D minor   | Dm Dmmaj7 Dm7 G7 Bb A7 Dm
+E minor   | Em C G D Em B7 Em
+C major   | F G Em Am Dm7 G7 C:8
+-         | Am7 D7 Gmaj7 Cmaj7 F#m7b5 B7 Em:8
+Ab major  | Ab Fm Db Eb7 Ab
+Db major  | Db Bbm Gb Ab7 Db
+B major   | B G#m E F#7 B
+C# minor  | C#m A B G#7 C#m
+F minor   | Fm Bbm C7 Fm Db C7 Fm
+Bb minor  | Bbm Ebm F7 Bbm
+G major   | G Bm C Am D7 G
+C major   | Am F C G Am F G C
+D major   | Bm G D A Bm G A D
+A minor   | Am G F E Am
+E minor   | Em D C B Em
+D minor   | Dm C Bb A Dm
+C major   | C:2 G:2 Am:2 Em:2 F:2 C:2 F:2 G:2 C
+D major   | D:2 A:2 Bm:2 F#m:2 G:2 D:2 G:2 A:2 D
+F major   | F C Dm Am Bb F Bb C7 F
+C major   | Cmaj7 Fmaj7 Cmaj7 Fmaj7 Dm7 G7 Cmaj7
+G major   | Gmaj7 Em7 Am7 D7 Bm7 E7 Am7 D7 Gmaj7
+Eb major  | Ebmaj7 Cm7 Fm7 Bb7 Gm7 C7 Fm7 Bb7 Ebmaj7
+A major   | Amaj7 F#m7 Bm7 E7 C#m7 F#7 Bm7 E7 Amaj7
+C minor   | Cm Ab Eb Bb Cm Fm G7 Cm
+G minor   | Gm7 Cm7 Am7b5 D7 Gm7:8
+D major   | D Dmaj7 D7 G Gm D A7 D
+C major   | C Em Am Am7 F G Csus4:2 C:2
+-         | Dm7:8 G7:8 Dm7:8 G7:8

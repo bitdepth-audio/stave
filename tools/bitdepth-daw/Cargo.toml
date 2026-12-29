@@ -34,6 +34,8 @@ stave-measure = { path = "../../crates/stave-measure" }
 stave-wav = { path = "../../crates/stave-wav" }
 # Live input's decoded events (bitdepth-midi hands them over).
 stave-core.workspace = true
+# The harmony track: chord and key names, detection, the plugin context.
+stave-harmony.workspace = true
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 quick-xml = { version = "0.39", features = ["serialize"] }

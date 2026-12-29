@@ -1665,6 +1665,189 @@
   {
     "annotations": {
       "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Get harmony"
+    },
+    "description": "Read the harmony track: every key change (with its scale) and chord change (with its tones), each holding from its beat until the next. With at_beat, also says which key and chord hold there.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "at_beat": {
+          "description": "Also report what holds here. In beats (quarter notes) from the song start: beat 0 is bar 1; in 4/4, bar N starts at beat 4*(N-1).",
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "name": "get_harmony",
+    "title": "Get harmony"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Set chord"
+    },
+    "description": "Put a chord on the harmony track at a beat (replacing one there); it holds until the next chord. Names are lead-sheet symbols: C, Am7, Bbmaj7/F, F#m7b5, G7(b9,#11), Dsus4, C6/9, Ebdim7; \"N.C.\" for no chord. A name that is not understood is refused with where it went wrong, never guessed. One undo step.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "beat": {
+          "description": "Where the chord starts. In beats (quarter notes) from the song start: beat 0 is bar 1; in 4/4, bar N starts at beat 4*(N-1).",
+          "minimum": 0,
+          "type": "number"
+        },
+        "chord": {
+          "description": "The chord symbol, e.g. \"Dm7\" or \"N.C.\".",
+          "type": "string"
+        }
+      },
+      "required": [
+        "beat",
+        "chord"
+      ],
+      "type": "object"
+    },
+    "name": "set_chord",
+    "title": "Set chord"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Set key"
+    },
+    "description": "Put a key signature on the harmony track at a beat (replacing one there); it holds until the next. Keys are a tonic and a mode: \"D minor\", \"Bb major\", \"F# dorian\", \"A harmonic minor\" (modes: major, minor, dorian, phrygian, lydian, mixolydian, locrian, harmonic minor, melodic minor). One undo step.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "beat": {
+          "description": "Where the key starts. In beats (quarter notes) from the song start: beat 0 is bar 1; in 4/4, bar N starts at beat 4*(N-1).",
+          "minimum": 0,
+          "type": "number"
+        },
+        "key": {
+          "description": "The key, e.g. \"D minor\".",
+          "type": "string"
+        }
+      },
+      "required": [
+        "beat",
+        "key"
+      ],
+      "type": "object"
+    },
+    "name": "set_key",
+    "title": "Set key"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Remove harmony change"
+    },
+    "description": "Take the chord or key change at a beat off the harmony track (the one before it then holds on). One undo step.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "beat": {
+          "description": "The change's beat. In beats (quarter notes) from the song start: beat 0 is bar 1; in 4/4, bar N starts at beat 4*(N-1).",
+          "minimum": 0,
+          "type": "number"
+        },
+        "what": {
+          "description": "Which change.",
+          "enum": [
+            "chord",
+            "key"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "beat",
+        "what"
+      ],
+      "type": "object"
+    },
+    "name": "remove_harmony",
+    "title": "Remove harmony change"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Detect harmony"
+    },
+    "description": "Find the key and chords a MIDI clip plays (triads, sus, and 7, maj7, m7, m7b5, dim7, mMaj7), with a score for each. Spans where no chord stands out come back unresolved with their candidates instead of a guess. With apply, writes the result onto the harmony track over the clip's span (unresolved spans become N.C.; one undo step).",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "apply": {
+          "description": "Write the result onto the harmony track (default false: only report).",
+          "type": "boolean"
+        },
+        "clip": {
+          "description": "The clip's id (from get_state, or returned when the clip was made).",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "grid_beats": {
+          "description": "Chords change only on multiples of this many beats (default 1).",
+          "exclusiveMinimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "clip"
+      ],
+      "type": "object"
+    },
+    "name": "detect_harmony",
+    "title": "Detect harmony"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Parse chord"
+    },
+    "description": "Check a chord symbol (or, with key, a key name) without changing anything: returns its root, bass and pitch classes (or the key's scale), or exactly where and why the name is not understood.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "chord": {
+          "description": "A chord symbol, e.g. \"A7b9/C#\".",
+          "type": "string"
+        },
+        "key": {
+          "description": "A key name, e.g. \"E phrygian\".",
+          "type": "string"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "name": "parse_chord",
+    "title": "Parse chord"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
       "idempotentHint": false,
       "openWorldHint": false,
       "readOnlyHint": false,

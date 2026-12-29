@@ -12,6 +12,9 @@ mod alloc_guard;
 pub mod api;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod api_gateway;
+pub mod api_harmony;
+#[cfg(test)]
+mod api_harmony_test;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod api_notes;
 pub mod app;
@@ -44,6 +47,7 @@ pub mod fonts;
 pub mod graph;
 #[cfg(test)]
 mod graph_sends_test;
+pub mod harmony;
 pub mod keys;
 pub mod keyscope;
 pub mod media;

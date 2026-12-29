@@ -5,6 +5,7 @@ mod amp;
 pub mod args;
 mod clips;
 mod edit;
+mod harmony;
 mod params;
 mod plugins;
 mod project;
@@ -85,6 +86,7 @@ pub fn all() -> Vec<Tool> {
     t.extend(clips::tools());
     t.extend(edit::tools());
     t.extend(transport::tools());
+    t.extend(harmony::tools());
     t.extend(render::tools());
     t.extend(script::tools());
     t
@@ -185,6 +187,12 @@ mod tests {
             "describe_arrangement",
             "run_script",
             "script_api",
+            "get_harmony",
+            "set_chord",
+            "set_key",
+            "remove_harmony",
+            "detect_harmony",
+            "parse_chord",
         ] {
             assert!(names.contains(&n), "missing {n}");
         }
