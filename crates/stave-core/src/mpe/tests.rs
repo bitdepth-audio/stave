@@ -121,11 +121,16 @@ fn high_resolution_velocity_round_trips_through_mpe_midi1() {
                     .map(|n| n.velocity)
             })
             .unwrap();
-        worst = worst.max((actual - value).abs());
+        // MIDI note-on velocity zero means note-off, so the bottom
+        // 128/16383 of the range reads as that floor.
+        let want = value.max(128.0 / 16_383.0);
+        worst = worst.max((actual - want).abs());
     }
-    // MIDI note-on velocity zero means note-off, so the bottom 1/127
-    // of the range cannot be represented by this byte-pair encoding.
-    assert!(worst <= 1.0 / 127.0, "worst velocity error {worst}");
+    // Fourteen bits, not seven: half a 14-bit step at most.
+    assert!(
+        worst <= 0.5 / 16_383.0 + 1e-12,
+        "worst velocity error {worst}"
+    );
 }
 
 #[test]
