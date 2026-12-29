@@ -22,17 +22,25 @@ COPY ci/tools.sh /opt/stave-ci/ci/tools.sh
 COPY rust-toolchain.toml /opt/stave-ci/rust-toolchain.toml
 RUN set -eu; \
     CI_TOOLS=/opt/stave-ci/tools bash /opt/stave-ci/ci/tools.sh install \
-      alsa cargo-deny cargo-machete rust rust-msrv cmake clap-validator vst3-validator; \
+      alsa cargo-deny cargo-machete rust rust-msrv cmake clap-validator vst3-validator actions-runner; \
+    npm install --prefix /opt/stave-ci/playwright --no-save playwright@1.58.0; \
+    PLAYWRIGHT_BROWSERS_PATH=/opt/stave-ci/playwright/browsers \
+      /opt/stave-ci/playwright/node_modules/.bin/playwright install --with-deps chromium; \
     rm -rf /opt/stave-ci/tools/*.tmp.*; \
     chmod -R a+rX,go-w /opt/stave-ci
 
 ENV CI_TOOLS_BAKED=/opt/stave-ci/tools
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/stave-ci/playwright/browsers
 
 USER ctrl-run
+RUN env -i PATH=/usr/local/bin:/usr/bin:/bin PLAYWRIGHT_BROWSERS_PATH=/opt/stave-ci/playwright/browsers \
+      node -e 'require("/opt/stave-ci/playwright/node_modules/playwright").chromium.launch({headless:true,args:["--enable-unsafe-swiftshader","--use-angle=swiftshader"]}).then(b=>b.close())'
+
 # As the run user, with a run's environment: every baked tool resolves and runs.
 RUN env -i PATH=/usr/local/bin:/usr/bin:/bin CI_TOOLS=/tmp/none CI_TOOLS_BAKED=/opt/stave-ci/tools \
       bash -c 'set -eu; t=/opt/stave-ci/ci/tools.sh; \
         bash $t run sh -c "cargo --version && cargo clippy --version && cargo deny --version && cargo machete --version && cmake --version && clap-validator --version && test -x \"\$VALIDATOR\" && pkg-config --modversion alsa"; \
         bash $t run --rust "$(sed -n "s/^MSRV=//p" $t)" cargo --version; \
+        /opt/stave-ci/tools/actions-runner-*/bin/Runner.Listener --version; \
         python3 -m venv /tmp/venv-check && rm -rf /tmp/venv-check; \
         test ! -e /tmp/none'
