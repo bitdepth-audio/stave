@@ -3,13 +3,18 @@
 //! DAWproject is a ZIP archive containing `Project.xml`, optional
 //! `MetaData.xml`, and referenced media. Keep this layer independent of the
 //! window and audio engine so import and export can use it off the audio
-//! thread.
+//! thread. [`import`] maps a document onto a Bloom session.
+
+pub mod import;
+mod xml;
 
 use std::io::{Read, Write};
 use std::path::Path;
 
 /// The interchange files understood by the container layer. XML remains
-/// byte-for-byte intact here; session mapping belongs in the map layer.
+/// byte-for-byte intact here; session mapping belongs in [`import`].
+/// `media` is every other file in the archive (audio, plugin states), by
+/// its path inside it, which is what `Project.xml`'s `File path`s name.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Document {
     pub project_xml: Vec<u8>,
@@ -17,35 +22,44 @@ pub struct Document {
     pub media: Vec<(String, Vec<u8>)>,
 }
 
+/// The entry names the reference library (and so Bitwig) reads and
+/// writes. Other writers capitalise them, so reading ignores case.
+const PROJECT: &str = "project.xml";
+const METADATA: &str = "metadata.xml";
+
 /// Read a DAWproject archive, rejecting unsafe paths and malformed XML.
 pub fn read(path: &Path) -> Result<Document, String> {
     let file = std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut archive = zip::ZipArchive::new(file).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut document = Document::default();
+    let mut project = false;
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index).map_err(|e| e.to_string())?;
         let name = entry.name().to_owned();
         if entry.is_dir() {
             continue;
         }
-        if Path::new(&name).is_absolute()
-            || name.split('/').any(|part| part == ".." || part == ".")
-            || name.contains('\\')
-        {
+        if !safe_entry(&name) {
             return Err(format!("unsafe DAWproject entry {name:?}"));
         }
         let mut bytes = Vec::new();
         entry
             .read_to_end(&mut bytes)
             .map_err(|e| format!("{name}: {e}"))?;
-        match name.as_str() {
-            "Project.xml" => document.project_xml = bytes,
-            "MetaData.xml" => document.metadata_xml = Some(bytes),
-            _ if name.starts_with("audio/") || name.starts_with("plugins/") => {
-                document.media.push((name, bytes));
-            }
-            _ => {}
+        if name.eq_ignore_ascii_case(PROJECT) {
+            document.project_xml = bytes;
+            project = true;
+        } else if name.eq_ignore_ascii_case(METADATA) {
+            document.metadata_xml = Some(bytes);
+        } else {
+            document.media.push((name, bytes));
         }
+    }
+    if !project {
+        return Err(format!(
+            "{}: not a DAWproject (it has no {PROJECT})",
+            path.display()
+        ));
     }
     validate_project_xml(&document.project_xml)?;
     if let Some(metadata) = &document.metadata_xml {
@@ -65,22 +79,21 @@ pub fn write(path: &Path, document: &Document) -> Result<(), String> {
     let options = zip::write::SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated);
     archive
-        .start_file("Project.xml", options)
+        .start_file(PROJECT, options)
         .map_err(|e| e.to_string())?;
     archive
         .write_all(&document.project_xml)
         .map_err(|e| e.to_string())?;
     if let Some(metadata) = &document.metadata_xml {
         archive
-            .start_file("MetaData.xml", options)
+            .start_file(METADATA, options)
             .map_err(|e| e.to_string())?;
         archive.write_all(metadata).map_err(|e| e.to_string())?;
     }
     for (name, bytes) in &document.media {
-        if !(name.starts_with("audio/") || name.starts_with("plugins/"))
-            || Path::new(name).is_absolute()
-            || name.split('/').any(|part| part == ".." || part == ".")
-            || name.contains('\\')
+        if !safe_entry(name)
+            || name.eq_ignore_ascii_case(PROJECT)
+            || name.eq_ignore_ascii_case(METADATA)
         {
             return Err(format!("unsafe DAWproject entry {name:?}"));
         }
@@ -91,6 +104,26 @@ pub fn write(path: &Path, document: &Document) -> Result<(), String> {
     }
     archive.finish().map_err(|e| e.to_string())?;
     Ok(())
+}
+
+/// A relative path that stays inside the archive.
+fn safe_entry(name: &str) -> bool {
+    !(name.is_empty()
+        || Path::new(name).is_absolute()
+        || name.starts_with('/')
+        || name.split('/').any(|part| part == ".." || part == ".")
+        || name.contains('\\'))
+}
+
+impl Document {
+    /// The archive entry at `path` (as a `File path` names it).
+    pub fn media(&self, path: &str) -> Option<&[u8]> {
+        let path = path.trim_start_matches("./");
+        self.media
+            .iter()
+            .find(|(name, _)| name == path)
+            .map(|(_, bytes)| bytes.as_slice())
+    }
 }
 
 /// Validate XML structure without requiring an external XSD tool.
@@ -160,6 +193,26 @@ mod tests {
         };
         write(&path, &doc).unwrap();
         assert_eq!(read(&path).unwrap(), doc);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    /// The reference library reads `project.xml` by that exact name.
+    #[test]
+    fn entries_are_written_as_the_reference_library_names_them() {
+        let path = std::env::temp_dir().join(format!(
+            "dawproject-names-{}.dawproject",
+            std::process::id()
+        ));
+        let doc = Document {
+            project_xml: b"<Project><Structure/><Arrangement/></Project>".to_vec(),
+            metadata_xml: Some(b"<MetaData/>".to_vec()),
+            media: Vec::new(),
+        };
+        write(&path, &doc).unwrap();
+        let archive = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
+        let mut names: Vec<&str> = archive.file_names().collect();
+        names.sort_unstable();
+        assert_eq!(names, ["metadata.xml", "project.xml"]);
         std::fs::remove_file(path).unwrap();
     }
 }

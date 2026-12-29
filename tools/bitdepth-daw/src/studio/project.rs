@@ -682,12 +682,21 @@ pub fn close(st: &Shared, asked: bool) {
     }
 }
 
+/// The rate imported audio is converted to: the device's, else 48 kHz.
+pub fn import_rate(st: &Shared) -> u32 {
+    crate::studio::lock(st)
+        .rig
+        .as_ref()
+        .map_or(DEFAULT_RATE, |r| r.status().sample_rate.round() as u32)
+}
+
 /// Import `source` as a clip at `beat` on audio track `track`, or on a
 /// new audio track named after the file; returns the clip's id. The
 /// decoding, rate conversion and peaks run on the calling thread with the
 /// studio unlocked.
 pub fn import(st: &Shared, source: &Path, track: Option<u32>, beat: f64) -> Result<u32, String> {
-    let (dir, rate) = {
+    let rate = import_rate(st);
+    let dir = {
         let s = crate::studio::lock(st);
         if let Some(id) = track {
             if !s
@@ -699,12 +708,7 @@ pub fn import(st: &Shared, source: &Path, track: Option<u32>, beat: f64) -> Resu
                 return Err(format!("track {id} is not an audio track"));
             }
         }
-        (
-            s.dir.clone(),
-            s.rig
-                .as_ref()
-                .map_or(DEFAULT_RATE, |r| r.status().sample_rate.round() as u32),
-        )
+        s.dir.clone()
     };
     let a = projects::import::import(&dir, source, rate)?;
     let mut s = crate::studio::lock(st);
