@@ -15,18 +15,20 @@
 # not here; perf.yml and references.yml are path-filtered and not merge
 # gates there, and main-postmerge.yml runs after a merge.
 #
-# One instance, made for the pipeline and removed after it; its stable
-# name keeps the cache at /cache warm: Cargo's registry, one target
-# directory per step (cargo holds a target directory's lock for a whole
-# build) and the pinned tools of ci/tools.sh under /cache/tools.
+# One instance, made for the pipeline and removed after it, with its cache
+# at /cache: Cargo's registry, one target directory per step (cargo holds a
+# target directory's lock for a whole build) and the pinned tools of
+# ci/tools.sh under /cache/tools. It is not pinned to a machine: placement
+# prefers the machine that already holds this instance's cache volumes,
+# then the one with the most free CPU (ctrl's
+# candidates_prefer_warm_volumes_then_free_cpu; ctrl's own ci/land.yaml is
+# unpinned the same way). So the gate stays on its warm machine whenever it
+# fits there, and runs cold once anywhere else.
 instances:
   stave-gate-1:
     kind: container
     image: {image: "ctrl:image/session", channel: stable}
-    placement: {machine: "ctrl:machine/pc"}
     resources:
-      # The PC's ctrl project has 16 GiB beyond ctrl's own instances: a
-      # ceiling above that is never placed.
       requests: {cpuMillis: 8000, memoryBytes: 8589934592, diskBytes: 42949672960}
       limits: {cpuMillis: 8000, memoryBytes: 15032385536, diskBytes: 42949672960, processes: 20000}
     # pinned: a landing gate; equal-class gates wait their turn instead of preempting each other (ctrl m-fe42542f)
