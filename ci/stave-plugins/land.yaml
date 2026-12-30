@@ -21,7 +21,10 @@ instances:
   stave-plugins-gate-1:
     kind: container
     image: {image: "ctrl:image/session", channel: stable}
-    placement: {machine: "ctrl:machine/pc"}
+    # Any worker that fits it: pc, ctrl-node-1 or ctrl-node-2. Pinned to pc,
+    # the 8-CPU gate waited hours behind pc's reserve, other projects' gates
+    # and interactive sessions while the ctrl-nodes sat idle (m-01a2a13a).
+    # The /cache volume is per machine, so the first gate on each is cold.
     resources:
       requests: {cpuMillis: 8000, memoryBytes: 8589934592, diskBytes: 32212254720}
       limits: {cpuMillis: 8000, memoryBytes: 12884901888, diskBytes: 32212254720, processes: 20000}
