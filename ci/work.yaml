@@ -43,6 +43,9 @@ instances:
       limits: {cpuMillis: none, memoryBytes: 4294967296, diskBytes: 17179869184, processes: 10000}
     priority: batch
     isolation: {idmap: isolated, nesting: false, privileged: false}
+    egress:
+      declared:
+        hosts: [static.rust-lang.org]
     caches: none
 steps:
   checkout:
