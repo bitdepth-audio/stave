@@ -9,11 +9,14 @@
 // with pointers this file owns, under clap.h's contract. Miri runs it.
 #![allow(clippy::undocumented_unsafe_blocks)]
 
+use std::ffi::{c_char, c_void};
 use std::ptr;
 
 use stave_clap::sys::*;
 use stave_core::runtime::Erased;
+use stave_core::Preset;
 use stave_core::{Block, Info, Tail, Telemetry};
+use std::sync::Arc;
 
 // Same shape as the VST3 fixture: linear (gain) + stateful (delay).
 const TAPS: usize = 16;
@@ -51,6 +54,10 @@ impl Erased for TestEcho {
         Tail::Samples(TAPS as u32)
     }
 
+    fn presets(&self) -> Arc<[Preset]> {
+        vec![Preset::from_pairs("Factory", &[])].into()
+    }
+
     fn process(&mut self, block: &mut Block<'_>) {
         let chans = block
             .output()
@@ -69,7 +76,9 @@ impl Erased for TestEcho {
     }
 }
 
-impl stave_clap::wrapper::ClapExport for TestEcho {}
+impl stave_clap::wrapper::ClapExport for TestEcho {
+    const VST3_CLASS_ID: Option<[u8; 16]> = Some(*b"0123456789ABCDEF");
+}
 
 stave_clap::export_clap!(TestEcho);
 
@@ -353,4 +362,178 @@ fn null_channel_pointers_read_silence_and_write_scratch() {
         ref_l.iter().any(|&v| v != 0.0),
         "precondition: the fixture runs"
     );
+}
+
+static DISCOVERED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+static METADATA: std::sync::Mutex<Option<(String, String)>> = std::sync::Mutex::new(None);
+
+unsafe extern "C" fn declare_location(
+    _: *const ClapPresetDiscoveryIndexer,
+    location: *const ClapPresetDiscoveryLocation,
+) -> bool {
+    let location = unsafe { &*location };
+    let name = unsafe { std::ffi::CStr::from_ptr(location.name) }.to_string_lossy();
+    let path = unsafe { std::ffi::CStr::from_ptr(location.location) }.to_string_lossy();
+    DISCOVERED
+        .lock()
+        .unwrap()
+        .push(format!("{}:{}:{}", location.kind, name, path));
+    true
+}
+
+unsafe extern "C" fn declare_filetype(
+    _: *const ClapPresetDiscoveryIndexer,
+    filetype: *const c_void,
+) -> bool {
+    let filetype = unsafe { &*filetype.cast::<ClapPresetDiscoveryFiletype>() };
+    unsafe { std::ffi::CStr::from_ptr(filetype.file_extension) }.to_bytes() == b"vstpreset"
+}
+
+unsafe extern "C" fn append_state(
+    stream: *const ClapOstream,
+    buffer: *const c_void,
+    size: u64,
+) -> i64 {
+    let stream = unsafe { &*stream };
+    let bytes = unsafe { std::slice::from_raw_parts(buffer.cast::<u8>(), size as usize) };
+    let out = unsafe { &mut *stream.ctx.cast::<Vec<u8>>() };
+    out.extend_from_slice(bytes);
+    size as i64
+}
+
+unsafe extern "C" fn begin_preset(
+    _: *const ClapPresetDiscoveryMetadataReceiver,
+    name: *const c_char,
+    key: *const c_char,
+) -> bool {
+    let name = unsafe { std::ffi::CStr::from_ptr(name) }
+        .to_string_lossy()
+        .into_owned();
+    let key = unsafe { std::ffi::CStr::from_ptr(key) }
+        .to_string_lossy()
+        .into_owned();
+    *METADATA.lock().unwrap() = Some((name, key));
+    true
+}
+
+#[test]
+fn clap_factory_preset_discovery_and_load_round_trip_the_location_key() {
+    unsafe {
+        DISCOVERED.lock().unwrap().clear();
+        METADATA.lock().unwrap().take();
+        let get_factory = clap_entry.get_factory.unwrap();
+        let factory = get_factory(CLAP_PRESET_DISCOVERY_FACTORY_ID.as_ptr())
+            .cast::<ClapPresetDiscoveryFactory>();
+        assert!(!factory.is_null());
+        assert_eq!((*factory).count.unwrap()(factory), 1);
+        let mut indexer = ClapPresetDiscoveryIndexer {
+            clap_version: CLAP_VERSION,
+            name: c"test".as_ptr(),
+            vendor: c"stave".as_ptr(),
+            url: c"".as_ptr(),
+            version: c"0".as_ptr(),
+            indexer_data: ptr::null_mut(),
+            declare_filetype: Some(declare_filetype),
+            declare_location: Some(declare_location),
+            declare_soundpack: None,
+            get_extension: None,
+        };
+        let provider = ((*factory).create.unwrap())(
+            factory,
+            &mut indexer,
+            c"com.stave.test.echo-clap".as_ptr(),
+        );
+        assert!(!provider.is_null());
+        assert_eq!(DISCOVERED.lock().unwrap().len(), 2);
+        assert!(DISCOVERED.lock().unwrap()[0].starts_with("1:Factory:0"));
+        assert!(DISCOVERED.lock().unwrap()[1].starts_with("0:VST3 user presets:"));
+        assert!((*provider).init.unwrap()(provider));
+        let receiver = ClapPresetDiscoveryMetadataReceiver {
+            receiver_data: ptr::null_mut(),
+            on_error: None,
+            begin_preset: Some(begin_preset),
+            add_plugin_id: None,
+            set_soundpack_id: None,
+            set_flags: None,
+            add_creator: None,
+            set_description: None,
+            set_timestamps: None,
+            add_feature: None,
+            add_extra_info: None,
+        };
+        assert!((*provider).get_metadata.unwrap()(
+            provider,
+            CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN,
+            c"0".as_ptr(),
+            &receiver,
+        ));
+        assert_eq!(
+            METADATA.lock().unwrap().as_ref().unwrap(),
+            &("Factory".into(), "0".into())
+        );
+
+        let plugin_factory =
+            get_factory(CLAP_PLUGIN_FACTORY_ID.as_ptr()).cast::<ClapPluginFactory>();
+        let plugin = ((*plugin_factory).create_plugin.unwrap())(
+            plugin_factory,
+            ptr::null(),
+            c"com.stave.test.echo-clap".as_ptr(),
+        );
+        assert!((*plugin).init.unwrap()(plugin));
+
+        let mut state = Vec::new();
+        let stream = ClapOstream {
+            ctx: (&mut state as *mut Vec<u8>).cast(),
+            write: Some(append_state),
+        };
+        let state_ext = ((*plugin).get_extension.unwrap())(plugin, CLAP_EXT_STATE.as_ptr())
+            .cast::<ClapPluginState>();
+        assert!((*state_ext).save.unwrap()(plugin, &stream));
+        let preset_file =
+            std::env::temp_dir().join(format!("stave-clap-{}.vstpreset", std::process::id()));
+        let preset = stave_preset::VstPreset::new(
+            stave_preset::ClassId::from_tuid(*b"0123456789ABCDEF"),
+            state,
+            None,
+            &stave_preset::MetaInfo {
+                name: Some("User preset".into()),
+                ..Default::default()
+            },
+        )
+        .to_bytes()
+        .unwrap();
+        std::fs::write(&preset_file, preset).unwrap();
+        let preset_path = std::ffi::CString::new(preset_file.to_string_lossy().as_bytes()).unwrap();
+        assert!((*provider).get_metadata.unwrap()(
+            provider,
+            CLAP_PRESET_DISCOVERY_LOCATION_FILE,
+            preset_path.as_ptr(),
+            &receiver,
+        ));
+        assert_eq!(
+            METADATA.lock().unwrap().as_ref().unwrap(),
+            &(
+                "User preset".into(),
+                preset_path.to_string_lossy().into_owned()
+            )
+        );
+
+        let extension = ((*plugin).get_extension.unwrap())(plugin, CLAP_EXT_PRESET_LOAD.as_ptr())
+            .cast::<ClapPluginPresetLoad>();
+        assert!(!extension.is_null());
+        assert!((*extension).from_location.unwrap()(
+            plugin,
+            CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN,
+            c"0".as_ptr(),
+            c"0".as_ptr(),
+        ));
+        assert!((*extension).from_location.unwrap()(
+            plugin,
+            CLAP_PRESET_DISCOVERY_LOCATION_FILE,
+            preset_path.as_ptr(),
+            ptr::null(),
+        ));
+        ((*plugin).destroy.unwrap())(plugin);
+        std::fs::remove_file(preset_file).unwrap();
+    }
 }

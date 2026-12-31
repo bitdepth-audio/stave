@@ -3396,6 +3396,7 @@ dependencies = [
  "stave-clap-sys",
  "stave-core",
  "stave-face",
+ "stave-preset",
  "stave-ui-cocoa",
  "stave-ui-win32",
  "stave-ui-x11",

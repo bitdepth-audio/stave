@@ -143,11 +143,78 @@ fn vstpreset_round_trips_state_into_a_fresh_instance() {
     let mut source = tilt();
     source.set_param("tilt", 3.5).unwrap();
     let expected = source.save_state().unwrap();
+    let expected_controller = source.save_controller_state().unwrap();
     source.save_preset(&path).unwrap();
+    let preset_bytes = std::fs::read(&path).unwrap();
+    let saved_preset = stave_preset::VstPreset::parse(&preset_bytes).unwrap();
+    assert_eq!(
+        saved_preset.controller(),
+        Some(expected_controller.as_slice())
+    );
     let mut restored = tilt();
     restored.load_preset(&path).unwrap();
     assert_eq!(restored.save_state().unwrap(), expected);
+    assert_eq!(
+        restored.save_controller_state().unwrap(),
+        expected_controller
+    );
     assert_eq!(find(&restored.params(), "tilt").unwrap().value, 3.5);
+
+    // State equality alone can miss a controller/DSP mismatch. Render the
+    // same signal from both instances after restoring and require a null.
+    let n = 4096;
+    let signal = Sine {
+        frequency_hz: 997.0,
+        amplitude: 0.25,
+        sample_rate: RATE,
+    }
+    .bin_snapped(n);
+    let mut source_render = tilt();
+    source_render.set_param("tilt", 3.5).unwrap();
+    let source_audio =
+        Driver::new(&mut source_render).capture(n as u64, &signal, &NoteSchedule::default());
+    let restored_audio =
+        Driver::new(&mut restored).capture(n as u64, &signal, &NoteSchedule::default());
+    for channel in 0..2 {
+        for (frame, (a, b)) in source_audio
+            .channel(channel)
+            .iter()
+            .zip(restored_audio.channel(channel))
+            .enumerate()
+        {
+            assert!(
+                (a - b).abs() <= 1e-7,
+                "channel {channel}, frame {frame}: {a} != {b}"
+            );
+        }
+    }
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn vstpreset_with_another_class_id_is_rejected_before_loading() {
+    use stave_preset::{ClassId, MetaInfo, VstPreset};
+
+    let path = std::env::temp_dir().join(format!(
+        "stave-foreign-preset-{}.vstpreset",
+        std::process::id()
+    ));
+    let foreign = VstPreset::new(
+        ClassId::from_ascii(*b"0123456789ABCDEF0123456789ABCDEF").unwrap(),
+        b"not plugin state".to_vec(),
+        None,
+        &MetaInfo::default(),
+    )
+    .to_bytes()
+    .unwrap();
+    std::fs::write(&path, foreign).unwrap();
+    let mut plugin = tilt();
+    let before = plugin.save_state().unwrap();
+    assert!(matches!(
+        plugin.load_preset(&path),
+        Err(stave_host::plugin::PresetIoError::WrongClass { .. })
+    ));
+    assert_eq!(plugin.save_state().unwrap(), before);
     std::fs::remove_file(path).unwrap();
 }
 

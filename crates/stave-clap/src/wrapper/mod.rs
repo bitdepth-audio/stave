@@ -19,8 +19,9 @@ use stave_core::runtime::{
 };
 use stave_core::state::StateStore;
 use stave_core::{
-    Block, Event, EventKind, Feature, GestureSink, InputBuffer, NoteEvent, NoteExpressionKind,
-    NoteRef, OutputBuffer, ParamId, PluginController, Preset, Telemetry, Transport,
+    Block, Controller, Event, EventKind, Feature, GestureSink, InputBuffer, NoteEvent,
+    NoteExpressionKind, NoteRef, OutputBuffer, ParamId, PluginController, Preset, Telemetry,
+    Transport,
 };
 
 use crate::ports;
@@ -58,6 +59,9 @@ fn max_in_channels<P: Erased>() -> usize {
 pub trait ClapExport: Erased {
     /// The version hosts show: `INFO.version`, or the exporting crate's.
     const VERSION: &'static str = Self::INFO.version;
+
+    /// Matching VST3 component id, when this CLAP is also exported as VST3.
+    const VST3_CLASS_ID: Option<[u8; 16]> = None;
 
     /// The plugin's face, if it has one.
     fn face(&self) -> Option<stave_face::Face> {
@@ -210,6 +214,7 @@ pub(crate) struct Instance<P: ClapExport> {
     pub(crate) config: core::sync::atomic::AtomicUsize,
     params_vtable: sys::ClapPluginParams,
     state_vtable: sys::ClapPluginState,
+    preset_load_vtable: sys::ClapPluginPresetLoad,
     shared: SharedState,
     plugin: PluginCell<P>,
     /// Typed parameter table; host params served from here

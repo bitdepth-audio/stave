@@ -169,6 +169,9 @@ fn extension<P: ClapExport>(inst: &Instance<P>, requested: &CStr) -> *const c_vo
     if requested == sys::CLAP_EXT_STATE {
         return &inst.state_vtable as *const _ as *const c_void;
     }
+    if requested == sys::CLAP_EXT_PRESET_LOAD {
+        return &inst.preset_load_vtable as *const _ as *const c_void;
+    }
     if requested == sys::CLAP_EXT_TAIL {
         return &inst.tail_vtable as *const _ as *const c_void;
     }
