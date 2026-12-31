@@ -1,5 +1,5 @@
 //! Impulse responses: how Bloom tells one from a sample, and the ones in
-//! the captures folder.
+//! the model folders.
 //!
 //! **The rule** (for a `.wav` dropped from Finder): a WAV shorter than
 //! [`IR_SECONDS`] dropped on a track that already has Replica is loaded
@@ -8,9 +8,9 @@
 //! always. Cab and room responses run from a few milliseconds to about a
 //! second; a one-shot sample under 2 s dropped on an amp track is the
 //! rare case, and undo or a drop onto another track covers it. For an
-//! explicit choice the browser's Amp models place lists the captures'
-//! responses under "Impulse responses": dragging one of those is always
-//! an IR.
+//! explicit choice the browser's Amp models place lists the short WAVs
+//! of every model folder (built in or added) under "Impulse responses":
+//! dragging one of those is always an IR.
 
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -19,8 +19,6 @@ use serde::Serialize;
 
 /// A WAV shorter than this, dropped on a Replica track, is its IR.
 pub const IR_SECONDS: f64 = 2.0;
-/// Capture folders the listing walks into.
-const DEPTH: usize = 3;
 
 /// A response the browser offers.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -63,11 +61,17 @@ fn title(path: &Path) -> String {
         .map_or(file, |s| s.to_string_lossy().into_owned())
 }
 
-/// The responses under `captures` as Replica's own IR menu lists them:
-/// every `.wav` three folders deep except a device capture's
-/// `input.wav` / `output.wav`, by name.
+/// The responses in `folders` (each with how many folders deep to walk):
+/// every `.wav` shorter than [`IR_SECONDS`] except a device capture's
+/// `input.wav` / `output.wav`, once each however many folders reach it,
+/// by name.
 pub fn folder_irs(folders: &[(PathBuf, usize)]) -> Vec<IrEntry> {
-    fn walk(dir: &Path, depth: usize, seen: &mut std::collections::HashSet<PathBuf>, out: &mut Vec<IrEntry>) {
+    fn walk(
+        dir: &Path,
+        depth: usize,
+        seen: &mut std::collections::HashSet<PathBuf>,
+        out: &mut Vec<IrEntry>,
+    ) {
         let Ok(read) = std::fs::read_dir(dir) else {
             return;
         };
@@ -84,8 +88,10 @@ pub fn folder_irs(folders: &[(PathBuf, usize)]) -> Vec<IrEntry> {
                 }
             } else if is_wav(&p)
                 && wav_seconds(&p).is_some_and(|s| s < IR_SECONDS)
-                && name != "input.wav" && name != "output.wav"
-                && seen.insert(p.canonicalize().unwrap_or_else(|_| p.clone())) {
+                && name != "input.wav"
+                && name != "output.wav"
+                && seen.insert(p.canonicalize().unwrap_or_else(|_| p.clone()))
+            {
                 out.push(IrEntry {
                     name: title(&p),
                     seconds: wav_seconds(&p),
@@ -138,7 +144,9 @@ mod tests {
         write_wav(&dir.join("Models/added.wav"), 48_000, 1_000);
         write_wav(&dir.join("Models/long.wav"), 48_000, 48_000 * 3);
         let names: Vec<String> = folder_irs(&[(dir.clone(), 3), (dir.join("Models"), 3)])
-            .into_iter().map(|e| e.name).collect();
+            .into_iter()
+            .map(|e| e.name)
+            .collect();
         assert_eq!(names, ["added", "Hall", "Synthetic 4x12 Cab"]);
     }
 }

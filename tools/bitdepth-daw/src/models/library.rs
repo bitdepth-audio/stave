@@ -130,14 +130,15 @@ impl Listing {
     }
 }
 
-/// Read every model folder and the captures' responses.
+/// Read every model folder and the responses in them.
 pub fn listing(home: &Path, captures: &Path, added: &[PathBuf]) -> Listing {
     let folders = folders(home, captures, added);
     let models = scan(&folders);
+    let walk: Vec<_> = folders.iter().map(|f| (f.path.clone(), f.depth)).collect();
     Listing {
+        irs: folder_irs(&walk),
         folders,
         models,
-        irs: folder_irs(&folders.iter().map(|f| (f.path.clone(), f.depth)).collect::<Vec<_>>()),
     }
 }
 
