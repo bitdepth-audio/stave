@@ -22,6 +22,7 @@ impl LoadedPlugin {
     /// editor edits and restart requests reach the [`Controller`].
     pub fn split(self) -> (Vst3Processor, Controller) {
         let name = self.info.class.name.clone();
+        let class = self.info.class.clone();
         let params: Vec<ParamInfo> = self
             .core
             .controller
@@ -94,6 +95,7 @@ impl LoadedPlugin {
         };
         let port = Vst3Port {
             core,
+            class,
             ids,
             index_of,
             reported,

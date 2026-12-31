@@ -238,6 +238,89 @@ pub fn apply_plugin_preset(st: &Shared, uid: u32, index: usize) {
     }
 }
 
+/// Queue a file preset for the main thread. The VST3 controller cannot be
+/// touched from the HTTP worker; the next studio poll applies the load.
+pub fn load_plugin_preset(st: &Shared, uid: u32, path: std::path::PathBuf) -> Result<(), String> {
+    let mut s = crate::studio::lock(st);
+    if !s.has_insert(uid) {
+        return Err(format!("plugin insert {uid} no longer exists"));
+    }
+    s.plugin_preset_loads.push((uid, path));
+    s.notify();
+    Ok(())
+}
+
+/// Save the selected insert's current VST3 state to a `.vstpreset` file.
+/// This runs from the UI thread, which owns the plug-in control.
+pub fn save_plugin_preset(st: &Shared, uid: u32, path: &std::path::Path) -> Result<(), String> {
+    let mut s = crate::studio::lock(st);
+    let result = {
+        let host = s
+            .plugins
+            .get()
+            .ok_or("plugin controls are not available yet")?;
+        host.plugin_mut(uid)
+            .ok_or_else(|| format!("plugin insert {uid} is not loaded"))?
+            .control
+            .save_preset(path)
+    };
+    if let Err(e) = &result {
+        s.notices.fail(super::notice::Domain::Plugin, e.clone());
+    }
+    result
+}
+
+impl Studio {
+    pub(super) fn apply_plugin_preset_loads(&mut self) {
+        if self.plugin_preset_loads.is_empty() {
+            return;
+        }
+        let requests = std::mem::take(&mut self.plugin_preset_loads);
+        let mut applied = false;
+        for (uid, path) in requests {
+            let result = match self.plugins.get() {
+                Some(host) => host
+                    .plugin_mut(uid)
+                    .ok_or_else(|| format!("plugin {uid} is not loaded"))
+                    .and_then(|p| p.control.load_preset(&path)),
+                None => Err("plugin controls are not available yet".into()),
+            };
+            if let Err(e) = result {
+                self.notices.fail(
+                    super::notice::Domain::Plugin,
+                    format!("could not load {}: {e}", path.display()),
+                );
+                continue;
+            }
+            if self
+                .session
+                .tracks
+                .iter()
+                .any(|t| t.inserts.iter().any(|i| i.uid == uid))
+            {
+                self.checkpoint("Load plugin preset", None);
+                let (plugins, session) = (&mut self.plugins, &mut self.session);
+                if let (Some(host), Some(insert)) = (
+                    plugins.get(),
+                    session
+                        .tracks
+                        .iter_mut()
+                        .flat_map(|t| t.inserts.iter_mut())
+                        .find(|i| i.uid == uid),
+                ) {
+                    if let Some(plugin) = host.plugin_mut(uid) {
+                        plugin.capture(insert);
+                    }
+                }
+                applied = true;
+            }
+        }
+        if applied {
+            self.save();
+        }
+    }
+}
+
 impl Studio {
     /// Apply the presets asked for, if this is the main thread.
     pub(super) fn apply_presets(&mut self) {

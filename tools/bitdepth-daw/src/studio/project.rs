@@ -625,6 +625,40 @@ pub fn library(st: &Shared) -> (Vec<PathBuf>, f32) {
     (roots, s.prefs.preview_db)
 }
 
+/// Folders and class ids used by Bloom's preset browser.
+pub fn preset_index_sources(st: &Shared) -> (Vec<PathBuf>, Vec<crate::presets::PluginClass>) {
+    let s = crate::studio::lock(st);
+    let mut folders = crate::presets::standard_folders(&projects::home());
+    folders.extend(s.prefs.preset_folders.iter().cloned());
+    let plugins = s
+        .catalog
+        .iter()
+        .filter_map(|p| {
+            if p.format != bitdepth_plugins::Format::Vst3 {
+                return None;
+            }
+            Some(crate::presets::PluginClass {
+                name: p.name.clone(),
+                class_id: p
+                    .id
+                    .to_string()
+                    .rsplit_once('#')
+                    .map_or_else(String::new, |(_, id)| id.to_string()),
+            })
+        })
+        .collect();
+    (folders, plugins)
+}
+
+pub fn set_preset_folders(st: &Shared, folders: Vec<PathBuf>) -> Result<(), String> {
+    if let Some(p) = folders.iter().find(|p| !p.is_absolute()) {
+        return Err(format!("the folder {} is not a full path", p.display()));
+    }
+    let mut s = crate::studio::lock(st);
+    s.prefs.preset_folders = folders;
+    s.prefs.save()
+}
+
 pub fn set_library(st: &Shared, roots: Vec<PathBuf>) -> Result<(), String> {
     let mut s = crate::studio::lock(st);
     if s.prefs.library_roots == roots {

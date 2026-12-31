@@ -74,7 +74,8 @@ pub use midi_devices::{midi_mpe, set_midi_device, set_midi_input, set_midi_sourc
 use notice::{Domain, Level};
 pub use plugin_view::{plugin_view, set_plugin_param, PluginView};
 pub use project::{
-    close, collect_as, import, library, request, set_library, set_preview_level, CollectReport, Op,
+    close, collect_as, import, library, preset_index_sources, request, set_library,
+    set_preset_folders, set_preview_level, CollectReport, Op,
 };
 pub use routing::{
     restore_stereo_output, set_hardware_input, set_plugin_input, setup_drum_outputs,
@@ -161,6 +162,7 @@ pub struct Studio {
     /// Plugin state chunks asked for off the main thread (a model for a
     /// Replica, see amp.rs): (insert uid, chunk).
     plugin_states: Vec<(u32, Vec<u8>)>,
+    plugin_preset_loads: Vec<(u32, PathBuf)>,
     /// Plugin readings and parameter changes for the API (main thread work).
     views: plugin_view::Views,
     /// Controller notes being recorded.
@@ -433,6 +435,7 @@ impl Studio {
             plugins: MainThread::new(PluginHost::new()),
             presets: Vec::new(),
             plugin_states: Vec::new(),
+            plugin_preset_loads: Vec::new(),
             views: plugin_view::Views::default(),
             midi_take: None,
             capture: None,
@@ -974,6 +977,7 @@ pub fn poll(st: &Shared) {
     }
     s.apply_presets();
     s.apply_plugin_states();
+    s.apply_plugin_preset_loads();
     s.serve_plugin_views();
     s.poll_develop();
     s.poll_capture();

@@ -516,7 +516,7 @@ impl Dock {
             .get(&ins.uid)
             .map(|l| l.presets.clone())
             .unwrap_or_default();
-        if !presets.is_empty() {
+        {
             let r = Rect::from_min_size(
                 pos2(head.right() - 146.0, head.top() + 3.0),
                 Vec2::new(120.0, HEAD - 6.0),
@@ -536,6 +536,42 @@ impl Dock {
                 for (i, name) in presets.iter().enumerate() {
                     if ui.selectable_label(false, name).clicked() {
                         studio::apply_plugin_preset(st, ins.uid, i);
+                    }
+                }
+                ui.separator();
+                if ui.button("Save preset…").clicked() {
+                    ui.close_menu();
+                    let folder_name: String = ins
+                        .name
+                        .chars()
+                        .map(|c| {
+                            if c.is_control() || matches!(c, '/' | '\\' | ':') {
+                                '_'
+                            } else {
+                                c
+                            }
+                        })
+                        .collect();
+                    let mut preset_dir = crate::presets::standard_folders(&crate::projects::home())
+                        .into_iter()
+                        .next()
+                        .unwrap_or_else(|| crate::projects::home().join("Presets"));
+                    preset_dir.push("Bitdepth");
+                    preset_dir.push(folder_name);
+                    let _ = std::fs::create_dir_all(&preset_dir);
+                    if let Some(mut path) = crate::finder::FileDialog::new()
+                        .set_title("Save Plugin Preset")
+                        .set_directory(preset_dir)
+                        .set_file_name(format!("{}.vstpreset", ins.name))
+                        .save_file()
+                    {
+                        if !path
+                            .extension()
+                            .is_some_and(|e| e.eq_ignore_ascii_case("vstpreset"))
+                        {
+                            path.set_extension("vstpreset");
+                        }
+                        let _ = studio::save_plugin_preset(st, ins.uid, &path);
                     }
                 }
             });

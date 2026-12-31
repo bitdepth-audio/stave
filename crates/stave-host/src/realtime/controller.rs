@@ -45,6 +45,16 @@ pub trait ControlPort {
         Err(StateError::Unsupported)
     }
 
+    /// Save a standard VST3 preset from the live instance, where supported.
+    fn save_preset(&mut self, _path: &std::path::Path) -> Result<(), String> {
+        Err("preset save is not supported by this plugin format".into())
+    }
+
+    /// Load a standard preset after checking its class id, where supported.
+    fn load_preset(&mut self, _path: &std::path::Path) -> Result<(), String> {
+        Err("preset load is not supported by this plugin format".into())
+    }
+
     /// What the plugin flagged since the last poll, after doing any
     /// main-thread work it asked for (CLAP `request_callback`) and
     /// refreshing the [`Reported`](super::Reported) latency/tail the
@@ -162,6 +172,14 @@ impl Controller {
 
     pub fn load_state(&mut self, bytes: &[u8]) -> Result<(), StateError> {
         self.port.load_state(bytes)
+    }
+
+    pub fn save_preset(&mut self, path: &std::path::Path) -> Result<(), String> {
+        self.port.save_preset(path)
+    }
+
+    pub fn load_preset(&mut self, path: &std::path::Path) -> Result<(), String> {
+        self.port.load_preset(path)
     }
 
     /// What changed since the last poll (see [`Notices`]). Call it from

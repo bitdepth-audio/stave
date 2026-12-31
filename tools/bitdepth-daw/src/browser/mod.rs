@@ -80,9 +80,17 @@ pub struct Browser {
     imports: Vec<mpsc::Receiver<Result<u32, String>>>,
     /// The Amp models place's listing.
     models: Option<models::ModelIndex>,
+    /// Presets, read on a loader thread (only headers and Info chunks).
+    presets: Option<PresetIndex>,
+    presets_all: bool,
     /// A plugin just put on a track (a model played): the window opens it
     /// in the device dock.
     pub open_device: Option<u32>,
+}
+
+enum PresetIndex {
+    Loading(mpsc::Receiver<Vec<crate::presets::PresetEntry>>),
+    Ready(Vec<crate::presets::PresetEntry>),
 }
 
 impl Browser {
@@ -129,6 +137,7 @@ impl Browser {
         self.indexes.clear();
         self.plugins = None;
         self.models = None;
+        self.presets = None;
     }
 
     /// Draw the sidebar; returns an error to show.
@@ -225,6 +234,11 @@ impl Browser {
                     }
                     Place::Models => {
                         if let Some(e) = scroll.show(ui, |ui| self.models(ui, st, s)).inner {
+                            err = Some(e);
+                        }
+                    }
+                    Place::Presets => {
+                        if let Some(e) = scroll.show(ui, |ui| self.presets(ui, st, s)).inner {
                             err = Some(e);
                         }
                     }
@@ -357,6 +371,163 @@ impl Browser {
                 self.tree(ui, &e.path, depth + 1, s);
             }
         }
+    }
+
+    fn presets(&mut self, ui: &mut egui::Ui, st: &Shared, s: &Snapshot) -> Option<String> {
+        let index = self.presets.get_or_insert_with(|| {
+            let (folders, plugins) = studio::preset_index_sources(st);
+            let (tx, rx) = mpsc::channel();
+            std::thread::spawn(move || {
+                let _ = tx.send(crate::presets::index(&folders, &plugins));
+            });
+            PresetIndex::Loading(rx)
+        });
+        if let PresetIndex::Loading(rx) = index {
+            match rx.try_recv() {
+                Ok(items) => *index = PresetIndex::Ready(items),
+                Err(_) => {
+                    ui.label(RichText::new("Reading presets…").color(DIM));
+                    return None;
+                }
+            }
+        }
+        let PresetIndex::Ready(items) = index else {
+            return None;
+        };
+        ui.horizontal(|ui| {
+            if ui
+                .selectable_label(!self.presets_all, "Selected track")
+                .clicked()
+            {
+                self.presets_all = false;
+            }
+            if ui.selectable_label(self.presets_all, "All").clicked() {
+                self.presets_all = true;
+            }
+        });
+        let selected_plugins: HashSet<&str> = s
+            .selected
+            .and_then(|id| s.tracks.iter().find(|t| t.id == id))
+            .into_iter()
+            .flat_map(|t| t.inserts.iter().map(|i| i.name.as_str()))
+            .collect();
+        let query = self.query.clone();
+        let filtered: Vec<_> = items
+            .iter()
+            .filter(|p| {
+                (self.presets_all
+                    || p.plugin
+                        .as_deref()
+                        .is_some_and(|n| selected_plugins.contains(n)))
+                    && places::matches(
+                        &format!(
+                            "{} {} {} {}",
+                            p.name,
+                            p.plugin.as_deref().unwrap_or("Unknown plugin"),
+                            p.path.display(),
+                            p.class_id.as_deref().unwrap_or("")
+                        ),
+                        &query,
+                    )
+            })
+            .collect();
+        if filtered.is_empty() {
+            ui.label(
+                RichText::new(
+                    "No presets found. Add a folder with .vstpreset, .fxp or .fxb files.",
+                )
+                .color(DIM),
+            );
+        }
+        let mut groups =
+            std::collections::BTreeMap::<String, Vec<&crate::presets::PresetEntry>>::new();
+        for item in filtered {
+            groups
+                .entry(
+                    item.plugin
+                        .clone()
+                        .unwrap_or_else(|| "Other / unmatched VST2".into()),
+                )
+                .or_default()
+                .push(item);
+        }
+        let mut err = None;
+        for (plugin, entries) in groups {
+            egui::CollapsingHeader::new(
+                RichText::new(format!("{plugin}  ·  {}", entries.len())).color(FG),
+            )
+            .id_source(("presets-group", plugin.clone()))
+            .default_open(true)
+            .show(ui, |ui| {
+                for item in entries {
+                    let label = if item.loadable { FG } else { DIM };
+                    let response = ui
+                        .add(
+                            egui::Label::new(RichText::new(&item.name).color(label))
+                                .truncate(true)
+                                .sense(if item.loadable {
+                                    Sense::click()
+                                } else {
+                                    Sense::hover()
+                                }),
+                        )
+                        .on_hover_text(
+                            item.reason
+                                .as_deref()
+                                .unwrap_or(&item.path.display().to_string()),
+                        );
+                    if response.clicked() {
+                        let target = s
+                            .selected
+                            .and_then(|selected| s.tracks.iter().find(|t| t.id == selected))
+                            .and_then(|track| {
+                                track.inserts.iter().find(|insert| insert.name == plugin)
+                            })
+                            .map(|insert| insert.uid);
+                        if let Some(uid) = target {
+                            err = studio::load_plugin_preset(st, uid, item.path.clone())
+                                .err()
+                                .or(err.take());
+                        } else {
+                            err = Some(format!(
+                                "Select a track with the {plugin} plugin to load this preset"
+                            ));
+                        }
+                    }
+                }
+            });
+        }
+        ui.separator();
+        let folders = studio::settings(st).preset_folders;
+        let mut next = None;
+        for folder in &folders {
+            ui.label(
+                RichText::new(folder.display().to_string())
+                    .small()
+                    .color(DIM),
+            )
+            .context_menu(|ui| {
+                if ui.button("Remove preset folder").clicked() {
+                    next = Some(folders.iter().filter(|p| *p != folder).cloned().collect());
+                    ui.close_menu();
+                }
+            });
+        }
+        if ui.small_button("+ Add preset folder…").clicked() {
+            if let Some(folder) = crate::finder::FileDialog::new()
+                .set_title("Add a Folder of Presets")
+                .pick_folder()
+            {
+                let mut roots = folders.clone();
+                roots.push(folder);
+                next = Some(roots);
+            }
+        }
+        if let Some(roots) = next {
+            err = studio::set_preset_folders(st, roots).err();
+            self.presets = None;
+        }
+        err
     }
 
     /// Every file under `root` matching the search (gathered in the background).

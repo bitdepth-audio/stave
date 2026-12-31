@@ -200,6 +200,16 @@ impl InsertControl {
         Ok(())
     }
 
+    /// Save a standard preset using the plugin format's native support.
+    pub fn save_preset(&mut self, path: &std::path::Path) -> Result<(), String> {
+        self.controller.save_preset(path)
+    }
+
+    /// Load a standard preset using the plugin format's native support.
+    pub fn load_preset(&mut self, path: &std::path::Path) -> Result<(), String> {
+        self.controller.load_preset(path)
+    }
+
     /// The plugin's factory presets: the names of its program-change
     /// parameter's positions (VST3 program lists). Empty when it has none.
     pub fn presets(&self) -> &[String] {

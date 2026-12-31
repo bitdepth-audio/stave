@@ -20,6 +20,7 @@ use crate::realtime::{ControlPort, EditorOwner, Notices, ParamInfo, Reported};
 
 pub(super) struct Vst3Port {
     pub core: Arc<Vst3Core>,
+    pub class: super::factory::ClassInfo,
     /// `ParamID` by index, and back.
     pub ids: Arc<[u32]>,
     pub index_of: HashMap<u32, u32>,
@@ -96,6 +97,65 @@ impl ControlPort for Vst3Port {
 
     fn load_state(&mut self, bytes: &[u8]) -> Result<(), StateError> {
         self.core.load_state(bytes)
+    }
+
+    fn save_preset(&mut self, path: &std::path::Path) -> Result<(), String> {
+        use stave_preset::{ClassId, MetaInfo, VstPreset};
+        let comp = self.core.save_state().map_err(|e| e.to_string())?;
+        let cont = self
+            .core
+            .controller
+            .as_ref()
+            .map(|_| self.core.save_controller_state().map_err(|e| e.to_string()))
+            .transpose()?;
+        let id = ClassId::from_tuid(self.class.cid);
+        let info = MetaInfo {
+            name: Some(self.class.name.clone()),
+            plugin_name: Some(self.class.name.clone()),
+            ..MetaInfo::default()
+        };
+        let bytes = VstPreset::new(id, comp, cont, &info)
+            .to_bytes()
+            .map_err(|e| e.to_string())?;
+        std::fs::write(path, bytes).map_err(|e| e.to_string())
+    }
+
+    fn load_preset(&mut self, path: &std::path::Path) -> Result<(), String> {
+        use stave_preset::{vstw_wrap, ClassId, FxPreset, VstPreset};
+        let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+        let expected = ClassId::from_tuid(self.class.cid);
+        if path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("vstpreset"))
+        {
+            let preset = VstPreset::parse(&bytes).map_err(|e| e.to_string())?;
+            if !preset.class_id.same(&expected) {
+                return Err(format!(
+                    "preset class id {} does not match {}",
+                    preset.class_id, expected
+                ));
+            }
+            self.core
+                .load_state(preset.component().ok_or("preset has no Comp state")?)
+                .map_err(|e| e.to_string())?;
+            if let Some(cont) = preset.controller() {
+                self.core
+                    .load_controller_state(cont)
+                    .map_err(|e| e.to_string())?;
+            }
+            Ok(())
+        } else {
+            let fx = FxPreset::parse(&bytes).map_err(|e| e.to_string())?;
+            if expected.vst2_id() != Some(fx.fx_id()) {
+                return Err(format!(
+                    "VST2 preset id {} does not match VST3 replacement {}",
+                    fx.fx_id(),
+                    expected
+                ));
+            }
+            let wrapped = vstw_wrap(&bytes);
+            self.core.load_state(&wrapped).map_err(|e| e.to_string())
+        }
     }
 
     /// Restart flags from the component handler; latency and tail

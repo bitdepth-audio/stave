@@ -32,6 +32,7 @@ required-features = ["sd3-native-tests"]
 stave-dsp = { path = "../../crates/stave-dsp" }
 stave-measure = { path = "../../crates/stave-measure" }
 stave-wav = { path = "../../crates/stave-wav" }
+stave-preset = { path = "../../crates/stave-preset" }
 # Live input's decoded events (bitdepth-midi hands them over).
 stave-core.workspace = true
 serde = { version = "1", features = ["derive", "rc"] }

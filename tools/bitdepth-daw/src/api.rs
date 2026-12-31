@@ -504,6 +504,14 @@ fn route_get(st: &Shared, path: &str, q: Query<'_>) -> Option<ApiRes> {
         "/api/plugin" => answer(q.id("uid").and_then(|uid| Ok(to_json(&*plugin_view(st, uid)?)))),
         "/api/note-expression" => answer(note_target(q).and_then(|(clip, note)| Ok(crate::api_notes::get(st, clip, note)?.to_string()))),
         "/api/models" => ok_json(model_listing(st).to_json().to_string()),
+        "/api/presets" => {
+            let (folders, plugins) = crate::studio::preset_index_sources(st);
+            let wanted = q.get("plugin");
+            let entries = crate::presets::index(&folders, &plugins).into_iter()
+                .filter(|p| wanted.as_ref().is_none_or(|name| p.plugin.as_deref() == Some(name)))
+                .collect::<Vec<_>>();
+            ok_json(to_json(&entries))
+        }
         "/api/devices" => match bitdepth_coreaudio::devices() {
             Ok(list) => ok_json(serde_json::Value::Array(list.into_iter().map(|d| serde_json::json!({
                 "name": d.name, "uid": d.uid, "inputs": d.input_channels, "outputs": d.output_channels,
@@ -591,6 +599,10 @@ fn post_plugin(st: &Shared, q: Query<'_>) -> Result<(), Refusal> {
         (Some(t), None, _, _, Some(print)) => set_print(st, t, print)?,
         (_, _, Some(uid), Some("remove"), _) => remove_insert(st, uid),
         (_, _, Some(uid), Some("bypass"), _) => toggle_bypass(st, uid),
+        (_, _, Some(uid), Some("preset"), _) if q.get("path").is_some() => {
+            let path = q.get("path").unwrap_or_default();
+            load_plugin_preset(st, uid, path.into()).map_err(Refusal::Conflict)?;
+        }
         (_, _, Some(uid), Some("param"), _) => match (q.whole("index")?, q.num("value")?) {
             (Some(index), Some(v)) => set_plugin_param(st, uid, index, v)?,
             _ => return Err(bad("op=param needs index=N&value=0..1")),

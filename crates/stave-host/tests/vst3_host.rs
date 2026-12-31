@@ -144,10 +144,36 @@ fn vstpreset_round_trips_state_into_a_fresh_instance() {
     source.set_param("tilt", 3.5).unwrap();
     let expected = source.save_state().unwrap();
     source.save_preset(&path).unwrap();
+    let signal = Sine {
+        frequency_hz: 997.0,
+        amplitude: db_to_amp(-12.0),
+        sample_rate: RATE,
+    }
+    .bin_snapped(512);
+    let source_render = Driver::new(&mut source).capture(4096, &signal, &NoteSchedule::default());
     let mut restored = tilt();
     restored.load_preset(&path).unwrap();
     assert_eq!(restored.save_state().unwrap(), expected);
     assert_eq!(find(&restored.params(), "tilt").unwrap().value, 3.5);
+    let restored_render =
+        Driver::new(&mut restored).capture(4096, &signal, &NoteSchedule::default());
+    assert_eq!(
+        restored_render, source_render,
+        "preset render nulls exactly"
+    );
+
+    // Bloom reaches the live plugin through its main-thread controller
+    // surface; exercise that ControlPort path too.
+    let mut bloom_source = tilt();
+    bloom_source.set_param("tilt", -2.25).unwrap();
+    let expected_control_state = bloom_source.save_state().unwrap();
+    let (_, mut bloom_control) = bloom_source.split();
+    bloom_control.save_preset(&path).unwrap();
+    let (_, mut bloom_restored) = tilt().split();
+    bloom_restored.load_preset(&path).unwrap();
+    assert_eq!(bloom_restored.save_state().unwrap(), expected_control_state);
+    let tilt_index = bloom_restored.param_index("tilt").unwrap();
+    assert!((bloom_restored.value(tilt_index).unwrap() + 2.25).abs() < 1e-9);
     std::fs::remove_file(path).unwrap();
 }
 

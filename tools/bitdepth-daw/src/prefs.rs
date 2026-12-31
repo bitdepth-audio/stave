@@ -109,6 +109,9 @@ pub struct Prefs {
     /// ones (captures, ~/Documents/NAM, ~/Music/NAM, ~/Downloads).
     #[serde(default)]
     pub model_folders: Vec<PathBuf>,
+    /// Additional folders Bloom indexes for VST and VST2 presets.
+    #[serde(default)]
+    pub preset_folders: Vec<PathBuf>,
     /// Low-latency monitoring: while a track monitors its live input,
     /// plugins with large latency leave its path (see `rig::LOW_LATENCY_LIMIT`).
     #[serde(default = "on")]
@@ -204,6 +207,7 @@ impl Prefs {
             .library_roots
             .iter()
             .chain(&self.model_folders)
+            .chain(&self.preset_folders)
             .find(|p| !p.is_absolute())
         {
             return Err(format!("the folder {} is not a full path", p.display()));

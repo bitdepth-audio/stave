@@ -474,6 +474,7 @@ dependencies = [
  "stave-host",
  "stave-machine",
  "stave-measure 0.5.0",
+ "stave-preset",
  "stave-tilt-vst3",
  "stave-wav",
  "symphonia",

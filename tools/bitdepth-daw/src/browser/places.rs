@@ -16,6 +16,8 @@ pub enum Place {
     },
     /// Amp models (`.nam`, `.replica.json`) and impulse responses.
     Models,
+    /// VST3 and compatible VST2 replacement presets.
+    Presets,
     Plugins,
 }
 
@@ -24,6 +26,7 @@ impl Place {
         match self {
             Place::Folder { name, .. } => name,
             Place::Models => "Amp models",
+            Place::Presets => "Presets",
             Place::Plugins => "Plugins",
         }
     }
@@ -66,6 +69,7 @@ pub fn places(project: &Path, captures: &Path, roots: &[PathBuf]) -> Vec<Place> 
             path: captures.to_path_buf(),
         },
         Place::Models,
+        Place::Presets,
     ];
     for r in roots {
         out.push(Place::Folder {
@@ -179,6 +183,7 @@ mod tests {
                 "Project Samples",
                 "Captures",
                 "Amp models",
+                "Presets",
                 "Sample Library",
                 "MIDI Library",
                 "Plugins"

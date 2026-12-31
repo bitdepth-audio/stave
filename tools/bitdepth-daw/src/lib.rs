@@ -59,6 +59,7 @@ pub mod piano_expr;
 pub mod plugin_blurbs;
 pub mod plugins;
 pub mod prefs;
+pub mod presets;
 pub mod processors;
 pub mod projects;
 pub mod quit;
