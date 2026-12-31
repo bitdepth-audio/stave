@@ -44,6 +44,26 @@ instances:
     priority: batch
     isolation: {idmap: isolated, nesting: false, privileged: false}
     caches: none
+    # Where the worker connects beyond the session image's own hosts (the
+    # crates.io index and downloads): a worker that declares none is refused
+    # the rest (snapshot.ubuntu.com, for checks' ALSA headers, on 2026-12-31,
+    # m-01a2c96e). ci/tools.sh's downloads (ALSA from Ubuntu's snapshot
+    # archive, rustup's toolchains, GitHub releases and the hosts they
+    # redirect to), the plain clones of stave-plugins and bitdepth.audio,
+    # GitHub's API (rulesets, runs) and the live site and shop that threads
+    # check against production.
+    egress:
+      declared:
+        hosts:
+          - snapshot.ubuntu.com
+          - static.rust-lang.org
+          - github.com
+          - codeload.github.com
+          - objects.githubusercontent.com
+          - release-assets.githubusercontent.com
+          - api.github.com
+          - bitdepth.audio
+          - shop.bitdepth.audio
 steps:
   checkout:
     instance: worker
