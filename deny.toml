@@ -70,5 +70,9 @@ skip-tree = [
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
-# clack (CLAP hosting in stave-host) is not on crates.io: one pinned commit.
-allow-git = ["https://github.com/prokopyl/clack"]
+# clack (CLAP hosting in stave-host) and the pack validator's pinned
+# stave-measure dependency are not on crates.io.
+allow-git = [
+    "https://github.com/prokopyl/clack",
+    "https://github.com/bitdepth-audio/stave",
+]

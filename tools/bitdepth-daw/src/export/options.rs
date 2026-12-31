@@ -30,6 +30,8 @@ pub struct Options {
     pub range: Range,
     /// Write the mixdown (Main).
     pub main: bool,
+    /// Render Main before its master chain. Stems are always pre-master.
+    pub master: bool,
     /// Write each track's post-fader output (sends' returns not included: they get their own stems).
     pub stems: bool,
     pub format: Format,
@@ -43,6 +45,7 @@ impl Default for Options {
         Options {
             range: Range::Song,
             main: true,
+            master: true,
             stems: false,
             format: Format::Pcm24,
             normalize: Normalize::Off,
@@ -53,7 +56,7 @@ impl Default for Options {
 
 impl Options {
     /// From API query values: `range=song|loop|A:B` (beats), `main=on|off`,
-    /// `stems=on|off`, `format=24|32f`, `normalize=none|-1`, `folder=PATH`.
+    /// `stems=on|off`, `master=on|off`, `format=24|32f`, `normalize=none|-1`, `folder=PATH`.
     pub fn parse(get: &dyn Fn(&str) -> Option<String>) -> Result<Options, String> {
         let on = |k: &str, default: bool| match get(k).as_deref() {
             None => Ok(default),
@@ -90,6 +93,7 @@ impl Options {
         let o = Options {
             range,
             main: on("main", true)?,
+            master: on("master", true)?,
             stems: on("stems", false)?,
             format,
             normalize,
