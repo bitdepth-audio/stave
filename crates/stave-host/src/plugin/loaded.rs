@@ -139,6 +139,57 @@ pub struct LoadedPlugin {
 unsafe impl Send for LoadedPlugin {}
 
 impl LoadedPlugin {
+    /// Save the VST3 edit-controller chunk (`IEditController::getState`).
+    pub fn save_controller_state(&mut self) -> Result<Vec<u8>, StateError> {
+        self.core.save_controller_state()
+    }
+
+    /// Restore the VST3 edit-controller chunk (`IEditController::setState`).
+    pub fn load_controller_state(&mut self, bytes: &[u8]) -> Result<(), StateError> {
+        self.core.load_controller_state(bytes)
+    }
+
+    /// Save this VST3 instance as a standard `.vstpreset` file.
+    pub fn save_preset(&mut self, path: impl AsRef<std::path::Path>) -> Result<(), PresetIoError> {
+        use stave_preset::{ClassId, MetaInfo, VstPreset};
+        let comp = self.core.save_state()?;
+        let cont = if self.core.controller.is_some() {
+            Some(self.core.save_controller_state()?)
+        } else {
+            None
+        };
+        let class_id = ClassId::from_tuid(self.info.class.cid);
+        let info = MetaInfo {
+            name: Some(self.info.class.name.clone()),
+            plugin_name: Some(self.info.class.name.clone()),
+            ..MetaInfo::default()
+        };
+        let bytes = VstPreset::new(class_id, comp, cont, &info).to_bytes()?;
+        std::fs::write(path, bytes)?;
+        Ok(())
+    }
+
+    /// Load a `.vstpreset`, refusing another plugin's class id before
+    /// passing any chunk bytes to the plugin.
+    pub fn load_preset(&mut self, path: impl AsRef<std::path::Path>) -> Result<(), PresetIoError> {
+        use stave_preset::{ClassId, VstPreset};
+        let bytes = std::fs::read(path)?;
+        let preset = VstPreset::parse(&bytes)?;
+        let expected = ClassId::from_tuid(self.info.class.cid);
+        if !preset.class_id.same(&expected) {
+            return Err(PresetIoError::WrongClass {
+                expected,
+                found: preset.class_id,
+            });
+        }
+        let comp = preset.component().ok_or(PresetIoError::MissingComponent)?;
+        self.core.load_state(comp)?;
+        if let Some(cont) = preset.controller() {
+            self.core.load_controller_state(cont)?;
+        }
+        Ok(())
+    }
+
     pub fn info(&self) -> &PluginInfo {
         &self.info
     }
@@ -212,6 +263,23 @@ impl LoadedPlugin {
         };
         self.stats.blocks += 1;
     }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum PresetIoError {
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
+    #[error(transparent)]
+    Format(#[from] stave_preset::Error),
+    #[error(transparent)]
+    State(#[from] StateError),
+    #[error("preset class id {found} does not match plugin class id {expected}")]
+    WrongClass {
+        expected: stave_preset::ClassId,
+        found: stave_preset::ClassId,
+    },
+    #[error("preset has no Comp component state chunk")]
+    MissingComponent,
 }
 
 /// The frames a `process` call may run: the shortest of the first
