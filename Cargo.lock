@@ -3411,6 +3411,7 @@ name = "stave-cli"
 version = "0.5.0"
 dependencies = [
  "serde_json",
+ "stave-host",
  "stave-tools",
 ]
 
@@ -3524,6 +3525,7 @@ dependencies = [
  "stave-measure 0.5.0",
  "stave-model",
  "stave-pluck",
+ "stave-preset",
  "stave-telemetry",
  "stave-tilt-vst3",
  "stave-vst3-sys",

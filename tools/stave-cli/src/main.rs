@@ -24,6 +24,18 @@ fn registry() -> stave_tools::Registry {
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args
+        .first()
+        .is_some_and(|a| a == "preset" || a == "presets")
+    {
+        return match preset_command(&args) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("stave {}: {e}", args[0]);
+                ExitCode::from(3)
+            }
+        };
+    }
     if args.first().map(String::as_str) == Some("play") {
         return match voicing::play(&args[1..]) {
             Ok(code) => code,
@@ -65,4 +77,29 @@ fn main() -> ExitCode {
     }
     let code = stave_tools::cli::run(&registry(), &args, &mut out, &mut std::io::stderr());
     ExitCode::from(code)
+}
+
+fn preset_command(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
+    use stave_host::{config::HostConfig, instance::Instance, plugin::LoadedPlugin};
+    use std::path::Path;
+    match args {
+        [cmd, op, bundle, path] if cmd == "preset" && (op == "save" || op == "load") => {
+            let mut plugin = LoadedPlugin::open(Path::new(bundle), HostConfig::default())?;
+            if op == "save" { plugin.save_preset(path)?; } else { plugin.load_preset(path)?; }
+            Ok(())
+        }
+        [cmd, op, bundle, dir] if cmd == "presets" && op == "export" => {
+            let mut plugin = LoadedPlugin::open(Path::new(bundle), HostConfig::default())?;
+            let programs = plugin.params().into_iter().find(|p| p.program).ok_or("plugin has no program parameter")?;
+            for (index, name) in programs.step_names.iter().enumerate() {
+                plugin.set_param(&programs.name, index as f64)?;
+                let clean: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
+                let path = Path::new(dir).join("Bitdepth").join(&plugin.info().class.name).join(format!("{clean}.vstpreset"));
+                std::fs::create_dir_all(path.parent().ok_or("invalid export path")?)?;
+                plugin.save_preset(path)?;
+            }
+            Ok(())
+        }
+        _ => Err("usage: stave preset save|load <bundle.vst3> <file.vstpreset> | stave presets export <bundle.vst3> <dir>".into()),
+    }
 }

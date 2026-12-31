@@ -138,6 +138,20 @@ fn state_round_trips_into_a_fresh_instance() {
 }
 
 #[test]
+fn vstpreset_round_trips_state_into_a_fresh_instance() {
+    let path = std::env::temp_dir().join(format!("stave-preset-{}.vstpreset", std::process::id()));
+    let mut source = tilt();
+    source.set_param("tilt", 3.5).unwrap();
+    let expected = source.save_state().unwrap();
+    source.save_preset(&path).unwrap();
+    let mut restored = tilt();
+    restored.load_preset(&path).unwrap();
+    assert_eq!(restored.save_state().unwrap(), expected);
+    assert_eq!(find(&restored.params(), "tilt").unwrap().value, 3.5);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
 fn a_refused_state_load_says_why_in_the_plugin_messages() {
     let mut p = tilt();
     let from = p.messages(0).last().map_or(0, |m| m.index + 1);
