@@ -44,6 +44,7 @@ instances:
     priority: batch
     isolation: {idmap: isolated, nesting: false, privileged: false}
     caches: none
+    egress: {declared: {hosts: [api.github.com]}}
 steps:
   checkout:
     instance: worker
