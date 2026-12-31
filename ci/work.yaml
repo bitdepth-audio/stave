@@ -50,8 +50,9 @@ instances:
     # m-01a2c96e). ci/tools.sh's downloads (ALSA from Ubuntu's snapshot
     # archive, rustup's toolchains, GitHub releases and the hosts they
     # redirect to), the plain clones of stave-plugins and bitdepth.audio,
-    # GitHub's API (rulesets, runs) and the live site and shop that threads
-    # check against production.
+    # GitHub's API (rulesets, runs), the live site and shop that threads
+    # check against production, and the gateway the coding harness reaches
+    # OpenAI through (ab.chatgpt.com, refused on 2026-12-31, m-01a2c9ce).
     egress:
       declared:
         hosts:
@@ -64,6 +65,7 @@ instances:
           - api.github.com
           - bitdepth.audio
           - shop.bitdepth.audio
+          - ab.chatgpt.com
 steps:
   checkout:
     instance: worker

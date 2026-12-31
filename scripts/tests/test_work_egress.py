@@ -19,7 +19,8 @@ TOOLS = ROOT / 'ci' / 'tools.sh'
 
 def declared_hosts(text):
     """The worker's `egress: declared: hosts:` list."""
-    block = text.split('\ninstances:\n', 1)[1].split('\nsteps:\n', 1)[0]
+    # Splitting at `\nsteps:` takes the last host's newline with it.
+    block = text.split('\ninstances:\n', 1)[1].split('\nsteps:\n', 1)[0] + '\n'
     m = re.search(r'^    egress:\n      declared:\n        hosts:\n((?:          - .+\n)+)',
                   block, re.M)
     if not m:
