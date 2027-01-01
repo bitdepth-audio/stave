@@ -276,6 +276,22 @@ impl Rig {
         )
     }
 
+    /// Publish the beat-based harmony track as frame-sorted engine context.
+    /// Rebuild this on tempo changes with the clip lanes, never on the audio
+    /// thread. A refused queue write is returned to the caller for reporting.
+    pub fn publish_harmony(
+        &mut self,
+        harmony: &crate::harmony::Harmony,
+        tempo_bpm: f64,
+    ) -> Result<(), String> {
+        let rate = self.device.status.sample_rate;
+        let lane = harmony_lane(harmony, tempo_bpm, rate);
+        self.handle
+            .harmony(lane)
+            .then_some(())
+            .ok_or_else(|| "the engine harmony queue is full or the lane is unsorted".into())
+    }
+
     pub fn status(&self) -> &DeviceStatus {
         &self.device.status
     }
@@ -853,10 +869,55 @@ fn latent_in_monitoring(
         .collect()
 }
 
+/// Turn the beat-based session lane into absolute engine frames. Call only
+/// on the control thread, and again whenever tempo or sample rate changes.
+fn harmony_lane(
+    harmony: &crate::harmony::Harmony,
+    tempo_bpm: f64,
+    rate: f64,
+) -> Box<[(u64, stave_harmony::HarmonyContext)]> {
+    let mut beats: Vec<f64> = harmony
+        .keys
+        .iter()
+        .map(|k| k.beat)
+        .chain(harmony.chords.iter().map(|c| c.beat))
+        .collect();
+    beats.sort_by(f64::total_cmp);
+    beats.dedup_by(|a, b| *a == *b);
+    beats
+        .into_iter()
+        .map(|beat| {
+            let frame = (beat * 60.0 / tempo_bpm * rate).round();
+            (
+                frame.clamp(0.0, u64::MAX as f64) as u64,
+                harmony.context(beat),
+            )
+        })
+        .collect::<Vec<_>>()
+        .into_boxed_slice()
+}
+
 #[cfg(test)]
 mod low_latency_tests {
     use super::*;
     use crate::session::{Kind, Monitor};
+
+    #[test]
+    fn harmony_changes_are_published_in_sorted_sample_frames() {
+        let mut h = crate::harmony::Harmony::default();
+        h.set_chord(8.0, Some(stave_harmony::parse("G7").unwrap()))
+            .unwrap();
+        h.set_key(0.0, stave_harmony::parse_key("D minor").unwrap())
+            .unwrap();
+        h.set_chord(0.0, Some(stave_harmony::parse("Dm7").unwrap()))
+            .unwrap();
+        let lane = harmony_lane(&h, 120.0, 48_000.0);
+        assert_eq!(lane.len(), 2);
+        assert_eq!(lane[0].0, 0);
+        assert_eq!(lane[1].0, 192_000);
+        assert_eq!(lane[0].1.key, h.context(0.0).key);
+        assert_eq!(lane[0].1.chord_tones, h.context(0.0).chord_tones);
+    }
 
     fn insert(uid: u32) -> crate::session::Insert {
         serde_json::from_value(serde_json::json!({"uid": uid, "plugin": "x", "name": "x", "vendor": "", "bypass": false})).unwrap()

@@ -8,7 +8,9 @@ use bitdepth_engine::{
 };
 use stave_harmony::parse;
 
-struct Capture(Arc<Mutex<Vec<(u64, usize, Option<HarmonyContext>)>>>);
+type Seen = Arc<Mutex<Vec<(u64, usize, Option<HarmonyContext>)>>>;
+
+struct Capture(Seen);
 
 impl Processor for Capture {
     fn prepare(&mut self, _: f64, _: usize) {}

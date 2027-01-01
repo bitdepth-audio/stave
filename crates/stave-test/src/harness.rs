@@ -30,6 +30,7 @@ use stave::{
 };
 use stave_core::runtime::{Erased, MAX_AUX_OUT_PORTS};
 use stave_core::state::{self, StateStore};
+use stave_core::HarmonyContext;
 use stave_host::drive::Driver;
 use stave_host::note::NoteSchedule;
 use stave_measure::signal::Recording;
@@ -48,6 +49,7 @@ pub struct PluginHarness<P: Plugin> {
     block_size: usize,
     layout: Layout,
     transport: Option<Transport>,
+    harmony: Option<HarmonyContext>,
     /// Fixed-length channels: `Box<[f32]>`, never `Vec`, so no caller can
     /// resize one — channels are only ever lent out as slices.
     input_buffers: Vec<Box<[f32]>>,
@@ -118,6 +120,7 @@ impl<P: Plugin> HarnessBuilder<P> {
             block_size: 0,
             layout: self.layout,
             transport: None,
+            harmony: None,
             input_buffers: Vec::new(),
             output_buffers: Vec::new(),
             aux_buffers: Vec::new(),
@@ -278,6 +281,11 @@ impl<P: Plugin> PluginHarness<P> {
         self.transport = transport;
     }
 
+    /// The fixed-size harmony context every following block sees.
+    pub fn set_harmony(&mut self, harmony: Option<HarmonyContext>) {
+        self.harmony = harmony;
+    }
+
     /// Fill input channel `idx` with `samples` (exactly `block_size`).
     pub fn set_input(&mut self, idx: usize, samples: &[f32]) {
         assert_eq!(samples.len(), self.block_size);
@@ -392,6 +400,7 @@ impl<P: Plugin> PluginHarness<P> {
             .with_aux_in(&aux[..self.aux_buffers.len()])
             .with_aux_out(&mut aux_out[..n_aux_out])
             .with_transport(self.transport)
+            .with_harmony(self.harmony)
             .with_params(ParamBlock::new(changes))
             .with_events(events);
         // Zeroed every block: instruments overwrite, effects may not.

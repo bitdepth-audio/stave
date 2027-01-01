@@ -24,6 +24,11 @@ pub fn edit_harmony(
         s.checkpoint(label, None);
         s.session.harmony = h;
         s.save();
+        if let Some(rig) = s.rig.as_mut() {
+            if let Err(e) = rig.publish_harmony(&s.session.harmony, s.session.transport.tempo) {
+                s.notices.fail(super::Domain::Engine, e);
+            }
+        }
     }
     Ok(())
 }

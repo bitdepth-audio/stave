@@ -558,7 +558,10 @@ impl Studio {
             if let Err(e) = rig.rebuild(tracks, main_db, transport, media, &io, &mut fresh, None) {
                 self.notices.fail(Domain::Engine, e);
             } else {
-                self.notices.clear(Domain::Engine);
+                match rig.publish_harmony(&self.session.harmony, self.session.transport.tempo) {
+                    Ok(()) => self.notices.clear(Domain::Engine),
+                    Err(e) => self.notices.fail(Domain::Engine, e),
+                }
             }
         }
     }
