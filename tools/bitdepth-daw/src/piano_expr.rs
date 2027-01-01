@@ -28,6 +28,20 @@ pub struct Scale {
 }
 
 impl Scale {
+    /// Scale of pitch classes represented by a context's twelve-bit mask.
+    pub const fn from_bits(root: u8, bits: u16) -> Self {
+        let root = root % 12;
+        let mut degrees = [false; 12];
+        let mut pitch = 0;
+        while pitch < 12 {
+            if bits & (1 << pitch) != 0 {
+                degrees[(pitch + 12 - root as usize) % 12] = true;
+            }
+            pitch += 1;
+        }
+        Self { root, degrees }
+    }
+
     pub const fn major(root: u8) -> Self {
         Self {
             root: root % 12,
@@ -243,6 +257,14 @@ mod tests {
         let a_minor = Scale::minor(9);
         assert_eq!(snap_pitch(-0.6, 60.0, Some(&a_minor)), -1.0, "B");
         assert_eq!(snap_pitch(11.7, 60.0, Some(&a_minor)), 12.0, "C5");
+    }
+
+    #[test]
+    fn a_session_mode_uses_its_exact_degrees_for_pitch_snapping() {
+        // C Lydian: C, D, E, F#, G, A, B. F natural is not a degree.
+        let lydian = Scale::from_bits(0, 0b1010_1101_0101);
+        assert_eq!(snap_pitch(6.1, 60.0, Some(&lydian)), 6.0);
+        assert_eq!(snap_pitch(5.2, 60.0, Some(&lydian)), 4.0);
     }
 
     #[test]

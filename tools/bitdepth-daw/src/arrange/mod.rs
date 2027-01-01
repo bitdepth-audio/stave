@@ -54,6 +54,8 @@ pub struct Arrange {
     drop_rows: Vec<(u32, Rect)>,
     /// A track whose name field takes the keyboard next frame (a new group).
     pub rename: Option<u32>,
+    /// Chord or key typed into the global harmony lane.
+    harmony_name: String,
 }
 
 /// Where something dropped on the arrangement lands: the track row under
@@ -167,6 +169,22 @@ impl Arrange {
                 let mut acts = Vec::new();
                 let mut rows = Vec::new();
                 self.drop_rows.clear();
+                let (global_row, _) =
+                    ui.allocate_exact_size(Vec2::new(ui.available_width(), LANE_H), Sense::hover());
+                if ui.is_rect_visible(global_row) {
+                    let selected_clip = self.clips.selected.first().copied();
+                    if let Some(e) = harmony_row(
+                        ui,
+                        global_row,
+                        &view,
+                        s,
+                        st,
+                        selected_clip,
+                        &mut self.harmony_name,
+                    ) {
+                        failed = Some(e);
+                    }
+                }
                 let letters = return_letters(&s.tracks);
                 let nodes = crate::session::groups::nodes(&s.tracks);
                 for (i, t) in s.tracks.iter().enumerate() {
@@ -383,4 +401,162 @@ impl Arrange {
             self.clips.paste(st, s)
         }
     }
+}
+
+/// The global harmony lane: named changes along the song axis, with a
+/// small name entry in its header and draggable changes on the beat grid.
+fn harmony_row(
+    ui: &mut egui::Ui,
+    row: Rect,
+    view: &View,
+    s: &Snapshot,
+    st: &Shared,
+    selected_clip: Option<u32>,
+    name: &mut String,
+) -> Option<String> {
+    let head = Rect::from_min_size(row.min, Vec2::new(HEAD_W, LANE_H));
+    let lane = Rect::from_min_max(egui::pos2(row.min.x + HEAD_W, row.min.y), row.max);
+    let p = ui.painter();
+    p.rect_filled(head, 0.0, PANEL);
+    p.rect_filled(lane, 0.0, GROUND);
+    p.text(
+        head.left_center() + Vec2::new(7.0, -16.0),
+        egui::Align2::LEFT_CENTER,
+        "Harmony",
+        sans(BODY),
+        FG,
+    );
+    let mut error = None;
+    let detect = Rect::from_min_size(head.min + Vec2::new(7.0, 25.0), Vec2::new(49.0, 24.0));
+    if ui
+        .put(
+            detect,
+            egui::Button::new(egui::RichText::new("Detect").size(MARK)),
+        )
+        .on_hover_text("Detect chords from the selected MIDI clip")
+        .clicked()
+    {
+        match selected_clip {
+            Some(id) => {
+                if let Err(e) = studio::detect_harmony(st, id, 1.0, true) {
+                    error = Some(e);
+                }
+            }
+            None => error = Some("select a MIDI clip to detect its harmony".into()),
+        }
+    }
+    let input = Rect::from_min_size(head.min + Vec2::new(60.0, 25.0), Vec2::new(78.0, 24.0));
+    ui.put(
+        input,
+        egui::TextEdit::singleline(name)
+            .hint_text("Chord or key")
+            .desired_width(78.0),
+    );
+    let set = Rect::from_min_size(head.min + Vec2::new(141.0, 25.0), Vec2::new(38.0, 24.0));
+    if ui
+        .put(
+            set,
+            egui::Button::new(egui::RichText::new("Set").size(MARK)),
+        )
+        .clicked()
+    {
+        let beat = view.snap(s.beat);
+        match crate::harmony::read_chord(name.trim()) {
+            Ok(chord) => {
+                if let Err(e) = studio::set_chord(st, beat, chord) {
+                    error = Some(e);
+                } else {
+                    name.clear();
+                }
+            }
+            Err(chord_error) => match crate::harmony::read_key(name.trim()) {
+                Ok(key) => {
+                    if let Err(e) = studio::set_key(st, beat, key) {
+                        error = Some(e);
+                    } else {
+                        name.clear();
+                    }
+                }
+                Err(key_error) => error = Some(format!("{chord_error}; {key_error}")),
+            },
+        }
+    }
+
+    let p = ui.painter();
+    rule(p, row.left_bottom(), row.right_bottom());
+    let draw_change = |ui: &mut egui::Ui,
+                       at: f64,
+                       y: f32,
+                       label: String,
+                       color: egui::Color32,
+                       id: egui::Id,
+                       move_to: &mut dyn FnMut(f64) -> Result<(), String>| {
+        let x = view.x_of_beat(at);
+        if x < lane.left() - 70.0 || x > lane.right() {
+            return None;
+        }
+        let x = x.clamp(lane.left(), (lane.right() - 68.0).max(lane.left()));
+        let r = Rect::from_min_size(egui::pos2(x, y), Vec2::new(68.0, 19.0));
+        ui.painter().rect_filled(r, 3.0, color.gamma_multiply(0.7));
+        ui.painter().text(
+            r.center(),
+            egui::Align2::CENTER_CENTER,
+            label,
+            sans(MARK),
+            FG,
+        );
+        let response = ui.interact(r, id, Sense::click_and_drag());
+        if response.drag_stopped() {
+            if let Some(pos) = response.interact_pointer_pos() {
+                return move_to(view.snap(view.beat_of_x(pos.x))).err();
+            }
+        }
+        None
+    };
+    let mut first_error = error;
+    for (i, change) in s.harmony.keys.iter().enumerate() {
+        let old = change.beat;
+        let key = change.key;
+        if let Some(e) = draw_change(
+            ui,
+            old,
+            row.top() + 5.0,
+            format!("Key · {key}"),
+            VIOLET,
+            ui.id().with(("harmony-key", i)),
+            &mut |beat| {
+                studio::edit_harmony(st, "Move key", |h| {
+                    if beat != old {
+                        h.remove(old, crate::harmony::What::Key)?;
+                    }
+                    h.set_key(beat, key)
+                })
+            },
+        ) {
+            first_error.get_or_insert(e);
+        }
+    }
+    for (i, change) in s.harmony.chords.iter().enumerate() {
+        let old = change.beat;
+        let chord = change.chord;
+        if let Some(e) = draw_change(
+            ui,
+            old,
+            row.top() + 29.0,
+            chord.map_or_else(|| "N.C.".to_string(), |c| c.to_string()),
+            TEAL,
+            ui.id().with(("harmony-chord", i)),
+            &mut |beat| {
+                studio::edit_harmony(st, "Move chord", |h| {
+                    if beat != old {
+                        h.remove(old, crate::harmony::What::Chord)?;
+                    }
+                    h.set_chord(beat, chord)
+                })
+            },
+        ) {
+            first_error.get_or_insert(e);
+        }
+    }
+    first_error
 }

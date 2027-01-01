@@ -82,6 +82,8 @@ struct ExprStrip {
     /// Pitch snaps (to semitones, or `scale`'s degrees); Alt bypasses.
     free: bool,
     scale: Option<Scale>,
+    /// Use the key holding at the selected note's song position.
+    song_scale: bool,
     /// The note being edited, by start and key (indices change when the
     /// studio tidies the notes after a commit).
     focus: Option<(f64, u8)>,
@@ -287,10 +289,45 @@ impl PianoRoll {
         // Rows, keys and the grid.
         let p = p.with_clip_rect(body);
         p.rect_filled(grid, 0.0, GROUND);
+        let mut harmony_edges = vec![skip, skip + span];
+        harmony_edges.extend(
+            s.harmony
+                .keys
+                .iter()
+                .map(|k| k.beat - clip.start)
+                .chain(s.harmony.chords.iter().map(|c| c.beat - clip.start))
+                .filter(|beat| *beat > skip && *beat < skip + span),
+        );
+        harmony_edges.sort_by(f64::total_cmp);
+        harmony_edges.dedup_by(|a, b| *a == *b);
+        let harmony_segments: Vec<_> = harmony_edges
+            .windows(2)
+            .map(|edge| {
+                let context = s.harmony.context(clip.start + edge[0]);
+                (
+                    x_of(edge[0]),
+                    x_of(edge[1]),
+                    context.scale().bits(),
+                    context.chord_tones().bits(),
+                )
+            })
+            .collect();
         let first = key_at(body.bottom() - 1.0);
         for key in first..=(top as u8).min(127) {
             let y = y_of(key);
             let row = Rect::from_min_size(pos2(grid.left(), y), Vec2::new(grid.width(), ROW));
+            for &(x0, x1, scale_bits, chord_bits) in &harmony_segments {
+                let shade = if chord_bits & (1 << (key % 12)) != 0 {
+                    Some(AMBER.gamma_multiply(0.12))
+                } else if scale_bits & (1 << (key % 12)) != 0 {
+                    Some(TEAL.gamma_multiply(0.06))
+                } else {
+                    None
+                };
+                if let Some(shade) = shade {
+                    p.rect_filled(Rect::from_x_y_ranges(x0..=x1, row.y_range()), 0.0, shade);
+                }
+            }
             if black(key) {
                 p.rect_filled(row, 0.0, PANEL.gamma_multiply(0.7));
             }
@@ -505,7 +542,7 @@ impl PianoRoll {
             pos2(keys.right(), body.bottom()),
         );
         if let Some(i) = focus {
-            self.expression(ui, strip, st, clip, &notes, i, (&x_of, &beat_at), col);
+            self.expression(ui, strip, st, clip, s, &notes, i, (&x_of, &beat_at), col);
         }
         self.velocities(ui, lane, st, clip, &notes, &x_of, col);
         (fired, None)
@@ -520,12 +557,19 @@ impl PianoRoll {
         strip: Rect,
         st: &Shared,
         clip: &Clip,
+        s: &Snapshot,
         notes: &SharedVec<Note>,
         i: usize,
         (x_of, beat_at): (&dyn Fn(f64) -> f32, &dyn Fn(f32) -> f64),
         col: egui::Color32,
     ) {
         let n = &notes[i];
+        if self.expr.song_scale {
+            self.expr.scale = s
+                .harmony
+                .key_at(clip.start + n.beat)
+                .map(|key| Scale::from_bits(key.tonic.pitch().value(), key.scale().bits()));
+        }
         let kind = *self.expr.kind.get_or_insert(NoteExprKind::Pitch);
         let p = ui
             .painter()
@@ -576,12 +620,16 @@ impl PianoRoll {
                 (true, _) => "Snap off".to_string(),
                 (false, None) => "Snap: semitones".to_string(),
                 (false, Some(s)) => {
-                    let minor = s == Scale::minor(s.root);
-                    format!(
-                        "Snap: {} {}",
-                        NAMES[usize::from(s.root)],
-                        if minor { "minor" } else { "major" }
-                    )
+                    if self.expr.song_scale {
+                        "Snap: song key".to_string()
+                    } else {
+                        let minor = s == Scale::minor(s.root);
+                        format!(
+                            "Snap: {} {}",
+                            NAMES[usize::from(s.root)],
+                            if minor { "minor" } else { "major" }
+                        )
+                    }
                 }
             };
             egui::ComboBox::from_id_source(("expr-snap", clip.id))
@@ -590,12 +638,14 @@ impl PianoRoll {
                 .show_ui(&mut c, |ui| {
                     if ui.selectable_label(self.expr.free, "Off").clicked() {
                         self.expr.free = true;
+                        self.expr.song_scale = false;
                     }
                     if ui
                         .selectable_label(!self.expr.free && self.expr.scale.is_none(), "Semitones")
                         .clicked()
                     {
                         (self.expr.free, self.expr.scale) = (false, None);
+                        self.expr.song_scale = false;
                     }
                     for root in 0..12u8 {
                         for (scale, name) in
@@ -610,7 +660,22 @@ impl PianoRoll {
                                 .clicked()
                             {
                                 (self.expr.free, self.expr.scale) = (false, Some(scale));
+                                self.expr.song_scale = false;
                             }
+                        }
+                    }
+                    if let Some(key) = s.harmony.key_at(clip.start + n.beat) {
+                        let scale = Scale::from_bits(key.tonic.pitch().value(), key.scale().bits());
+                        if ui
+                            .selectable_label(
+                                !self.expr.free && self.expr.song_scale,
+                                format!("Song: {key}"),
+                            )
+                            .clicked()
+                        {
+                            self.expr.free = false;
+                            self.expr.song_scale = true;
+                            self.expr.scale = Some(scale);
                         }
                     }
                 });
