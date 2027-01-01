@@ -1,7 +1,7 @@
 //! Everything one [`Processor::process`](super::Processor::process) call
 //! carries besides its audio.
 
-use stave_core::Event;
+use stave_core::{Event, HarmonyContext};
 
 use super::{Expression, ParamChange, TaskPool, TransportInfo};
 
@@ -25,6 +25,8 @@ pub struct Block<'a> {
     pub expression: &'a [Expression],
     pub pool: Option<&'a dyn TaskPool>,
     pub transport: Option<&'a TransportInfo>,
+    /// Song key and chord at this block's first frame, when present.
+    pub harmony: Option<HarmonyContext>,
 }
 
 impl<'a> Block<'a> {
@@ -36,6 +38,7 @@ impl<'a> Block<'a> {
             expression: &[],
             pool: None,
             transport: None,
+            harmony: None,
         }
     }
 
@@ -59,6 +62,11 @@ impl<'a> Block<'a> {
             ..self
         }
     }
+
+    /// The same block with the host's fixed-size harmony context.
+    pub fn with_harmony(self, harmony: Option<HarmonyContext>) -> Self {
+        Self { harmony, ..self }
+    }
 }
 
 impl std::fmt::Debug for Block<'_> {
@@ -69,6 +77,7 @@ impl std::fmt::Debug for Block<'_> {
             .field("expression", &self.expression)
             .field("pool", &self.pool.is_some())
             .field("transport", &self.transport)
+            .field("harmony", &self.harmony)
             .finish()
     }
 }

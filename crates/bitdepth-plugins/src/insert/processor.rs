@@ -262,7 +262,8 @@ impl Processor for InsertProcessor {
             )
             .with_expression(self.expression.window(start, end))
             .with_pool(&pool)
-            .with_transport(&info);
+            .with_transport(&info)
+            .with_harmony(cx.harmony);
             let plugin = &mut self.plugin;
             let outputs = plugin.layout().outputs;
             self.channels
@@ -355,6 +356,7 @@ mod tests {
             frames: 64,
             events,
             transport: bitdepth_engine::Transport::default(),
+            harmony: None,
             pool: &bitdepth_engine::InlinePool,
         };
         p.process(&mut cx);

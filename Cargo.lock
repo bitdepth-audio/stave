@@ -510,6 +510,7 @@ dependencies = [
  "crossbeam-utils",
  "libc",
  "stave-alloc-count",
+ "stave-harmony",
  "stave-simd 0.5.0",
  "stave-wav",
  "web-time",

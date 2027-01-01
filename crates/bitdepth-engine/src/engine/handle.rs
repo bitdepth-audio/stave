@@ -12,6 +12,7 @@ use crate::{
     compile, CompileEnv, CompileError, CompileReport, Event, GraphDesc, Layout, NodeId,
     UtilHistogram, UtilStats,
 };
+use stave_harmony::HarmonyContext;
 
 /// Why a graph was not submitted. The running schedule is unaffected.
 #[derive(Debug, PartialEq, Eq)]
@@ -112,6 +113,17 @@ impl EngineHandle {
     /// Queue a transport change. False if the ring is full.
     pub fn transport(&mut self, cmd: TransportCommand) -> bool {
         self.tx.push(Command::Transport(cmd)).is_ok()
+    }
+
+    /// Replace the song's frame-sorted harmony lane. Entries are absolute
+    /// sample positions and must be sorted ascending; the audio side cuts
+    /// blocks at each change and reclaims the previous lane on its collector.
+    /// False means the lane was unsorted or the command ring was full.
+    pub fn harmony(&mut self, events: Box<[(u64, HarmonyContext)]>) -> bool {
+        if events.windows(2).any(|pair| pair[0].0 > pair[1].0) {
+            return false;
+        }
+        self.tx.push(Command::Harmony(events)).is_ok()
     }
 
     /// The transport position, in samples, after the audio side's last

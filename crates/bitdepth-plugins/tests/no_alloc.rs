@@ -133,6 +133,7 @@ fn block_in_place(
         frames: BLOCK,
         events,
         transport,
+        harmony: None,
         pool: &bitdepth_engine::InlinePool,
     };
     p.process(&mut cx);

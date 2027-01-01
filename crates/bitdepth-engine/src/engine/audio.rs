@@ -8,7 +8,7 @@ use std::time::Instant;
 #[cfg(target_arch = "wasm32")]
 use web_time::Instant;
 
-use super::collector::Collector;
+use super::collector::{Collector, Retired};
 use super::command::Command;
 use super::compile_env::SharedEnv;
 use super::{EngineConfig, ExecMode, Fault, FaultCell};
@@ -17,6 +17,7 @@ use crate::ftz::FlushToZero;
 use crate::ring::{Consumer, Producer};
 use crate::schedule::Scratch;
 use crate::{simd, Schedule, Transport, UtilHistogram};
+use stave_harmony::HarmonyContext;
 
 /// The worker pool, when running in parallel mode.
 pub(super) struct Pool {
@@ -33,7 +34,8 @@ pub struct AudioEngine {
     pub(super) sample_rate: f64,
     pub(super) max_block: usize,
     pub(super) commands: Consumer<Command>,
-    pub(super) retire: Producer<Box<Schedule>>,
+    pub(super) retire: Producer<Retired>,
+    pub(super) harmony: Box<[(u64, HarmonyContext)]>,
     pub(super) current: Option<Box<Schedule>>,
     pub(super) pool: Option<Pool>,
     pub(super) scratch: Scratch,
@@ -53,8 +55,8 @@ impl AudioEngine {
     pub(super) fn new(
         cfg: &EngineConfig,
         commands: Consumer<Command>,
-        retire: Producer<Box<Schedule>>,
-        retired: Consumer<Box<Schedule>>,
+        retire: Producer<Retired>,
+        retired: Consumer<Retired>,
         stats: Arc<UtilHistogram>,
         compile_env: Arc<SharedEnv>,
         position: Arc<AtomicU64>,
@@ -77,6 +79,7 @@ impl AudioEngine {
             max_block: cfg.max_block,
             commands,
             retire,
+            harmony: Box::default(),
             current: None,
             pool,
             scratch: Scratch::new(cfg.max_channels),
@@ -180,6 +183,7 @@ impl AudioEngine {
             *s.block.ptr() = crate::schedule::BlockInfo {
                 frames: n,
                 transport: self.transport,
+                harmony: self.harmony_at(self.transport.position),
             };
             let mut finite = true;
             for (k, &b) in s.input_bufs.iter().enumerate() {

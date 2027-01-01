@@ -450,6 +450,7 @@ mod control_tests {
                 frames: 64,
                 events: &[],
                 transport: Transport::default(),
+                harmony: None,
                 pool: &InlinePool,
             });
         }
@@ -466,6 +467,7 @@ mod control_tests {
             frames: input.len(),
             events: &[],
             transport: Transport::default(),
+            harmony: None,
             pool: &InlinePool,
         });
         l.iter().chain(&r).map(|x| x.to_bits()).collect()

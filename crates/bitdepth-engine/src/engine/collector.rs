@@ -7,6 +7,13 @@ use std::time::Duration;
 
 use crate::ring::Consumer;
 use crate::Schedule;
+use stave_harmony::HarmonyContext;
+
+/// Owned buffers that must be reclaimed away from the audio thread.
+pub(crate) enum Retired {
+    Schedule { _schedule: Box<Schedule> },
+    Harmony { _lane: Box<[(u64, HarmonyContext)]> },
+}
 
 /// How often the collector looks for retired schedules (reclaimed off the
 /// audio thread; `Drop` unparks it immediately on shutdown).
@@ -24,7 +31,7 @@ pub(crate) struct Collector {
 
 #[cfg(not(target_arch = "wasm32"))]
 impl Collector {
-    pub(crate) fn spawn(mut rx: Consumer<Box<Schedule>>) -> Self {
+    pub(crate) fn spawn(mut rx: Consumer<Retired>) -> Self {
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
         let started = Arc::new(AtomicBool::new(false));
@@ -34,8 +41,8 @@ impl Collector {
             .spawn(move || {
                 up.store(true, Ordering::Release);
                 loop {
-                    while let Some(s) = rx.pop() {
-                        drop(s);
+                    while let Some(retired) = rx.pop() {
+                        drop(retired);
                     }
                     if flag.load(Ordering::Acquire) && rx.is_empty() {
                         return;
@@ -73,12 +80,12 @@ impl Drop for Collector {
 
 #[cfg(target_arch = "wasm32")]
 pub(crate) struct Collector {
-    rx: Consumer<Box<Schedule>>,
+    rx: Consumer<Retired>,
 }
 
 #[cfg(target_arch = "wasm32")]
 impl Collector {
-    pub(crate) fn spawn(rx: Consumer<Box<Schedule>>) -> Self {
+    pub(crate) fn spawn(rx: Consumer<Retired>) -> Self {
         Self { rx }
     }
     pub(crate) fn started(&self) -> bool {
@@ -89,8 +96,8 @@ impl Collector {
 #[cfg(target_arch = "wasm32")]
 impl Drop for Collector {
     fn drop(&mut self) {
-        while let Some(s) = self.rx.pop() {
-            drop(s);
+        while let Some(retired) = self.rx.pop() {
+            drop(retired);
         }
     }
 }

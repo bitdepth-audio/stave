@@ -27,12 +27,14 @@ pub(crate) use slot::{DelaySlot, NodeSlot};
 pub(crate) use step::{BufList, Cluster, Step};
 
 use crate::{NodeId, Transport};
+use stave_harmony::HarmonyContext;
 
 /// Per-block values worker 0 writes before publishing a block.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct BlockInfo {
     pub frames: usize,
     pub transport: Transport,
+    pub harmony: Option<HarmonyContext>,
 }
 
 /// A compiled graph ready to run: clusters of steps over a buffer arena.

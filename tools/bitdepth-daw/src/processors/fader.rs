@@ -216,6 +216,7 @@ mod tests {
             frames: 64,
             events,
             transport: Transport::default(),
+            harmony: None,
             pool: &InlinePool,
         };
         f.process(&mut cx);
@@ -270,6 +271,7 @@ mod tests {
             frames: n,
             events,
             transport,
+            harmony: None,
             pool: &InlinePool,
         });
         l.iter().chain(&r).map(|x| x.to_bits()).collect()

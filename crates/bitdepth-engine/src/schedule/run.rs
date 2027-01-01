@@ -334,6 +334,7 @@ unsafe fn node(
             frames,
             events: &ns.events[..due],
             transport: info.transport,
+            harmony: info.harmony,
             pool,
         };
         processor.process(&mut cx);

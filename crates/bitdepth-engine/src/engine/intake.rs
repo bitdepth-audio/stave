@@ -1,5 +1,6 @@
 //! Block-boundary intake: draining commands and swapping schedules.
 
+use super::collector::Retired;
 use super::command::{Command, TransportCommand};
 use super::AudioEngine;
 use crate::{Event, EventKind, Fault, NodeId, Schedule};
@@ -25,6 +26,13 @@ impl AudioEngine {
                     },
                 ),
                 Command::Transport(t) => self.apply_transport(t),
+                Command::Harmony(harmony) => {
+                    let old = std::mem::replace(&mut self.harmony, harmony);
+                    if let Err(old) = self.retire.push(Retired::Harmony { _lane: old }) {
+                        // Intake checked capacity before removing this command.
+                        std::mem::forget(old);
+                    }
+                }
             }
         }
         if std::mem::take(&mut self.notes_off) {
@@ -64,7 +72,7 @@ impl AudioEngine {
             }
             self.fault.put(faulted.map(Fault::Node));
         }
-        if let Err(old) = self.retire.push(old) {
+        if let Err(old) = self.retire.push(Retired::Schedule { _schedule: old }) {
             // Unreachable: intake checks for room first. Leak rather than
             // free on the audio thread.
             std::mem::forget(old);

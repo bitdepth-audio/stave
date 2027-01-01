@@ -30,6 +30,7 @@ mod ftz;
 mod hardware;
 mod hardware_host;
 mod hardware_host_realtime;
+mod harmony;
 mod idle;
 mod no_alloc;
 mod non_finite;

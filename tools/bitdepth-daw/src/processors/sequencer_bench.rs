@@ -96,6 +96,7 @@ fn run(playing: bool) -> f64 {
                     position: (b * BLOCK) as u64,
                     ..Transport::default()
                 },
+                harmony: None,
                 pool: &pool,
             };
             s.process(&mut cx);

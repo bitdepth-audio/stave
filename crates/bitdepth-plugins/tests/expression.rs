@@ -46,6 +46,7 @@ fn run(p: &mut InsertProcessor, blocks: usize, events: impl Fn(usize) -> Vec<Eve
             frames: BLOCK,
             events: &ev,
             transport: Transport::default(),
+            harmony: None,
             pool: &InlinePool,
         };
         p.process(&mut cx);

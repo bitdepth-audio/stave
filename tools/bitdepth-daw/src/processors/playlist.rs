@@ -139,6 +139,7 @@ mod tests {
                 tempo: 120.0,
                 loop_region: None,
             },
+            harmony: None,
             pool: &InlinePool,
         };
         p.process(&mut cx);

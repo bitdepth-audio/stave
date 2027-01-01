@@ -1,6 +1,7 @@
 //! The real-time processor contract and the context it runs in.
 
 use crate::{Event, TaskPool, Transport};
+use stave_harmony::HarmonyContext;
 
 /// Everything a processor sees for one block.
 pub struct ProcessContext<'a> {
@@ -14,6 +15,8 @@ pub struct ProcessContext<'a> {
     pub events: &'a [Event],
     /// Transport at the block's first frame.
     pub transport: Transport,
+    /// Key and chord at the block's first frame, when a harmony lane is set.
+    pub harmony: Option<HarmonyContext>,
     /// Pool for fanning work out; the calling worker participates.
     pub pool: &'a dyn TaskPool,
 }

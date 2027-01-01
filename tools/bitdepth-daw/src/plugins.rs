@@ -698,6 +698,7 @@ mod tests {
                 frames: BLOCK,
                 events: &[],
                 transport,
+                harmony: None,
                 pool: &InlinePool,
             };
             seq.process(&mut cx);

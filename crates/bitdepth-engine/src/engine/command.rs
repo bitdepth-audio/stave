@@ -1,6 +1,7 @@
 //! Messages from the UI-side handle to the audio side.
 
 use crate::{Event, NodeId, Schedule};
+use stave_harmony::HarmonyContext;
 
 /// Transport changes, applied at the next block boundary.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -24,6 +25,11 @@ pub enum TransportCommand {
 /// One UI → audio message.
 pub(crate) enum Command {
     Schedule(Box<Schedule>),
-    Event { node: NodeId, event: Event },
+    Event {
+        node: NodeId,
+        event: Event,
+    },
     Transport(TransportCommand),
+    /// Replace the timeline's frame-sorted harmony lane.
+    Harmony(Box<[(u64, HarmonyContext)]>),
 }

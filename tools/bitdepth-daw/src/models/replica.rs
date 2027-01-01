@@ -322,6 +322,7 @@ mod tests {
                     frames: BLOCK,
                     events: &[],
                     transport: Transport::default(),
+                    harmony: None,
                     pool: &InlinePool,
                 };
                 p.process(&mut cx);

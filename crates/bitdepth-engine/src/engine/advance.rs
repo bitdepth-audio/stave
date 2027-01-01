@@ -4,12 +4,34 @@ use std::sync::atomic::Ordering;
 
 use super::AudioEngine;
 use crate::{Event, EventKind};
+use stave_harmony::HarmonyContext;
 
 impl AudioEngine {
     /// The length of the next block of at most `frames` frames: cut at the
     /// loop end so no block crosses it.
     pub(super) fn next_block(&self, frames: usize) -> usize {
-        self.transport.until_wrap(frames)
+        let mut next = self.transport.until_wrap(frames);
+        if self.transport.playing {
+            let position = self.transport.position;
+            let i = self
+                .harmony
+                .partition_point(|(frame, _)| *frame <= position);
+            if let Some((frame, _)) = self.harmony.get(i) {
+                if *frame > position {
+                    next = next.min(usize::try_from(*frame - position).unwrap_or(usize::MAX));
+                }
+            }
+        }
+        next
+    }
+
+    /// Harmony active at an absolute timeline frame. The binary search is
+    /// outside processor work and costs no allocation or synchronization.
+    pub(super) fn harmony_at(&self, position: u64) -> Option<HarmonyContext> {
+        let i = self
+            .harmony
+            .partition_point(|(frame, _)| *frame <= position);
+        i.checked_sub(1).map(|i| self.harmony[i].1)
     }
 
     /// Move the transport past a block of `n` frames (from `next_block`).

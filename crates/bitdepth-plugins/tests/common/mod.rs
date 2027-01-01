@@ -58,6 +58,7 @@ pub fn block(
         frames: BLOCK,
         events,
         transport,
+        harmony: None,
         pool: &InlinePool,
     };
     p.process(&mut cx);

@@ -5,7 +5,7 @@ use crate::common::{Latent, Noise, OnePole};
 use assert_no_alloc::assert_no_alloc;
 use bitdepth_engine::{
     AudioEngine, Engine, EngineConfig, EngineHandle, Event, EventKind, ExecMode, Gain, GraphDesc,
-    NodeId, TransportCommand,
+    HarmonyContext, NodeId, TransportCommand,
 };
 
 fn graph(first: bool) -> GraphDesc {
@@ -47,6 +47,8 @@ fn run(exec: ExecMode) {
 
     // A swap (compiled outside the guard) adopted inside it.
     h.submit(graph(false)).unwrap();
+    let harmony = HarmonyContext::default();
+    assert!(h.harmony(vec![(0, harmony), (4_800, harmony)].into_boxed_slice()));
     h.transport(TransportCommand::Play);
     h.transport(TransportCommand::Locate(4800));
     h.send_event(

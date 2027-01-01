@@ -66,5 +66,6 @@ pub use processors::{
 };
 pub use schedule::Schedule;
 pub use stats::{PeakMeter, UtilHistogram, UtilStats};
+pub use stave_harmony::HarmonyContext;
 pub use task_pool::{InlinePool, TaskPool};
 pub use transport::Transport;

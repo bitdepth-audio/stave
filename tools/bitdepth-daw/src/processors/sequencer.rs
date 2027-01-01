@@ -437,6 +437,7 @@ mod tests {
                 frames: 128,
                 events: &[],
                 transport: t,
+                harmony: None,
                 pool: &pool,
             };
             s.process(&mut cx);
@@ -688,6 +689,7 @@ mod tests {
                     position,
                     ..Transport::default()
                 },
+                harmony: None,
                 pool: &pool,
             };
             let outs_ptr = &mut cx;
