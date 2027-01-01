@@ -194,31 +194,76 @@ impl Mask {
         self.finish_with(FillRule::NonZero);
     }
 
-    /// Prefix-sum every row into coverage: the row's running sum is the
-    /// pixel's (area-weighted) winding. Nonzero clamps |winding| to one;
-    /// even-odd folds it onto a triangle wave, 0 at even windings and 1
-    /// at odd ones, so an area wound twice is a hole.
+    /// Prefix-sum every row into coverage under `rule` ([`sum_row`]).
     pub fn finish_with(&mut self, rule: FillRule) {
         self.cov.clear();
         self.cov.resize(self.w * self.h, 0.0);
         for row in 0..self.h {
-            let mut s = 0.0f32;
             let (first, last) = self.span(row);
-            for x in first..last {
-                s += self.acc[row * self.stride + x];
-                let w = s.abs();
-                self.cov[row * self.w + x] = match rule {
-                    FillRule::NonZero => w.min(1.0),
-                    FillRule::EvenOdd => {
-                        let m = w % 2.0;
-                        if m.is_nan() {
-                            1.0
-                        } else if m > 1.0 {
-                            2.0 - m
-                        } else {
-                            m
-                        }
-                    }
+            let acc = &self.acc[row * self.stride + first..row * self.stride + last];
+            let cov = &mut self.cov[row * self.w + first..row * self.w + last];
+            sum_row(acc, cov, rule);
+        }
+    }
+
+    /// Each row's coverage under `rule`, made and handed on one row at a
+    /// time: `each(y, x, cov)` gets the canvas row, the canvas column of
+    /// `cov[0]` and the coverage across the row's span. A fill uses its
+    /// coverage once, as it is made, so nothing mask-sized is written
+    /// and read back: the row stays in cache (`cov` is that one row).
+    pub fn rows(&mut self, rule: FillRule, mut each: impl FnMut(usize, usize, &[f32])) {
+        self.cov.clear();
+        self.cov.resize(self.w, 0.0);
+        for row in 0..self.h {
+            let (first, last) = self.span(row);
+            if first == last {
+                continue;
+            }
+            let acc = &self.acc[row * self.stride + first..row * self.stride + last];
+            let cov = &mut self.cov[..last - first];
+            sum_row(acc, cov, rule);
+            each(self.y0 as usize + row, self.x0 as usize + first, cov);
+        }
+    }
+
+    /// Row `row` of a finished mask as [`rows`](Self::rows) hands it on:
+    /// the canvas row, the canvas column of the first value, and the
+    /// coverage across the row's span.
+    pub fn row(&self, row: usize) -> (usize, usize, &[f32]) {
+        let (first, last) = self.span(row);
+        (
+            self.y0 as usize + row,
+            self.x0 as usize + first,
+            &self.cov[row * self.w + first..row * self.w + last],
+        )
+    }
+}
+
+/// One row's running sum of `acc` into `cov` under `rule`: the sum is
+/// the pixel's (area-weighted) winding. Nonzero clamps |winding| to one;
+/// even-odd folds it onto a triangle wave, 0 at even windings and 1 at
+/// odd ones, so an area wound twice is a hole. One loop per rule, so the
+/// rule is not decided per pixel.
+#[inline]
+fn sum_row(acc: &[f32], cov: &mut [f32], rule: FillRule) {
+    let mut s = 0.0f32;
+    match rule {
+        FillRule::NonZero => {
+            for (c, a) in cov.iter_mut().zip(acc) {
+                s += a;
+                *c = s.abs().min(1.0);
+            }
+        }
+        FillRule::EvenOdd => {
+            for (c, a) in cov.iter_mut().zip(acc) {
+                s += a;
+                let m = s.abs() % 2.0;
+                *c = if m.is_nan() {
+                    1.0
+                } else if m > 1.0 {
+                    2.0 - m
+                } else {
+                    m
                 };
             }
         }
