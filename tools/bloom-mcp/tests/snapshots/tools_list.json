@@ -91,6 +91,35 @@
       "idempotentHint": false,
       "openWorldHint": false,
       "readOnlyHint": false,
+      "title": "Import DAWproject"
+    },
+    "description": "Create a new Bloom project from a .dawproject file (the open interchange format Bitwig Studio, Studio One and others save) and open it, replacing the open project (save it first if it matters). Tracks, groups, returns and sends, the mixer, audio and MIDI clips with fades, notes, tempo and meter, volume/pan/send automation and VST3/CLAP plugins with their state are mapped; audio is copied into the project. Everything that did not map exactly is returned as report and saved as Import report.txt in the project.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "file": {
+          "description": "Absolute path of the .dawproject file.",
+          "type": "string"
+        },
+        "into": {
+          "description": "Absolute folder to create the new project in (default ~/Music/Bitdepth).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "file"
+      ],
+      "type": "object"
+    },
+    "name": "import_dawproject",
+    "title": "Import DAWproject"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
       "title": "Open project"
     },
     "description": "Open an existing Bloom project folder (one holding session.json), replacing the open project (unsaved changes are discarded).",
