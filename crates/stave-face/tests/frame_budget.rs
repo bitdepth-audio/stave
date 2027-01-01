@@ -294,13 +294,26 @@ fn steady_state_retina_spectrum_allocates_zero_mask_or_canvas_buffers_and_meets_
     // single mask or canvas buffer at this size is >= 4 MiB, so a 256 KiB
     // ceiling fails loudly if a framebuffer allocation ever comes back.
     let (mut cpu_ms, mut wall_ms) = (Vec::with_capacity(20), Vec::with_capacity(20));
+    let inject_regression = std::env::var_os("STAVE_FRAME_BUDGET_INJECT_REGRESSION").is_some();
     for step in 2..22 {
-        let t = step as f64 * (1.0 / 30.0);
+        let frame_step = if inject_regression {
+            2.0 / 30.0
+        } else {
+            1.0 / 30.0
+        };
+        let t = step as f64 * frame_step;
         tap.set(t);
         let (started, cpu) = (Instant::now(), thread_cpu_time());
         let (_allocs, bytes, dmg) = bytes_in(Threads::Calling, || {
             rt.update(&controller, 2.0, t, &mut canvas, &mut BoxText)
         });
+        // The CI comparison runs this test once with this switch to prove
+        // that a real extra live-spectrum render is visible to its ratio
+        // gate. It is never enabled in an ordinary test or application.
+        if inject_regression {
+            tap.set(t + 1.0 / 30.0);
+            rt.update(&controller, 2.0, t + 1.0 / 30.0, &mut canvas, &mut BoxText);
+        }
         cpu_ms.push((thread_cpu_time() - cpu).as_secs_f64() * 1_000.0);
         wall_ms.push(started.elapsed().as_secs_f64() * 1_000.0);
         assert!(
@@ -322,15 +335,14 @@ fn steady_state_retina_spectrum_allocates_zero_mask_or_canvas_buffers_and_meets_
         wall_ms[0],
         wall_ms[wall_ms.len() / 2]
     );
-    // Budget gate, in an optimised build (the gate's `face-budget` step):
-    // the thread's CPU time, best of the 20 frames, because what the
-    // gate's other steps do to a frame (preempting it, sharing its caches
-    // and memory) only ever adds to it, so the fastest is the closest to
-    // what the code costs. 8 ms is a quarter of a 30 Hz frame on an x86
-    // worker, where the frame measured 4.8 ms best on 2026-12-29 under
-    // load, and 22-26 ms before compositing went to integers and rect
-    // clips to cut outlines. An unoptimised test build only reports.
-    if !cfg!(debug_assertions) {
+    println!("FRAME_BUDGET_CPU_SAMPLES_MS={cpu_ms:?}");
+    println!("FRAME_BUDGET_WALL_SAMPLES_MS={wall_ms:?}");
+    // Keep the 8 ms threshold as a direct check outside report-only CI
+    // measurements. The landing gate compares serial main/main and
+    // candidate medians on the same instance; it opts into report-only so
+    // the existing timing result remains evidence while absolute machine
+    // speed no longer decides the landing.
+    if !cfg!(debug_assertions) && std::env::var_os("STAVE_FRAME_BUDGET_REPORT_ONLY").is_none() {
         let budget_ms = 8.0;
         assert!(
             best_ms <= budget_ms,
