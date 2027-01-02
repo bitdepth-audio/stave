@@ -3,8 +3,10 @@
 //! DAWproject is a ZIP archive containing `Project.xml`, optional
 //! `MetaData.xml`, and referenced media. Keep this layer independent of the
 //! window and audio engine so import and export can use it off the audio
-//! thread. [`import`] maps a document onto a Bloom session.
+//! thread. [`import`] maps a document onto a Bloom session and [`export`]
+//! a session onto a document.
 
+pub mod export;
 pub mod import;
 mod xml;
 
@@ -115,6 +117,20 @@ fn safe_entry(name: &str) -> bool {
         || name.contains('\\'))
 }
 
+/// What the window says after an import or export: `done`, and how many
+/// items did not map and where they are listed (`listed`).
+pub fn summary(
+    done: &str,
+    report: &crate::projects::import_report::ImportReport,
+    listed: &str,
+) -> String {
+    match report.items.len() {
+        0 => format!("{done}; everything mapped"),
+        1 => format!("{done}; 1 item did not map exactly (see {listed})"),
+        n => format!("{done}; {n} items did not map exactly (see {listed})"),
+    }
+}
+
 impl Document {
     /// The archive entry at `path` (as a `File path` names it).
     pub fn media(&self, path: &str) -> Option<&[u8]> {
@@ -173,6 +189,22 @@ fn validate_xml(xml: &[u8], name: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_summary_counts_what_did_not_map_and_says_where_it_is_listed() {
+        let mut report = crate::projects::import_report::ImportReport::default();
+        assert_eq!(
+            summary("Exported a.dawproject", &report, "x"),
+            "Exported a.dawproject; everything mapped"
+        );
+        report.add("one");
+        assert_eq!(
+            summary("Imported ‘A’", &report, "the report"),
+            "Imported ‘A’; 1 item did not map exactly (see the report)"
+        );
+        report.add("two");
+        assert!(summary("Imported ‘A’", &report, "r").contains("2 items"));
+    }
 
     #[test]
     fn structural_check_requires_dawproject_sections() {

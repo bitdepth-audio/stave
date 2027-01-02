@@ -59,6 +59,8 @@ commands! {
     ToggleBrowser "Browser" "cmd+alt+b";
     Export "Export Mixdown / Stems…" "cmd+shift+r";
     ExportMidi "Export MIDI…";
+    ImportDawproject "Import DAWproject…";
+    ExportDawproject "Export DAWproject…";
     BounceTrack "Bounce in Place" "cmd+b";
     FreezeTrack "Freeze Track" "cmd+shift+f";
     GroupTracks "Group Tracks" "cmd+g";

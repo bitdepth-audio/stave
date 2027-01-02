@@ -26,7 +26,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
-use bitdepth_plugins::{Format, PluginId, PluginInfo};
+use bitdepth_plugins::{Format, PluginInfo};
 
 use super::xml::{self, Element};
 use super::Document;
@@ -706,17 +706,17 @@ impl<'a> Importer<'a> {
                     self.targets
                         .insert(pid.to_string(), Target::Device { track, what });
                 }
-                // The state holds every value; without one, the listed values stand in.
-                if state.is_empty() {
-                    match (p.attr("parameterID").and_then(|v| v.parse::<u32>().ok()), normalized(p)) {
-                        (Some(index), Some(n)) => {
-                            values.insert(index, n);
-                        }
-                        _ => self.report.add(format!(
-                            "Track ‘{track_name}’: plugin ‘{name}’ parameter ‘{}’ has no value Bloom can set.",
-                            p.attr("name").unwrap_or_default()
-                        )),
+                // Listed values apply on top of the state (they are what a
+                // state can lag); without a state they are all there is.
+                match (p.attr("parameterID").and_then(|v| v.parse::<u32>().ok()), normalized(p)) {
+                    (Some(index), Some(n)) => {
+                        values.insert(index, n);
                     }
+                    _ if state.is_empty() => self.report.add(format!(
+                        "Track ‘{track_name}’: plugin ‘{name}’ parameter ‘{}’ has no value Bloom can set.",
+                        p.attr("name").unwrap_or_default()
+                    )),
+                    _ => {}
                 }
             }
         }
@@ -770,7 +770,7 @@ impl<'a> Importer<'a> {
         let by_class = class.and_then(|class| {
             self.catalog
                 .iter()
-                .find(|info| matches!(&info.id, PluginId::Vst3Class(_, c) if c.0 == class))
+                .find(|info| bitdepth_plugins::vst3_class(&info.id).is_some_and(|c| c.0 == class))
         });
         by_class.or_else(|| {
             self.catalog.iter().find(|info| {
@@ -2191,7 +2191,10 @@ mod tests {
 
     fn catalog() -> Vec<PluginInfo> {
         vec![PluginInfo {
-            id: PluginId::Vst3Class("/VST3/Drums.vst3".into(), CLASS.parse().unwrap()),
+            id: bitdepth_plugins::PluginId::Vst3Class(
+                "/VST3/Drums.vst3".into(),
+                CLASS.parse().unwrap(),
+            ),
             name: "Drums Pro".into(),
             vendor: "Example".into(),
             format: Format::Vst3,
@@ -2239,7 +2242,11 @@ mod tests {
         assert_eq!(drum.plugin, format!("/VST3/Drums.vst3#{CLASS}"));
         assert_eq!((drum.name.as_str(), drum.bypass), ("Drums Pro", true));
         assert_eq!(drum.state.as_slice(), b"component");
-        assert!(drum.values.is_empty(), "the state holds the values");
+        assert_eq!(
+            drum.values.get(&7),
+            Some(&0.3),
+            "listed values apply over the state"
+        );
         assert_eq!(lost.plugin, "dawproject:clap:com.example.lost");
         assert_eq!(lost.state.as_slice(), b"clap state");
         let mut ids: Vec<u32> = s
