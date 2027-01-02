@@ -19,6 +19,7 @@ stave-ara-sys.workspace = true
 stave-au-sys.workspace = true
 stave-telemetry.workspace = true
 stave-core.workspace = true
+stave-preset = { path = "../stave-preset" }
 crossbeam-queue = "0.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -32,6 +33,7 @@ clack-extensions = { git = "https://github.com/prokopyl/clack", rev = "3f9b32dc4
     "log",
     "note-ports",
     "params",
+    "preset-discovery",
     "state",
     "tail",
     "thread-check",

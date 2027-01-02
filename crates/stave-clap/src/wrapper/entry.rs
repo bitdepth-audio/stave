@@ -20,8 +20,17 @@ pub unsafe extern "C" fn entry_get_factory<P: ClapExport>(
     // SAFETY: clap.h: null or a nul-terminated id.
     let requested = unsafe { in_text(factory_id, "factory_id") };
     ffi_entry::<P, _>(ptr::null, || {
-        if requested.is_ok_and(|id| id == sys::CLAP_PLUGIN_FACTORY_ID) {
+        if requested
+            .as_ref()
+            .is_ok_and(|id| *id == sys::CLAP_PLUGIN_FACTORY_ID)
+        {
             factory::<P>() as *const sys::ClapPluginFactory as *const c_void
+        } else if requested.as_ref().is_ok_and(|id| {
+            *id == sys::CLAP_PRESET_DISCOVERY_FACTORY_ID
+                || *id == sys::CLAP_PRESET_DISCOVERY_FACTORY_ID_COMPAT
+        }) {
+            preset_discovery_factory::<P>() as *const sys::ClapPresetDiscoveryFactory
+                as *const c_void
         } else {
             ptr::null()
         }
@@ -135,6 +144,9 @@ unsafe fn create_plugin<P: ClapExport>(host: *const sys::ClapHost) -> *const sys
         state_vtable: sys::ClapPluginState {
             save: Some(state_save::<P>),
             load: Some(state_load::<P>),
+        },
+        preset_load_vtable: sys::ClapPluginPresetLoad {
+            from_location: Some(preset_load::<P>),
         },
         tail_vtable: sys::ClapPluginTail {
             get: Some(tail_get::<P>),

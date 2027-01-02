@@ -5,7 +5,10 @@
 #   VST3        → /Library/Audio/Plug-Ins/VST3         audio.bitdepth.plugins.vst3
 #   CLAP        → /Library/Audio/Plug-Ins/CLAP         audio.bitdepth.plugins.clap
 #   Audio Unit  → /Library/Audio/Plug-Ins/Components   audio.bitdepth.plugins.au
+#   Presets     → /Library/Audio/Presets               audio.bitdepth.plugins.presets
 #
+# (the factory presets as .vstpreset files, <Vendor>/<Plugin>/, where
+# VST3 hosts and the plugins' CLAP preset discovery look),
 # plus, always, "Uninstall Bitdepth Plugins.command" and Uninstall.txt in
 # /Library/Application Support/Bitdepth Plugins (audio.bitdepth.plugins.support).
 # The bundles must already be signed (and stapled) by mac-ship.sh; this
@@ -16,7 +19,8 @@
 #
 #   scripts/ship/plugins-pkg.sh <plugins dir> <out.pkg> [--only Bitdepth<Name>]... [--dry-run]
 #
-# <plugins dir> is bitdepth-plugins.sh's output: VST3/, CLAP/, Components/.
+# <plugins dir> is bitdepth-plugins.sh's output: VST3/, CLAP/, Components/,
+# Presets/.
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 (( $# >= 2 )) || { echo "usage: $0 <plugins dir> <out.pkg> [--only Bitdepth<Name>]... [--dry-run]" >&2; exit 2; }
@@ -59,6 +63,8 @@ formats on the next screen (Customize):
   VST3        /Library/Audio/Plug-Ins/VST3
   CLAP        /Library/Audio/Plug-Ins/CLAP
   Audio Unit  /Library/Audio/Plug-Ins/Components
+  Presets     /Library/Audio/Presets (the factory presets, for your
+              DAW's preset browser)
 
 Restart your DAW (or rescan its plugins) to see them. Requires macOS 11
 or later on Apple Silicon.
@@ -67,15 +73,25 @@ To uninstall, double-click
 
   /Library/Application Support/Bitdepth Plugins/Uninstall Bitdepth Plugins.command
 
-It removes only the plugins this installer put there and forgets its
-receipts. By hand, the same thing is:
+It removes only the plugins and presets this installer put there and
+forgets its receipts. By hand, the same thing is:
 
   sudo rm -rf /Library/Audio/Plug-Ins/VST3/Bitdepth*.vst3 \\
               /Library/Audio/Plug-Ins/CLAP/Bitdepth*.clap \\
               /Library/Audio/Plug-Ins/Components/Bitdepth*.component \\
+              "/Library/Audio/Presets/Bitdepth Audio" \\
               "/Library/Application Support/Bitdepth Plugins"
-  for f in vst3 clap au support; do sudo pkgutil --forget audio.bitdepth.plugins.\$f; done
+  for f in vst3 clap au presets support; do sudo pkgutil --forget audio.bitdepth.plugins.\$f; done
 TXT
+}
+
+# A choice's line on the Customize screen.
+describe() {
+  if [[ $1 == presets ]]; then
+    echo "The factory presets, in /Library/Audio/Presets, for your DAW's preset browser."
+  else
+    echo "The plugins as $2, in /Library/Audio/Plug-Ins/$3."
+  fi
 }
 
 # The installer's distribution: a choice per format, all selected, and
@@ -103,7 +119,7 @@ XML
     title=${c#* }
     title=${title% *}
     cat <<XML
-  <choice id="$id" title="$title" description="The plugins as $title, in /Library/Audio/Plug-Ins/$folder.">
+  <choice id="$id" title="$title" description="$(describe "$id" "$title" "$folder")">
     <pkg-ref id="audio.bitdepth.plugins.$id"/>
   </choice>
   <pkg-ref id="audio.bitdepth.plugins.$id" version="$VERSION">$id.pkg</pkg-ref>
@@ -150,6 +166,25 @@ plistlib.dump(items, open(p, "wb"))' "$STAGE/$id.plist"
     --identifier "audio.bitdepth.plugins.$id" --version "$VERSION" "$STAGE/components/$id.pkg"
   choices+=("$id ${title//_/ } $folder")
 done
+
+# The presets of the plugins that went in: Presets/<bundle>/ holds each
+# one's <Vendor>/<Plugin>/ folders, merged into one root.
+root="$STAGE/root-presets"
+run mkdir -p "$root"
+count=0
+for d in "$SRC/Presets"/*/; do
+  [[ -d $d ]] || continue
+  wanted "$(basename "$d")" || continue
+  run ditto "$d" "$root"
+  count=$((count + 1))
+done
+if (( count )); then
+  run pkgbuild --root "$root" --install-location /Library/Audio/Presets \
+    --identifier audio.bitdepth.plugins.presets --version "$VERSION" "$STAGE/components/presets.pkg"
+  choices+=("presets Presets Presets")
+elif (( ! DRY_RUN )); then
+  echo "note: no presets in $SRC/Presets: no Presets choice" >&2
+fi
 (( ${#choices[@]} )) || { echo "nothing to package in $SRC" >&2; exit 1; }
 
 support="$STAGE/root-support"

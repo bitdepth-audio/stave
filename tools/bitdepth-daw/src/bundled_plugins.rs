@@ -7,7 +7,13 @@
 //! build replaced (Develop's Rebuild & reload) is left alone. Without a
 //! shipped `Plugins` folder (a development build) there is nothing to
 //! install.
+//!
+//! Their factory presets (`Plugins/Presets/<bundle>/<Vendor>/<Plugin>/`,
+//! `.vstpreset` files) go into the user's VST3 preset folder, where VST3
+//! hosts and the plugins' CLAP preset discovery look. A preset already
+//! there is never replaced: it may be one the person saved over it.
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 #[cfg(target_os = "macos")]
@@ -63,6 +69,63 @@ pub fn install() -> Result<usize, String> {
     }
     Ok(copied)
 }
+
+/// Install the shipped factory presets into the user's VST3 preset
+/// folder; returns how many files were copied.
+pub fn install_presets() -> Result<usize, String> {
+    let Some(src) = bundled() else { return Ok(0) };
+    let src = src.join("Presets");
+    if !src.is_dir() {
+        return Ok(0);
+    }
+    let root = user_preset_root(|v| std::env::var_os(v)).ok_or("no home folder")?;
+    copy_presets(&src, &root).map_err(|e| format!("{}: {e}", root.display()))
+}
+
+/// The user's VST3 preset folder: `~/Library/Audio/Presets` (macOS),
+/// `Documents/VST3 Presets` (Windows), `~/.vst3/presets` (Linux), as
+/// stave-clap's preset discovery reads it.
+pub fn user_preset_root(var: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    if cfg!(target_os = "macos") {
+        Some(PathBuf::from(var("HOME")?).join("Library/Audio/Presets"))
+    } else if cfg!(windows) {
+        Some(PathBuf::from(var("USERPROFILE")?).join("Documents/VST3 Presets"))
+    } else {
+        Some(PathBuf::from(var("HOME")?).join(".vst3/presets"))
+    }
+}
+
+/// Each `<bundle>/<Vendor>/<Plugin>/<Preset>.vstpreset` under `src` to
+/// `<root>/<Vendor>/<Plugin>/<Preset>.vstpreset`, unless a file is there
+/// already; returns how many were copied.
+pub fn copy_presets(src: &Path, root: &Path) -> std::io::Result<usize> {
+    let mut copied = 0;
+    for bundle in std::fs::read_dir(src)?.flatten() {
+        if bundle.path().is_dir() {
+            copied += copy_missing(&bundle.path(), root)?;
+        }
+    }
+    Ok(copied)
+}
+
+fn copy_missing(from: &Path, to: &Path) -> std::io::Result<usize> {
+    let mut copied = 0;
+    for entry in std::fs::read_dir(from)?.flatten() {
+        let (path, dest) = (entry.path(), to.join(entry.file_name()));
+        if path.is_dir() {
+            copied += copy_missing(&path, &dest)?;
+        } else if path.extension().is_some_and(|e| e == "vstpreset") && !dest.exists() {
+            std::fs::create_dir_all(to)?;
+            std::fs::copy(&path, &dest)?;
+            copied += 1;
+        }
+    }
+    Ok(copied)
+}
+
+#[cfg(test)]
+#[path = "bundled_plugins_test.rs"]
+mod bundled_plugins_test;
 
 #[cfg(target_os = "macos")]
 mod mac {

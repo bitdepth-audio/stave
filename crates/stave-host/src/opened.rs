@@ -135,6 +135,24 @@ impl Opened {
             Self::Stage(m) => format!("{}{}", stages::PREFIX, m.name()),
         }
     }
+
+    /// The vendor a host files the plugin's presets under: the VST3
+    /// class's (else its factory's), the CLAP descriptor's.
+    pub fn vendor(&self) -> String {
+        match self {
+            Self::Plugin(p) => {
+                let info = p.info();
+                match (&info.class.vendor, &info.factory_vendor) {
+                    (class, Some(factory)) if class.is_empty() => factory.clone(),
+                    (class, _) => class.clone(),
+                }
+            }
+            Self::Clap(c) => c.info().vendor.clone(),
+            #[cfg(target_os = "macos")]
+            Self::AudioUnit(_) => String::new(),
+            Self::Stage(_) => String::new(),
+        }
+    }
 }
 
 impl Opened {

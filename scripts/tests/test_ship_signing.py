@@ -141,7 +141,8 @@ class Installer(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             src = Path(d) / 'plugins'
             for rel in ('VST3/BitdepthTilt.vst3', 'VST3/BitdepthLucid.vst3', 'CLAP/BitdepthTilt.clap',
-                        'Components/BitdepthTilt.component'):
+                        'Components/BitdepthTilt.component', 'Presets/BitdepthTilt/Bitdepth Audio/Tilt',
+                        'Presets/BitdepthLucid/Bitdepth Audio/Lucid'):
                 (src / rel).mkdir(parents=True)
             p = subprocess.run(['bash', str(SHIP / 'plugins-pkg.sh'), str(src), f'{d}/x.pkg', '--only', 'BitdepthTilt', '--dry-run'],
                                capture_output=True, text=True, cwd=ROOT)
@@ -150,9 +151,11 @@ class Installer(unittest.TestCase):
         self.assertNotIn('BitdepthLucid', out)
         for folder, ident in (('VST3', 'vst3'), ('CLAP', 'clap'), ('Components', 'au')):
             self.assertIn(f'--install-location /Library/Audio/Plug-Ins/{folder} --identifier audio.bitdepth.plugins.{ident}', out)
+        self.assertIn('--install-location /Library/Audio/Presets --identifier audio.bitdepth.plugins.presets', out)
         xml = out.split('+ write build/ship/pkg/distribution.xml:\n', 1)[1].split('\n+ ', 1)[0]
         doc = ET.fromstring('\n'.join(line[4:] for line in xml.splitlines()))
-        self.assertEqual([c.get('id') for c in doc.findall('choice')], ['vst3', 'clap', 'au', 'support'])
+        self.assertEqual([c.get('id') for c in doc.findall('choice')], ['vst3', 'clap', 'au', 'presets', 'support'])
+        self.assertIn('/Library/Audio/Presets', doc.find("choice[@id='presets']").get('description'))
         self.assertEqual(doc.find("choice[@id='support']").get('visible'), 'false')
         self.assertIn('Uninstall Bitdepth Plugins.command', out)
 
@@ -163,11 +166,15 @@ FAKE_PKGUTIL = textwrap.dedent("""\
     case "$1:$2" in
       --pkg-info:audio.bitdepth.plugins.vst3) echo "package-id: $2"; echo "location: Library/Audio/Plug-Ins/VST3" ;;
       --pkg-info:audio.bitdepth.plugins.support) echo "package-id: $2"; echo "location: /Library/Application Support/Bitdepth Plugins" ;;
+      --pkg-info:audio.bitdepth.plugins.presets) echo "package-id: $2"; echo "location: Library/Audio/Presets" ;;
       --pkg-info:*) exit 1 ;;
       --files:audio.bitdepth.plugins.vst3)
         printf '%s\\n' BitdepthTilt.vst3 BitdepthTilt.vst3/Contents BitdepthTilt.vst3/Contents/Info.plist ;;
       --files:audio.bitdepth.plugins.support)
         printf '%s\\n' 'Uninstall Bitdepth Plugins.command' Uninstall.txt ;;
+      --files:audio.bitdepth.plugins.presets)
+        printf '%s\\n' 'Bitdepth Audio' 'Bitdepth Audio/Tilt' 'Bitdepth Audio/Tilt/Bright.vstpreset' \\
+          'Bitdepth Audio/Tilt/Dark.vstpreset' 'Bitdepth Audio/Lucid' 'Bitdepth Audio/Lucid/Init.vstpreset' ;;
     esac
 """)
 
@@ -197,6 +204,24 @@ class Uninstall(unittest.TestCase):
             self.assertIn('pkgutil --forget audio.bitdepth.plugins.vst3', calls)
             self.assertIn('pkgutil --forget audio.bitdepth.plugins.support', calls)
             self.assertNotIn('--forget audio.bitdepth.plugins.clap', calls, 'a receipt that is not there is not forgotten')
+
+    def test_factory_presets_go_and_a_saved_one_stays(self):
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            root = tmp / 'root'
+            vendor = root / 'Library/Audio/Presets/Bitdepth Audio'
+            for rel in ('Tilt/Bright.vstpreset', 'Tilt/Dark.vstpreset', 'Tilt/Mine.vstpreset', 'Lucid/Init.vstpreset'):
+                (vendor / rel).parent.mkdir(parents=True, exist_ok=True)
+                (vendor / rel).write_text('x')
+            bin_dir = fake_bin(tmp, {'pkgutil': FAKE_PKGUTIL})
+            log = tmp / 'log'
+            p = subprocess.run(['bash', str(SHIP / 'uninstall-plugins.command')], capture_output=True, text=True,
+                               env={'PATH': f'{bin_dir}:/usr/bin:/bin', 'FAKE_LOG': str(log), 'BITDEPTH_UNINSTALL_ROOT': str(root)})
+            self.assertEqual(p.returncode, 0, p.stderr)
+            self.assertEqual(sorted(p.name for p in vendor.rglob('*')), ['Mine.vstpreset', 'Tilt'],
+                             'the saved preset and its folder stay; the emptied Lucid folder goes')
+            self.assertIn('removed 3 item(s)', p.stdout)
+            self.assertIn('pkgutil --forget audio.bitdepth.plugins.presets', log.read_text())
 
 
 if __name__ == '__main__':
