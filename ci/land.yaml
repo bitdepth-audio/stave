@@ -24,10 +24,18 @@
 # candidates_prefer_warm_volumes_then_free_cpu; ctrl's own ci/land.yaml is
 # unpinned the same way). So the gate stays on its warm machine whenever it
 # fits there, and runs cold once anywhere else.
+#
+# The gates run on ctrl:image/stave-ci, so every landing queues the image
+# build at the commit it landed (ci/image.yaml): a pin change rebuilds it,
+# anything else rebuilds from BuildKit's cache.
+then:
+  - queue: "ctrl:queue/bitdepth-audio/image"
+    rev: "$(steps.checkout.outputs.commit)"
 instances:
   stave-gate-1:
     kind: container
-    image: {image: "ctrl:image/session", channel: stable}
+    # ci/tools.sh's pins baked in (ci/image/); github-runner.yaml runs on it too.
+    image: {image: "ctrl:image/stave-ci", channel: stable}
     resources:
       requests: {cpuMillis: 8000, memoryBytes: 8589934592, diskBytes: 42949672960}
       limits: {cpuMillis: 8000, memoryBytes: 15032385536, diskBytes: 42949672960, processes: 20000}
