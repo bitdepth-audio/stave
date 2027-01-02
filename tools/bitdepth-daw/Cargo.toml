@@ -38,6 +38,7 @@ stave-core.workspace = true
 stave-harmony.workspace = true
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
+flate2 = "1"
 quick-xml = { version = "0.39", features = ["serialize"] }
 zip = { version = "6", default-features = false, features = ["deflate"] }
 bitdepth-engine = { path = "../../crates/bitdepth-engine", default-features = false }

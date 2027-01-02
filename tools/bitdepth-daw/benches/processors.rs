@@ -137,6 +137,7 @@ const PROCESSORS: &[Entry] = &[
                 len: 1 << 16,
                 fade_in: 0,
                 fade_out: 0,
+                gain: 1.0,
             };
             let mut run = runner(Playlist::new(vec![region]), Vec::new(), true);
             // Stay inside the clip: 1,000 blocks of it, over and over.

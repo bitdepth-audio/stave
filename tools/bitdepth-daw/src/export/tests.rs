@@ -108,6 +108,7 @@ fn audio(id: u32, file: &str, frames: usize, start: f64) -> Track {
         start,
         offset: 0.0,
         length: frames as f64 / SR,
+        gain_db: 0.0,
         fade_in: 0.0,
         fade_out: 0.0,
         notes: Default::default(),

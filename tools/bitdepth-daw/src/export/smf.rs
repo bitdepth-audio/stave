@@ -263,6 +263,7 @@ mod tests {
             expression: Vec::new(),
             transpose: 0,
             detune: 0,
+            gain_db: 0.0,
         };
         t.clips.push(c);
         s.tracks.push(t);
@@ -322,6 +323,7 @@ mod tests {
             ],
             transpose: 0,
             detune: 0,
+            gain_db: 0.0,
         });
         s.tracks.push(t);
         let (bytes, report) = encode(&s);

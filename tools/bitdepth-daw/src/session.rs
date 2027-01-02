@@ -339,6 +339,9 @@ pub struct Clip {
     pub offset: f64,
     /// Seconds (audio) or beats (MIDI).
     pub length: f64,
+    /// Audio clip playback gain in dB. MIDI clips ignore this value.
+    #[serde(default, skip_serializing_if = "is_zero_f32")]
+    pub gain_db: f32,
     #[serde(default)]
     pub fade_in: f64,
     #[serde(default)]
@@ -596,6 +599,7 @@ mod expression_tests {
             start: 0.0,
             offset: 0.0,
             length: 1.0,
+            gain_db: 0.0,
             fade_in: 0.0,
             fade_out: 0.0,
             notes: Default::default(),
@@ -1113,6 +1117,7 @@ mod format_tests {
             start: 0.0,
             offset: 0.0,
             length: 4.0,
+            gain_db: 0.0,
             fade_in: 0.0,
             fade_out: 0.0,
             notes: vec![Note::new(2.0, 1.0, 60, 0.8), Note::new(3.0, 0.5, 62, 1.0)].into(),
@@ -1184,6 +1189,7 @@ mod format_tests {
             start: 0.0,
             offset: 0.0,
             length: 2.0,
+            gain_db: 0.0,
             fade_in: 0.0,
             fade_out: 0.0,
             notes: Default::default(),
@@ -1242,6 +1248,7 @@ mod format_tests {
             start: 0.0,
             offset: 1.0,
             length: 4.0,
+            gain_db: 0.0,
             fade_in: 0.0,
             fade_out: 0.0,
             notes: Default::default(),
@@ -1317,6 +1324,7 @@ mod format_tests {
             start: 4.0,
             offset: 1.0,
             length: 4.0,
+            gain_db: 0.0,
             fade_in: 0.0,
             fade_out: 0.0,
             notes: Default::default(),
