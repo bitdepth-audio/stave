@@ -179,7 +179,9 @@ a recorded pass.
   scripts/check-compat.sh; the REAPER driver (scripts/host-pass/, REAPER
   pinned in ci/tools.sh) and ci/host-pass.yaml, whose Linux leg recorded
   the first matrix: 59 of 64 stave-plugins cells pass in REAPER 7.86 on
-  Linux. Next: the Bloom driver on Linux, then macOS (mini).
+  Linux. The Bloom driver (over Bloom's local API) plays the same cases
+  on Linux; every Bloom Linux cell fails `editor`, since Bloom embeds no
+  plugin editors on Linux yet. Next: macOS (mini), REAPER and Bloom.
 
 ### F-STANDALONE — Standalone application wrapper
 
