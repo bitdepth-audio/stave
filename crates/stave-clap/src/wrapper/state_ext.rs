@@ -1,7 +1,13 @@
 //! The `clap.state` extension, backed by the param table.
 
+use std::ffi::CString;
+
 use super::*;
 
+/// `clap.preset-load`: a factory program by its index (a `PLUGIN`
+/// location), or a `.vstpreset` file carrying this plugin's VST3 class
+/// id (a `FILE` location). The host hears `loaded`, or `on_error` with
+/// the reason; a refused preset changes nothing.
 pub(super) unsafe extern "C" fn preset_load<P: ClapExport>(
     plugin: *const sys::ClapPlugin,
     location_kind: u32,
@@ -11,62 +17,87 @@ pub(super) unsafe extern "C" fn preset_load<P: ClapExport>(
     // SAFETY: clap.h gives a live plugin and nullable C strings.
     let inst = unsafe { Instance::<P>::from_plugin_ptr(plugin) };
     // SAFETY: location and load_key are host-owned nullable C strings.
-    let location = unsafe { in_text(location, "preset location") };
-    // SAFETY: load_key has the same nullable host string contract.
-    let key = unsafe { in_text(load_key, "preset load key") };
-    let reported_location = location.as_ref().map_or(ptr::null(), |s| s.as_ptr());
-    let reported_key = key.as_ref().map_or(ptr::null(), |s| s.as_ptr());
-    let ok = inst.call("preset-load.from_location", || {
-        match location_kind {
-            sys::CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN => {
-                let key = key.map_err(|_| CallError::NullArgument("preset load key"))?;
-                let index = key
-                    .to_str()
-                    .ok()
-                    .and_then(|s| s.parse::<usize>().ok())
-                    .ok_or(CallError::IndexOutOfRange(-1))?;
-                if index >= inst.presets.len() {
-                    return Err(CallError::IndexOutOfRange(index as i64));
+    let (path, key) = unsafe {
+        (
+            in_text(location, "preset location"),
+            in_text(load_key, "preset load key"),
+        )
+    };
+    inst.guarded(
+        "preset-load.from_location",
+        || false,
+        || {
+            let loaded = match location_kind {
+                sys::CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN => {
+                    load_program(inst, key.ok().and_then(|k| k.to_str().ok()))
                 }
-                controller_of(inst).apply_preset(index);
-            }
-            sys::CLAP_PRESET_DISCOVERY_LOCATION_FILE => {
-                let path = location.map_err(|_| CallError::NullArgument("preset location"))?;
-                let path = path.to_str().map_err(|_| CallError::StreamRead)?;
-                let bytes = std::fs::read(path).map_err(|_| CallError::StreamRead)?;
-                let preset =
-                    stave_preset::VstPreset::parse(&bytes).map_err(|_| CallError::StreamRead)?;
-                let Some(class_id) = P::VST3_CLASS_ID else {
-                    return Err(CallError::NullArgument("VST3 class id"));
-                };
-                if !preset
-                    .class_id
-                    .same(&stave_preset::ClassId::from_tuid(class_id))
-                {
-                    return Err(CallError::NullArgument("preset class id"));
+                sys::CLAP_PRESET_DISCOVERY_LOCATION_FILE => match path {
+                    Ok(path) => load_file(inst, &path.to_string_lossy()),
+                    Err(_) => Err("no preset file named".into()),
+                },
+                kind => Err(format!("unknown preset location kind {kind}")),
+            };
+            let Some(host) = inst.host else {
+                return loaded.is_ok();
+            };
+            match loaded {
+                Ok(()) => {
+                    host.rescan_param_values();
+                    host.preset_loaded(location_kind, location, load_key);
+                    true
                 }
-                let state = preset.component().ok_or(CallError::StreamRead)?;
-                wrapper_state::load(state, &inst.plugin, inst.params.as_ref(), &inst.state_store)?;
+                Err(reason) => {
+                    let reason = CString::new(reason.replace('\0', " ")).unwrap_or_default();
+                    host.preset_error(location_kind, location, load_key, &reason);
+                    false
+                }
             }
-            _ => return Err(CallError::NullArgument("preset location kind")),
-        }
-        if let Some(host) = inst.host {
-            host.rescan_param_values();
-            host.preset_loaded(location_kind, reported_location, reported_key);
-        }
-        Ok(())
-    });
-    if !ok {
-        if let Some(host) = inst.host {
-            host.preset_error(
-                location_kind,
-                reported_location,
-                reported_key,
-                c"preset could not be loaded",
-            );
+        },
+    )
+}
+
+/// Factory program `key`: its values straight into the parameter table,
+/// as a state load would, not as edits a host records.
+fn load_program<P: ClapExport>(inst: &Instance<P>, key: Option<&str>) -> Result<(), String> {
+    let index = key
+        .and_then(|k| k.parse::<usize>().ok())
+        .ok_or_else(|| format!("no factory preset with load key {key:?}"))?;
+    let preset = inst.presets.get(index).ok_or_else(|| {
+        format!(
+            "no factory preset {index}: there are {}",
+            inst.presets.len()
+        )
+    })?;
+    for &(id, value) in &preset.values {
+        if let Some(p) = inst.params.by_id(id) {
+            let (lo, hi) = (p.denormalize(0.0), p.denormalize(1.0));
+            p.set_value(value.clamp(lo.min(hi), lo.max(hi)));
         }
     }
-    ok
+    Ok(())
+}
+
+/// A `.vstpreset`'s `Comp` chunk through the plugin's state load, once
+/// the file's class id is this plugin's.
+fn load_file<P: ClapExport>(inst: &Instance<P>, path: &str) -> Result<(), String> {
+    let class_id = P::VST3_CLASS_ID
+        .map(stave_preset::ClassId::from_tuid)
+        .ok_or("this plugin has no VST3 class id to match a .vstpreset against")?;
+    let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
+    let preset = stave_preset::VstPreset::parse(&bytes).map_err(|e| format!("{path}: {e}"))?;
+    if !preset.class_id.same(&class_id) {
+        return Err(format!(
+            "{path} is for class id {}, not this plugin ({class_id})",
+            preset.class_id
+        ));
+    }
+    let state = preset
+        .component()
+        .ok_or_else(|| format!("{path} has no Comp chunk"))?;
+    let loaded = wrapper_state::load(state, &inst.plugin, inst.params.as_ref(), &inst.state_store);
+    inst.answer("preset-load.from_location", loaded)
+        .then_some(())
+        .ok_or_else(|| format!("{path}: the plugin refused its state"))
 }
 
 pub(super) unsafe extern "C" fn state_save<P: ClapExport>(

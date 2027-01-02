@@ -66,6 +66,33 @@ impl ClassId {
         Self::from_tuid(tuid)
     }
 
+    /// The class id stave gives the plugin `id` in `role` ("component",
+    /// "controller") when the author names none: `stave_vst3::ids::derive_cid`
+    /// (FNV-1a over `"stave.vst3/<role>/<id>"`, as a version 8 UUID), here
+    /// so a host can name a stave CLAP's VST3 twin from its CLAP id.
+    pub fn derived(id: &str, role: &str) -> Self {
+        const PRIME: u128 = 0x0000_0000_0100_0000_0000_0000_0000_013B;
+        let mut h: u128 = 0x6c62_272e_07bb_0142_62b8_2175_6295_c58d;
+        for b in [b"stave.vst3/", role.as_bytes(), b"/", id.as_bytes()]
+            .into_iter()
+            .flatten()
+        {
+            h ^= *b as u128;
+            h = h.wrapping_mul(PRIME);
+        }
+        let w = [
+            (h >> 96) as u32,
+            ((h >> 64) as u32 & 0xFFFF_0FFF) | 0x0000_8000,
+            ((h >> 32) as u32 & 0x3FFF_FFFF) | 0x8000_0000,
+            h as u32,
+        ];
+        let mut tuid = [0; 16];
+        for (slot, word) in tuid.chunks_exact_mut(4).zip(w) {
+            slot.copy_from_slice(&word.to_be_bytes());
+        }
+        Self::from_tuid(tuid)
+    }
+
     /// The VST2 id this class replaces, when it follows
     /// [`ClassId::vst2_replacement`]. A `.fxp` or `.fxb` loads into a
     /// plugin only when this equals the file's `fxID`.
@@ -108,6 +135,14 @@ mod tests {
             ClassId::from_ascii(*b"656182C9880681B7883B8369530DCC4G"),
             Err(Error::InvalidClassId)
         );
+    }
+
+    /// The id `stave_vst3::ids` pins for Tilt (`class_ids_are_pinned`).
+    #[test]
+    fn derived_matches_stave_vst3() {
+        let id = ClassId::derived("com.example.tilt", "component");
+        assert_eq!(id.to_string(), "656182C9880681B7883B8369530DCC47");
+        assert!(!id.same(&ClassId::derived("com.example.tilt", "controller")));
     }
 
     /// JUCE's `getUUIDForVST2ID` for id 'Abcd' and name "MyPluginName"

@@ -55,7 +55,11 @@ impl Erased for TestEcho {
     }
 
     fn presets(&self) -> Arc<[Preset]> {
-        vec![Preset::from_pairs("Factory", &[])].into()
+        vec![
+            Preset::from_pairs("Factory", &[]),
+            Preset::from_pairs("Bright", &[]),
+        ]
+        .into()
     }
 
     fn process(&mut self, block: &mut Block<'_>) {
@@ -364,29 +368,367 @@ fn null_channel_pointers_read_silence_and_write_scratch() {
     );
 }
 
-static DISCOVERED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
-static METADATA: std::sync::Mutex<Option<(String, String)>> = std::sync::Mutex::new(None);
+// ===========================================================================
+// Preset discovery and preset-load, as a CLAP host's indexer and browser
+// ===========================================================================
+
+/// What the indexer and receiver were told, one line each.
+static SEEN: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+/// Serializes the tests that share `SEEN`.
+static PRESET_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn seen(line: String) {
+    SEEN.lock().unwrap().push(line);
+}
+
+fn take_seen() -> Vec<String> {
+    std::mem::take(&mut *SEEN.lock().unwrap())
+}
+
+unsafe fn text(p: *const c_char) -> String {
+    if p.is_null() {
+        "<null>".into()
+    } else {
+        unsafe { std::ffi::CStr::from_ptr(p) }
+            .to_string_lossy()
+            .into_owned()
+    }
+}
 
 unsafe extern "C" fn declare_location(
     _: *const ClapPresetDiscoveryIndexer,
     location: *const ClapPresetDiscoveryLocation,
 ) -> bool {
-    let location = unsafe { &*location };
-    let name = unsafe { std::ffi::CStr::from_ptr(location.name) }.to_string_lossy();
-    let path = unsafe { std::ffi::CStr::from_ptr(location.location) }.to_string_lossy();
-    DISCOVERED
-        .lock()
-        .unwrap()
-        .push(format!("{}:{}:{}", location.kind, name, path));
+    let l = unsafe { &*location };
+    let (name, path) = unsafe { (text(l.name), text(l.location)) };
+    seen(format!("location {} {} {name} {path}", l.kind, l.flags));
     true
 }
 
 unsafe extern "C" fn declare_filetype(
     _: *const ClapPresetDiscoveryIndexer,
-    filetype: *const c_void,
+    filetype: *const ClapPresetDiscoveryFiletype,
 ) -> bool {
-    let filetype = unsafe { &*filetype.cast::<ClapPresetDiscoveryFiletype>() };
-    unsafe { std::ffi::CStr::from_ptr(filetype.file_extension) }.to_bytes() == b"vstpreset"
+    seen(format!("filetype {}", unsafe {
+        text((*filetype).file_extension)
+    }));
+    true
+}
+
+unsafe extern "C" fn begin_preset(
+    _: *const ClapPresetDiscoveryMetadataReceiver,
+    name: *const c_char,
+    key: *const c_char,
+) -> bool {
+    seen(format!("preset {} {}", unsafe { text(name) }, unsafe {
+        text(key)
+    }));
+    true
+}
+
+unsafe extern "C" fn add_plugin_id(
+    _: *const ClapPresetDiscoveryMetadataReceiver,
+    id: *const ClapUniversalPluginId,
+) {
+    seen(format!("for {} {}", unsafe { text((*id).abi) }, unsafe {
+        text((*id).id)
+    }));
+}
+
+unsafe extern "C" fn set_flags(_: *const ClapPresetDiscoveryMetadataReceiver, flags: u32) {
+    seen(format!("flags {flags}"));
+}
+
+unsafe extern "C" fn receiver_error(
+    _: *const ClapPresetDiscoveryMetadataReceiver,
+    _: i32,
+    message: *const c_char,
+) {
+    seen(format!("error {}", unsafe { text(message) }));
+}
+
+const RECEIVER: ClapPresetDiscoveryMetadataReceiver = ClapPresetDiscoveryMetadataReceiver {
+    receiver_data: ptr::null_mut(),
+    on_error: Some(receiver_error),
+    begin_preset: Some(begin_preset),
+    add_plugin_id: Some(add_plugin_id),
+    set_soundpack_id: None,
+    set_flags: Some(set_flags),
+    add_creator: None,
+    set_description: None,
+    set_timestamps: None,
+    add_feature: None,
+    add_extra_info: None,
+};
+
+unsafe extern "C" fn preset_loaded(
+    _: *const ClapHost,
+    kind: u32,
+    location: *const c_char,
+    key: *const c_char,
+) {
+    seen(format!(
+        "loaded {kind} {} {}",
+        unsafe { text(location) },
+        unsafe { text(key) }
+    ));
+}
+
+unsafe extern "C" fn preset_failed(
+    _: *const ClapHost,
+    kind: u32,
+    _: *const c_char,
+    _: *const c_char,
+    _: i32,
+    message: *const c_char,
+) {
+    seen(format!("failed {kind} {}", unsafe { text(message) }));
+}
+
+static HOST_PRESET_LOAD: ClapHostPresetLoad = ClapHostPresetLoad {
+    on_error: Some(preset_failed),
+    loaded: Some(preset_loaded),
+};
+
+unsafe extern "C" fn host_extension(_: *const ClapHost, id: *const c_char) -> *const c_void {
+    if unsafe { std::ffi::CStr::from_ptr(id) } == CLAP_EXT_PRESET_LOAD {
+        ptr::from_ref(&HOST_PRESET_LOAD).cast()
+    } else {
+        ptr::null()
+    }
+}
+
+unsafe extern "C" fn host_nothing(_: *const ClapHost) {}
+
+struct Host(ClapHost);
+// SAFETY: every pointer in the host is to 'static data.
+unsafe impl Sync for Host {}
+
+static PRESET_HOST: Host = Host(ClapHost {
+    clap_version: CLAP_VERSION,
+    host_data: ptr::null_mut(),
+    name: c"preset test host".as_ptr(),
+    vendor: c"".as_ptr(),
+    url: c"".as_ptr(),
+    version: c"".as_ptr(),
+    get_extension: Some(host_extension),
+    request_restart: Some(host_nothing),
+    request_process: Some(host_nothing),
+    request_callback: Some(host_nothing),
+});
+
+/// A provider for the fixture, initialized as a host's indexer does.
+unsafe fn provider() -> (
+    *const ClapPresetDiscoveryProvider,
+    Box<ClapPresetDiscoveryIndexer>,
+) {
+    let get_factory = clap_entry.get_factory.unwrap();
+    let factory = unsafe { get_factory(CLAP_PRESET_DISCOVERY_FACTORY_ID.as_ptr()) }
+        .cast::<ClapPresetDiscoveryFactory>();
+    assert!(!factory.is_null());
+    let compat = unsafe { get_factory(CLAP_PRESET_DISCOVERY_FACTORY_ID_COMPAT.as_ptr()) };
+    assert_eq!(
+        compat,
+        factory.cast(),
+        "the draft id names the same factory"
+    );
+    assert_eq!(unsafe { (*factory).count.unwrap()(factory) }, 1);
+    let desc = unsafe { &*(*factory).get_descriptor.unwrap()(factory, 0) };
+    assert_eq!(unsafe { text(desc.id) }, "com.stave.test.echo-clap");
+    let indexer = Box::new(ClapPresetDiscoveryIndexer {
+        clap_version: CLAP_VERSION,
+        name: c"test".as_ptr(),
+        vendor: c"stave".as_ptr(),
+        url: c"".as_ptr(),
+        version: c"0".as_ptr(),
+        indexer_data: ptr::null_mut(),
+        declare_filetype: Some(declare_filetype),
+        declare_location: Some(declare_location),
+        declare_soundpack: None,
+        get_extension: None,
+    });
+    let provider = unsafe { (*factory).create.unwrap()(factory, &*indexer, desc.id) };
+    assert!(!provider.is_null());
+    assert!(
+        take_seen().is_empty(),
+        "locations are declared in init, not create"
+    );
+    assert!(unsafe { (*provider).init.unwrap()(provider) });
+    (provider, indexer)
+}
+
+unsafe fn preset_load(plugin: *const ClapPlugin) -> &'static ClapPluginPresetLoad {
+    let ext = unsafe { (*plugin).get_extension.unwrap()(plugin, CLAP_EXT_PRESET_LOAD.as_ptr()) };
+    assert!(!ext.is_null());
+    unsafe { &*ext.cast::<ClapPluginPresetLoad>() }
+}
+
+unsafe fn plugin_with_host() -> *const ClapPlugin {
+    let get_factory = clap_entry.get_factory.unwrap();
+    let factory =
+        unsafe { get_factory(CLAP_PLUGIN_FACTORY_ID.as_ptr()) }.cast::<ClapPluginFactory>();
+    let plugin = unsafe {
+        (*factory).create_plugin.unwrap()(
+            factory,
+            &PRESET_HOST.0,
+            c"com.stave.test.echo-clap".as_ptr(),
+        )
+    };
+    assert!(unsafe { (*plugin).init.unwrap()(plugin) });
+    plugin
+}
+
+#[test]
+fn factory_presets_are_listed_through_discovery_and_load_by_their_key() {
+    let _one = PRESET_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    unsafe {
+        take_seen();
+        let (provider, _indexer) = provider();
+        let declared = take_seen();
+        assert_eq!(declared[0], "location 1 1 Test Echo (CLAP) <null>");
+        assert_eq!(declared[1], "filetype vstpreset");
+        // Under Miri there is no HOME, and so no user folder.
+        if let Some(user) = declared.get(2) {
+            assert!(
+                user.starts_with("location 0 2 VST3 user presets "),
+                "{user}"
+            );
+            assert!(user.ends_with("stave tests/Test Echo (CLAP)"), "{user}");
+        }
+
+        let get_metadata = (*provider).get_metadata.unwrap();
+        assert!(get_metadata(
+            provider,
+            CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN,
+            ptr::null(),
+            &RECEIVER
+        ));
+        assert_eq!(
+            take_seen(),
+            [
+                "preset Factory 0",
+                "for clap com.stave.test.echo-clap",
+                "flags 1",
+                "preset Bright 1",
+                "for clap com.stave.test.echo-clap",
+                "flags 1",
+            ]
+        );
+
+        let plugin = plugin_with_host();
+        let load = preset_load(plugin).from_location.unwrap();
+        assert!(load(
+            plugin,
+            CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN,
+            ptr::null(),
+            c"1".as_ptr()
+        ));
+        assert_eq!(take_seen(), ["loaded 1 <null> 1"]);
+        assert!(!load(
+            plugin,
+            CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN,
+            ptr::null(),
+            c"2".as_ptr()
+        ));
+        assert_eq!(take_seen(), ["failed 1 no factory preset 2: there are 2"]);
+
+        (*plugin).destroy.unwrap()(plugin);
+        (*provider).destroy.unwrap()(provider);
+    }
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "reads and writes preset files")]
+fn user_vstpresets_are_listed_by_class_id_and_load_their_comp_chunk() {
+    let _one = PRESET_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    unsafe {
+        take_seen();
+        let (provider, _indexer) = provider();
+        take_seen();
+        let plugin = plugin_with_host();
+
+        let mut state = Vec::new();
+        let stream = ClapOstream {
+            ctx: (&mut state as *mut Vec<u8>).cast(),
+            write: Some(append_state),
+        };
+        let state_ext = (*plugin).get_extension.unwrap()(plugin, CLAP_EXT_STATE.as_ptr())
+            .cast::<ClapPluginState>();
+        assert!((*state_ext).save.unwrap()(plugin, &stream));
+
+        let file = |name: &str, class: [u8; 16]| {
+            let path = std::env::temp_dir().join(format!(
+                "stave-clap-{name}-{}.vstpreset",
+                std::process::id()
+            ));
+            let preset = stave_preset::VstPreset::new(
+                stave_preset::ClassId::from_tuid(class),
+                state.clone(),
+                None,
+                &stave_preset::MetaInfo {
+                    name: Some(format!("User {name}")),
+                    ..Default::default()
+                },
+            );
+            std::fs::write(&path, preset.to_bytes().unwrap()).unwrap();
+            let c = std::ffi::CString::new(path.to_string_lossy().as_bytes()).unwrap();
+            (path, c)
+        };
+        let (ours, ours_c) = file("ours", *b"0123456789ABCDEF");
+        let (theirs, theirs_c) = file("theirs", *b"FEDCBA9876543210");
+
+        let get_metadata = (*provider).get_metadata.unwrap();
+        assert!(get_metadata(
+            provider,
+            CLAP_PRESET_DISCOVERY_LOCATION_FILE,
+            ours_c.as_ptr(),
+            &RECEIVER
+        ));
+        assert_eq!(
+            take_seen(),
+            [
+                "preset User ours <null>".to_string(),
+                "for clap com.stave.test.echo-clap".into(),
+                "for vst3 30313233343536373839414243444546".into(),
+                "flags 2".into(),
+            ]
+        );
+        assert!(get_metadata(
+            provider,
+            CLAP_PRESET_DISCOVERY_LOCATION_FILE,
+            theirs_c.as_ptr(),
+            &RECEIVER
+        ));
+        assert!(
+            take_seen().is_empty(),
+            "another plugin's preset is not listed"
+        );
+
+        let load = preset_load(plugin).from_location.unwrap();
+        assert!(load(
+            plugin,
+            CLAP_PRESET_DISCOVERY_LOCATION_FILE,
+            ours_c.as_ptr(),
+            ptr::null()
+        ));
+        assert_eq!(take_seen(), [format!("loaded 0 {} <null>", ours.display())]);
+        assert!(!load(
+            plugin,
+            CLAP_PRESET_DISCOVERY_LOCATION_FILE,
+            theirs_c.as_ptr(),
+            ptr::null()
+        ));
+        let failed = take_seen();
+        assert!(
+            failed[0].contains("is for class id 46454443424139383736353433323130, not this plugin"),
+            "{failed:?}"
+        );
+
+        (*plugin).destroy.unwrap()(plugin);
+        (*provider).destroy.unwrap()(provider);
+        std::fs::remove_file(ours).unwrap();
+        std::fs::remove_file(theirs).unwrap();
+    }
 }
 
 unsafe extern "C" fn append_state(
@@ -399,141 +741,4 @@ unsafe extern "C" fn append_state(
     let out = unsafe { &mut *stream.ctx.cast::<Vec<u8>>() };
     out.extend_from_slice(bytes);
     size as i64
-}
-
-unsafe extern "C" fn begin_preset(
-    _: *const ClapPresetDiscoveryMetadataReceiver,
-    name: *const c_char,
-    key: *const c_char,
-) -> bool {
-    let name = unsafe { std::ffi::CStr::from_ptr(name) }
-        .to_string_lossy()
-        .into_owned();
-    let key = unsafe { std::ffi::CStr::from_ptr(key) }
-        .to_string_lossy()
-        .into_owned();
-    *METADATA.lock().unwrap() = Some((name, key));
-    true
-}
-
-#[test]
-fn clap_factory_preset_discovery_and_load_round_trip_the_location_key() {
-    unsafe {
-        DISCOVERED.lock().unwrap().clear();
-        METADATA.lock().unwrap().take();
-        let get_factory = clap_entry.get_factory.unwrap();
-        let factory = get_factory(CLAP_PRESET_DISCOVERY_FACTORY_ID.as_ptr())
-            .cast::<ClapPresetDiscoveryFactory>();
-        assert!(!factory.is_null());
-        assert_eq!((*factory).count.unwrap()(factory), 1);
-        let mut indexer = ClapPresetDiscoveryIndexer {
-            clap_version: CLAP_VERSION,
-            name: c"test".as_ptr(),
-            vendor: c"stave".as_ptr(),
-            url: c"".as_ptr(),
-            version: c"0".as_ptr(),
-            indexer_data: ptr::null_mut(),
-            declare_filetype: Some(declare_filetype),
-            declare_location: Some(declare_location),
-            declare_soundpack: None,
-            get_extension: None,
-        };
-        let provider = ((*factory).create.unwrap())(
-            factory,
-            &mut indexer,
-            c"com.stave.test.echo-clap".as_ptr(),
-        );
-        assert!(!provider.is_null());
-        assert_eq!(DISCOVERED.lock().unwrap().len(), 2);
-        assert!(DISCOVERED.lock().unwrap()[0].starts_with("1:Factory:0"));
-        assert!(DISCOVERED.lock().unwrap()[1].starts_with("0:VST3 user presets:"));
-        assert!((*provider).init.unwrap()(provider));
-        let receiver = ClapPresetDiscoveryMetadataReceiver {
-            receiver_data: ptr::null_mut(),
-            on_error: None,
-            begin_preset: Some(begin_preset),
-            add_plugin_id: None,
-            set_soundpack_id: None,
-            set_flags: None,
-            add_creator: None,
-            set_description: None,
-            set_timestamps: None,
-            add_feature: None,
-            add_extra_info: None,
-        };
-        assert!((*provider).get_metadata.unwrap()(
-            provider,
-            CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN,
-            c"0".as_ptr(),
-            &receiver,
-        ));
-        assert_eq!(
-            METADATA.lock().unwrap().as_ref().unwrap(),
-            &("Factory".into(), "0".into())
-        );
-
-        let plugin_factory =
-            get_factory(CLAP_PLUGIN_FACTORY_ID.as_ptr()).cast::<ClapPluginFactory>();
-        let plugin = ((*plugin_factory).create_plugin.unwrap())(
-            plugin_factory,
-            ptr::null(),
-            c"com.stave.test.echo-clap".as_ptr(),
-        );
-        assert!((*plugin).init.unwrap()(plugin));
-
-        let mut state = Vec::new();
-        let stream = ClapOstream {
-            ctx: (&mut state as *mut Vec<u8>).cast(),
-            write: Some(append_state),
-        };
-        let state_ext = ((*plugin).get_extension.unwrap())(plugin, CLAP_EXT_STATE.as_ptr())
-            .cast::<ClapPluginState>();
-        assert!((*state_ext).save.unwrap()(plugin, &stream));
-        let preset_file =
-            std::env::temp_dir().join(format!("stave-clap-{}.vstpreset", std::process::id()));
-        let preset = stave_preset::VstPreset::new(
-            stave_preset::ClassId::from_tuid(*b"0123456789ABCDEF"),
-            state,
-            None,
-            &stave_preset::MetaInfo {
-                name: Some("User preset".into()),
-                ..Default::default()
-            },
-        )
-        .to_bytes()
-        .unwrap();
-        std::fs::write(&preset_file, preset).unwrap();
-        let preset_path = std::ffi::CString::new(preset_file.to_string_lossy().as_bytes()).unwrap();
-        assert!((*provider).get_metadata.unwrap()(
-            provider,
-            CLAP_PRESET_DISCOVERY_LOCATION_FILE,
-            preset_path.as_ptr(),
-            &receiver,
-        ));
-        assert_eq!(
-            METADATA.lock().unwrap().as_ref().unwrap(),
-            &(
-                "User preset".into(),
-                preset_path.to_string_lossy().into_owned()
-            )
-        );
-
-        let extension = ((*plugin).get_extension.unwrap())(plugin, CLAP_EXT_PRESET_LOAD.as_ptr())
-            .cast::<ClapPluginPresetLoad>();
-        assert!(!extension.is_null());
-        assert!((*extension).from_location.unwrap()(
-            plugin,
-            CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN,
-            c"0".as_ptr(),
-            c"0".as_ptr(),
-        ));
-        assert!((*extension).from_location.unwrap()(
-            plugin,
-            CLAP_PRESET_DISCOVERY_LOCATION_FILE,
-            preset_path.as_ptr(),
-            ptr::null(),
-        ));
-        ((*plugin).destroy.unwrap())(plugin);
-        std::fs::remove_file(preset_file).unwrap();
-    }
 }

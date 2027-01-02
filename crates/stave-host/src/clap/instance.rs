@@ -188,4 +188,11 @@ impl Instance for ClapInstance {
         port.claim_main();
         port.load_state(bytes)
     }
+
+    /// A CLAP has no VST3 class id of its own. A stave plugin's VST3
+    /// twin derives its id from the plugin id, so that is the one a
+    /// preset from either format carries and loads into both.
+    fn preset_class(&self) -> Option<stave_preset::ClassId> {
+        Some(stave_preset::ClassId::derived(&self.info.id, "component"))
+    }
 }

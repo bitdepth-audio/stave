@@ -212,7 +212,7 @@ fn vstpreset_with_another_class_id_is_rejected_before_loading() {
     let before = plugin.save_state().unwrap();
     assert!(matches!(
         plugin.load_preset(&path),
-        Err(stave_host::plugin::PresetIoError::WrongClass { .. })
+        Err(stave_host::preset::PresetIoError::WrongClass { .. })
     ));
     assert_eq!(plugin.save_state().unwrap(), before);
     std::fs::remove_file(path).unwrap();
@@ -233,4 +233,38 @@ fn a_refused_state_load_says_why_in_the_plugin_messages() {
         messages[0].text,
         "setState: state not loaded: chunk shorter than the fixed header"
     );
+}
+
+/// One `.vstpreset` for both formats: the CLAP build names its VST3
+/// twin's class id, and the state bytes are the same runtime's.
+#[test]
+fn a_preset_moves_between_the_clap_and_vst3_builds() {
+    // SAFETY: Tilt's `clap_entry` is a `clap_plugin_entry`.
+    let entry = unsafe {
+        &*(std::ptr::addr_of!(stave_tilt_vst3::clap_entry)
+            as *const clap_sys::entry::clap_plugin_entry)
+    };
+    let config = HostConfig {
+        sample_rate: SampleRate::new(RATE).unwrap(),
+        max_block: NonZeroUsize::new(BLOCK).unwrap(),
+        ..HostConfig::default()
+    };
+    let mut clap = stave_host::clap::ClapInstance::from_entry(entry, config).unwrap();
+    let mut vst3 = tilt();
+    assert_eq!(clap.preset_class(), vst3.preset_class());
+
+    let path =
+        std::env::temp_dir().join(format!("stave-clap-vst3-{}.vstpreset", std::process::id()));
+    clap.set_param("tilt", -2.5).unwrap();
+    clap.save_preset(&path).unwrap();
+    let file = stave_preset::VstPreset::parse(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(file.controller(), None, "a CLAP has no controller chunk");
+    vst3.load_preset(&path).unwrap();
+    assert_eq!(find(&vst3.params(), "tilt").unwrap().value, -2.5);
+
+    vst3.set_param("tilt", 1.5).unwrap();
+    vst3.save_preset(&path).unwrap();
+    clap.load_preset(&path).unwrap();
+    assert_eq!(find(&clap.params(), "tilt").unwrap().value, 1.5);
+    std::fs::remove_file(path).unwrap();
 }

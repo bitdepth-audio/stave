@@ -64,24 +64,29 @@ impl Host {
         unsafe { rescan(self.0, sys::CLAP_PARAM_RESCAN_VALUES) };
     }
 
-    /// Tell the host that a preset loaded successfully. [main-thread]
-    pub(super) fn preset_loaded(self, kind: u32, location: *const c_char, key: *const c_char) {
-        let Some(get_extension) = self.get().get_extension else {
-            return;
-        };
-        // SAFETY: host's get_extension is called with its own pointer.
-        let ext = unsafe { get_extension(self.0, sys::CLAP_EXT_PRESET_LOAD.as_ptr()) };
-        // SAFETY: the extension is host-owned and outlives this call.
-        let Some(loaded) =
-            (unsafe { ext.cast::<sys::ClapHostPresetLoad>().as_ref() }).and_then(|ext| ext.loaded)
-        else {
-            return;
-        };
-        // SAFETY: the host callback receives the original borrowed strings.
-        unsafe { loaded(self.0, kind, location, key) };
+    /// The host's `preset-load` extension, under its CLAP 1.2 id or the
+    /// draft one.
+    fn preset_load_ext(self) -> Option<&'static sys::ClapHostPresetLoad> {
+        let get_extension = self.get().get_extension?;
+        [sys::CLAP_EXT_PRESET_LOAD, sys::CLAP_EXT_PRESET_LOAD_COMPAT]
+            .into_iter()
+            .find_map(|id| {
+                // SAFETY: host's get_extension is called with its own pointer.
+                let ext = unsafe { get_extension(self.0, id.as_ptr()) };
+                // SAFETY: the extension is host-owned and outlives the plugin.
+                unsafe { ext.cast::<sys::ClapHostPresetLoad>().as_ref() }
+            })
     }
 
-    /// Tell the host that a preset could not be loaded. [main-thread]
+    /// Tell the host that a preset loaded successfully. [main-thread]
+    pub(super) fn preset_loaded(self, kind: u32, location: *const c_char, key: *const c_char) {
+        if let Some(loaded) = self.preset_load_ext().and_then(|ext| ext.loaded) {
+            // SAFETY: the host callback receives the strings it passed in.
+            unsafe { loaded(self.0, kind, location, key) };
+        }
+    }
+
+    /// Tell the host that a preset could not be loaded, and why. [main-thread]
     pub(super) fn preset_error(
         self,
         kind: u32,
@@ -89,19 +94,10 @@ impl Host {
         key: *const c_char,
         message: &CStr,
     ) {
-        let Some(get_extension) = self.get().get_extension else {
-            return;
-        };
-        // SAFETY: host's get_extension is called with its own pointer.
-        let ext = unsafe { get_extension(self.0, sys::CLAP_EXT_PRESET_LOAD.as_ptr()) };
-        // SAFETY: the extension is host-owned and outlives this call.
-        let Some(on_error) = (unsafe { ext.cast::<sys::ClapHostPresetLoad>().as_ref() })
-            .and_then(|ext| ext.on_error)
-        else {
-            return;
-        };
-        // SAFETY: the host callback receives the original borrowed strings.
-        unsafe { on_error(self.0, kind, location, key, -1, message.as_ptr()) };
+        if let Some(on_error) = self.preset_load_ext().and_then(|ext| ext.on_error) {
+            // SAFETY: the host callback receives the strings it passed in.
+            unsafe { on_error(self.0, kind, location, key, 0, message.as_ptr()) };
+        }
     }
 
     /// Ask the host to flush parameter events (`params.flush`) when it

@@ -448,7 +448,8 @@ pub mod __export {
     #[cfg(not(target_arch = "wasm32"))]
     impl<P: Export> clap::wrapper::ClapExport for Shell<P> {
         const VERSION: &'static str = version::<P>();
-        const VST3_CLASS_ID: Option<[u8; 16]> = Some(class_id::<P>(0, "component"));
+        const VST3_CLASS_ID: Option<[u8; 16]> =
+            Some(vst3::sys::canonical_tuid(class_id::<P>(0, "component")));
         fn face(&self) -> Option<Face> {
             P::face(&self.params)
         }

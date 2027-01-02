@@ -46,7 +46,7 @@ pub use bundle::Bundle;
 pub use controller::ControllerHandle;
 pub use error::HostError;
 pub use factory::{ClassInfo, AUDIO_MODULE_CLASS};
-pub use loaded::{ControllerKind, HostStats, LoadedPlugin, PluginInfo, PresetIoError};
+pub use loaded::{ControllerKind, HostStats, LoadedPlugin, PluginInfo};
 pub use module::EntryPoints;
 pub use processor::Vst3Processor;
 pub use trace::{LoadTrace, TraceStep};
