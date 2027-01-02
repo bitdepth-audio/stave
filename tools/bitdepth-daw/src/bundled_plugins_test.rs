@@ -47,16 +47,16 @@ fn factory_presets_land_in_the_vendor_folders_and_never_replace_one() {
 #[test]
 fn the_user_preset_root_is_the_one_vst3_hosts_use() {
     let var = |v: &str| match v {
-        "HOME" => Some(OsString::from("/home/a")),
-        "USERPROFILE" => Some(OsString::from("C:/Users/a")),
+        "HOME" => Some(OsString::from("/h/a")),
+        "USERPROFILE" => Some(OsString::from("C:/Profiles/a")),
         _ => None,
     };
     let want = if cfg!(target_os = "macos") {
-        "/home/a/Library/Audio/Presets"
+        "/h/a/Library/Audio/Presets"
     } else if cfg!(windows) {
-        "C:/Users/a/Documents/VST3 Presets"
+        "C:/Profiles/a/Documents/VST3 Presets"
     } else {
-        "/home/a/.vst3/presets"
+        "/h/a/.vst3/presets"
     };
     assert_eq!(user_preset_root(var), Some(PathBuf::from(want)));
     assert_eq!(user_preset_root(|_| None), None);
