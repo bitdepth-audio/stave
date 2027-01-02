@@ -9,14 +9,16 @@ it does not write into an existing project.
 
 The first implementation maps arrangement audio and MIDI tracks, group and
 return tracks, group parentage, track name/colour/mute/solo, volume and pan,
-clip position, MIDI notes, audio clip transpose/detune and static clip gain,
-and the first tempo and meter. Audio is copied beside the new session under
+clip position, MIDI notes (pitch from each `KeyTrack`), audio clip
+transpose/detune and static clip gain, sends to return tracks, track volume
+and pan automation, and the first tempo and meter. Audio is copied beside the new session under
 `Samples/Imported/`. Audio clip duration and source offset are converted from
 beats to seconds at the imported tempo; the song start remains in beats.
 
 The report names material that needs review: missing media, warped clips,
-clip fades, later tempo or meter changes, Session View clips, automation,
-sends, unsupported devices, and device state that cannot be mapped. Unmapped
+clip fades, later tempo or meter changes, Session View clips, automation
+of anything but track volume and pan, racks, VST2 plugins, devices with no
+installed match, and device state that cannot be mapped. Unmapped
 material is not silently described as imported.
 
 ## Runtime cost
@@ -53,7 +55,33 @@ nearest matches:
 
 EQ Eight, EQ Three, Compressor, and Glue are reported for manual review in
 this implementation. Instruments without a compatible target stay named
-placeholders. Third-party plug-ins resolve by VST3 class id or AU component
-codes when those ids are in Bloom's installed catalog. Plug-in state and
-parameter values are not copied yet, so every inserted device is listed in
-the report for verification.
+placeholders. A native device's settings are not carried to its match, and
+the report says so.
+
+## Plug-in devices
+
+Third-party plug-ins resolve against Bloom's installed catalog:
+
+- VST3 by class id. Live stores it as `Uid` `Fields.0`–`Fields.3`, four
+  signed 32-bit numbers, each four bytes of the id, most significant first.
+  The preset's `ProcessorState` (hex) becomes the insert's state: it is the
+  component state that Bloom saves for a VST3. A non-empty
+  `ControllerState` (editor-side state) is reported as not imported.
+- Audio Units by `ComponentType`/`ComponentSubType`/`ComponentManufacturer`,
+  each a four-character code that Live writes as a number. The preset's
+  `Buffer` is the unit's ClassInfo property list, which is what Bloom
+  stores for an AU.
+- Without a saved state, the values in the device's `ParameterList` go into
+  the insert's values by `ParameterId`. With a state, the state wins,
+  because the list only mirrors it.
+- A device's `On` switch becomes the insert's bypass.
+
+A plug-in that isn't installed, a VST2 plug-in and a rack (Live's
+`…GroupDevice`) stay as named inserts that load as not installed, with a
+report line each. The importer doesn't look inside a rack, so a nested
+plug-in's id is never taken for the rack's.
+
+Automation of plug-in parameters isn't imported. Bloom's plug-in lanes name
+a parameter by its position, and only the loaded plug-in can turn Live's
+`ParameterId` into that position. Each such envelope is counted in the
+report.
