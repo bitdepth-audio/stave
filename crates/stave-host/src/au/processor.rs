@@ -96,6 +96,12 @@ impl Processor for AuProcessor {
         self.midi.uncarried
     }
 
+    /// `AudioUnitReset` on the global scope.
+    fn reset(&mut self) {
+        // SAFETY: a live unit; no `process` call is in flight (`&mut self`).
+        unsafe { AudioUnitReset(self.unit.0, kAudioUnitScope_Global, 0) };
+    }
+
     fn process(&mut self, inputs: &[&[f32]], outputs: &mut [&mut [f32]], cx: &Block<'_>) {
         let l = self.layout;
         let n = block_length(inputs, outputs, l.inputs, l.outputs, l.max_block);

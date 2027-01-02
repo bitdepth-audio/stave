@@ -237,6 +237,13 @@ impl Processor for InsertProcessor {
         self.sets.is_empty()
     }
 
+    /// Resets the plugin (its format's own reset) and forgets the notes,
+    /// pedals and bends it held: the reset silenced them.
+    fn reset(&mut self) {
+        self.plugin.reset();
+        self.held = HeldNotes::default();
+    }
+
     fn process(&mut self, cx: &mut ProcessContext) {
         if self.stale.load(Ordering::Relaxed) {
             for out in cx.outputs.iter_mut() {
@@ -313,6 +320,7 @@ mod tests {
     struct Flat {
         uncarried: u64,
         mpe: Arc<Mutex<Vec<Option<f32>>>>,
+        resets: Arc<std::sync::atomic::AtomicUsize>,
     }
 
     impl host::Processor for Flat {
@@ -343,6 +351,9 @@ mod tests {
         }
         fn uncarried_note_expression(&self) -> u64 {
             self.uncarried
+        }
+        fn reset(&mut self) {
+            self.resets.fetch_add(1, Ordering::Relaxed);
         }
     }
 
@@ -377,6 +388,7 @@ mod tests {
         let flat = Flat {
             uncarried: 0,
             mpe: mpe.clone(),
+            resets: Default::default(),
         };
         let mut p = InsertProcessor::new(Box::new(flat), 0, 2, false, links);
         p.prepare(48_000.0, 64);
@@ -407,5 +419,45 @@ mod tests {
         // The plugin's restarted count does not lose the total.
         block(&mut p, &[E::new(0, on), E::new(1, bend)]);
         assert_eq!(delivery.uncarried.load(Ordering::Relaxed), 4);
+    }
+
+    #[test]
+    fn a_reset_resets_the_plugin_and_forgets_its_held_notes() {
+        use bitdepth_engine::Event as E;
+        let mpe = Arc::new(Mutex::new(Vec::new()));
+        let resets = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let (_sets_tx, sets) = ring(4);
+        let (echo, _echo_rx) = ring(4);
+        let delivery = Arc::new(Delivery::default());
+        let links = Links {
+            sets,
+            echo,
+            delivery: delivery.clone(),
+            stale: Arc::new(AtomicBool::new(false)),
+        };
+        let flat = Flat {
+            uncarried: 0,
+            mpe: mpe.clone(),
+            resets: resets.clone(),
+        };
+        let mut p = InsertProcessor::new(Box::new(flat), 0, 2, false, links);
+        p.prepare(48_000.0, 64);
+        let on = EventKind::NoteOn {
+            channel: 0,
+            key: 60,
+            velocity: 1.0,
+            tuning: 0.0,
+            id: 3,
+        };
+        block(&mut p, &[E::new(0, on)]);
+        // A held note holds back an MPE switch...
+        delivery.mpe.store(48f32.to_bits(), Ordering::Release);
+        block(&mut p, &[]);
+        assert!(mpe.lock().unwrap().is_empty());
+        // ...until the reset silenced it.
+        p.reset();
+        assert_eq!(resets.load(Ordering::Relaxed), 1, "the plugin's reset");
+        block(&mut p, &[]);
+        assert_eq!(*mpe.lock().unwrap(), [Some(48.0)]);
     }
 }

@@ -122,6 +122,16 @@ impl Processor for Vst3Processor {
         self.stats.uncarried_note_expression
     }
 
+    /// `setProcessing(false)` then `setProcessing(true)`, on the
+    /// processing thread as VST3 asks: the format's way to flush a
+    /// plugin's state without reactivating it (latency cannot change).
+    /// A refusal leaves the plugin as it was.
+    fn reset(&mut self) {
+        if self.core.set_processing(false).is_ok() {
+            let _ = self.core.set_processing(true);
+        }
+    }
+
     fn process(&mut self, inputs: &[&[f32]], outputs: &mut [&mut [f32]], cx: &Block<'_>) {
         let l = self.layout();
         let n = block_length(inputs, outputs, l.inputs, l.outputs, l.max_block);

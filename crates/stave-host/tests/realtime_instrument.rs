@@ -57,6 +57,42 @@ fn vst3_instruments_hear_notes_at_their_offsets() {
     assert_eq!(first_sound(&mut p, 90), Some(90));
 }
 
+/// A note rings on through a second block; after a reset the third is
+/// silent: the host's reset reached the plugin (Pluck's kills its voices).
+fn rings_until_reset(p: &mut dyn Processor) {
+    let mut out = vec![vec![0.0f32; BLOCK]; p.layout().outputs];
+    let mut block = |p: &mut dyn Processor, notes: &[Event]| {
+        let mut outs: Vec<&mut [f32]> = out.iter_mut().map(|o| &mut o[..]).collect();
+        p.process(&[], &mut outs, &Block::new(notes, &[]));
+        out[0].iter().any(|v| *v != 0.0)
+    };
+    assert!(block(p, &[Event::note(0, NoteEvent::on(60, 1.0))]));
+    assert!(block(p, &[]), "the note rings on");
+    p.reset();
+    assert!(!block(p, &[]), "silent after the reset");
+}
+
+#[test]
+fn clap_reset_silences_a_ringing_note() {
+    // SAFETY: as above.
+    let entry = unsafe {
+        &*(std::ptr::addr_of!(stave_pluck::clap_entry) as *const clap_sys::entry::clap_plugin_entry)
+    };
+    let (mut p, _c) = ClapInstance::from_entry(entry, config())
+        .expect("pluck opens as CLAP")
+        .split();
+    rings_until_reset(&mut p);
+}
+
+#[test]
+fn vst3_reset_silences_a_ringing_note() {
+    let (mut p, _c) =
+        LoadedPlugin::from_entry_points(stave_host::entry_points!(stave_pluck), config())
+            .expect("pluck loads")
+            .split();
+    rings_until_reset(&mut p);
+}
+
 /// A C4 + G4 chord for four blocks, `bend` semitones of per-note pitch
 /// sent at the second block to the note with id `target`.
 fn chord(p: &mut dyn Processor, target: i32, bend: f32) -> Vec<f32> {
