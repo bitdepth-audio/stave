@@ -130,6 +130,7 @@ pub(super) fn insert(uid: u32) -> Insert {
         bypass: false,
         state: Default::default(),
         values: Default::default(),
+        automation: Default::default(),
         mpe_bend: crate::session::MPE_BEND,
     }
 }

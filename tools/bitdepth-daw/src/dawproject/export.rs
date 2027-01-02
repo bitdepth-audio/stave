@@ -1017,6 +1017,7 @@ mod tests {
                 bypass: true,
                 state: b"component state".to_vec().into(),
                 values: BTreeMap::from([(7, 0.25), (1001, 0.75)]),
+                automation: Default::default(),
                 mpe_bend: crate::session::MPE_BEND,
             },
             Insert {
@@ -1028,6 +1029,7 @@ mod tests {
                 bypass: false,
                 state: b"clap state".to_vec().into(),
                 values: BTreeMap::new(),
+                automation: Default::default(),
                 mpe_bend: crate::session::MPE_BEND,
             },
         ];

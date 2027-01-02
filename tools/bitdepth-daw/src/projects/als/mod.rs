@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 use std::io::Read;
 
-use crate::automation::{Bp, Envelope, Param};
+use crate::automation::{Bp, Envelope, Param, MAX_POINTS};
 use crate::projects::import_report::ImportReport;
 use crate::session::{Clip, Kind, Note, Session, Track};
 use bitdepth_plugins::{PluginId, PluginInfo};
@@ -320,6 +320,14 @@ pub fn map_with_catalog(live: &LiveSet, catalog: &[PluginInfo]) -> Imported {
     Imported { session, report }
 }
 
+/// What a Live automation target moves: a mixer parameter, or parameter
+/// `id` (the plugin's own) of the insert at `index` in the track's chain.
+#[derive(Clone, Copy)]
+enum Target {
+    Mixer(Param),
+    Plugin { index: usize, id: u32 },
+}
+
 fn map_track_automation(source: &Element, track: &mut Track, report: &mut Report) -> usize {
     let mut targets = BTreeMap::new();
     for (tag, param) in [("Volume", Param::Volume), ("Pan", Param::Pan)] {
@@ -329,20 +337,71 @@ fn map_track_automation(source: &Element, track: &mut Track, report: &mut Report
                 .into_iter()
                 .find_map(|target| target.attrs.get("Id"))
             {
-                targets.insert(id.clone(), param);
+                targets.insert(id.clone(), Target::Mixer(param));
+            }
+        }
+    }
+    // A plugin device's parameters, one insert per device (as map_device
+    // made them); a rack's are inside its chains and stay unmapped.
+    for (index, device) in source
+        .child("DeviceChain")
+        .and_then(|chain| chain.child("Devices"))
+        .into_iter()
+        .flat_map(|devices| devices.children.iter())
+        .enumerate()
+    {
+        if device.name.ends_with("GroupDevice") || device.descendants("PluginDesc").is_empty() {
+            continue;
+        }
+        for parameter in device
+            .child("ParameterList")
+            .into_iter()
+            .flat_map(|list| list.children.iter())
+        {
+            let id = parameter
+                .value("ParameterId")
+                .and_then(|id| id.parse::<i64>().ok())
+                .and_then(|id| u32::try_from(id).ok());
+            let target = parameter
+                .child("ParameterValue")
+                .and_then(|value| value.child("AutomationTarget"))
+                .and_then(|target| target.attrs.get("Id"));
+            if let (Some(id), Some(target)) = (id, target) {
+                targets.insert(target.clone(), Target::Plugin { index, id });
             }
         }
     }
     let mut unmapped = 0;
+    let mut waiting = BTreeMap::<usize, usize>::new();
     for envelope in source.descendants("AutomationEnvelope") {
         let target = envelope
             .descendants("PointeeId")
             .into_iter()
             .find_map(Element::text_or_value)
             .and_then(|id| targets.get(id).copied());
-        let Some(param) = target else {
-            unmapped += 1;
-            continue;
+        let param = match target {
+            Some(Target::Mixer(param)) => param,
+            // Live writes a plugin parameter's envelope normalized 0…1.
+            Some(Target::Plugin { index, id }) if index < track.inserts.len() => {
+                let points = plugin_points(envelope);
+                if points.is_empty() {
+                    unmapped += 1;
+                    continue;
+                }
+                track.inserts[index].automation.insert(id, points);
+                *waiting.entry(index).or_default() += 1;
+                if curved(envelope) {
+                    report.add(format!(
+                        "Track ‘{}’: automation curve shape was flattened to straight segments.",
+                        track.name
+                    ));
+                }
+                continue;
+            }
+            _ => {
+                unmapped += 1;
+                continue;
+            }
         };
         let points: Vec<_> = envelope
             .descendants("FloatEvent")
@@ -380,18 +439,65 @@ fn map_track_automation(source: &Element, track: &mut Track, report: &mut Report
             points,
             enabled: true,
         });
-        if envelope
-            .descendants("FloatEvent")
-            .iter()
-            .any(|event| event.attrs.contains_key("Curve"))
-        {
+        if curved(envelope) {
             report.add(format!(
                 "Track ‘{}’: automation curve shape was flattened to straight segments.",
                 track.name
             ));
         }
     }
+    for (index, n) in waiting {
+        let ins = &track.inserts[index];
+        if ins.plugin.starts_with("als:") {
+            report.add(format!(
+                "Track ‘{}’: {n} automation envelope(s) of ‘{}’ wait for the plugin; they play once it is installed and the project reopens.",
+                track.name, ins.name
+            ));
+        }
+    }
+    if track
+        .inserts
+        .iter()
+        .flat_map(|i| i.automation.values())
+        .any(|points| points.len() > MAX_POINTS)
+    {
+        report.add(format!(
+            "Track ‘{}’: plugin automation with more than {MAX_POINTS} points keeps the first {MAX_POINTS}.",
+            track.name
+        ));
+        for ins in &mut track.inserts {
+            for points in ins.automation.values_mut() {
+                points.truncate(MAX_POINTS);
+            }
+        }
+    }
     unmapped
+}
+
+fn curved(envelope: &Element) -> bool {
+    envelope
+        .descendants("FloatEvent")
+        .iter()
+        .any(|event| event.attrs.contains_key("Curve"))
+}
+
+/// A plugin parameter's envelope: Live's values are already 0…1.
+fn plugin_points(envelope: &Element) -> Vec<Bp> {
+    let mut points: Vec<Bp> = envelope
+        .descendants("FloatEvent")
+        .into_iter()
+        .filter_map(|event| {
+            let beat = event.attrs.get("Time")?.parse::<f64>().ok()?;
+            let value = event.attrs.get("Value")?.parse::<f64>().ok()?;
+            (beat.is_finite() && value.is_finite()).then(|| Bp {
+                beat: beat.max(0.0),
+                value: value.clamp(0.0, 1.0) as f32,
+                curve: 0.0,
+            })
+        })
+        .collect();
+    points.sort_by(|a, b| a.beat.total_cmp(&b.beat));
+    points
 }
 
 fn map_sends(source: &Element, track: &mut Track, returns: &[u32], report: &mut Report) {
@@ -560,6 +666,7 @@ fn map_device(
         bypass,
         state: state.into(),
         values,
+        automation: Default::default(),
         mpe_bend: crate::session::MPE_BEND,
     }
 }
@@ -1424,6 +1531,69 @@ mod tests {
         assert_eq!(
             imported.report.items,
             ["Track ‘Keys’: VST3 plugin ‘Synth’’s editor state (its VST3 controller state) was not imported; its sound state was."]
+        );
+    }
+
+    #[test]
+    fn keeps_plugin_parameter_automation_on_its_insert_by_parameter_id() {
+        let xml = br#"<Ableton MajorVersion="5" MinorVersion="11.0_433"><LiveSet><Tracks>
+            <MidiTrack><Name><EffectiveName Value="Keys"/></Name><DeviceChain><Devices>
+              <PluginDevice Id="0"><On><Manual Value="true"/></On>
+                <PluginDesc><Vst3PluginInfo Id="0"><Name Value="Synth"/>
+                <Uid><Fields.0 Value="305419896"/><Fields.1 Value="-1698898192"/><Fields.2 Value="16909060"/><Fields.3 Value="-1"/></Uid>
+                </Vst3PluginInfo></PluginDesc>
+                <ParameterList>
+                  <PluginFloatParameter Id="0"><ParameterId Value="7"/><ParameterValue><Manual Value="0.25"/><AutomationTarget Id="40"/></ParameterValue></PluginFloatParameter>
+                  <PluginFloatParameter Id="1"><ParameterId Value="9"/><ParameterValue><Manual Value="0.5"/><AutomationTarget Id="41"/></ParameterValue></PluginFloatParameter>
+                </ParameterList>
+              </PluginDevice>
+              <PluginDevice Id="1"><On><Manual Value="true"/></On>
+                <PluginDesc><Vst3PluginInfo Id="0"><Name Value="Elsewhere"/>
+                <Uid><Fields.0 Value="1"/><Fields.1 Value="2"/><Fields.2 Value="3"/><Fields.3 Value="4"/></Uid>
+                </Vst3PluginInfo></PluginDesc>
+                <ParameterList>
+                  <PluginFloatParameter Id="0"><ParameterId Value="3"/><ParameterValue><Manual Value="0.1"/><AutomationTarget Id="50"/></ParameterValue></PluginFloatParameter>
+                </ParameterList>
+              </PluginDevice>
+            </Devices></DeviceChain>
+            <AutomationEnvelopes><Envelopes>
+              <AutomationEnvelope><EnvelopeTarget><PointeeId Value="40"/></EnvelopeTarget><Automation><Events><FloatEvent Time="4" Value="1.5"/><FloatEvent Time="0" Value="0.2"/></Events></Automation></AutomationEnvelope>
+              <AutomationEnvelope><EnvelopeTarget><PointeeId Value="50"/></EnvelopeTarget><Automation><Events><FloatEvent Time="0" Value="0.9"/></Events></Automation></AutomationEnvelope>
+              <AutomationEnvelope><EnvelopeTarget><PointeeId Value="77"/></EnvelopeTarget><Automation><Events><FloatEvent Time="0" Value="0.9"/></Events></Automation></AutomationEnvelope>
+            </Envelopes></AutomationEnvelopes>
+            </MidiTrack>
+        </Tracks></LiveSet></Ableton>"#;
+        let imported = map_with_catalog(&read(xml).unwrap(), &synth_catalog());
+        let track = &imported.session.tracks[0];
+        assert!(
+            track.automation.is_empty(),
+            "plugin lanes wait for the loaded plugin"
+        );
+        let bp = |beat, value| Bp {
+            beat,
+            value,
+            curve: 0.0,
+        };
+        assert_eq!(
+            track.inserts[0].automation,
+            BTreeMap::from([(7, vec![bp(0.0, 0.2), bp(4.0, 1.0)])]),
+            "by the plugin's ParameterId, sorted, in 0…1"
+        );
+        assert_eq!(
+            track.inserts[1].automation,
+            BTreeMap::from([(3, vec![bp(0.0, 0.9)])]),
+            "kept for a plugin that is not installed"
+        );
+        let report = imported.report.items.join("\n");
+        assert!(
+            report.contains(
+                "Track ‘Keys’: 1 automation envelope(s) of ‘Elsewhere’ wait for the plugin"
+            ),
+            "{report}"
+        );
+        assert!(
+            report.contains("Track ‘Keys’: 1 automation envelope(s) were not imported."),
+            "the envelope with no target: {report}"
         );
     }
 
