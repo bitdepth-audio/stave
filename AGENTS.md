@@ -39,7 +39,10 @@ A thread states an outcome and a "done when". Own it through landing on
   stave-plugins, `web_branch=` and `web_land=yes` for bitdepth.audio).
   The name is how ctrl ties the landing to the thread, so its failures
   return there. The gate merges the commit onto main as it is then; a
-  conflict comes back to the thread.
+  conflict comes back to the thread. Before `land=yes`, run
+  `ci/checks.sh` on the commit: the gate's build, clippy (Linux and
+  Windows) and MSRV commands on it merged onto current main. The checks
+  step runs it again and refuses the entry before it takes a gate turn.
   The checks step and then the gate
   (`ci/land.yaml`) decide; a red result comes back to the thread.
 - **Evidence.** Reply with what changed, the test that proves it, and the
