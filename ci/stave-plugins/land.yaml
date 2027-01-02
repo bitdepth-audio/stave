@@ -21,7 +21,6 @@ instances:
   stave-plugins-gate-1:
     kind: container
     image: {image: "ctrl:image/session", channel: stable}
-    placement: {machine: "ctrl:machine/pc"}
     resources:
       requests: {cpuMillis: 8000, memoryBytes: 8589934592, diskBytes: 32212254720}
       limits: {cpuMillis: 8000, memoryBytes: 12884901888, diskBytes: 32212254720, processes: 20000}

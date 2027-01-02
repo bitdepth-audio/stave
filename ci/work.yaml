@@ -45,8 +45,9 @@ instances:
     isolation: {idmap: isolated, nesting: false, privileged: false}
     caches: none
     # ci/tools.sh's downloads: ALSA, rustup and the toolchains, and GitHub
-    # release assets (github.com redirects them). ctrl refuses any host an
-    # instance does not declare (m-01a2c96f); scripts/tests/test_egress.py.
+    # release assets (github.com redirects them), and the coding harness's
+    # OpenAI gateway. ctrl refuses any host an instance does not declare
+    # (m-01a2c96f); scripts/tests/test_egress.py.
     egress:
       declared:
         hosts:
@@ -55,6 +56,7 @@ instances:
           - objects.githubusercontent.com
           - snapshot.ubuntu.com
           - static.rust-lang.org
+          - ab.chatgpt.com
 steps:
   checkout:
     instance: worker

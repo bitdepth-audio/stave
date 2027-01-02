@@ -24,7 +24,6 @@ instances:
     # then the session image, where verify skips the browser budget; move
     # this line back to stave-ci once `ctrl get ctrl:image/stave-ci` answers.
     image: {image: "ctrl:image/session", channel: stable}
-    placement: {machine: "ctrl:machine/pc"}
     resources:
       requests: {cpuMillis: 1000, memoryBytes: 1073741824, diskBytes: 8589934592}
       limits: {cpuMillis: 1000, memoryBytes: 2147483648, diskBytes: 8589934592, processes: 1000}
