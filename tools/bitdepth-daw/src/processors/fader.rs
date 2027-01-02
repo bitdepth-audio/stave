@@ -36,6 +36,13 @@ pub struct Fader {
     gain_lane: Option<Automated>,
     pan_lane: Option<Automated>,
     now: [f32; 2],
+    /// No block processed yet.
+    fresh: bool,
+    /// Made with `from_silence`: the first block glides up from silence.
+    glide_in: bool,
+    /// Where the next block starts if it carries on playback (`None`
+    /// after a stopped block).
+    next: Option<u64>,
     coef: f32,
     sample_rate: f64,
 }
@@ -58,6 +65,9 @@ impl Fader {
             gain_lane: None,
             pan_lane: None,
             now: lr,
+            fresh: true,
+            glide_in: false,
+            next: None,
             coef: 1.0,
             sample_rate: 48_000.0,
         }
@@ -67,6 +77,7 @@ impl Fader {
     /// fader that joins a signal already playing.
     pub fn from_silence(mut self) -> Self {
         self.now = [0.0; 2];
+        self.glide_in = true;
         self
     }
 
@@ -131,6 +142,24 @@ impl Processor for Fader {
             .pan_lane
             .as_mut()
             .and_then(|a| a.block_or_held(&t, sr, n));
+        // A first block, or playback that starts or jumps (a render always
+        // does), starts where the lanes put the fader, with nothing to glide
+        // from: not from a level left by blocks run before its lanes were
+        // published, nor from wherever the live engine last was. A loop's
+        // wrap carries on.
+        let next = self.next.take();
+        let wrap = |p: u64| {
+            t.loop_region
+                .is_some_and(|(s, e)| t.position == s && p == e)
+        };
+        let jumped = t.playing && next.is_none_or(|p| p != t.position && !wrap(p));
+        let glide_in = std::mem::take(&mut self.glide_in);
+        if (std::mem::take(&mut self.fresh) || jumped) && !glide_in {
+            let gain = gains.map_or(self.gain, |g| self.law.gain(g[0]));
+            let pan = pans.map_or(self.pan, |p| p[0] * 2.0 - 1.0);
+            self.now = balance(gain * self.gate, pan);
+        }
+        self.next = t.playing.then_some(t.position + n as u64);
         // A lane that holds one value over the block (stopped, or a flat
         // stretch of the song) is one target, as a manual value is: the
         // law is applied once, not per sample.
@@ -355,6 +384,70 @@ mod tests {
                 compare(i, transport);
             }
         }
+    }
+
+    /// A render starts where the automation puts the fader, not where
+    /// the live engine last left it: here the fader last ran before its
+    /// lane was active (so it settled at the manual level), or was never
+    /// run at all. Playback that starts, or jumps, starts at the lane;
+    /// playback that carries on, or wraps a loop, glides.
+    #[test]
+    fn playback_that_starts_or_jumps_starts_at_the_lane_not_a_stale_level() {
+        use bitdepth_engine::automation::{Lane, Point};
+        let x = [0.5f32; 64];
+        let at = |playing: bool, position: u64| Transport {
+            playing,
+            position,
+            loop_region: Some((0, 6_400)),
+            ..Transport::default()
+        };
+        let lane_level = (0.5 * Law::Volume.gain(0.9)).to_bits();
+        let steady = |out: &[u32]| out.iter().all(|&b| b == lane_level);
+        let fader = || {
+            let (mut lane, reader) = Lane::new(4);
+            lane.publish(&[Point::linear(0.0, 0.9), Point::linear(4.0, 0.9)])
+                .unwrap();
+            lane.set_active(false);
+            let mut f = Fader::new(1.0, 0.0, 1.0, Law::Volume).automated(Some(reader), None);
+            f.prepare(48_000.0, 64);
+            (lane, f)
+        };
+
+        let (lane, mut never_run) = fader();
+        lane.set_active(true);
+        assert!(
+            steady(&bits(&mut never_run, &x, &[], at(true, 0))),
+            "first block"
+        );
+
+        let (lane, mut stale) = fader();
+        bits(&mut stale, &[0.0; 64], &[], at(false, 0));
+        lane.set_active(true);
+        let out = bits(&mut stale, &x, &[], at(true, 0));
+        assert!(steady(&out), "playback started: glided {:?}", &out[..4]);
+
+        // Playing on, then a locate while playing: as if started afresh.
+        let (lane, mut located) = fader();
+        bits(&mut located, &x, &[], at(true, 0));
+        lane.set_active(true);
+        let carried = bits(&mut located, &x, &[], at(true, 64));
+        assert!(!steady(&carried), "carrying on glides");
+        let (lane, mut located) = fader();
+        bits(&mut located, &x, &[], at(true, 0));
+        lane.set_active(true);
+        assert!(
+            steady(&bits(&mut located, &x, &[], at(true, 3_200))),
+            "a locate"
+        );
+
+        // A loop's wrap is seamless: it glides as carrying on does.
+        let (lane, mut wrapped) = fader();
+        bits(&mut wrapped, &x, &[], at(true, 6_336));
+        lane.set_active(true);
+        assert!(
+            !steady(&bits(&mut wrapped, &x, &[], at(true, 0))),
+            "the wrap"
+        );
     }
 
     #[test]

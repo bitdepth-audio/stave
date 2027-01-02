@@ -28,6 +28,17 @@ A thread states an outcome and a "done when". Own it through landing on
   `STAVE_OFFLOAD_COMMIT=<rev> scripts/offload.sh macos -- …`, never a
   hand-made `rsync -a` copy: kept mtimes let cargo link crates built from
   another branch.
+- **Egress.** A work instance reaches only the hosts `ci/work.yaml`
+  declares for its worker; any other host raises an egress-refused alert
+  on the board. Read a file from GitHub with `curl -H 'Accept:
+  application/vnd.github.raw'
+  https://api.github.com/repos/<owner>/<repo>/contents/<path>` or a `git
+  clone`, not raw.githubusercontent.com (`gh` isn't installed). Read an
+  image's channels and digests with `ctrl get ctrl:image/<name>` and its
+  events with `ctrl events ctrl:image/<name>`, not the registry
+  (`box.tail44c8d6.ts.net:8080`); only the `image` queue (`ci/image/`)
+  talks to the registry. A host a thread really needs goes in
+  `ci/work.yaml`, with its test in `scripts/tests/test_work_egress.py`.
 - **Three repositories.** stave (framework and Bloom) is at `/src/stave`;
   bitdepth-audio/stave-plugins (the instruments and effects) is at
   `/src/stave-plugins`; bitdepth-audio/bitdepth.audio (the website, GitHub

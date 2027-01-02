@@ -10,6 +10,7 @@ pub mod decode;
 pub mod dialogs;
 mod dirs;
 pub mod import;
+pub mod import_report;
 pub mod menu;
 pub mod recovery;
 pub mod resample;

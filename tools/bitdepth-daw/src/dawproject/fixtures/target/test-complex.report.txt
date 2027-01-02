@@ -1,0 +1,7 @@
+Items to review after import
+
+- Main ‘Master’: device ‘Limiter’ was not imported (Bloom’s main takes no plugins); put it on a group to keep it.
+- Track ‘Track 1’: release velocity of 8 notes not kept (Bloom stores note-on velocity only).
+- Track ‘Track 2’: release velocity of 8 notes not kept (Bloom stores note-on velocity only).
+- Track ‘Track 3’: release velocity of 8 notes not kept (Bloom stores note-on velocity only).
+- 2 arrangement markers not imported: Bloom has no markers.

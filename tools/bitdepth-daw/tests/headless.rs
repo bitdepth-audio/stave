@@ -735,3 +735,74 @@ fn the_plugins_bloom_ships_are_installed_found_and_hosted() {
         bloom.log()
     );
 }
+
+/// The golden render of DAWproject interchange: a session with a group, a
+/// return fed by a send, fader, pan, a faded clip and volume automation
+/// renders the same after Export DAWproject and Import DAWproject, to a
+/// residual below −90 dBFS peak.
+#[test]
+fn a_project_exported_as_dawproject_and_imported_again_renders_the_same() {
+    let work = scratch("dawproject");
+    let user = User::new(&work);
+    let (profile, project) = (work.join("profile"), work.join("Song"));
+    let flags: [(&str, &Path); 2] = [("--profile", &profile), ("--project", &project)];
+    let bloom = Bloom::start(&user, &work, &flags);
+    let audio = build_session(&bloom, &work);
+    let ret = bloom.post("/api/track?kind=return")["selected"]
+        .as_u64()
+        .unwrap();
+    bloom.post(&format!(
+        "/api/mixer?track={audio}&volume=-4&pan=-0.3&send={ret}:-6"
+    ));
+    bloom.post(&format!("/api/mixer?track={ret}&volume=-3"));
+    bloom.post(&format!(
+        "/api/automation?track={audio}&param=volume&points=0:0.9,1:0.7,1:0.8,3:0.95"
+    ));
+    let state = bloom.state();
+    let clip = state["tracks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"].as_u64() == Some(audio))
+        .and_then(|t| t["clips"][0]["id"].as_u64())
+        .expect("the tone's clip");
+    bloom.post(&format!("/api/clip?clip={clip}&op=fade&in=0.05&out=0.2"));
+    let group = bloom.post(&format!("/api/group?track={audio}"))["group"]
+        .as_u64()
+        .unwrap();
+    bloom.post(&format!("/api/mixer?track={group}&volume=-2"));
+    let built = tracks(&bloom.post("/api/project/save"));
+    let before = bloom.render(&work.join("Before"));
+
+    let file = work.join("Shared").join("Song.dawproject");
+    let exported = bloom.post(&format!(
+        "/api/project/export-dawproject?file={}",
+        enc(file.to_str().unwrap())
+    ));
+    assert_eq!(exported["report"], Value::Array(Vec::new()), "{exported}");
+    let imported = bloom.post(&format!(
+        "/api/project/import-dawproject?file={}&into={}",
+        enc(file.to_str().unwrap()),
+        enc(work.join("Projects").to_str().unwrap())
+    ));
+    let opened = bloom.state();
+    assert_eq!(
+        Path::new(opened["folder"].as_str().unwrap()),
+        Path::new(imported["project"].as_str().unwrap()),
+        "{imported}"
+    );
+    assert_eq!(tracks(&opened), built, "{imported}");
+    let after = bloom.render(&work.join("After"));
+    let heard = level_db(&before, 0.1, 0.9);
+    assert!(heard > -40.0, "the session is heard: {heard:.1} dBFS");
+    let residual = before
+        .iter()
+        .zip(&after)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0f32, f32::max);
+    let residual_db = 20.0 * f64::from(residual).max(1e-12).log10();
+    assert!(
+        residual_db <= -90.0,
+        "the round trip changed the render: residual {residual_db:.1} dBFS peak"
+    );
+}

@@ -167,6 +167,14 @@ class Gates(unittest.TestCase):
         self.assertIn('_build/verify_site.py', verify)
         self.assertIn('cd holiday && node --test', verify)
 
+    def test_land_web_finds_the_baked_chromium(self):
+        # A run gets the step's env, not the image's ENV: without this the
+        # perf budget looked in ~/.cache/ms-playwright (land-web-47cb9290).
+        baked = re.search(r'^ENV PLAYWRIGHT_BROWSERS_PATH=(\S+)$',
+                          (ROOT / 'ci/image/Dockerfile').read_text(), re.M).group(1)
+        self.assertIn(f'env: {{PLAYWRIGHT_BROWSERS_PATH: {baked}}}',
+                      steps(GATES['web'])['verify'])
+
 
 class WorkBranches(unittest.TestCase):
     def test_every_branch_is_named_for_its_thread(self):

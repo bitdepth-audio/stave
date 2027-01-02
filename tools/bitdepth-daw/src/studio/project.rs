@@ -37,6 +37,9 @@ pub enum Op {
     SaveAs(PathBuf),
     CollectAs(PathBuf),
     SaveTemplate(String),
+    /// Read every plugin's state into the session and keep a copy of it
+    /// (with its folder) for work that runs off the main thread.
+    Snapshot,
     /// Take (true) or throw away (false) a crashed run's unsaved work.
     Recover(bool),
     RoutingHistory {
@@ -68,6 +71,7 @@ pub struct Project {
     offer: Option<Session>,
     queue: Vec<(Op, mpsc::Sender<Result<(), String>>)>,
     last_collect: Option<CollectReport>,
+    last_snapshot: Option<(Session, PathBuf)>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -390,6 +394,10 @@ impl Studio {
                 Ok(())
             }
             Op::SaveTemplate(name) => self.save_template(&projects::templates(), &name),
+            Op::Snapshot => {
+                self.project.last_snapshot = Some((self.file(), self.dir.clone()));
+                Ok(())
+            }
             Op::Recover(take) => {
                 self.recover(take);
                 Ok(())
@@ -597,6 +605,74 @@ pub fn collect_as(st: &Shared, dir: PathBuf) -> Result<CollectReport, String> {
         .ok_or_else(|| "collect report was not returned".into())
 }
 
+/// The session with each plugin's current state, and its project folder.
+fn session_file(st: &Shared) -> Result<(Session, PathBuf), String> {
+    request(st, Op::Snapshot)?;
+    crate::studio::lock(st)
+        .project
+        .last_snapshot
+        .take()
+        .ok_or_else(|| "the session snapshot was not returned".into())
+}
+
+/// Export the open project as a `.dawproject` at `file` (default
+/// `Exports/<project>.dawproject` in it): the file and what did not map.
+/// The audio is read and the archive written with the studio unlocked.
+pub fn export_dawproject(
+    st: &Shared,
+    file: Option<PathBuf>,
+) -> Result<(PathBuf, crate::projects::import_report::ImportReport), String> {
+    let (session, dir) = session_file(st)?;
+    let catalog = crate::studio::catalog(st);
+    let file = file.unwrap_or_else(|| {
+        dir.join("Exports")
+            .join(format!("{}.dawproject", projects::name(&dir)))
+    });
+    let report = crate::dawproject::export::write_file(&session, &dir, &file, &catalog)?;
+    Ok((file, report))
+}
+
+/// File › Import DAWproject: `file` as a new project under the projects
+/// folder, then opened; what the window says about it. Runs on the
+/// calling thread (not the window's): the audio is decoded here.
+pub fn import_dawproject(st: &Shared, file: &Path) -> Result<String, String> {
+    let (project, mapped) = crate::dawproject::import::write_project(
+        file,
+        &projects::root(),
+        &crate::studio::catalog(st),
+        import_rate(st),
+    )?;
+    request(st, Op::Open(project.clone()))?;
+    Ok(crate::dawproject::summary(
+        &format!("Imported ‘{}’", projects::name(&project)),
+        &mapped.report,
+        "Import report.txt in the project",
+    ))
+}
+
+/// File › Export DAWproject: the open project to `file`, with what did
+/// not map beside it (`… report.txt`); what the window says about it.
+pub fn export_dawproject_to(st: &Shared, file: PathBuf) -> Result<String, String> {
+    let (file, report) = export_dawproject(st, Some(file))?;
+    let name = file
+        .file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    let beside = format!(
+        "{} report.txt",
+        file.file_stem()
+            .map_or_else(String::new, |n| n.to_string_lossy().into_owned())
+    );
+    if !report.items.is_empty() {
+        std::fs::write(file.with_file_name(&beside), report.text())
+            .map_err(|e| format!("could not write the export report: {e}"))?;
+    }
+    Ok(crate::dawproject::summary(
+        &format!("Exported {name}"),
+        &report,
+        &format!("{beside} beside it"),
+    ))
+}
+
 pub fn request(st: &Shared, op: Op) -> Result<(), String> {
     let rx = {
         let mut s = crate::studio::lock(st);
@@ -682,12 +758,21 @@ pub fn close(st: &Shared, asked: bool) {
     }
 }
 
+/// The rate imported audio is converted to: the device's, else 48 kHz.
+pub fn import_rate(st: &Shared) -> u32 {
+    crate::studio::lock(st)
+        .rig
+        .as_ref()
+        .map_or(DEFAULT_RATE, |r| r.status().sample_rate.round() as u32)
+}
+
 /// Import `source` as a clip at `beat` on audio track `track`, or on a
 /// new audio track named after the file; returns the clip's id. The
 /// decoding, rate conversion and peaks run on the calling thread with the
 /// studio unlocked.
 pub fn import(st: &Shared, source: &Path, track: Option<u32>, beat: f64) -> Result<u32, String> {
-    let (dir, rate) = {
+    let rate = import_rate(st);
+    let dir = {
         let s = crate::studio::lock(st);
         if let Some(id) = track {
             if !s
@@ -699,12 +784,7 @@ pub fn import(st: &Shared, source: &Path, track: Option<u32>, beat: f64) -> Resu
                 return Err(format!("track {id} is not an audio track"));
             }
         }
-        (
-            s.dir.clone(),
-            s.rig
-                .as_ref()
-                .map_or(DEFAULT_RATE, |r| r.status().sample_rate.round() as u32),
-        )
+        s.dir.clone()
     };
     let a = projects::import::import(&dir, source, rate)?;
     let mut s = crate::studio::lock(st);

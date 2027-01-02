@@ -181,6 +181,8 @@ mod tests {
             "freeze_track",
             "group_tracks",
             "ungroup_tracks",
+            "import_dawproject",
+            "export_dawproject",
             "undo",
             "redo",
             "get_state",
