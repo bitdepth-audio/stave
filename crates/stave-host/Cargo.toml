@@ -36,6 +36,8 @@ clack-extensions = { git = "https://github.com/prokopyl/clack", rev = "3f9b32dc4
     "tail",
     "thread-check",
     "thread-pool",
+    "timer",
+    "posix-fd",
 ] }
 clap-sys = "0.5"
 

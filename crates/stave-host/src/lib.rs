@@ -8,6 +8,7 @@
 //! au/        Audio Unit hosting on macOS → AuInstance (offline)
 //! clap/      CLAP hosting (clack) → ClapInstance
 //! instance   the Instance trait: the seam everything measures through
+//! main_loop  the UI thread's run loop: plugin editors' timers and descriptors
 //! realtime   the engine API: a plugin split into Processor + Controller
 //! adapt      Instance ↔ System, and any stave-dsp Stage as an Instance
 //! param      one parameter model (Param, core's words), lookup by name
@@ -31,6 +32,7 @@ pub mod config;
 pub mod counters;
 pub mod drive;
 pub mod instance;
+pub mod main_loop;
 pub mod note;
 pub mod opened;
 pub mod param;

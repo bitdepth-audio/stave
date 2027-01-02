@@ -497,6 +497,7 @@ dependencies = [
  "stave-tilt-vst3",
  "stave-vst3-sys",
  "windows-sys 0.61.2",
+ "x11rb",
 ]
 
 [[package]]

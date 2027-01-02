@@ -70,6 +70,10 @@ pub struct Studio {
     /// DAWproject imports and exports running off the window's thread:
     /// what to say when each is done.
     interchange: Vec<std::sync::mpsc::Receiver<Result<String, String>>>,
+    /// Wakes the window when a plugin editor's X connection has input
+    /// (stave-host's main loop; `None` if its thread would not start).
+    #[cfg(all(unix, not(target_os = "macos")))]
+    _editor_waker: Option<stave_host::main_loop::Waker>,
 }
 
 impl Studio {
@@ -94,6 +98,13 @@ impl Studio {
         let repaint = cc.egui_ctx.clone();
         studio::on_change(&st, move || repaint.request_repaint());
         let midi = midi::MidiInput::open(st.clone(), cc.egui_ctx.clone());
+        #[cfg(all(unix, not(target_os = "macos")))]
+        let editor_waker = {
+            let wake = cc.egui_ctx.clone();
+            stave_host::main_loop::waker(move || wake.request_repaint())
+                .map_err(|e| eprintln!("plugin editors' input waker did not start: {e}"))
+                .ok()
+        };
         crate::fonts::install(&cc.egui_ctx);
         let (keys, keys_problem) = Keymap::load();
         crate::menubar::install(&cc.egui_ctx, &keys);
@@ -128,6 +139,8 @@ impl Studio {
             chat: crate::chat::Chat::default(),
             develop: Default::default(),
             interchange: Vec::new(),
+            #[cfg(all(unix, not(target_os = "macos")))]
+            _editor_waker: editor_waker,
         }
     }
 
@@ -407,6 +420,12 @@ impl AwakeReason {
 impl eframe::App for Studio {
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         let began = crate::Instant::now();
+        // Plugin editors on X11 live on this loop: their timers and
+        // their display connections' input, by the deadline it says.
+        #[cfg(all(unix, not(target_os = "macos")))]
+        if let Some(next) = stave_host::main_loop::service(began) {
+            ctx.request_repaint_after(next.saturating_duration_since(began));
+        }
         crate::dock_scroll::install();
         FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         studio::poll(&self.st);
@@ -799,13 +818,21 @@ pub fn run(st: Shared, api: String, crashed: Option<std::path::PathBuf>) -> Resu
     }
     // No default macOS menu: its Quit would end the process at once, past
     // the unsaved-work question and the clean shutdown. ⌘Q is a command here.
+    // On Linux, X11 (XWayland on a Wayland desktop): plugin editors are
+    // X11 windows, which a native Wayland window cannot hold.
+    // BLOOM_WAYLAND=1 keeps native Wayland, without plugin editors.
     let menu: eframe::EventLoopBuilderHook = Box::new(|b| {
         #[cfg(target_os = "macos")]
         {
             use winit::platform::macos::EventLoopBuilderExtMacOS;
             b.with_default_menu(false);
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(all(unix, not(target_os = "macos")))]
+        if std::env::var_os("BLOOM_WAYLAND").is_none() {
+            use winit::platform::x11::EventLoopBuilderExtX11;
+            b.with_x11();
+        }
+        #[cfg(not(unix))]
         let _ = b;
     });
     let options = eframe::NativeOptions {

@@ -1,8 +1,7 @@
-//! The [`Surface`] where embedding is not built (Linux): there is none.
-//! An X11 editor lives on the host's run loop (VST3 `IRunLoop`, CLAP
-//! `timer-support` and `posix-fd-support`), which no host here offers
-//! yet; [`Editor`](crate::Editor) is the same type, so apps build
-//! everywhere and its `open_*` say [`EditorError::Unsupported`].
+//! The [`Surface`] where embedding is not built (neither macOS, Windows
+//! nor an X11 unix): there is none. [`Editor`](crate::Editor) is the
+//! same type, so apps build everywhere and its `open_*` say
+//! [`EditorError::Unsupported`].
 
 use std::cell::Cell;
 use std::ffi::c_void;

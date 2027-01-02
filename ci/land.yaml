@@ -239,7 +239,7 @@ steps:
       program: {program: command, argv: [bash, ci/tools.sh, run, cargo, build, --locked, --lib, -p, stave-tilt-vst3, --target-dir, /cache/target/stave/test/tmp/tilt]}
       workdir: /src/stave
       env: {CI_TOOLS: /cache/tools}
-  # Without Xvfb in the image, the three binaries that open an X11 window are left out
+  # Without Xvfb in the image, the four binaries that open an X11 window are left out
   # by name; STAVE_REQUIRE_DISPLAY still fails any other test that would need a display.
   linux-test:
     instance: stave-gate-1
@@ -247,7 +247,7 @@ steps:
     run:
       program:
         program: command
-        argv: [bash, ci/tools.sh, run, cargo, nextest, run, --locked, --profile, ci, --no-tests=pass, --workspace, -E, "not (binary_id(stave-ui-x11::xvfb) | binary_id(stave-clap::gui_window) | binary_id(stave-vst3::view_window))"]
+        argv: [bash, ci/tools.sh, run, cargo, nextest, run, --locked, --profile, ci, --no-tests=pass, --workspace, -E, "not (binary_id(stave-ui-x11::xvfb) | binary_id(stave-clap::gui_window) | binary_id(stave-vst3::view_window) | binary_id(bitdepth-editor::embed_x11))"]
       workdir: /src/stave
       env: {CI_TOOLS: /cache/tools, CARGO_TARGET_DIR: /cache/target/stave/test, STAVE_REQUIRE_DISPLAY: "1"}
   linux-doctest:

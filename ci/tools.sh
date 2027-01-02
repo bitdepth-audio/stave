@@ -12,8 +12,9 @@
 #
 # `run` executes COMMAND with every installed tool on PATH, the pinned
 # toolchain's cargo and rustc first, the ALSA headers and library found
-# through pkg-config, VALIDATOR naming Steinberg's validator and REAPER
-# the host pass's REAPER (when installed);
+# through pkg-config, VALIDATOR naming Steinberg's validator, REAPER
+# the host pass's REAPER and BLOOM_WINDOW_LIBS / BLOOM_EGL_VENDORS what
+# Bloom's window needs under Xvfb (when installed);
 # `--rust 1.86.0` puts the MSRV toolchain first instead (as
 # `cargo +1.86.0` does under rustup).
 #
@@ -90,6 +91,20 @@ GTK_DEBS=(
   "libx/libxcursor/libxcursor1_1.2.1-1build1_amd64.deb 1a4beee621454e42fe0d2f4e1633611126e43d891f0aec28e4a06744f6e9f04d"
   "libx/libxinerama/libxinerama1_1.1.4-3build1_amd64.deb c8c93a3efdbb06e314f41bf48af4ca3652e4a3826bab5b9e00887660e619f239"
 )
+# Bloom's window under Xvfb for the host pass (its Linux editor step): what
+# winit's X11 backend loads (Xcursor, xkbcommon-x11) and wgpu's GL backend
+# (EGL: glvnd's loader and Mesa's vendor library, which must be the session
+# image's Mesa: libegl-mesa0 pins mesa-libgallium to its own version), from
+# the same snapshot. `run` exports BLOOM_WINDOW_LIBS and BLOOM_EGL_VENDORS.
+BLOOM_WINDOW_REV=1
+BLOOM_WINDOW_DEBS=(
+  "libx/libxcursor/libxcursor1_1.2.1-1build1_amd64.deb 1a4beee621454e42fe0d2f4e1633611126e43d891f0aec28e4a06744f6e9f04d"
+  "libx/libxkbcommon/libxkbcommon-x11-0_1.6.0-1build1_amd64.deb 3befe840ce612ddfc0998d8610c6eed295726722a78e75cd08520bbd75065a23"
+  "libx/libxcb/libxcb-xkb1_1.15-1ubuntu2_amd64.deb 53bc0a58834c981fa8ce5c3ab6195387e5c8a417039d82cc7a8b49724fa53228"
+  "w/wayland/libwayland-client0_1.22.0-2.1build1_amd64.deb 6af0aed41d75149bea22fa468f01eb058ffe3e35ef07ff2f13fb88a90387881d"
+  "libg/libglvnd/libegl1_1.7.0-1build1_amd64.deb e549f7776216f7bd3b1c216729fb40a97a562e2eb7c563cde632b4931f9a4e57"
+  "m/mesa/libegl-mesa0_25.2.8-0ubuntu0.24.04.4_amd64.deb 2b8363cb29868603c827cb569a19373a45bebb29bdca5cd34de42dce2f3c9419"
+)
 RUNNER_VERSION=2.339.1
 RUNNER_SHA=54f810059f43463d2caf9d57fec2fc04fab8f57fd207c6d77be57ff7f07ba11f
 
@@ -110,6 +125,7 @@ CMAKE=$(at "cmake-$CMAKE_VERSION")
 CLAP_VALIDATOR=$(at "clap-validator-$CLAP_VALIDATOR_TAG")
 VST3SDK=$(at "vst3sdk-$VST3SDK_TAG-cmake-$CMAKE_VERSION")
 REAPER=$(at "reaper-$REAPER_VERSION")
+BLOOM_WINDOW=$(at "bloom-window-$BLOOM_WINDOW_REV")
 RUNNER=$(at "actions-runner-$RUNNER_VERSION")
 
 fetch() { # url sha256 out
@@ -212,6 +228,15 @@ LD_LIBRARY_PATH="$REAPER/gtk/usr/lib/$MULTIARCH\${LD_LIBRARY_PATH:+:\$LD_LIBRARY
 SH
   chmod +x bin/reaper
 }
+bloom_window() {
+  local deb name sha
+  for deb in "${BLOOM_WINDOW_DEBS[@]}"; do
+    read -r name sha <<<"$deb"
+    fetch "$SNAPSHOT/$name" "$sha" lib.deb
+    dpkg-deb -x lib.deb root && rm lib.deb
+  done
+  [[ -f root/usr/share/glvnd/egl_vendor.d/50_mesa.json ]]
+}
 actions_runner() {
   fetch "https://github.com/actions/runner/releases/download/v$RUNNER_VERSION/actions-runner-linux-x64-$RUNNER_VERSION.tar.gz" "$RUNNER_SHA" runner.tgz
   tar xzf runner.tgz && rm runner.tgz
@@ -232,6 +257,7 @@ case "${1:-}" in
         clap-validator) install "$CLAP_VALIDATOR" clap_validator ;;
         vst3-validator) install "$VST3SDK" vst3sdk ;;
         reaper) install "$REAPER" reaper_ ;;
+        bloom-window) install "$BLOOM_WINDOW" bloom_window ;;
         actions-runner) install "$RUNNER" actions_runner ;;
         *) echo "ci/tools.sh: unknown tool $tool" >&2; exit 2 ;;
       esac
@@ -254,6 +280,8 @@ case "${1:-}" in
     export ALSA_CONFIG_DIR="$ALSA/usr/share/alsa"
     export VALIDATOR="$VST3SDK/bin/validator"
     export REAPER="$REAPER/bin/reaper"
+    export BLOOM_WINDOW_LIBS="$BLOOM_WINDOW/root/usr/lib/$MULTIARCH"
+    export BLOOM_EGL_VENDORS="$BLOOM_WINDOW/root/usr/share/glvnd/egl_vendor.d"
     exec "$@"
     ;;
   runner)

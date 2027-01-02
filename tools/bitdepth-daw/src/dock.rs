@@ -685,6 +685,10 @@ impl Dock {
             return Ok(());
         }
         let Some(parent) = bitdepth_editor::parent_view(frame) else {
+            if bitdepth_editor::on_wayland(frame) {
+                slot.face = FaceState::Faceless;
+                return Err("plugin editors need X11 (unset BLOOM_WAYLAND)".into());
+            }
             return Ok(());
         };
         let Some(owner) = studio::editor_owner(st, uid) else {

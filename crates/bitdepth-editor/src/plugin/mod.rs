@@ -4,14 +4,17 @@
 //! torn down in the format's order when dropped.
 //!
 //! Sizes are in the host's unit for the platform: points on macOS,
-//! device pixels on Windows (both formats say so).
+//! device pixels on Windows and X11 (both formats say so).
 //!
 //! ```text
-//! vst3.rs  IEditController → IPlugView, and the host's IPlugFrame
-//! clap.rs  clap.gui: create / set_parent / show / hide / destroy
+//! vst3.rs      IEditController → IPlugView, and the host's IPlugFrame
+//! run_loop.rs  the host's IRunLoop (Linux), on stave-host's main loop
+//! clap.rs      clap.gui: create / set_parent / show / hide / destroy
 //! ```
 
 mod clap;
+#[cfg(all(unix, not(target_os = "macos")))]
+mod run_loop;
 mod vst3;
 
 use std::ffi::c_void;

@@ -7,14 +7,14 @@ use std::fmt;
 pub enum EditorError {
     /// The plugin handle or the parent view was null.
     Null,
-    /// Embedding is not built for this platform (Linux).
+    /// Embedding is not built for this platform.
     Unsupported,
     /// VST3: the owner is no `IEditController`.
     NoEditController,
     /// VST3: `createView("editor")` returned nothing; CLAP: no `clap.gui`.
     NoEditor,
     /// CLAP: the plugin's GUI can't embed through the platform's window
-    /// API (`cocoa`, `win32`).
+    /// API (`cocoa`, `win32`, `x11`).
     NoEmbedding,
     /// The plugin reported an empty preferred size.
     EmptySize,

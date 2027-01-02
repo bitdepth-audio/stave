@@ -5,6 +5,11 @@
 //! instance goes (the [`Editor`](crate::Editor)'s owner keeps it alive
 //! past it).
 //!
+//! On X11 the GUI lives on stave-host's run loop: the plugin registers
+//! its timer and descriptor with the host (`timer-support`,
+//! `posix-fd-support`) in `set_parent`, and drops them in `destroy`;
+//! whatever it leaves goes with the instance.
+//!
 //! Plugin-initiated resizes need the host side of `clap.gui`
 //! (`request_resize`), which stave-host does not offer yet: a CLAP
 //! editor's size changes only with the scale its host says.
@@ -115,13 +120,22 @@ impl ClapGui {
     ///
     /// # Safety
     /// `parent` is a live native parent of the API the GUI was created
-    /// for (an NSView for `cocoa`, an HWND for `win32`), which outlives
+    /// for (an NSView for `cocoa`, an HWND for `win32`, a window id for
+    /// `x11`), which outlives
     /// this value; main thread.
     pub unsafe fn attach(&self, parent: *mut c_void) -> Result<(), EditorError> {
+        let specific = if self.api == clap_sys::ext::gui::CLAP_WINDOW_API_X11 {
+            // An X window id, carried as the pointer's value.
+            clap_window_handle {
+                x11: parent as usize as _,
+            }
+        } else {
+            // Every handle that is a pointer shares the union's `ptr`.
+            clap_window_handle { ptr: parent }
+        };
         let window = clap_window {
             api: self.api.as_ptr(),
-            // Every handle that is a pointer shares the union's `ptr`.
-            specific: clap_window_handle { ptr: parent },
+            specific,
         };
         // SAFETY: the created GUI; the caller's live parent.
         let ok = unsafe { entry!(self.gui(), set_parent)?(self.plugin, &window) };

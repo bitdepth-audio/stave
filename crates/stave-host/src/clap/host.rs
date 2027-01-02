@@ -11,6 +11,11 @@
 //!   during `process`, never re-entrantly; `false` without a pool.
 //! - `latency`, `tail`, `params`, `state`, `log`: flags the controller
 //!   polls (see [`Notices`](crate::realtime::Notices)).
+//! - `timer-support`, `posix-fd-support` (Linux, where an X11 editor
+//!   lives on its host's loop): entries on the main thread's
+//!   [`main_loop`](crate::main_loop), which the app services. They die
+//!   with the instance, so a plugin that forgets one is never called
+//!   after it is gone.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -46,6 +51,10 @@ impl HostHandlers for StaveClapHost {
             .register::<HostParams>()
             .register::<HostState>()
             .register::<HostLog>();
+        #[cfg(all(unix, not(target_os = "macos")))]
+        builder
+            .register::<clack_extensions::timer::HostTimer>()
+            .register::<clack_extensions::posix_fd::HostPosixFd>();
     }
 }
 
@@ -141,15 +150,32 @@ impl HostParamsImplShared for HostShared {
 /// The main-thread handler.
 pub(crate) struct HostMain<'a> {
     shared: &'a HostShared,
+    /// The plugin, once initialised (what the run loop calls back).
+    #[cfg(all(unix, not(target_os = "macos")))]
+    plugin: *const clap_plugin,
+    /// Alive while the instance is: its run-loop entries die with it.
+    #[cfg(all(unix, not(target_os = "macos")))]
+    alive: std::sync::Arc<()>,
 }
 
 impl<'a> HostMain<'a> {
     pub fn new(shared: &'a HostShared) -> Self {
-        Self { shared }
+        Self {
+            shared,
+            #[cfg(all(unix, not(target_os = "macos")))]
+            plugin: std::ptr::null(),
+            #[cfg(all(unix, not(target_os = "macos")))]
+            alive: std::sync::Arc::new(()),
+        }
     }
 }
 
-impl<'a> MainThreadHandler<'a> for HostMain<'a> {}
+impl<'a> MainThreadHandler<'a> for HostMain<'a> {
+    #[cfg(all(unix, not(target_os = "macos")))]
+    fn initialized(&mut self, instance: InitializedPluginHandle<'a>) {
+        self.plugin = instance.as_raw_ptr();
+    }
+}
 
 impl HostLatencyImpl for HostMain<'_> {
     fn changed(&mut self) {
@@ -167,6 +193,185 @@ impl HostParamsImplMainThread for HostMain<'_> {
 
 impl HostStateImpl for HostMain<'_> {
     fn mark_dirty(&mut self) {}
+}
+
+/// The instance's timers and descriptors on the main thread's loop.
+#[cfg(all(unix, not(target_os = "macos")))]
+mod run_loop {
+    use std::cell::Cell;
+    use std::rc::Rc;
+    use std::time::Duration;
+
+    use clack_extensions::posix_fd::{FdFlags, HostPosixFdImpl};
+    use clack_extensions::timer::{HostTimerImpl, TimerId};
+    use clap_sys::ext::posix_fd_support::{
+        clap_plugin_posix_fd_support, CLAP_EXT_POSIX_FD_SUPPORT,
+    };
+    use clap_sys::ext::timer_support::{clap_plugin_timer_support, CLAP_EXT_TIMER_SUPPORT};
+
+    use super::*;
+    use crate::main_loop::{self, Owner};
+
+    impl HostMain<'_> {
+        fn owner(&self) -> Owner {
+            Owner::alive_while(self.plugin as usize, &self.alive)
+        }
+
+        /// The plugin's extension `id` as a `T`; an error without one.
+        fn extension<T>(&self, id: &std::ffi::CStr) -> Result<&'static T, HostError> {
+            if self.plugin.is_null() {
+                return Err(HostError::Message("the plugin is not initialised"));
+            }
+            // SAFETY: the live, initialised plugin; `get_extension` returns
+            // null or the extension's struct, alive as long as the plugin.
+            unsafe {
+                let get = (*self.plugin)
+                    .get_extension
+                    .ok_or(HostError::Message("no extensions"))?;
+                get(self.plugin, id.as_ptr())
+                    .cast::<T>()
+                    .as_ref()
+                    .ok_or(HostError::Message("the plugin lacks the extension"))
+            }
+        }
+    }
+
+    impl HostTimerImpl for HostMain<'_> {
+        fn register_timer(&mut self, period_ms: u32) -> Result<TimerId, HostError> {
+            let ext: &clap_plugin_timer_support = self.extension(CLAP_EXT_TIMER_SUPPORT)?;
+            let on_timer = ext.on_timer.ok_or(HostError::Message("no on_timer"))?;
+            let plugin = self.plugin;
+            let id = Rc::new(Cell::new(0));
+            let own = Rc::clone(&id);
+            id.set(main_loop::add_timer(
+                &self.owner(),
+                0,
+                Duration::from_millis(period_ms.into()),
+                // SAFETY: called on the main thread while the instance is
+                // alive (the loop drops an entry whose owner is gone).
+                move || unsafe { on_timer(plugin, own.get()) },
+            ));
+            Ok(TimerId(id.get()))
+        }
+
+        fn unregister_timer(&mut self, timer_id: TimerId) -> Result<(), HostError> {
+            main_loop::remove_timer(self.plugin as usize, timer_id.0)
+                .then_some(())
+                .ok_or(HostError::Message("no such timer"))
+        }
+    }
+
+    impl HostPosixFdImpl for HostMain<'_> {
+        fn register_fd(&mut self, fd: i32, flags: FdFlags) -> Result<(), HostError> {
+            let ext: &clap_plugin_posix_fd_support = self.extension(CLAP_EXT_POSIX_FD_SUPPORT)?;
+            let on_fd = ext.on_fd.ok_or(HostError::Message("no on_fd"))?;
+            let plugin = self.plugin;
+            // SAFETY: as in `register_timer`.
+            let call = move |fd, ready| unsafe { on_fd(plugin, fd, ready) };
+            main_loop::add_fd(&self.owner(), 0, fd, flags.bits(), call)
+                .then_some(())
+                .ok_or(HostError::Message("the descriptor is registered already"))
+        }
+
+        fn modify_fd(&mut self, fd: i32, flags: FdFlags) -> Result<(), HostError> {
+            main_loop::modify_fd(self.plugin as usize, fd, flags.bits())
+                .then_some(())
+                .ok_or(HostError::Message("no such descriptor"))
+        }
+
+        fn unregister_fd(&mut self, fd: i32) -> Result<(), HostError> {
+            main_loop::remove_fd(self.plugin as usize, fd)
+                .then_some(())
+                .ok_or(HostError::Message("no such descriptor"))
+        }
+    }
+
+    impl Drop for HostMain<'_> {
+        /// Whatever the plugin left registered goes with it (on this
+        /// thread; elsewhere the loop prunes it, uncalled).
+        fn drop(&mut self) {
+            if !self.plugin.is_null() {
+                main_loop::forget(self.plugin as usize);
+            }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use std::ffi::{c_char, c_void, CStr};
+        use std::sync::atomic::{AtomicU32, Ordering};
+        use std::time::Instant;
+
+        use super::*;
+
+        /// The last timer id the fake plugin was called with, and how often.
+        static TICKS: AtomicU32 = AtomicU32::new(0);
+        static LAST: AtomicU32 = AtomicU32::new(0);
+
+        unsafe extern "C" fn on_timer(_: *const clap_plugin, id: u32) {
+            TICKS.fetch_add(1, Ordering::Relaxed);
+            LAST.store(id, Ordering::Relaxed);
+        }
+        static TIMER: clap_plugin_timer_support = clap_plugin_timer_support {
+            on_timer: Some(on_timer),
+        };
+        unsafe extern "C" fn get_extension(
+            _: *const clap_plugin,
+            id: *const c_char,
+        ) -> *const c_void {
+            // SAFETY: the host passes a nul-terminated id.
+            if unsafe { CStr::from_ptr(id) } == CLAP_EXT_TIMER_SUPPORT {
+                (&raw const TIMER).cast()
+            } else {
+                std::ptr::null()
+            }
+        }
+
+        fn fake_plugin() -> clap_plugin {
+            clap_plugin {
+                desc: std::ptr::null(),
+                plugin_data: std::ptr::null_mut(),
+                init: None,
+                destroy: None,
+                activate: None,
+                deactivate: None,
+                start_processing: None,
+                stop_processing: None,
+                reset: None,
+                process: None,
+                get_extension: Some(get_extension),
+                on_main_thread: None,
+            }
+        }
+
+        #[test]
+        fn a_plugins_timer_runs_on_the_main_loop_and_goes_with_the_instance() {
+            let plugin = fake_plugin();
+            let key = std::ptr::from_ref(&plugin) as usize;
+            let shared = HostShared::new();
+            let mut main = HostMain::new(&shared);
+            assert!(
+                main.register_timer(16).is_err(),
+                "before the plugin is initialised"
+            );
+            main.plugin = &plugin;
+            let id = main.register_timer(16).expect("a timer");
+            assert_eq!(main_loop::registered(key), (1, 0));
+            main_loop::service(Instant::now() + Duration::from_secs(1));
+            assert_eq!(TICKS.load(Ordering::Relaxed), 1);
+            assert_eq!(LAST.load(Ordering::Relaxed), id.0, "called with its own id");
+            assert!(main.unregister_timer(id).is_ok());
+            assert!(main.unregister_timer(id).is_err(), "once");
+            assert!(
+                main.register_fd(0, FdFlags::READ).is_err(),
+                "no posix-fd-support in this plugin"
+            );
+            // Left registered: dropped with the instance.
+            main.register_timer(16).expect("a timer");
+            drop(main);
+            assert_eq!(main_loop::registered(key), (0, 0));
+        }
+    }
 }
 
 /// The plugin's `clap_plugin_thread_pool.exec`.

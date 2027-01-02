@@ -1,5 +1,6 @@
 //! Embed hosted plugins' own editors — a VST3 `IPlugView`, a CLAP
-//! `clap.gui` — inside an app window (eframe/egui), on macOS and Windows.
+//! `clap.gui` — inside an app window (eframe/egui), on macOS, Windows and
+//! X11.
 //!
 //! The editor is a native child of the app's window (an NSView, an
 //! HWND) over the app's surface; the app reserves a rect for it and
@@ -30,10 +31,12 @@
 //! **Teardown.** Dropping an [`Editor`] detaches and releases the
 //! plugin's view in spec order; drop it before the plugin instance.
 //!
-//! Elsewhere (Linux) every `open_*` returns
-//! [`EditorError::Unsupported`]: an X11 editor lives on the host's run
-//! loop (VST3 `IRunLoop`, CLAP `timer-support` and `posix-fd-support`),
-//! which no host here offers yet.
+//! **X11 editors live on the host's run loop** (VST3 `IRunLoop`, CLAP
+//! `timer-support` and `posix-fd-support`): stave-host's
+//! `main_loop`, which the app services from its
+//! UI thread (`main_loop::service` every frame, and a `Waker`). A
+//! Wayland window has no X11 parent: there `parent_view` is `None`.
+//! Elsewhere every `open_*` returns [`EditorError::Unsupported`].
 //!
 //! ```text
 //! editor.rs       Editor: open, size, place, teardown order
@@ -42,9 +45,10 @@
 //! surface.rs      Surface: the platform's half, one of
 //!   macos/          Views: two NSViews
 //!   windows/        ChildWindows: two child windows, and the scale
+//!   x11/            X11Windows: two X windows, and the scale
 //!   unsupported.rs  Nowhere: nothing embeds
 //! geometry.rs     Rect, fit_centered, the placement and scale math
-//! parent.rs       parent_view: the window's root NSView, or its HWND
+//! parent.rs       parent_view: the window's root NSView, HWND or X id
 //! error.rs        EditorError
 //! ```
 
@@ -59,21 +63,25 @@ mod timing;
 
 #[cfg(target_os = "macos")]
 mod macos;
-#[cfg(not(any(target_os = "macos", windows)))]
+#[cfg(not(any(target_os = "macos", windows, unix)))]
 mod unsupported;
 #[cfg(windows)]
 mod windows;
+#[cfg(all(unix, not(target_os = "macos")))]
+mod x11;
 
 /// This platform's [`Surface`](surface::Surface).
 #[cfg(target_os = "macos")]
 type Native = macos::Views;
 #[cfg(windows)]
 type Native = windows::ChildWindows;
-#[cfg(not(any(target_os = "macos", windows)))]
+#[cfg(all(unix, not(target_os = "macos")))]
+type Native = x11::X11Windows;
+#[cfg(not(any(target_os = "macos", windows, unix)))]
 type Native = unsupported::Nowhere;
 
 pub use editor::Editor;
 pub use error::EditorError;
 pub use geometry::{fit_centered, Rect};
-pub use parent::{parent_view, window_visible};
+pub use parent::{on_wayland, parent_view, window_visible};
 pub use timing::EditorTiming;

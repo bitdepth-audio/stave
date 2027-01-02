@@ -3,8 +3,8 @@
 //! and the window's height, and the scale a plugin draws at where
 //! editors are placed in device pixels. Apps work in points, top-left
 //! and y down (egui); AppKit's default (unflipped) views put the origin
-//! bottom-left, y up; Win32 child windows keep the top-left origin and
-//! are placed in device pixels.
+//! bottom-left, y up; Win32 and X11 child windows keep the top-left
+//! origin and are placed in device pixels.
 
 /// A rectangle in points. Unless a doc says otherwise it is in window
 /// coordinates as apps use them: origin at the window content's
@@ -105,7 +105,7 @@ pub(crate) fn frames(at: Rect, clip: Option<Rect>, window_h: f64) -> Option<Fram
 }
 
 /// A rectangle in device pixels, top-left origin, y down.
-#[cfg(any(windows, test))]
+#[cfg(any(windows, all(unix, not(target_os = "macos")), test))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct PixelRect {
     pub x: i32,
@@ -116,7 +116,7 @@ pub(crate) struct PixelRect {
 
 /// The two Win32 child windows one placement sets (only the Windows
 /// editor places windows).
-#[cfg(any(windows, test))]
+#[cfg(any(windows, all(unix, not(target_os = "macos")), test))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Windows {
     /// The clip container in the parent's client area: the visible part.
@@ -130,7 +130,7 @@ pub(crate) struct Windows {
 /// `size` device pixels large at `at`, cut to `clip` (`None`: uncut), in
 /// a window drawn at `scale` device pixels per point. `None` when
 /// nothing of it is visible.
-#[cfg(any(windows, test))]
+#[cfg(any(windows, all(unix, not(target_os = "macos")), test))]
 pub(crate) fn windows(
     at: Rect,
     clip: Option<Rect>,
@@ -159,7 +159,7 @@ pub(crate) fn windows(
 
 /// Who decides the device pixels per point an editor draws at, where
 /// editors are placed in device pixels (only the Windows editor asks).
-#[cfg(any(windows, test))]
+#[cfg(any(windows, all(unix, not(target_os = "macos")), test))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Scaling {
     /// The host: the plugin draws at the scale it is told.
@@ -168,7 +168,7 @@ pub(crate) enum Scaling {
     Plugin,
 }
 
-#[cfg(any(windows, test))]
+#[cfg(any(windows, all(unix, not(target_os = "macos")), test))]
 impl Scaling {
     /// From whether the plugin took the scale it was first told.
     pub fn of(took: bool) -> Self {
@@ -183,14 +183,14 @@ impl Scaling {
 /// The device pixels per point a window draws at: its client area's
 /// height in pixels over its height in points. `None` for a window with
 /// no height (gone, minimised) or a height that is no number.
-#[cfg(any(windows, test))]
+#[cfg(any(windows, all(unix, not(target_os = "macos")), test))]
 pub(crate) fn display_scale(client_height: i32, window_height: f64) -> Option<f64> {
     let scale = f64::from(client_height) / window_height;
     (scale.is_finite() && scale > 0.0).then_some(scale)
 }
 
 /// What a placement changes about the scale an editor is drawn at.
-#[cfg(any(windows, test))]
+#[cfg(any(windows, all(unix, not(target_os = "macos")), test))]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Rescale {
     /// Nothing: the editor is drawn at the right scale already.
@@ -214,7 +214,7 @@ pub(crate) enum Rescale {
 /// - [`Scaling::Plugin`]: the plugin is never told; when the display's
 ///   scale moved (another monitor, a zoom) it has redrawn itself, so its
 ///   pixels are that many points now.
-#[cfg(any(windows, test))]
+#[cfg(any(windows, all(unix, not(target_os = "macos")), test))]
 pub(crate) fn rescale(
     scaling: Scaling,
     display: f64,

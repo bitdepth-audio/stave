@@ -50,12 +50,13 @@ impl Editor {
     /// component (which is its own controller): the live instance's,
     /// never a second one (it would edit a ghost).
     ///
-    /// Where editors do not embed (Linux) this is always
+    /// Where editors do not embed this is always
     /// [`EditorError::Unsupported`], and the plugin is not touched.
     ///
     /// # Safety
     /// `owner` is a live VST3 object and `parent` a live native parent
-    /// (an NSView, an HWND) of this thread, both outliving the editor.
+    /// (an NSView, an HWND, an X window id) of this thread, both
+    /// outliving the editor.
     ///
     /// [`parent_view`]: crate::parent_view
     pub unsafe fn open_vst3(
@@ -71,12 +72,12 @@ impl Editor {
     /// A CLAP editor keeps its natural size: plugin-initiated resizes
     /// need the host's `clap.gui`, which stave-host does not offer yet.
     ///
-    /// Where editors do not embed (Linux) this is always
+    /// Where editors do not embed this is always
     /// [`EditorError::Unsupported`], and the plugin is not touched.
     ///
     /// # Safety
     /// `plugin` is a live, initialised CLAP plugin and `parent` a live
-    /// native parent (an NSView, an HWND) of this thread, both
+    /// native parent (an NSView, an HWND, an X window id) of this thread, both
     /// outliving the editor; the thread is the one the host calls the
     /// plugin's main thread.
     ///

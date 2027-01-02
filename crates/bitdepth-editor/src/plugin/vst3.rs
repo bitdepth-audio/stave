@@ -22,9 +22,9 @@ use crate::EditorError;
 
 /// The `FUnknown` prefix every VST3 vtable starts with.
 #[repr(C)]
-struct UnknownVtbl {
+pub(super) struct UnknownVtbl {
     query_interface: unsafe extern "C" fn(*mut FUnknown, *const Tuid, *mut *mut c_void) -> Tresult,
-    add_ref: unsafe extern "C" fn(*mut FUnknown) -> u32,
+    pub add_ref: unsafe extern "C" fn(*mut FUnknown) -> u32,
     release: unsafe extern "C" fn(*mut FUnknown) -> u32,
 }
 
@@ -32,7 +32,7 @@ struct UnknownVtbl {
 ///
 /// # Safety
 /// `obj` is a live COM object whose vtable starts with `V`'s layout.
-unsafe fn vtbl<'a, V>(obj: *mut FUnknown) -> &'a V {
+pub(super) unsafe fn vtbl<'a, V>(obj: *mut FUnknown) -> &'a V {
     // SAFETY: the caller's contract; a COM object's first field points
     // at its vtable, which lives as long as the object.
     unsafe { &*(*obj).vtbl.cast::<V>() }
@@ -42,7 +42,7 @@ unsafe fn vtbl<'a, V>(obj: *mut FUnknown) -> &'a V {
 ///
 /// # Safety
 /// `obj` is live and the caller owns the reference it gives up.
-unsafe fn release(obj: *mut FUnknown) {
+pub(super) unsafe fn release(obj: *mut FUnknown) {
     // SAFETY: the caller's contract; every vtable starts with FUnknown.
     unsafe { (vtbl::<UnknownVtbl>(obj).release)(obj) };
 }
@@ -282,14 +282,18 @@ impl Drop for Vst3View {
             (self.view_vtbl().set_frame)(self.view, ptr::null_mut());
             release(self.view);
             release(self.controller);
+            // What the plugin left on the run loop goes with its editor.
+            #[cfg(all(unix, not(target_os = "macos")))]
+            super::run_loop::RunLoop::forget(self.frame().run_loop);
             release(self.frame.cast());
         }
     }
 }
 
 /// The host's `IPlugFrame`: records the size a view asks for and
-/// answers with the view's `onSize`. Refcounted (the plugin may keep a
-/// reference past [`Vst3View`]); freed when the last one goes.
+/// answers with the view's `onSize`; on Linux it also hands out the
+/// host's `IRunLoop`. Refcounted (the plugin may keep a reference past
+/// [`Vst3View`]); freed when the last one goes.
 #[repr(C)]
 struct PlugFrame {
     vtbl: *const IPlugFrameVtbl,
@@ -298,6 +302,9 @@ struct PlugFrame {
     size: AtomicU64,
     /// A `resizeView` the app hasn't seen yet.
     resized: AtomicBool,
+    /// The run loop an X11 view joins (one reference, the frame's).
+    #[cfg(all(unix, not(target_os = "macos")))]
+    run_loop: *mut FUnknown,
 }
 
 static PLUG_FRAME_VTBL: IPlugFrameVtbl = IPlugFrameVtbl {
@@ -315,6 +322,8 @@ impl PlugFrame {
             refs: AtomicU32::new(1),
             size: AtomicU64::new(0),
             resized: AtomicBool::new(false),
+            #[cfg(all(unix, not(target_os = "macos")))]
+            run_loop: super::run_loop::RunLoop::make(),
         }))
     }
 
@@ -352,11 +361,19 @@ unsafe extern "C" fn frame_query_interface(
         // SAFETY: a live frame (the caller holds a reference).
         unsafe { frame_add_ref(this) };
         *obj = this.cast();
-        K_RESULT_OK
-    } else {
-        *obj = ptr::null_mut();
-        K_NO_INTERFACE
+        return K_RESULT_OK;
     }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    if *iid == stave_vst3_sys::IID_IRUN_LOOP {
+        // SAFETY: a live frame, and the run loop it holds a reference to.
+        let run_loop = unsafe { frame(this) }.run_loop;
+        // SAFETY: as above; the caller gets a reference of its own.
+        unsafe { (vtbl::<UnknownVtbl>(run_loop).add_ref)(run_loop) };
+        *obj = run_loop.cast();
+        return K_RESULT_OK;
+    }
+    *obj = ptr::null_mut();
+    K_NO_INTERFACE
 }
 
 unsafe extern "C" fn frame_add_ref(this: *mut FUnknown) -> u32 {
@@ -369,7 +386,13 @@ unsafe extern "C" fn frame_release(this: *mut FUnknown) -> u32 {
     let left = unsafe { frame(this) }.refs.fetch_sub(1, Ordering::AcqRel) - 1;
     if left == 0 {
         // SAFETY: the last reference: made by `Box::into_raw` in `new`.
-        drop(unsafe { Box::from_raw(this.cast::<PlugFrame>()) });
+        let frame = unsafe { Box::from_raw(this.cast::<PlugFrame>()) };
+        #[cfg(all(unix, not(target_os = "macos")))]
+        // SAFETY: the frame's own reference to its run loop.
+        unsafe {
+            release(frame.run_loop)
+        };
+        drop(frame);
     }
     left
 }

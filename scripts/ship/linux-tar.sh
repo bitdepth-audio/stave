@@ -100,13 +100,15 @@ What it needs
 - glibc $GLIBC or newer (see yours with: ldd --version).
 - Sound: ALSA (libasound2). On PulseAudio or PipeWire, the ALSA plugin
   for it (pipewire-alsa or libasound2-plugins), which desktops install.
-- A window: X11 or Wayland, and a GPU driver with Vulkan or OpenGL
-  (Mesa or your GPU vendor's driver).
+- A window: X11 (on a Wayland desktop, through XWayland, which desktops
+  install), and a GPU driver with Vulkan or OpenGL (Mesa or your GPU
+  vendor's driver). Plugins' own editor windows are X11 windows: to run
+  Bloom as a native Wayland window instead, without them, start it with
+  BLOOM_WAYLAND=1.
 - Open and save dialogs: xdg-desktop-portal (desktops install it).
 
-Not on Linux yet: plugins' own editor windows (plugins run, and Bloom
-shows their parameters in its own controls), the menu bar, and automatic
-updates (download the new version from the same place).
+Not on Linux yet: the menu bar, and automatic updates (download the new
+version from the same place).
 
 bloom-mcp lets an AI assistant drive Bloom (see the Bloom docs); it
 starts the bloom beside it.
