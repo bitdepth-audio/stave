@@ -10,6 +10,8 @@
 //! same frames as the reference: the strict budget is reachable. Each
 //! point carries the value in the param's units (what the reference
 //! sets) and its normalized position (what a DAW's envelope holds).
+//! Each value sits on a grid a host stores exactly ([`HOST_GRID`]), so a
+//! host that saves the envelope and reads it back plays the same values.
 
 use serde::{Deserialize, Serialize};
 use stave_host::instance::{Instance, Tail};
@@ -29,6 +31,14 @@ pub const NOISE_SEED: u64 = 0x5eed_0fc0_ffee;
 /// Longest tail a bounce is asked to hold, seconds (an infinite tail, a
 /// long reverb, is cut here).
 pub const MAX_TAIL_S: f64 = 4.0;
+
+/// The ramp's values are multiples of this (1/256 of the param's unit):
+/// exact in an f32 (below 65536) and written in at most 8 decimals, as
+/// REAPER saves an envelope point (`PT 0.01066667 0.49933333`). An
+/// arbitrary value comes back from a saved project up to 5e-9 off, and a
+/// plugin with regenerating feedback (Smear's resonator field) grows that
+/// last bit to a residual 50 dB under the reference.
+pub const HOST_GRID: f64 = 256.0;
 
 /// The null a bounce must reach against the reference.
 #[derive(Copy, Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -327,7 +337,8 @@ fn ramp(inst: &mut dyn Instance, p: &Param, rate: f64, block: usize) -> Result<A
     let mut frame = 0;
     while frame < frames {
         let t = frame as f64 / frames as f64;
-        let value = p.default + t * (to - p.default);
+        let exact = p.default + t * (to - p.default);
+        let value = ((exact * HOST_GRID).round() / HOST_GRID).clamp(p.min, p.max);
         inst.set_param(&p.name, value)
             .map_err(|e| format!("param '{}': {e}", p.name))?;
         let normalized = inst
