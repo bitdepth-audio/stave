@@ -33,7 +33,9 @@ A thread states an outcome and a "done when". Own it through landing on
   on the board. Read a file from GitHub with `curl -H 'Accept:
   application/vnd.github.raw'
   https://api.github.com/repos/<owner>/<repo>/contents/<path>` or a `git
-  clone`, not raw.githubusercontent.com (`gh` isn't installed). Read an
+  clone`, not raw.githubusercontent.com (`gh` isn't installed; that host
+  and PyPI are declared for stave-plugins' `scripts/prepare.sh`, which
+  Splinter's build and the host pass need, not for reading). Read an
   image's channels and digests with `ctrl get ctrl:image/<name>` and its
   events with `ctrl events ctrl:image/<name>`, not the registry
   (`box.tail44c8d6.ts.net:8080`); only the `image` queue (`ci/image/`)
